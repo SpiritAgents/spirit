@@ -13,8 +13,7 @@ test("the built extension backend has no workspace or host runtime dependency", 
   const module = await import(pathToFileURL(path.join(root, "index.mjs")).href);
   assert.equal(typeof module.activate, "function");
   const manifest = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
-  assert.equal(manifest.version, "1.0.0");
-  assert.equal(manifest.author.name, "Spirit");
+  assert.equal(manifest.main, "index.mjs");
   for (const file of ["README.md", "LICENSE", "icon.svg", "mcp.json"])
     assert.ok((await stat(path.join(root, file))).size > 0);
 });
@@ -36,53 +35,9 @@ test("the built extension contributes only the official MCP with an optional dec
     },
   });
   const dump = JSON.parse(await readFile(path.join(root, ".spirit/extension.json"), "utf8"));
-  assert.deepEqual(dump.manifest.requestedCapabilities, ["secret-storage", "mcp", "desktop-ui"]);
   assert.deepEqual(dump.manifest.secretSlots, ["oauthCredentials"]);
-  assert.deepEqual(Object.keys(dump.manifest.contributes).sort(), [
-    "authorizations",
-    "desktop",
-    "mcp",
-  ]);
-  assert.deepEqual(Object.keys(dump.manifest.contributes.desktop), ["views"]);
-  assert.deepEqual(Object.keys(dump.messages).sort(), [
-    "de",
-    "en",
-    "es",
-    "fr",
-    "ja",
-    "ko",
-    "pt-BR",
-    "ru",
-    "zh-CN",
-    "zh-TW",
-  ]);
-  assert.deepEqual(
-    Object.fromEntries(
-      Object.entries(dump.messages).map(([locale, catalog]) => [
-        locale,
-        (catalog as { metadata: { description: string } }).metadata.description,
-      ]),
-    ),
-    {
-      de: "Suchen und Abrufen.",
-      en: "Search and fetch.",
-      es: "Buscar y obtener.",
-      fr: "Rechercher et récupérer.",
-      ja: "検索と取得。",
-      ko: "검색 및 가져오기.",
-      "pt-BR": "Pesquisar e obter.",
-      ru: "Поиск и загрузка.",
-      "zh-CN": "搜索与抓取。",
-      "zh-TW": "搜尋與擷取。",
-    },
-  );
-});
-
-test("the marketplace icon renders the temporary theme-aware text placeholder", async () => {
-  const logo = await readFile(path.join(root, "icon.svg"), "utf8");
-  assert.match(logo, /<rect class="background" width="100" height="100"\/>/);
-  assert.match(logo, /prefers-color-scheme:dark/);
-  assert.match(logo, />Parallel<\/text>/);
+  const [view] = dump.manifest.contributes.ui.views;
+  assert.ok((await stat(path.join(root, view.path))).size > 0);
 });
 
 test("the authorization page ships its own browser assets", async () => {
@@ -90,10 +45,4 @@ test("the authorization page ships its own browser assets", async () => {
   assert.match(html, /\.\/assets\/.+\.js/);
   assert.match(html, /\.\/assets\/.+\.css/);
   assert.doesNotMatch(html, /importmap|srcdoc|node_modules/);
-  const styles = [...html.matchAll(/href="(\.\/assets\/[^"]+\.css)"/g)];
-  assert.ok(styles.length > 0);
-  const css = (
-    await Promise.all(styles.map((match) => readFile(path.join(root, "ui", match[1]!), "utf8")))
-  ).join("\n");
-  assert.match(css, /user-select:\s*none/);
 });

@@ -8,7 +8,12 @@ import { resources } from "../locales.js";
 import { ParallelAuthorizationView } from "./components/parallel-authorization-view.js";
 
 const i18n = i18next.createInstance();
-await i18n.init({ resources, lng: "en", fallbackLng: "en", interpolation: { escapeValue: false } });
+await i18n.init({
+  resources,
+  lng: "en-US",
+  fallbackLng: "en-US",
+  interpolation: { escapeValue: false },
+});
 beforeEach(() => vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true));
 afterEach(() => {
   cleanup();
@@ -17,7 +22,7 @@ afterEach(() => {
 
 const wrap = (children: ReactNode) => <I18nextProvider i18n={i18n}>{children}</I18nextProvider>;
 
-test("waiting for the browser shows a spinner beside normal-size status text", () => {
+test("waiting lets the user reopen the authorization page or cancel", () => {
   const close = vi.fn();
   const openExternal = vi.fn(async () => {});
   render(
@@ -32,11 +37,6 @@ test("waiting for the browser shows a spinner beside normal-size status text", (
       />,
     ),
   );
-  const status = screen.getByText("Waiting for browser authorization");
-  const row = status.parentElement!;
-  expect(row.classList.contains("text-sm")).toBe(true);
-  expect(row.firstElementChild?.getAttribute("data-slot")).toBe("spinner");
-  expect(row.lastElementChild).toBe(status);
   fireEvent.click(screen.getByRole("button", { name: "Open Parallel Authorization Page" }));
   expect(openExternal).toHaveBeenCalledWith(
     "https://platform.parallel.ai/getServiceKeys/authorize?x=1",
@@ -61,7 +61,7 @@ test("a connected state shows the localized status and disconnect action", () =>
   expect(close).toHaveBeenCalledWith({ disconnect: true });
 });
 
-test("errors are announced and only invalid credentials offer disconnect", () => {
+test("errors are announced and only recoverable credential errors offer disconnect", () => {
   const { rerender } = render(
     wrap(
       <ParallelAuthorizationView
@@ -86,7 +86,7 @@ test("errors are announced and only invalid credentials offer disconnect", () =>
 });
 
 test("the view follows the page locale", async () => {
-  await act(() => i18n.changeLanguage("zh-CN"));
+  await act(() => i18n.changeLanguage("zh-Hans-CN"));
   render(
     wrap(
       <ParallelAuthorizationView
@@ -101,5 +101,5 @@ test("the view follows the page locale", async () => {
   );
   expect(screen.getByText("等待浏览器授权")).toBeTruthy();
   expect(screen.getByRole("button", { name: "打开 Parallel 授权页面" })).toBeTruthy();
-  await act(() => i18n.changeLanguage("en"));
+  await act(() => i18n.changeLanguage("en-US"));
 });

@@ -55,7 +55,7 @@ test("the built-in registry ships the version from each extension artifact", asy
   }
 });
 
-test.each(["exa", "hugging-face"])(
+test.each(["exa", "hugging-face", "parallel"])(
   "%s switches tools on OAuth connect and disconnect",
   verifyOptionalOAuth,
 );

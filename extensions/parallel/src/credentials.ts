@@ -1,4 +1,4 @@
-import type { SpiritExtensionContext } from "@spiritagent/extension-toolkit/desktop-ui";
+import type { SpiritExtensionContext } from "@spiritagent/extension-sdk";
 
 import {
   ParallelOAuthError,

@@ -1,0 +1,35 @@
+{
+  "metadata": {
+    "displayName": "Parallel",
+    "description": "البحث وجلب المحتوى.",
+    "keywords": {
+      "search": "بحث",
+      "fetch": "جلب",
+      "research": "أبحاث"
+    }
+  },
+  "authorization": {
+    "oauth": {
+      "displayName": "OAuth"
+    }
+  },
+  "mcp": {
+    "parallel": {
+      "displayName": "Parallel"
+    }
+  },
+  "views": {
+    "authorize": {
+      "title": "Parallel"
+    }
+  },
+  "parallel": {
+    "waiting": "في انتظار التفويض عبر المتصفح",
+    "openAuthorizationPage": "فتح صفحة تفويض Parallel",
+    "connected": "متصل بـ Parallel",
+    "disconnect": "قطع الاتصال"
+  },
+  "common": {
+    "cancel": "إلغاء"
+  }
+}

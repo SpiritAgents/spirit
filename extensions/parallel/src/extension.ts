@@ -2,7 +2,7 @@ import type {
   SpiritDesktopActionContext,
   SpiritDesktopViewSession,
   SpiritExtensionContext,
-} from "@spiritagent/extension-toolkit/desktop-ui";
+} from "@spiritagent/extension-sdk";
 
 import {
   createParallelCredentialManager,

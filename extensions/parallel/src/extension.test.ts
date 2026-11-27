@@ -4,7 +4,7 @@ import type {
   SpiritDesktopActionContext,
   SpiritDesktopViewSession,
   SpiritExtensionContext,
-} from "@spiritagent/extension-toolkit/desktop-ui";
+} from "@spiritagent/extension-sdk";
 
 import {
   createParallelExtension,
@@ -40,6 +40,16 @@ function fixture() {
       manifestPath: "/extension/.spirit/extension.json",
       main: "index.mjs",
     },
+    product: { name: "Spirit" },
+    locale: "en-US",
+    contributionPoints: {
+      list: () => [],
+      onDidChange: () => () => {},
+      getDefinition: () => undefined,
+      listDefinitions: () => [],
+      resolveIcon: async () => undefined,
+    },
+    apis: {} as SpiritExtensionContext["apis"],
     signal: controller.signal,
     log(message) {
       logs.push(message);
@@ -63,7 +73,13 @@ function fixture() {
       async openExternal() {
         assert.fail("tests inject openExternal");
       },
+      webViews: {} as never,
+      workspaces: {} as never,
+      sessions: {} as never,
       tabs: {
+        async list() {
+          return [];
+        },
         async open() {
           return {} as never;
         },
@@ -72,7 +88,11 @@ function fixture() {
         async update() {},
         emit() {},
       },
-      automationTriggers: { async update() {} },
+      storage: {} as never,
+      background: {} as never,
+      models: {} as never,
+      notifications: {} as never,
+      pages: { emit() {} },
     },
     secrets: {
       async get(key) {
