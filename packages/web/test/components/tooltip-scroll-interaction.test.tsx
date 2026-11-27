@@ -13,7 +13,12 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   FilteredOverlayMenu,
   FilteredOverlayMenuTrigger,
@@ -475,4 +480,208 @@ test("an opening timer waits for the pending scroll hit-test before showing cont
   expect(screen.queryByTestId("detail")).toBeNull();
   await advance(150);
   expect(screen.getByTestId("detail").textContent).toContain("beta");
+});
+
+function TriggerMenuFixture({
+  suppressTooltipWhenOpen = true,
+  withInnerTooltip = false,
+}: {
+  suppressTooltipWhenOpen?: boolean;
+  withInnerTooltip?: boolean;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  return (
+    <TooltipProvider>
+      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+        <Tooltip
+          open={suppressTooltipWhenOpen && menuOpen ? false : undefined}
+          delayDuration={0}
+          disableHoverableContent
+        >
+          <TooltipTrigger asChild>
+            <DropdownMenuTrigger asChild>
+              <button data-testid="menu-trigger" type="button">
+                Work Location
+              </button>
+            </DropdownMenuTrigger>
+          </TooltipTrigger>
+          <TooltipContent side="top" sideOffset={4}>
+            Select Work Location
+          </TooltipContent>
+        </Tooltip>
+        <DropdownMenuContent side="top" align="start">
+          {withInnerTooltip ? (
+            <Tooltip delayDuration={0} disableHoverableContent>
+              <TooltipTrigger asChild>
+                <DropdownMenuItem data-testid="menu-option">Local</DropdownMenuItem>
+              </TooltipTrigger>
+              <TooltipContent side="right" sideOffset={8}>
+                Local Detail
+              </TooltipContent>
+            </Tooltip>
+          ) : (
+            <DropdownMenuItem data-testid="menu-option">Local</DropdownMenuItem>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </TooltipProvider>
+  );
+}
+
+function getPortalTopLevelNode(element: Element): ChildNode | null {
+  let node: ChildNode | null = element;
+  while (node && node.parentNode !== document.body) {
+    node = node.parentNode;
+  }
+  return node;
+}
+
+function isBehindInDomOrder(behind: Element, front: Element): boolean {
+  const behindRoot = getPortalTopLevelNode(behind);
+  const frontRoot = getPortalTopLevelNode(front);
+  if (!behindRoot || !frontRoot) {
+    return false;
+  }
+  return Boolean(behindRoot.compareDocumentPosition(frontRoot) & Node.DOCUMENT_POSITION_FOLLOWING);
+}
+
+function getTooltipElement(): HTMLElement {
+  const element = document.querySelector<HTMLElement>('[data-slot="tooltip-content"]');
+  if (!element) {
+    throw new Error("Expected tooltip-content element in DOM");
+  }
+  return element;
+}
+
+test("keyboard opening a dropdown menu closes a suppressed tooltip immediately and keeps it behind the menu", async () => {
+  render(<TriggerMenuFixture suppressTooltipWhenOpen />);
+  const trigger = screen.getByTestId("menu-trigger");
+  trigger.getBoundingClientRect = () =>
+    ({
+      x: 100,
+      y: 200,
+      top: 200,
+      left: 100,
+      right: 200,
+      bottom: 228,
+      width: 100,
+      height: 28,
+      toJSON() {},
+    }) as DOMRect;
+
+  fireEvent.keyDown(document.body, { key: "Tab" });
+  act(() => trigger.focus());
+  await advance();
+
+  const openTooltip = getTooltipElement();
+  expect(openTooltip.getAttribute("data-state")).toBe("delayed-open");
+
+  // Open the menu via keyboard (Enter triggers DropdownMenuTrigger onKeyDown).
+  fireEvent.keyDown(trigger, { key: "Enter" });
+  act(() => trigger.blur());
+  await advance(16);
+
+  const menu = screen.getByRole("menu");
+  const closingTooltip = getTooltipElement();
+  // Suppressed tooltip must start closing immediately (not stay open for 120ms).
+  expect(closingTooltip.getAttribute("data-state")).toBe("closed");
+  // Exiting tooltip must stay behind the newly opened menu in DOM order.
+  expect(isBehindInDomOrder(closingTooltip, menu)).toBe(true);
+
+  await advance(150);
+  expect(document.querySelector('[data-slot="tooltip-content"]')).toBeNull();
+});
+
+test("blur-delayed tooltip exit keeps the tooltip behind an already-open menu", async () => {
+  render(<TriggerMenuFixture suppressTooltipWhenOpen={false} />);
+  const trigger = screen.getByTestId("menu-trigger");
+
+  fireEvent.keyDown(document.body, { key: "Tab" });
+  act(() => trigger.focus());
+  await advance();
+  expect(getTooltipElement().getAttribute("data-state")).toBe("delayed-open");
+
+  fireEvent.keyDown(trigger, { key: "Enter" });
+  act(() => trigger.blur());
+  await advance(16);
+
+  const menu = screen.getByRole("menu");
+  expect(isBehindInDomOrder(getTooltipElement(), menu)).toBe(true);
+
+  // Advance past closeDelayMs (120ms) into the 100ms exit linger window.
+  await advance(130);
+  const closingTooltip = getTooltipElement();
+  expect(closingTooltip.getAttribute("data-state")).toBe("closed");
+  expect(isBehindInDomOrder(closingTooltip, menu)).toBe(true);
+});
+
+test("mouse click opening a dropdown menu keeps the exiting tooltip behind the menu", async () => {
+  render(<TriggerMenuFixture suppressTooltipWhenOpen />);
+  const trigger = screen.getByTestId("menu-trigger");
+  moveTo(trigger);
+  await advance();
+  expect(getTooltipElement().getAttribute("data-state")).toBe("delayed-open");
+
+  fireEvent.pointerDown(trigger, { pointerType: "mouse", button: 0, clientX: 20, clientY: 20 });
+  await advance(16);
+
+  const menu = screen.getByRole("menu");
+  const closingTooltip = getTooltipElement();
+  expect(closingTooltip.getAttribute("data-state")).toBe("closed");
+  expect(isBehindInDomOrder(closingTooltip, menu)).toBe(true);
+});
+
+test("opening a tooltip inside an open menu while the trigger tooltip is lingering layers the new tooltip above the menu", async () => {
+  render(<TriggerMenuFixture suppressTooltipWhenOpen withInnerTooltip />);
+  const trigger = screen.getByTestId("menu-trigger");
+  moveTo(trigger);
+  await advance();
+  expect(getTooltipElement().textContent).toContain("Select Work Location");
+
+  fireEvent.pointerDown(trigger, { pointerType: "mouse", button: 0, clientX: 20, clientY: 20 });
+  await advance(16);
+  const menu = screen.getByRole("menu");
+  expect(getTooltipElement().getAttribute("data-state")).toBe("closed");
+  expect(isBehindInDomOrder(getTooltipElement(), menu)).toBe(true);
+
+  // Hover an item inside the menu while the previous tooltip is still within its 100ms exit linger.
+  const option = screen.getByTestId("menu-option");
+  moveTo(option);
+  await advance(16);
+  const innerTooltip = getTooltipElement();
+  expect(innerTooltip.textContent).toContain("Local Detail");
+  expect(isBehindInDomOrder(menu, innerTooltip)).toBe(true);
+});
+
+test("unmounting a trigger during exit keeps the frozen anchor rect instead of drifting to origin", async () => {
+  const { rerender } = render(<Fixture showAlpha />);
+  const alpha = screen.getByTestId("alpha");
+  alpha.getBoundingClientRect = () =>
+    ({
+      x: 120,
+      y: 240,
+      top: 240,
+      left: 120,
+      right: 220,
+      bottom: 268,
+      width: 100,
+      height: 28,
+      toJSON() {},
+    }) as DOMRect;
+
+  moveTo(alpha);
+  await advance();
+  const wrapperBefore = getTooltipElement().parentElement as HTMLElement;
+  expect(wrapperBefore.hasAttribute("data-radix-popper-content-wrapper")).toBe(true);
+  const transformBefore = wrapperBefore.style.transform;
+
+  // Simulate removing the hovered row (e.g. closing a menu or filtering a list) while closing.
+  fireEvent.pointerDown(alpha, { pointerType: "mouse", button: 0, clientX: 130, clientY: 250 });
+  rerender(<Fixture showAlpha={false} />);
+  await advance(16);
+
+  const closingTooltip = getTooltipElement();
+  expect(closingTooltip.getAttribute("data-state")).toBe("closed");
+  expect(closingTooltip.parentElement).toBe(wrapperBefore);
+  expect((closingTooltip.parentElement as HTMLElement).style.transform).toBe(transformBefore);
 });

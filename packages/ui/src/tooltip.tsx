@@ -293,7 +293,6 @@ function tooltipContentId(registrationId: string): string {
 function GlobalTooltipContentHost() {
   const global = useTooltipGlobalContext();
   const portalContainer = useUiPortalContainer();
-  const toLocalPoint = useUiPortalLocalPoint();
   useSyncExternalStore(
     subscribeTooltipContentHostRevision,
     getTooltipContentHostRevision,
@@ -315,12 +314,6 @@ function GlobalTooltipContentHost() {
   const isNonHoverableContent =
     registrationId !== null && !global.isRegistrationHoverableContent(registrationId);
   const dataState = tooltipContentStateAttribute(global.openKind, hasContent, global.open);
-  const lingerExitPosition =
-    !global.open && global.lingerContentScreenRect !== null ? global.lingerContentScreenRect : null;
-  const lingerExitLocal =
-    lingerExitPosition !== null
-      ? toLocalPoint(lingerExitPosition.top, lingerExitPosition.left)
-      : null;
   const handleContentRef = useCallback(
     (node: HTMLDivElement | null) => {
       composeElementRef(global.contentRef, node);
@@ -342,35 +335,14 @@ function GlobalTooltipContentHost() {
     appearance === "detail" ? TOOLTIP_CONTENT_DETAIL_CLASS : TOOLTIP_CONTENT_COMPACT_CLASS,
     contentRegistration.className,
     resolvedClassName,
-    isNonHoverableContent && "pointer-events-none",
+    (isNonHoverableContent || !global.open) && "pointer-events-none",
   );
-  if (lingerExitPosition !== null && lingerExitLocal !== null) {
-    return (
-      <PopoverPrimitive.Portal container={portalContainer}>
-        <div
-          ref={handleContentRef}
-          id={registrationId ? tooltipContentId(registrationId) : undefined}
-          role="tooltip"
-          data-slot="tooltip-content"
-          data-state={dataState}
-          style={{
-            position: "fixed",
-            top: lingerExitLocal.top,
-            left: lingerExitLocal.left,
-            transform: "none",
-          }}
-          className={contentClassName}
-          onAnimationEnd={contentRegistration.onAnimationEnd}
-          onPointerEnter={handleContentPointerEnter}
-        >
-          {renderedChildren}
-        </div>
-      </PopoverPrimitive.Portal>
-    );
-  }
 
+  // Keep the active PopoverPrimitive.Content mounted during exit linger (with a frozen virtual
+  // anchor) instead of swapping to a separate portaled node, which would append after later
+  // z-50 overlays such as DropdownMenu and jump the exiting tooltip in front of them.
   return (
-    <PopoverPrimitive.Portal container={portalContainer}>
+    <PopoverPrimitive.Portal key={global.openSessionId} container={portalContainer}>
       <PopoverPrimitive.Content
         ref={handleContentRef}
         id={registrationId ? tooltipContentId(registrationId) : undefined}
@@ -394,11 +366,14 @@ function GlobalTooltipContentHost() {
         onCloseAutoFocus={(event) => event.preventDefault()}
         onFocusOutside={(event) => event.preventDefault()}
         onPointerDownOutside={(event) => {
-          if (isEventTargetWithinTooltipCompanionOverlays(event.target)) {
+          if (!global.open || isEventTargetWithinTooltipCompanionOverlays(event.target)) {
             event.preventDefault();
           }
         }}
         onEscapeKeyDown={(event) => {
+          if (!global.open) {
+            return;
+          }
           contentRegistration.onEscapeKeyDown?.(event);
           global.dismissActiveItem();
         }}
@@ -608,7 +583,7 @@ function TooltipRoot<TItem = TooltipSwitchItem>({
     [getItemId],
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     stableRegistration.setRegistrationTiming(registrationId, {
       closeDelayMs,
       anchorLingerMs,
