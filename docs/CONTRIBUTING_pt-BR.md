@@ -21,16 +21,15 @@ Agradecemos o seu interesse no Spirit! Este projeto é um monorepo de código ab
 
 Na dúvida, uma Issue curta costuma ser mais rápida do que um PR grande que precisa ser refeito.
 
-## Programação com agentes
+## Assuma a responsabilidade pelas suas mudanças
 
-Escrever código com Cursor, Copilot ou outras ferramentas de agente é bem-vindo — mas **você continua responsável pelo diff que envia**:
+Implementar com agentes de codificação é o normal, e não esperamos que você revise cada linha do diff de código (a menos que a própria mudança seja simplificar a implementação ou refatorar a arquitetura). Ainda assim, **você é quem decide e responde pela mudança**:
 
-- Conseguir explicar _por que_ uma mudança foi feita, e não apenas que um modelo a produziu
-- Revisar a saída do agente: remover edições não relacionadas, lógica duplicada e camadas defensivas desnecessárias
-- Tratar o **texto visível ao modelo** (prompts de sistema, nomes e descrições de ferramentas, texto de eval) com cuidado extra — mantê-lo conciso, em inglês, e não repetir capacidades já declaradas no campo `tools` da requisição
-- Na descrição do PR, informar a motivação, o impacto e como você verificou a mudança
+- **Intenção e encaixe no produto:** Conseguir explicar por que a mudança vale a pena e se faz sentido para a definição de produto e a experiência do usuário do Spirit — sem enviar extras que o agente acabou acrescentando no caminho
+- **Comportamento e verificação real:** Confirmar que o resultado final corresponde ao esperado por meio de testes ou execuções reais, em vez de apenas aceitar que um modelo disse que terminou
+- **Comunicação direta:** Descrever claramente a motivação, o impacto no comportamento e a verificação no PR, e discutir escolhas de design diretamente com os mantenedores durante a revisão
 
-Agentes podem acelerar a implementação. Eles não substituem o seu julgamento.
+Os agentes podem escrever o código, mas o julgamento de produto e a experiência final continuam sob sua responsabilidade.
 
 ## Arquitetura e escopo
 

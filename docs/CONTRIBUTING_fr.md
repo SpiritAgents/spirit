@@ -21,16 +21,15 @@ Merci de votre intérêt pour Spirit ! Ce projet est un monorepo open source d�
 
 En cas de doute, une Issue courte est en général plus rapide qu’une grande PR à reprendre.
 
-## Codage assisté par agent
+## Assumer la responsabilité de vos changements
 
-Écrire du code avec Cursor, Copilot ou d’autres outils d’agent est bienvenu — mais **vous restez responsable du diff que vous soumettez** :
+Implémenter avec des agents de codage est désormais la norme, et nous n’attendons pas que vous relisiez chaque ligne du diff (sauf si le changement vise justement à simplifier l’implémentation ou à refactorer l’architecture). En revanche, **vous restez la personne qui décide et qui assume le changement** :
 
-- Être en mesure d’expliquer _pourquoi_ un changement a été fait, et pas seulement qu’un modèle l’a produit
-- Relire la sortie de l’agent : retirer les modifications sans rapport, la logique dupliquée et les couches défensives inutiles
-- Traiter le **texte visible par le modèle** (prompts système, noms et descriptions d’outils, texte d’éval) avec un soin particulier — le garder concis, en anglais, et ne pas répéter des capacités déjà déclarées dans le champ `tools` de la requête
-- Dans la description de la PR, indiquer la motivation, l’impact et la façon dont vous avez vérifié le changement
+- **Intention et adéquation produit :** Pouvoir expliquer pourquoi le changement mérite d’être fait et en quoi il est cohérent avec la définition produit et l’expérience utilisateur de Spirit — sans soumettre des ajouts accessoires laissés au passage par un agent
+- **Comportement et vérification réelle :** Confirmer que le comportement final correspond à ce que vous attendez via de vrais tests ou essais, plutôt que de vous fier à un modèle affirmant que c’est terminé
+- **Discussion directe :** Indiquer clairement la motivation, l’impact comportemental et la vérification dans la description de la PR, et échanger directement avec les mainteneurs sur les compromis de conception lors de la revue
 
-Les agents peuvent accélérer l’implémentation. Ils ne remplacent pas votre jugement.
+Les agents peuvent écrire le code, mais le jugement produit et l’expérience finale restent sous votre responsabilité.
 
 ## Architecture et périmètre
 

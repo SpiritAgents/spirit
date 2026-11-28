@@ -21,16 +21,15 @@ Gracias por tu interés en Spirit! Este proyecto es un monorepo de código abier
 
 En caso de duda, una Issue breve suele ser más rápida que un PR grande que hay que rehacer.
 
-## Programación con agentes
+## Hazte responsable de tus cambios
 
-Escribir código con Cursor, Copilot u otras herramientas de agente es bienvenido, pero **sigues siendo responsable del diff que envías**:
+Implementar con agentes de codificación es lo habitual, y no esperamos que revises línea por línea todo el diff de código (salvo que el cambio trate precisamente de simplificar la implementación o refactorizar la arquitectura). Aun así, **tú eres quien toma las decisiones y responde por el cambio**:
 
-- Poder explicar _por qué_ se hizo un cambio, y no solo que un modelo lo produjo
-- Revisar la salida del agente: quitar ediciones no relacionadas, lógica duplicada y capas defensivas innecesarias
-- Tratar el **texto visible para el modelo** (prompts de sistema, nombres y descripciones de herramientas, texto de eval) con cuidado adicional: mantenerlo conciso, en inglés, y no repetir capacidades ya declaradas en el campo `tools` de la solicitud
-- En la descripción del PR, indicar la motivación, el impacto y cómo verificaste el cambio
+- **Intención y encaje con el producto:** Poder explicar por qué vale la pena hacer este cambio y si encaja con la definición de producto y la experiencia de usuario de Spirit, sin enviar añadidos imprevistos que un agente metió de paso
+- **Comportamiento y verificación real:** Confirmar que el resultado final se comporta como esperas mediante pruebas o ejecuciones reales, en lugar de dar por bueno que un modelo diga que ya terminó
+- **Diálogo directo:** Explicar la motivación, el impacto en el comportamiento y cómo lo verificaste en la descripción del PR, y participar directamente con los mantenedores al discutir decisiones de diseño en la revisión
 
-Los agentes pueden acelerar la implementación. No pueden sustituir tu criterio.
+Los agentes pueden escribir el código, pero el criterio de producto y la experiencia final siguen siendo tuyos.
 
 ## Arquitectura y alcance
 

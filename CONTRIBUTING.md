@@ -21,16 +21,15 @@ Thank you for your interest in Spirit! This project is an open-source, tool-usin
 
 When in doubt, a quick Issue is usually faster than a large PR that needs rework.
 
-## Agentic coding
+## Own your changes
 
-Using Cursor, Copilot, or other agent tools to write code is welcome — but **you are still responsible for the diff you submit**:
+Implementing with coding agents is the norm, and we do not expect you to review every line of the code diff (unless the change itself is about simplifying implementation or refactoring architecture). Still, **you are the decision-maker and owner of the change**:
 
-- Be able to explain _why_ a change was made, not just that a model produced it
-- Review agent output: remove unrelated edits, duplicated logic, and unnecessary defensive layers
-- Treat **model-visible copy** (system prompts, tool names/descriptions, eval text) with extra care — keep it concise, in English, and avoid repeating capabilities already declared in the request `tools` field
-- In your PR description, state the motivation, impact, and how you verified the change
+- **Intent and product fit:** Be able to explain why the change is worth making and whether it fits Spirit's product definition and user experience — do not submit unexamined extras an agent happened to add along the way
+- **Behavior and real verification:** Confirm the final behavior matches what you intend through real tests or runs, rather than relying on a model claiming the work is done
+- **Direct discussion:** Explain the motivation, behavioral impact, and verification in your PR description, and engage directly with maintainers on design trade-offs during review
 
-Agents can speed up implementation; they cannot replace your judgment.
+Agents can write the code, but product judgment and the resulting experience remain yours.
 
 ## Architecture and scope
 

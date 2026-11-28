@@ -21,16 +21,15 @@ Vielen Dank für Ihr Interesse an Spirit! Dieses Projekt ist ein Open-Source-Mon
 
 Im Zweifel ist ein kurzes Issue meist schneller als ein großer PR, der nachgearbeitet werden muss.
 
-## Programmieren mit Agenten
+## Verantwortung für Ihre Änderungen
 
-Code mit Cursor, Copilot oder anderen Agent-Werkzeugen zu schreiben, ist willkommen — aber **Sie bleiben für den Diff verantwortlich, den Sie einreichen**:
+Die Umsetzung mit Coding-Agents ist heute normal, und wir erwarten nicht, dass Sie jede Zeile des Code-Diffs einzeln prüfen (es sei denn, das Ziel der Änderung ist gerade eine Vereinfachung der Implementierung oder ein Architektur-Refactor). Dennoch **bleiben Sie die entscheidende und verantwortliche Person für die Änderung**:
 
-- Können Sie erklären, _warum_ eine Änderung gemacht wurde, und nicht nur, dass ein Modell sie erzeugt hat
-- Prüfen Sie die Agent-Ausgabe: Entfernen Sie sachfremde Edits, duplizierte Logik und unnötige Verteidigungsschichten
-- Behandeln Sie **modellsichtbaren Text** (System-Prompts, Tool-Namen und -Beschreibungen, Eval-Text) mit besonderer Sorgfalt — knapp, auf Englisch, und ohne Fähigkeiten zu wiederholen, die im `tools`-Feld der Anfrage bereits deklariert sind
-- Nennen Sie in der PR-Beschreibung Motivation, Auswirkung und wie Sie die Änderung geprüft haben
+- **Absicht und Produktpassung:** Sie sollten erklären können, warum die Änderung sinnvoll ist und wie sie zu Spirits Produktdefinition und Nutzererlebnis passt — reichen Sie keine ungeprüften Zusatzänderungen ein, die ein Agent nebenbei vorgenommen hat
+- **Verhalten und echte Prüfung:** Bestätigen Sie das Endergebnis durch echte Tests oder Durchläufe, statt sich darauf zu verlassen, dass ein Modell die Aufgabe als erledigt meldet
+- **Direkter Austausch:** Beschreiben Sie Motivation, Verhaltensänderungen und Prüfung klar im PR und diskutieren Sie Design-Abwägungen im Review direkt mit den Maintainern
 
-Agenten können die Umsetzung beschleunigen. Sie können Ihr Urteil nicht ersetzen.
+Den Code können Agenten schreiben, aber Produkturteil und das resultierende Erlebnis bleiben bei Ihnen.
 
 ## Architektur und Umfang
 
