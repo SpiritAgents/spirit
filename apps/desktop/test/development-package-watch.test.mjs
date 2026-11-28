@@ -12,6 +12,7 @@ import {
 } from "../scripts/dev-reload-graph.mjs";
 import {
   DevelopmentPackageBuildQueue,
+  WatchedFileTracker,
   developmentReloadSignalPath,
   isIgnoredPackageWatchPath,
   isUiLocaleSource,
@@ -162,4 +163,45 @@ test("reload signals replace the previous generation atomically", () => {
       .filter((file) => file.endsWith(".tmp")).length,
     0,
   );
+});
+
+test("watched file tracker ignores atime-only updates and detects real edits, renames, and deletions", () => {
+  const root = fixture();
+  const srcDir = path.join(root, "src");
+  fs.mkdirSync(srcDir);
+  const file = path.join(srcDir, "script.mjs");
+  fs.writeFileSync(file, "export const v = 1;\n");
+  const initialMtime = new Date(1_700_000_000_000);
+  fs.utimesSync(file, initialMtime, initialMtime);
+
+  const tracker = new WatchedFileTracker({
+    ignore: (absolute, dir) => isIgnoredPackageWatchPath(path.relative(dir, absolute)),
+  });
+  tracker.seedDirectory(root);
+
+  // Access-time update alone (like macOS FSEvents firing when a build runs a watched script)
+  // must not schedule a rebuild.
+  fs.utimesSync(file, new Date(initialMtime.getTime() + 10_000), initialMtime);
+  assert.equal(tracker.recordChange(file, root), false);
+  assert.equal(tracker.recordChange(srcDir, root), false);
+
+  // Real content edit changes mtime/size and schedules a rebuild once.
+  const editedMtime = new Date(initialMtime.getTime() + 1_000);
+  fs.writeFileSync(file, "export const v = 2;\n");
+  fs.utimesSync(file, new Date(initialMtime.getTime() + 20_000), editedMtime);
+  assert.equal(tracker.recordChange(file, root), true);
+  assert.equal(tracker.recordChange(file, root), false);
+
+  // Atomic save (replace inode with same size and mtime) still triggers a rebuild.
+  const replacement = path.join(srcDir, "script.mjs.tmp");
+  fs.writeFileSync(replacement, "export const v = 3;\n");
+  fs.utimesSync(replacement, new Date(initialMtime.getTime() + 20_000), editedMtime);
+  fs.renameSync(replacement, file);
+  assert.equal(tracker.recordChange(file, root), true);
+  assert.equal(tracker.recordChange(file, root), false);
+
+  // Deleting a tracked file triggers a rebuild; a second event on the missing path does not.
+  fs.unlinkSync(file);
+  assert.equal(tracker.recordChange(file, root), true);
+  assert.equal(tracker.recordChange(file, root), false);
 });

@@ -122,6 +122,139 @@ function runPackageBuild(name) {
   });
 }
 
+function readFileSignature(filePath) {
+  let stat;
+  try {
+    stat = fs.statSync(filePath);
+  } catch (error) {
+    if (error?.code === "ENOENT" || error?.code === "ENOTDIR") {
+      return { kind: "missing" };
+    }
+    return { kind: "unknown" };
+  }
+  if (stat.isDirectory()) {
+    return { kind: "directory" };
+  }
+  return {
+    kind: "file",
+    mtimeMs: stat.mtimeMs,
+    size: stat.size,
+    ino: stat.ino,
+  };
+}
+
+function sameFileSignature(a, b) {
+  return (
+    a?.kind === "file" &&
+    b?.kind === "file" &&
+    a.mtimeMs === b.mtimeMs &&
+    a.size === b.size &&
+    a.ino === b.ino
+  );
+}
+
+/**
+ * macOS FSEvents emits "change" notifications on metadata-only updates such as atime
+ * when a build executes or reads a watched file (e.g. scripts/product/generate-content.mjs).
+ * Track each watched file's mtime/size/inode so only real edits or additions/deletions rebuild.
+ */
+export class WatchedFileTracker {
+  constructor({ ignore = () => false } = {}) {
+    this.ignore = ignore;
+    this.signatures = new Map();
+  }
+
+  seedFile(filePath) {
+    const signature = readFileSignature(filePath);
+    if (signature.kind === "file") {
+      this.signatures.set(filePath, signature);
+    }
+  }
+
+  seedDirectory(rootDir, currentDir = rootDir) {
+    let entries;
+    try {
+      entries = fs.readdirSync(currentDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const absolute = path.join(currentDir, entry.name);
+      if (this.ignore(absolute, rootDir)) continue;
+      if (entry.isDirectory()) {
+        this.seedDirectory(rootDir, absolute);
+      } else if (entry.isFile()) {
+        this.seedFile(absolute);
+      }
+    }
+  }
+
+  recordChange(filePath, rootDir = path.dirname(filePath)) {
+    const signature = readFileSignature(filePath);
+    if (signature.kind === "unknown") {
+      return true;
+    }
+    if (signature.kind === "missing") {
+      let removed = this.signatures.delete(filePath);
+      const prefix = `${filePath}${path.sep}`;
+      for (const tracked of this.signatures.keys()) {
+        if (tracked.startsWith(prefix)) {
+          this.signatures.delete(tracked);
+          removed = true;
+        }
+      }
+      return removed;
+    }
+    if (signature.kind === "directory") {
+      return this.#syncDirectory(filePath, rootDir);
+    }
+    const previous = this.signatures.get(filePath);
+    if (sameFileSignature(previous, signature)) {
+      return false;
+    }
+    this.signatures.set(filePath, signature);
+    return true;
+  }
+
+  #syncDirectory(directory, rootDir) {
+    let changed = false;
+    const seen = new Set();
+    const walk = (dir) => {
+      let entries;
+      try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of entries) {
+        const absolute = path.join(dir, entry.name);
+        if (this.ignore(absolute, rootDir)) continue;
+        if (entry.isDirectory()) {
+          walk(absolute);
+        } else if (entry.isFile()) {
+          seen.add(absolute);
+          const signature = readFileSignature(absolute);
+          if (signature.kind !== "file") continue;
+          const previous = this.signatures.get(absolute);
+          if (!sameFileSignature(previous, signature)) {
+            this.signatures.set(absolute, signature);
+            changed = true;
+          }
+        }
+      }
+    };
+    walk(directory);
+    const prefix = `${directory}${path.sep}`;
+    for (const tracked of this.signatures.keys()) {
+      if (tracked.startsWith(prefix) && !seen.has(tracked)) {
+        this.signatures.delete(tracked);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+}
+
 function main() {
   const names = developmentWatchPackageNames(repoRoot);
   const queue = new DevelopmentPackageBuildQueue({
@@ -136,14 +269,20 @@ function main() {
       console.error(`[dev] ${name} build failed; keeping the current Electron runtime`, error);
     },
   });
+  const isIgnored = (absolute, rootDir) =>
+    isIgnoredPackageWatchPath(path.relative(rootDir, absolute)) ||
+    isUiLocaleSource(repoRoot, absolute);
+  const tracker = new WatchedFileTracker({ ignore: isIgnored });
   const watchers = [];
 
   for (const name of names) {
     const packageRoot = path.join(repoRoot, "packages", name.slice(SPIRIT_SCOPE.length));
+    tracker.seedDirectory(packageRoot);
     const watcher = fs.watch(packageRoot, { recursive: true }, (_event, file) => {
-      if (!file || isIgnoredPackageWatchPath(file)) return;
+      if (!file) return;
       const absolute = path.join(packageRoot, file.toString());
-      if (isUiLocaleSource(repoRoot, absolute)) return;
+      if (isIgnored(absolute, packageRoot)) return;
+      if (!tracker.recordChange(absolute, packageRoot)) return;
       for (const affected of developmentBuildClosure([name], repoRoot)) queue.schedule(affected);
     });
     watchers.push(watcher);
@@ -157,7 +296,11 @@ function main() {
     },
   ];
   for (const input of globalInputs) {
-    const watcher = fs.watch(input.file, () => {
+    tracker.seedFile(input.file);
+    const base = path.basename(input.file);
+    const watcher = fs.watch(path.dirname(input.file), (_event, filename) => {
+      if (filename && filename.toString() !== base) return;
+      if (!tracker.recordChange(input.file)) return;
       for (const name of developmentBuildClosure(input.packages, repoRoot)) queue.schedule(name);
     });
     watchers.push(watcher);
