@@ -12,8 +12,9 @@ use crate::{
         BridgeRuntimeSnapshot,
     },
     host_runtime::{
-        RuntimeEvent, approval_prompt_text, build_tool_result_block, format_tool_ui_message,
-        tool_approval_block, tool_failed_block,
+        RuntimeEvent, ToolUiRequest, approval_prompt_text, build_tool_preview_block,
+        build_tool_result_block, build_tool_running_block, format_tool_ui_message,
+        tool_approval_block, tool_failed_block, upsert_tool_message,
     },
     ports::SubagentSessionSummary,
     session::SessionModel,
@@ -138,8 +139,8 @@ impl RuntimeSyncState {
                             ),
                         }
                     } else {
-                        self.events.push_back(RuntimeEvent::PushMessage(
-                            ThreadMessage::with_tool_block(
+                        self.events.push_back(RuntimeEvent::UpsertToolMessage {
+                            message: ThreadMessage::with_tool_block(
                                 MessageRole::Agent,
                                 approval_body,
                                 tool_approval_block(
@@ -150,7 +151,8 @@ impl RuntimeSyncState {
                                     approval.auto_review_block_reason.as_deref(),
                                 ),
                             ),
-                        ));
+                            insert: true,
+                        });
                     }
                 }
                 BridgeRuntimeEvent::QuestionsRequested { questions } => {
@@ -161,20 +163,70 @@ impl RuntimeSyncState {
                         questions: questions.questions,
                     });
                 }
-                BridgeRuntimeEvent::ToolCallStarted { .. } => {}
+                BridgeRuntimeEvent::ToolCallStarted {
+                    tool_call_id,
+                    tool_name,
+                    request,
+                } => {
+                    if should_hide_tool_card(&tool_name) {
+                        continue;
+                    }
+                    let parsed_request = tool_request_from_host_value(request)
+                        .unwrap_or_else(|_| ToolUiRequest::new(tool_name.clone(), Value::Null));
+                    let block =
+                        build_tool_running_block(&tool_name, &tool_call_id, &parsed_request);
+                    self.events.push_back(RuntimeEvent::UpsertToolMessage {
+                        message: ThreadMessage::with_tool_block(
+                            MessageRole::Agent,
+                            String::new(),
+                            block,
+                        ),
+                        insert: true,
+                    });
+                }
                 BridgeRuntimeEvent::StreamingToolPreview {
                     tool_call_id,
                     tool_name,
                     arguments_json,
                 } => {
+                    if should_hide_tool_card(&tool_name) {
+                        continue;
+                    }
                     let request = tool_request_from_streaming_preview(&tool_name, &arguments_json);
-                    self.events.push_back(RuntimeEvent::UpsertToolPreview {
-                        tool_call_id,
-                        tool_name,
-                        arguments: request.arguments,
+                    let block = build_tool_preview_block(&tool_name, &tool_call_id, &request);
+                    self.events.push_back(RuntimeEvent::UpsertToolMessage {
+                        message: ThreadMessage::with_tool_block(
+                            MessageRole::Agent,
+                            String::new(),
+                            block,
+                        ),
+                        insert: true,
                     });
                 }
-                BridgeRuntimeEvent::ApprovalResolved { .. } => {}
+                BridgeRuntimeEvent::ApprovalResolved {
+                    tool_call_id,
+                    tool_name,
+                    request,
+                    decision_kind,
+                } => {
+                    if matches!(decision_kind.as_str(), "deny" | "guidance")
+                        || should_hide_tool_card(&tool_name)
+                    {
+                        continue;
+                    }
+                    let parsed_request = tool_request_from_host_value(request)
+                        .unwrap_or_else(|_| ToolUiRequest::new(tool_name.clone(), Value::Null));
+                    let block =
+                        build_tool_running_block(&tool_name, &tool_call_id, &parsed_request);
+                    self.events.push_back(RuntimeEvent::UpsertToolMessage {
+                        message: ThreadMessage::with_tool_block(
+                            MessageRole::Agent,
+                            String::new(),
+                            block,
+                        ),
+                        insert: true,
+                    });
+                }
                 BridgeRuntimeEvent::HistoryCompacted {
                     dropped_messages,
                     summary_preview,
@@ -280,7 +332,7 @@ impl RuntimeSyncState {
                         match crate::background_task_display::task_tool_message(
                             task, &output, false, false, None,
                         ) {
-                            Ok(message) => self.events.push_back(RuntimeEvent::UpsertTaskTool {
+                            Ok(message) => self.events.push_back(RuntimeEvent::UpsertToolMessage {
                                 message,
                                 insert: true,
                             }),
@@ -290,13 +342,13 @@ impl RuntimeSyncState {
                         }
                         continue;
                     }
-                    if execution.tool_name.starts_with("todo_") {
+                    if should_hide_tool_card(&execution.tool_name) {
                         continue;
                     }
                     match tool_request_from_host_value(execution.request) {
                         Ok(request) => {
-                            self.events.push_back(RuntimeEvent::PushMessage(
-                                ThreadMessage::with_tool_block(
+                            self.events.push_back(RuntimeEvent::UpsertToolMessage {
+                                message: ThreadMessage::with_tool_block(
                                     MessageRole::Agent,
                                     if execution.failed {
                                         t!("tui.tool.failed", output = execution.output)
@@ -324,11 +376,12 @@ impl RuntimeSyncState {
                                         )
                                     },
                                 ),
-                            ));
+                                insert: true,
+                            });
                         }
                         Err(err) => {
-                            self.events.push_back(RuntimeEvent::PushMessage(
-                                ThreadMessage::with_tool_block(
+                            self.events.push_back(RuntimeEvent::UpsertToolMessage {
+                                message: ThreadMessage::with_tool_block(
                                     MessageRole::Agent,
                                     if execution.failed {
                                         t!(
@@ -360,7 +413,8 @@ impl RuntimeSyncState {
                                         )
                                     },
                                 ),
-                            ));
+                                insert: true,
+                            });
                         }
                     }
                 }
@@ -474,10 +528,15 @@ impl RuntimeSyncState {
     }
 
     pub(crate) fn push_subagent_live_message(&mut self, session_id: &str, message: ThreadMessage) {
-        self.subagent_message_cache
+        let cache = self
+            .subagent_message_cache
             .entry(session_id.to_string())
-            .or_default()
-            .push(message);
+            .or_default();
+        if message.tool_block.is_some() {
+            upsert_tool_message(cache, message, true);
+        } else {
+            cache.push(message);
+        }
     }
 
     pub(crate) fn handle_manual_tool_command_result(
@@ -575,7 +634,7 @@ impl RuntimeSyncState {
         match crate::background_task_display::task_tool_message(
             task, output, notice, restored, error,
         ) {
-            Ok(message) => self.events.push_back(RuntimeEvent::UpsertTaskTool {
+            Ok(message) => self.events.push_back(RuntimeEvent::UpsertToolMessage {
                 message,
                 insert: notice,
             }),
@@ -606,5 +665,167 @@ impl RuntimeSyncState {
                 MessageRole::Agent,
                 t!("tui.tool.failed", output = error).into_owned(),
             )));
+    }
+}
+
+fn should_hide_tool_card(tool_name: &str) -> bool {
+    tool_name.starts_with("todo_")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host_protocol::bridge::{
+        BridgeToolApprovalPrompt, BridgeToolApprovalRequest, BridgeToolExecution,
+    };
+    use crate::view::ToolUiPhase;
+    use serde_json::json;
+
+    fn drain_into_messages(sync: &mut RuntimeSyncState, messages: &mut Vec<ThreadMessage>) {
+        for event in sync.events.drain(..) {
+            match event {
+                RuntimeEvent::PushMessage(message) => messages.push(message),
+                RuntimeEvent::UpsertToolMessage { message, insert } => {
+                    upsert_tool_message(messages, message, insert);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn tool_lifecycle_updates_single_card_in_place() {
+        let mut sync = RuntimeSyncState::new();
+        let mut messages = Vec::new();
+        let request = json!({ "name": "read_file", "arguments": { "path": "README.md" } });
+
+        sync.apply_bridge_events(vec![BridgeRuntimeEvent::StreamingToolPreview {
+            tool_call_id: "call-1".to_string(),
+            tool_name: "read_file".to_string(),
+            arguments_json: r#"{"path":"README.md"}"#.to_string(),
+        }]);
+        drain_into_messages(&mut sync, &mut messages);
+        assert_eq!(messages.len(), 1);
+        assert_eq!(
+            messages[0].tool_block.as_ref().map(|b| b.phase),
+            Some(ToolUiPhase::Preview)
+        );
+
+        sync.apply_bridge_events(vec![BridgeRuntimeEvent::ToolCallStarted {
+            tool_call_id: "call-1".to_string(),
+            tool_name: "read_file".to_string(),
+            request: request.clone(),
+        }]);
+        drain_into_messages(&mut sync, &mut messages);
+        assert_eq!(messages.len(), 1);
+        assert_eq!(
+            messages[0].tool_block.as_ref().map(|b| b.phase),
+            Some(ToolUiPhase::Running)
+        );
+
+        sync.apply_bridge_events(vec![BridgeRuntimeEvent::ToolExecutionFinished {
+            execution: BridgeToolExecution {
+                host_ui: None,
+                tool_call_id: "call-1".to_string(),
+                tool_name: "read_file".to_string(),
+                request,
+                output: "hello".to_string(),
+                failed: false,
+            },
+        }]);
+        drain_into_messages(&mut sync, &mut messages);
+        assert_eq!(messages.len(), 1);
+        assert_eq!(
+            messages[0].tool_block.as_ref().map(|b| b.phase),
+            Some(ToolUiPhase::Succeeded)
+        );
+    }
+
+    #[test]
+    fn approval_flow_updates_preview_card_in_place() {
+        let mut sync = RuntimeSyncState::new();
+        let mut messages = Vec::new();
+        let request = json!({ "name": "delete_file", "arguments": { "path": "tmp.txt" } });
+
+        sync.apply_bridge_events(vec![
+            BridgeRuntimeEvent::StreamingToolPreview {
+                tool_call_id: "call-2".to_string(),
+                tool_name: "delete_file".to_string(),
+                arguments_json: r#"{"path":"tmp.txt"}"#.to_string(),
+            },
+            BridgeRuntimeEvent::ApprovalRequested {
+                approval: BridgePendingApproval {
+                    request_id: Some("req-1".to_string()),
+                    prompt: BridgeToolApprovalPrompt::Tool {
+                        request: BridgeToolApprovalRequest::DeleteFile {
+                            path: "tmp.txt".to_string(),
+                        },
+                    },
+                    request: request.clone(),
+                    remember_target: None,
+                    tool_call_id: Some("call-2".to_string()),
+                    tool_name: "delete_file".to_string(),
+                    subagent_session_id: None,
+                    subagent_title: None,
+                    auto_review_block_reason: None,
+                },
+            },
+        ]);
+        drain_into_messages(&mut sync, &mut messages);
+        assert_eq!(messages.len(), 1);
+        assert_eq!(
+            messages[0].tool_block.as_ref().map(|b| b.phase),
+            Some(ToolUiPhase::PendingApproval)
+        );
+
+        sync.apply_bridge_events(vec![BridgeRuntimeEvent::ApprovalResolved {
+            tool_call_id: "call-2".to_string(),
+            tool_name: "delete_file".to_string(),
+            request: request.clone(),
+            decision_kind: "allow".to_string(),
+        }]);
+        drain_into_messages(&mut sync, &mut messages);
+        assert_eq!(messages.len(), 1);
+        assert_eq!(
+            messages[0].tool_block.as_ref().map(|b| b.phase),
+            Some(ToolUiPhase::Running)
+        );
+
+        sync.apply_bridge_events(vec![BridgeRuntimeEvent::ToolExecutionFinished {
+            execution: BridgeToolExecution {
+                host_ui: None,
+                tool_call_id: "call-2".to_string(),
+                tool_name: "delete_file".to_string(),
+                request,
+                output: "denied".to_string(),
+                failed: true,
+            },
+        }]);
+        drain_into_messages(&mut sync, &mut messages);
+        assert_eq!(messages.len(), 1);
+        assert_eq!(
+            messages[0].tool_block.as_ref().map(|b| b.phase),
+            Some(ToolUiPhase::Failed)
+        );
+    }
+
+    #[test]
+    fn hidden_todo_tool_skips_preview_and_start_cards() {
+        let mut sync = RuntimeSyncState::new();
+        let mut messages = Vec::new();
+        sync.apply_bridge_events(vec![
+            BridgeRuntimeEvent::StreamingToolPreview {
+                tool_call_id: "call-todo".to_string(),
+                tool_name: "todo_write".to_string(),
+                arguments_json: "{}".to_string(),
+            },
+            BridgeRuntimeEvent::ToolCallStarted {
+                tool_call_id: "call-todo".to_string(),
+                tool_name: "todo_write".to_string(),
+                request: json!({ "name": "todo_write", "arguments": {} }),
+            },
+        ]);
+        drain_into_messages(&mut sync, &mut messages);
+        assert!(messages.is_empty());
     }
 }

@@ -24,14 +24,9 @@ impl ToolUiRequest {
 
 pub enum RuntimeEvent {
     PushMessage(ThreadMessage),
-    UpsertTaskTool {
+    UpsertToolMessage {
         message: ThreadMessage,
         insert: bool,
-    },
-    UpsertToolPreview {
-        tool_call_id: String,
-        tool_name: String,
-        arguments: serde_json::Value,
     },
     OpenAskQuestions {
         request_id: Option<String>,
@@ -47,6 +42,33 @@ pub enum RuntimeEvent {
     ReplacePendingAssistant(String),
     AssistantResponseCompleted,
     RemovePendingAssistant,
+}
+
+pub(crate) fn upsert_tool_message(
+    messages: &mut Vec<ThreadMessage>,
+    message: ThreadMessage,
+    insert: bool,
+) {
+    let id = message
+        .tool_block
+        .as_ref()
+        .and_then(|tool| tool.tool_call_id.as_deref())
+        .filter(|id| !id.is_empty());
+    if let Some(target_id) = id
+        && let Some(existing) = messages.iter_mut().rev().find(|entry| {
+            entry
+                .tool_block
+                .as_ref()
+                .and_then(|tool| tool.tool_call_id.as_deref())
+                == Some(target_id)
+        })
+    {
+        *existing = message;
+        return;
+    }
+    if insert {
+        messages.push(message);
+    }
 }
 
 fn tool_request_args_excerpt(request: &ToolUiRequest) -> String {
@@ -437,6 +459,23 @@ pub(crate) fn build_tool_preview_block(
     tool_call_id: &str,
     request: &ToolUiRequest,
 ) -> ToolUiBlock {
+    build_tool_in_progress_block(tool_name, tool_call_id, request, ToolUiPhase::Preview)
+}
+
+pub(crate) fn build_tool_running_block(
+    tool_name: &str,
+    tool_call_id: &str,
+    request: &ToolUiRequest,
+) -> ToolUiBlock {
+    build_tool_in_progress_block(tool_name, tool_call_id, request, ToolUiPhase::Running)
+}
+
+fn build_tool_in_progress_block(
+    tool_name: &str,
+    tool_call_id: &str,
+    request: &ToolUiRequest,
+    phase: ToolUiPhase,
+) -> ToolUiBlock {
     let (headline, detail_lines) = preview_summary_for_tool(tool_name, request);
     let suppress_expand = spirit_ui_suppresses_expand(&request.arguments);
     let args_excerpt = if suppress_expand {
@@ -447,7 +486,7 @@ pub(crate) fn build_tool_preview_block(
     ToolUiBlock {
         tool_call_id: Some(tool_call_id.to_string()),
         tool_name: tool_name.to_string(),
-        phase: ToolUiPhase::Preview,
+        phase,
         headline,
         detail_lines,
         image_paths: Vec::new(),

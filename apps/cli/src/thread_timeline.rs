@@ -498,26 +498,14 @@ pub(crate) fn append_presentation_events(
                     }
                 }
                 RuntimeEvent::PushMessage(message) => projection.messages.push(message),
-                RuntimeEvent::UpsertTaskTool { message, insert } => {
-                    let id = message
-                        .tool_block
-                        .as_ref()
-                        .and_then(|tool| tool.tool_call_id.as_ref());
-                    let existing = projection.messages.iter_mut().find(|entry| {
-                        id.is_some()
-                            && entry
-                                .tool_block
-                                .as_ref()
-                                .and_then(|tool| tool.tool_call_id.as_ref())
-                                == id
-                    });
-                    if let Some(existing) = existing {
-                        *existing = message;
-                    } else if insert {
-                        projection.messages.push(message);
-                    }
+                RuntimeEvent::UpsertToolMessage { message, insert } => {
+                    crate::host_runtime::upsert_tool_message(
+                        &mut projection.messages,
+                        message,
+                        insert,
+                    );
                 }
-                RuntimeEvent::UpsertToolPreview { .. } | RuntimeEvent::OpenAskQuestions { .. } => {}
+                RuntimeEvent::OpenAskQuestions { .. } => {}
             }
         }
     }
