@@ -6,16 +6,7 @@ thread_local! {
     static INPUT_CURSOR_DEBUG_SIGNATURE: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
-pub(in crate::ui) fn input_mode_title(input_mode: MainInputMode) -> String {
-    match input_mode {
-        MainInputMode::Agent => t!("ui.input.title_agent").into_owned(),
-        MainInputMode::Plan => t!("ui.input.title_plan").into_owned(),
-        MainInputMode::Ask => t!("ui.input.title_ask").into_owned(),
-        MainInputMode::Debug => t!("ui.input.title_debug").into_owned(),
-    }
-}
-
-/// Input box border and title (legend); Agent mode is dimmed separately, Shell / Plan keep the original high-contrast outline.
+/// Input box border; Agent mode is dimmed separately, Shell / Plan keep the original high-contrast outline.
 pub(in crate::ui) fn input_block_border_style(
     shell_mode_active: bool,
     input_mode: MainInputMode,

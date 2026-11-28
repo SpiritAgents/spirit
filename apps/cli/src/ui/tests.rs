@@ -279,14 +279,39 @@ fn input_cursor_moves_to_trailing_empty_row_when_last_line_fills_width() {
 }
 
 #[test]
-fn plan_mode_input_uses_yellow_border_and_text_and_plan_title() {
-    let title = input_mode_title(MainInputMode::Plan);
+fn plan_mode_input_uses_yellow_border_and_text() {
     let border = input_block_border_style(false, MainInputMode::Plan, false);
     let text = input_text_style(false, MainInputMode::Plan, false);
 
-    assert_eq!(title, t!("ui.input.title_plan").into_owned());
     assert_eq!(border.fg, Some(Color::Yellow));
     assert_eq!(text.fg, Some(Color::Yellow));
+}
+
+#[test]
+fn composer_renders_rounded_border_without_top_left_title() {
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "welcome"));
+    app.inline_mode = true;
+    app.committed_history_lines = usize::MAX;
+
+    let lines = render_ui_lines(&app, 80, 10);
+    let snapshot = lines.join("\n");
+    let top_row = lines
+        .iter()
+        .find(|line| line.starts_with("╭─") && line.ends_with("─╮"));
+    let bottom_row = lines
+        .iter()
+        .find(|line| line.starts_with("╰─") && line.ends_with("─╯"));
+
+    assert!(
+        top_row.is_some() && bottom_row.is_some(),
+        "expected rounded composer border without title legend, got:\n{snapshot}"
+    );
+    assert!(
+        !top_row
+            .unwrap()
+            .contains(t!("ui.input.title_agent").as_ref()),
+        "composer top border should not include Agent title, got:\n{snapshot}"
+    );
 }
 
 #[test]
@@ -2074,7 +2099,7 @@ fn inline_mode_keeps_input_below_uncommitted_live_tail() {
 
     let lines = render_ui_lines(&app, 80, 20);
     let snapshot = lines.join("\n");
-    let input_row = lines.iter().position(|line| line.contains("┌Agent"));
+    let input_row = lines.iter().position(|line| line.contains("╭─"));
     let live_row = lines
         .iter()
         .position(|line| line.contains("streaming reply"));
@@ -2092,7 +2117,7 @@ fn inline_mode_keeps_footer_directly_below_input() {
 
     let lines = render_ui_lines(&app, 80, 20);
     let snapshot = lines.join("\n");
-    let input_bottom = lines.iter().position(|line| line.contains("└"));
+    let input_bottom = lines.iter().position(|line| line.contains("╰"));
     let footer_row = lines.iter().position(|line| {
         line.contains(t!("ui.footer.approval.default").as_ref())
             && line.contains(t!("ui.footer.loop.off").as_ref())
@@ -2101,7 +2126,7 @@ fn inline_mode_keeps_footer_directly_below_input() {
         input_bottom.is_some() && footer_row == Some(input_bottom.unwrap() + 1),
         "inline footer should sit directly below the input box, got:\n{snapshot}"
     );
-    let input_top = lines.iter().position(|line| line.contains("┌Agent"));
+    let input_top = lines.iter().position(|line| line.contains("╭─"));
     assert_eq!(
         input_top,
         Some(1),
@@ -2352,7 +2377,7 @@ fn empty_session_renders_spirit_glyph_in_inline_without_polluting_scrollback() {
     let glyph_row = lines
         .iter()
         .position(|line| line.contains(EMPTY_STATE_GLYPH_LINES[2]));
-    let input_row = lines.iter().position(|line| line.contains("┌Agent"));
+    let input_row = lines.iter().position(|line| line.contains("╭─"));
     assert!(
         glyph_row.is_some() && input_row.is_some() && glyph_row.unwrap() < input_row.unwrap(),
         "inline empty session should render Spirit glyph above composer, got:\n{snapshot}"

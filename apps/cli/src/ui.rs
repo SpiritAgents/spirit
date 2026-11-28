@@ -5,7 +5,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Clear, Paragraph, Wrap},
+    widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap},
 };
 use ratatui_image::picker::Picker;
 use ratatui_image::{Resize, StatefulImage, protocol::StatefulProtocol};
@@ -847,11 +847,6 @@ fn draw_input_block(
     );
     let input_border_style =
         input_block_border_style(app.shell_mode_active, app.input_mode, show_bottom_form);
-    let input_title = if app.shell_mode_active {
-        t!("ui.input.title_shell").into_owned()
-    } else {
-        input_mode_title(app.input_mode)
-    };
     let input = Paragraph::new(build_input_lines(
         app,
         area.width.saturating_sub(2) as usize,
@@ -860,8 +855,8 @@ fn draw_input_block(
     .block(
         Block::default()
             .borders(Borders::ALL)
-            .border_style(input_border_style)
-            .title(Line::from(Span::styled(input_title, input_border_style))),
+            .border_type(BorderType::Rounded)
+            .border_style(input_border_style),
     );
     frame.render_widget(input, area);
 }
