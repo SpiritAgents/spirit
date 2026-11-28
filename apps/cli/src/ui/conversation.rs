@@ -10,6 +10,78 @@ const TOOL_IMAGE_MAX_ROWS: u16 = 12;
 const TOOL_IMAGE_MEDIUM_ROWS: u16 = 8;
 const TOOL_IMAGE_MIN_ROWS: u16 = 6;
 
+// Rasterized from packages/brand/assets/glyph-{black,white}.svg (142x157) into 2x4 Braille dots.
+#[rustfmt::skip]
+pub(in crate::ui) const EMPTY_STATE_GLYPH_LINES: &[&str] = &[
+    "⣷⣦⣤⣀",
+    "⢸⣿⣿⣿⣿⣶⣤⣄⡀",
+    "⢸⣿⣿⡿⠛⠛⠛⠉⠉⠁",
+    "⠈⣿⡿⠁",
+    " ⡟",
+];
+
+pub(in crate::ui) fn empty_state_glyph_size() -> (u16, u16) {
+    let glyph_w = EMPTY_STATE_GLYPH_LINES
+        .iter()
+        .map(|line| UnicodeWidthStr::width(*line))
+        .max()
+        .unwrap_or(0) as u16;
+    let title_w = UnicodeWidthStr::width(crate::product::NAME)
+        .saturating_add(1)
+        .saturating_add(UnicodeWidthStr::width(env!("CARGO_PKG_VERSION"))) as u16;
+    let width = glyph_w.max(title_w);
+    // 5 glyph rows + 1 blank spacer row + 1 title row
+    let height = EMPTY_STATE_GLYPH_LINES.len() as u16 + 2;
+    (width, height)
+}
+
+pub(in crate::ui) fn should_render_empty_state(app: &TuiViewModel) -> bool {
+    app.messages.is_empty()
+        && !app.pending_response_active
+        && app.pending_aux.is_none()
+        && app.persisted_standalone_pending_aux.is_none()
+}
+
+pub(in crate::ui) fn render_empty_state_glyph(frame: &mut ratatui::Frame<'_>, area: Rect) {
+    let (block_w, block_h) = empty_state_glyph_size();
+    if area.width < block_w || area.height < block_h {
+        return;
+    }
+    let glyph_w = EMPTY_STATE_GLYPH_LINES
+        .iter()
+        .map(|line| UnicodeWidthStr::width(*line))
+        .max()
+        .unwrap_or(0) as u16;
+    let title = crate::product::NAME;
+    let version = env!("CARGO_PKG_VERSION");
+    let title_w = UnicodeWidthStr::width(title)
+        .saturating_add(1)
+        .saturating_add(UnicodeWidthStr::width(version)) as u16;
+    let glyph_pad = " ".repeat((block_w.saturating_sub(glyph_w) / 2) as usize);
+    let title_pad = " ".repeat((block_w.saturating_sub(title_w) / 2) as usize);
+
+    let x = area.x + (area.width - block_w) / 2;
+    let y = area.y + (area.height - block_h) / 2;
+    let target = Rect::new(x, y, block_w, block_h);
+    let fg_style = Style::default().fg(Color::Reset);
+    let title_style = fg_style.add_modifier(Modifier::BOLD);
+    let version_style = subtle_aux_text_style();
+
+    let mut lines: Vec<Line<'static>> = EMPTY_STATE_GLYPH_LINES
+        .iter()
+        .map(|row| Line::from(Span::styled(format!("{glyph_pad}{row}"), fg_style)))
+        .collect();
+    lines.push(Line::default());
+    let mut title_spans = Vec::with_capacity(3);
+    if !title_pad.is_empty() {
+        title_spans.push(Span::raw(title_pad));
+    }
+    title_spans.push(Span::styled(title, title_style));
+    title_spans.push(Span::styled(format!(" {version}"), version_style));
+    lines.push(Line::from(title_spans));
+    frame.render_widget(Paragraph::new(lines), target);
+}
+
 pub(in crate::ui) struct HistoryRenderResult {
     pub(in crate::ui) lines: Vec<Line<'static>>,
     pub(in crate::ui) message_ranges: Vec<ConversationMessageRenderRange>,

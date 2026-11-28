@@ -371,8 +371,12 @@ pub fn draw_ui(
         .skip(history_scroll)
         .take(history_view_height)
         .collect();
+    let history_empty = visible.is_empty();
     let history = Paragraph::new(visible);
     frame.render_widget(history, chunks[0]);
+    if history_empty && should_render_empty_state(app) {
+        render_empty_state_glyph(frame, chunks[0]);
+    }
     render_history_tool_images(
         frame,
         chunks[0],
@@ -553,6 +557,21 @@ fn inline_uncommitted_live_count(app: &TuiViewModel, width: u16) -> u16 {
     live_lines.len().saturating_sub(committed) as u16
 }
 
+fn inline_shows_empty_state(
+    app: &TuiViewModel,
+    live_count: u16,
+    flags: &InlineSurfaceFlags,
+) -> bool {
+    live_count == 0
+        && should_render_empty_state(app)
+        && !inline_history_picker_active(app)
+        && !flags.show_picker
+        && !flags.show_inline_picker
+        && !flags.show_marketplace
+        && !flags.show_bottom_form
+        && !flags.show_suggestions
+}
+
 fn measure_inline_chrome(
     app: &TuiViewModel,
     width: u16,
@@ -601,7 +620,16 @@ fn measure_inline_chrome(
     let max_live_h = viewport_h
         .saturating_sub(reserved_below_live)
         .saturating_sub(gap_h);
-    let live_h = live_count.min(max_live_h);
+    let live_h = if inline_shows_empty_state(app, live_count, flags) {
+        let (glyph_w, glyph_h) = empty_state_glyph_size();
+        if width >= glyph_w && max_live_h >= glyph_h {
+            glyph_h.saturating_add(1).min(max_live_h)
+        } else {
+            0
+        }
+    } else {
+        live_count.min(max_live_h)
+    };
     InlineChromeLayout {
         input_height,
         overlay_h,
@@ -681,38 +709,42 @@ fn draw_inline_ui(
     let mut idx = 0;
     if live_h > 0 {
         let live_area = chunks[idx];
-        let live_visible = if history_picker {
-            let max_scroll = live.len().saturating_sub(live_h as usize);
-            let offset_bottom = app.history_offset_from_bottom.min(max_scroll);
-            let history_scroll = max_scroll.saturating_sub(offset_bottom);
-            let visible: Vec<Line<'static>> = live
-                .iter()
-                .skip(history_scroll)
-                .take(live_h as usize)
-                .cloned()
-                .collect();
-            if let Some((plain, message_ranges)) = picker_meta {
-                feedback.conversation_panel = Some(ConversationPanelRenderFeedback {
-                    hit: ConversationPanelHit {
-                        x: live_area.x,
-                        y: live_area.y,
-                        w: live_area.width.max(1),
-                        h: live_area.height.max(1),
-                        scroll: history_scroll,
-                        total_lines: live.len(),
-                    },
-                    plain_rows: plain,
-                    message_ranges,
-                    history_offset_from_bottom: offset_bottom,
-                });
-            }
-            visible
-        } else if live.len() as u16 > live_h {
-            live[live.len().saturating_sub(live_h as usize)..].to_vec()
+        if inline_shows_empty_state(app, live.len() as u16, &flags) {
+            render_empty_state_glyph(frame, live_area);
         } else {
-            live
-        };
-        frame.render_widget(Paragraph::new(live_visible), live_area);
+            let live_visible = if history_picker {
+                let max_scroll = live.len().saturating_sub(live_h as usize);
+                let offset_bottom = app.history_offset_from_bottom.min(max_scroll);
+                let history_scroll = max_scroll.saturating_sub(offset_bottom);
+                let visible: Vec<Line<'static>> = live
+                    .iter()
+                    .skip(history_scroll)
+                    .take(live_h as usize)
+                    .cloned()
+                    .collect();
+                if let Some((plain, message_ranges)) = picker_meta {
+                    feedback.conversation_panel = Some(ConversationPanelRenderFeedback {
+                        hit: ConversationPanelHit {
+                            x: live_area.x,
+                            y: live_area.y,
+                            w: live_area.width.max(1),
+                            h: live_area.height.max(1),
+                            scroll: history_scroll,
+                            total_lines: live.len(),
+                        },
+                        plain_rows: plain,
+                        message_ranges,
+                        history_offset_from_bottom: offset_bottom,
+                    });
+                }
+                visible
+            } else if live.len() as u16 > live_h {
+                live[live.len().saturating_sub(live_h as usize)..].to_vec()
+            } else {
+                live
+            };
+            frame.render_widget(Paragraph::new(live_visible), live_area);
+        }
         idx += 1;
     }
     if gap_h > 0 {

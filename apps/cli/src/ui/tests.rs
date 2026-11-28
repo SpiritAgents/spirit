@@ -2295,3 +2295,72 @@ fn history_omits_brand_header() {
         );
     }
 }
+
+#[test]
+fn empty_session_renders_centered_spirit_glyph_in_fullscreen_and_hides_with_messages() {
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "welcome"));
+    app.messages.clear();
+
+    let lines = render_ui_lines(&app, 80, 30);
+    let snapshot = lines.join("\n");
+    let first_glyph_row = lines
+        .iter()
+        .position(|line| line.contains(EMPTY_STATE_GLYPH_LINES[0]))
+        .expect("fullscreen empty session should render top row of Spirit glyph");
+    let widest_glyph_row = lines
+        .iter()
+        .position(|line| line.contains(EMPTY_STATE_GLYPH_LINES[2]))
+        .expect("fullscreen empty session should render widest row of Spirit glyph");
+    let expected_title = format!("{} {}", crate::product::NAME, env!("CARGO_PKG_VERSION"));
+    let title_row = lines
+        .iter()
+        .position(|line| line.contains(&expected_title))
+        .expect("fullscreen empty session should render Spirit title and version below glyph");
+    assert!(
+        (8..=12).contains(&first_glyph_row),
+        "Spirit glyph should be vertically centered in conversation area, got row {first_glyph_row}:\n{snapshot}"
+    );
+    assert!(widest_glyph_row > first_glyph_row);
+    assert_eq!(
+        title_row,
+        first_glyph_row + EMPTY_STATE_GLYPH_LINES.len() + 1,
+        "Spirit title should sit below the glyph with a blank spacer row, got:\n{snapshot}"
+    );
+
+    app.messages
+        .push(ThreadMessage::new(MessageRole::User, "hello"));
+    let non_empty_snapshot = render_ui_lines(&app, 80, 30).join("\n");
+    assert!(
+        !non_empty_snapshot.contains(EMPTY_STATE_GLYPH_LINES[2])
+            && !non_empty_snapshot.contains(&expected_title),
+        "non-empty session should hide Spirit empty-state glyph and title, got:\n{non_empty_snapshot}"
+    );
+}
+
+#[test]
+fn empty_session_renders_spirit_glyph_in_inline_without_polluting_scrollback() {
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "welcome"));
+    app.messages.clear();
+    app.inline_mode = true;
+
+    assert!(
+        inline_history_visual_lines(&app, 80).is_empty(),
+        "empty-state glyph must not be emitted into inline scrollback history"
+    );
+    let lines = render_ui_lines(&app, 80, 24);
+    let snapshot = lines.join("\n");
+    let glyph_row = lines
+        .iter()
+        .position(|line| line.contains(EMPTY_STATE_GLYPH_LINES[2]));
+    let input_row = lines.iter().position(|line| line.contains("┌Agent"));
+    assert!(
+        glyph_row.is_some() && input_row.is_some() && glyph_row.unwrap() < input_row.unwrap(),
+        "inline empty session should render Spirit glyph above composer, got:\n{snapshot}"
+    );
+
+    let tiny_snapshot = render_ui_lines(&app, 8, 6).join("\n");
+    assert!(
+        !tiny_snapshot.contains(EMPTY_STATE_GLYPH_LINES[2]),
+        "tiny viewport should omit empty-state glyph instead of clipping, got:\n{tiny_snapshot}"
+    );
+}
