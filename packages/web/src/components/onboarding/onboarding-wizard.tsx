@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { DESKTOP_PAGE_TITLE_CLASS } from "@/lib/desktop-typography";
 import { desktopFullscreenOverlayTintClass } from "@/lib/desktop-translucency-surface";
 import type { ShellOverlayPhase } from "@/lib/desktop-shell";
+import { shouldTriggerOnboardingEnterAdvance } from "@/lib/onboarding";
 import { prefersReducedMotion } from "@/lib/reduce-motion";
 import { useTheme } from "@/hooks/useTheme";
 import { cn } from "@/lib/utils";
@@ -184,24 +185,46 @@ export function OnboardingWizard({
     onPhaseChange?.(phase);
   }, [onPhaseChange, phase]);
 
+  const goToStep = useCallback(
+    (next: OnboardingStep) => {
+      if (next === step) {
+        return;
+      }
+      const nextDirection: StepDirection = next > step ? "forward" : "backward";
+      setHasManualNavigation(true);
+      setDirection(nextDirection);
+      setLeavingStep({
+        step,
+        direction: nextDirection,
+        ...(step === 3 ? { connectBottomFade: connectBottomFadeRef.current } : {}),
+      });
+      setStep(next);
+    },
+    [step],
+  );
+
+  useEffect(() => {
+    if (!active || phase !== "running") {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!shouldTriggerOnboardingEnterAdvance(event)) {
+        return;
+      }
+      event.preventDefault();
+      if (step < 4) {
+        goToStep((step + 1) as OnboardingStep);
+      } else {
+        onDone();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [active, goToStep, onDone, phase, step]);
+
   if (phase === "gone") {
     return null;
   }
-
-  const goToStep = (next: OnboardingStep) => {
-    if (next === step) {
-      return;
-    }
-    const nextDirection: StepDirection = next > step ? "forward" : "backward";
-    setHasManualNavigation(true);
-    setDirection(nextDirection);
-    setLeavingStep({
-      step,
-      direction: nextDirection,
-      ...(step === 3 ? { connectBottomFade: connectBottomFadeRef.current } : {}),
-    });
-    setStep(next);
-  };
 
   const exiting = phase === "leaving";
 

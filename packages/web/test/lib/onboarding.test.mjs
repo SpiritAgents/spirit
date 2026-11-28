@@ -6,6 +6,7 @@ import {
   resolveOnboardingCompletedKnown,
   resolveOnboardingExpected,
   resolveOnboardingVisible,
+  shouldTriggerOnboardingEnterAdvance,
 } from "../../src/lib/onboarding.ts";
 
 test("resolveOnboardingExpected shows wizard before snapshot is ready", () => {
@@ -155,6 +156,90 @@ test("resolveLaunchSplashActive hides splash once snapshot is ready", () => {
       hasHostError: false,
       hasRuntimeError: false,
     }),
+    false,
+  );
+});
+
+function enterKeyEvent(overrides = {}) {
+  return {
+    key: "Enter",
+    defaultPrevented: false,
+    repeat: false,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    shiftKey: false,
+    isComposing: false,
+    keyCode: 13,
+    target: null,
+    ...overrides,
+  };
+}
+
+function fakeElement(matchedSelectors = []) {
+  return {
+    isContentEditable: false,
+    closest(selector) {
+      return matchedSelectors.some((token) => selector.includes(token)) ? this : null;
+    },
+  };
+}
+
+test("shouldTriggerOnboardingEnterAdvance allows plain Enter when nothing interactive is focused", () => {
+  const nonInteractive = fakeElement([]);
+  assert.equal(
+    shouldTriggerOnboardingEnterAdvance(enterKeyEvent({ target: nonInteractive }), {
+      activeElement: nonInteractive,
+      doc: { querySelector: () => null },
+    }),
+    true,
+  );
+});
+
+test("shouldTriggerOnboardingEnterAdvance ignores modifiers, repeat, IME composing, and prevented events", () => {
+  const opts = { activeElement: null, doc: { querySelector: () => null } };
+  assert.equal(shouldTriggerOnboardingEnterAdvance(enterKeyEvent({ key: " " }), opts), false);
+  assert.equal(shouldTriggerOnboardingEnterAdvance(enterKeyEvent({ repeat: true }), opts), false);
+  assert.equal(
+    shouldTriggerOnboardingEnterAdvance(enterKeyEvent({ defaultPrevented: true }), opts),
+    false,
+  );
+  assert.equal(
+    shouldTriggerOnboardingEnterAdvance(enterKeyEvent({ isComposing: true }), opts),
+    false,
+  );
+  assert.equal(shouldTriggerOnboardingEnterAdvance(enterKeyEvent({ keyCode: 229 }), opts), false);
+  assert.equal(shouldTriggerOnboardingEnterAdvance(enterKeyEvent({ shiftKey: true }), opts), false);
+  assert.equal(shouldTriggerOnboardingEnterAdvance(enterKeyEvent({ metaKey: true }), opts), false);
+  assert.equal(shouldTriggerOnboardingEnterAdvance(enterKeyEvent({ ctrlKey: true }), opts), false);
+  assert.equal(shouldTriggerOnboardingEnterAdvance(enterKeyEvent({ altKey: true }), opts), false);
+});
+
+test("shouldTriggerOnboardingEnterAdvance blocks when a clickable or editable element is focused", () => {
+  const doc = { querySelector: () => null };
+  for (const token of ["button", "a[href]", "input", '[role="radio"]', '[role="switch"]']) {
+    const focused = fakeElement([token]);
+    assert.equal(
+      shouldTriggerOnboardingEnterAdvance(enterKeyEvent(), { activeElement: focused, doc }),
+      false,
+    );
+  }
+  assert.equal(
+    shouldTriggerOnboardingEnterAdvance(enterKeyEvent(), {
+      activeElement: { isContentEditable: true, closest: () => null },
+      doc,
+    }),
+    false,
+  );
+});
+
+test("shouldTriggerOnboardingEnterAdvance blocks when a modal or popup overlay is open", () => {
+  const doc = {
+    querySelector: (selector) =>
+      selector.includes('[data-slot="dialog-content"][data-state="open"]') ? {} : null,
+  };
+  assert.equal(
+    shouldTriggerOnboardingEnterAdvance(enterKeyEvent(), { activeElement: null, doc }),
     false,
   );
 });

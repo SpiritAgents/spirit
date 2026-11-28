@@ -58,3 +58,128 @@ export function resolveLaunchSplashActive(input: {
   }
   return !input.snapshotReady;
 }
+
+const ONBOARDING_INTERACTIVE_TARGET_SELECTOR = [
+  "a[href]",
+  "area[href]",
+  "button",
+  "input",
+  "select",
+  "textarea",
+  "summary",
+  "label",
+  '[contenteditable=""]',
+  '[contenteditable="true"]',
+  '[contenteditable="plaintext-only"]',
+  '[role="button"]',
+  '[role="link"]',
+  '[role="checkbox"]',
+  '[role="radio"]',
+  '[role="switch"]',
+  '[role="menuitem"]',
+  '[role="menuitemcheckbox"]',
+  '[role="menuitemradio"]',
+  '[role="option"]',
+  '[role="tab"]',
+  '[role="combobox"]',
+  '[role="listbox"]',
+  '[role="slider"]',
+  '[role="spinbutton"]',
+  '[role="textbox"]',
+  '[role="searchbox"]',
+  '[role="treeitem"]',
+  '[role="gridcell"]',
+].join(", ");
+
+const ONBOARDING_OPEN_OVERLAY_SELECTOR = [
+  '[data-slot="dialog-content"][data-state="open"]',
+  '[data-slot="dialog-content"][data-open]:not([data-open="false"])',
+  '[data-slot="select-content"][data-state="open"]',
+  '[data-slot="select-content"][data-open]:not([data-open="false"])',
+  '[data-slot="popover-content"][data-state="open"]',
+  '[data-slot="popover-content"][data-open]:not([data-open="false"])',
+  '[data-slot="dropdown-menu-content"][data-state="open"]',
+  '[data-slot="dropdown-menu-content"][data-open]:not([data-open="false"])',
+  '[role="dialog"][data-state="open"]',
+  '[role="dialog"][data-open]:not([data-open="false"])',
+  '[role="alertdialog"][data-state="open"]',
+  '[role="alertdialog"][data-open]:not([data-open="false"])',
+].join(", ");
+
+type ElementLike = {
+  closest?: (selector: string) => unknown;
+  isContentEditable?: boolean;
+};
+
+function isOnboardingInteractiveTarget(node: EventTarget | null): boolean {
+  if (!node || typeof node !== "object") {
+    return false;
+  }
+  const element = node as ElementLike;
+  if (element.isContentEditable === true) {
+    return true;
+  }
+  if (typeof element.closest !== "function") {
+    return false;
+  }
+  return element.closest(ONBOARDING_INTERACTIVE_TARGET_SELECTOR) !== null;
+}
+
+function hasOpenOnboardingOverlay(
+  doc: Pick<Document, "querySelector"> | null | undefined,
+): boolean {
+  if (!doc || typeof doc.querySelector !== "function") {
+    return false;
+  }
+  return doc.querySelector(ONBOARDING_OPEN_OVERLAY_SELECTOR) !== null;
+}
+
+export type OnboardingEnterKeyEventLike = Pick<
+  KeyboardEvent,
+  "defaultPrevented" | "key" | "repeat" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey"
+> & {
+  isComposing?: boolean;
+  keyCode?: number;
+  target: EventTarget | null;
+};
+
+/**
+ * Plain Enter advances the active OOBE step (or completes on the final step) when no interactive
+ * control is focused and no overlay (dialog, select, popover, or menu) is open.
+ */
+export function shouldTriggerOnboardingEnterAdvance(
+  event: OnboardingEnterKeyEventLike,
+  options?: {
+    activeElement?: EventTarget | null;
+    doc?: Pick<Document, "querySelector"> | null;
+  },
+): boolean {
+  if (
+    event.defaultPrevented ||
+    event.key !== "Enter" ||
+    event.repeat ||
+    event.isComposing ||
+    event.keyCode === 229 ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    event.shiftKey
+  ) {
+    return false;
+  }
+  const doc =
+    options?.doc === undefined ? (typeof document === "undefined" ? null : document) : options.doc;
+  if (hasOpenOnboardingOverlay(doc)) {
+    return false;
+  }
+  const activeElement =
+    options?.activeElement === undefined
+      ? typeof document === "undefined"
+        ? null
+        : document.activeElement
+      : options.activeElement;
+  if (isOnboardingInteractiveTarget(activeElement) || isOnboardingInteractiveTarget(event.target)) {
+    return false;
+  }
+  return true;
+}
