@@ -1606,8 +1606,8 @@ fn persisted_subagent_status_renders_as_separate_message_before_parent_reply_aft
         })
         .expect("parent reply line exists");
 
-    assert!(lines[status_idx].starts_with("> "));
-    assert!(lines[parent_idx].starts_with("> "));
+    assert!(!lines[status_idx].starts_with('>') && !lines[status_idx].starts_with('❯'));
+    assert!(!lines[parent_idx].starts_with('>') && !lines[parent_idx].starts_with('❯'));
     assert!(parent_idx > status_idx + 1);
 }
 
@@ -2022,7 +2022,7 @@ fn assistant_prefix_stays_with_first_wrapped_cjk_line() {
 }
 
 #[test]
-fn assistant_soft_wrap_continuation_aligns_with_text_column() {
+fn assistant_reply_and_tool_card_omit_chevron_prefix() {
     let app = build_view_model(ThreadMessage::new(
         MessageRole::Agent,
         "我理解您可能感到沮丧或生气，但使用粗口并不能帮助我们解决问题。如果您遇到了什么困难或需要帮助，请告诉我具体的情况，我会尽力为您提供有用的支持和建议。",
@@ -2035,9 +2035,55 @@ fn assistant_soft_wrap_continuation_aligns_with_text_column() {
     );
     let lines = render_text_lines(flat);
 
-    assert!(lines.first().is_some_and(|line| line.starts_with("> ")));
+    assert!(lines.first().is_some_and(|line| line.starts_with("我理解")));
+    assert!(lines.get(1).is_some_and(|line| !line.starts_with("  ")));
+    assert!(
+        lines
+            .iter()
+            .all(|line| !line.starts_with('>') && !line.starts_with('❯'))
+    );
+
+    let tool_lines = render_text_lines(render_tool_card_lines(
+        assistant_message_prefix_style(),
+        &ToolUiBlock {
+            tool_name: "shell".to_string(),
+            tool_call_id: Some("call_123".to_string()),
+            phase: ToolUiPhase::Succeeded,
+            headline: "Ran ls".to_string(),
+            detail_lines: vec![],
+            image_paths: vec![],
+            video_paths: vec![],
+            args_excerpt: None,
+            output_excerpt: None,
+            suppress_expand: None,
+            metadata: Default::default(),
+        },
+        false,
+    ));
+    assert!(
+        tool_lines
+            .first()
+            .is_some_and(|line| line.starts_with("[tool] shell"))
+    );
+}
+
+#[test]
+fn user_message_uses_chevron_prefix_and_soft_wrap_aligns_with_text_column() {
+    let app = build_view_model(ThreadMessage::new(
+        MessageRole::User,
+        "这是一条需要自动换行的较长用户消息，用来确认左侧尖角符号和续行缩进能够正确对齐。",
+    ));
+
+    let (flat, _) = crate::conversation_select::flatten_wrapped_history(
+        render_message_lines(&app, &app.messages[0], 0),
+        28,
+        None,
+    );
+    let lines = render_text_lines(flat);
+
+    assert!(lines.first().is_some_and(|line| line.starts_with("❯ ")));
     assert!(lines.get(1).is_some_and(|line| line.starts_with("  ")));
-    assert!(lines.get(1).is_some_and(|line| !line.starts_with("> ")));
+    assert!(lines.get(1).is_some_and(|line| !line.starts_with("❯ ")));
 }
 
 #[test]

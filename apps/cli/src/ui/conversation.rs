@@ -413,8 +413,8 @@ pub(in crate::ui) fn should_hide_pending_assistant_placeholder(
         && app.pending_aux_state().is_none()
 }
 
-pub(in crate::ui) fn message_prefix_text() -> &'static str {
-    ">\u{00a0}"
+pub(in crate::ui) fn user_message_prefix_text() -> &'static str {
+    "❯\u{00a0}"
 }
 
 pub(in crate::ui) fn message_gutter_padding() -> &'static str {
@@ -548,19 +548,8 @@ pub(in crate::ui) fn render_standalone_pending_aux_lines(
         None
     };
     let mut out = Vec::new();
-    let mut has_rendered_visible_line = false;
     let mut push_message_line = |content_spans: Vec<Span<'static>>| {
-        let mut spans = if has_rendered_visible_line {
-            vec![Span::raw(message_gutter_padding())]
-        } else {
-            has_rendered_visible_line = true;
-            vec![Span::styled(
-                message_prefix_text(),
-                assistant_message_prefix_style(),
-            )]
-        };
-        spans.extend(content_spans);
-        out.push(Line::from(spans));
+        out.push(Line::from(content_spans));
     };
 
     if let Some(status_text) = synthetic_subagent_status_text {
@@ -707,11 +696,16 @@ pub(in crate::ui) fn render_message_lines(
 
     let mut has_rendered_visible_line = false;
     let mut push_message_line = |content_spans: Vec<Span<'static>>| {
-        let mut spans = if has_rendered_visible_line {
-            vec![Span::raw(message_gutter_padding())]
+        let mut spans = if msg.role == MessageRole::User {
+            if has_rendered_visible_line {
+                vec![Span::raw(message_gutter_padding())]
+            } else {
+                has_rendered_visible_line = true;
+                vec![Span::styled(user_message_prefix_text(), prefix_style)]
+            }
         } else {
             has_rendered_visible_line = true;
-            vec![Span::styled(message_prefix_text(), prefix_style)]
+            Vec::new()
         };
         if let Some(prefix) = slot_prefix.as_ref() {
             spans.push(Span::styled(prefix.clone(), prefix_style));
@@ -880,7 +874,6 @@ pub(in crate::ui) fn render_tool_card_lines(
     };
 
     let mut title_spans = vec![
-        Span::styled(message_prefix_text(), prefix_style),
         Span::styled(
             "[tool] ",
             patch_style_foreground(

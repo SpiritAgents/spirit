@@ -268,19 +268,8 @@ pub(in crate::ui) fn render_subagent_pending_aux_lines(
         None
     };
     let mut out = Vec::new();
-    let mut has_rendered_visible_line = false;
     let mut push_message_line = |content_spans: Vec<Span<'static>>| {
-        let mut spans = if has_rendered_visible_line {
-            vec![Span::raw(message_gutter_padding())]
-        } else {
-            has_rendered_visible_line = true;
-            vec![Span::styled(
-                message_prefix_text(),
-                assistant_message_prefix_style(),
-            )]
-        };
-        spans.extend(content_spans);
-        out.push(Line::from(spans));
+        out.push(Line::from(content_spans));
     };
 
     render_pending_aux_lines(
@@ -314,11 +303,16 @@ pub(in crate::ui) fn render_subagent_message_lines(
     let mut out = Vec::new();
     let mut has_rendered_visible_line = false;
     let mut push_message_line = |content_spans: Vec<Span<'static>>| {
-        let mut spans = if has_rendered_visible_line {
-            vec![Span::raw(message_gutter_padding())]
+        let mut spans = if msg.role == MessageRole::User {
+            if has_rendered_visible_line {
+                vec![Span::raw(message_gutter_padding())]
+            } else {
+                has_rendered_visible_line = true;
+                vec![Span::styled(user_message_prefix_text(), prefix_style)]
+            }
         } else {
             has_rendered_visible_line = true;
-            vec![Span::styled(message_prefix_text(), prefix_style)]
+            Vec::new()
         };
         spans.extend(content_spans);
         out.push(Line::from(spans));

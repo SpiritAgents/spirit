@@ -155,7 +155,7 @@ fn build_hanging_indent(line: &[StyledGrapheme<'_>]) -> HangingIndent {
     }
 
     if let Some(marker) = iter.peek() {
-        if marker.symbol == ">" {
+        if matches!(marker.symbol, ">" | "❯") {
             if let Some(marker) = iter.next() {
                 push_indent_space(&mut indent, marker);
             }
