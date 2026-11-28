@@ -568,7 +568,6 @@ pub(crate) fn approval_level_label(level: &str) -> String {
 pub(in crate::ui) fn approval_level_accent_color(level: &str) -> Option<Color> {
     match crate::ports::normalize_approval_level(level).as_str() {
         "bypass-approval" => Some(Color::Yellow),
-        "auto-approval" => Some(Color::Rgb(96, 165, 250)),
         _ => None,
     }
 }

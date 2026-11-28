@@ -349,15 +349,17 @@ fn footer_prioritizes_the_move_background_hint_after_a_long_running_tool() {
 }
 
 #[test]
-fn footer_auto_approval_uses_blue_style() {
+fn footer_auto_approval_uses_default_footer_style() {
     let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "welcome"));
     app.approval_level = "auto-approval".to_string();
     let line = build_footer_line(&app, 80);
-    assert!(
-        line.spans
-            .iter()
-            .any(|span| { span.style.fg == Some(Color::Rgb(96, 165, 250)) })
-    );
+    let auto_label = approval_level_label("auto-approval");
+    let approval_span = line
+        .spans
+        .iter()
+        .find(|span| span.content.as_ref() == auto_label)
+        .expect("footer contains auto-approval label");
+    assert_eq!(approval_span.style, subtle_aux_text_style());
 }
 
 #[test]

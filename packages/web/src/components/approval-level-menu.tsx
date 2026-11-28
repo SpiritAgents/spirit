@@ -17,10 +17,6 @@ import {
   DESKTOP_OVERLAY_SHORT_LIST_PADDING,
   DESKTOP_OVERLAY_SHORT_MENU_MIN_WIDTH,
 } from "@/lib/desktop-chrome";
-import {
-  COMPOSER_INLINE_CHIP_ICON_CLASS,
-  COMPOSER_INLINE_CHIP_TEXT_CLASS,
-} from "@spiritagent/ui/composer";
 import { DESKTOP_MENU_TRIGGER_TEXT_CLASS } from "@/lib/desktop-typography";
 import { cn } from "@/lib/utils";
 
@@ -40,9 +36,6 @@ function approvalLevelTriggerIconClass(level: ApprovalLevel): string {
   if (level === "bypass-approval") {
     return "text-yellow-600 dark:text-yellow-500";
   }
-  if (level === "auto-approval") {
-    return COMPOSER_INLINE_CHIP_ICON_CLASS;
-  }
   return "text-muted-foreground/80";
 }
 
@@ -50,18 +43,12 @@ function approvalLevelTriggerTextClass(level: ApprovalLevel): string {
   if (level === "bypass-approval") {
     return "text-yellow-600 hover:text-yellow-600 dark:text-yellow-500 dark:hover:text-yellow-500";
   }
-  if (level === "auto-approval") {
-    return `${COMPOSER_INLINE_CHIP_TEXT_CLASS} hover:text-blue-500 dark:hover:text-blue-400`;
-  }
   return "text-muted-foreground";
 }
 
 function approvalLevelChevronClass(level: ApprovalLevel): string {
   if (level === "bypass-approval") {
     return "text-yellow-600/85 dark:text-yellow-500/80";
-  }
-  if (level === "auto-approval") {
-    return "text-blue-500/85 dark:text-blue-400/80";
   }
   return "text-muted-foreground/80";
 }
