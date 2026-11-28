@@ -48,7 +48,7 @@ pub(in crate::ui) fn inline_picker_meta_style(is_selected: bool) -> Style {
 }
 
 pub(in crate::ui) fn picker_selection_prefix(is_selected: bool) -> &'static str {
-    if is_selected { "> " } else { "  " }
+    if is_selected { "❯ " } else { "  " }
 }
 
 pub(in crate::ui) fn inline_picker_area(area: Rect) -> Rect {

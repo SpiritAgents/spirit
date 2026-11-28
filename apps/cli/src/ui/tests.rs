@@ -446,7 +446,7 @@ fn sessions_picker_reuses_inline_picker_styles_and_scroll_window() {
     let text = render_text_lines(lines.clone());
 
     assert!(text[0].starts_with("  session-1 "));
-    assert!(text[2].starts_with("> session-3 "));
+    assert!(text[2].starts_with("❯ session-3 "));
     assert_eq!(lines[0].spans[0].style.fg, subtle_aux_text_style().fg);
     assert_eq!(lines[2].spans[0].style.fg, Some(Color::White));
 }
@@ -469,7 +469,7 @@ fn subagent_picker_reuses_inline_picker_styles_and_scroll_window() {
     let text = render_text_lines(lines.clone());
 
     assert_eq!(text[0], "  task-1  [running]");
-    assert_eq!(text[2], "> task-3  [running]");
+    assert_eq!(text[2], "❯ task-3  [running]");
     assert_eq!(lines[0].spans[0].style.fg, subtle_aux_text_style().fg);
     assert_eq!(lines[2].spans[0].style.fg, Some(Color::White));
 }
@@ -498,7 +498,7 @@ fn subagent_picker_uses_inline_layout_without_border_or_title() {
 
     let lines = render_ui_lines(&app, 80, 20);
 
-    assert!(lines.iter().any(|line| line.contains("> second-task")));
+    assert!(lines.iter().any(|line| line.contains("❯ second-task")));
     assert!(!lines.iter().any(|line| line.contains("SubAgent Sessions")));
 }
 
@@ -515,7 +515,7 @@ fn sessions_picker_uses_inline_layout_without_footer_or_title() {
 
     let lines = render_ui_lines(&app, 80, 20);
 
-    assert!(lines.iter().any(|line| line.contains("> session-1")));
+    assert!(lines.iter().any(|line| line.contains("❯ session-1")));
     assert!(
         !lines
             .iter()
@@ -581,7 +581,7 @@ fn slash_suggestions_reuse_inline_picker_styles_and_scroll_window() {
 
     assert!(suggestions_use_inline_picker(&app));
     assert!(text[0].starts_with("  /cmd-1"));
-    assert!(text[2].starts_with("> /cmd-3"));
+    assert!(text[2].starts_with("❯ /cmd-3"));
     assert_eq!(lines[0].spans[0].style.fg, subtle_aux_text_style().fg);
     assert_eq!(lines[2].spans[0].style.fg, Some(Color::White));
 }
@@ -599,7 +599,7 @@ fn slash_suggestions_use_inline_layout_without_footer_or_title() {
 
     let lines = render_ui_lines(&app, 80, 20);
 
-    assert!(lines.iter().any(|line| line.contains("> /model")));
+    assert!(lines.iter().any(|line| line.contains("❯ /model")));
     assert!(
         !lines
             .iter()
@@ -683,7 +683,7 @@ fn marketplace_view_renders_source_bar_and_catalog_rows() {
         .expect("source bar row renders");
     let selected_row = lines
         .iter()
-        .find(|line| line.contains("> Catalog Demo"))
+        .find(|line| line.contains("❯ Catalog Demo"))
         .expect("selected catalog row renders");
     assert!(
         !source_row.contains("Source:"),
@@ -691,7 +691,7 @@ fn marketplace_view_renders_source_bar_and_catalog_rows() {
     );
     assert_eq!(
         source_row.find("Source"),
-        selected_row.find('>'),
+        selected_row.find('❯'),
         "source bar starts where the list indicator does, got:\n{snapshot}"
     );
 }
@@ -861,7 +861,7 @@ fn marketplace_detail_page_hugs_content_and_hides_id() {
     assert!(email_row < capabilities_row);
     let install_row = lines
         .iter()
-        .position(|line| line.contains("> Install"))
+        .position(|line| line.contains("❯ Install"))
         .expect("actions form renders");
     // Borderless layout: five overview rows (title, description, email,
     // capabilities, one contribution line), one blank gap, then the actions.
@@ -875,7 +875,7 @@ fn marketplace_detail_page_hugs_content_and_hides_id() {
         "one blank gap row separates the info block and the actions form, got:\n{snapshot}"
     );
     assert_eq!(
-        lines[install_row].find('>'),
+        lines[install_row].find('❯'),
         lines[capabilities_row].find("Capabilities"),
         "the action indicator starts where the overview text starts, got:\n{snapshot}"
     );
@@ -895,7 +895,7 @@ fn marketplace_detail_page_hugs_content_and_hides_id() {
         .expect("contribution line survives wrapping");
     let narrow_install_row = narrow
         .iter()
-        .position(|line| line.contains("> Install"))
+        .position(|line| line.contains("❯ Install"))
         .expect("actions form renders");
     assert!(
         narrow_install_row - contribution_row <= 2,
@@ -960,7 +960,7 @@ fn file_reference_suggestions_reuse_inline_picker_styles_and_scroll_window() {
 
     assert!(suggestions_use_inline_picker(&app));
     assert!(text[0].starts_with("  src/file-1.rs"));
-    assert!(text[2].starts_with("> src/file-3.rs"));
+    assert!(text[2].starts_with("❯ src/file-3.rs"));
     assert_eq!(lines[0].spans[0].style.fg, subtle_aux_text_style().fg);
     assert_eq!(lines[2].spans[0].style.fg, Some(Color::White));
 }
@@ -973,7 +973,7 @@ fn file_reference_suggestions_use_inline_layout_without_footer_or_title() {
 
     let lines = render_ui_lines(&app, 80, 20);
 
-    assert!(lines.iter().any(|line| line.contains("> src/ui.rs")));
+    assert!(lines.iter().any(|line| line.contains("❯ src/ui.rs")));
     assert!(
         !lines
             .iter()

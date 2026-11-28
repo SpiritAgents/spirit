@@ -125,7 +125,7 @@ pub(in crate::ui) fn draw_marketplace_catalog_picker(
         .split(area);
 
     if source_bar_height > 0 {
-        // Same inset as the list body below, so the bar starts where the ">" indicator does.
+        // Same inset as the list body below, so the bar starts where the "❯" indicator does.
         draw_marketplace_source_bar(frame, inline_picker_area(chunks[0]), view);
     }
 

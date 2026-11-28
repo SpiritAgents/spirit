@@ -775,7 +775,7 @@ pub(in crate::ui) fn draw_workspace_trust_form(
         }
         let selected_row = index == selected;
         let label = workspace_trust_form::option_label(index);
-        let marker = if selected_row { ">" } else { " " };
+        let prefix = picker_selection_prefix(selected_row);
         let row_style = if selected_row {
             Style::default()
                 .fg(Color::White)
@@ -785,7 +785,7 @@ pub(in crate::ui) fn draw_workspace_trust_form(
         };
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
-                truncate_to_width(&format!("{marker} {label}"), content_area.width as usize),
+                truncate_to_width(&format!("{prefix}{label}"), content_area.width as usize),
                 row_style,
             ))),
             Rect {
