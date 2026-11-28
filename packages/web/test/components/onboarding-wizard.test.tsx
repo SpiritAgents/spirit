@@ -28,7 +28,7 @@ if (typeof window !== "undefined" && typeof window.matchMedia !== "function") {
 
 import "./setup";
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
 import { OnboardingWizard } from "@/components/onboarding/onboarding-wizard";
@@ -150,4 +150,115 @@ test("pressing Enter while onboarding is inactive does nothing", () => {
   const { onDone } = renderWizard({ active: false });
   fireEvent.keyDown(window, { key: "Enter" });
   expect(onDone).not.toHaveBeenCalled();
+});
+
+function withDesktopPlatform(platform: NodeJS.Platform, run: () => void) {
+  const win = window as Window & {
+    spiritDesktop?: {
+      platform?: NodeJS.Platform;
+      readOsPrefersDark?: () => boolean;
+      subscribeOsThemeChange?: (cb: (dark: boolean) => void) => () => void;
+      syncWindowFrame?: () => Promise<boolean>;
+      flushStorage?: () => void;
+    };
+  };
+  const previous = win.spiritDesktop;
+  win.spiritDesktop = {
+    readOsPrefersDark: () => false,
+    subscribeOsThemeChange: () => () => {},
+    syncWindowFrame: () => Promise.resolve(false),
+    flushStorage: () => {},
+    ...previous,
+    platform,
+  };
+  try {
+    run();
+  } finally {
+    if (previous === undefined) {
+      delete win.spiritDesktop;
+    } else {
+      win.spiritDesktop = previous;
+    }
+  }
+}
+
+function dispatchWheel(deltaX: number, deltaY: number, timeStamp: number) {
+  const event = new WheelEvent("wheel", {
+    deltaX,
+    deltaY,
+    deltaMode: 0,
+    bubbles: true,
+    cancelable: true,
+  });
+  Object.defineProperty(event, "timeStamp", { value: timeStamp });
+  act(() => {
+    window.dispatchEvent(event);
+  });
+}
+
+test("macOS two-finger horizontal swipe navigates backward/forward without completing on the last step", () => {
+  withDesktopPlatform("darwin", () => {
+    const { onDone } = renderWizard();
+
+    // Backward swipe on Step 1 is a no-op
+    dispatchWheel(-40, 0, 100);
+    dispatchWheel(-40, 0, 116);
+    expect(screen.queryByRole("heading", { name: "Appearance" })).toBeNull();
+
+    // Forward swipe Step 1 -> Step 2 (momentum tail must not skip to Step 3)
+    dispatchWheel(35, 1, 300);
+    dispatchWheel(35, 1, 316);
+    dispatchWheel(20, 0, 332);
+    dispatchWheel(14, 0, 348);
+    dispatchWheel(8, 0, 364);
+    expect(screen.getByRole("heading", { name: "Appearance" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Connect a Provider" })).toBeNull();
+
+    // Backward swipe Step 2 -> Step 1
+    dispatchWheel(-35, 0, 600);
+    dispatchWheel(-35, 0, 616);
+    expect(screen.queryByRole("heading", { name: "Appearance" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Continue", hidden: true })).toBeTruthy();
+
+    // Forward swipe through Step 2 -> Step 3 -> Step 4
+    dispatchWheel(40, 0, 900);
+    dispatchWheel(40, 0, 916);
+    expect(screen.getByRole("heading", { name: "Appearance" })).toBeTruthy();
+
+    dispatchWheel(40, 0, 1200);
+    dispatchWheel(40, 0, 1216);
+    expect(screen.getByRole("heading", { name: "Connect a Provider" })).toBeTruthy();
+
+    // Vertical scroll on Step 3 does not advance
+    dispatchWheel(4, 24, 1500);
+    dispatchWheel(25, 2, 1516);
+    dispatchWheel(25, 2, 1532);
+    dispatchWheel(25, 2, 1548);
+    expect(screen.queryByRole("heading", { name: "Attribution" })).toBeNull();
+
+    // Forward swipe Step 3 -> Step 4
+    dispatchWheel(40, 0, 1800);
+    dispatchWheel(40, 0, 1816);
+    expect(screen.getByRole("heading", { name: "Attribution" })).toBeTruthy();
+
+    // Forward swipe on Step 4 stays on Step 4 and does not call onDone
+    dispatchWheel(40, 0, 2100);
+    dispatchWheel(40, 0, 2116);
+    expect(screen.getByRole("heading", { name: "Attribution" })).toBeTruthy();
+    expect(onDone).not.toHaveBeenCalled();
+
+    // Backward swipe Step 4 -> Step 3
+    dispatchWheel(-40, 0, 2400);
+    dispatchWheel(-40, 0, 2416);
+    expect(screen.getByRole("heading", { name: "Connect a Provider" })).toBeTruthy();
+  });
+});
+
+test("horizontal wheel swipe is ignored on non-macOS platforms", () => {
+  withDesktopPlatform("win32", () => {
+    renderWizard();
+    dispatchWheel(40, 0, 100);
+    dispatchWheel(40, 0, 116);
+    expect(screen.queryByRole("heading", { name: "Appearance" })).toBeNull();
+  });
 });

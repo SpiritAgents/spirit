@@ -18,8 +18,11 @@ import type { SettingsFormState } from "@/components/settings/types";
 import { Button } from "@/components/ui/button";
 import { DESKTOP_PAGE_TITLE_CLASS } from "@/lib/desktop-typography";
 import { desktopFullscreenOverlayTintClass } from "@/lib/desktop-translucency-surface";
-import type { ShellOverlayPhase } from "@/lib/desktop-shell";
-import { shouldTriggerOnboardingEnterAdvance } from "@/lib/onboarding";
+import { isMacDesktopPlatform, type ShellOverlayPhase } from "@/lib/desktop-shell";
+import {
+  createOnboardingTrackpadSwipeTracker,
+  shouldTriggerOnboardingEnterAdvance,
+} from "@/lib/onboarding";
 import { prefersReducedMotion } from "@/lib/reduce-motion";
 import { useTheme } from "@/hooks/useTheme";
 import { cn } from "@/lib/utils";
@@ -203,6 +206,10 @@ export function OnboardingWizard({
     [step],
   );
 
+  const swipeTrackerRef = useRef<ReturnType<typeof createOnboardingTrackpadSwipeTracker> | null>(
+    null,
+  );
+
   useEffect(() => {
     if (!active || phase !== "running") {
       return;
@@ -221,6 +228,41 @@ export function OnboardingWizard({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [active, goToStep, onDone, phase, step]);
+
+  useEffect(() => {
+    if (!active || phase !== "running" || !isMacDesktopPlatform()) {
+      swipeTrackerRef.current?.reset();
+      return;
+    }
+    return () => {
+      swipeTrackerRef.current?.reset();
+    };
+  }, [active, phase]);
+
+  useEffect(() => {
+    if (!active || phase !== "running" || !isMacDesktopPlatform()) {
+      return;
+    }
+    if (!swipeTrackerRef.current) {
+      swipeTrackerRef.current = createOnboardingTrackpadSwipeTracker();
+    }
+    const tracker = swipeTrackerRef.current;
+    const handleWheel = (event: WheelEvent) => {
+      const swipeDirection = tracker.handleWheel(event);
+      if (!swipeDirection) {
+        return;
+      }
+      if (swipeDirection === "forward" && step < 4) {
+        goToStep((step + 1) as OnboardingStep);
+      } else if (swipeDirection === "backward" && step > 1) {
+        goToStep((step - 1) as OnboardingStep);
+      }
+    };
+    window.addEventListener("wheel", handleWheel, { passive: true });
+    return () => {
+      window.removeEventListener("wheel", handleWheel);
+    };
+  }, [active, goToStep, phase, step]);
 
   if (phase === "gone") {
     return null;
@@ -284,7 +326,7 @@ export function OnboardingWizard({
         // z-40: below Radix overlays (Dialog/Select etc. at z-50) so dialogs inside the wizard can
         // stay on top; still above the main UI so it covers the already-revealed app-body during
         // the fade-out.
-        "fixed inset-0 z-40 flex flex-col",
+        "fixed inset-0 z-40 flex flex-col overscroll-x-none",
         desktopFullscreenOverlayTintClass(useTranslucency),
         "transition-opacity duration-[360ms] ease-out motion-reduce:duration-150",
         exiting ? "pointer-events-none opacity-0" : "opacity-100",
