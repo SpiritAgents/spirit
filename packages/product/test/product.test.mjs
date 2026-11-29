@@ -111,6 +111,28 @@ test("rejects invalid fields instead of normalizing or falling back", async () =
       "http://127.0.0.1:43121",
     );
   }
+  for (const field of ["repositoryUrl"]) {
+    for (const value of [
+      "",
+      "https://example.test",
+      "https://example.test/",
+      "https://example.test/org/repo/",
+      "https://example.test/org/repo?q=x",
+      "https://example.test/org/repo#fragment",
+      "https://user:password@example.test/org/repo",
+      "file:///org/repo",
+      "https://EXAMPLE.test/org/repo",
+      " https://example.test/org/repo",
+      "https://example.test:443/org/repo",
+      "https://example.test/org/../repo",
+    ]) {
+      assert.equal(ProductSchema.safeParse({ ...product, [field]: value }).success, false, value);
+    }
+    assert.equal(
+      ProductSchema.parse({ ...product, [field]: "http://127.0.0.1:43121/org/repo" })[field],
+      "http://127.0.0.1:43121/org/repo",
+    );
+  }
   for (const field of ["userDataFolderName", "workspaceDataFolderName"]) {
     for (const value of [
       "",
@@ -147,7 +169,13 @@ test("quality only selects declared user identity; workspace and origins stay sh
   const dev = resolveProduct(manifest, "dev");
   assert.notEqual(stable.userDataFolderName, dev.userDataFolderName);
   assert.notEqual(stable.urlProtocol, dev.urlProtocol);
-  for (const field of ["name", "workspaceDataFolderName", "websiteOrigin", "downloadOrigin"]) {
+  for (const field of [
+    "name",
+    "workspaceDataFolderName",
+    "websiteOrigin",
+    "downloadOrigin",
+    "repositoryUrl",
+  ]) {
     assert.equal(stable[field], dev[field]);
   }
   assert.equal(
@@ -163,6 +191,7 @@ test("generates deterministically from a changed root manifest and runs Rust wit
     manifest.name = 'Example "Workspace"';
     manifest.websiteOrigin = "http://localhost:43121";
     manifest.downloadOrigin = "http://127.0.0.1:43122";
+    manifest.repositoryUrl = "https://git.example.test/example/workspace";
     manifest.workspaceDataFolderName = ".workspace-settings";
     manifest.qualities.stable = {
       userDataFolderName: ".user-stable",
@@ -207,6 +236,7 @@ test("generates deterministically from a changed root manifest and runs Rust wit
         "name",
         "website_origin",
         "download_origin",
+        "repository_url",
         "user_data_folder_name",
         "workspace_data_folder_name",
         "quality",

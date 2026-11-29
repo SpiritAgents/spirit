@@ -3,6 +3,7 @@ import type {
   ToolApprovalFileDiffPreview,
   ToolApprovalRequest,
 } from "@spiritagent/agent-core";
+import { product } from "@spiritagent/product";
 
 import type { PendingQuestionsSnapshot } from "@/types";
 
@@ -540,7 +541,7 @@ export function buildApprovalPreviewDemoEntries(): ApprovalPreviewDemoEntry[] {
     },
     {
       toolName: "web_fetch",
-      approval: { kind: "web_fetch", url: "https://github.com/SpiritAgents/spirit/releases" },
+      approval: { kind: "web_fetch", url: `${product.repositoryUrl}/releases` },
       autoReviewBlockReason: DEMO_AUTO_REVIEW_BLOCK_REASON,
     },
     {

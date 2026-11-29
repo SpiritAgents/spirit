@@ -2,6 +2,7 @@
   "name": "Spirit",
   "websiteOrigin": "https://spirit.dev",
   "downloadOrigin": "https://download.spirit.dev",
+  "repositoryUrl": "https://github.com/SpiritAgents/spirit",
   "workspaceDataFolderName": ".spirit",
   "qualities": {
     "stable": {

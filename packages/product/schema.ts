@@ -38,6 +38,24 @@ const OriginSchema = z.string().refine((value) => {
   }
 }, "Expected a normalized HTTP(S) origin without credentials, path, query or fragment");
 
+const UrlSchema = z.string().refine((value) => {
+  try {
+    const url = new URL(value);
+    const normalized = `${url.origin}${url.pathname.replace(/\/+$/u, "")}`;
+    return (
+      (url.protocol === "https:" || url.protocol === "http:") &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash &&
+      url.pathname !== "/" &&
+      value === normalized
+    );
+  } catch {
+    return false;
+  }
+}, "Expected a normalized HTTP(S) URL with a path and without credentials, trailing slash, query or fragment");
+
 export const ProductSchema = z.strictObject({
   name: z
     .string()
@@ -48,6 +66,7 @@ export const ProductSchema = z.strictObject({
     ),
   websiteOrigin: OriginSchema,
   downloadOrigin: OriginSchema,
+  repositoryUrl: UrlSchema,
   userDataFolderName: FolderNameSchema,
   workspaceDataFolderName: FolderNameSchema,
   quality: QualitySchema,
