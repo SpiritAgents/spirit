@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "displayName": "브라우저",
+    "description": "웹을 탐색합니다.",
+    "keywords": {
+      "browser": "브라우저",
+      "preview": "미리보기",
+      "devtools": "개발자 도구"
+    }
+  },
+  "settings": {
+    "devtoolsWidth": {
+      "title": "DevTools 너비"
+    }
+  },
+  "tabs": {
+    "browser": {
+      "name": "브라우저"
+    }
+  },
+  "ui": {
+    "newTabTitle": "새 탭",
+    "refreshPorts": "새로고침",
+    "scanningPorts": "로컬 웹 페이지 검색 중…",
+    "noLocalPorts": "응답한 로컬 웹 페이지가 없습니다.",
+    "addressBar": "주소",
+    "addressBarPlaceholder": "URL 입력",
+    "back": "뒤로",
+    "forward": "앞으로",
+    "reload": "새로고침",
+    "pickerToggle": "선택 / 영역 선택",
+    "resizeDevtoolsWidth": "DevTools 너비 조정"
+  }
+}

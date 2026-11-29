@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "displayName": "瀏覽器",
+    "description": "瀏覽網頁。",
+    "keywords": {
+      "browser": "瀏覽器",
+      "preview": "預覽",
+      "devtools": "開發者工具"
+    }
+  },
+  "settings": {
+    "devtoolsWidth": {
+      "title": "DevTools 寬度"
+    }
+  },
+  "tabs": {
+    "browser": {
+      "name": "瀏覽器"
+    }
+  },
+  "ui": {
+    "newTabTitle": "新分頁",
+    "refreshPorts": "重新整理",
+    "scanningPorts": "正在探測本機網頁…",
+    "noLocalPorts": "沒有本機網頁回應。",
+    "addressBar": "網址",
+    "addressBarPlaceholder": "輸入 URL",
+    "back": "上一頁",
+    "forward": "下一頁",
+    "reload": "重新載入",
+    "pickerToggle": "選取 / 框選",
+    "resizeDevtoolsWidth": "調整 DevTools 寬度"
+  }
+}

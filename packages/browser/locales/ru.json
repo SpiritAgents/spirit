@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "displayName": "Браузер",
+    "description": "Просматривайте веб-страницы.",
+    "keywords": {
+      "browser": "браузер",
+      "preview": "предпросмотр",
+      "devtools": "devtools"
+    }
+  },
+  "settings": {
+    "devtoolsWidth": {
+      "title": "Ширина DevTools"
+    }
+  },
+  "tabs": {
+    "browser": {
+      "name": "Браузер"
+    }
+  },
+  "ui": {
+    "newTabTitle": "Новая вкладка",
+    "refreshPorts": "Обновить",
+    "scanningPorts": "Проверка локальных веб-страниц…",
+    "noLocalPorts": "Локальные веб-страницы не ответили.",
+    "addressBar": "Адрес",
+    "addressBarPlaceholder": "Введите URL",
+    "back": "Назад",
+    "forward": "Вперёд",
+    "reload": "Обновить",
+    "pickerToggle": "Выбрать / рамка",
+    "resizeDevtoolsWidth": "Изменить ширину DevTools"
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "displayName": "Navigateur",
+    "description": "Parcourir le web.",
+    "keywords": {
+      "browser": "navigateur",
+      "preview": "aperçu",
+      "devtools": "devtools"
+    }
+  },
+  "settings": {
+    "devtoolsWidth": {
+      "title": "Largeur des DevTools"
+    }
+  },
+  "tabs": {
+    "browser": {
+      "name": "Navigateur"
+    }
+  },
+  "ui": {
+    "newTabTitle": "Nouvel onglet",
+    "refreshPorts": "Actualiser",
+    "scanningPorts": "Recherche de pages web locales…",
+    "noLocalPorts": "Aucune page web locale n'a répondu.",
+    "addressBar": "Adresse",
+    "addressBarPlaceholder": "Entrez une URL",
+    "back": "Précédent",
+    "forward": "Suivant",
+    "reload": "Recharger",
+    "pickerToggle": "Sélection / rectangle",
+    "resizeDevtoolsWidth": "Redimensionner la largeur des DevTools"
+  }
+}
