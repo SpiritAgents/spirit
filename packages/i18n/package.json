@@ -38,7 +38,7 @@
   },
   "dependencies": {
     "@spiritagent/product": "workspace:*",
-    "i18next": "26.3.0"
+    "i18next": "26.7.2"
   },
   "devDependencies": {
     "@spiritagent/product": "workspace:*",

@@ -41,7 +41,7 @@
     "diff": "9.0.0",
     "gitdiff-parser": "0.3.1",
     "hast-util-sanitize": "5.0.2",
-    "i18next": "26.3.0",
+    "i18next": "26.7.2",
     "lucide-react": "1.28.0",
     "mermaid": "11.16.1",
     "radix-ui": "1.6.7",

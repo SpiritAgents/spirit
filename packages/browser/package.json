@@ -28,7 +28,7 @@
     "@spiritagent/i18n": "workspace:*",
     "@spiritagent/product": "workspace:*",
     "@spiritagent/ui": "workspace:*",
-    "i18next": "26.3.0",
+    "i18next": "26.7.2",
     "lucide-react": "1.28.0",
     "react": "19.2.8",
     "react-dom": "19.2.8",
