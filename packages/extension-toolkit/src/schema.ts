@@ -34,7 +34,7 @@ export type MarketplaceReviewStatus = (typeof MARKETPLACE_REVIEW_STATUSES)[numbe
 export const MARKETPLACE_HOST_KINDS = ["cli", "desktop"] as const;
 export type MarketplaceHostKind = (typeof MARKETPLACE_HOST_KINDS)[number];
 
-export const MARKETPLACE_CATEGORIES = ["development", "productivity"] as const;
+export const MARKETPLACE_CATEGORIES = ["development", "productivity", "research"] as const;
 export type MarketplaceCategory = (typeof MARKETPLACE_CATEGORIES)[number];
 
 /** Instruction contributions whose declared files must exist in the package. */
