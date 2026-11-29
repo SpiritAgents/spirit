@@ -106,12 +106,12 @@ export class WorkspaceToolTabsStore {
     scope: DesktopWorkspaceExtensionToolTab["scope"];
     initialParams?: unknown;
     icon?: DesktopWorkspaceExtensionToolTab["icon"];
-    reuse: "new" | "context";
+    reuse: "new" | "context" | "vacant";
   }): Promise<DesktopWorkspaceExtensionToolTab> {
     return this.enqueue(async () => {
       await this.ensureLoaded();
       const record = await this.ensureWindow(input.windowId);
-      if (input.reuse === "context") {
+      if (input.reuse === "context" || input.reuse === "vacant") {
         const candidates = record.tabs.filter(
           (tab): tab is DesktopWorkspaceExtensionToolTab =>
             tab.kind === "extension" &&
@@ -120,9 +120,12 @@ export class WorkspaceToolTabsStore {
             JSON.stringify(tab.scope) === JSON.stringify(input.scope),
         );
         const existing =
-          candidates.find((tab) => tab.instanceId === input.preferInstanceId) ??
-          candidates.find((tab) => tab.id === record.activeTabId) ??
-          candidates[0];
+          input.reuse === "vacant"
+            ? (candidates.find((tab) => tab.instanceId === input.preferInstanceId) ??
+              candidates.find((tab) => tab.initialParams === undefined && !tab.tabTitle?.trim()))
+            : (candidates.find((tab) => tab.instanceId === input.preferInstanceId) ??
+              candidates.find((tab) => tab.id === record.activeTabId) ??
+              candidates[0]);
         if (existing) {
           if (record.activeTabId !== existing.id || input.initialParams !== undefined) {
             if (input.initialParams !== undefined) {
@@ -201,6 +204,7 @@ export class WorkspaceToolTabsStore {
       title?: string;
       icon?: DesktopWorkspaceExtensionToolTab["icon"];
       dirty?: boolean;
+      params?: unknown;
     };
   }): Promise<DesktopWorkspaceExtensionToolTab> {
     return this.enqueue(async () => {
@@ -212,12 +216,20 @@ export class WorkspaceToolTabsStore {
         if (tab.kind !== "extension" || tab.id !== input.instanceId) {
           return tab;
         }
-        updated = {
+        const nextTab: DesktopWorkspaceExtensionToolTab = {
           ...tab,
           ...(input.patch.title === undefined ? {} : { tabTitle: input.patch.title || undefined }),
           ...(input.patch.icon === undefined ? {} : { icon: input.patch.icon }),
           ...(input.patch.dirty === undefined ? {} : { tabDirty: input.patch.dirty || undefined }),
         };
+        if (input.patch.params !== undefined) {
+          if (input.patch.params === null) {
+            delete nextTab.initialParams;
+          } else {
+            nextTab.initialParams = structuredClone(input.patch.params);
+          }
+        }
+        updated = nextTab;
         return updated;
       });
       if (!updated) {
@@ -374,11 +386,25 @@ export class WorkspaceToolTabsStore {
       if (!record || !Array.isArray(record.tabs) || typeof record.activeTabId !== "string") {
         throw new Error(`Invalid workspace tool tabs window record: ${windowId}`);
       }
-      const restoredTabs = record.tabs.map(restoreTab);
-      assertValidTabs(restoredTabs);
+      const restoredTabs = record.tabs
+        .filter(
+          (tab) =>
+            !(
+              tab.kind === "built-in" && (tab as { builtInKind?: string }).builtInKind === "browser"
+            ),
+        )
+        .map(restoreTab);
+      const effectiveTabs =
+        restoredTabs.length === 0 && record.tabs.length > 0
+          ? createInitialWorkspaceToolsState().tabs
+          : restoredTabs;
+      assertValidTabs(effectiveTabs);
+      const activeTabId = effectiveTabs.some((tab) => tab.id === record.activeTabId)
+        ? record.activeTabId
+        : defaultActiveWorkspaceToolTabId(effectiveTabs);
       this.windows.set(windowId, {
-        tabs: restoredTabs,
-        activeTabId: record.activeTabId,
+        tabs: effectiveTabs,
+        activeTabId,
         revision: 0,
         rendererRevision: 0,
       });
@@ -391,7 +417,7 @@ export class WorkspaceToolTabsStore {
     if (existing) {
       return existing;
     }
-    const initial = createInitialWorkspaceToolsState(true);
+    const initial = createInitialWorkspaceToolsState();
     const record: WindowRecord = {
       tabs: initial.tabs,
       activeTabId: initial.activeTabId,
@@ -483,7 +509,6 @@ function persistTab(tab: DesktopWorkspaceToolTab): PersistedTab {
     id: tab.id,
     kind: "built-in",
     builtInKind: tab.builtInKind,
-    ...(tab.browserUrl === undefined ? {} : { browserUrl: tab.browserUrl }),
     ...(tab.filesWorkspacePath === undefined ? {} : { filesWorkspacePath: tab.filesWorkspacePath }),
     ...(tab.filesViewMode === undefined ? {} : { filesViewMode: tab.filesViewMode }),
     ...(tab.taskKey === undefined ? {} : { taskKey: tab.taskKey }),
@@ -514,7 +539,7 @@ function assertValidTabs(tabs: readonly DesktopWorkspaceToolTab[]): void {
     }
     ids.add(tab.id);
     if (tab.kind === "built-in") {
-      if (!["files", "terminal", "git", "browser", "task"].includes(tab.builtInKind)) {
+      if (!["files", "terminal", "git", "task"].includes(tab.builtInKind)) {
         throw new Error(`Invalid built-in workspace tool tab: ${tab.id}`);
       }
       continue;

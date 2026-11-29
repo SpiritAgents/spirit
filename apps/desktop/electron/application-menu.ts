@@ -9,9 +9,17 @@ import {
   type EditCommandState,
 } from "../src/lib/edit-command-state.js";
 import i18nHost from "../src/lib/i18n-host.js";
-import { isHttpUrl } from "@spiritagent/http/local-listeners";
 import { setStartDictationMenuEnabled } from "./macos-appkit.js";
 import { PRODUCT_DISPLAY_NAME } from "./product-display-name.js";
+
+function isHttpUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
 
 const isDevChrome = Boolean(process.env.VITE_DEV_SERVER_URL) || !app.isPackaged;
 
@@ -169,7 +177,7 @@ function openDocumentation(win?: BrowserWindow): void {
   if (!isHttpUrl(url)) {
     return;
   }
-  target.webContents.send("desktop:browser-open-url", { url });
+  target.webContents.send("desktop:open-url", { url });
 }
 
 function documentationMenuItem(win?: BrowserWindow): Electron.MenuItemConstructorOptions {

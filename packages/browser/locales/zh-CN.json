@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "displayName": "浏览器",
+    "description": "浏览网页。",
+    "keywords": {
+      "browser": "浏览器",
+      "preview": "预览",
+      "devtools": "开发者工具"
+    }
+  },
+  "settings": {
+    "devtoolsWidth": {
+      "title": "DevTools 宽度"
+    }
+  },
+  "tabs": {
+    "browser": {
+      "name": "浏览器"
+    }
+  },
+  "ui": {
+    "newTabTitle": "新标签页",
+    "refreshPorts": "刷新",
+    "scanningPorts": "正在探测本地网页…",
+    "noLocalPorts": "未发现可识别的本地网页。",
+    "addressBar": "地址",
+    "addressBarPlaceholder": "输入 URL",
+    "back": "后退",
+    "forward": "前进",
+    "reload": "刷新",
+    "pickerToggle": "选择 / 框选",
+    "resizeDevtoolsWidth": "调整 DevTools 宽度"
+  }
+}

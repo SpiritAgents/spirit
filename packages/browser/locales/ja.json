@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "displayName": "ブラウザ",
+    "description": "ウェブを閲覧します。",
+    "keywords": {
+      "browser": "ブラウザ",
+      "preview": "プレビュー",
+      "devtools": "開発者ツール"
+    }
+  },
+  "settings": {
+    "devtoolsWidth": {
+      "title": "DevTools 幅"
+    }
+  },
+  "tabs": {
+    "browser": {
+      "name": "ブラウザ"
+    }
+  },
+  "ui": {
+    "newTabTitle": "新しいタブ",
+    "refreshPorts": "更新",
+    "scanningPorts": "ローカルWebページを検出中…",
+    "noLocalPorts": "応答したローカルWebページはありません。",
+    "addressBar": "アドレス",
+    "addressBarPlaceholder": "URLを入力",
+    "back": "戻る",
+    "forward": "進む",
+    "reload": "再読み込み",
+    "pickerToggle": "要素選択 / 矩形選択",
+    "resizeDevtoolsWidth": "DevTools幅のリサイズ"
+  }
+}

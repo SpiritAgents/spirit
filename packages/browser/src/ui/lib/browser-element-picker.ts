@@ -36,53 +36,11 @@ export function marqueeCenter(rect: MarqueeRect): { cx: number; cy: number } {
   };
 }
 
-export function pickerRectsEqual(
-  a: MarqueeRect | null | undefined,
-  b: MarqueeRect | null | undefined,
-): boolean {
-  if (!a || !b) return a === b;
-  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
-}
-
 const PICKER_OVERLAY_RING = "inset 0 0 0 2px #60a5fa";
-
-/** Shared with in-app split pane drop preview (matches guest-page picker overlay). */
-export const PICKER_OVERLAY_RING_SHADOW = PICKER_OVERLAY_RING;
-export const PICKER_OVERLAY_FILL = "rgba(147,197,253,0.15)";
-
-/** Direct DOM update for marquee overlay (bypasses React render during drag). */
-export function applyPickerOverlayGeometry(el: HTMLElement, rect: MarqueeRect): void {
-  el.style.left = `${rect.x}px`;
-  el.style.top = `${rect.y}px`;
-  el.style.width = `${rect.width}px`;
-  el.style.height = `${rect.height}px`;
-  el.style.boxShadow = PICKER_OVERLAY_RING;
-  el.style.background = PICKER_OVERLAY_FILL;
-  el.style.borderRadius = "2px";
-}
-
-export function applyPickerOverlayBox(el: HTMLElement, rect: MarqueeRect): void {
-  applyPickerOverlayGeometry(el, rect);
-  el.style.opacity = "1";
-}
-
-export function hidePickerOverlayBox(el: HTMLElement): void {
-  el.style.opacity = "0";
-}
-export function clearPickerOverlayInlineStyles(el: HTMLElement): void {
-  hidePickerOverlayBox(el);
-  el.style.left = "";
-  el.style.top = "";
-  el.style.width = "";
-  el.style.height = "";
-  el.style.boxShadow = "";
-  el.style.background = "";
-  el.style.borderRadius = "";
-}
 
 /**
  * Guest-page script: hover/click element pick + drag marquee pick.
- * - Hover: highlight element bounding box (in-page overlay; BrowserView covers renderer DOM).
+ * - Hover: highlight element bounding box (in-page overlay; native webview covers renderer DOM).
  * - Click (no drag): capture element box.
  * - Drag (>= MIN_MARQUEE_PX): capture user marquee; element from center point.
  */
@@ -143,7 +101,6 @@ export function buildPickerInjectScript(): string {
     }
 
     if (!overlayMotionEnabled) {
-      // First entry: snap geometry into place instantly and fade in opacity only, avoiding a fly-in from (0,0) (matches the host overlay behavior when aligned to a WebView)
       overlayEl.style.transition = 'none';
       paintOverlayGeometry(rect);
       overlayEl.style.opacity = '0';

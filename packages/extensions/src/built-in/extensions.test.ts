@@ -96,6 +96,44 @@ test("GitHub Automation uses a monochrome contribution glyph instead of the mark
   assert.ok(existsSync(join(resolveBuiltInRegistryRoot(), "extensions/github/icons/github.svg")));
 });
 
+test("Browser is default-installed, localized, and honors removal tombstones", async () => {
+  const index = await readBuiltInMarketplaceIndex();
+  const browser = index.extensions.find((entry) => entry.name === "browser");
+  assert.ok(browser);
+  assert.equal(browser.defaultInstalled, true);
+  assert.equal(browser.icon, "extensions/browser/icon.svg");
+  assert.equal(readExtensionMessage(browser, browser.displayName, "en"), "Browser");
+  assert.equal(readExtensionMessage(browser, browser.description, "en"), "Browse the web.");
+  assert.equal(readExtensionMessage(browser, browser.displayName, "zh-CN"), "浏览器");
+  assert.equal(readExtensionMessage(browser, browser.description, "zh-CN"), "浏览网页。");
+
+  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-browser-default-"));
+  try {
+    const manager = createHostExtensionManager({ spiritDataDir, hostKind: "desktop" });
+    const seeded = await ensureBuiltInExtensions({ spiritDataDir, hostKind: "desktop", manager });
+    assert.equal(
+      seeded.some((item) => item.id === "built-in/browser"),
+      true,
+    );
+    const listed = await manager.list();
+    assert.equal(
+      listed.some((item) => item.id === "built-in/browser" && item.enabled),
+      true,
+    );
+
+    await manager.remove("built-in/browser");
+    const state = await loadBuiltInState(spiritDataDir);
+    assert.ok(state.removedExtensionIds.includes("built-in/browser"));
+    const reseeded = await ensureBuiltInExtensions({ spiritDataDir, hostKind: "desktop", manager });
+    assert.equal(
+      reseeded.some((item) => item.id === "built-in/browser"),
+      false,
+    );
+  } finally {
+    await rm(spiritDataDir, { recursive: true, force: true });
+  }
+});
+
 test("GitHub is available for manual installation but is not installed by default", async () => {
   const index = await readBuiltInMarketplaceIndex();
   const github = index.extensions.find((entry) => entry.name === "github");

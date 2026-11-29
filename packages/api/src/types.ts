@@ -738,7 +738,7 @@ export interface DesktopExtensionDesktopTab {
   authorization?: string;
 }
 
-export type DesktopWorkspaceBuiltInToolTabKind = "files" | "terminal" | "git" | "browser" | "task";
+export type DesktopWorkspaceBuiltInToolTabKind = "files" | "terminal" | "git" | "task";
 
 export type DesktopWorkspaceExtensionToolTabScope =
   | { kind: "window-shared" }
@@ -754,7 +754,6 @@ interface DesktopWorkspaceToolTabBase {
 export interface DesktopWorkspaceBuiltInToolTab extends DesktopWorkspaceToolTabBase {
   kind: "built-in";
   builtInKind: DesktopWorkspaceBuiltInToolTabKind;
-  browserUrl?: string;
   filesWorkspacePath?: string;
   filesViewMode?: "edit" | "preview";
   taskKey?: string;
@@ -787,7 +786,7 @@ export interface DesktopExtensionTabOpenRequest {
   contributionId: string;
   scope?: DesktopExtensionTabOpenScope;
   initialParams?: unknown;
-  reuse: "new" | "context";
+  reuse: "new" | "context" | "vacant";
   windowId?: string;
 }
 
@@ -795,6 +794,8 @@ export interface DesktopExtensionTabChromePatch {
   title?: string;
   icon?: DesktopExtensionDesktopTabRuntimeIcon;
   dirty?: boolean;
+  /** Updates persisted initialParams without bumping navigationRevision; null clears it. */
+  params?: unknown;
 }
 
 export interface DesktopExtensionTabEvent {
@@ -814,6 +815,15 @@ export interface DesktopExtensionWebViewBounds {
   height: number;
 }
 
+export interface DesktopExtensionWebViewCaptureRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export type DesktopExtensionWebViewNavigationPolicy = "in-place" | "same-origin";
+
 export interface DesktopExtensionWebViewState {
   viewId: string;
   url: string;
@@ -824,14 +834,35 @@ export interface DesktopExtensionWebViewState {
   error?: string;
 }
 
-export interface DesktopExtensionWebViewEvent {
-  windowId: string;
-  extensionId: string;
-  contributionId: string;
-  instanceId: string;
-  channelId: string;
-  state: DesktopExtensionWebViewState;
-}
+export type DesktopExtensionWebViewEvent =
+  | {
+      windowId: string;
+      extensionId: string;
+      contributionId: string;
+      instanceId: string;
+      channelId: string;
+      kind?: "state";
+      state: DesktopExtensionWebViewState;
+    }
+  | {
+      windowId: string;
+      extensionId: string;
+      contributionId: string;
+      instanceId: string;
+      channelId: string;
+      kind: "new-window";
+      viewId: string;
+      url: string;
+    }
+  | {
+      windowId: string;
+      extensionId: string;
+      contributionId: string;
+      instanceId: string;
+      channelId: string;
+      kind: "devtools-toggle";
+      viewId: string;
+    };
 
 export type DesktopExtensionWebViewRequest =
   | {
@@ -840,6 +871,8 @@ export type DesktopExtensionWebViewRequest =
       contributionId: string;
       instanceId: string;
       url: string;
+      partition?: string;
+      navigationPolicy?: DesktopExtensionWebViewNavigationPolicy;
     }
   | {
       operation: "attach";
@@ -847,9 +880,16 @@ export type DesktopExtensionWebViewRequest =
       guestWebContentsId: number;
     }
   | { operation: "navigate"; viewId: string; url: string }
+  | { operation: "goBack"; viewId: string }
+  | { operation: "goForward"; viewId: string }
+  | { operation: "reload"; viewId: string }
   | { operation: "getState"; viewId: string }
-  | { operation: "capture"; viewId: string }
+  | { operation: "capture"; viewId: string; rect?: DesktopExtensionWebViewCaptureRect }
   | { operation: "executeScript"; viewId: string; code: string }
+  | { operation: "insertCss"; viewId: string; css: string }
+  | { operation: "removeCss"; viewId: string; cssKey: string }
+  | { operation: "attachDevTools"; viewId: string; devtoolsGuestWebContentsId: number }
+  | { operation: "closeDevTools"; viewId: string }
   | { operation: "destroy"; viewId: string };
 
 export interface DesktopWorkspaceToolsSnapshot {

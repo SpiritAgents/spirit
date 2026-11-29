@@ -29,31 +29,62 @@ function extensionTab(
   } satisfies DesktopWorkspaceExtensionToolTab;
 }
 
-test("store restores built-in tabs and strips runtime-only state", async () => {
+test("store restores built-in tabs, drops legacy browser tabs, and strips runtime-only state", async () => {
   const { directory, filePath } = await fixture();
   try {
     const store = new WorkspaceToolTabsStore(filePath);
     const initial = await store.getSnapshot("main");
-    const browser = initial.tabs.find(
-      (tab) => tab.kind === "built-in" && tab.builtInKind === "browser",
+    assert.deepEqual(
+      initial.tabs.map((tab) => (tab.kind === "built-in" ? tab.builtInKind : tab.kind)),
+      ["files", "terminal", "git"],
     );
-    assert.ok(browser && browser.kind === "built-in");
+    const files = initial.tabs.find(
+      (tab) => tab.kind === "built-in" && tab.builtInKind === "files",
+    );
+    assert.ok(files && files.kind === "built-in");
     await store.setSnapshot({
       windowId: "main",
       expectedRevision: initial.revision,
-      tabs: [{ ...browser, browserUrl: "http://127.0.0.1:4173", tabTitle: "Local" }],
-      activeTabId: browser.id,
+      tabs: [{ ...files, filesWorkspacePath: "README.md", tabTitle: "README.md" }],
+      activeTabId: files.id,
     });
 
     const restored = new WorkspaceToolTabsStore(filePath);
     const snapshot = await restored.getSnapshot("main");
-    assert.equal(snapshot.activeTabId, browser.id);
+    assert.equal(snapshot.activeTabId, files.id);
     assert.deepEqual(snapshot.tabs[0], {
-      id: browser.id,
+      id: files.id,
       kind: "built-in",
-      builtInKind: "browser",
-      browserUrl: "http://127.0.0.1:4173",
+      builtInKind: "files",
+      filesWorkspacePath: "README.md",
     });
+
+    // Legacy persisted built-in browser tabs are dropped cleanly on load.
+    const { writeFile } = await import("node:fs/promises");
+    await writeFile(
+      filePath,
+      JSON.stringify({
+        schemaVersion: 1,
+        windows: {
+          main: {
+            tabs: [
+              { id: "files-1", kind: "built-in", builtInKind: "files" },
+              {
+                id: "browser-1",
+                kind: "built-in",
+                builtInKind: "browser",
+                browserUrl: "https://example.com",
+              },
+            ],
+            activeTabId: "browser-1",
+          },
+        },
+      }),
+      "utf8",
+    );
+    const migrated = await new WorkspaceToolTabsStore(filePath).getSnapshot("main");
+    assert.deepEqual(migrated.tabs, [{ id: "files-1", kind: "built-in", builtInKind: "files" }]);
+    assert.equal(migrated.activeTabId, "files-1");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -179,32 +210,142 @@ test("store reconciles disabled extensions and rebinds provisional session keys"
     await rm(directory, { recursive: true, force: true });
   }
 });
+test("openExtensionTab with reuse vacant stays strictly window-scoped and never overwrites titled tabs", async () => {
+  const { directory, filePath } = await fixture();
+  try {
+    const store = new WorkspaceToolTabsStore(filePath);
+    const windowBVacant = await store.openExtensionTab({
+      windowId: "window-b",
+      extensionId: "built-in/browser",
+      contributionId: "browser",
+      scope: { kind: "window-shared" },
+      reuse: "new",
+    });
+    const windowAOccupied = await store.openExtensionTab({
+      windowId: "window-a",
+      extensionId: "built-in/browser",
+      contributionId: "browser",
+      scope: { kind: "window-shared" },
+      initialParams: { url: "https://example.com/a" },
+      reuse: "new",
+    });
+    await store.updateExtensionTab({
+      windowId: "window-a",
+      extensionId: "built-in/browser",
+      instanceId: windowAOccupied.instanceId,
+      patch: { title: "Example A" },
+    });
+
+    // Window A has no vacant tab; window B's vacant tab must not be stolen and window A's occupied tab must not be overwritten.
+    const openedInA = await store.openExtensionTab({
+      windowId: "window-a",
+      extensionId: "built-in/browser",
+      contributionId: "browser",
+      scope: { kind: "window-shared" },
+      initialParams: { url: "https://example.com/b" },
+      reuse: "vacant",
+    });
+    assert.notEqual(openedInA.instanceId, windowAOccupied.instanceId);
+    assert.notEqual(openedInA.instanceId, windowBVacant.instanceId);
+
+    // Window B's own untitled tab IS reused when opening in window B.
+    const reusedInB = await store.openExtensionTab({
+      windowId: "window-b",
+      extensionId: "built-in/browser",
+      contributionId: "browser",
+      scope: { kind: "window-shared" },
+      initialParams: { url: "https://example.com/c" },
+      reuse: "vacant",
+    });
+    assert.equal(reusedInB.instanceId, windowBVacant.instanceId);
+
+    // preferInstanceId targets that exact tab in the same window even when titled.
+    const focusedOccupied = await store.openExtensionTab({
+      windowId: "window-a",
+      extensionId: "built-in/browser",
+      contributionId: "browser",
+      scope: { kind: "window-shared" },
+      preferInstanceId: windowAOccupied.instanceId,
+      initialParams: { url: "https://example.com/a2" },
+      reuse: "vacant",
+    });
+    assert.equal(focusedOccupied.instanceId, windowAOccupied.instanceId);
+
+    // Restored tabs (which have initialParams but no runtime tabTitle) are NOT vacant.
+    const restoredStore = new WorkspaceToolTabsStore(filePath);
+    const openedAfterRestart = await restoredStore.openExtensionTab({
+      windowId: "window-a",
+      extensionId: "built-in/browser",
+      contributionId: "browser",
+      scope: { kind: "window-shared" },
+      initialParams: { url: "https://example.com/d" },
+      reuse: "vacant",
+    });
+    assert.notEqual(openedAfterRestart.instanceId, windowAOccupied.instanceId);
+    assert.notEqual(openedAfterRestart.instanceId, openedInA.instanceId);
+
+    // Updating params persists new URL without bumping navigationRevision; params: null makes the tab vacant again.
+    const beforeNavRev = openedAfterRestart.navigationRevision;
+    const updatedParams = await restoredStore.updateExtensionTab({
+      windowId: "window-a",
+      extensionId: "built-in/browser",
+      instanceId: openedAfterRestart.instanceId,
+      patch: { title: "Page D2", params: { url: "https://example.com/d2" } },
+    });
+    assert.deepEqual(updatedParams.initialParams, { url: "https://example.com/d2" });
+    assert.equal(updatedParams.navigationRevision, beforeNavRev);
+    const reloaded = await new WorkspaceToolTabsStore(filePath).getSnapshot("window-a");
+    const reloadedTab = reloaded.tabs.find((t) => t.id === openedAfterRestart.instanceId);
+    assert.deepEqual(reloadedTab?.kind === "extension" ? reloadedTab.initialParams : undefined, {
+      url: "https://example.com/d2",
+    });
+
+    await restoredStore.updateExtensionTab({
+      windowId: "window-a",
+      extensionId: "built-in/browser",
+      instanceId: openedAfterRestart.instanceId,
+      patch: { title: "", params: null },
+    });
+    const reusedCleared = await restoredStore.openExtensionTab({
+      windowId: "window-a",
+      extensionId: "built-in/browser",
+      contributionId: "browser",
+      scope: { kind: "window-shared" },
+      initialParams: { url: "https://example.com/e" },
+      reuse: "vacant",
+    });
+    assert.equal(reusedCleared.instanceId, openedAfterRestart.instanceId);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("stale renderer snapshots yield to host mutations but queued renderer writes continue", async () => {
   const { directory, filePath } = await fixture();
   try {
     const store = new WorkspaceToolTabsStore(filePath);
     const initial = await store.getSnapshot("main");
-    const browser = initial.tabs.find(
-      (tab) => tab.kind === "built-in" && tab.builtInKind === "browser",
+    const files = initial.tabs.find(
+      (tab) => tab.kind === "built-in" && tab.builtInKind === "files",
     );
-    assert.ok(browser && browser.kind === "built-in");
+    assert.ok(files && files.kind === "built-in");
 
     const first = await store.setSnapshot({
       windowId: "main",
       expectedRevision: initial.revision,
-      tabs: [{ ...browser, browserUrl: "http://127.0.0.1:4173/first" }],
-      activeTabId: browser.id,
+      tabs: [{ ...files, filesWorkspacePath: "src/first.ts" }],
+      activeTabId: files.id,
     });
     const queued = await store.setSnapshot({
       windowId: "main",
       expectedRevision: initial.revision,
-      tabs: [{ ...browser, browserUrl: "http://127.0.0.1:4173/queued" }],
-      activeTabId: browser.id,
+      tabs: [{ ...files, filesWorkspacePath: "src/queued.ts" }],
+      activeTabId: files.id,
     });
     assert.equal(queued.revision, first.revision + 1);
     assert.equal(
-      queued.tabs[0]?.kind === "built-in" && queued.tabs[0].browserUrl,
-      "http://127.0.0.1:4173/queued",
+      queued.tabs[0]?.kind === "built-in" && queued.tabs[0].filesWorkspacePath,
+      "src/queued.ts",
     );
 
     const opened = await store.openExtensionTab({

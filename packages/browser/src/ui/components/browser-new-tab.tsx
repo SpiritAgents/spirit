@@ -1,0 +1,134 @@
+import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { RefreshCw } from "lucide-react";
+import { Button } from "@spiritagent/ui/button";
+import { cn } from "@spiritagent/ui/cn";
+import type { SpiritDesktopTabPageApi } from "@spiritagent/extension-toolkit/desktop-ui";
+import { toLocalHostUrl } from "../../browser-url.js";
+import type { LocalListeningEndpoint } from "../../local-listeners.js";
+
+export function BrowserNewTabPage({
+  page,
+  onNavigate,
+}: {
+  page: SpiritDesktopTabPageApi;
+  onNavigate: (url: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [endpoints, setEndpoints] = useState<LocalListeningEndpoint[]>([]);
+  const [scanning, setScanning] = useState(true);
+
+  const addEndpoint = useCallback((item: LocalListeningEndpoint) => {
+    setEndpoints((prev) => {
+      if (prev.some((entry) => entry.port === item.port)) {
+        return prev;
+      }
+      return [...prev, item].sort((a, b) => a.port - b.port);
+    });
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void page
+      .request("listLocalListeners")
+      .then((items) => {
+        if (cancelled || !Array.isArray(items)) {
+          return;
+        }
+        setEndpoints((prev) => {
+          const merged = [...prev];
+          for (const item of items as LocalListeningEndpoint[]) {
+            if (!merged.some((entry) => entry.port === item.port)) {
+              merged.push(item);
+            }
+          }
+          merged.sort((a, b) => a.port - b.port);
+          return merged;
+        });
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) {
+          setScanning(false);
+        }
+      });
+
+    const unsubscribe = page.onEvent(({ event, params }) => {
+      if (event === "local-listener-found" && params && typeof params === "object") {
+        addEndpoint(params as LocalListeningEndpoint);
+      } else if (event === "local-listeners-done") {
+        setScanning(false);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [addEndpoint, page]);
+
+  const handleRefresh = useCallback(() => {
+    setEndpoints([]);
+    setScanning(true);
+    void page
+      .request("scanLocalListeners")
+      .catch(() => undefined)
+      .finally(() => setScanning(false));
+  }, [page]);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-3">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h3 className="text-sm font-normal text-foreground">{t("ui.newTabTitle")}</h3>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="h-7 gap-1 px-2 text-xs"
+          disabled={scanning}
+          onClick={handleRefresh}
+        >
+          <RefreshCw
+            className={cn("size-3.5", scanning && "animate-spin")}
+            aria-hidden
+            strokeWidth={1.75}
+          />
+          {t("ui.refreshPorts")}
+        </Button>
+      </div>
+      {endpoints.length === 0 && scanning ? (
+        <p className="text-muted-foreground">{t("ui.scanningPorts")}</p>
+      ) : endpoints.length === 0 ? (
+        <p className="text-muted-foreground">{t("ui.noLocalPorts")}</p>
+      ) : (
+        <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto">
+          {endpoints.map((item) => {
+            const url = item.url ?? toLocalHostUrl(item.port);
+            const subtitle = [item.address, item.processName].filter(Boolean).join(" · ");
+            const displayTitle = item.title || url;
+            const displaySubtitle = item.title ? url : subtitle;
+            return (
+              <li key={`${item.port}-${url}`}>
+                <button
+                  type="button"
+                  className={cn(
+                    "w-full rounded-md border border-border/50 px-2.5 py-2 text-left",
+                    "hover:bg-canvas-hover",
+                  )}
+                  onClick={() => onNavigate(url)}
+                >
+                  <span className="block truncate font-normal text-foreground">{displayTitle}</span>
+                  {displaySubtitle ? (
+                    <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                      {displaySubtitle}
+                    </span>
+                  ) : null}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}

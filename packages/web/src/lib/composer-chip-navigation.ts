@@ -58,7 +58,6 @@ export type ComposerChipNavigateAction =
   | { type: "open-external-file"; absolutePath: string }
   | { type: "open-plan" }
   | { type: "focus-tab"; tabId: string }
-  | { type: "open-browser"; url: string; preferTabId?: string }
   | { type: "open-git"; preferTabId?: string }
   | { type: "open-url"; url: string; sourceTabId?: string }
   | { type: "open-session"; chatPath: string }
@@ -156,17 +155,20 @@ export function resolveComposerChipNavigate(
       };
     }
     case "element": {
-      if (!env.supportsBrowserTabs) {
+      if (!env.supportsBrowserTabs || !URL.canParse(target.pageUrl)) {
         return { navigable: false };
       }
-      const url = target.pageUrl.trim();
-      if (!url) {
+      const url = new URL(target.pageUrl);
+      if (url.protocol !== "https:" && url.protocol !== "http:") {
         return { navigable: false };
       }
-      const tab = trackedTabOfKind(env.tabs, target.sourceTabId, "browser");
       return {
         navigable: true,
-        action: { type: "open-browser", url, ...(tab ? { preferTabId: tab.id } : {}) },
+        action: {
+          type: "open-url",
+          url: url.href,
+          ...(target.sourceTabId ? { sourceTabId: target.sourceTabId } : {}),
+        },
       };
     }
     case "prDiff": {

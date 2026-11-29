@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process";
-import { product } from "@spiritagent/product";
 import http from "node:http";
 import https from "node:https";
 import { promisify } from "node:util";
+import { product } from "@spiritagent/product";
 
 const execFileAsync = promisify(execFile);
 
@@ -102,7 +102,7 @@ export function probeHttpUrl(
         rejectUnauthorized: false,
         headers: {
           Accept: "text/html,application/xhtml+xml,*/*",
-          "User-Agent": `${encodeURIComponent(product.name)}-Desktop-LocalProbe/1.0`,
+          "User-Agent": `${encodeURIComponent(product.name)}-Browser-LocalProbe/1.0`,
         },
       },
       (res) => {
@@ -174,7 +174,6 @@ export function probeHttpUrl(
   });
 }
 
-/** Try http / https in order and return the first URL that looks like a web page. */
 export async function probeLocalHttpPort(
   port: number,
 ): Promise<{ url: string; title?: string } | null> {
@@ -329,6 +328,32 @@ export function parseSsOutput(stdout: string): RawListener[] {
   return results;
 }
 
+/** macOS lsof -nP -iTCP -sTCP:LISTEN: node  1234  yu  21u  IPv4 ... 0t0  TCP 127.0.0.1:3000 (LISTEN) */
+export function parseDarwinLsof(stdout: string): RawListener[] {
+  const results: RawListener[] = [];
+  for (const line of stdout.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("COMMAND") || !trimmed.includes("(LISTEN)")) {
+      continue;
+    }
+    const columns = trimmed.split(/\s+/);
+    const processName = columns[0]?.replace(/\\x20/g, " ");
+    const tcpIndex = columns.indexOf("TCP");
+    const local = tcpIndex >= 0 ? columns[tcpIndex + 1] : undefined;
+    if (!local) {
+      continue;
+    }
+    const parsed = parseHostPortToken(local);
+    if (parsed) {
+      results.push({
+        ...parsed,
+        ...(processName ? { processName } : {}),
+      });
+    }
+  }
+  return results;
+}
+
 /** Unix netstat -an: tcp4  0  0  127.0.0.1.1420  *.*  LISTEN */
 export function parseUnixNetstat(stdout: string): RawListener[] {
   const results: RawListener[] = [];
@@ -398,9 +423,7 @@ async function runWithTimeout(
     windowsHide: true,
     maxBuffer: 4 * 1024 * 1024,
   });
-  const stdout = String(result.stdout ?? "");
-  const stderr = String(result.stderr ?? "");
-  return { stdout, stderr };
+  return { stdout: String(result.stdout ?? ""), stderr: String(result.stderr ?? "") };
 }
 
 async function scanWindowsListeners(): Promise<RawListener[]> {
@@ -424,6 +447,17 @@ async function scanWindowsListeners(): Promise<RawListener[]> {
 }
 
 async function scanDarwinListeners(): Promise<RawListener[]> {
+  try {
+    // On macOS inside Electron, netstat can exit 0 with empty stdout; lsof reliably
+    // lists the user's listening TCP sockets and includes the owning command name.
+    const { stdout } = await runWithTimeout("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN"]);
+    const parsed = parseDarwinLsof(stdout);
+    if (parsed.length > 0) {
+      return parsed;
+    }
+  } catch {
+    // fallback below
+  }
   try {
     const { stdout } = await runWithTimeout("netstat", ["-an", "-p", "tcp"]);
     return parseUnixNetstat(stdout);
@@ -454,82 +488,63 @@ async function scanLinuxListeners(): Promise<RawListener[]> {
   }
 }
 
-export async function listLocalListeningEndpoints(): Promise<LocalListeningEndpoint[]> {
-  try {
-    let raw: RawListener[] = [];
-    if (process.platform === "win32") {
-      raw = await scanWindowsListeners();
-    } else if (process.platform === "darwin") {
-      raw = await scanDarwinListeners();
-    } else {
-      raw = await scanLinuxListeners();
+export interface LocalListenersScanner {
+  list(): Promise<LocalListeningEndpoint[]>;
+  scan(onFound?: (item: LocalListeningEndpoint) => void): Promise<LocalListeningEndpoint[]>;
+}
+
+export function createLocalListenersScanner(options?: {
+  warmUp?: boolean;
+  log?: (message: string) => void;
+}): LocalListenersScanner {
+  let cachedEndpoints: LocalListeningEndpoint[] | null = null;
+  let scanningPromise: Promise<LocalListeningEndpoint[]> | null = null;
+
+  async function scan(
+    onFound?: (item: LocalListeningEndpoint) => void,
+  ): Promise<LocalListeningEndpoint[]> {
+    if (scanningPromise) {
+      await scanningPromise.catch(() => undefined);
     }
-    const merged = mergeLocalListeningEndpoints(raw.filter((item) => item.port > 0));
-    return filterHttpListeningEndpoints(merged);
-  } catch (error) {
-    console.warn("[spirit-desktop] listLocalListeningEndpoints failed:", error);
-    return [];
-  }
-}
-
-/** Module-level cache */
-let cachedEndpoints: LocalListeningEndpoint[] | null = null;
-let scanningPromise: Promise<LocalListeningEndpoint[]> | null = null;
-
-/** Return the cached result of the last scan (may be null if the first scan has not finished) */
-export function getCachedLocalListeningEndpoints(): LocalListeningEndpoint[] | null {
-  return cachedEndpoints;
-}
-
-/** Return the in-flight scan promise (null when no scan is running) */
-export function getScanningPromise(): Promise<LocalListeningEndpoint[]> | null {
-  return scanningPromise;
-}
-
-/**
- * Start a new scan.
- * onFound is invoked immediately for each reachable port found (streaming);
- * the promise resolves and updates the cache when the scan completes.
- * If a scan is already in progress, wait for it to finish before starting a new one.
- */
-export async function startLocalListenersScan(
-  onFound?: (item: LocalListeningEndpoint) => void,
-): Promise<LocalListeningEndpoint[]> {
-  if (scanningPromise) {
-    await scanningPromise.catch(() => undefined);
-  }
-  scanningPromise = (async () => {
-    try {
-      let raw: RawListener[] = [];
-      if (process.platform === "win32") {
-        raw = await scanWindowsListeners();
-      } else if (process.platform === "darwin") {
-        raw = await scanDarwinListeners();
-      } else {
-        raw = await scanLinuxListeners();
+    scanningPromise = (async () => {
+      try {
+        let raw: RawListener[] = [];
+        if (process.platform === "win32") {
+          raw = await scanWindowsListeners();
+        } else if (process.platform === "darwin") {
+          raw = await scanDarwinListeners();
+        } else {
+          raw = await scanLinuxListeners();
+        }
+        const merged = mergeLocalListeningEndpoints(raw.filter((item) => item.port > 0));
+        const result = await filterHttpListeningEndpoints(merged, onFound);
+        cachedEndpoints = result;
+        return result;
+      } catch (error) {
+        options?.log?.(
+          `Local listeners scan failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        return cachedEndpoints ?? [];
+      } finally {
+        scanningPromise = null;
       }
-      const merged = mergeLocalListeningEndpoints(raw.filter((item) => item.port > 0));
-      const result = await filterHttpListeningEndpoints(merged, onFound);
-      cachedEndpoints = result;
-      return result;
-    } catch (error) {
-      console.warn("[spirit-desktop] startLocalListenersScan failed:", error);
-      return cachedEndpoints ?? [];
-    } finally {
-      scanningPromise = null;
-    }
-  })();
-  return scanningPromise;
-}
-
-/** Warm-up at app startup: silently scan once in the background and store the result in the cache */
-scanningPromise = startLocalListenersScan();
-
-export function isHttpUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
-  } catch {
-    return false;
+    })();
+    return scanningPromise;
   }
+
+  async function list(): Promise<LocalListeningEndpoint[]> {
+    if (cachedEndpoints !== null) {
+      return cachedEndpoints;
+    }
+    if (scanningPromise) {
+      return scanningPromise;
+    }
+    return scan();
+  }
+
+  if (options?.warmUp !== false) {
+    void scan();
+  }
+
+  return { list, scan };
 }

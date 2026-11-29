@@ -672,6 +672,7 @@
     "featured": "Em destaque",
     "categories": {
       "development": "Desenvolvimento",
+      "productivity": "Produtividade",
       "other": "Outros"
     },
     "other": "Outros",
@@ -953,9 +954,6 @@
     "terminal": "Terminal",
     "terminalChipDefaultName": "Terminal",
     "gitTab": "Git",
-    "browser": "Navegador",
-    "browserPlaceholder": "Carregando aba do navegador…",
-    "browserElectronOnly": "O Navegador está disponível apenas na versão desktop Electron.",
     "taskTab": "Tarefa",
     "addSelectionToThread": "Adicionar à thread",
     "addSelectionToSideChat": "Adicionar ao Chat Lateral",
@@ -982,17 +980,6 @@
     "forceDelete": "Excluir Permanentemente",
     "renameInvalidName": "Nome de arquivo inválido",
     "moveIntoSelf": "Não é possível mover uma pasta para dentro dela mesma ou de uma subpasta",
-    "browserNewTabTitle": "Nova aba",
-    "browserRefreshPorts": "Atualizar",
-    "browserScanningPorts": "Procurando páginas web locais…",
-    "browserNoLocalPorts": "Nenhuma página web local respondeu.",
-    "browserScanPortsFailed": "Falha ao escanear portas locais.",
-    "browserAddressBar": "Endereço",
-    "browserAddressBarPlaceholder": "Digite uma URL",
-    "browserBack": "Voltar",
-    "browserForward": "Avançar",
-    "browserReload": "Recarregar",
-    "browserPickerToggle": "Selecionar / marquee",
     "git": {
       "changes": "Alterações",
       "history": "Histórico",
@@ -1014,7 +1001,6 @@
       "pushDisabledUpToDate": "Este branch já está sincronizado com o remoto."
     },
     "resizeToolsWidth": "Redimensionar largura das ferramentas",
-    "browserResizeDevtoolsWidth": "Redimensionar largura do DevTools",
     "workspaceTools": "Ferramentas do workspace",
     "toolTabs": "Abas de ferramentas",
     "closeTab": "Fechar aba {{label}}",

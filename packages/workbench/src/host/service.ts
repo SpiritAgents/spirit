@@ -71,6 +71,7 @@ import {
   collectEnabledExtensionInstructionContributions,
   ensureBuiltInExtensions,
   listAllMarketplaceSources,
+  matchLinkHandlerOrigin,
   compareMarketplaceDisplayOrder,
   readMarketplaceCatalogForSource,
   type HostExtensionEvent,
@@ -3030,6 +3031,9 @@ export class DesktopHostService {
     if (request.patch.dirty !== undefined && typeof request.patch.dirty !== "boolean") {
       throw new Error("Extension tab dirty state must be a boolean.");
     }
+    if (request.patch.params !== undefined && request.patch.params !== null) {
+      assertHostExtensionJsonValue(request.patch.params, "params");
+    }
     await this.workspaceToolTabs.updateExtensionTab({
       ...request,
       patch: {
@@ -3038,6 +3042,7 @@ export class DesktopHostService {
           ? {}
           : { icon: parseHostExtensionTabRuntimeIcon(request.patch.icon) }),
         ...(request.patch.dirty === undefined ? {} : { dirty: request.patch.dirty }),
+        ...(request.patch.params === undefined ? {} : { params: request.patch.params }),
       },
     });
   }
@@ -3177,33 +3182,51 @@ export class DesktopHostService {
     await this.ensureInitialized(undefined, { fastPath: true });
     if (!URL.canParse(request.url)) return false;
     const url = new URL(request.url);
-    const extensions = (await this.extensionManager().list())
-      .filter((item) => item.enabled)
-      .sort((a, b) => a.id.localeCompare(b.id));
+    const extensions = (await this.extensionManager().list()).filter((item) => item.enabled);
+    const candidates: Array<{
+      extension: (typeof extensions)[number];
+      handler: NonNullable<
+        NonNullable<(typeof extensions)[number]["manifest"]["contributes"]>["desktop"]
+      >["linkHandlers"] extends Array<infer T> | undefined
+        ? T
+        : never;
+      specificity: "exact" | "wildcard";
+    }> = [];
     for (const extension of extensions) {
       for (const handler of extension.manifest.contributes?.desktop?.linkHandlers ?? []) {
-        if (!handler.origins.includes(url.origin)) continue;
-        const tab = extension.manifest.contributes?.desktop?.tabs?.find(
-          (item) => item.id === handler.tab,
-        );
-        if (tab?.authorization) {
-          const configured = await this.extensionManager().getAuthorizationConfigurations(
-            extension.id,
-          );
-          if (!configured[tab.authorization]) continue;
+        const specificity = matchLinkHandlerOrigin(handler.origins, url);
+        if (specificity) {
+          candidates.push({ extension, handler, specificity });
         }
-        if (
-          await this.extensionManager().openLink({
-            extensionId: extension.id,
-            actionId: handler.id,
-            url: url.href,
-            sourceTabId: request.sourceTabId,
-            host: this.requireExtensionHostAdapter().forExtension(extension.id, request.windowId),
-            logger: console,
-          })
-        )
-          return true;
       }
+    }
+    candidates.sort((left, right) => {
+      if (left.specificity !== right.specificity) {
+        return left.specificity === "exact" ? -1 : 1;
+      }
+      return left.extension.id.localeCompare(right.extension.id);
+    });
+    for (const { extension, handler } of candidates) {
+      const tab = extension.manifest.contributes?.desktop?.tabs?.find(
+        (item) => item.id === handler.tab,
+      );
+      if (tab?.authorization) {
+        const configured = await this.extensionManager().getAuthorizationConfigurations(
+          extension.id,
+        );
+        if (!configured[tab.authorization]) continue;
+      }
+      if (
+        await this.extensionManager().openLink({
+          extensionId: extension.id,
+          actionId: handler.id,
+          url: url.href,
+          sourceTabId: request.sourceTabId,
+          host: this.requireExtensionHostAdapter().forExtension(extension.id, request.windowId),
+          logger: console,
+        })
+      )
+        return true;
     }
     return false;
   }
@@ -3291,6 +3314,9 @@ export class DesktopHostService {
   ): void {
     for (const listener of this.extensionWebViewEventListeners) {
       listener(event);
+    }
+    if (event.kind && event.kind !== "state") {
+      return;
     }
     const backendEvent = {
       extensionId: event.extensionId,

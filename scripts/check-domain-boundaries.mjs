@@ -68,6 +68,7 @@ for (const name of packages.keys()) visit(name, [name]);
 const nodeDomains = new Set([
   "api",
   "automations",
+  "browser",
   "code-completion",
   "config",
   "exa",
@@ -92,6 +93,7 @@ const nodeDomains = new Set([
   "workspace",
 ]);
 const reactPresentationPaths = [
+  /^packages\/browser\/src\/ui\//u,
   /^packages\/exa\/src\/ui\//u,
   /^packages\/github\/src\/ui\//u,
   /^packages\/linear\/src\/ui\//u,

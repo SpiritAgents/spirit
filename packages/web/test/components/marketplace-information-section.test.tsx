@@ -21,11 +21,11 @@ afterEach(() => {
 });
 
 test("renders Contact after Website and opens each destination through its own bridge", () => {
-  const openBrowserUrl = vi.fn();
+  const openUrl = vi.fn();
   const openEmailComposer = vi.fn();
   Object.defineProperty(window, "spiritDesktop", {
     configurable: true,
-    value: { openBrowserUrl, openEmailComposer },
+    value: { openUrl, openEmailComposer },
   });
 
   const { getByRole, getByText } = render(
@@ -38,7 +38,7 @@ test("renders Contact after Website and opens each destination through its own b
   expect(labels).toEqual(["Author", "Version", "Website", "Contact"]);
 
   fireEvent.click(getByRole("button", { name: "example.com" }));
-  expect(openBrowserUrl).toHaveBeenCalledWith("https://example.com/");
+  expect(openUrl).toHaveBeenCalledWith("https://example.com/");
   expect(openEmailComposer).not.toHaveBeenCalled();
 
   fireEvent.click(getByRole("button", { name: "alice+tag@example.com" }));

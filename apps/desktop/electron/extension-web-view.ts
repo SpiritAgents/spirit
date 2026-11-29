@@ -1,28 +1,62 @@
 import { randomUUID } from "node:crypto";
 
-import { type WebContents } from "electron";
+import { webContents, type WebContents } from "electron";
 
 import type {
+  DesktopExtensionWebViewCaptureRect,
   DesktopExtensionWebViewEvent,
+  DesktopExtensionWebViewNavigationPolicy,
   DesktopExtensionWebViewRequest,
   DesktopExtensionWebViewState,
 } from "../src/types.js";
 import type { DesktopExtensionWebViewOwner } from "@spiritagent/sessions/host/extension-web-view-contracts";
-import { requireOwnedWebviewGuest } from "./workspace-browser-guest.js";
+import { toggleBrowserWindowFullScreen } from "./window-fullscreen.js";
+
+const WEBVIEW_PARTITION_KEY_PATTERN = /^[A-Za-z0-9._-]{1,128}$/u;
 
 type WebViewRecord = {
   owner: DesktopExtensionWebViewOwner;
   windowId: string;
   host: WebContents;
   guest?: WebContents;
+  devtoolsGuest?: WebContents;
   initialUrl: string;
+  navigationPolicy: DesktopExtensionWebViewNavigationPolicy;
   state: DesktopExtensionWebViewState;
 };
+
+function findOwnedWebviewGuest(host: WebContents, guestWebContentsId: number): WebContents | null {
+  const guest = webContents.fromId(guestWebContentsId);
+  if (!guest || guest.isDestroyed()) {
+    return null;
+  }
+  if (guest.getType() !== "webview" || guest.hostWebContents?.id !== host.id) {
+    throw new Error("Invalid browser guest webContents");
+  }
+  return guest;
+}
+
+function requireOwnedWebviewGuest(host: WebContents, guestWebContentsId: number): WebContents {
+  const guest = findOwnedWebviewGuest(host, guestWebContentsId);
+  if (!guest) {
+    throw new Error("Invalid browser guest webContents");
+  }
+  return guest;
+}
 
 export function isExtensionWebViewUrlAllowed(value: string): boolean {
   if (value === "about:blank") {
     return true;
   }
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function isHttpOrHttpsUrl(value: string): boolean {
   try {
     const url = new URL(value);
     return url.protocol === "http:" || url.protocol === "https:";
@@ -64,6 +98,21 @@ export class ExtensionWebViewManager {
       const record = this.requireRendererRecord(sender, request.viewId, "desktop-webview-control");
       return this.navigate(record, request.url);
     }
+    if (request.operation === "goBack") {
+      return this.goBack(
+        this.requireRendererRecord(sender, request.viewId, "desktop-webview-control"),
+      );
+    }
+    if (request.operation === "goForward") {
+      return this.goForward(
+        this.requireRendererRecord(sender, request.viewId, "desktop-webview-control"),
+      );
+    }
+    if (request.operation === "reload") {
+      return this.reload(
+        this.requireRendererRecord(sender, request.viewId, "desktop-webview-control"),
+      );
+    }
     if (request.operation === "getState") {
       return this.getState(
         this.requireRendererRecord(sender, request.viewId, "desktop-webview-control"),
@@ -72,7 +121,33 @@ export class ExtensionWebViewManager {
     if (request.operation === "capture") {
       return this.capture(
         this.requireRendererRecord(sender, request.viewId, "desktop-webview-control"),
+        request.rect,
       );
+    }
+    if (request.operation === "insertCss") {
+      return this.insertCss(
+        this.requireRendererRecord(sender, request.viewId, "desktop-webview-script"),
+        request.css,
+      );
+    }
+    if (request.operation === "removeCss") {
+      return this.removeCss(
+        this.requireRendererRecord(sender, request.viewId, "desktop-webview-script"),
+        request.cssKey,
+      );
+    }
+    if (request.operation === "attachDevTools") {
+      return this.attachDevTools(
+        sender,
+        this.requireRendererRecord(sender, request.viewId, "desktop-webview-control"),
+        request.devtoolsGuestWebContentsId,
+      );
+    }
+    if (request.operation === "closeDevTools") {
+      this.closeDevTools(
+        this.requireRendererRecord(sender, request.viewId, "desktop-webview-control"),
+      );
+      return undefined;
     }
     const record = this.requireRendererRecord(sender, request.viewId, "desktop-webview-script");
     return this.executeScript(record, request.code);
@@ -89,6 +164,23 @@ export class ExtensionWebViewManager {
     );
   }
 
+  async goBackBackend(extensionId: string, viewId: string): Promise<DesktopExtensionWebViewState> {
+    return this.goBack(this.requireBackendRecord(extensionId, viewId, "desktop-webview-control"));
+  }
+
+  async goForwardBackend(
+    extensionId: string,
+    viewId: string,
+  ): Promise<DesktopExtensionWebViewState> {
+    return this.goForward(
+      this.requireBackendRecord(extensionId, viewId, "desktop-webview-control"),
+    );
+  }
+
+  async reloadBackend(extensionId: string, viewId: string): Promise<DesktopExtensionWebViewState> {
+    return this.reload(this.requireBackendRecord(extensionId, viewId, "desktop-webview-control"));
+  }
+
   async getStateBackend(
     extensionId: string,
     viewId: string,
@@ -96,14 +188,35 @@ export class ExtensionWebViewManager {
     return this.getState(this.requireBackendRecord(extensionId, viewId, "desktop-webview-control"));
   }
 
-  async captureBackend(extensionId: string, viewId: string): Promise<string> {
-    return this.capture(this.requireBackendRecord(extensionId, viewId, "desktop-webview-control"));
+  async captureBackend(
+    extensionId: string,
+    viewId: string,
+    rect?: DesktopExtensionWebViewCaptureRect,
+  ): Promise<string> {
+    return this.capture(
+      this.requireBackendRecord(extensionId, viewId, "desktop-webview-control"),
+      rect,
+    );
   }
 
   async executeScriptBackend(extensionId: string, viewId: string, code: string): Promise<unknown> {
     return this.executeScript(
       this.requireBackendRecord(extensionId, viewId, "desktop-webview-script"),
       code,
+    );
+  }
+
+  async insertCssBackend(extensionId: string, viewId: string, css: string): Promise<string> {
+    return this.insertCss(
+      this.requireBackendRecord(extensionId, viewId, "desktop-webview-script"),
+      css,
+    );
+  }
+
+  async removeCssBackend(extensionId: string, viewId: string, cssKey: string): Promise<void> {
+    return this.removeCss(
+      this.requireBackendRecord(extensionId, viewId, "desktop-webview-script"),
+      cssKey,
     );
   }
 
@@ -129,6 +242,13 @@ export class ExtensionWebViewManager {
       throw new Error("Extension web view identity does not match a live tab.");
     }
     requireExtensionWebViewCapability(owner, "desktop-webview-display");
+    if (request.partition !== undefined && !WEBVIEW_PARTITION_KEY_PATTERN.test(request.partition)) {
+      throw new Error("Invalid extension web view partition key.");
+    }
+    const navigationPolicy = request.navigationPolicy ?? "in-place";
+    if (navigationPolicy !== "in-place" && navigationPolicy !== "same-origin") {
+      throw new Error("Invalid extension web view navigation policy.");
+    }
     const initialUrl = normalizeUrl(request.url);
     const viewId = randomUUID();
     const record: WebViewRecord = {
@@ -136,6 +256,7 @@ export class ExtensionWebViewManager {
       windowId,
       host: sender,
       initialUrl,
+      navigationPolicy,
       state: {
         viewId,
         url: initialUrl,
@@ -163,14 +284,53 @@ export class ExtensionWebViewManager {
     guest.session.setPermissionRequestHandler((_contents, _permission, callback) =>
       callback(false),
     );
-    guest.setWindowOpenHandler(() => ({ action: "deny" }));
-    const enforceNavigationPolicy = (event: { url: string; preventDefault: () => void }) => {
+    guest.setWindowOpenHandler((details) => {
+      const targetUrl = typeof details?.url === "string" ? details.url.trim() : "";
+      if (targetUrl && isHttpOrHttpsUrl(targetUrl)) {
+        this.publishNewWindow(record, targetUrl);
+      }
+      return { action: "deny" };
+    });
+    const enforceNavigationPolicy = (
+      event: { url: string; preventDefault: () => void },
+      checkSameOrigin: boolean,
+    ) => {
       if (!isExtensionWebViewUrlAllowed(event.url)) {
         event.preventDefault();
+        return;
+      }
+      if (!checkSameOrigin || record.navigationPolicy !== "same-origin") {
+        return;
+      }
+      const current = guest.getURL();
+      if (!current || current === "about:blank" || !isHttpOrHttpsUrl(event.url)) {
+        return;
+      }
+      try {
+        if (new URL(current).origin !== new URL(event.url).origin) {
+          event.preventDefault();
+          this.publishNewWindow(record, event.url);
+        }
+      } catch {
+        // Ignore malformed URLs
       }
     };
-    guest.on("will-navigate", enforceNavigationPolicy);
-    guest.on("will-redirect", enforceNavigationPolicy);
+    guest.on("will-navigate", (event) => enforceNavigationPolicy(event, true));
+    guest.on("will-redirect", (event) => enforceNavigationPolicy(event, false));
+    guest.on("before-input-event", (event, input) => {
+      if (input.type !== "keyDown") {
+        return;
+      }
+      if (process.platform === "win32" && input.key === "F11") {
+        event.preventDefault();
+        toggleBrowserWindowFullScreen(record.host);
+        return;
+      }
+      if (input.key === "F12" && record.owner.capabilities.has("desktop-webview-control")) {
+        event.preventDefault();
+        this.publishDevToolsToggle(record);
+      }
+    });
     const publish = () => this.publishState(record);
     guest.on("did-start-loading", publish);
     guest.on("did-stop-loading", publish);
@@ -187,8 +347,16 @@ export class ExtensionWebViewManager {
         this.records.delete(record.state.viewId);
       }
     });
-    const state = await this.navigate(record, record.initialUrl);
-    return record.owner.capabilities.has("desktop-webview-control") ? state : initialState;
+    await this.navigate(record, record.initialUrl);
+    if (record.initialUrl !== "about:blank") {
+      // Clear the initial about:blank bootstrap entry unconditionally so Back from the first page returns to New Tab.
+      guest.navigationHistory.clear();
+      this.refreshState(record);
+      this.publishState(record);
+    }
+    return record.owner.capabilities.has("desktop-webview-control")
+      ? this.getState(record)
+      : initialState;
   }
 
   private async navigate(
@@ -211,13 +379,46 @@ export class ExtensionWebViewManager {
     return this.getState(record);
   }
 
+  private goBack(record: WebViewRecord): DesktopExtensionWebViewState {
+    const guest = this.requireGuest(record);
+    if (guest.navigationHistory.canGoBack()) {
+      guest.navigationHistory.goBack();
+    }
+    this.refreshState(record);
+    this.publishState(record);
+    return this.getState(record);
+  }
+
+  private goForward(record: WebViewRecord): DesktopExtensionWebViewState {
+    const guest = this.requireGuest(record);
+    if (guest.navigationHistory.canGoForward()) {
+      guest.navigationHistory.goForward();
+    }
+    this.refreshState(record);
+    this.publishState(record);
+    return this.getState(record);
+  }
+
+  private reload(record: WebViewRecord): DesktopExtensionWebViewState {
+    const guest = this.requireGuest(record);
+    guest.reload();
+    this.refreshState(record);
+    this.publishState(record);
+    return this.getState(record);
+  }
+
   private getState(record: WebViewRecord): DesktopExtensionWebViewState {
     this.refreshState(record);
     return { ...record.state };
   }
 
-  private async capture(record: WebViewRecord): Promise<string> {
-    const image = await this.requireGuest(record).capturePage();
+  private async capture(
+    record: WebViewRecord,
+    rect?: DesktopExtensionWebViewCaptureRect,
+  ): Promise<string> {
+    const guest = this.requireGuest(record);
+    const captureRect = rect ? normalizeCaptureRect(rect) : undefined;
+    const image = captureRect ? await guest.capturePage(captureRect) : await guest.capturePage();
     return image.toDataURL();
   }
 
@@ -234,6 +435,44 @@ export class ExtensionWebViewManager {
       throw new Error("Extension web view script result must be JSON-serializable.");
     }
     return JSON.parse(serialized) as unknown;
+  }
+
+  private async insertCss(record: WebViewRecord, css: string): Promise<string> {
+    if (typeof css !== "string") {
+      throw new Error("Extension web view CSS must be a string.");
+    }
+    return this.requireGuest(record).insertCSS(css);
+  }
+
+  private async removeCss(record: WebViewRecord, cssKey: string): Promise<void> {
+    if (typeof cssKey !== "string" || !cssKey) {
+      throw new Error("Extension web view CSS key must be a non-empty string.");
+    }
+    await this.requireGuest(record).removeInsertedCSS(cssKey);
+  }
+
+  private attachDevTools(
+    sender: WebContents,
+    record: WebViewRecord,
+    devtoolsGuestWebContentsId: number,
+  ): { opened: boolean } {
+    const guest = this.requireGuest(record);
+    const devtools = requireOwnedWebviewGuest(sender, devtoolsGuestWebContentsId);
+    guest.setDevToolsWebContents(devtools);
+    record.devtoolsGuest = devtools;
+    if (guest.isDevToolsOpened()) {
+      return { opened: false };
+    }
+    guest.openDevTools({ mode: "detach", activate: true });
+    return { opened: true };
+  }
+
+  private closeDevTools(record: WebViewRecord): void {
+    const guest = record.guest;
+    if (guest && !guest.isDestroyed() && guest.isDevToolsOpened()) {
+      guest.closeDevTools();
+    }
+    record.devtoolsGuest = undefined;
   }
 
   private refreshState(record: WebViewRecord): void {
@@ -259,7 +498,39 @@ export class ExtensionWebViewManager {
       contributionId: record.owner.contributionId,
       instanceId: record.owner.instanceId,
       channelId: record.owner.channelId,
+      kind: "state",
       state: { ...record.state },
+    });
+  }
+
+  private publishNewWindow(record: WebViewRecord, url: string): void {
+    if (!record.owner.capabilities.has("desktop-webview-control")) {
+      return;
+    }
+    this.deps.publish({
+      windowId: record.windowId,
+      extensionId: record.owner.extensionId,
+      contributionId: record.owner.contributionId,
+      instanceId: record.owner.instanceId,
+      channelId: record.owner.channelId,
+      kind: "new-window",
+      viewId: record.state.viewId,
+      url,
+    });
+  }
+
+  private publishDevToolsToggle(record: WebViewRecord): void {
+    if (!record.owner.capabilities.has("desktop-webview-control")) {
+      return;
+    }
+    this.deps.publish({
+      windowId: record.windowId,
+      extensionId: record.owner.extensionId,
+      contributionId: record.owner.contributionId,
+      instanceId: record.owner.instanceId,
+      channelId: record.owner.channelId,
+      kind: "devtools-toggle",
+      viewId: record.state.viewId,
     });
   }
 
@@ -309,6 +580,7 @@ export class ExtensionWebViewManager {
 
   private destroyRecord(record: WebViewRecord): void {
     this.records.delete(record.state.viewId);
+    this.closeDevTools(record);
     if (record.guest && !record.guest.isDestroyed()) {
       record.guest.close({ waitForBeforeUnload: false });
     }
@@ -336,4 +608,25 @@ function normalizeUrl(rawUrl: string): string {
     throw new Error("Extension web views only allow about:blank, http:, and https: URLs.");
   }
   return url;
+}
+
+function normalizeCaptureRect(
+  rect: DesktopExtensionWebViewCaptureRect,
+): DesktopExtensionWebViewCaptureRect {
+  if (
+    !rect ||
+    typeof rect !== "object" ||
+    !Number.isFinite(rect.x) ||
+    !Number.isFinite(rect.y) ||
+    !Number.isFinite(rect.width) ||
+    !Number.isFinite(rect.height)
+  ) {
+    throw new Error("Extension web view capture rect must contain finite numbers.");
+  }
+  return {
+    x: Math.max(0, Math.round(rect.x)),
+    y: Math.max(0, Math.round(rect.y)),
+    width: Math.max(1, Math.round(rect.width)),
+    height: Math.max(1, Math.round(rect.height)),
+  };
 }

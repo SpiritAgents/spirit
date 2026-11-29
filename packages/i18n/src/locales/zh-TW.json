@@ -672,6 +672,7 @@
     "featured": "精選",
     "categories": {
       "development": "開發",
+      "productivity": "生產力",
       "other": "其他"
     },
     "other": "其他",
@@ -953,9 +954,6 @@
     "terminal": "終端機",
     "terminalChipDefaultName": "終端機",
     "gitTab": "Git",
-    "browser": "瀏覽器",
-    "browserPlaceholder": "瀏覽器分頁載入中…",
-    "browserElectronOnly": "瀏覽器僅在 Electron 桌面版中可用。",
     "taskTab": "工作",
     "addSelectionToThread": "加入執行緒",
     "addSelectionToSideChat": "加入側邊對話",
@@ -982,17 +980,6 @@
     "forceDelete": "永久刪除",
     "renameInvalidName": "無效的檔案名稱",
     "moveIntoSelf": "無法將資料夾移動到自身或其子資料夾中",
-    "browserNewTabTitle": "新分頁",
-    "browserRefreshPorts": "重新整理",
-    "browserScanningPorts": "正在探測本機網頁…",
-    "browserNoLocalPorts": "沒有本機網頁回應。",
-    "browserScanPortsFailed": "掃描本機埠失敗。",
-    "browserAddressBar": "網址",
-    "browserAddressBarPlaceholder": "輸入 URL",
-    "browserBack": "上一頁",
-    "browserForward": "下一頁",
-    "browserReload": "重新載入",
-    "browserPickerToggle": "選取 / 聚光燈",
     "git": {
       "changes": "變更",
       "history": "歷史",
@@ -1014,7 +1001,6 @@
       "pushDisabledUpToDate": "此分支已與遠端同步。"
     },
     "resizeToolsWidth": "調整工具區寬度",
-    "browserResizeDevtoolsWidth": "調整 DevTools 寬度",
     "workspaceTools": "工作區工具",
     "toolTabs": "工具分頁",
     "closeTab": "關閉 {{label}} 分頁",

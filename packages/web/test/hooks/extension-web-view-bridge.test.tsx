@@ -6,8 +6,8 @@ import { act, render, type RenderResult } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
 import { ExtensionTabHost } from "@/components/extension-tab-host";
+import { EXTENSION_WEBVIEW_WEBPREFERENCES } from "@/hooks/useExtensionWebViewBridge";
 import { SPIRIT_EXTENSION_WEB_VIEW_REQUEST } from "@/lib/extension-tab-frame";
-import { BROWSER_WEBVIEW_WEBPREFERENCES } from "@/lib/workspace-browser-webview";
 
 const tab = {
   id: "instance-1",
@@ -100,7 +100,7 @@ test("native create mounts a clipped DOM webview and attaches its owned guest", 
     guestWebContentsId: 42,
   });
   expect(webview.getAttribute("partition")).toBe("extension-webview-view-1");
-  expect(webview.getAttribute("webpreferences")).toBe(BROWSER_WEBVIEW_WEBPREFERENCES);
+  expect(webview.getAttribute("webpreferences")).toBe(EXTENSION_WEBVIEW_WEBPREFERENCES);
   expect(webview.style).toMatchObject({
     left: "0px",
     top: "30px",
@@ -178,4 +178,78 @@ test("native create rejects a missing host API without mounting a webview", asyn
     expect.objectContaining({ requestId: "native-1", ok: false }),
     "*",
   );
+});
+
+test("native create supports persistent partitions and embedded DevTools lifecycle", async () => {
+  const onWebView = vi.fn().mockImplementation(async (request) => {
+    if (request.operation === "attachDevTools") return { opened: true };
+    return nativeState;
+  });
+  const rendered = render(
+    <ExtensionTabHost tab={tab} contribution={contribution} active onWebView={onWebView} />,
+  );
+  const iframe = rendered.container.querySelector("iframe")!;
+  mockFrameLayout(iframe);
+  dispatchNative(iframe, {
+    type: SPIRIT_EXTENSION_WEB_VIEW_REQUEST,
+    requestId: "native-create",
+    operation: "create",
+    localRect: { x: 0, y: 0, width: 200, height: 300 },
+    visible: true,
+    url: "http://127.0.0.1:4173",
+    partition: "tab-abc",
+    navigationPolicy: "same-origin",
+  });
+  const pageWebview = await attachRenderedWebview(rendered);
+  expect(pageWebview.getAttribute("partition")).toBe("persist:spirit-ext-personal_demo-tab-abc");
+  expect(onWebView).toHaveBeenCalledWith(
+    expect.objectContaining({
+      operation: "create",
+      partition: "tab-abc",
+      navigationPolicy: "same-origin",
+    }),
+  );
+
+  dispatchNative(iframe, {
+    type: SPIRIT_EXTENSION_WEB_VIEW_REQUEST,
+    requestId: "native-dt-open",
+    operation: "openDevTools",
+    viewId: "view-1",
+    localRect: { x: 204, y: 0, width: 196, height: 300 },
+    visible: true,
+  });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  const dtWebview = rendered.container.querySelector(
+    'webview[data-extension-web-view-devtools-for="view-1"]',
+  ) as SpiritWebviewTag | null;
+  expect(dtWebview).not.toBeNull();
+  Object.defineProperty(dtWebview!, "getWebContentsId", { configurable: true, value: () => 43 });
+  Object.defineProperty(dtWebview!, "executeJavaScript", {
+    configurable: true,
+    value: vi.fn(async () => undefined),
+  });
+  await act(async () => {
+    dtWebview!.dispatchEvent(new Event("did-attach"));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(onWebView).toHaveBeenCalledWith({
+    operation: "attachDevTools",
+    viewId: "view-1",
+    devtoolsGuestWebContentsId: 43,
+  });
+
+  dispatchNative(iframe, {
+    type: SPIRIT_EXTENSION_WEB_VIEW_REQUEST,
+    requestId: "native-dt-close",
+    operation: "closeDevTools",
+    viewId: "view-1",
+  });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(dtWebview!.isConnected).toBe(false);
+  expect(onWebView).toHaveBeenCalledWith({ operation: "closeDevTools", viewId: "view-1" });
 });

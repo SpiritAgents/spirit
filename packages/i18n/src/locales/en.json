@@ -705,6 +705,7 @@
     "featured": "Featured",
     "categories": {
       "development": "Development",
+      "productivity": "Productivity",
       "other": "Other"
     },
     "other": "Other",
@@ -986,9 +987,6 @@
     "terminal": "Terminal",
     "terminalChipDefaultName": "Terminal",
     "gitTab": "Git",
-    "browser": "Browser",
-    "browserPlaceholder": "Browser tab loading…",
-    "browserElectronOnly": "Browser is only available in the Electron desktop version.",
     "taskTab": "Task",
     "addSelectionToThread": "Add to Thread",
     "addSelectionToSideChat": "Add to Side Chat",
@@ -1015,17 +1013,6 @@
     "forceDelete": "Delete Permanently",
     "renameInvalidName": "Invalid file name",
     "moveIntoSelf": "Cannot move a folder into itself or one of its subfolders",
-    "browserNewTabTitle": "New Tab",
-    "browserRefreshPorts": "Refresh",
-    "browserScanningPorts": "Probing local web pages…",
-    "browserNoLocalPorts": "No local web pages responded.",
-    "browserScanPortsFailed": "Failed to scan local ports.",
-    "browserAddressBar": "Address",
-    "browserAddressBarPlaceholder": "Enter a URL",
-    "browserBack": "Back",
-    "browserForward": "Forward",
-    "browserReload": "Reload",
-    "browserPickerToggle": "Pick / marquee",
     "git": {
       "changes": "Changes",
       "history": "History",
@@ -1047,7 +1034,6 @@
       "pushDisabledUpToDate": "This branch is already up to date with its remote."
     },
     "resizeToolsWidth": "Resize Tools Width",
-    "browserResizeDevtoolsWidth": "Resize DevTools width",
     "workspaceTools": "Workspace Tools",
     "toolTabs": "Tool Tabs",
     "closeTab": "Close {{label}} tab",

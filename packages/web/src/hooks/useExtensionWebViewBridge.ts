@@ -5,22 +5,80 @@ import {
   SPIRIT_EXTENSION_WEB_VIEW_REQUEST,
   SPIRIT_EXTENSION_WEB_VIEW_RESULT,
 } from "@/lib/extension-tab-frame";
-import {
-  BROWSER_WEBVIEW_WEBPREFERENCES,
-  waitForWebviewDomReady,
-} from "@/lib/workspace-browser-webview";
 import type {
   DesktopExtensionWebViewBounds,
+  DesktopExtensionWebViewCaptureRect,
   DesktopExtensionWebViewEvent,
+  DesktopExtensionWebViewNavigationPolicy,
   DesktopExtensionWebViewRequest,
   DesktopExtensionWebViewState,
   WorkspaceExtensionToolTab,
 } from "@/types";
 
-type LocalRegion = {
+export const EXTENSION_WEBVIEW_WEBPREFERENCES = "contextIsolation=yes, sandbox=yes";
+
+const PARTITION_KEY_PATTERN = /^[A-Za-z0-9._-]{1,128}$/u;
+
+function buildExtensionWebViewPartition(
+  extensionId: string,
+  viewId: string,
+  partition?: string,
+): string {
+  if (!partition) {
+    return `extension-webview-${viewId}`;
+  }
+  if (!PARTITION_KEY_PATTERN.test(partition)) {
+    throw new Error("Invalid extension web view partition key.");
+  }
+  const safeExtension = extensionId.replace(/[^A-Za-z0-9._-]/gu, "_");
+  return `persist:spirit-ext-${safeExtension}-${partition}`;
+}
+
+function canReadWebviewGuestId(wv: SpiritWebviewTag): boolean {
+  try {
+    const id = wv.getWebContentsId();
+    return typeof id === "number" && Number.isFinite(id);
+  } catch {
+    return false;
+  }
+}
+
+function waitForWebviewDomReady(wv: SpiritWebviewTag): Promise<void> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      wv.removeEventListener("dom-ready", onDomReady);
+      wv.removeEventListener("did-attach", onDidAttach);
+      resolve();
+    };
+    const onDomReady = () => finish();
+    const onDidAttach = () => {
+      if (canReadWebviewGuestId(wv)) {
+        finish();
+      }
+    };
+    if (canReadWebviewGuestId(wv)) {
+      finish();
+      return;
+    }
+    wv.addEventListener("dom-ready", onDomReady);
+    wv.addEventListener("did-attach", onDidAttach);
+  });
+}
+
+type LocalSurface = {
   bounds: DesktopExtensionWebViewBounds;
   visible: boolean;
+  interactive: boolean;
   element: SpiritWebviewTag;
+};
+
+type LocalRegion = LocalSurface & {
+  devtools?: LocalSurface;
 };
 
 export function useExtensionWebViewBridge({
@@ -45,25 +103,26 @@ export function useExtensionWebViewBridge({
     apiRef.current = onWebView;
   }, [onWebView]);
 
-  const layoutRegion = useCallback(
-    (region: LocalRegion) => {
+  const layoutSurface = useCallback(
+    (surface: LocalSurface) => {
       const iframe = iframeRef.current;
       if (!iframe) {
         return;
       }
-      const left = Math.max(0, region.bounds.x);
-      const top = Math.max(0, region.bounds.y);
-      const right = Math.min(iframe.clientWidth, region.bounds.x + region.bounds.width);
-      const bottom = Math.min(iframe.clientHeight, region.bounds.y + region.bounds.height);
+      const left = Math.max(0, surface.bounds.x);
+      const top = Math.max(0, surface.bounds.y);
+      const right = Math.min(iframe.clientWidth, surface.bounds.x + surface.bounds.width);
+      const bottom = Math.min(iframe.clientHeight, surface.bounds.y + surface.bounds.height);
       const width = Math.max(0, right - left);
       const height = Math.max(0, bottom - top);
-      const visible = active && region.visible && width > 0 && height > 0;
-      Object.assign(region.element.style, {
+      const visible = active && surface.visible && width > 0 && height > 0;
+      Object.assign(surface.element.style, {
         left: `${iframe.offsetLeft + left}px`,
         top: `${iframe.offsetTop + top}px`,
         width: `${width}px`,
         height: `${height}px`,
         visibility: visible ? "visible" : "hidden",
+        pointerEvents: surface.interactive ? "" : "none",
       });
     },
     [active, iframeRef],
@@ -71,9 +130,12 @@ export function useExtensionWebViewBridge({
 
   const syncLayout = useCallback(() => {
     for (const region of regionsRef.current.values()) {
-      layoutRegion(region);
+      layoutSurface(region);
+      if (region.devtools) {
+        layoutSurface(region.devtools);
+      }
     }
-  }, [layoutRegion]);
+  }, [layoutSurface]);
   const syncLayoutRef = useRef(syncLayout);
   useLayoutEffect(() => {
     syncLayoutRef.current = syncLayout;
@@ -87,9 +149,15 @@ export function useExtensionWebViewBridge({
       }
       const generation = generationRef.current;
       if (operation === "create") {
-        const initialRegion = {
+        const partitionKey = typeof payload.partition === "string" ? payload.partition : undefined;
+        const navigationPolicy =
+          payload.navigationPolicy === "same-origin" || payload.navigationPolicy === "in-place"
+            ? (payload.navigationPolicy as DesktopExtensionWebViewNavigationPolicy)
+            : undefined;
+        const initialSurface = {
           bounds: readBounds(payload.localRect),
           visible: payload.visible !== false,
+          interactive: payload.interactive !== false,
         };
         const state = (await api({
           operation: "create",
@@ -97,6 +165,8 @@ export function useExtensionWebViewBridge({
           contributionId: tab.contributionId,
           instanceId: tab.instanceId,
           url: typeof payload.url === "string" ? payload.url : "about:blank",
+          ...(partitionKey === undefined ? {} : { partition: partitionKey }),
+          ...(navigationPolicy === undefined ? {} : { navigationPolicy }),
         })) as DesktopExtensionWebViewState;
         if (generation !== generationRef.current) {
           await api({ operation: "destroy", viewId: state.viewId });
@@ -109,14 +179,17 @@ export function useExtensionWebViewBridge({
         }
         const element = document.createElement("webview") as SpiritWebviewTag;
         element.setAttribute("src", "about:blank");
-        element.setAttribute("partition", `extension-webview-${state.viewId}`);
-        element.setAttribute("webpreferences", BROWSER_WEBVIEW_WEBPREFERENCES);
+        element.setAttribute(
+          "partition",
+          buildExtensionWebViewPartition(tab.extensionId, state.viewId, partitionKey),
+        );
+        element.setAttribute("webpreferences", EXTENSION_WEBVIEW_WEBPREFERENCES);
         element.setAttribute("data-extension-web-view-id", state.viewId);
         element.className = "electron-no-drag absolute";
-        const region: LocalRegion = { ...initialRegion, element };
+        const region: LocalRegion = { ...initialSurface, element };
         regionsRef.current.set(state.viewId, region);
         iframe.parentElement.appendChild(element);
-        layoutRegion(region);
+        layoutSurface(region);
         try {
           await waitForWebviewDomReady(element);
           if (generation !== generationRef.current) {
@@ -148,32 +221,132 @@ export function useExtensionWebViewBridge({
       if (operation === "bounds") {
         region.bounds = readBounds(payload.localRect);
         region.visible = payload.visible !== false;
-        layoutRegion(region);
+        if (typeof payload.interactive === "boolean") {
+          region.interactive = payload.interactive;
+        }
+        layoutSurface(region);
         return undefined;
       }
       if (operation === "navigate") {
         return api({ operation: "navigate", viewId, url: String(payload.url ?? "") });
       }
+      if (operation === "goBack") {
+        return api({ operation: "goBack", viewId });
+      }
+      if (operation === "goForward") {
+        return api({ operation: "goForward", viewId });
+      }
+      if (operation === "reload") {
+        return api({ operation: "reload", viewId });
+      }
       if (operation === "getState") {
         return api({ operation: "getState", viewId });
       }
       if (operation === "capture") {
-        return api({ operation: "capture", viewId });
+        const rect = payload.rect ? readCaptureRect(payload.rect) : undefined;
+        return api(
+          rect ? { operation: "capture", viewId, rect } : { operation: "capture", viewId },
+        );
       }
       if (operation === "executeScript") {
         return api({ operation: "executeScript", viewId, code: String(payload.code ?? "") });
+      }
+      if (operation === "insertCss") {
+        return api({ operation: "insertCss", viewId, css: String(payload.css ?? "") });
+      }
+      if (operation === "removeCss") {
+        return api({ operation: "removeCss", viewId, cssKey: String(payload.cssKey ?? "") });
+      }
+      if (operation === "openDevTools") {
+        const iframe = iframeRef.current;
+        if (!iframe?.parentElement) {
+          throw new Error("The extension tab has no webview container.");
+        }
+        if (region.devtools) {
+          region.devtools.bounds = readBounds(payload.localRect);
+          region.devtools.visible = payload.visible !== false;
+          if (typeof payload.interactive === "boolean") {
+            region.devtools.interactive = payload.interactive;
+          }
+          layoutSurface(region.devtools);
+          return undefined;
+        }
+        const devtoolsElement = document.createElement("webview") as SpiritWebviewTag;
+        devtoolsElement.setAttribute("src", "about:blank");
+        devtoolsElement.setAttribute("webpreferences", EXTENSION_WEBVIEW_WEBPREFERENCES);
+        devtoolsElement.setAttribute("data-extension-web-view-devtools-for", viewId);
+        devtoolsElement.className = "electron-no-drag absolute";
+        const devtoolsSurface: LocalSurface = {
+          bounds: readBounds(payload.localRect),
+          visible: payload.visible !== false,
+          interactive: payload.interactive !== false,
+          element: devtoolsElement,
+        };
+        region.devtools = devtoolsSurface;
+        iframe.parentElement.appendChild(devtoolsElement);
+        layoutSurface(devtoolsSurface);
+        try {
+          await waitForWebviewDomReady(devtoolsElement);
+          if (generation !== generationRef.current || region.devtools !== devtoolsSurface) {
+            throw new Error("The extension DevTools view was closed.");
+          }
+          const result = (await api({
+            operation: "attachDevTools",
+            viewId,
+            devtoolsGuestWebContentsId: devtoolsElement.getWebContentsId(),
+          })) as { opened?: boolean } | undefined;
+          if (generation !== generationRef.current || region.devtools !== devtoolsSurface) {
+            throw new Error("The extension DevTools view was closed.");
+          }
+          if (result?.opened) {
+            // On Win32, titleBarOverlay forces native dock to become detach (electron/electron#42079),
+            // so setDevToolsWebContents is used to render DevTools inside this webview.
+            try {
+              await devtoolsElement.executeJavaScript("window.location.reload()");
+            } catch {
+              devtoolsElement.reload();
+            }
+          }
+          return undefined;
+        } catch (error) {
+          if (region.devtools === devtoolsSurface) {
+            region.devtools = undefined;
+            devtoolsElement.remove();
+            await api({ operation: "closeDevTools", viewId }).catch(() => undefined);
+          }
+          throw error;
+        }
+      }
+      if (operation === "devtoolsBounds") {
+        if (region.devtools) {
+          region.devtools.bounds = readBounds(payload.localRect);
+          region.devtools.visible = payload.visible !== false;
+          if (typeof payload.interactive === "boolean") {
+            region.devtools.interactive = payload.interactive;
+          }
+          layoutSurface(region.devtools);
+        }
+        return undefined;
+      }
+      if (operation === "closeDevTools") {
+        const devtools = region.devtools;
+        region.devtools = undefined;
+        devtools?.element.remove();
+        return api({ operation: "closeDevTools", viewId });
       }
       if (operation === "destroy") {
         try {
           return await api({ operation: "destroy", viewId });
         } finally {
           regionsRef.current.delete(viewId);
+          region.devtools?.element.remove();
+          region.devtools = undefined;
           region.element.remove();
         }
       }
       throw new Error(`Unknown native WebView operation: ${operation}`);
     },
-    [iframeRef, layoutRegion, tab],
+    [iframeRef, layoutSurface, tab],
   );
 
   useEffect(() => {
@@ -196,6 +369,8 @@ export function useExtensionWebViewBridge({
       window.removeEventListener("resize", schedule);
       generationRef.current += 1;
       for (const [viewId, region] of regionsRef.current) {
+        region.devtools?.element.remove();
+        region.devtools = undefined;
         region.element.remove();
         void apiRef.current?.({ operation: "destroy", viewId }).catch(() => undefined);
       }
@@ -266,6 +441,16 @@ function readBounds(value: unknown): DesktopExtensionWebViewBounds {
     y: finiteOrZero(input?.y),
     width: Math.max(0, finiteOrZero(input?.width)),
     height: Math.max(0, finiteOrZero(input?.height)),
+  };
+}
+
+function readCaptureRect(value: unknown): DesktopExtensionWebViewCaptureRect {
+  const input = value as Partial<DesktopExtensionWebViewCaptureRect> | undefined;
+  return {
+    x: Math.max(0, Math.round(finiteOrZero(input?.x))),
+    y: Math.max(0, Math.round(finiteOrZero(input?.y))),
+    width: Math.max(1, Math.round(finiteOrZero(input?.width))),
+    height: Math.max(1, Math.round(finiteOrZero(input?.height))),
   };
 }
 

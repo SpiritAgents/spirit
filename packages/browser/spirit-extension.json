@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "sourceId": "built-in",
+  "name": "browser",
+  "version": "1.0.0",
+  "defaultLocale": "en",
+  "displayName": { "message": "metadata.displayName" },
+  "description": { "message": "metadata.description" },
+  "icon": ".spirit/icon.svg",
+  "author": {
+    "name": "Spirit",
+    "email": "hi@spirit.dev",
+    "url": "https://spirit.dev"
+  },
+  "homepage": "https://spirit.dev",
+  "category": "productivity",
+  "keywords": [
+    { "message": "metadata.keywords.browser" },
+    { "message": "metadata.keywords.preview" },
+    { "message": "metadata.keywords.devtools" }
+  ],
+  "manifest": {
+    "supportedHosts": ["desktop"],
+    "activationEvents": ["onStartup"],
+    "requestedCapabilities": [
+      "settings",
+      "desktop-ui",
+      "desktop-composer-attachments",
+      "desktop-webview-display",
+      "desktop-webview-control",
+      "desktop-webview-script"
+    ],
+    "settingsSchema": [
+      {
+        "key": "devtools-width",
+        "type": "number",
+        "title": { "message": "settings.devtoolsWidth.title" },
+        "defaultValue": 320
+      }
+    ],
+    "contributes": {
+      "desktop": {
+        "tabs": [
+          {
+            "id": "browser",
+            "name": { "message": "tabs.browser.name" },
+            "path": "ui/browser.html",
+            "icon": {
+              "type": "file",
+              "path": "icons/browser.svg",
+              "monochrome": true
+            },
+            "defaultScope": "window-shared"
+          }
+        ],
+        "linkHandlers": [
+          {
+            "id": "web-url",
+            "origins": ["http://*", "https://*"],
+            "tab": "browser"
+          }
+        ]
+      }
+    }
+  }
+}

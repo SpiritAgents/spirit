@@ -52,6 +52,7 @@ test("runtime restart watches cover the Workbench domain graph", () => {
   }
 
   for (const name of [
+    "@spiritagent/browser",
     "@spiritagent/exa",
     "@spiritagent/github",
     "@spiritagent/brand",
@@ -83,6 +84,7 @@ test("development package watching covers extension dependencies without the pro
   const packages = developmentWatchPackageNames(repoRoot);
   assert.ok(packages.includes("@spiritagent/workbench"));
   for (const name of [
+    "@spiritagent/browser",
     "@spiritagent/exa",
     "@spiritagent/github",
     "@spiritagent/icons",
@@ -103,6 +105,7 @@ test("development builds order simultaneous edits and refresh packed extensions"
   assert.ok(order.indexOf("@spiritagent/i18n") < order.indexOf("@spiritagent/workbench"));
   assert.ok(order.indexOf("@spiritagent/icons") < order.indexOf("@spiritagent/ui"));
   for (const name of [
+    "@spiritagent/browser",
     "@spiritagent/exa",
     "@spiritagent/github",
     "@spiritagent/linear",
@@ -122,6 +125,7 @@ test("development builds order simultaneous edits and refresh packed extensions"
 
 test("shared dependencies rebuild every affected built-in extension", () => {
   const allExtensions = [
+    "@spiritagent/browser",
     "@spiritagent/exa",
     "@spiritagent/extensions",
     "@spiritagent/github",

@@ -1,4 +1,4 @@
-import type { MarqueeRect } from "@/lib/browser-element-picker";
+import type { OverlayBoxRect as MarqueeRect } from "@/lib/pane-overlay-box";
 import type { PaneDropZone, PaneRepositionZone } from "@/lib/conversation-split-layout";
 
 /** 2×2 grid: TL above, TR after, BL before, BR below. Used when pane reorder has no adjacent source. */

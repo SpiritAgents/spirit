@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "displayName": "Browser",
+    "description": "Im Web surfen.",
+    "keywords": {
+      "browser": "Browser",
+      "preview": "Vorschau",
+      "devtools": "DevTools"
+    }
+  },
+  "settings": {
+    "devtoolsWidth": {
+      "title": "DevTools-Breite"
+    }
+  },
+  "tabs": {
+    "browser": {
+      "name": "Browser"
+    }
+  },
+  "ui": {
+    "newTabTitle": "Neuer Tab",
+    "refreshPorts": "Aktualisieren",
+    "scanningPorts": "Durchsuche lokale Webseiten…",
+    "noLocalPorts": "Keine lokalen Webseiten reagiert.",
+    "addressBar": "Adresse",
+    "addressBarPlaceholder": "URL eingeben",
+    "back": "Zurück",
+    "forward": "Vor",
+    "reload": "Neu laden",
+    "pickerToggle": "Auswählen / Markieren",
+    "resizeDevtoolsWidth": "DevTools-Breite anpassen"
+  }
+}

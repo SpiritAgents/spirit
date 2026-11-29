@@ -36,7 +36,7 @@ export function MarketplaceInformationSection({ item }: { item: DesktopMarketpla
       key: "website",
       label: t("marketplace.infoWebsite"),
       value: websiteDisplayText(websiteUrl),
-      onOpen: () => void window.spiritDesktop?.openBrowserUrl(websiteUrl),
+      onOpen: () => void window.spiritDesktop?.openUrl(websiteUrl),
     });
   }
   const email = item.author?.email?.trim();

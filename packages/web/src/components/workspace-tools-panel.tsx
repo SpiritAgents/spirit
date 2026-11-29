@@ -32,10 +32,6 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { RovingFocusGroup } from "@/components/ui/roving-focus-group";
-import {
-  WorkspaceBrowserTab,
-  type WorkspaceBrowserTabProps,
-} from "@/components/workspace-browser-tab";
 import { WorkspaceFilesTab } from "@/components/workspace-files-tab";
 import { WorkspaceGitTab } from "@/components/workspace-git-tab";
 
@@ -126,7 +122,6 @@ const TAB_KIND_META: Record<WorkspaceToolTabKind, { labelKey: string; icon: type
   files: { labelKey: "workspace.files", icon: FileText },
   terminal: { labelKey: "workspace.terminal", icon: Terminal },
   git: { labelKey: "workspace.gitTab", icon: GitBranch },
-  browser: { labelKey: "workspace.browser", icon: Globe },
   task: { labelKey: "workspace.taskTab", icon: Terminal },
 };
 
@@ -212,7 +207,9 @@ export type WorkspaceToolsDockProps = {
   activeTabId: string;
   onTabsChange: Dispatch<SetStateAction<WorkspaceToolTab[]>>;
   onActiveTabIdChange(id: string): void;
-  onBrowserElementPicked?: WorkspaceBrowserTabProps["onElementPicked"];
+  onBrowserElementPicked?: (
+    attachment: import("@spiritagent/ui/composer").BrowserElementAttachment,
+  ) => void;
   onPrDiffAddToThread?: (attachment: import("@spiritagent/ui/composer").PrDiffAttachment) => void;
   onTerminalAddToThread?: (
     attachment: import("@spiritagent/ui/composer").TerminalSnippetAttachment,
@@ -224,10 +221,8 @@ export type WorkspaceToolsDockProps = {
   onGitCommitAddToThread?: (
     attachment: import("@spiritagent/ui/composer").GitCommitAttachment,
   ) => void;
-  onBrowserOpenInNewTab?: WorkspaceBrowserTabProps["onOpenUrlInNewTab"];
-  /** The Electron desktop build can create/use browser tabs; on the Web host the menu item is visible but disabled. */
+  /** True on the Electron desktop host where Desktop extensions can contribute tabs. */
   browserTabEnabled?: boolean;
-  /** The Electron desktop build can create PR tabs; on the Web host the menu item is visible but disabled. */
 
   /** Right panel width as a proportion of the viewport. */
   widthRatio: number;
@@ -562,7 +557,6 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
   onFileSnippetAddToThread,
   onWorkspaceFileAddToThread,
   onGitCommitAddToThread,
-  onBrowserOpenInNewTab,
   browserTabEnabled = false,
 
   gitSnapshot,
@@ -643,9 +637,6 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
 
   const handleAddTab = useCallback(
     (kind: WorkspaceToolTabKind) => {
-      if (kind === "browser" && !browserTabEnabled) {
-        return;
-      }
       const vacant = tabs.find((tab) => isWorkspaceToolTabKind(tab, kind) && !tab.tabTitle);
       if (vacant) {
         onActiveTabIdChange(vacant.id);
@@ -657,14 +648,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
       onTabsChange(next.tabs);
       onActiveTabIdChange(next.activeId);
     },
-    [
-      browserTabEnabled,
-
-      onActiveTabIdChange,
-      onTabsChange,
-      tabs,
-      t,
-    ],
+    [onActiveTabIdChange, onTabsChange, tabs, t],
   );
 
   const handleAddExtensionTab = useCallback(
@@ -692,9 +676,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
       if (closing?.kind === "mcp-app") {
         mcpAppTabBridge?.notifyTabClosedByUser(closing.instanceKey);
       }
-      const next = closeWorkspaceToolTab(tabs, activeTabId, closeId, {
-        includeBrowser: browserTabEnabled,
-      });
+      const next = closeWorkspaceToolTab(tabs, activeTabId, closeId);
       onTabsChange(next.tabs);
       onActiveTabIdChange(next.activeId);
       setMountedTerminalTabIds((prev) => {
@@ -706,7 +688,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
         return updated;
       });
     },
-    [activeTabId, browserTabEnabled, mcpAppTabBridge, onActiveTabIdChange, onTabsChange, tabs],
+    [activeTabId, mcpAppTabBridge, onActiveTabIdChange, onTabsChange, tabs],
   );
 
   const handleCloseTab = useCallback(
@@ -748,15 +730,6 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
     void terminateTaskTerminalInstance(closeId);
     performCloseTab(closeId);
   }, [pendingTaskClose, performCloseTab]);
-
-  const handleBrowserUrlChange = useCallback(
-    (tabId: string, url: string) => {
-      onTabsChange((prev) =>
-        prev.map((item) => (item.id === tabId ? { ...item, browserUrl: url } : item)),
-      );
-    },
-    [onTabsChange],
-  );
 
   const handleTabTitleChange = useCallback(
     (tabId: string, title: string | undefined) => {
@@ -996,32 +969,24 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
               DESKTOP_OVERLAY_LIST_LIST_GAP,
             )}
           >
-            {(["files", "terminal", "git", "browser"] as const).map((kind) => {
+            {(["files", "terminal", "git"] as const).map((kind) => {
               const meta = TAB_KIND_META[kind];
               const Icon = meta.icon;
-              const browserDisabled = kind === "browser" && !browserTabEnabled;
-              const disabled = browserDisabled;
-              const menuItem = (
-                <DropdownMenuItem
-                  disabled={disabled}
-                  title={browserDisabled ? t("workspace.browserElectronOnly") : undefined}
-                  className={cn(
-                    "flex w-full cursor-pointer select-none items-center gap-2 rounded-sm text-left outline-none",
-                    DESKTOP_OVERLAY_LIST_ITEM,
-                    "text-popover-foreground",
-                  )}
-                  onSelect={() => {
-                    handleAddTab(kind);
-                  }}
-                >
-                  <Icon className="size-4 shrink-0" aria-hidden strokeWidth={1.75} />
-                  <span className="min-w-0 flex-1 truncate">{t(meta.labelKey)}</span>
-                </DropdownMenuItem>
-              );
-
               return (
                 <span key={kind} className="flex w-full min-w-0">
-                  {menuItem}
+                  <DropdownMenuItem
+                    className={cn(
+                      "flex w-full cursor-pointer select-none items-center gap-2 rounded-sm text-left outline-none",
+                      DESKTOP_OVERLAY_LIST_ITEM,
+                      "text-popover-foreground",
+                    )}
+                    onSelect={() => {
+                      handleAddTab(kind);
+                    }}
+                  >
+                    <Icon className="size-4 shrink-0" aria-hidden strokeWidth={1.75} />
+                    <span className="min-w-0 flex-1 truncate">{t(meta.labelKey)}</span>
+                  </DropdownMenuItem>
                 </span>
               );
             })}
@@ -1114,6 +1079,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                   tab={item}
                   contribution={entry.contribution}
                   active={selected}
+                  useTranslucency={useTranslucency}
                   workspaceRoot={workspaceRoot}
                   gitSnapshot={gitSnapshot}
                   authorizationConfigured={
@@ -1133,6 +1099,8 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                       onFileSnippetAddToThread(input.attachment);
                     else if (input.kind === "terminalSnippet" && onTerminalAddToThread)
                       onTerminalAddToThread(input.attachment);
+                    else if (input.kind === "browserElement" && onBrowserElementPicked)
+                      onBrowserElementPicked(input.attachment);
                     else throw new Error("Composer attachment insertion is unavailable.");
                   }}
                   onChrome={onExtensionTabChrome}
@@ -1262,25 +1230,6 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                     />
                   </div>
                 ) : null
-              ) : isWorkspaceToolTabKind(item, "browser") ? (
-                <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                  <WorkspaceBrowserTab
-                    browserTabId={item.id}
-                    browserUrl={item.browserUrl}
-                    browserTabEnabled={browserTabEnabled}
-                    isActive={selected}
-                    useTranslucency={useTranslucency}
-                    onBrowserUrlChange={(url) => handleBrowserUrlChange(item.id, url)}
-                    onOpenUrlInNewTab={onBrowserOpenInNewTab}
-                    onTitleChange={(title) => handleTabTitleChange(item.id, title)}
-                    onElementPicked={
-                      onBrowserElementPicked
-                        ? (attachment) =>
-                            onBrowserElementPicked({ ...attachment, sourceTabId: item.id })
-                        : undefined
-                    }
-                  />
-                </div>
               ) : (
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                   <WorkspaceGitTab

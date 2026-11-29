@@ -67,23 +67,19 @@ import {
 } from "./window-presence.js";
 import { openSystemTerminalInDirectory } from "./open-system-terminal.js";
 import { WorkspacePtyManager } from "./workspace-pty.js";
-import {
-  isHttpUrl,
-  getCachedLocalListeningEndpoints,
-  getScanningPromise,
-  startLocalListenersScan,
-} from "@spiritagent/http/local-listeners";
 import { shouldBlockExtensionTabNavigation } from "./extension-ui-protocol.js";
 import { emailComposerUrl } from "./email-composer.js";
 import { ExtensionWebViewManager } from "./extension-web-view.js";
-import {
-  bindBrowserGuestDevtools,
-  closeBrowserGuestDevtools,
-  openBrowserGuestDevtools,
-  registerBrowserGuestF12,
-  unregisterBrowserGuestF12,
-} from "./workspace-browser-guest.js";
 import { toggleBrowserWindowFullScreen } from "./window-fullscreen.js";
+
+function isHttpUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
 import {
   buildCrashLogText,
   buildIssueFeedbackUrl,
@@ -313,6 +309,15 @@ const desktopExtensionHostAdapter: NonNullable<
     async navigate() {
       throw new Error("Extension identity is not bound to the WebView API.");
     },
+    async goBack() {
+      throw new Error("Extension identity is not bound to the WebView API.");
+    },
+    async goForward() {
+      throw new Error("Extension identity is not bound to the WebView API.");
+    },
+    async reload() {
+      throw new Error("Extension identity is not bound to the WebView API.");
+    },
     async getState() {
       throw new Error("Extension identity is not bound to the WebView API.");
     },
@@ -320,6 +325,12 @@ const desktopExtensionHostAdapter: NonNullable<
       throw new Error("Extension identity is not bound to the WebView API.");
     },
     async executeScript() {
+      throw new Error("Extension identity is not bound to the WebView API.");
+    },
+    async insertCss() {
+      throw new Error("Extension identity is not bound to the WebView API.");
+    },
+    async removeCss() {
       throw new Error("Extension identity is not bound to the WebView API.");
     },
   },
@@ -378,10 +389,18 @@ const desktopExtensionHostAdapter: NonNullable<
       webViews: {
         navigate: (viewId, url) =>
           extensionWebViewManager.navigateBackend(extensionId, viewId, url),
+        goBack: (viewId) => extensionWebViewManager.goBackBackend(extensionId, viewId),
+        goForward: (viewId) => extensionWebViewManager.goForwardBackend(extensionId, viewId),
+        reload: (viewId) => extensionWebViewManager.reloadBackend(extensionId, viewId),
         getState: (viewId) => extensionWebViewManager.getStateBackend(extensionId, viewId),
-        capture: (viewId) => extensionWebViewManager.captureBackend(extensionId, viewId),
+        capture: (viewId, rect) =>
+          extensionWebViewManager.captureBackend(extensionId, viewId, rect),
         executeScript: (viewId, code) =>
           extensionWebViewManager.executeScriptBackend(extensionId, viewId, code),
+        insertCss: (viewId, css) =>
+          extensionWebViewManager.insertCssBackend(extensionId, viewId, css),
+        removeCss: (viewId, cssKey) =>
+          extensionWebViewManager.removeCssBackend(extensionId, viewId, cssKey),
       },
       forExtension: (_nextExtensionId, nextWindowId) =>
         desktopExtensionHostAdapter.forExtension(extensionId, nextWindowId ?? windowId),
@@ -1231,7 +1250,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
   window.webContents.setWindowOpenHandler((details) => {
     const url = typeof details.url === "string" ? details.url.trim() : "";
     if (url && isHttpUrl(url) && !window.webContents.isDestroyed()) {
-      window.webContents.send("desktop:browser-open-url", { url });
+      window.webContents.send("desktop:open-url", { url });
     }
     return { action: "deny" };
   });
@@ -1841,107 +1860,20 @@ if (gotSpiritSingleInstanceLock) {
       openSystemTerminalInDirectory(cwd);
     });
 
-    ipcMain.handle("desktop:open-browser-url", async (event, payload: { url?: string }) => {
+    ipcMain.handle("desktop:open-url", async (event, payload: { url?: string }) => {
       const url = typeof payload?.url === "string" ? payload.url.trim() : "";
       if (!url || !isHttpUrl(url)) {
-        throw new Error("Invalid browser URL");
+        throw new Error("Invalid URL");
       }
       if (event.sender.isDestroyed()) {
         return;
       }
-      event.sender.send("desktop:browser-open-url", { url });
+      event.sender.send("desktop:open-url", { url });
     });
 
     ipcMain.handle("desktop:open-email-composer", async (_event, payload: { email?: string }) => {
       const email = typeof payload?.email === "string" ? payload.email : "";
       await shell.openExternal(emailComposerUrl(email));
-    });
-
-    ipcMain.handle(
-      "desktop:browser-guest-register-f12",
-      (event: IpcMainInvokeEvent, payload: { tabId?: string; guestWebContentsId?: number }) => {
-        const tabId = payload?.tabId;
-        const guestWebContentsId = payload?.guestWebContentsId;
-        if (typeof tabId !== "string" || !tabId) {
-          throw new Error("Invalid browser tab id");
-        }
-        if (typeof guestWebContentsId !== "number" || !Number.isFinite(guestWebContentsId)) {
-          throw new Error("Invalid browser guest webContents id");
-        }
-        registerBrowserGuestF12(event.sender, tabId, guestWebContentsId);
-      },
-    );
-
-    ipcMain.handle(
-      "desktop:browser-guest-unregister-f12",
-      (event: IpcMainInvokeEvent, payload: { guestWebContentsId?: number }) => {
-        const guestWebContentsId = payload?.guestWebContentsId;
-        if (typeof guestWebContentsId !== "number" || !Number.isFinite(guestWebContentsId)) {
-          throw new Error("Invalid browser guest webContents id");
-        }
-        unregisterBrowserGuestF12(event.sender, guestWebContentsId);
-      },
-    );
-
-    ipcMain.handle(
-      "desktop:browser-guest-bind-devtools",
-      (
-        event: IpcMainInvokeEvent,
-        payload: { pageWebContentsId?: number; devtoolsWebContentsId?: number },
-      ) => {
-        const pageWebContentsId = payload?.pageWebContentsId;
-        const devtoolsWebContentsId = payload?.devtoolsWebContentsId;
-        if (
-          typeof pageWebContentsId !== "number" ||
-          !Number.isFinite(pageWebContentsId) ||
-          typeof devtoolsWebContentsId !== "number" ||
-          !Number.isFinite(devtoolsWebContentsId)
-        ) {
-          throw new Error("Invalid browser devtools bind payload");
-        }
-        bindBrowserGuestDevtools(event.sender, pageWebContentsId, devtoolsWebContentsId);
-      },
-    );
-
-    ipcMain.handle(
-      "desktop:browser-guest-open-devtools",
-      (event: IpcMainInvokeEvent, payload: { pageWebContentsId?: number }) => {
-        const pageWebContentsId = payload?.pageWebContentsId;
-        if (typeof pageWebContentsId !== "number" || !Number.isFinite(pageWebContentsId)) {
-          throw new Error("Invalid browser page webContents id");
-        }
-        return openBrowserGuestDevtools(event.sender, pageWebContentsId);
-      },
-    );
-
-    ipcMain.handle(
-      "desktop:browser-guest-close-devtools",
-      (event: IpcMainInvokeEvent, payload: { pageWebContentsId?: number }) => {
-        const pageWebContentsId = payload?.pageWebContentsId;
-        if (typeof pageWebContentsId !== "number" || !Number.isFinite(pageWebContentsId)) {
-          throw new Error("Invalid browser page webContents id");
-        }
-        closeBrowserGuestDevtools(event.sender, pageWebContentsId);
-      },
-    );
-
-    ipcMain.handle("desktop:list-local-listeners", () => {
-      const cached = getCachedLocalListeningEndpoints();
-      if (cached !== null) return cached;
-      return getScanningPromise() ?? [];
-    });
-
-    ipcMain.on("desktop:scan-local-listeners", (event) => {
-      const { sender } = event;
-      void startLocalListenersScan((item) => {
-        if (!sender.isDestroyed()) {
-          sender.send("desktop:local-listener-found", item);
-        }
-      }).then(() => {
-        if (!sender.isDestroyed()) {
-          sender.send("desktop:local-listeners-done");
-        }
-      });
     });
 
     ipcMain.handle(

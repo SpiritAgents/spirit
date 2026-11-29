@@ -126,6 +126,8 @@ window.addEventListener("message", (event) => {
     nativePending.clear();
     nativeProxies.clear();
     nativeListeners.clear();
+    nativeNewWindowListeners.clear();
+    nativeDevToolsToggleListeners.clear();
   }
 });
 
@@ -175,7 +177,7 @@ const page = {
     eventListeners.add(listener);
     return () => eventListeners.delete(listener);
   },
-  setChrome(patch: { title?: string; icon?: unknown; dirty?: boolean }): void {
+  setChrome(patch: { title?: string; icon?: unknown; dirty?: boolean; params?: unknown }): void {
     post("spirit-extension-tab-chrome", { patch });
   },
   onContextChange(listener: (context: ExtensionPageContext) => void): () => void {
@@ -191,19 +193,32 @@ type NativeRequest = {
   resolve: (value: any) => void;
   reject: (error: Error) => void;
 };
+type NativeCaptureRect = { x: number; y: number; width: number; height: number };
 type NativeProxy = {
   viewId: string;
   navigate: (url: string) => Promise<unknown>;
+  goBack: () => Promise<unknown>;
+  goForward: () => Promise<unknown>;
+  reload: () => Promise<unknown>;
   getState: () => Promise<unknown>;
-  capture: () => Promise<string>;
+  capture: (rect?: NativeCaptureRect) => Promise<string>;
   executeScript: (code: string) => Promise<unknown>;
+  insertCss: (css: string) => Promise<string>;
+  removeCss: (cssKey: string) => Promise<void>;
+  openDevTools: (region: Element) => Promise<void>;
+  closeDevTools: () => Promise<void>;
+  setInteractive: (interactive: boolean) => void;
   destroy: () => Promise<void>;
   onEvent: (listener: (state: unknown) => void) => () => void;
+  onNewWindow: (listener: (url: string) => void) => () => void;
+  onDevToolsToggle: (listener: () => void) => () => void;
 };
 
 const nativePending = new Map<string, NativeRequest>();
 const nativeProxies = new Map<string, NativeProxy>();
 const nativeListeners = new Map<string, Set<(state: unknown) => void>>();
+const nativeNewWindowListeners = new Map<string, Set<(url: string) => void>>();
+const nativeDevToolsToggleListeners = new Map<string, Set<() => void>>();
 
 function nativeRequest(operation: string, payload: Record<string, unknown>): Promise<any> {
   const requestId =
@@ -224,22 +239,40 @@ function localRect(element: Element): Record<string, number> {
 
 function createNativeWebView(
   element: Element,
-  options: { url?: string } = {},
+  options: {
+    url?: string;
+    partition?: string;
+    navigationPolicy?: "in-place" | "same-origin";
+  } = {},
 ): Promise<NativeProxy> {
   return nativeRequest("create", {
     localRect: localRect(element),
     visible: element.getClientRects().length > 0,
     url: options.url ?? "about:blank",
+    ...(options.partition === undefined ? {} : { partition: options.partition }),
+    ...(options.navigationPolicy === undefined
+      ? {}
+      : { navigationPolicy: options.navigationPolicy }),
   }).then(({ viewId }) => {
     const listeners = new Set<(state: unknown) => void>();
+    const newWindowListeners = new Set<(url: string) => void>();
+    const devToolsToggleListeners = new Set<() => void>();
     nativeListeners.set(viewId, listeners);
+    nativeNewWindowListeners.set(viewId, newWindowListeners);
+    nativeDevToolsToggleListeners.set(viewId, devToolsToggleListeners);
     let destroyed = false;
+    let interactive = true;
+    let devToolsGeneration = 0;
+    let cleanupDevToolsObserver: (() => void) | undefined;
+    let sendDevToolsBounds: (() => void) | undefined;
+
     const sendBounds = () => {
       if (!destroyed) {
         void nativeRequest("bounds", {
           viewId,
           localRect: localRect(element),
           visible: element.getClientRects().length > 0,
+          interactive,
         }).catch(() => undefined);
       }
     };
@@ -252,18 +285,89 @@ function createNativeWebView(
         return;
       }
       destroyed = true;
+      cleanupDevToolsObserver?.();
+      cleanupDevToolsObserver = undefined;
+      sendDevToolsBounds = undefined;
       observer.disconnect();
       window.removeEventListener("resize", sendBounds);
       window.removeEventListener("scroll", sendBounds, true);
       nativeProxies.delete(viewId);
       nativeListeners.delete(viewId);
+      nativeNewWindowListeners.delete(viewId);
+      nativeDevToolsToggleListeners.delete(viewId);
     };
     const proxy: NativeProxy = {
       viewId,
       navigate: (url) => nativeRequest("navigate", { viewId, url }),
+      goBack: () => nativeRequest("goBack", { viewId }),
+      goForward: () => nativeRequest("goForward", { viewId }),
+      reload: () => nativeRequest("reload", { viewId }),
       getState: () => nativeRequest("getState", { viewId }),
-      capture: () => nativeRequest("capture", { viewId }),
+      capture: (rect) => nativeRequest("capture", rect ? { viewId, rect } : { viewId }),
       executeScript: (code) => nativeRequest("executeScript", { viewId, code }),
+      insertCss: (css) => nativeRequest("insertCss", { viewId, css }),
+      removeCss: (cssKey) => nativeRequest("removeCss", { viewId, cssKey }),
+      openDevTools: async (region: Element) => {
+        const generation = ++devToolsGeneration;
+        cleanupDevToolsObserver?.();
+        const send = () => {
+          if (!destroyed && generation === devToolsGeneration) {
+            void nativeRequest("devtoolsBounds", {
+              viewId,
+              localRect: localRect(region),
+              visible: region.getClientRects().length > 0,
+              interactive,
+            }).catch(() => undefined);
+          }
+        };
+        sendDevToolsBounds = send;
+        const devToolsObserver = new ResizeObserver(send);
+        devToolsObserver.observe(region);
+        window.addEventListener("resize", send);
+        window.addEventListener("scroll", send, true);
+        cleanupDevToolsObserver = () => {
+          devToolsObserver.disconnect();
+          window.removeEventListener("resize", send);
+          window.removeEventListener("scroll", send, true);
+        };
+        try {
+          await nativeRequest("openDevTools", {
+            viewId,
+            localRect: localRect(region),
+            visible: region.getClientRects().length > 0,
+            interactive,
+          });
+          if (destroyed || generation !== devToolsGeneration) {
+            cleanupDevToolsObserver?.();
+            cleanupDevToolsObserver = undefined;
+            sendDevToolsBounds = undefined;
+            if (!destroyed) {
+              void nativeRequest("closeDevTools", { viewId }).catch(() => undefined);
+            }
+            return;
+          }
+          send();
+        } catch (error) {
+          if (generation === devToolsGeneration) {
+            cleanupDevToolsObserver?.();
+            cleanupDevToolsObserver = undefined;
+            sendDevToolsBounds = undefined;
+          }
+          throw error;
+        }
+      },
+      closeDevTools: async () => {
+        devToolsGeneration += 1;
+        cleanupDevToolsObserver?.();
+        cleanupDevToolsObserver = undefined;
+        sendDevToolsBounds = undefined;
+        await nativeRequest("closeDevTools", { viewId });
+      },
+      setInteractive: (nextInteractive: boolean) => {
+        interactive = nextInteractive;
+        sendBounds();
+        sendDevToolsBounds?.();
+      },
       destroy: async () => {
         try {
           await nativeRequest("destroy", { viewId });
@@ -274,6 +378,14 @@ function createNativeWebView(
       onEvent: (listener) => {
         listeners.add(listener);
         return () => listeners.delete(listener);
+      },
+      onNewWindow: (listener) => {
+        newWindowListeners.add(listener);
+        return () => newWindowListeners.delete(listener);
+      },
+      onDevToolsToggle: (listener) => {
+        devToolsToggleListeners.add(listener);
+        return () => devToolsToggleListeners.delete(listener);
       },
     };
     nativeProxies.set(viewId, proxy);
@@ -310,6 +422,25 @@ window.addEventListener("message", (event) => {
     return;
   }
   if (data.type === "spirit-extension-web-view-event") {
+    if (data.kind === "new-window") {
+      const listeners = nativeNewWindowListeners.get(String(data.viewId ?? ""));
+      const url = typeof data.url === "string" ? data.url : "";
+      if (listeners && url) {
+        for (const listener of listeners) {
+          listener(url);
+        }
+      }
+      return;
+    }
+    if (data.kind === "devtools-toggle") {
+      const listeners = nativeDevToolsToggleListeners.get(String(data.viewId ?? ""));
+      if (listeners) {
+        for (const listener of listeners) {
+          listener();
+        }
+      }
+      return;
+    }
     const state = data.state as { viewId?: string };
     const listeners = nativeListeners.get(String(state?.viewId ?? ""));
     if (listeners) {
