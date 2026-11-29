@@ -3,35 +3,50 @@ title: Outils
 description: Outils que l'agent peut appeler. Certains n'apparaissent que lorsque le modèle, l'emplacement ou le mode est admissible.
 ---
 
-Ces outils opèrent sur l'espace de travail que vous avez ouvert. Le mode Demander peut lire et rechercher ; il ne peut pas créer, éditer, supprimer, appliquer des correctifs, exécuter `shell`, ni générer des images ou des vidéos.
+Ces outils opèrent sur l'espace de travail que vous avez ouvert. Le mode Demander peut lire et rechercher ; il exclut `shell`, `create_file`, `edit_file`, `delete_file`, `apply_patch`, `generate_image`, `generate_video` et `create_plan`.
 
-| Outil             | Rôle                                                                                                                                                                       |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `read_file`       | Lire un fichier, ou lire des images et des vidéos                                                                                                                          |
-| `create_file`     | Créer un fichier                                                                                                                                                           |
-| `edit_file`       | Modifier un fichier existant                                                                                                                                               |
-| `delete_file`     | Supprimer un fichier                                                                                                                                                       |
-| `apply_patch`     | Exposé lorsque le modèle et le transport sont éligibles (par exemple un modèle GPT fourni par OpenAI) ; remplace `create_file` / `edit_file` / `delete_file` sur ce chemin |
-| `glob`            | Trouver des chemins par glob (respecte `.gitignore`)                                                                                                                       |
-| `grep`            | Rechercher le contenu des fichiers (respecte `.gitignore`)                                                                                                                 |
-| `ls`              | Lister un répertoire, non récursif. Le chemin doit être absolu                                                                                                             |
-| `shell`           | Exécuter une commande avec `reason` et `command`. Le mode Demander ne peut pas l'appeler                                                                                   |
-| `web_fetch`       | Récupérer une URL `http` ou `https` et renvoyer du Markdown. Un outil hôte, pas une recherche de fournisseur                                                               |
-| `generate_image`  | Exposé après avoir attribué un modèle d'image dans **Paramètres → Modèles**. Génère une image. Le mode Demander ne peut pas l'appeler                                      |
-| `generate_video`  | Exposé après avoir attribué un modèle vidéo dans **Paramètres → Modèles**. Génère une courte vidéo. Le mode Demander ne peut pas l'appeler                                 |
-| `get_diagnostics` | Exposé lorsqu'un serveur de langage est prêt. Passez des chemins ; renvoie les erreurs et avertissements. Le mode Demander peut l'utiliser                                 |
-| `ask_questions`   | Questions structurées ; le tour attend jusqu'à ce que vous répondiez. Voir [Poser des questions](./ask-questions.mdx)                                                      |
-| `subagent`        | Déléguer une tâche ciblée à une session enfant. Voir [Sous-agents](./subagents.mdx)                                                                                        |
-| `create_plan`     | Mode Plan uniquement. Écrit `plans/{name}.md`. Voir [Modes](./modes.mdx)                                                                                                   |
-| `todo_list`       | Lister les tâches à faire pour la session en cours                                                                                                                         |
-| `todo_write`      | Remplacer la liste complète des tâches à faire pour la session en cours                                                                                                    |
-| `finish_task`     | Exposé uniquement lorsque [Loop](./loop.mdx) est activé. Marque la tâche en cours comme terminée                                                                           |
-| `dream_list`      | Lorsque [Dreams](../customize/dreams.mdx) est disponible sur Desktop, lister les résumés non expirés pour l'espace de travail et la branche actuels                        |
-| `dream_read`      | Lire un Dream complet par son identifiant. Les outils d'écriture appartiennent au collecteur en arrière-plan, pas à la conversation                                        |
+| Outil             | Rôle                                                                                                                                                                                             |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `read_file`       | Lire le contenu d'un fichier (tranches de ~200 lignes par défaut), des images prises en charge ou des références de médias générés                                                               |
+| `create_file`     | Créer un nouveau fichier dans l'espace de travail ou les chemins de règles/plans/skills gérés par {{product.name|mdx}}. Le mode Demander ne peut pas l'appeler                                   |
+| `edit_file`       | Modifier un fichier existant en remplaçant un extrait exact (`old_text` → `new_text`). Le mode Demander ne peut pas l'appeler                                                                    |
+| `delete_file`     | Supprimer un fichier existant. Le mode Demander ne peut pas l'appeler                                                                                                                            |
+| `apply_patch`     | Exposé lorsque le modèle et le transport sont éligibles (par exemple un modèle GPT fourni par OpenAI) ; remplace `create_file` / `edit_file` / `delete_file` sur ce chemin. Le mode Demander ne peut pas l'appeler |
+| `glob`            | Trouver des chemins de l'espace de travail par glob (respecte `.gitignore`)                                                                                                                      |
+| `grep`            | Rechercher le contenu des fichiers de l'espace de travail avec ripgrep (respecte `.gitignore` sauf si `include_ignored` est activé)                                                              |
+| `ls`              | Lister un répertoire, non récursif. Le chemin doit être absolu                                                                                                                                   |
+| `shell`           | Exécuter une commande avec `reason` et `command` (prend en charge les options `background` facultatives lorsque les tâches en arrière-plan sont activées). Le mode Demander ne peut pas l'appeler |
+| `web_fetch`       | Récupérer une URL `http` ou `https` et renvoyer du Markdown lisible ou une image prise en charge. Un outil hôte, pas une recherche de fournisseur                                                |
+| `delay`           | Exposé lorsque les tâches en arrière-plan sont activées. Attendre une durée (`seconds`) ou la fin d'une tâche en arrière-plan (`task_id`)                                                        |
+| `stop_task`       | Exposé lorsque les tâches en arrière-plan sont activées. Arrêter une tâche en arrière-plan en cours (`task_id`)                                                                                  |
+| `generate_image`  | Exposé après avoir attribué un modèle d'image dans **Paramètres → Modèles**. Génère 1 à 10 images ou modifie des images de référence. Le mode Demander ne peut pas l'appeler                     |
+| `generate_video`  | Exposé après avoir attribué un modèle vidéo dans **Paramètres → Modèles**. Génère une courte vidéo. Le mode Demander ne peut pas l'appeler                                                       |
+| `get_diagnostics` | Exposé lorsque LSP est activé et qu'un serveur de langage est prêt. Passez `paths` ; renvoie les erreurs et avertissements. Le mode Demander peut l'utiliser                                     |
+| `ask_questions`   | Questions structurées ; le tour attend jusqu'à ce que vous répondiez. Voir [Poser des questions](./ask-questions.mdx)                                                                            |
+| `subagent`        | Déléguer un travail à un agent enfant ou reprendre une session existante. Voir [Sous-agents](./subagents.mdx)                                                                                    |
+| `create_plan`     | Mode Plan uniquement. Écrit `plans/{name}.md`. Le mode Demander ne peut pas l'appeler. Voir [Modes](./modes.mdx)                                                                                 |
+| `todo_list`       | Lister les tâches à faire pour le fil en cours                                                                                                                                                   |
+| `todo_write`      | Remplacer la liste complète des tâches à faire pour la session en cours                                                                                                                          |
+| `finish_task`     | Exposé uniquement lorsque [Loop](./loop.mdx) est activé. Marque la tâche en cours comme terminée                                                                                                 |
+| `dream_list`      | Lorsque [Dreams](../customize/dreams.mdx) est disponible sur Desktop, lister les résumés non expirés pour l'espace de travail et la branche Git actuels                                          |
+| `dream_read`      | Lire un Dream complet par son identifiant. Les outils d'écriture (`dream_record`, `dream_update`, `dream_delete`) appartiennent au collecteur en arrière-plan, pas à la conversation             |
 
 Les modifications et suppressions attendent [approbation](./approvals.mdx) au niveau par défaut. `shell` attend aussi.
 
 Les serveurs [MCP](../customize/mcp.mdx) et extensions configurés ajoutent plus d'outils à la même liste.
+
+## Troncature et archivage des sorties d'outils
+
+Lorsqu'une sortie d'outil dépasse le budget de taille d'injection dans le contexte, {{product.name|mdx}} tronque le résultat placé dans l'historique du modèle — en conservant les extraits du début et de la fin — et archive la sortie complète sur le disque dans le répertoire de données (`tool-output-archives/`). Le message tronqué inclut le chemin du fichier d'archive afin que l'agent puisse inspecter les détails omis à la demande avec `read_file`.
+
+## MCP Apps
+
+Un outil [MCP](../customize/mcp.mdx) peut déclarer une ressource `ui://` (`_meta.ui.resourceUri`) pour afficher une application interactive en bac à sable dans sa carte d'outil. Sur Desktop, une MCP App peut s'exécuter intégrée dans la conversation, flotter en image dans l'image (PiP), s'étendre en plein écran ou s'ouvrir dans un onglet d'espace de travail.
+
+## Rappels de contexte et Skills actives
+
+- **Rappels `AGENTS.md` imbriqués** — Lorsque des outils de fichiers ou d'espace de travail accèdent à des chemins dans des sous-répertoires contenant un fichier `AGENTS.md` (ou lorsqu'un fichier déjà vu est modifié), le runtime ajoute un rappel du plus proche au plus éloigné au résultat de l'outil afin que l'agent lise ces instructions plus proches avec `read_file`. Voir [Règles](../customize/rules.mdx).
+- **Skills activées explicitement** — Lorsque vous activez une [Skill](../customize/skills.mdx) pour un tour, {{product.name|mdx}} joint ses instructions complètes à ce message utilisateur dans un bloc `<active_skill>` plutôt que de précharger chaque Skill dans le message système.
 
 ## Outils du fournisseur [#provider-tools]
 
@@ -39,4 +54,6 @@ Les fournisseurs peuvent exposer leurs propres outils — recherche web, interpr
 
 Selon la déclaration, un appel s'exécute soit dans la requête amont, soit par {{product.name|mdx}} en HTTP conformément à la déclaration, puis le résultat est réécrit comme résultat d'outil. Dans les deux cas, il s'affiche comme un appel d'outil MCP, et le runtime ne modifie jamais de lui-même les paramètres déclarés.
 
-L'interrupteur **Outils du fournisseur** dans **Paramètres → Agents** (`agents.providerTools.enabled`, activé par défaut) les contrôle tous d'un coup. La liste par maison des outils déclarés est dans [Fournisseurs](../providers.mdx).
+L'interrupteur **Outils du fournisseur** dans **Paramètres → Agents** (`agents.providerTools.enabled`, activé par défaut) contrôle tous les outils natifs du fournisseur d'un coup. La liste par maison des outils déclarés est dans [Fournisseurs](../providers.mdx).
+
+Les connecteurs de recherche autonomes (tels que Exa via [MCP](../customize/mcp.mdx) ou une [extension](../customize/extensions.mdx) intégrée) sont distincts des outils natifs du fournisseur : ils s'exécutent comme outils MCP quel que soit le fournisseur de modèle actif et ne sont pas contrôlés par l'interrupteur Outils du fournisseur.

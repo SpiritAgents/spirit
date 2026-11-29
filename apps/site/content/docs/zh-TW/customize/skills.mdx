@@ -1,36 +1,51 @@
 ---
 title: 技能
-description: 使用者、{{product.workspaceDataFolderName}} 和 .agents 技能，以及內建的
-  create-rule、create-skill、create-hook 和 create-extension。
+description: 工作區、使用者與擴充功能 Skill、frontmatter 規則，以及內建的
+  create-rule、create-skill、create-hook 與 create-extension。
 ---
 
-技能是包含 `SKILL.md` 的資料夾。{{product.name|mdx}} 從四個位置發現技能：
+Skill 是包含 `SKILL.md` 的資料夾。{{product.name|mdx}} 依優先順序（優先順序由高至低）從五個來源探索 Skill：
 
-| 範圍                  | 路徑                                         |
-| --------------------- | -------------------------------------------- | ------------------------------------------------------------------------ |
-| 使用者                | `{spiritDataDir}/skills/{name}/SKILL.md`     |
-| 使用者 agents | `~/.agents/skills/{name}/SKILL.md` |
-| 工作區 {{product.name|mdx}}                                        | `{workspace}/{{product.workspaceDataFolderName}}/skills/{name}/SKILL.md` |
-| 工作區 agents         | `{workspace}/.agents/skills/{name}/SKILL.md` |
+| 優先順序 | 範圍                        | 來源                                                                     |
+| -------- | --------------------------- | ------------------------------------------------------------------------ |
+| 1        | 工作區 {{product.name|mdx}} | `{workspace}/{{product.workspaceDataFolderName}}/skills/{name}/SKILL.md` |
+| 2        | 工作區 agents               | `{workspace}/.agents/skills/{name}/SKILL.md`                             |
+| 3        | 使用者                      | `{spiritDataDir}/skills/{name}/SKILL.md`                                 |
+| 4        | 使用者 agents               | `~/.agents/skills/{name}/SKILL.md`                                       |
+| 5        | 擴充功能                    | 隨附於已啟用的[擴充功能](../develop/extensions.mdx)                      |
 
-當您在對話中提到技能時，{{product.name|mdx}} 可以將該技能的完整文字附加到該使用者訊息中。它不會將每個技能都傾倒到系統提示中。
+當兩個來源定義了相同 `name` 的 Skill 時，優先順序較高的來源勝出，優先順序較低的項目會被遮蔽——工作區 Skill 會遮蔽使用者 Skill，兩者皆會遮蔽擴充功能貢獻的 Skill。
+
+## 啟用
+
+預設情況下，{{product.name|mdx}} 只會在系統提示詞目錄中暴露已啟用 Skill 的中繼資料（`name`、`description`、`scope` 與 `path`），而不是將所有 Skill 的完整文字傾倒到系統提示詞中。
+
+您可以透過三種方式使用 Skill：
+
+- **斜線指令（`/<skill-name>`）** — 在 Desktop 或 CLI TUI 中直接以頂層斜線指令呼叫已啟用的 Skill（例如 `/create-rule`），前提是名稱不與保留的斜線指令衝突。（在 CLI TUI 中，`/skill` 會開啟 Skill 切換面板。）
+- **UI 啟用** — 從 Desktop composer 的斜線選單中選取 Skill，或從設定動作觸發 Skill 晶片。
+- **在回合中提及 Skill** — 在提示詞中參照某個 Skill；若目錄中的 Skill 看起來相關，智慧體可按需讀取其 `SKILL.md`，或請您使用 `/<skill-name>` 明確啟用它。
+
+當 Skill 透過斜線指令或 UI／CLI 明確啟用時，其完整內容會在該回合注入至使用者訊息的 `<active_skill>` 中繼資料中，而非加入系統提示詞。
 
 ## Frontmatter
 
-`SKILL.md` 必須以 Frontmatter 開頭。缺少 `name` 或 `description` 的檔案不會被發現。
+`SKILL.md` 必須以由 `---` 行界定的 YAML frontmatter 開頭。缺少 frontmatter、`name` 或 `description` 的檔案會在探索時略過。
 
-| 欄位          | 說明                                                                           |
-| ------------- | ------------------------------------------------------------------------------ |
-| `name`        | 必填。技能名稱；必須與資料夾名稱相符。僅限 1–64 個字元、小寫字母、數字和連字號 |
-| `description` | 必填。簡短說明                                                                 |
+| 欄位          | 說明                                                                                                                      |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `name`        | 必填。1–64 個字元，使用小寫字母、數字與單一連字號（不得以連字號開頭或結尾，亦不得有連續的 `--`）；應與資料夾名稱相符     |
+| `description` | 必填。非空白的簡短說明，會顯示在 Skill 目錄中                                                                             |
 
-## 內建技能
+對於工作區與使用者 Skill，不符合規範的 `name` 或與資料夾名稱不一致時會記錄警告，但只要 `name` 與 `description` 均非空白，仍會載入該 Skill。擴充功能封裝的 Skill 則會嚴格強制 `name` 格式與確切的資料夾名稱相符。
 
-以下技能隨 {{product.name|mdx}} 提供（它們不是您資料目錄中的檔案）：
+## 內建 Skill
 
-- `create-rule` — 起草 [規則](./rules.mdx)
-- `create-skill` — 起草 [技能](./skills.mdx)
-- `create-hook` — 起草 [掛鉤](./hooks.mdx)
-- `create-extension` — 起草 [擴充功能](../develop/extensions.mdx)
+以下 Skill 隨 {{product.name|mdx}} 提供，除非您將其移除，否則會預先植入 `{spiritDataDir}/skills/`：
 
-在**設定 → 技能**中管理技能。Git commit / push / merge 標籤是主機介面的功能，不是隨附的技能。請參閱 [Desktop](../desktop.mdx)。[擴充功能](../develop/extensions.mdx) 捆綁的技能只在該擴充功能啟用時可用，不會出現在此設定清單。
+- `create-rule` — 起草[規則](./rules.mdx)
+- `create-skill` — 起草 [Skill](./skills.mdx)
+- `create-hook` — 起草 [Hook](./hooks.mdx)
+- `create-extension` — 起草[擴充功能](../develop/extensions.mdx)
+
+在**設定 → 技能**（或在 CLI TUI 中使用 `/skill`）管理探索到的工作區與使用者 Skill；啟用／停用覆寫會儲存在 `{spiritDataDir}/skills-state.json`。Git commit / push / merge 標籤是主機介面的功能，不是隨附的 Skill。請參閱 [Desktop](../desktop.mdx)。擴充功能貢獻的 Skill 只要其擴充功能已啟用即可使用，且不會出現在**設定 → 技能**清單中。

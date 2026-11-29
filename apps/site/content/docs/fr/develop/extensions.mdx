@@ -127,8 +127,9 @@ L'objet `manifest` est la déclaration d'exécution de l'extension : quels hôte
 | `tool-definitions`    | Requis avec `tool-execution` pour exposer `contributes.tools` au modèle             |
 | `tool-execution`      | Requis avec `tool-definitions` pour exécuter ces outils                             |
 | `system-prompt`       | Requis avec `main` pour contribuer un fragment de prompt système                    |
-| `desktop-ui`          | Doit être associé à `contributes.desktop`                                           |
-| `cli-ui`              | Doit être associé à `contributes.cli`                                               |
+| `desktop-ui`                   | Doit être associé à `contributes.desktop`                                                                   |
+| `desktop-composer-attachments` | Permet aux onglets d'espace de travail Desktop de joindre des extraits ou des diffs au compositeur actif    |
+| `cli-ui`                       | Doit être associé à `contributes.cli`                                                                       |
 | `mcp`                 | Doit être associé à `contributes.mcp` ; charge `mcp.json` à la racine du paquet     |
 | `hooks`               | Doit être associé à `contributes.hooks` ; charge `hooks.json` à la racine du paquet |
 | `skills`              | Doit être associé à `contributes.skills` ; charge `skills/<name>/SKILL.md`          |
@@ -174,19 +175,30 @@ Le modèle ne voit pas `name` tel quel. L'hôte construit un nom d'invocation co
 
 Requiert `desktop-ui`.
 
-| Champ            | Description                                                                                                                                                                                             |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `css[].path`     | Obligatoire. Fichier CSS relatif à la racine du package                                                                                                                                                 |
-| `css[].media`    | Facultatif. Requête média CSS                                                                                                                                                                           |
-| `settingsPage`   | Facultatif. `true`, `{}` ou `{ title }` — ajoute une entrée de paramètres Desktop                                                                                                                       |
-| `views[].id`     | Obligatoire. kebab-case, unique dans l'extension                                                                                                                                                        |
-| `views[].path`   | Obligatoire. ESM précompilé en un seul fichier (`.js` / `.mjs`) relatif à la racine du package. L'hôte ne compile pas le TSX. Les imports relatifs renvoient 404 — le protocole ne sert que ce fichier. |
-| `views[].title`  | Facultatif. Titre de la boîte de dialogue                                                                                                                                                               |
-| `views[].width`  | Facultatif. Largeur de la boîte de dialogue                                                                                                                                                             |
-| `views[].height` | Facultatif. Hauteur maximale. L'omission épouse le contenu. Au-delà, l'iframe défile.                                                                                                                   |
-| `views[].chrome` | Facultatif. Chrome de la boîte de dialogue : `default` (titre + fermer), `close-only` (masquer le titre, garder fermer) ou `none` (masquer les deux). L'omission équivaut à `default`.                  |
+| Champ                    | Description                                                                                                                                                            |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `css[].path`             | Obligatoire. Fichier CSS relatif à la racine du package                                                                                                                |
+| `css[].media`            | Facultatif. Requête média CSS                                                                                                                                          |
+| `settingsPage`           | Facultatif. `true`, `{}` ou `{ title }` — ajoute une entrée de paramètres Desktop                                                                                      |
+| `views[].id`             | Obligatoire. kebab-case, unique dans l'extension                                                                                                                       |
+| `views[].path`           | Obligatoire. Page HTML (`.html`) relative à la racine du package                                                                                                       |
+| `views[].title`          | Facultatif. Titre de la boîte de dialogue                                                                                                                              |
+| `views[].width`          | Facultatif. Largeur de la boîte de dialogue                                                                                                                            |
+| `views[].height`         | Facultatif. Hauteur maximale. L'omission épouse le contenu. Au-delà, l'iframe défile.                                                                                  |
+| `views[].chrome`         | Facultatif. Chrome de la boîte de dialogue : `default` (titre + fermer), `close-only` (masquer le titre, garder fermer) ou `none` (masquer les deux). L'omission équivaut à `default`. |
+| `tabs[].id`              | Obligatoire. Identifiant en kebab-case, unique dans l'extension                                                                                                        |
+| `tabs[].name`            | Obligatoire. Nom affiché de l'onglet                                                                                                                                   |
+| `tabs[].path`            | Obligatoire. Page HTML (`.html`) relative à la racine du package                                                                                                       |
+| `tabs[].icon`            | Obligatoire. `{ type: "spirit", name }` ou `{ type: "file", path, monochrome? }`                                                                                       |
+| `tabs[].defaultScope`    | Facultatif. `window-shared`, `workspace` ou `session`                                                                                                                  |
+| `tabs[].authorization`   | Facultatif. Identifiant d'autorisation issu de `contributes.authorizations` requis par l'onglet                                                                        |
+| `linkHandlers[].id`      | Obligatoire. Identifiant en kebab-case, unique dans l'extension                                                                                                        |
+| `linkHandlers[].origins` | Obligatoire. Tableau non vide d'origines `http:` ou `https:` exactes (par exemple `["https://github.com"]`)                                                            |
+| `linkHandlers[].tab`     | Obligatoire. `tabs[].id` déclaré dans la même extension pour ouvrir les liens correspondants                                                                           |
 
-Les Views et Tabs sont des pages HTML avec leur propre JavaScript, CSS et dépendances. L’hôte fournit `window.spirit.page` ; les Views se ferment avec `window.spirit.view.close(result)`. Attendez `ready()`, effectuez le rendu, puis appelez `mounted()`. `onContextChange()` transmet les paramètres, la langue et le thème. Aucune import map React n’est fournie.
+Les Views et Tabs sont des pages HTML avec leur propre JavaScript, CSS et dépendances. L’hôte fournit `window.spirit.page` ; les Views se ferment avec `window.spirit.view.close(result)`. Attendez `ready()`, effectuez le rendu, puis appelez `mounted()`. `onContextChange()` transmet les paramètres, la langue et le thème. Aucune import map React n’est fournie. Les onglets qui demandent aussi `desktop-composer-attachments` peuvent insérer des diffs ou des extraits directement dans le compositeur du fil actif.
+
+Les vues modales Desktop détenues par une extension (`contributes.desktop.views`, ouvertes via `host.ui.open` ou `spirit/ui/open`) sont distinctes des **MCP Apps** standard : les MCP Apps sont des ressources HTML `ui://` servies par n'importe quel serveur MCP et affichées dans des cartes d'outil en bac à sable, des fenêtres PiP, en plein écran ou dans des onglets **MCP App** de l'espace de travail sans déclarer de vue d'interface d'extension. Voir [MCP Apps](../customize/mcp.mdx#mcp-apps).
 
 ### `contributes.cli`
 
@@ -241,9 +253,11 @@ Déclaré mais fichier manquant ou invalide : l'installation échoue. Les fichie
 
 Les `command` et `cwd` relatifs sont résolus par rapport à la racine de l'extension. Si un MCP stdio omet `cwd`, la racine de l'extension est utilisée. Les commandes résolues uniquement via PATH sont inchangées.
 
+Les en-têtes MCP HTTP bundlés peuvent utiliser `${extension-secret:SLOT}` et `${extension-secret:SLOT:FIELD}` pour les secrets requis, ou `${extension-secret?:SLOT}` et `${extension-secret?:SLOT:FIELD}` pour les secrets facultatifs (lorsqu'un secret facultatif n'est pas défini, l'en-tête est omis proprement au lieu d'ignorer le serveur). Voir [Références de secrets d'extension](../customize/mcp.mdx#références-de-secrets-dextension).
+
 Ces contributions sont superposées dans la session lorsque l'extension est activée. Elles n'apparaissent pas dans **Paramètres → MCPs | Hooks | Skills | Rules**. En cas de conflit de nom : workspace > utilisateur > extension.
 
-Pendant `tools/call`, un MCP groupé peut envoyer `spirit/ui/open` (`{ viewId, params }`) si le client a déclaré `experimental["spirit/ui"]`. {{product.name|mdx}} n'ouvre qu'une vue déclarée par la même extension dans `contributes.desktop.views`. Les MCP utilisateur / workspace sont refusés. La boîte de dialogue bloque cet appel ; `close(result)` revient sur la même requête. Un hôte sans fenêtre répond `{ "kind": "unavailable", "reason": "host-has-no-ui" }` — l'outil doit se dégrader.
+Pendant `tools/call`, un MCP groupé peut envoyer `spirit/ui/open` (`{ viewId, params }`) si le client a déclaré `experimental["spirit/ui"]`. {{product.name|mdx}} n'ouvre qu'une vue déclarée par la même extension dans `contributes.desktop.views`. Les MCP utilisateur / workspace sont refusés. La boîte de dialogue bloque cet appel ; `close(result)` revient sur la même requête. Un hôte sans fenêtre répond `{ "kind": "unavailable", "reason": "host-has-no-ui" }` — l'outil doit se dégrader. Pour des interfaces d'outil interactives servies directement par un serveur MCP plutôt que par des vues modales Desktop d'extension, utilisez les [MCP Apps](../customize/mcp.mdx#mcp-apps) standard (ressources `ui://`).
 
 ### `settingsSchema`
 
@@ -284,7 +298,7 @@ See the English guide for the Authorization action/view-session contract and the
 | `host`            | API hôte. Desktop implémente `showMessageBox` et `ui.open` sessions (`result` / `close(result)`) and `openExternal`. CLI est `{}` |
 | `log`             | `(message: string) => void`                                                                                                       |
 | `settings`        | `get(key)`, `getAll()`, `set(key, value)`, `setAll(values)`                                                                       |
-| `secrets`         | `get(key)`, `has(key)`, `set(key, value)`, `delete(key)` — les clés doivent être déclarées dans `secretSlots`                     |
+| `secrets`         | `get(key)`, `has(key)`, `set(key, value)`, `update(key, updater)`, `delete(key)` — les clés doivent être déclarées dans `secretSlots` |
 | `activationEvent` | Facultatif. `{ type, detail? }`                                                                                                   |
 
 ### Valeur de retour

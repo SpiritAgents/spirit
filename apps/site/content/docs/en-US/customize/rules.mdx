@@ -1,17 +1,36 @@
 ---
 title: Rules
-description: AGENTS.md, {{product.workspaceDataFolderName}}/AGENTS.md, and your user AGENTS.md.
+description: AGENTS.md, {{product.workspaceDataFolderName}}/AGENTS.md, nested
+  AGENTS.md discovery, and user rules.
 ---
 
-Rules are Markdown the agent always considers. There are four slots:
+Rules are Markdown instructions the agent considers alongside the system prompt. Each rule file is loaded as a whole Markdown file — there is no `paths`, `globs`, or `alwaysApply` frontmatter filtering.
 
-| Scope                    | Path                      |
-| ------------------------ | ------------------------- | --------------------------------------------------------- |
-| Workspace agents file    | `{workspace}/AGENTS.md`   |
-| Workspace {{product.name|mdx}} rule                | `{workspace}/{{product.workspaceDataFolderName}}/AGENTS.md` |
-| User rule                | `{spiritDataDir}/AGENTS.md` |
-| User agents | `~/.agents/AGENTS.md` |
+## Top-level and user rule slots
 
-Write project conventions in `AGENTS.md` so anyone who opens the repo sees them. Use `{{product.workspaceDataFolderName}}/AGENTS.md` for {{product.name|mdx}}-specific notes you do not want in the generic agents file. Use the user rule for preferences that follow you across workspaces.
+There are four fixed discovery slots:
 
-Manage slots in **Settings → Rules**. A built-in Skill, `create-rule`, can draft a rule file for you. A rule bundled in an [extension](../develop/extensions.mdx) applies when that extension is enabled. It does not appear in this settings list.
+| Scope                                  | Path                                                      |
+| -------------------------------------- | --------------------------------------------------------- |
+| Workspace {{product.name|mdx}} rule    | `{workspace}/{{product.workspaceDataFolderName}}/AGENTS.md` |
+| Workspace `AGENTS.md`                  | `{workspace}/AGENTS.md`                                   |
+| User rule                              | `{spiritDataDir}/AGENTS.md`                               |
+| User `AGENTS.md`                       | `~/.agents/AGENTS.md`                                     |
+
+Write shared project conventions in `{workspace}/AGENTS.md` so anyone opening the repo sees them. Use `{workspace}/{{product.workspaceDataFolderName}}/AGENTS.md` for {{product.name|mdx}}-specific notes you do not want in the generic file. Use `{spiritDataDir}/AGENTS.md` or the generic user-level `~/.agents/AGENTS.md` for preferences that follow you across workspaces.
+
+Discovered slots are enabled by default when the file exists. You can enable or disable individual slots via rule-state overrides (`{spiritDataDir}/rules-state.json`) in **Settings → Rules** on Desktop or with `/rule` in the CLI TUI. A built-in Skill, `create-rule`, can draft a rule file for you.
+
+## Nested `AGENTS.md` discovery
+
+Subdirectory `AGENTS.md` files are discovered on demand instead of being preloaded into the system prompt:
+
+- When file or workspace tools (`read_file`, `create_file`, `edit_file`, `delete_file`, `apply_patch`, `ls`, `glob`, `grep`, `shell`, `get_diagnostics`) or attached workspace files touch paths under subdirectories, {{product.name|mdx}} walks upward to collect applicable `AGENTS.md` files (and also checks direct child subdirectories for `ls`, skipping `.git` and `node_modules`).
+- The runtime injects a reminder telling the agent to read the discovered `AGENTS.md` files with `read_file` before acting on assumptions.
+- Closer `AGENTS.md` files are listed first and take precedence over ancestor files.
+- Delivery is deduplicated per session by canonical path and SHA-256 content hash: files already injected in the system prompt or already seen in the current context are not re-reminded unless their contents change on disk, in which case they are flagged as updated. Paths explicitly disabled in **Settings → Rules** or denied by `read_file` permissions are skipped.
+- Context compaction (when messages are dropped) or history rewind resets the dynamic tracker so nested `AGENTS.md` files can be reminded again in the refreshed context.
+
+## Extension-contributed rules
+
+Rules bundled in an [extension](../develop/extensions.mdx) are injected as model-visible contributed context whenever that extension is enabled. They do not appear in the **Settings → Rules** slot list.

@@ -1,21 +1,32 @@
 ---
 title: ACP
-description: ACP 클라이언트용으로 구현되었습니다. 다운로드 페이지에는 아직 채널이 나열되지 않습니다.
+description: ACP 클라이언트용으로 spirit-acp로 구현되었습니다. 다운로드 페이지에는 아직 채널이 나열되지 않습니다.
 ---
 
-ACP(Agent Client Protocol)는 `spirit-acp`(`@spiritagent/acp-server`)로 구현됩니다. stdio ndJSON을 사용하며, Desktop 및 CLI와 동일한 데이터 디렉터리와 키링을 공유하고, `--setup`을 실행하여 공급자를 연결할 수 있습니다.
+ACP(Agent Client Protocol)는 `spirit-acp`(`@spiritagent/acp-server`)로 구현됩니다. stdio ndJSON을 사용하며, Desktop 및 CLI와 동일한 데이터 디렉터리와 키링을 공유하고, 대화형 터미널 인증을 위한 `--setup`을 지원합니다.
 
 **공개 다운로드 페이지에는 아직 ACP가 나열되지 않습니다.** {{product.name|mdx}}는 아직 ACP 레지스트리에 등록을 준비 중입니다.
 
-## 등록 전 임시 설정
+## 설정 및 클라이언트 구성
 
-등록될 때까지 `npx`로 설치하고 설정을 완료하세요:
+대화형 공급자 설정을 한 번 실행하세요(공유 설정과 OS 키링에 기록됩니다):
 
 ```bash
 npx @spiritagent/acp-server --setup
 ```
 
-또는 ACP 클라이언트(예: Zed)를 stdio 엔트리로 지정합니다:
+`@spiritagent/acp-server`가 전역으로 설치되어 있다면 `spirit-acp --setup`을 직접 실행하고 ACP 클라이언트(예: Zed)를 `spirit-acp` 실행 파일로 지정할 수 있습니다:
+
+```json
+"agent_servers": {
+  "{{product.name}}": {
+    "command": "spirit-acp",
+    "args": []
+  }
+}
+```
+
+로컬 모노레포 개발 환경에서는 대신 빌드된 stdio 엔트리로 클라이언트를 지정하세요:
 
 ```json
 "agent_servers": {
@@ -27,6 +38,13 @@ npx @spiritagent/acp-server --setup
 ```
 
 **Run in terminal**로 인증하고, `--setup`을 완료한 다음 `authenticate` 및 `session/new`를 실행하세요.
+
+## 기능
+
+- **세션 수명 주기:** `session/new`, `session/load`, `session/prompt`(이미지 입력 포함), `session/cancel`, `session/close`, `session/delete`, `session/set_mode`, 그리고 `authenticate` 및 `logout`
+- **권한 및 Skill:** 도구 승인은 ACP `request_permission`을 통해 브리지되며, 활성화된 작업 공간 / 사용자 Skill은 `available_commands_update`를 통해 슬래시 명령으로 알립니다
+
+## 환경
 
 | 변수                   | 역할                                                               |
 | ---------------------- | ------------------------------------------------------------------ |

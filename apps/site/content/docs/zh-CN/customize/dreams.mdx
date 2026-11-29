@@ -7,15 +7,46 @@ description: 按工作区和 Git 分支保存的短记忆。Agent 用 dream_list
   梦境仍处于试验阶段。不要把它当作永久的项目百科——那类内容应该放在 [Rules](./rules.mdx) 或仓库本身。
 </Callout>
 
-梦境是按**当前工作区 + Git 分支**记下的短记忆：最近在做什么、为什么重要、还有哪些未决事项。记录保存在 `{spiritDataDir}/dreams/` 下，**五天**后过期。
+梦境是按**当前工作区 + Git 分支**记下的短记忆：最近在做什么、为什么重要、还有哪些未决事项。
 
-对话中的 Agent 会在 system 消息里看到一份摘要目录（id、标题、summary、tags）。完整细节不会预加载，需要时用工具拉取。
+## 存储
+
+- **梦境文件** — 保存在 `{spiritDataDir}/dreams/{scopeKey}.json` 中的 v2（`version: 2`）JSON 文件，其中 `{scopeKey}` 是工作区根目录与 Git 分支的 32 位 SHA-256 哈希前缀。
+- **收集器日志** — 按次写入 `{spiritDataDir}/dream-logs/` 的 JSON 日志。
+
+## 记录生命周期与过期
+
+每条梦境记录包含 `id`、`scope`（`workspaceRoot` 与 `gitBranch`）、`title`、`summary`、可选的 `details` 与 `tags`（最多 6 个去重标签）、`status`、时间戳（`createdAtUnixMs`、`updatedAtUnixMs`、`expiresAtUnixMs`）以及 `sourceSessions`（贡献该记录的会话）。
+
+记录在三种状态之间流转：
+
+- `active` — 活跃梦境，会出现在 `dream_list` 和系统消息目录中。
+- `superseded` — 已被更新上下文取代的保留条目。
+- `deleted` — 由 `dream_delete` 写入的软删除状态（将删除原因追加到 `details` 而非立即硬删除；除非请求 `include_deleted`，否则不会出现在 `dream_list` 中）。更新已删除的梦境会将其恢复为 `active`。
+
+记录在 **5 天**后过期。更新（或软删除）一条记录会把 `expiresAtUnixMs` 从本次更新起再延长 5 天。清理过程会移除过期记录以及超过 5 天的陈旧会话进度条目。
+
+## 会话进度与冷却
+
+每个作用域文件还会保存 `sessionProgress` 列表，记录每个已处理会话的 `path`、`lastProcessedSavedAtUnixMs`、`lastProcessedMessageCount`、`lastProcessedPrefixHash`、`lastRunAtUnixMs` 和 `cooldownUntilUnixMs`。
+
+后台收集会跳过自 `lastProcessedSavedAtUnixMs` 以来没有变化，或仍处于单会话冷却窗口内（每次收集运行后 2 分钟）的会话。当会话继续增长且此前的前缀哈希未变时，收集器以**增量**模式运行（发送一段较短的近期锚点加上新增消息）；如果历史曾被回溯或修改，则回退为完整上下文重建。
+
+## Agent 与收集器工具
+
+对话中的 Agent 会在系统消息里看到一份摘要目录（id、标题、summary、tags），并在需要时用两个只读工具按需拉取完整记录：
 
 | 工具         | 作用                       |
 | ------------ | -------------------------- |
 | `dream_list` | 列出当前范围内未过期的摘要 |
 | `dream_read` | 按 id 读一条完整记录       |
 
-`dream_record`、`dream_update` 和 `dream_delete` 属于后台收集器，不属于对话 Agent。收集器扫描会话，决定是新建、更新还是丢弃过时条目；它优先更新已有梦境，而不是复制一条。
+后台收集器检查会话，并通过另外三个写入工具维护梦境（不暴露给对话 Agent）：
+
+| 工具           | 作用                                                                                     |
+| -------------- | ---------------------------------------------------------------------------------------- |
+| `dream_record` | 在现有梦境未覆盖时创建新梦境（`title`、`summary`、可选 `details`、`tags`）               |
+| `dream_update` | 按 `id` 更新已有梦境（并延长 5 天过期时间）；优先更新而不是创建重复条目                  |
+| `dream_delete` | 在梦境过时、具误导性或被取代时，按 `id` 附带必填 `reason` 执行软删除                     |
 
 在 Desktop 的 **设置 → 梦境** 下开启或关闭收集。后台收集使用次要语言模型，与 **设置 → Tab** 是同一个槽位。CLI 和 ACP 尚未接入梦境。

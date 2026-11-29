@@ -1,17 +1,35 @@
 ---
 title: ルール
-description: AGENTS.md、{{product.workspaceDataFolderName}}/AGENTS.md、およびユーザールール。
+description: AGENTS.md、{{product.workspaceDataFolderName}}/AGENTS.md、ネストされた AGENTS.md の検出、およびユーザールール。
 ---
 
-ルールはエージェントが常に考慮するMarkdownです。4つのスロットがあります：
+ルールは、システムプロンプトとともにエージェントが考慮する Markdown の指示です。各ルールファイルは Markdown ファイル全体として読み込まれます — `paths`、`globs`、`alwaysApply` といったフロントマターによるフィルタリングはありません。
 
-| スコープ                             | パス                                                      |
-| ------------------------------------ | --------------------------------------------------------- |
-| ワークスペースのエージェントファイル | `{workspace}/AGENTS.md`                                   |
-| ワークスペースのスピリットルール     | `{workspace}/{{product.workspaceDataFolderName}}/AGENTS.md` |
-| ユーザールール                       | `{spiritDataDir}/AGENTS.md`                                 |
-| ユーザー agents | `~/.agents/AGENTS.md` |
+## トップレベルおよびユーザールールスロット
 
-プロジェクトの規約を `AGENTS.md` に記述して、リポジトリを開いた人が誰でも見られるようにします。スピリット固有のメモは `{{product.workspaceDataFolderName}}/AGENTS.md` を使用し、一般的なエージェントファイルには含めないでください。ユーザールールは、ワークスペースをまたいでフォローする設定に使用します。
+4 つの固定検出スロットがあります:
 
-スロットは **設定 → ルール** で管理します。組み込みスキル `create-rule` がルールファイルのドラフトを作成できます。[拡張機能](../develop/extensions.mdx) に同梱された rule は、その拡張機能が有効なときだけ適用され、この設定一覧には出ません。
+| スコープ                                    | パス                                                      |
+| ------------------------------------------- | --------------------------------------------------------- |
+| ワークスペース {{product.name|mdx}} ルール  | `{workspace}/{{product.workspaceDataFolderName}}/AGENTS.md` |
+| ワークスペース `AGENTS.md`                  | `{workspace}/AGENTS.md`                                   |
+| ユーザールール                              | `{spiritDataDir}/AGENTS.md`                               |
+| ユーザー `AGENTS.md`                        | `~/.agents/AGENTS.md`                                     |
+
+共有するプロジェクト規約は `{workspace}/AGENTS.md` に記述して、リポジトリを開いた人が誰でも見られるようにします。一般的なファイルに含めたくない {{product.name|mdx}} 固有のメモには `{workspace}/{{product.workspaceDataFolderName}}/AGENTS.md` を使用します。ワークスペースをまたいで適用したい設定には `{spiritDataDir}/AGENTS.md` または汎用的なユーザーレベルの `~/.agents/AGENTS.md` を使用します。
+
+検出されたスロットは、ファイルが存在する場合デフォルトで有効になります。Desktop の **設定 → ルール** または CLI TUI の `/rule` から、ルール状態の上書き（`{spiritDataDir}/rules-state.json`）を通じて個々のスロットを有効化・無効化できます。組み込み Skill の `create-rule` がルールファイルのドラフトを作成できます。
+
+## ネストされた `AGENTS.md` の検出
+
+サブディレクトリの `AGENTS.md` ファイルは、システムプロンプトに事前読み込みされるのではなくオンデマンドで検出されます:
+
+- ファイルやワークスペースのツール（`read_file`、`create_file`、`edit_file`、`delete_file`、`apply_patch`、`ls`、`glob`、`grep`、`shell`、`get_diagnostics`）や添付されたワークスペースファイルがサブディレクトリ内のパスにアクセスすると、{{product.name|mdx}} は上位へ辿って該当する `AGENTS.md` ファイルを収集します（`ls` では直接の子サブディレクトリも確認し、`.git` と `node_modules` はスキップします）。
+- ランタイムは、推測で行動する前に検出された `AGENTS.md` ファイルを `read_file` で読むようエージェントに伝えるリマインダーを注入します。
+- より近い `AGENTS.md` ファイルが先頭にリストされ、上位の祖先ファイルより優先されます。
+- 配信はセッションごとに正規パスと SHA-256 コンテンツハッシュで重複排除されます: システムプロンプトに既に注入済み、または現在のコンテキストで既に参照済みのファイルは、ディスク上の内容が変更されない限り再リマインドされません（変更された場合は更新済みとして通知されます）。**設定 → ルール** で明示的に無効化されているパスや `read_file` 権限で拒否されているパスはスキップされます。
+- コンテキストのコンパクション（メッセージが削除されたとき）や履歴の巻き戻しによって動的トラッカーがリセットされるため、更新されたコンテキストでネストされた `AGENTS.md` ファイルが再びリマインドされるようになります。
+
+## 拡張機能が提供するルール
+
+[拡張機能](../develop/extensions.mdx) に同梱されたルールは、その拡張機能が有効なときにモデルに可視な提供コンテキストとして注入されます。**設定 → ルール** のスロット一覧には表示されません。

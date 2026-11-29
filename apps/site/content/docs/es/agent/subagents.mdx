@@ -3,21 +3,28 @@ title: Subagentes
 description: Delegar una tarea acotada a una sesión hija, opcionalmente en un worktree de git.
 ---
 
-El agente puede llamar a `subagent` para iniciar una sesión hija. El hijo trabaja en una tarea aislada y devuelve solo su resultado final al padre.
+El agente puede llamar a `subagent` para iniciar una sesión hija (o reanudar una sesión existente por ID). El hijo trabaja en una tarea acotada y devuelve su resultado final al padre.
 
 ## Argumentos
 
-| Campo              | Requerido | Rol                                                         |
-| ------------------ | --------- | ----------------------------------------------------------- |
-| `task`             | sí        | Lo que debe hacer el hijo                                   |
-| `success_criteria` | no        | Cómo sabe el hijo que ha terminado                          |
-| `context_summary`  | no        | Breve contexto que el hijo no debería tener que redescubrir |
-| `files_to_inspect` | no        | Rutas a leer primero                                        |
-| `expected_output`  | no        | Forma del resultado que el padre quiere recibir             |
-| `worktree`         | no        | `true` para editar en un worktree de git aislado            |
+| Campo        | Requerido | Rol                                                                                                                                                                  |
+| ------------ | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prompt`     | sí        | Prompt enviado al agente hijo                                                                                                                                        |
+| `session_id` | no        | Reanuda una sesión existente por ID. Omítelo para crear una nueva sesión de subagente oculta                                                                         |
+| `model`      | no        | Modelo opcional en formato `providerId::modelId`. Omítelo para heredar el modelo del agente principal para un hijo nuevo o conservar el modelo de la sesión al reanudar |
+| `background` | no        | Objeto opcional `{ type, delay }` cuando las tareas en segundo plano están habilitadas (`type` por defecto es `true`; `delay` por defecto es `30` segundos, `0` devuelve de inmediato) |
+| `worktree`   | no        | `true` para cambiar la sesión de destino a un worktree de Git aislado y conservar esa ubicación (o continuar allí si ya está en uno)                                  |
 
-Usa `worktree: true` cuando el hijo vaya a editar archivos y otros hijos puedan editar al mismo tiempo. Omítelo para trabajo de solo lectura.
+Usa `worktree: true` cuando el hijo vaya a editar archivos y otro trabajo pueda tocar el mismo repositorio al mismo tiempo. Omítelo para trabajo de solo lectura.
+
+## Limpieza y retención de worktrees
+
+Cuando `worktree: true` crea un worktree, {{product.name|mdx}} agrega un worktree de Git enlazado en `{repoRoot}.worktrees/spirit-subagent-*` en una rama `spirit/subagent-*` a partir del `HEAD` del espacio de trabajo padre.
+
+- Si la configuración falla o se revierte antes de que el hijo comience, la limpieza elimina el worktree y la rama solo mientras `HEAD` no haya cambiado.
+- Si el subagente hijo crea nuevos commits en su worktree, la limpieza **conserva** ese worktree y esa rama en lugar de eliminarlos.
+- El aislamiento mediante worktree **no** fusiona automáticamente los commits de vuelta a la rama principal: revisa y fusiona o aplica con cherry-pick la rama de forma explícita cuando quieras esos cambios.
 
 ## Límites
 
-Un hijo que ya se está ejecutando dentro de un worktree no puede iniciar otro worktree. El inicio y el fin de la sesión pueden ejecutar Hooks (`subagentStart` / `subagentEnd`). Puedes inspeccionar las sesiones hijas desde el visor de subagentes en Desktop o `/subagent` en la TUI de CLI.
+No se admiten subagentes anidados (un subagente no puede crear un nuevo subagente hijo). Al reanudar mediante `session_id`, si la sesión de destino tiene una aprobación o un cuestionario pendiente, o ya está recibiendo instrucciones de otro agente, la llamada falla en lugar de sobrescribirla. El inicio y el fin de la sesión pueden ejecutar Hooks (`subagentStart` / `subagentEnd`). Puedes inspeccionar las sesiones hijas desde el visor de subagentes en Desktop o `/subagent` en la TUI de CLI.

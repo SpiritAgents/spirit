@@ -1,6 +1,6 @@
 ---
 title: Solução de problemas
-description: Config antiga, bloqueios headless, bloqueios de pareamento, chaves ausentes e confusões no caminho de instalação.
+description: Config antiga, bloqueios headless, pareamento do Controle Remoto, chaves ausentes e confusões no caminho de instalação.
 ---
 
 ## config.json é rejeitado
@@ -21,13 +21,18 @@ Você instalou os binários em `SPIRIT_HOME` (`~/.spirit`). As sessões e o `con
 
 Abra a [página do provedor](./providers.mdx) para essa casa. Verifique o site, o endpoint do plano, o recurso Azure, a conta Cloudflare, a região / IAM do Bedrock ou o projeto / local do Vertex. O TokenHub permanece no Chat Completions. O Bedrock Bearer não consegue listar modelos.
 
-## Chave não está no chaveiro
+## Chave não está no chaveiro ou OAuth expirado
 
-Reconecte em **Configurações → Modelos** ou `spirit model add`. O assistente grava o chaveiro **antes** do `config.json`. Não cole chaves no repositório.
+Reconecte em **Configurações → Modelos**, execute `/model add` na TUI ou execute `spirit model add <name> --provider <id> --key <key>` no shell. O assistente grava o chaveiro **antes** do `config.json`. Não cole chaves no repositório.
 
-## Falha no pareamento do Web Host
+Se uma sessão OAuth do **ChatGPT** expirar ou retornar um erro de autorização, reconecte o ChatGPT em **Configurações → Modelos** para atualizar o token.
 
-Código errado → tente novamente. Cinco falhas bloqueiam o pareamento (`PAIRING_LOCKED`) até você reiniciar o Web Host em **Configurações → Redes**. O host deve suportar pareamento; uma pré-visualização web genérica pode mostrar que não suporta.
+## Falha no pareamento do Controle Remoto
+
+- Confirme se **Controle remoto** está ativado em **Configurações → Controle remoto** (ou `spirit remote enable`) e se o Workbench Host está em execução.
+- Desativar o Controle Remoto ou alterar o host ou a porta de escuta limpa qualquer pareamento pendente; inicie um novo pareamento após atualizar as configurações.
+- Cada novo dispositivo exige aprovação explícita no host (**Permitir** no Desktop ou `y` em `spirit remote pair`). Negar uma solicitação rotaciona a URL de pareamento e o QR code, portanto abra ou escaneie o novo link.
+- Se um navegador pareado anteriormente perder acesso, revogue a entrada antiga do dispositivo se ela ainda estiver listada e pareie novamente. Consulte [Controle Remoto](./customize/remote-control.mdx).
 
 ## LSP ausente
 

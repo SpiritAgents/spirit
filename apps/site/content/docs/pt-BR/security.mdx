@@ -1,27 +1,65 @@
 ---
 title: Segurança
-description: Keyring, aprovações e o daemon de loopback. Sem telemetria.
+description: Keyring, aprovações, confiança de workspace, Controle Remoto, MCP
+  Apps em sandbox e privacidade. Sem telemetria.
 ---
 
-## Keyring
+## Keyring e credenciais
 
-Chaves de API, segredos do Bedrock / Vertex, segredos de extensões e o token de integração do GitHub são armazenados no keyring do sistema operacional. O nome do serviço é `{{product.name}}`.
+O keyring do sistema operacional é o armazenamento padrão de segredos para chaves de API de provedores, credenciais do Bedrock / Vertex, pacotes **ChatGPT OAuth** e segredos de extensões (incluindo tokens OAuth para conectores integrados como GitHub, Exa, Linear, Notion e Vercel). O nome do serviço é `{{product.name}}`.
 
-As chaves de provedor gravadas pelo assistente de conexão usam o esquema de conta `provider::{id}` — uma por entrada de provedor no `config.json` — ou `provider::{id}::{slot}` para slots de credenciais compostas, como IAM do Bedrock ou uma conta de serviço do Vertex. Segredos grandes podem ser fragmentados no keyring.
+- Chaves de provedores gravadas pelo assistente de conexão usam `provider::{id}` — uma por entrada de provedor no `config.json`.
+- Slots de credenciais compostas (como IAM do Bedrock ou uma conta de serviço do Vertex) usam `provider::{id}::{slot}`.
+- O **ChatGPT OAuth** armazena seu pacote OAuth atualizável em `provider::{id}::oauth`.
+- Segredos de extensões usam `extension::{extensionId}::secret::{slot}`.
 
-`config.json` contém entradas de provedor e referências de modelo, não os segredos em si — a menos que você opte por uma saída de escape declarada: um `apiKey` em texto simples (não recomendado), uma referência de variável de ambiente `apiKeyEnv`, ou uma referência `apiKeyKeyring` / `keyring` por slot para uma entrada em um keyring externo. Consulte [Configuração](./config.mdx).
+Segredos grandes podem ser fragmentados no keyring.
 
-## Aprovações
+`config.json` contém entradas de provedor e referências de modelo, não segredos por padrão — embora canais de credenciais explícitos sejam suportados quando configurados intencionalmente: uma referência de variável de ambiente (`apiKeyEnv` / `env`), uma referência de keyring externo (`apiKeyKeyring` / `keyring`) ou uma saída de escape em texto simples (`apiKey` / `value`, não recomendada). Consulte [Configuração](./config.mdx).
 
-Consulte [Aprovações](./agent/approvals.mdx). O padrão é o ponto de partida seguro. O bypass ainda é interrompido para `ask_questions` e o Hook `ask`.
+Segredos nunca são gravados em snapshots, broadcasts, logs ou payloads de erro de domínio.
 
-## Daemon local
+## Aprovações e precedência de `deny`
+
+Consulte [Aprovações](./agent/approvals.mdx). **Aprovação Padrão** é o ponto de partida seguro.
+
+As regras `deny` em `permission` são absolutas e sempre bloqueiam — mesmo no modo **Bypass de Aprovação**, independentemente da ordem das regras, da memória da sessão ou de um Hook retornar `allow`. O Bypass de Aprovação também continua parando para `ask_questions`, fluxos de extensão que exigem respostas do usuário e Hooks `preToolUse` que retornam `ask`.
+
+## Confiança de capacidades do workspace
+
+[Hooks](./customize/hooks.mdx) definidos no workspace (`{{product.workspaceDataFolderName}}/hooks.json` e scripts de Hook referenciados) e [Tarefas](./customize/tasks.mdx) do workspace (`{{product.workspaceDataFolderName}}/tasks.json` e `.vscode/tasks.json`) não são executados automaticamente quando você abre um repositório.
+
+Antes da execução, o {{product.name|mdx}} calcula um hash SHA-256 de conteúdo sobre a configuração do workspace (e o conteúdo dos scripts de Hook para Hooks) e pede para você confiar nela na sessão atual ou permanentemente. Concessões permanentes são armazenadas por raiz de workspace e hash de conteúdo em `{spiritDataDir}/workspace-capability-trust.json`. Qualquer edição no arquivo do workspace ou em um script de Hook referenciado altera o hash e solicita confirmação novamente.
+
+## Daemon local e Controle Remoto
 
 O Desktop e a CLI compartilham um daemon que vincula **`127.0.0.1`** em uma porta aleatória. Os clientes enviam `Authorization: Bearer` usando `{spiritDataDir}/server.token` (modo `0600`).
 
 O acesso remoto `0.0.0.0` **não** é um caminho de produto aberto. Não trate um bind de LAN como um agente de nuvem hospedado.
 
-O pareamento do Web Host é um código separado de 6 dígitos no Desktop. Cinco falhas bloqueiam o código até que você reinicie o Web Host. Consulte [Desktop](./desktop.mdx).
+O [Controle Remoto](./customize/remote-control.mdx) vincula **`127.0.0.1:7788`** por padrão. O pareamento usa uma URL de inscrição de uso único ou QR code contendo um token bearer aleatório, seguido por confirmação explícita **Aprovar** / **Rejeitar** no host antes de conceder acesso. Os tokens de dispositivos aprovados são armazenados apenas como hashes SHA-256 no `config.json` (`webHost.devices`), podem ser revogados por dispositivo (encerrando imediatamente as conexões ativas) e ficam armazenados no navegador remoto em `localStorage` sob `spirit-web-host-token` (com o token de consulta removido da URL ao carregar).
+
+## Isolamento de MCP Apps
+
+Visualizações HTML interativas de MCP Apps (`ui://` / `text/html;profile=mcp-app`) são executadas dentro de um host sandbox dedicado de origem cruzada com duplo iframe (`spirit-mcp-sandbox://sandbox/index.html` no Desktop, ou uma porta sandbox de loopback dedicada no host HTTP).
+
+- O proxy sandbox externo serve uma Content-Security-Policy HTTP estrita (`object-src 'none'`, `form-action 'none'`, `frame-ancestors` restrito).
+- O iframe interno `srcdoc` aplica CSP por recurso (`default-src 'none'` por padrão, permitindo apenas origens HTTPS ou loopback declaradas explicitamente) e barreiras de permissão declaradas (`camera`, `microphone`, `geolocation`, `clipboardWrite`).
+- Payloads HTML de MCP Apps têm limite de 10 MiB e sessões simultâneas têm limite de 4 por servidor.
+
+## Capacidades e segredos de extensões
+
+As declarações de capacidade de extensão vivem no índice do marketplace (`marketplace.json`), de modo que o registro endossa o que uma extensão pode solicitar (como `mcp`, `hooks`, `tool-execution` ou `secret-storage`).
+
+Extensões não integradas com `reviewStatus` definido como `unverified` ou `revoked` (incluindo importações locais de ZIP no registro Pessoal) são bloqueadas na instalação e na atualização por uma barreira explícita de confirmação de revisão.
+
+Os segredos das extensões têm escopo restrito aos slots declarados em `manifest.secretSlots` e são isolados por extensão no keyring do sistema operacional. Extensões não podem acessar slots não declarados nem segredos de outra extensão; slots removidos são excluídos na atualização, e a desinstalação remove todos os segredos armazenados para aquela extensão.
+
+## Pré-visualizações de links e segurança do web fetch
+
+`web_fetch` aceita apenas URLs `http` e `https` e exige aprovação na **Aprovação Padrão**.
+
+As pré-visualizações de links Open Graph do agente carregam documentos HTML com segurança no host: apenas URLs `http` / `https` sem credenciais embutidas são aceitas, destinos de DNS e redirecionamento são verificados para resolver em endereços públicos (evitando SSRF em redes privadas, exceto origens de loopback correspondentes), respostas não HTML são rejeitadas e redirecionamentos (máx. 5), tamanho do documento (512 KiB) e tempo limite (8 s) são limitados. Imagens de pré-visualização são renderizadas na interface com `referrerPolicy="no-referrer"`, e URLs de recursos são filtradas contra nomes de host privados ou locais.
 
 ## Privacidade
 

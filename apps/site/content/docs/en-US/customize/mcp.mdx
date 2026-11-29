@@ -5,7 +5,7 @@ description: User mcp.json plus workspace
   server name.
 ---
 
-MCP servers add tools, resources, and prompts from outside {{product.name|mdx}}.
+MCP servers add tools, resources, prompts, and interactive MCP Apps UI resources from outside {{product.name|mdx}}.
 
 | Scope     | Path                                                       |
 | --------- | ---------------------------------------------------------- |
@@ -16,7 +16,7 @@ When both files define the same server name, the **workspace** entry wins.
 
 Manage servers in **Settings → MCPs**, or with `spirit mcp` in the CLI (`list`, `show`, `init`, `enable`, `disable`, `inspect`, `tools`, `call-tool`, …). MCP servers bundled in an [extension](../develop/extensions.mdx) run when that extension is enabled. They do not appear in this settings list.
 
-MCP tools merge into the same tool list the agent already has. They still go through [approval](../agent/approvals.mdx) when they are high-risk.
+MCP tools merge into the same tool list the agent already has. They still go through [approval](../agent/approvals.mdx) when they are high-risk. {{product.name|mdx}} supports MCP tools, resources, prompts, and MCP Apps UI resources (`ui://`).
 
 ## File fields
 
@@ -51,14 +51,42 @@ The root object has only `servers`. Each server must include `transport`, with `
 | `headers`   | Optional. Request headers. Values may use `${env:NAME}`          |
 | `timeoutMs` | Optional. Timeout in milliseconds. `timeout_ms` is also accepted |
 
+Built-in remote HTTP MCP connectors (such as Exa, Linear, Notion, and Vercel) authenticate through OAuth using {{product.name|mdx}}'s Client ID Metadata Document (`client-metadata.json`), storing tokens in the OS keyring and injecting them at runtime. See [Integrations](./integrations.mdx).
+
 ### Extension secret references
 
 HTTP headers bundled by an extension may reference secrets declared in that extension's `manifest.secretSlots`. This syntax is not available in user or workspace `mcp.json` files.
 
-- `${extension-secret:SLOT}` inserts the complete secret value.
-- `${extension-secret:SLOT:FIELD}` parses the secret as a JSON object and inserts a top-level non-empty string field.
+- `${extension-secret:SLOT}` — required. Inserts the complete secret value.
+- `${extension-secret:SLOT:FIELD}` — required. Parses the secret as a JSON object and inserts a top-level non-empty string field.
+- `${extension-secret?:SLOT}` — optional. Inserts the complete secret value when present, or omits the entire header when the secret is absent.
+- `${extension-secret?:SLOT:FIELD}` — optional. Inserts the JSON field when present, or omits the entire header when the secret is absent (used by Exa so the server can still connect without an OAuth token).
 
-For example, an extension storing `{ "accessToken": "...", "login": "..." }` in its `oauthCredentials` slot can use `Bearer ${extension-secret:oauthCredentials:accessToken}` as its Authorization header. The host resolves the reference when refreshing MCP configuration, never writes the resolved value to `mcp.json`, and refreshes the tools catalog when extension secrets change. A missing or invalid secret skips only the affected server.
+For example, an extension storing `{ "accessToken": "...", "login": "..." }` in its `oauthCredentials` slot can use `Bearer ${extension-secret:oauthCredentials:accessToken}` (or `Bearer ${extension-secret?:oauthCredentials:accessToken}` when auth is optional) as its `Authorization` header. The host resolves references when refreshing MCP configuration, never writes resolved values to `mcp.json`, and refreshes the tools catalog when extension secrets change. A missing or invalid required secret skips only the affected server; a missing optional secret omits only that header.
+
+## MCP Apps
+
+MCP servers can expose interactive HTML interfaces as **MCP Apps** alongside regular tools.
+
+- **UI resources** — A server registers HTML documents under `ui://` resource URIs with MIME type `text/html; profile=mcp-app`, and links them from a tool's `_meta.ui.resourceUri` metadata (or returns a `ui://` URI on the tool result).
+- **Tool visibility** — Tools may declare `_meta.ui.visibility` with `"model"`, `"app"`, or both, letting a server keep helper tools callable only by the app UI (`app`-only) or expose them only to the model (`model`-only).
+
+### Display modes
+
+On Desktop and Remote Control, MCP Apps render in four layouts and stay alive across display-mode switches:
+
+- **Inline** — embedded directly inside the tool card in the conversation timeline.
+- **Picture-in-picture (PiP)** — a draggable, resizable floating window that stays visible as you switch sessions or panels.
+- **Fullscreen** — expands the app inside the workspace view.
+- **Workspace MCP App tab** — opens as a dedicated **MCP App** tab in the workspace panel.
+
+### Sandbox and security boundaries
+
+Every MCP App runs inside a cross-origin double-iframe sandbox (`sandbox="allow-scripts allow-forms"`) isolated from the host origin, cookies, and storage:
+
+- **Outer and per-resource CSP** — The outer sandbox proxy enforces universal invariants (`object-src 'none'`, `form-action 'none'`, `frame-ancestors`). Inside the app document, network and resource access defaults to `'none'` unless the resource explicitly declares `_meta.ui.csp` (`connectDomains`, `resourceDomains`, `frameDomains`, `baseUriDomains`), accepting only explicit `https://` or loopback `http://` origins without wildcards.
+- **Permissions** — Browser capabilities (`camera`, `microphone`, `geolocation`, `clipboardWrite`) are granted only when declared in `_meta.ui.permissions`.
+- **Resource limits** — HTML payloads are capped at **10 MB**, and each MCP server allows at most **4** concurrent in-flight app requests.
 
 ## Example
 

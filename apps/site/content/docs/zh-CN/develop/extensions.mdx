@@ -126,8 +126,9 @@ my-extension/
 | `tool-definitions`    | 须与 `tool-execution` 同时声明，才会把 `contributes.tools` 暴露给模型 |
 | `tool-execution`      | 须与 `tool-definitions` 同时声明，才会执行这些工具                    |
 | `system-prompt`       | 须与 `main` 同时具备，才会贡献 system 片段                            |
-| `desktop-ui`          | 必须与 `contributes.desktop` 成对出现                                 |
-| `cli-ui`              | 必须与 `contributes.cli` 成对出现                                     |
+| `desktop-ui`                   | 必须与 `contributes.desktop` 成对出现                               |
+| `desktop-composer-attachments` | 允许 Desktop 工作区标签页将代码片段或差异附加到当前活跃输入框       |
+| `cli-ui`                       | 必须与 `contributes.cli` 成对出现                                   |
 | `mcp`                 | 必须与 `contributes.mcp` 成对出现；加载包根 `mcp.json`                |
 | `hooks`               | 必须与 `contributes.hooks` 成对出现；加载包根 `hooks.json`            |
 | `skills`              | 必须与 `contributes.skills` 成对出现；加载 `skills/<name>/SKILL.md`   |
@@ -173,19 +174,30 @@ my-extension/
 
 需要 `desktop-ui`。
 
-| 参数             | 说明                                                                                                                         |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `css[].path`     | 必填。相对包根的 CSS 文件                                                                                                    |
-| `css[].media`    | 可选。CSS media query                                                                                                        |
-| `settingsPage`   | 可选。`true`、`{}` 或 `{ title }` — 在 Desktop 设置中增加入口                                                                |
-| `views[].id`     | 必填。kebab-case，同一扩展内唯一                                                                                             |
-| `views[].path`   | 必填。相对包根的预编译单文件 ESM（`.js` / `.mjs`）。宿主不编译 TSX。相对 import 会 404——protocol 只提供这一份文件            |
-| `views[].title`  | 可选。Dialog 标题                                                                                                            |
-| `views[].width`  | 可选。Dialog 宽度                                                                                                            |
-| `views[].height` | 可选。Dialog 高度上限。省略则随内容高度。内容更高时 iframe 内滚动。                                                          |
-| `views[].chrome` | 可选。Dialog 外壳：`default`（标题 + 关闭）、`close-only`（隐藏标题、保留关闭）或 `none`（两者都隐藏）。省略等同 `default`。 |
+| 参数                     | 说明                                                                                                                         |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `css[].path`             | 必填。相对包根的 CSS 文件                                                                                                    |
+| `css[].media`            | 可选。CSS media query                                                                                                        |
+| `settingsPage`           | 可选。`true`、`{}` 或 `{ title }` — 在 Desktop 设置中增加入口                                                                |
+| `views[].id`             | 必填。kebab-case，同一扩展内唯一                                                                                             |
+| `views[].path`           | 必填。相对包根的 HTML 页面（`.html`）                                                                                        |
+| `views[].title`          | 可选。Dialog 标题                                                                                                            |
+| `views[].width`          | 可选。Dialog 宽度                                                                                                            |
+| `views[].height`         | 可选。Dialog 高度上限。省略则随内容高度。内容更高时 iframe 内滚动。                                                          |
+| `views[].chrome`         | 可选。Dialog 外壳：`default`（标题 + 关闭）、`close-only`（隐藏标题、保留关闭）或 `none`（两者都隐藏）。省略等同 `default`。 |
+| `tabs[].id`              | 必填。kebab-case，同一扩展内唯一                                                                                             |
+| `tabs[].name`            | 必填。标签页显示名                                                                                                           |
+| `tabs[].path`            | 必填。相对包根的 HTML 页面（`.html`）                                                                                        |
+| `tabs[].icon`            | 必填。`{ type: "spirit", name }` 或 `{ type: "file", path, monochrome? }`                                                    |
+| `tabs[].defaultScope`    | 可选。`window-shared`、`workspace` 或 `session`                                                                              |
+| `tabs[].authorization`   | 可选。该标签页所需的 `contributes.authorizations` 中的授权 id                                                                |
+| `linkHandlers[].id`      | 必填。kebab-case，同一扩展内唯一                                                                                             |
+| `linkHandlers[].origins` | 必填。非空数组，包含精确的 `http:` 或 `https:` 源（例如 `["https://github.com"]`）                                           |
+| `linkHandlers[].tab`     | 必填。同一扩展中已声明的 `tabs[].id`，用于打开匹配链接                                                                       |
 
-View 与 Tab 都是自带 JavaScript、CSS 和依赖的 HTML 页面。宿主提供 `window.spirit.page`；View 通过 `window.spirit.view.close(result)` 关闭。等待 `ready()`，渲染后调用 `mounted()`，通过 `onContextChange()` 接收参数、语言和主题更新。宿主不再提供 React import map。
+View 与 Tab 都是自带 JavaScript、CSS 和依赖的 HTML 页面。宿主提供 `window.spirit.page`；View 通过 `window.spirit.view.close(result)` 关闭。等待 `ready()`，渲染后调用 `mounted()`，通过 `onContextChange()` 接收参数、语言和主题更新。宿主不再提供 React import map。同时请求了 `desktop-composer-attachments` 的标签页可以将差异或片段直接插入当前活跃线程的输入框。
+
+扩展自有的 Desktop 模态视图（`contributes.desktop.views`，通过 `host.ui.open` 或 `spirit/ui/open` 打开）与标准的 **MCP Apps** 相互独立：MCP Apps 是由任意 MCP 服务器提供的 `ui://` HTML 资源，无需声明扩展 UI 视图即可渲染在沙箱工具卡片、画中画窗口、全屏或工作区 **MCP App** 标签页中。见 [MCP Apps](../customize/mcp.mdx#mcp-apps)。
 
 ### `contributes.cli`
 
@@ -240,9 +252,11 @@ Token 角色：`default`、`primary`、`secondary`、`muted`、`accent`、`succe
 
 这些文件里的相对 `command` 与 `cwd` 相对扩展根解析。MCP stdio 省略 `cwd` 时默认扩展根。PATH 上的裸命令不变。
 
+捆绑的 HTTP MCP 请求头可以使用 `${extension-secret:SLOT}` 与 `${extension-secret:SLOT:FIELD}` 读取必填扩展密钥，或使用 `${extension-secret?:SLOT}` 与 `${extension-secret?:SLOT:FIELD}` 读取可选密钥（可选密钥未设置时，会干净地省略该请求头而不会跳过服务器）。见 [MCP 密钥引用](../customize/mcp.mdx#extension-secret-references)。
+
 扩展启用后，这些贡献会 overlay 进会话运行时，**不会**出现在 **设置 → MCP | 挂钩 | 技能 | Rules**。同名冲突：工作区优先于用户，用户优先于扩展。
 
-在 `tools/call` 期间，捆绑 MCP 可以在客户端声明了 `experimental["spirit/ui"]` 时发出 JSON-RPC 请求 `spirit/ui/open`（`{ viewId, params }`）。{{product.name|mdx}} 只打开同一扩展在 `contributes.desktop.views` 里声明的 View；用户/工作区 MCP 一律拒绝。Dialog 会挡住这次 `tools/call`，`close(result)` 的结果回到同一条请求。无窗口宿主返回 `{ "kind": "unavailable", "reason": "host-has-no-ui" }`，工具应自行降级。
+在 `tools/call` 期间，捆绑 MCP 可以在客户端声明了 `experimental["spirit/ui"]` 时发出 JSON-RPC 请求 `spirit/ui/open`（`{ viewId, params }`）。{{product.name|mdx}} 只打开同一扩展在 `contributes.desktop.views` 里声明的 View；用户/工作区 MCP 一律拒绝。Dialog 会挡住这次 `tools/call`，`close(result)` 的结果回到同一条请求。无窗口宿主返回 `{ "kind": "unavailable", "reason": "host-has-no-ui" }`，工具应自行降级。如果交互式工具界面由 MCP 服务器直接提供，而非扩展自有的 Desktop 模态视图，请使用标准 [MCP Apps](../customize/mcp.mdx#mcp-apps)（`ui://` 资源）。
 
 ### `settingsSchema`
 
@@ -382,7 +396,7 @@ export const automationTriggers = {
 | `host`            | 宿主 API。Desktop 实现 `showMessageBox` 与 `ui.open` sessions (`result` / `close(result)`) and `openExternal`。CLI 为 `{}` |
 | `log`             | `(message: string) => void`                                                                                                |
 | `settings`        | `get(key)`、`getAll()`、`set(key, value)`、`setAll(values)`                                                                |
-| `secrets`         | `get(key)`、`has(key)`、`set(key, value)`、`delete(key)` — 键必须在 `secretSlots` 中声明                                   |
+| `secrets`         | `get(key)`、`has(key)`、`set(key, value)`、`update(key, updater)`、`delete(key)` — 键必须在 `secretSlots` 中声明         |
 | `activationEvent` | 可选。`{ type, detail? }`                                                                                                  |
 
 ### 返回值

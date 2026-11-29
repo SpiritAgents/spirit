@@ -5,7 +5,7 @@ description: mcp.json de usuario más
   espacio de trabajo gana si el nombre del servidor coincide.
 ---
 
-Los servidores MCP añaden herramientas, recursos y prompts de fuera de {{product.name|mdx}}.
+Los servidores MCP añaden herramientas, recursos, prompts y recursos interactivos de interfaz de MCP Apps desde fuera de {{product.name|mdx}}.
 
 | Alcance            | Ruta                                                       |
 | ------------------ | ---------------------------------------------------------- |
@@ -16,7 +16,7 @@ Cuando ambos archivos definen el mismo nombre de servidor, la entrada del **espa
 
 Gestiona los servidores en **Configuración → MCPs**, o con `spirit mcp` en la CLI (`list`, `show`, `init`, `enable`, `disable`, `inspect`, `tools`, `call-tool`, …). Los servidores MCP empaquetados en una [extensión](../develop/extensions.mdx) se ejecutan cuando esa extensión está habilitada. No aparecen en esta lista de ajustes.
 
-Las herramientas MCP se fusionan en la misma lista de herramientas que ya tiene el agente. Aún pasan por [aprobaciones](../agent/approvals.mdx) cuando son de alto riesgo.
+Las herramientas MCP se fusionan en la misma lista de herramientas que ya tiene el agente. Aún pasan por [aprobaciones](../agent/approvals.mdx) cuando son de alto riesgo. {{product.name|mdx}} admite herramientas, recursos, prompts y recursos de interfaz de MCP Apps (`ui://`) de MCP.
 
 ## Campos del archivo
 
@@ -50,6 +50,43 @@ El objeto raíz solo tiene `servers`. Cada servidor debe incluir `transport`, co
 | `url`       | Requerido. URL del servidor                                                |
 | `headers`   | Opcional. Cabeceras de solicitud. Los valores pueden usar `${env:NAME}`    |
 | `timeoutMs` | Opcional. Tiempo de espera en milisegundos. `timeout_ms` también se acepta |
+
+Los conectores MCP HTTP remotos integrados (como Exa, Linear, Notion y Vercel) se autentican mediante OAuth usando el documento de metadatos de ID de cliente de {{product.name|mdx}} (`client-metadata.json`), almacenando los tokens en el llavero del sistema operativo e inyectándolos en tiempo de ejecución. Consulta [Integraciones](./integrations.mdx).
+
+### Referencias de secretos de extensiones
+
+Las cabeceras HTTP empaquetadas por una extensión pueden referenciar secretos declarados en `manifest.secretSlots` de esa extensión. Esta sintaxis no está disponible en los archivos `mcp.json` de usuario o de espacio de trabajo.
+
+- `${extension-secret:SLOT}` — obligatorio. Inserta el valor completo del secreto.
+- `${extension-secret:SLOT:FIELD}` — obligatorio. Analiza el secreto como un objeto JSON e inserta un campo de cadena de nivel superior no vacío.
+- `${extension-secret?:SLOT}` — opcional. Inserta el valor completo del secreto cuando existe, u omite la cabecera completa cuando el secreto está ausente.
+- `${extension-secret?:SLOT:FIELD}` — opcional. Inserta el campo JSON cuando existe, u omite la cabecera completa cuando el secreto está ausente (usado por Exa para que el servidor pueda conectarse igualmente sin un token OAuth).
+
+Por ejemplo, una extensión que almacena `{ "accessToken": "...", "login": "..." }` en su ranura `oauthCredentials` puede usar `Bearer ${extension-secret:oauthCredentials:accessToken}` (o `Bearer ${extension-secret?:oauthCredentials:accessToken}` cuando la autenticación es opcional) como su cabecera `Authorization`. El host resuelve las referencias al actualizar la configuración de MCP, nunca escribe los valores resueltos en `mcp.json` y actualiza el catálogo de herramientas cuando cambian los secretos de la extensión. Un secreto obligatorio faltante o inválido omite solo el servidor afectado; un secreto opcional faltante omite solo esa cabecera.
+
+## MCP Apps
+
+Los servidores MCP pueden exponer interfaces HTML interactivas como **MCP Apps** junto con las herramientas normales.
+
+- **Recursos de interfaz** — Un servidor registra documentos HTML bajo URI de recurso `ui://` con el tipo MIME `text/html; profile=mcp-app`, y los vincula desde los metadatos `_meta.ui.resourceUri` de una herramienta (o devuelve un URI `ui://` en el resultado de la herramienta).
+- **Visibilidad de herramientas** — Las herramientas pueden declarar `_meta.ui.visibility` con `"model"`, `"app"` o ambos, permitiendo que un servidor mantenga herramientas auxiliares invocables solo por la interfaz de la app (`app`-only) o las exponga solo al modelo (`model`-only).
+
+### Modos de visualización
+
+En Desktop y Control remoto, las MCP Apps se renderizan en cuatro disposiciones y se mantienen activas al cambiar de modo de visualización:
+
+- **En línea** — incrustada directamente dentro de la tarjeta de herramienta en la línea de tiempo de la conversación.
+- **Imagen en imagen (PiP)** — una ventana flotante arrastrable y redimensionable que permanece visible al cambiar de sesión o panel.
+- **Pantalla completa** — expande la app dentro de la vista del espacio de trabajo.
+- **Pestaña MCP App del espacio de trabajo** — se abre como una pestaña dedicada **MCP App** en el panel del espacio de trabajo.
+
+### Sandbox y límites de seguridad
+
+Cada MCP App se ejecuta dentro de un sandbox de doble iframe de origen cruzado (`sandbox="allow-scripts allow-forms"`) aislado del origen del host, las cookies y el almacenamiento:
+
+- **CSP externo y por recurso** — El proxy de sandbox externo aplica invariantes universales (`object-src 'none'`, `form-action 'none'`, `frame-ancestors`). Dentro del documento de la app, el acceso a red y recursos es `'none'` por defecto a menos que el recurso declare explícitamente `_meta.ui.csp` (`connectDomains`, `resourceDomains`, `frameDomains`, `baseUriDomains`), aceptando solo orígenes explícitos `https://` o `http://` en loopback sin comodines.
+- **Permisos** — Las capacidades del navegador (`camera`, `microphone`, `geolocation`, `clipboardWrite`) se conceden solo cuando se declaran en `_meta.ui.permissions`.
+- **Límites de recursos** — Las cargas HTML están limitadas a **10 MB**, y cada servidor MCP permite como máximo **4** solicitudes simultáneas en curso de la app.
 
 ## Ejemplo
 

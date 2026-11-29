@@ -3,13 +3,17 @@ title: Loop
 description: Keep the agent working until it calls finish_task.
 ---
 
-Loop is a session switch. When it is on, an ordinary assistant message does **not** end the turn. The agent is expected to keep using tools until the task is done, then call `finish_task`.
+Loop is a session switch. When it is on, an ordinary assistant message does **not** end the turn — the runtime prompts the agent to revisit the goal and keep using tools until the task is done, then call `finish_task`.
 
 ## Turn it on
 
 On Desktop, enable Loop in the composer (the `/loop` chip). In the CLI TUI, run `/loop`.
 
 `finish_task` is only exposed while Loop is on. If Loop is off and the model still calls it, {{product.name|mdx}} rejects the call as an unknown tool.
+
+## Compaction and rewind
+
+Long loops can trigger conversation compaction (automatically when hitting the context limit, or manually) and you can [rewind](./sessions.mdx#rewind) history if a run drifts. Whenever compaction drops messages or history is replaced on rewind, nested `AGENTS.md` reminder tracking resets so the continuing agent is reminded again if it revisits those subdirectories.
 
 ## When to use it
 

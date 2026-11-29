@@ -1,37 +1,52 @@
 ---
 title: Skills
-description: Skills do usuário, {{product.workspaceDataFolderName}} e
-  .agents, além de create-rule, create-skill, create-hook e create-extension
-  integrados.
+description: Skills do workspace, do usuário e de extensões, regras de
+  frontmatter e os recursos integrados create-rule, create-skill, create-hook e
+  create-extension.
 ---
 
-Uma Skill é uma pasta com um `SKILL.md`. O {{product.name|mdx}} descobre Skills de quatro lugares:
+Uma Skill é uma pasta com um `SKILL.md`. O {{product.name|mdx}} descobre Skills de cinco fontes, em ordem de precedência (maior prioridade primeiro):
 
-| Escopo               | Caminho                                      |
-| -------------------- | -------------------------------------------- | ------------------------------------------------------------------------ |
-| Usuário              | `{spiritDataDir}/skills/{name}/SKILL.md`     |
-| Agentes do usuário | `~/.agents/skills/{name}/SKILL.md` |
-| {{product.name|mdx}} do Workspace                           | `{workspace}/{{product.workspaceDataFolderName}}/skills/{name}/SKILL.md` |
-| Agentes do Workspace | `{workspace}/.agents/skills/{name}/SKILL.md` |
+| Prioridade | Escopo                            | Fonte                                                                    |
+| ---------- | --------------------------------- | ------------------------------------------------------------------------ |
+| 1          | {{product.name|mdx}} do Workspace | `{workspace}/{{product.workspaceDataFolderName}}/skills/{name}/SKILL.md` |
+| 2          | Agentes do Workspace              | `{workspace}/.agents/skills/{name}/SKILL.md`                             |
+| 3          | Usuário                           | `{spiritDataDir}/skills/{name}/SKILL.md`                                 |
+| 4          | Agentes do usuário                | `~/.agents/skills/{name}/SKILL.md`                                       |
+| 5          | Extensão                          | Empacotada em uma [extensão](../develop/extensions.mdx) ativada          |
 
-Quando você menciona uma Skill em um turno, o {{product.name|mdx}} pode anexar seu texto completo à mensagem do usuário. Ele não despeja todas as Skills no prompt do sistema.
+Quando duas fontes definem uma Skill com o mesmo `name`, a fonte de maior prioridade vence e a entrada de menor prioridade é sombreada — Skills do workspace sombreiam Skills do usuário, e ambas sombreiam Skills contribuídas por extensões.
+
+## Ativação
+
+Por padrão, o {{product.name|mdx}} expõe apenas os metadados das Skills ativadas (`name`, `description`, `scope` e `path`) no catálogo do prompt do sistema, em vez de despejar o texto completo de todas as Skills no prompt do sistema.
+
+Você pode usar uma Skill de três maneiras:
+
+- **Comando de barra (`/<skill-name>`)** — invoque uma Skill ativada diretamente pelo comando de barra de nível superior no Desktop ou na TUI do CLI (por exemplo, `/create-rule`), desde que o nome não colida com um comando de barra reservado. (Na TUI do CLI, `/skill` abre o painel de alternância de Skills.)
+- **Ativação pela interface** — selecione uma Skill no menu de barra do composer do Desktop ou acione um chip de Skill a partir das ações de configurações.
+- **Mencionar uma Skill em um turno** — referencie uma Skill no seu prompt; se uma Skill catalogada parecer relevante, o agente pode ler seu `SKILL.md` sob demanda ou pedir que você a ative explicitamente com `/<skill-name>`.
+
+Quando uma Skill é ativada explicitamente via comando de barra ou ativação na UI/CLI, seu conteúdo completo é injetado nesse turno nos metadados `<active_skill>` da mensagem do usuário, em vez de ser adicionado ao prompt do sistema.
 
 ## Frontmatter
 
-`SKILL.md` deve começar com Frontmatter. Um arquivo sem `name` ou `description` não é descoberto.
+`SKILL.md` deve começar com frontmatter YAML delimitado por linhas `---`. Um arquivo sem frontmatter, `name` ou `description` é ignorado durante a descoberta.
 
-| Campo         | Descrição                                                                                                                        |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `name`        | Obrigatório. Nome da Skill; deve corresponder ao nome da pasta. 1–64 caracteres, apenas letras minúsculas, dígitos e hífens |
-| `description` | Obrigatório. Descrição curta                                                                                                     |
+| Campo         | Descrição                                                                                                                                                       |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`        | Obrigatório. 1–64 caracteres usando letras minúsculas, dígitos e hífens simples (sem hífens no início, no fim ou consecutivos `--`); deve corresponder ao nome da pasta |
+| `description` | Obrigatório. Descrição curta não vazia exposta no catálogo de Skills                                                                                            |
+
+Para Skills do workspace e do usuário, um `name` fora do padrão ou uma divergência no nome da pasta registra um aviso e ainda carrega a Skill, desde que tanto `name` quanto `description` não sejam vazios. Skills empacotadas em extensões exigem estritamente tanto o formato de `name` quanto a correspondência exata com o nome da pasta.
 
 ## Skills Integradas
 
-Estas vêm com o {{product.name|mdx}} (não são arquivos no seu diretório de dados):
+Estas vêm com o {{product.name|mdx}} e são inicializadas em `{spiritDataDir}/skills/` a menos que você as remova:
 
-- `create-rule` — criar um rascunho de [regra](./rules.mdx)
+- `create-rule` — criar um rascunho de [Regra](./rules.mdx)
 - `create-skill` — criar um rascunho de [Skill](./skills.mdx)
 - `create-hook` — criar um rascunho de [Hook](./hooks.mdx)
 - `create-extension` — criar um rascunho de [extensão](../develop/extensions.mdx)
 
-Gerencie Skills em **Configurações → Skills**. Os chips de git commit / push / merge são da interface do host, não Skills incluídas. Veja [Desktop](../desktop.mdx). Skills empacotadas em uma [extensão](../develop/extensions.mdx) ficam disponíveis quando essa extensão está ativada. Elas não aparecem nesta lista de configurações.
+Gerencie as Skills descobertas do workspace e do usuário em **Configurações → Skills** (ou `/skill` na TUI do CLI); substituições de ativação/desativação são armazenadas em `{spiritDataDir}/skills-state.json`. Os chips de git commit / push / merge são da interface do host, não Skills incluídas. Veja [Desktop](../desktop.mdx). Skills contribuídas por extensões ficam disponíveis sempre que sua extensão está ativada e não aparecem na lista **Configurações → Skills**.

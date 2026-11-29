@@ -1,6 +1,6 @@
 ---
 title: Desktop
-description: 设置地图、Files / Git / Browser、扩展、自动化，以及本机 Web Host 配对。
+description: 设置地图、工作区面板、分栏与侧边对话、链接预览、扩展、自动化与远程控制。
 ---
 
 Desktop 是图形宿主。它与 [CLI](./cli.mdx) 共用本机守护进程。安装见 [安装 Desktop](./install/desktop.mdx)。
@@ -9,50 +9,52 @@ Desktop 是图形宿主。它与 [CLI](./cli.mdx) 共用本机守护进程。安
 
 ### 基础
 
-| 标签 | 内容                                    |
-| ---- | --------------------------------------- |
-| 通用 | 通知、托盘 / 菜单栏图标                 |
-| 外观 | 主题、字体、界面语言、云母 / 模糊、指针 |
+| 标签 | 内容                                                                     |
+| ---- | ------------------------------------------------------------------------ |
+| 通用 | 界面语言、系统通知、托盘 / 菜单栏图标                                    |
+| 外观 | 主题、半透明（macOS / Windows）、使用指针光标、减弱动态效果、字体（macOS 字体平滑） |
 
 ### 能力
 
-| 标签   | 内容                                        |
-| ------ | ------------------------------------------- |
-| 模型   | 提供商连接、模型列表、Key                   |
-| 智能体 | LSP、Commit / PR 署名                       |
-| Tab    | 编辑器 Tab 补全                             |
-| 技能 | 发现和生成 [技能](./customize/skills.mdx) |
-| 规则   | [Rules](./customize/rules.mdx) 槽位         |
-| MCP    | [MCP](./customize/mcp.mdx) 服务器           |
-| 挂钩  | [挂钩](./customize/hooks.mdx)              |
-| 梦境   | [梦境](./customize/dreams.mdx)（Beta）      |
+| 标签   | 内容                                                                 |
+| ------ | -------------------------------------------------------------------- |
+| 模型   | 提供商连接（API Key 与 ChatGPT OAuth）、模型目录、当前 / 次要 / 生图 / 生视频槽位 |
+| 智能体 | 提供商工具、联网抓取、LSP 语言服务器、提交 / PR 署名                  |
+| Tab    | 编辑器 Tab 补全                                                      |
+| 技能   | 发现和生成 [技能](./customize/skills.mdx)                            |
+| 规则   | [Rules](./customize/rules.mdx) 槽位                                  |
+| MCP    | [MCP](./customize/mcp.mdx) 服务器                                    |
+| 挂钩   | [挂钩](./customize/hooks.mdx)                                        |
+| 梦境   | [梦境](./customize/dreams.mdx)（Beta）                               |
 
 ### 连接
 
-| 标签 | 内容                                                |
-| ---- | --------------------------------------------------- |
-| 网络 | LLM HTTP 版本、**Web 远程控制**                     |
-| 集成 | [GitHub Device Login](./customize/integrations.mdx) |
-| 扩展 | 已装扩展、ZIP 导入                                  |
+| 标签     | 内容                                                                                    |
+| -------- | --------------------------------------------------------------------------------------- |
+| 远程控制 | 启用 HTTP 宿主、监听地址 / 端口、配对与撤销设备（见[远程控制](./customize/remote-control.mdx)） |
 
-Developer 标签只在 Vite 开发构建里出现。
+**扩展**是侧栏顶层页面，而非设置标签页。声明了设置项的已安装扩展会出现在设置侧栏底部的 **扩展设置** 下。
+
+**开发者**标签只在 Vite 开发构建里出现。
 
 ## 工作区面板
 
-| 标签    | 作用                                     |
-| ------- | ---------------------------------------- |
-| Files   | 文件树、Monaco、Markdown 预览、`plans/`  |
-| Git     | 变更、历史、commit / push / merge chip   |
-| Browser | 嵌入浏览器 + 元素选取（**仅 Electron**） |
-| Shell   | 嵌入 PTY（**仅 Electron**）              |
+| 标签   | 作用                                                |
+| ------ | --------------------------------------------------- |
+| 文件   | 文件树、Monaco 编辑器、Markdown 预览、`plans/`      |
+| Git    | 变更、历史、commit / push / merge chip              |
+| 终端   | 嵌入 PTY（Desktop 与远程控制 Web 客户端）           |
+| 浏览器 | 嵌入浏览器 + 元素选取（**仅 Electron**）            |
 
-### Shell
+需要时，动态工作区标签页会与内置标签页并列打开：**MCP App** 标签页（当 MCP 工具打开交互式 UI 时）以及**扩展贡献的标签页**（例如内置 GitHub 扩展提供的 **拉取请求** 标签页）。
 
-Desktop（仅 Electron）有 **Shell** 标签和嵌入式 PTY。那是给你用的。Agent 仍然走 [`shell`](./agent/tools.mdx) 和审批，不会往你的 PTY 里打字。
+### 终端
+
+Desktop 与远程控制 Web 客户端均提供带嵌入式 PTY 的 **终端** 标签页。那是给你用的。Agent 仍然走 [`shell`](./agent/tools.mdx) 和审批，不会往你的 PTY 里打字。
 
 CLI 没有嵌入式 PTY 面板。命令仍通过共用守护进程上的同一个 `shell` 工具执行。
 
-需要指定 Desktop PTY 的 shell 时，用 `SPIRIT_TERMINAL_SHELL`。
+需要指定 PTY 的 shell 时，用 `SPIRIT_TERMINAL_SHELL`。
 
 ### Git
 
@@ -77,26 +79,30 @@ Chip 会注入固定提示。随后 Agent 用[工作区和 `shell` 工具](./age
 
 ### Tab
 
-Tab 是 Monaco 内联补全，按一次 Tab 接受幽灵文字。到 **设置 → Tab** 打开代码补全（`codeCompletionEnabled`），并在 **设置 → 模型** 指定次要语言模型。这个槽位也给其他次要后台任务用。
+Tab 是 Monaco 内联补全，按一次 Tab 接受幽灵文字。到 **设置 → Tab** 打开 **编辑器 Tab 补全**（`codeCompletionEnabled`），并在 **设置 → 模型** 指定次要语言模型。这个槽位也给其他次要后台任务用。
 
 没有建议时，检查次要语言模型是否已连接，以及开关是否打开。这不是 Agent 对话。
 
+## 分栏与侧边对话
+
+在对话面板菜单中选择 **向右拆分**（`⌘\` / `Ctrl+\`）或 **向下拆分**（`⌘⇧\` / `Ctrl+Shift+\`），或将侧栏中的线程拖入分栏放置区，即可并排打开多个对话面板。
+
+在面板菜单中选择 **侧边对话**——或对消息使用 **添加到侧边对话**——即可打开临时的并行跟进对话，而不打断主线程。
+
+## 富链接预览
+
+Agent 回复中的链接会显示站点图标与 Open Graph 悬停卡片（标题、简介、预览图与主机名）。预览图和站点图标均以 `no-referrer` 加载，且默认限制私有网络资源 URL。
+
 ## 扩展与自动化
 
-侧栏的扩展页列出已安装扩展，并可从 ZIP 归档导入。自动化有独立视图——[仅 Desktop](./customize/automations.mdx)。
+侧栏的 **扩展** 页列出内置、个人以及已添加的远程市场，并支持从 ZIP 归档导入——见[扩展](./customize/extensions.mdx)。**自动化**有独立的侧栏视图——[仅 Desktop](./customize/automations.mdx)。
 
-## Web Host 配对
+## 远程控制
 
-Desktop 可以在本机给 Web 客户端提供服务。
+Desktop 可通过 HTTP 提供 Workbench 界面，让另一台设备上的浏览器连接到同一套本地共用守护进程（而非运行第二个 Agent）。
 
-- 默认监听：`127.0.0.1:7788`
-- 设置 → **网络** → Web 远程控制
-- 首次访问要输入该设置页上的 **6 位配对码**
-- 失败 5 次会锁定，直到你重启 Web Host
-- Token 存在浏览器的 `spirit-web-host-token`
+- 在 **设置 → 远程控制** 中启用（默认 `127.0.0.1:7788`）
+- 点击 **配对** 生成一次性二维码和配对链接，随后在宿主上显式批准接入设备
+- 已配对的 Web 客户端支持线程、审批、**文件**、**终端**、**Git** 与 **MCP Apps**；**浏览器**仍仅限 Electron
 
-Agent 仍在共用守护进程里跑。Web 客户端拿到的是已鉴权快照，不是第二套 Agent。
-
-**把 `0.0.0.0` 绑出去做远程局域网访问，不是已开放的产品路径。** 守护进程和 Web Host 默认留在 loopback。网络设置里的局域网 IPv4 是给你控制的那台机器，不是公网服务器。
-
-开发覆盖：`SPIRIT_DESKTOP_WEB_HOST=1`、`SPIRIT_WEB_HOST`、`SPIRIT_WEB_PORT`。
+关于配对细节、设备撤销、网络范围以及 `spirit remote` CLI 命令，见[远程控制](./customize/remote-control.mdx)。

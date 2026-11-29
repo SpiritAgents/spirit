@@ -1,6 +1,6 @@
 ---
 title: Solución de problemas
-description: Configuración antigua, bloques sin interfaz, bloqueos de emparejamiento, claves faltantes y confusiones de ruta de instalación.
+description: Configuración antigua, bloques sin interfaz, vinculación de Control remoto, claves faltantes y confusiones de ruta de instalación.
 ---
 
 ## config.json es rechazado
@@ -21,13 +21,18 @@ Instalaste los binarios en `SPIRIT_HOME` (`~/.spirit`). Las sesiones y `config.j
 
 Abre la [página del proveedor](./providers.mdx) para esa casa. Verifica el sitio, el plan del endpoint, el recurso de Azure, la cuenta de Cloudflare, la región / IAM de Bedrock, o el proyecto / ubicación de Vertex. TokenHub permanece en Chat Completions. Bedrock Bearer no puede listar modelos.
 
-## Clave no está en el llavero
+## Clave no está en el llavero u OAuth expiró
 
-Vuelve a conectar en **Configuración → Modelos** o `spirit model add`. El asistente escribe el llavero **antes** de `config.json`. No pegues claves en el repositorio.
+Vuelve a conectar en **Configuración → Modelos**, ejecuta `/model add` en la TUI o ejecuta `spirit model add <name> --provider <id> --key <key>` desde la shell. El asistente escribe el llavero **antes** de `config.json`. No pegues claves en el repositorio.
 
-## El emparejamiento de Web Host falló
+Si una sesión OAuth de **ChatGPT** expira o devuelve un error de autorización, vuelve a conectar ChatGPT en **Configuración → Modelos** para renovar el token.
 
-Código incorrecto → inténtalo de nuevo. Cinco fallos bloquean el emparejamiento (`PAIRING_LOCKED`) hasta que reinicies Web Host en **Configuración → Redes**. El host debe soportar el emparejamiento; una vista previa web genérica puede mostrar que no lo soporta.
+## La vinculación de Control remoto falló
+
+- Confirma que **Control remoto** esté habilitado en **Configuración → Control remoto** (o `spirit remote enable`) y que el Workbench Host esté en ejecución.
+- Deshabilitar Control remoto o cambiar el host o puerto de escucha borra cualquier vinculación pendiente; inicia una nueva vinculación después de actualizar los ajustes.
+- Cada dispositivo nuevo requiere aprobación explícita en el host (**Permitir** en Desktop o `y` en `spirit remote pair`). Denegar una solicitud rota la URL de vinculación y el código QR, así que abre o escanea el nuevo enlace.
+- Si un navegador previamente emparejado pierde el acceso, revoca la entrada obsoleta del dispositivo si aún aparece en la lista y vuelve a vincularlo. Consulta [Control remoto](./customize/remote-control.mdx).
 
 ## LSP no encontrado
 

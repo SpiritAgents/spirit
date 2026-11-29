@@ -1,19 +1,33 @@
 ---
 title: Automatisations
-description: Déclencheurs temporels plus événements GitHub après avoir connecté les intégrations.
+description: Tâches planifiées (horaires, quotidiennes, hebdomadaires) et déclencheurs d'événements fournis par des extensions tels que l'activité GitHub.
 ---
 
 <Callout type="info">Desktop uniquement.</Callout>
 
-Les automatisations exécutent une tâche d'agent sans que vous soyez dans le compositeur.
+Les automatisations exécutent automatiquement une tâche d'agent dans un espace de travail sans que vous soyez dans le compositeur.
 
 ## Déclencheurs
 
-- **Temps** — horaire, quotidien ou hebdomadaire
-- **GitHub** — `pull_request_created` ou `issue_created` sur un dépôt que vous nommez (`owner` + `repo`)
+Les automatisations prennent en charge deux catégories de déclencheurs :
 
-Les déclencheurs GitHub nécessitent que les [Intégrations](./integrations.mdx) soient connectées d'abord. Si GitHub n'est pas connecté, le menu de déclencheur n'offrira pas ces événements.
+- **Planifications temporelles** (`time`) — `hourly`, `daily` (heure et minute) ou `weekly` (jour de la semaine, heure et minute) en heure locale. Les expressions cron arbitraires ne sont pas prises en charge. Les créneaux échus manqués sont rattrapés après une mise en veille ou un saut d'horloge.
+- **Déclencheurs d'événements fournis par des extensions** (`extension:<source>/<extension>/<trigger>`) — fournis par des extensions activées qui déclarent `automationTriggers`. Par exemple, l'extension intégrée **GitHub** (`extension:built-in/github/activity`) fournit les déclencheurs `pull_request_created` et `issue_created` pour un couple `owner`/`repo` choisi.
 
-Les données se trouvent sous `{spiritDataDir}/automations/`. Ouvrez la vue Automatisations sur Desktop pour voir l'historique et les paramètres.
+Pour utiliser un déclencheur d'extension, installez et autorisez d'abord l'extension correspondante (pour GitHub, voir [Intégrations](./integrations.mdx) et [Extensions](./extensions.mdx)). Si cette extension est désactivée, désinstallée ou non autorisée, ses événements ne sont pas proposés dans le menu des déclencheurs, et l'interrogation enregistre une erreur de déclencheur sur les automatisations existantes sans les désactiver.
 
-Le CLI ne peut pas créer ou exécuter cette interface. Utilisez [Desktop](../desktop.mdx).
+## Configuration et stockage
+
+Chaque automatisation est enregistrée dans son propre fichier JSON versionné (`version: 1`) sous `{spiritDataDir}/automations/{id}.json`, qui stocke à la fois la définition de l'automatisation et son historique d'exécutions.
+
+Les champs de définition persistés comprennent :
+
+- **Tâche et portée** — `title`, `overview` (instructions de l'exécution) et `workspaceRoot`
+- **Modèle et approbations** — `modelRef`, `reasoningEffort` ou `effort` optionnel, et `approvalLevel` (`default`, `auto-approval` ou `bypass-approval`)
+- **Déclencheur et statut** — `trigger` (planification temporelle ou déclencheur d'extension `kind`, `config`, `label` et point de contrôle du fournisseur `state`), `enabled`, `lastFiredAtUnixMs` et `triggerError` (dernière erreur d'interrogation du fournisseur)
+
+Chaque entrée de `runs` enregistre `id`, `sessionPath`, `status` (`running`, `blocked`, `completed` ou `failed`), les horodatages, un `triggerEventId` optionnel (pour dédupliquer les événements du fournisseur) et tout `error`. Les exécutions encore marquées `running` lorsque l'application se ferme sont marquées `failed` au démarrage suivant.
+
+## Portée Desktop et CLI
+
+La vue **Automatisations** sur [Desktop](../desktop.mdx) fournit l'interface de gestion permettant de créer, modifier, activer et inspecter l'historique d'exécutions. L'hôte Workbench Desktop exécute le planificateur en arrière-plan — vérifiant les planifications temporelles et interrogeant les fournisseurs de déclencheurs d'extensions à intervalle d'une minute — et lance les sessions d'automatisation. La CLI ne fournit pas d'interface Automatisations et n'exécute pas le planificateur en arrière-plan.

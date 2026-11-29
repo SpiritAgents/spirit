@@ -7,15 +7,46 @@ description: 依工作區和 Git 分支保存的短記憶。智慧體用 dream_l
   夢境仍在試驗。不要當成永久專案百科——那屬於 [Rules](./rules.mdx) 或倉庫本身。
 </Callout>
 
-夢境是按**目前工作區 + Git 分支**記下的短記憶：最近在做什麼、為什麼重要、還有哪些未決事項。記錄在 `{spiritDataDir}/dreams/`，**五天**後過期。
+夢境是按**目前工作區 + Git 分支**記下的短記憶：最近在做什麼、為什麼重要、還有哪些未決事項。
 
-對話裡的智慧體會在 system 裡看到一份摘要目錄（id、標題、summary、tags）。完整細節不預置，按需用工具拉。
+## 儲存位置
+
+- **夢境檔案** — 位於 `{spiritDataDir}/dreams/{scopeKey}.json` 的第 2 版（`version: 2`）JSON 檔案，其中 `{scopeKey}` 是工作區根目錄與 Git 分支的 32 字元 SHA-256 雜湊前綴。
+- **收集器記錄** — 每次執行的 JSON 記錄檔會寫入 `{spiritDataDir}/dream-logs/`。
+
+## 記錄生命週期與過期
+
+每條夢境記錄儲存 `id`、`scope`（`workspaceRoot` 與 `gitBranch`）、`title`、`summary`、選填的 `details` 與 `tags`（最多 6 個不重複標籤）、`status`、時間戳記（`createdAtUnixMs`、`updatedAtUnixMs`、`expiresAtUnixMs`）與 `sourceSessions`（貢獻此記錄的工作階段）。
+
+記錄會經過三種狀態：
+
+- `active` — 作用中的夢境，會包含在 `dream_list` 與系統訊息目錄中。
+- `superseded` — 已被較新上下文取代的保留項目。
+- `deleted` — 由 `dream_delete` 寫入的軟刪除狀態（將刪除原因附加至 `details` 而非立即永久移除；除非要求 `include_deleted`，否則會從 `dream_list` 隱藏）。更新已刪除的夢境會將其還原為 `active`。
+
+記錄會在 **5 天**後過期。更新（或軟刪除）記錄會從該次更新起再延長 `expiresAtUnixMs` 5 天。清理程序會移除已過期的記錄，以及超過 5 天的過期工作階段進度條目。
+
+## 工作階段進度與冷卻
+
+每個範圍檔案也會儲存一份 `sessionProgress` 清單，記錄每個已處理工作階段的 `path`、`lastProcessedSavedAtUnixMs`、`lastProcessedMessageCount`、`lastProcessedPrefixHash`、`lastRunAtUnixMs` 與 `cooldownUntilUnixMs`。
+
+背景收集會略過自 `lastProcessedSavedAtUnixMs` 以來未變更的工作階段，或仍處於個別工作階段冷卻視窗內（收集執行後 2 分鐘）的工作階段。當工作階段增長但先前的前綴雜湊未改變時，收集器會以**增量**模式執行（僅傳送簡短的近期錨點加上新訊息）；若歷史記錄遭到倒帶或修改，則退回為完整的上下文重建。
+
+## 智慧體與收集器工具
+
+對話裡的智慧體會在系統訊息中收到一份摘要目錄（id、標題、摘要、標籤），並可按需使用兩個唯讀工具拉取完整記錄：
 
 | 工具         | 作用                       |
 | ------------ | -------------------------- |
 | `dream_list` | 列出目前範圍內未過期的摘要 |
 | `dream_read` | 按 id 讀一條完整記錄       |
 
-`dream_record`、`dream_update`、`dream_delete` 給背景收集器用，不進對話智慧體。收集器掃會話，決定新建、更新還是刪掉過時條目；優先改已有條目，不複製一份。
+背景收集器會檢視工作階段，並透過另外三個變更工具維護夢境（不會暴露給對話智慧體）：
 
-在 Desktop 的 **設定 → 夢境** 開關收集。背景收集用次要語言模型，與 **設定 → Tab** 同一槽位。CLI 和 ACP 目前不接夢境。
+| 工具           | 作用                                                                                       |
+| -------------- | ------------------------------------------------------------------------------------------ |
+| `dream_record` | 在沒有既有夢境涵蓋時建立新夢境（`title`、`summary`、選填 `details`、`tags`）               |
+| `dream_update` | 依 `id` 更新既有夢境（延長其 5 天過期時間）；優先於建立重複項目                            |
+| `dream_delete` | 當夢境過時、具誤導性或已被取代時，依 `id` 並附上必填的 `reason` 進行軟刪除                 |
+
+在 Desktop 的**設定 → 夢境**開關收集。背景收集用次要語言模型，與**設定 → Tab** 同一槽位。CLI 和 ACP 目前不接夢境。

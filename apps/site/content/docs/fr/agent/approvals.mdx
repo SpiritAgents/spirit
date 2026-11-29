@@ -69,6 +69,12 @@ Quand aucune règle ne correspond, un repli d'emplacement intégré s'applique :
 
 Les entrées invalides (motifs vides, actions inconnues, blocs non objets) sont ignorées avec des avertissements de lint.
 
+## Aperçus de fichiers et retour en arrière
+
+Lorsqu'un outil de fichier s'arrête pour approbation, {{product.name|mdx}} joint un aperçu structuré au moment de l'autorisation — un aperçu de diff pour `create_file`, `create_plan`, `edit_file`, `delete_file` et `apply_patch`, ou un aperçu de contenu pour les appels `read_file` et `ls` hors espace de travail (jusqu'à 2 Mio ; les cibles binaires ou trop volumineuses reviennent à l'invite simple).
+
+Une fois qu'une écriture de fichier est approuvée et exécutée, l'hôte enregistre des instantanés avant et après modification afin que le [retour en arrière](./sessions.mdx#retour-en-arrière) puisse annuler proprement les modifications de fichiers de l'agent et ignorer tout fichier que vous avez modifié ensuite au lieu d'écraser votre travail.
+
 ## Mémoriser les approbations
 
 La demande d'approbation offre trois choix :

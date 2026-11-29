@@ -3,13 +3,17 @@ title: Loop
 description: Mantenha o agente trabalhando até que ele chame finish_task.
 ---
 
-Loop é uma troca de sessão. Quando está ativado, uma mensagem comum de assistente **não** termina o turno. Espera-se que o agente continue usando ferramentas até que a tarefa seja concluída e então chame `finish_task`.
+Loop é uma troca de sessão. Quando está ativado, uma mensagem comum de assistente **não** termina o turno — o runtime instrui o agente a revisitar o objetivo e continuar usando ferramentas até que a tarefa seja concluída e então chame `finish_task`.
 
 ## Ative-o
 
 No Desktop, ative o Loop no composer (o chip `/loop`). No TUI do CLI, execute `/loop`.
 
 `finish_task` só é exposto enquanto o Loop estiver ativado. Se o Loop estiver desativado e o modelo ainda chamá-lo, o {{product.name|mdx}} rejeita a chamada como uma ferramenta desconhecida.
+
+## Compactação e rebobinar
+
+Loops longos podem acionar a compactação da conversa (automaticamente ao atingir o limite de contexto ou manualmente) e você pode [rebobinar](./sessions.mdx#rewind) o histórico se uma execução sair do rumo. Sempre que a compactação descarta mensagens ou o histórico é substituído ao rebobinar, o rastreamento de lembretes de `AGENTS.md` aninhados é redefinido para que o agente em continuação seja lembrado novamente se revisitar esses subdiretórios.
 
 ## Quando usar
 

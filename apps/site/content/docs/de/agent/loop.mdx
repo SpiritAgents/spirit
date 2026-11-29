@@ -3,13 +3,17 @@ title: Loop
 description: Lassen Sie den Agenten weiterarbeiten, bis er finish_task aufruft.
 ---
 
-Loop ist ein Sitzungswechsel. Wenn er aktiviert ist, beendet eine normale Assistentennachricht **nicht** die Runde. Der Agent soll weiterhin Werkzeuge verwenden, bis die Aufgabe erledigt ist, und dann `finish_task` aufrufen.
+Loop ist ein Sitzungsschalter. Wenn er aktiviert ist, beendet eine normale Assistentennachricht **nicht** die Runde – die Runtime fordert den Agenten auf, das Ziel erneut zu prüfen und weiterhin Werkzeuge zu verwenden, bis die Aufgabe erledigt ist, und dann `finish_task` aufzurufen.
 
 ## Aktivieren
 
 Auf Desktop aktivieren Sie Loop im Composer (der `/loop`-Chip). In der CLI-TUI führen Sie `/loop` aus.
 
 `finish_task` ist nur verfügbar, während Loop aktiviert ist. Wenn Loop deaktiviert ist und das Modell es trotzdem aufruft, lehnt {{product.name|mdx}} den Aufruf als unbekanntes Werkzeug ab.
+
+## Kompaktierung und Zurückspulen
+
+Lange Loops können eine Gesprächskompaktierung auslösen (automatisch beim Erreichen des Kontextlimits oder manuell), und Sie können den Verlauf [zurückspulen](./sessions.mdx#rewind), wenn ein Durchlauf abdriftet. Wann immer eine Kompaktierung Nachrichten verwirft oder der Verlauf beim Zurückspulen ersetzt wird, wird die Nachverfolgung für verschachtelte `AGENTS.md`-Erinnerungen zurückgesetzt, sodass der fortfahrende Agent erneut erinnert wird, wenn er diese Unterverzeichnisse wieder besucht.
 
 ## Wann verwenden
 

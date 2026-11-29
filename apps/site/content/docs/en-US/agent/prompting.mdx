@@ -16,7 +16,9 @@ Do not change the login form. Add a focused test next to the existing session te
 
 ## Attach context
 
-On Desktop, attach open files, selections, or a Browser element when the task is about that exact spot. The agent still has to read the file to see the current contents — attachments are pointers, not a substitute for [tools](./tools.mdx).
+Type `@` in the composer to reference workspace files or navigate directories in the suggestion list. Text files are attached to the turn (truncated when larger than the context injection limit), and supported images, video, audio, and documents attach as media. Invalid, missing, unreadable, binary, or unsupported references (including relative paths outside the workspace) are ignored safely on send rather than failing the turn.
+
+On Desktop, you can also attach open files, selections, or a Browser element when the task is about that exact spot. For large or changing files, the agent can still use [tools](./tools.mdx) to read the current workspace contents.
 
 ## Pick a mode first
 
@@ -31,4 +33,4 @@ See [Modes](./modes.mdx).
 
 On **default** approval the agent stops before editing or running a command. Read the diff, then approve or reject. Do not turn on bypass until you trust the loop. See [Approvals](./approvals.mdx).
 
-Editor inline completion (Tab) is not part of this conversation. Configure it under Settings → Tab.
+Editor inline completion (Tab) is not part of this conversation. Configure it under **Settings → Tab**.

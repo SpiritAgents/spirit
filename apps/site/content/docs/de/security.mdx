@@ -1,27 +1,65 @@
 ---
 title: Sicherheit
-description: Schlüsselbund, Genehmigungen und der Loopback-Daemon. Keine Telemetrie.
+description: Schlüsselbund, Genehmigungen, Workspace-Vertrauen, Remote-Steuerung,
+  isolierte MCP Apps und Datenschutz. Keine Telemetrie.
 ---
 
-## Schlüsselbund
+## Schlüsselbund und Zugangsdaten
 
-API-Schlüssel, Bedrock / Vertex-Geheimnisse, Erweiterungsgeheimnisse und das GitHub-Integrations-Token werden im Betriebssystem-Schlüsselbund gespeichert. Der Dienstname ist `{{product.name}}`.
+Der Betriebssystem-Schlüsselbund ist der Standardspeicher für Anbieter-API-Schlüssel, Bedrock-/Vertex-Zugangsdaten, **ChatGPT-OAuth**-Bundles und Erweiterungsgeheimnisse (einschließlich OAuth-Tokens für integrierte Konnektoren wie GitHub, Exa, Linear, Notion und Vercel). Der Dienstname ist `{{product.name}}`.
 
-Anbieterschlüssel, die der Verbindungsassistent schreibt, verwenden das Kontoschema `provider::{id}` – eines pro Anbietereintrag in `config.json` – oder `provider::{id}::{slot}` für zusammengesetzte Zugangsdaten-Slots wie Bedrock IAM oder ein Vertex-Dienstkonto. Große Geheimnisse können im Schlüsselbund aufgeteilt werden.
+- Vom Verbindungsassistenten geschriebene Anbieterschlüssel verwenden `provider::{id}` – eines pro Anbietereintrag in `config.json`.
+- Zusammengesetzte Zugangsdaten-Slots (wie Bedrock IAM oder ein Vertex-Dienstkonto) verwenden `provider::{id}::{slot}`.
+- **ChatGPT OAuth** speichert sein erneuerbares OAuth-Bundle unter `provider::{id}::oauth`.
+- Erweiterungsgeheimnisse verwenden `extension::{extensionId}::secret::{slot}`.
 
-`config.json` enthält Anbietereinträge und Modellreferenzen, nicht die Geheimnisse selbst – es sei denn, Sie entscheiden sich für eine deklarierte Hintertür: ein Klartext-`apiKey` (nicht empfohlen), eine `apiKeyEnv`-Umgebungsvariablenreferenz oder eine `apiKeyKeyring`- / Slot-`keyring`-Referenz auf einen Eintrag in einem externen Schlüsselbund. Siehe [Konfiguration](./config.mdx).
+Große Geheimnisse können im Schlüsselbund aufgeteilt werden.
 
-## Genehmigungen
+`config.json` enthält standardmäßig Anbietereinträge und Modellreferenzen, keine Geheimnisse – explizite Zugangsdatenkanäle werden jedoch unterstützt, wenn sie bewusst konfiguriert werden: eine Umgebungsvariablenreferenz (`apiKeyEnv` / `env`), eine externe Schlüsselbund-Referenz (`apiKeyKeyring` / `keyring`) oder ein Klartext-Fluchtventil (`apiKey` / `value`, nicht empfohlen). Siehe [Konfiguration](./config.mdx).
 
-Siehe [Genehmigungen](./agent/approvals.mdx). Standard ist der sichere Ausgangspunkt. Bypass stoppt weiterhin bei `ask_questions` und Hook `ask`.
+Geheimnisse werden niemals in Snapshots, Broadcasts, Protokolle oder Domain-Fehler-Payloads geschrieben.
 
-## Lokaler Daemon
+## Genehmigungen und Vorrang von `deny`
+
+Siehe [Genehmigungen](./agent/approvals.mdx). **Standardgenehmigung** ist der sichere Ausgangspunkt.
+
+`deny`-Regeln in `permission` sind absolut und blockieren immer – selbst im Modus **Genehmigung umgehen**, unabhängig von der Regelreihenfolge, dem Sitzungsgedächtnis oder einem Hook, der `allow` zurückgibt. Der Modus **Genehmigung umgehen** hält außerdem weiterhin bei `ask_questions`, Erweiterungsabläufen mit erforderlicher Benutzerantwort und `preToolUse`-Hooks an, die `ask` zurückgeben.
+
+## Vertrauen für Workspace-Funktionen
+
+Im Workspace definierte [Hooks](./customize/hooks.mdx) (`{{product.workspaceDataFolderName}}/hooks.json` und referenzierte Hook-Skripte) sowie Workspace-[Tasks](./customize/tasks.mdx) (`{{product.workspaceDataFolderName}}/tasks.json` und `.vscode/tasks.json`) werden beim Öffnen eines Repositorys nicht automatisch ausgeführt.
+
+Vor der Ausführung berechnet {{product.name|mdx}} einen SHA-256-Inhalts-Hash über die Workspace-Konfiguration (und bei Hooks über den Inhalt der Hook-Skripte) und fragt, ob Sie ihr für die aktuelle Sitzung oder dauerhaft vertrauen möchten. Dauerhafte Freigaben werden pro Workspace-Root und Inhalts-Hash in `{spiritDataDir}/workspace-capability-trust.json` gespeichert. Jede Änderung an der Workspace-Datei oder an einem referenzierten Hook-Skript ändert den Hash und löst erneut eine Abfrage aus.
+
+## Lokaler Daemon und Remote-Steuerung
 
 Desktop und CLI teilen sich einen Daemon, der an **`127.0.0.1`** auf einem zufälligen Port bindet. Clients senden `Authorization: Bearer` mit `{spiritDataDir}/server.token` (Modus `0600`).
 
 `0.0.0.0` Fernzugriff ist **kein** offener Produktpfad. Behandeln Sie eine LAN-Bindung nicht als gehosteten Cloud-Agent.
 
-Die Web Host-Kopplung ist ein separater 6-stelliger Code auf Desktop. Fünf Fehlversuche sperren den Code, bis Sie Web Host neu starten. Siehe [Desktop](./desktop.mdx).
+Die [Remote-Steuerung](./customize/remote-control.mdx) bindet standardmäßig an **`127.0.0.1:7788`**. Die Kopplung verwendet eine einmalige Registrierungs-URL oder einen QR-Code mit einem zufälligen Bearer-Token, gefolgt von einer ausdrücklichen Bestätigung (**Erlauben** / **Ablehnen**) auf dem Host, bevor der Zugriff gewährt wird. Genehmigte Geräte-Tokens werden in `config.json` (`webHost.devices`) nur als SHA-256-Hashes gespeichert, lassen sich pro Gerät widerrufen (wobei aktive Verbindungen sofort geschlossen werden) und werden im Remote-Browser in `localStorage` unter `spirit-web-host-token` abgelegt (wobei das Query-Token beim Laden aus der URL entfernt wird).
+
+## Isolation von MCP Apps
+
+Interaktive MCP-App-HTML-Ansichten (`ui://` / `text/html;profile=mcp-app`) laufen in einem eigenen Cross-Origin-Doppel-Iframe-Sandbox-Host (`spirit-mcp-sandbox://sandbox/index.html` unter Desktop oder einem dedizierten Loopback-Sandbox-Port auf dem HTTP-Host).
+
+- Der äußere Sandbox-Proxy liefert eine strikte HTTP-Content-Security-Policy aus (`object-src 'none'`, `form-action 'none'`, eingeschränkte `frame-ancestors`).
+- Das innere `srcdoc`-Iframe wendet eine ressourcenspezifische CSP an (standardmäßig `default-src 'none'`, erlaubt nur explizit deklarierte HTTPS- oder Loopback-Origins) sowie deklarierte Berechtigungs-Gates (`camera`, `microphone`, `geolocation`, `clipboardWrite`).
+- MCP-App-HTML-Payloads sind auf 10 MiB begrenzt und gleichzeitige Sitzungen auf 4 pro Server.
+
+## Erweiterungsfunktionen und Geheimnisse
+
+Deklarationen von Erweiterungsfunktionen liegen im Marketplace-Index (`marketplace.json`), sodass die Registry bestätigt, was eine Erweiterung anfordern darf (etwa `mcp`, `hooks`, `tool-execution` oder `secret-storage`).
+
+Nicht integrierte Erweiterungen mit `reviewStatus` auf `unverified` oder `revoked` (einschließlich lokaler ZIP-Importe in die persönliche Registry) werden bei Installation und Aktualisierung hinter einer ausdrücklichen Prüfbestätigung blockiert.
+
+Erweiterungsgeheimnisse sind auf die in `manifest.secretSlots` deklarierten Slots beschränkt und pro Erweiterung im Betriebssystem-Schlüsselbund isoliert. Erweiterungen können weder auf nicht deklarierte Slots noch auf Geheimnisse einer anderen Erweiterung zugreifen; entfernte Slots werden beim Update gelöscht, und eine Deinstallation entfernt alle für diese Erweiterung gespeicherten Geheimnisse.
+
+## Link-Vorschauen und Sicherheit von Web-Fetch
+
+`web_fetch` akzeptiert nur `http`- und `https`-URLs und erfordert unter **Standardgenehmigung** eine Freigabe.
+
+Open-Graph-Link-Vorschauen des Agenten laden HTML-Dokumente sicher auf dem Host: Nur `http`-/`https`-URLs ohne eingebettete Zugangsdaten werden akzeptiert, DNS- und Weiterleitungsziele werden darauf geprüft, dass sie zu öffentlichen Adressen aufgelöst werden (zum Schutz vor SSRF ins private Netzwerk, ausgenommen passende Loopback-Origins), Nicht-HTML-Antworten werden abgelehnt, und Weiterleitungen (max. 5), Dokumentgröße (512 KiB) sowie Timeout (8 s) sind begrenzt. Vorschaubilder werden in der Oberfläche mit `referrerPolicy="no-referrer"` gerendert, und Asset-URLs werden gegen private oder lokale Hostnamen gefiltert.
 
 ## Datenschutz
 

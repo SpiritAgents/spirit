@@ -1,6 +1,6 @@
 ---
 title: 排障
-description: 旧配置、非交互卡住、配对锁定、找不到 Key，以及装错目录。
+description: 旧配置、非交互卡住、远程控制配对、找不到 Key，以及装错目录。
 ---
 
 ## config.json 被拒绝
@@ -21,13 +21,18 @@ description: 旧配置、非交互卡住、配对锁定、找不到 Key，以及
 
 打开那家的[提供商页](./providers.mdx)。检查站点、套餐端点、Azure 资源、Cloudflare 账户、Bedrock 区域 / IAM，或 Vertex 项目 / 位置。TokenHub 只走 Chat Completions。Bedrock Bearer 不能列模型。
 
-## Key 不在钥匙串
+## Key 不在钥匙串或 OAuth 已过期
 
-到 **设置 → 模型** 或 `spirit model add` 重新连接。向导先写钥匙串，再写 `config.json`。不要把 Key 贴进仓库。
+到 **设置 → 模型** 重新连接，在 TUI 运行 `/model add`，或在 shell 中运行 `spirit model add <name> --provider <id> --key <key>`。向导先写钥匙串，再写 `config.json`。不要把 Key 贴进仓库。
 
-## Web Host 配对失败
+如果 **ChatGPT** OAuth 会话过期或返回授权错误，请在 **设置 → 模型** 中重新连接 ChatGPT 以刷新令牌。
 
-码不对就再试。失败 5 次会锁定（`PAIRING_LOCKED`），直到你在 **设置 → 网络** 重启 Web Host。宿主必须支持配对；普通网页预览可能会提示不支持。
+## 远程控制配对失败
+
+- 确认已在 **设置 → 远程控制**（或 `spirit remote enable`）启用 **远程控制**，且 Workbench Host 正在运行。
+- 关闭远程控制或更改监听地址/端口会清除待处理的配对请求；更改设置后请重新发起配对。
+- 每台新设备都需要在宿主上显式批准（在 Desktop 中点击 **允许**，或在 `spirit remote pair` 中输入 `y`）。拒绝请求会轮换配对链接与二维码，请打开或扫描新链接。
+- 如果已配对的浏览器失去访问权限，请撤销列表中残留的旧设备条目后重新配对。见[远程控制](./customize/remote-control.mdx)。
 
 ## 找不到 LSP
 

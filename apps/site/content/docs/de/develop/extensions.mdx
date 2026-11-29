@@ -127,8 +127,9 @@ Das `manifest`-Objekt ist die Laufzeitdeklaration der Erweiterung: welche Hosts 
 | `tool-definitions`    | Erforderlich mit `tool-execution`, um `contributes.tools` für das Modell bereitzustellen |
 | `tool-execution`      | Erforderlich mit `tool-definitions`, um diese Werkzeuge auszuführen                      |
 | `system-prompt`       | Erforderlich mit `main`, um einen Systemprompt-Fragment beizutragen                      |
-| `desktop-ui`          | Muss mit `contributes.desktop` gepaart sein                                              |
-| `cli-ui`              | Muss mit `contributes.cli` gepaart sein                                                  |
+| `desktop-ui`                   | Muss mit `contributes.desktop` gepaart sein                                                                    |
+| `desktop-composer-attachments` | Erlaubt Desktop-Workspace-Tabs, Ausschnitte oder Diffs an den aktiven Composer anzuhängen                      |
+| `cli-ui`                       | Muss mit `contributes.cli` gepaart sein                                                                        |
 | `mcp`                 | Muss mit `contributes.mcp` gepaart sein; lädt `mcp.json` im Paketstamm                   |
 | `hooks`               | Muss mit `contributes.hooks` gepaart sein; lädt `hooks.json` im Paketstamm               |
 | `skills`              | Muss mit `contributes.skills` gepaart sein; lädt `skills/<name>/SKILL.md`                |
@@ -174,19 +175,30 @@ Das Modell sieht `name` nicht unverändert. Der Host erstellt einen Aufrufnamen 
 
 Erfordert `desktop-ui`.
 
-| Feld             | Beschreibung                                                                                                                                                                                |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `css[].path`     | Erforderlich. CSS-Datei relativ zum Paketstamm                                                                                                                                              |
-| `css[].media`    | Optional. CSS-Medienabfrage                                                                                                                                                                 |
-| `settingsPage`   | Optional. `true`, `{}` oder `{ title }` – fügt einen Desktop-Einstellungseintrag hinzu                                                                                                      |
-| `views[].id`     | Erforderlich. Kebab-case, innerhalb der Erweiterung eindeutig                                                                                                                               |
-| `views[].path`   | Erforderlich. Vorkompilierte Einzeldatei-ESM (`.js` / `.mjs`) relativ zum Paketstamm. Der Host kompiliert kein TSX. Relative Imports liefern 404 — das Protokoll dient nur diese Datei aus. |
-| `views[].title`  | Optional. Dialogtitel                                                                                                                                                                       |
-| `views[].width`  | Optional. Dialogbreite                                                                                                                                                                      |
-| `views[].height` | Optional. Maximale Dialoghöhe. Weglassen passt die Höhe an den Inhalt. Ist die View höher, scrollt das iframe.                                                                              |
-| `views[].chrome` | Optional. Dialog-Chrome: `default` (Titel + Schließen), `close-only` (Titel ausblenden, Schließen behalten) oder `none` (beides ausblenden). Weglassen entspricht `default`.                |
+| Feld                     | Beschreibung                                                                                                                                                                 |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `css[].path`             | Erforderlich. CSS-Datei relativ zum Paketstamm                                                                                                                               |
+| `css[].media`            | Optional. CSS-Medienabfrage                                                                                                                                                  |
+| `settingsPage`           | Optional. `true`, `{}` oder `{ title }` – fügt einen Desktop-Einstellungseintrag hinzu                                                                                       |
+| `views[].id`             | Erforderlich. Kebab-case, innerhalb der Erweiterung eindeutig                                                                                                                |
+| `views[].path`           | Erforderlich. HTML-Seite (`.html`) relativ zum Paketstamm                                                                                                                    |
+| `views[].title`          | Optional. Dialogtitel                                                                                                                                                        |
+| `views[].width`          | Optional. Dialogbreite                                                                                                                                                       |
+| `views[].height`         | Optional. Maximale Dialoghöhe. Weglassen passt die Höhe an den Inhalt. Ist die View höher, scrollt das iframe.                                                               |
+| `views[].chrome`         | Optional. Dialog-Chrome: `default` (Titel + Schließen), `close-only` (Titel ausblenden, Schließen behalten) oder `none` (beides ausblenden). Weglassen entspricht `default`. |
+| `tabs[].id`              | Erforderlich. Kebab-case, innerhalb der Erweiterung eindeutig                                                                                                                |
+| `tabs[].name`            | Erforderlich. Anzeigename des Tabs                                                                                                                                           |
+| `tabs[].path`            | Erforderlich. HTML-Seite (`.html`) relativ zum Paketstamm                                                                                                                    |
+| `tabs[].icon`            | Erforderlich. `{ type: "spirit", name }` oder `{ type: "file", path, monochrome? }`                                                                                          |
+| `tabs[].defaultScope`    | Optional. `window-shared`, `workspace` oder `session`                                                                                                                        |
+| `tabs[].authorization`   | Optional. Autorisierungs-ID aus `contributes.authorizations`, die vom Tab benötigt wird                                                                                      |
+| `linkHandlers[].id`      | Erforderlich. Kebab-case, innerhalb der Erweiterung eindeutig                                                                                                                |
+| `linkHandlers[].origins` | Erforderlich. Nicht-leeres Array exakter `http:`- oder `https:`-Origins (zum Beispiel `["https://github.com"]`)                                                              |
+| `linkHandlers[].tab`     | Erforderlich. Deklarierte `tabs[].id` derselben Erweiterung zum Öffnen passender Links                                                                                       |
 
-Views und Tabs sind HTML-Seiten mit eigenem JavaScript, CSS und Abhängigkeiten. Der Host stellt `window.spirit.page` bereit; Views schließen über `window.spirit.view.close(result)`. Auf `ready()` warten, rendern und `mounted()` aufrufen. `onContextChange()` liefert Parameter-, Sprach- und Theme-Updates. Der Host stellt keine React-Import-Map bereit.
+Views und Tabs sind paketierte HTML-Seiten mit eigenem JavaScript, CSS und Abhängigkeiten. Der Host stellt `window.spirit.page` bereit; Views schließen über `window.spirit.view.close(result)`. Auf `ready()` warten, rendern und `mounted()` aufrufen. `onContextChange()` liefert Parameter-, Sprach- und Theme-Updates. Der Host stellt keine React-Import-Map bereit. Tabs, die zusätzlich `desktop-composer-attachments` anfordern, können Diffs oder Ausschnitte direkt in den Composer des aktiven Threads einfügen.
+
+Von Erweiterungen bereitgestellte modale Desktop-Views (`contributes.desktop.views`, geöffnet über `host.ui.open` oder `spirit/ui/open`) sind von regulären **MCP Apps** getrennt: MCP Apps sind `ui://`-HTML-Ressourcen, die von einem beliebigen MCP-Server ausgeliefert und innerhalb isolierter Tool-Karten, PiP-Fenster, im Vollbildmodus oder in Workspace-**MCP-App**-Tabs gerendert werden, ohne eine Erweiterungs-UI-View zu deklarieren. Siehe [MCP Apps](../customize/mcp.mdx#mcp-apps).
 
 ### `contributes.cli`
 
@@ -241,9 +253,11 @@ Deklariert, aber fehlend oder ungültig: Installation schlägt fehl. Vorhandene,
 
 Relative `command`- und `cwd`-Werte beziehen sich auf den Erweiterungsstamm. Fehlt `cwd` bei MCP-stdio, ist der Erweiterungsstamm der Standard.
 
+Gebündelte HTTP-MCP-Header können `${extension-secret:SLOT}` und `${extension-secret:SLOT:FIELD}` für erforderliche Geheimnisse oder `${extension-secret?:SLOT}` und `${extension-secret?:SLOT:FIELD}` für optionale Geheimnisse verwenden (ist ein optionales Geheimnis nicht gesetzt, wird der Header sauber weggelassen, statt den Server zu überspringen). Siehe [Erweiterungsgeheimnis-Referenzen](../customize/mcp.mdx#extension-secret-references).
+
 Diese Beiträge werden zur Laufzeit in die Sitzung gelegt, wenn die Erweiterung aktiviert ist. Sie erscheinen nicht unter **Einstellungen → MCPs | Hooks | Skills | Rules**. Bei Namenskonflikten gilt Workspace vor Benutzer vor Erweiterung.
 
-Während `tools/call` kann ein gebündelter MCP-Server `spirit/ui/open` (`{ viewId, params }`) senden, wenn der Client `experimental["spirit/ui"]` anbietet. {{product.name|mdx}} öffnet nur Views derselben Erweiterung aus `contributes.desktop.views`. Benutzer- und Workspace-MCP werden abgelehnt. Der Dialog blockiert diesen `tools/call`; `close(result)` kehrt auf derselben Anfrage zurück. Hosts ohne Fenster antworten `{ "kind": "unavailable", "reason": "host-has-no-ui" }` — das Tool sollte degradieren.
+Während `tools/call` kann ein gebündelter MCP-Server `spirit/ui/open` (`{ viewId, params }`) senden, wenn der Client `experimental["spirit/ui"]` anbietet. {{product.name|mdx}} öffnet nur Views derselben Erweiterung aus `contributes.desktop.views`. Benutzer- und Workspace-MCP werden abgelehnt. Der Dialog blockiert diesen `tools/call`; `close(result)` kehrt auf derselben Anfrage zurück. Hosts ohne Fenster antworten `{ "kind": "unavailable", "reason": "host-has-no-ui" }` — das Tool sollte degradieren. Für interaktive Tool-Oberflächen, die direkt von einem MCP-Server ausgeliefert werden (statt erweiterungseigener modaler Desktop-Views), verwenden Sie standardisierte [MCP Apps](../customize/mcp.mdx#mcp-apps) (`ui://`-Ressourcen).
 
 ### `settingsSchema`
 
@@ -284,7 +298,7 @@ See the English guide for the Authorization action/view-session contract and the
 | `host`            | Host-API. Desktop implementiert `showMessageBox` und `ui.open` sessions (`result` / `close(result)`) and `openExternal`. CLI ist `{}` |
 | `log`             | `(message: string) => void`                                                                                                           |
 | `settings`        | `get(key)`, `getAll()`, `set(key, value)`, `setAll(values)`                                                                           |
-| `secrets`         | `get(key)`, `has(key)`, `set(key, value)`, `delete(key)` — Schlüssel müssen in `secretSlots` deklariert sein                          |
+| `secrets`         | `get(key)`, `has(key)`, `set(key, value)`, `update(key, updater)`, `delete(key)` — Schlüssel müssen in `secretSlots` deklariert sein  |
 | `activationEvent` | Optional. `{ type, detail? }`                                                                                                         |
 
 ### Rückgabewert

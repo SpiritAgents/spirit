@@ -3,20 +3,26 @@ title: Sessions
 description: Historique des fils, retour en arrière, bifurcation et worktrees git.
 ---
 
-Chaque conversation est une session. Les sessions sont stockées dans le répertoire de données {{product.name|mdx}} (`chats/`) et regroupées par workspace dans la barre latérale.
+Chaque conversation est une session. Les sessions sont stockées dans le répertoire de données {{product.name|mdx}} sous forme de fichiers de discussion versionnés (`chats/`, schéma v2) associés à des transcriptions durables (`transcripts/`, contenant `transcript.json` et des fichiers `subagents/*.json` facultatifs), et regroupées par espace de travail dans la barre latérale.
+
+## Baux de session du runtime
+
+Un bail de session du runtime basé sur SQLite empêche deux hôtes actifs d'écrire simultanément dans la même session. Si un hôte précédent se termine anormalement alors qu'il détient un bail, l'hôte suivant vérifie si ce processus propriétaire est toujours actif et récupère atomiquement le bail expiré ; si le propriétaire est toujours en cours d'exécution, l'ouverture de la session vous indique plutôt de vous reconnecter à cet hôte.
 
 ## Retour en arrière
 
 Revenez en arrière sur un message utilisateur pour restaurer la conversation à ce point, modifiez le prompt si vous le souhaitez, puis renvoyez. Utilisez cette fonction lorsque le dernier tour a mal tourné et que vous préférez réessayer plutôt que d'empiler une correction.
 
+Le retour en arrière restaure à la fois l'historique de conversation et les modifications de fichiers enregistrées de l'agent dans l'espace de travail (`create_file`, `edit_file`, `delete_file`, appliquées dans l'ordre inverse) lorsqu'il est sûr de le faire. Avant de toucher un fichier sur le disque, le retour en arrière compare son contenu actuel à l'instantané enregistré : si vous avez modifié un fichier après l'édition de l'agent d'une manière qui ne peut pas être annulée proprement (par exemple, un fichier nouvellement créé modifié, un fichier supprimé recréé, ou un bloc de modification qui ne correspond plus de manière unique), le retour en arrière ignore ce fichier et signale un avertissement au lieu d'écraser vos modifications.
+
 ## Bifurcation
 
-Bifurquez à partir d'un message de l'assistant pour créer une branche dans la conversation. Desktop peut également bifurquer dans une discussion parallèle afin que le fil d'origine reste intact.
+Bifurquez à partir d'un message de l'assistant pour créer une branche de la conversation dans une nouvelle session. Sur Desktop (et le client Web), vous pouvez également bifurquer un message de l'assistant dans un volet divisé **Discussion parallèle** (**Side Chat**), ouvrant le fil dérivé à côté de la conversation d'origine afin que le fil principal reste intact.
 
 ## Worktree
 
-L'**emplacement de travail** de Composer peut être `local` (le workspace que vous avez ouvert) ou `worktree` (un worktree git isolé). Les sous-agents peuvent définir `worktree: true` pour la même isolation.
+L'**emplacement de travail** de Composer peut être `local` (le workspace que vous avez ouvert) ou `worktree` (un worktree Git lié). Les sous-agents peuvent définir `worktree: true` pour la même isolation.
 
-Les chemins des worktrees ressemblent à `{repoRoot}.worktrees/spirit-*`. Un sous-agent déjà en cours d'exécution dans un worktree ne peut pas en démarrer un autre à partir de là.
+Les worktrees liés résident sous `{repoRoot}.worktrees/spirit-*` sur des branches générées `spirit/...` (`spirit/<slug>` pour les worktrees du compositeur et `spirit/subagent-<id>` pour les sous-agents).
 
 Les worktrees sont destinés aux modifications parallèles qui autrement entreraient en collision. Ils ne constituent pas une sauvegarde de la session — le retour en arrière et la bifurcation gèrent l'historique de la conversation.

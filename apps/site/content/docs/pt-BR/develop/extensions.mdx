@@ -127,8 +127,9 @@ O objeto `manifest` é a declaração de runtime da extensão: quais hosts ela s
 | `tool-definitions`    | Necessário com `tool-execution` para expor `contributes.tools` ao modelo             |
 | `tool-execution`      | Necessário com `tool-definitions` para executar essas ferramentas                    |
 | `system-prompt`       | Necessário com `main` para contribuir com um fragmento de prompt de sistema          |
-| `desktop-ui`          | Deve ser emparelhado com `contributes.desktop`                                       |
-| `cli-ui`              | Deve ser emparelhado com `contributes.cli`                                           |
+| `desktop-ui`                   | Deve ser emparelhado com `contributes.desktop`                                             |
+| `desktop-composer-attachments` | Permite que abas do workspace no Desktop anexem trechos ou diffs ao composer ativo         |
+| `cli-ui`                       | Deve ser emparelhado com `contributes.cli`                                                 |
 | `mcp`                 | Deve ser emparelhado com `contributes.mcp`; carrega `mcp.json` na raiz do pacote     |
 | `hooks`               | Deve ser emparelhado com `contributes.hooks`; carrega `hooks.json` na raiz do pacote |
 | `skills`              | Deve ser emparelhado com `contributes.skills`; carrega `skills/<name>/SKILL.md`      |
@@ -174,19 +175,30 @@ O modelo não vê `name` como está. O host constrói um nome de invocação com
 
 Requer `desktop-ui`.
 
-| Campo            | Descrição                                                                                                                                                                                  |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `css[].path`     | Obrigatório. Arquivo CSS relativo à raiz do pacote                                                                                                                                         |
-| `css[].media`    | Opcional. Media query CSS                                                                                                                                                                  |
-| `settingsPage`   | Opcional. `true`, `{}` ou `{ title }` — adiciona uma entrada de configurações no Desktop                                                                                                   |
-| `views[].id`     | Obrigatório. kebab-case, exclusivo na extensão                                                                                                                                             |
-| `views[].path`   | Obrigatório. ESM pré-compilado em um único arquivo (`.js` / `.mjs`) relativo à raiz do pacote. O host não compila TSX. Imports relativos retornam 404 — o protocolo serve só este arquivo. |
-| `views[].title`  | Opcional. Título do diálogo                                                                                                                                                                |
-| `views[].width`  | Opcional. Largura do diálogo                                                                                                                                                               |
-| `views[].height` | Opcional. Altura máxima do diálogo. Omitir acompanha o conteúdo. Se a view for maior, o iframe rola.                                                                                       |
-| `views[].chrome` | Opcional. Chrome do diálogo: `default` (título + fechar), `close-only` (ocultar título, manter fechar) ou `none` (ocultar ambos). Omitir equivale a `default`.                             |
+| Campo                    | Descrição                                                                                                                                                           |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `css[].path`             | Obrigatório. Arquivo CSS relativo à raiz do pacote                                                                                                                  |
+| `css[].media`            | Opcional. Media query CSS                                                                                                                                           |
+| `settingsPage`           | Opcional. `true`, `{}` ou `{ title }` — adiciona uma entrada de configurações no Desktop                                                                            |
+| `views[].id`             | Obrigatório. kebab-case, exclusivo na extensão                                                                                                                      |
+| `views[].path`           | Obrigatório. Página HTML (`.html`) relativa à raiz do pacote                                                                                                        |
+| `views[].title`          | Opcional. Título do diálogo                                                                                                                                         |
+| `views[].width`          | Opcional. Largura do diálogo                                                                                                                                        |
+| `views[].height`         | Opcional. Altura máxima do diálogo. Omitir acompanha o conteúdo. Se a view for maior, o iframe rola.                                                                |
+| `views[].chrome`         | Opcional. Chrome do diálogo: `default` (título + fechar), `close-only` (ocultar título, manter fechar) ou `none` (ocultar ambos). Omitir equivale a `default`.      |
+| `tabs[].id`              | Obrigatório. kebab-case, exclusivo na extensão                                                                                                                      |
+| `tabs[].name`            | Obrigatório. Nome de exibição da aba                                                                                                                                |
+| `tabs[].path`            | Obrigatório. Página HTML (`.html`) relativa à raiz do pacote                                                                                                        |
+| `tabs[].icon`            | Obrigatório. `{ type: "spirit", name }` ou `{ type: "file", path, monochrome? }`                                                                                    |
+| `tabs[].defaultScope`    | Opcional. `window-shared`, `workspace` ou `session`                                                                                                                 |
+| `tabs[].authorization`   | Opcional. ID de autorização de `contributes.authorizations` exigido pela aba                                                                                        |
+| `linkHandlers[].id`      | Obrigatório. kebab-case, exclusivo na extensão                                                                                                                      |
+| `linkHandlers[].origins` | Obrigatório. Matriz não vazia de origens exatas `http:` ou `https:` (por exemplo, `["https://github.com"]`)                                                         |
+| `linkHandlers[].tab`     | Obrigatório. `tabs[].id` declarado na mesma extensão para abrir links correspondentes                                                                               |
 
-Views e Tabs são páginas HTML com JavaScript, CSS e dependências próprios. O host fornece `window.spirit.page`; Views fecham com `window.spirit.view.close(result)`. Aguarde `ready()`, renderize e chame `mounted()`. `onContextChange()` informa alterações de parâmetros, idioma e tema. O host não fornece um import map de React.
+Views e Tabs são páginas HTML com JavaScript, CSS e dependências próprios. O host fornece `window.spirit.page`; Views fecham com `window.spirit.view.close(result)`. Aguarde `ready()`, renderize e chame `mounted()`. `onContextChange()` informa alterações de parâmetros, idioma e tema. O host não fornece um import map de React. Tabs que também solicitam `desktop-composer-attachments` podem inserir diffs ou trechos diretamente no composer do thread ativo.
+
+Views modais do Desktop pertencentes a extensões (`contributes.desktop.views`, abertas por meio de `host.ui.open` ou `spirit/ui/open`) são separadas dos **MCP Apps** padrão: MCP Apps são recursos HTML `ui://` servidos por qualquer servidor MCP e renderizados dentro de cartões de ferramentas em sandbox, janelas PiP, tela cheia ou abas **MCP App** do workspace sem declarar uma view de UI de extensão. Consulte [MCP Apps](../customize/mcp.mdx#mcp-apps).
 
 ### `contributes.cli`
 
@@ -239,11 +251,13 @@ Exigem a capability correspondente. `contributes.mcp`, `contributes.hooks`, `con
 
 Declarado mas ausente ou inválido: a instalação falha. Arquivos não declarados são ignorados e nunca carregados.
 
-`command` e `cwd` relativos são resolvidos em relação à raiz da extensão. Se um MCP stdio omitir `cwd`, o padrão é a raiz da extensão.
+`command` e `cwd` relativos são resolvidos em relação à raiz da extensão. Se um MCP stdio omitir `cwd`, o padrão é a raiz da extensão. Comandos somente no PATH permanecem inalterados.
+
+Cabeçalhos MCP HTTP empacotados podem usar `${extension-secret:SLOT}` e `${extension-secret:SLOT:FIELD}` para segredos obrigatórios, ou `${extension-secret?:SLOT}` e `${extension-secret?:SLOT:FIELD}` para segredos opcionais (quando um segredo opcional não está definido, o cabeçalho é omitido de forma limpa em vez de pular o servidor). Consulte [Referências de segredos de extensão](../customize/mcp.mdx#extension-secret-references).
 
 Essas contribuições entram na sessão em runtime quando a extensão está ativada. Não aparecem em **Configurações → MCPs | Hooks | Skills | Rules**. Em conflito de nome: workspace > usuário > extensão.
 
-Durante `tools/call`, um MCP empacotado pode enviar `spirit/ui/open` (`{ viewId, params }`) se o cliente declarou `experimental["spirit/ui"]`. O {{product.name|mdx}} só abre uma view da mesma extensão em `contributes.desktop.views`. MCP de usuário/workspace é recusado. O diálogo bloqueia essa chamada; `close(result)` volta na mesma requisição. Hosts sem janela respondem `{ "kind": "unavailable", "reason": "host-has-no-ui" }` e a ferramenta deve degradar.
+Durante `tools/call`, um MCP empacotado pode enviar `spirit/ui/open` (`{ viewId, params }`) se o cliente declarou `experimental["spirit/ui"]`. O {{product.name|mdx}} só abre uma view da mesma extensão em `contributes.desktop.views`. MCP de usuário/workspace é recusado. O diálogo bloqueia essa chamada; `close(result)` volta na mesma requisição. Hosts sem janela respondem `{ "kind": "unavailable", "reason": "host-has-no-ui" }` e a ferramenta deve degradar. Para interfaces de ferramentas interativas servidas diretamente por um servidor MCP em vez de views modais do Desktop pertencentes a extensões, use [MCP Apps](../customize/mcp.mdx#mcp-apps) padrão (recursos `ui://`).
 
 ### `settingsSchema`
 
@@ -284,7 +298,7 @@ See the English guide for the Authorization action/view-session contract and the
 | `host`            | API do host. Desktop implementa `showMessageBox` e `ui.open` sessions (`result` / `close(result)`) and `openExternal`. CLI é `{}` |
 | `log`             | `(message: string) => void`                                                                                                       |
 | `settings`        | `get(key)`, `getAll()`, `set(key, value)`, `setAll(values)`                                                                       |
-| `secrets`         | `get(key)`, `has(key)`, `set(key, value)`, `delete(key)` — as chaves devem ser declaradas em `secretSlots`                        |
+| `secrets`         | `get(key)`, `has(key)`, `set(key, value)`, `update(key, updater)`, `delete(key)` — as chaves devem ser declaradas em `secretSlots` |
 | `activationEvent` | Opcional. `{ type, detail? }`                                                                                                     |
 
 ### Valor de retorno

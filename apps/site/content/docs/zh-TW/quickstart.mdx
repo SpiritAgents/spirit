@@ -60,23 +60,23 @@ TUI 會將目前目錄作為工作區。
 
 ## 3. 連接一個提供者
 
-您需要一個來自您已在使用之提供者的 API 金鑰。{{product.name|mdx}} 會將該金鑰儲存在作業系統的金鑰環（`{{product.name}}`）中。
+您需要一個來自您已在使用之提供者的 API 金鑰（或在 Desktop 上透過 ChatGPT OAuth 登入）。{{product.name|mdx}} 會將憑證儲存在作業系統的金鑰環（`{{product.name}}`）中。
 
 <Tabs items={["Desktop", "CLI"]}>
   <Tab value="Desktop">
 
 1. 開啟**設定 → 模型**。
-2. 選擇一個提供者並遵循連接精靈。
+2. 選擇一個提供者並遵循連接精靈（或使用 ChatGPT 登入）。
 3. 貼上金鑰。額外欄位（區域、站點、計畫端點）僅在該提供者需要時才會出現。
 4. 選擇一個語言模型作為作用中模型。
 
 </Tab>
   <Tab value="CLI">
 
-在 TUI 中，執行 `/model add` 並完成表單。您也可以從 shell 新增模型：
+在 TUI 中，執行 `/model add` 以開啟互動式連接精靈。若要從 shell 以非互動方式新增模型，請傳入 `<name>` 與供應商參數：
 
 ```bash
-spirit model add
+spirit model add <name> --provider <id> --key <key>
 ```
 
 當您需要一次性使用時，`SPIRIT_API_KEY` 和 `SPIRIT_API_BASE` 會覆寫該程序儲存的金鑰和基礎 URL。

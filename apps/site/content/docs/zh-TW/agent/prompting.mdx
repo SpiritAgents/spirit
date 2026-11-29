@@ -16,7 +16,9 @@ Do not change the login form. Add a focused test next to the existing session te
 
 ## 附加上下文
 
-在 Desktop 上，當任務與特定位置相關時，附加開啟的檔案、選取範圍或 Browser 元素。agent 仍需讀取檔案以查看目前內容——附件是指標，而非 [tools](./tools.mdx) 的替代品。
+在 composer 中輸入 `@` 以參照工作區檔案或在建議清單中瀏覽目錄。文字檔案會附加至該回合（若超過上下文注入上限則截斷），支援的圖片、影片、音訊與文件會以媒體形式附加。無效、遺失、無法讀取、二進位或不支援的參照（包含指向工作區外的相對路徑）在傳送時會安全略過，而不會導致該回合失敗。
+
+在 Desktop 上，當任務與特定位置相關時，你也可以附加開啟的檔案、選取範圍或 Browser 元素。對於大型或持續變動的檔案，agent 仍可使用 [tools](./tools.mdx) 讀取目前的工作區內容。
 
 ## 先選擇模式
 

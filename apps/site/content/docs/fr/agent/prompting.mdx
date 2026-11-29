@@ -17,7 +17,9 @@ Do not change the login form. Add a focused test next to the existing session te
 
 ## Ajoutez du contexte
 
-Sur Desktop, joignez les fichiers ouverts, les sélections ou un élément Browser lorsque la tâche concerne cet endroit précis. L'agent doit toujours lire le fichier pour voir le contenu actuel — les pièces jointes sont des pointeurs, pas un substitut aux [outils](./tools.mdx).
+Tapez `@` dans le compositeur pour référencer des fichiers de l'espace de travail ou naviguer dans les répertoires depuis la liste de suggestions. Les fichiers texte sont joints au tour (tronqués lorsqu'ils dépassent la limite d'injection de contexte), et les images, vidéos, fichiers audio et documents pris en charge sont joints comme médias. Les références invalides, manquantes, illisibles, binaires ou non prises en charge (y compris les chemins relatifs hors de l'espace de travail) sont ignorées sans risque à l'envoi plutôt que de faire échouer le tour.
+
+Sur Desktop, vous pouvez aussi joindre les fichiers ouverts, les sélections ou un élément du navigateur lorsque la tâche concerne cet endroit précis. Pour les fichiers volumineux ou évolutifs, l'agent peut toujours utiliser les [outils](./tools.mdx) pour lire le contenu actuel de l'espace de travail.
 
 ## Choisissez d'abord un mode
 
@@ -32,4 +34,4 @@ Voir [Modes](./modes.mdx).
 
 En mode d'approbation **par défaut**, l'agent s'arrête avant de modifier ou d'exécuter une commande. Lisez le diff, puis approuvez ou rejetez. N'activez pas le contournement tant que vous ne faites pas confiance à la boucle. Voir [Approbations](./approvals.mdx).
 
-La complétion en ligne de l'éditeur (Tab) ne fait pas partie de cette conversation. Configurez-la sous Paramètres → Tab.
+La complétion en ligne de l'éditeur (Tab) ne fait pas partie de cette conversation. Configurez-la sous **Paramètres → Tab**.

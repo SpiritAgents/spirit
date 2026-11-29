@@ -1,21 +1,32 @@
 ---
 title: ACP
-description: 為 ACP 用戶端實作。下載頁面尚未列出頻道。
+description: 以 spirit-acp 為 ACP 用戶端實作。下載頁面尚未列出頻道。
 ---
 
-ACP（Agent 用戶端協定）以 `spirit-acp`（`@spiritagent/acp-server`）實作。它使用 stdio ndJSON，與 Desktop 和 CLI 共用相同的資料目錄和金鑰環，並可執行 `--setup` 以連接提供者。
+ACP（Agent 用戶端協定）以 `spirit-acp`（`@spiritagent/acp-server`）實作。它使用 stdio ndJSON，與 Desktop 和 CLI 共用相同的資料目錄和金鑰環，並支援 `--setup` 進行互動式終端機驗證（Terminal Auth）。
 
 **公開下載頁面尚未列出 ACP。** {{product.name|mdx}} 仍在準備將其列入 ACP 註冊表。
 
-## 在列出之前的臨時設定
+## 設定與用戶端組態
 
-在列出之前，請使用 `npx` 安裝並完成設定：
+執行一次互動式供應商設定（寫入共用的設定檔與作業系統鑰匙圈）：
 
 ```bash
 npx @spiritagent/acp-server --setup
 ```
 
-或將 ACP 用戶端（例如 Zed）指向 stdio 入口：
+如果已全域安裝 `@spiritagent/acp-server`，你可以直接執行 `spirit-acp --setup`，並將 ACP 用戶端（例如 Zed）指向 `spirit-acp` 執行檔：
+
+```json
+"agent_servers": {
+  "{{product.name}}": {
+    "command": "spirit-acp",
+    "args": []
+  }
+}
+```
+
+若進行本機 monorepo 開發，則改為將用戶端指向建置完成的 stdio 入口：
 
 ```json
 "agent_servers": {
@@ -27,6 +38,13 @@ npx @spiritagent/acp-server --setup
 ```
 
 使用**在終端機中執行**進行驗證，完成 `--setup`，然後執行 `authenticate` 和 `session/new`。
+
+## 能力
+
+- **工作階段生命週期：**`session/new`、`session/load`、`session/prompt`（包含圖片輸入）、`session/cancel`、`session/close`、`session/delete`、`session/set_mode`，以及 `authenticate` 與 `logout`
+- **權限與技能：**工具核准透過 ACP `request_permission` 橋接，已啟用的工作區／使用者 Skill 會透過 `available_commands_update` 以斜線指令形式發布
+
+## 環境變數
 
 | 變數                   | 角色                                                   |
 | ---------------------- | ------------------------------------------------------ |

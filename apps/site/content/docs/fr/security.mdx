@@ -1,27 +1,64 @@
 ---
 title: Sécurité
-description: Trousseau de clés, approbations et démon en boucle locale. Pas de télémétrie.
+description: Trousseau de clés, approbations, confiance dans l'espace de travail, Contrôle à distance, MCP Apps en bac à sable et confidentialité. Pas de télémétrie.
 ---
 
-## Trousseau de clés
+## Trousseau de clés et identifiants
 
-Les clés API, les secrets Bedrock / Vertex, les secrets d'extension et le jeton d'intégration GitHub sont stockés dans le trousseau du système d'exploitation. Le nom du service est `{{product.name}}`.
+Le trousseau du système d'exploitation est le stockage de secrets par défaut pour les clés API de fournisseurs, les identifiants Bedrock / Vertex, les ensembles **ChatGPT OAuth** et les secrets d'extension (y compris les jetons OAuth des connecteurs intégrés tels que GitHub, Exa, Linear, Notion et Vercel). Le nom du service est `{{product.name}}`.
 
-Les clés de fournisseur écrites par l'assistant de connexion utilisent le schéma de compte `provider::{id}` — un par entrée de fournisseur dans `config.json` — ou `provider::{id}::{slot}` pour les slots d'identifiants composites comme IAM Bedrock ou un compte de service Vertex. Les grands secrets peuvent être partitionnés dans le trousseau.
+- Les clés de fournisseur écrites par l'assistant de connexion utilisent `provider::{id}` — un par entrée de fournisseur dans `config.json`.
+- Les emplacements d'identifiants composites (tels que Bedrock IAM ou un compte de service Vertex) utilisent `provider::{id}::{slot}`.
+- **ChatGPT OAuth** stocke son ensemble OAuth actualisable sous `provider::{id}::oauth`.
+- Les secrets d'extension utilisent `extension::{extensionId}::secret::{slot}`.
 
-`config.json` contient les entrées de fournisseur et les références de modèle, pas les secrets eux-mêmes — sauf si vous optez pour une trappe de secours déclarée : un `apiKey` en clair (non recommandé), une référence de variable d'environnement `apiKeyEnv`, ou une référence `apiKeyKeyring` / `keyring` par slot vers une entrée d'un trousseau externe. Voir [Configuration](./config.mdx).
+Les grands secrets peuvent être partitionnés dans le trousseau.
 
-## Approbations
+`config.json` contient les entrées de fournisseur et les références de modèle, pas les secrets par défaut — même si des canaux d'identifiants explicites sont pris en charge lorsqu'ils sont configurés intentionnellement : une référence de variable d'environnement (`apiKeyEnv` / `env`), une référence de trousseau externe (`apiKeyKeyring` / `keyring`) ou une trappe de secours en texte clair (`apiKey` / `value`, non recommandé). Voir [Configuration](./config.mdx).
 
-Voir [Approbations](./agent/approvals.mdx). La valeur par défaut est le point de départ sécurisé. Le contournement s'arrête toujours pour `ask_questions` et le Hook `ask`.
+Les secrets ne sont jamais écrits dans les instantanés, les diffusions, les journaux ou les charges utiles d'erreur de domaine.
 
-## Démon local
+## Approbations et priorité de `deny`
+
+Voir [Approbations](./agent/approvals.mdx). **Default Approval** est le point de départ sécurisé.
+
+Les règles `deny` dans `permission` sont absolues et bloquent toujours — même en mode **Bypass Approval**, quels que soient l'ordre des règles, la mémoire de session ou un Hook renvoyant `allow`. Bypass Approval s'arrête également toujours pour `ask_questions`, les flux d'extension nécessitant des réponses utilisateur et les Hooks `preToolUse` renvoyant `ask`.
+
+## Confiance des capacités de l'espace de travail
+
+Les [Hooks](./customize/hooks.mdx) définis dans l'espace de travail (`{{product.workspaceDataFolderName}}/hooks.json` et scripts de Hook référencés) ainsi que les [Tâches](./customize/tasks.mdx) de l'espace de travail (`{{product.workspaceDataFolderName}}/tasks.json` et `.vscode/tasks.json`) ne s'exécutent pas automatiquement lorsque vous ouvrez un dépôt.
+
+Avant l'exécution, {{product.name|mdx}} calcule un hachage de contenu SHA-256 sur la configuration de l'espace de travail (et sur le contenu des scripts de Hook pour les Hooks) et vous invite à lui faire confiance pour la session en cours ou de façon permanente. Les autorisations permanentes sont stockées par racine d'espace de travail et par hachage de contenu dans `{spiritDataDir}/workspace-capability-trust.json`. Toute modification du fichier d'espace de travail ou d'un script de Hook référencé change le hachage et déclenche une nouvelle invite.
+
+## Démon local et Contrôle à distance
 
 Desktop et le CLI partagent un démon qui se lie à **`127.0.0.1`** sur un port aléatoire. Les clients envoient `Authorization: Bearer` en utilisant `{spiritDataDir}/server.token` (mode `0600`).
 
 L'accès distant `0.0.0.0` n'est **pas** un chemin de produit ouvert. Ne traitez pas une liaison LAN comme un agent cloud hébergé.
 
-L'appairage Web Host est un code distinct à 6 chiffres sur Desktop. Cinq échecs verrouillent le code jusqu'à ce que vous redémarriez Web Host. Voir [Desktop](./desktop.mdx).
+[Contrôle à distance](./customize/remote-control.mdx) écoute sur **`127.0.0.1:7788`** par défaut. L'appairage utilise une URL d'inscription ou un QR code à usage unique portant un jeton porteur aléatoire, suivi d'une confirmation explicite **Autoriser** / **Refuser** sur l'hôte avant que l'accès ne soit accordé. Les jetons d'appareils approuvés ne sont stockés que sous forme de hachages SHA-256 dans `config.json` (`webHost.devices`), peuvent être révoqués par appareil (fermant immédiatement les connexions actives) et sont stockés dans le navigateur distant dans `localStorage` sous `spirit-web-host-token` (avec le jeton retiré de l'URL au chargement).
+
+## Isolation des MCP Apps
+
+Les vues HTML interactives des MCP Apps (`ui://` / `text/html;profile=mcp-app`) s'exécutent dans un hôte bac à sable double iframe cross-origin dédié (`spirit-mcp-sandbox://sandbox/index.html` sur Desktop, ou un port de bac à sable en boucle locale dédié sur l'hôte HTTP).
+
+- Le proxy de bac à sable externe sert une politique HTTP Content-Security-Policy stricte (`object-src 'none'`, `form-action 'none'`, `frame-ancestors` restreint).
+- L'iframe `srcdoc` interne applique une CSP par ressource (`default-src 'none'` par défaut, n'autorisant que les origines HTTPS ou de bouclage local explicitement déclarées) et des garde-fous de permissions déclarées (`camera`, `microphone`, `geolocation`, `clipboardWrite`).
+- Les charges utiles HTML des MCP Apps sont plafonnées à 10 Mio et les sessions simultanées sont plafonnées à 4 par serveur.
+
+## Capacités et secrets des extensions
+
+Les déclarations de capacités des extensions résident dans l'index du marché (`marketplace.json`), de sorte que le registre cautionne ce qu'une extension peut demander (comme `mcp`, `hooks`, `tool-execution` ou `secret-storage`).
+
+Les extensions non intégrées dont `reviewStatus` vaut `unverified` ou `revoked` (y compris les imports ZIP locaux dans le registre Personnel) sont bloquées à l'installation et à la mise à jour derrière une confirmation explicite de vérification.
+
+Les secrets d'extension sont limités aux emplacements déclarés dans `manifest.secretSlots` et isolés par extension dans le trousseau du système d'exploitation. Les extensions ne peuvent pas accéder à des emplacements non déclarés ni aux secrets d'une autre extension ; les emplacements supprimés sont effacés lors d'une mise à jour, et la désinstallation supprime tous les secrets stockés pour cette extension.
+
+## Aperçus de liens et sécurité de `web_fetch`
+
+`web_fetch` n'accepte que les URL `http` et `https` et exige une approbation sous **Default Approval**.
+
+Les aperçus de liens Open Graph de l'agent chargent les documents HTML en toute sécurité sur l'hôte : seules les URL `http` / `https` sans identifiants intégrés sont acceptées, les cibles DNS et de redirection sont vérifiées afin de se résoudre vers des adresses publiques (empêchant le SSRF vers un réseau privé, sauf origines de bouclage local correspondantes), les réponses non HTML sont rejetées, et les redirections (5 max), la taille de document (512 Kio) et le délai d'expiration (8 s) sont bornés. Les images d'aperçu s'affichent dans l'interface avec `referrerPolicy="no-referrer"`, et les URL de ressources sont filtrées contre les noms d'hôte privés ou locaux.
 
 ## Confidentialité
 

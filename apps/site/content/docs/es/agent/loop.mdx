@@ -3,13 +3,17 @@ title: Bucle
 description: Mantén al agente trabajando hasta que llame a finish_task.
 ---
 
-Bucle es un interruptor de sesión. Cuando está activado, un mensaje ordinario del asistente **no** finaliza el turno. Se espera que el agente siga usando herramientas hasta que la tarea esté completa, y luego llame a `finish_task`.
+Bucle es un interruptor de sesión. Cuando está activado, un mensaje ordinario del asistente **no** finaliza el turno — el runtime le indica al agente que revise el objetivo y siga usando herramientas hasta que la tarea esté completa, y luego llame a `finish_task`.
 
 ## Actívalo
 
 En Desktop, activa Bucle en el compositor (el chip `/loop`). En la TUI de CLI, ejecuta `/loop`.
 
 `finish_task` solo se expone mientras Bucle está activado. Si Bucle está desactivado y el modelo aún lo llama, {{product.name|mdx}} rechaza la llamada como una herramienta desconocida.
+
+## Compactación y rebobinado
+
+Los bucles largos pueden activar la compactación de la conversación (automáticamente al alcanzar el límite de contexto, o de forma manual) y puedes [rebobinar](./sessions.mdx#rewind) el historial si una ejecución se desvía. Siempre que la compactación descarte mensajes o el historial se reemplace al rebobinar, el seguimiento de recordatorios de `AGENTS.md` anidados se reinicia para que al agente que continúa se le vuelva a recordar si revisita esos subdirectorios.
 
 ## Cuándo usarlo
 

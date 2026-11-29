@@ -61,23 +61,23 @@ Das TUI verwendet das aktuelle Verzeichnis als Workspace.
 
 ## 3. Verbinden Sie einen Anbieter
 
-Sie benötigen einen API-Schlüssel von einem Anbieter, den Sie bereits verwenden. {{product.name|mdx}} speichert diesen Schlüssel im Betriebssystem-Keyring (`{{product.name}}`).
+Sie benötigen einen API-Schlüssel von einem Anbieter, den Sie bereits verwenden (oder melden Sie sich auf Desktop mit ChatGPT OAuth an). {{product.name|mdx}} speichert Zugangsdaten im Betriebssystem-Keyring (`{{product.name}}`).
 
 <Tabs items={["Desktop", "CLI"]}>
   <Tab value="Desktop">
 
 1. Öffnen Sie **Einstellungen → Modelle**.
-2. Wählen Sie einen Anbieter und folgen Sie dem Verbindungsassistenten.
+2. Wählen Sie einen Anbieter und folgen Sie dem Verbindungsassistenten (oder melden Sie sich mit ChatGPT an).
 3. Fügen Sie den Schlüssel ein. Zusätzliche Felder (Region, Standort, Plan-Endpunkt) erscheinen nur, wenn der Anbieter sie benötigt.
 4. Wählen Sie ein Sprachmodell als aktives Modell.
 
 </Tab>
   <Tab value="CLI">
 
-Im TUI führen Sie `/model add` aus und füllen das Formular aus. Sie können auch ein Modell aus der Shell hinzufügen:
+Im TUI führen Sie `/model add` aus, um den interaktiven Verbindungsassistenten zu öffnen. Um ein Modell nicht-interaktiv über die Shell hinzuzufügen, übergeben Sie `<name>` und Anbieter-Flags:
 
 ```bash
-spirit model add
+spirit model add <name> --provider <id> --key <key>
 ```
 
 `SPIRIT_API_KEY` und `SPIRIT_API_BASE` überschreiben den gespeicherten Schlüssel und die Basis-URL für diesen Prozess, wenn Sie eine einmalige Aktion benötigen.

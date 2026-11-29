@@ -1,21 +1,32 @@
 ---
 title: ACP
-description: Implementado para clientes ACP. La página de descarga aún no lista un canal.
+description: Implementado para clientes ACP como spirit-acp. La página de descarga aún no lista un canal.
 ---
 
-ACP (Protocolo de Cliente Agente) está implementado como `spirit-acp` (`@spiritagent/acp-server`). Habla stdio ndJSON, comparte el mismo directorio de datos y llavero que Desktop y CLI, y puede ejecutar `--setup` para conectar un proveedor.
+ACP (Protocolo de Cliente Agente) está implementado como `spirit-acp` (`@spiritagent/acp-server`). Habla stdio ndJSON, comparte el mismo directorio de datos y llavero que Desktop y CLI, y admite `--setup` para la autenticación interactiva en terminal (Terminal Auth).
 
 **La página pública de descarga aún no lista ACP.** {{product.name|mdx}} todavía se está preparando para listarlo en el registro de ACP.
 
-## Configuración temporal antes del listado
+## Configuración y ajuste del cliente
 
-Hasta que se liste, instale y complete la configuración con `npx`:
+Ejecuta una vez la configuración interactiva del proveedor (escribe en la configuración compartida y en el llavero del sistema operativo):
 
 ```bash
 npx @spiritagent/acp-server --setup
 ```
 
-O apunte un cliente ACP (por ejemplo, Zed) a la entrada stdio:
+Si `@spiritagent/acp-server` está instalado globalmente, puedes ejecutar `spirit-acp --setup` directamente y apuntar tu cliente ACP (por ejemplo, Zed) al ejecutable `spirit-acp`:
+
+```json
+"agent_servers": {
+  "{{product.name}}": {
+    "command": "spirit-acp",
+    "args": []
+  }
+}
+```
+
+Para el desarrollo local en el monorepo, apunta el cliente a la entrada stdio compilada en su lugar:
 
 ```json
 "agent_servers": {
@@ -26,7 +37,14 @@ O apunte un cliente ACP (por ejemplo, Zed) a la entrada stdio:
 }
 ```
 
-Autentique con **Ejecutar en terminal**, complete `--setup`, luego `authenticate` y `session/new`.
+Autentica con **Ejecutar en terminal**, completa `--setup`, luego `authenticate` y `session/new`.
+
+## Capacidades
+
+- **Ciclo de vida de la sesión:** `session/new`, `session/load`, `session/prompt` (incluida la entrada de imágenes), `session/cancel`, `session/close`, `session/delete`, `session/set_mode`, además de `authenticate` y `logout`
+- **Permisos y Skills:** las aprobaciones de herramientas se conectan mediante `request_permission` de ACP, y las Skills habilitadas del espacio de trabajo y del usuario se anuncian como comandos de barra mediante `available_commands_update`
+
+## Entorno
 
 | Variable               | Rol                                                                                                |
 | ---------------------- | -------------------------------------------------------------------------------------------------- |

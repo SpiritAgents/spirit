@@ -1,21 +1,32 @@
 ---
 title: ACP
-description: Implementado para clientes ACP. A página de download ainda não lista um canal.
+description: Implementado para clientes ACP como spirit-acp. A página de download ainda não lista um canal.
 ---
 
-O ACP (Agent Client Protocol) é implementado como `spirit-acp` (`@spiritagent/acp-server`). Ele fala stdio ndJSON, compartilha o mesmo diretório de dados e chaveiro do Desktop e da CLI, e pode executar `--setup` para conectar um provedor.
+O ACP (Agent Client Protocol) é implementado como `spirit-acp` (`@spiritagent/acp-server`). Ele fala stdio ndJSON, compartilha o mesmo diretório de dados e chaveiro do Desktop e da CLI, e oferece suporte a `--setup` para Terminal Auth interativo.
 
 **A página pública de download ainda não lista o ACP.** O {{product.name|mdx}} ainda está se preparando para listá-lo no registro ACP.
 
-## Configuração temporária antes da listagem
+## Configuração e integração do cliente
 
-Até que seja listado, instale e conclua a configuração com `npx`:
+Execute a configuração interativa de provedor uma vez (grava na configuração compartilhada e no chaveiro do sistema operacional):
 
 ```bash
 npx @spiritagent/acp-server --setup
 ```
 
-Ou aponte um cliente ACP (por exemplo, Zed) para a entrada stdio:
+Se `@spiritagent/acp-server` estiver instalado globalmente, você pode executar `spirit-acp --setup` diretamente e apontar seu cliente ACP (por exemplo, Zed) para o executável `spirit-acp`:
+
+```json
+"agent_servers": {
+  "{{product.name}}": {
+    "command": "spirit-acp",
+    "args": []
+  }
+}
+```
+
+Para desenvolvimento local no monorepo, aponte o cliente para a entrada stdio compilada:
 
 ```json
 "agent_servers": {
@@ -27,6 +38,13 @@ Ou aponte um cliente ACP (por exemplo, Zed) para a entrada stdio:
 ```
 
 Autentique-se com **Run in terminal**, conclua `--setup`, depois `authenticate` e `session/new`.
+
+## Recursos
+
+- **Ciclo de vida de sessão:** `session/new`, `session/load`, `session/prompt` (incluindo entrada de imagens), `session/cancel`, `session/close`, `session/delete`, `session/set_mode`, além de `authenticate` e `logout`
+- **Permissões e Skills:** aprovações de ferramentas são encaminhadas via `request_permission` do ACP, e Skills ativadas do espaço de trabalho / do usuário são anunciadas como comandos de barra via `available_commands_update`
+
+## Ambiente
 
 | Variável               | Função                                                                                |
 | ---------------------- | ------------------------------------------------------------------------------------- |

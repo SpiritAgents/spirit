@@ -1,178 +1,291 @@
 ---
 title: Proveedores
-description: Trae tu propia clave, ejecuta el asistente de conexión y mantén el
-  mismo flujo de trabajo del agente cuando cambies de casa.
+description: Conéctate con tu propia clave de API o con OAuth de ChatGPT, ejecuta
+  el asistente de conexión y mantén el mismo flujo de trabajo del agente cuando
+  cambies de proveedor.
 ---
 
-{{product.name|mdx}} es BYOK. Creas una clave en la consola del proveedor, la pegas en Desktop o en la CLI, y {{product.name|mdx}} la guarda en el llavero del sistema operativo. Cambiar de casa no cambia cómo abres un workspace, apruebas ediciones o ejecutas el agente.
+{{product.name|mdx}} admite proveedores de API con tu propia clave (BYOK) así como **OAuth de ChatGPT**. Para proveedores con clave de API, crea una clave en la consola del proveedor y pégala en Desktop o en la CLI. Para **ChatGPT**, inicia sesión desde tu navegador; {{product.name|mdx}} guarda el paquete renovable de credenciales OAuth en el llavero del sistema operativo bajo `provider::{id}::oauth`, renueva automáticamente los tokens de portador y muestra tarjetas localizadas de recuperación ante errores (como **Administrar uso** o **Mejorar plan**) cuando se alcanzan límites de suscripción o elegibilidad. Cambiar de proveedor no cambia cómo abres un espacio de trabajo, apruebas ediciones o ejecutas el agente.
 
-El asistente de conexión es **Configuración → Modelos** en Desktop, o `/model add` / `spirit model add` en la CLI. Los campos adicionales aparecen solo cuando ese proveedor los necesita.
+Abre el asistente interactivo de conexión desde **Ajustes → Modelos** en Desktop, o ejecuta `/model add` en la TUI de la CLI. Para configuración con scripts o no interactiva, usa `spirit model add <name> …` en la CLI. Los campos adicionales aparecen solo cuando ese proveedor los necesita.
 
-{{product.name|mdx}} se comunica con los proveedores a través de uno de cuatro transportes. El asistente fija el tipo o te permite elegirlo.
+El selector de conexión muestra un grupo **Destacados** en la parte superior — **Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXAI** y **Vercel AI Gateway** — seguido de la lista completa de proveedores integrados ordenados alfabéticamente (37 presets integrados en total) y **Personalizado** al final.
 
-| Transporte          | Etiqueta del asistente                   | Uso típico                                                                   |
-| ------------------- | ---------------------------------------- | ---------------------------------------------------------------------------- |
-| `openai-compatible` | API de Chat Completions                  | La mayoría de los endpoints compatibles con OpenAI                           |
-| `open-responses`    | API de Responses / API de Open Responses | OpenAI, Azure, Vercel AI Gateway, Hugging Face y rutas de gateway opcionales |
-| `anthropic`         | API de Messages                          | Anthropic, MiniMax y endpoints compatibles con Messages opcionales           |
-| `bedrock`           | Amazon Bedrock                           | Solo Amazon Bedrock                                                          |
+{{product.name|mdx}} se comunica con los proveedores a través de uno de cuatro transportes. El asistente de Desktop fija el transporte predeterminado del proveedor u ofrece un selector de tipo de API (para **BytePlus**, **Cloudflare AI Gateway**, **Fireworks AI**, **Nebius Token Factory**, **OpenRouter**, **SiliconFlow**, **Volcengine** y **Personalizado**). Varios otros presets también declaran endpoints de transporte alternativos en el manifiesto que puedes seleccionar mediante `spirit model add --transport-kind` o `config.json`.
 
-Los presets de Google y Vertex AI fijan Chat Completions — el asistente no ofrece selector de transporte para ellos.
+| Transporte          | Etiqueta del asistente                   | Uso típico                                                              |
+| ------------------- | ---------------------------------------- | ----------------------------------------------------------------------- |
+| `openai-compatible` | API de Chat Completions                  | La mayoría de los endpoints compatibles con OpenAI                      |
+| `open-responses`    | API de Responses / API de Open Responses | OpenAI, ChatGPT, Azure, Meta, SpaceXAI, Vercel AI Gateway, Hugging Face |
+| `anthropic`         | API de Messages                          | Anthropic, MiniMax y endpoints compatibles con Messages opcionales      |
+| `bedrock`           | Amazon Bedrock                           | Solo Amazon Bedrock                                                     |
 
-Algunas casas añaden una segunda dimensión además de la clave:
+Los presets de Google y Vertex AI fijan Chat Completions: ni el asistente ni el manifiesto del preset ofrecen otro transporte para ellos.
 
-- **Sitios regionales** — Moonshot AI, SiliconFlow, MiniMax (China / Internacional); Alibaba (región + `workspaceId`); Tencent TokenHub (Guangzhou / Singapur)
+Algunos proveedores añaden una segunda dimensión sobre la credencial:
+
+- **Sitios regionales** — Alibaba (región + `workspaceId`), Kimi Code, MiniMax, Moonshot AI, SiliconFlow, StepFun (China / Internacional), Tencent TokenHub (Guangzhou / Singapur)
 - **Endpoints de plan** — Alibaba Token Plan, StepFun Step Plan, Z.ai / Zhipu AI GLM Coding Plan
 - **Campos de nube** — región de Bedrock, nombre de recurso de Azure, cuenta de Cloudflare (y gateway opcional), proyecto / ubicación de Vertex
 
-Si un proveedor no tiene nada de esto, el asistente es solo clave → importar modelos → elegir un modelo de lenguaje activo.
+Si un proveedor no tiene nada de esto, el asistente es solo credencial → importar modelos → elegir un modelo de lenguaje activo.
 
-{{product.name|mdx}} importa el catálogo de modelos y te permite asignar el modelo de lenguaje activo, además de los espacios de imagen / video / modelo de lenguaje secundario cuando el catálogo marca esas capacidades. Las opciones de razonamiento siguen los `supportedReasoningEfforts` declarados de cada modelo. Las herramientas expuestas por el proveedor, como la búsqueda web, se declaran por proveedor y las controla el interruptor **Herramientas del proveedor** — ver [Herramientas](./agent/tools.mdx#provider-tools).
+{{product.name|mdx}} importa el catálogo de modelos y te permite asignar el modelo de lenguaje activo, además de los espacios de imagen / video / modelo de lenguaje secundario cuando el catálogo marca esas capacidades. Las opciones de razonamiento siguen los `supportedReasoningEfforts` declarados de cada modelo (o `supportedEfforts` para modelos con esfuerzo de salida).
+
+Las herramientas declaradas por el proveedor, como la búsqueda web o el intérprete de código, se declaran por proveedor (`providerTools`) y se controlan mediante el interruptor **Herramientas del proveedor** en **Ajustes → Agentes** — consulta [Herramientas](./agent/tools.mdx#provider-tools). Si usas un proveedor que no declara búsqueda web integrada, la búsqueda web independiente está disponible a través de conectores MCP integrados como **Exa** (consulta [Integraciones](./customize/integrations.mdx) y [MCP](./customize/mcp.mdx)).
 
 Lo que el asistente escribe en `config.json` es una entrada totalmente declarativa: la base de API final, el transporte, el adaptador SDK y las declaraciones de herramientas del proveedor / subida de archivos / API de generación. El runtime lee esas declaraciones tal cual y nunca las vuelve a derivar de la identidad del proveedor — tus ediciones sobreviven, salvo las claves que posee el asistente, que una reconexión restablece (ver [Config](./config.mdx)).
 
 ## Catálogo
 
-Estas son las casas en el selector de conexión, en el mismo orden. Cada sección es la clave, el transporte, los campos adicionales de esa casa y lo que el asistente declara más allá de la clave. Salvo indicación contraria, la forma de credencial es una única clave de API guardada en el llavero. El asistente de Desktop y CLI anterior es el mismo para cada casa.
+Los 6 proveedores **Destacados** (**Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXAI**, **Vercel AI Gateway**) aparecen primero en el selector de conexión sin filtrar. A continuación se muestra el catálogo completo de los 37 proveedores integrados en orden alfabético tal como aparecen en el selector, seguidos de **Personalizado**. Salvo que una sección indique lo contrario, la credencial es una única clave de API guardada en el llavero.
 
-### OpenAI
+### Alibaba
 
-Crea una clave de API en la [plataforma de OpenAI](https://platform.openai.com/api-keys). {{product.name|mdx}} no vende el uso de OpenAI.
+Crea una clave de API en [Alibaba Cloud Model Studio / Bailian](https://bailian.console.aliyun.com).
 
-El asistente fija **API de Responses** (`open-responses`). No hay selector de transporte. Base predeterminada: `https://api.openai.com/v1`.
+Transporte predeterminado: **API de Chat Completions** (`openai-compatible`). El preset también declara **API de Messages** (`anthropic`, `/apps/anthropic`) y **API de Open Responses** (`open-responses`, `/compatible-mode/v1`) para la CLI o `config.json`. Base sin sitio: `https://dashscope.aliyuncs.com/compatible-mode/v1` (Messages: `https://dashscope.aliyuncs.com/apps/anthropic`).
 
-Chat después de importar. El razonamiento sigue al modelo. La generación de imagen y video aparece solo cuando el catálogo marca esas capacidades — asígnalas en los espacios de modelo de imagen / video.
+- **cn-beijing** (predeterminado) — `https://{workspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` (Messages: `/apps/anthropic`; se requiere ID del workspace)
+- **ap-southeast-1** — `https://{workspaceId}.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1` (Messages: `/apps/anthropic`; se requiere ID del workspace)
+- **us-virginia** — `https://dashscope-us.aliyuncs.com/compatible-mode/v1` (Messages: `/apps/anthropic`; sin ID del workspace)
+- **eu-central-1** — `https://{workspaceId}.eu-central-1.maas.aliyuncs.com/compatible-mode/v1` (Messages: `/apps/anthropic`; se requiere ID del workspace)
 
-Declara: la herramienta del proveedor **Búsqueda web** (ejecutada por el upstream dentro de la solicitud) y la API de generación de imágenes.
+**Token Plan** cambia a `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` (Messages: `https://token-plan.cn-beijing.maas.aliyuncs.com/apps/anthropic`) e ignora el sitio / ID del workspace. Notas: [Token Plan](https://bailian.console.aliyun.com/cn-beijing?tab=doc#/doc/?type=model&url=3029020). Token Plan siempre usa el endpoint del plan `cn-beijing`, incluso si elegiste otro sitio.
+
+Chat después de la importación. Otras capacidades siguen el catálogo.
+
+Declara: las herramientas del proveedor **Búsqueda web** e **Intérprete de código** (interruptores del cuerpo de la solicitud ejecutados por el upstream), además de `reasoningSummary` y `storedState` en Open Responses.
+
+### Amazon Bedrock
+
+En la [consola de AWS Bedrock](https://console.aws.amazon.com/bedrock), crea una clave de API Bearer o un usuario de IAM que pueda llamar a Bedrock.
+
+**Amazon Bedrock** fijo (`bedrock`). Forma de host predeterminada: `https://bedrock.{awsRegion}.amazonaws.com`.
+
+- **Región de AWS** (obligatorio), por ejemplo `us-east-1`
+- **Autenticación**: **Bearer** o **IAM**
+  - Bearer — pega una clave de API de Bedrock y un ID de modelo. Los modelos **no** se obtienen automáticamente.
+  - IAM — ID de clave de acceso + clave de acceso secreta. {{product.name|mdx}} lista los modelos fundacionales de la cuenta.
+
+Chat después de elegir un modelo. Otras capacidades siguen a ese modelo. Las claves Bearer funcionan solo para inferencia. `ListFoundationModels` no acepta Bearer, por lo que la importación del catálogo necesita IAM.
+
+La región se materializa en la base de API final y en `options.awsRegion`. Bearer se guarda como la clave del proveedor; IAM se guarda como slots de credenciales `accessKeyId` / `secretAccessKey`.
 
 ### Anthropic
 
-Crea una clave de API en la [consola de Anthropic](https://console.anthropic.com/settings/keys).
+_Destacado._ Crea una clave de API en la [consola de Anthropic](https://console.anthropic.com/settings/keys).
 
 **API de Messages** fija (`anthropic`). Base predeterminada: `https://api.anthropic.com/v1`.
 
 Chat después de importar. El razonamiento sigue al modelo. No hay espacio de generación de imagen o video en el lado de {{product.name|mdx}} a menos que una entrada posterior del catálogo lo marque.
 
-### Google
+### Azure
 
-Crea una clave de API en [Google AI Studio](https://aistudio.google.com/apikey).
+Crea una clave para tu recurso de Azure OpenAI en el [portal de Azure](https://portal.azure.com).
 
-**API de Chat Completions** fija (`openai-compatible`); el asistente no ofrece selector de transporte. Base predeterminada: `https://generativelanguage.googleapis.com/v1beta`.
+**API de Responses** fija (`open-responses`). Sin selector de transporte.
 
-Chat después de importar. La generación de imagen se asigna solo cuando el catálogo la marca. Para Vertex AI (proyecto / ubicación de GCP), usa [Google Vertex AI](#google-vertex-ai).
+- **Nombre del recurso** (obligatorio) — de 2 a 64 caracteres, letras, números y guiones; no puede comenzar ni terminar con un guion
 
-### SpaceXAI
-
-Crea una clave de API en la [consola de SpaceXAI](https://console.x.ai/team/default/api-keys).
-
-**API de Open Responses** fija (`open-responses`). Base predeterminada: `https://api.x.ai/v1`.
-
-Chat después de la importación. El razonamiento, la imagen y el video siguen el catálogo importado: asigna espacios cuando aparezcan.
-
-Declara: la herramienta del proveedor **Búsqueda web** (ejecutada por el upstream dentro de la solicitud).
-
-### Vercel AI Gateway
-
-Crea una clave en el panel de [Vercel AI Gateway](https://vercel.com/docs/ai-gateway).
-
-Fijado **Open Responses API** (`open-responses`). Base predeterminada: `https://ai-gateway.vercel.sh/v1`.
-
-Chat más lo que exponga el catálogo del gateway. La generación de imágenes se toma del catálogo `type=image`, no de las etiquetas.
-
-No inferir visión ni generación de imágenes a partir de etiquetas. MiniMax M3 a través de este gateway no devuelve una secuencia de pensamiento visible en Open Responses.
-
-Declara: la herramienta del proveedor **Perplexity Search** (ejecutada por el gateway dentro de la solicitud) y las API de generación de imágenes / videos.
-
-### Cloudflare AI Gateway
-
-Crea un token de API en el [panel de Cloudflare](https://developers.cloudflare.com/ai-gateway/). También necesitas el ID de cuenta.
-
-Selector: **Chat Completions**, **Open Responses** o **Messages**. La base se construye con la cuenta: `https://api.cloudflare.com/client/v4/accounts/{accountId}/ai/v1`.
-
-- **ID de cuenta** (obligatorio) — hexadecimal de 32 caracteres
-- **ID de gateway** (opcional) — se escribe como una cabecera de solicitud literal `cf-aig-gateway-id`
-
-Sin un ID de cuenta, el asistente no puede construir la base de API. El chat y otras capacidades siguen los modelos que el gateway expone.
-
-### DeepSeek
-
-Crea una clave de API en la [plataforma DeepSeek](https://platform.deepseek.com/api-keys).
-
-La conexión usa de forma predeterminada la **API de Chat Completions** (`openai-compatible`). Base predeterminada: `https://api.deepseek.com/v1`. Las alternativas explícitas son **Open Responses** (`open-responses`, base `https://api.deepseek.com`) y **Messages** (`anthropic`, base `https://api.deepseek.com/anthropic`).
-
-Chat después de la importación. El razonamiento sigue al modelo.
-
-Declara: la herramienta del proveedor **Búsqueda web** (una declaración `function` estática; {{product.name|mdx}} ejecuta las llamadas con `POST /v1/tools/search`).
-
-### OpenRouter
-
-Crea una clave en [OpenRouter](https://openrouter.ai/keys).
-
-Selector: **Chat Completions**, **Open Responses** o **Messages**. Base predeterminada: `https://openrouter.ai/api/v1`.
-
-Chat más generación de imagen o video marcada en el catálogo cuando OpenRouter exponga esos modelos.
-
-Declara: la API de generación de videos.
-
-### Fireworks AI
-
-Crea una clave de API en la [consola de Fireworks](https://app.fireworks.ai/settings/users/api-keys).
-
-Selector: **Chat Completions**, **Messages** o **Open Responses**. Base de Chat/Responses: `https://api.fireworks.ai/inference/v1`. Base de Messages: `https://api.fireworks.ai/inference`.
-
-Chat después de la importación. Otras capacidades siguen el catálogo de Fireworks.
-
-### Together AI
-
-Crea una clave de API en la [consola de Together AI](https://api.together.ai/settings/api-keys).
-
-Fijado **Chat Completions API**. Base predeterminada: `https://api.together.ai/v1`.
-
-Chat después de la importación. Asigna espacios de imagen o video solo cuando el catálogo los marque.
-
-Declara: las API de generación de imágenes y videos.
-
-### Groq
-
-Crea una clave de API en la [consola de Groq](https://console.groq.com).
-
-Fijado **Chat Completions API**. Base predeterminada: `https://api.groq.com/openai/v1`.
-
-Chat después de la importación. El razonamiento sigue al modelo cuando Groq lo expone.
-
-### DeepInfra
-
-Crea una clave de API en el [panel de DeepInfra](https://deepinfra.com/dash/keys).
-
-Fijado **Chat Completions API**. Base predeterminada: `https://api.deepinfra.com/v1/openai`.
-
-Chat después de la importación. Otras capacidades siguen el catálogo.
-
-Declara: las API de generación de imágenes y videos.
+{{product.name|mdx}} construye `https://{resourceName}.openai.azure.com/openai/v1`. Chat después de importar. La generación de imágenes sigue el catálogo de Azure cuando está marcada. Declara `reasoningSummary`.
 
 ### Baseten
 
 Crea una clave de API en la [consola de Baseten](https://app.baseten.co/settings/api_keys).
 
-Fijado **Chat Completions API**. Base predeterminada: `https://inference.baseten.co/v1`.
+**API de Chat Completions** fija (`openai-compatible`). Base predeterminada: `https://inference.baseten.co/v1`.
 
 Chat después de la importación. Otras capacidades siguen el catálogo.
+
+### BytePlus
+
+Crea una clave de API en la [consola de BytePlus Ark](https://console.byteplus.com/ark/apiKey).
+
+Selector: **Chat Completions** (`openai-compatible`, predeterminado) o **API de Responses** (`open-responses`). Base predeterminada: `https://ark.ap-southeast.bytepluses.com/api/v3`.
+
+Chat después de la importación. Otras capacidades siguen el catálogo.
+
+Declara: la API de generación de videos, una fusión literal `stream_options` en el cuerpo de la solicitud y `defaultInputItemStatus` / `storedState` en Open Responses.
+
+### Cerebras
+
+Crea una clave de API en la consola de Cerebras.
+
+**API de Chat Completions** fija (`openai-compatible`). Base predeterminada: `https://api.cerebras.ai/v1`.
+
+Chat después de la importación. {{product.name|mdx}} obtiene tu lista autenticada de modelos de Shared Inference y la enriquece con metadatos del catálogo público cuando están disponibles.
+
+Declara: `inlineImageInput` (materializa las entradas de imagen como URLs de datos base64).
+
+### ChatGPT
+
+_Destacado._ Inicia sesión desde tu navegador con **OAuth de ChatGPT** — no se requiere clave de API.
+
+**API de Responses** fija (`open-responses`). Base predeterminada: `https://api.openai.com/v1`.
+
+{{product.name|mdx}} guarda el paquete de credenciales OAuth en el llavero del sistema operativo bajo `provider::{id}::oauth` y renueva los tokens de portador automáticamente. Si tu cuenta alcanza un límite de uso o un error de elegibilidad del plan, la conversación muestra una tarjeta localizada de recuperación con acciones directas (**Administrar uso** / **Mejorar plan**).
+
+Importa el catálogo de modelos de Sign in with ChatGPT (SIWC) (`GET /v1/models`). El razonamiento y las entradas de documentos / imágenes siguen el catálogo.
+
+Declara: la herramienta del proveedor **Búsqueda web** (ejecutada por el upstream dentro de la solicitud), además de `auth: "chatgpt-oauth"`, `statelessStreamingResponses`, `applyPatch` y `reasoningSummary`.
+
+### Cloudflare AI Gateway
+
+Crea un token de API en el [panel de Cloudflare](https://developers.cloudflare.com/ai-gateway/). También necesitas el ID de cuenta.
+
+Selector: **Chat Completions** (predeterminado), **Open Responses** o **Messages**. La base se construye con la cuenta: `https://api.cloudflare.com/client/v4/accounts/{accountId}/ai/v1`.
+
+- **ID de cuenta** (obligatorio) — hexadecimal de 32 caracteres
+- **ID de gateway** (opcional) — se escribe como una cabecera de solicitud literal `cf-aig-gateway-id`
+
+Sin un ID de cuenta, el asistente no puede construir la base de API. Cloudflare AI Gateway no tiene API de catálogo de modelos: introduce los IDs de modelo manualmente.
+
+Declara: `toolsRejectReasoningEffort` en Chat Completions y `reasoningSummary` en Open Responses.
+
+### Cohere
+
+Crea una clave de API en el [panel de Cohere](https://dashboard.cohere.com).
+
+**API de Chat Completions** fija (`openai-compatible`). Base predeterminada: `https://api.cohere.com/v2` (catálogo de modelos obtenido desde `https://api.cohere.com/v1/models`).
+
+Chat después de la importación. Otras capacidades siguen el catálogo.
+
+### DeepInfra
+
+Crea una clave de API en el [panel de DeepInfra](https://deepinfra.com/dash/keys).
+
+**API de Chat Completions** fija (`openai-compatible`). Base predeterminada: `https://api.deepinfra.com/v1/openai`.
+
+Chat después de la importación. Otras capacidades siguen el catálogo.
+
+Declara: las API de generación de imágenes y videos.
+
+### DeepSeek
+
+Crea una clave de API en la [plataforma DeepSeek](https://platform.deepseek.com/api-keys).
+
+Transporte predeterminado: **API de Chat Completions** (`openai-compatible`), base `https://api.deepseek.com/v1`. Los transportes alternativos declarados en el preset son **Open Responses** (`open-responses`, base `https://api.deepseek.com`) y **Messages** (`anthropic`, base `https://api.deepseek.com/anthropic`).
+
+Chat después de la importación. El razonamiento sigue al modelo.
+
+Declara: la herramienta del proveedor **Búsqueda web** (una declaración `function` estática; {{product.name|mdx}} ejecuta las llamadas con `POST /v1/tools/search`).
+
+### Fireworks AI
+
+Crea una clave de API en la [consola de Fireworks](https://app.fireworks.ai/settings/users/api-keys).
+
+Selector: **Chat Completions** (predeterminado), **Open Responses** o **Messages**. Base de Chat / Responses: `https://api.fireworks.ai/inference/v1`. Base de Messages: `https://api.fireworks.ai/inference`.
+
+Chat después de la importación. Otras capacidades siguen el catálogo de Fireworks. Declara `reasoningSummary` en Open Responses.
+
+### Google
+
+_Destacado._ Crea una clave de API en [Google AI Studio](https://aistudio.google.com/apikey).
+
+**API de Chat Completions** fija (`openai-compatible`); el asistente no ofrece selector de transporte. Base predeterminada: `https://generativelanguage.googleapis.com/v1beta`.
+
+Chat después de importar. La generación de imagen se asigna solo cuando el catálogo la marca. Para Vertex AI (proyecto / ubicación de GCP), usa [Google Vertex AI](#google-vertex-ai).
+
+### Google Vertex AI
+
+Usa un proyecto de GCP que tenga Vertex AI habilitado. La autenticación es ADC, una cuenta de servicio o una clave de API Express, no una clave genérica de OpenAI.
+
+**API de Chat Completions** fija (`openai-compatible`); el asistente no ofrece selector de transporte. La base se convierte en `https://{location}-aiplatform.googleapis.com/v1/projects/{project}/locations/{location}`.
+
+- **ID del proyecto de GCP** y **Ubicación** (obligatorio), por ejemplo `us-central1`
+- **Autenticación**
+  - **ADC** — Credenciales predeterminadas de la aplicación en esta máquina (`GOOGLE_APPLICATION_CREDENTIALS`)
+  - **Cuenta de servicio** — correo electrónico del cliente + clave privada; se usa para obtener la lista de modelos
+  - **Clave de API Express** — usa `https://aiplatform.googleapis.com/v1/publishers/google`, no necesita proyecto / ubicación y no puede obtener el catálogo; agrega un ID de modelo manualmente
+
+Chat después de seleccionar un modelo. Para claves de AI Studio sin un proyecto de GCP, usa [Google](#google). El modo de cuenta de servicio necesita tanto el correo electrónico como la clave privada para listar modelos y los guarda en slots de credenciales `clientEmail` / `privateKey` con `options.project` / `options.location`.
+
+### Groq
+
+Crea una clave de API en la [consola de Groq](https://console.groq.com).
+
+**API de Chat Completions** fija (`openai-compatible`). Base predeterminada: `https://api.groq.com/openai/v1`.
+
+Chat después de la importación. El razonamiento sigue al modelo cuando Groq lo expone.
 
 ### Hugging Face
 
 Crea un token en [configuración de Hugging Face](https://huggingface.co/settings/tokens).
 
-**Open Responses API** fijo. Base predeterminada: `https://router.huggingface.co/v1`.
+**API de Open Responses** fija (`open-responses`). Base predeterminada: `https://router.huggingface.co/v1`.
 
 Chat después de la importación. Otras capacidades siguen el catálogo del enrutador.
 
-Declara: las API de generación de imágenes y videos.
+Declara: las API de generación de imágenes y videos, además de `reasoningSummary`.
+
+### Kimi Code
+
+Crea una clave de API de Kimi Code en la [consola de Kimi Code](https://www.kimi.com/code/console).
+
+Transporte predeterminado: **API de Chat Completions** (`openai-compatible`); el preset también declara **API de Messages** (`anthropic`) para la CLI o `config.json`.
+
+- **Internacional** (predeterminado) — `https://api.kimi.ai/coding/v1` (Messages: `https://api.kimi.ai/coding`)
+- **China** — `https://api.kimi.com/coding/v1` (Messages: `https://api.kimi.com/coding`)
+
+Chat después de la importación. Esto es independiente de [Moonshot AI](#moonshot-ai); una clave de Kimi Code y una clave de Moonshot Open Platform son conexiones diferentes, y el endpoint de búsqueda alojado aquí es específico de Kimi Code.
+
+Declara: la herramienta del proveedor **Búsqueda web** (ejecutada por el host mediante `POST /search` en la raíz compatible con OpenAI), subida de archivos de video (referencias `ms://`) y una fusión literal `stream_options` en el cuerpo de la solicitud.
+
+### Meituan
+
+Crea una clave de API en la [consola de LongCat](https://longcat.chat/platform/api_keys).
+
+Transporte predeterminado: **API de Chat Completions** (`openai-compatible`), base `https://api.longcat.chat/openai/v1`. El preset también declara **API de Messages** (`anthropic`, base `https://api.longcat.chat/anthropic/v1`) para la CLI o `config.json`.
+
+Chat después de la importación. Otras capacidades siguen el catálogo.
+
+Declara: la codificación de wire del interruptor de thinking (`thinkingSwitch`), para que los modelos con interruptor de thinking tengan un control funcional.
+
+### Meta
+
+Crea una clave de API en la consola de desarrolladores de Meta AI.
+
+Transporte predeterminado: **API de Responses** (`open-responses`). El preset también declara **API de Chat Completions** (`openai-compatible`) y **API de Messages** (`anthropic`) para la CLI o `config.json`. Los tres transportes usan la base `https://api.meta.ai/v1`.
+
+Chat después de la importación. El razonamiento y las capacidades multimodales siguen el catálogo.
+
+Declara: la herramienta del proveedor **Búsqueda web** en Open Responses y Messages (ninguna en Chat Completions), subida de archivos en Open Responses (`/files`, propósito `user_data`, límite de 1 GiB) con `responsesFileUpload`, `reasoningSummary`, `chatMediaValidation` en Chat Completions y la API de generación de imágenes.
+
+### MiniMax
+
+Crea una clave de API en la consola de MiniMax para el sitio que usarás: [China](https://platform.minimax.cn/console/) o [Internacional](https://platform.minimax.io/console/).
+
+Transporte predeterminado: **API de Messages** (`anthropic`); el preset también declara **API de Chat Completions** (`openai-compatible`) para la CLI o `config.json`.
+
+- **Internacional** (predeterminado) — `https://api.minimax.io/anthropic/v1` (Messages) / `https://api.minimax.io/v1` (Chat Completions)
+- **China** — `https://api.minimax.cn/anthropic/v1` (Messages) / `https://api.minimax.cn/v1` (Chat Completions)
+
+Chat después de la importación. La lista `/models` aguas arriba no tiene indicadores multimodales; solo M3 se trata como compatible con entrada de imagen / video. A través de Vercel AI Gateway en Open Responses, MiniMax M3 no devuelve un flujo de pensamiento visible.
+
+Declara: la herramienta del proveedor **Búsqueda web** (una herramienta de servidor de la API de Messages ejecutada por el upstream) y subida de archivos de video fijada por región (`https://api.minimax.io/v1/files/upload` o `https://api.minimax.cn/v1/files/upload`, referencias `mm_file://`).
+
+### Mistral
+
+Crea una clave de API en la [consola de Mistral](https://console.mistral.ai).
+
+**API de Chat Completions** fija (`openai-compatible`). Base predeterminada: `https://api.mistral.ai/v1`.
+
+Chat después de la importación. Otras capacidades siguen el catálogo.
+
+### Modal
+
+Crea un **Proxy Token** (`wk-ID.ws-SECRET`) en tu espacio de trabajo de Modal — usa un Proxy Token, no un Member ni un API Token.
+
+Transporte predeterminado: **API de Chat Completions** (`openai-compatible`); el preset también declara **API de Open Responses** (`open-responses`) y **API de Messages** (`anthropic`) para la CLI o `config.json`. Los tres transportes usan la base `https://inference.us-west.modal.direct/v1`.
+
+El catálogo solo lista los Shared Endpoints desplegados en tu espacio de trabajo. Puedes conectarte antes de desplegar ningún endpoint y luego reconectar para actualizar la lista de modelos una vez desplegados.
 
 ### Moonshot AI
 
 Crea una clave de API en la consola de Moonshot para el sitio que usarás: [China](https://platform.kimi.com/console/api-keys) o [Internacional](https://platform.kimi.ai/console/api-keys).
 
-**Chat Completions API** fijo. Sin selector de transporte.
+**API de Chat Completions** fija (`openai-compatible`). Sin selector de transporte.
 
 - **Internacional** (predeterminado) — `https://api.moonshot.ai/v1`
 - **China** — `https://api.moonshot.cn/v1`
@@ -181,212 +294,157 @@ Este es el proveedor de Moonshot Open Platform, no [Kimi Code](#kimi-code). Una 
 
 Declara: la herramienta del proveedor **Búsqueda web** (un esquema estático de herramienta `function`; {{product.name|mdx}} ejecuta las llamadas con `POST /v1/tools/search_pro`) y subida de archivos de video (referencias `ms://`).
 
-### Kimi Code
+### Nebius Token Factory
 
-Crea una clave de API de Kimi Code en la [consola de Kimi Code](https://www.kimi.com/code/console).
+Crea una clave de API en Nebius Token Factory.
 
-**Chat Completions API** fijo. Base predeterminada: `https://api.kimi.com/coding/v1`. Existe una base Messages en `https://api.kimi.com/coding` pero el asistente no ofrece selector.
+Selector: **Chat Completions** (`openai-compatible`, predeterminado) o **Open Responses** (`open-responses`). Base predeterminada: `https://api.tokenfactory.nebius.com/v1`.
 
-Chat después de la importación. La búsqueda alojada aquí es específica de este proveedor, no de moonshot-ai.
+Chat después de la importación. Importa modelos de lenguaje activos de salida de texto desde `/models?verbose=true` junto con sus modalidades declaradas de entrada de imagen y video.
 
-Declara: la herramienta del proveedor **Búsqueda web** (ejecutada por el host contra el endpoint de búsqueda declarado), subida de archivos de video (referencias `ms://`) y una fusión literal `stream_options` en el cuerpo de la solicitud.
+### OpenAI
 
-### Z.ai
+_Destacado._ Crea una clave de API en la [plataforma de OpenAI](https://platform.openai.com/api-keys). {{product.name|mdx}} no vende el uso de OpenAI.
 
-Crea una clave de API en la [consola de Z.ai](https://z.ai/manage-apikey/apikey-list). Notas del Coding Plan: [GLM Coding Plan](https://docs.z.ai/devpack/quick-start).
+**API de Responses** fija (`open-responses`). No hay selector de transporte. Base predeterminada: `https://api.openai.com/v1`.
 
-**Chat Completions API** fijo. Base predeterminada: `https://api.z.ai/api/paas/v4`.
+Chat después de importar. El razonamiento sigue al modelo. La generación de imagen y video aparece solo cuando el catálogo marca esas capacidades — asígnalas en los espacios de modelo de imagen / video.
 
-Activa **GLM Coding Plan** en el asistente para usar `https://api.z.ai/api/coding/paas/v4` en lugar de la base PaaS predeterminada.
+Declara: la herramienta del proveedor **Búsqueda web** (ejecutada por el upstream dentro de la solicitud), `applyPatch`, `reasoningSummary` y la API de generación de imágenes.
 
-Chat después de la importación. El razonamiento sigue al modelo.
+### OpenRouter
 
-Declara: la herramienta del proveedor **Búsqueda web** (ejecutada por el host; `max_results` 1–50).
+Crea una clave en [OpenRouter](https://openrouter.ai/keys).
 
-### Zhipu AI
+Selector: **Chat Completions** (predeterminado), **Open Responses** o **Messages**. Base predeterminada: `https://openrouter.ai/api/v1`.
 
-Crea una clave de API en la [consola de Zhipu AI](https://bigmodel.cn/console). Notas del Coding Plan: [GLM Coding Plan](https://docs.bigmodel.cn/cn/coding-plan/quick-start).
+Chat más generación de imagen o video marcada en el catálogo cuando OpenRouter exponga esos modelos.
 
-**Chat Completions API** fijo. Base predeterminada: `https://open.bigmodel.cn/api/paas/v4`.
-
-Activa **GLM Coding Plan** para usar `https://open.bigmodel.cn/api/coding/paas/v4`.
-
-Chat después de la importación. El razonamiento sigue al modelo.
-
-Declara: la herramienta del proveedor **Búsqueda web** (ejecutada por el host; `max_results` 1–50).
-
-### Alibaba
-
-Crea una clave de API en [Alibaba Cloud Model Studio / Bailian](https://bailian.console.aliyun.com).
-
-**Chat Completions API** fijo. Compatible predeterminado: `https://dashscope.aliyuncs.com/compatible-mode/v1`.
-
-- **cn-beijing** (predeterminado) — `https://{workspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` (se requiere el id del workspace)
-- **ap-southeast-1** — se requiere el id del workspace
-- **us-virginia** — `https://dashscope-us.aliyuncs.com/compatible-mode/v1` (sin id del workspace)
-- **eu-central-1** — se requiere el id del workspace
-
-**Token Plan** cambia a `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` e ignora el sitio / workspace. Notas: [Token Plan](https://bailian.console.aliyun.com/cn-beijing?tab=doc#/doc/?type=model&url=3029020). Token Plan siempre usa el endpoint del plan cn-beijing, incluso si elegiste otro sitio.
-
-Chat después de la importación. Otras capacidades siguen el catálogo.
-
-Declara: las herramientas del proveedor **Búsqueda web** y **Intérprete de código** (interruptores del cuerpo de la solicitud, ejecutados por el upstream).
-
-### MiniMax
-
-Crea una clave de API en la consola de MiniMax para el sitio que usarás: [China](https://platform.minimax.cn/console/) o [Internacional](https://platform.minimax.io/console/).
-
-**Messages API** fijo (`anthropic`). Base Messages Internacional: `https://api.minimax.io/anthropic/v1`.
-
-- **Internacional** (predeterminado) — `https://api.minimax.io/v1` (con forma de Chat) / `https://api.minimax.io/anthropic/v1` (Messages)
-- **China** — `https://api.minimax.cn/v1`
-
-Chat después de la importación. La lista `/models` aguas arriba no tiene indicadores multimodales; solo M3 se trata como compatible con entrada de imagen / video. A través de Vercel AI Gateway en Open Responses, MiniMax M3 no devuelve un flujo de pensamiento visible.
-
-Declara: la herramienta del proveedor **Búsqueda web** (una herramienta de servidor de la API de Messages, ejecutada por el upstream) y subida de archivos de video (referencias `mm_file://`).
-
-### Xiaomi
-
-Crea una clave de API en la [consola de Xiaomi MiMo](https://platform.xiaomimimo.com/console/api-keys).
-
-**API de Chat Completions** fija. Base predeterminada: `https://api.xiaomimimo.com/v1`.
-
-Chatea después de la importación. Otras capacidades siguen el catálogo.
+Declara: la API de generación de videos, `openRouterAnthropicReasoning` y `reasoningSummary` en Open Responses.
 
 ### SiliconFlow
 
 Crea una clave de API en la consola de SiliconFlow para el sitio que usarás: [Internacional](https://cloud.siliconflow.com/me/account/ak) o [China](https://cloud.siliconflow.cn/me/account/ak).
 
-Selector: **Chat Completions** o **Messages**.
+Selector: **Chat Completions** (predeterminado) o **Messages**.
 
 - **Internacional** (predeterminado) — `https://api.siliconflow.com/v1`
 - **China** — `https://api.siliconflow.cn/v1`
 
-Chatea después de la importación. Otras capacidades siguen el catálogo.
+Chat después de la importación. Otras capacidades siguen el catálogo.
 
 Declara: las API de generación de imágenes y videos.
+
+### SpaceXAI
+
+_Destacado._ Crea una clave de API en la [consola de SpaceXAI](https://console.x.ai/team/default/api-keys).
+
+**API de Open Responses** fija (`open-responses`). Base predeterminada: `https://api.x.ai/v1`.
+
+Chat después de la importación. El razonamiento, la imagen y el video siguen el catálogo importado: asigna espacios cuando aparezcan.
+
+Declara: la herramienta del proveedor **Búsqueda web** (ejecutada por el upstream dentro de la solicitud) y `reasoningSummary`.
 
 ### StepFun
 
 Crea una clave de API en la [plataforma StepFun China](https://platform.stepfun.com) o en la [plataforma internacional](https://platform.stepfun.ai). Notas del Step Plan: [Step Plan](https://platform.stepfun.com/docs/zh/step-plan/integrations/reasoning-api).
 
-**API de Chat Completions** fija.
+Transporte predeterminado: **API de Chat Completions** (`openai-compatible`); el preset también declara **API de Open Responses** (`open-responses`) y **API de Messages** (`anthropic`) para la CLI o `config.json`.
 
-- **Internacional** (predeterminado) — `https://api.stepfun.ai/v1`
-- **China** — `https://api.stepfun.com/v1`
+- **Internacional** (predeterminado) — `https://api.stepfun.ai/v1` (Chat / Responses) / `https://api.stepfun.ai` (Messages)
+- **China** — `https://api.stepfun.com/v1` (Chat / Responses) / `https://api.stepfun.com` (Messages)
 
-**Step Plan** mantiene la ruta `/step_plan/v1` y solo cambia el host (`api.stepfun.com` vs `api.stepfun.ai`).
+**Step Plan** cambia a `https://api.stepfun.com/step_plan/v1` (Chat / Responses) o `https://api.stepfun.com/step_plan` (Messages), anulando la selección de sitio.
 
-Chatea después de la importación. El razonamiento sigue al modelo.
+Chat después de la importación. El razonamiento sigue al modelo.
 
-Declara: la herramienta del proveedor **Búsqueda web** (ejecutada por el host; `max_results` 1–20), subida de archivos de video (referencias `stepfile://`, tope de 128 MiB) y la API de generación de imágenes.
-
-### Volcengine
-
-Crea una clave de API en la [consola de Volcengine Ark](https://console.volcengine.com/ark/apiKey).
-
-Selector: **Chat Completions** o **Responses API**. Base predeterminada: `https://ark.cn-beijing.volces.com/api/v3`.
-
-Chatea después de la importación. Otras capacidades siguen el catálogo.
-
-Declara: la API de generación de videos.
-
-### BytePlus
-
-Crea una clave de API en la [consola de BytePlus Ark](https://console.byteplus.com/ark/apiKey).
-
-Selector: **Chat Completions** o **Responses API**. Base predeterminada: `https://ark.ap-southeast.bytepluses.com/api/v3`.
-
-Chatea después de la importación. Otras capacidades siguen el catálogo.
-
-Declara: la API de generación de videos.
-
-### Meituan
-
-Crea una clave de API en la [consola de LongCat](https://longcat.chat/platform/api_keys).
-
-**API de Chat Completions** fija. Base predeterminada: `https://api.longcat.chat/openai/v1`.
-
-Chatea después de la importación. Otras capacidades siguen el catálogo.
-
-Declara: la codificación de wire del interruptor de thinking (`thinkingSwitch`), para que los modelos con interruptor de thinking tengan un control funcional.
+Declara: la herramienta del proveedor **Búsqueda web** (ejecutada por el host mediante `POST /search`; `max_results` 1–20), subida de archivos de video (referencias `stepfile://`, límite de 128 MiB) y la API de generación de imágenes.
 
 ### Tencent TokenHub
 
 Crea una clave de API en la [consola de Tencent TokenHub](https://console.cloud.tencent.com/tokenhub).
 
-**API de Chat Completions** fija. El asistente no ofrece Responses ni Messages.
+**API de Chat Completions** fija (`openai-compatible`). El asistente no ofrece Responses ni Messages.
 
 - **Guangzhou** (predeterminado) — `https://tokenhub.tencentmaas.com/v1`
 - **Singapur** — `https://tokenhub-intl.tencentmaas.com/v1`
 
-Chatea después de la importación. No confíes en la búsqueda web inyectada en Chat. TokenHub documenta `web_search_options` para Chat y `web_search` para Responses, pero la inyección en Chat no funciona en la práctica, y Responses solo está en algunos modelos. Por lo tanto, {{product.name|mdx}} mantiene solo Chat Completions.
+Chat después de la importación. No confíes en la búsqueda web inyectada en Chat. TokenHub documenta `web_search_options` para Chat y `web_search` para Responses, pero la inyección en Chat no funciona en la práctica, y Responses solo está en algunos modelos. Por lo tanto, {{product.name|mdx}} mantiene solo Chat Completions.
 
-### Mistral
+### Together AI
 
-Crea una clave de API en la [consola de Mistral](https://console.mistral.ai).
+Crea una clave de API en la [consola de Together AI](https://api.together.ai/settings/api-keys).
 
-**API de Chat Completions** fija. Base predeterminada: `https://api.mistral.ai/v1`.
+**API de Chat Completions** fija (`openai-compatible`). Base predeterminada: `https://api.together.ai/v1`.
 
-Chatea después de la importación. Otras capacidades siguen el catálogo.
+Chat después de la importación. Asigna espacios de imagen o video solo cuando el catálogo los marque.
 
-### Cohere
+Declara: las API de generación de imágenes y videos.
 
-Crea una clave de API en el [panel de Cohere](https://dashboard.cohere.com).
+### Vercel AI Gateway
 
-**API de Chat Completions** fija. Base predeterminada: `https://api.cohere.com/v2`.
+_Destacado._ Crea una clave en el panel de [Vercel AI Gateway](https://vercel.com/docs/ai-gateway).
 
-Chatea después de la importación. Otras capacidades siguen el catálogo.
+**API de Open Responses** fija (`open-responses`). Base predeterminada: `https://ai-gateway.vercel.sh/v1`.
 
-### Azure
+Chat más lo que exponga el catálogo del gateway. La generación de imágenes se toma del catálogo `type=image`, no de las etiquetas.
 
-Cree una clave para su recurso de Azure OpenAI en el [portal de Azure](https://portal.azure.com).
+No inferir visión ni generación de imágenes a partir de etiquetas. MiniMax M3 a través de este gateway no devuelve una secuencia de pensamiento visible en Open Responses.
 
-**Responses API** fija (`open-responses`). Sin selector de transporte.
+Declara: la herramienta del proveedor **Perplexity Search** (ejecutada por el gateway dentro de la solicitud), `reasoningSummary` y las API de generación de imágenes / videos.
 
-- **Nombre del recurso** (obligatorio) — de 2 a 64 caracteres, letras, números y guiones; no puede comenzar ni terminar con un guion
+### Volcengine
 
-{{product.name|mdx}} construye `https://{resource}.openai.azure.com/openai/v1`. Chat después de importar. La generación de imágenes sigue el catálogo de Azure cuando está marcada.
+Crea una clave de API en la [consola de Volcengine Ark](https://console.volcengine.com/ark/apiKey).
 
-### Amazon Bedrock
+Selector: **Chat Completions** (`openai-compatible`, predeterminado) o **API de Responses** (`open-responses`). Base predeterminada: `https://ark.cn-beijing.volces.com/api/v3`.
 
-En la [consola de AWS Bedrock](https://console.aws.amazon.com/bedrock), cree una clave de API Bearer o un usuario de IAM que pueda llamar a Bedrock.
+Chat después de la importación. Otras capacidades siguen el catálogo.
 
-**Amazon Bedrock** fijo (`bedrock`). Forma de host predeterminada: `https://bedrock.us-east-1.amazonaws.com`.
+Declara: la API de generación de videos, una fusión literal `stream_options` en el cuerpo de la solicitud y `defaultInputItemStatus` / `storedState` en Open Responses.
 
-- **Región de AWS** (obligatorio), por ejemplo `us-east-1`
-- **Autenticación**: **Bearer** o **IAM**
-  - Bearer: pegue una clave de API de Bedrock y un ID de modelo. Los modelos **no** se obtienen automáticamente.
-  - IAM: ID de clave de acceso + clave de acceso secreta. {{product.name|mdx}} lista los modelos fundacionales de la cuenta.
+### Xiaomi
 
-Chat después de elegir un modelo. Otras capacidades siguen a ese modelo. Las claves Bearer funcionan solo para inferencia. `ListFoundationModels` no acepta Bearer, por lo que la importación del catálogo necesita IAM.
+Crea una clave de API en la [consola de Xiaomi MiMo](https://platform.xiaomimimo.com/console/api-keys).
 
-La región se materializa en la base de API final y en `options.awsRegion`. Bearer se guarda como la clave del proveedor; IAM se guarda como slots de credenciales `accessKeyId` / `secretAccessKey`.
+Transporte predeterminado: **API de Chat Completions** (`openai-compatible`), base `https://api.xiaomimimo.com/v1`. El preset también declara **API de Open Responses** (`open-responses`, base `https://api.xiaomimimo.com/v1`) y **API de Messages** (`anthropic`, base `https://api.xiaomimimo.com/anthropic`) para la CLI o `config.json`.
 
-### Google Vertex AI
+Chat después de la importación. Otras capacidades siguen el catálogo.
 
-Use un proyecto de GCP que tenga Vertex AI habilitado. La autenticación es ADC, una cuenta de servicio o una clave de API Express, no una clave genérica de OpenAI.
+Declara: `maxInlineMediaBytes` (límite de 50 MiB para medios en línea en Chat Completions) y `reasoningSummary` en Open Responses.
 
-**Chat Completions API** fija; el asistente no ofrece selector de transporte. La base se convierte en `https://{location}-aiplatform.googleapis.com/v1/projects/{project}/locations/{location}`.
+### Z.ai
 
-- **ID del proyecto de GCP** y **Ubicación** (obligatorio), por ejemplo `us-central1`
-- **Autenticación**
-  - **ADC** — Credenciales predeterminadas de la aplicación en esta máquina (`GOOGLE_APPLICATION_CREDENTIALS`)
-  - **Cuenta de servicio** — correo electrónico del cliente + clave privada; se usa para obtener la lista de modelos
-  - **Clave de API Express** — no puede obtener el catálogo; agregue un ID de modelo manualmente
+Crea una clave de API en la [consola de Z.ai](https://z.ai/manage-apikey/apikey-list). Notas del Coding Plan: [GLM Coding Plan](https://docs.z.ai/devpack/quick-start).
 
-Chat después de seleccionar un modelo. Para claves de AI Studio sin un proyecto de GCP, use [Google](#google). El modo Express no puede importar la lista de modelos. El modo de cuenta de servicio necesita tanto el correo electrónico como la clave privada para listar modelos.
+**API de Chat Completions** fija (`openai-compatible`). Base predeterminada: `https://api.z.ai/api/paas/v4`.
 
-Una cuenta de servicio se guarda como slots de credenciales `clientEmail` / `privateKey` con `options.project` / `options.location`. El modo Express escribe la base de API Express y no necesita proyecto / ubicación.
+Activa **GLM Coding Plan** en el asistente para usar `https://api.z.ai/api/coding/paas/v4` en lugar de la base PaaS predeterminada.
+
+Chat después de la importación. El razonamiento sigue al modelo.
+
+Declara: la herramienta del proveedor **Búsqueda web** (ejecutada por el host mediante `POST /web_search`; `max_results` 1–50).
+
+### Zhipu AI
+
+Crea una clave de API en la [consola de Zhipu AI](https://bigmodel.cn/console). Notas del Coding Plan: [GLM Coding Plan](https://docs.bigmodel.cn/cn/coding-plan/quick-start).
+
+**API de Chat Completions** fija (`openai-compatible`). Base predeterminada: `https://open.bigmodel.cn/api/paas/v4`.
+
+Activa **GLM Coding Plan** para usar `https://open.bigmodel.cn/api/coding/paas/v4`.
+
+Chat después de la importación. El razonamiento sigue al modelo.
+
+Declara: la herramienta del proveedor **Búsqueda web** (ejecutada por el host mediante `POST /web_search`; `max_results` 1–50).
 
 ### Personalizado
 
-Use la clave de API que su endpoint espera. No hay un proveedor personalizado alojado por {{product.name|mdx}}.
+Usa la clave de API que espera tu endpoint. No hay un proveedor personalizado alojado por {{product.name|mdx}}.
 
-Selector: **Chat Completions**, **Open Responses** o **Messages**. Debe proporcionar la **URL base**. El valor predeterminado del marcador de posición es `https://api.openai.com/v1` si lo deja vacío.
+Selector: **Chat Completions**, **Open Responses** o **Messages**. Debes proporcionar la **URL base**. El valor predeterminado del marcador de posición es `https://api.openai.com/v1` si lo dejas vacío.
 
-Ingrese la raíz que documenta el proveedor, incluido el sufijo de versión cuando lo requieran (`/v1`, `/v1/openai`, …). {{product.name|mdx}} no adivina una ruta para endpoints personalizados.
+Introduce la raíz que documenta el proveedor, incluido el sufijo de versión cuando lo requiera (`/v1`, `/v1/openai`, …). {{product.name|mdx}} no adivina una ruta para endpoints personalizados.
 
-También puede establecer un nombre visible para la entrada del proveedor, de modo que varios endpoints personalizados sigan siendo distinguibles.
+También puedes establecer un nombre visible para la entrada del proveedor, de modo que varios endpoints personalizados sigan siendo distinguibles.
 
-Después de conectarse, importe o escriba los IDs de modelo. Marque las capacidades de chat / imagen / video en el asistente cuando el endpoint no publique un catálogo que {{product.name|mdx}} entienda.
+Después de conectarte, importa o escribe los IDs de modelo. Marca las capacidades de chat / imagen / video en el asistente cuando el endpoint no publique un catálogo que {{product.name|mdx}} entienda.

@@ -61,23 +61,23 @@ La TUI utilise le répertoire courant comme espace de travail.
 
 ## 3. Connectez un fournisseur
 
-Vous avez besoin d'une clé API d'un fournisseur que vous utilisez déjà. {{product.name|mdx}} stocke cette clé dans le trousseau du système d'exploitation (`{{product.name}}`).
+Vous avez besoin d'une clé API d'un fournisseur que vous utilisez déjà (ou de vous connecter avec ChatGPT OAuth sur Desktop). {{product.name|mdx}} stocke les identifiants dans le trousseau du système d'exploitation (`{{product.name}}`).
 
 <Tabs items={["Desktop", "CLI"]}>
   <Tab value="Desktop">
 
 1. Ouvrez **Paramètres → Modèles**.
-2. Choisissez un fournisseur et suivez l'assistant de connexion.
+2. Choisissez un fournisseur et suivez l'assistant de connexion (ou connectez-vous avec ChatGPT).
 3. Collez la clé. Les champs supplémentaires (région, site, endpoint du plan) n'apparaissent que lorsque ce fournisseur en a besoin.
 4. Choisissez un modèle de langue comme modèle actif.
 
 </Tab>
   <Tab value="CLI">
 
-Dans la TUI, exécutez `/model add` et remplissez le formulaire. Vous pouvez également ajouter un modèle depuis le shell :
+Dans la TUI, exécutez `/model add` pour ouvrir l'assistant interactif de connexion. Pour ajouter un modèle de façon non interactive depuis le shell, passez `<name>` et les options du fournisseur :
 
 ```bash
-spirit model add
+spirit model add <name> --provider <id> --key <key>
 ```
 
 `SPIRIT_API_KEY` et `SPIRIT_API_BASE` remplacent la clé stockée et l'URL de base pour ce processus lorsque vous avez besoin d'un usage unique.

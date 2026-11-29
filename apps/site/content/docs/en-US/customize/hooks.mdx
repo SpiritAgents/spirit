@@ -27,7 +27,18 @@ Hooks are scripts {{product.name|mdx}} runs at fixed points. They can allow a to
 
 On the same event, user entries and workspace entries are concatenated in that order. They do not overwrite each other.
 
-Manage them in **Settings → Hooks**. Validate from the CLI with `spirit hook list` and `spirit hook validate`. The built-in Skill `create-hook` drafts a hook. Hooks bundled in an [extension](../develop/extensions.mdx) run when that extension is enabled. They do not appear in this settings list.
+Extension-contributed Hooks are loaded directly from enabled [extension](../develop/extensions.mdx) manifests at runtime rather than merged into user or workspace `hooks.json`. They run after user and workspace Hooks on the same event, do not appear in **Settings → Hooks**, and are not gated by workspace capability trust.
+
+Manage user and workspace Hooks in **Settings → Hooks**. Validate from the CLI with `spirit hook list` and `spirit hook validate`. The built-in Skill `create-hook` drafts a Hook.
+
+## Workspace capability trust
+
+Workspace Hooks (`{workspace}/{{product.workspaceDataFolderName}}/hooks.json`) arrive with the repository, so {{product.name|mdx}} requires your approval before running them. User Hooks are implicitly trusted.
+
+- Approvals are verified against a SHA-256 content hash covering `hooks.json` and the referenced script files.
+- **Allow once** and **Deny** are remembered for that exact content hash for the current session.
+- **Always trust** saves a permanent grant in `{spiritDataDir}/workspace-capability-trust.json` (the same store used by [Tasks](./tasks.mdx), with Hooks and Tasks tracked independently).
+- Editing `hooks.json` or any referenced script changes the hash and prompts again (including if a file changes while the trust dialog is open). Non-interactive hosts without a trust prompt deny workspace Hooks by default.
 
 ## File fields
 
@@ -36,16 +47,53 @@ The root object must include `version` and `hooks`. `version` currently accepts 
 | Field     | Description                                                                       |
 | --------- | --------------------------------------------------------------------------------- |
 | `version` | Required. Must be `1`                                                             |
-| `hooks`   | Required. Object. Keys are event names; values are arrays of hooks for that event |
+| `hooks`   | Required. Object. Keys are event names; values are arrays of Hooks for that event |
 
-### Each hook
+### Each Hook
 
-| Field        | Description                                                                                                                                            |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `command`    | Required. Script path. A relative path is resolved against the config directory and must stay inside it                                                |
-| `timeout`    | Optional. Timeout in seconds. Must be a positive number. Defaults to `30`                                                                              |
-| `failClosed` | Optional. Whether to block when the script crashes, times out, or writes invalid JSON to stdout. Defaults to not blocking                              |
-| `matcher`    | Optional. Non-empty regular expression. Matches the tool name on `preToolUse` / `postToolUse`, or the subagent type on `subagentStart` / `subagentEnd` |
+| Field        | Description                                                                                                                                                                                                                             |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `command`    | Required. Script path. A relative path is resolved against the config directory and must stay inside it (including after symlink resolution)                                                                                            |
+| `timeout`    | Optional. Timeout in seconds. Must be a positive number. Defaults to `30`                                                                                                                                                               |
+| `failClosed` | Optional. When `true`, denies the action on invalid command paths, missing or inaccessible/non-executable scripts, execution errors, timeouts, non-zero exit codes (other than `2`), or invalid stdout JSON. Defaults to `false`       |
+| `matcher`    | Optional. Non-empty regular expression matching `toolName` on `preToolUse` / `postToolUse`, or `subagentType` on `subagentStart` / `subagentEnd`. If a matcher is not a valid regular expression at runtime, a warning is logged and that Hook entry is skipped |
+
+## Input and output contract
+
+Each Hook runs with its working directory set to its config directory and receives a JSON payload on `stdin`.
+
+### Input JSON
+
+Every event includes these common fields: `hookEventName`, `sessionId`, `conversationPath`, `workspaceRoot`, `model`, and `timestamp` (ISO 8601).
+
+Event-specific fields:
+
+| Event           | Additional fields                                                              |
+| --------------- | ------------------------------------------------------------------------------ |
+| `sessionStart`  | `source` (`"startup" \| "resume" \| "open"`)                                   |
+| `sessionEnd`    | `reason` (`"abort" \| "close" \| "switch"`)                                    |
+| `submitPrompt`  | `prompt`, `messageId`                                                          |
+| `preToolUse`    | `toolName`, `toolCallId`, `toolInput`                                          |
+| `postToolUse`   | `toolName`, `toolCallId`, `toolInput`, `toolOutput`, `durationMs`, `failed`    |
+| `subagentStart` | `subagentSessionId`, `subagentType`, `task`                                    |
+| `subagentEnd`   | `subagentSessionId`, `subagentType`, `status` (`"completed" \| "error" \| "aborted"`), `task`, `summary`, `modifiedFiles` |
+
+### Output JSON and exit codes
+
+- **Exit `0`** — succeeded; if `stdout` contains a JSON object, its fields are applied.
+- **Exit `2`** — denies the action (`permission: "deny"`), merged with any JSON fields written to `stdout`.
+- **Any other exit code, crash, timeout, or invalid non-empty JSON** — recorded as a failure; blocks only when `failClosed: true`.
+
+Supported fields in the optional `stdout` JSON object:
+
+| Field               | Purpose                                                                                                                            |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `permission`        | `"allow"`, `"deny"`, or `"ask"` on pre-events (`submitPrompt`, `preToolUse`, `subagentStart`); most restrictive wins (`deny` > `ask` > `allow`), and `deny` stops later Hooks |
+| `userMessage`       | Message shown to the user                                                                                                          |
+| `agentMessage`      | Message returned to the agent                                                                                                      |
+| `updatedInput`      | Replacement tool input object                                                                                                      |
+| `additionalContext` | Extra context appended to the Hook run result                                                                                      |
+| `followupMessage`   | Follow-up message text                                                                                                             |
 
 ## Example
 

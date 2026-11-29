@@ -42,10 +42,10 @@ Sur Unix, le script crée un lien `$SPIRIT_HOME/bin/spirit` → `$SPIRIT_HOME/cl
 ## Épingler une version ou un miroir
 
 | Variable               | Défaut                                 | Rôle                                            |
-| ---------------------- | -------------------------------------- | ----------------------------------------------- | -------- |
+| ---------------------- | -------------------------------------- | ----------------------------------------------- |
 | `SPIRIT_HOME`          | `~/.spirit` ou `%LOCALAPPDATA%\Spirit` | Racine d'installation pour les binaires CLI     |
 | `SPIRIT_VERSION`       | `latest`                               | Segment de version dans l'URL de téléchargement |
-| `SPIRIT_DOWNLOAD_HOST` | `{{product.downloadOrigin|host}}`                                         | Hôte CDN |
+| `SPIRIT_DOWNLOAD_HOST` | `{{product.downloadOrigin|host}}`      | Hôte CDN                                        |
 
 ```bash
 SPIRIT_VERSION=0.1.0 curl -fsSL {{product.websiteOrigin}}/install | bash
@@ -60,4 +60,4 @@ cd /path/to/your/project
 spirit
 ```
 
-Cela ouvre l'IUT. Ajoutez un fournisseur avec `/model add`, ou depuis le shell avec `spirit model add`. Consultez le [guide de démarrage rapide](../quickstart.mdx).
+Cela ouvre l'IUT. Ouvrez l'assistant interactif de connexion avec `/model add`, ou ajoutez un modèle de façon non interactive depuis le shell avec `spirit model add <name> --provider <id> --key <key>`. Consultez le [guide de démarrage rapide](../quickstart.mdx).

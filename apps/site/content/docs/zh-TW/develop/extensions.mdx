@@ -126,8 +126,9 @@ my-extension/
 | `tool-definitions`    | 需要搭配 `tool-execution` 才能將 `contributes.tools` 暴露給模型 |
 | `tool-execution`      | 需要搭配 `tool-definitions` 才能執行那些工具                    |
 | `system-prompt`       | 需要搭配 `main` 才能貢獻系統提示片段                            |
-| `desktop-ui`          | 必須與 `contributes.desktop` 配對                               |
-| `cli-ui`              | 必須與 `contributes.cli` 配對                                   |
+| `desktop-ui`                   | 必須與 `contributes.desktop` 配對                                        |
+| `desktop-composer-attachments` | 允許 Desktop 工作區分頁將程式碼片段或差異附加至使用中的 composer         |
+| `cli-ui`                       | 必須與 `contributes.cli` 配對                                            |
 | `mcp`                 | 必須與 `contributes.mcp` 配對；載入套件根目錄 `mcp.json`        |
 | `hooks`               | 必須與 `contributes.hooks` 配對；載入套件根目錄 `hooks.json`    |
 | `skills`              | 必須與 `contributes.skills` 配對；載入 `skills/<name>/SKILL.md` |
@@ -173,19 +174,30 @@ my-extension/
 
 需要 `desktop-ui`。
 
-| 欄位             | 描述                                                                                                                         |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `css[].path`     | 必填。相對於套件根目錄的 CSS 檔案                                                                                            |
-| `css[].media`    | 選填。CSS media query                                                                                                        |
-| `settingsPage`   | 選填。`true`、`{}` 或 `{ title }` — 新增 Desktop 設定項目                                                                    |
-| `views[].id`     | 必填。kebab-case，同一擴充內唯一                                                                                             |
-| `views[].path`   | 必填。相對套件根目錄的預編譯單檔 ESM（`.js` / `.mjs`）。宿主不編譯 TSX。相對 import 會 404——protocol 只提供這一份檔案        |
-| `views[].title`  | 選填。Dialog 標題                                                                                                            |
-| `views[].width`  | 選填。Dialog 寬度                                                                                                            |
-| `views[].height` | 選填。Dialog 高度上限。省略則隨內容高度。內容更高時 iframe 內捲動。                                                          |
-| `views[].chrome` | 選填。Dialog 外殼：`default`（標題 + 關閉）、`close-only`（隱藏標題、保留關閉）或 `none`（兩者都隱藏）。省略等同 `default`。 |
+| 欄位                     | 描述                                                                                                                         |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `css[].path`             | 必填。相對於套件根目錄的 CSS 檔案                                                                                            |
+| `css[].media`            | 選填。CSS media query                                                                                                        |
+| `settingsPage`           | 選填。`true`、`{}` 或 `{ title }` — 新增 Desktop 設定項目                                                                    |
+| `views[].id`             | 必填。kebab-case，同一擴充內唯一                                                                                             |
+| `views[].path`           | 必填。相對於套件根目錄的 HTML 頁面（`.html`）                                                                                |
+| `views[].title`          | 選填。Dialog 標題                                                                                                            |
+| `views[].width`          | 選填。Dialog 寬度                                                                                                            |
+| `views[].height`         | 選填。Dialog 高度上限。省略則隨內容高度。內容更高時 iframe 內捲動。                                                          |
+| `views[].chrome`         | 選填。Dialog 外殼：`default`（標題 + 關閉）、`close-only`（隱藏標題、保留關閉）或 `none`（兩者都隱藏）。省略等同 `default`。 |
+| `tabs[].id`              | 必填。kebab-case，同一擴充內唯一                                                                                             |
+| `tabs[].name`            | 必填。分頁顯示名稱                                                                                                           |
+| `tabs[].path`            | 必填。相對於套件根目錄的 HTML 頁面（`.html`）                                                                                |
+| `tabs[].icon`            | 必填。`{ type: "spirit", name }` 或 `{ type: "file", path, monochrome? }`                                                    |
+| `tabs[].defaultScope`    | 選填。`window-shared`、`workspace` 或 `session`                                                                              |
+| `tabs[].authorization`   | 選填。此分頁所需的 `contributes.authorizations` 授權 id                                                                      |
+| `linkHandlers[].id`      | 必填。kebab-case，同一擴充內唯一                                                                                             |
+| `linkHandlers[].origins` | 必填。非空的精確 `http:` 或 `https:` 來源陣列（例如 `["https://github.com"]`）                                               |
+| `linkHandlers[].tab`     | 必填。同一擴充內已宣告的 `tabs[].id`，用於開啟相符的連結                                                                     |
 
-View 與 Tab 都是自帶 JavaScript、CSS 和依賴的 HTML 頁面。宿主提供 `window.spirit.page`；View 透過 `window.spirit.view.close(result)` 關閉。等待 `ready()`，渲染後呼叫 `mounted()`，透過 `onContextChange()` 接收參數、語言和主題更新。宿主不再提供 React import map。
+View 與 Tab 都是自帶 JavaScript、CSS 和依賴的 HTML 頁面。宿主提供 `window.spirit.page`；View 透過 `window.spirit.view.close(result)` 關閉。等待 `ready()`，渲染後呼叫 `mounted()`，透過 `onContextChange()` 接收參數、語言和主題更新。宿主不再提供 React import map。同時請求 `desktop-composer-attachments` 的 Tab 可以將差異或程式碼片段直接插入使用中執行緒的 composer。
+
+擴充功能擁有的 Desktop 強制回應視窗（`contributes.desktop.views`，透過 `host.ui.open` 或 `spirit/ui/open` 開啟）與標準的 **MCP Apps** 分開運作：MCP Apps 是由任何 MCP 伺服器提供的 `ui://` HTML 資源，會在沙箱化的工具卡片、子母畫面（PiP）視窗、全螢幕或工作區 **MCP App** 分頁中算繪，無需宣告擴充功能 UI 檢視。請參閱 [MCP Apps](../customize/mcp.mdx#mcp-apps)。
 
 ### `contributes.cli`
 
@@ -240,9 +252,11 @@ Token 角色：`default`、`primary`、`secondary`、`muted`、`accent`、`succe
 
 這些檔案裡的相對 `command` 與 `cwd` 相對擴充功能根目錄解析。MCP stdio 省略 `cwd` 時預設為擴充功能根目錄。PATH 上的裸命令不變。
 
+捆綁的 HTTP MCP 標頭可使用 `${extension-secret:SLOT}` 與 `${extension-secret:SLOT:FIELD}` 讀取必填機密，或使用 `${extension-secret?:SLOT}` 與 `${extension-secret?:SLOT:FIELD}` 讀取選填機密（選填機密未設定時會乾淨地省略該標頭，而不會略過整個伺服器）。請參閱[擴充功能機密參照](../customize/mcp.mdx#extension-secret-references)。
+
 擴充功能啟用後，這些貢獻會 overlay 進工作階段執行階段，**不會**出現在 **設定 → MCP | 掛鉤 | 技能 | Rules**。同名衝突：工作區優先於使用者，使用者優先於擴充功能。
 
-在 `tools/call` 期間，若客戶端宣告了 `experimental["spirit/ui"]`，捆綁 MCP 可發出 JSON-RPC 請求 `spirit/ui/open`（`{ viewId, params }`）。{{product.name|mdx}} 只開啟同一擴充功能在 `contributes.desktop.views` 宣告的 View；使用者/工作區 MCP 一律拒絕。Dialog 會擋住這次 `tools/call`，`close(result)` 的結果回到同一條請求。無視窗宿主回傳 `{ "kind": "unavailable", "reason": "host-has-no-ui" }`，工具應自行降級。
+在 `tools/call` 期間，若客戶端宣告了 `experimental["spirit/ui"]`，捆綁 MCP 可發出 JSON-RPC 請求 `spirit/ui/open`（`{ viewId, params }`）。{{product.name|mdx}} 只開啟同一擴充功能在 `contributes.desktop.views` 宣告的 View；使用者/工作區 MCP 一律拒絕。Dialog 會擋住這次 `tools/call`，`close(result)` 的結果回到同一條請求。無視窗宿主回傳 `{ "kind": "unavailable", "reason": "host-has-no-ui" }`，工具應自行降級。若需由 MCP 伺服器直接提供的互動式工具 UI，而非擴充功能擁有的 Desktop 強制回應視窗，請改用標準的 [MCP Apps](../customize/mcp.mdx#mcp-apps)（`ui://` 資源）。
 
 ### `settingsSchema`
 
@@ -261,7 +275,7 @@ Token 角色：`default`、`primary`、`secondary`、`muted`、`accent`、`succe
 
 ### `secretSlots`
 
-`secretSlots` is a string array of extension-private credential keys; it does not create a generic Settings editor. Only the extension backend can use `secrets.get/has/set/delete`. Empty values are rejected and all other values are preserved exactly. Removed slots are deleted on update, declared credentials are deleted before uninstall, and disabling preserves them.
+`secretSlots` 是擴充功能私有的憑證鍵字串陣列；它不會在「設定」中建立通用的設定編輯器。僅擴充功能後端能透過 `secrets.get/has/set/update/delete` 讀取或寫入這些值。空值會被拒絕，其餘值會原樣保留。`update(slot, current => next)` 會在擴充功能宿主程序之間序列化讀取／修改／寫入週期；回傳 `undefined` 會刪除該機密，回傳目前值則不執行寫入。更新擴充功能時會刪除已移除的槽位，解除安裝前會刪除所有宣告的憑證，停用則會保留它們。
 
 ### `authorizations` and `automationTriggers`
 
@@ -283,7 +297,7 @@ See the English guide for the Authorization action/view-session contract and the
 | `host`            | 主機 API。Desktop 實作 `showMessageBox` 與 `ui.open` sessions (`result` / `close(result)`) and `openExternal`。CLI 為 `{}` |
 | `log`             | `(message: string) => void`                                                                                                |
 | `settings`        | `get(key)`、`getAll()`、`set(key, value)`、`setAll(values)`                                                                |
-| `secrets`         | `get(key)`、`has(key)`、`set(key, value)`、`delete(key)` — 金鑰必須在 `secretSlots` 中宣告                                 |
+| `secrets`         | `get(key)`、`has(key)`、`set(key, value)`、`update(key, updater)`、`delete(key)` — 金鑰必須在 `secretSlots` 中宣告         |
 | `activationEvent` | 可選。`{ type, detail? }`                                                                                                  |
 
 ### 回傳值

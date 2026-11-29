@@ -60,23 +60,23 @@ TUI 把当前目录当作工作区。
 
 ## 3. 接上第一家提供商
 
-你需要一把已有提供商的 API Key。{{product.name|mdx}} 把它写入操作系统钥匙串（服务名 `{{product.name}}`）。
+你需要一把已有提供商的 API Key（或在 Desktop 上通过 ChatGPT OAuth 登录）。{{product.name|mdx}} 将凭证写入操作系统钥匙串（服务名 `{{product.name}}`）。
 
 <Tabs items={["Desktop", "CLI"]}>
   <Tab value="Desktop">
 
 1. 打开 **设置 → 模型**。
-2. 选一家提供商，按连接向导走完。
+2. 选一家提供商，按连接向导走完（或登录 ChatGPT）。
 3. 粘贴 Key。区域、站点、套餐端点等额外字段只会在该提供商需要时出现。
 4. 把一个语言模型设为当前模型。
 
   </Tab>
   <Tab value="CLI">
 
-在 TUI 里运行 `/model add` 并填完表单。也可以在 shell 里添加：
+在 TUI 里运行 `/model add` 打开交互式连接向导。要在 shell 里非交互添加模型，请传入 `<name>` 与提供商参数：
 
 ```bash
-spirit model add
+spirit model add <name> --provider <id> --key <key>
 ```
 
 需要一次性覆盖时，用 `SPIRIT_API_KEY` 和 `SPIRIT_API_BASE` 覆盖该进程里已保存的 Key 与 Base URL。

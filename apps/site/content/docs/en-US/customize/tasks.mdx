@@ -16,14 +16,14 @@ Tasks run predefined workspace commands from the {{product.name|mdx}} Desktop co
 Three sources are read, highest priority first:
 
 | Priority | Source                                                       | Required marker      | Notes                                   |
-| -------- | ------------------------------------------------------------ | -------------------- | --------------------------------------- | ------------------ |
-| 1        | `<workspace>/{{product.workspaceDataFolderName}}/tasks.json` | `"schemaVersion": 1` | {{product.name|mdx}}'s own format |
+| -------- | ------------------------------------------------------------ | -------------------- | --------------------------------------- |
+| 1        | `<workspace>/{{product.workspaceDataFolderName}}/tasks.json` | `"schemaVersion": 1` | {{product.name|mdx}}'s own format       |
 | 2        | `<data dir>/tasks.json`                                      | `"schemaVersion": 1` | User-level, applies to every workspace  |
 | 3        | `<workspace>/.vscode/tasks.json`                             | `"version": "2.0.0"` | VS Code compatibility import, read-only |
 
 Only the workspace root is scanned — nested directories are not. `<data dir>` is the {{product.name|mdx}} data directory (for example `~/{{product.stable.userDataFolderName}}` on macOS). A file that is missing, unreadable, invalid JSON, or carries the wrong marker contributes no tasks.
 
-The three files are watched live; the palette list refreshes automatically when any of them changes.
+Desktop watches those three candidate paths (or their nearest existing ancestor directory until a file is created), debounces bursts, and refreshes the palette list automatically when any of them changes.
 
 All three sources merge into one namespace. When several sources define the same `label`, the highest-priority source wins — for the palette list and for `dependsOn` references alike.
 
@@ -31,15 +31,15 @@ All three sources merge into one namespace. When several sources define the same
 
 ## Workspace trust
 
-Workspace task files arrive with the repository, so they are untrusted data: `{{product.workspaceDataFolderName}}/tasks.json` and `.vscode/tasks.json` load only after you approve the workspace content. The user-level `tasks.json` is implicitly trusted and always loads.
+Workspace task files arrive with the repository, so they are untrusted data: `{{product.workspaceDataFolderName}}/tasks.json` and `.vscode/tasks.json` load only after you approve them under the shared workspace capability trust model (`{spiritDataDir}/workspace-capability-trust.json`, shared with workspace [Hooks](./hooks.mdx) and tracked independently per capability). The user-level `tasks.json` is implicitly trusted and always loads.
 
-When {{product.name|mdx}} Desktop detects workspace task files (or a change to them), it asks once: the prompt lists the tasks that will become available with their commands, and clicking an entry opens the source file. If workspace hooks also need approval, both lists appear in one combined dialog.
+When {{product.name|mdx}} Desktop detects workspace task files (or a change to them), it asks once: the prompt lists the tasks that will become available with their commands, and clicking an entry opens the source file. If workspace Hooks also need approval, both lists appear in one combined dialog.
 
 - **Allow once** — the tasks load for this session only.
-- **Always trust** — remembered for this exact file content.
-- **Deny** — the workspace tasks stay unavailable; the denial is remembered for that exact content in this session.
+- **Always trust** — saves a permanent grant for this exact content hash in `{spiritDataDir}/workspace-capability-trust.json`.
+- **Deny** — the workspace tasks stay unavailable; the denial is remembered for that exact content hash in this session.
 
-Editing either file asks again (the approval is tied to the content hash). To recover from a denial, edit the file (you will be asked again) or restart the app.
+Approval is tied to a SHA-256 hash over the exact raw file bytes (including comments and formatting in `.vscode/tasks.json`), so editing either workspace file triggers a fresh prompt. To recover from a denial, edit the file (you will be asked again) or restart the app.
 
 This gate is the structural prerequisite for automatic run triggers: `runOn: "folderOpen"` runs only after approval, and `worktreeCreated` remains disabled.
 
@@ -50,7 +50,7 @@ Behavior per field, evaluated after merging: file-level defaults < file-level OS
 ### Core fields
 
 | Field                                    | Behavior  | Notes                                                                                                                                                                                                                                   |
-| ---------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| ---------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `label`                                  | Required  | Items without a non-empty label are dropped entirely — they never reach the menu or the dependency graph                                                                                                                                |
 | `type`                                   | Supported | `shell` (default) or `process`. Any other string (`npm`, `grunt`, …) is an extension-customized entry and is ignored completely: not hidden, not listed, siblings unaffected                                                            |
 | `command`                                | Supported | `string`, `string[]`, or `{ value, quoting }`. A task whose merged command is missing is hidden — also for `shell` tasks (stricter than VS Code)                                                                                        |
@@ -102,14 +102,14 @@ Carrying these never hides a task: `problemMatcher` (any form, at any level), `p
 
 Supported references, substituted when the task is resolved:
 
-| Variable                     | Value                                          |
-| ---------------------------- | ---------------------------------------------- | --------------------------------------------- |
-| `${workspaceFolder}`         | Workspace root path                            |
-| `${workspaceFolderBasename}` | Workspace root folder name                     |
+| Variable                     | Value                                                        |
+| ---------------------------- | ------------------------------------------------------------ |
+| `${workspaceFolder}`         | Workspace root path                                          |
+| `${workspaceFolderBasename}` | Workspace root folder name                                   |
 | `${cwd}`                     | {{product.name|mdx}} Desktop's own process working directory |
-| `${userHome}`                | The OS user's home directory                   |
-| `${pathSeparator}`, `${/}`   | The OS path separator                          |
-| `${env:NAME}`                | Environment variable `NAME` (empty when unset) |
+| `${userHome}`                | The OS user's home directory                                 |
+| `${pathSeparator}`, `${/}`   | The OS path separator                                        |
+| `${env:NAME}`                | Environment variable `NAME` (empty when unset)               |
 
 Scanning covers `command`, `args`, `options.cwd`, `options.env` values, and `options.shell`. Any other `${…}` reference — `${file}`, `${selectedText}`, `${lineNumber}`, `${config:*}`, `${command:*}`, `${input:*}`, `${defaultBuildTask}`, … — hides the task. When no workspace is open, tasks referencing `${workspaceFolder}` or `${workspaceFolderBasename}` are hidden for that resolution pass.
 

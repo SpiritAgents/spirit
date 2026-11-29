@@ -42,10 +42,10 @@ No Unix, o script cria um link `$SPIRIT_HOME/bin/spirit` → `$SPIRIT_HOME/cli/c
 ## Fixar uma versão ou espelho
 
 | Variável               | Padrão                                 | Função                                      |
-| ---------------------- | -------------------------------------- | ------------------------------------------- | ----------- |
+| ---------------------- | -------------------------------------- | ------------------------------------------- |
 | `SPIRIT_HOME`          | `~/.spirit` ou `%LOCALAPPDATA%\Spirit` | Diretório de instalação dos binários do CLI |
 | `SPIRIT_VERSION`       | `latest`                               | Segmento de versão na URL de download       |
-| `SPIRIT_DOWNLOAD_HOST` | `{{product.downloadOrigin|host}}`                                     | Host de CDN |
+| `SPIRIT_DOWNLOAD_HOST` | `{{product.downloadOrigin|host}}`      | Host de CDN                                 |
 
 ```bash
 SPIRIT_VERSION=0.1.0 curl -fsSL {{product.websiteOrigin}}/install | bash
@@ -60,4 +60,4 @@ cd /path/to/your/project
 spirit
 ```
 
-Isso abre o TUI. Adicione um provedor com `/model add`, ou do shell com `spirit model add`. Veja o [quickstart](../quickstart.mdx).
+Isso abre a TUI. Abra o assistente de conexão interativo com `/model add`, ou adicione um modelo de forma não interativa pelo shell com `spirit model add <name> --provider <id> --key <key>`. Veja o [início rápido](../quickstart.mdx).

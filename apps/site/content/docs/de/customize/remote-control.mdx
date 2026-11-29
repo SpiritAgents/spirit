@@ -1,0 +1,69 @@
+---
+title: Remote-Steuerung
+description: Greifen Sie von einem Browser auf einem anderen Gerät aus mit
+  ausdrücklicher Kopplungsfreigabe auf einen laufenden {{product.name}}
+  Workbench-Host zu.
+---
+
+Mit der Remote-Steuerung kann sich ein Browser auf einem Smartphone, Tablet oder einem anderen Rechner über HTTP mit einem laufenden {{product.name|mdx}} Workbench-Host verbinden. Dahinter steht derselbe lokale gemeinsame Daemon wie bei [Desktop](../desktop.mdx) und der [CLI](../cli.mdx) – der Web-Client erhält authentifizierte Snapshots, anstatt einen zweiten Agenten auszuführen.
+
+## Aktivieren und konfigurieren
+
+Öffnen Sie auf Desktop **Einstellungen → Remote-Steuerung** und aktivieren Sie **Remote-Steuerung**, oder führen Sie `spirit remote enable` über die CLI aus.
+
+- **Standard-Abhöradresse:** `127.0.0.1`
+- **Standard-Abhörport:** `7788`
+
+Sie können **Adresse überwachen** und **Port überwachen** unter **Einstellungen → Remote-Steuerung** oder mit `spirit remote config --host <host> --port <port>` ändern.
+
+Entwicklungs-Überschreibungen: `SPIRIT_DESKTOP_WEB_HOST=1`, `SPIRIT_WEB_HOST`, `SPIRIT_WEB_PORT`.
+
+**Das Binden an `0.0.0.0` oder das Freigeben des Hosts im öffentlichen Internet ist kein offener Produktpfad.** Daemon und Workbench-Host bleiben standardmäßig auf Loopback. Binden Sie nur eine LAN-IPv4-Adresse in einem vertrauenswürdigen Netzwerk, das Sie selbst kontrollieren. Siehe [Sicherheit](../security.mdx).
+
+## Gerät koppeln
+
+Für die Kopplung muss die Remote-Steuerung aktiviert sein und ein Workbench-Host laufen. Wenn Sie `spirit remote enable` oder `spirit remote pair` in der CLI ausführen, startet {{product.name|mdx}} automatisch einen eigenständigen Workbench-Host, falls Desktop noch keinen betreibt.
+
+1. Kopplung starten:
+   - **Desktop:** Öffnen Sie **Einstellungen → Remote-Steuerung** und klicken Sie auf **Koppeln**.
+   - **CLI:** Führen Sie `spirit remote pair [--name <name>] [--origin <origin>]` aus (oder `/remote pair [name]` in der TUI).
+2. Der Host erzeugt eine einmalige Kopplungs-URL und einen QR-Code (einen SVG-QR-Code unter Desktop oder einen Terminal-QR-Code in der CLI).
+3. Öffnen Sie den Link oder scannen Sie den QR-Code im Remote-Browser. Der Browser speichert das Token in `localStorage` unter `spirit-web-host-token`, entfernt das Token aus der Adresszeile und sendet eine Zugriffsanfrage.
+4. Bestätigen Sie die Anfrage auf dem Host. Die Bestätigungsaufforderung zeigt Client-Metadaten (User-Agent und IP):
+   - **Erlauben** (Desktop) / `y` (CLI): Speichert einen SHA-256-Hash des Geräte-Tokens auf dem Host und schließt die Kopplung ab.
+   - **Ablehnen** (Desktop) / `n` (CLI): Verwirft die Anfrage und erzeugt eine neue Kopplungs-URL samt neuem QR-Code.
+   - Das Schließen des Kopplungsdialogs bricht die ausstehende Kopplung ab.
+
+Das Deaktivieren der Remote-Steuerung oder das Ändern von Host oder Port verwirft jede ausstehende Kopplung.
+
+## Gekoppelte Geräte verwalten
+
+**Einstellungen → Remote-Steuerung** listet gekoppelte Geräte mit dem Zeitpunkt der letzten Verwendung und einer Schaltfläche **Zugriff widerrufen** auf. Der Host verfolgt außerdem Online-/Offline-Status, Erstellungszeitpunkt, letzte Verbindung sowie zuletzt gesehene IP und User-Agent jedes Geräts.
+
+- **Umbenennen:** `spirit remote rename <device_id> <name>` (oder `/remote rename <device_id> <name>` in der TUI).
+- **Widerrufen:** Klicken Sie unter Desktop auf **Zugriff widerrufen** oder führen Sie `spirit remote revoke <device_id>` aus. Durch das Widerrufen werden aktive Verbindungen des Geräts sofort geschlossen und sein Token ungültig gemacht.
+
+## CLI-Befehle
+
+```bash
+spirit remote enable [--host <host>] [--port <port>]
+spirit remote disable
+spirit remote status
+spirit remote config [--host <host>] [--port <port>]
+spirit remote pair [--name <name>] [--origin <origin>]
+spirit remote list
+spirit remote rename <device_id> <name>
+spirit remote revoke <device_id>
+```
+
+In der TUI unterstützt `/remote` dieselben Unterbefehle (`enable`, `disable`, `status`, `config`, `pair`, `list`, `rename`, `revoke`).
+
+## Funktionen des Web-Clients
+
+Ein gekoppelter Browser-Client unterstützt:
+
+- Threads, gestreamte Ausgabe und Tool-Genehmigungen
+- Die Workspace-Panels **Dateien**, **Terminal** und **Git**
+- **MCP Apps**, bereitgestellt über einen eigenen Cross-Origin-MCP-App-Sandbox-HTTP-Server, der automatisch zusammen mit dem Workbench-Host gestartet wird (siehe [MCP](./mcp.mdx))
+
+Der eingebettete **Browser**-Tab bleibt **ausschließlich Electron vorbehalten** und wird im Web-Client nicht angezeigt.

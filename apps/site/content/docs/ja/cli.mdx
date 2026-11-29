@@ -14,7 +14,7 @@ spirit
 
 レイアウトは `inline` または `fullscreen`（`-t` / `--tui`、または `/tui`）です。モード、承認、ループは Desktop と一致します。
 
-便利なスラッシュコマンド: `/help`、`/quit`、`/new`、`/continue`、`/loop`、`/model`、`/session`、`/rewind`、`/fork`、`/subagent`、`/approval`、`/mcp`、`/hook`、`/rule`、`/skill`、`/extension`。
+組み込みのスラッシュコマンド: `/help`、`/clear`、`/new`、`/quit`、`/exit`、`/continue`、`/loop`、`/model`、`/compact`、`/session`、`/rewind`、`/fork`、`/subagent`、`/image`、`/mcp`、`/hook`、`/rule`、`/skill`、`/extension`、`/log`、`/language`、`/approval`、`/remote`、`/tui`（さらにプランがアクティブなときの `/start-implementing`、および Skill / MCP プロンプトエイリアス）。
 
 ## 非対話型
 
@@ -45,10 +45,14 @@ spirit -p "your prompt here"
 spirit [-v] [-m model] [-a approval] [-l language] [-t inline|fullscreen] [-p prompt]
 spirit interactive
 spirit serve
+spirit skill
 spirit model list|add|remove|use|current
-spirit config show|set-base|set-image-model|clear-image-model|set-video-model|clear-video-model|key set|remove|status
-spirit mcp …
+spirit config show|set-base|set-image-model|clear-image-model|set-video-model|clear-video-model
+spirit mcp list|show|init|enable|disable|inspect|tools|call-tool|resources|prompts|read-resource|get-prompt
 spirit hook list|validate
 spirit permission check --shell <command>|--read-file <path>
-spirit extension list|import|remove …
+spirit extension list|import|remove|install|update|marketplace add|list|remove
+spirit remote enable|disable|status|config|pair|list|rename|revoke
 ```
+
+`spirit remote` を使用したリモートブラウザデバイスのペアリングと管理については、[リモートコントロール](./customize/remote-control.mdx) を参照してください。

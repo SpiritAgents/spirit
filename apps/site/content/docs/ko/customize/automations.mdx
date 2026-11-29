@@ -1,19 +1,33 @@
 ---
 title: 자동화
-description: 시간 트리거와 GitHub 이벤트는 Integrations를 연결한 후 사용할 수 있습니다.
+description: 예약 작업(매시간, 매일, 매주)과 GitHub 활동 같은 확장 제공 이벤트 트리거.
 ---
 
 <Callout type="info">데스크톱 전용.</Callout>
 
-자동화는 컴포저에 앉아 있지 않아도 에이전트 작업을 실행합니다.
+자동화는 컴포저에 앉아 있지 않아도 작업 공간에서 에이전트 작업을 자동으로 실행합니다.
 
 ## 트리거
 
-- **시간** — 매시간, 매일 또는 매주
-- **GitHub** — 지정한 저장소(`owner` + `repo`)에서 `pull_request_created` 또는 `issue_created`
+자동화는 두 가지 트리거 범주를 지원합니다:
 
-GitHub 트리거는 먼저 [Integrations](./integrations.mdx)를 연결해야 합니다. GitHub가 연결되지 않으면 트리거 메뉴에 해당 이벤트가 표시되지 않습니다.
+- **시간 일정**(`time`) — 현지 시간 기준 `hourly`(매시간), `daily`(매일, 시·분) 또는 `weekly`(매주, 요일·시·분). 임의의 cron 표현식은 지원되지 않습니다. 절전 모드나 시스템 시계 변경으로 놓친 예정 슬롯은 이후 따라잡아 실행됩니다.
+- **확장 제공 이벤트 트리거**(`extension:<source>/<extension>/<trigger>`) — `automationTriggers`를 선언한 활성화된 확장이 제공합니다. 예를 들어 기본 제공 **GitHub** 확장(`extension:built-in/github/activity`)은 지정한 `owner`/`repo`에 대해 `pull_request_created` 및 `issue_created` 트리거를 제공합니다.
 
-데이터는 `{spiritDataDir}/automations/` 아래에 저장됩니다. Desktop에서 Automations 보기를 열어 기록과 설정을 확인하세요.
+확장 트리거를 사용하려면 먼저 해당 확장을 설치하고 권한을 부여해야 합니다(GitHub의 경우 [통합](./integrations.mdx) 및 [확장](./extensions.mdx) 참조). 해당 확장이 비활성화되었거나 제거되었거나 인증되지 않은 경우 트리거 메뉴에 이벤트가 표시되지 않으며, 폴링은 기존 자동화를 비활성화하지 않고 트리거 오류를 기록합니다.
 
-CLI에서는 이 UI를 만들거나 실행할 수 없습니다. [Desktop](../desktop.mdx)을 사용하세요.
+## 구성 및 저장소
+
+각 자동화는 `{spiritDataDir}/automations/{id}.json` 아래의 개별 버전 관리(`version: 1`) JSON 파일에 저장되며, 자동화 정의와 실행 기록을 모두 보관합니다.
+
+저장되는 정의 필드는 다음과 같습니다:
+
+- **작업 및 범위** — `title`, `overview`(실행 지침) 및 `workspaceRoot`
+- **모델 및 승인** — `modelRef`, 선택적 `reasoningEffort` 또는 `effort`, 그리고 `approvalLevel`(`default`, `auto-approval` 또는 `bypass-approval`)
+- **트리거 및 상태** — `trigger`(시간 일정 또는 확장 트리거의 `kind`, `config`, `label` 및 공급자 체크포인트 `state`), `enabled`, `lastFiredAtUnixMs` 및 `triggerError`(마지막 공급자 폴링 오류)
+
+`runs`의 각 항목은 `id`, `sessionPath`, `status`(`running`, `blocked`, `completed` 또는 `failed`), 타임스탬프, 선택적 `triggerEventId`(공급자 이벤트 중복 제거용) 및 `error`를 기록합니다. 앱 종료 시 `running` 상태로 남아 있던 실행은 다음 시작 시 `failed`로 표시됩니다.
+
+## Desktop 및 CLI 범위
+
+[Desktop](../desktop.mdx)의 **자동화** 보기에서 자동화를 생성, 편집, 활성화하고 실행 기록을 검사하는 관리 UI를 제공합니다. Desktop Workbench 호스트는 1분 간격으로 시간 일정을 확인하고 확장 트리거 공급자를 폴링하는 백그라운드 스케줄러를 실행하며 자동화 세션을 시작합니다. CLI는 자동화 UI를 제공하지 않으며 백그라운드 스케줄러를 실행하지 않습니다.

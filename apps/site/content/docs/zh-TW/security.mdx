@@ -1,27 +1,64 @@
 ---
 title: 安全性
-description: 鑰匙圈、核准與迴圈精靈。無遙測。
+description: 鑰匙圈、核准、工作區信任、遠端控制、沙箱化 MCP Apps 與隱私。無遙測。
 ---
 
-## 鑰匙圈
+## 鑰匙圈與憑證
 
-API 金鑰、Bedrock / Vertex 機密、擴充功能機密，以及 GitHub 整合權杖都儲存在作業系統的鑰匙圈中。服務名稱為 `{{product.name}}`。
+作業系統的鑰匙圈是供應商 API 金鑰、Bedrock / Vertex 憑證、**ChatGPT OAuth** 套件以及擴充功能機密（包括 GitHub、Exa、Linear、Notion 與 Vercel 等內建連接器的 OAuth 權杖）的預設機密儲存空間。服務名稱為 `{{product.name}}`。
 
-連線精靈寫入的供應商金鑰使用帳戶方案 `provider::{id}`——每個 `config.json` 供應商條目一個；Bedrock IAM、Vertex 服務帳戶這類複合憑證槽位使用 `provider::{id}::{slot}`。大型機密可能會在鑰匙圈中分片儲存。
+- 連線精靈寫入的供應商金鑰使用 `provider::{id}`——每個 `config.json` 供應商條目一個。
+- 複合憑證槽位（例如 Bedrock IAM 或 Vertex 服務帳戶）使用 `provider::{id}::{slot}`。
+- **ChatGPT OAuth** 會將其可重新整理的 OAuth 套件儲存在 `provider::{id}::oauth` 之下。
+- 擴充功能機密使用 `extension::{extensionId}::secret::{slot}`。
 
-`config.json` 存放供應商條目與模型參照，而非機密本身——除非你明確宣告了逃生口：明文 `apiKey`（不建議）、`apiKeyEnv` 環境變數參照，或指向外部鑰匙圈條目的 `apiKeyKeyring` / 槽位級 `keyring` 參照。請參閱[設定](./config.mdx)。
+大型機密可能會在鑰匙圈中分片儲存。
 
-## 核准
+`config.json` 預設存放供應商條目與模型參照，而非機密本身——但在明確設定時仍支援宣告憑證通道：環境變數參照（`apiKeyEnv` / `env`）、外部鑰匙圈參照（`apiKeyKeyring` / `keyring`），或明文逃生口（`apiKey` / `value`，不建議）。請參閱[設定](./config.mdx)。
 
-請參閱 [核准](./agent/approvals.mdx)。預設值是安全的起點。即使略過核准，仍會針對 `ask_questions` 與掛鉤 `ask` 暫停。
+機密絕不會被寫入快照、廣播、記錄檔或網域錯誤負載中。
 
-## 本機精靈
+## 核准與 `deny` 優先順序
+
+請參閱[核准](./agent/approvals.mdx)。**預設核准**是安全的起點。
+
+`permission` 中的 `deny` 規則是絕對的，一律會阻擋——即使在**略過核准**模式下，也不受規則順序、工作階段記憶或回傳 `allow` 的掛鉤影響。略過核准同樣仍會針對 `ask_questions`、需要使用者作答的擴充功能流程，以及回傳 `ask` 的 `preToolUse` 掛鉤暫停。
+
+## 工作區能力信任
+
+工作區定義的[掛鉤](./customize/hooks.mdx)（`{{product.workspaceDataFolderName}}/hooks.json` 與參照的掛鉤腳本）與工作區[任務](./customize/tasks.mdx)（`{{product.workspaceDataFolderName}}/tasks.json` 與 `.vscode/tasks.json`）在你開啟存放庫時不會自動執行。
+
+在執行之前，{{product.name|mdx}} 會計算工作區設定（針對掛鉤亦包含掛鉤腳本內容）的 SHA-256 內容雜湊值，並提示你選擇在目前工作階段信任或永久信任。永久授權會依工作區根目錄與內容雜湊值儲存在 `{spiritDataDir}/workspace-capability-trust.json`。任何對工作區檔案或參照掛鉤腳本的修改都會改變雜湊值並再次提示確認。
+
+## 本機精靈與遠端控制
 
 Desktop 與 CLI 共用一個精靈，該精靈綁定**`127.0.0.1`** 的隨機連接埠。用戶端使用 `{spiritDataDir}/server.token`（權限 `0600`）傳送 `Authorization: Bearer`。
 
 `0.0.0.0` 遠端存取**不是**開放的產品途徑。請勿將 LAN 綁定視為代管的雲端智慧體。
 
-Web Host 配對使用 Desktop 上獨立的 6 位數代碼。五次失敗會鎖定該代碼，直到您重新啟動 Web Host。請參閱 [Desktop](./desktop.mdx)。
+[遠端控制](./customize/remote-control.mdx)預設綁定 **`127.0.0.1:7788`**。配對流程會使用帶有隨機 Bearer 權杖的一次性配對網址或 QR Code，並由主機明確執行**允許**／**拒絕**確認後才授予存取權。已核准的裝置權杖只會以 SHA-256 雜湊值形式儲存在 `config.json`（`webHost.devices`）中，可針對單一裝置撤銷（立即中斷作用中的連線），並在遠端瀏覽器的 `localStorage` 中以 `spirit-web-host-token` 儲存（頁面載入時會從網址列移除查詢參數中的權杖）。
+
+## MCP Apps 隔離
+
+互動式 MCP App HTML 檢視（`ui://` / `text/html;profile=mcp-app`）會在專屬的跨來源雙層 iframe 沙箱主機中執行（在 Desktop 上為 `spirit-mcp-sandbox://sandbox/index.html`，在 HTTP 主機上為專屬的 loopback 沙箱連接埠）。
+
+- 外層沙箱代理提供嚴格的 HTTP Content-Security-Policy（`object-src 'none'`、`form-action 'none'`、受限的 `frame-ancestors`）。
+- 內層 `srcdoc` iframe 套用逐資源 CSP（預設為 `default-src 'none'`，僅允許明確宣告的 HTTPS 或 loopback 來源）以及宣告的權限閘門（`camera`、`microphone`、`geolocation`、`clipboardWrite`）。
+- MCP App HTML 負載上限為 10 MiB，每個伺服器同時進行的工作階段上限為 4 個。
+
+## 擴充功能能力與機密
+
+擴充功能能力宣告位於市集索引（`marketplace.json`）中，由登錄庫背書擴充功能可請求的能力（例如 `mcp`、`hooks`、`tool-execution` 或 `secret-storage`）。
+
+`reviewStatus` 為 `unverified` 或 `revoked` 的非內建擴充功能（包含匯入至個人登錄庫的本機 ZIP）在安裝與更新時都會經過明確的審查確認閘門。
+
+擴充功能機密受限於 `manifest.secretSlots` 所宣告的槽位，並在作業系統鑰匙圈中依擴充功能隔離。擴充功能無法存取未宣告的槽位或其他擴充功能的機密；更新時會刪除已移除的槽位，解除安裝時則會移除為該擴充功能儲存的所有機密。
+
+## 連結預覽與網頁擷取安全性
+
+`web_fetch` 僅接受 `http` 與 `https` 網址，且在**預設核准**下需要核准。
+
+智慧體的 Open Graph 連結預覽會在主機上安全載入 HTML 文件：僅接受不含內嵌憑證的 `http` / `https` 網址，會檢查 DNS 與重新導向目標是否解析為公開位址（防止私有網路 SSRF，相符的 loopback 來源除外），拒絕非 HTML 回應，並限制重新導向次數（最多 5 次）、文件大小（512 KiB）與逾時時間（8 秒）。預覽圖片在 UI 中以 `referrerPolicy="no-referrer"` 算繪，且資產網址會過濾私有或本機主機名稱。
 
 ## 隱私
 

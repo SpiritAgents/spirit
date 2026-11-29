@@ -1,18 +1,36 @@
 ---
 title: Règles
-description: AGENTS.md, {{product.workspaceDataFolderName}}/AGENTS.md et votre
-  fichier AGENTS.md utilisateur.
+description: AGENTS.md, {{product.workspaceDataFolderName}}/AGENTS.md, découverte des
+  AGENTS.md imbriqués et règles utilisateur.
 ---
 
-Les règles sont du Markdown que l'agent considère toujours. Il y a quatre emplacements :
+Les règles sont des instructions Markdown que l'agent prend en compte en complément du message système. Chaque fichier de règles est chargé en tant que fichier Markdown complet — il n'y a pas de filtrage frontmatter `paths`, `globs` ou `alwaysApply`.
 
-| Portée                                | Chemin                       |
-| ------------------------------------- | ---------------------------- | --------------------------------------------------------- |
-| Fichier agents de l'espace de travail | `{workspace}/AGENTS.md`      |
+## Emplacements de règles racine et utilisateur
+
+Il existe quatre emplacements de découverte fixes :
+
+| Portée                                            | Chemin                                                    |
+| ------------------------------------------------- | --------------------------------------------------------- |
 | Règle {{product.name|mdx}} de l'espace de travail | `{workspace}/{{product.workspaceDataFolderName}}/AGENTS.md` |
-| Règle utilisateur                     | `{spiritDataDir}/AGENTS.md`    |
-| Agents utilisateur | `~/.agents/AGENTS.md` |
+| `AGENTS.md` de l'espace de travail                | `{workspace}/AGENTS.md`                                   |
+| Règle utilisateur                                 | `{spiritDataDir}/AGENTS.md`                               |
+| `AGENTS.md` utilisateur                           | `~/.agents/AGENTS.md`                                     |
 
-Écrivez les conventions du projet dans `AGENTS.md` afin que toute personne qui ouvre le dépôt les voie. Utilisez `{{product.workspaceDataFolderName}}/AGENTS.md` pour les notes spécifiques à {{product.name|mdx}} que vous ne souhaitez pas inclure dans le fichier agents générique. Utilisez la règle utilisateur pour les préférences qui vous suivent à travers les espaces de travail.
+Écrivez les conventions partagées du projet dans `{workspace}/AGENTS.md` afin que toute personne qui ouvre le dépôt les voie. Utilisez `{workspace}/{{product.workspaceDataFolderName}}/AGENTS.md` pour les notes spécifiques à {{product.name|mdx}} que vous ne souhaitez pas inclure dans le fichier générique. Utilisez `{spiritDataDir}/AGENTS.md` ou le fichier utilisateur générique `~/.agents/AGENTS.md` pour les préférences qui vous suivent à travers les espaces de travail.
 
-Gérez les emplacements dans **Paramètres → Règles**. Une Skill intégrée, `create-rule`, peut rédiger un fichier de règles pour vous. Une rule bundlée dans une [extension](../develop/extensions.mdx) s'applique lorsque cette extension est activée. Elle n'apparaît pas dans cette liste de paramètres.
+Les emplacements découverts sont activés par défaut lorsque le fichier existe. Vous pouvez activer ou désactiver chaque emplacement via les remplacements d'état des règles (`{spiritDataDir}/rules-state.json`) dans **Paramètres → Règles** sur Desktop ou avec `/rule` dans le TUI CLI. Un Skill intégré, `create-rule`, peut rédiger un fichier de règles pour vous.
+
+## Découverte des `AGENTS.md` imbriqués
+
+Les fichiers `AGENTS.md` des sous-répertoires sont découverts à la demande au lieu d'être préchargés dans le message système :
+
+- Lorsque des outils de fichiers ou d'espace de travail (`read_file`, `create_file`, `edit_file`, `delete_file`, `apply_patch`, `ls`, `glob`, `grep`, `shell`, `get_diagnostics`) ou des fichiers joints de l'espace de travail accèdent à des chemins dans des sous-répertoires, {{product.name|mdx}} remonte l'arborescence pour collecter les fichiers `AGENTS.md` applicables (et vérifie aussi les sous-répertoires enfants directs pour `ls`, en ignorant `.git` et `node_modules`).
+- Le runtime injecte un rappel demandant à l'agent de lire les fichiers `AGENTS.md` découverts avec `read_file` avant d'agir sur des suppositions.
+- Les fichiers `AGENTS.md` les plus proches sont listés en premier et prévalent sur les fichiers ancêtres.
+- La livraison est dédupliquée par session selon le chemin canonique et le hachage de contenu SHA-256 : les fichiers déjà injectés dans le message système ou déjà vus dans le contexte actuel ne font pas l'objet d'un nouveau rappel, sauf si leur contenu change sur le disque, auquel cas ils sont signalés comme mis à jour. Les chemins explicitement désactivés dans **Paramètres → Règles** ou refusés par les permissions `read_file` sont ignorés.
+- Le compactage du contexte (lorsque des messages sont supprimés) ou le retour en arrière dans l'historique réinitialise le suivi dynamique afin que les fichiers `AGENTS.md` imbriqués puissent de nouveau être rappelés dans le contexte actualisé.
+
+## Règles fournies par des extensions
+
+Les règles intégrées dans une [extension](../develop/extensions.mdx) sont injectées comme contexte fourni visible par le modèle dès que cette extension est activée. Elles n'apparaissent pas dans la liste des emplacements de **Paramètres → Règles**.

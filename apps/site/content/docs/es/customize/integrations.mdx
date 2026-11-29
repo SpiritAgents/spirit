@@ -1,10 +1,48 @@
 ---
 title: Integraciones
-description: Inicio de sesión de dispositivo GitHub. El token se guarda en el llavero.
+description: Conecta GitHub, Exa, Linear, Notion y Vercel mediante extensiones
+  integradas verificadas con credenciales OAuth guardadas en el llavero del sistema.
 ---
 
-**Configuración → Integraciones** conecta GitHub con el flujo de dispositivo OAuth. Apruebas en el navegador; {{product.name|mdx}} guarda el token en el llavero del sistema bajo el servicio `{{product.name}}`.
+Las integraciones integradas se distribuyen como extensiones verificadas en el mercado **Integrado**. Gestiónalas desde la página **Extensiones** de la barra lateral en Desktop — o instálalas desde la CLI con `spirit extension install <name>` — y administra los ajustes activos y autorizaciones en **Ajustes** en Desktop.
 
-El panel completo está disponible en la aplicación Electron. Otros shells pueden mostrar un aviso limitado.
+Cada conector integrado se autoriza mediante OAuth en Desktop y guarda sus tokens en el llavero del sistema operativo bajo el servicio `{{product.name}}`.
 
-GitHub es necesario antes de que [Automatizaciones](./automations.mdx) pueda activarse en solicitudes de incorporación o problemas. Desconectar GitHub elimina esa ruta de activación; las automatizaciones de tiempo existentes siguen ejecutándose.
+## Conectores integrados
+
+| Conector | Flujo de autenticación | Qué aporta                                                                                                                                    |
+| -------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub   | OAuth (dispositivo)    | Servidor MCP de GitHub, pestaña **Solicitudes de incorporación** en Desktop, gestor de enlaces `https://github.com`, adjuntos del compositor, Automatizaciones |
+| Exa      | OAuth (CIMD)           | Servidor MCP HTTP remoto para búsqueda web independiente y obtención de páginas web                                                           |
+| Linear   | OAuth (CIMD)           | Servidor MCP HTTP remoto para incidencias, proyectos y ciclos                                                                                 |
+| Notion   | OAuth (CIMD)           | Servidor MCP HTTP remoto para páginas, bases de datos y documentos                                                                            |
+| Vercel   | OAuth (CIMD)           | Servidor MCP HTTP remoto para despliegues, proyectos y registros                                                                              |
+
+### GitHub
+
+Se autoriza con el flujo de dispositivo OAuth de GitHub y añade:
+
+- **Servidor MCP de GitHub** — expone herramientas de GitHub al agente mediante MCP HTTP remoto.
+- **Pestaña de espacio de trabajo Solicitudes de incorporación** — explora, inspecciona, revisa y fusiona solicitudes de incorporación dentro de Desktop, con un gestor de enlaces `https://github.com` que abre los enlaces coincidentes directamente en la pestaña.
+- **Adjuntos del compositor** — envía bloques de diff o selecciones desde la vista Solicitudes de incorporación directamente al hilo activo.
+- **Disparadores de automatizaciones** — necesarios antes de que [Automatizaciones](./automations.mdx) pueda activarse en solicitudes de incorporación o incidencias.
+
+### Exa
+
+Conecta el servidor MCP HTTP remoto de Exa mediante OAuth con un documento de metadatos de ID de cliente (CIMD). Proporciona búsqueda web independiente y obtención de páginas web, lo que lo convierte en un complemento útil para proveedores de modelos sin búsqueda web integrada. La cabecera de autorización de Exa es opcional, por lo que puedes conectar una cuenta para obtener cuotas más altas o acceso autenticado y desconectarla en cualquier momento.
+
+### Linear
+
+Conecta el servidor MCP HTTP remoto de Linear mediante OAuth (CIMD) para que el agente pueda leer y trabajar con incidencias, proyectos y ciclos.
+
+### Notion
+
+Conecta el servidor MCP HTTP remoto de Notion mediante OAuth (CIMD) para que el agente pueda buscar y trabajar con páginas, bases de datos y documentos.
+
+### Vercel
+
+Conecta el servidor MCP HTTP remoto de Vercel mediante OAuth (CIMD) para que el agente pueda inspeccionar despliegues, proyectos y registros.
+
+## Desconectar
+
+Revocar o desconectar la autorización de una extensión elimina sus credenciales del llavero del sistema y pausa las funciones que dependen de esa conexión; por ejemplo, los disparadores de solicitudes de incorporación e incidencias de GitHub en [Automatizaciones](./automations.mdx) dejan de ejecutarse mientras las automatizaciones programadas por tiempo siguen funcionando. Puedes volver a autorizar desde la página **Ajustes** o **Extensiones** de la extensión en cualquier momento.

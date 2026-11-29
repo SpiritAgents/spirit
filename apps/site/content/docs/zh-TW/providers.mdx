@@ -1,357 +1,65 @@
 ---
 title: 供應商
-description: 自備金鑰、執行連線精靈，切換供應商時也保持相同的智慧體工作流程。
+description: 使用您自己的 API 金鑰或 ChatGPT OAuth 連線、執行連線精靈，切換供應商時也保持相同的智慧體工作流程。
 ---
 
-{{product.name|mdx}} 是 BYOK。你在供應商控制台建立金鑰，將其貼到 Desktop 或 CLI，{{product.name|mdx}} 會將它存放在作業系統的金鑰環中。切換供應商不會改變你開啟工作區、批准編輯或執行智慧體的方式。
+{{product.name|mdx}} 支援自備金鑰（BYOK）API 供應商以及 **ChatGPT OAuth**。對於 API 金鑰供應商，在供應商控制台建立金鑰並將其貼到 Desktop 或 CLI。對於 **ChatGPT**，透過瀏覽器登入即可；{{product.name|mdx}} 會將可重新整理的 OAuth 憑證套件儲存在作業系統鑰匙圈的 `provider::{id}::oauth` 之下，自動重新整理 Bearer 權杖，並在觸及訂閱或資格上限時顯示在地化的錯誤復原操作卡片（例如**管理用量**或**升級方案**）。切換供應商不會改變你開啟工作區、核准編輯或執行智慧體的方式。
 
-連線精靈在 Desktop 是 **設定 → 模型**，在 CLI 是 `/model add` 或 `spirit model add`。只有當供應商需要時才會出現額外欄位。
+在 Desktop 上從**設定 → 模型**開啟互動式連線精靈，或在 CLI TUI 中執行 `/model add`。若需腳本化或非互動式設定，請在 CLI 中使用 `spirit model add <name> …`。只有當供應商需要時才會出現額外欄位。
 
-{{product.name|mdx}} 透過四種傳輸方式之一與供應商通訊。精靈不是固定類型，就是讓你選擇。
+連線選擇器頂部會顯示**精選**群組——**Anthropic**、**ChatGPT**、**Google**、**OpenAI**、**SpaceXAI** 與 **Vercel AI Gateway**——下方則是按字母順序排列的完整內建供應商清單（共 37 個內建預設），最底部為**自訂**。
 
-| 傳輸                | 精靈標籤                           | 典型用途                                                          |
-| ------------------- | ---------------------------------- | ----------------------------------------------------------------- |
-| `openai-compatible` | Chat Completions API               | 大多數與 OpenAI 相容的端點                                        |
-| `open-responses`    | Responses API / Open Responses API | OpenAI、Azure、Vercel AI Gateway、Hugging Face 以及可選的閘道路徑 |
-| `anthropic`         | Messages API                       | Anthropic、MiniMax 以及可選的 Messages 相容端點                   |
-| `bedrock`           | Amazon Bedrock                     | 僅限 Amazon Bedrock                                               |
+{{product.name|mdx}} 透過四種傳輸方式之一與供應商通訊。Desktop 精靈要麼固定該供應商的預設傳輸，要麼提供 API 類型選擇器（適用於 **BytePlus**、**Cloudflare AI Gateway**、**Fireworks AI**、**Nebius Token Factory**、**OpenRouter**、**SiliconFlow**、**Volcengine** 與**自訂**）。另有數個預設在資訊清單中宣告了替代傳輸端點，可透過 `spirit model add --transport-kind` 或 `config.json` 選用。
 
-Google 與 Vertex AI 預設固定使用 Chat Completions——精靈不提供傳輸選擇器。
+| 傳輸                | 精靈標籤                           | 典型用途                                                                 |
+| ------------------- | ---------------------------------- | ------------------------------------------------------------------------ |
+| `openai-compatible` | Chat Completions API               | 大多數與 OpenAI 相容的端點                                               |
+| `open-responses`    | Responses API / Open Responses API | OpenAI、ChatGPT、Azure、Meta、SpaceXAI、Vercel AI Gateway、Hugging Face  |
+| `anthropic`         | Messages API                       | Anthropic、MiniMax 以及可選的 Messages 相容端點                          |
+| `bedrock`           | Amazon Bedrock                     | 僅限 Amazon Bedrock                                                      |
 
-有些供應商在金鑰之上新增了第二個維度：
+Google 與 Vertex AI 預設固定使用 Chat Completions——精靈與預設資訊清單皆不提供其他傳輸方式。
 
-- **區域站點** — Moonshot AI、SiliconFlow、MiniMax（中國 / 國際）；阿里巴巴（區域 + `workspaceId`）；騰訊 TokenHub（廣州 / 新加坡）
+有些供應商在憑證之上新增了第二個維度：
+
+- **區域站點** — 阿里巴巴（區域 + `workspaceId`）、Kimi Code、MiniMax、Moonshot AI、SiliconFlow、StepFun（中國 / 國際）、騰訊 TokenHub（廣州 / 新加坡）
 - **方案端點** — 阿里巴巴 Token Plan、StepFun Step Plan、Z.ai / 智譜 AI GLM Coding Plan
 - **雲端欄位** — Bedrock 區域、Azure 資源名稱、Cloudflare 帳戶（以及可選閘道）、Vertex 專案 / 位置
 
-如果供應商沒有這些選項，精靈就只是金鑰 → 匯入模型 → 選擇使用中的語言模型。
+如果供應商沒有這些選項，精靈就只是憑證 → 匯入模型 → 選擇使用中的語言模型。
 
-{{product.name|mdx}} 會匯入模型目錄，並讓你在目錄標記出對應功能時，指定使用中的語言模型，以及影像 / 影片 / 次要語言模型位置。推理選項跟隨各模型宣告的 `supportedReasoningEfforts`。網路搜尋等供應商暴露的工具按供應商宣告，由**供應商工具**開關統一控制——請參閱[工具](./agent/tools.mdx#provider-tools)。
+{{product.name|mdx}} 會匯入模型目錄，並讓你在目錄標記出對應功能時，指定使用中的語言模型，以及影像 / 影片 / 次要語言模型位置。推理選項跟隨各模型宣告的 `supportedReasoningEfforts`（或針對輸出強度模型的 `supportedEfforts`）。
+
+網路搜尋或程式碼解譯器等供應商宣告的工具會依供應商宣告（`providerTools`），並由**設定 → Agents** 中的**供應商工具**開關統一控制——請參閱[工具](./agent/tools.mdx#provider-tools)。如果您使用的供應商未宣告內建網路搜尋，可透過 **Exa** 等內建 MCP 連接器使用獨立的網路搜尋（請參閱[整合](./customize/integrations.mdx)與 [MCP](./customize/mcp.mdx)）。
 
 精靈寫入 `config.json` 的是完全宣告式的條目：最終 API 基礎、傳輸、SDK 配接器，以及供應商工具 / 檔案上傳 / 生成 API 宣告。執行階段原樣讀取這些宣告，不會依供應商身份重新推導——你的修改會保留，只有重新連線會重置精靈擁有的鍵（請參閱[設定](./config.mdx)）。
 
 ## 目錄
 
-這些是連線選擇器中的供應商，順序相同。每個區塊寫該供應商的金鑰、傳輸方式、額外欄位，以及精靈在金鑰之外宣告的內容。除非特別說明，憑證形態都是單一 API 金鑰，存入鑰匙圈。上述的 Desktop 和 CLI 精靈對每家供應商都相同。
-
-### OpenAI
-
-在 [OpenAI 平台](https://platform.openai.com/api-keys) 建立 API 金鑰。{{product.name|mdx}} 不轉售 OpenAI 用量。
-
-精靈固定使用 **Responses API** (`open-responses`)。沒有傳輸選擇器。預設基礎：`https://api.openai.com/v1`。
-
-匯入後進行聊天。推理跟隨模型。只有當目錄標記出對應功能時，影像和影片生成才會出現——在影像 / 影片模型位置中指定它們。
-
-宣告：**網路搜尋**供應商工具（由上游在請求內執行）和影像生成 API。
-
-### Anthropic
-
-在 [Anthropic 控制台](https://console.anthropic.com/settings/keys) 建立 API 金鑰。
-
-固定使用 **Messages API** (`anthropic`)。預設基礎：`https://api.anthropic.com/v1`。
-
-匯入後進行聊天。推理跟隨模型。除非之後的目錄條目標記出對應功能，否則沒有 {{product.name|mdx}} 端的影像或影片生成位置。
-
-### Google
-
-在 [Google AI Studio](https://aistudio.google.com/apikey) 建立 API 金鑰。
-
-固定使用 **Chat Completions API** (`openai-compatible`)，精靈不提供傳輸選擇器。預設基礎：`https://generativelanguage.googleapis.com/v1beta`。
-
-匯入後進行聊天。只有當目錄標記時，才會指定影像生成。若使用 Vertex AI（GCP 專案 / 位置），請參閱 [Google Vertex AI](#google-vertex-ai)。
-
-### SpaceXAI
-
-在 [SpaceXAI 控制台](https://console.x.ai/team/default/api-keys) 建立 API 金鑰。
-
-固定使用 **Open Responses API** (`open-responses`)。預設基礎：`https://api.x.ai/v1`。
-
-匯入後的聊天。推理、圖片和影片遵循匯入的目錄 — 當它們出現時指派插槽。
-
-宣告：**網路搜尋**供應商工具（由上游在請求內執行）。
-
-### Vercel AI Gateway
-
-在 [Vercel AI Gateway](https://vercel.com/docs/ai-gateway) 儀表板中建立金鑰。
-
-固定 **Open Responses API** (`open-responses`)。預設基礎 URL：`https://ai-gateway.vercel.sh/v1`。
-
-聊天加上閘道目錄所暴露的任何功能。圖片生成取自目錄的 `type=image`，而非標籤。
-
-不要從標籤推斷視覺或圖片生成。透過此閘道的 MiniMax M3 在 Open Responses 上不會回傳可顯示的思考串流。
-
-宣告：**Perplexity Search** 供應商工具（由閘道在請求內執行）和影像 / 影片生成 API。
-
-### Cloudflare AI Gateway
-
-在 [Cloudflare 儀表板](https://developers.cloudflare.com/ai-gateway/) 中建立 API 權杖。您還需要帳戶 ID。
-
-挑選器：**Chat Completions**、**Open Responses** 或 **Messages**。基礎 URL 由帳戶建構：`https://api.cloudflare.com/client/v4/accounts/{accountId}/ai/v1`。
-
-- **帳戶 ID**（必填）— 32 字元十六進位
-- **閘道 ID**（選填）— 寫成字面 `cf-aig-gateway-id` 請求標頭
-
-沒有帳戶 ID，精靈就無法建構 API 基礎 URL。聊天和其他功能遵循閘道暴露的模型。
-
-### DeepSeek
-
-在 [DeepSeek 平台](https://platform.deepseek.com/api-keys) 上建立 API 金鑰。
-
-連線預設使用 **Chat Completions API**（`openai-compatible`）。預設 Base：`https://api.deepseek.com/v1`。另外可明確指定 **Open Responses**（`open-responses`，Base `https://api.deepseek.com`）或 **Messages**（`anthropic`，Base `https://api.deepseek.com/anthropic`）。
-
-匯入後的聊天。推理遵循模型。
-
-宣告：**網路搜尋**供應商工具（靜態 `function` 宣告，由 {{product.name|mdx}} 透過 `POST /v1/tools/search` 執行呼叫）。
-
-### OpenRouter
-
-在 [OpenRouter](https://openrouter.ai/keys) 建立金鑰。
-
-挑選器：**Chat Completions**、**Open Responses** 或 **Messages**。預設基礎 URL：`https://openrouter.ai/api/v1`。
-
-聊天加上目錄標記的圖片或影片生成（當 OpenRouter 暴露這些模型時）。
-
-宣告：影片生成 API。
-
-### Fireworks AI
-
-在 [Fireworks 主控台](https://app.fireworks.ai/settings/users/api-keys) 中建立 API 金鑰。
-
-挑選器：**Chat Completions**、**Messages** 或 **Open Responses**。Chat / Responses 基礎 URL：`https://api.fireworks.ai/inference/v1`。Messages 基礎 URL：`https://api.fireworks.ai/inference`。
-
-匯入後的聊天。其他功能遵循 Fireworks 目錄。
-
-### Together AI
-
-在 [Together AI 主控台](https://api.together.ai/settings/users/api-keys) 中建立 API 金鑰。
-
-固定 **Chat Completions API**。預設基礎 URL：`https://api.together.ai/v1`。
-
-匯入後的聊天。僅在目錄標記時指派圖片或影片插槽。
-
-宣告：影像和影片生成 API。
-
-### Groq
-
-在 [Groq 主控台](https://console.groq.com) 中建立 API 金鑰。
-
-固定 **Chat Completions API**。預設基礎 URL：`https://api.groq.com/openai/v1`。
-
-匯入後的聊天。推理遵循模型（當 Groq 暴露它時）。
-
-### DeepInfra
-
-在 [DeepInfra 儀表板](https://deepinfra.com/dash/keys) 中建立 API 金鑰。
-
-固定 **Chat Completions API**。預設基礎 URL：`https://api.deepinfra.com/v1/openai`。
-
-匯入後的聊天。其他功能遵循目錄。
-
-宣告：影像和影片生成 API。
-
-### Baseten
-
-在 [Baseten 主控台](https://app.baseten.co/settings/api_keys) 中建立 API 金鑰。
-
-固定 **Chat Completions API**。預設基礎 URL：`https://inference.baseten.co/v1`。
-
-匯入後的聊天。其他功能遵循目錄。
-
-### Hugging Face
-
-在 [Hugging Face 設定](https://huggingface.co/settings/tokens) 中建立一個 token。
-
-固定使用 **Open Responses API**。預設 base：`https://router.huggingface.co/v1`。
-
-匯入後即可開始聊天。其他功能遵循路由器目錄。
-
-宣告：影像和影片生成 API。
-
-### Moonshot AI
-
-在您要使用的站點的 Moonshot 控制台中建立 API 金鑰：[中國](https://platform.kimi.com/console/api-keys) 或 [國際](https://platform.kimi.ai/console/api-keys)。
-
-固定使用 **Chat Completions API**。無傳輸選擇器。
-
-- **國際**（預設）— `https://api.moonshot.ai/v1`
-- **中國** — `https://api.moonshot.cn/v1`
-
-這是 Moonshot 開放平台提供者，不是 [Kimi Code](#kimi-code)。Kimi Code 金鑰和 Moonshot 開放平台金鑰是不同的連線。
-
-宣告：**網路搜尋**供應商工具（靜態 `function` 工具 schema，由 {{product.name|mdx}} 透過 `POST /v1/tools/search_pro` 執行呼叫）和影片檔案上傳（`ms://` 檔案參照）。
-
-### Kimi Code
-
-在 [Kimi Code 控制台](https://www.kimi.com/code/console) 中建立 Kimi Code API 金鑰。
-
-固定使用 **Chat Completions API**。預設 base：`https://api.kimi.com/coding/v1`。Messages base 存在於 `https://api.kimi.com/coding`，但精靈不提供選擇器。
-
-匯入後即可開始聊天。這裡的託管搜尋是此提供者特有的，而非 moonshot-ai。
-
-宣告：**網路搜尋**供應商工具（由主機依宣告的搜尋端點執行）、影片檔案上傳（`ms://` 檔案參照），以及字面 `stream_options` 請求主體合併。
-
-### Z.ai
-
-在 [Z.ai 控制台](https://z.ai/manage-apikey/apikey-list) 中建立 API 金鑰。Coding Plan 說明：[GLM Coding Plan](https://docs.z.ai/devpack/quick-start)。
-
-固定使用 **Chat Completions API**。預設 base：`https://api.z.ai/api/paas/v4`。
-
-在精靈中開啟 **GLM Coding Plan**，以使用 `https://api.z.ai/api/coding/paas/v4` 而不是預設的 PaaS base。
-
-匯入後即可開始聊天。推理遵循模型。
-
-宣告：**網路搜尋**供應商工具（主機執行；`max_results` 1–50）。
-
-### 智譜 AI
-
-在 [智譜 AI 控制台](https://bigmodel.cn/console) 中建立 API 金鑰。Coding Plan 說明：[GLM Coding Plan](https://docs.bigmodel.cn/cn/coding-plan/quick-start)。
-
-固定使用 **Chat Completions API**。預設 base：`https://open.bigmodel.cn/api/paas/v4`。
-
-開啟 **GLM Coding Plan** 以使用 `https://open.bigmodel.cn/api/coding/paas/v4`。
-
-匯入後即可開始聊天。推理遵循模型。
-
-宣告：**網路搜尋**供應商工具（主機執行；`max_results` 1–50）。
+6 個**精選**供應商（**Anthropic**、**ChatGPT**、**Google**、**OpenAI**、**SpaceXAI**、**Vercel AI Gateway**）會出現在未篩選連線選擇器的最前方。以下是全部 37 個內建供應商的完整目錄，依選擇器的字母順序排列，最後為**自訂**。除非特別說明，憑證表單都是存入鑰匙圈的單一 API 金鑰。
 
 ### 阿里巴巴
 
 在 [阿里雲百煉 / 大模型服務平台](https://bailian.console.aliyun.com) 中建立 API 金鑰。
 
-固定使用 **Chat Completions API**。相容預設：`https://dashscope.aliyuncs.com/compatible-mode/v1`。
+預設傳輸：**Chat Completions API**（`openai-compatible`）。該預設亦宣告了 **Messages API**（`anthropic`，`/apps/anthropic`）與 **Open Responses API**（`open-responses`，`/compatible-mode/v1`）供 CLI 或 `config.json` 使用。不帶站點的基礎位址：`https://dashscope.aliyuncs.com/compatible-mode/v1`（Messages：`https://dashscope.aliyuncs.com/apps/anthropic`）。
 
-- **cn-beijing**（預設）— `https://{workspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`（需要 workspace id）
-- **ap-southeast-1** — 需要 workspace id
-- **us-virginia** — `https://dashscope-us.aliyuncs.com/compatible-mode/v1`（不需要 workspace id）
-- **eu-central-1** — 需要 workspace id
+- **cn-beijing**（預設）— `https://{workspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`（Messages：`/apps/anthropic`；必填 Workspace ID）
+- **ap-southeast-1** — `https://{workspaceId}.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1`（Messages：`/apps/anthropic`；必填 Workspace ID）
+- **us-virginia** — `https://dashscope-us.aliyuncs.com/compatible-mode/v1`（Messages：`/apps/anthropic`；無需 Workspace ID）
+- **eu-central-1** — `https://{workspaceId}.eu-central-1.maas.aliyuncs.com/compatible-mode/v1`（Messages：`/apps/anthropic`；必填 Workspace ID）
 
-**Token Plan** 切換至 `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`，並忽略站點 / workspace。說明：[Token Plan](https://bailian.console.aliyun.com/cn-beijing?tab=doc#/doc/?type=model&url=3029020)。Token Plan 一律使用 cn-beijing 方案端點，即使您選擇了其他站點。
+**Token Plan** 切換至 `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`（Messages：`https://token-plan.cn-beijing.maas.aliyuncs.com/apps/anthropic`），並忽略站點 / Workspace ID。說明：[Token Plan](https://bailian.console.aliyun.com/cn-beijing?tab=doc#/doc/?type=model&url=3029020)。Token Plan 一律使用 `cn-beijing` 方案端點，即使您選擇了其他站點。
 
 匯入後即可開始聊天。其他功能遵循目錄。
 
-宣告：**網路搜尋**和**程式碼解譯器**供應商工具（請求主體開關，由上游執行）。
-
-### MiniMax
-
-在您要使用的站點的 MiniMax 控制台中建立 API 金鑰：[中國](https://platform.minimax.cn/console/) 或 [國際](https://platform.minimax.io/console/)。
-
-固定使用 **Messages API**（`anthropic`）。國際 Messages base：`https://api.minimax.io/anthropic/v1`。
-
-- **國際**（預設）— `https://api.minimax.io/v1`（Chat 形狀） / `https://api.minimax.io/anthropic/v1`（Messages）
-- **中國** — `https://api.minimax.cn/v1`
-
-匯入後即可開始聊天。上游 `/models` 清單沒有多模態標記；只有 M3 被視為支援圖片 / 影片輸入。透過 Vercel AI Gateway 的 Open Responses，MiniMax M3 不會回傳可顯示的思考串流。
-
-宣告：**網路搜尋**供應商工具（Messages API server tool，由上游執行）和影片檔案上傳（`mm_file://` 檔案參照）。
-
-### 小米
-
-在 [小米 MiMo 控制台](https://platform.xiaomimimo.com/console/api-keys) 建立 API 金鑰。
-
-固定為 **Chat Completions API**。預設基礎位址：`https://api.xiaomimimo.com/v1`。
-
-匯入後即可聊天。其他功能依目錄而定。
-
-### SiliconFlow
-
-在 SiliconFlow 控制台為您將使用的站點建立 API 金鑰：[國際站](https://cloud.siliconflow.com/me/account/ak) 或 [中國站](https://cloud.siliconflow.cn/me/account/ak)。
-
-選擇器：**Chat Completions** 或 **Messages**。
-
-- **國際站**（預設）— `https://api.siliconflow.com/v1`
-- **中國站** — `https://api.siliconflow.cn/v1`
-
-匯入後即可聊天。其他功能依目錄而定。
-
-宣告：影像和影片生成 API。
-
-### StepFun
-
-在 [StepFun 中國站](https://platform.stepfun.com) 或 [國際站](https://platform.stepfun.ai) 建立 API 金鑰。Step Plan 注意事項：[Step Plan](https://platform.stepfun.com/docs/zh/step-plan/integrations/reasoning-api)。
-
-固定為 **Chat Completions API**。
-
-- **國際站**（預設）— `https://api.stepfun.ai/v1`
-- **中國站** — `https://api.stepfun.com/v1`
-
-**Step Plan** 只更換 host（`api.stepfun.com` 與 `api.stepfun.ai`），路徑仍為 `/step_plan/v1`。
-
-匯入後即可聊天。推理能力依模型而定。
-
-宣告：**網路搜尋**供應商工具（主機執行；`max_results` 1–20）、影片檔案上傳（`stepfile://` 檔案參照，128 MiB 上限）和影像生成 API。
-
-### Volcengine
-
-在 [Volcengine Ark 控制台](https://console.volcengine.com/ark/apiKey) 建立 API 金鑰。
-
-選擇器：**Chat Completions** 或 **Responses API**。預設基礎位址：`https://ark.cn-beijing.volces.com/api/v3`。
-
-匯入後即可聊天。其他功能依目錄而定。
-
-宣告：影片生成 API。
-
-### BytePlus
-
-在 [BytePlus Ark 控制台](https://console.byteplus.com/ark/apiKey) 建立 API 金鑰。
-
-選擇器：**Chat Completions** 或 **Responses API**。預設基礎位址：`https://ark.ap-southeast.bytepluses.com/api/v3`。
-
-匯入後即可聊天。其他功能依目錄而定。
-
-宣告：影片生成 API。
-
-### 美團
-
-在 [LongCat 控制台](https://longcat.chat/platform/api_keys) 建立 API 金鑰。
-
-固定為 **Chat Completions API**。預設基礎位址：`https://api.longcat.chat/openai/v1`。
-
-匯入後即可聊天。其他功能依目錄而定。
-
-宣告：thinking 開關的 wire 編碼（`thinkingSwitch`），帶 thinking 開關的模型才有可用的切換。
-
-### 騰訊 TokenHub
-
-在 [騰訊 TokenHub 控制台](https://console.cloud.tencent.com/tokenhub) 建立 API 金鑰。
-
-固定為 **Chat Completions API**。精靈不提供 Responses 或 Messages。
-
-- **廣州**（預設）— `https://tokenhub.tencentmaas.com/v1`
-- **新加坡** — `https://tokenhub-intl.tencentmaas.com/v1`
-
-匯入後即可聊天。請勿依賴 Chat 注入的網路搜尋。TokenHub 文件提到 Chat 的 `web_search_options` 和 Responses 的 `web_search`，但實際使用時 Chat 注入無法運作，且 Responses 僅限少數模型。因此 {{product.name|mdx}} 僅保留 Chat Completions。
-
-### Mistral
-
-在 [Mistral 控制台](https://console.mistral.ai) 建立 API 金鑰。
-
-固定為 **Chat Completions API**。預設基礎位址：`https://api.mistral.ai/v1`。
-
-匯入後即可聊天。其他功能依目錄而定。
-
-### Cohere
-
-在 [Cohere 儀表板](https://dashboard.cohere.com) 建立 API 金鑰。
-
-固定為 **Chat Completions API**。預設基礎位址：`https://api.cohere.com/v2`。
-
-匯入後即可聊天。其他功能依目錄而定。
-
-### Azure
-
-在 [Azure 入口網站](https://portal.azure.com) 中為您的 Azure OpenAI 資源建立金鑰。
-
-固定使用 **Responses API** (`open-responses`)。沒有傳輸方式選擇器。
-
-- **資源名稱**（必填）— 2–64 個字元，可包含字母、數字和連字號；不能以連字號開頭或結尾
-
-{{product.name|mdx}} 會建構 `https://{resource}.openai.azure.com/openai/v1`。匯入後即可聊天。若已標記，影像生成將遵循 Azure 目錄。
+宣告：**網路搜尋**和**程式碼解譯器**供應商工具（請求主體開關，由上游執行），以及 Open Responses 上的 `reasoningSummary` 與 `storedState`。
 
 ### Amazon Bedrock
 
 在 [AWS Bedrock 主控台](https://console.aws.amazon.com/bedrock) 中，建立 Bearer API 金鑰或可呼叫 Bedrock 的 IAM 使用者。
 
-固定使用 **Amazon Bedrock** (`bedrock`)。預設主機格式：`https://bedrock.us-east-1.amazonaws.com`。
+固定使用 **Amazon Bedrock**（`bedrock`）。預設主機格式：`https://bedrock.{awsRegion}.amazonaws.com`。
 
 - **AWS 區域**（必填），例如 `us-east-1`
 - **驗證方式**：**Bearer** 或 **IAM**
@@ -362,21 +70,370 @@ Google 與 Vertex AI 預設固定使用 Chat Completions——精靈不提供傳
 
 區域會物化進最終 API 基礎和 `options.awsRegion`。Bearer 存為供應商金鑰；IAM 存為 `accessKeyId` / `secretAccessKey` 憑證槽位。
 
+### Anthropic
+
+_精選。_ 在 [Anthropic 控制台](https://console.anthropic.com/settings/keys) 建立 API 金鑰。
+
+固定使用 **Messages API**（`anthropic`）。預設基礎：`https://api.anthropic.com/v1`。
+
+匯入後進行聊天。推理跟隨模型。除非之後的目錄條目標記出對應功能，否則沒有 {{product.name|mdx}} 端的影像或影片生成位置。
+
+### Azure
+
+在 [Azure 入口網站](https://portal.azure.com) 中為您的 Azure OpenAI 資源建立金鑰。
+
+固定使用 **Responses API**（`open-responses`）。沒有傳輸方式選擇器。
+
+- **資源名稱**（必填）— 2–64 個字元，可包含字母、數字和連字號；不能以連字號開頭或結尾
+
+{{product.name|mdx}} 會建構 `https://{resourceName}.openai.azure.com/openai/v1`。匯入後即可聊天。若已標記，影像生成將遵循 Azure 目錄。宣告 `reasoningSummary`。
+
+### Baseten
+
+在 [Baseten 主控台](https://app.baseten.co/settings/api_keys) 中建立 API 金鑰。
+
+固定使用 **Chat Completions API**（`openai-compatible`）。預設基礎 URL：`https://inference.baseten.co/v1`。
+
+匯入後即可聊天。其他功能遵循目錄。
+
+### BytePlus
+
+在 [BytePlus Ark 控制台](https://console.byteplus.com/ark/apiKey) 建立 API 金鑰。
+
+選擇器：**Chat Completions**（`openai-compatible`，預設）或 **Responses API**（`open-responses`）。預設基礎位址：`https://ark.ap-southeast.bytepluses.com/api/v3`。
+
+匯入後即可聊天。其他功能依目錄而定。
+
+宣告：影片生成 API、字面 `stream_options` 請求主體合併，以及 Open Responses 上的 `defaultInputItemStatus` / `storedState`。
+
+### Cerebras
+
+在 Cerebras 主控台建立 API 金鑰。
+
+固定使用 **Chat Completions API**（`openai-compatible`）。預設基礎位址：`https://api.cerebras.ai/v1`。
+
+匯入後即可聊天。{{product.name|mdx}} 會擷取您已驗證的 Shared Inference 模型清單，並在可用時以公開目錄中繼資料加以充實。
+
+宣告：`inlineImageInput`（將圖片輸入物化為 base64 data URL）。
+
+### ChatGPT
+
+_精選。_ 透過瀏覽器使用 **ChatGPT OAuth** 登入——無需 API 金鑰。
+
+固定使用 **Responses API**（`open-responses`）。預設基礎位址：`https://api.openai.com/v1`。
+
+{{product.name|mdx}} 會將 OAuth 憑證套件儲存在作業系統鑰匙圈的 `provider::{id}::oauth` 之下，並自動重新整理 Bearer 權杖。如果您的帳戶遇到用量上限或方案資格錯誤，對話會顯示帶有直接操作按鈕（**管理用量**／**升級方案**）的在地化復原卡片。
+
+會匯入 Sign in with ChatGPT（SIWC）模型目錄（`GET /v1/models`）。推理以及文件／圖片輸入遵循目錄宣告。
+
+宣告：**網路搜尋**供應商工具（由上游在請求內執行），以及 `auth: "chatgpt-oauth"`、`statelessStreamingResponses`、`applyPatch` 與 `reasoningSummary`。
+
+### Cloudflare AI Gateway
+
+在 [Cloudflare 儀表板](https://developers.cloudflare.com/ai-gateway/) 中建立 API 權杖。您還需要帳戶 ID。
+
+選擇器：**Chat Completions**（預設）、**Open Responses** 或 **Messages**。基礎 URL 由帳戶建構：`https://api.cloudflare.com/client/v4/accounts/{accountId}/ai/v1`。
+
+- **帳戶 ID**（必填）— 32 字元十六進位
+- **閘道 ID**（選填）— 寫成字面 `cf-aig-gateway-id` 請求標頭
+
+沒有帳戶 ID，精靈就無法建構 API 基礎 URL。Cloudflare AI Gateway 沒有模型目錄 API——請手動輸入模型 ID。
+
+宣告：Chat Completions 上的 `toolsRejectReasoningEffort` 以及 Open Responses 上的 `reasoningSummary`。
+
+### Cohere
+
+在 [Cohere 儀表板](https://dashboard.cohere.com) 建立 API 金鑰。
+
+固定使用 **Chat Completions API**（`openai-compatible`）。預設基礎位址：`https://api.cohere.com/v2`（模型目錄從 `https://api.cohere.com/v1/models` 擷取）。
+
+匯入後即可聊天。其他功能依目錄而定。
+
+### DeepInfra
+
+在 [DeepInfra 儀表板](https://deepinfra.com/dash/keys) 中建立 API 金鑰。
+
+固定使用 **Chat Completions API**（`openai-compatible`）。預設基礎 URL：`https://api.deepinfra.com/v1/openai`。
+
+匯入後即可聊天。其他功能遵循目錄。
+
+宣告：影像和影片生成 API。
+
+### DeepSeek
+
+在 [DeepSeek 平台](https://platform.deepseek.com/api-keys) 上建立 API 金鑰。
+
+預設傳輸：**Chat Completions API**（`openai-compatible`），基礎位址 `https://api.deepseek.com/v1`。該預設亦宣告了替代傳輸 **Open Responses**（`open-responses`，基礎位址 `https://api.deepseek.com`）與 **Messages**（`anthropic`，基礎位址 `https://api.deepseek.com/anthropic`）。
+
+匯入後即可聊天。推理遵循模型。
+
+宣告：**網路搜尋**供應商工具（靜態 `function` 宣告，由 {{product.name|mdx}} 透過 `POST /v1/tools/search` 執行呼叫）。
+
+### Fireworks AI
+
+在 [Fireworks 主控台](https://app.fireworks.ai/settings/users/api-keys) 中建立 API 金鑰。
+
+選擇器：**Chat Completions**（預設）、**Open Responses** 或 **Messages**。Chat / Responses 基礎 URL：`https://api.fireworks.ai/inference/v1`。Messages 基礎 URL：`https://api.fireworks.ai/inference`。
+
+匯入後即可聊天。其他功能遵循 Fireworks 目錄。在 Open Responses 上宣告 `reasoningSummary`。
+
+### Google
+
+_精選。_ 在 [Google AI Studio](https://aistudio.google.com/apikey) 建立 API 金鑰。
+
+固定使用 **Chat Completions API**（`openai-compatible`），精靈不提供傳輸選擇器。預設基礎：`https://generativelanguage.googleapis.com/v1beta`。
+
+匯入後進行聊天。只有當目錄標記時，才會指定影像生成。若使用 Vertex AI（GCP 專案 / 位置），請參閱 [Google Vertex AI](#google-vertex-ai)。
+
 ### Google Vertex AI
 
-使用已啟用 Vertex AI 的 GCP 專案。驗證方式為 ADC、服務帳戶或 Express API 金鑰 — 而非一般的 OpenAI 金鑰。
+使用已啟用 Vertex AI 的 GCP 專案。驗證方式為 ADC、服務帳戶或 Express API 金鑰——而非一般的 OpenAI 金鑰。
 
-固定使用 **Chat Completions API**，精靈不提供傳輸選擇器。Base 會變成 `https://{location}-aiplatform.googleapis.com/v1/projects/{project}/locations/{location}`。
+固定使用 **Chat Completions API**（`openai-compatible`），精靈不提供傳輸選擇器。Base 會變成 `https://{location}-aiplatform.googleapis.com/v1/projects/{project}/locations/{location}`。
 
 - **GCP 專案 ID** 和 **位置**（必填），例如 `us-central1`
 - **驗證方式**
-  - **ADC** — 此機器上的應用程式預設憑證 (`GOOGLE_APPLICATION_CREDENTIALS`)
+  - **ADC** — 此機器上的應用程式預設憑證（`GOOGLE_APPLICATION_CREDENTIALS`）
   - **服務帳戶** — 用戶端電子郵件 + 私密金鑰；用於擷取模型清單
-  - **Express API 金鑰** — 無法擷取目錄；請手動新增模型 ID
+  - **Express API 金鑰** — 使用 `https://aiplatform.googleapis.com/v1/publishers/google`，無需專案 / 位置，且無法擷取目錄；請手動新增模型 ID
 
-選擇模型後即可聊天。對於沒有 GCP 專案的 AI Studio 金鑰，請使用 [Google](#google)。Express 模式無法匯入模型清單。服務帳戶模式需要電子郵件和私密金鑰才能列出模型。
+選擇模型後即可聊天。對於沒有 GCP 專案的 AI Studio 金鑰，請使用 [Google](#google)。服務帳戶模式需要電子郵件和私密金鑰才能列出模型，並將其儲存在 `clientEmail` / `privateKey` 憑證槽位中，搭配 `options.project` / `options.location`。
 
-服務帳戶存為 `clientEmail` / `privateKey` 憑證槽位，並帶 `options.project` / `options.location`；Express 模式寫入 Express API 基礎，不需要專案 / 位置。
+### Groq
+
+在 [Groq 主控台](https://console.groq.com) 中建立 API 金鑰。
+
+固定使用 **Chat Completions API**（`openai-compatible`）。預設基礎 URL：`https://api.groq.com/openai/v1`。
+
+匯入後即可聊天。推理遵循模型（當 Groq 暴露它時）。
+
+### Hugging Face
+
+在 [Hugging Face 設定](https://huggingface.co/settings/tokens) 中建立一個 token。
+
+固定使用 **Open Responses API**（`open-responses`）。預設基礎：`https://router.huggingface.co/v1`。
+
+匯入後即可開始聊天。其他功能遵循路由器目錄。
+
+宣告：影像和影片生成 API，以及 `reasoningSummary`。
+
+### Kimi Code
+
+在 [Kimi Code 控制台](https://www.kimi.com/code/console) 中建立 Kimi Code API 金鑰。
+
+預設傳輸：**Chat Completions API**（`openai-compatible`）；該預設亦宣告了 **Messages API**（`anthropic`）供 CLI 或 `config.json` 使用。
+
+- **國際**（預設）— `https://api.kimi.ai/coding/v1`（Messages：`https://api.kimi.ai/coding`）
+- **中國** — `https://api.kimi.com/coding/v1`（Messages：`https://api.kimi.com/coding`）
+
+匯入後即可開始聊天。這與 [Moonshot AI](#moonshot-ai) 分開；Kimi Code 金鑰和 Moonshot 開放平台金鑰是不同的連線，且此處的託管搜尋端點是 Kimi Code 特有的。
+
+宣告：**網路搜尋**供應商工具（由主機透過 OpenAI 相容根路徑上的 `POST /search` 執行）、影片檔案上傳（`ms://` 檔案參照），以及字面 `stream_options` 請求主體合併。
+
+### 美團
+
+在 [LongCat 控制台](https://longcat.chat/platform/api_keys) 建立 API 金鑰。
+
+預設傳輸：**Chat Completions API**（`openai-compatible`），基礎位址 `https://api.longcat.chat/openai/v1`。該預設亦宣告了 **Messages API**（`anthropic`，基礎位址 `https://api.longcat.chat/anthropic/v1`）供 CLI 或 `config.json` 使用。
+
+匯入後即可聊天。其他功能依目錄而定。
+
+宣告：thinking 開關的 wire 編碼（`thinkingSwitch`），帶 thinking 開關的模型才有可用的切換。
+
+### Meta
+
+在 Meta AI 開發人員控制台建立 API 金鑰。
+
+預設傳輸：**Responses API**（`open-responses`）。該預設亦宣告了 **Chat Completions API**（`openai-compatible`）與 **Messages API**（`anthropic`）供 CLI 或 `config.json` 使用。三種傳輸皆使用基礎位址 `https://api.meta.ai/v1`。
+
+匯入後即可聊天。推理與多模態能力遵循目錄宣告。
+
+宣告：Open Responses 與 Messages 上的**網路搜尋**供應商工具（Chat Completions 上無）、搭配 `responsesFileUpload` 的 Open Responses 檔案上傳（`/files`，用途 `user_data`，上限 1 GiB）、`reasoningSummary`、Chat Completions 上的 `chatMediaValidation`，以及影像生成 API。
+
+### MiniMax
+
+在您要使用的站點的 MiniMax 控制台中建立 API 金鑰：[中國](https://platform.minimax.cn/console/) 或 [國際](https://platform.minimax.io/console/)。
+
+預設傳輸：**Messages API**（`anthropic`）；該預設亦宣告了 **Chat Completions API**（`openai-compatible`）供 CLI 或 `config.json` 使用。
+
+- **國際**（預設）— `https://api.minimax.io/anthropic/v1`（Messages） / `https://api.minimax.io/v1`（Chat Completions）
+- **中國** — `https://api.minimax.cn/anthropic/v1`（Messages） / `https://api.minimax.cn/v1`（Chat Completions）
+
+匯入後即可開始聊天。上游 `/models` 清單沒有多模態標記；只有 M3 被視為支援圖片 / 影片輸入。透過 Vercel AI Gateway 的 Open Responses，MiniMax M3 不會回傳可顯示的思考串流。
+
+宣告：**網路搜尋**供應商工具（Messages API server tool，由上游執行）和區域綁定的影片檔案上傳（`https://api.minimax.io/v1/files/upload` 或 `https://api.minimax.cn/v1/files/upload`，`mm_file://` 檔案參照）。
+
+### Mistral
+
+在 [Mistral 控制台](https://console.mistral.ai) 建立 API 金鑰。
+
+固定使用 **Chat Completions API**（`openai-compatible`）。預設基礎位址：`https://api.mistral.ai/v1`。
+
+匯入後即可聊天。其他功能依目錄而定。
+
+### Modal
+
+在您的 Modal 工作區中建立 **Proxy Token**（`wk-ID.ws-SECRET`）——請使用 Proxy Token，而非 Member 或 API Token。
+
+預設傳輸：**Chat Completions API**（`openai-compatible`）；該預設亦宣告了 **Open Responses API**（`open-responses`）與 **Messages API**（`anthropic`）供 CLI 或 `config.json` 使用。三種傳輸皆使用基礎位址 `https://inference.us-west.modal.direct/v1`。
+
+目錄只會列出部署於您工作區中的 Shared Endpoints。您可以在部署任何端點前先連線，部署完成後再重新連線以重新整理模型清單。
+
+### Moonshot AI
+
+在您要使用的站點的 Moonshot 控制台中建立 API 金鑰：[中國](https://platform.kimi.com/console/api-keys) 或 [國際](https://platform.kimi.ai/console/api-keys)。
+
+固定使用 **Chat Completions API**（`openai-compatible`）。無傳輸選擇器。
+
+- **國際**（預設）— `https://api.moonshot.ai/v1`
+- **中國** — `https://api.moonshot.cn/v1`
+
+這是 Moonshot 開放平台提供者，不是 [Kimi Code](#kimi-code)。Kimi Code 金鑰和 Moonshot 開放平台金鑰是不同的連線。
+
+宣告：**網路搜尋**供應商工具（靜態 `function` 工具 schema，由 {{product.name|mdx}} 透過 `POST /v1/tools/search_pro` 執行呼叫）和影片檔案上傳（`ms://` 檔案參照）。
+
+### Nebius Token Factory
+
+在 Nebius Token Factory 建立 API 金鑰。
+
+選擇器：**Chat Completions**（`openai-compatible`，預設）或 **Open Responses**（`open-responses`）。預設基礎位址：`https://api.tokenfactory.nebius.com/v1`。
+
+匯入後即可聊天。會從 `/models?verbose=true` 匯入作用中的文字輸出語言模型及其宣告的圖片與影片輸入模態。
+
+### OpenAI
+
+_精選。_ 在 [OpenAI 平台](https://platform.openai.com/api-keys) 建立 API 金鑰。{{product.name|mdx}} 不轉售 OpenAI 用量。
+
+固定使用 **Responses API**（`open-responses`）。沒有傳輸選擇器。預設基礎：`https://api.openai.com/v1`。
+
+匯入後進行聊天。推理跟隨模型。只有當目錄標記出對應功能時，影像和影片生成才會出現——在影像 / 影片模型位置中指定它們。
+
+宣告：**網路搜尋**供應商工具（由上游在請求內執行）、`applyPatch`、`reasoningSummary` 和影像生成 API。
+
+### OpenRouter
+
+在 [OpenRouter](https://openrouter.ai/keys) 建立金鑰。
+
+選擇器：**Chat Completions**（預設）、**Open Responses** 或 **Messages**。預設基礎 URL：`https://openrouter.ai/api/v1`。
+
+聊天加上目錄標記的圖片或影片生成（當 OpenRouter 暴露這些模型時）。
+
+宣告：影片生成 API、`openRouterAnthropicReasoning`，以及 Open Responses 上的 `reasoningSummary`。
+
+### SiliconFlow
+
+在 SiliconFlow 控制台為您將使用的站點建立 API 金鑰：[國際站](https://cloud.siliconflow.com/me/account/ak) 或 [中國站](https://cloud.siliconflow.cn/me/account/ak)。
+
+選擇器：**Chat Completions**（預設）或 **Messages**。
+
+- **國際站**（預設）— `https://api.siliconflow.com/v1`
+- **中國站** — `https://api.siliconflow.cn/v1`
+
+匯入後即可聊天。其他功能依目錄而定。
+
+宣告：影像和影片生成 API。
+
+### SpaceXAI
+
+_精選。_ 在 [SpaceXAI 控制台](https://console.x.ai/team/default/api-keys) 建立 API 金鑰。
+
+固定使用 **Open Responses API**（`open-responses`）。預設基礎：`https://api.x.ai/v1`。
+
+匯入後即可聊天。推理、圖片和影片遵循匯入的目錄——當它們出現時指派插槽。
+
+宣告：**網路搜尋**供應商工具（由上游在請求內執行）與 `reasoningSummary`。
+
+### StepFun
+
+在 [StepFun 中國站](https://platform.stepfun.com) 或 [國際站](https://platform.stepfun.ai) 建立 API 金鑰。Step Plan 注意事項：[Step Plan](https://platform.stepfun.com/docs/zh/step-plan/integrations/reasoning-api)。
+
+預設傳輸：**Chat Completions API**（`openai-compatible`）；該預設亦宣告了 **Open Responses API**（`open-responses`）與 **Messages API**（`anthropic`）供 CLI 或 `config.json` 使用。
+
+- **國際站**（預設）— `https://api.stepfun.ai/v1`（Chat / Responses） / `https://api.stepfun.ai`（Messages）
+- **中國站** — `https://api.stepfun.com/v1`（Chat / Responses） / `https://api.stepfun.com`（Messages）
+
+**Step Plan** 切換至 `https://api.stepfun.com/step_plan/v1`（Chat / Responses）或 `https://api.stepfun.com/step_plan`（Messages），會覆寫站點選擇。
+
+匯入後即可聊天。推理能力依模型而定。
+
+宣告：**網路搜尋**供應商工具（由主機透過 `POST /search` 執行；`max_results` 1–20）、影片檔案上傳（`stepfile://` 檔案參照，128 MiB 上限）和影像生成 API。
+
+### 騰訊 TokenHub
+
+在 [騰訊 TokenHub 控制台](https://console.cloud.tencent.com/tokenhub) 建立 API 金鑰。
+
+固定使用 **Chat Completions API**（`openai-compatible`）。精靈不提供 Responses 或 Messages。
+
+- **廣州**（預設）— `https://tokenhub.tencentmaas.com/v1`
+- **新加坡** — `https://tokenhub-intl.tencentmaas.com/v1`
+
+匯入後即可聊天。請勿依賴 Chat 注入的網路搜尋。TokenHub 文件提到 Chat 的 `web_search_options` 和 Responses 的 `web_search`，但實際使用時 Chat 注入無法運作，且 Responses 僅限少數模型。因此 {{product.name|mdx}} 僅保留 Chat Completions。
+
+### Together AI
+
+在 [Together AI 主控台](https://api.together.ai/settings/api-keys) 中建立 API 金鑰。
+
+固定使用 **Chat Completions API**（`openai-compatible`）。預設基礎 URL：`https://api.together.ai/v1`。
+
+匯入後即可聊天。僅在目錄標記時指派圖片或影片插槽。
+
+宣告：影像和影片生成 API。
+
+### Vercel AI Gateway
+
+_精選。_ 在 [Vercel AI Gateway](https://vercel.com/docs/ai-gateway) 儀表板中建立金鑰。
+
+固定使用 **Open Responses API**（`open-responses`）。預設基礎 URL：`https://ai-gateway.vercel.sh/v1`。
+
+聊天加上閘道目錄所暴露的任何功能。圖片生成取自目錄的 `type=image`，而非標籤。
+
+不要從標籤推斷視覺或圖片生成。透過此閘道的 MiniMax M3 在 Open Responses 上不會回傳可顯示的思考串流。
+
+宣告：**Perplexity Search** 供應商工具（由閘道在請求內執行）、`reasoningSummary` 和影像 / 影片生成 API。
+
+### Volcengine
+
+在 [Volcengine Ark 控制台](https://console.volcengine.com/ark/apiKey) 建立 API 金鑰。
+
+選擇器：**Chat Completions**（`openai-compatible`，預設）或 **Responses API**（`open-responses`）。預設基礎位址：`https://ark.cn-beijing.volces.com/api/v3`。
+
+匯入後即可聊天。其他功能依目錄而定。
+
+宣告：影片生成 API、字面 `stream_options` 請求主體合併，以及 Open Responses 上的 `defaultInputItemStatus` / `storedState`。
+
+### 小米
+
+在 [小米 MiMo 控制台](https://platform.xiaomimimo.com/console/api-keys) 建立 API 金鑰。
+
+預設傳輸：**Chat Completions API**（`openai-compatible`），基礎位址 `https://api.xiaomimimo.com/v1`。該預設亦宣告了 **Open Responses API**（`open-responses`，基礎位址 `https://api.xiaomimimo.com/v1`）與 **Messages API**（`anthropic`，基礎位址 `https://api.xiaomimimo.com/anthropic`）供 CLI 或 `config.json` 使用。
+
+匯入後即可聊天。其他功能依目錄而定。
+
+宣告：`maxInlineMediaBytes`（Chat Completions 上 50 MiB 內嵌媒體上限）與 Open Responses 上的 `reasoningSummary`。
+
+### Z.ai
+
+在 [Z.ai 控制台](https://z.ai/manage-apikey/apikey-list) 中建立 API 金鑰。Coding Plan 說明：[GLM Coding Plan](https://docs.z.ai/devpack/quick-start)。
+
+固定使用 **Chat Completions API**（`openai-compatible`）。預設基礎：`https://api.z.ai/api/paas/v4`。
+
+在精靈中開啟 **GLM Coding Plan**，以使用 `https://api.z.ai/api/coding/paas/v4` 而不是預設的 PaaS 基礎。
+
+匯入後即可開始聊天。推理遵循模型。
+
+宣告：**網路搜尋**供應商工具（由主機透過 `POST /web_search` 執行；`max_results` 1–50）。
+
+### 智譜 AI
+
+在 [智譜 AI 控制台](https://bigmodel.cn/console) 中建立 API 金鑰。Coding Plan 說明：[GLM Coding Plan](https://docs.bigmodel.cn/cn/coding-plan/quick-start)。
+
+固定使用 **Chat Completions API**（`openai-compatible`）。預設基礎：`https://open.bigmodel.cn/api/paas/v4`。
+
+開啟 **GLM Coding Plan** 以使用 `https://open.bigmodel.cn/api/coding/paas/v4`。
+
+匯入後即可開始聊天。推理遵循模型。
+
+宣告：**網路搜尋**供應商工具（由主機透過 `POST /web_search` 執行；`max_results` 1–50）。
 
 ### 自訂
 

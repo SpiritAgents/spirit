@@ -17,13 +17,13 @@ Drei Quellen werden gelesen, höchste Priorität zuerst:
 
 | Priorität | Quelle                                                       | Erforderliche Markierung | Hinweise                                        |
 | --------- | ------------------------------------------------------------ | ------------------------ | ----------------------------------------------- |
-| 1         | `<workspace>/{{product.workspaceDataFolderName}}/tasks.json` | `"schemaVersion": 1`     | Spirits eigenes Format                          |
+| 1         | `<workspace>/{{product.workspaceDataFolderName}}/tasks.json` | `"schemaVersion": 1`     | Eigenes Format von {{product.name|mdx}}         |
 | 2         | `<data dir>/tasks.json`                                      | `"schemaVersion": 1`     | Benutzerebene, gilt für jeden Arbeitsbereich    |
 | 3         | `<workspace>/.vscode/tasks.json`                             | `"version": "2.0.0"`     | VS-Code-Kompatibilitätsimport, schreibgeschützt |
 
 Nur das Stammverzeichnis des Arbeitsbereichs wird durchsucht — verschachtelte Verzeichnisse nicht. `<data dir>` ist das {{product.name|mdx}}-Datenverzeichnis (zum Beispiel `~/{{product.stable.userDataFolderName}}` unter macOS). Eine Datei, die fehlt, unlesbar ist, ungültiges JSON enthält oder die falsche Markierung trägt, liefert keine Tasks.
 
-Die drei Dateien werden live überwacht; die Palettenliste aktualisiert sich automatisch, wenn sich eine davon ändert.
+Desktop überwacht diese drei Kandidatenpfade (oder ihr nächstes existierendes übergeordnetes Verzeichnis, bis eine Datei erstellt wird), entprellt Änderungsserien und aktualisiert die Palettenliste automatisch, wenn sich eine davon ändert.
 
 Alle drei Quellen verschmelzen in einem Namespace. Definieren mehrere Quellen dasselbe `label`, gewinnt die Quelle mit der höchsten Priorität — sowohl für die Palettenliste als auch für `dependsOn`-Verweise.
 
@@ -31,15 +31,15 @@ Alle drei Quellen verschmelzen in einem Namespace. Definieren mehrere Quellen da
 
 ## Workspace-Vertrauen
 
-Workspace-Aufgabendateien kommen mit dem Repository und sind daher nicht vertrauenswürdige Daten: `{{product.workspaceDataFolderName}}/tasks.json` und `.vscode/tasks.json` werden erst geladen, nachdem Sie den Workspace-Inhalt genehmigt haben. Die benutzerbezogene `tasks.json` ({{product.name|mdx}}-Datenverzeichnis) ist implizit vertrauenswürdig und wird immer geladen.
+Workspace-Aufgabendateien kommen mit dem Repository und sind daher nicht vertrauenswürdige Daten: `{{product.workspaceDataFolderName}}/tasks.json` und `.vscode/tasks.json` werden erst geladen, nachdem Sie sie unter dem gemeinsamen Modell für das Vertrauen in Workspace-Funktionen genehmigt haben (`{spiritDataDir}/workspace-capability-trust.json`, geteilt mit Workspace-[Hooks](./hooks.mdx) und pro Funktion unabhängig verfolgt). Die benutzerbezogene `tasks.json` ({{product.name|mdx}}-Datenverzeichnis) ist implizit vertrauenswürdig und wird immer geladen.
 
 Wenn {{product.name|mdx}} Desktop Workspace-Aufgabendateien (oder eine Änderung daran) erkennt, fragt es einmal: Der Dialog listet die verfügbar werdenden Tasks mit ihren Befehlen; ein Klick auf einen Eintrag öffnet die Quelldatei. Benötigen auch Workspace-Hooks eine Zustimmung, erscheinen beide Listen in einem gemeinsamen Dialog.
 
 - **Einmal zulassen** — die Tasks werden nur für diese Sitzung geladen.
-- **Immer vertrauen** — für genau diesen Dateiinhalt gemerkt.
-- **Ablehnen** — die Workspace-Tasks bleiben nicht verfügbar; die Ablehnung wird für genau diesen Inhalt in dieser Sitzung gemerkt.
+- **Immer vertrauen** — speichert eine dauerhafte Freigabe für genau diesen Inhalts-Hash in `{spiritDataDir}/workspace-capability-trust.json`.
+- **Ablehnen** — die Workspace-Tasks bleiben nicht verfügbar; die Ablehnung wird für genau diesen Inhalts-Hash in dieser Sitzung gemerkt.
 
-Das Bearbeiten einer der Dateien fragt erneut (die Zustimmung ist an den Inhaltshash gebunden). Zur Wiederherstellung nach einer Ablehnung: Datei bearbeiten (erneute Frage) oder App neu starten.
+Die Zustimmung ist an einen SHA-256-Hash über die exakten rohen Dateibytes gebunden (einschließlich Kommentaren und Formatierung in `.vscode/tasks.json`), sodass das Bearbeiten einer der Workspace-Dateien eine neue Abfrage auslöst. Zur Wiederherstellung nach einer Ablehnung: Datei bearbeiten (erneute Frage) oder App neu starten.
 
 Diese Sperre ist die strukturelle Voraussetzung für automatische Auslöser: `runOn: "folderOpen"` läuft erst nach Genehmigung, und `worktreeCreated` bleibt deaktiviert.
 
@@ -50,7 +50,7 @@ Verhalten pro Feld, ausgewertet nach dem Zusammenführen: Standardwerte auf Date
 ### Kernfelder
 
 | Feld                                     | Verhalten    | Hinweise                                                                                                                                                                                                                                                           |
-| ---------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| ---------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `label`                                  | Erforderlich | Einträge ohne nicht-leeres Label werden vollständig verworfen — sie erreichen weder das Menü noch den Abhängigkeitsgraphen                                                                                                                                         |
 | `type`                                   | Unterstützt  | `shell` (Standard) oder `process`. Jeder andere String (`npm`, `grunt`, …) ist ein erweiterungsangepasster Eintrag und wird vollständig ignoriert: nicht ausgeblendet, nicht gelistet, Geschwister unbetroffen                                                     |
 | `command`                                | Unterstützt  | `string`, `string[]` oder `{ value, quoting }`. Ein Task, dessen zusammengeführtes Kommando fehlt, wird ausgeblendet — auch bei `shell`-Tasks (strenger als VS Code)                                                                                               |
@@ -102,14 +102,14 @@ Diese Felder zu tragen blendet einen Task nie aus: `problemMatcher` (jede Form, 
 
 Unterstützte Verweise, ersetzt, wenn der Task aufgelöst wird:
 
-| Variable                     | Wert                                                |
-| ---------------------------- | --------------------------------------------------- | ------------------------------------------------- |
-| `${workspaceFolder}`         | Stammpfad des Arbeitsbereichs                       |
-| `${workspaceFolderBasename}` | Ordnername des Arbeitsbereichs-Stammverzeichnisses  |
+| Variable                     | Wert                                                             |
+| ---------------------------- | ---------------------------------------------------------------- |
+| `${workspaceFolder}`         | Stammpfad des Arbeitsbereichs                                    |
+| `${workspaceFolderBasename}` | Ordnername des Arbeitsbereichs-Stammverzeichnisses               |
 | `${cwd}`                     | {{product.name|mdx}} Desktops eigenes Prozess-Arbeitsverzeichnis |
-| `${userHome}`                | Home-Verzeichnis des OS-Benutzers                   |
-| `${pathSeparator}`, `${/}`   | Der OS-Pfadtrenner                                  |
-| `${env:NAME}`                | Umgebungsvariable `NAME` (leer, wenn nicht gesetzt) |
+| `${userHome}`                | Home-Verzeichnis des OS-Benutzers                                |
+| `${pathSeparator}`, `${/}`   | Der OS-Pfadtrenner                                               |
+| `${env:NAME}`                | Umgebungsvariable `NAME` (leer, wenn nicht gesetzt)              |
 
 Die Prüfung deckt `command`, `args`, `options.cwd`, `options.env`-Werte und `options.shell` ab. Jeder andere `${…}`-Verweis — `${file}`, `${selectedText}`, `${lineNumber}`, `${config:*}`, `${command:*}`, `${input:*}`, `${defaultBuildTask}`, … — blendet den Task aus. Wenn kein Arbeitsbereich geöffnet ist, werden Tasks, die `${workspaceFolder}` oder `${workspaceFolderBasename}` referenzieren, für diesen Auflösungsdurchlauf ausgeblendet.
 

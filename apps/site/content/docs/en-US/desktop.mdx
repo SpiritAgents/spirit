@@ -1,7 +1,7 @@
 ---
 title: Desktop
-description: Settings map, Files / Git / Browser, extensions, automations, and
-  local Web Host pairing.
+description: Settings map, workspace panels, split panes, link previews,
+  extensions, automations, and Remote Control.
 ---
 
 Desktop is the graphical host. It shares the local daemon with the [CLI](./cli.mdx). Install it from [Install Desktop](./install/desktop.mdx).
@@ -10,50 +10,52 @@ Desktop is the graphical host. It shares the local daemon with the [CLI](./cli.m
 
 ### Basics
 
-| Tab        | What it holds                                  |
-| ---------- | ---------------------------------------------- |
-| General    | Notifications, tray / menu bar icon            |
-| Appearance | Theme, font, UI language, mica / blur, pointer |
+| Tab        | What it holds                                                                       |
+| ---------- | ----------------------------------------------------------------------------------- |
+| General    | UI language, system notifications, tray / menu bar icon                             |
+| Appearance | Theme, translucency (macOS / Windows), pointer cursors, Reduce Motion, font (macOS Font Smoothing) |
 
 ### Capabilities
 
-| Tab    | What it holds                                          |
-| ------ | ------------------------------------------------------ |
-| Models | Provider connect, model list, keys                     |
-| Agents | LSP, commit / PR attribution                           |
-| Tab    | Editor Tab completion                                  |
-| Skills | Discover and generate [Skills](./customize/skills.mdx) |
-| Rules  | [Rules](./customize/rules.mdx) slots                   |
-| MCPs   | [MCP](./customize/mcp.mdx) servers                     |
-| Hooks  | [Hooks](./customize/hooks.mdx)                         |
-| Dreams | [Dreams](./customize/dreams.mdx) (Beta)                |
+| Tab    | What it holds                                                                       |
+| ------ | ----------------------------------------------------------------------------------- |
+| Models | Provider connect (API keys and ChatGPT OAuth), model catalog, active / secondary / image / video slots |
+| Agents | Provider Tools, Web Fetch, LSP language servers, commit / PR attribution            |
+| Tab    | Editor Tab completion                                                               |
+| Skills | Discover and generate [Skills](./customize/skills.mdx)                              |
+| Rules  | [Rules](./customize/rules.mdx) slots                                                |
+| MCPs   | [MCP](./customize/mcp.mdx) servers                                                  |
+| Hooks  | [Hooks](./customize/hooks.mdx)                                                      |
+| Dreams | [Dreams](./customize/dreams.mdx) (Beta)                                             |
 
 ### Connect
 
-| Tab          | What it holds                                       |
-| ------------ | --------------------------------------------------- |
-| Networks     | LLM HTTP version, **Web Remote Control**            |
-| Integrations | [GitHub Device Login](./customize/integrations.mdx) |
-| Extensions   | Installed extensions, ZIP import                    |
+| Tab            | What it holds                                                              |
+| -------------- | -------------------------------------------------------------------------- |
+| Remote Control | Enable HTTP host, listen address / port, pair and revoke devices ([Remote Control](./customize/remote-control.mdx)) |
 
-A Developer tab appears only in Vite dev builds.
+**Extensions** is a top-level sidebar page rather than a Settings tab. Installed extensions that declare settings appear under **Extension Settings** at the bottom of the Settings sidebar.
+
+A **Developer** tab appears only in Vite dev builds.
 
 ## Workspace panels
 
-| Tab     | Role                                                  |
-| ------- | ----------------------------------------------------- |
-| Files   | Tree, Monaco, Markdown preview, `plans/`              |
-| Git     | Changes, history, commit / push / merge chips         |
-| Browser | Embedded browser + element picker (**Electron only**) |
-| Shell   | Embedded PTY (**Electron only**)                      |
+| Tab      | Role                                                          |
+| -------- | ------------------------------------------------------------- |
+| Files    | Tree, Monaco editor, Markdown preview, `plans/`               |
+| Git      | Changes, history, commit / push / merge chips                 |
+| Terminal | Embedded PTY (Desktop and Remote Control web clients)         |
+| Browser  | Embedded browser + element picker (**Electron only**)         |
 
-### Shell
+Dynamic workspace tabs open alongside the built-in tabs when needed: **MCP App** tabs (when an MCP tool opens an interactive UI) and **extension-contributed tabs** (for example, the built-in GitHub extension's **Pull Requests** tab).
 
-Desktop (Electron only) has a **Shell** tab with an embedded PTY. That panel is for you. The agent still goes through [`shell`](./agent/tools.mdx) and approval; it does not type into your PTY.
+### Terminal
+
+Desktop and Remote Control web clients provide a **Terminal** tab with an embedded PTY. That panel is for you. The agent still goes through [`shell`](./agent/tools.mdx) and approval; it does not type into your PTY.
 
 CLI has no embedded PTY panel. Commands still run through the same `shell` tool on the shared daemon.
 
-Override the Desktop PTY shell with `SPIRIT_TERMINAL_SHELL` if you need a specific binary.
+Override the PTY shell with `SPIRIT_TERMINAL_SHELL` if you need a specific binary.
 
 ### Git
 
@@ -78,26 +80,30 @@ Turn language servers on in **Settings → Agents**. {{product.name|mdx}} only d
 
 ### Tab
 
-Tab is Monaco inline completion. Accept ghost text with one Tab. Open **Settings → Tab**, enable code completion (`codeCompletionEnabled`), and assign a secondary language model in **Settings → Models**. That slot also serves other secondary background tasks.
+Tab is Monaco inline completion. Accept ghost text with one Tab. Open **Settings → Tab**, enable **Editor Tab completion** (`codeCompletionEnabled`), and assign a secondary language model in **Settings → Models**. That slot also serves other secondary background tasks.
 
 If completion is empty, check that a secondary language model is connected and that the setting is on. This is not the agent conversation.
 
+## Split panes and Side Chat
+
+Open multiple conversation panes side by side using **Split Right** (`⌘\` / `Ctrl+\`) or **Split Down** (`⌘⇧\` / `Ctrl+Shift+\`) from the conversation pane menu, or drag a thread from the sidebar into a split drop zone.
+
+Choose **Side Chat** from the pane menu — or quote a message with **Add to Side Chat** — to open a temporary parallel follow-up thread without interrupting the main conversation.
+
+## Rich link previews
+
+Links in agent replies display site favicons and Open Graph hover cards (title, description, preview image, and hostname). Preview images and favicons load with `no-referrer`, and private-network asset URLs are restricted by default.
+
 ## Extensions and automations
 
-The sidebar Extensions page lists installed extensions and imports ZIP archives. Automations have their own view — [Desktop only](./customize/automations.mdx).
+The sidebar **Extensions** page lists built-in, personal, and added remote marketplaces and imports ZIP archives — see [Extensions](./customize/extensions.mdx). **Automations** has its own sidebar view — [Desktop only](./customize/automations.mdx).
 
-## Web Host pairing
+## Remote Control
 
-Desktop can serve a web client on the local machine.
+Desktop can serve the Workbench UI over HTTP so a browser on another device can connect to the same local shared daemon (not a second agent).
 
-- Default listen: `127.0.0.1:7788`
-- Settings → **Networks** → Web Remote Control
-- First visit asks for a **6-digit pairing code** from that settings page
-- Five failed attempts lock pairing until you restart Web Host
-- Token is stored in the browser as `spirit-web-host-token`
+- Enable it in **Settings → Remote Control** (default `127.0.0.1:7788`)
+- Click **Pair** to generate a one-time QR code and pairing link, then explicitly approve the incoming device on the host
+- Paired web clients support threads, approvals, **Files**, **Terminal**, **Git**, and **MCP Apps**; **Browser** remains Electron-only
 
-The agent still runs inside the shared daemon. The web client receives an authenticated snapshot; it is not a second agent.
-
-**Binding `0.0.0.0` for remote LAN access is not an open product path.** The daemon and Web Host stay on loopback by default. A LAN IPv4 listen address in Networks is for a machine you control, not a public server.
-
-Development overrides: `SPIRIT_DESKTOP_WEB_HOST=1`, `SPIRIT_WEB_HOST`, `SPIRIT_WEB_PORT`.
+See [Remote Control](./customize/remote-control.mdx) for pairing details, device revocation, network scope, and `spirit remote` CLI commands.

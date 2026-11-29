@@ -17,7 +17,9 @@ Do not change the login form. Add a focused test next to the existing session te
 
 ## Anexe contexto
 
-No Desktop, anexe arquivos abertos, seleções ou um elemento do Navegador quando a tarefa for sobre esse ponto exato. O agente ainda precisa ler o arquivo para ver o conteúdo atual — os anexos são ponteiros, não um substituto para [tools](./tools.mdx).
+Digite `@` no composer para referenciar arquivos do workspace ou navegar por diretórios na lista de sugestões. Arquivos de texto são anexados ao turno (truncados quando excedem o limite de injeção de contexto), e imagens, vídeos, áudios e documentos suportados são anexados como mídia. Referências inválidas, ausentes, ilegíveis, binárias ou não suportadas (incluindo caminhos relativos fora do workspace) são ignoradas com segurança no envio, em vez de falhar o turno.
+
+No Desktop, você também pode anexar arquivos abertos, seleções ou um elemento do Navegador quando a tarefa for sobre esse ponto exato. Para arquivos grandes ou que estão mudando, o agente ainda pode usar [ferramentas](./tools.mdx) para ler o conteúdo atual do workspace.
 
 ## Escolha um modo primeiro
 
@@ -32,4 +34,4 @@ Veja [Modes](./modes.mdx).
 
 No modo de aprovação **default**, o agente para antes de editar ou executar um comando. Leia o diff e então aprove ou rejeite. Não ative o bypass até confiar no loop. Veja [Approvals](./approvals.mdx).
 
-A conclusão inline do editor (Tab) não faz parte desta conversa. Configure-a em Configurações → Tab.
+A conclusão inline do editor (Tab) não faz parte desta conversa. Configure-a em **Configurações → Tab**.

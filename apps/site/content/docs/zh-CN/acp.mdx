@@ -1,21 +1,32 @@
 ---
 title: ACP
-description: 已实现，可供 ACP 客户端使用。下载页尚未上架该通道。
+description: 已以 spirit-acp 形式实现，可供 ACP 客户端使用。下载页尚未上架该通道。
 ---
 
-ACP（Agent Client Protocol）已实现为 `spirit-acp`（`@spiritagent/acp-server`）。它走 stdio ndJSON，与 Desktop、CLI 共用数据目录和钥匙串，并可用 `--setup` 连接提供商。
+ACP（Agent Client Protocol）已实现为 `spirit-acp`（`@spiritagent/acp-server`）。它走 stdio ndJSON，与 Desktop、CLI 共用数据目录和钥匙串，并支持通过 `--setup` 进行交互式终端认证（Terminal Auth）。
 
 **公开下载页还没有列出 ACP。** {{product.name|mdx}} 仍在筹备上架 ACP 注册处。
 
-## 上架前的临时配置
+## 配置与客户端接入
 
-上架完成前，可用 `npx` 安装并完成设置：
+运行一次交互式提供商配置（写入共享配置与操作系统钥匙串）：
 
 ```bash
 npx @spiritagent/acp-server --setup
 ```
 
-或把 ACP 客户端（例如 Zed）指到 stdio 入口：
+如果已全局安装 `@spiritagent/acp-server`，可以直接运行 `spirit-acp --setup`，并将 ACP 客户端（例如 Zed）指向 `spirit-acp` 可执行文件：
+
+```json
+"agent_servers": {
+  "{{product.name}}": {
+    "command": "spirit-acp",
+    "args": []
+  }
+}
+```
+
+在本地 monorepo 开发时，可将客户端指向构建后的 stdio 入口：
 
 ```json
 "agent_servers": {
@@ -27,6 +38,13 @@ npx @spiritagent/acp-server --setup
 ```
 
 认证选 **Run in terminal**，做完 `--setup`，再 `authenticate` 和 `session/new`。
+
+## 能力
+
+- **会话生命周期：** `session/new`、`session/load`、`session/prompt`（含图片输入）、`session/cancel`、`session/close`、`session/delete`、`session/set_mode`，以及 `authenticate` 和 `logout`
+- **权限与技能：** 工具审批通过 ACP `request_permission` 桥接；已启用的工作区 / 用户技能通过 `available_commands_update` 以 slash 命令形式暴露
+
+## 环境变量
 
 | 变量                   | 作用                                             |
 | ---------------------- | ------------------------------------------------ |

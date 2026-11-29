@@ -1,6 +1,7 @@
 ---
 title: Dreams
-description: Short-lived memories scoped to the workspace and Git branch. The agent reads them with dream_list and dream_read.
+description: Short-lived memories scoped to the workspace and Git branch. The
+  agent reads them with dream_list and dream_read.
 ---
 
 <Callout type="warn" title="Beta">
@@ -8,15 +9,46 @@ description: Short-lived memories scoped to the workspace and Git branch. The ag
   [Rules](./rules.mdx) or the repo.
 </Callout>
 
-Dreams are short memories scoped to the **current workspace and Git branch**: what recently moved, why it matters, and what is still open. Records live under `{spiritDataDir}/dreams/` and expire after **five days**.
+Dreams are short-lived memories scoped to the **current workspace and Git branch**: what recently moved, why it matters, and what is still open.
 
-The conversation agent gets a summary catalog in the system message (id, title, summary, tags). Full details are not preloaded; pull them with tools when needed.
+## Storage
+
+- **Dream files** — version-2 (`version: 2`) JSON files under `{spiritDataDir}/dreams/{scopeKey}.json`, where `{scopeKey}` is a 32-character SHA-256 hash prefix of the workspace root and Git branch.
+- **Collector logs** — per-run JSON logs written under `{spiritDataDir}/dream-logs/`.
+
+## Record lifecycle and expiry
+
+Each dream record stores `id`, `scope` (`workspaceRoot` and `gitBranch`), `title`, `summary`, optional `details` and `tags` (up to 6 deduplicated tags), `status`, timestamps (`createdAtUnixMs`, `updatedAtUnixMs`, `expiresAtUnixMs`), and `sourceSessions` (the sessions that contributed to it).
+
+Records move through three statuses:
+
+- `active` — live dream included in `dream_list` and the system-message catalog.
+- `superseded` — retained entry superseded by newer context.
+- `deleted` — soft-delete status written by `dream_delete` (appending the deletion reason to `details` rather than hard-removing immediately; hidden from `dream_list` unless `include_deleted` is requested). Updating a deleted dream restores it to `active`.
+
+Records expire after **5 days**. Updating (or soft-deleting) a record extends `expiresAtUnixMs` by another 5 days from that update. Pruning removes expired records along with stale session-progress entries older than 5 days.
+
+## Session progress and cooldown
+
+Each scope file also stores a `sessionProgress` list recording each processed session's `path`, `lastProcessedSavedAtUnixMs`, `lastProcessedMessageCount`, `lastProcessedPrefixHash`, `lastRunAtUnixMs`, and `cooldownUntilUnixMs`.
+
+Background collection skips sessions that have not changed since `lastProcessedSavedAtUnixMs` or are still within their per-session cooldown window (2 minutes after a collection run). When a session grows without changing its earlier prefix hash, the collector runs in **incremental** mode (sending a short recent anchor plus only the new messages); if history was rewound or altered, it falls back to a full context rebuild.
+
+## Agent and collector tools
+
+The conversation agent receives a summary catalog in the system message (id, title, summary, tags) and pulls full records on demand with two read-only tools:
 
 | Tool         | Role                                            |
 | ------------ | ----------------------------------------------- |
 | `dream_list` | List non-expired summaries in the current scope |
 | `dream_read` | Read one full record by id                      |
 
-`dream_record`, `dream_update`, and `dream_delete` belong to the background collector, not the conversation agent. The collector scans sessions and decides whether to create, update, or drop a stale entry. It prefers updating an existing dream over duplicating one.
+The background collector inspects sessions and maintains dreams with three additional mutation tools (not exposed to the conversation agent):
 
-Turn collection on or off on Desktop under **Settings → Dreams**. Background collection uses the secondary language model, same slot as **Settings → Tab**. CLI and ACP do not wire Dreams yet.
+| Tool           | Role                                                                                                     |
+| -------------- | -------------------------------------------------------------------------------------------------------- |
+| `dream_record` | Create a new dream (`title`, `summary`, optional `details`, `tags`) when no existing dream covers it     |
+| `dream_update` | Update an existing dream by `id` (extending its 5-day expiry); preferred over creating duplicates        |
+| `dream_delete` | Soft-delete an existing dream by `id` with a required `reason` when stale, misleading, or superseded     |
+
+Turn collection on or off on Desktop under **Settings → Dreams**. Background collection uses the secondary language model, the same slot as **Settings → Tab**. CLI and ACP do not wire Dreams yet.

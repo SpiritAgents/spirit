@@ -1,0 +1,67 @@
+---
+title: Controle Remoto
+description: Acesse um Workbench Host do {{product.name}} em execução a partir de um navegador em outro dispositivo com aprovação explícita de pareamento.
+---
+
+O Controle Remoto permite que um navegador em um celular, tablet ou outra máquina se conecte a um Workbench Host do {{product.name|mdx}} em execução por HTTP. Ele é sustentado pelo mesmo daemon local compartilhado do [Desktop](../desktop.mdx) e da [CLI](../cli.mdx) — o cliente web recebe snapshots autenticados em vez de executar um segundo agente.
+
+## Ativar e configurar
+
+Abra **Configurações → Controle remoto** no Desktop e ative **Controle remoto**, ou execute `spirit remote enable` pela CLI.
+
+- **Endereço de escuta padrão:** `127.0.0.1`
+- **Porta de escuta padrão:** `7788`
+
+Você pode alterar **Endereço de Escuta** e **Porta de Escuta** em **Configurações → Controle remoto** ou com `spirit remote config --host <host> --port <port>`.
+
+Substituições para desenvolvimento: `SPIRIT_DESKTOP_WEB_HOST=1`, `SPIRIT_WEB_HOST`, `SPIRIT_WEB_PORT`.
+
+**Vincular `0.0.0.0` ou expor o host à internet pública não é um caminho de produto aberto.** O daemon e o Workbench Host permanecem em loopback por padrão. Vincule apenas um endereço IPv4 de LAN em uma rede confiável que você controla. Consulte [Segurança](../security.mdx).
+
+## Parear um dispositivo
+
+O pareamento exige que o Controle Remoto esteja ativado e que um Workbench Host esteja em execução. Quando você executa `spirit remote enable` ou `spirit remote pair` pela CLI, o {{product.name|mdx}} inicia um Workbench Host standalone automaticamente se o Desktop ainda não estiver executando um.
+
+1. Inicie o pareamento:
+   - **Desktop:** abra **Configurações → Controle remoto** e clique em **Parear**.
+   - **CLI:** execute `spirit remote pair [--name <name>] [--origin <origin>]` (ou `/remote pair [name]` na TUI).
+2. O host gera uma URL de pareamento de uso único e um QR code (um QR code SVG no Desktop ou um QR code no terminal na CLI).
+3. Abra o link ou escaneie o QR code no navegador remoto. O navegador salva o token em `localStorage` sob `spirit-web-host-token`, remove o token da barra de endereços e envia uma solicitação de acesso.
+4. Confirme a solicitação no host. O prompt de confirmação exibe os metadados do cliente (user agent e IP):
+   - **Permitir** (Desktop) / `y` (CLI): armazena um hash SHA-256 do token do dispositivo no host e conclui o pareamento.
+   - **Negar** (Desktop) / `n` (CLI): descarta a solicitação e rotaciona para uma nova URL de pareamento e um novo QR code.
+   - Fechar a caixa de diálogo de pareamento cancela o pareamento pendente.
+
+Desativar o Controle Remoto ou alterar o host ou a porta de escuta limpa qualquer pareamento pendente.
+
+## Gerenciar dispositivos pareados
+
+**Configurações → Controle remoto** lista os dispositivos pareados com o horário do último uso e um botão **Revogar acesso**. O host também acompanha o status online / offline, o horário de criação, o horário da última conexão e o último IP / user agent observado de cada dispositivo.
+
+- **Renomear:** `spirit remote rename <device_id> <name>` (ou `/remote rename <device_id> <name>` na TUI).
+- **Revogar:** clique em **Revogar acesso** no Desktop ou execute `spirit remote revoke <device_id>`. Revogar um dispositivo encerra imediatamente suas conexões ativas e invalida seu token.
+
+## Comandos da CLI
+
+```bash
+spirit remote enable [--host <host>] [--port <port>]
+spirit remote disable
+spirit remote status
+spirit remote config [--host <host>] [--port <port>]
+spirit remote pair [--name <name>] [--origin <origin>]
+spirit remote list
+spirit remote rename <device_id> <name>
+spirit remote revoke <device_id>
+```
+
+Dentro da TUI, `/remote` oferece suporte aos mesmos subcomandos (`enable`, `disable`, `status`, `config`, `pair`, `list`, `rename`, `revoke`).
+
+## Recursos do cliente web
+
+Um cliente de navegador pareado oferece suporte a:
+
+- Threads, saída em streaming e aprovações de ferramentas
+- Painéis do espaço de trabalho **Arquivos**, **Terminal** e **Git**
+- **MCP Apps**, servidos por meio de um servidor HTTP sandbox dedicado de origem cruzada para MCP Apps iniciado automaticamente junto com o Workbench Host (consulte [MCP](./mcp.mdx))
+
+A aba **Navegador** incorporada permanece **somente no Electron** e não é exibida no cliente web.

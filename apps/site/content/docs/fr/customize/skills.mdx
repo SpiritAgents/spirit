@@ -1,37 +1,51 @@
 ---
 title: Skills
-description: Skills utilisateur, {{product.workspaceDataFolderName}} et
-  .agents, plus create-rule, create-skill, create-hook et create-extension
-  intégrés.
+description: Skills d'espace de travail, utilisateur et d'extension, règles de
+  frontmatter et create-rule, create-skill, create-hook et create-extension intégrés.
 ---
 
-Une Skill est un dossier avec un `SKILL.md`. {{product.name|mdx}} découvre les Skills à partir de quatre emplacements :
+Une Skill est un dossier avec un `SKILL.md`. {{product.name|mdx}} découvre les Skills depuis cinq sources, par ordre de priorité (de la plus élevée à la plus basse) :
 
-| Portée                           | Chemin                                       |
-| -------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------ |
-| Utilisateur                      | `{spiritDataDir}/skills/{name}/SKILL.md`     |
-| Agents utilisateur | `~/.agents/skills/{name}/SKILL.md` |
-| Espace de travail {{product.name|mdx}}                                        | `{workspace}/{{product.workspaceDataFolderName}}/skills/{name}/SKILL.md` |
-| Agents de l'espace de travail    | `{workspace}/.agents/skills/{name}/SKILL.md` |
+| Priorité | Portée                                   | Source                                                                   |
+| -------- | ---------------------------------------- | ------------------------------------------------------------------------ |
+| 1        | Espace de travail {{product.name|mdx}}   | `{workspace}/{{product.workspaceDataFolderName}}/skills/{name}/SKILL.md` |
+| 2        | Agents de l'espace de travail            | `{workspace}/.agents/skills/{name}/SKILL.md`                             |
+| 3        | Utilisateur                              | `{spiritDataDir}/skills/{name}/SKILL.md`                                 |
+| 4        | Agents utilisateur                       | `~/.agents/skills/{name}/SKILL.md`                                       |
+| 5        | Extension                                | Intégrée dans une [extension](../develop/extensions.mdx) activée         |
 
-Lorsque vous mentionnez une Skill dans un tour, {{product.name|mdx}} peut joindre son texte complet à ce message utilisateur. Il ne déverse pas chaque Skill dans le prompt système.
+Lorsque deux sources définissent une Skill avec le même `name`, la source de priorité supérieure l'emporte et l'entrée de priorité inférieure est masquée — les Skills de l'espace de travail masquent les Skills utilisateur, et les deux masquent les Skills fournies par des extensions.
+
+## Activation
+
+Par défaut, {{product.name|mdx}} n'expose que les métadonnées des Skills activées (`name`, `description`, `scope` et `path`) dans le catalogue du message système plutôt que d'injecter le texte complet de chaque Skill dans le message système.
+
+Vous pouvez utiliser une Skill de trois façons :
+
+- **Commande slash (`/<skill-name>`)** — invoquez directement une Skill activée par sa commande slash de premier niveau sur Desktop ou dans le TUI CLI (par exemple `/create-rule`), tant que son nom n'entre pas en collision avec une commande slash réservée. (Dans le TUI CLI, `/skill` ouvre le panneau d'activation des Skills.)
+- **Activation via l'interface** — sélectionnez une Skill dans le menu slash du compositeur Desktop ou déclenchez une pastille Skill depuis les actions des paramètres.
+- **Mentionner une Skill dans un tour** — référencez une Skill dans votre invite ; si une Skill du catalogue semble pertinente, l'agent peut lire son `SKILL.md` à la demande ou vous demander de l'activer explicitement avec `/<skill-name>`.
+
+Lorsqu'une Skill est explicitement activée via une commande slash ou l'activation UI/CLI, son contenu complet est injecté pour ce tour dans les métadonnées `<active_skill>` du message utilisateur plutôt qu'ajouté au message système.
 
 ## Frontmatter
 
-`SKILL.md` doit commencer par un frontmatter. Un fichier sans `name` ou `description` n'est pas découvert.
+`SKILL.md` doit commencer par un frontmatter YAML délimité par des lignes `---`. Un fichier dépourvu de frontmatter, de `name` ou de `description` est ignoré lors de la découverte.
 
-| Champ         | Description                                                                                                                              |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`        | Requis. Nom de la Skill ; doit correspondre au nom du dossier. 1 à 64 caractères, uniquement lettres minuscules, chiffres et tirets |
-| `description` | Requis. Description courte                                                                                                               |
+| Champ         | Description                                                                                                                                                              |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name`        | Requis. 1 à 64 caractères utilisant uniquement lettres minuscules, chiffres et tirets simples (sans tiret au début, à la fin ni consécutifs `--`) ; doit correspondre au nom du dossier |
+| `description` | Requis. Courte description non vide exposée dans le catalogue des Skills                                                                                                 |
+
+Pour les Skills d'espace de travail et utilisateur, un `name` non conforme ou une différence avec le nom du dossier journalise un avertissement et charge tout de même la Skill tant que `name` et `description` sont non vides. Les Skills empaquetées dans une extension appliquent strictement le format de `name` et la correspondance exacte avec le nom du dossier.
 
 ## Skills intégrées
 
-Celles-ci sont fournies avec {{product.name|mdx}} (ce ne sont pas des fichiers dans votre répertoire de données) :
+Celles-ci sont fournies avec {{product.name|mdx}} et sont initialisées dans `{spiritDataDir}/skills/` sauf si vous les supprimez :
 
-- `create-rule` — rédigez une [règle](./rules.mdx)
-- `create-skill` — rédigez une [Skill](./skills.mdx)
-- `create-hook` — rédigez un [Hook](./hooks.mdx)
-- `create-extension` — rédigez une [extension](../develop/extensions.mdx)
+- `create-rule` — rédiger une [Règle](./rules.mdx)
+- `create-skill` — rédiger une [Skill](./skills.mdx)
+- `create-hook` — rédiger un [Hook](./hooks.mdx)
+- `create-extension` — rédiger une [extension](../develop/extensions.mdx)
 
-Gérez les Skills dans **Paramètres → Skills**. Les pastilles Git commit / push / merge sont de l'interface hôte, pas des Skills groupées. Voir [Desktop](../desktop.mdx). Les Skills bundlées dans une [extension](../develop/extensions.mdx) sont disponibles lorsque cette extension est activée. Elles n'apparaissent pas dans cette liste de paramètres.
+Gérez les Skills d'espace de travail et utilisateur découvertes dans **Paramètres → Skills** (ou `/skill` dans le TUI CLI) ; les réglages d'activation/désactivation sont enregistrés dans `{spiritDataDir}/skills-state.json`. Les pastilles Git commit / push / merge sont de l'interface hôte, pas des Skills groupées. Voir [Desktop](../desktop.mdx). Les Skills fournies par des extensions sont disponibles dès que leur extension est activée et n'apparaissent pas dans la liste **Paramètres → Skills**.

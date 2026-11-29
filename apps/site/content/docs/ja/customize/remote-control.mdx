@@ -1,0 +1,67 @@
+---
+title: リモートコントロール
+description: 明示的なペアリング承認のもと、別のデバイスのブラウザから実行中の {{product.name}} Workbench Host にアクセスします。
+---
+
+リモートコントロールを使用すると、スマートフォン、タブレット、または別のマシンのブラウザから、HTTP 経由で実行中の {{product.name|mdx}} Workbench Host に接続できます。[デスクトップ](../desktop.mdx) や [CLI](../cli.mdx) と同じローカルの共有デーモンをバックエンドとして使用しており、Web クライアントは2つ目のエージェントを実行するのではなく、認証されたスナップショットを受信します。
+
+## 有効化と設定
+
+デスクトップで **設定 → リモートコントロール** を開いて **リモートコントロール** を有効にするか、CLI から `spirit remote enable` を実行します。
+
+- **デフォルトのリスンアドレス:** `127.0.0.1`
+- **デフォルトのリスンポート:** `7788`
+
+**リスンアドレス**と**リスンポート**は、**設定 → リモートコントロール**、または `spirit remote config --host <host> --port <port>` で変更できます。
+
+開発用の上書き: `SPIRIT_DESKTOP_WEB_HOST=1`、`SPIRIT_WEB_HOST`、`SPIRIT_WEB_PORT`。
+
+**`0.0.0.0` にバインドしたり、ホストをパブリックインターネットに公開したりすることは、サポートされた製品パスではありません。** デーモンと Workbench Host はデフォルトでループバックに留まります。LAN の IPv4 アドレスにバインドするのは、自身が管理する信頼できるネットワーク上のみにしてください。[セキュリティ](../security.mdx) を参照してください。
+
+## デバイスをペアリングする
+
+ペアリングには、リモートコントロールが有効になっており、Workbench Host が実行されている必要があります。CLI から `spirit remote enable` または `spirit remote pair` を実行した際、デスクトップでまだ Workbench Host が起動していない場合、{{product.name|mdx}} はスタンドアロンの Workbench Host を自動的に起動します。
+
+1. ペアリングを開始します:
+   - **デスクトップ:** **設定 → リモートコントロール** を開き、**ペアリング** をクリックします。
+   - **CLI:** `spirit remote pair [--name <name>] [--origin <origin>]` を実行します（TUI では `/remote pair [name]`）。
+2. ホストがワンタイムのペアリング URL と QR コードを生成します（デスクトップでは SVG QR コード、CLI ではターミナル QR コード）。
+3. リモートのブラウザでリンクを開くか QR コードをスキャンします。ブラウザはトークンを `localStorage` の `spirit-web-host-token` に保存し、URL バーからトークンを削除してアクセスリクエストを送信します。
+4. ホスト側でリクエストを確認します。確認プロンプトにはクライアントのメタデータ（ユーザーエージェントと IP）が表示されます:
+   - **許可**（デスクトップ）/ `y`（CLI）: デバイストークンの SHA-256 ハッシュをホストに保存し、ペアリングを完了します。
+   - **拒否**（デスクトップ）/ `n`（CLI）: リクエストを破棄し、新しいペアリング URL と QR コードに切り替えます。
+   - ペアリングダイアログを閉じると、保留中のペアリングはキャンセルされます。
+
+リモートコントロールを無効にするか、リスンホストまたはポートを変更すると、保留中のペアリングはすべてクリアされます。
+
+## ペアリング済みデバイスの管理
+
+**設定 → リモートコントロール** には、ペアリング済みデバイスの最終使用時刻と **アクセス権を取り消す** ボタンが一覧表示されます。ホストは各デバイスのオンライン / オフライン状態、作成時刻、最終接続時刻、最後に確認された IP / ユーザーエージェントも記録します。
+
+- **名前変更:** `spirit remote rename <device_id> <name>`（TUI では `/remote rename <device_id> <name>`）。
+- **取り消し:** デスクトップで **アクセス権を取り消す** をクリックするか、`spirit remote revoke <device_id>` を実行します。デバイスを取り消すと、そのアクティブな接続が即座に閉じられ、トークンが無効化されます。
+
+## CLI コマンド
+
+```bash
+spirit remote enable [--host <host>] [--port <port>]
+spirit remote disable
+spirit remote status
+spirit remote config [--host <host>] [--port <port>]
+spirit remote pair [--name <name>] [--origin <origin>]
+spirit remote list
+spirit remote rename <device_id> <name>
+spirit remote revoke <device_id>
+```
+
+TUI 内では、`/remote` が同じサブコマンド（`enable`、`disable`、`status`、`config`、`pair`、`list`、`rename`、`revoke`）をサポートします。
+
+## Web クライアントの機能
+
+ペアリング済みのブラウザクライアントでは以下を利用できます:
+
+- スレッド、ストリーミング出力、ツール承認
+- **ファイル**、**ターミナル**、**Git** のワークスペースパネル
+- **MCP Apps**（Workbench Host と同時に自動起動される専用のクロスオリジン MCP App サンドボックス HTTP サーバー経由で提供されます。詳細は [MCP](./mcp.mdx) を参照してください）
+
+組み込みの **ブラウザ** タブは引き続き **Electron のみ** であり、Web クライアントには表示されません。

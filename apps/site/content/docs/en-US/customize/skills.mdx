@@ -1,36 +1,51 @@
 ---
 title: Skills
-description: User, {{product.workspaceDataFolderName}}, and .agents skills, plus
+description: Workspace, user, and extension Skills, frontmatter rules, and
   built-in create-rule, create-skill, create-hook, and create-extension.
 ---
 
-A Skill is a folder with a `SKILL.md`. {{product.name|mdx}} discovers skills from four places:
+A Skill is a folder with a `SKILL.md`. {{product.name|mdx}} discovers Skills from five sources, in precedence order (highest priority first):
 
-| Scope                    | Path                                         |
-| ------------------------ | -------------------------------------------- | ------------------------------------------------------------------------ |
-| User                     | `{spiritDataDir}/skills/{name}/SKILL.md`     |
-| User agents | `~/.agents/skills/{name}/SKILL.md` |
-| Workspace {{product.name|mdx}}                                        | `{workspace}/{{product.workspaceDataFolderName}}/skills/{name}/SKILL.md` |
-| Workspace agents         | `{workspace}/.agents/skills/{name}/SKILL.md` |
+| Priority | Scope                           | Source                                                                   |
+| -------- | ------------------------------- | ------------------------------------------------------------------------ |
+| 1        | Workspace {{product.name|mdx}}  | `{workspace}/{{product.workspaceDataFolderName}}/skills/{name}/SKILL.md` |
+| 2        | Workspace agents                | `{workspace}/.agents/skills/{name}/SKILL.md`                             |
+| 3        | User                            | `{spiritDataDir}/skills/{name}/SKILL.md`                                 |
+| 4        | User agents                     | `~/.agents/skills/{name}/SKILL.md`                                       |
+| 5        | Extension                       | Bundled in an enabled [extension](../develop/extensions.mdx)             |
 
-When you mention a Skill in a turn, {{product.name|mdx}} can attach its full text to that user message. It does not dump every Skill into the system prompt.
+When two sources define a Skill with the same `name`, the higher-priority source wins and the lower-priority entry is shadowed — workspace Skills shadow user Skills, and both shadow extension-contributed Skills.
+
+## Activation
+
+By default, {{product.name|mdx}} exposes only enabled Skills' metadata (`name`, `description`, `scope`, and `path`) in the system-prompt catalog rather than dumping every Skill's full text into the system prompt.
+
+You can use a Skill in three ways:
+
+- **Slash command (`/<skill-name>`)** — invoke an enabled Skill directly by its top-level slash command in Desktop or the CLI TUI (for example `/create-rule`), as long as the name does not collide with a reserved slash command. (In the CLI TUI, `/skill` opens the Skills toggle panel.)
+- **UI activation** — select a Skill from the Desktop composer slash menu or trigger a Skill chip from settings actions.
+- **Mentioning a Skill in a turn** — reference a Skill in your prompt; if a cataloged Skill looks relevant, the agent can read its `SKILL.md` on demand or ask you to activate it explicitly with `/<skill-name>`.
+
+When a Skill is explicitly activated via slash command or UI/CLI activation, its full content is injected for that turn in the user message's `<active_skill>` metadata rather than added to the system prompt.
 
 ## Frontmatter
 
-`SKILL.md` must start with Frontmatter. A file missing `name` or `description` is not discovered.
+`SKILL.md` must start with YAML frontmatter delimited by `---` lines. A file missing frontmatter, `name`, or `description` is skipped during discovery.
 
-| Field         | Description                                                                                                    |
-| ------------- | -------------------------------------------------------------------------------------------------------------- |
-| `name`        | Required. Skill name; must match the folder name. 1–64 characters, lowercase letters, digits, and hyphens only |
-| `description` | Required. Short description                                                                                    |
+| Field         | Description                                                                                                                                      |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name`        | Required. 1–64 characters using lowercase letters, digits, and single hyphens (no leading, trailing, or consecutive `--` hyphens); should match the folder name |
+| `description` | Required. Non-empty short description exposed in the Skills catalog                                                                              |
+
+For workspace and user Skills, a non-conforming `name` or a folder-name mismatch logs a warning and still loads the Skill as long as both `name` and `description` are non-empty. Extension-packaged Skills enforce both the `name` format and exact folder-name match strictly.
 
 ## Built-in Skills
 
-These ship with {{product.name|mdx}} (they are not files in your data directory):
+These ship with {{product.name|mdx}} and are seeded into `{spiritDataDir}/skills/` unless you remove them:
 
-- `create-rule` — draft a [rule](./rules.mdx)
+- `create-rule` — draft a [Rule](./rules.mdx)
 - `create-skill` — draft a [Skill](./skills.mdx)
-- `create-hook` — draft a [hook](./hooks.mdx)
+- `create-hook` — draft a [Hook](./hooks.mdx)
 - `create-extension` — draft an [extension](../develop/extensions.mdx)
 
-Manage skills in **Settings → Skills**. Git commit / push / merge chips are host UI, not bundled Skills. See [Desktop](../desktop.mdx). Skills bundled in an [extension](../develop/extensions.mdx) are available when that extension is enabled. They do not appear in this settings list.
+Manage discovered workspace and user Skills in **Settings → Skills** (or `/skill` in the CLI TUI); enable/disable overrides are stored in `{spiritDataDir}/skills-state.json`. Git commit / push / merge chips are host UI, not bundled Skills. See [Desktop](../desktop.mdx). Extension-contributed Skills are available whenever their extension is enabled and do not appear in the **Settings → Skills** list.

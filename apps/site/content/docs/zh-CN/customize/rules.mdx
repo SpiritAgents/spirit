@@ -1,17 +1,35 @@
 ---
 title: Rules
-description: AGENTS.md、{{product.workspaceDataFolderName}}/AGENTS.md 和用户级 AGENTS.md。
+description: AGENTS.md、{{product.workspaceDataFolderName}}/AGENTS.md、嵌套 AGENTS.md 发现和用户级规则。
 ---
 
-Rules 是 Agent 会一直考虑的 Markdown。一共四个槽位：
+Rules 是 Agent 会随系统提示词一同考虑的 Markdown 说明。每个规则文件都作为完整 Markdown 文件加载——不存在 `paths`、`globs` 或 `alwaysApply` frontmatter 过滤。
 
-| 范围                  | 路径                      |
-| --------------------- | ------------------------- | --------------------------------------------------------- |
-| 工作区 agents 文件    | `{workspace}/AGENTS.md`   |
-| 工作区 {{product.name|mdx}} rule                | `{workspace}/{{product.workspaceDataFolderName}}/AGENTS.md` |
-| 用户 rule             | `{spiritDataDir}/AGENTS.md` |
-| 用户 agents | `~/.agents/AGENTS.md` |
+## 顶层与用户规则槽位
 
-项目约定写进 `AGENTS.md`，谁打开仓库都能看到。{{product.name|mdx}} 专用、又不想放进通用 agents 文件的内容写 `{{product.workspaceDataFolderName}}/AGENTS.md`。跟着你跨工作区走的偏好写用户 rule。
+一共有四个固定发现槽位：
 
-在 **设置 → 规则** 管理槽位。内置技能`create-rule` 可以帮你起草。[扩展](../develop/extensions.mdx) 捆绑的 rule 只在该扩展启用时生效，不出现在此设置列表。
+| 范围                           | 路径                                                      |
+| ------------------------------ | --------------------------------------------------------- |
+| 工作区 {{product.name|mdx}} 规则 | `{workspace}/{{product.workspaceDataFolderName}}/AGENTS.md` |
+| 工作区 `AGENTS.md`             | `{workspace}/AGENTS.md`                                   |
+| 用户规则                       | `{spiritDataDir}/AGENTS.md`                               |
+| 用户 `AGENTS.md`               | `~/.agents/AGENTS.md`                                     |
+
+共享的项目约定写进 `{workspace}/AGENTS.md`，谁打开仓库都能看到。{{product.name|mdx}} 专用、又不想放进通用文件的内容写 `{workspace}/{{product.workspaceDataFolderName}}/AGENTS.md`。跟着你跨工作区走的偏好写 `{spiritDataDir}/AGENTS.md` 或通用用户级 `~/.agents/AGENTS.md`。
+
+文件存在时，对应槽位默认启用。你可以在 Desktop 的 **设置 → 规则** 或 CLI TUI 的 `/rule` 中通过规则状态覆盖（`{spiritDataDir}/rules-state.json`）单独启用或禁用槽位。内置技能 `create-rule` 可以帮你起草规则文件。
+
+## 嵌套 `AGENTS.md` 发现
+
+子目录中的 `AGENTS.md` 文件按需发现，而不会预加载进系统提示词：
+
+- 当文件或工作区工具（`read_file`、`create_file`、`edit_file`、`delete_file`、`apply_patch`、`ls`、`glob`、`grep`、`shell`、`get_diagnostics`）或附加的工作区文件触及子目录路径时，{{product.name|mdx}} 会向上遍历收集适用的 `AGENTS.md` 文件（对 `ls` 还会检查直接子目录，跳过 `.git` 和 `node_modules`）。
+- 运行时会注入一条提醒，提示 Agent 先用 `read_file` 阅读已发现的 `AGENTS.md` 文件再做假设。
+- 距离更近的 `AGENTS.md` 文件排在前面，优先级高于上层目录文件。
+- 每个会话按规范路径与 SHA-256 内容哈希去重：已经注入系统提示词或当前上下文中已读取过的文件不会重复提醒，除非磁盘内容发生变化（此时会标记为已更新）。在 **设置 → 规则** 中显式禁用或被 `read_file` 权限拒绝的路径会被跳过。
+- 上下文压缩（丢弃消息时）或历史回溯会重置动态追踪器，以便刷新后的上下文中重新提醒嵌套 `AGENTS.md` 文件。
+
+## 扩展贡献的规则
+
+[扩展](../develop/extensions.mdx) 捆绑的规则会在该扩展启用时作为模型可见的贡献上下文注入，不出现在 **设置 → 规则** 的槽位列表中。

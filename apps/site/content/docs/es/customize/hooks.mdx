@@ -27,7 +27,18 @@ Los Hooks son scripts que {{product.name|mdx}} ejecuta en puntos fijos. Pueden p
 
 En el mismo evento, las entradas de usuario y las del espacio de trabajo se concatenan en ese orden. No se sobrescriben entre sí.
 
-Gestionarlos en **Configuración → Hooks**. Valida desde la CLI con `spirit hook list` y `spirit hook validate`. La Skill integrada `create-hook` redacta un Hook. Los Hooks empaquetados en una [extensión](../develop/extensions.mdx) se ejecutan cuando esa extensión está habilitada. No aparecen en esta lista de ajustes.
+Los Hooks aportados por extensiones se cargan directamente desde los manifiestos de [extensiones](../develop/extensions.mdx) habilitadas en tiempo de ejecución en lugar de combinarse en el `hooks.json` de usuario o del espacio de trabajo. Se ejecutan después de los Hooks de usuario y del espacio de trabajo en el mismo evento, no aparecen en **Configuración → Hooks** y no están sujetos a la confianza de capacidades del espacio de trabajo.
+
+Gestiona los Hooks de usuario y del espacio de trabajo en **Configuración → Hooks**. Valida desde la CLI con `spirit hook list` y `spirit hook validate`. La Skill integrada `create-hook` redacta un Hook.
+
+## Confianza de capacidades del espacio de trabajo
+
+Los Hooks del espacio de trabajo (`{workspace}/{{product.workspaceDataFolderName}}/hooks.json`) llegan con el repositorio, por lo que {{product.name|mdx}} requiere tu aprobación antes de ejecutarlos. Los Hooks de usuario son implícitamente confiables.
+
+- Las aprobaciones se verifican contra un hash SHA-256 del contenido que cubre `hooks.json` y los archivos de script referenciados.
+- **Permitir una vez** y **Denegar** se recuerdan para ese hash de contenido exacto durante la sesión actual.
+- **Confiar siempre** guarda una concesión permanente en `{spiritDataDir}/workspace-capability-trust.json` (el mismo almacén usado por [Tareas](./tasks.mdx), con Hooks y Tareas rastreados de forma independiente).
+- Editar `hooks.json` o cualquier script referenciado cambia el hash y vuelve a preguntar (incluso si un archivo cambia mientras el diálogo de confianza está abierto). Los hosts no interactivos sin diálogo de confianza deniegan los Hooks del espacio de trabajo de forma predeterminada.
 
 ## Campos del archivo
 
@@ -40,12 +51,49 @@ El objeto raíz debe incluir `version` y `hooks`. `version` actualmente solo ace
 
 ### Cada Hook
 
-| Campo        | Descripción                                                                                                                                                               |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `command`    | Requerido. Ruta del script. Una ruta relativa se resuelve contra el directorio de configuración y debe permanecer dentro de él                                            |
-| `timeout`    | Opcional. Tiempo de espera en segundos. Debe ser un número positivo. Por defecto es `30`                                                                                  |
-| `failClosed` | Opcional. Si bloquear cuando el script se bloquea, expira o escribe JSON no válido en la salida estándar. Por defecto no bloquea                                          |
-| `matcher`    | Opcional. Expresión regular no vacía. Coincide con el nombre de la herramienta en `preToolUse` / `postToolUse`, o el tipo de subagente en `subagentStart` / `subagentEnd` |
+| Campo        | Descripción                                                                                                                                                                                                                                             |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `command`    | Requerido. Ruta del script. Una ruta relativa se resuelve respecto al directorio de configuración y debe permanecer dentro de él (incluso después de resolver enlaces simbólicos)                                                                       |
+| `timeout`    | Opcional. Tiempo de espera en segundos. Debe ser un número positivo. Por defecto es `30`                                                                                                                                                                |
+| `failClosed` | Opcional. Cuando es `true`, deniega la acción ante rutas de comando no válidas, scripts faltantes o inaccesibles/no ejecutables, errores de ejecución, tiempos de espera agotados, códigos de salida distintos de cero (salvo `2`) o JSON inválido en stdout. Por defecto es `false` |
+| `matcher`    | Opcional. Expresión regular no vacía que coincide con `toolName` en `preToolUse` / `postToolUse`, o con `subagentType` en `subagentStart` / `subagentEnd`. Si un matcher no es una expresión regular válida en tiempo de ejecución, se registra una advertencia y se omite esa entrada de Hook |
+
+## Contrato de entrada y salida
+
+Cada Hook se ejecuta con su directorio de trabajo establecido en su directorio de configuración y recibe una carga JSON por `stdin`.
+
+### JSON de entrada
+
+Todos los eventos incluyen estos campos comunes: `hookEventName`, `sessionId`, `conversationPath`, `workspaceRoot`, `model` y `timestamp` (ISO 8601).
+
+Campos específicos por evento:
+
+| Evento          | Campos adicionales                                                                                                        |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `sessionStart`  | `source` (`"startup" \| "resume" \| "open"`)                                                                              |
+| `sessionEnd`    | `reason` (`"abort" \| "close" \| "switch"`)                                                                               |
+| `submitPrompt`  | `prompt`, `messageId`                                                                                                     |
+| `preToolUse`    | `toolName`, `toolCallId`, `toolInput`                                                                                     |
+| `postToolUse`   | `toolName`, `toolCallId`, `toolInput`, `toolOutput`, `durationMs`, `failed`                                               |
+| `subagentStart` | `subagentSessionId`, `subagentType`, `task`                                                                               |
+| `subagentEnd`   | `subagentSessionId`, `subagentType`, `status` (`"completed" \| "error" \| "aborted"`), `task`, `summary`, `modifiedFiles` |
+
+### JSON de salida y códigos de salida
+
+- **Salida `0`** — correcto; si `stdout` contiene un objeto JSON, se aplican sus campos.
+- **Salida `2`** — deniega la acción (`permission: "deny"`), combinado con cualquier campo JSON escrito en `stdout`.
+- **Cualquier otro código de salida, fallo, tiempo agotado o JSON no vacío inválido** — se registra como fallo; solo bloquea cuando `failClosed: true`.
+
+Campos admitidos en el objeto JSON opcional de `stdout`:
+
+| Campo               | Propósito                                                                                                                                                              |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `permission`        | `"allow"`, `"deny"` o `"ask"` en eventos previos (`submitPrompt`, `preToolUse`, `subagentStart`); gana el más restrictivo (`deny` > `ask` > `allow`), y `deny` detiene los Hooks posteriores |
+| `userMessage`       | Mensaje mostrado al usuario                                                                                                                                            |
+| `agentMessage`      | Mensaje devuelto al agente                                                                                                                                             |
+| `updatedInput`      | Objeto de entrada de herramienta de reemplazo                                                                                                                          |
+| `additionalContext` | Contexto adicional añadido al resultado de ejecución del Hook                                                                                                          |
+| `followupMessage`   | Texto de mensaje de seguimiento                                                                                                                                        |
 
 ## Ejemplo
 

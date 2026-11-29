@@ -3,21 +3,28 @@ title: Subagents
 description: Delegieren Sie eine abgegrenzte Aufgabe an eine untergeordnete Sitzung, optional in einem git Worktree.
 ---
 
-Der Agent kann `subagent` aufrufen, um eine untergeordnete Sitzung zu starten. Das Kind arbeitet an einer isolierten Aufgabe und gibt nur sein endgültiges Ergebnis an das Elternteil zurück.
+Der Agent kann `subagent` aufrufen, um eine untergeordnete Sitzung zu starten (oder eine bestehende Sitzung anhand der ID fortzusetzen). Das Kind arbeitet an einer abgegrenzten Aufgabe und gibt sein endgültiges Ergebnis an das Elternteil zurück.
 
 ## Argumente
 
-| Feld               | Erforderlich | Rolle                                                       |
-| ------------------ | ------------ | ----------------------------------------------------------- |
-| `task`             | ja           | Was das Kind tun soll                                       |
-| `success_criteria` | nein         | Woran das Kind erkennt, dass es fertig ist                  |
-| `context_summary`  | nein         | Kurzer Hintergrund, den das Kind nicht neu entdecken muss   |
-| `files_to_inspect` | nein         | Pfade, die zuerst gelesen werden sollen                     |
-| `expected_output`  | nein         | Form des Ergebnisses, das das Elternteil zurückhaben möchte |
-| `worktree`         | nein         | `true`, um in einem isolierten git Worktree zu bearbeiten   |
+| Feld         | Erforderlich | Rolle                                                                                                                                                                     |
+| ------------ | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prompt`     | ja           | Prompt, der an den untergeordneten Agenten gesendet wird                                                                                                                  |
+| `session_id` | nein         | Bestehende Sitzung anhand der ID fortsetzen. Weglassen, um eine neue ausgeblendete Subagent-Sitzung zu erstellen                                                          |
+| `model`      | nein         | Optionales Modell im Format `providerId::modelId`. Weglassen, um das Modell des Hauptagenten für ein neues Kind zu erben oder beim Fortsetzen das Zielmodell zu behalten  |
+| `background` | nein         | Optionales `{ type, delay }`-Objekt, wenn Hintergrundaufgaben aktiviert sind (`type` ist standardmäßig `true`; `delay` standardmäßig `30` Sekunden, `0` kehrt sofort zurück) |
+| `worktree`   | nein         | `true`, um die Zielsitzung auf einen isolierten Git-Worktree umzustellen und diesen Ort beizubehalten (oder dort fortzufahren, falls bereits in einem)                    |
 
-Verwenden Sie `worktree: true`, wenn das Kind Dateien bearbeitet und andere Kinder gleichzeitig bearbeiten können. Lassen Sie es für reine Lesevorgänge weg.
+Verwenden Sie `worktree: true`, wenn das Kind Dateien bearbeitet und andere Arbeiten gleichzeitig dasselbe Repository berühren können. Lassen Sie es für reine Lesevorgänge weg.
+
+## Bereinigung und Aufbewahrung von Worktrees
+
+Wenn `worktree: true` einen Worktree erstellt, legt {{product.name|mdx}} einen verknüpften Git-Worktree unter `{repoRoot}.worktrees/spirit-subagent-*` auf einem Branch `spirit/subagent-*` ausgehend vom `HEAD` des übergeordneten Arbeitsbereichs an.
+
+- Schlägt die Einrichtung fehl oder wird sie zurückgerollt, bevor das Kind startet, löscht die Bereinigung Worktree und Branch nur, solange `HEAD` unverändert ist.
+- Erstellt der untergeordnete Subagent neue Commits in seinem Worktree, **behält** die Bereinigung diesen Worktree und Branch bei, anstatt sie zu löschen.
+- Die Worktree-Isolierung führt Commits **nicht** automatisch wieder in den Hauptbranch zusammen – prüfen Sie den Branch und führen Sie ihn bei Bedarf explizit zusammen oder übernehmen Sie Commits per Cherry-Pick.
 
 ## Grenzen
 
-Ein Kind, das bereits in einem Worktree läuft, kann keinen weiteren Worktree starten. Sitzungsstart und -ende können Hooks ausführen (`subagentStart` / `subagentEnd`). Sie können untergeordnete Sitzungen im Subagent-Viewer auf Desktop oder über `/subagent` in der CLI TUI einsehen.
+Verschachtelte Subagents werden nicht unterstützt (ein Subagent kann keinen neuen untergeordneten Subagenten starten). Beim Fortsetzen über `session_id` schlägt der Aufruf fehl, statt die Zielsitzung zu überschreiben, wenn dort eine Genehmigung oder ein Fragebogen aussteht oder die Sitzung bereits von einem anderen Agenten angesprochen wird. Sitzungsstart und -ende können Hooks ausführen (`subagentStart` / `subagentEnd`). Sie können untergeordnete Sitzungen im Subagent-Viewer auf Desktop oder über `/subagent` in der CLI TUI einsehen.

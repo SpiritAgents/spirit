@@ -60,23 +60,23 @@ The TUI uses the current directory as the workspace.
 
 ## 3. Connect one provider
 
-You need an API key from a provider you already use. {{product.name|mdx}} stores that key in the operating system keyring (`{{product.name}}`).
+You need an API key from a provider you already use (or sign in with ChatGPT OAuth on Desktop). {{product.name|mdx}} stores credentials in the operating system keyring (`{{product.name}}`).
 
 <Tabs items={["Desktop", "CLI"]}>
   <Tab value="Desktop">
 
 1. Open **Settings → Models**.
-2. Choose a provider and follow the connect wizard.
+2. Choose a provider and follow the connect wizard (or sign in with ChatGPT).
 3. Paste the key. Extra fields (region, site, plan endpoint) appear only when that provider needs them.
 4. Pick a language model as the active model.
 
   </Tab>
   <Tab value="CLI">
 
-In the TUI, run `/model add` and complete the form. You can also add a model from the shell:
+In the TUI, run `/model add` to open the interactive connect wizard. To add a model non-interactively from the shell, pass `<name>` and provider flags:
 
 ```bash
-spirit model add
+spirit model add <name> --provider <id> --key <key>
 ```
 
 `SPIRIT_API_KEY` and `SPIRIT_API_BASE` override the stored key and base URL for that process when you need a one-off.

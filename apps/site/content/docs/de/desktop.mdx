@@ -1,7 +1,7 @@
 ---
 title: Desktop
-description: Einstellungsübersicht, Dateien / Git / Browser, Erweiterungen,
-  Automatisierungen und lokales Web-Host-Pairing.
+description: Einstellungsübersicht, Workspace-Bedienfelder, geteilte Bereiche,
+  Link-Vorschauen, Erweiterungen, Automatisierungen und Remote-Steuerung.
 ---
 
 Desktop ist der grafische Host. Er teilt den lokalen Daemon mit der [CLI](./cli.mdx). Installiere ihn über [Desktop installieren](./install/desktop.mdx).
@@ -10,50 +10,52 @@ Desktop ist der grafische Host. Er teilt den lokalen Daemon mit der [CLI](./cli.
 
 ### Grundlagen
 
-| Tab              | Was er enthält                                            |
-| ---------------- | --------------------------------------------------------- |
-| Allgemein        | Benachrichtigungen, Tray-/Menüleistensymbol               |
-| Erscheinungsbild | Design, Schriftart, UI-Sprache, Mica-/Blur-Effekt, Zeiger |
+| Tab         | Was er enthält                                                                                                     |
+| ----------- | ------------------------------------------------------------------------------------------------------------------ |
+| Allgemein   | UI-Sprache, Systembenachrichtigungen, Tray-/Menüleistensymbol                                                      |
+| Darstellung | Design, Transluzenz (macOS / Windows), Zeigercursor, Bewegung reduzieren, Schriftart (macOS Schriftglättung)       |
 
 ### Funktionen
 
-| Tab     | Was er enthält                                                |
-| ------- | ------------------------------------------------------------- |
-| Modelle | Anbieterverbindung, Modellliste, Schlüssel                    |
-| Agenten | LSP, Commit-/PR-Zuordnung                                     |
-| Tab     | Editor-Tab-Vervollständigung                                  |
-| Skills  | Entdecken und generieren Sie [Skills](./customize/skills.mdx) |
-| Regeln  | [Regeln](./customize/rules.mdx)-Slots                         |
-| MCPs    | [MCP](./customize/mcp.mdx)-Server                             |
-| Hooks   | [Hooks](./customize/hooks.mdx)                                |
-| Dreams  | [Dreams](./customize/dreams.mdx) (Beta)                       |
+| Tab     | Was er enthält                                                                                                 |
+| ------- | -------------------------------------------------------------------------------------------------------------- |
+| Modelle | Anbieterverbindung (API-Schlüssel und ChatGPT OAuth), Modellkatalog, aktive / sekundäre / Bild- / Video-Slots |
+| Agenten | Anbieter-Tools, Web Fetch, LSP-Sprachserver, Commit-/PR-Zuordnung                                              |
+| Tab     | Editor-Tab-Vervollständigung                                                                                   |
+| Skills  | Entdecken und generieren Sie [Skills](./customize/skills.mdx)                                                  |
+| Regeln  | [Regeln](./customize/rules.mdx)-Slots                                                                          |
+| MCPs    | [MCP](./customize/mcp.mdx)-Server                                                                              |
+| Hooks   | [Hooks](./customize/hooks.mdx)                                                                                 |
+| Dreams  | [Dreams](./customize/dreams.mdx) (Beta)                                                                        |
 
 ### Verbinden
 
-| Tab           | Was er enthält                                         |
-| ------------- | ------------------------------------------------------ |
-| Netzwerke     | LLM-HTTP-Version, **Web-Fernsteuerung**                |
-| Integrationen | [GitHub-Geräteanmeldung](./customize/integrations.mdx) |
-| Erweiterungen | Installierte Erweiterungen, ZIP-Import                 |
+| Tab              | Was er enthält                                                                                                                 |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Remote-Steuerung | HTTP-Host aktivieren, Adresse / Port überwachen, Geräte koppeln und widerrufen ([Remote-Steuerung](./customize/remote-control.mdx)) |
 
-Ein Entwickler-Tab erscheint nur in Vite-Entwicklungs-Builds.
+**Erweiterungen** ist eine eigene Seite auf oberster Ebene in der Seitenleiste statt eines Tabs in den Einstellungen. Installierte Erweiterungen, die Einstellungen deklarieren, erscheinen unter **Erweiterungseinstellungen** am unteren Rand der Einstellungs-Seitenleiste.
+
+Ein **Entwickler**-Tab erscheint nur in Vite-Entwicklungs-Builds.
 
 ## Workspace-Bedienfelder
 
-| Tab     | Rolle                                                     |
-| ------- | --------------------------------------------------------- |
-| Dateien | Baum, Monaco, Markdown-Vorschau, `plans/`                 |
-| Git     | Änderungen, Verlauf, Commit-/Push-/Merge-Chips            |
-| Browser | Eingebetteter Browser + Element-Picker (**nur Electron**) |
-| Shell   | Eingebettetes PTY (**nur Electron**)                      |
+| Tab      | Rolle                                                                     |
+| -------- | ------------------------------------------------------------------------- |
+| Dateien  | Baum, Monaco-Editor, Markdown-Vorschau, `plans/`                          |
+| Git      | Änderungen, Verlauf, Commit-/Push-/Merge-Chips                            |
+| Terminal | Eingebettetes PTY (Desktop und Web-Clients der Remote-Steuerung)          |
+| Browser  | Eingebetteter Browser + Element-Picker (**nur Electron**)                 |
 
-### Shell
+Dynamische Workspace-Tabs öffnen sich bei Bedarf neben den eingebauten Tabs: **MCP-App**-Tabs (wenn ein MCP-Tool eine interaktive Oberfläche öffnet) und **von Erweiterungen bereitgestellte Tabs** (zum Beispiel der **Pull-Requests**-Tab der integrierten GitHub-Erweiterung).
 
-Desktop (nur Electron) hat einen **Shell**-Tab mit einem eingebetteten PTY. Dieses Bedienfeld ist für dich. Der Agent verwendet weiterhin [`shell`](./agent/tools.mdx) und Genehmigung; er tippt nicht in dein PTY.
+### Terminal
+
+Desktop und Web-Clients der Remote-Steuerung bieten einen **Terminal**-Tab mit einem eingebetteten PTY. Dieses Bedienfeld ist für dich. Der Agent verwendet weiterhin [`shell`](./agent/tools.mdx) und Genehmigung; er tippt nicht in dein PTY.
 
 CLI hat kein eingebettetes PTY-Bedienfeld. Befehle laufen weiterhin über dasselbe `shell`-Tool auf dem gemeinsamen Daemon.
 
-Überschreibe die Desktop-PTY-Shell mit `SPIRIT_TERMINAL_SHELL`, falls du ein bestimmtes Binär benötigst.
+Überschreibe die PTY-Shell mit `SPIRIT_TERMINAL_SHELL`, falls du ein bestimmtes Binär benötigst.
 
 ### Git
 
@@ -78,26 +80,30 @@ Aktiviere Sprachserver in **Settings → Agents**. {{product.name|mdx}} erkennt 
 
 ### Tab
 
-Tab ist Monaco-Inline-Vervollständigung. Akzeptiere Geistertext mit einer Tab-Taste. Öffne **Settings → Tab**, aktiviere Code-Vervollständigung (`codeCompletionEnabled`) und weise ein sekundäres Sprachmodell in **Settings → Models** zu. Dieser Slot dient auch anderen sekundären Hintergrundaufgaben.
+Tab ist Monaco-Inline-Vervollständigung. Akzeptiere Geistertext mit einer Tab-Taste. Öffne **Settings → Tab**, aktiviere **Editor-Tab-Vervollständigung** (`codeCompletionEnabled`) und weise ein sekundäres Sprachmodell in **Settings → Models** zu. Dieser Slot dient auch anderen sekundären Hintergrundaufgaben.
 
 Wenn die Vervollständigung leer ist, überprüfen Sie, ob ein sekundäres Sprachmodell verbunden ist und die Einstellung aktiviert ist. Dies ist nicht die Agent-Konversation.
 
+## Geteilte Bereiche und Seitenchat
+
+Öffnen Sie mehrere Konversationsbereiche nebeneinander mit **Rechts teilen** (`⌘\` / `Ctrl+\`) oder **Unten teilen** (`⌘⇧\` / `Ctrl+Shift+\`) aus dem Menü des Konversationsbereichs, oder ziehen Sie einen Thread aus der Seitenleiste in eine geteilte Ablagezone.
+
+Wählen Sie **Seitenchat** im Bereichsmenü – oder zitieren Sie eine Nachricht mit **Zum Seitenchat hinzufügen** –, um einen temporären parallelen Folge-Thread zu öffnen, ohne die Hauptkonversation zu unterbrechen.
+
+## Erweiterte Link-Vorschauen
+
+Links in Antworten des Agenten zeigen Website-Favicons und Open-Graph-Hover-Karten (Titel, Beschreibung, Vorschaubild und Hostname). Vorschaubilder und Favicons werden mit `no-referrer` geladen, und Asset-URLs aus privaten Netzwerken sind standardmäßig eingeschränkt.
+
 ## Erweiterungen und Automatisierungen
 
-Die Seite „Erweiterungen“ in der Seitenleiste listet installierte Erweiterungen und importiert ZIP-Archive. Automatisierungen haben ihre eigene Ansicht – [nur Desktop](./customize/automations.mdx).
+Die Seite **Erweiterungen** in der Seitenleiste listet integrierte, persönliche und hinzugefügte Remote-Marketplaces auf und importiert ZIP-Archive – siehe [Erweiterungen](./customize/extensions.mdx). **Automatisierungen** hat eine eigene Ansicht in der Seitenleiste – [nur Desktop](./customize/automations.mdx).
 
-## Web-Host-Kopplung
+## Remote-Steuerung
 
-Desktop kann einen Web-Client auf dem lokalen Rechner bereitstellen.
+Desktop kann die Workbench-Oberfläche über HTTP bereitstellen, sodass sich ein Browser auf einem anderen Gerät mit demselben lokalen gemeinsamen Daemon verbinden kann (kein zweiter Agent).
 
-- Standard-Listenadresse: `127.0.0.1:7788`
-- Einstellungen → **Netzwerk** → Web-Fernsteuerung
-- Beim ersten Besuch wird ein **6-stelliger Kopplungscode** von dieser Einstellungsseite angefordert
-- Fünf fehlgeschlagene Versuche sperren die Kopplung, bis Sie den Web-Host neu starten.
-- Das Token wird im Browser als `spirit-web-host-token` gespeichert
+- Aktivieren Sie die Funktion unter **Einstellungen → Remote-Steuerung** (Standard: `127.0.0.1:7788`)
+- Klicken Sie auf **Koppeln**, um einen einmaligen QR-Code und Kopplungslink zu erzeugen, und genehmigen Sie das eingehende Gerät anschließend ausdrücklich auf dem Host
+- Gekoppelte Web-Clients unterstützen Threads, Genehmigungen, **Dateien**, **Terminal**, **Git** und **MCP Apps**; **Browser** bleibt Electron vorbehalten
 
-Der Agent läuft weiterhin im gemeinsamen Daemon. Der Web-Client empfängt einen authentifizierten Snapshot; es ist kein zweiter Agent.
-
-**Das Binden von `0.0.0.0` für den Fernzugriff im LAN ist kein offizieller Produktpfad.** Daemon und Web-Host bleiben standardmäßig auf Loopback. Eine LAN-IPv4-Listenadresse im Netzwerk ist für einen Rechner, den Sie kontrollieren, nicht für einen öffentlichen Server gedacht.
-
-Entwicklungs-Overrides: `SPIRIT_DESKTOP_WEB_HOST=1`, `SPIRIT_WEB_HOST`, `SPIRIT_WEB_PORT`.
+Siehe [Remote-Steuerung](./customize/remote-control.mdx) für Details zur Kopplung, zum Widerrufen von Geräten, zum Netzwerkbereich und zu den `spirit remote`-CLI-Befehlen.

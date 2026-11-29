@@ -1,19 +1,33 @@
 ---
 title: オートメーション
-description: 時間トリガーと、Integrations 接続後の GitHub イベント。
+description: スケジュール実行（毎時、毎日、毎週）および GitHub アクティビティなどの拡張機能提供イベントトリガー。
 ---
 
 <Callout type="info">デスクトップのみ。</Callout>
 
-オートメーションは、コンポーザーに座っていなくてもエージェントのジョブを実行します。
+オートメーションは、コンポーザーに座っていなくてもワークスペース内でエージェントのジョブを自動実行します。
 
 ## トリガー
 
-- **時間** — 毎時、毎日、または毎週
-- **GitHub** — 指定したリポジトリ（`owner` + `repo`）で `pull_request_created` または `issue_created`
+オートメーションは 2 種類のトリガーをサポートします:
 
-GitHub トリガーを使用するには、まず [Integrations](./integrations.mdx) を接続する必要があります。GitHub が接続されていない場合、トリガーメニューにはそれらのイベントは表示されません。
+- **時間スケジュール**（`time`）— ローカル時刻での `hourly`（毎時）、`daily`（時・分）、または `weekly`（曜日・時・分）。任意の cron 式はサポートされていません。スリープや時刻変更で逃した予定枠は復帰後にキャッチアップ実行されます。
+- **拡張機能提供イベントトリガー**（`extension:<source>/<extension>/<trigger>`）— `automationTriggers` を宣言する有効な拡張機能によって提供されます。たとえば、組み込みの **GitHub** 拡張機能（`extension:built-in/github/activity`）は、指定した `owner`/`repo` に対する `pull_request_created` および `issue_created` トリガーを提供します。
 
-データは `{spiritDataDir}/automations/` の下に保存されます。Desktop で Automations ビューを開くと、履歴と設定を確認できます。
+拡張機能トリガーを使用するには、まず対応する拡張機能をインストールして認証する必要があります（GitHub については [統合](./integrations.mdx) および [拡張機能](./extensions.mdx) を参照）。その拡張機能が無効、アンインストール済み、または未認証の場合、そのイベントはトリガーメニューに表示されず、ポーリングは既存のオートメーションを無効化せずにトリガーエラーを記録します。
 
-CLI ではこの UI を作成または実行できません。[Desktop](../desktop.mdx) を使用してください。
+## 設定とストレージ
+
+各オートメーションは `{spiritDataDir}/automations/{id}.json` に個別のバージョン付き（`version: 1`）JSON ファイルとして保存され、オートメーション定義と実行履歴の両方を格納します。
+
+永続化される定義フィールドには以下が含まれます:
+
+- **タスクとスコープ** — `title`、`overview`（実行時の指示）、`workspaceRoot`
+- **モデルと承認** — `modelRef`、任意の `reasoningEffort` または `effort`、`approvalLevel`（`default`、`auto-approval`、または `bypass-approval`）
+- **トリガーとステータス** — `trigger`（時間スケジュール、または拡張機能トリガーの `kind`、`config`、`label`、プロバイダーチェックポイント `state`）、`enabled`、`lastFiredAtUnixMs`、`triggerError`（最後のプロバイダーポーリングエラー）
+
+`runs` の各エントリには、`id`、`sessionPath`、`status`（`running`、`blocked`、`completed`、または `failed`）、タイムスタンプ、任意の `triggerEventId`（プロバイダーイベントの重複排除用）、および発生した `error` が記録されます。アプリ終了時に `running` のまま残っていた実行は、次回起動時に `failed` としてマークされます。
+
+## デスクトップと CLI の対象範囲
+
+[デスクトップ](../desktop.mdx) の **オートメーション** ビューは、作成・編集・有効化・実行履歴の確認を行う管理 UI を提供します。Desktop Workbench ホストはバックグラウンドスケジューラーを実行し（1 分間隔で時間スケジュールの確認と拡張機能トリガープロバイダーのポーリングを実施）、オートメーションセッションを起動します。CLI はオートメーション UI を提供せず、バックグラウンドスケジューラーも実行しません。

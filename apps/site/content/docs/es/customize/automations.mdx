@@ -1,19 +1,33 @@
 ---
 title: Automatizaciones
-description: Disparadores de tiempo más eventos de GitHub después de conectar Integraciones.
+description: Trabajos programados (cada hora, diariamente, semanalmente) y disparadores de eventos proporcionados por extensiones, como la actividad de GitHub.
 ---
 
 <Callout type="info">Solo Desktop.</Callout>
 
-Las automatizaciones ejecutan un trabajo de agente sin que estés sentado en el compositor.
+Las automatizaciones ejecutan un trabajo de agente automáticamente en un espacio de trabajo sin que estés sentado en el compositor.
 
 ## Disparadores
 
-- **Tiempo** — cada hora, diariamente o semanalmente
-- **GitHub** — `pull_request_created` o `issue_created` en un repositorio que nombre ("owner" + "repo")
+Las automatizaciones admiten dos categorías de disparadores:
 
-Los disparadores de GitHub necesitan [Integraciones](./integrations.mdx) conectadas primero. Si GitHub no está conectado, el menú de disparadores no ofrecerá esos eventos.
+- **Programaciones de tiempo** (`time`) — `hourly`, `daily` (hora y minuto) o `weekly` (día de la semana, hora y minuto) en hora local. No se admiten expresiones cron arbitrarias. Los intervalos vencidos que se omitieron se recuperan después de suspensiones o saltos de reloj.
+- **Disparadores de eventos proporcionados por extensiones** (`extension:<source>/<extension>/<trigger>`) — aportados por extensiones habilitadas que declaran `automationTriggers`. Por ejemplo, la extensión integrada de **GitHub** (`extension:built-in/github/activity`) ofrece los disparadores `pull_request_created` e `issue_created` para un `owner`/`repo` elegido.
 
-Los datos viven bajo `{spiritDataDir}/automations/`. Abre la vista de Automatizaciones en Desktop para ver el historial y la configuración.
+Para usar un disparador de extensión, instala y autoriza primero la extensión correspondiente (para GitHub, consulta [Integraciones](./integrations.mdx) y [Extensiones](./extensions.mdx)). Si esa extensión está desactivada, desinstalada o no autorizada, sus eventos no aparecen en el menú de disparadores y el sondeo registra un error de disparador en las automatizaciones existentes sin desactivarlas.
 
-La CLI no puede crear ni ejecutar esta interfaz. Usa [Desktop](../desktop.mdx).
+## Configuración y almacenamiento
+
+Cada automatización se guarda en su propio archivo JSON versionado (`version: 1`) en `{spiritDataDir}/automations/{id}.json`, donde se almacenan tanto la definición de la automatización como su historial de ejecuciones.
+
+Los campos de definición persistidos incluyen:
+
+- **Tarea y alcance** — `title`, `overview` (instrucciones para la ejecución) y `workspaceRoot`
+- **Modelo y aprobaciones** — `modelRef`, opcionalmente `reasoningEffort` o `effort`, y `approvalLevel` (`default`, `auto-approval` o `bypass-approval`)
+- **Disparador y estado** — `trigger` (programación de tiempo o disparador de extensión con `kind`, `config`, `label` y punto de control del proveedor `state`), `enabled`, `lastFiredAtUnixMs` y `triggerError` (último error de sondeo del proveedor)
+
+Cada entrada en `runs` registra `id`, `sessionPath`, `status` (`running`, `blocked`, `completed` o `failed`), marcas de tiempo, opcionalmente `triggerEventId` (para deduplicar eventos del proveedor) y cualquier `error`. Las ejecuciones que siguen marcadas como `running` cuando la aplicación se cierra se marcan como `failed` en el siguiente inicio.
+
+## Alcance de Desktop y CLI
+
+La vista **Automatizaciones** en [Desktop](../desktop.mdx) proporciona la interfaz de gestión para crear, editar, habilitar e inspeccionar el historial de ejecuciones. El Workbench Host de Desktop ejecuta el programador en segundo plano — comprobando programaciones de tiempo y sondeando proveedores de disparadores de extensiones cada 1 minuto — e inicia las sesiones de automatización. La CLI no ofrece una interfaz de Automatizaciones ni ejecuta el programador en segundo plano.

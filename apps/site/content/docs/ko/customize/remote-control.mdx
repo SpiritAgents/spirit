@@ -1,0 +1,67 @@
+---
+title: 원격 제어
+description: 명시적인 페어링 승인을 거쳐 다른 기기의 브라우저에서 실행 중인 {{product.name}} Workbench Host에 접속합니다.
+---
+
+원격 제어를 사용하면 휴대폰, 태블릿 또는 다른 컴퓨터의 브라우저에서 HTTP를 통해 실행 중인 {{product.name|mdx}} Workbench Host에 연결할 수 있습니다. [Desktop](../desktop.mdx) 및 [CLI](../cli.mdx)와 동일한 로컬 공유 데몬을 기반으로 동작하며, 웹 클라이언트는 별도의 에이전트를 실행하지 않고 인증된 스냅샷을 수신합니다.
+
+## 활성화 및 구성
+
+Desktop에서 **설정 → 원격 제어**를 열어 **원격 제어**를 활성화하거나 CLI에서 `spirit remote enable`을 실행하세요.
+
+- **기본 수신 주소:** `127.0.0.1`
+- **기본 수신 포트:** `7788`
+
+**설정 → 원격 제어**에서 **수신 주소**와 **수신 포트**를 변경하거나 `spirit remote config --host <host> --port <port>`로 설정할 수 있습니다.
+
+개발용 재정의 변수: `SPIRIT_DESKTOP_WEB_HOST=1`, `SPIRIT_WEB_HOST`, `SPIRIT_WEB_PORT`.
+
+**`0.0.0.0`에 바인딩하거나 호스트를 공용 인터넷에 노출하는 것은 공개 제품 경로가 아닙니다.** 데몬과 Workbench Host는 기본적으로 루프백에 유지됩니다. 직접 제어하는 신뢰할 수 있는 네트워크의 LAN IPv4 주소에만 바인딩하세요. [보안](../security.mdx)을 참조하세요.
+
+## 기기 페어링
+
+페어링하려면 원격 제어가 활성화되어 있고 Workbench Host가 실행 중이어야 합니다. CLI에서 `spirit remote enable` 또는 `spirit remote pair`를 실행하면, Desktop이 이미 Workbench Host를 실행하고 있지 않은 경우 {{product.name|mdx}}이 독립 실행형 Workbench Host를 자동으로 시작합니다.
+
+1. 페어링 시작:
+   - **Desktop:** **설정 → 원격 제어**를 열고 **페어링**을 클릭합니다.
+   - **CLI:** `spirit remote pair [--name <name>] [--origin <origin>]`(또는 TUI에서 `/remote pair [name]`)을 실행합니다.
+2. 호스트가 일회용 페어링 URL과 QR 코드(Desktop에서는 SVG QR 코드, CLI에서는 터미널 QR 코드)를 생성합니다.
+3. 원격 브라우저에서 링크를 열거나 QR 코드를 스캔합니다. 브라우저는 토큰을 `localStorage`의 `spirit-web-host-token` 키에 저장하고, URL 표시줄에서 토큰을 제거한 뒤 액세스 요청을 보냅니다.
+4. 호스트에서 요청을 확인합니다. 확인 프롬프트에 클라이언트 메타데이터(사용자 에이전트 및 IP)가 표시됩니다.
+   - **허용**(Desktop) / `y`(CLI): 기기 토큰의 SHA-256 해시를 호스트에 저장하고 페어링을 완료합니다.
+   - **거절**(Desktop) / `n`(CLI): 요청을 폐기하고 새 페어링 URL 및 QR 코드로 교체합니다.
+   - 페어링 대화 상자를 닫으면 대기 중인 페어링이 취소됩니다.
+
+원격 제어를 비활성화하거나 수신 호스트 또는 포트를 변경하면 대기 중인 페어링이 모두 지워집니다.
+
+## 페어링된 기기 관리
+
+**설정 → 원격 제어**에는 페어링된 기기 목록과 마지막 사용 시간, 그리고 **접근 권한 해지** 버튼이 표시됩니다. 호스트는 각 기기의 온라인 / 오프라인 상태, 생성 시간, 마지막 연결 시간, 마지막으로 확인된 IP / 사용자 에이전트도 추적합니다.
+
+- **이름 변경:** `spirit remote rename <device_id> <name>`(또는 TUI에서 `/remote rename <device_id> <name>`).
+- **권한 해지:** Desktop에서 **접근 권한 해지**를 클릭하거나 `spirit remote revoke <device_id>`를 실행합니다. 기기 권한을 해지하면 활성 연결이 즉시 닫히고 토큰이 무효화됩니다.
+
+## CLI 명령
+
+```bash
+spirit remote enable [--host <host>] [--port <port>]
+spirit remote disable
+spirit remote status
+spirit remote config [--host <host>] [--port <port>]
+spirit remote pair [--name <name>] [--origin <origin>]
+spirit remote list
+spirit remote rename <device_id> <name>
+spirit remote revoke <device_id>
+```
+
+TUI 내부의 `/remote`도 동일한 하위 명령(`enable`, `disable`, `status`, `config`, `pair`, `list`, `rename`, `revoke`)을 지원합니다.
+
+## 웹 클라이언트 기능
+
+페어링된 브라우저 클라이언트는 다음을 지원합니다.
+
+- 스레드, 스트리밍 출력 및 도구 승인
+- **파일**, **터미널** 및 **Git** 작업 공간 패널
+- Workbench Host와 함께 자동으로 시작되는 전용 교차 출처 MCP App 샌드박스 HTTP 서버를 통해 제공되는 **MCP Apps**([MCP](./mcp.mdx) 참조)
+
+내장 **브라우저** 탭은 **Electron 전용**으로 유지되며 웹 클라이언트에는 표시되지 않습니다.

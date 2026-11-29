@@ -3,35 +3,50 @@ title: 工具
 description: Agent 可以调用的工具。有的只在模型、槽位或模式符合时才出现。
 ---
 
-这些工具作用在你打开的工作区上。Ask 模式可以读和搜，不能创建、编辑、删除、打补丁、跑 `shell` 或生图 / 生视频。
+这些工具作用在你打开的工作区上。Ask 模式可以读和搜，不包含 `shell`、`create_file`、`edit_file`、`delete_file`、`apply_patch`、`generate_image`、`generate_video` 和 `create_plan`。
 
-| 工具              | 作用                                                                                                                            |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `read_file`       | 读文件，或读取图片与视频                                                                                                        |
-| `create_file`     | 创建文件                                                                                                                        |
-| `edit_file`       | 编辑已有文件                                                                                                                    |
-| `delete_file`     | 删除文件                                                                                                                        |
-| `apply_patch`     | 在模型与传输符合条件时（例如 OpenAI 提供商的 GPT 模型）暴露此工具，并替代该路径上的 `create_file` / `edit_file` / `delete_file` |
-| `glob`            | 按 glob 找路径（尊重 `.gitignore`）                                                                                             |
-| `grep`            | 搜文件内容（尊重 `.gitignore`）                                                                                                 |
-| `ls`              | 列出一个目录，不递归。路径必须是绝对路径                                                                                        |
-| `shell`           | 跑命令。带上 `reason` 和 `command`。Ask 模式不能调用                                                                            |
-| `web_fetch`       | 抓取 `http` 或 `https` URL，返回 Markdown。宿主工具，不是提供商搜索                                                             |
-| `generate_image`  | 在 **设置 → 模型** 指定了生图模型后才暴露。生成一张图。Ask 模式不能调用                                                         |
-| `generate_video`  | 在 **设置 → 模型** 指定了生视频模型后才暴露。生成一小段视频。Ask 模式不能调用                                                   |
-| `get_diagnostics` | 语言服务器就绪时才暴露。传入路径，返回错误和警告。Ask 模式也能用                                                                |
-| `ask_questions`   | 结构化问卷，挂起直到你答完。见[提问](./ask-questions.mdx)                                                                       |
-| `subagent`        | 把限定任务交给子会话。见[子智能体](./subagents.mdx)                                                                             |
-| `create_plan`     | 仅 Plan 模式。写成 `plans/{name}.md`。见[模式](./modes.mdx)                                                                     |
-| `todo_list`       | 列出当前会话的待办                                                                                                              |
-| `todo_write`      | 替换当前会话的整份待办列表                                                                                                      |
-| `finish_task`     | 仅 [Loop](./loop.mdx) 打开时暴露。标记当前任务已完成                                                                            |
-| `dream_list`      | Desktop 上 [梦境](../customize/dreams.mdx) 可用时，列出当前工作区与分支下未过期的摘要                                           |
-| `dream_read`      | 按 id 读一条完整梦境。写入工具给后台收集器，不进对话                                                                            |
+| 工具              | 作用                                                                                                                                      |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `read_file`       | 读取文件内容（默认约 200 行分块）、受支持的图片或生成的媒体引用                                                                           |
+| `create_file`     | 在工作区或 {{product.name|mdx}} 管理的规则/计划/技能路径下创建新文件。Ask 模式不能调用                                                    |
+| `edit_file`       | 通过替换一段精确片段（`old_text` → `new_text`）编辑已有文件。Ask 模式不能调用                                                             |
+| `delete_file`     | 删除已有文件。Ask 模式不能调用                                                                                                            |
+| `apply_patch`     | 在模型与传输符合条件时（例如 OpenAI 提供商的 GPT 模型）暴露此工具，并替代该路径上的 `create_file` / `edit_file` / `delete_file`。Ask 模式不能调用 |
+| `glob`            | 按 glob 查找工作区路径（尊重 `.gitignore`）                                                                                               |
+| `grep`            | 使用 ripgrep 搜索工作区文件内容（除非设置 `include_ignored`，否则尊重 `.gitignore`）                                                      |
+| `ls`              | 列出一个目录，不递归。路径必须是绝对路径                                                                                                  |
+| `shell`           | 跑命令，带上 `reason` 和 `command`（启用后台任务时支持可选 `background` 选项）。Ask 模式不能调用                                          |
+| `web_fetch`       | 抓取 `http` 或 `https` URL，返回可读 Markdown 或受支持的图片。宿主工具，不是提供商搜索                                                    |
+| `delay`           | 启用后台任务时暴露。等待指定时长（`seconds`）或直到某个后台任务（`task_id`）完成                                                          |
+| `stop_task`       | 启用后台任务时暴露。停止正在运行的后台任务（`task_id`）                                                                                   |
+| `generate_image`  | 在 **设置 → 模型** 指定了生图模型后才暴露。生成 1–10 张图片或编辑参考图片。Ask 模式不能调用                                               |
+| `generate_video`  | 在 **设置 → 模型** 指定了生视频模型后才暴露。生成一小段视频。Ask 模式不能调用                                                             |
+| `get_diagnostics` | 启用 LSP 且语言服务器就绪时才暴露。传入 `paths`，返回错误和警告。Ask 模式也能用                                                           |
+| `ask_questions`   | 结构化问卷，挂起直到你答完。见[提问](./ask-questions.mdx)                                                                                 |
+| `subagent`        | 把任务委派给子智能体或恢复已有会话。见[子智能体](./subagents.mdx)                                                                         |
+| `create_plan`     | 仅 Plan 模式。写成 `plans/{name}.md`。Ask 模式不能调用。见[模式](./modes.mdx)                                                             |
+| `todo_list`       | 列出当前线程的待办                                                                                                                        |
+| `todo_write`      | 替换当前会话的整份待办列表                                                                                                                |
+| `finish_task`     | 仅 [Loop](./loop.mdx) 打开时暴露。标记当前任务已完成                                                                                      |
+| `dream_list`      | Desktop 上 [梦境](../customize/dreams.mdx) 可用时，列出当前工作区与 Git 分支下未过期的摘要                                                |
+| `dream_read`      | 按 id 读一条完整梦境。写入工具（`dream_record`、`dream_update`、`dream_delete`）属于后台收集器，不进对话                                  |
 
 默认审批下，编辑和删除会等你[批准](./approvals.mdx)。`shell` 同样先给你看再执行。
 
 已配置的 [MCP](../customize/mcp.mdx) 服务器和扩展会把更多工具并进同一份列表。
+
+## 工具输出截断与归档
+
+当工具输出超出上下文注入大小预算时，{{product.name|mdx}} 会截断写入模型历史的结果——保留头部与尾部摘录——并将完整输出归档到数据目录的 `tool-output-archives/` 下。截断后的消息包含归档文件路径，Agent 可按需使用 `read_file` 查看省略的细节。
+
+## MCP Apps
+
+[MCP](../customize/mcp.mdx) 工具可以声明 `ui://` 资源（`_meta.ui.resourceUri`），在工具卡片内渲染交互式沙箱应用。在 Desktop 上，MCP App 支持在对话内行内运行、以画中画（PiP）悬浮、展开至全屏，或作为工作区标签页打开。
+
+## 上下文提醒与激活的技能
+
+- **嵌套 `AGENTS.md` 提醒** — 当文件或工作区工具访问包含 `AGENTS.md` 文件的子目录路径（或先前已读取的文件发生变化）时，运行时会在工具结果末尾附加由近及远的提醒，提示 Agent 通过 `read_file` 读取这些更贴近当前目录的指令。见[规则](../customize/rules.mdx)。
+- **显式激活的技能** — 当你为当前回合激活某个[技能](../customize/skills.mdx)时，{{product.name|mdx}} 会将其完整说明放在该条用户消息的 `<active_skill>` 区块中，而不是把所有技能预加载进系统提示词。
 
 ## 提供商工具 [#provider-tools]
 
@@ -39,4 +54,6 @@ description: Agent 可以调用的工具。有的只在模型、槽位或模式�
 
 按声明不同，一次调用要么由上游在请求内执行，要么由 {{product.name|mdx}} 按声明发 HTTP 执行并回填为工具结果。两种形态的渲染都和 MCP 工具调用一致，运行时也不会擅自改动声明的参数。
 
-**设置 → 智能体**里的**提供商工具**开关（`agents.providerTools.enabled`，默认开启）统一控制所有这些工具。每家声明了哪些工具见[提供商](../providers.mdx)。
+**设置 → 智能体**里的**提供商工具**开关（`agents.providerTools.enabled`，默认开启）统一控制所有提供商原生工具。每家声明了哪些工具见[提供商](../providers.mdx)。
+
+独立搜索连接器（例如通过 [MCP](../customize/mcp.mdx) 或内置[扩展](../customize/extensions.mdx)接入的 Exa）与提供商原生工具相互独立：它们作为 MCP 工具运行，不依赖当前活动的模型提供商，也不受提供商工具开关控制。

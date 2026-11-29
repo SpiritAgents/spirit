@@ -27,7 +27,18 @@ Wenn `preToolUse` `ask` zurückgibt, werden Sie auch bei [Auto-Genehmigung oder 
 
 Beim gleichen Ereignis werden Benutzereinträge und Arbeitsbereichseinträge in dieser Reihenfolge verkettet. Sie überschreiben sich nicht gegenseitig.
 
-Verwalten Sie sie unter **Einstellungen → Hooks**. Validieren Sie sie über die CLI mit `spirit hook list` und `spirit hook validate`. Die integrierte Skill `create-hook` erstellt einen Hook-Entwurf. In einer [Erweiterung](../develop/extensions.mdx) gebündelte Hooks laufen nur, wenn die Erweiterung aktiviert ist. Sie erscheinen nicht in dieser Einstellliste.
+Von Erweiterungen beigesteuerte Hooks werden zur Laufzeit direkt aus den Manifesten aktivierter [Erweiterungen](../develop/extensions.mdx) geladen, statt in die Benutzer- oder Workspace-`hooks.json` gemergt zu werden. Sie laufen beim selben Ereignis nach Benutzer- und Workspace-Hooks, erscheinen nicht unter **Einstellungen → Hooks** und unterliegen nicht dem Vertrauen für Workspace-Funktionen.
+
+Verwalten Sie Benutzer- und Workspace-Hooks unter **Einstellungen → Hooks**. Validieren Sie sie über die CLI mit `spirit hook list` und `spirit hook validate`. Der integrierte Skill `create-hook` erstellt einen Hook-Entwurf.
+
+## Vertrauen für Workspace-Funktionen
+
+Workspace-Hooks (`{workspace}/{{product.workspaceDataFolderName}}/hooks.json`) kommen mit dem Repository, daher erfordert {{product.name|mdx}} vor der Ausführung Ihre Freigabe. Benutzer-Hooks gelten implizit als vertrauenswürdig.
+
+- Freigaben werden gegen einen SHA-256-Inhalts-Hash geprüft, der `hooks.json` und die referenzierten Skriptdateien abdeckt.
+- **Einmal erlauben** und **Verweigern** werden für genau diesen Inhalts-Hash für die aktuelle Sitzung gespeichert.
+- **Immer vertrauen** speichert eine dauerhafte Freigabe in `{spiritDataDir}/workspace-capability-trust.json` (demselben Speicher, den auch [Tasks](./tasks.mdx) nutzen, wobei Hooks und Tasks unabhängig verfolgt werden).
+- Das Bearbeiten von `hooks.json` oder einem referenzierten Skript ändert den Hash und fragt erneut nach (auch wenn sich eine Datei ändert, während der Vertrauensdialog geöffnet ist). Nicht-interaktive Hosts ohne Vertrauensdialog lehnen Workspace-Hooks standardmäßig ab.
 
 ## Dateifelder
 
@@ -40,12 +51,49 @@ Das Root-Objekt muss `version` und `hooks` enthalten. `version` akzeptiert derze
 
 ### Jeder Hook
 
-| Feld         | Beschreibung                                                                                                                                                                |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `command`    | Erforderlich. Skriptpfad. Ein relativer Pfad wird relativ zum Konfigurationsverzeichnis aufgelöst und muss innerhalb desselben bleiben                                      |
-| `timeout`    | Optional. Timeout in Sekunden. Muss eine positive Zahl sein. Standardwert ist `30`                                                                                          |
-| `failClosed` | Optional. Ob blockiert werden soll, wenn das Skript abstürzt, eine Zeitüberschreitung auftritt oder ungültiges JSON auf stdout schreibt. Standardmäßig wird nicht blockiert |
-| `matcher`    | Optional. Nicht-leerer regulärer Ausdruck. Entspricht dem Toolnamen bei `preToolUse` / `postToolUse` oder dem Subagent-Typ bei `subagentStart` / `subagentEnd`              |
+| Feld         | Beschreibung                                                                                                                                                                                                                                                   |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `command`    | Erforderlich. Skriptpfad. Ein relativer Pfad wird relativ zum Konfigurationsverzeichnis aufgelöst und muss innerhalb desselben bleiben (auch nach Symlink-Auflösung)                                                                                           |
+| `timeout`    | Optional. Timeout in Sekunden. Muss eine positive Zahl sein. Standardwert ist `30`                                                                                                                                                                             |
+| `failClosed` | Optional. Bei `true` wird die Aktion verweigert bei ungültigen Befehlspfaden, fehlenden oder unzugänglichen/nicht ausführbaren Skripten, Ausführungsfehlern, Zeitüberschreitungen, Exit-Codes ungleich null (außer `2`) oder ungültigem stdout-JSON. Standardmäßig `false` |
+| `matcher`    | Optional. Nicht-leerer regulärer Ausdruck für `toolName` bei `preToolUse` / `postToolUse` oder `subagentType` bei `subagentStart` / `subagentEnd`. Ist ein Matcher zur Laufzeit kein gültiger regulärer Ausdruck, wird eine Warnung protokolliert und dieser Hook-Eintrag übersprungen |
+
+## Eingabe- und Ausgabevertrag
+
+Jeder Hook läuft mit seinem Konfigurationsverzeichnis als Arbeitsverzeichnis und erhält ein JSON-Payload über `stdin`.
+
+### Eingabe-JSON
+
+Jedes Ereignis enthält diese gemeinsamen Felder: `hookEventName`, `sessionId`, `conversationPath`, `workspaceRoot`, `model` und `timestamp` (ISO 8601).
+
+Ereignisspezifische Felder:
+
+| Ereignis        | Zusätzliche Felder                                                                                                     |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `sessionStart`  | `source` (`"startup" \| "resume" \| "open"`)                                                                           |
+| `sessionEnd`    | `reason` (`"abort" \| "close" \| "switch"`)                                                                            |
+| `submitPrompt`  | `prompt`, `messageId`                                                                                                  |
+| `preToolUse`    | `toolName`, `toolCallId`, `toolInput`                                                                                  |
+| `postToolUse`   | `toolName`, `toolCallId`, `toolInput`, `toolOutput`, `durationMs`, `failed`                                            |
+| `subagentStart` | `subagentSessionId`, `subagentType`, `task`                                                                            |
+| `subagentEnd`   | `subagentSessionId`, `subagentType`, `status` (`"completed" \| "error" \| "aborted"`), `task`, `summary`, `modifiedFiles` |
+
+### Ausgabe-JSON und Exit-Codes
+
+- **Exit `0`** – erfolgreich; enthält `stdout` ein JSON-Objekt, werden dessen Felder angewendet.
+- **Exit `2`** – verweigert die Aktion (`permission: "deny"`), gemergt mit allen nach `stdout` geschriebenen JSON-Feldern.
+- **Jeder andere Exit-Code, Absturz, Timeout oder ungültiges nicht-leeres JSON** – wird als Fehler protokolliert; blockiert nur bei `failClosed: true`.
+
+Unterstützte Felder im optionalen `stdout`-JSON-Objekt:
+
+| Feld                | Zweck                                                                                                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `permission`        | `"allow"`, `"deny"` oder `"ask"` bei Vorab-Ereignissen (`submitPrompt`, `preToolUse`, `subagentStart`); die strengste Entscheidung gewinnt (`deny` > `ask` > `allow`), und `deny` stoppt nachfolgende Hooks |
+| `userMessage`       | Dem Benutzer angezeigte Nachricht                                                                                                                                         |
+| `agentMessage`      | An den Agenten zurückgegebene Nachricht                                                                                                                                   |
+| `updatedInput`      | Ersatz-Eingabeobjekt für das Tool                                                                                                                                         |
+| `additionalContext` | Zusätzlicher Kontext, der an das Hook-Ausführungsergebnis angehängt wird                                                                                                  |
+| `followupMessage`   | Text für eine Folgenachricht                                                                                                                                              |
 
 ## Beispiel
 

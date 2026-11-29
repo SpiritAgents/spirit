@@ -1,21 +1,32 @@
 ---
 title: ACP
-description: ACPクライアント向けに実装されています。ダウンロードページにはまだチャンネルが記載されていません。
+description: ACP クライアント向けに spirit-acp として実装されています。ダウンロードページにはまだチャンネルが記載されていません。
 ---
 
-ACP（エージェント・クライアント・プロトコル）は `spirit-acp`（`@spiritagent/acp-server`）として実装されています。これは stdio の ndJSON を使用し、Desktop や CLI と同じデータディレクトリとキーリングを共有し、`--setup` を実行してプロバイダーに接続できます。
+ACP（エージェント・クライアント・プロトコル）は `spirit-acp`（`@spiritagent/acp-server`）として実装されています。これは stdio の ndJSON を使用し、Desktop や CLI と同じデータディレクトリとキーリングを共有し、対話型のターミナル認証向けに `--setup` をサポートします。
 
 **公開ダウンロードページにはまだ ACP が記載されていません。** {{product.name|mdx}} は、ACP レジストリに掲載する準備を進めています。
 
-## 掲載前の一時的なセットアップ
+## セットアップとクライアント設定
 
-掲載されるまで、`npx` でインストールしてセットアップを完了します：
+対話型のプロバイダーセットアップを1回実行します（共有設定と OS キーリングに書き込みます）:
 
 ```bash
 npx @spiritagent/acp-server --setup
 ```
 
-または、ACPクライアント（例：Zed）を stdio エントリに指定します：
+`@spiritagent/acp-server` がグローバルにインストールされている場合は、`spirit-acp --setup` を直接実行し、ACP クライアント（例: Zed）から `spirit-acp` 実行ファイルを指定できます:
+
+```json
+"agent_servers": {
+  "{{product.name}}": {
+    "command": "spirit-acp",
+    "args": []
+  }
+}
+```
+
+ローカルのモノレポ開発では、代わりにビルド済みの stdio エントリをクライアントに指定します:
 
 ```json
 "agent_servers": {
@@ -27,6 +38,13 @@ npx @spiritagent/acp-server --setup
 ```
 
 **ターミナルで実行** で認証し、`--setup` を完了してから、`authenticate` と `session/new` を実行します。
+
+## 機能
+
+- **セッションライフサイクル:** `session/new`、`session/load`、`session/prompt`（画像入力を含む）、`session/cancel`、`session/close`、`session/delete`、`session/set_mode`、さらに `authenticate` と `logout`
+- **権限とスキル:** ツール承認は ACP の `request_permission` を通じてブリッジされ、有効なワークスペース / ユーザー Skill は `available_commands_update` 経由でスラッシュコマンドとして公開されます
+
+## 環境
 
 | 変数                   | 役割                                                                                       |
 | ---------------------- | ------------------------------------------------------------------------------------------ |

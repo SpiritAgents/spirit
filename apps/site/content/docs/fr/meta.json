@@ -24,6 +24,7 @@
     "customize/tasks",
     "customize/integrations",
     "customize/extensions",
+    "customize/remote-control",
     "---Hôtes---",
     "desktop",
     "cli",

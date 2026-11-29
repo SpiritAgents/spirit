@@ -41,10 +41,10 @@ Unix에서 스크립트는 `$SPIRIT_HOME/bin/spirit` → `$SPIRIT_HOME/cli/curre
 ## 버전 또는 미러 고정
 
 | 변수                   | 기본값                                   | 역할                         |
-| ---------------------- | ---------------------------------------- | ---------------------------- | ---------- |
+| ---------------------- | ---------------------------------------- | ---------------------------- |
 | `SPIRIT_HOME`          | `~/.spirit` 또는 `%LOCALAPPDATA%\Spirit` | CLI 바이너리 설치 루트       |
 | `SPIRIT_VERSION`       | `latest`                                 | 다운로드 URL의 버전 세그먼트 |
-| `SPIRIT_DOWNLOAD_HOST` | `{{product.downloadOrigin|host}}`                      | CDN 호스트 |
+| `SPIRIT_DOWNLOAD_HOST` | `{{product.downloadOrigin|host}}`        | CDN 호스트                   |
 
 ```bash
 SPIRIT_VERSION=0.1.0 curl -fsSL {{product.websiteOrigin}}/install | bash
@@ -59,4 +59,4 @@ cd /path/to/your/project
 spirit
 ```
 
-그러면 TUI가 열립니다. `/model add`로 공급자를 추가하거나 셸에서 `spirit model add`로 추가할 수 있습니다. [퀵스타트](../quickstart.mdx)를 참조하세요.
+그러면 TUI가 열립니다. `/model add`로 대화형 연결 마법사를 열거나 셸에서 `spirit model add <name> --provider <id> --key <key>`로 비대화형으로 모델을 추가할 수 있습니다. [퀵스타트](../quickstart.mdx)를 참조하세요.

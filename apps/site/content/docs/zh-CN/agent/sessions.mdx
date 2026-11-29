@@ -3,20 +3,26 @@ title: 会话
 description: 线程历史、rewind、fork 与 git worktree。
 ---
 
-每一段对话是一个会话。会话存在 {{product.name|mdx}} 数据目录的 `chats/` 下，侧栏按工作区分组。
+每一段对话是一个会话。会话以带版本号的聊天文件（`chats/`，schema v2）形式存储在 {{product.name|mdx}} 数据目录下，配套持久化转录（`transcripts/`，包含 `transcript.json` 和可选的 `subagents/*.json`），并在侧栏按工作区分组。
+
+## 运行时会话租约
+
+基于 SQLite 的运行时会话租约可防止两个活跃宿主同时写入同一会话。如果先前的宿主在持有租约时异常退出，下一个宿主会核查原持有进程是否仍在运行并原子性地回收陈旧租约；如果原持有进程仍在运行，打开该会话时会提示你改连回该宿主。
 
 ## Rewind
 
 把某条用户消息 rewind 回去，会话会回到那一点；你可以按需修改提示词再发送。当上一轮走偏、你宁愿重试而不是叠加一句纠正时，就使用它。
 
+Rewind 会同时恢复对话历史，并在安全的前提下按逆序还原 Agent 记录的工作区文件改动（`create_file`、`edit_file`、`delete_file`）。在修改磁盘文件前，rewind 会对比文件当前内容与记录快照：如果你在 Agent 编辑之后改动了文件，导致无法干净地反向还原（例如修改了新建文件、重新创建了已删除文件，或编辑片段不再唯一匹配），rewind 会跳过该文件并报告警告，而不会覆盖你的改动。
+
 ## Fork
 
-从某条助手消息 fork，即可让对话分出一条分支。Desktop 也可以 fork 到侧边会话，这样原线程保持不动。
+从某条助手消息 fork，即可把对话分出一条新会话。在 Desktop（以及 Web 客户端）上，你还可以把某条助手消息 fork 到 **侧边对话** 分栏中，在原对话旁打开分支线程，原线程保持不动。
 
 ## Worktree
 
-输入框的**工作地点**可以是 `local`（你打开的工作区）或 `worktree`（隔离的 git worktree）。子智能体也可以设 `worktree: true` 做同样的隔离。
+输入框的**工作地点**可以是 `local`（你打开的工作区）或 `worktree`（关联的 Git worktree）。子智能体也可以设 `worktree: true` 做同样的隔离。
 
-Worktree 路径形如 `{repoRoot}.worktrees/spirit-*`。已经在 worktree 里跑的子智能体不能再从那里开一层 worktree。
+关联的 worktree 位于 `{repoRoot}.worktrees/spirit-*`，运行在自动生成的 `spirit/...` 分支上（输入框 worktree 为 `spirit/<slug>`，子智能体为 `spirit/subagent-<id>`）。
 
 Worktree 用于那些否则会互相冲突的并行编辑。它不是会话的备份——对话历史由 rewind 和 fork 负责。

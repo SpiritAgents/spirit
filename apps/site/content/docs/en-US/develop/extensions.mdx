@@ -127,8 +127,9 @@ The `manifest` object is the extension's runtime declaration: which hosts it sup
 | `tool-definitions`    | Required with `tool-execution` to expose `contributes.tools` to the model |
 | `tool-execution`      | Required with `tool-definitions` to run those tools                       |
 | `system-prompt`       | Required with `main` to contribute a system prompt fragment               |
-| `desktop-ui`          | Must be paired with `contributes.desktop`                                 |
-| `cli-ui`              | Must be paired with `contributes.cli`                                     |
+| `desktop-ui`                   | Must be paired with `contributes.desktop`                                        |
+| `desktop-composer-attachments` | Allows Desktop workspace tabs to attach snippets or diffs to the active composer |
+| `cli-ui`                       | Must be paired with `contributes.cli`                                            |
 | `mcp`                 | Must be paired with `contributes.mcp`; loads package-root `mcp.json`      |
 | `hooks`               | Must be paired with `contributes.hooks`; loads package-root `hooks.json`  |
 | `skills`              | Must be paired with `contributes.skills`; loads `skills/<name>/SKILL.md`  |
@@ -174,19 +175,30 @@ The model does not see `name` as-is. The host builds an invocation name such as 
 
 Requires `desktop-ui`.
 
-| Field            | Description                                                                                                                                                                    |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `css[].path`     | Required. CSS file relative to the package root                                                                                                                                |
-| `css[].media`    | Optional. CSS media query                                                                                                                                                      |
-| `settingsPage`   | Optional. `true`, `{}`, or `{ title }` — adds a Desktop settings entry                                                                                                         |
-| `views[].id`     | Required. Kebab-case id, unique within the extension                                                                                                                           |
-| `views[].path`   | Required. Precompiled single-file ESM (`.js` / `.mjs`) relative to the package root. The host does not compile TSX. Relative imports 404 — the protocol only serves this file. |
-| `views[].title`  | Optional. Dialog title                                                                                                                                                         |
-| `views[].width`  | Optional. Dialog width                                                                                                                                                         |
-| `views[].height` | Optional. Max dialog height. Omit to hug the view. The iframe scrolls if the view is taller.                                                                                   |
-| `views[].chrome` | Optional. Dialog chrome: `default` (title + close), `close-only` (hide title, keep close), or `none` (hide both). Omit for `default`.                                          |
+| Field                    | Description                                                                                                                                      |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `css[].path`             | Required. CSS file relative to the package root                                                                                                  |
+| `css[].media`            | Optional. CSS media query                                                                                                                        |
+| `settingsPage`           | Optional. `true`, `{}`, or `{ title }` — adds a Desktop settings entry                                                                           |
+| `views[].id`             | Required. Kebab-case id, unique within the extension                                                                                             |
+| `views[].path`           | Required. HTML page (`.html`) relative to the package root                                                                                       |
+| `views[].title`          | Optional. Dialog title                                                                                                                           |
+| `views[].width`          | Optional. Dialog width                                                                                                                           |
+| `views[].height`         | Optional. Max dialog height. Omit to hug the view. The iframe scrolls if the view is taller.                                                     |
+| `views[].chrome`         | Optional. Dialog chrome: `default` (title + close), `close-only` (hide title, keep close), or `none` (hide both). Omit for `default`.            |
+| `tabs[].id`              | Required. Kebab-case id, unique within the extension                                                                                             |
+| `tabs[].name`            | Required. Tab display name                                                                                                                       |
+| `tabs[].path`            | Required. HTML page (`.html`) relative to the package root                                                                                       |
+| `tabs[].icon`            | Required. `{ type: "spirit", name }` or `{ type: "file", path, monochrome? }`                                                                    |
+| `tabs[].defaultScope`    | Optional. `window-shared`, `workspace`, or `session`                                                                                             |
+| `tabs[].authorization`   | Optional. Authorization id from `contributes.authorizations` required by the tab                                                                 |
+| `linkHandlers[].id`      | Required. Kebab-case id, unique within the extension                                                                                             |
+| `linkHandlers[].origins` | Required. Non-empty array of exact `http:` or `https:` origins (for example `["https://github.com"]`)                                            |
+| `linkHandlers[].tab`     | Required. Declared `tabs[].id` in the same extension to open matching links                                                                      |
 
-Views and Tabs are packaged HTML pages with their own JavaScript, CSS, and dependencies. The host supplies `window.spirit.page`; Views also use `window.spirit.view.close(result)`. Await `ready()`, render, then call `mounted()`. Subscribe to `onContextChange()` for parameter, locale, and theme updates. No host React import map is provided.
+Views and Tabs are packaged HTML pages with their own JavaScript, CSS, and dependencies. The host supplies `window.spirit.page`; Views also use `window.spirit.view.close(result)`. Await `ready()`, render, then call `mounted()`. Subscribe to `onContextChange()` for parameter, locale, and theme updates. No host React import map is provided. Tabs that also request `desktop-composer-attachments` can insert diffs or snippets directly into the active thread's composer.
+
+Extension-owned Desktop modal views (`contributes.desktop.views`, opened through `host.ui.open` or `spirit/ui/open`) are separate from standard **MCP Apps**: MCP Apps are `ui://` HTML resources served by any MCP server and rendered inside sandboxed tool cards, PiP windows, fullscreen, or workspace **MCP App** tabs without declaring an extension UI view. See [MCP Apps](../customize/mcp.mdx#mcp-apps).
 
 ### `contributes.cli`
 
@@ -241,11 +253,11 @@ Declared but missing or invalid files fail install. Files in the package that ar
 
 Relative `command` and `cwd` values resolve against the extension root. If an MCP stdio server omits `cwd`, it defaults to the extension root. PATH-only commands are unchanged.
 
-Bundled HTTP MCP headers may use `${extension-secret:SLOT}` and `${extension-secret:SLOT:FIELD}` to read declared extension secrets at runtime. See [MCP secret references](../customize/mcp.mdx#extension-secret-references).
+Bundled HTTP MCP headers may use `${extension-secret:SLOT}` and `${extension-secret:SLOT:FIELD}` for required secrets, or `${extension-secret?:SLOT}` and `${extension-secret?:SLOT:FIELD}` for optional secrets (when an optional secret is unset, the header is omitted cleanly instead of skipping the server). See [MCP secret references](../customize/mcp.mdx#extension-secret-references).
 
 These contributions overlay into the agent session when the extension is enabled. They do not appear in **Settings → MCPs | Hooks | Skills | Rules**. On a name conflict, workspace wins, then user, then extension.
 
-During `tools/call`, a bundled MCP server may send a JSON-RPC request `spirit/ui/open` with `{ viewId, params }` when the client advertised `experimental["spirit/ui"]`. {{product.name|mdx}} only opens a view declared by the same extension in `contributes.desktop.views`. User and workspace MCP servers are rejected. The Dialog stays open while that `tools/call` is in flight; `close(result)` returns on the same request. Hosts without a window respond `{ "kind": "unavailable", "reason": "host-has-no-ui" }` — the tool should degrade.
+During `tools/call`, a bundled MCP server may send a JSON-RPC request `spirit/ui/open` with `{ viewId, params }` when the client advertised `experimental["spirit/ui"]`. {{product.name|mdx}} only opens a view declared by the same extension in `contributes.desktop.views`. User and workspace MCP servers are rejected. The Dialog stays open while that `tools/call` is in flight; `close(result)` returns on the same request. Hosts without a window respond `{ "kind": "unavailable", "reason": "host-has-no-ui" }` — the tool should degrade. For interactive tool UIs served directly by an MCP server rather than extension-owned Desktop modal views, use standard [MCP Apps](../customize/mcp.mdx#mcp-apps) (`ui://` resources).
 
 ### `settingsSchema`
 
@@ -385,7 +397,7 @@ The first poll without state establishes a baseline. Events need a stable `id`, 
 | `host`            | Host API. Desktop implements `showMessageBox` and `ui.open` sessions (`result` / `close(result)`) and `openExternal`. CLI is `{}` |
 | `log`             | `(message: string) => void`                                                                                                       |
 | `settings`        | `get(key)`, `getAll()`, `set(key, value)`, `setAll(values)`                                                                       |
-| `secrets`         | `get(key)`, `has(key)`, `set(key, value)`, `delete(key)` — keys must be declared in `secretSlots`                                 |
+| `secrets`         | `get(key)`, `has(key)`, `set(key, value)`, `update(key, updater)`, `delete(key)` — keys must be declared in `secretSlots`         |
 | `activationEvent` | Optional. `{ type, detail? }`                                                                                                     |
 
 ### Return value

@@ -1,33 +1,46 @@
 ---
 title: Apparence
-description: Thème, polices et les dix langues de l'interface.
+description: Thème, translucidité, curseurs de pointeur, Réduire les animations, typographie et langues de l'interface.
 ---
 
-Ouvrez **Réglages → Apparence**.
+Les préférences visuelles et typographiques se trouvent sous **Paramètres → Apparence**. La langue de l'interface se trouve sous **Paramètres → Général**.
 
 ## Thème
 
-`system`, `light` ou `dark`. Stocké sous `spirit-desktop-theme`.
+Choisissez **Système**, **Clair** ou **Sombre** (`system`, `light` ou `dark`). Stocké sous `spirit-desktop-theme` et appliqué immédiatement.
 
-## Police
+## Translucidité
 
-La police par défaut est la police système. Vous pouvez passer à une famille personnalisée.
+Sur les hôtes dotés de matériaux de fenêtre translucides natifs (macOS Vibrancy et Windows Mica), choisissez la portion de la fenêtre utilisant la translucidité : **Désactivé**, **Barre latérale** ou **Tout**. Les hôtes non pris en charge affichent un avis à la place.
+
+## Curseurs de pointeur
+
+Activez **Utiliser les curseurs de pointeur** pour afficher un curseur en forme de main sur les boutons, liens et autres contrôles cliquables.
+
+## Réduire les animations
+
+Sous **Animations**, réglez **Réduire les animations** sur **Système**, **Activé** ou **Désactivé** (`system`, `on` ou `off`). Stocké sous `spirit-desktop-reduce-motion`. **Système** suit la préférence de réduction des animations de votre système d'exploitation.
+
+## Typographie
+
+- **Police :** utilise la police système par défaut ; vous pouvez passer à une famille de polices personnalisée.
+- **Lissage des polices** (Desktop macOS uniquement) : active ou désactive l'anticrénelage natif de macOS.
 
 ## Langues de l'interface
 
-L'interface Desktop / CLI propose **dix** langues. La langue par défaut est le chinois simplifié.
+Ouvrez **Paramètres → Général** pour changer la **Langue de l'interface**. La valeur par défaut est **Système** (`system`), qui suit la locale de votre système d'exploitation ou de votre navigateur et revient à **l'anglais (`en`)** lorsque la locale système ne figure pas dans la liste prise en charge.
 
-| Code    | Langue                |
-| ------- | --------------------- |
-| `zh-CN` | 简体中文 (par défaut) |
-| `en`    | Anglais               |
-| `zh-TW` | Chinois traditionnel  |
-| `ja`    | Japonais              |
-| `ko`    | Coréen                |
-| `de`    | Allemand              |
-| `fr`    | Français              |
-| `es`    | Espagnol              |
-| `pt-BR` | Portugais du Brésil   |
-| `ru`    | Russe                 |
+L'interface Desktop et CLI propose **dix** locales :
 
-Les autres options d'apparence (mica / flou, pointeur) restent sur la même page de réglages.
+| Code    | Langue              |
+| ------- | ------------------- |
+| `en`    | Anglais (repli)     |
+| `zh-CN` | 简体中文            |
+| `zh-TW` | 繁體中文            |
+| `ja`    | 日本語              |
+| `ko`    | 한국어              |
+| `de`    | Deutsch             |
+| `fr`    | Français            |
+| `es`    | Español             |
+| `pt-BR` | Português do Brasil |
+| `ru`    | Русский             |

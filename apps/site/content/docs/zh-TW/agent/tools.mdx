@@ -3,35 +3,50 @@ title: 工具
 description: 智慧體可以呼叫的工具。有些僅在模型、插槽或模式符合條件時才會出現。
 ---
 
-這些工具在你開啟的工作區上運作。詢問模式可以讀取和搜尋；它不能建立、編輯、刪除、套用修補程式、執行 `shell`，或產生圖像或影片。
+這些工具在你開啟的工作區上運作。詢問模式可以讀取和搜尋；它排除 `shell`、`create_file`、`edit_file`、`delete_file`、`apply_patch`、`generate_image`、`generate_video` 與 `create_plan`。
 
-| 工具              | 角色                                                                                                                      |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `read_file`       | 讀取檔案，或讀取圖像和影片                                                                                                |
-| `create_file`     | 建立檔案                                                                                                                  |
-| `edit_file`       | 編輯現有檔案                                                                                                              |
-| `delete_file`     | 刪除檔案                                                                                                                  |
-| `apply_patch`     | 當模型和傳輸方式符合資格時（例如 OpenAI 提供的 GPT 模型）顯示；取代該路徑上的 `create_file` / `edit_file` / `delete_file` |
-| `glob`            | 透過 glob 尋找路徑（遵循 `.gitignore`）                                                                                   |
-| `grep`            | 搜尋檔案內容（遵循 `.gitignore`）                                                                                         |
-| `ls`              | 列出單一目錄，非遞迴。路徑必須是絕對路徑                                                                                  |
-| `shell`           | 使用 `reason` 和 `command` 執行命令。詢問模式無法呼叫它                                                                   |
-| `web_fetch`       | 取得 `http` 或 `https` URL 並傳回 Markdown。這是主機工具，不是提供者搜尋                                                  |
-| `generate_image`  | 在你在 **設定 → 模型** 指派圖像模型後顯示。產生一張圖像。詢問模式無法呼叫它                                               |
-| `generate_video`  | 在你在 **設定 → 模型** 指派影片模型後顯示。產生短片。詢問模式無法呼叫它                                                   |
-| `get_diagnostics` | 當語言伺服器就緒時顯示。傳入路徑；傳回錯誤和警告。詢問模式可以使用它                                                      |
-| `ask_questions`   | 結構化問題；回合會等你回答。請參閱 [詢問問題](./ask-questions.mdx)                                                        |
-| `subagent`        | 將限定的任務委派給子工作階段。請參閱 [子智慧體](./subagents.mdx)                                                          |
-| `create_plan`     | 僅限計畫模式。寫入 `plans/{name}.md`。請參閱 [模式](./modes.mdx)                                                          |
-| `todo_list`       | 列出目前工作階段的待辦事項                                                                                                |
-| `todo_write`      | 取代目前工作階段的整個待辦事項清單                                                                                        |
-| `finish_task`     | 僅在 [迴圈](./loop.mdx) 開啟時顯示。將目前任務標記為完成                                                                  |
-| `dream_list`      | 當 Desktop 上可使用 [夢境](../customize/dreams.mdx) 時，列出目前工作區和分支的未過期摘要                                  |
-| `dream_read`      | 依 id 讀取完整的 dream。寫入工具屬於背景收集器，不屬於對話                                                                |
+| 工具              | 角色                                                                                                                                            |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `read_file`       | 讀取檔案內容（預設每次約 200 行）、支援的圖片或產生的媒體參照                                                                                   |
+| `create_file`     | 在工作區或 {{product.name|mdx}} 管理的規則／計畫／技能路徑內建立新檔案。詢問模式無法呼叫它                                                      |
+| `edit_file`       | 透過取代單一精確片段（`old_text` → `new_text`）編輯現有檔案。詢問模式無法呼叫它                                                                 |
+| `delete_file`     | 刪除現有檔案。詢問模式無法呼叫它                                                                                                                |
+| `apply_patch`     | 當模型和傳輸方式符合資格時（例如 OpenAI 提供的 GPT 模型）顯示；取代該路徑上的 `create_file` / `edit_file` / `delete_file`。詢問模式無法呼叫它 |
+| `glob`            | 透過 glob 尋找工作區路徑（遵循 `.gitignore`）                                                                                                   |
+| `grep`            | 使用 ripgrep 搜尋工作區檔案內容（預設遵循 `.gitignore`，除非設定 `include_ignored`）                                                            |
+| `ls`              | 列出單一目錄，非遞迴。路徑必須是絕對路徑                                                                                                        |
+| `shell`           | 使用 `reason` 和 `command` 執行命令（啟用背景任務時支援選填的 `background` 選項）。詢問模式無法呼叫它                                           |
+| `web_fetch`       | 取得 `http` 或 `https` URL 並傳回可讀的 Markdown 或支援的圖片。這是主機工具，不是提供者搜尋                                                     |
+| `delay`           | 啟用背景任務時顯示。等待一段時間（`seconds`）或直到某個背景任務（`task_id`）完成                                                                |
+| `stop_task`       | 啟用背景任務時顯示。停止正在執行的背景任務（`task_id`）                                                                                         |
+| `generate_image`  | 在你在**設定 → 模型**指派圖像模型後顯示。產生 1–10 張圖像或編輯參照圖像。詢問模式無法呼叫它                                                     |
+| `generate_video`  | 在你在**設定 → 模型**指派影片模型後顯示。產生一部短片。詢問模式無法呼叫它                                                                       |
+| `get_diagnostics` | 當 LSP 已啟用且語言伺服器就緒時顯示。傳入 `paths`；傳回錯誤和警告。詢問模式可以使用它                                                           |
+| `ask_questions`   | 結構化問題；回合會等你回答。請參閱[詢問問題](./ask-questions.mdx)                                                                               |
+| `subagent`        | 將工作委派給子智慧體或繼續現有工作階段。請參閱[子智慧體](./subagents.mdx)                                                                       |
+| `create_plan`     | 僅限計畫模式。寫入 `plans/{name}.md`。詢問模式無法呼叫它。請參閱[模式](./modes.mdx)                                                             |
+| `todo_list`       | 列出目前執行緒的待辦事項                                                                                                                        |
+| `todo_write`      | 取代目前工作階段的整個待辦事項清單                                                                                                              |
+| `finish_task`     | 僅在[迴圈](./loop.mdx)開啟時顯示。將目前任務標記為完成                                                                                          |
+| `dream_list`      | 當 Desktop 上可使用[夢境](../customize/dreams.mdx)時，列出目前工作區和 Git 分支的未過期摘要                                                     |
+| `dream_read`      | 依 id 讀取完整的 dream。寫入工具（`dream_record`、`dream_update`、`dream_delete`）屬於背景收集器，不屬於對話                                    |
 
-在預設等級上，編輯和刪除會等待 [核准](./approvals.mdx)。`shell` 也會等待。
+在預設等級上，編輯和刪除會等待[核准](./approvals.mdx)。`shell` 也會等待。
 
 已設定的 [MCP](../customize/mcp.mdx) 伺服器和擴充功能會在同一個清單中增加更多工具。
+
+## 工具輸出截斷與封存
+
+當工具輸出超過上下文注入的大小預算時，{{product.name|mdx}} 會截斷放入模型歷史記錄的結果——保留開頭與結尾摘錄——並將完整輸出封存至資料目錄下的磁碟（`tool-output-archives/`）。截斷後的訊息會包含封存檔案路徑，讓智慧體能依需求使用 `read_file` 檢視省略的細節。
+
+## MCP Apps
+
+[MCP](../customize/mcp.mdx) 工具可以宣告 `ui://` 資源（`_meta.ui.resourceUri`），在其工具卡片內算繪互動式的沙箱 App。在 Desktop 上，MCP App 可以內嵌於對話中執行、以子母畫面（PiP）浮動顯示、展開為全螢幕，或作為工作區分頁開啟。
+
+## 上下文提醒與啟用的 Skill
+
+- **巢狀 `AGENTS.md` 提醒** — 當檔案或工作區工具存取包含 `AGENTS.md` 檔案的子目錄路徑時（或先前看過的檔案發生變更時），執行階段會在工具結果後附加由近到遠的提醒，讓智慧體使用 `read_file` 讀取較近層級的指示。請參閱[規則](../customize/rules.mdx)。
+- **明確啟用的 Skill** — 當你為該回合啟用一個 [Skill](../customize/skills.mdx) 時，{{product.name|mdx}} 會將其完整指示放入該使用者訊息的 `<active_skill>` 區塊中，而不是將所有 Skill 預先載入系統提示詞。
 
 ## 供應商工具 [#provider-tools]
 
@@ -39,4 +54,6 @@ description: 智慧體可以呼叫的工具。有些僅在模型、插槽或模�
 
 依宣告不同，一次呼叫要麼由上游在請求內執行，要麼由 {{product.name|mdx}} 依宣告發送 HTTP 執行並回填為工具結果。兩種形態的呈現都與 MCP 工具呼叫一致，執行階段也不會擅自改動宣告的參數。
 
-**設定 → Agents** 中的**供應商工具**開關（`agents.providerTools.enabled`，預設開啟）統一控制所有這些工具。每家宣告了哪些工具請參閱[供應商](../providers.mdx)。
+**設定 → Agents** 中的**供應商工具**開關（`agents.providerTools.enabled`，預設開啟）統一控制所有供應商原生工具。每家宣告了哪些工具請參閱[供應商](../providers.mdx)。
+
+獨立的搜尋連接器（例如透過 [MCP](../customize/mcp.mdx) 或內建[擴充功能](../customize/extensions.mdx)提供的 Exa）與供應商原生工具分開運作：它們作為 MCP 工具執行，不受目前啟用的模型供應商影響，也不受供應商工具開關控制。

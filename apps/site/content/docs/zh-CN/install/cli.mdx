@@ -41,10 +41,10 @@ CLI 二进制使用 SPIRIT_HOME。在 Unix 上，Stable 安装与共享数据可
 ## 钉版本或换镜像
 
 | 变量                   | 默认                                   | 作用                |
-| ---------------------- | -------------------------------------- | ------------------- | -------- |
+| ---------------------- | -------------------------------------- | ------------------- |
 | `SPIRIT_HOME`          | `~/.spirit` 或 `%LOCALAPPDATA%\Spirit` | CLI 二进制安装根    |
 | `SPIRIT_VERSION`       | `latest`                               | 下载 URL 里的版本段 |
-| `SPIRIT_DOWNLOAD_HOST` | `{{product.downloadOrigin|host}}`             | CDN 主机 |
+| `SPIRIT_DOWNLOAD_HOST` | `{{product.downloadOrigin|host}}`      | CDN 主机            |
 
 ```bash
 SPIRIT_VERSION=0.1.0 curl -fsSL {{product.websiteOrigin}}/install | bash
@@ -59,4 +59,4 @@ cd /path/to/your/project
 spirit
 ```
 
-这会打开 TUI。用 `/model add` 接提供商，或在 shell 里运行 `spirit model add`。见[上手](../quickstart.mdx)。
+这会打开 TUI。用 `/model add` 打开交互式连接向导，或在 shell 里非交互添加模型：`spirit model add <name> --provider <id> --key <key>`。见[上手](../quickstart.mdx)。

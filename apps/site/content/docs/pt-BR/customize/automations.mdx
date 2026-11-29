@@ -1,19 +1,34 @@
 ---
 title: Automações
-description: Gatilhos de tempo mais eventos do GitHub depois que você conectar as Integrações.
+description: Trabalhos agendados (por hora, diários, semanais) e gatilhos de
+  eventos fornecidos por extensões, como atividade do GitHub.
 ---
 
 <Callout type="info">Somente no Desktop.</Callout>
 
-As Automações executam um trabalho de agente sem que você fique no Composer.
+As Automações executam um trabalho de agente automaticamente em um workspace sem que você fique no Composer.
 
 ## Gatilhos
 
-- **Tempo** — de hora em hora, diariamente ou semanalmente
-- **GitHub** — `pull_request_created` ou `issue_created` em um repositório que você nomear (`owner` + `repo`)
+As Automações suportam duas categorias de gatilhos:
 
-Os gatilhos do GitHub precisam que as [Integrações](./integrations.mdx) estejam conectadas primeiro. Se o GitHub não estiver conectado, o menu de gatilhos não oferecerá esses eventos.
+- **Agendamentos de tempo** (`time`) — `hourly`, `daily` (hora e minuto) ou `weekly` (dia da semana, hora e minuto) no horário local. Expressões cron arbitrárias não são suportadas. Horários vencidos perdidos são compensados após suspensão ou saltos de relógio.
+- **Gatilhos de eventos fornecidos por extensões** (`extension:<source>/<extension>/<trigger>`) — contribuídos por extensões ativadas que declaram `automationTriggers`. Por exemplo, a extensão integrada **GitHub** (`extension:built-in/github/activity`) fornece os gatilhos `pull_request_created` e `issue_created` para um `owner`/`repo` escolhido.
 
-Os dados ficam em `{spiritDataDir}/automations/`. Abra a visualização de Automações no Desktop para ver o histórico e as configurações.
+Para usar um gatilho de extensão, instale e autorize a extensão correspondente primeiro (para GitHub, consulte [Integrações](./integrations.mdx) e [Extensões](./extensions.mdx)). Se essa extensão estiver desativada, desinstalada ou não autorizada, seus eventos não serão oferecidos no menu de gatilhos, e a sondagem registrará um erro de gatilho nas automações existentes sem desativá-las.
 
-O CLI não pode criar ou executar esta UI. Use o [Desktop](../desktop.mdx).
+## Configuração e armazenamento
+
+Cada automação é salva em seu próprio arquivo JSON versionado (`version: 1`) em `{spiritDataDir}/automations/{id}.json`, armazenando tanto a definição da automação quanto seu histórico de execuções.
+
+Os campos de definição persistidos incluem:
+
+- **Tarefa e escopo** — `title`, `overview` (instruções para a execução) e `workspaceRoot`
+- **Modelo e aprovações** — `modelRef`, `reasoningEffort` ou `effort` opcional e `approvalLevel` (`default`, `auto-approval` ou `bypass-approval`)
+- **Gatilho e status** — `trigger` (agendamento de tempo ou `kind`, `config`, `label` e checkpoint `state` do provedor do gatilho de extensão), `enabled`, `lastFiredAtUnixMs` e `triggerError` (último erro de sondagem do provedor)
+
+Cada entrada em `runs` registra `id`, `sessionPath`, `status` (`running`, `blocked`, `completed` ou `failed`), timestamps, `triggerEventId` opcional (para desduplicar eventos do provedor) e qualquer `error`. Execuções ainda marcadas como `running` quando o aplicativo é encerrado são marcadas como `failed` na próxima inicialização.
+
+## Escopo de Desktop e CLI
+
+A visualização **Automações** no [Desktop](../desktop.mdx) fornece a interface de gerenciamento para criar, editar, ativar e inspecionar o histórico de execuções. O host Workbench do Desktop executa o agendador em segundo plano — verificando agendamentos de tempo e sondando provedores de gatilhos de extensão em intervalos de 1 minuto — e inicia as sessões de automação. A CLI não fornece uma interface de Automações nem executa o agendador em segundo plano.

@@ -1,10 +1,48 @@
 ---
 title: Intégrations
-description: Connexion appareil GitHub. Le jeton est stocké dans le trousseau.
+description: Connectez GitHub, Exa, Linear, Notion et Vercel via des extensions
+  intégrées vérifiées avec identifiants OAuth stockés dans le trousseau système.
 ---
 
-**Paramètres → Intégrations** connecte GitHub avec le flux de périphérique OAuth. Vous approuvez dans le navigateur ; {{product.name|mdx}} stocke le jeton dans le trousseau système sous le service `{{product.name}}`.
+Les intégrations intégrées sont fournies sous forme d'extensions vérifiées dans le marché **Intégré**. Gérez-les depuis la page **Extensions** de la barre latérale sur Desktop — ou installez-les depuis la CLI avec `spirit extension install <name>` — et gérez les réglages et autorisations actifs sous **Paramètres** sur Desktop.
 
-Le panneau complet est disponible dans l'application Electron. D'autres shells peuvent afficher un avis limité.
+Chaque connecteur intégré s'autorise via OAuth dans Desktop et stocke ses jetons dans le trousseau du système d'exploitation sous le service `{{product.name}}`.
 
-GitHub est requis avant que les [Automatisations](./automations.mdx) puissent se déclencher sur les demandes de tirage ou les problèmes. La déconnexion de GitHub supprime ce chemin de déclenchement ; les automatisations de temps existantes continuent de fonctionner.
+## Connecteurs intégrés
+
+| Connecteur | Flux d'auth     | Ce qu'il fournit                                                                                                                                    |
+| ---------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub     | OAuth (appareil)| Serveur MCP GitHub, onglet d'espace de travail **Demandes de tirage** sur Desktop, gestionnaire de liens `https://github.com`, pièces jointes du compositeur, Automatisations |
+| Exa        | OAuth (CIMD)    | Serveur MCP HTTP distant pour la recherche web autonome et la récupération de pages web                                                             |
+| Linear     | OAuth (CIMD)    | Serveur MCP HTTP distant pour les tickets, projets et cycles                                                                                        |
+| Notion     | OAuth (CIMD)    | Serveur MCP HTTP distant pour les pages, bases de données et documents                                                                              |
+| Vercel     | OAuth (CIMD)    | Serveur MCP HTTP distant pour les déploiements, projets et journaux                                                                                 |
+
+### GitHub
+
+S'autorise avec le flux de périphérique OAuth de GitHub et ajoute :
+
+- **Serveur MCP GitHub** — expose les outils GitHub à l'agent via MCP HTTP distant.
+- **Onglet d'espace de travail Demandes de tirage** — parcourez, inspectez, révisez et fusionnez des demandes de tirage dans Desktop, avec un gestionnaire de liens `https://github.com` qui ouvre les liens correspondants directement dans l'onglet.
+- **Pièces jointes du compositeur** — envoyez des extraits de diff ou des sélections depuis la vue Demandes de tirage directement dans le fil actif.
+- **Déclencheurs d'automatisation** — requis avant que les [Automatisations](./automations.mdx) puissent se déclencher sur les demandes de tirage ou les problèmes.
+
+### Exa
+
+Connecte le serveur MCP HTTP distant d'Exa via OAuth avec un Client ID Metadata Document (CIMD). Fournit une recherche web autonome et la récupération de pages web, ce qui en fait un compagnon utile pour les fournisseurs de modèles sans recherche web intégrée. L'en-tête d'autorisation d'Exa est optionnel : vous pouvez connecter un compte pour des quotas plus élevés ou un accès authentifié et vous déconnecter à tout moment.
+
+### Linear
+
+Connecte le serveur MCP HTTP distant de Linear via OAuth (CIMD) afin que l'agent puisse lire et manipuler les tickets, projets et cycles.
+
+### Notion
+
+Connecte le serveur MCP HTTP distant de Notion via OAuth (CIMD) afin que l'agent puisse rechercher et manipuler les pages, bases de données et documents.
+
+### Vercel
+
+Connecte le serveur MCP HTTP distant de Vercel via OAuth (CIMD) afin que l'agent puisse inspecter les déploiements, projets et journaux.
+
+## Déconnexion
+
+Révoquer ou déconnecter l'autorisation d'une extension supprime ses identifiants du trousseau système et met en pause les fonctionnalités qui dépendent de cette connexion — par exemple, les déclencheurs GitHub sur les demandes de tirage et les problèmes dans [Automatisations](./automations.mdx) cessent de se déclencher tandis que les automatisations planifiées dans le temps continuent de fonctionner. Réautorisez depuis la page **Paramètres** ou **Extensions** de l'extension à tout moment.

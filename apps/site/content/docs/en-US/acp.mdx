@@ -1,21 +1,32 @@
 ---
 title: ACP
-description: Implemented for ACP clients. The download page does not list a channel yet.
+description: Implemented for ACP clients as spirit-acp. The download page does not list a channel yet.
 ---
 
-ACP (Agent Client Protocol) is implemented as `spirit-acp` (`@spiritagent/acp-server`). It speaks stdio ndJSON, shares the same data directory and keyring as Desktop and the CLI, and can run `--setup` to connect a provider.
+ACP (Agent Client Protocol) is implemented as `spirit-acp` (`@spiritagent/acp-server`). It speaks stdio ndJSON, shares the same data directory and keyring as Desktop and the CLI, and supports `--setup` for interactive Terminal Auth.
 
 **The public download page does not list ACP yet.** {{product.name|mdx}} is still preparing to list it on the ACP registry.
 
-## Temporary setup before listing
+## Setup and client configuration
 
-Until it is listed, install and finish setup with `npx`:
+Run interactive provider setup once (writes to the shared config and OS keyring):
 
 ```bash
 npx @spiritagent/acp-server --setup
 ```
 
-Or point an ACP client (for example Zed) at the stdio entry:
+If `@spiritagent/acp-server` is installed globally, you can run `spirit-acp --setup` directly and point your ACP client (for example Zed) at the `spirit-acp` executable:
+
+```json
+"agent_servers": {
+  "{{product.name}}": {
+    "command": "spirit-acp",
+    "args": []
+  }
+}
+```
+
+For local monorepo development, point the client at the built stdio entry instead:
 
 ```json
 "agent_servers": {
@@ -27,6 +38,13 @@ Or point an ACP client (for example Zed) at the stdio entry:
 ```
 
 Authenticate with **Run in terminal**, finish `--setup`, then `authenticate` and `session/new`.
+
+## Capabilities
+
+- **Session lifecycle:** `session/new`, `session/load`, `session/prompt` (including image input), `session/cancel`, `session/close`, `session/delete`, `session/set_mode`, plus `authenticate` and `logout`
+- **Permissions and skills:** tool approvals bridge through ACP `request_permission`, and enabled workspace / user Skills are advertised as slash commands via `available_commands_update`
+
+## Environment
 
 | Variable               | Role                                                                  |
 | ---------------------- | --------------------------------------------------------------------- |

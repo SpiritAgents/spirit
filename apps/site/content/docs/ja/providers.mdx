@@ -1,391 +1,448 @@
 ---
 title: プロバイダー
-description: 自分のAPIキーを持ち込み、接続ウィザードを実行し、ハウスを切り替えても同じエージェントワークフローを維持します。
+description: 自分の API キーまたは ChatGPT OAuth で接続し、接続ウィザードを実行して、プロバイダーを切り替えても同じエージェントワークフローを維持します。
 ---
 
-{{product.name|mdx}}はBYOKです。プロバイダーのコンソールでキーを作成し、それをDesktopまたはCLIに貼り付けます。{{product.name|mdx}}はそれをOSのキーリングに保存します。ハウスを切り替えても、ワークスペースの開き方、編集の承認方法、エージェントの実行方法は変わりません。
+{{product.name|mdx}} は自分の API キーを持ち込む（BYOK）API プロバイダーに加えて、**ChatGPT OAuth** もサポートしています。API キーのプロバイダーでは、プロバイダーのコンソールでキーを作成して Desktop または CLI に貼り付けます。**ChatGPT** ではブラウザからサインインします。{{product.name|mdx}} は更新可能な OAuth 認証情報バンドルを OS のキーリングの `provider::{id}::oauth` に保存してベアラートークンを自動更新し、サブスクリプションや利用対象の上限に達したときはローカライズされたエラー復旧アクションカード（**使用量を管理**や**プランをアップグレード**など）を表示します。プロバイダーを切り替えても、ワークスペースの開き方、編集の承認方法、エージェントの実行方法は変わりません。
 
-接続ウィザードは、Desktopでは**Settings → Models**、CLIでは`/model add`または`spirit model add`です。追加フィールドは、そのプロバイダーが必要とする場合にのみ表示されます。
+対話型の接続ウィザードは Desktop では **設定 → モデル**、CLI TUI では `/model add` から開きます。スクリプトや非対話型のセットアップには、CLI で `spirit model add <name> …` を使用します。追加フィールドは、そのプロバイダーが必要とする場合にのみ表示されます。
 
-{{product.name|mdx}}は4つのトランスポートのいずれかでプロバイダーと通信します。ウィザードはタイプを固定するか、選択させます。
+接続ピッカーの上部には **注目** グループ — **Anthropic**、**ChatGPT**、**Google**、**OpenAI**、**SpaceXAI**、**Vercel AI Gateway** — が表示され、その後にアルファベット順の組み込みプロバイダー一覧（合計 37 の組み込みプリセット）、最後に **カスタム** が続きます。
 
-| トランスポート      | ウィザードのラベル                 | 一般的な用途                                                                       |
-| ------------------- | ---------------------------------- | ---------------------------------------------------------------------------------- |
-| `openai-compatible` | Chat Completions API               | ほとんどのOpenAI互換エンドポイント                                                 |
-| `open-responses`    | Responses API / Open Responses API | OpenAI、Azure、Vercel AI Gateway、Hugging Face、およびオプションのゲートウェイパス |
-| `anthropic`         | Messages API                       | Anthropic、MiniMax、およびオプションのMessages互換エンドポイント                   |
-| `bedrock`           | Amazon Bedrock                     | Amazon Bedrockのみ                                                                 |
+{{product.name|mdx}} は 4 つのトランスポートのいずれかでプロバイダーと通信します。Desktop ウィザードはプロバイダーのデフォルトトランスポートを固定するか、API タイプピッカーを提供します（**BytePlus**、**Cloudflare AI Gateway**、**Fireworks AI**、**Nebius Token Factory**、**OpenRouter**、**SiliconFlow**、**Volcengine**、および**カスタム**）。他のいくつかのプリセットもマニフェスト内で代替トランスポートエンドポイントを宣言しており、`spirit model add --transport-kind` または `config.json` から選択できます。
 
-Google と Vertex AI のプリセットは Chat Completions に固定されています。ウィザードにトランスポートのピッカーはありません。
+| トランスポート      | ウィザードのラベル                 | 一般的な用途                                                                  |
+| ------------------- | ---------------------------------- | ----------------------------------------------------------------------------- |
+| `openai-compatible` | Chat Completions API               | ほとんどの OpenAI 互換エンドポイント                                          |
+| `open-responses`    | Responses API / Open Responses API | OpenAI、ChatGPT、Azure、Meta、SpaceXAI、Vercel AI Gateway、Hugging Face       |
+| `anthropic`         | Messages API                       | Anthropic、MiniMax、およびオプションの Messages 互換エンドポイント            |
+| `bedrock`           | Amazon Bedrock                     | Amazon Bedrock のみ                                                           |
 
-一部のハウスでは、キーに加えて2番目の次元が追加されます：
+Google と Vertex AI のプリセットは Chat Completions に固定されており、ウィザードでもプリセットマニフェストでも別のトランスポートは提供されません。
 
-- **リージョンサイト** — Moonshot AI、SiliconFlow、MiniMax（中国/国際）；Alibaba（リージョン + `workspaceId`）；Tencent TokenHub（広州/シンガポール）
+一部のプロバイダーでは、認証情報に加えて 2 番目の次元が追加されます:
+
+- **リージョンサイト** — Alibaba（リージョン + `workspaceId`）、Kimi Code、MiniMax、Moonshot AI、SiliconFlow、StepFun（中国 / 国際）、Tencent TokenHub（広州 / シンガポール）
 - **プランエンドポイント** — Alibaba Token Plan、StepFun Step Plan、Z.ai / Zhipu AI GLM Coding Plan
-- **クラウドフィールド** — Bedrockリージョン、Azureリソース名、Cloudflareアカウント（およびオプションのゲートウェイ）、Vertexプロジェクト/ロケーション
+- **クラウドフィールド** — Bedrock リージョン、Azure リソース名、Cloudflare アカウント（および任意のゲートウェイ）、Vertex プロジェクト / ロケーション
 
-これらのいずれも持たないプロバイダーの場合、ウィザードはキー → モデルのインポート → アクティブな言語モデルの選択だけです。
+これらのいずれも持たないプロバイダーの場合、ウィザードは認証情報 → モデルのインポート → アクティブな言語モデルの選択だけです。
 
-{{product.name|mdx}}はモデルカタログをインポートし、アクティブな言語モデルを割り当てることができます。さらに、カタログがその機能をマークしている場合、画像/ビデオ/セカンダリ言語モデルのスロットも割り当てられます。推論の選択肢は各モデルが宣言する `supportedReasoningEfforts` に従います。ウェブ検索などのプロバイダー公開ツールはプロバイダーごとに宣言され、**プロバイダーツール** のトグルで一括制御されます。詳しくは [ツール](./agent/tools.mdx#provider-tools) を参照してください。
+{{product.name|mdx}} はモデルカタログをインポートし、アクティブな言語モデルを割り当てられます。さらに、カタログがその機能をマークしている場合は、画像 / 動画 / セカンダリ言語モデルのスロットも割り当てられます。推論の選択肢は、各モデルが宣言する `supportedReasoningEfforts`（出力エフォートモデルの場合は `supportedEfforts`）に従います。
 
-ウィザードが `config.json` に書き込むのは、完全な宣言型のエントリです：最終的な API ベース、トランスポート、SDK アダプター、そしてプロバイダーツール / ファイルアップロード / 生成 API の宣言。ランタイムはこれらの宣言をそのまま読み取り、プロバイダーの素性から再導出することはありません。あなたの編集は保持されます。再接続時にウィザードが所有するキーだけがリセットされます（[設定](./config.mdx) を参照）。
+ウェブ検索やコードインタープリターなどのプロバイダー宣言ツールはプロバイダーごとに宣言され（`providerTools`）、**設定 → エージェント** の **プロバイダーツール** トグルで一括制御されます。詳細は [ツール](./agent/tools.mdx#provider-tools) を参照してください。組み込みのウェブ検索を宣言していないプロバイダーを使用している場合でも、**Exa** などの組み込み MCP コネクタを通じてスタンドアロンのウェブ検索を利用できます（[統合](./customize/integrations.mdx) および [MCP](./customize/mcp.mdx) を参照）。
+
+ウィザードが `config.json` に書き込むのは、完全な宣言型のエントリです: 最終的な API ベース、トランスポート、SDK アダプター、そしてプロバイダーツール / ファイルアップロード / 生成 API の宣言。ランタイムはこれらの宣言をそのまま読み取り、プロバイダーの素性から再導出することはありません。あなたの編集は保持され、再接続時にウィザードが所有するキーだけがリセットされます（[設定](./config.mdx) を参照）。
 
 ## カタログ
 
-これらは接続ピッカーに表示されるハウスで、同じ順序です。各セクションには、そのハウスのキー、トランスポート、追加フィールド、そしてウィザードがキー以外に宣言する内容を記載しています。特に記載がない限り、認証情報の形態はキーリングに保存される単一の API キーです。上記のDesktopおよびCLIウィザードは、すべてのハウスで同じです。
-
-### OpenAI
-
-[OpenAIプラットフォーム](https://platform.openai.com/api-keys)でAPIキーを作成します。{{product.name|mdx}}はOpenAIの使用量を販売しません。
-
-ウィザードは**Responses API**（`open-responses`）を固定します。トランスポートのピッカーはありません。デフォルトのベース：`https://api.openai.com/v1`。
-
-インポート後にチャットします。推論はモデルに従います。画像およびビデオ生成は、カタログがそれらの機能をマークした場合にのみ表示されます — 画像/ビデオモデルスロットで割り当ててください。
-
-宣言：**ウェブ検索**プロバイダーツール（アップストリームがリクエスト内で実行）と画像生成 API。
-
-### Anthropic
-
-[Anthropicコンソール](https://console.anthropic.com/settings/keys)でAPIキーを作成します。
-
-**Messages API**（`anthropic`）を固定します。デフォルトのベース：`https://api.anthropic.com/v1`。
-
-インポート後にチャットします。推論はモデルに従います。{{product.name|mdx}}側の画像またはビデオ生成スロットは、後のカタログエントリがそれをマークしない限りありません。
-
-### Google
-
-[Google AI Studio](https://aistudio.google.com/apikey)でAPIキーを作成します。
-
-**Chat Completions API**（`openai-compatible`）に固定され、ウィザードにトランスポートのピッカーはありません。デフォルトのベース：`https://generativelanguage.googleapis.com/v1beta`。
-
-インポート後にチャットします。画像生成は、カタログがそれをマークした場合にのみ割り当てられます。Vertex AI（GCPプロジェクト/ロケーション）の場合は、[Google Vertex AI](#google-vertex-ai)を使用してください。
-
-### SpaceXAI
-
-[SpaceXAIコンソール](https://console.x.ai/team/default/api-keys)でAPIキーを作成します。
-
-**Open Responses API**（`open-responses`）を固定します。デフォルトのベース：`https://api.x.ai/v1`。
-
-インポート後のチャット。推論、画像、ビデオはインポートされたカタログに従います。表示されたらスロットを割り当てます。
-
-宣言：**ウェブ検索**プロバイダーツール（アップストリームがリクエスト内で実行）。
-
-### Vercel AI Gateway
-
-[Vercel AI Gateway](https://vercel.com/docs/ai-gateway) ダッシュボードでキーを作成します。
-
-固定 **Open Responses API** (`open-responses`)。デフォルトのベース: `https://ai-gateway.vercel.sh/v1`。
-
-チャットとゲートウェイのカタログが公開するものすべて。画像生成はタグではなく、カタログの `type=image` から取得されます。
-
-タグからビジョンや画像生成を推測しないでください。このゲートウェイを介した MiniMax M3 は、Open Responses で表示可能な思考ストリームを返しません。
-
-宣言：**Perplexity Search** プロバイダーツール（ゲートウェイがリクエスト内で実行）と画像 / ビデオ生成 API。
-
-### Cloudflare AI Gateway
-
-[Cloudflare ダッシュボード](https://developers.cloudflare.com/ai-gateway/) で API トークンを作成します。アカウント ID も必要です。
-
-ピッカー: **Chat Completions**、**Open Responses**、または **Messages**。ベースはアカウントから構築されます: `https://api.cloudflare.com/client/v4/accounts/{accountId}/ai/v1`。
-
-- **アカウント ID** (必須) — 32文字の16進数
-- **ゲートウェイ ID** (オプション) — リテラルの `cf-aig-gateway-id` リクエストヘッダーとして書き込まれます
-
-アカウント ID がないとウィザードは API ベースを構築できません。チャットやその他の機能は、ゲートウェイが公開するモデルに従います。
-
-### DeepSeek
-
-[DeepSeek プラットフォーム](https://platform.deepseek.com/api-keys) で API キーを作成します。
-
-接続のデフォルトは **Chat Completions API**（`openai-compatible`）です。デフォルトのベース：`https://api.deepseek.com/v1`。明示的な代替として、**Open Responses**（`open-responses`、ベース `https://api.deepseek.com`）と **Messages**（`anthropic`、ベース `https://api.deepseek.com/anthropic`）を使用できます。
-
-インポート後のチャット。推論はモデルに従います。
-
-宣言：**ウェブ検索**プロバイダーツール（静的な `function` 宣言。{{product.name|mdx}} が `POST /v1/tools/search` で呼び出しを実行）。
-
-### OpenRouter
-
-[OpenRouter](https://openrouter.ai/keys) でキーを作成します。
-
-ピッカー: **Chat Completions**、**Open Responses**、または **Messages**。デフォルトのベース: `https://openrouter.ai/api/v1`。
-
-チャットに加えて、OpenRouter がそのモデルを公開している場合、カタログでマークされた画像またはビデオ生成。
-
-宣言：ビデオ生成 API。
-
-### Fireworks AI
-
-[Fireworks コンソール](https://app.fireworks.ai/settings/users/api-keys) で API キーを作成します。
-
-ピッカー: **Chat Completions**、**Messages**、または **Open Responses**。Chat / Responses ベース: `https://api.fireworks.ai/inference/v1`。Messages ベース: `https://api.fireworks.ai/inference`。
-
-インポート後のチャット。その他の機能は Fireworks カタログに従います。
-
-### Together AI
-
-[Together AI コンソール](https://api.together.ai/settings/api-keys) で API キーを作成します。
-
-固定 **Chat Completions API**。デフォルトのベース: `https://api.together.ai/v1`。
-
-インポート後のチャット。カタログがマークしている場合のみ、画像またはビデオのスロットを割り当てます。
-
-宣言：画像生成 API とビデオ生成 API。
-
-### Groq
-
-[Groq コンソール](https://console.groq.com) で API キーを作成します。
-
-固定 **Chat Completions API**。デフォルトのベース: `https://api.groq.com/openai/v1`。
-
-インポート後のチャット。推論は、Groq が公開する場合にモデルに従います。
-
-### DeepInfra
-
-[DeepInfra ダッシュボード](https://deepinfra.com/dash/keys) で API キーを作成します。
-
-固定 **Chat Completions API**。デフォルトのベース: `https://api.deepinfra.com/v1/openai`。
-
-インポート後のチャット。その他の機能はカタログに従います。
-
-宣言：画像生成 API とビデオ生成 API。
-
-### Baseten
-
-[Baseten コンソール](https://app.baseten.co/settings/api_keys) で API キーを作成します。
-
-固定 **Chat Completions API**。デフォルトのベース: `https://inference.baseten.co/v1`。
-
-インポート後のチャット。その他の機能はカタログに従います。
-
-### Hugging Face
-
-[Hugging Face 設定](https://huggingface.co/settings/tokens) でトークンを作成します。
-
-**Open Responses API** に固定。デフォルトのベース: `https://router.huggingface.co/v1`。
-
-インポート後にチャット可能。その他の機能はルーターカタログに従います。
-
-宣言：画像生成 API とビデオ生成 API。
-
-### Moonshot AI
-
-使用するサイトの Moonshot コンソールで API キーを作成します: [中国](https://platform.kimi.com/console/api-keys) または [国際](https://platform.kimi.ai/console/api-keys)。
-
-**Chat Completions API** に固定。トランスポートピッカーなし。
-
-- **国際** (デフォルト) — `https://api.moonshot.ai/v1`
-- **中国** — `https://api.moonshot.cn/v1`
-
-これは Moonshot Open Platform プロバイダーであり、[Kimi Code](#kimi-code) ではありません。Kimi Code キーと Moonshot Open Platform キーは別の接続です。
-
-宣言：**ウェブ検索**プロバイダーツール（静的な `function` ツールスキーマ。{{product.name|mdx}} が `POST /v1/tools/search_pro` で呼び出しを実行）とビデオのファイルアップロード（`ms://` ファイル参照）。
-
-### Kimi Code
-
-[Kimi Code コンソール](https://www.kimi.com/code/console) で Kimi Code API キーを作成します。
-
-**Chat Completions API** に固定。デフォルトのベース: `https://api.kimi.com/coding/v1`。Messages ベースは `https://api.kimi.com/coding` にありますが、ウィザードにはピッカーはありません。
-
-インポート後にチャット可能。ここでのホスト検索は、このプロバイダー固有のものです — moonshot-ai ではありません。
-
-宣言：**ウェブ検索**プロバイダーツール（ホストが宣言された検索エンドポイントに対して実行）、ビデオのファイルアップロード（`ms://` ファイル参照）、およびリテラルの `stream_options` リクエストボディのマージ。
-
-### Z.ai
-
-[Z.ai コンソール](https://z.ai/manage-apikey/apikey-list) で API キーを作成します。コーディングプランの注意: [GLM Coding Plan](https://docs.z.ai/devpack/quick-start)。
-
-**Chat Completions API** に固定。デフォルトのベース: `https://api.z.ai/api/paas/v4`。
-
-デフォルトの PaaS ベースの代わりに `https://api.z.ai/api/coding/paas/v4` を使用するには、ウィザードで **GLM Coding Plan** をオンにします。
-
-インポート後にチャット可能。推論はモデルに従います。
-
-宣言：**ウェブ検索**プロバイダーツール（ホスト実行。`max_results` 1–50）。
-
-### Zhipu AI
-
-[Zhipu AI コンソール](https://bigmodel.cn/console) で API キーを作成します。コーディングプランの注意: [GLM Coding Plan](https://docs.bigmodel.cn/cn/coding-plan/quick-start)。
-
-**Chat Completions API** に固定。デフォルトのベース: `https://open.bigmodel.cn/api/paas/v4`。
-
-**GLM Coding Plan** をオンにして、`https://open.bigmodel.cn/api/coding/paas/v4` を使用します。
-
-インポート後にチャット可能。推論はモデルに従います。
-
-宣言：**ウェブ検索**プロバイダーツール（ホスト実行。`max_results` 1–50）。
+6 つの**注目**プロバイダー（**Anthropic**、**ChatGPT**、**Google**、**OpenAI**、**SpaceXAI**、**Vercel AI Gateway**）は、フィルタしていない接続ピッカーの先頭に表示されます。以下はピッカーと一致するアルファベット順の 37 の組み込みプロバイダーすべての完全なカタログで、最後に**カスタム**が続きます。特に記載がない限り、認証情報の形態はキーリングに保存される単一の API キーです。
 
 ### Alibaba
 
 [Alibaba Cloud Model Studio / Bailian](https://bailian.console.aliyun.com) で API キーを作成します。
 
-**Chat Completions API** に固定。互換デフォルト: `https://dashscope.aliyuncs.com/compatible-mode/v1`。
+デフォルトのトランスポート: **Chat Completions API**（`openai-compatible`）。プリセットは CLI または `config.json` 向けに **Messages API**（`anthropic`、`/apps/anthropic`）および **Open Responses API**（`open-responses`、`/compatible-mode/v1`）も宣言しています。サイト指定なしのベース: `https://dashscope.aliyuncs.com/compatible-mode/v1`（Messages: `https://dashscope.aliyuncs.com/apps/anthropic`）。
 
-- **cn-beijing** (デフォルト) — `https://{workspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` (ワークスペース ID 必須)
-- **ap-southeast-1** — ワークスペース ID 必須
-- **us-virginia** — `https://dashscope-us.aliyuncs.com/compatible-mode/v1` (ワークスペース ID なし)
-- **eu-central-1** — ワークスペース ID 必須
+- **cn-beijing**（デフォルト）— `https://{workspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`（Messages: `/apps/anthropic`、ワークスペース ID 必須）
+- **ap-southeast-1** — `https://{workspaceId}.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1`（Messages: `/apps/anthropic`、ワークスペース ID 必須）
+- **us-virginia** — `https://dashscope-us.aliyuncs.com/compatible-mode/v1`（Messages: `/apps/anthropic`、ワークスペース ID 不要）
+- **eu-central-1** — `https://{workspaceId}.eu-central-1.maas.aliyuncs.com/compatible-mode/v1`（Messages: `/apps/anthropic`、ワークスペース ID 必須）
 
-**Token Plan** は `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` に切り替え、サイト / ワークスペースを無視します。注意: [Token Plan](https://bailian.console.aliyun.com/cn-beijing?tab=doc#/doc/?type=model&url=3029020)。Token Plan は、別のサイトを選択しても常に cn-beijing プランのエンドポイントを使用します。
+**Token Plan** は `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`（Messages: `https://token-plan.cn-beijing.maas.aliyuncs.com/apps/anthropic`）に切り替え、サイト / ワークスペース ID を無視します。注記: [Token Plan](https://bailian.console.aliyun.com/cn-beijing?tab=doc#/doc/?type=model&url=3029020)。Token Plan は、別のサイトを選択しても常に `cn-beijing` プランエンドポイントを使用します。
 
 インポート後にチャット可能。その他の機能はカタログに従います。
 
-宣言：**ウェブ検索**と**コードインタープリター**のプロバイダーツール（リクエストボディのスイッチで、アップストリームが実行）。
-
-### MiniMax
-
-使用するサイトの MiniMax コンソールで API キーを作成します: [中国](https://platform.minimax.cn/console/) または [国際](https://platform.minimax.io/console/)。
-
-**Messages API** (`anthropic`) に固定。国際 Messages ベース: `https://api.minimax.io/anthropic/v1`。
-
-- **国際** (デフォルト) — `https://api.minimax.io/v1` (Chat 形式) / `https://api.minimax.io/anthropic/v1` (Messages)
-- **中国** — `https://api.minimax.cn/v1`
-
-インポート後にチャット可能。上流の `/models` リストにはマルチモーダルフラグがなく、M3 のみが画像 / ビデオ入力をサポートするものとして扱われます。Vercel AI Gateway 経由の Open Responses では、MiniMax M3 は表示可能な思考ストリームを返しません。
-
-宣言：**ウェブ検索**プロバイダーツール（Messages API のサーバーツールで、アップストリームが実行）とビデオのファイルアップロード（`mm_file://` ファイル参照）。
-
-### Xiaomi
-
-[Xiaomi MiMo コンソール](https://platform.xiaomimimo.com/console/api-keys) で API キーを作成します。
-
-固定 **Chat Completions API**。デフォルトのベース: `https://api.xiaomimimo.com/v1`。
-
-インポート後にチャット。その他の機能はカタログに従います。
-
-### SiliconFlow
-
-使用するサイトの SiliconFlow コンソールで API キーを作成します: [International](https://cloud.siliconflow.com/me/account/ak) または [China](https://cloud.siliconflow.cn/me/account/ak)。
-
-ピッカー: **Chat Completions** または **Messages**。
-
-- **国際** (デフォルト) — `https://api.siliconflow.com/v1`
-- **中国** — `https://api.siliconflow.cn/v1`
-
-インポート後にチャット。その他の機能はカタログに従います。
-
-宣言：画像生成 API とビデオ生成 API。
-
-### StepFun
-
-[StepFun 中国サイト](https://platform.stepfun.com) または [国際サイト](https://platform.stepfun.ai) で API キーを作成します。Step Plan の注記: [Step Plan](https://platform.stepfun.com/docs/zh/step-plan/integrations/reasoning-api)。
-
-固定 **Chat Completions API**。
-
-- **インターナショナル**（デフォルト）— `https://api.stepfun.ai/v1`
-- **中国** — `https://api.stepfun.com/v1`
-
-**Step Plan** はパス `/step_plan/v1` を維持し、ホストだけを切り替えます（`api.stepfun.com` と `api.stepfun.ai`）。
-
-インポート後にチャット。推論はモデルに従います。
-
-宣言：**ウェブ検索**プロバイダーツール（ホスト実行。`max_results` 1–20）、ビデオのファイルアップロード（`stepfile://` ファイル参照、128 MiB 上限）、および画像生成 API。
-
-### Volcengine
-
-[Volcengine Ark コンソール](https://console.volcengine.com/ark/apiKey) で API キーを作成します。
-
-ピッカー: **Chat Completions** または **Responses API**。デフォルトのベース: `https://ark.cn-beijing.volces.com/api/v3`。
-
-インポート後にチャット。その他の機能はカタログに従います。
-
-宣言：ビデオ生成 API。
-
-### BytePlus
-
-[BytePlus Ark コンソール](https://console.byteplus.com/ark/apiKey) で API キーを作成します。
-
-ピッカー: **Chat Completions** または **Responses API**。デフォルトのベース: `https://ark.ap-southeast.bytepluses.com/api/v3`。
-
-インポート後にチャット。その他の機能はカタログに従います。
-
-宣言：ビデオ生成 API。
-
-### Meituan
-
-[LongCat コンソール](https://longcat.chat/platform/api_keys) で API キーを作成します。
-
-固定 **Chat Completions API**。デフォルトのベース: `https://api.longcat.chat/openai/v1`。
-
-インポート後にチャット。その他の機能はカタログに従います。
-
-宣言：thinking オン/オフのワイヤー符号化（`thinkingSwitch`）。thinking スイッチを持つモデルでトグルが機能するようになります。
-
-### Tencent TokenHub
-
-[Tencent TokenHub コンソール](https://console.cloud.tencent.com/tokenhub) で API キーを作成します。
-
-固定 **Chat Completions API**。ウィザードは Responses や Messages を提供しません。
-
-- **広州** (デフォルト) — `https://tokenhub.tencentmaas.com/v1`
-- **シンガポール** — `https://tokenhub-intl.tencentmaas.com/v1`
-
-インポート後にチャット。Chat に組み込まれた Web 検索に依存しないでください。TokenHub は Chat の `web_search_options` と Responses の `web_search` を文書化していますが、Chat の注入は実際には機能せず、Responses は一部のモデルでのみ利用可能です。したがって、{{product.name|mdx}} は Chat Completions のみを保持します。
-
-### Mistral
-
-[Mistral コンソール](https://console.mistral.ai) で API キーを作成します。
-
-固定 **Chat Completions API**。デフォルトのベース: `https://api.mistral.ai/v1`。
-
-インポート後にチャット。その他の機能はカタログに従います。
-
-### Cohere
-
-[Cohere ダッシュボード](https://dashboard.cohere.com) で API キーを作成します。
-
-固定 **Chat Completions API**。デフォルトのベース: `https://api.cohere.com/v2`。
-
-インポート後にチャット。その他の機能はカタログに従います。
-
-### Azure
-
-[Azure portal](https://portal.azure.com) で Azure OpenAI リソース用のキーを作成します。
-
-**Responses API** (`open-responses`) に固定されます。トランスポート選択はありません。
-
-- **リソース名** (必須) — 2〜64文字、英字、数字、ハイフンを使用可能。ハイフンで始まるまたは終わることはできません。
-
-{{product.name|mdx}} は `https://{resource}.openai.azure.com/openai/v1` を構築します。インポート後にチャットできます。画像生成は、マークされている場合に Azure カタログに従います。
+宣言: **ウェブ検索**および**コードインタープリター**のプロバイダーツール（アップストリームが実行するリクエストボディのスイッチ）、さらに Open Responses 上の `reasoningSummary` と `storedState`。
 
 ### Amazon Bedrock
 
 [AWS Bedrock コンソール](https://console.aws.amazon.com/bedrock) で、Bedrock を呼び出せる Bearer API キーまたは IAM ユーザーを作成します。
 
-**Amazon Bedrock** (`bedrock`) に固定されます。デフォルトのホスト形式: `https://bedrock.us-east-1.amazonaws.com`。
+**Amazon Bedrock**（`bedrock`）に固定。デフォルトのホスト形式: `https://bedrock.{awsRegion}.amazonaws.com`。
 
-- **AWS リージョン** (必須)、例: `us-east-1`
+- **AWS リージョン**（必須）、例: `us-east-1`
 - **認証**: **Bearer** または **IAM**
-  - Bearer — Bedrock API キーとモデル ID を貼り付けます。モデルは自動的に取得されません。
+  - Bearer — Bedrock API キーとモデル ID を貼り付けます。モデルは**自動的には**取得されません。
   - IAM — Access Key ID + Secret Access Key。{{product.name|mdx}} はアカウントから基盤モデルを一覧表示します。
 
-モデルを選択した後にチャットできます。他の機能はそのモデルに従います。Bearer キーは推論のみで機能します。`ListFoundationModels` は Bearer を受け付けないため、カタログのインポートには IAM が必要です。
+モデルを選択した後にチャット可能。その他の機能はそのモデルに従います。Bearer キーは推論のみで機能します。`ListFoundationModels` は Bearer を受け付けないため、カタログのインポートには IAM が必要です。
 
 リージョンは最終的な API ベースと `options.awsRegion` に物化されます。Bearer はプロバイダーキーとして、IAM は `accessKeyId` / `secretAccessKey` 認証スロットとして保存されます。
 
+### Anthropic
+
+_注目。_ [Anthropic コンソール](https://console.anthropic.com/settings/keys) で API キーを作成します。
+
+**Messages API**（`anthropic`）に固定。デフォルトのベース: `https://api.anthropic.com/v1`。
+
+インポート後にチャット可能。推論はモデルに従います。後のカタログエントリがマークしない限り、{{product.name|mdx}} 側の画像または動画生成スロットはありません。
+
+### Azure
+
+[Azure portal](https://portal.azure.com) で Azure OpenAI リソース用のキーを作成します。
+
+**Responses API**（`open-responses`）に固定。トランスポートピッカーはありません。
+
+- **リソース名**（必須）— 2〜64 文字の英字、数字、ハイフン。ハイフンで始めることも終わることもできません
+
+{{product.name|mdx}} は `https://{resourceName}.openai.azure.com/openai/v1` を構築します。インポート後にチャット可能。画像生成は、マークされている場合に Azure カタログに従います。`reasoningSummary` を宣言します。
+
+### Baseten
+
+[Baseten コンソール](https://app.baseten.co/settings/api_keys) で API キーを作成します。
+
+**Chat Completions API**（`openai-compatible`）に固定。デフォルトのベース: `https://inference.baseten.co/v1`。
+
+インポート後にチャット可能。その他の機能はカタログに従います。
+
+### BytePlus
+
+[BytePlus Ark コンソール](https://console.byteplus.com/ark/apiKey) で API キーを作成します。
+
+ピッカー: **Chat Completions**（`openai-compatible`、デフォルト）または **Responses API**（`open-responses`）。デフォルトのベース: `https://ark.ap-southeast.bytepluses.com/api/v3`。
+
+インポート後にチャット可能。その他の機能はカタログに従います。
+
+宣言: 動画生成 API、リテラルの `stream_options` リクエストボディマージ、および Open Responses 上の `defaultInputItemStatus` / `storedState`。
+
+### Cerebras
+
+Cerebras コンソールで API キーを作成します。
+
+**Chat Completions API**（`openai-compatible`）に固定。デフォルトのベース: `https://api.cerebras.ai/v1`。
+
+インポート後にチャット可能。{{product.name|mdx}} は認証済みの Shared Inference モデル一覧を取得し、利用可能な場合は公開カタログメタデータで補完します。
+
+宣言: `inlineImageInput`（画像入力を base64 データ URL として物化します）。
+
+### ChatGPT
+
+_注目。_ **ChatGPT OAuth** でブラウザからサインインします — API キーは不要です。
+
+**Responses API**（`open-responses`）に固定。デフォルトのベース: `https://api.openai.com/v1`。
+
+{{product.name|mdx}} は OAuth 認証情報バンドルを OS キーリングの `provider::{id}::oauth` に保存し、ベアラートークンを自動更新します。アカウントが使用量上限またはプラン利用対象外エラーに達した場合、会話内に直接アクション（**使用量を管理** / **プランをアップグレード**）付きのローカライズされた復旧カードが表示されます。
+
+Sign in with ChatGPT (SIWC) モデルカタログ（`GET /v1/models`）をインポートします。推論およびドキュメント / 画像入力はカタログに従います。
+
+宣言: **ウェブ検索**プロバイダーツール（アップストリームがリクエスト内で実行）、さらに `auth: "chatgpt-oauth"`、`statelessStreamingResponses`、`applyPatch`、`reasoningSummary`。
+
+### Cloudflare AI Gateway
+
+[Cloudflare ダッシュボード](https://developers.cloudflare.com/ai-gateway/) で API トークンを作成します。アカウント ID も必要です。
+
+ピッカー: **Chat Completions**（デフォルト）、**Open Responses**、または **Messages**。ベースはアカウントから構築されます: `https://api.cloudflare.com/client/v4/accounts/{accountId}/ai/v1`。
+
+- **アカウント ID**（必須）— 32 文字の 16 進数
+- **ゲートウェイ ID**（任意）— リテラルの `cf-aig-gateway-id` リクエストヘッダーとして書き込まれます
+
+アカウント ID がないとウィザードは API ベースを構築できません。Cloudflare AI Gateway にはモデルカタログ API がないため、モデル ID は手動で入力してください。
+
+宣言: Chat Completions 上の `toolsRejectReasoningEffort`、および Open Responses 上の `reasoningSummary`。
+
+### Cohere
+
+[Cohere ダッシュボード](https://dashboard.cohere.com) で API キーを作成します。
+
+**Chat Completions API**（`openai-compatible`）に固定。デフォルトのベース: `https://api.cohere.com/v2`（モデルカタログは `https://api.cohere.com/v1/models` から取得）。
+
+インポート後にチャット可能。その他の機能はカタログに従います。
+
+### DeepInfra
+
+[DeepInfra ダッシュボード](https://deepinfra.com/dash/keys) で API キーを作成します。
+
+**Chat Completions API**（`openai-compatible`）に固定。デフォルトのベース: `https://api.deepinfra.com/v1/openai`。
+
+インポート後にチャット可能。その他の機能はカタログに従います。
+
+宣言: 画像生成 API および動画生成 API。
+
+### DeepSeek
+
+[DeepSeek プラットフォーム](https://platform.deepseek.com/api-keys) で API キーを作成します。
+
+デフォルトのトランスポート: **Chat Completions API**（`openai-compatible`）、ベース `https://api.deepseek.com/v1`。プリセットで宣言されている代替トランスポートは **Open Responses**（`open-responses`、ベース `https://api.deepseek.com`）および **Messages**（`anthropic`、ベース `https://api.deepseek.com/anthropic`）です。
+
+インポート後にチャット可能。推論はモデルに従います。
+
+宣言: **ウェブ検索**プロバイダーツール（静的な `function` 宣言。{{product.name|mdx}} が `POST /v1/tools/search` で呼び出しを実行）。
+
+### Fireworks AI
+
+[Fireworks コンソール](https://app.fireworks.ai/settings/users/api-keys) で API キーを作成します。
+
+ピッカー: **Chat Completions**（デフォルト）、**Open Responses**、または **Messages**。Chat / Responses ベース: `https://api.fireworks.ai/inference/v1`。Messages ベース: `https://api.fireworks.ai/inference`。
+
+インポート後にチャット可能。その他の機能は Fireworks カタログに従います。Open Responses 上で `reasoningSummary` を宣言します。
+
+### Google
+
+_注目。_ [Google AI Studio](https://aistudio.google.com/apikey) で API キーを作成します。
+
+**Chat Completions API**（`openai-compatible`）に固定。ウィザードにトランスポートピッカーはありません。デフォルトのベース: `https://generativelanguage.googleapis.com/v1beta`。
+
+インポート後にチャット可能。画像生成はカタログがマークしている場合にのみ割り当てられます。Vertex AI（GCP プロジェクト / ロケーション）の場合は、[Google Vertex AI](#google-vertex-ai) を使用してください。
+
 ### Google Vertex AI
 
-Vertex AI が有効な GCP プロジェクトを使用します。認証は ADC、サービスアカウント、または Express API キーです。一般的な OpenAI キーではありません。
+Vertex AI が有効な GCP プロジェクトを使用します。認証は ADC、サービスアカウント、または Express API キーであり、一般的な OpenAI キーではありません。
 
-**Chat Completions API** に固定され、ウィザードにトランスポートのピッカーはありません。ベースは `https://{location}-aiplatform.googleapis.com/v1/projects/{project}/locations/{location}` になります。
+**Chat Completions API**（`openai-compatible`）に固定。ウィザードにトランスポートピッカーはありません。ベースは `https://{location}-aiplatform.googleapis.com/v1/projects/{project}/locations/{location}` になります。
 
-- **GCP プロジェクト ID** と **ロケーション** (必須)、例: `us-central1`
+- **GCP プロジェクト ID** および **ロケーション**（必須）、例: `us-central1`
 - **認証**
-  - **ADC** — このマシン上の Application Default Credentials (`GOOGLE_APPLICATION_CREDENTIALS`)
-  - **サービスアカウント** — クライアントメール + 秘密鍵。モデル一覧の取得に使用されます。
-  - **Express API キー** — カタログを取得できません。モデル ID を手動で追加してください。
+  - **ADC** — このマシン上の Application Default Credentials（`GOOGLE_APPLICATION_CREDENTIALS`）
+  - **サービスアカウント** — クライアントメール + 秘密鍵。モデル一覧の取得に使用されます
+  - **Express API キー** — `https://aiplatform.googleapis.com/v1/publishers/google` を使用し、プロジェクト / ロケーションは不要で、カタログは取得できません。モデル ID を手動で追加してください
 
-モデルを選択した後にチャットできます。GCP プロジェクトを持たない AI Studio キーの場合は、[Google](#google) を使用してください。Express モードではモデル一覧をインポートできません。サービスアカウントモードでは、モデルを一覧表示するためにメールと秘密鍵の両方が必要です。
+モデルを選択した後にチャット可能。GCP プロジェクトを使わない AI Studio キーの場合は、[Google](#google) を使用してください。サービスアカウントモードではモデル一覧の取得にメールと秘密鍵の両方が必要で、`options.project` / `options.location` とともに `clientEmail` / `privateKey` 認証スロットに保存されます。
 
-サービスアカウントは `clientEmail` / `privateKey` 認証スロットに保存され、`options.project` / `options.location` を伴います。Express モードは Express API ベースを書き込み、プロジェクト / ロケーションは不要です。
+### Groq
+
+[Groq コンソール](https://console.groq.com) で API キーを作成します。
+
+**Chat Completions API**（`openai-compatible`）に固定。デフォルトのベース: `https://api.groq.com/openai/v1`。
+
+インポート後にチャット可能。Groq が公開している場合、推論はモデルに従います。
+
+### Hugging Face
+
+[Hugging Face 設定](https://huggingface.co/settings/tokens) でトークンを作成します。
+
+**Open Responses API**（`open-responses`）に固定。デフォルトのベース: `https://router.huggingface.co/v1`。
+
+インポート後にチャット可能。その他の機能はルーターカタログに従います。
+
+宣言: 画像生成 API および動画生成 API、さらに `reasoningSummary`。
+
+### Kimi Code
+
+[Kimi Code コンソール](https://www.kimi.com/code/console) で Kimi Code API キーを作成します。
+
+デフォルトのトランスポート: **Chat Completions API**（`openai-compatible`）。プリセットは CLI または `config.json` 向けに **Messages API**（`anthropic`）も宣言しています。
+
+- **国際**（デフォルト）— `https://api.kimi.ai/coding/v1`（Messages: `https://api.kimi.ai/coding`）
+- **中国** — `https://api.kimi.com/coding/v1`（Messages: `https://api.kimi.com/coding`）
+
+インポート後にチャット可能。これは [Moonshot AI](#moonshot-ai) とは別です。Kimi Code キーと Moonshot Open Platform キーは異なる接続であり、ここでのホスト検索エンドポイントは Kimi Code 固有です。
+
+宣言: **ウェブ検索**プロバイダーツール（OpenAI 互換ルート上の `POST /search` でホストが実行）、動画ファイルアップロード（`ms://` ファイル参照）、およびリテラルの `stream_options` リクエストボディマージ。
+
+### Meituan
+
+[LongCat コンソール](https://longcat.chat/platform/api_keys) で API キーを作成します。
+
+デフォルトのトランスポート: **Chat Completions API**（`openai-compatible`）、ベース `https://api.longcat.chat/openai/v1`。プリセットは CLI または `config.json` 向けに **Messages API**（`anthropic`、ベース `https://api.longcat.chat/anthropic/v1`）も宣言しています。
+
+インポート後にチャット可能。その他の機能はカタログに従います。
+
+宣言: thinking オン/オフのワイヤー符号化（`thinkingSwitch`）。thinking スイッチを持つモデルでトグルが機能するようになります。
+
+### Meta
+
+Meta AI 開発者コンソールで API キーを作成します。
+
+デフォルトのトランスポート: **Responses API**（`open-responses`）。プリセットは CLI または `config.json` 向けに **Chat Completions API**（`openai-compatible`）および **Messages API**（`anthropic`）も宣言しています。3 つのトランスポートはすべてベース `https://api.meta.ai/v1` を使用します。
+
+インポート後にチャット可能。推論およびマルチモーダル機能はカタログに従います。
+
+宣言: Open Responses および Messages 上の **ウェブ検索** プロバイダーツール（Chat Completions にはなし）、`responsesFileUpload` を伴う Open Responses ファイルアップロード（`/files`、purpose `user_data`、上限 1 GiB）、`reasoningSummary`、Chat Completions 上の `chatMediaValidation`、および画像生成 API。
+
+### MiniMax
+
+使用するサイトの MiniMax コンソールで API キーを作成します: [中国](https://platform.minimax.cn/console/) または [国際](https://platform.minimax.io/console/)。
+
+デフォルトのトランスポート: **Messages API**（`anthropic`）。プリセットは CLI または `config.json` 向けに **Chat Completions API**（`openai-compatible`）も宣言しています。
+
+- **国際**（デフォルト）— `https://api.minimax.io/anthropic/v1`（Messages）/ `https://api.minimax.io/v1`（Chat Completions）
+- **中国** — `https://api.minimax.cn/anthropic/v1`（Messages）/ `https://api.minimax.cn/v1`（Chat Completions）
+
+インポート後にチャット可能。上流の `/models` リストにはマルチモーダルフラグがなく、M3 のみが画像 / 動画入力をサポートするものとして扱われます。Vercel AI Gateway 経由の Open Responses では、MiniMax M3 は表示可能な思考ストリームを返しません。
+
+宣言: **ウェブ検索**プロバイダーツール（アップストリームが実行する Messages API サーバーツール）およびリージョン固定の動画ファイルアップロード（`https://api.minimax.io/v1/files/upload` または `https://api.minimax.cn/v1/files/upload`、`mm_file://` ファイル参照）。
+
+### Mistral
+
+[Mistral コンソール](https://console.mistral.ai) で API キーを作成します。
+
+**Chat Completions API**（`openai-compatible`）に固定。デフォルトのベース: `https://api.mistral.ai/v1`。
+
+インポート後にチャット可能。その他の機能はカタログに従います。
+
+### Modal
+
+Modal ワークスペースで **Proxy Token**（`wk-ID.ws-SECRET`）を作成します — Member トークンや API トークンではなく Proxy Token を使用してください。
+
+デフォルトのトランスポート: **Chat Completions API**（`openai-compatible`）。プリセットは CLI または `config.json` 向けに **Open Responses API**（`open-responses`）および **Messages API**（`anthropic`）も宣言しています。3 つのトランスポートはすべてベース `https://inference.us-west.modal.direct/v1` を使用します。
+
+カタログにはワークスペースにデプロイされた Shared Endpoints のみが一覧表示されます。エンドポイントをデプロイする前に接続し、デプロイ後に再接続してモデル一覧を更新できます。
+
+### Moonshot AI
+
+使用するサイトの Moonshot コンソールで API キーを作成します: [中国](https://platform.kimi.com/console/api-keys) または [国際](https://platform.kimi.ai/console/api-keys)。
+
+**Chat Completions API**（`openai-compatible`）に固定。トランスポートピッカーはありません。
+
+- **国際**（デフォルト）— `https://api.moonshot.ai/v1`
+- **中国** — `https://api.moonshot.cn/v1`
+
+これは Moonshot Open Platform プロバイダーであり、[Kimi Code](#kimi-code) ではありません。Kimi Code キーと Moonshot Open Platform キーは異なる接続です。
+
+宣言: **ウェブ検索**プロバイダーツール（静的な `function` ツールスキーマ。{{product.name|mdx}} が `POST /v1/tools/search_pro` で呼び出しを実行）および動画ファイルアップロード（`ms://` ファイル参照）。
+
+### Nebius Token Factory
+
+Nebius Token Factory で API キーを作成します。
+
+ピッカー: **Chat Completions**（`openai-compatible`、デフォルト）または **Open Responses**（`open-responses`）。デフォルトのベース: `https://api.tokenfactory.nebius.com/v1`。
+
+インポート後にチャット可能。`/models?verbose=true` からアクティブなテキスト出力言語モデルと、宣言された画像・動画入力モダリティをインポートします。
+
+### OpenAI
+
+_注目。_ [OpenAI プラットフォーム](https://platform.openai.com/api-keys) で API キーを作成します。{{product.name|mdx}} は OpenAI の使用量を販売しません。
+
+**Responses API**（`open-responses`）に固定。トランスポートピッカーはありません。デフォルトのベース: `https://api.openai.com/v1`。
+
+インポート後にチャット可能。推論はモデルに従います。画像および動画生成は、カタログがそれらの機能をマークした場合にのみ表示されます — 画像 / 動画モデルスロットで割り当ててください。
+
+宣言: **ウェブ検索**プロバイダーツール（アップストリームがリクエスト内で実行）、`applyPatch`、`reasoningSummary`、および画像生成 API。
+
+### OpenRouter
+
+[OpenRouter](https://openrouter.ai/keys) でキーを作成します。
+
+ピッカー: **Chat Completions**（デフォルト）、**Open Responses**、または **Messages**。デフォルトのベース: `https://openrouter.ai/api/v1`。
+
+チャットに加えて、OpenRouter がそれらのモデルを公開している場合、カタログでマークされた画像または動画生成を利用できます。
+
+宣言: 動画生成 API、`openRouterAnthropicReasoning`、および Open Responses 上の `reasoningSummary`。
+
+### SiliconFlow
+
+使用するサイトの SiliconFlow コンソールで API キーを作成します: [国際](https://cloud.siliconflow.com/me/account/ak) または [中国](https://cloud.siliconflow.cn/me/account/ak)。
+
+ピッカー: **Chat Completions**（デフォルト）または **Messages**。
+
+- **国際**（デフォルト）— `https://api.siliconflow.com/v1`
+- **中国** — `https://api.siliconflow.cn/v1`
+
+インポート後にチャット可能。その他の機能はカタログに従います。
+
+宣言: 画像生成 API および動画生成 API。
+
+### SpaceXAI
+
+_注目。_ [SpaceXAI コンソール](https://console.x.ai/team/default/api-keys) で API キーを作成します。
+
+**Open Responses API**（`open-responses`）に固定。デフォルトのベース: `https://api.x.ai/v1`。
+
+インポート後にチャット可能。推論、画像、動画はインポートされたカタログに従います — 表示されたらスロットを割り当ててください。
+
+宣言: **ウェブ検索**プロバイダーツール（アップストリームがリクエスト内で実行）および `reasoningSummary`。
+
+### StepFun
+
+[StepFun 中国プラットフォーム](https://platform.stepfun.com) または [国際プラットフォーム](https://platform.stepfun.ai) で API キーを作成します。Step Plan の注記: [Step Plan](https://platform.stepfun.com/docs/zh/step-plan/integrations/reasoning-api)。
+
+デフォルトのトランスポート: **Chat Completions API**（`openai-compatible`）。プリセットは CLI または `config.json` 向けに **Open Responses API**（`open-responses`）および **Messages API**（`anthropic`）も宣言しています。
+
+- **国際**（デフォルト）— `https://api.stepfun.ai/v1`（Chat / Responses）/ `https://api.stepfun.ai`（Messages）
+- **中国** — `https://api.stepfun.com/v1`（Chat / Responses）/ `https://api.stepfun.com`（Messages）
+
+**Step Plan** は `https://api.stepfun.com/step_plan/v1`（Chat / Responses）または `https://api.stepfun.com/step_plan`（Messages）に切り替わり、サイト選択を上書きします。
+
+インポート後にチャット可能。推論はモデルに従います。
+
+宣言: **ウェブ検索**プロバイダーツール（`POST /search` でホストが実行、`max_results` 1–20）、動画ファイルアップロード（`stepfile://` ファイル参照、上限 128 MiB）、および画像生成 API。
+
+### Tencent TokenHub
+
+[Tencent TokenHub コンソール](https://console.cloud.tencent.com/tokenhub) で API キーを作成します。
+
+**Chat Completions API**（`openai-compatible`）に固定。ウィザードは Responses や Messages を提供しません。
+
+- **広州**（デフォルト）— `https://tokenhub.tencentmaas.com/v1`
+- **シンガポール** — `https://tokenhub-intl.tencentmaas.com/v1`
+
+インポート後にチャット可能。Chat に組み込まれたウェブ検索には依存しないでください。TokenHub は Chat の `web_search_options` と Responses の `web_search` を文書化していますが、Chat の注入は実際には機能せず、Responses は一部のモデルでのみ利用可能です。そのため {{product.name|mdx}} は Chat Completions のみを維持します。
+
+### Together AI
+
+[Together AI コンソール](https://api.together.ai/settings/api-keys) で API キーを作成します。
+
+**Chat Completions API**（`openai-compatible`）に固定。デフォルトのベース: `https://api.together.ai/v1`。
+
+インポート後にチャット可能。カタログがマークしている場合のみ、画像または動画のスロットを割り当ててください。
+
+宣言: 画像生成 API および動画生成 API。
+
+### Vercel AI Gateway
+
+_注目。_ [Vercel AI Gateway](https://vercel.com/docs/ai-gateway) ダッシュボードでキーを作成します。
+
+**Open Responses API**（`open-responses`）に固定。デフォルトのベース: `https://ai-gateway.vercel.sh/v1`。
+
+チャットに加えてゲートウェイカタログが公開する機能を利用できます。画像生成はタグではなく、カタログの `type=image` から取得されます。
+
+タグからビジョンや画像生成を推測しないでください。このゲートウェイ経由の MiniMax M3 は、Open Responses で表示可能な思考ストリームを返しません。
+
+宣言: **Perplexity Search** プロバイダーツール（ゲートウェイがリクエスト内で実行）、`reasoningSummary`、および画像 / 動画生成 API。
+
+### Volcengine
+
+[Volcengine Ark コンソール](https://console.volcengine.com/ark/apiKey) で API キーを作成します。
+
+ピッカー: **Chat Completions**（`openai-compatible`、デフォルト）または **Responses API**（`open-responses`）。デフォルトのベース: `https://ark.cn-beijing.volces.com/api/v3`。
+
+インポート後にチャット可能。その他の機能はカタログに従います。
+
+宣言: 動画生成 API、リテラルの `stream_options` リクエストボディマージ、および Open Responses 上の `defaultInputItemStatus` / `storedState`。
+
+### Xiaomi
+
+[Xiaomi MiMo コンソール](https://platform.xiaomimimo.com/console/api-keys) で API キーを作成します。
+
+デフォルトのトランスポート: **Chat Completions API**（`openai-compatible`）、ベース `https://api.xiaomimimo.com/v1`。プリセットは CLI または `config.json` 向けに **Open Responses API**（`open-responses`、ベース `https://api.xiaomimimo.com/v1`）および **Messages API**（`anthropic`、ベース `https://api.xiaomimimo.com/anthropic`）も宣言しています。
+
+インポート後にチャット可能。その他の機能はカタログに従います。
+
+宣言: `maxInlineMediaBytes`（Chat Completions 上の 50 MiB インラインメディア上限）および Open Responses 上の `reasoningSummary`。
+
+### Z.ai
+
+[Z.ai コンソール](https://z.ai/manage-apikey/apikey-list) で API キーを作成します。コーディングプランの注記: [GLM Coding Plan](https://docs.z.ai/devpack/quick-start)。
+
+**Chat Completions API**（`openai-compatible`）に固定。デフォルトのベース: `https://api.z.ai/api/paas/v4`。
+
+デフォルトの PaaS ベースの代わりに `https://api.z.ai/api/coding/paas/v4` を使用するには、ウィザードで **GLM Coding Plan** をオンにします。
+
+インポート後にチャット可能。推論はモデルに従います。
+
+宣言: **ウェブ検索**プロバイダーツール（`POST /web_search` でホストが実行、`max_results` 1–50）。
+
+### Zhipu AI
+
+[Zhipu AI コンソール](https://bigmodel.cn/console) で API キーを作成します。コーディングプランの注記: [GLM Coding Plan](https://docs.bigmodel.cn/cn/coding-plan/quick-start)。
+
+**Chat Completions API**（`openai-compatible`）に固定。デフォルトのベース: `https://open.bigmodel.cn/api/paas/v4`。
+
+**GLM Coding Plan** をオンにすると、`https://open.bigmodel.cn/api/coding/paas/v4` を使用します。
+
+インポート後にチャット可能。推論はモデルに従います。
+
+宣言: **ウェブ検索**プロバイダーツール（`POST /web_search` でホストが実行、`max_results` 1–50）。
 
 ### カスタム
 
 エンドポイントが期待する API キーを使用します。{{product.name|mdx}} がホストするカスタムプロバイダーはありません。
 
-選択肢: **Chat Completions**、**Open Responses**、または **Messages**。**ベース URL** を指定する必要があります。空のままにした場合のプレースホルダーのデフォルトは `https://api.openai.com/v1` です。
+ピッカー: **Chat Completions**、**Open Responses**、または **Messages**。**ベース URL** を指定する必要があります。空のままにした場合のプレースホルダーのデフォルトは `https://api.openai.com/v1` です。
 
-ベンダーが文書化しているルートを入力します。ベンダーが要求する場合はバージョンサフィックスも含めます (`/v1`、`/v1/openai` など)。{{product.name|mdx}} はカスタムエンドポイントのパスを推測しません。
+ベンダーが文書化しているルートを入力します。ベンダーが要求する場合はバージョンサフィックスも含めます（`/v1`、`/v1/openai`、…）。{{product.name|mdx}} はカスタムエンドポイントのパスを推測しません。
 
 プロバイダーエントリの表示名を設定して、複数のカスタムエンドポイントを区別しやすくすることもできます。
 
-接続後、モデル ID をインポートまたは入力します。エンドポイントが {{product.name|mdx}} が理解できるカタログを公開しない場合は、ウィザードでチャット/画像/ビデオの機能をマークします。
+接続後、モデル ID をインポートまたは入力します。エンドポイントが {{product.name|mdx}} が理解できるカタログを公開しない場合は、ウィザードでチャット / 画像 / 動画の機能をマークします。

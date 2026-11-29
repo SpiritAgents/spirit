@@ -17,7 +17,9 @@ Do not change the login form. Add a focused test next to the existing session te
 
 ## Adjunta contexto
 
-En Desktop, adjunta archivos abiertos, selecciones o un elemento del Browser cuando la tarea se trate de ese lugar exacto. El agente aún tiene que leer el archivo para ver el contenido actual: los adjuntos son referencias, no un sustituto de [tools](./tools.mdx).
+Escribe `@` en el compositor para referenciar archivos del espacio de trabajo o navegar por directorios en la lista de sugerencias. Los archivos de texto se adjuntan al turno (truncados cuando superan el límite de inyección de contexto), y las imágenes, videos, audio y documentos admitidos se adjuntan como archivos multimedia. Las referencias no válidas, faltantes, ilegibles, binarias o no admitidas (incluidas rutas relativas fuera del espacio de trabajo) se ignoran de forma segura al enviar en lugar de hacer fallar el turno.
+
+En Desktop, también puedes adjuntar archivos abiertos, selecciones o un elemento del Browser cuando la tarea se trate de ese lugar exacto. Para archivos grandes o cambiantes, el agente aún puede usar [herramientas](./tools.mdx) para leer el contenido actual del espacio de trabajo.
 
 ## Elige primero un modo
 
@@ -32,4 +34,4 @@ Consulta [Modes](./modes.mdx).
 
 Con la aprobación **predeterminada**, el agente se detiene antes de editar o ejecutar un comando. Lee el diff y luego aprueba o rechaza. No actives la omisión hasta que confíes en el ciclo. Consulta [Approvals](./approvals.mdx).
 
-La finalización en línea del editor (Tab) no es parte de esta conversación. Configúrala en Configuración → Tab.
+La finalización en línea del editor (Tab) no es parte de esta conversación. Configúrala en **Configuración → Tab**.

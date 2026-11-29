@@ -1,6 +1,6 @@
 ---
 title: Fehlerbehebung
-description: Alte Konfiguration, unbeaufsichtigte Blöcke, Pairing-Sperren, fehlende Schlüssel und Installationspfad-Verwechslungen.
+description: Alte Konfiguration, unbeaufsichtigte Blöcke, Remote-Steuerung-Kopplung, fehlende Schlüssel und Installationspfad-Verwechslungen.
 ---
 
 ## config.json wird abgelehnt
@@ -21,13 +21,18 @@ Sie haben Binärdateien in `SPIRIT_HOME` (`~/.spirit`) installiert. Sitzungen un
 
 Öffnen Sie die [Anbieterseite](./providers.mdx) für diesen Anbieter. Überprüfen Sie Standort, Plan-Endpunkt, Azure-Ressource, Cloudflare-Konto, Bedrock-Region / IAM oder Vertex-Projekt / Standort. TokenHub bleibt bei Chat Completions. Bedrock Bearer kann Modelle nicht auflisten.
 
-## Schlüssel nicht im Schlüsselbund
+## Schlüssel nicht im Schlüsselbund oder OAuth abgelaufen
 
-Verbinden Sie erneut unter **Einstellungen → Modelle** oder `spirit model add`. Der Assistent schreibt den Schlüsselbund **vor** `config.json`. Fügen Sie keine Schlüssel in das Repository ein.
+Verbinden Sie erneut unter **Einstellungen → Modelle**, führen Sie `/model add` in der TUI aus oder führen Sie `spirit model add <name> --provider <id> --key <key>` in der Shell aus. Der Assistent schreibt den Schlüsselbund **vor** `config.json`. Fügen Sie keine Schlüssel in das Repository ein.
 
-## Web-Host-Pairing fehlgeschlagen
+Wenn eine **ChatGPT**-OAuth-Sitzung abläuft oder einen Autorisierungsfehler zurückgibt, verbinden Sie ChatGPT unter **Einstellungen → Modelle** erneut, um das Token zu aktualisieren.
 
-Falscher Code → versuchen Sie es erneut. Fünf Fehlversuche sperren das Pairing (`PAIRING_LOCKED`), bis Sie den Web-Host unter **Einstellungen → Netzwerke** neu starten. Der Host muss Pairing unterstützen; eine generische Web-Vorschau zeigt möglicherweise an, dass dies nicht der Fall ist.
+## Remote-Steuerung-Kopplung fehlgeschlagen
+
+- Stellen Sie sicher, dass **Remote-Steuerung** unter **Einstellungen → Remote-Steuerung** (oder über `spirit remote enable`) aktiviert ist und der Workbench-Host läuft.
+- Das Deaktivieren der Remote-Steuerung oder das Ändern von Abhörhost oder Port verwirft jede ausstehende Kopplung; starten Sie nach dem Aktualisieren der Einstellungen eine neue Kopplung.
+- Jedes neue Gerät erfordert eine ausdrückliche Genehmigung auf dem Host (**Erlauben** unter Desktop oder `y` bei `spirit remote pair`). Das Ablehnen einer Anfrage rotiert Kopplungs-URL und QR-Code, öffnen oder scannen Sie daher den neuen Link.
+- Wenn ein zuvor gekoppelter Browser den Zugriff verliert, widerrufen Sie den veralteten Geräteeintrag, falls er noch aufgeführt ist, und koppeln Sie das Gerät erneut. Siehe [Remote-Steuerung](./customize/remote-control.mdx).
 
 ## LSP fehlt
 

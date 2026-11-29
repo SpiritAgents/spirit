@@ -1,27 +1,64 @@
 ---
 title: 安全
-description: 钥匙串、审批和本机 loopback 守护进程。无遥测。
+description: 钥匙串、审批、工作区信任、远程控制、沙箱化 MCP Apps 与隐私。无遥测。
 ---
 
-## 钥匙串
+## 钥匙串与凭证
 
-API Key、Bedrock / Vertex 密钥、扩展密钥和 GitHub 集成 token 存在操作系统钥匙串。服务名是 `{{product.name}}`。
+操作系统钥匙串是提供商 API Key、Bedrock / Vertex 凭证、**ChatGPT OAuth** 凭证包以及扩展密钥（包括 GitHub、Exa、Linear、Notion、Vercel 等内置连接器的 OAuth 令牌）的默认密钥存储位置。服务名是 `{{product.name}}`。
 
-连接向导写入的提供商 Key 使用账户方案 `provider::{id}`——每个 `config.json` 提供商条目一个；Bedrock IAM、Vertex 服务账号这类复合凭证槽位用 `provider::{id}::{slot}`。过大的密钥可能在钥匙串里分片。
+- 连接向导写入的提供商 Key 使用 `provider::{id}`——每个 `config.json` 提供商条目一个。
+- Bedrock IAM、Vertex 服务账号这类复合凭证槽位使用 `provider::{id}::{slot}`。
+- **ChatGPT OAuth** 将可刷新的 OAuth 凭证包存储在 `provider::{id}::oauth` 下。
+- 扩展密钥使用 `extension::{extensionId}::secret::{slot}`。
 
-`config.json` 里是提供商条目和模型引用，不是密钥本身——除非你显式声明了逃生口：明文 `apiKey`（不推荐）、`apiKeyEnv` 环境变量引用，或指向外部钥匙串条目的 `apiKeyKeyring` / 槽位级 `keyring` 引用。见[配置](./config.mdx)。
+过大的密钥可能在钥匙串里分片。
 
-## 审批
+默认情况下，`config.json` 中只保存提供商条目和模型引用，而不保存密钥本身——但在显式配置时也支持声明式凭证通道：环境变量引用（`apiKeyEnv` / `env`）、外部钥匙串引用（`apiKeyKeyring` / `keyring`）或明文逃生口（`apiKey` / `value`，不推荐）。见[配置](./config.mdx)。
 
-见[审批](./agent/approvals.mdx)。默认是安全的起点。绕过仍会为 `ask_questions` 和挂钩 `ask` 停下。
+密钥绝不会写入快照、广播、日志或领域错误载荷中。
 
-## 本机守护进程
+## 审批与 `deny` 优先级
+
+见[审批](./agent/approvals.mdx)。**默认审批**是安全的起点。
+
+`permission` 中的 `deny` 规则具有绝对优先级，始终会阻断执行——即使处于**绕过审批**模式，也无视规则顺序、会话记忆或挂钩返回的 `allow`。绕过审批同样仍会为 `ask_questions`、需要用户回答的扩展流程以及返回 `ask` 的 `preToolUse` 挂钩停下。
+
+## 工作区能力信任
+
+工作区定义的[挂钩](./customize/hooks.mdx)（`{{product.workspaceDataFolderName}}/hooks.json` 及引用的挂钩脚本）和工作区[任务](./customize/tasks.mdx)（`{{product.workspaceDataFolderName}}/tasks.json` 与 `.vscode/tasks.json`）在打开仓库时不会自动运行。
+
+执行前，{{product.name|mdx}} 会对工作区配置（对于挂钩还包括挂钩脚本内容）计算 SHA-256 内容哈希，并提示你选择仅在当前会话信任或永久信任。永久授权按工作区根目录和内容哈希存储在 `{spiritDataDir}/workspace-capability-trust.json` 中。只要工作区文件或引用的挂钩脚本发生任何改动，哈希就会变化并重新提示确认。
+
+## 本机守护进程与远程控制
 
 Desktop 与 CLI 共用的守护进程绑在 **`127.0.0.1`** 随机端口。客户端用 `{spiritDataDir}/server.token`（权限 `0600`）发 `Authorization: Bearer`。
 
 `0.0.0.0` 远程访问**不是**已开放的产品路径。不要把局域网绑定当成托管云 Agent。
 
-Web Host 配对是 Desktop 上另一套 6 位码。失败 5 次会锁定，直到重启 Web Host。见 [Desktop](./desktop.mdx)。
+[远程控制](./customize/remote-control.mdx)默认绑定 **`127.0.0.1:7788`**。配对采用携带随机 Bearer 令牌的一次性配对链接或二维码，随后必须在宿主上显式点击 **允许** / **拒绝** 确认后才会授予访问权限。已批准的设备令牌仅以 SHA-256 哈希形式保存在 `config.json`（`webHost.devices`）中，可按设备随时撤销（立即断开活跃连接）；远程浏览器会将令牌存于 `localStorage` 的 `spirit-web-host-token` 键下，并在页面加载时从 URL 中移除查询参数令牌。
+
+## MCP Apps 隔离
+
+交互式 MCP App HTML 视图（`ui://` / `text/html;profile=mcp-app`）运行在专用的跨源双层 iframe 沙箱宿主内（桌面端为 `spirit-mcp-sandbox://sandbox/index.html`，HTTP 宿主为专用的回环沙箱端口）。
+
+- 外层沙箱代理返回严格的 HTTP Content-Security-Policy（`object-src 'none'`、`form-action 'none'`、受限的 `frame-ancestors`）。
+- 内层 `srcdoc` iframe 应用按资源声明的 CSP（默认 `default-src 'none'`，仅放行显式声明的 HTTPS 或回环源）以及声明式权限门控（`camera`、`microphone`、`geolocation`、`clipboardWrite`）。
+- MCP App HTML 载荷上限为 10 MiB，每个服务器并发会话上限为 4 个。
+
+## 扩展能力与密钥
+
+扩展能力声明位于市场索引（`marketplace.json`）中，由注册表背书扩展可以请求的能力（例如 `mcp`、`hooks`、`tool-execution` 或 `secret-storage`）。
+
+`reviewStatus` 为 `unverified` 或 `revoked` 的非内置扩展（包括通过本地 ZIP 导入到个人注册表的扩展）在安装与更新时会被显式审查确认门控拦截。
+
+扩展密钥限定在 `manifest.secretSlots` 声明的槽位内，并在操作系统钥匙串中按扩展隔离。扩展无法访问未声明的槽位或其他扩展的密钥；更新时移除的槽位会被删除，卸载时会清除该扩展存储的全部密钥。
+
+## 链接预览与网页抓取安全
+
+`web_fetch` 仅接受 `http` 和 `https` URL，且在**默认审批**下需要审批。
+
+Agent 的 Open Graph 链接预览在宿主侧安全加载 HTML 文档：仅接受不含内嵌凭证的 `http` / `https` URL；校验 DNS 与重定向目标均解析到公网地址（防止内网 SSRF，仅放行匹配的回环源）；拒绝非 HTML 响应；并限制重定向次数（最多 5 次）、文档大小（512 KiB）与超时时间（8 秒）。预览图在 UI 中以 `referrerPolicy="no-referrer"` 渲染，且资源 URL 会过滤掉私有或本地主机名。
 
 ## 隐私
 

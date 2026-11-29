@@ -26,25 +26,73 @@ description: 在工作階段、工具和子智慧體事件上執行指令碼。�
 
 在相同事件上，使用者條目和工作區條目會依該順序串接。它們不會互相覆寫。
 
-在 **設定 → 掛鉤** 中管理它們。使用 CLI 的 `spirit hook list` 和 `spirit hook validate` 進行驗證。內建的技能 `create-hook` 會草擬一個掛鉤。[擴充功能](../develop/extensions.mdx) 捆綁的掛鉤只在該擴充功能啟用時執行，不會出現在此設定清單。
+擴充功能貢獻的 Hook 會在執行階段直接從已啟用的[擴充功能](../develop/extensions.mdx)資訊清單載入，而不是合併到使用者或工作區的 `hooks.json`。它們在相同事件上於使用者與工作區 Hook 之後執行，不會出現在**設定 → 掛鉤**中，也不受工作區能力信任閘門限制。
+
+在**設定 → 掛鉤**中管理使用者與工作區 Hook。使用 CLI 的 `spirit hook list` 和 `spirit hook validate` 進行驗證。內建的 Skill `create-hook` 會草擬一個 Hook。
+
+## 工作區能力信任
+
+工作區 Hook（`{workspace}/{{product.workspaceDataFolderName}}/hooks.json`）隨存放庫一同送達，因此 {{product.name|mdx}} 在執行前需要您的核准。使用者 Hook 預設受信任。
+
+- 核准會針對涵蓋 `hooks.json` 與所參照指令碼檔案的 SHA-256 內容雜湊進行驗證。
+- **允許一次**與**拒絕**會在目前工作階段中針對該確切內容雜湊記住。
+- **永遠信任**會在 `{spiritDataDir}/workspace-capability-trust.json` 中儲存永久授權（與[任務](./tasks.mdx)共用同一個儲存檔，Hook 與任務各自獨立追蹤）。
+- 編輯 `hooks.json` 或任何參照的指令碼都會改變雜湊值並再次提示（包括信任對話方塊開啟期間檔案發生變更的情況）。沒有信任提示的非互動式主機預設會拒絕工作區 Hook。
 
 ## 檔案欄位
 
 根物件必須包含 `version` 和 `hooks`。`version` 目前僅接受 `1`。
 
-| 欄位      | 說明                                              |
-| --------- | ------------------------------------------------- |
-| `version` | 必填。必須為 `1`                                  |
-| `hooks`   | 必填。物件。鍵為事件名稱；值為該事件的掛鉤陣列 |
+| 欄位      | 說明                                           |
+| --------- | ---------------------------------------------- |
+| `version` | 必填。必須為 `1`                               |
+| `hooks`   | 必填。物件。鍵為事件名稱；值為該事件的 Hook 陣列 |
 
-### 每個掛鉤
+### 每個 Hook
 
-| 欄位         | 說明                                                                                                                              |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| `command`    | 必填。指令碼路徑。相對路徑會相對於設定目錄解析，且必須保持在該目錄內                                                              |
-| `timeout`    | 選填。逾時秒數。必須為正數。預設為 `30`                                                                                           |
-| `failClosed` | 選填。當指令碼當機、逾時或向 stdout 寫入無效 JSON 時，是否要封鎖。預設為不封鎖                                                    |
-| `matcher`    | 選填。非空白的正規表示式。在 `preToolUse` / `postToolUse` 時比對工具名稱，或在 `subagentStart` / `subagentEnd` 時比對子智慧體類型 |
+| 欄位         | 說明                                                                                                                                                                                                    |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `command`    | 必填。指令碼路徑。相對路徑會相對於設定目錄解析，且必須保持在該目錄內（包含解析符號連結之後）                                                                                                            |
+| `timeout`    | 選填。逾時秒數。必須為正數。預設為 `30`                                                                                                                                                                 |
+| `failClosed` | 選填。當設為 `true` 時，若命令路徑無效、指令碼遺失或無法存取／不可執行、執行錯誤、逾時、非零結束代碼（`2` 除外）或 stdout JSON 無效，即拒絕該動作。預設為 `false`                                       |
+| `matcher`    | 選填。非空白的正規表示式，在 `preToolUse` / `postToolUse` 比對 `toolName`，或在 `subagentStart` / `subagentEnd` 比對 `subagentType`。若 matcher 在執行階段不是有效的正規表示式，會記錄警告並略過該 Hook 項目 |
+
+## 輸入與輸出合約
+
+每個 Hook 執行時的工作目錄設為其設定目錄，並從 `stdin` 接收 JSON 負載。
+
+### 輸入 JSON
+
+每個事件都包含這些通用欄位：`hookEventName`、`sessionId`、`conversationPath`、`workspaceRoot`、`model` 與 `timestamp`（ISO 8601）。
+
+事件專屬欄位：
+
+| 事件            | 額外欄位                                                                                                                     |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `sessionStart`  | `source`（`"startup" \| "resume" \| "open"`）                                                                                |
+| `sessionEnd`    | `reason`（`"abort" \| "close" \| "switch"`）                                                                                 |
+| `submitPrompt`  | `prompt`、`messageId`                                                                                                        |
+| `preToolUse`    | `toolName`、`toolCallId`、`toolInput`                                                                                        |
+| `postToolUse`   | `toolName`、`toolCallId`、`toolInput`、`toolOutput`、`durationMs`、`failed`                                                  |
+| `subagentStart` | `subagentSessionId`、`subagentType`、`task`                                                                                  |
+| `subagentEnd`   | `subagentSessionId`、`subagentType`、`status`（`"completed" \| "error" \| "aborted"`）、`task`、`summary`、`modifiedFiles`   |
+
+### 輸出 JSON 與結束代碼
+
+- **結束代碼 `0`** — 成功；若 `stdout` 包含 JSON 物件，會套用其欄位。
+- **結束代碼 `2`** — 拒絕該動作（`permission: "deny"`），並與寫入 `stdout` 的任何 JSON 欄位合併。
+- **其他結束代碼、當機、逾時或無效的非空白 JSON** — 記錄為失敗；僅當 `failClosed: true` 時才封鎖。
+
+選填 `stdout` JSON 物件支援的欄位：
+
+| 欄位                | 用途                                                                                                                                               |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `permission`        | 用於前置事件（`submitPrompt`、`preToolUse`、`subagentStart`）的 `"allow"`、`"deny"` 或 `"ask"`；最嚴格者勝出（`deny` > `ask` > `allow`），且 `deny` 會停止後續 Hook |
+| `userMessage`       | 顯示給使用者的訊息                                                                                                                                 |
+| `agentMessage`      | 回傳給智慧體的訊息                                                                                                                                 |
+| `updatedInput`      | 替換後的工具輸入物件                                                                                                                               |
+| `additionalContext` | 附加至 Hook 執行結果的額外上下文                                                                                                                   |
+| `followupMessage`   | 後續跟進訊息文字                                                                                                                                   |
 
 ## 範例
 

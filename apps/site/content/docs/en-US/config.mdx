@@ -24,32 +24,39 @@ Typical files:
   config.json
   mcp.json
   hooks.json
+  tasks.json
+  workspace-capability-trust.json
   AGENTS.md
   skills/
   chats/
+  transcripts/
   plans/
   extensions/
   automations/
   dreams/
+  dream-logs/
   server.token
   server/instances/
 ```
 
-CLI binaries use SPIRIT_HOME. On Unix, the Stable install and shared data may have the same parent directory; bin/ and cli/ remain installation files. The installer setting does not select the shared-data directory.
+CLI binaries use `SPIRIT_HOME`. On Unix, the Stable install and shared data may have the same parent directory; `bin/` and `cli/` remain installation files. The installer setting does not select the shared-data directory.
 
 ## config.json v1
 
 `schemaVersion` must be `1`. Any other value is rejected — delete the old file and [reconnect a provider](./providers.mdx). There is no migration from older shapes.
 
-Core fields:
+Core top-level fields:
 
 - `providers` — connected providers: endpoint, transport, credentials, models
 - `activeModel`
 - `imageGenerationModel` / `videoGenerationModel` / `secondaryLanguageModel`
 - `agents` — agent toggles such as `agents.providerTools.enabled`
 - `permission` — permission allowlist rules
+- `webHost` — [Remote Control](./customize/remote-control.mdx) host settings and paired device records
 
 `activeModel` and the other model slots are model refs: `{ "providerId": "…", "name": "…" }`, where `providerId` is a `providers[].id` and `name` is one of its `models[].name`.
+
+Unknown top-level keys in `config.json` are preserved (pass-through) across section merges and writes, so unrelated tool or future settings survive updates.
 
 ### Provider entries
 
@@ -67,15 +74,28 @@ Connection-level fields:
 - `providerTools` — tools the provider exposes (web search, code interpreter). See [Provider Tools](./agent/tools.mdx#provider-tools)
 - `fileUpload` — the upload channel for local files that should not go inline (`path` / `url`, `purpose`, `idPath`, `refTemplate`, `maxBytes`). Absent = media go inline
 - `imageApi` / `videoApi` — API shape names for image / video generation; absent = no such generation
-- `options` — transport parameters; the legal key set depends on `transportKind` × `sdk` (`awsRegion` for bedrock, `project` / `location` for `@ai-sdk/google-vertex`, `auth` / `storedState` / `applyPatch` switches on open-responses). Unknown keys are rejected
+- `options` — transport parameters; the legal key set depends on `transportKind` × `sdk`, and unknown keys are rejected:
+  - `bedrock`: `awsRegion`
+  - `@ai-sdk/google-vertex`: `project`, `location`
+  - `open-responses`: `auth` (`"aws-sigv4"` / `"chatgpt-oauth"`), `storedState`, `statelessStreamingResponses`, `responsesFileUpload`, `applyPatch`, `reasoningSummary`, `defaultInputItemStatus`, `openRouterAnthropicReasoning`
+  - `openai-compatible`: `toolsRejectReasoningEffort`, `maxInlineMediaBytes`, `inlineImageInput`, `applyPatch`, `chatMediaValidation`, `openRouterAnthropicReasoning`
 - `models` (required array, may be empty)
 
-Model-level fields — `capabilities`, `contextLength`, `outputLimit`, `reasoningEffort`, `supportedReasoningEfforts`, `reasoningMode`, `supportedReasoningModes`, `supportsThinkingType`, `supportsThinkingSwitch`, `thinkingSwitch`, `serviceTiers`, `serviceTier` — may also be declared flat on the provider entry as defaults inherited by every model; a model's own declaration wins. Inside `models[]`, everything except `name` is optional, and absent means undeclared, not a default.
+Inheritable model-level fields — `capabilities`, `contextLength`, `outputLimit`, `reasoningEffort`, `supportedReasoningEfforts`, `effortSemantics`, `effort`, `supportedEfforts`, `defaultEffort`, `thinkingCapabilities`, `reasoningMode`, `supportedReasoningModes`, `supportsThinkingType`, `supportsThinkingSwitch`, `thinkingSwitch`, `serviceTiers`, `serviceTier` — may also be declared flat on the provider entry as defaults inherited by every model; a model's own declaration wins. Inside `models[]`, everything except `name` is optional, and absent means undeclared, not a default.
 
-- `capabilities` tokens: `languageModel`, `image`, `audio`, `video`, `imageGeneration`, `videoGeneration`
+Model-only fields (valid inside `models[]`, never inherited from the provider entry):
+
+- `thinkingEnabled` — user thinking on/off state (not a capability); requires `supportsThinkingSwitch: true`
+- `applyPatch` — opt a single model into `apply_patch` (`true`, on `openai-compatible` or `open-responses`)
+- `transportKind` and `sdk` — per-model connection override; both must be declared together
+
+Key model field rules:
+
+- `capabilities` tokens: `languageModel`, `image`, `audio`, `document`, `video`, `imageGeneration`, `videoGeneration`
 - `outputLimit` is the output token cap, separate from `contextLength`
 - `supportedReasoningEfforts` / `supportedReasoningModes` / `serviceTiers` are the sole picker and validation sources — an out-of-list selection is a load-time error, never silently clamped
-- `thinkingEnabled` is your thinking on/off state (not a capability); it is model-level only and requires `supportsThinkingSwitch` declared
+- Output-effort models set `effortSemantics: "output"` with `supportedEfforts`, optional `defaultEffort`, and `effort` (`"default"` or a declared effort); these cannot be mixed with `reasoningEffort` / `supportedReasoningEfforts`
+- `thinkingCapabilities` declares `{ supported?: boolean, types?: { adaptive?, betweenTools?, disabled?, enabled? } }`
 
 ### Key channels
 
@@ -99,9 +119,21 @@ Composite credentials (Bedrock IAM, Vertex service accounts) use a `credentials`
 
 Slot names are protocol fields — `apiKey`, `accessKeyId` / `secretAccessKey` (Bedrock IAM / SigV4), `clientEmail` / `privateKey` (Vertex) — and unknown slots are rejected. Each slot resolves `value` → `env` → `keyring` → internal keyring (`provider::{id}::{slot}`; the `apiKey` slot is plain `provider::{id}`). Flat keys and `credentials.apiKey` cannot coexist in one entry.
 
+**ChatGPT OAuth** entries (`options.auth: "chatgpt-oauth"`) store a refreshable OAuth bundle in the internal keyring under `provider::{id}::oauth` rather than an API key slot.
+
 ### agents.providerTools
 
 `agents.providerTools.enabled` gates all provider-declared tools at once (renamed from `agents.webSearch.enabled`; the semantics did not change: opt-out, on by default). Set to `false`, no provider tool entries or body switches reach requests.
+
+### Remote Control (`webHost`)
+
+[Remote Control](./customize/remote-control.mdx) stores its configuration and paired device inventory under the top-level `webHost` section of `config.json`:
+
+- `enabled` — whether Remote Control is enabled (`false` by default)
+- `host` — listen address (`"127.0.0.1"` by default)
+- `port` — listen port (`7788` by default)
+- `hasCompletedPairing` — whether at least one remote device has completed pairing
+- `devices` — approved remote devices (`id`, `name`, SHA-256 `tokenHash`, and connection metadata; raw bearer tokens are never stored)
 
 ### Catalog refresh and reconnect
 
@@ -130,21 +162,23 @@ The old `tool-permissions.json` (written by the "Always Trust" button) is deprec
 
 | Path                                             | Role                                       |
 | ------------------------------------------------ | ------------------------------------------ |
-| `{{product.workspaceDataFolderName}}/AGENTS.md`    | Workspace [rule](./customize/rules.mdx)    |
+| `{{product.workspaceDataFolderName}}/AGENTS.md`  | Workspace [rule](./customize/rules.mdx)    |
 | `{{product.workspaceDataFolderName}}/skills/`    | Workspace [skills](./customize/skills.mdx) |
 | `{{product.workspaceDataFolderName}}/mcp.json`   | Workspace [MCP](./customize/mcp.mdx)       |
 | `{{product.workspaceDataFolderName}}/hooks.json` | Workspace [hooks](./customize/hooks.mdx)   |
+| `{{product.workspaceDataFolderName}}/tasks.json` | Workspace [tasks](./customize/tasks.mdx)   |
 
-Also used: `{workspace}/AGENTS.md`, `{workspace}/.agents/skills/`, `~/.agents/AGENTS.md`, `~/.agents/skills/`, `{workspace}/plans/`.
+Also used: `{workspace}/AGENTS.md`, `{workspace}/.agents/skills/`, `{workspace}/.vscode/tasks.json`, `~/.agents/AGENTS.md`, `~/.agents/skills/`, `{workspace}/plans/`.
 
 ## Environment variables
 
-| Variable                                                          | Role                               |
-| ----------------------------------------------------------------- | ---------------------------------- |
-| `SPIRIT_DATA_DIR`                                                 | Data directory                     |
-| `SPIRIT_SERVER_DATA_DIR`                                          | Server data directory (wins)       |
-| `SPIRIT_ACP_DATA_DIR` / `SPIRIT_ACP_WORKSPACE`                    | [ACP](./acp.mdx)                   |
-| `SPIRIT_HOME` / `SPIRIT_VERSION` / `SPIRIT_DOWNLOAD_HOST`         | CLI installer                      |
-| `SPIRIT_API_KEY` / `SPIRIT_API_BASE`                              | [CLI](./cli.mdx) process overrides |
-| `SPIRIT_WEB_HOST` / `SPIRIT_WEB_PORT` / `SPIRIT_DESKTOP_WEB_HOST` | Desktop Web Host                   |
-| `SPIRIT_TERMINAL_SHELL`                                           | Desktop PTY shell                  |
+| Variable                                                          | Role                                                   |
+| ----------------------------------------------------------------- | ------------------------------------------------------ |
+| `SPIRIT_DATA_DIR`                                                 | Data directory                                         |
+| `SPIRIT_SERVER_DATA_DIR`                                          | Server data directory (wins)                           |
+| `SPIRIT_PRODUCT_QUALITY`                                          | Build quality (`stable` or `dev`)                      |
+| `SPIRIT_ACP_DATA_DIR` / `SPIRIT_ACP_WORKSPACE`                    | [ACP](./acp.mdx)                                       |
+| `SPIRIT_HOME` / `SPIRIT_VERSION` / `SPIRIT_DOWNLOAD_HOST`         | CLI installer                                          |
+| `SPIRIT_API_KEY` / `SPIRIT_API_BASE`                              | [CLI](./cli.mdx) process overrides                     |
+| `SPIRIT_WEB_HOST` / `SPIRIT_WEB_PORT` / `SPIRIT_DESKTOP_WEB_HOST` | [Remote Control](./customize/remote-control.mdx) host  |
+| `SPIRIT_TERMINAL_SHELL`                                           | Desktop PTY shell                                      |

@@ -69,6 +69,12 @@ Quando nenhuma regra corresponde, aplica-se um fallback de localização integra
 
 Entradas inválidas (padrões vazios, ações desconhecidas, blocos que não são objetos) são descartadas com avisos de lint.
 
+## Pré-visualizações de arquivo e rebobinar
+
+Quando uma ferramenta de arquivo para para aprovação, o {{product.name|mdx}} anexa uma pré-visualização estruturada no momento da autorização — uma pré-visualização de diff para `create_file`, `create_plan`, `edit_file`, `delete_file` e `apply_patch`, ou uma pré-visualização de conteúdo para chamadas `read_file` e `ls` fora do workspace (até 2 MiB; alvos binários e muito grandes voltam ao prompt simples).
+
+Assim que uma gravação de arquivo é aprovada e executada, o host registra snapshots antes e depois da edição para que [rebobinar](./sessions.mdx#rewind) possa desfazer as alterações de arquivo do agente de forma limpa e ignorar qualquer arquivo que você tenha modificado depois, em vez de sobrescrever o seu trabalho.
+
 ## Lembrando aprovações
 
 O prompt de aprovação oferece três opções:

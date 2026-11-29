@@ -3,21 +3,28 @@ title: Subagents
 description: Delegate a scoped task to a child session, optionally in a git worktree.
 ---
 
-The agent can call `subagent` to start a child session. The child works on an isolated task and returns only its final result to the parent.
+The agent can call `subagent` to start a child session (or resume an existing session by ID). The child works on a scoped task and returns its final result to the parent.
 
 ## Arguments
 
-| Field              | Required | Role                                                     |
-| ------------------ | -------- | -------------------------------------------------------- |
-| `task`             | yes      | What the child should do                                 |
-| `success_criteria` | no       | How the child knows it is done                           |
-| `context_summary`  | no       | Short background the child should not have to rediscover |
-| `files_to_inspect` | no       | Paths to read first                                      |
-| `expected_output`  | no       | Shape of the result the parent wants back                |
-| `worktree`         | no       | `true` to edit in an isolated git worktree               |
+| Field        | Required | Role                                                                                                                                                    |
+| ------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prompt`     | yes      | Prompt sent to the child agent                                                                                                                          |
+| `session_id` | no       | Resume an existing session by ID. Omit to create a new hidden subagent session                                                                          |
+| `model`      | no       | Optional model in `providerId::modelId` format. Omit to inherit the main agent model for a new child or keep the target session's model when resuming   |
+| `background` | no       | Optional `{ type, delay }` object when background tasks are enabled (`type` defaults to `true`; `delay` defaults to `30` seconds, `0` returns right away) |
+| `worktree`   | no       | `true` to switch the target session to an isolated Git worktree and persist that location (or continue there if already in one)                         |
 
-Use `worktree: true` when the child will edit files and other children may edit at the same time. Omit it for read-only work.
+Use `worktree: true` when the child will edit files and other work may touch the same repository at the same time. Omit it for read-only work.
+
+## Worktree cleanup and retention
+
+When `worktree: true` creates a worktree, {{product.name|mdx}} adds a linked Git worktree at `{repoRoot}.worktrees/spirit-subagent-*` on a `spirit/subagent-*` branch starting from the parent workspace's `HEAD`.
+
+- If setup fails or rolls back before the child starts, cleanup deletes the worktree and branch only while `HEAD` is unchanged.
+- If the child subagent creates new commits in its worktree, cleanup **retains** that worktree and branch instead of deleting them.
+- Worktree isolation does **not** automatically merge commits back into the main branch — review and merge or cherry-pick the branch explicitly when you want those changes.
 
 ## Limits
 
-A child already running inside a worktree cannot start another worktree. Session start and end can run hooks (`subagentStart` / `subagentEnd`). You can inspect child sessions from the subagent viewer on Desktop or `/subagent` in the CLI TUI.
+Nested subagents are not supported (a subagent cannot spawn a new child subagent). When resuming via `session_id`, a target session that has a pending approval or questionnaire, or is already being prompted by another agent, fails the call rather than being overwritten. Session start and end can run hooks (`subagentStart` / `subagentEnd`). You can inspect child sessions from the subagent viewer on Desktop or `/subagent` in the CLI TUI.

@@ -1,0 +1,68 @@
+---
+title: Remote Control
+description: Access a running {{product.name}} Workbench Host from a browser on
+  another device with explicit pairing approval.
+---
+
+Remote Control lets a browser on a phone, tablet, or another machine connect to a running {{product.name|mdx}} Workbench Host over HTTP. It is backed by the same local shared daemon as [Desktop](../desktop.mdx) and the [CLI](../cli.mdx) — the web client receives authenticated snapshots rather than running a second agent.
+
+## Enable and configure
+
+Open **Settings → Remote Control** on Desktop and enable **Remote Control**, or run `spirit remote enable` from the CLI.
+
+- **Default listen address:** `127.0.0.1`
+- **Default listen port:** `7788`
+
+You can change **Listen Address** and **Listen Port** in **Settings → Remote Control** or with `spirit remote config --host <host> --port <port>`.
+
+Development overrides: `SPIRIT_DESKTOP_WEB_HOST=1`, `SPIRIT_WEB_HOST`, `SPIRIT_WEB_PORT`.
+
+**Binding `0.0.0.0` or exposing the host to the public internet is not an open product path.** The daemon and Workbench Host stay on loopback by default. Only bind a LAN IPv4 address on a trusted network you control. See [Security](../security.mdx).
+
+## Pair a device
+
+Pairing requires Remote Control to be enabled and a Workbench Host to be running. When you run `spirit remote enable` or `spirit remote pair` from the CLI, {{product.name|mdx}} starts a standalone Workbench Host automatically if Desktop is not already running one.
+
+1. Start pairing:
+   - **Desktop:** open **Settings → Remote Control** and click **Pair**.
+   - **CLI:** run `spirit remote pair [--name <name>] [--origin <origin>]` (or `/remote pair [name]` in the TUI).
+2. The host generates a one-time pairing URL and QR code (an SVG QR code on Desktop, or a terminal QR code in the CLI).
+3. Open the link or scan the QR code in the remote browser. The browser saves the token in `localStorage` under `spirit-web-host-token`, removes the token from the URL bar, and sends an access request.
+4. Confirm the request on the host. The confirmation prompt shows client metadata (user agent and IP):
+   - **Allow** (Desktop) / `y` (CLI): stores a SHA-256 hash of the device token on the host and completes pairing.
+   - **Deny** (Desktop) / `n` (CLI): discards the request and rotates to a new pairing URL and QR code.
+   - Closing the pairing dialog cancels the pending pairing.
+
+Disabling Remote Control or changing the listen host or port clears any pending pairing.
+
+## Manage paired devices
+
+**Settings → Remote Control** lists paired devices with their last used time and a **Revoke Access** button. The host also tracks each device's online / offline status, creation time, last connection time, and last seen IP / user agent.
+
+- **Rename:** `spirit remote rename <device_id> <name>` (or `/remote rename <device_id> <name>` in the TUI).
+- **Revoke:** click **Revoke Access** in Desktop or run `spirit remote revoke <device_id>`. Revoking a device immediately closes its active connections and invalidates its token.
+
+## CLI commands
+
+```bash
+spirit remote enable [--host <host>] [--port <port>]
+spirit remote disable
+spirit remote status
+spirit remote config [--host <host>] [--port <port>]
+spirit remote pair [--name <name>] [--origin <origin>]
+spirit remote list
+spirit remote rename <device_id> <name>
+spirit remote revoke <device_id>
+```
+
+Inside the TUI, `/remote` supports the same subcommands (`enable`, `disable`, `status`, `config`, `pair`, `list`, `rename`, `revoke`).
+
+## Web client capabilities
+
+A paired browser client supports:
+
+- Threads, streaming output, and tool approvals
+- **Files**, **Terminal**, and **Git** workspace panels
+- **MCP Apps**, served through a dedicated cross-origin MCP App sandbox HTTP server started automatically alongside the Workbench Host (see [MCP](./mcp.mdx))
+
+The embedded **Browser** tab remains **Electron only** and is not shown in the web client.

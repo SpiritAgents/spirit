@@ -1,10 +1,47 @@
 ---
 title: 集成
-description: GitHub Device Login。Token 进钥匙串。
+description: 通过经验证的内置扩展连接 GitHub、Exa、Linear、Notion 和 Vercel，OAuth 凭证保存在系统钥匙串中。
 ---
 
-**设置 → 集成** 用 OAuth 设备码流程连接 GitHub。你在浏览器里批准；{{product.name|mdx}} 把 token 写入系统钥匙串，服务名 `{{product.name}}`。
+内置集成作为经验证的扩展随 **内置** 市场提供。你可以在 Desktop 侧栏的 **扩展** 页进行管理——或在 CLI 中通过 `spirit extension install <name>` 安装——并在 Desktop 的 **设置** 中管理已启用的设置项与授权。
 
-完整面板在 Electron 应用里可用。其他壳可能会提示能力受限。
+每个内置连接器都会在 Desktop 中通过 OAuth 完成授权，并将令牌保存在服务名为 `{{product.name}}` 的操作系统钥匙串中。
 
-[自动化](./automations.mdx) 要先接 GitHub，才能按 PR 或 Issue 触发。断开 GitHub 会去掉这条触发路径；已有的定时自动化继续跑。
+## 内置连接器
+
+| 连接器 | 认证流程       | 提供的能力                                                                                   |
+| ------ | -------------- | -------------------------------------------------------------------------------------------- |
+| GitHub | OAuth（设备码） | GitHub MCP 服务器、Desktop **拉取请求** 工作区标签页、`https://github.com` 链接处理器、输入框附件、自动化 |
+| Exa    | OAuth（CIMD）   | 远程 HTTP MCP 服务器，提供独立联网搜索与网页抓取                                             |
+| Linear | OAuth（CIMD）   | 远程 HTTP MCP 服务器，用于处理 Issue、项目与周期（Cycles）                                   |
+| Notion | OAuth（CIMD）   | 远程 HTTP MCP 服务器，用于处理页面、数据库与文档                                             |
+| Vercel | OAuth（CIMD）   | 远程 HTTP MCP 服务器，用于查看部署、项目与日志                                               |
+
+### GitHub
+
+通过 GitHub OAuth 设备码流程授权，并添加：
+
+- **GitHub MCP 服务器** — 通过远程 HTTP MCP 向 Agent 暴露 GitHub 工具。
+- **拉取请求工作区标签页** — 在 Desktop 内浏览、查看、审查与合并拉取请求，同时注册 `https://github.com` 链接处理器，直接在该标签页中打开匹配链接。
+- **输入框附件** — 将拉取请求视图中的差异片段或选中内容直接发送到当前活跃线程。
+- **自动化触发器** — [自动化](./automations.mdx)按拉取请求或 Issue 触发前的必备连接。
+
+### Exa
+
+使用带客户端 ID 元数据文档（CIMD）的 OAuth 连接 Exa 的远程 HTTP MCP 服务器。提供独立联网搜索与网页抓取，适合作为没有内置联网搜索的模型提供商的搭配工具。Exa 的授权请求头为可选项，你可以随时连接账号以获取更高额度或鉴权访问，也可以随时断开连接。
+
+### Linear
+
+使用 OAuth（CIMD）连接 Linear 的远程 HTTP MCP 服务器，让 Agent 读取并处理 Issue、项目与周期。
+
+### Notion
+
+使用 OAuth（CIMD）连接 Notion 的远程 HTTP MCP 服务器，让 Agent 搜索并处理页面、数据库与文档。
+
+### Vercel
+
+使用 OAuth（CIMD）连接 Vercel 的远程 HTTP MCP 服务器，让 Agent 查看部署、项目与日志。
+
+## 断开连接
+
+撤销或断开某个扩展的授权会从系统钥匙串中删除其凭证，并暂停依赖该连接的功能——例如 [自动化](./automations.mdx) 中的 GitHub 拉取请求和 Issue 触发器会停止触发，而已有的定时自动化继续运行。你可以随时在扩展的 **设置** 或 **扩展** 页重新授权。

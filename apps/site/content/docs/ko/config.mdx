@@ -23,32 +23,39 @@ Breaking Change: 이전 플랫폼 디렉터리를 자동으로 읽거나 마이�
   config.json
   mcp.json
   hooks.json
+  tasks.json
+  workspace-capability-trust.json
   AGENTS.md
   skills/
   chats/
+  transcripts/
   plans/
   extensions/
   automations/
   dreams/
+  dream-logs/
   server.token
   server/instances/
 ```
 
-CLI 바이너리는 SPIRIT_HOME을 사용합니다. Unix에서는 Stable 설치와 공유 데이터가 같은 상위 디렉터리를 사용할 수 있지만 bin/과 cli/는 설치 파일입니다. 설치 설정은 공유 데이터 디렉터리를 결정하지 않습니다.
+CLI 바이너리는 `SPIRIT_HOME`을 사용합니다. Unix에서는 Stable 설치와 공유 데이터가 같은 상위 디렉터리를 사용할 수 있지만 `bin/`과 `cli/`는 설치 파일입니다. 설치 설정은 공유 데이터 디렉터리를 결정하지 않습니다.
 
 ## config.json v1
 
 `schemaVersion`은 `1`이어야 합니다. 다른 값은 모두 거부됩니다 — 이전 파일을 삭제하고 [프로바이더를 다시 연결](./providers.mdx)하세요. 이전 형태에서의 마이그레이션은 없습니다.
 
-핵심 필드:
+핵심 최상위 필드:
 
 - `providers` — 연결된 프로바이더: 엔드포인트, 전송, 자격 증명, 모델
 - `activeModel`
 - `imageGenerationModel` / `videoGenerationModel` / `secondaryLanguageModel`
 - `agents` — `agents.providerTools.enabled` 같은 에이전트 토글
 - `permission` — 권한 허용 목록 규칙
+- `webHost` — [원격 제어](./customize/remote-control.mdx) 호스트 설정 및 페어링된 기기 기록
 
 `activeModel` 등의 모델 슬롯은 모델 참조입니다: `{ "providerId": "…", "name": "…" }`. 여기서 `providerId`는 `providers[].id`이고 `name`은 그 `models[].name` 중 하나입니다.
+
+`config.json`의 알 수 없는 최상위 키는 섹션 병합 및 쓰기 과정에서 그대로 보존(pass-through)되므로, 무관한 도구 설정이나 향후 설정이 업데이트 후에도 유지됩니다.
 
 ### 프로바이더 항목
 
@@ -66,15 +73,28 @@ CLI 바이너리는 SPIRIT_HOME을 사용합니다. Unix에서는 Stable 설치�
 - `providerTools` — 프로바이더가 노출하는 도구 (웹 검색, 코드 인터프리터). [프로바이더 도구](./agent/tools.mdx#provider-tools)를 참조하세요
 - `fileUpload` — 인라인에 적합하지 않은 로컬 파일의 업로드 채널 (`path` / `url`, `purpose`, `idPath`, `refTemplate`, `maxBytes`). 생략 = 미디어는 인라인으로 전송
 - `imageApi` / `videoApi` — 이미지 / 비디오 생성의 API 형태 이름. 생략 = 해당 생성 능력 없음
-- `options` — 전송 매개변수. 유효한 키 집합은 `transportKind` × `sdk`로 정의됩니다 (bedrock의 `awsRegion`, `@ai-sdk/google-vertex`의 `project` / `location`, open-responses의 `auth` / `storedState` / `applyPatch` 스위치). 알 수 없는 키는 거부됩니다
+- `options` — 전송 매개변수. 유효한 키 집합은 `transportKind` × `sdk`에 따라 결정되며 알 수 없는 키는 거부됩니다:
+  - `bedrock`: `awsRegion`
+  - `@ai-sdk/google-vertex`: `project`, `location`
+  - `open-responses`: `auth`(`"aws-sigv4"` / `"chatgpt-oauth"`), `storedState`, `statelessStreamingResponses`, `responsesFileUpload`, `applyPatch`, `reasoningSummary`, `defaultInputItemStatus`, `openRouterAnthropicReasoning`
+  - `openai-compatible`: `toolsRejectReasoningEffort`, `maxInlineMediaBytes`, `inlineImageInput`, `applyPatch`, `chatMediaValidation`, `openRouterAnthropicReasoning`
 - `models` (필수 배열, 비어 있을 수 있음)
 
-모델 수준 필드 — `capabilities`, `contextLength`, `outputLimit`, `reasoningEffort`, `supportedReasoningEfforts`, `reasoningMode`, `supportedReasoningModes`, `supportsThinkingType`, `supportsThinkingSwitch`, `thinkingSwitch`, `serviceTiers`, `serviceTier` — 는 프로바이더 항목에 플랫하게 선언하여 모든 모델이 상속하는 기본값으로 쓸 수 있으며, 모델 자체의 선언이 우선합니다. `models[]` 안에서는 `name` 외에는 모두 선택 사항이며, 생략은 기본값이 아니라 미선언을 의미합니다.
+상속 가능한 모델 수준 필드 — `capabilities`, `contextLength`, `outputLimit`, `reasoningEffort`, `supportedReasoningEfforts`, `effortSemantics`, `effort`, `supportedEfforts`, `defaultEffort`, `thinkingCapabilities`, `reasoningMode`, `supportedReasoningModes`, `supportsThinkingType`, `supportsThinkingSwitch`, `thinkingSwitch`, `serviceTiers`, `serviceTier` — 는 프로바이더 항목에 플랫하게 선언하여 모든 모델이 상속하는 기본값으로 쓸 수 있으며, 모델 자체의 선언이 우선합니다. `models[]` 안에서는 `name` 외에는 모두 선택 사항이며, 생략은 기본값이 아니라 미선언을 의미합니다.
 
-- `capabilities` 토큰: `languageModel`, `image`, `audio`, `video`, `imageGeneration`, `videoGeneration`
+모델 전용 필드(`models[]` 내부에서만 유효하며 프로바이더 항목에서 상속되지 않음):
+
+- `thinkingEnabled` — 사용자의 thinking 온/오프 상태(능력 선언이 아님). `supportsThinkingSwitch: true`가 필요합니다
+- `applyPatch` — 단일 모델에서 `apply_patch`를 선택 활성화(`true`, `openai-compatible` 또는 `open-responses`에서 지원)
+- `transportKind` 및 `sdk` — 모델별 연결 재정의. 둘 다 함께 선언해야 합니다
+
+주요 모델 필드 규칙:
+
+- `capabilities` 토큰: `languageModel`, `image`, `audio`, `document`, `video`, `imageGeneration`, `videoGeneration`
 - `outputLimit`은 출력 토큰 상한으로, `contextLength`와 별개입니다
 - `supportedReasoningEfforts` / `supportedReasoningModes` / `serviceTiers`는 선택기와 검증의 유일한 소스입니다 — 목록 밖의 값을 선택하면 로드 시 오류이며, 조용히 클램프되지 않습니다
-- `thinkingEnabled`는 사용자의 thinking 온/오프 상태입니다 (능력 선언이 아님). 모델 수준 전용이며 `supportsThinkingSwitch` 선언이 필요합니다
+- 출력 노력(output-effort) 모델은 `effortSemantics: "output"`과 함께 `supportedEfforts`, 선택적 `defaultEffort`, 그리고 `effort`(`"default"` 또는 선언된 effort 값)를 설정합니다. 이는 `reasoningEffort` / `supportedReasoningEfforts`와 혼용할 수 없습니다
+- `thinkingCapabilities`는 `{ supported?: boolean, types?: { adaptive?, betweenTools?, disabled?, enabled? } }`를 선언합니다
 
 ### 키 채널
 
@@ -98,9 +118,21 @@ CLI 바이너리는 SPIRIT_HOME을 사용합니다. Unix에서는 Stable 설치�
 
 슬롯 이름은 프로토콜 필드입니다 — `apiKey`, `accessKeyId` / `secretAccessKey` (Bedrock IAM / SigV4), `clientEmail` / `privateKey` (Vertex). 알 수 없는 슬롯은 거부됩니다. 각 슬롯은 `value` → `env` → `keyring` → 내부 키링 순으로 해석됩니다 (`provider::{id}::{slot}`; `apiKey` 슬롯은 그냥 `provider::{id}`). 플랫 키와 `credentials.apiKey`는 한 항목에 공존할 수 없습니다.
 
+**ChatGPT OAuth** 항목(`options.auth: "chatgpt-oauth"`)은 API 키 슬롯 대신 내부 키링의 `provider::{id}::oauth`에 갱신 가능한 OAuth 번들을 저장합니다.
+
 ### agents.providerTools
 
 `agents.providerTools.enabled`는 프로바이더가 선언한 모든 도구를 한 번에 제어합니다 (`agents.webSearch.enabled`에서 이름이 바뀌었으며 의미는 같습니다: 옵트아웃, 기본값 켜짐). `false`로 설정하면 프로바이더 도구 항목과 본문 스위치가 요청에 전혀 들어가지 않습니다.
+
+### 원격 제어 (`webHost`)
+
+[원격 제어](./customize/remote-control.mdx)는 구성과 페어링된 기기 목록을 `config.json`의 최상위 `webHost` 섹션에 저장합니다:
+
+- `enabled` — 원격 제어 활성화 여부(기본값 `false`)
+- `host` — 수신 주소(기본값 `"127.0.0.1"`)
+- `port` — 수신 포트(기본값 `7788`)
+- `hasCompletedPairing` — 하나 이상의 원격 기기가 페어링을 완료했는지 여부
+- `devices` — 승인된 원격 기기(`id`, `name`, SHA-256 `tokenHash` 및 연결 메타데이터; 원시 베어러 토큰은 저장되지 않음)
 
 ### 카탈로그 새로고침과 재연결
 
@@ -129,21 +161,23 @@ CLI 바이너리는 SPIRIT_HOME을 사용합니다. Unix에서는 Stable 설치�
 
 | 경로                                             | 역할                                    |
 | ------------------------------------------------ | --------------------------------------- |
-| `{{product.workspaceDataFolderName}}/AGENTS.md`    | 작업공간 [규칙](./customize/rules.mdx)  |
+| `{{product.workspaceDataFolderName}}/AGENTS.md`  | 작업공간 [규칙](./customize/rules.mdx)  |
 | `{{product.workspaceDataFolderName}}/skills/`    | 작업공간 [스킬](./customize/skills.mdx) |
 | `{{product.workspaceDataFolderName}}/mcp.json`   | 작업공간 [MCP](./customize/mcp.mdx)     |
 | `{{product.workspaceDataFolderName}}/hooks.json` | 작업공간 [훅](./customize/hooks.mdx)    |
+| `{{product.workspaceDataFolderName}}/tasks.json` | 작업공간 [작업](./customize/tasks.mdx)  |
 
-또한 사용됨: `{workspace}/AGENTS.md`, `{workspace}/.agents/skills/`, `~/.agents/AGENTS.md`, `~/.agents/skills/`, `{workspace}/plans/`.
+또한 사용됨: `{workspace}/AGENTS.md`, `{workspace}/.agents/skills/`, `{workspace}/.vscode/tasks.json`, `~/.agents/AGENTS.md`, `~/.agents/skills/`, `{workspace}/plans/`.
 
 ## 환경 변수
 
-| 변수                                                              | 역할                             |
-| ----------------------------------------------------------------- | -------------------------------- |
-| `SPIRIT_DATA_DIR`                                                 | 데이터 디렉터리                  |
-| `SPIRIT_SERVER_DATA_DIR`                                          | 서버 데이터 디렉터리(우선)       |
-| `SPIRIT_ACP_DATA_DIR` / `SPIRIT_ACP_WORKSPACE`                    | [ACP](./acp.mdx)                 |
-| `SPIRIT_HOME` / `SPIRIT_VERSION` / `SPIRIT_DOWNLOAD_HOST`         | CLI 설치 프로그램                |
-| `SPIRIT_API_KEY` / `SPIRIT_API_BASE`                              | [CLI](./cli.mdx) 프로세스 재정의 |
-| `SPIRIT_WEB_HOST` / `SPIRIT_WEB_PORT` / `SPIRIT_DESKTOP_WEB_HOST` | 데스크톱 웹 호스트               |
-| `SPIRIT_TERMINAL_SHELL`                                           | 데스크톱 PTY 셸                  |
+| 변수                                                              | 역할                                          |
+| ----------------------------------------------------------------- | --------------------------------------------- |
+| `SPIRIT_DATA_DIR`                                                 | 데이터 디렉터리                               |
+| `SPIRIT_SERVER_DATA_DIR`                                          | 서버 데이터 디렉터리(우선)                    |
+| `SPIRIT_PRODUCT_QUALITY`                                          | 빌드 품질(`stable` 또는 `dev`)                |
+| `SPIRIT_ACP_DATA_DIR` / `SPIRIT_ACP_WORKSPACE`                    | [ACP](./acp.mdx)                              |
+| `SPIRIT_HOME` / `SPIRIT_VERSION` / `SPIRIT_DOWNLOAD_HOST`         | CLI 설치 프로그램                             |
+| `SPIRIT_API_KEY` / `SPIRIT_API_BASE`                              | [CLI](./cli.mdx) 프로세스 재정의              |
+| `SPIRIT_WEB_HOST` / `SPIRIT_WEB_PORT` / `SPIRIT_DESKTOP_WEB_HOST` | [원격 제어](./customize/remote-control.mdx) 호스트 |
+| `SPIRIT_TERMINAL_SHELL`                                           | 데스크톱 PTY 셸                               |

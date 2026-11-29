@@ -1,36 +1,51 @@
 ---
 title: Skills
-description: Benutzer-, {{product.workspaceDataFolderName}}- und .agents-Skills, plus integrierte
-  create-rule, create-skill, create-hook und create-extension.
+description: Workspace-, Benutzer- und Erweiterungs-Skills, Frontmatter-Regeln
+  sowie integrierte create-rule, create-skill, create-hook und create-extension.
 ---
 
-Ein Skill ist ein Ordner mit einer `SKILL.md`. {{product.name|mdx}} entdeckt Skills an vier Orten:
+Ein Skill ist ein Ordner mit einer `SKILL.md`. {{product.name|mdx}} entdeckt Skills aus fünf Quellen in Prioritätsreihenfolge (höchste Priorität zuerst):
 
-| Bereich                  | Pfad                                         |
-| ------------------------ | -------------------------------------------- | ------------------------------------------------------------------------ |
-| Benutzer                 | `{spiritDataDir}/skills/{name}/SKILL.md`     |
-| Benutzer-Agents | `~/.agents/skills/{name}/SKILL.md` |
-| Workspace {{product.name|mdx}}                                        | `{workspace}/{{product.workspaceDataFolderName}}/skills/{name}/SKILL.md` |
-| Workspace agents         | `{workspace}/.agents/skills/{name}/SKILL.md` |
+| Priorität | Bereich                         | Quelle                                                                   |
+| --------- | ------------------------------- | ------------------------------------------------------------------------ |
+| 1         | Workspace {{product.name|mdx}}  | `{workspace}/{{product.workspaceDataFolderName}}/skills/{name}/SKILL.md` |
+| 2         | Workspace agents                | `{workspace}/.agents/skills/{name}/SKILL.md`                             |
+| 3         | Benutzer                        | `{spiritDataDir}/skills/{name}/SKILL.md`                                 |
+| 4         | Benutzer-Agents                 | `~/.agents/skills/{name}/SKILL.md`                                       |
+| 5         | Erweiterung                     | Gebündelt in einer aktivierten [Erweiterung](../develop/extensions.mdx)  |
 
-Wenn Sie einen Skill in einer Runde erwähnen, kann {{product.name|mdx}} dessen vollständigen Text an diese Benutzernachricht anhängen. Es fügt nicht jeden Skill in das Systemprompt ein.
+Definieren zwei Quellen einen Skill mit demselben `name`, gewinnt die Quelle mit höherer Priorität und der Eintrag mit niedrigerer Priorität wird verdeckt – Workspace-Skills verdecken Benutzer-Skills, und beide verdecken von Erweiterungen beigesteuerte Skills.
+
+## Aktivierung
+
+Standardmäßig stellt {{product.name|mdx}} im System-Prompt-Katalog nur die Metadaten aktivierter Skills (`name`, `description`, `scope` und `path`) bereit, anstatt den vollständigen Text jedes Skills in den System-Prompt zu schreiben.
+
+Sie können einen Skill auf drei Arten verwenden:
+
+- **Slash-Befehl (`/<skill-name>`)** – Rufen Sie einen aktivierten Skill direkt über seinen Top-Level-Slash-Befehl in Desktop oder der CLI-TUI auf (zum Beispiel `/create-rule`), sofern der Name nicht mit einem reservierten Slash-Befehl kollidiert. (In der CLI-TUI öffnet `/skill` das Skills-Umschaltfeld.)
+- **UI-Aktivierung** – Wählen Sie einen Skill aus dem Slash-Menü des Desktop-Composers oder lösen Sie einen Skill-Chip über Einstellungsaktionen aus.
+- **Erwähnung eines Skills in einer Runde** – Verweisen Sie in Ihrem Prompt auf einen Skill; wirkt ein katalogisierter Skill relevant, kann der Agent dessen `SKILL.md` bei Bedarf lesen oder Sie bitten, ihn explizit mit `/<skill-name>` zu aktivieren.
+
+Wird ein Skill explizit per Slash-Befehl oder UI-/CLI-Aktivierung aktiviert, wird sein vollständiger Inhalt für diese Runde in den `<active_skill>`-Metadaten der Benutzernachricht injiziert, statt zum System-Prompt hinzugefügt zu werden.
 
 ## Frontmatter
 
-`SKILL.md` muss mit Frontmatter beginnen. Eine Datei ohne `name` oder `description` wird nicht entdeckt.
+`SKILL.md` muss mit YAML-Frontmatter beginnen, das durch `---`-Zeilen begrenzt ist. Eine Datei ohne Frontmatter, `name` oder `description` wird bei der Erkennung übersprungen.
 
-| Feld          | Beschreibung                                                                                                                   |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `name`        | Erforderlich. Skill-Name; muss mit dem Ordnernamen übereinstimmen. 1–64 Zeichen, nur Kleinbuchstaben, Ziffern und Bindestriche |
-| `description` | Erforderlich. Kurze Beschreibung                                                                                               |
+| Feld          | Beschreibung                                                                                                                                                                     |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`        | Erforderlich. 1–64 Zeichen mit Kleinbuchstaben, Ziffern und einzelnen Bindestrichen (keine führenden, abschließenden oder aufeinanderfolgenden `--`-Bindestriche); sollte mit dem Ordnernamen übereinstimmen |
+| `description` | Erforderlich. Nicht-leere Kurzbeschreibung, die im Skills-Katalog angezeigt wird                                                                                                 |
+
+Bei Workspace- und Benutzer-Skills protokolliert ein nicht konformer `name` oder ein abweichender Ordnername eine Warnung und lädt den Skill dennoch, solange sowohl `name` als auch `description` nicht leer sind. In Erweiterungen paketierte Skills erzwingen sowohl das `name`-Format als auch die exakte Übereinstimmung mit dem Ordnernamen strikt.
 
 ## Integrierte Skills
 
-Diese sind in {{product.name|mdx}} enthalten (sie sind keine Dateien in Ihrem Datenspeicher):
+Diese werden mit {{product.name|mdx}} ausgeliefert und in `{spiritDataDir}/skills/` angelegt, sofern Sie sie nicht entfernen:
 
-- `create-rule` — eine [Regel](./rules.mdx) entwerfen
-- `create-skill` — einen [Skill](./skills.mdx) entwerfen
-- `create-hook` — einen [Hook](./hooks.mdx) entwerfen
-- `create-extension` — eine [Erweiterung](../develop/extensions.mdx) entwerfen
+- `create-rule` – eine [Regel](./rules.mdx) entwerfen
+- `create-skill` – einen [Skill](./skills.mdx) entwerfen
+- `create-hook` – einen [Hook](./hooks.mdx) entwerfen
+- `create-extension` – eine [Erweiterung](../develop/extensions.mdx) entwerfen
 
-Verwalten Sie Skills in **Einstellungen → Skills**. Git-Commit-/Push-/Merge-Chips sind Host-UI, nicht gebündelte Skills. Siehe [Desktop](../desktop.mdx). In einer [Erweiterung](../develop/extensions.mdx) gebündelte Skills sind verfügbar, wenn die Erweiterung aktiviert ist. Sie erscheinen nicht in dieser Einstellliste.
+Verwalten Sie erkannte Workspace- und Benutzer-Skills unter **Einstellungen → Skills** (oder `/skill` in der CLI-TUI); Aktivierungs-/Deaktivierungs-Überschreibungen werden in `{spiritDataDir}/skills-state.json` gespeichert. Git-Commit-/Push-/Merge-Chips sind Host-UI, keine gebündelten Skills. Siehe [Desktop](../desktop.mdx). Von Erweiterungen beigesteuerte Skills sind immer verfügbar, wenn ihre Erweiterung aktiviert ist, und erscheinen nicht in der Liste unter **Einstellungen → Skills**.

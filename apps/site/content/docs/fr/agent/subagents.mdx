@@ -3,21 +3,28 @@ title: Sous-agents
 description: Déléguer une tâche ciblée à une session enfant, éventuellement dans un worktree git.
 ---
 
-L'agent peut appeler `subagent` pour démarrer une session enfant. L'enfant travaille sur une tâche isolée et ne renvoie que son résultat final au parent.
+L'agent peut appeler `subagent` pour démarrer une session enfant (ou reprendre une session existante par identifiant). L'enfant travaille sur une tâche ciblée et renvoie son résultat final au parent.
 
 ## Arguments
 
-| Champ              | Requis | Rôle                                                           |
-| ------------------ | ------ | -------------------------------------------------------------- |
-| `task`             | oui    | Ce que l'enfant doit faire                                     |
-| `success_criteria` | non    | Comment l'enfant sait qu'il a terminé                          |
-| `context_summary`  | non    | Contexte court que l'enfant ne devrait pas avoir à redécouvrir |
-| `files_to_inspect` | non    | Chemins à lire en premier                                      |
-| `expected_output`  | non    | Forme du résultat que le parent attend en retour               |
-| `worktree`         | non    | `true` pour modifier dans un worktree git isolé                |
+| Champ        | Requis | Rôle                                                                                                                                                                           |
+| ------------ | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `prompt`     | oui    | Invite envoyée à l'agent enfant                                                                                                                                                |
+| `session_id` | non    | Reprendre une session existante par identifiant. Omettre pour créer une nouvelle session de sous-agent masquée                                                                 |
+| `model`      | non    | Modèle optionnel au format `providerId::modelId`. Omettre pour hériter du modèle de l'agent principal pour un nouvel enfant ou conserver celui de la session cible à la reprise |
+| `background` | non    | Objet optionnel `{ type, delay }` lorsque les tâches en arrière-plan sont activées (`type` vaut `true` par défaut ; `delay` vaut `30` secondes par défaut, `0` revient tout de suite) |
+| `worktree`   | non    | `true` pour basculer la session cible dans un worktree Git isolé et persister cet emplacement (ou continuer dedans si elle s'y trouve déjà)                                    |
 
-Utilisez `worktree: true` lorsque l'enfant modifiera des fichiers et que d'autres enfants peuvent modifier en même temps. Omettez-le pour un travail en lecture seule.
+Utilisez `worktree: true` lorsque l'enfant modifiera des fichiers et que d'autres travaux peuvent toucher le même dépôt en même temps. Omettez-le pour un travail en lecture seule.
+
+## Nettoyage et conservation des worktrees
+
+Lorsque `worktree: true` crée un worktree, {{product.name|mdx}} ajoute un worktree Git lié à `{repoRoot}.worktrees/spirit-subagent-*` sur une branche `spirit/subagent-*` à partir du `HEAD` de l'espace de travail parent.
+
+- Si la mise en place échoue ou est annulée avant le démarrage de l'enfant, le nettoyage ne supprime le worktree et la branche que tant que `HEAD` est inchangé.
+- Si le sous-agent enfant crée de nouveaux commits dans son worktree, le nettoyage **conserve** ce worktree et cette branche au lieu de les supprimer.
+- L'isolation par worktree ne fusionne **pas** automatiquement les commits dans la branche principale — examinez et fusionnez ou faites un cherry-pick explicite de la branche lorsque vous souhaitez intégrer ces changements.
 
 ## Limites
 
-Un enfant déjà en cours d'exécution dans un worktree ne peut pas démarrer un autre worktree. Le début et la fin de session peuvent exécuter des Hooks (`subagentStart` / `subagentEnd`). Vous pouvez inspecter les sessions enfants depuis la visionneuse de sous-agents sur Desktop ou `/subagent` dans le TUI CLI.
+Les sous-agents imbriqués ne sont pas pris en charge (un sous-agent ne peut pas lancer un nouvel enfant sous-agent). Lors d'une reprise via `session_id`, une session cible qui a une approbation ou un questionnaire en attente, ou qui reçoit déjà une invite d'un autre agent, fait échouer l'appel au lieu d'être écrasée. Le début et la fin de session peuvent exécuter des Hooks (`subagentStart` / `subagentEnd`). Vous pouvez inspecter les sessions enfants depuis la visionneuse de sous-agents sur Desktop ou `/subagent` dans le TUI CLI.

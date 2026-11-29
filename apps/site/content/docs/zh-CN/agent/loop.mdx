@@ -3,13 +3,17 @@ title: Loop
 description: 让 Agent 持续工作，直到它调用 finish_task。
 ---
 
-Loop 是会话级开关。打开后，普通的助手回复**不会**结束这一轮。Agent 应继续用工具直到任务完成，然后调用 `finish_task`。
+Loop 是会话级开关。打开后，普通的助手回复**不会**结束这一轮——运行时会提示 Agent 回顾目标并继续调用工具，直到任务完成后调用 `finish_task`。
 
 ## 打开
 
 在 Desktop 的输入框打开 Loop（`/loop` chip）。在 CLI TUI 里运行 `/loop`。
 
 只有 Loop 打开时才暴露 `finish_task`。Loop 关闭时模型若仍调用它，{{product.name|mdx}} 会按未知工具拒绝。
+
+## 压缩与回溯
+
+长时间运行的 Loop 可能触发对话压缩（触及上下文上限时自动触发，或手动触发），如果运行偏离方向也可以[回溯](./sessions.mdx#rewind)历史。每当压缩丢弃消息或回溯替换历史时，嵌套 `AGENTS.md` 的提醒追踪都会重置，以便后续 Agent 再次访问这些子目录时重新收到提醒。
 
 ## 什么时候用
 

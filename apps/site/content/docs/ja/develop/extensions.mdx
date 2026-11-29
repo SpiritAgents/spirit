@@ -126,8 +126,9 @@ my-extension/
 | `tool-definitions`    | `contributes.tools` をモデルに公開するには `tool-execution` が必要               |
 | `tool-execution`      | これらのツールを実行するには `tool-definitions` が必要                           |
 | `system-prompt`       | システムプロンプトフラグメントを提供するには `main` が必要                       |
-| `desktop-ui`          | `contributes.desktop` と対で指定する必要があります                               |
-| `cli-ui`              | `contributes.cli` と対で指定する必要があります                                   |
+| `desktop-ui`                   | `contributes.desktop` と対で指定する必要があります                                     |
+| `desktop-composer-attachments` | Desktop ワークスペースタブからアクティブなコンポーザーへスニペットや差分を添付できます |
+| `cli-ui`                       | `contributes.cli` と対で指定する必要があります                                         |
 | `mcp`                 | `contributes.mcp` と対で指定し、パッケージルートの `mcp.json` を読み込みます     |
 | `hooks`               | `contributes.hooks` と対で指定し、パッケージルートの `hooks.json` を読み込みます |
 | `skills`              | `contributes.skills` と対で指定し、`skills/<name>/SKILL.md` を読み込みます       |
@@ -173,19 +174,30 @@ my-extension/
 
 `desktop-ui` が必要です。
 
-| フィールド       | 説明                                                                                                                                                                                          |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `css[].path`     | 必須。パッケージルートからの相対パスで指定するCSSファイル                                                                                                                                     |
-| `css[].media`    | 任意。CSSメディアクエリ                                                                                                                                                                       |
-| `settingsPage`   | 任意。`true`、`{}`、または `{ title }` — Desktopの設定エントリを追加します                                                                                                                    |
-| `views[].id`     | 必須。kebab-case。拡張内で一意                                                                                                                                                                |
-| `views[].path`   | 必須。パッケージルートからの事前コンパイル済み単一ファイル ESM（`.js` / `.mjs`）。ホストは TSX をコンパイルしません。相対 import は 404 になります。protocol はこのファイルだけを提供します。 |
-| `views[].title`  | 任意。Dialog のタイトル                                                                                                                                                                       |
-| `views[].width`  | 任意。Dialog の幅                                                                                                                                                                             |
-| `views[].height` | 任意。Dialog の最大高さ。省略すると内容に追従。超えると iframe 内でスクロール。                                                                                                               |
-| `views[].chrome` | 任意。Dialog のクローム：`default`（タイトル + 閉じる）、`close-only`（タイトルを隠し閉じるは残す）、`none`（両方非表示）。省略時は `default`。                                               |
+| フィールド               | 説明                                                                                                                                   |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `css[].path`             | 必須。パッケージルートからの相対パスで指定する CSS ファイル                                                                            |
+| `css[].media`            | 任意。CSS メディアクエリ                                                                                                               |
+| `settingsPage`           | 任意。`true`、`{}`、または `{ title }` — Desktop の設定エントリを追加します                                                            |
+| `views[].id`             | 必須。kebab-case。拡張機能内で一意                                                                                                     |
+| `views[].path`           | 必須。パッケージルートからの相対パスの HTML ページ（`.html`）                                                                          |
+| `views[].title`          | 任意。Dialog のタイトル                                                                                                                |
+| `views[].width`          | 任意。Dialog の幅                                                                                                                      |
+| `views[].height`         | 任意。Dialog の最大高さ。省略すると内容に追従。超えると iframe 内でスクロールします                                                    |
+| `views[].chrome`         | 任意。Dialog のクローム：`default`（タイトル + 閉じる）、`close-only`（タイトルを隠し閉じるは残す）、`none`（両方非表示）。省略時は `default` |
+| `tabs[].id`              | 必須。kebab-case。拡張機能内で一意                                                                                                     |
+| `tabs[].name`            | 必須。タブの表示名                                                                                                                     |
+| `tabs[].path`            | 必須。パッケージルートからの相対パスの HTML ページ（`.html`）                                                                          |
+| `tabs[].icon`            | 必須。`{ type: "spirit", name }` または `{ type: "file", path, monochrome? }`                                                          |
+| `tabs[].defaultScope`    | 任意。`window-shared`、`workspace`、または `session`                                                                                   |
+| `tabs[].authorization`   | 任意。タブが必要とする `contributes.authorizations` の認証 ID                                                                          |
+| `linkHandlers[].id`      | 必須。kebab-case。拡張機能内で一意                                                                                                     |
+| `linkHandlers[].origins` | 必須。厳密な `http:` または `https:` オリジンの空でない配列（例：`["https://github.com"]`）                                            |
+| `linkHandlers[].tab`     | 必須。一致するリンクを開くための、同じ拡張機能内で宣言された `tabs[].id`                                                               |
 
-View と Tab は、JavaScript、CSS、依存関係を含む HTML ページです。ホストは `window.spirit.page` を提供します。View は `window.spirit.view.close(result)` で閉じます。`ready()` を待ち、描画後に `mounted()` を呼びます。パラメーター、言語、テーマの更新は `onContextChange()` で受け取ります。ホストの React import map は使用しません。
+View と Tab は、JavaScript、CSS、依存関係を含む HTML ページです。ホストは `window.spirit.page` を提供します。View は `window.spirit.view.close(result)` で閉じます。`ready()` を待ち、描画後に `mounted()` を呼びます。パラメーター、言語、テーマの更新は `onContextChange()` で受け取ります。ホストの React import map は使用しません。`desktop-composer-attachments` も要求するタブは、差分やスニペットをアクティブなスレッドのコンポーザーへ直接挿入できます。
+
+拡張機能が所有する Desktop モーダルビュー（`host.ui.open` または `spirit/ui/open` で開く `contributes.desktop.views`）は、標準の **MCP Apps** とは別です: MCP Apps は任意の MCP サーバーが提供する `ui://` HTML リソースであり、拡張機能 UI ビューを宣言することなく、サンドボックス化されたツールカード、PiP ウィンドウ、フルスクリーン、またはワークスペースの **MCP App** タブ内に描画されます。[MCP Apps](../customize/mcp.mdx#mcp-apps) を参照してください。
 
 ### `contributes.cli`
 
@@ -238,11 +250,13 @@ View と Tab は、JavaScript、CSS、依存関係を含む HTML ページです
 
 宣言したのにファイルが無い、または不正な場合はインストールに失敗します。宣言されていないファイルは無視され、読み込まれません。
 
-相対 `command` / `cwd` は拡張機能ルート基準です。MCP stdio で `cwd` を省略すると拡張機能ルートになります。
+相対 `command` / `cwd` は拡張機能ルート基準です。MCP stdio で `cwd` を省略すると拡張機能ルートになります。PATH のみのコマンドはそのまま扱われます。
+
+同梱される HTTP MCP ヘッダーでは、必須シークレットに `${extension-secret:SLOT}` と `${extension-secret:SLOT:FIELD}` を、任意シークレットに `${extension-secret?:SLOT}` と `${extension-secret?:SLOT:FIELD}` を使用できます（任意シークレットが未設定の場合、サーバーをスキップするのではなくヘッダーのみがきれいに省略されます）。[MCP の拡張機能シークレット参照](../customize/mcp.mdx#extension-secret-references) を参照してください。
 
 拡張機能が有効なときだけセッションに overlay され、**設定 → MCP | フック | スキル | Rules** には出ません。名前の衝突は workspace > user > extension です。
 
-`tools/call` 中、クライアントが `experimental["spirit/ui"]` を宣言していれば、同梱 MCP は JSON-RPC の `spirit/ui/open`（`{ viewId, params }`）を送れます。{{product.name|mdx}} は同じ拡張の `contributes.desktop.views` だけを開きます。ユーザー / ワークスペース MCP は拒否されます。Dialog はその `tools/call` をブロックし、`close(result)` は同じリクエストに戻ります。ウィンドウのないホストは `{ "kind": "unavailable", "reason": "host-has-no-ui" }` を返し、ツール側でフォールバックします。
+`tools/call` 中、クライアントが `experimental["spirit/ui"]` を宣言していれば、同梱 MCP は JSON-RPC の `spirit/ui/open`（`{ viewId, params }`）を送れます。{{product.name|mdx}} は同じ拡張機能の `contributes.desktop.views` だけを開きます。ユーザー / ワークスペース MCP は拒否されます。Dialog はその `tools/call` をブロックし、`close(result)` は同じリクエストに戻ります。ウィンドウのないホストは `{ "kind": "unavailable", "reason": "host-has-no-ui" }` を返し、ツール側でフォールバックします。拡張機能が所有する Desktop モーダルビューではなく MCP サーバーが直接提供するインタラクティブなツール UI には、標準の [MCP Apps](../customize/mcp.mdx#mcp-apps)（`ui://` リソース）を使用してください。
 
 ### `settingsSchema`
 
@@ -283,7 +297,7 @@ See the English guide for the Authorization action/view-session contract and the
 | `host`            | ホストAPI。デスクトップは `showMessageBox` と `ui.open` sessions (`result` / `close(result)`) and `openExternal` を実装します。CLIは `{}` |
 | `log`             | `(message: string) => void`                                                                                                               |
 | `settings`        | `get(key)`, `getAll()`, `set(key, value)`, `setAll(values)`                                                                               |
-| `secrets`         | `get(key)`, `has(key)`, `set(key, value)`, `delete(key)` — キーは `secretSlots` で宣言されている必要があります                            |
+| `secrets`         | `get(key)`, `has(key)`, `set(key, value)`, `update(key, updater)`, `delete(key)` — キーは `secretSlots` で宣言されている必要があります |
 | `activationEvent` | 任意。`{ type, detail? }`                                                                                                                 |
 
 ### 戻り値

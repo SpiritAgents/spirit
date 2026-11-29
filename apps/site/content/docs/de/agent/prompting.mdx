@@ -17,7 +17,9 @@ Do not change the login form. Add a focused test next to the existing session te
 
 ## Kontext anhängen
 
-Auf dem Desktop können Sie geöffnete Dateien, Auswahlen oder ein Browser-Element anhängen, wenn es um genau diese Stelle geht. Der Agent muss die Datei trotzdem lesen, um den aktuellen Inhalt zu sehen – Anhänge sind Verweise, kein Ersatz für [tools](./tools.mdx).
+Tippen Sie `@` im Composer, um Workspace-Dateien zu referenzieren oder Verzeichnisse in der Vorschlagsliste zu durchsuchen. Textdateien werden an den Turn angehängt (gekürzt, wenn sie größer als das Kontext-Injektionslimit sind), und unterstützte Bilder, Videos, Audiodateien und Dokumente werden als Medien angehängt. Ungültige, fehlende, unlesbare, binäre oder nicht unterstützte Referenzen (einschließlich relativer Pfade außerhalb des Arbeitsbereichs) werden beim Senden sicher ignoriert, anstatt den Turn fehlschlagen zu lassen.
+
+Auf dem Desktop können Sie außerdem geöffnete Dateien, Auswahlen oder ein Browser-Element anhängen, wenn es um genau diese Stelle geht. Für große oder sich ändernde Dateien kann der Agent weiterhin [Werkzeuge](./tools.mdx) verwenden, um den aktuellen Inhalt im Arbeitsbereich zu lesen.
 
 ## Wählen Sie zuerst einen Modus
 
@@ -32,4 +34,4 @@ Siehe [Modes](./modes.mdx).
 
 Beim **Standard**-Genehmigungsmodus stoppt der Agent vor dem Bearbeiten oder Ausführen eines Befehls. Lesen Sie den Diff und genehmigen oder lehnen Sie ab. Aktivieren Sie den Umgehungsmodus erst, wenn Sie dem Kreislauf vertrauen. Siehe [Approvals](./approvals.mdx).
 
-Die Inline-Vervollständigung im Editor (Tab) ist nicht Teil dieser Konversation. Konfigurieren Sie sie unter Einstellungen → Tab.
+Die Inline-Vervollständigung im Editor (Tab) ist nicht Teil dieser Konversation. Konfigurieren Sie sie unter **Einstellungen → Tab**.

@@ -3,20 +3,26 @@ title: Sessions
 description: Thread history, rewind, fork, and git worktrees.
 ---
 
-Each conversation is a session. Sessions are stored under the {{product.name|mdx}} data directory (`chats/`) and grouped by workspace in the sidebar.
+Each conversation is a session. Sessions are stored under the {{product.name|mdx}} data directory as versioned chat files (`chats/`, schema v2) paired with durable transcripts (`transcripts/`, containing `transcript.json` and optional `subagents/*.json`), and grouped by workspace in the sidebar.
+
+## Runtime session leases
+
+A SQLite-backed runtime session lease prevents two live hosts from writing to the same session concurrently. If an earlier host exits abnormally while holding a lease, the next host verifies whether that owner process is still alive and atomically recovers the stale lease; if the owner is still running, opening the session tells you to reconnect to that host instead.
 
 ## Rewind
 
 Rewind a user message to restore the conversation to that point, edit the prompt if you want, and send again. Use it when the last turn went the wrong way and you would rather retry than pile on a correction.
 
+Rewind restores both conversation history and the agent's recorded workspace file changes (`create_file`, `edit_file`, `delete_file`, applied in reverse order) where it is safe to do so. Before touching a file on disk, rewind checks its current contents against the recorded snapshot: if you modified a file after the agent's edit in a way that cannot be cleanly reversed (for example, an edited newly created file, a recreated deleted file, or an edit hunk that no longer matches uniquely), rewind skips that file and reports a warning instead of overwriting your changes.
+
 ## Fork
 
-Fork from an assistant message to branch the conversation. Desktop can also fork into a side chat so the original thread stays put.
+Fork from an assistant message to branch the conversation into a new session. On Desktop (and the Web client), you can also fork an assistant message into a **Side Chat** split pane, opening the branched thread beside the original conversation so the main thread stays put.
 
 ## Worktree
 
-Composer **working location** can be `local` (the workspace you opened) or `worktree` (an isolated git worktree). Subagents can set `worktree: true` for the same isolation.
+Composer **working location** can be `local` (the workspace you opened) or `worktree` (a linked Git worktree). Subagents can set `worktree: true` for the same isolation.
 
-Worktree paths look like `{repoRoot}.worktrees/spirit-*`. A subagent already running inside a worktree cannot start another worktree from there.
+Linked worktrees live at `{repoRoot}.worktrees/spirit-*` on generated `spirit/...` branches (`spirit/<slug>` for composer worktrees and `spirit/subagent-<id>` for subagents).
 
 Worktrees are for parallel edits that would otherwise collide. They are not a backup of the session — rewind and fork handle conversation history.

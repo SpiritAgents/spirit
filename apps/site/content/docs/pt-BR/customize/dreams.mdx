@@ -8,15 +8,46 @@ description: Memórias de curta duração restritas ao workspace e ao branch do 
   [Rules](./rules.mdx) ou ao repositório.
 </Callout>
 
-Dreams são memórias curtas restritas ao **workspace e branch do Git atuais**: o que mudou recentemente, por que isso importa e o que ainda está aberto. Os registros ficam em `{spiritDataDir}/dreams/` e expiram após **cinco dias**.
+Dreams são memórias curtas restritas ao **workspace e branch do Git atuais**: o que mudou recentemente, por que isso importa e o que ainda está aberto.
 
-O agente de conversa recebe um catálogo resumido na mensagem do sistema (id, título, resumo, tags). Detalhes completos não são pré-carregados; puxe-os com ferramentas quando necessário.
+## Armazenamento
+
+- **Arquivos de Dreams** — arquivos JSON versão 2 (`version: 2`) em `{spiritDataDir}/dreams/{scopeKey}.json`, onde `{scopeKey}` é um prefixo de 32 caracteres do hash SHA-256 da raiz do workspace e do branch do Git.
+- **Logs do coletor** — logs JSON por execução gravados em `{spiritDataDir}/dream-logs/`.
+
+## Ciclo de vida e expiração dos registros
+
+Cada registro de dream armazena `id`, `scope` (`workspaceRoot` e `gitBranch`), `title`, `summary`, `details` e `tags` opcionais (até 6 tags desduplicadas), `status`, timestamps (`createdAtUnixMs`, `updatedAtUnixMs`, `expiresAtUnixMs`) e `sourceSessions` (as sessões que contribuíram para ele).
+
+Os registros passam por três status:
+
+- `active` — dream ativo incluído em `dream_list` e no catálogo da mensagem do sistema.
+- `superseded` — entrada retida substituída por contexto mais recente.
+- `deleted` — status de exclusão lógica gravado por `dream_delete` (anexando o motivo da exclusão a `details` em vez de remover imediatamente; oculto de `dream_list` a menos que `include_deleted` seja solicitado). Atualizar um dream excluído o restaura para `active`.
+
+Os registros expiram após **5 dias**. Atualizar (ou excluir logicamente) um registro estende `expiresAtUnixMs` por mais 5 dias a partir dessa atualização. A limpeza remove registros expirados junto com entradas obsoletas de progresso de sessão com mais de 5 dias.
+
+## Progresso de sessão e cooldown
+
+Cada arquivo de escopo também armazena uma lista `sessionProgress` registrando, para cada sessão processada, `path`, `lastProcessedSavedAtUnixMs`, `lastProcessedMessageCount`, `lastProcessedPrefixHash`, `lastRunAtUnixMs` e `cooldownUntilUnixMs`.
+
+A coleta em segundo plano pula sessões que não mudaram desde `lastProcessedSavedAtUnixMs` ou ainda estão dentro da janela de cooldown por sessão (2 minutos após uma execução de coleta). Quando uma sessão cresce sem alterar o hash de prefixo anterior, o coletor é executado no modo **incremental** (enviando uma âncora recente curta mais apenas as novas mensagens); se o histórico foi rebobinado ou alterado, ele recorre a uma reconstrução completa de contexto.
+
+## Ferramentas do agente e do coletor
+
+O agente de conversa recebe um catálogo resumido na mensagem do sistema (id, título, resumo, tags) e puxa registros completos sob demanda com duas ferramentas somente leitura:
 
 | Ferramenta   | Função                                       |
 | ------------ | -------------------------------------------- |
 | `dream_list` | Listar resumos não expirados no escopo atual |
 | `dream_read` | Ler um registro completo por id              |
 
-`dream_record`, `dream_update` e `dream_delete` pertencem ao coletor de fundo, não ao agente de conversa. O coletor analisa as sessões e decide se deve criar, atualizar ou descartar uma entrada antiga. Ele prefere atualizar um dream existente a duplicar um.
+O coletor em segundo plano inspeciona sessões e mantém dreams com três ferramentas adicionais de mutação (não expostas ao agente de conversa):
+
+| Ferramenta     | Função                                                                                                            |
+| -------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `dream_record` | Criar um novo dream (`title`, `summary`, `details` e `tags` opcionais) quando nenhum dream existente o cobrir     |
+| `dream_update` | Atualizar um dream existente por `id` (estendendo sua expiração de 5 dias); preferido em vez de criar duplicatas  |
+| `dream_delete` | Excluir logicamente um dream existente por `id` com um `reason` obrigatório quando obsoleto, enganoso ou superado |
 
 Ative ou desative a coleta no Desktop em **Configurações → Dreams**. A coleta de fundo usa o modelo de linguagem secundário, mesmo slot que **Configurações → Tab**. CLI e ACP ainda não conectam Dreams.

@@ -3,20 +3,26 @@ title: Sitzungen
 description: Thread-Verlauf, Zurückspulen, Verzweigen und Git-Worktrees.
 ---
 
-Jedes Gespräch ist eine Sitzung. Sitzungen werden im {{product.name|mdx}}-Datenverzeichnis (`chats/`) gespeichert und in der Seitenleiste nach Arbeitsbereich gruppiert.
+Jedes Gespräch ist eine Sitzung. Sitzungen werden im {{product.name|mdx}}-Datenverzeichnis als versionierte Chat-Dateien (`chats/`, Schema v2) gepaart mit dauerhaften Transkripten (`transcripts/`, mit `transcript.json` und optionalen `subagents/*.json`) gespeichert und in der Seitenleiste nach Arbeitsbereich gruppiert.
 
-## Zurückspulen
+## Runtime-Sitzungs-Leases
+
+Ein SQLite-gestütztes Runtime-Sitzungs-Lease verhindert, dass zwei laufende Hosts gleichzeitig in dieselbe Sitzung schreiben. Wenn ein früherer Host unerwartet beendet wird, während er ein Lease hält, prüft der nächste Host, ob dieser Eigentümerprozess noch aktiv ist, und übernimmt das veraltete Lease atomar; läuft der Eigentümer noch, weist das Öffnen der Sitzung Sie darauf hin, sich stattdessen erneut mit diesem Host zu verbinden.
+
+## Zurückspulen [#rewind]
 
 Spulen Sie eine Benutzernachricht zurück, um das Gespräch an diesem Punkt wiederherzustellen. Bearbeiten Sie bei Bedarf die Eingabeaufforderung und senden Sie erneut. Verwenden Sie dies, wenn die letzte Runde in die falsche Richtung ging und Sie lieber erneut versuchen möchten, als eine Korrektur hinzuzufügen.
 
+Das Zurückspulen stellt sowohl den Gesprächsverlauf als auch die aufgezeichneten Workspace-Dateiänderungen des Agenten (`create_file`, `edit_file`, `delete_file`, in umgekehrter Reihenfolge angewendet) wieder her, sofern dies sicher möglich ist. Bevor eine Datei auf der Festplatte verändert wird, vergleicht das Zurückspulen ihren aktuellen Inhalt mit dem gespeicherten Snapshot: Haben Sie eine Datei nach der Bearbeitung durch den Agenten so verändert, dass die Änderung nicht sauber rückgängig gemacht werden kann (zum Beispiel eine bearbeitete neu erstellte Datei, eine neu erstellte gelöschte Datei oder ein Bearbeitungsabschnitt, der nicht mehr eindeutig passt), überspringt das Zurückspulen diese Datei und gibt eine Warnung aus, statt Ihre Änderungen zu überschreiben.
+
 ## Verzweigen
 
-Verzweigen Sie von einer Assistentennachricht, um das Gespräch zu verzweigen. Desktop kann auch in einen Seitenchat verzweigen, sodass der ursprüngliche Thread an Ort und Stelle bleibt.
+Verzweigen Sie von einer Assistentennachricht, um das Gespräch in eine neue Sitzung zu verzweigen. Auf Desktop (und im Web-Client) können Sie eine Assistentennachricht auch in einen geteilten **Seitenchat**-Bereich verzweigen, wodurch der abgezweigte Thread neben der ursprünglichen Konversation geöffnet wird und der Haupt-Thread an Ort und Stelle bleibt.
 
 ## Worktree
 
-Der **Arbeitsort** von Composer kann `local` (der geöffnete Arbeitsbereich) oder `worktree` (ein isolierter Git-Worktree) sein. Subagents können für dieselbe Isolierung `worktree: true` festlegen.
+Der **Arbeitsort** von Composer kann `local` (der geöffnete Arbeitsbereich) oder `worktree` (ein verknüpfter Git-Worktree) sein. Subagents können für dieselbe Isolierung `worktree: true` festlegen.
 
-Worktree-Pfade sehen wie `{repoRoot}.worktrees/spirit-*` aus. Ein Subagent, der bereits in einem Worktree läuft, kann von dort aus keinen weiteren Worktree starten.
+Verknüpfte Worktrees liegen unter `{repoRoot}.worktrees/spirit-*` auf generierten `spirit/...`-Branches (`spirit/<slug>` für Composer-Worktrees und `spirit/subagent-<id>` für Subagents).
 
 Worktrees dienen für parallele Änderungen, die sonst kollidieren würden. Sie sind kein Backup der Sitzung – Zurückspulen und Verzweigen verwalten den Gesprächsverlauf.

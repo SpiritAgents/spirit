@@ -1,7 +1,6 @@
 ---
 title: Escritorio
-description: Mapa de configuración, archivos / Git / navegador, mercado,
-  automatizaciones y emparejamiento local con Web Host.
+description: Mapa de configuración, paneles del espacio de trabajo, paneles divididos, vistas previas de enlaces, extensiones, automatizaciones y Control remoto.
 ---
 
 Desktop es el host gráfico. Comparte el daemon local con el [CLI](./cli.mdx). Instálalo desde [Instalar Desktop](./install/desktop.mdx).
@@ -10,50 +9,52 @@ Desktop es el host gráfico. Comparte el daemon local con el [CLI](./cli.mdx). I
 
 ### Conceptos básicos
 
-| Pestaña    | Qué contiene                                                    |
-| ---------- | --------------------------------------------------------------- |
-| General    | Notificaciones, icono de bandeja / menú                         |
-| Apariencia | Tema, fuente, idioma de la interfaz, mica / desenfoque, puntero |
+| Pestaña    | Qué contiene                                                                                                      |
+| ---------- | ----------------------------------------------------------------------------------------------------------------- |
+| General    | Idioma de la interfaz, notificaciones del sistema, icono de bandeja / barra de menú                               |
+| Apariencia | Tema, traslucidez (macOS / Windows), cursores de puntero, Reducir movimiento, fuente (Suavizado de fuentes macOS) |
 
 ### Capacidades
 
-| Pestaña | Qué contiene                                       |
-| ------- | -------------------------------------------------- |
-| Modelos | Conexión de proveedores, lista de modelos, claves  |
-| Agentes | LSP, atribución de commits / PR                    |
-| Pestaña | Editor Tab de finalización                         |
-| Skills  | Descubre y genera [Skills](./customize/skills.mdx) |
-| Reglas  | Espacios de [Reglas](./customize/rules.mdx)        |
-| MCPs    | Servidores [MCP](./customize/mcp.mdx)              |
-| Hooks   | [Hooks](./customize/hooks.mdx)                     |
-| Dreams  | [Dreams](./customize/dreams.mdx) (Beta)            |
+| Pestaña | Qué contiene                                                                                                     |
+| ------- | ---------------------------------------------------------------------------------------------------------------- |
+| Modelos | Conexión de proveedores (claves de API y OAuth de ChatGPT), catálogo de modelos, slots activo / secundario / imagen / video |
+| Agentes | Herramientas del proveedor, Obtención web, servidores de lenguaje LSP, atribución de commits / PR                |
+| Tab     | Finalización Tab del editor                                                                                      |
+| Skills  | Descubre y genera [Skills](./customize/skills.mdx)                                                               |
+| Reglas  | Espacios de [Reglas](./customize/rules.mdx)                                                                      |
+| MCPs    | Servidores [MCP](./customize/mcp.mdx)                                                                            |
+| Hooks   | [Hooks](./customize/hooks.mdx)                                                                                   |
+| Dreams  | [Dreams](./customize/dreams.mdx) (Beta)                                                                          |
 
 ### Conectar
 
-| Pestaña       | Qué contiene                                                           |
-| ------------- | ---------------------------------------------------------------------- |
-| Redes         | Versión HTTP de LLM, **Control remoto web**                            |
-| Integraciones | [Inicio de sesión de dispositivo GitHub](./customize/integrations.mdx) |
-| Extensiones   | Extensiones instaladas, importación ZIP                                |
+| Pestaña        | Qué contiene                                                                                                                     |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Control remoto | Habilitar host HTTP, dirección / puerto de escucha, vincular y revocar dispositivos ([Control remoto](./customize/remote-control.mdx)) |
 
-Una pestaña Desarrollador aparece solo en compilaciones de desarrollo de Vite.
+**Extensiones** es una página de nivel superior en la barra lateral en lugar de una pestaña de Ajustes. Las extensiones instaladas que declaran ajustes aparecen bajo **Configuración de extensiones** en la parte inferior de la barra lateral de Ajustes.
 
-## Paneles de Workspace
+Una pestaña **Desarrollador** aparece solo en compilaciones de desarrollo de Vite.
 
-| Tab      | Rol                                                           |
-| -------- | ------------------------------------------------------------- |
-| Archivos | Árbol, Monaco, vista previa de Markdown, `plans/`             |
-| Git      | Cambios, historial, chips de commit / push / merge            |
-| Browser  | Browser integrado + selector de elementos (**solo Electron**) |
-| Shell    | PTY integrado (**solo Electron**)                             |
+## Paneles del espacio de trabajo
 
-### Shell
+| Pestaña   | Rol                                                                   |
+| --------- | --------------------------------------------------------------------- |
+| Archivos  | Árbol, editor Monaco, vista previa de Markdown, `plans/`              |
+| Git       | Cambios, historial, chips de commit / push / merge                    |
+| Terminal  | PTY integrado (Desktop y clientes web de Control remoto)              |
+| Navegador | Navegador integrado + selector de elementos (**solo Electron**)       |
 
-El Desktop (solo Electron) tiene una pestaña **Shell** con un PTY integrado. Ese panel es para ti. El agente sigue pasando por [`shell`](./agent/tools.mdx) y aprobación; no escribe en tu PTY.
+Cuando hace falta, junto a las pestañas integradas se abren pestañas dinámicas del espacio de trabajo: pestañas **MCP App** (cuando una herramienta MCP abre una interfaz interactiva) y **pestañas aportadas por extensiones** (por ejemplo, la pestaña **Solicitudes de incorporación** de la extensión integrada de GitHub).
+
+### Terminal
+
+Desktop y los clientes web de Control remoto ofrecen una pestaña **Terminal** con un PTY integrado. Ese panel es para ti. El agente sigue pasando por [`shell`](./agent/tools.mdx) y aprobación; no escribe en tu PTY.
 
 El CLI no tiene panel PTY integrado. Los comandos siguen ejecutándose mediante la misma herramienta `shell` en el daemon compartido.
 
-Puedes anular el shell PTY del Desktop con `SPIRIT_TERMINAL_SHELL` si necesitas un binario específico.
+Puedes anular el shell PTY con `SPIRIT_TERMINAL_SHELL` si necesitas un binario específico.
 
 ### Git
 
@@ -78,26 +79,30 @@ Activa los servidores de lenguaje en **Settings → Agents**. {{product.name|mdx
 
 ### Tab
 
-Tab es la finalización en línea de Monaco. Acepta el texto fantasma con un Tab. Abre **Settings → Tab**, activa la finalización de código (`codeCompletionEnabled`) y asigna un modelo de lenguaje secundario en **Settings → Models**. Ese espacio también sirve para otras tareas secundarias en segundo plano.
+Tab es la finalización en línea de Monaco. Acepta el texto fantasma con un Tab. Abre **Ajustes → Tab**, activa **Finalización Tab del editor** (`codeCompletionEnabled`) y asigna un modelo de lenguaje secundario en **Ajustes → Modelos**. Ese espacio también sirve para otras tareas secundarias en segundo plano.
 
 Si la finalización está vacía, verifica que un modelo de lenguaje secundario esté conectado y que la configuración esté activada. Esta no es la conversación del agente.
 
+## Paneles divididos y Chat lateral
+
+Abre varios paneles de conversación lado a lado usando **Dividir a la derecha** (`⌘\` / `Ctrl+\`) o **Dividir abajo** (`⌘⇧\` / `Ctrl+Shift+\`) desde el menú del panel de conversación, o arrastra un hilo desde la barra lateral hacia una zona de destino dividida.
+
+Elige **Chat lateral** desde el menú del panel — o cita un mensaje con **Añadir a Chat lateral** — para abrir un hilo de seguimiento paralelo y temporal sin interrumpir la conversación principal.
+
+## Vistas previas enriquecidas de enlaces
+
+Los enlaces en las respuestas del agente muestran favicons del sitio y tarjetas emergentes Open Graph (título, descripción, imagen de vista previa y nombre de host). Las imágenes de vista previa y los favicons se cargan con `no-referrer`, y las URLs de recursos de redes privadas están restringidas por defecto.
+
 ## Extensiones y automatizaciones
 
-La página Extensiones de la barra lateral lista las extensiones instaladas e importa archivos ZIP. Las automatizaciones tienen su propia vista — [solo Desktop](./customize/automations.mdx).
+La página **Extensiones** de la barra lateral lista los mercados integrados, personales y remotos añadidos e importa archivos ZIP — consulta [Extensiones](./customize/extensions.mdx). **Automatizaciones** tiene su propia vista en la barra lateral — [solo Desktop](./customize/automations.mdx).
 
-## Emparejamiento de Web Host
+## Control remoto
 
-Desktop puede servir un cliente web en la máquina local.
+Desktop puede servir la interfaz de Workbench por HTTP para que un navegador en otro dispositivo se conecte al mismo daemon local compartido (no es un segundo agente).
 
-- Escucha predeterminada: `127.0.0.1:7788`
-- Configuración → **Redes** → Control remoto web
-- La primera visita solicita un **código de emparejamiento de 6 dígitos** desde esa página de configuración
-- Cinco intentos fallidos bloquean el emparejamiento hasta que reinicies Web Host
-- El token se almacena en el navegador como `spirit-web-host-token`
+- Habilítalo en **Ajustes → Control remoto** (por defecto `127.0.0.1:7788`)
+- Haz clic en **Vincular** para generar un código QR y un enlace de vinculación de un solo uso, y luego aprueba explícitamente el dispositivo entrante en el host
+- Los clientes web emparejados admiten hilos, aprobaciones, **Archivos**, **Terminal**, **Git** y **MCP Apps**; **Navegador** sigue siendo solo para Electron
 
-El agente sigue ejecutándose dentro del daemon compartido. El cliente web recibe una instantánea autenticada; no es un segundo agente.
-
-**Vincular `0.0.0.0` para acceso remoto a LAN no es una ruta de producto abierta.** El daemon y Web Host permanecen en loopback por defecto. Una dirección IPv4 de escucha en LAN en Redes es para una máquina que controlas, no un servidor público.
-
-Anulaciones de desarrollo: `SPIRIT_DESKTOP_WEB_HOST=1`, `SPIRIT_WEB_HOST`, `SPIRIT_WEB_PORT`.
+Consulta [Control remoto](./customize/remote-control.mdx) para ver los detalles de vinculación, la revocación de dispositivos, el alcance de red y los comandos del CLI `spirit remote`.

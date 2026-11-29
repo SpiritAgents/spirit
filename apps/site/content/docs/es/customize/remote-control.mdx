@@ -1,0 +1,68 @@
+---
+title: Control remoto
+description: Accede a un Workbench Host de {{product.name}} en ejecución desde un
+  navegador en otro dispositivo con aprobación explícita de vinculación.
+---
+
+Control remoto permite que un navegador en un teléfono, una tableta u otra máquina se conecte a un Workbench Host de {{product.name|mdx}} en ejecución a través de HTTP. Está respaldado por el mismo daemon local compartido que [Desktop](../desktop.mdx) y el [CLI](../cli.mdx) — el cliente web recibe instantáneas autenticadas en lugar de ejecutar un segundo agente.
+
+## Habilitar y configurar
+
+Abre **Ajustes → Control remoto** en Desktop y habilita **Control remoto**, o ejecuta `spirit remote enable` desde el CLI.
+
+- **Dirección de escucha predeterminada:** `127.0.0.1`
+- **Puerto de escucha predeterminado:** `7788`
+
+Puedes cambiar **Dirección de escucha** y **Puerto de escucha** en **Ajustes → Control remoto** o con `spirit remote config --host <host> --port <port>`.
+
+Anulaciones de desarrollo: `SPIRIT_DESKTOP_WEB_HOST=1`, `SPIRIT_WEB_HOST`, `SPIRIT_WEB_PORT`.
+
+**Vincular a `0.0.0.0` o exponer el host a la internet pública no es una ruta de producto abierta.** El daemon y el Workbench Host permanecen en loopback por defecto. Solo vincula una dirección IPv4 de LAN en una red de confianza que tú controles. Consulta [Seguridad](../security.mdx).
+
+## Vincular un dispositivo
+
+La vinculación requiere que Control remoto esté habilitado y que haya un Workbench Host en ejecución. Cuando ejecutas `spirit remote enable` o `spirit remote pair` desde el CLI, {{product.name|mdx}} inicia automáticamente un Workbench Host independiente si Desktop aún no tiene uno en ejecución.
+
+1. Inicia la vinculación:
+   - **Desktop:** abre **Ajustes → Control remoto** y haz clic en **Vincular**.
+   - **CLI:** ejecuta `spirit remote pair [--name <name>] [--origin <origin>]` (o `/remote pair [name]` en la TUI).
+2. El host genera una URL de vinculación de un solo uso y un código QR (un código QR SVG en Desktop o un código QR en terminal en el CLI).
+3. Abre el enlace o escanea el código QR en el navegador remoto. El navegador guarda el token en `localStorage` bajo `spirit-web-host-token`, elimina el token de la barra de direcciones y envía una solicitud de acceso.
+4. Confirma la solicitud en el host. El mensaje de confirmación muestra metadatos del cliente (user agent e IP):
+   - **Permitir** (Desktop) / `y` (CLI): almacena un hash SHA-256 del token del dispositivo en el host y completa la vinculación.
+   - **Denegar** (Desktop) / `n` (CLI): descarta la solicitud y rota a una nueva URL de vinculación y un nuevo código QR.
+   - Cerrar el diálogo de vinculación cancela la vinculación pendiente.
+
+Deshabilitar Control remoto o cambiar el host o puerto de escucha borra cualquier vinculación pendiente.
+
+## Gestionar dispositivos emparejados
+
+**Ajustes → Control remoto** lista los dispositivos emparejados con su última hora de uso y un botón **Revocar acceso**. El host también registra el estado en línea / sin conexión de cada dispositivo, la hora de creación, la hora de última conexión y la última IP / user agent vistos.
+
+- **Renombrar:** `spirit remote rename <device_id> <name>` (o `/remote rename <device_id> <name>` en la TUI).
+- **Revocar:** haz clic en **Revocar acceso** en Desktop o ejecuta `spirit remote revoke <device_id>`. Revocar un dispositivo cierra de inmediato sus conexiones activas e invalida su token.
+
+## Comandos del CLI
+
+```bash
+spirit remote enable [--host <host>] [--port <port>]
+spirit remote disable
+spirit remote status
+spirit remote config [--host <host>] [--port <port>]
+spirit remote pair [--name <name>] [--origin <origin>]
+spirit remote list
+spirit remote rename <device_id> <name>
+spirit remote revoke <device_id>
+```
+
+Dentro de la TUI, `/remote` admite los mismos subcomandos (`enable`, `disable`, `status`, `config`, `pair`, `list`, `rename`, `revoke`).
+
+## Capacidades del cliente web
+
+Un cliente de navegador emparejado admite:
+
+- Hilos, salida en streaming y aprobaciones de herramientas
+- Paneles de espacio de trabajo **Archivos**, **Terminal** y **Git**
+- **MCP Apps**, servidas a través de un servidor HTTP dedicado de sandbox cross-origin para MCP App iniciado automáticamente junto con el Workbench Host (consulta [MCP](./mcp.mdx))
+
+La pestaña integrada **Navegador** sigue siendo **solo para Electron** y no se muestra en el cliente web.

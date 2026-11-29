@@ -60,23 +60,23 @@ TUI는 현재 디렉터리를 작업 공간으로 사용합니다.
 
 ## 3. 공급자 하나 연결
 
-이미 사용 중인 공급자의 API 키가 필요합니다. {{product.name|mdx}}은 해당 키를 운영 체제 키링(`{{product.name}}`)에 저장합니다.
+이미 사용 중인 공급자의 API 키가 필요합니다(또는 Desktop에서 ChatGPT OAuth로 로그인할 수 있습니다). {{product.name|mdx}}은 자격 증명을 운영 체제 키링(`{{product.name}}`)에 저장합니다.
 
 <Tabs items={["Desktop", "CLI"]}>
   <Tab value="Desktop">
 
 1. **설정 → 모델**을 여세요.
-2. 공급자를 선택하고 연결 마법사를 따라가세요.
+2. 공급자를 선택하고 연결 마법사를 따라가세요(또는 ChatGPT로 로그인하세요).
 3. 키를 붙여넣으세요. 추가 필드(지역, 사이트, 계획 엔드포인트)는 해당 공급자가 필요로 할 때만 나타납니다.
 4. 활성 모델로 언어 모델을 선택하세요.
 
 </Tab>
   <Tab value="CLI">
 
-TUI에서 `/model add`를 실행하고 양식을 완료하세요. 셸에서 모델을 추가할 수도 있습니다:
+TUI에서 `/model add`를 실행하여 대화형 연결 마법사를 여세요. 셸에서 비대화형으로 모델을 추가하려면 `<name>`과 공급자 플래그를 전달하세요:
 
 ```bash
-spirit model add
+spirit model add <name> --provider <id> --key <key>
 ```
 
 `SPIRIT_API_KEY` 및 `SPIRIT_API_BASE`는 일회용이 필요할 때 해당 프로세스의 저장된 키와 기본 URL을 재정의합니다.

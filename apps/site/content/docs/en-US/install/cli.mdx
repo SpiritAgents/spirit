@@ -42,10 +42,10 @@ On Unix the script links `$SPIRIT_HOME/bin/spirit` → `$SPIRIT_HOME/cli/current
 ## Pin a version or mirror
 
 | Variable               | Default                                | Role                                |
-| ---------------------- | -------------------------------------- | ----------------------------------- | -------- |
+| ---------------------- | -------------------------------------- | ----------------------------------- |
 | `SPIRIT_HOME`          | `~/.spirit` or `%LOCALAPPDATA%\Spirit` | Install root for CLI binaries       |
 | `SPIRIT_VERSION`       | `latest`                               | Version segment in the download URL |
-| `SPIRIT_DOWNLOAD_HOST` | `{{product.downloadOrigin|host}}`                             | CDN host |
+| `SPIRIT_DOWNLOAD_HOST` | `{{product.downloadOrigin|host}}`      | CDN host                            |
 
 ```bash
 SPIRIT_VERSION=0.1.0 curl -fsSL {{product.websiteOrigin}}/install | bash
@@ -60,4 +60,4 @@ cd /path/to/your/project
 spirit
 ```
 
-That opens the TUI. Add a provider with `/model add`, or from the shell with `spirit model add`. See the [quickstart](../quickstart.mdx).
+That opens the TUI. Open the interactive connect wizard with `/model add`, or add a model non-interactively from the shell with `spirit model add <name> --provider <id> --key <key>`. See the [quickstart](../quickstart.mdx).

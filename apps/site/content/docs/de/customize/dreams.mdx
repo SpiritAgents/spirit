@@ -1,6 +1,7 @@
 ---
 title: Dreams
-description: Kurzlebige Erinnerungen, die auf den Workspace und den Git-Branch begrenzt sind. Der Agent liest sie mit dream_list und dream_read.
+description: Kurzlebige Erinnerungen, die auf den Workspace und den Git-Branch
+  begrenzt sind. Der Agent liest sie mit dream_list und dream_read.
 ---
 
 <Callout type="warn" title="Beta">
@@ -8,15 +9,46 @@ description: Kurzlebige Erinnerungen, die auf den Workspace und den Git-Branch b
   [Rules](./rules.mdx) oder ins Repo.
 </Callout>
 
-Dreams sind kurze Erinnerungen, die auf den **aktuellen Workspace und Git-Branch** begrenzt sind: was sich kürzlich bewegt hat, warum es wichtig ist und was noch offen ist. Datensätze liegen unter `{spiritDataDir}/dreams/` und verfallen nach **fünf Tagen**.
+Dreams sind kurzlebige Erinnerungen, die auf den **aktuellen Workspace und Git-Branch** begrenzt sind: was sich kürzlich bewegt hat, warum es wichtig ist und was noch offen ist.
 
-Der Konversationsagent erhält einen zusammenfassenden Katalog in der Systemnachricht (ID, Titel, Zusammenfassung, Tags). Vollständige Details werden nicht vorab geladen; rufe sie bei Bedarf mit Tools ab.
+## Speicherung
+
+- **Dream-Dateien** – Version-2-JSON-Dateien (`version: 2`) unter `{spiritDataDir}/dreams/{scopeKey}.json`, wobei `{scopeKey}` ein 32-stelliges SHA-256-Hash-Präfix aus Workspace-Root und Git-Branch ist.
+- **Sammler-Protokolle** – JSON-Protokolle pro Durchlauf unter `{spiritDataDir}/dream-logs/`.
+
+## Datensatz-Lebenszyklus und Ablauf
+
+Jeder Dream-Datensatz speichert `id`, `scope` (`workspaceRoot` und `gitBranch`), `title`, `summary`, optional `details` und `tags` (bis zu 6 deduplizierte Tags), `status`, Zeitstempel (`createdAtUnixMs`, `updatedAtUnixMs`, `expiresAtUnixMs`) sowie `sourceSessions` (die Sitzungen, die dazu beigetragen haben).
+
+Datensätze durchlaufen drei Status:
+
+- `active` – aktiver Dream, der in `dream_list` und im Katalog der Systemnachricht enthalten ist.
+- `superseded` – beibehaltener Eintrag, der durch neueren Kontext abgelöst wurde.
+- `deleted` – Soft-Delete-Status, der von `dream_delete` geschrieben wird (hängt den Löschgrund an `details` an, anstatt sofort hart zu entfernen; in `dream_list` ausgeblendet, sofern nicht `include_deleted` angefordert wird). Das Aktualisieren eines gelöschten Dreams stellt ihn wieder auf `active`.
+
+Datensätze laufen nach **5 Tagen** ab. Das Aktualisieren (oder Soft-Deleting) eines Datensatzes verlängert `expiresAtUnixMs` ab diesem Zeitpunkt um weitere 5 Tage. Die Bereinigung entfernt abgelaufene Datensätze sowie veraltete Sitzungsfortschrittseinträge, die älter als 5 Tage sind.
+
+## Sitzungsfortschritt und Abklingzeit
+
+Jede Scope-Datei speichert außerdem eine `sessionProgress`-Liste mit `path`, `lastProcessedSavedAtUnixMs`, `lastProcessedMessageCount`, `lastProcessedPrefixHash`, `lastRunAtUnixMs` und `cooldownUntilUnixMs` jeder verarbeiteten Sitzung.
+
+Die Hintergrundsammlung überspringt Sitzungen, die sich seit `lastProcessedSavedAtUnixMs` nicht geändert haben oder sich noch in ihrem Abklingzeitfenster pro Sitzung befinden (2 Minuten nach einem Sammlungsdurchlauf). Wächst eine Sitzung, ohne dass sich ihr früherer Präfix-Hash ändert, läuft der Sammler im **inkrementellen** Modus (er sendet einen kurzen aktuellen Anker plus nur die neuen Nachrichten); wurde der Verlauf zurückgespult oder verändert, fällt er auf einen vollständigen Kontext-Neuaufbau zurück.
+
+## Agenten- und Sammler-Tools
+
+Der Konversationsagent erhält einen zusammenfassenden Katalog in der Systemnachricht (ID, Titel, Zusammenfassung, Tags) und ruft vollständige Datensätze bei Bedarf über zwei schreibgeschützte Tools ab:
 
 | Tool         | Rolle                                                                      |
 | ------------ | -------------------------------------------------------------------------- |
 | `dream_list` | Liste nicht abgelaufene Zusammenfassungen im aktuellen Geltungsbereich auf |
 | `dream_read` | Lies einen vollständigen Datensatz anhand der ID                           |
 
-`dream_record`, `dream_update` und `dream_delete` gehören zum Hintergrundsammler, nicht zum Konversationsagenten. Der Sammler scannt Sitzungen und entscheidet, ob er einen veralteten Eintrag erstellt, aktualisiert oder verwirft. Er bevorzugt es, einen bestehenden Dream zu aktualisieren, anstatt einen zu duplizieren.
+Der Hintergrundsammler untersucht Sitzungen und pflegt Dreams mit drei zusätzlichen Änderungstools (nicht für den Konversationsagenten freigegeben):
+
+| Tool           | Rolle                                                                                                                    |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `dream_record` | Neuen Dream anlegen (`title`, `summary`, optional `details`, `tags`), wenn kein bestehender Dream das Thema abdeckt      |
+| `dream_update` | Bestehenden Dream anhand der `id` aktualisieren (verlängert den 5-Tage-Ablauf); dem Erstellen von Duplikaten vorzuziehen |
+| `dream_delete` | Bestehenden Dream anhand der `id` mit erforderlichem `reason` soft-löschen, wenn veraltet, irreführend oder überholt     |
 
 Aktiviere oder deaktiviere die Sammlung auf dem Desktop unter **Einstellungen → Dreams**. Die Hintergrundsammlung verwendet das sekundäre Sprachmodell, denselben Slot wie **Einstellungen → Tab**. CLI und ACP unterstützen Dreams noch nicht.

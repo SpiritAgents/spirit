@@ -4,7 +4,7 @@ description: 使用者的 mcp.json 加上工作區的
   {{product.workspaceDataFolderName}}/mcp.json。相同伺服器名稱時，以工作區為準。
 ---
 
-MCP 伺服器從 {{product.name|mdx}} 外部加入工具、資源與提示詞。
+MCP 伺服器從 {{product.name|mdx}} 外部加入工具、資源、提示詞與互動式 MCP Apps UI 資源。
 
 | 範圍   | 路徑                                                       |
 | ------ | ---------------------------------------------------------- |
@@ -15,7 +15,7 @@ MCP 伺服器從 {{product.name|mdx}} 外部加入工具、資源與提示詞。
 
 在 **設定 → MCP** 中管理伺服器，或使用 CLI 的 `spirit mcp`（`list`、`show`、`init`、`enable`、`disable`、`inspect`、`tools`、`call-tool` 等）。[擴充功能](../develop/extensions.mdx) 捆綁的 MCP 只在該擴充功能啟用時執行，不會出現在此設定清單。
 
-MCP 工具會合併到 Agent 既有的工具清單中。高風險的工具仍會經過[核准](../agent/approvals.mdx)。
+MCP 工具會合併到 Agent 既有的工具清單中。高風險的工具仍會經過[核准](../agent/approvals.mdx)。{{product.name|mdx}} 支援 MCP 工具、資源、提示詞與 MCP Apps UI 資源（`ui://`）。
 
 ## 檔案欄位
 
@@ -49,6 +49,43 @@ MCP 工具會合併到 Agent 既有的工具清單中。高風險的工具仍會
 | `url`       | 必填。伺服器 URL                        |
 | `headers`   | 選用。請求標頭。值可使用 `${env:NAME}`  |
 | `timeoutMs` | 選用。逾時（毫秒）。也接受 `timeout_ms` |
+
+內建的遠端 HTTP MCP 連接器（例如 Exa、Linear、Notion 與 Vercel）會透過 {{product.name|mdx}} 的用戶端 ID 中繼資料文件（`client-metadata.json`）進行 OAuth 驗證，將權杖儲存在作業系統鑰匙圈中並於執行階段注入。請參閱[整合](./integrations.mdx)。
+
+### 擴充功能機密參照 [#extension-secret-references]
+
+擴充功能隨附的 HTTP 標頭可參照該擴充功能在 `manifest.secretSlots` 中宣告的機密。此語法無法用於使用者或工作區的 `mcp.json` 檔案。
+
+- `${extension-secret:SLOT}` — 必填。插入完整的機密值。
+- `${extension-secret:SLOT:FIELD}` — 必填。將機密解析為 JSON 物件並插入頂層的非空字串欄位。
+- `${extension-secret?:SLOT}` — 選填。機密存在時插入完整機密值，機密缺席時則省略整個標頭。
+- `${extension-secret?:SLOT:FIELD}` — 選填。欄位存在時插入該 JSON 欄位，機密缺席時則省略整個標頭（Exa 即採用此機制，使伺服器在沒有 OAuth 權杖時仍能連線）。
+
+例如，將 `{ "accessToken": "...", "login": "..." }` 儲存在其 `oauthCredentials` 槽位的擴充功能，可使用 `Bearer ${extension-secret:oauthCredentials:accessToken}`（或在驗證為選填時使用 `Bearer ${extension-secret?:oauthCredentials:accessToken}`）作為其 `Authorization` 標頭。主機在重新整理 MCP 設定時解析參照，絕不將解析後的值寫入 `mcp.json`，並在擴充功能機密變更時重新整理工具目錄。遺失或無效的必填機密只會略過受影響的伺服器；遺失的選填機密則僅省略該標頭。
+
+## MCP Apps
+
+MCP 伺服器可以在一般工具之外，以 **MCP Apps** 形式暴露互動式 HTML 介面。
+
+- **UI 資源** — 伺服器以 `ui://` 資源 URI 與 MIME 類型 `text/html; profile=mcp-app` 註冊 HTML 文件，並從工具的 `_meta.ui.resourceUri` 中繼資料連結至該文件（或在工具結果中傳回 `ui://` URI）。
+- **工具可見性** — 工具可宣告 `_meta.ui.visibility` 為 `"model"`、`"app"` 或兩者皆含，讓伺服器能將輔助工具設為僅供 App UI 呼叫（僅限 `app`）或僅暴露給模型（僅限 `model`）。
+
+### 顯示模式
+
+在 Desktop 與遠端控制上，MCP Apps 可在四種版面中算繪，且在切換顯示模式時保持存活：
+
+- **內嵌** — 直接內嵌於對話時間軸的工具卡片內。
+- **子母畫面（PiP）** — 可拖曳、可調整大小的浮動視窗，切換工作階段或面板時仍維持可見。
+- **全螢幕** — 在工作區檢視內展開該 App。
+- **工作區 MCP App 分頁** — 在工作區面板中以專屬的 **MCP App** 分頁開啟。
+
+### 沙箱與安全性邊界
+
+每個 MCP App 都在跨來源的雙層 iframe 沙箱（`sandbox="allow-scripts allow-forms"`）內執行，與主機來源、Cookie 和儲存空間完全隔離：
+
+- **外層與逐資源 CSP** — 外層沙箱代理強制通用不變條件（`object-src 'none'`、`form-action 'none'`、`frame-ancestors`）。在 App 文件內部，網路與資源存取預設為 `'none'`，除非資源明確宣告 `_meta.ui.csp`（`connectDomains`、`resourceDomains`、`frameDomains`、`baseUriDomains`），僅接受明確的 `https://` 或 loopback `http://` 來源且不允許萬用字元。
+- **權限** — 瀏覽器能力（`camera`、`microphone`、`geolocation`、`clipboardWrite`）僅於 `_meta.ui.permissions` 中宣告時才授予。
+- **資源限制** — HTML 負載上限為 **10 MB**，每個 MCP 伺服器最多允許 **4** 個並行的進行中 App 請求。
 
 ## 範例
 

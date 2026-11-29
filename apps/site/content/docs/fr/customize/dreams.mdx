@@ -8,15 +8,46 @@ description: Mémoires de courte durée limitées à l'espace de travail et à l
   appartient aux [Règles](./rules.mdx) ou au dépôt.
 </Callout>
 
-Dreams sont des mémoires courtes limitées à l'**espace de travail et à la branche Git actuels** : ce qui a récemment bougé, pourquoi cela compte, et ce qui reste ouvert. Les enregistrements vivent sous `{spiritDataDir}/dreams/` et expirent après **cinq jours**.
+Dreams sont des mémoires de courte durée limitées à l'**espace de travail et à la branche Git actuels** : ce qui a récemment bougé, pourquoi cela compte, et ce qui reste ouvert.
 
-L'agent de conversation reçoit un catalogue de résumés dans le message système (identifiant, titre, résumé, étiquettes). Les détails complets ne sont pas préchargés ; tirez-les avec des outils si nécessaire.
+## Stockage
+
+- **Fichiers Dreams** — fichiers JSON version 2 (`version: 2`) sous `{spiritDataDir}/dreams/{scopeKey}.json`, où `{scopeKey}` est un préfixe de 32 caractères du hachage SHA-256 de la racine de l'espace de travail et de la branche Git.
+- **Journaux du collecteur** — journaux JSON par exécution écrits sous `{spiritDataDir}/dream-logs/`.
+
+## Cycle de vie des enregistrements et expiration
+
+Chaque enregistrement Dream stocke `id`, `scope` (`workspaceRoot` et `gitBranch`), `title`, `summary`, des champs optionnels `details` et `tags` (jusqu'à 6 étiquettes dédupliquées), `status`, des horodatages (`createdAtUnixMs`, `updatedAtUnixMs`, `expiresAtUnixMs`) et `sourceSessions` (les sessions qui y ont contribué).
+
+Les enregistrements passent par trois statuts :
+
+- `active` — Dream actif inclus dans `dream_list` et le catalogue du message système.
+- `superseded` — entrée conservée remplacée par un contexte plus récent.
+- `deleted` — statut de suppression douce écrit par `dream_delete` (ajoutant le motif de suppression à `details` au lieu de le supprimer immédiatement de façon définitive ; masqué de `dream_list` sauf si `include_deleted` est demandé). Mettre à jour un Dream supprimé le restaure à l'état `active`.
+
+Les enregistrements expirent après **5 jours**. La mise à jour (ou suppression douce) d'un enregistrement prolonge `expiresAtUnixMs` de 5 jours supplémentaires à partir de cette mise à jour. L'élagage supprime les enregistrements expirés ainsi que les entrées de progression de session périmées de plus de 5 jours.
+
+## Progression de session et délai de refroidissement
+
+Chaque fichier de portée stocke également une liste `sessionProgress` enregistrant pour chaque session traitée son `path`, `lastProcessedSavedAtUnixMs`, `lastProcessedMessageCount`, `lastProcessedPrefixHash`, `lastRunAtUnixMs` et `cooldownUntilUnixMs`.
+
+La collecte en arrière-plan ignore les sessions qui n'ont pas changé depuis `lastProcessedSavedAtUnixMs` ou qui se trouvent encore dans leur fenêtre de refroidissement par session (2 minutes après une exécution de collecte). Lorsqu'une session grandit sans modifier son hachage de préfixe antérieur, le collecteur s'exécute en mode **incrémental** (envoyant un court point d'ancrage récent plus uniquement les nouveaux messages) ; si l'historique a été remis en arrière ou modifié, il revient à une reconstruction complète du contexte.
+
+## Outils de l'agent et du collecteur
+
+L'agent de conversation reçoit un catalogue de résumés dans le message système (identifiant, titre, résumé, étiquettes) et récupère les enregistrements complets à la demande avec deux outils en lecture seule :
 
 | Outil        | Rôle                                                   |
 | ------------ | ------------------------------------------------------ |
 | `dream_list` | Lister les résumés non expirés dans la portée actuelle |
 | `dream_read` | Lire un enregistrement complet par identifiant         |
 
-`dream_record`, `dream_update` et `dream_delete` appartiennent au collecteur en arrière-plan, pas à l'agent de conversation. Le collecteur analyse les sessions et décide de créer, mettre à jour ou supprimer une entrée périmée. Il préfère mettre à jour un Dream existant plutôt que d'en dupliquer un.
+Le collecteur en arrière-plan inspecte les sessions et maintient les Dreams avec trois outils de modification supplémentaires (non exposés à l'agent de conversation) :
 
-Activez ou désactivez la collecte sur le bureau sous **Paramètres → Dreams**. La collecte en arrière-plan utilise le modèle de langue secondaire, même emplacement que **Paramètres → Tab**. CLI et ACP ne relient pas encore Dreams.
+| Outil          | Rôle                                                                                                                 |
+| -------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `dream_record` | Créer un nouveau Dream (`title`, `summary`, `details` et `tags` optionnels) lorsqu'aucun Dream existant ne le couvre |
+| `dream_update` | Mettre à jour un Dream existant par `id` (prolongeant son expiration de 5 jours) ; préféré à la création de doublons |
+| `dream_delete` | Supprimer en douceur un Dream existant par `id` avec un `reason` requis lorsqu'il est périmé, trompeur ou remplacé   |
+
+Activez ou désactivez la collecte sur Desktop sous **Paramètres → Dreams**. La collecte en arrière-plan utilise le modèle de langue secondaire, le même emplacement que **Paramètres → Tab**. CLI et ACP ne relient pas encore Dreams.

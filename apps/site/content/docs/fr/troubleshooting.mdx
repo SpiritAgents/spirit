@@ -1,6 +1,6 @@
 ---
 title: Dépannage
-description: Ancienne configuration, blocs headless, verrouillage d'appairage, clés manquantes et confusions de chemins d'installation.
+description: Ancienne configuration, blocs headless, appairage du Contrôle à distance, clés manquantes et confusions de chemins d'installation.
 ---
 
 ## config.json est rejeté
@@ -21,13 +21,18 @@ Vous avez installé les binaires dans `SPIRIT_HOME` (`~/.spirit`). Les sessions 
 
 Ouvrez la [page du fournisseur](./providers.mdx) pour cette maison. Vérifiez le site, le point de terminaison de plan, la ressource Azure, le compte Cloudflare, la région / IAM Bedrock, ou le projet / l'emplacement Vertex. TokenHub reste sur Chat Completions. Bedrock Bearer ne peut pas lister les modèles.
 
-## Clé absente du trousseau
+## Clé absente du trousseau ou session OAuth expirée
 
-Reconnectez-vous dans **Paramètres → Modèles** ou `spirit model add`. L'assistant écrit le trousseau **avant** `config.json`. Ne collez pas les clés dans le dépôt.
+Reconnectez-vous dans **Paramètres → Modèles**, exécutez `/model add` dans la TUI ou lancez `spirit model add <name> --provider <id> --key <key>` depuis le shell. L'assistant écrit le trousseau **avant** `config.json`. Ne collez pas les clés dans le dépôt.
 
-## Échec de l'appairage du Web Host
+Si une session OAuth **ChatGPT** expire ou renvoie une erreur d'autorisation, reconnectez ChatGPT dans **Paramètres → Modèles** pour actualiser le jeton.
 
-Mauvais code → réessayez. Cinq échecs verrouillent l'appairage (`PAIRING_LOCKED`) jusqu'à ce que vous redémarriez Web Host dans **Paramètres → Réseaux**. L'hôte doit prendre en charge l'appairage ; un aperçu web générique peut indiquer qu'il ne le fait pas.
+## Échec de l'appairage du Contrôle à distance
+
+- Vérifiez que **Contrôle à distance** est activé dans **Paramètres → Contrôle à distance** (ou `spirit remote enable`) et que l'hôte Workbench est en cours d'exécution.
+- Désactiver Contrôle à distance ou modifier l'hôte ou le port d'écoute efface tout appairage en attente ; démarrez un nouvel appairage après la mise à jour des paramètres.
+- Chaque nouvel appareil nécessite une approbation explicite sur l'hôte (**Autoriser** dans Desktop ou `y` dans `spirit remote pair`). Refuser une demande fait tourner l'URL d'appairage et le QR code, ouvrez ou scannez donc le nouveau lien.
+- Si un navigateur déjà appairé perd l'accès, révoquez l'entrée d'appareil obsolète si elle figure encore dans la liste et appairez-le à nouveau. Voir [Contrôle à distance](./customize/remote-control.mdx).
 
 ## LSP manquant
 

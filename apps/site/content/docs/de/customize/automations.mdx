@@ -1,19 +1,34 @@
 ---
 title: Automatisierungen
-description: Zeitauslöser plus GitHub-Ereignisse, nachdem Sie Integrationen verbunden haben.
+description: Geplante Jobs (stündlich, täglich, wöchentlich) und von
+  Erweiterungen bereitgestellte Ereignisauslöser wie GitHub-Aktivität.
 ---
 
 <Callout type="info">Nur Desktop.</Callout>
 
-Automatisierungen führen einen Agent-Job aus, ohne dass Sie im Composer sitzen.
+Automatisierungen führen einen Agent-Job automatisch in einem Arbeitsbereich aus, ohne dass Sie im Composer sitzen.
 
 ## Auslöser
 
-- **Zeit** – stündlich, täglich oder wöchentlich
-- **GitHub** – `pull_request_created` oder `issue_created` in einem von Ihnen benannten Repository (`owner` + `repo`)
+Automatisierungen unterstützen zwei Auslöserkategorien:
 
-Für GitHub-Auslöser müssen zuerst [Integrationen](./integrations.mdx) verbunden werden. Wenn GitHub nicht verbunden ist, bietet das Auslöser-Menü diese Ereignisse nicht an.
+- **Zeitpläne** (`time`) – `hourly`, `daily` (Stunde und Minute) oder `weekly` (Wochentag, Stunde und Minute) in lokaler Zeit. Beliebige Cron-Ausdrücke werden nicht unterstützt. Verpasste fällige Zeitfenster werden nach Ruhezustand oder Uhrzeitsprüngen nachgeholt.
+- **Von Erweiterungen bereitgestellte Ereignisauslöser** (`extension:<source>/<extension>/<trigger>`) – beigesteuert von aktivierten Erweiterungen, die `automationTriggers` deklarieren. Beispielsweise stellt die integrierte **GitHub**-Erweiterung (`extension:built-in/github/activity`) die Auslöser `pull_request_created` und `issue_created` für ein gewähltes `owner`/`repo` bereit.
 
-Daten liegen unter `{spiritDataDir}/automations/`. Öffnen Sie auf dem Desktop die Automatisierungsansicht, um Verlauf und Einstellungen zu sehen.
+Um einen Erweiterungsauslöser zu nutzen, installieren und autorisieren Sie zuerst die entsprechende Erweiterung (für GitHub siehe [Integrationen](./integrations.mdx) und [Erweiterungen](./extensions.mdx)). Ist diese Erweiterung deaktiviert, deinstalliert oder nicht autorisiert, werden ihre Ereignisse im Auslöser-Menü nicht angeboten, und das Polling protokolliert einen Auslöserfehler bei bestehenden Automatisierungen, ohne sie zu deaktivieren.
 
-Die CLI kann diese UI nicht erstellen oder ausführen. Verwenden Sie [Desktop](../desktop.mdx).
+## Konfiguration und Speicherung
+
+Jede Automatisierung wird in einer eigenen versionierten (`version: 1`) JSON-Datei unter `{spiritDataDir}/automations/{id}.json` gespeichert, die sowohl die Automatisierungsdefinition als auch ihren Ausführungsverlauf enthält.
+
+Gespeicherte Definitionsfelder umfassen:
+
+- **Aufgabe und Bereich** – `title`, `overview` (Anweisungen für den Lauf) und `workspaceRoot`
+- **Modell und Genehmigungen** – `modelRef`, optional `reasoningEffort` oder `effort` sowie `approvalLevel` (`default`, `auto-approval` oder `bypass-approval`)
+- **Auslöser und Status** – `trigger` (Zeitplan oder Erweiterungsauslöser mit `kind`, `config`, `label` und Anbieter-Checkpoint `state`), `enabled`, `lastFiredAtUnixMs` und `triggerError` (letzter Polling-Fehler des Anbieters)
+
+Jeder Eintrag in `runs` erfasst `id`, `sessionPath`, `status` (`running`, `blocked`, `completed` oder `failed`), Zeitstempel, optional `triggerEventId` (zur Deduplizierung von Anbieterereignissen) und etwaige `error`-Meldungen. Läufe, die beim Beenden der App noch als `running` markiert sind, werden beim nächsten Start als `failed` markiert.
+
+## Geltungsbereich von Desktop und CLI
+
+Die Ansicht **Automatisierungen** auf [Desktop](../desktop.mdx) bietet die Verwaltungsoberfläche zum Erstellen, Bearbeiten, Aktivieren und Prüfen des Ausführungsverlaufs. Der Desktop-Workbench-Host betreibt den Hintergrund-Scheduler – er prüft Zeitpläne und fragt Erweiterungsauslöser-Anbieter im 1-Minuten-Intervall ab – und startet Automatisierungssitzungen. Die CLI bietet keine Automatisierungs-Oberfläche und führt keinen Hintergrund-Scheduler aus.

@@ -69,6 +69,12 @@ Cuando ninguna regla coincide, se aplica un respaldo por ubicación integrado: l
 
 Las entradas inválidas (patrones vacíos, acciones desconocidas, bloques que no son objetos) se descartan con advertencias de lint.
 
+## Vistas previas de archivos y rebobinado
+
+Cuando una herramienta de archivos se detiene para pedir aprobación, {{product.name|mdx}} adjunta una vista previa estructurada en el momento de la autorización: una vista previa de diff para `create_file`, `create_plan`, `edit_file`, `delete_file` y `apply_patch`, o una vista previa de contenido para llamadas a `read_file` y `ls` fuera del espacio de trabajo (hasta 2 MiB; los archivos binarios o demasiado grandes recurren a la solicitud simple).
+
+Una vez que se aprueba y ejecuta una escritura de archivo, el host registra instantáneas previas y posteriores a la edición para que [rebobinar](./sessions.mdx#rewind) pueda deshacer limpiamente los cambios de archivos del agente y omitir cualquier archivo que hayas modificado después en lugar de sobrescribir tu trabajo.
+
 ## Recordar aprobaciones
 
 La solicitud de aprobación ofrece tres opciones:

@@ -1,0 +1,68 @@
+---
+title: 遠端控制
+description: 透過明確的配對核准，從另一部裝置的瀏覽器存取正在執行的 {{product.name}}
+  Workbench Host。
+---
+
+遠端控制可讓手機、平板電腦或另一部電腦上的瀏覽器透過 HTTP 連線至正在執行的 {{product.name|mdx}} Workbench Host。它背後由與 [Desktop](../desktop.mdx) 和 [CLI](../cli.mdx) 相同的本機共享背景常駐程式提供支援——網頁用戶端接收經過驗證的快照，而不是執行第二個智慧體。
+
+## 啟用與設定
+
+在 Desktop 上開啟**設定 → 遠端控制**並啟用**遠端控制**，或在 CLI 中執行 `spirit remote enable`。
+
+- **預設監聽位址：**`127.0.0.1`
+- **預設監聽連接埠：**`7788`
+
+你可以在**設定 → 遠端控制**中變更**監聽位址**與**監聽連接埠**，或執行 `spirit remote config --host <host> --port <port>`。
+
+開發環境覆寫：`SPIRIT_DESKTOP_WEB_HOST=1`、`SPIRIT_WEB_HOST`、`SPIRIT_WEB_PORT`。
+
+**將主機綁定至 `0.0.0.0` 或暴露到公開網際網路並非開放的產品路徑。** 背景常駐程式與 Workbench Host 預設皆停留在 loopback 上。僅在由你掌控的受信任網路中綁定 LAN IPv4 位址。請參閱[安全性](../security.mdx)。
+
+## 配對裝置
+
+配對需要啟用遠端控制且正在執行 Workbench Host。當你從 CLI 執行 `spirit remote enable` 或 `spirit remote pair` 時，如果 Desktop 尚未啟動 Workbench Host，{{product.name|mdx}} 會自動啟動獨立的 Workbench Host。
+
+1. 開始配對：
+   - **Desktop：**開啟**設定 → 遠端控制**，然後按一下**配對**。
+   - **CLI：**執行 `spirit remote pair [--name <name>] [--origin <origin>]`（或在 TUI 中執行 `/remote pair [name]`）。
+2. 主機會產生一次性配對網址與 QR Code（在 Desktop 上顯示 SVG QR Code，在 CLI 中顯示終端機 QR Code）。
+3. 在遠端瀏覽器中開啟連結或掃描 QR Code。瀏覽器會將權杖儲存到 `localStorage` 中的 `spirit-web-host-token`，從網址列移除權杖，並傳送存取請求。
+4. 在主機上確認該請求。確認提示會顯示用戶端中繼資料（User-Agent 與 IP）：
+   - **允許**（Desktop）／`y`（CLI）：在主機上儲存裝置權杖的 SHA-256 雜湊值並完成配對。
+   - **拒絕**（Desktop）／`n`（CLI）：捨棄請求並輪換為新的配對網址與 QR Code。
+   - 關閉配對對話方塊會取消待處理的配對。
+
+停用遠端控制或變更監聽主機與連接埠時，會清除所有待處理的配對。
+
+## 管理已配對裝置
+
+**設定 → 遠端控制**會列出已配對裝置、上次使用時間以及**撤銷存取權限**按鈕。主機同時會追蹤每部裝置的線上／離線狀態、建立時間、上次連線時間，以及上次記錄的 IP／User-Agent。
+
+- **重新命名：**`spirit remote rename <device_id> <name>`（或在 TUI 中執行 `/remote rename <device_id> <name>`）。
+- **撤銷：**在 Desktop 中按一下**撤銷存取權限**，或執行 `spirit remote revoke <device_id>`。撤銷裝置會立即中斷其作用中的連線並使其權杖失效。
+
+## CLI 指令
+
+```bash
+spirit remote enable [--host <host>] [--port <port>]
+spirit remote disable
+spirit remote status
+spirit remote config [--host <host>] [--port <port>]
+spirit remote pair [--name <name>] [--origin <origin>]
+spirit remote list
+spirit remote rename <device_id> <name>
+spirit remote revoke <device_id>
+```
+
+在 TUI 內，`/remote` 支援相同的子指令（`enable`、`disable`、`status`、`config`、`pair`、`list`、`rename`、`revoke`）。
+
+## 網頁用戶端能力
+
+已配對的瀏覽器用戶端支援：
+
+- 執行緒、串流輸出與工具核准
+- **檔案**、**終端機**與 **Git** 工作區面板
+- **MCP Apps**，透過與 Workbench Host 一同自動啟動的專屬跨來源 MCP App 沙箱 HTTP 伺服器提供服務（請參閱 [MCP](./mcp.mdx)）
+
+內嵌的**瀏覽器**索引標籤仍**僅限 Electron**，不會在網頁用戶端中顯示。

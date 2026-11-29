@@ -1,36 +1,51 @@
 ---
 title: 技能
-description: 用户、{{product.workspaceDataFolderName}}、.agents 下的技能，以及内置的
+description: 工作区、用户与扩展技能、frontmatter 规则，以及内置的
   create-rule、create-skill、create-hook、create-extension。
 ---
 
-技能是带 `SKILL.md` 的文件夹。{{product.name|mdx}} 从四处发现：
+技能（Skill）是带 `SKILL.md` 的文件夹。{{product.name|mdx}} 按优先级从高到低从五个来源发现技能：
 
-| 范围                  | 路径                                         |
-| --------------------- | -------------------------------------------- | ------------------------------------------------------------------------ |
-| 用户                  | `{spiritDataDir}/skills/{name}/SKILL.md`     |
-| 用户 agents | `~/.agents/skills/{name}/SKILL.md` |
-| 工作区 {{product.name|mdx}}                                        | `{workspace}/{{product.workspaceDataFolderName}}/skills/{name}/SKILL.md` |
-| 工作区 agents         | `{workspace}/.agents/skills/{name}/SKILL.md` |
+| 优先级 | 范围                         | 来源                                                                     |
+| ------ | ---------------------------- | ------------------------------------------------------------------------ |
+| 1      | 工作区 {{product.name|mdx}}  | `{workspace}/{{product.workspaceDataFolderName}}/skills/{name}/SKILL.md` |
+| 2      | 工作区 agents                | `{workspace}/.agents/skills/{name}/SKILL.md`                             |
+| 3      | 用户                         | `{spiritDataDir}/skills/{name}/SKILL.md`                                 |
+| 4      | 用户 agents                  | `~/.agents/skills/{name}/SKILL.md`                                       |
+| 5      | 扩展                         | 捆绑在已启用的[扩展](../develop/extensions.mdx)中                        |
 
-你在某一回合点名某个技能时，{{product.name|mdx}} 可以把全文附到那条用户消息上。它不会把所有技能塞进 system。
+当两个来源定义了同名 `name` 的技能时，高优先级来源胜出并遮蔽低优先级条目——工作区技能遮蔽用户技能，二者均遮蔽扩展贡献的技能。
+
+## 激活方式
+
+默认情况下，{{product.name|mdx}} 只在系统提示词目录中暴露已启用技能的元数据（`name`、`description`、`scope` 和 `path`），不会把每个技能的全文都塞进系统提示词。
+
+可以通过三种方式使用技能：
+
+- **Slash 命令（`/<skill-name>`）** — 只要名称不与保留的 slash 命令冲突，即可在 Desktop 或 CLI TUI 中直接以顶层 slash 命令调用已启用的技能（例如 `/create-rule`）。（在 CLI TUI 中，`/skill` 用于打开技能开关面板。）
+- **UI 激活** — 从 Desktop 输入框的 slash 菜单选择技能，或通过设置操作中的技能 chip 触发。
+- **在回合中提及技能** — 在提示词中引用技能；如果目录中的某个技能看起来相关，Agent 可以按需读取其 `SKILL.md`，或请你用 `/<skill-name>` 显式激活它。
+
+当通过 slash 命令或 UI / CLI 显式激活技能时，其完整内容会写入该条用户消息的 `<active_skill>` 元数据中，而不会加入系统提示词。
 
 ## Frontmatter
 
-`SKILL.md` 必须以 Frontmatter 开头。缺少 `name` 或 `description` 时不会被发现。
+`SKILL.md` 必须以 `---` 分隔的 YAML frontmatter 开头。缺少 frontmatter、`name` 或 `description` 的文件在发现时会被跳过。
 
-| 参数          | 说明                                                                      |
-| ------------- | ------------------------------------------------------------------------- |
-| `name`        | 必填。技能名称，须与文件夹名一致。1–64 个字符，仅小写字母、数字和连字符 |
-| `description` | 必填。简短说明                                                            |
+| 参数          | 说明                                                                                              |
+| ------------- | ------------------------------------------------------------------------------------------------- |
+| `name`        | 必填。1–64 个字符，仅限小写字母、数字和单个连字符（不能以连字符开头、结尾或连续 `--`）；应与文件夹名一致 |
+| `description` | 必填。非空简短说明，展示在技能目录中                                                              |
+
+对于工作区和用户技能，只要 `name` 与 `description` 均非空，不符合命名规范或与文件夹名不一致会记录警告但仍会加载。扩展打包的技能会严格校验 `name` 格式以及与文件夹名的精确匹配。
 
 ## 内置技能
 
-这些随 {{product.name|mdx}} 提供（不在你的数据目录里）：
+这些技能随 {{product.name|mdx}} 提供，除非你手动删除，否则会预置到 `{spiritDataDir}/skills/`：
 
-- `create-rule` — 起草一条 [rule](./rules.mdx)
-- `create-skill` — 起草一个 [技能](./skills.mdx)
+- `create-rule` — 起草一条 [Rule](./rules.mdx)
+- `create-skill` — 起草一个 [Skill](./skills.mdx)
 - `create-hook` — 起草一个 [挂钩](./hooks.mdx)
 - `create-extension` — 起草一个[扩展](../develop/extensions.mdx)
 
-在 **设置 → 技能** 管理。Git 的 commit / push / merge chip 是宿主 UI，不是内置技能。见 [Desktop](../desktop.mdx)。[扩展](../develop/extensions.mdx) 捆绑的技能只在该扩展启用时可用，不出现在此设置列表。
+在 **设置 → 技能**（或 CLI TUI 的 `/skill`）中管理已发现的工作区和用户技能；启用/禁用覆盖保存在 `{spiritDataDir}/skills-state.json`。Git 的 commit / push / merge chip 是宿主 UI，不是内置技能。见 [Desktop](../desktop.mdx)。扩展贡献的技能只在该扩展启用时可用，不出现在 **设置 → 技能** 列表中。

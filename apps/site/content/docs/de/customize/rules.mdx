@@ -1,18 +1,36 @@
 ---
 title: Regeln
-description: AGENTS.md, {{product.workspaceDataFolderName}}/AGENTS.md und Ihre
-  Benutzerregel AGENTS.md.
+description: AGENTS.md, {{product.workspaceDataFolderName}}/AGENTS.md, verschachtelte
+  AGENTS.md-Erkennung und Benutzerregeln.
 ---
 
-Regeln sind Markdown, die der Agent immer berücksichtigt. Es gibt vier Slots:
+Regeln sind Markdown-Anweisungen, die der Agent zusammen mit dem System-Prompt berücksichtigt. Jede Regeldatei wird als vollständige Markdown-Datei geladen – es gibt keine Frontmatter-Filterung über `paths`, `globs` oder `alwaysApply`.
 
-| Geltungsbereich          | Pfad                      |
-| ------------------------ | ------------------------- | --------------------------------------------------------- |
-| Workspace-Agents-Datei   | `{workspace}/AGENTS.md`   |
-| Workspace-{{product.name|mdx}}-Regel               | `{workspace}/{{product.workspaceDataFolderName}}/AGENTS.md` |
-| Benutzerregel            | `{spiritDataDir}/AGENTS.md` |
-| Benutzer-Agents | `~/.agents/AGENTS.md` |
+## Top-Level- und Benutzerregel-Slots
 
-Schreiben Sie Projektkonventionen in `AGENTS.md`, damit jeder, der das Repo öffnet, sie sieht. Verwenden Sie `{{product.workspaceDataFolderName}}/AGENTS.md` für {{product.name|mdx}}-spezifische Hinweise, die Sie nicht in die generische Agents-Datei aufnehmen möchten. Verwenden Sie die Benutzerregel für Einstellungen, die Ihnen über alle Workspaces hinweg folgen.
+Es gibt vier feste Erkennungs-Slots:
 
-Verwalten Sie Slots unter **Einstellungen → Regeln**. Eine integrierte Skill, `create-rule`, kann eine Regeldatei für Sie entwerfen. Eine in einer [Erweiterung](../develop/extensions.mdx) gebündelte Rule gilt nur, wenn die Erweiterung aktiviert ist. Sie erscheint nicht in dieser Einstellliste.
+| Geltungsbereich                        | Pfad                                                      |
+| -------------------------------------- | --------------------------------------------------------- |
+| Workspace-{{product.name|mdx}}-Regel   | `{workspace}/{{product.workspaceDataFolderName}}/AGENTS.md` |
+| Workspace-`AGENTS.md`                  | `{workspace}/AGENTS.md`                                   |
+| Benutzerregel                          | `{spiritDataDir}/AGENTS.md`                               |
+| Benutzer-`AGENTS.md`                   | `~/.agents/AGENTS.md`                                     |
+
+Schreiben Sie gemeinsame Projektkonventionen in `{workspace}/AGENTS.md`, damit jeder, der das Repo öffnet, sie sieht. Verwenden Sie `{workspace}/{{product.workspaceDataFolderName}}/AGENTS.md` für {{product.name|mdx}}-spezifische Hinweise, die Sie nicht in die generische Datei aufnehmen möchten. Verwenden Sie `{spiritDataDir}/AGENTS.md` oder die generische benutzerweite `~/.agents/AGENTS.md` für Einstellungen, die Ihnen über alle Workspaces hinweg folgen.
+
+Erkannte Slots sind standardmäßig aktiviert, sobald die Datei existiert. Sie können einzelne Slots über Regelstatus-Überschreibungen (`{spiritDataDir}/rules-state.json`) unter **Einstellungen → Regeln** auf Desktop oder mit `/rule` in der CLI-TUI aktivieren oder deaktivieren. Ein integrierter Skill, `create-rule`, kann eine Regeldatei für Sie entwerfen.
+
+## Verschachtelte `AGENTS.md`-Erkennung
+
+`AGENTS.md`-Dateien in Unterverzeichnissen werden bei Bedarf erkannt, statt vorab in den System-Prompt geladen zu werden:
+
+- Wenn Datei- oder Workspace-Werkzeuge (`read_file`, `create_file`, `edit_file`, `delete_file`, `apply_patch`, `ls`, `glob`, `grep`, `shell`, `get_diagnostics`) oder angehängte Workspace-Dateien Pfade in Unterverzeichnissen berühren, durchläuft {{product.name|mdx}} die Verzeichnishierarchie aufwärts, um zutreffende `AGENTS.md`-Dateien zu sammeln (und prüft bei `ls` auch direkte Unterverzeichnisse, wobei `.git` und `node_modules` übersprungen werden).
+- Die Runtime fügt eine Erinnerung ein, die den Agenten anweist, die erkannten `AGENTS.md`-Dateien mit `read_file` zu lesen, bevor er auf Annahmen hin handelt.
+- Nähere `AGENTS.md`-Dateien werden zuerst aufgeführt und haben Vorrang vor übergeordneten Dateien.
+- Die Zustellung wird pro Sitzung anhand des kanonischen Pfads und des SHA-256-Inhalts-Hashs dedupliziert: Dateien, die bereits im System-Prompt injiziert oder im aktuellen Kontext gesehen wurden, werden nicht erneut erinnert, es sei denn, ihr Inhalt ändert sich auf der Festplatte – in diesem Fall werden sie als aktualisiert markiert. Pfade, die unter **Einstellungen → Regeln** ausdrücklich deaktiviert oder durch `read_file`-Berechtigungen verweigert sind, werden übersprungen.
+- Eine Kontextkompaktierung (wenn Nachrichten verworfen werden) oder ein Zurückspulen des Verlaufs setzt den dynamischen Tracker zurück, sodass verschachtelte `AGENTS.md`-Dateien im erneuerten Kontext wieder erinnert werden können.
+
+## Von Erweiterungen beigesteuerte Regeln
+
+In einer [Erweiterung](../develop/extensions.mdx) gebündelte Regeln werden immer als für das Modell sichtbarer beigesteuerter Kontext injiziert, wenn die Erweiterung aktiviert ist. Sie erscheinen nicht in der Slot-Liste unter **Einstellungen → Regeln**.

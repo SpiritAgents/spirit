@@ -68,6 +68,12 @@ When no rule matches, a built-in location fallback applies: workspace-internal a
 
 Invalid entries (empty patterns, unknown actions, non-object blocks) are dropped with lint warnings.
 
+## File previews and rewind
+
+When a file tool stops for approval, {{product.name|mdx}} attaches a structured preview at authorization time — a diff preview for `create_file`, `create_plan`, `edit_file`, `delete_file`, and `apply_patch`, or a content preview for out-of-workspace `read_file` and `ls` calls (up to 2 MiB; binary and oversized targets fall back to the plain prompt).
+
+Once a file write is approved and runs, the host records pre- and post-edit snapshots so [rewind](./sessions.mdx#rewind) can undo the agent's file changes cleanly and skip any file you modified afterward instead of overwriting your work.
+
 ## Remembering approvals
 
 The approval prompt offers three choices:

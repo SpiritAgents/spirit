@@ -3,7 +3,7 @@ title: MCP
 description: ユーザーのmcp.jsonとワークスペースの{{product.workspaceDataFolderName}}/mcp.json。同じサーバー名の場合はワークスペースが優先されます。
 ---
 
-MCPサーバーは、{{product.name|mdx}}の外部からツール、リソース、プロンプトを追加します。
+MCP サーバーは、{{product.name|mdx}} の外部からツール、リソース、プロンプト、およびインタラクティブな MCP Apps UI リソースを追加します。
 
 | スコープ       | パス                                                       |
 | -------------- | ---------------------------------------------------------- |
@@ -12,9 +12,9 @@ MCPサーバーは、{{product.name|mdx}}の外部からツール、リソース
 
 両方のファイルが同じサーバー名を定義する場合、**ワークスペース**のエントリが優先されます。
 
-サーバーは**設定 → MCP**で管理するか、CLIで`spirit mcp`（`list`、`show`、`init`、`enable`、`disable`、`inspect`、`tools`、`call-tool`など）を使用して管理します。[拡張機能](../develop/extensions.mdx) に同梱された MCP は、その拡張機能が有効なときだけ動き、この設定一覧には出ません。
+サーバーは **設定 → MCP** で管理するか、CLI で `spirit mcp`（`list`、`show`、`init`、`enable`、`disable`、`inspect`、`tools`、`call-tool` など）を使用して管理します。[拡張機能](../develop/extensions.mdx) に同梱された MCP は、その拡張機能が有効なときだけ動き、この設定一覧には出ません。
 
-MCPツールは、エージェントがすでに持っている同じツールリストに統合されます。高リスクなものは、依然として[承認](../agent/approvals.mdx)を通過します。
+MCP ツールは、エージェントがすでに持っている同じツールリストに統合されます。高リスクなものは、依然として[承認](../agent/approvals.mdx)を通過します。{{product.name|mdx}} は MCP ツール、リソース、プロンプト、および MCP Apps UI リソース（`ui://`）をサポートします。
 
 ## ファイルフィールド
 
@@ -48,6 +48,43 @@ MCPツールは、エージェントがすでに持っている同じツール�
 | `url`       | 必須。サーバーURL                                            |
 | `headers`   | 任意。リクエストヘッダー。値は`${env:NAME}`を使用できます    |
 | `timeoutMs` | 任意。タイムアウト（ミリ秒）。`timeout_ms`も受け入れられます |
+
+組み込みのリモート HTTP MCP コネクタ（Exa、Linear、Notion、Vercel など）は、{{product.name|mdx}} の Client ID Metadata Document（`client-metadata.json`）を用いた OAuth で認証し、トークンを OS キーリングに保存して実行時に注入します。[統合](./integrations.mdx) を参照してください。
+
+### 拡張機能のシークレット参照 [#extension-secret-references]
+
+拡張機能に同梱される HTTP ヘッダーでは、その拡張機能の `manifest.secretSlots` で宣言されたシークレットを参照できます。この構文はユーザーまたはワークスペースの `mcp.json` ファイルでは利用できません。
+
+- `${extension-secret:SLOT}` — 必須。シークレットの値全体を挿入します。
+- `${extension-secret:SLOT:FIELD}` — 必須。シークレットを JSON オブジェクトとして解析し、空でないトップレベルの文字列フィールドを挿入します。
+- `${extension-secret?:SLOT}` — 任意。シークレットが存在する場合は値全体を挿入し、存在しない場合はヘッダー全体を省略します。
+- `${extension-secret?:SLOT:FIELD}` — 任意。存在する場合は JSON フィールドを挿入し、存在しない場合はヘッダー全体を省略します（Exa が OAuth トークンなしでも接続できるようにするために使用されます）。
+
+たとえば、`oauthCredentials` スロットに `{ "accessToken": "…", "login": "…" }` を保存する拡張機能は、`Authorization` ヘッダーとして `Bearer ${extension-secret:oauthCredentials:accessToken}`（認証が任意の場合は `Bearer ${extension-secret?:oauthCredentials:accessToken}`）を使用できます。ホストは MCP 設定の更新時に参照を解決し、解決済みの値を `mcp.json` に書き込むことはなく、拡張機能のシークレットが変更されるとツールカタログを更新します。必須シークレットが欠如または無効な場合は影響を受けるサーバーのみがスキップされ、任意シークレットが欠如している場合はそのヘッダーのみが省略されます。
+
+## MCP Apps
+
+MCP サーバーは、通常のツールと並べてインタラクティブな HTML インターフェースを **MCP Apps** として公開できます。
+
+- **UI リソース** — サーバーは MIME タイプ `text/html; profile=mcp-app` の HTML ドキュメントを `ui://` リソース URI で登録し、ツールの `_meta.ui.resourceUri` メタデータからリンクします（またはツール結果で `ui://` URI を返します）。
+- **ツールの可視性** — ツールは `_meta.ui.visibility` に `"model"`、`"app"`、またはその両方を宣言でき、サーバーはアプリ UI からのみ呼び出せるヘルパーツール（`app` のみ）を保持したり、モデルのみに公開したり（`model` のみ）できます。
+
+### 表示モード
+
+Desktop およびリモートコントロールでは、MCP Apps は 4 つのレイアウトで表示され、表示モードを切り替えても状態が維持されます:
+
+- **インライン** — 会話タイムライン内のツールカードに直接埋め込まれます。
+- **ピクチャーインピクチャー（PiP）** — セッションやパネルを切り替えても表示され続ける、ドラッグおよびサイズ変更可能なフローティングウィンドウ。
+- **フルスクリーン** — ワークスペースビュー内にアプリを拡大表示します。
+- **ワークスペース MCP App タブ** — ワークスペースパネル内の専用 **MCP App** タブとして開きます。
+
+### サンドボックスとセキュリティ境界
+
+すべての MCP App は、ホストのオリジン、Cookie、ストレージから分離されたクロスオリジン二重 iframe サンドボックス（`sandbox="allow-scripts allow-forms"`）内で実行されます:
+
+- **外側およびリソース単位の CSP** — 外側のサンドボックスプロキシは共通の不変条件（`object-src 'none'`、`form-action 'none'`、`frame-ancestors`）を強制します。アプリドキュメント内のネットワークとリソースアクセスはデフォルトで `'none'` であり、リソースが `_meta.ui.csp`（`connectDomains`、`resourceDomains`、`frameDomains`、`baseUriDomains`）を明示的に宣言した場合のみ許可され、ワイルドカードを含まない明示的な `https://` またはループバック `http://` オリジンのみ受け入れます。
+- **権限** — ブラウザ機能（`camera`、`microphone`、`geolocation`、`clipboardWrite`）は `_meta.ui.permissions` で宣言された場合にのみ許可されます。
+- **リソース制限** — HTML ペイロードの上限は **10 MB** で、各 MCP サーバーで同時に進行中のアプリリクエストは最大 **4** 件までです。
 
 ## 例
 

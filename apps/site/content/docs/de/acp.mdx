@@ -1,21 +1,32 @@
 ---
 title: ACP
-description: Implementiert für ACP-Clients. Die Download-Seite listet noch keinen Kanal.
+description: Implementiert für ACP-Clients als spirit-acp. Die Download-Seite listet noch keinen Kanal.
 ---
 
-ACP (Agent Client Protocol) ist als `spirit-acp` (`@spiritagent/acp-server`) implementiert. Es spricht stdio ndJSON, teilt dasselbe Datenverzeichnis und denselben Schlüsselbund wie Desktop und CLI und kann `--setup` ausführen, um einen Provider zu verbinden.
+ACP (Agent Client Protocol) ist als `spirit-acp` (`@spiritagent/acp-server`) implementiert. Es spricht stdio ndJSON, teilt dasselbe Datenverzeichnis und denselben Schlüsselbund wie Desktop und CLI und unterstützt `--setup` für interaktive Terminal-Authentifizierung.
 
 **Die öffentliche Download-Seite listet ACP noch nicht.** {{product.name|mdx}} bereitet sich noch darauf vor, es im ACP-Registry zu listen.
 
-## Vorübergehende Einrichtung vor dem Listing
+## Einrichtung und Client-Konfiguration
 
-Bis es gelistet ist, installieren und Einrichtung mit `npx` abschließen:
+Führen Sie die interaktive Anbieter-Einrichtung einmal aus (schreibt in die gemeinsame Konfiguration und den Betriebssystem-Schlüsselbund):
 
 ```bash
 npx @spiritagent/acp-server --setup
 ```
 
-Oder einen ACP-Client (zum Beispiel Zed) auf den stdio-Eintrag verweisen:
+Wenn `@spiritagent/acp-server` global installiert ist, können Sie `spirit-acp --setup` direkt ausführen und Ihren ACP-Client (zum Beispiel Zed) auf die ausführbare Datei `spirit-acp` verweisen:
+
+```json
+"agent_servers": {
+  "{{product.name}}": {
+    "command": "spirit-acp",
+    "args": []
+  }
+}
+```
+
+Für die lokale Monorepo-Entwicklung verweisen Sie den Client stattdessen auf den gebauten stdio-Einstiegspunkt:
 
 ```json
 "agent_servers": {
@@ -28,7 +39,14 @@ Oder einen ACP-Client (zum Beispiel Zed) auf den stdio-Eintrag verweisen:
 
 Mit **Run in terminal** authentifizieren, `--setup` abschließen, dann `authenticate` und `session/new`.
 
+## Funktionen
+
+- **Sitzungslebenszyklus:** `session/new`, `session/load`, `session/prompt` (einschließlich Bildeingabe), `session/cancel`, `session/close`, `session/delete`, `session/set_mode` sowie `authenticate` und `logout`
+- **Berechtigungen und Skills:** Tool-Genehmigungen werden über ACP `request_permission` weitergeleitet, und aktivierte Workspace-/Benutzer-Skills werden als Slash-Befehle über `available_commands_update` angekündigt
+
+## Umgebung
+
 | Variable               | Rolle                                                                  |
 | ---------------------- | ---------------------------------------------------------------------- |
 | `SPIRIT_ACP_WORKSPACE` | Workspace-Root (Standard: das cwd des Clients)                         |
-| `SPIRIT_ACP_DATA_DIR`  | Datenverzeichnis; sonst `SPIRIT_DATA_DIR`, dann die Plattform-Standard |
+| `SPIRIT_ACP_DATA_DIR`  | Datenverzeichnis; sonst `SPIRIT_DATA_DIR`, dann der Plattform-Standard |

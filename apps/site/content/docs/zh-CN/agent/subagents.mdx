@@ -3,21 +3,28 @@ title: 子智能体
 description: 把限定任务交给子会话，可选隔离到 git worktree。
 ---
 
-Agent 可以调用 `subagent` 开一个子会话。子会话做一件隔离的事，只把最终结果交回父会话。
+Agent 可以调用 `subagent` 开一个子会话（或按 ID 恢复已有会话）。子会话完成一项限定任务，并把最终结果交回父会话。
 
 ## 参数
 
-| 字段               | 必填 | 作用                                    |
-| ------------------ | ---- | --------------------------------------- |
-| `task`             | 是   | 子智能体要做什么                        |
-| `success_criteria` | 否   | 怎样算做完                              |
-| `context_summary`  | 否   | 子智能体不必自行重新挖掘的背景          |
-| `files_to_inspect` | 否   | 先读哪些路径                            |
-| `expected_output`  | 否   | 父会话希望收回的结果形态                |
-| `worktree`         | 否   | `true` 时在隔离的 git worktree 里改文件 |
+| 字段         | 必填 | 作用                                                                                                                   |
+| ------------ | ---- | ---------------------------------------------------------------------------------------------------------------------- |
+| `prompt`     | 是   | 发送给子智能体的提示词                                                                                                 |
+| `session_id` | 否   | 按 ID 恢复已有会话。省略时会创建新的隐藏子智能体会话                                                                   |
+| `model`      | 否   | 可选模型，格式为 `providerId::modelId`。省略时新子会话继承主智能体模型，恢复已有会话时沿用目标会话模型                 |
+| `background` | 否   | 启用后台任务时可选的 `{ type, delay }` 对象（`type` 默认 `true`；`delay` 默认 `30` 秒，`0` 表示立即返回）              |
+| `worktree`   | 否   | 设为 `true` 时将目标会话切换到隔离的 Git worktree 并持久化该位置（若已在 worktree 中则继续留在其中）                   |
 
-子智能体会改文件、且可能和其他子智能体同时改时，设 `worktree: true`。只读任务不要开。
+当子智能体会修改文件，且同时可能有其他工作触及同一仓库时，设 `worktree: true`。只读任务不要开。
+
+## Worktree 清理与保留
+
+当 `worktree: true` 创建 worktree 时，{{product.name|mdx}} 会在 `{repoRoot}.worktrees/spirit-subagent-*` 下添加一个基于父工作区 `HEAD` 的 `spirit/subagent-*` 分支关联 worktree。
+
+- 如果在子智能体开始前初始化失败或回滚，仅当 `HEAD` 未发生变化时，清理流程才会删除该 worktree 与分支。
+- 如果子智能体在其 worktree 中创建了新的提交，清理流程会**保留**该 worktree 与分支，而不是将其删除。
+- Worktree 隔离**不会**自动将提交合并回主分支——需要这些改动时，请手动审查并合并或 cherry-pick 该分支。
 
 ## 限制
 
-已经在 worktree 里跑的子智能体不能再开一层 worktree。会话开始和结束可以跑挂钩（`subagentStart` / `subagentEnd`）。Desktop 的子智能体查看器或 CLI TUI 的 `/subagent` 可以检查子会话。
+不支持嵌套子智能体（子智能体不能再派生新的子智能体）。通过 `session_id` 恢复时，如果目标会话存在待处理的审批或问卷，或正被其他智能体调用，本次调用会直接失败而不是覆盖原会话。会话开始和结束可以跑挂钩（`subagentStart` / `subagentEnd`）。Desktop 的子智能体查看器或 CLI TUI 的 `/subagent` 可以检查子会话。

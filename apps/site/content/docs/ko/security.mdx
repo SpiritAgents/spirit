@@ -1,27 +1,64 @@
 ---
 title: 보안
-description: 키링, 승인, 루프백 데몬. 원격 측정 없음.
+description: 키링, 승인, 작업 공간 신뢰, 원격 제어, 샌드박스 MCP Apps 및 개인정보 보호. 원격 측정 없음.
 ---
 
-## 키링
+## 키링 및 자격 증명
 
-API 키, Bedrock / Vertex 비밀, 확장 프로그램 비밀, GitHub 통합 토큰은 운영 체제 키링에 저장됩니다. 서비스 이름은 `{{product.name}}`입니다.
+운영 체제 키링은 프로바이더 API 키, Bedrock / Vertex 자격 증명, **ChatGPT OAuth** 번들, 확장 프로그램 비밀(GitHub, Exa, Linear, Notion, Vercel 등 기본 제공 커넥터의 OAuth 토큰 포함)을 위한 기본 비밀 저장소입니다. 서비스 이름은 `{{product.name}}`입니다.
 
-연결 마법사가 쓰는 프로바이더 키는 `config.json`의 프로바이더 항목마다 `provider::{id}` 계정 체계를 사용하고, Bedrock IAM이나 Vertex 서비스 계정 같은 복합 자격 증명 슬롯에는 `provider::{id}::{slot}`을 사용합니다. 큰 비밀은 키링에서 분할될 수 있습니다.
+- 연결 마법사가 쓰는 프로바이더 키는 `config.json`의 프로바이더 항목마다 `provider::{id}`를 사용합니다.
+- Bedrock IAM이나 Vertex 서비스 계정 같은 복합 자격 증명 슬롯은 `provider::{id}::{slot}`을 사용합니다.
+- **ChatGPT OAuth**는 갱신 가능한 OAuth 번들을 `provider::{id}::oauth`에 저장합니다.
+- 확장 프로그램 비밀은 `extension::{extensionId}::secret::{slot}`을 사용합니다.
 
-`config.json`에는 프로바이더 항목과 모델 참조가 들어 있으며 비밀 자체는 포함되지 않습니다 — 선언된 이스케이프 해치를 명시적으로 선택한 경우는 예외입니다: 평문 `apiKey`(권장하지 않음), `apiKeyEnv` 환경 변수 참조, 또는 외부 키링 항목을 가리키는 `apiKeyKeyring` / 슬롯별 `keyring` 참조. [설정](./config.mdx)을 참조하세요.
+큰 비밀은 키링에서 분할될 수 있습니다.
 
-## 승인
+`config.json`에는 프로바이더 항목과 모델 참조가 들어 있으며 기본적으로 비밀 자체는 포함되지 않습니다 — 다만 의도적으로 구성한 경우 명시적인 자격 증명 채널을 지원합니다: 환경 변수 참조(`apiKeyEnv` / `env`), 외부 키링 참조(`apiKeyKeyring` / `keyring`), 또는 평문 이스케이프 해치(`apiKey` / `value`, 권장하지 않음). [설정](./config.mdx)을 참조하세요.
 
-[승인](./agent/approvals.mdx)을 참조하세요. 기본값은 안전한 시작점입니다. 우회해도 `ask_questions`와 훅 `ask`에서는 중지됩니다.
+비밀은 스냅샷, 브로드캐스트, 로그 또는 도메인 오류 페이로드에 절대 기록되지 않습니다.
 
-## 로컬 데몬
+## 승인 및 `deny` 우선순위
+
+[승인](./agent/approvals.mdx)을 참조하세요. **기본 승인**이 안전한 시작점입니다.
+
+`permission`의 `deny` 규칙은 절대적이며 항상 차단됩니다 — 규칙 순서, 세션 메모리, `allow`를 반환하는 훅과 무관하게 **승인 우회** 모드에서도 차단됩니다. 승인 우회 역시 `ask_questions`, 사용자 답변이 필요한 확장 흐름, 그리고 `ask`를 반환하는 `preToolUse` 훅에서는 중지됩니다.
+
+## 작업 공간 기능 신뢰
+
+작업 공간에 정의된 [Hook](./customize/hooks.mdx)(`{{product.workspaceDataFolderName}}/hooks.json` 및 참조된 훅 스크립트)과 작업 공간 [작업](./customize/tasks.mdx)(`{{product.workspaceDataFolderName}}/tasks.json` 및 `.vscode/tasks.json`)은 저장소를 열 때 자동으로 실행되지 않습니다.
+
+실행 전에 {{product.name|mdx}}은 작업 공간 구성(훅의 경우 훅 스크립트 내용 포함)의 SHA-256 콘텐츠 해시를 계산하고 현재 세션 동안 또는 영구적으로 신뢰할지 묻습니다. 영구 허용은 작업 공간 루트와 콘텐츠 해시별로 `{spiritDataDir}/workspace-capability-trust.json`에 저장됩니다. 작업 공간 파일이나 참조된 훅 스크립트를 수정하면 해시가 바뀌어 다시 확인을 요청합니다.
+
+## 로컬 데몬 및 원격 제어
 
 데스크톱과 CLI는 임의 포트에서 **`127.0.0.1`**에 바인딩되는 데몬을 공유합니다. 클라이언트는 `{spiritDataDir}/server.token`(모드 `0600`)을 사용하여 `Authorization: Bearer`를 보냅니다.
 
 `0.0.0.0` 원격 액세스는 **오픈 제품 경로가 아닙니다**. LAN 바인딩을 호스팅된 클라우드 에이전트로 취급하지 마십시오.
 
-Web Host 페어링은 데스크톱에서 별도의 6자리 코드입니다. 5회 실패하면 Web Host를 다시 시작할 때까지 코드가 잠깁니다. [데스크톱](./desktop.mdx)을 참조하세요.
+[원격 제어](./customize/remote-control.mdx)는 기본적으로 **`127.0.0.1:7788`**에 바인딩됩니다. 페어링은 무작위 베어러 토큰이 담긴 일회용 등록 URL 또는 QR 코드를 사용한 뒤, 접근이 허용되기 전에 호스트에서 명시적인 **허용** / **거절** 확인을 거칩니다. 승인된 기기 토큰은 `config.json`(`webHost.devices`)에 SHA-256 해시로만 저장되며 기기별로 해지할 수 있고(활성 연결이 즉시 종료됨), 원격 브라우저에서는 `localStorage`의 `spirit-web-host-token`에 저장됩니다(로드 시 URL에서 쿼리 토큰이 제거됨).
+
+## MCP Apps 격리
+
+대화형 MCP App HTML 뷰(`ui://` / `text/html;profile=mcp-app`)는 전용 교차 출처 이중 iframe 샌드박스 호스트(Desktop에서는 `spirit-mcp-sandbox://sandbox/index.html`, HTTP 호스트에서는 전용 루프백 샌드박스 포트) 안에서 실행됩니다.
+
+- 외부 샌드박스 프록시는 엄격한 HTTP Content-Security-Policy(`object-src 'none'`, `form-action 'none'`, 제한된 `frame-ancestors`)를 제공합니다.
+- 내부 `srcdoc` iframe은 리소스별 CSP(기본값 `default-src 'none'`, 명시적으로 선언된 HTTPS 또는 루프백 출처만 허용)와 선언된 권한 게이트(`camera`, `microphone`, `geolocation`, `clipboardWrite`)를 적용합니다.
+- MCP App HTML 페이로드는 10 MiB로 제한되며 동시 세션은 서버당 4개로 제한됩니다.
+
+## 확장 기능과 비밀
+
+확장 기능 선언은 마켓플레이스 인덱스(`marketplace.json`)에 있으며, 레지스트리가 확장이 요청할 수 있는 기능(`mcp`, `hooks`, `tool-execution`, `secret-storage` 등)을 보증합니다.
+
+`reviewStatus`가 `unverified` 또는 `revoked`로 설정된 비내장 확장(개인 레지스트리로의 로컬 ZIP 가져오기 포함)은 설치 및 업데이트 시 명시적 검토 확인 게이트로 차단됩니다.
+
+확장 비밀은 `manifest.secretSlots`에 선언된 슬롯으로 범위가 지정되며 OS 키링에서 확장별로 격리됩니다. 확장은 선언되지 않은 슬롯이나 다른 확장의 비밀에 접근할 수 없으며, 업데이트 시 제거된 슬롯은 삭제되고 확장을 제거하면 해당 확장에 저장된 모든 비밀이 삭제됩니다.
+
+## 링크 미리보기 및 웹 가져오기 안전
+
+`web_fetch`는 `http` 및 `https` URL만 허용하며 **기본 승인**에서 승인이 필요합니다.
+
+에이전트 Open Graph 링크 미리보기는 호스트에서 HTML 문서를 안전하게 불러옵니다: 자격 증명이 포함된 URL을 제외한 `http` / `https` URL만 허용하고, DNS와 리디렉션 대상이 공용 주소로 해석되는지 검사하며(일치하는 루프백 출처를 제외하고 사설 네트워크 SSRF 방지), HTML이 아닌 응답은 거부하고, 리디렉션(최대 5회), 문서 크기(512 KiB), 시간 제한(8초)에 상한을 둡니다. 미리보기 이미지는 UI에서 `referrerPolicy="no-referrer"`로 렌더링되며, 에셋 URL은 사설 또는 로컬 호스트명을 필터링합니다.
 
 ## 개인정보 보호
 

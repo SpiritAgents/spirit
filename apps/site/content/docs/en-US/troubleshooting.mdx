@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting
-description: Old config, headless blocks, pairing locks, missing keys, and install-path mixups.
+description: Old config, headless blocks, Remote Control pairing, missing keys, and install-path mixups.
 ---
 
 ## config.json is rejected
@@ -21,13 +21,18 @@ You installed binaries into `SPIRIT_HOME` (`~/.spirit`). Sessions and `config.js
 
 Open the [provider page](./providers.mdx) for that house. Check site, plan endpoint, Azure resource, Cloudflare account, Bedrock region / IAM, or Vertex project / location. TokenHub stays on Chat Completions. Bedrock Bearer cannot list models.
 
-## Key not in the keyring
+## Key not in the keyring or OAuth expired
 
-Reconnect in **Settings → Models** or `spirit model add`. The wizard writes the keyring **before** `config.json`. Do not paste keys into the repo.
+Reconnect in **Settings → Models**, run `/model add` in the TUI, or run `spirit model add <name> --provider <id> --key <key>` from the shell. The wizard writes the keyring **before** `config.json`. Do not paste keys into the repo.
 
-## Web Host pairing failed
+If a **ChatGPT** OAuth session expires or returns an authorization error, reconnect ChatGPT in **Settings → Models** to refresh the token.
 
-Wrong code → try again. Five failures lock pairing (`PAIRING_LOCKED`) until you restart Web Host in **Settings → Networks**. The host must support pairing; a generic web preview may show that it does not.
+## Remote Control pairing failed
+
+- Confirm **Remote Control** is enabled in **Settings → Remote Control** (or `spirit remote enable`) and that the Workbench Host is running.
+- Disabling Remote Control or changing the listen host or port clears any pending pairing; start a fresh pairing after updating settings.
+- Each new device requires explicit approval on the host (**Allow** in Desktop or `y` in `spirit remote pair`). Denying a request rotates the pairing URL and QR code, so open or scan the new link.
+- If a previously paired browser loses access, revoke the stale device entry if it is still listed and pair again. See [Remote Control](./customize/remote-control.mdx).
 
 ## LSP missing
 

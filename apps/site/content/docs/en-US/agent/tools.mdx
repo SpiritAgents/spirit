@@ -3,35 +3,50 @@ title: Tools
 description: Tools the agent can call. Some appear only when the model, slot, or mode qualifies.
 ---
 
-These tools operate on the workspace you opened. Ask mode can read and search; it cannot create, edit, delete, apply patches, run `shell`, or generate images or videos.
+These tools operate on the workspace you opened. Ask mode can read and search; it excludes `shell`, `create_file`, `edit_file`, `delete_file`, `apply_patch`, `generate_image`, `generate_video`, and `create_plan`.
 
 | Tool              | Role                                                                                                                                                            |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `read_file`       | Read a file, or read images and videos                                                                                                                          |
-| `create_file`     | Create a file                                                                                                                                                   |
-| `edit_file`       | Edit an existing file                                                                                                                                           |
-| `delete_file`     | Delete a file                                                                                                                                                   |
-| `apply_patch`     | Exposed when the model and transport are eligible (for example an OpenAI-provider GPT model); replaces `create_file` / `edit_file` / `delete_file` on that path |
-| `glob`            | Find paths by glob (respects `.gitignore`)                                                                                                                      |
-| `grep`            | Search file contents (respects `.gitignore`)                                                                                                                    |
+| `read_file`       | Read file contents (default ~200-line chunks), supported images, or generated media references                                                                  |
+| `create_file`     | Create a new file inside the workspace or {{product.name|mdx}}-managed rule/plan/skills paths. Ask mode cannot call it                                          |
+| `edit_file`       | Edit an existing file by replacing one exact snippet (`old_text` → `new_text`). Ask mode cannot call it                                                         |
+| `delete_file`     | Delete an existing file. Ask mode cannot call it                                                                                                                |
+| `apply_patch`     | Exposed when the model and transport are eligible (for example an OpenAI-provider GPT model); replaces `create_file` / `edit_file` / `delete_file` on that path. Ask mode cannot call it |
+| `glob`            | Find workspace paths by glob (respects `.gitignore`)                                                                                                            |
+| `grep`            | Search workspace file contents with ripgrep (respects `.gitignore` unless `include_ignored` is set)                                                             |
 | `ls`              | List one directory, not recursive. Path must be absolute                                                                                                        |
-| `shell`           | Run a command with `reason` and `command`. Ask mode cannot call it                                                                                              |
-| `web_fetch`       | Fetch an `http` or `https` URL and return Markdown. A host tool, not provider search                                                                            |
-| `generate_image`  | Exposed after you assign an image model in **Settings → Models**. Generates one image. Ask mode cannot call it                                                  |
-| `generate_video`  | Exposed after you assign a video model in **Settings → Models**. Generates a short video. Ask mode cannot call it                                               |
-| `get_diagnostics` | Exposed when a language server is ready. Pass paths; returns errors and warnings. Ask mode can use it                                                           |
+| `shell`           | Run a command with `reason` and `command` (supports optional `background` options when background tasks are enabled). Ask mode cannot call it                   |
+| `web_fetch`       | Fetch an `http` or `https` URL and return readable Markdown or a supported image. A host tool, not provider search                                              |
+| `delay`           | Exposed when background tasks are enabled. Wait for a duration (`seconds`) or until a background task (`task_id`) finishes                                      |
+| `stop_task`       | Exposed when background tasks are enabled. Stop a running background task (`task_id`)                                                                           |
+| `generate_image`  | Exposed after you assign an image model in **Settings → Models**. Generates 1–10 images or edits reference images. Ask mode cannot call it                      |
+| `generate_video`  | Exposed after you assign a video model in **Settings → Models**. Generates one short video. Ask mode cannot call it                                             |
+| `get_diagnostics` | Exposed when LSP is enabled and a language server is ready. Pass `paths`; returns errors and warnings. Ask mode can use it                                      |
 | `ask_questions`   | Structured questions; the turn waits until you answer. See [Ask questions](./ask-questions.mdx)                                                                 |
-| `subagent`        | Delegate a scoped task to a child session. See [Subagents](./subagents.mdx)                                                                                     |
-| `create_plan`     | Plan mode only. Writes `plans/{name}.md`. See [Modes](./modes.mdx)                                                                                              |
-| `todo_list`       | List todos for the current session                                                                                                                              |
+| `subagent`        | Delegate work to a child agent or resume an existing session. See [Subagents](./subagents.mdx)                                                                  |
+| `create_plan`     | Plan mode only. Writes `plans/{name}.md`. Ask mode cannot call it. See [Modes](./modes.mdx)                                                                     |
+| `todo_list`       | List todos for the current thread                                                                                                                               |
 | `todo_write`      | Replace the full todo list for the current session                                                                                                              |
 | `finish_task`     | Exposed only when [Loop](./loop.mdx) is on. Marks the current task complete                                                                                     |
-| `dream_list`      | When [Dreams](../customize/dreams.mdx) is available on Desktop, list non-expired summaries for the current workspace and branch                                 |
-| `dream_read`      | Read one full dream by id. Write tools belong to the background collector, not the conversation                                                                 |
+| `dream_list`      | When [Dreams](../customize/dreams.mdx) is available on Desktop, list non-expired summaries for the current workspace and Git branch                             |
+| `dream_read`      | Read one full dream by id. Write tools (`dream_record`, `dream_update`, `dream_delete`) belong to the background collector, not the conversation                |
 
 Edits and deletes wait for [approval](./approvals.mdx) on the default level. `shell` waits too.
 
 Configured [MCP](../customize/mcp.mdx) servers and extensions add more tools to the same list.
+
+## Tool output truncation and archiving
+
+When a tool output exceeds the context injection size budget, {{product.name|mdx}} truncates the result placed in model history — keeping head and tail excerpts — and archives the full output to disk under the data directory (`tool-output-archives/`). The truncated message includes the archive file path so the agent can inspect omitted details on demand with `read_file`.
+
+## MCP Apps
+
+An [MCP](../customize/mcp.mdx) tool can declare a `ui://` resource (`_meta.ui.resourceUri`) to render an interactive sandboxed App inside its tool card. On Desktop, an MCP App can run inline in the conversation, float in picture-in-picture (PiP), expand to fullscreen, or open as a workspace tab.
+
+## Context reminders and active Skills
+
+- **Nested `AGENTS.md` reminders** — When file or workspace tools access paths inside subdirectories that contain an `AGENTS.md` file (or when a previously seen file changes), the runtime appends a closest-first reminder to the tool result so the agent reads those closer instructions with `read_file`. See [Rules](../customize/rules.mdx).
+- **Explicitly activated Skills** — When you activate a [Skill](../customize/skills.mdx) for a turn, {{product.name|mdx}} attaches its full instructions to that user message in an `<active_skill>` block rather than pre-loading every Skill into the system prompt.
 
 ## Provider Tools [#provider-tools]
 
@@ -39,4 +54,6 @@ Providers can expose their own tools — web search, code interpreters, and simi
 
 Depending on the declaration, a call either runs inside the upstream request or is executed by {{product.name|mdx}} over plain HTTP and written back as the tool result. Either way it renders like an MCP tool call, and the runtime never second-guesses the declared parameters.
 
-The **Provider Tools** toggle in **Settings → Agents** (`agents.providerTools.enabled`, on by default) gates all of them at once. The per-house list of declared tools is in [Providers](../providers.mdx).
+The **Provider Tools** toggle in **Settings → Agents** (`agents.providerTools.enabled`, on by default) gates all provider-native tools at once. The per-house list of declared tools is in [Providers](../providers.mdx).
+
+Standalone search connectors (such as Exa via [MCP](../customize/mcp.mdx) or a bundled [extension](../customize/extensions.mdx)) are separate from provider-native tools: they run as MCP tools independent of which model provider is active and are not controlled by the Provider Tools toggle.

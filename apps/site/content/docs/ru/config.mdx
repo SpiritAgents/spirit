@@ -24,32 +24,39 @@ Breaking Change: старые каталоги платформы не чита�
   config.json
   mcp.json
   hooks.json
+  tasks.json
+  workspace-capability-trust.json
   AGENTS.md
   skills/
   chats/
+  transcripts/
   plans/
   extensions/
   automations/
   dreams/
+  dream-logs/
   server.token
   server/instances/
 ```
 
-Бинарные файлы CLI используют SPIRIT_HOME. В Unix установка Stable и общие данные могут иметь один родительский каталог; bin/ и cli/ остаются файлами установки. Эта настройка не определяет каталог общих данных.
+Бинарные файлы CLI используют `SPIRIT_HOME`. В Unix установка Stable и общие данные могут иметь один родительский каталог; `bin/` и `cli/` остаются файлами установки. Эта настройка не определяет каталог общих данных.
 
 ## config.json v1
 
 `schemaVersion` должен быть `1`. Любое другое значение отклоняется — удалите старый файл и [подключите провайдера заново](./providers.mdx). Миграции со старых форм нет.
 
-Основные поля:
+Основные поля верхнего уровня:
 
 - `providers` — подключённые провайдеры: конечная точка, транспорт, учётные данные, модели
 - `activeModel`
 - `imageGenerationModel` / `videoGenerationModel` / `secondaryLanguageModel`
 - `agents` — переключатели агента, например `agents.providerTools.enabled`
 - `permission` — правила белого списка разрешений
+- `webHost` — настройки хоста [Удалённого управления](./customize/remote-control.mdx) и записи сопряжённых устройств
 
 `activeModel` и другие слоты моделей — это ссылки на модель: `{ "providerId": "…", "name": "…" }`, где `providerId` — это `providers[].id`, а `name` — одно из его `models[].name`.
+
+Неизвестные ключи верхнего уровня в `config.json` сохраняются (pass-through) при слиянии и записи разделов, поэтому сторонние или будущие настройки переживают обновления.
 
 ### Записи провайдеров
 
@@ -67,15 +74,28 @@ Breaking Change: старые каталоги платформы не чита�
 - `providerTools` — инструменты, которые предоставляет провайдер (веб-поиск, интерпретатор кода). См. [Инструменты провайдера](./agent/tools.mdx#provider-tools)
 - `fileUpload` — канал загрузки для локальных файлов, которые не должны идти инлайн (`path` / `url`, `purpose`, `idPath`, `refTemplate`, `maxBytes`). Отсутствует = медиа идут инлайн
 - `imageApi` / `videoApi` — имена формы API для генерации изображений / видео; отсутствует = такой генерации нет
-- `options` — параметры транспорта; допустимый набор ключей зависит от `transportKind` × `sdk` (`awsRegion` для bedrock, `project` / `location` для `@ai-sdk/google-vertex`, переключатели `auth` / `storedState` / `applyPatch` для open-responses). Неизвестные ключи отклоняются
+- `options` — параметры транспорта; допустимый набор ключей зависит от `transportKind` × `sdk`, а неизвестные ключи отклоняются:
+  - `bedrock`: `awsRegion`
+  - `@ai-sdk/google-vertex`: `project`, `location`
+  - `open-responses`: `auth` (`"aws-sigv4"` / `"chatgpt-oauth"`), `storedState`, `statelessStreamingResponses`, `responsesFileUpload`, `applyPatch`, `reasoningSummary`, `defaultInputItemStatus`, `openRouterAnthropicReasoning`
+  - `openai-compatible`: `toolsRejectReasoningEffort`, `maxInlineMediaBytes`, `inlineImageInput`, `applyPatch`, `chatMediaValidation`, `openRouterAnthropicReasoning`
 - `models` (обязательный массив, может быть пустым)
 
-Поля уровня модели — `capabilities`, `contextLength`, `outputLimit`, `reasoningEffort`, `supportedReasoningEfforts`, `reasoningMode`, `supportedReasoningModes`, `supportsThinkingType`, `supportsThinkingSwitch`, `thinkingSwitch`, `serviceTiers`, `serviceTier` — также можно объявить плоско на записи провайдера как значения по умолчанию, наследуемые всеми её моделями; собственная декларация модели побеждает. Внутри `models[]` всё, кроме `name`, необязательно, и отсутствие означает «не объявлено», а не значение по умолчанию.
+Наследуемые поля уровня модели — `capabilities`, `contextLength`, `outputLimit`, `reasoningEffort`, `supportedReasoningEfforts`, `effortSemantics`, `effort`, `supportedEfforts`, `defaultEffort`, `thinkingCapabilities`, `reasoningMode`, `supportedReasoningModes`, `supportsThinkingType`, `supportsThinkingSwitch`, `thinkingSwitch`, `serviceTiers`, `serviceTier` — также можно объявить плоско на записи провайдера как значения по умолчанию, наследуемые всеми её моделями; собственная декларация модели побеждает. Внутри `models[]` всё, кроме `name`, необязательно, и отсутствие означает «не объявлено», а не значение по умолчанию.
 
-- Токены `capabilities`: `languageModel`, `image`, `audio`, `video`, `imageGeneration`, `videoGeneration`
+Поля только уровня модели (действительны внутри `models[]`, никогда не наследуются из записи провайдера):
+
+- `thinkingEnabled` — пользовательское состояние thinking вкл/выкл (не декларация возможности); требует `supportsThinkingSwitch: true`
+- `applyPatch` — включает `apply_patch` для отдельной модели (`true`, на `openai-compatible` или `open-responses`)
+- `transportKind` и `sdk` — переопределение подключения на уровне модели; оба поля должны объявляться вместе
+
+Основные правила полей модели:
+
+- Токены `capabilities`: `languageModel`, `image`, `audio`, `document`, `video`, `imageGeneration`, `videoGeneration`
 - `outputLimit` — предел выходных токенов, отдельно от `contextLength`
 - `supportedReasoningEfforts` / `supportedReasoningModes` / `serviceTiers` — единственный источник для выбора и валидации: выбор значения вне списка — ошибка при загрузке, а не молчаливое ограничение
-- `thinkingEnabled` — ваше состояние thinking вкл/выкл (не декларация возможности); только на уровне модели и требует объявленного `supportsThinkingSwitch`
+- Модели с усилием вывода задают `effortSemantics: "output"` вместе с `supportedEfforts`, необязательным `defaultEffort` и `effort` (`"default"` или объявленное усилие); их нельзя смешивать с `reasoningEffort` / `supportedReasoningEfforts`
+- `thinkingCapabilities` объявляет `{ supported?: boolean, types?: { adaptive?, betweenTools?, disabled?, enabled? } }`
 
 ### Каналы ключей
 
@@ -99,9 +119,21 @@ Breaking Change: старые каталоги платформы не чита�
 
 Имена слотов — поля протокола: `apiKey`, `accessKeyId` / `secretAccessKey` (Bedrock IAM / SigV4), `clientEmail` / `privateKey` (Vertex); неизвестные слоты отклоняются. Каждый слот разрешается как `value` → `env` → `keyring` → внутренняя связка ключей (`provider::{id}::{slot}`; слот `apiKey` — это просто `provider::{id}`). Плоские ключи и `credentials.apiKey` не могут сосуществовать в одной записи.
 
+Записи **ChatGPT OAuth** (`options.auth: "chatgpt-oauth"`) хранят обновляемый пакет OAuth во внутренней связке ключей под `provider::{id}::oauth` вместо слота API-ключа.
+
 ### agents.providerTools
 
 `agents.providerTools.enabled` управляет сразу всеми инструментами, объявленными провайдерами (переименовано из `agents.webSearch.enabled`; семантика не изменилась: opt-out, включено по умолчанию). При значении `false` ни записи инструментов провайдера, ни переключатели body не попадают в запросы.
+
+### Удалённое управление (`webHost`)
+
+[Удалённое управление](./customize/remote-control.mdx) хранит свою конфигурацию и список сопряжённых устройств в разделе верхнего уровня `webHost` в `config.json`:
+
+- `enabled` — включено ли Удалённое управление (`false` по умолчанию)
+- `host` — адрес прослушивания (`"127.0.0.1"` по умолчанию)
+- `port` — порт прослушивания (`7788` по умолчанию)
+- `hasCompletedPairing` — завершило ли сопряжение хотя бы одно удалённое устройство
+- `devices` — одобренные удалённые устройства (`id`, `name`, SHA-256 `tokenHash` и метаданные подключения; исходные bearer-токены никогда не сохраняются)
 
 ### Обновление каталога и переподключение
 
@@ -130,21 +162,23 @@ Breaking Change: старые каталоги платформы не чита�
 
 | Путь                                             | Роль                                               |
 | ------------------------------------------------ | -------------------------------------------------- |
-| `{{product.workspaceDataFolderName}}/AGENTS.md`    | Правила workspace [правила](./customize/rules.mdx) |
+| `{{product.workspaceDataFolderName}}/AGENTS.md`  | Правила workspace [правила](./customize/rules.mdx) |
 | `{{product.workspaceDataFolderName}}/skills/`    | Навыки workspace [навыки](./customize/skills.mdx)  |
 | `{{product.workspaceDataFolderName}}/mcp.json`   | MCP workspace [MCP](./customize/mcp.mdx)           |
 | `{{product.workspaceDataFolderName}}/hooks.json` | Хуки workspace [хуки](./customize/hooks.mdx)       |
+| `{{product.workspaceDataFolderName}}/tasks.json` | Задачи workspace [задачи](./customize/tasks.mdx)   |
 
-Также используются: `{workspace}/AGENTS.md`, `{workspace}/.agents/skills/`, `~/.agents/AGENTS.md`, `~/.agents/skills/`, `{workspace}/plans/`.
+Также используются: `{workspace}/AGENTS.md`, `{workspace}/.agents/skills/`, `{workspace}/.vscode/tasks.json`, `~/.agents/AGENTS.md`, `~/.agents/skills/`, `{workspace}/plans/`.
 
 ## Переменные окружения
 
-| Переменная                                                        | Роль                                           |
-| ----------------------------------------------------------------- | ---------------------------------------------- |
-| `SPIRIT_DATA_DIR`                                                 | Каталог данных                                 |
-| `SPIRIT_SERVER_DATA_DIR`                                          | Каталог данных сервера (приоритет)             |
-| `SPIRIT_ACP_DATA_DIR` / `SPIRIT_ACP_WORKSPACE`                    | [ACP](./acp.mdx)                               |
-| `SPIRIT_HOME` / `SPIRIT_VERSION` / `SPIRIT_DOWNLOAD_HOST`         | Установщик CLI                                 |
-| `SPIRIT_API_KEY` / `SPIRIT_API_BASE`                              | Переопределения для процессов [CLI](./cli.mdx) |
-| `SPIRIT_WEB_HOST` / `SPIRIT_WEB_PORT` / `SPIRIT_DESKTOP_WEB_HOST` | Хост веб-интерфейса Desktop                    |
-| `SPIRIT_TERMINAL_SHELL`                                           | PTY-оболочка Desktop                           |
+| Переменная                                                        | Роль                                                           |
+| ----------------------------------------------------------------- | -------------------------------------------------------------- |
+| `SPIRIT_DATA_DIR`                                                 | Каталог данных                                                 |
+| `SPIRIT_SERVER_DATA_DIR`                                          | Каталог данных сервера (приоритет)                             |
+| `SPIRIT_PRODUCT_QUALITY`                                          | Качество сборки (`stable` или `dev`)                           |
+| `SPIRIT_ACP_DATA_DIR` / `SPIRIT_ACP_WORKSPACE`                    | [ACP](./acp.mdx)                                               |
+| `SPIRIT_HOME` / `SPIRIT_VERSION` / `SPIRIT_DOWNLOAD_HOST`         | Установщик CLI                                                 |
+| `SPIRIT_API_KEY` / `SPIRIT_API_BASE`                              | Переопределения для процессов [CLI](./cli.mdx)                 |
+| `SPIRIT_WEB_HOST` / `SPIRIT_WEB_PORT` / `SPIRIT_DESKTOP_WEB_HOST` | Хост [Удалённого управления](./customize/remote-control.mdx)   |
+| `SPIRIT_TERMINAL_SHELL`                                           | PTY-оболочка Desktop                                           |

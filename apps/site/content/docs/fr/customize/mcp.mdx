@@ -5,7 +5,7 @@ description: mcp.json utilisateur plus
   de travail gagne sur le même nom de serveur.
 ---
 
-Les serveurs MCP ajoutent des outils, des ressources et des invites depuis l'extérieur de {{product.name|mdx}}.
+Les serveurs MCP ajoutent des outils, des ressources, des invites et des ressources d'interface interactives MCP Apps depuis l'extérieur de {{product.name|mdx}}.
 
 | Portée            | Chemin                                                     |
 | ----------------- | ---------------------------------------------------------- |
@@ -16,7 +16,7 @@ Lorsque les deux fichiers définissent le même nom de serveur, l'entrée de l'*
 
 Gérez les serveurs dans **Paramètres → MCPs**, ou avec `spirit mcp` dans la CLI (`list`, `show`, `init`, `enable`, `disable`, `inspect`, `tools`, `call-tool`, …). Les serveurs MCP bundlés dans une [extension](../develop/extensions.mdx) s'exécutent lorsque cette extension est activée. Ils n'apparaissent pas dans cette liste de paramètres.
 
-Les outils MCP fusionnent dans la même liste d'outils que celle que l'agent possède déjà. Ils passent toujours par [approbation](../agent/approvals.mdx) lorsqu'ils sont à haut risque.
+Les outils MCP fusionnent dans la même liste d'outils que celle que l'agent possède déjà. Ils passent toujours par [approbation](../agent/approvals.mdx) lorsqu'ils sont à haut risque. {{product.name|mdx}} prend en charge les outils MCP, les ressources, les invites et les ressources d'interface MCP Apps (`ui://`).
 
 ## Champs du fichier
 
@@ -50,6 +50,43 @@ L'objet racine n'a que `servers`. Chaque serveur doit inclure `transport`, avec 
 | `url`       | Requis. URL du serveur                                                          |
 | `headers`   | Optionnel. En-têtes de requête. Les valeurs peuvent utiliser `${env:NAME}`      |
 | `timeoutMs` | Optionnel. Délai d'attente en millisecondes. `timeout_ms` est également accepté |
+
+Les connecteurs MCP HTTP distants intégrés (tels que Exa, Linear, Notion et Vercel) s'authentifient via OAuth à l'aide du Client ID Metadata Document de {{product.name|mdx}} (`client-metadata.json`), en stockant les jetons dans le trousseau du système d'exploitation et en les injectant à l'exécution. Voir [Intégrations](./integrations.mdx).
+
+### Références de secrets d'extension
+
+Les en-têtes HTTP fournis par une extension peuvent référencer les secrets déclarés dans le `manifest.secretSlots` de cette extension. Cette syntaxe n'est pas disponible dans les fichiers `mcp.json` utilisateur ou d'espace de travail.
+
+- `${extension-secret:SLOT}` — requis. Insère la valeur complète du secret.
+- `${extension-secret:SLOT:FIELD}` — requis. Analyse le secret comme un objet JSON et insère un champ chaîne non vide de premier niveau.
+- `${extension-secret?:SLOT}` — optionnel. Insère la valeur complète du secret lorsqu'il est présent, ou omet l'en-tête entier lorsque le secret est absent.
+- `${extension-secret?:SLOT:FIELD}` — optionnel. Insère le champ JSON lorsqu'il est présent, ou omet l'en-tête entier lorsque le secret est absent (utilisé par Exa pour que le serveur puisse toujours se connecter sans jeton OAuth).
+
+Par exemple, une extension stockant `{ "accessToken": "...", "login": "..." }` dans son emplacement `oauthCredentials` peut utiliser `Bearer ${extension-secret:oauthCredentials:accessToken}` (ou `Bearer ${extension-secret?:oauthCredentials:accessToken}` lorsque l'authentification est optionnelle) comme en-tête `Authorization`. L'hôte résout les références lors de l'actualisation de la configuration MCP, n'écrit jamais les valeurs résolues dans `mcp.json` et actualise le catalogue d'outils lorsque les secrets d'extension changent. Un secret requis manquant ou invalide ignore uniquement le serveur concerné ; un secret optionnel manquant omet uniquement cet en-tête.
+
+## MCP Apps
+
+Les serveurs MCP peuvent exposer des interfaces HTML interactives sous forme de **MCP Apps** aux côtés des outils ordinaires.
+
+- **Ressources d'interface** — Un serveur enregistre des documents HTML sous des URI de ressource `ui://` avec le type MIME `text/html; profile=mcp-app`, et les lie depuis les métadonnées `_meta.ui.resourceUri` d'un outil (ou renvoie un URI `ui://` dans le résultat de l'outil).
+- **Visibilité des outils** — Les outils peuvent déclarer `_meta.ui.visibility` avec `"model"`, `"app"` ou les deux, permettant à un serveur de garder des outils auxiliaires appelables uniquement par l'interface de l'application (`app` uniquement) ou de les exposer uniquement au modèle (`model` uniquement).
+
+### Modes d'affichage
+
+Sur Desktop et Contrôle à distance, les MCP Apps s'affichent dans quatre dispositions et restent actives lors des changements de mode d'affichage :
+
+- **Intégré** — intégré directement dans la carte d'outil du fil de conversation.
+- **Image dans l'image (PiP)** — une fenêtre flottante déplaçable et redimensionnable qui reste visible lorsque vous changez de session ou de panneau.
+- **Plein écran** — agrandit l'application dans la vue de l'espace de travail.
+- **Onglet MCP App de l'espace de travail** — s'ouvre dans un onglet **MCP App** dédié du panneau d'espace de travail.
+
+### Bac à sable et limites de sécurité
+
+Chaque MCP App s'exécute dans un bac à sable double iframe cross-origin (`sandbox="allow-scripts allow-forms"`) isolé de l'origine de l'hôte, des cookies et du stockage :
+
+- **CSP externe et par ressource** — Le proxy de bac à sable externe impose des invariants universels (`object-src 'none'`, `form-action 'none'`, `frame-ancestors`). À l'intérieur du document de l'application, l'accès réseau et aux ressources vaut `'none'` par défaut sauf si la ressource déclare explicitement `_meta.ui.csp` (`connectDomains`, `resourceDomains`, `frameDomains`, `baseUriDomains`), en n'acceptant que des origines explicites `https://` ou `http://` de bouclage local sans jokers.
+- **Permissions** — Les capacités navigateur (`camera`, `microphone`, `geolocation`, `clipboardWrite`) ne sont accordées que lorsqu'elles sont déclarées dans `_meta.ui.permissions`.
+- **Limites de ressources** — Les charges utiles HTML sont plafonnées à **10 Mo**, et chaque serveur MCP autorise au maximum **4** requêtes d'application simultanées en vol.
 
 ## Exemple
 

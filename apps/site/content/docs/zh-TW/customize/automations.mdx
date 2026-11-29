@@ -1,19 +1,33 @@
 ---
 title: 自動化
-description: 時間觸發器加上連接整合後的 GitHub 事件。
+description: 排程任務（每小時、每日、每週）與擴充功能提供的事件觸發器（例如 GitHub 動態）。
 ---
 
 <Callout type="info">僅限桌面版。</Callout>
 
-自動化運行 Agent 任務，而無需您坐在 Composer 前。
+自動化會在工作區中自動執行智慧體任務，而無需您坐在 Composer 前。
 
 ## 觸發器
 
-- **時間** — 每小時、每日或每週
-- **GitHub** — 在您指定的儲存庫（`owner` + `repo`）上觸發 `pull_request_created` 或 `issue_created`
+自動化支援兩種觸發器類別：
 
-GitHub 觸發器需先連接[整合](./integrations.mdx)。若未連接 GitHub，觸發器選單將不會提供這些事件。
+- **時間排程**（`time`）— 依本地時間設定 `hourly`（每小時）、`daily`（小時與分鐘）或 `weekly`（星期、小時與分鐘）。不支援任意 cron 表示式。休眠或系統時鐘跳轉後會補執行錯過的到期時段。
+- **擴充功能提供的事件觸發器**（`extension:<source>/<extension>/<trigger>`）— 由宣告了 `automationTriggers` 且已啟用的擴充功能提供。例如，內建的 **GitHub** 擴充功能（`extension:built-in/github/activity`）可針對指定的 `owner`/`repo` 提供 `pull_request_created` 與 `issue_created` 觸發器。
 
-資料存放於 `{spiritDataDir}/automations/`。在 Desktop 上開啟 Automations 檢視以查看歷史記錄和設定。
+若要使用擴充功能觸發器，請先安裝並授權對應的擴充功能（GitHub 請參閱[整合](./integrations.mdx)與[擴充功能](./extensions.mdx)）。若該擴充功能已停用、解除安裝或未授權，觸發器選單將不會提供其事件，且輪詢會在既有自動化上記錄觸發器錯誤，而不會將其停用。
 
-CLI 無法建立或執行此 UI。請使用 [Desktop](../desktop.mdx)。
+## 設定與儲存
+
+每個自動化都以獨立的版本化（`version: 1`）JSON 檔案儲存在 `{spiritDataDir}/automations/{id}.json`，同時保存自動化定義與其執行歷史記錄。
+
+持久化定義欄位包括：
+
+- **任務與範圍** — `title`、`overview`（執行指示）與 `workspaceRoot`
+- **模型與核准** — `modelRef`、選填的 `reasoningEffort` 或 `effort`，以及 `approvalLevel`（`default`、`auto-approval` 或 `bypass-approval`）
+- **觸發器與狀態** — `trigger`（時間排程或擴充功能觸發器的 `kind`、`config`、`label` 與提供者檢查點 `state`）、`enabled`、`lastFiredAtUnixMs`，以及 `triggerError`（上次提供者輪詢錯誤）
+
+`runs` 中的每個項目會記錄 `id`、`sessionPath`、`status`（`running`、`blocked`、`completed` 或 `failed`）、時間戳記、選填的 `triggerEventId`（用於去除重複的提供者事件）與任何 `error`。應用程式結束時仍標記為 `running` 的執行項目，會在下次啟動時標記為 `failed`。
+
+## Desktop 與 CLI 範圍
+
+[Desktop](../desktop.mdx) 上的**自動化**檢視提供建立、編輯、啟用與檢視執行歷史記錄的管理 UI。Desktop Workbench 主機執行背景排程器——以每分鐘一次的間隔檢查時間排程並輪詢擴充功能觸發器提供者——並啟動自動化工作階段。CLI 不提供自動化 UI，也不執行背景排程器。

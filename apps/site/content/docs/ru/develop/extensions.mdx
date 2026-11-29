@@ -127,8 +127,9 @@ my-extension/
 | `tool-definitions`    | Требуется с `tool-execution` для предоставления `contributes.tools` модели                |
 | `tool-execution`      | Требуется с `tool-definitions` для запуска этих инструментов                              |
 | `system-prompt`       | Требуется с `main` для добавления фрагмента системного промпта                            |
-| `desktop-ui`          | Должен использоваться вместе с `contributes.desktop`                                      |
-| `cli-ui`              | Должен использоваться вместе с `contributes.cli`                                          |
+| `desktop-ui`                   | Должен использоваться вместе с `contributes.desktop`                                                       |
+| `desktop-composer-attachments` | Позволяет вкладкам рабочей области Desktop прикреплять фрагменты или диффы к активному композеру          |
+| `cli-ui`                       | Должен использоваться вместе с `contributes.cli`                                                           |
 | `mcp`                 | Должен использоваться вместе с `contributes.mcp`; загружает `mcp.json` в корне пакета     |
 | `hooks`               | Должен использоваться вместе с `contributes.hooks`; загружает `hooks.json` в корне пакета |
 | `skills`              | Должен использоваться вместе с `contributes.skills`; загружает `skills/<name>/SKILL.md`   |
@@ -174,19 +175,30 @@ my-extension/
 
 Требует `desktop-ui`.
 
-| Поле             | Описание                                                                                                                                                                                 |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `css[].path`     | Обязательно. CSS-файл относительно корня пакета                                                                                                                                          |
-| `css[].media`    | Необязательно. CSS media query                                                                                                                                                           |
-| `settingsPage`   | Необязательно. `true`, `{}` или `{ title }` — добавляет запись в настройки Desktop                                                                                                       |
-| `views[].id`     | Обязательно. kebab-case, уникален в расширении                                                                                                                                           |
-| `views[].path`   | Обязательно. Предкомпилированный однофайловый ESM (`.js` / `.mjs`) относительно корня пакета. Хост не компилирует TSX. Относительные import дают 404 — протокол отдаёт только этот файл. |
-| `views[].title`  | Необязательно. Заголовок диалога                                                                                                                                                         |
-| `views[].width`  | Необязательно. Ширина диалога                                                                                                                                                            |
-| `views[].height` | Необязательно. Максимальная высота. Пропуск — высота по содержимому. Если view выше, iframe прокручивается.                                                                              |
-| `views[].chrome` | Необязательно. Оформление диалога: `default` (заголовок + закрыть), `close-only` (скрыть заголовок, оставить закрыть) или `none` (скрыть оба). Пропуск равносилен `default`.             |
+| Поле                     | Описание                                                                                                                                      |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `css[].path`             | Обязательно. CSS-файл относительно корня пакета                                                                                               |
+| `css[].media`            | Необязательно. CSS media query                                                                                                                |
+| `settingsPage`           | Необязательно. `true`, `{}` или `{ title }` — добавляет запись в настройки Desktop                                                            |
+| `views[].id`             | Обязательно. kebab-case, уникален в расширении                                                                                                |
+| `views[].path`           | Обязательно. HTML-страница (`.html`) относительно корня пакета                                                                                |
+| `views[].title`          | Необязательно. Заголовок диалога                                                                                                              |
+| `views[].width`          | Необязательно. Ширина диалога                                                                                                                 |
+| `views[].height`         | Необязательно. Максимальная высота. Пропуск — высота по содержимому. Если view выше, iframe прокручивается.                                   |
+| `views[].chrome`         | Необязательно. Оформление диалога: `default` (заголовок + закрыть), `close-only` (скрыть заголовок, оставить закрыть) или `none` (скрыть оба). Пропуск равносилен `default`. |
+| `tabs[].id`              | Обязательно. kebab-case, уникален в расширении                                                                                                |
+| `tabs[].name`            | Обязательно. Отображаемое имя вкладки                                                                                                         |
+| `tabs[].path`            | Обязательно. HTML-страница (`.html`) относительно корня пакета                                                                                |
+| `tabs[].icon`            | Обязательно. `{ type: "spirit", name }` или `{ type: "file", path, monochrome? }`                                                             |
+| `tabs[].defaultScope`    | Необязательно. `window-shared`, `workspace` или `session`                                                                                     |
+| `tabs[].authorization`   | Необязательно. Идентификатор авторизации из `contributes.authorizations`, требуемый вкладкой                                                  |
+| `linkHandlers[].id`      | Обязательно. kebab-case, уникален в расширении                                                                                                |
+| `linkHandlers[].origins` | Обязательно. Непустой массив точных источников `http:` или `https:` (например, `["https://github.com"]`)                                      |
+| `linkHandlers[].tab`     | Обязательно. Объявленный `tabs[].id` в том же расширении для открытия подходящих ссылок                                                       |
 
-View и Tab — HTML-страницы с собственными JavaScript, CSS и зависимостями. Хост предоставляет `window.spirit.page`; View закрывается через `window.spirit.view.close(result)`. Дождитесь `ready()`, выполните рендеринг и вызовите `mounted()`. `onContextChange()` передаёт изменения параметров, языка и темы. Хост не предоставляет React import map.
+View и Tab — упакованные HTML-страницы с собственными JavaScript, CSS и зависимостями. Хост предоставляет `window.spirit.page`; View также используют `window.spirit.view.close(result)`. Дождитесь `ready()`, выполните рендеринг и вызовите `mounted()`. Подпишитесь на `onContextChange()` для получения обновлений параметров, языка и темы. Хост не предоставляет React import map. Вкладки, которые также запрашивают `desktop-composer-attachments`, могут вставлять диффы или фрагменты напрямую в композер активного треда.
+
+Модальные представления Desktop, принадлежащие расширению (`contributes.desktop.views`, открываемые через `host.ui.open` или `spirit/ui/open`), существуют отдельно от стандартных **MCP Apps**: MCP Apps — это HTML-ресурсы `ui://`, обслуживаемые любым MCP-сервером и отображаемые внутри изолированных карточек инструментов, окон PiP, на весь экран или во вкладках **MCP App** рабочей области без объявления UI-представления расширения. См. [MCP Apps](../customize/mcp.mdx#mcp-apps).
 
 ### `contributes.cli`
 
@@ -241,9 +253,11 @@ View и Tab — HTML-страницы с собственными JavaScript, CS
 
 Относительные `command` и `cwd` считаются от корня расширения. Если у MCP stdio нет `cwd`, по умолчанию используется корень расширения. Команды, разрешаемые только через PATH, не изменяются.
 
+Встроенные HTTP-заголовки MCP могут использовать `${extension-secret:SLOT}` и `${extension-secret:SLOT:FIELD}` для обязательных секретов либо `${extension-secret?:SLOT}` и `${extension-secret?:SLOT:FIELD}` для необязательных секретов (если необязательный секрет не задан, заголовок аккуратно опускается вместо пропуска сервера). См. [Ссылки на секреты расширений](../customize/mcp.mdx#extension-secret-references).
+
 Эти вклады попадают в сессию при включённом расширении и **не** появляются в **Настройки → MCP | Хуки | Навыки | Rules**. При конфликте имён: workspace > user > extension.
 
-Во время `tools/call` встроенный MCP может отправить `spirit/ui/open` (`{ viewId, params }`), если клиент объявил `experimental["spirit/ui"]`. {{product.name|mdx}} открывает только view того же расширения из `contributes.desktop.views`. Пользовательский и workspace MCP отклоняются. Диалог блокирует этот вызов; `close(result)` возвращается в том же запросе. Хост без окна отвечает `{ "kind": "unavailable", "reason": "host-has-no-ui" }` — инструмент должен деградировать.
+Во время `tools/call` встроенный MCP может отправить `spirit/ui/open` (`{ viewId, params }`), если клиент объявил `experimental["spirit/ui"]`. {{product.name|mdx}} открывает только view того же расширения из `contributes.desktop.views`. Пользовательский и workspace MCP отклоняются. Диалог блокирует этот вызов; `close(result)` возвращается в том же запросе. Хост без окна отвечает `{ "kind": "unavailable", "reason": "host-has-no-ui" }` — инструмент должен деградировать. Для интерактивных интерфейсов инструментов, обслуживаемых напрямую MCP-сервером, а не модальными представлениями Desktop, принадлежащими расширению, используйте стандартные [MCP Apps](../customize/mcp.mdx#mcp-apps) (ресурсы `ui://`).
 
 ### `settingsSchema`
 
@@ -284,7 +298,7 @@ See the English guide for the Authorization action/view-session contract and the
 | `host`            | API хоста. Desktop реализует `showMessageBox` и `ui.open` sessions (`result` / `close(result)`) and `openExternal`. CLI — `{}` |
 | `log`             | `(message: string) => void`                                                                                                    |
 | `settings`        | `get(key)`, `getAll()`, `set(key, value)`, `setAll(values)`                                                                    |
-| `secrets`         | `get(key)`, `has(key)`, `set(key, value)`, `delete(key)` — ключи должны быть объявлены в `secretSlots`                         |
+| `secrets`         | `get(key)`, `has(key)`, `set(key, value)`, `update(key, updater)`, `delete(key)` — ключи должны быть объявлены в `secretSlots` |
 | `activationEvent` | Необязательно. `{ type, detail? }`                                                                                             |
 
 ### Возвращаемое значение

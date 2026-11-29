@@ -1,17 +1,35 @@
 ---
 title: Reglas
-description: AGENTS.md, {{product.workspaceDataFolderName}}/AGENTS.md y tu AGENTS.md de usuario.
+description: AGENTS.md, {{product.workspaceDataFolderName}}/AGENTS.md, descubrimiento de AGENTS.md anidados y reglas de usuario.
 ---
 
-Las reglas son Markdown que el agente siempre considera. Hay cuatro espacios:
+Las reglas son instrucciones en Markdown que el agente considera junto con el prompt del sistema. Cada archivo de reglas se carga como un archivo Markdown completo: no existe filtrado mediante frontmatter con `paths`, `globs` ni `alwaysApply`.
 
-| Alcance                                   | Ruta                         |
-| ----------------------------------------- | ---------------------------- | --------------------------------------------------------- |
-| Archivo de agentes del espacio de trabajo | `{workspace}/AGENTS.md`      |
+## Espacios de reglas de nivel superior y de usuario
+
+Hay cuatro espacios fijos de descubrimiento:
+
+| Alcance                                              | Ruta                                                       |
+| ---------------------------------------------------- | ---------------------------------------------------------- |
 | Regla de {{product.name|mdx}} del espacio de trabajo | `{workspace}/{{product.workspaceDataFolderName}}/AGENTS.md` |
-| Regla de usuario                          | `{spiritDataDir}/AGENTS.md`    |
-| Agentes de usuario | `~/.agents/AGENTS.md` |
+| `AGENTS.md` del espacio de trabajo                   | `{workspace}/AGENTS.md`                                    |
+| Regla de usuario                                     | `{spiritDataDir}/AGENTS.md`                                |
+| `AGENTS.md` de usuario                               | `~/.agents/AGENTS.md`                                      |
 
-Escribe las convenciones del proyecto en `AGENTS.md` para que cualquiera que abra el repositorio las vea. Usa `{{product.workspaceDataFolderName}}/AGENTS.md` para notas específicas de {{product.name|mdx}} que no quieras en el archivo de agentes genérico. Usa la regla de usuario para preferencias que te siguen entre espacios de trabajo.
+Escribe las convenciones compartidas del proyecto en `{workspace}/AGENTS.md` para que cualquiera que abra el repositorio las vea. Usa `{workspace}/{{product.workspaceDataFolderName}}/AGENTS.md` para notas específicas de {{product.name|mdx}} que no quieras en el archivo genérico. Usa `{spiritDataDir}/AGENTS.md` o el archivo genérico de usuario `~/.agents/AGENTS.md` para preferencias que te acompañan entre espacios de trabajo.
 
-Gestiona los espacios en **Configuración → Reglas**. Una Skill integrada, `create-rule`, puede redactar un archivo de reglas por ti. Una rule empaquetada en una [extensión](../develop/extensions.mdx) se aplica cuando esa extensión está habilitada. No aparece en esta lista de ajustes.
+Los espacios descubiertos están habilitados por defecto cuando el archivo existe. Puedes habilitar o deshabilitar espacios individuales mediante anulaciones de estado de reglas (`{spiritDataDir}/rules-state.json`) en **Configuración → Reglas** en Desktop o con `/rule` en la TUI de CLI. Una Skill integrada, `create-rule`, puede redactar un archivo de reglas por ti.
+
+## Descubrimiento de `AGENTS.md` anidados
+
+Los archivos `AGENTS.md` en subdirectorios se descubren bajo demanda en lugar de precargarse en el prompt del sistema:
+
+- Cuando herramientas de archivos o del espacio de trabajo (`read_file`, `create_file`, `edit_file`, `delete_file`, `apply_patch`, `ls`, `glob`, `grep`, `shell`, `get_diagnostics`) o archivos adjuntos del espacio de trabajo tocan rutas dentro de subdirectorios, {{product.name|mdx}} sube por la jerarquía para recopilar los archivos `AGENTS.md` aplicables (y también comprueba subdirectorios hijos directos en `ls`, omitiendo `.git` y `node_modules`).
+- El runtime inyecta un recordatorio que indica al agente que lea los archivos `AGENTS.md` descubiertos con `read_file` antes de actuar basándose en suposiciones.
+- Los archivos `AGENTS.md` más cercanos se enumeran primero y tienen prioridad sobre los archivos ancestros.
+- La entrega se deduplica por sesión según la ruta canónica y el hash SHA-256 del contenido: los archivos ya inyectados en el prompt del sistema o ya vistos en el contexto actual no se vuelven a recordar a menos que su contenido cambie en disco, en cuyo caso se marcan como actualizados. Se omiten las rutas deshabilitadas explícitamente en **Configuración → Reglas** o denegadas por los permisos de `read_file`.
+- La compactación de contexto (cuando se descartan mensajes) o el rebobinado del historial reinician el rastreador dinámico para que los archivos `AGENTS.md` anidados puedan volver a recordarse en el contexto renovado.
+
+## Reglas aportadas por extensiones
+
+Las reglas empaquetadas en una [extensión](../develop/extensions.mdx) se inyectan como contexto aportado visible para el modelo siempre que esa extensión está habilitada. No aparecen en la lista de espacios de **Configuración → Reglas**.

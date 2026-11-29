@@ -8,15 +8,46 @@ description: Memorias de corta duración limitadas al espacio de trabajo y la ra
   pertenece a [Rules](./rules.mdx) o al repositorio.
 </Callout>
 
-Dreams son memorias cortas limitadas al **espacio de trabajo actual y a la rama de Git**: qué se movió recientemente, por qué importa y qué sigue abierto. Los registros viven bajo `{spiritDataDir}/dreams/` y expiran después de **cinco días**.
+Dreams son memorias de corta duración limitadas al **espacio de trabajo actual y a la rama de Git**: qué se movió recientemente, por qué importa y qué sigue abierto.
 
-El agente de conversación obtiene un catálogo resumido en el mensaje del sistema (id, título, resumen, etiquetas). Los detalles completos no se precargan; tira de las herramientas cuando sea necesario.
+## Almacenamiento
+
+- **Archivos de Dreams** — archivos JSON versión 2 (`version: 2`) en `{spiritDataDir}/dreams/{scopeKey}.json`, donde `{scopeKey}` es un prefijo de hash SHA-256 de 32 caracteres de la raíz del espacio de trabajo y la rama de Git.
+- **Registros del recolector** — registros JSON por ejecución escritos en `{spiritDataDir}/dream-logs/`.
+
+## Ciclo de vida y caducidad de los registros
+
+Cada registro de dream almacena `id`, `scope` (`workspaceRoot` y `gitBranch`), `title`, `summary`, opcionalmente `details` y `tags` (hasta 6 etiquetas sin duplicados), `status`, marcas de tiempo (`createdAtUnixMs`, `updatedAtUnixMs`, `expiresAtUnixMs`) y `sourceSessions` (las sesiones que contribuyeron a él).
+
+Los registros pasan por tres estados:
+
+- `active` — dream activo incluido en `dream_list` y en el catálogo del mensaje del sistema.
+- `superseded` — entrada conservada que fue reemplazada por contexto más reciente.
+- `deleted` — estado de borrado lógico escrito por `dream_delete` (añade el motivo de eliminación a `details` en lugar de borrar físicamente de inmediato; permanece oculto en `dream_list` a menos que se solicite `include_deleted`). Actualizar un dream eliminado lo restaura a `active`.
+
+Los registros expiran después de **5 días**. Actualizar (o marcar como eliminado) un registro extiende `expiresAtUnixMs` por otros 5 días a partir de esa actualización. La depuración elimina los registros expirados junto con las entradas obsoletas de progreso de sesión con más de 5 días de antigüedad.
+
+## Progreso de sesión y tiempo de espera
+
+Cada archivo de ámbito también almacena una lista `sessionProgress` que registra para cada sesión procesada su `path`, `lastProcessedSavedAtUnixMs`, `lastProcessedMessageCount`, `lastProcessedPrefixHash`, `lastRunAtUnixMs` y `cooldownUntilUnixMs`.
+
+La recopilación en segundo plano omite las sesiones que no han cambiado desde `lastProcessedSavedAtUnixMs` o que aún están dentro de su ventana de espera por sesión (2 minutos después de una ejecución de recopilación). Cuando una sesión crece sin cambiar su hash de prefijo anterior, el recolector se ejecuta en modo **incremental** (enviando un breve ancla reciente más solo los mensajes nuevos); si el historial fue rebobinado o alterado, recurre a una reconstrucción completa del contexto.
+
+## Herramientas del agente y del recolector
+
+El agente de conversación recibe un catálogo resumido en el mensaje del sistema (id, título, resumen, etiquetas) y obtiene los registros completos bajo demanda con dos herramientas de solo lectura:
 
 | Herramienta  | Rol                                                  |
 | ------------ | ---------------------------------------------------- |
 | `dream_list` | Lista los resúmenes no expirados en el ámbito actual |
 | `dream_read` | Lee un registro completo por id                      |
 
-`dream_record`, `dream_update` y `dream_delete` pertenecen al recolector de fondo, no al agente de conversación. El recolector escanea las sesiones y decide si crear, actualizar o eliminar una entrada obsoleta. Prefiere actualizar un Dream existente en lugar de duplicar uno.
+El recolector en segundo plano inspecciona las sesiones y mantiene los dreams con tres herramientas adicionales de mutación (no expuestas al agente de conversación):
 
-Activa o desactiva la recopilación en el escritorio bajo **Configuración → Dreams**. La recopilación en segundo plano utiliza el modelo de lenguaje secundario, mismo slot que **Configuración → Tab**. CLI y ACP aún no conectan Dreams.
+| Herramienta    | Rol                                                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `dream_record` | Crea un dream nuevo (`title`, `summary`, opcionalmente `details`, `tags`) cuando ningún dream existente lo cubre         |
+| `dream_update` | Actualiza un dream existente por `id` (extendiendo su caducidad de 5 días); se prefiere frente a crear duplicados        |
+| `dream_delete` | Elimina lógicamente un dream existente por `id` con un `reason` obligatorio cuando es obsoleto, engañoso o reemplazado   |
+
+Activa o desactiva la recopilación en Desktop bajo **Configuración → Dreams**. La recopilación en segundo plano utiliza el modelo de lenguaje secundario, el mismo slot que **Configuración → Tab**. CLI y ACP aún no conectan Dreams.

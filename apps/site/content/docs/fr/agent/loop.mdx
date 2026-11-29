@@ -3,13 +3,17 @@ title: Boucle
 description: Gardez l'agent actif jusqu'à ce qu'il appelle finish_task.
 ---
 
-Boucle (Loop) est un interrupteur de session. Lorsqu'il est activé, un message ordinaire de l'assistant **ne** termine **pas** le tour. L'agent est censé continuer à utiliser les outils jusqu'à ce que la tâche soit terminée, puis appeler `finish_task`.
+Boucle (Loop) est un interrupteur de session. Lorsqu'il est activé, un message ordinaire de l'assistant **ne** termine **pas** le tour — le runtime invite l'agent à réexaminer l'objectif et à continuer d'utiliser les outils jusqu'à ce que la tâche soit terminée, puis à appeler `finish_task`.
 
 ## Activez-le
 
 Sur Desktop, activez Boucle dans le compositeur (le chip `/loop`). Dans le TUI CLI, exécutez `/loop`.
 
 `finish_task` n'est exposé que lorsque Boucle est actif. Si Boucle est désactivé et que le modèle l'appelle quand même, {{product.name|mdx}} rejette l'appel comme un outil inconnu.
+
+## Compactage et retour en arrière
+
+Les boucles longues peuvent déclencher un compactage de la conversation (automatiquement à l'approche de la limite de contexte, ou manuellement) et vous pouvez [revenir en arrière](./sessions.mdx#retour-en-arrière) dans l'historique si une exécution dérive. Chaque fois que le compactage supprime des messages ou que l'historique est remplacé lors d'un retour en arrière, le suivi des rappels `AGENTS.md` imbriqués est réinitialisé afin que l'agent soit de nouveau averti s'il revisite ces sous-répertoires.
 
 ## Quand l'utiliser
 

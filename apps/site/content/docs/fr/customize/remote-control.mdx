@@ -1,0 +1,67 @@
+---
+title: Contrôle à distance
+description: Accédez à un hôte Workbench {{product.name}} en cours d'exécution depuis un navigateur sur un autre appareil avec approbation explicite d'appairage.
+---
+
+Contrôle à distance permet à un navigateur sur un téléphone, une tablette ou une autre machine de se connecter en HTTP à un hôte Workbench {{product.name|mdx}} en cours d'exécution. Il s'appuie sur le même démon local partagé que [Desktop](../desktop.mdx) et la [CLI](../cli.mdx) — le client Web reçoit des instantanés authentifiés plutôt que d'exécuter un second agent.
+
+## Activer et configurer
+
+Ouvrez **Paramètres → Contrôle à distance** sur Desktop et activez **Contrôle à distance**, ou exécutez `spirit remote enable` depuis la CLI.
+
+- **Adresse d'écoute par défaut :** `127.0.0.1`
+- **Port d'écoute par défaut :** `7788`
+
+Vous pouvez modifier **Adresse d'écoute** et **Port d'écoute** dans **Paramètres → Contrôle à distance** ou avec `spirit remote config --host <host> --port <port>`.
+
+Surcharges de développement : `SPIRIT_DESKTOP_WEB_HOST=1`, `SPIRIT_WEB_HOST`, `SPIRIT_WEB_PORT`.
+
+**Lier `0.0.0.0` ou exposer l'hôte sur l'Internet public n'est pas un chemin de produit ouvert.** Le démon et l'hôte Workbench restent sur le bouclage local par défaut. Ne liez une adresse IPv4 LAN que sur un réseau de confiance que vous contrôlez. Voir [Sécurité](../security.mdx).
+
+## Appairer un appareil
+
+L'appairage exige que Contrôle à distance soit activé et qu'un hôte Workbench soit en cours d'exécution. Lorsque vous exécutez `spirit remote enable` ou `spirit remote pair` depuis la CLI, {{product.name|mdx}} démarre automatiquement un hôte Workbench autonome si Desktop n'en exécute pas déjà un.
+
+1. Démarrez l'appairage :
+   - **Desktop :** ouvrez **Paramètres → Contrôle à distance** et cliquez sur **Appairer**.
+   - **CLI :** exécutez `spirit remote pair [--name <name>] [--origin <origin>]` (ou `/remote pair [name]` dans la TUI).
+2. L'hôte génère une URL d'appairage à usage unique et un QR code (un QR code SVG sur Desktop, ou un QR code terminal dans la CLI).
+3. Ouvrez le lien ou scannez le QR code dans le navigateur distant. Le navigateur enregistre le jeton dans `localStorage` sous `spirit-web-host-token`, retire le jeton de la barre d'adresse et envoie une demande d'accès.
+4. Confirmez la demande sur l'hôte. L'invite de confirmation affiche les métadonnées du client (agent utilisateur et adresse IP) :
+   - **Autoriser** (Desktop) / `y` (CLI) : enregistre un hachage SHA-256 du jeton de l'appareil sur l'hôte et termine l'appairage.
+   - **Refuser** (Desktop) / `n` (CLI) : rejette la demande et génère une nouvelle URL d'appairage ainsi qu'un nouveau QR code.
+   - Fermer la boîte de dialogue d'appairage annule l'appairage en attente.
+
+Désactiver Contrôle à distance ou modifier l'hôte ou le port d'écoute efface tout appairage en attente.
+
+## Gérer les appareils appairés
+
+**Paramètres → Contrôle à distance** liste les appareils appairés avec leur dernière utilisation et un bouton **Révoquer l’accès**. L'hôte suit également le statut en ligne / hors ligne de chaque appareil, sa date de création, sa dernière heure de connexion ainsi que sa dernière adresse IP et son dernier agent utilisateur vus.
+
+- **Renommer :** `spirit remote rename <device_id> <name>` (ou `/remote rename <device_id> <name>` dans la TUI).
+- **Révoquer :** cliquez sur **Révoquer l’accès** dans Desktop ou exécutez `spirit remote revoke <device_id>`. La révocation d'un appareil ferme immédiatement ses connexions actives et invalide son jeton.
+
+## Commandes CLI
+
+```bash
+spirit remote enable [--host <host>] [--port <port>]
+spirit remote disable
+spirit remote status
+spirit remote config [--host <host>] [--port <port>]
+spirit remote pair [--name <name>] [--origin <origin>]
+spirit remote list
+spirit remote rename <device_id> <name>
+spirit remote revoke <device_id>
+```
+
+Dans la TUI, `/remote` prend en charge les mêmes sous-commandes (`enable`, `disable`, `status`, `config`, `pair`, `list`, `rename`, `revoke`).
+
+## Capacités du client Web
+
+Un client navigateur appairé prend en charge :
+
+- Les fils de discussion, la diffusion en continu et les approbations d'outils
+- Les panneaux d'espace de travail **Fichiers**, **Terminal** et **Git**
+- Les **MCP Apps**, servies via un serveur HTTP sandbox MCP App cross-origin dédié démarré automatiquement avec l'hôte Workbench (voir [MCP](./mcp.mdx))
+
+L'onglet intégré **Navigateur** reste **réservé à Electron** et n'est pas affiché dans le client Web.

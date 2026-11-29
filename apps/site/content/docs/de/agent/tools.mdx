@@ -3,35 +3,50 @@ title: Werkzeuge
 description: Werkzeuge, die der Agent aufrufen kann. Einige erscheinen nur, wenn das Modell, der Slot oder der Modus qualifiziert ist.
 ---
 
-Diese Werkzeuge arbeiten auf dem von Ihnen geöffneten Arbeitsbereich. Der Fragemodus kann lesen und suchen; er kann nicht erstellen, bearbeiten, löschen, Patches anwenden, `shell` ausführen oder Bilder oder Videos erzeugen.
+Diese Werkzeuge arbeiten auf dem von Ihnen geöffneten Arbeitsbereich. Der Fragemodus kann lesen und suchen; er schließt `shell`, `create_file`, `edit_file`, `delete_file`, `apply_patch`, `generate_image`, `generate_video` und `create_plan` aus.
 
-| Werkzeug          | Rolle                                                                                                                                                               |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `read_file`       | Eine Datei lesen oder Bilder und Videos lesen                                                                                                                       |
-| `create_file`     | Eine Datei erstellen                                                                                                                                                |
-| `edit_file`       | Eine vorhandene Datei bearbeiten                                                                                                                                    |
-| `delete_file`     | Eine Datei löschen                                                                                                                                                  |
-| `apply_patch`     | Verfügbar, wenn das Modell und der Transport berechtigt sind (z. B. ein GPT-Modell von OpenAI); ersetzt `create_file` / `edit_file` / `delete_file` auf diesem Pfad |
-| `glob`            | Pfade per Glob finden (berücksichtigt `.gitignore`)                                                                                                                 |
-| `grep`            | Dateiinhalte durchsuchen (berücksichtigt `.gitignore`)                                                                                                              |
-| `ls`              | Ein Verzeichnis auflisten, nicht rekursiv. Der Pfad muss absolut sein                                                                                               |
-| `shell`           | Mit `reason` und `command` einen Befehl ausführen. Der Fragemodus kann ihn nicht aufrufen                                                                           |
-| `web_fetch`       | Eine `http`- oder `https`-URL abrufen und Markdown zurückgeben. Ein Host-Werkzeug, keine Provider-Suche                                                             |
-| `generate_image`  | Verfügbar, nachdem Sie in **Einstellungen → Modelle** ein Bildmodell zugewiesen haben. Erzeugt ein Bild. Der Fragemodus kann es nicht aufrufen                      |
-| `generate_video`  | Verfügbar, nachdem Sie in **Einstellungen → Modelle** ein Videomodell zugewiesen haben. Erzeugt ein kurzes Video. Der Fragemodus kann es nicht aufrufen             |
-| `get_diagnostics` | Verfügbar, wenn ein Sprachserver bereit ist. Übergibt Pfade; gibt Fehler und Warnungen zurück. Der Fragemodus kann es verwenden                                     |
-| `ask_questions`   | Strukturierte Fragen; die Runde wartet, bis Sie antworten. Siehe [Fragen stellen](./ask-questions.mdx)                                                              |
-| `subagent`        | Eine abgegrenzte Aufgabe an eine untergeordnete Sitzung delegieren. Siehe [Unteragenten](./subagents.mdx)                                                           |
-| `create_plan`     | Nur Plan-Modus. Schreibt `plans/{name}.md`. Siehe [Modi](./modes.mdx)                                                                                               |
-| `todo_list`       | Listet Aufgaben für die aktuelle Sitzung auf                                                                                                                        |
-| `todo_write`      | Ersetzt die gesamte Aufgabenliste für die aktuelle Sitzung                                                                                                          |
-| `finish_task`     | Nur verfügbar, wenn [Loop](./loop.mdx) aktiviert ist. Markiert die aktuelle Aufgabe als abgeschlossen                                                               |
-| `dream_list`      | Wenn [Dreams](../customize/dreams.mdx) auf dem Desktop verfügbar ist, listet nicht abgelaufene Zusammenfassungen für den aktuellen Arbeitsbereich und Zweig auf     |
-| `dream_read`      | Einen vollständigen Dream anhand der ID lesen. Schreibwerkzeuge gehören zum Hintergrundsammler, nicht zur Konversation                                              |
+| Werkzeug          | Rolle                                                                                                                                                                                   |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `read_file`       | Dateiinhalte (standardmäßig ~200-Zeilen-Abschnitte), unterstützte Bilder oder Referenzen auf erzeugte Medien lesen                                                                      |
+| `create_file`     | Eine neue Datei innerhalb des Arbeitsbereichs oder von {{product.name|mdx}} verwalteter Regel-/Plan-/Skill-Pfade erstellen. Der Fragemodus kann es nicht aufrufen                       |
+| `edit_file`       | Eine vorhandene Datei durch Ersetzen eines exakten Ausschnitts (`old_text` → `new_text`) bearbeiten. Der Fragemodus kann es nicht aufrufen                                              |
+| `delete_file`     | Eine vorhandene Datei löschen. Der Fragemodus kann es nicht aufrufen                                                                                                                    |
+| `apply_patch`     | Verfügbar, wenn das Modell und der Transport berechtigt sind (z. B. ein GPT-Modell von OpenAI); ersetzt `create_file` / `edit_file` / `delete_file` auf diesem Pfad. Der Fragemodus kann es nicht aufrufen |
+| `glob`            | Workspace-Pfade per Glob finden (berücksichtigt `.gitignore`)                                                                                                                           |
+| `grep`            | Dateiinhalte im Arbeitsbereich mit ripgrep durchsuchen (berücksichtigt `.gitignore`, sofern `include_ignored` nicht gesetzt ist)                                                        |
+| `ls`              | Ein Verzeichnis auflisten, nicht rekursiv. Der Pfad muss absolut sein                                                                                                                   |
+| `shell`           | Mit `reason` und `command` einen Befehl ausführen (unterstützt optionale `background`-Optionen, wenn Hintergrundaufgaben aktiviert sind). Der Fragemodus kann ihn nicht aufrufen        |
+| `web_fetch`       | Eine `http`- oder `https`-URL abrufen und lesbares Markdown oder ein unterstütztes Bild zurückgeben. Ein Host-Werkzeug, keine Provider-Suche                                            |
+| `delay`           | Verfügbar, wenn Hintergrundaufgaben aktiviert sind. Eine Dauer (`seconds`) abwarten oder warten, bis eine Hintergrundaufgabe (`task_id`) beendet ist                                    |
+| `stop_task`       | Verfügbar, wenn Hintergrundaufgaben aktiviert sind. Eine laufende Hintergrundaufgabe (`task_id`) stoppen                                                                                |
+| `generate_image`  | Verfügbar, nachdem Sie in **Einstellungen → Modelle** ein Bildmodell zugewiesen haben. Erzeugt 1–10 Bilder oder bearbeitet Referenzbilder. Der Fragemodus kann es nicht aufrufen        |
+| `generate_video`  | Verfügbar, nachdem Sie in **Einstellungen → Modelle** ein Videomodell zugewiesen haben. Erzeugt ein kurzes Video. Der Fragemodus kann es nicht aufrufen                                 |
+| `get_diagnostics` | Verfügbar, wenn LSP aktiviert und ein Sprachserver bereit ist. Übergibt `paths`; gibt Fehler und Warnungen zurück. Der Fragemodus kann es verwenden                                     |
+| `ask_questions`   | Strukturierte Fragen; die Runde wartet, bis Sie antworten. Siehe [Fragen stellen](./ask-questions.mdx)                                                                                  |
+| `subagent`        | Arbeit an einen untergeordneten Agenten delegieren oder eine bestehende Sitzung fortsetzen. Siehe [Unteragenten](./subagents.mdx)                                                       |
+| `create_plan`     | Nur Plan-Modus. Schreibt `plans/{name}.md`. Der Fragemodus kann es nicht aufrufen. Siehe [Modi](./modes.mdx)                                                                            |
+| `todo_list`       | Listet Aufgaben für den aktuellen Thread auf                                                                                                                                            |
+| `todo_write`      | Ersetzt die gesamte Aufgabenliste für die aktuelle Sitzung                                                                                                                              |
+| `finish_task`     | Nur verfügbar, wenn [Loop](./loop.mdx) aktiviert ist. Markiert die aktuelle Aufgabe als abgeschlossen                                                                                   |
+| `dream_list`      | Wenn [Dreams](../customize/dreams.mdx) auf dem Desktop verfügbar ist, listet nicht abgelaufene Zusammenfassungen für den aktuellen Arbeitsbereich und Git-Branch auf                    |
+| `dream_read`      | Einen vollständigen Dream anhand der ID lesen. Schreibwerkzeuge (`dream_record`, `dream_update`, `dream_delete`) gehören zum Hintergrundsammler, nicht zur Konversation                 |
 
 Bearbeitungen und Löschungen warten auf [Genehmigung](./approvals.mdx) auf der Standardebene. `shell` wartet ebenfalls.
 
 Konfigurierte [MCP](../customize/mcp.mdx)-Server und Erweiterungen fügen weitere Werkzeuge zur selben Liste hinzu.
+
+## Kürzen und Archivieren von Werkzeugausgaben
+
+Wenn eine Werkzeugausgabe das Budget für die Kontextinjektion überschreitet, kürzt {{product.name|mdx}} das im Modellverlauf abgelegte Ergebnis – wobei Anfangs- und Endausschnitte erhalten bleiben – und archiviert die vollständige Ausgabe auf der Festplatte im Datenverzeichnis (`tool-output-archives/`). Die gekürzte Nachricht enthält den Pfad zur Archivdatei, sodass der Agent ausgelassene Details bei Bedarf mit `read_file` untersuchen kann.
+
+## MCP Apps
+
+Ein [MCP](../customize/mcp.mdx)-Werkzeug kann eine `ui://`-Ressource (`_meta.ui.resourceUri`) deklarieren, um eine interaktive, isolierte App direkt in seiner Werkzeugkarte darzustellen. Auf Desktop kann eine MCP App inline in der Konversation laufen, im Bild-in-Bild-Modus (PiP) schweben, in den Vollbildmodus wechseln oder als Workspace-Tab geöffnet werden.
+
+## Kontexterinnerungen und aktive Skills
+
+- **Verschachtelte `AGENTS.md`-Erinnerungen** – Wenn Datei- oder Workspace-Werkzeuge auf Pfade in Unterverzeichnissen zugreifen, die eine `AGENTS.md`-Datei enthalten (oder wenn sich eine bereits gesehene Datei ändert), hängt die Runtime eine nach Nähe sortierte Erinnerung an das Werkzeugergebnis an, sodass der Agent diese näheren Anweisungen mit `read_file` liest. Siehe [Regeln](../customize/rules.mdx).
+- **Explizit aktivierte Skills** – Wenn Sie einen [Skill](../customize/skills.mdx) für einen Turn aktivieren, hängt {{product.name|mdx}} dessen vollständige Anweisungen in einem `<active_skill>`-Block an diese Benutzernachricht an, statt jeden Skill vorab in den System-Prompt zu laden.
 
 ## Anbieter-Werkzeuge [#provider-tools]
 
@@ -39,4 +54,6 @@ Anbieter können eigene Werkzeuge bereitstellen – Websuche, Code-Interpreter u
 
 Je nach Deklaration läuft ein Aufruf entweder innerhalb der Upstream-Anfrage, oder {{product.name|mdx}} führt ihn deklarationsgemäß per HTTP aus und schreibt das Ergebnis als Werkzeugresultat zurück. Beide Formen rendern wie ein MCP-Werkzeugaufruf, und die Runtime ändert die deklarierten Parameter niemals eigenmächtig.
 
-Der Schalter **Anbieter-Werkzeuge** unter **Einstellungen → Agents** (`agents.providerTools.enabled`, standardmäßig an) steuert sie alle auf einmal. Die Liste der deklarierten Werkzeuge pro Haus steht unter [Anbieter](../providers.mdx).
+Der Schalter **Anbieter-Werkzeuge** unter **Einstellungen → Agents** (`agents.providerTools.enabled`, standardmäßig an) steuert alle anbieternativen Werkzeuge auf einmal. Die Liste der deklarierten Werkzeuge pro Haus steht unter [Anbieter](../providers.mdx).
+
+Eigenständige Such-Konnektoren (wie Exa über [MCP](../customize/mcp.mdx) oder eine gebündelte [Erweiterung](../customize/extensions.mdx)) sind von anbieternativen Werkzeugen getrennt: Sie laufen als MCP-Werkzeuge unabhängig vom aktiven Modellanbieter und werden nicht über den Schalter **Anbieter-Werkzeuge** gesteuert.

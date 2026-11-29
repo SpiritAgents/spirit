@@ -42,10 +42,10 @@ spirit --version
 ## Зафиксировать версию или зеркало
 
 | Переменная             | По умолчанию                            | Роль                                     |
-| ---------------------- | --------------------------------------- | ---------------------------------------- | -------- |
+| ---------------------- | --------------------------------------- | ---------------------------------------- |
 | `SPIRIT_HOME`          | `~/.spirit` или `%LOCALAPPDATA%\Spirit` | Корень установки для бинарных файлов CLI |
 | `SPIRIT_VERSION`       | `latest`                                | Сегмент версии в URL загрузки            |
-| `SPIRIT_DOWNLOAD_HOST` | `{{product.downloadOrigin|host}}`                                  | Хост CDN |
+| `SPIRIT_DOWNLOAD_HOST` | `{{product.downloadOrigin|host}}`       | Хост CDN                                 |
 
 ```bash
 SPIRIT_VERSION=0.1.0 curl -fsSL {{product.websiteOrigin}}/install | bash
@@ -60,4 +60,4 @@ cd /path/to/your/project
 spirit
 ```
 
-Это открывает TUI. Добавьте провайдера с помощью `/model add` или из оболочки с помощью `spirit model add`. См. [краткое руководство](../quickstart.mdx).
+Это открывает TUI. Откройте интерактивный мастер подключения с помощью `/model add` или добавьте модель неинтерактивно из оболочки командой `spirit model add <name> --provider <id> --key <key>`. См. [краткое руководство](../quickstart.mdx).

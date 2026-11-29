@@ -26,7 +26,18 @@ description: 在会话、工具和子智能体事件上跑脚本。可以允许�
 
 同一事件上，用户条目与工作区条目会按顺序拼接，不是互相覆盖。
 
-在 **设置 → 挂钩** 管理。CLI 用 `spirit hook list` 和 `spirit hook validate` 校验。内置技能 `create-hook` 可以起草。[扩展](../develop/extensions.mdx) 捆绑的挂钩只在该扩展启用时运行，不出现在此设置列表。
+扩展贡献的挂钩在运行时直接从已启用的[扩展](../develop/extensions.mdx)清单加载，不会合并进用户或工作区 `hooks.json`。它们在同一事件上排在用户与工作区挂钩之后运行，不出现在 **设置 → 挂钩** 列表中，也不受工作区能力信任门控限制。
+
+在 **设置 → 挂钩** 管理用户与工作区挂钩。CLI 用 `spirit hook list` 和 `spirit hook validate` 校验。内置技能 `create-hook` 可以起草挂钩。
+
+## 工作区能力信任
+
+工作区挂钩（`{workspace}/{{product.workspaceDataFolderName}}/hooks.json`）随仓库一起到来，因此 {{product.name|mdx}} 在运行前需要你的批准。用户挂钩默认受信任。
+
+- 批准记录绑定到覆盖 `hooks.json` 与所引用脚本文件的 SHA-256 内容哈希。
+- **允许一次** 和 **拒绝** 会在当前会话内记住该确切内容哈希。
+- **始终信任** 会将永久授权写入 `{spiritDataDir}/workspace-capability-trust.json`（与[任务](./tasks.mdx)共用同一存储，挂钩与任务彼此独立追踪）。
+- 编辑 `hooks.json` 或任意引用脚本都会改变哈希并重新提示（包括信任对话框打开期间文件发生变化）。没有信任提示的非交互宿主默认拒绝工作区挂钩。
 
 ## 文件字段
 
@@ -39,12 +50,49 @@ description: 在会话、工具和子智能体事件上跑脚本。可以允许�
 
 ### 每条挂钩
 
-| 参数         | 说明                                                                                                      |
-| ------------ | --------------------------------------------------------------------------------------------------------- |
-| `command`    | 必填。脚本路径。相对路径相对于配置所在目录，不能越出该目录                                                |
-| `timeout`    | 可选。超时（秒）。必须为正数，默认 `30`                                                                   |
-| `failClosed` | 可选。脚本崩溃、超时或 stdout 不是合法 JSON 时是否拦截。默认不拦截                                        |
-| `matcher`    | 可选。非空正则。`preToolUse` / `postToolUse` 匹配工具名；`subagentStart` / `subagentEnd` 匹配子智能体类型 |
+| 参数         | 说明                                                                                                                                                     |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `command`    | 必填。脚本路径。相对路径相对于配置所在目录解析，且必须保留在该目录内（包括符号链接解析后）                                                               |
+| `timeout`    | 可选。超时（秒）。必须为正数，默认 `30`                                                                                                                  |
+| `failClosed` | 可选。设为 `true` 时，遇到无效命令路径、脚本缺失或不可访问/不可执行、执行错误、超时、非零退出码（`2` 除外）或无效 stdout JSON 时会拒绝操作。默认 `false` |
+| `matcher`    | 可选。非空正则。`preToolUse` / `postToolUse` 匹配 `toolName`；`subagentStart` / `subagentEnd` 匹配 `subagentType`。运行时若不是合法正则，会记录警告并跳过该条目 |
+
+## 输入与输出契约
+
+每个挂钩运行时的工作目录都设为对应配置所在目录，并通过 `stdin` 接收一个 JSON 载荷。
+
+### 输入 JSON
+
+每个事件都包含这些公共字段：`hookEventName`、`sessionId`、`conversationPath`、`workspaceRoot`、`model` 和 `timestamp`（ISO 8601）。
+
+各事件附加字段：
+
+| 事件            | 附加字段                                                                                                            |
+| --------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `sessionStart`  | `source`（`"startup" \| "resume" \| "open"`）                                                                       |
+| `sessionEnd`    | `reason`（`"abort" \| "close" \| "switch"`）                                                                        |
+| `submitPrompt`  | `prompt`、`messageId`                                                                                               |
+| `preToolUse`    | `toolName`、`toolCallId`、`toolInput`                                                                               |
+| `postToolUse`   | `toolName`、`toolCallId`、`toolInput`、`toolOutput`、`durationMs`、`failed`                                         |
+| `subagentStart` | `subagentSessionId`、`subagentType`、`task`                                                                         |
+| `subagentEnd`   | `subagentSessionId`、`subagentType`、`status`（`"completed" \| "error" \| "aborted"`）、`task`、`summary`、`modifiedFiles` |
+
+### 输出 JSON 与退出码
+
+- **退出码 `0`** — 执行成功；如果 `stdout` 包含 JSON 对象，则应用其中的字段。
+- **退出码 `2`** — 拒绝该操作（`permission: "deny"`），并与写入 `stdout` 的任意 JSON 字段合并。
+- **其他退出码、崩溃、超时或非空无效 JSON** — 记录为失败；仅当 `failClosed: true` 时才阻断。
+
+可选 `stdout` JSON 对象支持的字段：
+
+| 字段                | 作用                                                                                                                            |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `permission`        | 前置事件（`submitPrompt`、`preToolUse`、`subagentStart`）返回 `"allow"`、`"deny"` 或 `"ask"`；更严格者胜出（`deny` > `ask` > `allow`），且 `deny` 会中止后续挂钩 |
+| `userMessage`       | 展示给用户的消息                                                                                                                |
+| `agentMessage`      | 返回给 Agent 的消息                                                                                                             |
+| `updatedInput`      | 替换后的工具输入对象                                                                                                            |
+| `additionalContext` | 附加到挂钩运行结果的额外上下文                                                                                                  |
+| `followupMessage`   | 后续跟进消息文本                                                                                                                |
 
 ## 示例
 

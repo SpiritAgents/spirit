@@ -68,6 +68,12 @@ description: 审批档位与权限允许列表。allow、ask 和 deny 分别意�
 
 无效条目（空模式、未知动作、非对象块）会被丢弃，并产生 lint 警告。
 
+## 文件预览与回溯
+
+当文件工具停下来等待审批时，{{product.name|mdx}} 会在授权阶段附加结构化预览——对 `create_file`、`create_plan`、`edit_file`、`delete_file` 和 `apply_patch` 展示差异预览，对工作区外的 `read_file` 和 `ls` 调用展示内容预览（上限 2 MiB；二进制或超大目标会回退为纯文本提示）。
+
+文件写入获批并执行后，宿主会记录编辑前后的快照，以便[回溯](./sessions.mdx#rewind)干净地撤销 Agent 的文件改动，并在你事后修改过文件时跳过该文件，避免覆盖你的工作。
+
 ## 记住审批决定
 
 审批提示提供三个选项：

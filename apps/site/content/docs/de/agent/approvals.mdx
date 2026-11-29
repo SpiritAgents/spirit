@@ -69,6 +69,12 @@ Wenn keine Regel passt, greift ein eingebauter Standort-Fallback: Arbeitsbereich
 
 Ungültige Einträge (leere Muster, unbekannte Aktionen, Nicht-Objekt-Blöcke) werden mit Lint-Warnungen verworfen.
 
+## Dateivorschauen und Zurückspulen
+
+Wenn ein Datei-Tool auf Genehmigung wartet, fügt {{product.name|mdx}} zum Zeitpunkt der Autorisierung eine strukturierte Vorschau hinzu – eine Diff-Vorschau für `create_file`, `create_plan`, `edit_file`, `delete_file` und `apply_patch` oder eine Inhaltsvorschau für `read_file`- und `ls`-Aufrufe außerhalb des Arbeitsbereichs (bis zu 2 MiB; binäre und zu große Ziele fallen auf die einfache Eingabeaufforderung zurück).
+
+Sobald ein Dateischreibvorgang genehmigt und ausgeführt wurde, speichert der Host Snapshots vor und nach der Bearbeitung, sodass [Zurückspulen](./sessions.mdx#rewind) die Dateiänderungen des Agenten sauber rückgängig machen kann und jede Datei überspringt, die Sie anschließend geändert haben, anstatt Ihre Arbeit zu überschreiben.
+
 ## Genehmigungen merken
 
 Die Genehmigungsaufforderung bietet drei Optionen:

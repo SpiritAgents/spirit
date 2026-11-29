@@ -1,7 +1,6 @@
 ---
 title: Desktop
-description: Settings map, Files / Git / Browser, extensions, automations, and
-  local Web Host pairing.
+description: 設定對應、工作區面板、分割窗格、連結預覽、擴充功能、自動化與遠端控制。
 ---
 
 Desktop 是圖形化主機。它與 [CLI](./cli.mdx) 共享本地 daemon。請從 [Install Desktop](./install/desktop.mdx) 安裝。
@@ -10,50 +9,52 @@ Desktop 是圖形化主機。它與 [CLI](./cli.mdx) 共享本地 daemon。請�
 
 ### 基本
 
-| 索引標籤 | 包含內容                               |
-| -------- | -------------------------------------- |
-| 一般     | 通知、系統匣 / 選單列圖示              |
-| 外觀     | 主題、字型、UI 語言、mica / 模糊、指標 |
+| 索引標籤 | 包含內容                                                                        |
+| -------- | ------------------------------------------------------------------------------- |
+| 一般     | UI 語言、系統通知、系統匣 / 選單列圖示                                          |
+| 外觀     | 主題、半透明（macOS / Windows）、指標游標、減弱動態效果、字型（macOS 字型平滑） |
 
 ### 功能
 
-| 索引標籤 | 包含內容                                    |
-| -------- | ------------------------------------------- |
-| 模型     | 供應商連線、模型清單、金鑰                  |
-| 智慧體   | LSP、commit / PR 歸因                       |
-| Tab      | 編輯器 Tab 補全                             |
-| 技能     | 探索並產出 [技能](./customize/skills.mdx) |
-| 規則     | [Rules](./customize/rules.mdx) 插槽         |
-| MCP      | [MCP](./customize/mcp.mdx) 伺服器           |
-| 掛鉤     | [掛鉤](./customize/hooks.mdx)              |
-| 夢境     | [夢境](./customize/dreams.mdx)（Beta）      |
+| 索引標籤 | 包含內容                                                                       |
+| -------- | ------------------------------------------------------------------------------ |
+| 模型     | 供應商連線（API 金鑰與 ChatGPT OAuth）、模型目錄、使用中／次要／影像／影片槽位 |
+| 智慧體   | 供應商工具、聯網抓取、LSP 語言伺服器、commit / PR 歸因                         |
+| Tab      | 編輯器 Tab 補全                                                                |
+| 技能     | 探索並產出[技能](./customize/skills.mdx)                                       |
+| 規則     | [Rules](./customize/rules.mdx) 插槽                                            |
+| MCP      | [MCP](./customize/mcp.mdx) 伺服器                                              |
+| 掛鉤     | [掛鉤](./customize/hooks.mdx)                                                  |
+| 夢境     | [夢境](./customize/dreams.mdx)（Beta）                                         |
 
 ### 連線
 
-| 索引標籤 | 包含內容                                            |
-| -------- | --------------------------------------------------- |
-| 網路     | LLM HTTP 版本、**Web 遠端控制**                     |
-| 整合     | [GitHub Device Login](./customize/integrations.mdx) |
-| 擴充功能 | 已安裝的擴充功能、ZIP 匯入                          |
+| 索引標籤 | 包含內容                                                                                       |
+| -------- | ---------------------------------------------------------------------------------------------- |
+| 遠端控制 | 啟用 HTTP 主機、監聽位址 / 連接埠、配對與撤銷裝置（[遠端控制](./customize/remote-control.mdx)） |
 
-僅在 Vite 開發建置中會出現「開發人員」索引標籤。
+**擴充功能**是頂層側邊欄頁面，而非設定索引標籤。宣告了設定的已安裝擴充功能會出現在設定側邊欄底部的**擴充功能設定**下。
+
+僅在 Vite 開發建置中會出現**開發人員**索引標籤。
 
 ## 工作區面板
 
-| 標籤頁 | 角色                                         |
-| ------ | -------------------------------------------- |
-| 檔案   | 樹狀圖、Monaco、Markdown 預覽、`plans/`      |
-| Git    | 變更、歷史記錄、提交／推送／合併標籤         |
-| 瀏覽器 | 內嵌瀏覽器 + 元素選取器（**僅限 Electron**） |
-| Shell  | 內嵌 PTY（**僅限 Electron**）                |
+| 標籤頁 | 角色                                           |
+| ------ | ---------------------------------------------- |
+| 檔案   | 樹狀圖、Monaco 編輯器、Markdown 預覽、`plans/` |
+| Git    | 變更、歷史記錄、提交／推送／合併標籤           |
+| 終端機 | 內嵌 PTY（Desktop 與遠端控制網頁用戶端）       |
+| 瀏覽器 | 內嵌瀏覽器 + 元素選取器（**僅限 Electron**）   |
 
-### Shell
+需要時會在內建分頁旁開啟動態工作區分頁：**MCP App** 分頁（當 MCP 工具開啟互動式 UI 時）以及**擴充功能貢獻的分頁**（例如內建 GitHub 擴充功能的**拉取請求**分頁）。
 
-Desktop（僅限 Electron）有一個 **Shell** 標籤頁，內嵌 PTY。該面板是給你用的。Agent 仍會透過 [`shell`](./agent/tools.mdx) 並經過核准；它不會在你的 PTY 中輸入。
+### 終端機
+
+Desktop 與遠端控制網頁用戶端提供**終端機**標籤頁，內嵌 PTY。該面板是給你用的。Agent 仍會透過 [`shell`](./agent/tools.mdx) 並經過核准；它不會在你的 PTY 中輸入。
 
 CLI 沒有內嵌 PTY 面板。指令仍會透過共享 daemon 上的相同 `shell` 工具執行。
 
-如果你需要特定二進位檔，可以用 `SPIRIT_TERMINAL_SHELL` 覆寫 Desktop PTY shell。
+如果你需要特定二進位檔，可以用 `SPIRIT_TERMINAL_SHELL` 覆寫 PTY shell。
 
 ### Git
 
@@ -78,26 +79,30 @@ CLI 沒有內嵌 PTY 面板。指令仍會透過共享 daemon 上的相同 `shel
 
 ### Tab
 
-Tab 是 Monaco 的內嵌完成功能。按一次 Tab 接受幽靈文字。開啟**設定 → Tab**，啟用程式碼完成（`codeCompletionEnabled`），並在**設定 → 模型**中指派次要語言模型。該位置也服務其他次要背景任務。
+Tab 是 Monaco 的內嵌完成功能。按一次 Tab 接受幽靈文字。開啟**設定 → Tab**，啟用**編輯器 Tab 補全**（`codeCompletionEnabled`），並在**設定 → 模型**中指派次要語言模型。該位置也服務其他次要背景任務。
 
 如果完成度為空，請檢查是否已連接次要語言模型，且該設定已開啟。這不是智慧體對話。
 
+## 分割窗格與側邊對話
+
+從對話窗格選單使用**向右分割**（`⌘\` / `Ctrl+\`）或**向下分割**（`⌘⇧\` / `Ctrl+Shift+\`），或從側邊欄將執行緒拖曳至分割放置區域，即可並排開啟多個對話窗格。
+
+從窗格選單選擇**側邊對話**——或透過**加入側邊對話**引用訊息——即可開啟暫時性的並行跟進執行緒，而不中斷主對話。
+
+## 豐富的連結預覽
+
+智慧體回覆中的連結會顯示網站圖示（favicon）與 Open Graph 懸停卡片（標題、描述、預覽圖與主機名稱）。預覽圖與網站圖示以 `no-referrer` 載入，且預設會限制私有網路的資產網址。
+
 ## 擴充功能與自動化
 
-側邊欄的擴充功能頁面會列出已安裝的擴充功能，並可匯入 ZIP 封存檔。自動化有各自的檢視 — [僅限 Desktop](./customize/automations.mdx)。
+側邊欄的**擴充功能**頁面會列出內建、個人與已新增的遠端市集，並支援匯入 ZIP 封存檔——請參閱[擴充功能](./customize/extensions.mdx)。**自動化**有各自的側邊欄檢視——[僅限 Desktop](./customize/automations.mdx)。
 
-## Web Host 配對
+## 遠端控制
 
-Desktop 可在本機提供 Web 用戶端服務。
+Desktop 可透過 HTTP 提供 Workbench UI，讓另一部裝置上的瀏覽器連線至相同的本機共享 daemon（並非第二個智慧體）。
 
-- 預設監聽：`127.0.0.1:7788`
-- 設定 → **網路** → Web 遠端控制
-- 首次造訪時會要求輸入該設定頁面提供的 **6 位數配對碼**
-- 連續五次失敗會鎖定配對，直到您重新啟動 Web Host
-- Token 儲存在瀏覽器中，名稱為 `spirit-web-host-token`
+- 在**設定 → 遠端控制**中啟用（預設為 `127.0.0.1:7788`）
+- 按一下**配對**以產生一次性 QR Code 與配對連結，然後在主機上明確核准連入的裝置
+- 已配對的網頁用戶端支援執行緒、核准、**檔案**、**終端機**、**Git** 與 **MCP Apps**；**瀏覽器**仍僅限 Electron
 
-智慧體仍在共享的 daemon 中執行。Web 用戶端接收的是已驗證的快照；它不是第二個智慧體。
-
-**綁定 `0.0.0.0` 以進行遠端 LAN 存取並非開放的產品路徑。** daemon 和 Web Host 預設保持在 loopback。Networks 中的 LAN IPv4 監聽位址是供您控制的機器使用，而非公開伺服器。
-
-開發覆寫：`SPIRIT_DESKTOP_WEB_HOST=1`、`SPIRIT_WEB_HOST`、`SPIRIT_WEB_PORT`。
+請參閱[遠端控制](./customize/remote-control.mdx)以了解配對細節、裝置撤銷、網路範圍與 `spirit remote` CLI 指令。

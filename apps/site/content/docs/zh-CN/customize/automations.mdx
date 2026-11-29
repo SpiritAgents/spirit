@@ -1,19 +1,33 @@
 ---
 title: 自动化
-description: 定时触发，以及连接集成后的 GitHub 事件。
+description: 定时任务（每小时、每天、每周）以及由扩展提供的事件触发器（如 GitHub 活动）。
 ---
 
 <Callout type="info">仅 Desktop。</Callout>
 
-自动化会运行一项 Agent 任务，无需你停留在输入框前。
+自动化会在工作区中自动运行 Agent 任务，无需你停留在输入框前。
 
 ## 触发器
 
-- **时间** — 每小时、每天或每周
-- **GitHub** — 你指定的仓库（`owner` + `repo`）上的 `pull_request_created` 或 `issue_created`
+自动化支持两类触发器：
 
-GitHub 触发器需要先连接[集成](./integrations.mdx)。如果尚未连接 GitHub，触发菜单不会提供这些事件。
+- **定时计划**（`time`）— 按本地时间设置 `hourly`（每小时）、`daily`（指定小时和分钟）或 `weekly`（指定星期、小时和分钟）。不支持任意 cron 表达式。系统休眠或时钟跳变后错过的到期时间槽会自动补跑。
+- **扩展提供的事件触发器**（`extension:<source>/<extension>/<trigger>`）— 由声明了 `automationTriggers` 的已启用扩展提供。例如，内置 **GitHub** 扩展（`extension:built-in/github/activity`）为指定的 `owner`/`repo` 提供 `pull_request_created` 和 `issue_created` 触发器。
 
-数据位于 `{spiritDataDir}/automations/`。打开 Desktop 的自动化视图可查看历史和设置。
+要使用扩展触发器，需先安装并授权对应扩展（GitHub 参见[集成](./integrations.mdx)与[扩展](./extensions.mdx)）。若该扩展被禁用、卸载或未授权，触发器菜单不会提供其事件，轮询时会在已有自动化上记录触发器错误，而不会直接将其禁用。
 
-CLI 无法创建或运行此界面。请使用 [Desktop](../desktop.mdx)。
+## 配置与存储
+
+每条自动化单独保存在 `{spiritDataDir}/automations/{id}.json` 的带版本（`version: 1`）JSON 文件中，同时存储自动化定义与运行历史。
+
+持久化的定义字段包括：
+
+- **任务与范围** — `title`、`overview`（运行指令）和 `workspaceRoot`
+- **模型与审批** — `modelRef`、可选 `reasoningEffort` 或 `effort`，以及 `approvalLevel`（`default`、`auto-approval` 或 `bypass-approval`）
+- **触发器与状态** — `trigger`（定时计划或扩展触发器的 `kind`、`config`、`label` 及提供方检查点 `state`）、`enabled`、`lastFiredAtUnixMs` 和 `triggerError`（最近一次提供方轮询错误）
+
+`runs` 中的每条记录包含 `id`、`sessionPath`、`status`（`running`、`blocked`、`completed` 或 `failed`）、时间戳、可选 `triggerEventId`（用于对提供方事件去重）以及 `error`（如有）。应用退出时仍标记为 `running` 的运行会在下次启动时标记为 `failed`。
+
+## Desktop 与 CLI 范围
+
+[Desktop](../desktop.mdx) 上的 **自动化** 视图提供创建、编辑、启用和查看运行历史的管理界面。Desktop Workbench 宿主运行后台调度器——以 1 分钟为间隔检查定时计划并轮询扩展触发器提供方——并启动自动化会话。CLI 不提供自动化界面，也不运行后台调度器。

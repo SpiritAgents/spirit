@@ -1,7 +1,7 @@
 ---
 title: Desktop
-description: Mapa de configurações, Arquivos / Git / Navegador, extensões,
-  automações e pareamento com Web Host local.
+description: Mapa de configurações, painéis do workspace, painéis divididos,
+  pré-visualizações de links, extensões, automações e Controle Remoto.
 ---
 
 O Desktop é o host gráfico. Ele compartilha o daemon local com o [CLI](./cli.mdx). Instale-o em [Instalar Desktop](./install/desktop.mdx).
@@ -10,50 +10,52 @@ O Desktop é o host gráfico. Ele compartilha o daemon local com o [CLI](./cli.m
 
 ### Básico
 
-| Aba       | O que contém                                                |
-| --------- | ----------------------------------------------------------- |
-| Geral     | Notificações, ícone na bandeja / barra de menus             |
-| Aparência | Tema, fonte, idioma da interface, mica / desfoque, ponteiro |
+| Aba       | O que contém                                                                                             |
+| --------- | -------------------------------------------------------------------------------------------------------- |
+| Geral     | Idioma da interface, notificações do sistema, ícone na bandeja / barra de menus                          |
+| Aparência | Tema, translucidez (macOS / Windows), cursores de ponteiro, Reduzir movimento, fonte (Suavização de Fonte no macOS) |
 
 ### Recursos
 
-| Aba     | O que contém                                     |
-| ------- | ------------------------------------------------ |
-| Modelos | Conexão do provedor, lista de modelos, chaves    |
-| Agentes | LSP, atribuição de commit / PR                   |
-| Aba     | Conclusão de aba do Editor                       |
-| Skills  | Descubra e gere [Skills](./customize/skills.mdx) |
-| Regras  | Espaços de [Regras](./customize/rules.mdx)       |
-| MCPs    | Servidores [MCP](./customize/mcp.mdx)            |
-| Hooks   | [Hooks](./customize/hooks.mdx)                   |
-| Dreams  | [Dreams](./customize/dreams.mdx) (Beta)          |
+| Aba     | O que contém                                                                                                      |
+| ------- | ----------------------------------------------------------------------------------------------------------------- |
+| Modelos | Conexão do provedor (chaves de API e ChatGPT OAuth), catálogo de modelos, slots ativo / secundário / imagem / vídeo |
+| Agentes | Ferramentas do provedor, Web Fetch, servidores de linguagem LSP, atribuição de commit / PR                        |
+| Tab     | Preenchimento com Tab no Editor                                                                                   |
+| Skills  | Descubra e gere [Skills](./customize/skills.mdx)                                                                  |
+| Regras  | Espaços de [Regras](./customize/rules.mdx)                                                                        |
+| MCPs    | Servidores [MCP](./customize/mcp.mdx)                                                                             |
+| Hooks   | [Hooks](./customize/hooks.mdx)                                                                                    |
+| Dreams  | [Dreams](./customize/dreams.mdx) (Beta)                                                                           |
 
 ### Conectar
 
-| Aba         | O que contém                                                |
-| ----------- | ----------------------------------------------------------- |
-| Redes       | Versão HTTP do LLM, **Controle Remoto Web**                 |
-| Integrações | [Login do dispositivo GitHub](./customize/integrations.mdx) |
-| Extensões   | Extensões instaladas, importação de ZIP                     |
+| Aba             | O que contém                                                                                                             |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Controle remoto | Ativar host HTTP, endereço / porta de escuta, parear e revogar dispositivos ([Controle Remoto](./customize/remote-control.mdx)) |
 
-Uma aba Desenvolvedor aparece apenas em builds de desenvolvimento Vite.
+**Extensões** é uma página de nível superior da barra lateral, e não uma aba de Configurações. Extensões instaladas que declaram configurações aparecem em **Configurações de Extensão** na parte inferior da barra lateral de Configurações.
+
+Uma aba **Desenvolvedor** aparece apenas em builds de desenvolvimento Vite.
 
 ## Painéis do workspace
 
 | Aba       | Função                                                              |
 | --------- | ------------------------------------------------------------------- |
-| Arquivos  | Árvore, Monaco, visualização de Markdown, `plans/`                  |
+| Arquivos  | Árvore, editor Monaco, visualização de Markdown, `plans/`           |
 | Git       | Alterações, histórico, chips de commit / push / merge               |
+| Terminal  | PTY incorporado (Desktop e clientes web do Controle Remoto)         |
 | Navegador | Navegador incorporado + seletor de elementos (**somente Electron**) |
-| Terminal  | PTY incorporado (**somente Electron**)                              |
+
+Abas dinâmicas do workspace abrem ao lado das abas integradas quando necessário: abas de **MCP App** (quando uma ferramenta MCP abre uma interface interativa) e **abas contribuídas por extensões** (por exemplo, a aba **Pull Requests** da extensão integrada do GitHub).
 
 ### Terminal
 
-O Desktop (somente Electron) tem uma aba **Terminal** com um PTY incorporado. Esse painel é para você. O agente ainda passa pelo [`shell`](./agent/tools.mdx) e aprovação; ele não digita no seu PTY.
+O Desktop e os clientes web do Controle Remoto oferecem uma aba **Terminal** com um PTY incorporado. Esse painel é para você. O agente ainda passa pelo [`shell`](./agent/tools.mdx) e aprovação; ele não digita no seu PTY.
 
 O CLI não tem painel PTY incorporado. Os comandos ainda são executados pela mesma ferramenta `shell` no daemon compartilhado.
 
-Substitua o shell do PTY do Desktop com `SPIRIT_TERMINAL_SHELL` se você precisar de um binário específico.
+Substitua o shell do PTY com `SPIRIT_TERMINAL_SHELL` se você precisar de um binário específico.
 
 ### Git
 
@@ -76,28 +78,32 @@ Ative os servidores de linguagem em **Configurações → Agentes**. O {{product
 
 O {{product.name|mdx}} não instala servidores de linguagem. Instale você mesmo os que estiverem faltando e depois volte para Configurações → Agentes.
 
-### Aba
+### Tab
 
-A aba é a conclusão inline do Monaco. Aceite o texto fantasma com a tecla Tab. Abra **Configurações → Aba**, ative a conclusão de código (`codeCompletionEnabled`) e atribua um modelo de linguagem secundário em **Configurações → Modelos**. Esse slot também atende a outras tarefas secundárias em segundo plano.
+O Tab é o preenchimento inline do Monaco. Aceite o texto fantasma com a tecla Tab. Abra **Configurações → Tab**, ative **Preenchimento com Tab no Editor** (`codeCompletionEnabled`) e atribua um modelo de linguagem secundário em **Configurações → Modelos**. Esse slot também atende a outras tarefas secundárias em segundo plano.
 
 Se o preenchimento estiver vazio, verifique se um modelo de linguagem secundário está conectado e se a configuração está ativada. Esta não é a conversa do agente.
 
+## Painéis divididos e Chat Lateral
+
+Abra vários painéis de conversa lado a lado usando **Dividir à Direita** (`⌘\` / `Ctrl+\`) ou **Dividir Abaixo** (`⌘⇧\` / `Ctrl+Shift+\`) no menu do painel de conversa, ou arraste um thread da barra lateral para uma zona de divisão.
+
+Escolha **Chat Lateral** no menu do painel — ou cite uma mensagem com **Adicionar ao Chat Lateral** — para abrir um thread paralelo temporário de acompanhamento sem interromper a conversa principal.
+
+## Pré-visualizações ricas de links
+
+Links nas respostas do agente exibem favicons de sites e cartões Open Graph ao passar o cursor (título, descrição, imagem de pré-visualização e nome do host). Imagens de pré-visualização e favicons carregam com `no-referrer`, e URLs de recursos em redes privadas são restritas por padrão.
+
 ## Extensões e automações
 
-A página Extensões da barra lateral lista as extensões instaladas e importa arquivos ZIP. As automações têm sua própria visualização — [somente Desktop](./customize/automations.mdx).
+A página **Extensões** da barra lateral lista marketplaces integrados, pessoais e remotos adicionados e importa arquivos ZIP — consulte [Extensões](./customize/extensions.mdx). **Automações** tem sua própria visualização na barra lateral — [somente Desktop](./customize/automations.mdx).
 
-## Emparelhamento do Web Host
+## Controle Remoto
 
-O Desktop pode servir um cliente web na máquina local.
+O Desktop pode servir a interface do Workbench por HTTP para que um navegador em outro dispositivo se conecte ao mesmo daemon local compartilhado (não é um segundo agente).
 
-- Listen padrão: `127.0.0.1:7788`
-- Configurações → **Redes** → Controle Remoto Web
-- Na primeira visita, é solicitado um **código de emparelhamento de 6 dígitos** na página de configurações
-- Cinco tentativas com falha bloqueiam o emparelhamento até você reiniciar o Web Host
-- O token é armazenado no navegador como `spirit-web-host-token`
+- Ative em **Configurações → Controle remoto** (padrão `127.0.0.1:7788`)
+- Clique em **Parear** para gerar um QR code e um link de pareamento de uso único e, em seguida, aprove explicitamente o dispositivo recebido no host
+- Clientes web pareados oferecem suporte a threads, aprovações, **Arquivos**, **Terminal**, **Git** e **MCP Apps**; **Navegador** permanece somente no Electron
 
-O agente ainda é executado dentro do daemon compartilhado. O cliente web recebe um snapshot autenticado; não é um segundo agente.
-
-**O bind `0.0.0.0` para acesso remoto via LAN não é um caminho de produto aberto.** O daemon e o Web Host permanecem em loopback por padrão. Um endereço de escuta IPv4 de LAN em Redes é para uma máquina que você controla, não um servidor público.
-
-Sobrescrever em desenvolvimento: `SPIRIT_DESKTOP_WEB_HOST=1`, `SPIRIT_WEB_HOST`, `SPIRIT_WEB_PORT`.
+Consulte [Controle Remoto](./customize/remote-control.mdx) para detalhes sobre pareamento, revogação de dispositivos, escopo de rede e comandos `spirit remote` da CLI.

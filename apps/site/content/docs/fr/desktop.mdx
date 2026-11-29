@@ -1,7 +1,7 @@
 ---
 title: Desktop
-description: Carte des paramètres, Fichiers / Git / Navigateur, extensions,
-  automations et jumelage avec l'hôte Web local.
+description: Carte des paramètres, panneaux d'espace de travail, volets divisés,
+  aperçus de liens, extensions, automatisations et Contrôle à distance.
 ---
 
 Desktop est l'hôte graphique. Il partage le démon local avec le [CLI](./cli.mdx). Installez-le depuis [Installer Desktop](./install/desktop.mdx).
@@ -10,50 +10,52 @@ Desktop est l'hôte graphique. Il partage le démon local avec le [CLI](./cli.md
 
 ### Bases
 
-| Onglet    | Contenu                                                    |
-| --------- | ---------------------------------------------------------- |
-| Général   | Notifications, icône de la barre d'état / du menu          |
-| Apparence | Thème, police, langue de l'interface, mica / flou, curseur |
+| Onglet    | Contenu                                                                                                       |
+| --------- | ------------------------------------------------------------------------------------------------------------- |
+| Général   | Langue de l'interface, notifications système, icône de la barre d'état / du menu                              |
+| Apparence | Thème, translucidité (macOS / Windows), curseurs de pointeur, Réduire les animations, police (Lissage des polices macOS) |
 
 ### Capacités
 
-| Onglet  | Contenu                                                   |
-| ------- | --------------------------------------------------------- |
-| Modèles | Connexion du fournisseur, liste des modèles, clés         |
-| Agents  | LSP, attribution des commits / PR                         |
-| Onglet  | Complétion de l'éditeur Tab                               |
-| Skills  | Découvrir et générer des [Skills](./customize/skills.mdx) |
-| Règles  | Emplacements des [Règles](./customize/rules.mdx)          |
-| MCPs    | Serveurs [MCP](./customize/mcp.mdx)                       |
-| Hooks   | [Hooks](./customize/hooks.mdx)                            |
-| Dreams  | [Dreams](./customize/dreams.mdx) (Bêta)                   |
+| Onglet  | Contenu                                                                                                              |
+| ------- | -------------------------------------------------------------------------------------------------------------------- |
+| Modèles | Connexion des fournisseurs (clés API et ChatGPT OAuth), catalogue de modèles, emplacements actif / secondaire / image / vidéo |
+| Agents  | Outils du fournisseur, Web Fetch, serveurs de langage LSP, attribution des commits / PR                              |
+| Onglet  | Complétion de l'éditeur Tab                                                                                          |
+| Skills  | Découvrir et générer des [Skills](./customize/skills.mdx)                                                            |
+| Règles  | Emplacements des [Règles](./customize/rules.mdx)                                                                     |
+| MCPs    | Serveurs [MCP](./customize/mcp.mdx)                                                                                  |
+| Hooks   | [Hooks](./customize/hooks.mdx)                                                                                       |
+| Dreams  | [Dreams](./customize/dreams.mdx) (Bêta)                                                                              |
 
 ### Connecter
 
-| Onglet       | Contenu                                                 |
-| ------------ | ------------------------------------------------------- |
-| Réseaux      | Version HTTP LLM, **Contrôle à distance Web**           |
-| Intégrations | [Connexion GitHub Device](./customize/integrations.mdx) |
-| Extensions   | Extensions installées, import ZIP                       |
+| Onglet              | Contenu                                                                                                                         |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Contrôle à distance | Activer l'hôte HTTP, adresse / port d'écoute, appairer et révoquer des appareils ([Contrôle à distance](./customize/remote-control.mdx)) |
 
-Un onglet Développeur n'apparaît que dans les builds de développement Vite.
+**Extensions** est une page de premier niveau de la barre latérale plutôt qu'un onglet des Paramètres. Les extensions installées qui déclarent des réglages apparaissent sous **Paramètres d'extension** en bas de la barre latérale des Paramètres.
+
+Un onglet **Développeur** n'apparaît que dans les builds de développement Vite.
 
 ## Panneaux de l'espace de travail
 
 | Onglet     | Rôle                                                                |
 | ---------- | ------------------------------------------------------------------- |
-| Fichiers   | Arborescence, Monaco, aperçu Markdown, `plans/`                     |
+| Fichiers   | Arborescence, éditeur Monaco, aperçu Markdown, `plans/`             |
 | Git        | Modifications, historique, puces commit / push / merge              |
+| Terminal   | PTY intégré (clients Desktop et Web Contrôle à distance)            |
 | Navigateur | Navigateur intégré + sélecteur d'éléments (**Electron uniquement**) |
-| Shell      | PTY intégré (**Electron uniquement**)                               |
 
-### Shell
+Des onglets d'espace de travail dynamiques s'ouvrent aux côtés des onglets intégrés lorsque nécessaire : des onglets **MCP App** (lorsqu'un outil MCP ouvre une interface interactive) et des **onglets fournis par des extensions** (par exemple l'onglet **Demandes de tirage** de l'extension GitHub intégrée).
 
-Desktop (Electron uniquement) dispose d'un onglet **Shell** avec un PTY intégré. Ce panneau est pour vous. L'agent passe toujours par [`shell`](./agent/tools.mdx) et l'approbation ; il ne tape pas dans votre PTY.
+### Terminal
+
+Desktop et les clients Web Contrôle à distance fournissent un onglet **Terminal** avec un PTY intégré. Ce panneau est pour vous. L'agent passe toujours par [`shell`](./agent/tools.mdx) et l'approbation ; il ne tape pas dans votre PTY.
 
 CLI n'a pas de panneau PTY intégré. Les commandes passent toujours par le même outil `shell` sur le démon partagé.
 
-Remplacez le shell PTY de Desktop avec `SPIRIT_TERMINAL_SHELL` si vous avez besoin d'un binaire spécifique.
+Remplacez le shell PTY avec `SPIRIT_TERMINAL_SHELL` si vous avez besoin d'un binaire spécifique.
 
 ### Git
 
@@ -78,26 +80,30 @@ Activez les serveurs de langage dans **Paramètres → Agents**. {{product.name|
 
 ### Onglet
 
-Tab est la complétion en ligne de Monaco. Acceptez le texte fantôme avec une seule touche Tab. Ouvrez **Paramètres → Tab**, activez la complétion de code (`codeCompletionEnabled`) et attribuez un modèle de langue secondaire dans **Paramètres → Modèles**. Cet emplacement sert également à d'autres tâches de fond secondaires.
+Tab est la complétion en ligne de Monaco. Acceptez le texte fantôme avec une seule touche Tab. Ouvrez **Paramètres → Tab**, activez **Complétion de l'éditeur Tab** (`codeCompletionEnabled`) et attribuez un modèle de langue secondaire dans **Paramètres → Modèles**. Cet emplacement sert également à d'autres tâches de fond secondaires.
 
 Si la complétion est vide, vérifiez qu'un modèle de langue secondaire est connecté et que le paramètre est activé. Ce n'est pas la conversation de l'agent.
 
+## Volets divisés et Discussion parallèle
+
+Ouvrez plusieurs volets de conversation côte à côte avec **Diviser à droite** (`⌘\` / `Ctrl+\`) ou **Diviser en bas** (`⌘⇧\` / `Ctrl+Shift+\`) depuis le menu du volet de conversation, ou faites glisser un fil depuis la barre latérale vers une zone de dépôt divisée.
+
+Choisissez **Discussion parallèle** (**Side Chat**) dans le menu du volet — ou citez un message avec **Ajouter à la discussion parallèle** — pour ouvrir un fil de suivi parallèle temporaire sans interrompre la conversation principale.
+
+## Aperçus de liens enrichis
+
+Les liens dans les réponses de l'agent affichent les favicons des sites et des cartes au survol Open Graph (titre, description, image d'aperçu et nom d'hôte). Les images d'aperçu et les favicons se chargent avec `no-referrer`, et les URL de ressources sur réseau privé sont restreintes par défaut.
+
 ## Extensions et automatisations
 
-La page Extensions de la barre latérale liste les extensions installées et importe des archives ZIP. Les automatisations ont leur propre vue — [Desktop uniquement](./customize/automations.mdx).
+La page **Extensions** de la barre latérale liste les marchés intégrés, personnels et distants ajoutés, et importe des archives ZIP — voir [Extensions](./customize/extensions.mdx). **Automatisations** dispose de sa propre vue dans la barre latérale — [Desktop uniquement](./customize/automations.mdx).
 
-## Appairage Web Host
+## Contrôle à distance
 
-Desktop peut servir un client web sur la machine locale.
+Desktop peut servir l'interface Workbench en HTTP afin qu'un navigateur sur un autre appareil puisse se connecter au même démon local partagé (et non à un second agent).
 
-- Écoute par défaut : `127.0.0.1:7788`
-- Paramètres → **Réseaux** → Contrôle à distance Web
-- La première visite demande un **code d'appairage à 6 chiffres** à partir de cette page de paramètres
-- Cinq tentatives échouées verrouillent l'appairage jusqu'à ce que vous redémarriez Web Host
-- Le jeton est stocké dans le navigateur comme `spirit-web-host-token`
+- Activez-le dans **Paramètres → Contrôle à distance** (`127.0.0.1:7788` par défaut)
+- Cliquez sur **Appairer** pour générer un QR code et un lien d'appairage à usage unique, puis approuvez explicitement l'appareil entrant sur l'hôte
+- Les clients Web appairés prennent en charge les fils de discussion, les approbations, **Fichiers**, **Terminal**, **Git** et les **MCP Apps** ; **Navigateur** reste réservé à Electron
 
-L'agent s'exécute toujours dans le démon partagé. Le client web reçoit un instantané authentifié ; ce n'est pas un second agent.
-
-**Lier `0.0.0.0` pour un accès LAN distant n'est pas un chemin de produit ouvert.** Le démon et Web Host restent sur loopback par défaut. Une adresse IPv4 LAN dans Networks est pour une machine que vous contrôlez, pas un serveur public.
-
-Remplacements de développement : `SPIRIT_DESKTOP_WEB_HOST=1`, `SPIRIT_WEB_HOST`, `SPIRIT_WEB_PORT`.
+Voir [Contrôle à distance](./customize/remote-control.mdx) pour les détails d'appairage, la révocation d'appareils, la portée réseau et les commandes CLI `spirit remote`.

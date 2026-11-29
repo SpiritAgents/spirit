@@ -1,27 +1,65 @@
 ---
 title: Security
-description: Keyring, approvals, and the loopback daemon. No telemetry.
+description: Keyring, approvals, workspace trust, Remote Control, sandboxed MCP
+  Apps, and privacy. No telemetry.
 ---
 
-## Keyring
+## Keyring and credentials
 
-API keys, Bedrock / Vertex secrets, extension secrets, and the GitHub integration token are stored in the operating system keyring. The service name is `{{product.name}}`.
+The operating system keyring is the default secret store for provider API keys, Bedrock / Vertex credentials, **ChatGPT OAuth** bundles, and extension secrets (including OAuth tokens for built-in connectors such as GitHub, Exa, Linear, Notion, and Vercel). The service name is `{{product.name}}`.
 
-Provider keys written by the connect wizard use the account scheme `provider::{id}` — one per provider entry in `config.json` — or `provider::{id}::{slot}` for composite credential slots such as Bedrock IAM or a Vertex service account. Large secrets may be sharded in the keyring.
+- Provider keys written by the connect wizard use `provider::{id}` — one per provider entry in `config.json`.
+- Composite credential slots (such as Bedrock IAM or a Vertex service account) use `provider::{id}::{slot}`.
+- **ChatGPT OAuth** stores its refreshable OAuth bundle under `provider::{id}::oauth`.
+- Extension secrets use `extension::{extensionId}::secret::{slot}`.
 
-`config.json` holds provider entries and model refs, not the secrets themselves — unless you opt into a declared escape hatch: a plaintext `apiKey` (not recommended), an `apiKeyEnv` environment-variable reference, or an `apiKeyKeyring` / per-slot `keyring` reference to an entry in an external keyring. See [Config](./config.mdx).
+Large secrets may be sharded in the keyring.
 
-## Approvals
+`config.json` holds provider entries and model refs, not secrets by default — though explicit credential channels are supported when intentionally configured: an environment-variable reference (`apiKeyEnv` / `env`), an external keyring reference (`apiKeyKeyring` / `keyring`), or a plaintext escape hatch (`apiKey` / `value`, not recommended). See [Config](./config.mdx).
 
-See [Approvals](./agent/approvals.mdx). Default is the safe starting point. Bypass still stops for `ask_questions` and hook `ask`.
+Secrets are never written into snapshots, broadcasts, logs, or domain-error payloads.
 
-## Local daemon
+## Approvals and `deny` precedence
+
+See [Approvals](./agent/approvals.mdx). **Default Approval** is the safe starting point.
+
+`deny` rules in `permission` are absolute and always block — even in **Bypass Approval** mode, regardless of rule order, session memory, or a hook returning `allow`. Bypass Approval also still stops for `ask_questions`, extension flows requiring user answers, and `preToolUse` hooks that return `ask`.
+
+## Workspace capability trust
+
+Workspace-defined [Hooks](./customize/hooks.mdx) (`{{product.workspaceDataFolderName}}/hooks.json` and referenced hook scripts) and workspace [Tasks](./customize/tasks.mdx) (`{{product.workspaceDataFolderName}}/tasks.json` and `.vscode/tasks.json`) do not run automatically when you open a repository.
+
+Before execution, {{product.name|mdx}} computes a SHA-256 content hash over the workspace configuration (and hook script contents for hooks) and prompts you to trust it for the current session or permanently. Permanent grants are stored per workspace root and content hash in `{spiritDataDir}/workspace-capability-trust.json`. Any edit to the workspace file or referenced hook script changes the hash and prompts again.
+
+## Local daemon and Remote Control
 
 Desktop and the CLI share a daemon that binds **`127.0.0.1`** on a random port. Clients send `Authorization: Bearer` using `{spiritDataDir}/server.token` (mode `0600`).
 
 `0.0.0.0` remote access is **not** an open product path. Do not treat a LAN bind as a hosted cloud agent.
 
-Web Host pairing is a separate 6-digit code on Desktop. Five failures lock the code until you restart Web Host. See [Desktop](./desktop.mdx).
+[Remote Control](./customize/remote-control.mdx) binds **`127.0.0.1:7788`** by default. Pairing uses a one-time enrollment URL or QR code carrying a random bearer token, followed by explicit **Approve** / **Reject** confirmation on the host before access is granted. Approved device tokens are stored only as SHA-256 hashes in `config.json` (`webHost.devices`), can be revoked per device (immediately closing active connections), and are stored on the remote browser in `localStorage` under `spirit-web-host-token` (with the query token stripped from the URL on load).
+
+## MCP Apps isolation
+
+Interactive MCP App HTML views (`ui://` / `text/html;profile=mcp-app`) run inside a dedicated cross-origin double-iframe sandbox host (`spirit-mcp-sandbox://sandbox/index.html` on Desktop, or a dedicated loopback sandbox port on the HTTP host).
+
+- The outer sandbox proxy serves a strict HTTP Content-Security-Policy (`object-src 'none'`, `form-action 'none'`, restricted `frame-ancestors`).
+- The inner `srcdoc` iframe applies per-resource CSP (`default-src 'none'` by default, allowing only explicitly declared HTTPS or loopback origins) and declared permission gates (`camera`, `microphone`, `geolocation`, `clipboardWrite`).
+- MCP App HTML payloads are capped at 10 MiB and concurrent sessions are capped at 4 per server.
+
+## Extension capabilities and secrets
+
+Extension capability declarations live in the marketplace index (`marketplace.json`), so the registry endorses what an extension may request (such as `mcp`, `hooks`, `tool-execution`, or `secret-storage`).
+
+Non-built-in extensions with `reviewStatus` set to `unverified` or `revoked` (including local ZIP imports into the Personal registry) are blocked at install and update behind an explicit review acknowledgement gate.
+
+Extension secrets are scoped to the slots declared in `manifest.secretSlots` and isolated per extension in the OS keyring. Extensions cannot access undeclared slots or another extension's secrets; removed slots are deleted on update, and uninstall removes all secrets stored for that extension.
+
+## Link previews and web fetch safety
+
+`web_fetch` accepts only `http` and `https` URLs and requires approval under **Default Approval**.
+
+Agent Open Graph link previews load HTML documents safely on the host: only `http` / `https` URLs without embedded credentials are accepted, DNS and redirect targets are checked to resolve to public addresses (preventing private-network SSRF, except matching loopback origins), non-HTML responses are rejected, and redirects (max 5), document size (512 KiB), and timeout (8 s) are bounded. Preview images render in the UI with `referrerPolicy="no-referrer"`, and asset URLs are filtered against private or local hostnames.
 
 ## Privacy
 

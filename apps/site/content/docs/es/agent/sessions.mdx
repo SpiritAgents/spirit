@@ -3,20 +3,26 @@ title: Sesiones
 description: Historial de hilos, rebobinar, bifurcar y worktrees de git.
 ---
 
-Cada conversación es una sesión. Las sesiones se almacenan en el directorio de datos de {{product.name|mdx}} (`chats/`) y se agrupan por workspace en la barra lateral.
+Cada conversación es una sesión. Las sesiones se almacenan en el directorio de datos de {{product.name|mdx}} como archivos de chat versionados (`chats/`, esquema v2) emparejados con transcripciones duraderas (`transcripts/`, que contienen `transcript.json` y opcionalmente `subagents/*.json`), y se agrupan por espacio de trabajo en la barra lateral.
 
-## Rebobinar
+## Concesiones de sesión en tiempo de ejecución
+
+Una concesión (lease) de sesión en tiempo de ejecución respaldada por SQLite evita que dos hosts activos escriban en la misma sesión de forma concurrente. Si un host anterior sale de forma anómala mientras mantiene una concesión, el siguiente host verifica si ese proceso propietario sigue activo y recupera de forma atómica la concesión obsoleta; si el propietario sigue ejecutándose, al abrir la sesión se te indicará que vuelvas a conectarte a ese host en su lugar.
+
+## Rebobinar [#rewind]
 
 Rebobina un mensaje de usuario para restaurar la conversación a ese punto, edita el prompt si quieres y vuelve a enviar. Úsalo cuando el último turno fue por mal camino y prefieres reintentar en lugar de acumular una corrección.
 
+Rebobinar restaura tanto el historial de la conversación como los cambios de archivos del espacio de trabajo registrados por el agente (`create_file`, `edit_file`, `delete_file`, aplicados en orden inverso) cuando es seguro hacerlo. Antes de tocar un archivo en disco, rebobinar compara su contenido actual con la instantánea registrada: si modificaste un archivo después de la edición del agente de una forma que no se puede revertir limpiamente (por ejemplo, un archivo recién creado que fue editado, un archivo eliminado que se volvió a crear o un bloque de edición que ya no coincide de forma única), rebobinar omite ese archivo e informa una advertencia en lugar de sobrescribir tus cambios.
+
 ## Bifurcar
 
-Bifurca desde un mensaje de asistente para ramificar la conversación. Desktop también puede bifurcar en un chat lateral para que el hilo original permanezca en su lugar.
+Bifurca desde un mensaje de asistente para ramificar la conversación en una nueva sesión. En Desktop (y en el cliente web), también puedes bifurcar un mensaje de asistente en un panel dividido de **Chat lateral** (Side Chat), abriendo el hilo ramificado junto a la conversación original para que el hilo principal permanezca en su lugar.
 
 ## Worktree
 
-La **ubicación de trabajo** de Composer puede ser `local` (el workspace que abriste) o `worktree` (un worktree de git aislado). Los subagentes pueden establecer `worktree: true` para el mismo aislamiento.
+La **ubicación de trabajo** de Composer puede ser `local` (el espacio de trabajo que abriste) o `worktree` (un worktree de Git enlazado). Los subagentes pueden establecer `worktree: true` para el mismo aislamiento.
 
-Las rutas de worktree se ven como `{repoRoot}.worktrees/spirit-*`. Un subagente que ya se está ejecutando dentro de un worktree no puede iniciar otro worktree desde allí.
+Los worktrees enlazados viven en `{repoRoot}.worktrees/spirit-*` en ramas `spirit/...` generadas (`spirit/<slug>` para worktrees del compositor y `spirit/subagent-<id>` para subagentes).
 
 Los worktrees son para ediciones paralelas que de otro modo colisionarían. No son una copia de seguridad de la sesión: rebobinar y bifurcar manejan el historial de conversación.

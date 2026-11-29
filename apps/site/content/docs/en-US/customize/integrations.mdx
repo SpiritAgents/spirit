@@ -1,10 +1,48 @@
 ---
 title: Integrations
-description: GitHub Device Login. The token goes in the keyring.
+description: Connect GitHub, Exa, Linear, Notion, and Vercel through verified
+  built-in extensions with OAuth credentials stored in the system keyring.
 ---
 
-**Settings → Integrations** connects GitHub with the OAuth device flow. You approve in the browser; {{product.name|mdx}} stores the token in the system keyring under the `{{product.name}}` service.
+Built-in integrations ship as verified extensions in the **Built-in** marketplace. Manage them from the sidebar **Extensions** page on Desktop — or install them from the CLI with `spirit extension install <name>` — and manage active settings and authorizations under **Settings** on Desktop.
 
-The full panel is available in the Electron app. Other shells may show a limited notice.
+Each built-in connector authorizes via OAuth in Desktop and stores its tokens in the operating system keyring under the `{{product.name}}` service.
 
-GitHub is required before [Automations](./automations.mdx) can trigger on pull requests or issues. Disconnecting GitHub removes that trigger path; existing time automations keep running.
+## Built-in connectors
+
+| Connector | Auth flow      | What it provides                                                                                                                |
+| --------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub    | OAuth (device) | GitHub MCP server, Desktop **Pull Requests** workspace tab, `https://github.com` link handler, composer attachments, Automations |
+| Exa       | OAuth (CIMD)   | Remote HTTP MCP server for standalone web search and web page fetching                                                          |
+| Linear    | OAuth (CIMD)   | Remote HTTP MCP server for issues, projects, and cycles                                                                         |
+| Notion    | OAuth (CIMD)   | Remote HTTP MCP server for pages, databases, and docs                                                                           |
+| Vercel    | OAuth (CIMD)   | Remote HTTP MCP server for deployments, projects, and logs                                                                      |
+
+### GitHub
+
+Authorizes with GitHub's OAuth device flow and adds:
+
+- **GitHub MCP server** — exposes GitHub tools to the agent over remote HTTP MCP.
+- **Pull Requests workspace tab** — browse, inspect, review, and merge pull requests inside Desktop, with a `https://github.com` link handler that opens matching links directly in the tab.
+- **Composer attachments** — send diff hunks or selections from the Pull Requests view straight into the active thread.
+- **Automation triggers** — required before [Automations](./automations.mdx) can trigger on pull requests or issues.
+
+### Exa
+
+Connects Exa's remote HTTP MCP server using OAuth with a Client ID Metadata Document (CIMD). Provides standalone web search and web page fetching, making it a useful companion for model providers without built-in web search. Exa's authorization header is optional, so you can connect an account for higher quotas or authenticated access and disconnect at any time.
+
+### Linear
+
+Connects Linear's remote HTTP MCP server using OAuth (CIMD) so the agent can read and work with issues, projects, and cycles.
+
+### Notion
+
+Connects Notion's remote HTTP MCP server using OAuth (CIMD) so the agent can search and work with pages, databases, and docs.
+
+### Vercel
+
+Connects Vercel's remote HTTP MCP server using OAuth (CIMD) so the agent can inspect deployments, projects, and logs.
+
+## Disconnecting
+
+Revoking or disconnecting an extension's authorization deletes its credentials from the system keyring and pauses features that depend on that connection — for example, GitHub pull request and issue triggers in [Automations](./automations.mdx) stop firing while existing time-scheduled automations keep running. Re-authorize from the extension's **Settings** or **Extensions** page at any time.

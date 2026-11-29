@@ -1,27 +1,64 @@
 ---
 title: Seguridad
-description: Llavero, aprobaciones y el daemon de bucle local. Sin telemetría.
+description: Llavero, aprobaciones, confianza en el espacio de trabajo, Control remoto, MCP Apps aisladas en sandbox y privacidad. Sin telemetría.
 ---
 
-## Llavero
+## Llavero y credenciales
 
-Las claves de API, los secretos de Bedrock / Vertex, los secretos de extensiones y el token de integración de GitHub se almacenan en el llavero del sistema operativo. El nombre del servicio es `{{product.name}}`.
+El llavero del sistema operativo es el almacén de secretos predeterminado para las claves de API de proveedores, las credenciales de Bedrock / Vertex, los paquetes de **OAuth de ChatGPT** y los secretos de extensiones (incluidos los tokens OAuth para conectores integrados como GitHub, Exa, Linear, Notion y Vercel). El nombre del servicio es `{{product.name}}`.
 
-Las claves de proveedor que escribe el asistente de conexión usan el esquema de cuenta `provider::{id}` — una por entrada de proveedor en `config.json` — o `provider::{id}::{slot}` para slots de credenciales compuestas como IAM de Bedrock o una cuenta de servicio de Vertex. Los secretos grandes pueden dividirse en el llavero.
+- Las claves de proveedor escritas por el asistente de conexión usan `provider::{id}` — una por entrada de proveedor en `config.json`.
+- Los slots de credenciales compuestas (como IAM de Bedrock o una cuenta de servicio de Vertex) usan `provider::{id}::{slot}`.
+- **OAuth de ChatGPT** almacena su paquete OAuth renovable bajo `provider::{id}::oauth`.
+- Los secretos de extensiones usan `extension::{extensionId}::secret::{slot}`.
 
-`config.json` contiene entradas de proveedor y referencias de modelos, no los secretos en sí — a menos que optes por una escotilla de escape declarada: un `apiKey` en texto plano (no recomendado), una referencia a variable de entorno `apiKeyEnv`, o una referencia `apiKeyKeyring` / `keyring` por slot a una entrada en un llavero externo. Ver [Config](./config.mdx).
+Los secretos grandes pueden dividirse en el llavero.
 
-## Aprobaciones
+`config.json` contiene entradas de proveedor y referencias de modelos, no secretos de forma predeterminada — aunque se admiten canales explícitos de credenciales cuando se configuran intencionalmente: una referencia a variable de entorno (`apiKeyEnv` / `env`), una referencia a llavero externo (`apiKeyKeyring` / `keyring`) o una escotilla de escape en texto plano (`apiKey` / `value`, no recomendada). Ver [Config](./config.mdx).
 
-Ver [Aprobaciones](./agent/approvals.mdx). El valor predeterminado es el punto de partida seguro. La omisión aún se detiene para `ask_questions` y el Hook `ask`.
+Los secretos nunca se escriben en instantáneas, difusiones, registros ni cargas de error de dominio.
 
-## Daemon local
+## Aprobaciones y precedencia de `deny`
+
+Ver [Aprobaciones](./agent/approvals.mdx). **Aprobación predeterminada** es el punto de partida seguro.
+
+Las reglas `deny` en `permission` son absolutas y siempre bloquean — incluso en el modo **Aprobación omitida**, sin importar el orden de las reglas, la memoria de sesión ni un Hook que devuelva `allow`. La Aprobación omitida también sigue deteniéndose ante `ask_questions`, flujos de extensiones que requieren respuestas del usuario y Hooks `preToolUse` que devuelven `ask`.
+
+## Confianza de capacidades del espacio de trabajo
+
+Los [Hooks](./customize/hooks.mdx) definidos en el espacio de trabajo (`{{product.workspaceDataFolderName}}/hooks.json` y los scripts de Hook referenciados) y las [Tareas](./customize/tasks.mdx) del espacio de trabajo (`{{product.workspaceDataFolderName}}/tasks.json` y `.vscode/tasks.json`) no se ejecutan automáticamente cuando abres un repositorio.
+
+Antes de la ejecución, {{product.name|mdx}} calcula un hash SHA-256 del contenido sobre la configuración del espacio de trabajo (y el contenido de los scripts de Hook en el caso de Hooks) y te pide que confíes en él para la sesión actual o de forma permanente. Las concesiones permanentes se guardan por raíz de espacio de trabajo y hash de contenido en `{spiritDataDir}/workspace-capability-trust.json`. Cualquier edición en el archivo del espacio de trabajo o en un script de Hook referenciado cambia el hash y vuelve a solicitar confirmación.
+
+## Daemon local y Control remoto
 
 Desktop y CLI comparten un daemon que se vincula a **`127.0.0.1`** en un puerto aleatorio. Los clientes envían `Authorization: Bearer` usando `{spiritDataDir}/server.token` (modo `0600`).
 
 El acceso remoto `0.0.0.0` **no** es una ruta de producto abierta. No trates un enlace LAN como un agente en la nube alojado.
 
-El emparejamiento de Web Host es un código separado de 6 dígitos en Desktop. Cinco fallos bloquean el código hasta que reinicies Web Host. Ver [Desktop](./desktop.mdx).
+[Control remoto](./customize/remote-control.mdx) se vincula a **`127.0.0.1:7788`** por defecto. La vinculación usa una URL de inscripción o código QR de un solo uso que lleva un token de portador aleatorio, seguida de una confirmación explícita de **Permitir** / **Denegar** en el host antes de conceder acceso. Los tokens de dispositivos aprobados se almacenan solo como hashes SHA-256 en `config.json` (`webHost.devices`), pueden revocarse por dispositivo (cerrando de inmediato las conexiones activas) y se guardan en el navegador remoto en `localStorage` bajo `spirit-web-host-token` (eliminando el token de consulta de la URL al cargar).
+
+## Aislamiento de MCP Apps
+
+Las vistas HTML interactivas de MCP App (`ui://` / `text/html;profile=mcp-app`) se ejecutan dentro de un host de sandbox de doble iframe de origen cruzado dedicado (`spirit-mcp-sandbox://sandbox/index.html` en Desktop, o un puerto de sandbox en loopback dedicado en el host HTTP).
+
+- El proxy de sandbox externo aplica una Content-Security-Policy HTTP estricta (`object-src 'none'`, `form-action 'none'`, `frame-ancestors` restringido).
+- El iframe interno `srcdoc` aplica una CSP por recurso (`default-src 'none'` por defecto, permitiendo solo orígenes HTTPS o loopback declarados explícitamente) y barreras de permisos declarados (`camera`, `microphone`, `geolocation`, `clipboardWrite`).
+- Las cargas HTML de MCP App tienen un límite de 10 MiB y las sesiones simultáneas están limitadas a 4 por servidor.
+
+## Capacidades y secretos de extensiones
+
+Las declaraciones de capacidades de extensiones residen en el índice del mercado (`marketplace.json`), de modo que el registro avala lo que una extensión puede solicitar (como `mcp`, `hooks`, `tool-execution` o `secret-storage`).
+
+Las extensiones que no son integradas con `reviewStatus` establecido en `unverified` o `revoked` (incluidas las importaciones ZIP locales al registro Personal) quedan bloqueadas al instalar y actualizar detrás de una confirmación explícita de revisión.
+
+Los secretos de extensiones están limitados a los slots declarados en `manifest.secretSlots` y aislados por extensión en el llavero del sistema operativo. Las extensiones no pueden acceder a slots no declarados ni a los secretos de otra extensión; los slots eliminados se borran al actualizar y la desinstalación elimina todos los secretos almacenados para esa extensión.
+
+## Seguridad de vistas previas de enlaces y obtención web
+
+`web_fetch` solo acepta URLs `http` y `https` y requiere aprobación en **Aprobación predeterminada**.
+
+Las vistas previas de enlaces Open Graph del agente cargan documentos HTML de forma segura en el host: solo se aceptan URLs `http` / `https` sin credenciales incrustadas, se comprueba que los destinos DNS y de redirección resuelvan a direcciones públicas (evitando SSRF hacia redes privadas, salvo orígenes loopback coincidentes), se rechazan las respuestas que no son HTML y se limitan las redirecciones (máximo 5), el tamaño del documento (512 KiB) y el tiempo de espera (8 s). Las imágenes de vista previa se renderizan en la interfaz con `referrerPolicy="no-referrer"`, y las URLs de recursos se filtran contra nombres de host privados o locales.
 
 ## Privacidad
 

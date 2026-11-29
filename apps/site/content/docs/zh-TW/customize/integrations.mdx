@@ -1,10 +1,47 @@
 ---
 title: 整合
-description: GitHub 裝置登入。Token 會存放在鑰匙圈中。
+description: 透過已驗證的內建擴充功能連接 GitHub、Exa、Linear、Notion 與 Vercel，並將 OAuth 憑證儲存在系統鑰匙圈中。
 ---
 
-**設定 → 整合** 透過 OAuth 裝置流程連接 GitHub。您在瀏覽器中核准；{{product.name|mdx}} 將 token 儲存在系統鑰匙圈的 `{{product.name}}` 服務下。
+內建整合以已驗證擴充功能的形式隨附於**內建**市集。可在 Desktop 的側邊欄**擴充功能**頁面管理它們——或透過 CLI 執行 `spirit extension install <name>` 安裝——並在 Desktop 的**設定**下管理作用中的設定與授權。
 
-完整的控制面板可在 Electron 應用程式中使用。其他 shell 可能只顯示有限的提示。
+每個內建連接器皆在 Desktop 中透過 OAuth 授權，並將權杖儲存在作業系統鑰匙圈的 `{{product.name}}` 服務下。
 
-在 [自動化](./automations.mdx) 能針對拉取請求或問題觸發之前，需要先連接 GitHub。中斷 GitHub 會移除該觸發路徑；現有的時間自動化會繼續執行。
+## 內建連接器
+
+| 連接器 | 驗證流程          | 提供內容                                                                                                   |
+| ------ | ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| GitHub | OAuth（裝置流程） | GitHub MCP 伺服器、Desktop **拉取請求**工作區分頁、`https://github.com` 連結處理程式、Composer 附件、自動化 |
+| Exa    | OAuth（CIMD）     | 用於獨立網路搜尋與網頁擷取的遠端 HTTP MCP 伺服器                                                           |
+| Linear | OAuth（CIMD）     | 用於議題、專案與週期的遠端 HTTP MCP 伺服器                                                                 |
+| Notion | OAuth（CIMD）     | 用於頁面、資料庫與文件的遠端 HTTP MCP 伺服器                                                               |
+| Vercel | OAuth（CIMD）     | 用於部署、專案與記錄的遠端 HTTP MCP 伺服器                                                                 |
+
+### GitHub
+
+透過 GitHub 的 OAuth 裝置流程進行授權，並新增以下能力：
+
+- **GitHub MCP 伺服器** — 透過遠端 HTTP MCP 向智慧體暴露 GitHub 工具。
+- **拉取請求工作區分頁** — 在 Desktop 內瀏覽、檢視、審查並合併拉取請求，並附帶 `https://github.com` 連結處理程式，可直接在該分頁開啟相符連結。
+- **Composer 附件** — 將拉取請求檢視中的差異區塊或選取內容直接傳送到使用中的執行緒。
+- **自動化觸發器** — 在[自動化](./automations.mdx)能針對拉取請求或議題觸發之前必備。
+
+### Exa
+
+使用搭配用戶端 ID 中繼資料文件（CIMD）的 OAuth 連接 Exa 的遠端 HTTP MCP 伺服器。提供獨立的網路搜尋與網頁擷取功能，適合搭配沒有內建網路搜尋的模型供應商使用。Exa 的授權標頭為選填，因此你可以連接帳號以獲得更高配額或已驗證存取，並隨時中斷連線。
+
+### Linear
+
+使用 OAuth（CIMD）連接 Linear 的遠端 HTTP MCP 伺服器，讓智慧體能讀取並處理議題、專案與週期。
+
+### Notion
+
+使用 OAuth（CIMD）連接 Notion 的遠端 HTTP MCP 伺服器，讓智慧體能搜尋並處理頁面、資料庫與文件。
+
+### Vercel
+
+使用 OAuth（CIMD）連接 Vercel 的遠端 HTTP MCP 伺服器，讓智慧體能檢視部署、專案與記錄。
+
+## 中斷連線
+
+撤銷或中斷擴充功能的授權會從系統鑰匙圈刪除其憑證，並暫停相依於該連線的功能——例如，[自動化](./automations.mdx)中的 GitHub 拉取請求與議題觸發器會停止觸發，而現有的時間排程自動化仍會繼續執行。隨時可從該擴充功能的**設定**或**擴充功能**頁面重新授權。

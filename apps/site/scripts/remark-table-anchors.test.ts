@@ -113,10 +113,11 @@ test("the global MDX configuration compiles tool rows in every locale", async ()
 
     assert.match(markup, /<tr id="read_file">/);
     assert.doesNotMatch(markup, /id="read-file"/);
-    assert.equal([...markup.matchAll(/<tr id="/g)].length, 21);
-    assert.deepEqual(
-      (compiled.toc as { url: string }[]).map((item) => item.url),
-      ["#provider-tools"],
-    );
+    assert.equal([...markup.matchAll(/<tr id="/g)].length, 23);
+    const tocUrls = (compiled.toc as { url: string }[]).map((item) => item.url);
+    assert.equal(tocUrls.length, 4);
+    assert.ok(tocUrls.includes("#mcp-apps"));
+    assert.ok(tocUrls.includes("#provider-tools"));
+    assert.ok(!tocUrls.includes("#read_file"));
   }
 });

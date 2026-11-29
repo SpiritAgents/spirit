@@ -9,6 +9,7 @@
     "automations",
     "tasks",
     "integrations",
-    "extensions"
+    "extensions",
+    "remote-control"
   ]
 }

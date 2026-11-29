@@ -3,20 +3,26 @@ title: Sessões
 description: Histórico de threads, rebobinar, bifurcar e worktrees git.
 ---
 
-Cada conversa é uma sessão. As sessões são armazenadas no diretório de dados do {{product.name|mdx}} (`chats/`) e agrupadas por workspace na barra lateral.
+Cada conversa é uma sessão. As sessões são armazenadas no diretório de dados do {{product.name|mdx}} como arquivos de chat versionados (`chats/`, esquema v2) pareados com transcrições duráveis (`transcripts/`, contendo `transcript.json` e opcionalmente `subagents/*.json`) e agrupadas por workspace na barra lateral.
 
-## Rebobinar
+## Concessões de sessão em tempo de execução
+
+Uma concessão de sessão em tempo de execução baseada em SQLite impede que dois hosts ativos gravem na mesma sessão simultaneamente. Se um host anterior encerrar de forma anormal enquanto mantém uma concessão, o próximo host verifica se aquele processo proprietário ainda está ativo e recupera atomicamente a concessão obsoleta; se o proprietário ainda estiver em execução, abrir a sessão solicita que você se reconecte a esse host.
+
+## Rebobinar [#rewind]
 
 Rebobine uma mensagem de usuário para restaurar a conversa até aquele ponto, edite o prompt se desejar e envie novamente. Use quando a última rodada seguiu o caminho errado e você prefere tentar de novo a adicionar uma correção.
 
+Rebobinar restaura tanto o histórico da conversa quanto as alterações de arquivo registradas pelo agente no workspace (`create_file`, `edit_file`, `delete_file`, aplicadas na ordem inversa) sempre que for seguro fazê-lo. Antes de tocar em um arquivo no disco, o processo compara o conteúdo atual com o snapshot registrado: se você modificou um arquivo após a edição do agente de uma forma que não pode ser revertida de maneira limpa (por exemplo, um arquivo recém-criado que foi editado, um arquivo excluído que foi recriado ou um trecho de edição que não corresponde mais de forma única), rebobinar pula esse arquivo e relata um aviso em vez de sobrescrever suas alterações.
+
 ## Bifurcar
 
-Bifurque a partir de uma mensagem do assistente para ramificar a conversa. O Desktop também pode bifurcar para um chat lateral, mantendo o thread original intacto.
+Bifurque a partir de uma mensagem do assistente para ramificar a conversa em uma nova sessão. No Desktop (e no cliente Web), você também pode bifurcar uma mensagem do assistente para um painel dividido de **Chat Lateral**, abrindo o thread ramificado ao lado da conversa original para que o thread principal permaneça intacto.
 
 ## Worktree
 
-O **local de trabalho** do Composer pode ser `local` (o workspace que você abriu) ou `worktree` (um worktree git isolado). Subagentes podem definir `worktree: true` para a mesma isolação.
+O **local de trabalho** do Composer pode ser `local` (o workspace que você abriu) ou `worktree` (um worktree Git vinculado). Subagentes podem definir `worktree: true` para a mesma isolação.
 
-Os caminhos dos worktrees têm o formato `{repoRoot}.worktrees/spirit-*`. Um subagente já rodando dentro de um worktree não pode iniciar outro worktree a partir dele.
+Worktrees vinculados ficam em `{repoRoot}.worktrees/spirit-*` em branches gerados `spirit/...` (`spirit/<slug>` para worktrees do composer e `spirit/subagent-<id>` para subagentes).
 
 Worktrees são para edições paralelas que de outra forma colidiriam. Eles não são um backup da sessão — rebobinar e bifurcar lidam com o histórico da conversa.

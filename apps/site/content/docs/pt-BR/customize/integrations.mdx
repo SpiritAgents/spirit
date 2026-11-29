@@ -1,10 +1,48 @@
 ---
 title: Integrações
-description: Login de dispositivo GitHub. O token vai no chaveiro.
+description: Conecte GitHub, Exa, Linear, Notion e Vercel por meio de extensões
+  integradas verificadas com credenciais OAuth armazenadas no chaveiro do sistema.
 ---
 
-**Configurações → Integrações** conecta o GitHub com o fluxo de dispositivo OAuth. Você aprova no navegador; o {{product.name|mdx}} armazena o token no chaveiro do sistema sob o serviço `{{product.name}}`.
+As integrações integradas vêm como extensões verificadas no marketplace **Integrado**. Gerencie-as na página **Extensões** da barra lateral no Desktop — ou instale-as pela CLI com `spirit extension install <name>` — e gerencie configurações e autorizações ativas em **Configurações** no Desktop.
 
-O painel completo está disponível no aplicativo Electron. Outros shells podem mostrar um aviso limitado.
+Cada conector integrado autoriza via OAuth no Desktop e armazena seus tokens no chaveiro do sistema operacional sob o serviço `{{product.name}}`.
 
-O GitHub é necessário antes que as [Automações](./automations.mdx) possam ser acionadas em pull requests ou issues. Desconectar o GitHub remove esse caminho de acionamento; automações de tempo existentes continuam em execução.
+## Conectores integrados
+
+| Conector | Fluxo de auth  | O que fornece                                                                                                                               |
+| -------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub   | OAuth (device) | Servidor MCP do GitHub, aba de workspace **Pull Requests** no Desktop, manipulador de links `https://github.com`, anexos do composer, Automações |
+| Exa      | OAuth (CIMD)   | Servidor MCP HTTP remoto para pesquisa na web standalone e busca de páginas web                                                             |
+| Linear   | OAuth (CIMD)   | Servidor MCP HTTP remoto para issues, projetos e ciclos                                                                                     |
+| Notion   | OAuth (CIMD)   | Servidor MCP HTTP remoto para páginas, bancos de dados e documentos                                                                         |
+| Vercel   | OAuth (CIMD)   | Servidor MCP HTTP remoto para implantações, projetos e logs                                                                                 |
+
+### GitHub
+
+Autoriza com o fluxo de dispositivo OAuth do GitHub e adiciona:
+
+- **Servidor MCP do GitHub** — expõe ferramentas do GitHub ao agente por meio de MCP HTTP remoto.
+- **Aba de workspace Pull Requests** — navegue, inspecione, revise e faça merge de pull requests dentro do Desktop, com um manipulador de links `https://github.com` que abre links correspondentes diretamente na aba.
+- **Anexos do composer** — envie blocos de diff ou seleções da visualização de Pull Requests diretamente para o thread ativo.
+- **Gatilhos de automação** — necessário antes que as [Automações](./automations.mdx) possam ser acionadas em pull requests ou issues.
+
+### Exa
+
+Conecta o servidor MCP HTTP remoto do Exa usando OAuth com um Client ID Metadata Document (CIMD). Fornece pesquisa na web standalone e busca de páginas web, sendo um ótimo complemento para provedores de modelos sem pesquisa na web integrada. O cabeçalho de autorização do Exa é opcional, então você pode conectar uma conta para cotas maiores ou acesso autenticado e desconectar a qualquer momento.
+
+### Linear
+
+Conecta o servidor MCP HTTP remoto do Linear usando OAuth (CIMD) para que o agente possa ler e trabalhar com issues, projetos e ciclos.
+
+### Notion
+
+Conecta o servidor MCP HTTP remoto do Notion usando OAuth (CIMD) para que o agente possa pesquisar e trabalhar com páginas, bancos de dados e documentos.
+
+### Vercel
+
+Conecta o servidor MCP HTTP remoto da Vercel usando OAuth (CIMD) para que o agente possa inspecionar implantações, projetos e logs.
+
+## Desconectar
+
+Revogar ou desconectar a autorização de uma extensão exclui suas credenciais do chaveiro do sistema e pausa os recursos que dependem dessa conexão — por exemplo, gatilhos de pull requests e issues do GitHub em [Automações](./automations.mdx) param de disparar enquanto automações existentes agendadas por tempo continuam em execução. Reautorize na página **Configurações** ou **Extensões** da extensão a qualquer momento.

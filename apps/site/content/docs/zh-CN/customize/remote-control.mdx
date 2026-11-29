@@ -1,0 +1,67 @@
+---
+title: 远程控制
+description: 通过显式配对审批，从另一台设备的浏览器访问正在运行的 {{product.name}} Workbench Host。
+---
+
+远程控制（Remote Control）允许手机、平板或其他设备上的浏览器通过 HTTP 连接到正在运行的 {{product.name|mdx}} Workbench Host。它与[桌面端](../desktop.mdx)和 [CLI](../cli.mdx) 共享同一个本地守护进程——Web 客户端接收经身份验证的状态快照，而不会运行第二个智能体。
+
+## 启用与配置
+
+在桌面端打开 **设置 → 远程控制** 并启用 **远程控制**，或在 CLI 中运行 `spirit remote enable`。
+
+- **默认监听地址：** `127.0.0.1`
+- **默认监听端口：** `7788`
+
+你可以在 **设置 → 远程控制** 中修改 **监听地址** 和 **监听端口**，或运行 `spirit remote config --host <host> --port <port>`。
+
+开发覆盖变量：`SPIRIT_DESKTOP_WEB_HOST=1`、`SPIRIT_WEB_HOST`、`SPIRIT_WEB_PORT`。
+
+**绑定 `0.0.0.0` 或将宿主暴露到公网并非开放的产品路径。** 守护进程和 Workbench Host 默认仅监听回环地址。仅在你可控且受信任的网络中绑定局域网 IPv4 地址。参见[安全](../security.mdx)。
+
+## 配对设备
+
+配对前需要先启用远程控制并确保 Workbench Host 正在运行。从 CLI 运行 `spirit remote enable` 或 `spirit remote pair` 时，如果桌面端尚未启动 Workbench Host，{{product.name|mdx}} 会自动启动一个独立的 Workbench Host。
+
+1. 发起配对：
+   - **桌面端：** 打开 **设置 → 远程控制** 并点击 **配对**。
+   - **CLI：** 运行 `spirit remote pair [--name <name>] [--origin <origin>]`（或在 TUI 中运行 `/remote pair [name]`）。
+2. 宿主会生成一次性配对链接与二维码（桌面端为 SVG 二维码，CLI 为终端二维码）。
+3. 在远程浏览器中打开该链接或扫描二维码。浏览器会将令牌保存在 `localStorage` 的 `spirit-web-host-token` 键下，从地址栏移除该令牌，并发送访问请求。
+4. 在宿主上确认该请求。确认提示会显示客户端元数据（User-Agent 与 IP）：
+   - **允许**（桌面端）/ `y`（CLI）：在宿主上保存该设备令牌的 SHA-256 哈希并完成配对。
+   - **拒绝**（桌面端）/ `n`（CLI）：丢弃该请求，并轮换生成新的配对链接和二维码。
+   - 关闭配对弹窗会取消待处理的配对请求。
+
+关闭远程控制或更改监听地址/端口会清除所有待处理的配对请求。
+
+## 管理已配对设备
+
+**设置 → 远程控制** 会列出所有已配对设备、它们的上次使用时间以及 **撤销访问权限** 按钮。宿主还会记录每台设备的在线 / 离线状态、创建时间、最后连接时间，以及最近一次看到的 IP / User-Agent。
+
+- **重命名：** 运行 `spirit remote rename <device_id> <name>`（或在 TUI 中运行 `/remote rename <device_id> <name>`）。
+- **撤销：** 在桌面端点击 **撤销访问权限**，或运行 `spirit remote revoke <device_id>`。撤销设备会立即关闭其活跃连接并使其令牌失效。
+
+## CLI 命令
+
+```bash
+spirit remote enable [--host <host>] [--port <port>]
+spirit remote disable
+spirit remote status
+spirit remote config [--host <host>] [--port <port>]
+spirit remote pair [--name <name>] [--origin <origin>]
+spirit remote list
+spirit remote rename <device_id> <name>
+spirit remote revoke <device_id>
+```
+
+在 TUI 内，`/remote` 支持相同的子命令（`enable`、`disable`、`status`、`config`、`pair`、`list`、`rename`、`revoke`）。
+
+## Web 客户端能力
+
+已配对的浏览器客户端支持：
+
+- 线程、流式输出与工具审批
+- **文件**、**终端** 与 **Git** 工作区面板
+- **MCP Apps**，通过随 Workbench Host 自动启动的专用跨源 MCP App 沙箱 HTTP 服务提供（参见 [MCP](./mcp.mdx)）
+
+嵌入式 **浏览器** 标签页仍**仅限 Electron 桌面端**，不会在 Web 客户端中显示。

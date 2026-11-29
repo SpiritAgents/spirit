@@ -1,19 +1,34 @@
 ---
 title: Automations
-description: Time triggers plus GitHub events after you connect Integrations.
+description: Scheduled jobs (hourly, daily, weekly) and extension-provided event
+  triggers such as GitHub activity.
 ---
 
 <Callout type="info">Desktop only.</Callout>
 
-Automations run an agent job without you sitting in the composer.
+Automations run an agent job automatically in a workspace without you sitting in the composer.
 
 ## Triggers
 
-- **Time** — hourly, daily, or weekly
-- **GitHub** — `pull_request_created` or `issue_created` on a repo you name (`owner` + `repo`)
+Automations support two trigger categories:
 
-GitHub triggers need [Integrations](./integrations.mdx) connected first. If GitHub is not connected, the trigger menu will not offer those events.
+- **Time schedules** (`time`) — `hourly`, `daily` (hour and minute), or `weekly` (weekday, hour, and minute) in local time. Arbitrary cron expressions are not supported. Missed due slots catch up after sleep or clock jumps.
+- **Extension-provided event triggers** (`extension:<source>/<extension>/<trigger>`) — contributed by enabled extensions that declare `automationTriggers`. For example, the built-in **GitHub** extension (`extension:built-in/github/activity`) provides `pull_request_created` and `issue_created` triggers for a chosen `owner`/`repo`.
 
-Data lives under `{spiritDataDir}/automations/`. Open the Automations view on Desktop to see history and settings.
+To use an extension trigger, install and authorize the corresponding extension first (for GitHub, see [Integrations](./integrations.mdx) and [Extensions](./extensions.mdx)). If that extension is disabled, uninstalled, or unauthorized, its events are not offered in the trigger menu, and polling records a trigger error on existing automations without disabling them.
 
-The CLI cannot create or run this UI. Use [Desktop](../desktop.mdx).
+## Configuration and storage
+
+Each automation is saved in its own versioned (`version: 1`) JSON file under `{spiritDataDir}/automations/{id}.json`, storing both the automation definition and its run history.
+
+Persisted definition fields include:
+
+- **Task and scope** — `title`, `overview` (instructions for the run), and `workspaceRoot`
+- **Model and approvals** — `modelRef`, optional `reasoningEffort` or `effort`, and `approvalLevel` (`default`, `auto-approval`, or `bypass-approval`)
+- **Trigger and status** — `trigger` (time schedule or extension trigger `kind`, `config`, `label`, and provider checkpoint `state`), `enabled`, `lastFiredAtUnixMs`, and `triggerError` (last provider polling error)
+
+Each entry in `runs` records `id`, `sessionPath`, `status` (`running`, `blocked`, `completed`, or `failed`), timestamps, optional `triggerEventId` (to deduplicate provider events), and any `error`. Runs still marked `running` when the app exits are marked `failed` on the next startup.
+
+## Desktop and CLI scope
+
+The **Automations** view on [Desktop](../desktop.mdx) provides the management UI for creating, editing, enabling, and inspecting run history. The Desktop Workbench host runs the background scheduler — checking time schedules and polling extension trigger providers on a 1-minute interval — and launches automation sessions. The CLI does not provide an Automations UI or run the background scheduler.

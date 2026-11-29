@@ -127,8 +127,9 @@ El objeto `manifest` es la declaración en tiempo de ejecución de la extensión
 | `tool-definitions`    | Requerido con `tool-execution` para exponer `contributes.tools` al modelo                |
 | `tool-execution`      | Requerido con `tool-definitions` para ejecutar esas herramientas                         |
 | `system-prompt`       | Requerido con `main` para contribuir con un fragmento de prompt del sistema              |
-| `desktop-ui`          | Debe estar emparejado con `contributes.desktop`                                          |
-| `cli-ui`              | Debe estar emparejado con `contributes.cli`                                              |
+| `desktop-ui`                   | Debe estar emparejado con `contributes.desktop`                                                                   |
+| `desktop-composer-attachments` | Permite a las pestañas del espacio de trabajo de Desktop adjuntar fragmentos o diffs al compositor activo         |
+| `cli-ui`                       | Debe estar emparejado con `contributes.cli`                                                                       |
 | `mcp`                 | Debe estar emparejado con `contributes.mcp`; carga `mcp.json` en la raíz del paquete     |
 | `hooks`               | Debe estar emparejado con `contributes.hooks`; carga `hooks.json` en la raíz del paquete |
 | `skills`              | Debe estar emparejado con `contributes.skills`; carga `skills/<name>/SKILL.md`           |
@@ -174,19 +175,30 @@ El modelo no ve `name` tal cual. El host construye un nombre de invocación como
 
 Requiere `desktop-ui`.
 
-| Campo            | Descripción                                                                                                                                                                                    |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `css[].path`     | Requerido. Archivo CSS relativo a la raíz del paquete                                                                                                                                          |
-| `css[].media`    | Opcional. Media query CSS                                                                                                                                                                      |
-| `settingsPage`   | Opcional. `true`, `{}` o `{ title }` — agrega una entrada de configuración de Desktop                                                                                                          |
-| `views[].id`     | Obligatorio. kebab-case, único en la extensión                                                                                                                                                 |
-| `views[].path`   | Obligatorio. ESM precompilado de un solo archivo (`.js` / `.mjs`) relativo a la raíz del paquete. El host no compila TSX. Los imports relativos dan 404: el protocolo solo sirve este archivo. |
-| `views[].title`  | Opcional. Título del diálogo                                                                                                                                                                   |
-| `views[].width`  | Opcional. Ancho del diálogo                                                                                                                                                                    |
-| `views[].height` | Opcional. Alto máximo del diálogo. Omitir ajusta al contenido. Si la vista es más alta, el iframe hace scroll.                                                                                 |
-| `views[].chrome` | Opcional. Chrome del diálogo: `default` (título + cerrar), `close-only` (ocultar título, mantener cerrar) o `none` (ocultar ambos). Omitir equivale a `default`.                               |
+| Campo                    | Descripción                                                                                                                                      |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `css[].path`             | Requerido. Archivo CSS relativo a la raíz del paquete                                                                                            |
+| `css[].media`            | Opcional. Media query CSS                                                                                                                        |
+| `settingsPage`           | Opcional. `true`, `{}` o `{ title }` — agrega una entrada de configuración de Desktop                                                            |
+| `views[].id`             | Obligatorio. Id en kebab-case, único en la extensión                                                                                             |
+| `views[].path`           | Obligatorio. Página HTML (`.html`) relativa a la raíz del paquete                                                                                |
+| `views[].title`          | Opcional. Título del diálogo                                                                                                                     |
+| `views[].width`          | Opcional. Ancho del diálogo                                                                                                                      |
+| `views[].height`         | Opcional. Alto máximo del diálogo. Omitir ajusta al contenido. Si la vista es más alta, el iframe hace scroll.                                   |
+| `views[].chrome`         | Opcional. Chrome del diálogo: `default` (título + cerrar), `close-only` (ocultar título, mantener cerrar) o `none` (ocultar ambos). Omitir equivale a `default`. |
+| `tabs[].id`              | Obligatorio. Id en kebab-case, único en la extensión                                                                                             |
+| `tabs[].name`            | Obligatorio. Nombre visible de la pestaña                                                                                                        |
+| `tabs[].path`            | Obligatorio. Página HTML (`.html`) relativa a la raíz del paquete                                                                                |
+| `tabs[].icon`            | Obligatorio. `{ type: "spirit", name }` o `{ type: "file", path, monochrome? }`                                                                  |
+| `tabs[].defaultScope`    | Opcional. `window-shared`, `workspace` o `session`                                                                                               |
+| `tabs[].authorization`   | Opcional. Id de autorización de `contributes.authorizations` requerido por la pestaña                                                            |
+| `linkHandlers[].id`      | Obligatorio. Id en kebab-case, único en la extensión                                                                                             |
+| `linkHandlers[].origins` | Obligatorio. Arreglo no vacío de orígenes exactos `http:` o `https:` (por ejemplo `["https://github.com"]`)                                      |
+| `linkHandlers[].tab`     | Obligatorio. `tabs[].id` declarado en la misma extensión para abrir los enlaces coincidentes                                                     |
 
-Views y Tabs son páginas HTML con su propio JavaScript, CSS y dependencias. El host proporciona `window.spirit.page`; las Views se cierran con `window.spirit.view.close(result)`. Espere `ready()`, renderice y llame a `mounted()`. `onContextChange()` comunica cambios de parámetros, idioma y tema. El host no proporciona un import map de React.
+Views y Tabs son páginas HTML con su propio JavaScript, CSS y dependencias. El host proporciona `window.spirit.page`; las Views se cierran con `window.spirit.view.close(result)`. Espere `ready()`, renderice y llame a `mounted()`. `onContextChange()` comunica cambios de parámetros, idioma y tema. El host no proporciona un import map de React. Las Tabs que también solicitan `desktop-composer-attachments` pueden insertar diffs o fragmentos directamente en el compositor del hilo activo.
+
+Las vistas modales de Desktop propiedad de extensiones (`contributes.desktop.views`, abiertas mediante `host.ui.open` o `spirit/ui/open`) son independientes de las **MCP Apps** estándar: las MCP Apps son recursos HTML `ui://` servidos por cualquier servidor MCP y renderizados dentro de tarjetas de herramientas aisladas, ventanas PiP, pantalla completa o pestañas **MCP App** del espacio de trabajo sin declarar una vista de interfaz de extensión. Consulta [MCP Apps](../customize/mcp.mdx#mcp-apps).
 
 ### `contributes.cli`
 
@@ -241,9 +253,11 @@ Si están declarados pero el archivo falta o es inválido, la instalación falla
 
 `command` y `cwd` relativos se resuelven respecto a la raíz de la extensión. Si un MCP stdio omite `cwd`, el valor predeterminado es la raíz de la extensión. Los comandos que solo usan PATH no cambian.
 
+Las cabeceras MCP HTTP empaquetadas pueden usar `${extension-secret:SLOT}` y `${extension-secret:SLOT:FIELD}` para secretos obligatorios, o `${extension-secret?:SLOT}` y `${extension-secret?:SLOT:FIELD}` para secretos opcionales (cuando un secreto opcional no está definido, la cabecera se omite limpiamente en lugar de omitir el servidor). Consulta [Referencias de secretos de extensiones](../customize/mcp.mdx#referencias-de-secretos-de-extensiones).
+
 Estas contribuciones se superponen en la sesión cuando la extensión está habilitada. No aparecen en **Ajustes → MCPs | Hooks | Skills | Rules**. En un conflicto de nombres: espacio de trabajo > usuario > extensión.
 
-Durante `tools/call`, un MCP empaquetado puede enviar `spirit/ui/open` (`{ viewId, params }`) si el cliente declaró `experimental["spirit/ui"]`. {{product.name|mdx}} solo abre una vista de la misma extensión en `contributes.desktop.views`. Los MCP de usuario/espacio de trabajo se rechazan. El diálogo bloquea esa llamada; `close(result)` vuelve en la misma petición. Un host sin ventana responde `{ "kind": "unavailable", "reason": "host-has-no-ui" }` y la herramienta debe degradarse.
+Durante `tools/call`, un MCP empaquetado puede enviar `spirit/ui/open` (`{ viewId, params }`) si el cliente declaró `experimental["spirit/ui"]`. {{product.name|mdx}} solo abre una vista de la misma extensión en `contributes.desktop.views`. Los MCP de usuario/espacio de trabajo se rechazan. El diálogo bloquea esa llamada; `close(result)` vuelve en la misma petición. Un host sin ventana responde `{ "kind": "unavailable", "reason": "host-has-no-ui" }` y la herramienta debe degradarse. Para interfaces de herramientas interactivas servidas directamente por un servidor MCP en lugar de vistas modales de Desktop propiedad de la extensión, usa [MCP Apps](../customize/mcp.mdx#mcp-apps) estándar (recursos `ui://`).
 
 ### `settingsSchema`
 
@@ -284,7 +298,7 @@ See the English guide for the Authorization action/view-session contract and the
 | `host`            | API del host. Desktop implementa `showMessageBox` y `ui.open` sessions (`result` / `close(result)`) and `openExternal`. CLI es `{}` |
 | `log`             | `(message: string) => void`                                                                                                         |
 | `settings`        | `get(key)`, `getAll()`, `set(key, value)`, `setAll(values)`                                                                         |
-| `secrets`         | `get(key)`, `has(key)`, `set(key, value)`, `delete(key)` — las claves deben declararse en `secretSlots`                             |
+| `secrets`         | `get(key)`, `has(key)`, `set(key, value)`, `update(key, updater)`, `delete(key)` — las claves deben declararse en `secretSlots` |
 | `activationEvent` | Opcional. `{ type, detail? }`                                                                                                       |
 
 ### Valor de retorno

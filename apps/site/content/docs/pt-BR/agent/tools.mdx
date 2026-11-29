@@ -3,35 +3,50 @@ title: Ferramentas
 description: Ferramentas que o agente pode chamar. Algumas aparecem apenas quando o modelo, o slot ou o modo se qualifica.
 ---
 
-Essas ferramentas operam no workspace que você abriu. O modo Ask pode ler e pesquisar; não pode criar, editar, excluir, aplicar patches, executar `shell` ou gerar imagens ou vídeos.
+Essas ferramentas operam no workspace que você abriu. O modo Ask pode ler e pesquisar; ele exclui `shell`, `create_file`, `edit_file`, `delete_file`, `apply_patch`, `generate_image`, `generate_video` e `create_plan`.
 
-| Ferramenta        | Função                                                                                                                                                                    |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `read_file`       | Ler um arquivo, ou ler imagens e vídeos                                                                                                                                   |
-| `create_file`     | Criar um arquivo                                                                                                                                                          |
-| `edit_file`       | Editar um arquivo existente                                                                                                                                               |
-| `delete_file`     | Excluir um arquivo                                                                                                                                                        |
-| `apply_patch`     | Exposta quando o modelo e o transporte são elegíveis (por exemplo, um modelo GPT de provedor OpenAI); substitui `create_file` / `edit_file` / `delete_file` nesse caminho |
-| `glob`            | Encontrar caminhos por glob (respeita `.gitignore`)                                                                                                                       |
-| `grep`            | Pesquisar conteúdo de arquivos (respeita `.gitignore`)                                                                                                                    |
-| `ls`              | Listar um diretório, não recursivo. O caminho deve ser absoluto                                                                                                           |
-| `shell`           | Executar um comando com `reason` e `command`. O modo Ask não pode chamá-lo                                                                                                |
-| `web_fetch`       | Buscar uma URL `http` ou `https` e retornar Markdown. Uma ferramenta de host, não uma busca do provedor                                                                   |
-| `generate_image`  | Exposta após você atribuir um modelo de imagem em **Settings → Models**. Gera uma imagem. O modo Ask não pode chamá-la                                                    |
-| `generate_video`  | Exposta após você atribuir um modelo de vídeo em **Settings → Models**. Gera um vídeo curto. O modo Ask não pode chamá-la                                                 |
-| `get_diagnostics` | Exposta quando um servidor de linguagem está pronto. Passa caminhos; retorna erros e avisos. O modo Ask pode usá-la                                                       |
-| `ask_questions`   | Perguntas estruturadas; a vez espera até você responder. Veja [Ask questions](./ask-questions.mdx)                                                                        |
-| `subagent`        | Delegar uma tarefa delimitada a uma sessão filha. Veja [Subagents](./subagents.mdx)                                                                                       |
-| `create_plan`     | Somente no modo Plan. Escreve `plans/{name}.md`. Veja [Modes](./modes.mdx)                                                                                                |
-| `todo_list`       | Listar tarefas da sessão atual                                                                                                                                            |
-| `todo_write`      | Substituir a lista completa de tarefas da sessão atual                                                                                                                    |
-| `finish_task`     | Exposta apenas quando [Loop](./loop.mdx) está ativado. Marca a tarefa atual como concluída                                                                                |
-| `dream_list`      | Quando [Dreams](../customize/dreams.mdx) está disponível no Desktop, lista resumos não expirados para o workspace e branch atuais                                         |
-| `dream_read`      | Ler um dream completo por id. Ferramentas de escrita pertencem ao coletor em segundo plano, não à conversa                                                                |
+| Ferramenta        | Função                                                                                                                                                                              |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `read_file`       | Ler conteúdo de arquivos (blocos padrão de ~200 linhas), imagens suportadas ou referências de mídia gerada                                                                          |
+| `create_file`     | Criar um novo arquivo dentro do workspace ou em caminhos de regras/planos/skills gerenciados pelo {{product.name|mdx}}. O modo Ask não pode chamá-la                                |
+| `edit_file`       | Editar um arquivo existente substituindo um trecho exato (`old_text` → `new_text`). O modo Ask não pode chamá-la                                                                    |
+| `delete_file`     | Excluir um arquivo existente. O modo Ask não pode chamá-la                                                                                                                          |
+| `apply_patch`     | Exposta quando o modelo e o transporte são elegíveis (por exemplo, um modelo GPT de provedor OpenAI); substitui `create_file` / `edit_file` / `delete_file` nesse caminho. O modo Ask não pode chamá-la |
+| `glob`            | Encontrar caminhos do workspace por glob (respeita `.gitignore`)                                                                                                                    |
+| `grep`            | Pesquisar conteúdo de arquivos do workspace com ripgrep (respeita `.gitignore`, a menos que `include_ignored` seja definido)                                                        |
+| `ls`              | Listar um diretório, não recursivo. O caminho deve ser absoluto                                                                                                                     |
+| `shell`           | Executar um comando com `reason` e `command` (aceita opções `background` opcionais quando tarefas em segundo plano estão ativadas). O modo Ask não pode chamá-lo                    |
+| `web_fetch`       | Buscar uma URL `http` ou `https` e retornar Markdown legível ou uma imagem suportada. Uma ferramenta de host, não uma busca do provedor                                             |
+| `delay`           | Exposta quando tarefas em segundo plano estão ativadas. Aguarda uma duração (`seconds`) ou até que uma tarefa em segundo plano (`task_id`) termine                                  |
+| `stop_task`       | Exposta quando tarefas em segundo plano estão ativadas. Interrompe uma tarefa em segundo plano em execução (`task_id`)                                                              |
+| `generate_image`  | Exposta após você atribuir um modelo de imagem em **Configurações → Modelos**. Gera de 1 a 10 imagens ou edita imagens de referência. O modo Ask não pode chamá-la                  |
+| `generate_video`  | Exposta após você atribuir um modelo de vídeo em **Configurações → Modelos**. Gera um vídeo curto. O modo Ask não pode chamá-la                                                    |
+| `get_diagnostics` | Exposta quando o LSP está ativado e um servidor de linguagem está pronto. Passa `paths`; retorna erros e avisos. O modo Ask pode usá-la                                             |
+| `ask_questions`   | Perguntas estruturadas; o turno aguarda até você responder. Veja [Fazer perguntas](./ask-questions.mdx)                                                                             |
+| `subagent`        | Delegar trabalho a um agente filho ou retomar uma sessão existente. Veja [Subagentes](./subagents.mdx)                                                                              |
+| `create_plan`     | Somente no modo Plan. Escreve `plans/{name}.md`. O modo Ask não pode chamá-la. Veja [Modos](./modes.mdx)                                                                            |
+| `todo_list`       | Listar tarefas do thread atual                                                                                                                                                      |
+| `todo_write`      | Substituir a lista completa de tarefas da sessão atual                                                                                                                              |
+| `finish_task`     | Exposta apenas quando [Loop](./loop.mdx) está ativado. Marca a tarefa atual como concluída                                                                                          |
+| `dream_list`      | Quando [Dreams](../customize/dreams.mdx) está disponível no Desktop, lista resumos não expirados para o workspace e branch Git atuais                                               |
+| `dream_read`      | Ler um dream completo por id. Ferramentas de escrita (`dream_record`, `dream_update`, `dream_delete`) pertencem ao coletor em segundo plano, não à conversa                         |
 
-Edições e exclusões aguardam [approval](./approvals.mdx) no nível padrão. `shell` também aguarda.
+Edições e exclusões aguardam [aprovação](./approvals.mdx) no nível padrão. `shell` também aguarda.
 
 Servidores [MCP](../customize/mcp.mdx) e extensões configurados adicionam mais ferramentas à mesma lista.
+
+## Truncamento e arquivamento da saída de ferramentas
+
+Quando a saída de uma ferramenta excede o orçamento de tamanho de injeção de contexto, o {{product.name|mdx}} trunca o resultado colocado no histórico do modelo — mantendo trechos do início e do fim — e arquiva a saída completa em disco no diretório de dados (`tool-output-archives/`). A mensagem truncada inclui o caminho do arquivo arquivado para que o agente possa inspecionar detalhes omitidos sob demanda com `read_file`.
+
+## MCP Apps
+
+Uma ferramenta [MCP](../customize/mcp.mdx) pode declarar um recurso `ui://` (`_meta.ui.resourceUri`) para renderizar um App interativo em sandbox dentro do cartão da ferramenta. No Desktop, um MCP App pode ser executado inline na conversa, flutuar em picture-in-picture (PiP), expandir para tela cheia ou abrir como uma aba do workspace.
+
+## Lembretes de contexto e Skills ativas
+
+- **Lembretes de `AGENTS.md` aninhados** — Quando ferramentas de arquivo ou workspace acessam caminhos dentro de subdiretórios que contêm um arquivo `AGENTS.md` (ou quando um arquivo visto anteriormente é alterado), o runtime anexa um lembrete do mais próximo ao mais distante ao resultado da ferramenta para que o agente leia essas instruções mais próximas com `read_file`. Consulte [Regras](../customize/rules.mdx).
+- **Skills ativadas explicitamente** — Quando você ativa uma [Skill](../customize/skills.mdx) para um turno, o {{product.name|mdx}} anexa suas instruções completas a essa mensagem do usuário em um bloco `<active_skill>` em vez de pré-carregar todas as Skills no prompt do sistema.
 
 ## Ferramentas do provedor [#provider-tools]
 
@@ -39,4 +54,6 @@ Os provedores podem expor suas próprias ferramentas — pesquisa na web, interp
 
 Dependendo da declaração, uma chamada é executada dentro da requisição ao upstream ou é executada pelo {{product.name|mdx}} via HTTP conforme declarado, com o resultado gravado de volta como resultado da ferramenta. Nos dois casos, ela é renderizada como uma chamada de ferramenta MCP, e o runtime nunca altera por conta própria os parâmetros declarados.
 
-A opção **Ferramentas do provedor** em **Configurações → Agentes** (`agents.providerTools.enabled`, ligada por padrão) controla todas elas de uma vez. A lista por provedor das ferramentas declaradas está em [Provedores](../providers.mdx).
+A opção **Ferramentas do provedor** em **Configurações → Agentes** (`agents.providerTools.enabled`, ligada por padrão) controla todas as ferramentas nativas do provedor de uma vez. A lista por provedor das ferramentas declaradas está em [Provedores](../providers.mdx).
+
+Conectores de pesquisa standalone (como Exa via [MCP](../customize/mcp.mdx) ou uma [extensão](../customize/extensions.mdx) integrada) são separados das ferramentas nativas do provedor: eles são executados como ferramentas MCP independentemente de qual provedor de modelo está ativo e não são controlados pela opção Ferramentas do provedor.

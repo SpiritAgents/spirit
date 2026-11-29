@@ -3,13 +3,17 @@ title: 迴圈
 description: 讓 agent 持續工作，直到它呼叫 finish_task。
 ---
 
-迴圈 (Loop) 是一種工作階段切換。當它開啟時，一般的 assistant 訊息**不會**結束回合。預期 agent 會持續使用工具，直到任務完成，然後呼叫 `finish_task`。
+迴圈 (Loop) 是一種工作階段切換。當它開啟時，一般的 assistant 訊息**不會**結束回合——執行階段會提示 agent 重新檢視目標並持續使用工具，直到任務完成後再呼叫 `finish_task`。
 
 ## 開啟它
 
 在 Desktop 上，在 composer 中啟用迴圈 (`/loop` 晶片)。在 CLI TUI 中，執行 `/loop`。
 
 `finish_task` 只有在迴圈開啟時才可使用。如果迴圈關閉且模型仍呼叫它，{{product.name|mdx}} 會將該呼叫拒絕為未知工具。
+
+## 壓縮與倒帶
+
+長時間的迴圈可能會觸發對話壓縮（在觸及上下文上限時自動觸發，或手動觸發），若執行偏離方向，你也可以[倒帶](./sessions.mdx#rewind)歷史記錄。每當壓縮移除訊息或倒帶替換歷史記錄時，巢狀 `AGENTS.md` 的提醒追蹤會重設，讓繼續執行的 agent 再次造訪這些子目錄時重新收到提醒。
 
 ## 何時使用
 

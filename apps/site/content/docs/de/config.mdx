@@ -24,32 +24,39 @@ Typische Dateien:
   config.json
   mcp.json
   hooks.json
+  tasks.json
+  workspace-capability-trust.json
   AGENTS.md
   skills/
   chats/
+  transcripts/
   plans/
   extensions/
   automations/
   dreams/
+  dream-logs/
   server.token
   server/instances/
 ```
 
-CLI-Binärdateien verwenden SPIRIT_HOME. Unter Unix können Stable-Installation und gemeinsame Daten dasselbe übergeordnete Verzeichnis nutzen; bin/ und cli/ bleiben Installationsdateien. Die Installationseinstellung bestimmt nicht das gemeinsame Datenverzeichnis.
+CLI-Binärdateien verwenden `SPIRIT_HOME`. Unter Unix können Stable-Installation und gemeinsame Daten dasselbe übergeordnete Verzeichnis nutzen; `bin/` und `cli/` bleiben Installationsdateien. Die Installationseinstellung bestimmt nicht das gemeinsame Datenverzeichnis.
 
 ## config.json v1
 
 `schemaVersion` muss `1` sein. Jeder andere Wert wird abgelehnt – löschen Sie die alte Datei und [verbinden Sie einen Anbieter neu](./providers.mdx). Es gibt keine Migration aus älteren Formen.
 
-Kernfelder:
+Kernfelder auf oberster Ebene:
 
 - `providers` – verbundene Anbieter: Endpunkt, Transport, Zugangsdaten, Modelle
 - `activeModel`
 - `imageGenerationModel` / `videoGenerationModel` / `secondaryLanguageModel`
 - `agents` – Agent-Schalter wie `agents.providerTools.enabled`
 - `permission` – Zulassungsregeln für Berechtigungen
+- `webHost` – Einstellungen der [Remote-Steuerung](./customize/remote-control.mdx) und Einträge gekoppelter Geräte
 
 `activeModel` und die anderen Modell-Slots sind Modellreferenzen: `{ "providerId": "…", "name": "…" }`, wobei `providerId` eine `providers[].id` ist und `name` eines ihrer `models[].name`.
+
+Unbekannte Schlüssel auf oberster Ebene in `config.json` bleiben bei Abschnitts-Merges und Schreibvorgängen erhalten (Pass-through), sodass nicht verwandte Tool- oder zukünftige Einstellungen Aktualisierungen überstehen.
 
 ### Anbietereinträge
 
@@ -67,15 +74,28 @@ Felder auf Verbindungsebene:
 - `providerTools` – Werkzeuge, die der Anbieter bereitstellt (Websuche, Code-Interpreter). Siehe [Anbieter-Werkzeuge](./agent/tools.mdx#provider-tools)
 - `fileUpload` – der Upload-Kanal für lokale Dateien, die nicht inline gehen sollen (`path` / `url`, `purpose`, `idPath`, `refTemplate`, `maxBytes`). Fehlt er, gehen Medien inline
 - `imageApi` / `videoApi` – API-Formnamen für Bild- / Videogenerierung; fehlt sie, gibt es keine solche Generierung
-- `options` – Transportparameter; der zulässige Schlüsselsatz hängt von `transportKind` × `sdk` ab (`awsRegion` für bedrock, `project` / `location` für `@ai-sdk/google-vertex`, die Schalter `auth` / `storedState` / `applyPatch` bei open-responses). Unbekannte Schlüssel werden abgelehnt
+- `options` – Transportparameter; der zulässige Schlüsselsatz hängt von `transportKind` × `sdk` ab, und unbekannte Schlüssel werden abgelehnt:
+  - `bedrock`: `awsRegion`
+  - `@ai-sdk/google-vertex`: `project`, `location`
+  - `open-responses`: `auth` (`"aws-sigv4"` / `"chatgpt-oauth"`), `storedState`, `statelessStreamingResponses`, `responsesFileUpload`, `applyPatch`, `reasoningSummary`, `defaultInputItemStatus`, `openRouterAnthropicReasoning`
+  - `openai-compatible`: `toolsRejectReasoningEffort`, `maxInlineMediaBytes`, `inlineImageInput`, `applyPatch`, `chatMediaValidation`, `openRouterAnthropicReasoning`
 - `models` (erforderliches Array, darf leer sein)
 
-Felder auf Modellebene – `capabilities`, `contextLength`, `outputLimit`, `reasoningEffort`, `supportedReasoningEfforts`, `reasoningMode`, `supportedReasoningModes`, `supportsThinkingType`, `supportsThinkingSwitch`, `thinkingSwitch`, `serviceTiers`, `serviceTier` – können auch flach am Anbietereintrag deklariert werden als Standardwerte, die jedes Modell erbt; die eigene Deklaration des Modells gewinnt. Innerhalb von `models[]` ist alles außer `name` optional, und fehlend bedeutet nicht deklariert, nicht ein Standardwert.
+Vererbbare Felder auf Modellebene – `capabilities`, `contextLength`, `outputLimit`, `reasoningEffort`, `supportedReasoningEfforts`, `effortSemantics`, `effort`, `supportedEfforts`, `defaultEffort`, `thinkingCapabilities`, `reasoningMode`, `supportedReasoningModes`, `supportsThinkingType`, `supportsThinkingSwitch`, `thinkingSwitch`, `serviceTiers`, `serviceTier` – können auch flach am Anbietereintrag deklariert werden als Standardwerte, die jedes Modell erbt; die eigene Deklaration des Modells gewinnt. Innerhalb von `models[]` ist alles außer `name` optional, und fehlend bedeutet nicht deklariert, nicht ein Standardwert.
 
-- `capabilities`-Token: `languageModel`, `image`, `audio`, `video`, `imageGeneration`, `videoGeneration`
+Reine Modellfelder (gültig innerhalb von `models[]`, niemals vom Anbietereintrag geerbt):
+
+- `thinkingEnabled` – Ihr Thinking-An/Aus-Zustand (keine Fähigkeitsdeklaration); erfordert `supportsThinkingSwitch: true`
+- `applyPatch` – aktiviert `apply_patch` für ein einzelnes Modell (`true`, bei `openai-compatible` oder `open-responses`)
+- `transportKind` und `sdk` – Verbindungsüberschreibung pro Modell; beide müssen zusammen deklariert werden
+
+Wichtige Regeln für Modellfelder:
+
+- `capabilities`-Token: `languageModel`, `image`, `audio`, `document`, `video`, `imageGeneration`, `videoGeneration`
 - `outputLimit` ist die Ausgabe-Token-Obergrenze, getrennt von `contextLength`
 - `supportedReasoningEfforts` / `supportedReasoningModes` / `serviceTiers` sind die einzige Quelle für Auswahl und Validierung – eine Auswahl außerhalb der Liste ist ein Fehler beim Laden, niemals still geklemmt
-- `thinkingEnabled` ist Ihr Thinking-An/Aus-Zustand (keine Fähigkeitsdeklaration); nur auf Modellebene und erfordert deklariertes `supportsThinkingSwitch`
+- Modelle mit Output-Effort setzen `effortSemantics: "output"` mit `supportedEfforts`, optionalem `defaultEffort` und `effort` (`"default"` oder ein deklarierter Aufwand); diese dürfen nicht mit `reasoningEffort` / `supportedReasoningEfforts` gemischt werden
+- `thinkingCapabilities` deklariert `{ supported?: boolean, types?: { adaptive?, betweenTools?, disabled?, enabled? } }`
 
 ### Schlüsselkanäle
 
@@ -99,9 +119,21 @@ Zusammengesetzte Zugangsdaten (Bedrock IAM, Vertex-Dienstkonten) verwenden statt
 
 Slot-Namen sind Protokollfelder – `apiKey`, `accessKeyId` / `secretAccessKey` (Bedrock IAM / SigV4), `clientEmail` / `privateKey` (Vertex) – und unbekannte Slots werden abgelehnt. Jeder Slot löst `value` → `env` → `keyring` → interner Schlüsselbund auf (`provider::{id}::{slot}`; der `apiKey`-Slot ist schlicht `provider::{id}`). Flache Schlüssel und `credentials.apiKey` können in einem Eintrag nicht koexistieren.
 
+**ChatGPT-OAuth**-Einträge (`options.auth: "chatgpt-oauth"`) speichern ein erneuerbares OAuth-Bundle im internen Schlüsselbund unter `provider::{id}::oauth` statt in einem API-Schlüssel-Slot.
+
 ### agents.providerTools
 
 `agents.providerTools.enabled` steuert alle anbieterdeklarierten Werkzeuge auf einmal (umbenannt aus `agents.webSearch.enabled`; die Semantik ist unverändert: Opt-out, standardmäßig an). Auf `false` gesetzt, erreichen weder Anbieter-Werkzeug-Einträge noch Body-Schalter die Anfragen.
+
+### Remote-Steuerung (`webHost`)
+
+Die [Remote-Steuerung](./customize/remote-control.mdx) speichert ihre Konfiguration und das Inventar gekoppelter Geräte unter dem obersten Abschnitt `webHost` in `config.json`:
+
+- `enabled` – ob die Remote-Steuerung aktiviert ist (standardmäßig `false`)
+- `host` – Abhöradresse (standardmäßig `"127.0.0.1"`)
+- `port` – Abhörport (standardmäßig `7788`)
+- `hasCompletedPairing` – ob mindestens ein Remote-Gerät die Kopplung abgeschlossen hat
+- `devices` – genehmigte Remote-Geräte (`id`, `name`, SHA-256 `tokenHash` und Verbindungsmetadaten; rohe Bearer-Tokens werden niemals gespeichert)
 
 ### Katalogaktualisierung und Neuverbindung
 
@@ -130,21 +162,23 @@ Die alte `tool-permissions.json` (von der Schaltfläche „Immer vertrauen“ ge
 
 | Pfad                                             | Rolle                                                 |
 | ------------------------------------------------ | ----------------------------------------------------- |
-| `{{product.workspaceDataFolderName}}/AGENTS.md`    | Arbeitsbereichs-[Regel](./customize/rules.mdx)        |
-| `{{product.workspaceDataFolderName}}/skills/`    | Arbeitsbereichs-[Skills](./customize/skills.mdx) |
+| `{{product.workspaceDataFolderName}}/AGENTS.md`  | Arbeitsbereichs-[Regel](./customize/rules.mdx)        |
+| `{{product.workspaceDataFolderName}}/skills/`    | Arbeitsbereichs-[Skills](./customize/skills.mdx)      |
 | `{{product.workspaceDataFolderName}}/mcp.json`   | Arbeitsbereichs-[MCP](./customize/mcp.mdx)            |
 | `{{product.workspaceDataFolderName}}/hooks.json` | Arbeitsbereichs-[Hooks](./customize/hooks.mdx)        |
+| `{{product.workspaceDataFolderName}}/tasks.json` | Arbeitsbereichs-[Tasks](./customize/tasks.mdx)        |
 
-Ebenfalls verwendet: `{workspace}/AGENTS.md`, `{workspace}/.agents/skills/`, `~/.agents/AGENTS.md`, `~/.agents/skills/`, `{workspace}/plans/`.
+Ebenfalls verwendet: `{workspace}/AGENTS.md`, `{workspace}/.agents/skills/`, `{workspace}/.vscode/tasks.json`, `~/.agents/AGENTS.md`, `~/.agents/skills/`, `{workspace}/plans/`.
 
 ## Umgebungsvariablen
 
-| Variable                                                          | Rolle                                    |
-| ----------------------------------------------------------------- | ---------------------------------------- |
-| `SPIRIT_DATA_DIR`                                                 | Datenverzeichnis                         |
-| `SPIRIT_SERVER_DATA_DIR`                                          | Server-Datenverzeichnis (gewinnt)        |
-| `SPIRIT_ACP_DATA_DIR` / `SPIRIT_ACP_WORKSPACE`                    | [ACP](./acp.mdx)                         |
-| `SPIRIT_HOME` / `SPIRIT_VERSION` / `SPIRIT_DOWNLOAD_HOST`         | CLI-Installationsprogramm                |
-| `SPIRIT_API_KEY` / `SPIRIT_API_BASE`                              | [CLI](./cli.mdx)-Prozessüberschreibungen |
-| `SPIRIT_WEB_HOST` / `SPIRIT_WEB_PORT` / `SPIRIT_DESKTOP_WEB_HOST` | Desktop-Webhost                          |
-| `SPIRIT_TERMINAL_SHELL`                                           | Desktop-PTY-Shell                        |
+| Variable                                                          | Rolle                                                       |
+| ----------------------------------------------------------------- | ----------------------------------------------------------- |
+| `SPIRIT_DATA_DIR`                                                 | Datenverzeichnis                                            |
+| `SPIRIT_SERVER_DATA_DIR`                                          | Server-Datenverzeichnis (gewinnt)                           |
+| `SPIRIT_PRODUCT_QUALITY`                                          | Build-Quality (`stable` oder `dev`)                         |
+| `SPIRIT_ACP_DATA_DIR` / `SPIRIT_ACP_WORKSPACE`                    | [ACP](./acp.mdx)                                            |
+| `SPIRIT_HOME` / `SPIRIT_VERSION` / `SPIRIT_DOWNLOAD_HOST`         | CLI-Installationsprogramm                                   |
+| `SPIRIT_API_KEY` / `SPIRIT_API_BASE`                              | [CLI](./cli.mdx)-Prozessüberschreibungen                    |
+| `SPIRIT_WEB_HOST` / `SPIRIT_WEB_PORT` / `SPIRIT_DESKTOP_WEB_HOST` | Host der [Remote-Steuerung](./customize/remote-control.mdx) |
+| `SPIRIT_TERMINAL_SHELL`                                           | Desktop-PTY-Shell                                           |

@@ -1,17 +1,35 @@
 ---
 title: 規則
-description: AGENTS.md、{{product.workspaceDataFolderName}}/AGENTS.md，以及您的使用者 AGENTS.md。
+description: AGENTS.md、{{product.workspaceDataFolderName}}/AGENTS.md、巢狀 AGENTS.md 探索與使用者規則。
 ---
 
-規則是以 Markdown 撰寫，Agent 會隨時參考。共有四個位置：
+規則是以 Markdown 撰寫的指示，Agent 會連同系統提示詞一併參考。每個規則檔案都會以完整的 Markdown 檔案載入——不支援 `paths`、`globs` 或 `alwaysApply` frontmatter 篩選。
 
-| 範圍                  | 路徑                      |
-| --------------------- | ------------------------- | --------------------------------------------------------- |
-| 工作區 Agents 檔案    | `{workspace}/AGENTS.md`   |
-| 工作區 {{product.name|mdx}} 規則                | `{workspace}/{{product.workspaceDataFolderName}}/AGENTS.md` |
-| 使用者規則            | `{spiritDataDir}/AGENTS.md` |
-| 使用者 agents | `~/.agents/AGENTS.md` |
+## 頂層與使用者規則插槽
 
-在 `AGENTS.md` 中撰寫專案慣例，以便任何開啟儲存庫的人都能看到。使用 `{{product.workspaceDataFolderName}}/AGENTS.md` 存放 {{product.name|mdx}} 特有的註記，這些註記您不會放入通用的 agents 檔案中。使用使用者規則來記錄您跨工作區的偏好設定。
+共有四個固定的探索插槽：
 
-在**設定 → 規則**中管理位置。內建的技能與 `create-rule` 可以為您草擬規則檔案。[擴充功能](../develop/extensions.mdx) 捆綁的 rule 只在該擴充功能啟用時生效，不會出現在此設定清單。
+| 範圍                             | 路徑                                                       |
+| -------------------------------- | ---------------------------------------------------------- |
+| 工作區 {{product.name|mdx}} 規則 | `{workspace}/{{product.workspaceDataFolderName}}/AGENTS.md` |
+| 工作區 `AGENTS.md`               | `{workspace}/AGENTS.md`                                    |
+| 使用者規則                       | `{spiritDataDir}/AGENTS.md`                                |
+| 使用者 `AGENTS.md`               | `~/.agents/AGENTS.md`                                      |
+
+在 `{workspace}/AGENTS.md` 中撰寫共用的專案慣例，以便任何開啟儲存庫的人都能看到。使用 `{workspace}/{{product.workspaceDataFolderName}}/AGENTS.md` 存放 {{product.name|mdx}} 特有的註記，這些註記您不會放入通用檔案中。使用 `{spiritDataDir}/AGENTS.md` 或通用的使用者層級 `~/.agents/AGENTS.md` 記錄跨工作區的偏好設定。
+
+檔案存在時，探索到的插槽預設會啟用。您可以透過規則狀態覆寫（`{spiritDataDir}/rules-state.json`）在 Desktop 的**設定 → 規則**或 CLI TUI 的 `/rule` 中啟用或停用個別插槽。內建的 Skill `create-rule` 可以為您草擬規則檔案。
+
+## 巢狀 `AGENTS.md` 探索
+
+子目錄中的 `AGENTS.md` 檔案會按需探索，而不是預先載入至系統提示詞：
+
+- 當檔案或工作區工具（`read_file`、`create_file`、`edit_file`、`delete_file`、`apply_patch`、`ls`、`glob`、`grep`、`shell`、`get_diagnostics`）或附加的工作區檔案觸及子目錄下的路徑時，{{product.name|mdx}} 會向上遍歷以收集適用的 `AGENTS.md` 檔案（對 `ls` 也會檢查直接子目錄，並略過 `.git` 與 `node_modules`）。
+- 執行階段會注入一則提醒，告知智慧體在依據假設行動前先使用 `read_file` 讀取探索到的 `AGENTS.md` 檔案。
+- 距離較近的 `AGENTS.md` 檔案會列在最前面，並優先於上層檔案。
+- 傳遞會依標準路徑與 SHA-256 內容雜湊在每個工作階段中去除重複：已注入系統提示詞或在目前上下文中已看過的檔案不會重複提醒，除非磁碟上的內容變更，此時會將其標記為已更新。在**設定 → 規則**中明確停用的路徑，或遭 `read_file` 權限拒絕的路徑會被略過。
+- 上下文壓縮（移除訊息時）或歷史記錄倒帶會重設動態追蹤器，使巢狀 `AGENTS.md` 檔案能在更新後的上下文中再次獲得提醒。
+
+## 擴充功能貢獻的規則
+
+[擴充功能](../develop/extensions.mdx)中隨附的規則只要該擴充功能處於啟用狀態，就會以模型可見的貢獻上下文形式注入。它們不會出現在**設定 → 規則**插槽清單中。
