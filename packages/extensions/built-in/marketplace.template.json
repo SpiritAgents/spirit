@@ -9,6 +9,13 @@
   },
   "extensions": [
     {
+      "name": "browser",
+      "source": "./extensions/browser",
+      "icon": "./extensions/browser/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
       "name": "exa",
       "source": "./extensions/exa",
       "icon": "./extensions/exa/icon.svg",
