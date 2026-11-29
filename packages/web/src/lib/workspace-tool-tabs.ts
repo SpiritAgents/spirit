@@ -3,10 +3,8 @@ import type {
   DesktopExtensionDesktopTabScope,
 } from "@spiritagent/api/types";
 
-export type WorkspaceToolTabKind = "files" | "terminal" | "git" | "browser" | "task";
+export type WorkspaceToolTabKind = "files" | "terminal" | "git" | "task";
 export type WorkspaceBuiltInToolTabKind = WorkspaceToolTabKind;
-
-export const BROWSER_NEW_TAB_SENTINEL = "__spirit_browser_new_tab__";
 
 export type WorkspaceExtensionToolTabScope =
   | { kind: Extract<DesktopExtensionDesktopTabScope, "window-shared"> }
@@ -24,8 +22,6 @@ type WorkspaceToolTabBase = {
 export type WorkspaceBuiltInToolTab = WorkspaceToolTabBase & {
   kind: "built-in";
   builtInKind: WorkspaceBuiltInToolTabKind;
-  /** Only used when builtInKind === "browser"; the sentinel represents the built-in new tab page. */
-  browserUrl?: string;
   /** Only used when builtInKind === "files"; workspace-relative path of the current file. */
   filesWorkspacePath?: string;
   filesViewMode?: "edit" | "preview";
@@ -67,7 +63,6 @@ const KIND_BASE_LABEL_KEY: Record<WorkspaceToolTabKind, string> = {
   files: "workspace.files",
   terminal: "workspace.terminal",
   git: "workspace.gitTab",
-  browser: "workspace.browser",
   task: "workspace.taskTab",
 };
 
@@ -85,16 +80,8 @@ export function isWorkspaceToolTabKind<K extends WorkspaceToolTabKind>(
   return tab?.kind === "built-in" && tab.builtInKind === kind;
 }
 
-export function isBrowserNewTabUrl(url: string | undefined): boolean {
-  return url === BROWSER_NEW_TAB_SENTINEL || url === undefined || url === "";
-}
-
 export function createWorkspaceToolTab(kind: WorkspaceToolTabKind): WorkspaceBuiltInToolTab {
-  const tab: WorkspaceBuiltInToolTab = { id: newTabId(), kind: "built-in", builtInKind: kind };
-  if (kind === "browser") {
-    tab.browserUrl = BROWSER_NEW_TAB_SENTINEL;
-  }
-  return tab;
+  return { id: newTabId(), kind: "built-in", builtInKind: kind };
 }
 
 export function createExtensionWorkspaceToolTab(input: {
@@ -142,27 +129,17 @@ export function createMcpAppWorkspaceToolTab(input: {
   };
 }
 
-export type WorkspaceToolTabsDefaultsOptions = {
-  /** The Electron desktop app includes a browser tab by default; the Web host only has Files / Terminal / Git. */
-  includeBrowser?: boolean;
-};
-
-/** Default workspace tabs: Files, Terminal, Git; Electron may additionally include Browser. */
-export function createDefaultWorkspaceToolTabs(
-  options: WorkspaceToolTabsDefaultsOptions = {},
-): WorkspaceToolTab[] {
+/** Default workspace tabs: Files, Terminal, and Git. */
+export function createDefaultWorkspaceToolTabs(): WorkspaceToolTab[] {
   const kinds: WorkspaceToolTabKind[] = ["files", "terminal", "git"];
-  if (options.includeBrowser) {
-    kinds.push("browser");
-  }
   return kinds.map((kind) => createWorkspaceToolTab(kind));
 }
 
-export function createInitialWorkspaceToolsState(includeBrowser = false): {
+export function createInitialWorkspaceToolsState(): {
   tabs: WorkspaceToolTab[];
   activeTabId: string;
 } {
-  const tabs = createDefaultWorkspaceToolTabs({ includeBrowser });
+  const tabs = createDefaultWorkspaceToolTabs();
   return { tabs, activeTabId: defaultActiveWorkspaceToolTabId(tabs) };
 }
 
@@ -266,67 +243,7 @@ export function addWorkspaceTaskTab(
   return { tabs: [...tabs, tab], activeId: tab.id };
 }
 
-/** Opens a URL: prefers reusing an untitled empty browser tab, otherwise creates a new one. */
-export function openBrowserUrlInWorkspaceTabs(
-  tabs: readonly WorkspaceToolTab[],
-  url: string,
-): { tabs: WorkspaceToolTab[]; activeId: string } {
-  const vacant = tabs.find(
-    (tab) => isWorkspaceToolTabKind(tab, "browser") && !tab.tabTitle?.trim(),
-  );
-  if (vacant) {
-    return {
-      tabs: tabs.map((tab) => (tab.id === vacant.id ? { ...tab, browserUrl: url } : tab)),
-      activeId: vacant.id,
-    };
-  }
-  return addWorkspaceBrowserTabWithUrl(tabs, url);
-}
-
-/** Creates a browser sub-tab with the target URL directly. */
-export function addWorkspaceBrowserTabWithUrl(
-  tabs: readonly WorkspaceToolTab[],
-  url: string,
-): { tabs: WorkspaceToolTab[]; activeId: string } {
-  const tab = createWorkspaceToolTab("browser");
-  tab.browserUrl = url;
-  return { tabs: [...tabs, tab], activeId: tab.id };
-}
-
-/** Adds or removes the browser tab according to host capabilities, and fixes activeId. */
-export function normalizeWorkspaceToolTabsForHost(
-  tabs: readonly WorkspaceToolTab[],
-  activeId: string,
-  includeBrowser: boolean,
-): { tabs: WorkspaceToolTab[]; activeId: string } {
-  let nextTabs = [...tabs];
-
-  if (includeBrowser) {
-    if (!nextTabs.some((tab) => isWorkspaceToolTabKind(tab, "browser"))) {
-      nextTabs = [...nextTabs, createWorkspaceToolTab("browser")];
-    }
-  } else {
-    const withoutBrowser = nextTabs.filter((tab) => !isWorkspaceToolTabKind(tab, "browser"));
-    nextTabs =
-      withoutBrowser.length > 0
-        ? withoutBrowser
-        : createDefaultWorkspaceToolTabs({ includeBrowser: false });
-  }
-
-  const activeStillValid = nextTabs.some((tab) => tab.id === activeId);
-  return {
-    tabs: nextTabs,
-    activeId: activeStillValid ? activeId : defaultActiveWorkspaceToolTabId(nextTabs),
-  };
-}
-
-function shouldEnsureTabKindAfterClose(
-  kind: WorkspaceToolTabKind,
-  options: WorkspaceToolTabsDefaultsOptions,
-): boolean {
-  if (kind === "browser") {
-    return options.includeBrowser === true;
-  }
+function shouldEnsureTabKindAfterClose(kind: WorkspaceToolTabKind): boolean {
   return kind === "files" || kind === "terminal" || kind === "git";
 }
 
@@ -334,7 +251,6 @@ export function closeWorkspaceToolTab(
   tabs: readonly WorkspaceToolTab[],
   activeId: string,
   closeId: string,
-  options: WorkspaceToolTabsDefaultsOptions = {},
 ): { tabs: WorkspaceToolTab[]; activeId: string } {
   const closeIndex = tabs.findIndex((t) => t.id === closeId);
   if (closeIndex < 0) {
@@ -351,7 +267,7 @@ export function closeWorkspaceToolTab(
   if (
     closingTab.kind === "built-in" &&
     kindExhausted &&
-    shouldEnsureTabKindAfterClose(closingTab.builtInKind, options)
+    shouldEnsureTabKindAfterClose(closingTab.builtInKind)
   ) {
     recreatedTab = createWorkspaceToolTab(closingTab.builtInKind);
     nextTabs = [...nextTabs, recreatedTab];

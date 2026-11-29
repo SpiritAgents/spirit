@@ -120,6 +120,26 @@ test("PR chips route their URL and source tab through the generic extension disp
   );
 });
 
+test("browser element chips route their pageUrl and source tab through open-url", () => {
+  const target = {
+    kind: "element",
+    pageUrl: "http://127.0.0.1:3000/dashboard",
+    sourceTabId: "browser-ext-1",
+  };
+  assert.deepEqual(resolveComposerChipNavigate(target, env()), {
+    navigable: true,
+    action: { type: "open-url", url: target.pageUrl, sourceTabId: target.sourceTabId },
+  });
+  assert.equal(
+    resolveComposerChipNavigate(target, env({ supportsBrowserTabs: false })).navigable,
+    false,
+  );
+  assert.equal(
+    resolveComposerChipNavigate({ ...target, pageUrl: "javascript:alert(1)" }, env()).navigable,
+    false,
+  );
+});
+
 test("session chips require a transcriptPath match in the session list", () => {
   const sessions = [
     { path: "/tmp/chats/chat-1.json", transcriptPath: "/tmp/transcripts/a/transcript.json" },

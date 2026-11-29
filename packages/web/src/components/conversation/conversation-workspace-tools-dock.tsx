@@ -109,7 +109,6 @@ export function ConversationWorkspaceToolsDock({
         onFileSnippetAddToThread={composerInsert.handleFileSnippetAddToThread}
         onWorkspaceFileAddToThread={composerInsert.handleWorkspaceFileAddToThread}
         onGitCommitAddToThread={composerInsert.handleGitCommitAddToThread}
-        onBrowserOpenInNewTab={workspaceTools.openBrowserUrlInNewTab}
         browserTabEnabled={workspaceTools.browserTabEnabled}
 
         codeCompletionEnabled={snapshot?.codeCompletion?.userEnabled !== false}

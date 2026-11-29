@@ -738,7 +738,7 @@ export interface DesktopExtensionDesktopTab {
   authorization?: string;
 }
 
-export type DesktopWorkspaceBuiltInToolTabKind = "files" | "terminal" | "git" | "browser" | "task";
+export type DesktopWorkspaceBuiltInToolTabKind = "files" | "terminal" | "git" | "task";
 
 export type DesktopWorkspaceExtensionToolTabScope =
   | { kind: "window-shared" }
@@ -754,7 +754,6 @@ interface DesktopWorkspaceToolTabBase {
 export interface DesktopWorkspaceBuiltInToolTab extends DesktopWorkspaceToolTabBase {
   kind: "built-in";
   builtInKind: DesktopWorkspaceBuiltInToolTabKind;
-  browserUrl?: string;
   filesWorkspacePath?: string;
   filesViewMode?: "edit" | "preview";
   taskKey?: string;

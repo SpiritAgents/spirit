@@ -366,38 +366,15 @@ declare global {
     ptyResize(id: string, cols: number, rows: number): void;
     ptyKill(id: string): Promise<void>;
     openSystemTerminal(cwd: string): Promise<void>;
-    openBrowserUrl(url: string): Promise<void>;
+    openUrl(url: string): Promise<void>;
     openEmailComposer(email: string): Promise<void>;
-    subscribeBrowserOpenUrl(callback: (url: string) => void): () => void;
-    listLocalListeningEndpoints(): Promise<
-      Array<{ port: number; address?: string; processName?: string; url?: string; title?: string }>
-    >;
-    scanLocalListeners(): void;
-    subscribeLocalListeners(callbacks: {
-      onFound: (item: {
-        port: number;
-        address?: string;
-        processName?: string;
-        url?: string;
-        title?: string;
-      }) => void;
-      onDone: () => void;
-    }): () => void;
+    subscribeOpenUrl(callback: (url: string) => void): () => void;
     ptySubscribe(callbacks: {
       onData: (payload: { id: string; data: string }) => void;
       onExit: (payload: { id: string; exitCode: number; signal?: number }) => void;
       onProcessTitle?: (payload: { id: string; title: string }) => void;
     }): () => void;
     ingestBrowserElementScreenshot(base64: string): Promise<string | null>;
-    registerBrowserGuestF12(tabId: string, guestWebContentsId: number): Promise<void>;
-    unregisterBrowserGuestF12(guestWebContentsId: number): Promise<void>;
-    bindBrowserGuestDevtools(
-      pageWebContentsId: number,
-      devtoolsWebContentsId: number,
-    ): Promise<void>;
-    openBrowserGuestDevtools(pageWebContentsId: number): Promise<boolean>;
-    closeBrowserGuestDevtools(pageWebContentsId: number): Promise<void>;
-    subscribeBrowserGuestF12(callback: (payload: { tabId: string }) => void): () => void;
     readClipboardText(): string;
     writeClipboardText(text: string): void;
     readClipboardContentKinds(): { hasText: boolean; hasImage: boolean; hasFile: boolean };

@@ -4,7 +4,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useWorkspaceToolsChromeActions } from "@/contexts/workspace-tools-chrome-context";
 import { useRecentFilePool } from "@/hooks/useRecentFilePool";
 import type { useDesktopRuntime } from "@/hooks/useDesktopRuntime";
-import { normalizeBrowserUrl } from "@/lib/browser-url";
 import { readWorkspaceToolsWidthRatio } from "@/lib/layout-prefs";
 import {
   buildRestoredMcpAppFullscreenTabs,
@@ -20,8 +19,6 @@ import {
   isWorkspaceToolTabKind,
   isWorkspaceToolTabVisibleInContext,
   focusFirstTabOfKind,
-  normalizeWorkspaceToolTabsForHost,
-  openBrowserUrlInWorkspaceTabs,
   type WorkspaceMcpAppToolTab,
 } from "@/lib/workspace-tool-tabs";
 import {
@@ -51,7 +48,7 @@ export function useWorkspaceToolsController({
   const { setOpen: setWorkspaceToolsOpen, enterFullScreen: enterWorkspaceToolsFullScreen } =
     useWorkspaceToolsChromeActions();
   const [initialWorkspaceTools] = useState(() => {
-    const base = createInitialWorkspaceToolsState(false);
+    const base = createInitialWorkspaceToolsState();
     const restored = buildRestoredMcpAppFullscreenTabs();
     return {
       tabs: [...base.tabs, ...restored.tabs],
@@ -73,7 +70,6 @@ export function useWorkspaceToolsController({
   }, [activeWorkspaceToolTabId, workspaceToolTabs]);
   const getWorkspaceToolTabs = useCallback(() => workspaceToolTabsRef.current, []);
   const getActiveWorkspaceToolTabId = useCallback(() => activeWorkspaceToolTabIdRef.current, []);
-  const workspaceToolsHostSyncedRef = useRef<typeof runtime.hostKind | null>(null);
   const workspaceToolsHostReadyRef = useRef(false);
   const workspaceToolsHostSignatureRef = useRef("");
   const workspaceToolsHostRevisionRef = useRef(-1);
@@ -83,6 +79,7 @@ export function useWorkspaceToolsController({
   const fetchWorkspaceToolTabs = runtime.getWorkspaceToolTabs;
   const subscribeWorkspaceToolTabsUpdates = runtime.subscribeWorkspaceToolTabsUpdates;
   const persistWorkspaceToolTabs = runtime.syncWorkspaceToolTabs;
+  const openExternalUrl = runtime.openExternalUrl;
 
   const [workspaceFilesPlanRevealNonce, setWorkspaceFilesPlanRevealNonce] = useState(0);
   const [workspaceFilesPlanRevealTargetId, setWorkspaceFilesPlanRevealTargetId] = useState<
@@ -103,23 +100,6 @@ export function useWorkspaceToolsController({
   const [workspaceFileRevealColumn, setWorkspaceFileRevealColumn] = useState<number | null>(null);
   const [workspaceToolsWidthRatio, setWorkspaceToolsWidthRatio] = useState(
     readWorkspaceToolsWidthRatio,
-  );
-
-  const openBrowserUrlInNewTab = useCallback(
-    (rawUrl: string) => {
-      if (runtime.hostKind !== "electron") {
-        return;
-      }
-      const url = normalizeBrowserUrl(rawUrl);
-      if (!url) {
-        return;
-      }
-      const navigation = openBrowserUrlInWorkspaceTabs(workspaceToolTabsRef.current, url);
-      setWorkspaceToolsOpen(true);
-      setWorkspaceToolTabs(navigation.tabs);
-      setActiveWorkspaceToolTabId(navigation.activeId);
-    },
-    [runtime.hostKind, setWorkspaceToolsOpen],
   );
 
   const recentFilePool = useRecentFilePool({
@@ -321,59 +301,30 @@ export function useWorkspaceToolsController({
     [revealWorkspaceDirectory, setWorkspaceToolsOpen],
   );
 
-  const focusOrOpenBrowserUrl = useCallback(
-    (rawUrl: string, preferTabId?: string) => {
-      if (runtime.hostKind !== "electron") {
-        return;
-      }
-      const url = normalizeBrowserUrl(rawUrl);
-      if (!url) {
-        return;
-      }
-      if (preferTabId) {
-        const tab = findWorkspaceToolTab(workspaceToolTabsRef.current, preferTabId);
-        if (isWorkspaceToolTabKind(tab, "browser")) {
-          setWorkspaceToolsOpen(true);
-          setWorkspaceToolTabs(
-            workspaceToolTabsRef.current.map((item) =>
-              item.id === preferTabId ? { ...item, browserUrl: url } : item,
-            ),
-          );
-          setActiveWorkspaceToolTabId(preferTabId);
-          return;
-        }
-      }
-      const tabs = workspaceToolTabsRef.current;
-      const vacant = tabs.find(
-        (tab) => isWorkspaceToolTabKind(tab, "browser") && !tab.tabTitle?.trim(),
-      );
-      const existing = vacant ?? tabs.find((tab) => isWorkspaceToolTabKind(tab, "browser"));
-      if (existing) {
-        setWorkspaceToolsOpen(true);
-        setWorkspaceToolTabs(
-          tabs.map((tab) => (tab.id === existing.id ? { ...tab, browserUrl: url } : tab)),
-        );
-        setActiveWorkspaceToolTabId(existing.id);
-        return;
-      }
-      openBrowserUrlInNewTab(url);
-    },
-    [openBrowserUrlInNewTab, runtime.hostKind, setWorkspaceToolsOpen],
-  );
-
   const openExtensionLink = runtime.openExtensionLink;
   const openWorkspaceUrl = useCallback(
     (url: string, sourceTabId?: string) => {
-      void openExtensionLink({ url, sourceTabId })
+      const trimmed = url.trim();
+      if (!trimmed || !URL.canParse(trimmed)) {
+        return;
+      }
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        return;
+      }
+      void openExtensionLink({ url: parsed.href, sourceTabId })
         .then((handled) => {
-          if (handled) setWorkspaceToolsOpen(true);
-          else focusOrOpenBrowserUrl(url);
+          if (handled) {
+            setWorkspaceToolsOpen(true);
+            return;
+          }
+          return openExternalUrl(parsed.href);
         })
         .catch((error: unknown) =>
           toast.error(error instanceof Error ? error.message : String(error)),
         );
     },
-    [openExtensionLink, focusOrOpenBrowserUrl, setWorkspaceToolsOpen],
+    [openExtensionLink, openExternalUrl, setWorkspaceToolsOpen],
   );
 
   const openWorkspacePlan = useCallback(() => {
@@ -429,26 +380,22 @@ export function useWorkspaceToolsController({
     [enterWorkspaceToolsFullScreen],
   );
 
-  const closeMcpAppTab = useCallback(
-    (instanceKey: string) => {
-      const existing = workspaceToolTabsRef.current.find(
-        (tab): tab is WorkspaceMcpAppToolTab =>
-          tab.kind === "mcp-app" && tab.instanceKey === instanceKey,
-      );
-      if (!existing) {
-        return;
-      }
-      const next = closeWorkspaceToolTab(
-        workspaceToolTabsRef.current,
-        activeWorkspaceToolTabIdRef.current,
-        existing.id,
-        { includeBrowser: browserTabEnabled },
-      );
-      setWorkspaceToolTabs(next.tabs);
-      setActiveWorkspaceToolTabId(next.activeId);
-    },
-    [browserTabEnabled],
-  );
+  const closeMcpAppTab = useCallback((instanceKey: string) => {
+    const existing = workspaceToolTabsRef.current.find(
+      (tab): tab is WorkspaceMcpAppToolTab =>
+        tab.kind === "mcp-app" && tab.instanceKey === instanceKey,
+    );
+    if (!existing) {
+      return;
+    }
+    const next = closeWorkspaceToolTab(
+      workspaceToolTabsRef.current,
+      activeWorkspaceToolTabIdRef.current,
+      existing.id,
+    );
+    setWorkspaceToolTabs(next.tabs);
+    setActiveWorkspaceToolTabId(next.activeId);
+  }, []);
 
   useEffect(() => {
     workspaceToolsHostReadyRef.current = false;
@@ -536,34 +483,12 @@ export function useWorkspaceToolsController({
   }
 
   useEffect(() => {
-    if (!runtimeApiReady || runtimeHostKind == null) {
-      return;
-    }
-    if (workspaceToolsHostSyncedRef.current === runtimeHostKind) {
-      return;
-    }
-    workspaceToolsHostSyncedRef.current = runtimeHostKind;
-    const includeBrowser = runtimeHostKind === "electron";
-    setWorkspaceToolTabs((prev) => {
-      const normalized = normalizeWorkspaceToolTabsForHost(
-        prev,
-        activeWorkspaceToolTabIdRef.current,
-        includeBrowser,
-      );
-      if (normalized.activeId !== activeWorkspaceToolTabIdRef.current) {
-        setActiveWorkspaceToolTabId(normalized.activeId);
-      }
-      return normalized.tabs;
-    });
-  }, [runtimeApiReady, runtimeHostKind]);
-
-  useEffect(() => {
     const bridge = window.spiritDesktop;
-    if (!bridge?.subscribeBrowserOpenUrl) {
+    if (!bridge?.subscribeOpenUrl) {
       return;
     }
-    return bridge.subscribeBrowserOpenUrl(openBrowserUrlInNewTab);
-  }, [openBrowserUrlInNewTab]);
+    return bridge.subscribeOpenUrl((url) => openWorkspaceUrl(url));
+  }, [openWorkspaceUrl]);
 
   const previousPlanModifiedAtRef = useRef<number | undefined>(undefined);
   const previousPlanExistsRef = useRef<boolean | undefined>(undefined);
@@ -640,8 +565,6 @@ export function useWorkspaceToolsController({
     workspaceFileRevealDirectoryOnly,
     workspaceFileRevealLine,
     workspaceFileRevealColumn,
-    openBrowserUrlInNewTab,
-    focusOrOpenBrowserUrl,
     openEditorFile,
     openWorkspaceFile,
     openWorkspaceFileInNewTab,

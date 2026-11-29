@@ -24,8 +24,8 @@ function openTerminalLink(uri: string): void {
     return;
   }
   const bridge = window.spiritDesktop;
-  if (bridge?.openBrowserUrl) {
-    void bridge.openBrowserUrl(trimmed);
+  if (bridge?.openUrl) {
+    void bridge.openUrl(trimmed);
     return;
   }
   window.open(trimmed, "_blank", "noopener,noreferrer");

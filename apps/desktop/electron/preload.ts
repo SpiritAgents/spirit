@@ -690,90 +690,26 @@ contextBridge.exposeInMainWorld("spiritDesktop", {
   openSystemTerminal(cwd: string) {
     return ipcRenderer.invoke("desktop:open-system-terminal", cwd);
   },
-  openBrowserUrl(url: string) {
-    return ipcRenderer.invoke("desktop:open-browser-url", { url });
+  openUrl(url: string) {
+    return ipcRenderer.invoke("desktop:open-url", { url });
   },
   openEmailComposer(email: string) {
     return ipcRenderer.invoke("desktop:open-email-composer", { email });
   },
-  subscribeBrowserOpenUrl(callback: (url: string) => void) {
+  subscribeOpenUrl(callback: (url: string) => void) {
     const onOpen = (_event: Electron.IpcRendererEvent, payload: { url?: string }) => {
       const url = typeof payload?.url === "string" ? payload.url.trim() : "";
       if (url) {
         callback(url);
       }
     };
-    ipcRenderer.on("desktop:browser-open-url", onOpen);
+    ipcRenderer.on("desktop:open-url", onOpen);
     return () => {
-      ipcRenderer.removeListener("desktop:browser-open-url", onOpen);
-    };
-  },
-  listLocalListeningEndpoints() {
-    return ipcRenderer.invoke("desktop:list-local-listeners");
-  },
-  scanLocalListeners() {
-    ipcRenderer.send("desktop:scan-local-listeners");
-  },
-  subscribeLocalListeners(callbacks: {
-    onFound: (item: {
-      port: number;
-      address?: string;
-      processName?: string;
-      url?: string;
-      title?: string;
-    }) => void;
-    onDone: () => void;
-  }) {
-    const onFound = (
-      _event: Electron.IpcRendererEvent,
-      item: { port: number; address?: string; processName?: string; url?: string; title?: string },
-    ) => {
-      callbacks.onFound(item);
-    };
-    const onDone = () => {
-      callbacks.onDone();
-    };
-    ipcRenderer.on("desktop:local-listener-found", onFound);
-    ipcRenderer.on("desktop:local-listeners-done", onDone);
-    return () => {
-      ipcRenderer.removeListener("desktop:local-listener-found", onFound);
-      ipcRenderer.removeListener("desktop:local-listeners-done", onDone);
+      ipcRenderer.removeListener("desktop:open-url", onOpen);
     };
   },
   ingestBrowserElementScreenshot(base64: string): Promise<string | null> {
     return ipcRenderer.invoke("desktop:ingest-browser-element-screenshot", { base64 });
-  },
-  registerBrowserGuestF12(tabId: string, guestWebContentsId: number): Promise<void> {
-    return ipcRenderer.invoke("desktop:browser-guest-register-f12", { tabId, guestWebContentsId });
-  },
-  unregisterBrowserGuestF12(guestWebContentsId: number): Promise<void> {
-    return ipcRenderer.invoke("desktop:browser-guest-unregister-f12", { guestWebContentsId });
-  },
-  bindBrowserGuestDevtools(
-    pageWebContentsId: number,
-    devtoolsWebContentsId: number,
-  ): Promise<void> {
-    return ipcRenderer.invoke("desktop:browser-guest-bind-devtools", {
-      pageWebContentsId,
-      devtoolsWebContentsId,
-    });
-  },
-  openBrowserGuestDevtools(pageWebContentsId: number): Promise<boolean> {
-    return ipcRenderer.invoke("desktop:browser-guest-open-devtools", { pageWebContentsId });
-  },
-  closeBrowserGuestDevtools(pageWebContentsId: number): Promise<void> {
-    return ipcRenderer.invoke("desktop:browser-guest-close-devtools", { pageWebContentsId });
-  },
-  subscribeBrowserGuestF12(callback: (payload: { tabId: string }) => void): () => void {
-    const onEvent = (_event: Electron.IpcRendererEvent, payload: { tabId?: string }) => {
-      if (typeof payload?.tabId === "string" && payload.tabId) {
-        callback({ tabId: payload.tabId });
-      }
-    };
-    ipcRenderer.on("desktop:browser-guest-f12", onEvent);
-    return () => {
-      ipcRenderer.removeListener("desktop:browser-guest-f12", onEvent);
-    };
   },
   readClipboardText() {
     return clipboard.readText();

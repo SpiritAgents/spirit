@@ -95,9 +95,9 @@ export function AgentsSettingsPanel({
                   underline={false}
                   aria-label={t("settings.providerToolsLearnMoreAria")}
                   onClick={(event) => {
-                    if (window.spiritDesktop?.openBrowserUrl) {
+                    if (window.spiritDesktop?.openUrl) {
                       event.preventDefault();
-                      void window.spiritDesktop.openBrowserUrl(providerToolsDocsUrl);
+                      void window.spiritDesktop.openUrl(providerToolsDocsUrl);
                     }
                   }}
                 >

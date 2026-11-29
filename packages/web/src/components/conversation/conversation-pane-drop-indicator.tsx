@@ -1,11 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 
 import { useConversationSplit } from "@/contexts/conversation-split-context";
-import {
-  applyPickerOverlayBox,
-  applyPickerOverlayGeometry,
-  hidePickerOverlayBox,
-} from "@/lib/browser-element-picker";
+import { applyOverlayBox, applyOverlayBoxGeometry, hideOverlayBox } from "@/lib/pane-overlay-box";
 import {
   paneDropIndicatorRect,
   visiblePaneDropZonesForDrag,
@@ -42,9 +38,9 @@ export function ConversationPaneDropIndicator() {
     if (shouldHide) {
       if (el.style.opacity === "1" || motionEnabledRef.current) {
         el.style.transition = OVERLAY_MOTION_TRANSITION;
-        hidePickerOverlayBox(el);
+        hideOverlayBox(el);
       } else {
-        hidePickerOverlayBox(el);
+        hideOverlayBox(el);
       }
       motionEnabledRef.current = false;
       return;
@@ -53,7 +49,7 @@ export function ConversationPaneDropIndicator() {
     const host = document.querySelector(`[data-pane-drop-host="${paneDropTarget.paneId}"]`);
     if (!(host instanceof HTMLElement)) {
       el.style.transition = OVERLAY_MOTION_TRANSITION;
-      hidePickerOverlayBox(el);
+      hideOverlayBox(el);
       motionEnabledRef.current = false;
       return;
     }
@@ -74,7 +70,7 @@ export function ConversationPaneDropIndicator() {
         });
     if (!visibleZones.includes(paneDropTarget.zone)) {
       el.style.transition = OVERLAY_MOTION_TRANSITION;
-      hidePickerOverlayBox(el);
+      hideOverlayBox(el);
       motionEnabledRef.current = false;
       return;
     }
@@ -87,7 +83,7 @@ export function ConversationPaneDropIndicator() {
 
     if (!motionEnabledRef.current) {
       el.style.transition = "none";
-      applyPickerOverlayGeometry(el, rect);
+      applyOverlayBoxGeometry(el, rect);
       el.style.opacity = "0";
       void el.offsetWidth;
       el.style.transition = OVERLAY_MOTION_TRANSITION;
@@ -97,7 +93,7 @@ export function ConversationPaneDropIndicator() {
     }
 
     el.style.transition = OVERLAY_MOTION_TRANSITION;
-    applyPickerOverlayBox(el, rect);
+    applyOverlayBox(el, rect);
   }, [dropDragActive, paneCount, paneDragSourcePaneId, paneDropTarget, sidebarSessionDragActive]);
 
   useLayoutEffect(() => {

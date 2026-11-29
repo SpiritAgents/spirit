@@ -12,7 +12,6 @@ export const GIT_CHANGES_HEADER_SHELL_DIVIDER_ATTR = "data-spirit-git-changes-he
 export const GIT_CHANGES_HISTORY_SPLIT_SHELL_DIVIDER_ATTR =
   "data-spirit-git-changes-history-split-shell-divider";
 export const GIT_HISTORY_HEADER_SHELL_DIVIDER_ATTR = "data-spirit-git-history-header-shell-divider";
-export const BROWSER_NAV_SHELL_DIVIDER_ATTR = "data-spirit-browser-nav-shell-divider";
 
 export function getWorkspaceToolsShellSplit(): HTMLElement | null {
   return document.querySelector<HTMLElement>(WORKSPACE_TOOLS_SPLIT_SELECTOR);
