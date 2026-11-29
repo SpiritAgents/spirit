@@ -236,6 +236,27 @@ export type HostExtensionDesktopTabRuntimeIcon =
   | HostExtensionDesktopTabIcon
   | { type: "image"; dataUrl: string; monochrome?: boolean };
 
+const LINK_HANDLER_SCHEME_WILDCARDS = new Set(["http://*", "https://*"]);
+
+export type LinkHandlerOriginMatch = "exact" | "wildcard";
+
+/** Match a URL against declared link-handler origins; exact origins take precedence over scheme wildcards. */
+export function matchLinkHandlerOrigin(
+  origins: readonly string[],
+  url: URL,
+): LinkHandlerOriginMatch | null {
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    return null;
+  }
+  if (origins.includes(url.origin)) {
+    return "exact";
+  }
+  if (origins.includes(`${url.protocol}//*`)) {
+    return "wildcard";
+  }
+  return null;
+}
+
 export interface HostExtensionDesktopLinkHandlerDefinition {
   id: string;
   origins: string[];
@@ -785,7 +806,8 @@ export function createHostExtensionManager(
       const contribution = target.manifest.contributes?.desktop?.linkHandlers?.find(
         (item) => item.id === request.actionId,
       );
-      if (!contribution?.origins.includes(new URL(request.url).origin)) return false;
+      if (!contribution || !matchLinkHandlerOrigin(contribution.origins, new URL(request.url)))
+        return false;
       const entry = await ensureActivatedExtension(target, activatedExtensions, stateStore, {
         host: request.host,
         log: (message) => request.logger?.log(message),
@@ -3166,9 +3188,12 @@ function optionalDesktopContributionSetField(
           throw new Error("Link handlers require URL origins.");
         const origins = entry.origins.map((value) => {
           if (typeof value !== "string") throw new Error("Invalid link origin.");
+          if (LINK_HANDLER_SCHEME_WILDCARDS.has(value)) return value;
           const url = new URL(value);
           if (!["http:", "https:"].includes(url.protocol) || url.origin !== value)
-            throw new Error("Link origins must be exact HTTP(S) origins.");
+            throw new Error(
+              "Link origins must be exact HTTP(S) origins or http://* / https://* wildcards.",
+            );
           return value;
         });
         return { id, tab, origins };

@@ -12,7 +12,7 @@ export interface SpiritDesktopTabOpenRequest {
     | { kind: "workspace"; workspaceRoot?: string }
     | { kind: "session"; sessionKey?: string };
   initialParams?: unknown;
-  reuse: "new" | "context";
+  reuse: "new" | "context" | "vacant";
   windowId?: string;
 }
 
@@ -33,6 +33,8 @@ export interface SpiritDesktopTabChromePatch {
   title?: string;
   icon?: SpiritDesktopTabIcon;
   dirty?: boolean;
+  /** Updates persisted initialParams without bumping navigationRevision; null clears it. */
+  params?: unknown;
 }
 
 export interface SpiritDesktopTabsHost {
@@ -42,6 +44,15 @@ export interface SpiritDesktopTabsHost {
   update(instanceId: string, patch: SpiritDesktopTabChromePatch): Promise<void>;
   emit(instanceId: string, event: string, params?: unknown): void;
 }
+
+export interface SpiritDesktopWebViewCaptureRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export type SpiritDesktopWebViewNavigationPolicy = "in-place" | "same-origin";
 
 export interface SpiritDesktopWebViewState {
   viewId: string;
@@ -55,9 +66,14 @@ export interface SpiritDesktopWebViewState {
 
 export interface SpiritDesktopWebViewsHost {
   navigate(viewId: string, url: string): Promise<SpiritDesktopWebViewState>;
+  goBack(viewId: string): Promise<SpiritDesktopWebViewState>;
+  goForward(viewId: string): Promise<SpiritDesktopWebViewState>;
+  reload(viewId: string): Promise<SpiritDesktopWebViewState>;
   getState(viewId: string): Promise<SpiritDesktopWebViewState>;
-  capture(viewId: string): Promise<string>;
+  capture(viewId: string, rect?: SpiritDesktopWebViewCaptureRect): Promise<string>;
   executeScript(viewId: string, code: string): Promise<unknown>;
+  insertCss(viewId: string, css: string): Promise<string>;
+  removeCss(viewId: string, cssKey: string): Promise<void>;
 }
 
 export interface SpiritDesktopTabPageContext {
@@ -78,6 +94,7 @@ export interface SpiritDesktopTabPageContext {
     htmlClassName: string;
     htmlStyle: string;
     cssText: string;
+    useTranslucency?: boolean;
   };
 }
 
@@ -130,6 +147,13 @@ export type SpiritComposerAttachment =
       lineStart: number;
       lineEnd: number;
       selectedText: string;
+    }
+  | {
+      kind: "browserElement";
+      tagName: string;
+      outerHtml: string;
+      screenshotDataUrl: string;
+      pageUrl: string;
     };
 export interface SpiritDesktopTabPageApi extends SpiritDesktopPageApi {
   setChrome(patch: SpiritDesktopTabChromePatch): void;
@@ -142,15 +166,32 @@ export interface SpiritDesktopViewPageApi extends SpiritDesktopPageApi<SpiritDes
 export interface SpiritDesktopWebViewPageApi {
   viewId: string;
   navigate(url: string): Promise<SpiritDesktopWebViewState>;
+  goBack(): Promise<SpiritDesktopWebViewState>;
+  goForward(): Promise<SpiritDesktopWebViewState>;
+  reload(): Promise<SpiritDesktopWebViewState>;
   getState(): Promise<SpiritDesktopWebViewState>;
-  capture(): Promise<string>;
+  capture(rect?: SpiritDesktopWebViewCaptureRect): Promise<string>;
   executeScript(code: string): Promise<unknown>;
+  insertCss(css: string): Promise<string>;
+  removeCss(cssKey: string): Promise<void>;
+  openDevTools(region: Element): Promise<void>;
+  closeDevTools(): Promise<void>;
+  setInteractive(interactive: boolean): void;
   destroy(): Promise<void>;
   onEvent(listener: (state: SpiritDesktopWebViewState) => void): () => void;
+  onNewWindow(listener: (url: string) => void): () => void;
+  onDevToolsToggle(listener: () => void): () => void;
 }
 
 export interface SpiritDesktopWebViewsPageApi {
-  create(region: Element, options?: { url?: string }): Promise<SpiritDesktopWebViewPageApi>;
+  create(
+    region: Element,
+    options?: {
+      url?: string;
+      partition?: string;
+      navigationPolicy?: SpiritDesktopWebViewNavigationPolicy;
+    },
+  ): Promise<SpiritDesktopWebViewPageApi>;
 }
 
 export interface SpiritDesktopViewSession {

@@ -672,6 +672,7 @@
     "featured": "추천",
     "categories": {
       "development": "개발",
+      "productivity": "생산성",
       "other": "기타"
     },
     "other": "기타",

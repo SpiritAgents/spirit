@@ -705,6 +705,7 @@
     "featured": "Featured",
     "categories": {
       "development": "Development",
+      "productivity": "Productivity",
       "other": "Other"
     },
     "other": "Other",

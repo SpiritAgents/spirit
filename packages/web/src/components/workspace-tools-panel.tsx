@@ -1114,6 +1114,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                   tab={item}
                   contribution={entry.contribution}
                   active={selected}
+                  useTranslucency={useTranslucency}
                   workspaceRoot={workspaceRoot}
                   gitSnapshot={gitSnapshot}
                   authorizationConfigured={
@@ -1133,6 +1134,8 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                       onFileSnippetAddToThread(input.attachment);
                     else if (input.kind === "terminalSnippet" && onTerminalAddToThread)
                       onTerminalAddToThread(input.attachment);
+                    else if (input.kind === "browserElement" && onBrowserElementPicked)
+                      onBrowserElementPicked(input.attachment);
                     else throw new Error("Composer attachment insertion is unavailable.");
                   }}
                   onChrome={onExtensionTabChrome}

@@ -58,3 +58,44 @@ test("the same boundary supports non-PR snippets without filesystem access", () 
   assert.equal(file.kind, "fileSnippet");
   assert.equal(terminal.kind, "terminalSnippet");
 });
+
+test("browserElement attachments validate URL and PNG screenshot and truncate outerHtml", () => {
+  const parsed = parseExtensionComposerAttachment(
+    {
+      kind: "browserElement",
+      tagName: "BUTTON",
+      outerHtml: "<button>Click</button>",
+      screenshotDataUrl: "data:image/png;base64,AAAA",
+      pageUrl: "http://127.0.0.1:3000/home",
+    },
+    "browser-tab-1",
+  );
+  assert.equal(parsed.kind, "browserElement");
+  assert.equal(parsed.attachment.sourceTabId, "browser-tab-1");
+  assert.equal(parsed.attachment.tagName, "button");
+  assert.equal(parsed.attachment.pageUrl, "http://127.0.0.1:3000/home");
+  assert.throws(() =>
+    parseExtensionComposerAttachment(
+      {
+        kind: "browserElement",
+        tagName: "div",
+        outerHtml: "<div></div>",
+        screenshotDataUrl: "data:image/svg+xml;base64,AAAA",
+        pageUrl: "http://127.0.0.1:3000/",
+      },
+      "browser-tab-1",
+    ),
+  );
+  assert.throws(() =>
+    parseExtensionComposerAttachment(
+      {
+        kind: "browserElement",
+        tagName: "div",
+        outerHtml: "<div></div>",
+        screenshotDataUrl: "data:image/png;base64,AAAA",
+        pageUrl: "javascript:alert(1)",
+      },
+      "browser-tab-1",
+    ),
+  );
+});

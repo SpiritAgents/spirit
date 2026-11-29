@@ -36,6 +36,7 @@ export function ExtensionTabHost({
   tab,
   contribution,
   active,
+  useTranslucency = false,
   workspaceRoot,
   gitSnapshot,
   authorizationConfigured,
@@ -51,6 +52,7 @@ export function ExtensionTabHost({
   tab: WorkspaceExtensionToolTab;
   contribution: DesktopExtensionDesktopTab;
   active: boolean;
+  useTranslucency?: boolean;
   allowComposerAttachments?: boolean;
   onAttachment?: (attachment: ExtensionComposerAttachment) => void;
   workspaceRoot?: string;
@@ -120,12 +122,13 @@ export function ExtensionTabHost({
         sessionKey: sessionKey ?? "",
         visible: active,
         locale: i18n.resolvedLanguage ?? i18n.language,
-        theme: { ...chrome, cssText: collectHostThemeCssText() },
+        theme: { ...chrome, cssText: collectHostThemeCssText(), useTranslucency },
       },
       "*",
     );
   }, [
     active,
+    useTranslucency,
     sessionKey,
     tab,
     workspaceRoot,

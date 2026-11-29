@@ -106,12 +106,12 @@ export class WorkspaceToolTabsStore {
     scope: DesktopWorkspaceExtensionToolTab["scope"];
     initialParams?: unknown;
     icon?: DesktopWorkspaceExtensionToolTab["icon"];
-    reuse: "new" | "context";
+    reuse: "new" | "context" | "vacant";
   }): Promise<DesktopWorkspaceExtensionToolTab> {
     return this.enqueue(async () => {
       await this.ensureLoaded();
       const record = await this.ensureWindow(input.windowId);
-      if (input.reuse === "context") {
+      if (input.reuse === "context" || input.reuse === "vacant") {
         const candidates = record.tabs.filter(
           (tab): tab is DesktopWorkspaceExtensionToolTab =>
             tab.kind === "extension" &&
@@ -120,9 +120,12 @@ export class WorkspaceToolTabsStore {
             JSON.stringify(tab.scope) === JSON.stringify(input.scope),
         );
         const existing =
-          candidates.find((tab) => tab.instanceId === input.preferInstanceId) ??
-          candidates.find((tab) => tab.id === record.activeTabId) ??
-          candidates[0];
+          input.reuse === "vacant"
+            ? (candidates.find((tab) => tab.instanceId === input.preferInstanceId) ??
+              candidates.find((tab) => tab.initialParams === undefined && !tab.tabTitle?.trim()))
+            : (candidates.find((tab) => tab.instanceId === input.preferInstanceId) ??
+              candidates.find((tab) => tab.id === record.activeTabId) ??
+              candidates[0]);
         if (existing) {
           if (record.activeTabId !== existing.id || input.initialParams !== undefined) {
             if (input.initialParams !== undefined) {
@@ -201,6 +204,7 @@ export class WorkspaceToolTabsStore {
       title?: string;
       icon?: DesktopWorkspaceExtensionToolTab["icon"];
       dirty?: boolean;
+      params?: unknown;
     };
   }): Promise<DesktopWorkspaceExtensionToolTab> {
     return this.enqueue(async () => {
@@ -212,12 +216,20 @@ export class WorkspaceToolTabsStore {
         if (tab.kind !== "extension" || tab.id !== input.instanceId) {
           return tab;
         }
-        updated = {
+        const nextTab: DesktopWorkspaceExtensionToolTab = {
           ...tab,
           ...(input.patch.title === undefined ? {} : { tabTitle: input.patch.title || undefined }),
           ...(input.patch.icon === undefined ? {} : { icon: input.patch.icon }),
           ...(input.patch.dirty === undefined ? {} : { tabDirty: input.patch.dirty || undefined }),
         };
+        if (input.patch.params !== undefined) {
+          if (input.patch.params === null) {
+            delete nextTab.initialParams;
+          } else {
+            nextTab.initialParams = structuredClone(input.patch.params);
+          }
+        }
+        updated = nextTab;
         return updated;
       });
       if (!updated) {

@@ -371,3 +371,104 @@ test("page and link handlers receive scoped backend services and declared origin
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("link handlers accept http://* and https://* scheme wildcards", async () => {
+  const root = await mkdtemp(join(tmpdir(), "spirit-extension-wildcard-links-"));
+  try {
+    const packageDir = join(root, "browser-ext");
+    const dumpPath = join(packageDir, ".spirit", "extension.json");
+    await mkdir(join(packageDir, ".spirit"), { recursive: true });
+    await writeFile(
+      join(packageDir, "package.json"),
+      JSON.stringify({ name: "browser-ext", version: "1.0.0", main: "index.js" }),
+    );
+    await writeFile(join(packageDir, "page.html"), "<!doctype html><html></html>");
+    await writeFile(
+      join(packageDir, "index.js"),
+      `export function activate() {
+        return {
+          onOpenLink(request) {
+            request.host.opened(request.url);
+            return true;
+          },
+        };
+      }`,
+    );
+    await writeFile(
+      dumpPath,
+      JSON.stringify({
+        schemaVersion: 1,
+        sourceId: "personal",
+        name: "browser-ext",
+        version: "1.0.0",
+        defaultLocale: "en",
+        messages: {
+          en: {
+            metadata: { displayName: "Browser", description: "Browse" },
+            tabs: { main: { name: "Browser" } },
+          },
+        },
+        displayName: { message: "metadata.displayName" },
+        description: { message: "metadata.description" },
+        manifest: {
+          supportedHosts: ["desktop"],
+          requestedCapabilities: ["desktop-ui"],
+          contributes: {
+            desktop: {
+              tabs: [
+                {
+                  id: "main",
+                  name: { message: "tabs.main.name" },
+                  path: "page.html",
+                  icon: { type: "spirit", name: "globe" },
+                },
+              ],
+              linkHandlers: [{ id: "web", tab: "main", origins: ["http://*", "https://*"] }],
+            },
+          },
+        },
+      }),
+    );
+    const manager = createHostExtensionManager({
+      spiritDataDir: join(root, "data"),
+      hostKind: "desktop",
+    });
+    const extension = await manager.installPreparedDirectory({ preparedDirectoryPath: packageDir });
+    const opened: string[] = [];
+    const host = {
+      forExtension() {
+        return { opened: (url: string) => opened.push(url) };
+      },
+    };
+    assert.equal(
+      await manager.openLink({
+        extensionId: extension.id,
+        actionId: "web",
+        url: "http://127.0.0.1:3000/app",
+        host,
+      }),
+      true,
+    );
+    assert.equal(
+      await manager.openLink({
+        extensionId: extension.id,
+        actionId: "web",
+        url: "https://example.com/docs",
+        host,
+      }),
+      true,
+    );
+    assert.equal(
+      await manager.openLink({
+        extensionId: extension.id,
+        actionId: "web",
+        url: "file:///etc/passwd",
+        host,
+      }),
+      false,
+    );
+    assert.deepEqual(opened, ["http://127.0.0.1:3000/app", "https://example.com/docs"]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

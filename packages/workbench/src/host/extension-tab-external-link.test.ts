@@ -66,3 +66,73 @@ test("Tab external links retain live identity and URL input validation", async (
   );
   assert.deepEqual(opened, []);
 });
+
+test("openExtensionLink prefers exact-origin handlers over scheme wildcards and falls through on false", async () => {
+  const calls: string[] = [];
+  const extensions = [
+    {
+      id: "built-in/browser",
+      enabled: true,
+      manifest: {
+        contributes: {
+          desktop: {
+            tabs: [{ id: "browser" }],
+            linkHandlers: [{ id: "web", tab: "browser", origins: ["http://*", "https://*"] }],
+          },
+        },
+      },
+    },
+    {
+      id: "built-in/github",
+      enabled: true,
+      manifest: {
+        contributes: {
+          desktop: {
+            tabs: [{ id: "pull-requests" }],
+            linkHandlers: [
+              { id: "pull-request", tab: "pull-requests", origins: ["https://github.com"] },
+            ],
+          },
+        },
+      },
+    },
+  ];
+  const host = {
+    ensureInitialized: async () => {},
+    requireExtensionHostAdapter: () => ({
+      forExtension: (extensionId: string) => ({ extensionId }),
+    }),
+    extensionManager: () => ({
+      list: async () => extensions,
+      openLink: async (req: { extensionId: string; url: string }) => {
+        calls.push(`${req.extensionId}:${req.url}`);
+        if (req.extensionId === "built-in/github") {
+          return req.url.includes("/pull/");
+        }
+        return true;
+      },
+    }),
+  } as unknown as DesktopHostService;
+
+  assert.equal(
+    await DesktopHostService.prototype.openExtensionLink.call(host, {
+      windowId: "main",
+      url: "https://github.com/SpiritAgents/spirit/pull/1",
+    }),
+    true,
+  );
+  assert.deepEqual(calls, ["built-in/github:https://github.com/SpiritAgents/spirit/pull/1"]);
+
+  calls.length = 0;
+  assert.equal(
+    await DesktopHostService.prototype.openExtensionLink.call(host, {
+      windowId: "main",
+      url: "https://github.com/SpiritAgents/spirit",
+    }),
+    true,
+  );
+  assert.deepEqual(calls, [
+    "built-in/github:https://github.com/SpiritAgents/spirit",
+    "built-in/browser:https://github.com/SpiritAgents/spirit",
+  ]);
+});

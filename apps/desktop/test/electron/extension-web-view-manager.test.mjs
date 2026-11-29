@@ -20,15 +20,30 @@ class FakeGuest extends EventEmitter {
     this.destroyed = false;
     this.session = { setPermissionRequestHandler: vi.fn() };
     this.navigationHistory = {
-      canGoBack: () => false,
-      canGoForward: () => false,
+      canGoBack: vi.fn(() => false),
+      canGoForward: vi.fn(() => false),
+      goBack: vi.fn(),
+      goForward: vi.fn(),
+      clear: vi.fn(),
     };
+    this.reload = vi.fn();
     this.setWindowOpenHandler = vi.fn();
     this.loadURL = vi.fn(async (url) => {
       this.url = url;
     });
     this.capturePage = vi.fn(async () => ({ toDataURL: () => "data:image/png;base64,AAAA" }));
     this.executeJavaScript = vi.fn(async () => ({ answer: 42 }));
+    this.insertCSS = vi.fn(async () => "css-key-1");
+    this.removeInsertedCSS = vi.fn(async () => undefined);
+    this.devtoolsOpened = false;
+    this.setDevToolsWebContents = vi.fn();
+    this.isDevToolsOpened = vi.fn(() => this.devtoolsOpened);
+    this.openDevTools = vi.fn(() => {
+      this.devtoolsOpened = true;
+    });
+    this.closeDevTools = vi.fn(() => {
+      this.devtoolsOpened = false;
+    });
     this.close = vi.fn(() => {
       this.destroyed = true;
       this.emit("destroyed");
@@ -218,4 +233,119 @@ test("display-only attachment does not reveal loaded page state", async () => {
     manager.handleRenderer(host, { operation: "getState", viewId: created.viewId }, "main"),
     /desktop-webview-control/,
   );
+});
+
+test("manager supports history, cropped capture, CSS injection, same-origin new-window, and embedded DevTools", async () => {
+  const host = { id: 7 };
+  const guest = new FakeGuest(42, host);
+  const devtoolsGuest = new FakeGuest(43, host);
+  guest.navigationHistory.canGoBack.mockReturnValue(true);
+  guest.navigationHistory.canGoForward.mockReturnValue(true);
+  electronMock.guests.set(guest.id, guest);
+  electronMock.guests.set(devtoolsGuest.id, devtoolsGuest);
+  const publish = vi.fn();
+  const manager = new ExtensionWebViewManager({
+    resolveOwner: async () => owner,
+    publish,
+  });
+
+  const created = await manager.handleRenderer(
+    host,
+    {
+      operation: "create",
+      extensionId: owner.extensionId,
+      contributionId: owner.contributionId,
+      instanceId: owner.instanceId,
+      url: "http://127.0.0.1:4173/start",
+      partition: "tab-1",
+      navigationPolicy: "same-origin",
+    },
+    "main",
+  );
+  await manager.handleRenderer(host, {
+    operation: "attach",
+    viewId: created.viewId,
+    guestWebContentsId: guest.id,
+  });
+
+  await manager.handleRenderer(host, { operation: "goBack", viewId: created.viewId }, "main");
+  await manager.handleRenderer(host, { operation: "goForward", viewId: created.viewId }, "main");
+  await manager.handleRenderer(host, { operation: "reload", viewId: created.viewId }, "main");
+  expect(guest.navigationHistory.goBack).toHaveBeenCalledOnce();
+  expect(guest.navigationHistory.goForward).toHaveBeenCalledOnce();
+  expect(guest.reload).toHaveBeenCalledOnce();
+
+  await manager.handleRenderer(
+    host,
+    { operation: "capture", viewId: created.viewId, rect: { x: 10, y: 20, width: 80, height: 40 } },
+    "main",
+  );
+  expect(guest.capturePage).toHaveBeenCalledWith({ x: 10, y: 20, width: 80, height: 40 });
+
+  const cssKey = await manager.handleRenderer(
+    host,
+    { operation: "insertCss", viewId: created.viewId, css: "* { cursor: crosshair; }" },
+    "main",
+  );
+  assert.equal(cssKey, "css-key-1");
+  await manager.handleRenderer(
+    host,
+    { operation: "removeCss", viewId: created.viewId, cssKey: "css-key-1" },
+    "main",
+  );
+  expect(guest.removeInsertedCSS).toHaveBeenCalledWith("css-key-1");
+
+  publish.mockClear();
+  const crossOriginNav = { url: "https://other.example/page", preventDefault: vi.fn() };
+  guest.emit("will-navigate", crossOriginNav);
+  expect(crossOriginNav.preventDefault).toHaveBeenCalledOnce();
+  expect(publish).toHaveBeenCalledWith(
+    expect.objectContaining({
+      kind: "new-window",
+      viewId: created.viewId,
+      url: "https://other.example/page",
+    }),
+  );
+
+  publish.mockClear();
+  const windowOpen = guest.setWindowOpenHandler.mock.calls[0][0];
+  assert.deepEqual(windowOpen({ url: "https://popup.example" }), { action: "deny" });
+  expect(publish).toHaveBeenCalledWith(
+    expect.objectContaining({
+      kind: "new-window",
+      viewId: created.viewId,
+      url: "https://popup.example",
+    }),
+  );
+
+  publish.mockClear();
+  const f12Event = { preventDefault: vi.fn() };
+  guest.emit("before-input-event", f12Event, { type: "keyDown", key: "F12" });
+  expect(f12Event.preventDefault).toHaveBeenCalledOnce();
+  expect(publish).toHaveBeenCalledWith(
+    expect.objectContaining({
+      kind: "devtools-toggle",
+      viewId: created.viewId,
+    }),
+  );
+
+  const attachedDt = await manager.handleRenderer(
+    host,
+    {
+      operation: "attachDevTools",
+      viewId: created.viewId,
+      devtoolsGuestWebContentsId: devtoolsGuest.id,
+    },
+    "main",
+  );
+  assert.deepEqual(attachedDt, { opened: true });
+  expect(guest.setDevToolsWebContents).toHaveBeenCalledWith(devtoolsGuest);
+  expect(guest.openDevTools).toHaveBeenCalledWith({ mode: "detach", activate: true });
+
+  await manager.handleRenderer(
+    host,
+    { operation: "closeDevTools", viewId: created.viewId },
+    "main",
+  );
+  expect(guest.closeDevTools).toHaveBeenCalledOnce();
 });

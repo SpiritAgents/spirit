@@ -1,13 +1,16 @@
-import type {
-  FileSnippetAttachment,
-  PrDiffAttachment,
-  TerminalSnippetAttachment,
+import {
+  truncateOuterHtml,
+  type BrowserElementAttachment,
+  type FileSnippetAttachment,
+  type PrDiffAttachment,
+  type TerminalSnippetAttachment,
 } from "@spiritagent/ui/composer";
 
 export type ExtensionComposerAttachment =
   | { kind: "prDiff"; attachment: PrDiffAttachment }
   | { kind: "fileSnippet"; attachment: FileSnippetAttachment }
-  | { kind: "terminalSnippet"; attachment: TerminalSnippetAttachment };
+  | { kind: "terminalSnippet"; attachment: TerminalSnippetAttachment }
+  | { kind: "browserElement"; attachment: BrowserElementAttachment };
 
 /** This is the single untrusted-page boundary; ids and origin always belong to the host. */
 export function parseExtensionComposerAttachment(
@@ -24,6 +27,27 @@ export function parseExtensionComposerAttachment(
     }
     return input[key];
   };
+  if (input.kind === "browserElement") {
+    const pageUrl = text("pageUrl");
+    if (!URL.canParse(pageUrl) || !["http:", "https:"].includes(new URL(pageUrl).protocol)) {
+      throw new Error("Browser element attachments require an HTTP(S) page URL.");
+    }
+    const screenshotDataUrl = text("screenshotDataUrl");
+    if (!screenshotDataUrl.startsWith("data:image/png;base64,")) {
+      throw new Error("Browser element attachments require a PNG data URL screenshot.");
+    }
+    return {
+      kind: "browserElement",
+      attachment: {
+        id: crypto.randomUUID(),
+        sourceTabId,
+        tagName: text("tagName").toLowerCase(),
+        outerHtml: truncateOuterHtml(text("outerHtml")),
+        screenshotDataUrl,
+        pageUrl,
+      },
+    };
+  }
   const lineStart = input.lineStart;
   const lineEnd = input.lineEnd;
   if (

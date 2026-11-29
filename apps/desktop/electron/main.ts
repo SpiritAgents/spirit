@@ -313,6 +313,15 @@ const desktopExtensionHostAdapter: NonNullable<
     async navigate() {
       throw new Error("Extension identity is not bound to the WebView API.");
     },
+    async goBack() {
+      throw new Error("Extension identity is not bound to the WebView API.");
+    },
+    async goForward() {
+      throw new Error("Extension identity is not bound to the WebView API.");
+    },
+    async reload() {
+      throw new Error("Extension identity is not bound to the WebView API.");
+    },
     async getState() {
       throw new Error("Extension identity is not bound to the WebView API.");
     },
@@ -320,6 +329,12 @@ const desktopExtensionHostAdapter: NonNullable<
       throw new Error("Extension identity is not bound to the WebView API.");
     },
     async executeScript() {
+      throw new Error("Extension identity is not bound to the WebView API.");
+    },
+    async insertCss() {
+      throw new Error("Extension identity is not bound to the WebView API.");
+    },
+    async removeCss() {
       throw new Error("Extension identity is not bound to the WebView API.");
     },
   },
@@ -378,10 +393,18 @@ const desktopExtensionHostAdapter: NonNullable<
       webViews: {
         navigate: (viewId, url) =>
           extensionWebViewManager.navigateBackend(extensionId, viewId, url),
+        goBack: (viewId) => extensionWebViewManager.goBackBackend(extensionId, viewId),
+        goForward: (viewId) => extensionWebViewManager.goForwardBackend(extensionId, viewId),
+        reload: (viewId) => extensionWebViewManager.reloadBackend(extensionId, viewId),
         getState: (viewId) => extensionWebViewManager.getStateBackend(extensionId, viewId),
-        capture: (viewId) => extensionWebViewManager.captureBackend(extensionId, viewId),
+        capture: (viewId, rect) =>
+          extensionWebViewManager.captureBackend(extensionId, viewId, rect),
         executeScript: (viewId, code) =>
           extensionWebViewManager.executeScriptBackend(extensionId, viewId, code),
+        insertCss: (viewId, css) =>
+          extensionWebViewManager.insertCssBackend(extensionId, viewId, css),
+        removeCss: (viewId, cssKey) =>
+          extensionWebViewManager.removeCssBackend(extensionId, viewId, cssKey),
       },
       forExtension: (_nextExtensionId, nextWindowId) =>
         desktopExtensionHostAdapter.forExtension(extensionId, nextWindowId ?? windowId),
