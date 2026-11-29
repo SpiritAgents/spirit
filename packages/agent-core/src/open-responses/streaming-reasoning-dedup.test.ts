@@ -100,7 +100,7 @@ test("responses streaming accepts a new reasoning-delta id after a built-in tool
           type: "web_search_call",
           id: "ws_1",
           status: "completed",
-          action: { type: "search", queries: ["SpaceXAI"] },
+          action: { type: "search", queries: ["SpaceXSI"] },
         },
       },
     };

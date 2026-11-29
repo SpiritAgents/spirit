@@ -940,7 +940,7 @@
     },
     {
       "id": "xai",
-      "label": "SpaceXAI",
+      "label": "SpaceXSI",
       "featured": true,
       "defaultTransport": "open-responses",
       "sdk": "@ai-sdk/xai",

@@ -27,7 +27,7 @@ export const WELL_KNOWN_CASING_OVERRIDES: Readonly<Record<string, string>> = {
   oauth: "OAuth",
   openai: "OpenAI",
   oss: "OSS",
-  spacexai: "SpaceXAI",
+  spacexsi: "SpaceXSI",
   stepfun: "StepFun",
   tui: "TUI",
   // AI-gateway compatibility: gateways (Vercel AI Gateway, OpenRouter, …) spell

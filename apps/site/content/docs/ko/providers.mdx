@@ -7,14 +7,14 @@ description: 자신의 API 키나 ChatGPT OAuth로 연결하고, 연결 마법�
 
 Desktop의 **설정 → 모델**에서 대화형 연결 마법사를 열거나 CLI TUI에서 `/model add`를 실행하세요. 스크립트 기반 또는 비대화형 설정에는 CLI에서 `spirit model add <name> …`를 사용합니다. 추가 필드는 해당 프로바이더가 필요로 할 때만 나타납니다.
 
-연결 선택기 상단에는 **추천** 그룹(**Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXAI**, **Vercel AI Gateway**)이 표시되며, 그 아래에 알파벳순으로 정렬된 전체 기본 제공 프로바이더 목록(총 37개 기본 제공 프리셋)과 하단의 **사용자 지정**이 이어집니다.
+연결 선택기 상단에는 **추천** 그룹(**Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXSI**, **Vercel AI Gateway**)이 표시되며, 그 아래에 알파벳순으로 정렬된 전체 기본 제공 프로바이더 목록(총 37개 기본 제공 프리셋)과 하단의 **사용자 지정**이 이어집니다.
 
 {{product.name|mdx}}은 네 가지 전송 방식 중 하나로 프로바이더와 통신합니다. Desktop 마법사는 프로바이더의 기본 전송을 고정하거나 API 유형 선택기를 제공합니다(**BytePlus**, **Cloudflare AI Gateway**, **Fireworks AI**, **Nebius Token Factory**, **OpenRouter**, **SiliconFlow**, **Volcengine**, **사용자 지정**). 다른 여러 프리셋도 매니페스트에 대체 전송 엔드포인트를 선언하고 있어 `spirit model add --transport-kind` 또는 `config.json`을 통해 선택할 수 있습니다.
 
 | 전송                | 마법사 라벨                        | 일반적인 사용                                                                   |
 | ------------------- | ---------------------------------- | ------------------------------------------------------------------------------- |
 | `openai-compatible` | Chat Completions API               | 대부분의 OpenAI 호환 엔드포인트                                                 |
-| `open-responses`    | Responses API / Open Responses API | OpenAI, ChatGPT, Azure, Meta, SpaceXAI, Vercel AI Gateway, Hugging Face         |
+| `open-responses`    | Responses API / Open Responses API | OpenAI, ChatGPT, Azure, Meta, SpaceXSI, Vercel AI Gateway, Hugging Face         |
 | `anthropic`         | Messages API                       | Anthropic, MiniMax 및 선택적 Messages 호환 엔드포인트                           |
 | `bedrock`           | Amazon Bedrock                     | Amazon Bedrock 전용                                                             |
 
@@ -36,7 +36,7 @@ Google 및 Vertex AI 프리셋은 Chat Completions로 고정됩니다 — 마법
 
 ## 카탈로그
 
-필터링되지 않은 연결 선택기에서는 6개의 **추천** 프로바이더(**Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXAI**, **Vercel AI Gateway**)가 먼저 표시됩니다. 아래는 선택기와 동일한 알파벳순으로 정렬된 전체 37개 기본 제공 프로바이더 카탈로그이며, 마지막에 **사용자 지정**이 이어집니다. 별도의 언급이 없으면 자격 증명 형태는 키링에 저장되는 단일 API 키입니다.
+필터링되지 않은 연결 선택기에서는 6개의 **추천** 프로바이더(**Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXSI**, **Vercel AI Gateway**)가 먼저 표시됩니다. 아래는 선택기와 동일한 알파벳순으로 정렬된 전체 37개 기본 제공 프로바이더 카탈로그이며, 마지막에 **사용자 지정**이 이어집니다. 별도의 언급이 없으면 자격 증명 형태는 키링에 저장되는 단일 API 키입니다.
 
 ### Alibaba
 
@@ -333,9 +333,9 @@ _추천._ [OpenAI 플랫폼](https://platform.openai.com/api-keys)에서 API 키
 
 선언: 이미지 및 비디오 생성 API.
 
-### SpaceXAI
+### SpaceXSI
 
-_추천._ [SpaceXAI 콘솔](https://console.x.ai/team/default/api-keys)에서 API 키를 생성하세요.
+_추천._ [SpaceXSI 콘솔](https://console.x.ai/team/default/api-keys)에서 API 키를 생성하세요.
 
 고정 **Open Responses API**(`open-responses`). 기본 베이스: `https://api.x.ai/v1`.
 

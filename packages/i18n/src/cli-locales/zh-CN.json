@@ -316,7 +316,7 @@
   "form.model.title": "连接模型",
   "form.model.field.provider.label": "提供商",
   "form.model.provider.deepseek": "DeepSeek",
-  "form.model.provider.xai": "SpaceXAI",
+  "form.model.provider.xai": "SpaceXSI",
   "form.model.provider.moonshot-ai": "Moonshot AI",
   "form.model.provider.kimi-code": "Kimi Code",
   "form.model.provider.kimi-code.site.cn": "中国站",

@@ -851,7 +851,7 @@ test("grok models declare the default/priority tier ladder", () => {
   const expected = { serviceTiers: ["default", "priority"] };
   expectClaudeDeclaration(lookupModelKnowledge("grok-4.3"), expected);
   expectClaudeDeclaration(lookupModelKnowledge("x-ai/grok-4.20-reasoning"), expected);
-  expectClaudeDeclaration(lookupModelKnowledge("spacexai/grok-4.5"), expected);
+  expectClaudeDeclaration(lookupModelKnowledge("spacexsi/grok-4.5"), expected);
 });
 
 test("unknown models produce no declarations (safe default)", () => {

@@ -7,14 +7,14 @@ description: 使用您自己的 API 金鑰或 ChatGPT OAuth 連線、執行連�
 
 在 Desktop 上從**設定 → 模型**開啟互動式連線精靈，或在 CLI TUI 中執行 `/model add`。若需腳本化或非互動式設定，請在 CLI 中使用 `spirit model add <name> …`。只有當供應商需要時才會出現額外欄位。
 
-連線選擇器頂部會顯示**精選**群組——**Anthropic**、**ChatGPT**、**Google**、**OpenAI**、**SpaceXAI** 與 **Vercel AI Gateway**——下方則是按字母順序排列的完整內建供應商清單（共 37 個內建預設），最底部為**自訂**。
+連線選擇器頂部會顯示**精選**群組——**Anthropic**、**ChatGPT**、**Google**、**OpenAI**、**SpaceXSI** 與 **Vercel AI Gateway**——下方則是按字母順序排列的完整內建供應商清單（共 37 個內建預設），最底部為**自訂**。
 
 {{product.name|mdx}} 透過四種傳輸方式之一與供應商通訊。Desktop 精靈要麼固定該供應商的預設傳輸，要麼提供 API 類型選擇器（適用於 **BytePlus**、**Cloudflare AI Gateway**、**Fireworks AI**、**Nebius Token Factory**、**OpenRouter**、**SiliconFlow**、**Volcengine** 與**自訂**）。另有數個預設在資訊清單中宣告了替代傳輸端點，可透過 `spirit model add --transport-kind` 或 `config.json` 選用。
 
 | 傳輸                | 精靈標籤                           | 典型用途                                                                 |
 | ------------------- | ---------------------------------- | ------------------------------------------------------------------------ |
 | `openai-compatible` | Chat Completions API               | 大多數與 OpenAI 相容的端點                                               |
-| `open-responses`    | Responses API / Open Responses API | OpenAI、ChatGPT、Azure、Meta、SpaceXAI、Vercel AI Gateway、Hugging Face  |
+| `open-responses`    | Responses API / Open Responses API | OpenAI、ChatGPT、Azure、Meta、SpaceXSI、Vercel AI Gateway、Hugging Face  |
 | `anthropic`         | Messages API                       | Anthropic、MiniMax 以及可選的 Messages 相容端點                          |
 | `bedrock`           | Amazon Bedrock                     | 僅限 Amazon Bedrock                                                      |
 
@@ -36,7 +36,7 @@ Google 與 Vertex AI 預設固定使用 Chat Completions——精靈與預設資
 
 ## 目錄
 
-6 個**精選**供應商（**Anthropic**、**ChatGPT**、**Google**、**OpenAI**、**SpaceXAI**、**Vercel AI Gateway**）會出現在未篩選連線選擇器的最前方。以下是全部 37 個內建供應商的完整目錄，依選擇器的字母順序排列，最後為**自訂**。除非特別說明，憑證表單都是存入鑰匙圈的單一 API 金鑰。
+6 個**精選**供應商（**Anthropic**、**ChatGPT**、**Google**、**OpenAI**、**SpaceXSI**、**Vercel AI Gateway**）會出現在未篩選連線選擇器的最前方。以下是全部 37 個內建供應商的完整目錄，依選擇器的字母順序排列，最後為**自訂**。除非特別說明，憑證表單都是存入鑰匙圈的單一 API 金鑰。
 
 ### 阿里巴巴
 
@@ -333,9 +333,9 @@ _精選。_ 在 [OpenAI 平台](https://platform.openai.com/api-keys) 建立 API
 
 宣告：影像和影片生成 API。
 
-### SpaceXAI
+### SpaceXSI
 
-_精選。_ 在 [SpaceXAI 控制台](https://console.x.ai/team/default/api-keys) 建立 API 金鑰。
+_精選。_ 在 [SpaceXSI 控制台](https://console.x.ai/team/default/api-keys) 建立 API 金鑰。
 
 固定使用 **Open Responses API**（`open-responses`）。預設基礎：`https://api.x.ai/v1`。
 

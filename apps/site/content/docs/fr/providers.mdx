@@ -9,14 +9,14 @@ description: Connectez-vous avec votre propre clé API ou ChatGPT OAuth, exécut
 
 Ouvrez l'assistant de connexion interactif depuis **Paramètres → Modèles** sur Desktop, ou exécutez `/model add` dans le TUI CLI. Pour une configuration scriptée ou non interactive, utilisez `spirit model add <name> …` dans la CLI. Des champs supplémentaires n'apparaissent que lorsque ce fournisseur en a besoin.
 
-Le sélecteur de connexion affiche un groupe **À la une** en haut — **Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXAI** et **Vercel AI Gateway** — suivi de la liste complète des fournisseurs intégrés triée par ordre alphabétique (37 préréglages intégrés au total) et de **Personnalisé** en bas.
+Le sélecteur de connexion affiche un groupe **À la une** en haut — **Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXSI** et **Vercel AI Gateway** — suivi de la liste complète des fournisseurs intégrés triée par ordre alphabétique (37 préréglages intégrés au total) et de **Personnalisé** en bas.
 
 {{product.name|mdx}} communique avec les fournisseurs via l'un des quatre transports. L'assistant Desktop fixe le transport par défaut du fournisseur ou propose un sélecteur de type d'API (pour **BytePlus**, **Cloudflare AI Gateway**, **Fireworks AI**, **Nebius Token Factory**, **OpenRouter**, **SiliconFlow**, **Volcengine** et **Personnalisé**). Plusieurs autres préréglages déclarent également des points de terminaison de transport alternatifs dans le manifeste, que vous pouvez sélectionner via `spirit model add --transport-kind` ou `config.json`.
 
 | Transport           | Libellé de l'assistant             | Utilisation typique                                                                 |
 | ------------------- | ---------------------------------- | ----------------------------------------------------------------------------------- |
 | `openai-compatible` | API Chat Completions               | La plupart des points de terminaison compatibles OpenAI                             |
-| `open-responses`    | API Responses / API Open Responses | OpenAI, ChatGPT, Azure, Meta, SpaceXAI, Vercel AI Gateway, Hugging Face             |
+| `open-responses`    | API Responses / API Open Responses | OpenAI, ChatGPT, Azure, Meta, SpaceXSI, Vercel AI Gateway, Hugging Face             |
 | `anthropic`         | API Messages                       | Anthropic, MiniMax et points de terminaison compatibles Messages facultatifs        |
 | `bedrock`           | Amazon Bedrock                     | Uniquement pour Amazon Bedrock                                                      |
 
@@ -38,7 +38,7 @@ Ce que l'assistant écrit dans `config.json` est une entrée entièrement décla
 
 ## Catalogue
 
-Les 6 fournisseurs **À la une** (**Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXAI**, **Vercel AI Gateway**) apparaissent en premier dans le sélecteur de connexion non filtré. Ci-dessous figure le catalogue complet des 37 fournisseurs intégrés par ordre alphabétique correspondant au sélecteur, suivi de **Personnalisé**. Sauf mention contraire, la forme d'identifiant est une seule clé API stockée dans le trousseau.
+Les 6 fournisseurs **À la une** (**Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXSI**, **Vercel AI Gateway**) apparaissent en premier dans le sélecteur de connexion non filtré. Ci-dessous figure le catalogue complet des 37 fournisseurs intégrés par ordre alphabétique correspondant au sélecteur, suivi de **Personnalisé**. Sauf mention contraire, la forme d'identifiant est une seule clé API stockée dans le trousseau.
 
 ### Alibaba
 
@@ -335,9 +335,9 @@ Discussion après importation. Les autres capacités suivent le catalogue.
 
 Déclare : les API de génération d'images et de vidéos.
 
-### SpaceXAI
+### SpaceXSI
 
-_À la une._ Créez une clé API dans la [console SpaceXAI](https://console.x.ai/team/default/api-keys).
+_À la une._ Créez une clé API dans la [console SpaceXSI](https://console.x.ai/team/default/api-keys).
 
 **API Open Responses** fixée (`open-responses`). Base par défaut : `https://api.x.ai/v1`.
 

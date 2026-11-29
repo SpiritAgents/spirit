@@ -2576,7 +2576,7 @@ test("parseVercelAiGatewayModelEntriesPayload materializes per-upstream service 
       { id: "openai/gpt-6-astra", type: "language", owned_by: "OpenAI" },
       { id: "google/gemini-3-pro", type: "language", owned_by: "Google" },
       { id: "xai/grok-4.3", type: "language", owned_by: "xAI" },
-      { id: "spacexai/grok-4.5", type: "language", owned_by: "SpaceXAI" },
+      { id: "spacexsi/grok-4.5", type: "language", owned_by: "SpaceXSI" },
       { id: "anthropic/claude-opus-4.8", type: "language", owned_by: "Anthropic" },
       { id: "meta/llama-4-scout", type: "language" },
       { id: "openai/gpt-image-1", type: "image", owned_by: "OpenAI" },
@@ -2606,8 +2606,8 @@ test("parseVercelAiGatewayModelEntriesPayload materializes per-upstream service 
     default: {},
     priority: { providerOptions: { gateway: { serviceTier: "priority" } } },
   });
-  // The spacexai route prefix and owned_by fact alias to the same xai upstream.
-  assert.deepEqual(byId.get("spacexai/grok-4.5")?.serviceTiers, {
+  // The spacexsi route prefix and owned_by fact alias to the same xai upstream.
+  assert.deepEqual(byId.get("spacexsi/grok-4.5")?.serviceTiers, {
     default: {},
     priority: { providerOptions: { gateway: { serviceTier: "priority" } } },
   });

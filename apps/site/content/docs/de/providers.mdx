@@ -9,14 +9,14 @@ description: Verbinden Sie sich mit Ihrem eigenen API-Schlüssel oder ChatGPT
 
 Öffnen Sie den interaktiven Verbindungsassistenten unter **Einstellungen → Modelle** auf Desktop oder führen Sie `/model add` in der CLI-TUI aus. Für eine skriptgesteuerte oder nicht-interaktive Einrichtung verwenden Sie `spirit model add <name> …` in der CLI. Zusätzliche Felder erscheinen nur, wenn der Anbieter sie benötigt.
 
-Die Verbindungsauswahl zeigt oben eine Gruppe **Empfohlen** – **Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXAI** und **Vercel AI Gateway** –, gefolgt von der vollständigen alphabetisch sortierten Liste integrierter Anbieter (insgesamt 37 integrierte Presets) und **Benutzerdefiniert** ganz unten.
+Die Verbindungsauswahl zeigt oben eine Gruppe **Empfohlen** – **Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXSI** und **Vercel AI Gateway** –, gefolgt von der vollständigen alphabetisch sortierten Liste integrierter Anbieter (insgesamt 37 integrierte Presets) und **Benutzerdefiniert** ganz unten.
 
 {{product.name|mdx}} kommuniziert mit Anbietern über einen von vier Transports. Der Desktop-Assistent legt entweder den Standardtransport des Anbieters fest oder bietet eine API-Typ-Auswahl an (für **BytePlus**, **Cloudflare AI Gateway**, **Fireworks AI**, **Nebius Token Factory**, **OpenRouter**, **SiliconFlow**, **Volcengine** und **Benutzerdefiniert**). Mehrere weitere Presets deklarieren im Manifest zusätzliche alternative Transport-Endpunkte, die Sie über `spirit model add --transport-kind` oder `config.json` wählen können.
 
 | Transport           | Assistenten-Label                  | Typische Verwendung                                                          |
 | ------------------- | ---------------------------------- | ---------------------------------------------------------------------------- |
 | `openai-compatible` | Chat-Completions-API               | Die meisten OpenAI-kompatiblen Endpunkte                                     |
-| `open-responses`    | Responses-API / Open-Responses-API | OpenAI, ChatGPT, Azure, Meta, SpaceXAI, Vercel AI Gateway, Hugging Face      |
+| `open-responses`    | Responses-API / Open-Responses-API | OpenAI, ChatGPT, Azure, Meta, SpaceXSI, Vercel AI Gateway, Hugging Face      |
 | `anthropic`         | Messages-API                       | Anthropic, MiniMax und optionale Messages-kompatible Endpunkte               |
 | `bedrock`           | Amazon Bedrock                     | Nur Amazon Bedrock                                                           |
 
@@ -38,7 +38,7 @@ Was der Assistent in `config.json` schreibt, ist ein vollständig deklarativer E
 
 ## Katalog
 
-Die 6 **Empfohlen**-Anbieter (**Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXAI**, **Vercel AI Gateway**) erscheinen in der ungefilterten Verbindungsauswahl zuerst. Unten finden Sie den vollständigen Katalog aller 37 integrierten Anbieter in alphabetischer Reihenfolge entsprechend der Auswahl, gefolgt von **Benutzerdefiniert**. Sofern ein Abschnitt nichts anderes angibt, ist die Zugangsdatenform ein einzelner API-Schlüssel im Schlüsselbund.
+Die 6 **Empfohlen**-Anbieter (**Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXSI**, **Vercel AI Gateway**) erscheinen in der ungefilterten Verbindungsauswahl zuerst. Unten finden Sie den vollständigen Katalog aller 37 integrierten Anbieter in alphabetischer Reihenfolge entsprechend der Auswahl, gefolgt von **Benutzerdefiniert**. Sofern ein Abschnitt nichts anderes angibt, ist die Zugangsdatenform ein einzelner API-Schlüssel im Schlüsselbund.
 
 ### Alibaba
 
@@ -335,9 +335,9 @@ Chat nach dem Import. Weitere Fähigkeiten folgen dem Katalog.
 
 Deklariert: die Bild- und Videogenerierungs-APIs.
 
-### SpaceXAI
+### SpaceXSI
 
-_Empfohlen._ Erstellen Sie einen API-Schlüssel in der [SpaceXAI-Konsole](https://console.x.ai/team/default/api-keys).
+_Empfohlen._ Erstellen Sie einen API-Schlüssel in der [SpaceXSI-Konsole](https://console.x.ai/team/default/api-keys).
 
 Festgelegte **Open-Responses-API** (`open-responses`). Standard-Basis: `https://api.x.ai/v1`.
 

@@ -2447,8 +2447,8 @@ const SERVICE_TIER_UPSTREAM_ALIASES: Readonly<Record<string, ServiceTierUpstream
   xai: "xai",
   // OpenRouter uses the `x-ai` author prefix for xAI models.
   "x-ai": "xai",
-  // Vercel AI Gateway routes xAI models under the `spacexai` prefix / `owned_by` fact.
-  spacexai: "xai",
+  // Vercel AI Gateway routes xAI models under the `spacexsi` prefix / `owned_by` fact.
+  spacexsi: "xai",
 };
 
 /**

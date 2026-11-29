@@ -8,14 +8,14 @@ description: Connect with your own API key or ChatGPT OAuth, run the connect
 
 Open the interactive connect wizard from **Settings → Models** on Desktop, or run `/model add` in the CLI TUI. For scripted or non-interactive setup, use `spirit model add <name> …` in the CLI. Extra fields appear only when that provider needs them.
 
-The connect picker shows a **Featured** group at the top — **Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXAI**, and **Vercel AI Gateway** — followed by the full built-in provider list sorted alphabetically (37 built-in presets in total) and **Custom** at the bottom.
+The connect picker shows a **Featured** group at the top — **Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXSI**, and **Vercel AI Gateway** — followed by the full built-in provider list sorted alphabetically (37 built-in presets in total) and **Custom** at the bottom.
 
 {{product.name|mdx}} talks to providers over one of four transports. The Desktop wizard either pins the provider's default transport or offers an API-type picker (for **BytePlus**, **Cloudflare AI Gateway**, **Fireworks AI**, **Nebius Token Factory**, **OpenRouter**, **SiliconFlow**, **Volcengine**, and **Custom**). Several other presets also declare alternate transport endpoints in the manifest that you can select via `spirit model add --transport-kind` or `config.json`.
 
 | Transport           | Wizard label                       | Typical use                                                                |
 | ------------------- | ---------------------------------- | -------------------------------------------------------------------------- |
 | `openai-compatible` | Chat Completions API               | Most OpenAI-compatible endpoints                                           |
-| `open-responses`    | Responses API / Open Responses API | OpenAI, ChatGPT, Azure, Meta, SpaceXAI, Vercel AI Gateway, Hugging Face    |
+| `open-responses`    | Responses API / Open Responses API | OpenAI, ChatGPT, Azure, Meta, SpaceXSI, Vercel AI Gateway, Hugging Face    |
 | `anthropic`         | Messages API                       | Anthropic, MiniMax, and optional Messages-compatible endpoints             |
 | `bedrock`           | Amazon Bedrock                     | Amazon Bedrock only                                                        |
 
@@ -37,7 +37,7 @@ What the wizard writes into `config.json` is a fully declarative entry: the fina
 
 ## Catalog
 
-The 6 **Featured** providers (**Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXAI**, **Vercel AI Gateway**) appear first in the unfiltered connect picker. Below is the complete catalog of all 37 built-in providers in alphabetical order matching the picker, followed by **Custom**. Unless a section says otherwise, the credential form is a single API key stored in the keyring.
+The 6 **Featured** providers (**Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXSI**, **Vercel AI Gateway**) appear first in the unfiltered connect picker. Below is the complete catalog of all 37 built-in providers in alphabetical order matching the picker, followed by **Custom**. Unless a section says otherwise, the credential form is a single API key stored in the keyring.
 
 ### Alibaba
 
@@ -334,9 +334,9 @@ Chat after import. Other capabilities follow the catalog.
 
 Declares: the image and video generation APIs.
 
-### SpaceXAI
+### SpaceXSI
 
-_Featured._ Create an API key in the [SpaceXAI console](https://console.x.ai/team/default/api-keys).
+_Featured._ Create an API key in the [SpaceXSI console](https://console.x.ai/team/default/api-keys).
 
 Fixed **Open Responses API** (`open-responses`). Default base: `https://api.x.ai/v1`.
 

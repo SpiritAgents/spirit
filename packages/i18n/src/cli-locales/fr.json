@@ -316,7 +316,7 @@
   "form.model.title": "Connecter les modèles",
   "form.model.field.provider.label": "Fournisseur",
   "form.model.provider.deepseek": "DeepSeek",
-  "form.model.provider.xai": "SpaceXAI",
+  "form.model.provider.xai": "SpaceXSI",
   "form.model.provider.moonshot-ai": "Moonshot AI",
   "form.model.provider.kimi-code": "Kimi Code",
   "form.model.provider.kimi-code.site.cn": "Chine",

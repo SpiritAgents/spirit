@@ -110,6 +110,6 @@ test("the xAI local-tools pre-guard keys on the declared sdk and provider tool r
 
   assert.equal(
     xaiResponsesLocalToolsUnsupportedMessage(),
-    "SpaceXAI Responses API does not support local function tools yet; please use the Chat Completions transport instead.",
+    "SpaceXSI Responses API does not support local function tools yet; please use the Chat Completions transport instead.",
   );
 });

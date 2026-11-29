@@ -9,14 +9,14 @@ description: Conéctate con tu propia clave de API o con OAuth de ChatGPT, ejecu
 
 Abre el asistente interactivo de conexión desde **Ajustes → Modelos** en Desktop, o ejecuta `/model add` en la TUI de la CLI. Para configuración con scripts o no interactiva, usa `spirit model add <name> …` en la CLI. Los campos adicionales aparecen solo cuando ese proveedor los necesita.
 
-El selector de conexión muestra un grupo **Destacados** en la parte superior — **Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXAI** y **Vercel AI Gateway** — seguido de la lista completa de proveedores integrados ordenados alfabéticamente (37 presets integrados en total) y **Personalizado** al final.
+El selector de conexión muestra un grupo **Destacados** en la parte superior — **Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXSI** y **Vercel AI Gateway** — seguido de la lista completa de proveedores integrados ordenados alfabéticamente (37 presets integrados en total) y **Personalizado** al final.
 
 {{product.name|mdx}} se comunica con los proveedores a través de uno de cuatro transportes. El asistente de Desktop fija el transporte predeterminado del proveedor u ofrece un selector de tipo de API (para **BytePlus**, **Cloudflare AI Gateway**, **Fireworks AI**, **Nebius Token Factory**, **OpenRouter**, **SiliconFlow**, **Volcengine** y **Personalizado**). Varios otros presets también declaran endpoints de transporte alternativos en el manifiesto que puedes seleccionar mediante `spirit model add --transport-kind` o `config.json`.
 
 | Transporte          | Etiqueta del asistente                   | Uso típico                                                              |
 | ------------------- | ---------------------------------------- | ----------------------------------------------------------------------- |
 | `openai-compatible` | API de Chat Completions                  | La mayoría de los endpoints compatibles con OpenAI                      |
-| `open-responses`    | API de Responses / API de Open Responses | OpenAI, ChatGPT, Azure, Meta, SpaceXAI, Vercel AI Gateway, Hugging Face |
+| `open-responses`    | API de Responses / API de Open Responses | OpenAI, ChatGPT, Azure, Meta, SpaceXSI, Vercel AI Gateway, Hugging Face |
 | `anthropic`         | API de Messages                          | Anthropic, MiniMax y endpoints compatibles con Messages opcionales      |
 | `bedrock`           | Amazon Bedrock                           | Solo Amazon Bedrock                                                     |
 
@@ -38,7 +38,7 @@ Lo que el asistente escribe en `config.json` es una entrada totalmente declarati
 
 ## Catálogo
 
-Los 6 proveedores **Destacados** (**Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXAI**, **Vercel AI Gateway**) aparecen primero en el selector de conexión sin filtrar. A continuación se muestra el catálogo completo de los 37 proveedores integrados en orden alfabético tal como aparecen en el selector, seguidos de **Personalizado**. Salvo que una sección indique lo contrario, la credencial es una única clave de API guardada en el llavero.
+Los 6 proveedores **Destacados** (**Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXSI**, **Vercel AI Gateway**) aparecen primero en el selector de conexión sin filtrar. A continuación se muestra el catálogo completo de los 37 proveedores integrados en orden alfabético tal como aparecen en el selector, seguidos de **Personalizado**. Salvo que una sección indique lo contrario, la credencial es una única clave de API guardada en el llavero.
 
 ### Alibaba
 
@@ -335,9 +335,9 @@ Chat después de la importación. Otras capacidades siguen el catálogo.
 
 Declara: las API de generación de imágenes y videos.
 
-### SpaceXAI
+### SpaceXSI
 
-_Destacado._ Crea una clave de API en la [consola de SpaceXAI](https://console.x.ai/team/default/api-keys).
+_Destacado._ Crea una clave de API en la [consola de SpaceXSI](https://console.x.ai/team/default/api-keys).
 
 **API de Open Responses** fija (`open-responses`). Base predeterminada: `https://api.x.ai/v1`.
 

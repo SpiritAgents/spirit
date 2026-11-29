@@ -7,14 +7,14 @@ description: 自分の API キーまたは ChatGPT OAuth で接続し、接続�
 
 対話型の接続ウィザードは Desktop では **設定 → モデル**、CLI TUI では `/model add` から開きます。スクリプトや非対話型のセットアップには、CLI で `spirit model add <name> …` を使用します。追加フィールドは、そのプロバイダーが必要とする場合にのみ表示されます。
 
-接続ピッカーの上部には **注目** グループ — **Anthropic**、**ChatGPT**、**Google**、**OpenAI**、**SpaceXAI**、**Vercel AI Gateway** — が表示され、その後にアルファベット順の組み込みプロバイダー一覧（合計 37 の組み込みプリセット）、最後に **カスタム** が続きます。
+接続ピッカーの上部には **注目** グループ — **Anthropic**、**ChatGPT**、**Google**、**OpenAI**、**SpaceXSI**、**Vercel AI Gateway** — が表示され、その後にアルファベット順の組み込みプロバイダー一覧（合計 37 の組み込みプリセット）、最後に **カスタム** が続きます。
 
 {{product.name|mdx}} は 4 つのトランスポートのいずれかでプロバイダーと通信します。Desktop ウィザードはプロバイダーのデフォルトトランスポートを固定するか、API タイプピッカーを提供します（**BytePlus**、**Cloudflare AI Gateway**、**Fireworks AI**、**Nebius Token Factory**、**OpenRouter**、**SiliconFlow**、**Volcengine**、および**カスタム**）。他のいくつかのプリセットもマニフェスト内で代替トランスポートエンドポイントを宣言しており、`spirit model add --transport-kind` または `config.json` から選択できます。
 
 | トランスポート      | ウィザードのラベル                 | 一般的な用途                                                                  |
 | ------------------- | ---------------------------------- | ----------------------------------------------------------------------------- |
 | `openai-compatible` | Chat Completions API               | ほとんどの OpenAI 互換エンドポイント                                          |
-| `open-responses`    | Responses API / Open Responses API | OpenAI、ChatGPT、Azure、Meta、SpaceXAI、Vercel AI Gateway、Hugging Face       |
+| `open-responses`    | Responses API / Open Responses API | OpenAI、ChatGPT、Azure、Meta、SpaceXSI、Vercel AI Gateway、Hugging Face       |
 | `anthropic`         | Messages API                       | Anthropic、MiniMax、およびオプションの Messages 互換エンドポイント            |
 | `bedrock`           | Amazon Bedrock                     | Amazon Bedrock のみ                                                           |
 
@@ -36,7 +36,7 @@ Google と Vertex AI のプリセットは Chat Completions に固定されて�
 
 ## カタログ
 
-6 つの**注目**プロバイダー（**Anthropic**、**ChatGPT**、**Google**、**OpenAI**、**SpaceXAI**、**Vercel AI Gateway**）は、フィルタしていない接続ピッカーの先頭に表示されます。以下はピッカーと一致するアルファベット順の 37 の組み込みプロバイダーすべての完全なカタログで、最後に**カスタム**が続きます。特に記載がない限り、認証情報の形態はキーリングに保存される単一の API キーです。
+6 つの**注目**プロバイダー（**Anthropic**、**ChatGPT**、**Google**、**OpenAI**、**SpaceXSI**、**Vercel AI Gateway**）は、フィルタしていない接続ピッカーの先頭に表示されます。以下はピッカーと一致するアルファベット順の 37 の組み込みプロバイダーすべての完全なカタログで、最後に**カスタム**が続きます。特に記載がない限り、認証情報の形態はキーリングに保存される単一の API キーです。
 
 ### Alibaba
 
@@ -333,9 +333,9 @@ _注目。_ [OpenAI プラットフォーム](https://platform.openai.com/api-ke
 
 宣言: 画像生成 API および動画生成 API。
 
-### SpaceXAI
+### SpaceXSI
 
-_注目。_ [SpaceXAI コンソール](https://console.x.ai/team/default/api-keys) で API キーを作成します。
+_注目。_ [SpaceXSI コンソール](https://console.x.ai/team/default/api-keys) で API キーを作成します。
 
 **Open Responses API**（`open-responses`）に固定。デフォルトのベース: `https://api.x.ai/v1`。
 

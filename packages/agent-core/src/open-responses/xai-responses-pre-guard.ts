@@ -27,5 +27,5 @@ export function xaiResponsesRejectsLocalFunctionTools(
 }
 
 export function xaiResponsesLocalToolsUnsupportedMessage(): string {
-  return "SpaceXAI Responses API does not support local function tools yet; please use the Chat Completions transport instead.";
+  return "SpaceXSI Responses API does not support local function tools yet; please use the Chat Completions transport instead.";
 }
