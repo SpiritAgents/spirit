@@ -302,11 +302,6 @@ export type Messages = {
     copied: string;
     comingSoonJoke: string;
     listingInProgress: string;
-    cliLogoTitle: string;
-    cliUserMessage: string;
-    cliAssistantMessage: string;
-    cliUserFollowUp: string;
-    cliAssistantFollowUp: string;
     cliFooter: string;
   };
   footer: {

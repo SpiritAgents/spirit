@@ -240,11 +240,6 @@
     "copied": "已複製",
     "comingSoonJoke": "即將推出™",
     "listingInProgress": "列出中…",
-    "cliLogoTitle": "{{product.name}}",
-    "cliUserMessage": "檢查 auth.ts 並修正 session 刷新錯誤。",
-    "cliAssistantMessage": "我會檢查 auth.ts 並修補失敗的 session 檢查。",
-    "cliUserFollowUp": "另外加入回歸測試。",
-    "cliAssistantFollowUp": "已為刷新路徑加入專注的測試。準備執行。",
     "cliFooter": "Agent  |  預設核准  |  迴圈關閉          gpt-5"
   },
   "landing": {

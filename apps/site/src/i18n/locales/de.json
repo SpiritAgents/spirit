@@ -243,11 +243,6 @@
     "copied": "Kopiert",
     "comingSoonJoke": "Demnächst™",
     "listingInProgress": "Wird gelistet…",
-    "cliLogoTitle": "{{product.name}}",
-    "cliUserMessage": "Überprüfe auth.ts und behebe den Session-Refresh-Bug.",
-    "cliAssistantMessage": "Ich werde auth.ts inspizieren und den fehlerhaften Session-Check patchen.",
-    "cliUserFollowUp": "Füge auch einen Regressionstest hinzu.",
-    "cliAssistantFollowUp": "Habe einen gezielten Test für den Refresh-Pfad hinzugefügt. Bereit zum Ausführen.",
     "cliFooter": "Agent  |  Standardfreigabe  |  Schleife aus          gpt-5"
   },
   "landing": {

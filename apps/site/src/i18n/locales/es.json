@@ -243,11 +243,6 @@
     "copied": "Copiado",
     "comingSoonJoke": "Próximamente™",
     "listingInProgress": "Listando…",
-    "cliLogoTitle": "{{product.name}}",
-    "cliUserMessage": "Revisa auth.ts y corrige el error de refresco de sesión.",
-    "cliAssistantMessage": "Inspeccionaré auth.ts y corregiré la verificación de sesión fallida.",
-    "cliUserFollowUp": "También añade una prueba de regresión.",
-    "cliAssistantFollowUp": "Añadí una prueba específica para la ruta de refresco. Lista para ejecutar.",
     "cliFooter": "Agent  |  Aprobación predeterminada  |  Loop Off          gpt-5"
   },
   "landing": {

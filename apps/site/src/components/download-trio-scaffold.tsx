@@ -70,8 +70,7 @@ export function DownloadTrioScaffold() {
                   frameClassName={LANDING_TRIO_DEMO_BOX_FRAME_CLASS}
                   innerClassName="overflow-hidden"
                 >
-                  {/* Right-crop: wider than the cell; keep full inset height so the Agent input stays visible. */}
-                  <DownloadCliTerminalPreview className="pointer-events-none absolute top-5 left-5 bottom-5 w-[128%] origin-top-left select-none sm:top-6 sm:left-6 sm:bottom-6" />
+                  <DownloadCliTerminalPreview className="pointer-events-none select-none" />
                 </LandingFeatureDemoBox>
               ) : (
                 <LandingFeatureDemoBox frameClassName={LANDING_TRIO_DEMO_BOX_FRAME_CLASS}>

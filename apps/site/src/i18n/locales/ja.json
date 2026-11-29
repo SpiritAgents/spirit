@@ -243,11 +243,6 @@
     "copied": "コピーしました",
     "comingSoonJoke": "近日公開™",
     "listingInProgress": "一覧表示中…",
-    "cliLogoTitle": "{{product.name}}",
-    "cliUserMessage": "auth.ts を確認して、セッション更新のバグを修正してください。",
-    "cliAssistantMessage": "auth.ts を調べて、失敗するセッションチェックを修正します。",
-    "cliUserFollowUp": "回帰テストも追加してください。",
-    "cliAssistantFollowUp": "更新パスのテストを追加しました。実行する準備ができました。",
     "cliFooter": "エージェント | デフォルト承認 | ループオフ          gpt-5"
   },
   "landing": {

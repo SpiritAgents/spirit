@@ -243,11 +243,6 @@
     "copied": "Copié",
     "comingSoonJoke": "Bientôt™",
     "listingInProgress": "Référencement en cours…",
-    "cliLogoTitle": "{{product.name}}",
-    "cliUserMessage": "Examine auth.ts et corrige le bug d'actualisation de session.",
-    "cliAssistantMessage": "Je vais inspecter auth.ts et corriger la vérification de session défaillante.",
-    "cliUserFollowUp": "Ajoute aussi un test de régression.",
-    "cliAssistantFollowUp": "Test ciblé ajouté pour le chemin d'actualisation. Prêt à exécuter.",
     "cliFooter": "Agent  |  Approbation par défaut  |  Boucle désactivée          gpt-5"
   },
   "landing": {

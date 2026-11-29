@@ -42,11 +42,6 @@
     "copied": "已复制",
     "comingSoonJoke": "即将推出",
     "listingInProgress": "上架中…",
-    "cliLogoTitle": "{{product.name}}",
-    "cliUserMessage": "检查 auth.ts，修好会话刷新的问题。",
-    "cliAssistantMessage": "我会先查看 auth.ts，再修补失败的会话检查。",
-    "cliUserFollowUp": "再补一个回归测试。",
-    "cliAssistantFollowUp": "已为刷新路径加了针对性测试，可以跑了。",
     "cliFooter": "Agent  |  默认审批  |  Loop 关          gpt-5"
   },
   "landing": {

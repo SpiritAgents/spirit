@@ -243,11 +243,6 @@
     "copied": "Copiado",
     "comingSoonJoke": "Em breve™",
     "listingInProgress": "Listando…",
-    "cliLogoTitle": "{{product.name}}",
-    "cliUserMessage": "Revise auth.ts e corrija o bug de renovação de sessão.",
-    "cliAssistantMessage": "Vou inspecionar auth.ts e corrigir a verificação de sessão que falha.",
-    "cliUserFollowUp": "Adicione também um teste de regressão.",
-    "cliAssistantFollowUp": "Adicionei um teste focado no caminho de renovação. Pronto para rodar.",
     "cliFooter": "Agente  |  Aprovação Padrão  |  Loop Desligado          gpt-5"
   },
   "landing": {

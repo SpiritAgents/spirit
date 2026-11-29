@@ -1,9 +1,17 @@
 import { createMDX } from "fumadocs-mdx/next";
 import type { NextConfig } from "next";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+
+const productPackage = JSON.parse(
+  readFileSync(new URL("../../packages/product/package.json", import.meta.url), "utf8"),
+) as { version: string };
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  env: {
+    NEXT_PUBLIC_SPIRIT_VERSION: productPackage.version,
+  },
   turbopack: { root: fileURLToPath(new URL("../..", import.meta.url)) },
   outputFileTracingRoot: fileURLToPath(new URL("../..", import.meta.url)),
   outputFileTracingIncludes: {

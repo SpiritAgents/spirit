@@ -240,11 +240,6 @@
     "copied": "Скопировано",
     "comingSoonJoke": "Скоро™",
     "listingInProgress": "Загрузка…",
-    "cliLogoTitle": "{{product.name}}",
-    "cliUserMessage": "Проверь auth.ts и исправь баг с обновлением сессии.",
-    "cliAssistantMessage": "Я проверю auth.ts и исправлю сбой проверки сессии.",
-    "cliUserFollowUp": "И добавь регрессионный тест.",
-    "cliAssistantFollowUp": "Добавил тест для пути обновления. Готово к запуску.",
     "cliFooter": "Agent  |  Default Approval  |  Loop Off          gpt-5"
   },
   "landing": {

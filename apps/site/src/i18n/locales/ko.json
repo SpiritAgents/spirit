@@ -240,11 +240,6 @@
     "copied": "복사됨",
     "comingSoonJoke": "Coming soon™",
     "listingInProgress": "목록 불러오는 중…",
-    "cliLogoTitle": "{{product.name}}",
-    "cliUserMessage": "auth.ts를 검토하고 세션 갱신 버그를 수정하세요.",
-    "cliAssistantMessage": "auth.ts를 검사하고 실패하는 세션 검사를 패치하겠습니다.",
-    "cliUserFollowUp": "회귀 테스트도 추가하세요.",
-    "cliAssistantFollowUp": "갱신 경로에 대한 테스트를 추가했습니다. 실행 준비 완료.",
     "cliFooter": "Agent  |  기본 승인  |  루프 꺼짐          gpt-5"
   },
   "landing": {

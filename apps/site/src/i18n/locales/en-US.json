@@ -42,11 +42,6 @@
     "copied": "Copied",
     "comingSoonJoke": "Coming soon™",
     "listingInProgress": "Listing…",
-    "cliLogoTitle": "{{product.name}}",
-    "cliUserMessage": "Review auth.ts and fix the session refresh bug.",
-    "cliAssistantMessage": "I'll inspect auth.ts and patch the failing session check.",
-    "cliUserFollowUp": "Also add a regression test.",
-    "cliAssistantFollowUp": "Added a focused test for the refresh path. Ready to run.",
     "cliFooter": "Agent  |  Default Approval  |  Loop Off          gpt-5"
   },
   "landing": {
