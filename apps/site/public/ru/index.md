@@ -45,4 +45,4 @@ Spirit не привязывает вас к облачному стеку. Пр
 
 © 2026 Spirit. ИИ-агент с открытым исходным кодом.
 
-[GitHub](https://github.com/SpiritAgents/spirit)
+[X](https://x.com/spiritdotdev) · [GitHub](https://github.com/SpiritAgents/spirit)

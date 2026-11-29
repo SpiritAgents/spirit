@@ -117,7 +117,7 @@ export function renderSiteBodyHtml(locale: AppLocale): string {
       </ul>
     </nav>
     <p>${escapeHtml(fm.copyrightLine(year))}</p>
-    <p><a href="${SPIRIT_GITHUB_REPO_URL}">GitHub</a></p>
+    <p><a href="${product.xUrl}">X</a> · <a href="${SPIRIT_GITHUB_REPO_URL}">GitHub</a></p>
   </footer>
 </main>`;
 }
@@ -178,7 +178,7 @@ export function renderSiteMarkdown(locale: AppLocale): string {
     "",
     fm.copyrightLine(year),
     "",
-    `[GitHub](${SPIRIT_GITHUB_REPO_URL})`,
+    `[X](${product.xUrl}) · [GitHub](${SPIRIT_GITHUB_REPO_URL})`,
   ];
 
   return `${lines.join("\n")}\n`;
@@ -224,7 +224,7 @@ export function renderDownloadBodyHtml(locale: AppLocale): string {
   </section>
   <footer>
     <p>${escapeHtml(fm.copyrightLine(year))}</p>
-    <p><a href="${SPIRIT_GITHUB_REPO_URL}">GitHub</a></p>
+    <p><a href="${product.xUrl}">X</a> · <a href="${SPIRIT_GITHUB_REPO_URL}">GitHub</a></p>
   </footer>
 </main>`;
 }

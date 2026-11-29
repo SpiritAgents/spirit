@@ -67,6 +67,7 @@ export const ProductSchema = z.strictObject({
   websiteOrigin: OriginSchema,
   downloadOrigin: OriginSchema,
   repositoryUrl: UrlSchema,
+  xUrl: UrlSchema,
   userDataFolderName: FolderNameSchema,
   workspaceDataFolderName: FolderNameSchema,
   quality: QualitySchema,

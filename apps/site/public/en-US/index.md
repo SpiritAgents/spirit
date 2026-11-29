@@ -45,4 +45,4 @@ Placeholder for now.
 
 © 2026 Spirit. Open source AI agent.
 
-[GitHub](https://github.com/SpiritAgents/spirit)
+[X](https://x.com/spiritdotdev) · [GitHub](https://github.com/SpiritAgents/spirit)

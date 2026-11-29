@@ -45,4 +45,4 @@ Platzhalter vorerst.
 
 © 2026 Spirit. Open-Source-KI-Agent.
 
-[GitHub](https://github.com/SpiritAgents/spirit)
+[X](https://x.com/spiritdotdev) · [GitHub](https://github.com/SpiritAgents/spirit)

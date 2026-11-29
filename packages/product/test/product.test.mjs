@@ -111,7 +111,7 @@ test("rejects invalid fields instead of normalizing or falling back", async () =
       "http://127.0.0.1:43121",
     );
   }
-  for (const field of ["repositoryUrl"]) {
+  for (const field of ["repositoryUrl", "xUrl"]) {
     for (const value of [
       "",
       "https://example.test",
@@ -175,6 +175,7 @@ test("quality only selects declared user identity; workspace and origins stay sh
     "websiteOrigin",
     "downloadOrigin",
     "repositoryUrl",
+    "xUrl",
   ]) {
     assert.equal(stable[field], dev[field]);
   }
@@ -192,6 +193,7 @@ test("generates deterministically from a changed root manifest and runs Rust wit
     manifest.websiteOrigin = "http://localhost:43121";
     manifest.downloadOrigin = "http://127.0.0.1:43122";
     manifest.repositoryUrl = "https://git.example.test/example/workspace";
+    manifest.xUrl = "https://social.example.test/example";
     manifest.workspaceDataFolderName = ".workspace-settings";
     manifest.qualities.stable = {
       userDataFolderName: ".user-stable",
@@ -237,6 +239,7 @@ test("generates deterministically from a changed root manifest and runs Rust wit
         "website_origin",
         "download_origin",
         "repository_url",
+        "x_url",
         "user_data_folder_name",
         "workspace_data_folder_name",
         "quality",

@@ -45,4 +45,4 @@ Spirit 不会把你锁进托管栈。你可以接入任意提供商的密钥，�
 
 © 2026 Spirit。开源 AI 智能体。
 
-[GitHub](https://github.com/SpiritAgents/spirit)
+[X](https://x.com/spiritdotdev) · [GitHub](https://github.com/SpiritAgents/spirit)

@@ -45,4 +45,4 @@ Spirit은 호스팅 스택에 당신을 가두지 않습니다. 어떤 제공업
 
 © 2026 Spirit. 오픈소스 AI 에이전트.
 
-[GitHub](https://github.com/SpiritAgents/spirit)
+[X](https://x.com/spiritdotdev) · [GitHub](https://github.com/SpiritAgents/spirit)

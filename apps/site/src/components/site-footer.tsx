@@ -1,6 +1,7 @@
 "use client";
 
 import type { SVGProps } from "react";
+import { product } from "@spiritagent/product";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 
 import { protectBrandTokens } from "@/components/no-translate";
@@ -9,6 +10,14 @@ import { useI18n } from "@/i18n/provider";
 import { DOCS_FRAME_CLASS, HAS_PUBLISHED_DOCS, SITE_FRAME_CLASS } from "@/lib/site-layout";
 import { SPIRIT_GITHUB_REPO_URL, SPIRIT_RELEASES_URL } from "@/lib/github-links";
 import { cn } from "@/lib/utils";
+
+function XMark(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>
+      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+    </svg>
+  );
+}
 
 function GitHubMark(props: SVGProps<SVGSVGElement>) {
   return (
@@ -121,9 +130,20 @@ export function SiteFooter() {
               {protectBrandTokens(fm.copyrightLine(CURRENT_YEAR))}
             </p>
             <ul
-              className="order-1 flex list-none flex-wrap items-center justify-end sm:order-2"
+              className="order-1 flex list-none flex-wrap items-center justify-end gap-3 sm:order-2"
               aria-label={fm.externalAria}
             >
+              <li>
+                <a
+                  href={product.xUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="X"
+                  className={externalIconLinkClassName}
+                >
+                  <XMark className="size-4" aria-hidden />
+                </a>
+              </li>
               <li>
                 <a
                   href={SPIRIT_GITHUB_REPO_URL}

@@ -45,4 +45,4 @@ Marcador de posición por ahora.
 
 © 2026 Spirit. Agente de IA de código abierto.
 
-[GitHub](https://github.com/SpiritAgents/spirit)
+[X](https://x.com/spiritdotdev) · [GitHub](https://github.com/SpiritAgents/spirit)

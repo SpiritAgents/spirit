@@ -45,4 +45,4 @@ Placeholder por enquanto.
 
 © 2026 Spirit. Agente de IA de código aberto.
 
-[GitHub](https://github.com/SpiritAgents/spirit)
+[X](https://x.com/spiritdotdev) · [GitHub](https://github.com/SpiritAgents/spirit)

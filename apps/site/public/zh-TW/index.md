@@ -45,4 +45,4 @@ Spirit 不會將你鎖定在託管堆疊中。從任何供應商取得金鑰，�
 
 © 2026 Spirit。開放原始碼 AI 智慧體。
 
-[GitHub](https://github.com/SpiritAgents/spirit)
+[X](https://x.com/spiritdotdev) · [GitHub](https://github.com/SpiritAgents/spirit)

@@ -45,4 +45,4 @@ Spirit はホスト型スタックに縛り付けません。任意のプロバ�
 
 © 2026 Spirit. オープンソース AI エージェント。
 
-[GitHub](https://github.com/SpiritAgents/spirit)
+[X](https://x.com/spiritdotdev) · [GitHub](https://github.com/SpiritAgents/spirit)
