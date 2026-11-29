@@ -301,7 +301,7 @@ export type Messages = {
     copyInstall: string;
     copied: string;
     comingSoonJoke: string;
-    listingInProgress: string;
+    inReview: string;
     cliFooter: string;
   };
   footer: {
