@@ -91,7 +91,7 @@ Scope constraint: exclude workspace-local/internal dependencies resolved via `wo
   - https://github.com/ecomfe/gitdiff-parser
 - **hast-util-sanitize** 5.0.2 — MIT
   - syntax-tree/hast-util-sanitize
-- **i18next** 26.3.0 — MIT
+- **i18next** 26.7.2 — MIT
   - https://github.com/i18next/i18next
 - **jsdom** 30.0.1 — MIT
   - https://github.com/jsdom/jsdom
@@ -1511,7 +1511,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 **Used by:**
 
-- i18next 26.3.0
+- i18next 26.7.2
 
 ```
 The MIT License (MIT)
