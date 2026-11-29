@@ -282,6 +282,17 @@ test("readGitWorkingTreeChanges and readGitCommitHistory in a temp repo with mer
 
     await runGit(repoRoot, ["merge", "feature", "-m", "merge feature"]);
 
+    const { stdout: auxiliaryCommitOutput } = await execFileAsync(
+      "git",
+      ["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "tool checkpoint"],
+      {
+        cwd: repoRoot,
+        windowsHide: true,
+      },
+    );
+    const auxiliaryCommit = auxiliaryCommitOutput.trim();
+    await runGit(repoRoot, ["update-ref", "refs/tooling/checkpoints/example", auxiliaryCommit]);
+
     await writeFile(join(repoRoot, "dirty.txt"), "dirty\n");
 
     const tree = await readGitWorkingTreeChanges(repoRoot);
@@ -293,6 +304,8 @@ test("readGitWorkingTreeChanges and readGitCommitHistory in a temp repo with mer
     assert.equal(history.hasMore, false);
     assert.ok(history.logCommits.length >= 4);
     assert.ok(history.commits.length >= 4);
+    assert.ok(!history.logCommits.some((commit) => commit.oid === auxiliaryCommit));
+    assert.ok(!history.commits.some((commit) => commit.oid === auxiliaryCommit));
     assert.equal(history.rows.length, history.commits.length);
 
     const page = await readGitCommitHistory(repoRoot, { maxCount: 2, skip: 0 });

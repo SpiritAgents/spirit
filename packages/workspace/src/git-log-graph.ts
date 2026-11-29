@@ -401,7 +401,7 @@ export async function readGitCommitHistory(
 
     const logArgs = [
       "log",
-      "--all",
+      "HEAD",
       "--topo-order",
       ...(skip > 0 ? [`--skip=${String(skip)}`] : []),
       `-n${String(maxCount)}`,
