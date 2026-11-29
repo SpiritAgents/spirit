@@ -471,15 +471,18 @@ export function useWorkspaceToolsController({
     workspaceRoot: snapshot?.workspaceRoot ?? "",
     sessionKey: snapshot?.composerSessionKey ?? "",
   };
-  if (
-    snapshot &&
-    (activeTab?.kind === "extension" || activeTab?.kind === "mcp-app") &&
-    !isWorkspaceToolTabVisibleInContext(activeTab, tabVisibilityContext)
-  ) {
+  if (snapshot) {
     const visibleTabs = workspaceToolTabs.filter((tab) =>
       isWorkspaceToolTabVisibleInContext(tab, tabVisibilityContext),
     );
-    setActiveWorkspaceToolTabId(defaultActiveWorkspaceToolTabId(visibleTabs));
+    const activeVisible =
+      activeTab !== undefined &&
+      isWorkspaceToolTabVisibleInContext(activeTab, tabVisibilityContext);
+    if (!activeVisible && visibleTabs.length > 0) {
+      setActiveWorkspaceToolTabId(defaultActiveWorkspaceToolTabId(visibleTabs));
+    } else if (!activeVisible && activeWorkspaceToolTabId !== "") {
+      setActiveWorkspaceToolTabId("");
+    }
   }
 
   useEffect(() => {

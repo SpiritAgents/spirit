@@ -394,16 +394,12 @@ export class WorkspaceToolTabsStore {
             ),
         )
         .map(restoreTab);
-      const effectiveTabs =
-        restoredTabs.length === 0 && record.tabs.length > 0
-          ? createInitialWorkspaceToolsState().tabs
-          : restoredTabs;
-      assertValidTabs(effectiveTabs);
-      const activeTabId = effectiveTabs.some((tab) => tab.id === record.activeTabId)
+      assertValidTabs(restoredTabs);
+      const activeTabId = restoredTabs.some((tab) => tab.id === record.activeTabId)
         ? record.activeTabId
-        : defaultActiveWorkspaceToolTabId(effectiveTabs);
+        : defaultActiveWorkspaceToolTabId(restoredTabs);
       this.windows.set(windowId, {
-        tabs: effectiveTabs,
+        tabs: restoredTabs,
         activeTabId,
         revision: 0,
         rendererRevision: 0,

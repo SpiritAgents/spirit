@@ -6,7 +6,6 @@ import { fireEvent, render } from "@testing-library/react";
 import { FileText } from "lucide-react";
 import { describe, expect, test, vi } from "vitest";
 
-import { TooltipProvider } from "@/components/ui/tooltip";
 import { WorkspaceToolTabChip } from "@/components/workspace-tool-tab-chip";
 
 describe("WorkspaceToolTabChip", () => {
@@ -37,50 +36,37 @@ describe("WorkspaceToolTabChip", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  test("an active icon-only tab keeps its label and can be selected again", () => {
+  test("untitled built-in tabs still show their default label and close button", () => {
     const onSelect = vi.fn();
-    const { getByRole, queryByRole } = render(
-      <TooltipProvider>
-        <WorkspaceToolTabChip
-          tab={{ id: "empty-files", kind: "built-in", builtInKind: "files" }}
-          icon={FileText}
-          label="Files"
-          selected
-          onSelect={onSelect}
-          onClose={vi.fn()}
-        />
-      </TooltipProvider>,
+    const onClose = vi.fn();
+    const { getByRole } = render(
+      <WorkspaceToolTabChip
+        tab={{ id: "empty-files", kind: "built-in", builtInKind: "files" }}
+        icon={FileText}
+        label="Files"
+        selected
+        onSelect={onSelect}
+        onClose={onClose}
+      />,
     );
     const tab = getByRole("tab", { name: "Files" });
+    const chip = tab.closest("[data-slot='workspace-tool-tab-chip']");
     expect(tab.getAttribute("aria-selected")).toBe("true");
     expect(tab.tabIndex).toBe(0);
-    expect(queryByRole("button", { name: "Close Files tab" })).toBeNull();
+    expect(tab.querySelector("[data-slot='workspace-tool-tab-title']")?.textContent).toBe("Files");
+    expect(chip?.className.split(/\s+/)).not.toContain("size-7");
+    expect(chip?.className.split(/\s+/)).toContain("h-7");
+
     fireEvent.click(tab);
     expect(onSelect).toHaveBeenCalledExactlyOnceWith("empty-files");
-    expect(tab.getAttribute("aria-selected")).toBe("true");
+
+    const close = getByRole("button", { name: "Close Files tab" });
+    fireEvent.click(close);
+    expect(onClose).toHaveBeenCalledExactlyOnceWith("empty-files");
   });
 
-  test("icon-only and titled tabs share the chrome icon-button hover size", () => {
-    const { getByRole, rerender } = render(
-      <TooltipProvider>
-        <WorkspaceToolTabChip
-          tab={{ id: "empty-files", kind: "built-in", builtInKind: "files" }}
-          icon={FileText}
-          label="Files"
-          selected={false}
-          onSelect={vi.fn()}
-          onClose={vi.fn()}
-        />
-      </TooltipProvider>,
-    );
-    const iconOnlyChip = getByRole("tab", { name: "Files" }).closest(
-      "[data-slot='workspace-tool-tab-chip']",
-    );
-    expect(getByRole("tab", { name: "Files" }).className).toContain("rounded-lg");
-    expect(getByRole("tab", { name: "Files" }).className).not.toContain("rounded-[inherit]");
-    expect(iconOnlyChip?.className.split(/\s+/)).toContain("size-7");
-
-    rerender(
+  test("tabs share the chrome height and rounded tab button radius", () => {
+    const { getByRole } = render(
       <WorkspaceToolTabChip
         tab={{ id: "file-tab", kind: "built-in", builtInKind: "files", tabTitle: "notes.md" }}
         icon={FileText}
@@ -90,9 +76,10 @@ describe("WorkspaceToolTabChip", () => {
         onClose={vi.fn()}
       />,
     );
-    const titledChip = getByRole("tab", { name: "notes.md" }).closest(
-      "[data-slot='workspace-tool-tab-chip']",
-    );
+    const tab = getByRole("tab", { name: "notes.md" });
+    expect(tab.className).toContain("rounded-lg");
+    expect(tab.className).not.toContain("rounded-[inherit]");
+    const titledChip = tab.closest("[data-slot='workspace-tool-tab-chip']");
     const titledClasses = titledChip?.className.split(/\s+/) ?? [];
     expect(titledClasses).toEqual(expect.arrayContaining(["h-7"]));
     expect(titledClasses).not.toContain("h-8");

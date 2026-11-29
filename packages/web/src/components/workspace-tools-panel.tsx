@@ -571,7 +571,11 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
   isResizing,
 }: WorkspaceToolsDockContentProps) {
   const { t, i18n } = useTranslation();
-  const { openTools, toggleFullScreen } = useWorkspaceToolsChromeActions();
+  const {
+    openTools,
+    setOpen: setWorkspaceToolsOpen,
+    toggleFullScreen,
+  } = useWorkspaceToolsChromeActions();
   const mcpAppTabBridge = useMcpAppWorkspaceTabBridge();
   const workspaceToolsOpen = useWorkspaceToolsChromeOpen();
   const workspaceToolsFullScreen = useWorkspaceToolsChromeFullScreen();
@@ -599,16 +603,33 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
       browserTabEnabled ? collectExtensionTabContributions(extensionsList, i18n.language) : [],
     [browserTabEnabled, extensionsList, i18n.language],
   );
+  const isTabVisible = useCallback(
+    (item: WorkspaceToolTab) => {
+      if (!isWorkspaceToolTabVisibleInContext(item, { workspaceRoot, sessionKey })) {
+        return false;
+      }
+      if (item.kind === "extension") {
+        return extensionContributions.some(
+          (candidate) =>
+            candidate.extension.id === item.extensionId &&
+            candidate.contribution.id === item.contributionId,
+        );
+      }
+      return true;
+    },
+    [extensionContributions, sessionKey, workspaceRoot],
+  );
+  const visibleTabs = useMemo(() => tabs.filter(isTabVisible), [isTabVisible, tabs]);
   const toolTabsBarRef = useRef<HTMLDivElement>(null);
 
   useWorkspaceToolsShellHorizontalDivider(
     toolTabsBarRef,
     {
-      enabled: true,
+      enabled: visibleTabs.length > 0,
       edge: "bottom",
       dividerAttr: WORKSPACE_TOOL_TABS_SHELL_DIVIDER_ATTR,
     },
-    [tabs.length, activeTabId],
+    [visibleTabs.length, activeTabId],
   );
 
   useEffect(() => {
@@ -637,18 +658,11 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
 
   const handleAddTab = useCallback(
     (kind: WorkspaceToolTabKind) => {
-      const vacant = tabs.find((tab) => isWorkspaceToolTabKind(tab, kind) && !tab.tabTitle);
-      if (vacant) {
-        onActiveTabIdChange(vacant.id);
-        return;
-      }
-      const meta = TAB_KIND_META[kind];
-      const defaultTitle = t(meta.labelKey);
-      const next = addWorkspaceToolTab(tabs, kind, defaultTitle);
+      const next = addWorkspaceToolTab(tabs, kind);
       onTabsChange(next.tabs);
       onActiveTabIdChange(next.activeId);
     },
-    [onActiveTabIdChange, onTabsChange, tabs, t],
+    [onActiveTabIdChange, onTabsChange, tabs],
   );
 
   const handleAddExtensionTab = useCallback(
@@ -670,6 +684,20 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
     [onActiveTabIdChange, onTabsChange, sessionKey, tabs, workspaceRoot],
   );
 
+  const handleOpenExtensionContribution = useCallback(
+    (entry: ExtensionTabContribution) => {
+      const authorization = entry.extension.authorizations?.find(
+        (item) => item.id === entry.contribution.authorization,
+      );
+      if (entry.contribution.authorization && authorization?.configured !== true) {
+        openExtensionDetails(entry.extension.id);
+        return;
+      }
+      handleAddExtensionTab(entry);
+    },
+    [handleAddExtensionTab],
+  );
+
   const performCloseTab = useCallback(
     (closeId: string) => {
       const closing = tabs.find((item) => item.id === closeId);
@@ -687,8 +715,19 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
         updated.delete(closeId);
         return updated;
       });
+      if (!next.tabs.some(isTabVisible)) {
+        setWorkspaceToolsOpen(false);
+      }
     },
-    [activeTabId, mcpAppTabBridge, onActiveTabIdChange, onTabsChange, tabs],
+    [
+      activeTabId,
+      isTabVisible,
+      mcpAppTabBridge,
+      onActiveTabIdChange,
+      onTabsChange,
+      setWorkspaceToolsOpen,
+      tabs,
+    ],
   );
 
   const handleCloseTab = useCallback(
@@ -1000,12 +1039,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                   "text-popover-foreground",
                 )}
                 onSelect={() => {
-                  const authorization = entry.extension.authorizations?.find(
-                    (item) => item.id === entry.contribution.authorization,
-                  );
-                  if (entry.contribution.authorization && authorization?.configured !== true)
-                    openExtensionDetails(entry.extension.id);
-                  else handleAddExtensionTab(entry);
+                  handleOpenExtensionContribution(entry);
                 }}
               >
                 <ExtensionTabIcon
@@ -1253,8 +1287,54 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
             </div>
           );
         })}
-        {tabs.length === 0 ? (
-          <p className="p-3 text-muted-foreground">{t("workspace.noOpenTabs")}</p>
+        {visibleTabs.length === 0 ? (
+          <div
+            data-spirit-surface="workspace-tools-empty"
+            className="flex min-h-0 w-full flex-1 items-center justify-center p-6"
+          >
+            <div
+              role="group"
+              aria-label={t("workspace.newToolTab")}
+              className="flex w-full max-w-xs flex-col gap-1"
+            >
+              {(["files", "terminal", "git"] as const).map((kind) => {
+                const meta = TAB_KIND_META[kind];
+                const Icon = meta.icon;
+                return (
+                  <Button
+                    key={kind}
+                    type="button"
+                    variant="ghost"
+                    data-workspace-empty-open-tab={kind}
+                    onClick={() => handleAddTab(kind)}
+                    className="h-9 w-full justify-start gap-2.5 rounded-lg border-0 bg-transparent px-3 text-left text-sm font-normal text-foreground shadow-none !transition-none hover:bg-canvas-hover hover:text-foreground"
+                  >
+                    <Icon className="size-4 shrink-0" aria-hidden strokeWidth={1.75} />
+                    <span className="min-w-0 flex-1 truncate">{t(meta.labelKey)}</span>
+                  </Button>
+                );
+              })}
+              {extensionContributions.map((entry) => (
+                <Button
+                  key={`${entry.extension.id}:${entry.contribution.id}`}
+                  type="button"
+                  variant="ghost"
+                  data-workspace-empty-open-extension-tab={`${entry.extension.id}:${entry.contribution.id}`}
+                  onClick={() => handleOpenExtensionContribution(entry)}
+                  className="h-9 w-full justify-start gap-2.5 rounded-lg border-0 bg-transparent px-3 text-left text-sm font-normal text-foreground shadow-none !transition-none hover:bg-canvas-hover hover:text-foreground"
+                >
+                  <ExtensionTabIcon
+                    extensionId={entry.extension.id}
+                    icon={entry.contribution.icon}
+                    className="size-4"
+                  />
+                  <span className="min-w-0 flex-1 truncate">
+                    {extensionTabDisplayName(entry.contribution)}
+                  </span>
+                </Button>
+              ))}
+            </div>
+          </div>
         ) : null}
       </div>
 

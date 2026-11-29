@@ -13,7 +13,7 @@ export type WorkspaceExtensionToolTabScope =
 
 type WorkspaceToolTabBase = {
   id: string;
-  /** Current title reported by each child Tab component; only the icon is shown when empty. */
+  /** Optional dynamic title reported by a child Tab component; falls back to the tab's default label when empty. */
   tabTitle?: string;
   /** Files and extension tabs use the unified unsaved-changes close confirmation. */
   tabDirty?: boolean;
@@ -129,23 +129,15 @@ export function createMcpAppWorkspaceToolTab(input: {
   };
 }
 
-/** Default workspace tabs: Files, Terminal, and Git. */
-export function createDefaultWorkspaceToolTabs(): WorkspaceToolTab[] {
-  const kinds: WorkspaceToolTabKind[] = ["files", "terminal", "git"];
-  return kinds.map((kind) => createWorkspaceToolTab(kind));
-}
-
 export function createInitialWorkspaceToolsState(): {
   tabs: WorkspaceToolTab[];
   activeTabId: string;
 } {
-  const tabs = createDefaultWorkspaceToolTabs();
-  return { tabs, activeTabId: defaultActiveWorkspaceToolTabId(tabs) };
+  return { tabs: [], activeTabId: "" };
 }
 
 export function defaultActiveWorkspaceToolTabId(tabs: readonly WorkspaceToolTab[]): string {
-  const files = tabs.find((tab) => isWorkspaceToolTabKind(tab, "files"));
-  return files?.id ?? tabs[0]?.id ?? "";
+  return tabs[0]?.id ?? "";
 }
 
 export function workspaceToolTabLabel(
@@ -243,10 +235,6 @@ export function addWorkspaceTaskTab(
   return { tabs: [...tabs, tab], activeId: tab.id };
 }
 
-function shouldEnsureTabKindAfterClose(kind: WorkspaceToolTabKind): boolean {
-  return kind === "files" || kind === "terminal" || kind === "git";
-}
-
 export function closeWorkspaceToolTab(
   tabs: readonly WorkspaceToolTab[],
   activeId: string,
@@ -257,21 +245,7 @@ export function closeWorkspaceToolTab(
     return { tabs: [...tabs], activeId };
   }
 
-  const closingTab = tabs[closeIndex]!;
-  let nextTabs = tabs.filter((t) => t.id !== closeId);
-
-  const kindExhausted =
-    closingTab.kind === "built-in" &&
-    !nextTabs.some((tab) => isWorkspaceToolTabKind(tab, closingTab.builtInKind));
-  let recreatedTab: WorkspaceBuiltInToolTab | undefined;
-  if (
-    closingTab.kind === "built-in" &&
-    kindExhausted &&
-    shouldEnsureTabKindAfterClose(closingTab.builtInKind)
-  ) {
-    recreatedTab = createWorkspaceToolTab(closingTab.builtInKind);
-    nextTabs = [...nextTabs, recreatedTab];
-  }
+  const nextTabs = tabs.filter((t) => t.id !== closeId);
 
   if (nextTabs.length === 0) {
     return { tabs: nextTabs, activeId: "" };
@@ -279,10 +253,6 @@ export function closeWorkspaceToolTab(
 
   if (activeId !== closeId) {
     return { tabs: nextTabs, activeId };
-  }
-
-  if (recreatedTab) {
-    return { tabs: nextTabs, activeId: recreatedTab.id };
   }
 
   const nextActiveId = closeIndex > 0 ? nextTabs[closeIndex - 1]!.id : nextTabs[0]!.id;

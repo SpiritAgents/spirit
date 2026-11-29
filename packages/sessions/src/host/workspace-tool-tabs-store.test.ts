@@ -29,23 +29,25 @@ function extensionTab(
   } satisfies DesktopWorkspaceExtensionToolTab;
 }
 
-test("store restores built-in tabs, drops legacy browser tabs, and strips runtime-only state", async () => {
+test("store starts empty, restores built-in tabs, drops legacy browser tabs, and strips runtime-only state", async () => {
   const { directory, filePath } = await fixture();
   try {
     const store = new WorkspaceToolTabsStore(filePath);
     const initial = await store.getSnapshot("main");
-    assert.deepEqual(
-      initial.tabs.map((tab) => (tab.kind === "built-in" ? tab.builtInKind : tab.kind)),
-      ["files", "terminal", "git"],
-    );
-    const files = initial.tabs.find(
-      (tab) => tab.kind === "built-in" && tab.builtInKind === "files",
-    );
-    assert.ok(files && files.kind === "built-in");
+    assert.deepEqual(initial.tabs, []);
+    assert.equal(initial.activeTabId, "");
+
+    const files = {
+      id: "files-initial",
+      kind: "built-in" as const,
+      builtInKind: "files" as const,
+      filesWorkspacePath: "README.md",
+      tabTitle: "README.md",
+    };
     await store.setSnapshot({
       windowId: "main",
       expectedRevision: initial.revision,
-      tabs: [{ ...files, filesWorkspacePath: "README.md", tabTitle: "README.md" }],
+      tabs: [files],
       activeTabId: files.id,
     });
 
@@ -325,10 +327,11 @@ test("stale renderer snapshots yield to host mutations but queued renderer write
   try {
     const store = new WorkspaceToolTabsStore(filePath);
     const initial = await store.getSnapshot("main");
-    const files = initial.tabs.find(
-      (tab) => tab.kind === "built-in" && tab.builtInKind === "files",
-    );
-    assert.ok(files && files.kind === "built-in");
+    const files = {
+      id: "files-1",
+      kind: "built-in" as const,
+      builtInKind: "files" as const,
+    };
 
     const first = await store.setSnapshot({
       windowId: "main",

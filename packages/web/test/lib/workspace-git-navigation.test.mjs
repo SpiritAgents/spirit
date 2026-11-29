@@ -1,39 +1,37 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
 
-import { createInitialWorkspaceToolsState } from "../../src/lib/workspace-tool-tabs.ts";
+import { createWorkspaceToolTab } from "../../src/lib/workspace-tool-tabs.ts";
 import { resolveWorkspaceGitTab } from "../../src/lib/workspace-git-navigation.ts";
 
 test("resolveWorkspaceGitTab keeps focus when active tab is Git", () => {
-  const initial = createInitialWorkspaceToolsState(true);
-  const gitTabId = initial.tabs.find((tab) => tab.builtInKind === "git")?.id;
-  assert.ok(gitTabId);
+  const files = createWorkspaceToolTab("files");
+  const git = createWorkspaceToolTab("git");
+  const tabs = [files, git];
 
-  const navigation = resolveWorkspaceGitTab(initial.tabs, gitTabId);
+  const navigation = resolveWorkspaceGitTab(tabs, git.id);
 
-  assert.equal(navigation.activeTabId, gitTabId);
-  assert.equal(navigation.gitTabId, gitTabId);
-  assert.equal(navigation.tabs.length, initial.tabs.length);
+  assert.equal(navigation.activeTabId, git.id);
+  assert.equal(navigation.gitTabId, git.id);
+  assert.equal(navigation.tabs.length, tabs.length);
 });
 
 test("resolveWorkspaceGitTab focuses first Git tab when active tab is not Git", () => {
-  const initial = createInitialWorkspaceToolsState(true);
-  const gitTabId = initial.tabs.find((tab) => tab.builtInKind === "git")?.id;
-  assert.ok(gitTabId);
+  const files = createWorkspaceToolTab("files");
+  const git = createWorkspaceToolTab("git");
+  const tabs = [files, git];
 
-  const navigation = resolveWorkspaceGitTab(initial.tabs, initial.activeTabId);
+  const navigation = resolveWorkspaceGitTab(tabs, files.id);
 
-  assert.equal(navigation.activeTabId, gitTabId);
-  assert.equal(navigation.gitTabId, gitTabId);
+  assert.equal(navigation.activeTabId, git.id);
+  assert.equal(navigation.gitTabId, git.id);
 });
 
 test("resolveWorkspaceGitTab creates Git tab when missing", () => {
-  const initial = createInitialWorkspaceToolsState(true);
-  const tabsWithoutGit = initial.tabs.filter((tab) => tab.builtInKind !== "git");
+  const navigation = resolveWorkspaceGitTab([], "");
 
-  const navigation = resolveWorkspaceGitTab(tabsWithoutGit, initial.activeTabId);
-
-  assert.notEqual(navigation.activeTabId, initial.activeTabId);
-  assert.equal(navigation.tabs.at(-1)?.builtInKind, "git");
+  assert.equal(navigation.tabs.length, 1);
+  assert.equal(navigation.tabs[0]?.builtInKind, "git");
+  assert.equal(navigation.activeTabId, navigation.tabs[0]?.id);
   assert.equal(navigation.gitTabId, navigation.activeTabId);
 });
