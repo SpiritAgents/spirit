@@ -1286,22 +1286,35 @@
   "notification": {
     "defaultThreadName": "Thread",
     "taskComplete": {
-      "title": "Aufgabe abgeschlossen"
+      "fallbackBody": "Aufgabe abgeschlossen"
     },
     "automation": {
-      "completedTitle": "{{title}} abgeschlossen",
       "blockedTitle": "{{title}} erfordert Aufmerksamkeit",
       "failedTitle": "{{title}} fehlgeschlagen",
       "triggerErrorTitle": "{{title}}-Trigger erfordert Aufmerksamkeit"
     },
     "approval": {
-      "title": "Genehmigung erforderlich",
       "returnToApp": "Zurück zur App zur Genehmigung.",
-      "reply": "Mit Anleitung antworten"
+      "reply": "Mit Anleitung antworten",
+      "body": {
+        "shell": "Darf {{product.name}} {{reason}}?",
+        "shellCommand": "Darf {{product.name}} {{command}} ausführen?",
+        "createFile": "Darf {{product.name}} {{name}} erstellen?",
+        "createFileIn": "Darf {{product.name}} {{name}} in {{directory}} erstellen?",
+        "editFile": "Darf {{product.name}} {{path}} bearbeiten?",
+        "deleteFile": "Darf {{product.name}} {{path}} löschen?",
+        "createPlan": "Darf {{product.name}} den Plan {{name}} erstellen?",
+        "createAutomation": "Darf {{product.name}} die Automatisierung {{title}} erstellen?",
+        "webFetch": "Darf {{product.name}} {{url}} abrufen?",
+        "readFile": "Darf {{product.name}} {{path}} lesen?",
+        "listDirectory": "Darf {{product.name}} den Inhalt von {{path}} auflisten?",
+        "mcpTool": "Darf {{product.name}} {{tool}} aus {{server}} aufrufen?",
+        "tool": "Darf {{product.name}} {{tool}} aufrufen?"
+      }
     },
     "askQuestions": {
-      "title": "Fragen ausstehend",
-      "nQuestions": "{{count}} Fragen zu beantworten",
+      "nQuestions_one": "{{count}} Frage zu beantworten",
+      "nQuestions_other": "{{count}} Fragen zu beantworten",
       "fallback": "Zurück zur App, um Fragen zu beantworten.",
       "reply": "Hier antworten"
     }

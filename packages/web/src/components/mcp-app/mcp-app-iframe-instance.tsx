@@ -35,7 +35,12 @@ import {
   extractMcpAppModelContext,
   parseMcpAppToolArguments,
 } from "@/lib/mcp-apps/theme-tokens";
-import { clampMcpAppInlineHeight, formatMcpAppTabTitle } from "@/lib/mcp-apps/pane-state";
+import {
+  clampMcpAppInlineHeight,
+  formatMcpAppServerLabel,
+  formatMcpAppTabTitle,
+} from "@/lib/mcp-apps/pane-state";
+import { mcpDisplayName } from "@/lib/lazy-tool-call-display";
 import {
   movePipRect,
   pipResizeEdgeCursor,
@@ -84,6 +89,9 @@ export interface McpAppInstanceProps {
     appTitle: string;
     server: string;
     tool: string;
+    /** Human-facing names for the approval copy; `server` / `tool` stay the raw call target. */
+    serverLabel: string;
+    toolLabel: string;
     arguments?: Record<string, unknown>;
   }) => Promise<void>;
   registerWrapperElement: (entryKey: string, element: HTMLDivElement | null) => void;
@@ -381,6 +389,14 @@ export function McpAppIframeInstance({
         appTitle: current.appTitle,
         server: response.server,
         tool: response.tool,
+        // App tool calls are scoped to the originating server, so its configured display name
+        // still applies when the host reports no advertised title.
+        serverLabel: formatMcpAppServerLabel({
+          server: response.server,
+          displayName: current.mcpApp.displayName,
+          serverTitle: response.serverTitle ?? current.mcpApp.serverTitle,
+        }),
+        toolLabel: mcpDisplayName(response.tool, response.toolTitle),
         ...(params.arguments ? { arguments: params.arguments } : {}),
       });
       const approvedResponse = await latestRef.current.runtime.mcpAppCallTool({

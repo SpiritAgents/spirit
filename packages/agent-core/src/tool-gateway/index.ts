@@ -33,9 +33,11 @@ export { createCompositeLazyToolGatewayBackend } from "./composite-backend.js";
 export { parseLazyToolGatewayArguments } from "./parse.js";
 export {
   authorizeLazyToolGatewayRequest,
+  lookupMcpToolCallTarget,
   mcpToolCallSkipsApproval,
   resolveMcpToolCallApprovalAnnotations,
   type LazyToolGatewayApprovalLevel,
+  type McpToolDisplayTitles,
 } from "./authorize.js";
 export {
   LAZY_BUILT_IN_SERVER_DESKTOP,

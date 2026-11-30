@@ -1,10 +1,8 @@
 import type { JsonValue, ToolApprovalPrompt, ToolApprovalRequest } from "@spiritagent/agent-core";
-import { formatTitleFromId } from "@spiritagent/agent-core/model-catalog/id-display-title";
-import { WELL_KNOWN_CASING_OVERRIDES } from "@spiritagent/agent-core/model-catalog/well-known-casing";
-
 import { formatDesktopAutomationTimeOfDay } from "./automation-schedule.js";
 import type { DesktopAutomationTrigger } from "./automation-trigger.js";
 import { isValidDesktopAutomationTrigger } from "./automation-trigger.js";
+import { formatLazyToolCallDetail } from "./lazy-tool-call-display.js";
 
 export type ApprovalPromptTranslate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -85,10 +83,11 @@ function approvalViewTitle(
     case "create_automation":
       return automationStructuredTitle(request, t);
     case "lazy_tool_call":
-      // MCP titles read "{Server} {Tool}" in UI casing (well-known overrides keep `ai` → `AI`);
-      // the built-in and unknown-provider forms keep their localized generic titles.
+      // MCP titles read "{Server} {Tool}" from the advertised titles, else the ids in UI casing
+      // (well-known overrides keep `ai` → `AI`); the built-in and unknown-provider forms keep
+      // their localized generic titles.
       if (request.provider === "mcp") {
-        return `${formatTitleFromId(request.server, { casingOverrides: WELL_KNOWN_CASING_OVERRIDES })} ${formatTitleFromId(request.tool, { casingOverrides: WELL_KNOWN_CASING_OVERRIDES })}`;
+        return formatLazyToolCallDetail("mcp", request.server, request.tool, request);
       }
       return request.provider === "built-in"
         ? t("approval.title.lazyBuiltInToolCall")

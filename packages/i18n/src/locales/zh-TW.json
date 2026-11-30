@@ -1286,22 +1286,35 @@
   "notification": {
     "defaultThreadName": "執行緒",
     "taskComplete": {
-      "title": "任務完成"
+      "fallbackBody": "任務完成"
     },
     "automation": {
-      "completedTitle": "{{title}} 完成",
       "blockedTitle": "{{title}} 需要處理",
       "failedTitle": "{{title}} 執行失敗",
       "triggerErrorTitle": "{{title}} 觸發程序需要處理"
     },
     "approval": {
-      "title": "需要審核",
       "returnToApp": "返回應用程式處理審核。",
-      "reply": "回覆指導"
+      "reply": "回覆指導",
+      "body": {
+        "shell": "是否允許{{product.name}} {{reason}}？",
+        "shellCommand": "是否允許{{product.name}}執行{{command}}？",
+        "createFile": "是否允許{{product.name}}建立{{name}}？",
+        "createFileIn": "是否允許{{product.name}}在{{directory}}下建立{{name}}？",
+        "editFile": "是否允許{{product.name}}編輯{{path}}？",
+        "deleteFile": "是否允許{{product.name}}刪除{{path}}？",
+        "createPlan": "是否允許{{product.name}}建立計畫{{name}}？",
+        "createAutomation": "是否允許{{product.name}}建立自動化{{title}}？",
+        "webFetch": "是否允許{{product.name}}抓取{{url}}？",
+        "readFile": "是否允許{{product.name}}讀取{{path}}？",
+        "listDirectory": "是否允許{{product.name}}列出{{path}}？",
+        "mcpTool": "是否允許{{product.name}}呼叫{{server}}的{{tool}}？",
+        "tool": "是否允許{{product.name}}呼叫{{tool}}？"
+      }
     },
     "askQuestions": {
-      "title": "待回答問題",
-      "nQuestions": "還有 {{count}} 個問題待回答",
+      "nQuestions_one": "還有 {{count}} 個問題待回答",
+      "nQuestions_other": "還有 {{count}} 個問題待回答",
       "fallback": "返回應用程式回答問題。",
       "reply": "在此回答"
     }

@@ -89,3 +89,38 @@ test("approval toast actions retain their request identity across both activatio
     );
   }
 });
+
+test("approval toast actions carry the owning session path", () => {
+  const sessionPath = "C:\\Users\\me\\.spirit\\chats\\chat-a;b.json";
+  const xml = buildWindowsToastXml({
+    title: "Approval",
+    requestId: "request-1",
+    sessionPath,
+    actions: [{ type: "button", text: "Allow" }],
+  });
+  const argumentsValue = xml.match(/arguments="([^"]+)"/)?.[1]?.replaceAll("&amp;", "&");
+  assert.ok(argumentsValue);
+  assert.deepEqual(parseWindowsToastActivation({ arguments: argumentsValue }), {
+    kind: "action",
+    actionIndex: 0,
+    requestId: "request-1",
+    sessionPath,
+  });
+});
+
+test("approval toast body clicks carry the owning session path", () => {
+  const sessionPath = "C:\\Users\\me\\.spirit\\chats\\chat-a;b.json";
+  const xml = buildWindowsToastXml({
+    title: "Approval",
+    requestId: "request-1",
+    sessionPath,
+    actions: [{ type: "button", text: "Allow" }],
+  });
+  const launch = xml.match(/<toast launch="([^"]+)"/)?.[1]?.replaceAll("&amp;", "&");
+  assert.ok(launch);
+  assert.deepEqual(parseWindowsToastActivation({ arguments: launch }), {
+    kind: "click",
+    requestId: "request-1",
+    sessionPath,
+  });
+});

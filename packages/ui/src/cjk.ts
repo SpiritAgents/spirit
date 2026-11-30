@@ -1,7 +1,8 @@
 const ENDS_WITH_CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]$/u;
 const STARTS_WITH_CJK = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 const ENDS_WITH_LATIN_OR_DIGIT = /[\p{Script=Latin}\p{Number}]$/u;
-const STARTS_WITH_LATIN_OR_DIGIT = /^[\p{Script=Latin}\p{Number}]/u;
+/** Path-like runs (`/usr`, `~/x`, `.env`, `\\server`, `@scope/pkg`) read as words next to CJK too. */
+const STARTS_WITH_LATIN_OR_DIGIT = /^[\p{Script=Latin}\p{Number}/\\~.@]/u;
 
 /**
  * Full-width CJK punctuation (。！？… — U+3001–U+303F CJK Symbols and Punctuation, and
@@ -21,7 +22,7 @@ export function needsSpaceBeforeInlineContent(text: string): boolean {
   return !endsWithFullWidthCjkPunctuation(text);
 }
 
-/** Join UI text runs, adding one ASCII space only at unspaced CJK/Latin-or-digit boundaries. */
+/** Join UI text runs, adding one ASCII space only at unspaced CJK/Latin-or-digit(-or-path) boundaries. */
 export function joinWithCjkSpacing(...parts: string[]): string {
   return parts.reduce((joined, part) => {
     const needsSpace =

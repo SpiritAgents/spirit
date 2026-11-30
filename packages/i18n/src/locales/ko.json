@@ -1286,22 +1286,35 @@
   "notification": {
     "defaultThreadName": "스레드",
     "taskComplete": {
-      "title": "작업 완료"
+      "fallbackBody": "작업 완료"
     },
     "automation": {
-      "completedTitle": "{{title}} 완료",
       "blockedTitle": "{{title}} 확인 필요",
       "failedTitle": "{{title}} 실패",
       "triggerErrorTitle": "{{title}} 트리거 확인 필요"
     },
     "approval": {
-      "title": "승인 필요",
       "returnToApp": "앱으로 돌아가 승인을 처리하세요.",
-      "reply": "지침과 함께 답변"
+      "reply": "지침과 함께 답변",
+      "body": {
+        "shell": "{{product.name}} 앱의 다음 작업을 허용하시겠습니까? {{reason}}",
+        "shellCommand": "{{product.name}} 앱의 {{command}} 실행을 허용하시겠습니까?",
+        "createFile": "{{product.name}} 앱의 {{name}} 생성을 허용하시겠습니까?",
+        "createFileIn": "{{product.name}} 앱의 {{directory}} 폴더 내 {{name}} 생성을 허용하시겠습니까?",
+        "editFile": "{{product.name}} 앱의 {{path}} 편집을 허용하시겠습니까?",
+        "deleteFile": "{{product.name}} 앱의 {{path}} 삭제를 허용하시겠습니까?",
+        "createPlan": "{{product.name}} 앱의 계획 {{name}} 생성을 허용하시겠습니까?",
+        "createAutomation": "{{product.name}} 앱의 자동화 {{title}} 생성을 허용하시겠습니까?",
+        "webFetch": "{{product.name}} 앱의 {{url}} 가져오기를 허용하시겠습니까?",
+        "readFile": "{{product.name}} 앱의 {{path}} 읽기를 허용하시겠습니까?",
+        "listDirectory": "{{product.name}} 앱의 {{path}} 목록 보기를 허용하시겠습니까?",
+        "mcpTool": "{{product.name}} 앱의 {{server}} 서버 {{tool}} 호출을 허용하시겠습니까?",
+        "tool": "{{product.name}} 앱의 {{tool}} 호출을 허용하시겠습니까?"
+      }
     },
     "askQuestions": {
-      "title": "보류 중인 질문",
-      "nQuestions": "답변할 질문 {{count}}개",
+      "nQuestions_one": "답변할 질문 {{count}}개",
+      "nQuestions_other": "답변할 질문 {{count}}개",
       "fallback": "앱으로 돌아가 질문에 답변하세요.",
       "reply": "여기에 답변"
     }

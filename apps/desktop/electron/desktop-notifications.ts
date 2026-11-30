@@ -33,12 +33,11 @@ export type DesktopNotificationReplyPayload = {
 
 export type ApprovalNotificationHandler = (
   decision: "allow" | "deny",
-  requestId?: string,
+  context: DesktopNotificationContext,
 ) => Promise<void>;
 
-export type AutomationNotificationHandler = (
-  context: DesktopNotificationContext,
-) => void | Promise<void>;
+/** Opens what a notification refers to (a session or an automation), recreating the window if needed. */
+export type NotificationOpenHandler = (context: DesktopNotificationContext) => void | Promise<void>;
 
 export type NotificationReplyHandler = (
   payload: DesktopNotificationReplyPayload,
@@ -46,7 +45,7 @@ export type NotificationReplyHandler = (
 
 let mainWindowRef: BrowserWindow | undefined;
 let approvalHandler: ApprovalNotificationHandler | undefined;
-let automationHandler: AutomationNotificationHandler | undefined;
+let openHandler: NotificationOpenHandler | undefined;
 let replyHandler: NotificationReplyHandler | undefined;
 let permissionRequested = false;
 let windowsActivationHandlerRegistered = false;
@@ -66,9 +65,20 @@ function focusMainWindow(): void {
   window.focus();
 }
 
-function handleApprovalActionIndex(index: number | undefined, requestId?: string): void {
-  if (index !== 0 && index !== 1) {
+function openNotificationTarget(context: DesktopNotificationContext): void {
+  if (!openHandler) {
     focusMainWindow();
+    return;
+  }
+  void Promise.resolve(openHandler(context)).catch(() => undefined);
+}
+
+function handleApprovalActionIndex(
+  index: number | undefined,
+  context: DesktopNotificationContext,
+): void {
+  if (index !== 0 && index !== 1) {
+    openNotificationTarget(context);
     return;
   }
   void (async () => {
@@ -77,11 +87,7 @@ function handleApprovalActionIndex(index: number | undefined, requestId?: string
     }
     approvalActionInFlight = true;
     try {
-      if (index === 0) {
-        await approvalHandler?.("allow", requestId);
-      } else {
-        await approvalHandler?.("deny", requestId);
-      }
+      await approvalHandler?.(index === 0 ? "allow" : "deny", context);
     } finally {
       approvalActionInFlight = false;
     }
@@ -94,11 +100,15 @@ function handleWindowsToastActivation(details: {
   arguments?: string;
 }): void {
   const parsed = parseWindowsToastActivation(details);
+  const context: DesktopNotificationContext = {
+    ...(parsed.requestId ? { requestId: parsed.requestId } : {}),
+    ...(parsed.sessionPath ? { sessionPath: parsed.sessionPath } : {}),
+  };
   if (parsed.kind === "action") {
-    handleApprovalActionIndex(parsed.actionIndex, parsed.requestId);
+    handleApprovalActionIndex(parsed.actionIndex, context);
     return;
   }
-  focusMainWindow();
+  openNotificationTarget(context);
 }
 
 function registerWindowsNotificationActivationHandler(): void {
@@ -148,16 +158,8 @@ async function ensureNotificationPermission(): Promise<boolean> {
   return true;
 }
 
-export function registerDesktopNotifications(
-  mainWindow: BrowserWindow,
-  options?: {
-    onApprovalAction?: ApprovalNotificationHandler;
-    onNotificationReply?: NotificationReplyHandler;
-  },
-): void {
+export function registerDesktopNotifications(mainWindow: BrowserWindow): void {
   mainWindowRef = mainWindow;
-  approvalHandler = options?.onApprovalAction;
-  replyHandler = options?.onNotificationReply;
   registerWindowsToastActivationHandler();
 }
 
@@ -167,10 +169,8 @@ export function setApprovalNotificationHandler(
   approvalHandler = handler;
 }
 
-export function setAutomationNotificationHandler(
-  handler: AutomationNotificationHandler | undefined,
-): void {
-  automationHandler = handler;
+export function setNotificationOpenHandler(handler: NotificationOpenHandler | undefined): void {
+  openHandler = handler;
 }
 
 export function setNotificationReplyHandler(handler: NotificationReplyHandler | undefined): void {
@@ -199,6 +199,7 @@ export async function showDesktopNotification(
     payload.kind === "approval" || payload.kind === "ask-questions" ? payload.kind : undefined;
   const windowsToastPayload = {
     requestId: payload.context?.requestId,
+    sessionPath: payload.context?.sessionPath,
     title: payload.title,
     body: payload.body,
     tag,
@@ -232,18 +233,14 @@ export async function showDesktopNotification(
       });
 
   notification.on("click", () => {
-    if (payload.kind === "automation" && automationHandler) {
-      void Promise.resolve(automationHandler(payload.context ?? {})).catch(() => undefined);
-      return;
-    }
-    focusMainWindow();
+    openNotificationTarget(payload.context ?? {});
   });
 
   if (payload.kind === "approval" && buttonActions.length > 0) {
     notification.on("action", (event, legacyIndex) => {
       handleApprovalActionIndex(
         resolveNotificationActionIndex(event, legacyIndex),
-        payload.context?.requestId,
+        payload.context ?? {},
       );
     });
   }

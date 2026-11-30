@@ -1,4 +1,5 @@
 import type { JsonValue, ToolApprovalPrompt, ToolApprovalRequest } from "@spiritagent/agent-core";
+import { mcpDisplayName } from "@spiritagent/sessions/lib/lazy-tool-call-display";
 
 /**
  * ACP-side display text for a pending approval. ACP has no localization layer, so the
@@ -75,7 +76,14 @@ function approvalRequestText(request: ToolApprovalRequest): string {
           : request.provider === "mcp"
             ? "High-risk tool call: MCP tool_call"
             : `High-risk tool call: tool_call\nprovider: ${request.provider}`;
-      return `${headline}\nServer: ${request.server}\nTool: ${request.tool}\nArguments:\n${argsText}`;
+      // MCP names prefer the spec titles (serverInfo.title, tool title) over readable ids.
+      const server =
+        request.provider === "mcp"
+          ? mcpDisplayName(request.server, request.serverTitle)
+          : request.server;
+      const tool =
+        request.provider === "mcp" ? mcpDisplayName(request.tool, request.toolTitle) : request.tool;
+      return `${headline}\nServer: ${server}\nTool: ${tool}\nArguments:\n${argsText}`;
     }
   }
 }

@@ -45,6 +45,7 @@ import type { McpUiOpener } from "../mcp/spirit-ui.js";
 import { TOOL_CALL_TOOL_NAME } from "../tool-gateway/definitions.js";
 import {
   authorizeLazyToolGatewayRequest,
+  lookupMcpToolCallTarget,
   resolveMcpToolCallApprovalAnnotations,
   type LazyToolGatewayApprovalLevel,
 } from "../tool-gateway/authorize.js";
@@ -312,6 +313,9 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
         this.approvalLevel,
         resolveMcpToolCallApprovalAnnotations(request, (server, tool) =>
           this.mcp.lookupToolApprovalAnnotations(server, tool),
+        ),
+        lookupMcpToolCallTarget(request, (server, tool) =>
+          this.mcp.lookupToolDisplayTitles(server, tool),
         ),
       );
     }

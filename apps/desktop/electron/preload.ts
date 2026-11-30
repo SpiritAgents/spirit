@@ -758,41 +758,6 @@ contextBridge.exposeInMainWorld("spiritDesktop", {
       ipcRenderer.removeListener("desktop:pty-process-title", onProcessTitle);
     };
   },
-  showNotification(request: {
-    title: string;
-    body?: string;
-    tag?: string;
-    silent?: boolean;
-    actions?: Array<
-      | { type: "button"; text: string; action?: "allow" | "deny" | "focus" }
-      | { type: "text"; text: string; placeholder?: string; action: "reply" }
-    >;
-    kind?: "task-complete" | "approval" | "ask-questions" | "generic" | "automation";
-    context?: {
-      approvalId?: string;
-      questionToolCallId?: string;
-      questionId?: string;
-      automationId?: string;
-      runId?: string;
-      sessionPath?: string;
-    };
-  }) {
-    return ipcRenderer.invoke("desktop:show-notification", request);
-  },
-  getAppAwayFromUser() {
-    return ipcRenderer.invoke("desktop:get-app-away") as Promise<boolean>;
-  },
-  reportRendererVisibility(hidden: boolean) {
-    return ipcRenderer.invoke("desktop:report-renderer-visibility", { hidden }) as Promise<boolean>;
-  },
-  syncAttentionPending(flags: {
-    needsApproval: boolean;
-    needsQuestions: boolean;
-    needsTaskComplete: boolean;
-    attentionBlockKey?: string;
-  }) {
-    return ipcRenderer.invoke("desktop:sync-attention-pending", flags) as Promise<void>;
-  },
   getWindowFullScreen() {
     return ipcRenderer.invoke("desktop:get-window-fullscreen") as Promise<boolean>;
   },
@@ -803,15 +768,6 @@ contextBridge.exposeInMainWorld("spiritDesktop", {
     ipcRenderer.on("desktop:window-fullscreen-changed", onChange);
     return () => {
       ipcRenderer.removeListener("desktop:window-fullscreen-changed", onChange);
-    };
-  },
-  subscribeAppAwayChanged(callback: (away: boolean) => void) {
-    const onAway = (_event: Electron.IpcRendererEvent, payload: { away?: boolean }) => {
-      callback(payload?.away === true);
-    };
-    ipcRenderer.on("desktop:app-away-changed", onAway);
-    return () => {
-      ipcRenderer.removeListener("desktop:app-away-changed", onAway);
     };
   },
   subscribeNotifyRefresh(callback: () => void) {
@@ -835,63 +791,6 @@ contextBridge.exposeInMainWorld("spiritDesktop", {
     ipcRenderer.on("desktop:automation-notification", onAutomation);
     return () => {
       ipcRenderer.removeListener("desktop:automation-notification", onAutomation);
-    };
-  },
-  subscribeApprovalFromNotification(
-    callback: (payload: { decision: "allow" | "deny"; requestId?: string }) => void,
-  ) {
-    const onApproval = (
-      _event: Electron.IpcRendererEvent,
-      payload: { decision?: string; requestId?: string },
-    ) => {
-      if (payload?.decision === "allow" || payload?.decision === "deny") {
-        callback({ decision: payload.decision, requestId: payload.requestId });
-      }
-    };
-    ipcRenderer.on("desktop:approval-from-notification", onApproval);
-    return () => {
-      ipcRenderer.removeListener("desktop:approval-from-notification", onApproval);
-    };
-  },
-  subscribeNotificationReply(
-    callback: (payload: {
-      kind: "approval" | "ask-questions";
-      text: string;
-      context?: {
-        requestId?: string;
-        approvalId?: string;
-        questionToolCallId?: string;
-        questionId?: string;
-      };
-    }) => void,
-  ) {
-    const onReply = (
-      _event: Electron.IpcRendererEvent,
-      payload: {
-        kind?: string;
-        text?: string;
-        context?: {
-          requestId?: string;
-          approvalId?: string;
-          questionToolCallId?: string;
-          questionId?: string;
-        };
-      },
-    ) => {
-      if (
-        (payload?.kind === "approval" || payload?.kind === "ask-questions") &&
-        typeof payload.text === "string"
-      ) {
-        callback({
-          kind: payload.kind,
-          text: payload.text,
-          context: payload.context,
-        });
-      }
-    };
-    ipcRenderer.on("desktop:notification-reply", onReply);
-    return () => {
-      ipcRenderer.removeListener("desktop:notification-reply", onReply);
     };
   },
   subscribeNewSession(callback: () => void) {

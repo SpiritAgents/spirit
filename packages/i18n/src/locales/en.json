@@ -1319,22 +1319,35 @@
   "notification": {
     "defaultThreadName": "Thread",
     "taskComplete": {
-      "title": "Task completed"
+      "fallbackBody": "Task completed"
     },
     "automation": {
-      "completedTitle": "{{title}} completed",
       "blockedTitle": "{{title}} needs attention",
       "failedTitle": "{{title}} failed",
       "triggerErrorTitle": "{{title}} trigger needs attention"
     },
     "approval": {
-      "title": "Approval required",
       "returnToApp": "Return to the app to handle approval.",
-      "reply": "Reply with guidance"
+      "reply": "Reply with guidance",
+      "body": {
+        "shell": "Allow {{product.name}} to {{reason}}?",
+        "shellCommand": "Allow {{product.name}} to run {{command}}?",
+        "createFile": "Allow {{product.name}} to create {{name}}?",
+        "createFileIn": "Allow {{product.name}} to create {{name}} in {{directory}}?",
+        "editFile": "Allow {{product.name}} to edit {{path}}?",
+        "deleteFile": "Allow {{product.name}} to delete {{path}}?",
+        "createPlan": "Allow {{product.name}} to create the plan {{name}}?",
+        "createAutomation": "Allow {{product.name}} to create the automation {{title}}?",
+        "webFetch": "Allow {{product.name}} to fetch {{url}}?",
+        "readFile": "Allow {{product.name}} to read {{path}}?",
+        "listDirectory": "Allow {{product.name}} to list {{path}}?",
+        "mcpTool": "Allow {{product.name}} to call {{tool}} from {{server}}?",
+        "tool": "Allow {{product.name}} to call {{tool}}?"
+      }
     },
     "askQuestions": {
-      "title": "Questions pending",
-      "nQuestions": "{{count}} questions to answer",
+      "nQuestions_one": "{{count}} question to answer",
+      "nQuestions_other": "{{count}} questions to answer",
       "fallback": "Return to the app to answer questions.",
       "reply": "Answer here"
     }

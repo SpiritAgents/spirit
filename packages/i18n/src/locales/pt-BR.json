@@ -1286,22 +1286,35 @@
   "notification": {
     "defaultThreadName": "Thread",
     "taskComplete": {
-      "title": "Tarefa concluída"
+      "fallbackBody": "Tarefa concluída"
     },
     "automation": {
-      "completedTitle": "{{title}} concluído",
       "blockedTitle": "{{title}} requer atenção",
       "failedTitle": "{{title}} falhou",
       "triggerErrorTitle": "O gatilho de {{title}} requer atenção"
     },
     "approval": {
-      "title": "Aprovação necessária",
       "returnToApp": "Volte ao aplicativo para lidar com a aprovação.",
-      "reply": "Responder com orientação"
+      "reply": "Responder com orientação",
+      "body": {
+        "shell": "Permitir ao {{product.name}} {{reason}}?",
+        "shellCommand": "Permitir ao {{product.name}} executar {{command}}?",
+        "createFile": "Permitir ao {{product.name}} criar {{name}}?",
+        "createFileIn": "Permitir ao {{product.name}} criar {{name}} em {{directory}}?",
+        "editFile": "Permitir ao {{product.name}} editar {{path}}?",
+        "deleteFile": "Permitir ao {{product.name}} excluir {{path}}?",
+        "createPlan": "Permitir ao {{product.name}} criar o plano {{name}}?",
+        "createAutomation": "Permitir ao {{product.name}} criar a automação {{title}}?",
+        "webFetch": "Permitir ao {{product.name}} buscar {{url}}?",
+        "readFile": "Permitir ao {{product.name}} ler {{path}}?",
+        "listDirectory": "Permitir ao {{product.name}} listar {{path}}?",
+        "mcpTool": "Permitir ao {{product.name}} chamar {{tool}} de {{server}}?",
+        "tool": "Permitir ao {{product.name}} chamar {{tool}}?"
+      }
     },
     "askQuestions": {
-      "title": "Perguntas pendentes",
-      "nQuestions": "{{count}} perguntas a responder",
+      "nQuestions_one": "{{count}} pergunta a responder",
+      "nQuestions_other": "{{count}} perguntas a responder",
       "fallback": "Volte ao aplicativo para responder às perguntas.",
       "reply": "Responder aqui"
     }

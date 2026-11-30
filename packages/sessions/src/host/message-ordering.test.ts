@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 
 import type { ToolBlockSnapshot } from "@spiritagent/api";
-import { normalizeToolBlockSnapshot } from "./message-ordering.js";
+import { normalizeToolBlockSnapshot, toolCallSummaryForPhase } from "./message-ordering.js";
 
 describe("normalizeToolBlockSnapshot mcpApp handling", () => {
   it("preserves valid mcpApp metadata and drops invalid non-ui:// schemes", () => {
@@ -57,5 +57,59 @@ describe("normalizeToolBlockSnapshot mcpApp handling", () => {
     assert.equal(normalized?.mcpApp?.resourceUri, "ui://demo/big");
     assert.equal(normalized?.mcpApp?.argumentsJson, JSON.stringify({ id: 1 }));
     assert.equal(normalized?.mcpApp?.toolResult, undefined);
+  });
+});
+
+describe("MCP display titles on lazy tool cards", () => {
+  const request = {
+    kind: "lazyToolGateway",
+    name: "tool_call",
+    argumentsJson: JSON.stringify({ provider: "mcp", server: "notes", tool: "search_notes" }),
+  };
+
+  it("uses advertised titles for the tool_call detail and falls back to readable ids", () => {
+    const lookups: string[] = [];
+    const titled = toolCallSummaryForPhase("succeeded", "tool_call", request, {
+      mcpToolDisplayTitles: (server, tool) => {
+        lookups.push(`${server}/${tool}`);
+        return { serverTitle: "Notes Server", toolTitle: "Find Notes" };
+      },
+    });
+    assert.equal(titled.headlineDetail, "Notes Server Find Notes");
+    assert.deepEqual(lookups, ["notes/search_notes"]);
+
+    const partial = toolCallSummaryForPhase("succeeded", "tool_call", request, {
+      mcpToolDisplayTitles: () => ({ toolTitle: "Find Notes" }),
+    });
+    assert.equal(partial.headlineDetail, "Notes Find Notes");
+
+    const unknown = toolCallSummaryForPhase("succeeded", "tool_call", request, {
+      mcpToolDisplayTitles: () => undefined,
+    });
+    assert.equal(unknown.headlineDetail, "Notes Search Notes");
+    assert.equal(
+      toolCallSummaryForPhase("succeeded", "tool_call", request).headlineDetail,
+      "Notes Search Notes",
+    );
+  });
+
+  it("preserves advertised titles on persisted mcpApp metadata", () => {
+    const normalized = normalizeToolBlockSnapshot({
+      toolCallId: "call_titles",
+      toolName: "tool_call",
+      phase: "succeeded",
+      headline: "Called",
+      detailLines: [],
+      mcpApp: {
+        server: "notes",
+        displayName: "notes",
+        serverTitle: " Notes Server ",
+        toolName: "show_board",
+        toolTitle: "  ",
+        resourceUri: "ui://notes/board",
+      },
+    });
+    assert.equal(normalized?.mcpApp?.serverTitle, "Notes Server");
+    assert.equal(normalized?.mcpApp && "toolTitle" in normalized.mcpApp, false);
   });
 });

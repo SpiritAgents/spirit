@@ -1009,6 +1009,8 @@ export interface DesktopExtensionListItem {
 export interface DesktopMcpServerInspection {
   name: string;
   displayName: string;
+  /** The server's advertised `serverInfo.title`, when known. */
+  serverTitle?: string;
   supportsTools: boolean;
   supportsResources: boolean;
   supportsPrompts: boolean;
@@ -1413,6 +1415,9 @@ export type McpAppCallToolResponse =
       status: "approval-required";
       server: string;
       tool: string;
+      /** Advertised display names (`serverInfo.title`, tool `title`), when known. */
+      serverTitle?: string;
+      toolTitle?: string;
     };
 
 export interface McpAppUpdateModelContextRequest {

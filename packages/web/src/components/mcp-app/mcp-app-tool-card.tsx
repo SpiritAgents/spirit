@@ -8,7 +8,11 @@ import { useMcpAppPane } from "@/contexts/mcp-app-contexts";
 import { AnimatedCollapse, AnimatedCollapseContent } from "@/components/ui/animated-collapse";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { DEFAULT_MCP_APP_INLINE_HEIGHT_PX, formatMcpAppTabTitle } from "@/lib/mcp-apps/pane-state";
+import {
+  DEFAULT_MCP_APP_INLINE_HEIGHT_PX,
+  formatMcpAppServerLabel,
+  formatMcpAppTabTitle,
+} from "@/lib/mcp-apps/pane-state";
 import { cn } from "@/lib/utils";
 import type { ToolBlockSnapshot } from "@/types";
 
@@ -93,7 +97,7 @@ export function McpAppToolCard({ tool }: { tool: ToolBlockSnapshot }) {
         className="my-1.5 flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground"
       >
         <span className="truncate font-medium text-foreground">{appTitle}</span>
-        <span className="truncate text-[11px]">{mcpApp.server}</span>
+        <span className="truncate text-[11px]">{formatMcpAppServerLabel(mcpApp)}</span>
       </div>
     );
   }

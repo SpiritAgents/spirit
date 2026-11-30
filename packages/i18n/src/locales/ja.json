@@ -1286,22 +1286,35 @@
   "notification": {
     "defaultThreadName": "スレッド",
     "taskComplete": {
-      "title": "タスク完了"
+      "fallbackBody": "タスク完了"
     },
     "automation": {
-      "completedTitle": "{{title}} が完了しました",
       "blockedTitle": "{{title}} は対応が必要です",
       "failedTitle": "{{title}} は失敗しました",
       "triggerErrorTitle": "{{title}} のトリガーは対応が必要です"
     },
     "approval": {
-      "title": "承認が必要",
       "returnToApp": "アプリに戻って承認を処理してください。",
-      "reply": "ガイダンスを返信"
+      "reply": "ガイダンスを返信",
+      "body": {
+        "shell": "{{product.name}}に「{{reason}}」を許可しますか？",
+        "shellCommand": "{{product.name}}に{{command}}の実行を許可しますか？",
+        "createFile": "{{product.name}}に{{name}}の作成を許可しますか？",
+        "createFileIn": "{{product.name}}に{{directory}}への{{name}}の作成を許可しますか？",
+        "editFile": "{{product.name}}に{{path}}の編集を許可しますか？",
+        "deleteFile": "{{product.name}}に{{path}}の削除を許可しますか？",
+        "createPlan": "{{product.name}}にプラン{{name}}の作成を許可しますか？",
+        "createAutomation": "{{product.name}}に自動化{{title}}の作成を許可しますか？",
+        "webFetch": "{{product.name}}に{{url}}の取得を許可しますか？",
+        "readFile": "{{product.name}}に{{path}}の読み取りを許可しますか？",
+        "listDirectory": "{{product.name}}に{{path}}の一覧表示を許可しますか？",
+        "mcpTool": "{{product.name}}に{{server}}の{{tool}}の呼び出しを許可しますか？",
+        "tool": "{{product.name}}に{{tool}}の呼び出しを許可しますか？"
+      }
     },
     "askQuestions": {
-      "title": "保留中の質問",
-      "nQuestions": "{{count}}個の質問に回答",
+      "nQuestions_one": "{{count}}個の質問に回答",
+      "nQuestions_other": "{{count}}個の質問に回答",
       "fallback": "アプリに戻って質問に回答してください。",
       "reply": "ここで回答"
     }

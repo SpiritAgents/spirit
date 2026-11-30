@@ -36,7 +36,11 @@ export interface AutomationSchedulerServiceContext {
   runningAutomationIds(): ReadonlySet<string>;
   markAutomationRunning(automationId: string, running: boolean): void;
   onAutomationUpdated(automationId: string): void;
-  onAutomationRunFinished?(definition: HostAutomationDefinition, run: HostAutomationRun): void;
+  onAutomationRunFinished?(
+    definition: HostAutomationDefinition,
+    run: HostAutomationRun,
+    finalReply: string,
+  ): void;
   onAutomationTriggerError?(definition: HostAutomationDefinition, error?: string): void;
   notifySessionListUpdated(): void;
   syncSessionFromDisk?(sessionPath: string): void | Promise<void>;
@@ -450,7 +454,8 @@ async function launchAutomationRun(
       ? await ctx.runAutomationOnce(request)
       : await runDesktopAutomationOnce(request, {
           onRunUpdated: (automationId) => ctx.onAutomationUpdated(automationId),
-          onRunFinished: (definition, run) => ctx.onAutomationRunFinished?.(definition, run),
+          onRunFinished: (definition, run, finalReply) =>
+            ctx.onAutomationRunFinished?.(definition, run, finalReply),
           notifySessionListUpdated: () => ctx.notifySessionListUpdated(),
           syncSessionFromDisk: (sessionPath) => ctx.syncSessionFromDisk?.(sessionPath),
         });

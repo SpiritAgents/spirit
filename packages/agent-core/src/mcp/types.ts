@@ -99,7 +99,11 @@ export interface McpToolApprovalAnnotations {
 export interface McpToolIndexEntry {
   server: string;
   displayName: string;
+  /** `serverInfo.title` from the server's initialize result, when advertised. */
+  serverTitle?: string;
   toolName: string;
+  /** Human-readable tool name: the tool's `title`, else `annotations.title`. */
+  title?: string;
   description: string;
   inputSchema: import("../ports.js").JsonValue;
   annotations?: McpToolApprovalAnnotations;
