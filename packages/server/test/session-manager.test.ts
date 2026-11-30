@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "vitest";
@@ -9,7 +10,8 @@ import {
   setKeyringStoreForTests,
   providerInternalKeyAccount,
 } from "@spiritagent/config/credentials";
-import { isSessionId, readSessionStorageKey } from "@spiritagent/sessions";
+import { isSessionId } from "@spiritagent/sessions";
+import { openSessionStore } from "@spiritagent/sessions/store/session-store";
 
 import { SessionManager } from "../src/session-manager.js";
 
@@ -88,19 +90,17 @@ describe("SessionManager", () => {
       };
       const first = new SessionManager(dataDir, callbacks);
       const origin = { parentSessionId: "sess_parent", parentToolCallId: "call-1" };
-      const conversationKey = join(tmpdir(), "native-chat.json");
       const created = await first.createSession({
         workspaceRoot: tmpdir(),
         hostKind: "desktop",
         title: "Original session title",
-        conversationKey,
         sessionKind: "subagent",
-        subagentOrigin: origin,
+        origin: { subagentOrigin: origin },
       });
       assert.ok(isSessionId(created.sessionId));
       assert.equal(created.sessionKind, "subagent");
       assert.deepEqual(created.subagentOrigin, origin);
-      assert.ok(readSessionStorageKey(dataDir, created.sessionId));
+      assert.equal(openSessionStore(dataDir).getSession(created.sessionId)?.kind, "subagent");
       assert.deepEqual(first.listSessions(), []);
       await first.shutdown();
 
@@ -109,7 +109,6 @@ describe("SessionManager", () => {
       assert.equal(resumed.sessionId, created.sessionId);
       assert.equal(resumed.sessionKind, "subagent");
       assert.equal(resumed.title, "Original session title");
-      assert.equal(resumed.conversationKey, conversationKey);
       assert.deepEqual(resumed.subagentOrigin, origin);
       assert.deepEqual(second.listSessions(), []);
       await second.rename(created.sessionId, "Renamed original session");
@@ -249,7 +248,7 @@ describe("SessionManager", () => {
     });
   });
 
-  it("attach is idempotent and shares one runtime per conversationKey", async () => {
+  it("opening a session by ID is idempotent and attaches share its one runtime", async () => {
     await withMockKeyring(async () => {
       const dataDir = freshDataDir();
       const manager = new SessionManager(dataDir, {
@@ -259,26 +258,28 @@ describe("SessionManager", () => {
         broadcastTrustRequest: () => {},
         broadcastFileChange: () => {},
       });
-      const chatPath = join(tmpdir(), "shared-chat.json");
+      const sessionId = randomUUID();
 
-      const created = await manager.createSession({
-        workspaceRoot: tmpdir(),
-        hostKind: "desktop",
-        conversationKey: chatPath,
-      });
-      assert.equal(created.conversationKey, chatPath);
+      const [created, concurrent] = await Promise.all([
+        manager.createSession({ workspaceRoot: tmpdir(), hostKind: "desktop", sessionId }),
+        manager.createSession({ workspaceRoot: tmpdir(), hostKind: "desktop", sessionId }),
+      ]);
+      assert.equal(created.sessionId, sessionId);
+      assert.equal(concurrent.sessionId, sessionId);
+      assert.equal(created.sessionKind, "default");
       assert.equal(created.attachmentCount, 0);
 
       const duplicate = await manager.createSession({
         workspaceRoot: tmpdir(),
         hostKind: "cli",
-        conversationKey: chatPath,
+        sessionId,
       });
       assert.equal(duplicate.sessionId, created.sessionId);
+      assert.equal(manager.listSessions().length, 1);
 
       const clientA = "client-a";
       const clientB = "client-b";
-      const attachA = manager.attachSession(clientA, { conversationKey: chatPath });
+      const attachA = manager.attachSession(clientA, { sessionId });
       assert.equal(attachA.session.sessionId, created.sessionId);
       assert.equal(attachA.session.attachmentCount, 1);
 
@@ -301,7 +302,7 @@ describe("SessionManager", () => {
     });
   });
 
-  it("migrates conversationKey when provisional path promotes to stable", async () => {
+  it("moves a draft to another workspace and discards only sessions without history", async () => {
     await withMockKeyring(async () => {
       const dataDir = freshDataDir();
       const manager = new SessionManager(dataDir, {
@@ -311,25 +312,66 @@ describe("SessionManager", () => {
         broadcastTrustRequest: () => {},
         broadcastFileChange: () => {},
       });
-      const provisional = join(tmpdir(), "provisional-chat.json");
-      const stable = join(tmpdir(), "stable-chat.json");
+      const store = openSessionStore(dataDir);
+      const sessionId = randomUUID();
+      const firstWorkspace = mkdtempSync(join(tmpdir(), "sw-"));
+      const secondWorkspace = mkdtempSync(join(tmpdir(), "sw-"));
 
-      const created = await manager.createSession({
-        workspaceRoot: tmpdir(),
+      await manager.createSession({
+        workspaceRoot: firstWorkspace,
         hostKind: "desktop",
-        conversationKey: provisional,
+        sessionId,
       });
-      await manager.migrateConversationKey(created.sessionId, stable);
+      const moved = await manager.createSession({
+        workspaceRoot: secondWorkspace,
+        hostKind: "desktop",
+        sessionId,
+      });
+      assert.equal(moved.workspaceRoot, secondWorkspace);
+      assert.equal(store.getSession(sessionId)?.workspaceRoot, secondWorkspace);
 
-      assert.throws(
-        () => manager.attachSession("client-a", { conversationKey: provisional }),
-        /no live session for conversationKey/,
+      // A stored draft is moved the same way after its runtime is gone.
+      await manager.closeSession(sessionId);
+      const reopened = await manager.createSession({
+        workspaceRoot: firstWorkspace,
+        hostKind: "desktop",
+        sessionId,
+      });
+      assert.equal(reopened.workspaceRoot, firstWorkspace);
+      assert.equal(reopened.restoredFromDisk, false);
+
+      assert.deepEqual(await manager.discardDraft(sessionId), { discarded: true });
+      assert.equal(manager.getSession(sessionId), undefined);
+      assert.equal(store.getSession(sessionId), undefined);
+      assert.deepEqual(await manager.discardDraft(sessionId), { discarded: false });
+
+      // A session that shows a conversation is kept, live or not.
+      const kept = await manager.createSession({
+        workspaceRoot: firstWorkspace,
+        hostKind: "desktop",
+      });
+      await manager.pushDesktopTimeline(kept.sessionId, {
+        presentationSequence: 0,
+        turnCount: 1,
+        turns: [{ position: 0, turn: { turnId: 1 } }],
+      });
+      assert.deepEqual(await manager.discardDraft(kept.sessionId), { discarded: false });
+      assert.equal(manager.getSession(kept.sessionId)?.sessionId, kept.sessionId);
+      await manager.closeSession(kept.sessionId);
+      assert.deepEqual(await manager.discardDraft(kept.sessionId), { discarded: false });
+      assert.equal(store.getSession(kept.sessionId)?.initialized, true);
+      await assert.rejects(
+        manager.createSession({
+          workspaceRoot: secondWorkspace,
+          hostKind: "desktop",
+          sessionId: kept.sessionId,
+        }),
+        /belongs to a different workspace/,
       );
-      const attached = manager.attachSession("client-a", { conversationKey: stable });
-      assert.equal(attached.session.sessionId, created.sessionId);
-      assert.equal(attached.session.conversationKey, stable);
 
       await manager.shutdown();
+      rmSync(firstWorkspace, { recursive: true, force: true });
+      rmSync(secondWorkspace, { recursive: true, force: true });
     });
   });
 
@@ -403,19 +445,21 @@ describe("SessionManager", () => {
       >;
       assert.deepEqual(plainArchive["desktopMessageTimeline"], []);
 
-      // Non-array payloads are rejected at the boundary.
+      // A push names the turns that changed; anything else is rejected at the boundary.
       await assert.rejects(
         () =>
           manager.pushDesktopTimeline(created.sessionId, {
-            timeline: { not: "an-array" },
+            turnCount: 1,
+            turns: { not: "an-array" },
             presentationSequence: 0,
           }),
-        /desktop timeline must be an array/,
+        /a timeline update needs a turn count and the changed turns/,
       );
 
       const timelineV1 = [{ turnId: 1, createdOrder: 0, segments: [] }];
       const first = await manager.pushDesktopTimeline(created.sessionId, {
-        timeline: timelineV1,
+        turnCount: 1,
+        turns: [{ position: 0, turn: timelineV1[0] }],
         presentationSequence: 0,
       });
       assert.deepEqual(first, { ok: true, revision: 1 });
@@ -428,14 +472,35 @@ describe("SessionManager", () => {
         { turnId: 1, createdOrder: 0, segments: [] },
         { turnId: 2, createdOrder: 1, segments: [] },
       ];
+      // Only the new turn is sent; the stored first turn stays.
       const second = await manager.pushDesktopTimeline(created.sessionId, {
-        timeline: timelineV2,
+        turnCount: 2,
+        turns: [{ position: 1, turn: timelineV2[1] }],
         presentationSequence: 0,
+        subagentTimelines: {
+          "subagent-a": { turnCount: 1, turns: [{ position: 0, turn: { turnId: 9 } }] },
+          "subagent-b": { turnCount: 1, turns: [{ position: 0, turn: { turnId: 8 } }] },
+        },
       });
       assert.deepEqual(second, { ok: true, revision: 2 });
+      const store = openSessionStore(dataDir);
+      assert.deepEqual(store.readSubagentTimelines(created.sessionId), {
+        "subagent-a": [{ turnId: 9 }],
+        "subagent-b": [{ turnId: 8 }],
+      });
+      await manager.pushDesktopTimeline(created.sessionId, {
+        turnCount: 2,
+        turns: [],
+        presentationSequence: 0,
+        retainSubagentTimelines: ["subagent-b"],
+      });
+      assert.deepEqual(store.readSubagentTimelines(created.sessionId), {
+        "subagent-b": [{ turnId: 8 }],
+      });
       assert.deepEqual(broadcasts, [
         { sessionId: created.sessionId, revision: 1 },
         { sessionId: created.sessionId, revision: 2 },
+        { sessionId: created.sessionId, revision: 3 },
       ]);
 
       const mergedArchive = manager.exportArchive(created.sessionId, [], []) as Record<
@@ -443,7 +508,7 @@ describe("SessionManager", () => {
         unknown
       >;
       assert.deepEqual(mergedArchive["desktopMessageTimeline"], timelineV2);
-      assert.equal(mergedArchive["desktopMessageTimelineRevision"], 2);
+      assert.equal(mergedArchive["desktopMessageTimelineRevision"], 3);
 
       // History replacement invalidates the stored timeline.
       await manager.replaceFromArchive(created.sessionId, {
@@ -456,7 +521,8 @@ describe("SessionManager", () => {
       assert.equal(manager.getDesktopTimeline(created.sessionId), null);
 
       await manager.pushDesktopTimeline(created.sessionId, {
-        timeline: timelineV1,
+        turnCount: 1,
+        turns: [{ position: 0, turn: timelineV1[0] }],
         presentationSequence: 0,
       });
       await manager.reset(created.sessionId);
@@ -587,7 +653,7 @@ describe("SessionManager", () => {
       const created = await manager.createSession({
         workspaceRoot: tmpdir(),
         hostKind: "cli",
-        conversationKey: "ephemeral://tier-limit",
+        title: "Tier limit",
       });
 
       const requestTiers: unknown[] = [];
@@ -704,33 +770,5 @@ describe("SessionManager", () => {
 
       await manager.shutdown();
     });
-  });
-});
-
-it("serializes stable conversation creation with provisional promotion", async () => {
-  await withMockKeyring(async () => {
-    const dataDir = freshDataDir();
-    const manager = new SessionManager(dataDir, {
-      broadcastRuntimeEvent: () => {},
-      broadcastTurnFinished: () => {},
-      broadcastSnapshot: () => {},
-      broadcastTrustRequest: () => {},
-      broadcastFileChange: () => {},
-    });
-    const created = await manager.createSession({
-      workspaceRoot: tmpdir(),
-      hostKind: "desktop",
-      conversationKey: "ephemeral://provisional-race",
-    });
-    const stable = "ephemeral://stable-race";
-    const promoted = manager.migrateConversationKey(created.sessionId, stable);
-    const reopened = await manager.createSession({
-      workspaceRoot: tmpdir(),
-      hostKind: "desktop",
-      conversationKey: stable,
-    });
-    await promoted;
-    assert.equal(reopened.sessionId, created.sessionId);
-    await manager.shutdown();
   });
 });

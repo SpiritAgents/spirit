@@ -183,7 +183,6 @@ import {
   subscribeDesktopWorkspaceToolTabsUpdates,
 } from "@spiritagent/workbench/host/service";
 import {
-  chatsDirPath,
   configFilePath,
   loadConfig,
   resolveConfiguredSpiritDataDir,
@@ -191,10 +190,7 @@ import {
   spiritDataDir,
   type DesktopWebHostConfigFile,
 } from "@spiritagent/sessions/host/storage";
-import {
-  parseWindowsLaunchArgv,
-  resolveJumpListSessionPath,
-} from "../src/lib/windows-launch-argv.js";
+import { parseWindowsLaunchArgv } from "../src/lib/windows-launch-argv.js";
 import { setDesktopWebHostRuntimeStatus } from "@spiritagent/sessions/host/web-host-state";
 import {
   callDesktopRemoteControl,
@@ -471,11 +467,7 @@ function handleWindowsLaunchArgv(argv: readonly string[]): boolean {
     handleSpiritNewSessionRequest();
     return true;
   }
-  const resolved = resolveJumpListSessionPath(chatsDirPath(), parsed.fileName);
-  if (!resolved) {
-    return false;
-  }
-  void handleSpiritOpenSessionRequest(resolved);
+  void handleSpiritOpenSessionRequest(parsed.sessionId);
   return true;
 }
 

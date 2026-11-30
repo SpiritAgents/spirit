@@ -76,7 +76,6 @@ import {
   type HostDreamSourceSessionRef,
 } from "@spiritagent/automations/dreams";
 import {
-  type HostTodoScope,
   type HostExtensionRuntimeBinding,
   type HostGeneratedImageFile,
   type HostGeneratedImageSaveRequest,
@@ -92,7 +91,6 @@ import { createHostMcpService } from "@spiritagent/mcp/mcp-config-source";
 
 import type { AskQuestionsQuestionSpec } from "../types.js";
 import { spiritDataDir } from "./storage.js";
-import { createHostTodoStore } from "../todo-store.js";
 import type { DesktopAgentMode } from "@spiritagent/ui/composer";
 import type { DesktopToolRequest } from "./contracts.js";
 
@@ -118,7 +116,6 @@ export class DesktopToolExecutor implements ToolExecutor<DesktopToolRequest> {
   private readonly todoToolDefinitions: JsonValue[];
   private readonly dreamScope: HostDreamScope | undefined;
   private readonly dreamToolMode: DesktopDreamToolMode | undefined;
-  private readonly todoScope: HostTodoScope | undefined;
   private extensionToolDefinitions: JsonValue[];
   private readonly hostContributedToolsEnabled: boolean;
   private readonly webFetchEnabled: boolean;
@@ -148,7 +145,8 @@ export class DesktopToolExecutor implements ToolExecutor<DesktopToolRequest> {
       dreamScope?: HostDreamScope;
       dreamToolMode?: DesktopDreamToolMode;
       dreamSourceSession?: HostDreamSourceSessionRef;
-      todoScope?: HostTodoScope;
+      /** Declare the todo tools; the daemon runs them against the session store. */
+      todoToolsEnabled?: boolean;
       hostContributedToolsEnabled?: boolean;
       /** User opt-out (agents.webFetch.enabled=false); defaults to exposed. */
       webFetchEnabled?: boolean;
@@ -168,14 +166,13 @@ export class DesktopToolExecutor implements ToolExecutor<DesktopToolRequest> {
     this.hostContributedToolsEnabled = options.hostContributedToolsEnabled === true;
     this.webFetchEnabled = options.webFetchEnabled !== false;
     this.dreamScope = options.dreamScope;
-    this.todoScope = options.todoScope;
     this.dreamToolMode = options.dreamScope ? (options.dreamToolMode ?? "collector") : undefined;
     this.dreamToolDefinitions = !options.dreamScope
       ? []
       : this.dreamToolMode === "read-only"
         ? buildDreamReadHostToolDefinitions()
         : buildDreamHostToolDefinitions();
-    this.todoToolDefinitions = options.todoScope ? buildTodoHostToolDefinitions() : [];
+    this.todoToolDefinitions = options.todoToolsEnabled ? buildTodoHostToolDefinitions() : [];
     this.tools = new NodeHostToolService<AskQuestionsQuestionSpec>(
       {
         workspaceRoot,
@@ -183,17 +180,12 @@ export class DesktopToolExecutor implements ToolExecutor<DesktopToolRequest> {
       },
       {
         mcp: createNoopMcpAdapter(),
-        stores: {
-          createTodoStore: (scope) =>
-            createHostTodoStore({ spiritDataDir: spiritDataDir(), scope }),
-        },
         getModelCompatibilityProfile: () => this.activeModelCompatibilityProfile,
         getApprovalLevel: () => this.approvalLevel,
         ...(options.fileChangeObserver ? { fileChangeObserver: options.fileChangeObserver } : {}),
         ...(options.extensions ? { extensions: options.extensions } : {}),
         ...(options.dreamScope ? { dreamScope: options.dreamScope } : {}),
         ...(options.dreamSourceSession ? { dreamSourceSession: options.dreamSourceSession } : {}),
-        ...(options.todoScope ? { todoScope: options.todoScope } : {}),
         ...(options.getAutomationCreateDefaults
           ? { getAutomationCreateDefaults: options.getAutomationCreateDefaults }
           : {}),
@@ -256,10 +248,6 @@ export class DesktopToolExecutor implements ToolExecutor<DesktopToolRequest> {
       this.dreamScope?.workspaceRoot === dreamScope?.workspaceRoot &&
       this.dreamScope?.gitBranch === dreamScope?.gitBranch
     );
-  }
-
-  matchesTodoAccess(todoScope: HostTodoScope | undefined): boolean {
-    return this.todoScope?.sessionKey === todoScope?.sessionKey;
   }
 
   toolDefinitionsJson(): JsonValue {

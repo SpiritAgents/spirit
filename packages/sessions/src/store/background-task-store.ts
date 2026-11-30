@@ -11,8 +11,8 @@ import {
 } from "@spiritagent/agent-core";
 import { serializeByPath } from "@spiritagent/config/atomic-file";
 
-import { BACKGROUND_TASK_ID_PATTERN, BACKGROUND_TASKS_DIR_NAME } from "../background-task-path.js";
-import { resolveTranscriptSessionDir } from "../transcript.js";
+import { BACKGROUND_TASK_ID_PATTERN } from "../background-task-path.js";
+import { sessionTaskOutputsDir } from "./paths.js";
 import { openSessionStore, type SessionStore } from "./session-store.js";
 
 const taskStatuses = new Set([
@@ -105,10 +105,7 @@ export class SessionBackgroundTaskStore implements BackgroundTaskStore {
   constructor(private readonly options: SessionBackgroundTaskStoreOptions) {
     if (!options.ownerSessionId.trim()) throw new Error("Background tasks require a session ID.");
     this.store = openSessionStore(options.spiritDataDir);
-    this.directory = path.join(
-      resolveTranscriptSessionDir(options.spiritDataDir, options.ownerSessionId),
-      BACKGROUND_TASKS_DIR_NAME,
-    );
+    this.directory = sessionTaskOutputsDir(options.spiritDataDir, options.ownerSessionId);
   }
 
   private outputPath(record: Pick<BackgroundTaskRecord, "id" | "kind">): string {

@@ -208,7 +208,7 @@ export async function runCompactionCase(): Promise<RuntimeParityCaseResult> {
   }
 
   const toolOutputArchivePath =
-    "/tmp/spirit-smoke/tool-output-archives/smoke-tool-archive/call-archive-tool.txt";
+    "/tmp/spirit-smoke/sessions/smoke-tool-archive/tool-outputs/call-archive-tool.txt";
   let persistedToolOutput = "";
   const toolOutputArchiveRuntime = new AgentRuntime(
     {

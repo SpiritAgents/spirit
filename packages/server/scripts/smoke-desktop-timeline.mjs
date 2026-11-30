@@ -146,21 +146,22 @@ async function main() {
   const { instance, child } = await ensureDaemon();
   console.log(`daemon: ${instance.host}:${instance.port} (pid ${instance.pid})`);
 
-  const conversationKey = join(WORKSPACE, ".spirit-smoke-timeline-chat.json");
   const a = await connect(instance.port, "A(desktop)");
   await a.call("server.initialize", {
     clientKind: "desktop",
     clientId: "smoke-timeline-a",
     workspaceRoot: WORKSPACE,
   });
-  const session = await a.call("session.create", { workspaceRoot: WORKSPACE, conversationKey });
-  await a.call("session.attach", { conversationKey });
+  const session = await a.call("session.create", { workspaceRoot: WORKSPACE });
+  await a.call("session.attach", { sessionId: session.sessionId });
   console.log("session:", session.sessionId);
 
   // First push: revision 1.
   const pushed = await a.call("session.pushDesktopTimeline", {
     sessionId: session.sessionId,
-    timeline: TIMELINE_V1,
+    presentationSequence: 0,
+    turnCount: TIMELINE_V1.length,
+    turns: TIMELINE_V1.map((turn, position) => ({ position, turn })),
   });
   if (pushed.revision !== 1) throw new Error(`expected revision 1, got ${pushed.revision}`);
   console.log("A pushed timeline v1 (revision 1)");
@@ -172,7 +173,7 @@ async function main() {
     clientId: "smoke-timeline-b",
     workspaceRoot: WORKSPACE,
   });
-  const attached = await b.call("session.attach", { conversationKey });
+  const attached = await b.call("session.attach", { sessionId: session.sessionId });
   if (attached.session.sessionId !== session.sessionId) {
     throw new Error("attach returned a different sessionId than create");
   }
@@ -215,7 +216,9 @@ async function main() {
   });
   const pushedV2 = await a.call("session.pushDesktopTimeline", {
     sessionId: session.sessionId,
-    timeline: TIMELINE_V2,
+    presentationSequence: 0,
+    turnCount: TIMELINE_V2.length,
+    turns: TIMELINE_V2.map((turn, position) => ({ position, turn })),
   });
   if (pushedV2.revision !== 2) throw new Error(`expected revision 2, got ${pushedV2.revision}`);
   const notifiedRevision = await notified;
@@ -225,32 +228,26 @@ async function main() {
   assertDeepEqual(pulledV2.timeline, TIMELINE_V2, "getDesktopTimeline after re-push");
   console.log("B received session.desktopTimelineUpdated (revision 2): OK");
 
-  // Non-array payloads are rejected.
+  // A push that does not name its changed turns is rejected.
   let rejected = false;
   try {
     await a.call("session.pushDesktopTimeline", {
       sessionId: session.sessionId,
-      timeline: { nope: true },
+      presentationSequence: 0,
+      turnCount: 1,
+      turns: { nope: true },
     });
   } catch (error) {
-    rejected = /must be an array/.test(error.message);
+    rejected = /needs a turn count and the changed turns/.test(error.message);
   }
-  if (!rejected) throw new Error("non-array timeline push was not rejected");
-  console.log("non-array push rejected: OK");
+  if (!rejected) throw new Error("malformed timeline push was not rejected");
+  console.log("malformed push rejected: OK");
 
-  // A session without any push exposes no timeline.
+  // A session without any push has an empty timeline baseline.
   const other = await a.call("session.create", { workspaceRoot: WORKSPACE });
   const empty = await a.call("session.getDesktopTimeline", { sessionId: other.sessionId });
-  if (empty !== null) throw new Error("fresh session should have no desktop timeline");
-  const emptyArchive = await a.call("session.exportArchive", {
-    sessionId: other.sessionId,
-    messages: [],
-    assistantAux: [],
-  });
-  if ("desktopMessageTimeline" in emptyArchive) {
-    throw new Error("fresh session exportArchive must not include desktopMessageTimeline");
-  }
-  console.log("session without push exposes no timeline: OK");
+  assertDeepEqual(empty, { revision: 0, timeline: [] }, "fresh session timeline");
+  console.log("session without push has an empty timeline: OK");
 
   console.log("smoke desktop-timeline: OK");
 

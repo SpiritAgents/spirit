@@ -48,7 +48,11 @@ import {
   readWorkspaceGitCommitMessage,
   readWorkspaceGitWorkingTree,
 } from "./git.js";
-import { ephemeralSessionsToListItems, sessionListActivityFromBundle } from "./sessions.js";
+import {
+  ephemeralSessionsToListItems,
+  sessionListActivityFromBundle,
+  storedSessionListItem,
+} from "./sessions.js";
 import type { SessionBundle } from "./session-bundle.js";
 import {
   listWorkspaceExplorerChildren as listWorkspaceExplorerChildrenFromDisk,
@@ -66,7 +70,6 @@ import {
   type WorkspaceEntryKind,
 } from "./workspace-file-operations.js";
 import {
-  listStoredSessions,
   mergeRecentWorkspaceRoots,
   removeRecentWorkspaceRoot,
   saveConfig,
@@ -74,6 +77,7 @@ import {
   type DesktopConfigFile,
 } from "./storage.js";
 import type { EphemeralSessionRecord } from "./sessions.js";
+import { listDaemonSessions } from "./daemon-sessions.js";
 
 interface HostWorkspaceGitState {
   workspaceRoot: string;
@@ -272,7 +276,12 @@ export async function listSessionsCommand(
     await ctx.ensureInitialized(undefined, { fastPath: true });
     const state = ctx.requireState();
     const activeId = ctx.activeSessionId();
-    const stored = await listStoredSessions();
+    // Dream debug mode also lists the sessions the dream collector ran in.
+    const stored = (
+      await listDaemonSessions(
+        state.config.dreams.debugMode ? ["default", "automation", "dream-collector"] : undefined,
+      )
+    ).map(storedSessionListItem);
     const ephemeral: SessionListItem[] = ephemeralSessionsToListItems(state.ephemeralSessions);
     const merged = [...stored, ...ephemeral].sort(
       (left, right) => right.modifiedAtUnixMs - left.modifiedAtUnixMs,

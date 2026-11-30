@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -7,12 +8,14 @@ import { afterEach, test } from "vitest";
 import { setLlmFetchTransportOverrideForTests } from "@spiritagent/agent-core";
 import { closeSessionStore, openSessionStore } from "@spiritagent/sessions/store/session-store";
 
+import { HostService } from "../src/host-service.js";
 import { SessionManager } from "../src/session-manager.js";
-import {
-  executeStoredSessionCommand,
-  type StoredSessionDocument,
-  type StoredSessionListItem,
-} from "../src/stored-session-service.js";
+import type {
+  StoredSessionDocument,
+  StoredSessionListItem,
+} from "@spiritagent/api/stored-sessions";
+
+import { executeStoredSessionCommand } from "../src/stored-session-service.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -204,6 +207,104 @@ test("imports a forked archive as a new stored session", async () => {
   assert.deepEqual(document.desktopMessageTimeline, [{ turnId: 1 }]);
 });
 
+test("imports a session under a given ID with its kind and client state", async () => {
+  const { dataDir, workspaceRoot, call } = await fixture();
+  const sessionId = randomUUID();
+  const imported = await call<StoredSessionListItem>("session.importStored", {
+    sessionId,
+    kind: "side-chat",
+    workspaceRoot,
+    title: "Side chat",
+    sourceSessionId: "source-session",
+    clientState: { paneId: "pane-a" },
+    archive: { messages: [], assistantAux: [], llmHistory: [] },
+  });
+  assert.equal(imported.sessionId, sessionId);
+  assert.equal(imported.kind, "side-chat");
+
+  const document = await call<StoredSessionDocument>("session.loadStored", { sessionId });
+  assert.deepEqual(document.clientState, { paneId: "pane-a" });
+  assert.equal(
+    openSessionStore(dataDir).getSession(sessionId)?.origin?.sourceSessionId,
+    "source-session",
+  );
+  // A side chat is stored but is not part of the session list.
+  assert.deepEqual(await call("session.listStored"), []);
+
+  const archive = { messages: [], assistantAux: [], llmHistory: [] };
+  await assert.rejects(
+    call("session.importStored", { sessionId, workspaceRoot, archive }),
+    /already in use/u,
+  );
+  await assert.rejects(
+    call("session.importStored", { sessionId: "not-a-session-id", workspaceRoot, archive }),
+    /invalid or already in use/u,
+  );
+  await assert.rejects(
+    call("session.importStored", { kind: "subagent", workspaceRoot, archive }),
+    /invalid kind/u,
+  );
+});
+
+test("todos are part of the stored session: a restart keeps them and a rewind restores them", async () => {
+  const { dataDir, workspaceRoot, manager, turn } = await fixture();
+  const host = new HostService(dataDir, manager);
+  const { sessionId } = await manager.createSession({ workspaceRoot, hostKind: "cli" });
+  await turn(sessionId, "First", { messageId: 1, messageIndex: 0, timelineTurns: 0 });
+  await host.handle("host.replaceSessionTodos", {
+    sessionId,
+    records: [{ id: "a", title: "Before the second turn", status: "pending" }],
+  });
+  await turn(sessionId, "Second", { messageId: 3, messageIndex: 2, timelineTurns: 1 });
+  await host.handle("host.replaceSessionTodos", {
+    sessionId,
+    records: [
+      { id: "a", title: "Before the second turn", status: "completed" },
+      { id: "b", title: "After the second turn", status: "pending" },
+    ],
+  });
+
+  // A new daemon on the same data directory reads the same todos.
+  await manager.shutdown();
+  closeSessionStore(dataDir);
+  const restarted = new SessionManager(dataDir, {
+    broadcastRuntimeEvent: () => {},
+    broadcastTurnFinished: () => {},
+    broadcastSnapshot: () => {},
+    broadcastTrustRequest: () => {},
+    broadcastFileChange: () => {},
+  });
+  cleanups.push(() => restarted.shutdown());
+  const restartedHost = new HostService(dataDir, restarted);
+  assert.deepEqual(
+    (
+      (await restartedHost.handle("host.listSessionTodos", { sessionId })) as {
+        todos: { title: string }[];
+      }
+    ).todos.map((todo) => todo.title),
+    ["Before the second turn", "After the second turn"],
+  );
+
+  // A rewind applies to the live session, so the restarted daemon reopens it first.
+  const reopened = await restarted.createSession({ workspaceRoot, hostKind: "cli", sessionId });
+  assert.equal(reopened.restoredFromDisk, true);
+  const result = (await executeStoredSessionCommand(
+    "session.rewind",
+    { sessionId, messageId: 3 },
+    { spiritDataDir: dataDir, sessions: restarted },
+  )) as { todos: { title: string; status: string }[] };
+  assert.deepEqual(
+    result.todos.map((todo) => [todo.title, todo.status]),
+    [["Before the second turn", "pending"]],
+  );
+  assert.deepEqual(
+    openSessionStore(dataDir)
+      .readTodos(sessionId)
+      .map((todo) => todo.title),
+    ["Before the second turn"],
+  );
+});
+
 test("deletes a stored session and refuses while it is busy", async () => {
   const { dataDir, workspaceRoot, manager, call, turn } = await fixture();
   const { sessionId } = await manager.createSession({ workspaceRoot, hostKind: "cli" });
@@ -221,7 +322,8 @@ test("rewinds a session to the state before a message and restores changed files
   const { sessionId } = await manager.createSession({ workspaceRoot, hostKind: "cli" });
   await turn(sessionId, "First", { messageId: 1, messageIndex: 0, timelineTurns: 0 });
   await manager.pushDesktopTimeline(sessionId, {
-    timeline: [{ turnId: 1 }],
+    turnCount: 1,
+    turns: [{ position: 0, turn: { turnId: 1 } }],
     presentationSequence: 1,
   });
   await turn(sessionId, "Second", { messageId: 3, messageIndex: 2, timelineTurns: 1 });

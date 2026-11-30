@@ -244,7 +244,7 @@ test("ordinary session quotes are not navigable when the target session is unkno
 });
 
 test("closed side-chat quotes stay navigable so the pane can be reopened", () => {
-  const sideChatPath = "/tmp/__provisional__/side-chat-pane-1.json";
+  const sideChatPath = "44444444-4444-4444-8444-444444444444";
   assert.deepEqual(
     resolveComposerChipNavigate(
       {
@@ -277,33 +277,6 @@ test("quote chips are not navigable when the loaded session no longer has the me
       }),
     ).navigable,
     false,
-  );
-});
-
-test("quote chips follow session-path aliases before checking availability", () => {
-  assert.deepEqual(
-    resolveComposerChipNavigate(
-      {
-        kind: "messageQuote",
-        quoteSessionPath: "/tmp/chats/old.json",
-        quoteMessageId: 3,
-      },
-      env({
-        followSessionPathAlias: (path) =>
-          path === "/tmp/chats/old.json" ? "/tmp/chats/new.json" : path,
-        knownSessionPathKeys: new Set(["/tmp/chats/new.json"]),
-        loadedMessageIdsBySessionPath: new Map([["/tmp/chats/new.json", new Set([3])]]),
-      }),
-    ),
-    {
-      navigable: true,
-      action: {
-        type: "scroll-quote",
-        sessionPath: "/tmp/chats/new.json",
-        messageId: 3,
-        origin: "session",
-      },
-    },
   );
 });
 

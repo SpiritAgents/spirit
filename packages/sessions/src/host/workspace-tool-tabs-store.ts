@@ -318,36 +318,6 @@ export class WorkspaceToolTabsStore {
     });
   }
 
-  async rebindSessionScope(previousKey: string, nextKey: string): Promise<void> {
-    if (!previousKey || previousKey === nextKey) {
-      return;
-    }
-    await this.enqueue(async () => {
-      await this.ensureLoaded();
-      for (const [windowId, record] of this.windows) {
-        let changed = false;
-        const tabs = record.tabs.map((tab) => {
-          if (
-            tab.kind !== "extension" ||
-            tab.scope.kind !== "session" ||
-            tab.scope.sessionKey !== previousKey
-          ) {
-            return tab;
-          }
-          changed = true;
-          return { ...tab, scope: { kind: "session" as const, sessionKey: nextKey } };
-        });
-        if (!changed) {
-          continue;
-        }
-        record.tabs = tabs;
-        record.revision += 1;
-        await this.persist();
-        this.emit(windowId, this.snapshot(windowId, record));
-      }
-    });
-  }
-
   subscribe(
     listener: (windowId: string, snapshot: DesktopWorkspaceToolsSnapshot) => void,
   ): () => void {

@@ -1,9 +1,13 @@
 import type { ChatArchive } from "@spiritagent/agent-core";
 import { DomainError } from "@spiritagent/api/errors";
+import type {
+  StoredSessionDocument,
+  StoredSessionKind,
+  StoredSessionListItem,
+} from "@spiritagent/api/stored-sessions";
 import {
-  createHostTodoStore,
   createSessionId,
-  deleteTranscriptSessionDir,
+  isSessionId,
   resolveSessionTranscriptFilePath,
 } from "@spiritagent/sessions";
 import {
@@ -14,7 +18,6 @@ import {
   openSessionStore,
   type SessionStore,
   type StoredSession,
-  type StoredSessionKind,
 } from "@spiritagent/sessions/store/session-store";
 import { readCurrentGitBranch } from "@spiritagent/workspace/git-workspace";
 
@@ -23,41 +26,6 @@ import type { SessionManager } from "./session-manager.js";
 export interface StoredSessionContext {
   spiritDataDir: string;
   sessions: SessionManager;
-}
-
-/** One row of the session list; built from session metadata only. */
-export interface StoredSessionListItem {
-  sessionId: string;
-  kind: StoredSessionKind;
-  displayName: string;
-  workspaceRoot: string;
-  gitBranch?: string;
-  pinnedAtUnixMs?: number;
-  modifiedAtUnixMs: number;
-  /** Absolute path of the session's agent-readable transcript. */
-  transcriptPath: string;
-  automationId?: string;
-  automationRunId?: string;
-}
-
-/** A stored session with its conversation, as a client needs it to show and continue it. */
-export interface StoredSessionDocument extends StoredSessionListItem {
-  sessionTitleSource?: StoredSession["titleSource"];
-  workLocation?: StoredSession["workLocation"];
-  worktreePath?: string;
-  worktreeBranch?: string;
-  activePlanPath?: string;
-  approvalLevel?: StoredSession["approvalLevel"];
-  activeModel?: StoredSession["modelRef"];
-  loopEnabled: boolean;
-  llmHistory: ChatArchive["llmHistory"];
-  subagentSessions: NonNullable<ChatArchive["subagentSessions"]>;
-  desktopMessageTimeline: unknown[];
-  desktopMessageTimelineRevision: number;
-  subagentDesktopTimelines: Record<string, unknown[]>;
-  /** Messages the session can be rewound to. */
-  rewindableMessageIds: number[];
-  clientState?: Record<string, unknown>;
 }
 
 const STORED_SESSION_KINDS = new Set<StoredSessionKind>([
@@ -179,11 +147,10 @@ export async function executeStoredSessionCommand(
       if (live) {
         await sessions.closeSession(sessionId);
       }
-      const deleted = await store.deleteSession(sessionId);
-      await createHostTodoStore({ spiritDataDir, scope: { sessionKey: sessionId } }).purge();
-      await deleteTranscriptSessionDir(spiritDataDir, sessionId);
-      return { deleted };
+      return { deleted: await store.deleteSession(sessionId) };
     }
+    case "session.discardDraft":
+      return sessions.discardDraft(requiredString(params, "sessionId"));
     case "session.importStored": {
       const workspaceRoot = requiredString(params, "workspaceRoot");
       const archive = params["archive"] as ChatArchive | undefined;
@@ -194,14 +161,32 @@ export async function executeStoredSessionCommand(
       if (timeline !== undefined && !Array.isArray(timeline)) {
         throw new Error("desktop timeline must be an array");
       }
-      const sessionId = createSessionId();
+      const sessionId = optionalString(params["sessionId"]) ?? createSessionId();
+      if (!isSessionId(sessionId) || store.getSession(sessionId)) {
+        throw new Error("the session ID is invalid or already in use");
+      }
       const title = optionalString(params["title"]);
       const sourceSessionId = optionalString(params["sourceSessionId"]);
+      const kind = params["kind"];
+      if (
+        kind !== undefined &&
+        kind !== "default" &&
+        kind !== "side-chat" &&
+        kind !== "automation"
+      ) {
+        throw new Error("invalid kind");
+      }
+      const clientState = params["clientState"];
+      if (clientState !== undefined && !isRecord(clientState)) {
+        throw new Error("client state must be an object");
+      }
       const gitBranch = await readCurrentGitBranch(workspaceRoot).catch(() => undefined);
       store.transaction(() => {
         store.createSession({
           id: sessionId,
+          ...(kind ? { kind } : {}),
           workspaceRoot,
+          ...(clientState ? { clientState } : {}),
           ...(title ? { title, titleSource: "seed" as const } : {}),
           ...(gitBranch ? { gitBranch } : {}),
           ...(archive.approvalLevel ? { approvalLevel: archive.approvalLevel } : {}),

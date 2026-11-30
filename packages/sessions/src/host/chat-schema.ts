@@ -13,10 +13,6 @@ import {
 } from "./message-timeline.js";
 import { normalizeMessageAuxSnapshot, normalizeToolBlockSnapshot } from "./message-ordering.js";
 
-export const CHAT_SCHEMA_VERSION = 2 as const;
-
-export type ChatSchemaVersion = typeof CHAT_SCHEMA_VERSION;
-
 export class ChatSessionSchemaError extends Error {
   constructor(message: string) {
     super(message);
@@ -306,26 +302,6 @@ export function validateTimelineSnapshotV2(snapshot: PersistedDesktopTimelineTur
       );
     }
   });
-}
-
-export function assertChatSchemaVersionV2(version: unknown): asserts version is ChatSchemaVersion {
-  if (version !== CHAT_SCHEMA_VERSION) {
-    throw new ChatSessionSchemaError(
-      `chat schema v2 required (chatSchemaVersion=${CHAT_SCHEMA_VERSION}), got ${String(version)}`,
-    );
-  }
-}
-
-export function assertNoLegacyConversationFields(parsed: Record<string, unknown>): void {
-  if ("messages" in parsed) {
-    throw new ChatSessionSchemaError("chat schema v2 must not include messages");
-  }
-  if ("assistantAux" in parsed) {
-    throw new ChatSessionSchemaError("chat schema v2 must not include assistantAux");
-  }
-  if ("desktopMessages" in parsed) {
-    throw new ChatSessionSchemaError("chat schema v2 must not include desktopMessages");
-  }
 }
 
 function hydratePersistedRow(row: PersistedDesktopTimelineRowSnapshot): DesktopTimelineRowSnapshot {

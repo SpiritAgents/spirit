@@ -45,15 +45,15 @@ test("startWorktreeBootstrapTurnCommand inserts user message and running worktre
   const { timeline } = createTimelineHarness();
   const bundle = {
     id: "draft-test",
+    draft: true,
     messages: [],
     messageTimeline: timeline,
     currentTurnSkills: [],
     rewindWarnings: [],
     pendingWorktreeBootstrap: undefined,
-    activeSession: { readOnly: false },
+    activeSession: { readOnly: false, draft: true },
   };
 
-  let persisted = false;
   const snapshot = await startWorktreeBootstrapTurnCommand(
     {
       activeBundle: () => bundle,
@@ -61,20 +61,8 @@ test("startWorktreeBootstrapTurnCommand inserts user message and running worktre
       refreshRuntimeForBundle: async () => {},
       syncActiveRuntimePointer: () => {},
       clearAssistantContinuationMarkers: () => {},
-      resolveTodoSessionKeyForBundle: () => "todo-key",
-      ensureActiveSession: () => {},
-      prepareSessionTitleForFirstUserTurn: () => {},
-      reconcileTodoScopeAfterSessionPathChange: async () => {},
-      maybeRefreshRuntimeAfterTodoScopeChange: async () => {},
-      buildRewindCheckpointSnapshot: async () => ({
-        archive: { llmHistory: [] },
-        desktopMessages: [],
-      }),
       allocateMessageId: () => 1,
       resetStreamingPlacementState: () => {},
-      persistCurrentSessionIfNeeded: async () => {
-        persisted = true;
-      },
       dispatchUserMessageExtensionEvent: async () => {},
       emitLiveSnapshotUpdate: () => {},
       buildSnapshot: () => ({ conversation: { messages: bundle.messages } }),
@@ -89,7 +77,10 @@ test("startWorktreeBootstrapTurnCommand inserts user message and running worktre
     {},
   );
 
-  assert.equal(persisted, true);
+  // The session is no longer a draft once it shows a user message.
+  assert.equal(bundle.draft, false);
+  assert.equal(bundle.activeSession.draft, undefined);
+  assert.equal(bundle.pendingWorktreeBootstrap.timelineTurnsBeforeTurn, 0);
   assert.equal(bundle.messages.length, 2);
   assert.equal(bundle.messages[0]?.role, "user");
   assert.equal(bundle.messages[0]?.content, "build feature in worktree");

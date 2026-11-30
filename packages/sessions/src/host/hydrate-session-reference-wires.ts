@@ -1,7 +1,7 @@
 import { open } from "node:fs/promises";
 import path from "node:path";
 
-import { resolveTranscriptsDir } from "@spiritagent/config/data-paths";
+import { sessionFilesRoot } from "@spiritagent/config/data-paths";
 
 import {
   scanSessionReferenceWireBlocks,
@@ -15,15 +15,15 @@ const TRANSCRIPT_TRUNCATED_SUFFIX = "\n\n[session transcript truncated]";
 /** Cap injected transcript body so one @session turn cannot blow the model context. */
 const SESSION_REFERENCE_TRANSCRIPT_MAX_BYTES = 64 * 1024;
 
-function isPathInsideTranscriptsRoot(candidatePath: string): boolean {
-  const transcriptsRoot = path.resolve(resolveTranscriptsDir(spiritDataDir()));
+function isSessionFilePath(candidatePath: string): boolean {
+  const sessionsRoot = path.resolve(sessionFilesRoot(spiritDataDir()));
   const resolved = path.resolve(candidatePath);
-  const relative = path.relative(transcriptsRoot, resolved);
+  const relative = path.relative(sessionsRoot, resolved);
   return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
 }
 
 async function readTranscriptBody(transcriptPath: string): Promise<string> {
-  if (!isPathInsideTranscriptsRoot(transcriptPath)) {
+  if (!isSessionFilePath(transcriptPath)) {
     return TRANSCRIPT_UNAVAILABLE_BODY;
   }
   try {

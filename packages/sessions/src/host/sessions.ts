@@ -1,9 +1,11 @@
-import path from "node:path";
-
 import type { ChatArchive } from "@spiritagent/agent-core";
+import type {
+  StoredSessionDocument,
+  StoredSessionKind,
+  StoredSessionListItem,
+} from "@spiritagent/api/stored-sessions";
 import { isManualCompactionUiStatusText } from "@spiritagent/agent-core";
 import {
-  CHAT_SCHEMA_VERSION,
   hydrateTimelineSnapshotFromPersistence,
   normalizeTimelineSnapshotForPersistence,
   timelinePersistedSnapshotToMessages,
@@ -11,7 +13,6 @@ import {
   type PersistedDesktopTimelineTurnSnapshot,
   validateTimelineSnapshotV2,
 } from "./chat-schema.js";
-import type { StoredDesktopSession } from "./contracts.js";
 import { spreadChipNavigateMeta } from "../lib/composer-chip-navigate-meta.js";
 
 import type {
@@ -21,12 +22,10 @@ import type {
   SessionListItem,
 } from "../types.js";
 import { normalizeApprovalLevel } from "@spiritagent/permissions/approval-level";
-import { resolveDesktopSessionTranscriptPath } from "./transcript-session.js";
 import { extractActivePlanPathFromLlmHistory } from "@spiritagent/instructions/plans";
-import { modelRefKey, parseModelRef, type ModelRef } from "@spiritagent/config";
+import type { ModelRef } from "@spiritagent/config";
 import { type ApprovalLevel } from "@spiritagent/api/approval-level";
 import type { QueuedUserTurn } from "./message-queue.js";
-import type { SessionTitleSource } from "./contracts.js";
 import type { DesktopTimelineTurnSnapshot } from "./message-timeline.js";
 import { DesktopMessageTimeline } from "./message-timeline.js";
 import type { SessionBundle } from "./session-bundle.js";
@@ -38,39 +37,12 @@ import {
   shouldHideEmptyPendingAssistantSnapshot,
 } from "./message-ordering.js";
 import { cloneArchiveHistory, cloneArchiveSubagentSessions } from "./service-utils.js";
-import { createDesktopRewindMetadata, type StoredDesktopRewindMetadata } from "./rewind.js";
+import { normalizeContextUsageSnapshot } from "../lib/context-usage.js";
 
 export const EPHEMERAL_COMMIT_SESSION_PREFIX = "ephemeral://commit-message/";
 export const EPHEMERAL_WORKTREE_SESSION_PREFIX = "ephemeral://worktree-naming/";
 export const EPHEMERAL_SESSION_TITLE_PREFIX = "ephemeral://session-title/";
 const MAX_EPHEMERAL_COMMIT_SESSIONS = 8;
-
-function parseStoredSessionActiveModel(value: unknown): ModelRef | undefined {
-  const asRef = parseModelRef(value);
-  if (asRef) {
-    return asRef;
-  }
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (!trimmed) {
-      return undefined;
-    }
-    const separatorIndex = trimmed.lastIndexOf("::");
-    if (separatorIndex > 0) {
-      const providerId = trimmed.slice(0, separatorIndex).trim();
-      const name = trimmed.slice(separatorIndex + 2).trim();
-      if (providerId && name) {
-        return { providerId, name };
-      }
-    }
-    return { providerId: "", name: trimmed };
-  }
-  return undefined;
-}
-
-export function serializeSessionActiveModel(ref: ModelRef): string {
-  return modelRefKey(ref);
-}
 
 export interface EphemeralSessionRecord {
   path: string;
@@ -88,12 +60,15 @@ export interface RestoredSessionState {
   activeSession: ActiveSessionSnapshot;
   archiveHistory: ChatArchive["llmHistory"];
   archiveSubagentSessions: NonNullable<ChatArchive["subagentSessions"]>;
-  rewind: StoredDesktopRewindMetadata;
+  /** User messages the session can be rewound to. */
+  rewindableMessageIds: number[];
+  sessionKind: StoredSessionKind;
+  /** Split pane a side chat belongs to. */
+  paneId?: string;
   loopEnabled: boolean;
   approvalLevel: ApprovalLevel;
   activeModel?: ModelRef;
   activePlanPath?: string;
-  sessionTitleSource?: SessionTitleSource;
   pinnedAtUnixMs?: number;
   contextUsage?: ConversationContextUsageSnapshot;
   subagentDesktopMessagesBySessionId?: Map<string, ConversationMessageSnapshot[]>;
@@ -142,7 +117,7 @@ export function ephemeralSessionsToListItems(
     workspaceRoot: session.workspaceRoot,
     kind: "ephemeral",
     readOnly: true,
-    transcriptPath: resolveDesktopSessionTranscriptPath(session.path),
+    transcriptPath: "",
   }));
 }
 
@@ -179,123 +154,86 @@ export function restoreEphemeralSessionState(record: EphemeralSessionRecord): Re
     },
     archiveHistory: cloneArchiveHistory(record.llmHistory),
     archiveSubagentSessions: [],
-    rewind: createDesktopRewindMetadata(),
+    rewindableMessageIds: [],
+    sessionKind: "default",
     loopEnabled: false,
     approvalLevel: "default",
   };
 }
 
-export function restoreStoredSessionState(input: {
-  filePath: string;
-  loaded: StoredDesktopSession;
-}): RestoredSessionState {
-  validateTimelineSnapshotV2(input.loaded.desktopMessageTimeline);
-  const runtimeTimeline = hydrateTimelineSnapshotFromPersistence(
-    input.loaded.desktopMessageTimeline,
-  );
-  const messages = timelinePersistedSnapshotToMessages(input.loaded.desktopMessageTimeline);
-  const storedActivePlanPath =
-    typeof input.loaded.activePlanPath === "string" ? input.loaded.activePlanPath.trim() : "";
-  const activePlanPath =
-    storedActivePlanPath.length > 0
-      ? storedActivePlanPath
-      : extractActivePlanPathFromLlmHistory(input.loaded.llmHistory);
+/** Small state of a session only the Workbench reads; the daemon stores it as is. */
+export interface SessionClientState {
+  queuedUserTurns?: QueuedUserTurn[];
+  contextUsage?: ConversationContextUsageSnapshot;
+  /** Split pane a side chat belongs to. */
+  paneId?: string;
+}
+
+export function buildSessionClientState(bundle: SessionBundle): SessionClientState {
   return {
-    messages,
-    desktopMessageTimeline: runtimeTimeline,
-    activeSession: {
-      filePath: path.resolve(input.filePath),
-      displayName: input.loaded.sessionDisplayName ?? deriveDisplayNameFromMessages(messages),
-      kind: "stored",
-    },
-    archiveHistory: cloneArchiveHistory(input.loaded.llmHistory),
-    archiveSubagentSessions: cloneSubagentSessions(input.loaded.subagentSessions ?? []),
-    rewind: input.loaded.rewind ?? createDesktopRewindMetadata(),
-    loopEnabled: input.loaded.loopEnabled === true,
-    approvalLevel: normalizeApprovalLevel(input.loaded.approvalLevel),
-    workLocation: input.loaded.workLocation ?? "local",
-    ...(input.loaded.worktreePath ? { worktreePath: input.loaded.worktreePath } : {}),
-    ...(input.loaded.worktreeBranch ? { worktreeBranch: input.loaded.worktreeBranch } : {}),
-    ...((): { activeModel?: ModelRef } => {
-      const activeModel = parseStoredSessionActiveModel(input.loaded.activeModel);
-      return activeModel ? { activeModel } : {};
-    })(),
-    ...(activePlanPath ? { activePlanPath } : {}),
-    ...(input.loaded.sessionTitleSource === "seed" ||
-    input.loaded.sessionTitleSource === "llm" ||
-    input.loaded.sessionTitleSource === "manual"
-      ? { sessionTitleSource: input.loaded.sessionTitleSource }
+    ...(bundle.queuedUserTurns.length > 0
+      ? { queuedUserTurns: cloneQueuedUserTurns(bundle.queuedUserTurns) }
       : {}),
-    ...(input.loaded.pinnedAtUnixMs ? { pinnedAtUnixMs: input.loaded.pinnedAtUnixMs } : {}),
-    ...(input.loaded.contextUsage ? { contextUsage: { ...input.loaded.contextUsage } } : {}),
-    ...(input.loaded.subagentDesktopTimelines
-      ? {
-          subagentDesktopMessagesBySessionId: cloneSubagentTimelinesRecord(
-            input.loaded.subagentDesktopTimelines,
-          ),
-        }
-      : {}),
-    ...(input.loaded.queuedUserTurns?.length
-      ? { queuedUserTurns: cloneQueuedUserTurns(input.loaded.queuedUserTurns) }
-      : {}),
+    ...(bundle.contextUsage ? { contextUsage: { ...bundle.contextUsage } } : {}),
+    ...(bundle.paneId ? { paneId: bundle.paneId } : {}),
   };
 }
 
-export function buildStoredDesktopSession(input: {
-  llmHistory: ChatArchive["llmHistory"];
-  subagentSessions?: ChatArchive["subagentSessions"];
-  savedAtUnixMs?: number;
-  sessionDisplayName: string;
-  sessionTitleSource?: SessionTitleSource;
-  pinnedAtUnixMs?: number;
-  workspaceRoot: string;
-  gitBranch?: string;
-  workLocation?: import("@spiritagent/api/work-location").WorkLocationKind;
-  worktreePath?: string;
-  worktreeBranch?: string;
-  activePlanPath?: string;
-  desktopMessageTimeline: DesktopTimelineTurnSnapshot[];
-  rewind: StoredDesktopRewindMetadata;
-  loopEnabled: boolean;
-  approvalLevel: ApprovalLevel;
-  activeModel?: ModelRef;
-  contextUsage?: ConversationContextUsageSnapshot;
-  subagentDesktopTimelines?: Record<string, PersistedDesktopTimelineTurnSnapshot[]>;
-  queuedUserTurns?: QueuedUserTurn[];
-  automationId?: string;
-  automationRunId?: string;
-}): StoredDesktopSession {
-  const desktopMessageTimeline = normalizeTimelineSnapshotForPersistence(
-    input.desktopMessageTimeline,
-  );
-  validateTimelineSnapshotV2(desktopMessageTimeline);
+export function storedSessionListItem(item: StoredSessionListItem): SessionListItem {
   return {
-    chatSchemaVersion: CHAT_SCHEMA_VERSION,
-    llmHistory: input.llmHistory,
-    ...(input.subagentSessions?.length ? { subagentSessions: input.subagentSessions } : {}),
-    loopEnabled: input.loopEnabled,
-    approvalLevel: input.approvalLevel,
-    ...(input.activeModel ? { activeModel: serializeSessionActiveModel(input.activeModel) } : {}),
-    desktopMessageTimeline,
-    savedAtUnixMs: input.savedAtUnixMs ?? Date.now(),
-    sessionDisplayName: input.sessionDisplayName,
-    ...(input.sessionTitleSource ? { sessionTitleSource: input.sessionTitleSource } : {}),
-    ...(input.pinnedAtUnixMs ? { pinnedAtUnixMs: input.pinnedAtUnixMs } : {}),
-    workspaceRoot: input.workspaceRoot,
-    workLocation: input.workLocation,
-    ...(input.worktreePath ? { worktreePath: input.worktreePath } : {}),
-    ...(input.worktreeBranch ? { worktreeBranch: input.worktreeBranch } : {}),
-    ...(input.gitBranch ? { gitBranch: input.gitBranch } : {}),
-    ...(input.automationId ? { automationId: input.automationId } : {}),
-    ...(input.automationRunId ? { automationRunId: input.automationRunId } : {}),
-    ...(input.activePlanPath ? { activePlanPath: input.activePlanPath } : {}),
-    rewind: input.rewind,
-    ...(input.contextUsage ? { contextUsage: { ...input.contextUsage } } : {}),
-    ...(input.subagentDesktopTimelines
-      ? { subagentDesktopTimelines: input.subagentDesktopTimelines }
+    path: item.sessionId,
+    sessionId: item.sessionId,
+    displayName: item.displayName,
+    modifiedAtUnixMs: item.modifiedAtUnixMs,
+    workspaceRoot: item.workspaceRoot,
+    ...(item.gitBranch ? { gitBranch: item.gitBranch } : {}),
+    ...(item.pinnedAtUnixMs ? { pinnedAtUnixMs: item.pinnedAtUnixMs } : {}),
+    transcriptPath: item.transcriptPath,
+  };
+}
+
+/** Bundle state of a session loaded from the daemon. */
+export function restoreStoredSessionState(document: StoredSessionDocument): RestoredSessionState {
+  const timeline = document.desktopMessageTimeline as PersistedDesktopTimelineTurnSnapshot[];
+  validateTimelineSnapshotV2(timeline);
+  const messages = timelinePersistedSnapshotToMessages(timeline);
+  const activePlanPath =
+    document.activePlanPath?.trim() || extractActivePlanPathFromLlmHistory(document.llmHistory);
+  const clientState = (document.clientState ?? {}) as SessionClientState;
+  const contextUsage = normalizeContextUsageSnapshot(clientState.contextUsage);
+  const subagentTimelines = document.subagentDesktopTimelines as Record<
+    string,
+    PersistedDesktopTimelineTurnSnapshot[]
+  >;
+  return {
+    messages,
+    desktopMessageTimeline: hydrateTimelineSnapshotFromPersistence(timeline),
+    activeSession: {
+      filePath: document.sessionId,
+      displayName: document.displayName,
+      kind: "stored",
+    },
+    archiveHistory: cloneArchiveHistory(document.llmHistory),
+    archiveSubagentSessions: cloneSubagentSessions(document.subagentSessions),
+    rewindableMessageIds: [...document.rewindableMessageIds],
+    sessionKind: document.kind,
+    ...(typeof clientState.paneId === "string" && clientState.paneId
+      ? { paneId: clientState.paneId }
       : {}),
-    ...(input.queuedUserTurns?.length
-      ? { queuedUserTurns: cloneQueuedUserTurns(input.queuedUserTurns) }
+    loopEnabled: document.loopEnabled,
+    approvalLevel: normalizeApprovalLevel(document.approvalLevel),
+    workLocation: document.workLocation ?? "local",
+    ...(document.worktreePath ? { worktreePath: document.worktreePath } : {}),
+    ...(document.worktreeBranch ? { worktreeBranch: document.worktreeBranch } : {}),
+    ...(document.activeModel ? { activeModel: document.activeModel } : {}),
+    ...(activePlanPath ? { activePlanPath } : {}),
+    ...(document.pinnedAtUnixMs ? { pinnedAtUnixMs: document.pinnedAtUnixMs } : {}),
+    ...(contextUsage ? { contextUsage } : {}),
+    ...(Object.keys(subagentTimelines).length > 0
+      ? { subagentDesktopMessagesBySessionId: cloneSubagentTimelinesRecord(subagentTimelines) }
+      : {}),
+    ...(Array.isArray(clientState.queuedUserTurns) && clientState.queuedUserTurns.length > 0
+      ? { queuedUserTurns: cloneQueuedUserTurns(clientState.queuedUserTurns) }
       : {}),
   };
 }
@@ -321,7 +259,7 @@ export function cloneQueuedUserTurns(queued: readonly QueuedUserTurn[]): QueuedU
   }));
 }
 
-/** Runtime message projection sanitization; see chat-schema.ts for the chat schema v2 persistence boundary. */
+/** Runtime message projection sanitization; see chat-schema.ts for the persisted timeline form. */
 export function sanitizeConversationMessagesForPersistence(
   messages: ConversationMessageSnapshot[],
 ): ConversationMessageSnapshot[] {
@@ -404,27 +342,6 @@ export function buildChatArchiveFromTimeline(
 
 export function nextMessageIdFromMessages(messages: ConversationMessageSnapshot[]): number {
   return Math.max(0, ...messages.map((message) => message.id)) + 1;
-}
-
-export function restoreMessagesFromArchive(
-  archive: StoredDesktopSession,
-): ConversationMessageSnapshot[] {
-  return timelinePersistedSnapshotToMessages(archive.desktopMessageTimeline);
-}
-
-export function deriveDisplayNameFromSeed(seed: string): string {
-  const trimmed = seed.trim();
-  if (!trimmed) {
-    return "New conversation";
-  }
-  return trimmed.length > 28 ? `${trimmed.slice(0, 28)}…` : trimmed;
-}
-
-export function deriveDisplayNameFromMessages(messages: ConversationMessageSnapshot[]): string {
-  const firstUser = messages.find(
-    (message) => message.role === "user" && message.content.trim().length > 0,
-  );
-  return deriveDisplayNameFromSeed(firstUser?.content ?? "New conversation");
 }
 
 function cloneConversationMessages(

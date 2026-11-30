@@ -16,7 +16,7 @@ import {
   writeModelCatalogCache,
 } from "../../../../packages/sessions/dist/host/model-catalog-cache.js";
 import { createEmptySessionBundle } from "../../../../packages/sessions/dist/host/session-bundle.js";
-import { attachRemoteDesktopRuntime } from "../../../../packages/sessions/dist/host/remote-runtime.js";
+import { openRemoteDesktopRuntime } from "../../../../packages/sessions/dist/host/remote-runtime.js";
 import { configureServerConnector } from "../../../../packages/sessions/dist/host/server-connector.js";
 import { connectOrSpawnServer } from "../../../../packages/server/dist/src/client.js";
 
@@ -660,6 +660,8 @@ vi.mock("@spiritagent/server/client", () => {
       switch (method) {
         case "server.initialize":
           return {};
+        case "session.create":
+          return { sessionId: "sess-1" };
         case "session.attach":
           return {
             session: {
@@ -680,7 +682,6 @@ vi.mock("@spiritagent/server/client", () => {
           return { snapshot: emptySnapshot() };
         case "session.setApprovalLevel":
         case "session.setMode":
-        case "session.setTodoSessionKey":
         case "session.setWebToolExposure":
           return {};
         case "session.exportArchive":
@@ -732,7 +733,7 @@ const remoteAttachInput = (dataDir, extra = {}) => ({
   agentMode: "agent",
   archive: { messages: [], assistantAux: [], llmHistory: [], subagentSessions: [] },
   approvalLevel: "default",
-  conversationKey: "/tmp/spirit-service-tier-remote/chat.json",
+  sessionId: "sess-1",
   ...extra,
 });
 
@@ -743,7 +744,7 @@ test("remote attach skips session.replaceConfig when the daemon already runs the
   await withRemoteDataDir(async (dataDir) => {
     daemon.calls.length = 0;
     daemon.daemonModel = "gpt-5.4";
-    const runtime = await attachRemoteDesktopRuntime(remoteAttachInput(dataDir));
+    const runtime = await openRemoteDesktopRuntime(remoteAttachInput(dataDir));
     assert.equal(replaceConfigCalls().length, 0);
     await runtime.close();
   });
@@ -753,7 +754,7 @@ test("remote attach forces session.replaceConfig for inference-preference update
   await withRemoteDataDir(async (dataDir) => {
     daemon.calls.length = 0;
     daemon.daemonModel = "gpt-5.4";
-    const runtime = await attachRemoteDesktopRuntime(
+    const runtime = await openRemoteDesktopRuntime(
       remoteAttachInput(dataDir, { refreshDaemonConfig: true }),
     );
     assert.equal(replaceConfigCalls().length, 1);
@@ -769,7 +770,7 @@ test("remote attach still replaces config when the daemon runs a different model
   await withRemoteDataDir(async (dataDir) => {
     daemon.calls.length = 0;
     daemon.daemonModel = "gpt-4.1";
-    const runtime = await attachRemoteDesktopRuntime(remoteAttachInput(dataDir));
+    const runtime = await openRemoteDesktopRuntime(remoteAttachInput(dataDir));
     assert.equal(replaceConfigCalls().length, 1);
     await runtime.close();
   });

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -7,8 +8,8 @@ import {
   createLlmMessageContentFromText,
   setLlmFetchTransportOverrideForTests,
 } from "@spiritagent/agent-core";
-import { readSessionStorageKey } from "@spiritagent/sessions";
 import { RuntimeSessionStore } from "@spiritagent/sessions/store/runtime-session-store";
+import { openSessionStore } from "@spiritagent/sessions/store/session-store";
 import { SessionManager } from "../src/session-manager.js";
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -57,7 +58,10 @@ async function fixture(hostKind: "cli" | "desktop") {
   const params = {
     workspaceRoot,
     hostKind,
-    conversationKey: "ephemeral://plan",
+    sessionId: randomUUID(),
+    // A session created with a title is not named by the model, which keeps the mock transport
+    // to the turns under test.
+    title: "Plan",
     agentMode: "plan" as const,
   };
   const session = await manager.createSession(params);
@@ -114,10 +118,7 @@ it.each(["cli", "desktop"] as const)(
     await expect.poll(() => finished.length).toBe(1);
     expect(finished[0]).toBe("completed");
     await manager.closeSession(session.sessionId);
-    const store = new RuntimeSessionStore(
-      dataDir,
-      readSessionStorageKey(dataDir, params.conversationKey)!,
-    );
+    const store = new RuntimeSessionStore(dataDir, params.sessionId);
     const saved = store.read()!;
     expect(saved.activePlanPath).toMatch(/implementation\.md$/);
     store.save({
@@ -135,10 +136,18 @@ it.each(["cli", "desktop"] as const)(
     const restored = await manager.createSession({
       workspaceRoot: params.workspaceRoot,
       hostKind,
-      conversationKey: params.conversationKey,
+      sessionId: params.sessionId,
     });
     expect(restored.restoredFromDisk).toBe(true);
-    await manager.startImplementing(restored.sessionId, "approval-action");
+    await manager.startImplementing(restored.sessionId, {
+      clientTurnId: "approval-action",
+      rewind: { messageId: 7, messageIndex: 2, timelineTurns: 1 },
+    });
+    expect(
+      openSessionStore(dataDir)
+        .listRewindCheckpoints(restored.sessionId)
+        .map((checkpoint) => checkpoint.messageId),
+    ).toEqual([7]);
     await expect.poll(() => finished.length).toBe(2);
     expect(submitted.at(-1)).toMatchObject({
       clientTurnId: "approval-action",

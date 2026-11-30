@@ -5,7 +5,6 @@ import { DesktopAssistantMessageStateMachine } from "../../../../packages/sessio
 import { DesktopConversationSnapshotView } from "../../../../packages/sessions/dist/host/conversation-snapshot.js";
 import { DesktopMessageTimeline } from "../../../../packages/sessions/dist/host/message-timeline.js";
 import { buildVisibleMessageSnapshots } from "../../../../packages/sessions/dist/host/message-snapshots.js";
-import { createDesktopRewindMetadata } from "../../../../packages/sessions/dist/host/rewind.js";
 import {
   DesktopRuntimeEventOrchestrator,
   splitRuntimeEventsForIncrementalFinishTaskPreview,
@@ -67,7 +66,6 @@ function createHarness() {
     setLastRuntimeError: () => {},
     refreshArchiveFromRuntime: () => {},
     dispatchExtensionEvent: () => {},
-    bindFileChangesToToolMessage: () => {},
   });
 
   return {
@@ -196,7 +194,7 @@ function rowToken(message) {
 function visibleRowTokens(messages) {
   return buildVisibleMessageSnapshots({
     messages,
-    rewind: createDesktopRewindMetadata(),
+    rewindableMessageIds: new Set(),
   }).map(rowToken);
 }
 
@@ -214,7 +212,7 @@ test("background completion shows Thinking before the first reasoning token", ()
     owner: { id: "fixture", pid: 1 },
     status: "completed",
     background: true,
-    outputPath: "/session/background-tasks/shell-task_0123456789ab.log",
+    outputPath: "/data/sessions/fixture/tasks/shell-task_0123456789ab.log",
     startedAtUnixMs: 1,
     updatedAtUnixMs: 2,
     endedAtUnixMs: 2,
@@ -242,7 +240,7 @@ test("background completion shows Thinking before the first reasoning token", ()
     buildVisibleMessageSnapshots({
       messages: timelineMessages,
       livePendingAux: pendingAux,
-      rewind: createDesktopRewindMetadata(),
+      rewindableMessageIds: new Set(),
     }).map(rowToken),
     [
       "user",
@@ -990,7 +988,7 @@ test("remove-pending after terminal web_search seeds after-tools Thinking placeh
     buildVisibleMessageSnapshots({
       messages: timelineMessages,
       livePendingAux: { kind: "thinking", statusText: "| Thinking…" },
-      rewind: createDesktopRewindMetadata(),
+      rewindableMessageIds: new Set(),
     }).map(rowToken),
     [
       "user",
@@ -1358,7 +1356,6 @@ function createContextUsageHarness(options = {}) {
     setLastRuntimeError: () => {},
     refreshArchiveFromRuntime: () => {},
     dispatchExtensionEvent: () => {},
-    bindFileChangesToToolMessage: () => {},
     resolveActiveModel: options.resolveActiveModel,
     resolveCatalogHints: options.resolveCatalogHints ?? (() => []),
     supportsCatalogRefresh: options.supportsCatalogRefresh,

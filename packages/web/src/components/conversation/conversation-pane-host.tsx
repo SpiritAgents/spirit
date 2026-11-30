@@ -3,10 +3,6 @@ import { useCallback, useEffect } from "react";
 import { ConversationView } from "@/components/conversation/conversation-view";
 import { ComposerChipNavigateProvider } from "@/contexts/composer-chip-navigate-context";
 import { useConversationSplit } from "@/contexts/conversation-split-context";
-import {
-  isSideChatPaneProvisionalSessionPath,
-  normalizeSessionPathKey,
-} from "@/lib/session-path-kind";
 import { canBeginSideChat } from "@/lib/fork-eligibility";
 import { findLastForkableAssistantMessageId } from "@/lib/fork-session-utils";
 import { useConversationPaneController } from "@/hooks/useConversationPaneController";
@@ -79,10 +75,6 @@ export type ConversationPaneHostProps = {
   t: TFunction;
   language: string;
 };
-
-function isSideChatPaneSessionPath(sessionPath: string): boolean {
-  return isSideChatPaneProvisionalSessionPath(sessionPath);
-}
 
 export function ConversationPaneHost({
   sessionPath,
@@ -191,11 +183,9 @@ export function ConversationPaneHost({
     [controllerInput.runtime, controllerInput.workspaceTools],
   );
 
-  const paneSessionPathKey = normalizeSessionPathKey(sessionPath);
+  const paneSessionPathKey = sessionPath;
   const sessionPinned = controllerInput.runtime.sessions.some(
-    (session) =>
-      normalizeSessionPathKey(session.path) === paneSessionPathKey &&
-      typeof session.pinnedAtUnixMs === "number",
+    (session) => session.path === paneSessionPathKey && typeof session.pinnedAtUnixMs === "number",
   );
 
   const showSideChat =
@@ -208,7 +198,7 @@ export function ConversationPaneHost({
       sideChatBusy: controllerInput.runtime.busyAction === "side-chat",
       hasForkableAssistantMessage: true,
     });
-  const isSideChatPane = isSideChatPaneSessionPath(sessionPath);
+  const isSideChatPane = pane.paneSnapshot?.activeSession?.sideChat === true;
 
   return (
     <ComposerChipNavigateProvider

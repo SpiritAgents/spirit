@@ -61,16 +61,12 @@ export function collectSplitLayoutLeaves(node: SplitLayoutNode): SplitLayoutLeaf
   return [...collectSplitLayoutLeaves(node.first), ...collectSplitLayoutLeaves(node.second)];
 }
 
-function normalizeSessionPathKey(sessionPath: string): string {
-  return sessionPath.replace(/\\/g, "/").toLowerCase();
-}
-
 /** Leaves whose sessionPath duplicates an earlier leaf in the same layout tree. */
 export function findDuplicateSessionPathLeaves(node: SplitLayoutNode): SplitLayoutLeafNode[] {
   const seen = new Set<string>();
   const duplicates: SplitLayoutLeafNode[] = [];
   for (const leaf of collectSplitLayoutLeaves(node)) {
-    const key = normalizeSessionPathKey(leaf.sessionPath);
+    const key = leaf.sessionPath;
     if (seen.has(key)) {
       duplicates.push(leaf);
       continue;
@@ -94,9 +90,9 @@ export function findLeafBySessionPath(
   node: SplitLayoutNode,
   sessionPath: string,
 ): SplitLayoutLeafNode | undefined {
-  const target = normalizeSessionPathKey(sessionPath);
+  const target = sessionPath;
   for (const leaf of collectSplitLayoutLeaves(node)) {
-    if (normalizeSessionPathKey(leaf.sessionPath) === target) {
+    if (leaf.sessionPath === target) {
       return leaf;
     }
   }
@@ -131,24 +127,6 @@ export function updateLeafSessionPath(
     ...node,
     first: updateLeafSessionPath(node.first, paneId, sessionPath),
     second: updateLeafSessionPath(node.second, paneId, sessionPath),
-  };
-}
-
-export function replaceSessionPathInLayout(
-  node: SplitLayoutNode,
-  fromPath: string,
-  toPath: string,
-): SplitLayoutNode {
-  const fromKey = normalizeSessionPathKey(fromPath);
-  if (node.kind === "leaf") {
-    return normalizeSessionPathKey(node.sessionPath) === fromKey
-      ? { ...node, sessionPath: toPath }
-      : node;
-  }
-  return {
-    ...node,
-    first: replaceSessionPathInLayout(node.first, fromPath, toPath),
-    second: replaceSessionPathInLayout(node.second, fromPath, toPath),
   };
 }
 

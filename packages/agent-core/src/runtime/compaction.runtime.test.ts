@@ -285,7 +285,7 @@ test("compactHistoryImmediate syncs pre-truncation history and compacts post-tru
 
 test("compactHistoryImmediate persists tool output archive path in truncated excerpt", async () => {
   const longToolOutput = "y".repeat(40_000);
-  const archivePath = "/Spirit/tool-output-archives/smoke-sess/call-1.txt";
+  const archivePath = "/Spirit/sessions/smoke-sess/tool-outputs/call-1.txt";
   const history: LlmMessage[] = [
     { role: "user", content: createLlmMessageContentFromText("investigate") },
     {
@@ -359,7 +359,7 @@ test("compactHistoryImmediate persists tool output archive path in truncated exc
   assert.equal(persistedContent, longToolOutput);
   assert.match(
     compactionToolText,
-    /Full output archived at: \/Spirit\/tool-output-archives\/smoke-sess\/call-1\.txt/u,
+    /Full output archived at: \/Spirit\/sessions\/smoke-sess\/tool-outputs\/call-1\.txt/u,
   );
   assert.match(
     compactionToolText,

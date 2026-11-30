@@ -47,17 +47,6 @@ test("resolveSessionNavPending stays pending until the target session arrives", 
   );
 });
 
-test("resolveSessionNavPending normalizes case and separators when comparing paths", () => {
-  const navTarget = { path: "C:\\Sessions\\Chat-B.json" };
-  assert.equal(
-    resolveSessionNavPending({
-      navTarget,
-      snapshot: snapshotOf({ activePath: "c:/sessions/chat-b.json" }),
-    }),
-    false,
-  );
-});
-
 test("resolvePaneContentStatus shows a placeholder while the pane slice is missing", () => {
   // Split-layout sync in flight: the layout still points at a session the host
   // has not loaded yet. This must not depend on the pane count — the single-pane

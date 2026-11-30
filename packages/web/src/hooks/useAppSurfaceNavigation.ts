@@ -18,7 +18,6 @@ import {
   resolveSessionNavPending,
   type SessionNavTarget,
 } from "@/lib/conversation-navigation-pending";
-import { normalizeSessionPathKey } from "@/lib/session-path-kind";
 import type { FocusedPaneComposerControls } from "@/lib/focused-pane-composer-controls";
 import { sameWorkspacePath } from "@/lib/workspace-display-label";
 import type { DesktopSnapshot } from "@/types";
@@ -178,7 +177,7 @@ export function useAppSurfaceNavigation({
       // start), which used to eat the intent before openSession resolved and
       // leave the page stuck.
       const activePath = snapshot?.activeSession?.filePath;
-      if (activePath && normalizeSessionPathKey(activePath) === normalizeSessionPathKey(path)) {
+      if (activePath && activePath === path) {
         setLastNonSettingsSurface("conversation");
         setActiveSurface("conversation");
         return;

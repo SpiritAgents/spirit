@@ -8,7 +8,7 @@ function processGroupIds(renderItems: readonly ConversationRenderItem[]): string
 }
 
 export function isLiveComposeViewKey(viewKey: string): boolean {
-  return viewKey.startsWith("__no-session__") || viewKey.startsWith("todo-scope:");
+  return viewKey.startsWith("__no-session__");
 }
 
 export function resolveProcessSealLiveTurnActive(options: {

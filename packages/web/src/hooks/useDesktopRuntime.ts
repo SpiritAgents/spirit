@@ -22,7 +22,6 @@ import {
 } from "@spiritagent/ui/composer";
 import { isCompactSlashComposerRequest, isExportSessionSlashInput } from "@spiritagent/ui/composer";
 import type { DesktopAgentMode } from "@spiritagent/ui/composer";
-import { followQuoteSessionPathsInSegments } from "@/lib/composer-chip-navigate-meta";
 import {
   normalizeComposerPlain,
   segmentsToPlainText,
@@ -40,15 +39,7 @@ import {
 } from "@/lib/doodle";
 import { resolveWorkspaceGroupingRoot } from "@/lib/workspace-grouping";
 import { patchActiveSessionSnapshotInList } from "@/lib/session-list-active-snapshot";
-import {
-  normalizePaneSessionPathKey,
-  resolvePaneDesktopSnapshot,
-} from "@/lib/pane-desktop-snapshot";
-import {
-  applySessionPathAliasesToSnapshot,
-  followSessionPathAlias,
-} from "@/lib/session-path-alias";
-import { isProvisionalSessionPromotion } from "@/lib/session-path-kind";
+import { resolvePaneDesktopSnapshot } from "@/lib/pane-desktop-snapshot";
 import { getWebClientViewingSessionPath, setWebClientViewingSessionPath } from "@/adapters/web";
 import { useDesktopNotifyRefresh } from "@/hooks/useDesktopNotifyRefresh";
 import type {
@@ -745,7 +736,7 @@ export function useDesktopRuntime() {
       }
       appliedComposerSessionKeyRef.current = effectiveNext.composerSessionKey;
       appliedConversationRevisionRef.current = effectiveNext.conversation.revision ?? revision;
-      setSnapshot(applySessionPathAliasesToSnapshot(effectiveNext));
+      setSnapshot(effectiveNext);
       setSessions((current) => {
         const patched = patchActiveSessionSnapshotInList(current, effectiveNext);
         return patched ?? current;
@@ -812,14 +803,6 @@ export function useDesktopRuntime() {
     },
     [api?.kind, webViewingSessionPath],
   );
-
-  const reapplySessionPathAliases = useCallback(() => {
-    const follow = followSessionPathAlias;
-    setSnapshot((current) =>
-      current ? applySessionPathAliasesToSnapshot(current, follow) : current,
-    );
-    setComposerSegments((current) => followQuoteSessionPathsInSegments(current, follow));
-  }, []);
 
   const acknowledgeSessionAttention = useCallback((path: string) => {
     setUnseenCompletedSessionPaths((current) => {
@@ -1110,7 +1093,7 @@ export function useDesktopRuntime() {
         return false;
       }
 
-      setPaneWorkspaceBusySessionPath(normalizePaneSessionPathKey(sessionPath));
+      setPaneWorkspaceBusySessionPath(sessionPath);
       try {
         const next = await api.switchPaneWorkspace({
           sessionPath,
@@ -1195,7 +1178,7 @@ export function useDesktopRuntime() {
         return false;
       }
 
-      setPaneWorkspaceBusySessionPath(normalizePaneSessionPathKey(sessionPath));
+      setPaneWorkspaceBusySessionPath(sessionPath);
       try {
         const next = await api.switchPaneWorkspace({
           sessionPath,
@@ -1573,10 +1556,7 @@ export function useDesktopRuntime() {
           Boolean(nextPath) &&
           prevPath !== nextPath &&
           busyActionRef.current !== "session" &&
-          busyActionRef.current !== "session-mutation" &&
-          prevPath &&
-          nextPath &&
-          !isProvisionalSessionPromotion(prevPath, nextPath);
+          busyActionRef.current !== "session-mutation";
         if (blockForegroundSwap && previous) {
           applySnapshot({
             ...next,
@@ -2868,7 +2848,7 @@ export function useDesktopRuntime() {
         return false;
       }
 
-      const paneSendKey = targetSessionPath ? normalizePaneSessionPathKey(targetSessionPath) : null;
+      const paneSendKey = targetSessionPath ? targetSessionPath : null;
       if (paneSendKey) {
         setPaneSendBusySessionPath(paneSendKey);
       } else {
@@ -4278,7 +4258,6 @@ export function useDesktopRuntime() {
     pairWebHost,
     resetSession,
     rewindAndSubmitMessage,
-    reapplySessionPathAliases,
     forkSession,
     reorderQueuedUserTurn,
     sendQueuedUserTurnNow,

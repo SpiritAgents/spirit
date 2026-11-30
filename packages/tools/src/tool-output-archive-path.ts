@@ -1,18 +1,12 @@
 /**
- * Tool output archive path constants and pure path checks (no Node built-in dependencies; safe to import from the Desktop renderer).
+ * Pure path check for tool output archives (no Node built-in dependencies; safe to import from the Desktop renderer).
  */
-
-export const TOOL_OUTPUT_ARCHIVES_DIR_NAME = "tool-output-archives";
 
 function normalizePath(filePath: string): string {
   return filePath.trim().replace(/\\/g, "/");
 }
 
+/** Archives live at `<data dir>/sessions/<session ID>/tool-outputs/<tool call ID>.txt`. */
 export function isToolOutputArchivePath(filePath: string): boolean {
-  const normalized = normalizePath(filePath);
-  if (!normalized) {
-    return false;
-  }
-  const segment = TOOL_OUTPUT_ARCHIVES_DIR_NAME.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(?:^|/)${segment}(?:/|$)`, "u").test(normalized);
+  return /(?:^|\/)sessions\/[^/]+\/tool-outputs\/[^/]+$/u.test(normalizePath(filePath));
 }

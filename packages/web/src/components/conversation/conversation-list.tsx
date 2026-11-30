@@ -42,7 +42,6 @@ import type {
   PendingAssistantAux,
 } from "@/types";
 import type { MoveBackgroundShortcutTarget } from "@/lib/move-background-shortcut";
-import { normalizePaneSessionPathKey } from "@/lib/pane-desktop-snapshot";
 import type { PointerEvent, ReactNode, RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -631,8 +630,7 @@ export function ConversationList({
                     return (
                       target?.eligible === true &&
                       target.toolCallId === message.tool?.toolCallId &&
-                      normalizePaneSessionPathKey(target.sessionPath ?? "") ===
-                        normalizePaneSessionPathKey(composerSessionKey)
+                      (target.sessionPath ?? "") === composerSessionKey
                     );
                   })()}
                 />
@@ -769,8 +767,7 @@ export function ConversationList({
           return (
             target?.eligible === true &&
             target.toolCallId === message.tool?.toolCallId &&
-            normalizePaneSessionPathKey(target.sessionPath ?? "") ===
-              normalizePaneSessionPathKey(composerSessionKey)
+            (target.sessionPath ?? "") === composerSessionKey
           );
         })()}
         queuedCanMoveUp={queuedCanMoveUp}

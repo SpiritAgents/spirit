@@ -150,6 +150,7 @@ test("TypeScript runtime session persistence retains the session contract", asyn
     const store = new RuntimeSessionStore(root, sessionId);
     const state: RuntimeSessionState = {
       sessionId,
+      kind: "default",
       workspaceRoot: path.join(root, "workspace"),
       agentMode: "agent",
       title: "Session fixture",

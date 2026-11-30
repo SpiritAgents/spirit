@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -65,7 +66,7 @@ for (const fixture of fixtures) {
       result = await createServerRuntime({
         workspaceRoot,
         spiritDataDir,
-        sessionKey: "sess_host_prompt_provider_id",
+        sessionId: randomUUID(),
         hostKind: "desktop",
         approvalLevel: "default",
         onEvent: () => {},

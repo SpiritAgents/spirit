@@ -44,7 +44,6 @@ import {
   SESSION_EXPORT_STATE,
   SESSION_GET_DESKTOP_TIMELINE,
   SESSION_LIST,
-  SESSION_MIGRATE_CONVERSATION_KEY,
   SESSION_MCP,
   SESSION_MCP_APP_READ_RESOURCE,
   SESSION_MCP_APP_CALL_TOOL,
@@ -65,7 +64,6 @@ import {
   SESSION_SET_APPROVAL_LEVEL,
   SESSION_SET_ATTRIBUTION,
   SESSION_SET_WEB_TOOL_EXPOSURE,
-  SESSION_SET_TODO_SESSION_KEY,
   SESSION_SET_LOOP_ENABLED,
   SESSION_SET_MODE,
   SESSION_SNAPSHOT,
@@ -91,6 +89,9 @@ import {
   type ServerHealthResult,
   type ServerInitializeResult,
 } from "./protocol/index.js";
+import type { StoredSessionOrigin } from "@spiritagent/api/stored-sessions";
+
+import type { ServerSessionKind } from "./runtime-factory.js";
 import { SessionManager, type TurnRewindTarget } from "./session-manager.js";
 import { HostService, HOST_METHODS } from "./host-service.js";
 import {
@@ -103,7 +104,6 @@ const SESSION_METHODS = new Set([
   SESSION_ATTACH,
   SESSION_DETACH,
   SESSION_LIST,
-  SESSION_MIGRATE_CONVERSATION_KEY,
   SESSION_CLOSE,
   SESSION_SUBMIT_USER_TURN,
   SESSION_START_IMPLEMENTING,
@@ -148,7 +148,6 @@ const SESSION_METHODS = new Set([
   SESSION_RUN_SESSION_END,
   SESSION_SET_ATTRIBUTION,
   SESSION_SET_WEB_TOOL_EXPOSURE,
-  SESSION_SET_TODO_SESSION_KEY,
 ]);
 
 import {
@@ -420,6 +419,43 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     };
   };
 
+  const readSessionKind = (params: Record<string, unknown>): ServerSessionKind | undefined => {
+    const kind = params["kind"] ?? params["sessionKind"];
+    return kind === "default" ||
+      kind === "side-chat" ||
+      kind === "automation" ||
+      kind === "subagent" ||
+      kind === "dream-collector"
+      ? kind
+      : undefined;
+  };
+
+  const readSessionOrigin = (params: Record<string, unknown>): StoredSessionOrigin | undefined => {
+    const origin: StoredSessionOrigin = {};
+    const text = (value: unknown): string | undefined =>
+      typeof value === "string" && value.trim() ? value.trim() : undefined;
+    const raw = params["origin"];
+    if (typeof raw === "object" && raw !== null) {
+      const fields = raw as Record<string, unknown>;
+      const automationId = text(fields["automationId"]);
+      const automationRunId = text(fields["automationRunId"]);
+      const sourceSessionId = text(fields["sourceSessionId"]);
+      if (automationId) origin.automationId = automationId;
+      if (automationRunId) origin.automationRunId = automationRunId;
+      if (sourceSessionId) origin.sourceSessionId = sourceSessionId;
+    }
+    const subagent = params["subagentOrigin"];
+    if (typeof subagent === "object" && subagent !== null) {
+      const fields = subagent as Record<string, unknown>;
+      const parentSessionId = text(fields["parentSessionId"]);
+      const parentToolCallId = text(fields["parentToolCallId"]);
+      if (parentSessionId && parentToolCallId) {
+        origin.subagentOrigin = { parentSessionId, parentToolCallId };
+      }
+    }
+    return Object.keys(origin).length > 0 ? origin : undefined;
+  };
+
   /** Session RPC surface; `conn` provides the client kind from initialize. */
   const handleSessionRpc = async (
     conn: WebSocketConnection,
@@ -439,30 +475,14 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
           throw new Error("missing workspaceRoot");
         }
         const approvalLevel = params["approvalLevel"];
-        const todoSessionKey = params["todoSessionKey"];
         const modelRef = params["modelRef"];
         const agentMode = params["agentMode"];
-        const conversationKey = params["conversationKey"];
         const title = params["title"];
-        const sessionKind = params["sessionKind"];
+        const sessionKind = readSessionKind(params);
+        const origin = readSessionOrigin(params);
         const workLocation = params["workLocation"];
         const worktreePath = params["worktreePath"];
         const worktreeBranch = params["worktreeBranch"];
-        const subagentOrigin = params["subagentOrigin"];
-        const normalizedSubagentOrigin =
-          subagentOrigin &&
-          typeof subagentOrigin === "object" &&
-          typeof (subagentOrigin as Record<string, unknown>)["parentSessionId"] === "string" &&
-          typeof (subagentOrigin as Record<string, unknown>)["parentToolCallId"] === "string"
-            ? {
-                parentSessionId: String(
-                  (subagentOrigin as Record<string, unknown>)["parentSessionId"],
-                ).trim(),
-                parentToolCallId: String(
-                  (subagentOrigin as Record<string, unknown>)["parentToolCallId"],
-                ).trim(),
-              }
-            : undefined;
         const dreamScopeRaw = params["dreamScope"];
         const dreamSourceSessionRaw = params["dreamSourceSession"];
         const hostUiPromptSection = normalizeHostUiPromptSection(params["hostUiPromptSection"]);
@@ -525,16 +545,10 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
             ? { sessionId: requestedSessionId.trim() }
             : {}),
           ...(typeof title === "string" && title.trim() ? { title: title.trim() } : {}),
-          ...(typeof conversationKey === "string" && conversationKey.trim()
-            ? { conversationKey: conversationKey.trim() }
-            : {}),
           ...(approvalLevel === "auto-approval" ||
           approvalLevel === "bypass-approval" ||
           approvalLevel === "default"
             ? { approvalLevel }
-            : {}),
-          ...(typeof todoSessionKey === "string" && todoSessionKey.trim()
-            ? { todoSessionKey: todoSessionKey.trim() }
             : {}),
           ...(modelRef &&
           typeof modelRef === "object" &&
@@ -545,18 +559,14 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
           ...(agentMode === "plan" || agentMode === "ask" || agentMode === "debug"
             ? { agentMode }
             : {}),
-          ...(sessionKind === "dream-collector" || sessionKind === "subagent"
-            ? { sessionKind }
-            : {}),
+          ...(sessionKind ? { sessionKind } : {}),
+          ...(origin ? { origin } : {}),
           ...(workLocation === "local" || workLocation === "worktree" ? { workLocation } : {}),
           ...(typeof worktreePath === "string" && worktreePath.trim()
             ? { worktreePath: worktreePath.trim() }
             : {}),
           ...(typeof worktreeBranch === "string" && worktreeBranch.trim()
             ? { worktreeBranch: worktreeBranch.trim() }
-            : {}),
-          ...(normalizedSubagentOrigin?.parentSessionId && normalizedSubagentOrigin.parentToolCallId
-            ? { subagentOrigin: normalizedSubagentOrigin }
             : {}),
           ...(dreamScope ? { dreamScope } : {}),
           ...(dreamSourceSession ? { dreamSourceSession } : {}),
@@ -567,15 +577,8 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
         return info;
       }
       case SESSION_ATTACH: {
-        const sessionId =
-          typeof params["sessionId"] === "string" ? params["sessionId"].trim() : undefined;
-        const conversationKey =
-          typeof params["conversationKey"] === "string"
-            ? params["conversationKey"].trim()
-            : undefined;
         const result = sessionManager.attachSession(clientId, {
-          ...(sessionId ? { sessionId } : {}),
-          ...(conversationKey ? { conversationKey } : {}),
+          sessionId: readSessionId(params),
         });
         trackAttachment(conn, result.session.sessionId);
         return result;
@@ -594,19 +597,13 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
       }
       case SESSION_LIST:
         return { sessions: sessionManager.listSessions() };
-      case SESSION_MIGRATE_CONVERSATION_KEY: {
-        const conversationKey = params["conversationKey"];
-        if (typeof conversationKey !== "string" || !conversationKey.trim()) {
-          throw new Error("missing conversationKey");
-        }
-        await sessionManager.migrateConversationKey(readSessionId(params), conversationKey.trim());
-        return { ok: true };
-      }
       case SESSION_START_IMPLEMENTING:
-        return sessionManager.startImplementing(
-          readSessionId(params),
-          typeof params["clientTurnId"] === "string" ? params["clientTurnId"].trim() : undefined,
-        );
+        return sessionManager.startImplementing(readSessionId(params), {
+          ...(typeof params["clientTurnId"] === "string" && params["clientTurnId"].trim()
+            ? { clientTurnId: params["clientTurnId"].trim() }
+            : {}),
+          ...readTurnRewindTarget(params["rewind"]),
+        });
       case SESSION_SUBMIT_USER_TURN: {
         const text = params["text"];
         if (typeof text !== "string") {
@@ -745,10 +742,11 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
         );
       case SESSION_PUSH_DESKTOP_TIMELINE:
         return sessionManager.pushDesktopTimeline(readSessionId(params), {
-          timeline: params["timeline"],
           turnCount: params["turnCount"],
           turns: params["turns"],
           presentationSequence: params["presentationSequence"],
+          subagentTimelines: params["subagentTimelines"],
+          retainSubagentTimelines: params["retainSubagentTimelines"],
         });
       case SESSION_GET_DESKTOP_TIMELINE:
         return sessionManager.getDesktopTimeline(readSessionId(params));
@@ -915,14 +913,6 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
           exposure.webFetchEnabled = webFetchEnabled;
         }
         sessionManager.setWebToolExposure(readSessionId(params), exposure);
-        return { ok: true };
-      }
-      case SESSION_SET_TODO_SESSION_KEY: {
-        const sessionKey = params["sessionKey"];
-        if (typeof sessionKey !== "string" || !sessionKey.trim()) {
-          throw new Error("missing sessionKey");
-        }
-        sessionManager.setTodoSessionKey(readSessionId(params), sessionKey.trim());
         return { ok: true };
       }
       default:

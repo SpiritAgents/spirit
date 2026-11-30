@@ -36,7 +36,7 @@ const task: BackgroundTaskRecord = {
   owner: { id: "fixture", pid: 1 },
   status: "completed",
   background: true,
-  outputPath: "/session/background-tasks/shell-task_0123456789ab.log",
+  outputPath: "/data/sessions/fixture/tasks/shell-task_0123456789ab.log",
   startedAtUnixMs: 100,
   updatedAtUnixMs: 300,
   endedAtUnixMs: 300,

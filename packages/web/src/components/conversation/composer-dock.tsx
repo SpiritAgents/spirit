@@ -47,7 +47,6 @@ import {
 import type { ActiveWorkspaceFileReferenceQuery, RichSegment } from "@spiritagent/ui/composer";
 import type { ActiveSkillSlashQuery, SkillSlashSuggestion } from "@spiritagent/ui/composer";
 import { sameWorkspacePath } from "@/lib/workspace-display-label";
-import { normalizePaneSessionPathKey } from "@/lib/pane-desktop-snapshot";
 import { shouldShowComposerChangesCard } from "@/lib/composer-changes-card-visibility";
 import type { ComposerLocalFileAttachmentView } from "@spiritagent/ui/composer";
 import { cn } from "@/lib/utils";
@@ -391,7 +390,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
   const showChangesCardEffective = showChangesCard && !showBlockingCard && !showTodoCard;
   const workspaceControlsDisabled =
     useIsolatedPaneWorkspace && paneSessionPath
-      ? runtime.paneWorkspaceBusySessionPath === normalizePaneSessionPathKey(paneSessionPath)
+      ? runtime.paneWorkspaceBusySessionPath === paneSessionPath
       : runtime.busyAction === "bootstrap" || runtime.busyAction === "session";
   const gitControlsDisabled = workspaceControlsDisabled || commitBusy;
   const approvalSessionPath =

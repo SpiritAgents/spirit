@@ -70,7 +70,6 @@ export class AutomationConversationProjection {
       setLastRuntimeError: () => {},
       refreshArchiveFromRuntime: () => {},
       dispatchExtensionEvent: () => {},
-      bindFileChangesToToolMessage: () => {},
     });
   }
 

@@ -1,5 +1,3 @@
-import path from "node:path";
-
 import type {
   BeginSplitPaneSessionRequest,
   CloseSplitPaneSessionRequest,
@@ -13,15 +11,9 @@ import {
   finishSessionActivationCommand,
   type SessionActivationContext,
 } from "./session-activation.js";
-import {
-  isProvisionalSessionPath,
-  isSideChatProvisionalSessionPath,
-  isSplitProvisionalSessionPath,
-  parseSideChatPaneIdFromSessionPath,
-  parseSplitPaneIdFromSessionPath,
-  splitPaneSessionPath,
-} from "./storage.js";
 import type { SessionBundle } from "./session-bundle.js";
+import { releaseSessionBundle } from "./session-release.js";
+import { isSessionNotFound } from "./daemon-sessions.js";
 import {
   ensureVisiblePaneActiveModels,
   freezePaneActiveModelIfNeeded,
@@ -30,7 +22,10 @@ import {
 export interface SessionSplitHostContext extends SessionActivationContext {
   visiblePaneSessionPaths(): readonly string[];
   setVisiblePaneSessionPaths(paths: readonly string[]): void;
-  resolveTodoSessionKeyForBundle(bundle: SessionBundle): string;
+}
+
+function sessionIds(values: readonly string[]): string[] {
+  return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
 }
 
 /** Closing an empty split pane may remove the foreground bundle; repoint before buildSnapshot. */
@@ -43,24 +38,17 @@ export async function ensureActiveFromVisiblePanePaths(
     return;
   }
 
-  for (const sessionPath of visiblePaths) {
-    let bundle = registry.findBySessionPath(sessionPath);
-    if (
-      !bundle &&
-      !isSplitProvisionalSessionPath(sessionPath) &&
-      !isSideChatProvisionalSessionPath(sessionPath)
-    ) {
+  for (const sessionId of visiblePaths) {
+    let bundle = registry.get(sessionId);
+    if (!bundle) {
       try {
-        const registered = await ensureStoredSessionBundleRegistered(ctx, sessionPath);
-        if (registered) {
-          bundle = registered;
-        }
+        bundle = (await ensureStoredSessionBundleRegistered(ctx, sessionId)) ?? undefined;
       } catch {
-        // Persisted layout may reference a deleted session file.
+        // Persisted layout may reference a deleted session.
       }
     }
     if (bundle) {
-      registry.activateExisting(bundle);
+      registry.activate(bundle);
       ctx.syncActiveRuntimePointer();
       return;
     }
@@ -82,41 +70,25 @@ export async function beginSplitPaneSessionCommand(
     }
 
     const state = ctx.requireState();
-    const sessionPath = path.resolve(splitPaneSessionPath(paneId));
     const registry = ctx.sessionRegistry();
+    const bundle = registry.beginPaneSession(state.workspaceRoot, paneId, "default");
+    bundle.activeModel = state.config.activeModel;
+    const sessionPath = bundle.id;
 
     if (request.deferSnapshot) {
-      registry.beginSplitPaneSession(state.workspaceRoot, paneId);
-      const splitBundle = registry.findBySessionPath(sessionPath);
-      if (splitBundle) {
-        splitBundle.activeModel = state.config.activeModel;
-      }
-      await ctx.finalizeTodoScopeForNewActiveBundle(
-        registry.findBySessionPath(sessionPath)!,
-        state.workspaceRoot,
-      );
+      await ctx.prepareNewSessionBundle(bundle);
       return { sessionPath };
     }
 
-    const visible = new Set(ctx.visiblePaneSessionPaths());
-    visible.add(sessionPath);
-    ctx.setVisiblePaneSessionPaths([...visible]);
-
+    const visible = sessionIds([...ctx.visiblePaneSessionPaths(), sessionPath]);
+    ctx.setVisiblePaneSessionPaths(visible);
     ensureVisiblePaneActiveModels(
-      [...visible]
-        .map((entry) => registry.findBySessionPath(entry))
+      visible
+        .map((entry) => registry.get(entry))
         .filter((entry): entry is SessionBundle => Boolean(entry)),
       state,
     );
-    registry.beginSplitPaneSession(state.workspaceRoot, paneId);
-    const splitBundle = registry.findBySessionPath(sessionPath);
-    if (splitBundle) {
-      splitBundle.activeModel = state.config.activeModel;
-    }
-    await ctx.finalizeTodoScopeForNewActiveBundle(
-      ctx.sessionRegistry().findBySessionPath(sessionPath)!,
-      state.workspaceRoot,
-    );
+    await ctx.prepareNewSessionBundle(bundle);
 
     return {
       sessionPath,
@@ -125,52 +97,29 @@ export async function beginSplitPaneSessionCommand(
   });
 }
 
-async function registerEmptyProvisionalPaneIfNeeded(
-  ctx: SessionSplitHostContext,
-  sessionPath: string,
-  workspaceRoot: string,
-): Promise<void> {
-  const registry = ctx.sessionRegistry();
-  if (registry.findBySessionPath(sessionPath)) {
-    return;
-  }
-
-  const splitPaneId = parseSplitPaneIdFromSessionPath(sessionPath);
-  if (splitPaneId) {
-    registry.beginSplitPaneSession(workspaceRoot, splitPaneId);
-    return;
-  }
-
-  const sideChatPaneId = parseSideChatPaneIdFromSessionPath(sessionPath);
-  if (sideChatPaneId) {
-    registry.beginSideChatPaneSession(workspaceRoot, sideChatPaneId);
-  }
-}
-
+/**
+ * Loads the sessions of the visible panes. A pane whose session the daemon does not hold was
+ * showing a draft that was never stored (or a session deleted since): it gets a fresh draft
+ * under the same ID, so the layout that refers to it stays valid.
+ */
 async function registerVisiblePaneSessions(
   ctx: SessionSplitHostContext,
-  normalized: readonly string[],
+  visible: readonly string[],
 ): Promise<void> {
-  const state = ctx.requireState();
-
-  ctx.setVisiblePaneSessionPaths(normalized);
-
-  for (const sessionPath of normalized) {
+  ctx.setVisiblePaneSessionPaths(visible);
+  for (const sessionId of visible) {
     try {
-      await ensureStoredSessionBundleRegistered(ctx, sessionPath);
-    } catch {
-      // Persisted layout may reference a deleted session file.
+      await ensureStoredSessionBundleRegistered(ctx, sessionId);
+    } catch (error) {
+      if (!isSessionNotFound(error)) {
+        continue;
+      }
+      // The pane is known only by its session here, so the session ID stands in for the pane ID.
+      const bundle = ctx
+        .sessionRegistry()
+        .beginPaneSession(ctx.requireState().workspaceRoot, sessionId, "default", sessionId);
+      await ctx.prepareNewSessionBundle(bundle);
     }
-  }
-
-  for (const sessionPath of normalized) {
-    if (
-      !isSplitProvisionalSessionPath(sessionPath) &&
-      !isSideChatProvisionalSessionPath(sessionPath)
-    ) {
-      continue;
-    }
-    await registerEmptyProvisionalPaneIfNeeded(ctx, sessionPath, state.workspaceRoot);
   }
 }
 
@@ -180,18 +129,9 @@ export async function setVisiblePaneSessionsCommand(
 ): Promise<DesktopSnapshot> {
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
-    const normalized = [...new Set(request.sessionPaths.map((entry) => path.resolve(entry)))];
-    const registry = ctx.sessionRegistry();
-    const activeBefore = registry.getActive();
-    const activeIdBefore = registry.activeSessionId();
-
-    await registerVisiblePaneSessions(ctx, normalized);
-
-    if (activeBefore && activeIdBefore && registry.activeSessionId() !== activeIdBefore) {
-      registry.activateExisting(activeBefore);
-    }
-
-    await ensureActiveFromVisiblePanePaths(ctx, normalized);
+    const visible = sessionIds(request.sessionPaths);
+    await registerVisiblePaneSessions(ctx, visible);
+    await ensureActiveFromVisiblePanePaths(ctx, visible);
     return ctx.buildSnapshot();
   });
 }
@@ -203,25 +143,24 @@ export async function syncSplitPaneSessionsCommand(
 ): Promise<DesktopSnapshot> {
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
-    const normalized = [...new Set(request.sessionPaths.map((entry) => path.resolve(entry)))];
+    const visible = sessionIds(request.sessionPaths);
     const registry = ctx.sessionRegistry();
 
-    await registerVisiblePaneSessions(ctx, normalized);
+    await registerVisiblePaneSessions(ctx, visible);
 
-    const focusSessionPath = request.focusSessionPath?.trim();
-    if (focusSessionPath) {
-      const resolved = path.resolve(focusSessionPath);
-      const bundle = registry.findBySessionPath(resolved);
+    const focusSessionId = request.focusSessionPath?.trim();
+    if (focusSessionId) {
+      const bundle = registry.get(focusSessionId);
       if (!bundle) {
         throw new Error("Session not found.");
       }
       ctx.clearSubagentViewerTarget();
       if (registry.getActive() !== bundle) {
-        registry.activateExisting(bundle);
+        registry.activate(bundle);
         await finishSessionActivationCommand(ctx, bundle);
       }
     } else {
-      await ensureActiveFromVisiblePanePaths(ctx, normalized);
+      await ensureActiveFromVisiblePanePaths(ctx, visible);
     }
 
     return ctx.buildSnapshot();
@@ -235,22 +174,22 @@ export async function focusPaneSessionCommand(
 ): Promise<DesktopSnapshot> {
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
-    const sessionPath = path.resolve(request.sessionPath.trim());
-    if (!sessionPath) {
-      throw new Error("Split pane session path is required.");
+    const sessionId = request.sessionPath.trim();
+    if (!sessionId) {
+      throw new Error("Split pane session is required.");
     }
     const registry = ctx.sessionRegistry();
     const previous = registry.getActive();
     if (previous && ctx.visiblePaneSessionPaths().length > 1) {
       freezePaneActiveModelIfNeeded(previous, ctx.requireState());
     }
-    const bundle = registry.findBySessionPath(sessionPath);
+    const bundle = registry.get(sessionId);
     if (!bundle) {
       throw new Error("Session not found.");
     }
     ctx.clearSubagentViewerTarget();
     if (registry.getActive() !== bundle) {
-      registry.activateExisting(bundle);
+      registry.activate(bundle);
       await finishSessionActivationCommand(ctx, bundle);
     }
     return ctx.buildSnapshot();
@@ -263,38 +202,17 @@ export async function closeSplitPaneSessionCommand(
 ): Promise<DesktopSnapshot> {
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
-    const sessionPath = path.resolve(request.sessionPath);
-    const bundle = ctx.sessionRegistry().findBySessionPath(sessionPath);
-    if (!bundle) {
-      const nextVisible = ctx
-        .visiblePaneSessionPaths()
-        .filter((entry) => path.resolve(entry) !== sessionPath);
-      ctx.setVisiblePaneSessionPaths(nextVisible);
-      await ensureActiveFromVisiblePanePaths(ctx, nextVisible);
-      return ctx.buildSnapshot();
+    const sessionId = request.sessionPath.trim();
+    const registry = ctx.sessionRegistry();
+    const bundle = registry.get(sessionId);
+    // A draft has nothing to keep. Any other session stays loaded and stored; a closed side
+    // chat can still be reopened from a quote that refers to it.
+    if (bundle?.draft) {
+      registry.remove(sessionId);
+      await releaseSessionBundle(bundle);
     }
 
-    const messageCount = bundle.messageTimeline.toMessages().length;
-    const isEmptySplitProvisional =
-      messageCount === 0 &&
-      bundle.activeSession &&
-      isSplitProvisionalSessionPath(bundle.activeSession.filePath);
-    const isEmptySideChatProvisional =
-      messageCount === 0 &&
-      bundle.activeSession &&
-      isSideChatProvisionalSessionPath(bundle.activeSession.filePath);
-
-    if (
-      isEmptySplitProvisional ||
-      isEmptySideChatProvisional ||
-      (messageCount === 0 && isProvisionalSessionPath(sessionPath))
-    ) {
-      ctx.sessionRegistry().removeBySessionPath(sessionPath);
-    }
-
-    const nextVisible = ctx
-      .visiblePaneSessionPaths()
-      .filter((entry) => path.resolve(entry) !== sessionPath);
+    const nextVisible = ctx.visiblePaneSessionPaths().filter((entry) => entry !== sessionId);
     ctx.setVisiblePaneSessionPaths(nextVisible);
     await ensureActiveFromVisiblePanePaths(ctx, nextVisible);
     return ctx.buildSnapshot();

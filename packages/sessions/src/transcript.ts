@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { appendFile, mkdir, readFile, rm, truncate } from "node:fs/promises";
+import { appendFile, mkdir, readFile, truncate } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -7,58 +7,31 @@ import {
   transcriptAppendStart,
   type SessionTranscriptMessage,
 } from "@spiritagent/agent-core";
-import { resolveTranscriptsDir } from "@spiritagent/config/data-paths";
+import {
+  sessionFilesDir,
+  sessionSubagentTranscriptsDir,
+  sessionTranscriptPath,
+} from "@spiritagent/config/data-paths";
 
 import { sanitizeSessionIdForFilename } from "@spiritagent/tools/spirit-filename-sanitize";
-import {
-  deleteSessionStorageReferences,
-  readSessionStorageKey,
-  sessionStorageDirectoryName,
-} from "./session-storage-identity.js";
+import { assertSessionId } from "./session-id.js";
 
-export const TRANSCRIPTS_DIR_NAME = "transcripts";
-export const SESSION_TRANSCRIPT_FILE_NAME = "transcript.jsonl";
-export const SUBAGENT_TRANSCRIPTS_DIR_NAME = "subagents";
-export { resolveTranscriptsDir } from "@spiritagent/config/data-paths";
-
-/** Internal IDs name the directory directly; unregistered lookup keys retain their bounded hash. */
-export function transcriptSessionDirName(sessionKey: string | undefined): string {
-  const trimmed = sessionKey?.trim();
-  if (!trimmed) {
-    return "unknown";
-  }
-  return sessionStorageDirectoryName(trimmed);
+/** Directory of a session's agent-readable files, transcript included. */
+export function resolveTranscriptSessionDir(spiritDataDir: string, sessionId: string): string {
+  return sessionFilesDir(spiritDataDir, assertSessionId(sessionId));
 }
 
-export function resolveTranscriptSessionDir(
-  spiritDataDir: string,
-  sessionKey: string | undefined,
-): string {
-  const trimmed = sessionKey?.trim();
-  const directory = trimmed
-    ? sessionStorageDirectoryName(readSessionStorageKey(spiritDataDir, trimmed) ?? trimmed)
-    : "unknown";
-  return path.join(resolveTranscriptsDir(spiritDataDir), directory);
-}
-
-export function resolveSessionTranscriptFilePath(
-  spiritDataDir: string,
-  sessionKey: string | undefined,
-): string {
-  return path.join(
-    resolveTranscriptSessionDir(spiritDataDir, sessionKey),
-    SESSION_TRANSCRIPT_FILE_NAME,
-  );
+export function resolveSessionTranscriptFilePath(spiritDataDir: string, sessionId: string): string {
+  return sessionTranscriptPath(spiritDataDir, assertSessionId(sessionId));
 }
 
 export function resolveSubagentTranscriptFilePath(
   spiritDataDir: string,
-  sessionKey: string | undefined,
+  sessionId: string,
   subagentSessionId: string,
 ): string {
   return path.join(
-    resolveTranscriptSessionDir(spiritDataDir, sessionKey),
-    SUBAGENT_TRANSCRIPTS_DIR_NAME,
+    sessionSubagentTranscriptsDir(spiritDataDir, assertSessionId(sessionId)),
     `${sanitizeSessionIdForFilename(subagentSessionId)}.jsonl`,
   );
 }
@@ -128,12 +101,12 @@ export interface SessionTranscriptWriter {
   /** Appends unseen main-session messages and returns the transcript **directory** path. */
   appendSession(input: {
     messages: readonly SessionTranscriptMessage[];
-    sessionKey?: string;
+    sessionId: string;
   }): Promise<string>;
   /** Appends unseen messages to `{session}/subagents/{subagentSessionId}.jsonl`. */
   appendSubagent(input: {
     messages: readonly SessionTranscriptMessage[];
-    sessionKey?: string;
+    sessionId: string;
     subagentSessionId: string;
   }): Promise<string>;
 }
@@ -153,38 +126,19 @@ export function createSessionTranscriptWriter(spiritDataDir: string): SessionTra
     return log;
   };
   return {
-    async appendSession({ messages, sessionKey }) {
-      const filePath = resolveSessionTranscriptFilePath(spiritDataDir, sessionKey);
+    async appendSession({ messages, sessionId }) {
+      const filePath = resolveSessionTranscriptFilePath(spiritDataDir, sessionId);
       await logFor(filePath).append(messages);
       return path.dirname(filePath);
     },
-    async appendSubagent({ messages, sessionKey, subagentSessionId }) {
+    async appendSubagent({ messages, sessionId, subagentSessionId }) {
       const filePath = resolveSubagentTranscriptFilePath(
         spiritDataDir,
-        sessionKey,
+        sessionId,
         subagentSessionId,
       );
       await logFor(filePath).append(messages);
       return filePath;
     },
   };
-}
-
-export async function ensureTranscriptSessionDir(
-  spiritDataDir: string,
-  sessionKey: string | undefined,
-): Promise<string> {
-  const sessionDir = resolveTranscriptSessionDir(spiritDataDir, sessionKey);
-  await mkdir(sessionDir, { recursive: true });
-  return sessionDir;
-}
-
-export async function deleteTranscriptSessionDir(
-  spiritDataDir: string,
-  sessionKey: string | undefined,
-): Promise<void> {
-  const sessionDir = resolveTranscriptSessionDir(spiritDataDir, sessionKey);
-  const storageKey = sessionKey ? readSessionStorageKey(spiritDataDir, sessionKey) : undefined;
-  await rm(sessionDir, { recursive: true, force: true });
-  if (storageKey) await deleteSessionStorageReferences(spiritDataDir, storageKey);
 }

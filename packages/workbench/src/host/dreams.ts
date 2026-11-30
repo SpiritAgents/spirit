@@ -15,36 +15,37 @@ import {
 } from "@spiritagent/automations/dreams";
 import { writeJsonAtomic } from "@spiritagent/config/atomic-file";
 
+import type { StoredSessionDocument } from "@spiritagent/api/stored-sessions";
 import type {
-  ConversationMessageSnapshot,
   DesktopDreamCollectorSnapshot,
   ModelRef,
   SessionListItem,
 } from "@spiritagent/api/types";
-import type { StoredDesktopSession } from "@spiritagent/sessions/host/contracts";
 import { resolveModelProfile } from "@spiritagent/sessions/host/model-config-access";
 import {
-  chatsDirPath,
-  listStoredSessions,
-  loadStoredSession,
   resolveApiKeyForConfigModel,
-  saveStoredSession,
   spiritDataDir,
   type DesktopConfigFile,
 } from "@spiritagent/sessions/host/storage";
+import {
+  deleteDaemonSession,
+  listDaemonSessions,
+  loadDaemonSession,
+} from "@spiritagent/sessions/host/daemon-sessions";
+import { createSessionId } from "@spiritagent/sessions/session-id";
 import {
   createDreamCollectorRuntime,
   disposeDreamCollectorRuntime,
   resumeDreamCollectorTurn,
   submitDreamCollectorTurn,
 } from "./dream-collector-runtime.js";
-import { DesktopMessageTimeline } from "@spiritagent/sessions/host/message-timeline";
-import { createDesktopRewindMetadata } from "@spiritagent/sessions/host/rewind";
-import { buildStoredDesktopSession } from "@spiritagent/sessions/host/sessions";
-import { timelinePersistedSnapshotToMessages } from "@spiritagent/sessions/host/chat-schema";
+import { storedSessionListItem } from "@spiritagent/sessions/host/sessions";
+import {
+  timelinePersistedSnapshotToMessages,
+  type PersistedDesktopTimelineTurnSnapshot,
+} from "@spiritagent/sessions/host/chat-schema";
 import { sameWorkspaceRoot } from "@spiritagent/sessions/host/service-utils";
 
-export const DREAM_DEBUG_SESSION_FILE_PREFIX = "dream-collector-";
 export const DREAM_COLLECTOR_TICK_INTERVAL_MS = 30_000;
 export const DREAM_COLLECTOR_MONITOR_INTERVAL_MS = 5_000;
 export const DREAM_COLLECTOR_BACKOFF_MS = 60_000;
@@ -159,15 +160,14 @@ export async function runDesktopDreamCollectorOnce(
   let pendingCount = 0;
   let toolCalls: DesktopDreamCollectorRunLog["toolCalls"] = [];
   let blockedToolName: string | undefined;
-  let promptForDebug = "";
-  let debugSessionPersisted = false;
   try {
     const cutoffUnixMs = Date.now() - HOST_DREAM_RETENTION_MS;
     const now = Date.now();
-    const storedSessions = (await listStoredSessions())
+    // Source sessions are addressed by session ID; `path` holds it.
+    const storedSessions = (await listDaemonSessions())
+      .map(storedSessionListItem)
       .filter((session) => sameWorkspaceRoot(session.workspaceRoot, input.workspaceRoot))
       .filter((session) => session.gitBranch === input.gitBranch)
-      .filter((session) => !isDreamCollectorDebugSessionPath(session.path))
       .filter((session) => session.modifiedAtUnixMs >= cutoffUnixMs)
       .sort((left, right) => left.modifiedAtUnixMs - right.modifiedAtUnixMs);
 
@@ -207,7 +207,7 @@ export async function runDesktopDreamCollectorOnce(
     if (!apiKey) {
       throw new Error(i18n.t("error.dreamCollectorApiKeyMissing"));
     }
-    const archive = await loadStoredSession(sourceSession.path);
+    const archive = await loadDaemonSession(sourceSession.path);
     const sessionProgress = sessionProgressMap.get(sourceSession.path);
     const sourceContext = buildDreamCollectorSourceContext(archive, sessionProgress);
     sourceContextMode = sourceContext.mode;
@@ -230,7 +230,10 @@ export async function runDesktopDreamCollectorOnce(
       );
       return;
     }
+    const collectorSessionId = createSessionId();
     const collectorHandle = await createDreamCollectorRuntime({
+      sessionId: collectorSessionId,
+      title: i18n.t("error.dreamSessionDisplayName", { name: sourceSession.displayName }),
       workspaceRoot: input.workspaceRoot,
       gitBranch: input.gitBranch,
       modelRef: input.collectorModel,
@@ -243,12 +246,10 @@ export async function runDesktopDreamCollectorOnce(
     });
     const runtime = collectorHandle.runtime;
     try {
-      promptForDebug = buildDreamCollectorPrompt({
-        sourceSession,
-        scope,
-        sourceContext,
-      });
-      let result = await submitDreamCollectorTurn(runtime, promptForDebug);
+      let result = await submitDreamCollectorTurn(
+        runtime,
+        buildDreamCollectorPrompt({ sourceSession, scope, sourceContext }),
+      );
       for (let guard = 0; guard < 4; guard += 1) {
         toolCalls = result.toolExecutions.map((execution) => ({
           toolName: execution.toolName,
@@ -290,20 +291,6 @@ export async function runDesktopDreamCollectorOnce(
             : i18n.t("error.dreamCollectorIncomplete", { kind: result.kind }),
         );
       }
-      if (input.config.dreams.debugMode) {
-        await persistDreamCollectorDebugSession({
-          runId,
-          workspaceRoot: input.workspaceRoot,
-          gitBranch: input.gitBranch,
-          collectorModel: input.collectorModel.name,
-          sourceSession,
-          prompt: promptForDebug,
-          assistantText: result.assistantText,
-          failed: false,
-        });
-        debugSessionPersisted = true;
-      }
-
       await dreamStore.upsertSessionProgress({
         path: sourceSession.path,
         ...(sourceSession.displayName ? { displayName: sourceSession.displayName } : {}),
@@ -339,25 +326,12 @@ export async function runDesktopDreamCollectorOnce(
       });
     } finally {
       await disposeDreamCollectorRuntime(collectorHandle);
+      // Debug mode keeps collector sessions so they can be inspected from the session list.
+      if (!input.config.dreams.debugMode) {
+        await deleteDaemonSession(collectorSessionId);
+      }
     }
   } catch (error) {
-    if (
-      input.config.dreams.debugMode &&
-      sourceSession &&
-      promptForDebug &&
-      !debugSessionPersisted
-    ) {
-      await persistDreamCollectorDebugSession({
-        runId,
-        workspaceRoot: input.workspaceRoot,
-        gitBranch: input.gitBranch,
-        collectorModel: input.collectorModel.name,
-        sourceSession,
-        prompt: promptForDebug,
-        assistantText: error instanceof Error ? error.message : String(error),
-        failed: true,
-      });
-    }
     await writeDreamCollectorRunLog({
       runId,
       startedAtUnixMs,
@@ -393,7 +367,7 @@ interface DreamCollectorSourceContext {
 }
 
 function buildDreamCollectorSourceContext(
-  archive: StoredDesktopSession,
+  archive: DreamCollectorSourceArchive,
   progress?: HostDreamSessionProgress,
 ): DreamCollectorSourceContext {
   const normalizedMessages = normalizeDreamCollectorMessages(archive);
@@ -451,8 +425,13 @@ function buildDreamCollectorSourceContext(
   };
 }
 
+type DreamCollectorSourceArchive = Pick<
+  StoredSessionDocument,
+  "llmHistory" | "desktopMessageTimeline"
+>;
+
 function normalizeDreamCollectorMessages(
-  archive: StoredDesktopSession,
+  archive: DreamCollectorSourceArchive,
 ): DreamCollectorNormalizedMessage[] {
   const source =
     archive.llmHistory.length > 0
@@ -463,7 +442,9 @@ function normalizeDreamCollectorMessages(
             content: llmMessageTextContent(normalized.content),
           };
         })
-      : timelinePersistedSnapshotToMessages(archive.desktopMessageTimeline).map((message) => ({
+      : timelinePersistedSnapshotToMessages(
+          archive.desktopMessageTimeline as PersistedDesktopTimelineTurnSnapshot[],
+        ).map((message) => ({
           role: message.role,
           content: message.content,
         }));
@@ -549,7 +530,7 @@ function buildDreamCollectorPrompt(input: {
     "",
     `[scope] workspace=${input.scope.workspaceRoot}`,
     `[scope] branch=${input.scope.gitBranch}`,
-    `[source_session] path=${input.sourceSession.path}`,
+    `[source_session] id=${input.sourceSession.path}`,
     `[source_session] title=${input.sourceSession.displayName}`,
     `[source_session] modifiedAtUnixMs=${input.sourceSession.modifiedAtUnixMs}`,
     `[source_session] mode=${input.sourceContext.mode}`,
@@ -583,67 +564,6 @@ async function writeDreamCollectorRunLog(log: DesktopDreamCollectorRunLog): Prom
   const logsDir = dreamLogsDirPath(spiritDataDir());
   const fileName = `${log.startedAtUnixMs}-${log.runId}.json`;
   await writeJsonAtomic(path.join(logsDir, fileName), log);
-}
-
-async function persistDreamCollectorDebugSession(input: {
-  runId: string;
-  workspaceRoot: string;
-  gitBranch: string;
-  collectorModel: string;
-  sourceSession: SessionListItem;
-  prompt: string;
-  assistantText: string;
-  failed: boolean;
-}): Promise<void> {
-  const now = Date.now();
-  const messages: ConversationMessageSnapshot[] = [
-    {
-      id: 1,
-      role: "user",
-      content: input.prompt,
-      pending: false,
-    },
-    {
-      id: 2,
-      role: "assistant",
-      content: input.failed
-        ? i18n.t("error.dreamGenerationFailed", { text: input.assistantText })
-        : input.assistantText,
-      pending: false,
-    },
-  ];
-  const sessionFile = path.join(
-    chatsDirPath(),
-    `${DREAM_DEBUG_SESSION_FILE_PREFIX}${now}-${input.runId}.json`,
-  );
-  let nextMessageId = 1;
-  const timeline = DesktopMessageTimeline.fromMessages(messages, {
-    allocateMessageId: () => nextMessageId++,
-  });
-  await saveStoredSession(
-    sessionFile,
-    buildStoredDesktopSession({
-      llmHistory: messages.map((message) => ({
-        role: message.role,
-        content: message.content,
-        imagePaths: [],
-      })),
-      savedAtUnixMs: now,
-      sessionDisplayName: i18n.t("error.dreamSessionDisplayName", {
-        name: input.sourceSession.displayName,
-      }),
-      workspaceRoot: input.workspaceRoot,
-      gitBranch: input.gitBranch,
-      desktopMessageTimeline: timeline.snapshot(),
-      rewind: createDesktopRewindMetadata(),
-      loopEnabled: false,
-      approvalLevel: "default",
-    }),
-  );
-}
-
-export function isDreamCollectorDebugSessionPath(filePath: string): boolean {
-  return path.basename(filePath).startsWith(DREAM_DEBUG_SESSION_FILE_PREFIX);
 }
 
 export function emptyDreamCollectorSnapshot(

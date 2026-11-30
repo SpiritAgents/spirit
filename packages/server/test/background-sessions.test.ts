@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -11,12 +12,7 @@ import {
   type JsonValue,
   type RuntimeEvent,
 } from "@spiritagent/agent-core";
-import {
-  createBackgroundTaskOwner,
-  ensureSessionStorageKey,
-  isSessionId,
-  readSessionStorageKey,
-} from "@spiritagent/sessions";
+import { createBackgroundTaskOwner, isSessionId } from "@spiritagent/sessions";
 import { SessionBackgroundTaskStore } from "@spiritagent/sessions/store/background-task-store";
 import { RuntimeSessionStore } from "@spiritagent/sessions/store/runtime-session-store";
 import { openSessionStore } from "@spiritagent/sessions/store/session-store";
@@ -143,7 +139,7 @@ it("rejects a second host opening an idle session with no task records", async (
   const input = {
     workspaceRoot,
     hostKind: "desktop" as const,
-    conversationKey: "ephemeral://idle-owner",
+    sessionId: randomUUID(),
   };
   const session = await first.createSession(input);
   expect(first.snapshot(session.sessionId).backgroundTasks).toEqual([]);
@@ -273,7 +269,7 @@ it("starts two streamed default-delay shells before either hands off", async () 
   const { sessionId } = await manager.createSession({
     workspaceRoot,
     hostKind: "cli",
-    conversationKey: "ephemeral://parallel-default",
+    title: "parallel-default",
     approvalLevel: "bypass-approval",
   });
   await manager.submitUserTurn(sessionId, { text: "Run independent checks." });
@@ -311,7 +307,7 @@ it("moves a foreground shell to the background and resumes its caller", async ()
   const { sessionId } = await manager.createSession({
     workspaceRoot,
     hostKind: "desktop",
-    conversationKey: "ephemeral://move-to-background",
+    title: "move-to-background",
     approvalLevel: "bypass-approval",
   });
   await manager.submitUserTurn(sessionId, { text: "Run the check." });
@@ -349,11 +345,10 @@ it("restores offline background replies after the acknowledged UI checkpoint wit
         })
       : response(index === 1 ? "The task is running." : "The offline task is complete."),
   );
-  const key = "ephemeral://presentation";
   const { sessionId } = await manager.createSession({
     workspaceRoot,
     hostKind: "desktop",
-    conversationKey: key,
+    title: "presentation",
     approvalLevel: "bypass-approval",
   });
   await manager.submitUserTurn(sessionId, { text: "Start the task." });
@@ -362,7 +357,8 @@ it("restores offline background replies after the acknowledged UI checkpoint wit
     presentation: { sequence: number; entries: unknown[] };
   };
   await manager.pushDesktopTimeline(sessionId, {
-    timeline: [],
+    turnCount: 0,
+    turns: [],
     presentationSequence: checkpoint.presentation.sequence,
   });
   await writeFile(gate, "");
@@ -372,7 +368,7 @@ it("restores offline background replies after the acknowledged UI checkpoint wit
   const reopened = await resumed.createSession({
     workspaceRoot,
     hostKind: "desktop",
-    conversationKey: key,
+    sessionId,
   });
   const archive = resumed.exportArchive(reopened.sessionId, [], []) as ChatArchive & {
     presentation: { sequence: number; entries: unknown[] };
@@ -386,12 +382,14 @@ it("restores offline background replies after the acknowledged UI checkpoint wit
   expect(requests).toHaveLength(3);
   await expect(
     resumed.pushDesktopTimeline(reopened.sessionId, {
-      timeline: [],
+      turnCount: 0,
+      turns: [],
       presentationSequence: checkpoint.presentation.sequence - 1,
     }),
   ).rejects.toThrow("older than the saved");
   await resumed.pushDesktopTimeline(reopened.sessionId, {
-    timeline: [],
+    turnCount: 0,
+    turns: [],
     presentationSequence: archive.presentation.sequence,
   });
   expect(
@@ -419,7 +417,7 @@ it("resolves streamed tool approvals while the foreground poll awaits their outc
     workspaceRoot,
     hostKind: "desktop",
     approvalLevel: "default",
-    conversationKey: "ephemeral://approval",
+    title: "approval",
   });
   manager.attachSession("client", { sessionId });
   await manager.submitUserTurn(sessionId, { text: "Run the check." });
@@ -452,7 +450,7 @@ it("keeps detached tasks and output paths across promotion and model changes, th
   const session = await manager.createSession({
     workspaceRoot,
     hostKind: "desktop",
-    conversationKey: "ephemeral://background",
+    title: "background",
     approvalLevel: "bypass-approval",
   });
   manager.attachSession("first", { sessionId: session.sessionId });
@@ -462,7 +460,6 @@ it("keeps detached tasks and output paths across promotion and model changes, th
   expect(task.background).toBe(true);
   expect(task.status).toBe("running");
   expect(await manager.detachSession("first", session.sessionId)).toEqual({ closed: false });
-  await manager.migrateConversationKey(session.sessionId, "ephemeral://promoted");
   await manager.replaceConfig(session.sessionId, { providerId: "fixture", name: "next-model" });
   expect(manager.snapshot(session.sessionId).backgroundTasks![0]!.outputPath).toBe(task.outputPath);
   await writeFile(gate, "");
@@ -473,7 +470,7 @@ it("keeps detached tasks and output paths across promotion and model changes, th
   expect(await readFile(task.outputPath, "utf8")).toContain("done");
   expect(events.filter((event) => event.kind === "background-task-notification")).toHaveLength(1);
   expect(
-    manager.attachSession("second", { conversationKey: "ephemeral://promoted" }).snapshot
+    manager.attachSession("second", { sessionId: session.sessionId }).snapshot
       .backgroundTaskNotifications,
   ).toHaveLength(1);
 });
@@ -502,7 +499,7 @@ it("foreground cancellation leaves detached work alive and stop_task delivers on
   const { sessionId } = await manager.createSession({
     workspaceRoot,
     hostKind: "cli",
-    conversationKey: "ephemeral://cancel",
+    title: "cancel",
     approvalLevel: "bypass-approval",
   });
   await manager.submitUserTurn(sessionId, { text: "Start the check." });
@@ -537,7 +534,8 @@ it("reset and explicit close stop work while reset preserves an intentionally em
   const params = {
     workspaceRoot,
     hostKind: "desktop" as const,
-    conversationKey: "ephemeral://reset",
+    sessionId: randomUUID(),
+    title: "reset",
     approvalLevel: "bypass-approval" as const,
   };
   const { sessionId } = await manager.createSession(params);
@@ -564,11 +562,11 @@ it("reset and explicit close stop work while reset preserves an intentionally em
 
 it("restores interrupted work and its UI timeline without invoking the model or duplicating notices", async () => {
   const { dataDir, workspaceRoot } = await fixture();
-  const conversationKey = "ephemeral://recovery";
-  const storageKey = await ensureSessionStorageKey(dataDir, conversationKey);
+  const storageKey = randomUUID();
   const owner = await createBackgroundTaskOwner(dataDir);
   new RuntimeSessionStore(dataDir, storageKey).save({
     sessionId: storageKey,
+    kind: "default",
     workspaceRoot,
     agentMode: "plan",
     initialized: true,
@@ -601,7 +599,7 @@ it("restores interrupted work and its UI timeline without invoking the model or 
   await owner.close();
   const requests = scriptedModel(() => response("unexpected"));
   const { manager } = managerFor(dataDir);
-  const params = { workspaceRoot, hostKind: "desktop" as const, conversationKey };
+  const params = { workspaceRoot, hostKind: "desktop" as const, sessionId: storageKey };
   const first = await manager.createSession(params);
   const snapshot = manager.snapshot(first.sessionId);
   expect(snapshot.backgroundTasks![0]).toMatchObject({
@@ -632,7 +630,8 @@ it("retains an imported UI baseline and offline replies before the first checkpo
   const input = {
     workspaceRoot,
     hostKind: "cli" as const,
-    conversationKey: "ephemeral://ui-baseline",
+    sessionId: randomUUID(),
+    title: "ui-baseline",
   };
   const { sessionId } = await manager.createSession(input);
   const timeline = [{ turnId: 1, createdOrder: 0, segments: [] }];
@@ -716,7 +715,7 @@ it("runs a worktree child with scoped instructions, branch, filesystem, and isol
   const { sessionId } = await manager.createSession({
     workspaceRoot,
     hostKind: "cli",
-    conversationKey: "ephemeral://worktree",
+    title: "worktree",
     approvalLevel: "default",
   });
   await manager.submitUserTurn(sessionId, { text: "Delegate the worktree inspection." });
@@ -788,7 +787,7 @@ it("keeps target background work on its original model and mode without waking t
   const { sessionId } = await manager.createSession({
     workspaceRoot,
     hostKind: "cli",
-    conversationKey: "ephemeral://child-lifecycle",
+    title: "child-lifecycle",
     approvalLevel: "bypass-approval",
   });
   await manager.submitUserTurn(sessionId, { text: "Delegate the fixture." });
@@ -1165,7 +1164,6 @@ it("keeps the target session title in native continuation archives", async () =>
     workspaceRoot,
     hostKind: "desktop",
     title: "Human-created session title",
-    conversationKey: "ephemeral://human-title",
   });
   setLlmFetchTransportOverrideForTests(async () => response("Continued reply"));
 
@@ -1178,7 +1176,6 @@ it("keeps the target session title in native continuation archives", async () =>
   const archive = await manager.subagentSessionArchive(parent.sessionId, target.sessionId);
   expect(archive?.summary.title).toBe("Human-created session title");
   expect(archive?.summary.title).not.toBe("New prompt");
-  expect(manager.getSession(target.sessionId)?.conversationKey).toBe("ephemeral://human-title");
 });
 
 it("rejects a second agent while a target turn is active and allows the next one", async () => {
@@ -1190,7 +1187,9 @@ it("rejects a second agent while a target turn is active and allows the next one
     workspaceRoot,
     hostKind: "desktop",
     sessionKind: "subagent",
-    subagentOrigin: { parentSessionId: firstParent.sessionId, parentToolCallId: "call-target" },
+    origin: {
+      subagentOrigin: { parentSessionId: firstParent.sessionId, parentToolCallId: "call-target" },
+    },
   });
   let releaseFirst!: () => void;
   let calls = 0;
@@ -1336,8 +1335,7 @@ it("persists and reuses a continued session worktree across restart", async () =
     context: delegatedContext().context,
   });
   expect(manager.getSession(targetId)?.worktreePath).toBe(created.worktreePath);
-  const storageKey = readSessionStorageKey(dataDir, targetId)!;
-  const saved = new RuntimeSessionStore(dataDir, storageKey).read();
+  const saved = new RuntimeSessionStore(dataDir, targetId).read();
   expect(saved).toMatchObject({
     workspaceRoot: created.worktreePath,
     workLocation: "worktree",
@@ -1376,9 +1374,11 @@ it("does not prompt or move a session when worktree creation fails", async () =>
     workspaceRoot,
     hostKind: "desktop",
     sessionKind: "subagent",
-    subagentOrigin: {
-      parentSessionId: parent.sessionId,
-      parentToolCallId: "call-worktree-target",
+    origin: {
+      subagentOrigin: {
+        parentSessionId: parent.sessionId,
+        parentToolCallId: "call-worktree-target",
+      },
     },
   });
   let requests = 0;
@@ -1446,9 +1446,11 @@ it("keeps CLI target background work on its original checkout across a worktree 
     workspaceRoot,
     hostKind: "cli",
     sessionKind: "subagent",
-    subagentOrigin: {
-      parentSessionId: parent.sessionId,
-      parentToolCallId: "call-cli-background-target",
+    origin: {
+      subagentOrigin: {
+        parentSessionId: parent.sessionId,
+        parentToolCallId: "call-cli-background-target",
+      },
     },
     approvalLevel: "bypass-approval",
   });
@@ -1479,7 +1481,6 @@ it("keeps CLI target background work on its original checkout across a worktree 
     .snapshot(target.sessionId)
     .backgroundTasks?.find((task) => task.kind === "shell");
   expect(running?.status).toBe("running");
-  const storageKey = readSessionStorageKey(dataDir, target.sessionId);
 
   await manager.delegateSubagentTurn(secondParent.sessionId, {
     sessionId: target.sessionId,
@@ -1491,7 +1492,6 @@ it("keeps CLI target background work on its original checkout across a worktree 
   const moved = manager.getSession(target.sessionId)!;
   expect(moved.workLocation).toBe("worktree");
   expect(moved.worktreePath).not.toBe(workspaceRoot);
-  expect(readSessionStorageKey(dataDir, target.sessionId)).toBe(storageKey);
   const preserved = manager
     .snapshot(target.sessionId)
     .backgroundTasks?.find((task) => task.kind === "shell");

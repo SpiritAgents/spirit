@@ -41,8 +41,8 @@ export async function ensureVisiblePaneScopedGitSnapshots(
   const clearedSessionPaths: string[] = [];
 
   for (const sessionPath of ctx.visiblePaneSessionPaths()) {
-    const resolved = path.resolve(sessionPath);
-    const bundle = registry.findBySessionPath(resolved);
+    const resolved = sessionPath;
+    const bundle = registry.get(resolved);
     if (!bundle) {
       continue;
     }
@@ -96,8 +96,8 @@ export async function prefetchScopedGitBeforeGlobalWorkspaceChange(
   const prefetched: string[] = [];
 
   for (const sessionPath of ctx.visiblePaneSessionPaths()) {
-    const resolved = path.resolve(sessionPath);
-    const bundle = registry.findBySessionPath(resolved);
+    const resolved = sessionPath;
+    const bundle = registry.get(resolved);
     if (!bundle || bundle === activeBundle) {
       continue;
     }
@@ -132,13 +132,13 @@ export async function switchPaneWorkspaceCommand(
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
 
-    const sessionPath = path.resolve(request.sessionPath.trim());
+    const sessionPath = request.sessionPath.trim();
     if (!sessionPath) {
       throw new Error("Split pane session path is required.");
     }
 
     const registry = ctx.sessionRegistry();
-    const bundle = registry.findBySessionPath(sessionPath);
+    const bundle = registry.get(sessionPath);
     if (!bundle) {
       throw new Error("Session not found.");
     }
@@ -289,7 +289,7 @@ export async function setPanePendingGitBranchCommand(
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
 
-    const sessionPath = path.resolve(request.sessionPath.trim());
+    const sessionPath = request.sessionPath.trim();
     if (!sessionPath) {
       throw new Error("Split pane session path is required.");
     }
@@ -300,7 +300,7 @@ export async function setPanePendingGitBranchCommand(
     }
 
     const registry = ctx.sessionRegistry();
-    const bundle = registry.findBySessionPath(sessionPath);
+    const bundle = registry.get(sessionPath);
     if (!bundle) {
       throw new Error("Session not found.");
     }
@@ -336,13 +336,13 @@ export async function setPaneWorkLocationCommand(
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
 
-    const sessionPath = path.resolve(request.sessionPath.trim());
+    const sessionPath = request.sessionPath.trim();
     if (!sessionPath) {
       throw new Error("Split pane session path is required.");
     }
 
     const registry = ctx.sessionRegistry();
-    const bundle = registry.findBySessionPath(sessionPath);
+    const bundle = registry.get(sessionPath);
     if (!bundle) {
       throw new Error("Session not found.");
     }
@@ -371,7 +371,7 @@ export async function checkoutPaneGitBranchCommand(
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
 
-    const sessionPath = path.resolve(request.sessionPath.trim());
+    const sessionPath = request.sessionPath.trim();
     if (!sessionPath) {
       throw new Error("Split pane session path is required.");
     }
@@ -383,7 +383,7 @@ export async function checkoutPaneGitBranchCommand(
 
     const state = ctx.requireState();
     const registry = ctx.sessionRegistry();
-    const bundle = registry.findBySessionPath(sessionPath);
+    const bundle = registry.get(sessionPath);
     if (!bundle) {
       throw new Error("Session not found.");
     }

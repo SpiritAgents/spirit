@@ -55,7 +55,8 @@ export const TOOL_OUTPUT_ARCHIVE_READ_FILE_GUIDANCE =
 
 export const TOOL_OUTPUT_TRUNCATION_LABEL = "[tool output truncated for context retry]";
 
-const SESSION_TRANSCRIPT_EXAMPLE_DIR_PATH = "/path/to/transcripts/session-1234567890";
+const SESSION_TRANSCRIPT_EXAMPLE_DIR_PATH =
+  "/path/to/sessions/01234567-89ab-4cde-8f01-23456789abcd";
 
 const COMPACT_HISTORY_OUTPUT_TEMPLATE_WITHOUT_TRANSCRIPT = `[Session Overview]
 <Summarize the current task and overall progress in 1–2 sentences>

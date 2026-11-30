@@ -1,5 +1,4 @@
 import type { ConversationMessageSnapshot, PendingAssistantAux } from "../types.js";
-import { canRewindMessage, type StoredDesktopRewindMetadata } from "./rewind.js";
 import { isGenericPendingThinkingStatusText } from "../lib/subagent-display.js";
 import { shouldStripThinkingAuxNearToolCard } from "../lib/conversation-thinking-ui.js";
 import {
@@ -29,7 +28,8 @@ export interface PrunedAssistantMessage {
 export function buildVisibleMessageSnapshots(input: {
   messages: ConversationMessageSnapshot[];
   livePendingAux?: PendingAssistantAux;
-  rewind: StoredDesktopRewindMetadata;
+  /** User messages the session can be rewound to. */
+  rewindableMessageIds: ReadonlySet<number>;
 }): ConversationMessageSnapshot[] {
   return input.messages.flatMap((message, messageIndex) => {
     const snapshot = buildVisibleMessageSnapshot({
@@ -37,7 +37,7 @@ export function buildVisibleMessageSnapshots(input: {
       messageIndex,
       messages: input.messages,
       livePendingAux: input.livePendingAux,
-      rewind: input.rewind,
+      rewindableMessageIds: input.rewindableMessageIds,
     });
     return snapshot &&
       !shouldHideEmptyPendingAssistantSnapshot(
@@ -56,7 +56,8 @@ export function buildVisibleMessageSnapshot(input: {
   messageIndex?: number;
   messages?: ConversationMessageSnapshot[];
   livePendingAux?: PendingAssistantAux;
-  rewind: StoredDesktopRewindMetadata;
+  /** User messages the session can be rewound to. */
+  rewindableMessageIds: ReadonlySet<number>;
 }): ConversationMessageSnapshot | undefined {
   const tool = normalizeToolBlockSnapshot(input.message.tool);
   let normalizedAux = shouldHidePendingAssistantThinkingForLiveStandaloneSubagentStatus(
@@ -83,7 +84,11 @@ export function buildVisibleMessageSnapshot(input: {
     ...base,
     ...(tool ? { tool } : {}),
     ...(aux ? { aux } : {}),
-    ...(canRewindMessage(input.rewind, input.message) ? { canRewind: true } : {}),
+    ...(!input.message.pending &&
+    input.message.role === "user" &&
+    input.rewindableMessageIds.has(input.message.id)
+      ? { canRewind: true }
+      : {}),
   };
 }
 

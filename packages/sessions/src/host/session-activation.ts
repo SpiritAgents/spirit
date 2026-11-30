@@ -1,5 +1,3 @@
-import path from "node:path";
-
 import { resolveEffectivePaneActiveModel } from "./active-model-sync.js";
 
 import type { SessionEndHookInput, SessionStartHookInput } from "@spiritagent/agent-core";
@@ -10,16 +8,9 @@ import type { ConversationMessageSnapshot, DesktopGitSnapshot, DesktopSnapshot }
 import type { DesktopHostRuntime } from "./runtime.js";
 import type { SessionBundle } from "./session-bundle.js";
 import type { SessionRegistry } from "./session-registry.js";
-import {
-  loadStoredSession,
-  isProvisionalSessionPath,
-  isSideChatProvisionalSessionPath,
-  isSplitProvisionalSessionPath,
-  parseSideChatPaneIdFromSessionPath,
-  parseSplitPaneIdFromSessionPath,
-  type DesktopConfigFile,
-  type DesktopWorkspaceBinding,
-} from "./storage.js";
+import type { DesktopConfigFile, DesktopWorkspaceBinding } from "./storage.js";
+import { markClientStatePersisted, markTimelinesPersisted } from "./session-persistence.js";
+import { loadDaemonSession } from "./daemon-sessions.js";
 import {
   isEphemeralDebugSessionPath,
   restoreEphemeralSessionState,
@@ -54,11 +45,9 @@ export interface SessionActivationContext {
   currentWorkspaceRoot(): string | undefined;
   currentRuntime(): DesktopHostRuntime | undefined;
   sessionRegistry(): SessionRegistry;
-  persistSessionBundle(
-    bundle: SessionBundle,
-    options: { fromRuntime?: DesktopHostRuntime; bumpListSortAt?: boolean },
-  ): Promise<void>;
-  finalizeTodoScopeForNewActiveBundle(bundle: SessionBundle, workspaceRoot: string): Promise<void>;
+  persistSessionBundle(bundle: SessionBundle): Promise<void>;
+  /** Prepares a new empty session for use: tool executor and todo snapshot. */
+  prepareNewSessionBundle(bundle: SessionBundle): Promise<void>;
   resetStreamingPlacementState(full: boolean, bundle: SessionBundle): void;
   findEphemeralSession(filePath: string): EphemeralSessionRecord | undefined;
   createMessageTimelineFromMessages(
@@ -74,7 +63,6 @@ export interface SessionActivationContext {
   flushDeferredRuntimeRefreshIfIdle(bundle?: SessionBundle): Promise<void>;
   ensureToolExecutor(bundle: SessionBundle): Promise<unknown>;
   refreshRuntimeForBundle(bundle: SessionBundle): Promise<void>;
-  resolveTodoSessionKeyForBundle(bundle: SessionBundle): string;
   setLastRuntimeError(error: string): void;
   scheduleSessionExtensionWarmup(event: HostExtensionEvent): void;
   buildSnapshot(): DesktopSnapshot;
@@ -90,34 +78,16 @@ export interface SessionActivationContext {
   ): Promise<void>;
 }
 
-/** Register a stored chat session in the registry without foreground activation side effects. */
-export async function ensureStoredSessionBundleRegistered(
+/** Loads a stored session from the daemon into the registry; the foreground does not change. */
+async function loadSessionBundle(
   ctx: SessionActivationContext,
-  filePath: string,
-): Promise<SessionBundle | null> {
-  const resolvedPath = path.resolve(filePath);
-  const existing = ctx.sessionRegistry().findBySessionPath(resolvedPath);
-  if (existing) {
-    return existing;
-  }
-
-  if (isEphemeralDebugSessionPath(filePath)) {
-    return null;
-  }
-  if (isSplitProvisionalSessionPath(resolvedPath)) {
-    return null;
-  }
-  if (isProvisionalSessionPath(resolvedPath) && !isSideChatProvisionalSessionPath(resolvedPath)) {
-    return null;
-  }
-
-  const loaded = await loadStoredSession(filePath);
-  const workspaceRoot = loaded.workspaceRoot
-    ? await resolveStoredSessionWorkspaceRoot({
-        workspaceRoot: loaded.workspaceRoot,
-        gitBranch: loaded.gitBranch,
-      })
-    : ctx.requireState().workspaceRoot;
+  sessionId: string,
+): Promise<SessionBundle> {
+  const document = await loadDaemonSession(sessionId);
+  const workspaceRoot = await resolveStoredSessionWorkspaceRoot({
+    workspaceRoot: document.workspaceRoot,
+    gitBranch: document.gitBranch,
+  });
   const sameWorkspace =
     ctx.isInitialized() &&
     Boolean(ctx.currentWorkspaceRoot()) &&
@@ -126,17 +96,31 @@ export async function ensureStoredSessionBundleRegistered(
     ...(sameWorkspace ? { fastPath: true } : { deferRuntimeRefresh: true }),
     preserveRecentWorkspaces: true,
   });
-  const restored = restoreStoredSessionState({
-    filePath,
-    loaded,
-  });
   const bundle = ctx
     .sessionRegistry()
-    .upsertFromRestored(workspaceRoot, restored, (messages, timelineSnapshot) =>
-      ctx.createMessageTimelineFromMessages(messages, timelineSnapshot),
+    .registerRestored(workspaceRoot, restoreStoredSessionState(document), (messages, timeline) =>
+      ctx.createMessageTimelineFromMessages(messages, timeline),
     );
-  bundle.listSortSavedAtUnixMs = loaded.savedAtUnixMs;
+  if (!bundle.runtime) {
+    markTimelinesPersisted(bundle);
+    markClientStatePersisted(bundle);
+  }
   return bundle;
+}
+
+/** The loaded bundle of a session, loading it from the daemon when needed. */
+export async function ensureStoredSessionBundleRegistered(
+  ctx: SessionActivationContext,
+  sessionId: string,
+): Promise<SessionBundle | null> {
+  const existing = ctx.sessionRegistry().get(sessionId);
+  if (existing) {
+    return existing;
+  }
+  if (isEphemeralDebugSessionPath(sessionId)) {
+    return null;
+  }
+  return loadSessionBundle(ctx, sessionId);
 }
 
 export async function resetSessionCommand(ctx: SessionActivationContext): Promise<DesktopSnapshot> {
@@ -146,18 +130,13 @@ export async function resetSessionCommand(ctx: SessionActivationContext): Promis
 
     const state = ctx.requireState();
     const leaving = ctx.sessionRegistry().getActive();
-    const leavingMessageCount = leaving?.messageTimeline.toMessages().length ?? 0;
-    if (leaving?.activeSession && leavingMessageCount > 0) {
+    if (leaving && !leaving.draft) {
       await ctx.runSessionEndForBundle?.(leaving, "switch");
-      await ctx.persistSessionBundle(leaving, {
-        fromRuntime:
-          ctx.sessionRegistry().activeSessionId() === leaving.id ? ctx.currentRuntime() : undefined,
-        bumpListSortAt: false,
-      });
+      await ctx.persistSessionBundle(leaving);
     }
     const bundle = ctx.sessionRegistry().beginNewActive(state.workspaceRoot);
     ctx.syncActiveRuntimePointer();
-    await ctx.finalizeTodoScopeForNewActiveBundle(bundle, state.workspaceRoot);
+    await ctx.prepareNewSessionBundle(bundle);
     ctx.resetStreamingPlacementState(true, bundle);
     await finishSessionActivationCommand(ctx, bundle, { sessionStartSource: "startup" });
     ctx.setLastRuntimeError("");
@@ -171,158 +150,73 @@ export async function resetSessionCommand(ctx: SessionActivationContext): Promis
   });
 }
 
+async function registerEphemeralSessionBundle(
+  ctx: SessionActivationContext,
+  sessionId: string,
+): Promise<SessionBundle> {
+  const ephemeral = ctx.findEphemeralSession(sessionId);
+  if (!ephemeral) {
+    throw new Error(i18n.t("error.ephemeralSessionExpired"));
+  }
+  const sameWorkspace = Boolean(
+    ctx.isInitialized() &&
+    ctx.currentWorkspaceRoot() &&
+    sameWorkspaceRoot(ctx.currentWorkspaceRoot()!, ephemeral.workspaceRoot),
+  );
+  await ctx.ensureInitialized(ephemeral.workspaceRoot, {
+    preserveRecentWorkspaces: true,
+    ...(sameWorkspace ? { fastPath: true } : { deferRuntimeRefresh: true }),
+  });
+  return ctx
+    .sessionRegistry()
+    .registerRestored(
+      ephemeral.workspaceRoot,
+      restoreEphemeralSessionState(ephemeral),
+      (messages, timeline) => ctx.createMessageTimelineFromMessages(messages, timeline),
+    );
+}
+
 export async function openSessionCommand(
   ctx: SessionActivationContext,
-  filePath: string,
+  sessionId: string,
 ): Promise<DesktopSnapshot> {
   return ctx.runSerialized(async () => {
     ctx.clearSubagentViewerTarget();
 
     const leaving = ctx.sessionRegistry().getActive();
-    const leavingMessageCount = leaving?.messageTimeline.toMessages().length ?? 0;
-    if (
-      leaving?.activeSession &&
-      leaving.activeSession.kind !== "ephemeral" &&
-      leavingMessageCount > 0
-    ) {
+    if (leaving && leaving.activeSession?.kind !== "ephemeral" && !leaving.draft) {
       cancelPendingWorktreeBootstrapOnBundle(leaving);
       await ctx.runSessionEndForBundle?.(leaving, "switch");
-      await ctx.persistSessionBundle(leaving, {
-        fromRuntime:
-          leaving.runtime?.isBusy() && ctx.sessionRegistry().activeSessionId() === leaving.id
-            ? ctx.currentRuntime()
-            : undefined,
-        bumpListSortAt: false,
-      });
+      await ctx.persistSessionBundle(leaving);
     }
 
-    if (isEphemeralDebugSessionPath(filePath)) {
-      const ephemeral = ctx.findEphemeralSession(filePath);
-      if (!ephemeral) {
-        throw new Error(i18n.t("error.ephemeralSessionExpired"));
-      }
-      const ephemeralSameWorkspace = Boolean(
-        ctx.isInitialized() &&
-        ctx.currentWorkspaceRoot() &&
-        sameWorkspaceRoot(ctx.currentWorkspaceRoot()!, ephemeral.workspaceRoot),
-      );
-      await ctx.ensureInitialized(ephemeral.workspaceRoot, {
-        preserveRecentWorkspaces: true,
-        ...(ephemeralSameWorkspace ? { fastPath: true } : { deferRuntimeRefresh: true }),
-      });
-      const restored = restoreEphemeralSessionState(ephemeral);
-      const bundle = ctx
-        .sessionRegistry()
-        .upsertFromRestored(ephemeral.workspaceRoot, restored, (messages, timelineSnapshot) =>
-          ctx.createMessageTimelineFromMessages(messages, timelineSnapshot),
-        );
+    if (isEphemeralDebugSessionPath(sessionId)) {
+      const bundle = await registerEphemeralSessionBundle(ctx, sessionId);
+      ctx.sessionRegistry().activate(bundle);
       await finishSessionActivationCommand(ctx, bundle, { sessionStartSource: "open" });
       ctx.setLastRuntimeError("");
       return ctx.buildSnapshot();
     }
 
-    const resolvedPath = path.resolve(filePath);
-    const warmBundle = ctx.sessionRegistry().findBySessionPath(resolvedPath);
-    const warmMessageCount = warmBundle?.messageTimeline.toMessages().length ?? 0;
-    if (warmBundle?.activeSession && warmMessageCount > 0) {
-      await ctx.ensureInitialized(warmBundle.workspaceRoot, { fastPath: true });
-      ctx.sessionRegistry().activateExisting(warmBundle);
-      await finishSessionActivationCommand(ctx, warmBundle, { sessionStartSource: "resume" });
-      ctx.setLastRuntimeError("");
+    const loaded = ctx.sessionRegistry().get(sessionId);
+    if (loaded) {
+      await ctx.ensureInitialized(loaded.workspaceRoot, { fastPath: true });
+    }
+    const bundle = loaded ?? (await loadSessionBundle(ctx, sessionId));
+    ctx.sessionRegistry().activate(bundle);
+    const sessionStartSource: SessionStartHookInput["source"] =
+      bundle.messages.length > 0 || bundle.archiveHistory.length > 0 ? "resume" : "open";
+    await finishSessionActivationCommand(ctx, bundle, { sessionStartSource });
+    ctx.setLastRuntimeError("");
+    if (!bundle.draft) {
       ctx.scheduleSessionExtensionWarmup({
         type: "onSessionOpened",
         detail: {
-          filePath: resolvedPath,
-          displayName: warmBundle.activeSession.displayName,
+          filePath: bundle.id,
+          displayName: bundle.activeSession?.displayName ?? "",
         },
       });
-      return ctx.buildSnapshot();
     }
-
-    if (
-      warmBundle?.activeSession &&
-      (isProvisionalSessionPath(resolvedPath) || isSplitProvisionalSessionPath(resolvedPath)) &&
-      !isSideChatProvisionalSessionPath(resolvedPath)
-    ) {
-      await ctx.ensureInitialized(warmBundle.workspaceRoot, { fastPath: true });
-      ctx.sessionRegistry().activateExisting(warmBundle);
-      await finishSessionActivationCommand(ctx, warmBundle, { sessionStartSource: "open" });
-      ctx.setLastRuntimeError("");
-      return ctx.buildSnapshot();
-    }
-
-    if (isSplitProvisionalSessionPath(resolvedPath)) {
-      const paneId = parseSplitPaneIdFromSessionPath(resolvedPath);
-      if (paneId) {
-        await ctx.ensureInitialized(undefined, { fastPath: true });
-        const state = ctx.requireState();
-        const bundle = ctx.sessionRegistry().beginSplitPaneSession(state.workspaceRoot, paneId);
-        ctx.sessionRegistry().activateExisting(bundle);
-        await finishSessionActivationCommand(ctx, bundle, { sessionStartSource: "open" });
-        ctx.setLastRuntimeError("");
-        return ctx.buildSnapshot();
-      }
-    }
-
-    if (isSideChatProvisionalSessionPath(resolvedPath)) {
-      const paneId = parseSideChatPaneIdFromSessionPath(resolvedPath);
-      if (paneId) {
-        await ctx.ensureInitialized(undefined, { fastPath: true });
-        const state = ctx.requireState();
-        let bundle = ctx.sessionRegistry().findBySessionPath(resolvedPath);
-        if (!bundle) {
-          try {
-            bundle = (await ensureStoredSessionBundleRegistered(ctx, resolvedPath)) ?? undefined;
-          } catch {
-            bundle = undefined;
-          }
-        }
-        if (!bundle) {
-          bundle = ctx.sessionRegistry().beginSideChatPaneSession(state.workspaceRoot, paneId);
-        }
-        ctx.sessionRegistry().activateExisting(bundle);
-        await finishSessionActivationCommand(ctx, bundle, { sessionStartSource: "open" });
-        ctx.setLastRuntimeError("");
-        return ctx.buildSnapshot();
-      }
-    }
-
-    const loaded = await loadStoredSession(filePath);
-    const workspaceRoot = loaded.workspaceRoot
-      ? await resolveStoredSessionWorkspaceRoot({
-          workspaceRoot: loaded.workspaceRoot,
-          gitBranch: loaded.gitBranch,
-        })
-      : ctx.requireState().workspaceRoot;
-    const sameWorkspace =
-      ctx.isInitialized() &&
-      Boolean(ctx.currentWorkspaceRoot()) &&
-      sameWorkspaceRoot(ctx.currentWorkspaceRoot()!, workspaceRoot);
-    await ctx.ensureInitialized(workspaceRoot, {
-      ...(sameWorkspace ? { fastPath: true } : { deferRuntimeRefresh: true }),
-      preserveRecentWorkspaces: true,
-    });
-    const restored = restoreStoredSessionState({
-      filePath,
-      loaded,
-    });
-    const bundle = ctx
-      .sessionRegistry()
-      .upsertFromRestored(workspaceRoot, restored, (messages, timelineSnapshot) =>
-        ctx.createMessageTimelineFromMessages(messages, timelineSnapshot),
-      );
-    bundle.listSortSavedAtUnixMs = loaded.savedAtUnixMs;
-    const sessionStartSource: SessionStartHookInput["source"] =
-      restored.messages.length > 0 || restored.archiveHistory.length > 0 ? "resume" : "open";
-    await finishSessionActivationCommand(ctx, bundle, { sessionStartSource });
-    ctx.setLastRuntimeError("");
-    ctx.scheduleSessionExtensionWarmup({
-      type: "onSessionOpened",
-      detail: {
-        filePath: path.resolve(filePath),
-        displayName: bundle.activeSession!.displayName,
-      },
-    });
     return ctx.buildSnapshot();
   });
 }
@@ -330,93 +224,17 @@ export async function openSessionCommand(
 /** Load or warm a session bundle without changing host foreground activation (remote web open). */
 async function registerSessionBundleForOpen(
   ctx: SessionActivationContext,
-  filePath: string,
+  sessionId: string,
 ): Promise<SessionBundle> {
-  if (isEphemeralDebugSessionPath(filePath)) {
-    const ephemeral = ctx.findEphemeralSession(filePath);
-    if (!ephemeral) {
-      throw new Error(i18n.t("error.ephemeralSessionExpired"));
-    }
-    const ephemeralSameWorkspace = Boolean(
-      ctx.isInitialized() &&
-      ctx.currentWorkspaceRoot() &&
-      sameWorkspaceRoot(ctx.currentWorkspaceRoot()!, ephemeral.workspaceRoot),
-    );
-    await ctx.ensureInitialized(ephemeral.workspaceRoot, {
-      preserveRecentWorkspaces: true,
-      ...(ephemeralSameWorkspace ? { fastPath: true } : { deferRuntimeRefresh: true }),
-    });
-    const restored = restoreEphemeralSessionState(ephemeral);
-    return ctx
-      .sessionRegistry()
-      .upsertFromRestored(ephemeral.workspaceRoot, restored, (messages, timelineSnapshot) =>
-        ctx.createMessageTimelineFromMessages(messages, timelineSnapshot),
-      );
+  if (isEphemeralDebugSessionPath(sessionId)) {
+    return registerEphemeralSessionBundle(ctx, sessionId);
   }
-
-  const resolvedPath = path.resolve(filePath);
-  const warmBundle = ctx.sessionRegistry().findBySessionPath(resolvedPath);
-  if (warmBundle?.activeSession) {
-    await ctx.ensureInitialized(warmBundle.workspaceRoot, { fastPath: true });
-    return warmBundle;
+  const loaded = ctx.sessionRegistry().get(sessionId);
+  if (loaded) {
+    await ctx.ensureInitialized(loaded.workspaceRoot, { fastPath: true });
+    return loaded;
   }
-
-  if (isSplitProvisionalSessionPath(resolvedPath)) {
-    const paneId = parseSplitPaneIdFromSessionPath(resolvedPath);
-    if (paneId) {
-      await ctx.ensureInitialized(undefined, { fastPath: true });
-      const state = ctx.requireState();
-      return ctx.sessionRegistry().beginSplitPaneSession(state.workspaceRoot, paneId);
-    }
-  }
-
-  if (isSideChatProvisionalSessionPath(resolvedPath)) {
-    const paneId = parseSideChatPaneIdFromSessionPath(resolvedPath);
-    if (paneId) {
-      await ctx.ensureInitialized(undefined, { fastPath: true });
-      const state = ctx.requireState();
-      const existing = ctx.sessionRegistry().findBySessionPath(resolvedPath);
-      if (existing) {
-        return existing;
-      }
-      try {
-        const loaded = await ensureStoredSessionBundleRegistered(ctx, resolvedPath);
-        if (loaded) {
-          return loaded;
-        }
-      } catch {
-        // Fall through to empty side-chat slot.
-      }
-      return ctx.sessionRegistry().beginSideChatPaneSession(state.workspaceRoot, paneId);
-    }
-  }
-
-  const loaded = await loadStoredSession(filePath);
-  const workspaceRoot = loaded.workspaceRoot
-    ? await resolveStoredSessionWorkspaceRoot({
-        workspaceRoot: loaded.workspaceRoot,
-        gitBranch: loaded.gitBranch,
-      })
-    : ctx.requireState().workspaceRoot;
-  const sameWorkspace =
-    ctx.isInitialized() &&
-    Boolean(ctx.currentWorkspaceRoot()) &&
-    sameWorkspaceRoot(ctx.currentWorkspaceRoot()!, workspaceRoot);
-  await ctx.ensureInitialized(workspaceRoot, {
-    ...(sameWorkspace ? { fastPath: true } : { deferRuntimeRefresh: true }),
-    preserveRecentWorkspaces: true,
-  });
-  const restored = restoreStoredSessionState({
-    filePath,
-    loaded,
-  });
-  const bundle = ctx
-    .sessionRegistry()
-    .upsertFromRestored(workspaceRoot, restored, (messages, timelineSnapshot) =>
-      ctx.createMessageTimelineFromMessages(messages, timelineSnapshot),
-    );
-  bundle.listSortSavedAtUnixMs = loaded.savedAtUnixMs;
-  return bundle;
+  return loadSessionBundle(ctx, sessionId);
 }
 
 export async function openSessionBackgroundCommand(
@@ -449,7 +267,7 @@ export async function resetSessionBackgroundCommand(
     if (basicInfoHost) {
       bundle.basicInfoHost = basicInfoHost;
     }
-    await ctx.finalizeTodoScopeForNewActiveBundle(bundle, state.workspaceRoot);
+    await ctx.prepareNewSessionBundle(bundle);
     ctx.setLastRuntimeError("");
     return ctx.buildSnapshotProjectedForBundle(bundle);
   });
@@ -468,7 +286,6 @@ export function runtimeActivationSignature(
     agentMode: resolveDesktopAgentMode(state.config),
     approvalLevel: bundle.approvalLevel,
     loopEnabled: bundle.loopEnabled,
-    todoSessionKey: ctx.resolveTodoSessionKeyForBundle(bundle),
   });
 }
 

@@ -25,7 +25,6 @@ import {
   CONVERSATION_COMPOSER_SCROLL_BED_FALLBACK_PX,
   CONVERSATION_SCROLL_BED_EXTRA_PX,
 } from "@/lib/conversation-layout-constants";
-import { normalizePaneSessionPathKey } from "@/lib/pane-desktop-snapshot";
 import {
   busyActionBlocksConversationAbort,
   resolvePaneCanInterrupt,
@@ -321,9 +320,7 @@ export function useConversationViewState({
     : Boolean(pendingQuestions);
 
   const activeSessionReadOnly = snapshot?.activeSession?.readOnly === true;
-  const paneSessionPathKey = normalizePaneSessionPathKey(
-    snapshot?.activeSession?.filePath ?? composerSessionKey,
-  );
+  const paneSessionPathKey = snapshot?.activeSession?.filePath ?? composerSessionKey;
   const paneSendBusy =
     useIsolatedPane &&
     Boolean(paneSessionPathKey) &&

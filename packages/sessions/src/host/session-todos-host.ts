@@ -1,21 +1,9 @@
-import path from "node:path";
-
-import type { HostTodoRecord } from "../todo-store.js";
+import type { HostTodoRecord } from "@spiritagent/api/tools";
 
 import type { ConversationTodoSnapshot } from "../types.js";
 import type { SessionBundle } from "./session-bundle.js";
-import {
-  cloneHostTodoRecords,
-  createTodoSessionScopeKey,
-  listSessionTodos,
-  mapHostTodoToDesktopItem,
-  migrateSessionTodos,
-  normalizeTodoSessionStorageKey,
-  purgeSessionTodos,
-  resolveTodoSessionKey,
-} from "./todos.js";
-import { provisionalNewSessionPath } from "./storage.js";
-import { ensureDesktopTranscriptSessionDirForChatPath } from "./transcript-session.js";
+import { listSessionTodos, replaceSessionTodos } from "./daemon-sessions.js";
+import { mapHostTodoToDesktopItem } from "./todos.js";
 
 export interface PendingTodoClearing {
   untilUnixMs: number;
@@ -24,109 +12,37 @@ export interface PendingTodoClearing {
 }
 
 export interface SessionTodosHostContext {
+  /** Completed todo lists that stay visible for a moment before they are cleared, by session ID. */
   todoClearingBySession(): Map<string, PendingTodoClearing>;
   runSerialized<T>(work: () => Promise<T>, label?: string): Promise<T>;
   getActiveBundle(): SessionBundle | undefined;
-  ensureToolExecutor(bundle: SessionBundle): Promise<unknown>;
-  refreshRuntimeForBundle(bundle: SessionBundle): Promise<void>;
-  syncActiveRuntimePointer(): void;
-  activeSessionId(): string | undefined;
   emitLiveSnapshotUpdate(): void;
 }
 
-export function resolveTodoSessionKeyForBundle(bundle: SessionBundle): string {
-  return resolveTodoSessionKey({
-    sessionFilePath: bundle.activeSession?.filePath,
-    bundleId: bundle.id,
-    todoSessionScopeKey: bundle.todoSessionScopeKey,
-  });
-}
-
-export async function maybeRefreshRuntimeAfterTodoScopeChange(
-  ctx: SessionTodosHostContext,
-  bundle: SessionBundle,
-  previousSessionKey: string,
-): Promise<void> {
-  const nextSessionKey = resolveTodoSessionKeyForBundle(bundle);
-  if (
-    normalizeTodoSessionStorageKey(previousSessionKey) ===
-    normalizeTodoSessionStorageKey(nextSessionKey)
-  ) {
-    return;
-  }
-  if (!bundle.runtime) {
-    return;
-  }
-  await ctx.refreshRuntimeForBundle(bundle);
-  if (bundle.id === ctx.activeSessionId()) {
-    ctx.syncActiveRuntimePointer();
-  }
-}
-
-export async function finalizeTodoScopeForNewActiveBundle(
-  ctx: SessionTodosHostContext,
-  bundle: SessionBundle,
-  workspaceRoot: string,
-): Promise<void> {
-  if (!bundle.todoSessionScopeKey) {
-    bundle.todoSessionScopeKey = createTodoSessionScopeKey();
-  }
-  bundle.cachedTodoSnapshot = undefined;
-  const legacyProvisionalKey = path.resolve(provisionalNewSessionPath(workspaceRoot));
-  cancelTodoClearing(ctx, legacyProvisionalKey);
-  await purgeSessionTodos(legacyProvisionalKey);
-  const chatPath = bundle.activeSession?.filePath?.trim() || bundle.id.trim();
-  if (chatPath && chatPath !== "__draft__") {
-    await ensureDesktopTranscriptSessionDirForChatPath(chatPath);
-  }
-  await ctx.ensureToolExecutor(bundle);
-  await refreshTodoSnapshotForBundle(ctx, bundle);
-}
-
-export async function reconcileTodoScopeAfterSessionPathChange(
-  ctx: SessionTodosHostContext,
-  bundle: SessionBundle,
-  previousSessionKey: string,
-): Promise<void> {
-  const nextSessionKey = resolveTodoSessionKeyForBundle(bundle);
-  if (
-    normalizeTodoSessionStorageKey(previousSessionKey) ===
-    normalizeTodoSessionStorageKey(nextSessionKey)
-  ) {
-    return;
-  }
-
-  cancelTodoClearing(ctx, previousSessionKey);
-  cancelTodoClearing(ctx, nextSessionKey);
-  await migrateSessionTodos(previousSessionKey, nextSessionKey);
-  await ctx.ensureToolExecutor(bundle);
-  await refreshTodoSnapshotForBundle(ctx, bundle);
-}
-
-export function cancelTodoClearing(ctx: SessionTodosHostContext, sessionKey: string): void {
-  const pending = ctx.todoClearingBySession().get(sessionKey);
+export function cancelTodoClearing(ctx: SessionTodosHostContext, sessionId: string): void {
+  const pending = ctx.todoClearingBySession().get(sessionId);
   if (!pending) {
     return;
   }
   clearTimeout(pending.timer);
-  ctx.todoClearingBySession().delete(sessionKey);
+  ctx.todoClearingBySession().delete(sessionId);
 }
 
-export function scheduleTodoClearing(
+function scheduleTodoClearing(
   ctx: SessionTodosHostContext,
-  sessionKey: string,
+  sessionId: string,
   items: HostTodoRecord[],
 ): void {
-  cancelTodoClearing(ctx, sessionKey);
+  cancelTodoClearing(ctx, sessionId);
   const untilUnixMs = Date.now() + 1000;
   const timer = setTimeout(() => {
     void ctx.runSerialized(async () => {
-      const pending = ctx.todoClearingBySession().get(sessionKey);
+      const pending = ctx.todoClearingBySession().get(sessionId);
       if (!pending || pending.timer !== timer) {
         return;
       }
-      ctx.todoClearingBySession().delete(sessionKey);
-      await purgeSessionTodos(sessionKey);
+      ctx.todoClearingBySession().delete(sessionId);
+      await replaceSessionTodos(sessionId, []);
       const active = ctx.getActiveBundle();
       if (active) {
         await refreshTodoSnapshotForBundle(ctx, active);
@@ -136,7 +52,7 @@ export function scheduleTodoClearing(
   }, 1000);
   ctx
     .todoClearingBySession()
-    .set(sessionKey, { untilUnixMs, items: cloneHostTodoRecords(items), timer });
+    .set(sessionId, { untilUnixMs, items: items.map((item) => ({ ...item })), timer });
 }
 
 export async function refreshTodoSnapshotForBundle(
@@ -146,27 +62,29 @@ export async function refreshTodoSnapshotForBundle(
   bundle.cachedTodoSnapshot = await buildConversationTodoSnapshot(ctx, bundle);
 }
 
-export async function buildConversationTodoSnapshot(
+/** The session's todos as the daemon stores them; a session it does not hold has none. */
+async function buildConversationTodoSnapshot(
   ctx: SessionTodosHostContext,
   bundle: SessionBundle,
 ): Promise<ConversationTodoSnapshot | undefined> {
-  const sessionKey = resolveTodoSessionKeyForBundle(bundle);
-  const pendingClearing = ctx.todoClearingBySession().get(sessionKey);
+  const pendingClearing = ctx.todoClearingBySession().get(bundle.id);
   if (pendingClearing) {
     return {
       items: pendingClearing.items.map(mapHostTodoToDesktopItem),
       clearingUntilUnixMs: pendingClearing.untilUnixMs,
     };
   }
+  if (!bundle.storedInDaemon) {
+    return undefined;
+  }
 
-  const records = await listSessionTodos(sessionKey);
+  const records = await listSessionTodos(bundle.id);
   if (records.length === 0) {
     return undefined;
   }
 
-  const allCompleted = records.every((record) => record.status === "completed");
-  if (allCompleted) {
-    scheduleTodoClearing(ctx, sessionKey, records);
+  if (records.every((record) => record.status === "completed")) {
+    scheduleTodoClearing(ctx, bundle.id, records);
     return {
       items: records.map(mapHostTodoToDesktopItem),
       clearingUntilUnixMs: Date.now() + 1000,

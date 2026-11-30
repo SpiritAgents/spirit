@@ -6,7 +6,6 @@ import { createLlmMessageContentFromTextAndImages } from "@spiritagent/agent-cor
 import {
   isFirstUserTurnInHistory,
   mediaPathsFromLatestUserMessage,
-  shouldScheduleSessionTitleGeneration,
 } from "../src/session-title-generation.js";
 
 test("isFirstUserTurnInHistory is true only for a single user message", () => {
@@ -36,22 +35,4 @@ test("mediaPathsFromLatestUserMessage reads image and video parts", () => {
   ]);
   assert.deepEqual(media.imagePaths, ["shot.png"]);
   assert.deepEqual(media.videoPaths, ["clip.mp4"]);
-});
-
-test("shouldScheduleSessionTitleGeneration skips dream-collector and ephemeral sessions", () => {
-  const history = [
-    { role: "user" as const, content: createLlmMessageContentFromTextAndImages("hi") },
-  ];
-  assert.equal(shouldScheduleSessionTitleGeneration({ history }), true);
-  assert.equal(
-    shouldScheduleSessionTitleGeneration({ history, sessionKind: "dream-collector" }),
-    false,
-  );
-  assert.equal(
-    shouldScheduleSessionTitleGeneration({
-      history,
-      conversationKey: "ephemeral://session-title/demo",
-    }),
-    false,
-  );
 });

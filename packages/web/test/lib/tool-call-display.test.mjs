@@ -428,7 +428,7 @@ test("getToolCallSummaryParts: read_file SKILL stored 已使用 headline keeps s
   );
 });
 
-test("getToolCallSummaryParts: read_file tool-output-archives uses tool output detail", async () => {
+test("getToolCallSummaryParts: read_file of a tool output archive uses tool output detail", async () => {
   await i18n.changeLanguage("en");
   try {
     assert.deepEqual(
@@ -438,7 +438,7 @@ test("getToolCallSummaryParts: read_file tool-output-archives uses tool output d
         headline: "Read",
         headlineDetail: "call_1.txt",
         argsExcerpt: JSON.stringify({
-          path: "C:/Users/pc/AppData/Roaming/Spirit/tool-output-archives/sess/call_1.txt",
+          path: "C:/Users/pc/AppData/Roaming/Spirit/sessions/sess/tool-outputs/call_1.txt",
           offset: 1,
           limit: 5,
         }),

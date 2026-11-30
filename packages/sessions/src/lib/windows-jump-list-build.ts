@@ -2,7 +2,7 @@ import type { SessionListItem } from "../types.js";
 import {
   buildJumpListNewSessionLaunchArgs,
   buildJumpListSessionLaunchArgs,
-  jumpListSessionFileNameFromPath,
+  parseJumpListSessionId,
 } from "./windows-launch-argv.js";
 
 export const JUMP_LIST_RECENT_LIMIT = 5;
@@ -37,7 +37,7 @@ export function pickRecentSessionsForJumpList(
   sessions: readonly SessionListItem[],
 ): SessionListItem[] {
   return pickRecentSessions(
-    sessions.filter((session) => jumpListSessionFileNameFromPath(session.path) !== null),
+    sessions.filter((session) => parseJumpListSessionId(session.path) !== null),
     JUMP_LIST_RECENT_LIMIT,
   );
 }
@@ -80,8 +80,9 @@ export function buildWindowsJumpListCategories(input: {
       type: "custom",
       name: input.recentLabel,
       items: recentSessions.flatMap((session) => {
-        const fileName = jumpListSessionFileNameFromPath(session.path);
-        if (!fileName) {
+        // In-memory debug sessions have no session ID a later launch could open.
+        const sessionId = parseJumpListSessionId(session.path);
+        if (!sessionId) {
           return [];
         }
         return [
@@ -89,7 +90,7 @@ export function buildWindowsJumpListCategories(input: {
             type: "task" as const,
             title: truncateJumpListTitle(session.displayName),
             program: input.execPath,
-            args: buildJumpListLaunchArgs(buildJumpListSessionLaunchArgs(fileName), devMainScript),
+            args: buildJumpListLaunchArgs(buildJumpListSessionLaunchArgs(sessionId), devMainScript),
             iconPath: input.iconPath,
             iconIndex: 0,
           },

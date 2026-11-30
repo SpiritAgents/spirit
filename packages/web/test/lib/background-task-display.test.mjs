@@ -23,7 +23,7 @@ const task = {
   owner: { id: "fixture", pid: 1 },
   status: "completed",
   background: true,
-  outputPath: "/session/background-tasks/shell-task_0123456789ab.log",
+  outputPath: "/data/sessions/fixture/tasks/shell-task_0123456789ab.log",
   startedAtUnixMs: 100,
   updatedAtUnixMs: 300,
   endedAtUnixMs: 300,
@@ -111,7 +111,7 @@ test("Read labels classify only task output paths and preserve line ranges", asy
   await i18n.changeLanguage("en");
   for (const [path, label] of [
     [task.outputPath, "Shell Output"],
-    ["C:\\session\\background-tasks\\subagent-task_0123456789ab.md", "Subagent Output"],
+    ["C:\\data\\sessions\\fixture\\tasks\\subagent-task_0123456789ab.md", "Subagent Output"],
   ]) {
     const parts = getToolCallSummaryParts({
       toolName: "read_file",

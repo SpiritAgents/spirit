@@ -11,22 +11,9 @@ import {
   resolveSessionTranscriptFilePath,
   resolveSubagentTranscriptFilePath,
   resolveTranscriptSessionDir,
-  SESSION_TRANSCRIPT_FILE_NAME,
-  transcriptSessionDirName,
 } from "./transcript.js";
 
-test("transcriptSessionDirName hashes keys so path flatten collisions stay distinct and bounded", () => {
-  const left = transcriptSessionDirName("/a/b-c.json");
-  const right = transcriptSessionDirName("/a-b/c.json");
-  assert.notEqual(left, right);
-  assert.match(left, /^[0-9a-f]{32}$/);
-  assert.match(right, /^[0-9a-f]{32}$/);
-  assert.equal(transcriptSessionDirName(undefined), "unknown");
-  assert.equal(
-    transcriptSessionDirName("/tmp/chat.json"),
-    transcriptSessionDirName("/tmp/../tmp/chat.json"),
-  );
-});
+const SESSION_ID = "11111111-1111-4111-8111-111111111111";
 
 function user(text: string): SessionTranscriptMessage {
   return { role: "user", content: [{ type: "text", text }] };
@@ -58,16 +45,16 @@ test("appendSession writes one JSON line per message and returns the transcript 
     const writer = createSessionTranscriptWriter(spiritDataDir);
     const sessionDir = await writer.appendSession({
       messages: [user("hello\nworld")],
-      sessionKey: "session/1",
+      sessionId: SESSION_ID,
     });
 
-    assert.equal(sessionDir, resolveTranscriptSessionDir(spiritDataDir, "session/1"));
+    assert.equal(sessionDir, resolveTranscriptSessionDir(spiritDataDir, SESSION_ID));
     assert.equal(
-      resolveSessionTranscriptFilePath(spiritDataDir, "session/1"),
-      join(sessionDir, SESSION_TRANSCRIPT_FILE_NAME),
+      resolveSessionTranscriptFilePath(spiritDataDir, SESSION_ID),
+      join(sessionDir, "transcript.jsonl"),
     );
-    assert.equal(SESSION_TRANSCRIPT_FILE_NAME, "transcript.jsonl");
-    const raw = await readFile(join(sessionDir, SESSION_TRANSCRIPT_FILE_NAME), "utf8");
+    assert.equal(sessionDir, join(spiritDataDir, "sessions", SESSION_ID));
+    const raw = await readFile(join(sessionDir, "transcript.jsonl"), "utf8");
     assert.equal(raw, `${JSON.stringify(user("hello\nworld"))}\n`);
   });
 });
@@ -75,12 +62,12 @@ test("appendSession writes one JSON line per message and returns the transcript 
 test("appendSession appends only the new tail as history grows", async () => {
   await withDataDir(async (spiritDataDir) => {
     const writer = createSessionTranscriptWriter(spiritDataDir);
-    const filePath = resolveSessionTranscriptFilePath(spiritDataDir, "grow");
+    const filePath = resolveSessionTranscriptFilePath(spiritDataDir, SESSION_ID);
 
-    await writer.appendSession({ messages: [user("a")], sessionKey: "grow" });
+    await writer.appendSession({ messages: [user("a")], sessionId: SESSION_ID });
     const afterFirst = await readFile(filePath, "utf8");
-    await writer.appendSession({ messages: [user("a"), user("b")], sessionKey: "grow" });
-    await writer.appendSession({ messages: [user("a"), user("b")], sessionKey: "grow" });
+    await writer.appendSession({ messages: [user("a"), user("b")], sessionId: SESSION_ID });
+    await writer.appendSession({ messages: [user("a"), user("b")], sessionId: SESSION_ID });
 
     const afterSecond = await readFile(filePath, "utf8");
     assert.ok(afterSecond.startsWith(afterFirst));
@@ -91,13 +78,13 @@ test("appendSession appends only the new tail as history grows", async () => {
 test("appendSession keeps pre-compaction messages and skips the retained tail", async () => {
   await withDataDir(async (spiritDataDir) => {
     const writer = createSessionTranscriptWriter(spiritDataDir);
-    const filePath = resolveSessionTranscriptFilePath(spiritDataDir, "compact");
+    const filePath = resolveSessionTranscriptFilePath(spiritDataDir, SESSION_ID);
 
     await writer.appendSession({
       messages: [user("a"), user("b"), user("c")],
-      sessionKey: "compact",
+      sessionId: SESSION_ID,
     });
-    await writer.appendSession({ messages: [user("c"), user("d")], sessionKey: "compact" });
+    await writer.appendSession({ messages: [user("c"), user("d")], sessionId: SESSION_ID });
 
     assert.deepEqual(await readTranscriptTexts(filePath), ["a", "b", "c", "d"]);
   });
@@ -105,15 +92,15 @@ test("appendSession keeps pre-compaction messages and skips the retained tail", 
 
 test("a new writer continues an existing transcript without duplicating lines", async () => {
   await withDataDir(async (spiritDataDir) => {
-    const filePath = resolveSessionTranscriptFilePath(spiritDataDir, "restart");
+    const filePath = resolveSessionTranscriptFilePath(spiritDataDir, SESSION_ID);
     await createSessionTranscriptWriter(spiritDataDir).appendSession({
       messages: [user("a"), user("b")],
-      sessionKey: "restart",
+      sessionId: SESSION_ID,
     });
 
     await createSessionTranscriptWriter(spiritDataDir).appendSession({
       messages: [user("b"), user("c")],
-      sessionKey: "restart",
+      sessionId: SESSION_ID,
     });
 
     assert.deepEqual(await readTranscriptTexts(filePath), ["a", "b", "c"]);
@@ -122,16 +109,16 @@ test("a new writer continues an existing transcript without duplicating lines", 
 
 test("a partial last line left by a crash is dropped before the next append", async () => {
   await withDataDir(async (spiritDataDir) => {
-    const filePath = resolveSessionTranscriptFilePath(spiritDataDir, "torn");
+    const filePath = resolveSessionTranscriptFilePath(spiritDataDir, SESSION_ID);
     await createSessionTranscriptWriter(spiritDataDir).appendSession({
       messages: [user("a")],
-      sessionKey: "torn",
+      sessionId: SESSION_ID,
     });
     await appendFile(filePath, '{"role":"user","content":[{"type":"te', "utf8");
 
     await createSessionTranscriptWriter(spiritDataDir).appendSession({
       messages: [user("a"), user("b")],
-      sessionKey: "torn",
+      sessionId: SESSION_ID,
     });
 
     assert.deepEqual(await readTranscriptTexts(filePath), ["a", "b"]);
@@ -141,29 +128,29 @@ test("a partial last line left by a crash is dropped before the next append", as
 test("concurrent appends are serialized", async () => {
   await withDataDir(async (spiritDataDir) => {
     const writer = createSessionTranscriptWriter(spiritDataDir);
-    const filePath = resolveSessionTranscriptFilePath(spiritDataDir, "queue");
+    const filePath = resolveSessionTranscriptFilePath(spiritDataDir, SESSION_ID);
 
     await Promise.all([
-      writer.appendSession({ messages: [user("a")], sessionKey: "queue" }),
-      writer.appendSession({ messages: [user("a"), user("b")], sessionKey: "queue" }),
-      writer.appendSession({ messages: [user("a"), user("b"), user("c")], sessionKey: "queue" }),
+      writer.appendSession({ messages: [user("a")], sessionId: SESSION_ID }),
+      writer.appendSession({ messages: [user("a"), user("b")], sessionId: SESSION_ID }),
+      writer.appendSession({ messages: [user("a"), user("b"), user("c")], sessionId: SESSION_ID }),
     ]);
 
     assert.deepEqual(await readTranscriptTexts(filePath), ["a", "b", "c"]);
   });
 });
 
-test("appendSubagent writes under transcripts/{sessionKey}/subagents/", async () => {
+test("appendSubagent writes under the session's subagents directory", async () => {
   await withDataDir(async (spiritDataDir) => {
     const filePath = await createSessionTranscriptWriter(spiritDataDir).appendSubagent({
       messages: [user("sub task")],
-      sessionKey: "sess-1",
+      sessionId: SESSION_ID,
       subagentSessionId: "subagent-1",
     });
 
     assert.equal(
       filePath,
-      resolveSubagentTranscriptFilePath(spiritDataDir, "sess-1", "subagent-1"),
+      resolveSubagentTranscriptFilePath(spiritDataDir, SESSION_ID, "subagent-1"),
     );
     assert.ok(filePath.endsWith(join("subagents", "subagent-1.jsonl")));
     assert.deepEqual(await readTranscriptTexts(filePath), ["sub task"]);

@@ -192,55 +192,7 @@ try {
   await host.saveSpiritConfig(dataDir, config);
   assert.equal(host.loadSpiritConfig(dataDir).fixture, product.quality);
   const desktopStorage = await load("packages/sessions/dist/host/storage.js");
-  const rewind = await load("packages/sessions/dist/host/rewind.js");
-  const { DesktopMessageTimeline } = await load(
-    "packages/sessions/dist/host/message-timeline.js",
-  );
-  const { normalizeTimelineSnapshotForPersistence } = await load(
-    "packages/sessions/dist/host/chat-schema.js",
-  );
-  let nextMessageId = 1;
-  const timeline = new DesktopMessageTimeline({ allocateMessageId: () => nextMessageId++ });
-  timeline.beginUserTurn("Controlled persistence fixture");
-  const desktopMessageTimeline = normalizeTimelineSnapshotForPersistence(timeline.snapshot());
   assert.equal(desktopStorage.spiritDataDir(), dataDir);
-  const sessionKey = await desktopStorage.saveStoredSession(undefined, {
-    chatSchemaVersion: 2,
-    llmHistory: [],
-    subagentSessions: [],
-    loopEnabled: false,
-    desktopMessageTimeline,
-    savedAtUnixMs: 1,
-    sessionDisplayName: product.quality,
-    workspaceRoot: workspace,
-  });
-  assert.equal(path.dirname(sessionKey), path.join(dataDir, "chats"));
-  const session = await desktopStorage.loadStoredSession(sessionKey);
-  assert.equal(session.sessionDisplayName, product.quality);
-  assert.equal((await desktopStorage.listStoredSessions())[0].path, sessionKey);
-  const checkpoint = { archive: { messages: [] }, desktopMessageTimeline };
-  await rewind.saveRewindCheckpointSnapshot(
-    dataDir,
-    session.rewind.sessionId,
-    "fixture",
-    checkpoint,
-  );
-  assert.deepEqual(
-    await rewind.loadRewindCheckpointSnapshot(dataDir, session.rewind.sessionId, "fixture"),
-    checkpoint,
-  );
-  const transcriptMessage = { role: "user", content: [{ type: "text", text: product.quality }] };
-  const transcriptDir = await host
-    .createSessionTranscriptWriter(dataDir)
-    .appendSession({ messages: [transcriptMessage], sessionKey });
-  assert.equal(transcriptDir, host.resolveTranscriptSessionDir(dataDir, sessionKey));
-  assert.deepEqual(
-    JSON.parse(await fsp.readFile(path.join(transcriptDir, "transcript.jsonl"), "utf8")),
-    transcriptMessage,
-  );
-  const todos = { spiritDataDir: dataDir, scope: { sessionKey } };
-  await host.createHostTodoStore(todos).write([{ title: product.quality, status: "pending" }]);
-  assert.equal((await host.createHostTodoStore(todos).list())[0].title, product.quality);
   for (const hostKind of ["cli", "desktop"]) {
     const extension = { spiritDataDir: dataDir, hostKind };
     await host
@@ -314,6 +266,46 @@ try {
   });
   assert.ok(metadata.ruleEntries.some((rule) => rule.content === product.quality));
   assert.ok(metadata.skillEntries.some((skill) => skill.source.name === "shared"));
+  // Sessions are stored by the daemon, in the product's own data directory.
+  const { DesktopMessageTimeline } = await load(
+    "packages/sessions/dist/host/message-timeline.js",
+  );
+  const { normalizeTimelineSnapshotForPersistence } = await load(
+    "packages/sessions/dist/host/chat-schema.js",
+  );
+  let nextMessageId = 1;
+  const timeline = new DesktopMessageTimeline({ allocateMessageId: () => nextMessageId++ });
+  timeline.beginUserTurn("Controlled persistence fixture");
+  const desktopMessageTimeline = normalizeTimelineSnapshotForPersistence(timeline.snapshot());
+  const stored = await own.call("session.importStored", {
+    workspaceRoot: workspace,
+    title: product.quality,
+    archive: {
+      messages: [],
+      assistantAux: [],
+      llmHistory: [{ role: "user", content: [{ type: "text", text: product.quality }] }],
+    },
+    desktopMessageTimeline,
+  });
+  assert.equal(
+    stored.transcriptPath,
+    path.join(dataDir, "sessions", stored.sessionId, "transcript.jsonl"),
+  );
+  assert.deepEqual(
+    (await own.call("session.listStored", {})).map((entry) => [entry.sessionId, entry.displayName]),
+    [[stored.sessionId, product.quality]],
+  );
+  const session = await own.call("session.loadStored", { sessionId: stored.sessionId });
+  assert.deepEqual(session.desktopMessageTimeline, desktopMessageTimeline);
+  await own.call("host.replaceSessionTodos", {
+    sessionId: stored.sessionId,
+    records: [{ id: "fixture", title: product.quality, status: "pending" }],
+  });
+  assert.equal(
+    (await own.call("host.listSessionTodos", { sessionId: stored.sessionId })).todos[0].title,
+    product.quality,
+  );
+  assert.ok((await fsp.stat(path.join(dataDir, "sessions.db"))).isFile());
   own.close();
   assert.equal((await listInstances(dataDir)).length, 1);
   process.send({
@@ -326,10 +318,8 @@ try {
     sharedConsumers: ["rules", "skills", "mcp", "hooks", "tasks"],
     persistence: [
       "config",
-      "chats",
-      "transcripts",
-      "rewind",
-      "todos",
+      "sessions.db",
+      "sessions",
       "extensions/cli",
       "extensions/desktop",
       "marketplaces",

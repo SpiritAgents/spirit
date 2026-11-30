@@ -1248,13 +1248,21 @@ export interface DesktopRuleListItem {
 
 /** Same as the `*.json` files saved by CLI `chat_store`. */
 export interface ActiveSessionSnapshot {
+  /** Session ID. */
   filePath: string;
   displayName: string;
   kind?: "stored" | "ephemeral";
   readOnly?: boolean;
+  /** True until the first user turn is submitted; a draft is not in the session list. */
+  draft?: boolean;
+  /** True for a side chat, which belongs to its split pane and is never listed. */
+  sideChat?: boolean;
+  /** Split pane the session was created for: a pane's draft, or its side chat. */
+  paneId?: string;
 }
 
 export interface SessionListItem {
+  /** Session ID. */
   path: string;
   displayName: string;
   modifiedAtUnixMs: number;
@@ -1264,9 +1272,9 @@ export interface SessionListItem {
   pinnedAtUnixMs?: number;
   kind?: "stored" | "ephemeral";
   readOnly?: boolean;
-  /** Canonical native Session ID used for continuation; older references may omit it. */
+  /** Session ID of a stored session; absent for in-memory debug sessions. */
   sessionId?: string;
-  /** Absolute path to transcripts/.../transcript.jsonl for this chat. */
+  /** Absolute path of the session's transcript.jsonl; empty for in-memory debug sessions. */
   transcriptPath: string;
   /** Agent turn in progress for this session (in-memory registry). */
   isBusy?: boolean;

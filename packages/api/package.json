@@ -64,6 +64,10 @@
       "types": "./dist/tools.d.ts",
       "default": "./dist/tools.js"
     },
+    "./stored-sessions": {
+      "types": "./dist/stored-sessions.d.ts",
+      "default": "./dist/stored-sessions.js"
+    },
     "./errors": {
       "types": "./dist/errors.d.ts",
       "default": "./dist/errors.js"

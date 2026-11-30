@@ -5,22 +5,15 @@ import {
   sanitizeSessionIdForFilename,
   sanitizeToolCallIdForFilename,
 } from "./spirit-filename-sanitize.js";
-import { TOOL_OUTPUT_ARCHIVES_DIR_NAME } from "./tool-output-archive-path.js";
+import { sessionToolOutputsDir } from "@spiritagent/config/data-paths";
 
-export {
-  isToolOutputArchivePath,
-  TOOL_OUTPUT_ARCHIVES_DIR_NAME,
-} from "./tool-output-archive-path.js";
+export { isToolOutputArchivePath } from "./tool-output-archive-path.js";
 
 export interface PersistToolOutputArchiveInput {
   content: string;
   sessionId?: string;
   toolCallId?: string;
   messageIndex?: number;
-}
-
-export function resolveToolOutputArchivesDir(spiritDataDir: string): string {
-  return path.join(spiritDataDir, TOOL_OUTPUT_ARCHIVES_DIR_NAME);
 }
 
 export function buildToolOutputArchiveFileName(
@@ -49,8 +42,10 @@ export async function persistToolOutputArchive(
   spiritDataDir: string,
   input: PersistToolOutputArchiveInput,
 ): Promise<string> {
-  const sessionKey = sanitizeSessionIdForFilename(input.sessionId);
-  const archivesDir = path.join(resolveToolOutputArchivesDir(spiritDataDir), sessionKey);
+  const archivesDir = sessionToolOutputsDir(
+    spiritDataDir,
+    sanitizeSessionIdForFilename(input.sessionId),
+  );
   await mkdir(archivesDir, { recursive: true });
 
   const fileName = buildToolOutputArchiveFileName(input.toolCallId, input.messageIndex);

@@ -1,5 +1,4 @@
 import { lookupPaneSessionSlice } from "@/lib/pane-desktop-snapshot";
-import { normalizeSessionPathKey } from "@/lib/session-path-kind";
 import type { DesktopSnapshot } from "@/types";
 
 /**
@@ -26,15 +25,14 @@ export function resolveSessionNavPending(input: {
   if (!activePath) {
     return true;
   }
-  return normalizeSessionPathKey(activePath) !== normalizeSessionPathKey(navTarget.path);
+  return activePath !== navTarget.path;
 }
 
 export type PaneContentStatus = "ready" | "pending-placeholder";
 
 /**
  * A pane's session data is only absent while a split-layout sync is in flight
- * (a stale layout path after promote, or a binding whose pane slices the host
- * has not loaded yet). Steady-state panes always resolve; only then does the
+ * (a binding whose pane slices the host has not loaded yet). Steady-state panes always resolve; only then does the
  * pane render a placeholder — ordinary session navigation freezes the previous
  * page instead of producing an intermediate blank frame.
  */
@@ -51,9 +49,9 @@ export function resolvePaneContentStatus(input: {
     // No per-pane slices: every pane projects the foreground snapshot.
     return "ready";
   }
-  const target = normalizeSessionPathKey(paneSessionPath);
+  const target = paneSessionPath;
   const activePath = snapshot.activeSession?.filePath;
-  if (activePath && normalizeSessionPathKey(activePath) === target) {
+  if (activePath && activePath === target) {
     return "ready";
   }
   return lookupPaneSessionSlice(snapshot, paneSessionPath) ? "ready" : "pending-placeholder";

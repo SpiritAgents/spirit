@@ -12,8 +12,6 @@ import {
 } from "@spiritagent/ui/composer";
 import { collectSplitLayoutLeaves, findLeafBySessionPath } from "@/lib/conversation-split-layout";
 import { isMarkdownPath } from "@/lib/file-picker-path";
-import { followSessionPathAlias } from "@/lib/session-path-alias";
-import { normalizeSessionPathKey } from "@/lib/session-path-kind";
 import type { DesktopSnapshot } from "@/types";
 
 // The context, shell, and target type live in @spiritagent/ui; re-exported here so existing
@@ -67,7 +65,7 @@ export function ComposerChipNavigateProvider({
       sessionPath: string | undefined,
       messages: { id: number }[] | undefined,
     ) => {
-      const key = sessionPath ? normalizeSessionPathKey(sessionPath) : "";
+      const key = sessionPath ? sessionPath : "";
       if (!key || !messages) {
         return;
       }
@@ -86,11 +84,11 @@ export function ComposerChipNavigateProvider({
 
     const knownSessionPathKeys = new Set<string>();
     for (const session of runtime.sessions) {
-      knownSessionPathKeys.add(normalizeSessionPathKey(session.path));
+      knownSessionPathKeys.add(session.path);
     }
     if (split.layout) {
       for (const leaf of collectSplitLayoutLeaves(split.layout)) {
-        knownSessionPathKeys.add(normalizeSessionPathKey(leaf.sessionPath));
+        knownSessionPathKeys.add(leaf.sessionPath);
       }
     }
     for (const key of loadedMessageIdsBySessionPath.keys()) {
@@ -113,7 +111,6 @@ export function ComposerChipNavigateProvider({
         path: skill.path,
       })),
       workspaceRoot: workspaceRoot ?? sourceWorkspaceRoot ?? "",
-      followSessionPathAlias,
       loadedMessageIdsBySessionPath,
       knownSessionPathKeys,
     };
@@ -201,8 +198,8 @@ export function ComposerChipNavigateProvider({
           return;
         }
         case "scroll-quote": {
-          const currentKey = paneSessionPath ? normalizeSessionPathKey(paneSessionPath) : "";
-          const targetKey = normalizeSessionPathKey(action.sessionPath);
+          const currentKey = paneSessionPath ? paneSessionPath : "";
+          const targetKey = action.sessionPath;
           const leaf = split.layout
             ? findLeafBySessionPath(split.layout, action.sessionPath)
             : undefined;

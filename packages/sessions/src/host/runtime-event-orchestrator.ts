@@ -91,10 +91,6 @@ export interface DesktopRuntimeEventOrchestratorOptions {
   setLastRuntimeError: (error: string) => void;
   refreshArchiveFromRuntime: () => void;
   dispatchExtensionEvent: (event: HostExtensionEvent) => void;
-  bindFileChangesToToolMessage: (
-    execution: RuntimeToolExecution<DesktopToolRequest>,
-    messageId: number,
-  ) => void;
   onTodoStoreMutated?: () => void;
   /** Incremental copy for the todo_write tool card: returns the session TODOs from before execution. */
   todoItemsBeforeWrite?: () => ReadonlyArray<{
@@ -1103,7 +1099,6 @@ export class DesktopRuntimeEventOrchestrator {
       if (execution.toolName === "subagent") {
         this.options.conversationSnapshotView.clearStandalonePendingAuxState();
       }
-      this.options.bindFileChangesToToolMessage(execution, message.id);
       if (execution.toolName.startsWith("todo_")) {
         this.options.onTodoStoreMutated?.();
       }

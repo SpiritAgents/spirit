@@ -5,12 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
 
-import {
-  buildToolOutputArchiveFileName,
-  persistToolOutputArchive,
-  resolveToolOutputArchivesDir,
-  TOOL_OUTPUT_ARCHIVES_DIR_NAME,
-} from "./tool-output-archive.js";
+import { buildToolOutputArchiveFileName, persistToolOutputArchive } from "./tool-output-archive.js";
 import {
   sanitizeSessionIdForFilename,
   sanitizeToolCallIdForFilename,
@@ -40,16 +35,12 @@ test("persistToolOutputArchive writes session-scoped archive with header", async
       content: "full tool output body",
     });
 
-    assert.match(filePath, /tool-output-archives[\\/]sess-one[\\/]call_123\.txt$/u);
+    assert.match(filePath, /sessions[\\/]sess-one[\\/]tool-outputs[\\/]call_123\.txt$/u);
     const body = await readFile(filePath, "utf8");
     assert.match(body, /^# spirit-tool-output-archive/u);
     assert.match(body, /# tool_call_id: call_123/u);
     assert.match(body, /# archived_at_unix_ms: \d+/u);
     assert.match(body, /---\nfull tool output body/u);
-    assert.equal(
-      resolveToolOutputArchivesDir(spiritDataDir).endsWith(TOOL_OUTPUT_ARCHIVES_DIR_NAME),
-      true,
-    );
   } finally {
     await rm(spiritDataDir, { recursive: true, force: true });
   }

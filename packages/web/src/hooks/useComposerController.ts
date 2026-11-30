@@ -84,7 +84,6 @@ import {
   resolveComposerDropAbsolutePaths,
   resolveComposerDropEffect,
 } from "@/lib/composer-file-drop";
-import { normalizePaneSessionPathKey } from "@/lib/pane-desktop-snapshot";
 import { resolvePaneCanSend, resolvePaneComposerBusy } from "@/lib/pane-conversation-controls";
 import type {
   DesktopSnapshot,
@@ -378,8 +377,7 @@ export function useComposerController({
     );
   }, [composerSegments, composerText, composerLocalFileAttachments.length]);
 
-  const paneSessionPathKey =
-    isPaneIsolated && paneSessionPath ? normalizePaneSessionPathKey(paneSessionPath) : "";
+  const paneSessionPathKey = isPaneIsolated && paneSessionPath ? paneSessionPath : "";
   const paneSendBusy =
     isPaneIsolated &&
     Boolean(paneSessionPathKey) &&

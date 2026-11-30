@@ -109,7 +109,6 @@ export class SubagentConversationProjection {
       setLastRuntimeError: () => {},
       refreshArchiveFromRuntime: () => {},
       dispatchExtensionEvent: () => {},
-      bindFileChangesToToolMessage: () => {},
       ...(mcpToolDisplayTitles ? { mcpToolDisplayTitles } : {}),
     });
   }

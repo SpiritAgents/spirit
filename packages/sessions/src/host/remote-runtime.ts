@@ -28,7 +28,8 @@ import type {
 } from "../runtime-presentation.js";
 import type { ModelRef } from "@spiritagent/config";
 import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
-import { isSessionId } from "../session-storage-identity.js";
+import type { StoredSessionOrigin, TimelineTurnsUpdate } from "@spiritagent/api/stored-sessions";
+import { isSessionId } from "../session-id.js";
 import { loadModelProfile } from "@spiritagent/config/credentials";
 import {
   requireServerConnector,
@@ -47,7 +48,6 @@ import {
   buildDesktopUiMarkdownPromptSection,
 } from "./desktop-ui-markdown-prompt.js";
 import { sameWorkspaceRoot } from "./service-utils.js";
-import { sameSessionPath } from "./session-path.js";
 
 type PresentationArchive = ChatArchive & {
   presentation?: RuntimePresentationState;
@@ -66,16 +66,16 @@ type PendingPresentationEvent =
 interface RemoteDesktopRuntimeInput {
   restorePresentation?: boolean;
   dataDir: string;
+  /** Session to open; the daemon creates it when it does not hold it yet. */
+  sessionId: string;
   workspaceRoot: string;
   modelRef: ModelRef;
   agentMode: "agent" | "plan" | "ask" | "debug";
   archive: ChatArchive;
   approvalLevel: "default" | "auto-approval" | "bypass-approval";
-  todoSessionKey?: string;
   /** Current web tool toggles; pushed on attach so reused daemon sessions re-sync with config.json. */
   webToolExposure?: { providerToolsEnabled: boolean; webFetchEnabled: boolean };
-  /** Resolved chat file path for multi-host session identity. */
-  conversationKey?: string;
+  /** Title of a session the daemon creates; an existing session keeps its own. */
   title?: string;
   workLocation?: import("@spiritagent/api/work-location").WorkLocationKind;
   worktreePath?: string;
@@ -86,7 +86,8 @@ interface RemoteDesktopRuntimeInput {
    * config.json without changing the model name, which the attach-time name comparison cannot see.
    */
   refreshDaemonConfig?: boolean;
-  sessionKind?: "default" | "dream-collector" | "subagent";
+  sessionKind?: "default" | "side-chat" | "automation" | "dream-collector";
+  origin?: Pick<StoredSessionOrigin, "automationId" | "automationRunId" | "sourceSessionId">;
   dreamScope?: HostDreamScope;
   dreamSourceSession?: HostDreamSourceSessionRef;
   /** Desktop Web: `<basic_info>` host override with page URL. */
@@ -221,20 +222,6 @@ export async function closeSharedDesktopServerClient(): Promise<void> {
   }
 }
 
-function isConversationKeyAttachMiss(error: unknown): boolean {
-  return error instanceof Error && error.message.includes("no live session for conversationKey");
-}
-
-function isStaleDaemonWorkspaceAttach(error: unknown): boolean {
-  return (
-    error instanceof Error && error.message.includes("stale daemon workspace for conversationKey")
-  );
-}
-
-function isOpenRemoteAttachFallback(error: unknown): boolean {
-  return isConversationKeyAttachMiss(error) || isStaleDaemonWorkspaceAttach(error);
-}
-
 function buildRemoteDesktopRuntime(
   client: ServerRpcClient,
   sessionId: string,
@@ -266,18 +253,13 @@ async function applyRemoteSessionPreferences(
   runtime: RemoteDesktopRuntime,
   input: Pick<
     RemoteDesktopRuntimeInput,
-    "approvalLevel" | "todoSessionKey" | "archive" | "agentMode" | "webToolExposure"
+    "approvalLevel" | "archive" | "agentMode" | "webToolExposure"
   >,
 ): Promise<void> {
   await runtime.clientCall("session.setApprovalLevel", { approvalLevel: input.approvalLevel });
   // When Attach reuses an existing daemon session, the mode must be re-synced; otherwise the UI/host config
   // has switched to Plan while the daemon still keeps the Agent from creation (no create_plan / system still says You are in Agent mode).
   await runtime.clientCall("session.setMode", { mode: input.agentMode });
-  if (input.todoSessionKey?.trim()) {
-    await runtime.clientCall("session.setTodoSessionKey", {
-      sessionKey: input.todoSessionKey.trim(),
-    });
-  }
   // Same re-sync rationale as setMode: the daemon session resolves the toggles at creation,
   // so a reused session can lag behind a config.json edit made while it was running.
   if (input.webToolExposure) {
@@ -333,51 +315,26 @@ async function syncDaemonSessionModelIfNeeded(
   };
 }
 
-export async function attachRemoteDesktopRuntime(
-  input: RemoteDesktopRuntimeInput & { conversationKey: string },
-): Promise<RemoteDesktopRuntime> {
-  const client = await sharedDesktopServerClient(input.dataDir);
-  const attached = await client.call<SessionAttachResult>("session.attach", {
-    conversationKey: input.conversationKey,
-  });
-  const synced = await syncDaemonSessionModelIfNeeded(client, input, attached);
-  const daemonWorkspaceRoot = synced.session.workspaceRoot?.trim();
-  if (daemonWorkspaceRoot && !sameWorkspaceRoot(daemonWorkspaceRoot, input.workspaceRoot)) {
-    await client.call("session.close", { sessionId: synced.session.sessionId });
-    throw new Error(`stale daemon workspace for conversationKey: ${input.conversationKey}`);
-  }
-  if (input.title?.trim()) {
-    await client.call("session.rename", {
-      sessionId: synced.session.sessionId,
-      title: input.title.trim(),
-    });
-  }
-  const runtime = buildRemoteDesktopRuntime(client, synced.session.sessionId, input);
-  try {
-    await runtime.initializeFromSnapshot(synced.snapshot, input.restorePresentation);
-    await applyRemoteSessionPreferences(runtime, input);
-    return runtime;
-  } catch (error) {
-    await runtime.close().catch(() => undefined);
-    throw error;
-  }
-}
-
-export async function createRemoteDesktopRuntime(
+/**
+ * Opens the daemon session of a Workbench session and attaches to it. Opening is idempotent:
+ * the daemon returns the live session, restores a stored one, or creates it.
+ */
+export async function openRemoteDesktopRuntime(
   input: RemoteDesktopRuntimeInput,
 ): Promise<RemoteDesktopRuntime> {
   const client = await sharedDesktopServerClient(input.dataDir);
   const created = await client.call<SessionCreateResult>("session.create", {
+    sessionId: input.sessionId,
     workspaceRoot: input.workspaceRoot,
     modelRef: input.modelRef,
     agentMode: input.agentMode,
     approvalLevel: input.approvalLevel,
-    ...(input.todoSessionKey ? { todoSessionKey: input.todoSessionKey } : {}),
-    ...(input.conversationKey ? { conversationKey: input.conversationKey } : {}),
+    ...(input.title?.trim() ? { title: input.title.trim() } : {}),
     workLocation: input.workLocation,
     ...(input.worktreePath ? { worktreePath: input.worktreePath } : {}),
     ...(input.worktreeBranch ? { worktreeBranch: input.worktreeBranch } : {}),
-    ...(input.sessionKind === "dream-collector" ? { sessionKind: "dream-collector" } : {}),
+    ...(input.sessionKind ? { kind: input.sessionKind } : {}),
+    ...(input.origin ? { origin: input.origin } : {}),
     ...(input.dreamScope ? { dreamScope: input.dreamScope } : {}),
     ...(input.dreamSourceSession ? { dreamSourceSession: input.dreamSourceSession } : {}),
     ...(input.sessionKind === "dream-collector"
@@ -388,35 +345,25 @@ export async function createRemoteDesktopRuntime(
         }),
     ...(input.basicInfoHost ? { basicInfoHost: input.basicInfoHost } : {}),
   });
-  await client.call("session.attach", { sessionId: created.sessionId });
-  if (input.title?.trim()) {
-    await client.call("session.rename", {
-      sessionId: created.sessionId,
-      title: input.title.trim(),
-    });
+  const attached = await client.call<SessionAttachResult>("session.attach", {
+    sessionId: created.sessionId,
+  });
+  const daemonWorkspaceRoot = attached.session.workspaceRoot?.trim();
+  if (daemonWorkspaceRoot && !sameWorkspaceRoot(daemonWorkspaceRoot, input.workspaceRoot)) {
+    await client.call("session.detach", { sessionId: created.sessionId });
+    throw new Error(`The session belongs to a different workspace: ${daemonWorkspaceRoot}`);
   }
+  const synced = await syncDaemonSessionModelIfNeeded(client, input, attached);
   const runtime = buildRemoteDesktopRuntime(client, created.sessionId, input);
   try {
-    await runtime.initialize(created.restoredFromDisk === true, input.restorePresentation);
+    await runtime.initializeFromSnapshot(synced.snapshot, input.restorePresentation);
+    // The daemon session may be older than this host's settings, so they are applied again.
+    await applyRemoteSessionPreferences(runtime, input);
     return runtime;
   } catch (error) {
     await runtime.close().catch(() => undefined);
     throw error;
   }
-}
-
-/** Attach an existing live session, or create and hydrate when none is registered. */
-export async function openRemoteDesktopRuntime(
-  input: RemoteDesktopRuntimeInput & { conversationKey: string },
-): Promise<RemoteDesktopRuntime> {
-  try {
-    return await attachRemoteDesktopRuntime(input);
-  } catch (error) {
-    if (!isOpenRemoteAttachFallback(error)) {
-      throw error;
-    }
-  }
-  return createRemoteDesktopRuntime(input);
 }
 
 export class RemoteDesktopRuntime {
@@ -485,22 +432,6 @@ export class RemoteDesktopRuntime {
     this.unsubscribe = client.onNotification(listener);
   }
 
-  async initialize(restoredFromDisk = false, restorePresentation = false): Promise<void> {
-    if (
-      !restoredFromDisk &&
-      (this.archive.llmHistory.length > 0 || (this.archive.subagentSessions?.length ?? 0) > 0)
-    ) {
-      await this.client.call("session.replaceFromArchive", {
-        sessionId: this.sessionId,
-        archive: this.archive,
-      });
-    }
-    const result = await this.client.call<SessionPollResult>("session.poll", {
-      sessionId: this.sessionId,
-    });
-    await this.initializeFromSnapshot(result.snapshot, restorePresentation);
-  }
-
   async initializeFromSnapshot(
     snapshot: BridgeRuntimeSnapshot,
     restorePresentation = false,
@@ -541,6 +472,8 @@ export class RemoteDesktopRuntime {
     );
     return {
       timeline: archive.desktopMessageTimeline,
+      /** Presentation sequence the daemon stored `timeline` at. */
+      timelineSequence: archive.desktopPresentationSequence ?? 0,
       entries,
       notifications: archive.backgroundTaskNotifications ?? [],
     };
@@ -570,24 +503,40 @@ export class RemoteDesktopRuntime {
     });
   }
 
+  /** Presentation sequence the projected timeline reflects. */
+  presentationSequence(): number {
+    return this.projectedPresentationSequence;
+  }
+
   /**
-   * Best-effort push of the authoritative desktop timeline snapshot. Pushes
-   * stay ordered per session; a failed push is logged and dropped (the next
-   * persist boundary re-pushes a full snapshot, so nothing needs a retry).
+   * Stores the changed turns of the projected timeline. Pushes stay ordered per session; a
+   * failed push is logged and reported to `onFailure`, and nothing is retried.
    */
-  pushDesktopTimeline(timeline: PersistedDesktopTimelineTurnSnapshot[]): void {
+  pushDesktopTimeline(
+    update: TimelineTurnsUpdate & {
+      subagentTimelines?: Record<string, TimelineTurnsUpdate>;
+      retainSubagentTimelines?: string[];
+    },
+    onFailure: () => void,
+  ): void {
     const presentationSequence = this.projectedPresentationSequence;
     this.timelinePushTail = this.timelinePushTail.then(async () => {
       try {
         await this.client.call("session.pushDesktopTimeline", {
           sessionId: this.sessionId,
-          timeline,
           presentationSequence,
+          ...update,
         });
       } catch (error) {
         console.warn("[desktop-host] pushDesktopTimeline failed", error);
+        onFailure();
       }
     });
+  }
+
+  /** Resolves once every queued timeline push has been sent. */
+  async timelinePushesSettled(): Promise<void> {
+    await this.timelinePushTail;
   }
 
   async clientCall(method: string, params: Record<string, unknown>): Promise<unknown> {
@@ -603,17 +552,24 @@ export class RemoteDesktopRuntime {
     explicitImages: string[] = [],
     explicitWorkspaceFiles: PendingWorkspaceFile[] = [],
     activeSkills: LlmActiveSkill[] = [],
+    /** The user message of the turn; the daemon records a rewind checkpoint for it. */
+    rewind?: { messageId: number; messageIndex: number; timelineTurns: number },
   ): Promise<void> {
     await this.startTurnRpc("session.submitUserTurn", {
       text,
       explicitImages,
       explicitWorkspaceFiles,
       activeSkills,
+      ...(rewind ? { rewind } : {}),
     });
   }
 
-  async startImplementing(): Promise<void> {
-    await this.startTurnRpc("session.startImplementing", {});
+  async startImplementing(rewind?: {
+    messageId: number;
+    messageIndex: number;
+    timelineTurns: number;
+  }): Promise<void> {
+    await this.startTurnRpc("session.startImplementing", rewind ? { rewind } : {});
   }
 
   private async startTurnRpc(method: string, params: Record<string, unknown>): Promise<void> {
@@ -1357,18 +1313,6 @@ export function remoteDesktopSessionId(runtime: unknown): string | undefined {
   return typeof sessionId === "string" ? sessionId : undefined;
 }
 
-export async function migrateRemoteConversationKey(
-  runtime: unknown,
-  nextConversationKey: string,
-): Promise<void> {
-  if (!(runtime instanceof RemoteDesktopRuntime)) {
-    return;
-  }
-  await runtime.clientCall("session.migrateConversationKey", {
-    conversationKey: nextConversationKey,
-  });
-}
-
 export async function disposeRemoteDesktopRuntime(runtime: unknown): Promise<void> {
   if (runtime instanceof RemoteDesktopRuntime) {
     await runtime.dispose();
@@ -1384,26 +1328,6 @@ export async function closeRemoteDesktopRuntime(
   }
 }
 
-export async function closeRemoteDesktopConversation(
-  dataDir: string,
-  conversationKey: string,
-  runtime: unknown,
-): Promise<void> {
-  if (runtime instanceof RemoteDesktopRuntime) {
-    await runtime.close({ closeSession: true });
-    return;
-  }
-  const client = await sharedDesktopServerClient(dataDir);
-  const sessions =
-    await client.call<{ sessionId: string; conversationKey?: string }[]>("session.list");
-  const session = sessions.find(
-    (entry) => entry.conversationKey && sameSessionPath(entry.conversationKey, conversationKey),
-  );
-  if (!session) return;
-  await client.call("session.attach", { sessionId: session.sessionId });
-  await client.call("session.close", { sessionId: session.sessionId });
-}
-
 export function remoteDesktopRuntimeNeedsProjection(runtime: unknown): boolean {
   return runtime instanceof RemoteDesktopRuntime && runtime.needsProjection();
 }
@@ -1416,19 +1340,14 @@ export async function ensureRemoteChildSessionArchivesFresh(runtime: unknown): P
   return true;
 }
 
+/**
+ * The session a subagent tool call prompted, when that session is one the user can open
+ * rather than a subagent of the caller.
+ */
 export async function resolveRemoteUserSessionTarget(
   runtime: unknown,
   parentToolCallId: string,
-): Promise<
-  | {
-      conversationKey: string;
-      workspaceRoot: string;
-      workLocation?: "local" | "worktree";
-      worktreePath?: string;
-      worktreeBranch?: string;
-    }
-  | undefined
-> {
+): Promise<string | undefined> {
   if (!(runtime instanceof RemoteDesktopRuntime)) return undefined;
   const target = runtime
     .childSessionArchives()
@@ -1438,30 +1357,13 @@ export async function resolveRemoteUserSessionTarget(
   const result = await runtime.clientCall("session.list", {});
   const sessions =
     result && typeof result === "object" && "sessions" in result && Array.isArray(result.sessions)
-      ? (result.sessions as Array<{
-          sessionId: string;
-          sessionKind?: string;
-          conversationKey?: string;
-          workspaceRoot: string;
-          workLocation?: "local" | "worktree";
-          worktreePath?: string;
-          worktreeBranch?: string;
-        }>)
+      ? (result.sessions as Array<{ sessionId: string; sessionKind?: string }>)
       : [];
-  const session = sessions.find(
-    (session) =>
-      session.sessionId === sessionId &&
-      session.sessionKind !== "subagent" &&
-      Boolean(session.conversationKey?.trim()),
-  );
-  if (!session?.conversationKey) return undefined;
-  return {
-    conversationKey: session.conversationKey,
-    workspaceRoot: session.workspaceRoot,
-    ...(session.workLocation ? { workLocation: session.workLocation } : {}),
-    ...(session.worktreePath ? { worktreePath: session.worktreePath } : {}),
-    ...(session.worktreeBranch ? { worktreeBranch: session.worktreeBranch } : {}),
-  };
+  return sessions.some(
+    (session) => session.sessionId === sessionId && session.sessionKind === "default",
+  )
+    ? sessionId
+    : undefined;
 }
 
 export async function abortRemoteDesktopShell(

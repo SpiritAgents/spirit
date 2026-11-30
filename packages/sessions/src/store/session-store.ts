@@ -7,7 +7,6 @@ import type {
   BackgroundTaskRecord,
   ChatArchive,
   SubagentSessionArchiveEntry,
-  SubagentSessionOrigin,
 } from "@spiritagent/agent-core";
 import type { WorkLocationKind } from "@spiritagent/api/work-location";
 import type { ModelRef } from "@spiritagent/config";
@@ -17,41 +16,29 @@ import type {
   RuntimePresentationEntry,
   RuntimePresentationState,
 } from "../runtime-presentation.js";
-import type { HostTodoRecord } from "../todo-store.js";
+import type {
+  StoredSessionKind,
+  StoredSessionOrigin,
+  StoredSessionTitleSource,
+} from "@spiritagent/api/stored-sessions";
+import type { HostTodoRecord } from "@spiritagent/api/tools";
 
 import { SessionDatabase, type SqlRow, type SqlValue } from "./database.js";
-import {
-  assertSessionId,
-  sessionBlobsDir,
-  sessionFilesDir,
-  sessionsDatabasePath,
-} from "./paths.js";
+import { assertSessionId } from "../session-id.js";
+import { sessionBlobsDir, sessionFilesDir, sessionsDatabasePath } from "./paths.js";
 
-export type StoredSessionKind =
-  | "default"
-  | "subagent"
-  | "dream-collector"
-  | "automation"
-  | "side-chat";
+export type {
+  StoredSessionKind,
+  StoredSessionOrigin,
+  StoredSessionTitleSource,
+} from "@spiritagent/api/stored-sessions";
 
-export type StoredSessionTitleSource = "seed" | "llm" | "manual";
 export type StoredSessionApprovalLevel = "default" | "auto-approval" | "bypass-approval";
-
-/** Where a session came from, when it was not started directly by a user. */
-export interface StoredSessionOrigin {
-  subagentOrigin?: SubagentSessionOrigin;
-  automationId?: string;
-  automationRunId?: string;
-  /** Session a side chat or fork was copied from. */
-  sourceSessionId?: string;
-}
 
 export interface StoredSession {
   id: string;
   kind: StoredSessionKind;
   workspaceRoot: string;
-  /** Chat file path a host addresses the session by. */
-  conversationKey?: string;
   title?: string;
   titleSource?: StoredSessionTitleSource;
   gitBranch?: string;
@@ -78,7 +65,6 @@ export interface CreateStoredSessionInput {
   id: string;
   kind?: StoredSessionKind;
   workspaceRoot: string;
-  conversationKey?: string;
   title?: string;
   titleSource?: StoredSessionTitleSource;
   gitBranch?: string;
@@ -100,7 +86,6 @@ export interface CreateStoredSessionInput {
 export interface StoredSessionPatch {
   kind?: StoredSessionKind;
   workspaceRoot?: string;
-  conversationKey?: string | null;
   title?: string | null;
   titleSource?: StoredSessionTitleSource | null;
   gitBranch?: string | null;
@@ -204,7 +189,7 @@ type HistoryEntry = ChatArchive["llmHistory"][number];
 const INLINE_FILE_CONTENT_MAX_BYTES = 256 * 1024;
 const MAIN_TIMELINE_SCOPE = "";
 
-const SESSION_COLUMNS = `id, kind, workspace_root, conversation_key, title, title_source, git_branch, work_location,
+const SESSION_COLUMNS = `id, kind, workspace_root, title, title_source, git_branch, work_location,
   worktree_path, worktree_branch, agent_mode, model_ref, approval_level, loop_enabled,
   active_plan_path, pinned_at, created_at, updated_at, origin, initialized, client_state`;
 
@@ -247,7 +232,6 @@ function assertPresentationState(state: RuntimePresentationState): void {
 }
 
 function sessionFromRow(row: SqlRow): StoredSession {
-  const conversationKey = optionalText(row.conversation_key);
   const title = optionalText(row.title);
   const titleSource = optionalText(row.title_source) as StoredSessionTitleSource | undefined;
   const gitBranch = optionalText(row.git_branch);
@@ -264,7 +248,6 @@ function sessionFromRow(row: SqlRow): StoredSession {
     id: String(row.id),
     kind: String(row.kind) as StoredSessionKind,
     workspaceRoot: String(row.workspace_root),
-    ...(conversationKey ? { conversationKey } : {}),
     ...(title ? { title } : {}),
     ...(titleSource ? { titleSource } : {}),
     ...(gitBranch ? { gitBranch } : {}),
@@ -321,14 +304,13 @@ export class SessionStore {
     const now = Date.now();
     const createdAt = input.createdAtUnixMs ?? now;
     this.database.run(
-      `INSERT INTO sessions (id, kind, workspace_root, conversation_key, title, title_source,
+      `INSERT INTO sessions (id, kind, workspace_root, title, title_source,
          git_branch, work_location, worktree_path, worktree_branch, agent_mode, model_ref,
          approval_level, active_plan_path, pinned_at, created_at, updated_at, origin, client_state)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       assertSessionId(input.id),
       input.kind ?? "default",
       input.workspaceRoot,
-      input.conversationKey ?? null,
       input.title ?? null,
       input.titleSource ?? null,
       input.gitBranch ?? null,
@@ -374,7 +356,6 @@ export class SessionStore {
     };
     set("kind", patch.kind);
     set("workspace_root", patch.workspaceRoot);
-    set("conversation_key", patch.conversationKey);
     set("title", patch.title);
     set("title_source", patch.titleSource);
     set("git_branch", patch.gitBranch);

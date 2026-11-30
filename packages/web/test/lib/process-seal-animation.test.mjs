@@ -20,8 +20,7 @@ function planForNewGroup(state, viewKey, groupId, options) {
 
 test("isLiveComposeViewKey detects compose view keys", () => {
   assert.equal(isLiveComposeViewKey("__no-session__:main"), true);
-  assert.equal(isLiveComposeViewKey("todo-scope:abc:main"), true);
-  assert.equal(isLiveComposeViewKey("/tmp/chat.json:main"), false);
+  assert.equal(isLiveComposeViewKey("11111111-1111-4111-8111-111111111111:main"), false);
 });
 
 test("resolveProcessSealLiveTurnActive is false during session navigation busy state", () => {

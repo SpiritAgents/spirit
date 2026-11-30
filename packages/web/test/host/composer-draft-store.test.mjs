@@ -22,8 +22,11 @@ function createMemoryStorage() {
   };
 }
 
-test("normalizeComposerSessionKey normalizes Windows-style paths", () => {
-  assert.equal(normalizeComposerSessionKey("D:\\Spirit\\Chats\\A.json"), "d:/spirit/chats/a.json");
+test("normalizeComposerSessionKey keeps a session ID as the draft key", () => {
+  assert.equal(
+    normalizeComposerSessionKey(" 11111111-1111-4111-8111-111111111111 "),
+    "11111111-1111-4111-8111-111111111111",
+  );
 });
 
 test("writeComposerDraft and readComposerDraft round-trip text attachments and segments", () => {

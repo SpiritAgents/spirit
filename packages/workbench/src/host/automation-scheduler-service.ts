@@ -43,7 +43,7 @@ export interface AutomationSchedulerServiceContext {
   ): void;
   onAutomationTriggerError?(definition: HostAutomationDefinition, error?: string): void;
   notifySessionListUpdated(): void;
-  syncSessionFromDisk?(sessionPath: string): void | Promise<void>;
+  reloadSession?(sessionId: string): void | Promise<void>;
   listAutomationTriggerContributions(): Promise<RegisteredAutomationTriggerContribution[]>;
   pollAutomationTrigger(request: {
     extensionId: string;
@@ -457,7 +457,7 @@ async function launchAutomationRun(
           onRunFinished: (definition, run, finalReply) =>
             ctx.onAutomationRunFinished?.(definition, run, finalReply),
           notifySessionListUpdated: () => ctx.notifySessionListUpdated(),
-          syncSessionFromDisk: (sessionPath) => ctx.syncSessionFromDisk?.(sessionPath),
+          reloadSession: (sessionId) => ctx.reloadSession?.(sessionId),
         });
     if (run && input.markFiredAtUnixMs !== undefined) {
       await store.markFired(input.definition.id, input.markFiredAtUnixMs);

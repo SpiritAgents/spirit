@@ -27,8 +27,6 @@ test("buildDreamCollectorRemoteCreateInput shapes daemon session.create payload"
   assert.equal(input.dreamSourceSession.displayName, "Source chat");
   assert.equal(input.dreamSourceSession.savedAtUnixMs, 1_700_000_000_000);
   assert.deepEqual(input.archive.llmHistory, []);
-  assert.equal(input.conversationKey, undefined);
-  assert.equal(input.todoSessionKey, undefined);
 });
 
 test("buildDreamCollectorRemoteCreateInput defaults approval to auto-approval", () => {

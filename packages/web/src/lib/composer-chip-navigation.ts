@@ -3,10 +3,6 @@ import { looksLikeAbsolutePath } from "./file-picker-path.js";
 import { tryResolveWorkspaceRelativePath } from "./read-file-tool-navigation.js";
 import { skillSlashAlias } from "@spiritagent/ui/composer";
 import {
-  isSideChatPaneProvisionalSessionPath,
-  normalizeSessionPathKey,
-} from "./session-path-kind.js";
-import {
   isWorkspaceDirectoryChipPath,
   COMPOSER_CHIP_NAVIGATE_POINTER_THRESHOLD_PX,
   pointerMovedBeyondChipNavigateThreshold,
@@ -42,7 +38,6 @@ export type ComposerChipNavigateEnv = {
   sessions: readonly ComposerChipNavigateSession[];
   skills: readonly ComposerChipNavigateSkill[];
   workspaceRoot: string;
-  followSessionPathAlias?: (path: string) => string;
   loadedMessageIdsBySessionPath?: ReadonlyMap<string, ReadonlySet<number>>;
   knownSessionPathKeys?: ReadonlySet<string>;
 };
@@ -89,12 +84,12 @@ export function resolveSessionChatPathFromTranscript(
   sessions: readonly ComposerChipNavigateSession[],
   transcriptPath: string,
 ): string | undefined {
-  const target = normalizeSessionPathKey(transcriptPath);
+  const target = transcriptPath;
   if (!target) {
     return undefined;
   }
   for (const session of sessions) {
-    if (normalizeSessionPathKey(session.transcriptPath) === target) {
+    if (session.transcriptPath === target) {
       return session.path;
     }
   }
@@ -233,10 +228,9 @@ export function resolveComposerChipNavigate(
       if (!rawPath || typeof messageId !== "number" || !Number.isFinite(messageId)) {
         return { navigable: false };
       }
-      const sessionPath = env.followSessionPathAlias?.(rawPath) ?? rawPath;
-      const pathKey = normalizeSessionPathKey(sessionPath);
-      const canReopenClosedSideChat =
-        target.quoteOrigin === "side-chat" || isSideChatPaneProvisionalSessionPath(sessionPath);
+      const sessionPath = rawPath;
+      const pathKey = sessionPath;
+      const canReopenClosedSideChat = target.quoteOrigin === "side-chat";
       if (
         !canReopenClosedSideChat &&
         env.knownSessionPathKeys &&

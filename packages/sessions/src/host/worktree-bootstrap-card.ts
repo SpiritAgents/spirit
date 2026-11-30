@@ -4,7 +4,6 @@ import type { SubagentSessionStatus } from "@spiritagent/agent-core";
 import i18n from "../lib/i18n-host.js";
 import { phaseToVerbContext } from "../lib/tool-verb-context.js";
 import type { ToolBlockSnapshot } from "../types.js";
-import type { DesktopRewindCheckpointSnapshot } from "./rewind.js";
 import type { DesktopMessageTimeline } from "./message-timeline.js";
 
 export const WORKTREE_BOOTSTRAP_TOOL_NAME = "worktree_bootstrap";
@@ -17,7 +16,8 @@ export interface PendingWorktreeBootstrap {
   displayText: string;
   explicitWorkspaceFiles?: PendingWorkspaceFile[];
   userMessageId: number;
-  beforeUserCheckpoint: DesktopRewindCheckpointSnapshot;
+  /** Stored timeline turns before the user message; the daemon rewinds the timeline to them. */
+  timelineTurnsBeforeTurn: number;
   phase: WorktreeBootstrapPhase;
   error?: string;
 }

@@ -56,7 +56,7 @@ not branch on provider or vendor identity.
 | `process`         | Shell selection, subprocess execution, supervision, environment, and exit behavior                                                        |
 | `tools`           | Built-in tool parsing, authorization, execution, search, web fetch, output archives, and generated-resource support                       |
 | `workspace`       | Git, worktrees, files, references, ignore handling, media, apply-diff, and rewind file restoration                                        |
-| `sessions`        | Runtime and Workbench session persistence, transcripts, leases, background tasks, TODOs, fork/rewind, and event projection                |
+| `sessions`        | The session store (SQLite), transcripts, leases, background tasks, TODOs, fork/rewind, and the Workbench session presentation             |
 | `automations`     | Automation and Dream definitions, persistence, scheduling, retention, progress, and logs                                                  |
 | `extensions`      | Extension installation, marketplace, process/UI runtime, and contribution collection                                                      |
 
@@ -67,6 +67,11 @@ contracts from `agent-core`.
 
 - `sessions` receives its daemon connector through injection. It does not
   import the server client.
+- The session store (`sessions/src/store`) is opened only by the daemon
+  (`server`) and `acp-server`. The Workbench, HTTP, and Web never read or
+  write session data themselves: they call the daemon by session ID.
+- A session is identified by its session ID everywhere. Do not derive
+  identity or behavior from a file path or from the shape of an identifier.
 - `tools` receives TODO and Dream stores through narrow ports. Output archives
   stay in `tools`, preventing a session/tool cycle.
 - `instructions`, `mcp`, and `hooks` receive extension contributions as data.
@@ -91,8 +96,8 @@ or manifests. The domain dependency graph must remain acyclic.
 ### Server
 
 `packages/server` is the single Agent Runtime daemon. It owns live sessions,
-turns, approvals, client authentication, WebSocket/JSON-RPC transport, and the
-instance registry. It composes domain services for local typed RPC clients.
+stored session data, turns, approvals, client authentication,
+WebSocket/JSON-RPC transport, and the instance registry. It composes domain services for local typed RPC clients.
 
 Daemon RPC names and HTTP command names are internal, evolvable contracts during
 early development. Rename or reshape them together with their callers whenever a
@@ -155,7 +160,7 @@ locale tree. Model-visible prompts and tool output are not localized.
    or tool behavior requires the eval process in `AGENTS.md`.
 3. Share cross-platform behavior through TypeScript domain services and typed
    daemon RPC. Keep only genuinely platform-specific behavior in adapters.
-4. Preserve existing configuration, chat schema v2, credential, RPC, and HTTP
+4. Preserve existing configuration, session store, credential, RPC, and HTTP
    formats unless a change explicitly targets them.
 5. Add focused contract tests for the owning domain and client adapter. Run
    boundary checks, relevant builds/tests, and `cargo test -p spirit` when the

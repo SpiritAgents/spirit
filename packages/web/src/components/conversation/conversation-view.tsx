@@ -40,7 +40,6 @@ import type { EditorFileTarget } from "@/lib/workspace-editor-navigation";
 import { scrollAreaViewport } from "@/lib/scroll-area-viewport";
 import type { ActiveWorkspaceFileReferenceQuery } from "@spiritagent/ui/composer";
 import type { MessageQuoteAttachment } from "@spiritagent/ui/composer";
-import { isSideChatPaneProvisionalSessionPath } from "@/lib/session-path-kind";
 import type { ActiveSkillSlashQuery, SkillSlashSuggestion } from "@spiritagent/ui/composer";
 import type { ComposerLocalFileAttachmentView } from "@spiritagent/ui/composer";
 import { cn } from "@/lib/utils";
@@ -408,8 +407,7 @@ export function ConversationView({
   );
   const quoteSessionPath = composerDock.paneSessionPath ?? snapshot?.activeSession?.filePath;
   const quoteOrigin =
-    (paneId && split.isSideChatPane(paneId)) ||
-    (quoteSessionPath ? isSideChatPaneProvisionalSessionPath(quoteSessionPath) : false)
+    (paneId && split.isSideChatPane(paneId)) || snapshot?.activeSession?.sideChat === true
       ? "side-chat"
       : "session";
   const navPlaceholderActive = paneContentStatus === "pending-placeholder";

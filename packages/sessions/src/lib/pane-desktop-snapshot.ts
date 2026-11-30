@@ -1,25 +1,37 @@
-import type { DesktopSnapshot, PaneSessionSlice } from "@/types";
-
-function normalizeSessionPathKey(sessionPath: string): string {
-  return sessionPath.replace(/\\/g, "/").toLowerCase();
-}
-
-export const normalizePaneSessionPathKey = normalizeSessionPathKey;
+import type { ActiveSessionSnapshot, DesktopSnapshot, PaneSessionSlice } from "@/types";
 
 export function lookupPaneSessionSlice(
   snapshot: DesktopSnapshot | null | undefined,
   sessionPath: string,
 ): PaneSessionSlice | undefined {
-  if (!snapshot?.paneSessions) {
-    return undefined;
+  return snapshot?.paneSessions?.[sessionPath];
+}
+
+/** What the host reports about a session shown in the foreground or in a split pane. */
+export function findShownSession(
+  snapshot: DesktopSnapshot | null | undefined,
+  sessionPath: string,
+): ActiveSessionSnapshot | undefined {
+  if (snapshot?.activeSession?.filePath === sessionPath) {
+    return snapshot.activeSession;
   }
-  const target = normalizeSessionPathKey(sessionPath);
-  for (const [key, slice] of Object.entries(snapshot.paneSessions)) {
-    if (normalizeSessionPathKey(key) === target) {
-      return slice;
-    }
-  }
-  return undefined;
+  return lookupPaneSessionSlice(snapshot, sessionPath)?.activeSession;
+}
+
+/** The empty session a workspace offers for a new conversation: a draft no split pane owns. */
+export function isForegroundDraftSession(
+  snapshot: DesktopSnapshot | null | undefined,
+  sessionPath: string,
+): boolean {
+  const session = findShownSession(snapshot, sessionPath);
+  return session?.draft === true && !session.paneId;
+}
+
+export function isSideChatSession(
+  snapshot: DesktopSnapshot | null | undefined,
+  sessionPath: string,
+): boolean {
+  return findShownSession(snapshot, sessionPath)?.sideChat === true;
 }
 
 export function resolvePaneDesktopSnapshot(
@@ -30,31 +42,18 @@ export function resolvePaneDesktopSnapshot(
     return null;
   }
 
-  const target = normalizeSessionPathKey(sessionPath);
-  const activeKey = snapshot.activeSession?.filePath
-    ? normalizeSessionPathKey(snapshot.activeSession.filePath)
-    : "";
-  if (activeKey && target === activeKey) {
+  if (snapshot.activeSession?.filePath === sessionPath) {
     return snapshot;
   }
 
   const pane = lookupPaneSessionSlice(snapshot, sessionPath);
   if (!pane) {
-    // Stale layout path after promote: do not project the foreground conversation onto this pane.
+    // The host has not reported this pane's session yet: show it empty rather than project
+    // the foreground conversation onto it.
     if (snapshot.paneSessions && Object.keys(snapshot.paneSessions).length > 0) {
-      const isProvisional = sessionPath.includes("__provisional__");
       return {
         ...snapshot,
-        activeSession: {
-          filePath: sessionPath,
-          displayName:
-            sessionPath
-              .split(/[/\\]/)
-              .pop()
-              ?.replace(/\.json$/i, "") ?? sessionPath,
-          kind: isProvisional ? "ephemeral" : "stored",
-          readOnly: false,
-        },
+        activeSession: { filePath: sessionPath, displayName: "", kind: "stored", readOnly: false },
         conversation: {
           ...snapshot.conversation,
           messages: [],

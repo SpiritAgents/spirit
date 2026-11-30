@@ -1,5 +1,3 @@
-import path from "node:path";
-
 import type { DesktopSnapshot, SwitchPaneModelRequest } from "../types.js";
 import type { SessionBundle } from "./session-bundle.js";
 import type { SessionSplitHostContext } from "./session-split.js";
@@ -21,7 +19,7 @@ export async function switchPaneModelCommand(
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
 
-    const sessionPath = path.resolve(request.sessionPath.trim());
+    const sessionPath = request.sessionPath.trim();
     if (!sessionPath) {
       throw new Error("Split pane session path is required.");
     }
@@ -32,7 +30,7 @@ export async function switchPaneModelCommand(
     }
 
     const registry = ctx.sessionRegistry();
-    const bundle = registry.findBySessionPath(sessionPath);
+    const bundle = registry.get(sessionPath);
     if (!bundle) {
       throw new Error("Session not found.");
     }

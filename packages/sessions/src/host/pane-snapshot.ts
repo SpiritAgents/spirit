@@ -49,7 +49,7 @@ export function buildPaneSessionSlice(input: {
     ? input.conversationSnapshotView.buildMessagesWithPendingAssistant({
         messages: bundle.messageTimeline.toMessages(),
         livePendingAux: input.livePendingAux,
-        rewind: bundle.rewind,
+        rewindableMessageIds: bundle.rewindableMessageIds,
       })
     : bundle.messageTimeline.toMessages();
 

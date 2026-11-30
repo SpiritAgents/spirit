@@ -17,7 +17,8 @@ import type {
 } from "../types.js";
 import type { DesktopToolRequest } from "./contracts.js";
 import type { DesktopHostRuntime } from "./runtime.js";
-import type { SessionBundle } from "./session-bundle.js";
+import { markSessionStarted, type SessionBundle } from "./session-bundle.js";
+import { normalizeTimelineSnapshotForPersistence } from "./chat-schema.js";
 import { spreadChipNavigateMeta } from "../lib/composer-chip-navigate-meta.js";
 import type { ComposerChipNavigateMeta } from "../lib/composer-chip-navigate-meta.js";
 import { toolMessageKey } from "./message-ordering.js";
@@ -105,18 +106,6 @@ export interface SessionTurnOrchestratorContext {
   refreshRuntimeForBundle(bundle: SessionBundle): Promise<void>;
   syncActiveRuntimePointer(): void;
   clearAssistantContinuationMarkers(bundle?: SessionBundle): void;
-  resolveTodoSessionKeyForBundle(bundle: SessionBundle): string;
-  ensureActiveSession(displayText: string, bundle?: SessionBundle): void;
-  prepareSessionTitleForFirstUserTurn(displayText: string, bundle?: SessionBundle): void;
-  reconcileTodoScopeAfterSessionPathChange(
-    bundle: SessionBundle,
-    previousSessionKey: string,
-  ): Promise<void>;
-  maybeRefreshRuntimeAfterTodoScopeChange(
-    bundle: SessionBundle,
-    previousSessionKey: string,
-  ): Promise<void>;
-  buildRewindCheckpointSnapshot(bundle?: SessionBundle): Promise<unknown>;
   allocateMessageId(bundle?: SessionBundle): number;
   resetStreamingPlacementState(full: boolean, bundle?: SessionBundle): void;
   persistCurrentSessionIfNeeded(bundle?: SessionBundle): Promise<void>;
@@ -127,21 +116,13 @@ export interface SessionTurnOrchestratorContext {
   ): Promise<void>;
   ensureToolExecutor(bundle?: SessionBundle): Promise<unknown>;
   refreshArchiveFromRuntime(bundle?: SessionBundle): void;
-  recordRewindCheckpoint(
-    messageId: number,
-    beforeUserCheckpoint?: unknown,
-    bundle?: SessionBundle,
-  ): Promise<void>;
   orchestrationFor(bundle: SessionBundle): TurnOrchestration;
   rebuildMessageTimelineFromMessages(bundle?: SessionBundle): void;
   flushDeferredRuntimeRefreshIfIdle(bundle?: SessionBundle): Promise<void>;
   refreshTodoSnapshotForBundle(bundle: SessionBundle): Promise<void>;
   buildSnapshot(): DesktopSnapshot;
   startDreamCollectorIfNeeded(): void;
-  persistSessionBundle(
-    bundle: SessionBundle,
-    options: { fromRuntime?: DesktopHostRuntime; bumpListSortAt?: boolean },
-  ): Promise<void>;
+  persistSessionBundle(bundle: SessionBundle): Promise<void>;
   syncSubagentToolStreamingOutput(bundle: SessionBundle): void;
   markInterruptedToolsInCurrentTurn(): void;
   markAssistantMessageContinuable(content: string): void;
@@ -183,12 +164,11 @@ export async function submitUserTurnAfterInitializedCommand(
     bundle.rewindWarnings = [];
   }
   ctx.clearAssistantContinuationMarkers(bundle);
-  const todoSessionKeyBeforeEnsure = ctx.resolveTodoSessionKeyForBundle(bundle);
-  ctx.ensureActiveSession(displayText, bundle);
-  ctx.prepareSessionTitleForFirstUserTurn(displayText, bundle);
-  await ctx.reconcileTodoScopeAfterSessionPathChange(bundle, todoSessionKeyBeforeEnsure);
-  await ctx.maybeRefreshRuntimeAfterTodoScopeChange(bundle, todoSessionKeyBeforeEnsure);
-  const beforeUserCheckpoint = await ctx.buildRewindCheckpointSnapshot(bundle);
+  markSessionStarted(bundle);
+  // The daemon rewinds to the stored timeline as it is before this turn.
+  const timelineTurnsBeforeTurn = normalizeTimelineSnapshotForPersistence(
+    bundle.messageTimeline.snapshot(),
+  ).length;
   const localFileAttachments =
     explicitWorkspaceFiles.length > 0
       ? pendingWorkspaceFilesToAttachmentSnapshots(explicitWorkspaceFiles)
@@ -208,10 +188,6 @@ export async function submitUserTurnAfterInitializedCommand(
     ...spreadChipNavigateMeta(options.chipNavigateMeta),
   });
   ctx.resetStreamingPlacementState(false, bundle);
-  const todoSessionKeyBeforePersist = ctx.resolveTodoSessionKeyForBundle(bundle);
-  await ctx.persistCurrentSessionIfNeeded(bundle);
-  await ctx.reconcileTodoScopeAfterSessionPathChange(bundle, todoSessionKeyBeforePersist);
-  await ctx.maybeRefreshRuntimeAfterTodoScopeChange(bundle, todoSessionKeyBeforePersist);
   await ctx.dispatchUserMessageExtensionEvent(trimmed, displayText, userMessage.id);
 
   const config = ctx.requireConfig();
@@ -228,7 +204,6 @@ export async function submitUserTurnAfterInitializedCommand(
         toolName: directMediaTool,
         prompt: trimmed,
         userMessageId: userMessage.id,
-        beforeUserCheckpoint,
         ...(directMediaTool === "generate_image"
           ? {
               referenceImagePaths: explicitWorkspaceFiles.map((file) => file.path),
@@ -262,16 +237,25 @@ export async function submitUserTurnAfterInitializedCommand(
     return ctx.buildSnapshot();
   }
 
-  // Re-resolve after promote/persist may have replaced bundle.runtime (todo scope refresh).
   const runtime = bundle.runtime;
   if (!runtime) {
     throw new Error(i18n.t("error.runtimeNotReady"));
   }
   try {
-    if (options.startImplementing) await runtime.startImplementing();
-    else await runtime.startUserTurnStreaming(trimmed, [], explicitWorkspaceFiles, turnSkills);
+    const rewind = {
+      messageId: userMessage.id,
+      messageIndex: bundle.messageTimeline
+        .toMessages()
+        .findIndex((message) => message.id === userMessage.id),
+      timelineTurns: timelineTurnsBeforeTurn,
+    };
+    if (options.startImplementing) {
+      await runtime.startImplementing(rewind);
+    } else {
+      await runtime.startUserTurnStreaming(trimmed, [], explicitWorkspaceFiles, turnSkills, rewind);
+    }
+    bundle.rewindableMessageIds.add(userMessage.id);
     ctx.refreshArchiveFromRuntime(bundle);
-    await ctx.recordRewindCheckpoint(userMessage.id, beforeUserCheckpoint, bundle);
     await runtime.poll();
     applyDrainedRuntimeHostEvents(ctx, bundle, runtime.drainEvents());
   } catch (error) {
@@ -460,7 +444,7 @@ export async function tickSessionCommand(
   orchestration.runtimeEvents.syncPendingToolStates();
   ctx.syncSubagentToolStreamingOutput(bundle);
   orchestration.runtimeEvents.syncAssistantPrefixFromHistoryBeforeToolRow();
-  // Persist on time slices while busy; force persistence on turn end (busy→idle) and when entering an approval/question block, keeping persistence semantics unchanged.
+  // Persist on time slices while busy, and right away on turn end (busy→idle) and when entering an approval/question block. A persist sends only what changed since the last one.
   const busyAfterTick = bundle.runtime?.isBusy() === true;
   const blockedAfterTick = isRuntimeBlocked(bundle);
   const forcePersist =
@@ -468,10 +452,7 @@ export async function tickSessionCommand(
   const persistDue =
     Date.now() - (bundle.lastTickPersistAtMs ?? 0) >= TICK_SESSION_PERSIST_INTERVAL_MS;
   if (forcePersist || persistDue) {
-    await ctx.persistSessionBundle(bundle, {
-      fromRuntime: bundle.runtime,
-      bumpListSortAt: false,
-    });
+    await ctx.persistSessionBundle(bundle);
     bundle.lastTickPersistAtMs = Date.now();
   }
   await ctx.flushDeferredRuntimeRefreshIfIdle(bundle);

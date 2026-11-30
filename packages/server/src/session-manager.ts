@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 
 import {
   buildStartImplementingPrompt,
@@ -16,24 +17,18 @@ import {
   type RuntimeSubagentSessionArchiveEntry,
   type RuntimeSubagentSessionSummary,
   type AgentMode,
-  type ChatArchive,
   McpAppToolApprovalRequiredError,
   type SubagentSessionExecutionRequest,
   type SessionTaskContext,
   type SessionTaskResult,
 } from "@spiritagent/agent-core";
 import type { BridgeRuntimeSnapshot } from "@spiritagent/agent-core/host-bridge";
-import {
-  createHostTodoStore,
-  deriveSessionTitleFallbackSeed,
-  generateSessionTitleForTurn,
-  type HostTodoRecord,
-} from "@spiritagent/sessions";
+import { deriveSessionTitleFallbackSeed, generateSessionTitleForTurn } from "@spiritagent/sessions";
+import type { SessionRewindResult, TimelineTurnsUpdate } from "@spiritagent/api/stored-sessions";
 import { DomainError } from "@spiritagent/api/errors";
 import { createSubagentWorkspaceBootstrap } from "@spiritagent/workspace";
 import {
   restoreHostFileChanges,
-  type HostFileRewindWarning,
   type HostRecordedFileChange,
 } from "@spiritagent/workspace/file-rewind";
 import { readCurrentGitBranch } from "@spiritagent/workspace/git-workspace";
@@ -51,12 +46,14 @@ import {
 import {
   createBackgroundTaskOwner,
   createSessionId,
-  readSessionStorageKey,
   resolveSessionTranscriptFilePath,
   type BackgroundTaskOwner,
 } from "@spiritagent/sessions";
-import { RuntimeSessionStore } from "@spiritagent/sessions/store/runtime-session-store";
-import { openSessionStore, type SessionStore } from "@spiritagent/sessions/store/session-store";
+import {
+  openSessionStore,
+  type SessionStore,
+  type StoredSessionOrigin,
+} from "@spiritagent/sessions/store/session-store";
 
 import {
   createServerRuntime,
@@ -67,8 +64,8 @@ import {
 import { McpRegistry, createExtensionMcpExtraConfigs } from "./mcp-registry.js";
 import { buildServerSnapshot } from "./snapshot-projector.js";
 import {
+  isFirstUserTurnInHistory,
   mediaPathsFromLatestUserMessage,
-  shouldScheduleSessionTitleGeneration,
 } from "./session-title-generation.js";
 
 export type TurnStopReason = "completed" | "failed" | "cancelled";
@@ -96,8 +93,7 @@ export interface ServerSessionInfo {
   approvalLevel: ApprovalLevel;
   model: string;
   queuedTurns: number;
-  conversationKey?: string;
-  sessionKind?: ServerSessionKind;
+  sessionKind: ServerSessionKind;
   subagentOrigin?: import("@spiritagent/agent-core").SubagentSessionOrigin;
   workLocation?: import("@spiritagent/api/work-location").WorkLocationKind;
   worktreePath?: string;
@@ -161,8 +157,6 @@ interface ServerSession {
   /** Skills activated out-of-turn (slash); consumed by the next turn. */
   pendingActiveSkills: LlmActiveSkill[];
   createParams: CreateSessionParams;
-  /** Current todo store scope key. */
-  todoSessionKey: string;
   /** Serializes rewind bookkeeping of tool-written file changes. */
   fileChanges: Promise<unknown>;
   /** Fingerprint of childSessions summaries; used to push archives when membership/status changes. */
@@ -246,12 +240,9 @@ export interface CreateSessionParams {
   approvalLevel?: ApprovalLevel;
   modelRef?: ModelRef;
   agentMode?: AgentMode;
-  /** Todo store scope override (defaults to the new session id). */
-  todoSessionKey?: string;
-  /** Stable chat file path for multi-host attach. */
-  conversationKey?: string;
   sessionKind?: ServerSessionKind;
-  subagentOrigin?: import("@spiritagent/agent-core").SubagentSessionOrigin;
+  /** Where the session came from; stored when the session is created. */
+  origin?: StoredSessionOrigin;
   dreamScope?: HostDreamScope;
   dreamSourceSession?: HostDreamSourceSessionRef;
   /** Host UI Markdown / rendering hints (Desktop Mermaid). CLI omits. */
@@ -288,8 +279,7 @@ function resolveBasicInfoHost(params: CreateSessionParams): {
 }
 
 export interface AttachSessionParams {
-  sessionId?: string;
-  conversationKey?: string;
+  sessionId: string;
 }
 
 export interface AttachSessionResult {
@@ -306,25 +296,10 @@ export interface SubmitUserTurnParams {
   activeSkills?: LlmActiveSkill[];
 }
 
-export interface SessionRewindResult {
-  archive: ChatArchive;
-  desktopMessageTimeline: unknown[];
-  desktopMessageTimelineRevision: number;
-  todos: HostTodoRecord[];
-  /** Messages that still have a checkpoint after the rewind. */
-  rewindableMessageIds: number[];
-  restored: number;
-  skipped: number;
-  warnings: HostFileRewindWarning[];
-}
-
-function readTimelineTurnUpdates(update: {
+function readTimelineTurnsUpdate(update: {
   turnCount?: unknown;
   turns?: unknown;
-}): { turnCount: number; turns: Array<{ position: number; turn: unknown }> } | undefined {
-  if (update.turnCount === undefined && update.turns === undefined) {
-    return undefined;
-  }
+}): TimelineTurnsUpdate {
   if (typeof update.turnCount !== "number" || !Array.isArray(update.turns)) {
     throw new Error("a timeline update needs a turn count and the changed turns");
   }
@@ -338,10 +313,6 @@ function readTimelineTurnUpdates(update: {
       return { position, turn };
     }),
   };
-}
-
-function isUserFacingSessionKind(kind: ServerSessionKind | undefined): boolean {
-  return kind === undefined || kind === "default";
 }
 
 export type SubmitUserTurnOutcome = { accepted: true } | { queued: true; position: number };
@@ -369,7 +340,6 @@ const IDLE_GRACE_TICKS = 40;
  */
 export class SessionManager {
   private readonly sessions = new Map<string, ServerSession>();
-  private readonly conversationIndex = new Map<string, string>();
   /** sessionId → attached clientIds (refcount). */
   private readonly attachments = new Map<string, Set<string>>();
   private noClientsRemaining = false;
@@ -387,8 +357,6 @@ export class SessionManager {
   private taskOwner: Promise<BackgroundTaskOwner> | undefined;
   /** Shared per-workspace MCP services (also serve host.mcp* management RPCs). */
   readonly mcpRegistry: McpRegistry;
-  /** conversationKey → in-flight create; collapses concurrent creates for the same chat. */
-  private readonly creatingByConversationKey = new Map<string, Promise<ServerSessionInfo>>();
   private readonly creatingBySessionId = new Map<string, Promise<ServerSessionInfo>>();
   private readonly agentTurnWaiters = new Map<
     string,
@@ -411,98 +379,65 @@ export class SessionManager {
     );
   }
 
+  /**
+   * Opens a session. With an ID this is idempotent: a live session is returned as is, a stored
+   * one is restored, and concurrent opens of the same session share one runtime.
+   */
   async createSession(params: CreateSessionParams): Promise<ServerSessionInfo> {
     const requestedId = params.sessionId?.trim();
-    if (requestedId) {
-      // Opening a session by ID is idempotent: a live session is returned as is, and
-      // concurrent opens of the same session share one runtime.
-      const live = this.sessions.get(requestedId);
-      if (live) {
-        return this.projectInfo(live);
-      }
-      const inflight = this.creatingBySessionId.get(requestedId);
-      if (inflight) {
-        return inflight;
-      }
-      const promise = this.createSessionByKey(params);
-      this.creatingBySessionId.set(requestedId, promise);
-      try {
-        return await promise;
-      } finally {
-        this.creatingBySessionId.delete(requestedId);
-      }
+    if (!requestedId) {
+      return this.createSessionInner(params);
     }
-    return this.createSessionByKey(params);
+    const inflight = this.creatingBySessionId.get(requestedId);
+    if (inflight) {
+      return inflight;
+    }
+    const promise = this.openSession(requestedId, params);
+    this.creatingBySessionId.set(requestedId, promise);
+    try {
+      return await promise;
+    } finally {
+      this.creatingBySessionId.delete(requestedId);
+    }
   }
 
-  private async createSessionByKey(params: CreateSessionParams): Promise<ServerSessionInfo> {
-    const conversationKey = params.conversationKey?.trim();
-    if (conversationKey) {
-      const existingId = this.conversationIndex.get(conversationKey);
-      if (existingId) {
-        const existing = this.sessions.get(existingId);
-        if (existing) {
-          return this.projectInfo(existing);
-        }
-        this.conversationIndex.delete(conversationKey);
+  private async openSession(
+    sessionId: string,
+    params: CreateSessionParams,
+  ): Promise<ServerSessionInfo> {
+    const live = this.sessions.get(sessionId);
+    if (live) {
+      const moved = path.resolve(live.info.workspaceRoot) !== path.resolve(params.workspaceRoot);
+      // A draft holds nothing bound to its workspace; opening it elsewhere starts it there.
+      if (!moved || live.turnActive || live.runtimeResult.isInitialized()) {
+        return this.projectInfo(live);
       }
-      const inflight = this.creatingByConversationKey.get(conversationKey);
-      if (inflight) {
-        return inflight;
-      }
-      const promise = this.createSessionInner(params, conversationKey);
-      this.creatingByConversationKey.set(conversationKey, promise);
-      try {
-        return await promise;
-      } finally {
-        this.creatingByConversationKey.delete(conversationKey);
-      }
+      await this.destroySession(sessionId);
     }
     return this.createSessionInner(params);
   }
 
   private async createSessionInner(
     params: CreateSessionParams,
-    conversationKey?: string,
     requireExisting = false,
   ): Promise<ServerSessionInfo> {
-    const trimmedKey = conversationKey?.trim();
-    if (trimmedKey) {
-      const existingId = this.conversationIndex.get(trimmedKey);
-      if (existingId) {
-        const existing = this.sessions.get(existingId);
-        if (existing) {
-          return this.projectInfo(existing);
-        }
-        this.conversationIndex.delete(trimmedKey);
-      }
-    }
-
-    const sessionId =
-      params.sessionId?.trim() ||
-      (trimmedKey ? readSessionStorageKey(this.spiritDataDir, trimmedKey) : undefined) ||
-      createSessionId();
-    // Transcript lookup prefers conversationKey (chat path); its alias resolves to sessionId.
-    const transcriptSessionKey = trimmedKey || sessionId;
+    const sessionId = params.sessionId?.trim() || createSessionId();
     const runtimeResult = await createServerRuntime({
       workspaceRoot: params.workspaceRoot,
       spiritDataDir: this.spiritDataDir,
-      sessionKey: transcriptSessionKey,
       sessionId,
       ...(params.title?.trim() ? { title: params.title.trim() } : {}),
-      ...(trimmedKey ? { conversationKey: trimmedKey } : {}),
       subagentSessionDelegate: {
         execute: (request: SubagentSessionExecutionRequest) =>
           this.delegateSubagentTurn(sessionId, request),
       },
       ...(requireExisting ? { requireExisting: true } : {}),
-      ...(params.subagentOrigin ? { subagentOrigin: params.subagentOrigin } : {}),
+      ...(params.origin ? { origin: params.origin } : {}),
       ...(params.workLocation ? { workLocation: params.workLocation } : {}),
       ...(params.worktreePath ? { worktreePath: params.worktreePath } : {}),
       ...(params.worktreeBranch ? { worktreeBranch: params.worktreeBranch } : {}),
       taskOwner: await (this.taskOwner ??= createBackgroundTaskOwner(this.spiritDataDir)),
       ...(params.modelRef ? { modelRef: params.modelRef } : {}),
-      ...(params.todoSessionKey?.trim() ? { todoSessionKey: params.todoSessionKey.trim() } : {}),
       ...(params.sessionKind === "dream-collector"
         ? {}
         : {
@@ -530,7 +465,7 @@ export class SessionManager {
     if (params.agentMode) await runtimeResult.setAgentMode(params.agentMode);
     this.attachDesktopMcpUiOpener(sessionId, runtimeResult, params.hostKind);
 
-    const resolvedConversationKey = runtimeResult.conversationKey ?? trimmedKey;
+    const subagentOrigin = runtimeResult.origin?.subagentOrigin;
     const info: ServerSessionInfo = {
       sessionId,
       workspaceRoot: runtimeResult.workspaceRoot,
@@ -546,9 +481,8 @@ export class SessionManager {
       workLocation: runtimeResult.workLocation,
       ...(runtimeResult.worktreePath ? { worktreePath: runtimeResult.worktreePath } : {}),
       ...(runtimeResult.worktreeBranch ? { worktreeBranch: runtimeResult.worktreeBranch } : {}),
-      ...(runtimeResult.sessionKind ? { sessionKind: runtimeResult.sessionKind } : {}),
-      ...(runtimeResult.subagentOrigin ? { subagentOrigin: runtimeResult.subagentOrigin } : {}),
-      ...(resolvedConversationKey ? { conversationKey: resolvedConversationKey } : {}),
+      sessionKind: runtimeResult.sessionKind,
+      ...(subagentOrigin ? { subagentOrigin } : {}),
     };
     const session: ServerSession = {
       info,
@@ -569,15 +503,11 @@ export class SessionManager {
         ...(runtimeResult.worktreePath ? { worktreePath: runtimeResult.worktreePath } : {}),
         ...(runtimeResult.worktreeBranch ? { worktreeBranch: runtimeResult.worktreeBranch } : {}),
       },
-      todoSessionKey: params.todoSessionKey?.trim() || sessionId,
       fileChanges: Promise.resolve(),
     };
     session.pump = setInterval(() => this.tickSession(session), PUMP_INTERVAL_MS);
     session.pump.unref();
     this.sessions.set(sessionId, session);
-    if (trimmedKey) {
-      this.conversationIndex.set(trimmedKey, sessionId);
-    }
     return { ...info };
   }
 
@@ -630,9 +560,8 @@ export class SessionManager {
           workspaceRoot: parent.info.workspaceRoot,
           hostKind: parent.info.hostKind,
           sessionKind: "subagent",
-          subagentOrigin: {
-            parentSessionId,
-            parentToolCallId: request.parentToolCallId,
+          origin: {
+            subagentOrigin: { parentSessionId, parentToolCallId: request.parentToolCallId },
           },
           ...(inheritedModel && !isEmptyModelRef(inheritedModel)
             ? { modelRef: inheritedModel }
@@ -823,17 +752,14 @@ export class SessionManager {
     return current.reconfigure({
       workspaceRoot,
       spiritDataDir: this.spiritDataDir,
-      sessionKey: current.sessionId,
+      sessionId: current.sessionId,
       agentMode: current.agentModeSnapshot(),
       ...(session.createParams.modelRef ? { modelRef: session.createParams.modelRef } : {}),
-      todoSessionKey: session.todoSessionKey,
       mcpService: this.mcpRegistry.forWorkspace(workspaceRoot, {
         enableMcpApps: supportsMcpAppsForHostKind(session.createParams.hostKind),
       }),
       hostKind: session.createParams.hostKind === "web" ? "cli" : session.createParams.hostKind,
       approvalLevel: session.info.approvalLevel,
-      ...(session.info.sessionKind ? { sessionKind: session.info.sessionKind } : {}),
-      ...(session.info.subagentOrigin ? { subagentOrigin: session.info.subagentOrigin } : {}),
       ...(session.createParams.hostUiPromptSection
         ? { hostUiPromptSection: session.createParams.hostUiPromptSection }
         : {}),
@@ -861,10 +787,7 @@ export class SessionManager {
     if (live) {
       return this.projectInfo(live);
     }
-    const storageKey = readSessionStorageKey(this.spiritDataDir, trimmed);
-    const saved = storageKey
-      ? new RuntimeSessionStore(this.spiritDataDir, storageKey).read()
-      : undefined;
+    const saved = this.store.getSession(trimmed);
     return this.createSessionInner(
       {
         workspaceRoot: saved?.workspaceRoot ?? workspaceRoot,
@@ -872,24 +795,13 @@ export class SessionManager {
         sessionId: trimmed,
         ...(saved?.modelRef ? { modelRef: saved.modelRef } : {}),
       },
-      undefined,
       true,
     );
   }
 
   attachSession(clientId: string, params: AttachSessionParams): AttachSessionResult {
-    const sessionId = this.resolveSessionId(params);
+    const sessionId = params.sessionId.trim();
     const session = this.requireSession(sessionId);
-    const conversationKey = params.conversationKey?.trim();
-    if (conversationKey && session.info.conversationKey !== conversationKey) {
-      session.info.conversationKey = conversationKey;
-      session.runtimeResult.conversationKey = conversationKey;
-      void session.runtimeResult.persist().catch((error: unknown) => {
-        this.callbacks.log?.(
-          `session ${sessionId}: conversation metadata persistence failed: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      });
-    }
     let clients = this.attachments.get(sessionId);
     if (!clients) {
       clients = new Set();
@@ -914,70 +826,6 @@ export class SessionManager {
     }
     this.attachments.delete(sessionId);
     return { closed: false };
-  }
-
-  /** Move a live session to a new conversation key (e.g. provisional → stable chat path). */
-  async migrateConversationKey(sessionId: string, nextKey: string): Promise<ServerSessionInfo> {
-    const trimmed = nextKey.trim();
-    if (!trimmed) {
-      throw new Error("missing conversationKey");
-    }
-    const session = this.requireSession(sessionId);
-    const previousKey = session.info.conversationKey?.trim();
-    if (previousKey === trimmed) {
-      return this.projectInfo(session);
-    }
-    const inflight = this.creatingByConversationKey.get(trimmed);
-    if (inflight) await inflight;
-    const operation = this.migrateConversationKeyInner(session, trimmed);
-    this.creatingByConversationKey.set(trimmed, operation);
-    try {
-      return await operation;
-    } finally {
-      this.creatingByConversationKey.delete(trimmed);
-    }
-  }
-
-  private async migrateConversationKeyInner(
-    session: ServerSession,
-    trimmed: string,
-  ): Promise<ServerSessionInfo> {
-    const sessionId = session.info.sessionId;
-    const previousKey = session.info.conversationKey?.trim();
-    if (previousKey === trimmed) {
-      return this.projectInfo(session);
-    }
-    const occupied = this.conversationIndex.get(trimmed);
-    if (occupied && occupied !== sessionId) {
-      throw new Error(`conversationKey already registered: ${trimmed}`);
-    }
-    await session.runtimeResult.setTranscriptSessionKey(trimmed);
-    if (previousKey) {
-      const indexed = this.conversationIndex.get(previousKey);
-      if (indexed === sessionId) {
-        this.conversationIndex.delete(previousKey);
-      }
-    }
-    session.info.conversationKey = trimmed;
-    this.conversationIndex.set(trimmed, sessionId);
-    await session.runtimeResult.persist();
-    return this.projectInfo(session);
-  }
-
-  private resolveSessionId(params: AttachSessionParams): string {
-    const byId = params.sessionId?.trim();
-    if (byId) {
-      return byId;
-    }
-    const key = params.conversationKey?.trim();
-    if (!key) {
-      throw new Error("missing sessionId or conversationKey");
-    }
-    const sessionId = this.conversationIndex.get(key);
-    if (!sessionId) {
-      throw new Error(`no live session for conversationKey: ${key}`);
-    }
-    return sessionId;
   }
 
   listSessions(options: { includeSubagents?: boolean } = {}): ServerSessionInfo[] {
@@ -1293,7 +1141,7 @@ export class SessionManager {
 
   async startImplementing(
     sessionId: string,
-    clientTurnId?: string,
+    options: { clientTurnId?: string; rewind?: TurnRewindTarget } = {},
   ): Promise<SubmitUserTurnOutcome> {
     const session = this.requireSession(sessionId);
     const assertReady = () => {
@@ -1318,7 +1166,7 @@ export class SessionManager {
       await session.runtimeResult.persist();
       return this.submitUserTurnNow(session, {
         text: buildStartImplementingPrompt(planPath),
-        ...(clientTurnId ? { clientTurnId } : {}),
+        ...options,
       });
     });
   }
@@ -1378,7 +1226,7 @@ export class SessionManager {
       return true;
     });
     session.pendingActiveSkills = [];
-    await this.recordTurnStart(session, turn);
+    const daemonTitled = await this.recordTurnStart(session, turn);
 
     const presentationSequence = session.runtimeResult.presentation.append({
       kind: "user",
@@ -1395,7 +1243,9 @@ export class SessionManager {
         activeSkills,
       ),
     );
-    this.scheduleSessionTitleGenerationIfNeeded(session, turn.text);
+    if (daemonTitled) {
+      this.scheduleSessionTitleGenerationIfNeeded(session, turn.text);
+    }
     // Push the busy edge immediately so clients see the turn start.
     this.callbacks.broadcastSnapshot(session.info.sessionId, this.snapshotForSession(session));
   }
@@ -1404,16 +1254,24 @@ export class SessionManager {
    * Bookkeeping at the boundary before a user turn changes the session: list ordering, a
    * seed title, and the rewind checkpoint of the turn's message.
    */
-  private async recordTurnStart(session: ServerSession, turn: QueuedUserTurn): Promise<void> {
+  private async recordTurnStart(session: ServerSession, turn: QueuedUserTurn): Promise<boolean> {
     const sessionId = session.info.sessionId;
-    // The checkpoint points at the stored history head, so the head must be current.
-    await session.runtimeResult.persist();
-    if (!session.runtimeResult.title && isUserFacingSessionKind(session.createParams.sessionKind)) {
+    // The checkpoint points at the stored history head, so the head must be current. A session
+    // with a submitted turn is no longer a draft: it is listed from here on.
+    await session.runtimeResult.persist({ initialized: true });
+    // The daemon names sessions a person started. A title the session was created with, or one
+    // the user chose, is kept.
+    const titleSource = this.store.getSession(sessionId)?.titleSource;
+    const daemonTitled =
+      session.info.sessionKind === "default" &&
+      (!session.runtimeResult.title || titleSource === "seed" || titleSource === "llm");
+    if (daemonTitled && !session.runtimeResult.title) {
       const title = deriveSessionTitleFallbackSeed(turn.text);
       if (title) {
         session.info.title = title;
         session.runtimeResult.title = title;
         this.store.updateSession(sessionId, { title, titleSource: "seed" });
+        this.callbacks.broadcastTitleUpdated?.(sessionId, title);
       }
     }
     const gitBranch = await readCurrentGitBranch(session.info.workspaceRoot).catch(() => undefined);
@@ -1422,17 +1280,12 @@ export class SessionManager {
       gitBranch: gitBranch ?? null,
     });
     if (turn.rewind) {
-      const point = this.store.captureRewindPoint(sessionId);
-      point.state.todos = await this.todoStore(session).list();
-      this.store.saveRewindCheckpoint(sessionId, { point, ...turn.rewind });
+      this.store.saveRewindCheckpoint(sessionId, {
+        point: this.store.captureRewindPoint(sessionId),
+        ...turn.rewind,
+      });
     }
-  }
-
-  private todoStore(session: ServerSession) {
-    return createHostTodoStore({
-      spiritDataDir: this.spiritDataDir,
-      scope: { sessionKey: session.todoSessionKey },
-    });
+    return daemonTitled;
   }
 
   /** Stores a tool-written file change for rewind, then tells clients about it. */
@@ -1485,7 +1338,6 @@ export class SessionManager {
       session.runtimeResult.setActivePlanPath(
         extractActivePlanPathFromLlmHistory(runtime.history()),
       );
-      await this.todoStore(session).replaceAll(restored.todos);
       await session.runtimeResult.restoreTaskNotifications();
       await session.runtimeResult.persist({ initialized: true });
       this.callbacks.broadcastDesktopTimelineUpdated?.(sessionId, restored.timeline.revision);
@@ -1505,13 +1357,7 @@ export class SessionManager {
 
   private scheduleSessionTitleGenerationIfNeeded(session: ServerSession, userText: string): void {
     const history = session.runtimeResult.runtime.history();
-    if (
-      !shouldScheduleSessionTitleGeneration({
-        sessionKind: session.createParams.sessionKind,
-        conversationKey: session.info.conversationKey ?? session.createParams.conversationKey,
-        history,
-      })
-    ) {
+    if (!isFirstUserTurnInHistory(history)) {
       return;
     }
 
@@ -1738,11 +1584,7 @@ export class SessionManager {
       session.runtimeResult.presentation.clear();
       session.runtimeResult.setActivePlanPath();
       session.info.isBusy = false;
-      // Match the legacy bridge's fresh-session semantics: todos reset with it.
-      await createHostTodoStore({
-        spiritDataDir: this.spiritDataDir,
-        scope: { sessionKey: session.todoSessionKey },
-      }).purge();
+      this.store.writeTodos(sessionId, []);
       await session.runtimeResult.persist({ initialized: true });
       this.store.replaceTimeline(sessionId, [], {
         presentationSequence: session.runtimeResult.presentation.snapshot().sequence,
@@ -1822,19 +1664,17 @@ export class SessionManager {
   }
 
   /**
-   * Store the authoritative desktop timeline pushed by a host client and
-   * notify every attached client. Payload stays opaque; only the array shape
-   * is enforced at this boundary.
+   * Stores the changed turns of the timeline a client pushed and tells every attached client.
+   * Turns stay opaque; only the shape of the update is checked at this boundary.
    */
   async pushDesktopTimeline(
     sessionId: string,
     update: {
-      /** The whole timeline; rewritten turn by turn where it differs from the stored one. */
-      timeline?: unknown;
-      /** With `turns`: the turn count after the update and only the turns that changed. */
       turnCount?: unknown;
       turns?: unknown;
       presentationSequence?: unknown;
+      subagentTimelines?: unknown;
+      retainSubagentTimelines?: unknown;
     },
   ): Promise<{ ok: true; revision: number }> {
     const session = this.requireSession(sessionId);
@@ -1842,11 +1682,18 @@ export class SessionManager {
     if (typeof presentationSequence !== "number") {
       throw new Error("A presentation cursor is required for a desktop timeline.");
     }
-    const changedTurns =
-      update.timeline === undefined ? readTimelineTurnUpdates(update) : undefined;
-    const timeline = update.timeline;
-    if (!changedTurns && !Array.isArray(timeline)) {
-      throw new Error("desktop timeline must be an array");
+    const timeline = readTimelineTurnsUpdate(update);
+    const subagentTimelines = Object.entries(
+      (update.subagentTimelines ?? {}) as Record<string, { turnCount?: unknown; turns?: unknown }>,
+    ).map(([scope, turns]) => {
+      if (!scope) {
+        throw new Error("a subagent timeline needs its subagent session ID");
+      }
+      return { scope, ...readTimelineTurnsUpdate(turns ?? {}) };
+    });
+    const retained = update.retainSubagentTimelines;
+    if (retained !== undefined && !Array.isArray(retained)) {
+      throw new Error("retained subagent timelines must be a list of subagent session IDs");
     }
     return this.serializeSession(session, async () => {
       const cursor = this.store.readTimelineState(sessionId)?.presentationSequence ?? 0;
@@ -1854,13 +1701,41 @@ export class SessionManager {
         throw new Error("The timeline is older than the saved presentation cursor.");
       }
       session.runtimeResult.presentation.acknowledge(presentationSequence);
-      const revision = changedTurns
-        ? this.store.applyTimeline(sessionId, { ...changedTurns, presentationSequence })
-        : this.store.replaceTimeline(sessionId, timeline as unknown[], { presentationSequence });
-      await session.runtimeResult.persist();
+      const revision = this.store.transaction(() => {
+        for (const subagentTimeline of subagentTimelines) {
+          this.store.applyTimeline(sessionId, subagentTimeline);
+        }
+        if (retained) {
+          this.store.retainSubagentTimelines(
+            sessionId,
+            retained.filter((scope): scope is string => typeof scope === "string"),
+          );
+        }
+        return this.store.applyTimeline(sessionId, { ...timeline, presentationSequence });
+      });
+      // A session that shows a conversation is no longer a draft, even without a model turn.
+      await session.runtimeResult.persist(timeline.turnCount > 0 ? { initialized: true } : {});
       this.callbacks.broadcastDesktopTimelineUpdated?.(sessionId, revision);
       return { ok: true, revision };
     });
+  }
+
+  /**
+   * Closes a session that never ran a turn and removes it from the store. A session with
+   * history, or one that is busy, is left alone.
+   */
+  async discardDraft(sessionId: string): Promise<{ discarded: boolean }> {
+    const live = this.sessions.get(sessionId);
+    if (live) {
+      if (live.turnActive || live.runtimeResult.isInitialized()) {
+        return { discarded: false };
+      }
+      await this.destroySession(sessionId);
+    }
+    if (this.store.getSession(sessionId)?.initialized !== false) {
+      return { discarded: false };
+    }
+    return { discarded: await this.store.deleteSession(sessionId) };
   }
 
   getDesktopTimeline(sessionId: string): { revision: number; timeline: unknown[] } | null {
@@ -2202,10 +2077,9 @@ export class SessionManager {
       const fresh = await old.reconfigure({
         workspaceRoot: session.createParams.workspaceRoot,
         spiritDataDir: this.spiritDataDir,
-        sessionKey: old.sessionId,
+        sessionId: old.sessionId,
         agentMode: mode,
         ...(session.createParams.modelRef ? { modelRef: session.createParams.modelRef } : {}),
-        todoSessionKey: session.todoSessionKey,
         mcpService: this.mcpRegistry.forWorkspace(session.createParams.workspaceRoot, {
           enableMcpApps: supportsMcpAppsForHostKind(session.createParams.hostKind),
         }),
@@ -2266,12 +2140,6 @@ export class SessionManager {
     exposure: { webSearchEnabled?: boolean; webFetchEnabled?: boolean },
   ): void {
     this.requireSession(sessionId).runtimeResult.setWebToolExposure(exposure);
-  }
-
-  setTodoSessionKey(sessionId: string, sessionKey: string): void {
-    const session = this.requireSession(sessionId);
-    session.todoSessionKey = sessionKey;
-    session.runtimeResult.setTodoSessionKey(sessionKey);
   }
 
   // ------------------------------------------------------ interactions
@@ -2488,10 +2356,6 @@ export class SessionManager {
     this.failAgentTurnWaiters(sessionId, new Error("The target session was closed."));
     delete session.agentWriter;
     session.closing = true;
-    const conversationKey = session.info.conversationKey?.trim();
-    if (conversationKey && this.conversationIndex.get(conversationKey) === sessionId) {
-      this.conversationIndex.delete(conversationKey);
-    }
     this.attachments.delete(sessionId);
     for (const [requestId, pending] of this.pendingTrustRequests) {
       if (pending.sessionId !== sessionId) continue;
@@ -2519,7 +2383,6 @@ export class SessionManager {
       disposals.push(this.serializeSession(session, () => session.runtimeResult.dispose(), true));
     }
     this.sessions.clear();
-    this.conversationIndex.clear();
     this.attachments.clear();
     for (const [requestId, pending] of this.pendingTrustRequests) {
       this.pendingTrustRequests.delete(requestId);

@@ -10,12 +10,11 @@ import {
   summarizeMessagesTailForOrderDebug,
   truncateOneLineForDebug,
 } from "./message-ordering.js";
-import type { StoredDesktopRewindMetadata } from "./rewind.js";
 
 export interface BuildConversationMessagesInput {
   messages: ConversationMessageSnapshot[];
   livePendingAux?: PendingAssistantAux;
-  rewind: StoredDesktopRewindMetadata;
+  rewindableMessageIds: ReadonlySet<number>;
 }
 
 export interface SyncStandalonePendingAuxInput {
@@ -46,7 +45,7 @@ export class DesktopConversationSnapshotView {
     const snapshots = buildVisibleMessageSnapshots({
       messages: input.messages,
       livePendingAux: input.livePendingAux,
-      rewind: input.rewind,
+      rewindableMessageIds: input.rewindableMessageIds,
     });
 
     // Subagent runtime status is shown on the subagent tool card only — never splice a

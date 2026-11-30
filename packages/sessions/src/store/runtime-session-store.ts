@@ -1,9 +1,15 @@
-import type { AgentMode, ChatArchive, SubagentSessionOrigin } from "@spiritagent/agent-core";
+import type { AgentMode, ChatArchive } from "@spiritagent/agent-core";
 import type { WorkLocationKind } from "@spiritagent/api/work-location";
 import type { ModelRef } from "@spiritagent/config";
 
 import type { RuntimePresentationState } from "../runtime-presentation.js";
-import { openSessionStore, type SessionStore } from "./session-store.js";
+import {
+  openSessionStore,
+  type SessionStore,
+  type StoredSessionApprovalLevel,
+  type StoredSessionKind,
+  type StoredSessionOrigin,
+} from "./session-store.js";
 
 export interface RuntimeSessionState {
   sessionId: string;
@@ -11,9 +17,9 @@ export interface RuntimeSessionState {
   agentMode: AgentMode;
   modelRef?: ModelRef;
   title?: string;
-  conversationKey?: string;
-  sessionKind?: "default" | "dream-collector" | "subagent";
-  subagentOrigin?: SubagentSessionOrigin;
+  kind: StoredSessionKind;
+  origin?: StoredSessionOrigin;
+  approvalLevel?: StoredSessionApprovalLevel;
   workLocation?: WorkLocationKind;
   worktreePath?: string;
   worktreeBranch?: string;
@@ -39,17 +45,15 @@ export class RuntimeSessionStore {
     if (!session) {
       return undefined;
     }
-    const sessionKind =
-      session.kind === "subagent" || session.kind === "dream-collector" ? session.kind : undefined;
     return {
       sessionId: session.id,
       workspaceRoot: session.workspaceRoot,
       agentMode: session.agentMode,
       ...(session.modelRef ? { modelRef: session.modelRef } : {}),
       ...(session.title ? { title: session.title } : {}),
-      ...(session.conversationKey ? { conversationKey: session.conversationKey } : {}),
-      ...(sessionKind ? { sessionKind } : {}),
-      ...(session.origin?.subagentOrigin ? { subagentOrigin: session.origin.subagentOrigin } : {}),
+      kind: session.kind,
+      ...(session.origin ? { origin: session.origin } : {}),
+      ...(session.approvalLevel ? { approvalLevel: session.approvalLevel } : {}),
       ...(session.workLocation ? { workLocation: session.workLocation } : {}),
       ...(session.worktreePath ? { worktreePath: session.worktreePath } : {}),
       ...(session.worktreeBranch ? { worktreeBranch: session.worktreeBranch } : {}),
@@ -65,23 +69,25 @@ export class RuntimeSessionStore {
     this.store.transaction(() => {
       const existing = this.store.getSession(this.sessionId);
       if (!existing) {
-        this.store.createSession({ id: this.sessionId, workspaceRoot: state.workspaceRoot });
+        this.store.createSession({
+          id: this.sessionId,
+          kind: state.kind,
+          workspaceRoot: state.workspaceRoot,
+        });
       }
       this.store.updateSession(this.sessionId, {
-        kind: state.sessionKind ?? existing?.kind ?? "default",
+        kind: state.kind,
         workspaceRoot: state.workspaceRoot,
         agentMode: state.agentMode,
-        modelRef: state.modelRef,
+        modelRef: state.modelRef ?? null,
         title: state.title,
-        conversationKey: state.conversationKey,
+        origin: state.origin,
+        approvalLevel: state.approvalLevel,
         workLocation: state.workLocation,
-        worktreePath: state.worktreePath,
-        worktreeBranch: state.worktreeBranch,
+        worktreePath: state.worktreePath ?? null,
+        worktreeBranch: state.worktreeBranch ?? null,
         activePlanPath: state.activePlanPath ?? null,
         initialized: state.initialized,
-        ...(state.subagentOrigin
-          ? { origin: { ...existing?.origin, subagentOrigin: state.subagentOrigin } }
-          : {}),
       });
       this.store.saveArchive(this.sessionId, state.archive);
       if (state.presentation) {
