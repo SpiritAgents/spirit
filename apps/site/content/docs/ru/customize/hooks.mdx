@@ -64,7 +64,7 @@ Hook из расширений загружаются напрямую из ма
 
 ### Входной JSON
 
-Каждое событие содержит общие поля: `hookEventName`, `sessionId`, `conversationPath`, `workspaceRoot`, `model` и `timestamp` (ISO 8601).
+Каждое событие содержит общие поля: `hookEventName`, `sessionId`, `conversationPath`, `workspaceRoot`, `model` и `timestamp` (ISO 8601). `conversationPath` всегда равно `null`; для идентификации сессии используйте `sessionId`.
 
 Поля, специфичные для событий:
 

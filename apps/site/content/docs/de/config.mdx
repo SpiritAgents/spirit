@@ -28,8 +28,8 @@ Typische Dateien:
   workspace-capability-trust.json
   AGENTS.md
   skills/
-  chats/
-  transcripts/
+  sessions.db
+  sessions/
   plans/
   extensions/
   automations/
@@ -38,6 +38,8 @@ Typische Dateien:
   server.token
   server/instances/
 ```
+
+Sitzungen liegen in `sessions.db` (einer SQLite-Datenbank) und `sessions/` (Dateien pro Sitzung). Siehe [Sitzungen](./agent/sessions.mdx).
 
 CLI-Binärdateien verwenden `SPIRIT_HOME`. Unter Unix können Stable-Installation und gemeinsame Daten dasselbe übergeordnete Verzeichnis nutzen; `bin/` und `cli/` bleiben Installationsdateien. Die Installationseinstellung bestimmt nicht das gemeinsame Datenverzeichnis.
 

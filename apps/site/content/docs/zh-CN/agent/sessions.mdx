@@ -3,11 +3,28 @@ title: 会话
 description: 线程历史、rewind、fork 与 git worktree。
 ---
 
-每一段对话是一个会话。会话以带版本号的聊天文件（`chats/`，schema v2）形式存储在 {{product.name|mdx}} 数据目录下，配套持久化转录（`transcripts/`，包含 `transcript.json` 和可选的 `subagents/*.json`），并在侧栏按工作区分组。
+每一段对话是一个会话，由会话 ID（UUID）标识，并在侧栏按工作区分组。在所有客户端中，会话都会随对话进行自动保存：在 CLI 中开始的会话完成第一轮后会出现在 Desktop 中，反之亦然。
+
+## 存储
+
+会话存储在 SQLite 数据库 `{spiritDataDir}/sessions.db` 中。数据库以 WAL 模式写入，因此旁边可能出现 `sessions.db-wal` 和 `sessions.db-shm`。数据库保存每个会话的元数据、对话历史、界面中显示的对话时间线、rewind 检查点、待办和后台任务记录。它由后台守护进程管理：客户端（Desktop、CLI、Web）不直接写入，也不适合手动编辑。
+
+每个会话还有一个存放 Agent 可读文件的目录 `{spiritDataDir}/sessions/{sessionId}/`：
+
+- `transcript.jsonl` — 持久化转录：每行一条 JSON 消息，只追加写入，因此会保留历史压缩之前的消息
+- `subagents/{id}.jsonl` — 可选的子智能体转录，格式相同
+- `tasks/` — 后台任务的输出
+- `tool-outputs/` — 输出过长、无法放入模型上下文的工具调用的完整输出
+
+超大的 rewind 文件快照（超过 256 KiB）以仅供宿主使用的文件形式保存在 `{spiritDataDir}/blobs/{sessionId}/` 下；rewind 的其余数据都在数据库中。
+
+删除会话会移除它在数据库中的记录及其 `sessions/{sessionId}/` 和 `blobs/{sessionId}/` 目录。
+
+要在终端中列出或导出已存储的会话，可使用 `spirit session list` 和 `spirit session export`；见 [CLI](../cli.mdx)。
 
 ## 运行时会话租约
 
-基于 SQLite 的运行时会话租约可防止两个活跃宿主同时写入同一会话。如果先前的宿主在持有租约时异常退出，下一个宿主会核查原持有进程是否仍在运行并原子性地回收陈旧租约；如果原持有进程仍在运行，打开该会话时会提示你改连回该宿主。
+运行时会话租约以行的形式存储在 `sessions.db` 中，可防止两个活跃宿主同时写入同一会话。如果先前的宿主在持有租约时异常退出，下一个宿主会核查原持有进程是否仍在运行并原子性地回收陈旧租约；如果原持有进程仍在运行，打开该会话时会提示你改连回该宿主。
 
 ## Rewind
 

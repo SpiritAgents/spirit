@@ -63,7 +63,7 @@ description: 세션, 도구, 하위 에이전트 이벤트에서 스크립트를
 
 ### 입력 JSON
 
-모든 이벤트는 다음 공통 필드를 포함합니다: `hookEventName`, `sessionId`, `conversationPath`, `workspaceRoot`, `model`, `timestamp`(ISO 8601).
+모든 이벤트는 다음 공통 필드를 포함합니다: `hookEventName`, `sessionId`, `conversationPath`, `workspaceRoot`, `model`, `timestamp`(ISO 8601). `conversationPath`는 항상 `null`이므로 세션을 식별하려면 `sessionId`를 사용하세요.
 
 이벤트별 추가 필드:
 

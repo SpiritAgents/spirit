@@ -16,7 +16,7 @@ description: ワークスペースとGitブランチにスコープされた短�
 
 ## レコードのライフサイクルと有効期限
 
-各ドリームレコードには、`id`、`scope`（`workspaceRoot` と `gitBranch`）、`title`、`summary`、任意の `details` と `tags`（重複排除された最大 6 個のタグ）、`status`、タイムスタンプ（`createdAtUnixMs`、`updatedAtUnixMs`、`expiresAtUnixMs`）、および `sourceSessions`（そのドリームに寄与したセッション）が保存されます。
+各ドリームレコードには、`id`、`scope`（`workspaceRoot` と `gitBranch`）、`title`、`summary`、任意の `details` と `tags`（重複排除された最大 6 個のタグ）、`status`、タイムスタンプ（`createdAtUnixMs`、`updatedAtUnixMs`、`expiresAtUnixMs`）、および `sourceSessions`（そのドリームに寄与したセッション。それぞれ `sessionId` で参照されます）が保存されます。
 
 レコードは次の 3 つのステータスを遷移します:
 
@@ -28,7 +28,7 @@ description: ワークスペースとGitブランチにスコープされた短�
 
 ## セッション進捗とクールダウン
 
-各スコープファイルには `sessionProgress` リストも保存され、処理済みセッションごとに `path`、`lastProcessedSavedAtUnixMs`、`lastProcessedMessageCount`、`lastProcessedPrefixHash`、`lastRunAtUnixMs`、`cooldownUntilUnixMs` を記録します。
+各スコープファイルには `sessionProgress` リストも保存され、処理済みセッションごとに `sessionId`、`lastProcessedSavedAtUnixMs`、`lastProcessedMessageCount`、`lastProcessedPrefixHash`、`lastRunAtUnixMs`、`cooldownUntilUnixMs` を記録します。
 
 バックグラウンド収集は、`lastProcessedSavedAtUnixMs` 以降に変更がないセッションや、セッションごとのクールダウン期間（収集実行後 2 分間）内のセッションをスキップします。以前の前半ハッシュを変えずにセッションが伸びた場合、コレクターは**増分**モードで実行されます（直近の短いアンカーと新しいメッセージのみを送信）。履歴が巻き戻されたり改変されたりした場合は、完全なコンテキスト再構築にフォールバックします。
 

@@ -3,11 +3,28 @@ title: Sesiones
 description: Historial de hilos, rebobinar, bifurcar y worktrees de git.
 ---
 
-Cada conversación es una sesión. Las sesiones se almacenan en el directorio de datos de {{product.name|mdx}} como archivos de chat versionados (`chats/`, esquema v2) emparejados con transcripciones duraderas (`transcripts/`, que contienen `transcript.json` y opcionalmente `subagents/*.json`), y se agrupan por espacio de trabajo en la barra lateral.
+Cada conversación es una sesión, identificada por un ID de sesión (un UUID) y agrupada por espacio de trabajo en la barra lateral. Las sesiones se guardan automáticamente a medida que avanza la conversación, en todos los clientes: una sesión iniciada en el CLI aparece en Desktop, y viceversa, en cuanto tiene su primer turno.
+
+## Almacenamiento
+
+Las sesiones se almacenan en una base de datos SQLite en `{spiritDataDir}/sessions.db`. Se escribe en modo WAL, por lo que `sessions.db-wal` y `sessions.db-shm` pueden aparecer junto a ella. La base de datos contiene, para cada sesión, los metadatos, el historial de la conversación, la línea de tiempo de la conversación que se muestra en la interfaz, los puntos de control de rebobinado, las tareas pendientes y los registros de tareas en segundo plano. La gestiona el daemon en segundo plano: los clientes (Desktop, CLI, Web) no escriben en ella directamente, y no está pensada para editarse a mano.
+
+Cada sesión tiene además un directorio de archivos legibles por el agente en `{spiritDataDir}/sessions/{sessionId}/`:
+
+- `transcript.jsonl` — la transcripción duradera: un mensaje JSON por línea, solo de anexado, por lo que conserva los mensajes anteriores a una compactación del historial
+- `subagents/{id}.jsonl` — transcripciones opcionales de subagentes, en el mismo formato
+- `tasks/` — salida de las tareas en segundo plano
+- `tool-outputs/` — salida completa de las llamadas a herramientas cuya salida era demasiado larga para el contexto del modelo
+
+Las instantáneas de archivos de rebobinado muy grandes (más de 256 KiB) se guardan como archivos exclusivos del host en `{spiritDataDir}/blobs/{sessionId}/`; todo lo demás del rebobinado está en la base de datos.
+
+Al eliminar una sesión se eliminan sus filas en la base de datos y sus directorios `sessions/{sessionId}/` y `blobs/{sessionId}/`.
+
+Para listar o exportar las sesiones almacenadas desde la terminal, usa `spirit session list` y `spirit session export`; consulta [CLI](../cli.mdx).
 
 ## Concesiones de sesión en tiempo de ejecución
 
-Una concesión (lease) de sesión en tiempo de ejecución respaldada por SQLite evita que dos hosts activos escriban en la misma sesión de forma concurrente. Si un host anterior sale de forma anómala mientras mantiene una concesión, el siguiente host verifica si ese proceso propietario sigue activo y recupera de forma atómica la concesión obsoleta; si el propietario sigue ejecutándose, al abrir la sesión se te indicará que vuelvas a conectarte a ese host en su lugar.
+Una concesión (lease) de sesión en tiempo de ejecución, almacenada como una fila en `sessions.db`, evita que dos hosts activos escriban en la misma sesión de forma concurrente. Si un host anterior sale de forma anómala mientras mantiene una concesión, el siguiente host verifica si ese proceso propietario sigue activo y recupera de forma atómica la concesión obsoleta; si el propietario sigue ejecutándose, al abrir la sesión se te indicará que vuelvas a conectarte a ese host en su lugar.
 
 ## Rebobinar [#rewind]
 

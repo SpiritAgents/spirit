@@ -18,7 +18,7 @@ Dreams sind kurzlebige Erinnerungen, die auf den **aktuellen Workspace und Git-B
 
 ## Datensatz-Lebenszyklus und Ablauf
 
-Jeder Dream-Datensatz speichert `id`, `scope` (`workspaceRoot` und `gitBranch`), `title`, `summary`, optional `details` und `tags` (bis zu 6 deduplizierte Tags), `status`, Zeitstempel (`createdAtUnixMs`, `updatedAtUnixMs`, `expiresAtUnixMs`) sowie `sourceSessions` (die Sitzungen, die dazu beigetragen haben).
+Jeder Dream-Datensatz speichert `id`, `scope` (`workspaceRoot` und `gitBranch`), `title`, `summary`, optional `details` und `tags` (bis zu 6 deduplizierte Tags), `status`, Zeitstempel (`createdAtUnixMs`, `updatedAtUnixMs`, `expiresAtUnixMs`) sowie `sourceSessions` (die Sitzungen, die dazu beigetragen haben, jeweils über `sessionId` referenziert).
 
 Datensätze durchlaufen drei Status:
 
@@ -30,7 +30,7 @@ Datensätze laufen nach **5 Tagen** ab. Das Aktualisieren (oder Soft-Deleting) e
 
 ## Sitzungsfortschritt und Abklingzeit
 
-Jede Scope-Datei speichert außerdem eine `sessionProgress`-Liste mit `path`, `lastProcessedSavedAtUnixMs`, `lastProcessedMessageCount`, `lastProcessedPrefixHash`, `lastRunAtUnixMs` und `cooldownUntilUnixMs` jeder verarbeiteten Sitzung.
+Jede Scope-Datei speichert außerdem eine `sessionProgress`-Liste mit `sessionId`, `lastProcessedSavedAtUnixMs`, `lastProcessedMessageCount`, `lastProcessedPrefixHash`, `lastRunAtUnixMs` und `cooldownUntilUnixMs` jeder verarbeiteten Sitzung.
 
 Die Hintergrundsammlung überspringt Sitzungen, die sich seit `lastProcessedSavedAtUnixMs` nicht geändert haben oder sich noch in ihrem Abklingzeitfenster pro Sitzung befinden (2 Minuten nach einem Sammlungsdurchlauf). Wächst eine Sitzung, ohne dass sich ihr früherer Präfix-Hash ändert, läuft der Sammler im **inkrementellen** Modus (er sendet einen kurzen aktuellen Anker plus nur die neuen Nachrichten); wurde der Verlauf zurückgespult oder verändert, fällt er auf einen vollständigen Kontext-Neuaufbau zurück.
 

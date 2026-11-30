@@ -37,7 +37,7 @@ Konfigurierte [MCP](../customize/mcp.mdx)-Server und Erweiterungen fügen weiter
 
 ## Kürzen und Archivieren von Werkzeugausgaben
 
-Wenn eine Werkzeugausgabe das Budget für die Kontextinjektion überschreitet, kürzt {{product.name|mdx}} das im Modellverlauf abgelegte Ergebnis – wobei Anfangs- und Endausschnitte erhalten bleiben – und archiviert die vollständige Ausgabe auf der Festplatte im Datenverzeichnis (`tool-output-archives/`). Die gekürzte Nachricht enthält den Pfad zur Archivdatei, sodass der Agent ausgelassene Details bei Bedarf mit `read_file` untersuchen kann.
+Wenn eine Werkzeugausgabe das Budget für die Kontextinjektion überschreitet, kürzt {{product.name|mdx}} das im Modellverlauf abgelegte Ergebnis – wobei Anfangs- und Endausschnitte erhalten bleiben – und archiviert die vollständige Ausgabe auf der Festplatte im Verzeichnis der Sitzung innerhalb des Datenverzeichnisses (`sessions/{sessionId}/tool-outputs/`). Die gekürzte Nachricht enthält den Pfad zur Archivdatei, sodass der Agent ausgelassene Details bei Bedarf mit `read_file` untersuchen kann.
 
 ## MCP Apps
 

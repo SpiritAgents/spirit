@@ -37,7 +37,7 @@ Configured [MCP](../customize/mcp.mdx) servers and extensions add more tools to 
 
 ## Tool output truncation and archiving
 
-When a tool output exceeds the context injection size budget, {{product.name|mdx}} truncates the result placed in model history — keeping head and tail excerpts — and archives the full output to disk under the data directory (`tool-output-archives/`). The truncated message includes the archive file path so the agent can inspect omitted details on demand with `read_file`.
+When a tool output exceeds the context injection size budget, {{product.name|mdx}} truncates the result placed in model history — keeping head and tail excerpts — and archives the full output to disk in the session's directory under the data directory (`sessions/{sessionId}/tool-outputs/`). The truncated message includes the archive file path so the agent can inspect omitted details on demand with `read_file`.
 
 ## MCP Apps
 

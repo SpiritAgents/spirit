@@ -63,7 +63,7 @@ description: 在工作階段、工具和子智慧體事件上執行指令碼。�
 
 ### 輸入 JSON
 
-每個事件都包含這些通用欄位：`hookEventName`、`sessionId`、`conversationPath`、`workspaceRoot`、`model` 與 `timestamp`（ISO 8601）。
+每個事件都包含這些通用欄位：`hookEventName`、`sessionId`、`conversationPath`、`workspaceRoot`、`model` 與 `timestamp`（ISO 8601）。`conversationPath` 一律為 `null`；請使用 `sessionId` 來識別工作階段。
 
 事件專屬欄位：
 

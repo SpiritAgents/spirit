@@ -26,7 +26,7 @@ Los campos de definición persistidos incluyen:
 - **Modelo y aprobaciones** — `modelRef`, opcionalmente `reasoningEffort` o `effort`, y `approvalLevel` (`default`, `auto-approval` o `bypass-approval`)
 - **Disparador y estado** — `trigger` (programación de tiempo o disparador de extensión con `kind`, `config`, `label` y punto de control del proveedor `state`), `enabled`, `lastFiredAtUnixMs` y `triggerError` (último error de sondeo del proveedor)
 
-Cada entrada en `runs` registra `id`, `sessionPath`, `status` (`running`, `blocked`, `completed` o `failed`), marcas de tiempo, opcionalmente `triggerEventId` (para deduplicar eventos del proveedor) y cualquier `error`. Las ejecuciones que siguen marcadas como `running` cuando la aplicación se cierra se marcan como `failed` en el siguiente inicio.
+Cada entrada en `runs` registra `id`, `sessionId` (el ID de la sesión de la ejecución, almacenada en la base de datos de sesiones como cualquier otra sesión), `status` (`running`, `blocked`, `completed` o `failed`), marcas de tiempo, opcionalmente `triggerEventId` (para deduplicar eventos del proveedor) y cualquier `error`. Las ejecuciones que siguen marcadas como `running` cuando la aplicación se cierra se marcan como `failed` en el siguiente inicio.
 
 ## Alcance de Desktop y CLI
 

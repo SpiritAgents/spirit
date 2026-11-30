@@ -26,7 +26,7 @@ Les champs de définition persistés comprennent :
 - **Modèle et approbations** — `modelRef`, `reasoningEffort` ou `effort` optionnel, et `approvalLevel` (`default`, `auto-approval` ou `bypass-approval`)
 - **Déclencheur et statut** — `trigger` (planification temporelle ou déclencheur d'extension `kind`, `config`, `label` et point de contrôle du fournisseur `state`), `enabled`, `lastFiredAtUnixMs` et `triggerError` (dernière erreur d'interrogation du fournisseur)
 
-Chaque entrée de `runs` enregistre `id`, `sessionPath`, `status` (`running`, `blocked`, `completed` ou `failed`), les horodatages, un `triggerEventId` optionnel (pour dédupliquer les événements du fournisseur) et tout `error`. Les exécutions encore marquées `running` lorsque l'application se ferme sont marquées `failed` au démarrage suivant.
+Chaque entrée de `runs` enregistre `id`, `sessionId` (l'ID de la session de l'exécution, stockée dans la base de données des sessions comme toute autre session), `status` (`running`, `blocked`, `completed` ou `failed`), les horodatages, un `triggerEventId` optionnel (pour dédupliquer les événements du fournisseur) et tout `error`. Les exécutions encore marquées `running` lorsque l'application se ferme sont marquées `failed` au démarrage suivant.
 
 ## Portée Desktop et CLI
 

@@ -37,7 +37,7 @@ Los servidores y extensiones [MCP](../customize/mcp.mdx) configurados agregan m�
 
 ## Truncado y archivado de salidas de herramientas
 
-Cuando la salida de una herramienta supera el presupuesto de tamaño de inyección de contexto, {{product.name|mdx}} trunca el resultado colocado en el historial del modelo — conservando fragmentos del inicio y del final — y archiva la salida completa en disco bajo el directorio de datos (`tool-output-archives/`). El mensaje truncado incluye la ruta del archivo archivado para que el agente pueda inspeccionar los detalles omitidos bajo demanda con `read_file`.
+Cuando la salida de una herramienta supera el presupuesto de tamaño de inyección de contexto, {{product.name|mdx}} trunca el resultado colocado en el historial del modelo — conservando fragmentos del inicio y del final — y archiva la salida completa en disco en el directorio de la sesión, bajo el directorio de datos (`sessions/{sessionId}/tool-outputs/`). El mensaje truncado incluye la ruta del archivo archivado para que el agente pueda inspeccionar los detalles omitidos bajo demanda con `read_file`.
 
 ## MCP Apps
 

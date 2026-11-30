@@ -64,7 +64,7 @@ Chaque Hook s'exécute avec son répertoire de travail défini sur son répertoi
 
 ### JSON d'entrée
 
-Chaque événement inclut ces champs communs : `hookEventName`, `sessionId`, `conversationPath`, `workspaceRoot`, `model` et `timestamp` (ISO 8601).
+Chaque événement inclut ces champs communs : `hookEventName`, `sessionId`, `conversationPath`, `workspaceRoot`, `model` et `timestamp` (ISO 8601). `conversationPath` vaut toujours `null` ; utilisez `sessionId` pour identifier la session.
 
 Champs spécifiques aux événements :
 

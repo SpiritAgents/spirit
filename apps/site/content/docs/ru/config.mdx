@@ -28,8 +28,8 @@ Breaking Change: старые каталоги платформы не чита�
   workspace-capability-trust.json
   AGENTS.md
   skills/
-  chats/
-  transcripts/
+  sessions.db
+  sessions/
   plans/
   extensions/
   automations/
@@ -38,6 +38,8 @@ Breaking Change: старые каталоги платформы не чита�
   server.token
   server/instances/
 ```
+
+Сессии хранятся в `sessions.db` (база данных SQLite) и `sessions/` (файлы отдельных сессий). См. [Сеансы](./agent/sessions.mdx).
 
 Бинарные файлы CLI используют `SPIRIT_HOME`. В Unix установка Stable и общие данные могут иметь один родительский каталог; `bin/` и `cli/` остаются файлами установки. Эта настройка не определяет каталог общих данных.
 

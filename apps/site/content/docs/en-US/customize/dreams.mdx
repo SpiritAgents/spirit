@@ -18,7 +18,7 @@ Dreams are short-lived memories scoped to the **current workspace and Git branch
 
 ## Record lifecycle and expiry
 
-Each dream record stores `id`, `scope` (`workspaceRoot` and `gitBranch`), `title`, `summary`, optional `details` and `tags` (up to 6 deduplicated tags), `status`, timestamps (`createdAtUnixMs`, `updatedAtUnixMs`, `expiresAtUnixMs`), and `sourceSessions` (the sessions that contributed to it).
+Each dream record stores `id`, `scope` (`workspaceRoot` and `gitBranch`), `title`, `summary`, optional `details` and `tags` (up to 6 deduplicated tags), `status`, timestamps (`createdAtUnixMs`, `updatedAtUnixMs`, `expiresAtUnixMs`), and `sourceSessions` (the sessions that contributed to it, each referenced by `sessionId`).
 
 Records move through three statuses:
 
@@ -30,7 +30,7 @@ Records expire after **5 days**. Updating (or soft-deleting) a record extends `e
 
 ## Session progress and cooldown
 
-Each scope file also stores a `sessionProgress` list recording each processed session's `path`, `lastProcessedSavedAtUnixMs`, `lastProcessedMessageCount`, `lastProcessedPrefixHash`, `lastRunAtUnixMs`, and `cooldownUntilUnixMs`.
+Each scope file also stores a `sessionProgress` list recording each processed session's `sessionId`, `lastProcessedSavedAtUnixMs`, `lastProcessedMessageCount`, `lastProcessedPrefixHash`, `lastRunAtUnixMs`, and `cooldownUntilUnixMs`.
 
 Background collection skips sessions that have not changed since `lastProcessedSavedAtUnixMs` or are still within their per-session cooldown window (2 minutes after a collection run). When a session grows without changing its earlier prefix hash, the collector runs in **incremental** mode (sending a short recent anchor plus only the new messages); if history was rewound or altered, it falls back to a full context rebuild.
 

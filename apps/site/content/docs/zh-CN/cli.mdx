@@ -16,6 +16,8 @@ spirit
 
 内置 slash 命令：`/help`、`/clear`、`/new`、`/quit`、`/exit`、`/continue`、`/loop`、`/model`、`/compact`、`/session`、`/rewind`、`/fork`、`/subagent`、`/image`、`/mcp`、`/hook`、`/rule`、`/skill`、`/extension`、`/log`、`/language`、`/approval`、`/remote`、`/tui`（存在活动计划时还有 `/start-implementing`，以及 Skill / MCP 提示别名）。
 
+会话会随对话进行自动保存，因此没有保存命令。`/session load` 会打开会话选择器；带上会话 ID 或标题时则直接加载该会话。
+
 ## 非交互
 
 ```bash
@@ -46,6 +48,8 @@ spirit [-v] [-m model] [-a approval] [-l language] [-t inline|fullscreen] [-p pr
 spirit interactive
 spirit serve
 spirit skill
+spirit session list [--json]
+spirit session export <id> --json
 spirit model list|add|remove|use|current
 spirit config show|set-base|set-image-model|clear-image-model|set-video-model|clear-video-model
 spirit mcp list|show|init|enable|disable|inspect|tools|call-tool|resources|prompts|read-resource|get-prompt
@@ -54,5 +58,7 @@ spirit permission check --shell <command>|--read-file <path>
 spirit extension list|import|remove|install|update|marketplace add|list|remove
 spirit remote enable|disable|status|config|pair|list|rename|revoke
 ```
+
+`spirit session list` 列出已存储的会话（ID、最近活动时间、标题、工作区）；加 `--json` 输出 JSON。`spirit session export <id> --json` 以 JSON 打印完整的已存储会话；ID 前缀在不产生歧义时也可使用。会话的存储方式见[会话](./agent/sessions.mdx)。
 
 关于使用 `spirit remote` 配对与管理远程浏览器设备，见[远程控制](./customize/remote-control.mdx)。

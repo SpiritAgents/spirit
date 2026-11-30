@@ -27,8 +27,8 @@ Breaking Change: 이전 플랫폼 디렉터리를 자동으로 읽거나 마이�
   workspace-capability-trust.json
   AGENTS.md
   skills/
-  chats/
-  transcripts/
+  sessions.db
+  sessions/
   plans/
   extensions/
   automations/
@@ -37,6 +37,8 @@ Breaking Change: 이전 플랫폼 디렉터리를 자동으로 읽거나 마이�
   server.token
   server/instances/
 ```
+
+세션은 `sessions.db`(SQLite 데이터베이스)와 `sessions/`(세션별 파일)에 저장됩니다. [세션](./agent/sessions.mdx)을 참조하세요.
 
 CLI 바이너리는 `SPIRIT_HOME`을 사용합니다. Unix에서는 Stable 설치와 공유 데이터가 같은 상위 디렉터리를 사용할 수 있지만 `bin/`과 `cli/`는 설치 파일입니다. 설치 설정은 공유 데이터 디렉터리를 결정하지 않습니다.
 

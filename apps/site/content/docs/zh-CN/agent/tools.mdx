@@ -37,7 +37,7 @@ description: Agent 可以调用的工具。有的只在模型、槽位或模式�
 
 ## 工具输出截断与归档
 
-当工具输出超出上下文注入大小预算时，{{product.name|mdx}} 会截断写入模型历史的结果——保留头部与尾部摘录——并将完整输出归档到数据目录的 `tool-output-archives/` 下。截断后的消息包含归档文件路径，Agent 可按需使用 `read_file` 查看省略的细节。
+当工具输出超出上下文注入大小预算时，{{product.name|mdx}} 会截断写入模型历史的结果——保留头部与尾部摘录——并将完整输出归档到数据目录下该会话的目录中（`sessions/{sessionId}/tool-outputs/`）。截断后的消息包含归档文件路径，Agent 可按需使用 `read_file` 查看省略的细节。
 
 ## MCP Apps
 

@@ -27,7 +27,7 @@ Persisted definition fields include:
 - **Model and approvals** — `modelRef`, optional `reasoningEffort` or `effort`, and `approvalLevel` (`default`, `auto-approval`, or `bypass-approval`)
 - **Trigger and status** — `trigger` (time schedule or extension trigger `kind`, `config`, `label`, and provider checkpoint `state`), `enabled`, `lastFiredAtUnixMs`, and `triggerError` (last provider polling error)
 
-Each entry in `runs` records `id`, `sessionPath`, `status` (`running`, `blocked`, `completed`, or `failed`), timestamps, optional `triggerEventId` (to deduplicate provider events), and any `error`. Runs still marked `running` when the app exits are marked `failed` on the next startup.
+Each entry in `runs` records `id`, `sessionId` (the ID of the run's session, stored in the session database like any other session), `status` (`running`, `blocked`, `completed`, or `failed`), timestamps, optional `triggerEventId` (to deduplicate provider events), and any `error`. Runs still marked `running` when the app exits are marked `failed` on the next startup.
 
 ## Desktop and CLI scope
 

@@ -64,7 +64,7 @@ Jeder Hook läuft mit seinem Konfigurationsverzeichnis als Arbeitsverzeichnis un
 
 ### Eingabe-JSON
 
-Jedes Ereignis enthält diese gemeinsamen Felder: `hookEventName`, `sessionId`, `conversationPath`, `workspaceRoot`, `model` und `timestamp` (ISO 8601).
+Jedes Ereignis enthält diese gemeinsamen Felder: `hookEventName`, `sessionId`, `conversationPath`, `workspaceRoot`, `model` und `timestamp` (ISO 8601). `conversationPath` ist immer `null`; verwenden Sie `sessionId`, um die Sitzung zu identifizieren.
 
 Ereignisspezifische Felder:
 

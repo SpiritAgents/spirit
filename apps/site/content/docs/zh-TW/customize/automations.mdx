@@ -26,7 +26,7 @@ description: 排程任務（每小時、每日、每週）與擴充功能提供�
 - **模型與核准** — `modelRef`、選填的 `reasoningEffort` 或 `effort`，以及 `approvalLevel`（`default`、`auto-approval` 或 `bypass-approval`）
 - **觸發器與狀態** — `trigger`（時間排程或擴充功能觸發器的 `kind`、`config`、`label` 與提供者檢查點 `state`）、`enabled`、`lastFiredAtUnixMs`，以及 `triggerError`（上次提供者輪詢錯誤）
 
-`runs` 中的每個項目會記錄 `id`、`sessionPath`、`status`（`running`、`blocked`、`completed` 或 `failed`）、時間戳記、選填的 `triggerEventId`（用於去除重複的提供者事件）與任何 `error`。應用程式結束時仍標記為 `running` 的執行項目，會在下次啟動時標記為 `failed`。
+`runs` 中的每個項目會記錄 `id`、`sessionId`（該次執行所屬工作階段的 ID；該工作階段與其他工作階段一樣儲存在工作階段資料庫中）、`status`（`running`、`blocked`、`completed` 或 `failed`）、時間戳記、選填的 `triggerEventId`（用於去除重複的提供者事件）與任何 `error`。應用程式結束時仍標記為 `running` 的執行項目，會在下次啟動時標記為 `failed`。
 
 ## Desktop 與 CLI 範圍
 
