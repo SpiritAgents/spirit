@@ -35,13 +35,19 @@ test("the shipped built-in registry is a valid marketplace.json (dogfood)", asyn
   );
   assert.equal(parseMarketplaceIndexText(raw).name, "built-in");
 
-  const packagesRoot = join(dirname(fileURLToPath(import.meta.url)), "../../..");
+  const extensionProjectsRoot = join(
+    dirname(fileURLToPath(import.meta.url)),
+    "../../../../extensions",
+  );
   for (const entry of index.extensions) {
     const contentDir = join(resolveBuiltInRegistryRoot(), "extensions", entry.name);
     const shippedPkgPath = join(contentDir, "package.json");
     assert.ok(existsSync(shippedPkgPath), `${entry.name}/package.json`);
     const artifactPkg = JSON.parse(
-      await readFile(join(packagesRoot, entry.name, "dist/extension/package.json"), "utf8"),
+      await readFile(
+        join(extensionProjectsRoot, entry.name, "dist/extension/package.json"),
+        "utf8",
+      ),
     ) as { version: string };
     const shippedPkg = JSON.parse(await readFile(shippedPkgPath, "utf8")) as { version: string };
     assert.equal(entry.version, artifactPkg.version, entry.name);

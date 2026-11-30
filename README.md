@@ -199,6 +199,7 @@ apps/
   desktop/           Electron native shell
   site/              Marketing and docs site (Next.js, Vercel)
   cli/               Rust CLI and TUI
+extensions/          Built-in extension projects (Browser, Exa, GitHub, Linear, Notion, Vercel)
 packages/
   agent-core/        Agent runtime, prompts, tool definitions, transports, MCP, eval
   config/            Configuration, credentials, and transport resolution

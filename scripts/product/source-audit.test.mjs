@@ -10,7 +10,7 @@ const keyringFiles = new Set([
   "apps/cli/src/adapters.rs",
   "apps/cli/src/model_registry.rs",
   "packages/sessions/src/host/storage.ts",
-  "packages/github/src/auth-storage.ts",
+  "extensions/github/src/auth-storage.ts",
   "packages/config/src/credentials/provider-key-channels.ts",
   "packages/sessions/src/host/host-model-commands.ts",
   "packages/sessions/src/host/model-config.ts",
@@ -27,7 +27,11 @@ test("current executable consumers do not redeclare product facts", async () => 
   );
   const findings = [];
   for (const file of files) {
-    if (!/^(apps|packages|scripts)\//.test(file) || !/\.(ts|tsx|mjs|rs|json)$/.test(file)) continue;
+    if (
+      !/^(apps|extensions|packages|scripts)\//.test(file) ||
+      !/\.(ts|tsx|mjs|rs|json)$/.test(file)
+    )
+      continue;
     // Never read installation templates, their generator, or generated installers.
     if (/\/install\/|generate-install-scripts|\/public\/install(?:\.ps1)?$/.test(file)) continue;
     if (

@@ -69,7 +69,7 @@ test("runtime restart watches cover the Workbench domain graph", () => {
   const dirs = developmentRestartWatchDirs(desktopRoot, repoRoot);
   assert.ok(dirs.includes(path.join(desktopRoot, "dist-electron")));
   assert.ok(dirs.includes(path.join(repoRoot, "packages", "extensions", "dist")));
-  assert.ok(!dirs.includes(path.join(repoRoot, "packages", "github", "dist")));
+  assert.ok(!dirs.includes(path.join(repoRoot, "extensions", "github", "dist")));
   assert.ok(dirs.includes(path.join(repoRoot, "packages", "instructions", "dist")));
   assert.ok(dirs.includes(path.join(repoRoot, "packages", "tasks", "dist")));
   assert.ok(dirs.includes(path.join(repoRoot, "packages", "tools", "dist")));

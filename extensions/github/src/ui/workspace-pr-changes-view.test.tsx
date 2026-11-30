@@ -250,7 +250,7 @@ test("tree navigation scrolls once the expanding diff has made room for the head
 test("the extension stylesheet defines the collapse animation the changes view runs", () => {
   // The page has its own stylesheet. It rendered every expand and collapse without any
   // animation while these utilities and keyframes were defined only in the host app's.
-  const uiSource = path.resolve(import.meta.dirname, "../../../ui/src");
+  const uiSource = path.resolve(import.meta.dirname, "../../../../packages/ui/src");
   const read = (file: string): string =>
     readFileSync(file, "utf8").replace(/@import "([^"]+\.css)";/g, (statement, target: string) => {
       if (target.startsWith("@spiritagent/ui/")) {

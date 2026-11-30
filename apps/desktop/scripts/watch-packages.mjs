@@ -8,11 +8,11 @@ import {
   developmentBuildClosure,
   developmentPackageBuildOrder,
   developmentWatchPackageNames,
+  workspacePackageDir,
 } from "./dev-reload-graph.mjs";
 
 const desktopRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = path.resolve(desktopRoot, "..", "..");
-const SPIRIT_SCOPE = "@spiritagent/";
 
 export function developmentReloadSignalPath(desktopRoot) {
   return path.join(desktopRoot, ".turbo", "dev-runtime-reload.json");
@@ -276,7 +276,7 @@ function main() {
   const watchers = [];
 
   for (const name of names) {
-    const packageRoot = path.join(repoRoot, "packages", name.slice(SPIRIT_SCOPE.length));
+    const packageRoot = workspacePackageDir(repoRoot, name);
     tracker.seedDirectory(packageRoot);
     const watcher = fs.watch(packageRoot, { recursive: true }, (_event, file) => {
       if (!file) return;

@@ -17,9 +17,15 @@ const EXTENSION_BUILD_PACKAGES = [
   "@spiritagent/notion",
   "@spiritagent/vercel",
 ];
+const EXTENSION_BUILD_PACKAGE_NAMES = new Set(EXTENSION_BUILD_PACKAGES);
+
+export function workspacePackageDir(repoRoot, name) {
+  const collection = EXTENSION_BUILD_PACKAGE_NAMES.has(name) ? "extensions" : "packages";
+  return path.join(repoRoot, collection, name.slice(SPIRIT_SCOPE.length));
+}
 
 function workspacePackageDependencyNames(repoRoot, name) {
-  const packageDir = path.join(repoRoot, "packages", name.slice(SPIRIT_SCOPE.length));
+  const packageDir = workspacePackageDir(repoRoot, name);
   const manifest = JSON.parse(fs.readFileSync(path.join(packageDir, "package.json"), "utf8"));
   return Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }).filter(
     (dependency) => dependency.startsWith(SPIRIT_SCOPE),
@@ -49,7 +55,7 @@ export function workbenchRuntimePackageNames(repoRoot) {
   while (pending.length > 0) {
     const name = pending.shift();
     if (!name || names.has(name) || RENDERER_ONLY_PACKAGES.has(name)) continue;
-    const packageDir = path.join(repoRoot, "packages", name.slice(SPIRIT_SCOPE.length));
+    const packageDir = workspacePackageDir(repoRoot, name);
     const manifest = JSON.parse(fs.readFileSync(path.join(packageDir, "package.json"), "utf8"));
     names.add(name);
     for (const dependency of Object.keys(manifest.dependencies ?? {})) {
@@ -64,7 +70,7 @@ export function developmentRestartWatchDirs(desktopRoot, repoRoot) {
   return [
     path.join(desktopRoot, "dist-electron"),
     ...workbenchRuntimePackageNames(repoRoot).map((name) =>
-      path.join(repoRoot, "packages", name.slice(SPIRIT_SCOPE.length), "dist"),
+      path.join(workspacePackageDir(repoRoot, name), "dist"),
     ),
   ];
 }

@@ -44,8 +44,8 @@ export function i18nHotReload(): Plugin {
 
 /**
  * Dev-only: resolve renderer-consumed workspace packages to their TypeScript
- * sources so edits under packages/<pkg>/src hot-reload without a manual dist
- * build. The alias table is derived from each package's exports map
+ * sources so edits hot-reload without a manual dist build. The alias table is
+ * derived from each package's exports map
  * (dist/X.js -> src/X), which also covers subpaths whose file layout differs
  * from the subpath name. Production builds keep resolving to dist.
  */
@@ -71,7 +71,8 @@ export function workspaceSourceAliases() {
     "extensions",
     "remote-control",
   ]) {
-    const pkgRoot = path.resolve(__dirname, "../../packages", pkgName);
+    const workspaceDir = pkgName === "github" ? "extensions" : "packages";
+    const pkgRoot = path.resolve(__dirname, "../..", workspaceDir, pkgName);
     const pkgJson = JSON.parse(fs.readFileSync(path.join(pkgRoot, "package.json"), "utf8"));
     for (const [subpath, target] of Object.entries(pkgJson.exports ?? {})) {
       const file = typeof target === "string" ? target : (target as { default?: string }).default;
