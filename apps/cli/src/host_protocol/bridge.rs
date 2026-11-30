@@ -233,6 +233,16 @@ pub(crate) enum BridgeToolApprovalRequest {
         tool: String,
         #[serde(default)]
         arguments: Option<Value>,
+        /// MCP `serverInfo.title`, when the server advertises one.
+        #[serde(
+            rename = "serverTitle",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        server_title: Option<String>,
+        /// MCP tool `title` (else `annotations.title`), when advertised.
+        #[serde(rename = "toolTitle", default, skip_serializing_if = "Option::is_none")]
+        tool_title: Option<String>,
     },
 }
 
@@ -376,7 +386,9 @@ pub(crate) enum BridgeRuntimeEvent {
     #[serde(rename = "remove-pending-assistant")]
     RemovePendingAssistant,
     #[serde(rename = "approval-requested")]
-    ApprovalRequested { approval: BridgePendingApproval },
+    ApprovalRequested {
+        approval: Box<BridgePendingApproval>,
+    },
     #[serde(rename = "questions-requested")]
     QuestionsRequested { questions: BridgePendingQuestions },
     #[serde(rename = "tool-call-started")]

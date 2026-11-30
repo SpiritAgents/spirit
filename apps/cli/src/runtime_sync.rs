@@ -754,7 +754,7 @@ mod tests {
                 arguments_json: r#"{"path":"tmp.txt"}"#.to_string(),
             },
             BridgeRuntimeEvent::ApprovalRequested {
-                approval: BridgePendingApproval {
+                approval: Box::new(BridgePendingApproval {
                     request_id: Some("req-1".to_string()),
                     prompt: BridgeToolApprovalPrompt::Tool {
                         request: BridgeToolApprovalRequest::DeleteFile {
@@ -768,7 +768,7 @@ mod tests {
                     subagent_session_id: None,
                     subagent_title: None,
                     auto_review_block_reason: None,
-                },
+                }),
             },
         ]);
         drain_into_messages(&mut sync, &mut messages);

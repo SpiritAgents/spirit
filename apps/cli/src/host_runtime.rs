@@ -352,6 +352,8 @@ fn approval_request_text(request: &BridgeToolApprovalRequest) -> (Option<String>
             server,
             tool,
             arguments,
+            server_title,
+            tool_title,
         } => {
             let args_text = arguments
                 .as_ref()
@@ -369,6 +371,11 @@ fn approval_request_text(request: &BridgeToolApprovalRequest) -> (Option<String>
                 ]
                 .join("\n"),
             };
+            // MCP names prefer the spec display titles the daemon attaches; other providers and
+            // servers that advertise none keep the raw ids.
+            let is_mcp = provider == "mcp";
+            let server = mcp_display_name(server, server_title.as_deref(), is_mcp);
+            let tool = mcp_display_name(tool, tool_title.as_deref(), is_mcp);
             let body = [
                 headline,
                 t!("tui.tool.approval.field.server", server = server).into_owned(),
@@ -379,6 +386,13 @@ fn approval_request_text(request: &BridgeToolApprovalRequest) -> (Option<String>
             (None, body)
         }
     }
+}
+
+fn mcp_display_name<'a>(id: &'a str, title: Option<&'a str>, is_mcp: bool) -> &'a str {
+    title
+        .map(str::trim)
+        .filter(|title| is_mcp && !title.is_empty())
+        .unwrap_or(id)
 }
 
 fn automation_approval_level_label(approval_level: &str) -> String {
@@ -1259,6 +1273,67 @@ mod tests {
                 )
                 .as_ref()
         }));
+    }
+
+    #[test]
+    fn mcp_tool_call_approval_prefers_spec_display_names() {
+        let request: BridgeToolApprovalRequest = serde_json::from_value(json!({
+            "kind": "lazy_tool_call",
+            "provider": "mcp",
+            "server": "issue-tracker",
+            "tool": "create_issue",
+            "serverTitle": "Issue Tracker Cloud",
+            "toolTitle": "New Issue",
+        }))
+        .expect("lazy_tool_call request");
+        let block = tool_approval_block(
+            "tool_call",
+            Some("call_mcp_titles"),
+            &BridgeToolApprovalPrompt::Tool { request },
+            false,
+            None,
+        );
+        assert!(
+            block.detail_lines.contains(
+                &t!(
+                    "tui.tool.approval.field.server",
+                    server = "Issue Tracker Cloud"
+                )
+                .into_owned()
+            )
+        );
+        assert!(
+            block
+                .detail_lines
+                .contains(&t!("tui.tool.approval.field.tool", tool = "New Issue").into_owned())
+        );
+    }
+
+    #[test]
+    fn mcp_tool_call_approval_without_titles_keeps_raw_ids() {
+        let request: BridgeToolApprovalRequest = serde_json::from_value(json!({
+            "kind": "lazy_tool_call",
+            "provider": "mcp",
+            "server": "issue-tracker",
+            "tool": "create_issue",
+            "serverTitle": "  ",
+        }))
+        .expect("lazy_tool_call request");
+        let block = tool_approval_block(
+            "tool_call",
+            None,
+            &BridgeToolApprovalPrompt::Tool { request },
+            false,
+            None,
+        );
+        assert!(block.detail_lines.contains(
+            &t!("tui.tool.approval.field.server", server = "issue-tracker").into_owned()
+        ));
+        assert!(
+            block
+                .detail_lines
+                .contains(&t!("tui.tool.approval.field.tool", tool = "create_issue").into_owned())
+        );
     }
 
     #[test]
