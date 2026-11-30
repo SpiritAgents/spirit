@@ -318,6 +318,7 @@ function readTimelineTurnsUpdate(update: {
 export type SubmitUserTurnOutcome = { accepted: true } | { queued: true; position: number };
 
 const TRUST_REQUEST_TIMEOUT_MS = 120_000;
+const ABANDONED_DRAFT_AGE_MS = 24 * 60 * 60 * 1000;
 const PUMP_INTERVAL_MS = 25;
 /**
  * Idle ticks (×25ms) with an active turn but no pending work before the turn
@@ -1736,6 +1737,20 @@ export class SessionManager {
       return { discarded: false };
     }
     return { discarded: await this.store.deleteSession(sessionId) };
+  }
+
+  /**
+   * Removes drafts no client discarded, for example because it crashed. A draft that is live
+   * here, or younger than a day, may still be in use.
+   */
+  async collectAbandonedDrafts(now = Date.now()): Promise<number> {
+    let collected = 0;
+    for (const sessionId of this.store.listAbandonedDrafts(now - ABANDONED_DRAFT_AGE_MS)) {
+      if (!this.sessions.has(sessionId) && (await this.store.deleteSession(sessionId))) {
+        collected += 1;
+      }
+    }
+    return collected;
   }
 
   getDesktopTimeline(sessionId: string): { revision: number; timeline: unknown[] } | null {

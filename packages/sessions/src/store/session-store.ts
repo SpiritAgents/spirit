@@ -414,6 +414,19 @@ export class SessionStore {
       .map(sessionFromRow);
   }
 
+  /**
+   * User-facing sessions created before `createdBeforeUnixMs` that never received a turn: drafts
+   * whose client went away without discarding them.
+   */
+  listAbandonedDrafts(createdBeforeUnixMs: number): string[] {
+    return this.database
+      .all(
+        "SELECT id FROM sessions WHERE initialized = 0 AND kind = 'default' AND created_at < ?",
+        createdBeforeUnixMs,
+      )
+      .map((row) => String(row.id));
+  }
+
   /** Removes the session's rows and its files. Resolves to false for an unknown session. */
   async deleteSession(sessionId: string): Promise<boolean> {
     assertSessionId(sessionId);

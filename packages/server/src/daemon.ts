@@ -383,6 +383,17 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     log,
   });
 
+  void sessionManager.collectAbandonedDrafts().then(
+    (collected) => {
+      if (collected > 0) log(`[spirit-server] removed ${collected} abandoned draft session(s)`);
+    },
+    (error: unknown) => {
+      log(
+        `[spirit-server] abandoned draft cleanup failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    },
+  );
+
   const hostService = new HostService(dataDir, sessionManager, (method, params) =>
     broadcast(method, params),
   );

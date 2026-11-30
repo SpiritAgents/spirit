@@ -302,6 +302,49 @@ describe("SessionManager", () => {
     });
   });
 
+  it("collects only old user-facing drafts that are not live", async () => {
+    await withMockKeyring(async () => {
+      const dataDir = freshDataDir();
+      const manager = new SessionManager(dataDir, {
+        broadcastRuntimeEvent: () => {},
+        broadcastTurnFinished: () => {},
+        broadcastSnapshot: () => {},
+        broadcastTrustRequest: () => {},
+        broadcastFileChange: () => {},
+      });
+      const store = openSessionStore(dataDir);
+      const now = Date.now();
+      const old = now - 2 * 24 * 60 * 60 * 1000;
+      const session = (overrides: { createdAtUnixMs: number; kind?: "default" | "subagent" }) => {
+        const id = randomUUID();
+        store.createSession({ id, workspaceRoot: dataDir, ...overrides });
+        return id;
+      };
+      const abandoned = session({ createdAtUnixMs: old });
+      const recent = session({ createdAtUnixMs: now });
+      const subagent = session({ createdAtUnixMs: old, kind: "subagent" });
+      const used = session({ createdAtUnixMs: old });
+      store.updateSession(used, { initialized: true });
+      const live = await manager.createSession({ workspaceRoot: dataDir, hostKind: "desktop" });
+      // An old draft that is live in this daemon is still in use.
+      const liveOld = await manager.createSession({
+        workspaceRoot: dataDir,
+        hostKind: "desktop",
+        sessionId: session({ createdAtUnixMs: old }),
+      });
+
+      assert.equal(await manager.collectAbandonedDrafts(now), 1);
+      assert.ok(store.getSession(liveOld.sessionId));
+
+      assert.equal(store.getSession(abandoned), undefined);
+      assert.ok(store.getSession(recent));
+      assert.ok(store.getSession(subagent));
+      assert.ok(store.getSession(used));
+      assert.ok(store.getSession(live.sessionId));
+      await manager.shutdown();
+    });
+  });
+
   it("moves a draft to another workspace and discards only sessions without history", async () => {
     await withMockKeyring(async () => {
       const dataDir = freshDataDir();
