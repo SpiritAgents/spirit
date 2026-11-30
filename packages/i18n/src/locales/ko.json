@@ -1313,7 +1313,8 @@
       }
     },
     "askQuestions": {
-      "nQuestions": "답변할 질문 {{count}}개",
+      "nQuestions_one": "답변할 질문 {{count}}개",
+      "nQuestions_other": "답변할 질문 {{count}}개",
       "fallback": "앱으로 돌아가 질문에 답변하세요.",
       "reply": "여기에 답변"
     }

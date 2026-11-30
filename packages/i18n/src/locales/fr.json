@@ -1313,7 +1313,8 @@
       }
     },
     "askQuestions": {
-      "nQuestions": "{{count}} questions à répondre",
+      "nQuestions_one": "{{count}} question en attente de réponse",
+      "nQuestions_other": "{{count}} questions en attente de réponse",
       "fallback": "Revenez à l'application pour répondre aux questions.",
       "reply": "Répondre ici"
     }

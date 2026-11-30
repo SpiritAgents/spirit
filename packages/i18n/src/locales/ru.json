@@ -1323,7 +1323,10 @@
       }
     },
     "askQuestions": {
-      "nQuestions": "{{count}} вопросов для ответа",
+      "nQuestions_one": "{{count}} вопрос для ответа",
+      "nQuestions_few": "{{count}} вопроса для ответа",
+      "nQuestions_many": "{{count}} вопросов для ответа",
+      "nQuestions_other": "{{count}} вопроса для ответа",
       "fallback": "Вернитесь в приложение, чтобы ответить на вопросы.",
       "reply": "Ответить здесь"
     }

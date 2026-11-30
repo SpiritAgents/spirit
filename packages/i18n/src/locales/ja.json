@@ -1313,7 +1313,8 @@
       }
     },
     "askQuestions": {
-      "nQuestions": "{{count}}個の質問に回答",
+      "nQuestions_one": "{{count}}個の質問に回答",
+      "nQuestions_other": "{{count}}個の質問に回答",
       "fallback": "アプリに戻って質問に回答してください。",
       "reply": "ここで回答"
     }

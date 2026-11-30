@@ -1346,7 +1346,8 @@
       }
     },
     "askQuestions": {
-      "nQuestions": "{{count}} questions to answer",
+      "nQuestions_one": "{{count}} question to answer",
+      "nQuestions_other": "{{count}} questions to answer",
       "fallback": "Return to the app to answer questions.",
       "reply": "Answer here"
     }

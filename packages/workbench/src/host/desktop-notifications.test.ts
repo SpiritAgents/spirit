@@ -274,7 +274,7 @@ test("pending requests notify once per request across sessions and drive attenti
         {
           kind: "ask-questions",
           title: "Other",
-          body: "1 questions to answer",
+          body: "1 question to answer",
           context: {
             requestId: "questions-1",
             questionToolCallId: "call-1",
@@ -348,4 +348,34 @@ test("settle tracker reports each busy → idle edge once, wherever the flip hap
   // First observation already idle (the turn started and finished between observations of
   // another session) never counts as a completion.
   assert.equal(settled({ id: "other" }, false), false);
+});
+
+test("question counts use the locale's plural forms", async () => {
+  const language = i18n.language;
+  try {
+    await i18n.changeLanguage("en");
+    assert.equal(
+      i18n.t("notification.askQuestions.nQuestions", { count: 1 }),
+      "1 question to answer",
+    );
+    assert.equal(
+      i18n.t("notification.askQuestions.nQuestions", { count: 3 }),
+      "3 questions to answer",
+    );
+    await i18n.changeLanguage("ru");
+    assert.equal(
+      i18n.t("notification.askQuestions.nQuestions", { count: 1 }),
+      "1 вопрос для ответа",
+    );
+    assert.equal(
+      i18n.t("notification.askQuestions.nQuestions", { count: 3 }),
+      "3 вопроса для ответа",
+    );
+    assert.equal(
+      i18n.t("notification.askQuestions.nQuestions", { count: 5 }),
+      "5 вопросов для ответа",
+    );
+  } finally {
+    await i18n.changeLanguage(language);
+  }
 });
