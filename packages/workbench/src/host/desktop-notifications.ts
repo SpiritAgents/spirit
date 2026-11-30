@@ -1,8 +1,8 @@
 import type { HostAutomationDefinition, HostAutomationRun } from "@spiritagent/automations";
-import type { PendingQuestionsSnapshot, PendingToolApprovalSnapshot } from "@spiritagent/api/types";
+import type { PendingQuestionsSnapshot } from "@spiritagent/api/types";
 import {
   approvalNotificationBody,
-  formatSessionPrefixedTitle,
+  type ApprovalNotificationInput,
 } from "./desktop-notification-copy.js";
 import i18n from "@spiritagent/sessions/lib/i18n-host";
 import { markdownToPlainText } from "@spiritagent/sessions/lib/markdown-plain-text";
@@ -115,7 +115,7 @@ export type SessionPendingAttention = {
   /** Identifies the pending request; a changed key is a new request. */
   key: string;
 } & (
-  | { kind: "approval"; approval: () => PendingToolApprovalSnapshot }
+  | { kind: "approval"; requestId?: string; approval: ApprovalNotificationInput }
   | { kind: "ask-questions"; questions: () => PendingQuestionsSnapshot }
 );
 
@@ -127,8 +127,7 @@ function pendingEntryId(entry: SessionPendingAttention): string {
 function approvalNotificationPayload(
   entry: Extract<SessionPendingAttention, { kind: "approval" }>,
 ): DesktopNotificationPayload {
-  const approval = entry.approval();
-  const body = approvalNotificationBody(approval.toolName, approval.prompt);
+  const body = approvalNotificationBody(entry.approval);
   const isWindows = process.platform === "win32";
   const isMac = process.platform === "darwin";
   const actions: DesktopNotificationAction[] = [
@@ -147,14 +146,13 @@ function approvalNotificationPayload(
   return {
     kind: "approval",
     tag: `spirit-approval-${entry.sessionId}`,
-    title: formatSessionPrefixedTitle(
-      sessionTitle(entry.sessionName),
-      i18n.t("notification.approval.title"),
-    ),
-    body: isWindows ? body : `${body}\n${i18n.t("notification.approval.returnToApp")}`,
-    ...(isWindows || isMac ? { actions } : {}),
+    title: sessionTitle(entry.sessionName),
+    // Without notification actions (Linux) the question can only be answered in the app.
+    ...(isWindows || isMac
+      ? { body, actions }
+      : { body: `${body}\n${i18n.t("notification.approval.returnToApp")}` }),
     context: {
-      ...(approval.requestId ? { requestId: approval.requestId } : {}),
+      ...(entry.requestId ? { requestId: entry.requestId } : {}),
       ...(entry.sessionPath ? { sessionPath: entry.sessionPath } : {}),
     },
   };
@@ -174,10 +172,7 @@ function askQuestionsNotificationPayload(
   return {
     kind: "ask-questions",
     tag: `spirit-ask-${pending.toolCallId}`,
-    title: formatSessionPrefixedTitle(
-      sessionTitle(entry.sessionName),
-      i18n.t("notification.askQuestions.title"),
-    ),
+    title: sessionTitle(entry.sessionName),
     body: detail,
     ...(singleQuestion && process.platform === "darwin"
       ? {

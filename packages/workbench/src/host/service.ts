@@ -6201,16 +6201,14 @@ export class DesktopHostService {
           ...session,
           kind: "approval",
           key: approval.requestId ?? approval.toolCallId ?? approval.toolName,
-          approval: () =>
-            mapPendingToolApproval({
-              requestId: approval.requestId,
-              toolName: approval.toolName,
-              request: approval.request as DesktopToolRequest,
-              prompt: approval.prompt,
-              rememberTarget: approval.rememberTarget,
-              subagentSessionId: approval.subagentSessionId,
-              autoReviewBlockReason: approval.autoReviewBlockReason,
-            }),
+          ...(approval.requestId ? { requestId: approval.requestId } : {}),
+          approval: {
+            prompt: approval.prompt,
+            toolName: approval.toolName,
+            // Relative tool paths resolve against the executor root (the worktree for
+            // worktree sessions), the same root the approved call will write under.
+            workspaceRoot: bundle.toolExecutorWorkspaceRoot ?? bundle.workspaceRoot,
+          },
         });
       }
       const questions = bundle.runtime?.currentPendingQuestions();

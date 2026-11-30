@@ -1294,12 +1294,25 @@
       "triggerErrorTitle": "El disparador de {{title}} requiere atención"
     },
     "approval": {
-      "title": "Aprobación requerida",
       "returnToApp": "Vuelve a la app para gestionar la aprobación.",
-      "reply": "Responder con instrucciones"
+      "reply": "Responder con instrucciones",
+      "body": {
+        "shell": "¿Permitir a {{product.name}} {{reason}}?",
+        "shellCommand": "¿Permitir a {{product.name}} ejecutar {{command}}?",
+        "createFile": "¿Permitir a {{product.name}} crear {{name}}?",
+        "createFileIn": "¿Permitir a {{product.name}} crear {{name}} en {{directory}}?",
+        "editFile": "¿Permitir a {{product.name}} editar {{path}}?",
+        "deleteFile": "¿Permitir a {{product.name}} eliminar {{path}}?",
+        "createPlan": "¿Permitir a {{product.name}} crear el plan {{name}}?",
+        "createAutomation": "¿Permitir a {{product.name}} crear la automatización {{title}}?",
+        "webFetch": "¿Permitir a {{product.name}} obtener {{url}}?",
+        "readFile": "¿Permitir a {{product.name}} leer {{path}}?",
+        "listDirectory": "¿Permitir a {{product.name}} listar {{path}}?",
+        "mcpTool": "¿Permitir a {{product.name}} llamar a {{tool}} de {{server}}?",
+        "tool": "¿Permitir a {{product.name}} llamar a {{tool}}?"
+      }
     },
     "askQuestions": {
-      "title": "Preguntas pendientes",
       "nQuestions": "{{count}} preguntas por responder",
       "fallback": "Vuelve a la app para responder preguntas.",
       "reply": "Responder aquí"

@@ -1294,12 +1294,25 @@
       "triggerErrorTitle": "Le déclencheur de {{title}} nécessite une intervention"
     },
     "approval": {
-      "title": "Approbation requise",
       "returnToApp": "Revenez à l'application pour gérer l'approbation.",
-      "reply": "Répondre avec des instructions"
+      "reply": "Répondre avec des instructions",
+      "body": {
+        "shell": "Autoriser {{product.name}} à {{reason}} ?",
+        "shellCommand": "Autoriser {{product.name}} à exécuter {{command}} ?",
+        "createFile": "Autoriser {{product.name}} à créer {{name}} ?",
+        "createFileIn": "Autoriser {{product.name}} à créer {{name}} dans {{directory}} ?",
+        "editFile": "Autoriser {{product.name}} à modifier {{path}} ?",
+        "deleteFile": "Autoriser {{product.name}} à supprimer {{path}} ?",
+        "createPlan": "Autoriser {{product.name}} à créer le plan {{name}} ?",
+        "createAutomation": "Autoriser {{product.name}} à créer l'automatisation {{title}} ?",
+        "webFetch": "Autoriser {{product.name}} à récupérer {{url}} ?",
+        "readFile": "Autoriser {{product.name}} à lire {{path}} ?",
+        "listDirectory": "Autoriser {{product.name}} à afficher le contenu de {{path}} ?",
+        "mcpTool": "Autoriser {{product.name}} à appeler {{tool}} depuis {{server}} ?",
+        "tool": "Autoriser {{product.name}} à appeler {{tool}} ?"
+      }
     },
     "askQuestions": {
-      "title": "Questions en attente",
       "nQuestions": "{{count}} questions à répondre",
       "fallback": "Revenez à l'application pour répondre aux questions.",
       "reply": "Répondre ici"

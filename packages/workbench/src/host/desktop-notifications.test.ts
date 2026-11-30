@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import type { HostAutomationDefinition, HostAutomationRun } from "@spiritagent/automations";
-import type { PendingQuestionsSnapshot, PendingToolApprovalSnapshot } from "@spiritagent/api/types";
+import type { PendingQuestionsSnapshot } from "@spiritagent/api/types";
+import { product } from "@spiritagent/product";
+import i18n from "@spiritagent/sessions/lib/i18n-host";
 import {
   notifyAutomationRunFinished,
   notifyAutomationTriggerError,
@@ -213,12 +215,15 @@ const approvalEntry = (requestId: string): SessionPendingAttention => ({
   sessionPath: "/tmp/chat.json",
   kind: "approval",
   key: requestId,
-  approval: () =>
-    ({
-      requestId,
-      toolName: "Run the build",
-      prompt: "Command: make",
-    }) as PendingToolApprovalSnapshot,
+  requestId,
+  approval: {
+    prompt: {
+      kind: "tool",
+      request: { kind: "shell", command: "make", reason: "run the build", terminal: "zsh" },
+    },
+    toolName: "shell",
+    workspaceRoot: "/tmp",
+  },
 });
 
 const questionsEntry: SessionPendingAttention = {
@@ -238,8 +243,10 @@ const questionsEntry: SessionPendingAttention = {
 
 test("pending requests notify once per request across sessions and drive attention", async () => {
   let away = true;
-  const shown: Array<{ kind: string; title: string; context: unknown }> = [];
+  const shown: Array<{ kind: string; title: string; body?: string; context: unknown }> = [];
   const attention: DesktopAttentionFlags[] = [];
+  const language = i18n.language;
+  await i18n.changeLanguage("en");
   setDesktopNotificationAdapter({
     isAway: async () => away,
     show: async (payload) => {
@@ -253,16 +260,21 @@ test("pending requests notify once per request across sessions and drive attenti
     await syncSessionPendingNotifications([approvalEntry("request-1"), questionsEntry]);
     await syncSessionPendingNotifications([approvalEntry("request-1"), questionsEntry]);
     assert.deepEqual(
-      shown.map(({ kind, title, context }) => ({ kind, title, context })),
+      shown.map(({ kind, title, body, context }) => ({ kind, title, body, context })),
       [
         {
           kind: "approval",
-          title: "[Refactor notes] Approval required",
+          title: "Refactor notes",
+          body:
+            process.platform === "linux"
+              ? `Allow ${product.name} to run the build?\nReturn to the app to handle approval.`
+              : `Allow ${product.name} to run the build?`,
           context: { requestId: "request-1", sessionPath: "/tmp/chat.json" },
         },
         {
           kind: "ask-questions",
-          title: "[Other] Questions pending",
+          title: "Other",
+          body: "1 questions to answer",
           context: {
             requestId: "questions-1",
             questionToolCallId: "call-1",
@@ -286,6 +298,7 @@ test("pending requests notify once per request across sessions and drive attenti
     assert.deepEqual(attention.at(-1), { needsApproval: false, needsQuestions: false });
   } finally {
     setDesktopNotificationAdapter(undefined);
+    await i18n.changeLanguage(language);
   }
 });
 

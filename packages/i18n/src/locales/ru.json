@@ -1304,12 +1304,25 @@
       "triggerErrorTitle": "Триггеру {{title}} требуется внимание"
     },
     "approval": {
-      "title": "Требуется подтверждение",
       "returnToApp": "Вернитесь в приложение для подтверждения.",
-      "reply": "Ответить с указаниями"
+      "reply": "Ответить с указаниями",
+      "body": {
+        "shell": "Разрешить {{product.name}} {{reason}}?",
+        "shellCommand": "Разрешить {{product.name}} выполнить {{command}}?",
+        "createFile": "Разрешить {{product.name}} создать {{name}}?",
+        "createFileIn": "Разрешить {{product.name}} создать {{name}} в {{directory}}?",
+        "editFile": "Разрешить {{product.name}} изменить {{path}}?",
+        "deleteFile": "Разрешить {{product.name}} удалить {{path}}?",
+        "createPlan": "Разрешить {{product.name}} создать план {{name}}?",
+        "createAutomation": "Разрешить {{product.name}} создать автоматизацию {{title}}?",
+        "webFetch": "Разрешить {{product.name}} загрузить {{url}}?",
+        "readFile": "Разрешить {{product.name}} прочитать {{path}}?",
+        "listDirectory": "Разрешить {{product.name}} показать содержимое {{path}}?",
+        "mcpTool": "Разрешить {{product.name}} вызвать {{tool}} из {{server}}?",
+        "tool": "Разрешить {{product.name}} вызвать {{tool}}?"
+      }
     },
     "askQuestions": {
-      "title": "Ожидаются вопросы",
       "nQuestions": "{{count}} вопросов для ответа",
       "fallback": "Вернитесь в приложение, чтобы ответить на вопросы.",
       "reply": "Ответить здесь"

@@ -1302,12 +1302,25 @@
       "triggerErrorTitle": "{{title}} 触发器需要处理"
     },
     "approval": {
-      "title": "待审批",
       "returnToApp": "返回应用以处理审批。",
-      "reply": "回复指引"
+      "reply": "回复指引",
+      "body": {
+        "shell": "是否允许{{product.name}} {{reason}}？",
+        "shellCommand": "是否允许{{product.name}}运行{{command}}？",
+        "createFile": "是否允许{{product.name}}创建{{name}}？",
+        "createFileIn": "是否允许{{product.name}}在{{directory}}下创建{{name}}？",
+        "editFile": "是否允许{{product.name}}编辑{{path}}？",
+        "deleteFile": "是否允许{{product.name}}删除{{path}}？",
+        "createPlan": "是否允许{{product.name}}创建计划{{name}}？",
+        "createAutomation": "是否允许{{product.name}}创建自动化{{title}}？",
+        "webFetch": "是否允许{{product.name}}获取{{url}}？",
+        "readFile": "是否允许{{product.name}}读取{{path}}？",
+        "listDirectory": "是否允许{{product.name}}列出{{path}}？",
+        "mcpTool": "是否允许{{product.name}}调用{{server}}的{{tool}}？",
+        "tool": "是否允许{{product.name}}调用{{tool}}？"
+      }
     },
     "askQuestions": {
-      "title": "待回答问题",
       "nQuestions": "{{count}} 个问题待回答",
       "fallback": "请返回应用回答问题。",
       "reply": "在此回答"
