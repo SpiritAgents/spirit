@@ -95,8 +95,7 @@ import {
   startManualHistoryCompactionAsync as startManualHistoryCompactionAsyncInternal,
   waitForCompletedManualHistoryCompactionResult as waitForCompletedManualHistoryCompactionResultInternal,
 } from "./runtime/compaction.js";
-import { buildMergedSessionTranscript } from "./transcript-sync.js";
-import { buildSessionTranscript, type SessionTranscriptMessage } from "./transcript.js";
+import { buildSessionTranscriptMessages } from "./transcript.js";
 import {
   clearPendingStreamingState as clearPendingStreamingStateInternal,
   clearStreamingUiState as clearStreamingUiStateInternal,
@@ -300,8 +299,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
   private loopEnabledStore: boolean;
   private readonly runtimeDepthStore: number;
   private childSessionCounterStore: number;
-  /** Durable transcript messages that survive compaction shrinking historyStore. */
-  private sealedTranscriptMessagesStore: SessionTranscriptMessage[] = [];
   private baseToolExecutor: AgentRuntimeOptions<Config, State, ToolRequest>["toolExecutor"];
   private baseLlmTransport: AgentRuntimeOptions<Config, State, ToolRequest>["llmTransport"];
   private readonly managedSubagents = new Map<
@@ -345,7 +342,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
     this.loopEnabledStore = false;
     this.runtimeDepthStore = runtimeDepth;
     this.childSessionCounterStore = 0;
-    this.sealedTranscriptMessagesStore = buildSessionTranscript(this.historyStore).messages;
     this.restoreLastUserInput();
   }
 
@@ -1105,7 +1101,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
       options.retainBackgroundHistory === false
         ? repaired
         : this.mergeRetainedTaskMessages(repaired);
-    // Keep sealedTranscriptMessagesStore: durable transcript must survive compaction reloads.
     clearEarlyApprovalWaiters(this as unknown as TurnMachineRuntime<Config, State, ToolRequest>);
     this.clearPendingStreamingState();
     this.clearPendingNonStreamingState();
@@ -1137,7 +1132,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
         archive.llmHistory.map((message) => normalizeStoredLlmMessage(message)),
       ),
     );
-    // Keep sealedTranscriptMessagesStore: archive llmHistory may already be compacted.
     this.loopEnabledStore = archive.loopEnabled === true;
     this.options.toolExecutor.setLoopToolExposure?.(this.loopEnabledStore);
     this.requestTraceStore = [];
@@ -1202,14 +1196,9 @@ export class AgentRuntime<Config, State, ToolRequest> {
     }
 
     try {
-      const { transcript, sealedMessages } = buildMergedSessionTranscript(
-        this.sealedTranscriptMessagesStore,
-        history,
-      );
-      this.sealedTranscriptMessagesStore = sealedMessages;
       const sessionKey = resolveHookSessionContext(this.options).sessionId;
       return await sync({
-        transcript,
+        messages: buildSessionTranscriptMessages(history),
         ...(sessionKey !== undefined ? { sessionKey } : {}),
       });
     } catch (error: unknown) {
@@ -1231,10 +1220,9 @@ export class AgentRuntime<Config, State, ToolRequest> {
     }
 
     try {
-      const transcript = buildSessionTranscript(history);
       const sessionKey = resolveHookSessionContext(this.options).sessionId;
       await sync({
-        transcript,
+        messages: buildSessionTranscriptMessages(history),
         subagentSessionId,
         ...(sessionKey !== undefined ? { sessionKey } : {}),
       });
@@ -4289,7 +4277,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     await context.writeOutput(`\n\nFinal response:\n${output.text}\n`);
     if (this.options.syncSubagentTranscript) {
       await this.options.syncSubagentTranscript({
-        transcript: buildSessionTranscript(record.llmHistory),
+        messages: buildSessionTranscriptMessages(record.llmHistory),
         subagentSessionId: sessionId,
         ...(resolveHookSessionContext(this.options).sessionId
           ? { sessionKey: resolveHookSessionContext(this.options).sessionId! }

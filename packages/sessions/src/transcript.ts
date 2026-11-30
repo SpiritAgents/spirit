@@ -1,7 +1,12 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { appendFile, mkdir, readFile, rm, truncate } from "node:fs/promises";
 import path from "node:path";
 
-import { mergeSessionTranscripts, type SessionTranscript } from "@spiritagent/agent-core";
+import {
+  serializeSessionTranscriptMessage,
+  transcriptAppendStart,
+  type SessionTranscriptMessage,
+} from "@spiritagent/agent-core";
 import { resolveTranscriptsDir } from "@spiritagent/config/data-paths";
 
 import { sanitizeSessionIdForFilename } from "@spiritagent/tools/spirit-filename-sanitize";
@@ -12,7 +17,7 @@ import {
 } from "./session-storage-identity.js";
 
 export const TRANSCRIPTS_DIR_NAME = "transcripts";
-export const SESSION_TRANSCRIPT_FILE_NAME = "transcript.json";
+export const SESSION_TRANSCRIPT_FILE_NAME = "transcript.jsonl";
 export const SUBAGENT_TRANSCRIPTS_DIR_NAME = "subagents";
 export { resolveTranscriptsDir } from "@spiritagent/config/data-paths";
 
@@ -54,60 +59,115 @@ export function resolveSubagentTranscriptFilePath(
   return path.join(
     resolveTranscriptSessionDir(spiritDataDir, sessionKey),
     SUBAGENT_TRANSCRIPTS_DIR_NAME,
-    `${sanitizeSessionIdForFilename(subagentSessionId)}.json`,
+    `${sanitizeSessionIdForFilename(subagentSessionId)}.jsonl`,
   );
 }
 
-async function readExistingSessionTranscript(
-  filePath: string,
-): Promise<SessionTranscript | undefined> {
+function transcriptLineKey(line: string): string {
+  return createHash("sha256").update(line, "utf8").digest("hex").slice(0, 24);
+}
+
+/**
+ * Line keys of an existing transcript file. A crash can leave a partial last line behind; it
+ * is cut off here so the next append starts on a line boundary.
+ */
+async function readTranscriptLineKeys(filePath: string): Promise<string[]> {
+  let text: string;
   try {
-    const raw = await readFile(filePath, "utf8");
-    const parsed = JSON.parse(raw) as SessionTranscript;
-    if (parsed?.kind !== "session_transcript" || !Array.isArray(parsed.messages)) {
-      return undefined;
+    text = await readFile(filePath, "utf8");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
+    throw error;
+  }
+  const complete = text.slice(0, text.lastIndexOf("\n") + 1);
+  if (complete.length !== text.length) {
+    await truncate(filePath, Buffer.byteLength(complete, "utf8"));
+  }
+  return complete
+    .split("\n")
+    .filter((line) => line.length > 0)
+    .map(transcriptLineKey);
+}
+
+/** Append-only JSONL transcript file. Appends are serialized and write only unseen lines. */
+class TranscriptLog {
+  private lineKeys: string[] | undefined;
+  private appends: Promise<void> = Promise.resolve();
+
+  constructor(private readonly filePath: string) {}
+
+  append(messages: readonly SessionTranscriptMessage[]): Promise<void> {
+    const run = (): Promise<void> => this.appendUnseen(messages);
+    const result = this.appends.then(run, run);
+    this.appends = result.catch(() => {});
+    return result;
+  }
+
+  private async appendUnseen(messages: readonly SessionTranscriptMessage[]): Promise<void> {
+    const lineKeys = (this.lineKeys ??= await readTranscriptLineKeys(this.filePath));
+    const lines = messages.map(serializeSessionTranscriptMessage);
+    const liveKeys = lines.map(transcriptLineKey);
+    const start = transcriptAppendStart(lineKeys, liveKeys);
+    if (start >= lines.length) {
+      return;
     }
-    return parsed;
-  } catch {
-    return undefined;
+    await mkdir(path.dirname(this.filePath), { recursive: true });
+    await appendFile(
+      this.filePath,
+      lines
+        .slice(start)
+        .map((line) => `${line}\n`)
+        .join(""),
+      "utf8",
+    );
+    lineKeys.push(...liveKeys.slice(start));
   }
 }
 
-/**
- * Writes the main-session transcript and returns the transcript **directory** absolute path.
- * Merges with any existing file so a post-compaction short history cannot wipe durable content.
- */
-export async function persistSessionTranscript(
-  spiritDataDir: string,
-  transcript: SessionTranscript,
-  options: { sessionKey?: string } = {},
-): Promise<string> {
-  const sessionDir = resolveTranscriptSessionDir(spiritDataDir, options.sessionKey);
-  await mkdir(sessionDir, { recursive: true });
-
-  const filePath = path.join(sessionDir, SESSION_TRANSCRIPT_FILE_NAME);
-  const existing = await readExistingSessionTranscript(filePath);
-  const merged = mergeSessionTranscripts(existing, transcript);
-  await writeFile(filePath, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
-  return sessionDir;
+export interface SessionTranscriptWriter {
+  /** Appends unseen main-session messages and returns the transcript **directory** path. */
+  appendSession(input: {
+    messages: readonly SessionTranscriptMessage[];
+    sessionKey?: string;
+  }): Promise<string>;
+  /** Appends unseen messages to `{session}/subagents/{subagentSessionId}.jsonl`. */
+  appendSubagent(input: {
+    messages: readonly SessionTranscriptMessage[];
+    sessionKey?: string;
+    subagentSessionId: string;
+  }): Promise<string>;
 }
 
 /**
- * Writes a subagent transcript under `{session}/subagents/{subagentSessionId}.json`.
+ * Transcript writer for one runtime. A transcript file only grows: after a compaction shrinks
+ * the live history, only the messages the file does not hold yet are appended.
  */
-export async function persistSubagentTranscript(
-  spiritDataDir: string,
-  transcript: SessionTranscript,
-  options: { sessionKey?: string; subagentSessionId: string },
-): Promise<string> {
-  const filePath = resolveSubagentTranscriptFilePath(
-    spiritDataDir,
-    options.sessionKey,
-    options.subagentSessionId,
-  );
-  await mkdir(path.dirname(filePath), { recursive: true });
-  await writeFile(filePath, `${JSON.stringify(transcript, null, 2)}\n`, "utf8");
-  return filePath;
+export function createSessionTranscriptWriter(spiritDataDir: string): SessionTranscriptWriter {
+  const logs = new Map<string, TranscriptLog>();
+  const logFor = (filePath: string): TranscriptLog => {
+    let log = logs.get(filePath);
+    if (!log) {
+      log = new TranscriptLog(filePath);
+      logs.set(filePath, log);
+    }
+    return log;
+  };
+  return {
+    async appendSession({ messages, sessionKey }) {
+      const filePath = resolveSessionTranscriptFilePath(spiritDataDir, sessionKey);
+      await logFor(filePath).append(messages);
+      return path.dirname(filePath);
+    },
+    async appendSubagent({ messages, sessionKey, subagentSessionId }) {
+      const filePath = resolveSubagentTranscriptFilePath(
+        spiritDataDir,
+        sessionKey,
+        subagentSessionId,
+      );
+      await logFor(filePath).append(messages);
+      return filePath;
+    },
+  };
 }
 
 export async function ensureTranscriptSessionDir(

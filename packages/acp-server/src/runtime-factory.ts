@@ -59,8 +59,7 @@ import {
 } from "@spiritagent/instructions";
 import {
   ensureTranscriptSessionDir,
-  persistSessionTranscript,
-  persistSubagentTranscript,
+  createSessionTranscriptWriter,
   resolveSubagentTranscriptFilePath,
   resolveTranscriptSessionDir,
   createBackgroundTaskOwner,
@@ -388,6 +387,7 @@ async function prepareAcpRuntime(
   if (sessionKey) {
     await ensureTranscriptSessionDir(spiritDataDir, sessionKey);
   }
+  const transcriptWriter = createSessionTranscriptWriter(spiritDataDir);
 
   // 1. Create noop peer + tool executor (ACP doesn't use JSON-RPC peer)
   const noopPeer = createNoopPeer();
@@ -603,17 +603,17 @@ async function prepareAcpRuntime(
             },
           }
         : {}),
-      syncSessionTranscript: async ({ transcript, sessionKey: key }) => {
+      syncSessionTranscript: async ({ messages, sessionKey: key }) => {
         const resolvedKey = key ?? sessionKey;
-        return persistSessionTranscript(
-          spiritDataDir,
-          transcript,
-          resolvedKey !== undefined ? { sessionKey: resolvedKey } : {},
-        );
+        return transcriptWriter.appendSession({
+          messages,
+          ...(resolvedKey !== undefined ? { sessionKey: resolvedKey } : {}),
+        });
       },
-      syncSubagentTranscript: async ({ transcript, sessionKey: key, subagentSessionId }) => {
+      syncSubagentTranscript: async ({ messages, sessionKey: key, subagentSessionId }) => {
         const resolvedKey = key ?? sessionKey;
-        await persistSubagentTranscript(spiritDataDir, transcript, {
+        await transcriptWriter.appendSubagent({
+          messages,
           subagentSessionId,
           ...(resolvedKey !== undefined ? { sessionKey: resolvedKey } : {}),
         });

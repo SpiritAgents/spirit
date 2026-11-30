@@ -1,4 +1,4 @@
-import type { SessionTranscript } from "../transcript.js";
+import type { SessionTranscriptMessage } from "../transcript.js";
 import type {
   AskQuestionsRequest,
   ImageGenerationRequest,
@@ -504,12 +504,16 @@ export interface AgentRuntimeOptions<Config, State, ToolRequest> {
   flushPendingHostEvents?: () => void | Promise<void>;
   hookRunner?: HookRunner;
   hookSessionContext?: HookSessionContext;
+  /**
+   * Receives the transcript messages of the current history and appends the ones the durable
+   * transcript does not hold yet. Resolves to the transcript directory.
+   */
   syncSessionTranscript?: (input: {
-    transcript: SessionTranscript;
+    messages: SessionTranscriptMessage[];
     sessionKey?: string;
   }) => Promise<string | undefined>;
   syncSubagentTranscript?: (input: {
-    transcript: SessionTranscript;
+    messages: SessionTranscriptMessage[];
     sessionKey?: string;
     subagentSessionId: string;
   }) => Promise<void>;

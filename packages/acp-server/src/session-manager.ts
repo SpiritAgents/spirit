@@ -19,7 +19,7 @@ import {
   isBackgroundTaskOwnerAlive,
   isSessionId,
   readSessionStorageKey,
-  resolveSubagentTranscriptFilePath,
+  resolveSessionTranscriptFilePath,
   type BackgroundTaskOwner,
 } from "@spiritagent/sessions";
 import { createSubagentWorkspaceBootstrap } from "@spiritagent/workspace";
@@ -477,9 +477,8 @@ export class SessionManager {
       }
       const effectiveModel =
         session.result.modelRef ?? loadSpiritConfig(this.globalConfig.spiritDataDir)?.activeModel;
-      const transcript = resolveSubagentTranscriptFilePath(
+      const transcript = resolveSessionTranscriptFilePath(
         this.globalConfig.spiritDataDir,
-        target.sessionId,
         target.sessionId,
       );
       const stopReason = await this.runPrompt(

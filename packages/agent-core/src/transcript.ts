@@ -6,27 +6,17 @@ import {
 } from "./ports.js";
 import { isManualCompactionUiStatusLlmMessage } from "./compaction-ui-status.js";
 
-export const SESSION_TRANSCRIPT_EXPORT_VERSION = 1;
-
 export interface SessionTranscriptMessage {
   role: "user" | "assistant";
   content: LlmMessageContent;
   toolCalls?: LlmToolCall[];
 }
 
-export interface SessionTranscript {
-  export_version: typeof SESSION_TRANSCRIPT_EXPORT_VERSION;
-  kind: "session_transcript";
-  exported_at_unix_ms: number;
-  message_count: number;
-  messages: SessionTranscriptMessage[];
-}
-
-export function buildSessionTranscript(
+/** The user and assistant messages of a history, in the shape written to a transcript file. */
+export function buildSessionTranscriptMessages(
   history: readonly LlmMessage[],
-  exportedAtUnixMs: number = Date.now(),
-): SessionTranscript {
-  const messages = history.flatMap((message): SessionTranscriptMessage[] => {
+): SessionTranscriptMessage[] {
+  return history.flatMap((message): SessionTranscriptMessage[] => {
     if (message.role !== "user" && message.role !== "assistant") {
       return [];
     }
@@ -53,12 +43,13 @@ export function buildSessionTranscript(
 
     return [entry];
   });
+}
 
-  return {
-    export_version: SESSION_TRANSCRIPT_EXPORT_VERSION,
-    kind: "session_transcript",
-    exported_at_unix_ms: exportedAtUnixMs,
-    message_count: messages.length,
-    messages,
-  };
+/** One line of a JSONL transcript file, without the trailing newline. */
+export function serializeSessionTranscriptMessage(message: SessionTranscriptMessage): string {
+  return JSON.stringify({
+    role: message.role,
+    content: message.content,
+    ...(message.toolCalls !== undefined ? { toolCalls: message.toolCalls } : {}),
+  });
 }

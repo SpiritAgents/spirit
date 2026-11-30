@@ -87,8 +87,7 @@ import {
   bindSessionStorageKey,
   readSessionStorageKey,
   ensureTranscriptSessionDir,
-  persistSessionTranscript,
-  persistSubagentTranscript,
+  createSessionTranscriptWriter,
   resolveSubagentTranscriptFilePath,
   resolveTranscriptSessionDir,
   type BackgroundTaskOwner,
@@ -531,6 +530,7 @@ async function prepareServerRuntime(
     setTransportConfigLastInputTokens(transportConfig, options.initialLastInputTokens);
   }
   await ensureTranscriptSessionDir(spiritDataDir, sessionKey);
+  const transcriptWriter = createSessionTranscriptWriter(spiritDataDir);
 
   // 1. Tool executor: noop peer (no stdio peer in the daemon) + per-session MCP.
   const ownsMcpService = isDreamCollector || !options.mcpService;
@@ -925,12 +925,11 @@ async function prepareServerRuntime(
           }),
       hookRunner,
       hookSessionContext,
-      syncSessionTranscript: async ({ transcript, sessionKey: key }) =>
-        persistSessionTranscript(spiritDataDir, transcript, {
-          sessionKey: key ?? sessionKey,
-        }),
-      syncSubagentTranscript: async ({ transcript, sessionKey: key, subagentSessionId }) => {
-        await persistSubagentTranscript(spiritDataDir, transcript, {
+      syncSessionTranscript: async ({ messages, sessionKey: key }) =>
+        transcriptWriter.appendSession({ messages, sessionKey: key ?? sessionKey }),
+      syncSubagentTranscript: async ({ messages, sessionKey: key, subagentSessionId }) => {
+        await transcriptWriter.appendSubagent({
+          messages,
           subagentSessionId,
           sessionKey: key ?? sessionKey,
         });

@@ -37,10 +37,12 @@ async function readTranscriptBody(transcriptPath: string): Promise<string> {
       const readLength = Math.min(size, SESSION_REFERENCE_TRANSCRIPT_MAX_BYTES);
       const buffer = Buffer.alloc(readLength);
       const { bytesRead } = await handle.read(buffer, 0, readLength, 0);
-      let raw = buffer.subarray(0, bytesRead).toString("utf8");
+      const raw = buffer.subarray(0, bytesRead).toString("utf8");
       if (size > SESSION_REFERENCE_TRANSCRIPT_MAX_BYTES) {
-        // Truncation may split a UTF-8 sequence; drop a trailing replacement char if present.
-        return `${raw.replace(/\uFFFD$/u, "").trimEnd()}${TRANSCRIPT_TRUNCATED_SUFFIX}`;
+        // A transcript is one JSON message per line: keep only the complete lines.
+        const lastLineEnd = raw.lastIndexOf("\n");
+        const complete = lastLineEnd > 0 ? raw.slice(0, lastLineEnd) : raw.replace(/\uFFFD$/u, "");
+        return `${complete.trimEnd()}${TRANSCRIPT_TRUNCATED_SUFFIX}`;
       }
       return raw.trim().length > 0 ? raw : TRANSCRIPT_UNAVAILABLE_BODY;
     } finally {

@@ -966,6 +966,14 @@ it("selects and preserves exact provider models across native subagent continuat
   const targetId = first.updates[0]?.sessionId;
   if (!targetId) throw new Error("Missing delegated session ID.");
   expect(first.updates[0]?.model).toBe("beta::shared");
+  const delegatedTranscript = first.updates[0]?.sessionTranscript;
+  if (!delegatedTranscript) throw new Error("Missing delegated session transcript.");
+  expect(path.basename(delegatedTranscript)).toBe("transcript.jsonl");
+  await waitUntil(async () =>
+    (await readFile(delegatedTranscript, "utf8").catch(() => "")).includes(
+      "Use the duplicate model from the second provider",
+    ),
+  );
   expect(calls[0]).toMatchObject({ body: { model: "shared" } });
   expect(calls[0]?.url).toContain("beta.invalid");
 

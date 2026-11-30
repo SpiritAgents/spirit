@@ -229,18 +229,14 @@ try {
     await rewind.loadRewindCheckpointSnapshot(dataDir, session.rewind.sessionId, "fixture"),
     checkpoint,
   );
-  const transcript = {
-    export_version: 1,
-    kind: "session_transcript",
-    exported_at_unix_ms: 1,
-    message_count: 0,
-    messages: [],
-  };
-  const transcriptDir = await host.persistSessionTranscript(dataDir, transcript, { sessionKey });
+  const transcriptMessage = { role: "user", content: [{ type: "text", text: product.quality }] };
+  const transcriptDir = await host
+    .createSessionTranscriptWriter(dataDir)
+    .appendSession({ messages: [transcriptMessage], sessionKey });
   assert.equal(transcriptDir, host.resolveTranscriptSessionDir(dataDir, sessionKey));
   assert.deepEqual(
-    JSON.parse(await fsp.readFile(path.join(transcriptDir, "transcript.json"), "utf8")),
-    transcript,
+    JSON.parse(await fsp.readFile(path.join(transcriptDir, "transcript.jsonl"), "utf8")),
+    transcriptMessage,
   );
   const todos = { spiritDataDir: dataDir, scope: { sessionKey } };
   await host.createHostTodoStore(todos).write([{ title: product.quality, status: "pending" }]);

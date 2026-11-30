@@ -1266,7 +1266,7 @@ export interface SessionListItem {
   readOnly?: boolean;
   /** Canonical native Session ID used for continuation; older references may omit it. */
   sessionId?: string;
-  /** Absolute path to transcripts/.../transcript.json for this chat (deterministic from chat path). */
+  /** Absolute path to transcripts/.../transcript.jsonl for this chat. */
   transcriptPath: string;
   /** Agent turn in progress for this session (in-memory registry). */
   isBusy?: boolean;

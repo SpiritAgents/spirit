@@ -43,7 +43,7 @@ import {
   createBackgroundTaskOwner,
   createSessionId,
   readSessionStorageKey,
-  resolveSubagentTranscriptFilePath,
+  resolveSessionTranscriptFilePath,
   RuntimeSessionStore,
   type BackgroundTaskOwner,
 } from "@spiritagent/sessions";
@@ -607,11 +607,7 @@ export class SessionManager {
     request.context.signal.addEventListener("abort", cancel, { once: true });
     let completion: Promise<{ text: string; failed: boolean }> | undefined;
     try {
-      const transcript = resolveSubagentTranscriptFilePath(
-        this.spiritDataDir,
-        target.sessionId,
-        target.sessionId,
-      );
+      const transcript = resolveSessionTranscriptFilePath(this.spiritDataDir, target.sessionId);
       if (runtime.isBusy() || targetSession.turnActive) {
         this.abort(target.sessionId, { preserveAgentWriter: true });
         await targetSession.operations;

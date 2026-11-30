@@ -167,9 +167,9 @@ export async function runCompactionCase(): Promise<RuntimeParityCaseResult> {
         workspaceRoot: "/tmp",
         model: "test-model",
       },
-      syncSessionTranscript: async ({ transcript }) => {
-        persistedMessageCount = transcript.message_count;
-        if (transcript.messages.length === 0) {
+      syncSessionTranscript: async ({ messages }) => {
+        persistedMessageCount = messages.length;
+        if (messages.length === 0) {
           throw new Error("transcript smoke did not write any messages.");
         }
         return transcriptDirPath;

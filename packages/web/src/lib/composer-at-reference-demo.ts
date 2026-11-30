@@ -14,7 +14,7 @@ export type AtReferenceMenuItem =
   | { kind: "session"; path: string; title: string; sessionId?: string };
 
 export type AtReferenceSessionCandidate = {
-  /** Absolute transcript.json path used in the chip wire. */
+  /** Absolute transcript.jsonl path used in the chip wire. */
   path: string;
   title: string;
   /** Chat archive path; used to exclude the active session. */
