@@ -35,3 +35,25 @@ test("empty segments collapse without stray separators", () => {
   assert.equal(formatLazyToolCallDetail("mcp", "notes", ""), "Notes");
   assert.equal(formatLazyToolCallDetail("", "notes", "search_notes"), "Notes Search Notes");
 });
+
+test("MCP detail prefers advertised server and tool titles per segment", () => {
+  assert.equal(
+    formatLazyToolCallDetail("mcp", "notes", "search_notes", {
+      serverTitle: "Notes Server",
+      toolTitle: "Find Notes",
+    }),
+    "Notes Server Find Notes",
+  );
+  assert.equal(
+    formatLazyToolCallDetail("mcp", "notes", "search_notes", { toolTitle: "Find Notes" }),
+    "Notes Find Notes",
+  );
+  assert.equal(
+    formatLazyToolCallDetail("mcp", "notes", "search_notes", { serverTitle: " " }),
+    "Notes Search Notes",
+  );
+  assert.equal(
+    formatLazyToolCallDetail("custom", "notes", "search_notes", { serverTitle: "Ignored" }),
+    "custom / Notes Search Notes",
+  );
+});

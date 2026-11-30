@@ -134,9 +134,12 @@ export async function inspectDesktopMcpServer(input: {
   }
 
   const inspection = (await input.inspect(trimmedName)) as Record<string, unknown>;
+  const serverTitle =
+    typeof inspection.serverTitle === "string" ? inspection.serverTitle.trim() : "";
   return {
     name: typeof inspection.name === "string" ? inspection.name : trimmedName,
     displayName: typeof inspection.displayName === "string" ? inspection.displayName : trimmedName,
+    ...(serverTitle ? { serverTitle } : {}),
     supportsTools: inspection.supportsTools === true,
     supportsResources: inspection.supportsResources === true,
     supportsPrompts: inspection.supportsPrompts === true,

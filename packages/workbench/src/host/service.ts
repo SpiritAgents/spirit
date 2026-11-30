@@ -1590,6 +1590,8 @@ export class DesktopHostService {
       takeNextAssistantSegmentKind: () => this.takeNextTimelineAssistantSegmentKind(bundle),
       conversationSnapshotView,
       currentWorkspaceRoot: () => bundle.workspaceRoot,
+      mcpToolDisplayTitles: (server, tool) =>
+        (bundle.toolExecutor ?? this.toolExecutor)?.mcpToolDisplayTitles(server, tool),
       clearCurrentTurnSkills: () => {
         bundle.currentTurnSkills = [];
       },
@@ -1957,6 +1959,8 @@ export class DesktopHostService {
           status: "approval-required",
           server: error.server,
           tool: error.toolName,
+          ...(error.serverTitle ? { serverTitle: error.serverTitle } : {}),
+          ...(error.toolTitle ? { toolTitle: error.toolTitle } : {}),
         };
       }
       throw error;

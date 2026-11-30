@@ -117,3 +117,43 @@ test("McpService toolDefinitionsJson returns fetch_mcp_resource when resource in
     FETCH_MCP_RESOURCE_TOOL_NAME,
   );
 });
+
+test("McpService lookupToolDisplayTitles records advertised server and tool titles at discovery", async () => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const path = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const { McpService } = await import("./service.js");
+  const workspaceRoot = mkdtempSync(path.join(tmpdir(), "spirit-mcp-titles-test-"));
+  const fixture = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "test-fixtures",
+    "titles-test-server.mjs",
+  );
+  const service = new McpService(workspaceRoot, false, {
+    extraConfigs: () => ({
+      servers: {
+        notes: { transport: { type: "stdio", command: process.execPath, args: [fixture] } },
+      },
+    }),
+  });
+  try {
+    await service.ensureToolingCache();
+    // The tool's own `title` wins over `annotations.title`; either is a display name.
+    assert.deepEqual(service.lookupToolDisplayTitles("notes", "create_note"), {
+      serverTitle: "Titled Server",
+      toolTitle: "Create Note",
+    });
+    assert.deepEqual(service.lookupToolDisplayTitles("notes", "archive_note"), {
+      serverTitle: "Titled Server",
+      toolTitle: "Archive Note",
+    });
+    assert.deepEqual(service.lookupToolDisplayTitles("notes", "plain_tool"), {
+      serverTitle: "Titled Server",
+    });
+    assert.equal(service.lookupToolDisplayTitles("notes", "missing"), undefined);
+  } finally {
+    await service.dispose();
+    rmSync(workspaceRoot, { recursive: true, force: true });
+  }
+});

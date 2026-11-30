@@ -30,7 +30,10 @@ import {
 } from "../lib/read-file-skill-display.js";
 import { readFileToolHeadlineDetail, readFileVerbKey } from "../lib/read-file-tool-display.js";
 import { grepToolHeadlineDetail } from "../lib/grep-tool-display.js";
-import { formatLazyToolCallDetail } from "../lib/lazy-tool-call-display.js";
+import {
+  formatLazyToolCallDetail,
+  type McpToolDisplayTitles,
+} from "../lib/lazy-tool-call-display.js";
 import { phaseToVerbContext } from "../lib/tool-verb-context.js";
 import {
   diagnosticsPathsHeadlineDetail,
@@ -201,6 +204,8 @@ export type ToolCallSummaryOptions = {
   todosBeforeWrite?: ReadonlyArray<TodoDisplayItem>;
   /** Incomplete tool-call arguments JSON while streaming preview is in flight. */
   streamingArgumentsJson?: string;
+  /** Advertised MCP display names for lazy tool_call / tool_describe details. */
+  mcpToolDisplayTitles?: (server: string, tool: string) => McpToolDisplayTitles | undefined;
 };
 
 export { todoWriteSummaryDetail, type TodoDisplayItem } from "../lib/todo-tool-display.js";
@@ -336,7 +341,11 @@ export function toolCallSummaryCopyForRequest(
       const provider = typeof record.provider === "string" ? record.provider.trim() : "";
       const server = typeof record.server === "string" ? record.server.trim() : "";
       const tool = typeof record.tool === "string" ? record.tool.trim() : "";
-      const detail = formatLazyToolCallDetail(provider, server, tool);
+      const titles =
+        provider === "mcp" && server && tool
+          ? options?.mcpToolDisplayTitles?.(server, tool)
+          : undefined;
+      const detail = formatLazyToolCallDetail(provider, server, tool, titles);
       return {
         headline:
           toolName === "tool_call"
@@ -922,6 +931,14 @@ function normalizeMcpAppSnapshot(
     typeof value.extensionId === "string" && value.extensionId.trim()
       ? value.extensionId.trim()
       : undefined;
+  const serverTitle =
+    typeof value.serverTitle === "string" && value.serverTitle.trim()
+      ? value.serverTitle.trim()
+      : undefined;
+  const toolTitle =
+    typeof value.toolTitle === "string" && value.toolTitle.trim()
+      ? value.toolTitle.trim()
+      : undefined;
 
   let toolResult: NonNullable<ToolBlockSnapshot["mcpApp"]>["toolResult"] = undefined;
   if (value.toolResult !== undefined) {
@@ -941,7 +958,9 @@ function normalizeMcpAppSnapshot(
   return {
     server,
     displayName,
+    ...(serverTitle !== undefined ? { serverTitle } : {}),
     toolName,
+    ...(toolTitle !== undefined ? { toolTitle } : {}),
     resourceUri,
     ...(argumentsJson !== undefined ? { argumentsJson } : {}),
     ...(toolResult !== undefined ? { toolResult } : {}),

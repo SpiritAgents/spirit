@@ -11,7 +11,11 @@ import type {
   SubagentViewerSnapshot,
   ToolBlockSnapshot,
 } from "../types.js";
-import { applyToolCallSummaryCopy, toolCallSummaryForPhase } from "./message-ordering.js";
+import {
+  applyToolCallSummaryCopy,
+  toolCallSummaryForPhase,
+  type ToolCallSummaryOptions,
+} from "./message-ordering.js";
 import { mapPendingAuxState } from "./snapshot-mappers.js";
 import type { SessionBundle } from "./session-bundle.js";
 import {
@@ -102,6 +106,7 @@ function enrichSubagentToolBlock(input: {
   phase: ToolBlockSnapshot["phase"];
   request: unknown;
   tool: SubagentViewerMessage["tool"];
+  mcpToolDisplayTitles?: ToolCallSummaryOptions["mcpToolDisplayTitles"];
 }): ToolBlockSnapshot {
   const base = input.tool ?? {
     toolName: input.toolName,
@@ -109,7 +114,12 @@ function enrichSubagentToolBlock(input: {
     headline: input.toolName,
     detailLines: [],
   };
-  const summary = toolCallSummaryForPhase(input.phase, input.toolName, input.request);
+  const summary = toolCallSummaryForPhase(
+    input.phase,
+    input.toolName,
+    input.request,
+    input.mcpToolDisplayTitles ? { mcpToolDisplayTitles: input.mcpToolDisplayTitles } : undefined,
+  );
   return applyToolCallSummaryCopy(base as ToolBlockSnapshot, summary);
 }
 
@@ -333,7 +343,14 @@ export function buildSubagentViewerSnapshot(
     buildSubagentConversationSnapshots(session.llmHistory, {
       sessionStatus: session.summary.status,
       enrichToolBlock: ({ toolName, phase, request, tool }) =>
-        enrichSubagentToolBlock({ toolName, phase, request, tool }),
+        enrichSubagentToolBlock({
+          toolName,
+          phase,
+          request,
+          tool,
+          mcpToolDisplayTitles: (server, mcpTool) =>
+            bundle.toolExecutor?.mcpToolDisplayTitles(server, mcpTool),
+        }),
     }),
   );
 

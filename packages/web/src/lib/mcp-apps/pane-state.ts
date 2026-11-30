@@ -14,29 +14,50 @@ export interface McpAppPaneEntryMeta {
 }
 
 /**
- * Derive a Title Case display name for an MCP App tab/card by combining the MCP server
- * name and the resource name from its `ui://` URI (falling back to the tool name).
+ * Human-facing MCP server name: the advertised `serverInfo.title`, else a configured display
+ * name that differs from the key, else the key in UI casing (`github` → `GitHub`).
+ */
+export function formatMcpAppServerLabel(input: {
+  server: string;
+  displayName?: string;
+  serverTitle?: string;
+}): string {
+  const serverTitle = input.serverTitle?.trim();
+  if (serverTitle) {
+    return serverTitle;
+  }
+  const rawServer = input.server.trim();
+  const rawDisplayName = input.displayName?.trim() ?? "";
+  return rawDisplayName && rawDisplayName.toLowerCase() !== rawServer.toLowerCase()
+    ? rawDisplayName
+    : formatTitleFromId(rawDisplayName || rawServer, {
+        casingOverrides: WELL_KNOWN_CASING_OVERRIDES,
+      });
+}
+
+/**
+ * Derive a Title Case display name for an MCP App tab/card by combining the server label and
+ * the app label: the tool's advertised title, else the resource name from its `ui://` URI
+ * (falling back to the tool name) in UI casing.
  * Example: `server="github"`, `displayName="GitHub"`, `resourceUri="ui://github-mcp-server/get-me"` -> `"GitHub Get Me"`.
  */
 export function formatMcpAppTabTitle(input: {
   server: string;
   displayName?: string;
+  serverTitle?: string;
   toolName?: string;
+  toolTitle?: string;
   resourceUri?: string;
 }): string {
   const rawServer = input.server.trim();
-  const rawDisplayName = input.displayName?.trim() ?? "";
-  const serverLabel =
-    rawDisplayName && rawDisplayName.toLowerCase() !== rawServer.toLowerCase()
-      ? rawDisplayName
-      : formatTitleFromId(rawDisplayName || rawServer, {
-          casingOverrides: WELL_KNOWN_CASING_OVERRIDES,
-        });
+  const serverLabel = formatMcpAppServerLabel(input);
 
   const resourceSegment = extractMcpAppResourceSegment(input.resourceUri) || input.toolName?.trim();
-  const resourceLabel = resourceSegment
-    ? formatTitleFromId(resourceSegment, { casingOverrides: WELL_KNOWN_CASING_OVERRIDES })
-    : "";
+  const resourceLabel =
+    input.toolTitle?.trim() ||
+    (resourceSegment
+      ? formatTitleFromId(resourceSegment, { casingOverrides: WELL_KNOWN_CASING_OVERRIDES })
+      : "");
 
   if (!resourceLabel) {
     return serverLabel || rawServer;

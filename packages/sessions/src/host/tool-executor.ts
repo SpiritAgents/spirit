@@ -31,6 +31,7 @@ import {
   TOOL_CALL_TOOL_NAME,
   isLazyToolGatewayToolName,
   authorizeLazyToolGatewayRequest,
+  lookupMcpToolCallTarget,
   resolveMcpToolCallApprovalAnnotations,
   buildLazyToolGatewayDefinitions,
   createBuiltInLazyToolGatewayBackendWithCall,
@@ -545,6 +546,13 @@ export class DesktopToolExecutor implements ToolExecutor<DesktopToolRequest> {
     return this.mcp.statusSnapshot();
   }
 
+  mcpToolDisplayTitles(
+    serverName: string,
+    toolName: string,
+  ): { serverTitle?: string; toolTitle?: string } | undefined {
+    return this.mcp.lookupToolDisplayTitles(serverName, toolName);
+  }
+
   mcpToolCatalogSnapshot(): ToolAgentMcpToolCatalogSnapshot {
     return mergeLazyToolCatalogSnapshots(this.mcp.catalogSnapshot(), this.builtInLazyToolIndex());
   }
@@ -651,6 +659,9 @@ export class DesktopToolExecutor implements ToolExecutor<DesktopToolRequest> {
       this.approvalLevel,
       resolveMcpToolCallApprovalAnnotations(request, (server, tool) =>
         this.mcp.lookupToolApprovalAnnotations(server, tool),
+      ),
+      lookupMcpToolCallTarget(request, (server, tool) =>
+        this.mcp.lookupToolDisplayTitles(server, tool),
       ),
     );
   }

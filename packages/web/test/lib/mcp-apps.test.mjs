@@ -5,6 +5,7 @@ import {
   atomicMoveNode,
   clampMcpAppInlineHeight,
   computeMcpAppDisplayModesAfterTransition,
+  formatMcpAppServerLabel,
   formatMcpAppTabTitle,
   selectEvictableMcpAppKeys,
 } from "@/lib/mcp-apps/pane-state";
@@ -175,6 +176,26 @@ describe("mcp-apps pane state and layout math", () => {
         resourceUri: "ui://github-mcp-server/github-issue-write",
       }),
     ).toBe("GitHub Issue Write");
+  });
+
+  it("prefers advertised server and tool titles over readable ids in MCP App labels", () => {
+    const base = { server: "notes", toolName: "show_board", resourceUri: "ui://notes/board" };
+    expect(
+      formatMcpAppTabTitle({ ...base, serverTitle: "Notes Server", toolTitle: "Task Board" }),
+    ).toBe("Notes Server Task Board");
+    expect(formatMcpAppTabTitle({ ...base, serverTitle: "Notes Server" })).toBe(
+      "Notes Server Board",
+    );
+    expect(formatMcpAppTabTitle({ ...base, toolTitle: "Notes Board" })).toBe("Notes Board");
+    expect(formatMcpAppTabTitle(base)).toBe("Notes Board");
+
+    expect(formatMcpAppServerLabel({ server: "notes", serverTitle: " Notes Server " })).toBe(
+      "Notes Server",
+    );
+    expect(formatMcpAppServerLabel({ server: "notes", displayName: "Team Notes" })).toBe(
+      "Team Notes",
+    );
+    expect(formatMcpAppServerLabel({ server: "my-mcp", displayName: "my-mcp" })).toBe("My MCP");
   });
 
   it("allows multiple concurrent pip windows and multiple concurrent fullscreen tabs", () => {

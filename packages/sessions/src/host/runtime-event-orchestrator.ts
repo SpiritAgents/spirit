@@ -68,6 +68,7 @@ import {
   toolCallSummaryForPhase,
   toolCallSummaryForStreamingPreview,
   type ToolCallSummaryCopy,
+  type ToolCallSummaryOptions,
   isFinishTaskToolName,
   lastAssistantPlainTextInHistory,
   latestUnsyncedAssistantTextInCurrentTurn,
@@ -115,6 +116,8 @@ export interface DesktopRuntimeEventOrchestratorOptions {
     activeModel: ContextUsageModelProfile;
   }) => void;
   currentWorkspaceRoot?: () => string;
+  /** Advertised MCP display names; tool cards fall back to readable ids when absent. */
+  mcpToolDisplayTitles?: ToolCallSummaryOptions["mcpToolDisplayTitles"];
 }
 
 export class DesktopRuntimeEventOrchestrator {
@@ -147,9 +150,11 @@ export class DesktopRuntimeEventOrchestrator {
   private toolSummaryOptions() {
     const workspaceRoot = this.options.currentWorkspaceRoot?.().trim();
     const todosBeforeWrite = this.options.todoItemsBeforeWrite?.();
+    const mcpToolDisplayTitles = this.options.mcpToolDisplayTitles;
     return {
       ...(workspaceRoot ? { workspaceRoot } : {}),
       ...(todosBeforeWrite !== undefined ? { todosBeforeWrite } : {}),
+      ...(mcpToolDisplayTitles ? { mcpToolDisplayTitles } : {}),
     };
   }
 

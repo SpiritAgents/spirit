@@ -157,7 +157,11 @@ export interface ToolExecutionHostUi {
 export interface ToolExecutionMcpAppUi {
   server: string;
   displayName: string;
+  /** The server's advertised `serverInfo.title`, when known. */
+  serverTitle?: string;
   toolName: string;
+  /** The tool's advertised `title` (else `annotations.title`), when known. */
+  toolTitle?: string;
   resourceUri: string;
   argumentsJson?: string;
   toolResult?: JsonValue;
@@ -793,6 +797,10 @@ export type ToolApprovalRequest =
       server: string;
       tool: string;
       arguments?: JsonValue;
+      /** MCP only: the server's advertised `serverInfo.title`, when known. */
+      serverTitle?: string;
+      /** MCP only: the tool's advertised `title` (else `annotations.title`), when known. */
+      toolTitle?: string;
     };
 
 /** Approval prompt surfaced to hosts: a structured tool request, or free-form text from a hook. */

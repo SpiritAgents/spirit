@@ -295,6 +295,39 @@ test("lazy tool_call approval distinguishes built-in, MCP, and unknown providers
   assert.equal(mcpAi.title, "AI Assistant AI Search");
   assert.equal(mcpAi.body, "");
 
+  // Advertised titles carried on the request win over the readable ids, per segment.
+  const titled = buildApprovalPromptView(
+    {
+      kind: "tool",
+      request: {
+        kind: "lazy_tool_call",
+        provider: "mcp",
+        server: "docs",
+        tool: "search",
+        serverTitle: "Docs Server",
+        toolTitle: "Search Pages",
+      },
+    },
+    "tool_call",
+    t,
+  );
+  assert.equal(titled.title, "Docs Server Search Pages");
+  const toolTitled = buildApprovalPromptView(
+    {
+      kind: "tool",
+      request: {
+        kind: "lazy_tool_call",
+        provider: "mcp",
+        server: "docs",
+        tool: "search",
+        toolTitle: "Search Pages",
+      },
+    },
+    "tool_call",
+    t,
+  );
+  assert.equal(toolTitled.title, "Docs Search Pages");
+
   const other = buildApprovalPromptView(
     {
       kind: "tool",

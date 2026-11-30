@@ -263,6 +263,21 @@ export class McpService {
     return findToolIndexEntry(this.toolIndexStore, serverName, toolName)?.annotations;
   }
 
+  /** Display names the server advertises for one of its tools; absent fields were not advertised. */
+  lookupToolDisplayTitles(
+    serverName: string,
+    toolName: string,
+  ): { serverTitle?: string; toolTitle?: string } | undefined {
+    const entry = findToolIndexEntry(this.toolIndexStore, serverName, toolName);
+    if (!entry) {
+      return undefined;
+    }
+    return {
+      ...(entry.serverTitle ? { serverTitle: entry.serverTitle } : {}),
+      ...(entry.title ? { toolTitle: entry.title } : {}),
+    };
+  }
+
   isLazyToolGatewayToolRequest(
     value: JsonValue,
   ): value is import("../tool-gateway/types.js").LazyToolGatewayToolRequest {
@@ -653,7 +668,10 @@ export class McpService {
       options?.approvalLevel !== "bypass-approval" &&
       !mcpToolCallSkipsApproval(indexed?.annotations)
     ) {
-      throw new McpAppToolApprovalRequiredError(serverName, toolName);
+      throw new McpAppToolApprovalRequiredError(serverName, toolName, {
+        ...(indexed?.serverTitle ? { serverTitle: indexed.serverTitle } : {}),
+        ...(indexed?.title ? { toolTitle: indexed.title } : {}),
+      });
     }
 
     const limiter = this.appLimiterForServer(serverName);
@@ -706,7 +724,9 @@ export class McpService {
     return {
       server: request.server,
       displayName: request.displayName,
+      ...(indexed?.serverTitle ? { serverTitle: indexed.serverTitle } : {}),
       toolName: request.toolName,
+      ...(indexed?.title ? { toolTitle: indexed.title } : {}),
       resourceUri,
       ...(argumentsJson !== undefined ? { argumentsJson } : {}),
       toolResult: result,
@@ -794,9 +814,14 @@ export class McpService {
       return null;
     }
 
+    // serverInfo.title rides the tool index entries, so a server without tools reports none here.
+    const serverTitle = this.toolIndexStore.find(
+      (entry) => entry.server === name && entry.serverTitle,
+    )?.serverTitle;
     return {
       name: server.name,
       displayName: server.displayName,
+      ...(serverTitle ? { serverTitle } : {}),
       supportsTools: server.capabilities.tools,
       supportsResources: server.capabilities.resources,
       supportsPrompts: server.capabilities.prompts,
@@ -1555,6 +1580,7 @@ export class McpService {
         server,
         async (connection) => {
           const capabilities = connection.serverCapabilities;
+          const serverTitle = connection.serverVersion?.title?.trim() || undefined;
           const [toolsResult, resourcesResult, promptsResult] = await Promise.all([
             server.capabilities.tools && capabilities?.tools !== undefined
               ? connection.listTools()
@@ -1586,10 +1612,13 @@ export class McpService {
               referencedUiUris.add(ui.resourceUri);
             }
 
+            const title = tool.title?.trim() || tool.annotations?.title?.trim() || undefined;
             indexEntries.push({
               server: server.name,
               displayName: server.displayName,
+              ...(serverTitle ? { serverTitle } : {}),
               toolName: tool.name,
+              ...(title ? { title } : {}),
               description,
               inputSchema,
               ...(annotations ? { annotations } : {}),

@@ -13,10 +13,17 @@ export function mcpToolCallSkipsApproval(
   return annotations?.readOnlyHint === true && annotations?.openWorldHint === false;
 }
 
-export function resolveMcpToolCallApprovalAnnotations(
+/** Display names an MCP server advertises for one of its tools. */
+export interface McpToolDisplayTitles {
+  serverTitle?: string;
+  toolTitle?: string;
+}
+
+/** Runs `lookup` against the target of an MCP `tool_call`; undefined for any other request. */
+export function lookupMcpToolCallTarget<T>(
   request: LazyToolGatewayToolRequest,
-  lookup: (server: string, tool: string) => McpToolApprovalAnnotations | undefined,
-): McpToolApprovalAnnotations | undefined {
+  lookup: (server: string, tool: string) => T | undefined,
+): T | undefined {
   if (request.name !== TOOL_CALL_TOOL_NAME) {
     return undefined;
   }
@@ -31,10 +38,18 @@ export function resolveMcpToolCallApprovalAnnotations(
   }
 }
 
+export function resolveMcpToolCallApprovalAnnotations(
+  request: LazyToolGatewayToolRequest,
+  lookup: (server: string, tool: string) => McpToolApprovalAnnotations | undefined,
+): McpToolApprovalAnnotations | undefined {
+  return lookupMcpToolCallTarget(request, lookup);
+}
+
 export function authorizeLazyToolGatewayRequest(
   request: LazyToolGatewayToolRequest,
   approvalLevel: LazyToolGatewayApprovalLevel,
   mcpAnnotations?: McpToolApprovalAnnotations,
+  mcpDisplayTitles?: McpToolDisplayTitles,
 ): AuthorizationDecision {
   if (request.name === TOOL_DESCRIBE_TOOL_NAME) {
     return { kind: "allowed" };
@@ -55,6 +70,9 @@ export function authorizeLazyToolGatewayRequest(
   if (parsed.provider === LAZY_TOOL_PROVIDER_MCP && mcpToolCallSkipsApproval(mcpAnnotations)) {
     return { kind: "allowed" };
   }
+  const isMcp = parsed.provider === LAZY_TOOL_PROVIDER_MCP;
+  const serverTitle = isMcp ? mcpDisplayTitles?.serverTitle?.trim() : undefined;
+  const toolTitle = isMcp ? mcpDisplayTitles?.toolTitle?.trim() : undefined;
   // There is no MCP permission domain in v1, so lazy-gateway approvals offer no "remember" target.
   return {
     kind: "need-approval",
@@ -64,6 +82,8 @@ export function authorizeLazyToolGatewayRequest(
       server: parsed.server,
       tool: parsed.tool,
       ...(parsed.arguments !== undefined ? { arguments: parsed.arguments } : {}),
+      ...(serverTitle ? { serverTitle } : {}),
+      ...(toolTitle ? { toolTitle } : {}),
     },
   };
 }

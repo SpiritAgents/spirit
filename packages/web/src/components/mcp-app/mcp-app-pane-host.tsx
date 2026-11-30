@@ -83,6 +83,8 @@ interface PendingToolCallApproval {
   appTitle: string;
   server: string;
   tool: string;
+  serverLabel: string;
+  toolLabel: string;
   argumentsJson?: string;
   resolve: () => void;
   reject: (reason?: unknown) => void;
@@ -859,6 +861,8 @@ export function McpAppGlobalHostProvider({
       appTitle: string;
       server: string;
       tool: string;
+      serverLabel: string;
+      toolLabel: string;
       arguments?: Record<string, unknown>;
     }) => {
       let argumentsJson: string | undefined;
@@ -874,6 +878,8 @@ export function McpAppGlobalHostProvider({
           appTitle: input.appTitle,
           server: input.server,
           tool: input.tool,
+          serverLabel: input.serverLabel,
+          toolLabel: input.toolLabel,
           ...(argumentsJson ? { argumentsJson } : {}),
           resolve,
           reject,
@@ -1090,8 +1096,8 @@ export function McpAppGlobalHostProvider({
             <DialogDescription>
               {t("mcpApp.toolApprovalDescription", {
                 app: displayedToolCallApproval?.appTitle ?? "",
-                server: displayedToolCallApproval?.server ?? "",
-                tool: displayedToolCallApproval?.tool ?? "",
+                server: displayedToolCallApproval?.serverLabel ?? "",
+                tool: displayedToolCallApproval?.toolLabel ?? "",
               })}
             </DialogDescription>
           </DialogHeader>

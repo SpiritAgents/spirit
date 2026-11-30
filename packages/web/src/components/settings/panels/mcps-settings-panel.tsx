@@ -57,6 +57,8 @@ type McpServerRuntimeState = "connecting" | "connected" | "failed";
 
 type McpServerRuntimeInfo = {
   state: McpServerRuntimeState;
+  /** The server's advertised `serverInfo.title`, once inspection connects. */
+  serverTitle?: string;
   counts?: {
     tools: number;
     resources: number;
@@ -167,6 +169,9 @@ export function McpsSettingsPanel({
             ...current,
             [key]: {
               state: "connected",
+              ...(inspection.serverTitle?.trim()
+                ? { serverTitle: inspection.serverTitle.trim() }
+                : {}),
               counts: {
                 tools: inspection.toolsCount,
                 resources: inspection.resourcesCount,
@@ -258,9 +263,12 @@ export function McpsSettingsPanel({
                   )}
                 >
                   <SettingsListItemHeading
-                    title={formatTitleFromId(item.name, {
-                      casingOverrides: WELL_KNOWN_CASING_OVERRIDES,
-                    })}
+                    title={
+                      runtime?.serverTitle ??
+                      formatTitleFromId(item.name, {
+                        casingOverrides: WELL_KNOWN_CASING_OVERRIDES,
+                      })
+                    }
                     path={
                       item.scope === "user"
                         ? "mcp.json"

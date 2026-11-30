@@ -18,6 +18,7 @@ import {
 } from "./worktree-bootstrap-card.js";
 import {
   DesktopRuntimeEventOrchestrator,
+  type DesktopRuntimeEventOrchestratorOptions,
   runtimeEventsIncludeAppliedResponsesBuiltInToolPreview,
   splitRuntimeEventsForIncrementalFinishTaskPreview,
   splitRuntimeEventsForIncrementalResponsesBuiltInToolPreview,
@@ -75,6 +76,7 @@ export class SubagentConversationProjection {
   private constructor(
     readonly sessionId: string,
     messages: ConversationMessageSnapshot[],
+    mcpToolDisplayTitles?: DesktopRuntimeEventOrchestratorOptions["mcpToolDisplayTitles"],
   ) {
     this.messageIdCounter = nextMessageIdFromMessages(messages);
     this.messageTimeline = DesktopMessageTimeline.fromMessages(messages, {
@@ -108,17 +110,23 @@ export class SubagentConversationProjection {
       refreshArchiveFromRuntime: () => {},
       dispatchExtensionEvent: () => {},
       bindFileChangesToToolMessage: () => {},
+      ...(mcpToolDisplayTitles ? { mcpToolDisplayTitles } : {}),
     });
   }
 
   static fromSession(
     session: SubagentSessionArchiveEntry,
     existingMessages?: ConversationMessageSnapshot[],
+    mcpToolDisplayTitles?: DesktopRuntimeEventOrchestratorOptions["mcpToolDisplayTitles"],
   ): SubagentConversationProjection {
     const messages = existingMessages?.length
       ? existingMessages.map((message) => ({ ...message }))
       : seedMessagesFromSubagentSession(session);
-    const projection = new SubagentConversationProjection(session.summary.sessionId, messages);
+    const projection = new SubagentConversationProjection(
+      session.summary.sessionId,
+      messages,
+      mcpToolDisplayTitles,
+    );
     if (isWorktreeSubagentSession(session.summary)) {
       syncWorktreeBootstrapCardOnProjection(
         projection,
@@ -188,6 +196,7 @@ export function ensureSubagentConversationProjection(
   const projection = SubagentConversationProjection.fromSession(
     session,
     stored?.map((message) => ({ ...message })),
+    (server, tool) => bundle.toolExecutor?.mcpToolDisplayTitles(server, tool),
   );
   bundle.subagentConversationProjections.set(session.summary.sessionId, projection);
   return projection;

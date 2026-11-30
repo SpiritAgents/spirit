@@ -1844,6 +1844,8 @@ export class SessionManager {
           status: "approval-required",
           server: error.server,
           tool: error.toolName,
+          ...(error.serverTitle ? { serverTitle: error.serverTitle } : {}),
+          ...(error.toolTitle ? { toolTitle: error.toolTitle } : {}),
         };
       }
       throw error;
