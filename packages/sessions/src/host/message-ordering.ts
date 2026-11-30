@@ -35,6 +35,7 @@ import {
   type McpToolDisplayTitles,
 } from "../lib/lazy-tool-call-display.js";
 import { phaseToVerbContext } from "../lib/tool-verb-context.js";
+import { boundToolOutputExcerpt } from "./tool-output-excerpt.js";
 import {
   diagnosticsPathsHeadlineDetail,
   parseDiagnosticsPathsFromRequest,
@@ -879,7 +880,9 @@ export function normalizeToolBlockSnapshot(
   const headlineDetail = tool.headlineDetail?.trim() ? tool.headlineDetail.trim() : undefined;
   const detailLines = tool.detailLines.filter((line) => line.trim().length > 0);
   const argsExcerpt = tool.argsExcerpt?.trim() ? tool.argsExcerpt : undefined;
-  const outputExcerpt = tool.outputExcerpt?.trim() ? tool.outputExcerpt : undefined;
+  const outputExcerpt = tool.outputExcerpt?.trim()
+    ? boundToolOutputExcerpt(tool.outputExcerpt)
+    : undefined;
   const providerToolLabel = tool.providerToolLabel?.trim() || undefined;
   const imagePaths = tool.imagePaths?.map((entry) => entry.trim()).filter(Boolean);
   const videoPaths = tool.videoPaths?.map((entry) => entry.trim()).filter(Boolean);

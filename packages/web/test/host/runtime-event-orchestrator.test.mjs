@@ -1690,6 +1690,67 @@ test("non-shell tool-execution-finished keeps full output and refreshes full arg
   assert.equal(tool?.argsExcerpt?.includes("...<truncated>"), false);
 });
 
+test("tool-execution-finished bounds a multi-megabyte output excerpt", () => {
+  const harness = createHarness();
+  harness.pushUser("grep everything");
+
+  const hugeOutput = `GREP_HEAD_OK\n${"match\n".repeat(1_000_000)}GREP_TAIL_OK`;
+
+  harness.orchestrator.applyRuntimeHostEvents([
+    { kind: "begin-assistant-response" },
+    {
+      kind: "tool-execution-finished",
+      execution: {
+        toolCallId: "grep-huge",
+        toolName: "grep",
+        request: { name: "grep", pattern: "match" },
+        output: hugeOutput,
+        failed: false,
+      },
+    },
+  ]);
+
+  const tool = harness.timeline
+    .toMessages()
+    .find((message) => message.tool?.toolCallId === "grep-huge")?.tool;
+  const excerpt = tool?.outputExcerpt ?? "";
+  assert.ok(Buffer.byteLength(excerpt, "utf8") <= 64 * 1024);
+  assert.ok(excerpt.startsWith("GREP_HEAD_OK\n"));
+  assert.ok(excerpt.endsWith("GREP_TAIL_OK"));
+  assert.match(excerpt, /\[… \d+ bytes omitted …\]/u);
+});
+
+test("tool-execution-output-chunk keeps a long streamed excerpt bounded", () => {
+  const harness = createHarness();
+  harness.pushUser("stream a long build");
+  const request = { name: "shell", command: "pnpm run build" };
+
+  harness.orchestrator.applyRuntimeHostEvents([
+    { kind: "begin-assistant-response" },
+    { kind: "tool-call-started", toolCallId: "shell-long", toolName: "shell", request },
+  ]);
+  for (let index = 0; index < 300; index += 1) {
+    harness.orchestrator.applyRuntimeHostEvents([
+      {
+        kind: "tool-execution-output-chunk",
+        toolCallId: "shell-long",
+        toolName: "shell",
+        request,
+        chunk: `step-${index}\n`.repeat(200),
+      },
+    ]);
+  }
+
+  const tool = harness.timeline
+    .toMessages()
+    .find((message) => message.tool?.toolCallId === "shell-long")?.tool;
+  const excerpt = tool?.outputExcerpt ?? "";
+  assert.ok(Buffer.byteLength(excerpt, "utf8") <= 64 * 1024);
+  assert.ok(excerpt.startsWith("step-0\n"));
+  assert.ok(excerpt.endsWith("step-299\n"));
+  assert.equal(excerpt.match(/bytes omitted/gu)?.length, 1);
+});
+
 test("shell tool-execution-output-chunk appends while phase stays running", () => {
   const harness = createHarness();
   harness.pushUser("stream lint");
