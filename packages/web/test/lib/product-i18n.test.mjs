@@ -61,3 +61,12 @@ test("CJK-aware joins preserve existing whitespace and same-script text", () => 
   assert.equal(joinWithCjkSpacing("连接", "阿里云"), "连接阿里云");
   assert.equal(joinWithCjkSpacing("连接", "Énergie"), "连接 Énergie");
 });
+
+test("CJK-aware joins treat path-like runs as words", () => {
+  assert.equal(joinWithCjkSpacing("是否允许删除", "/etc/hosts", "？"), "是否允许删除 /etc/hosts？");
+  assert.equal(joinWithCjkSpacing("创建", ".env"), "创建 .env");
+  assert.equal(joinWithCjkSpacing("打开", "~/notes"), "打开 ~/notes");
+  assert.equal(joinWithCjkSpacing("安装", "@scope/pkg"), "安装 @scope/pkg");
+  // Sentence punctuation is not a path start: no space before an ASCII `?`.
+  assert.equal(joinWithCjkSpacing("继续", "?"), "继续?");
+});
