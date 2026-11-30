@@ -174,28 +174,12 @@ impl TuiShell {
             .strip_prefix("/session")
             .map(str::trim)
             .unwrap_or("");
-        if tail.is_empty() {
+        if tail.is_empty() || tail == "load" {
             self.open_thread_picker();
             return;
         }
-        if tail == "save" {
-            self.save_current_thread(None);
-            return;
-        }
-        if let Some(path) = tail.strip_prefix("save ") {
-            self.save_current_thread(Some(path.trim()));
-            return;
-        }
-        if let Some(path) = tail.strip_prefix("load ") {
-            self.load_thread_by_path(path.trim());
-            return;
-        }
-        if tail == "load" {
-            self.messages.push(ThreadMessage {
-                role: MessageRole::Agent,
-                content: t!("tui.session.load_usage").into_owned(),
-                tool_block: None,
-            });
+        if let Some(reference) = tail.strip_prefix("load ") {
+            self.load_session_by_reference(reference.trim());
             return;
         }
         self.messages.push(ThreadMessage {
@@ -329,7 +313,11 @@ impl TuiShell {
         let mut targets = Vec::new();
         for (index, message) in self.messages.iter().enumerate() {
             let message_id = index + 1;
-            if message.role != MessageRole::User || !self.runtime.can_rewind_message(message_id) {
+            if message.role != MessageRole::User
+                || !self
+                    .runtime
+                    .can_rewind_message(self.message_ids.id_at(index))
+            {
                 continue;
             }
             targets.push((

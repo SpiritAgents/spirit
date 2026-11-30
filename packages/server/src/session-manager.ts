@@ -16,6 +16,7 @@ import {
   type RuntimeSubagentSessionArchiveEntry,
   type RuntimeSubagentSessionSummary,
   type AgentMode,
+  type ChatArchive,
   McpAppToolApprovalRequiredError,
   type SubagentSessionExecutionRequest,
   type SessionTaskContext,
@@ -26,8 +27,16 @@ import {
   createHostTodoStore,
   deriveSessionTitleFallbackSeed,
   generateSessionTitleForTurn,
+  type HostTodoRecord,
 } from "@spiritagent/sessions";
+import { DomainError } from "@spiritagent/api/errors";
 import { createSubagentWorkspaceBootstrap } from "@spiritagent/workspace";
+import {
+  restoreHostFileChanges,
+  type HostFileRewindWarning,
+  type HostRecordedFileChange,
+} from "@spiritagent/workspace/file-rewind";
+import { readCurrentGitBranch } from "@spiritagent/workspace/git-workspace";
 import { extractActivePlanPathFromLlmHistory } from "@spiritagent/instructions";
 import type { ApprovalLevel } from "@spiritagent/api/approval-level";
 import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
@@ -97,9 +106,18 @@ export interface ServerSessionInfo {
   restoredFromDisk: boolean;
 }
 
+/** The user message a turn belongs to, so the turn can be rewound to before it. */
+export interface TurnRewindTarget {
+  messageId: number;
+  messageIndex: number;
+  /** Timeline turns that precede the message. */
+  timelineTurns: number;
+}
+
 interface QueuedUserTurn {
   text: string;
   clientTurnId?: string;
+  rewind?: TurnRewindTarget;
   explicitImages: string[];
   explicitWorkspaceFiles: PendingWorkspaceFile[];
   activeSkills: LlmActiveSkill[];
@@ -145,6 +163,8 @@ interface ServerSession {
   createParams: CreateSessionParams;
   /** Current todo store scope key. */
   todoSessionKey: string;
+  /** Serializes rewind bookkeeping of tool-written file changes. */
+  fileChanges: Promise<unknown>;
   /** Fingerprint of childSessions summaries; used to push archives when membership/status changes. */
   childSessionsFingerprint?: string;
   agentTurnWaiters?: Array<{
@@ -280,9 +300,48 @@ export interface AttachSessionResult {
 export interface SubmitUserTurnParams {
   text: string;
   clientTurnId?: string;
+  rewind?: TurnRewindTarget;
   explicitImages?: string[];
   explicitWorkspaceFiles?: PendingWorkspaceFile[];
   activeSkills?: LlmActiveSkill[];
+}
+
+export interface SessionRewindResult {
+  archive: ChatArchive;
+  desktopMessageTimeline: unknown[];
+  desktopMessageTimelineRevision: number;
+  todos: HostTodoRecord[];
+  /** Messages that still have a checkpoint after the rewind. */
+  rewindableMessageIds: number[];
+  restored: number;
+  skipped: number;
+  warnings: HostFileRewindWarning[];
+}
+
+function readTimelineTurnUpdates(update: {
+  turnCount?: unknown;
+  turns?: unknown;
+}): { turnCount: number; turns: Array<{ position: number; turn: unknown }> } | undefined {
+  if (update.turnCount === undefined && update.turns === undefined) {
+    return undefined;
+  }
+  if (typeof update.turnCount !== "number" || !Array.isArray(update.turns)) {
+    throw new Error("a timeline update needs a turn count and the changed turns");
+  }
+  return {
+    turnCount: update.turnCount,
+    turns: update.turns.map((entry: unknown) => {
+      const { position, turn } = (entry ?? {}) as { position?: unknown; turn?: unknown };
+      if (typeof position !== "number" || turn === undefined) {
+        throw new Error("a changed timeline turn needs a position and the turn");
+      }
+      return { position, turn };
+    }),
+  };
+}
+
+function isUserFacingSessionKind(kind: ServerSessionKind | undefined): boolean {
+  return kind === undefined || kind === "default";
 }
 
 export type SubmitUserTurnOutcome = { accepted: true } | { queued: true; position: number };
@@ -330,6 +389,7 @@ export class SessionManager {
   readonly mcpRegistry: McpRegistry;
   /** conversationKey → in-flight create; collapses concurrent creates for the same chat. */
   private readonly creatingByConversationKey = new Map<string, Promise<ServerSessionInfo>>();
+  private readonly creatingBySessionId = new Map<string, Promise<ServerSessionInfo>>();
   private readonly agentTurnWaiters = new Map<
     string,
     Array<{
@@ -352,6 +412,30 @@ export class SessionManager {
   }
 
   async createSession(params: CreateSessionParams): Promise<ServerSessionInfo> {
+    const requestedId = params.sessionId?.trim();
+    if (requestedId) {
+      // Opening a session by ID is idempotent: a live session is returned as is, and
+      // concurrent opens of the same session share one runtime.
+      const live = this.sessions.get(requestedId);
+      if (live) {
+        return this.projectInfo(live);
+      }
+      const inflight = this.creatingBySessionId.get(requestedId);
+      if (inflight) {
+        return inflight;
+      }
+      const promise = this.createSessionByKey(params);
+      this.creatingBySessionId.set(requestedId, promise);
+      try {
+        return await promise;
+      } finally {
+        this.creatingBySessionId.delete(requestedId);
+      }
+    }
+    return this.createSessionByKey(params);
+  }
+
+  private async createSessionByKey(params: CreateSessionParams): Promise<ServerSessionInfo> {
     const conversationKey = params.conversationKey?.trim();
     if (conversationKey) {
       const existingId = this.conversationIndex.get(conversationKey);
@@ -438,7 +522,7 @@ export class SessionManager {
         : {}),
       basicInfoHost: resolveBasicInfoHost(params),
       onEvent: (event, sequence) => this.handleRuntimeEvent(sessionId, event, sequence),
-      onFileChange: (change) => this.callbacks.broadcastFileChange(sessionId, change),
+      onFileChange: (change) => this.recordFileChange(sessionId, change),
       requestWorkspaceCapabilityTrust: (request) =>
         this.requestWorkspaceCapabilityTrust(sessionId, request),
       ...(this.callbacks.log ? { log: this.callbacks.log } : {}),
@@ -486,6 +570,7 @@ export class SessionManager {
         ...(runtimeResult.worktreeBranch ? { worktreeBranch: runtimeResult.worktreeBranch } : {}),
       },
       todoSessionKey: params.todoSessionKey?.trim() || sessionId,
+      fileChanges: Promise.resolve(),
     };
     session.pump = setInterval(() => this.tickSession(session), PUMP_INTERVAL_MS);
     session.pump.unref();
@@ -758,7 +843,7 @@ export class SessionManager {
       basicInfoHost: resolveBasicInfoHost(session.createParams),
       onEvent: (event, sequence) =>
         this.handleRuntimeEvent(session.info.sessionId, event, sequence),
-      onFileChange: (change) => this.callbacks.broadcastFileChange(session.info.sessionId, change),
+      onFileChange: (change) => this.recordFileChange(session.info.sessionId, change),
       requestWorkspaceCapabilityTrust: (request) =>
         this.requestWorkspaceCapabilityTrust(session.info.sessionId, request),
       ...(this.callbacks.log ? { log: this.callbacks.log } : {}),
@@ -1255,6 +1340,7 @@ export class SessionManager {
     const turn: QueuedUserTurn = {
       text: params.text,
       ...(params.clientTurnId?.trim() ? { clientTurnId: params.clientTurnId.trim() } : {}),
+      ...(params.rewind ? { rewind: params.rewind } : {}),
       explicitImages: params.explicitImages ?? [],
       explicitWorkspaceFiles: params.explicitWorkspaceFiles ?? [],
       activeSkills: params.activeSkills ?? [],
@@ -1292,6 +1378,7 @@ export class SessionManager {
       return true;
     });
     session.pendingActiveSkills = [];
+    await this.recordTurnStart(session, turn);
 
     const presentationSequence = session.runtimeResult.presentation.append({
       kind: "user",
@@ -1311,6 +1398,109 @@ export class SessionManager {
     this.scheduleSessionTitleGenerationIfNeeded(session, turn.text);
     // Push the busy edge immediately so clients see the turn start.
     this.callbacks.broadcastSnapshot(session.info.sessionId, this.snapshotForSession(session));
+  }
+
+  /**
+   * Bookkeeping at the boundary before a user turn changes the session: list ordering, a
+   * seed title, and the rewind checkpoint of the turn's message.
+   */
+  private async recordTurnStart(session: ServerSession, turn: QueuedUserTurn): Promise<void> {
+    const sessionId = session.info.sessionId;
+    // The checkpoint points at the stored history head, so the head must be current.
+    await session.runtimeResult.persist();
+    if (!session.runtimeResult.title && isUserFacingSessionKind(session.createParams.sessionKind)) {
+      const title = deriveSessionTitleFallbackSeed(turn.text);
+      if (title) {
+        session.info.title = title;
+        session.runtimeResult.title = title;
+        this.store.updateSession(sessionId, { title, titleSource: "seed" });
+      }
+    }
+    const gitBranch = await readCurrentGitBranch(session.info.workspaceRoot).catch(() => undefined);
+    this.store.updateSession(sessionId, {
+      updatedAtUnixMs: Date.now(),
+      gitBranch: gitBranch ?? null,
+    });
+    if (turn.rewind) {
+      const point = this.store.captureRewindPoint(sessionId);
+      point.state.todos = await this.todoStore(session).list();
+      this.store.saveRewindCheckpoint(sessionId, { point, ...turn.rewind });
+    }
+  }
+
+  private todoStore(session: ServerSession) {
+    return createHostTodoStore({
+      spiritDataDir: this.spiritDataDir,
+      scope: { sessionKey: session.todoSessionKey },
+    });
+  }
+
+  /** Stores a tool-written file change for rewind, then tells clients about it. */
+  private recordFileChange(sessionId: string, change: unknown): void {
+    const session = this.sessions.get(sessionId);
+    if (!session) {
+      return;
+    }
+    session.fileChanges = session.fileChanges
+      .then(() => this.store.recordFileChange(sessionId, change as HostRecordedFileChange))
+      .then(
+        (stored) => this.callbacks.broadcastFileChange(sessionId, stored),
+        (error: unknown) => {
+          this.callbacks.log?.(
+            `session ${sessionId}: file change was not recorded for rewind: ${error instanceof Error ? error.message : String(error)}`,
+          );
+          this.callbacks.broadcastFileChange(sessionId, change);
+        },
+      );
+  }
+
+  /**
+   * Rewinds a session to the state before one of its user messages: files changed since are
+   * restored, then history, subagents, timeline, and todos return to the checkpoint.
+   */
+  async rewind(sessionId: string, messageId: number): Promise<SessionRewindResult> {
+    const session = this.requireSession(sessionId);
+    return this.serializeSession(session, async () => {
+      const { runtime } = session.runtimeResult;
+      if (runtime.isBusy() || session.turnActive) {
+        throw new Error("session is busy; cannot rewind while a turn is active");
+      }
+      const checkpoint = this.store
+        .listRewindCheckpoints(sessionId)
+        .find((candidate) => candidate.messageId === messageId);
+      if (!checkpoint) {
+        throw new DomainError(
+          "rewind_checkpoint_missing",
+          "This message has no rewind checkpoint.",
+        );
+      }
+      await session.fileChanges;
+      await runtime.settlePendingTaskNotifications();
+      const files = await restoreHostFileChanges(
+        await this.store.listFileChangesAfter(sessionId, checkpoint.sequence),
+      );
+      const restored = await this.store.rewindToCheckpoint(sessionId, checkpoint.id);
+      runtime.replaceFromArchive(restored.archive);
+      session.runtimeResult.presentation.clear();
+      session.runtimeResult.setActivePlanPath(
+        extractActivePlanPathFromLlmHistory(runtime.history()),
+      );
+      await this.todoStore(session).replaceAll(restored.todos);
+      await session.runtimeResult.restoreTaskNotifications();
+      await session.runtimeResult.persist({ initialized: true });
+      this.callbacks.broadcastDesktopTimelineUpdated?.(sessionId, restored.timeline.revision);
+      this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+      return {
+        archive: restored.archive,
+        desktopMessageTimeline: restored.timeline.turns,
+        desktopMessageTimelineRevision: restored.timeline.revision,
+        todos: restored.todos,
+        rewindableMessageIds: restored.checkpoints.map((entry) => entry.messageId),
+        restored: files.restored,
+        skipped: files.skipped,
+        warnings: files.warnings,
+      };
+    });
   }
 
   private scheduleSessionTitleGenerationIfNeeded(session: ServerSession, userText: string): void {
@@ -1341,9 +1531,13 @@ export class SessionManager {
         if (!live) {
           return;
         }
+        // A name the user chose in the meantime wins over the generated one.
+        if (this.store.getSession(sessionId)?.titleSource === "manual") {
+          return;
+        }
         live.info.title = result.title;
         live.runtimeResult.title = result.title;
-        void live.runtimeResult.persist();
+        this.store.updateSession(sessionId, { title: result.title, titleSource: "llm" });
         this.callbacks.broadcastTitleUpdated?.(sessionId, result.title);
       })
       .catch((error) => {
@@ -1567,7 +1761,10 @@ export class SessionManager {
       delete session.info.title;
       delete session.runtimeResult.title;
     }
-    await session.runtimeResult.persist();
+    this.store.updateSession(sessionId, {
+      title: trimmed || null,
+      titleSource: trimmed ? "manual" : null,
+    });
     if (trimmed) this.callbacks.broadcastTitleUpdated?.(sessionId, trimmed);
   }
 
@@ -1631,15 +1828,25 @@ export class SessionManager {
    */
   async pushDesktopTimeline(
     sessionId: string,
-    timeline: unknown,
-    presentationSequence?: number,
+    update: {
+      /** The whole timeline; rewritten turn by turn where it differs from the stored one. */
+      timeline?: unknown;
+      /** With `turns`: the turn count after the update and only the turns that changed. */
+      turnCount?: unknown;
+      turns?: unknown;
+      presentationSequence?: unknown;
+    },
   ): Promise<{ ok: true; revision: number }> {
     const session = this.requireSession(sessionId);
-    if (!Array.isArray(timeline)) {
-      throw new Error("desktop timeline must be an array");
-    }
-    if (presentationSequence === undefined) {
+    const { presentationSequence } = update;
+    if (typeof presentationSequence !== "number") {
       throw new Error("A presentation cursor is required for a desktop timeline.");
+    }
+    const changedTurns =
+      update.timeline === undefined ? readTimelineTurnUpdates(update) : undefined;
+    const timeline = update.timeline;
+    if (!changedTurns && !Array.isArray(timeline)) {
+      throw new Error("desktop timeline must be an array");
     }
     return this.serializeSession(session, async () => {
       const cursor = this.store.readTimelineState(sessionId)?.presentationSequence ?? 0;
@@ -1647,7 +1854,9 @@ export class SessionManager {
         throw new Error("The timeline is older than the saved presentation cursor.");
       }
       session.runtimeResult.presentation.acknowledge(presentationSequence);
-      const revision = this.store.replaceTimeline(sessionId, timeline, { presentationSequence });
+      const revision = changedTurns
+        ? this.store.applyTimeline(sessionId, { ...changedTurns, presentationSequence })
+        : this.store.replaceTimeline(sessionId, timeline as unknown[], { presentationSequence });
       await session.runtimeResult.persist();
       this.callbacks.broadcastDesktopTimelineUpdated?.(sessionId, revision);
       return { ok: true, revision };
@@ -2011,7 +2220,7 @@ export class SessionManager {
         ...(lastInputTokens !== undefined ? { initialLastInputTokens: lastInputTokens } : {}),
         basicInfoHost: resolveBasicInfoHost(session.createParams),
         onEvent: (event, sequence) => this.handleRuntimeEvent(sessionId, event, sequence),
-        onFileChange: (change) => this.callbacks.broadcastFileChange(sessionId, change),
+        onFileChange: (change) => this.recordFileChange(sessionId, change),
         requestWorkspaceCapabilityTrust: (request) =>
           this.requestWorkspaceCapabilityTrust(sessionId, request),
         ...(this.callbacks.log ? { log: this.callbacks.log } : {}),

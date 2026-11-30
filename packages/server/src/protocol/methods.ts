@@ -258,6 +258,11 @@ export interface SessionSubmitUserTurnParams {
   sessionId: string;
   text: string;
   clientTurnId?: string;
+  /**
+   * The user message this turn belongs to. When present, the daemon records a rewind
+   * checkpoint of the session as it is right before the turn starts.
+   */
+  rewind?: { messageId: number; messageIndex: number; timelineTurns: number };
   explicitImages?: string[];
   explicitWorkspaceFiles?: unknown[];
   activeSkills?: unknown[];
@@ -292,8 +297,14 @@ export interface SessionUserTurnSubmittedParams {
 
 export interface SessionPushDesktopTimelineParams {
   sessionId: string;
-  /** Persisted desktop timeline turns (opaque to the daemon). */
-  timeline: unknown[];
+  /** Presentation sequence the pushed timeline reflects. */
+  presentationSequence: number;
+  /** The whole timeline (opaque turns). Omit it to send only the changed turns. */
+  timeline?: unknown[];
+  /** With `turns`: the number of turns after the update. */
+  turnCount?: number;
+  /** New or changed turns by position. */
+  turns?: Array<{ position: number; turn: unknown }>;
 }
 
 export interface SessionPushDesktopTimelineResult {

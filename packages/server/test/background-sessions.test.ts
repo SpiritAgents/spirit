@@ -361,7 +361,10 @@ it("restores offline background replies after the acknowledged UI checkpoint wit
   const checkpoint = manager.exportArchive(sessionId, [], []) as ChatArchive & {
     presentation: { sequence: number; entries: unknown[] };
   };
-  await manager.pushDesktopTimeline(sessionId, [], checkpoint.presentation.sequence);
+  await manager.pushDesktopTimeline(sessionId, {
+    timeline: [],
+    presentationSequence: checkpoint.presentation.sequence,
+  });
   await writeFile(gate, "");
   await waitUntil(() => finished.length === 2);
   await manager.closeSession(sessionId);
@@ -382,9 +385,15 @@ it("restores offline background replies after the acknowledged UI checkpoint wit
   expect(events).not.toContain("The task is running.");
   expect(requests).toHaveLength(3);
   await expect(
-    resumed.pushDesktopTimeline(reopened.sessionId, [], checkpoint.presentation.sequence - 1),
+    resumed.pushDesktopTimeline(reopened.sessionId, {
+      timeline: [],
+      presentationSequence: checkpoint.presentation.sequence - 1,
+    }),
   ).rejects.toThrow("older than the saved");
-  await resumed.pushDesktopTimeline(reopened.sessionId, [], archive.presentation.sequence);
+  await resumed.pushDesktopTimeline(reopened.sessionId, {
+    timeline: [],
+    presentationSequence: archive.presentation.sequence,
+  });
   expect(
     (resumed.exportArchive(reopened.sessionId, [], []) as typeof archive).presentation.entries,
   ).toEqual([]);

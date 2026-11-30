@@ -5,6 +5,7 @@ import { PRODUCT_BUILD_ID } from "@spiritagent/product";
 import { domainErrorPayload } from "@spiritagent/api/errors";
 
 import { configureLlmClientVersion } from "@spiritagent/agent-core";
+import { isSessionId } from "@spiritagent/sessions";
 
 import { loadOrCreateToken, readCurrentToken, tokenEquals } from "./auth-token.js";
 import {
@@ -90,7 +91,7 @@ import {
   type ServerHealthResult,
   type ServerInitializeResult,
 } from "./protocol/index.js";
-import { SessionManager } from "./session-manager.js";
+import { SessionManager, type TurnRewindTarget } from "./session-manager.js";
 import { HostService, HOST_METHODS } from "./host-service.js";
 import {
   normalizeHostToolDescriptionHints,
@@ -397,6 +398,28 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     return sessionId;
   };
 
+  const readTurnRewindTarget = (value: unknown): { rewind: TurnRewindTarget } | undefined => {
+    if (typeof value !== "object" || value === null) {
+      return undefined;
+    }
+    const { messageId, messageIndex, timelineTurns } = value as Record<string, unknown>;
+    if (
+      !Number.isSafeInteger(messageId) ||
+      !Number.isSafeInteger(messageIndex) ||
+      !Number.isSafeInteger(timelineTurns) ||
+      Number(timelineTurns) < 0
+    ) {
+      throw new Error("invalid rewind target");
+    }
+    return {
+      rewind: {
+        messageId: Number(messageId),
+        messageIndex: Number(messageIndex),
+        timelineTurns: Number(timelineTurns),
+      },
+    };
+  };
+
   /** Session RPC surface; `conn` provides the client kind from initialize. */
   const handleSessionRpc = async (
     conn: WebSocketConnection,
@@ -489,9 +512,18 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
             dreamSourceSession.savedAtUnixMs = raw["savedAtUnixMs"];
           }
         }
+        const requestedSessionId = params["sessionId"];
+        if (requestedSessionId !== undefined) {
+          if (typeof requestedSessionId !== "string" || !isSessionId(requestedSessionId.trim())) {
+            throw new Error("invalid sessionId");
+          }
+        }
         const info = await sessionManager.createSession({
           workspaceRoot,
           hostKind: clientState?.clientKind ?? "cli",
+          ...(typeof requestedSessionId === "string"
+            ? { sessionId: requestedSessionId.trim() }
+            : {}),
           ...(typeof title === "string" && title.trim() ? { title: title.trim() } : {}),
           ...(typeof conversationKey === "string" && conversationKey.trim()
             ? { conversationKey: conversationKey.trim() }
@@ -598,6 +630,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
           ...(Array.isArray(params["activeSkills"])
             ? { activeSkills: params["activeSkills"] as never }
             : {}),
+          ...readTurnRewindTarget(params["rewind"]),
         });
         return outcome;
       }
@@ -711,13 +744,12 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
           params["assistantAux"],
         );
       case SESSION_PUSH_DESKTOP_TIMELINE:
-        return sessionManager.pushDesktopTimeline(
-          readSessionId(params),
-          params["timeline"],
-          typeof params["presentationSequence"] === "number"
-            ? params["presentationSequence"]
-            : undefined,
-        );
+        return sessionManager.pushDesktopTimeline(readSessionId(params), {
+          timeline: params["timeline"],
+          turnCount: params["turnCount"],
+          turns: params["turns"],
+          presentationSequence: params["presentationSequence"],
+        });
       case SESSION_GET_DESKTOP_TIMELINE:
         return sessionManager.getDesktopTimeline(readSessionId(params));
       case SESSION_EXPORT_STATE:

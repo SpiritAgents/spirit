@@ -325,8 +325,7 @@ pub(in crate::ui) fn suggestion_usage_lines(suggestion: &InputSuggestion) -> Vec
         "/session" => vec![
             t!("ui.suggestion.usage.heading").into_owned(),
             "    /session".to_string(),
-            "    /session save [path]".to_string(),
-            "    /session load <file>".to_string(),
+            "    /session load [id|title]".to_string(),
         ],
         "/rewind" => vec![
             t!("ui.suggestion.usage.heading").into_owned(),

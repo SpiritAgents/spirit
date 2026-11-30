@@ -2,12 +2,9 @@
 //! shared Spirit Server daemon. Events arrive as WebSocket push notifications.
 
 use anyhow::{Result, anyhow};
+use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{
-    collections::HashSet,
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::{collections::HashSet, path::PathBuf, time::Duration};
 
 use crate::{
     chat_archive::chat_archive_to_bridge_json,
@@ -24,14 +21,15 @@ use crate::{
     model_registry::AppConfig,
     plan::{self, PlanMetadata, bootstrap_plan_metadata},
     ports::{
-        AssistantAuxArchiveEntry, AttachChatSessionOutcome, ChatArchive, McpStatusSnapshot,
-        SubagentSessionArchiveEntry, SubagentSessionSummary, normalize_approval_level,
+        ArchivedLlmMessage, AssistantAuxArchiveEntry, ChatArchive, McpStatusSnapshot,
+        OpenSessionOutcome, SubagentSessionArchiveEntry, SubagentSessionSummary,
+        ThreadSessionListItem, normalize_approval_level,
     },
-    rewind::{self, DesktopRewindCheckpointSnapshot, RewindRestoreOutcome},
+    rewind::{self, ConversationMessageSnapshot, RewindRestoreOutcome, TurnRewindTarget},
     runtime_sync::RuntimeSyncState,
     session::SessionModel,
-    session_paths,
     skills::ActiveSkillPayload,
+    thread_timeline::{self, PersistedTimelineTurn, TimelinePushState},
     tool_ui::approval_decision_from_input,
     view::{PendingAssistantAux, PendingSubagentApprovalView, ThreadMessage},
 };
@@ -43,9 +41,35 @@ use super::resolve::{ensure_daemon, is_loopback_host};
 /// Buffer window for draining daemon notifications without blocking.
 const NOTIFICATION_DRAIN_TIMEOUT: Duration = Duration::from_millis(5);
 
-fn parse_rewind_checkpoint_snapshot(value: Value) -> Result<DesktopRewindCheckpointSnapshot> {
-    serde_json::from_value::<Option<DesktopRewindCheckpointSnapshot>>(value)?
-        .ok_or_else(|| anyhow!("The rewind checkpoint file does not exist; cannot rewind."))
+/// `session.rewind` result. The daemon has already restored the files and the
+/// live runtime when it answers; the client only rebuilds its view from this.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionRewindResult {
+    archive: RewoundArchive,
+    desktop_message_timeline: Vec<PersistedTimelineTurn>,
+    desktop_message_timeline_revision: u64,
+    #[serde(default)]
+    todos: Vec<rewind::HostTodoRecord>,
+    #[serde(default)]
+    rewindable_message_ids: Vec<usize>,
+    restored: usize,
+    skipped: usize,
+    #[serde(default)]
+    warnings: Vec<rewind::HostFileRewindWarning>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RewoundArchive {
+    #[serde(default)]
+    llm_history: Vec<ArchivedLlmMessage>,
+}
+
+/// The stored timeline a live archive export came with.
+struct StoredTimeline {
+    turns: Vec<PersistedTimelineTurn>,
+    revision: u64,
 }
 
 pub(crate) struct DaemonRuntime {
@@ -54,9 +78,13 @@ pub(crate) struct DaemonRuntime {
     session_id: Option<String>,
     pub(crate) config: AppConfig,
     pub(crate) workspace_root: PathBuf,
+    /// Workspace the attached session runs in. Differs from `workspace_root`
+    /// after opening a session that was stored for another workspace.
+    session_workspace_root: PathBuf,
     remote_control_confirmation: Option<Value>,
     pub(crate) sync: RuntimeSyncState,
-    pub(crate) rewind: rewind::StoredDesktopRewindMetadata,
+    /// Messages the daemon holds a rewind checkpoint for.
+    rewindable_message_ids: HashSet<usize>,
     pub(crate) plan_metadata: PlanMetadata,
     pub(crate) active_plan_path: Option<PathBuf>,
     daemon_failed: bool,
@@ -64,37 +92,28 @@ pub(crate) struct DaemonRuntime {
     pending_local_client_turn_ids: HashSet<String>,
     recovered_presentation_sequence: u64,
     exported_presentation_sequence: u64,
+    /// Highest presentation sequence seen for the attached session.
+    presentation_sequence: u64,
+    timeline: TimelinePushState,
+    timeline_revision: u64,
+    /// A turn this client drives is not reflected in the stored timeline yet.
+    timeline_push_due: bool,
+    /// This client started the session's latest turn, so storing its timeline
+    /// is this client's job; a turn another client submits is theirs to store.
+    drives_turns: bool,
 }
 
 impl DaemonRuntime {
     pub fn new(config: AppConfig, workspace_root: PathBuf) -> Result<Self> {
         let mut runtime = Self::connect(config, workspace_root)?;
-
-        let rewind = rewind::create_desktop_rewind_metadata();
-        let created = runtime.client.call(
-            "session.create",
-            json!({
-                "workspaceRoot": runtime.workspace_root.to_string_lossy(),
-                "todoSessionKey": rewind.session_id,
-            }),
-        )?;
-        let session_id = created
-            .get("sessionId")
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .ok_or_else(|| anyhow!("session.create did not return sessionId"))?;
-        runtime.session_id = Some(session_id.clone());
-        runtime
-            .client
-            .call("session.attach", json!({ "sessionId": session_id }))?;
-        runtime.rewind = rewind;
+        let params = json!({ "workspaceRoot": runtime.workspace_root.to_string_lossy() });
+        runtime.switch_session(params)?;
 
         logging::log_event(&format!(
             "[daemon-runtime] connected session={}",
             runtime.session_id.as_deref().unwrap_or("<none>")
         ));
         runtime.apply_llm_client_version_from_build()?;
-        runtime.sync_snapshot_remote()?;
         Ok(runtime)
     }
 
@@ -148,10 +167,11 @@ impl DaemonRuntime {
             client,
             session_id: None,
             config,
+            session_workspace_root: workspace_root.clone(),
             workspace_root,
             remote_control_confirmation: None,
             sync: RuntimeSyncState::new(),
-            rewind: rewind::create_desktop_rewind_metadata(),
+            rewindable_message_ids: HashSet::new(),
             plan_metadata: bootstrap_plan_metadata(),
             active_plan_path: None,
             daemon_failed: false,
@@ -159,99 +179,66 @@ impl DaemonRuntime {
             pending_local_client_turn_ids: HashSet::new(),
             recovered_presentation_sequence: 0,
             exported_presentation_sequence: 0,
+            presentation_sequence: 0,
+            timeline: TimelinePushState::default(),
+            timeline_revision: 0,
+            timeline_push_due: false,
+            drives_turns: false,
         })
     }
 
-    fn conversation_key_for_path(chat_path: &Path) -> String {
-        session_paths::conversation_key_for_path(chat_path)
-    }
-
-    fn is_attach_miss(err: &anyhow::Error) -> bool {
-        err.to_string()
-            .contains("no live session for conversationKey")
-    }
-
-    fn detach_current_session(&mut self) {
-        self.recovered_presentation_sequence = 0;
-        self.exported_presentation_sequence = 0;
-        self.sync.clear_task_output();
-        self.sync.pending_session_title = None;
+    /// Creates or opens a daemon session and attaches to it. The previously
+    /// attached session is released only once the new one is attached, so a
+    /// failure leaves the current session usable.
+    fn switch_session(&mut self, params: Value) -> Result<Value> {
         if self.daemon_failed {
-            return;
+            return Err(anyhow!("daemon connection is already in a failed state."));
         }
-        let Some(session_id) = self.session_id.take() else {
-            return;
-        };
-        if let Err(err) = self
-            .client
-            .call("session.detach", json!({ "sessionId": session_id }))
-        {
-            logging::log_event(&format!("[daemon-runtime] session.detach failed: {err}"));
-        }
-    }
-
-    fn try_attach_session(&mut self, conversation_key: &str) -> Result<()> {
-        let value = self.client.call(
-            "session.attach",
-            json!({ "conversationKey": conversation_key }),
-        )?;
-        let session_id = value
-            .get("session")
-            .and_then(|session| session.get("sessionId"))
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .ok_or_else(|| anyhow!("session.attach did not return sessionId"))?;
-        self.session_id = Some(session_id);
-        let snapshot = value.get("snapshot").cloned().unwrap_or(Value::Null);
-        self.sync
-            .apply_snapshot(serde_json::from_value::<BridgeRuntimeSnapshot>(snapshot)?);
-        Ok(())
-    }
-
-    fn create_and_attach_session(
-        &mut self,
-        conversation_key: &str,
-        archive: &ChatArchive,
-    ) -> Result<bool> {
-        let created = self.client.call(
-            "session.create",
-            json!({
-                "workspaceRoot": self.workspace_root.to_string_lossy(),
-                "conversationKey": conversation_key,
-                "todoSessionKey": conversation_key,
-            }),
-        )?;
+        let created = self.client.call("session.create", params)?;
         let session_id = created
             .get("sessionId")
             .and_then(Value::as_str)
             .map(str::to_string)
             .ok_or_else(|| anyhow!("session.create did not return sessionId"))?;
-        self.session_id = Some(session_id);
-        self.client.call(
-            "session.attach",
-            json!({ "conversationKey": conversation_key }),
+        if self.session_id.as_deref() == Some(session_id.as_str()) {
+            return Ok(created);
+        }
+        let attached = self
+            .client
+            .call("session.attach", json!({ "sessionId": session_id }))?;
+        let snapshot = serde_json::from_value::<BridgeRuntimeSnapshot>(
+            attached.get("snapshot").cloned().unwrap_or(Value::Null),
         )?;
-        let restored = created.get("restoredFromDisk").and_then(Value::as_bool) == Some(true);
-        if !restored {
-            self.replace_runtime_archive(archive)?;
+        if let Some(previous) = self.session_id.replace(session_id)
+            && let Err(err) = self
+                .client
+                .call("session.detach", json!({ "sessionId": previous }))
+        {
+            logging::log_event(&format!("[daemon-runtime] session.detach failed: {err}"));
         }
-        Ok(restored)
+        self.session_workspace_root = created
+            .get("workspaceRoot")
+            .and_then(Value::as_str)
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.workspace_root.clone());
+        self.rewindable_message_ids.clear();
+        self.recovered_presentation_sequence = 0;
+        self.exported_presentation_sequence = 0;
+        self.presentation_sequence = 0;
+        self.timeline = TimelinePushState::default();
+        self.timeline_revision = 0;
+        self.timeline_push_due = false;
+        self.drives_turns = false;
+        self.pending_local_client_turn_ids.clear();
+        self.sync.events.clear();
+        self.sync.clear_task_output();
+        self.sync.pending_session_title = None;
+        self.sync.subagent_message_cache.clear();
+        self.sync.apply_snapshot(snapshot);
+        Ok(created)
     }
 
-    fn apply_loaded_chat_metadata(&mut self, archive: &ChatArchive, conversation_key: &str) {
-        self.rewind = rewind::normalize_desktop_rewind_metadata(archive.rewind.as_ref());
-        self.apply_live_session_plan_metadata(&archive.llm_history);
-        if let Err(err) = self.set_todo_session_key(conversation_key) {
-            logging::log_event(&format!(
-                "[daemon-runtime] set_todo_session_key failed: {err}"
-            ));
-        }
-    }
-
-    fn apply_live_session_plan_metadata(
-        &mut self,
-        llm_history: &[crate::ports::ArchivedLlmMessage],
-    ) {
+    fn apply_live_session_plan_metadata(&mut self, llm_history: &[ArchivedLlmMessage]) {
         self.active_plan_path =
             plan::extract_active_plan_path_from_archived_llm_history(llm_history);
         self.plan_metadata = plan::plan_metadata_snapshot(
@@ -260,68 +247,49 @@ impl DaemonRuntime {
         );
     }
 
-    fn apply_attached_live_session_metadata(&mut self, conversation_key: &str) -> Result<()> {
-        if let Err(err) = self.set_todo_session_key(conversation_key) {
-            logging::log_event(&format!(
-                "[daemon-runtime] set_todo_session_key failed: {err}"
-            ));
-        }
-        let live = self.export_chat_archive(&[], &[])?;
-        self.apply_live_session_plan_metadata(&live.llm_history);
-        Ok(())
-    }
-
-    /// Bind the active daemon session to a stable chat file path.
-    pub fn migrate_conversation_key(&mut self, conversation_key: &str) -> Result<()> {
-        if self.daemon_failed {
-            return Err(anyhow!("daemon connection is already in a failed state."));
-        }
-        self.call_daemon(
-            "session.migrateConversationKey",
-            Some(json!({ "conversationKey": conversation_key })),
-        )?;
-        Ok(())
-    }
-
-    /// Join a live daemon session by chat path, or create and hydrate when none exists.
-    pub fn attach_or_open_chat_session(
+    /// Opens a stored session by id. The daemon restores it from its store, or
+    /// returns the live session when another client already has it open.
+    pub fn open_stored_session(
         &mut self,
-        chat_path: &Path,
-        archive: &ChatArchive,
-    ) -> Result<AttachChatSessionOutcome> {
-        if self.daemon_failed {
-            return Err(anyhow!("daemon connection is already in a failed state."));
-        }
-        let conversation_key = Self::conversation_key_for_path(chat_path);
-        self.detach_current_session();
-        self.sync.subagent_message_cache.clear();
-
-        match self.try_attach_session(&conversation_key) {
-            Ok(()) => {
-                self.apply_attached_live_session_metadata(&conversation_key)?;
-                Ok(AttachChatSessionOutcome::AttachedLive)
-            }
-            Err(err) if Self::is_attach_miss(&err) => {
-                if self.create_and_attach_session(&conversation_key, archive)? {
-                    self.apply_attached_live_session_metadata(&conversation_key)?;
-                    Ok(AttachChatSessionOutcome::AttachedLive)
-                } else {
-                    self.apply_loaded_chat_metadata(archive, &conversation_key);
-                    Ok(AttachChatSessionOutcome::Created)
-                }
-            }
-            Err(err) => {
-                self.handle_daemon_error(err);
-                Err(anyhow!("session.attach failed"))
-            }
-        }
+        session: &ThreadSessionListItem,
+        rewindable_message_ids: &[usize],
+    ) -> Result<OpenSessionOutcome> {
+        let already_attached = self.session_id.as_deref() == Some(session.session_id.as_str());
+        // A stored session can only be opened in the workspace it was stored with.
+        let created = self.switch_session(json!({
+            "sessionId": session.session_id,
+            "workspaceRoot": session.workspace_root,
+            "approvalLevel": self.sync.session.approval_level(),
+        }))?;
+        self.rewindable_message_ids = rewindable_message_ids.iter().copied().collect();
+        let other_clients = created
+            .get("attachmentCount")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        Ok(if !already_attached && other_clients > 0 {
+            OpenSessionOutcome::JoinedLive
+        } else {
+            OpenSessionOutcome::Restored
+        })
     }
 
-    /// Export the daemon session's live archive (llm history, subagents, loop state).
+    /// Workspace the attached session runs in.
+    pub fn session_workspace_root(&self) -> &std::path::Path {
+        &self.session_workspace_root
+    }
+
+    /// Export the daemon session's live archive (llm history, subagents, loop
+    /// state) and take its stored timeline as the baseline for later pushes.
     pub fn fetch_live_chat_archive(&mut self) -> Result<ChatArchive> {
-        let archive = self.export_chat_archive(&[], &[])?;
+        let (archive, stored) = self.export_live_archive(&[], &[])?;
         self.recovered_presentation_sequence = self.exported_presentation_sequence;
         self.sync.events.clear();
+        self.rebase_timeline(
+            &stored.turns,
+            archive.desktop_messages.as_deref().unwrap_or_default(),
+            stored.revision,
+        );
+        self.apply_live_session_plan_metadata(&archive.llm_history);
         Ok(archive)
     }
 
@@ -337,18 +305,18 @@ impl DaemonRuntime {
         self.sync.pending_session_title.take()
     }
 
-    /// Pull the daemon-stored desktop timeline and hydrate it like a disk load.
+    /// Pull the daemon-stored timeline after another client pushed one.
     pub fn fetch_live_desktop_timeline(
         &mut self,
-    ) -> Result<Option<Vec<crate::rewind::ConversationMessageSnapshot>>> {
+    ) -> Result<Option<Vec<ConversationMessageSnapshot>>> {
         let value = self.call_daemon("session.getDesktopTimeline", None)?;
         if value.is_null() {
             return Ok(None);
         }
         let result: crate::host_protocol::BridgeDesktopTimelineResult =
             serde_json::from_value(value)?;
-        let snapshots =
-            crate::thread_timeline::hydrate_desktop_messages_from_timeline(&result.timeline);
+        let snapshots = thread_timeline::hydrate_desktop_messages_from_timeline(&result.timeline);
+        self.rebase_timeline(&result.timeline, &snapshots, result.revision);
         if snapshots.is_empty() {
             return Ok(None);
         }
@@ -358,6 +326,79 @@ impl DaemonRuntime {
             snapshots.len()
         ));
         Ok(Some(snapshots))
+    }
+
+    // ------------------------------------------------------ timeline pushes
+
+    /// Takes the stored timeline as what the daemon holds. `view` is the
+    /// conversation shown for it, used when the stored turns cannot be read.
+    fn rebase_timeline(
+        &mut self,
+        stored: &[PersistedTimelineTurn],
+        view: &[ConversationMessageSnapshot],
+        revision: u64,
+    ) {
+        let mut projected = thread_timeline::reproject_stored_timeline(stored);
+        if projected.is_empty() && !stored.is_empty() {
+            projected = thread_timeline::build_persisted_timeline(view);
+        }
+        self.timeline = TimelinePushState::from_stored(stored.len(), &projected);
+        self.timeline_revision = revision;
+        self.timeline_push_due = false;
+    }
+
+    fn mark_local_turn(&mut self) {
+        self.drives_turns = true;
+        self.timeline_push_due = true;
+    }
+
+    /// True once a turn this client drives has settled and its timeline is
+    /// still to be stored.
+    pub fn timeline_push_due(&self) -> bool {
+        self.timeline_push_due && !self.sync.is_busy_cache && !self.daemon_failed
+    }
+
+    /// Stored timeline turns that precede the projected turn at `projected_index`.
+    pub fn stored_timeline_turns_before(&self, projected_index: usize) -> usize {
+        self.timeline.stored_turns_before(projected_index)
+    }
+
+    /// Stores the turns of `timeline` this client added or changed since the
+    /// timeline was last loaded or pushed.
+    pub fn push_desktop_timeline(&mut self, timeline: &[PersistedTimelineTurn]) -> Result<()> {
+        self.timeline_push_due = false;
+        let Some(push) = self.timeline.plan(timeline) else {
+            return Ok(());
+        };
+        let session_id = self
+            .session_id
+            .clone()
+            .ok_or_else(|| anyhow!("current connection has no session (host-only)"))?;
+        let turns = push
+            .turns
+            .iter()
+            .map(|(position, turn)| json!({ "position": position, "turn": turn }))
+            .collect::<Vec<_>>();
+        let result = self.client.call(
+            "session.pushDesktopTimeline",
+            json!({
+                "sessionId": session_id,
+                "presentationSequence": self.presentation_sequence,
+                "turnCount": push.turn_count,
+                "turns": turns,
+            }),
+        )?;
+        if let Some(revision) = result.get("revision").and_then(Value::as_u64) {
+            self.timeline_revision = revision;
+        }
+        logging::log_event(&format!(
+            "[daemon-runtime] pushed desktop timeline turns={} changed={} revision={}",
+            push.turn_count,
+            push.turns.len(),
+            self.timeline_revision
+        ));
+        self.timeline.commit(push);
+        Ok(())
     }
 
     // ------------------------------------------------------------ transport
@@ -464,12 +505,12 @@ impl DaemonRuntime {
             params.get("sessionId").and_then(Value::as_str) == self.session_id.as_deref();
         if for_this_session
             && matches!(method, "runtime.event" | "session.userTurnSubmitted")
-            && params
-                .get("presentationSequence")
-                .and_then(Value::as_u64)
-                .is_some_and(|sequence| sequence <= self.recovered_presentation_sequence)
+            && let Some(sequence) = params.get("presentationSequence").and_then(Value::as_u64)
         {
-            return;
+            self.presentation_sequence = self.presentation_sequence.max(sequence);
+            if sequence <= self.recovered_presentation_sequence {
+                return;
+            }
         }
 
         match method {
@@ -503,23 +544,16 @@ impl DaemonRuntime {
                 }
             }
             "session.desktopTimelineUpdated" if for_this_session => {
-                // The TUI applies the resync once idle (full snapshot pull).
-                self.sync.desktop_timeline_resync_pending = true;
+                // This client's own pushes and rewinds are already reflected in
+                // its view; only another client's update needs a resync, which
+                // the TUI applies once idle (full snapshot pull).
+                let revision = params.get("revision").and_then(Value::as_u64);
+                if revision.is_none_or(|revision| revision > self.timeline_revision) {
+                    self.sync.desktop_timeline_resync_pending = true;
+                }
             }
             "session.fileChanged" if for_this_session => {
-                let change = params.get("change").cloned().unwrap_or(Value::Null);
-                match serde_json::from_value::<rewind::HostRecordedFileChange>(change) {
-                    Ok(change) => {
-                        if let Err(err) = self.record_host_file_change(change) {
-                            logging::log_event(&format!(
-                                "[daemon-runtime] record_host_file_change failed: {err}"
-                            ));
-                        }
-                    }
-                    Err(err) => logging::log_event(&format!(
-                        "[daemon-runtime] failed to parse session.fileChanged: {err}"
-                    )),
-                }
+                self.track_plan_file_change(params.get("change").unwrap_or(&Value::Null));
             }
             "workspace.trustRequested" if for_this_session => {
                 self.handle_trust_request(&params);
@@ -546,6 +580,7 @@ impl DaemonRuntime {
                         return;
                     }
                 }
+                self.drives_turns = false;
                 self.sync.push_remote_user_turn(text);
             }
             "session.subagentEvents" if for_this_session => {
@@ -572,6 +607,11 @@ impl DaemonRuntime {
                 }
             }
             _ => {}
+        }
+        // Turns the daemon starts on its own after a turn of this client (loop
+        // iterations, background task notifications) are this client's to store.
+        if for_this_session && self.drives_turns && self.sync.is_busy_cache {
+            self.timeline_push_due = true;
         }
     }
 
@@ -670,6 +710,7 @@ impl DaemonRuntime {
         }
         self.call_daemon("session.continueAssistantCompletion", None)?;
         self.sync.is_busy_cache = true;
+        self.mark_local_turn();
         Ok(())
     }
 
@@ -684,20 +725,24 @@ impl DaemonRuntime {
         Ok(())
     }
 
-    pub fn reset_session(&mut self) -> Result<()> {
-        if self.daemon_failed {
-            return Err(anyhow!(
-                "daemon is no longer available; cannot start a new session"
-            ));
+    /// Starts a fresh daemon session. The previous one stays in the session
+    /// store, so it can be reopened later.
+    pub fn start_new_session(&mut self) -> Result<()> {
+        let loop_enabled = self.sync.session.loop_enabled();
+        let agent_mode = self.plan_metadata.agent_mode().to_string();
+        let mut params = json!({
+            "workspaceRoot": self.workspace_root.to_string_lossy(),
+            "approvalLevel": self.sync.session.approval_level(),
+        });
+        if agent_mode != "agent" {
+            params["agentMode"] = json!(agent_mode);
         }
-        self.call_daemon("session.reset", None)?;
-        self.sync.pending_session_title = None;
-        self.rewind = rewind::create_desktop_rewind_metadata();
-        let session_key = self.rewind.session_id.clone();
-        self.set_todo_session_key(&session_key)?;
+        self.switch_session(params)?;
         self.active_plan_path = None;
-        self.plan_metadata = plan::plan_metadata_snapshot(self.plan_metadata.agent_mode(), None);
-        self.sync_snapshot_remote()?;
+        self.plan_metadata = plan::plan_metadata_snapshot(&agent_mode, None);
+        if loop_enabled {
+            self.set_loop_enabled(true)?;
+        }
         Ok(())
     }
 
@@ -1151,16 +1196,26 @@ impl DaemonRuntime {
 
     // ------------------------------------------------------------ sessions
 
+    /// Submits a user turn. With `rewind`, the daemon records a rewind
+    /// checkpoint for that user message right before the turn starts.
     pub fn submit_user_turn(
         &mut self,
         text: String,
         explicit_images: Option<Vec<String>>,
+        rewind: Option<TurnRewindTarget>,
     ) -> Result<()> {
         let mut params = json!({ "text": text });
         if let Some(images) = explicit_images {
             params["explicitImages"] = serde_json::to_value(images)?;
         }
-        self.submit_session_turn("session.submitUserTurn", params)
+        if let Some(rewind) = rewind {
+            params["rewind"] = serde_json::to_value(rewind)?;
+        }
+        self.submit_session_turn("session.submitUserTurn", params)?;
+        if let Some(rewind) = rewind {
+            self.rewindable_message_ids.insert(rewind.message_id);
+        }
+        Ok(())
     }
 
     pub fn start_implementing(&mut self) -> Result<()> {
@@ -1196,6 +1251,7 @@ impl DaemonRuntime {
         // maintain the busy flag from here. Set the edge locally so callers
         // that immediately check is_busy (headless loop) don't exit early.
         self.sync.is_busy_cache = true;
+        self.mark_local_turn();
         Ok(())
     }
 
@@ -1206,69 +1262,16 @@ impl DaemonRuntime {
         match self.call_daemon("session.compactHistory", None) {
             Ok(_) => {
                 self.sync.is_busy_cache = true;
+                self.mark_local_turn();
             }
             Err(err) => self.handle_daemon_error(err),
         }
     }
 
-    pub fn replace_session_from_archive(&mut self, archive: &ChatArchive) {
-        if let Err(err) = self.replace_runtime_archive(archive) {
-            self.handle_daemon_error(err);
-            return;
-        }
-        self.rewind = rewind::normalize_desktop_rewind_metadata(archive.rewind.as_ref());
-        self.active_plan_path =
-            plan::extract_active_plan_path_from_archived_llm_history(&archive.llm_history);
-        self.plan_metadata = plan::plan_metadata_snapshot(
-            self.plan_metadata.agent_mode(),
-            self.active_plan_path.as_deref(),
-        );
-    }
-
-    pub fn activate_forked_session(
-        &mut self,
-        archive: &ChatArchive,
-        todos: Vec<rewind::HostTodoRecord>,
-    ) -> Result<()> {
-        self.sync.pending_session_title = None;
-        self.replace_runtime_archive(archive)?;
-        self.rewind = rewind::normalize_desktop_rewind_metadata(archive.rewind.as_ref());
-        self.active_plan_path =
-            plan::extract_active_plan_path_from_archived_llm_history(&archive.llm_history);
-        self.plan_metadata = plan::plan_metadata_snapshot(
-            self.plan_metadata.agent_mode(),
-            self.active_plan_path.as_deref(),
-        );
-        let session_key = self.rewind.session_id.clone();
-        self.set_todo_session_key(&session_key)?;
-        self.replace_session_todos(todos)?;
-        Ok(())
-    }
-
-    pub(crate) fn replace_runtime_archive(&mut self, archive: &ChatArchive) -> Result<()> {
-        if self.daemon_failed {
-            return Ok(());
-        }
-        self.sync.subagent_message_cache.clear();
-        self.call_daemon(
-            "session.replaceFromArchive",
-            Some(json!({ "archive": chat_archive_to_bridge_json(archive) })),
-        )?;
-        self.sync_snapshot_remote()
-    }
-
     // -------------------------------------------------------------- rewind
 
     pub fn can_rewind_message(&self, message_id: usize) -> bool {
-        self.rewind.can_rewind_message(message_id)
-    }
-
-    pub fn set_todo_session_key(&mut self, session_key: &str) -> Result<()> {
-        self.call_daemon(
-            "session.setTodoSessionKey",
-            Some(json!({ "sessionKey": session_key })),
-        )?;
-        Ok(())
+        self.rewindable_message_ids.contains(&message_id)
     }
 
     pub fn list_session_todos(&mut self) -> Result<Vec<rewind::HostTodoRecord>> {
@@ -1299,120 +1302,61 @@ impl DaemonRuntime {
         Ok(())
     }
 
-    pub fn record_rewind_checkpoint(
-        &mut self,
-        message_id: usize,
-        message_index: usize,
-        snapshot: DesktopRewindCheckpointSnapshot,
-    ) -> Result<()> {
-        let checkpoint = rewind::create_rewind_checkpoint_metadata(
-            message_id,
-            message_index,
-            self.rewind.next_sequence(),
-        );
-        self.client.call(
-            "session.saveRewindCheckpoint",
-            json!({
-                "sessionId": self.rewind.session_id,
-                "checkpointId": checkpoint.id,
-                "snapshot": snapshot,
-            }),
-        )?;
-        self.rewind.upsert_checkpoint(checkpoint);
-        Ok(())
-    }
-
+    /// Rewinds the session to the state before a user message. The daemon
+    /// restores the changed files, the live runtime, the stored timeline and
+    /// the todos itself.
     pub fn rewind_message(&mut self, message_id: usize) -> Result<RewindRestoreOutcome> {
-        let checkpoint = self
-            .rewind
-            .checkpoint_for_message_id(message_id)
-            .cloned()
-            .ok_or_else(|| anyhow!("This message has no rewind checkpoint available."))?;
-        let snapshot = parse_rewind_checkpoint_snapshot(self.client.call(
-            "session.loadRewindCheckpoint",
-            json!({
-                "sessionId": self.rewind.session_id,
-                "checkpointId": checkpoint.id,
-            }),
-        )?)?;
-
-        let changes_to_restore = self
-            .rewind
-            .file_changes
-            .iter()
-            .filter(|change| change.sequence > checkpoint.sequence)
-            .cloned()
-            .collect::<Vec<_>>();
-        let mut loaded_changes = Vec::new();
-        let mut warnings = Vec::new();
-        for metadata in changes_to_restore {
-            let stored: Option<rewind::HostRecordedFileChange> =
-                serde_json::from_value(self.client.call(
-                    "session.loadRewindFileChange",
-                    json!({
-                        "sessionId": self.rewind.session_id,
-                        "changeId": metadata.id,
-                    }),
-                )?)?;
-            if let Some(stored) = stored {
-                loaded_changes.push(stored);
-            } else {
-                warnings.push(rewind::HostFileRewindWarning {
-                    change_id: Some(metadata.id.clone()),
-                    path: metadata.resolved_path.clone(),
-                    action: metadata.kind.clone(),
-                    message: "File change snapshot is missing; this rewind item was skipped."
-                        .to_string(),
-                });
-            }
-        }
-
-        let restore_result: rewind::HostFileRewindResult = serde_json::from_value(
-            self.client
-                .call("session.rewind", json!({ "changes": loaded_changes }))?,
-        )?;
-        let mut outcome = rewind::resolve_before_checkpoint_state(&snapshot);
-        outcome.restored = restore_result.restored;
-        outcome.skipped = restore_result.skipped + warnings.len();
-        outcome.warnings.extend(warnings);
-        outcome.warnings.extend(restore_result.warnings);
-
-        self.rewind.prune_after_checkpoint(checkpoint.sequence);
-        self.replace_runtime_archive(&outcome.before_archive)?;
-        let todos_to_restore = snapshot
-            .before_todos
+        let session_id = self
+            .session_id
             .clone()
-            .or(snapshot.todos.clone())
-            .unwrap_or_default();
-        self.replace_session_todos(todos_to_restore)?;
-        Ok(outcome)
+            .ok_or_else(|| anyhow!("current connection has no session (host-only)"))?;
+        let result: SessionRewindResult = serde_json::from_value(self.client.call(
+            "session.rewind",
+            json!({ "sessionId": session_id, "messageId": message_id }),
+        )?)?;
+        self.rewindable_message_ids = result.rewindable_message_ids.iter().copied().collect();
+        self.sync.subagent_message_cache.clear();
+        let messages = thread_timeline::conversation_from_stored_session(
+            Some(&result.desktop_message_timeline),
+            &[],
+            &result.archive.llm_history,
+            &[],
+        )
+        .map_err(anyhow::Error::msg)?;
+        self.rebase_timeline(
+            &result.desktop_message_timeline,
+            &messages,
+            result.desktop_message_timeline_revision,
+        );
+        self.apply_live_session_plan_metadata(&result.archive.llm_history);
+        self.sync_snapshot_remote()?;
+        Ok(RewindRestoreOutcome {
+            messages,
+            todos: result.todos,
+            restored: result.restored,
+            skipped: result.skipped,
+            warnings: result.warnings,
+        })
     }
 
-    pub(crate) fn record_host_file_change(
-        &mut self,
-        change: rewind::HostRecordedFileChange,
-    ) -> Result<()> {
-        if change.tool_name == "create_plan" && change.after.exists {
-            self.active_plan_path = Some(PathBuf::from(change.resolved_path.clone()));
-            self.plan_metadata = plan::plan_metadata_snapshot(
-                self.plan_metadata.agent_mode(),
-                self.active_plan_path.as_deref(),
-            );
+    /// `create_plan` writes the plan file the session implements next.
+    fn track_plan_file_change(&mut self, change: &Value) {
+        let plan_exists = change
+            .get("after")
+            .and_then(|after| after.get("exists"))
+            .and_then(Value::as_bool)
+            == Some(true);
+        if change.get("toolName").and_then(Value::as_str) != Some("create_plan") || !plan_exists {
+            return;
         }
-
-        let stored = rewind::to_desktop_file_change(change, self.rewind.next_sequence());
-        self.client.call(
-            "session.saveRewindFileChange",
-            json!({
-                "sessionId": self.rewind.session_id,
-                "change": stored,
-            }),
-        )?;
-        self.rewind
-            .file_changes
-            .push(rewind::file_change_metadata(&stored));
-        self.rewind.file_changes.sort_by_key(|entry| entry.sequence);
-        Ok(())
+        let Some(path) = change.get("resolvedPath").and_then(Value::as_str) else {
+            return;
+        };
+        self.active_plan_path = Some(PathBuf::from(path));
+        self.plan_metadata = plan::plan_metadata_snapshot(
+            self.plan_metadata.agent_mode(),
+            self.active_plan_path.as_deref(),
+        );
     }
 
     // ---------------------------------------------------------------- state
@@ -1531,6 +1475,7 @@ impl DaemonRuntime {
         }
         let result: BridgeManualToolCommandStartResult = serde_json::from_value(value)?;
         self.sync.handle_manual_tool_command_result(result);
+        self.mark_local_turn();
         Ok(())
     }
 
@@ -1548,6 +1493,7 @@ impl DaemonRuntime {
         };
         let result: BridgeManualToolCommandStartResult = serde_json::from_value(result_value)?;
         self.sync.handle_manual_tool_command_result(result);
+        self.mark_local_turn();
         Ok(())
     }
 
@@ -1690,6 +1636,7 @@ impl DaemonRuntime {
         }
         let value = self.call_daemon("session.applyMcpPrompt", Some(params))?;
         self.sync.is_busy_cache = true;
+        self.mark_local_turn();
         let notice = value
             .get("notice")
             .and_then(Value::as_str)
@@ -1807,16 +1754,13 @@ impl DaemonRuntime {
         Ok(serde_json::from_value(value)?)
     }
 
+    /// Truncates an archive at an assistant message (stateless on the daemon).
     pub fn fork_archive(
         &mut self,
         archive: &ChatArchive,
-        desktop_messages: &[crate::rewind::ConversationMessageSnapshot],
+        desktop_messages: &[ConversationMessageSnapshot],
         anchor_index: usize,
-    ) -> Result<(
-        ChatArchive,
-        Vec<crate::rewind::ConversationMessageSnapshot>,
-        Value,
-    )> {
+    ) -> Result<ChatArchive> {
         let response = self.client.call(
             "session.fork",
             json!({
@@ -1826,55 +1770,36 @@ impl DaemonRuntime {
             }),
         )?;
         let archive: BridgeChatArchive = serde_json::from_value(response["archive"].clone())?;
-        let desktop_messages: Vec<crate::rewind::ConversationMessageSnapshot> =
+        let desktop_messages: Vec<ConversationMessageSnapshot> =
             serde_json::from_value(response["desktopMessages"].clone())?;
-        Ok((
-            ChatArchive {
-                messages: archive
-                    .messages
-                    .into_iter()
-                    .map(|message| (message.role, message.content))
-                    .collect(),
-                assistant_aux: archive
-                    .assistant_aux
-                    .into_iter()
-                    .map(|entry| AssistantAuxArchiveEntry {
-                        message_index: entry.message_index,
-                        thinking: entry.thinking,
-                        compaction: entry.compaction,
-                        finish_task_notice: entry.finish_task_notice,
-                    })
-                    .collect(),
-                llm_history: archive.llm_history,
-                loop_enabled: archive.loop_enabled,
-                approval_level: archive.approval_level,
-                subagent_sessions: archive
-                    .subagent_sessions
-                    .into_iter()
-                    .map(|entry| SubagentSessionArchiveEntry {
-                        summary: SubagentSessionSummary {
-                            session_id: entry.summary.session_id,
-                            parent_tool_call_id: entry.summary.parent_tool_call_id,
-                            title: entry.summary.title,
-                            status: entry.summary.status,
-                            started_at_unix_ms: entry.summary.started_at_unix_ms,
-                            updated_at_unix_ms: entry.summary.updated_at_unix_ms,
-                            completed_at_unix_ms: entry.summary.completed_at_unix_ms,
-                            latest_message: entry.summary.latest_message,
-                            final_output: entry.summary.final_output,
-                            error: entry.summary.error,
-                        },
-                        llm_history: entry.llm_history,
-                    })
-                    .collect(),
-                desktop_messages: Some(desktop_messages.clone()),
-                rewind: Some(response["rewind"].clone()),
-                session_display_name: None,
-                session_title_source: None,
-            },
-            desktop_messages,
-            response["rewind"].clone(),
-        ))
+        let mut forked = chat_archive_from_bridge(archive);
+        forked.desktop_messages = Some(desktop_messages);
+        Ok(forked)
+    }
+
+    /// Stores a forked archive as a new session in the workspace of the
+    /// attached session and returns its list item.
+    pub fn import_forked_session(
+        &mut self,
+        title: &str,
+        archive: &ChatArchive,
+    ) -> Result<ThreadSessionListItem> {
+        let mut archive = chat_archive_to_bridge_json(archive);
+        let timeline = archive
+            .as_object_mut()
+            .and_then(|fields| fields.remove("desktopMessageTimeline"))
+            .unwrap_or_else(|| json!([]));
+        let value = self.client.call(
+            "session.importStored",
+            json!({
+                "workspaceRoot": self.session_workspace_root.to_string_lossy(),
+                "title": title,
+                "archive": archive,
+                "desktopMessageTimeline": timeline,
+                "sourceSessionId": self.session_id,
+            }),
+        )?;
+        Ok(serde_json::from_value(value)?)
     }
 
     pub fn read_mcp_config(&mut self) -> Result<crate::mcp::LoadedMcpConfig> {
@@ -1931,6 +1856,14 @@ impl DaemonRuntime {
         messages: &[(String, String)],
         assistant_aux: &[AssistantAuxArchiveEntry],
     ) -> Result<ChatArchive> {
+        Ok(self.export_live_archive(messages, assistant_aux)?.0)
+    }
+
+    fn export_live_archive(
+        &mut self,
+        messages: &[(String, String)],
+        assistant_aux: &[AssistantAuxArchiveEntry],
+    ) -> Result<(ChatArchive, StoredTimeline)> {
         let message_values = messages
             .iter()
             .map(|(role, content)| json!({ "role": role, "content": content }))
@@ -1939,94 +1872,46 @@ impl DaemonRuntime {
             "session.exportArchive",
             Some(json!({ "messages": message_values, "assistantAux": assistant_aux })),
         )?;
-        let bridge_archive: BridgeChatArchive = serde_json::from_value(value)?;
+        let mut bridge_archive: BridgeChatArchive = serde_json::from_value(value)?;
         self.exported_presentation_sequence = bridge_archive
             .presentation
             .as_ref()
             .and_then(|journal| journal.get("sequence"))
             .and_then(Value::as_u64)
             .unwrap_or(0);
-        // Live timeline pushed by the authoritative desktop host; hydrate it
-        // into desktop messages exactly like a disk load would.
-        let mut desktop_messages = bridge_archive
-            .desktop_message_timeline
-            .as_deref()
-            .map(crate::thread_timeline::hydrate_desktop_messages_from_timeline);
-        if let Some(snapshots) = desktop_messages.as_ref() {
-            let (messages, assistant_aux_by_message) =
-                crate::rewind::restore_conversation(snapshots);
-            let mut projection = crate::thread_timeline::LiveThreadProjection {
-                messages,
-                assistant_aux_by_message,
-            };
-            if let Some(entries) = bridge_archive
-                .presentation
-                .as_ref()
-                .and_then(|journal| journal.get("entries"))
-                .and_then(Value::as_array)
-            {
-                crate::thread_timeline::append_presentation_events(&mut projection, entries)
-                    .map_err(anyhow::Error::msg)?;
-            }
-            desktop_messages = Some(crate::rewind::conversation_snapshots(
-                &projection.messages,
-                &projection.assistant_aux_by_message,
-                None,
-            ));
-        } else if !bridge_archive.background_task_notifications.is_empty() {
-            let projection = crate::thread_timeline::project_live_thread_with_task_notices(
-                &bridge_archive.llm_history,
-                &bridge_archive.background_task_notifications,
-            );
-            desktop_messages = Some(crate::rewind::conversation_snapshots(
-                &projection.messages,
-                &projection.assistant_aux_by_message,
-                None,
-            ));
-        }
-        Ok(ChatArchive {
-            messages: bridge_archive
-                .messages
-                .into_iter()
-                .map(|message| (message.role, message.content))
-                .collect(),
-            assistant_aux: bridge_archive
-                .assistant_aux
-                .into_iter()
-                .map(|entry| AssistantAuxArchiveEntry {
-                    message_index: entry.message_index,
-                    thinking: entry.thinking,
-                    compaction: entry.compaction,
-                    finish_task_notice: entry.finish_task_notice,
-                })
-                .collect(),
-            llm_history: bridge_archive.llm_history,
-            loop_enabled: bridge_archive.loop_enabled,
-            approval_level: normalize_approval_level(&bridge_archive.approval_level),
-            subagent_sessions: bridge_archive
-                .subagent_sessions
-                .into_iter()
-                .map(|entry| SubagentSessionArchiveEntry {
-                    summary: SubagentSessionSummary {
-                        session_id: entry.summary.session_id,
-                        parent_tool_call_id: entry.summary.parent_tool_call_id,
-                        title: entry.summary.title,
-                        status: entry.summary.status,
-                        started_at_unix_ms: entry.summary.started_at_unix_ms,
-                        updated_at_unix_ms: entry.summary.updated_at_unix_ms,
-                        completed_at_unix_ms: entry.summary.completed_at_unix_ms,
-                        latest_message: entry.summary.latest_message,
-                        final_output: entry.summary.final_output,
-                        error: entry.summary.error,
-                    },
-                    llm_history: entry.llm_history,
-                })
-                .collect(),
-            desktop_messages,
-            rewind: Some(self.rewind.as_json()),
-            session_display_name: None,
-            session_title_source: None,
-        })
+        self.presentation_sequence = self
+            .presentation_sequence
+            .max(self.exported_presentation_sequence)
+            .max(bridge_archive.desktop_presentation_sequence.unwrap_or(0));
+        // The stored timeline plus the presentation events it does not reflect
+        // yet; a session without a usable timeline is projected from its history.
+        let presentation_entries = bridge_archive
+            .presentation
+            .as_ref()
+            .and_then(|journal| journal.get("entries"))
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let desktop_messages = thread_timeline::conversation_from_stored_session(
+            bridge_archive.desktop_message_timeline.as_deref(),
+            presentation_entries,
+            &bridge_archive.llm_history,
+            &bridge_archive.background_task_notifications,
+        )
+        .map_err(anyhow::Error::msg)?;
+        let stored = StoredTimeline {
+            turns: bridge_archive
+                .desktop_message_timeline
+                .take()
+                .unwrap_or_default(),
+            revision: bridge_archive
+                .desktop_message_timeline_revision
+                .unwrap_or(0),
+        };
+        let mut archive = chat_archive_from_bridge(bridge_archive);
+        archive.approval_level = normalize_approval_level(&archive.approval_level);
+        archive.desktop_messages = (!desktop_messages.is_empty()).then_some(desktop_messages);
+        Ok((archive, stored))
     }
 
     // ------------------------------------------------------------ subagents
@@ -2165,17 +2050,84 @@ impl DaemonRuntime {
     }
 }
 
+fn chat_archive_from_bridge(archive: BridgeChatArchive) -> ChatArchive {
+    ChatArchive {
+        messages: archive
+            .messages
+            .into_iter()
+            .map(|message| (message.role, message.content))
+            .collect(),
+        assistant_aux: archive
+            .assistant_aux
+            .into_iter()
+            .map(|entry| AssistantAuxArchiveEntry {
+                message_index: entry.message_index,
+                thinking: entry.thinking,
+                compaction: entry.compaction,
+                finish_task_notice: entry.finish_task_notice,
+            })
+            .collect(),
+        llm_history: archive.llm_history,
+        loop_enabled: archive.loop_enabled,
+        approval_level: archive.approval_level,
+        subagent_sessions: archive
+            .subagent_sessions
+            .into_iter()
+            .map(|entry| SubagentSessionArchiveEntry {
+                summary: SubagentSessionSummary {
+                    session_id: entry.summary.session_id,
+                    parent_tool_call_id: entry.summary.parent_tool_call_id,
+                    title: entry.summary.title,
+                    status: entry.summary.status,
+                    started_at_unix_ms: entry.summary.started_at_unix_ms,
+                    updated_at_unix_ms: entry.summary.updated_at_unix_ms,
+                    completed_at_unix_ms: entry.summary.completed_at_unix_ms,
+                    latest_message: entry.summary.latest_message,
+                    final_output: entry.summary.final_output,
+                    error: entry.summary.error,
+                },
+                llm_history: entry.llm_history,
+            })
+            .collect(),
+        desktop_messages: None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::parse_rewind_checkpoint_snapshot;
+    use super::SessionRewindResult;
+    use serde_json::json;
 
     #[test]
-    fn missing_rewind_checkpoint_uses_missing_file_error() {
-        let error = parse_rewind_checkpoint_snapshot(serde_json::Value::Null)
-            .expect_err("missing checkpoint should fail");
-        assert_eq!(
-            error.to_string(),
-            "The rewind checkpoint file does not exist; cannot rewind."
-        );
+    fn session_rewind_result_parses_the_daemon_shape() {
+        let result: SessionRewindResult = serde_json::from_value(json!({
+            "archive": {
+                "messages": [],
+                "assistantAux": [],
+                "llmHistory": [{ "role": "user", "content": [{ "type": "text", "text": "First" }] }]
+            },
+            "desktopMessageTimeline": [],
+            "desktopMessageTimelineRevision": 4,
+            "todos": [{
+                "id": "todo-1", "title": "Keep", "status": "pending",
+                "createdAtUnixMs": 1, "updatedAtUnixMs": 2
+            }],
+            "rewindableMessageIds": [1],
+            "restored": 1,
+            "skipped": 1,
+            "warnings": [{
+                "path": "/workspace/note.txt",
+                "action": "edit_file",
+                "message": "The file changed after the tool wrote it."
+            }]
+        }))
+        .expect("rewind result parses");
+
+        assert_eq!(result.archive.llm_history.len(), 1);
+        assert_eq!(result.desktop_message_timeline_revision, 4);
+        assert_eq!(result.rewindable_message_ids, vec![1]);
+        assert_eq!(result.todos[0].title, "Keep");
+        assert_eq!((result.restored, result.skipped), (1, 1));
+        assert_eq!(result.warnings[0].change_id, None);
     }
 }

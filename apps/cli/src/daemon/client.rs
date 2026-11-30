@@ -31,6 +31,45 @@ pub(super) fn validate_product_build(health: &Value) -> Result<()> {
     Ok(())
 }
 
+/// A JSON-RPC error answered by the daemon. `domain_code` is the stable code of
+/// `error.data.domainError` when the failure is a domain error.
+#[derive(Debug)]
+pub(crate) struct DaemonRpcError {
+    pub(crate) message: String,
+    pub(crate) domain_code: Option<String>,
+}
+
+impl std::fmt::Display for DaemonRpcError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for DaemonRpcError {}
+
+impl DaemonRpcError {
+    fn from_response(error: &Value) -> Self {
+        Self {
+            message: error
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown daemon error")
+                .to_string(),
+            domain_code: error
+                .get("data")
+                .and_then(|data| data.get("domainError"))
+                .and_then(|domain_error| domain_error.get("code"))
+                .and_then(Value::as_str)
+                .map(str::to_string),
+        }
+    }
+}
+
+/// The stable domain error code of a daemon RPC failure, if it has one.
+pub(crate) fn domain_error_code(err: &anyhow::Error) -> Option<&str> {
+    err.downcast_ref::<DaemonRpcError>()?.domain_code.as_deref()
+}
+
 pub(crate) struct DaemonClient {
     writer: Arc<Mutex<WsStream>>,
     rx: Receiver<Result<Value>>,
@@ -106,11 +145,7 @@ impl DaemonClient {
                 .map_err(|_| anyhow!("daemon reader thread ended"))??;
             if message.get("id").and_then(Value::as_u64) == Some(id) {
                 if let Some(error) = message.get("error") {
-                    let text = error
-                        .get("message")
-                        .and_then(Value::as_str)
-                        .unwrap_or("unknown daemon error");
-                    return Err(anyhow!("{text}"));
+                    return Err(DaemonRpcError::from_response(error).into());
                 }
                 return Ok(message.get("result").cloned().unwrap_or(Value::Null));
             }
@@ -167,5 +202,22 @@ mod tests {
             let error = validate_product_build(&health).unwrap_err().to_string();
             assert!(error.contains("Use matching client and daemon builds"));
         }
+    }
+
+    #[test]
+    fn rpc_errors_keep_the_domain_error_code() {
+        let domain: anyhow::Error = DaemonRpcError::from_response(&json!({
+            "code": -32000,
+            "message": "Stored session not found: missing",
+            "data": { "domainError": { "code": "session_not_found", "message": "Stored session not found: missing" } },
+        }))
+        .into();
+        assert_eq!(domain_error_code(&domain), Some("session_not_found"));
+        assert_eq!(domain.to_string(), "Stored session not found: missing");
+
+        let system: anyhow::Error =
+            DaemonRpcError::from_response(&json!({ "code": -32000, "message": "boom" })).into();
+        assert_eq!(domain_error_code(&system), None);
+        assert_eq!(domain_error_code(&anyhow!("not an RPC error")), None);
     }
 }

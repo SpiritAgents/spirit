@@ -14,6 +14,7 @@ import {
   JSON_RPC_METHOD_NOT_FOUND,
   PROTOCOL_VERSION,
   SERVER_CONNECTED,
+  SESSION_CREATE,
   SESSION_MOVE_TO_BACKGROUND,
 } from "../src/protocol/index.js";
 
@@ -87,8 +88,10 @@ class TestWsClient {
 async function startTestDaemon(options?: {
   idleExitGraceMs?: number | null;
   onIdleExit?: () => void;
+  /** Sessions put a task owner socket under the data dir, which bounds its path length. */
+  dataDirPrefix?: string;
 }): Promise<{ daemon: RunningDaemon; dataDir: string }> {
-  const dataDir = await mkdtemp(join(tmpdir(), "spirit-server-test-"));
+  const dataDir = await mkdtemp(join(tmpdir(), options?.dataDirPrefix ?? "spirit-server-test-"));
   const daemon = await startDaemon({
     dataDir,
     version: "0.0.0-test",
@@ -124,6 +127,46 @@ describe("daemon lifecycle (smoke #1)", () => {
       const reply = await client.nextMessage();
       assert.equal(reply.error?.code, JSON_RPC_INTERNAL_ERROR);
       assert.match(reply.error?.message ?? "", /session not found/iu);
+      client.close();
+    } finally {
+      await daemon.close();
+    }
+  });
+
+  it("opens a session by an explicit ID over RPC and rejects a malformed one", async () => {
+    const { daemon, dataDir } = await startTestDaemon({ dataDirPrefix: "sd-" });
+    try {
+      const token = await readCurrentToken(dataDir);
+      const client = new TestWsClient(`ws://127.0.0.1:${daemon.port}/?token=${token}`);
+      await client.open();
+      await client.nextMessage();
+      const sessionId = "11111111-2222-4333-8444-555555555555";
+
+      client.send({
+        jsonrpc: "2.0",
+        id: 1,
+        method: SESSION_CREATE,
+        params: { workspaceRoot: dataDir, sessionId },
+      });
+      const created = await client.nextMessage();
+      assert.equal(created.result?.sessionId, sessionId);
+      client.send({
+        jsonrpc: "2.0",
+        id: 2,
+        method: SESSION_CREATE,
+        params: { workspaceRoot: dataDir, sessionId },
+      });
+      const reopened = await client.nextMessage();
+      assert.equal(reopened.result?.sessionId, sessionId);
+
+      client.send({
+        jsonrpc: "2.0",
+        id: 3,
+        method: SESSION_CREATE,
+        params: { workspaceRoot: dataDir, sessionId: "../escape" },
+      });
+      const rejected = await client.nextMessage();
+      assert.match(rejected.error?.message ?? "", /invalid sessionId/u);
       client.close();
     } finally {
       await daemon.close();

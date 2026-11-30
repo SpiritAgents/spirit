@@ -272,7 +272,7 @@ impl TuiShell {
             return;
         };
         self.thread_picker_active = false;
-        self.load_thread_by_path(&selected.path);
+        self.load_stored_session(&selected.session_id);
     }
 
     pub fn cancel_image_picker(&mut self) {

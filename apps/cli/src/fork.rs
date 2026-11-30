@@ -15,6 +15,25 @@ pub fn derive_forked_session_display_name(source_display_name: &str) -> String {
     format!("(1) {}", source_display_name)
 }
 
+/// Display name of a session the daemon has not titled yet: its first user message, shortened.
+pub fn fallback_session_display_name(messages: &[ConversationMessageSnapshot]) -> String {
+    let seed = messages
+        .iter()
+        .find(|message| {
+            message.role == ConversationMessageRole::User && !message.content.trim().is_empty()
+        })
+        .map(|message| message.content.trim());
+    let Some(seed) = seed else {
+        return "Thread".to_string();
+    };
+    let truncated = seed.chars().take(28).collect::<String>();
+    if seed.chars().count() > 28 {
+        format!("{}…", truncated)
+    } else {
+        seed.to_string()
+    }
+}
+
 pub fn resolve_fork_anchor_index(
     messages: &[ConversationMessageSnapshot],
     message_id: usize,
@@ -54,8 +73,8 @@ fn sanitize_truncated_messages_for_fork(
 #[cfg(test)]
 mod tests {
     use super::{
-        derive_forked_session_display_name, resolve_fork_anchor_index,
-        truncate_messages_through_index,
+        derive_forked_session_display_name, fallback_session_display_name,
+        resolve_fork_anchor_index, truncate_messages_through_index,
     };
     use crate::rewind::{ConversationMessageRole, ConversationMessageSnapshot};
 
@@ -89,6 +108,24 @@ mod tests {
             derive_forked_session_display_name("(9) My Thread"),
             "(10) My Thread"
         );
+    }
+
+    #[test]
+    fn fallback_session_display_name_shortens_the_first_user_message() {
+        let messages = vec![
+            snapshot(1, ConversationMessageRole::Assistant, "notice", false),
+            snapshot(
+                2,
+                ConversationMessageRole::User,
+                "  Explain how the session store keeps timelines  ",
+                false,
+            ),
+        ];
+        assert_eq!(
+            fallback_session_display_name(&messages),
+            "Explain how the session stor…"
+        );
+        assert_eq!(fallback_session_display_name(&messages[..1]), "Thread");
     }
 
     #[test]

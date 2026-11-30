@@ -161,7 +161,10 @@ export class HostService {
   async handle(method: string, rawParams: unknown): Promise<unknown> {
     const params = (rawParams ?? {}) as Record<string, unknown>;
     if (method.startsWith("session.")) {
-      return executeStoredSessionCommand(method, params, this.spiritDataDir);
+      return executeStoredSessionCommand(method, params, {
+        spiritDataDir: this.spiritDataDir,
+        sessions: this.sessions,
+      });
     }
     if (
       method === "host.getConfig" ||
@@ -800,12 +803,11 @@ export const HOST_METHODS = new Set([
   "host.disconnectProvider",
   "session.listStored",
   "session.loadStored",
-  "session.saveStored",
+  "session.exportStored",
+  "session.updateStored",
+  "session.deleteStored",
+  "session.importStored",
   "session.rewind",
-  "session.saveRewindCheckpoint",
-  "session.loadRewindCheckpoint",
-  "session.saveRewindFileChange",
-  "session.loadRewindFileChange",
   "session.fork",
   "host.writeRuleState",
   "host.writeSkillState",

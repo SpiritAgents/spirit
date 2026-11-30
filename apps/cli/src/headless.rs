@@ -39,7 +39,7 @@ pub fn run_headless_prompt(
     }
 
     runtime.run_session_start("startup")?;
-    runtime.submit_user_turn(trimmed.to_string(), None)?;
+    runtime.submit_user_turn(trimmed.to_string(), None, None)?;
 
     let deadline = Instant::now() + DEFAULT_TURN_TIMEOUT;
     let result = run_daemon_headless_turn(&mut runtime, deadline);

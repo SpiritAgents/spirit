@@ -654,6 +654,137 @@ fn assistant_aux_from_provider_state(
     }
 }
 
+/// Rebuilds the conversation of a stored session: its stored timeline plus the
+/// presentation events that timeline does not reflect yet. A session whose
+/// timeline yields no messages (no client ever pushed one) is projected from
+/// its model history instead, so it never shows up as an empty thread.
+pub(crate) fn conversation_from_stored_session(
+    timeline: Option<&[PersistedTimelineTurn]>,
+    presentation_entries: &[serde_json::Value],
+    llm_history: &[ArchivedLlmMessage],
+    task_notices: &[serde_json::Value],
+) -> Result<Vec<ConversationMessageSnapshot>, String> {
+    if let Some(timeline) = timeline {
+        let stored = hydrate_desktop_messages_from_timeline(timeline);
+        let (messages, assistant_aux_by_message) = crate::rewind::restore_conversation(&stored);
+        let mut projection = LiveThreadProjection {
+            messages,
+            assistant_aux_by_message,
+        };
+        append_presentation_events(&mut projection, presentation_entries)?;
+        let mut snapshots = crate::rewind::conversation_snapshots(
+            &projection.messages,
+            &projection.assistant_aux_by_message,
+            None,
+        );
+        if !snapshots.is_empty() {
+            crate::rewind::MessageIds::from_snapshots(&stored).apply(&mut snapshots);
+            return Ok(snapshots);
+        }
+    }
+    let projection = project_live_thread_with_task_notices(llm_history, task_notices);
+    Ok(crate::rewind::conversation_snapshots(
+        &projection.messages,
+        &projection.assistant_aux_by_message,
+        None,
+    ))
+}
+
+/// This client's projection of stored turns: what `build_persisted_timeline`
+/// yields for a view restored from them, with the stored message ids kept.
+pub(crate) fn reproject_stored_timeline(
+    stored: &[PersistedTimelineTurn],
+) -> Vec<PersistedTimelineTurn> {
+    let stored_view = hydrate_desktop_messages_from_timeline(stored);
+    let (messages, assistant_aux_by_message) = crate::rewind::restore_conversation(&stored_view);
+    let mut snapshots =
+        crate::rewind::conversation_snapshots(&messages, &assistant_aux_by_message, None);
+    crate::rewind::MessageIds::from_snapshots(&stored_view).apply(&mut snapshots);
+    build_persisted_timeline(&snapshots)
+}
+
+/// What the daemon stores of a session timeline, as far as this client knows.
+/// A push sends only the turns this client added or changed since, so turns
+/// another client authored are never replaced by this client's projection.
+#[derive(Debug, Default)]
+pub(crate) struct TimelinePushState {
+    /// Serialized projection of each turn as last loaded or pushed.
+    known_turns: Vec<String>,
+    /// Stored position of a projected turn minus its index. Nonzero when the
+    /// stored turns do not regroup one to one into this client's turns.
+    position_offset: isize,
+    /// Leading turns without a known stored position; they are never sent.
+    protected_turns: usize,
+}
+
+#[derive(Debug)]
+pub(crate) struct TimelinePush {
+    pub(crate) turn_count: usize,
+    /// New or changed turns by stored position.
+    pub(crate) turns: Vec<(usize, serde_json::Value)>,
+    known_turns: Vec<String>,
+}
+
+impl TimelinePushState {
+    /// `projected` is this client's projection of the `stored_turns` turns the
+    /// daemon holds.
+    pub(crate) fn from_stored(stored_turns: usize, projected: &[PersistedTimelineTurn]) -> Self {
+        let known_turns = serialize_turns(projected);
+        let aligned = known_turns.len() == stored_turns;
+        Self {
+            position_offset: stored_turns as isize - known_turns.len() as isize,
+            protected_turns: if aligned { 0 } else { known_turns.len() },
+            known_turns,
+        }
+    }
+
+    /// Stored turns that precede the projected turn at `projected_index`.
+    pub(crate) fn stored_turns_before(&self, projected_index: usize) -> usize {
+        (projected_index as isize + self.position_offset).max(0) as usize
+    }
+
+    /// The update that brings the stored timeline to `timeline`, or `None`
+    /// when the daemon already has it.
+    pub(crate) fn plan(&self, timeline: &[PersistedTimelineTurn]) -> Option<TimelinePush> {
+        if timeline.len() < self.protected_turns {
+            return None;
+        }
+        let known_turns = serialize_turns(timeline);
+        let turns = timeline
+            .iter()
+            .zip(&known_turns)
+            .enumerate()
+            .skip(self.protected_turns)
+            .filter(|(index, (_, serialized))| self.known_turns.get(*index) != Some(*serialized))
+            .map(|(index, (turn, _))| {
+                (
+                    self.stored_turns_before(index),
+                    serde_json::to_value(turn).unwrap_or(serde_json::Value::Null),
+                )
+            })
+            .collect::<Vec<_>>();
+        if turns.is_empty() && known_turns.len() == self.known_turns.len() {
+            return None;
+        }
+        Some(TimelinePush {
+            turn_count: self.stored_turns_before(known_turns.len()),
+            turns,
+            known_turns,
+        })
+    }
+
+    pub(crate) fn commit(&mut self, push: TimelinePush) {
+        self.known_turns = push.known_turns;
+    }
+}
+
+fn serialize_turns(turns: &[PersistedTimelineTurn]) -> Vec<String> {
+    turns
+        .iter()
+        .map(|turn| serde_json::to_string(turn).unwrap_or_default())
+        .collect()
+}
+
 fn sanitize_aux(aux: Option<&MessageAuxSnapshot>) -> Option<MessageAuxSnapshot> {
     let aux = aux?;
     let thinking = aux
@@ -830,10 +961,231 @@ mod tests {
         assert_eq!(projection.messages[2].content, "done");
     }
 
+    fn snapshot(
+        id: usize,
+        role: ConversationMessageRole,
+        content: &str,
+    ) -> ConversationMessageSnapshot {
+        ConversationMessageSnapshot {
+            id,
+            role,
+            content: content.to_string(),
+            tool: None,
+            aux: None,
+            pending: false,
+        }
+    }
+
+    /// One user/assistant exchange per entry, numbered by position.
+    fn exchanges(texts: &[(&str, &str)]) -> Vec<PersistedTimelineTurn> {
+        let mut messages = Vec::new();
+        for (question, answer) in texts {
+            let id = messages.len() + 1;
+            messages.push(snapshot(id, ConversationMessageRole::User, question));
+            messages.push(snapshot(id + 1, ConversationMessageRole::Assistant, answer));
+        }
+        build_persisted_timeline(&messages)
+    }
+
+    fn pushed_positions(push: &TimelinePush) -> Vec<usize> {
+        push.turns.iter().map(|(position, _)| *position).collect()
+    }
+
+    fn history(texts: &[(&str, &str)]) -> Vec<ArchivedLlmMessage> {
+        texts
+            .iter()
+            .map(|(role, text)| {
+                ArchivedLlmMessage::from_text_and_images(
+                    role.to_string(),
+                    text.to_string(),
+                    Vec::new(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn stored_session_conversation_uses_the_stored_timeline_and_its_message_ids() {
+        let stored = build_persisted_timeline(&[
+            snapshot(4, ConversationMessageRole::User, "Shown request."),
+            snapshot(9, ConversationMessageRole::Assistant, "Shown answer."),
+        ]);
+        let conversation = conversation_from_stored_session(
+            Some(&stored),
+            &[],
+            &history(&[("user", "Compacted context.")]),
+            &[],
+        )
+        .expect("conversation rebuilds");
+
+        assert_eq!(conversation.len(), 2);
+        assert_eq!(conversation[0].content, "Shown request.");
+        assert_eq!(
+            conversation
+                .iter()
+                .map(|entry| entry.id)
+                .collect::<Vec<_>>(),
+            vec![4, 9]
+        );
+    }
+
+    #[test]
+    fn stored_session_conversation_appends_events_the_timeline_does_not_reflect() {
+        let stored = exchanges(&[("First", "Done.")]);
+        let conversation = conversation_from_stored_session(
+            Some(&stored),
+            &[serde_json::json!({ "kind": "user", "text": "Second", "sequence": 7 })],
+            &[],
+            &[],
+        )
+        .expect("conversation rebuilds");
+
+        assert_eq!(
+            conversation
+                .iter()
+                .map(|entry| (entry.id, entry.content.as_str()))
+                .collect::<Vec<_>>(),
+            vec![(1, "First"), (2, "Done."), (3, "Second")]
+        );
+    }
+
+    #[test]
+    fn stored_session_conversation_falls_back_to_history_without_timeline_messages() {
+        let llm_history = history(&[
+            ("user", "Imported request."),
+            ("assistant", "Imported answer."),
+        ]);
+        for timeline in [None, Some(&[][..])] {
+            let conversation = conversation_from_stored_session(timeline, &[], &llm_history, &[])
+                .expect("conversation rebuilds");
+            assert_eq!(
+                conversation
+                    .iter()
+                    .map(|entry| entry.content.as_str())
+                    .collect::<Vec<_>>(),
+                vec!["Imported request.", "Imported answer."]
+            );
+        }
+        assert!(
+            conversation_from_stored_session(Some(&[]), &[], &[], &[])
+                .expect("conversation rebuilds")
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn reprojected_stored_turns_match_the_timeline_built_from_the_restored_view() {
+        let stored = build_persisted_timeline(&[
+            snapshot(1, ConversationMessageRole::User, "First"),
+            snapshot(2, ConversationMessageRole::Assistant, "Done."),
+            snapshot(6, ConversationMessageRole::User, "Second"),
+            snapshot(7, ConversationMessageRole::Assistant, "Done again."),
+        ]);
+        assert_eq!(
+            serialize_turns(&reproject_stored_timeline(&stored)),
+            serialize_turns(&stored)
+        );
+    }
+
+    #[test]
+    fn timeline_push_sends_everything_for_a_new_session_and_nothing_when_unchanged() {
+        let mut state = TimelinePushState::default();
+        let timeline = exchanges(&[("First", "Done."), ("Second", "Done again.")]);
+
+        let push = state.plan(&timeline).expect("new turns are pushed");
+        assert_eq!(push.turn_count, 2);
+        assert_eq!(pushed_positions(&push), vec![0, 1]);
+        state.commit(push);
+
+        assert!(state.plan(&timeline).is_none());
+    }
+
+    #[test]
+    fn timeline_push_sends_only_new_and_changed_turns_of_a_loaded_session() {
+        let stored = exchanges(&[("First", "Done."), ("Second", "Done again.")]);
+        let mut state = TimelinePushState::from_stored(stored.len(), &stored);
+        assert!(state.plan(&stored).is_none());
+        assert_eq!(state.stored_turns_before(2), 2);
+
+        let grown = exchanges(&[
+            ("First", "Done."),
+            ("Second", "Done again."),
+            ("Third", "Working"),
+        ]);
+        let push = state.plan(&grown).expect("the new turn is pushed");
+        assert_eq!(push.turn_count, 3);
+        assert_eq!(pushed_positions(&push), vec![2]);
+        state.commit(push);
+
+        let finished = exchanges(&[
+            ("First", "Done."),
+            ("Second", "Done again."),
+            ("Third", "Finished."),
+        ]);
+        let push = state.plan(&finished).expect("the changed turn is pushed");
+        assert_eq!(pushed_positions(&push), vec![2]);
+        assert_eq!(
+            push.turns[0].1["segments"][0]["rows"][0]["content"],
+            "Finished."
+        );
+    }
+
+    #[test]
+    fn timeline_push_drops_turns_the_view_no_longer_has() {
+        let stored = exchanges(&[("First", "Done."), ("Second", "Done again.")]);
+        let state = TimelinePushState::from_stored(stored.len(), &stored);
+
+        let push = state
+            .plan(&stored[..1])
+            .expect("the shorter timeline is pushed");
+        assert_eq!(push.turn_count, 1);
+        assert!(push.turns.is_empty());
+    }
+
+    #[test]
+    fn timeline_push_never_sends_turns_without_a_known_stored_position() {
+        // Three stored turns regroup into two of this client's turns.
+        let projected = exchanges(&[("First", "Done."), ("Second", "Done again.")]);
+        let mut state = TimelinePushState::from_stored(3, &projected);
+        assert_eq!(state.stored_turns_before(2), 3);
+
+        let changed = exchanges(&[("First", "Rewritten."), ("Second", "Done again.")]);
+        assert!(state.plan(&changed).is_none());
+        assert!(state.plan(&changed[..1]).is_none());
+
+        let grown = exchanges(&[
+            ("First", "Rewritten."),
+            ("Second", "Done again."),
+            ("Third", "Finished."),
+        ]);
+        let push = state.plan(&grown).expect("the new turn is pushed");
+        assert_eq!(push.turn_count, 4);
+        assert_eq!(pushed_positions(&push), vec![3]);
+        state.commit(push);
+        assert!(state.plan(&grown).is_none());
+    }
+
+    #[test]
+    fn timeline_push_appends_after_stored_turns_it_could_not_read() {
+        // Two stored turns that yield no messages; the view came from the model history.
+        let view = exchanges(&[("First", "Done."), ("Second", "Done."), ("Third", "Done.")]);
+        let state = TimelinePushState::from_stored(2, &view);
+
+        let grown = exchanges(&[
+            ("First", "Done."),
+            ("Second", "Done."),
+            ("Third", "Done."),
+            ("Fourth", "Finished."),
+        ]);
+        let push = state.plan(&grown).expect("the new turn is pushed");
+        assert_eq!(push.turn_count, 3);
+        assert_eq!(pushed_positions(&push), vec![2]);
+    }
+
     /// Desktop-pushed timeline rows carry fields the CLI does not model
     /// (`canContinue`, `localFileAttachments`, `aux.finishTaskNotice`) and row
     /// kinds without a TUI projection (`standalone-subagent-status`); the
-    /// daemon wire payload must still hydrate like a disk load.
+    /// daemon wire payload must still hydrate into the messages the CLI shows.
     #[test]
     fn hydrate_desktop_messages_from_daemon_timeline_payload() {
         let payload = serde_json::json!({
