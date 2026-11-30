@@ -50,7 +50,7 @@ import {
 } from "@/lib/session-path-alias";
 import { isProvisionalSessionPromotion } from "@/lib/session-path-kind";
 import { getWebClientViewingSessionPath, setWebClientViewingSessionPath } from "@/adapters/web";
-import { useDesktopNotifyRefresh } from "@/hooks/useDesktopAppAway";
+import { useDesktopNotifyRefresh } from "@/hooks/useDesktopNotifyRefresh";
 import type {
   AddModelRequest,
   AddMcpServerRequest,

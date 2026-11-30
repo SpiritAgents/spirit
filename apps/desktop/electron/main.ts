@@ -64,8 +64,8 @@ import {
 } from "./spirit-protocol-actions.js";
 import {
   getAppAwayFromUser,
+  registerScreenLockPresence,
   registerWindowPresence,
-  setRendererVisibility,
 } from "./window-presence.js";
 import { openSystemTerminalInDirectory } from "./open-system-terminal.js";
 import { WorkspacePtyManager } from "./workspace-pty.js";
@@ -1307,6 +1307,7 @@ if (gotSpiritSingleInstanceLock) {
   app.whenReady().then(async () => {
     setApprovalNotificationHandler(handleApprovalNotificationAction);
     setNotificationReplyHandler(handleNotificationReply);
+    registerScreenLockPresence();
     registerWindowsToastActivationHandler();
     installMcpAppSandboxProtocolHandler({ devServerUrl: DEV_SERVER_URL });
     setDesktopMcpAppSandboxUrlProvider(() => MCP_APP_DESKTOP_SANDBOX_URL);
@@ -1912,16 +1913,6 @@ if (gotSpiritSingleInstanceLock) {
       const email = typeof payload?.email === "string" ? payload.email : "";
       await shell.openExternal(emailComposerUrl(email));
     });
-
-    ipcMain.handle("desktop:get-app-away", () => getAppAwayFromUser());
-
-    ipcMain.handle(
-      "desktop:report-renderer-visibility",
-      (_event, payload: { hidden?: boolean }) => {
-        setRendererVisibility(payload?.hidden === true);
-        return getAppAwayFromUser();
-      },
-    );
 
     ipcMain.on("desktop:sync-edit-command-state", (_event, payload: unknown) => {
       rememberEditCommandState(payload);

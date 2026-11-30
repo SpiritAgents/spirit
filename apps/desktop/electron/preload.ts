@@ -758,12 +758,6 @@ contextBridge.exposeInMainWorld("spiritDesktop", {
       ipcRenderer.removeListener("desktop:pty-process-title", onProcessTitle);
     };
   },
-  getAppAwayFromUser() {
-    return ipcRenderer.invoke("desktop:get-app-away") as Promise<boolean>;
-  },
-  reportRendererVisibility(hidden: boolean) {
-    return ipcRenderer.invoke("desktop:report-renderer-visibility", { hidden }) as Promise<boolean>;
-  },
   getWindowFullScreen() {
     return ipcRenderer.invoke("desktop:get-window-fullscreen") as Promise<boolean>;
   },
@@ -774,15 +768,6 @@ contextBridge.exposeInMainWorld("spiritDesktop", {
     ipcRenderer.on("desktop:window-fullscreen-changed", onChange);
     return () => {
       ipcRenderer.removeListener("desktop:window-fullscreen-changed", onChange);
-    };
-  },
-  subscribeAppAwayChanged(callback: (away: boolean) => void) {
-    const onAway = (_event: Electron.IpcRendererEvent, payload: { away?: boolean }) => {
-      callback(payload?.away === true);
-    };
-    ipcRenderer.on("desktop:app-away-changed", onAway);
-    return () => {
-      ipcRenderer.removeListener("desktop:app-away-changed", onAway);
     };
   },
   subscribeNotifyRefresh(callback: () => void) {

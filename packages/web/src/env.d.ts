@@ -378,11 +378,8 @@ declare global {
     writeClipboardText(text: string): void;
     readClipboardContentKinds(): { hasText: boolean; hasImage: boolean; hasFile: boolean };
     pasteIntoFocusedContent(): void;
-    getAppAwayFromUser(): Promise<boolean>;
-    reportRendererVisibility(hidden: boolean): Promise<boolean>;
     getWindowFullScreen(): Promise<boolean>;
     subscribeWindowFullScreen(callback: (fullScreen: boolean) => void): () => void;
-    subscribeAppAwayChanged(callback: (away: boolean) => void): () => void;
     subscribeNotifyRefresh(callback: () => void): () => void;
     subscribeAutomationNotification?(
       callback: (payload: { automationId: string }) => void,
