@@ -27,6 +27,7 @@
   "include": [
     "src/*.ts",
     "src/host/**/*.ts",
+    "src/store/**/*.ts",
     "src/**/*.d.ts",
     "src/types.ts",
     "src/lib/composer-chip-navigate-meta.ts",
