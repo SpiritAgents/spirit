@@ -1,10 +1,9 @@
 @import "tailwindcss";
 @import "@spiritagent/ui/theme.css";
 @import "@spiritagent/ui/native-interactions.css";
-@source "../../../ui/src";
+@source "../../../../packages/ui/src";
 @custom-variant dark (&:is(.dark *));
 @custom-variant motion-reduce (&:is(html.spirit-reduce-motion *));
-
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -24,11 +23,4 @@
     color: var(--foreground);
     background: transparent;
   }
-}
-
-[data-browser-tab],
-[data-browser-tab] body,
-[data-browser-tab] #root {
-  height: 100%;
-  overflow: hidden;
 }

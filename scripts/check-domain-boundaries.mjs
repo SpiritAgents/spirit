@@ -9,16 +9,19 @@ const retiredPackage = `@spiritagent/${retiredDirectory}`;
 const packages = new Map();
 const errors = [];
 
-for (const directory of fs.readdirSync(path.join(root, "packages"))) {
-  const manifestPath = path.join(root, "packages", directory, "package.json");
-  if (!fs.existsSync(manifestPath)) continue;
-  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-  packages.set(manifest.name, {
-    directory,
-    dependencies: new Set(
-      Object.keys(manifest.dependencies ?? {}).concat(Object.keys(manifest.devDependencies ?? {})),
-    ),
-  });
+for (const collection of ["packages", "extensions"]) {
+  for (const directory of fs.readdirSync(path.join(root, collection))) {
+    const manifestPath = path.join(root, collection, directory, "package.json");
+    if (!fs.existsSync(manifestPath)) continue;
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+    packages.set(manifest.name, {
+      collection,
+      directory,
+      dependencies: new Set(
+        Object.keys(manifest.dependencies ?? {}).concat(Object.keys(manifest.devDependencies ?? {})),
+      ),
+    });
+  }
 }
 
 for (const { dependencies } of packages.values()) {
@@ -93,12 +96,12 @@ const nodeDomains = new Set([
   "workspace",
 ]);
 const reactPresentationPaths = [
-  /^packages\/browser\/src\/ui\//u,
-  /^packages\/exa\/src\/ui\//u,
-  /^packages\/github\/src\/ui\//u,
-  /^packages\/linear\/src\/ui\//u,
-  /^packages\/notion\/src\/ui\//u,
-  /^packages\/vercel\/src\/ui\//u,
+  /^extensions\/browser\/src\/ui\//u,
+  /^extensions\/exa\/src\/ui\//u,
+  /^extensions\/github\/src\/ui\//u,
+  /^extensions\/linear\/src\/ui\//u,
+  /^extensions\/notion\/src\/ui\//u,
+  /^extensions\/vercel\/src\/ui\//u,
   /^packages\/extensions\/src\/extension-ui-kit\//u,
   /^packages\/sessions\/src\/lib\//u,
 ];
@@ -145,9 +148,9 @@ function importsOf(source) {
   return imports;
 }
 
-for (const [name, { directory }] of packages) {
+for (const [name, { collection, directory }] of packages) {
   const domain = directory;
-  for (const file of sourceFiles(path.join(root, "packages", directory, "src"))) {
+  for (const file of sourceFiles(path.join(root, collection, directory, "src"))) {
     const relative = path.relative(root, file).replaceAll(path.sep, "/");
     const source = fs.readFileSync(file, "utf8");
     for (const { specifier, typeOnly } of importsOf(source)) {

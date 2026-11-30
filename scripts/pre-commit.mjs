@@ -21,7 +21,7 @@ const OXFMT_EXTENSIONS = new Set([
   ".css",
   ".md",
 ]);
-const LINT_ROOTS = ["packages/", "apps/desktop/", "apps/site/"];
+const LINT_ROOTS = ["packages/", "extensions/", "apps/desktop/", "apps/site/"];
 
 function posixPath(relpath) {
   return relpath.split(path.sep).join("/");

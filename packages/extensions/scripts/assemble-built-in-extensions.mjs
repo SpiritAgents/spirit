@@ -9,6 +9,7 @@ import {
 } from "@spiritagent/extension-toolkit";
 
 const hostRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const extensionProjectsRoot = path.resolve(hostRoot, "../../extensions");
 const builtInRoot = path.join(hostRoot, "dist/resources/built-in");
 const templatePath = path.join(builtInRoot, "marketplace.template.json");
 const template = JSON.parse(await readFile(templatePath, "utf8"));
@@ -28,7 +29,7 @@ for (const [offset, curation] of template.extensions.entries()) {
     throw new Error(`${templatePath} extensions[${offset}].name is missing`);
   }
   names.push(curation.name);
-  const source = path.resolve(hostRoot, `../${curation.name}/dist/extension`);
+  const source = path.join(extensionProjectsRoot, curation.name, "dist/extension");
   const dump = parseExtensionDumpText(
     await readFile(path.join(source, ".spirit", "extension.json"), "utf8"),
   );
@@ -49,7 +50,7 @@ const extensionsRoot = path.join(builtInRoot, "extensions");
 await rm(extensionsRoot, { recursive: true, force: true });
 
 for (const name of names) {
-  const source = path.resolve(hostRoot, `../${name}/dist/extension`);
+  const source = path.join(extensionProjectsRoot, name, "dist/extension");
   const dest = path.join(extensionsRoot, name);
   try {
     await access(source, fsConstants.F_OK);

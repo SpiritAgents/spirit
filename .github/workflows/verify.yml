@@ -66,10 +66,10 @@ jobs:
           fi
 
       - name: Lint TypeScript (Oxlint)
-        run: pnpm exec oxlint --deny-warnings packages apps/desktop apps/site
+        run: pnpm exec oxlint --deny-warnings packages extensions apps/desktop apps/site
 
       - name: Check TypeScript formatting (Oxfmt)
-        run: pnpm exec oxfmt --check packages apps/desktop apps/site
+        run: pnpm exec oxfmt --check packages extensions apps/desktop apps/site
 
       - name: Prune Turbo cache
         if: github.ref == 'refs/heads/main' && steps.turbo-cache.outputs.cache-hit != 'true'

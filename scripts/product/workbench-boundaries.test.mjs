@@ -32,6 +32,7 @@ const domains = [
   "workbench",
   "workspace",
 ];
+const builtInExtensionDomains = new Set(["exa", "github", "linear", "notion", "vercel"]);
 
 async function sourceFiles(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -47,7 +48,8 @@ async function sourceFiles(directory) {
 test("Workbench domains do not depend on Electron", async () => {
   const violations = [];
   for (const domain of domains) {
-    for (const file of await sourceFiles(path.join(root, "packages", domain, "src"))) {
+    const collection = builtInExtensionDomains.has(domain) ? "extensions" : "packages";
+    for (const file of await sourceFiles(path.join(root, collection, domain, "src"))) {
       const source = await readFile(file, "utf8");
       if (/import\(["']electron["']\)|from ["']electron["']/.test(source)) {
         violations.push(path.relative(root, file));

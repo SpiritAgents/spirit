@@ -49,6 +49,12 @@ test("wildcard package exports resolve shared rendering modules to source", () =
   }
 });
 
+test("built-in extension aliases resolve from the extensions root", () => {
+  const resolved = resolveSource("@spiritagent/github/types");
+  assert.equal(resolved, path.join(repoRoot, "extensions", "github", "src", "types"));
+  assert.ok(sourceExists(resolved));
+});
+
 test("renderer workspace imports stay on source HMR or explicit static packages", () => {
   const importPattern =
     /\b(?:import|export)\s+(?:type\s+)?(?:[\w*{}\s,]+\s+from\s+)?["'](@spiritagent\/[^"']+)["']/gu;
