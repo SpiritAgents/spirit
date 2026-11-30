@@ -715,6 +715,21 @@ pub(crate) struct TimelinePushState {
     position_offset: isize,
     /// Leading turns without a known stored position; they are never sent.
     protected_turns: usize,
+    pending: PendingPush,
+}
+
+/// Whether this client still owes the daemon a push of its timeline.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum PendingPush {
+    /// The daemon has everything this client knows of.
+    #[default]
+    None,
+    /// A turn this client drives changed the timeline; push once it settles.
+    Due,
+    /// The last push failed. The turns are still owed, but another attempt
+    /// waits for the next settled turn, a session switch or shutdown, so a
+    /// failing daemon is not called on every UI tick.
+    Failed,
 }
 
 #[derive(Debug)]
@@ -735,6 +750,48 @@ impl TimelinePushState {
             position_offset: stored_turns as isize - known_turns.len() as isize,
             protected_turns: if aligned { 0 } else { known_turns.len() },
             known_turns,
+            pending: PendingPush::None,
+        }
+    }
+
+    /// A turn this client drives is changing the timeline.
+    pub(crate) fn mark_due(&mut self) {
+        self.pending = PendingPush::Due;
+    }
+
+    /// A push is owed and has not failed since it became due.
+    pub(crate) fn is_due(&self) -> bool {
+        self.pending == PendingPush::Due
+    }
+
+    /// A push is owed, including one that failed and waits for its next
+    /// trigger.
+    pub(crate) fn is_pending(&self) -> bool {
+        self.pending != PendingPush::None
+    }
+
+    /// Brings the stored timeline to `timeline` through `send`, which performs
+    /// the RPC. Nothing is sent when the daemon already has the timeline. The
+    /// push stays owed when `send` fails.
+    pub(crate) fn push<T>(
+        &mut self,
+        timeline: &[PersistedTimelineTurn],
+        send: impl FnOnce(&TimelinePush) -> anyhow::Result<T>,
+    ) -> anyhow::Result<Option<T>> {
+        let Some(push) = self.plan(timeline) else {
+            self.pending = PendingPush::None;
+            return Ok(None);
+        };
+        match send(&push) {
+            Ok(sent) => {
+                self.known_turns = push.known_turns;
+                self.pending = PendingPush::None;
+                Ok(Some(sent))
+            }
+            Err(err) => {
+                self.pending = PendingPush::Failed;
+                Err(err)
+            }
         }
     }
 
@@ -745,7 +802,7 @@ impl TimelinePushState {
 
     /// The update that brings the stored timeline to `timeline`, or `None`
     /// when the daemon already has it.
-    pub(crate) fn plan(&self, timeline: &[PersistedTimelineTurn]) -> Option<TimelinePush> {
+    fn plan(&self, timeline: &[PersistedTimelineTurn]) -> Option<TimelinePush> {
         if timeline.len() < self.protected_turns {
             return None;
         }
@@ -771,10 +828,6 @@ impl TimelinePushState {
             turns,
             known_turns,
         })
-    }
-
-    pub(crate) fn commit(&mut self, push: TimelinePush) {
-        self.known_turns = push.known_turns;
     }
 }
 
@@ -991,6 +1044,13 @@ mod tests {
         push.turns.iter().map(|(position, _)| *position).collect()
     }
 
+    /// A push the daemon accepts.
+    fn store(state: &mut TimelinePushState, timeline: &[PersistedTimelineTurn]) {
+        state
+            .push(timeline, |_| Ok(()))
+            .expect("the daemon accepts the push");
+    }
+
     fn history(texts: &[(&str, &str)]) -> Vec<ArchivedLlmMessage> {
         texts
             .iter()
@@ -1095,7 +1155,7 @@ mod tests {
         let push = state.plan(&timeline).expect("new turns are pushed");
         assert_eq!(push.turn_count, 2);
         assert_eq!(pushed_positions(&push), vec![0, 1]);
-        state.commit(push);
+        store(&mut state, &timeline);
 
         assert!(state.plan(&timeline).is_none());
     }
@@ -1115,7 +1175,7 @@ mod tests {
         let push = state.plan(&grown).expect("the new turn is pushed");
         assert_eq!(push.turn_count, 3);
         assert_eq!(pushed_positions(&push), vec![2]);
-        state.commit(push);
+        store(&mut state, &grown);
 
         let finished = exchanges(&[
             ("First", "Done."),
@@ -1128,6 +1188,83 @@ mod tests {
             push.turns[0].1["segments"][0]["rows"][0]["content"],
             "Finished."
         );
+    }
+
+    #[test]
+    fn failed_timeline_push_stays_pending_until_its_next_trigger() {
+        let mut state = TimelinePushState::default();
+        let timeline = exchanges(&[("First", "Done.")]);
+        assert!(!state.is_due() && !state.is_pending());
+
+        state.mark_due();
+        assert!(state.is_due() && state.is_pending());
+
+        let failure = state.push(&timeline, |_| -> anyhow::Result<()> {
+            Err(anyhow::anyhow!(
+                "The timeline is older than the saved presentation cursor."
+            ))
+        });
+        assert!(failure.is_err());
+        // Still owed, but not offered to the per-tick check again.
+        assert!(!state.is_due());
+        assert!(state.is_pending());
+
+        // The turns of the failed push are sent again with the retry.
+        let mut sent = Vec::new();
+        state
+            .push(&timeline, |push| {
+                sent = pushed_positions(push);
+                Ok(())
+            })
+            .expect("the retry succeeds");
+        assert_eq!(sent, vec![0]);
+        assert!(!state.is_due() && !state.is_pending());
+    }
+
+    #[test]
+    fn failed_timeline_push_is_due_again_after_the_next_turn() {
+        let mut state = TimelinePushState::default();
+        state.mark_due();
+        let first = exchanges(&[("First", "Done.")]);
+        assert!(
+            state
+                .push(&first, |_| -> anyhow::Result<()> {
+                    Err(anyhow::anyhow!("offline"))
+                })
+                .is_err()
+        );
+        assert!(!state.is_due());
+
+        state.mark_due();
+        assert!(state.is_due());
+        let second = exchanges(&[("First", "Done."), ("Second", "Done again.")]);
+        let mut sent = Vec::new();
+        state
+            .push(&second, |push| {
+                sent = pushed_positions(push);
+                Ok(())
+            })
+            .expect("the push succeeds");
+        assert_eq!(sent, vec![0, 1]);
+        assert!(!state.is_pending());
+    }
+
+    #[test]
+    fn unchanged_timeline_clears_a_due_push_without_calling_the_daemon() {
+        let stored = exchanges(&[("First", "Done.")]);
+        let mut state = TimelinePushState::from_stored(stored.len(), &stored);
+        state.mark_due();
+
+        let mut calls = 0;
+        let sent = state
+            .push(&stored, |_| {
+                calls += 1;
+                Ok(())
+            })
+            .expect("nothing to push");
+        assert!(sent.is_none());
+        assert_eq!(calls, 0);
+        assert!(!state.is_due() && !state.is_pending());
     }
 
     #[test]
@@ -1161,7 +1298,7 @@ mod tests {
         let push = state.plan(&grown).expect("the new turn is pushed");
         assert_eq!(push.turn_count, 4);
         assert_eq!(pushed_positions(&push), vec![3]);
-        state.commit(push);
+        store(&mut state, &grown);
         assert!(state.plan(&grown).is_none());
     }
 

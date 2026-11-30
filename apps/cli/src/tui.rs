@@ -27,9 +27,7 @@ use crate::{
         SessionLookup, SubagentSessionArchiveEntry, SubagentSessionSummary, ThreadSessionListItem,
         find_session_by_id_or_title,
     },
-    rewind::{
-        self, ConversationMessageRole, ConversationMessageSnapshot, MessageIds, TurnRewindTarget,
-    },
+    rewind::{self, ConversationMessageSnapshot, MessageIds, PersistedRow, TurnRewindTarget},
     rules::RuleEntry,
     runtime_handle::RuntimeHandle,
     shell::{
@@ -78,7 +76,8 @@ const VIEW_MODEL_MESSAGE_LIMIT: usize = 180;
 pub struct TuiShell {
     input: InputState,
     messages: Vec<ThreadMessage>,
-    /// Rewind ids of `messages`, as stored in the session timeline.
+    /// Rewind ids of the stored conversation. Rows of `messages` reach them
+    /// through `persisted_rows`, which leaves the session notices out.
     message_ids: MessageIds,
     assistant_aux_by_message: HashMap<usize, AssistantAuxData>,
     persisted_standalone_pending_aux: Option<PendingAssistantAux>,
@@ -443,14 +442,13 @@ impl TuiShell {
     }
 
     pub fn request_quit(&mut self) {
-        self.push_timeline_if_due();
         self.should_quit = true;
     }
 
     /// Leaves the daemon session when the TUI exits, so a session that never
     /// received a turn does not stay behind in the session store.
     pub fn shutdown(&mut self) {
-        self.push_timeline_if_due();
+        self.push_pending_timeline();
         self.runtime.close_session();
     }
 
@@ -480,7 +478,7 @@ impl TuiShell {
             self.runtime.abort();
             self.apply_runtime_events();
         }
-        self.push_timeline_if_due();
+        self.push_pending_timeline();
         if let Err(err) = self.runtime.start_new_session() {
             self.push_agent_message(t!("tui.session.new_failed", err = err).into_owned());
             return;
@@ -726,7 +724,7 @@ impl TuiShell {
     }
 
     fn load_stored_session(&mut self, session_id: &str) {
-        self.push_timeline_if_due();
+        self.push_pending_timeline();
         let document = match self.chat_repository.load(session_id) {
             Ok(document) => document,
             Err(err) => {
@@ -796,12 +794,24 @@ impl TuiShell {
     }
 
     /// Stores this client's turns in the session timeline once a turn it
-    /// started has settled. The daemon persists the model history itself; the
-    /// timeline is the part only a client can provide.
+    /// drives has settled. The daemon persists the model history itself; the
+    /// timeline is the part only a client can provide. Runs on every UI tick,
+    /// so a push that failed is left to `push_pending_timeline`.
     fn push_timeline_if_due(&mut self) {
-        if !self.runtime.timeline_push_due() {
-            return;
+        if self.runtime.timeline_push_due() {
+            self.push_timeline();
         }
+    }
+
+    /// Stores whatever the session timeline still lacks, including after a
+    /// failed push. Called before this client leaves the session or exits.
+    fn push_pending_timeline(&mut self) {
+        if self.runtime.timeline_push_pending() {
+            self.push_timeline();
+        }
+    }
+
+    fn push_timeline(&mut self) {
         let timeline = build_persisted_timeline(
             &self.persisted_snapshots_for_message_count(self.messages.len()),
         );
@@ -825,18 +835,15 @@ impl TuiShell {
     }
 
     fn push_session_notice(&mut self, content: String) {
-        const SESSION_NOTICES_CAP: usize = 50;
         let notice = ThreadMessage {
             role: MessageRole::Agent,
             content,
             tool_block: None,
         };
         self.messages.push(notice.clone());
+        // Kept for as long as the notice can be on screen: forgetting one
+        // would turn its row into a stored message and renumber the rows after it.
         self.session_notices.push(notice);
-        if self.session_notices.len() > SESSION_NOTICES_CAP {
-            let excess = self.session_notices.len() - SESSION_NOTICES_CAP;
-            self.session_notices.drain(..excess);
-        }
     }
 
     /// Apply a pending desktop timeline update pushed by the authoritative
@@ -887,15 +894,17 @@ impl TuiShell {
     /// Rewind target of the user message that was just appended: the daemon
     /// checkpoints the session as it is before that message's turn.
     fn rewind_target_for_last_message(&self) -> Option<TurnRewindTarget> {
-        let message_index = self.messages.len().checked_sub(1)?;
-        let preceding_turns =
-            build_persisted_timeline(&self.persisted_snapshots_for_message_count(message_index))
-                .len();
-        Some(TurnRewindTarget {
-            message_id: self.message_ids.id_at(message_index),
-            message_index,
-            timeline_turns: self.runtime.stored_timeline_turns_before(preceding_turns),
-        })
+        turn_rewind_target(
+            &self.messages,
+            &self.assistant_aux_by_message,
+            &self.persisted_rows(),
+            |projected_turns| self.runtime.stored_timeline_turns_before(projected_turns),
+        )
+    }
+
+    /// The single mapping from rows of `messages` to the stored conversation.
+    fn persisted_rows(&self) -> Vec<Option<PersistedRow>> {
+        rewind::persisted_rows(&self.messages, &self.session_notices, &self.message_ids)
     }
 
     fn submit_runtime_action(
@@ -975,24 +984,10 @@ impl TuiShell {
         &self,
         message_count: usize,
     ) -> Vec<ConversationMessageSnapshot> {
-        let mut snapshots = self.conversation_snapshots_for_message_count(message_count);
-        self.message_ids.apply(&mut snapshots);
-        self.without_session_notices(snapshots)
-    }
-
-    fn without_session_notices(
-        &self,
-        mut snapshots: Vec<ConversationMessageSnapshot>,
-    ) -> Vec<ConversationMessageSnapshot> {
-        snapshots.retain(|snapshot| {
-            snapshot.role != ConversationMessageRole::Assistant
-                || snapshot.tool.is_some()
-                || !self
-                    .session_notices
-                    .iter()
-                    .any(|notice| notice.content == snapshot.content)
-        });
-        snapshots
+        rewind::persisted_snapshots(
+            self.conversation_snapshots_for_message_count(message_count),
+            &self.persisted_rows(),
+        )
     }
 
     fn restore_conversation_from_snapshots(&mut self, snapshots: &[ConversationMessageSnapshot]) {
@@ -1000,7 +995,14 @@ impl TuiShell {
         self.messages = messages;
         self.message_ids = MessageIds::from_snapshots(snapshots);
         // Session notices (load/fork confirmations) survive rebuilds so a
-        // live timeline resync does not silently erase them.
+        // live timeline resync does not silently erase them; only the latest
+        // are shown again, and only those need to be remembered.
+        const SESSION_NOTICES_SHOWN_AFTER_REBUILD: usize = 50;
+        let outdated = self
+            .session_notices
+            .len()
+            .saturating_sub(SESSION_NOTICES_SHOWN_AFTER_REBUILD);
+        self.session_notices.drain(..outdated);
         let notices = self.session_notices.clone();
         self.messages.extend(notices);
         self.assistant_aux_by_message = assistant_aux_by_message;
@@ -1021,19 +1023,19 @@ impl TuiShell {
             return Err(anyhow!(t!("tui.busy.pending_reply").into_owned()));
         }
 
-        // The picker addresses messages by position; the daemon by the id the
-        // message was checkpointed with.
-        let checkpoint_message_id = self.message_ids.id_at(message_id.saturating_sub(1));
-        let outcome = self
-            .runtime
-            .rewind_message(checkpoint_message_id)
-            .map_err(|err| {
-                if crate::daemon::domain_error_code(&err) == Some("rewind_checkpoint_missing") {
-                    anyhow!(t!("tui.session.rewind.checkpoint_missing").into_owned())
-                } else {
-                    err
-                }
-            })?;
+        // The picker addresses rows of the view by position; the daemon by
+        // the id the message was checkpointed with.
+        let row = message_id
+            .checked_sub(1)
+            .and_then(|view_index| self.persisted_rows().get(view_index).copied().flatten())
+            .ok_or_else(|| anyhow!(t!("tui.session.rewind.checkpoint_missing").into_owned()))?;
+        let outcome = self.runtime.rewind_message(row.id).map_err(|err| {
+            if crate::daemon::domain_error_code(&err) == Some("rewind_checkpoint_missing") {
+                anyhow!(t!("tui.session.rewind.checkpoint_missing").into_owned())
+            } else {
+                err
+            }
+        })?;
         self.apply_rewind_restore_outcome(outcome);
         Ok(())
     }
@@ -1088,13 +1090,15 @@ impl TuiShell {
         let mut fork_archive =
             self.runtime
                 .fork_archive(&full_archive, &snapshots, anchor_index)?;
+        // The fork's snapshots are a prefix of this view; store them like the
+        // view's own timeline, without the notices.
         fork_archive.desktop_messages = fork_archive
             .desktop_messages
             .take()
-            .map(|messages| self.without_session_notices(messages));
+            .map(|messages| rewind::persisted_snapshots(messages, &self.persisted_rows()));
 
         let todos = self.runtime.list_session_todos()?;
-        self.push_timeline_if_due();
+        self.push_pending_timeline();
         let forked = self
             .runtime
             .import_forked_session(&fork_display_name, &fork_archive)?;
@@ -1165,6 +1169,50 @@ impl TuiShell {
             .execute_manual_tool_command(&manual_shell_tool_command(&command));
         self.apply_runtime_events();
     }
+}
+
+/// Rewind target for the turn of the user message in the last row of the
+/// view. Its id and index are the ones the message has in the stored
+/// conversation, and `timeline_turns` counts the stored turns before it. A
+/// view that does not end in a stored user message has no such turn.
+fn turn_rewind_target(
+    messages: &[ThreadMessage],
+    assistant_aux_by_message: &HashMap<usize, AssistantAuxData>,
+    rows: &[Option<PersistedRow>],
+    stored_turns_before: impl Fn(usize) -> usize,
+) -> Option<TurnRewindTarget> {
+    let view_index = messages.len().checked_sub(1)?;
+    if messages[view_index].role != MessageRole::User {
+        return None;
+    }
+    let row = rows.get(view_index).copied().flatten()?;
+    let preceding = rewind::persisted_snapshots(
+        rewind::conversation_snapshots(&messages[..view_index], assistant_aux_by_message, None),
+        rows,
+    );
+    Some(TurnRewindTarget {
+        message_id: row.id,
+        message_index: row.index,
+        timeline_turns: stored_turns_before(build_persisted_timeline(&preceding).len()),
+    })
+}
+
+/// User rows of the view the daemon holds a rewind checkpoint for, by view
+/// position, with their place in the stored conversation.
+fn rewindable_user_rows(
+    messages: &[ThreadMessage],
+    rows: &[Option<PersistedRow>],
+    can_rewind: impl Fn(usize) -> bool,
+) -> Vec<(usize, PersistedRow)> {
+    messages
+        .iter()
+        .zip(rows)
+        .enumerate()
+        .filter_map(|(view_index, (message, row))| {
+            let row = (*row)?;
+            (message.role == MessageRole::User && can_rewind(row.id)).then_some((view_index, row))
+        })
+        .collect()
 }
 
 fn user_turn_text_for_mode(
@@ -1439,9 +1487,17 @@ mod tests {
         apply_generated_session_title_if_allowed, conversation_user_message_count,
         is_standalone_subagent_status_aux, manual_shell_tool_command,
         next_persisted_standalone_pending_aux, next_persisted_standalone_pending_aux_anchor,
+        rewindable_user_rows,
         should_reanchor_persisted_subagent_status_on_begin_assistant_response,
         should_toggle_aux_details_on_enter_rewind_picker,
-        should_toggle_aux_details_on_exit_rewind_picker, user_turn_text_for_mode,
+        should_toggle_aux_details_on_exit_rewind_picker, turn_rewind_target,
+        user_turn_text_for_mode,
+    };
+    use crate::rewind::{
+        self, ConversationMessageRole, ConversationMessageSnapshot, MessageIds, PersistedRow,
+    };
+    use crate::thread_timeline::{
+        build_persisted_timeline, hydrate_desktop_messages_from_timeline,
     };
     use crate::view::{
         AssistantAuxKind, MainInputMode, MessageRole, PendingAssistantAux, ThreadMessage,
@@ -1468,6 +1524,138 @@ mod tests {
             user_turn_text_for_mode(&workspace_root, MainInputMode::Plan, raw_message);
 
         assert_eq!(runtime_turn, raw_message);
+    }
+
+    fn stored_message(
+        id: usize,
+        role: ConversationMessageRole,
+        content: &str,
+    ) -> ConversationMessageSnapshot {
+        ConversationMessageSnapshot {
+            id,
+            role,
+            content: content.to_string(),
+            tool: None,
+            aux: None,
+            pending: false,
+        }
+    }
+
+    #[test]
+    fn rewind_target_after_a_session_notice_matches_the_pushed_timeline_row() {
+        // A loaded conversation, the load notice, then a newly typed message.
+        let stored = vec![
+            stored_message(1, ConversationMessageRole::User, "First"),
+            stored_message(2, ConversationMessageRole::Assistant, "Done."),
+        ];
+        let ids = MessageIds::from_snapshots(&stored);
+        let (mut messages, aux) = rewind::restore_conversation(&stored);
+        let notices = vec![ThreadMessage::new(
+            MessageRole::Agent,
+            "Session loaded: Fixture",
+        )];
+        messages.extend(notices.clone());
+        messages.push(ThreadMessage::new(MessageRole::User, "Second"));
+        let rows = rewind::persisted_rows(&messages, &notices, &ids);
+
+        let target = turn_rewind_target(&messages, &aux, &rows, |turns| turns)
+            .expect("the new user message is rewindable");
+
+        // The timeline pushed for the same view.
+        let persisted = rewind::persisted_snapshots(
+            rewind::conversation_snapshots(&messages, &aux, None),
+            &rows,
+        );
+        let timeline = build_persisted_timeline(&persisted);
+        assert_eq!(timeline.len(), 2);
+        let pushed_row = timeline[1].user_row.as_ref().expect("user row");
+        assert_eq!(pushed_row.content.as_deref(), Some("Second"));
+        assert_eq!(target.message_id, pushed_row.message_id);
+        assert_eq!(
+            Some(target.message_index),
+            persisted
+                .iter()
+                .position(|message| message.id == pushed_row.message_id)
+        );
+        assert_eq!(
+            (
+                target.message_id,
+                target.message_index,
+                target.timeline_turns
+            ),
+            (3, 2, 1)
+        );
+        assert!(
+            persisted
+                .iter()
+                .all(|message| message.content != "Session loaded: Fixture")
+        );
+
+        // The picker offers the row under the id the daemon checkpointed.
+        let checkpointed = |message_id: usize| message_id == target.message_id;
+        assert_eq!(
+            rewindable_user_rows(&messages, &rows, checkpointed),
+            vec![(3, PersistedRow { index: 2, id: 3 })]
+        );
+
+        // After a reload the stored row still answers to that id.
+        let reloaded = hydrate_desktop_messages_from_timeline(&timeline);
+        let (reloaded_messages, _) = rewind::restore_conversation(&reloaded);
+        let reloaded_rows = rewind::persisted_rows(
+            &reloaded_messages,
+            &[],
+            &MessageIds::from_snapshots(&reloaded),
+        );
+        assert_eq!(
+            rewindable_user_rows(&reloaded_messages, &reloaded_rows, checkpointed),
+            vec![(2, PersistedRow { index: 2, id: 3 })]
+        );
+    }
+
+    #[test]
+    fn start_implementing_rewind_target_points_at_its_user_row() {
+        // The input handler appends the command row before the turn is submitted.
+        let messages = vec![
+            ThreadMessage::new(MessageRole::User, "Plan the change"),
+            ThreadMessage::new(MessageRole::Agent, "Here is the plan."),
+            ThreadMessage::new(MessageRole::User, "/start-implementing"),
+        ];
+        let aux = Default::default();
+        let rows = rewind::persisted_rows(&messages, &[], &MessageIds::default());
+
+        let target = turn_rewind_target(&messages, &aux, &rows, |turns| turns)
+            .expect("the start-implementing turn is rewindable");
+        assert_eq!(
+            (
+                target.message_id,
+                target.message_index,
+                target.timeline_turns
+            ),
+            (3, 2, 1)
+        );
+        let timeline = build_persisted_timeline(&rewind::persisted_snapshots(
+            rewind::conversation_snapshots(&messages, &aux, None),
+            &rows,
+        ));
+        let user_row = timeline[1].user_row.as_ref().expect("user row");
+        assert_eq!(user_row.content.as_deref(), Some("/start-implementing"));
+        assert_eq!(user_row.message_id, target.message_id);
+
+        // The assistant's plan is never the target of a turn.
+        assert!(turn_rewind_target(&messages[..2], &aux, &rows, |turns| turns).is_none());
+    }
+
+    #[test]
+    fn rewind_target_counts_stored_turns_through_the_timeline_offset() {
+        let messages = vec![
+            ThreadMessage::new(MessageRole::User, "First"),
+            ThreadMessage::new(MessageRole::Agent, "Done."),
+            ThreadMessage::new(MessageRole::User, "Second"),
+        ];
+        let rows = rewind::persisted_rows(&messages, &[], &MessageIds::default());
+        let target = turn_rewind_target(&messages, &Default::default(), &rows, |turns| turns + 2)
+            .expect("the user message is rewindable");
+        assert_eq!(target.timeline_turns, 3);
     }
 
     #[test]

@@ -310,27 +310,27 @@ impl TuiShell {
     }
 
     pub(super) fn rewind_targets(&self) -> Vec<(usize, usize, String)> {
-        let mut targets = Vec::new();
-        for (index, message) in self.messages.iter().enumerate() {
-            let message_id = index + 1;
-            if message.role != MessageRole::User
-                || !self
-                    .runtime
-                    .can_rewind_message(self.message_ids.id_at(index))
-            {
-                continue;
-            }
-            targets.push((
-                targets.len() + 1,
-                message_id,
-                if message.content.trim().is_empty() {
-                    t!("ui.rewind.empty_message").into_owned()
-                } else {
-                    truncate_rewind_preview(&message.content)
-                },
-            ));
-        }
-        targets
+        let rewindable =
+            super::rewindable_user_rows(&self.messages, &self.persisted_rows(), |message_id| {
+                self.runtime.can_rewind_message(message_id)
+            });
+        rewindable
+            .into_iter()
+            .enumerate()
+            .map(|(ordinal, (view_index, _))| {
+                let content = &self.messages[view_index].content;
+                (
+                    ordinal + 1,
+                    // The picker addresses rows of the view by position.
+                    view_index + 1,
+                    if content.trim().is_empty() {
+                        t!("ui.rewind.empty_message").into_owned()
+                    } else {
+                        truncate_rewind_preview(content)
+                    },
+                )
+            })
+            .collect()
     }
 
     pub(crate) fn handle_fork_slash(&mut self, message: &str) {
@@ -976,6 +976,8 @@ impl TuiShell {
         }
 
         self.set_input_mode(MainInputMode::Agent);
+        // The turn's user message is the `/start-implementing` row the input
+        // handler appended before dispatching here.
         let rewind = self.rewind_target_for_last_message();
         if let Err(err) = self.submit_runtime_action(|runtime| runtime.start_implementing(rewind)) {
             self.push_agent_message(err.to_string());

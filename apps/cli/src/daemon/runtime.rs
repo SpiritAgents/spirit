@@ -94,10 +94,10 @@ pub(crate) struct DaemonRuntime {
     exported_presentation_sequence: u64,
     /// Highest presentation sequence seen for the attached session.
     presentation_sequence: u64,
+    /// What the daemon stores of the session timeline, and whether this
+    /// client still owes it a push.
     timeline: TimelinePushState,
     timeline_revision: u64,
-    /// A turn this client drives is not reflected in the stored timeline yet.
-    timeline_push_due: bool,
     /// This client started the session's latest turn, so storing its timeline
     /// is this client's job; a turn another client submits is theirs to store.
     drives_turns: bool,
@@ -188,7 +188,6 @@ impl DaemonRuntime {
             presentation_sequence: 0,
             timeline: TimelinePushState::default(),
             timeline_revision: 0,
-            timeline_push_due: false,
             drives_turns: false,
             session_has_turn: false,
         })
@@ -230,7 +229,6 @@ impl DaemonRuntime {
         self.presentation_sequence = 0;
         self.timeline = TimelinePushState::default();
         self.timeline_revision = 0;
-        self.timeline_push_due = false;
         self.drives_turns = false;
         self.session_has_turn = false;
         self.pending_local_client_turn_ids.clear();
@@ -381,12 +379,11 @@ impl DaemonRuntime {
         }
         self.timeline = TimelinePushState::from_stored(stored.len(), &projected);
         self.timeline_revision = revision;
-        self.timeline_push_due = false;
     }
 
     fn mark_local_turn(&mut self) {
         self.drives_turns = true;
-        self.timeline_push_due = true;
+        self.timeline.mark_due();
     }
 
     /// The daemon accepted a new turn for the attached session.
@@ -397,9 +394,21 @@ impl DaemonRuntime {
     }
 
     /// True once a turn this client drives has settled and its timeline is
-    /// still to be stored.
+    /// still to be stored. Checked on every UI tick, so a push that failed
+    /// does not count until its next trigger.
     pub fn timeline_push_due(&self) -> bool {
-        self.timeline_push_due && !self.sync.is_busy_cache && !self.daemon_failed
+        self.timeline.is_due() && self.can_push_timeline()
+    }
+
+    /// True while the stored timeline lacks turns of this client, including
+    /// after a failed push. Checked where a push must not be missed: before
+    /// the client leaves the session and when it exits.
+    pub fn timeline_push_pending(&self) -> bool {
+        self.timeline.is_pending() && self.can_push_timeline()
+    }
+
+    fn can_push_timeline(&self) -> bool {
+        self.session_id.is_some() && !self.sync.is_busy_cache && !self.daemon_failed
     }
 
     /// Stored timeline turns that precede the projected turn at `projected_index`.
@@ -408,40 +417,40 @@ impl DaemonRuntime {
     }
 
     /// Stores the turns of `timeline` this client added or changed since the
-    /// timeline was last loaded or pushed.
+    /// timeline was last loaded or pushed. The push stays pending when the
+    /// daemon rejects it.
     pub fn push_desktop_timeline(&mut self, timeline: &[PersistedTimelineTurn]) -> Result<()> {
-        self.timeline_push_due = false;
-        let Some(push) = self.timeline.plan(timeline) else {
-            return Ok(());
-        };
         let session_id = self
             .session_id
             .clone()
             .ok_or_else(|| anyhow!("current connection has no session (host-only)"))?;
-        let turns = push
-            .turns
-            .iter()
-            .map(|(position, turn)| json!({ "position": position, "turn": turn }))
-            .collect::<Vec<_>>();
-        let result = self.client.call(
-            "session.pushDesktopTimeline",
-            json!({
-                "sessionId": session_id,
-                "presentationSequence": self.presentation_sequence,
-                "turnCount": push.turn_count,
-                "turns": turns,
-            }),
-        )?;
-        if let Some(revision) = result.get("revision").and_then(Value::as_u64) {
+        let presentation_sequence = self.presentation_sequence;
+        let client = &mut self.client;
+        let pushed = self.timeline.push(timeline, |push| {
+            let turns = push
+                .turns
+                .iter()
+                .map(|(position, turn)| json!({ "position": position, "turn": turn }))
+                .collect::<Vec<_>>();
+            let result = client.call(
+                "session.pushDesktopTimeline",
+                json!({
+                    "sessionId": session_id,
+                    "presentationSequence": presentation_sequence,
+                    "turnCount": push.turn_count,
+                    "turns": turns,
+                }),
+            )?;
+            logging::log_event(&format!(
+                "[daemon-runtime] pushed desktop timeline turns={} changed={}",
+                push.turn_count,
+                push.turns.len()
+            ));
+            Ok(result.get("revision").and_then(Value::as_u64))
+        })?;
+        if let Some(Some(revision)) = pushed {
             self.timeline_revision = revision;
         }
-        logging::log_event(&format!(
-            "[daemon-runtime] pushed desktop timeline turns={} changed={} revision={}",
-            push.turn_count,
-            push.turns.len(),
-            self.timeline_revision
-        ));
-        self.timeline.commit(push);
         Ok(())
     }
 
@@ -656,7 +665,7 @@ impl DaemonRuntime {
         // Turns the daemon starts on its own after a turn of this client (loop
         // iterations, background task notifications) are this client's to store.
         if for_this_session && self.drives_turns && self.sync.is_busy_cache {
-            self.timeline_push_due = true;
+            self.timeline.mark_due();
         }
     }
 

@@ -136,13 +136,73 @@ pub struct RewindRestoreOutcome {
     pub warnings: Vec<HostFileRewindWarning>,
 }
 
-/// Rewind message ids of a conversation view. Messages restored from a stored
-/// timeline keep the ids they were stored with; messages added afterwards are
-/// numbered by position, continuing after the highest restored id.
+/// Rewind message ids of the stored conversation, by position in it. Messages
+/// restored from a stored timeline keep the ids they were stored with;
+/// messages added afterwards are numbered by position, continuing after the
+/// highest restored id.
 #[derive(Clone, Debug, Default)]
 pub struct MessageIds {
     restored: Vec<usize>,
     offset: usize,
+}
+
+/// Where a row of the conversation view sits in the stored conversation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PersistedRow {
+    /// Position among the stored messages.
+    pub index: usize,
+    /// Rewind message id; also the `messageId` of its timeline row.
+    pub id: usize,
+}
+
+/// Maps every row of a conversation view to its place in the stored
+/// conversation. Session notices are shown by this client only and are never
+/// stored: they have no place, and the rows after them are numbered as if the
+/// notices were not there. Rewind targets, the rewindable check and the ids of
+/// pushed timeline rows all go through this mapping, so a message keeps one id.
+pub fn persisted_rows(
+    messages: &[ThreadMessage],
+    session_notices: &[ThreadMessage],
+    ids: &MessageIds,
+) -> Vec<Option<PersistedRow>> {
+    let mut stored = 0;
+    messages
+        .iter()
+        .map(|message| {
+            let is_notice = message.role == MessageRole::Agent
+                && message.tool_block.is_none()
+                && session_notices
+                    .iter()
+                    .any(|notice| notice.content == message.content);
+            if is_notice {
+                return None;
+            }
+            let row = PersistedRow {
+                index: stored,
+                id: ids.id_at(stored),
+            };
+            stored += 1;
+            Some(row)
+        })
+        .collect()
+}
+
+/// The stored form of view snapshots: rows without a place in the stored
+/// conversation are dropped, the others carry their stored ids.
+pub fn persisted_snapshots(
+    view_snapshots: Vec<ConversationMessageSnapshot>,
+    rows: &[Option<PersistedRow>],
+) -> Vec<ConversationMessageSnapshot> {
+    view_snapshots
+        .into_iter()
+        .zip(rows)
+        .filter_map(|(snapshot, row)| {
+            row.map(|row| ConversationMessageSnapshot {
+                id: row.id,
+                ..snapshot
+            })
+        })
+        .collect()
 }
 
 impl MessageIds {
@@ -158,11 +218,12 @@ impl MessageIds {
         }
     }
 
-    pub fn id_at(&self, message_index: usize) -> usize {
+    /// Id of the message at `stored_index` in the stored conversation.
+    pub fn id_at(&self, stored_index: usize) -> usize {
         self.restored
-            .get(message_index)
+            .get(stored_index)
             .copied()
-            .unwrap_or(message_index + 1 + self.offset)
+            .unwrap_or(stored_index + 1 + self.offset)
     }
 
     /// Stamps the ids onto snapshots that were numbered by position.
@@ -359,8 +420,10 @@ fn tool_block_from_snapshot(snapshot: &ToolBlockSnapshot) -> ToolUiBlock {
 #[cfg(test)]
 mod tests {
     use super::{
-        ConversationMessageRole, ConversationMessageSnapshot, MessageIds, TurnRewindTarget,
+        ConversationMessageRole, ConversationMessageSnapshot, MessageIds, PersistedRow,
+        TurnRewindTarget, conversation_snapshots, persisted_rows, persisted_snapshots,
     };
+    use crate::view::{MessageRole, ThreadMessage};
 
     fn snapshot(id: usize) -> ConversationMessageSnapshot {
         ConversationMessageSnapshot {
@@ -383,6 +446,51 @@ mod tests {
         assert_eq!(
             serde_json::to_value(target).expect("target serializes"),
             serde_json::json!({ "messageId": 5, "messageIndex": 4, "timelineTurns": 2 })
+        );
+    }
+
+    #[test]
+    fn persisted_rows_number_messages_as_if_session_notices_were_absent() {
+        let ids = MessageIds::from_snapshots(&[snapshot(1), snapshot(7)]);
+        let notice = ThreadMessage::new(MessageRole::Agent, "Session loaded: Fixture");
+        let messages = vec![
+            ThreadMessage::new(MessageRole::User, "First"),
+            ThreadMessage::new(MessageRole::Agent, "Done."),
+            notice.clone(),
+            ThreadMessage::new(MessageRole::User, "Second"),
+            notice.clone(),
+            // A user typing the notice text is still a stored message.
+            ThreadMessage::new(MessageRole::User, "Session loaded: Fixture"),
+        ];
+
+        let rows = persisted_rows(&messages, std::slice::from_ref(&notice), &ids);
+        assert_eq!(
+            rows,
+            vec![
+                Some(PersistedRow { index: 0, id: 1 }),
+                Some(PersistedRow { index: 1, id: 7 }),
+                None,
+                Some(PersistedRow { index: 2, id: 8 }),
+                None,
+                Some(PersistedRow { index: 3, id: 9 }),
+            ]
+        );
+
+        let stored = persisted_snapshots(
+            conversation_snapshots(&messages, &Default::default(), None),
+            &rows,
+        );
+        assert_eq!(
+            stored
+                .iter()
+                .map(|message| (message.id, message.content.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                (1, "First"),
+                (7, "Done."),
+                (8, "Second"),
+                (9, "Session loaded: Fixture")
+            ]
         );
     }
 

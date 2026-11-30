@@ -524,6 +524,10 @@ impl RuntimeHandle {
         self.backend.timeline_push_due()
     }
 
+    pub fn timeline_push_pending(&self) -> bool {
+        self.backend.timeline_push_pending()
+    }
+
     pub fn stored_timeline_turns_before(&self, projected_index: usize) -> usize {
         self.backend.stored_timeline_turns_before(projected_index)
     }
