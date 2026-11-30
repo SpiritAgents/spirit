@@ -68,8 +68,7 @@ export async function runDesktopAutomationOnce(
 
   const runId = randomUUID();
   const startedAtUnixMs = Date.now();
-  // `HostAutomationRun.sessionPath` holds the ID of the run's session.
-  const sessionPath = createSessionId();
+  const sessionId = createSessionId();
 
   let run: HostAutomationRun;
   if (input.triggerEvent) {
@@ -78,7 +77,7 @@ export async function runDesktopAutomationOnce(
       {
         id: runId,
         automationId: input.definition.id,
-        sessionPath,
+        sessionId,
         status: "running",
         startedAtUnixMs,
       },
@@ -95,7 +94,7 @@ export async function runDesktopAutomationOnce(
     run = await store.addRun(input.definition.id, {
       id: runId,
       automationId: input.definition.id,
-      sessionPath,
+      sessionId,
       status: "running",
       startedAtUnixMs,
     });
@@ -119,7 +118,7 @@ export async function runDesktopAutomationOnce(
     const runtimeInput: Parameters<typeof createAutomationRuntime>[0] = {
       definition: input.definition,
       config: input.config,
-      sessionId: sessionPath,
+      sessionId,
       runId,
       title: `${input.definition.title} · ${formatRunTimestamp(startedAtUnixMs)}`,
     };
@@ -147,7 +146,7 @@ export async function runDesktopAutomationOnce(
     for (let guard = 0; guard < AUTOMATION_RUN_MAX_GUARD_ROUNDS; guard += 1) {
       if (runtimeHandle.consumeTrustBlocked()) {
         run = await store.updateRun(input.definition.id, runId, { status: "blocked" });
-        await persistAutomationSession(deps, sessionPath, runtime, projection, persisted);
+        await persistAutomationSession(deps, sessionId, runtime, projection, persisted);
         deps.onRunUpdated?.(input.definition.id);
         deps.notifySessionListUpdated?.();
         return run;
@@ -161,7 +160,7 @@ export async function runDesktopAutomationOnce(
           continue;
         }
         run = await store.updateRun(input.definition.id, runId, { status: "blocked" });
-        await persistAutomationSession(deps, sessionPath, runtime, projection, persisted);
+        await persistAutomationSession(deps, sessionId, runtime, projection, persisted);
         deps.onRunUpdated?.(input.definition.id);
         deps.notifySessionListUpdated?.();
         return run;
@@ -175,7 +174,7 @@ export async function runDesktopAutomationOnce(
           continue;
         }
         run = await store.updateRun(input.definition.id, runId, { status: "blocked" });
-        await persistAutomationSession(deps, sessionPath, runtime, projection, persisted);
+        await persistAutomationSession(deps, sessionId, runtime, projection, persisted);
         deps.onRunUpdated?.(input.definition.id);
         deps.notifySessionListUpdated?.();
         return run;
@@ -190,7 +189,7 @@ export async function runDesktopAutomationOnce(
       throw new Error(`Automation run did not complete: ${result.kind}`);
     }
 
-    await persistAutomationSession(deps, sessionPath, runtime, projection, persisted);
+    await persistAutomationSession(deps, sessionId, runtime, projection, persisted);
 
     run = await store.updateRun(input.definition.id, runId, {
       status: "completed",
@@ -205,7 +204,7 @@ export async function runDesktopAutomationOnce(
       try {
         await persistAutomationSession(
           deps,
-          sessionPath,
+          sessionId,
           runtimeHandle.runtime,
           projection,
           persisted,

@@ -19,7 +19,7 @@ export async function renameSessionCommand(
 
     const id = sessionId.trim();
     if (!id) {
-      throw new Error(i18n.t("error.invalidSessionPath"));
+      throw new Error(i18n.t("error.invalidSessionId"));
     }
 
     const title = displayName.trim();

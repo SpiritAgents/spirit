@@ -18,6 +18,6 @@ test("setSessionPinnedCommand rejects an empty session ID", async () => {
 
   await assert.rejects(
     () => setSessionPinnedCommand(ctx, "   ", true),
-    /Invalid session path|无效的会话路径/,
+    /Invalid session ID|无效的会话 ID/,
   );
 });

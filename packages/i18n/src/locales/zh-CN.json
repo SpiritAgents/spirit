@@ -1183,7 +1183,7 @@
     "attachedFiles": "已附加文件：{{files}}",
     "fileChangeSnapshotMissing": "文件变更快照缺失，已跳过该项回溯。",
     "ephemeralSessionExpired": "临时调试会话不存在或已过期。",
-    "invalidSessionPath": "无效的会话路径。",
+    "invalidSessionId": "无效的会话 ID。",
     "emptyThreadDisplayName": "线程标题不能为空。",
     "cannotRenameBusyThread": "运行中的线程无法重命名。",
     "cannotDeleteBusyThread": "运行中的线程无法删除。",

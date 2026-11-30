@@ -1175,7 +1175,7 @@
     "attachedFiles": "Archivos adjuntos: {{files}}",
     "fileChangeSnapshotMissing": "Falta la instantánea del cambio de archivo; se omitió este elemento de retroceso.",
     "ephemeralSessionExpired": "La sesión de depuración temporal no existe o ha expirado.",
-    "invalidSessionPath": "Ruta de sesión no válida.",
+    "invalidSessionId": "ID de sesión no válido.",
     "emptyThreadDisplayName": "El título del hilo no puede estar vacío.",
     "cannotRenameBusyThread": "No se puede renombrar un hilo mientras está en ejecución.",
     "cannotDeleteBusyThread": "No se puede eliminar un hilo mientras está en ejecución.",

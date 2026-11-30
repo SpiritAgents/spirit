@@ -25,7 +25,7 @@ const fileSnippet = {
 const quote = {
   id: "quote-1",
   selectedText: "hello",
-  sessionPath: "/tmp/chats/chat-1.json",
+  sessionId: "/tmp/chats/chat-1.json",
   messageId: 7,
   origin: "side-chat",
 };
@@ -45,7 +45,7 @@ test("extractChipNavigateMeta follows document order of navigable chips", () => 
     { kind: "fileSnippet", sourceTabId: "tab-files-1" },
     {
       kind: "messageQuote",
-      quoteSessionPath: "/tmp/chats/chat-1.json",
+      quoteSessionId: "/tmp/chats/chat-1.json",
       quoteMessageId: 7,
       quoteOrigin: "side-chat",
     },

@@ -17,7 +17,7 @@ export type ComposerChipNavigateMeta = {
   kind: NavigableComposerChipKind;
   sourceTabId?: string;
   isPlan?: boolean;
-  quoteSessionPath?: string;
+  quoteSessionId?: string;
   quoteMessageId?: number;
   quoteOrigin?: QuoteChipOrigin;
 };

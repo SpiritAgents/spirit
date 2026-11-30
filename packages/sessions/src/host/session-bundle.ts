@@ -178,7 +178,7 @@ export function draftActiveSession(
   paneId?: string,
 ): ActiveSessionSnapshot {
   return {
-    filePath: id,
+    sessionId: id,
     displayName: DRAFT_SESSION_DISPLAY_NAME,
     kind: "stored",
     draft: true,
@@ -203,7 +203,7 @@ export function sessionBundleFromRestored(
     timelineSnapshot?: import("./message-timeline.js").DesktopTimelineTurnSnapshot[],
   ) => DesktopMessageTimeline,
 ): SessionBundle {
-  const id = restored.activeSession.filePath;
+  const id = restored.activeSession.sessionId;
   // A stored session without a turn is a draft another launch left behind.
   const draft =
     restored.activeSession.kind !== "ephemeral" &&

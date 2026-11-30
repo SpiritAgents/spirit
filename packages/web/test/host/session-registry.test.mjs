@@ -44,7 +44,7 @@ test("SessionRegistry beginNewActive creates a draft whose ID is a session ID", 
   assert.equal(bundle.draft, true);
   assert.equal(bundle.storedInDaemon, false);
   assert.deepEqual(bundle.activeSession, {
-    filePath: bundle.id,
+    sessionId: bundle.id,
     displayName: "New conversation",
     kind: "stored",
     draft: true,

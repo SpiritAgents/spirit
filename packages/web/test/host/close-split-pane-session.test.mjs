@@ -6,8 +6,8 @@ import { SessionRegistry } from "../../../../packages/sessions/dist/host/session
 import { restoreStoredSessionState } from "../../../../packages/sessions/dist/host/sessions.js";
 import { buildStoredSessionDocument, createTimelineStub } from "./stored-session-fixture.mjs";
 
-function createCloseSplitPaneContext(registry, visiblePaths) {
-  let visible = [...visiblePaths];
+function createCloseSplitPaneContext(registry, visibleSessionIds) {
+  let visible = [...visibleSessionIds];
   return {
     runSerialized: async (work) => work(),
     ensureInitialized: async () => {},
@@ -18,9 +18,9 @@ function createCloseSplitPaneContext(registry, visiblePaths) {
       return { ok: true };
     },
     syncActiveRuntimePointer: () => {},
-    visiblePaneSessionPaths: () => visible,
-    setVisiblePaneSessionPaths: (paths) => {
-      visible = [...paths];
+    visiblePaneSessionIds: () => visible,
+    setVisiblePaneSessionIds: (sessionIds) => {
+      visible = [...sessionIds];
     },
   };
 }
@@ -38,12 +38,12 @@ test("closeSplitPaneSessionCommand drops an empty pane draft and repoints the fo
   registry.activate(paneDraft);
 
   const ctx = createCloseSplitPaneContext(registry, [paneDraft.id, stored.id]);
-  const snapshot = await closeSplitPaneSessionCommand(ctx, { sessionPath: paneDraft.id });
+  const snapshot = await closeSplitPaneSessionCommand(ctx, { sessionId: paneDraft.id });
 
   assert.deepEqual(snapshot, { ok: true });
   assert.equal(registry.getActive(), stored);
   assert.equal(registry.get(paneDraft.id), undefined);
-  assert.deepEqual(ctx.visiblePaneSessionPaths(), [stored.id]);
+  assert.deepEqual(ctx.visiblePaneSessionIds(), [stored.id]);
 });
 
 test("closeSplitPaneSessionCommand keeps a session that has a conversation loaded", async () => {
@@ -57,9 +57,9 @@ test("closeSplitPaneSessionCommand keeps a session that has a conversation loade
   );
 
   const ctx = createCloseSplitPaneContext(registry, [foreground.id, stored.id]);
-  await closeSplitPaneSessionCommand(ctx, { sessionPath: stored.id });
+  await closeSplitPaneSessionCommand(ctx, { sessionId: stored.id });
 
   assert.equal(registry.get(stored.id), stored);
   assert.equal(registry.getActive(), foreground);
-  assert.deepEqual(ctx.visiblePaneSessionPaths(), [foreground.id]);
+  assert.deepEqual(ctx.visiblePaneSessionIds(), [foreground.id]);
 });

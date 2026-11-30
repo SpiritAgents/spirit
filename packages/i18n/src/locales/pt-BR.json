@@ -1175,7 +1175,7 @@
     "attachedFiles": "Arquivos anexados: {{files}}",
     "fileChangeSnapshotMissing": "Snapshot de alteração de arquivo ausente; este item de retrocesso foi pulado.",
     "ephemeralSessionExpired": "Sessão de depuração temporária não existe ou expirou.",
-    "invalidSessionPath": "Caminho de sessão inválido.",
+    "invalidSessionId": "ID de sessão inválido.",
     "emptyThreadDisplayName": "O título da thread não pode estar vazio.",
     "cannotRenameBusyThread": "Não é possível renomear uma thread em execução.",
     "cannotDeleteBusyThread": "Não é possível excluir uma thread em execução.",

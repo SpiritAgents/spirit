@@ -471,9 +471,9 @@ function handleWindowsLaunchArgv(argv: readonly string[]): boolean {
   return true;
 }
 
-async function handleSpiritOpenSessionFromProtocol(sessionPath: string): Promise<void> {
+async function handleSpiritOpenSessionFromProtocol(sessionId: string): Promise<void> {
   try {
-    const next = await invokeMainDesktopHostCommand("openSession", { path: sessionPath });
+    const next = await invokeMainDesktopHostCommand("openSession", { sessionId });
     if (isDesktopSnapshot(next)) {
       for (const window of BrowserWindow.getAllWindows()) {
         if (!window.isDestroyed()) {
@@ -496,7 +496,7 @@ async function replyFromNotification(
       request: {
         ...request,
         ...(context.requestId ? { requestId: context.requestId } : {}),
-        ...(context.sessionPath ? { sessionPath: context.sessionPath } : {}),
+        ...(context.sessionId ? { sessionId: context.sessionId } : {}),
       },
     });
     if (isDesktopSnapshot(next)) {
@@ -1337,8 +1337,8 @@ if (gotSpiritSingleInstanceLock) {
     });
     setNotificationOpenHandler(async (context) => {
       await focusOrCreateSpiritDesktopWindows();
-      if (context.sessionPath) {
-        await handleSpiritOpenSessionFromProtocol(context.sessionPath);
+      if (context.sessionId) {
+        await handleSpiritOpenSessionFromProtocol(context.sessionId);
         return;
       }
       if (context.automationId) {
@@ -1919,9 +1919,9 @@ if (gotSpiritSingleInstanceLock) {
     await startDesktopRemoteControlSync();
     await createMainWindow();
     refreshWindowsJumpList();
-    const openSessionFromQuickMenu = async (sessionPath: string) => {
+    const openSessionFromQuickMenu = async (sessionId: string) => {
       await focusOrCreateSpiritDesktopWindows();
-      await handleSpiritOpenSessionFromProtocol(sessionPath);
+      await handleSpiritOpenSessionFromProtocol(sessionId);
     };
     bindStatusTrayDeps({
       focusOrCreateMainWindow: focusOrCreateSpiritDesktopWindows,

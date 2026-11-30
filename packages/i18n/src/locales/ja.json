@@ -1175,7 +1175,7 @@
     "attachedFiles": "添付ファイル: {{files}}",
     "fileChangeSnapshotMissing": "ファイル変更のスナップショットがないため、この巻き戻し項目をスキップしました。",
     "ephemeralSessionExpired": "一時デバッグセッションが存在しないか、期限切れです。",
-    "invalidSessionPath": "無効なセッションパスです。",
+    "invalidSessionId": "無効なセッションIDです。",
     "emptyThreadDisplayName": "スレッドタイトルは空にできません。",
     "cannotRenameBusyThread": "実行中のスレッドの名前は変更できません。",
     "cannotDeleteBusyThread": "実行中のスレッドは削除できません。",

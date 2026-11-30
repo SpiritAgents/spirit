@@ -576,7 +576,7 @@ async function prepareServerRuntime(
         mcp: createNoopMcpAdapter(),
         stores: {
           createTodoStore: (scope) =>
-            createSessionTodoStore({ spiritDataDir, sessionId: scope.sessionKey }),
+            createSessionTodoStore({ spiritDataDir, sessionId: scope.sessionId }),
         },
         ...(isDreamCollector
           ? {
@@ -597,7 +597,7 @@ async function prepareServerRuntime(
                   options.onFileChange?.(change);
                 },
               },
-              todoScope: { sessionKey: sessionId },
+              todoScope: { sessionId },
             }),
         getApprovalLevel: () => currentApprovalLevel,
       },

@@ -16,12 +16,12 @@ test("dream store preserves records and source session progress", async () => {
     const record = await store.record({
       title: "Fixture",
       summary: "Preserve the existing persistence contract",
-      sourceSession: { path: "/fixture/chat.json", displayName: "Chat" },
+      sourceSession: { sessionId: "11111111-1111-4111-8111-111111111111", displayName: "Chat" },
     });
     assert.equal((await store.read(record.id))?.title, "Fixture");
 
     await store.upsertSessionProgress({
-      path: "/fixture/chat.json",
+      sessionId: "11111111-1111-4111-8111-111111111111",
       lastProcessedSavedAtUnixMs: 10,
       lastProcessedMessageCount: 2,
       lastProcessedPrefixHash: "prefix",
@@ -32,7 +32,10 @@ test("dream store preserves records and source session progress", async () => {
       scope: { workspaceRoot: "/fixture", gitBranch: "main" },
     });
     assert.deepEqual((await reloaded.read(record.id))?.sourceSessions, record.sourceSessions);
-    assert.equal((await reloaded.readSessionProgress("/fixture/chat.json"))?.lastRunAtUnixMs, 20);
+    assert.equal(
+      (await reloaded.readSessionProgress("11111111-1111-4111-8111-111111111111"))?.lastRunAtUnixMs,
+      20,
+    );
   } finally {
     await rm(spiritDataDir, { recursive: true, force: true });
   }

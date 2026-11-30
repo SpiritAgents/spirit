@@ -327,8 +327,8 @@ export async function createElectronHostApi(): Promise<HostApi> {
     listSessions() {
       return bridge.listSessions();
     },
-    openSession(path) {
-      return bridge.openSession(path);
+    openSession(sessionId) {
+      return bridge.openSession(sessionId);
     },
     beginSplitPaneSession(request) {
       return bridge.beginSplitPaneSession(request);
@@ -366,14 +366,14 @@ export async function createElectronHostApi(): Promise<HostApi> {
     checkoutPaneGitBranch(request) {
       return bridge.checkoutPaneGitBranch(request);
     },
-    deleteSession(path) {
-      return bridge.deleteSession(path);
+    deleteSession(sessionId) {
+      return bridge.deleteSession(sessionId);
     },
-    renameSession(path, displayName) {
-      return bridge.renameSession(path, displayName);
+    renameSession(sessionId, displayName) {
+      return bridge.renameSession(sessionId, displayName);
     },
-    setSessionPinned(path, pinned) {
-      return bridge.setSessionPinned(path, pinned);
+    setSessionPinned(sessionId, pinned) {
+      return bridge.setSessionPinned(sessionId, pinned);
     },
     listWorkspaceFileReferenceSuggestions(request) {
       return bridge.listWorkspaceFileReferenceSuggestions(request);

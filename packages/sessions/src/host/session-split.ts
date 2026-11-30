@@ -20,8 +20,8 @@ import {
 } from "./active-model-sync.js";
 
 export interface SessionSplitHostContext extends SessionActivationContext {
-  visiblePaneSessionPaths(): readonly string[];
-  setVisiblePaneSessionPaths(paths: readonly string[]): void;
+  visiblePaneSessionIds(): readonly string[];
+  setVisiblePaneSessionIds(sessionIds: readonly string[]): void;
 }
 
 function sessionIds(values: readonly string[]): string[] {
@@ -29,16 +29,16 @@ function sessionIds(values: readonly string[]): string[] {
 }
 
 /** Closing an empty split pane may remove the foreground bundle; repoint before buildSnapshot. */
-export async function ensureActiveFromVisiblePanePaths(
+export async function ensureActiveFromVisiblePaneSessions(
   ctx: SessionSplitHostContext,
-  visiblePaths: readonly string[],
+  visibleSessionIds: readonly string[],
 ): Promise<void> {
   const registry = ctx.sessionRegistry();
   if (registry.hasActive()) {
     return;
   }
 
-  for (const sessionId of visiblePaths) {
+  for (const sessionId of visibleSessionIds) {
     let bundle = registry.get(sessionId);
     if (!bundle) {
       try {
@@ -61,7 +61,7 @@ export async function ensureActiveFromVisiblePanePaths(
 export async function beginSplitPaneSessionCommand(
   ctx: SessionSplitHostContext,
   request: BeginSplitPaneSessionRequest,
-): Promise<{ sessionPath: string; snapshot?: DesktopSnapshot }> {
+): Promise<{ sessionId: string; snapshot?: DesktopSnapshot }> {
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
     const paneId = request.paneId.trim();
@@ -73,15 +73,15 @@ export async function beginSplitPaneSessionCommand(
     const registry = ctx.sessionRegistry();
     const bundle = registry.beginPaneSession(state.workspaceRoot, paneId, "default");
     bundle.activeModel = state.config.activeModel;
-    const sessionPath = bundle.id;
+    const sessionId = bundle.id;
 
     if (request.deferSnapshot) {
       await ctx.prepareNewSessionBundle(bundle);
-      return { sessionPath };
+      return { sessionId };
     }
 
-    const visible = sessionIds([...ctx.visiblePaneSessionPaths(), sessionPath]);
-    ctx.setVisiblePaneSessionPaths(visible);
+    const visible = sessionIds([...ctx.visiblePaneSessionIds(), sessionId]);
+    ctx.setVisiblePaneSessionIds(visible);
     ensureVisiblePaneActiveModels(
       visible
         .map((entry) => registry.get(entry))
@@ -91,7 +91,7 @@ export async function beginSplitPaneSessionCommand(
     await ctx.prepareNewSessionBundle(bundle);
 
     return {
-      sessionPath,
+      sessionId,
       snapshot: ctx.buildSnapshot(),
     };
   });
@@ -106,7 +106,7 @@ async function registerVisiblePaneSessions(
   ctx: SessionSplitHostContext,
   visible: readonly string[],
 ): Promise<void> {
-  ctx.setVisiblePaneSessionPaths(visible);
+  ctx.setVisiblePaneSessionIds(visible);
   for (const sessionId of visible) {
     try {
       await ensureStoredSessionBundleRegistered(ctx, sessionId);
@@ -129,26 +129,26 @@ export async function setVisiblePaneSessionsCommand(
 ): Promise<DesktopSnapshot> {
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
-    const visible = sessionIds(request.sessionPaths);
+    const visible = sessionIds(request.sessionIds);
     await registerVisiblePaneSessions(ctx, visible);
-    await ensureActiveFromVisiblePanePaths(ctx, visible);
+    await ensureActiveFromVisiblePaneSessions(ctx, visible);
     return ctx.buildSnapshot();
   });
 }
 
-/** Register visible pane bundles, optionally focus one path, return a single snapshot. */
+/** Register visible pane bundles, optionally focus one session, return a single snapshot. */
 export async function syncSplitPaneSessionsCommand(
   ctx: SessionSplitHostContext,
   request: SyncSplitPaneSessionsRequest,
 ): Promise<DesktopSnapshot> {
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
-    const visible = sessionIds(request.sessionPaths);
+    const visible = sessionIds(request.sessionIds);
     const registry = ctx.sessionRegistry();
 
     await registerVisiblePaneSessions(ctx, visible);
 
-    const focusSessionId = request.focusSessionPath?.trim();
+    const focusSessionId = request.focusSessionId?.trim();
     if (focusSessionId) {
       const bundle = registry.get(focusSessionId);
       if (!bundle) {
@@ -160,7 +160,7 @@ export async function syncSplitPaneSessionsCommand(
         await finishSessionActivationCommand(ctx, bundle);
       }
     } else {
-      await ensureActiveFromVisiblePanePaths(ctx, visible);
+      await ensureActiveFromVisiblePaneSessions(ctx, visible);
     }
 
     return ctx.buildSnapshot();
@@ -174,13 +174,13 @@ export async function focusPaneSessionCommand(
 ): Promise<DesktopSnapshot> {
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
-    const sessionId = request.sessionPath.trim();
+    const sessionId = request.sessionId.trim();
     if (!sessionId) {
       throw new Error("Split pane session is required.");
     }
     const registry = ctx.sessionRegistry();
     const previous = registry.getActive();
-    if (previous && ctx.visiblePaneSessionPaths().length > 1) {
+    if (previous && ctx.visiblePaneSessionIds().length > 1) {
       freezePaneActiveModelIfNeeded(previous, ctx.requireState());
     }
     const bundle = registry.get(sessionId);
@@ -202,7 +202,7 @@ export async function closeSplitPaneSessionCommand(
 ): Promise<DesktopSnapshot> {
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
-    const sessionId = request.sessionPath.trim();
+    const sessionId = request.sessionId.trim();
     const registry = ctx.sessionRegistry();
     const bundle = registry.get(sessionId);
     // A draft has nothing to keep. Any other session stays loaded and stored; a closed side
@@ -212,9 +212,9 @@ export async function closeSplitPaneSessionCommand(
       await releaseSessionBundle(bundle);
     }
 
-    const nextVisible = ctx.visiblePaneSessionPaths().filter((entry) => entry !== sessionId);
-    ctx.setVisiblePaneSessionPaths(nextVisible);
-    await ensureActiveFromVisiblePanePaths(ctx, nextVisible);
+    const nextVisible = ctx.visiblePaneSessionIds().filter((entry) => entry !== sessionId);
+    ctx.setVisiblePaneSessionIds(nextVisible);
+    await ensureActiveFromVisiblePaneSessions(ctx, nextVisible);
     return ctx.buildSnapshot();
   });
 }

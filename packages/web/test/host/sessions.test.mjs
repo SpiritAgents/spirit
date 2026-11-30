@@ -40,7 +40,7 @@ test("restoreStoredSessionState hydrates messages from the stored timeline under
   );
 
   assert.deepEqual(restored.activeSession, {
-    filePath: FIXTURE_SESSION_ID,
+    sessionId: FIXTURE_SESSION_ID,
     displayName: "Inspect this file",
     kind: "stored",
   });
@@ -115,7 +115,6 @@ test("storedSessionListItem lists a session under its ID", () => {
       transcriptPath: "D:/Spirit/data/sessions/x/transcript.jsonl",
     }),
     {
-      path: FIXTURE_SESSION_ID,
       sessionId: FIXTURE_SESSION_ID,
       displayName: "Listed",
       modifiedAtUnixMs: 7,

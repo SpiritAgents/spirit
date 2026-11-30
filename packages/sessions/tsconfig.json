@@ -42,7 +42,6 @@
     "src/lib/lazy-built-in-tool-display.ts",
     "src/lib/live-update.ts",
     "src/lib/pane-pending-turn-routing.ts",
-    "src/lib/session-path-kind.ts",
     "src/lib/subagent-display.ts",
     "src/lib/todo-tool-display.ts",
     "src/lib/tool-call-shimmer.ts",

@@ -15,7 +15,7 @@ export type GrepToolOutputMode = "content" | "files_with_matches" | "count_match
 
 export interface HostTodoScope {
   /** ID of the session the todos belong to. */
-  sessionKey: string;
+  sessionId: string;
 }
 
 export type HostTodoStatus = "pending" | "in_progress" | "completed";

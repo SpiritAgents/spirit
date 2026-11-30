@@ -8,16 +8,15 @@ export interface PaneSessionScopeHostContext {
 /** Temporarily activate a split pane session for turn commands, then restore foreground. */
 export async function withOptionalPaneSessionActivation<T>(
   ctx: PaneSessionScopeHostContext,
-  sessionPath: string | undefined,
+  sessionId: string | undefined,
   run: () => Promise<T>,
 ): Promise<T> {
-  const trimmed = sessionPath?.trim();
+  const trimmed = sessionId?.trim();
   if (!trimmed) {
     return run();
   }
 
   const registry = ctx.sessionRegistry();
-  const resolved = trimmed;
   const previousActive = registry.getActive();
   const previousActiveId = registry.activeSessionId();
   let restored = false;
@@ -31,7 +30,7 @@ export async function withOptionalPaneSessionActivation<T>(
   };
 
   try {
-    const target = registry.get(resolved);
+    const target = registry.get(trimmed);
     if (!target) {
       throw new Error("Session not found.");
     }

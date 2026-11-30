@@ -61,7 +61,7 @@ export type HostAutomationRunStatus = "running" | "blocked" | "completed" | "fai
 export interface HostAutomationRun {
   id: string;
   automationId: string;
-  sessionPath: string;
+  sessionId: string;
   status: HostAutomationRunStatus;
   startedAtUnixMs: number;
   triggerEventId?: string;
@@ -581,9 +581,7 @@ export class HostAutomationStore {
   async updateRun(
     automationId: string,
     runId: string,
-    patch: Partial<
-      Pick<HostAutomationRun, "status" | "completedAtUnixMs" | "error" | "sessionPath">
-    >,
+    patch: Partial<Pick<HostAutomationRun, "status" | "completedAtUnixMs" | "error" | "sessionId">>,
   ): Promise<HostAutomationRun> {
     return this.mutateFile(automationId, (file) => {
       const index = file.runs.findIndex((run) => run.id === runId);
@@ -593,7 +591,7 @@ export class HostAutomationStore {
       const current = file.runs[index]!;
       const next: HostAutomationRun = {
         ...current,
-        ...(patch.sessionPath !== undefined ? { sessionPath: patch.sessionPath } : {}),
+        ...(patch.sessionId !== undefined ? { sessionId: patch.sessionId } : {}),
         ...(patch.status !== undefined ? { status: patch.status } : {}),
         ...(patch.completedAtUnixMs !== undefined
           ? { completedAtUnixMs: patch.completedAtUnixMs }
@@ -744,7 +742,7 @@ function normalizeAutomationRun(value: unknown): HostAutomationRun | undefined {
   if (typeof record.automationId !== "string" || !record.automationId.trim()) {
     return undefined;
   }
-  if (typeof record.sessionPath !== "string" || !record.sessionPath.trim()) {
+  if (typeof record.sessionId !== "string" || !record.sessionId.trim()) {
     return undefined;
   }
   const status =
@@ -763,7 +761,7 @@ function normalizeAutomationRun(value: unknown): HostAutomationRun | undefined {
   return {
     id: record.id.trim(),
     automationId: record.automationId.trim(),
-    sessionPath: record.sessionPath.trim(),
+    sessionId: record.sessionId.trim(),
     status,
     startedAtUnixMs: record.startedAtUnixMs,
     ...(typeof record.triggerEventId === "string" && record.triggerEventId.trim()

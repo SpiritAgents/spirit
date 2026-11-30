@@ -514,16 +514,16 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
               }
             : undefined;
         let dreamSourceSession:
-          | { path: string; displayName?: string; savedAtUnixMs?: number }
+          | { sessionId: string; displayName?: string; savedAtUnixMs?: number }
           | undefined;
         if (
           dreamSourceSessionRaw &&
           typeof dreamSourceSessionRaw === "object" &&
-          typeof (dreamSourceSessionRaw as Record<string, unknown>)["path"] === "string"
+          typeof (dreamSourceSessionRaw as Record<string, unknown>)["sessionId"] === "string"
         ) {
           const raw = dreamSourceSessionRaw as Record<string, unknown>;
           dreamSourceSession = {
-            path: String(raw["path"]).trim(),
+            sessionId: String(raw["sessionId"]).trim(),
           };
           if (typeof raw["displayName"] === "string" && raw["displayName"].trim()) {
             dreamSourceSession.displayName = raw["displayName"].trim();

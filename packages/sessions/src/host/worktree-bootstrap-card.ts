@@ -22,8 +22,8 @@ export interface PendingWorktreeBootstrap {
   error?: string;
 }
 
-export function worktreeBootstrapToolCallId(sessionKey: string): string {
-  return `worktree-bootstrap:${sessionKey}`;
+export function worktreeBootstrapToolCallId(sessionId: string): string {
+  return `worktree-bootstrap:${sessionId}`;
 }
 
 export function buildWorktreeBootstrapToolSnapshot(
@@ -58,10 +58,10 @@ export function isWorktreeSubagentSession(summary: {
 
 export function upsertWorktreeBootstrapCardInTimeline(
   timeline: DesktopMessageTimeline,
-  sessionKey: string,
+  sessionId: string,
   phase: WorktreeBootstrapPhase,
 ): void {
-  const toolCallId = worktreeBootstrapToolCallId(sessionKey);
+  const toolCallId = worktreeBootstrapToolCallId(sessionId);
   const snapshot = buildWorktreeBootstrapToolSnapshot(phase);
   snapshot.toolCallId = toolCallId;
   timeline.upsertToolMessage(toolCallId, snapshot);

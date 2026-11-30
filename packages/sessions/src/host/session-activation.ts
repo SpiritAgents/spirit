@@ -12,7 +12,7 @@ import type { DesktopConfigFile, DesktopWorkspaceBinding } from "./storage.js";
 import { markClientStatePersisted, markTimelinesPersisted } from "./session-persistence.js";
 import { loadDaemonSession } from "./daemon-sessions.js";
 import {
-  isEphemeralDebugSessionPath,
+  isEphemeralDebugSessionId,
   restoreEphemeralSessionState,
   restoreStoredSessionState,
   type EphemeralSessionRecord,
@@ -49,7 +49,7 @@ export interface SessionActivationContext {
   /** Prepares a new empty session for use: tool executor and todo snapshot. */
   prepareNewSessionBundle(bundle: SessionBundle): Promise<void>;
   resetStreamingPlacementState(full: boolean, bundle: SessionBundle): void;
-  findEphemeralSession(filePath: string): EphemeralSessionRecord | undefined;
+  findEphemeralSession(sessionId: string): EphemeralSessionRecord | undefined;
   createMessageTimelineFromMessages(
     messages: ConversationMessageSnapshot[],
     timelineSnapshot?: DesktopTimelineTurnSnapshot[],
@@ -117,7 +117,7 @@ export async function ensureStoredSessionBundleRegistered(
   if (existing) {
     return existing;
   }
-  if (isEphemeralDebugSessionPath(sessionId)) {
+  if (isEphemeralDebugSessionId(sessionId)) {
     return null;
   }
   return loadSessionBundle(ctx, sessionId);
@@ -190,7 +190,7 @@ export async function openSessionCommand(
       await ctx.persistSessionBundle(leaving);
     }
 
-    if (isEphemeralDebugSessionPath(sessionId)) {
+    if (isEphemeralDebugSessionId(sessionId)) {
       const bundle = await registerEphemeralSessionBundle(ctx, sessionId);
       ctx.sessionRegistry().activate(bundle);
       await finishSessionActivationCommand(ctx, bundle, { sessionStartSource: "open" });
@@ -212,7 +212,7 @@ export async function openSessionCommand(
       ctx.scheduleSessionExtensionWarmup({
         type: "onSessionOpened",
         detail: {
-          filePath: bundle.id,
+          sessionId: bundle.id,
           displayName: bundle.activeSession?.displayName ?? "",
         },
       });
@@ -226,7 +226,7 @@ async function registerSessionBundleForOpen(
   ctx: SessionActivationContext,
   sessionId: string,
 ): Promise<SessionBundle> {
-  if (isEphemeralDebugSessionPath(sessionId)) {
+  if (isEphemeralDebugSessionId(sessionId)) {
     return registerEphemeralSessionBundle(ctx, sessionId);
   }
   const loaded = ctx.sessionRegistry().get(sessionId);
@@ -239,11 +239,11 @@ async function registerSessionBundleForOpen(
 
 export async function openSessionBackgroundCommand(
   ctx: SessionActivationContext,
-  filePath: string,
+  sessionId: string,
   options?: { clientHost?: import("../types.js").DesktopClientHost },
 ): Promise<DesktopSnapshot> {
   return ctx.runSerialized(async () => {
-    const bundle = await registerSessionBundleForOpen(ctx, filePath);
+    const bundle = await registerSessionBundleForOpen(ctx, sessionId);
     const basicInfoHost = basicInfoHostFromClientHost(options?.clientHost);
     if (basicInfoHost) {
       bundle.basicInfoHost = basicInfoHost;

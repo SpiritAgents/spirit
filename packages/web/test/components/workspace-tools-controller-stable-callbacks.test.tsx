@@ -30,7 +30,7 @@ test("workspace callbacks consumed by Markdown stay stable across snapshot rende
   const initialProps = {
     runtime,
     snapshot: null,
-    activeFilePath: null,
+    activeSessionId: null,
   } satisfies UseWorkspaceToolsControllerOptions;
   const { result, rerender } = renderHook(
     (props: UseWorkspaceToolsControllerOptions) => useWorkspaceToolsController(props),

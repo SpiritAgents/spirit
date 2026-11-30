@@ -1196,10 +1196,10 @@ export class AgentRuntime<Config, State, ToolRequest> {
     }
 
     try {
-      const sessionKey = resolveHookSessionContext(this.options).sessionId;
+      const sessionId = resolveHookSessionContext(this.options).sessionId;
       return await sync({
         messages: buildSessionTranscriptMessages(history),
-        ...(sessionKey !== undefined ? { sessionKey } : {}),
+        ...(sessionId !== undefined ? { sessionId } : {}),
       });
     } catch (error: unknown) {
       this.emitEvent({
@@ -1220,11 +1220,11 @@ export class AgentRuntime<Config, State, ToolRequest> {
     }
 
     try {
-      const sessionKey = resolveHookSessionContext(this.options).sessionId;
+      const sessionId = resolveHookSessionContext(this.options).sessionId;
       await sync({
         messages: buildSessionTranscriptMessages(history),
         subagentSessionId,
-        ...(sessionKey !== undefined ? { sessionKey } : {}),
+        ...(sessionId !== undefined ? { sessionId } : {}),
       });
     } catch (error: unknown) {
       this.emitEvent({
@@ -1239,10 +1239,10 @@ export class AgentRuntime<Config, State, ToolRequest> {
     if (!resolve) {
       return undefined;
     }
-    const sessionKey = resolveHookSessionContext(this.options).sessionId;
+    const sessionId = resolveHookSessionContext(this.options).sessionId;
     const resolved = resolve({
       subagentSessionId,
-      ...(sessionKey !== undefined ? { sessionKey } : {}),
+      ...(sessionId !== undefined ? { sessionId } : {}),
     })?.trim();
     return resolved || undefined;
   }
@@ -4280,7 +4280,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
         messages: buildSessionTranscriptMessages(record.llmHistory),
         subagentSessionId: sessionId,
         ...(resolveHookSessionContext(this.options).sessionId
-          ? { sessionKey: resolveHookSessionContext(this.options).sessionId! }
+          ? { sessionId: resolveHookSessionContext(this.options).sessionId! }
           : {}),
       });
     }

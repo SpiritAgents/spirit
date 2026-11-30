@@ -42,7 +42,7 @@ export async function beginSideChatPaneSessionCommand(
     const bundle = registry.beginPaneSession(state.workspaceRoot, paneId, "side-chat");
     bundle.activeModel = state.config.activeModel;
     await ctx.prepareNewSessionBundle(bundle);
-    return { sessionPath: bundle.id };
+    return { sessionId: bundle.id };
   });
 }
 
@@ -55,7 +55,7 @@ export async function forkSessionIntoSideChatCommand(
     await ctx.ensureInitialized(undefined, { fastPath: true });
     ctx.clearSubagentViewerTarget();
 
-    const sourceSessionId = request.sourceSessionPath.trim();
+    const sourceSessionId = request.sourceSessionId.trim();
     const targetPaneId = request.targetPaneId.trim();
     if (!sourceSessionId || !targetPaneId) {
       throw new Error(i18n.t("error.hostNotInitialized"));

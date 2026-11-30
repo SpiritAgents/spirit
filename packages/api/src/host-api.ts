@@ -261,7 +261,7 @@ export interface HostApi {
   openPathInDefaultApp(absolutePath: string): Promise<void>;
   resetSession(): Promise<DesktopSnapshot>;
   listSessions(): Promise<SessionListItem[]>;
-  openSession(path: string): Promise<DesktopSnapshot>;
+  openSession(sessionId: string): Promise<DesktopSnapshot>;
   beginSplitPaneSession(
     request: BeginSplitPaneSessionRequest,
   ): Promise<BeginSplitPaneSessionResponse>;
@@ -278,9 +278,9 @@ export interface HostApi {
   setPanePendingGitBranch(request: SetPanePendingGitBranchRequest): Promise<DesktopSnapshot>;
   setPaneWorkLocation(request: SetPaneWorkLocationRequest): Promise<DesktopSnapshot>;
   checkoutPaneGitBranch(request: CheckoutPaneGitBranchRequest): Promise<DesktopSnapshot>;
-  deleteSession(path: string): Promise<DesktopSnapshot>;
-  renameSession(path: string, displayName: string): Promise<DesktopSnapshot>;
-  setSessionPinned(path: string, pinned: boolean): Promise<DesktopSnapshot>;
+  deleteSession(sessionId: string): Promise<DesktopSnapshot>;
+  renameSession(sessionId: string, displayName: string): Promise<DesktopSnapshot>;
+  setSessionPinned(sessionId: string, pinned: boolean): Promise<DesktopSnapshot>;
   listWorkspaceFileReferenceSuggestions(
     request: QueryWorkspaceFileReferenceSuggestionsRequest,
   ): Promise<WorkspaceFileReferenceSuggestionsResponse>;

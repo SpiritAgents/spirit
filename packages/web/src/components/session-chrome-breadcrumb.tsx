@@ -59,7 +59,7 @@ function SessionChromeTitleTooltip({
 }) {
   return (
     <Tooltip<SessionGitTooltipItem>
-      getItemId={(tooltipItem) => tooltipItem.path}
+      getItemId={(tooltipItem) => tooltipItem.sessionId}
       delayDuration={300}
       closeDelayMs={120}
       anchorLingerMs={220}

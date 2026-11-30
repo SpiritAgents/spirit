@@ -32,12 +32,7 @@ describe("useConversationSessionFocusComposer", () => {
     const focusComposer = vi.fn();
     render(
       <StrictMode>
-        <FocusProbe
-          composerSessionKey="session-a"
-          focusComposer={focusComposer}
-          surfaceActive
-          ready
-        />
+        <FocusProbe sessionId="session-a" focusComposer={focusComposer} surfaceActive ready />
       </StrictMode>,
     );
 
@@ -49,7 +44,7 @@ describe("useConversationSessionFocusComposer", () => {
   test("does not focus again when in-page navigation settles on the same session", async () => {
     const focusComposer = vi.fn();
     const props = {
-      composerSessionKey: "session-a",
+      sessionId: "session-a",
       focusComposer,
       surfaceActive: true,
       ready: true,
@@ -81,7 +76,7 @@ describe("useConversationSessionFocusComposer", () => {
   test("focuses again when the same session returns from another surface", async () => {
     const focusComposer = vi.fn();
     const props = {
-      composerSessionKey: "session-a",
+      sessionId: "session-a",
       focusComposer,
       surfaceActive: true,
       ready: true,
@@ -127,7 +122,7 @@ describe("useConversationSessionFocusComposer", () => {
         focusedPaneRef.current = focusedPane;
       }, [focusedPane]);
       useConversationSessionFocusComposer({
-        composerSessionKey: "session-a",
+        sessionId: "session-a",
         surfaceActive,
         ready: true,
         focusComposer: () => {
@@ -170,7 +165,7 @@ describe("useConversationSessionFocusComposer", () => {
   test("focuses when the composer session changes without leaving the page", async () => {
     const focusComposer = vi.fn();
     const props = {
-      composerSessionKey: "session-a",
+      sessionId: "session-a",
       focusComposer,
       surfaceActive: true,
       ready: true,
@@ -185,7 +180,7 @@ describe("useConversationSessionFocusComposer", () => {
 
     rerender(
       <StrictMode>
-        <FocusProbe {...props} composerSessionKey="session-b" />
+        <FocusProbe {...props} sessionId="session-b" />
       </StrictMode>,
     );
     await flushScheduledFocus();

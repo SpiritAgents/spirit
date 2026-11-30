@@ -37,7 +37,7 @@ export function pickRecentSessionsForJumpList(
   sessions: readonly SessionListItem[],
 ): SessionListItem[] {
   return pickRecentSessions(
-    sessions.filter((session) => parseJumpListSessionId(session.path) !== null),
+    sessions.filter((session) => parseJumpListSessionId(session.sessionId) !== null),
     JUMP_LIST_RECENT_LIMIT,
   );
 }
@@ -81,7 +81,7 @@ export function buildWindowsJumpListCategories(input: {
       name: input.recentLabel,
       items: recentSessions.flatMap((session) => {
         // In-memory debug sessions have no session ID a later launch could open.
-        const sessionId = parseJumpListSessionId(session.path);
+        const sessionId = parseJumpListSessionId(session.sessionId);
         if (!sessionId) {
           return [];
         }

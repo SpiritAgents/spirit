@@ -70,7 +70,6 @@ test("startWorktreeBootstrapTurnCommand inserts user message and running worktre
     {
       validateWorktreeBootstrapPreconditions: () => {},
       executeWorktreeBootstrap: async () => {},
-      resolveWorktreeBootstrapSessionKey: () => "draft-test",
       setLastRuntimeError: () => {},
     },
     "build feature in worktree",

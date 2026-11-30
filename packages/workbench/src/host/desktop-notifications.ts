@@ -14,7 +14,7 @@ export type DesktopNotificationAction =
 export interface DesktopNotificationContext {
   automationId?: string;
   runId?: string;
-  sessionPath?: string;
+  sessionId?: string;
   requestId?: string;
   questionToolCallId?: string;
   questionId?: string;
@@ -92,7 +92,6 @@ function sessionTitle(sessionName: string): string {
 export async function notifySessionTaskComplete(input: {
   sessionId: string;
   sessionName: string;
-  sessionPath?: string;
   finalReply: string;
 }): Promise<void> {
   const target = await notificationAdapterWhenAway();
@@ -104,14 +103,13 @@ export async function notifySessionTaskComplete(input: {
     body: taskCompleteBody(input.finalReply),
     tag: `spirit-task-complete-${input.sessionId}`,
     kind: "task-complete",
-    context: input.sessionPath ? { sessionPath: input.sessionPath } : {},
+    context: { sessionId: input.sessionId },
   });
 }
 
 export type SessionPendingAttention = {
   sessionId: string;
   sessionName: string;
-  sessionPath?: string;
   /** Identifies the pending request; a changed key is a new request. */
   key: string;
 } & (
@@ -153,7 +151,7 @@ function approvalNotificationPayload(
       : { body: `${body}\n${i18n.t("notification.approval.returnToApp")}` }),
     context: {
       ...(entry.requestId ? { requestId: entry.requestId } : {}),
-      ...(entry.sessionPath ? { sessionPath: entry.sessionPath } : {}),
+      sessionId: entry.sessionId,
     },
   };
 }
@@ -190,7 +188,7 @@ function askQuestionsNotificationPayload(
       ...(pending.requestId ? { requestId: pending.requestId } : {}),
       questionToolCallId: pending.toolCallId,
       ...(singleQuestion ? { questionId: singleQuestion.id } : {}),
-      ...(entry.sessionPath ? { sessionPath: entry.sessionPath } : {}),
+      sessionId: entry.sessionId,
     },
   };
 }
@@ -258,7 +256,7 @@ export async function notifyAutomationRunFinished(
   const context = {
     automationId: definition.id,
     runId: run.id,
-    sessionPath: run.sessionPath,
+    sessionId: run.sessionId,
   };
   const tag = `spirit-automation-${definition.id}`;
   if (run.status === "completed") {

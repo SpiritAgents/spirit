@@ -1,5 +1,5 @@
 export type ThreadSidebarDigitShortcutBridge = {
-  resolveVisibleSessions(): ReadonlyArray<{ path: string }>;
+  resolveVisibleSessions(): ReadonlyArray<{ sessionId: string }>;
 };
 
 let bridge: ThreadSidebarDigitShortcutBridge | null = null;
@@ -14,7 +14,9 @@ export function unregisterThreadSidebarDigitShortcut(): void {
   bridge = null;
 }
 
-export function resolveVisibleSidebarSessionsForDigitShortcut(): ReadonlyArray<{ path: string }> {
+export function resolveVisibleSidebarSessionsForDigitShortcut(): ReadonlyArray<{
+  sessionId: string;
+}> {
   return bridge?.resolveVisibleSessions() ?? [];
 }
 

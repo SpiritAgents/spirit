@@ -11,7 +11,7 @@ afterEach(async () => {
   host = undefined;
 });
 
-const activeId = (snapshot) => snapshot.activeSession.filePath;
+const activeId = (snapshot) => snapshot.activeSession.sessionId;
 const conversation = (snapshot) =>
   snapshot.conversation.messages.map((message) => [message.role, message.content]);
 const stored = (sessionId) => host.client.call("session.loadStored", { sessionId });
@@ -56,8 +56,8 @@ test("a draft keeps its ID through the first turn and is listed afterwards", asy
   assert.notEqual(snapshot.activeSession.draft, true);
   const listed = await host.service.listSessions();
   assert.deepEqual(
-    listed.map((entry) => [entry.path, entry.sessionId, entry.displayName]),
-    [[draftId, draftId, "Name this session"]],
+    listed.map((entry) => [entry.sessionId, entry.displayName]),
+    [[draftId, "Name this session"]],
   );
 });
 
@@ -68,15 +68,15 @@ test("a draft that never ran a turn is discarded from the store", async () => {
   assert.deepEqual(rows(), [[firstDraft, 0]]);
 
   // A pane draft is dropped when its pane closes.
-  const { sessionPath: paneDraft } = await host.service.beginSplitPaneSession({ paneId: "pane-a" });
+  const { sessionId: paneDraft } = await host.service.beginSplitPaneSession({ paneId: "pane-a" });
   assert.notEqual(paneDraft, firstDraft);
-  await host.service.focusPaneSession({ sessionPath: paneDraft });
+  await host.service.focusPaneSession({ sessionId: paneDraft });
   assert.deepEqual(rows(), [
     [firstDraft, 0],
     [paneDraft, 0],
   ]);
   const since = host.rpcCalls.length;
-  await host.service.closeSplitPaneSession({ sessionPath: paneDraft });
+  await host.service.closeSplitPaneSession({ sessionId: paneDraft });
   assert.deepEqual(
     host.rpc("session.discardDraft", since).map((entry) => entry.params),
     [{ sessionId: paneDraft }],
@@ -104,7 +104,7 @@ test("a session that is not loaded can be renamed, pinned and deleted", async ()
   assert.equal(host.bundle(sessionId), undefined);
   let listed = await host.service.listSessions();
   assert.deepEqual(
-    listed.map((entry) => [entry.path, entry.displayName, typeof entry.pinnedAtUnixMs]),
+    listed.map((entry) => [entry.sessionId, entry.displayName, typeof entry.pinnedAtUnixMs]),
     [[sessionId, "Renamed", "number"]],
   );
   assert.equal((await stored(sessionId)).desktopMessageTimeline.length, 1);
@@ -179,19 +179,19 @@ test("a fork and a side chat are stored sessions that open by ID", async () => {
     ["assistant", "ok"],
   ]);
 
-  const { sessionPath: paneDraft } = await host.service.beginSideChatPaneSession({
+  const { sessionId: paneDraft } = await host.service.beginSideChatPaneSession({
     paneId: "side-pane",
   });
   await host.service.forkSessionIntoSideChat({
-    sourceSessionPath: sourceId,
+    sourceSessionId: sourceId,
     targetPaneId: "side-pane",
     messageId: firstAnswer.id,
   });
   // The pane keeps the ID it was given when it opened.
   const sideChatId = paneDraft;
   const split = await host.service.syncSplitPaneSessions({
-    sessionPaths: [forkId, sideChatId],
-    focusSessionPath: forkId,
+    sessionIds: [forkId, sideChatId],
+    focusSessionId: forkId,
   });
   assert.equal(split.paneSessions[sideChatId].activeSession.sideChat, true);
   assert.deepEqual(conversation(split.paneSessions[sideChatId]), [
@@ -204,7 +204,7 @@ test("a fork and a side chat are stored sessions that open by ID", async () => {
   assert.equal(kinds[forkId], "default");
   assert.equal(kinds[sideChatId], "side-chat");
   assert.deepEqual(
-    (await host.service.listSessions()).map((entry) => entry.path).sort(),
+    (await host.service.listSessions()).map((entry) => entry.sessionId).sort(),
     [sourceId, forkId].sort(),
   );
 
@@ -271,17 +271,17 @@ test("a split layout that names an unknown session restores a draft under that I
   const unknown = "5f0c2a53-3f0e-4f0b-9d0c-2b1c5a4f6e7d";
 
   const snapshot = await host.service.syncSplitPaneSessions({
-    sessionPaths: [foreground, unknown],
-    focusSessionPath: foreground,
+    sessionIds: [foreground, unknown],
+    focusSessionId: foreground,
   });
-  assert.equal(snapshot.paneSessions[unknown].activeSession.filePath, unknown);
+  assert.equal(snapshot.paneSessions[unknown].activeSession.sessionId, unknown);
   assert.equal(snapshot.paneSessions[unknown].activeSession.draft, true);
   assert.deepEqual(await host.service.listSessions(), []);
   await assert.rejects(host.service.openSession("9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d"));
 
   await host.turn("Start in the restored pane", unknown);
   assert.deepEqual(
-    (await host.service.listSessions()).map((entry) => entry.path),
+    (await host.service.listSessions()).map((entry) => entry.sessionId),
     [unknown],
   );
   assert.deepEqual(

@@ -90,12 +90,12 @@ test("approval toast actions retain their request identity across both activatio
   }
 });
 
-test("approval toast actions carry the owning session path", () => {
-  const sessionPath = "C:\\Users\\me\\.spirit\\chats\\chat-a;b.json";
+test("approval toast actions carry the owning session ID", () => {
+  const sessionId = "C:\\Users\\me\\.spirit\\chats\\chat-a;b.json";
   const xml = buildWindowsToastXml({
     title: "Approval",
     requestId: "request-1",
-    sessionPath,
+    sessionId,
     actions: [{ type: "button", text: "Allow" }],
   });
   const argumentsValue = xml.match(/arguments="([^"]+)"/)?.[1]?.replaceAll("&amp;", "&");
@@ -104,16 +104,16 @@ test("approval toast actions carry the owning session path", () => {
     kind: "action",
     actionIndex: 0,
     requestId: "request-1",
-    sessionPath,
+    sessionId,
   });
 });
 
-test("approval toast body clicks carry the owning session path", () => {
-  const sessionPath = "C:\\Users\\me\\.spirit\\chats\\chat-a;b.json";
+test("approval toast body clicks carry the owning session ID", () => {
+  const sessionId = "C:\\Users\\me\\.spirit\\chats\\chat-a;b.json";
   const xml = buildWindowsToastXml({
     title: "Approval",
     requestId: "request-1",
-    sessionPath,
+    sessionId,
     actions: [{ type: "button", text: "Allow" }],
   });
   const launch = xml.match(/<toast launch="([^"]+)"/)?.[1]?.replaceAll("&amp;", "&");
@@ -121,6 +121,6 @@ test("approval toast body clicks carry the owning session path", () => {
   assert.deepEqual(parseWindowsToastActivation({ arguments: launch }), {
     kind: "click",
     requestId: "request-1",
-    sessionPath,
+    sessionId,
   });
 });

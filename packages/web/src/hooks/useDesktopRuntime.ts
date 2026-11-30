@@ -40,7 +40,7 @@ import {
 import { resolveWorkspaceGroupingRoot } from "@/lib/workspace-grouping";
 import { patchActiveSessionSnapshotInList } from "@/lib/session-list-active-snapshot";
 import { resolvePaneDesktopSnapshot } from "@/lib/pane-desktop-snapshot";
-import { getWebClientViewingSessionPath, setWebClientViewingSessionPath } from "@/adapters/web";
+import { getWebClientViewingSessionId, setWebClientViewingSessionId } from "@/adapters/web";
 import { useDesktopNotifyRefresh } from "@/hooks/useDesktopNotifyRefresh";
 import type {
   AddModelRequest,
@@ -333,16 +333,16 @@ function isRemoteWebHostClient(apiKind: string | null | undefined): boolean {
 function webPollRequestForSnapshot(
   apiKind: string | null | undefined,
   snapshot: DesktopSnapshot | null | undefined,
-  viewingSessionPath?: string,
+  viewingSessionId?: string,
 ): import("../types").PollRequest | undefined {
   if (!isRemoteWebHostClient(apiKind)) {
     return undefined;
   }
-  const sessionPath =
-    viewingSessionPath?.trim() ??
-    getWebClientViewingSessionPath().trim() ??
-    snapshot?.activeSession?.filePath?.trim();
-  return sessionPath ? { sessionPath } : undefined;
+  const sessionId =
+    viewingSessionId?.trim() ??
+    getWebClientViewingSessionId().trim() ??
+    snapshot?.activeSession?.sessionId?.trim();
+  return sessionId ? { sessionId } : undefined;
 }
 
 function snapshotIncludesWorkspaceDoodleVariants(
@@ -363,7 +363,7 @@ function snapshotIncludesWorkspaceDoodleVariants(
 export function useDesktopRuntime() {
   const { api, error: hostError, kind, ready: hostReady } = useHostApi();
   const [snapshot, setSnapshot] = useState<DesktopSnapshot | null>(null);
-  const [webViewingSessionPath, setWebViewingSessionPath] = useState("");
+  const [webViewingSessionId, setWebViewingSessionId] = useState("");
   const [runtimeError, setRuntimeError] = useState("");
   const [webHostPairingRequired, setWebHostPairingRequired] = useState(false);
   const [composerSegments, setComposerSegments] = useState<RichSegment[]>(() => emptySegments());
@@ -399,16 +399,14 @@ export function useDesktopRuntime() {
     webFetchEnabled: true,
   });
   const [busyAction, setBusyAction] = useState<BusyAction>("");
-  const [paneWorkspaceBusySessionPath, setPaneWorkspaceBusySessionPath] = useState<string | null>(
-    null,
-  );
-  const [paneSendBusySessionPath, setPaneSendBusySessionPath] = useState<string | null>(null);
+  const [paneWorkspaceBusySessionId, setPaneWorkspaceBusySessionId] = useState<string | null>(null);
+  const [paneSendBusySessionId, setPaneSendBusySessionId] = useState<string | null>(null);
   const [layoutNavigationPending, setLayoutNavigationPendingState] = useState(false);
   const [sessions, setSessions] = useState<SessionListItem[]>([]);
   const [taskMenuItems, setTaskMenuItems] = useState<DesktopTaskMenuItem[]>([]);
-  const [unseenCompletedSessionPaths, setUnseenCompletedSessionPaths] = useState<
-    ReadonlySet<string>
-  >(() => new Set());
+  const [unseenCompletedSessionIds, setUnseenCompletedSessionIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const sessionsBusySnapshotRef = useRef<Map<string, boolean>>(new Map());
   const sessionListRevisionRef = useRef<number | undefined>(undefined);
   const [questionDrafts, setQuestionDrafts] = useState<Record<string, QuestionDraft>>({});
@@ -418,25 +416,25 @@ export function useDesktopRuntime() {
   const [agentModeChipDismissed, setAgentModeChipDismissed] = useState(false);
   const agentModeChipDismissedRef = useRef(false);
   const appliedConversationRevisionRef = useRef(0);
-  const appliedComposerSessionKeyRef = useRef("");
+  const appliedSessionIdRef = useRef("");
   const sessionNavigationGenerationRef = useRef(0);
   const [navigationDoodleVariant, setNavigationDoodleVariant] = useState<
     import("@/lib/doodle").DoodleVariantId | null
   >(null);
   const busyActionRef = useRef<BusyAction>("");
-  const paneWorkspaceBusySessionPathRef = useRef<string | null>(null);
+  const paneWorkspaceBusySessionIdRef = useRef<string | null>(null);
   const settingsRef = useRef(settings);
   const snapshotRef = useRef<DesktopSnapshot | null>(null);
-  const webViewingSessionPathRef = useRef("");
+  const webViewingSessionIdRef = useRef("");
 
-  const syncWebViewingSessionPath = useCallback((sessionPath: string | undefined) => {
-    const trimmed = sessionPath?.trim();
+  const syncWebViewingSessionId = useCallback((sessionId: string | undefined) => {
+    const trimmed = sessionId?.trim();
     if (!trimmed) {
       return;
     }
-    webViewingSessionPathRef.current = trimmed;
-    setWebClientViewingSessionPath(trimmed);
-    setWebViewingSessionPath(trimmed);
+    webViewingSessionIdRef.current = trimmed;
+    setWebClientViewingSessionId(trimmed);
+    setWebViewingSessionId(trimmed);
   }, []);
   const translucencySaveSeqRef = useRef(0);
   const translucencyInFlightRef = useRef(0);
@@ -477,7 +475,7 @@ export function useDesktopRuntime() {
       const loopEnabled =
         options?.loopEnabled ?? snapshotRef.current?.conversation.loopEnabled === true;
       const segments = buildPostSendComposerSegments(agentMode, loopEnabled);
-      const key = sessionUiKey(snapshotRef.current?.composerSessionKey);
+      const key = sessionUiKey(snapshotRef.current?.activeSession?.sessionId);
 
       setComposerSegments(segments);
       setComposerLocalFileAttachments([]);
@@ -503,17 +501,12 @@ export function useDesktopRuntime() {
   );
 
   const stashSessionUi = useCallback(
-    (
-      targetSnapshot:
-        | Pick<DesktopSnapshot, "composerSessionKey" | "activeSession">
-        | null
-        | undefined,
-    ) => {
+    (targetSnapshot: Pick<DesktopSnapshot, "activeSession"> | null | undefined) => {
       const snapshotLike = targetSnapshot ?? snapshotRef.current;
       if (snapshotLike?.activeSession?.readOnly) {
         return;
       }
-      const key = sessionUiKey(snapshotLike?.composerSessionKey);
+      const key = sessionUiKey(snapshotLike?.activeSession?.sessionId);
       if (!key) {
         return;
       }
@@ -539,14 +532,9 @@ export function useDesktopRuntime() {
   );
 
   const restoreSessionUi = useCallback(
-    (
-      targetSnapshot:
-        | Pick<DesktopSnapshot, "composerSessionKey" | "activeSession">
-        | null
-        | undefined,
-    ) => {
+    (targetSnapshot: Pick<DesktopSnapshot, "activeSession"> | null | undefined) => {
       const snapshotLike = targetSnapshot ?? snapshotRef.current;
-      const key = sessionUiKey(snapshotLike?.composerSessionKey);
+      const key = sessionUiKey(snapshotLike?.activeSession?.sessionId);
       if (snapshotLike?.activeSession?.readOnly) {
         setComposerSegments(emptySegments());
         setQuestionDrafts({});
@@ -583,11 +571,8 @@ export function useDesktopRuntime() {
   );
 
   const applyComposerSeed = useCallback(
-    (
-      seed: string,
-      targetSnapshot: Pick<DesktopSnapshot, "composerSessionKey" | "activeSession">,
-    ) => {
-      const key = sessionUiKey(targetSnapshot.composerSessionKey);
+    (seed: string, targetSnapshot: Pick<DesktopSnapshot, "activeSession">) => {
+      const key = sessionUiKey(targetSnapshot.activeSession?.sessionId);
       const seedSegments = syncSegmentsFromExternalValue(emptySegments(), seed);
       const seedPayload = {
         localFilePaths: [] as string[],
@@ -606,8 +591,8 @@ export function useDesktopRuntime() {
         agentModeChipDismissed: false,
       });
       persistSessionUiDraft(key, seedPayload);
-      const paneDraftKey = targetSnapshot.activeSession?.filePath
-        ? buildPaneComposerDraftKey(targetSnapshot.activeSession.filePath)
+      const paneDraftKey = targetSnapshot.activeSession?.sessionId
+        ? buildPaneComposerDraftKey(targetSnapshot.activeSession.sessionId)
         : "";
       if (paneDraftKey) {
         writeComposerDraft(paneDraftKey, {
@@ -636,8 +621,8 @@ export function useDesktopRuntime() {
   }, [busyAction]);
 
   useEffect(() => {
-    paneWorkspaceBusySessionPathRef.current = paneWorkspaceBusySessionPath;
-  }, [paneWorkspaceBusySessionPath]);
+    paneWorkspaceBusySessionIdRef.current = paneWorkspaceBusySessionId;
+  }, [paneWorkspaceBusySessionId]);
 
   useEffect(() => {
     snapshotRef.current = snapshot;
@@ -653,7 +638,7 @@ export function useDesktopRuntime() {
     ) {
       return;
     }
-    const key = sessionUiKey(snapshot?.composerSessionKey);
+    const key = sessionUiKey(snapshot?.activeSession?.sessionId);
     if (!key) {
       return;
     }
@@ -681,7 +666,7 @@ export function useDesktopRuntime() {
     questionDrafts,
     sessionUiKey,
     snapshot?.activeSession?.readOnly,
-    snapshot?.composerSessionKey,
+    snapshot?.activeSession?.sessionId,
   ]);
 
   const applySnapshot = useCallback(
@@ -692,7 +677,7 @@ export function useDesktopRuntime() {
         fromPaneWorkspaceSwitch?: boolean;
       },
     ) => {
-      if (paneWorkspaceBusySessionPathRef.current && !options?.fromPaneWorkspaceSwitch) {
+      if (paneWorkspaceBusySessionIdRef.current && !options?.fromPaneWorkspaceSwitch) {
         return;
       }
 
@@ -713,8 +698,7 @@ export function useDesktopRuntime() {
       }
 
       const revision = next.conversation.revision ?? 0;
-      const sessionKey = next.composerSessionKey;
-      const sameSession = sessionKey === appliedComposerSessionKeyRef.current;
+      const sameSession = (next.activeSession?.sessionId ?? "") === appliedSessionIdRef.current;
       if (sameSession && revision < appliedConversationRevisionRef.current) {
         return;
       }
@@ -725,16 +709,17 @@ export function useDesktopRuntime() {
 
       let effectiveNext = next;
       if (isRemoteWebHostClient(api?.kind)) {
-        const viewingPath = webViewingSessionPathRef.current.trim() || webViewingSessionPath.trim();
-        const incomingPath = next.activeSession?.filePath?.trim() ?? "";
-        if (viewingPath && incomingPath && viewingPath !== incomingPath) {
-          const projected = resolvePaneDesktopSnapshot(next, viewingPath);
+        const viewingSessionId =
+          webViewingSessionIdRef.current.trim() || webViewingSessionId.trim();
+        const incomingSessionId = next.activeSession?.sessionId?.trim() ?? "";
+        if (viewingSessionId && incomingSessionId && viewingSessionId !== incomingSessionId) {
+          const projected = resolvePaneDesktopSnapshot(next, viewingSessionId);
           if (projected) {
             effectiveNext = projected;
           }
         }
       }
-      appliedComposerSessionKeyRef.current = effectiveNext.composerSessionKey;
+      appliedSessionIdRef.current = effectiveNext.activeSession?.sessionId ?? "";
       appliedConversationRevisionRef.current = effectiveNext.conversation.revision ?? revision;
       setSnapshot(effectiveNext);
       setSessions((current) => {
@@ -801,16 +786,16 @@ export function useDesktopRuntime() {
         };
       });
     },
-    [api?.kind, webViewingSessionPath],
+    [api?.kind, webViewingSessionId],
   );
 
-  const acknowledgeSessionAttention = useCallback((path: string) => {
-    setUnseenCompletedSessionPaths((current) => {
-      if (!current.has(path)) {
+  const acknowledgeSessionAttention = useCallback((sessionId: string) => {
+    setUnseenCompletedSessionIds((current) => {
+      if (!current.has(sessionId)) {
         return current;
       }
       const next = new Set(current);
-      next.delete(path);
+      next.delete(sessionId);
       return next;
     });
   }, []);
@@ -821,20 +806,20 @@ export function useDesktopRuntime() {
     const newlyCompleted: string[] = [];
 
     for (const session of list) {
-      const wasBusy = prev.get(session.path) === true;
+      const wasBusy = prev.get(session.sessionId) === true;
       const nowBusy = session.isBusy === true;
-      nextBusy.set(session.path, nowBusy);
+      nextBusy.set(session.sessionId, nowBusy);
       if (wasBusy && !nowBusy && !session.isActive && !session.isBlocked) {
-        newlyCompleted.push(session.path);
+        newlyCompleted.push(session.sessionId);
       }
     }
     sessionsBusySnapshotRef.current = nextBusy;
 
     if (newlyCompleted.length > 0) {
-      setUnseenCompletedSessionPaths((current) => {
+      setUnseenCompletedSessionIds((current) => {
         const next = new Set(current);
-        for (const path of newlyCompleted) {
-          next.add(path);
+        for (const sessionId of newlyCompleted) {
+          next.add(sessionId);
         }
         return next;
       });
@@ -1021,7 +1006,7 @@ export function useDesktopRuntime() {
       try {
         const next = await api.bootstrap(request);
         if (isRemoteWebHostClient(api.kind)) {
-          syncWebViewingSessionPath(next.activeSession?.filePath);
+          syncWebViewingSessionId(next.activeSession?.sessionId);
         }
         applySnapshot(next);
         restoreSessionUi(next);
@@ -1035,7 +1020,7 @@ export function useDesktopRuntime() {
         setBusyAction("");
       }
     },
-    [api, applySnapshot, refreshSessions, restoreSessionUi, syncWebViewingSessionPath],
+    [api, applySnapshot, refreshSessions, restoreSessionUi, syncWebViewingSessionId],
   );
 
   const switchWorkspaceRoot = useCallback(
@@ -1088,15 +1073,15 @@ export function useDesktopRuntime() {
   }, [api, applySnapshot, refreshSessions, restoreSessionUi, stashSessionUi]);
 
   const switchPaneWorkspace = useCallback(
-    async (sessionPath: string, workspaceRoot: string): Promise<boolean> => {
+    async (sessionId: string, workspaceRoot: string): Promise<boolean> => {
       if (!api?.switchPaneWorkspace) {
         return false;
       }
 
-      setPaneWorkspaceBusySessionPath(sessionPath);
+      setPaneWorkspaceBusySessionId(sessionId);
       try {
         const next = await api.switchPaneWorkspace({
-          sessionPath,
+          sessionId,
           workspaceRoot,
           workspaceBinding: "project",
         });
@@ -1108,20 +1093,20 @@ export function useDesktopRuntime() {
         setRuntimeError(describeError(error));
         return false;
       } finally {
-        setPaneWorkspaceBusySessionPath(null);
+        setPaneWorkspaceBusySessionId(null);
       }
     },
     [api, applySnapshot],
   );
 
   const switchPaneModel = useCallback(
-    async (sessionPath: string, modelRef: ModelRef): Promise<boolean> => {
+    async (sessionId: string, modelRef: ModelRef): Promise<boolean> => {
       if (!api?.switchPaneModel) {
         return false;
       }
 
       try {
-        const next = await api.switchPaneModel({ sessionPath, modelRef });
+        const next = await api.switchPaneModel({ sessionId, modelRef });
         applySnapshot(next);
         setQuestionError("");
         setRuntimeError("");
@@ -1135,13 +1120,13 @@ export function useDesktopRuntime() {
   );
 
   const setPanePendingGitBranch = useCallback(
-    async (sessionPath: string, branch: string): Promise<boolean> => {
+    async (sessionId: string, branch: string): Promise<boolean> => {
       if (!api?.setPanePendingGitBranch) {
         return false;
       }
 
       try {
-        const next = await api.setPanePendingGitBranch({ sessionPath, branch });
+        const next = await api.setPanePendingGitBranch({ sessionId, branch });
         applySnapshot(next);
         setRuntimeError("");
         return true;
@@ -1154,13 +1139,13 @@ export function useDesktopRuntime() {
   );
 
   const setPaneWorkLocation = useCallback(
-    async (sessionPath: string, workLocation: WorkLocationKind): Promise<boolean> => {
+    async (sessionId: string, workLocation: WorkLocationKind): Promise<boolean> => {
       if (!api?.setPaneWorkLocation) {
         return false;
       }
 
       try {
-        const next = await api.setPaneWorkLocation({ sessionPath, workLocation });
+        const next = await api.setPaneWorkLocation({ sessionId, workLocation });
         applySnapshot(next);
         setRuntimeError("");
         return true;
@@ -1173,15 +1158,15 @@ export function useDesktopRuntime() {
   );
 
   const switchPaneToNoWorkspaceBinding = useCallback(
-    async (sessionPath: string): Promise<boolean> => {
+    async (sessionId: string): Promise<boolean> => {
       if (!api?.switchPaneWorkspace) {
         return false;
       }
 
-      setPaneWorkspaceBusySessionPath(sessionPath);
+      setPaneWorkspaceBusySessionId(sessionId);
       try {
         const next = await api.switchPaneWorkspace({
-          sessionPath,
+          sessionId,
           workspaceBinding: "none",
         });
         applySnapshot(next, { fromPaneWorkspaceSwitch: true });
@@ -1192,7 +1177,7 @@ export function useDesktopRuntime() {
         setRuntimeError(describeError(error));
         return false;
       } finally {
-        setPaneWorkspaceBusySessionPath(null);
+        setPaneWorkspaceBusySessionId(null);
       }
     },
     [api, applySnapshot],
@@ -1477,7 +1462,7 @@ export function useDesktopRuntime() {
           const pollRequest = webPollRequestForSnapshot(
             api.kind,
             snapshotRef.current,
-            webViewingSessionPathRef.current,
+            webViewingSessionIdRef.current,
           );
           const next = await api.poll(pollRequest);
           if (cancelled) {
@@ -1548,13 +1533,13 @@ export function useDesktopRuntime() {
           next = update.snapshot;
         }
         const previous = snapshotRef.current;
-        const prevPath = previous?.activeSession?.filePath;
-        const nextPath = next.activeSession?.filePath;
+        const prevSessionId = previous?.activeSession?.sessionId;
+        const nextSessionId = next.activeSession?.sessionId;
         const blockForegroundSwap =
           api.kind === "electron" &&
-          Boolean(prevPath) &&
-          Boolean(nextPath) &&
-          prevPath !== nextPath &&
+          Boolean(prevSessionId) &&
+          Boolean(nextSessionId) &&
+          prevSessionId !== nextSessionId &&
           busyActionRef.current !== "session" &&
           busyActionRef.current !== "session-mutation";
         if (blockForegroundSwap && previous) {
@@ -1562,7 +1547,6 @@ export function useDesktopRuntime() {
             ...next,
             activeSession: previous.activeSession!,
             conversation: previous.conversation,
-            composerSessionKey: previous.composerSessionKey,
           });
         } else {
           applySnapshot(next);
@@ -1659,7 +1643,7 @@ export function useDesktopRuntime() {
         const pollRequest = webPollRequestForSnapshot(
           api.kind,
           snapshotRef.current,
-          webViewingSessionPathRef.current,
+          webViewingSessionIdRef.current,
         );
         const next = await api.poll(pollRequest);
         if (cancelled) {
@@ -2760,7 +2744,7 @@ export function useDesktopRuntime() {
       }
 
       // If a session reset (Cmd+N / New Thread) or session open is still completing on the host,
-      // wait for it to settle before reading snapshot/targetSessionPath so messages typed in the
+      // wait for it to settle before reading snapshot/targetSessionId so messages typed in the
       // new-thread screen never leak into the previous historical session.
       let waitedForReset = false;
       while (pendingSessionNavigationRef.current) {
@@ -2817,21 +2801,21 @@ export function useDesktopRuntime() {
           setBusyAction("");
         }
       }
-      const targetSessionPath = waitedForReset
+      const targetSessionId = waitedForReset
         ? isRemoteWebHostClient(api.kind)
-          ? webViewingSessionPathRef.current.trim() || webViewingSessionPath.trim()
+          ? webViewingSessionIdRef.current.trim() || webViewingSessionId.trim()
           : undefined
-        : (request.sessionPath?.trim() ??
+        : (request.sessionId?.trim() ??
           (isRemoteWebHostClient(api.kind)
-            ? webViewingSessionPathRef.current.trim() || webViewingSessionPath.trim()
+            ? webViewingSessionIdRef.current.trim() || webViewingSessionId.trim()
             : undefined));
-      if (isRemoteWebHostClient(api.kind) && !targetSessionPath) {
+      if (isRemoteWebHostClient(api.kind) && !targetSessionId) {
         return false;
       }
       const latestSnapshot = snapshotRef.current ?? snapshot;
       const effectiveSnapshot =
-        targetSessionPath && latestSnapshot
-          ? resolvePaneDesktopSnapshot(latestSnapshot, targetSessionPath)
+        targetSessionId && latestSnapshot
+          ? resolvePaneDesktopSnapshot(latestSnapshot, targetSessionId)
           : latestSnapshot;
 
       if (effectiveSnapshot?.activeSession?.readOnly) {
@@ -2848,9 +2832,9 @@ export function useDesktopRuntime() {
         return false;
       }
 
-      const paneSendKey = targetSessionPath ? targetSessionPath : null;
+      const paneSendKey = targetSessionId ? targetSessionId : null;
       if (paneSendKey) {
-        setPaneSendBusySessionPath(paneSendKey);
+        setPaneSendBusySessionId(paneSendKey);
       } else {
         setBusyAction("send");
       }
@@ -2867,13 +2851,13 @@ export function useDesktopRuntime() {
           ...(request.chipNavigateMeta?.length
             ? { chipNavigateMeta: request.chipNavigateMeta }
             : {}),
-          ...(targetSessionPath ? { sessionPath: targetSessionPath } : {}),
+          ...(targetSessionId ? { sessionId: targetSessionId } : {}),
         });
         if (isRemoteWebHostClient(api.kind)) {
-          syncWebViewingSessionPath(next.activeSession?.filePath ?? targetSessionPath);
+          syncWebViewingSessionId(next.activeSession?.sessionId ?? targetSessionId);
         }
         applySnapshot(next);
-        if (!targetSessionPath) {
+        if (!targetSessionId) {
           resetComposerAfterSend(settingsRef.current.agentMode, {
             loopEnabled: next.conversation.loopEnabled === true,
           });
@@ -2886,7 +2870,7 @@ export function useDesktopRuntime() {
         return false;
       } finally {
         if (paneSendKey) {
-          setPaneSendBusySessionPath(null);
+          setPaneSendBusySessionId(null);
         } else {
           setBusyAction("");
         }
@@ -2899,8 +2883,8 @@ export function useDesktopRuntime() {
       composer,
       refreshSessions,
       snapshot,
-      syncWebViewingSessionPath,
-      webViewingSessionPath,
+      syncWebViewingSessionId,
+      webViewingSessionId,
     ],
   );
 
@@ -2966,9 +2950,9 @@ export function useDesktopRuntime() {
         const next = await api.abortConversation(request);
         applySnapshot(next);
         setRuntimeError("");
-        const targetSessionPath = request?.sessionPath?.trim();
-        const targetBusy = targetSessionPath
-          ? resolvePaneDesktopSnapshot(next, targetSessionPath)?.conversation.isBusy === true
+        const targetSessionId = request?.sessionId?.trim();
+        const targetBusy = targetSessionId
+          ? resolvePaneDesktopSnapshot(next, targetSessionId)?.conversation.isBusy === true
           : next.conversation.isBusy;
         if (!targetBusy) {
           void refreshSessions();
@@ -3166,7 +3150,7 @@ export function useDesktopRuntime() {
 
   const checkoutPaneGitBranch = useCallback(
     async (
-      sessionPath: string,
+      sessionId: string,
       branch: string,
       options?: { discardLocalChanges?: boolean },
     ): Promise<CheckoutGitBranchResult> => {
@@ -3177,7 +3161,7 @@ export function useDesktopRuntime() {
       setBusyAction("git");
       try {
         const next = await api.checkoutPaneGitBranch({
-          sessionPath,
+          sessionId,
           branch,
           discardLocalChanges: options?.discardLocalChanges === true,
         });
@@ -3412,7 +3396,7 @@ export function useDesktopRuntime() {
   );
 
   const submitApproval = useCallback(
-    async (decision: DesktopApprovalDecision, sessionPath?: string, requestId?: string) => {
+    async (decision: DesktopApprovalDecision, sessionId?: string, requestId?: string) => {
       if (!api) {
         return;
       }
@@ -3427,7 +3411,7 @@ export function useDesktopRuntime() {
         const next = await api.replyPendingApproval({
           decision,
           ...(requestId ? { requestId } : {}),
-          ...(sessionPath?.trim() ? { sessionPath: sessionPath.trim() } : {}),
+          ...(sessionId?.trim() ? { sessionId: sessionId.trim() } : {}),
         });
         applySnapshot(next);
         setApprovalGuidance("");
@@ -3570,7 +3554,7 @@ export function useDesktopRuntime() {
 
   const submitQuestions = useCallback(
     async (
-      sessionPath?: string,
+      sessionId?: string,
       questionsSource?: typeof pendingQuestions,
       draftsSource?: Record<string, QuestionDraft>,
     ) => {
@@ -3593,7 +3577,7 @@ export function useDesktopRuntime() {
         const next = await api.replyPendingQuestions({
           result: built.result,
           ...(effectiveQuestions.requestId ? { requestId: effectiveQuestions.requestId } : {}),
-          ...(sessionPath?.trim() ? { sessionPath: sessionPath.trim() } : {}),
+          ...(sessionId?.trim() ? { sessionId: sessionId.trim() } : {}),
         });
         applySnapshot(next);
         setQuestionError("");
@@ -3608,7 +3592,7 @@ export function useDesktopRuntime() {
   );
 
   const skipQuestions = useCallback(
-    async (sessionPath?: string, questionsSource?: typeof pendingQuestions) => {
+    async (sessionId?: string, questionsSource?: typeof pendingQuestions) => {
       const effectiveQuestions = questionsSource ?? pendingQuestions;
       if (!api || !effectiveQuestions) {
         return;
@@ -3619,7 +3603,7 @@ export function useDesktopRuntime() {
         const next = await api.replyPendingQuestions({
           result: { status: "skipped" },
           ...(effectiveQuestions.requestId ? { requestId: effectiveQuestions.requestId } : {}),
-          ...(sessionPath?.trim() ? { sessionPath: sessionPath.trim() } : {}),
+          ...(sessionId?.trim() ? { sessionId: sessionId.trim() } : {}),
         });
         applySnapshot(next);
         setQuestionError("");
@@ -3634,11 +3618,11 @@ export function useDesktopRuntime() {
   );
 
   const openSession = useCallback(
-    async (path: string): Promise<boolean> => {
+    async (sessionId: string): Promise<boolean> => {
       if (!api) {
         return false;
       }
-      acknowledgeSessionAttention(path);
+      acknowledgeSessionAttention(sessionId);
       const navGeneration = sessionNavigationGenerationRef.current + 1;
       sessionNavigationGenerationRef.current = navGeneration;
       busyActionRef.current = "session";
@@ -3646,12 +3630,12 @@ export function useDesktopRuntime() {
       const run = (async () => {
         try {
           stashSessionUi(snapshotRef.current);
-          const next = await api.openSession(path);
+          const next = await api.openSession(sessionId);
           if (navGeneration !== sessionNavigationGenerationRef.current) {
             return false;
           }
           if (isRemoteWebHostClient(api.kind)) {
-            syncWebViewingSessionPath(next.activeSession?.filePath ?? path);
+            syncWebViewingSessionId(next.activeSession?.sessionId ?? sessionId);
           }
           applySnapshot(next, { navGeneration });
           restoreSessionUi(next);
@@ -3682,7 +3666,7 @@ export function useDesktopRuntime() {
       refreshSessions,
       restoreSessionUi,
       stashSessionUi,
-      syncWebViewingSessionPath,
+      syncWebViewingSessionId,
     ],
   );
 
@@ -3713,11 +3697,11 @@ export function useDesktopRuntime() {
   );
 
   const setVisiblePaneSessions = useCallback(
-    async (sessionPaths: string[]) => {
+    async (sessionIds: string[]) => {
       if (!api?.setVisiblePaneSessions) {
         return;
       }
-      const next = await api.setVisiblePaneSessions({ sessionPaths });
+      const next = await api.setVisiblePaneSessions({ sessionIds });
       const navGeneration =
         busyActionRef.current === "session" ? sessionNavigationGenerationRef.current : undefined;
       applySnapshot(next, navGeneration !== undefined ? { navGeneration } : undefined);
@@ -3726,34 +3710,34 @@ export function useDesktopRuntime() {
   );
 
   const syncSplitPaneSessions = useCallback(
-    async (sessionPaths: string[], focusSessionPath?: string) => {
+    async (sessionIds: string[], focusSessionId?: string) => {
       if (!api?.syncSplitPaneSessions) {
         return;
       }
-      const next = await api.syncSplitPaneSessions({ sessionPaths, focusSessionPath });
+      const next = await api.syncSplitPaneSessions({ sessionIds, focusSessionId });
       applySnapshot(next);
     },
     [api, applySnapshot],
   );
 
   const focusPaneSession = useCallback(
-    async (sessionPath: string) => {
+    async (sessionId: string) => {
       if (!api?.focusPaneSession) {
         return;
       }
-      acknowledgeSessionAttention(sessionPath);
-      const next = await api.focusPaneSession({ sessionPath });
+      acknowledgeSessionAttention(sessionId);
+      const next = await api.focusPaneSession({ sessionId });
       applySnapshot(next);
     },
     [acknowledgeSessionAttention, api, applySnapshot],
   );
 
   const closeSplitPaneSession = useCallback(
-    async (sessionPath: string) => {
+    async (sessionId: string) => {
       if (!api?.closeSplitPaneSession) {
         return;
       }
-      const next = await api.closeSplitPaneSession({ sessionPath });
+      const next = await api.closeSplitPaneSession({ sessionId });
       applySnapshot(next);
       void refreshSessions();
     },
@@ -3761,16 +3745,16 @@ export function useDesktopRuntime() {
   );
 
   const deleteSession = useCallback(
-    async (path: string) => {
+    async (sessionId: string) => {
       if (!api) {
         return;
       }
-      acknowledgeSessionAttention(path);
+      acknowledgeSessionAttention(sessionId);
       const navGeneration = sessionNavigationGenerationRef.current + 1;
       sessionNavigationGenerationRef.current = navGeneration;
       setBusyAction("session-mutation");
       try {
-        const next = await api.deleteSession(path);
+        const next = await api.deleteSession(sessionId);
         if (navGeneration !== sessionNavigationGenerationRef.current) {
           return;
         }
@@ -3791,13 +3775,13 @@ export function useDesktopRuntime() {
   );
 
   const renameSession = useCallback(
-    async (path: string, displayName: string) => {
+    async (sessionId: string, displayName: string) => {
       if (!api) {
         return;
       }
       setBusyAction("session-mutation");
       try {
-        const next = await api.renameSession(path, displayName);
+        const next = await api.renameSession(sessionId, displayName);
         applySnapshot(next);
         setRuntimeError("");
         void refreshSessions();
@@ -3812,13 +3796,13 @@ export function useDesktopRuntime() {
   );
 
   const setSessionPinned = useCallback(
-    async (path: string, pinned: boolean) => {
+    async (sessionId: string, pinned: boolean) => {
       if (!api) {
         return;
       }
       setBusyAction("session-mutation");
       try {
-        const next = await api.setSessionPinned(path, pinned);
+        const next = await api.setSessionPinned(sessionId, pinned);
         applySnapshot(next);
         setRuntimeError("");
         void refreshSessions();
@@ -3852,8 +3836,8 @@ export function useDesktopRuntime() {
       setBusyAction("session-mutation");
       try {
         for (const session of workspaceSessions) {
-          acknowledgeSessionAttention(session.path);
-          await api.deleteSession(session.path);
+          acknowledgeSessionAttention(session.sessionId);
+          await api.deleteSession(session.sessionId);
         }
         const next = await api.forgetWorkspace({ workspaceRoot: workspacePath });
         applySnapshot(next);
@@ -4023,11 +4007,11 @@ export function useDesktopRuntime() {
             return false;
           }
           if (isRemoteWebHostClient(api.kind)) {
-            syncWebViewingSessionPath(next.activeSession?.filePath);
+            syncWebViewingSessionId(next.activeSession?.sessionId);
           }
           applySnapshot(next, { navGeneration });
           restoreSessionUi(next);
-          commitDoodleNavigation(navGeneration, next.composerSessionKey);
+          commitDoodleNavigation(navGeneration, next.activeSession?.sessionId ?? "");
           setNavigationDoodleVariant(null);
           if (options?.composerSeed !== undefined) {
             applyComposerSeed(options.composerSeed, next);
@@ -4063,7 +4047,7 @@ export function useDesktopRuntime() {
       refreshSessions,
       restoreSessionUi,
       stashSessionUi,
-      syncWebViewingSessionPath,
+      syncWebViewingSessionId,
     ],
   );
 
@@ -4095,7 +4079,7 @@ export function useDesktopRuntime() {
       const pollRequest = webPollRequestForSnapshot(
         api.kind,
         snapshotRef.current,
-        webViewingSessionPathRef.current,
+        webViewingSessionIdRef.current,
       );
       const next = await api.poll(pollRequest);
       applySnapshot(next);
@@ -4111,8 +4095,8 @@ export function useDesktopRuntime() {
     apiReady: hostReady,
     hostConnectionError: hostError,
     busyAction,
-    paneWorkspaceBusySessionPath,
-    paneSendBusySessionPath,
+    paneWorkspaceBusySessionId,
+    paneSendBusySessionId,
     layoutNavigationPending,
     setLayoutNavigationPending,
     agentModeChipDismissed,
@@ -4123,9 +4107,9 @@ export function useDesktopRuntime() {
     setComposerFromPlain,
     resetComposerAfterSend,
     hostKind: kind,
-    viewingSessionPath: isRemoteWebHostClient(kind)
-      ? webViewingSessionPath || snapshot?.activeSession?.filePath || null
-      : (snapshot?.activeSession?.filePath ?? null),
+    viewingSessionId: isRemoteWebHostClient(kind)
+      ? webViewingSessionId || snapshot?.activeSession?.sessionId || null
+      : (snapshot?.activeSession?.sessionId ?? null),
     pendingQuestions,
     questionDrafts,
     questionError,
@@ -4145,7 +4129,7 @@ export function useDesktopRuntime() {
     runtimeError,
     sessions,
     taskMenuItems,
-    unseenCompletedSessionPaths,
+    unseenCompletedSessionIds,
     settings,
     snapshot,
     summary,

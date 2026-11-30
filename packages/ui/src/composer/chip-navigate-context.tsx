@@ -21,7 +21,7 @@ export type ComposerChipNavigateTarget =
   | { kind: "prDiff"; prUrl: string; sourceTabId?: string }
   | {
       kind: "messageQuote";
-      quoteSessionPath?: string;
+      quoteSessionId?: string;
       quoteMessageId?: number;
       quoteOrigin?: QuoteChipOrigin;
     };

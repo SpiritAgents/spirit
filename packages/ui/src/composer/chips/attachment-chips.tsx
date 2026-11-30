@@ -230,7 +230,7 @@ export function MessageQuoteChip({ attachment }: { attachment: MessageQuoteAttac
     <NavigableChipShell
       target={{
         kind: "messageQuote",
-        quoteSessionPath: attachment.sessionPath,
+        quoteSessionId: attachment.sessionId,
         quoteMessageId: attachment.messageId,
         quoteOrigin: attachment.origin,
       }}

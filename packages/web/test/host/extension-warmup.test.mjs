@@ -95,7 +95,7 @@ test("ExtensionWarmupCoordinator runs session trigger dispatch", async () => {
       type: "session",
       event: {
         type: "onSessionOpened",
-        detail: { filePath: "/tmp/session.json", displayName: "Session" },
+        detail: { sessionId: "session-1", displayName: "Session" },
       },
     },
     callbacks,

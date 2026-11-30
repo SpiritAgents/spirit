@@ -18,13 +18,13 @@ export interface HostDreamScope {
 export type HostDreamRecordStatus = "active" | "superseded" | "deleted";
 
 export interface HostDreamSourceSessionRef {
-  path: string;
+  sessionId: string;
   displayName?: string;
   savedAtUnixMs?: number;
 }
 
 export interface HostDreamSessionProgress {
-  path: string;
+  sessionId: string;
   displayName?: string;
   lastProcessedSavedAtUnixMs: number;
   lastProcessedMessageCount: number;
@@ -71,7 +71,7 @@ export interface HostDreamUpdateInput {
 }
 
 export interface HostDreamSessionProgressInput {
-  path: string;
+  sessionId: string;
   displayName?: string;
   lastProcessedSavedAtUnixMs: number;
   lastProcessedMessageCount: number;
@@ -254,9 +254,9 @@ export class HostDreamStore {
     );
   }
 
-  async readSessionProgress(sessionPath: string): Promise<HostDreamSessionProgress | undefined> {
+  async readSessionProgress(sessionId: string): Promise<HostDreamSessionProgress | undefined> {
     const file = await this.loadFile();
-    return file.sessionProgress.find((entry) => entry.path === sessionPath);
+    return file.sessionProgress.find((entry) => entry.sessionId === sessionId);
   }
 
   async upsertSessionProgress(
@@ -265,7 +265,9 @@ export class HostDreamStore {
     return serializeByPath(this.filePath, async () => {
       const file = await this.loadFile();
       const normalized = normalizeRequiredSessionProgressInput(input);
-      const index = file.sessionProgress.findIndex((entry) => entry.path === normalized.path);
+      const index = file.sessionProgress.findIndex(
+        (entry) => entry.sessionId === normalized.sessionId,
+      );
       if (index < 0) {
         file.sessionProgress.push(normalized);
         await this.saveFile(file);
@@ -373,14 +375,14 @@ function normalizeSourceSession(value: unknown): HostDreamSourceSessionRef | und
     return undefined;
   }
   const source = value as Partial<HostDreamSourceSessionRef>;
-  const sourcePath = normalizeOptionalText(source.path);
-  if (!sourcePath) {
+  const sessionId = normalizeOptionalText(source.sessionId);
+  if (!sessionId) {
     return undefined;
   }
   const displayName = normalizeOptionalText(source.displayName);
   const savedAtUnixMs = normalizeUnixMs(source.savedAtUnixMs);
   return {
-    path: sourcePath,
+    sessionId,
     ...(displayName ? { displayName } : {}),
     ...(savedAtUnixMs !== undefined ? { savedAtUnixMs } : {}),
   };
@@ -391,13 +393,13 @@ function normalizeSessionProgress(value: unknown): HostDreamSessionProgress | un
     return undefined;
   }
   const progress = value as Partial<HostDreamSessionProgress>;
-  const pathValue = normalizeOptionalText(progress.path);
+  const sessionId = normalizeOptionalText(progress.sessionId);
   const lastProcessedSavedAtUnixMs = normalizeUnixMs(progress.lastProcessedSavedAtUnixMs);
   const lastProcessedMessageCount = normalizeNonNegativeInt(progress.lastProcessedMessageCount);
   const lastProcessedPrefixHash = normalizeOptionalText(progress.lastProcessedPrefixHash);
   const lastRunAtUnixMs = normalizeUnixMs(progress.lastRunAtUnixMs);
   if (
-    !pathValue ||
+    !sessionId ||
     lastProcessedSavedAtUnixMs === undefined ||
     lastProcessedMessageCount === undefined ||
     !lastProcessedPrefixHash ||
@@ -408,7 +410,7 @@ function normalizeSessionProgress(value: unknown): HostDreamSessionProgress | un
   const displayName = normalizeOptionalText(progress.displayName);
   const cooldownUntilUnixMs = normalizeUnixMs(progress.cooldownUntilUnixMs);
   return {
-    path: pathValue,
+    sessionId,
     ...(displayName ? { displayName } : {}),
     lastProcessedSavedAtUnixMs,
     lastProcessedMessageCount,
@@ -460,13 +462,13 @@ function appendSourceSession(
   existing: HostDreamSourceSessionRef[],
   next: HostDreamSourceSessionRef,
 ): HostDreamSourceSessionRef[] {
-  const index = existing.findIndex((entry) => entry.path === next.path);
+  const index = existing.findIndex((entry) => entry.sessionId === next.sessionId);
   if (index < 0) {
     return [...existing, next];
   }
   const current = existing[index]!;
   const merged: HostDreamSourceSessionRef = {
-    path: current.path,
+    sessionId: current.sessionId,
     ...(next.displayName
       ? { displayName: next.displayName }
       : current.displayName

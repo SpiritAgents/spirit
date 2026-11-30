@@ -1,11 +1,11 @@
 import {
-  collectPaneSessionPaths,
+  collectPaneSessionIds,
   countPanes,
   type SplitLayoutNode,
 } from "@/lib/conversation-split-layout";
 
-// v2: bindings are keyed by session ID.
-const SESSION_SPLIT_BINDINGS_STORAGE_KEY = "spirit-desktop-session-split-bindings-v2";
+// v3: bindings are keyed by session ID, and each pane names its session by `sessionId`.
+const SESSION_SPLIT_BINDINGS_STORAGE_KEY = "spirit-desktop-session-split-bindings-v3";
 
 function readBindingMap(): Record<string, SplitLayoutNode> {
   try {
@@ -41,18 +41,18 @@ function writeBindingMap(map: Record<string, SplitLayoutNode>): void {
 export function summarizeSessionSplitBindings(): Array<{
   key: string;
   paneCount: number;
-  paths: string[];
+  sessionIds: string[];
 }> {
   const map = readBindingMap();
   return Object.entries(map).map(([key, layout]) => ({
     key,
     paneCount: countPanes(layout),
-    paths: collectPaneSessionPaths(layout),
+    sessionIds: collectPaneSessionIds(layout),
   }));
 }
 
-export function readSessionSplitBinding(sessionPath: string): SplitLayoutNode | null {
-  const layout = readBindingMap()[sessionPath];
+export function readSessionSplitBinding(sessionId: string): SplitLayoutNode | null {
+  const layout = readBindingMap()[sessionId];
   if (!layout || countPanes(layout) <= 1) {
     return null;
   }
@@ -65,31 +65,31 @@ export function readSessionSplitBinding(sessionPath: string): SplitLayoutNode | 
  */
 export function persistSessionSplitBinding(
   layout: SplitLayoutNode,
-  isForegroundDraft: (sessionPath: string) => boolean,
+  isForegroundDraft: (sessionId: string) => boolean,
 ): void {
   if (countPanes(layout) <= 1) {
     return;
   }
   const map = readBindingMap();
-  for (const path of collectPaneSessionPaths(layout)) {
-    if (isForegroundDraft(path)) {
-      delete map[path];
+  for (const sessionId of collectPaneSessionIds(layout)) {
+    if (isForegroundDraft(sessionId)) {
+      delete map[sessionId];
     } else {
-      map[path] = layout;
+      map[sessionId] = layout;
     }
   }
   writeBindingMap(map);
 }
 
-export function clearSessionSplitBindings(sessionPaths: readonly string[]): void {
-  if (sessionPaths.length === 0) {
+export function clearSessionSplitBindings(sessionIds: readonly string[]): void {
+  if (sessionIds.length === 0) {
     return;
   }
   const map = readBindingMap();
   let changed = false;
-  for (const sessionPath of sessionPaths) {
-    if (map[sessionPath]) {
-      delete map[sessionPath];
+  for (const sessionId of sessionIds) {
+    if (map[sessionId]) {
+      delete map[sessionId];
       changed = true;
     }
   }

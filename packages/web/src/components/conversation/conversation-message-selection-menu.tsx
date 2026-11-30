@@ -23,14 +23,14 @@ function quotedMessageIdFromSelection(selection: Selection | null): number | und
 function makeMessageQuoteAttachment(
   selectedText: string,
   selection: Selection | null,
-  sessionPath: string | undefined,
+  sessionId: string | undefined,
   origin: QuoteChipOrigin | undefined,
 ): MessageQuoteAttachment {
   const messageId = quotedMessageIdFromSelection(selection);
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
     selectedText,
-    ...(sessionPath ? { sessionPath } : {}),
+    ...(sessionId ? { sessionId } : {}),
     ...(messageId !== undefined ? { messageId } : {}),
     ...(origin ? { origin } : {}),
   };
@@ -49,13 +49,13 @@ function isSelectionOutsideEditable(selection: Selection): boolean {
 
 export function ConversationMessageSelectionMenu({
   rootRef,
-  quoteSessionPath,
+  quoteSessionId,
   quoteOrigin,
   onMessageQuoteAddToThread,
   onMessageQuoteAddToSideChat,
 }: {
   rootRef: RefObject<HTMLElement | null>;
-  quoteSessionPath?: string;
+  quoteSessionId?: string;
   quoteOrigin?: QuoteChipOrigin;
   onMessageQuoteAddToThread?: (attachment: MessageQuoteAttachment) => void;
   onMessageQuoteAddToSideChat?: (attachment: MessageQuoteAttachment) => void;
@@ -77,11 +77,11 @@ export function ConversationMessageSelectionMenu({
         return;
       }
 
-      onAdd(makeMessageQuoteAttachment(selectedText, selection, quoteSessionPath, quoteOrigin));
+      onAdd(makeMessageQuoteAttachment(selectedText, selection, quoteSessionId, quoteOrigin));
       dismiss();
       selection?.removeAllRanges();
     },
-    [dismiss, quoteOrigin, quoteSessionPath, selectionText],
+    [dismiss, quoteOrigin, quoteSessionId, selectionText],
   );
 
   const handleAddToThread = useCallback(() => {

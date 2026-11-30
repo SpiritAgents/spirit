@@ -1208,7 +1208,7 @@
     "attachedFiles": "Attached files: {{files}}",
     "fileChangeSnapshotMissing": "File change snapshot missing; skipped this rewind item.",
     "ephemeralSessionExpired": "Temporary debug session does not exist or has expired.",
-    "invalidSessionPath": "Invalid session path.",
+    "invalidSessionId": "Invalid session ID.",
     "emptyThreadDisplayName": "Thread title cannot be empty.",
     "cannotRenameBusyThread": "Cannot rename a thread while it is running.",
     "cannotDeleteBusyThread": "Cannot delete a thread while it is running.",

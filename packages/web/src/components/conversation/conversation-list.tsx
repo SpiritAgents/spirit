@@ -85,7 +85,7 @@ export type ConversationListProps = {
   quoteScrollRequest?: { messageId: number; behavior: ScrollBehavior; nonce: number } | null;
   onQuoteScrollHandled?: () => void;
   subagentViewActive: boolean;
-  composerSessionKey: string;
+  sessionId: string;
   conversationListScopeKey: string;
   conversationListRemountEpoch: number;
   conversationPendingAuxState: PendingAssistantAux | undefined;
@@ -136,7 +136,7 @@ export function ConversationList({
   quoteScrollRequest,
   onQuoteScrollHandled,
   subagentViewActive,
-  composerSessionKey,
+  sessionId,
   conversationListScopeKey,
   conversationListRemountEpoch,
   conversationPendingAuxState,
@@ -310,9 +310,9 @@ export function ConversationList({
       if (!message) {
         return index;
       }
-      return `${conversationMessageStableId(message, composerSessionKey, conversationListScopeKey)}@${item.messageIndex}`;
+      return `${conversationMessageStableId(message, sessionId, conversationListScopeKey)}@${item.messageIndex}`;
     },
-    [conversationRenderItems, messages, composerSessionKey, conversationListScopeKey],
+    [conversationRenderItems, messages, sessionId, conversationListScopeKey],
   );
 
   const estimateSize = useCallback(
@@ -518,7 +518,7 @@ export function ConversationList({
     observer.observe(viewport);
     observer.observe(listEl);
     return () => observer.disconnect();
-  }, [scrollElement, composerSessionKey, conversationListScopeKey, conversationListRemountEpoch]);
+  }, [scrollElement, sessionId, conversationListScopeKey, conversationListRemountEpoch]);
 
   useEffect(() => {
     if (!quoteScrollRequest) {
@@ -630,7 +630,7 @@ export function ConversationList({
                     return (
                       target?.eligible === true &&
                       target.toolCallId === message.tool?.toolCallId &&
-                      (target.sessionPath ?? "") === composerSessionKey
+                      (target.sessionId ?? "") === sessionId
                     );
                   })()}
                 />
@@ -679,7 +679,7 @@ export function ConversationList({
     const pendingAuxForRow = message.pending ? conversationPendingAuxState : undefined;
     return (
       <MessageCard
-        composerSessionKey={composerSessionKey}
+        sessionId={sessionId}
         conversationListScopeKey={conversationListScopeKey}
         pendingAuxState={pendingAuxForRow}
         listIndex={index}
@@ -767,7 +767,7 @@ export function ConversationList({
           return (
             target?.eligible === true &&
             target.toolCallId === message.tool?.toolCallId &&
-            (target.sessionPath ?? "") === composerSessionKey
+            (target.sessionId ?? "") === sessionId
           );
         })()}
         queuedCanMoveUp={queuedCanMoveUp}
@@ -824,7 +824,7 @@ export function ConversationList({
             </p>
           ) : null}
           <div
-            key={`${composerSessionKey || "__no-session__"}:${conversationListScopeKey}:e${conversationListRemountEpoch}`}
+            key={`${sessionId || "__no-session__"}:${conversationListScopeKey}:e${conversationListRemountEpoch}`}
             // directDomUpdates: container height and row transforms are written directly by the
             // virtualizer; JSX must not set height / translateY again (see the useVirtualizer comment above).
             ref={(el) => {

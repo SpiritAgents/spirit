@@ -32,7 +32,7 @@ type ConversationSplitRootProps = {
   useTranslucency: boolean;
   renderPane: (input: {
     paneId: string;
-    sessionPath: string;
+    sessionId: string;
     isFocused: boolean;
     isAnchorPane: boolean;
     isThreadSidebarAnchorPane: boolean;
@@ -315,13 +315,13 @@ function SplitLayoutRenderer({
       <>
         {renderPane({
           paneId: node.paneId,
-          sessionPath: node.sessionPath,
+          sessionId: node.sessionId,
           isFocused,
           isAnchorPane,
           isThreadSidebarAnchorPane,
           useIsolatedPane: true,
           splitPaneCount: split.paneCount,
-          onFocusPane: () => split.focusPane(node.paneId, node.sessionPath),
+          onFocusPane: () => split.focusPane(node.paneId, node.sessionId),
           onSideChat: () => {
             void split.beginSideChat(node.paneId);
           },
@@ -332,7 +332,7 @@ function SplitLayoutRenderer({
             void split.splitPane(node.paneId, "vertical");
           },
           onClosePane: () => {
-            void split.closePaneById(node.paneId, node.sessionPath);
+            void split.closePaneById(node.paneId, node.sessionId);
           },
           showClosePane: split.paneCount > 1,
           paneReorderEnabled,

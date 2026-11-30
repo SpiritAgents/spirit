@@ -15,7 +15,7 @@ test("move-background shortcut selects the first foreground Shell or Subagent ca
   assert.equal(firstMoveableBackgroundToolCallId(messages), "first");
   assert.deepEqual(moveBackgroundShortcutTargetForMessages(messages, "/chat.json"), {
     eligible: true,
-    sessionPath: "/chat.json",
+    sessionId: "/chat.json",
     toolCallId: "first",
   });
 });

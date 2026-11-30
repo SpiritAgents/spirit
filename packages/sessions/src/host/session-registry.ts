@@ -158,7 +158,7 @@ export class SessionRegistry {
     restored: RestoredSessionState,
     createTimeline: CreateTimeline,
   ): SessionBundle {
-    const id = restored.activeSession.filePath;
+    const id = restored.activeSession.sessionId;
     const existing = this.bundles.get(id);
     if (existing) {
       // Never clobber in-memory timeline while a runtime is still attached (incl. busy background runs).

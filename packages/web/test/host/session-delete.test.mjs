@@ -6,7 +6,7 @@ import { removeEphemeralSessionRecord } from "../../../../packages/sessions/dist
 test("removeEphemeralSessionRecord drops matching ephemeral session", () => {
   const sessions = [
     {
-      path: "ephemeral://commit-message/1",
+      sessionId: "ephemeral://commit-message/1",
       displayName: "Commit draft",
       workspaceRoot: "D:/Spirit/repo",
       modifiedAtUnixMs: 1,

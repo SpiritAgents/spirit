@@ -170,21 +170,21 @@ export function useAppSurfaceNavigation({
   );
 
   const beginSessionNavigation = useCallback(
-    (path: string) => {
+    (sessionId: string) => {
       // Re-clicking the foreground session is a plain surface switch: its data
       // is already on screen, so there is nothing to freeze on. Opening it again
       // would also fulfill the intent at birth (navPending is false from the
       // start), which used to eat the intent before openSession resolved and
       // leave the page stuck.
-      const activePath = snapshot?.activeSession?.filePath;
-      if (activePath && activePath === path) {
+      const activeSessionId = snapshot?.activeSession?.sessionId;
+      if (activeSessionId && activeSessionId === sessionId) {
         setLastNonSettingsSurface("conversation");
         setActiveSurface("conversation");
         return;
       }
-      const intent: PendingSessionNav = { path, fromSurface: activeSurfaceRef.current };
+      const intent: PendingSessionNav = { sessionId, fromSurface: activeSurfaceRef.current };
       updateSessionNavTarget(intent);
-      void runtime.openSession(path).then((opened) => {
+      void runtime.openSession(sessionId).then((opened) => {
         if (sessionNavTargetRef.current !== intent) {
           return; // superseded by a newer navigation intent, which owns the outcome
         }

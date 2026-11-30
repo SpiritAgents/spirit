@@ -6,12 +6,12 @@ import {
   listVisibleSidebarSessions,
 } from "../../src/lib/thread-sidebar-visible-order.ts";
 
-function session(path) {
-  return { path };
+function session(sessionId) {
+  return { sessionId };
 }
 
-function group(id, paths) {
-  return { id, sessions: paths.map(session) };
+function group(id, sessionIds) {
+  return { id, sessions: sessionIds.map(session) };
 }
 
 const emptyCounts = {};
@@ -30,7 +30,7 @@ test("listVisibleSidebarSessions merges expanded workspace groups then unbound",
     unboundVisibleCount: SIDEBAR_SESSION_PAGE_SIZE,
   });
   assert.deepEqual(
-    visible.map((item) => item.path),
+    visible.map((item) => item.sessionId),
     ["a1", "a2", "b1", "u1", "u2"],
   );
 });
@@ -49,7 +49,7 @@ test("listVisibleSidebarSessions lists pinned sessions before workspace groups a
     unboundVisibleCount: SIDEBAR_SESSION_PAGE_SIZE,
   });
   assert.deepEqual(
-    visible.map((item) => item.path),
+    visible.map((item) => item.sessionId),
     ["p2", "p1", "a1", "u1"],
   );
 });
@@ -68,7 +68,7 @@ test("listVisibleSidebarSessions omits pinned sessions when the section is colla
     unboundVisibleCount: SIDEBAR_SESSION_PAGE_SIZE,
   });
   assert.deepEqual(
-    visible.map((item) => item.path),
+    visible.map((item) => item.sessionId),
     ["a1", "u1"],
   );
 });
@@ -87,7 +87,7 @@ test("listVisibleSidebarSessions truncates pinned sessions to the visible page",
     unboundVisibleCount: SIDEBAR_SESSION_PAGE_SIZE,
   });
   assert.deepEqual(
-    visible.map((item) => item.path),
+    visible.map((item) => item.sessionId),
     ["p1", "p2", "a1", "u1"],
   );
 });
@@ -106,7 +106,7 @@ test("listVisibleSidebarSessions omits collapsed workspace groups", () => {
     unboundVisibleCount: SIDEBAR_SESSION_PAGE_SIZE,
   });
   assert.deepEqual(
-    visible.map((item) => item.path),
+    visible.map((item) => item.sessionId),
     ["a1", "u1"],
   );
 });
@@ -125,7 +125,7 @@ test("listVisibleSidebarSessions omits workspace sessions when the section is co
     unboundVisibleCount: SIDEBAR_SESSION_PAGE_SIZE,
   });
   assert.deepEqual(
-    visible.map((item) => item.path),
+    visible.map((item) => item.sessionId),
     ["u1"],
   );
 });
@@ -144,7 +144,7 @@ test("listVisibleSidebarSessions omits unbound sessions when the section is coll
     unboundVisibleCount: SIDEBAR_SESSION_PAGE_SIZE,
   });
   assert.deepEqual(
-    visible.map((item) => item.path),
+    visible.map((item) => item.sessionId),
     ["a1"],
   );
 });
@@ -163,7 +163,7 @@ test("listVisibleSidebarSessions truncates groups and unbound to the visible pag
     unboundVisibleCount: 1,
   });
   assert.deepEqual(
-    visible.map((item) => item.path),
+    visible.map((item) => item.sessionId),
     ["a1", "a2", "u1"],
   );
 });
@@ -183,7 +183,7 @@ test("listVisibleSidebarSessions defaults group visible count to page size", () 
     unboundVisibleCount: SIDEBAR_SESSION_PAGE_SIZE,
   });
   assert.deepEqual(
-    visible.map((item) => item.path),
+    visible.map((item) => item.sessionId),
     paths.slice(0, SIDEBAR_SESSION_PAGE_SIZE),
   );
 });

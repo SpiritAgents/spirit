@@ -48,7 +48,7 @@ import type {
 import type { ModelServiceTier } from "@spiritagent/agent-core/model-service-tier";
 
 function MessageCardImpl({
-  composerSessionKey,
+  sessionId,
   conversationListScopeKey,
   message,
   listIndex,
@@ -121,7 +121,7 @@ function MessageCardImpl({
   hiddenByProcessGroup = false,
   externalRowGap = false,
 }: {
-  composerSessionKey: string;
+  sessionId: string;
   conversationListScopeKey: string;
   /** Passed only when this row's message.pending is true; live aux only concerns pending rows, preventing other rows from re-rendering with each streaming delta */
   pendingAuxState?: PendingAssistantAux;
@@ -238,7 +238,7 @@ function MessageCardImpl({
   const showActionsMenu = canCopy || showForkMenu;
   return (
     <div
-      id={conversationMessageStableId(message, composerSessionKey, conversationListScopeKey)}
+      id={conversationMessageStableId(message, sessionId, conversationListScopeKey)}
       data-conversation-message-id={String(message.id)}
       data-spirit-surface="message-row"
       data-spirit-message-role={message.role}

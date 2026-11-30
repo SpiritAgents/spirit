@@ -79,7 +79,7 @@ export interface LocalHostToolService {
   shouldExecuteInBackground?(request: JsonValue): boolean;
   backgroundStatusText?(request: JsonValue): string | undefined;
   abortRunningShell?(): void;
-  setTodoScope?(scope: { sessionKey: string } | undefined): void;
+  setTodoScope?(scope: { sessionId: string } | undefined): void;
 }
 
 export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {

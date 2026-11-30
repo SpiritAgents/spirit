@@ -3,7 +3,7 @@ export const SPIRIT_NOTIFICATION_PROTOCOL = "spirit";
 export type SpiritNotificationProtocolHandlers = {
   onFocus?: () => void;
   onNewSession?: () => void;
-  onOpenSession?: (sessionPath: string) => void | Promise<void>;
+  onOpenSession?: (sessionId: string) => void | Promise<void>;
 };
 
 export function parseSpiritNotificationProtocolUrl(raw: string): null {

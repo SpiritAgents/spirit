@@ -510,16 +510,16 @@ export interface AgentRuntimeOptions<Config, State, ToolRequest> {
    */
   syncSessionTranscript?: (input: {
     messages: SessionTranscriptMessage[];
-    sessionKey?: string;
+    sessionId?: string;
   }) => Promise<string | undefined>;
   syncSubagentTranscript?: (input: {
     messages: SessionTranscriptMessage[];
-    sessionKey?: string;
+    sessionId?: string;
     subagentSessionId: string;
   }) => Promise<void>;
   /** Absolute path for a subagent transcript file (for tool-result metadata). */
   resolveSubagentTranscriptPath?: (input: {
-    sessionKey?: string;
+    sessionId?: string;
     subagentSessionId: string;
   }) => string | undefined;
   persistToolOutputArchive?: (input: {

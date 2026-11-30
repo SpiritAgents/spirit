@@ -24,7 +24,7 @@ export interface ComposerDraftStorage {
   setItem(key: string, value: string): void;
 }
 
-export function normalizeComposerSessionKey(key: string): string {
+export function normalizeComposerDraftKey(key: string): string {
   return key.trim();
 }
 
@@ -122,10 +122,10 @@ function isComposerDraftEntryEmpty(
   return !entry || isComposerDraftEmpty(entry);
 }
 
-/** Prefer non-empty pane draft; fall back to composerSessionKey when pane draft is empty. */
+/** Prefer non-empty pane draft; fall back to the session draft when the pane draft is empty. */
 export function resolvePaneComposerDraft(
   paneComposerDraftKey: string,
-  composerSessionKey: string,
+  sessionId: string,
   storage: ComposerDraftStorage | undefined = defaultStorage(),
 ): ComposerDraftEntry | undefined {
   const paneDraft = paneComposerDraftKey.trim()
@@ -134,17 +134,15 @@ export function resolvePaneComposerDraft(
   if (!isComposerDraftEntryEmpty(paneDraft)) {
     return paneDraft;
   }
-  const sessionDraft = composerSessionKey.trim()
-    ? readComposerDraft(composerSessionKey, storage)
-    : undefined;
+  const sessionDraft = sessionId.trim() ? readComposerDraft(sessionId, storage) : undefined;
   if (!isComposerDraftEntryEmpty(sessionDraft)) {
     return sessionDraft;
   }
   return paneDraft ?? sessionDraft;
 }
 
-export function buildPaneComposerDraftKey(sessionPath: string): string {
-  const normalized = sessionPath.trim();
+export function buildPaneComposerDraftKey(sessionId: string): string {
+  const normalized = sessionId.trim();
   return normalized ? `pane:${normalized}` : "";
 }
 
@@ -187,10 +185,10 @@ function defaultStorage(): ComposerDraftStorage | undefined {
 }
 
 export function readComposerDraft(
-  sessionKey: string,
+  draftKey: string,
   storage: ComposerDraftStorage | undefined = defaultStorage(),
 ): ComposerDraftEntry | undefined {
-  const normalizedKey = normalizeComposerSessionKey(sessionKey);
+  const normalizedKey = normalizeComposerDraftKey(draftKey);
   if (!normalizedKey || !storage) {
     return undefined;
   }
@@ -209,11 +207,11 @@ export function readComposerDraft(
 }
 
 export function writeComposerDraft(
-  sessionKey: string,
+  draftKey: string,
   payload: Pick<ComposerDraftEntry, "localFilePaths" | "segments">,
   storage: ComposerDraftStorage | undefined = defaultStorage(),
 ): void {
-  const normalizedKey = normalizeComposerSessionKey(sessionKey);
+  const normalizedKey = normalizeComposerDraftKey(draftKey);
   if (!normalizedKey || !storage) {
     return;
   }
@@ -241,10 +239,10 @@ export function writeComposerDraft(
 }
 
 export function clearComposerDraft(
-  sessionKey: string,
+  draftKey: string,
   storage: ComposerDraftStorage | undefined = defaultStorage(),
 ): void {
-  const normalizedKey = normalizeComposerSessionKey(sessionKey);
+  const normalizedKey = normalizeComposerDraftKey(draftKey);
   if (!normalizedKey || !storage) {
     return;
   }

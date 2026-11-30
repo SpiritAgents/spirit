@@ -10,13 +10,13 @@ export function buildDesktopRuntimeBasicInfo(
   workspaceRoot: string,
   toolExecutor: DesktopToolExecutor,
   gitBranch?: string,
-  sessionKey?: string,
+  sessionId?: string,
 ): LlmToolAgentBasicInfo {
   const shell = toolExecutor.toolDefinitionEnvironment();
   const normalizedGitBranch = gitBranch?.trim();
-  const normalizedSessionKey = sessionKey?.trim();
-  const sessionTranscript = normalizedSessionKey
-    ? resolveTranscriptSessionDir(spiritDataDir(), normalizedSessionKey)
+  const normalizedSessionId = sessionId?.trim();
+  const sessionTranscript = normalizedSessionId
+    ? resolveTranscriptSessionDir(spiritDataDir(), normalizedSessionId)
     : undefined;
   return {
     workspaceRoot,

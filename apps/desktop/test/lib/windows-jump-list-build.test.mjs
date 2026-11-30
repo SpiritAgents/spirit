@@ -13,9 +13,9 @@ import {
 
 const sessionId = (number) => `00000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
 
-function session(path, displayName, modifiedAtUnixMs) {
+function session(id, displayName, modifiedAtUnixMs) {
   return {
-    path,
+    sessionId: id,
     displayName,
     modifiedAtUnixMs,
     workspaceRoot: "/workspace",
@@ -35,7 +35,7 @@ test("pickRecentSessionsForJumpList sorts by modifiedAt desc and caps at five", 
   const picked = pickRecentSessionsForJumpList(sessions);
   assert.equal(picked.length, JUMP_LIST_RECENT_LIMIT);
   assert.deepEqual(
-    picked.map((item) => item.path),
+    picked.map((item) => item.sessionId),
     [600, 500, 400, 300, 200].map(sessionId),
   );
 });
@@ -46,7 +46,7 @@ test("pickRecentSessionsForJumpList skips in-memory debug sessions", () => {
     session("ephemeral://commit-message/1", "Debug", 400),
   ]);
   assert.deepEqual(
-    picked.map((item) => item.path),
+    picked.map((item) => item.sessionId),
     [sessionId(1)],
   );
 });
@@ -57,8 +57,8 @@ test("pickRecentSessions respects custom limit for tray more menu", () => {
   );
   const picked = pickRecentSessions(sessions, TRAY_MORE_LIMIT);
   assert.equal(picked.length, TRAY_MORE_LIMIT);
-  assert.equal(picked[0]?.path, "s11");
-  assert.equal(picked[9]?.path, "s2");
+  assert.equal(picked[0]?.sessionId, "s11");
+  assert.equal(picked[9]?.sessionId, "s2");
 });
 
 test("buildJumpListLaunchArgs prefixes the dev main script", () => {

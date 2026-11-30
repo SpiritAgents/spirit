@@ -10,7 +10,7 @@ import type { DesktopSnapshot } from "@/types";
  * this intent exists so the arrival can be detected, not to gate rendering.
  */
 export type SessionNavTarget = {
-  path: string;
+  sessionId: string;
 };
 
 export function resolveSessionNavPending(input: {
@@ -21,11 +21,11 @@ export function resolveSessionNavPending(input: {
   if (!navTarget) {
     return false;
   }
-  const activePath = snapshot?.activeSession?.filePath;
-  if (!activePath) {
+  const activeSessionId = snapshot?.activeSession?.sessionId;
+  if (!activeSessionId) {
     return true;
   }
-  return activePath !== navTarget.path;
+  return activeSessionId !== navTarget.sessionId;
 }
 
 export type PaneContentStatus = "ready" | "pending-placeholder";
@@ -37,10 +37,10 @@ export type PaneContentStatus = "ready" | "pending-placeholder";
  * page instead of producing an intermediate blank frame.
  */
 export function resolvePaneContentStatus(input: {
-  paneSessionPath: string;
+  paneSessionId: string;
   snapshot: DesktopSnapshot | null;
 }): PaneContentStatus {
-  const { snapshot, paneSessionPath } = input;
+  const { snapshot, paneSessionId } = input;
   if (!snapshot) {
     return "pending-placeholder";
   }
@@ -49,10 +49,9 @@ export function resolvePaneContentStatus(input: {
     // No per-pane slices: every pane projects the foreground snapshot.
     return "ready";
   }
-  const target = paneSessionPath;
-  const activePath = snapshot.activeSession?.filePath;
-  if (activePath && activePath === target) {
+  const activeSessionId = snapshot.activeSession?.sessionId;
+  if (activeSessionId && activeSessionId === paneSessionId) {
     return "ready";
   }
-  return lookupPaneSessionSlice(snapshot, paneSessionPath) ? "ready" : "pending-placeholder";
+  return lookupPaneSessionSlice(snapshot, paneSessionId) ? "ready" : "pending-placeholder";
 }

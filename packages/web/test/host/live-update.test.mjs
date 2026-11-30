@@ -32,7 +32,7 @@ function snapshot(overrides = {}) {
       isBusy: true,
       ...overrides.conversation,
     },
-    composerSessionKey: "session-a",
+    activeSession: { sessionId: "session-a", displayName: "Session A" },
     ...overrides.top,
   };
 }
@@ -53,7 +53,9 @@ test("deepEqualPlain compares plain data structurally", () => {
 
 test("diffLiveSnapshots returns undefined when the session changes", () => {
   const prev = snapshot();
-  const next = snapshot({ top: { composerSessionKey: "session-b" } });
+  const next = snapshot({
+    top: { activeSession: { sessionId: "session-b", displayName: "Session B" } },
+  });
   assert.equal(diffLiveSnapshots(prev, next), undefined);
 });
 
@@ -122,7 +124,10 @@ test("applyConversationDelta rejects inapplicable deltas", () => {
   assert.ok(good);
   assert.equal(applyConversationDelta(undefined, good), undefined);
   assert.equal(
-    applyConversationDelta(snapshot({ top: { composerSessionKey: "other" } }), good),
+    applyConversationDelta(
+      snapshot({ top: { activeSession: { sessionId: "other", displayName: "Other" } } }),
+      good,
+    ),
     undefined,
   );
   assert.equal(
@@ -136,15 +141,15 @@ test("applyConversationDelta rejects inapplicable deltas", () => {
   );
 });
 
-function withPane(base, panePath, paneConversation) {
+function withPane(base, paneSessionId, paneConversation) {
   return snapshot({
     ...base,
     top: {
       ...base.top,
       paneSessions: {
-        [panePath]: {
+        [paneSessionId]: {
           conversation: paneConversation,
-          composerSessionKey: panePath,
+          activeSession: { sessionId: paneSessionId, displayName: "Pane" },
           isForegroundActive: false,
         },
       },
@@ -153,15 +158,15 @@ function withPane(base, panePath, paneConversation) {
 }
 
 test("diffLiveSnapshots emits per-pane deltas when only pane conversations change", () => {
-  const panePath = "/tmp/workspace/session-b.jsonl";
+  const paneSessionId = "22222222-2222-4222-8222-222222222222";
   const prevPaneConversation = { revision: 1, messages: [message(1, "pane")] };
   const nextPaneConversation = { revision: 2, messages: [message(1, "pane"), message(2, "new")] };
-  const prev = withPane({}, panePath, prevPaneConversation);
-  const next = withPane({}, panePath, nextPaneConversation);
+  const prev = withPane({}, paneSessionId, prevPaneConversation);
+  const next = withPane({}, paneSessionId, nextPaneConversation);
   const delta = diffLiveSnapshots(prev, next);
   assert.ok(delta);
   assert.ok(delta.paneDeltas);
-  const paneDelta = delta.paneDeltas[panePath];
+  const paneDelta = delta.paneDeltas[paneSessionId];
   assert.equal(paneDelta.fromIndex, 1);
   assert.equal(paneDelta.tailMessages.length, 1);
   assert.equal(paneDelta.baseRevision, 1);
@@ -170,16 +175,16 @@ test("diffLiveSnapshots emits per-pane deltas when only pane conversations chang
   assert.ok(applied);
   // Untouched pane message identity is preserved after applying.
   assert.equal(
-    applied.paneSessions[panePath].conversation.messages[0],
+    applied.paneSessions[paneSessionId].conversation.messages[0],
     prevPaneConversation.messages[0],
   );
-  assert.equal(applied.paneSessions[panePath].conversation.messages.length, 2);
+  assert.equal(applied.paneSessions[paneSessionId].conversation.messages.length, 2);
 });
 
 test("diffLiveSnapshots requires a full push when the pane set or pane fields change", () => {
-  const panePath = "/tmp/workspace/session-b.jsonl";
+  const paneSessionId = "22222222-2222-4222-8222-222222222222";
   const conv = { revision: 1, messages: [message(1, "pane")] };
-  const prev = withPane({}, panePath, conv);
+  const prev = withPane({}, paneSessionId, conv);
   // Pane closed.
   assert.equal(diffLiveSnapshots(prev, snapshot()), undefined);
   // Pane opened.
@@ -188,9 +193,9 @@ test("diffLiveSnapshots requires a full push when the pane set or pane fields ch
   const changedField = snapshot({
     top: {
       paneSessions: {
-        [panePath]: {
+        [paneSessionId]: {
           conversation: conv,
-          composerSessionKey: "other-key",
+          activeSession: { sessionId: paneSessionId, displayName: "Renamed pane" },
           isForegroundActive: false,
         },
       },

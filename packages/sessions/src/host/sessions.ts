@@ -45,7 +45,7 @@ export const EPHEMERAL_SESSION_TITLE_PREFIX = "ephemeral://session-title/";
 const MAX_EPHEMERAL_COMMIT_SESSIONS = 8;
 
 export interface EphemeralSessionRecord {
-  path: string;
+  sessionId: string;
   displayName: string;
   workspaceRoot: string;
   modifiedAtUnixMs: number;
@@ -78,23 +78,23 @@ export interface RestoredSessionState {
   worktreeBranch?: string;
 }
 
-export function isEphemeralCommitSessionPath(filePath: string): boolean {
-  return filePath.startsWith(EPHEMERAL_COMMIT_SESSION_PREFIX);
+export function isEphemeralCommitSessionId(sessionId: string): boolean {
+  return sessionId.startsWith(EPHEMERAL_COMMIT_SESSION_PREFIX);
 }
 
-export function isEphemeralWorktreeSessionPath(filePath: string): boolean {
-  return filePath.startsWith(EPHEMERAL_WORKTREE_SESSION_PREFIX);
+export function isEphemeralWorktreeSessionId(sessionId: string): boolean {
+  return sessionId.startsWith(EPHEMERAL_WORKTREE_SESSION_PREFIX);
 }
 
-export function isEphemeralDebugSessionPath(filePath: string): boolean {
-  return isEphemeralCommitSessionPath(filePath) || isEphemeralWorktreeSessionPath(filePath);
+export function isEphemeralDebugSessionId(sessionId: string): boolean {
+  return isEphemeralCommitSessionId(sessionId) || isEphemeralWorktreeSessionId(sessionId);
 }
 
 export function rememberEphemeralSessionRecord(
   sessions: EphemeralSessionRecord[],
   record: EphemeralSessionRecord,
 ): EphemeralSessionRecord[] {
-  return [record, ...sessions.filter((session) => session.path !== record.path)].slice(
+  return [record, ...sessions.filter((session) => session.sessionId !== record.sessionId)].slice(
     0,
     MAX_EPHEMERAL_COMMIT_SESSIONS,
   );
@@ -102,16 +102,16 @@ export function rememberEphemeralSessionRecord(
 
 export function removeEphemeralSessionRecord(
   sessions: EphemeralSessionRecord[],
-  filePath: string,
+  sessionId: string,
 ): EphemeralSessionRecord[] {
-  return sessions.filter((session) => session.path !== filePath);
+  return sessions.filter((session) => session.sessionId !== sessionId);
 }
 
 export function ephemeralSessionsToListItems(
   sessions: EphemeralSessionRecord[],
 ): SessionListItem[] {
   return sessions.map((session) => ({
-    path: session.path,
+    sessionId: session.sessionId,
     displayName: session.displayName,
     modifiedAtUnixMs: session.modifiedAtUnixMs,
     workspaceRoot: session.workspaceRoot,
@@ -122,14 +122,14 @@ export function ephemeralSessionsToListItems(
 }
 
 export function buildCommitEphemeralSessionRecord(input: {
-  path: string;
+  sessionId: string;
   displayName: string;
   workspaceRoot: string;
   messages: ConversationMessageSnapshot[];
   modifiedAtUnixMs?: number;
 }): EphemeralSessionRecord {
   return {
-    path: input.path,
+    sessionId: input.sessionId,
     displayName: input.displayName,
     workspaceRoot: input.workspaceRoot,
     modifiedAtUnixMs: input.modifiedAtUnixMs ?? Date.now(),
@@ -147,7 +147,7 @@ export function restoreEphemeralSessionState(record: EphemeralSessionRecord): Re
   return {
     messages: cloneConversationMessages(record.messages),
     activeSession: {
-      filePath: record.path,
+      sessionId: record.sessionId,
       displayName: record.displayName,
       kind: "ephemeral",
       readOnly: true,
@@ -181,7 +181,6 @@ export function buildSessionClientState(bundle: SessionBundle): SessionClientSta
 
 export function storedSessionListItem(item: StoredSessionListItem): SessionListItem {
   return {
-    path: item.sessionId,
     sessionId: item.sessionId,
     displayName: item.displayName,
     modifiedAtUnixMs: item.modifiedAtUnixMs,
@@ -209,7 +208,7 @@ export function restoreStoredSessionState(document: StoredSessionDocument): Rest
     messages,
     desktopMessageTimeline: hydrateTimelineSnapshotFromPersistence(timeline),
     activeSession: {
-      filePath: document.sessionId,
+      sessionId: document.sessionId,
       displayName: document.displayName,
       kind: "stored",
     },

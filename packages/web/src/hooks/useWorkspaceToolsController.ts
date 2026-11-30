@@ -38,7 +38,7 @@ type DesktopRuntime = ReturnType<typeof useDesktopRuntime>;
 export type UseWorkspaceToolsControllerOptions = {
   runtime: DesktopRuntime;
   snapshot: DesktopSnapshot | null;
-  activeFilePath: string | null;
+  activeSessionId: string | null;
 };
 
 export function useWorkspaceToolsController({
@@ -469,7 +469,7 @@ export function useWorkspaceToolsController({
   const activeTab = findWorkspaceToolTab(workspaceToolTabs, activeWorkspaceToolTabId);
   const tabVisibilityContext = {
     workspaceRoot: snapshot?.workspaceRoot ?? "",
-    sessionKey: snapshot?.composerSessionKey ?? "",
+    sessionKey: snapshot?.activeSession?.sessionId ?? "",
   };
   if (snapshot) {
     const visibleTabs = workspaceToolTabs.filter((tab) =>
@@ -495,9 +495,9 @@ export function useWorkspaceToolsController({
 
   const previousPlanModifiedAtRef = useRef<number | undefined>(undefined);
   const previousPlanExistsRef = useRef<boolean | undefined>(undefined);
-  const previousActiveSessionPathRef = useRef<string | null>(null);
+  const previousActiveSessionIdRef = useRef<string | null>(null);
   const plan = snapshot?.plan;
-  const planSessionPath = snapshot?.activeSession?.filePath ?? null;
+  const planSessionId = snapshot?.activeSession?.sessionId ?? null;
 
   useEffect(() => {
     if (!plan) {
@@ -505,13 +505,13 @@ export function useWorkspaceToolsController({
     }
 
     const sessionChanged =
-      previousActiveSessionPathRef.current !== null &&
-      previousActiveSessionPathRef.current !== planSessionPath;
+      previousActiveSessionIdRef.current !== null &&
+      previousActiveSessionIdRef.current !== planSessionId;
 
     const previousExists = previousPlanExistsRef.current;
     const previousModifiedAt = previousPlanModifiedAtRef.current;
 
-    previousActiveSessionPathRef.current = planSessionPath;
+    previousActiveSessionIdRef.current = planSessionId;
     previousPlanExistsRef.current = plan.exists;
     previousPlanModifiedAtRef.current = plan.modifiedAtUnixMs;
 
@@ -531,17 +531,17 @@ export function useWorkspaceToolsController({
     }
 
     openWorkspacePlan();
-  }, [openWorkspacePlan, plan, planSessionPath]);
+  }, [openWorkspacePlan, plan, planSessionId]);
 
   const visibleWorkspaceToolTabs = useMemo(
     () =>
       workspaceToolTabs.filter((tab) =>
         isWorkspaceToolTabVisibleInContext(tab, {
           workspaceRoot: snapshot?.workspaceRoot ?? "",
-          sessionKey: snapshot?.composerSessionKey ?? "",
+          sessionKey: snapshot?.activeSession?.sessionId ?? "",
         }),
       ),
-    [snapshot?.composerSessionKey, snapshot?.workspaceRoot, workspaceToolTabs],
+    [snapshot?.activeSession?.sessionId, snapshot?.workspaceRoot, workspaceToolTabs],
   );
 
   return {

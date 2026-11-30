@@ -28,8 +28,8 @@ function toolService(dataDir: string, store: SessionStore, sessionId: string) {
   return new NodeHostToolService(
     { workspaceRoot: dataDir, spiritDataDir: dataDir },
     {
-      stores: { createTodoStore: (scope) => new SessionTodoStore(store, scope.sessionKey) },
-      todoScope: { sessionKey: sessionId },
+      stores: { createTodoStore: (scope) => new SessionTodoStore(store, scope.sessionId) },
+      todoScope: { sessionId: sessionId },
     },
   );
 }

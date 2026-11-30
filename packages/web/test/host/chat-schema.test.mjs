@@ -172,7 +172,7 @@ test("user row chipNavigateMeta survives persist hydrate and message projection"
     { kind: "workspaceFile", sourceTabId: "tab-files-1" },
     {
       kind: "messageQuote",
-      quoteSessionPath: "/tmp/chats/chat-1.json",
+      quoteSessionId: "/tmp/chats/chat-1.json",
       quoteMessageId: 7,
       quoteOrigin: "side-chat",
     },

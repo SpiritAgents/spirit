@@ -471,7 +471,7 @@ export interface DreamScope {
 export type DreamRecordStatus = "active" | "superseded" | "deleted";
 
 export interface DreamSourceSessionRef {
-  path: string;
+  sessionId: string;
   displayName?: string;
   savedAtUnixMs?: number;
 }
@@ -529,7 +529,7 @@ export interface DreamLogEntry {
   event: string;
   runId?: string;
   scope?: DreamScope;
-  sourceSessionPath?: string;
+  sourceSessionId?: string;
   message?: string;
   data?: JsonObject;
 }

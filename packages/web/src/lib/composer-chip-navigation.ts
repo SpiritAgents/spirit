@@ -27,7 +27,7 @@ export type ComposerChipNavigateSkill = {
 };
 
 export type ComposerChipNavigateSession = {
-  path: string;
+  sessionId: string;
   transcriptPath: string;
 };
 
@@ -38,8 +38,8 @@ export type ComposerChipNavigateEnv = {
   sessions: readonly ComposerChipNavigateSession[];
   skills: readonly ComposerChipNavigateSkill[];
   workspaceRoot: string;
-  loadedMessageIdsBySessionPath?: ReadonlyMap<string, ReadonlySet<number>>;
-  knownSessionPathKeys?: ReadonlySet<string>;
+  loadedMessageIdsBySessionId?: ReadonlyMap<string, ReadonlySet<number>>;
+  knownSessionIds?: ReadonlySet<string>;
 };
 
 export type ComposerChipNavigateAction =
@@ -55,10 +55,10 @@ export type ComposerChipNavigateAction =
   | { type: "focus-tab"; tabId: string }
   | { type: "open-git"; preferTabId?: string }
   | { type: "open-url"; url: string; sourceTabId?: string }
-  | { type: "open-session"; chatPath: string }
+  | { type: "open-session"; sessionId: string }
   | {
       type: "scroll-quote";
-      sessionPath: string;
+      sessionId: string;
       messageId: number;
       origin: QuoteChipOrigin;
     };
@@ -80,7 +80,7 @@ export function trackedTabOfKind(
   return isWorkspaceToolTabKind(tab, kind) ? tab : undefined;
 }
 
-export function resolveSessionChatPathFromTranscript(
+export function resolveSessionIdFromTranscript(
   sessions: readonly ComposerChipNavigateSession[],
   transcriptPath: string,
 ): string | undefined {
@@ -90,7 +90,7 @@ export function resolveSessionChatPathFromTranscript(
   }
   for (const session of sessions) {
     if (session.transcriptPath === target) {
-      return session.path;
+      return session.sessionId;
     }
   }
   return undefined;
@@ -180,9 +180,9 @@ export function resolveComposerChipNavigate(
       };
     }
     case "sessionReference": {
-      const chatPath = resolveSessionChatPathFromTranscript(env.sessions, target.transcriptPath);
-      return chatPath
-        ? { navigable: true, action: { type: "open-session", chatPath } }
+      const sessionId = resolveSessionIdFromTranscript(env.sessions, target.transcriptPath);
+      return sessionId
+        ? { navigable: true, action: { type: "open-session", sessionId } }
         : { navigable: false };
     }
     case "skill": {
@@ -223,23 +223,21 @@ export function resolveComposerChipNavigate(
       });
     }
     case "messageQuote": {
-      const rawPath = target.quoteSessionPath?.trim();
+      const sessionId = target.quoteSessionId?.trim();
       const messageId = target.quoteMessageId;
-      if (!rawPath || typeof messageId !== "number" || !Number.isFinite(messageId)) {
+      if (!sessionId || typeof messageId !== "number" || !Number.isFinite(messageId)) {
         return { navigable: false };
       }
-      const sessionPath = rawPath;
-      const pathKey = sessionPath;
       const canReopenClosedSideChat = target.quoteOrigin === "side-chat";
       if (
         !canReopenClosedSideChat &&
-        env.knownSessionPathKeys &&
-        env.knownSessionPathKeys.size > 0 &&
-        !env.knownSessionPathKeys.has(pathKey)
+        env.knownSessionIds &&
+        env.knownSessionIds.size > 0 &&
+        !env.knownSessionIds.has(sessionId)
       ) {
         return { navigable: false };
       }
-      const loadedIds = env.loadedMessageIdsBySessionPath?.get(pathKey);
+      const loadedIds = env.loadedMessageIdsBySessionId?.get(sessionId);
       if (loadedIds && !loadedIds.has(messageId)) {
         return { navigable: false };
       }
@@ -247,7 +245,7 @@ export function resolveComposerChipNavigate(
         navigable: true,
         action: {
           type: "scroll-quote",
-          sessionPath,
+          sessionId,
           messageId,
           origin: target.quoteOrigin === "side-chat" ? "side-chat" : "session",
         },
@@ -265,7 +263,7 @@ export function composerChipNavigateTargetFromMeta(
   meta: ComposerChipNavigateMeta | undefined,
 ): Pick<
   ComposerChipNavigateMeta,
-  "sourceTabId" | "isPlan" | "quoteSessionPath" | "quoteMessageId" | "quoteOrigin"
+  "sourceTabId" | "isPlan" | "quoteSessionId" | "quoteMessageId" | "quoteOrigin"
 > {
   if (!meta || meta.kind !== kind) {
     return {};
@@ -273,7 +271,7 @@ export function composerChipNavigateTargetFromMeta(
   return {
     ...(meta.sourceTabId ? { sourceTabId: meta.sourceTabId } : {}),
     ...(meta.isPlan === true ? { isPlan: true } : {}),
-    ...(meta.quoteSessionPath ? { quoteSessionPath: meta.quoteSessionPath } : {}),
+    ...(meta.quoteSessionId ? { quoteSessionId: meta.quoteSessionId } : {}),
     ...(meta.quoteMessageId !== undefined ? { quoteMessageId: meta.quoteMessageId } : {}),
     ...(meta.quoteOrigin ? { quoteOrigin: meta.quoteOrigin } : {}),
   };

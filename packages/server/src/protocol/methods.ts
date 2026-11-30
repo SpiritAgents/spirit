@@ -202,7 +202,7 @@ export interface SessionCreateParams {
   worktreePath?: string;
   worktreeBranch?: string;
   dreamScope?: { workspaceRoot: string; gitBranch: string };
-  dreamSourceSession?: { path: string; displayName?: string; savedAtUnixMs?: number };
+  dreamSourceSession?: { sessionId: string; displayName?: string; savedAtUnixMs?: number };
   /**
    * Optional host UI Markdown / rendering hints (e.g. Desktop Mermaid).
    * Plain English; appended to the tool-agent system message. CLI / ACP omit this.

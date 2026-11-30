@@ -68,7 +68,6 @@ export interface BuildDesktopSnapshotInput {
   lsp: DesktopLspSnapshot;
   conversation: ConversationSnapshot;
   activeSession?: ActiveSessionSnapshot;
-  composerSessionKey: string;
   subagentViewer?: DesktopSnapshot["subagentViewer"];
   automationsList: DesktopAutomationListItem[];
   paneSessions?: DesktopSnapshot["paneSessions"];
@@ -224,7 +223,6 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
     conversation: input.conversation,
     ...(input.paneSessions ? { paneSessions: input.paneSessions } : {}),
     ...(input.activeSession ? { activeSession: { ...input.activeSession } } : {}),
-    composerSessionKey: input.composerSessionKey,
     ...(input.subagentViewer ? { subagentViewer: input.subagentViewer } : {}),
     automationsList: input.automationsList.map((item) => ({ ...item })),
     ...(input.pendingWorkspaceCapabilityTrust

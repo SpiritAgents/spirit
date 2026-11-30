@@ -1175,7 +1175,7 @@
     "attachedFiles": "Fichiers joints : {{files}}",
     "fileChangeSnapshotMissing": "Instantané de modification de fichier manquant ; cet élément de rembobinage a été ignoré.",
     "ephemeralSessionExpired": "La session de débogage temporaire n'existe pas ou a expiré.",
-    "invalidSessionPath": "Chemin de session invalide.",
+    "invalidSessionId": "ID de session invalide.",
     "emptyThreadDisplayName": "Le titre du fil ne peut pas être vide.",
     "cannotRenameBusyThread": "Impossible de renommer un fil en cours d'exécution.",
     "cannotDeleteBusyThread": "Impossible de supprimer un fil en cours d'exécution.",

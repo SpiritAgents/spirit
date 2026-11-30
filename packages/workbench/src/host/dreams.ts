@@ -163,7 +163,6 @@ export async function runDesktopDreamCollectorOnce(
   try {
     const cutoffUnixMs = Date.now() - HOST_DREAM_RETENTION_MS;
     const now = Date.now();
-    // Source sessions are addressed by session ID; `path` holds it.
     const storedSessions = (await listDaemonSessions())
       .map(storedSessionListItem)
       .filter((session) => sameWorkspaceRoot(session.workspaceRoot, input.workspaceRoot))
@@ -174,9 +173,11 @@ export async function runDesktopDreamCollectorOnce(
     const dreamStore = createHostDreamStore({ spiritDataDir: spiritDataDir(), scope });
     await dreamStore.pruneExpired(now);
     const sessionProgressList = await dreamStore.listSessionProgress();
-    const sessionProgressMap = new Map(sessionProgressList.map((entry) => [entry.path, entry]));
+    const sessionProgressMap = new Map(
+      sessionProgressList.map((entry) => [entry.sessionId, entry]),
+    );
     const pendingSessions = storedSessions.filter((session) =>
-      shouldQueueDreamCollectorSession(session, sessionProgressMap.get(session.path), now),
+      shouldQueueDreamCollectorSession(session, sessionProgressMap.get(session.sessionId), now),
     );
     pendingCount = pendingSessions.length;
     if (pendingSessions.length === 0) {
@@ -207,13 +208,13 @@ export async function runDesktopDreamCollectorOnce(
     if (!apiKey) {
       throw new Error(i18n.t("error.dreamCollectorApiKeyMissing"));
     }
-    const archive = await loadDaemonSession(sourceSession.path);
-    const sessionProgress = sessionProgressMap.get(sourceSession.path);
+    const archive = await loadDaemonSession(sourceSession.sessionId);
+    const sessionProgress = sessionProgressMap.get(sourceSession.sessionId);
     const sourceContext = buildDreamCollectorSourceContext(archive, sessionProgress);
     sourceContextMode = sourceContext.mode;
     if (!sourceContext.shouldRunCollector) {
       await dreamStore.upsertSessionProgress({
-        path: sourceSession.path,
+        sessionId: sourceSession.sessionId,
         ...(sourceSession.displayName ? { displayName: sourceSession.displayName } : {}),
         lastProcessedSavedAtUnixMs: sourceSession.modifiedAtUnixMs,
         lastProcessedMessageCount: sourceContext.processedMessageCount,
@@ -238,7 +239,7 @@ export async function runDesktopDreamCollectorOnce(
       gitBranch: input.gitBranch,
       modelRef: input.collectorModel,
       dreamSourceSession: {
-        path: sourceSession.path,
+        sessionId: sourceSession.sessionId,
         displayName: sourceSession.displayName,
         savedAtUnixMs: sourceSession.modifiedAtUnixMs,
       },
@@ -292,7 +293,7 @@ export async function runDesktopDreamCollectorOnce(
         );
       }
       await dreamStore.upsertSessionProgress({
-        path: sourceSession.path,
+        sessionId: sourceSession.sessionId,
         ...(sourceSession.displayName ? { displayName: sourceSession.displayName } : {}),
         lastProcessedSavedAtUnixMs: sourceSession.modifiedAtUnixMs,
         lastProcessedMessageCount: sourceContext.processedMessageCount,
@@ -316,7 +317,7 @@ export async function runDesktopDreamCollectorOnce(
         workspaceRoot: input.workspaceRoot,
         gitBranch: input.gitBranch,
         collectorModel: input.collectorModel.name,
-        sourceSessionPath: sourceSession.path,
+        sourceSessionId: sourceSession.sessionId,
         decision: "processed",
         ...(sourceContextMode ? { sourceContextMode } : {}),
         pendingCount,
@@ -339,7 +340,7 @@ export async function runDesktopDreamCollectorOnce(
       workspaceRoot: input.workspaceRoot,
       gitBranch: input.gitBranch,
       collectorModel: input.collectorModel.name,
-      ...(sourceSession ? { sourceSessionPath: sourceSession.path } : {}),
+      ...(sourceSession ? { sourceSessionId: sourceSession.sessionId } : {}),
       decision: "failed",
       ...(sourceContextMode ? { sourceContextMode } : {}),
       pendingCount,
@@ -530,7 +531,7 @@ function buildDreamCollectorPrompt(input: {
     "",
     `[scope] workspace=${input.scope.workspaceRoot}`,
     `[scope] branch=${input.scope.gitBranch}`,
-    `[source_session] id=${input.sourceSession.path}`,
+    `[source_session] id=${input.sourceSession.sessionId}`,
     `[source_session] title=${input.sourceSession.displayName}`,
     `[source_session] modifiedAtUnixMs=${input.sourceSession.modifiedAtUnixMs}`,
     `[source_session] mode=${input.sourceContext.mode}`,
@@ -547,7 +548,7 @@ interface DesktopDreamCollectorRunLog {
   workspaceRoot: string;
   gitBranch: string;
   collectorModel: string;
-  sourceSessionPath?: string;
+  sourceSessionId?: string;
   decision: "no-pending" | "processed" | "failed";
   sourceContextMode?: DreamCollectorSourceContextMode;
   pendingCount: number;

@@ -155,7 +155,7 @@ export async function forkSessionCommand(
     ctx.setLastRuntimeError("");
     ctx.scheduleSessionExtensionWarmup({
       type: "onSessionOpened",
-      detail: { filePath: forkBundle.id, displayName: forkDisplayName },
+      detail: { sessionId: forkBundle.id, displayName: forkDisplayName },
     });
     return ctx.buildSnapshot();
   });

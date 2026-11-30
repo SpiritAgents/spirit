@@ -212,7 +212,7 @@ export async function startDaemonHost(options = {}) {
   harness.turn = async (text, sessionId) => {
     await harness.service.submitUserTurn({
       text,
-      ...(sessionId ? { sessionPath: sessionId } : {}),
+      ...(sessionId ? { sessionId } : {}),
     });
     return harness.settle(sessionId);
   };

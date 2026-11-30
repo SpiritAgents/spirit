@@ -101,8 +101,8 @@ export interface HostWorkspaceGitCommandContext {
   isRuntimeBusy(): boolean;
   activeBundle(): HostWorkspaceGitBundle;
   activeSessionId(): string | undefined;
-  bundleRuntimeIsBusy(sessionPath: string): boolean;
-  bundleForSessionPath(sessionPath: string): SessionBundle | undefined;
+  bundleRuntimeIsBusy(sessionId: string): boolean;
+  bundleForSessionId(sessionId: string): SessionBundle | undefined;
   refreshGitState(): Promise<void>;
   refreshRuntimeForActiveBundle(): Promise<void>;
   syncActiveRuntimePointer(): void;
@@ -288,8 +288,8 @@ export async function listSessionsCommand(
     );
     return merged.map((item) => ({
       ...item,
-      ...sessionListActivityFromBundle(ctx.bundleForSessionPath(item.path)),
-      ...(item.path === activeId ? { isActive: true } : {}),
+      ...sessionListActivityFromBundle(ctx.bundleForSessionId(item.sessionId)),
+      ...(item.sessionId === activeId ? { isActive: true } : {}),
     }));
   });
 }

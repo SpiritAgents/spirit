@@ -6,7 +6,7 @@ import type { SessionListItem } from "../src/types.js";
 import { buildRecentSessionMenuItems } from "./session-menu-items.js";
 
 export type MacOSDockMenuDeps = {
-  openSession: (sessionPath: string) => void | Promise<void>;
+  openSession: (sessionId: string) => void | Promise<void>;
 };
 
 let depsStore: MacOSDockMenuDeps | undefined;
@@ -19,8 +19,8 @@ function isSyncStale(generation: number): boolean {
 }
 
 function buildDockMenu(sessions: readonly SessionListItem[], deps: MacOSDockMenuDeps): Menu {
-  const openSession = (sessionPath: string) => {
-    void deps.openSession(sessionPath);
+  const openSession = (sessionId: string) => {
+    void deps.openSession(sessionId);
   };
   // Inserted between the system "Window" list and "Options"; the system already adds
   // separators around that section, so do not wrap it in another separator.

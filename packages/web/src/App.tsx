@@ -52,7 +52,7 @@ import { useDesktopRuntime } from "@/hooks/useDesktopRuntime";
 import { useDesktopRuntimeErrorToast } from "@/hooks/use-desktop-runtime-error-toast";
 import { useDesktopQuestionErrorToast } from "@/hooks/use-desktop-question-error-toast";
 import { useDesktopShellEffects } from "@/hooks/useDesktopShellEffects";
-import { useSettledSidebarActivePath } from "@/hooks/use-settled-sidebar-active-path";
+import { useSettledSidebarActiveSessionId } from "@/hooks/use-settled-sidebar-active-session-id";
 import { useFont } from "@/hooks/useFont";
 import { useMessageRewind } from "@/hooks/useMessageRewind";
 import { useSubagentViewer } from "@/hooks/useSubagentViewer";
@@ -131,12 +131,12 @@ export default function App() {
   const sessionMutationBusy = runtime.busyAction === "session-mutation";
   const newThreadBusy = runtime.busyAction === "reset";
   const conversationNavigationPending = sessionNavigationBusy || runtime.layoutNavigationPending;
-  const activeFilePath =
+  const activeSessionId =
     runtime.hostKind === "web"
-      ? (runtime.viewingSessionPath ?? snapshot?.activeSession?.filePath ?? null)
-      : (snapshot?.activeSession?.filePath ?? null);
-  const sidebarActiveFilePath = useSettledSidebarActivePath(
-    activeFilePath,
+      ? (runtime.viewingSessionId ?? snapshot?.activeSession?.sessionId ?? null)
+      : (snapshot?.activeSession?.sessionId ?? null);
+  const sidebarActiveSessionId = useSettledSidebarActiveSessionId(
+    activeSessionId,
     conversationNavigationPending,
   );
   const composerAutomationApiRef = useRef<FocusedPaneComposerControls | null>(null);
@@ -218,7 +218,7 @@ export default function App() {
   const workspaceTools = useWorkspaceToolsController({
     runtime,
     snapshot,
-    activeFilePath,
+    activeSessionId,
   });
 
   useEffect(() => {
@@ -274,8 +274,8 @@ export default function App() {
   });
 
   const handleSelectSession = useCallback(
-    (path: string) => {
-      beginSessionNavigation(path);
+    (sessionId: string) => {
+      beginSessionNavigation(sessionId);
     },
     [beginSessionNavigation],
   );
@@ -544,7 +544,7 @@ export default function App() {
                           closeMcpAppTab={workspaceTools.closeMcpAppTab}
                         >
                           <McpAppGlobalHostProvider
-                            activeSessionKey={conversation.composerSessionKey || "__no-session__"}
+                            activeSessionKey={conversation.sessionId || "__no-session__"}
                             sandboxUrl={snapshot?.mcpAppSandboxUrl}
                             runtime={runtime}
                             conversationSurfaceVisible={conversationSurfaceActive}
@@ -569,7 +569,7 @@ export default function App() {
                               }}
                             >
                               <ConversationSessionFocusComposerBridge
-                                composerSessionKey={conversation.composerSessionKey}
+                                sessionId={conversation.sessionId}
                                 surfaceActive={conversationSurfaceActive}
                                 ready={focusComposerReady}
                                 composerAutomationApiRef={composerAutomationApiRef}
@@ -586,7 +586,7 @@ export default function App() {
                                   mode={surfaceNav.settingsMode ? "settings" : "sessions"}
                                   userHomeDirectory={snapshot?.userHomeDirectory ?? null}
                                   sessions={runtime.sessions}
-                                  activeFilePath={sidebarActiveFilePath}
+                                  activeSessionId={sidebarActiveSessionId}
                                   onNewThread={handleNewThread}
                                   onNewThreadInWorkspace={handleNewThreadInWorkspace}
                                   onSelectSession={handleSelectSession}
@@ -618,19 +618,19 @@ export default function App() {
                                   translucency={useTranslucency}
                                   newThreadBusy={newThreadBusy}
                                   deleteSessionBusy={sessionMutationBusy}
-                                  onDeleteSession={(path) => runtime.deleteSession(path)}
+                                  onDeleteSession={(sessionId) => runtime.deleteSession(sessionId)}
                                   renameSessionBusy={sessionMutationBusy}
-                                  onRenameSession={(path, displayName) =>
-                                    runtime.renameSession(path, displayName)
+                                  onRenameSession={(sessionId, displayName) =>
+                                    runtime.renameSession(sessionId, displayName)
                                   }
-                                  onTogglePinSession={(path, pinned) =>
-                                    runtime.setSessionPinned(path, pinned)
+                                  onTogglePinSession={(sessionId, pinned) =>
+                                    runtime.setSessionPinned(sessionId, pinned)
                                   }
                                   removeWorkspaceBusy={sessionMutationBusy}
                                   onRemoveWorkspace={(workspacePath) =>
                                     runtime.removeWorkspace(workspacePath)
                                   }
-                                  unseenCompletedSessionPaths={runtime.unseenCompletedSessionPaths}
+                                  unseenCompletedSessionIds={runtime.unseenCompletedSessionIds}
                                 />
                               </ThreadSidebarShell>
 
@@ -764,8 +764,8 @@ export default function App() {
                                           surfaceNav.setSelectedAutomationId(null);
                                           surfaceNav.setActiveSurface("automations");
                                         }}
-                                        onOpenSession={(path) => {
-                                          surfaceNav.beginSessionNavigation(path);
+                                        onOpenSession={(sessionId) => {
+                                          surfaceNav.beginSessionNavigation(sessionId);
                                         }}
                                         getAutomation={runtime.getAutomation}
                                         updateAutomation={(id, patch) =>
@@ -890,7 +890,7 @@ export default function App() {
                                             key={pane.paneId}
                                             runtime={runtime}
                                             baseSnapshot={snapshot}
-                                            sessionPath={pane.sessionPath}
+                                            sessionId={pane.sessionId}
                                             paneId={pane.paneId}
                                             isFocused={pane.isFocused}
                                             isAnchorPane={pane.isAnchorPane}
@@ -923,13 +923,15 @@ export default function App() {
                                             newThreadBusy={newThreadBusy}
                                             onNewThread={handleNewThread}
                                             deleteSessionBusy={sessionMutationBusy}
-                                            onDeleteSession={(path) => runtime.deleteSession(path)}
-                                            renameSessionBusy={sessionMutationBusy}
-                                            onRenameSession={(path, displayName) =>
-                                              runtime.renameSession(path, displayName)
+                                            onDeleteSession={(sessionId) =>
+                                              runtime.deleteSession(sessionId)
                                             }
-                                            onTogglePinSession={(path, pinned) =>
-                                              runtime.setSessionPinned(path, pinned)
+                                            renameSessionBusy={sessionMutationBusy}
+                                            onRenameSession={(sessionId, displayName) =>
+                                              runtime.renameSession(sessionId, displayName)
+                                            }
+                                            onTogglePinSession={(sessionId, pinned) =>
+                                              runtime.setSessionPinned(sessionId, pinned)
                                             }
                                             workspaceTools={workspaceTools}
 
@@ -964,7 +966,7 @@ export default function App() {
 
                     <ExtensionViewHost
                       extensionsList={snapshot?.extensionsList}
-                      sessionKey={snapshot?.activeSession?.filePath}
+                      sessionKey={snapshot?.activeSession?.sessionId}
                       hostRequest={snapshot?.pendingExtensionUi}
                       onHostResult={runtime.resolveExtensionUi}
                       onRequest={runtime.invokeExtensionViewRequest}

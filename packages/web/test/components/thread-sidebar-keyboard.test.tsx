@@ -25,7 +25,7 @@ const noop = () => {};
 
 function makeSessions(count: number): SessionListItem[] {
   return Array.from({ length: count }, (_, index) => ({
-    path: `/workspace/chat-${index}.jsonl`,
+    sessionId: `session-${index}`,
     displayName: `Thread ${index}`,
     modifiedAtUnixMs: count - index,
     workspaceRoot: "/workspace",
@@ -40,7 +40,7 @@ function renderSidebar(sessions: SessionListItem[]) {
       <ThreadSidebar
         narrow={false}
         sessions={sessions}
-        activeFilePath={sessions[0]?.path ?? null}
+        activeSessionId={sessions[0]?.sessionId ?? null}
         userHomeDirectory="/home/user"
         onSelectSession={noop}
         onNewThread={noop}
@@ -69,8 +69,8 @@ test("workspace and session rows keep their inline actions reachable with full i
   const plus = screen.getByRole("button", { name: "New Thread in workspace" });
   const thread0 = screen.getByRole("button", { name: "Thread 0" });
   const thread1 = screen.getByRole("button", { name: "Thread 1" });
-  const thread0Row = thread0.closest("[data-session-path]") as HTMLElement;
-  const thread1Row = thread1.closest("[data-session-path]") as HTMLElement;
+  const thread0Row = thread0.closest("[data-session-id]") as HTMLElement;
+  const thread1Row = thread1.closest("[data-session-id]") as HTMLElement;
   const thread0Pin = within(thread0Row).getByRole("button", { name: "Pin" });
   const thread1Pin = within(thread1Row).getByRole("button", { name: "Pin" });
 
@@ -137,7 +137,7 @@ test("settings navigation stays in the normal Tab order and ignores arrow naviga
         narrow={false}
         mode="settings"
         sessions={[]}
-        activeFilePath={null}
+        activeSessionId={null}
         settingsTab="models"
         onSelectSession={noop}
         onNewThread={noop}

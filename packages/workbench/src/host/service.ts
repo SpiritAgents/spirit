@@ -328,7 +328,7 @@ import {
   withOptionalPaneSessionActivation,
   type PaneSessionScopeHostContext,
 } from "@spiritagent/sessions/host/host-pane-session-scope";
-import { resolvePendingApprovalSessionPath } from "@spiritagent/sessions/lib/pane-pending-turn-routing";
+import { resolvePendingApprovalSessionId } from "@spiritagent/sessions/lib/pane-pending-turn-routing";
 import {
   switchPaneModelCommand,
   type PaneModelHostContext,
@@ -716,7 +716,7 @@ export class DesktopHostService {
     path.join(spiritDataDir(), "workspace-tool-tabs.json"),
   );
   private mcpAppSandboxUrlProvider: (() => string | undefined) | undefined;
-  private readonly pendingMcpAppContextsBySessionKey = new Map<
+  private readonly pendingMcpAppContextsBySessionId = new Map<
     string,
     Map<string, import("@spiritagent/agent-core").ToolAgentMcpAppContext>
   >();
@@ -823,7 +823,7 @@ export class DesktopHostService {
     import("@spiritagent/lsp").LspService
   >();
   private lspSnapshot = defaultDesktopLspSnapshot();
-  private visiblePaneSessionPaths: string[] = [];
+  private visiblePaneSessionIds: string[] = [];
   private readonly paneSessionSliceCache = new Map<
     string,
     { signature: string; slice: PaneSessionSlice }
@@ -1001,9 +1001,8 @@ export class DesktopHostService {
       isRuntimeBusy: () => this.runtime?.isBusy() === true,
       activeBundle: () => this.activeBundle(),
       activeSessionId: () => this.sessionRegistry.activeSessionId(),
-      bundleRuntimeIsBusy: (sessionPath) =>
-        isSessionBundleBusy(this.sessionRegistry.get(sessionPath)),
-      bundleForSessionPath: (sessionPath) => this.sessionRegistry.get(sessionPath),
+      bundleRuntimeIsBusy: (sessionId) => isSessionBundleBusy(this.sessionRegistry.get(sessionId)),
+      bundleForSessionId: (sessionId) => this.sessionRegistry.get(sessionId),
       refreshGitState: () => this.refreshGitState(),
       refreshRuntimeForActiveBundle: () => this.refreshRuntimeForBundle(this.activeBundle()),
       syncActiveRuntimePointer: () => this.syncActiveRuntimePointer(),
@@ -1202,7 +1201,7 @@ export class DesktopHostService {
       prepareNewSessionBundle: (bundle) => this.prepareNewSessionBundle(bundle),
       resetStreamingPlacementState: (full, bundle) =>
         this.resetStreamingPlacementState(full, bundle),
-      findEphemeralSession: (filePath) => this.findEphemeralSession(filePath),
+      findEphemeralSession: (sessionId) => this.findEphemeralSession(sessionId),
       createMessageTimelineFromMessages: (messages, timelineSnapshot) =>
         this.createMessageTimelineFromMessages(messages, timelineSnapshot),
       syncPlanStateForBundle: (bundle) => this.syncPlanStateForBundle(bundle),
@@ -1240,10 +1239,10 @@ export class DesktopHostService {
   private sessionSplitContext(): SessionSplitHostContext {
     return {
       ...this.sessionActivationContext(),
-      visiblePaneSessionPaths: () => this.visiblePaneSessionPaths,
-      setVisiblePaneSessionPaths: (paths) => {
-        this.visiblePaneSessionPaths = [...paths];
-        this.sessionRegistry.setProtectedSessionIds(paths);
+      visiblePaneSessionIds: () => this.visiblePaneSessionIds,
+      setVisiblePaneSessionIds: (sessionIds) => {
+        this.visiblePaneSessionIds = [...sessionIds];
+        this.sessionRegistry.setProtectedSessionIds(sessionIds);
       },
     };
   }
@@ -1266,8 +1265,8 @@ export class DesktopHostService {
       adoptNoWorkspaceForForeground: (options) =>
         this.adoptNoWorkspaceBindingForActiveBundle(options),
       refreshRuntimeForBundle: (bundle) => this.refreshRuntimeForBundle(bundle),
-      invalidatePaneSessionSliceCache: (sessionPath) => {
-        this.paneSessionSliceCache.delete(sessionPath);
+      invalidatePaneSessionSliceCache: (sessionId) => {
+        this.paneSessionSliceCache.delete(sessionId);
       },
       invalidateAllPaneSessionSliceCache: () => {
         this.paneSessionSliceCache.clear();
@@ -1276,7 +1275,7 @@ export class DesktopHostService {
   }
 
   private async ensureVisiblePaneScopedGit(): Promise<void> {
-    if (this.visiblePaneSessionPaths.length <= 1) {
+    if (this.visiblePaneSessionIds.length <= 1) {
       return;
     }
     await ensureVisiblePaneScopedGitSnapshots(this.paneWorkspaceContext());
@@ -1288,8 +1287,8 @@ export class DesktopHostService {
       ...this.sessionSplitContext(),
       adoptActiveModelForForeground: (modelRef) => this.adoptActiveModelForForeground(modelRef),
       refreshRuntimeForBundle: (bundle) => this.refreshRuntimeForBundle(bundle),
-      invalidatePaneSessionSliceCache: (sessionPath) => {
-        this.paneSessionSliceCache.delete(sessionPath);
+      invalidatePaneSessionSliceCache: (sessionId) => {
+        this.paneSessionSliceCache.delete(sessionId);
       },
       invalidateAllPaneSessionSliceCache: () => {
         this.paneSessionSliceCache.clear();
@@ -1808,8 +1807,8 @@ export class DesktopHostService {
     this.mcpAppSandboxUrlProvider = provider;
   }
 
-  private resolveMcpAppTargetBundle(sessionPath?: string): SessionBundle {
-    const trimmed = sessionPath?.trim();
+  private resolveMcpAppTargetBundle(sessionId?: string): SessionBundle {
+    const trimmed = sessionId?.trim();
     if (trimmed) {
       const bundle = this.sessionRegistry.get(trimmed);
       if (!bundle) {
@@ -1825,7 +1824,7 @@ export class DesktopHostService {
   ): Promise<import("@spiritagent/api/types").McpAppReadResourceResponse> {
     await this.ensureInitialized();
     const state = this.requireState();
-    const bundle = this.resolveMcpAppTargetBundle(request.sessionPath);
+    const bundle = this.resolveMcpAppTargetBundle(request.sessionId);
     if (bundle.runtime) {
       return bundle.runtime.mcpAppReadResource(request.server, request.uri);
     }
@@ -1839,7 +1838,7 @@ export class DesktopHostService {
   ): Promise<import("@spiritagent/api/types").McpAppCallToolResponse> {
     await this.ensureInitialized();
     const state = this.requireState();
-    const bundle = this.resolveMcpAppTargetBundle(request.sessionPath);
+    const bundle = this.resolveMcpAppTargetBundle(request.sessionId);
     if (bundle.runtime) {
       return bundle.runtime.mcpAppCallTool(
         request.server,
@@ -1874,7 +1873,7 @@ export class DesktopHostService {
     request: import("@spiritagent/api/types").McpAppUpdateModelContextRequest,
   ): Promise<{ ok: true }> {
     await this.ensureInitialized();
-    const bundle = this.resolveMcpAppTargetBundle(request.sessionPath);
+    const bundle = this.resolveMcpAppTargetBundle(request.sessionId);
     const entry: import("@spiritagent/agent-core").ToolAgentMcpAppContext = {
       appId: request.appId,
       server: request.server,
@@ -1888,11 +1887,10 @@ export class DesktopHostService {
       await bundle.runtime.mcpAppUpdateModelContext(entry);
       return { ok: true };
     }
-    const sessionKey = bundle.activeSession?.filePath ?? bundle.id;
-    let entries = this.pendingMcpAppContextsBySessionKey.get(sessionKey);
+    let entries = this.pendingMcpAppContextsBySessionId.get(bundle.id);
     if (!entries) {
       entries = new Map();
-      this.pendingMcpAppContextsBySessionKey.set(sessionKey, entries);
+      this.pendingMcpAppContextsBySessionId.set(bundle.id, entries);
     }
     if (!entry.text?.trim() && !entry.structuredContent) {
       entries.delete(entry.appId);
@@ -2127,7 +2125,7 @@ export class DesktopHostService {
         throw new Error(i18n.t("error.messageRequired"));
       }
 
-      const targetSessionPath = request.sessionPath?.trim();
+      const targetSessionId = request.sessionId?.trim();
       const previousActive = this.sessionRegistry.getActive();
       const previousActiveId = this.sessionRegistry.activeSessionId();
       let restoredActive = false;
@@ -2141,8 +2139,8 @@ export class DesktopHostService {
       };
 
       try {
-        if (targetSessionPath) {
-          const targetBundle = this.sessionRegistry.get(targetSessionPath);
+        if (targetSessionId) {
+          const targetBundle = this.sessionRegistry.get(targetSessionId);
           if (!targetBundle) {
             throw new Error("Session not found.");
           }
@@ -2179,7 +2177,7 @@ export class DesktopHostService {
           });
         }
 
-        if (targetSessionPath) {
+        if (targetSessionId) {
           restorePreviousActive();
           return this.buildSnapshotProjectedForBundle(bundle);
         }
@@ -2262,7 +2260,7 @@ export class DesktopHostService {
   async abortConversation(request: AbortConversationRequest = {}): Promise<DesktopSnapshot> {
     await this.ensureInitialized(undefined, { fastPath: true });
 
-    const targetSessionPath = request.sessionPath?.trim();
+    const targetSessionId = request.sessionId?.trim();
     const previousActive = this.sessionRegistry.getActive();
     const previousActiveId = this.sessionRegistry.activeSessionId();
     let restoredActive = false;
@@ -2276,8 +2274,8 @@ export class DesktopHostService {
     };
 
     try {
-      if (targetSessionPath) {
-        const targetBundle = this.sessionRegistry.get(targetSessionPath);
+      if (targetSessionId) {
+        const targetBundle = this.sessionRegistry.get(targetSessionId);
         if (!targetBundle) {
           throw new Error("Session not found.");
         }
@@ -2288,7 +2286,7 @@ export class DesktopHostService {
       }
 
       const snapshot = await abortConversationCommand(this.sessionTurnContext());
-      if (targetSessionPath) {
+      if (targetSessionId) {
         restorePreviousActive();
         return this.buildSnapshot();
       }
@@ -2500,11 +2498,11 @@ export class DesktopHostService {
 
   async poll(request?: import("@spiritagent/api/types").PollRequest): Promise<DesktopSnapshot> {
     await pollCommand(this.sessionTurnContext());
-    const sessionPath = request?.sessionPath?.trim();
-    if (!sessionPath) {
+    const sessionId = request?.sessionId?.trim();
+    if (!sessionId) {
       return this.buildSnapshot();
     }
-    const bundle = this.sessionRegistry.get(sessionPath);
+    const bundle = this.sessionRegistry.get(sessionId);
     if (!bundle) {
       return this.buildSnapshot();
     }
@@ -2563,12 +2561,12 @@ export class DesktopHostService {
   }
 
   async replyPendingApproval(request: ReplyPendingApprovalRequest): Promise<DesktopSnapshot> {
-    const sessionPath =
-      request.sessionPath?.trim() ?? resolvePendingApprovalSessionPath(this.buildSnapshot());
-    if (sessionPath) {
+    const sessionId =
+      request.sessionId?.trim() ?? resolvePendingApprovalSessionId(this.buildSnapshot());
+    if (sessionId) {
       await withOptionalPaneSessionActivation(
         this.paneSessionScopeContext(),
-        sessionPath,
+        sessionId,
         async () => {
           await replyPendingApprovalCommand(
             this.sessionTurnContext(),
@@ -2605,11 +2603,11 @@ export class DesktopHostService {
   }
 
   async replyPendingQuestions(request: ReplyPendingQuestionsRequest): Promise<DesktopSnapshot> {
-    const sessionPath = request.sessionPath?.trim();
-    if (sessionPath) {
+    const sessionId = request.sessionId?.trim();
+    if (sessionId) {
       await withOptionalPaneSessionActivation(
         this.paneSessionScopeContext(),
-        sessionPath,
+        sessionId,
         async () => {
           await replyPendingQuestionsCommand(
             this.sessionTurnContext(),
@@ -3204,7 +3202,7 @@ export class DesktopHostService {
   private async prepareWorkspaceToolTabsRestore(): Promise<void> {
     const state = this.requireState();
     const sessions = await this.listSessions();
-    const sessionKeys = new Set(sessions.map((session) => session.path));
+    const sessionKeys = new Set(sessions.map((session) => session.sessionId));
     sessionKeys.add(this.activeBundle().id);
     const workspaceRoots = new Set(
       buildAvailableWorkspaces(
@@ -3428,15 +3426,15 @@ export class DesktopHostService {
   }
 
   async openSession(
-    filePath: string,
+    sessionId: string,
     options?: { activate?: boolean; clientHost?: DesktopClientHost },
   ): Promise<DesktopSnapshot> {
     if (options?.activate === false) {
-      return openSessionBackgroundCommand(this.sessionActivationContext(), filePath, {
+      return openSessionBackgroundCommand(this.sessionActivationContext(), sessionId, {
         clientHost: options.clientHost,
       });
     }
-    const snapshot = await openSessionCommand(this.sessionActivationContext(), filePath);
+    const snapshot = await openSessionCommand(this.sessionActivationContext(), sessionId);
     const basicInfoHost = basicInfoHostFromClientHost(options?.clientHost);
     if (basicInfoHost) {
       this.activeBundle().basicInfoHost = basicInfoHost;
@@ -3496,16 +3494,16 @@ export class DesktopHostService {
     return checkoutPaneGitBranchCommand(this.paneWorkspaceContext(), request);
   }
 
-  async deleteSession(filePath: string): Promise<DesktopSnapshot> {
-    return deleteSessionCommand(this.sessionDeleteContext(), filePath);
+  async deleteSession(sessionId: string): Promise<DesktopSnapshot> {
+    return deleteSessionCommand(this.sessionDeleteContext(), sessionId);
   }
 
-  async renameSession(filePath: string, displayName: string): Promise<DesktopSnapshot> {
-    return renameSessionCommand(this.sessionRenameContext(), filePath, displayName);
+  async renameSession(sessionId: string, displayName: string): Promise<DesktopSnapshot> {
+    return renameSessionCommand(this.sessionRenameContext(), sessionId, displayName);
   }
 
-  async setSessionPinned(filePath: string, pinned: boolean): Promise<DesktopSnapshot> {
-    return setSessionPinnedCommand(this.sessionPinContext(), filePath, pinned);
+  async setSessionPinned(sessionId: string, pinned: boolean): Promise<DesktopSnapshot> {
+    return setSessionPinnedCommand(this.sessionPinContext(), sessionId, pinned);
   }
 
   private sessionPinContext(): SessionPinContext {
@@ -3529,11 +3527,11 @@ export class DesktopHostService {
     const split = this.sessionSplitContext();
     return {
       ...this.sessionActivationContext(),
-      visiblePaneSessionPaths: split.visiblePaneSessionPaths,
-      setVisiblePaneSessionPaths: split.setVisiblePaneSessionPaths,
-      removeEphemeralSession: (filePath) => {
+      visiblePaneSessionIds: split.visiblePaneSessionIds,
+      setVisiblePaneSessionIds: split.setVisiblePaneSessionIds,
+      removeEphemeralSession: (sessionId) => {
         const state = this.requireState();
-        state.ephemeralSessions = removeEphemeralSessionRecord(state.ephemeralSessions, filePath);
+        state.ephemeralSessions = removeEphemeralSessionRecord(state.ephemeralSessions, sessionId);
       },
       bundleRuntimeIsBusy: (sessionId) => isSessionBundleBusy(this.sessionRegistry.get(sessionId)),
       disposeSessionRuntime: async (bundle) => {
@@ -3747,9 +3745,9 @@ export class DesktopHostService {
       runtime.setLoopEnabled(bundle.loopEnabled);
       bundle.runtime = runtime;
       bundle.storedInDaemon = true;
-      const queuedContexts = this.pendingMcpAppContextsBySessionKey.get(bundle.id);
+      const queuedContexts = this.pendingMcpAppContextsBySessionId.get(bundle.id);
       if (queuedContexts) {
-        this.pendingMcpAppContextsBySessionKey.delete(bundle.id);
+        this.pendingMcpAppContextsBySessionId.delete(bundle.id);
         for (const entry of queuedContexts.values()) {
           void runtime.mcpAppUpdateModelContext(entry).catch((error) => {
             console.warn("[mcp-apps] failed to flush queued model context to runtime", error);
@@ -4737,7 +4735,6 @@ export class DesktopHostService {
     const pendingAux = bundleRuntime?.pendingAuxState();
     const slice = buildPaneSessionSlice({
       bundle,
-      composerSessionKey: bundle.id,
       conversationSnapshotView: orchestration.conversationSnapshotView,
       livePendingAux: pendingAux,
       isForegroundActive: false,
@@ -4764,7 +4761,6 @@ export class DesktopHostService {
     const {
       conversation: _foregroundConversation,
       activeSession: _foregroundActiveSession,
-      composerSessionKey: _foregroundComposerSessionKey,
       ...sharedSnapshot
     } = base;
     const projectedActiveSession =
@@ -4773,7 +4769,6 @@ export class DesktopHostService {
       ...sharedSnapshot,
       conversation: slice.conversation,
       ...(projectedActiveSession ? { activeSession: projectedActiveSession } : {}),
-      composerSessionKey: slice.composerSessionKey,
     };
   }
 
@@ -4929,7 +4924,6 @@ export class DesktopHostService {
           : {}),
       },
       ...(activeBundle.activeSession ? { activeSession: activeBundle.activeSession } : {}),
-      composerSessionKey: activeBundle.id,
       ...(this.subagentViewerTargetToolCallId
         ? (() => {
             const subagentViewer = buildSubagentViewerSnapshot(
@@ -4954,14 +4948,14 @@ export class DesktopHostService {
   private buildPaneSessionsSnapshot(
     activeBundle: SessionBundle,
   ): Record<string, PaneSessionSlice> | undefined {
-    if (this.visiblePaneSessionPaths.length === 0) {
+    if (this.visiblePaneSessionIds.length === 0) {
       return undefined;
     }
 
     const paneSessions: Record<string, PaneSessionSlice> = {};
 
-    for (const resolved of this.visiblePaneSessionPaths) {
-      const bundle = this.sessionRegistry.get(resolved);
+    for (const sessionId of this.visiblePaneSessionIds) {
+      const bundle = this.sessionRegistry.get(sessionId);
       if (!bundle) {
         continue;
       }
@@ -4994,7 +4988,7 @@ export class DesktopHostService {
         isForegroundActive,
       });
       const sliceSignature = [
-        resolved,
+        sessionId,
         isForegroundActive ? 1 : 0,
         bundle.conversationRevision,
         bundle.messageTimeline.toMessages().length,
@@ -5016,16 +5010,15 @@ export class DesktopHostService {
           ? modelRefKey(paneModel.activeModel)
           : modelRefKey(resolveEffectivePaneActiveModel(bundle, this.requireState())),
       ].join("\0");
-      const cached = this.paneSessionSliceCache.get(resolved);
+      const cached = this.paneSessionSliceCache.get(sessionId);
       // During a streaming turn the messageTimeline content changes while the revision/msgCount signature often stays the same; disable the cache while busy (19a224c6 regression).
       if (!isSessionBundleBusy(bundle) && cached?.signature === sliceSignature) {
-        paneSessions[resolved] = cached.slice;
+        paneSessions[sessionId] = cached.slice;
         continue;
       }
 
       const slice = buildPaneSessionSlice({
         bundle,
-        composerSessionKey: bundle.id,
         conversationSnapshotView: conversationView,
         livePendingAux: pendingAux,
         isForegroundActive,
@@ -5051,8 +5044,8 @@ export class DesktopHostService {
           ? { pendingUserTurn: bundleRuntime.pendingUserTurn() }
           : {}),
       });
-      this.paneSessionSliceCache.set(resolved, { signature: sliceSignature, slice });
-      paneSessions[resolved] = slice;
+      this.paneSessionSliceCache.set(sessionId, { signature: sliceSignature, slice });
+      paneSessions[sessionId] = slice;
     }
 
     for (const key of this.paneSessionSliceCache.keys()) {
@@ -5064,8 +5057,8 @@ export class DesktopHostService {
     return Object.keys(paneSessions).length > 0 ? paneSessions : undefined;
   }
 
-  private findEphemeralSession(filePath: string): EphemeralSessionRecord | undefined {
-    return this.state?.ephemeralSessions.find((session) => session.path === filePath);
+  private findEphemeralSession(sessionId: string): EphemeralSessionRecord | undefined {
+    return this.state?.ephemeralSessions.find((session) => session.sessionId === sessionId);
   }
 
   private async executeWorktreeBootstrapForActiveBundle(userPrompt: string): Promise<void> {
@@ -5114,7 +5107,7 @@ export class DesktopHostService {
     const bundle = this.activeBundle();
     const switchingWorkspace = !sameWorkspaceRoot(state.workspaceRoot, resolved);
 
-    if (this.visiblePaneSessionPaths.length > 1) {
+    if (this.visiblePaneSessionIds.length > 1) {
       await prefetchScopedGitBeforeGlobalWorkspaceChange(
         this.paneWorkspaceContext(),
         resolved,
@@ -5177,7 +5170,7 @@ export class DesktopHostService {
     const switchingWorkspace = !sameWorkspaceRoot(state.workspaceRoot, home);
     const previousBinding = normalizeWorkspaceBinding(state.workspaceBinding);
 
-    if (this.visiblePaneSessionPaths.length > 1) {
+    if (this.visiblePaneSessionIds.length > 1) {
       await prefetchScopedGitBeforeGlobalWorkspaceChange(this.paneWorkspaceContext(), home, "none");
       this.paneSessionSliceCache.clear();
     }
@@ -5797,7 +5790,6 @@ export class DesktopHostService {
         void notifySessionTaskComplete({
           sessionId: bundle.id,
           sessionName: bundle.activeSession?.displayName ?? "",
-          sessionPath: bundle.id,
           finalReply: latestTurnFinalReply(bundle.messages),
         });
       }
@@ -5811,7 +5803,6 @@ export class DesktopHostService {
       const session = {
         sessionId: bundle.id,
         sessionName: bundle.activeSession?.displayName ?? "",
-        sessionPath: bundle.id,
       };
       const approval = bundle.runtime?.currentPendingApproval();
       if (approval) {

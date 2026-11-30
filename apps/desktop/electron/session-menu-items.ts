@@ -20,9 +20,9 @@ export function deriveWorkspaceLabel(workspaceRoot: string | null | undefined): 
 
 export function buildSessionMenuItem(
   session: SessionListItem,
-  onOpen: (sessionPath: string) => void,
+  onOpen: (sessionId: string) => void,
 ): MenuItemConstructorOptions {
-  const title = truncateJumpListTitle(session.displayName || session.path);
+  const title = truncateJumpListTitle(session.displayName || session.sessionId);
   if (process.platform === "darwin") {
     const workspaceLabel = deriveWorkspaceLabel(session.workspaceRoot);
     if (workspaceLabel) {
@@ -33,7 +33,7 @@ export function buildSessionMenuItem(
         label: title,
         sublabel: workspaceLabel,
         click: () => {
-          void onOpen(session.path);
+          void onOpen(session.sessionId);
         },
       };
     }
@@ -41,7 +41,7 @@ export function buildSessionMenuItem(
   return {
     label: title,
     click: () => {
-      void onOpen(session.path);
+      void onOpen(session.sessionId);
     },
   };
 }
@@ -49,7 +49,7 @@ export function buildSessionMenuItem(
 /** The 5 most recent sessions plus a "More" submenu (up to 10), shared by Tray / Dock. */
 export function buildRecentSessionMenuItems(
   sessions: readonly SessionListItem[],
-  onOpen: (sessionPath: string) => void,
+  onOpen: (sessionId: string) => void,
 ): MenuItemConstructorOptions[] {
   const recent = pickRecentSessions(sessions, TRAY_RECENT_LIMIT);
   const more = pickRecentSessions(sessions, TRAY_MORE_LIMIT);

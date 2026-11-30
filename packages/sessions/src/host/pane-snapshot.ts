@@ -18,7 +18,6 @@ import type { DesktopToolRequest } from "./contracts.js";
 
 export function buildPaneSessionSlice(input: {
   bundle: SessionBundle;
-  composerSessionKey: string;
   conversationSnapshotView?: DesktopConversationSnapshotView;
   livePendingAux?: PendingAssistantAux;
   isForegroundActive: boolean;
@@ -101,7 +100,6 @@ export function buildPaneSessionSlice(input: {
   return {
     conversation,
     ...(bundle.activeSession ? { activeSession: { ...bundle.activeSession } } : {}),
-    composerSessionKey: input.composerSessionKey,
     isForegroundActive: input.isForegroundActive,
     ...(input.paneWorkspace && !input.isForegroundActive
       ? {

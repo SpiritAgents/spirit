@@ -66,7 +66,7 @@ describe("dream-collector session", () => {
         sessionKind: "dream-collector",
         dreamScope: { workspaceRoot, gitBranch: "main" },
         dreamSourceSession: {
-          path: join(workspaceRoot, "chats", "source.json"),
+          sessionId: "11111111-1111-4111-8111-111111111111",
           displayName: "Source chat",
           savedAtUnixMs: Date.now(),
         },
@@ -111,7 +111,7 @@ describe("dream-collector session", () => {
         sessionKind: "dream-collector",
         dreamScope: { workspaceRoot, gitBranch: "feature-branch" },
         dreamSourceSession: {
-          path: join(workspaceRoot, "chats", "pending.json"),
+          sessionId: "22222222-2222-4222-8222-222222222222",
         },
         modelRef: { providerId: "openai", name: "gpt-4o-mini" },
       });

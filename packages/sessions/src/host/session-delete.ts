@@ -7,13 +7,13 @@ import {
 } from "./session-activation.js";
 import type { SessionBundle } from "./session-bundle.js";
 import type { SessionSplitHostContext } from "./session-split.js";
-import { isEphemeralDebugSessionPath } from "./sessions.js";
+import { isEphemeralDebugSessionId } from "./sessions.js";
 import { deleteDaemonSession } from "./daemon-sessions.js";
 
 export interface SessionDeleteContext
   extends
     SessionActivationContext,
-    Pick<SessionSplitHostContext, "visiblePaneSessionPaths" | "setVisiblePaneSessionPaths"> {
+    Pick<SessionSplitHostContext, "visiblePaneSessionIds" | "setVisiblePaneSessionIds"> {
   removeEphemeralSession(sessionId: string): void;
   bundleRuntimeIsBusy(sessionId: string): boolean;
   /** Detaches from the bundle's daemon session before the session is deleted. */
@@ -29,7 +29,7 @@ export async function deleteSessionCommand(
 
     const deletedId = sessionId.trim();
     if (!deletedId) {
-      throw new Error(i18n.t("error.invalidSessionPath"));
+      throw new Error(i18n.t("error.invalidSessionId"));
     }
 
     if (ctx.bundleRuntimeIsBusy(deletedId)) {
@@ -46,12 +46,12 @@ export async function deleteSessionCommand(
       await ctx.runSessionEndForBundle?.(closingBundle, "close");
     }
 
-    const visiblePaths = ctx.visiblePaneSessionPaths();
+    const visibleSessionIds = ctx.visiblePaneSessionIds();
     const deletedFromMultiPane =
-      visiblePaths.length > 1 && visiblePaths.some((entry) => entry === deletedId);
+      visibleSessionIds.length > 1 && visibleSessionIds.some((entry) => entry === deletedId);
     const nextVisible = deletedFromMultiPane
-      ? visiblePaths.filter((entry) => entry !== deletedId)
-      : visiblePaths;
+      ? visibleSessionIds.filter((entry) => entry !== deletedId)
+      : visibleSessionIds;
     const needsSuccessor = wasActive || !registry.hasActive();
 
     // Preload the successor: finish loading it before removing the old bundle,
@@ -83,7 +83,7 @@ export async function deleteSessionCommand(
     // —— atomic section start: remove the old bundle and synchronously establish the new active; no await allowed in between ——
     registry.remove(deletedId);
     if (deletedFromMultiPane) {
-      ctx.setVisiblePaneSessionPaths(nextVisible);
+      ctx.setVisiblePaneSessionIds(nextVisible);
     }
     let newActive: SessionBundle | undefined;
     let newActiveIsFreshDraft = false;
@@ -108,7 +108,7 @@ export async function deleteSessionCommand(
       }
       await finishSessionActivationCommand(ctx, newActive);
     }
-    if (isEphemeralDebugSessionPath(deletedId)) {
+    if (isEphemeralDebugSessionId(deletedId)) {
       ctx.removeEphemeralSession(deletedId);
     } else if (deletedBundle?.storedInDaemon !== false) {
       await deleteDaemonSession(deletedId);

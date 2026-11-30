@@ -37,13 +37,13 @@ test("automation history rows support vertical navigation and Enter", async () =
   const runs = [
     {
       id: "run-1",
-      sessionPath: "session-1",
+      sessionId: "session-1",
       startedAtUnixMs: 100,
       status: "completed",
     },
     {
       id: "run-2",
-      sessionPath: "session-2",
+      sessionId: "session-2",
       startedAtUnixMs: 200,
       status: "failed",
     },

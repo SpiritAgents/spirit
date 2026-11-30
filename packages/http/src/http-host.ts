@@ -861,15 +861,15 @@ async function handleApiRequest({
   }
 
   if (request.method === "POST" && pathname === "/api/submit") {
-    const submitSessionPath =
-      typeof jsonBody?.sessionPath === "string" ? jsonBody.sessionPath.trim() : "";
+    const submitSessionId =
+      typeof jsonBody?.sessionId === "string" ? jsonBody.sessionId.trim() : "";
     writeJson(
       request,
       response,
       200,
       await runHostCommand("submitUserTurn", {
         text: typeof jsonBody?.text === "string" ? jsonBody.text : "",
-        ...(submitSessionPath ? { sessionPath: submitSessionPath } : {}),
+        ...(submitSessionId ? { sessionId: submitSessionId } : {}),
         ...(Array.isArray(jsonBody?.localFilePaths)
           ? { localFilePaths: jsonBody.localFilePaths }
           : {}),
@@ -906,9 +906,7 @@ async function handleApiRequest({
         await runHostCommand("replyPendingApproval", {
           request: {
             decision: normalizeApprovalDecisionPayload(jsonBody.decision),
-            ...(typeof jsonBody.sessionPath === "string"
-              ? { sessionPath: jsonBody.sessionPath }
-              : {}),
+            ...(typeof jsonBody.sessionId === "string" ? { sessionId: jsonBody.sessionId } : {}),
           },
         }),
       );
@@ -1152,9 +1150,7 @@ async function handleApiRequest({
       200,
       await runHostCommand(
         "poll",
-        typeof jsonBody?.sessionPath === "string"
-          ? { sessionPath: jsonBody.sessionPath }
-          : undefined,
+        typeof jsonBody?.sessionId === "string" ? { sessionId: jsonBody.sessionId } : undefined,
       ),
     );
     return;
@@ -1182,8 +1178,8 @@ async function handleApiRequest({
       200,
       await runHostCommand(
         "abortConversation",
-        typeof jsonBody?.sessionPath === "string" && jsonBody.sessionPath.trim()
-          ? { sessionPath: jsonBody.sessionPath.trim() }
+        typeof jsonBody?.sessionId === "string" && jsonBody.sessionId.trim()
+          ? { sessionId: jsonBody.sessionId.trim() }
           : {},
       ),
     );
@@ -1234,9 +1230,7 @@ async function handleApiRequest({
       await runHostCommand("replyPendingQuestions", {
         request: {
           result: jsonBody?.result,
-          ...(typeof jsonBody?.sessionPath === "string"
-            ? { sessionPath: jsonBody.sessionPath }
-            : {}),
+          ...(typeof jsonBody?.sessionId === "string" ? { sessionId: jsonBody.sessionId } : {}),
         },
       }),
     );
@@ -1262,7 +1256,7 @@ async function handleApiRequest({
       response,
       200,
       await runHostCommand("openSession", {
-        path: typeof jsonBody?.path === "string" ? jsonBody.path : "",
+        sessionId: typeof jsonBody?.sessionId === "string" ? jsonBody.sessionId : "",
         // HTTP clients are remote viewers; never steal the desktop foreground session.
         activate: false,
         ...(jsonBody?.clientHost ? { clientHost: jsonBody.clientHost } : {}),
@@ -1306,8 +1300,8 @@ async function handleApiRequest({
       200,
       await runHostCommand("forkSessionIntoSideChat", {
         request: {
-          sourceSessionPath:
-            typeof jsonBody?.sourceSessionPath === "string" ? jsonBody.sourceSessionPath : "",
+          sourceSessionId:
+            typeof jsonBody?.sourceSessionId === "string" ? jsonBody.sourceSessionId : "",
           targetPaneId: typeof jsonBody?.targetPaneId === "string" ? jsonBody.targetPaneId : "",
           messageId: typeof jsonBody?.messageId === "number" ? jsonBody.messageId : Number.NaN,
           listIndex: typeof jsonBody?.listIndex === "number" ? jsonBody.listIndex : undefined,
@@ -1324,8 +1318,8 @@ async function handleApiRequest({
       200,
       await runHostCommand("setVisiblePaneSessions", {
         request: {
-          sessionPaths: Array.isArray(jsonBody?.sessionPaths)
-            ? jsonBody.sessionPaths.filter((entry): entry is string => typeof entry === "string")
+          sessionIds: Array.isArray(jsonBody?.sessionIds)
+            ? jsonBody.sessionIds.filter((entry): entry is string => typeof entry === "string")
             : [],
         },
       }),
@@ -1340,11 +1334,11 @@ async function handleApiRequest({
       200,
       await runHostCommand("syncSplitPaneSessions", {
         request: {
-          sessionPaths: Array.isArray(jsonBody?.sessionPaths)
-            ? jsonBody.sessionPaths.filter((entry): entry is string => typeof entry === "string")
+          sessionIds: Array.isArray(jsonBody?.sessionIds)
+            ? jsonBody.sessionIds.filter((entry): entry is string => typeof entry === "string")
             : [],
-          focusSessionPath:
-            typeof jsonBody?.focusSessionPath === "string" ? jsonBody.focusSessionPath : undefined,
+          focusSessionId:
+            typeof jsonBody?.focusSessionId === "string" ? jsonBody.focusSessionId : undefined,
         },
       }),
     );
@@ -1358,7 +1352,7 @@ async function handleApiRequest({
       200,
       await runHostCommand("focusPaneSession", {
         request: {
-          sessionPath: typeof jsonBody?.sessionPath === "string" ? jsonBody.sessionPath : "",
+          sessionId: typeof jsonBody?.sessionId === "string" ? jsonBody.sessionId : "",
         },
       }),
     );
@@ -1372,7 +1366,7 @@ async function handleApiRequest({
       200,
       await runHostCommand("closeSplitPaneSession", {
         request: {
-          sessionPath: typeof jsonBody?.sessionPath === "string" ? jsonBody.sessionPath : "",
+          sessionId: typeof jsonBody?.sessionId === "string" ? jsonBody.sessionId : "",
         },
       }),
     );
@@ -1386,7 +1380,7 @@ async function handleApiRequest({
       200,
       await runHostCommand("switchPaneWorkspace", {
         request: {
-          sessionPath: typeof jsonBody?.sessionPath === "string" ? jsonBody.sessionPath : "",
+          sessionId: typeof jsonBody?.sessionId === "string" ? jsonBody.sessionId : "",
           workspaceRoot:
             typeof jsonBody?.workspaceRoot === "string" ? jsonBody.workspaceRoot : undefined,
           workspaceBinding:
@@ -1406,7 +1400,7 @@ async function handleApiRequest({
       200,
       await runHostCommand("switchPaneModel", {
         request: {
-          sessionPath: typeof jsonBody?.sessionPath === "string" ? jsonBody.sessionPath : "",
+          sessionId: typeof jsonBody?.sessionId === "string" ? jsonBody.sessionId : "",
           modelRef:
             typeof jsonBody?.modelRef === "object" && jsonBody.modelRef !== null
               ? {
@@ -1433,7 +1427,7 @@ async function handleApiRequest({
       200,
       await runHostCommand("setPanePendingGitBranch", {
         request: {
-          sessionPath: typeof jsonBody?.sessionPath === "string" ? jsonBody.sessionPath : "",
+          sessionId: typeof jsonBody?.sessionId === "string" ? jsonBody.sessionId : "",
           branch: typeof jsonBody?.branch === "string" ? jsonBody.branch : "",
         },
       }),
@@ -1448,7 +1442,7 @@ async function handleApiRequest({
       200,
       await runHostCommand("setPaneWorkLocation", {
         request: {
-          sessionPath: typeof jsonBody?.sessionPath === "string" ? jsonBody.sessionPath : "",
+          sessionId: typeof jsonBody?.sessionId === "string" ? jsonBody.sessionId : "",
           workLocation:
             jsonBody?.workLocation === "worktree" || jsonBody?.workLocation === "local"
               ? jsonBody.workLocation
@@ -1466,7 +1460,7 @@ async function handleApiRequest({
       200,
       await runHostCommand("checkoutPaneGitBranch", {
         request: {
-          sessionPath: typeof jsonBody?.sessionPath === "string" ? jsonBody.sessionPath : "",
+          sessionId: typeof jsonBody?.sessionId === "string" ? jsonBody.sessionId : "",
           branch: typeof jsonBody?.branch === "string" ? jsonBody.branch : "",
           ...(jsonBody?.discardLocalChanges === true ? { discardLocalChanges: true } : {}),
         },
@@ -1481,7 +1475,7 @@ async function handleApiRequest({
       response,
       200,
       await runHostCommand("deleteSession", {
-        path: typeof jsonBody?.path === "string" ? jsonBody.path : "",
+        sessionId: typeof jsonBody?.sessionId === "string" ? jsonBody.sessionId : "",
       }),
     );
     return;
@@ -1493,7 +1487,7 @@ async function handleApiRequest({
       response,
       200,
       await runHostCommand("renameSession", {
-        path: typeof jsonBody?.path === "string" ? jsonBody.path : "",
+        sessionId: typeof jsonBody?.sessionId === "string" ? jsonBody.sessionId : "",
         displayName: typeof jsonBody?.displayName === "string" ? jsonBody.displayName : "",
       }),
     );
@@ -1506,7 +1500,7 @@ async function handleApiRequest({
       response,
       200,
       await runHostCommand("setSessionPinned", {
-        path: typeof jsonBody?.path === "string" ? jsonBody.path : "",
+        sessionId: typeof jsonBody?.sessionId === "string" ? jsonBody.sessionId : "",
         pinned: jsonBody?.pinned === true,
       }),
     );
