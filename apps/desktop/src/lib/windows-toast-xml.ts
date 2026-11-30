@@ -1,6 +1,6 @@
 export type WindowsToastPayload = {
   requestId?: string;
-  sessionPath?: string;
+  sessionId?: string;
   title: string;
   body?: string;
   tag?: string;
@@ -55,8 +55,8 @@ function toastActivationArguments(
   if (payload.requestId) {
     params.set("requestId", payload.requestId);
   }
-  if (payload.sessionPath) {
-    params.set("sessionPath", payload.sessionPath);
+  if (payload.sessionId) {
+    params.set("sessionId", payload.sessionId);
   }
   return params.toString();
 }
@@ -94,15 +94,15 @@ export type WindowsToastActivationDetails = {
 export function parseWindowsToastActivation(
   details: WindowsToastActivationDetails,
 ):
-  | { kind: "click"; requestId?: string; sessionPath?: string }
-  | { kind: "action"; actionIndex: number; requestId?: string; sessionPath?: string } {
+  | { kind: "click"; requestId?: string; sessionId?: string }
+  | { kind: "action"; actionIndex: number; requestId?: string; sessionId?: string } {
   const rawArguments = details.arguments?.trim() ?? "";
   const params = new URLSearchParams(rawArguments.replace(/;/g, "&"));
   const requestId = params.get("requestId");
-  const sessionPath = params.get("sessionPath");
+  const sessionId = params.get("sessionId");
   const target = {
     ...(requestId ? { requestId } : {}),
-    ...(sessionPath ? { sessionPath } : {}),
+    ...(sessionId ? { sessionId } : {}),
   };
   if (details.type?.toLowerCase() === "action") {
     const directIndex = details.actionIndex;

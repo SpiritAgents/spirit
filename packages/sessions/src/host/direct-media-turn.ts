@@ -25,7 +25,9 @@ import {
   modelCapabilitiesFromConfig,
   type DirectMediaTool as HostDirectMediaTool,
 } from "./model-config.js";
-import type { SessionBundle } from "./session-bundle.js";
+import { deriveSessionTitleFallbackSeed } from "../session-title.js";
+import { DRAFT_SESSION_DISPLAY_NAME, type SessionBundle } from "./session-bundle.js";
+import { updateDaemonSession } from "./daemon-sessions.js";
 import { isWorktreeBootstrapInFlight } from "./worktree-bootstrap-card.js";
 import { syncRuntimeHistoryFromBundleArchive } from "./conversation-continuation.js";
 import type { SessionTurnOrchestratorContext } from "./session-turn-orchestrator.js";
@@ -39,7 +41,6 @@ export interface DirectMediaTurnInput {
   toolName: HostDirectMediaTool;
   prompt: string;
   userMessageId: number;
-  beforeUserCheckpoint: unknown;
   referenceImagePaths?: string[];
   imageOptions?: Pick<
     ImageGenerationRequest,
@@ -312,8 +313,25 @@ async function runDirectMediaGeneration(
   syncRuntimeHistoryFromBundleArchive(input.bundle);
 
   input.bundle.messages = input.bundle.messageTimeline.toMessages();
-  await ctx.recordRewindCheckpoint(input.userMessageId, input.beforeUserCheckpoint);
-  await ctx.persistSessionBundle(input.bundle, { bumpListSortAt: false });
+  await ctx.persistSessionBundle(input.bundle);
+  await nameUntitledSession(input.bundle, input.prompt);
+}
+
+/**
+ * The daemon names a session from its first model turn. A direct media turn has none, so a
+ * session that still carries the draft name is named after the prompt here.
+ */
+async function nameUntitledSession(bundle: SessionBundle, prompt: string): Promise<void> {
+  const title = deriveSessionTitleFallbackSeed(prompt);
+  if (
+    !title ||
+    !bundle.storedInDaemon ||
+    bundle.activeSession?.displayName !== DRAFT_SESSION_DISPLAY_NAME
+  ) {
+    return;
+  }
+  bundle.activeSession.displayName = title;
+  await updateDaemonSession(bundle.id, { title });
 }
 
 async function finishDirectMediaTurn(

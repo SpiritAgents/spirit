@@ -10,10 +10,8 @@ import {
   type ComposerChipNavigateContextValue,
   type ComposerChipNavigateTarget,
 } from "@spiritagent/ui/composer";
-import { collectSplitLayoutLeaves, findLeafBySessionPath } from "@/lib/conversation-split-layout";
+import { collectSplitLayoutLeaves, findLeafBySessionId } from "@/lib/conversation-split-layout";
 import { isMarkdownPath } from "@/lib/file-picker-path";
-import { followSessionPathAlias } from "@/lib/session-path-alias";
-import { normalizeSessionPathKey } from "@/lib/session-path-kind";
 import type { DesktopSnapshot } from "@/types";
 
 // The context, shell, and target type live in @spiritagent/ui; re-exported here so existing
@@ -35,7 +33,7 @@ export function ComposerChipNavigateProvider({
   baseSnapshot,
   workspaceTools,
   paneId,
-  paneSessionPath,
+  paneSessionId,
   children,
 }: {
   runtime: DesktopRuntime;
@@ -43,18 +41,18 @@ export function ComposerChipNavigateProvider({
   baseSnapshot?: DesktopSnapshot | null;
   workspaceTools: WorkspaceTools;
   paneId?: string;
-  paneSessionPath?: string;
+  paneSessionId?: string;
   children: ReactNode;
 }) {
   const split = useConversationSplit();
 
   const sourceSnapshot = baseSnapshot ?? snapshot;
-  const activeSessionPath = snapshot?.activeSession?.filePath;
+  const activeSessionId = snapshot?.activeSession?.sessionId;
   const conversationMessages = snapshot?.conversation.messages;
   const skillsList = snapshot?.skillsList;
   const extensionSkills = snapshot?.extensionSkills;
   const workspaceRoot = snapshot?.workspaceRoot;
-  const sourceActiveSessionPath = sourceSnapshot?.activeSession?.filePath;
+  const sourceActiveSessionId = sourceSnapshot?.activeSession?.sessionId;
   const sourceConversationMessages = sourceSnapshot?.conversation.messages;
   const sourcePaneSessions = sourceSnapshot?.paneSessions;
   const sourceSkillsList = sourceSnapshot?.skillsList;
@@ -62,39 +60,36 @@ export function ComposerChipNavigateProvider({
   const sourceWorkspaceRoot = sourceSnapshot?.workspaceRoot;
 
   const env = useMemo(() => {
-    const loadedMessageIdsBySessionPath = new Map<string, Set<number>>();
-    const addMessages = (
-      sessionPath: string | undefined,
-      messages: { id: number }[] | undefined,
-    ) => {
-      const key = sessionPath ? normalizeSessionPathKey(sessionPath) : "";
+    const loadedMessageIdsBySessionId = new Map<string, Set<number>>();
+    const addMessages = (sessionId: string | undefined, messages: { id: number }[] | undefined) => {
+      const key = sessionId ? sessionId : "";
       if (!key || !messages) {
         return;
       }
-      const ids = loadedMessageIdsBySessionPath.get(key) ?? new Set<number>();
+      const ids = loadedMessageIdsBySessionId.get(key) ?? new Set<number>();
       for (const message of messages) {
         ids.add(message.id);
       }
-      loadedMessageIdsBySessionPath.set(key, ids);
+      loadedMessageIdsBySessionId.set(key, ids);
     };
-    addMessages(activeSessionPath, conversationMessages);
-    addMessages(sourceActiveSessionPath, sourceConversationMessages);
-    for (const [path, slice] of Object.entries(sourcePaneSessions ?? {})) {
-      addMessages(path, slice.conversation.messages);
+    addMessages(activeSessionId, conversationMessages);
+    addMessages(sourceActiveSessionId, sourceConversationMessages);
+    for (const [sessionId, slice] of Object.entries(sourcePaneSessions ?? {})) {
+      addMessages(sessionId, slice.conversation.messages);
     }
-    addMessages(paneSessionPath, conversationMessages);
+    addMessages(paneSessionId, conversationMessages);
 
-    const knownSessionPathKeys = new Set<string>();
+    const knownSessionIds = new Set<string>();
     for (const session of runtime.sessions) {
-      knownSessionPathKeys.add(normalizeSessionPathKey(session.path));
+      knownSessionIds.add(session.sessionId);
     }
     if (split.layout) {
       for (const leaf of collectSplitLayoutLeaves(split.layout)) {
-        knownSessionPathKeys.add(normalizeSessionPathKey(leaf.sessionPath));
+        knownSessionIds.add(leaf.sessionId);
       }
     }
-    for (const key of loadedMessageIdsBySessionPath.keys()) {
-      knownSessionPathKeys.add(key);
+    for (const key of loadedMessageIdsBySessionId.keys()) {
+      knownSessionIds.add(key);
     }
 
     return {
@@ -102,7 +97,7 @@ export function ComposerChipNavigateProvider({
       supportsBrowserTabs: workspaceTools.browserTabEnabled,
 
       sessions: runtime.sessions.map((session) => ({
-        path: session.path,
+        sessionId: session.sessionId,
         transcriptPath: session.transcriptPath,
       })),
       skills: [
@@ -113,18 +108,17 @@ export function ComposerChipNavigateProvider({
         path: skill.path,
       })),
       workspaceRoot: workspaceRoot ?? sourceWorkspaceRoot ?? "",
-      followSessionPathAlias,
-      loadedMessageIdsBySessionPath,
-      knownSessionPathKeys,
+      loadedMessageIdsBySessionId,
+      knownSessionIds,
     };
   }, [
-    paneSessionPath,
-    activeSessionPath,
+    paneSessionId,
+    activeSessionId,
     conversationMessages,
     skillsList,
     extensionSkills,
     workspaceRoot,
-    sourceActiveSessionPath,
+    sourceActiveSessionId,
     sourceConversationMessages,
     sourcePaneSessions,
     sourceSkillsList,
@@ -191,50 +185,50 @@ export function ComposerChipNavigateProvider({
           return;
         case "open-session": {
           const leaf = split.layout
-            ? findLeafBySessionPath(split.layout, action.chatPath)
+            ? findLeafBySessionId(split.layout, action.sessionId)
             : undefined;
           if (leaf) {
-            split.focusPane(leaf.paneId, leaf.sessionPath);
+            split.focusPane(leaf.paneId, leaf.sessionId);
             return;
           }
-          void runtime.openSession(action.chatPath);
+          void runtime.openSession(action.sessionId);
           return;
         }
         case "scroll-quote": {
-          const currentKey = paneSessionPath ? normalizeSessionPathKey(paneSessionPath) : "";
-          const targetKey = normalizeSessionPathKey(action.sessionPath);
+          const currentKey = paneSessionId ? paneSessionId : "";
+          const targetKey = action.sessionId;
           const leaf = split.layout
-            ? findLeafBySessionPath(split.layout, action.sessionPath)
+            ? findLeafBySessionId(split.layout, action.sessionId)
             : undefined;
           if (currentKey && currentKey === targetKey) {
             split.requestQuoteScroll({
-              sessionPath: action.sessionPath,
+              sessionId: action.sessionId,
               messageId: action.messageId,
               behavior: "smooth",
             });
             return;
           }
           if (leaf) {
-            split.focusPane(leaf.paneId, leaf.sessionPath);
+            split.focusPane(leaf.paneId, leaf.sessionId);
             split.requestQuoteScroll({
-              sessionPath: action.sessionPath,
+              sessionId: action.sessionId,
               messageId: action.messageId,
               behavior: "smooth",
             });
             return;
           }
           split.requestQuoteScroll({
-            sessionPath: action.sessionPath,
+            sessionId: action.sessionId,
             messageId: action.messageId,
             behavior: "auto",
           });
           if (action.origin === "side-chat" && paneId) {
-            void split.openStoredSessionInSplitPane(paneId, action.sessionPath, "horizontal", {
+            void split.openStoredSessionInSplitPane(paneId, action.sessionId, "horizontal", {
               asSideChat: true,
             });
             return;
           }
-          void runtime.openSession(action.sessionPath);
+          void runtime.openSession(action.sessionId);
           return;
         }
         default: {
@@ -243,7 +237,7 @@ export function ComposerChipNavigateProvider({
         }
       }
     },
-    [env, paneId, paneSessionPath, runtime, split, workspaceTools],
+    [env, paneId, paneSessionId, runtime, split, workspaceTools],
   );
 
   const value = useMemo<ComposerChipNavigateContextValue>(

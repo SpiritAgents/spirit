@@ -164,11 +164,14 @@ test("store waits for contexts before pruning extension tabs and omits runtime c
   }
 });
 
-test("store reconciles disabled extensions and rebinds provisional session keys", async () => {
+test("store keeps session-scoped tabs of known sessions and reconciles disabled extensions", async () => {
   const { directory, filePath } = await fixture();
   try {
     const store = new WorkspaceToolTabsStore(filePath);
-    const tab = extensionTab({ kind: "session", sessionKey: "todo-scope:one" });
+    const tab = extensionTab({
+      kind: "session",
+      sessionKey: "55555555-5555-4555-8555-555555555555",
+    });
     await store.setSnapshot({
       windowId: "main",
       expectedRevision: 0,
@@ -177,7 +180,7 @@ test("store reconciles disabled extensions and rebinds provisional session keys"
     });
     await store.markRestoreReady({
       workspaceRoots: new Set(),
-      sessionKeys: new Set(["todo-scope:one"]),
+      sessionKeys: new Set(["55555555-5555-4555-8555-555555555555"]),
       extensions: [
         {
           id: "personal/demo",
@@ -197,11 +200,10 @@ test("store reconciles disabled extensions and rebinds provisional session keys"
         },
       ],
     });
-    await store.rebindSessionScope("todo-scope:one", "/repo/chats/one.json");
-    const rebound = await store.getSnapshot("main");
-    assert.deepEqual(rebound.tabs[0]?.kind === "extension" && rebound.tabs[0].scope, {
+    const kept = await store.getSnapshot("main");
+    assert.deepEqual(kept.tabs[0]?.kind === "extension" && kept.tabs[0].scope, {
       kind: "session",
-      sessionKey: "/repo/chats/one.json",
+      sessionKey: "55555555-5555-4555-8555-555555555555",
     });
 
     await store.reconcileExtensions([]);

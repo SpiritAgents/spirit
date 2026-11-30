@@ -1,8 +1,9 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, watchFile } from "node:fs";
-import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
+import { writeFileAtomic, writeJsonAtomic } from "@spiritagent/config/atomic-file";
 import {
   deleteKeyringPassword,
   getKeyringPassword,
@@ -84,9 +85,7 @@ export function createFileExtensionStateStore(
       }
     },
     async saveSettings(extensionId, values) {
-      const filePath = extensionSettingsFilePath(paths, extensionId);
-      await mkdir(path.dirname(filePath), { recursive: true });
-      await writeFile(filePath, `${JSON.stringify(values, null, 2)}\n`, "utf8");
+      await writeJsonAtomic(extensionSettingsFilePath(paths, extensionId), values);
     },
   };
 }
@@ -167,18 +166,14 @@ function createExtensionSecretRevisionChannel(
   }
   return {
     async publish(extensionId: string) {
-      await mkdir(directory, { recursive: true });
       const revisionPath = path.join(
         directory,
         `${encodeExtensionStorageName(extensionId)}.secrets-revision.json`,
       );
-      const temporaryPath = `${revisionPath}.${origin}.tmp`;
-      await writeFile(
-        temporaryPath,
+      await writeFileAtomic(
+        revisionPath,
         JSON.stringify({ origin, revision: randomUUID(), extensionId }),
-        "utf8",
       );
-      await rename(temporaryPath, revisionPath);
     },
   };
 }

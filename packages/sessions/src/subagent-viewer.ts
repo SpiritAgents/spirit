@@ -1,6 +1,8 @@
 import type { LlmToolCall, StoredLlmMessageArchiveEntry } from "@spiritagent/agent-core";
 import { llmMessageTextContent } from "@spiritagent/agent-core";
 
+import { boundToolOutputExcerpt } from "./host/tool-output-excerpt.js";
+
 export type SubagentViewerSessionStatus =
   | "bootstrapping"
   | "running"
@@ -273,8 +275,7 @@ export function buildSubagentConversationSnapshots(
           headline: toolCall.name,
           detailLines: [],
           argsExcerpt: toolCall.argumentsJson.trim(),
-          // Full fidelity like the main timeline: display caps live in the viewer's render layer.
-          ...(output ? { outputExcerpt: output.trim() } : {}),
+          ...(output ? { outputExcerpt: boundToolOutputExcerpt(output.trim()) } : {}),
         };
         if (options.enrichToolBlock) {
           tool = options.enrichToolBlock({

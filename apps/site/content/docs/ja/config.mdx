@@ -27,8 +27,8 @@ Breaking Change：旧プラットフォームディレクトリの読み込み�
   workspace-capability-trust.json
   AGENTS.md
   skills/
-  chats/
-  transcripts/
+  sessions.db
+  sessions/
   plans/
   extensions/
   automations/
@@ -37,6 +37,8 @@ Breaking Change：旧プラットフォームディレクトリの読み込み�
   server.token
   server/instances/
 ```
+
+セッションは `sessions.db`（SQLite データベース）と `sessions/`（セッションごとのファイル）に保存されます。[セッション](./agent/sessions.mdx) を参照してください。
 
 CLI バイナリには `SPIRIT_HOME` を使用します。Unix では Stable のインストールと共有データが同じ親ディレクトリを使用できますが、`bin/` と `cli/` はインストールファイルです。インストール設定で共有データディレクトリは変わりません。
 

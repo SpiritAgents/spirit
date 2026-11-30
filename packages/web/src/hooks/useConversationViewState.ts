@@ -25,7 +25,6 @@ import {
   CONVERSATION_COMPOSER_SCROLL_BED_FALLBACK_PX,
   CONVERSATION_SCROLL_BED_EXTRA_PX,
 } from "@/lib/conversation-layout-constants";
-import { normalizePaneSessionPathKey } from "@/lib/pane-desktop-snapshot";
 import {
   busyActionBlocksConversationAbort,
   resolvePaneCanInterrupt,
@@ -142,7 +141,7 @@ export function useConversationViewState({
   conversationAbortShortcutTargetRef,
 }: UseConversationViewStateOptions) {
   const models = snapshot?.config.models ?? [];
-  const composerSessionKey = snapshot?.composerSessionKey ?? "";
+  const sessionId = snapshot?.activeSession?.sessionId ?? "";
   const workspaceDisplayLabel = useMemo(
     () =>
       resolveWorkspaceDisplayLabel(
@@ -154,7 +153,7 @@ export function useConversationViewState({
   );
   const includeWorkspaceDoodleVariants = workspaceDisplayLabel !== null;
   const doodleText = useMemo(() => {
-    const sessionKey = normalizeDoodleSessionKey(composerSessionKey);
+    const sessionKey = normalizeDoodleSessionKey(sessionId);
     const navigationVariant = runtime.navigationDoodleVariant;
     const variantId =
       navigationVariant ??
@@ -163,7 +162,7 @@ export function useConversationViewState({
       });
     return resolveDoodle(t, variantId, workspaceDisplayLabel);
   }, [
-    composerSessionKey,
+    sessionId,
     includeWorkspaceDoodleVariants,
     runtime.navigationDoodleVariant,
     workspaceDisplayLabel,
@@ -198,7 +197,7 @@ export function useConversationViewState({
     () => buildConversationRenderItems(messages, conversationListScopeKey),
     [conversationListScopeKey, messages],
   );
-  const conversationViewKey = `${composerSessionKey.trim() || "__no-session__"}:${conversationListScopeKey}`;
+  const conversationViewKey = `${sessionId.trim() || "__no-session__"}:${conversationListScopeKey}`;
   const processGroupManualOpenKey = useCallback(
     (groupId: string) => `${conversationViewKey}:${groupId}`,
     [conversationViewKey],
@@ -321,13 +320,8 @@ export function useConversationViewState({
     : Boolean(pendingQuestions);
 
   const activeSessionReadOnly = snapshot?.activeSession?.readOnly === true;
-  const paneSessionPathKey = normalizePaneSessionPathKey(
-    snapshot?.activeSession?.filePath ?? composerSessionKey,
-  );
   const paneSendBusy =
-    useIsolatedPane &&
-    Boolean(paneSessionPathKey) &&
-    runtime.paneSendBusySessionPath === paneSessionPathKey;
+    useIsolatedPane && Boolean(sessionId) && runtime.paneSendBusySessionId === sessionId;
   const conversationInterruptible = useIsolatedPane
     ? resolvePaneCanInterrupt(snapshot)
     : runtime.summary.canInterrupt && !busyActionBlocksConversationAbort(runtime.busyAction);
@@ -362,16 +356,16 @@ export function useConversationViewState({
       ? snapshot?.conversation.isBusy === true && !conversationInterruptible
       : runtime.busyAction === "send" && !conversationInterruptible);
 
-  const previousComposerSessionKeyRef = useRef(composerSessionKey);
+  const previousSessionIdRef = useRef(sessionId);
 
   useEffect(() => {
-    if (previousComposerSessionKeyRef.current !== composerSessionKey) {
-      previousComposerSessionKeyRef.current = composerSessionKey;
+    if (previousSessionIdRef.current !== sessionId) {
+      previousSessionIdRef.current = sessionId;
       if (subagentViewer.active) {
         void subagentViewer.close();
       }
     }
-  }, [composerSessionKey, subagentViewer]);
+  }, [sessionId, subagentViewer]);
 
   useEffect(() => {
     if (subagentViewer.active && !snapshot?.subagentViewer) {
@@ -405,7 +399,7 @@ export function useConversationViewState({
 
   return {
     models,
-    composerSessionKey,
+    sessionId,
     sessionMessages,
     messages,
     conversationListScopeKey,

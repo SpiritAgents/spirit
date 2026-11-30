@@ -1,69 +1,11 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{
-    collections::HashMap,
-    time::{SystemTime, UNIX_EPOCH},
-};
-use uuid::Uuid;
+use std::collections::HashMap;
 
 use crate::{
-    ports::{AssistantAuxArchiveEntry, ChatArchive},
+    ports::AssistantAuxArchiveEntry,
     view::{AssistantAuxData, MessageRole, ThreadMessage, ToolUiBlock, ToolUiPhase},
 };
-
-fn fresh_id() -> String {
-    Uuid::new_v4().to_string()
-}
-
-fn current_unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|value| value.as_millis() as u64)
-        .unwrap_or(0)
-}
-
-fn find_last_index<T>(items: &[T], predicate: impl Fn(&T) -> bool) -> Option<usize> {
-    (0..items.len())
-        .rev()
-        .find(|index| predicate(&items[*index]))
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StoredDesktopRewindMetadata {
-    pub session_id: String,
-    pub next_sequence: u64,
-    #[serde(default)]
-    pub checkpoints: Vec<DesktopRewindCheckpointMetadata>,
-    #[serde(default)]
-    pub file_changes: Vec<DesktopRewindFileChangeMetadata>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DesktopRewindCheckpointMetadata {
-    pub id: String,
-    pub message_id: usize,
-    pub message_index: usize,
-    pub sequence: u64,
-    pub created_at_unix_ms: u64,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DesktopRewindFileChangeMetadata {
-    pub id: String,
-    pub kind: HostFileChangeKind,
-    pub path: String,
-    pub resolved_path: String,
-    pub tool_name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_call_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub message_id: Option<usize>,
-    pub sequence: u64,
-    pub created_at_unix_ms: u64,
-}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -71,78 +13,6 @@ pub enum HostFileChangeKind {
     CreateFile,
     EditFile,
     DeleteFile,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HostFileSnapshot {
-    pub exists: bool,
-    pub file: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub content: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sha256: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mtime_ms: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub size: Option<u64>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HostFileChangeRequestSummary {
-    pub name: HostFileChangeKind,
-    pub path: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub content_chars: Option<usize>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub old_chars: Option<usize>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub new_chars: Option<usize>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HostRecordedFileChange {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub id: Option<String>,
-    pub kind: HostFileChangeKind,
-    pub path: String,
-    pub resolved_path: String,
-    pub tool_name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_call_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub subagent_session_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub subagent_title: Option<String>,
-    pub request: HostFileChangeRequestSummary,
-    pub before: HostFileSnapshot,
-    pub after: HostFileSnapshot,
-    pub created_at_unix_ms: u64,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DesktopStoredFileChange {
-    pub id: String,
-    pub kind: HostFileChangeKind,
-    pub path: String,
-    pub resolved_path: String,
-    pub tool_name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_call_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub subagent_session_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub subagent_title: Option<String>,
-    pub request: HostFileChangeRequestSummary,
-    pub before: HostFileSnapshot,
-    pub after: HostFileSnapshot,
-    pub created_at_unix_ms: u64,
-    pub sequence: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub message_id: Option<usize>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -155,21 +25,6 @@ pub struct HostTodoRecord {
     pub updated_at_unix_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub completed_at_unix_ms: Option<u64>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DesktopRewindCheckpointSnapshot {
-    pub archive: ChatArchive,
-    pub desktop_messages: Vec<ConversationMessageSnapshot>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub before_archive: Option<ChatArchive>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub before_desktop_messages: Option<Vec<ConversationMessageSnapshot>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub todos: Option<Vec<HostTodoRecord>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub before_todos: Option<Vec<HostTodoRecord>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -260,197 +115,122 @@ pub struct HostFileRewindWarning {
     pub message: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// The user message a submitted turn belongs to; the daemon records a rewind
+/// checkpoint for it right before the turn starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct HostFileRewindResult {
-    pub restored: usize,
-    pub skipped: usize,
-    pub warnings: Vec<HostFileRewindWarning>,
+pub struct TurnRewindTarget {
+    pub message_id: usize,
+    pub message_index: usize,
+    /// Stored timeline turns that precede the user message.
+    pub timeline_turns: usize,
 }
 
+/// What the client rebuilds its view from after the daemon rewound a session.
 #[derive(Clone, Debug)]
 pub struct RewindRestoreOutcome {
-    pub before_archive: ChatArchive,
-    pub before_messages: Vec<ConversationMessageSnapshot>,
+    pub messages: Vec<ConversationMessageSnapshot>,
+    pub todos: Vec<HostTodoRecord>,
     pub restored: usize,
     pub skipped: usize,
     pub warnings: Vec<HostFileRewindWarning>,
 }
 
-pub fn create_desktop_rewind_metadata() -> StoredDesktopRewindMetadata {
-    StoredDesktopRewindMetadata {
-        session_id: fresh_id(),
-        next_sequence: 1,
-        checkpoints: Vec::new(),
-        file_changes: Vec::new(),
-    }
+/// Rewind message ids of the stored conversation, by position in it. Messages
+/// restored from a stored timeline keep the ids they were stored with;
+/// messages added afterwards are numbered by position, continuing after the
+/// highest restored id.
+#[derive(Clone, Debug, Default)]
+pub struct MessageIds {
+    restored: Vec<usize>,
+    offset: usize,
 }
 
-pub fn normalize_desktop_rewind_metadata(value: Option<&Value>) -> StoredDesktopRewindMetadata {
-    let mut metadata = value
-        .and_then(|entry| serde_json::from_value::<StoredDesktopRewindMetadata>(entry.clone()).ok())
-        .unwrap_or_else(create_desktop_rewind_metadata);
-    if metadata.session_id.trim().is_empty() {
-        metadata.session_id = fresh_id();
-    }
-    metadata.checkpoints.sort_by_key(|entry| entry.sequence);
-    metadata.file_changes.sort_by_key(|entry| entry.sequence);
-    let largest_sequence = metadata
-        .checkpoints
+/// Where a row of the conversation view sits in the stored conversation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PersistedRow {
+    /// Position among the stored messages.
+    pub index: usize,
+    /// Rewind message id; also the `messageId` of its timeline row.
+    pub id: usize,
+}
+
+/// Maps every row of a conversation view to its place in the stored
+/// conversation. Session notices are shown by this client only and are never
+/// stored: they have no place, and the rows after them are numbered as if the
+/// notices were not there. Rewind targets, the rewindable check and the ids of
+/// pushed timeline rows all go through this mapping, so a message keeps one id.
+pub fn persisted_rows(
+    messages: &[ThreadMessage],
+    session_notices: &[ThreadMessage],
+    ids: &MessageIds,
+) -> Vec<Option<PersistedRow>> {
+    let mut stored = 0;
+    messages
         .iter()
-        .map(|entry| entry.sequence)
-        .chain(metadata.file_changes.iter().map(|entry| entry.sequence))
-        .max()
-        .unwrap_or(0);
-    if metadata.next_sequence <= largest_sequence {
-        metadata.next_sequence = largest_sequence + 1;
-    }
-    metadata
+        .map(|message| {
+            let is_notice = message.role == MessageRole::Agent
+                && message.tool_block.is_none()
+                && session_notices
+                    .iter()
+                    .any(|notice| notice.content == message.content);
+            if is_notice {
+                return None;
+            }
+            let row = PersistedRow {
+                index: stored,
+                id: ids.id_at(stored),
+            };
+            stored += 1;
+            Some(row)
+        })
+        .collect()
 }
 
-impl StoredDesktopRewindMetadata {
-    pub fn next_sequence(&mut self) -> u64 {
-        let next = self.next_sequence;
-        self.next_sequence += 1;
-        next
-    }
-
-    pub fn checkpoint_for_message_id(
-        &self,
-        message_id: usize,
-    ) -> Option<&DesktopRewindCheckpointMetadata> {
-        self.checkpoints
-            .iter()
-            .find(|checkpoint| checkpoint.message_id == message_id)
-    }
-
-    pub fn can_rewind_message(&self, message_id: usize) -> bool {
-        self.checkpoint_for_message_id(message_id).is_some()
-    }
-
-    pub fn upsert_checkpoint(&mut self, checkpoint: DesktopRewindCheckpointMetadata) {
-        if let Some(existing) = self
-            .checkpoints
-            .iter()
-            .position(|candidate| candidate.message_id == checkpoint.message_id)
-        {
-            self.checkpoints[existing] = checkpoint;
-        } else {
-            self.checkpoints.push(checkpoint);
-        }
-        self.checkpoints.sort_by_key(|entry| entry.sequence);
-    }
-
-    pub fn prune_after_checkpoint(&mut self, checkpoint_sequence: u64) {
-        self.checkpoints
-            .retain(|checkpoint| checkpoint.sequence < checkpoint_sequence);
-        self.file_changes
-            .retain(|change| change.sequence <= checkpoint_sequence);
-    }
-
-    pub fn as_json(&self) -> Value {
-        serde_json::to_value(self).unwrap_or(Value::Null)
-    }
-}
-
-pub fn create_rewind_checkpoint_metadata(
-    message_id: usize,
-    message_index: usize,
-    sequence: u64,
-) -> DesktopRewindCheckpointMetadata {
-    DesktopRewindCheckpointMetadata {
-        id: fresh_id(),
-        message_id,
-        message_index,
-        sequence,
-        created_at_unix_ms: current_unix_ms(),
-    }
-}
-
-pub fn to_desktop_file_change(
-    change: HostRecordedFileChange,
-    sequence: u64,
-) -> DesktopStoredFileChange {
-    DesktopStoredFileChange {
-        id: fresh_id(),
-        kind: change.kind,
-        path: change.path,
-        resolved_path: change.resolved_path,
-        tool_name: change.tool_name,
-        tool_call_id: change.tool_call_id,
-        subagent_session_id: change.subagent_session_id,
-        subagent_title: change.subagent_title,
-        request: change.request,
-        before: change.before,
-        after: change.after,
-        created_at_unix_ms: change.created_at_unix_ms,
-        sequence,
-        message_id: None,
-    }
-}
-
-pub fn file_change_metadata(change: &DesktopStoredFileChange) -> DesktopRewindFileChangeMetadata {
-    DesktopRewindFileChangeMetadata {
-        id: change.id.clone(),
-        kind: change.kind.clone(),
-        path: change.path.clone(),
-        resolved_path: change.resolved_path.clone(),
-        tool_name: change.tool_name.clone(),
-        tool_call_id: change.tool_call_id.clone(),
-        message_id: change.message_id,
-        sequence: change.sequence,
-        created_at_unix_ms: change.created_at_unix_ms,
-    }
-}
-
-pub fn archive_before_last_user(archive: &ChatArchive) -> ChatArchive {
-    let mut cloned = archive.clone();
-    let message_index = find_last_index(&cloned.messages, |(role, _)| role == "user");
-    let history_index = find_last_index(&cloned.llm_history, |message| message.role == "user");
-    if let Some(index) = message_index {
-        cloned.messages.truncate(index);
-        cloned
-            .assistant_aux
-            .retain(|entry| entry.message_index < index);
-    }
-    if let Some(index) = history_index {
-        cloned.llm_history.truncate(index);
-    }
-    if let Some(messages) = cloned.desktop_messages.take() {
-        let trimmed = conversation_before_last_user(&messages);
-        cloned.desktop_messages = (!trimmed.is_empty()).then_some(trimmed);
-    }
-    cloned
-}
-
-pub fn conversation_before_last_user(
-    messages: &[ConversationMessageSnapshot],
+/// The stored form of view snapshots: rows without a place in the stored
+/// conversation are dropped, the others carry their stored ids.
+pub fn persisted_snapshots(
+    view_snapshots: Vec<ConversationMessageSnapshot>,
+    rows: &[Option<PersistedRow>],
 ) -> Vec<ConversationMessageSnapshot> {
-    if let Some(index) = find_last_index(messages, |message| {
-        message.role == ConversationMessageRole::User
-    }) {
-        return messages[..index].to_vec();
-    }
-    messages.to_vec()
+    view_snapshots
+        .into_iter()
+        .zip(rows)
+        .filter_map(|(snapshot, row)| {
+            row.map(|row| ConversationMessageSnapshot {
+                id: row.id,
+                ..snapshot
+            })
+        })
+        .collect()
 }
 
-pub fn resolve_before_checkpoint_state(
-    snapshot: &DesktopRewindCheckpointSnapshot,
-) -> RewindRestoreOutcome {
-    let before_archive = snapshot
-        .before_archive
-        .clone()
-        .unwrap_or_else(|| archive_before_last_user(&snapshot.archive));
-    let before_messages = snapshot
-        .before_desktop_messages
-        .clone()
-        .unwrap_or_else(|| conversation_before_last_user(&snapshot.desktop_messages));
-    RewindRestoreOutcome {
-        before_archive,
-        before_messages,
-        restored: 0,
-        skipped: 0,
-        warnings: Vec::new(),
+impl MessageIds {
+    pub fn from_snapshots(snapshots: &[ConversationMessageSnapshot]) -> Self {
+        let restored = snapshots
+            .iter()
+            .map(|snapshot| snapshot.id)
+            .collect::<Vec<_>>();
+        let highest = restored.iter().copied().max().unwrap_or(0);
+        Self {
+            offset: highest.saturating_sub(restored.len()),
+            restored,
+        }
+    }
+
+    /// Id of the message at `stored_index` in the stored conversation.
+    pub fn id_at(&self, stored_index: usize) -> usize {
+        self.restored
+            .get(stored_index)
+            .copied()
+            .unwrap_or(stored_index + 1 + self.offset)
+    }
+
+    /// Stamps the ids onto snapshots that were numbered by position.
+    pub fn apply(&self, snapshots: &mut [ConversationMessageSnapshot]) {
+        for (index, snapshot) in snapshots.iter_mut().enumerate() {
+            snapshot.id = self.id_at(index);
+        }
     }
 }
 
@@ -640,48 +420,113 @@ fn tool_block_from_snapshot(snapshot: &ToolBlockSnapshot) -> ToolUiBlock {
 #[cfg(test)]
 mod tests {
     use super::{
-        StoredDesktopRewindMetadata, create_desktop_rewind_metadata,
-        normalize_desktop_rewind_metadata,
+        ConversationMessageRole, ConversationMessageSnapshot, MessageIds, PersistedRow,
+        TurnRewindTarget, conversation_snapshots, persisted_rows, persisted_snapshots,
     };
-    use serde_json::json;
+    use crate::view::{MessageRole, ThreadMessage};
 
-    #[test]
-    fn normalize_desktop_rewind_metadata_advances_next_sequence() {
-        let metadata = normalize_desktop_rewind_metadata(Some(&json!({
-            "sessionId": "session-1",
-            "nextSequence": 1,
-            "checkpoints": [
-                {
-                    "id": "cp-1",
-                    "messageId": 1,
-                    "messageIndex": 0,
-                    "sequence": 3,
-                    "createdAtUnixMs": 1
-                }
-            ],
-            "fileChanges": [
-                {
-                    "id": "fc-1",
-                    "kind": "edit_file",
-                    "path": "a.txt",
-                    "resolvedPath": "C:/tmp/a.txt",
-                    "toolName": "edit_file",
-                    "sequence": 4,
-                    "createdAtUnixMs": 2
-                }
-            ]
-        })));
-
-        assert_eq!(metadata.next_sequence, 5);
+    fn snapshot(id: usize) -> ConversationMessageSnapshot {
+        ConversationMessageSnapshot {
+            id,
+            role: ConversationMessageRole::User,
+            content: format!("message {id}"),
+            tool: None,
+            aux: None,
+            pending: false,
+        }
     }
 
     #[test]
-    fn create_desktop_rewind_metadata_starts_empty() {
-        let metadata: StoredDesktopRewindMetadata = create_desktop_rewind_metadata();
+    fn turn_rewind_target_serializes_to_the_daemon_shape() {
+        let target = TurnRewindTarget {
+            message_id: 5,
+            message_index: 4,
+            timeline_turns: 2,
+        };
+        assert_eq!(
+            serde_json::to_value(target).expect("target serializes"),
+            serde_json::json!({ "messageId": 5, "messageIndex": 4, "timelineTurns": 2 })
+        );
+    }
 
-        assert!(metadata.checkpoints.is_empty());
-        assert!(metadata.file_changes.is_empty());
-        assert_eq!(metadata.next_sequence, 1);
-        assert!(!metadata.session_id.trim().is_empty());
+    #[test]
+    fn persisted_rows_number_messages_as_if_session_notices_were_absent() {
+        let ids = MessageIds::from_snapshots(&[snapshot(1), snapshot(7)]);
+        let notice = ThreadMessage::new(MessageRole::Agent, "Session loaded: Fixture");
+        let messages = vec![
+            ThreadMessage::new(MessageRole::User, "First"),
+            ThreadMessage::new(MessageRole::Agent, "Done."),
+            notice.clone(),
+            ThreadMessage::new(MessageRole::User, "Second"),
+            notice.clone(),
+            // A user typing the notice text is still a stored message.
+            ThreadMessage::new(MessageRole::User, "Session loaded: Fixture"),
+        ];
+
+        let rows = persisted_rows(&messages, std::slice::from_ref(&notice), &ids);
+        assert_eq!(
+            rows,
+            vec![
+                Some(PersistedRow { index: 0, id: 1 }),
+                Some(PersistedRow { index: 1, id: 7 }),
+                None,
+                Some(PersistedRow { index: 2, id: 8 }),
+                None,
+                Some(PersistedRow { index: 3, id: 9 }),
+            ]
+        );
+
+        let stored = persisted_snapshots(
+            conversation_snapshots(&messages, &Default::default(), None),
+            &rows,
+        );
+        assert_eq!(
+            stored
+                .iter()
+                .map(|message| (message.id, message.content.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                (1, "First"),
+                (7, "Done."),
+                (8, "Second"),
+                (9, "Session loaded: Fixture")
+            ]
+        );
+    }
+
+    #[test]
+    fn message_ids_are_positional_without_restored_messages() {
+        let ids = MessageIds::default();
+        assert_eq!(ids.id_at(0), 1);
+        assert_eq!(ids.id_at(4), 5);
+    }
+
+    #[test]
+    fn message_ids_keep_restored_ids_and_continue_after_the_highest() {
+        let ids = MessageIds::from_snapshots(&[snapshot(1), snapshot(2), snapshot(7), snapshot(8)]);
+        assert_eq!(ids.id_at(2), 7);
+        assert_eq!(ids.id_at(3), 8);
+        assert_eq!(ids.id_at(4), 9);
+        assert_eq!(ids.id_at(6), 11);
+
+        let mut later = vec![
+            snapshot(1),
+            snapshot(2),
+            snapshot(3),
+            snapshot(4),
+            snapshot(5),
+        ];
+        ids.apply(&mut later);
+        assert_eq!(
+            later.iter().map(|entry| entry.id).collect::<Vec<_>>(),
+            vec![1, 2, 7, 8, 9]
+        );
+    }
+
+    #[test]
+    fn message_ids_match_positions_for_a_view_stored_by_position() {
+        let ids = MessageIds::from_snapshots(&[snapshot(1), snapshot(2), snapshot(3)]);
+        assert_eq!(ids.id_at(1), 2);
+        assert_eq!(ids.id_at(3), 4);
     }
 }

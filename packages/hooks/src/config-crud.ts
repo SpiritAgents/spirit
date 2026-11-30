@@ -1,12 +1,10 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
-
 import {
   HOOK_EVENT_NAMES,
   type HookDefinition,
   type HookEventName,
   type HooksConfigFile,
 } from "@spiritagent/agent-core";
+import { serializeByPath, writeJsonAtomic } from "@spiritagent/config/atomic-file";
 import { hooksUserConfigPath, hooksWorkspaceConfigPath } from "@spiritagent/config/data-paths";
 
 import { loadHooksConfigFileAt, loadHooksConfigFileForMutation } from "./loader.js";
@@ -48,8 +46,7 @@ export interface HookCrudContext {
 }
 
 async function saveHooksConfigFileAt(configPath: string, config: HooksConfigFile): Promise<void> {
-  await mkdir(path.dirname(configPath), { recursive: true });
-  await writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+  await writeJsonAtomic(configPath, config);
 }
 
 export function hooksConfigPathForScope(
@@ -147,12 +144,14 @@ export async function saveHookEntry(
     context.workspaceRoot,
     request.scope,
   );
-  const config = loadHooksConfigFileForMutation(configPath);
-  const event = request.event;
-  const entries = [...(config.hooks[event] ?? [])];
-  entries.push(normalizeHookDefinition(request));
-  config.hooks[event] = entries;
-  await saveHooksConfigFileAt(configPath, config);
+  await serializeByPath(configPath, async () => {
+    const config = loadHooksConfigFileForMutation(configPath);
+    const event = request.event;
+    const entries = [...(config.hooks[event] ?? [])];
+    entries.push(normalizeHookDefinition(request));
+    config.hooks[event] = entries;
+    await saveHooksConfigFileAt(configPath, config);
+  });
 }
 
 export async function deleteHookEntry(
@@ -170,19 +169,21 @@ export async function deleteHookEntry(
     context.workspaceRoot,
     request.scope,
   );
-  const config = loadHooksConfigFileForMutation(configPath);
-  const event = request.event;
-  const entries = [...(config.hooks[event] ?? [])];
-  if (request.index < 0 || request.index >= entries.length) {
-    throw new Error("Hook entry not found.");
-  }
-  entries.splice(request.index, 1);
-  if (entries.length > 0) {
-    config.hooks[event] = entries;
-  } else {
-    delete config.hooks[event];
-  }
-  await saveHooksConfigFileAt(configPath, config);
+  await serializeByPath(configPath, async () => {
+    const config = loadHooksConfigFileForMutation(configPath);
+    const event = request.event;
+    const entries = [...(config.hooks[event] ?? [])];
+    if (request.index < 0 || request.index >= entries.length) {
+      throw new Error("Hook entry not found.");
+    }
+    entries.splice(request.index, 1);
+    if (entries.length > 0) {
+      config.hooks[event] = entries;
+    } else {
+      delete config.hooks[event];
+    }
+    await saveHooksConfigFileAt(configPath, config);
+  });
 }
 
 export function hooksConfigPathsSummary(context: HookCrudContext): {

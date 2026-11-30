@@ -69,41 +69,41 @@ const DEFAULT_HOST_URL = import.meta.env.VITE_SPIRIT_HOST_URL?.toString().trim()
 const WEB_HOST_TOKEN_STORAGE_KEY = "spirit-web-host-token";
 const DEVICE_APPROVAL_RETRY_MS = 1_000;
 
-/** Remote web client viewing session; HTTP submit/poll always scope to this path. */
-let webViewingSessionPath = "";
+/** Remote web client viewing session; HTTP submit/poll always scope to this session. */
+let webViewingSessionId = "";
 
-export function setWebClientViewingSessionPath(sessionPath: string): void {
-  webViewingSessionPath = sessionPath.trim();
+export function setWebClientViewingSessionId(sessionId: string): void {
+  webViewingSessionId = sessionId.trim();
 }
 
-export function getWebClientViewingSessionPath(): string {
-  return webViewingSessionPath;
+export function getWebClientViewingSessionId(): string {
+  return webViewingSessionId;
 }
 
 function rememberWebViewingSession(snapshot: DesktopSnapshot | null | undefined): void {
-  const sessionPath = snapshot?.activeSession?.filePath?.trim();
-  if (sessionPath) {
-    webViewingSessionPath = sessionPath;
+  const sessionId = snapshot?.activeSession?.sessionId?.trim();
+  if (sessionId) {
+    webViewingSessionId = sessionId;
   }
 }
 
 function rememberWebViewingSessionAfterSubmit(
-  request: { sessionPath?: string },
+  request: { sessionId?: string },
   snapshot: DesktopSnapshot,
 ): void {
-  const responsePath = snapshot.activeSession?.filePath?.trim();
-  if (!responsePath) {
+  const responseSessionId = snapshot.activeSession?.sessionId?.trim();
+  if (!responseSessionId) {
     return;
   }
-  const requestPath = request.sessionPath?.trim();
-  if (requestPath) {
-    webViewingSessionPath = responsePath;
+  const requestSessionId = request.sessionId?.trim();
+  if (requestSessionId) {
+    webViewingSessionId = responseSessionId;
   }
 }
 
-function withWebViewingSessionPath<T extends { sessionPath?: string }>(request: T): T {
-  const sessionPath = request.sessionPath?.trim() || webViewingSessionPath.trim();
-  return sessionPath ? { ...request, sessionPath } : request;
+function withWebViewingSessionId<T extends { sessionId?: string }>(request: T): T {
+  const sessionId = request.sessionId?.trim() || webViewingSessionId.trim();
+  return sessionId ? { ...request, sessionId } : request;
 }
 
 function webClientHost(): { kind: "web"; pageUrl: string } {
@@ -274,7 +274,7 @@ export function createWebHostApi(): HostApi {
       return post<DesktopSnapshot>(baseUrl, "/api/compact");
     },
     submitUserTurn(request) {
-      return post<DesktopSnapshot>(baseUrl, "/api/submit", withWebViewingSessionPath(request)).then(
+      return post<DesktopSnapshot>(baseUrl, "/api/submit", withWebViewingSessionId(request)).then(
         (snapshot) => {
           rememberWebViewingSessionAfterSubmit(request, snapshot);
           return snapshot;
@@ -343,7 +343,7 @@ export function createWebHostApi(): HostApi {
       return post<DesktopSnapshot>(baseUrl, "/api/queue/remove", request);
     },
     poll(request?: import("../types.js").PollRequest) {
-      const body = withWebViewingSessionPath(request ?? {});
+      const body = withWebViewingSessionId(request ?? {});
       return post<DesktopSnapshot>(baseUrl, "/api/poll", body);
     },
     setSubagentViewerTarget(parentToolCallId: string | null) {
@@ -488,11 +488,11 @@ export function createWebHostApi(): HostApi {
     listSessions() {
       return get<SessionListItem[]>(baseUrl, "/api/sessions");
     },
-    openSession(path: string) {
+    openSession(sessionId: string) {
       return post<DesktopSnapshot>(
         baseUrl,
         "/api/sessions/open",
-        withWebClientHost({ path, activate: false }),
+        withWebClientHost({ sessionId, activate: false }),
       );
     },
     beginSplitPaneSession(request: BeginSplitPaneSessionRequest) {
@@ -535,14 +535,14 @@ export function createWebHostApi(): HostApi {
     checkoutPaneGitBranch(request: import("../types").CheckoutPaneGitBranchRequest) {
       return post<DesktopSnapshot>(baseUrl, "/api/sessions/split/checkout-branch", request);
     },
-    deleteSession(path: string) {
-      return post<DesktopSnapshot>(baseUrl, "/api/sessions/delete", { path });
+    deleteSession(sessionId: string) {
+      return post<DesktopSnapshot>(baseUrl, "/api/sessions/delete", { sessionId });
     },
-    renameSession(path: string, displayName: string) {
-      return post<DesktopSnapshot>(baseUrl, "/api/sessions/rename", { path, displayName });
+    renameSession(sessionId: string, displayName: string) {
+      return post<DesktopSnapshot>(baseUrl, "/api/sessions/rename", { sessionId, displayName });
     },
-    setSessionPinned(path: string, pinned: boolean) {
-      return post<DesktopSnapshot>(baseUrl, "/api/sessions/pin", { path, pinned });
+    setSessionPinned(sessionId: string, pinned: boolean) {
+      return post<DesktopSnapshot>(baseUrl, "/api/sessions/pin", { sessionId, pinned });
     },
     listWorkspaceFileReferenceSuggestions(request: QueryWorkspaceFileReferenceSuggestionsRequest) {
       return post<WorkspaceFileReferenceSuggestionsResponse>(
@@ -789,7 +789,7 @@ async function consumeSnapshotStream(
             const snapshot = await post<DesktopSnapshot>(
               baseUrl,
               "/api/poll",
-              withWebViewingSessionPath({}),
+              withWebViewingSessionId({}),
             );
             rememberWebViewingSession(snapshot);
             callback(snapshot);

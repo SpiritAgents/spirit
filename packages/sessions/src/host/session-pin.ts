@@ -1,13 +1,7 @@
-import path from "node:path";
-
 import i18n from "../lib/i18n-host.js";
 import type { DesktopSnapshot } from "../types.js";
 import type { SessionActivationContext } from "./session-activation.js";
-import { loadStoredSession, saveStoredSession } from "./storage.js";
-
-function sameSessionPath(left: string, right: string): boolean {
-  return path.resolve(left).toLowerCase() === path.resolve(right).toLowerCase();
-}
+import { updateDaemonSession } from "./daemon-sessions.js";
 
 export interface SessionPinContext extends SessionActivationContext {
   notifySessionListUpdated(): void;
@@ -16,49 +10,24 @@ export interface SessionPinContext extends SessionActivationContext {
 
 export async function setSessionPinnedCommand(
   ctx: SessionPinContext,
-  filePath: string,
+  sessionId: string,
   pinned: boolean,
 ): Promise<DesktopSnapshot> {
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
 
-    const trimmedPath = filePath.trim();
-    if (!trimmedPath) {
-      throw new Error(i18n.t("error.invalidSessionPath"));
+    const id = sessionId.trim();
+    if (!id) {
+      throw new Error(i18n.t("error.invalidSessionId"));
     }
 
-    const resolvedPath = path.resolve(trimmedPath);
-    const registry = ctx.sessionRegistry();
-    const bundle = registry.findBySessionPath(resolvedPath);
-    const activeId = registry.activeSessionId();
-    const isActiveSession = activeId !== undefined && sameSessionPath(activeId, resolvedPath);
-
-    if (bundle?.activeSession && path.resolve(bundle.activeSession.filePath) === resolvedPath) {
-      if (pinned) {
-        bundle.pinnedAtUnixMs = Date.now();
-      } else {
-        bundle.pinnedAtUnixMs = undefined;
-      }
-      await ctx.persistSessionBundle(bundle, {
-        fromRuntime: bundle.runtime,
-        bumpListSortAt: false,
-      });
-      if (isActiveSession) {
-        ctx.emitLiveSnapshotUpdate();
-      } else {
-        ctx.notifySessionListUpdated();
-      }
-      ctx.setLastRuntimeError("");
-      return ctx.buildSnapshot();
+    const stored = await updateDaemonSession(id, { pinned });
+    const bundle = ctx.sessionRegistry().get(id);
+    if (bundle) {
+      bundle.pinnedAtUnixMs = stored.pinnedAtUnixMs;
     }
-
-    const stored = await loadStoredSession(resolvedPath);
-    if (pinned) {
-      await saveStoredSession(resolvedPath, { ...stored, pinnedAtUnixMs: Date.now() });
-    } else {
-      const unpinned = { ...stored };
-      delete unpinned.pinnedAtUnixMs;
-      await saveStoredSession(resolvedPath, unpinned);
+    if (ctx.sessionRegistry().activeSessionId() === id) {
+      ctx.emitLiveSnapshotUpdate();
     }
     ctx.notifySessionListUpdated();
     ctx.setLastRuntimeError("");

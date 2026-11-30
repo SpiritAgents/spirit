@@ -27,8 +27,8 @@ Breaking Change：不會自動讀取或遷移舊平台資料目錄；仍支援�
   workspace-capability-trust.json
   AGENTS.md
   skills/
-  chats/
-  transcripts/
+  sessions.db
+  sessions/
   plans/
   extensions/
   automations/
@@ -37,6 +37,8 @@ Breaking Change：不會自動讀取或遷移舊平台資料目錄；仍支援�
   server.token
   server/instances/
 ```
+
+工作階段儲存在 `sessions.db`（SQLite 資料庫）與 `sessions/`（各工作階段的檔案）中，請參閱[工作階段](./agent/sessions.mdx)。
 
 CLI 二進位檔使用 `SPIRIT_HOME`。在 Unix 上，Stable 安裝與共用資料可以共用父目錄；`bin/` 和 `cli/` 仍屬於安裝檔案。安裝設定不決定共用資料目錄。
 

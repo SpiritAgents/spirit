@@ -127,8 +127,8 @@ type ThreadSidebarProps = {
   /** User home directory, used to group home-directory sessions into the "no workspace" section. */
   userHomeDirectory?: string | null;
   sessions: SessionListItem[];
-  activeFilePath: string | null;
-  onSelectSession: (path: string) => void;
+  activeSessionId: string | null;
+  onSelectSession: (sessionId: string) => void;
   onNewThread: () => void;
   onNewThreadInWorkspace?: (workspaceRoot: string) => void;
   onOpenMarketplace?: () => void;
@@ -149,15 +149,15 @@ type ThreadSidebarProps = {
   translucency?: boolean;
   newThreadBusy?: boolean;
   deleteSessionBusy?: boolean;
-  onDeleteSession?: (path: string) => void | Promise<void>;
+  onDeleteSession?: (sessionId: string) => void | Promise<void>;
   renameSessionBusy?: boolean;
-  onRenameSession?: (path: string, displayName: string) => void | Promise<void>;
-  onTogglePinSession?: (path: string, pinned: boolean) => void | Promise<void>;
+  onRenameSession?: (sessionId: string, displayName: string) => void | Promise<void>;
+  onTogglePinSession?: (sessionId: string, pinned: boolean) => void | Promise<void>;
   removeWorkspaceBusy?: boolean;
   onRemoveWorkspace?: (workspacePath: string) => void | Promise<void>;
   disabled?: boolean;
   /** Shows a blue dot after a background session completes and before the user opens it. */
-  unseenCompletedSessionPaths?: ReadonlySet<string>;
+  unseenCompletedSessionIds?: ReadonlySet<string>;
 };
 
 export type SettingsSidebarTab =
@@ -291,15 +291,15 @@ type WorkspaceSessionGroupCollapsibleProps = {
   translucency?: boolean;
   visibleSessions: SessionListItem[];
   hiddenSessionCount: number;
-  unseenCompletedSessionPaths?: ReadonlySet<string>;
-  isSessionSelected(path: string): boolean;
+  unseenCompletedSessionIds?: ReadonlySet<string>;
+  isSessionSelected(sessionId: string): boolean;
   onOpenChange(open: boolean): void;
-  onSelectSession(path: string): void;
+  onSelectSession(sessionId: string): void;
   onTogglePinSession?(session: SessionListItem): void;
   onLoadMore(): void;
   onNewThreadInWorkspace?: (workspaceRoot: string) => void;
   newThreadBusy?: boolean;
-  renamingSessionPath?: string | null;
+  renamingSessionId?: string | null;
   renameValue?: string;
   onRenameValueChange?: (value: string) => void;
   onRenameCommit?: () => void;
@@ -412,7 +412,7 @@ const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGroupColl
   translucency,
   visibleSessions,
   hiddenSessionCount,
-  unseenCompletedSessionPaths,
+  unseenCompletedSessionIds,
   isSessionSelected,
   onOpenChange,
   onSelectSession,
@@ -420,7 +420,7 @@ const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGroupColl
   onLoadMore,
   onNewThreadInWorkspace,
   newThreadBusy = false,
-  renamingSessionPath = null,
+  renamingSessionId = null,
   renameValue = "",
   onRenameValueChange,
   onRenameCommit,
@@ -587,23 +587,23 @@ const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGroupColl
           <SessionListGitTooltip>
             <SessionListGitTooltip.Zone className="mt-0.5 flex min-w-0 flex-col gap-0.5">
               {visibleSessions.map((session) => (
-                <SessionListGitTooltip.Row key={session.path} session={session}>
+                <SessionListGitTooltip.Row key={session.sessionId} session={session}>
                   <SessionListRow
-                    sessionPath={session.path}
+                    sessionId={session.sessionId}
                     displayName={session.displayName}
                     gitBranch={session.gitBranch}
                     isBusy={session.isBusy}
                     isBlocked={session.isBlocked}
-                    showCompletedUnseen={unseenCompletedSessionPaths?.has(session.path) === true}
+                    showCompletedUnseen={unseenCompletedSessionIds?.has(session.sessionId) === true}
                     nested
-                    selected={isSessionSelected(session.path)}
+                    selected={isSessionSelected(session.sessionId)}
                     disabled={disabled}
                     translucency={translucency}
                     pinned={typeof session.pinnedAtUnixMs === "number"}
-                    onSelectPath={onSelectSession}
+                    onSelectSession={onSelectSession}
                     onTogglePin={onTogglePinSession ? () => onTogglePinSession(session) : undefined}
-                    renaming={renamingSessionPath === session.path}
-                    renameValue={renamingSessionPath === session.path ? renameValue : undefined}
+                    renaming={renamingSessionId === session.sessionId}
+                    renameValue={renamingSessionId === session.sessionId ? renameValue : undefined}
                     onRenameValueChange={onRenameValueChange}
                     onRenameCommit={onRenameCommit}
                     onRenameCancel={onRenameCancel}
@@ -682,7 +682,7 @@ function SessionRowStatusDot({ tone, label }: { tone: SessionRowStatusTone; labe
 }
 
 type SessionListRowProps = {
-  sessionPath: string;
+  sessionId: string;
   displayName: string;
   gitBranch?: string;
   isBusy?: boolean;
@@ -693,7 +693,7 @@ type SessionListRowProps = {
   disabled?: boolean;
   translucency?: boolean;
   pinned?: boolean;
-  onSelectPath(path: string): void;
+  onSelectSession(sessionId: string): void;
   onTogglePin?: () => void;
   renaming?: boolean;
   renameValue?: string;
@@ -704,7 +704,7 @@ type SessionListRowProps = {
 };
 
 const SessionListRow = memo(function SessionListRow({
-  sessionPath,
+  sessionId,
   displayName,
   gitBranch,
   isBusy,
@@ -715,7 +715,7 @@ const SessionListRow = memo(function SessionListRow({
   disabled,
   translucency,
   pinned = false,
-  onSelectPath,
+  onSelectSession,
   onTogglePin,
   renaming = false,
   renameValue = "",
@@ -795,7 +795,7 @@ const SessionListRow = memo(function SessionListRow({
       event.preventDefault();
       return;
     }
-    const payload = { kind: "stored" as const, sessionPath };
+    const payload = { kind: "stored" as const, sessionId };
     setSidebarSessionDragData(event.dataTransfer, payload);
     split.startSidebarSessionDrag(payload);
   };
@@ -806,7 +806,7 @@ const SessionListRow = memo(function SessionListRow({
 
   if (renaming) {
     return (
-      <div data-session-path={sessionPath} className={cn(rowClassName, "gap-2 px-2.5")}>
+      <div data-session-id={sessionId} className={cn(rowClassName, "gap-2 px-2.5")}>
         {leading}
         <input
           ref={renameInputRef}
@@ -828,14 +828,14 @@ const SessionListRow = memo(function SessionListRow({
 
   return (
     <div
-      data-session-path={sessionPath}
+      data-session-id={sessionId}
       className={rowClassName}
       onMouseEnter={() => setSessionRowHovered(true)}
       onMouseLeave={() => setSessionRowHovered(false)}
     >
       <RovingFocusItem
         asChild
-        tabStopId={`session:${sessionPath}`}
+        tabStopId={`session:${sessionId}`}
         active={selected}
         focusable={!disabled}
       >
@@ -845,7 +845,7 @@ const SessionListRow = memo(function SessionListRow({
           disabled={disabled}
           draggable={sessionDragEnabled}
           aria-current={selected ? "true" : undefined}
-          onClick={() => onSelectPath(sessionPath)}
+          onClick={() => onSelectSession(sessionId)}
           onDragStart={handleSessionDragStart}
           onDragEnd={handleSessionDragEnd}
           onDoubleClick={(event) => {
@@ -874,7 +874,7 @@ const SessionListRow = memo(function SessionListRow({
           onOpenChange={setPinTooltipAnchorLocked}
         >
           <TooltipTrigger asChild>
-            <RovingFocusAction tabStopId={`session:${sessionPath}`}>
+            <RovingFocusAction tabStopId={`session:${sessionId}`}>
               <Button
                 type="button"
                 variant="ghost"
@@ -1367,7 +1367,7 @@ function ThreadSidebarInner({
   mode = "sessions",
   userHomeDirectory,
   sessions,
-  activeFilePath,
+  activeSessionId,
   onSelectSession,
   onNewThread,
   onNewThreadInWorkspace,
@@ -1392,7 +1392,7 @@ function ThreadSidebarInner({
   removeWorkspaceBusy = false,
   onRemoveWorkspace,
   disabled,
-  unseenCompletedSessionPaths,
+  unseenCompletedSessionIds,
 }: ThreadSidebarProps) {
   const { t } = useTranslation();
   const split = useOptionalConversationSplit();
@@ -1482,7 +1482,7 @@ function ThreadSidebarInner({
   const [contextMenuWorkspaceGroup, setContextMenuWorkspaceGroup] =
     useState<SessionWorkspaceGroup | null>(null);
   const contextMenuWorkspaceGroupRef = useRef<SessionWorkspaceGroup | null>(null);
-  const [renamingSessionPath, setRenamingSessionPath] = useState<string | null>(null);
+  const [renamingSessionId, setRenamingSessionId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [, setRenameError] = useState("");
   const renameCommitInFlightRef = useRef(false);
@@ -1492,10 +1492,10 @@ function ThreadSidebarInner({
     key: string;
     fades: SidebarScrollEdgeFades;
   } | null>(null);
-  const sessionByPath = useMemo(() => {
+  const sessionById = useMemo(() => {
     const map = new Map<string, SessionListItem>();
     for (const session of sessions) {
-      map.set(session.path, session);
+      map.set(session.sessionId, session);
     }
     return map;
   }, [sessions]);
@@ -1561,10 +1561,10 @@ function ThreadSidebarInner({
         }
       }
 
-      const sessionRow = (event.target as HTMLElement).closest("[data-session-path]");
+      const sessionRow = (event.target as HTMLElement).closest("[data-session-id]");
       if (sessionRow) {
-        const sessionPath = sessionRow.getAttribute("data-session-path");
-        const session = sessionPath ? sessionByPath.get(sessionPath) : undefined;
+        const sessionId = sessionRow.getAttribute("data-session-id");
+        const session = sessionId ? sessionById.get(sessionId) : undefined;
         if (session) {
           contextMenuSessionRef.current = session;
           setContextMenuSession(session);
@@ -1574,7 +1574,7 @@ function ThreadSidebarInner({
         }
       }
     },
-    [sessionByPath, workspaceGroupById],
+    [sessionById, workspaceGroupById],
   );
 
   const handleWorkspaceContextMenuRemove = useCallback((group: SessionWorkspaceGroup) => {
@@ -1588,19 +1588,19 @@ function ThreadSidebarInner({
 
   const handleSessionContextMenuCapture = useCallback(
     (event: MouseEvent<HTMLElement>) => {
-      const row = (event.target as HTMLElement).closest("[data-session-path]");
+      const row = (event.target as HTMLElement).closest("[data-session-id]");
       if (!row) {
         return;
       }
-      const sessionPath = row.getAttribute("data-session-path");
-      const session = sessionPath ? sessionByPath.get(sessionPath) : undefined;
+      const sessionId = row.getAttribute("data-session-id");
+      const session = sessionId ? sessionById.get(sessionId) : undefined;
       if (!session) {
         return;
       }
       contextMenuSessionRef.current = session;
       setContextMenuSession(session);
     },
-    [sessionByPath],
+    [sessionById],
   );
 
   const handleContextMenuOpenChange = useCallback((open: boolean) => {
@@ -1618,7 +1618,7 @@ function ThreadSidebarInner({
   }, []);
 
   const handleRenameCancel = useCallback(() => {
-    setRenamingSessionPath(null);
+    setRenamingSessionId(null);
     setRenameValue("");
     setRenameError("");
   }, []);
@@ -1627,7 +1627,7 @@ function ThreadSidebarInner({
     if (session.isBusy) {
       return;
     }
-    setRenamingSessionPath(session.path);
+    setRenamingSessionId(session.sessionId);
     setRenameValue(session.displayName);
     setRenameError("");
   }, []);
@@ -1636,30 +1636,30 @@ function ThreadSidebarInner({
     if (renameCommitInFlightRef.current) {
       return;
     }
-    if (!renamingSessionPath || !onRenameSession) {
+    if (!renamingSessionId || !onRenameSession) {
       handleRenameCancel();
       return;
     }
     const trimmed = renameValue.trim();
-    const session = sessionByPath.get(renamingSessionPath);
+    const session = sessionById.get(renamingSessionId);
     if (!trimmed || trimmed === session?.displayName) {
       handleRenameCancel();
       return;
     }
     renameCommitInFlightRef.current = true;
     try {
-      await onRenameSession(renamingSessionPath, trimmed);
+      await onRenameSession(renamingSessionId, trimmed);
       handleRenameCancel();
     } catch (error) {
       setRenameError(describeRenameError(error));
     } finally {
       renameCommitInFlightRef.current = false;
     }
-  }, [handleRenameCancel, onRenameSession, renameValue, renamingSessionPath, sessionByPath]);
+  }, [handleRenameCancel, onRenameSession, renameValue, renamingSessionId, sessionById]);
 
   const handleRenameStartFromMenu = useCallback(
     (session: SessionListItem) => {
-      pendingRenameFocusPathRef.current = session.path;
+      pendingRenameFocusPathRef.current = session.sessionId;
       handleRenameStart(session);
       contextMenuSessionRef.current = null;
       setContextMenuSession(null);
@@ -1672,7 +1672,7 @@ function ThreadSidebarInner({
       if (!onTogglePinSession) {
         return;
       }
-      void onTogglePinSession(session.path, typeof session.pinnedAtUnixMs !== "number");
+      void onTogglePinSession(session.sessionId, typeof session.pinnedAtUnixMs !== "number");
     },
     [onTogglePinSession],
   );
@@ -1690,15 +1690,15 @@ function ThreadSidebarInner({
     [sectionBulkDialogOpen, deleteSessionDialogOpen, removeWorkspaceDialogOpen],
   );
 
-  const isSessionSelected = (sessionPath: string) =>
+  const isSessionSelected = (sessionId: string) =>
     !marketplaceActive &&
     !automationsActive &&
     !newThreadBusy &&
-    activeFilePath !== null &&
-    samePath(sessionPath, activeFilePath);
+    activeSessionId !== null &&
+    sessionId === activeSessionId;
 
   const isActiveSessionInSidebar =
-    activeFilePath !== null && sessions.some((session) => samePath(session.path, activeFilePath));
+    activeSessionId !== null && sessions.some((session) => session.sessionId === activeSessionId);
 
   // The New Thread item is the sidebar's location indicator whenever the current
   // location is not a listed session. It must hold through a frozen navigation
@@ -1709,9 +1709,9 @@ function ThreadSidebarInner({
   const newThreadDragEnabled =
     Boolean(split) && !disabled && !(newThreadBusy && !newThreadNavActive);
 
-  if (activeFilePath) {
-    const pinnedIndex = pinnedSessions.findIndex((session) =>
-      samePath(session.path, activeFilePath),
+  if (activeSessionId) {
+    const pinnedIndex = pinnedSessions.findIndex(
+      (session) => session.sessionId === activeSessionId,
     );
     if (pinnedIndex >= 0) {
       const needed = visibleCountForSessionIndex(pinnedIndex);
@@ -1719,8 +1719,8 @@ function ThreadSidebarInner({
         setPinnedVisibleCount(needed);
       }
     } else {
-      const unboundIndex = unboundSessions.findIndex((session) =>
-        samePath(session.path, activeFilePath),
+      const unboundIndex = unboundSessions.findIndex(
+        (session) => session.sessionId === activeSessionId,
       );
       if (unboundIndex >= 0) {
         const needed = visibleCountForSessionIndex(unboundIndex);
@@ -1729,8 +1729,8 @@ function ThreadSidebarInner({
         }
       } else {
         for (const group of workspaceGroups) {
-          const index = group.sessions.findIndex((session) =>
-            samePath(session.path, activeFilePath),
+          const index = group.sessions.findIndex(
+            (session) => session.sessionId === activeSessionId,
           );
           if (index < 0) {
             continue;
@@ -2142,28 +2142,28 @@ function ThreadSidebarInner({
                     <SessionListGitTooltip>
                       <SessionListGitTooltip.Zone className="flex min-w-0 flex-col gap-0.5">
                         {pinnedSessions.slice(0, pinnedVisibleCount).map((session) => (
-                          <SessionListGitTooltip.Row key={session.path} session={session}>
+                          <SessionListGitTooltip.Row key={session.sessionId} session={session}>
                             <SessionListRow
-                              sessionPath={session.path}
+                              sessionId={session.sessionId}
                               displayName={session.displayName}
                               gitBranch={session.gitBranch}
                               isBusy={session.isBusy}
                               isBlocked={session.isBlocked}
                               showCompletedUnseen={
-                                unseenCompletedSessionPaths?.has(session.path) === true
+                                unseenCompletedSessionIds?.has(session.sessionId) === true
                               }
                               nested={false}
-                              selected={isSessionSelected(session.path)}
+                              selected={isSessionSelected(session.sessionId)}
                               disabled={disabled}
                               translucency={translucency}
                               pinned={typeof session.pinnedAtUnixMs === "number"}
-                              onSelectPath={onSelectSession}
+                              onSelectSession={onSelectSession}
                               onTogglePin={
                                 onTogglePinSession ? () => handleTogglePin(session) : undefined
                               }
-                              renaming={renamingSessionPath === session.path}
+                              renaming={renamingSessionId === session.sessionId}
                               renameValue={
-                                renamingSessionPath === session.path ? renameValue : undefined
+                                renamingSessionId === session.sessionId ? renameValue : undefined
                               }
                               onRenameValueChange={setRenameValue}
                               onRenameCommit={() => void handleRenameCommit()}
@@ -2248,7 +2248,7 @@ function ThreadSidebarInner({
                           translucency={translucency}
                           visibleSessions={visibleSessions}
                           hiddenSessionCount={hiddenSessionCount}
-                          unseenCompletedSessionPaths={unseenCompletedSessionPaths}
+                          unseenCompletedSessionIds={unseenCompletedSessionIds}
                           isSessionSelected={isSessionSelected}
                           onOpenChange={(open) => {
                             if (disabled) {
@@ -2263,7 +2263,7 @@ function ThreadSidebarInner({
                           }
                           onNewThreadInWorkspace={onNewThreadInWorkspace}
                           newThreadBusy={newThreadBusy}
-                          renamingSessionPath={renamingSessionPath}
+                          renamingSessionId={renamingSessionId}
                           renameValue={renameValue}
                           onRenameValueChange={setRenameValue}
                           onRenameCommit={() => void handleRenameCommit()}
@@ -2329,28 +2329,28 @@ function ThreadSidebarInner({
                     <SessionListGitTooltip>
                       <SessionListGitTooltip.Zone className="flex min-w-0 flex-col gap-0.5">
                         {unboundSessions.slice(0, unboundVisibleCount).map((session) => (
-                          <SessionListGitTooltip.Row key={session.path} session={session}>
+                          <SessionListGitTooltip.Row key={session.sessionId} session={session}>
                             <SessionListRow
-                              sessionPath={session.path}
+                              sessionId={session.sessionId}
                               displayName={session.displayName}
                               gitBranch={session.gitBranch}
                               isBusy={session.isBusy}
                               isBlocked={session.isBlocked}
                               showCompletedUnseen={
-                                unseenCompletedSessionPaths?.has(session.path) === true
+                                unseenCompletedSessionIds?.has(session.sessionId) === true
                               }
                               nested={false}
-                              selected={isSessionSelected(session.path)}
+                              selected={isSessionSelected(session.sessionId)}
                               disabled={disabled}
                               translucency={translucency}
                               pinned={typeof session.pinnedAtUnixMs === "number"}
-                              onSelectPath={onSelectSession}
+                              onSelectSession={onSelectSession}
                               onTogglePin={
                                 onTogglePinSession ? () => handleTogglePin(session) : undefined
                               }
-                              renaming={renamingSessionPath === session.path}
+                              renaming={renamingSessionId === session.sessionId}
                               renameValue={
-                                renamingSessionPath === session.path ? renameValue : undefined
+                                renamingSessionId === session.sessionId ? renameValue : undefined
                               }
                               onRenameValueChange={setRenameValue}
                               onRenameCommit={() => void handleRenameCommit()}
@@ -2449,7 +2449,7 @@ function ThreadSidebarInner({
           if (!target || !onDeleteSession) {
             return;
           }
-          await onDeleteSession(target.path);
+          await onDeleteSession(target.sessionId);
           dismissDeleteSessionDialog();
         }}
       />
@@ -2497,7 +2497,7 @@ function ThreadSidebarInner({
             }
           } else if (onDeleteSession) {
             for (const session of unboundSessions) {
-              await onDeleteSession(session.path);
+              await onDeleteSession(session.sessionId);
             }
           }
           dismissSectionBulkDialog();

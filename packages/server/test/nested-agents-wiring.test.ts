@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -199,7 +200,7 @@ test("server runtime injects nested AGENTS.md reminders, respects compaction res
     serverRuntime = await createServerRuntime({
       workspaceRoot,
       spiritDataDir,
-      sessionKey: "sess_nested_agents_wiring",
+      sessionId: randomUUID(),
       hostKind: "cli",
       approvalLevel: "bypass-approval",
       onEvent: (event) => {

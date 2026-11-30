@@ -1175,7 +1175,7 @@
     "attachedFiles": "첨부 파일: {{files}}",
     "fileChangeSnapshotMissing": "파일 변경 스냅샷이 없어 이 되감기 항목을 건너뜁니다.",
     "ephemeralSessionExpired": "임시 디버그 세션이 존재하지 않거나 만료되었습니다.",
-    "invalidSessionPath": "세션 경로가 잘못되었습니다.",
+    "invalidSessionId": "세션 ID가 잘못되었습니다.",
     "emptyThreadDisplayName": "스레드 제목은 비울 수 없습니다.",
     "cannotRenameBusyThread": "실행 중인 스레드의 이름을 바꿀 수 없습니다.",
     "cannotDeleteBusyThread": "실행 중인 스레드을 삭제할 수 없습니다.",

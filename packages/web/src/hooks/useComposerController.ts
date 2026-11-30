@@ -84,7 +84,6 @@ import {
   resolveComposerDropAbsolutePaths,
   resolveComposerDropEffect,
 } from "@/lib/composer-file-drop";
-import { normalizePaneSessionPathKey } from "@/lib/pane-desktop-snapshot";
 import { resolvePaneCanSend, resolvePaneComposerBusy } from "@/lib/pane-conversation-controls";
 import type {
   DesktopSnapshot,
@@ -117,8 +116,8 @@ export type UseComposerControllerOptions = {
     surface: "conversation" | "settings" | "marketplace" | "automations" | "automation-detail",
   ) => void;
   setLastNonSettingsSurface: (surface: "conversation" | "marketplace" | "automations") => void;
-  /** When set, composer state is isolated per pane and sends target this session path. */
-  paneSessionPath?: string;
+  /** When set, composer state is isolated per pane and sends target this session. */
+  paneSessionId?: string;
   onBeginSideChat?: () => void;
 };
 
@@ -139,10 +138,10 @@ export function useComposerController({
   handleNewThread,
   setActiveSurface,
   setLastNonSettingsSurface,
-  paneSessionPath,
+  paneSessionId,
   onBeginSideChat,
 }: UseComposerControllerOptions) {
-  const isPaneIsolated = Boolean(paneSessionPath?.trim());
+  const isPaneIsolated = Boolean(paneSessionId?.trim());
   const [paneComposerSegments, setPaneComposerSegments] = useState<RichSegment[]>(() =>
     emptySegments(),
   );
@@ -154,20 +153,18 @@ export function useComposerController({
     BrowserElementAttachment[]
   >([]);
 
-  const composerSessionKey = snapshot?.composerSessionKey ?? "";
+  const sessionId = snapshot?.activeSession?.sessionId ?? "";
   const paneComposerDraftKey =
-    isPaneIsolated && paneSessionPath?.trim()
-      ? buildPaneComposerDraftKey(paneSessionPath)
-      : composerSessionKey;
+    isPaneIsolated && paneSessionId?.trim() ? buildPaneComposerDraftKey(paneSessionId) : sessionId;
   const paneComposerDraftKeyRef = useRef<string | null>(null);
   useEffect(() => {
     if (!isPaneIsolated || !paneComposerDraftKey) {
       return;
     }
-    const stored = resolvePaneComposerDraft(paneComposerDraftKey, composerSessionKey);
+    const stored = resolvePaneComposerDraft(paneComposerDraftKey, sessionId);
     const keyChanged = paneComposerDraftKeyRef.current !== paneComposerDraftKey;
     paneComposerDraftKeyRef.current = paneComposerDraftKey;
-    // Under the same pane session key, composerSessionKey may arrive late as empty (async pane snapshot sync);
+    // Under the same pane draft key, sessionId may arrive late as empty (async pane snapshot sync);
     // do not reset then, to avoid clearing content inserted after mount (e.g. an Add to Side Chat quote Chip)
     if (!keyChanged && !stored) {
       return;
@@ -176,7 +173,7 @@ export function useComposerController({
     setPaneLocalFileAttachments(
       (stored?.localFilePaths ?? []).map((filePath) => composerAttachmentViewFromPath(filePath)),
     );
-  }, [composerSessionKey, isPaneIsolated, paneComposerDraftKey]);
+  }, [sessionId, isPaneIsolated, paneComposerDraftKey]);
 
   if (!isPaneIsolated || !pendingQuestions) {
     if (Object.keys(paneQuestionDrafts).length > 0) {
@@ -378,12 +375,8 @@ export function useComposerController({
     );
   }, [composerSegments, composerText, composerLocalFileAttachments.length]);
 
-  const paneSessionPathKey =
-    isPaneIsolated && paneSessionPath ? normalizePaneSessionPathKey(paneSessionPath) : "";
   const paneSendBusy =
-    isPaneIsolated &&
-    Boolean(paneSessionPathKey) &&
-    runtime.paneSendBusySessionPath === paneSessionPathKey;
+    isPaneIsolated && Boolean(paneSessionId) && runtime.paneSendBusySessionId === paneSessionId;
   const composerCanSend =
     !compactionDemoActive &&
     !longConversationListDemoActive &&
@@ -548,9 +541,9 @@ export function useComposerController({
     () =>
       sessionCandidatesFromListItems(
         runtime.sessions,
-        paneSessionPath?.trim() || snapshot?.activeSession?.filePath || null,
+        paneSessionId?.trim() || snapshot?.activeSession?.sessionId || null,
       ),
-    [paneSessionPath, runtime.sessions, snapshot?.activeSession?.filePath],
+    [paneSessionId, runtime.sessions, snapshot?.activeSession?.sessionId],
   );
   const referencePlan = snapshot?.plan;
 
@@ -1162,22 +1155,22 @@ export function useComposerController({
     ],
   );
 
-  const withPaneSessionPath = useCallback(
+  const withPaneSessionId = useCallback(
     (request: SubmitUserTurnRequest): SubmitUserTurnRequest => ({
       ...request,
-      ...(isPaneIsolated && paneSessionPath ? { sessionPath: paneSessionPath } : {}),
+      ...(isPaneIsolated && paneSessionId ? { sessionId: paneSessionId } : {}),
     }),
-    [isPaneIsolated, paneSessionPath],
+    [isPaneIsolated, paneSessionId],
   );
 
   const checkoutBranchForComposer = useCallback(
     (branch: string, options?: { discardLocalChanges?: boolean }) => {
-      if (isPaneIsolated && paneSessionPath) {
-        return runtime.checkoutPaneGitBranch(paneSessionPath, branch, options);
+      if (isPaneIsolated && paneSessionId) {
+        return runtime.checkoutPaneGitBranch(paneSessionId, branch, options);
       }
       return runtime.checkoutGitBranch(branch, options);
     },
-    [isPaneIsolated, paneSessionPath, runtime],
+    [isPaneIsolated, paneSessionId, runtime],
   );
 
   const composerGit = snapshot?.git;
@@ -1215,7 +1208,7 @@ export function useComposerController({
       }
     }
 
-    void runtime.sendMessage(withPaneSessionPath(payload)).then((ok) => {
+    void runtime.sendMessage(withPaneSessionId(payload)).then((ok) => {
       if (ok) {
         resetComposerAfterSend();
       }
@@ -1228,7 +1221,7 @@ export function useComposerController({
     resetComposerAfterSend,
     runtime,
     composerGit,
-    withPaneSessionPath,
+    withPaneSessionId,
   ]);
 
   const confirmBranchCheckoutAndSend = useCallback(() => {
@@ -1245,7 +1238,7 @@ export function useComposerController({
         pendingComposerSendRef.current = null;
         setBranchCheckoutBlockedByChanges(false);
         setBranchCheckoutDialogOpen(false);
-        void runtime.sendMessage(withPaneSessionPath(pending)).then((ok) => {
+        void runtime.sendMessage(withPaneSessionId(pending)).then((ok) => {
           if (ok) {
             resetComposerAfterSend();
           }
@@ -1257,13 +1250,7 @@ export function useComposerController({
         setBranchCheckoutBlockedByChanges(true);
       }
     })();
-  }, [
-    checkoutBranchForComposer,
-    resetComposerAfterSend,
-    runtime,
-    composerGit,
-    withPaneSessionPath,
-  ]);
+  }, [checkoutBranchForComposer, resetComposerAfterSend, runtime, composerGit, withPaneSessionId]);
 
   const discardBranchChangesAndCheckoutSend = useCallback(() => {
     void (async () => {
@@ -1282,19 +1269,13 @@ export function useComposerController({
       pendingComposerSendRef.current = null;
       setBranchCheckoutBlockedByChanges(false);
       setBranchCheckoutDialogOpen(false);
-      void runtime.sendMessage(withPaneSessionPath(pending)).then((ok) => {
+      void runtime.sendMessage(withPaneSessionId(pending)).then((ok) => {
         if (ok) {
           resetComposerAfterSend();
         }
       });
     })();
-  }, [
-    checkoutBranchForComposer,
-    resetComposerAfterSend,
-    runtime,
-    composerGit,
-    withPaneSessionPath,
-  ]);
+  }, [checkoutBranchForComposer, resetComposerAfterSend, runtime, composerGit, withPaneSessionId]);
 
   const handleBranchCheckoutDialogOpenChange = useCallback((open: boolean) => {
     setBranchCheckoutDialogOpen(open);
@@ -1448,10 +1429,10 @@ export function useComposerController({
   const submitApprovalAllowShortcut = useCallback(() => {
     void runtime.submitApproval(
       { kind: "allow" },
-      isPaneIsolated ? paneSessionPath : undefined,
+      isPaneIsolated ? paneSessionId : undefined,
       pendingApproval?.requestId,
     );
-  }, [runtime, isPaneIsolated, paneSessionPath, pendingApproval]);
+  }, [runtime, isPaneIsolated, paneSessionId, pendingApproval]);
 
   const handleComposerKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
@@ -1634,10 +1615,10 @@ export function useComposerController({
               }));
             },
             onSubmitQuestions: () => {
-              void runtime.submitQuestions(paneSessionPath, pendingQuestions, paneQuestionDrafts);
+              void runtime.submitQuestions(paneSessionId, pendingQuestions, paneQuestionDrafts);
             },
             onSkipQuestions: () => {
-              void runtime.skipQuestions(paneSessionPath, pendingQuestions);
+              void runtime.skipQuestions(paneSessionId, pendingQuestions);
             },
           }
         : null,

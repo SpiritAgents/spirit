@@ -41,7 +41,7 @@ const listProps = {
   })),
   pinScrollToTail: vi.fn(),
   subagentViewActive: false,
-  composerSessionKey: "session",
+  sessionId: "session",
   conversationListScopeKey: "main",
   conversationListRemountEpoch: 0,
   conversationPendingAuxState: undefined,

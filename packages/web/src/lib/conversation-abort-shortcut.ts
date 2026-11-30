@@ -2,7 +2,7 @@ import type { MutableRefObject } from "react";
 
 export type ConversationAbortShortcutTarget = {
   eligible: boolean;
-  sessionPath?: string;
+  sessionId?: string;
 };
 
 export type ConversationAbortShortcutTargetRef = MutableRefObject<ConversationAbortShortcutTarget>;

@@ -64,7 +64,7 @@ Cada Hook se ejecuta con su directorio de trabajo establecido en su directorio d
 
 ### JSON de entrada
 
-Todos los eventos incluyen estos campos comunes: `hookEventName`, `sessionId`, `conversationPath`, `workspaceRoot`, `model` y `timestamp` (ISO 8601).
+Todos los eventos incluyen estos campos comunes: `hookEventName`, `sessionId`, `conversationPath`, `workspaceRoot`, `model` y `timestamp` (ISO 8601). `conversationPath` siempre es `null`; usa `sessionId` para identificar la sesión.
 
 Campos específicos por evento:
 

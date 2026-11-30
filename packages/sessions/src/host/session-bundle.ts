@@ -4,7 +4,8 @@ import type {
   RuntimeEvent,
   SpiritLlmTransport,
 } from "@spiritagent/agent-core";
-import type { DesktopToolRequest, SessionTitleSource } from "./contracts.js";
+import type { StoredSessionKind } from "@spiritagent/api/stored-sessions";
+import type { DesktopToolRequest } from "./contracts.js";
 import type { ApprovalLevel } from "@spiritagent/api/approval-level";
 import type { WorkLocationKind } from "@spiritagent/api/work-location";
 
@@ -22,17 +23,38 @@ import type {
 import type { QueuedUserTurn } from "./message-queue.js";
 import type { PendingWorktreeBootstrap } from "./worktree-bootstrap-card.js";
 import type { DesktopTimelineSegmentKind, DesktopMessageTimeline } from "./message-timeline.js";
-import { createDesktopRewindMetadata, type StoredDesktopRewindMetadata } from "./rewind.js";
-import { createTodoSessionScopeKey } from "./todos.js";
-import { ensureDesktopTranscriptSessionDirForChatPath } from "./transcript-session.js";
+import { createSessionId } from "../session-id.js";
 import { rehydrateFinishTaskNoticesForRestoredSession } from "./finish-task-notice-rehydrate.js";
 import { nextMessageIdFromMessages, type RestoredSessionState } from "./sessions.js";
 import type { SubagentConversationProjection } from "./subagent-conversation-projection.js";
 import { DesktopMessageTimeline as TimelineCtor } from "./message-timeline.js";
 
+/** What the daemon holds of a bundle's client-pushed state, so a push sends only what changed. */
+export interface PersistedSessionState {
+  /** Fingerprint of each stored timeline turn by position; unknown until the first push. */
+  timeline?: string[];
+  /** The same for each subagent timeline, by subagent session ID. */
+  subagentTimelines: Map<string, string[]>;
+  /** Presentation sequence of the stored timeline; unknown until the first push. */
+  presentationSequence?: number;
+  /** Serialized client state as last stored. */
+  clientState: string;
+}
+
 export interface SessionBundle {
-  /** Stable id: `activeSession.filePath` or synthetic until first persist. */
+  /** Session ID. It is assigned when the bundle is created and never changes. */
   id: string;
+  /**
+   * True until the first user turn is submitted. A draft lives only in memory: it is not
+   * listed, and it is discarded when it is dropped without a turn.
+   */
+  draft: boolean;
+  sessionKind: StoredSessionKind;
+  /** Split pane the session was created for: a pane's draft, or its side chat. */
+  paneId?: string;
+  /** True once the daemon holds a session with this ID. */
+  storedInDaemon: boolean;
+  persisted: PersistedSessionState;
   workspaceRoot: string;
   /** Per-pane workspace binding; foreground syncs to global config on activation. */
   workspaceBinding?: import("../types.js").DesktopWorkspaceBinding;
@@ -50,11 +72,11 @@ export interface SessionBundle {
   workLocation: WorkLocationKind;
   worktreePath?: string;
   worktreeBranch?: string;
-  rewind: StoredDesktopRewindMetadata;
+  /** User messages the session can be rewound to. */
+  rewindableMessageIds: Set<number>;
   rewindWarnings: FileRewindWarning[];
   messageIdCounter: number;
   currentTurnSkills: LlmActiveSkill[];
-  pendingUnboundFileChangeIds: string[];
   nextTimelineAssistantSegmentKind: DesktopTimelineSegmentKind;
   deferredRuntimeRefreshWhileBusy: boolean;
   /**
@@ -66,18 +88,12 @@ export interface SessionBundle {
   deferredRuntimeHostEvents: RuntimeEvent<DesktopToolRequest>[];
   /** Provider builtin preview callIds applied in a prior drain (for deferring terminal previews). */
   responsesBuiltInPreviewSeenCallIds: Set<string>;
-  lastPersistedAtUnixMs?: number;
-  /** `savedAtUnixMs` from disk; used to avoid bumping list order on background/switch persist. */
-  listSortSavedAtUnixMs?: number;
   runtime?: DesktopHostRuntime;
   /** Fingerprint of host config used when `runtime` was last built for this bundle. */
   runtimeActivationSignature?: string;
   runtimeTransport?: SpiritLlmTransport;
   toolExecutor?: DesktopToolExecutor;
   toolExecutorWorkspaceRoot?: string;
-  toolExecutorTodoSessionKey?: string;
-  /** Isolated TODO storage key until the session is saved to a real chat file. */
-  todoSessionScopeKey?: string;
   cachedTodoSnapshot?: import("../types.js").ConversationTodoSnapshot;
   /** Bumped on rewind restore; exposed as `conversation.revision` in snapshots. */
   conversationRevision: number;
@@ -92,8 +108,6 @@ export interface SessionBundle {
   lastTickPersistAtMs?: number;
   /** Last successful create_plan absolute path for this session. */
   activePlanPath?: string;
-  /** Tracks whether the sidebar title is seed-truncated or LLM-generated. */
-  sessionTitleSource?: SessionTitleSource;
   /** Unix ms when the session was pinned; drives sidebar Pinned grouping. Absent when unpinned. */
   pinnedAtUnixMs?: number;
   contextUsage?: ConversationContextUsageSnapshot;
@@ -115,11 +129,22 @@ export interface SessionBundle {
   basicInfoHost?: { kind: "Web"; url: string };
 }
 
-export function createEmptySessionBundle(workspaceRoot: string, id = "__draft__"): SessionBundle {
+export const DRAFT_SESSION_DISPLAY_NAME = "New conversation";
+
+export function createEmptySessionBundle(
+  workspaceRoot: string,
+  options: { id?: string; paneId?: string; sessionKind?: StoredSessionKind } = {},
+): SessionBundle {
   const messages: ConversationMessageSnapshot[] = [];
-  const rewind = createDesktopRewindMetadata();
+  const id = options.id ?? createSessionId();
   return {
     id,
+    draft: true,
+    sessionKind: options.sessionKind ?? "default",
+    ...(options.paneId ? { paneId: options.paneId } : {}),
+    storedInDaemon: false,
+    persisted: { timeline: [], subagentTimelines: new Map(), clientState: "{}" },
+    activeSession: draftActiveSession(id, options.sessionKind, options.paneId),
     workspaceRoot,
     messages,
     messageTimeline: TimelineCtor.fromMessages(messages, {
@@ -131,22 +156,43 @@ export function createEmptySessionBundle(workspaceRoot: string, id = "__draft__"
     loopEnabled: false,
     approvalLevel: "default",
     workLocation: "local",
-    rewind,
+    rewindableMessageIds: new Set(),
     rewindWarnings: [],
     messageIdCounter: 1,
     currentTurnSkills: [],
-    pendingUnboundFileChangeIds: [],
     nextTimelineAssistantSegmentKind: "initial",
     deferredRuntimeRefreshWhileBusy: false,
     deferredInferencePreferenceRefreshWhileBusy: false,
     deferredRuntimeHostEvents: [],
     responsesBuiltInPreviewSeenCallIds: new Set(),
     queuedUserTurns: [],
-    todoSessionScopeKey: createTodoSessionScopeKey(),
     conversationRevision: 0,
     subagentDesktopMessagesBySessionId: new Map(),
     subagentConversationProjections: new Map(),
   };
+}
+
+export function draftActiveSession(
+  id: string,
+  sessionKind: StoredSessionKind = "default",
+  paneId?: string,
+): ActiveSessionSnapshot {
+  return {
+    sessionId: id,
+    displayName: DRAFT_SESSION_DISPLAY_NAME,
+    kind: "stored",
+    draft: true,
+    ...(sessionKind === "side-chat" ? { sideChat: true } : {}),
+    ...(paneId ? { paneId } : {}),
+  };
+}
+
+/** The first user turn makes a draft a session the daemon lists. */
+export function markSessionStarted(bundle: SessionBundle): void {
+  bundle.draft = false;
+  if (bundle.activeSession) {
+    delete bundle.activeSession.draft;
+  }
 }
 
 export function sessionBundleFromRestored(
@@ -157,18 +203,32 @@ export function sessionBundleFromRestored(
     timelineSnapshot?: import("./message-timeline.js").DesktopTimelineTurnSnapshot[],
   ) => DesktopMessageTimeline,
 ): SessionBundle {
-  const id = restored.activeSession.filePath;
+  const id = restored.activeSession.sessionId;
+  // A stored session without a turn is a draft another launch left behind.
+  const draft =
+    restored.activeSession.kind !== "ephemeral" &&
+    restored.messages.length === 0 &&
+    restored.archiveHistory.length === 0;
   const messageTimeline = createTimeline(restored.messages, restored.desktopMessageTimeline);
   const messages = rehydrateFinishTaskNoticesForRestoredSession({
     messages: restored.messages,
     messageTimeline,
     archiveHistory: restored.archiveHistory,
   });
-  void ensureDesktopTranscriptSessionDirForChatPath(id);
   return {
     id,
+    draft,
+    sessionKind: restored.sessionKind,
+    ...(restored.paneId ? { paneId: restored.paneId } : {}),
+    storedInDaemon: restored.activeSession.kind !== "ephemeral",
+    persisted: { timeline: [], subagentTimelines: new Map(), clientState: "{}" },
     workspaceRoot,
-    activeSession: restored.activeSession,
+    activeSession: {
+      ...restored.activeSession,
+      ...(draft ? { draft: true } : {}),
+      ...(restored.sessionKind === "side-chat" ? { sideChat: true } : {}),
+      ...(restored.paneId ? { paneId: restored.paneId } : {}),
+    },
     messages,
     messageTimeline,
     archiveHistory: restored.archiveHistory,
@@ -179,11 +239,10 @@ export function sessionBundleFromRestored(
     workLocation: restored.workLocation ?? "local",
     ...(restored.worktreePath ? { worktreePath: restored.worktreePath } : {}),
     ...(restored.worktreeBranch ? { worktreeBranch: restored.worktreeBranch } : {}),
-    rewind: restored.rewind,
+    rewindableMessageIds: new Set(restored.rewindableMessageIds),
     rewindWarnings: [],
     messageIdCounter: nextMessageIdFromMessages(restored.messages),
     currentTurnSkills: [],
-    pendingUnboundFileChangeIds: [],
     nextTimelineAssistantSegmentKind: "initial",
     deferredRuntimeRefreshWhileBusy: false,
     deferredInferencePreferenceRefreshWhileBusy: false,
@@ -192,7 +251,6 @@ export function sessionBundleFromRestored(
     queuedUserTurns: restored.queuedUserTurns ? [...restored.queuedUserTurns] : [],
     conversationRevision: 0,
     ...(restored.activePlanPath ? { activePlanPath: restored.activePlanPath } : {}),
-    ...(restored.sessionTitleSource ? { sessionTitleSource: restored.sessionTitleSource } : {}),
     ...(restored.pinnedAtUnixMs ? { pinnedAtUnixMs: restored.pinnedAtUnixMs } : {}),
     ...(restored.contextUsage ? { contextUsage: { ...restored.contextUsage } } : {}),
     subagentDesktopMessagesBySessionId: restored.subagentDesktopMessagesBySessionId
@@ -206,17 +264,11 @@ export function sessionBundleFromRestored(
   };
 }
 
-export function resetSessionBundleInPlace(bundle: SessionBundle): void {
-  // A fresh draft must not reuse the previous conversation's live runtime without reinitialization.
+/** Clears a draft for reuse as a new empty session; its ID and daemon session stay. */
+export function resetDraftBundle(bundle: SessionBundle): void {
+  // The runtime must be configured again before the next turn.
   bundle.runtimeActivationSignature = undefined;
-  bundle.activeSession = undefined;
-  bundle.messages = [];
-  bundle.messageTimeline = TimelineCtor.fromMessages([], {
-    allocateMessageId: () => 1,
-    reserveMessageId: () => {},
-  });
-  bundle.archiveHistory = [];
-  bundle.archiveSubagentSessions = [];
+  bundle.activeSession = draftActiveSession(bundle.id, bundle.sessionKind, bundle.paneId);
   bundle.loopEnabled = false;
   bundle.approvalLevel = "default";
   bundle.activeModel = undefined;
@@ -224,27 +276,15 @@ export function resetSessionBundleInPlace(bundle: SessionBundle): void {
   bundle.workLocation = "local";
   delete bundle.worktreePath;
   delete bundle.worktreeBranch;
-  bundle.rewind = createDesktopRewindMetadata();
   bundle.rewindWarnings = [];
-  bundle.messageIdCounter = 1;
   bundle.currentTurnSkills = [];
-  bundle.pendingUnboundFileChangeIds = [];
   bundle.nextTimelineAssistantSegmentKind = "initial";
   bundle.deferredRuntimeRefreshWhileBusy = false;
   bundle.deferredInferencePreferenceRefreshWhileBusy = false;
-  bundle.deferredRuntimeHostEvents = [];
-  bundle.responsesBuiltInPreviewSeenCallIds = new Set();
   bundle.cachedTodoSnapshot = undefined;
-  bundle.todoSessionScopeKey = createTodoSessionScopeKey();
-  bundle.conversationRevision = 0;
   bundle.activePlanPath = undefined;
-  bundle.sessionTitleSource = undefined;
-  bundle.pinnedAtUnixMs = undefined;
   bundle.contextUsage = undefined;
   bundle.lastInputTokens = undefined;
-  bundle.directMediaTurnInFlight = false;
   bundle.pendingWorktreeBootstrap = undefined;
   bundle.queuedUserTurns = [];
-  bundle.subagentDesktopMessagesBySessionId = new Map();
-  bundle.subagentConversationProjections = new Map();
 }

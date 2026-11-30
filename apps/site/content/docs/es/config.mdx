@@ -28,8 +28,8 @@ Archivos típicos:
   workspace-capability-trust.json
   AGENTS.md
   skills/
-  chats/
-  transcripts/
+  sessions.db
+  sessions/
   plans/
   extensions/
   automations/
@@ -38,6 +38,8 @@ Archivos típicos:
   server.token
   server/instances/
 ```
+
+Las sesiones se guardan en `sessions.db` (una base de datos SQLite) y `sessions/` (archivos por sesión). Consulta [Sesiones](./agent/sessions.mdx).
 
 Los binarios CLI usan `SPIRIT_HOME`. En Unix, la instalación Stable y los datos compartidos pueden tener el mismo directorio padre; `bin/` y `cli/` siguen siendo archivos de instalación. Este ajuste no selecciona el directorio de datos compartidos.
 

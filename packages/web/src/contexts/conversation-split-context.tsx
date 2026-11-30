@@ -15,22 +15,22 @@ import type { useDesktopRuntime } from "@/hooks/useDesktopRuntime";
 
 import {
   closePane,
-  collectPaneSessionPaths,
+  collectPaneSessionIds,
   collectSplitLayoutLeaves,
   countPanes,
   createLeafNode,
   createPaneId,
   createSinglePaneLayout,
-  findDuplicateSessionPathLeaves,
+  findDuplicateSessionIdLeaves,
   findLeafByPaneId,
-  findLeafBySessionPath,
+  findLeafBySessionId,
   findWorkspaceToolsAnchorPaneId,
   findThreadSidebarAnchorPaneId,
   repositionPane,
   swapAdjacentPanes,
   splitPaneAt,
   splitPaneAtZone,
-  updateLeafSessionPath,
+  updateLeafSessionId,
   updateSplitRatio,
   updateSplitRatios,
   type PaneDropZone,
@@ -41,27 +41,19 @@ import {
 
 import { clearConversationSplitLayoutJson } from "@/lib/layout-prefs";
 
-import { lookupPaneSessionSlice, resolvePaneDesktopSnapshot } from "@/lib/pane-desktop-snapshot";
+import {
+  isForegroundDraftSession,
+  isSideChatSession,
+  resolvePaneDesktopSnapshot,
+} from "@/lib/pane-desktop-snapshot";
 import { canBeginSideChat } from "@/lib/fork-eligibility";
 import { findLastForkableAssistantMessageId } from "@/lib/fork-session-utils";
 
-import { remapComposerDraftQuoteSessionPaths } from "@/lib/composer-draft-store";
-import { recordSessionPathAlias } from "@/lib/session-path-alias";
 import {
   clearSessionSplitBindings,
   persistSessionSplitBinding,
   readSessionSplitBinding,
-  remapSessionSplitBindingPath,
-  sanitizeSessionSplitBindings,
 } from "@/lib/session-split-binding";
-
-import {
-  isForegroundProvisionalSessionPath,
-  isSideChatPaneProvisionalSessionPath,
-  isSplitPaneProvisionalSessionPath,
-  isStableChatSessionPath,
-  normalizeSessionPathKey,
-} from "@/lib/session-path-kind";
 
 import type { FocusedPaneComposerControls } from "@/lib/focused-pane-composer-controls";
 import type { FocusedPaneComposerInsertHandlers } from "@/lib/focused-pane-composer-insert";
@@ -82,7 +74,7 @@ import { sameWorkspacePath } from "@/lib/workspace-display-label";
 type DesktopRuntime = ReturnType<typeof useDesktopRuntime>;
 
 export type SidebarSessionDragPayload =
-  | { kind: "stored"; sessionPath: string }
+  | { kind: "stored"; sessionId: string }
   | { kind: "new" }
   | { kind: "new-in-workspace"; workspaceRoot: string };
 
@@ -108,7 +100,7 @@ type ConversationSplitContextValue = {
 
   paneCount: number;
 
-  focusPane: (paneId: string, sessionPath: string) => void;
+  focusPane: (paneId: string, sessionId: string) => void;
 
   splitPane: (paneId: string, direction?: SplitDirection) => Promise<void>;
 
@@ -119,7 +111,7 @@ type ConversationSplitContextValue = {
 
   isSideChatPane: (paneId: string) => boolean;
 
-  closePaneById: (paneId: string, sessionPath: string) => Promise<void>;
+  closePaneById: (paneId: string, sessionId: string) => Promise<void>;
 
   collapsePaneLayoutById: (paneId: string) => Promise<void>;
 
@@ -175,19 +167,19 @@ type ConversationSplitContextValue = {
 
   openStoredSessionInSplitPane: (
     anchorPaneId: string,
-    sessionPath: string,
+    sessionId: string,
     placement?: SplitDirection | PaneRepositionZone,
     options?: { asSideChat?: boolean },
   ) => Promise<string | null>;
 
   registerQuoteScrollHandler: (
     paneId: string,
-    sessionPath: string,
+    sessionId: string,
     handler: ConversationQuoteScrollHandler | null,
   ) => void;
 
   requestQuoteScroll: (input: {
-    sessionPath: string;
+    sessionId: string;
     messageId: number;
     behavior: ScrollBehavior;
   }) => void;
@@ -214,93 +206,31 @@ type ConversationSplitContextValue = {
 
 const ConversationSplitContext = createContext<ConversationSplitContextValue | null>(null);
 
-function layoutIncludesSessionPath(layout: SplitLayoutNode, sessionPath: string): boolean {
-  const target = normalizeSessionPathKey(sessionPath);
+function layoutIncludesSessionId(layout: SplitLayoutNode, sessionId: string): boolean {
+  const target = sessionId;
 
-  return collectPaneSessionPaths(layout).some((path) => normalizeSessionPathKey(path) === target);
+  return collectPaneSessionIds(layout).some((sessionId) => sessionId === target);
 }
 
-function splitLayoutHasPromotedSuccessor(
+/** The remembered layout of a session. A reused empty draft starts without one. */
+function readBindingForSession(
+  sessionId: string,
+  snapshot: DesktopSnapshot | null,
+): SplitLayoutNode | null {
+  return isForegroundDraftSession(snapshot, sessionId) ? null : readSessionSplitBinding(sessionId);
+}
+
+function persistBinding(
   layout: SplitLayoutNode,
-
-  activeSessionPath: string,
-
-  snapshot: DesktopSnapshot | null,
-): boolean {
-  if (!snapshot?.paneSessions || !lookupPaneSessionSlice(snapshot, activeSessionPath)) {
-    return false;
-  }
-
-  const activeSlice = lookupPaneSessionSlice(snapshot, activeSessionPath)!;
-
-  if (activeSlice.conversation.messages.length === 0) {
-    return false;
-  }
-
-  const layoutPathKeys = new Set(collectPaneSessionPaths(layout).map(normalizeSessionPathKey));
-
-  if (layoutPathKeys.has(normalizeSessionPathKey(activeSessionPath))) {
-    return false;
-  }
-
-  return collectSplitLayoutLeaves(layout).some((leaf) => {
-    if (!isSplitPaneProvisionalSessionPath(leaf.sessionPath)) {
-      return false;
-    }
-
-    return !lookupPaneSessionSlice(snapshot, leaf.sessionPath);
-  });
-}
-
-function normalizeBindingLayoutForSnapshot(
-  binding: SplitLayoutNode,
-
-  snapshot: DesktopSnapshot | null,
-): SplitLayoutNode {
-  if (!snapshot?.paneSessions || countPanes(binding) <= 1) {
-    return binding;
-  }
-
-  const layoutPathKeys = new Set(collectPaneSessionPaths(binding).map(normalizeSessionPathKey));
-
-  let next = binding;
-
-  for (const leaf of collectSplitLayoutLeaves(binding)) {
-    if (lookupPaneSessionSlice(snapshot, leaf.sessionPath)) {
-      continue;
-    }
-
-    if (!isSplitPaneProvisionalSessionPath(leaf.sessionPath)) {
-      continue;
-    }
-
-    const unmappedPaths = Object.keys(snapshot.paneSessions).filter(
-      (sessionPath) => !layoutPathKeys.has(normalizeSessionPathKey(sessionPath)),
-    );
-
-    const withMessages = unmappedPaths.filter(
-      (sessionPath) => snapshot.paneSessions![sessionPath].conversation.messages.length > 0,
-    );
-
-    const candidate =
-      withMessages.find((sessionPath) => isStableChatSessionPath(sessionPath)) ?? withMessages[0];
-
-    if (!candidate) {
-      continue;
-    }
-
-    next = updateLeafSessionPath(next, leaf.paneId, candidate);
-
-    layoutPathKeys.delete(normalizeSessionPathKey(leaf.sessionPath));
-
-    layoutPathKeys.add(normalizeSessionPathKey(candidate));
-  }
-
-  return next;
+  snapshotRef: { readonly current: DesktopSnapshot | null },
+): void {
+  persistSessionSplitBinding(layout, (sessionId) =>
+    isForegroundDraftSession(snapshotRef.current, sessionId),
+  );
 }
 
 function resolveLayoutForActiveSession(
-  activeSessionPath: string,
+  activeSessionId: string,
 
   current: SplitLayoutNode | null,
 
@@ -309,78 +239,57 @@ function resolveLayoutForActiveSession(
   snapshot: DesktopSnapshot | null,
 ): SplitLayoutNode {
   if (current && countPanes(current) > 1) {
-    // Must first check whether the path is already in the current layout; otherwise clicking the empty-session anchor pane would wrongly collapse it to a single pane due to the foreground provisional path
-    if (layoutIncludesSessionPath(current, activeSessionPath)) {
+    // Must first check whether the session is already in the current layout; otherwise clicking the empty-session anchor pane would wrongly collapse it to a single pane because it shows the foreground draft
+    if (layoutIncludesSessionId(current, activeSessionId)) {
       return current;
     }
 
-    if (isForegroundProvisionalSessionPath(activeSessionPath)) {
-      return createSinglePaneLayout(rootPaneId, activeSessionPath);
-    }
-
-    if (splitLayoutHasPromotedSuccessor(current, activeSessionPath, snapshot)) {
-      return normalizeBindingLayoutForSnapshot(current, snapshot);
+    if (isForegroundDraftSession(snapshot, activeSessionId)) {
+      return createSinglePaneLayout(rootPaneId, activeSessionId);
     }
   }
 
-  const binding = readSessionSplitBinding(activeSessionPath);
+  const binding = readBindingForSession(activeSessionId, snapshot);
 
   if (binding && countPanes(binding) > 1) {
-    const normalized = normalizeBindingLayoutForSnapshot(binding, snapshot);
-
-    if (
-      collectPaneSessionPaths(normalized).join("\0") !== collectPaneSessionPaths(binding).join("\0")
-    ) {
-      persistSessionSplitBinding(normalized);
-    }
-
-    return normalized;
+    return binding;
   }
 
   if (!current) {
-    return createSinglePaneLayout(rootPaneId, activeSessionPath);
+    return createSinglePaneLayout(rootPaneId, activeSessionId);
   }
 
   if (countPanes(current) === 1) {
     const anchorPaneId = findWorkspaceToolsAnchorPaneId(current);
 
-    return updateLeafSessionPath(current, anchorPaneId, activeSessionPath);
+    return updateLeafSessionId(current, anchorPaneId, activeSessionId);
   }
 
-  return createSinglePaneLayout(rootPaneId, activeSessionPath);
+  return createSinglePaneLayout(rootPaneId, activeSessionId);
 }
 
 function computeLayoutDecision(
   current: SplitLayoutNode | null,
 
-  activeSessionPath: string,
+  activeSessionId: string,
 
   snapshot: DesktopSnapshot | null,
 ): string {
+  const binding = readBindingForSession(activeSessionId, snapshot);
+
   if (!current) {
-    return readSessionSplitBinding(activeSessionPath) ? "restore-binding" : "init-single";
+    return binding ? "restore-binding" : "init-single";
   }
 
-  if (countPanes(current) > 1 && layoutIncludesSessionPath(current, activeSessionPath)) {
-    return "keep-split-in-group";
-  }
-
-  if (
-    countPanes(current) > 1 &&
-    splitLayoutHasPromotedSuccessor(current, activeSessionPath, snapshot)
-  ) {
+  if (countPanes(current) > 1 && layoutIncludesSessionId(current, activeSessionId)) {
     return "keep-split-in-group";
   }
 
   if (countPanes(current) > 1) {
-    if (readSessionSplitBinding(activeSessionPath)) {
-      return "restore-binding";
-    }
-
-    return "collapse-external-nav";
+    return binding ? "restore-binding" : "collapse-external-nav";
   }
 
-  if (readSessionSplitBinding(activeSessionPath)) {
+  if (binding) {
     return "restore-binding";
   }
 
@@ -420,21 +329,21 @@ export function ConversationSplitProvider({
 }) {
   const rootPaneIdRef = useRef(createPaneId());
 
-  const activeSessionPath = snapshot?.activeSession?.filePath ?? "";
+  const activeSessionId = snapshot?.activeSession?.sessionId ?? "";
 
   const [layout, setLayout] = useState<SplitLayoutNode | null>(null);
 
   const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null);
   const moveBackgroundShortcutTarget = useMemo(() => {
-    const sessionPath = focusedPaneId
+    const sessionId = focusedPaneId
       ? layout
-        ? findLeafByPaneId(layout, focusedPaneId)?.sessionPath
+        ? findLeafByPaneId(layout, focusedPaneId)?.sessionId
         : undefined
-      : snapshot?.activeSession?.filePath;
-    const paneSnapshot = sessionPath ? resolvePaneDesktopSnapshot(snapshot, sessionPath) : null;
+      : snapshot?.activeSession?.sessionId;
+    const paneSnapshot = sessionId ? resolvePaneDesktopSnapshot(snapshot, sessionId) : null;
     return moveBackgroundShortcutTargetForMessages(
       paneSnapshot?.conversation.messages ?? [],
-      sessionPath,
+      sessionId,
     );
   }, [focusedPaneId, layout, snapshot]);
   useEffect(() => {
@@ -466,17 +375,17 @@ export function ConversationSplitProvider({
   // then flushed into that pane's Composer on registration (the new pane's mount effect is the earliest known ready point)
   const pendingPaneMessageQuotesRef = useRef(new Map<string, MessageQuoteAttachment>());
 
-  // Side Chat pane tracking: register the paneId on creation (still recognizable after the first message promotes it to a stable path);
+  // Side Chat pane tracking: register the paneId on creation;
   // when focus enters a side chat pane, record it as the most recent navigation target
   const sideChatPaneIdsRef = useRef(new Set<string>());
 
   const lastNavigatedSideChatPaneIdRef = useRef<string | null>(null);
 
   const quoteScrollHandlersRef = useRef(
-    new Map<string, { sessionPath: string; handler: ConversationQuoteScrollHandler }>(),
+    new Map<string, { sessionId: string; handler: ConversationQuoteScrollHandler }>(),
   );
   const pendingQuoteScrollRef = useRef<{
-    sessionPath: string;
+    sessionId: string;
     messageId: number;
     behavior: ScrollBehavior;
     nonce: number;
@@ -548,16 +457,18 @@ export function ConversationSplitProvider({
 
   const [layoutNavigationPending, setLayoutNavigationPending] = useState(false);
 
-  const visiblePathsSyncedRef = useRef<string>("");
+  const visibleSessionIdsSyncedRef = useRef<string>("");
 
   const layoutRef = useRef<SplitLayoutNode | null>(null);
   const focusedPaneIdRef = useRef<string | null>(null);
   const runtimeRef = useRef(runtime);
+  const snapshotRef = useRef(snapshot);
   useLayoutEffect(() => {
     layoutRef.current = layout;
     focusedPaneIdRef.current = focusedPaneId;
     runtimeRef.current = runtime;
-  }, [focusedPaneId, layout, runtime]);
+    snapshotRef.current = snapshot;
+  }, [focusedPaneId, layout, runtime, snapshot]);
 
   const getFocusedPaneComposerInsert = useCallback((): FocusedPaneComposerInsertHandlers | null => {
     const focused = focusedPaneIdRef.current;
@@ -575,7 +486,7 @@ export function ConversationSplitProvider({
 
   const dragSourcePaneIdRef = useRef<string | null>(null);
 
-  const duplicatePathsReconcilingRef = useRef(false);
+  const duplicateSessionIdsReconcilingRef = useRef(false);
 
   const legacyLayoutClearedRef = useRef(false);
 
@@ -589,28 +500,26 @@ export function ConversationSplitProvider({
     legacyLayoutClearedRef.current = true;
 
     clearConversationSplitLayoutJson();
-
-    sanitizeSessionSplitBindings();
   }, []);
 
-  const syncVisiblePaths = useCallback(
+  const syncVisibleSessionIds = useCallback(
     async (nextLayout: SplitLayoutNode | null) => {
       if (!nextLayout || !runtime.apiReady) {
         return;
       }
 
-      const paths = collectPaneSessionPaths(nextLayout);
+      const sessionIds = collectPaneSessionIds(nextLayout);
 
-      visiblePathsSyncedRef.current = paths.join("\0");
+      visibleSessionIdsSyncedRef.current = sessionIds.join("\0");
 
-      await runtime.setVisiblePaneSessions(paths);
+      await runtime.setVisiblePaneSessions(sessionIds);
     },
 
     [runtime],
   );
 
   useLayoutEffect(() => {
-    if (!activeSessionPath) {
+    if (!activeSessionId) {
       return;
     }
 
@@ -623,7 +532,7 @@ export function ConversationSplitProvider({
     const current = layoutRef.current;
 
     const next = resolveLayoutForActiveSession(
-      activeSessionPath,
+      activeSessionId,
 
       current,
 
@@ -632,9 +541,9 @@ export function ConversationSplitProvider({
       snapshot,
     );
 
-    const decision = computeLayoutDecision(current, activeSessionPath, snapshot);
+    const decision = computeLayoutDecision(current, activeSessionId, snapshot);
 
-    const nextPaths = collectPaneSessionPaths(next);
+    const nextSessionIds = collectPaneSessionIds(next);
 
     const nextPaneCount = countPanes(next);
 
@@ -656,13 +565,13 @@ export function ConversationSplitProvider({
 
       setLayoutNavigationPending(true);
 
-      visiblePathsSyncedRef.current = nextPaths.join("\0");
+      visibleSessionIdsSyncedRef.current = nextSessionIds.join("\0");
 
       setLayout(next);
 
       void (async () => {
         try {
-          await syncVisiblePaths(next);
+          await syncVisibleSessionIds(next);
         } finally {
           if (generation === layoutResolveGenerationRef.current) {
             layoutNavigationLockRef.current = false;
@@ -680,14 +589,14 @@ export function ConversationSplitProvider({
 
       setLayoutNavigationPending(true);
 
-      const pathsToSync = collectPaneSessionPaths(next);
+      const sessionIdsToSync = collectPaneSessionIds(next);
 
-      visiblePathsSyncedRef.current = pathsToSync.join("\0");
+      visibleSessionIdsSyncedRef.current = sessionIdsToSync.join("\0");
 
       void (async () => {
         try {
           if (runtimeRef.current.apiReady) {
-            await runtimeRef.current.setVisiblePaneSessions(pathsToSync);
+            await runtimeRef.current.setVisiblePaneSessions(sessionIdsToSync);
           }
 
           if (generation !== layoutResolveGenerationRef.current) {
@@ -710,7 +619,7 @@ export function ConversationSplitProvider({
     if (current !== next) {
       setLayout(next);
     }
-  }, [activeSessionPath, snapshot, syncVisiblePaths]);
+  }, [activeSessionId, snapshot, syncVisibleSessionIds]);
 
   useEffect(() => {
     runtime.setLayoutNavigationPending(layoutNavigationPending);
@@ -719,17 +628,13 @@ export function ConversationSplitProvider({
   // Renormalize focus only on layout/session transitions; focusPane owns mid-transition clicks.
   const [focusLayoutSync, setFocusLayoutSync] = useState<{
     layout: SplitLayoutNode | null;
-    activeSessionPath: string;
+    activeSessionId: string;
   } | null>(null);
-  if (
-    focusLayoutSync?.layout !== layout ||
-    focusLayoutSync.activeSessionPath !== activeSessionPath
-  ) {
-    setFocusLayoutSync({ layout, activeSessionPath });
+  if (focusLayoutSync?.layout !== layout || focusLayoutSync.activeSessionId !== activeSessionId) {
+    setFocusLayoutSync({ layout, activeSessionId });
     if (layout) {
       const leaf = collectSplitLayoutLeaves(layout).find(
-        (entry) =>
-          normalizeSessionPathKey(entry.sessionPath) === normalizeSessionPathKey(activeSessionPath),
+        (entry) => entry.sessionId === activeSessionId,
       );
       const focusedLeaf = focusedPaneId ? findLeafByPaneId(layout, focusedPaneId) : undefined;
       const nextFocusedPaneId =
@@ -745,17 +650,17 @@ export function ConversationSplitProvider({
       return;
     }
 
-    const paths = collectPaneSessionPaths(layout);
+    const sessionIds = collectPaneSessionIds(layout);
 
-    const signature = paths.join("\0");
+    const signature = sessionIds.join("\0");
 
-    if (signature === visiblePathsSyncedRef.current) {
+    if (signature === visibleSessionIdsSyncedRef.current) {
       return;
     }
 
-    visiblePathsSyncedRef.current = signature;
+    visibleSessionIdsSyncedRef.current = signature;
 
-    void runtime.setVisiblePaneSessions(paths);
+    void runtime.setVisiblePaneSessions(sessionIds);
   }, [layout, runtime]);
 
   useEffect(() => {
@@ -768,28 +673,28 @@ export function ConversationSplitProvider({
     }
 
     if (countPanes(layout) > 1) {
-      persistSessionSplitBinding(layout);
+      persistBinding(layout, snapshotRef);
 
       return;
     }
 
-    const paths = collectPaneSessionPaths(layout);
+    const sessionIds = collectPaneSessionIds(layout);
 
-    clearSessionSplitBindings(paths);
+    clearSessionSplitBindings(sessionIds);
   }, [layout, layoutNavigationPending]);
 
   useEffect(() => {
-    if (!layout || !runtime.apiReady || duplicatePathsReconcilingRef.current) {
+    if (!layout || !runtime.apiReady || duplicateSessionIdsReconcilingRef.current) {
       return;
     }
 
-    const duplicates = findDuplicateSessionPathLeaves(layout);
+    const duplicates = findDuplicateSessionIdLeaves(layout);
 
     if (duplicates.length === 0) {
       return;
     }
 
-    duplicatePathsReconcilingRef.current = true;
+    duplicateSessionIdsReconcilingRef.current = true;
 
     void (async () => {
       try {
@@ -798,128 +703,41 @@ export function ConversationSplitProvider({
         for (const leaf of duplicates) {
           const response = await runtime.beginSplitPaneSession(leaf.paneId);
 
-          nextLayout = updateLeafSessionPath(nextLayout, leaf.paneId, response.sessionPath);
+          nextLayout = updateLeafSessionId(nextLayout, leaf.paneId, response.sessionId);
         }
 
         setLayout(nextLayout);
 
-        await syncVisiblePaths(nextLayout);
+        await syncVisibleSessionIds(nextLayout);
       } finally {
-        duplicatePathsReconcilingRef.current = false;
+        duplicateSessionIdsReconcilingRef.current = false;
       }
     })();
-  }, [layout, runtime, syncVisiblePaths]);
-
-  useEffect(() => {
-    if (!layout || !snapshot?.paneSessions || countPanes(layout) <= 1) {
-      return;
-    }
-
-    const layoutPathKeys = new Set(collectPaneSessionPaths(layout).map(normalizeSessionPathKey));
-
-    const orphans = collectSplitLayoutLeaves(layout).filter(
-      (leaf) => !lookupPaneSessionSlice(snapshot, leaf.sessionPath),
-    );
-
-    if (orphans.length === 0) {
-      return;
-    }
-
-    let unmappedPaths = Object.keys(snapshot.paneSessions).filter(
-      (sessionPath) => !layoutPathKeys.has(normalizeSessionPathKey(sessionPath)),
-    );
-
-    if (unmappedPaths.length === 0) {
-      return;
-    }
-
-    let nextLayout = layout;
-
-    const repoints: Array<{ paneId: string; fromPath: string; toPath: string }> = [];
-
-    for (const leaf of orphans) {
-      if (isStableChatSessionPath(leaf.sessionPath)) {
-        continue;
-      }
-
-      const withMessages = unmappedPaths.filter(
-        (sessionPath) => snapshot.paneSessions![sessionPath].conversation.messages.length > 0,
-      );
-
-      const provisionalCandidates = unmappedPaths.filter((sessionPath) =>
-        isSplitPaneProvisionalSessionPath(sessionPath),
-      );
-
-      const candidates =
-        withMessages.length > 0
-          ? withMessages
-          : provisionalCandidates.length > 0
-            ? provisionalCandidates
-            : [];
-
-      if (candidates.length === 0) {
-        continue;
-      }
-
-      const promotedPath = candidates[0]!;
-
-      nextLayout = updateLeafSessionPath(nextLayout, leaf.paneId, promotedPath);
-
-      unmappedPaths = unmappedPaths.filter((path) => path !== promotedPath);
-
-      repoints.push({
-        paneId: leaf.paneId,
-
-        fromPath: leaf.sessionPath,
-
-        toPath: promotedPath,
-      });
-    }
-
-    if (repoints.length === 0) {
-      return;
-    }
-
-    for (const repoint of repoints) {
-      remapSessionSplitBindingPath(repoint.fromPath, repoint.toPath);
-      recordSessionPathAlias(repoint.fromPath, repoint.toPath);
-      remapComposerDraftQuoteSessionPaths(repoint.fromPath, repoint.toPath);
-    }
-
-    runtime.reapplySessionPathAliases();
-
-    // Repointing is driven by external pane snapshots. Commit the reconciled layout in one
-    // follow-up update after the alias bookkeeping, rather than cascading synchronously here.
-    queueMicrotask(() => {
-      setLayout(nextLayout);
-      persistSessionSplitBinding(nextLayout);
-      void syncVisiblePaths(nextLayout);
-    });
-  }, [layout, runtime, snapshot, syncVisiblePaths]);
+  }, [layout, runtime, syncVisibleSessionIds]);
 
   const focusPane = useCallback(
-    (paneId: string, sessionPath: string) => {
+    (paneId: string, sessionId: string) => {
       setFocusedPaneId(paneId);
 
-      if (snapshot?.activeSession?.filePath === sessionPath) {
+      if (snapshot?.activeSession?.sessionId === sessionId) {
         return;
       }
 
       const paneCount = layout ? countPanes(layout) : 0;
 
-      if (paneCount > 1 && layout && layoutIncludesSessionPath(layout, sessionPath)) {
-        void runtime.focusPaneSession(sessionPath);
+      if (paneCount > 1 && layout && layoutIncludesSessionId(layout, sessionId)) {
+        void runtime.focusPaneSession(sessionId);
 
         return;
       }
 
-      void runtime.openSession(sessionPath);
+      void runtime.openSession(sessionId);
     },
 
-    [layout, runtime, snapshot?.activeSession?.filePath],
+    [layout, runtime, snapshot?.activeSession?.sessionId],
   );
 
-  // Record the Side Chat pane the user most recently navigated to (including provisional side-chat paths restored from layout)
+  // Record the Side Chat pane the user most recently navigated to (including side chats restored from layout)
   useEffect(() => {
     if (!focusedPaneId || !layout) {
       return;
@@ -930,7 +748,7 @@ export function ConversationSplitProvider({
     }
     if (
       sideChatPaneIdsRef.current.has(focusedPaneId) ||
-      isSideChatPaneProvisionalSessionPath(leaf.sessionPath)
+      isSideChatSession(snapshotRef.current, leaf.sessionId)
     ) {
       sideChatPaneIdsRef.current.add(focusedPaneId);
       lastNavigatedSideChatPaneIdRef.current = focusedPaneId;
@@ -947,7 +765,7 @@ export function ConversationSplitProvider({
 
       const response = await runtime.beginSplitPaneSession(newPaneId, { deferSnapshot: true });
 
-      const newLeaf = createLeafNode(newPaneId, response.sessionPath);
+      const newLeaf = createLeafNode(newPaneId, response.sessionId);
 
       const nextLayout = splitPaneAt(layout, paneId, direction, newLeaf);
 
@@ -955,13 +773,13 @@ export function ConversationSplitProvider({
 
       setFocusedPaneId(newPaneId);
 
-      persistSessionSplitBinding(nextLayout);
+      persistBinding(nextLayout, snapshotRef);
 
-      const paths = collectPaneSessionPaths(nextLayout);
+      const sessionIds = collectPaneSessionIds(nextLayout);
 
-      visiblePathsSyncedRef.current = paths.join("\0");
+      visibleSessionIdsSyncedRef.current = sessionIds.join("\0");
 
-      await runtime.syncSplitPaneSessions(paths, response.sessionPath);
+      await runtime.syncSplitPaneSessions(sessionIds, response.sessionId);
     },
 
     [layout, runtime],
@@ -978,7 +796,7 @@ export function ConversationSplitProvider({
         return;
       }
 
-      const paneSnapshot = resolvePaneDesktopSnapshot(snapshot, sourceLeaf.sessionPath);
+      const paneSnapshot = resolvePaneDesktopSnapshot(snapshot, sourceLeaf.sessionId);
       const messages = paneSnapshot?.conversation.messages ?? [];
       const messageId = findLastForkableAssistantMessageId(messages);
       const conversationBusy = paneSnapshot?.conversation.isBusy === true;
@@ -1001,12 +819,12 @@ export function ConversationSplitProvider({
       const newPaneId = createPaneId();
       const response = await runtime.beginSideChatPaneSession(newPaneId);
       const forked = await runtime.forkSessionIntoSideChat({
-        sourceSessionPath: sourceLeaf.sessionPath,
+        sourceSessionId: sourceLeaf.sessionId,
         targetPaneId: newPaneId,
         messageId,
       });
       if (!forked) {
-        await runtime.deleteSession(response.sessionPath);
+        await runtime.deleteSession(response.sessionId);
         return;
       }
 
@@ -1016,14 +834,14 @@ export function ConversationSplitProvider({
 
       sideChatPaneIdsRef.current.add(newPaneId);
 
-      const newLeaf = createLeafNode(newPaneId, response.sessionPath);
+      const newLeaf = createLeafNode(newPaneId, response.sessionId);
       const nextLayout = splitPaneAt(layout, paneId, "horizontal", newLeaf);
-      const paths = collectPaneSessionPaths(nextLayout);
-      visiblePathsSyncedRef.current = paths.join("\0");
-      await runtime.syncSplitPaneSessions(paths, response.sessionPath);
+      const sessionIds = collectPaneSessionIds(nextLayout);
+      visibleSessionIdsSyncedRef.current = sessionIds.join("\0");
+      await runtime.syncSplitPaneSessions(sessionIds, response.sessionId);
       setLayout(nextLayout);
       setFocusedPaneId(newPaneId);
-      persistSessionSplitBinding(nextLayout);
+      persistBinding(nextLayout, snapshotRef);
     },
     [layout, runtime, snapshot],
   );
@@ -1038,7 +856,7 @@ export function ConversationSplitProvider({
         : undefined;
       if (candidateId && candidateId !== paneId && candidateLeaf && candidateHandlers) {
         candidateHandlers.handleMessageQuoteAddToThread(attachment);
-        focusPane(candidateId, candidateLeaf.sessionPath);
+        focusPane(candidateId, candidateLeaf.sessionId);
         return;
       }
       await beginSideChat(paneId, { messageQuote: attachment });
@@ -1086,12 +904,12 @@ export function ConversationSplitProvider({
   }, [splitPane]);
 
   const closePaneById = useCallback(
-    async (paneId: string, sessionPath: string) => {
+    async (paneId: string, sessionId: string) => {
       if (!layout) {
         return;
       }
 
-      const pathsBeforeClose = collectPaneSessionPaths(layout);
+      const sessionIdsBeforeClose = collectPaneSessionIds(layout);
 
       const nextLayout = closePane(layout, paneId);
 
@@ -1099,18 +917,18 @@ export function ConversationSplitProvider({
         return;
       }
 
-      clearSessionSplitBindings(pathsBeforeClose);
+      clearSessionSplitBindings(sessionIdsBeforeClose);
 
       setLayout(nextLayout);
 
       if (runtime.apiReady) {
-        await runtime.closeSplitPaneSession(sessionPath);
+        await runtime.closeSplitPaneSession(sessionId);
       }
 
-      await syncVisiblePaths(nextLayout);
+      await syncVisibleSessionIds(nextLayout);
 
       if (countPanes(nextLayout) > 1) {
-        persistSessionSplitBinding(nextLayout);
+        persistBinding(nextLayout, snapshotRef);
       }
 
       if (focusedPaneId === paneId) {
@@ -1119,12 +937,12 @@ export function ConversationSplitProvider({
         const anchorLeaf = findLeafByPaneId(nextLayout, anchorPaneId);
 
         if (anchorLeaf) {
-          focusPane(anchorLeaf.paneId, anchorLeaf.sessionPath);
+          focusPane(anchorLeaf.paneId, anchorLeaf.sessionId);
         }
       }
     },
 
-    [focusPane, focusedPaneId, layout, runtime, syncVisiblePaths],
+    [focusPane, focusedPaneId, layout, runtime, syncVisibleSessionIds],
   );
 
   const collapsePaneLayoutById = useCallback(
@@ -1137,7 +955,7 @@ export function ConversationSplitProvider({
         return;
       }
 
-      const pathsBeforeClose = collectPaneSessionPaths(layout);
+      const sessionIdsBeforeClose = collectPaneSessionIds(layout);
 
       const nextLayout = closePane(layout, paneId);
 
@@ -1145,14 +963,14 @@ export function ConversationSplitProvider({
         return;
       }
 
-      clearSessionSplitBindings(pathsBeforeClose);
+      clearSessionSplitBindings(sessionIdsBeforeClose);
 
       setLayout(nextLayout);
 
-      await syncVisiblePaths(nextLayout);
+      await syncVisibleSessionIds(nextLayout);
 
       if (countPanes(nextLayout) > 1) {
-        persistSessionSplitBinding(nextLayout);
+        persistBinding(nextLayout, snapshotRef);
       }
 
       if (focusedPaneId === paneId) {
@@ -1161,12 +979,12 @@ export function ConversationSplitProvider({
         const anchorLeaf = findLeafByPaneId(nextLayout, anchorPaneId);
 
         if (anchorLeaf) {
-          focusPane(anchorLeaf.paneId, anchorLeaf.sessionPath);
+          focusPane(anchorLeaf.paneId, anchorLeaf.sessionId);
         }
       }
     },
 
-    [focusPane, focusedPaneId, layout, syncVisiblePaths],
+    [focusPane, focusedPaneId, layout, syncVisibleSessionIds],
   );
 
   const endSplitLayoutResize = useCallback(() => {
@@ -1181,7 +999,7 @@ export function ConversationSplitProvider({
     const current = layoutRef.current;
 
     if (current && countPanes(current) > 1) {
-      persistSessionSplitBinding(current);
+      persistBinding(current, snapshotRef);
     }
   }, []);
 
@@ -1197,7 +1015,7 @@ export function ConversationSplitProvider({
         const next = updateSplitRatio(current, splitId, ratio);
 
         if (shouldPersist && countPanes(next) > 1) {
-          persistSessionSplitBinding(next);
+          persistBinding(next, snapshotRef);
         }
 
         return next;
@@ -1222,7 +1040,7 @@ export function ConversationSplitProvider({
         const next = updateSplitRatios(current, updates);
 
         if (shouldPersist && countPanes(next) > 1) {
-          persistSessionSplitBinding(next);
+          persistBinding(next, snapshotRef);
         }
 
         return next;
@@ -1255,7 +1073,7 @@ export function ConversationSplitProvider({
         const next = repositionPane(current, sourcePaneId, targetPaneId, zone) ?? current;
 
         if (countPanes(next) > 1) {
-          persistSessionSplitBinding(next);
+          persistBinding(next, snapshotRef);
         }
 
         return next;
@@ -1314,7 +1132,7 @@ export function ConversationSplitProvider({
           const next = swapAdjacentPanes(current, sourcePaneId, targetPaneId);
 
           if (countPanes(next) > 1) {
-            persistSessionSplitBinding(next);
+            persistBinding(next, snapshotRef);
           }
 
           return next;
@@ -1338,12 +1156,12 @@ export function ConversationSplitProvider({
     setPaneDropTarget(null);
   }, [setPaneDropTarget]);
 
-  const flushPendingQuoteScroll = useCallback((paneId: string, sessionPath: string) => {
+  const flushPendingQuoteScroll = useCallback((paneId: string, sessionId: string) => {
     const pending = pendingQuoteScrollRef.current;
     if (!pending) {
       return;
     }
-    if (normalizeSessionPathKey(pending.sessionPath) !== normalizeSessionPathKey(sessionPath)) {
+    if (pending.sessionId !== sessionId) {
       return;
     }
     const registered = quoteScrollHandlersRef.current.get(paneId);
@@ -1359,29 +1177,29 @@ export function ConversationSplitProvider({
   }, []);
 
   const registerQuoteScrollHandler = useCallback(
-    (paneId: string, sessionPath: string, handler: ConversationQuoteScrollHandler | null) => {
+    (paneId: string, sessionId: string, handler: ConversationQuoteScrollHandler | null) => {
       if (!handler) {
         quoteScrollHandlersRef.current.delete(paneId);
         return;
       }
-      quoteScrollHandlersRef.current.set(paneId, { sessionPath, handler });
-      flushPendingQuoteScroll(paneId, sessionPath);
+      quoteScrollHandlersRef.current.set(paneId, { sessionId, handler });
+      flushPendingQuoteScroll(paneId, sessionId);
     },
     [flushPendingQuoteScroll],
   );
 
   const requestQuoteScroll = useCallback(
-    (input: { sessionPath: string; messageId: number; behavior: ScrollBehavior }) => {
+    (input: { sessionId: string; messageId: number; behavior: ScrollBehavior }) => {
       const nonce = quoteScrollNonceRef.current + 1;
       quoteScrollNonceRef.current = nonce;
       pendingQuoteScrollRef.current = { ...input, nonce };
       const leaf = layoutRef.current
-        ? findLeafBySessionPath(layoutRef.current, input.sessionPath)
+        ? findLeafBySessionId(layoutRef.current, input.sessionId)
         : undefined;
       if (!leaf) {
         return;
       }
-      flushPendingQuoteScroll(leaf.paneId, leaf.sessionPath);
+      flushPendingQuoteScroll(leaf.paneId, leaf.sessionId);
     },
     [flushPendingQuoteScroll],
   );
@@ -1389,7 +1207,7 @@ export function ConversationSplitProvider({
   const openStoredSessionInSplitPane = useCallback(
     async (
       anchorPaneId: string,
-      sessionPath: string,
+      sessionId: string,
       placement: SplitDirection | PaneRepositionZone = "horizontal",
       options?: { asSideChat?: boolean },
     ): Promise<string | null> => {
@@ -1401,9 +1219,9 @@ export function ConversationSplitProvider({
         return null;
       }
 
-      const existingLeaf = findLeafBySessionPath(layoutBefore, sessionPath);
+      const existingLeaf = findLeafBySessionId(layoutBefore, sessionId);
       if (existingLeaf) {
-        focusPane(existingLeaf.paneId, existingLeaf.sessionPath);
+        focusPane(existingLeaf.paneId, existingLeaf.sessionId);
         return existingLeaf.paneId;
       }
 
@@ -1416,20 +1234,20 @@ export function ConversationSplitProvider({
         if (!layoutForSplit || !findLeafByPaneId(layoutForSplit, anchorPaneId)) {
           return null;
         }
-        const newLeaf = createLeafNode(newPaneId, sessionPath);
+        const newLeaf = createLeafNode(newPaneId, sessionId);
         const nextLayout =
           placement === "horizontal" || placement === "vertical"
             ? splitPaneAt(layoutForSplit, anchorPaneId, placement, newLeaf)
             : splitPaneAtZone(layoutForSplit, anchorPaneId, placement, newLeaf);
-        const paths = collectPaneSessionPaths(nextLayout);
-        visiblePathsSyncedRef.current = paths.join("\0");
-        await runtime.syncSplitPaneSessions(paths, sessionPath);
+        const sessionIds = collectPaneSessionIds(nextLayout);
+        visibleSessionIdsSyncedRef.current = sessionIds.join("\0");
+        await runtime.syncSplitPaneSessions(sessionIds, sessionId);
         if (options?.asSideChat) {
           sideChatPaneIdsRef.current.add(newPaneId);
         }
         setLayout(nextLayout);
         setFocusedPaneId(newPaneId);
-        persistSessionSplitBinding(nextLayout);
+        persistBinding(nextLayout, snapshotRef);
         return newPaneId;
       } finally {
         layoutNavigationLockRef.current = false;
@@ -1455,7 +1273,7 @@ export function ConversationSplitProvider({
       onEnsureConversationSurface?.();
 
       if (payload.kind === "stored") {
-        await openStoredSessionInSplitPane(targetPaneId, payload.sessionPath, zone);
+        await openStoredSessionInSplitPane(targetPaneId, payload.sessionId, zone);
         return;
       }
 
@@ -1481,22 +1299,22 @@ export function ConversationSplitProvider({
           }
         }
         const response = await runtime.beginSplitPaneSession(newPaneId, { deferSnapshot: true });
-        const newSessionPath = response.sessionPath;
+        const newSessionId = response.sessionId;
 
         const layoutForSplit = layoutRef.current;
         if (!layoutForSplit || !findLeafByPaneId(layoutForSplit, targetPaneId)) {
           return;
         }
 
-        const newLeaf = createLeafNode(newPaneId, newSessionPath);
+        const newLeaf = createLeafNode(newPaneId, newSessionId);
         const nextLayout = splitPaneAtZone(layoutForSplit, targetPaneId, zone, newLeaf);
-        const paths = collectPaneSessionPaths(nextLayout);
-        visiblePathsSyncedRef.current = paths.join("\0");
+        const sessionIds = collectPaneSessionIds(nextLayout);
+        visibleSessionIdsSyncedRef.current = sessionIds.join("\0");
 
-        await runtime.syncSplitPaneSessions(paths, newSessionPath);
+        await runtime.syncSplitPaneSessions(sessionIds, newSessionId);
         setLayout(nextLayout);
         setFocusedPaneId(newPaneId);
-        persistSessionSplitBinding(nextLayout);
+        persistBinding(nextLayout, snapshotRef);
       } finally {
         layoutNavigationLockRef.current = false;
         setLayoutNavigationPending(false);

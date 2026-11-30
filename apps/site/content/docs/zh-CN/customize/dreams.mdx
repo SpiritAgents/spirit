@@ -16,7 +16,7 @@ description: 按工作区和 Git 分支保存的短记忆。Agent 用 dream_list
 
 ## 记录生命周期与过期
 
-每条梦境记录包含 `id`、`scope`（`workspaceRoot` 与 `gitBranch`）、`title`、`summary`、可选的 `details` 与 `tags`（最多 6 个去重标签）、`status`、时间戳（`createdAtUnixMs`、`updatedAtUnixMs`、`expiresAtUnixMs`）以及 `sourceSessions`（贡献该记录的会话）。
+每条梦境记录包含 `id`、`scope`（`workspaceRoot` 与 `gitBranch`）、`title`、`summary`、可选的 `details` 与 `tags`（最多 6 个去重标签）、`status`、时间戳（`createdAtUnixMs`、`updatedAtUnixMs`、`expiresAtUnixMs`）以及 `sourceSessions`（贡献该记录的会话，各以 `sessionId` 引用）。
 
 记录在三种状态之间流转：
 
@@ -28,7 +28,7 @@ description: 按工作区和 Git 分支保存的短记忆。Agent 用 dream_list
 
 ## 会话进度与冷却
 
-每个作用域文件还会保存 `sessionProgress` 列表，记录每个已处理会话的 `path`、`lastProcessedSavedAtUnixMs`、`lastProcessedMessageCount`、`lastProcessedPrefixHash`、`lastRunAtUnixMs` 和 `cooldownUntilUnixMs`。
+每个作用域文件还会保存 `sessionProgress` 列表，记录每个已处理会话的 `sessionId`、`lastProcessedSavedAtUnixMs`、`lastProcessedMessageCount`、`lastProcessedPrefixHash`、`lastRunAtUnixMs` 和 `cooldownUntilUnixMs`。
 
 后台收集会跳过自 `lastProcessedSavedAtUnixMs` 以来没有变化，或仍处于单会话冷却窗口内（每次收集运行后 2 分钟）的会话。当会话继续增长且此前的前缀哈希未变时，收集器以**增量**模式运行（发送一段较短的近期锚点加上新增消息）；如果历史曾被回溯或修改，则回退为完整上下文重建。
 

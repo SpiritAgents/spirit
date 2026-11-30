@@ -3,7 +3,7 @@ import type { MutableRefObject } from "react";
 
 export type MoveBackgroundShortcutTarget = {
   eligible: boolean;
-  sessionPath?: string;
+  sessionId?: string;
   toolCallId?: string;
 };
 
@@ -27,12 +27,12 @@ export function firstMoveableBackgroundToolCallId(
 
 export function moveBackgroundShortcutTargetForMessages(
   messages: readonly ConversationMessageSnapshot[],
-  sessionPath?: string,
+  sessionId?: string,
 ): MoveBackgroundShortcutTarget {
   const toolCallId = firstMoveableBackgroundToolCallId(messages);
   return {
     eligible: toolCallId !== undefined,
-    ...(sessionPath?.trim() ? { sessionPath: sessionPath.trim() } : {}),
+    ...(sessionId?.trim() ? { sessionId: sessionId.trim() } : {}),
     ...(toolCallId ? { toolCallId } : {}),
   };
 }

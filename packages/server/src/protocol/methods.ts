@@ -5,6 +5,12 @@
  * arrives as notifications, never as RPC responses.
  */
 
+import type {
+  DesktopTimelinePush,
+  StoredSessionKind,
+  StoredSessionOrigin,
+} from "@spiritagent/api/stored-sessions";
+
 export const PROTOCOL_VERSION = 1;
 
 /** RPC: client handshake after WS connect. */
@@ -14,14 +20,12 @@ export const SERVER_HEALTH = "server.health";
 /** Notification: first frame the server sends after a successful upgrade. */
 export const SERVER_CONNECTED = "server.connected";
 
-/** RPC: create a session (owns an AgentRuntime in the daemon). */
+/** RPC: open a session: returns the live one, restores a stored one, or creates it. */
 export const SESSION_CREATE = "session.create";
-/** RPC: join an existing live session (refcount + snapshot). */
+/** RPC: join a live session by ID (refcount + snapshot). */
 export const SESSION_ATTACH = "session.attach";
 /** RPC: release a session attachment; destroys when refcount hits zero. */
 export const SESSION_DETACH = "session.detach";
-/** RPC: move a live session to a new conversation key (provisional → stable path). */
-export const SESSION_MIGRATE_CONVERSATION_KEY = "session.migrateConversationKey";
 /** RPC: list live sessions. */
 export const SESSION_LIST = "session.list";
 /** RPC: release this client's attachment (alias of detach); destroys at refcount zero. */
@@ -106,8 +110,6 @@ export const SESSION_RUN_SESSION_END = "session.runSessionEnd";
 export const SESSION_SET_ATTRIBUTION = "session.setAttribution";
 /** RPC: web tool exposure toggles applied live to future turns. */
 export const SESSION_SET_WEB_TOOL_EXPOSURE = "session.setWebToolExposure";
-/** RPC: re-scope the todo store (CLI keys todos by its chat session id). */
-export const SESSION_SET_TODO_SESSION_KEY = "session.setTodoSessionKey";
 
 /** RPC: offline permission rule check for a shell command or read_file path. */
 export const HOST_CHECK_PERMISSION = "host.checkPermission";
@@ -186,19 +188,21 @@ export interface SessionCreateParams {
   workspaceRoot: string;
   sessionId?: string;
   title?: string;
-  /** Stable chat file path; re-create returns the existing live session. */
-  conversationKey?: string;
   approvalLevel?: SessionApprovalLevel;
   modelRef?: { groupId: string; name: string };
   agentMode?: "agent" | "plan" | "ask" | "debug";
-  todoSessionKey?: string;
-  sessionKind?: "default" | "dream-collector" | "subagent";
+  /** Stored on the session when it is created; an existing session keeps its kind. */
+  kind?: StoredSessionKind;
+  /** Same as `kind`. */
+  sessionKind?: StoredSessionKind;
+  /** Where the session came from; stored when the session is created. */
+  origin?: Pick<StoredSessionOrigin, "automationId" | "automationRunId" | "sourceSessionId">;
   subagentOrigin?: import("@spiritagent/agent-core").SubagentSessionOrigin;
   workLocation?: import("@spiritagent/api/work-location").WorkLocationKind;
   worktreePath?: string;
   worktreeBranch?: string;
   dreamScope?: { workspaceRoot: string; gitBranch: string };
-  dreamSourceSession?: { path: string; displayName?: string; savedAtUnixMs?: number };
+  dreamSourceSession?: { sessionId: string; displayName?: string; savedAtUnixMs?: number };
   /**
    * Optional host UI Markdown / rendering hints (e.g. Desktop Mermaid).
    * Plain English; appended to the tool-agent system message. CLI / ACP omit this.
@@ -215,10 +219,7 @@ export interface SessionCreateParams {
 }
 
 export interface SessionAttachParams {
-  /** Join by live session id (mutually exclusive with conversationKey). */
-  sessionId?: string;
-  /** Join by registered chat path (mutually exclusive with sessionId). */
-  conversationKey?: string;
+  sessionId: string;
 }
 
 export interface SessionAttachResult {
@@ -231,11 +232,6 @@ export interface SessionDetachResult {
   closed: boolean;
 }
 
-export interface SessionMigrateConversationKeyParams {
-  sessionId: string;
-  conversationKey: string;
-}
-
 export interface SessionInfo {
   sessionId: string;
   workspaceRoot: string;
@@ -244,8 +240,7 @@ export interface SessionInfo {
   isBusy: boolean;
   approvalLevel: SessionApprovalLevel;
   model: string;
-  conversationKey?: string;
-  sessionKind?: "default" | "dream-collector" | "subagent";
+  sessionKind: StoredSessionKind;
   subagentOrigin?: import("@spiritagent/agent-core").SubagentSessionOrigin;
   workLocation?: import("@spiritagent/api/work-location").WorkLocationKind;
   worktreePath?: string;
@@ -258,9 +253,21 @@ export interface SessionSubmitUserTurnParams {
   sessionId: string;
   text: string;
   clientTurnId?: string;
+  /**
+   * The user message this turn belongs to. When present, the daemon records a rewind
+   * checkpoint of the session as it is right before the turn starts.
+   */
+  rewind?: { messageId: number; messageIndex: number; timelineTurns: number };
   explicitImages?: string[];
   explicitWorkspaceFiles?: unknown[];
   activeSkills?: unknown[];
+}
+
+export interface SessionStartImplementingParams {
+  sessionId: string;
+  clientTurnId?: string;
+  /** The user message of the implementation turn; see `SessionSubmitUserTurnParams.rewind`. */
+  rewind?: { messageId: number; messageIndex: number; timelineTurns: number };
 }
 
 export interface RuntimeEventNotificationParams {
@@ -290,11 +297,7 @@ export interface SessionUserTurnSubmittedParams {
   explicitWorkspaceFiles?: unknown[];
 }
 
-export interface SessionPushDesktopTimelineParams {
-  sessionId: string;
-  /** Persisted desktop timeline turns (opaque to the daemon). */
-  timeline: unknown[];
-}
+export type SessionPushDesktopTimelineParams = DesktopTimelinePush;
 
 export interface SessionPushDesktopTimelineResult {
   ok: true;

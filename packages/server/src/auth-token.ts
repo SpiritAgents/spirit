@@ -1,6 +1,8 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+
+import { writeFileAtomic } from "@spiritagent/config/atomic-file";
 
 const TOKEN_FILE_NAME = "server.token";
 const TOKEN_BYTES = 32;
@@ -30,11 +32,7 @@ export async function loadOrCreateToken(dataDir: string): Promise<string> {
 export async function rotateToken(dataDir: string): Promise<string> {
   const path = tokenFilePath(dataDir);
   const token = randomBytes(TOKEN_BYTES).toString("base64url");
-  await mkdir(dataDir, { recursive: true });
-  await writeFile(path, `${token}\n`, { encoding: "utf8", mode: 0o600 });
-  if (process.platform !== "win32") {
-    await chmod(path, 0o600);
-  }
+  await writeFileAtomic(path, `${token}\n`, { mode: 0o600 });
   return token;
 }
 

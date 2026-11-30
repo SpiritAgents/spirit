@@ -16,6 +16,8 @@ La disposition est `inline` ou `fullscreen` (`-t` / `--tui`, ou `/tui`). Les mod
 
 Commandes slash intégrées : `/help`, `/clear`, `/new`, `/quit`, `/exit`, `/continue`, `/loop`, `/model`, `/compact`, `/session`, `/rewind`, `/fork`, `/subagent`, `/image`, `/mcp`, `/hook`, `/rule`, `/skill`, `/extension`, `/log`, `/language`, `/approval`, `/remote`, `/tui` (ainsi que `/start-implementing` lorsqu'un plan est actif, et les alias de Skill / prompts MCP).
 
+Les sessions sont enregistrées automatiquement au fil de la conversation ; il n'y a donc pas de commande d'enregistrement. `/session load` ouvre le sélecteur de sessions, ou charge directement une session lorsqu'un ID de session ou un titre est fourni.
+
 ## Non-interactif
 
 ```bash
@@ -46,6 +48,8 @@ spirit [-v] [-m model] [-a approval] [-l language] [-t inline|fullscreen] [-p pr
 spirit interactive
 spirit serve
 spirit skill
+spirit session list [--json]
+spirit session export <id> --json
 spirit model list|add|remove|use|current
 spirit config show|set-base|set-image-model|clear-image-model|set-video-model|clear-video-model
 spirit mcp list|show|init|enable|disable|inspect|tools|call-tool|resources|prompts|read-resource|get-prompt
@@ -54,5 +58,7 @@ spirit permission check --shell <command>|--read-file <path>
 spirit extension list|import|remove|install|update|marketplace add|list|remove
 spirit remote enable|disable|status|config|pair|list|rename|revoke
 ```
+
+`spirit session list` liste les sessions stockées (ID, dernière activité, titre, espace de travail) ; ajoutez `--json` pour une sortie JSON. `spirit session export <id> --json` affiche la session stockée complète au format JSON ; un préfixe d'ID est accepté lorsqu'il n'est pas ambigu. Voir [Sessions](./agent/sessions.mdx) pour le stockage des sessions.
 
 Voir [Contrôle à distance](./customize/remote-control.mdx) pour appairer et gérer des appareils navigateur distants avec `spirit remote`.

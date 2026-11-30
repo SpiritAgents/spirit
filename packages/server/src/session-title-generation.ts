@@ -21,18 +21,3 @@ export function mediaPathsFromLatestUserMessage(history: readonly LlmMessage[]):
     videoPaths: llmMessageVideoPaths(latestUser.content),
   };
 }
-
-export function shouldScheduleSessionTitleGeneration(input: {
-  sessionKind?: string | undefined;
-  conversationKey?: string | undefined;
-  history: readonly LlmMessage[];
-}): boolean {
-  if (input.sessionKind === "dream-collector" || input.sessionKind === "subagent") {
-    return false;
-  }
-  const conversationKey = input.conversationKey?.trim() ?? "";
-  if (conversationKey.startsWith("ephemeral://")) {
-    return false;
-  }
-  return isFirstUserTurnInHistory(input.history);
-}

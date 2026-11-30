@@ -64,7 +64,7 @@ Each Hook runs with its working directory set to its config directory and receiv
 
 ### Input JSON
 
-Every event includes these common fields: `hookEventName`, `sessionId`, `conversationPath`, `workspaceRoot`, `model`, and `timestamp` (ISO 8601).
+Every event includes these common fields: `hookEventName`, `sessionId`, `conversationPath`, `workspaceRoot`, `model`, and `timestamp` (ISO 8601). `conversationPath` is always `null`; use `sessionId` to identify the session.
 
 Event-specific fields:
 

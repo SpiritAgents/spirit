@@ -1,5 +1,3 @@
-import path from "node:path";
-
 import type { DesktopSnapshot, SwitchPaneModelRequest } from "../types.js";
 import type { SessionBundle } from "./session-bundle.js";
 import type { SessionSplitHostContext } from "./session-split.js";
@@ -9,7 +7,7 @@ import { modelExistsInProvider } from "@spiritagent/config";
 export interface PaneModelHostContext extends SessionSplitHostContext {
   adoptActiveModelForForeground(modelRef: import("../types.js").ModelRef): Promise<void>;
   refreshRuntimeForBundle(bundle: SessionBundle): Promise<void>;
-  invalidatePaneSessionSliceCache(sessionPath: string): void;
+  invalidatePaneSessionSliceCache(sessionId: string): void;
   invalidateAllPaneSessionSliceCache(): void;
   persistCurrentSessionIfNeeded(): Promise<void>;
 }
@@ -21,9 +19,9 @@ export async function switchPaneModelCommand(
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
 
-    const sessionPath = path.resolve(request.sessionPath.trim());
-    if (!sessionPath) {
-      throw new Error("Split pane session path is required.");
+    const sessionId = request.sessionId.trim();
+    if (!sessionId) {
+      throw new Error("Split pane session ID is required.");
     }
 
     const modelRef = request.modelRef;
@@ -32,7 +30,7 @@ export async function switchPaneModelCommand(
     }
 
     const registry = ctx.sessionRegistry();
-    const bundle = registry.findBySessionPath(sessionPath);
+    const bundle = registry.get(sessionId);
     if (!bundle) {
       throw new Error("Session not found.");
     }
@@ -43,7 +41,7 @@ export async function switchPaneModelCommand(
     }
 
     const isForeground = registry.getActive() === bundle;
-    if (ctx.visiblePaneSessionPaths().length > 1) {
+    if (ctx.visiblePaneSessionIds().length > 1) {
       const previous = registry.getActive();
       if (previous && previous !== bundle) {
         freezePaneActiveModelIfNeeded(previous, state);
@@ -59,7 +57,7 @@ export async function switchPaneModelCommand(
       await ctx.persistCurrentSessionIfNeeded();
     }
 
-    ctx.invalidatePaneSessionSliceCache(sessionPath);
+    ctx.invalidatePaneSessionSliceCache(sessionId);
     if (!isForeground) {
       ctx.invalidateAllPaneSessionSliceCache();
     }

@@ -3,7 +3,7 @@ export type SplitDirection = "horizontal" | "vertical";
 export type SplitLayoutLeafNode = {
   kind: "leaf";
   paneId: string;
-  sessionPath: string;
+  sessionId: string;
 };
 
 export type SplitLayoutSplitNode = {
@@ -28,16 +28,16 @@ export function clampSplitRatio(ratio: number): number {
   return Math.min(MAX_SPLIT_RATIO, Math.max(MIN_SPLIT_RATIO, ratio));
 }
 
-export function createLeafNode(paneId: string, sessionPath: string): SplitLayoutLeafNode {
+export function createLeafNode(paneId: string, sessionId: string): SplitLayoutLeafNode {
   return {
     kind: "leaf",
     paneId,
-    sessionPath,
+    sessionId,
   };
 }
 
-export function createSinglePaneLayout(paneId: string, sessionPath: string): SplitLayoutLeafNode {
-  return createLeafNode(paneId, sessionPath);
+export function createSinglePaneLayout(paneId: string, sessionId: string): SplitLayoutLeafNode {
+  return createLeafNode(paneId, sessionId);
 }
 
 export function countPanes(node: SplitLayoutNode): number {
@@ -47,11 +47,11 @@ export function countPanes(node: SplitLayoutNode): number {
   return countPanes(node.first) + countPanes(node.second);
 }
 
-export function collectPaneSessionPaths(node: SplitLayoutNode): string[] {
+export function collectPaneSessionIds(node: SplitLayoutNode): string[] {
   if (node.kind === "leaf") {
-    return [node.sessionPath];
+    return [node.sessionId];
   }
-  return [...collectPaneSessionPaths(node.first), ...collectPaneSessionPaths(node.second)];
+  return [...collectPaneSessionIds(node.first), ...collectPaneSessionIds(node.second)];
 }
 
 export function collectSplitLayoutLeaves(node: SplitLayoutNode): SplitLayoutLeafNode[] {
@@ -61,16 +61,12 @@ export function collectSplitLayoutLeaves(node: SplitLayoutNode): SplitLayoutLeaf
   return [...collectSplitLayoutLeaves(node.first), ...collectSplitLayoutLeaves(node.second)];
 }
 
-function normalizeSessionPathKey(sessionPath: string): string {
-  return sessionPath.replace(/\\/g, "/").toLowerCase();
-}
-
-/** Leaves whose sessionPath duplicates an earlier leaf in the same layout tree. */
-export function findDuplicateSessionPathLeaves(node: SplitLayoutNode): SplitLayoutLeafNode[] {
+/** Leaves whose sessionId duplicates an earlier leaf in the same layout tree. */
+export function findDuplicateSessionIdLeaves(node: SplitLayoutNode): SplitLayoutLeafNode[] {
   const seen = new Set<string>();
   const duplicates: SplitLayoutLeafNode[] = [];
   for (const leaf of collectSplitLayoutLeaves(node)) {
-    const key = normalizeSessionPathKey(leaf.sessionPath);
+    const key = leaf.sessionId;
     if (seen.has(key)) {
       duplicates.push(leaf);
       continue;
@@ -90,13 +86,13 @@ export function findLeafByPaneId(
   return findLeafByPaneId(node.first, paneId) ?? findLeafByPaneId(node.second, paneId);
 }
 
-export function findLeafBySessionPath(
+export function findLeafBySessionId(
   node: SplitLayoutNode,
-  sessionPath: string,
+  sessionId: string,
 ): SplitLayoutLeafNode | undefined {
-  const target = normalizeSessionPathKey(sessionPath);
+  const target = sessionId;
   for (const leaf of collectSplitLayoutLeaves(node)) {
-    if (normalizeSessionPathKey(leaf.sessionPath) === target) {
+    if (leaf.sessionId === target) {
       return leaf;
     }
   }
@@ -119,36 +115,18 @@ export function findThreadSidebarAnchorPaneId(node: SplitLayoutNode): string {
   return findThreadSidebarAnchorPaneId(node.first);
 }
 
-export function updateLeafSessionPath(
+export function updateLeafSessionId(
   node: SplitLayoutNode,
   paneId: string,
-  sessionPath: string,
+  sessionId: string,
 ): SplitLayoutNode {
   if (node.kind === "leaf") {
-    return node.paneId === paneId ? { ...node, sessionPath } : node;
+    return node.paneId === paneId ? { ...node, sessionId } : node;
   }
   return {
     ...node,
-    first: updateLeafSessionPath(node.first, paneId, sessionPath),
-    second: updateLeafSessionPath(node.second, paneId, sessionPath),
-  };
-}
-
-export function replaceSessionPathInLayout(
-  node: SplitLayoutNode,
-  fromPath: string,
-  toPath: string,
-): SplitLayoutNode {
-  const fromKey = normalizeSessionPathKey(fromPath);
-  if (node.kind === "leaf") {
-    return normalizeSessionPathKey(node.sessionPath) === fromKey
-      ? { ...node, sessionPath: toPath }
-      : node;
-  }
-  return {
-    ...node,
-    first: replaceSessionPathInLayout(node.first, fromPath, toPath),
-    second: replaceSessionPathInLayout(node.second, fromPath, toPath),
+    first: updateLeafSessionId(node.first, paneId, sessionId),
+    second: updateLeafSessionId(node.second, paneId, sessionId),
   };
 }
 

@@ -8,13 +8,16 @@ import type { DesktopToolRequest } from "@spiritagent/sessions/host/contracts";
 import type { DesktopHostRuntime } from "@spiritagent/sessions/host/runtime";
 import {
   closeRemoteDesktopRuntime,
-  createRemoteDesktopRuntime,
+  openRemoteDesktopRuntime,
   replyRemoteWorkspaceCapabilityTrust,
 } from "@spiritagent/sessions/host/remote-runtime";
 import { buildEmptyAutomationArchive } from "./automation-runtime.js";
 import { spiritDataDir } from "@spiritagent/sessions/host/storage";
 
 export interface CreateDreamCollectorRuntimeInput {
+  /** ID of the collector's own session. */
+  sessionId: string;
+  title?: string;
   workspaceRoot: string;
   gitBranch: string;
   modelRef: ModelRef;
@@ -27,25 +30,17 @@ export interface DreamCollectorRuntimeHandle {
   dispose: () => Promise<void>;
 }
 
-export function buildDreamCollectorRemoteCreateInput(input: CreateDreamCollectorRuntimeInput): {
-  dataDir: string;
-  workspaceRoot: string;
-  modelRef: ModelRef;
-  agentMode: "agent";
-  archive: ReturnType<typeof buildEmptyAutomationArchive>;
-  approvalLevel: "default" | "auto-approval" | "bypass-approval";
-  sessionKind: "dream-collector";
-  dreamScope: { workspaceRoot: string; gitBranch: string };
-  dreamSourceSession: HostDreamSourceSessionRef;
-} {
+export function buildDreamCollectorRemoteCreateInput(input: CreateDreamCollectorRuntimeInput) {
   return {
     dataDir: spiritDataDir(),
+    sessionId: input.sessionId,
+    ...(input.title ? { title: input.title } : {}),
     workspaceRoot: input.workspaceRoot,
     modelRef: input.modelRef,
-    agentMode: "agent",
+    agentMode: "agent" as const,
     archive: buildEmptyAutomationArchive(input.approvalLevel ?? "auto-approval"),
-    approvalLevel: input.approvalLevel ?? "auto-approval",
-    sessionKind: "dream-collector",
+    approvalLevel: input.approvalLevel ?? ("auto-approval" as const),
+    sessionKind: "dream-collector" as const,
     dreamScope: {
       workspaceRoot: input.workspaceRoot,
       gitBranch: input.gitBranch,
@@ -58,7 +53,7 @@ export async function createDreamCollectorRuntime(
   input: CreateDreamCollectorRuntimeInput,
 ): Promise<DreamCollectorRuntimeHandle> {
   let runtime: DesktopHostRuntime | undefined;
-  runtime = await createRemoteDesktopRuntime({
+  runtime = await openRemoteDesktopRuntime({
     ...buildDreamCollectorRemoteCreateInput(input),
     onWorkspaceCapabilityTrustRequested: (requestId) => {
       void replyRemoteWorkspaceCapabilityTrust(runtime!, requestId, "allowOnce").catch((error) => {
@@ -69,8 +64,9 @@ export async function createDreamCollectorRuntime(
 
   return {
     runtime,
+    // Nothing else attaches to a collector session, so it is closed rather than left running.
     dispose: async () => {
-      await closeRemoteDesktopRuntime(runtime);
+      await closeRemoteDesktopRuntime(runtime, { closeSession: true });
     },
   };
 }

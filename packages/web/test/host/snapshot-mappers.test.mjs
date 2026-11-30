@@ -190,7 +190,6 @@ test("buildPaneSessionSlice exposes lastInputTokens without contextUsage", () =>
 
   const slice = buildPaneSessionSlice({
     bundle,
-    composerSessionKey: "session-tier-limit",
     isForegroundActive: true,
   });
 

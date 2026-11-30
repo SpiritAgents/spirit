@@ -17,7 +17,7 @@ Dreams son memorias de corta duración limitadas al **espacio de trabajo actual 
 
 ## Ciclo de vida y caducidad de los registros
 
-Cada registro de dream almacena `id`, `scope` (`workspaceRoot` y `gitBranch`), `title`, `summary`, opcionalmente `details` y `tags` (hasta 6 etiquetas sin duplicados), `status`, marcas de tiempo (`createdAtUnixMs`, `updatedAtUnixMs`, `expiresAtUnixMs`) y `sourceSessions` (las sesiones que contribuyeron a él).
+Cada registro de dream almacena `id`, `scope` (`workspaceRoot` y `gitBranch`), `title`, `summary`, opcionalmente `details` y `tags` (hasta 6 etiquetas sin duplicados), `status`, marcas de tiempo (`createdAtUnixMs`, `updatedAtUnixMs`, `expiresAtUnixMs`) y `sourceSessions` (las sesiones que contribuyeron a él, cada una referenciada por `sessionId`).
 
 Los registros pasan por tres estados:
 
@@ -29,7 +29,7 @@ Los registros expiran después de **5 días**. Actualizar (o marcar como elimina
 
 ## Progreso de sesión y tiempo de espera
 
-Cada archivo de ámbito también almacena una lista `sessionProgress` que registra para cada sesión procesada su `path`, `lastProcessedSavedAtUnixMs`, `lastProcessedMessageCount`, `lastProcessedPrefixHash`, `lastRunAtUnixMs` y `cooldownUntilUnixMs`.
+Cada archivo de ámbito también almacena una lista `sessionProgress` que registra para cada sesión procesada su `sessionId`, `lastProcessedSavedAtUnixMs`, `lastProcessedMessageCount`, `lastProcessedPrefixHash`, `lastRunAtUnixMs` y `cooldownUntilUnixMs`.
 
 La recopilación en segundo plano omite las sesiones que no han cambiado desde `lastProcessedSavedAtUnixMs` o que aún están dentro de su ventana de espera por sesión (2 minutos después de una ejecución de recopilación). Cuando una sesión crece sin cambiar su hash de prefijo anterior, el recolector se ejecuta en modo **incremental** (enviando un breve ancla reciente más solo los mensajes nuevos); si el historial fue rebobinado o alterado, recurre a una reconstrucción completa del contexto.
 

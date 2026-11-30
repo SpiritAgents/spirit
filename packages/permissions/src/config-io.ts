@@ -7,11 +7,10 @@
  * `normalizeReadFilePattern`) so evaluation works on canonical forms.
  */
 import { statSync } from "node:fs";
-import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname } from "node:path";
 
 import { emptyModelRef, SPIRIT_CONFIG_SCHEMA_VERSION } from "@spiritagent/config";
+import { writeJsonAtomic } from "@spiritagent/config/atomic-file";
 import { configFilePath, loadSpiritConfig } from "@spiritagent/config/credentials";
 import { withSpiritConfigWriteLock } from "@spiritagent/config/write-lock";
 import type { SpiritConfigFile } from "@spiritagent/config";
@@ -175,10 +174,8 @@ export function createPermissionConfigLoader(
 
 /**
  * Sets one rule (`permission[domain][pattern] = action`) in `config.json`,
- * preserving every other config field untouched, and writes it ATOMICALLY:
- * a tmp file in the same directory is renamed over the target, so a crash
- * mid-write cannot leave a truncated config (same pattern as
- * `saveStoredSession` in apps/desktop/src/host/storage.ts).
+ * preserving every other config field untouched, and writes it atomically
+ * so a crash mid-write cannot leave a truncated config.
  */
 export async function savePermissionRule(
   spiritDataDir: string,
@@ -212,16 +209,7 @@ export async function savePermissionRule(
       permission: permission as unknown as PermissionConfig,
     };
 
-    const filePath = configFilePath(spiritDataDir);
-    await mkdir(dirname(filePath), { recursive: true });
-    const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-    try {
-      await writeFile(tmpPath, `${JSON.stringify(next, null, 2)}\n`, "utf8");
-      await rename(tmpPath, filePath);
-    } catch (error) {
-      await unlink(tmpPath).catch(() => {});
-      throw error;
-    }
+    await writeJsonAtomic(configFilePath(spiritDataDir), next);
   });
 }
 

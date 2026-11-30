@@ -1,28 +1,29 @@
-import path from "node:path";
+import type { ChatArchive } from "@spiritagent/agent-core";
+import type { StoredSessionImport } from "@spiritagent/api/stored-sessions";
 
 import i18n from "../lib/i18n-host.js";
 import type { ForkSessionRequest } from "../types.js";
 import type { DesktopSnapshot } from "../types.js";
+import { normalizeTimelineSnapshotForPersistence } from "./chat-schema.js";
 import type { DesktopHostRuntime } from "./runtime.js";
 import type { SessionBundle } from "./session-bundle.js";
 import type { SessionActivationContext } from "./session-activation.js";
-import { finishSessionActivationCommand } from "./session-activation.js";
+import {
+  ensureStoredSessionBundleRegistered,
+  finishSessionActivationCommand,
+} from "./session-activation.js";
 import {
   buildArchiveAssistantAuxFromConversation,
   buildArchiveMessagesFromConversation,
-  nextMessageIdFromMessages,
   sanitizeConversationMessagesForPersistence,
 } from "./sessions.js";
-import { createDesktopRewindMetadata } from "./rewind.js";
-import { cloneHostTodoRecords, listSessionTodos, replaceSessionTodos } from "./todos.js";
-import { defaultNewSessionPath } from "./storage.js";
 import {
   buildTruncatedChatArchiveForFork,
   deriveForkedSessionDisplayName,
   resolveForkAnchorIndex,
   truncateMessagesThroughIndex,
 } from "./fork-session.js";
-import { cloneArchiveHistory, cloneArchiveSubagentSessions } from "./service-utils.js";
+import { importDaemonSession, listSessionTodos, replaceSessionTodos } from "./daemon-sessions.js";
 
 export interface ForkSessionHostContext extends SessionActivationContext {
   requireRuntime(): DesktopHostRuntime;
@@ -31,57 +32,68 @@ export interface ForkSessionHostContext extends SessionActivationContext {
   notifySessionListUpdated?(): void;
 }
 
-export function populateForkedBundleFromSource(
-  forkBundle: SessionBundle,
-  input: {
-    workspaceRoot: string;
-    filePath: string;
-    displayName: string;
-    truncatedMessages: ReturnType<typeof truncateMessagesThroughIndex>;
-    archive: ReturnType<typeof buildTruncatedChatArchiveForFork>;
-    sourceBundle: SessionBundle;
-  },
-  ctx: Pick<ForkSessionHostContext, "createMessageTimelineFromMessages">,
-): void {
-  const timeline = ctx.createMessageTimelineFromMessages(input.truncatedMessages);
-  forkBundle.workspaceRoot = input.workspaceRoot;
-  forkBundle.activeSession = {
-    filePath: path.resolve(input.filePath),
-    displayName: input.displayName,
-    kind: "stored",
-  };
-  forkBundle.messages = input.truncatedMessages.map((message) => ({ ...message }));
-  forkBundle.messageTimeline = timeline;
-  forkBundle.archiveHistory = cloneArchiveHistory(input.archive.llmHistory);
-  forkBundle.archiveSubagentSessions = cloneArchiveSubagentSessions(
-    input.archive.subagentSessions ?? [],
-  );
-  forkBundle.loopEnabled = input.sourceBundle.loopEnabled;
-  forkBundle.approvalLevel = input.sourceBundle.approvalLevel;
-  forkBundle.activeModel = input.sourceBundle.activeModel;
-  forkBundle.workLocation = input.sourceBundle.workLocation;
-  forkBundle.rewind = createDesktopRewindMetadata();
-  forkBundle.rewindWarnings = [];
-  forkBundle.messageIdCounter = nextMessageIdFromMessages(input.truncatedMessages);
-  forkBundle.currentTurnSkills = [];
-  forkBundle.pendingUnboundFileChangeIds = [];
-  forkBundle.deferredRuntimeRefreshWhileBusy = false;
-  forkBundle.deferredInferencePreferenceRefreshWhileBusy = false;
-  forkBundle.deferredRuntimeHostEvents = [];
-  forkBundle.responsesBuiltInPreviewSeenCallIds = new Set();
-  forkBundle.queuedUserTurns = [];
-  forkBundle.conversationRevision = 0;
-  forkBundle.contextUsage = undefined;
-  forkBundle.sessionTitleSource = "seed";
-  forkBundle.subagentDesktopMessagesBySessionId = new Map();
-  forkBundle.subagentConversationProjections = new Map();
-  forkBundle.runtime = undefined;
-  forkBundle.runtimeActivationSignature = undefined;
-  forkBundle.runtimeTransport = undefined;
-  forkBundle.toolExecutor = undefined;
-  if (input.sourceBundle.activePlanPath) {
-    forkBundle.activePlanPath = input.sourceBundle.activePlanPath;
+/** The source's archive as its runtime holds it, or as the bundle last saw it. */
+export function sourceArchiveForFork(
+  sourceBundle: SessionBundle,
+  runtime: DesktopHostRuntime | undefined,
+): ChatArchive {
+  const sourceMessages = sourceBundle.messageTimeline.toMessages();
+  const messages = buildArchiveMessagesFromConversation(sourceMessages);
+  const assistantAux = buildArchiveAssistantAuxFromConversation(sourceMessages);
+  if (runtime) {
+    return { ...runtime.toArchive(messages, assistantAux), loopEnabled: sourceBundle.loopEnabled };
   }
+  return {
+    messages,
+    assistantAux,
+    llmHistory: sourceBundle.archiveHistory,
+    subagentSessions: sourceBundle.archiveSubagentSessions ?? [],
+    loopEnabled: sourceBundle.loopEnabled,
+  };
+}
+
+/**
+ * Stores a copy of `sourceBundle` cut off after the anchor message as a new session in the
+ * daemon, todos included, and returns the copy's session ID.
+ */
+export async function importForkedSession(
+  ctx: Pick<SessionActivationContext, "createMessageTimelineFromMessages">,
+  input: {
+    sourceBundle: SessionBundle;
+    sourceArchive: ChatArchive;
+    anchorIndex: number;
+    title: string;
+    kind?: StoredSessionImport["kind"];
+    clientState?: StoredSessionImport["clientState"];
+    sessionId?: string;
+  },
+): Promise<string> {
+  const { sourceBundle } = input;
+  const sourceMessages = sourceBundle.messageTimeline.toMessages();
+  const truncatedMessages = sanitizeConversationMessagesForPersistence(
+    truncateMessagesThroughIndex(sourceMessages, input.anchorIndex),
+  ).map((message) => ({ ...message }));
+  const imported = await importDaemonSession({
+    workspaceRoot: sourceBundle.workspaceRoot,
+    title: input.title,
+    archive: buildTruncatedChatArchiveForFork(
+      input.sourceArchive,
+      sourceMessages,
+      input.anchorIndex,
+    ),
+    desktopMessageTimeline: normalizeTimelineSnapshotForPersistence(
+      ctx.createMessageTimelineFromMessages(truncatedMessages).snapshot(),
+    ),
+    sourceSessionId: sourceBundle.id,
+    ...(input.kind ? { kind: input.kind } : {}),
+    ...(input.clientState ? { clientState: input.clientState } : {}),
+    ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+  });
+  const todos = sourceBundle.storedInDaemon ? await listSessionTodos(sourceBundle.id) : [];
+  if (todos.length > 0) {
+    await replaceSessionTodos(imported.sessionId, todos);
+  }
+  return imported.sessionId;
 }
 
 export async function forkSessionCommand(
@@ -102,7 +114,6 @@ export async function forkSessionCommand(
       throw new Error(i18n.t("error.invalidMessageId"));
     }
 
-    const state = ctx.requireState();
     const sourceBundle = ctx.sessionRegistry().getActive();
     if (!sourceBundle?.activeSession) {
       throw new Error(i18n.t("error.hostNotInitialized"));
@@ -114,75 +125,37 @@ export async function forkSessionCommand(
       request.messageId,
       request.listIndex,
     );
-    if (anchorIndex === null) {
+    if (
+      anchorIndex === null ||
+      truncateMessagesThroughIndex(sourceMessages, anchorIndex).length === 0
+    ) {
       throw new Error(i18n.t("error.forkInvalidAnchor"));
     }
 
-    const truncatedMessages = truncateMessagesThroughIndex(sourceMessages, anchorIndex);
-    if (truncatedMessages.length === 0) {
-      throw new Error(i18n.t("error.forkInvalidAnchor"));
-    }
-
-    const sourceMessageCount = sourceMessages.length;
-    if (sourceBundle.activeSession && sourceMessageCount > 0) {
-      await ctx.runSessionEndForBundle?.(sourceBundle, "switch");
-      await ctx.persistSessionBundle(sourceBundle, {
-        fromRuntime:
-          ctx.sessionRegistry().activeSessionId() === sourceBundle.id
-            ? ctx.currentRuntime()
-            : undefined,
-        bumpListSortAt: false,
-      });
-    }
-
-    const runtime = ctx.requireRuntime();
-    const sourceArchive = runtime.toArchive(
-      buildArchiveMessagesFromConversation(sourceMessages),
-      buildArchiveAssistantAuxFromConversation(sourceMessages),
-    );
-    sourceArchive.loopEnabled = sourceBundle.loopEnabled;
-    const archive = buildTruncatedChatArchiveForFork(sourceArchive, sourceMessages, anchorIndex);
+    await ctx.runSessionEndForBundle?.(sourceBundle, "switch");
+    await ctx.persistSessionBundle(sourceBundle);
 
     const forkDisplayName = deriveForkedSessionDisplayName(sourceBundle.activeSession.displayName);
-    const sessionPath = defaultNewSessionPath();
-    const forkBundle = ctx.sessionRegistry().activateProvisional(state.workspaceRoot, sessionPath);
-
-    populateForkedBundleFromSource(
-      forkBundle,
-      {
-        workspaceRoot: state.workspaceRoot,
-        filePath: sessionPath,
-        displayName: forkDisplayName,
-        truncatedMessages: sanitizeConversationMessagesForPersistence(truncatedMessages).map(
-          (message) => ({ ...message }),
-        ),
-        archive,
-        sourceBundle,
-      },
-      ctx,
-    );
-
-    await ctx.finalizeTodoScopeForNewActiveBundle(forkBundle, state.workspaceRoot);
-    const sourceTodoKey = ctx.resolveTodoSessionKeyForBundle(sourceBundle);
-    const forkTodoKey = ctx.resolveTodoSessionKeyForBundle(forkBundle);
-    const sourceTodos = cloneHostTodoRecords(await listSessionTodos(sourceTodoKey));
-    await replaceSessionTodos(forkTodoKey, sourceTodos);
-
-    ctx.sessionRegistry().activateExisting(forkBundle);
-    await finishSessionActivationCommand(ctx, forkBundle, { sessionStartSource: "open" });
-    await ctx.persistSessionBundle(forkBundle, {
-      fromRuntime: forkBundle.runtime,
-      bumpListSortAt: true,
+    const forkSessionId = await importForkedSession(ctx, {
+      sourceBundle,
+      sourceArchive: sourceArchiveForFork(sourceBundle, ctx.requireRuntime()),
+      anchorIndex,
+      title: forkDisplayName,
     });
+    const forkBundle = await ensureStoredSessionBundleRegistered(ctx, forkSessionId);
+    if (!forkBundle) {
+      throw new Error(i18n.t("error.hostNotInitialized"));
+    }
+    forkBundle.activeModel = sourceBundle.activeModel;
+
+    ctx.sessionRegistry().activate(forkBundle);
+    await finishSessionActivationCommand(ctx, forkBundle, { sessionStartSource: "open" });
 
     ctx.notifySessionListUpdated?.();
     ctx.setLastRuntimeError("");
     ctx.scheduleSessionExtensionWarmup({
       type: "onSessionOpened",
-      detail: {
-        filePath: path.resolve(forkBundle.activeSession!.filePath),
-        displayName: forkDisplayName,
-      },
+      detail: { sessionId: forkBundle.id, displayName: forkDisplayName },
     });
     return ctx.buildSnapshot();
   });

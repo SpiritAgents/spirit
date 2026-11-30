@@ -61,7 +61,7 @@ export function ConversationWorkspaceToolsDock({
       <WorkspaceToolsDock
         useTranslucency={useTranslucency}
         workspaceRoot={snapshot?.workspaceRoot ?? ""}
-        sessionKey={snapshot?.composerSessionKey ?? ""}
+        sessionKey={snapshot?.activeSession?.sessionId ?? ""}
         extensionsList={snapshot?.extensionsList ?? []}
         onExtensionTabRequest={runtime.invokeExtensionTabRequest}
         onExtensionTabChrome={runtime.setExtensionTabChrome}

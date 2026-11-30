@@ -40,7 +40,6 @@ import type { EditorFileTarget } from "@/lib/workspace-editor-navigation";
 import { scrollAreaViewport } from "@/lib/scroll-area-viewport";
 import type { ActiveWorkspaceFileReferenceQuery } from "@spiritagent/ui/composer";
 import type { MessageQuoteAttachment } from "@spiritagent/ui/composer";
-import { isSideChatPaneProvisionalSessionPath } from "@/lib/session-path-kind";
 import type { ActiveSkillSlashQuery, SkillSlashSuggestion } from "@spiritagent/ui/composer";
 import type { ComposerLocalFileAttachmentView } from "@spiritagent/ui/composer";
 import { cn } from "@/lib/utils";
@@ -76,7 +75,7 @@ type DesktopRuntime = ReturnType<typeof useDesktopRuntime>;
 export type ConversationListSectionProps = {
   messages: readonly ConversationMessageSnapshot[];
   conversationRenderItems: readonly ConversationRenderItem[];
-  composerSessionKey: string;
+  sessionId: string;
   conversationListScopeKey: string;
   conversationListRemountEpoch: number;
   conversationPendingAuxState: PendingAssistantAux | undefined;
@@ -113,7 +112,7 @@ export type ComposerDockSectionProps = {
   composerDockRef: RefCallback<HTMLDivElement | null>;
   doodleText: string;
   showWorkspaceBindingControls: boolean;
-  paneSessionPath?: string;
+  paneSessionId?: string;
   useIsolatedPaneWorkspace?: boolean;
   composerSegments: readonly import("@spiritagent/ui/composer").RichSegment[];
   onComposerSegmentsChange: (segments: import("@spiritagent/ui/composer").RichSegment[]) => void;
@@ -235,19 +234,19 @@ export type ConversationViewProps = {
   onSplitVertical?: () => void;
   onClosePane?: () => void;
   showDeleteSession?: boolean;
-  deleteSessionPath?: string | null;
+  deleteSessionId?: string | null;
   deleteSessionDisplayName?: string | null;
   deleteSessionBusy?: boolean;
   conversationBusy?: boolean;
-  onDeleteSession?: (path: string) => void | Promise<void>;
+  onDeleteSession?: (sessionId: string) => void | Promise<void>;
   onDeleteSessionOverlayClosed?: () => void | Promise<void>;
   showRenameSession?: boolean;
-  renameSessionPath?: string | null;
+  renameSessionId?: string | null;
   renameSessionDisplayName?: string | null;
   renameSessionBusy?: boolean;
-  onRenameSession?: (path: string, displayName: string) => void | Promise<void>;
+  onRenameSession?: (sessionId: string, displayName: string) => void | Promise<void>;
   sessionPinned?: boolean;
-  onTogglePinSession?: (path: string, pinned: boolean) => void | Promise<void>;
+  onTogglePinSession?: (sessionId: string, pinned: boolean) => void | Promise<void>;
   paneId?: string;
   onPaneFocus?: () => void;
   /** Pane-scoped key handling (Enter → Allow for the pane's pending approval). */
@@ -308,14 +307,14 @@ export function ConversationView({
   onSplitVertical,
   onClosePane,
   showDeleteSession = false,
-  deleteSessionPath,
+  deleteSessionId,
   deleteSessionDisplayName,
   deleteSessionBusy = false,
   conversationBusy = false,
   onDeleteSession,
   onDeleteSessionOverlayClosed,
   showRenameSession = false,
-  renameSessionPath,
+  renameSessionId,
   renameSessionDisplayName,
   renameSessionBusy = false,
   onRenameSession,
@@ -406,10 +405,9 @@ export function ConversationView({
     },
     [paneId, split],
   );
-  const quoteSessionPath = composerDock.paneSessionPath ?? snapshot?.activeSession?.filePath;
+  const quoteSessionId = composerDock.paneSessionId ?? snapshot?.activeSession?.sessionId;
   const quoteOrigin =
-    (paneId && split.isSideChatPane(paneId)) ||
-    (quoteSessionPath ? isSideChatPaneProvisionalSessionPath(quoteSessionPath) : false)
+    (paneId && split.isSideChatPane(paneId)) || snapshot?.activeSession?.sideChat === true
       ? "side-chat"
       : "session";
   const navPlaceholderActive = paneContentStatus === "pending-placeholder";
@@ -428,13 +426,13 @@ export function ConversationView({
   const sessionTooltip =
     sessionTitleVisible && snapshot?.activeSession
       ? sessionGitTooltipItemFromChromeSession({
-          path: snapshot.activeSession.filePath,
+          sessionId: snapshot.activeSession.sessionId,
           gitBranch: snapshot.git?.branch,
           workspaceRoot: snapshot.workspaceRoot,
         })
       : null;
 
-  const conversationContentKey = `${list.composerSessionKey || "__no-session__"}:${list.conversationListScopeKey}:e${list.conversationListRemountEpoch}`;
+  const conversationContentKey = `${list.sessionId || "__no-session__"}:${list.conversationListScopeKey}:e${list.conversationListRemountEpoch}`;
   const sendTopScrollEnabled =
     conversationMessagesVisible &&
     !subagentViewActive &&
@@ -510,15 +508,15 @@ export function ConversationView({
     nonce: number;
   } | null>(null);
   const [approvalDemoShowReasonNotes, setApprovalDemoShowReasonNotes] = useState(true);
-  const quoteSessionPathForScroll =
-    composerDock.paneSessionPath ?? snapshot?.activeSession?.filePath ?? "";
+  const quoteSessionIdForScroll =
+    composerDock.paneSessionId ?? snapshot?.activeSession?.sessionId ?? "";
   useEffect(() => {
     if (!paneId) {
       return;
     }
-    split.registerQuoteScrollHandler(paneId, quoteSessionPathForScroll, setQuoteScrollRequest);
-    return () => split.registerQuoteScrollHandler(paneId, quoteSessionPathForScroll, null);
-  }, [paneId, quoteSessionPathForScroll, split]);
+    split.registerQuoteScrollHandler(paneId, quoteSessionIdForScroll, setQuoteScrollRequest);
+    return () => split.registerQuoteScrollHandler(paneId, quoteSessionIdForScroll, null);
+  }, [paneId, quoteSessionIdForScroll, split]);
 
   const dropOverlayActive = Boolean(
     paneId && paneDropOverlayActive && (onPaneDrop || onSidebarSessionDrop),
@@ -671,14 +669,14 @@ export function ConversationView({
           onNewThread={isEmptySession ? undefined : onNewThread}
           newThreadBusy={newThreadBusy}
           showDeleteSession={showDeleteSession}
-          deleteSessionPath={deleteSessionPath}
+          deleteSessionId={deleteSessionId}
           deleteSessionDisplayName={deleteSessionDisplayName}
           deleteSessionBusy={deleteSessionBusy}
           conversationBusy={conversationBusy}
           onDeleteSession={onDeleteSession}
           onDeleteSessionOverlayClosed={onDeleteSessionOverlayClosed}
           showRenameSession={showRenameSession}
-          renameSessionPath={renameSessionPath}
+          renameSessionId={renameSessionId}
           renameSessionDisplayName={renameSessionDisplayName}
           renameSessionBusy={renameSessionBusy}
           onRenameSession={onRenameSession}
@@ -737,8 +735,8 @@ export function ConversationView({
             className="relative flex min-h-0 min-w-0 flex-1 flex-col text-sm"
           >
             <McpAppPaneProvider
-              sessionKey={list.composerSessionKey || "__no-session__"}
-              sessionPath={quoteSessionPath}
+              sessionKey={list.sessionId || "__no-session__"}
+              sessionId={quoteSessionId}
               sandboxUrl={snapshot?.mcpAppSandboxUrl}
               runtime={list.runtime}
               getCurrentComposerText={getCurrentComposerText}
@@ -864,7 +862,7 @@ export function ConversationView({
               ) : null}
               <MessageQuoteActionsProvider
                 value={{
-                  ...(quoteSessionPath ? { quoteSessionPath } : {}),
+                  ...(quoteSessionId ? { quoteSessionId } : {}),
                   ...(quoteOrigin ? { quoteOrigin } : {}),
                   onMessageQuoteAddToThread: handleMessageQuoteAddToThread,
                   ...(showSideChat && paneId
@@ -921,7 +919,7 @@ export function ConversationView({
                           quoteScrollRequest={quoteScrollRequest}
                           onQuoteScrollHandled={() => setQuoteScrollRequest(null)}
                           subagentViewActive={subagentViewActive}
-                          composerSessionKey={list.composerSessionKey}
+                          sessionId={list.sessionId}
                           conversationListScopeKey={list.conversationListScopeKey}
                           conversationListRemountEpoch={list.conversationListRemountEpoch}
                           conversationPendingAuxState={list.conversationPendingAuxState}
@@ -974,7 +972,7 @@ export function ConversationView({
 
                 <ConversationMessageSelectionMenu
                   rootRef={conversationScrollBodyRef}
-                  quoteSessionPath={quoteSessionPath}
+                  quoteSessionId={quoteSessionId}
                   quoteOrigin={quoteOrigin}
                   onMessageQuoteAddToThread={composerDock.onMessageQuoteAddToThread}
                   onMessageQuoteAddToSideChat={
@@ -988,7 +986,7 @@ export function ConversationView({
                   isEmptySession={isEmptySession}
                   doodleText={composerDock.doodleText}
                   showWorkspaceBindingControls={composerDock.showWorkspaceBindingControls}
-                  paneSessionPath={composerDock.paneSessionPath}
+                  paneSessionId={composerDock.paneSessionId}
                   useIsolatedPaneWorkspace={composerDock.useIsolatedPaneWorkspace}
                   composerSegments={composerDock.composerSegments}
                   onComposerSegmentsChange={composerDock.onComposerSegmentsChange}

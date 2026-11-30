@@ -17,7 +17,7 @@ Dreams sont des mémoires de courte durée limitées à l'**espace de travail et
 
 ## Cycle de vie des enregistrements et expiration
 
-Chaque enregistrement Dream stocke `id`, `scope` (`workspaceRoot` et `gitBranch`), `title`, `summary`, des champs optionnels `details` et `tags` (jusqu'à 6 étiquettes dédupliquées), `status`, des horodatages (`createdAtUnixMs`, `updatedAtUnixMs`, `expiresAtUnixMs`) et `sourceSessions` (les sessions qui y ont contribué).
+Chaque enregistrement Dream stocke `id`, `scope` (`workspaceRoot` et `gitBranch`), `title`, `summary`, des champs optionnels `details` et `tags` (jusqu'à 6 étiquettes dédupliquées), `status`, des horodatages (`createdAtUnixMs`, `updatedAtUnixMs`, `expiresAtUnixMs`) et `sourceSessions` (les sessions qui y ont contribué, chacune référencée par `sessionId`).
 
 Les enregistrements passent par trois statuts :
 
@@ -29,7 +29,7 @@ Les enregistrements expirent après **5 jours**. La mise à jour (ou suppression
 
 ## Progression de session et délai de refroidissement
 
-Chaque fichier de portée stocke également une liste `sessionProgress` enregistrant pour chaque session traitée son `path`, `lastProcessedSavedAtUnixMs`, `lastProcessedMessageCount`, `lastProcessedPrefixHash`, `lastRunAtUnixMs` et `cooldownUntilUnixMs`.
+Chaque fichier de portée stocke également une liste `sessionProgress` enregistrant pour chaque session traitée son `sessionId`, `lastProcessedSavedAtUnixMs`, `lastProcessedMessageCount`, `lastProcessedPrefixHash`, `lastRunAtUnixMs` et `cooldownUntilUnixMs`.
 
 La collecte en arrière-plan ignore les sessions qui n'ont pas changé depuis `lastProcessedSavedAtUnixMs` ou qui se trouvent encore dans leur fenêtre de refroidissement par session (2 minutes après une exécution de collecte). Lorsqu'une session grandit sans modifier son hachage de préfixe antérieur, le collecteur s'exécute en mode **incrémental** (envoyant un court point d'ancrage récent plus uniquement les nouveaux messages) ; si l'historique a été remis en arrière ou modifié, il revient à une reconstruction complète du contexte.
 

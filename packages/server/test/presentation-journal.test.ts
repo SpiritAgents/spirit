@@ -32,3 +32,24 @@ it("does not duplicate durable task output logs inside the presentation journal"
   });
   expect(journal.snapshot()).toEqual({ sequence: 1, entries: [] });
 });
+
+it("journals a bounded excerpt of a large tool output without changing the live event", () => {
+  const journal = new PresentationJournal();
+  const output = `HEAD\n${"line\n".repeat(1_000_000)}TAIL`;
+  const event = {
+    kind: "tool-execution-finished" as const,
+    execution: { toolCallId: "call", toolName: "grep", request: {}, output, failed: false },
+  };
+
+  journal.append({ kind: "runtime", event });
+
+  const [entry] = journal.snapshot().entries;
+  if (entry?.kind !== "runtime" || entry.event.kind !== "tool-execution-finished") {
+    throw new Error("Expected the journaled tool execution.");
+  }
+  const journaled = entry.event.execution.output;
+  expect(Buffer.byteLength(journaled, "utf8")).toBeLessThanOrEqual(64 * 1024);
+  expect(journaled.startsWith("HEAD\n")).toBe(true);
+  expect(journaled.endsWith("TAIL")).toBe(true);
+  expect(event.execution.output).toBe(output);
+});

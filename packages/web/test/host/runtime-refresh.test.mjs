@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
-import path from "node:path";
 import { afterEach, test, vi } from "vitest";
 
 import { createEmptySessionBundle } from "../../../../packages/sessions/dist/host/session-bundle.js";
 import {
   loadConfig,
-  provisionalNewSessionPath,
   saveConfig,
   spiritDataDir,
 } from "../../../../packages/sessions/dist/host/storage.js";
@@ -24,8 +22,21 @@ const daemon = vi.hoisted(() => ({
   listeners: new Set(),
   failure: undefined,
   archive: undefined,
-  freshCreate: false,
 }));
+
+function idleSnapshot() {
+  return {
+    pendingImagePaths: [],
+    pendingMcpResources: [],
+    hasPendingApproval: false,
+    hasPendingManualApproval: false,
+    hasPendingQuestions: false,
+    childSessions: [],
+    isBusy: false,
+    loopEnabled: false,
+    approvalLevel: "default",
+  };
+}
 
 vi.mock("@spiritagent/server/client", () => ({
   connectOrSpawnServer: async () => ({
@@ -34,41 +45,33 @@ vi.mock("@spiritagent/server/client", () => ({
         daemon.calls.push({ method, params });
         switch (method) {
           case "server.initialize":
-          case "session.attach":
-            if (params.conversationKey) {
-              throw new Error("no live session for conversationKey");
-            }
             return { ok: true };
+          case "session.attach":
+            return { session: daemon.session, snapshot: idleSnapshot() };
           case "session.setLoopEnabled":
+          case "session.setApprovalLevel":
+          case "session.setMode":
+          case "session.setWebToolExposure":
           case "session.pushDesktopTimeline":
           case "session.submitUserTurn":
           case "session.detach":
           case "session.replaceFromArchive":
-          case "session.migrateConversationKey":
+          case "session.discardDraft":
+          case "session.updateStored":
           case "session.rename":
           case "session.runSessionEnd":
           case "session.runSessionStart":
             return { ok: true };
           case "session.create":
             if (daemon.failure) throw daemon.failure;
-            if (daemon.freshCreate && !params.conversationKey) {
-              daemon.archive = { ...daemon.archive, desktopMessageTimeline: [] };
-            }
-            return { sessionId: "test-session" };
-          case "session.poll":
-            return {
-              snapshot: {
-                pendingImagePaths: [],
-                pendingMcpResources: [],
-                hasPendingApproval: false,
-                hasPendingManualApproval: false,
-                hasPendingQuestions: false,
-                childSessions: [],
-                isBusy: false,
-                loopEnabled: false,
-                approvalLevel: "default",
-              },
+            daemon.session = {
+              sessionId: params.sessionId,
+              workspaceRoot: params.workspaceRoot,
+              model: "test-model",
             };
+            return daemon.session;
+          case "session.poll":
+            return { snapshot: idleSnapshot() };
           case "session.exportArchive":
             return structuredClone(daemon.archive);
           default:
@@ -91,7 +94,6 @@ afterEach(async () => {
   daemon.calls = [];
   daemon.listeners.clear();
   daemon.failure = undefined;
-  daemon.freshCreate = false;
 });
 
 async function withHostService(run) {
@@ -113,7 +115,7 @@ async function withHostService(run) {
   config.activeModel = { providerId: "test-provider", name: "test-model" };
   await saveConfig(config);
   const service = new DesktopHostService();
-  const bundle = createEmptySessionBundle(spiritDataDir(), "test-bundle");
+  const bundle = createEmptySessionBundle(spiritDataDir());
   service["state"] = {
     workspaceRoot: bundle.workspaceRoot,
     workspaceBinding: "project",
@@ -238,43 +240,10 @@ test("a fresh empty daemon timeline initializes the runtime and permits the firs
     await bundle.runtime.startUserTurnStreaming("First request.");
     const submitted = daemon.calls.find((call) => call.method === "session.submitUserTurn");
     assert.equal(submitted.params.text, "First request.");
-    assert.equal(submitted.params.sessionId, "test-session");
-  });
-});
-
-test("an empty foreground draft creates a fresh runtime instead of restoring its provisional key", async () => {
-  await withHostService(async ({ service, bundle }) => {
-    const provisionalPath = provisionalNewSessionPath(bundle.workspaceRoot);
-    bundle.id = provisionalPath;
-    bundle.activeSession = {
-      filePath: provisionalPath,
-      displayName: "New conversation",
-      kind: "stored",
-    };
-    daemon.archive.desktopMessageTimeline = timelineWithUser("Old transcript");
-    daemon.freshCreate = true;
-
-    await service["refreshRuntimeForBundle"](bundle);
-
+    assert.equal(submitted.params.sessionId, bundle.id);
     const created = daemon.calls.find((call) => call.method === "session.create");
-    assert.equal(created.params.conversationKey, undefined);
-    assert.deepEqual(bundle.messageTimeline.toMessages(), []);
-
-    service["promoteProvisionalSessionIfNeeded"]("First request", bundle);
-    const promotedPath = bundle.activeSession.filePath;
-    assert.notEqual(promotedPath, provisionalPath);
-    assert.equal(service["sessionRegistry"].findBySessionPath(promotedPath), bundle);
-    assert.equal(
-      daemon.calls.find((call) => call.method === "session.migrateConversationKey").params
-        .conversationKey,
-      path.resolve(promotedPath),
-    );
-
-    await service.submitUserTurn({ text: "First request", sessionPath: promotedPath });
-    assert.equal(
-      daemon.calls.find((call) => call.method === "session.submitUserTurn").params.sessionId,
-      "test-session",
-    );
+    assert.equal(created.params.sessionId, bundle.id);
+    assert.equal(bundle.storedInDaemon, true);
   });
 });
 

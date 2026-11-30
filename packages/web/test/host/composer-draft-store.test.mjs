@@ -4,7 +4,7 @@ import { test } from "vitest";
 import {
   COMPOSER_DRAFT_STORAGE_KEY,
   clearComposerDraft,
-  normalizeComposerSessionKey,
+  normalizeComposerDraftKey,
   readComposerDraft,
   writeComposerDraft,
 } from "../../../../packages/sessions/dist/lib/composer-draft-store.js";
@@ -22,13 +22,16 @@ function createMemoryStorage() {
   };
 }
 
-test("normalizeComposerSessionKey normalizes Windows-style paths", () => {
-  assert.equal(normalizeComposerSessionKey("D:\\Spirit\\Chats\\A.json"), "d:/spirit/chats/a.json");
+test("normalizeComposerDraftKey keeps a session ID as the draft key", () => {
+  assert.equal(
+    normalizeComposerDraftKey(" 11111111-1111-4111-8111-111111111111 "),
+    "11111111-1111-4111-8111-111111111111",
+  );
 });
 
 test("writeComposerDraft and readComposerDraft round-trip text attachments and segments", () => {
   const storage = createMemoryStorage();
-  const sessionKey = "D:/Spirit/chats/session-a.json";
+  const draftKey = "11111111-1111-4111-8111-111111111111";
   const segments = [
     { kind: "text", value: "fix " },
     { kind: "workspaceFile", path: "src/App.tsx" },
@@ -36,7 +39,7 @@ test("writeComposerDraft and readComposerDraft round-trip text attachments and s
   ];
 
   writeComposerDraft(
-    sessionKey,
+    draftKey,
     {
       localFilePaths: ["D:\\tmp\\note.png", "D:/tmp/note.png"],
       segments,
@@ -44,7 +47,7 @@ test("writeComposerDraft and readComposerDraft round-trip text attachments and s
     storage,
   );
 
-  const restored = readComposerDraft(sessionKey, storage);
+  const restored = readComposerDraft(draftKey, storage);
   assert.deepEqual(restored, {
     text: "fix @src/App.tsx",
     localFilePaths: ["D:/tmp/note.png"],
@@ -56,7 +59,7 @@ test("writeComposerDraft and readComposerDraft round-trip text attachments and s
 
 test("writeComposerDraft preserves host-only chip navigate fields", () => {
   const storage = createMemoryStorage();
-  const sessionKey = "D:/Spirit/chats/session-nav.json";
+  const draftKey = "22222222-2222-4222-8222-222222222222";
   const segments = [
     { kind: "text", value: "see " },
     { kind: "workspaceFile", path: "src/App.tsx", sourceTabId: "tab-files-1" },
@@ -65,35 +68,35 @@ test("writeComposerDraft preserves host-only chip navigate fields", () => {
       attachment: {
         id: "quote-1",
         selectedText: "hello",
-        sessionPath: "/tmp/chats/chat-1.json",
+        sessionId: "33333333-3333-4333-8333-333333333333",
         messageId: 7,
         origin: "side-chat",
       },
     },
   ];
 
-  writeComposerDraft(sessionKey, { localFilePaths: [], segments }, storage);
+  writeComposerDraft(draftKey, { localFilePaths: [], segments }, storage);
 
-  const restored = readComposerDraft(sessionKey, storage);
+  const restored = readComposerDraft(draftKey, storage);
   assert.deepEqual(restored.segments, segments);
 });
 
 test("writeComposerDraft deletes empty drafts", () => {
   const storage = createMemoryStorage();
-  const sessionKey = "session-empty";
+  const draftKey = "session-empty";
 
   writeComposerDraft(
-    sessionKey,
+    draftKey,
     { localFilePaths: [], segments: [{ kind: "text", value: "temp" }] },
     storage,
   );
   writeComposerDraft(
-    sessionKey,
+    draftKey,
     { localFilePaths: [], segments: [{ kind: "text", value: "   " }] },
     storage,
   );
 
-  assert.equal(readComposerDraft(sessionKey, storage), undefined);
+  assert.equal(readComposerDraft(draftKey, storage), undefined);
   const raw = JSON.parse(storage.getItem(COMPOSER_DRAFT_STORAGE_KEY));
   assert.equal(raw.drafts["session-empty"], undefined);
 });
@@ -119,16 +122,16 @@ test("readComposerDraft discards v1 drafts without migration", () => {
 
 test("clearComposerDraft removes a stored draft", () => {
   const storage = createMemoryStorage();
-  const sessionKey = "session-clear";
+  const draftKey = "session-clear";
 
   writeComposerDraft(
-    sessionKey,
+    draftKey,
     { localFilePaths: [], segments: [{ kind: "text", value: "keep me briefly" }] },
     storage,
   );
-  clearComposerDraft(sessionKey, storage);
+  clearComposerDraft(draftKey, storage);
 
-  assert.equal(readComposerDraft(sessionKey, storage), undefined);
+  assert.equal(readComposerDraft(draftKey, storage), undefined);
 });
 
 test("readComposerDraft returns undefined for corrupted storage", () => {

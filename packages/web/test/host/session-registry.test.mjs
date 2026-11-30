@@ -1,151 +1,109 @@
 import assert from "node:assert/strict";
-import path from "node:path";
 import { test } from "vitest";
 
 import { SessionRegistry } from "../../../../packages/sessions/dist/host/session-registry.js";
 import { restoreStoredSessionState } from "../../../../packages/sessions/dist/host/sessions.js";
-import { buildV2StoredSession } from "./chat-schema-fixture.mjs";
+import { isSessionId } from "@spiritagent/sessions";
 import {
-  isProvisionalSessionPath,
-  provisionalNewSessionPath,
-} from "../../../../packages/sessions/dist/host/storage.js";
+  FIXTURE_SESSION_ID,
+  buildStoredSessionDocument,
+  createTimelineStub,
+} from "./stored-session-fixture.mjs";
 
-test("SessionRegistry tracks active bundle after upsertFromRestored", () => {
+const workspaceRoot = "D:/Spirit/repo";
+
+function registerStored(registry, overrides) {
+  return registry.registerRestored(
+    workspaceRoot,
+    restoreStoredSessionState(buildStoredSessionDocument(overrides)),
+    createTimelineStub,
+  );
+}
+
+test("SessionRegistry registers a stored session under its ID without changing the foreground", () => {
   const registry = new SessionRegistry();
-  const restored = restoreStoredSessionState({
-    filePath: "D:/Spirit/chats/test-session.json",
-    loaded: buildV2StoredSession({ userContent: "hello" }),
-  });
+  const draft = registry.beginNewActive(workspaceRoot);
+  const bundle = registerStored(registry, { userContent: "hello" });
 
-  const bundle = registry.upsertFromRestored("D:/Spirit/repo", restored, (messages) => ({
-    toMessages: () => messages,
-    snapshot: () => [],
-  }));
+  assert.equal(bundle.id, FIXTURE_SESSION_ID);
+  assert.equal(bundle.draft, false);
+  assert.equal(bundle.storedInDaemon, true);
+  assert.equal(registry.get(FIXTURE_SESSION_ID), bundle);
+  assert.equal(registry.getActive(), draft);
 
-  assert.equal(registry.activeSessionId(), bundle.id);
+  registry.setActive(FIXTURE_SESSION_ID);
   assert.equal(registry.requireActive().messages.length, 1);
   assert.equal(registry.requireActive().activeSession?.displayName, "hello");
 });
 
-test("SessionRegistry resetActive clears conversation state", () => {
+test("SessionRegistry beginNewActive creates a draft whose ID is a session ID", () => {
   const registry = new SessionRegistry();
-  registry.ensureDraft("D:/Spirit/repo");
-  registry.resetActive("D:/Spirit/repo");
-  const bundle = registry.requireActive();
-  assert.equal(bundle.messages.length, 0);
-  assert.equal(bundle.activeSession, undefined);
-});
-
-test("SessionRegistry beginNewActive assigns a stable workspace provisional path", () => {
-  const registry = new SessionRegistry();
-  const workspaceRoot = "D:/Spirit/repo";
   const bundle = registry.beginNewActive(workspaceRoot);
 
-  assert.equal(bundle.activeSession?.displayName, "New conversation");
-  assert.equal(
-    path.resolve(bundle.activeSession?.filePath ?? ""),
-    path.resolve(provisionalNewSessionPath(workspaceRoot)),
-  );
-  assert.equal(isProvisionalSessionPath(bundle.id), true);
-});
-
-test("SessionRegistry activateExisting sets active session id", () => {
-  const registry = new SessionRegistry();
-  const workspaceRoot = "D:/Spirit/repo";
-  const first = registry.beginNewActive(workspaceRoot);
-  first.messages.push({ id: 1, role: "user", content: "hello", pending: false });
-  const sessionPath = path.resolve("D:/Spirit/chats/chat-active.json");
-  first.activeSession = {
-    filePath: sessionPath,
-    displayName: "chat-active",
+  assert.equal(isSessionId(bundle.id), true);
+  assert.equal(bundle.draft, true);
+  assert.equal(bundle.storedInDaemon, false);
+  assert.deepEqual(bundle.activeSession, {
+    sessionId: bundle.id,
+    displayName: "New conversation",
     kind: "stored",
-  };
-  registry.rekeyBundle(first, sessionPath);
-
-  const second = registry.beginNewActive(workspaceRoot);
-  second.messages.push({ id: 1, role: "user", content: "other", pending: false });
-
-  registry.activateExisting(first);
-  assert.equal(registry.activeSessionId(), sessionPath);
-  assert.equal(registry.getActive(), first);
+    draft: true,
+  });
+  assert.equal(registry.activeSessionId(), bundle.id);
 });
 
-test("SessionRegistry beginNewActive reuses the same provisional slot per workspace", () => {
+test("SessionRegistry keeps one reusable draft per workspace", () => {
   const registry = new SessionRegistry();
-  const workspaceRoot = "D:/Spirit/repo";
   const first = registry.beginNewActive(workspaceRoot);
-  const second = registry.beginNewActive(workspaceRoot);
-
-  assert.equal(path.resolve(first.id), path.resolve(second.id));
-  assert.equal(path.resolve(first.id), path.resolve(provisionalNewSessionPath(workspaceRoot)));
-});
-
-test("SessionRegistry beginNewActive invalidates runtime freshness for the reused draft", () => {
-  const registry = new SessionRegistry();
-  const first = registry.beginNewActive("D:/Spirit/repo");
   first.runtimeActivationSignature = "fresh";
   first.runtimeTransport = {};
-
-  const second = registry.beginNewActive("D:/Spirit/repo");
+  const second = registry.beginNewActive(workspaceRoot);
+  const elsewhere = registry.beginNewBackground("D:/Spirit/other");
 
   assert.equal(second, first);
   assert.equal(second.runtimeActivationSignature, undefined);
+  assert.notEqual(elsewhere.id, first.id);
+  assert.equal(registry.getActive(), first);
 });
 
-test("SessionRegistry rekeyBundle moves draft map entry to session file path", () => {
+test("SessionRegistry does not reuse a draft once its session has started", () => {
   const registry = new SessionRegistry();
-  const bundle = registry.beginNewActive("D:/Spirit/repo");
-  const draftKey = bundle.id;
-  const sessionPath = path.resolve("D:/Spirit/chats/chat-rekey.json");
-  bundle.activeSession = {
-    filePath: sessionPath,
-    displayName: "live",
-    kind: "stored",
-  };
-  bundle.runtime = { isBusy: () => true };
+  const first = registry.beginNewActive(workspaceRoot);
+  first.draft = false;
+  first.messages.push({ id: 1, role: "user", content: "hello", pending: false });
 
-  registry.rekeyBundle(bundle, sessionPath);
+  const second = registry.beginNewActive(workspaceRoot);
 
-  assert.equal(registry.get(draftKey), undefined);
-  assert.equal(registry.get(sessionPath), bundle);
-  assert.equal(registry.findBySessionPath(sessionPath), bundle);
-  assert.equal(registry.activeSessionId(), sessionPath);
+  assert.notEqual(second.id, first.id);
+  assert.equal(registry.get(first.id)?.messages[0]?.content, "hello");
+  assert.equal(registry.activeSessionId(), second.id);
+  registry.activate(first);
+  assert.equal(registry.getActive(), first);
 });
 
-test("SessionRegistry upsertFromRestored finds bundle after rekey and keeps runtime", () => {
+test("SessionRegistry gives each split pane one draft and restores the ID a layout refers to", () => {
   const registry = new SessionRegistry();
-  const sessionPath = path.resolve("D:/Spirit/chats/chat-runtime-keep.json");
-  const bundle = registry.beginNewActive("D:/Spirit/repo");
-  bundle.activeSession = { filePath: sessionPath, displayName: "keep", kind: "stored" };
-  bundle.messages.push({ id: 1, role: "user", content: "live", pending: false });
-  bundle.runtime = { isBusy: () => true };
-  registry.rekeyBundle(bundle, sessionPath);
+  const foreground = registry.beginNewActive(workspaceRoot);
+  const pane = registry.beginPaneSession(workspaceRoot, "pane-a", "default");
+  const again = registry.beginPaneSession(workspaceRoot, "pane-a", "default");
+  const sideChat = registry.beginPaneSession(workspaceRoot, "pane-a", "side-chat");
+  const restoredId = "22222222-2222-4222-8222-222222222222";
+  const restored = registry.beginPaneSession(workspaceRoot, restoredId, "default", restoredId);
 
-  const stale = restoreStoredSessionState({
-    filePath: sessionPath,
-    loaded: buildV2StoredSession({ userContent: "stale" }),
-  });
-  registry.upsertFromRestored("D:/Spirit/repo", stale, (messages) => ({
-    toMessages: () => messages,
-    snapshot: () => [],
-  }));
-
-  assert.equal(registry.get(sessionPath)?.messages[0]?.content, "live");
-  assert.equal(registry.get(sessionPath)?.runtime?.isBusy(), true);
-  assert.equal([...registry.all()].length, 1);
+  assert.equal(again, pane);
+  assert.equal(pane.paneId, "pane-a");
+  assert.notEqual(pane.id, foreground.id);
+  assert.notEqual(sideChat.id, pane.id);
+  assert.equal(sideChat.sessionKind, "side-chat");
+  assert.equal(registry.findPaneSideChat("pane-a"), sideChat);
+  assert.equal(restored.id, restoredId);
+  assert.equal(restored.draft, true);
+  assert.equal(registry.getActive(), foreground);
 });
 
-test("SessionRegistry upsertFromRestored does not clobber bundle with attached runtime", () => {
+test("SessionRegistry registerRestored does not clobber a bundle with an attached runtime", () => {
   const registry = new SessionRegistry();
-  const filePath = "D:/Spirit/chats/session-live.json";
-  const live = restoreStoredSessionState({
-    filePath,
-    loaded: buildV2StoredSession({ userContent: "live turn" }),
-  });
-  const bundle = registry.upsertFromRestored("D:/Spirit/repo", live, (messages) => ({
-    toMessages: () => messages,
-    snapshot: () => [],
-  }));
+  const bundle = registerStored(registry, { userContent: "live turn" });
   bundle.messages.push({
     id: 2,
     role: "assistant",
@@ -154,38 +112,34 @@ test("SessionRegistry upsertFromRestored does not clobber bundle with attached r
   });
   bundle.runtime = { isBusy: () => true };
 
-  const staleDisk = restoreStoredSessionState({
-    filePath,
-    loaded: buildV2StoredSession({ userContent: "stale from disk" }),
-  });
-  registry.upsertFromRestored("D:/Spirit/repo", staleDisk, (messages) => ({
-    toMessages: () => messages,
-    snapshot: () => [{ turn: 1, segments: [] }],
-  }));
+  const again = registerStored(registry, { userContent: "stale from the daemon" });
 
-  const reloaded = registry.get(bundle.id);
-  assert.ok(reloaded);
-  assert.equal(reloaded.messages.length, 2);
-  assert.equal(reloaded.messages[0].content, "live turn");
-  assert.equal(reloaded.messages[1].content, "in-flight assistant chunk");
-  assert.equal(registry.activeSessionId(), bundle.id);
+  assert.equal(again, bundle);
+  assert.equal(bundle.messages.length, 2);
+  assert.equal(bundle.messages[0].content, "live turn");
+  assert.equal([...registry.all()].length, 1);
+
+  bundle.runtime = undefined;
+  const reloaded = registerStored(registry, { userContent: "current from the daemon" });
+  assert.notEqual(reloaded, bundle);
+  assert.equal(registry.get(FIXTURE_SESSION_ID)?.messages[0]?.content, "current from the daemon");
 });
 
-test("SessionRegistry beginNewActive keeps prior bundle in memory", () => {
-  const registry = new SessionRegistry();
-  const filePath = "D:/Spirit/chats/session-a.json";
-  const restored = restoreStoredSessionState({
-    filePath,
-    loaded: buildV2StoredSession({ userContent: "keep me" }),
-  });
-  registry.upsertFromRestored("D:/Spirit/repo", restored, (messages) => ({
-    toMessages: () => messages,
-    snapshot: () => [],
-  }));
+test("SessionRegistry remove drops a bundle and releases only what it evicts or clears", () => {
+  const released = [];
+  const registry = new SessionRegistry((bundle) => released.push(bundle.id));
+  const draft = registry.beginNewActive(workspaceRoot);
+  const stored = registerStored(registry, {});
 
-  const first = registry.requireActive();
-  const second = registry.beginNewActive("D:/Spirit/repo");
-  assert.notEqual(second.id, first.id);
-  assert.equal(registry.get(first.id)?.messages[0]?.content, "keep me");
-  assert.equal(registry.activeSessionId(), second.id);
+  assert.equal(registry.remove(stored.id), stored);
+  assert.equal(registry.get(stored.id), undefined);
+  assert.deepEqual(released, []);
+
+  assert.equal(registry.remove(draft.id), draft);
+  assert.equal(registry.hasActive(), false);
+
+  const next = registry.clearForWorkspaceSwitch("D:/Spirit/other");
+  assert.deepEqual(released, []);
+  registry.clear();
+  assert.deepEqual(released, [next.id]);
 });

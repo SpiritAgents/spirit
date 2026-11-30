@@ -123,7 +123,7 @@ export type CommandPayloads = {
   abortShell: { toolCallId: string };
   moveToBackground: { toolCallId: string };
   continueAssistantCompletion: { messageId: number };
-  poll: { sessionPath?: string } | undefined;
+  poll: { sessionId?: string } | undefined;
   listDreamsOverview: undefined;
   resolveAutomationTriggerMenu: {
     request: import("./types.js").ResolveAutomationTriggerMenuRequest;
@@ -174,7 +174,7 @@ export type CommandPayloads = {
     | undefined;
   listSessions: undefined;
   openSession: {
-    path: string;
+    sessionId: string;
     activate?: boolean;
     clientHost?: import("./types.js").DesktopClientHost;
   };
@@ -190,9 +190,9 @@ export type CommandPayloads = {
   setPanePendingGitBranch: { request: SetPanePendingGitBranchRequest };
   setPaneWorkLocation: { request: SetPaneWorkLocationRequest };
   checkoutPaneGitBranch: { request: CheckoutPaneGitBranchRequest };
-  deleteSession: { path: string };
-  renameSession: { path: string; displayName: string };
-  setSessionPinned: { path: string; pinned: boolean };
+  deleteSession: { sessionId: string };
+  renameSession: { sessionId: string; displayName: string };
+  setSessionPinned: { sessionId: string; pinned: boolean };
   listWorkspaceFileReferenceSuggestions: { request: QueryWorkspaceFileReferenceSuggestionsRequest };
   requestCodeCompletion: { request: RequestCodeCompletionRequest };
   abortCodeCompletion: undefined;

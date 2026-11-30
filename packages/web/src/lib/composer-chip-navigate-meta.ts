@@ -1,6 +1,5 @@
 import type { MessageContentPart, RichSegment } from "@spiritagent/ui/composer";
 import type { QuoteChipOrigin } from "@spiritagent/ui/composer";
-import { normalizeSessionPathKey } from "./session-path-kind.js";
 
 export type { QuoteChipOrigin };
 
@@ -24,7 +23,7 @@ export type ComposerChipNavigateMeta = {
   sourceTabId?: string;
   /** workspaceFile chips only: the reference is the session Plan file (render + navigate as Plan). */
   isPlan?: boolean;
-  quoteSessionPath?: string;
+  quoteSessionId?: string;
   quoteMessageId?: number;
   quoteOrigin?: QuoteChipOrigin;
 };
@@ -74,8 +73,8 @@ function sourceTabIdFromSegment(segment: RichSegment): string | undefined {
 
 function quoteFieldsFromSegment(
   segment: Extract<RichSegment, { kind: "messageQuote" }>,
-): Pick<ComposerChipNavigateMeta, "quoteSessionPath" | "quoteMessageId" | "quoteOrigin"> {
-  const quoteSessionPath = segment.attachment.sessionPath?.trim() || undefined;
+): Pick<ComposerChipNavigateMeta, "quoteSessionId" | "quoteMessageId" | "quoteOrigin"> {
+  const quoteSessionId = segment.attachment.sessionId?.trim() || undefined;
   const quoteMessageId =
     typeof segment.attachment.messageId === "number" &&
     Number.isFinite(segment.attachment.messageId)
@@ -86,7 +85,7 @@ function quoteFieldsFromSegment(
       ? segment.attachment.origin
       : undefined;
   return {
-    ...(quoteSessionPath ? { quoteSessionPath } : {}),
+    ...(quoteSessionId ? { quoteSessionId } : {}),
     ...(quoteMessageId !== undefined ? { quoteMessageId } : {}),
     ...(quoteOrigin ? { quoteOrigin } : {}),
   };
@@ -179,7 +178,7 @@ function applyMetaToSegment(
         ...segment,
         attachment: {
           ...segment.attachment,
-          ...(item.quoteSessionPath ? { sessionPath: item.quoteSessionPath } : {}),
+          ...(item.quoteSessionId ? { sessionId: item.quoteSessionId } : {}),
           ...(item.quoteMessageId !== undefined ? { messageId: item.quoteMessageId } : {}),
           ...(item.quoteOrigin ? { origin: item.quoteOrigin } : {}),
         },
@@ -236,9 +235,9 @@ export function parseChipNavigateMeta(value: unknown): ComposerChipNavigateMeta[
     if (kind === "workspaceFile" && (item as { isPlan?: unknown }).isPlan === true) {
       next.isPlan = true;
     }
-    const quoteSessionPath = (item as { quoteSessionPath?: unknown }).quoteSessionPath;
-    if (typeof quoteSessionPath === "string" && quoteSessionPath.trim()) {
-      next.quoteSessionPath = quoteSessionPath.trim();
+    const quoteSessionId = (item as { quoteSessionId?: unknown }).quoteSessionId;
+    if (typeof quoteSessionId === "string" && quoteSessionId.trim()) {
+      next.quoteSessionId = quoteSessionId.trim();
     }
     const quoteMessageId = (item as { quoteMessageId?: unknown }).quoteMessageId;
     if (typeof quoteMessageId === "number" && Number.isFinite(quoteMessageId)) {
@@ -251,68 +250,4 @@ export function parseChipNavigateMeta(value: unknown): ComposerChipNavigateMeta[
     parsed.push(next);
   }
   return parsed;
-}
-
-export function followChipNavigateMetaQuoteSessionPaths(
-  meta: readonly ComposerChipNavigateMeta[] | undefined,
-  follow: (path: string) => string,
-): ComposerChipNavigateMeta[] | undefined {
-  if (!meta || meta.length === 0) {
-    return meta as ComposerChipNavigateMeta[] | undefined;
-  }
-  let changed = false;
-  const next = meta.map((item) => {
-    const current = item.quoteSessionPath?.trim();
-    if (!current) {
-      return item;
-    }
-    const followed = follow(current).trim();
-    if (!followed || followed === current) {
-      return item;
-    }
-    changed = true;
-    return { ...item, quoteSessionPath: followed };
-  });
-  return changed ? next : (meta as ComposerChipNavigateMeta[]);
-}
-
-export function remapChipNavigateMetaQuoteSessionPath(
-  meta: readonly ComposerChipNavigateMeta[] | undefined,
-  fromPath: string,
-  toPath: string,
-): ComposerChipNavigateMeta[] | undefined {
-  const fromKey = normalizeSessionPathKey(fromPath);
-  const toNormalized = toPath.trim();
-  if (!fromKey || !toNormalized || fromKey === normalizeSessionPathKey(toNormalized)) {
-    return meta as ComposerChipNavigateMeta[] | undefined;
-  }
-  return followChipNavigateMetaQuoteSessionPaths(meta, (path) =>
-    normalizeSessionPathKey(path) === fromKey ? toNormalized : path,
-  );
-}
-
-export function followQuoteSessionPathsInSegments(
-  segments: readonly RichSegment[],
-  follow: (path: string) => string,
-): RichSegment[] {
-  let changed = false;
-  const next = segments.map((segment) => {
-    if (segment.kind !== "messageQuote") {
-      return segment;
-    }
-    const current = segment.attachment.sessionPath?.trim();
-    if (!current) {
-      return segment;
-    }
-    const followed = follow(current).trim();
-    if (!followed || followed === current) {
-      return segment;
-    }
-    changed = true;
-    return {
-      ...segment,
-      attachment: { ...segment.attachment, sessionPath: followed },
-    };
-  });
-  return changed ? next : (segments as RichSegment[]);
 }

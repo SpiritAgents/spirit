@@ -33,8 +33,54 @@ export function resolveWorkspaceDataDir(workspaceRoot: string): string {
   return path.join(workspaceRoot, product.workspaceDataFolderName);
 }
 
-export function resolveTranscriptsDir(spiritDataDir: string): string {
-  return path.join(spiritDataDir, "transcripts");
+export const SESSIONS_DATABASE_FILE_NAME = "sessions.db";
+export const SESSION_FILES_DIR_NAME = "sessions";
+export const SESSION_BLOBS_DIR_NAME = "blobs";
+export const SESSION_TRANSCRIPT_FILE_NAME = "transcript.jsonl";
+export const SESSION_SUBAGENT_TRANSCRIPTS_DIR_NAME = "subagents";
+export const SESSION_TASK_OUTPUTS_DIR_NAME = "tasks";
+export const SESSION_TOOL_OUTPUTS_DIR_NAME = "tool-outputs";
+
+export function sessionsDatabasePath(spiritDataDir: string): string {
+  return path.join(spiritDataDir, SESSIONS_DATABASE_FILE_NAME);
+}
+
+/** Parent of every session's agent-readable files. */
+export function sessionFilesRoot(spiritDataDir: string): string {
+  return path.join(spiritDataDir, SESSION_FILES_DIR_NAME);
+}
+
+/** Agent-readable files of one session: transcripts, task output, and tool output archives. */
+export function sessionFilesDir(spiritDataDir: string, sessionId: string): string {
+  return path.join(sessionFilesRoot(spiritDataDir), sessionId);
+}
+
+export function sessionTranscriptPath(spiritDataDir: string, sessionId: string): string {
+  return path.join(sessionFilesDir(spiritDataDir, sessionId), SESSION_TRANSCRIPT_FILE_NAME);
+}
+
+export function sessionSubagentTranscriptsDir(spiritDataDir: string, sessionId: string): string {
+  return path.join(
+    sessionFilesDir(spiritDataDir, sessionId),
+    SESSION_SUBAGENT_TRANSCRIPTS_DIR_NAME,
+  );
+}
+
+export function sessionTaskOutputsDir(spiritDataDir: string, sessionId: string): string {
+  return path.join(sessionFilesDir(spiritDataDir, sessionId), SESSION_TASK_OUTPUTS_DIR_NAME);
+}
+
+export function sessionToolOutputsDir(spiritDataDir: string, sessionId: string): string {
+  return path.join(sessionFilesDir(spiritDataDir, sessionId), SESSION_TOOL_OUTPUTS_DIR_NAME);
+}
+
+/** Parent of every session's host-only payloads; never agent-readable. */
+export function sessionBlobsRoot(spiritDataDir: string): string {
+  return path.join(spiritDataDir, SESSION_BLOBS_DIR_NAME);
+}
+
+export function sessionBlobsDir(spiritDataDir: string, sessionId: string): string {
+  return path.join(sessionBlobsRoot(spiritDataDir), sessionId);
 }
 
 export function mcpUserConfigPath(dataDir: string): string {

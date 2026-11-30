@@ -48,14 +48,15 @@ export type ToolAgentAttributionFlags = {
 };
 
 export const SESSION_TRANSCRIPT_READ_FILE_GUIDANCE =
-  "Important details may be recovered by reading transcript.json and optional subagents/*.json under this directory with read_file.";
+  "Important details may be recovered by reading transcript.jsonl and optional subagents/*.jsonl under this directory with read_file.";
 
 export const TOOL_OUTPUT_ARCHIVE_READ_FILE_GUIDANCE =
   "Use read_file on that path only when you need omitted details.";
 
 export const TOOL_OUTPUT_TRUNCATION_LABEL = "[tool output truncated for context retry]";
 
-const SESSION_TRANSCRIPT_EXAMPLE_DIR_PATH = "/path/to/transcripts/session-1234567890";
+const SESSION_TRANSCRIPT_EXAMPLE_DIR_PATH =
+  "/path/to/sessions/01234567-89ab-4cde-8f01-23456789abcd";
 
 const COMPACT_HISTORY_OUTPUT_TEMPLATE_WITHOUT_TRANSCRIPT = `[Session Overview]
 <Summarize the current task and overall progress in 1–2 sentences>
@@ -83,7 +84,7 @@ const COMPACT_HISTORY_OUTPUT_TEMPLATE_WITHOUT_TRANSCRIPT = `[Session Overview]
 
 const COMPACT_HISTORY_TRANSCRIPT_OUTPUT_SECTION = `[Transcript]
 <the transcript directory absolute path on this line>
-Important details may be recovered by reading transcript.json and optional subagents/*.json under this directory with read_file.`;
+Important details may be recovered by reading transcript.jsonl and optional subagents/*.jsonl under this directory with read_file.`;
 
 const COMPACT_HISTORY_OUTPUT_TEMPLATE = `${COMPACT_HISTORY_OUTPUT_TEMPLATE_WITHOUT_TRANSCRIPT}
 

@@ -86,19 +86,19 @@ function diffPaneSessions(
   if (!prev || !next) {
     return "full";
   }
-  const prevPaths = Object.keys(prev);
-  const nextPaths = Object.keys(next);
+  const prevSessionIds = Object.keys(prev);
+  const nextSessionIds = Object.keys(next);
   if (
-    prevPaths.length !== nextPaths.length ||
-    prevPaths.some((path) => !(path in next)) ||
-    nextPaths.some((path) => !(path in prev))
+    prevSessionIds.length !== nextSessionIds.length ||
+    prevSessionIds.some((sessionId) => !(sessionId in next)) ||
+    nextSessionIds.some((sessionId) => !(sessionId in prev))
   ) {
     return "full";
   }
   let paneDeltas: Record<string, ConversationMessagesDelta> | undefined;
-  for (const path of nextPaths) {
-    const prevSlice = prev[path]!;
-    const nextSlice = next[path]!;
+  for (const sessionId of nextSessionIds) {
+    const prevSlice = prev[sessionId]!;
+    const nextSlice = next[sessionId]!;
     if (prevSlice === nextSlice) {
       continue;
     }
@@ -109,7 +109,7 @@ function diffPaneSessions(
     }
     if (!deepEqualPlain(prevConversation, nextConversation)) {
       paneDeltas ??= {};
-      paneDeltas[path] = diffConversationMessages(prevConversation, nextConversation);
+      paneDeltas[sessionId] = diffConversationMessages(prevConversation, nextConversation);
     }
   }
   return paneDeltas;
@@ -125,7 +125,8 @@ export function diffLiveSnapshots(
   prev: DesktopSnapshot,
   next: DesktopSnapshot,
 ): DesktopConversationDelta | undefined {
-  if (prev.composerSessionKey !== next.composerSessionKey) {
+  const sessionId = next.activeSession?.sessionId ?? "";
+  if ((prev.activeSession?.sessionId ?? "") !== sessionId) {
     return undefined;
   }
   let paneDeltas: Record<string, ConversationMessagesDelta> | undefined;
@@ -161,7 +162,7 @@ export function diffLiveSnapshots(
   const foreground = diffConversationMessages(prev.conversation, next.conversation);
   return {
     kind: "conversation-delta",
-    composerSessionKey: next.composerSessionKey,
+    sessionId,
     ...foreground,
     ...(paneDeltas ? { paneDeltas } : {}),
   };
@@ -203,7 +204,7 @@ export function applyConversationDelta(
   if (!current) {
     return undefined;
   }
-  if (current.composerSessionKey !== delta.composerSessionKey) {
+  if ((current.activeSession?.sessionId ?? "") !== delta.sessionId) {
     return undefined;
   }
   const conversation = applyMessagesDelta(current.conversation, delta);
@@ -216,8 +217,8 @@ export function applyConversationDelta(
       return undefined;
     }
     const nextPanes: Record<string, PaneSessionSlice> = { ...paneSessions };
-    for (const [path, paneDelta] of Object.entries(delta.paneDeltas)) {
-      const slice = paneSessions[path];
+    for (const [sessionId, paneDelta] of Object.entries(delta.paneDeltas)) {
+      const slice = paneSessions[sessionId];
       if (!slice) {
         return undefined;
       }
@@ -225,13 +226,12 @@ export function applyConversationDelta(
       if (!paneConversation) {
         return undefined;
       }
-      nextPanes[path] = { ...slice, conversation: paneConversation };
+      nextPanes[sessionId] = { ...slice, conversation: paneConversation };
     }
     paneSessions = nextPanes;
   }
   return {
     ...current,
-    composerSessionKey: delta.composerSessionKey,
     conversation,
     ...(paneSessions ? { paneSessions } : {}),
   };

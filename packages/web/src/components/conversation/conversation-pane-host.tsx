@@ -3,10 +3,6 @@ import { useCallback, useEffect } from "react";
 import { ConversationView } from "@/components/conversation/conversation-view";
 import { ComposerChipNavigateProvider } from "@/contexts/composer-chip-navigate-context";
 import { useConversationSplit } from "@/contexts/conversation-split-context";
-import {
-  isSideChatPaneProvisionalSessionPath,
-  normalizeSessionPathKey,
-} from "@/lib/session-path-kind";
 import { canBeginSideChat } from "@/lib/fork-eligibility";
 import { findLastForkableAssistantMessageId } from "@/lib/fork-session-utils";
 import { useConversationPaneController } from "@/hooks/useConversationPaneController";
@@ -32,7 +28,7 @@ type WorkspaceTools = ReturnType<typeof useWorkspaceToolsController>;
 export type ConversationPaneHostProps = {
   runtime: DesktopRuntime;
   baseSnapshot: DesktopSnapshot | null;
-  sessionPath: string;
+  sessionId: string;
   paneId: string;
   isFocused: boolean;
   isAnchorPane: boolean;
@@ -55,10 +51,10 @@ export type ConversationPaneHostProps = {
   newThreadBusy: boolean;
   onNewThread?: () => void;
   deleteSessionBusy?: boolean;
-  onDeleteSession?: (path: string) => void | Promise<void>;
+  onDeleteSession?: (sessionId: string) => void | Promise<void>;
   renameSessionBusy?: boolean;
-  onRenameSession?: (path: string, displayName: string) => void | Promise<void>;
-  onTogglePinSession?: (path: string, pinned: boolean) => void | Promise<void>;
+  onRenameSession?: (sessionId: string, displayName: string) => void | Promise<void>;
+  onTogglePinSession?: (sessionId: string, pinned: boolean) => void | Promise<void>;
   workspaceTools: WorkspaceTools;
 
   onCompactionDemoStop: () => void;
@@ -80,12 +76,8 @@ export type ConversationPaneHostProps = {
   language: string;
 };
 
-function isSideChatPaneSessionPath(sessionPath: string): boolean {
-  return isSideChatPaneProvisionalSessionPath(sessionPath);
-}
-
 export function ConversationPaneHost({
-  sessionPath,
+  sessionId,
   paneId,
   isFocused,
   isAnchorPane,
@@ -113,7 +105,7 @@ export function ConversationPaneHost({
   const pane = useConversationPaneController({
     ...controllerInput,
     onBeginSideChat: onSideChat,
-    sessionPath,
+    sessionId,
     isFocused,
     isAnchorPane,
     useIsolatedPane,
@@ -140,15 +132,15 @@ export function ConversationPaneHost({
     };
   }, [paneId, pane.composerControls, registerPaneComposerControls]);
   const handleDeleteSession = useCallback(
-    async (path: string) => {
+    async (targetSessionId: string) => {
       if (splitPaneCount > 1) {
         if (controllerInput.runtime.apiReady) {
-          await controllerInput.runtime.deleteSession(path);
+          await controllerInput.runtime.deleteSession(targetSessionId);
         }
         return;
       }
       if (controllerInput.onDeleteSession) {
-        await controllerInput.onDeleteSession(path);
+        await controllerInput.onDeleteSession(targetSessionId);
       }
     },
     [controllerInput, splitPaneCount],
@@ -160,18 +152,18 @@ export function ConversationPaneHost({
   }, [paneId, split, splitPaneCount]);
 
   const handleRenameSession = useCallback(
-    async (path: string, displayName: string) => {
+    async (targetSessionId: string, displayName: string) => {
       if (controllerInput.onRenameSession) {
-        await controllerInput.onRenameSession(path, displayName);
+        await controllerInput.onRenameSession(targetSessionId, displayName);
       }
     },
     [controllerInput],
   );
 
   const handleTogglePinSession = useCallback(
-    async (path: string, pinned: boolean) => {
+    async (targetSessionId: string, pinned: boolean) => {
       if (controllerInput.onTogglePinSession) {
-        await controllerInput.onTogglePinSession(path, pinned);
+        await controllerInput.onTogglePinSession(targetSessionId, pinned);
       }
     },
     [controllerInput],
@@ -191,11 +183,8 @@ export function ConversationPaneHost({
     [controllerInput.runtime, controllerInput.workspaceTools],
   );
 
-  const paneSessionPathKey = normalizeSessionPathKey(sessionPath);
   const sessionPinned = controllerInput.runtime.sessions.some(
-    (session) =>
-      normalizeSessionPathKey(session.path) === paneSessionPathKey &&
-      typeof session.pinnedAtUnixMs === "number",
+    (session) => session.sessionId === sessionId && typeof session.pinnedAtUnixMs === "number",
   );
 
   const showSideChat =
@@ -208,7 +197,7 @@ export function ConversationPaneHost({
       sideChatBusy: controllerInput.runtime.busyAction === "side-chat",
       hasForkableAssistantMessage: true,
     });
-  const isSideChatPane = isSideChatPaneSessionPath(sessionPath);
+  const isSideChatPane = pane.paneSnapshot?.activeSession?.sideChat === true;
 
   return (
     <ComposerChipNavigateProvider
@@ -217,7 +206,7 @@ export function ConversationPaneHost({
       baseSnapshot={controllerInput.baseSnapshot}
       workspaceTools={controllerInput.workspaceTools}
       paneId={paneId}
-      paneSessionPath={sessionPath}
+      paneSessionId={sessionId}
     >
       <ConversationView
         useTranslucency={useTranslucency}
@@ -249,7 +238,7 @@ export function ConversationPaneHost({
         onNewThread={controllerInput.onNewThread}
         newThreadBusy={controllerInput.newThreadBusy}
         showDeleteSession={!pane.paneIsEmptySession && Boolean(controllerInput.onDeleteSession)}
-        deleteSessionPath={sessionPath}
+        deleteSessionId={sessionId}
         deleteSessionDisplayName={pane.paneSnapshot?.activeSession?.displayName ?? null}
         deleteSessionBusy={controllerInput.deleteSessionBusy}
         conversationBusy={pane.paneSnapshot?.conversation.isBusy === true}
@@ -258,7 +247,7 @@ export function ConversationPaneHost({
         showRenameSession={
           !isSideChatPane && !pane.paneIsEmptySession && Boolean(controllerInput.onRenameSession)
         }
-        renameSessionPath={sessionPath}
+        renameSessionId={sessionId}
         renameSessionDisplayName={pane.paneSnapshot?.activeSession?.displayName ?? null}
         renameSessionBusy={controllerInput.renameSessionBusy}
         onRenameSession={handleRenameSession}

@@ -40,7 +40,7 @@ pub mod runtime_handle;
 pub mod runtime_sync;
 pub mod serve;
 pub mod session;
-pub mod session_paths;
+pub mod session_cli;
 #[cfg(feature = "tui")]
 pub mod shell;
 pub mod skills;
@@ -62,9 +62,9 @@ rust_i18n::i18n!("target/i18n", fallback = "en");
 
 pub use cli::{
     ConfigCommand, ExtensionCommand, ExtensionMarketplaceCommand, HookCommand, McpCommand,
-    ModelAddCommand, ModelCommand, PermissionCommand, RemoteCommand, handle_config_cli,
-    handle_extension_cli, handle_extension_marketplace_cli, handle_hooks_cli, handle_mcp_cli,
-    handle_model_cli, handle_permissions_cli,
+    ModelAddCommand, ModelCommand, PermissionCommand, RemoteCommand, SessionCommand,
+    handle_config_cli, handle_extension_cli, handle_extension_marketplace_cli, handle_hooks_cli,
+    handle_mcp_cli, handle_model_cli, handle_permissions_cli, handle_session_cli,
 };
 pub use cli_bootstrap::{
     GlobalCliOptions, bootstrap_config, print_skills_stub, resolve_session_tui_mode,

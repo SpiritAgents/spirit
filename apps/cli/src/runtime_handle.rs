@@ -1,6 +1,6 @@
 use anyhow::Result;
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::{
     ask_questions::AskQuestionsResult,
@@ -19,12 +19,13 @@ use crate::{
     model_registry::AppConfig,
     plan::PlanMetadata,
     ports::{
-        AssistantAuxArchiveEntry, AttachChatSessionOutcome, ChatArchive, McpStatusSnapshot,
-        SubagentSessionArchiveEntry, SubagentSessionSummary,
+        AssistantAuxArchiveEntry, ChatArchive, McpStatusSnapshot, OpenSessionOutcome,
+        SubagentSessionArchiveEntry, SubagentSessionSummary, ThreadSessionListItem,
     },
-    rewind::{DesktopRewindCheckpointSnapshot, RewindRestoreOutcome},
+    rewind::{ConversationMessageSnapshot, RewindRestoreOutcome, TurnRewindTarget},
     session::SessionModel,
     skills::ActiveSkillPayload,
+    thread_timeline::PersistedTimelineTurn,
     view::{PendingAssistantAux, PendingSubagentApprovalView, ThreadMessage},
 };
 
@@ -126,16 +127,20 @@ impl RuntimeHandle {
 
     pub fn fork_archive(
         &mut self,
-        archive: &crate::ports::ChatArchive,
-        desktop_messages: &[crate::rewind::ConversationMessageSnapshot],
+        archive: &ChatArchive,
+        desktop_messages: &[ConversationMessageSnapshot],
         anchor_index: usize,
-    ) -> Result<(
-        crate::ports::ChatArchive,
-        Vec<crate::rewind::ConversationMessageSnapshot>,
-        Value,
-    )> {
+    ) -> Result<ChatArchive> {
         self.backend
             .fork_archive(archive, desktop_messages, anchor_index)
+    }
+
+    pub fn import_forked_session(
+        &mut self,
+        title: &str,
+        archive: &ChatArchive,
+    ) -> Result<ThreadSessionListItem> {
+        self.backend.import_forked_session(title, archive)
     }
 
     pub fn load_cli_host_metadata(&mut self, agent_mode: &str) -> Result<CliHostMetadataSnapshot> {
@@ -358,38 +363,32 @@ impl RuntimeHandle {
         self.backend.can_rewind_message(message_id)
     }
 
-    pub fn record_rewind_checkpoint(
-        &mut self,
-        message_id: usize,
-        message_index: usize,
-        snapshot: DesktopRewindCheckpointSnapshot,
-    ) -> Result<()> {
-        self.backend
-            .record_rewind_checkpoint(message_id, message_index, snapshot)
-    }
-
     pub fn rewind_message(&mut self, message_id: usize) -> Result<RewindRestoreOutcome> {
         self.backend.rewind_message(message_id)
-    }
-
-    pub fn set_todo_session_key(&mut self, session_key: &str) -> Result<()> {
-        self.backend.set_todo_session_key(session_key)
     }
 
     pub fn list_session_todos(&mut self) -> Result<Vec<crate::rewind::HostTodoRecord>> {
         self.backend.list_session_todos()
     }
 
+    pub fn replace_session_todos(
+        &mut self,
+        records: Vec<crate::rewind::HostTodoRecord>,
+    ) -> Result<()> {
+        self.backend.replace_session_todos(records)
+    }
+
     pub fn submit_user_turn(
         &mut self,
         text: String,
         explicit_images: Option<Vec<String>>,
+        rewind: Option<TurnRewindTarget>,
     ) -> Result<()> {
-        self.backend.submit_user_turn(text, explicit_images)
+        self.backend.submit_user_turn(text, explicit_images, rewind)
     }
 
-    pub fn start_implementing(&mut self) -> Result<()> {
-        self.backend.start_implementing()
+    pub fn start_implementing(&mut self, rewind: Option<TurnRewindTarget>) -> Result<()> {
+        self.backend.start_implementing(rewind)
     }
 
     pub fn list_mcp_servers(&mut self) -> Result<Vec<ManagedMcpServer>> {
@@ -486,16 +485,17 @@ impl RuntimeHandle {
         self.backend.compact_history()
     }
 
-    pub fn replace_session_from_archive(&mut self, archive: &crate::ports::ChatArchive) {
-        self.backend.replace_session_from_archive(archive)
+    pub fn open_stored_session(
+        &mut self,
+        session: &ThreadSessionListItem,
+        rewindable_message_ids: &[usize],
+    ) -> Result<OpenSessionOutcome> {
+        self.backend
+            .open_stored_session(session, rewindable_message_ids)
     }
 
-    pub fn attach_or_open_chat_session(
-        &mut self,
-        chat_path: &Path,
-        archive: &crate::ports::ChatArchive,
-    ) -> Result<AttachChatSessionOutcome> {
-        self.backend.attach_or_open_chat_session(chat_path, archive)
+    pub fn session_workspace_root(&self) -> &std::path::Path {
+        self.backend.session_workspace_root()
     }
 
     pub fn fetch_live_chat_archive(&mut self) -> Result<ChatArchive> {
@@ -516,24 +516,37 @@ impl RuntimeHandle {
 
     pub fn fetch_live_desktop_timeline(
         &mut self,
-    ) -> Result<Option<Vec<crate::rewind::ConversationMessageSnapshot>>> {
+    ) -> Result<Option<Vec<ConversationMessageSnapshot>>> {
         self.backend.fetch_live_desktop_timeline()
     }
 
-    pub fn migrate_conversation_key(&mut self, conversation_key: &str) -> Result<()> {
-        self.backend.migrate_conversation_key(conversation_key)
+    pub fn timeline_push_due(&self) -> bool {
+        self.backend.timeline_push_due()
     }
 
-    pub fn activate_forked_session(
-        &mut self,
-        archive: &crate::ports::ChatArchive,
-        todos: Vec<crate::rewind::HostTodoRecord>,
-    ) -> Result<()> {
-        self.backend.activate_forked_session(archive, todos)
+    pub fn timeline_push_pending(&self) -> bool {
+        self.backend.timeline_push_pending()
     }
 
-    pub fn reset_session(&mut self) -> Result<()> {
-        self.backend.reset_session()
+    pub fn stored_timeline_turns_before(&self, projected_index: usize) -> usize {
+        self.backend.stored_timeline_turns_before(projected_index)
+    }
+
+    pub fn push_desktop_timeline(&mut self, timeline: &[PersistedTimelineTurn]) -> Result<()> {
+        self.backend.push_desktop_timeline(timeline)
+    }
+
+    pub fn start_new_session(&mut self) -> Result<()> {
+        self.backend.start_new_session()
+    }
+
+    pub fn session_id(&self) -> Option<&str> {
+        self.backend.session_id()
+    }
+
+    /// Leaves the daemon session when the client exits.
+    pub fn close_session(&mut self) {
+        self.backend.close_session()
     }
 
     pub fn run_session_start(&mut self, source: &str) -> Result<()> {

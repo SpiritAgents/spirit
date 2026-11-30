@@ -5,7 +5,6 @@ import { DesktopAssistantMessageStateMachine } from "../../../../packages/sessio
 import { DesktopConversationSnapshotView } from "../../../../packages/sessions/dist/host/conversation-snapshot.js";
 import { DesktopMessageTimeline } from "../../../../packages/sessions/dist/host/message-timeline.js";
 import { buildVisibleMessageSnapshots } from "../../../../packages/sessions/dist/host/message-snapshots.js";
-import { createDesktopRewindMetadata } from "../../../../packages/sessions/dist/host/rewind.js";
 import {
   DesktopRuntimeEventOrchestrator,
   splitRuntimeEventsForIncrementalFinishTaskPreview,
@@ -67,7 +66,6 @@ function createHarness() {
     setLastRuntimeError: () => {},
     refreshArchiveFromRuntime: () => {},
     dispatchExtensionEvent: () => {},
-    bindFileChangesToToolMessage: () => {},
   });
 
   return {
@@ -196,7 +194,7 @@ function rowToken(message) {
 function visibleRowTokens(messages) {
   return buildVisibleMessageSnapshots({
     messages,
-    rewind: createDesktopRewindMetadata(),
+    rewindableMessageIds: new Set(),
   }).map(rowToken);
 }
 
@@ -214,7 +212,7 @@ test("background completion shows Thinking before the first reasoning token", ()
     owner: { id: "fixture", pid: 1 },
     status: "completed",
     background: true,
-    outputPath: "/session/background-tasks/shell-task_0123456789ab.log",
+    outputPath: "/data/sessions/fixture/tasks/shell-task_0123456789ab.log",
     startedAtUnixMs: 1,
     updatedAtUnixMs: 2,
     endedAtUnixMs: 2,
@@ -242,7 +240,7 @@ test("background completion shows Thinking before the first reasoning token", ()
     buildVisibleMessageSnapshots({
       messages: timelineMessages,
       livePendingAux: pendingAux,
-      rewind: createDesktopRewindMetadata(),
+      rewindableMessageIds: new Set(),
     }).map(rowToken),
     [
       "user",
@@ -990,7 +988,7 @@ test("remove-pending after terminal web_search seeds after-tools Thinking placeh
     buildVisibleMessageSnapshots({
       messages: timelineMessages,
       livePendingAux: { kind: "thinking", statusText: "| Thinking…" },
-      rewind: createDesktopRewindMetadata(),
+      rewindableMessageIds: new Set(),
     }).map(rowToken),
     [
       "user",
@@ -1358,7 +1356,6 @@ function createContextUsageHarness(options = {}) {
     setLastRuntimeError: () => {},
     refreshArchiveFromRuntime: () => {},
     dispatchExtensionEvent: () => {},
-    bindFileChangesToToolMessage: () => {},
     resolveActiveModel: options.resolveActiveModel,
     resolveCatalogHints: options.resolveCatalogHints ?? (() => []),
     supportsCatalogRefresh: options.supportsCatalogRefresh,
@@ -1688,6 +1685,67 @@ test("non-shell tool-execution-finished keeps full output and refreshes full arg
   // Completion always refreshes args from the executed request, not the stale preview excerpt.
   assert.equal(tool?.argsExcerpt, JSON.stringify(request, null, 2));
   assert.equal(tool?.argsExcerpt?.includes("...<truncated>"), false);
+});
+
+test("tool-execution-finished bounds a multi-megabyte output excerpt", () => {
+  const harness = createHarness();
+  harness.pushUser("grep everything");
+
+  const hugeOutput = `GREP_HEAD_OK\n${"match\n".repeat(1_000_000)}GREP_TAIL_OK`;
+
+  harness.orchestrator.applyRuntimeHostEvents([
+    { kind: "begin-assistant-response" },
+    {
+      kind: "tool-execution-finished",
+      execution: {
+        toolCallId: "grep-huge",
+        toolName: "grep",
+        request: { name: "grep", pattern: "match" },
+        output: hugeOutput,
+        failed: false,
+      },
+    },
+  ]);
+
+  const tool = harness.timeline
+    .toMessages()
+    .find((message) => message.tool?.toolCallId === "grep-huge")?.tool;
+  const excerpt = tool?.outputExcerpt ?? "";
+  assert.ok(Buffer.byteLength(excerpt, "utf8") <= 64 * 1024);
+  assert.ok(excerpt.startsWith("GREP_HEAD_OK\n"));
+  assert.ok(excerpt.endsWith("GREP_TAIL_OK"));
+  assert.match(excerpt, /\[… \d+ bytes omitted …\]/u);
+});
+
+test("tool-execution-output-chunk keeps a long streamed excerpt bounded", () => {
+  const harness = createHarness();
+  harness.pushUser("stream a long build");
+  const request = { name: "shell", command: "pnpm run build" };
+
+  harness.orchestrator.applyRuntimeHostEvents([
+    { kind: "begin-assistant-response" },
+    { kind: "tool-call-started", toolCallId: "shell-long", toolName: "shell", request },
+  ]);
+  for (let index = 0; index < 300; index += 1) {
+    harness.orchestrator.applyRuntimeHostEvents([
+      {
+        kind: "tool-execution-output-chunk",
+        toolCallId: "shell-long",
+        toolName: "shell",
+        request,
+        chunk: `step-${index}\n`.repeat(200),
+      },
+    ]);
+  }
+
+  const tool = harness.timeline
+    .toMessages()
+    .find((message) => message.tool?.toolCallId === "shell-long")?.tool;
+  const excerpt = tool?.outputExcerpt ?? "";
+  assert.ok(Buffer.byteLength(excerpt, "utf8") <= 64 * 1024);
+  assert.ok(excerpt.startsWith("step-0\n"));
+  assert.ok(excerpt.endsWith("step-299\n"));
+  assert.equal(excerpt.match(/bytes omitted/gu)?.length, 1);
 });
 
 test("shell tool-execution-output-chunk appends while phase stays running", () => {

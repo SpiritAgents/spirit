@@ -3,11 +3,28 @@ title: Sessions
 description: Historique des fils, retour en arrière, bifurcation et worktrees git.
 ---
 
-Chaque conversation est une session. Les sessions sont stockées dans le répertoire de données {{product.name|mdx}} sous forme de fichiers de discussion versionnés (`chats/`, schéma v2) associés à des transcriptions durables (`transcripts/`, contenant `transcript.json` et des fichiers `subagents/*.json` facultatifs), et regroupées par espace de travail dans la barre latérale.
+Chaque conversation est une session, identifiée par un ID de session (un UUID) et regroupée par espace de travail dans la barre latérale. Les sessions sont enregistrées automatiquement au fil de la conversation, dans tous les clients : une session démarrée dans le CLI apparaît dans Desktop, et inversement, dès qu'elle a son premier tour.
+
+## Stockage
+
+Les sessions sont stockées dans une base de données SQLite, `{spiritDataDir}/sessions.db`. Elle est écrite en mode WAL, de sorte que `sessions.db-wal` et `sessions.db-shm` peuvent apparaître à côté. La base contient, pour chaque session, les métadonnées, l'historique de conversation, la chronologie de la conversation affichée dans l'interface, les points de contrôle de retour en arrière, les tâches à faire et les enregistrements des tâches en arrière-plan. Elle est gérée par le démon en arrière-plan : les clients (Desktop, CLI, Web) n'y écrivent pas directement, et elle n'est pas destinée à être modifiée à la main.
+
+Chaque session dispose aussi d'un répertoire de fichiers lisibles par l'agent, `{spiritDataDir}/sessions/{sessionId}/` :
+
+- `transcript.jsonl` — la transcription durable : un message JSON par ligne, en ajout seul, ce qui conserve les messages antérieurs à un compactage de l'historique
+- `subagents/{id}.jsonl` — transcriptions facultatives des sous-agents, au même format
+- `tasks/` — sortie des tâches en arrière-plan
+- `tool-outputs/` — sortie complète des appels d'outils dont la sortie était trop longue pour le contexte du modèle
+
+Les très gros instantanés de fichiers du retour en arrière (plus de 256 Kio) sont conservés sous forme de fichiers réservés à l'hôte dans `{spiritDataDir}/blobs/{sessionId}/` ; tout le reste du retour en arrière se trouve dans la base de données.
+
+La suppression d'une session supprime ses lignes dans la base de données ainsi que ses répertoires `sessions/{sessionId}/` et `blobs/{sessionId}/`.
+
+Pour lister ou exporter les sessions stockées depuis le terminal, utilisez `spirit session list` et `spirit session export` ; voir [CLI](../cli.mdx).
 
 ## Baux de session du runtime
 
-Un bail de session du runtime basé sur SQLite empêche deux hôtes actifs d'écrire simultanément dans la même session. Si un hôte précédent se termine anormalement alors qu'il détient un bail, l'hôte suivant vérifie si ce processus propriétaire est toujours actif et récupère atomiquement le bail expiré ; si le propriétaire est toujours en cours d'exécution, l'ouverture de la session vous indique plutôt de vous reconnecter à cet hôte.
+Un bail de session du runtime, stocké sous forme de ligne dans `sessions.db`, empêche deux hôtes actifs d'écrire simultanément dans la même session. Si un hôte précédent se termine anormalement alors qu'il détient un bail, l'hôte suivant vérifie si ce processus propriétaire est toujours actif et récupère atomiquement le bail expiré ; si le propriétaire est toujours en cours d'exécution, l'ouverture de la session vous indique plutôt de vous reconnecter à cet hôte.
 
 ## Retour en arrière
 

@@ -160,9 +160,9 @@ export interface HostCommandDelegate {
   checkoutPaneGitBranch(
     request: CommandPayloads["checkoutPaneGitBranch"]["request"],
   ): Promise<unknown>;
-  deleteSession(path: string): Promise<unknown>;
-  renameSession(path: string, displayName: string): Promise<unknown>;
-  setSessionPinned(path: string, pinned: boolean): Promise<unknown>;
+  deleteSession(sessionId: string): Promise<unknown>;
+  renameSession(sessionId: string, displayName: string): Promise<unknown>;
+  setSessionPinned(sessionId: string, pinned: boolean): Promise<unknown>;
   listWorkspaceFileReferenceSuggestions(
     request: CommandPayloads["listWorkspaceFileReferenceSuggestions"]["request"],
   ): Promise<unknown>;
@@ -327,7 +327,7 @@ const hostCommandDispatch = {
     ),
   listSessions: (host) => host.listSessions(),
   openSession: (host, payload) =>
-    host.openSession(payload.path, {
+    host.openSession(payload.sessionId, {
       ...(payload.activate === false || payload.activate === true
         ? { activate: payload.activate }
         : {}),
@@ -345,9 +345,10 @@ const hostCommandDispatch = {
   setPanePendingGitBranch: (host, payload) => host.setPanePendingGitBranch(payload.request),
   setPaneWorkLocation: (host, payload) => host.setPaneWorkLocation(payload.request),
   checkoutPaneGitBranch: (host, payload) => host.checkoutPaneGitBranch(payload.request),
-  deleteSession: (host, payload) => host.deleteSession(payload.path),
-  renameSession: (host, payload) => host.renameSession(payload.path, payload.displayName),
-  setSessionPinned: (host, payload) => host.setSessionPinned(payload.path, payload.pinned === true),
+  deleteSession: (host, payload) => host.deleteSession(payload.sessionId),
+  renameSession: (host, payload) => host.renameSession(payload.sessionId, payload.displayName),
+  setSessionPinned: (host, payload) =>
+    host.setSessionPinned(payload.sessionId, payload.pinned === true),
   listWorkspaceFileReferenceSuggestions: (host, payload) =>
     host.listWorkspaceFileReferenceSuggestions(payload.request),
   requestCodeCompletion: (host, payload) => host.requestCodeCompletion(payload.request),

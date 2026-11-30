@@ -5,11 +5,12 @@ import path from "node:path";
 import { fetchLinkPreviewDocument } from "@spiritagent/http/link-preview";
 import { configureServerConnector } from "@spiritagent/sessions/host/server-connector";
 import { connectOrSpawnServer } from "@spiritagent/server/client";
+import type { SessionRewindResult } from "@spiritagent/api/stored-sessions";
 import {
   hydrateTimelineSnapshotFromPersistence,
-  normalizeTimelineSnapshotForPersistence,
   timelinePersistedSnapshotToMessages,
   validateTimelineSnapshotV2,
+  type PersistedDesktopTimelineTurnSnapshot,
 } from "@spiritagent/sessions/host/chat-schema";
 
 import {
@@ -35,7 +36,6 @@ import {
   type RuntimeApprovalDecision,
   type RuntimeEvent,
   type PendingWorkspaceFile,
-  type RuntimeToolExecution,
   type SpiritLlmTransport,
   McpAppToolApprovalRequiredError,
   type LlmActiveSkill,
@@ -47,14 +47,12 @@ import {
   localFileAttachmentFromPath,
   workspaceFileReferenceAttachmentFromPath,
   classifyLocalFileComposerRoute as resolveLocalFileComposerRoute,
-  restoreHostFileChanges,
   type HostRecordedFileChange,
   gitBranchLabelForBasicInfo,
 } from "@spiritagent/workspace";
 import { type LocalFileComposerRoute } from "@spiritagent/api/local-file-composer-route";
 import { type HostDreamScope } from "@spiritagent/automations/dreams";
-import { type HostTodoRecord } from "@spiritagent/sessions/todo-store";
-import { type HostTodoScope } from "@spiritagent/api/tools";
+import { type HostTodoRecord } from "@spiritagent/api/tools";
 import { type ApprovalLevel } from "@spiritagent/api/approval-level";
 import { normalizeApprovalLevel } from "@spiritagent/permissions/approval-level";
 import { normalizeWorkLocationKind } from "@spiritagent/workspace/git-workspace";
@@ -97,7 +95,6 @@ import type {
   CommitChangesRequest,
   CheckoutGitBranchRequest,
   ConversationMessageSnapshot,
-  ConversationTodoSnapshot,
   CreateRuleRequest,
   CreateSkillRequest,
   DeleteExtensionRequest,
@@ -129,7 +126,6 @@ import type {
   DeleteSkillRequest,
   DesktopSnapshot,
   WorkspaceContentInvalidation,
-  FileRewindWarning,
   InvokeExtensionActionRequest,
   SaveHookEntryRequest,
   UpdateExtensionSettingsRequest,
@@ -293,6 +289,7 @@ import {
   reorderQueuedUserTurnCommand,
 } from "@spiritagent/sessions/host/message-queue";
 import {
+  ensureStoredSessionBundleRegistered,
   openSessionBackgroundCommand,
   openSessionCommand,
   resetSessionBackgroundCommand,
@@ -331,7 +328,7 @@ import {
   withOptionalPaneSessionActivation,
   type PaneSessionScopeHostContext,
 } from "@spiritagent/sessions/host/host-pane-session-scope";
-import { resolvePendingApprovalSessionPath } from "@spiritagent/sessions/lib/pane-pending-turn-routing";
+import { resolvePendingApprovalSessionId } from "@spiritagent/sessions/lib/pane-pending-turn-routing";
 import {
   switchPaneModelCommand,
   type PaneModelHostContext,
@@ -418,39 +415,20 @@ import {
 } from "@spiritagent/sessions/host/conversation-continuation";
 import { syncLivePendingAuxSnapshot } from "@spiritagent/sessions/host/live-snapshot-sync";
 import {
-  buildConversationTodoSnapshot as buildConversationTodoSnapshotFromService,
   cancelTodoClearing as cancelTodoClearingFromService,
-  finalizeTodoScopeForNewActiveBundle as finalizeTodoScopeForNewActiveBundleFromService,
-  maybeRefreshRuntimeAfterTodoScopeChange as maybeRefreshRuntimeAfterTodoScopeChangeFromService,
-  reconcileTodoScopeAfterSessionPathChange as reconcileTodoScopeAfterSessionPathChangeFromService,
   refreshTodoSnapshotForBundle as refreshTodoSnapshotForBundleFromService,
-  resolveTodoSessionKeyForBundle as resolveTodoSessionKeyForBundleFromService,
-  scheduleTodoClearing as scheduleTodoClearingFromService,
   type SessionTodosHostContext,
 } from "@spiritagent/sessions/host/session-todos-host";
-import {
-  applyTodosAfterRewind as applyTodosAfterRewindFromService,
-  bindFileChangesToToolMessage as bindFileChangesToToolMessageFromService,
-  buildRewindCheckpointSnapshot as buildRewindCheckpointSnapshotFromService,
-  recordHostFileChange as recordHostFileChangeFromService,
-  recordRewindCheckpoint as recordRewindCheckpointFromService,
-  restoreBeforeRewindCheckpoint as restoreBeforeRewindCheckpointFromService,
-  type RewindHostContext,
-} from "@spiritagent/sessions/host/rewind-host";
+import { applyToolFileChange } from "@spiritagent/sessions/host/tool-file-change";
 import { ensureInitializedCommand, type HostInitializationContext } from "./host-initialization.js";
 import {
   buildArchiveAssistantAuxFromConversation,
   buildArchiveMessagesFromConversation,
   buildLlmHistoryFallbackFromDesktopMessages,
-  deriveDisplayNameFromSeed,
-  restoreStoredSessionState,
   type EphemeralSessionRecord,
   nextMessageIdFromMessages,
   removeEphemeralSessionRecord,
 } from "@spiritagent/sessions/host/sessions";
-import { prepareSessionTitleForFirstUserTurn as resetSessionTitleForFirstUserTurn } from "@spiritagent/sessions/host/session-title-first-turn";
-import { applyGeneratedSessionTitle } from "@spiritagent/sessions/host/session-title-service";
-import { isForegroundProvisionalSessionPath } from "@spiritagent/sessions/lib/session-path-kind";
 import {
   abortCodeCompletionCommand,
   clearCodeCompletionStateForWorkspace,
@@ -470,12 +448,7 @@ import {
   forceRefreshModelCatalogForProvider,
 } from "@spiritagent/sessions/host/model-catalog-startup-refresh";
 import {
-  defaultNewSessionPath,
-  isProvisionalSessionPath,
-  isSideChatProvisionalSessionPath,
   loadHostMetadata,
-  loadStoredSession,
-  saveStoredSession,
   modelSecretKeyPresence,
   resolveApiKeyForConfigModel,
   createDesktopExtensionStateStore,
@@ -499,17 +472,13 @@ import {
   abortRemoteDesktopShell,
   moveRemoteDesktopTaskToBackground,
   closeRemoteDesktopRuntime,
-  closeRemoteDesktopConversation,
   closeSharedDesktopServerClient,
   notifyDesktopServerRefreshExtensions,
-  createRemoteDesktopRuntime,
   disposeRemoteDesktopRuntime,
   ensureRemoteChildSessionArchivesFresh,
   resolveRemoteUserSessionTarget,
   exportRemoteDesktopState,
-  migrateRemoteConversationKey,
   openRemoteDesktopRuntime,
-  remoteDesktopSessionId,
   replyRemoteWorkspaceCapabilityTrust,
   replyRemoteExtensionUi,
   remoteDesktopRuntimeNeedsProjection,
@@ -521,7 +490,6 @@ import { buildDesktopUiMarkdownPromptSection } from "@spiritagent/sessions/host/
 import { buildActiveSkillPayload } from "@spiritagent/sessions/host/skills";
 import { buildDreamContextText, emptyDreamCollectorSnapshot } from "./dreams.js";
 import { resolveSecondaryLanguageModelProfile } from "@spiritagent/sessions/host/secondary-language-model";
-import { createTodoScope } from "@spiritagent/sessions/host/todos";
 import {
   buildDesktopExtensionListItems,
   buildDesktopExtensionToolDefinitions,
@@ -570,6 +538,8 @@ import {
 import {
   basicInfoHostFromClientHost,
   buildAvailableWorkspaces,
+  cloneArchiveHistory,
+  cloneArchiveSubagentSessions,
   currentApiBase,
   mapPendingQuestions,
   sameDreamCollectorSnapshot,
@@ -607,15 +577,15 @@ import {
 } from "@spiritagent/sessions/host/git";
 import { generateWorktreeNamesFromModelTask } from "./ephemeral-llm-tasks.js";
 import { buildSubagentViewerSnapshot } from "@spiritagent/sessions/host/subagent-viewer";
-import { persistDesktopSessionBundle } from "@spiritagent/sessions/host/session-persistence";
+import {
+  markTimelinesPersisted,
+  persistDesktopSessionBundle,
+} from "@spiritagent/sessions/host/session-persistence";
+import { releaseSessionBundle } from "@spiritagent/sessions/host/session-release";
+import { rewindDaemonSession } from "@spiritagent/sessions/host/daemon-sessions";
 import { SessionRegistry } from "@spiritagent/sessions/host/session-registry";
 import { WorkspaceToolTabsStore } from "@spiritagent/sessions/host/workspace-tool-tabs-store";
-import type { SessionBundle } from "@spiritagent/sessions/host/session-bundle";
-import {
-  loadRewindCheckpointSnapshot,
-  loadRewindFileChange,
-  type DesktopRewindCheckpointSnapshot,
-} from "@spiritagent/sessions/host/rewind";
+import { markSessionStarted, type SessionBundle } from "@spiritagent/sessions/host/session-bundle";
 
 export { setDesktopExtensionHostAdapter };
 
@@ -746,14 +716,16 @@ export class DesktopHostService {
     path.join(spiritDataDir(), "workspace-tool-tabs.json"),
   );
   private mcpAppSandboxUrlProvider: (() => string | undefined) | undefined;
-  private readonly pendingMcpAppContextsBySessionKey = new Map<
+  private readonly pendingMcpAppContextsBySessionId = new Map<
     string,
     Map<string, import("@spiritagent/agent-core").ToolAgentMcpAppContext>
   >();
   private state: HostState | undefined;
   private readonly sessionSettled = createSessionSettleTracker<SessionBundle>();
   private readonly sessionRegistry = new SessionRegistry((bundle) => {
-    void closeRemoteDesktopRuntime(bundle.runtime);
+    void releaseSessionBundle(bundle).catch((error) => {
+      console.warn("[desktop-host] releasing a session failed", error);
+    });
   });
   /** Active bundle runtime mirror for legacy call sites; use `bundle.runtime` in session ticks. */
   private runtime: DesktopHostRuntime | undefined;
@@ -851,7 +823,7 @@ export class DesktopHostService {
     import("@spiritagent/lsp").LspService
   >();
   private lspSnapshot = defaultDesktopLspSnapshot();
-  private visiblePaneSessionPaths: string[] = [];
+  private visiblePaneSessionIds: string[] = [];
   private readonly paneSessionSliceCache = new Map<
     string,
     { signature: string; slice: PaneSessionSlice }
@@ -893,18 +865,6 @@ export class DesktopHostService {
   private workspaceCapabilityTrustTail: Promise<void> = Promise.resolve();
   /** sessionStart may await interactive trust; never run it while holding runSerialized. */
   private sessionStartTail: Promise<void> = Promise.resolve();
-
-  private replaceVisiblePaneSessionPath(before: string, after: string): void {
-    const beforeResolved = path.resolve(before);
-    const afterResolved = path.resolve(after);
-    if (beforeResolved === afterResolved || this.visiblePaneSessionPaths.length === 0) {
-      return;
-    }
-    this.visiblePaneSessionPaths = this.visiblePaneSessionPaths.map((entry) =>
-      path.resolve(entry) === beforeResolved ? afterResolved : path.resolve(entry),
-    );
-    this.sessionRegistry.setProtectedSessionPaths(this.visiblePaneSessionPaths);
-  }
 
   private orchestrationFor(bundle: SessionBundle): {
     assistantMessages: DesktopAssistantMessageStateMachine;
@@ -1041,9 +1001,8 @@ export class DesktopHostService {
       isRuntimeBusy: () => this.runtime?.isBusy() === true,
       activeBundle: () => this.activeBundle(),
       activeSessionId: () => this.sessionRegistry.activeSessionId(),
-      bundleRuntimeIsBusy: (sessionPath) =>
-        isSessionBundleBusy(this.sessionRegistry.get(sessionPath)),
-      bundleForSessionPath: (sessionPath) => this.sessionRegistry.findBySessionPath(sessionPath),
+      bundleRuntimeIsBusy: (sessionId) => isSessionBundleBusy(this.sessionRegistry.get(sessionId)),
+      bundleForSessionId: (sessionId) => this.sessionRegistry.get(sessionId),
       refreshGitState: () => this.refreshGitState(),
       refreshRuntimeForActiveBundle: () => this.refreshRuntimeForBundle(this.activeBundle()),
       syncActiveRuntimePointer: () => this.syncActiveRuntimePointer(),
@@ -1086,15 +1045,6 @@ export class DesktopHostService {
       refreshRuntimeForBundle: (bundle) => this.refreshRuntimeForBundle(bundle),
       syncActiveRuntimePointer: () => this.syncActiveRuntimePointer(),
       clearAssistantContinuationMarkers: (bundle) => this.clearAssistantContinuationMarkers(bundle),
-      resolveTodoSessionKeyForBundle: (bundle) => this.resolveTodoSessionKeyForBundle(bundle),
-      ensureActiveSession: (displayText, bundle) => this.ensureActiveSession(displayText, bundle),
-      prepareSessionTitleForFirstUserTurn: (displayText, bundle) =>
-        this.prepareSessionTitleForFirstUserTurn(displayText, bundle),
-      reconcileTodoScopeAfterSessionPathChange: (bundle, previousSessionKey) =>
-        this.reconcileTodoScopeAfterSessionPathChange(bundle, previousSessionKey),
-      maybeRefreshRuntimeAfterTodoScopeChange: (bundle, previousSessionKey) =>
-        this.maybeRefreshRuntimeAfterTodoScopeChange(bundle, previousSessionKey),
-      buildRewindCheckpointSnapshot: (bundle) => this.buildRewindCheckpointSnapshot(bundle),
       allocateMessageId: (bundle) => this.allocateMessageId(bundle),
       resetStreamingPlacementState: (full, bundle) =>
         this.resetStreamingPlacementState(full, bundle),
@@ -1110,12 +1060,6 @@ export class DesktopHostService {
         }),
       ensureToolExecutor: (bundle) => this.ensureToolExecutor(bundle),
       refreshArchiveFromRuntime: (bundle) => this.refreshArchiveFromRuntime(bundle),
-      recordRewindCheckpoint: (messageId, beforeUserCheckpoint, bundle) =>
-        this.recordRewindCheckpoint(
-          messageId,
-          beforeUserCheckpoint as DesktopRewindCheckpointSnapshot | undefined,
-          bundle,
-        ),
       orchestrationFor: (bundle) => this.orchestrationFor(bundle),
       rebuildMessageTimelineFromMessages: (bundle) =>
         this.rebuildMessageTimelineFromMessages(bundle),
@@ -1123,7 +1067,7 @@ export class DesktopHostService {
       refreshTodoSnapshotForBundle: (bundle) => this.refreshTodoSnapshotForBundle(bundle),
       buildSnapshot: () => this.buildSnapshot(),
       startDreamCollectorIfNeeded: () => this.startDreamCollectorIfNeeded(),
-      persistSessionBundle: (bundle, options) => this.persistSessionBundle(bundle, options),
+      persistSessionBundle: (bundle) => this.persistSessionBundle(bundle),
       syncSubagentToolStreamingOutput: (bundle) => this.syncSubagentToolStreamingOutput(bundle),
       markInterruptedToolsInCurrentTurn: () => this.markInterruptedToolsInCurrentTurn(),
       markAssistantMessageContinuable: (content) => this.markAssistantMessageContinuable(content),
@@ -1143,7 +1087,6 @@ export class DesktopHostService {
       validateWorktreeBootstrapPreconditions: () => this.validateWorktreeBootstrapPreconditions(),
       executeWorktreeBootstrap: (userPrompt) =>
         this.executeWorktreeBootstrapForActiveBundle(userPrompt),
-      resolveWorktreeBootstrapSessionKey: () => this.activeBundle().id,
       setLastRuntimeError: (error) => {
         this.lastRuntimeError = error;
       },
@@ -1254,12 +1197,11 @@ export class DesktopHostService {
       currentWorkspaceRoot: () => this.state?.workspaceRoot,
       currentRuntime: () => this.runtime,
       sessionRegistry: () => this.sessionRegistry,
-      persistSessionBundle: (bundle, options) => this.persistSessionBundle(bundle, options),
-      finalizeTodoScopeForNewActiveBundle: (bundle, workspaceRoot) =>
-        this.finalizeTodoScopeForNewActiveBundle(bundle, workspaceRoot),
+      persistSessionBundle: (bundle) => this.persistSessionBundle(bundle),
+      prepareNewSessionBundle: (bundle) => this.prepareNewSessionBundle(bundle),
       resetStreamingPlacementState: (full, bundle) =>
         this.resetStreamingPlacementState(full, bundle),
-      findEphemeralSession: (filePath) => this.findEphemeralSession(filePath),
+      findEphemeralSession: (sessionId) => this.findEphemeralSession(sessionId),
       createMessageTimelineFromMessages: (messages, timelineSnapshot) =>
         this.createMessageTimelineFromMessages(messages, timelineSnapshot),
       syncPlanStateForBundle: (bundle) => this.syncPlanStateForBundle(bundle),
@@ -1272,7 +1214,6 @@ export class DesktopHostService {
       flushDeferredRuntimeRefreshIfIdle: (bundle) => this.flushDeferredRuntimeRefreshIfIdle(bundle),
       ensureToolExecutor: (bundle) => this.ensureToolExecutor(bundle),
       refreshRuntimeForBundle: (bundle) => this.refreshRuntimeForBundle(bundle),
-      resolveTodoSessionKeyForBundle: (bundle) => this.resolveTodoSessionKeyForBundle(bundle),
       setLastRuntimeError: (error) => {
         this.lastRuntimeError = error;
       },
@@ -1298,12 +1239,11 @@ export class DesktopHostService {
   private sessionSplitContext(): SessionSplitHostContext {
     return {
       ...this.sessionActivationContext(),
-      visiblePaneSessionPaths: () => this.visiblePaneSessionPaths,
-      setVisiblePaneSessionPaths: (paths) => {
-        this.visiblePaneSessionPaths = [...paths];
-        this.sessionRegistry.setProtectedSessionPaths(paths);
+      visiblePaneSessionIds: () => this.visiblePaneSessionIds,
+      setVisiblePaneSessionIds: (sessionIds) => {
+        this.visiblePaneSessionIds = [...sessionIds];
+        this.sessionRegistry.setProtectedSessionIds(sessionIds);
       },
-      resolveTodoSessionKeyForBundle: (bundle) => this.resolveTodoSessionKeyForBundle(bundle),
     };
   }
 
@@ -1325,8 +1265,8 @@ export class DesktopHostService {
       adoptNoWorkspaceForForeground: (options) =>
         this.adoptNoWorkspaceBindingForActiveBundle(options),
       refreshRuntimeForBundle: (bundle) => this.refreshRuntimeForBundle(bundle),
-      invalidatePaneSessionSliceCache: (sessionPath) => {
-        this.paneSessionSliceCache.delete(path.resolve(sessionPath));
+      invalidatePaneSessionSliceCache: (sessionId) => {
+        this.paneSessionSliceCache.delete(sessionId);
       },
       invalidateAllPaneSessionSliceCache: () => {
         this.paneSessionSliceCache.clear();
@@ -1335,7 +1275,7 @@ export class DesktopHostService {
   }
 
   private async ensureVisiblePaneScopedGit(): Promise<void> {
-    if (this.visiblePaneSessionPaths.length <= 1) {
+    if (this.visiblePaneSessionIds.length <= 1) {
       return;
     }
     await ensureVisiblePaneScopedGitSnapshots(this.paneWorkspaceContext());
@@ -1347,8 +1287,8 @@ export class DesktopHostService {
       ...this.sessionSplitContext(),
       adoptActiveModelForForeground: (modelRef) => this.adoptActiveModelForForeground(modelRef),
       refreshRuntimeForBundle: (bundle) => this.refreshRuntimeForBundle(bundle),
-      invalidatePaneSessionSliceCache: (sessionPath) => {
-        this.paneSessionSliceCache.delete(path.resolve(sessionPath));
+      invalidatePaneSessionSliceCache: (sessionId) => {
+        this.paneSessionSliceCache.delete(sessionId);
       },
       invalidateAllPaneSessionSliceCache: () => {
         this.paneSessionSliceCache.clear();
@@ -1386,11 +1326,6 @@ export class DesktopHostService {
       await this.refreshRuntimeForBundle(bundle);
     }
     this.syncActiveRuntimePointer();
-    // Syncing pane model on session switch must not bump sidebar list order.
-    await this.persistSessionBundle(bundle, {
-      fromRuntime: this.runtime,
-      bumpListSortAt: false,
-    });
   }
 
   private async syncHostActiveModelToActiveBundle(
@@ -1492,35 +1427,7 @@ export class DesktopHostService {
       todoClearingBySession: () => this.todoClearingBySession,
       runSerialized: <T>(work: () => Promise<T>, label?: string) => this.runSerialized(work, label),
       getActiveBundle: () => this.sessionRegistry.getActive(),
-      ensureToolExecutor: (bundle) => this.ensureToolExecutor(bundle),
-      refreshRuntimeForBundle: (bundle) => this.refreshRuntimeForBundle(bundle),
-      syncActiveRuntimePointer: () => this.syncActiveRuntimePointer(),
-      activeSessionId: () => this.sessionRegistry.activeSessionId(),
       emitLiveSnapshotUpdate: () => this.emitLiveSnapshotUpdate(),
-    };
-  }
-
-  /** When a bundle is passed, the rewind record applies to that bundle (background queue drain); otherwise it defaults to the foreground active one. */
-  private rewindHostContext(bundle?: SessionBundle): RewindHostContext {
-    const target = () => bundle ?? this.activeBundle();
-    return {
-      state: () => this.state,
-      requireState: () => this.requireState(),
-      activeBundle: () => target(),
-      activeSessionId: () => this.sessionRegistry.activeSessionId(),
-      runtime: () => (bundle ? bundle.runtime : this.runtime),
-      requireRuntime: () => this.requireRuntime(),
-      desktopMessages: () => target().messageTimeline.toMessages(),
-      archiveMessages: () =>
-        buildArchiveMessagesFromConversation(target().messageTimeline.toMessages()),
-      archiveAssistantAux: () =>
-        buildArchiveAssistantAuxFromConversation(target().messageTimeline.toMessages()),
-      resolveTodoSessionKeyForBundle: (bundle) => this.resolveTodoSessionKeyForBundle(bundle),
-      cancelTodoClearing: (sessionKey) => this.cancelTodoClearing(sessionKey),
-      refreshTodoSnapshotForBundle: (bundle) => this.refreshTodoSnapshotForBundle(bundle),
-      createMessageTimelineFromMessages: (messages) =>
-        this.createMessageTimelineFromMessages(messages),
-      resetStreamingPlacementState: (full) => this.resetStreamingPlacementState(full),
     };
   }
 
@@ -1602,9 +1509,6 @@ export class DesktopHostService {
       dispatchExtensionEvent: (event) => {
         void this.dispatchExtensionEvent(event);
       },
-      bindFileChangesToToolMessage: (execution, messageId) => {
-        this.bindFileChangesToToolMessage(bundle, execution, messageId);
-      },
       onTodoStoreMutated: () => {
         void this.runSerialized(async () => {
           await this.refreshTodoSnapshotForBundle(bundle);
@@ -1673,7 +1577,7 @@ export class DesktopHostService {
         if (basicInfoHost) {
           bundle.basicInfoHost = basicInfoHost;
         }
-        await this.finalizeTodoScopeForNewActiveBundle(bundle, state.workspaceRoot);
+        await this.prepareNewSessionBundle(bundle);
         this.lastRuntimeError = "";
         return this.buildSnapshotProjectedForBundle(bundle);
       }
@@ -1903,12 +1807,10 @@ export class DesktopHostService {
     this.mcpAppSandboxUrlProvider = provider;
   }
 
-  private resolveMcpAppTargetBundle(sessionPath?: string): SessionBundle {
-    const trimmed = sessionPath?.trim();
+  private resolveMcpAppTargetBundle(sessionId?: string): SessionBundle {
+    const trimmed = sessionId?.trim();
     if (trimmed) {
-      const bundle =
-        this.sessionRegistry.findBySessionPath(trimmed) ??
-        this.sessionRegistry.findBySessionPath(path.resolve(trimmed));
+      const bundle = this.sessionRegistry.get(trimmed);
       if (!bundle) {
         throw new Error(`Session not found: ${trimmed}`);
       }
@@ -1922,7 +1824,7 @@ export class DesktopHostService {
   ): Promise<import("@spiritagent/api/types").McpAppReadResourceResponse> {
     await this.ensureInitialized();
     const state = this.requireState();
-    const bundle = this.resolveMcpAppTargetBundle(request.sessionPath);
+    const bundle = this.resolveMcpAppTargetBundle(request.sessionId);
     if (bundle.runtime) {
       return bundle.runtime.mcpAppReadResource(request.server, request.uri);
     }
@@ -1936,7 +1838,7 @@ export class DesktopHostService {
   ): Promise<import("@spiritagent/api/types").McpAppCallToolResponse> {
     await this.ensureInitialized();
     const state = this.requireState();
-    const bundle = this.resolveMcpAppTargetBundle(request.sessionPath);
+    const bundle = this.resolveMcpAppTargetBundle(request.sessionId);
     if (bundle.runtime) {
       return bundle.runtime.mcpAppCallTool(
         request.server,
@@ -1971,7 +1873,7 @@ export class DesktopHostService {
     request: import("@spiritagent/api/types").McpAppUpdateModelContextRequest,
   ): Promise<{ ok: true }> {
     await this.ensureInitialized();
-    const bundle = this.resolveMcpAppTargetBundle(request.sessionPath);
+    const bundle = this.resolveMcpAppTargetBundle(request.sessionId);
     const entry: import("@spiritagent/agent-core").ToolAgentMcpAppContext = {
       appId: request.appId,
       server: request.server,
@@ -1985,11 +1887,10 @@ export class DesktopHostService {
       await bundle.runtime.mcpAppUpdateModelContext(entry);
       return { ok: true };
     }
-    const sessionKey = bundle.activeSession?.filePath ?? bundle.id;
-    let entries = this.pendingMcpAppContextsBySessionKey.get(sessionKey);
+    let entries = this.pendingMcpAppContextsBySessionId.get(bundle.id);
     if (!entries) {
       entries = new Map();
-      this.pendingMcpAppContextsBySessionKey.set(sessionKey, entries);
+      this.pendingMcpAppContextsBySessionId.set(bundle.id, entries);
     }
     if (!entry.text?.trim() && !entry.structuredContent) {
       entries.delete(entry.appId);
@@ -2157,7 +2058,7 @@ export class DesktopHostService {
           state.workspaceRoot,
           toolExecutor,
           gitBranchLabelForBasicInfo(state.git),
-          this.activeBundle().activeSession?.filePath ?? this.activeBundle().id,
+          this.activeBundle().id,
         ),
       );
       const exportedAtUnixSecs = Math.floor(Date.now() / 1000);
@@ -2224,27 +2125,27 @@ export class DesktopHostService {
         throw new Error(i18n.t("error.messageRequired"));
       }
 
-      const targetSessionPath = request.sessionPath?.trim();
+      const targetSessionId = request.sessionId?.trim();
       const previousActive = this.sessionRegistry.getActive();
       const previousActiveId = this.sessionRegistry.activeSessionId();
       let restoredActive = false;
 
       const restorePreviousActive = () => {
         if (!restoredActive && previousActive && previousActiveId) {
-          this.sessionRegistry.activateExisting(previousActive);
+          this.sessionRegistry.activate(previousActive);
           this.syncActiveRuntimePointer();
           restoredActive = true;
         }
       };
 
       try {
-        if (targetSessionPath) {
-          const targetBundle = this.sessionRegistry.findBySessionPath(targetSessionPath);
+        if (targetSessionId) {
+          const targetBundle = this.sessionRegistry.get(targetSessionId);
           if (!targetBundle) {
             throw new Error("Session not found.");
           }
           if (this.sessionRegistry.getActive() !== targetBundle) {
-            this.sessionRegistry.activateExisting(targetBundle);
+            this.sessionRegistry.activate(targetBundle);
             this.syncActiveRuntimePointer();
           }
         }
@@ -2253,7 +2154,6 @@ export class DesktopHostService {
         const bundle = this.activeBundle();
         const explicitWorkspaceFiles = await this.resolveMergedExplicitWorkspaceFiles(request);
         const turnSkills = await this.resolveTurnSkillsFromChipAliases(request.skillChipAliases);
-        const resolvedTargetPath = targetSessionPath ? path.resolve(targetSessionPath) : null;
         let snapshot: DesktopSnapshot;
         if (canEnqueueUserTurn(bundle)) {
           snapshot = await enqueueUserTurnCommand(this.sessionTurnContext(), {
@@ -2277,11 +2177,7 @@ export class DesktopHostService {
           });
         }
 
-        if (resolvedTargetPath) {
-          const promotedPath = path.resolve(bundle.activeSession?.filePath ?? bundle.id);
-          if (promotedPath !== resolvedTargetPath) {
-            this.replaceVisiblePaneSessionPath(resolvedTargetPath, promotedPath);
-          }
+        if (targetSessionId) {
           restorePreviousActive();
           return this.buildSnapshotProjectedForBundle(bundle);
         }
@@ -2364,33 +2260,33 @@ export class DesktopHostService {
   async abortConversation(request: AbortConversationRequest = {}): Promise<DesktopSnapshot> {
     await this.ensureInitialized(undefined, { fastPath: true });
 
-    const targetSessionPath = request.sessionPath?.trim();
+    const targetSessionId = request.sessionId?.trim();
     const previousActive = this.sessionRegistry.getActive();
     const previousActiveId = this.sessionRegistry.activeSessionId();
     let restoredActive = false;
 
     const restorePreviousActive = () => {
       if (!restoredActive && previousActive && previousActiveId) {
-        this.sessionRegistry.activateExisting(previousActive);
+        this.sessionRegistry.activate(previousActive);
         this.syncActiveRuntimePointer();
         restoredActive = true;
       }
     };
 
     try {
-      if (targetSessionPath) {
-        const targetBundle = this.sessionRegistry.findBySessionPath(targetSessionPath);
+      if (targetSessionId) {
+        const targetBundle = this.sessionRegistry.get(targetSessionId);
         if (!targetBundle) {
           throw new Error("Session not found.");
         }
         if (this.sessionRegistry.getActive() !== targetBundle) {
-          this.sessionRegistry.activateExisting(targetBundle);
+          this.sessionRegistry.activate(targetBundle);
           this.syncActiveRuntimePointer();
         }
       }
 
       const snapshot = await abortConversationCommand(this.sessionTurnContext());
-      if (targetSessionPath) {
+      if (targetSessionId) {
         restorePreviousActive();
         return this.buildSnapshot();
       }
@@ -2445,53 +2341,14 @@ export class DesktopHostService {
         throw new Error(i18n.t("error.invalidMessageId"));
       }
 
-      const checkpoint = this.activeBundle().rewind.checkpoints.find(
-        (candidate) => candidate.messageId === request.messageId,
-      );
-      if (!checkpoint) {
+      const bundle = this.activeBundle();
+      if (!bundle.rewindableMessageIds.has(request.messageId)) {
         throw new Error(i18n.t("error.noCheckpoint"));
       }
-
-      const snapshot = await loadRewindCheckpointSnapshot(
-        spiritDataDir(),
-        this.activeBundle().rewind.sessionId,
-        checkpoint.id,
-      );
-      if (!snapshot) {
-        throw new Error(i18n.t("error.checkpointFileMissing"));
-      }
-
-      const changesToRestore = this.activeBundle()
-        .rewind.fileChanges.filter((change) => change.sequence > checkpoint.sequence)
-        .sort((left, right) => left.sequence - right.sequence);
-      const loadedChanges: HostRecordedFileChange[] = [];
-      const missingWarnings: FileRewindWarning[] = [];
-      for (const metadata of changesToRestore) {
-        const stored = await loadRewindFileChange(
-          spiritDataDir(),
-          this.activeBundle().rewind.sessionId,
-          metadata.id,
-        );
-        if (stored) {
-          loadedChanges.push(stored);
-        } else {
-          missingWarnings.push({
-            changeId: metadata.id,
-            path: metadata.resolvedPath,
-            action: metadata.kind,
-            message: i18n.t("error.fileChangeSnapshotMissing"),
-          });
-        }
-      }
-
-      const restoreResult = await restoreHostFileChanges(loadedChanges);
-      this.activeBundle().rewindWarnings = [
-        ...missingWarnings,
-        ...restoreResult.warnings.map((warning) => ({ ...warning })),
-      ];
-
-      this.restoreBeforeRewindCheckpoint(snapshot, checkpoint.sequence);
-      await this.applyTodosAfterRewind(snapshot);
+      // Changes still on their way to the daemon would be stored on top of the rewound session.
+      await bundle.runtime?.timelinePushesSettled();
+      this.applyRewindResult(bundle, await rewindDaemonSession(bundle.id, request.messageId));
+      await this.refreshTodoSnapshotForBundle(bundle);
       return this.submitUserTurnAfterInitialized(request.text, {
         preserveRewindWarnings: true,
         explicitWorkspaceFiles: await this.resolveExplicitLocalFileAttachments(
@@ -2620,7 +2477,7 @@ export class DesktopHostService {
   ): Promise<DesktopSnapshot> {
     this.activeBundle().rewindWarnings = [];
     this.clearAssistantContinuationMarkers();
-    this.ensureActiveSession(displayText);
+    markSessionStarted(this.activeBundle());
     const userMessage: ConversationMessageSnapshot = {
       id: this.allocateMessageId(),
       role: "user",
@@ -2641,11 +2498,11 @@ export class DesktopHostService {
 
   async poll(request?: import("@spiritagent/api/types").PollRequest): Promise<DesktopSnapshot> {
     await pollCommand(this.sessionTurnContext());
-    const sessionPath = request?.sessionPath?.trim();
-    if (!sessionPath) {
+    const sessionId = request?.sessionId?.trim();
+    if (!sessionId) {
       return this.buildSnapshot();
     }
-    const bundle = this.sessionRegistry.findBySessionPath(path.resolve(sessionPath));
+    const bundle = this.sessionRegistry.get(sessionId);
     if (!bundle) {
       return this.buildSnapshot();
     }
@@ -2665,29 +2522,7 @@ export class DesktopHostService {
       );
       if (userSession) {
         this.subagentViewerTargetToolCallId = null;
-        const sessionPath = userSession.conversationKey;
-        const stored = await loadStoredSession(sessionPath);
-        const workLocation = userSession.workLocation ?? "local";
-        const nextStored = {
-          ...stored,
-          workspaceRoot: userSession.workspaceRoot,
-          workLocation,
-        };
-        if (userSession.worktreePath) nextStored.worktreePath = userSession.worktreePath;
-        else delete nextStored.worktreePath;
-        if (userSession.worktreeBranch) nextStored.worktreeBranch = userSession.worktreeBranch;
-        else delete nextStored.worktreeBranch;
-        await saveStoredSession(sessionPath, nextStored);
-        const loadedBundle = this.sessionRegistry.findBySessionPath(path.resolve(sessionPath));
-        if (loadedBundle) {
-          loadedBundle.workspaceRoot = userSession.workspaceRoot;
-          loadedBundle.workLocation = workLocation;
-          if (userSession.worktreePath) loadedBundle.worktreePath = userSession.worktreePath;
-          else delete loadedBundle.worktreePath;
-          if (userSession.worktreeBranch) loadedBundle.worktreeBranch = userSession.worktreeBranch;
-          else delete loadedBundle.worktreeBranch;
-        }
-        return this.openSession(sessionPath);
+        return this.openSession(userSession);
       }
       this.refreshArchiveFromRuntime(bundle);
     }
@@ -2726,12 +2561,12 @@ export class DesktopHostService {
   }
 
   async replyPendingApproval(request: ReplyPendingApprovalRequest): Promise<DesktopSnapshot> {
-    const sessionPath =
-      request.sessionPath?.trim() ?? resolvePendingApprovalSessionPath(this.buildSnapshot());
-    if (sessionPath) {
+    const sessionId =
+      request.sessionId?.trim() ?? resolvePendingApprovalSessionId(this.buildSnapshot());
+    if (sessionId) {
       await withOptionalPaneSessionActivation(
         this.paneSessionScopeContext(),
-        sessionPath,
+        sessionId,
         async () => {
           await replyPendingApprovalCommand(
             this.sessionTurnContext(),
@@ -2768,11 +2603,11 @@ export class DesktopHostService {
   }
 
   async replyPendingQuestions(request: ReplyPendingQuestionsRequest): Promise<DesktopSnapshot> {
-    const sessionPath = request.sessionPath?.trim();
-    if (sessionPath) {
+    const sessionId = request.sessionId?.trim();
+    if (sessionId) {
       await withOptionalPaneSessionActivation(
         this.paneSessionScopeContext(),
-        sessionPath,
+        sessionId,
         async () => {
           await replyPendingQuestionsCommand(
             this.sessionTurnContext(),
@@ -2981,9 +2816,8 @@ export class DesktopHostService {
               kind: "session",
               sessionKey:
                 request.scope?.kind === "session"
-                  ? (request.scope.sessionKey ??
-                    this.resolveTodoSessionKeyForBundle(this.activeBundle()))
-                  : this.resolveTodoSessionKeyForBundle(this.activeBundle()),
+                  ? (request.scope.sessionKey ?? this.activeBundle().id)
+                  : this.activeBundle().id,
             }
           : { kind: "window-shared" };
     if (scope.kind === "workspace" && !scope.workspaceRoot) {
@@ -3136,10 +2970,7 @@ export class DesktopHostService {
     const state = this.requireState();
     return {
       workspaceRoot: scope?.kind === "workspace" ? scope.workspaceRoot : state.workspaceRoot,
-      sessionKey:
-        scope?.kind === "session"
-          ? scope.sessionKey
-          : this.resolveTodoSessionKeyForBundle(this.activeBundle()),
+      sessionKey: scope?.kind === "session" ? scope.sessionKey : this.activeBundle().id,
       branch:
         scope?.kind === "workspace" && scope.workspaceRoot !== state.workspaceRoot
           ? ""
@@ -3371,8 +3202,8 @@ export class DesktopHostService {
   private async prepareWorkspaceToolTabsRestore(): Promise<void> {
     const state = this.requireState();
     const sessions = await this.listSessions();
-    const sessionKeys = new Set(sessions.map((session) => session.path));
-    sessionKeys.add(this.resolveTodoSessionKeyForBundle(this.activeBundle()));
+    const sessionKeys = new Set(sessions.map((session) => session.sessionId));
+    sessionKeys.add(this.activeBundle().id);
     const workspaceRoots = new Set(
       buildAvailableWorkspaces(
         state.workspaceRoot,
@@ -3595,15 +3426,15 @@ export class DesktopHostService {
   }
 
   async openSession(
-    filePath: string,
+    sessionId: string,
     options?: { activate?: boolean; clientHost?: DesktopClientHost },
   ): Promise<DesktopSnapshot> {
     if (options?.activate === false) {
-      return openSessionBackgroundCommand(this.sessionActivationContext(), filePath, {
+      return openSessionBackgroundCommand(this.sessionActivationContext(), sessionId, {
         clientHost: options.clientHost,
       });
     }
-    const snapshot = await openSessionCommand(this.sessionActivationContext(), filePath);
+    const snapshot = await openSessionCommand(this.sessionActivationContext(), sessionId);
     const basicInfoHost = basicInfoHostFromClientHost(options?.clientHost);
     if (basicInfoHost) {
       this.activeBundle().basicInfoHost = basicInfoHost;
@@ -3663,16 +3494,16 @@ export class DesktopHostService {
     return checkoutPaneGitBranchCommand(this.paneWorkspaceContext(), request);
   }
 
-  async deleteSession(filePath: string): Promise<DesktopSnapshot> {
-    return deleteSessionCommand(this.sessionDeleteContext(), filePath);
+  async deleteSession(sessionId: string): Promise<DesktopSnapshot> {
+    return deleteSessionCommand(this.sessionDeleteContext(), sessionId);
   }
 
-  async renameSession(filePath: string, displayName: string): Promise<DesktopSnapshot> {
-    return renameSessionCommand(this.sessionRenameContext(), filePath, displayName);
+  async renameSession(sessionId: string, displayName: string): Promise<DesktopSnapshot> {
+    return renameSessionCommand(this.sessionRenameContext(), sessionId, displayName);
   }
 
-  async setSessionPinned(filePath: string, pinned: boolean): Promise<DesktopSnapshot> {
-    return setSessionPinnedCommand(this.sessionPinContext(), filePath, pinned);
+  async setSessionPinned(sessionId: string, pinned: boolean): Promise<DesktopSnapshot> {
+    return setSessionPinnedCommand(this.sessionPinContext(), sessionId, pinned);
   }
 
   private sessionPinContext(): SessionPinContext {
@@ -3686,10 +3517,7 @@ export class DesktopHostService {
   private sessionRenameContext(): SessionRenameContext {
     return {
       ...this.sessionActivationContext(),
-      bundleRuntimeIsBusy: (sessionPath) => {
-        const bundle = this.sessionRegistry.findBySessionPath(sessionPath);
-        return isSessionBundleBusy(bundle);
-      },
+      bundleRuntimeIsBusy: (sessionId) => isSessionBundleBusy(this.sessionRegistry.get(sessionId)),
       notifySessionListUpdated: () => this.notifySessionListUpdated(),
       emitLiveSnapshotUpdate: () => this.emitLiveSnapshotUpdate(),
     };
@@ -3699,19 +3527,17 @@ export class DesktopHostService {
     const split = this.sessionSplitContext();
     return {
       ...this.sessionActivationContext(),
-      visiblePaneSessionPaths: split.visiblePaneSessionPaths,
-      setVisiblePaneSessionPaths: split.setVisiblePaneSessionPaths,
-      removeEphemeralSession: (filePath) => {
+      visiblePaneSessionIds: split.visiblePaneSessionIds,
+      setVisiblePaneSessionIds: split.setVisiblePaneSessionIds,
+      removeEphemeralSession: (sessionId) => {
         const state = this.requireState();
-        state.ephemeralSessions = removeEphemeralSessionRecord(state.ephemeralSessions, filePath);
+        state.ephemeralSessions = removeEphemeralSessionRecord(state.ephemeralSessions, sessionId);
       },
-      bundleRuntimeIsBusy: (sessionPath) => {
-        const bundle = this.sessionRegistry.findBySessionPath(sessionPath);
-        return isSessionBundleBusy(bundle);
-      },
-      disposeSessionRuntime: async (bundle, sessionPath) => {
-        await closeRemoteDesktopConversation(spiritDataDir(), sessionPath, bundle?.runtime);
-        if (bundle) bundle.runtime = undefined;
+      bundleRuntimeIsBusy: (sessionId) => isSessionBundleBusy(this.sessionRegistry.get(sessionId)),
+      disposeSessionRuntime: async (bundle) => {
+        const runtime = bundle.runtime;
+        bundle.runtime = undefined;
+        await closeRemoteDesktopRuntime(runtime);
       },
     };
   }
@@ -3818,6 +3644,10 @@ export class DesktopHostService {
     options: { inferencePreferenceOnly?: boolean } = {},
   ): Promise<void> {
     const state = this.requireState();
+    // In-memory debug sessions are read-only views; nothing in the daemon backs them.
+    if (bundle.activeSession?.kind === "ephemeral") {
+      return;
+    }
     const inferencePreferenceOnly = options.inferencePreferenceOnly === true;
     const hadRuntime = bundle.runtime !== undefined;
     if (hadRuntime && !inferencePreferenceOnly) {
@@ -3847,27 +3677,19 @@ export class DesktopHostService {
     } satisfies ChatArchive;
     const previousRuntime = bundle.runtime;
     bundle.runtimeTransport = createLlmTransport();
-    const conversationKey = bundle.activeSession?.filePath
-      ? path.resolve(bundle.activeSession.filePath)
-      : undefined;
     const remoteRuntimeInput = {
       restorePresentation: true,
       dataDir: spiritDataDir(),
+      sessionId: bundle.id,
+      ...(bundle.sessionKind === "side-chat" ? { sessionKind: "side-chat" as const } : {}),
       workspaceRoot: bundle.workspaceRoot || state.workspaceRoot,
       modelRef: effectiveActiveModel,
       agentMode: resolveDesktopAgentMode(state.config),
-      archive: {
-        ...archive,
-        desktopMessageTimeline: normalizeTimelineSnapshotForPersistence(
-          bundle.messageTimeline.snapshot(),
-        ),
-      },
+      archive,
       approvalLevel: normalizeApprovalLevel(bundle.approvalLevel),
-      ...(bundle.activeSession?.displayName ? { title: bundle.activeSession.displayName } : {}),
       workLocation: bundle.workLocation,
       ...(bundle.worktreePath ? { worktreePath: bundle.worktreePath } : {}),
       ...(bundle.worktreeBranch ? { worktreeBranch: bundle.worktreeBranch } : {}),
-      todoSessionKey: this.resolveTodoSessionKeyForBundle(bundle),
       webToolExposure: {
         providerToolsEnabled: state.config.agents.providerTools.enabled,
         webFetchEnabled: state.config.agents.webFetch.enabled,
@@ -3919,28 +3741,14 @@ export class DesktopHostService {
       },
     };
     try {
-      const previousSessionId = remoteDesktopSessionId(previousRuntime);
-      // A reused draft path may still alias an older transcript. Start a fresh daemon identity;
-      // first-send promotion binds the stable chat path to that identity instead.
-      const freshForegroundDraft =
-        conversationKey !== undefined &&
-        isForegroundProvisionalSessionPath(conversationKey) &&
-        desktopMessages.length === 0;
-      const runtime = freshForegroundDraft
-        ? await createRemoteDesktopRuntime(remoteRuntimeInput)
-        : conversationKey
-          ? await openRemoteDesktopRuntime({ ...remoteRuntimeInput, conversationKey })
-          : await createRemoteDesktopRuntime(remoteRuntimeInput);
+      const runtime = await openRemoteDesktopRuntime(remoteRuntimeInput);
       runtime.setLoopEnabled(bundle.loopEnabled);
       bundle.runtime = runtime;
-      const pendingContextKeys = [bundle.activeSession?.filePath, bundle.id].filter(
-        (value): value is string => Boolean(value),
-      );
-      for (const key of pendingContextKeys) {
-        const queued = this.pendingMcpAppContextsBySessionKey.get(key);
-        if (!queued) continue;
-        this.pendingMcpAppContextsBySessionKey.delete(key);
-        for (const entry of queued.values()) {
+      bundle.storedInDaemon = true;
+      const queuedContexts = this.pendingMcpAppContextsBySessionId.get(bundle.id);
+      if (queuedContexts) {
+        this.pendingMcpAppContextsBySessionId.delete(bundle.id);
+        for (const entry of queuedContexts.values()) {
           void runtime.mcpAppUpdateModelContext(entry).catch((error) => {
             console.warn("[mcp-apps] failed to flush queued model context to runtime", error);
           });
@@ -3949,7 +3757,7 @@ export class DesktopHostService {
       const restoredPresentation = runtime.takeRestoredPresentation();
       if (restoredPresentation) {
         if (restoredPresentation.timeline) {
-          // A new or reset daemon session has an empty baseline, unlike a saved chat file.
+          // A new or reset daemon session has an empty timeline.
           if (restoredPresentation.timeline.length !== 0) {
             validateTimelineSnapshotV2(restoredPresentation.timeline);
           }
@@ -3960,6 +3768,10 @@ export class DesktopHostService {
           );
           bundle.messageIdCounter = nextMessageIdFromMessages(bundle.messages);
           this.bundleOrchestrations.delete(bundle);
+          // This is the timeline the daemon holds; what the journal adds below is pushed later.
+          markTimelinesPersisted(bundle, restoredPresentation.timelineSequence);
+        } else {
+          bundle.persisted.timeline = undefined;
         }
         const projection = this.orchestrationFor(bundle).runtimeEvents;
         for (const entry of restoredPresentation.entries) {
@@ -3989,19 +3801,12 @@ export class DesktopHostService {
         }
         bundle.messages = bundle.messageTimeline.toMessages();
       }
-      if (!runtime.isBusy() && !runtime.needsProjection()) {
-        runtime.pushDesktopTimeline(
-          normalizeTimelineSnapshotForPersistence(bundle.messageTimeline.snapshot()),
-        );
+      if (bundle.messages.length > 0) {
+        markSessionStarted(bundle);
       }
-      const newSessionId = remoteDesktopSessionId(runtime);
-      if (previousRuntime) {
-        if (previousSessionId && previousSessionId === newSessionId) {
-          await disposeRemoteDesktopRuntime(previousRuntime);
-        } else {
-          await closeRemoteDesktopRuntime(previousRuntime);
-        }
-      }
+      await this.persistSessionBundle(bundle);
+      // The new runtime is attached to the same daemon session, so the old one only stops listening.
+      await disposeRemoteDesktopRuntime(previousRuntime);
       if (bundle.id === this.sessionRegistry.activeSessionId()) {
         this.runtime = runtime;
       }
@@ -4047,22 +3852,18 @@ export class DesktopHostService {
             gitBranch: state.git.branch,
           }
         : undefined;
-    const todoScope: HostTodoScope = createTodoScope(this.resolveTodoSessionKeyForBundle(bundle));
-
     const needsRebuild =
       !bundle.toolExecutor ||
       bundle.toolExecutorWorkspaceRoot !== workspaceRoot ||
-      !bundle.toolExecutor.matchesDreamAccess(dreamScope, dreamScope ? "read-only" : undefined) ||
-      !bundle.toolExecutor.matchesTodoAccess(todoScope);
+      !bundle.toolExecutor.matchesDreamAccess(dreamScope, dreamScope ? "read-only" : undefined);
 
     if (needsRebuild) {
       if (bundle.toolExecutorWorkspaceRoot && bundle.toolExecutorWorkspaceRoot !== workspaceRoot) {
         await disposeLspServicesExcept(this.lspServiceByWorkspaceRoot, workspaceRoot);
         disposeMcpServicesExcept(this.mcpServiceByWorkspaceRoot, workspaceRoot);
       }
-      bundle.toolExecutor = await this.buildToolExecutorForBundle(bundle, dreamScope, todoScope);
+      bundle.toolExecutor = await this.buildToolExecutorForBundle(bundle, dreamScope);
       bundle.toolExecutorWorkspaceRoot = workspaceRoot;
-      bundle.toolExecutorTodoSessionKey = todoScope.sessionKey;
     } else if (bundle.toolExecutor) {
       await this.refreshExtensionToolDefinitions(bundle.toolExecutor);
     }
@@ -4120,7 +3921,6 @@ export class DesktopHostService {
   private async buildToolExecutorForBundle(
     bundle: SessionBundle,
     dreamScope?: HostDreamScope,
-    todoScope?: HostTodoScope,
   ): Promise<DesktopToolExecutor> {
     const state = this.requireState();
     const workspaceRoot = bundle.workspaceRoot || state.workspaceRoot;
@@ -4196,7 +3996,7 @@ export class DesktopHostService {
           this.emitAutomationUpdate();
         });
       },
-      ...(todoScope ? { todoScope } : {}),
+      todoToolsEnabled: true,
     });
   }
 
@@ -4243,7 +4043,14 @@ export class DesktopHostService {
     bundle: SessionBundle,
     change: HostRecordedFileChange,
   ): void {
-    void this.recordHostFileChange(bundle, change).then(() => {
+    void applyToolFileChange(
+      {
+        state: () => this.state,
+        activeSessionId: () => this.sessionRegistry.activeSessionId(),
+      },
+      bundle,
+      change,
+    ).then(() => {
       this.publishWorkspaceFileMutation(change);
     });
   }
@@ -4509,7 +4316,7 @@ export class DesktopHostService {
       notifySessionListUpdated: () => {
         this.notifySessionListUpdated();
       },
-      syncSessionFromDisk: (sessionPath) => this.syncAutomationSessionFromDisk(sessionPath),
+      reloadSession: (sessionId) => this.reloadAutomationSession(sessionId),
     };
   }
 
@@ -4555,29 +4362,20 @@ export class DesktopHostService {
     }
   }
 
-  private async syncAutomationSessionFromDisk(sessionPath: string): Promise<void> {
-    const loaded = await loadStoredSession(sessionPath);
-    const workspaceRoot = loaded.workspaceRoot ?? this.requireState().workspaceRoot;
-    const restored = restoreStoredSessionState({
-      filePath: sessionPath,
-      loaded,
-    });
-    const synced = this.sessionRegistry.reloadWarmBundleFromRestoredIfIdle(
-      sessionPath,
-      workspaceRoot,
-      restored,
-      (messages, timelineSnapshot) =>
-        this.createMessageTimelineFromMessages(messages, timelineSnapshot),
+  /** Shows what an automation run stored in a session this host has loaded without a runtime. */
+  private async reloadAutomationSession(sessionId: string): Promise<void> {
+    const bundle = this.sessionRegistry.get(sessionId);
+    // A bundle with a runtime follows its daemon session live.
+    if (!bundle || bundle.runtime) {
+      return;
+    }
+    this.sessionRegistry.remove(sessionId);
+    const reloaded = await ensureStoredSessionBundleRegistered(
+      this.sessionActivationContext(),
+      sessionId,
     );
-    if (!synced) {
-      return;
-    }
-    const bundle = this.sessionRegistry.findBySessionPath(sessionPath);
-    if (!bundle) {
-      return;
-    }
-    if (this.sessionRegistry.activeSessionId() === path.resolve(sessionPath)) {
-      await this.refreshRuntimeForBundle(bundle);
+    if (reloaded && this.sessionRegistry.activeSessionId() === undefined) {
+      this.sessionRegistry.activate(reloaded);
       this.syncActiveRuntimePointer();
       this.emitLiveSnapshotUpdate();
     }
@@ -4773,50 +4571,18 @@ export class DesktopHostService {
     }
   }
 
-  private prepareSessionTitleForFirstUserTurn(
-    displayText: string,
-    bundle: SessionBundle = this.activeBundle(),
-  ): void {
-    if (!resetSessionTitleForFirstUserTurn(bundle, displayText)) {
-      return;
-    }
-  }
-
+  /** The daemon names sessions; a loaded session shows the name it reports. */
   private applyRemoteSessionTitle(sessionId: string, title: string): void {
     const trimmed = title.trim();
-    if (!trimmed) {
+    const bundle = this.sessionRegistry.get(sessionId);
+    if (!trimmed || !bundle?.activeSession) {
       return;
     }
-    let sessionPath: string | undefined;
-    for (const bundle of this.sessionRegistry.all()) {
-      if (remoteDesktopSessionId(bundle.runtime) === sessionId) {
-        sessionPath = bundle.activeSession?.filePath;
-        break;
-      }
+    bundle.activeSession.displayName = trimmed;
+    if (sessionId === this.sessionRegistry.activeSessionId()) {
+      this.emitLiveSnapshotUpdate();
     }
-    if (!sessionPath) {
-      return;
-    }
-    void applyGeneratedSessionTitle({
-      sessionPath,
-      title: trimmed,
-      registry: this.sessionRegistry,
-      runSerialized: <T>(work: () => Promise<T>, label?: string) => this.runSerialized(work, label),
-      persistBundle: (target) =>
-        this.persistSessionBundle(target, {
-          fromRuntime: target.runtime,
-          bumpListSortAt: false,
-        }),
-      notifySessionListUpdated: () => this.notifySessionListUpdated(),
-      onActiveSessionTitleApplied: () => {
-        this.emitLiveSnapshotUpdate();
-      },
-    }).catch((error) => {
-      console.warn(
-        "[session-title] apply failed:",
-        error instanceof Error ? error.message : String(error),
-      );
-    });
+    this.notifySessionListUpdated();
   }
 
   private async flushDeferredRuntimeRefreshIfIdle(
@@ -4949,63 +4715,15 @@ export class DesktopHostService {
     }
   }
 
-  private resolveTodoSessionKeyForBundle(bundle: SessionBundle): string {
-    return resolveTodoSessionKeyForBundleFromService(bundle);
-  }
-
-  private async maybeRefreshRuntimeAfterTodoScopeChange(
-    bundle: SessionBundle,
-    previousSessionKey: string,
-  ): Promise<void> {
-    return maybeRefreshRuntimeAfterTodoScopeChangeFromService(
-      this.sessionTodosContext(),
-      bundle,
-      previousSessionKey,
-    );
-  }
-
-  private async finalizeTodoScopeForNewActiveBundle(
-    bundle: SessionBundle,
-    workspaceRoot: string,
-  ): Promise<void> {
-    return finalizeTodoScopeForNewActiveBundleFromService(
-      this.sessionTodosContext(),
-      bundle,
-      workspaceRoot,
-    );
-  }
-
-  private async reconcileTodoScopeAfterSessionPathChange(
-    bundle: SessionBundle,
-    previousSessionKey: string,
-  ): Promise<void> {
-    await reconcileTodoScopeAfterSessionPathChangeFromService(
-      this.sessionTodosContext(),
-      bundle,
-      previousSessionKey,
-    );
-    await this.workspaceToolTabs.rebindSessionScope(
-      previousSessionKey,
-      this.resolveTodoSessionKeyForBundle(bundle),
-    );
-  }
-
-  private cancelTodoClearing(sessionKey: string): void {
-    cancelTodoClearingFromService(this.sessionTodosContext(), sessionKey);
-  }
-
-  private scheduleTodoClearing(sessionKey: string, items: HostTodoRecord[]): void {
-    scheduleTodoClearingFromService(this.sessionTodosContext(), sessionKey, items);
+  /** Makes a new empty session usable: no todos yet, and a tool executor for its workspace. */
+  private async prepareNewSessionBundle(bundle: SessionBundle): Promise<void> {
+    cancelTodoClearingFromService(this.sessionTodosContext(), bundle.id);
+    bundle.cachedTodoSnapshot = undefined;
+    await this.ensureToolExecutor(bundle);
   }
 
   private async refreshTodoSnapshotForBundle(bundle: SessionBundle): Promise<void> {
     return refreshTodoSnapshotForBundleFromService(this.sessionTodosContext(), bundle);
-  }
-
-  private async buildConversationTodoSnapshot(
-    bundle: SessionBundle,
-  ): Promise<ConversationTodoSnapshot | undefined> {
-    return buildConversationTodoSnapshotFromService(this.sessionTodosContext(), bundle);
   }
 
   private buildSnapshotProjectedForBundle(bundle: SessionBundle): DesktopSnapshot {
@@ -5017,7 +4735,6 @@ export class DesktopHostService {
     const pendingAux = bundleRuntime?.pendingAuxState();
     const slice = buildPaneSessionSlice({
       bundle,
-      composerSessionKey: this.resolveTodoSessionKeyForBundle(bundle),
       conversationSnapshotView: orchestration.conversationSnapshotView,
       livePendingAux: pendingAux,
       isForegroundActive: false,
@@ -5044,7 +4761,6 @@ export class DesktopHostService {
     const {
       conversation: _foregroundConversation,
       activeSession: _foregroundActiveSession,
-      composerSessionKey: _foregroundComposerSessionKey,
       ...sharedSnapshot
     } = base;
     const projectedActiveSession =
@@ -5053,7 +4769,6 @@ export class DesktopHostService {
       ...sharedSnapshot,
       conversation: slice.conversation,
       ...(projectedActiveSession ? { activeSession: projectedActiveSession } : {}),
-      composerSessionKey: slice.composerSessionKey,
     };
   }
 
@@ -5112,7 +4827,7 @@ export class DesktopHostService {
       this.activeOrchestration().conversationSnapshotView.buildMessagesWithPendingAssistant({
         messages: rawConversationMessages,
         livePendingAux: pendingAux,
-        rewind: activeBundle.rewind,
+        rewindableMessageIds: activeBundle.rewindableMessageIds,
       }),
       activeBundle.queuedUserTurns,
     );
@@ -5160,7 +4875,7 @@ export class DesktopHostService {
       })),
       ...(this.extensionWarmup.extensionsLoading ? { extensionsLoading: true } : {}),
       dreamCollectorStatus: this.dreamCollectorStatus,
-      runtimeReady: activeRuntime !== undefined,
+      runtimeReady: activeRuntime !== undefined || activeBundle.activeSession?.kind === "ephemeral",
       runtimeError: this.lastRuntimeError,
       modelKeyPresence: this.modelKeyPresence,
       activeApiKeyConfigured: this.activeApiKeyConfigured,
@@ -5209,7 +4924,6 @@ export class DesktopHostService {
           : {}),
       },
       ...(activeBundle.activeSession ? { activeSession: activeBundle.activeSession } : {}),
-      composerSessionKey: this.resolveTodoSessionKeyForBundle(activeBundle),
       ...(this.subagentViewerTargetToolCallId
         ? (() => {
             const subagentViewer = buildSubagentViewerSnapshot(
@@ -5234,21 +4948,19 @@ export class DesktopHostService {
   private buildPaneSessionsSnapshot(
     activeBundle: SessionBundle,
   ): Record<string, PaneSessionSlice> | undefined {
-    if (this.visiblePaneSessionPaths.length === 0) {
+    if (this.visiblePaneSessionIds.length === 0) {
       return undefined;
     }
 
-    const activePath = path.resolve(activeBundle.activeSession?.filePath ?? activeBundle.id);
     const paneSessions: Record<string, PaneSessionSlice> = {};
 
-    for (const sessionPath of this.visiblePaneSessionPaths) {
-      const resolved = path.resolve(sessionPath);
-      const bundle = this.sessionRegistry.findBySessionPath(resolved);
+    for (const sessionId of this.visiblePaneSessionIds) {
+      const bundle = this.sessionRegistry.get(sessionId);
       if (!bundle) {
         continue;
       }
 
-      const isForegroundActive = resolved === activePath;
+      const isForegroundActive = bundle === activeBundle;
       const orchestration = this.orchestrationFor(bundle);
       const bundleRuntime = isForegroundActive ? this.runtime : bundle.runtime;
       const pendingApproval = bundleRuntime?.currentPendingApproval();
@@ -5276,13 +4988,13 @@ export class DesktopHostService {
         isForegroundActive,
       });
       const sliceSignature = [
-        resolved,
+        sessionId,
         isForegroundActive ? 1 : 0,
-        this.resolveTodoSessionKeyForBundle(bundle),
         bundle.conversationRevision,
         bundle.messageTimeline.toMessages().length,
         isSessionBundleBusy(bundle) ? 1 : 0,
-        bundle.activeSession?.filePath ?? bundle.id,
+        bundle.draft ? 1 : 0,
+        bundle.activeSession?.displayName ?? "",
         pendingApproval?.toolCallId ?? "",
         pendingApproval?.requestId ?? "",
         pendingQuestions?.requestId ?? "",
@@ -5298,16 +5010,15 @@ export class DesktopHostService {
           ? modelRefKey(paneModel.activeModel)
           : modelRefKey(resolveEffectivePaneActiveModel(bundle, this.requireState())),
       ].join("\0");
-      const cached = this.paneSessionSliceCache.get(resolved);
+      const cached = this.paneSessionSliceCache.get(sessionId);
       // During a streaming turn the messageTimeline content changes while the revision/msgCount signature often stays the same; disable the cache while busy (19a224c6 regression).
       if (!isSessionBundleBusy(bundle) && cached?.signature === sliceSignature) {
-        paneSessions[resolved] = cached.slice;
+        paneSessions[sessionId] = cached.slice;
         continue;
       }
 
       const slice = buildPaneSessionSlice({
         bundle,
-        composerSessionKey: this.resolveTodoSessionKeyForBundle(bundle),
         conversationSnapshotView: conversationView,
         livePendingAux: pendingAux,
         isForegroundActive,
@@ -5333,8 +5044,8 @@ export class DesktopHostService {
           ? { pendingUserTurn: bundleRuntime.pendingUserTurn() }
           : {}),
       });
-      this.paneSessionSliceCache.set(resolved, { signature: sliceSignature, slice });
-      paneSessions[resolved] = slice;
+      this.paneSessionSliceCache.set(sessionId, { signature: sliceSignature, slice });
+      paneSessions[sessionId] = slice;
     }
 
     for (const key of this.paneSessionSliceCache.keys()) {
@@ -5346,8 +5057,8 @@ export class DesktopHostService {
     return Object.keys(paneSessions).length > 0 ? paneSessions : undefined;
   }
 
-  private findEphemeralSession(filePath: string): EphemeralSessionRecord | undefined {
-    return this.state?.ephemeralSessions.find((session) => session.path === filePath);
+  private findEphemeralSession(sessionId: string): EphemeralSessionRecord | undefined {
+    return this.state?.ephemeralSessions.find((session) => session.sessionId === sessionId);
   }
 
   private async executeWorktreeBootstrapForActiveBundle(userPrompt: string): Promise<void> {
@@ -5396,7 +5107,7 @@ export class DesktopHostService {
     const bundle = this.activeBundle();
     const switchingWorkspace = !sameWorkspaceRoot(state.workspaceRoot, resolved);
 
-    if (this.visiblePaneSessionPaths.length > 1) {
+    if (this.visiblePaneSessionIds.length > 1) {
       await prefetchScopedGitBeforeGlobalWorkspaceChange(
         this.paneWorkspaceContext(),
         resolved,
@@ -5459,7 +5170,7 @@ export class DesktopHostService {
     const switchingWorkspace = !sameWorkspaceRoot(state.workspaceRoot, home);
     const previousBinding = normalizeWorkspaceBinding(state.workspaceBinding);
 
-    if (this.visiblePaneSessionPaths.length > 1) {
+    if (this.visiblePaneSessionIds.length > 1) {
       await prefetchScopedGitBeforeGlobalWorkspaceChange(this.paneWorkspaceContext(), home, "none");
       this.paneSessionSliceCache.clear();
     }
@@ -5775,19 +5486,6 @@ export class DesktopHostService {
     }
   }
 
-  private ensureActiveSession(seedText: string, bundle: SessionBundle = this.activeBundle()): void {
-    if (bundle.activeSession) {
-      this.promoteProvisionalSessionIfNeeded(seedText, bundle);
-      return;
-    }
-
-    bundle.activeSession = {
-      filePath: defaultNewSessionPath(),
-      displayName: deriveDisplayNameFromSeed(seedText),
-      kind: "stored",
-    };
-  }
-
   private projectRemoteUserTurn(
     bundle: SessionBundle,
     input: { text: string; explicitWorkspaceFiles: PendingWorkspaceFile[] },
@@ -5805,8 +5503,7 @@ export class DesktopHostService {
           }))
         : undefined;
     this.clearAssistantContinuationMarkers(bundle);
-    this.ensureActiveSession(displayText, bundle);
-    this.prepareSessionTitleForFirstUserTurn(displayText, bundle);
+    markSessionStarted(bundle);
     const userMessage: ConversationMessageSnapshot = {
       id: this.allocateMessageId(bundle),
       role: "user",
@@ -5823,32 +5520,6 @@ export class DesktopHostService {
     bundle.conversationRevision += 1;
     this.requestThrottledLiveSnapshotEmit();
     this.notifySessionListUpdated();
-  }
-
-  private promoteProvisionalSessionIfNeeded(
-    seedText: string,
-    bundle: SessionBundle = this.activeBundle(),
-  ): void {
-    const activeSession = bundle.activeSession;
-    if (!activeSession || !isProvisionalSessionPath(activeSession.filePath)) {
-      return;
-    }
-    if (isSideChatProvisionalSessionPath(activeSession.filePath)) {
-      return;
-    }
-
-    const existingUserCount = bundle.messageTimeline
-      .toMessages()
-      .filter((message) => message.role === "user").length;
-    const nextPath = defaultNewSessionPath();
-    activeSession.filePath = nextPath;
-    if (existingUserCount === 0) {
-      activeSession.displayName = deriveDisplayNameFromSeed(seedText);
-    }
-    this.sessionRegistry.rekeyBundle(bundle, nextPath);
-    void migrateRemoteConversationKey(bundle.runtime, path.resolve(nextPath)).catch((error) => {
-      this.lastRuntimeError = error instanceof Error ? error.message : String(error);
-    });
   }
 
   private archiveMessages(): Array<{ role: "user" | "assistant"; content: string }> {
@@ -5986,52 +5657,29 @@ export class DesktopHostService {
     refreshArchiveFromRuntimeFromService(this.conversationContinuationContext(), bundle);
   }
 
-  private async recordHostFileChange(
-    bundle: SessionBundle,
-    change: HostRecordedFileChange,
-  ): Promise<void> {
-    return recordHostFileChangeFromService(this.rewindHostContext(), bundle, change);
-  }
-
-  private bindFileChangesToToolMessage(
-    bundle: SessionBundle,
-    execution: RuntimeToolExecution<DesktopToolRequest>,
-    messageId: number,
-  ): void {
-    bindFileChangesToToolMessageFromService(bundle, execution, messageId);
-  }
-
-  private async recordRewindCheckpoint(
-    messageId: number,
-    beforeUserCheckpoint?: DesktopRewindCheckpointSnapshot,
-    bundle?: SessionBundle,
-  ): Promise<void> {
-    return recordRewindCheckpointFromService(
-      this.rewindHostContext(bundle),
-      messageId,
-      beforeUserCheckpoint,
+  /** Rebuilds a bundle from the session as the daemon rewound it. */
+  private applyRewindResult(bundle: SessionBundle, result: SessionRewindResult): void {
+    const timeline = result.desktopMessageTimeline as PersistedDesktopTimelineTurnSnapshot[];
+    bundle.messages = timelinePersistedSnapshotToMessages(timeline);
+    bundle.messageTimeline = this.createMessageTimelineFromMessages(
+      bundle.messages,
+      hydrateTimelineSnapshotFromPersistence(timeline),
     );
-  }
-
-  private async applyTodosAfterRewind(snapshot: DesktopRewindCheckpointSnapshot): Promise<void> {
-    return applyTodosAfterRewindFromService(this.rewindHostContext(), snapshot);
-  }
-
-  private async buildRewindCheckpointSnapshot(
-    bundle?: SessionBundle,
-  ): Promise<DesktopRewindCheckpointSnapshot> {
-    return buildRewindCheckpointSnapshotFromService(this.rewindHostContext(bundle));
-  }
-
-  private restoreBeforeRewindCheckpoint(
-    snapshot: DesktopRewindCheckpointSnapshot,
-    checkpointSequence: number,
-  ): void {
-    restoreBeforeRewindCheckpointFromService(
-      this.rewindHostContext(),
-      snapshot,
-      checkpointSequence,
+    bundle.archiveHistory = cloneArchiveHistory(result.archive.llmHistory);
+    bundle.archiveSubagentSessions = cloneArchiveSubagentSessions(
+      result.archive.subagentSessions ?? [],
     );
+    bundle.loopEnabled = result.archive.loopEnabled === true;
+    bundle.rewindableMessageIds = new Set(result.rewindableMessageIds);
+    bundle.rewindWarnings = result.warnings.map((warning) => ({ ...warning }));
+    bundle.messageIdCounter = nextMessageIdFromMessages(bundle.messages);
+    bundle.conversationRevision += 1;
+    bundle.contextUsage = undefined;
+    cancelTodoClearingFromService(this.sessionTodosContext(), bundle.id);
+    this.bundleOrchestrations.delete(bundle);
+    this.resetStreamingPlacementState(true, bundle);
+    // The daemon cleared its journal with the rewind, so the timeline it returned is settled.
+    markTimelinesPersisted(bundle, bundle.runtime?.presentationSequence());
   }
 
   private async persistCurrentSessionIfNeeded(bundle?: SessionBundle): Promise<void> {
@@ -6039,48 +5687,11 @@ export class DesktopHostService {
     if (!target) {
       return;
     }
-    await this.persistSessionBundle(target, {
-      // syncActiveRuntimePointer keeps this.runtime ≡ active.runtime; for an explicit bundle use its own runtime
-      fromRuntime: bundle ? bundle.runtime : this.runtime,
-      bumpListSortAt: true,
-    });
+    await this.persistSessionBundle(target);
   }
 
-  private async persistSessionBundle(
-    bundle: SessionBundle,
-    options: {
-      fromRuntime?: DesktopHostRuntime;
-      bumpListSortAt?: boolean;
-    } = {},
-  ): Promise<void> {
-    const state = this.requireState();
-    const result = await persistDesktopSessionBundle({
-      bundle,
-      workspaceRoot: bundle.workspaceRoot || state.workspaceRoot,
-      gitBranch: state.git.branch,
-      fromRuntime: options.fromRuntime,
-      bumpListSortAt: options.bumpListSortAt,
-    });
-    if (!result.nextId) {
-      return;
-    }
-    if (result.rekeyNeeded) {
-      this.sessionRegistry.rekeyBundle(bundle, result.nextId);
-    } else {
-      bundle.id = result.nextId;
-    }
-    // The daemon keeps the latest snapshot per session; other attached hosts
-    // (e.g. CLI) pull it on attach and on update notifications.
-    const timelineRuntime = options.fromRuntime ?? bundle.runtime;
-    if (
-      result.desktopMessageTimeline &&
-      timelineRuntime &&
-      !timelineRuntime.isBusy() &&
-      !timelineRuntime.needsProjection() &&
-      bundle.deferredRuntimeHostEvents.length === 0
-    ) {
-      timelineRuntime.pushDesktopTimeline(result.desktopMessageTimeline);
-    }
+  private async persistSessionBundle(bundle: SessionBundle): Promise<void> {
+    await persistDesktopSessionBundle(bundle);
   }
 
   private activeBundle(): SessionBundle {
@@ -6179,7 +5790,6 @@ export class DesktopHostService {
         void notifySessionTaskComplete({
           sessionId: bundle.id,
           sessionName: bundle.activeSession?.displayName ?? "",
-          sessionPath: bundle.activeSession?.filePath,
           finalReply: latestTurnFinalReply(bundle.messages),
         });
       }
@@ -6193,7 +5803,6 @@ export class DesktopHostService {
       const session = {
         sessionId: bundle.id,
         sessionName: bundle.activeSession?.displayName ?? "",
-        sessionPath: bundle.activeSession?.filePath,
       };
       const approval = bundle.runtime?.currentPendingApproval();
       if (approval) {
@@ -6349,17 +5958,16 @@ export class DesktopHostService {
       }
       try {
         await tickSessionCommand(this.sessionTurnContext(), bundle);
-        await this.persistSessionBundle(bundle, {
-          fromRuntime: bundle.runtime,
-          bumpListSortAt: false,
-        });
+        await this.persistSessionBundle(bundle);
       } catch {
         // Best-effort flush before exit; do not block teardown.
       }
     }
     this.sessionPump.stop();
-    const runtimes = [...this.sessionRegistry.all()].map((bundle) => bundle.runtime);
-    await Promise.all(runtimes.map((runtime) => closeRemoteDesktopRuntime(runtime)));
+    // Detaches from every session; a draft that never ran a turn leaves nothing behind.
+    await Promise.allSettled(
+      [...this.sessionRegistry.all()].map((bundle) => releaseSessionBundle(bundle)),
+    );
     await disposeAllMcpServices(this.mcpServiceByWorkspaceRoot);
     // After sessions close, drop the shared WS so daemon can idle-exit when we are the last host.
     await closeSharedDesktopServerClient();

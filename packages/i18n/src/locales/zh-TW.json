@@ -1175,7 +1175,7 @@
     "attachedFiles": "已附加檔案：{{files}}",
     "fileChangeSnapshotMissing": "缺少檔案變更快照，已跳過此回退項目。",
     "ephemeralSessionExpired": "暫存除錯工作階段不存在或已過期。",
-    "invalidSessionPath": "無效的工作階段路徑。",
+    "invalidSessionId": "無效的工作階段 ID。",
     "emptyThreadDisplayName": "執行緒標題不可為空。",
     "cannotRenameBusyThread": "執行緒執行中無法重新命名。",
     "cannotDeleteBusyThread": "執行緒執行中無法刪除。",

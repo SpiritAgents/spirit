@@ -272,14 +272,10 @@ test("native session archives refresh independently and retain their latest summ
     {
       sessionId,
       sessionKind: "default",
-      conversationKey: "/sessions/user.json",
       workspaceRoot: "/workspace",
     },
   ];
-  assert.deepEqual(await resolveRemoteUserSessionTarget(runtime, "delegate-native"), {
-    conversationKey: "/sessions/user.json",
-    workspaceRoot: "/workspace",
-  });
+  assert.equal(await resolveRemoteUserSessionTarget(runtime, "delegate-native"), sessionId);
   listedSessions = [];
 
   nativeArchive.llmHistory.push({ role: "assistant", content: "Native reply" });
@@ -359,30 +355,4 @@ test("native archives retain separate parent links for continued sessions", asyn
     runtime.childSessionArchives().map((entry) => entry.summary.parentToolCallId),
     ["delegate-first", "delegate-second"],
   );
-});
-
-test("archive import sends its UI baseline with the matching model history", async () => {
-  const calls = [];
-  const timeline = [{ turnId: 1, createdOrder: 0, segments: [] }];
-  const archive = {
-    messages: [],
-    assistantAux: [],
-    llmHistory: [{ role: "user", content: "Imported context." }],
-    desktopMessageTimeline: timeline,
-  };
-  const runtime = new RemoteDesktopRuntime(
-    {
-      onNotification: () => () => {},
-      async call(method, params) {
-        calls.push({ method, params });
-        return method === "session.exportArchive" ? archive : { snapshot: { isBusy: false } };
-      },
-    },
-    "session",
-    archive,
-  );
-  await runtime.initialize(false, true);
-  assert.deepEqual(calls[0].params.archive.desktopMessageTimeline, timeline);
-  assert.deepEqual(runtime.takeRestoredPresentation().timeline, timeline);
-  await runtime.dispose();
 });

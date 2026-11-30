@@ -62,7 +62,6 @@ import {
   type LspHostBindings,
 } from "@spiritagent/agent-core/host-bridge";
 import { LspService, appendLspDiagnosticsAfterWriteIfNeeded } from "@spiritagent/lsp";
-import { createHostTodoStore } from "@spiritagent/sessions/todo-store";
 import {
   NodeHostToolService,
   createNoopMcpAdapter,
@@ -77,22 +76,23 @@ import {
 import {
   createBackgroundTaskOwner,
   isBackgroundTaskOwnerAlive,
-  FileBackgroundTaskStore,
-  RuntimeSessionStore,
-  acquireRuntimeSessionLease,
-  type RuntimeSessionLease,
-  type RuntimeSessionState,
-  ensureSessionStorageKey,
-  createSessionId,
-  bindSessionStorageKey,
-  readSessionStorageKey,
-  ensureTranscriptSessionDir,
-  persistSessionTranscript,
-  persistSubagentTranscript,
+  createSessionTranscriptWriter,
   resolveSubagentTranscriptFilePath,
   resolveTranscriptSessionDir,
   type BackgroundTaskOwner,
 } from "@spiritagent/sessions";
+import { SessionBackgroundTaskStore } from "@spiritagent/sessions/store/background-task-store";
+import {
+  acquireRuntimeSessionLease,
+  type RuntimeSessionLease,
+} from "@spiritagent/sessions/store/runtime-session-lease";
+import { RuntimeSessionStore } from "@spiritagent/sessions/store/runtime-session-store";
+import {
+  openSessionStore,
+  type StoredSessionKind,
+  type StoredSessionOrigin,
+} from "@spiritagent/sessions/store/session-store";
+import { createSessionTodoStore } from "@spiritagent/sessions/store/todo-store";
 import {
   createNestedAgentsTracker,
   extractActivePlanPathFromLlmHistory,
@@ -132,23 +132,18 @@ export type ServerHostRuntime = AgentRuntime<LlmTransportConfig, LlmToolAgentSta
 
 export type ServerClientKind = "cli" | "desktop" | "web";
 
-export type ServerSessionKind = "default" | "dream-collector" | "subagent";
+export type ServerSessionKind = StoredSessionKind;
 
 export interface ServerRuntimeOptions {
   workspaceRoot: string;
   spiritDataDir: string;
-  /** Transcript + todo scope key; defaults to the session id. */
-  sessionKey: string;
-  /** Stable session ID used to restore this runtime later. */
-  sessionId?: string;
+  /** Session to open; created when the store does not hold it yet. */
+  sessionId: string;
   title?: string;
-  conversationKey?: string;
   /** Restore only from an existing persisted session; never create an empty replacement. */
   requireExisting?: boolean;
   taskOwner?: BackgroundTaskOwner;
   modelRef?: ModelRef;
-  /** Todo store scope override (CLI keys todos by its own chat session id). */
-  todoSessionKey?: string;
   /** Shared per-workspace MCP service (daemon registry); defaults to a fresh one. */
   mcpService?: McpService;
   /** Extensions/todo surfaces differ per host; a session inherits its creator's kind. */
@@ -157,7 +152,7 @@ export interface ServerRuntimeOptions {
   agentMode?: AgentMode;
   activePlanPath?: string;
   sessionKind?: ServerSessionKind;
-  subagentOrigin?: import("@spiritagent/agent-core").SubagentSessionOrigin;
+  origin?: StoredSessionOrigin;
   subagentSessionDelegate?: import("@spiritagent/agent-core").SubagentSessionDelegate;
   workLocation?: import("@spiritagent/api/work-location").WorkLocationKind;
   worktreePath?: string;
@@ -241,10 +236,6 @@ interface ServerRuntimeBindings {
    * (read lazily by state factories and transports) and refreshes tool definitions.
    */
   setWebToolExposure: (exposure: { webSearchEnabled?: boolean; webFetchEnabled?: boolean }) => void;
-  /** Re-scope the todo store (CLI keys todos by its own chat session id). */
-  setTodoSessionKey: (sessionKey: string) => void;
-  /** Bind the promoted conversation path to the same immutable transcript identity. */
-  setTranscriptSessionKey: (nextSessionKey: string) => Promise<void>;
   /** Abort a running shell process owned by this session. */
   abortShell: (toolCallId: string) => boolean;
 }
@@ -253,21 +244,18 @@ export interface ServerRuntimeResult extends ServerRuntimeBindings {
   presentation: PresentationJournal;
   sessionId: string;
   title?: string;
-  conversationKey?: string;
   workspaceRoot: string;
   providerId?: string;
-  sessionKind?: ServerSessionKind;
-  subagentOrigin?: import("@spiritagent/agent-core").SubagentSessionOrigin;
+  sessionKind: ServerSessionKind;
+  origin?: StoredSessionOrigin;
   workLocation: import("@spiritagent/api/work-location").WorkLocationKind;
   worktreePath?: string;
   worktreeBranch?: string;
   restoredFromDisk: boolean;
+  /** True once the session holds history; an uninitialized session is an unlisted draft. */
+  isInitialized(): boolean;
   tasks: SessionTaskManager;
-  restoredDesktopTimeline: RuntimeSessionState["desktopTimeline"];
-  persist(options?: {
-    initialized?: boolean;
-    desktopTimeline?: RuntimeSessionState["desktopTimeline"] | null;
-  }): Promise<void>;
+  persist(options?: { initialized?: boolean }): Promise<void>;
   restoreTaskNotifications(): Promise<void>;
   reconfigure(options: ServerRuntimeOptions): Promise<ServerRuntimeResult>;
   dispose(): Promise<void>;
@@ -292,17 +280,7 @@ const builtInSeededTrees = new Set<string>();
 export async function createServerRuntime(
   options: ServerRuntimeOptions,
 ): Promise<ServerRuntimeResult> {
-  const sessionId = options.requireExisting
-    ? readSessionStorageKey(options.spiritDataDir, options.sessionKey)
-    : await ensureSessionStorageKey(
-        options.spiritDataDir,
-        options.sessionKey,
-        options.sessionId ?? createSessionId(),
-      );
-  if (!sessionId) throw new Error("Stored session not found.");
-  if (options.sessionId) {
-    await bindSessionStorageKey(options.spiritDataDir, options.sessionId, sessionId);
-  }
+  const sessionId = options.sessionId;
   const sessionStore = new RuntimeSessionStore(options.spiritDataDir, sessionId);
   const owner = options.taskOwner ?? (await createBackgroundTaskOwner(options.spiritDataDir));
   const executors = new Set<HostToolExecutorProxy>();
@@ -315,18 +293,31 @@ export async function createServerRuntime(
       owner.owner,
     );
     lease = sessionLease;
-    const saved = await sessionStore.read();
-    if (options.requireExisting && !saved) throw new Error("Stored session not found.");
-    if (saved && path.resolve(saved.workspaceRoot) !== path.resolve(options.workspaceRoot)) {
+    const stored = sessionStore.read();
+    if (options.requireExisting && !stored) throw new Error("Stored session not found.");
+    const sameWorkspace =
+      !stored || path.resolve(stored.workspaceRoot) === path.resolve(options.workspaceRoot);
+    if (stored?.initialized && !sameWorkspace) {
       throw new Error("The stored session belongs to a different workspace.");
     }
+    // A session that never ran a turn holds nothing bound to its workspace, so opening it for
+    // another workspace starts it there from scratch.
+    const saved = sameWorkspace ? stored : undefined;
     let result: ServerRuntimeResult;
     let closed = false;
     let initialized = saved?.initialized ?? false;
-    let desktopTimeline: RuntimeSessionState["desktopTimeline"] = saved
-      ? saved.desktopTimeline
-      : { revision: 0, timeline: [], updatedAtUnixMs: Date.now(), presentationSequence: 0 };
     const presentation = new PresentationJournal(saved?.presentation);
+    // A timeline is stored before its journal acknowledgement; after a crash between the two,
+    // the timeline's cursor is the truth.
+    if (saved) {
+      presentation.acknowledge(
+        Math.min(
+          openSessionStore(options.spiritDataDir).readTimelineState(sessionId)
+            ?.presentationSequence ?? 0,
+          presentation.snapshot().sequence,
+        ),
+      );
+    }
     const onEvent: ServerRuntimeOptions["onEvent"] = (event) =>
       options.onEvent(event, presentation.append({ kind: "runtime", event }));
     const report = (error: unknown, taskId?: string): void =>
@@ -335,25 +326,18 @@ export async function createServerRuntime(
         error: error instanceof Error ? error.message : String(error),
         ...(taskId ? { taskId } : {}),
       });
-    const persist = async (
-      state: {
-        initialized?: boolean;
-        desktopTimeline?: RuntimeSessionState["desktopTimeline"] | null;
-      } = {},
-    ): Promise<void> => {
+    const persist = async (state: { initialized?: boolean } = {}): Promise<void> => {
       initialized ||= state.initialized === true || result.runtime.history().length > 0;
-      if ("desktopTimeline" in state) desktopTimeline = state.desktopTimeline ?? undefined;
       const activePlanPath = result.activePlanPathSnapshot();
-      await sessionStore.save({
-        version: 1,
+      sessionStore.save({
         sessionId: sessionId,
         workspaceRoot: result.workspaceRoot,
         agentMode: result.agentModeSnapshot(),
         ...(result.title ? { title: result.title } : {}),
-        ...(result.conversationKey ? { conversationKey: result.conversationKey } : {}),
         ...(modelRef ? { modelRef } : {}),
-        ...(sessionKind ? { sessionKind } : {}),
-        ...(subagentOrigin ? { subagentOrigin } : {}),
+        kind: sessionKind,
+        ...(origin ? { origin } : {}),
+        approvalLevel: result.approvalLevelSnapshot(),
         workLocation: result.workLocation,
         ...(result.worktreePath ? { worktreePath: result.worktreePath } : {}),
         ...(result.worktreeBranch ? { worktreeBranch: result.worktreeBranch } : {}),
@@ -361,10 +345,9 @@ export async function createServerRuntime(
         initialized,
         archive: result.runtime.toArchive([], []),
         presentation: presentation.snapshot(),
-        ...(desktopTimeline ? { desktopTimeline } : {}),
       });
     };
-    const taskStore = new FileBackgroundTaskStore({
+    const taskStore = new SessionBackgroundTaskStore({
       spiritDataDir: options.spiritDataDir,
       ownerSessionId: sessionId,
       owner: owner.owner,
@@ -387,15 +370,14 @@ export async function createServerRuntime(
         if (task.background) onEvent({ kind: "background-task-output", task, chunk });
       },
     });
-    const sessionKind = options.sessionKind ?? saved?.sessionKind;
+    const sessionKind = saved?.kind ?? options.sessionKind ?? "default";
+    const origin = saved?.origin ?? options.origin;
     const title = options.title ?? saved?.title;
-    const conversationKey = options.conversationKey ?? saved?.conversationKey;
     let modelRef = options.modelRef ?? saved?.modelRef;
     const prepared = await prepareServerRuntime({
       ...options,
       onEvent,
-      sessionKey: sessionId,
-      ...(sessionKind ? { sessionKind } : {}),
+      sessionKind,
       ...(modelRef ? { modelRef } : {}),
       ...(saved ? { agentMode: saved.agentMode } : {}),
       ...(saved?.activePlanPath ? { activePlanPath: saved.activePlanPath } : {}),
@@ -414,7 +396,6 @@ export async function createServerRuntime(
     };
     configurePreparedRuntime(prepared);
     const runtime = new AgentRuntime(prepared.runtimeOptions);
-    const subagentOrigin = options.subagentOrigin ?? saved?.subagentOrigin;
     const workLocation = options.workLocation ?? saved?.workLocation ?? "local";
     const worktreePath = options.worktreePath ?? saved?.worktreePath;
     const worktreeBranch = options.worktreeBranch ?? saved?.worktreeBranch;
@@ -423,18 +404,17 @@ export async function createServerRuntime(
       executors.add(bindings.toolExecutor);
       result = {
         ...bindings,
-        ...(sessionKind ? { sessionKind } : {}),
-        ...(subagentOrigin ? { subagentOrigin } : {}),
+        sessionKind,
+        ...(origin ? { origin } : {}),
         workspaceRoot: options.workspaceRoot,
         workLocation,
         ...(worktreePath ? { worktreePath } : {}),
         ...(worktreeBranch ? { worktreeBranch } : {}),
         sessionId,
         ...(title ? { title } : {}),
-        ...(conversationKey ? { conversationKey } : {}),
         ...(prepared.providerId ? { providerId: prepared.providerId } : {}),
         restoredFromDisk: saved?.initialized === true,
-        restoredDesktopTimeline: desktopTimeline,
+        isInitialized: () => initialized || runtime.history().length > 0,
         tasks,
         presentation,
         persist,
@@ -445,7 +425,7 @@ export async function createServerRuntime(
           const fresh = await prepareServerRuntime({
             ...next,
             onEvent,
-            sessionKey: sessionId,
+            sessionKind,
             ...(activePlanPath ? { activePlanPath } : {}),
           });
           configurePreparedRuntime(fresh);
@@ -476,6 +456,12 @@ export async function createServerRuntime(
       return result;
     };
     bind(prepared);
+    if (!saved) {
+      // Task records reference the session row, so it exists before the first turn. The empty
+      // timeline baseline lets a client replay the complete journal from the start.
+      await persist();
+      openSessionStore(options.spiritDataDir).initializeTimeline(sessionId);
+    }
     await tasks.restore();
     if (saved) runtime.replaceFromArchive(saved.archive);
     await runtime.restoreBackgroundTaskNotifications();
@@ -506,8 +492,7 @@ async function prepareServerRuntime(
   options: ServerRuntimeOptions,
   inheritedTransport?: { config: LlmTransportConfig; providerId?: string },
 ): Promise<PreparedServerRuntime> {
-  const { workspaceRoot, spiritDataDir, hostKind, onEvent } = options;
-  const sessionKey = options.sessionKey;
+  const { workspaceRoot, spiritDataDir, sessionId, hostKind, onEvent } = options;
   const log = options.log ?? (() => {});
   const approvalLevel = options.approvalLevel;
   const isDreamCollector = options.sessionKind === "dream-collector";
@@ -530,7 +515,7 @@ async function prepareServerRuntime(
   if (options.initialLastInputTokens !== undefined) {
     setTransportConfigLastInputTokens(transportConfig, options.initialLastInputTokens);
   }
-  await ensureTranscriptSessionDir(spiritDataDir, sessionKey);
+  const transcriptWriter = createSessionTranscriptWriter(spiritDataDir);
 
   // 1. Tool executor: noop peer (no stdio peer in the daemon) + per-session MCP.
   const ownsMcpService = isDreamCollector || !options.mcpService;
@@ -590,7 +575,8 @@ async function prepareServerRuntime(
       {
         mcp: createNoopMcpAdapter(),
         stores: {
-          createTodoStore: (scope) => createHostTodoStore({ spiritDataDir, scope }),
+          createTodoStore: (scope) =>
+            createSessionTodoStore({ spiritDataDir, sessionId: scope.sessionId }),
         },
         ...(isDreamCollector
           ? {
@@ -611,7 +597,7 @@ async function prepareServerRuntime(
                   options.onFileChange?.(change);
                 },
               },
-              todoScope: { sessionKey: options.todoSessionKey?.trim() || sessionKey },
+              todoScope: { sessionId },
             }),
         getApprovalLevel: () => currentApprovalLevel,
       },
@@ -760,7 +746,7 @@ async function prepareServerRuntime(
         isDreamCollector && options.dreamScope
           ? options.dreamScope.gitBranch
           : await readGitBranchLabelForBasicInfo(workspaceRoot),
-      sessionTranscript: resolveTranscriptSessionDir(spiritDataDir, sessionKey),
+      sessionTranscript: resolveTranscriptSessionDir(spiritDataDir, sessionId),
       system: service.operatingSystemInfo?.() ?? {
         name:
           process.platform === "win32"
@@ -775,7 +761,7 @@ async function prepareServerRuntime(
       ...(basicInfoHost ? { host: basicInfoHost } : {}),
     };
     const hookSessionContext = {
-      sessionId: sessionKey,
+      sessionId,
       conversationPath: null as string | null,
       workspaceRoot,
       model: transportConfig.model,
@@ -925,19 +911,15 @@ async function prepareServerRuntime(
           }),
       hookRunner,
       hookSessionContext,
-      syncSessionTranscript: async ({ transcript, sessionKey: key }) =>
-        persistSessionTranscript(spiritDataDir, transcript, {
-          sessionKey: key ?? sessionKey,
-        }),
-      syncSubagentTranscript: async ({ transcript, sessionKey: key, subagentSessionId }) => {
-        await persistSubagentTranscript(spiritDataDir, transcript, {
-          subagentSessionId,
-          sessionKey: key ?? sessionKey,
-        });
+      syncSessionTranscript: async ({ messages }) =>
+        transcriptWriter.appendSession({ messages, sessionId }),
+      syncSubagentTranscript: async ({ messages, subagentSessionId }) => {
+        await transcriptWriter.appendSubagent({ messages, subagentSessionId, sessionId });
       },
-      resolveSubagentTranscriptPath: ({ sessionKey: key, subagentSessionId }) =>
-        resolveSubagentTranscriptFilePath(spiritDataDir, key ?? sessionKey, subagentSessionId),
-      persistToolOutputArchive: async (input) => persistToolOutputArchive(spiritDataDir, input),
+      resolveSubagentTranscriptPath: ({ subagentSessionId }) =>
+        resolveSubagentTranscriptFilePath(spiritDataDir, sessionId, subagentSessionId),
+      persistToolOutputArchive: async (input) =>
+        persistToolOutputArchive(spiritDataDir, { ...input, sessionId }),
       getApprovalLevel: () => currentApprovalLevel,
       bootstrapSubagentWorkspace: createSubagentWorkspaceBootstrap({
         parentWorkspaceRoot: workspaceRoot,
@@ -947,7 +929,6 @@ async function prepareServerRuntime(
             {
               ...childOptions,
               workspaceRoot: scopedRoot,
-              sessionKey,
               activePlanPath: "",
               approvalLevel: currentApprovalLevel,
               agentMode: currentPlanMetadata?.agentMode ?? "agent",
@@ -1161,16 +1142,6 @@ async function prepareServerRuntime(
               transportConfig.webFetchEnabled = next.webFetchEnabled;
             }
             toolExecutor.setTransportConfigForToolDefinitions(transportConfig);
-          },
-          setTodoSessionKey: (key) => {
-            service.setTodoScope?.({ sessionKey: key });
-          },
-          setTranscriptSessionKey: async (nextSessionKey) => {
-            const trimmed = nextSessionKey.trim();
-            if (!trimmed || trimmed === sessionKey) {
-              return;
-            }
-            await bindSessionStorageKey(spiritDataDir, trimmed, sessionKey);
           },
           abortShell: (toolCallId) => service.abortShell(toolCallId),
         };

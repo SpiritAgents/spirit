@@ -5,130 +5,19 @@ import { normalizeTimelineSnapshotForPersistence } from "../../../../packages/se
 import { DesktopMessageTimeline } from "../../../../packages/sessions/dist/host/message-timeline.js";
 import {
   buildArchiveMessagesFromConversation,
-  buildStoredDesktopSession,
+  buildSessionClientState,
   restoreStoredSessionState,
   sessionListActivityFromBundle,
+  storedSessionListItem,
 } from "../../../../packages/sessions/dist/host/sessions.js";
-import { createDesktopRewindMetadata } from "../../../../packages/sessions/dist/host/rewind.js";
 import { sessionBundleFromRestored } from "../../../../packages/sessions/dist/host/session-bundle.js";
-import { buildV2StoredSession, buildV2TimelineFromUserMessage } from "./chat-schema-fixture.mjs";
+import {
+  FIXTURE_SESSION_ID,
+  buildStoredSessionDocument,
+  buildTimelineFromUserMessage,
+} from "./stored-session-fixture.mjs";
 
-test("restoreStoredSessionState hydrates messages from v2 timeline", () => {
-  const loaded = buildV2StoredSession({
-    userContent: "Inspect this file",
-    sessionDisplayName: "Inspect this file",
-  });
-
-  const restored = restoreStoredSessionState({
-    filePath: "D:/Spirit/test-session.json",
-    loaded,
-  });
-
-  assert.equal(restored.messages.length, 1);
-  assert.equal(restored.messages[0].content, "Inspect this file");
-  assert.equal(restored.desktopMessageTimeline?.length, 1);
-});
-
-test("buildStoredDesktopSession and restoreStoredSessionState roundtrip contextUsage", () => {
-  const contextUsage = { inputTokens: 1200, contextLength: 128000, percent: 1 };
-  let nextMessageId = 1;
-  const timeline = new DesktopMessageTimeline({
-    allocateMessageId: () => nextMessageId++,
-  });
-  timeline.beginUserTurn("hello");
-  const stored = buildStoredDesktopSession({
-    llmHistory: [],
-    sessionDisplayName: "hello",
-    workspaceRoot: "D:/Spirit",
-    desktopMessageTimeline: timeline.snapshot(),
-    rewind: createDesktopRewindMetadata(),
-    loopEnabled: false,
-    approvalLevel: "default",
-    contextUsage,
-  });
-
-  assert.equal(stored.chatSchemaVersion, 2);
-  assert.deepEqual(stored.contextUsage, contextUsage);
-  assert.equal("messages" in stored, false);
-
-  const restored = restoreStoredSessionState({
-    filePath: "D:/Spirit/test-session.json",
-    loaded: stored,
-  });
-
-  assert.deepEqual(restored.contextUsage, contextUsage);
-});
-
-test("buildStoredDesktopSession and restoreStoredSessionState roundtrip pinnedAtUnixMs", () => {
-  const pinnedAtUnixMs = 1735689600000;
-  let nextMessageId = 1;
-  const timeline = new DesktopMessageTimeline({
-    allocateMessageId: () => nextMessageId++,
-  });
-  timeline.beginUserTurn("hello");
-  const stored = buildStoredDesktopSession({
-    llmHistory: [],
-    sessionDisplayName: "hello",
-    workspaceRoot: "D:/Spirit",
-    desktopMessageTimeline: timeline.snapshot(),
-    rewind: createDesktopRewindMetadata(),
-    loopEnabled: false,
-    approvalLevel: "default",
-    pinnedAtUnixMs,
-  });
-
-  assert.equal(stored.pinnedAtUnixMs, pinnedAtUnixMs);
-
-  const restored = restoreStoredSessionState({
-    filePath: "D:/Spirit/test-session.json",
-    loaded: stored,
-  });
-
-  assert.equal(restored.pinnedAtUnixMs, pinnedAtUnixMs);
-
-  const unpinned = buildStoredDesktopSession({
-    llmHistory: [],
-    sessionDisplayName: "hello",
-    workspaceRoot: "D:/Spirit",
-    desktopMessageTimeline: timeline.snapshot(),
-    rewind: createDesktopRewindMetadata(),
-    loopEnabled: false,
-    approvalLevel: "default",
-  });
-
-  assert.equal("pinnedAtUnixMs" in unpinned, false);
-
-  const restoredUnpinned = restoreStoredSessionState({
-    filePath: "D:/Spirit/test-session.json",
-    loaded: unpinned,
-  });
-
-  assert.equal("pinnedAtUnixMs" in restoredUnpinned, false);
-});
-
-test("worktree location survives Desktop storage and bundle restoration", () => {
-  const timeline = new DesktopMessageTimeline({ allocateMessageId: () => 1 });
-  timeline.beginUserTurn("continue in a worktree");
-  const stored = buildStoredDesktopSession({
-    llmHistory: [],
-    sessionDisplayName: "Worktree continuation",
-    workspaceRoot: "D:/Spirit/.worktrees/continuation",
-    workLocation: "worktree",
-    worktreePath: "D:/Spirit/.worktrees/continuation",
-    worktreeBranch: "spirit/subagent-continuation",
-    desktopMessageTimeline: timeline.snapshot(),
-    rewind: createDesktopRewindMetadata(),
-    loopEnabled: false,
-    approvalLevel: "default",
-  });
-  const restored = restoreStoredSessionState({
-    filePath: "D:/Spirit/test-session.json",
-    loaded: stored,
-  });
-  assert.equal(restored.workLocation, "worktree");
-  assert.equal(restored.worktreePath, "D:/Spirit/.worktrees/continuation");
-  assert.equal(restored.worktreeBranch, "spirit/subagent-continuation");
-
+function timelineFactory() {
   let nextMessageId = 2;
   const options = {
     allocateMessageId: () => nextMessageId++,
@@ -136,28 +25,104 @@ test("worktree location survives Desktop storage and bundle restoration", () => 
       if (messageId >= nextMessageId) nextMessageId = messageId + 1;
     },
   };
+  return (messages, snapshot) =>
+    snapshot
+      ? DesktopMessageTimeline.fromSnapshot(snapshot, options)
+      : DesktopMessageTimeline.fromMessages(messages, options);
+}
+
+test("restoreStoredSessionState hydrates messages from the stored timeline under the session ID", () => {
+  const restored = restoreStoredSessionState(
+    buildStoredSessionDocument({
+      userContent: "Inspect this file",
+      rewindableMessageIds: [1],
+    }),
+  );
+
+  assert.deepEqual(restored.activeSession, {
+    sessionId: FIXTURE_SESSION_ID,
+    displayName: "Inspect this file",
+    kind: "stored",
+  });
+  assert.equal(restored.messages.length, 1);
+  assert.equal(restored.messages[0].content, "Inspect this file");
+  assert.equal(restored.desktopMessageTimeline?.length, 1);
+  assert.deepEqual(restored.rewindableMessageIds, [1]);
+  assert.equal(restored.workLocation, "local");
+  assert.equal("worktreePath" in restored, false);
+  assert.equal("pinnedAtUnixMs" in restored, false);
+});
+
+test("client state round-trips through a stored session", () => {
+  const contextUsage = { inputTokens: 1200, contextLength: 128000, percent: 1 };
+  const queuedUserTurns = [{ id: "queued-1", text: "next", createdAtUnixMs: 5 }];
+  const restored = restoreStoredSessionState(
+    buildStoredSessionDocument({
+      kind: "side-chat",
+      pinnedAtUnixMs: 1735689600000,
+      clientState: { contextUsage, queuedUserTurns, paneId: "pane-a" },
+    }),
+  );
+  assert.deepEqual(restored.contextUsage, contextUsage);
+  assert.equal(restored.pinnedAtUnixMs, 1735689600000);
+  assert.equal(restored.sessionKind, "side-chat");
+  assert.equal(restored.paneId, "pane-a");
+
+  const bundle = sessionBundleFromRestored("D:/Spirit/repo", restored, timelineFactory());
+  assert.equal(bundle.id, FIXTURE_SESSION_ID);
+  assert.equal(bundle.draft, false);
+  assert.equal(bundle.storedInDaemon, true);
+  assert.equal(bundle.sessionKind, "side-chat");
+  const clientState = buildSessionClientState(bundle);
+  assert.deepEqual(clientState.contextUsage, contextUsage);
+  assert.equal(clientState.paneId, "pane-a");
+  assert.deepEqual(
+    clientState.queuedUserTurns.map((turn) => turn.text),
+    ["next"],
+  );
+});
+
+test("worktree location survives storage and bundle restoration", () => {
+  const restored = restoreStoredSessionState(
+    buildStoredSessionDocument({
+      workspaceRoot: "D:/Spirit/.worktrees/continuation",
+      workLocation: "worktree",
+      worktreePath: "D:/Spirit/.worktrees/continuation",
+      worktreeBranch: "spirit/subagent-continuation",
+    }),
+  );
+  assert.equal(restored.workLocation, "worktree");
+
   const bundle = sessionBundleFromRestored(
     "D:/Spirit/.worktrees/continuation",
     restored,
-    (messages, snapshot) =>
-      snapshot
-        ? DesktopMessageTimeline.fromSnapshot(snapshot, options)
-        : DesktopMessageTimeline.fromMessages(messages, options),
+    timelineFactory(),
   );
   assert.equal(bundle.workLocation, "worktree");
   assert.equal(bundle.worktreePath, "D:/Spirit/.worktrees/continuation");
   assert.equal(bundle.worktreeBranch, "spirit/subagent-continuation");
 });
 
-test("legacy Desktop storage defaults to local work location", () => {
-  const loaded = buildV2StoredSession({ userContent: "Legacy session" });
-  const restored = restoreStoredSessionState({
-    filePath: "D:/Spirit/test-session.json",
-    loaded,
-  });
-  assert.equal(restored.workLocation, "local");
-  assert.equal("worktreePath" in restored, false);
-  assert.equal("worktreeBranch" in restored, false);
+test("storedSessionListItem lists a session under its ID", () => {
+  assert.deepEqual(
+    storedSessionListItem({
+      sessionId: FIXTURE_SESSION_ID,
+      kind: "default",
+      displayName: "Listed",
+      workspaceRoot: "D:/Spirit/repo",
+      gitBranch: "main",
+      modifiedAtUnixMs: 7,
+      transcriptPath: "D:/Spirit/data/sessions/x/transcript.jsonl",
+    }),
+    {
+      sessionId: FIXTURE_SESSION_ID,
+      displayName: "Listed",
+      modifiedAtUnixMs: 7,
+      workspaceRoot: "D:/Spirit/repo",
+      gitBranch: "main",
+      transcriptPath: "D:/Spirit/data/sessions/x/transcript.jsonl",
+    },
+  );
 });
 
 test("sessionListActivityFromBundle maps runtime busy states", () => {
@@ -194,7 +159,7 @@ test("sessionListActivityFromBundle maps runtime busy states", () => {
   );
 });
 
-test("normalizeTimelineSnapshotForPersistence omits empty assistant content on disk", () => {
+test("normalizeTimelineSnapshotForPersistence omits empty assistant content", () => {
   let nextMessageId = 1;
   const timeline = new DesktopMessageTimeline({
     allocateMessageId: () => nextMessageId++,
@@ -212,7 +177,7 @@ test("normalizeTimelineSnapshotForPersistence omits empty assistant content on d
   const textRow = fromConversation[0].segments[0].rows.find((row) => row.kind === "assistant-text");
   assert.equal("content" in thinkingRow, false);
   assert.equal(textRow.content, "visible answer");
-  assert.equal(buildV2TimelineFromUserMessage("hello")[0].userRow.content, "hello");
+  assert.equal(buildTimelineFromUserMessage("hello")[0].userRow.content, "hello");
 });
 
 test("beginUserTurn chipNavigateMeta survives snapshot restore", () => {
@@ -223,10 +188,9 @@ test("beginUserTurn chipNavigateMeta survives snapshot restore", () => {
   });
   timeline.beginUserTurn("see file", { chipNavigateMeta });
   const persisted = normalizeTimelineSnapshotForPersistence(timeline.snapshot());
-  const restored = restoreStoredSessionState({
-    filePath: "D:/Spirit/test-session.json",
-    loaded: buildV2StoredSession({ desktopMessageTimeline: persisted }),
-  });
+  const restored = restoreStoredSessionState(
+    buildStoredSessionDocument({ desktopMessageTimeline: persisted }),
+  );
   assert.deepEqual(restored.messages[0].chipNavigateMeta, chipNavigateMeta);
 });
 

@@ -1,5 +1,4 @@
 import { release as osRelease } from "node:os";
-import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 import {
@@ -58,22 +57,20 @@ import {
   overlayExtensionRulesAndSkills,
 } from "@spiritagent/instructions";
 import {
-  ensureTranscriptSessionDir,
-  persistSessionTranscript,
-  persistSubagentTranscript,
+  createSessionId,
+  createSessionTranscriptWriter,
   resolveSubagentTranscriptFilePath,
   resolveTranscriptSessionDir,
   createBackgroundTaskOwner,
   type BackgroundTaskOwner,
-  FileBackgroundTaskStore,
   isBackgroundTaskOwnerAlive,
-  ensureSessionStorageKey,
-  isSessionId,
-  readSessionStorageKey,
-  RuntimeSessionStore,
+} from "@spiritagent/sessions";
+import { SessionBackgroundTaskStore } from "@spiritagent/sessions/store/background-task-store";
+import {
   acquireRuntimeSessionLease,
   type RuntimeSessionLease,
-} from "@spiritagent/sessions";
+} from "@spiritagent/sessions/store/runtime-session-lease";
+import { RuntimeSessionStore } from "@spiritagent/sessions/store/runtime-session-store";
 import {
   createSubagentWorkspaceBootstrap,
   readGitBranchLabelForBasicInfo,
@@ -120,7 +117,7 @@ export async function createAcpRuntime(
   config: AcpServerConfig,
   onEvent: (event: RuntimeEvent<JsonValue>) => void,
   initialMode: AgentMode = "agent",
-  transcriptSessionKey = `acp_${randomUUID()}`,
+  sessionId = createSessionId(),
   options: {
     taskOwner?: BackgroundTaskOwner;
     requireExisting?: boolean;
@@ -134,14 +131,6 @@ export async function createAcpRuntime(
     adoptStoredWorkspace?: boolean;
   } = {},
 ): Promise<AcpRuntimeResult> {
-  const sessionId = options.requireExisting
-    ? readSessionStorageKey(config.spiritDataDir, transcriptSessionKey)
-    : await ensureSessionStorageKey(
-        config.spiritDataDir,
-        transcriptSessionKey,
-        isSessionId(transcriptSessionKey) ? transcriptSessionKey : randomUUID(),
-      );
-  if (!sessionId) throw new Error("Stored ACP session not found.");
   const sessionStore = new RuntimeSessionStore(config.spiritDataDir, sessionId);
   const owner = options.taskOwner ?? (await createBackgroundTaskOwner(config.spiritDataDir));
   let result: AcpRuntimeResult | undefined;
@@ -154,7 +143,7 @@ export async function createAcpRuntime(
       owner.owner,
     );
     lease = sessionLease;
-    const saved = await sessionStore.read();
+    const saved = sessionStore.read();
     let modelRef = options.modelRef ?? saved?.modelRef;
     if (options.requireExisting && !saved) throw new Error("Stored ACP session not found.");
     if (
@@ -175,8 +164,7 @@ export async function createAcpRuntime(
       });
     const persist = async () => {
       if (!result) throw new Error("ACP runtime is not initialized.");
-      await sessionStore.save({
-        version: 1,
+      sessionStore.save({
         sessionId: sessionId,
         workspaceRoot: result.workspaceRoot,
         agentMode: result.agentModeSnapshot(),
@@ -184,13 +172,13 @@ export async function createAcpRuntime(
         workLocation: result.workLocation,
         ...(result.worktreePath ? { worktreePath: result.worktreePath } : {}),
         ...(result.worktreeBranch ? { worktreeBranch: result.worktreeBranch } : {}),
-        ...(sessionKind ? { sessionKind } : {}),
-        ...(subagentOrigin ? { subagentOrigin } : {}),
+        kind: sessionKind ?? "default",
+        ...(subagentOrigin ? { origin: { subagentOrigin } } : {}),
         initialized: true,
         archive: result.runtime.toArchive([], []),
       });
     };
-    const store = new FileBackgroundTaskStore({
+    const store = new SessionBackgroundTaskStore({
       spiritDataDir: config.spiritDataDir,
       ownerSessionId: sessionId,
       owner: owner.owner,
@@ -213,8 +201,10 @@ export async function createAcpRuntime(
         void persist().catch((error: unknown) => report(error, task.id));
       },
     });
-    const sessionKind = options.sessionKind ?? saved?.sessionKind;
-    const subagentOrigin = options.subagentOrigin ?? saved?.subagentOrigin;
+    const sessionKind =
+      options.sessionKind ??
+      (saved?.kind === "subagent" || saved?.kind === "dream-collector" ? saved.kind : undefined);
+    const subagentOrigin = options.subagentOrigin ?? saved?.origin?.subagentOrigin;
     const workLocation = options.workLocation ?? saved?.workLocation ?? "local";
     const worktreePath = options.worktreePath ?? saved?.worktreePath;
     const worktreeBranch = options.worktreeBranch ?? saved?.worktreeBranch;
@@ -237,9 +227,7 @@ export async function createAcpRuntime(
         environment.runtimeOptions.subagentSessionDelegate = options.subagentSessionDelegate;
       }
     };
-    prepared.toolExecutor.setSubagentExposure(
-      (options.sessionKind ?? saved?.sessionKind) !== "subagent",
-    );
+    prepared.toolExecutor.setSubagentExposure(sessionKind !== "subagent");
     configurePreparedRuntime(prepared);
     const runtime = new AgentRuntime(prepared.runtimeOptions);
     result = {
@@ -370,7 +358,7 @@ async function prepareAcpRuntime(
   config: AcpServerConfig,
   onEvent: (event: RuntimeEvent<JsonValue>) => void,
   initialMode: AgentMode,
-  transcriptSessionKey: string,
+  sessionId: string,
   inheritedTransport?: { config: LlmTransportConfig; providerId?: string },
   modelRef?: ModelRef,
 ): Promise<PreparedAcpRuntime> {
@@ -384,10 +372,7 @@ async function prepareAcpRuntime(
   const hostPromptProviderId = resolvedTransport.providerId;
   const workspaceRoot = config.workspaceRoot;
   const spiritDataDir = config.spiritDataDir;
-  const sessionKey = transcriptSessionKey?.trim() || undefined;
-  if (sessionKey) {
-    await ensureTranscriptSessionDir(spiritDataDir, sessionKey);
-  }
+  const transcriptWriter = createSessionTranscriptWriter(spiritDataDir);
 
   // 1. Create noop peer + tool executor (ACP doesn't use JSON-RPC peer)
   const noopPeer = createNoopPeer();
@@ -461,14 +446,12 @@ async function prepareAcpRuntime(
 
     // 5. Build runtime basic info
     const shell = service.toolDefinitionEnvironment();
-    const sessionTranscript = sessionKey?.trim()
-      ? resolveTranscriptSessionDir(spiritDataDir, sessionKey.trim())
-      : undefined;
+    const sessionTranscript = resolveTranscriptSessionDir(spiritDataDir, sessionId);
     const basicInfo: LlmToolAgentBasicInfo = {
       workspaceRoot,
       ...(shell?.shellDisplayName ? { terminal: shell.shellDisplayName } : {}),
       gitBranch: await readGitBranchLabelForBasicInfo(workspaceRoot),
-      ...(sessionTranscript ? { sessionTranscript } : {}),
+      sessionTranscript,
       system: service.operatingSystemInfo?.() ?? {
         name:
           process.platform === "win32"
@@ -593,34 +576,21 @@ async function prepareAcpRuntime(
       }),
       // Pre-existing gap: ACP wires no hookRunner, so the hookSessionContext
       // below is inert and session/tool hooks never fire in ACP mode.
-      ...(sessionKey
-        ? {
-            hookSessionContext: {
-              sessionId: sessionKey,
-              conversationPath: null,
-              workspaceRoot,
-              model: transportConfig.model,
-            },
-          }
-        : {}),
-      syncSessionTranscript: async ({ transcript, sessionKey: key }) => {
-        const resolvedKey = key ?? sessionKey;
-        return persistSessionTranscript(
-          spiritDataDir,
-          transcript,
-          resolvedKey !== undefined ? { sessionKey: resolvedKey } : {},
-        );
+      hookSessionContext: {
+        sessionId,
+        conversationPath: null,
+        workspaceRoot,
+        model: transportConfig.model,
       },
-      syncSubagentTranscript: async ({ transcript, sessionKey: key, subagentSessionId }) => {
-        const resolvedKey = key ?? sessionKey;
-        await persistSubagentTranscript(spiritDataDir, transcript, {
-          subagentSessionId,
-          ...(resolvedKey !== undefined ? { sessionKey: resolvedKey } : {}),
-        });
+      syncSessionTranscript: async ({ messages }) =>
+        transcriptWriter.appendSession({ messages, sessionId }),
+      syncSubagentTranscript: async ({ messages, subagentSessionId }) => {
+        await transcriptWriter.appendSubagent({ messages, subagentSessionId, sessionId });
       },
-      resolveSubagentTranscriptPath: ({ sessionKey: key, subagentSessionId }) =>
-        resolveSubagentTranscriptFilePath(spiritDataDir, key ?? sessionKey, subagentSessionId),
-      persistToolOutputArchive: async (input) => persistToolOutputArchive(spiritDataDir, input),
+      resolveSubagentTranscriptPath: ({ subagentSessionId }) =>
+        resolveSubagentTranscriptFilePath(spiritDataDir, sessionId, subagentSessionId),
+      persistToolOutputArchive: async (input) =>
+        persistToolOutputArchive(spiritDataDir, { ...input, sessionId }),
       bootstrapSubagentWorkspace: createSubagentWorkspaceBootstrap({
         parentWorkspaceRoot: workspaceRoot,
         buildScopedRuntime: async (scopedRoot) => {
@@ -628,7 +598,7 @@ async function prepareAcpRuntime(
             { ...config, workspaceRoot: scopedRoot },
             onEvent,
             currentPlanMetadata?.agentMode ?? initialMode,
-            transcriptSessionKey,
+            sessionId,
             {
               config: { ...transportConfig, workspaceRoot: scopedRoot },
               ...(hostPromptProviderId ? { providerId: hostPromptProviderId } : {}),

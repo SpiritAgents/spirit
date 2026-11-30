@@ -16,6 +16,8 @@ spirit
 
 組み込みのスラッシュコマンド: `/help`、`/clear`、`/new`、`/quit`、`/exit`、`/continue`、`/loop`、`/model`、`/compact`、`/session`、`/rewind`、`/fork`、`/subagent`、`/image`、`/mcp`、`/hook`、`/rule`、`/skill`、`/extension`、`/log`、`/language`、`/approval`、`/remote`、`/tui`（さらにプランがアクティブなときの `/start-implementing`、および Skill / MCP プロンプトエイリアス）。
 
+セッションは会話の進行に合わせて自動的に保存されるため、保存コマンドはありません。`/session load` はセッションピッカーを開きます。セッション ID またはタイトルを指定すると、そのセッションを直接読み込みます。
+
 ## 非対話型
 
 ```bash
@@ -46,6 +48,8 @@ spirit [-v] [-m model] [-a approval] [-l language] [-t inline|fullscreen] [-p pr
 spirit interactive
 spirit serve
 spirit skill
+spirit session list [--json]
+spirit session export <id> --json
 spirit model list|add|remove|use|current
 spirit config show|set-base|set-image-model|clear-image-model|set-video-model|clear-video-model
 spirit mcp list|show|init|enable|disable|inspect|tools|call-tool|resources|prompts|read-resource|get-prompt
@@ -54,5 +58,7 @@ spirit permission check --shell <command>|--read-file <path>
 spirit extension list|import|remove|install|update|marketplace add|list|remove
 spirit remote enable|disable|status|config|pair|list|rename|revoke
 ```
+
+`spirit session list` は保存されたセッション（ID、最終アクティビティ、タイトル、ワークスペース）を一覧表示します。JSON で出力するには `--json` を付けます。`spirit session export <id> --json` は保存されたセッション全体を JSON として出力します。ID は、一意に特定できる場合はプレフィックスでも指定できます。セッションの保存方法については [セッション](./agent/sessions.mdx) を参照してください。
 
 `spirit remote` を使用したリモートブラウザデバイスのペアリングと管理については、[リモートコントロール](./customize/remote-control.mdx) を参照してください。

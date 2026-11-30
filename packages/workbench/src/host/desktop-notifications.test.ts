@@ -35,7 +35,7 @@ function run(status: HostAutomationRun["status"]): HostAutomationRun {
   return {
     id: `run-${status}`,
     automationId: definition.id,
-    sessionPath: "/tmp/automation.json",
+    sessionId: "/tmp/automation.json",
     status,
     startedAtUnixMs: 1,
   };
@@ -64,7 +64,7 @@ test("run notifications are emitted only while away and retain their navigation 
       context: {
         automationId: "automation-1",
         runId: "run-blocked",
-        sessionPath: "/tmp/automation.json",
+        sessionId: "/tmp/automation.json",
       },
     });
   } finally {
@@ -97,7 +97,7 @@ test("completed runs use the automation title and the plain-text final reply", a
         context: {
           automationId: "automation-1",
           runId: "run-completed",
-          sessionPath: "/tmp/automation.json",
+          sessionId: "/tmp/automation.json",
         },
       },
       {
@@ -108,7 +108,7 @@ test("completed runs use the automation title and the plain-text final reply", a
         context: {
           automationId: "automation-1",
           runId: "run-completed",
-          sessionPath: "/tmp/automation.json",
+          sessionId: "/tmp/automation.json",
         },
       },
     ]);
@@ -131,7 +131,6 @@ test("session completion uses the session name and the plain-text final reply", 
     const input = {
       sessionId: "/tmp/chat.json",
       sessionName: "Refactor notes",
-      sessionPath: "/tmp/chat.json",
       finalReply: "All **tests** pass.",
     };
     await notifySessionTaskComplete(input);
@@ -145,14 +144,14 @@ test("session completion uses the session name and the plain-text final reply", 
         body: "All tests pass.",
         tag: "spirit-task-complete-/tmp/chat.json",
         kind: "task-complete",
-        context: { sessionPath: "/tmp/chat.json" },
+        context: { sessionId: "/tmp/chat.json" },
       },
       {
         title: "Thread",
         body: "Task completed",
         tag: "spirit-task-complete-draft",
         kind: "task-complete",
-        context: {},
+        context: { sessionId: "draft" },
       },
     ]);
   } finally {
@@ -212,7 +211,6 @@ test("trigger errors first seen while present notify after the user goes away", 
 const approvalEntry = (requestId: string): SessionPendingAttention => ({
   sessionId: "/tmp/chat.json",
   sessionName: "Refactor notes",
-  sessionPath: "/tmp/chat.json",
   kind: "approval",
   key: requestId,
   requestId,
@@ -229,7 +227,6 @@ const approvalEntry = (requestId: string): SessionPendingAttention => ({
 const questionsEntry: SessionPendingAttention = {
   sessionId: "/tmp/other.json",
   sessionName: "Other",
-  sessionPath: "/tmp/other.json",
   kind: "ask-questions",
   key: "questions-1:call-1",
   questions: () =>
@@ -269,7 +266,7 @@ test("pending requests notify once per request across sessions and drive attenti
             process.platform === "linux"
               ? `Allow ${product.name} to run the build?\nReturn to the app to handle approval.`
               : `Allow ${product.name} to run the build?`,
-          context: { requestId: "request-1", sessionPath: "/tmp/chat.json" },
+          context: { requestId: "request-1", sessionId: "/tmp/chat.json" },
         },
         {
           kind: "ask-questions",
@@ -279,7 +276,7 @@ test("pending requests notify once per request across sessions and drive attenti
             requestId: "questions-1",
             questionToolCallId: "call-1",
             questionId: "q1",
-            sessionPath: "/tmp/other.json",
+            sessionId: "/tmp/other.json",
           },
         },
       ],

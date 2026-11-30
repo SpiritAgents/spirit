@@ -13,15 +13,14 @@ import {
 import {
   createBackgroundTaskOwner,
   createSessionId,
-  acquireRuntimeSessionLease,
-  deleteTranscriptSessionDir,
-  FileBackgroundTaskStore,
   isBackgroundTaskOwnerAlive,
   isSessionId,
-  readSessionStorageKey,
-  resolveSubagentTranscriptFilePath,
+  resolveSessionTranscriptFilePath,
   type BackgroundTaskOwner,
 } from "@spiritagent/sessions";
+import { SessionBackgroundTaskStore } from "@spiritagent/sessions/store/background-task-store";
+import { acquireRuntimeSessionLease } from "@spiritagent/sessions/store/runtime-session-lease";
+import { openSessionStore } from "@spiritagent/sessions/store/session-store";
 import { createSubagentWorkspaceBootstrap } from "@spiritagent/workspace";
 import {
   isEmptyModelRef,
@@ -477,9 +476,8 @@ export class SessionManager {
       }
       const effectiveModel =
         session.result.modelRef ?? loadSpiritConfig(this.globalConfig.spiritDataDir)?.activeModel;
-      const transcript = resolveSubagentTranscriptFilePath(
+      const transcript = resolveSessionTranscriptFilePath(
         this.globalConfig.spiritDataDir,
-        target.sessionId,
         target.sessionId,
       );
       const stopReason = await this.runPrompt(
@@ -630,36 +628,33 @@ export class SessionManager {
   async deleteSession(sessionId: string): Promise<void> {
     if (!isSessionId(sessionId)) throw new Error("Invalid ACP session ID.");
     await this.closeSession(sessionId);
-    const sessionKey = readSessionStorageKey(this.globalConfig.spiritDataDir, sessionId);
-    if (sessionKey) {
-      const owner = await (this.owner ??= createBackgroundTaskOwner(
-        this.globalConfig.spiritDataDir,
-      ));
-      const lease = await acquireRuntimeSessionLease(
-        this.globalConfig.spiritDataDir,
-        sessionKey,
-        owner.owner,
-      );
-      try {
-        const store = new FileBackgroundTaskStore({
-          spiritDataDir: this.globalConfig.spiritDataDir,
-          ownerSessionId: sessionKey,
-          owner: owner.owner,
-        });
-        await store.recoverInterrupted((identity) =>
-          isBackgroundTaskOwnerAlive(this.globalConfig.spiritDataDir, identity),
-        );
-        if ((await store.list()).some((task) => !isBackgroundTaskTerminal(task.status)))
-          throw new Error(
-            "This session has active tasks in another runtime. Close it in that host before deleting it.",
-          );
-        await deleteTranscriptSessionDir(this.globalConfig.spiritDataDir, sessionId);
-      } finally {
-        await lease.release();
-      }
+    const sessions = openSessionStore(this.globalConfig.spiritDataDir);
+    if (!sessions.getSession(sessionId)) {
       return;
     }
-    await deleteTranscriptSessionDir(this.globalConfig.spiritDataDir, sessionId);
+    const owner = await (this.owner ??= createBackgroundTaskOwner(this.globalConfig.spiritDataDir));
+    const lease = await acquireRuntimeSessionLease(
+      this.globalConfig.spiritDataDir,
+      sessionId,
+      owner.owner,
+    );
+    try {
+      const store = new SessionBackgroundTaskStore({
+        spiritDataDir: this.globalConfig.spiritDataDir,
+        ownerSessionId: sessionId,
+        owner: owner.owner,
+      });
+      await store.recoverInterrupted((identity) =>
+        isBackgroundTaskOwnerAlive(this.globalConfig.spiritDataDir, identity),
+      );
+      if ((await store.list()).some((task) => !isBackgroundTaskTerminal(task.status)))
+        throw new Error(
+          "This session has active tasks in another runtime. Close it in that host before deleting it.",
+        );
+      await sessions.deleteSession(sessionId);
+    } finally {
+      await lease.release();
+    }
   }
 
   async shutdown(): Promise<void> {

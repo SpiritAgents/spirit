@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { mkdir, open, readFile, readdir, rename, unlink } from "node:fs/promises";
+import { mkdir, open } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -9,50 +9,11 @@ import {
   type BackgroundTaskRecord,
   type BackgroundTaskStore,
 } from "@spiritagent/agent-core";
+import { serializeByPath } from "@spiritagent/config/atomic-file";
 
-import { BACKGROUND_TASK_ID_PATTERN, BACKGROUND_TASKS_DIR_NAME } from "./background-task-path.js";
-import { resolveTranscriptSessionDir } from "./transcript.js";
-
-const writes = new Map<string, Promise<unknown>>();
-
-function serialize<T>(key: string, action: () => Promise<T>): Promise<T> {
-  const previous = writes.get(key) ?? Promise.resolve();
-  const next = previous.then(action, action);
-  writes.set(key, next);
-  const release = (): void => {
-    if (writes.get(key) === next) writes.delete(key);
-  };
-  void next.then(release, release);
-  return next;
-}
-
-function hasCode(error: unknown, code: string): boolean {
-  return error instanceof Error && "code" in error && error.code === code;
-}
-
-export async function writeTaskStateJson(filePath: string, record: unknown): Promise<void> {
-  const temporary = `${filePath}.${randomBytes(6).toString("hex")}.tmp`;
-  const handle = await open(temporary, "wx", 0o600);
-  try {
-    try {
-      await handle.writeFile(`${JSON.stringify(record)}\n`, "utf8");
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    await rename(temporary, filePath);
-  } catch (error) {
-    try {
-      await unlink(temporary);
-    } catch (cleanupError) {
-      throw new AggregateError(
-        [error, cleanupError],
-        "Task save and temporary-file cleanup failed.",
-      );
-    }
-    throw error;
-  }
-}
+import { BACKGROUND_TASK_ID_PATTERN } from "../background-task-path.js";
+import { sessionTaskOutputsDir } from "./paths.js";
+import { openSessionStore, type SessionStore } from "./session-store.js";
 
 const taskStatuses = new Set([
   "starting",
@@ -126,30 +87,31 @@ function isTaskRecord(value: unknown): value is BackgroundTaskRecord {
   return true;
 }
 
-export interface FileBackgroundTaskStoreOptions {
+export interface SessionBackgroundTaskStoreOptions {
   spiritDataDir: string;
   ownerSessionId: string;
   owner: BackgroundTaskRecord["owner"];
 }
 
-export class FileBackgroundTaskStore implements BackgroundTaskStore {
+/**
+ * Background task records of one session in the session database. Task output stays in
+ * append-only files the agent can read.
+ */
+export class SessionBackgroundTaskStore implements BackgroundTaskStore {
+  /** Directory of the session's task output files. */
   readonly directory: string;
+  private readonly store: SessionStore;
 
-  constructor(private readonly options: FileBackgroundTaskStoreOptions) {
+  constructor(private readonly options: SessionBackgroundTaskStoreOptions) {
     if (!options.ownerSessionId.trim()) throw new Error("Background tasks require a session ID.");
-    this.directory = path.join(
-      resolveTranscriptSessionDir(options.spiritDataDir, options.ownerSessionId),
-      BACKGROUND_TASKS_DIR_NAME,
-    );
-  }
-
-  private recordPath(id: string): string {
-    if (!BACKGROUND_TASK_ID_PATTERN.test(id)) throw new Error(`Invalid task ID: ${id}`);
-    return path.join(this.directory, `${id}.json`);
+    this.store = openSessionStore(options.spiritDataDir);
+    this.directory = sessionTaskOutputsDir(options.spiritDataDir, options.ownerSessionId);
   }
 
   private outputPath(record: Pick<BackgroundTaskRecord, "id" | "kind">): string {
-    this.recordPath(record.id);
+    if (!BACKGROUND_TASK_ID_PATTERN.test(record.id)) {
+      throw new Error(`Invalid task ID: ${record.id}`);
+    }
     return path.join(
       this.directory,
       `${record.kind}-${record.id}.${record.kind === "shell" ? "log" : "md"}`,
@@ -167,10 +129,11 @@ export class FileBackgroundTaskStore implements BackgroundTaskStore {
     return value;
   }
 
-  private async readRecord(id: string): Promise<BackgroundTaskRecord> {
-    const text = await readFile(this.recordPath(id), "utf8");
-    const parsed: unknown = JSON.parse(text);
-    return this.validateRecord(parsed, id);
+  private readRecord(id: string): BackgroundTaskRecord {
+    if (!BACKGROUND_TASK_ID_PATTERN.test(id)) throw new Error(`Invalid task ID: ${id}`);
+    const record = this.store.getBackgroundTask(this.options.ownerSessionId, id);
+    if (!record) throw new Error(`Unknown background task: ${id}`);
+    return this.validateRecord(record, id);
   }
 
   async create(input: BackgroundTaskCreateInput): Promise<BackgroundTaskRecord> {
@@ -179,15 +142,6 @@ export class FileBackgroundTaskStore implements BackgroundTaskStore {
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
     for (;;) {
       const id = `task_${randomBytes(6).toString("hex")}`;
-      const file = this.recordPath(id);
-      const lockPath = `${file}.lock`;
-      let reservation;
-      try {
-        reservation = await open(lockPath, "wx", 0o600);
-      } catch (error) {
-        if (hasCode(error, "EEXIST")) continue;
-        throw error;
-      }
       const now = Date.now();
       const record: BackgroundTaskRecord = {
         ...input,
@@ -201,33 +155,14 @@ export class FileBackgroundTaskStore implements BackgroundTaskStore {
         updatedAtUnixMs: now,
         elapsedMs: 0,
       };
-      let createdOutput = false;
+      // The row reserves the ID; the output file is created only for the winner.
+      if (!this.store.insertBackgroundTask(this.options.ownerSessionId, record)) continue;
       try {
-        try {
-          await open(file, "r").then((handle) => handle.close());
-          continue;
-        } catch (error) {
-          if (!hasCode(error, "ENOENT")) throw error;
-        }
         const output = await open(record.outputPath, "wx", 0o600);
-        createdOutput = true;
         await output.close();
-        await writeTaskStateJson(file, record);
       } catch (error) {
-        if (createdOutput) {
-          try {
-            await unlink(record.outputPath);
-          } catch (cleanupError) {
-            throw new AggregateError(
-              [error, cleanupError],
-              "Task creation and output cleanup failed.",
-            );
-          }
-        }
+        this.store.deleteBackgroundTask(this.options.ownerSessionId, id);
         throw error;
-      } finally {
-        await reservation.close();
-        await unlink(lockPath);
       }
       return record;
     }
@@ -235,26 +170,7 @@ export class FileBackgroundTaskStore implements BackgroundTaskStore {
 
   async save(record: BackgroundTaskRecord): Promise<void> {
     const snapshot = structuredClone(this.validateRecord(record, record.id));
-    return serialize(this.recordPath(record.id), async () => {
-      const previous = await this.readRecord(record.id);
-      if (
-        previous.owner.id !== snapshot.owner.id ||
-        previous.toolCallId !== snapshot.toolCallId ||
-        previous.kind !== snapshot.kind ||
-        previous.runtimeId !== snapshot.runtimeId
-      )
-        throw new Error(`Cannot change task identity: ${record.id}`);
-      if (
-        isBackgroundTaskTerminal(previous.status) &&
-        (snapshot.status !== previous.status ||
-          snapshot.terminalEventId !== previous.terminalEventId)
-      )
-        throw new Error(`Task ${record.id} is already ${previous.status}.`);
-      if (snapshot.elapsedMs < previous.elapsedMs)
-        throw new Error("Task elapsed time cannot decrease.");
-      if (previous.notificationDelivered && !snapshot.notificationDelivered) {
-        throw new Error("A delivered task notification cannot become pending.");
-      }
+    return serializeByPath(snapshot.outputPath, async () => {
       if (isBackgroundTaskTerminal(snapshot.status)) {
         const output = await open(
           snapshot.outputPath,
@@ -266,16 +182,39 @@ export class FileBackgroundTaskStore implements BackgroundTaskStore {
           await output.close();
         }
       }
-      await writeTaskStateJson(this.recordPath(record.id), snapshot);
+      this.store.transaction(() => {
+        const previous = this.readRecord(record.id);
+        if (
+          previous.owner.id !== snapshot.owner.id ||
+          previous.toolCallId !== snapshot.toolCallId ||
+          previous.kind !== snapshot.kind ||
+          previous.runtimeId !== snapshot.runtimeId
+        )
+          throw new Error(`Cannot change task identity: ${record.id}`);
+        if (
+          isBackgroundTaskTerminal(previous.status) &&
+          (snapshot.status !== previous.status ||
+            snapshot.terminalEventId !== previous.terminalEventId)
+        )
+          throw new Error(`Task ${record.id} is already ${previous.status}.`);
+        if (snapshot.elapsedMs < previous.elapsedMs)
+          throw new Error("Task elapsed time cannot decrease.");
+        if (previous.notificationDelivered && !snapshot.notificationDelivered) {
+          throw new Error("A delivered task notification cannot become pending.");
+        }
+        this.store.updateBackgroundTask(this.options.ownerSessionId, snapshot);
+      });
     });
   }
 
   async appendOutput(taskId: string, text: string): Promise<void> {
-    return serialize(this.recordPath(taskId), async () => {
-      const record = await this.readRecord(taskId);
-      if (isBackgroundTaskTerminal(record.status)) throw new Error(`Task ${taskId} has finished.`);
+    const outputPath = this.readRecord(taskId).outputPath;
+    return serializeByPath(outputPath, async () => {
+      if (isBackgroundTaskTerminal(this.readRecord(taskId).status)) {
+        throw new Error(`Task ${taskId} has finished.`);
+      }
       const handle = await open(
-        record.outputPath,
+        outputPath,
         constants.O_WRONLY | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0),
       );
       try {
@@ -290,7 +229,7 @@ export class FileBackgroundTaskStore implements BackgroundTaskStore {
     if (!Number.isSafeInteger(maxChars) || maxChars < 1) {
       throw new Error("Output tail size must be a positive integer.");
     }
-    const record = await this.readRecord(taskId);
+    const record = this.readRecord(taskId);
     const handle = await open(record.outputPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     try {
       const { size } = await handle.stat();
@@ -313,20 +252,9 @@ export class FileBackgroundTaskStore implements BackgroundTaskStore {
   }
 
   async list(): Promise<BackgroundTaskRecord[]> {
-    let files: string[];
-    try {
-      files = await readdir(this.directory);
-    } catch (error) {
-      if (hasCode(error, "ENOENT")) return [];
-      throw error;
-    }
-    const records: BackgroundTaskRecord[] = [];
-    for (const file of files.sort()) {
-      if (/^task_[a-f0-9]{12}\.json$/u.test(file)) {
-        records.push(await this.readRecord(file.slice(0, -5)));
-      }
-    }
-    return records;
+    return this.store
+      .listBackgroundTasks(this.options.ownerSessionId)
+      .map((record) => this.validateRecord(record, record.id));
   }
 
   async recoverInterrupted(

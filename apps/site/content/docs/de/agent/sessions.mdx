@@ -3,11 +3,28 @@ title: Sitzungen
 description: Thread-Verlauf, Zurückspulen, Verzweigen und Git-Worktrees.
 ---
 
-Jedes Gespräch ist eine Sitzung. Sitzungen werden im {{product.name|mdx}}-Datenverzeichnis als versionierte Chat-Dateien (`chats/`, Schema v2) gepaart mit dauerhaften Transkripten (`transcripts/`, mit `transcript.json` und optionalen `subagents/*.json`) gespeichert und in der Seitenleiste nach Arbeitsbereich gruppiert.
+Jedes Gespräch ist eine Sitzung. Sie wird durch eine Sitzungs-ID (eine UUID) identifiziert und in der Seitenleiste nach Arbeitsbereich gruppiert. Sitzungen werden in jedem Client automatisch gespeichert, während das Gespräch fortschreitet: Eine in der CLI gestartete Sitzung erscheint nach ihrer ersten Runde in Desktop und umgekehrt.
+
+## Speicherung
+
+Sitzungen werden in einer SQLite-Datenbank unter `{spiritDataDir}/sessions.db` gespeichert. Sie wird im WAL-Modus geschrieben, sodass daneben `sessions.db-wal` und `sessions.db-shm` erscheinen können. Die Datenbank enthält für jede Sitzung die Metadaten, den Gesprächsverlauf, die in der Oberfläche angezeigte Gesprächs-Timeline, Checkpoints für das Zurückspulen, Aufgabenlisten und Einträge zu Hintergrundaufgaben. Sie wird vom Hintergrund-Daemon verwaltet: Clients (Desktop, CLI, Web) schreiben nicht direkt hinein, und sie ist nicht für die manuelle Bearbeitung gedacht.
+
+Jede Sitzung hat außerdem ein Verzeichnis mit Dateien, die der Agent lesen kann, unter `{spiritDataDir}/sessions/{sessionId}/`:
+
+- `transcript.jsonl` – das dauerhafte Transkript: eine JSON-Nachricht pro Zeile, nur angehängt, sodass auch Nachrichten aus der Zeit vor einer Verlaufskompaktierung erhalten bleiben
+- `subagents/{id}.jsonl` – optionale Subagent-Transkripte im selben Format
+- `tasks/` – Ausgabe von Hintergrundaufgaben
+- `tool-outputs/` – vollständige Ausgabe von Werkzeugaufrufen, deren Ausgabe für den Modellkontext zu lang war
+
+Sehr große Datei-Snapshots für das Zurückspulen (über 256 KiB) werden als Dateien nur für den Host unter `{spiritDataDir}/blobs/{sessionId}/` abgelegt; alles andere für das Zurückspulen liegt in der Datenbank.
+
+Beim Löschen einer Sitzung werden ihre Datenbankzeilen sowie ihre Verzeichnisse `sessions/{sessionId}/` und `blobs/{sessionId}/` entfernt.
+
+Um gespeicherte Sitzungen im Terminal aufzulisten oder zu exportieren, verwenden Sie `spirit session list` und `spirit session export`; siehe [CLI](../cli.mdx).
 
 ## Runtime-Sitzungs-Leases
 
-Ein SQLite-gestütztes Runtime-Sitzungs-Lease verhindert, dass zwei laufende Hosts gleichzeitig in dieselbe Sitzung schreiben. Wenn ein früherer Host unerwartet beendet wird, während er ein Lease hält, prüft der nächste Host, ob dieser Eigentümerprozess noch aktiv ist, und übernimmt das veraltete Lease atomar; läuft der Eigentümer noch, weist das Öffnen der Sitzung Sie darauf hin, sich stattdessen erneut mit diesem Host zu verbinden.
+Ein Runtime-Sitzungs-Lease, gespeichert als Zeile in `sessions.db`, verhindert, dass zwei laufende Hosts gleichzeitig in dieselbe Sitzung schreiben. Wenn ein früherer Host unerwartet beendet wird, während er ein Lease hält, prüft der nächste Host, ob dieser Eigentümerprozess noch aktiv ist, und übernimmt das veraltete Lease atomar; läuft der Eigentümer noch, weist das Öffnen der Sitzung Sie darauf hin, sich stattdessen erneut mit diesem Host zu verbinden.
 
 ## Zurückspulen [#rewind]
 

@@ -90,7 +90,6 @@ test("buildDesktopSnapshot maps existing rules with only their display fields", 
       isBusy: false,
       isBlocked: false,
     },
-    composerSessionKey: "test",
     automationsList: [],
   });
 

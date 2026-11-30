@@ -14,13 +14,11 @@ export type AtReferenceMenuItem =
   | { kind: "session"; path: string; title: string; sessionId?: string };
 
 export type AtReferenceSessionCandidate = {
-  /** Absolute transcript.json path used in the chip wire. */
+  /** Absolute transcript.jsonl path used in the chip wire. */
   path: string;
   title: string;
-  /** Chat archive path; used to exclude the active session. */
-  chatPath: string;
-  /** Canonical Session ID exposed to the model for continuation, when known. */
-  sessionId?: string;
+  /** Exposed to the model for continuation; also used to exclude the active session. */
+  sessionId: string;
 };
 
 export function atReferenceNeedle(rawQuery: string): string {
@@ -29,25 +27,24 @@ export function atReferenceNeedle(rawQuery: string): string {
 
 export function sessionCandidatesFromListItems(
   sessions: readonly SessionListItem[],
-  excludeChatPath?: string | null,
+  excludeSessionId?: string | null,
 ): AtReferenceSessionCandidate[] {
-  const excluded = excludeChatPath?.trim() ? excludeChatPath.replace(/\\/gu, "/") : "";
+  const excluded = excludeSessionId?.trim() ?? "";
   const out: AtReferenceSessionCandidate[] = [];
   for (const session of sessions) {
-    const chatPath = session.path.replace(/\\/gu, "/");
-    if (excluded && chatPath === excluded) {
+    const sessionId = session.sessionId;
+    if (excluded && sessionId === excluded) {
       continue;
     }
     const transcriptPath = session.transcriptPath?.trim();
     if (!transcriptPath) {
       continue;
     }
-    const title = session.displayName.trim() || chatPath;
+    const title = session.displayName.trim() || sessionId;
     out.push({
       path: transcriptPath.replace(/\\/gu, "/"),
       title,
-      chatPath,
-      ...(session.sessionId ? { sessionId: session.sessionId } : {}),
+      sessionId,
     });
   }
   return out;
@@ -77,7 +74,7 @@ export function buildAtReferenceMenuItems(input: {
       kind: "session" as const,
       path: session.path,
       title: session.title,
-      ...(session.sessionId ? { sessionId: session.sessionId } : {}),
+      sessionId: session.sessionId,
     }),
   );
 

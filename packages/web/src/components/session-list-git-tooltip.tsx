@@ -8,27 +8,27 @@ import { WORK_LOCATION_ICONS } from "@/components/work-location-menu";
 import type { SessionListItem } from "@/types";
 
 export type SessionGitTooltipItem = {
-  path: string;
+  sessionId: string;
   gitBranch: string;
   workspaceRoot: string;
 };
 
 export function sessionGitTooltipItemFromSession(
-  session: Pick<SessionListItem, "path" | "gitBranch" | "workspaceRoot">,
+  session: Pick<SessionListItem, "sessionId" | "gitBranch" | "workspaceRoot">,
 ): SessionGitTooltipItem | null {
   const gitBranch = session.gitBranch?.trim();
   if (!gitBranch) {
     return null;
   }
   return {
-    path: session.path,
+    sessionId: session.sessionId,
     gitBranch,
     workspaceRoot: session.workspaceRoot,
   };
 }
 
 export function sessionGitTooltipItemFromChromeSession(input: {
-  path: string;
+  sessionId: string;
   gitBranch?: string;
   workspaceRoot: string;
 }): SessionGitTooltipItem | null {
@@ -37,7 +37,7 @@ export function sessionGitTooltipItemFromChromeSession(input: {
     return null;
   }
   return {
-    path: input.path,
+    sessionId: input.sessionId,
     gitBranch,
     workspaceRoot: input.workspaceRoot,
   };
@@ -58,7 +58,7 @@ function SessionListGitTooltipRoot({
 }: SessionListGitTooltipProps) {
   return (
     <Tooltip<SessionGitTooltipItem>
-      getItemId={(item) => item.path}
+      getItemId={(item) => item.sessionId}
       delayDuration={delayDuration}
       closeDelayMs={closeDelayMs}
       anchorLingerMs={anchorLingerMs}
@@ -75,7 +75,7 @@ function SessionListGitTooltipRoot({
 }
 
 type SessionListGitTooltipRowProps = {
-  session: Pick<SessionListItem, "path" | "gitBranch" | "workspaceRoot">;
+  session: Pick<SessionListItem, "sessionId" | "gitBranch" | "workspaceRoot">;
   children: ReactNode;
 };
 

@@ -21,20 +21,19 @@ function mockRuntime(): DesktopRuntime {
     setLayoutNavigationPending: vi.fn(async () => {}),
     focusPaneSession: vi.fn(async () => {}),
     syncSplitPaneSessions: vi.fn(async () => {}),
-    beginSplitPaneSession: vi.fn(async () => ({ sessionPath: "/ws/new.md" })),
-    reapplySessionPathAliases: vi.fn(async () => {}),
+    beginSplitPaneSession: vi.fn(async () => ({ sessionId: "session-new" })),
     switchWorkspaceRoot: vi.fn(async () => ({ status: "skipped" })),
-    beginSideChatPaneSession: vi.fn(async () => ({ filePath: "/ws/side.md", overruled: [] })),
-    forkSessionIntoSideChat: vi.fn(async () => ({ filePath: "/ws/forked.md", overruled: [] })),
+    beginSideChatPaneSession: vi.fn(async () => ({ sessionId: "session-side" })),
+    forkSessionIntoSideChat: vi.fn(async () => true),
     deleteSession: vi.fn(async () => {}),
     closeSplitPaneSession: vi.fn(async () => {}),
     openSession: vi.fn(async () => {}),
   } as unknown as DesktopRuntime;
 }
 
-function snapshotFor(activePath: string): DesktopSnapshot {
+function snapshotFor(activeSessionId: string): DesktopSnapshot {
   return {
-    activeSession: { filePath: activePath },
+    activeSession: { sessionId: activeSessionId },
     conversation: { messages: [] },
   } as unknown as DesktopSnapshot;
 }
@@ -65,7 +64,7 @@ describe("conversation split focus", () => {
   test("clicking another pane moves focus immediately", async () => {
     const ref: { current: Split | null } = { current: null };
     render(
-      <ConversationSplitProvider runtime={mockRuntime()} snapshot={snapshotFor("/ws/a.md")}>
+      <ConversationSplitProvider runtime={mockRuntime()} snapshot={snapshotFor("session-a")}>
         <Capture outRef={ref} />
       </ConversationSplitProvider>,
     );
@@ -81,7 +80,7 @@ describe("conversation split focus", () => {
     const [paneA, paneB] = paneIds(ref.current!) as [string, string];
     expect(ref.current!.focusedPaneId).toBe(paneA);
     await act(async () => {
-      ref.current!.focusPane(paneB, "/ws/b.md");
+      ref.current!.focusPane(paneB, "session-b");
     });
 
     expect(ref.current!.focusedPaneId).toBe(paneB);
@@ -90,7 +89,7 @@ describe("conversation split focus", () => {
   test("layout identity is stable across rerenders with a fresh runtime", async () => {
     const ref: { current: Split | null } = { current: null };
     const view = render(
-      <ConversationSplitProvider runtime={mockRuntime()} snapshot={snapshotFor("/ws/a.md")}>
+      <ConversationSplitProvider runtime={mockRuntime()} snapshot={snapshotFor("session-a")}>
         <Capture outRef={ref} />
       </ConversationSplitProvider>,
     );
@@ -98,7 +97,7 @@ describe("conversation split focus", () => {
     const before = ref.current!.layout;
 
     view.rerender(
-      <ConversationSplitProvider runtime={mockRuntime()} snapshot={snapshotFor("/ws/a.md")}>
+      <ConversationSplitProvider runtime={mockRuntime()} snapshot={snapshotFor("session-a")}>
         <Capture outRef={ref} />
       </ConversationSplitProvider>,
     );

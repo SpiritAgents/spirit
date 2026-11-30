@@ -26,7 +26,7 @@ description: 定时任务（每小时、每天、每周）以及由扩展提供�
 - **模型与审批** — `modelRef`、可选 `reasoningEffort` 或 `effort`，以及 `approvalLevel`（`default`、`auto-approval` 或 `bypass-approval`）
 - **触发器与状态** — `trigger`（定时计划或扩展触发器的 `kind`、`config`、`label` 及提供方检查点 `state`）、`enabled`、`lastFiredAtUnixMs` 和 `triggerError`（最近一次提供方轮询错误）
 
-`runs` 中的每条记录包含 `id`、`sessionPath`、`status`（`running`、`blocked`、`completed` 或 `failed`）、时间戳、可选 `triggerEventId`（用于对提供方事件去重）以及 `error`（如有）。应用退出时仍标记为 `running` 的运行会在下次启动时标记为 `failed`。
+`runs` 中的每条记录包含 `id`、`sessionId`（该次运行所在会话的 ID；该会话与其他会话一样存储在会话数据库中）、`status`（`running`、`blocked`、`completed` 或 `failed`）、时间戳、可选 `triggerEventId`（用于对提供方事件去重）以及 `error`（如有）。应用退出时仍标记为 `running` 的运行会在下次启动时标记为 `failed`。
 
 ## Desktop 与 CLI 范围
 

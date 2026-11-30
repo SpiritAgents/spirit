@@ -16,7 +16,7 @@ description: 依工作區和 Git 分支保存的短記憶。智慧體用 dream_l
 
 ## 記錄生命週期與過期
 
-每條夢境記錄儲存 `id`、`scope`（`workspaceRoot` 與 `gitBranch`）、`title`、`summary`、選填的 `details` 與 `tags`（最多 6 個不重複標籤）、`status`、時間戳記（`createdAtUnixMs`、`updatedAtUnixMs`、`expiresAtUnixMs`）與 `sourceSessions`（貢獻此記錄的工作階段）。
+每條夢境記錄儲存 `id`、`scope`（`workspaceRoot` 與 `gitBranch`）、`title`、`summary`、選填的 `details` 與 `tags`（最多 6 個不重複標籤）、`status`、時間戳記（`createdAtUnixMs`、`updatedAtUnixMs`、`expiresAtUnixMs`）與 `sourceSessions`（貢獻此記錄的工作階段，各以 `sessionId` 參照）。
 
 記錄會經過三種狀態：
 
@@ -28,7 +28,7 @@ description: 依工作區和 Git 分支保存的短記憶。智慧體用 dream_l
 
 ## 工作階段進度與冷卻
 
-每個範圍檔案也會儲存一份 `sessionProgress` 清單，記錄每個已處理工作階段的 `path`、`lastProcessedSavedAtUnixMs`、`lastProcessedMessageCount`、`lastProcessedPrefixHash`、`lastRunAtUnixMs` 與 `cooldownUntilUnixMs`。
+每個範圍檔案也會儲存一份 `sessionProgress` 清單，記錄每個已處理工作階段的 `sessionId`、`lastProcessedSavedAtUnixMs`、`lastProcessedMessageCount`、`lastProcessedPrefixHash`、`lastRunAtUnixMs` 與 `cooldownUntilUnixMs`。
 
 背景收集會略過自 `lastProcessedSavedAtUnixMs` 以來未變更的工作階段，或仍處於個別工作階段冷卻視窗內（收集執行後 2 分鐘）的工作階段。當工作階段增長但先前的前綴雜湊未改變時，收集器會以**增量**模式執行（僅傳送簡短的近期錨點加上新訊息）；若歷史記錄遭到倒帶或修改，則退回為完整的上下文重建。
 

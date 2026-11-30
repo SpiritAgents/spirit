@@ -15,7 +15,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export type StatusTrayDeps = {
   focusOrCreateMainWindow: () => void | Promise<void>;
-  openSession: (sessionPath: string) => void | Promise<void>;
+  openSession: (sessionId: string) => void | Promise<void>;
   newSession: () => void | Promise<void>;
   openSettings: () => void | Promise<void>;
 };
@@ -43,8 +43,8 @@ function resolveTrayIconPath(): string | undefined {
 }
 
 function buildTrayMenu(sessions: readonly SessionListItem[], deps: StatusTrayDeps): Menu {
-  const openSession = (sessionPath: string) => {
-    void deps.openSession(sessionPath);
+  const openSession = (sessionId: string) => {
+    void deps.openSession(sessionId);
   };
 
   const template: MenuItemConstructorOptions[] = [

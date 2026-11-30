@@ -28,9 +28,8 @@ import {
   type ApprovalFileDiffPreviewSource,
 } from "@spiritagent/permissions/approval-file-preview";
 import { GREP_TOOL_MAX_MATCHES, formatGrepToolOutput, runRipgrepSearch } from "./ripgrep-search.js";
-import { resolveTranscriptsDir } from "@spiritagent/config/data-paths";
+import { sessionFilesRoot } from "@spiritagent/config/data-paths";
 import { runShell } from "@spiritagent/process/shell-execution";
-import { resolveToolOutputArchivesDir } from "./tool-output-archive.js";
 import {
   readHostFileSnapshot,
   type HostFileChangeKind,
@@ -66,7 +65,6 @@ import {
   type HostDreamStore,
   type HostDreamSourceSessionRef,
 } from "@spiritagent/automations/dreams";
-import { createHostTodoStore } from "./todo-store.js";
 import type { HostTodoToolStore, HostToolStorePorts } from "./stores.js";
 import {
   detectSupportedImageFile,
@@ -270,7 +268,7 @@ export class NodeHostToolService<
   private readonly dreamStore: HostDreamStore | undefined;
   private readonly dreamSourceSession: HostDreamSourceSessionRef | undefined;
   private todoStore: HostTodoToolStore | undefined;
-  private readonly createTodoStore: HostToolStorePorts["createTodoStore"];
+  private readonly createTodoStore: HostToolStorePorts["createTodoStore"] | undefined;
   private readonly permissionConfigLoader: () => PermissionConfigLoadResult;
   private lastLoggedPermissionWarnings: string[] | undefined;
   /** Session-scoped remembered approvals; keys from {@link sessionApprovalKey}. */
@@ -293,10 +291,8 @@ export class NodeHostToolService<
       ? createHostDreamStore({ spiritDataDir: this.spiritDataDir, scope: options.dreamScope })
       : undefined;
     this.dreamSourceSession = options.dreamSourceSession;
-    this.createTodoStore =
-      options.stores?.createTodoStore ??
-      ((scope) => createHostTodoStore({ spiritDataDir: this.spiritDataDir, scope }));
-    this.todoStore = options.todoScope ? this.createTodoStore(options.todoScope) : undefined;
+    this.createTodoStore = options.stores?.createTodoStore;
+    this.todoStore = options.todoScope ? this.createTodoStore?.(options.todoScope) : undefined;
     this.getModelCompatibilityProfile = options.getModelCompatibilityProfile;
     this.getApprovalLevel = options.getApprovalLevel;
     this.getAutomationCreateDefaults = options.getAutomationCreateDefaults;
@@ -324,7 +320,7 @@ export class NodeHostToolService<
   }
 
   setTodoScope(todoScope: HostTodoScope | undefined): void {
-    this.todoStore = todoScope ? this.createTodoStore(todoScope) : undefined;
+    this.todoStore = todoScope ? this.createTodoStore?.(todoScope) : undefined;
   }
 
   toolDefinitionEnvironment(): HostBuiltinToolDefinitionEnvironment {
@@ -1570,14 +1566,9 @@ export class NodeHostToolService<
       : path.resolve(this.workspaceRoot, trimmed);
     const canonical = canonicalWritePath(target);
     const dataRoot = canonicalWritePath(this.spiritDataDir);
-    const transcripts = resolveTranscriptsDir(dataRoot);
-    const relative = path.relative(transcripts, canonical).replaceAll("\\", "/");
-    if (/^[a-f0-9]{32}\/background-tasks(?:\/|$)/u.test(relative)) {
-      throw new Error("Background task records and output are read-only host-managed files.");
-    }
     const dataRelative = path.relative(dataRoot, canonical).replaceAll("\\", "/");
-    if (/^session-storage-index(?:\/|$)/u.test(dataRelative)) {
-      throw new Error("Session storage identities are read-only host-managed files.");
+    if (/^(?:sessions\.db(?:-wal|-shm)?$|(?:sessions|blobs)(?:\/|$))/u.test(dataRelative)) {
+      throw new Error("Session storage is read-only and managed by the host.");
     }
     return target;
   }
@@ -2942,13 +2933,8 @@ function canonicalWritePath(target: string): string {
 
 function isSpiritDataInternalReadPath(resolvedPath: string, spiritDataDir: string): boolean {
   // Part of the built-in no-rule read fallback (see isAllowedReadLocation):
-  // Spirit's own transcripts / tool-output archives stay readable without a rule.
-  const resolvedSpiritDataDir = path.resolve(spiritDataDir);
-  const allowedRoots = [
-    resolveTranscriptsDir(resolvedSpiritDataDir),
-    resolveToolOutputArchivesDir(resolvedSpiritDataDir),
-  ];
-  return allowedRoots.some((allowed) => pathHasPrefix(resolvedPath, allowed));
+  // a session's transcripts, task output and tool output archives stay readable without a rule.
+  return pathHasPrefix(resolvedPath, sessionFilesRoot(path.resolve(spiritDataDir)));
 }
 
 function isInsideSpiritManagedUserArea(

@@ -287,10 +287,17 @@ export function syncSubagentToolStreamingOutput(
   }
 }
 
+/**
+ * Replaces the daemon session's history with the bundle's. The daemon drops its stored
+ * timelines with the old history, so the next push sends every turn again.
+ */
 export function syncRuntimeHistoryFromBundleArchive(bundle: SessionBundle): void {
   if (!bundle.runtime) {
     return;
   }
+  bundle.persisted.timeline = undefined;
+  bundle.persisted.subagentTimelines = new Map();
+  bundle.persisted.presentationSequence = undefined;
 
   const desktopMessages = bundle.messageTimeline.toMessages();
   bundle.runtime.replaceFromArchive({

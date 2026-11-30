@@ -3,7 +3,6 @@ import { test } from "vitest";
 
 import { DesktopMessageTimeline } from "../../../../packages/sessions/dist/host/message-timeline.js";
 import { buildVisibleMessageSnapshots } from "../../../../packages/sessions/dist/host/message-snapshots.js";
-import { createDesktopRewindMetadata } from "../../../../packages/sessions/dist/host/rewind.js";
 
 function createTimeline() {
   let nextMessageId = 1;
@@ -35,7 +34,7 @@ function rowToken(message) {
 function visibleRowTokens(messages) {
   return buildVisibleMessageSnapshots({
     messages,
-    rewind: createDesktopRewindMetadata(),
+    rewindableMessageIds: new Set(),
   }).map(rowToken);
 }
 
@@ -113,7 +112,7 @@ test("ensureAfterToolsThinkingPlaceholderRow seeds pending row after terminal pr
     buildVisibleMessageSnapshots({
       messages,
       livePendingAux: { kind: "thinking", statusText: "| Thinking…" },
-      rewind: createDesktopRewindMetadata(),
+      rewindableMessageIds: new Set(),
     }).map(rowToken),
     [
       "user:search DeepSeek generation",

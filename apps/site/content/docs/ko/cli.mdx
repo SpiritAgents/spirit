@@ -16,6 +16,8 @@ spirit
 
 기본 제공 슬래시 명령: `/help`, `/clear`, `/new`, `/quit`, `/exit`, `/continue`, `/loop`, `/model`, `/compact`, `/session`, `/rewind`, `/fork`, `/subagent`, `/image`, `/mcp`, `/hook`, `/rule`, `/skill`, `/extension`, `/log`, `/language`, `/approval`, `/remote`, `/tui`(계획이 활성 상태일 때 `/start-implementing`과 Skill / MCP 프롬프트 별칭 포함).
 
+세션은 대화가 진행되는 동안 자동으로 저장되므로 저장 명령은 없습니다. `/session load`는 세션 선택기를 열며, 세션 ID나 제목을 지정하면 해당 세션을 바로 불러옵니다.
+
 ## 비대화형
 
 ```bash
@@ -46,6 +48,8 @@ spirit [-v] [-m model] [-a approval] [-l language] [-t inline|fullscreen] [-p pr
 spirit interactive
 spirit serve
 spirit skill
+spirit session list [--json]
+spirit session export <id> --json
 spirit model list|add|remove|use|current
 spirit config show|set-base|set-image-model|clear-image-model|set-video-model|clear-video-model
 spirit mcp list|show|init|enable|disable|inspect|tools|call-tool|resources|prompts|read-resource|get-prompt
@@ -54,5 +58,7 @@ spirit permission check --shell <command>|--read-file <path>
 spirit extension list|import|remove|install|update|marketplace add|list|remove
 spirit remote enable|disable|status|config|pair|list|rename|revoke
 ```
+
+`spirit session list`는 저장된 세션(ID, 마지막 활동, 제목, 작업공간)을 나열하며, `--json`을 붙이면 JSON으로 출력합니다. `spirit session export <id> --json`은 저장된 세션 전체를 JSON으로 출력하며, 모호하지 않은 경우 ID 접두사도 사용할 수 있습니다. 세션이 저장되는 방식은 [세션](./agent/sessions.mdx)을 참조하세요.
 
 `spirit remote`로 원격 브라우저 기기를 페어링하고 관리하는 방법은 [원격 제어](./customize/remote-control.mdx)를 참조하세요.

@@ -45,7 +45,7 @@ pub(crate) fn chat_archive_to_bridge_json(archive: &crate::ports::ChatArchive) -
             None,
         )
     });
-    let mut value = json!({
+    json!({
         "desktopMessageTimeline": crate::thread_timeline::build_persisted_timeline(&snapshots),
         "messages": archive.messages.iter().map(|(role, content)| {
             json!({
@@ -81,31 +81,7 @@ pub(crate) fn chat_archive_to_bridge_json(archive: &crate::ports::ChatArchive) -
                 "llmHistory": entry.llm_history.iter().map(archived_llm_message_to_json).collect::<Vec<_>>(),
             })
         }).collect::<Vec<_>>(),
-    });
-
-    if let Some(rewind) = &archive.rewind
-        && let Some(object) = value.as_object_mut()
-    {
-        object.insert("rewind".to_string(), rewind.clone());
-    }
-    if let Some(display_name) = &archive.session_display_name
-        && let Some(object) = value.as_object_mut()
-    {
-        object.insert(
-            "sessionDisplayName".to_string(),
-            serde_json::Value::String(display_name.clone()),
-        );
-    }
-    if let Some(title_source) = &archive.session_title_source
-        && let Some(object) = value.as_object_mut()
-    {
-        object.insert(
-            "sessionTitleSource".to_string(),
-            serde_json::Value::String(title_source.clone()),
-        );
-    }
-
-    value
+    })
 }
 
 #[cfg(test)]

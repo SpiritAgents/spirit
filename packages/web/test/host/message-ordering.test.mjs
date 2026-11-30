@@ -458,10 +458,10 @@ test("toolCallSummaryForPhase: read_file splits headline and path detail", () =>
   );
 });
 
-test("toolCallSummaryForPhase: read_file tool-output-archives uses tool output detail", () => {
+test("toolCallSummaryForPhase: read_file of a tool output archive uses tool output detail", () => {
   assert.deepEqual(
     toolCallSummaryForPhase("succeeded", "read_file", {
-      path: "C:/Users/pc/AppData/Roaming/Spirit/tool-output-archives/sess/call_1.txt",
+      path: "C:/Users/pc/AppData/Roaming/Spirit/sessions/sess/tool-outputs/call_1.txt",
       offset: 1,
       limit: 5,
     }),

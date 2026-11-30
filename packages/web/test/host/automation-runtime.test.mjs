@@ -1,6 +1,5 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import path from "node:path";
 
 import {
   buildAutomationRemoteRuntimeCreateInput,
@@ -30,15 +29,20 @@ test("buildEmptyAutomationArchive seeds empty daemon session archive", () => {
   assert.equal(archive.approvalLevel, "auto-approval");
 });
 
-test("buildAutomationRemoteRuntimeCreateInput aligns conversationKey with resolved session path", () => {
-  const sessionPath = path.join("chats", "chat-automation-abc-123.json");
+test("buildAutomationRemoteRuntimeCreateInput opens an automation session that names its run", () => {
+  const sessionId = "33333333-3333-4333-8333-333333333333";
   const input = buildAutomationRemoteRuntimeCreateInput({
     definition: sampleDefinition,
     config: { activeModel: sampleDefinition.modelRef },
-    sessionPath,
+    sessionId,
+    runId: "run-1",
+    title: "Daily",
   });
-  assert.equal(input.conversationKey, path.resolve(sessionPath));
-  assert.equal(input.todoSessionKey, path.resolve(sessionPath));
+  assert.equal(input.sessionId, sessionId);
+  assert.equal(input.sessionKind, "automation");
+  assert.deepEqual(input.origin, { automationId: "automation-test-id", automationRunId: "run-1" });
+  assert.equal(input.title, "Daily");
+  assert.equal(input.workspaceRoot, "/tmp/workspace");
   assert.equal(input.agentMode, "agent");
   assert.deepEqual(input.modelRef, sampleDefinition.modelRef);
   assert.equal(input.approvalLevel, "bypass-approval");

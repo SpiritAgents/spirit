@@ -64,7 +64,7 @@ export type UseDesktopKeyboardShortcutsOptions = {
   moveBackgroundShortcutTargetRef?: MoveBackgroundShortcutTargetRef;
   threadSidebarChromeApiRef: MutableRefObject<ThreadSidebarChromeApi | null>;
   handleNewThread: () => void;
-  handleSelectSession: (path: string) => void;
+  handleSelectSession: (sessionId: string) => void;
   handleOpenSettings: () => void;
   handleCloseSettings: () => void;
   setActionPickerOpen: (open: boolean) => void;
@@ -261,8 +261,8 @@ export function useDesktopKeyboardShortcuts({
         return;
       }
       event.preventDefault();
-      const sessionPath = conversationAbortShortcutTargetRef?.current.sessionPath?.trim();
-      void runtime.abortConversation(sessionPath ? { sessionPath } : undefined);
+      const sessionId = conversationAbortShortcutTargetRef?.current.sessionId?.trim();
+      void runtime.abortConversation(sessionId ? { sessionId } : undefined);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -418,7 +418,7 @@ export function useDesktopKeyboardShortcuts({
       if (!session) {
         return;
       }
-      handleSelectSession(session.path);
+      handleSelectSession(session.sessionId);
       event.preventDefault();
     };
     window.addEventListener("pointerdown", onPointerDown, true);

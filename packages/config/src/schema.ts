@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
-import { rename, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { writeJsonAtomic } from "./atomic-file.js";
 import { withSpiritConfigWriteLock } from "./write-lock.js";
 
 import type { JsonObject } from "@spiritagent/agent-core";
@@ -1323,13 +1323,6 @@ export async function saveSpiritConfig(
       ...(latest && "webHost" in latest ? { webHost: latest["webHost"] } : {}),
       schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
     };
-    const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-    try {
-      await writeFile(tmpPath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
-      await rename(tmpPath, filePath);
-    } catch (error) {
-      await unlink(tmpPath).catch(() => {});
-      throw error;
-    }
+    await writeJsonAtomic(filePath, payload);
   });
 }

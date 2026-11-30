@@ -9,7 +9,7 @@ export interface McpAppRegistryEntry {
   entryKey: string;
   appKey: string;
   sessionKey: string;
-  sessionPath?: string;
+  sessionId?: string;
   tool: ToolBlockSnapshot;
   mcpApp: ToolExecutionMcpAppUi;
   displayMode: McpUiDisplayMode;
@@ -51,7 +51,7 @@ export interface PaneComposerBridge {
 export interface McpAppGlobalHostContextValue {
   registerApp: (input: {
     sessionKey: string;
-    sessionPath?: string;
+    sessionId?: string;
     appKey: string;
     tool: ToolBlockSnapshot;
     mcpApp: ToolExecutionMcpAppUi;

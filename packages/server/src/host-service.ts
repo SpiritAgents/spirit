@@ -22,7 +22,7 @@ import {
   installBuiltInExtension,
   type MarketplaceHostContext,
 } from "@spiritagent/extensions";
-import { createHostTodoStore } from "@spiritagent/sessions";
+import { createSessionTodoStore } from "@spiritagent/sessions/store/todo-store";
 import {
   deleteHookEntry,
   listHookListItems,
@@ -70,7 +70,7 @@ import { RemoteControlManager } from "@spiritagent/remote-control";
  * Workspace/config management RPC surface (`host.*`) — the daemon-side home
  * of what the legacy CLI bridge exposed as `hostInternal.*`. These operate
  * on the shared Spirit data dir + the caller's workspace; no session runtime
- * is involved (todo stores are session-scoped by key).
+ * is involved (todos are read from the session store by session ID).
  */
 export class HostService {
   private readonly remoteControl: RemoteControlManager;
@@ -161,7 +161,10 @@ export class HostService {
   async handle(method: string, rawParams: unknown): Promise<unknown> {
     const params = (rawParams ?? {}) as Record<string, unknown>;
     if (method.startsWith("session.")) {
-      return executeStoredSessionCommand(method, params, this.spiritDataDir);
+      return executeStoredSessionCommand(method, params, {
+        spiritDataDir: this.spiritDataDir,
+        sessions: this.sessions,
+      });
     }
     if (
       method === "host.getConfig" ||
@@ -610,21 +613,19 @@ export class HostService {
       }
       // -------------------------------------------------------------- todos
       case "host.listSessionTodos": {
-        const sessionId = HostService.readSessionId(params);
-        const store = createHostTodoStore({
+        const store = createSessionTodoStore({
           spiritDataDir: this.spiritDataDir,
-          scope: { sessionKey: sessionId },
+          sessionId: HostService.readSessionId(params),
         });
         return { todos: await store.list({ includeCompleted: true }) };
       }
       case "host.replaceSessionTodos": {
-        const sessionId = HostService.readSessionId(params);
-        const store = createHostTodoStore({
+        const store = createSessionTodoStore({
           spiritDataDir: this.spiritDataDir,
-          scope: { sessionKey: sessionId },
+          sessionId: HostService.readSessionId(params),
         });
         const records = Array.isArray(params["records"]) ? params["records"] : [];
-        return { todos: await store.replaceAll(records as never[]) };
+        return { todos: await store.replaceAll(records) };
       }
 
       // ---------------------------------------------------------------- MCP
@@ -800,12 +801,12 @@ export const HOST_METHODS = new Set([
   "host.disconnectProvider",
   "session.listStored",
   "session.loadStored",
-  "session.saveStored",
+  "session.exportStored",
+  "session.updateStored",
+  "session.deleteStored",
+  "session.discardDraft",
+  "session.importStored",
   "session.rewind",
-  "session.saveRewindCheckpoint",
-  "session.loadRewindCheckpoint",
-  "session.saveRewindFileChange",
-  "session.loadRewindFileChange",
   "session.fork",
   "host.writeRuleState",
   "host.writeSkillState",

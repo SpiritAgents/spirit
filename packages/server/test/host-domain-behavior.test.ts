@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -6,7 +7,11 @@ import { test } from "vitest";
 
 import { matchLocaleTag } from "@spiritagent/i18n";
 import { mergeMcpConfigFiles } from "@spiritagent/agent-core";
-import { RuntimeSessionStore, type RuntimeSessionState } from "@spiritagent/sessions";
+import {
+  RuntimeSessionStore,
+  type RuntimeSessionState,
+} from "@spiritagent/sessions/store/runtime-session-store";
+import { closeSessionStore } from "@spiritagent/sessions/store/session-store";
 import { createMcpConfigSource } from "@spiritagent/mcp/mcp-config-source";
 import { discoverSkillEntries } from "@spiritagent/instructions";
 import { loadHooksConfig, summarizeHooksConfig } from "@spiritagent/hooks";
@@ -141,17 +146,27 @@ test("TypeScript permission splitting includes command substitutions", () => {
 
 test("TypeScript runtime session persistence retains the session contract", async () => {
   await withTempDir(async (root) => {
-    const store = new RuntimeSessionStore(root, "session-fixture");
+    const sessionId = randomUUID();
+    const store = new RuntimeSessionStore(root, sessionId);
     const state: RuntimeSessionState = {
-      version: 1,
-      sessionId: "session-fixture",
+      sessionId,
+      kind: "default",
       workspaceRoot: path.join(root, "workspace"),
       agentMode: "agent",
+      title: "Session fixture",
       initialized: true,
-      archive: { messages: [], assistantAux: [], llmHistory: [] },
+      archive: {
+        messages: [],
+        assistantAux: [],
+        llmHistory: [{ role: "user", content: [{ type: "text", text: "Fixture turn" }] }],
+        subagentSessions: [],
+        loopEnabled: false,
+      },
+      presentation: { sequence: 1, entries: [{ kind: "user", text: "Fixture turn", sequence: 1 }] },
     };
-    await store.save(state);
-    assert.deepEqual(await store.read(), state);
+    store.save(state);
+    assert.deepEqual(store.read(), state);
+    closeSessionStore(root);
   });
 });
 

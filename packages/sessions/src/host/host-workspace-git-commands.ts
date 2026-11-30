@@ -48,7 +48,11 @@ import {
   readWorkspaceGitCommitMessage,
   readWorkspaceGitWorkingTree,
 } from "./git.js";
-import { ephemeralSessionsToListItems, sessionListActivityFromBundle } from "./sessions.js";
+import {
+  ephemeralSessionsToListItems,
+  sessionListActivityFromBundle,
+  storedSessionListItem,
+} from "./sessions.js";
 import type { SessionBundle } from "./session-bundle.js";
 import {
   listWorkspaceExplorerChildren as listWorkspaceExplorerChildrenFromDisk,
@@ -66,7 +70,6 @@ import {
   type WorkspaceEntryKind,
 } from "./workspace-file-operations.js";
 import {
-  listStoredSessions,
   mergeRecentWorkspaceRoots,
   removeRecentWorkspaceRoot,
   saveConfig,
@@ -74,6 +77,7 @@ import {
   type DesktopConfigFile,
 } from "./storage.js";
 import type { EphemeralSessionRecord } from "./sessions.js";
+import { listDaemonSessions } from "./daemon-sessions.js";
 
 interface HostWorkspaceGitState {
   workspaceRoot: string;
@@ -97,8 +101,8 @@ export interface HostWorkspaceGitCommandContext {
   isRuntimeBusy(): boolean;
   activeBundle(): HostWorkspaceGitBundle;
   activeSessionId(): string | undefined;
-  bundleRuntimeIsBusy(sessionPath: string): boolean;
-  bundleForSessionPath(sessionPath: string): SessionBundle | undefined;
+  bundleRuntimeIsBusy(sessionId: string): boolean;
+  bundleForSessionId(sessionId: string): SessionBundle | undefined;
   refreshGitState(): Promise<void>;
   refreshRuntimeForActiveBundle(): Promise<void>;
   syncActiveRuntimePointer(): void;
@@ -272,15 +276,20 @@ export async function listSessionsCommand(
     await ctx.ensureInitialized(undefined, { fastPath: true });
     const state = ctx.requireState();
     const activeId = ctx.activeSessionId();
-    const stored = await listStoredSessions();
+    // Dream debug mode also lists the sessions the dream collector ran in.
+    const stored = (
+      await listDaemonSessions(
+        state.config.dreams.debugMode ? ["default", "automation", "dream-collector"] : undefined,
+      )
+    ).map(storedSessionListItem);
     const ephemeral: SessionListItem[] = ephemeralSessionsToListItems(state.ephemeralSessions);
     const merged = [...stored, ...ephemeral].sort(
       (left, right) => right.modifiedAtUnixMs - left.modifiedAtUnixMs,
     );
     return merged.map((item) => ({
       ...item,
-      ...sessionListActivityFromBundle(ctx.bundleForSessionPath(item.path)),
-      ...(item.path === activeId ? { isActive: true } : {}),
+      ...sessionListActivityFromBundle(ctx.bundleForSessionId(item.sessionId)),
+      ...(item.sessionId === activeId ? { isActive: true } : {}),
     }));
   });
 }

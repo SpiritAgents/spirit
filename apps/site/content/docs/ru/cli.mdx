@@ -16,6 +16,8 @@ spirit
 
 Встроенные слеш-команды: `/help`, `/clear`, `/new`, `/quit`, `/exit`, `/continue`, `/loop`, `/model`, `/compact`, `/session`, `/rewind`, `/fork`, `/subagent`, `/image`, `/mcp`, `/hook`, `/rule`, `/skill`, `/extension`, `/log`, `/language`, `/approval`, `/remote`, `/tui` (плюс `/start-implementing`, когда активен план, и псевдонимы промптов Skill / MCP).
 
+Сессии сохраняются автоматически по ходу разговора, поэтому команды сохранения нет. `/session load` открывает выбор сессии или сразу загружает сессию, если указать её ID или заголовок.
+
 ## Неинтерактивный режим
 
 ```bash
@@ -46,6 +48,8 @@ spirit [-v] [-m model] [-a approval] [-l language] [-t inline|fullscreen] [-p pr
 spirit interactive
 spirit serve
 spirit skill
+spirit session list [--json]
+spirit session export <id> --json
 spirit model list|add|remove|use|current
 spirit config show|set-base|set-image-model|clear-image-model|set-video-model|clear-video-model
 spirit mcp list|show|init|enable|disable|inspect|tools|call-tool|resources|prompts|read-resource|get-prompt
@@ -54,5 +58,7 @@ spirit permission check --shell <command>|--read-file <path>
 spirit extension list|import|remove|install|update|marketplace add|list|remove
 spirit remote enable|disable|status|config|pair|list|rename|revoke
 ```
+
+`spirit session list` выводит список сохранённых сессий (ID, последняя активность, заголовок, рабочая область); добавьте `--json` для вывода в формате JSON. `spirit session export <id> --json` выводит сохранённую сессию целиком в формате JSON; можно указать префикс ID, если он однозначен. О том, как хранятся сессии, см. [Сеансы](./agent/sessions.mdx).
 
 См. [Удалённое управление](./customize/remote-control.mdx) для сопряжения удалённых браузерных устройств и управления ими с помощью `spirit remote`.

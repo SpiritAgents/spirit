@@ -8,9 +8,9 @@ export function patchActiveSessionSnapshotInList(
   list: SessionListItem[],
   snapshot: Pick<DesktopSnapshot, "activeSession" | "conversation">,
 ): SessionListItem[] | null {
-  const filePath = snapshot.activeSession?.filePath;
+  const sessionId = snapshot.activeSession?.sessionId;
   const displayName = snapshot.activeSession?.displayName;
-  if (!filePath || displayName === undefined) {
+  if (!sessionId || displayName === undefined) {
     return null;
   }
 
@@ -21,7 +21,7 @@ export function patchActiveSessionSnapshotInList(
       snapshot.conversation.pendingQuestions !== undefined);
   let changed = false;
   const next = list.map((session) => {
-    if (session.path !== filePath) {
+    if (session.sessionId !== sessionId) {
       return session;
     }
 

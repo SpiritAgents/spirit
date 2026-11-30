@@ -47,7 +47,6 @@ import {
 import type { ActiveWorkspaceFileReferenceQuery, RichSegment } from "@spiritagent/ui/composer";
 import type { ActiveSkillSlashQuery, SkillSlashSuggestion } from "@spiritagent/ui/composer";
 import { sameWorkspacePath } from "@/lib/workspace-display-label";
-import { normalizePaneSessionPathKey } from "@/lib/pane-desktop-snapshot";
 import { shouldShowComposerChangesCard } from "@/lib/composer-changes-card-visibility";
 import type { ComposerLocalFileAttachmentView } from "@spiritagent/ui/composer";
 import { cn } from "@/lib/utils";
@@ -61,7 +60,7 @@ export type ComposerDockProps = {
   isEmptySession: boolean;
   doodleText: string;
   showWorkspaceBindingControls: boolean;
-  paneSessionPath?: string;
+  paneSessionId?: string;
   useIsolatedPaneWorkspace?: boolean;
   composerSegments: readonly RichSegment[];
   onComposerSegmentsChange: (segments: RichSegment[]) => void;
@@ -154,7 +153,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
     isEmptySession,
     doodleText,
     showWorkspaceBindingControls,
-    paneSessionPath,
+    paneSessionId,
     useIsolatedPaneWorkspace = false,
     composerSegments,
     onComposerSegmentsChange,
@@ -390,13 +389,12 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
   const showTodoCard = hasComposerTodos && !showBlockingCard;
   const showChangesCardEffective = showChangesCard && !showBlockingCard && !showTodoCard;
   const workspaceControlsDisabled =
-    useIsolatedPaneWorkspace && paneSessionPath
-      ? runtime.paneWorkspaceBusySessionPath === normalizePaneSessionPathKey(paneSessionPath)
+    useIsolatedPaneWorkspace && paneSessionId
+      ? runtime.paneWorkspaceBusySessionId === paneSessionId
       : runtime.busyAction === "bootstrap" || runtime.busyAction === "session";
   const gitControlsDisabled = workspaceControlsDisabled || commitBusy;
-  const approvalSessionPath =
-    useIsolatedPaneWorkspace && paneSessionPath ? paneSessionPath : undefined;
-  const questionsSessionPath = approvalSessionPath;
+  const approvalSessionId = useIsolatedPaneWorkspace && paneSessionId ? paneSessionId : undefined;
+  const questionsSessionId = approvalSessionId;
 
   return (
     <div
@@ -437,8 +435,8 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                   ) {
                     return;
                   }
-                  if (useIsolatedPaneWorkspace && paneSessionPath) {
-                    void runtime.switchPaneWorkspace(paneSessionPath, workspaceRoot);
+                  if (useIsolatedPaneWorkspace && paneSessionId) {
+                    void runtime.switchPaneWorkspace(paneSessionId, workspaceRoot);
                     return;
                   }
                   void runtime.switchWorkspaceRoot(workspaceRoot);
@@ -447,8 +445,8 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                   if (snapshot?.workspaceBinding === "none") {
                     return;
                   }
-                  if (useIsolatedPaneWorkspace && paneSessionPath) {
-                    void runtime.switchPaneToNoWorkspaceBinding(paneSessionPath);
+                  if (useIsolatedPaneWorkspace && paneSessionId) {
+                    void runtime.switchPaneToNoWorkspaceBinding(paneSessionId);
                     return;
                   }
                   void runtime.switchToNoWorkspaceBinding();
@@ -459,8 +457,8 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                     if (!workspaceRoot) {
                       return;
                     }
-                    if (useIsolatedPaneWorkspace && paneSessionPath) {
-                      await runtime.switchPaneWorkspace(paneSessionPath, workspaceRoot);
+                    if (useIsolatedPaneWorkspace && paneSessionId) {
+                      await runtime.switchPaneWorkspace(paneSessionId, workspaceRoot);
                       return;
                     }
                     await runtime.switchWorkspaceRoot(workspaceRoot);
@@ -475,8 +473,8 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                     currentBranch={snapshot?.git.branch}
                     disabled={gitControlsDisabled}
                     onBranchChange={(branch) => {
-                      if (useIsolatedPaneWorkspace && paneSessionPath) {
-                        void runtime.setPanePendingGitBranch(paneSessionPath, branch);
+                      if (useIsolatedPaneWorkspace && paneSessionId) {
+                        void runtime.setPanePendingGitBranch(paneSessionId, branch);
                         return;
                       }
                       void runtime.setPendingGitBranch(branch);
@@ -486,8 +484,8 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                     workLocation={snapshot?.git.workLocation ?? "local"}
                     disabled={gitControlsDisabled || snapshot?.git.isRepository !== true}
                     onWorkLocationChange={(workLocation) => {
-                      if (useIsolatedPaneWorkspace && paneSessionPath) {
-                        void runtime.setPaneWorkLocation(paneSessionPath, workLocation);
+                      if (useIsolatedPaneWorkspace && paneSessionId) {
+                        void runtime.setPaneWorkLocation(paneSessionId, workLocation);
                         return;
                       }
                       void runtime.setWorkLocation(workLocation);
@@ -528,7 +526,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                       kind: "allow",
                       ...(decision.remember ? { remember: decision.remember } : {}),
                     },
-                    approvalSessionPath,
+                    approvalSessionId,
                     pendingApproval.requestId,
                   );
                   return;
@@ -536,7 +534,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                 if (decision.kind === "deny") {
                   void runtime.submitApproval(
                     { kind: "deny" },
-                    approvalSessionPath,
+                    approvalSessionId,
                     pendingApproval.requestId,
                   );
                   return;
@@ -546,7 +544,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                     kind: "guidance",
                     userMessage: decision.userMessage ?? "",
                   },
-                  approvalSessionPath,
+                  approvalSessionId,
                   pendingApproval.requestId,
                 );
               }}
@@ -565,14 +563,14 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                   onSubmitQuestions();
                   return;
                 }
-                void runtime.submitQuestions(questionsSessionPath, pendingQuestions);
+                void runtime.submitQuestions(questionsSessionId, pendingQuestions);
               }}
               onSkipQuestions={() => {
                 if (onSkipQuestions) {
                   onSkipQuestions();
                   return;
                 }
-                void runtime.skipQuestions(questionsSessionPath, pendingQuestions);
+                void runtime.skipQuestions(questionsSessionId, pendingQuestions);
               }}
             />
           ) : null}
@@ -619,7 +617,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                 <div className="relative z-20 mx-4 -mb-px shrink-0">
                   <ComposerTodoCard
                     todos={snapshot.conversation.todos}
-                    sessionKey={snapshot.composerSessionKey}
+                    sessionKey={snapshot.activeSession?.sessionId ?? ""}
                     useTranslucency={useTranslucency}
                   />
                 </div>
@@ -632,8 +630,8 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                 onElementAttachmentsChange={onComposerBrowserElementAttachmentsChange}
                 onAbort={() => {
                   void runtime.abortConversation(
-                    useIsolatedPaneWorkspace && paneSessionPath
-                      ? { sessionPath: paneSessionPath }
+                    useIsolatedPaneWorkspace && paneSessionId
+                      ? { sessionId: paneSessionId }
                       : undefined,
                   );
                 }}
@@ -648,8 +646,8 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                 agentMode={runtime.settings.agentMode}
                 loopEnabled={snapshot?.conversation.loopEnabled === true}
                 onModelSelect={(ref) => {
-                  if (useIsolatedPaneWorkspace && paneSessionPath) {
-                    void runtime.switchPaneModel(paneSessionPath, ref);
+                  if (useIsolatedPaneWorkspace && paneSessionId) {
+                    void runtime.switchPaneModel(paneSessionId, ref);
                     return;
                   }
                   runtime.setActiveModel(ref);

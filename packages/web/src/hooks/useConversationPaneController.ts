@@ -36,7 +36,7 @@ type WorkspaceTools = ReturnType<typeof useWorkspaceToolsController>;
 export type UseConversationPaneControllerOptions = {
   runtime: DesktopRuntime;
   baseSnapshot: DesktopSnapshot | null;
-  sessionPath: string;
+  sessionId: string;
   isFocused: boolean;
   isAnchorPane: boolean;
   useIsolatedPane: boolean;
@@ -60,7 +60,7 @@ export type UseConversationPaneControllerOptions = {
 export function useConversationPaneController({
   runtime,
   baseSnapshot,
-  sessionPath,
+  sessionId,
   isFocused,
   isAnchorPane,
   useIsolatedPane,
@@ -81,8 +81,8 @@ export function useConversationPaneController({
   conversationAbortShortcutTargetRef,
 }: UseConversationPaneControllerOptions) {
   const paneSnapshot = useMemo(
-    () => resolvePaneDesktopSnapshot(baseSnapshot, sessionPath),
-    [baseSnapshot, sessionPath],
+    () => resolvePaneDesktopSnapshot(baseSnapshot, sessionId),
+    [baseSnapshot, sessionId],
   );
 
   const paneSubagentViewActive = isFocused && subagentViewActive;
@@ -92,7 +92,7 @@ export function useConversationPaneController({
   const paneToolCardPreviewDemoActive = isFocused && toolCardPreviewDemo.active;
 
   const paneContentStatus: PaneContentStatus = resolvePaneContentStatus({
-    paneSessionPath: sessionPath,
+    paneSessionId: sessionId,
     snapshot: baseSnapshot,
   });
   const paneContentPending = paneContentStatus === "pending-placeholder";
@@ -161,10 +161,10 @@ export function useConversationPaneController({
     }
     ref.current = {
       eligible: conversation.conversationInterruptible && !conversation.activeSessionReadOnly,
-      sessionPath: useIsolatedPane ? sessionPath : undefined,
+      sessionId: useIsolatedPane ? sessionId : undefined,
     };
     return () => {
-      if (ref.current.sessionPath === sessionPath || !useIsolatedPane) {
+      if (ref.current.sessionId === sessionId || !useIsolatedPane) {
         ref.current = { eligible: false };
       }
     };
@@ -173,7 +173,7 @@ export function useConversationPaneController({
     conversation.conversationInterruptible,
     conversationAbortShortcutTargetRef,
     isFocused,
-    sessionPath,
+    sessionId,
     splitPaneCount,
     useIsolatedPane,
   ]);
@@ -195,7 +195,7 @@ export function useConversationPaneController({
     handleNewThread: onNewThread ?? (() => {}),
     setActiveSurface: () => {},
     setLastNonSettingsSurface: () => {},
-    paneSessionPath: useIsolatedPane ? sessionPath : undefined,
+    paneSessionId: useIsolatedPane ? sessionId : undefined,
     onBeginSideChat,
   });
 
@@ -239,7 +239,7 @@ export function useConversationPaneController({
   const list: ConversationListSectionProps = {
     messages: conversation.messages,
     conversationRenderItems: conversation.conversationRenderItems,
-    composerSessionKey: conversation.composerSessionKey,
+    sessionId: conversation.sessionId,
     conversationListScopeKey: conversation.conversationListScopeKey,
     conversationListRemountEpoch: conversation.conversationListRemountEpoch,
     conversationPendingAuxState: conversation.conversationPendingAuxState,
@@ -276,7 +276,7 @@ export function useConversationPaneController({
     composerDockRef: conversation.composerDockRef,
     doodleText: conversation.doodleText,
     showWorkspaceBindingControls: paneShowWorkspaceBindingControls,
-    paneSessionPath: useIsolatedPane ? sessionPath : undefined,
+    paneSessionId: useIsolatedPane ? sessionId : undefined,
     useIsolatedPaneWorkspace: useIsolatedPane,
     composerSegments: composer.composerSegments,
     onComposerSegmentsChange: composer.setComposerSegments,

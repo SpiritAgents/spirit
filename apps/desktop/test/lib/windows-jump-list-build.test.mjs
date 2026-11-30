@@ -11,9 +11,11 @@ import {
   truncateJumpListTitle,
 } from "../../src/lib/windows-jump-list-build.ts";
 
-function session(path, displayName, modifiedAtUnixMs) {
+const sessionId = (number) => `00000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
+
+function session(id, displayName, modifiedAtUnixMs) {
   return {
-    path,
+    sessionId: id,
     displayName,
     modifiedAtUnixMs,
     workspaceRoot: "/workspace",
@@ -22,37 +24,30 @@ function session(path, displayName, modifiedAtUnixMs) {
 
 test("pickRecentSessionsForJumpList sorts by modifiedAt desc and caps at five", () => {
   const sessions = [
-    session("/chats/chat-100.json", "A", 100),
-    session("/chats/chat-300.json", "B", 300),
-    session("/chats/chat-200.json", "C", 200),
-    session("/chats/chat-500.json", "D", 500),
-    session("/chats/chat-400.json", "E", 400),
-    session("/chats/chat-600.json", "F", 600),
-    session("/chats/chat-50.json", "G", 50),
+    session(sessionId(100), "A", 100),
+    session(sessionId(300), "B", 300),
+    session(sessionId(200), "C", 200),
+    session(sessionId(500), "D", 500),
+    session(sessionId(400), "E", 400),
+    session(sessionId(600), "F", 600),
+    session(sessionId(50), "G", 50),
   ];
   const picked = pickRecentSessionsForJumpList(sessions);
   assert.equal(picked.length, JUMP_LIST_RECENT_LIMIT);
   assert.deepEqual(
-    picked.map((item) => item.path),
-    [
-      "/chats/chat-600.json",
-      "/chats/chat-500.json",
-      "/chats/chat-400.json",
-      "/chats/chat-300.json",
-      "/chats/chat-200.json",
-    ],
+    picked.map((item) => item.sessionId),
+    [600, 500, 400, 300, 200].map(sessionId),
   );
 });
 
-test("pickRecentSessionsForJumpList skips ephemeral and provisional paths", () => {
+test("pickRecentSessionsForJumpList skips in-memory debug sessions", () => {
   const picked = pickRecentSessionsForJumpList([
-    session("/chats/__provisional__/draft.json", "Draft", 300),
-    session("/chats/chat-1700000000.json", "Stable", 200),
-    session("ephemeral:debug", "Debug", 400),
+    session(sessionId(1), "Stored", 200),
+    session("ephemeral://commit-message/1", "Debug", 400),
   ]);
   assert.deepEqual(
-    picked.map((item) => item.path),
-    ["/chats/chat-1700000000.json"],
+    picked.map((item) => item.sessionId),
+    [sessionId(1)],
   );
 });
 
@@ -62,18 +57,18 @@ test("pickRecentSessions respects custom limit for tray more menu", () => {
   );
   const picked = pickRecentSessions(sessions, TRAY_MORE_LIMIT);
   assert.equal(picked.length, TRAY_MORE_LIMIT);
-  assert.equal(picked[0]?.path, "s11");
-  assert.equal(picked[9]?.path, "s2");
+  assert.equal(picked[0]?.sessionId, "s11");
+  assert.equal(picked[9]?.sessionId, "s2");
 });
 
 test("buildJumpListLaunchArgs prefixes the dev main script", () => {
   assert.equal(buildJumpListLaunchArgs("--new-session"), "--new-session");
   assert.equal(
     buildJumpListLaunchArgs(
-      '--session "chat-1700000000.json"',
+      `--session "${sessionId(1)}"`,
       "D:\\Spirit\\apps\\desktop\\electron\\main.ts",
     ),
-    '"D:\\Spirit\\apps\\desktop\\electron\\main.ts" --session "chat-1700000000.json"',
+    `"D:\\Spirit\\apps\\desktop\\electron\\main.ts" --session "${sessionId(1)}"`,
   );
 });
 
@@ -95,10 +90,7 @@ test("buildWindowsJumpListCategories builds recent custom group before tasks", (
   const categories = buildWindowsJumpListCategories({
     recentLabel: "Recent",
     newAgentLabel: "New Thread",
-    sessions: [
-      session("C:\\Spirit\\chats\\chat-1.json", "Chat One", 10),
-      session("C:\\Spirit\\chats\\chat-2.json", "Chat Two", 20),
-    ],
+    sessions: [session(sessionId(1), "Chat One", 10), session(sessionId(2), "Chat Two", 20)],
     execPath: "C:\\Spirit.exe",
     iconPath: "C:\\Spirit.ico",
     devMainScript: "C:\\main.ts",
@@ -107,8 +99,8 @@ test("buildWindowsJumpListCategories builds recent custom group before tasks", (
   assert.equal(categories[0]?.type, "custom");
   assert.equal(categories[0]?.name, "Recent");
   assert.equal(categories[0]?.items.length, 2);
-  assert.equal(categories[0]?.items[0]?.args, '"C:\\main.ts" --session "chat-2.json"');
-  assert.equal(categories[0]?.items[1]?.args, '"C:\\main.ts" --session "chat-1.json"');
+  assert.equal(categories[0]?.items[0]?.args, `"C:\\main.ts" --session "${sessionId(2)}"`);
+  assert.equal(categories[0]?.items[1]?.args, `"C:\\main.ts" --session "${sessionId(1)}"`);
   assert.equal(categories[1]?.type, "tasks");
   assert.equal(categories[1]?.items[0]?.title, "New Thread");
   assert.equal(categories[1]?.items[0]?.args, '"C:\\main.ts" --new-session');

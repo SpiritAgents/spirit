@@ -102,7 +102,7 @@ function handleWindowsToastActivation(details: {
   const parsed = parseWindowsToastActivation(details);
   const context: DesktopNotificationContext = {
     ...(parsed.requestId ? { requestId: parsed.requestId } : {}),
-    ...(parsed.sessionPath ? { sessionPath: parsed.sessionPath } : {}),
+    ...(parsed.sessionId ? { sessionId: parsed.sessionId } : {}),
   };
   if (parsed.kind === "action") {
     handleApprovalActionIndex(parsed.actionIndex, context);
@@ -199,7 +199,7 @@ export async function showDesktopNotification(
     payload.kind === "approval" || payload.kind === "ask-questions" ? payload.kind : undefined;
   const windowsToastPayload = {
     requestId: payload.context?.requestId,
-    sessionPath: payload.context?.sessionPath,
+    sessionId: payload.context?.sessionId,
     title: payload.title,
     body: payload.body,
     tag,

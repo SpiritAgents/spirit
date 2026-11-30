@@ -68,7 +68,7 @@ test("automation store tracks runs and active run", async () => {
     const run = await store.addRun(created.id, {
       id: "run-1",
       automationId: created.id,
-      sessionPath: "/tmp/session.json",
+      sessionId: "/tmp/session.json",
       status: "running",
       startedAtUnixMs: Date.now(),
     });
@@ -84,7 +84,7 @@ test("automation store tracks runs and active run", async () => {
     const blockedRun = await store.addRun(created.id, {
       id: "run-2",
       automationId: created.id,
-      sessionPath: "/tmp/session-2.json",
+      sessionId: "/tmp/session-2.json",
       status: "blocked",
       startedAtUnixMs: Date.now(),
     });
@@ -198,7 +198,7 @@ test("automation store serializes concurrent mutations and writes atomically", a
         store.addRun(created.id, {
           id: `run-${index}`,
           automationId: created.id,
-          sessionPath: `/tmp/session-${index}.json`,
+          sessionId: `/tmp/session-${index}.json`,
           status: "completed",
           startedAtUnixMs: Date.now(),
         }),
@@ -414,7 +414,7 @@ test("event consumption atomically stores the run and checkpoint and dedupes aft
     const input = {
       id: "run-1",
       automationId: created.id,
-      sessionPath: "/tmp/run-1.json",
+      sessionId: "/tmp/run-1.json",
       status: "running" as const,
       startedAtUnixMs: 1,
     };

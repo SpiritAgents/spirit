@@ -20,6 +20,10 @@
       "types": "./dist/store.d.ts",
       "default": "./dist/store.js"
     },
+    "./atomic-file": {
+      "types": "./dist/atomic-file.d.ts",
+      "default": "./dist/atomic-file.js"
+    },
     "./write-lock": {
       "types": "./dist/write-lock.d.ts",
       "default": "./dist/write-lock.js"

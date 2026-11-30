@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 
 export type UseConversationSessionFocusComposerOptions = {
-  composerSessionKey: string;
+  sessionId: string;
   focusComposer: () => void;
   /**
    * The conversation surface is the page on screen.
@@ -20,16 +20,16 @@ export type UseConversationSessionFocusComposerOptions = {
  * or the composer session changes.
  *
  * Settings keeps the conversation tree mounted, so a return from settings does not
- * change the session key and does not remount the composer. `surfaceLeft` records
+ * change the session ID and does not remount the composer. `surfaceLeft` records
  * that visit so the same session still focuses the pane that is current on return.
  */
 export function useConversationSessionFocusComposer({
-  composerSessionKey,
+  sessionId,
   focusComposer,
   surfaceActive,
   ready,
 }: UseConversationSessionFocusComposerOptions): void {
-  const lastFocusedSessionKeyRef = useRef<string | null>(null);
+  const lastFocusedSessionIdRef = useRef<string | null>(null);
   const surfaceLeftRef = useRef(false);
 
   useLayoutEffect(() => {
@@ -38,13 +38,12 @@ export function useConversationSessionFocusComposer({
       return;
     }
 
-    if (!ready || !composerSessionKey.trim()) {
+    if (!ready || !sessionId.trim()) {
       return;
     }
 
-    const sessionKey = composerSessionKey;
     const surfaceEntry = surfaceLeftRef.current;
-    const sessionChanged = lastFocusedSessionKeyRef.current !== sessionKey;
+    const sessionChanged = lastFocusedSessionIdRef.current !== sessionId;
     if (!surfaceEntry && !sessionChanged) {
       return;
     }
@@ -57,7 +56,7 @@ export function useConversationSessionFocusComposer({
       if (cancelled) {
         return;
       }
-      lastFocusedSessionKeyRef.current = sessionKey;
+      lastFocusedSessionIdRef.current = sessionId;
       surfaceLeftRef.current = false;
       focusComposer();
     };
@@ -67,5 +66,5 @@ export function useConversationSessionFocusComposer({
       cancelled = true;
       cancelAnimationFrame(frame);
     };
-  }, [composerSessionKey, focusComposer, ready, surfaceActive]);
+  }, [sessionId, focusComposer, ready, surfaceActive]);
 }

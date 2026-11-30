@@ -11,7 +11,7 @@ import {
 } from "../ports.js";
 import { compactHistoryImmediate, type CompactionRuntime } from "./compaction.js";
 import type { AgentRuntimeOptions } from "./types.js";
-import { buildSessionTranscript } from "../transcript.js";
+import { buildSessionTranscriptMessages } from "../transcript.js";
 
 type TestState = { messages: LlmMessage[] };
 
@@ -25,7 +25,7 @@ async function syncSessionTranscriptFromHistoryForTest(
     return undefined;
   }
   try {
-    return await sync({ transcript: buildSessionTranscript(history) });
+    return await sync({ messages: buildSessionTranscriptMessages(history) });
   } catch (error: unknown) {
     emitEvent({
       kind: "session-transcript-sync-failed",
@@ -94,11 +94,10 @@ test("compactHistoryImmediate syncs transcript without post-processing compact s
     createToolAgentState: () => ({ messages: [] }),
     appendToolResultMessage: (state) => state,
     extractAssistantText: () => undefined,
-    syncSessionTranscript: async ({ transcript }) => {
+    syncSessionTranscript: async ({ messages }) => {
       persisted = true;
-      assert.equal(transcript.kind, "session_transcript");
-      assert.equal(transcript.message_count, 2);
-      assert.equal(transcript.messages[1]?.toolCalls?.[0]?.name, "read_file");
+      assert.equal(messages.length, 2);
+      assert.equal(messages[1]?.toolCalls?.[0]?.name, "read_file");
       return archivePath;
     },
   };
@@ -251,11 +250,10 @@ test("compactHistoryImmediate syncs pre-truncation history and compacts post-tru
     createToolAgentState: () => ({ messages: [] }),
     appendToolResultMessage: (state) => state,
     extractAssistantText: () => undefined,
-    syncSessionTranscript: async ({ transcript }) => {
-      assert.equal(transcript.kind, "session_transcript");
-      assert.equal(transcript.message_count, 2);
-      assert.equal(transcript.messages[0]?.role, "user");
-      assert.equal(transcript.messages[1]?.toolCalls?.[0]?.name, "read_file");
+    syncSessionTranscript: async ({ messages }) => {
+      assert.equal(messages.length, 2);
+      assert.equal(messages[0]?.role, "user");
+      assert.equal(messages[1]?.toolCalls?.[0]?.name, "read_file");
       return "/tmp/spirit/transcripts/s1";
     },
   };
@@ -287,7 +285,7 @@ test("compactHistoryImmediate syncs pre-truncation history and compacts post-tru
 
 test("compactHistoryImmediate persists tool output archive path in truncated excerpt", async () => {
   const longToolOutput = "y".repeat(40_000);
-  const archivePath = "/Spirit/tool-output-archives/smoke-sess/call-1.txt";
+  const archivePath = "/Spirit/sessions/smoke-sess/tool-outputs/call-1.txt";
   const history: LlmMessage[] = [
     { role: "user", content: createLlmMessageContentFromText("investigate") },
     {
@@ -361,7 +359,7 @@ test("compactHistoryImmediate persists tool output archive path in truncated exc
   assert.equal(persistedContent, longToolOutput);
   assert.match(
     compactionToolText,
-    /Full output archived at: \/Spirit\/tool-output-archives\/smoke-sess\/call-1\.txt/u,
+    /Full output archived at: \/Spirit\/sessions\/smoke-sess\/tool-outputs\/call-1\.txt/u,
   );
   assert.match(
     compactionToolText,

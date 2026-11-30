@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "vitest";
 
-import { bindSessionStorageKey } from "@spiritagent/sessions";
 import {
   messageContentToRichSegments,
   scanSessionReferenceWireBlocks,
@@ -13,13 +12,9 @@ import {
 } from "@spiritagent/ui/composer";
 
 import { hydrateSessionReferenceWiresInUserText } from "../../../../packages/sessions/dist/host/hydrate-session-reference-wires.js";
-import {
-  listStoredSessions,
-  saveStoredSession,
-  setSpiritDataDirOverride,
-} from "../../../../packages/sessions/dist/host/storage.js";
+import { storedSessionListItem } from "../../../../packages/sessions/dist/host/sessions.js";
+import { setSpiritDataDirOverride } from "../../../../packages/sessions/dist/host/storage.js";
 import { sessionCandidatesFromListItems } from "../../src/lib/composer-at-reference-demo.ts";
-import { buildV2StoredSession } from "./chat-schema-fixture.mjs";
 
 const sessionId = "00000000-0000-4000-8000-000000000010";
 
@@ -27,17 +22,14 @@ test("session references carry the canonical Session ID through model hydration"
   const root = await mkdtemp(path.join(tmpdir(), "sr-"));
   setSpiritDataDirOverride(root);
   try {
-    const chatPath = path.join(root, "chats", "chat-reference.json");
-    await saveStoredSession(
-      chatPath,
-      buildV2StoredSession({
-        userContent: "Continue the referenced session",
-        sessionDisplayName: "Referenced target",
-      }),
-    );
-    await bindSessionStorageKey(root, chatPath, sessionId);
-
-    const [listed] = await listStoredSessions();
+    const listed = storedSessionListItem({
+      sessionId,
+      kind: "default",
+      displayName: "Referenced target",
+      workspaceRoot: root,
+      modifiedAtUnixMs: 1,
+      transcriptPath: path.join(root, "sessions", sessionId, "transcript.jsonl"),
+    });
     assert.equal(listed.sessionId, sessionId);
     const [candidate] = sessionCandidatesFromListItems([listed]);
     assert.equal(candidate.sessionId, sessionId);

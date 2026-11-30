@@ -49,6 +49,7 @@ import {
   parseProviderToolSpiritUiPreview,
   providerToolInputJsonFromRequest,
 } from "./provider-tool-preview.js";
+import { boundToolOutputExcerpt } from "./tool-output-excerpt.js";
 import type { DesktopToolRequest } from "./contracts.js";
 import type { DesktopHostRuntime } from "./runtime.js";
 import type { DesktopAssistantMessageStateMachine } from "./assistant-message-state.js";
@@ -90,10 +91,6 @@ export interface DesktopRuntimeEventOrchestratorOptions {
   setLastRuntimeError: (error: string) => void;
   refreshArchiveFromRuntime: () => void;
   dispatchExtensionEvent: (event: HostExtensionEvent) => void;
-  bindFileChangesToToolMessage: (
-    execution: RuntimeToolExecution<DesktopToolRequest>,
-    messageId: number,
-  ) => void;
   onTodoStoreMutated?: () => void;
   /** Incremental copy for the todo_write tool card: returns the session TODOs from before execution. */
   todoItemsBeforeWrite?: () => ReadonlyArray<{
@@ -633,7 +630,7 @@ export class DesktopRuntimeEventOrchestrator {
         }
         const updated: ToolBlockSnapshot = {
           ...existing,
-          outputExcerpt: `${existing.outputExcerpt ?? ""}${event.chunk}`,
+          outputExcerpt: boundToolOutputExcerpt(`${existing.outputExcerpt ?? ""}${event.chunk}`),
         };
         this.options.assistantMessages.upsertToolMessage(event.toolCallId, updated, batchId);
         this.options.messageTimeline?.()?.upsertToolMessage(event.toolCallId, updated);
@@ -1058,9 +1055,10 @@ export class DesktopRuntimeEventOrchestrator {
             headline: executionSummary.headline,
             detailLines: [],
             argsExcerpt,
-            // Full output for every tool, matching the long-standing shell behavior; display
-            // caps live in the render layer (scroll frames), not in the stored snapshot.
-            outputExcerpt: execution.output,
+            // The snapshot is copied into every live delta and every persisted timeline, so it
+            // carries a bounded excerpt. Output above the model context budget, which is smaller
+            // than this bound, is archived in full by the runtime's tool output archive.
+            outputExcerpt: boundToolOutputExcerpt(execution.output),
             ...((execution.hostUi?.delay ?? existingSnapshot?.delay)
               ? { delay: execution.hostUi?.delay ?? existingSnapshot?.delay }
               : {}),
@@ -1101,7 +1099,6 @@ export class DesktopRuntimeEventOrchestrator {
       if (execution.toolName === "subagent") {
         this.options.conversationSnapshotView.clearStandalonePendingAuxState();
       }
-      this.options.bindFileChangesToToolMessage(execution, message.id);
       if (execution.toolName.startsWith("todo_")) {
         this.options.onTodoStoreMutated?.();
       }

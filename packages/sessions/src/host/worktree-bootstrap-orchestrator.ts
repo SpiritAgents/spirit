@@ -9,8 +9,8 @@ import { cloneActiveSkills } from "./runtime.js";
 import i18n from "../lib/i18n-host.js";
 import type { ConversationMessageSnapshot, DesktopSnapshot } from "../types.js";
 import { spreadChipNavigateMeta } from "../lib/composer-chip-navigate-meta.js";
-import type { DesktopRewindCheckpointSnapshot } from "./rewind.js";
-import type { SessionBundle } from "./session-bundle.js";
+import { normalizeTimelineSnapshotForPersistence } from "./chat-schema.js";
+import { markSessionStarted, type SessionBundle } from "./session-bundle.js";
 import {
   buildWorktreeBootstrapToolSnapshot,
   isWorktreeBootstrapInFlight,
@@ -29,7 +29,6 @@ import {
 export interface WorktreeBootstrapHostContext {
   validateWorktreeBootstrapPreconditions(): void;
   executeWorktreeBootstrap(userPrompt: string): Promise<void>;
-  resolveWorktreeBootstrapSessionKey(): string;
   setLastRuntimeError(error: string): void;
 }
 
@@ -91,13 +90,10 @@ export async function startWorktreeBootstrapTurnCommand(
   }
   bundle.rewindWarnings = [];
   ctx.clearAssistantContinuationMarkers();
-  const todoSessionKeyBeforeEnsure = ctx.resolveTodoSessionKeyForBundle(bundle);
-  ctx.ensureActiveSession(displayText);
-  ctx.prepareSessionTitleForFirstUserTurn(displayText);
-  await ctx.reconcileTodoScopeAfterSessionPathChange(bundle, todoSessionKeyBeforeEnsure);
-  await ctx.maybeRefreshRuntimeAfterTodoScopeChange(bundle, todoSessionKeyBeforeEnsure);
-  const beforeUserCheckpoint =
-    (await ctx.buildRewindCheckpointSnapshot()) as DesktopRewindCheckpointSnapshot;
+  markSessionStarted(bundle);
+  const timelineTurnsBeforeTurn = normalizeTimelineSnapshotForPersistence(
+    bundle.messageTimeline.snapshot(),
+  ).length;
   const localFileAttachments =
     explicitWorkspaceFiles.length > 0
       ? pendingWorkspaceFilesToAttachmentSnapshots(explicitWorkspaceFiles)
@@ -118,7 +114,7 @@ export async function startWorktreeBootstrapTurnCommand(
   });
   ctx.resetStreamingPlacementState(false);
 
-  const toolCallId = worktreeBootstrapToolCallId(host.resolveWorktreeBootstrapSessionKey());
+  const toolCallId = worktreeBootstrapToolCallId(bundle.id);
   upsertWorktreeBootstrapCard(bundle, toolCallId, "running");
 
   bundle.pendingWorktreeBootstrap = {
@@ -128,14 +124,10 @@ export async function startWorktreeBootstrapTurnCommand(
     explicitWorkspaceFiles:
       explicitWorkspaceFiles.length > 0 ? [...explicitWorkspaceFiles] : undefined,
     userMessageId: userMessage.id,
-    beforeUserCheckpoint,
+    timelineTurnsBeforeTurn,
     phase: "running",
   };
 
-  const todoSessionKeyBeforePersist = ctx.resolveTodoSessionKeyForBundle(bundle);
-  await ctx.persistCurrentSessionIfNeeded();
-  await ctx.reconcileTodoScopeAfterSessionPathChange(bundle, todoSessionKeyBeforePersist);
-  await ctx.maybeRefreshRuntimeAfterTodoScopeChange(bundle, todoSessionKeyBeforePersist);
   await ctx.dispatchUserMessageExtensionEvent(trimmed, displayText, userMessage.id);
   ctx.emitLiveSnapshotUpdate();
   return ctx.buildSnapshot();
@@ -154,9 +146,16 @@ async function startStreamingAfterWorktreeBootstrap(
       [],
       pending.explicitWorkspaceFiles ?? [],
       cloneActiveSkills(bundle.currentTurnSkills),
+      {
+        messageId: pending.userMessageId,
+        messageIndex: bundle.messageTimeline
+          .toMessages()
+          .findIndex((message) => message.id === pending.userMessageId),
+        timelineTurns: pending.timelineTurnsBeforeTurn,
+      },
     );
+    bundle.rewindableMessageIds.add(pending.userMessageId);
     ctx.refreshArchiveFromRuntime();
-    await ctx.recordRewindCheckpoint(pending.userMessageId, pending.beforeUserCheckpoint);
     await runtime.poll();
     applyDrainedRuntimeHostEvents(ctx, bundle, runtime.drainEvents());
   } catch (error) {

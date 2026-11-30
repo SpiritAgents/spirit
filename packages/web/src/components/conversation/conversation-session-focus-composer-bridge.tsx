@@ -5,7 +5,7 @@ import { useConversationSessionFocusComposer } from "@/hooks/useConversationSess
 import type { FocusedPaneComposerControls } from "@/lib/focused-pane-composer-controls";
 
 export type ConversationSessionFocusComposerBridgeProps = {
-  composerSessionKey: string;
+  sessionId: string;
   surfaceActive: boolean;
   ready: boolean;
   composerAutomationApiRef?: MutableRefObject<FocusedPaneComposerControls | null>;
@@ -13,7 +13,7 @@ export type ConversationSessionFocusComposerBridgeProps = {
 
 /** Routes session-focus and automation seeding to the focused pane composer. */
 export function ConversationSessionFocusComposerBridge({
-  composerSessionKey,
+  sessionId,
   surfaceActive,
   ready,
   composerAutomationApiRef,
@@ -39,7 +39,7 @@ export function ConversationSessionFocusComposerBridge({
   }, [composerAutomationApiRef, split]);
 
   useConversationSessionFocusComposer({
-    composerSessionKey,
+    sessionId,
     focusComposer,
     surfaceActive,
     ready,

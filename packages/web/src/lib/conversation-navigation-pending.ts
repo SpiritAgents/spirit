@@ -1,5 +1,4 @@
 import { lookupPaneSessionSlice } from "@/lib/pane-desktop-snapshot";
-import { normalizeSessionPathKey } from "@/lib/session-path-kind";
 import type { DesktopSnapshot } from "@/types";
 
 /**
@@ -11,7 +10,7 @@ import type { DesktopSnapshot } from "@/types";
  * this intent exists so the arrival can be detected, not to gate rendering.
  */
 export type SessionNavTarget = {
-  path: string;
+  sessionId: string;
 };
 
 export function resolveSessionNavPending(input: {
@@ -22,27 +21,26 @@ export function resolveSessionNavPending(input: {
   if (!navTarget) {
     return false;
   }
-  const activePath = snapshot?.activeSession?.filePath;
-  if (!activePath) {
+  const activeSessionId = snapshot?.activeSession?.sessionId;
+  if (!activeSessionId) {
     return true;
   }
-  return normalizeSessionPathKey(activePath) !== normalizeSessionPathKey(navTarget.path);
+  return activeSessionId !== navTarget.sessionId;
 }
 
 export type PaneContentStatus = "ready" | "pending-placeholder";
 
 /**
  * A pane's session data is only absent while a split-layout sync is in flight
- * (a stale layout path after promote, or a binding whose pane slices the host
- * has not loaded yet). Steady-state panes always resolve; only then does the
+ * (a binding whose pane slices the host has not loaded yet). Steady-state panes always resolve; only then does the
  * pane render a placeholder — ordinary session navigation freezes the previous
  * page instead of producing an intermediate blank frame.
  */
 export function resolvePaneContentStatus(input: {
-  paneSessionPath: string;
+  paneSessionId: string;
   snapshot: DesktopSnapshot | null;
 }): PaneContentStatus {
-  const { snapshot, paneSessionPath } = input;
+  const { snapshot, paneSessionId } = input;
   if (!snapshot) {
     return "pending-placeholder";
   }
@@ -51,10 +49,9 @@ export function resolvePaneContentStatus(input: {
     // No per-pane slices: every pane projects the foreground snapshot.
     return "ready";
   }
-  const target = normalizeSessionPathKey(paneSessionPath);
-  const activePath = snapshot.activeSession?.filePath;
-  if (activePath && normalizeSessionPathKey(activePath) === target) {
+  const activeSessionId = snapshot.activeSession?.sessionId;
+  if (activeSessionId && activeSessionId === paneSessionId) {
     return "ready";
   }
-  return lookupPaneSessionSlice(snapshot, paneSessionPath) ? "ready" : "pending-placeholder";
+  return lookupPaneSessionSlice(snapshot, paneSessionId) ? "ready" : "pending-placeholder";
 }

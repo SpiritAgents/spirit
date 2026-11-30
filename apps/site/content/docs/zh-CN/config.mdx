@@ -27,8 +27,8 @@ Breaking Change：不会自动读取或迁移旧平台数据目录；仍支持�
   workspace-capability-trust.json
   AGENTS.md
   skills/
-  chats/
-  transcripts/
+  sessions.db
+  sessions/
   plans/
   extensions/
   automations/
@@ -37,6 +37,8 @@ Breaking Change：不会自动读取或迁移旧平台数据目录；仍支持�
   server.token
   server/instances/
 ```
+
+会话保存在 `sessions.db`（SQLite 数据库）和 `sessions/`（每个会话的文件）中，见[会话](./agent/sessions.mdx)。
 
 CLI 二进制使用 `SPIRIT_HOME`。在 Unix 上，Stable 安装与共享数据可以共用父目录；`bin/` 和 `cli/` 仍属于安装文件。安装设置不决定共享数据目录。
 

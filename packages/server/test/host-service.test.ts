@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +8,7 @@ import { test } from "vitest";
 import { SPIRIT_CONFIG_SCHEMA_VERSION } from "@spiritagent/config";
 import { configFilePath } from "@spiritagent/config/credentials";
 import { installPreparedExtensionDirectory } from "@spiritagent/extensions";
+import { openSessionStore } from "@spiritagent/sessions/store/session-store";
 
 import { HOST_METHODS, HostService, type HostCheckPermissionResult } from "../src/host-service.js";
 import type { SessionManager } from "../src/session-manager.js";
@@ -71,7 +73,10 @@ test("HOST_METHODS whitelists shared model skill and stored-session contracts", 
     "host.resolveActiveSkill",
     "session.listStored",
     "session.loadStored",
-    "session.saveStored",
+    "session.exportStored",
+    "session.updateStored",
+    "session.deleteStored",
+    "session.importStored",
     "session.rewind",
     "session.fork",
   ]) {
@@ -124,40 +129,15 @@ test("host config and stored sessions stay isolated to each daemon data dir", as
         code: "ENOENT",
       });
 
-      const timeline = [
-        {
-          turnId: 1,
-          createdOrder: 1,
-          userRow: {
-            rowId: "user-1",
-            messageId: 1,
-            turnId: 1,
-            kind: "user",
-            createdOrder: 1,
-            content: "Daemon chat",
-            pending: false,
-          },
-          segments: [],
-        },
-      ];
-      await mkdir(join(firstDir, "chats"), { recursive: true });
-      await mkdir(join(processDir, "chats"), { recursive: true });
-      const storedSession = (displayName: string) => ({
-        chatSchemaVersion: 2,
-        llmHistory: [],
-        subagentSessions: [],
-        desktopMessageTimeline: timeline,
-        savedAtUnixMs: 1,
-        sessionDisplayName: displayName,
-      });
-      await writeFile(
-        join(firstDir, "chats", "chat.json"),
-        JSON.stringify(storedSession("Daemon chat")),
-      );
-      await writeFile(
-        join(processDir, "chats", "chat.json"),
-        JSON.stringify(storedSession("Process chat")),
-      );
+      for (const [dataDir, title] of [
+        [firstDir, "Daemon chat"],
+        [processDir, "Process chat"],
+      ] as const) {
+        const store = openSessionStore(dataDir);
+        const id = randomUUID();
+        store.createSession({ id, workspaceRoot: dir, title });
+        store.updateSession(id, { initialized: true });
+      }
       const stored = (await first.handle("session.listStored", {})) as Array<{
         displayName: string;
       }>;

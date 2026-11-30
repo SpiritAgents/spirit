@@ -81,13 +81,13 @@ export function DesktopLayoutChromeBar({
   onPaneDrop,
   showDeleteSession = false,
   deleteSessionDisplayName,
-  deleteSessionPath,
+  deleteSessionId,
   deleteSessionBusy = false,
   conversationBusy = false,
   onDeleteSession,
   onDeleteSessionOverlayClosed,
   showRenameSession = false,
-  renameSessionPath,
+  renameSessionId,
   renameSessionDisplayName,
   renameSessionBusy = false,
   onRenameSession,
@@ -124,18 +124,18 @@ export function DesktopLayoutChromeBar({
   ) => void;
   showDeleteSession?: boolean;
   deleteSessionDisplayName?: string | null;
-  deleteSessionPath?: string | null;
+  deleteSessionId?: string | null;
   deleteSessionBusy?: boolean;
   conversationBusy?: boolean;
-  onDeleteSession?: (path: string) => void | Promise<void>;
+  onDeleteSession?: (sessionId: string) => void | Promise<void>;
   onDeleteSessionOverlayClosed?: () => void | Promise<void>;
   showRenameSession?: boolean;
-  renameSessionPath?: string | null;
+  renameSessionId?: string | null;
   renameSessionDisplayName?: string | null;
   renameSessionBusy?: boolean;
-  onRenameSession?: (path: string, displayName: string) => void | Promise<void>;
+  onRenameSession?: (sessionId: string, displayName: string) => void | Promise<void>;
   sessionPinned?: boolean;
-  onTogglePinSession?: (path: string, pinned: boolean) => void | Promise<void>;
+  onTogglePinSession?: (sessionId: string, pinned: boolean) => void | Promise<void>;
 }) {
   const { t } = useTranslation();
   const { open: threadSidebarOpen } = useThreadSidebarChrome();
@@ -157,15 +157,15 @@ export function DesktopLayoutChromeBar({
   const [renameValue, setRenameValue] = useState("");
   const renameCommitInFlightRef = useRef(false);
   const pendingRenameFocusRef = useRef(false);
-  const trimmedDeleteSessionPath = deleteSessionPath?.trim() ?? "";
+  const trimmedDeleteSessionId = deleteSessionId?.trim() ?? "";
   const trimmedDeleteSessionDisplayName = deleteSessionDisplayName?.trim() ?? "";
-  const trimmedRenameSessionPath = renameSessionPath?.trim() ?? "";
+  const trimmedRenameSessionId = renameSessionId?.trim() ?? "";
   const trimmedRenameSessionDisplayName = renameSessionDisplayName?.trim() ?? "";
   const trimmedSubagentPromptText = subagentPromptText?.trim() ?? "";
   const canRenameTitle =
     showRenameSession &&
     Boolean(onRenameSession) &&
-    Boolean(trimmedRenameSessionPath) &&
+    Boolean(trimmedRenameSessionId) &&
     !trimmedSubagentPromptText;
   const togglePinLabel = sessionPinned
     ? t("threadSidebar.unpinThread")
@@ -194,7 +194,7 @@ export function DesktopLayoutChromeBar({
     if (renameCommitInFlightRef.current) {
       return;
     }
-    if (!renamingTitle || !onRenameSession || !trimmedRenameSessionPath) {
+    if (!renamingTitle || !onRenameSession || !trimmedRenameSessionId) {
       handleRenameCancel();
       return;
     }
@@ -206,7 +206,7 @@ export function DesktopLayoutChromeBar({
     }
     renameCommitInFlightRef.current = true;
     try {
-      await onRenameSession(trimmedRenameSessionPath, trimmed);
+      await onRenameSession(trimmedRenameSessionId, trimmed);
       handleRenameCancel();
     } catch {
       // Runtime error banner handles host failures.
@@ -219,14 +219,13 @@ export function DesktopLayoutChromeBar({
     renameValue,
     renamingTitle,
     trimmedRenameSessionDisplayName,
-    trimmedRenameSessionPath,
+    trimmedRenameSessionId,
     trimmedSessionTitle,
   ]);
 
-  const [previousRenameSessionPath, setPreviousRenameSessionPath] =
-    useState(trimmedRenameSessionPath);
-  if (previousRenameSessionPath !== trimmedRenameSessionPath) {
-    setPreviousRenameSessionPath(trimmedRenameSessionPath);
+  const [previousRenameSessionId, setPreviousRenameSessionId] = useState(trimmedRenameSessionId);
+  if (previousRenameSessionId !== trimmedRenameSessionId) {
+    setPreviousRenameSessionId(trimmedRenameSessionId);
     handleRenameCancel();
   }
 
@@ -463,7 +462,7 @@ export function DesktopLayoutChromeBar({
                         <DropdownMenuItem
                           className="gap-2"
                           onSelect={() => {
-                            void onTogglePinSession(trimmedRenameSessionPath, !sessionPinned);
+                            void onTogglePinSession(trimmedRenameSessionId, !sessionPinned);
                           }}
                         >
                           {sessionPinned ? (
@@ -495,7 +494,7 @@ export function DesktopLayoutChromeBar({
                     </div>
                   </>
                 ) : null}
-                {showDeleteSession && onDeleteSession && trimmedDeleteSessionPath ? (
+                {showDeleteSession && onDeleteSession && trimmedDeleteSessionId ? (
                   <>
                     <DropdownMenuSeparator />
                     <div className="p-1">
@@ -572,7 +571,7 @@ export function DesktopLayoutChromeBar({
             return;
           }
           try {
-            await onDeleteSession(trimmedDeleteSessionPath);
+            await onDeleteSession(trimmedDeleteSessionId);
             dismissDeleteSessionDialog(() => {
               void onDeleteSessionOverlayClosed?.();
             });

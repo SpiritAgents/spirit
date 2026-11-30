@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 
 import type { JsonObject } from "@spiritagent/agent-core";
-import path from "node:path";
 
 import {
   buildAutomationTriggerMessage,
@@ -11,7 +10,6 @@ import {
   type HostAutomationDefinition,
   type HostAutomationRun,
 } from "@spiritagent/automations";
-import { readGitWorkspaceSnapshot } from "@spiritagent/workspace";
 import {
   AutomationConversationProjection,
   runAutomationStreamingTurn,
@@ -22,20 +20,21 @@ import {
   disposeAutomationRuntime,
   type AutomationRuntimeHandle,
 } from "./automation-runtime.js";
-import { createDesktopRewindMetadata } from "@spiritagent/sessions/host/rewind";
-import { buildStoredDesktopSession } from "@spiritagent/sessions/host/sessions";
+import { normalizeTimelineSnapshotForPersistence } from "@spiritagent/sessions/host/chat-schema";
+import {
+  createPersistedSessionState,
+  pushChangedTimelines,
+} from "@spiritagent/sessions/host/session-persistence";
 import { modelExistsInProvider, modelRefKey } from "@spiritagent/config";
 import {
-  chatsDirPath,
   resolveApiKeyForConfigModel,
-  saveStoredSession,
   spiritDataDir,
   type DesktopConfigFile,
 } from "@spiritagent/sessions/host/storage";
 import type { DesktopHostRuntime } from "@spiritagent/sessions/host/runtime";
 import { latestTurnFinalReply } from "@spiritagent/sessions/host/turn-final-reply";
+import { createSessionId } from "@spiritagent/sessions/session-id";
 
-export const AUTOMATION_SESSION_FILE_PREFIX = "chat-automation-";
 export const AUTOMATION_RUN_MAX_GUARD_ROUNDS = 200;
 
 export interface RunDesktopAutomationOnceInput {
@@ -53,7 +52,8 @@ export interface RunDesktopAutomationOnceDeps {
     finalReply: string,
   ): void;
   notifySessionListUpdated?(): void;
-  syncSessionFromDisk?(sessionPath: string): void | Promise<void>;
+  /** Called when the run's session has new stored content a host may be showing. */
+  reloadSession?(sessionId: string): void | Promise<void>;
 }
 
 export async function runDesktopAutomationOnce(
@@ -68,10 +68,7 @@ export async function runDesktopAutomationOnce(
 
   const runId = randomUUID();
   const startedAtUnixMs = Date.now();
-  const sessionPath = path.join(
-    chatsDirPath(),
-    `${AUTOMATION_SESSION_FILE_PREFIX}${input.definition.id.slice(0, 8)}-${startedAtUnixMs}.json`,
-  );
+  const sessionId = createSessionId();
 
   let run: HostAutomationRun;
   if (input.triggerEvent) {
@@ -80,7 +77,7 @@ export async function runDesktopAutomationOnce(
       {
         id: runId,
         automationId: input.definition.id,
-        sessionPath,
+        sessionId,
         status: "running",
         startedAtUnixMs,
       },
@@ -97,7 +94,7 @@ export async function runDesktopAutomationOnce(
     run = await store.addRun(input.definition.id, {
       id: runId,
       automationId: input.definition.id,
-      sessionPath,
+      sessionId,
       status: "running",
       startedAtUnixMs,
     });
@@ -106,7 +103,7 @@ export async function runDesktopAutomationOnce(
 
   let runtimeHandle: AutomationRuntimeHandle | undefined;
   let projection: AutomationConversationProjection | undefined;
-  let gitBranch: string | undefined;
+  const persisted = createPersistedSessionState();
 
   try {
     const modelRef = input.definition.modelRef;
@@ -118,13 +115,12 @@ export async function runDesktopAutomationOnce(
       throw new Error(`Missing API key for model: ${modelRefKey(modelRef)}`);
     }
 
-    const gitSnapshot = await readGitWorkspaceSnapshot(input.definition.workspaceRoot);
-    gitBranch = gitSnapshot.branch;
-    const sessionDisplayName = `${input.definition.title} · ${formatRunTimestamp(startedAtUnixMs)}`;
     const runtimeInput: Parameters<typeof createAutomationRuntime>[0] = {
       definition: input.definition,
       config: input.config,
-      sessionPath,
+      sessionId,
+      runId,
+      title: `${input.definition.title} · ${formatRunTimestamp(startedAtUnixMs)}`,
     };
 
     runtimeHandle = await createAutomationRuntime(runtimeInput);
@@ -141,37 +137,16 @@ export async function runDesktopAutomationOnce(
     projection.bindRuntime(runtime);
     projection.beginUserTurn(input.definition.overview);
 
-    await persistAutomationSession(deps, {
-      sessionPath,
-      definition: input.definition,
-      runId,
-      runtime,
-      projection,
-      workspaceRoot: input.definition.workspaceRoot,
-      gitBranch,
-      sessionDisplayName,
-      approvalLevel: input.definition.approvalLevel,
-    });
-    deps.notifySessionListUpdated?.();
-
     let result = await runAutomationStreamingTurn(runtime, projection, async () => {
       await runtime.startUserTurnStreaming(llmUserMessage);
+      // The daemon lists the run's session from its first turn on.
+      deps.notifySessionListUpdated?.();
     });
 
     for (let guard = 0; guard < AUTOMATION_RUN_MAX_GUARD_ROUNDS; guard += 1) {
       if (runtimeHandle.consumeTrustBlocked()) {
         run = await store.updateRun(input.definition.id, runId, { status: "blocked" });
-        await persistAutomationSession(deps, {
-          sessionPath,
-          definition: input.definition,
-          runId,
-          runtime,
-          projection,
-          workspaceRoot: input.definition.workspaceRoot,
-          gitBranch,
-          sessionDisplayName,
-          approvalLevel: input.definition.approvalLevel,
-        });
+        await persistAutomationSession(deps, sessionId, runtime, projection, persisted);
         deps.onRunUpdated?.(input.definition.id);
         deps.notifySessionListUpdated?.();
         return run;
@@ -185,17 +160,7 @@ export async function runDesktopAutomationOnce(
           continue;
         }
         run = await store.updateRun(input.definition.id, runId, { status: "blocked" });
-        await persistAutomationSession(deps, {
-          sessionPath,
-          definition: input.definition,
-          runId,
-          runtime,
-          projection,
-          workspaceRoot: input.definition.workspaceRoot,
-          gitBranch,
-          sessionDisplayName,
-          approvalLevel: input.definition.approvalLevel,
-        });
+        await persistAutomationSession(deps, sessionId, runtime, projection, persisted);
         deps.onRunUpdated?.(input.definition.id);
         deps.notifySessionListUpdated?.();
         return run;
@@ -209,17 +174,7 @@ export async function runDesktopAutomationOnce(
           continue;
         }
         run = await store.updateRun(input.definition.id, runId, { status: "blocked" });
-        await persistAutomationSession(deps, {
-          sessionPath,
-          definition: input.definition,
-          runId,
-          runtime,
-          projection,
-          workspaceRoot: input.definition.workspaceRoot,
-          gitBranch,
-          sessionDisplayName,
-          approvalLevel: input.definition.approvalLevel,
-        });
+        await persistAutomationSession(deps, sessionId, runtime, projection, persisted);
         deps.onRunUpdated?.(input.definition.id);
         deps.notifySessionListUpdated?.();
         return run;
@@ -234,17 +189,7 @@ export async function runDesktopAutomationOnce(
       throw new Error(`Automation run did not complete: ${result.kind}`);
     }
 
-    await persistAutomationSession(deps, {
-      sessionPath,
-      definition: input.definition,
-      runId,
-      runtime,
-      projection,
-      workspaceRoot: input.definition.workspaceRoot,
-      gitBranch,
-      sessionDisplayName,
-      approvalLevel: input.definition.approvalLevel,
-    });
+    await persistAutomationSession(deps, sessionId, runtime, projection, persisted);
 
     run = await store.updateRun(input.definition.id, runId, {
       status: "completed",
@@ -257,17 +202,13 @@ export async function runDesktopAutomationOnce(
     const message = error instanceof Error ? error.message : String(error);
     if (runtimeHandle && projection) {
       try {
-        await persistAutomationSession(deps, {
-          sessionPath,
-          definition: input.definition,
-          runId,
-          runtime: runtimeHandle.runtime,
+        await persistAutomationSession(
+          deps,
+          sessionId,
+          runtimeHandle.runtime,
           projection,
-          workspaceRoot: input.definition.workspaceRoot,
-          gitBranch,
-          sessionDisplayName: `${input.definition.title} · ${formatRunTimestamp(startedAtUnixMs)}`,
-          approvalLevel: input.definition.approvalLevel,
-        });
+          persisted,
+        );
       } catch {
         // Best-effort partial persist for failed runs.
       }
@@ -294,53 +235,22 @@ export async function runDesktopAutomationOnce(
   }
 }
 
-async function notifyAutomationSessionPersisted(
-  deps: RunDesktopAutomationOnceDeps,
-  sessionPath: string,
-): Promise<void> {
-  if (!deps.syncSessionFromDisk) {
-    return;
-  }
-  await deps.syncSessionFromDisk(sessionPath);
-}
-
+/**
+ * Stores the run's timeline in its session, the way any session's timeline is stored: the
+ * turns that changed, and only once the runtime has settled.
+ */
 async function persistAutomationSession(
   deps: RunDesktopAutomationOnceDeps,
-  input: {
-    sessionPath: string;
-    definition: HostAutomationDefinition;
-    runId: string;
-    runtime: DesktopHostRuntime;
-    projection: AutomationConversationProjection;
-    workspaceRoot: string;
-    gitBranch?: string;
-    sessionDisplayName: string;
-    approvalLevel: HostAutomationDefinition["approvalLevel"];
-  },
+  sessionId: string,
+  runtime: DesktopHostRuntime,
+  projection: AutomationConversationProjection,
+  persisted: ReturnType<typeof createPersistedSessionState>,
 ): Promise<void> {
-  const archivePayload = input.projection.buildArchivePayload();
-  const archive = input.runtime.toArchive(archivePayload.messages, archivePayload.assistantAux);
-  const timelineSnapshot = input.projection.timelineSnapshot();
-
-  await saveStoredSession(
-    input.sessionPath,
-    buildStoredDesktopSession({
-      llmHistory: archive.llmHistory,
-      subagentSessions: archive.subagentSessions,
-      savedAtUnixMs: Date.now(),
-      sessionDisplayName: input.sessionDisplayName,
-      sessionTitleSource: "seed",
-      workspaceRoot: input.workspaceRoot,
-      ...(input.gitBranch ? { gitBranch: input.gitBranch } : {}),
-      desktopMessageTimeline: timelineSnapshot,
-      rewind: createDesktopRewindMetadata(),
-      loopEnabled: archive.loopEnabled === true,
-      approvalLevel: input.approvalLevel,
-      automationId: input.definition.id,
-      automationRunId: input.runId,
-    }),
-  );
-  await notifyAutomationSessionPersisted(deps, input.sessionPath);
+  pushChangedTimelines(persisted, runtime, {
+    timeline: normalizeTimelineSnapshotForPersistence(projection.timelineSnapshot()),
+  });
+  await runtime.timelinePushesSettled();
+  await deps.reloadSession?.(sessionId);
 }
 
 function formatRunTimestamp(unixMs: number): string {

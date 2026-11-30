@@ -1,5 +1,7 @@
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
+
+import { writeJsonAtomic } from "@spiritagent/config/atomic-file";
 
 /**
  * Instance registry: each running daemon writes one JSON record under
@@ -28,12 +30,7 @@ export async function registerInstance(
   dataDir: string,
   record: ServerInstanceRecord,
 ): Promise<void> {
-  await mkdir(instancesDir(dataDir), { recursive: true });
-  await writeFile(
-    instanceFilePath(dataDir, record.instanceId),
-    `${JSON.stringify(record, null, 2)}\n`,
-    "utf8",
-  );
+  await writeJsonAtomic(instanceFilePath(dataDir, record.instanceId), record);
 }
 
 export async function unregisterInstance(dataDir: string, instanceId: string): Promise<void> {

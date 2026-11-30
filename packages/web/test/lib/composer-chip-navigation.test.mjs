@@ -5,7 +5,7 @@ import {
   composerChipNavigateTargetFromMeta,
   pointerMovedBeyondChipNavigateThreshold,
   resolveComposerChipNavigate,
-  resolveSessionChatPathFromTranscript,
+  resolveSessionIdFromTranscript,
   trackedTabOfKind,
 } from "../../src/lib/composer-chip-navigation.ts";
 
@@ -142,11 +142,11 @@ test("browser element chips route their pageUrl and source tab through open-url"
 
 test("session chips require a transcriptPath match in the session list", () => {
   const sessions = [
-    { path: "/tmp/chats/chat-1.json", transcriptPath: "/tmp/transcripts/a/transcript.json" },
+    { sessionId: "session-1", transcriptPath: "/tmp/transcripts/a/transcript.json" },
   ];
   assert.equal(
-    resolveSessionChatPathFromTranscript(sessions, "/tmp/transcripts/a/transcript.json"),
-    "/tmp/chats/chat-1.json",
+    resolveSessionIdFromTranscript(sessions, "/tmp/transcripts/a/transcript.json"),
+    "session-1",
   );
   assert.equal(
     resolveComposerChipNavigate(
@@ -160,7 +160,7 @@ test("session chips require a transcriptPath match in the session list", () => {
       { kind: "sessionReference", transcriptPath: "/tmp/transcripts/a/transcript.json" },
       env({ sessions }),
     ),
-    { navigable: true, action: { type: "open-session", chatPath: "/tmp/chats/chat-1.json" } },
+    { navigable: true, action: { type: "open-session", sessionId: "session-1" } },
   );
 });
 
@@ -201,7 +201,7 @@ test("skill chips open workspace-relative SKILL.md or an external user path", ()
   );
 });
 
-test("quote chips without sessionPath or messageId are not navigable", () => {
+test("quote chips without sessionId or messageId are not navigable", () => {
   assert.equal(
     resolveComposerChipNavigate({ kind: "messageQuote", quoteMessageId: 1 }, env()).navigable,
     false,
@@ -210,7 +210,7 @@ test("quote chips without sessionPath or messageId are not navigable", () => {
     resolveComposerChipNavigate(
       {
         kind: "messageQuote",
-        quoteSessionPath: "/tmp/chats/chat-1.json",
+        quoteSessionId: "session-1",
         quoteMessageId: 7,
         quoteOrigin: "side-chat",
       },
@@ -220,7 +220,7 @@ test("quote chips without sessionPath or messageId are not navigable", () => {
       navigable: true,
       action: {
         type: "scroll-quote",
-        sessionPath: "/tmp/chats/chat-1.json",
+        sessionId: "session-1",
         messageId: 7,
         origin: "side-chat",
       },
@@ -233,33 +233,33 @@ test("ordinary session quotes are not navigable when the target session is unkno
     resolveComposerChipNavigate(
       {
         kind: "messageQuote",
-        quoteSessionPath: "/tmp/chats/missing.json",
+        quoteSessionId: "session-missing",
         quoteMessageId: 7,
         quoteOrigin: "session",
       },
-      env({ knownSessionPathKeys: new Set(["/tmp/chats/other.json"]) }),
+      env({ knownSessionIds: new Set(["session-other"]) }),
     ).navigable,
     false,
   );
 });
 
 test("closed side-chat quotes stay navigable so the pane can be reopened", () => {
-  const sideChatPath = "/tmp/__provisional__/side-chat-pane-1.json";
+  const sideChatSessionId = "44444444-4444-4444-8444-444444444444";
   assert.deepEqual(
     resolveComposerChipNavigate(
       {
         kind: "messageQuote",
-        quoteSessionPath: sideChatPath,
+        quoteSessionId: sideChatSessionId,
         quoteMessageId: 7,
         quoteOrigin: "side-chat",
       },
-      env({ knownSessionPathKeys: new Set(["/tmp/chats/main.json"]) }),
+      env({ knownSessionIds: new Set(["session-main"]) }),
     ),
     {
       navigable: true,
       action: {
         type: "scroll-quote",
-        sessionPath: sideChatPath,
+        sessionId: sideChatSessionId,
         messageId: 7,
         origin: "side-chat",
       },
@@ -268,42 +268,15 @@ test("closed side-chat quotes stay navigable so the pane can be reopened", () =>
 });
 
 test("quote chips are not navigable when the loaded session no longer has the message", () => {
-  const pathKey = "/tmp/chats/chat-1.json";
+  const sessionId = "session-1";
   assert.equal(
     resolveComposerChipNavigate(
-      { kind: "messageQuote", quoteSessionPath: pathKey, quoteMessageId: 99 },
+      { kind: "messageQuote", quoteSessionId: sessionId, quoteMessageId: 99 },
       env({
-        loadedMessageIdsBySessionPath: new Map([[pathKey, new Set([7])]]),
+        loadedMessageIdsBySessionId: new Map([[sessionId, new Set([7])]]),
       }),
     ).navigable,
     false,
-  );
-});
-
-test("quote chips follow session-path aliases before checking availability", () => {
-  assert.deepEqual(
-    resolveComposerChipNavigate(
-      {
-        kind: "messageQuote",
-        quoteSessionPath: "/tmp/chats/old.json",
-        quoteMessageId: 3,
-      },
-      env({
-        followSessionPathAlias: (path) =>
-          path === "/tmp/chats/old.json" ? "/tmp/chats/new.json" : path,
-        knownSessionPathKeys: new Set(["/tmp/chats/new.json"]),
-        loadedMessageIdsBySessionPath: new Map([["/tmp/chats/new.json", new Set([3])]]),
-      }),
-    ),
-    {
-      navigable: true,
-      action: {
-        type: "scroll-quote",
-        sessionPath: "/tmp/chats/new.json",
-        messageId: 3,
-        origin: "session",
-      },
-    },
   );
 });
 

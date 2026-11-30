@@ -5,6 +5,7 @@ import { test } from "vitest";
 import { DesktopAssistantMessageStateMachine } from "../../../../packages/sessions/dist/host/assistant-message-state.js";
 import { DesktopMessageTimeline } from "../../../../packages/sessions/dist/host/message-timeline.js";
 import { DesktopRuntimeEventOrchestrator } from "../../../../packages/sessions/dist/host/runtime-event-orchestrator.js";
+import { createPersistedSessionState } from "../../../../packages/sessions/dist/host/session-persistence.js";
 import {
   executeDirectMediaTurn,
   isSessionBundleBusy,
@@ -115,7 +116,6 @@ function createDirectMediaHarness(harnessConfig = config) {
     setLastRuntimeError: () => {},
     refreshArchiveFromRuntime: () => {},
     dispatchExtensionEvent: () => {},
-    bindFileChangesToToolMessage: () => {},
   });
 
   const runtimeHistory = [];
@@ -126,6 +126,7 @@ function createDirectMediaHarness(harnessConfig = config) {
     messageTimeline: timeline,
     loopEnabled: false,
     archiveSubagentSessions: [],
+    persisted: createPersistedSessionState(),
     runtime: {
       history() {
         return runtimeHistory;

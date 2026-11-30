@@ -1,12 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
-import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import i18n from "../lib/i18n-host.js";
 import {
   DEFAULT_TRANSLUCENCY,
   parseTranslucencyPreference,
@@ -52,28 +50,15 @@ import {
   type HostRuleDiscoveryResult,
   type HostSkillDiscoveryResult,
 } from "@spiritagent/instructions";
-import { readSessionStorageKey } from "../session-storage-identity.js";
-import { resolveSessionTranscriptFilePath } from "../transcript.js";
 import { resolveDefaultSpiritDataDir, resolveSpiritDataDir } from "@spiritagent/config/data-paths";
 
 import { resolveDesktopAgentMode, type DesktopAgentMode } from "@spiritagent/ui/composer";
-import { normalizeContextUsageSnapshot } from "../lib/context-usage.js";
 
 import type {
   DesktopModelCapability,
   DesktopModelReasoningEffort,
   ModelProfileSnapshot,
-  SessionListItem,
 } from "../types.js";
-import type { StoredDesktopSession } from "./contracts.js";
-import {
-  assertChatSchemaVersionV2,
-  assertNoLegacyConversationFields,
-  ChatSessionSchemaError,
-  timelinePersistedSnapshotToMessages,
-  validateTimelineSnapshotV2,
-  type PersistedDesktopTimelineTurnSnapshot,
-} from "./chat-schema.js";
 import {
   buildModelSecretKeyPresence,
   hasBedrockRuntimeCredentials,
@@ -82,7 +67,6 @@ import {
   type GoogleVertexProviderCredentials,
   type ModelKeyPresenceProfile,
 } from "./provider-api-key.js";
-import { normalizeDesktopRewindMetadata } from "./rewind.js";
 
 export { SpiritConfigSchemaError as ConfigSchemaError } from "@spiritagent/config";
 export {
@@ -95,8 +79,6 @@ export const DEFAULT_API_BASE = "https://api.openai.com/v1";
 export const DEFAULT_DESKTOP_WEB_HOST = "127.0.0.1";
 export const DEFAULT_DESKTOP_WEB_PORT = 7788;
 const CONFIG_FILE_NAME = "config.json";
-const CHATS_DIR_NAME = "chats";
-const PROVISIONAL_CHATS_DIR_NAME = "__provisional__";
 const MAX_RECENT_WORKSPACES = 20;
 const MODEL_CAPABILITIES = [
   "languageModel",
@@ -222,10 +204,6 @@ export function spiritDataDir(): string {
   return resolveConfiguredSpiritDataDir();
 }
 
-export function chatsDirPath(): string {
-  return path.join(spiritDataDir(), CHATS_DIR_NAME);
-}
-
 export function configFilePath(): string {
   return path.join(spiritDataDir(), CONFIG_FILE_NAME);
 }
@@ -315,89 +293,6 @@ export async function removeGoogleVertexProviderCredentials(providerId: string):
 
 export function readProviderKeyFromKeyring(providerId: string): string | undefined {
   return readProviderSlotFromKeyring(providerId, "apiKey");
-}
-
-export function defaultNewSessionPath(): string {
-  return path.join(chatsDirPath(), `chat-${Math.floor(Date.now() / 1000)}.json`);
-}
-
-export function provisionalChatsDirPath(): string {
-  return path.join(chatsDirPath(), PROVISIONAL_CHATS_DIR_NAME);
-}
-
-export function workspaceSessionKey(workspaceRoot: string): string {
-  const resolved = path.resolve(workspaceRoot.trim() || process.cwd());
-  return createHash("sha256").update(resolved).digest("hex").slice(0, 16);
-}
-
-/** Stable in-memory-only session slot per workspace; never listed in the sidebar until first send. */
-export function provisionalNewSessionPath(workspaceRoot: string): string {
-  return path.join(provisionalChatsDirPath(), `${workspaceSessionKey(workspaceRoot)}.json`);
-}
-
-/** Per split-pane provisional slot; not listed until first send. */
-export function splitPaneSessionPath(paneId: string): string {
-  const normalizedPaneId = paneId.trim().replace(/[^a-zA-Z0-9_-]+/gu, "-");
-  return path.join(provisionalChatsDirPath(), `split-${normalizedPaneId}.json`);
-}
-
-/** Side-chat pane slot: fork copy persisted here, never listed or promoted to stable chat. */
-export function sideChatPaneSessionPath(paneId: string): string {
-  const normalizedPaneId = paneId.trim().replace(/[^a-zA-Z0-9_-]+/gu, "-");
-  return path.join(provisionalChatsDirPath(), `side-chat-${normalizedPaneId}.json`);
-}
-
-export function isSideChatProvisionalSessionPath(filePath: string): boolean {
-  const resolved = path.resolve(filePath);
-  const provisionalDir = path.resolve(provisionalChatsDirPath());
-  const relative = path.relative(provisionalDir, resolved);
-  if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
-    return false;
-  }
-  return path.basename(resolved).startsWith("side-chat-");
-}
-
-/** Inverse of sideChatPaneSessionPath for rehydrating in-memory side-chat bundles. */
-export function parseSideChatPaneIdFromSessionPath(filePath: string): string | null {
-  if (!isSideChatProvisionalSessionPath(filePath)) {
-    return null;
-  }
-  const base = path.basename(filePath, ".json");
-  if (!base.startsWith("side-chat-")) {
-    return null;
-  }
-  const paneId = base.slice("side-chat-".length).trim();
-  return paneId.length > 0 ? paneId : null;
-}
-
-export function isSplitProvisionalSessionPath(filePath: string): boolean {
-  const resolved = path.resolve(filePath);
-  const provisionalDir = path.resolve(provisionalChatsDirPath());
-  const relative = path.relative(provisionalDir, resolved);
-  if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
-    return false;
-  }
-  return path.basename(resolved).startsWith("split-");
-}
-
-/** Inverse of splitPaneSessionPath for rehydrating in-memory split bundles. */
-export function parseSplitPaneIdFromSessionPath(filePath: string): string | null {
-  if (!isSplitProvisionalSessionPath(filePath)) {
-    return null;
-  }
-  const base = path.basename(filePath, ".json");
-  if (!base.startsWith("split-")) {
-    return null;
-  }
-  const paneId = base.slice("split-".length).trim();
-  return paneId.length > 0 ? paneId : null;
-}
-
-export function isProvisionalSessionPath(filePath: string): boolean {
-  const resolved = path.resolve(filePath);
-  const provisionalDir = path.resolve(provisionalChatsDirPath());
-  const relative = path.relative(provisionalDir, resolved);
-  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
 }
 
 export function discoverWorkspaceRoot(start = process.cwd()): string {
@@ -582,173 +477,6 @@ export async function loadHostMetadata(
   );
 }
 
-function normalizeStoredSession(parsed: Partial<StoredDesktopSession>): StoredDesktopSession {
-  const raw = parsed as Record<string, unknown>;
-  assertChatSchemaVersionV2(parsed.chatSchemaVersion);
-  assertNoLegacyConversationFields(raw);
-  if ("subagentDesktopMessages" in raw) {
-    throw new ChatSessionSchemaError("chat schema v2 must not include subagentDesktopMessages");
-  }
-  if (!Array.isArray(parsed.desktopMessageTimeline)) {
-    throw new ChatSessionSchemaError("desktopMessageTimeline is required in chat schema v2");
-  }
-  const desktopMessageTimeline =
-    parsed.desktopMessageTimeline as PersistedDesktopTimelineTurnSnapshot[];
-  validateTimelineSnapshotV2(desktopMessageTimeline);
-
-  const contextUsage = normalizeContextUsageSnapshot(parsed.contextUsage);
-  return {
-    chatSchemaVersion: 2,
-    llmHistory: Array.isArray(parsed.llmHistory) ? parsed.llmHistory : [],
-    subagentSessions: Array.isArray(parsed.subagentSessions) ? parsed.subagentSessions : [],
-    loopEnabled: parsed.loopEnabled === true,
-    ...(parsed.approvalLevel === "default" ||
-    parsed.approvalLevel === "auto-approval" ||
-    parsed.approvalLevel === "bypass-approval"
-      ? { approvalLevel: parsed.approvalLevel }
-      : {}),
-    ...(typeof parsed.activeModel === "string" && parsed.activeModel.trim()
-      ? { activeModel: parsed.activeModel.trim() }
-      : {}),
-    desktopMessageTimeline,
-    savedAtUnixMs: typeof parsed.savedAtUnixMs === "number" ? parsed.savedAtUnixMs : Date.now(),
-    ...(normalizeDisplayName(parsed.sessionDisplayName)
-      ? { sessionDisplayName: normalizeDisplayName(parsed.sessionDisplayName) }
-      : {}),
-    ...(parsed.sessionTitleSource === "seed" ||
-    parsed.sessionTitleSource === "llm" ||
-    parsed.sessionTitleSource === "manual"
-      ? { sessionTitleSource: parsed.sessionTitleSource }
-      : {}),
-    ...(normalizePinnedAtUnixMs(parsed.pinnedAtUnixMs)
-      ? { pinnedAtUnixMs: normalizePinnedAtUnixMs(parsed.pinnedAtUnixMs) }
-      : {}),
-    ...(resolveStoredWorkspaceRoot(parsed.workspaceRoot)
-      ? { workspaceRoot: resolveStoredWorkspaceRoot(parsed.workspaceRoot) }
-      : {}),
-    ...(normalizeGitBranch(parsed.gitBranch)
-      ? { gitBranch: normalizeGitBranch(parsed.gitBranch) }
-      : {}),
-    ...(parsed.workLocation === "worktree" ? { workLocation: "worktree" } : {}),
-    ...(typeof parsed.worktreePath === "string" && parsed.worktreePath.trim()
-      ? { worktreePath: parsed.worktreePath.trim() }
-      : {}),
-    ...(typeof parsed.worktreeBranch === "string" && parsed.worktreeBranch.trim()
-      ? { worktreeBranch: parsed.worktreeBranch.trim() }
-      : {}),
-    ...(typeof parsed.activePlanPath === "string" && parsed.activePlanPath.trim()
-      ? { activePlanPath: parsed.activePlanPath.trim() }
-      : {}),
-    ...(contextUsage ? { contextUsage } : {}),
-    rewind: normalizeDesktopRewindMetadata(parsed.rewind),
-    ...(parsed.subagentDesktopTimelines && typeof parsed.subagentDesktopTimelines === "object"
-      ? {
-          subagentDesktopTimelines: parsed.subagentDesktopTimelines as Record<
-            string,
-            PersistedDesktopTimelineTurnSnapshot[]
-          >,
-        }
-      : {}),
-    ...(typeof parsed.automationId === "string" && parsed.automationId.trim()
-      ? { automationId: parsed.automationId.trim() }
-      : {}),
-    ...(typeof parsed.automationRunId === "string" && parsed.automationRunId.trim()
-      ? { automationRunId: parsed.automationRunId.trim() }
-      : {}),
-  } satisfies StoredDesktopSession;
-}
-
-export async function listStoredSessions(): Promise<SessionListItem[]> {
-  const dirPath = chatsDirPath();
-  if (!existsSync(dirPath)) {
-    return [];
-  }
-
-  const entries = await readdir(dirPath, { withFileTypes: true });
-  const files = entries
-    .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".json"))
-    .map((entry) => path.join(dirPath, entry.name))
-    .filter((filePath) => !isProvisionalSessionPath(filePath));
-
-  const loaded = await Promise.all(
-    files.map(async (filePath) => {
-      try {
-        const raw = await readFile(filePath, "utf8");
-        // The sidebar list only needs metadata: do just the schema version check and read fields directly,
-        // skipping normalizeStoredSession's full timeline validation and rewind normalization
-        const parsed = JSON.parse(raw) as Partial<StoredDesktopSession>;
-        assertChatSchemaVersionV2(parsed.chatSchemaVersion);
-        const timeline = Array.isArray(parsed.desktopMessageTimeline)
-          ? (parsed.desktopMessageTimeline as PersistedDesktopTimelineTurnSnapshot[])
-          : undefined;
-        const gitBranch = normalizeGitBranch(parsed.gitBranch);
-        const pinnedAtUnixMs = normalizePinnedAtUnixMs(parsed.pinnedAtUnixMs);
-        const modifiedAtUnixMs =
-          typeof parsed.savedAtUnixMs === "number"
-            ? parsed.savedAtUnixMs
-            : Math.round((await stat(filePath)).mtimeMs);
-        const sessionId = readSessionStorageKey(spiritDataDir(), path.resolve(filePath));
-        return {
-          path: filePath,
-          displayName:
-            normalizeDisplayName(parsed.sessionDisplayName) ??
-            deriveDisplayNameFromTimeline(timeline),
-          workspaceRoot:
-            resolveStoredWorkspaceRoot(parsed.workspaceRoot) ?? discoverWorkspaceRoot(),
-          ...(gitBranch ? { gitBranch } : {}),
-          ...(pinnedAtUnixMs ? { pinnedAtUnixMs } : {}),
-          modifiedAtUnixMs,
-          ...(sessionId ? { sessionId } : {}),
-          transcriptPath: resolveSessionTranscriptFilePath(spiritDataDir(), path.resolve(filePath)),
-        } satisfies SessionListItem;
-      } catch (error) {
-        console.warn(`[desktop-host] skip unreadable session file: ${filePath}`, error);
-        return undefined;
-      }
-    }),
-  );
-
-  return loaded
-    .filter((item): item is SessionListItem => item !== undefined)
-    .sort((left, right) => right.modifiedAtUnixMs - left.modifiedAtUnixMs);
-}
-
-export async function loadStoredSession(filePath: string): Promise<StoredDesktopSession> {
-  const resolved = resolveSessionPath(filePath);
-  const raw = await readFile(resolved, "utf8");
-  return normalizeStoredSession(JSON.parse(raw) as Partial<StoredDesktopSession>);
-}
-
-export async function saveStoredSession(
-  filePath: string | undefined,
-  session: StoredDesktopSession,
-): Promise<string> {
-  const resolved = resolveSessionPath(filePath);
-  await mkdir(path.dirname(resolved), { recursive: true });
-  // Atomic write: write a tmp file in the same directory, then rename, so a crash / power loss mid-write cannot leave a truncated session file
-  const tmpPath = `${resolved}.${process.pid}.${Date.now()}.tmp`;
-  try {
-    await writeFile(tmpPath, `${JSON.stringify(session, null, 2)}\n`, "utf8");
-    await rename(tmpPath, resolved);
-  } catch (error) {
-    await unlink(tmpPath).catch(() => {});
-    throw error;
-  }
-  return resolved;
-}
-
-export async function deleteStoredSession(filePath: string): Promise<void> {
-  const resolved = path.resolve(filePath);
-  const chatsDir = path.resolve(chatsDirPath());
-  const relative = path.relative(chatsDir, resolved);
-  if (relative.startsWith("..") || path.isAbsolute(relative)) {
-    throw new Error(i18n.t("error.invalidSessionPath"));
-  }
-  if (existsSync(resolved)) {
-    await unlink(resolved);
-  }
-}
-
 function defaultConfig(): DesktopConfigFile {
   return {
     schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
@@ -764,14 +492,6 @@ function defaultConfig(): DesktopConfigFile {
     dreams: defaultDreamConfig(),
     agents: defaultAgentsConfig(),
   };
-}
-
-function normalizeGitBranch(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
-}
-
-function normalizePinnedAtUnixMs(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
 export function defaultWebHostConfig(): DesktopWebHostConfigFile {
@@ -1138,29 +858,4 @@ export function removeRecentWorkspaceRoot(
   return normalizeRecentWorkspaceRoots(existing).filter(
     (entry) => normalizeWorkspaceKey(entry) !== targetKey,
   );
-}
-
-function resolveSessionPath(filePath: string | undefined): string {
-  const candidate = filePath?.trim() ? filePath.trim() : defaultNewSessionPath();
-  const absolute = path.isAbsolute(candidate) ? candidate : path.join(chatsDirPath(), candidate);
-  return absolute.toLowerCase().endsWith(".json") ? absolute : `${absolute}.json`;
-}
-
-function deriveDisplayNameFromTimeline(
-  timeline: PersistedDesktopTimelineTurnSnapshot[] | undefined,
-): string {
-  if (!timeline?.length) {
-    return "New conversation";
-  }
-  const messages = timelinePersistedSnapshotToMessages(timeline);
-  const firstUser = messages.find(
-    (message) => message.role === "user" && message.content.trim().length > 0,
-  );
-  const seed = firstUser?.content ?? "New conversation";
-  return seed.length > 28 ? `${seed.slice(0, 28)}…` : seed;
-}
-
-function normalizeDisplayName(value: string | undefined): string | undefined {
-  const trimmed = value?.trim();
-  return trimmed ? trimmed : undefined;
 }

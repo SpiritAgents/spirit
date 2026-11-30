@@ -8,7 +8,7 @@ import type { MessageQuoteAttachment, QuoteChipOrigin } from "@spiritagent/ui/co
  * so ShellToolXtermOutput consumes this to offer the same actions for its own selection.
  */
 export type MessageQuoteActionsContextValue = {
-  quoteSessionPath?: string;
+  quoteSessionId?: string;
   quoteOrigin?: QuoteChipOrigin;
   onMessageQuoteAddToThread?: (attachment: MessageQuoteAttachment) => void;
   onMessageQuoteAddToSideChat?: (attachment: MessageQuoteAttachment) => void;

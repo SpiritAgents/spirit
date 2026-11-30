@@ -1088,31 +1088,31 @@ export interface SubmitUserTurnRequest {
   /** Host-only chip navigation sidecar; never forwarded to the agent. */
   chipNavigateMeta?: ComposerChipNavigateMeta[];
   /** Target a loaded split pane session without switching sidebar foreground. */
-  sessionPath?: string;
+  sessionId?: string;
 }
 
 export interface PollRequest {
   /** Project poll snapshot for this session without switching host foreground. */
-  sessionPath?: string;
+  sessionId?: string;
 }
 
 export interface AbortConversationRequest {
   /** Abort a loaded split pane session without switching sidebar foreground. */
-  sessionPath?: string;
+  sessionId?: string;
 }
 
 export interface ReplyPendingApprovalRequest {
   requestId?: string;
   decision: DesktopApprovalDecision;
   /** Reply for a loaded split pane session without switching sidebar foreground. */
-  sessionPath?: string;
+  sessionId?: string;
 }
 
 export interface ReplyPendingQuestionsRequest {
   requestId?: string;
   result: AskQuestionsResult;
   /** Reply for a loaded split pane session without switching sidebar foreground. */
-  sessionPath?: string;
+  sessionId?: string;
 }
 
 export interface ReplyWorkspaceCapabilityTrustRequest {
@@ -1142,7 +1142,7 @@ export interface BeginSplitPaneSessionRequest {
 }
 
 export interface BeginSplitPaneSessionResponse {
-  sessionPath: string;
+  sessionId: string;
   snapshot?: DesktopSnapshot;
 }
 
@@ -1151,56 +1151,56 @@ export interface BeginSideChatPaneSessionRequest {
 }
 
 export interface BeginSideChatPaneSessionResponse {
-  sessionPath: string;
+  sessionId: string;
 }
 
 export interface ForkSessionIntoSideChatRequest {
-  sourceSessionPath: string;
+  sourceSessionId: string;
   targetPaneId: string;
   messageId: number;
   listIndex?: number;
 }
 
 export interface SetVisiblePaneSessionsRequest {
-  sessionPaths: string[];
+  sessionIds: string[];
 }
 
 export interface CloseSplitPaneSessionRequest {
-  sessionPath: string;
+  sessionId: string;
 }
 
 export interface FocusPaneSessionRequest {
-  sessionPath: string;
+  sessionId: string;
 }
 
 export interface SyncSplitPaneSessionsRequest {
-  sessionPaths: string[];
-  focusSessionPath?: string;
+  sessionIds: string[];
+  focusSessionId?: string;
 }
 
 export interface SwitchPaneWorkspaceRequest {
-  sessionPath: string;
+  sessionId: string;
   workspaceRoot?: string;
   workspaceBinding: DesktopWorkspaceBinding;
 }
 
 export interface SwitchPaneModelRequest {
-  sessionPath: string;
+  sessionId: string;
   modelRef: ModelRef;
 }
 
 export interface SetPanePendingGitBranchRequest {
-  sessionPath: string;
+  sessionId: string;
   branch: string;
 }
 
 export interface SetPaneWorkLocationRequest {
-  sessionPath: string;
+  sessionId: string;
   workLocation: WorkLocationKind;
 }
 
 export interface CheckoutPaneGitBranchRequest {
-  sessionPath: string;
+  sessionId: string;
   branch: string;
   discardLocalChanges?: boolean;
 }
@@ -1208,7 +1208,6 @@ export interface CheckoutPaneGitBranchRequest {
 export interface PaneSessionSlice {
   conversation: ConversationSnapshot;
   activeSession?: ActiveSessionSnapshot;
-  composerSessionKey: string;
   isForegroundActive: boolean;
   workspaceRoot?: string;
   workspaceBinding?: DesktopWorkspaceBinding;
@@ -1246,16 +1245,23 @@ export interface DesktopRuleListItem {
   previewExcerpt?: string;
 }
 
-/** Same as the `*.json` files saved by CLI `chat_store`. */
+/** A session shown in the foreground or in a split pane. */
 export interface ActiveSessionSnapshot {
-  filePath: string;
+  sessionId: string;
   displayName: string;
   kind?: "stored" | "ephemeral";
   readOnly?: boolean;
+  /** True until the first user turn is submitted; a draft is not in the session list. */
+  draft?: boolean;
+  /** True for a side chat, which belongs to its split pane and is never listed. */
+  sideChat?: boolean;
+  /** Split pane the session was created for: a pane's draft, or its side chat. */
+  paneId?: string;
 }
 
 export interface SessionListItem {
-  path: string;
+  /** Session ID; an `ephemeral://` ID for in-memory debug sessions. */
+  sessionId: string;
   displayName: string;
   modifiedAtUnixMs: number;
   workspaceRoot: string;
@@ -1264,9 +1270,7 @@ export interface SessionListItem {
   pinnedAtUnixMs?: number;
   kind?: "stored" | "ephemeral";
   readOnly?: boolean;
-  /** Canonical native Session ID used for continuation; older references may omit it. */
-  sessionId?: string;
-  /** Absolute path to transcripts/.../transcript.json for this chat (deterministic from chat path). */
+  /** Absolute path of the session's transcript.jsonl; empty for in-memory debug sessions. */
   transcriptPath: string;
   /** Agent turn in progress for this session (in-memory registry). */
   isBusy?: boolean;
@@ -1393,7 +1397,7 @@ export interface WriteHostTextFileRequest {
 export interface McpAppReadResourceRequest {
   server: string;
   uri: string;
-  sessionPath?: string;
+  sessionId?: string;
 }
 
 export type McpAppReadResourceResponse = McpAppResourcePayload;
@@ -1402,7 +1406,7 @@ export interface McpAppCallToolRequest {
   server: string;
   tool: string;
   arguments?: Record<string, unknown>;
-  sessionPath?: string;
+  sessionId?: string;
   approved?: boolean;
 }
 
@@ -1426,7 +1430,7 @@ export interface McpAppUpdateModelContextRequest {
   toolName?: string;
   text?: string;
   structuredContent?: Record<string, unknown>;
-  sessionPath?: string;
+  sessionId?: string;
 }
 
 export interface DesktopSnapshot {
@@ -1480,12 +1484,10 @@ export interface DesktopSnapshot {
   attribution: DesktopAttributionSnapshot;
   webToolExposure: DesktopWebToolExposureSnapshot;
   conversation: ConversationSnapshot;
-  /** Per split-pane session projection keyed by resolved session file path. */
+  /** Per split-pane session projection keyed by session ID. */
   paneSessions?: Record<string, PaneSessionSlice>;
-  /** Session opened from disk; `undefined` when not opened from a file (new session/unsaved). */
+  /** Foreground session; a new conversation is a draft session with its own ID. */
   activeSession?: ActiveSessionSnapshot;
-  /** Stable key for per-session composer draft persistence (`filePath` or synthetic bundle id). */
-  composerSessionKey: string;
   /** Active SubAgent viewer overlay; present while renderer has a tool card open in viewer mode. */
   subagentViewer?: SubagentViewerSnapshot;
   automationsList: DesktopAutomationListItem[];
@@ -1515,7 +1517,8 @@ export interface ConversationMessagesDelta {
  */
 export interface DesktopConversationDelta {
   kind: "conversation-delta";
-  composerSessionKey: string;
+  /** Session the foreground delta applies to. */
+  sessionId: string;
   /** Foreground conversation delta fields. */
   baseRevision: number;
   revision: number;
@@ -1526,7 +1529,7 @@ export interface DesktopConversationDelta {
   tailMessages: ConversationMessageSnapshot[];
   totalCount: number;
   /**
-   * Changed split-pane projections (keyed by session file path), each applied with the same
+   * Changed split-pane projections (keyed by session ID), each applied with the same
    * tail-replacement rules. Panes whose slices did not change are omitted; opening/closing a
    * pane or changing a pane's non-conversation fields forces a full push instead.
    */
@@ -1721,7 +1724,7 @@ export type DesktopAutomationRunStatus = "running" | "blocked" | "completed" | "
 export interface DesktopAutomationRun {
   id: string;
   automationId: string;
-  sessionPath: string;
+  sessionId: string;
   status: DesktopAutomationRunStatus;
   startedAtUnixMs: number;
   triggerEventId?: string;

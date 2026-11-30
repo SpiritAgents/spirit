@@ -28,8 +28,8 @@ Typical files:
   workspace-capability-trust.json
   AGENTS.md
   skills/
-  chats/
-  transcripts/
+  sessions.db
+  sessions/
   plans/
   extensions/
   automations/
@@ -38,6 +38,8 @@ Typical files:
   server.token
   server/instances/
 ```
+
+Sessions live in `sessions.db` (a SQLite database) and `sessions/` (per-session files). See [Sessions](./agent/sessions.mdx).
 
 CLI binaries use `SPIRIT_HOME`. On Unix, the Stable install and shared data may have the same parent directory; `bin/` and `cli/` remain installation files. The installer setting does not select the shared-data directory.
 

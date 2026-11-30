@@ -17,7 +17,7 @@ Dreams — это короткие воспоминания, ограничен�
 
 ## Жизненный цикл и срок действия записей
 
-Каждая запись Dream хранит `id`, `scope` (`workspaceRoot` и `gitBranch`), `title`, `summary`, необязательные `details` и `tags` (до 6 уникальных тегов), `status`, временные метки (`createdAtUnixMs`, `updatedAtUnixMs`, `expiresAtUnixMs`) и `sourceSessions` (сессии, которые внесли вклад в запись).
+Каждая запись Dream хранит `id`, `scope` (`workspaceRoot` и `gitBranch`), `title`, `summary`, необязательные `details` и `tags` (до 6 уникальных тегов), `status`, временные метки (`createdAtUnixMs`, `updatedAtUnixMs`, `expiresAtUnixMs`) и `sourceSessions` (сессии, которые внесли вклад в запись; на каждую ссылается `sessionId`).
 
 Записи проходят через три статуса:
 
@@ -29,7 +29,7 @@ Dreams — это короткие воспоминания, ограничен�
 
 ## Прогресс сессий и пауза (cooldown)
 
-Каждый файл области также хранит список `sessionProgress`, фиксирующий для каждой обработанной сессии `path`, `lastProcessedSavedAtUnixMs`, `lastProcessedMessageCount`, `lastProcessedPrefixHash`, `lastRunAtUnixMs` и `cooldownUntilUnixMs`.
+Каждый файл области также хранит список `sessionProgress`, фиксирующий для каждой обработанной сессии `sessionId`, `lastProcessedSavedAtUnixMs`, `lastProcessedMessageCount`, `lastProcessedPrefixHash`, `lastRunAtUnixMs` и `cooldownUntilUnixMs`.
 
 Фоновый сбор пропускает сессии, которые не изменялись с момента `lastProcessedSavedAtUnixMs` или ещё находятся в окне паузы (2 минуты после запуска сбора). Когда сессия растёт без изменения хеша более раннего префикса, сборщик работает в **инкрементальном** режиме (отправляя короткий недавний якорь и только новые сообщения); если история была перемотана назад или изменена, он переходит к полной пересборке контекста.
 

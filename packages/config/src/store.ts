@@ -1,6 +1,7 @@
-import { readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { writeJsonAtomic } from "./atomic-file.js";
 import {
   emptyModelRef,
   SPIRIT_CONFIG_SCHEMA_VERSION,
@@ -42,7 +43,7 @@ export function createConfigStore(options: { dataDir: string }): ConfigStore {
     withSpiritConfigWriteLock(options.dataDir, async () => {
       const updated = mutate(await read());
       validateSpiritConfig(updated);
-      await writeAtomic(path, updated);
+      await writeJsonAtomic(path, updated);
       return updated;
     });
   const updateSection = async <T>(
@@ -83,15 +84,4 @@ function emptyConfig(): SpiritConfigFile {
     providers: [],
     activeModel: emptyModelRef(),
   };
-}
-
-async function writeAtomic(path: string, config: SpiritConfigFile): Promise<void> {
-  const temporary = `${path}.${process.pid}.${Date.now()}.tmp`;
-  try {
-    await writeFile(temporary, `${JSON.stringify(config, null, 2)}\n`, "utf8");
-    await rename(temporary, path);
-  } catch (error) {
-    await unlink(temporary).catch(() => {});
-    throw error;
-  }
 }

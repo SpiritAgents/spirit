@@ -21,10 +21,10 @@ export function parseSidebarSessionDragData(
     const parsed = JSON.parse(raw) as SidebarSessionDragPayload;
     if (
       parsed.kind === "stored" &&
-      typeof parsed.sessionPath === "string" &&
-      parsed.sessionPath.trim()
+      typeof parsed.sessionId === "string" &&
+      parsed.sessionId.trim()
     ) {
-      return { kind: "stored", sessionPath: parsed.sessionPath.trim() };
+      return { kind: "stored", sessionId: parsed.sessionId.trim() };
     }
     if (parsed.kind === "new") {
       return { kind: "new" };

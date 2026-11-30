@@ -38,7 +38,7 @@ export function normalizeDoodleSessionKey(sessionKey: string): string {
   return sessionKey.trim() || "__no-session__";
 }
 
-/** Roll and retain a doodle for in-flight session navigation before composerSessionKey updates. */
+/** Roll and retain a doodle for in-flight session navigation before the snapshot session changes. */
 export function beginDoodleNavigation(
   navGeneration: number,
   options: {

@@ -59,7 +59,7 @@ function context(
       const run = {
         id: `run-${Date.now()}-${Math.random()}`,
         automationId: definition.id,
-        sessionPath: `/tmp/${definition.id}.json`,
+        sessionId: `/tmp/${definition.id}.json`,
         status: "completed" as const,
         startedAtUnixMs: Date.now(),
       };
@@ -139,7 +139,7 @@ test("a blocked run consumes only its own event and stops the batch", async () =
         const run = {
           id: "run-blocked",
           automationId: definition.id,
-          sessionPath: "/tmp/blocked.json",
+          sessionId: "/tmp/blocked.json",
           status: "blocked" as const,
           startedAtUnixMs: 1,
         };

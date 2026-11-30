@@ -23,26 +23,22 @@ export interface PaneWorkspaceHostContext extends SessionSplitHostContext {
   ): Promise<void>;
   adoptNoWorkspaceForForeground(options?: { deferHeavyWork?: boolean }): Promise<void>;
   refreshRuntimeForBundle(bundle: SessionBundle): Promise<void>;
-  invalidatePaneSessionSliceCache(sessionPath: string): void;
+  invalidatePaneSessionSliceCache(sessionId: string): void;
   invalidateAllPaneSessionSliceCache(): void;
 }
 
 /** Keep per-pane git snapshots when visible panes use different workspace roots than host state. */
 export async function ensureVisiblePaneScopedGitSnapshots(
-  ctx: Pick<
-    PaneWorkspaceHostContext,
-    "sessionRegistry" | "requireState" | "visiblePaneSessionPaths"
-  >,
-): Promise<{ syncedSessionPaths: string[]; clearedSessionPaths: string[] }> {
+  ctx: Pick<PaneWorkspaceHostContext, "sessionRegistry" | "requireState" | "visiblePaneSessionIds">,
+): Promise<{ syncedSessionIds: string[]; clearedSessionIds: string[] }> {
   const state = ctx.requireState();
   const registry = ctx.sessionRegistry();
   const activeBundle = registry.getActive();
-  const syncedSessionPaths: string[] = [];
-  const clearedSessionPaths: string[] = [];
+  const syncedSessionIds: string[] = [];
+  const clearedSessionIds: string[] = [];
 
-  for (const sessionPath of ctx.visiblePaneSessionPaths()) {
-    const resolved = path.resolve(sessionPath);
-    const bundle = registry.findBySessionPath(resolved);
+  for (const sessionId of ctx.visiblePaneSessionIds()) {
+    const bundle = registry.get(sessionId);
     if (!bundle) {
       continue;
     }
@@ -58,7 +54,7 @@ export async function ensureVisiblePaneScopedGitSnapshots(
     if (usesGlobalGit) {
       if (bundle.scopedGit) {
         bundle.scopedGit = undefined;
-        clearedSessionPaths.push(resolved);
+        clearedSessionIds.push(sessionId);
       }
       continue;
     }
@@ -73,18 +69,15 @@ export async function ensureVisiblePaneScopedGitSnapshots(
       git.selectedBranch = bundle.pendingGitBranch;
     }
     bundle.scopedGit = git;
-    syncedSessionPaths.push(resolved);
+    syncedSessionIds.push(sessionId);
   }
 
-  return { syncedSessionPaths, clearedSessionPaths };
+  return { syncedSessionIds, clearedSessionIds };
 }
 
 /** Cache pane git before mutating global workspace/git so mid-switch snapshots stay correct. */
 export async function prefetchScopedGitBeforeGlobalWorkspaceChange(
-  ctx: Pick<
-    PaneWorkspaceHostContext,
-    "sessionRegistry" | "requireState" | "visiblePaneSessionPaths"
-  >,
+  ctx: Pick<PaneWorkspaceHostContext, "sessionRegistry" | "requireState" | "visiblePaneSessionIds">,
   nextWorkspaceRoot: string,
   nextWorkspaceBinding: import("../types.js").DesktopWorkspaceBinding,
 ): Promise<void> {
@@ -95,9 +88,8 @@ export async function prefetchScopedGitBeforeGlobalWorkspaceChange(
   const nextBinding = normalizeWorkspaceBinding(nextWorkspaceBinding);
   const prefetched: string[] = [];
 
-  for (const sessionPath of ctx.visiblePaneSessionPaths()) {
-    const resolved = path.resolve(sessionPath);
-    const bundle = registry.findBySessionPath(resolved);
+  for (const sessionId of ctx.visiblePaneSessionIds()) {
+    const bundle = registry.get(sessionId);
     if (!bundle || bundle === activeBundle) {
       continue;
     }
@@ -121,7 +113,7 @@ export async function prefetchScopedGitBeforeGlobalWorkspaceChange(
       git.selectedBranch = bundle.pendingGitBranch;
     }
     bundle.scopedGit = git;
-    prefetched.push(resolved);
+    prefetched.push(sessionId);
   }
 }
 
@@ -132,20 +124,20 @@ export async function switchPaneWorkspaceCommand(
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
 
-    const sessionPath = path.resolve(request.sessionPath.trim());
-    if (!sessionPath) {
-      throw new Error("Split pane session path is required.");
+    const sessionId = request.sessionId.trim();
+    if (!sessionId) {
+      throw new Error("Split pane session ID is required.");
     }
 
     const registry = ctx.sessionRegistry();
-    const bundle = registry.findBySessionPath(sessionPath);
+    const bundle = registry.get(sessionId);
     if (!bundle) {
       throw new Error("Session not found.");
     }
 
     const state = ctx.requireState();
     const isForeground = registry.getActive() === bundle;
-    const visiblePaneCount = ctx.visiblePaneSessionPaths().length;
+    const visiblePaneCount = ctx.visiblePaneSessionIds().length;
 
     let workspaceRoot: string;
     if (request.workspaceBinding === "none") {
@@ -189,7 +181,7 @@ export async function switchPaneWorkspaceCommand(
       }
     }
 
-    ctx.invalidatePaneSessionSliceCache(sessionPath);
+    ctx.invalidatePaneSessionSliceCache(sessionId);
     if (!isForeground) {
       await ensureVisiblePaneScopedGitSnapshots(ctx);
       ctx.invalidateAllPaneSessionSliceCache();
@@ -289,9 +281,9 @@ export async function setPanePendingGitBranchCommand(
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
 
-    const sessionPath = path.resolve(request.sessionPath.trim());
-    if (!sessionPath) {
-      throw new Error("Split pane session path is required.");
+    const sessionId = request.sessionId.trim();
+    if (!sessionId) {
+      throw new Error("Split pane session ID is required.");
     }
 
     const normalized = request.branch.trim();
@@ -300,7 +292,7 @@ export async function setPanePendingGitBranchCommand(
     }
 
     const registry = ctx.sessionRegistry();
-    const bundle = registry.findBySessionPath(sessionPath);
+    const bundle = registry.get(sessionId);
     if (!bundle) {
       throw new Error("Session not found.");
     }
@@ -319,7 +311,7 @@ export async function setPanePendingGitBranchCommand(
       bundle.scopedGit = { ...bundle.scopedGit, selectedBranch: normalized };
     }
 
-    ctx.invalidatePaneSessionSliceCache(sessionPath);
+    ctx.invalidatePaneSessionSliceCache(sessionId);
     if (!isForeground) {
       await ensureVisiblePaneScopedGitSnapshots(ctx);
       ctx.invalidateAllPaneSessionSliceCache();
@@ -336,13 +328,13 @@ export async function setPaneWorkLocationCommand(
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
 
-    const sessionPath = path.resolve(request.sessionPath.trim());
-    if (!sessionPath) {
-      throw new Error("Split pane session path is required.");
+    const sessionId = request.sessionId.trim();
+    if (!sessionId) {
+      throw new Error("Split pane session ID is required.");
     }
 
     const registry = ctx.sessionRegistry();
-    const bundle = registry.findBySessionPath(sessionPath);
+    const bundle = registry.get(sessionId);
     if (!bundle) {
       throw new Error("Session not found.");
     }
@@ -354,7 +346,7 @@ export async function setPaneWorkLocationCommand(
       bundle.scopedGit = { ...bundle.scopedGit, workLocation };
     }
 
-    ctx.invalidatePaneSessionSliceCache(sessionPath);
+    ctx.invalidatePaneSessionSliceCache(sessionId);
     if (!isForeground) {
       await ensureVisiblePaneScopedGitSnapshots(ctx);
       ctx.invalidateAllPaneSessionSliceCache();
@@ -371,9 +363,9 @@ export async function checkoutPaneGitBranchCommand(
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
 
-    const sessionPath = path.resolve(request.sessionPath.trim());
-    if (!sessionPath) {
-      throw new Error("Split pane session path is required.");
+    const sessionId = request.sessionId.trim();
+    if (!sessionId) {
+      throw new Error("Split pane session ID is required.");
     }
 
     const normalized = request.branch.trim();
@@ -383,7 +375,7 @@ export async function checkoutPaneGitBranchCommand(
 
     const state = ctx.requireState();
     const registry = ctx.sessionRegistry();
-    const bundle = registry.findBySessionPath(sessionPath);
+    const bundle = registry.get(sessionId);
     if (!bundle) {
       throw new Error("Session not found.");
     }
@@ -418,7 +410,7 @@ export async function checkoutPaneGitBranchCommand(
       await ctx.refreshRuntimeForBundle(bundle);
     }
 
-    ctx.invalidatePaneSessionSliceCache(sessionPath);
+    ctx.invalidatePaneSessionSliceCache(sessionId);
     if (!isForeground) {
       await ensureVisiblePaneScopedGitSnapshots(ctx);
       ctx.invalidateAllPaneSessionSliceCache();

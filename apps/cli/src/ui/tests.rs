@@ -190,22 +190,19 @@ fn build_bottom_form_view(value: &str, footer_hint: &str) -> BottomFormView {
     }
 }
 
-fn thread_picker_item(path: &str, display_name: &str) -> ThreadSessionListItem {
-    ThreadSessionListItem {
-        path: path.to_string(),
-        display_name: display_name.to_string(),
-        modified_at_unix_ms: 0,
-    }
+fn thread_picker_item(session_id: &str, display_name: &str) -> ThreadSessionListItem {
+    thread_picker_item_at(session_id, display_name, 0)
 }
 
 fn thread_picker_item_at(
-    path: &str,
+    session_id: &str,
     display_name: &str,
     modified_at_unix_ms: u128,
 ) -> ThreadSessionListItem {
     ThreadSessionListItem {
-        path: path.to_string(),
+        session_id: session_id.to_string(),
         display_name: display_name.to_string(),
+        workspace_root: "/workspace".to_string(),
         modified_at_unix_ms,
     }
 }
@@ -438,7 +435,7 @@ fn slice_styled_runs_from_display_column_skips_and_limits_width() {
 fn sessions_picker_reuses_inline_picker_styles_and_scroll_window() {
     let mut app = build_view_model(ThreadMessage::new(MessageRole::User, "/session"));
     app.thread_picker_sessions = (0..7)
-        .map(|idx| thread_picker_item(&format!("session-{idx}.json"), &format!("session-{idx}")))
+        .map(|idx| thread_picker_item(&format!("id-{idx}"), &format!("session-{idx}")))
         .collect();
     app.thread_picker_index = 3;
 
@@ -507,9 +504,9 @@ fn sessions_picker_uses_inline_layout_without_footer_or_title() {
     let mut app = build_view_model(ThreadMessage::new(MessageRole::User, "/session"));
     app.thread_picker_active = true;
     app.thread_picker_sessions = vec![
-        thread_picker_item("session-0.json", "session-0"),
-        thread_picker_item("session-1.json", "session-1"),
-        thread_picker_item("session-2.json", "session-2"),
+        thread_picker_item("id-0", "session-0"),
+        thread_picker_item("id-1", "session-1"),
+        thread_picker_item("id-2", "session-2"),
     ];
     app.thread_picker_index = 1;
 
@@ -538,11 +535,11 @@ fn sessions_picker_shows_relative_time_without_parentheses() {
         .unwrap_or(0);
     app.thread_picker_sessions = vec![
         thread_picker_item_at(
-            "session.json",
+            "id-recent",
             "My session",
             now_ms.saturating_sub(3 * 60 * 1000),
         ),
-        thread_picker_item("other.json", "Other"),
+        thread_picker_item("id-other", "Other"),
     ];
     app.thread_picker_index = 1;
 

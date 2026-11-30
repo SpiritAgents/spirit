@@ -451,7 +451,7 @@ export function McpAppGlobalHostProvider({
   const registerApp = useCallback(
     (input: {
       sessionKey: string;
-      sessionPath?: string;
+      sessionId?: string;
       appKey: string;
       tool: ToolBlockSnapshot;
       mcpApp: ToolExecutionMcpAppUi;
@@ -494,7 +494,7 @@ export function McpAppGlobalHostProvider({
             existing.tool === input.tool &&
             existing.mcpApp === input.mcpApp &&
             existing.sessionKey === input.sessionKey &&
-            existing.sessionPath === input.sessionPath
+            existing.sessionId === input.sessionId
           ) {
             return prev;
           }
@@ -502,7 +502,7 @@ export function McpAppGlobalHostProvider({
           next[existingIndex] = {
             ...existing,
             sessionKey: input.sessionKey,
-            ...(input.sessionPath !== undefined ? { sessionPath: input.sessionPath } : {}),
+            ...(input.sessionId !== undefined ? { sessionId: input.sessionId } : {}),
             tool: input.tool,
             mcpApp: input.mcpApp,
             lastTouchedAt: now,
@@ -528,7 +528,7 @@ export function McpAppGlobalHostProvider({
             entryKey,
             appKey: input.appKey,
             sessionKey: input.sessionKey,
-            ...(input.sessionPath !== undefined ? { sessionPath: input.sessionPath } : {}),
+            ...(input.sessionId !== undefined ? { sessionId: input.sessionId } : {}),
             tool: input.tool,
             mcpApp: input.mcpApp,
             displayMode: restoredMode,
@@ -960,7 +960,7 @@ export function McpAppGlobalHostProvider({
             appKey={entry.appKey}
             tool={entry.tool}
             mcpApp={entry.mcpApp}
-            sessionPath={entry.sessionPath}
+            sessionId={entry.sessionId}
             sandboxUrl={sandboxUrl}
             displayMode={entry.displayMode}
             runtime={runtime}
@@ -1133,7 +1133,7 @@ export function McpAppGlobalHostProvider({
 
 export interface McpAppPaneProviderProps {
   sessionKey: string;
-  sessionPath?: string;
+  sessionId?: string;
   sandboxUrl?: string;
   runtime: DesktopRuntime;
   pipBottomOffsetPx?: number;
@@ -1147,7 +1147,7 @@ export interface McpAppPaneProviderProps {
 
 function McpAppPaneBridge({
   sessionKey,
-  sessionPath,
+  sessionId,
   getCurrentComposerText,
   onReplaceComposerText,
   onAppendComposerText,
@@ -1202,14 +1202,14 @@ function McpAppPaneBridge({
     }) => {
       globalHost.registerApp({
         sessionKey,
-        ...(sessionPath !== undefined ? { sessionPath } : {}),
+        ...(sessionId !== undefined ? { sessionId } : {}),
         appKey: input.appKey,
         tool: input.tool,
         mcpApp: input.mcpApp,
         ...(input.initialHeightPx !== undefined ? { initialHeightPx: input.initialHeightPx } : {}),
       });
     },
-    [globalHost, sessionKey, sessionPath],
+    [globalHost, sessionKey, sessionId],
   );
 
   const setSlotElement = useCallback(
@@ -1258,7 +1258,7 @@ export function McpAppPaneProvider(props: McpAppPaneProviderProps) {
     return (
       <McpAppPaneBridge
         sessionKey={props.sessionKey}
-        sessionPath={props.sessionPath}
+        sessionId={props.sessionId}
         getCurrentComposerText={props.getCurrentComposerText}
         onReplaceComposerText={props.onReplaceComposerText}
         onAppendComposerText={props.onAppendComposerText}
@@ -1279,7 +1279,7 @@ export function McpAppPaneProvider(props: McpAppPaneProviderProps) {
     >
       <McpAppPaneBridge
         sessionKey={props.sessionKey}
-        sessionPath={props.sessionPath}
+        sessionId={props.sessionId}
         getCurrentComposerText={props.getCurrentComposerText}
         onReplaceComposerText={props.onReplaceComposerText}
         onAppendComposerText={props.onAppendComposerText}

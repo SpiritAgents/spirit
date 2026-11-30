@@ -103,6 +103,20 @@ const reactPresentationPaths = [
   /^packages\/sessions\/src\/lib\//u,
 ];
 const nodeBuiltins = new Set(builtinModules);
+// The session database has one writer per data directory: the daemon, or the ACP server for
+// its own sessions. Every other package reaches session data through daemon RPC.
+const sessionStoreOwners = new Set(["@spiritagent/server", "@spiritagent/acp-server"]);
+const sessionStoreSpecifier = "@spiritagent/sessions/store";
+const sessionStoreDirectory = "packages/sessions/src/store/";
+
+function importsSessionStore(relative, specifier) {
+  if (specifier === sessionStoreSpecifier || specifier.startsWith(`${sessionStoreSpecifier}/`)) {
+    return true;
+  }
+  if (!specifier.startsWith(".")) return false;
+  const target = path.posix.normalize(path.posix.join(path.posix.dirname(relative), specifier));
+  return target.startsWith(sessionStoreDirectory);
+}
 
 function sourceFiles(directory) {
   if (!fs.existsSync(directory)) return [];
@@ -165,6 +179,15 @@ for (const [name, { directory }] of packages) {
       ) {
         errors.push(`${relative}: server must not import ${specifier}`);
       }
+      if (
+        !typeOnly &&
+        !sessionStoreOwners.has(name) &&
+        !relative.startsWith(sessionStoreDirectory) &&
+        !/\.test\.[cm]?[jt]sx?$/u.test(file) &&
+        importsSessionStore(relative, specifier)
+      ) {
+        errors.push(`${relative}: only the daemon and the ACP server may use the session store`);
+      }
       if (!nodeDomains.has(domain) || typeOnly) continue;
       if (specifier === "electron" || specifier.startsWith("electron/")) {
         errors.push(`${relative}: Node domain must not import Electron`);
@@ -180,6 +203,17 @@ for (const [name, { directory }] of packages) {
         if (nodeBuiltins.has(builtin)) {
           errors.push(`${relative}: runtime-neutral API contracts must not import ${specifier}`);
         }
+      }
+    }
+  }
+}
+
+for (const directory of ["apps/desktop/electron", "apps/desktop/src"]) {
+  for (const file of sourceFiles(path.join(root, directory))) {
+    const relative = path.relative(root, file).replaceAll(path.sep, "/");
+    for (const { specifier, typeOnly } of importsOf(fs.readFileSync(file, "utf8"))) {
+      if (!typeOnly && importsSessionStore(relative, specifier)) {
+        errors.push(`${relative}: only the daemon and the ACP server may use the session store`);
       }
     }
   }

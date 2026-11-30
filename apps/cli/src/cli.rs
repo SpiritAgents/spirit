@@ -135,6 +135,12 @@ pub fn handle_permissions_cli(action: PermissionCommand) -> Result<()> {
     crate::permissions::handle_permissions_cli(action)
 }
 
+pub use crate::session_cli::SessionCommand;
+
+pub fn handle_session_cli(action: SessionCommand) -> Result<()> {
+    crate::session_cli::handle_session_cli(action)
+}
+
 pub enum ExtensionCommand {
     List,
     Import {

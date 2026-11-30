@@ -8,9 +8,9 @@ import {
 import { DesktopMessageTimeline } from "../../../../packages/sessions/dist/host/message-timeline.js";
 import {
   buildArchiveAssistantAuxFromConversation,
-  restoreMessagesFromArchive,
+  restoreStoredSessionState,
 } from "../../../../packages/sessions/dist/host/sessions.js";
-import { buildV2StoredSession } from "./chat-schema-fixture.mjs";
+import { buildStoredSessionDocument } from "./stored-session-fixture.mjs";
 
 test("buildArchiveAssistantAuxFromConversation persists finishTaskNotice", () => {
   const messages = [
@@ -32,9 +32,9 @@ test("buildArchiveAssistantAuxFromConversation persists finishTaskNotice", () =>
   ]);
 });
 
-test("restoreMessagesFromArchive restores finishTaskNotice from v2 timeline", () => {
-  const restored = restoreMessagesFromArchive(
-    buildV2StoredSession({
+test("restoreStoredSessionState restores finishTaskNotice from the stored timeline", () => {
+  const { messages: restored } = restoreStoredSessionState(
+    buildStoredSessionDocument({
       desktopMessageTimeline: [
         {
           turnId: 1,

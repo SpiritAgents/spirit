@@ -1,5 +1,3 @@
-import path from "node:path";
-
 import { type ChatArchive } from "@spiritagent/agent-core";
 import { type HostAutomationDefinition } from "@spiritagent/automations";
 import { normalizeApprovalLevel } from "@spiritagent/permissions/approval-level";
@@ -7,7 +5,7 @@ import { normalizeApprovalLevel } from "@spiritagent/permissions/approval-level"
 import type { DesktopHostRuntime } from "@spiritagent/sessions/host/runtime";
 import {
   closeRemoteDesktopRuntime,
-  createRemoteDesktopRuntime,
+  openRemoteDesktopRuntime,
   replyRemoteWorkspaceCapabilityTrust,
 } from "@spiritagent/sessions/host/remote-runtime";
 import { spiritDataDir, type DesktopConfigFile } from "@spiritagent/sessions/host/storage";
@@ -15,7 +13,10 @@ import { spiritDataDir, type DesktopConfigFile } from "@spiritagent/sessions/hos
 export interface CreateAutomationRuntimeInput {
   definition: HostAutomationDefinition;
   config: DesktopConfigFile;
-  sessionPath: string;
+  /** ID of the run's session. */
+  sessionId: string;
+  runId: string;
+  title: string;
 }
 
 export interface AutomationRuntimeHandle {
@@ -37,26 +38,19 @@ export function buildEmptyAutomationArchive(
   };
 }
 
-export function buildAutomationRemoteRuntimeCreateInput(input: CreateAutomationRuntimeInput): {
-  dataDir: string;
-  workspaceRoot: string;
-  modelRef: HostAutomationDefinition["modelRef"];
-  agentMode: "agent";
-  archive: ChatArchive;
-  approvalLevel: ReturnType<typeof normalizeApprovalLevel>;
-  todoSessionKey: string;
-  conversationKey: string;
-} {
-  const conversationKey = path.resolve(input.sessionPath);
+/** An automation run is a daemon session of kind `automation` that names its automation. */
+export function buildAutomationRemoteRuntimeCreateInput(input: CreateAutomationRuntimeInput) {
   return {
     dataDir: spiritDataDir(),
+    sessionId: input.sessionId,
+    sessionKind: "automation" as const,
+    origin: { automationId: input.definition.id, automationRunId: input.runId },
+    title: input.title,
     workspaceRoot: input.definition.workspaceRoot,
     modelRef: input.definition.modelRef,
-    agentMode: "agent",
+    agentMode: "agent" as const,
     archive: buildEmptyAutomationArchive(input.definition.approvalLevel),
     approvalLevel: normalizeApprovalLevel(input.definition.approvalLevel),
-    todoSessionKey: conversationKey,
-    conversationKey,
   };
 }
 
@@ -66,7 +60,7 @@ export async function createAutomationRuntime(
   let trustBlocked = false;
   let runtime: DesktopHostRuntime | undefined;
 
-  runtime = await createRemoteDesktopRuntime({
+  runtime = await openRemoteDesktopRuntime({
     ...buildAutomationRemoteRuntimeCreateInput(input),
     onWorkspaceCapabilityTrustRequested: (requestId) => {
       void handleAutomationWorkspaceCapabilityTrust(

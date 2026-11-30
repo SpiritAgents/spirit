@@ -17,7 +17,7 @@ Dreams são memórias curtas restritas ao **workspace e branch do Git atuais**: 
 
 ## Ciclo de vida e expiração dos registros
 
-Cada registro de dream armazena `id`, `scope` (`workspaceRoot` e `gitBranch`), `title`, `summary`, `details` e `tags` opcionais (até 6 tags desduplicadas), `status`, timestamps (`createdAtUnixMs`, `updatedAtUnixMs`, `expiresAtUnixMs`) e `sourceSessions` (as sessões que contribuíram para ele).
+Cada registro de dream armazena `id`, `scope` (`workspaceRoot` e `gitBranch`), `title`, `summary`, `details` e `tags` opcionais (até 6 tags desduplicadas), `status`, timestamps (`createdAtUnixMs`, `updatedAtUnixMs`, `expiresAtUnixMs`) e `sourceSessions` (as sessões que contribuíram para ele, cada uma referenciada por `sessionId`).
 
 Os registros passam por três status:
 
@@ -29,7 +29,7 @@ Os registros expiram após **5 dias**. Atualizar (ou excluir logicamente) um reg
 
 ## Progresso de sessão e cooldown
 
-Cada arquivo de escopo também armazena uma lista `sessionProgress` registrando, para cada sessão processada, `path`, `lastProcessedSavedAtUnixMs`, `lastProcessedMessageCount`, `lastProcessedPrefixHash`, `lastRunAtUnixMs` e `cooldownUntilUnixMs`.
+Cada arquivo de escopo também armazena uma lista `sessionProgress` registrando, para cada sessão processada, `sessionId`, `lastProcessedSavedAtUnixMs`, `lastProcessedMessageCount`, `lastProcessedPrefixHash`, `lastRunAtUnixMs` e `cooldownUntilUnixMs`.
 
 A coleta em segundo plano pula sessões que não mudaram desde `lastProcessedSavedAtUnixMs` ou ainda estão dentro da janela de cooldown por sessão (2 minutos após uma execução de coleta). Quando uma sessão cresce sem alterar o hash de prefixo anterior, o coletor é executado no modo **incremental** (enviando uma âncora recente curta mais apenas as novas mensagens); se o histórico foi rebobinado ou alterado, ele recorre a uma reconstrução completa de contexto.
 

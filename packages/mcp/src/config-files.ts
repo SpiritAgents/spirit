@@ -1,6 +1,4 @@
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
 
 import {
   findMcpServerNameConflict,
@@ -8,6 +6,7 @@ import {
   type McpConfigFile,
   type McpServerConfig,
 } from "@spiritagent/agent-core";
+import { serializeByPath, writeJsonAtomic } from "@spiritagent/config/atomic-file";
 import { mcpUserConfigPath, mcpWorkspaceConfigPath } from "@spiritagent/config/data-paths";
 
 export type McpConfigScope = "user" | "workspace";
@@ -33,8 +32,7 @@ export async function saveMcpConfigFileAt(
   configPath: string,
   config: McpConfigFile,
 ): Promise<void> {
-  await mkdir(path.dirname(configPath), { recursive: true });
-  await writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+  await writeJsonAtomic(configPath, config);
 }
 
 export function mcpConfigPathForScope(input: {
@@ -55,11 +53,13 @@ export async function initializeMcpConfig(input: {
   config?: McpConfigFile;
 }): Promise<string> {
   const configPath = mcpConfigPathForScope(input);
-  if (existsSync(configPath) && input.force !== true) {
-    throw new Error(`MCP config already exists: ${configPath}`);
-  }
-  await saveMcpConfigFileAt(configPath, input.config ?? { servers: {} });
-  return configPath;
+  return serializeByPath(configPath, async () => {
+    if (existsSync(configPath) && input.force !== true) {
+      throw new Error(`MCP config already exists: ${configPath}`);
+    }
+    await saveMcpConfigFileAt(configPath, input.config ?? { servers: {} });
+    return configPath;
+  });
 }
 
 export async function addMcpServer(input: {
@@ -73,16 +73,18 @@ export async function addMcpServer(input: {
   if (!name) {
     throw new Error("MCP server name is required.");
   }
-  const user = loadMcpConfigFileAt(mcpUserConfigPath(input.spiritDataDir));
-  const workspace = loadMcpConfigFileAt(mcpWorkspaceConfigPath(input.workspaceRoot));
-  if (findMcpServerNameConflict(user, workspace, name)) {
-    throw new Error(`MCP server already exists: ${name}`);
-  }
   const configPath = mcpConfigPathForScope(input);
-  const config = loadMcpConfigFileAt(configPath);
-  config.servers[name] = input.config;
-  await saveMcpConfigFileAt(configPath, config);
-  return configPath;
+  return serializeByPath(configPath, async () => {
+    const user = loadMcpConfigFileAt(mcpUserConfigPath(input.spiritDataDir));
+    const workspace = loadMcpConfigFileAt(mcpWorkspaceConfigPath(input.workspaceRoot));
+    if (findMcpServerNameConflict(user, workspace, name)) {
+      throw new Error(`MCP server already exists: ${name}`);
+    }
+    const config = loadMcpConfigFileAt(configPath);
+    config.servers[name] = input.config;
+    await saveMcpConfigFileAt(configPath, config);
+    return configPath;
+  });
 }
 
 export async function deleteMcpServer(input: {
@@ -92,12 +94,14 @@ export async function deleteMcpServer(input: {
   name: string;
 }): Promise<void> {
   const configPath = mcpConfigPathForScope(input);
-  const config = loadMcpConfigFileAt(configPath);
-  if (!config.servers[input.name.trim()]) {
-    throw new Error(`Unknown MCP server: ${input.name}`);
-  }
-  delete config.servers[input.name.trim()];
-  await saveMcpConfigFileAt(configPath, config);
+  await serializeByPath(configPath, async () => {
+    const config = loadMcpConfigFileAt(configPath);
+    if (!config.servers[input.name.trim()]) {
+      throw new Error(`Unknown MCP server: ${input.name}`);
+    }
+    delete config.servers[input.name.trim()];
+    await saveMcpConfigFileAt(configPath, config);
+  });
 }
 
 export async function setMcpServerEnabled(input: {
@@ -113,12 +117,14 @@ export async function setMcpServerEnabled(input: {
       ? "user"
       : "workspace");
   const configPath = mcpConfigPathForScope({ ...input, scope });
-  const config = loadMcpConfigFileAt(configPath);
-  const server = config.servers[input.name.trim()];
-  if (!server) {
-    throw new Error(`Unknown MCP server: ${input.name}`);
-  }
-  server.enabled = input.enabled;
-  await saveMcpConfigFileAt(configPath, config);
-  return configPath;
+  return serializeByPath(configPath, async () => {
+    const config = loadMcpConfigFileAt(configPath);
+    const server = config.servers[input.name.trim()];
+    if (!server) {
+      throw new Error(`Unknown MCP server: ${input.name}`);
+    }
+    server.enabled = input.enabled;
+    await saveMcpConfigFileAt(configPath, config);
+    return configPath;
+  });
 }

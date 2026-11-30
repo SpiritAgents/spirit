@@ -22,10 +22,10 @@ use std::{
 use spirit::tui::InlineRecreate;
 use spirit::{
     ConfigCommand, ExtensionCommand, ExtensionMarketplaceCommand, GlobalCliOptions, HookCommand,
-    McpCommand, ModelAddCommand, ModelCommand, PermissionCommand, TuiShell, bootstrap_config,
-    handle_config_cli, handle_extension_cli, handle_hooks_cli, handle_mcp_cli, handle_model_cli,
-    handle_permissions_cli, logging, print_skills_stub, resolve_session_tui_mode,
-    run_headless_prompt, run_serve, tui, ui,
+    McpCommand, ModelAddCommand, ModelCommand, PermissionCommand, SessionCommand, TuiShell,
+    bootstrap_config, handle_config_cli, handle_extension_cli, handle_hooks_cli, handle_mcp_cli,
+    handle_model_cli, handle_permissions_cli, handle_session_cli, logging, print_skills_stub,
+    resolve_session_tui_mode, run_headless_prompt, run_serve, tui, ui,
 };
 
 const MAX_EVENT_BATCH_PER_TICK: usize = 2048;
@@ -112,6 +112,11 @@ enum Commands {
     Permission {
         #[command(subcommand)]
         action: PermissionAction,
+    },
+    /// List and export stored sessions
+    Session {
+        #[command(subcommand)]
+        action: SessionAction,
     },
 }
 
@@ -281,6 +286,25 @@ enum PermissionAction {
 }
 
 #[derive(Subcommand)]
+enum SessionAction {
+    /// List stored sessions, most recently active first
+    List {
+        /// Print the session list as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print a complete stored session as JSON
+    Export {
+        /// Session id, or an unambiguous prefix of it
+        #[arg(value_name = "id")]
+        id: String,
+        /// Output format; JSON is the only one for now
+        #[arg(long, required = true)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
 enum RemoteAction {
     Enable {
         #[arg(long)]
@@ -409,6 +433,7 @@ fn main() -> Result<()> {
         Some(Commands::Permission { action }) => {
             handle_permissions_cli(into_permission_command(action))?
         }
+        Some(Commands::Session { action }) => handle_session_cli(into_session_command(action))?,
         Some(Commands::Extension { action }) => {
             handle_extension_cli(into_extension_command(action))?
         }
@@ -582,6 +607,13 @@ fn into_permission_command(action: PermissionAction) -> PermissionCommand {
     }
 }
 
+fn into_session_command(action: SessionAction) -> SessionCommand {
+    match action {
+        SessionAction::List { json } => SessionCommand::List { json },
+        SessionAction::Export { id, json: _ } => SessionCommand::Export { id },
+    }
+}
+
 fn is_inline_tui(mode: &str) -> bool {
     mode == spirit::ports::TUI_MODE_INLINE
 }
@@ -721,6 +753,17 @@ fn run_app(
     inline: &mut bool,
 ) -> Result<()> {
     let mut shell = TuiShell::new_with_mode(*inline)?;
+    let result = run_shell(terminal, options, inline, &mut shell);
+    shell.shutdown();
+    result
+}
+
+fn run_shell(
+    terminal: &mut Terminal<tui::InlineBackend>,
+    options: &GlobalCliOptions,
+    inline: &mut bool,
+    shell: &mut TuiShell,
+) -> Result<()> {
     if let Some(approval) = options.approval.as_deref() {
         shell.apply_cli_approval_level(approval)?;
     }
@@ -738,7 +781,7 @@ fn run_app(
         if let Some(next) = shell.take_pending_tui_mode() {
             apply_session_tui_switch(
                 terminal,
-                &mut shell,
+                shell,
                 inline,
                 &mut last_inline_viewport,
                 &mut last_inline_content_bottom,
@@ -791,7 +834,7 @@ fn run_app(
             events.push(event::read()?);
         }
 
-        process_event_batch(&mut shell, events, &mut paste_tracker);
+        process_event_batch(shell, events, &mut paste_tracker);
     }
 
     if *inline {
@@ -1815,6 +1858,43 @@ mod tests {
             }
             _ => panic!("unexpected command"),
         }
+    }
+
+    #[test]
+    fn session_subcommands_parse() {
+        let list = Cli::try_parse_from(["spirit", "session", "list"]).expect("parse session list");
+        assert!(matches!(
+            list.command,
+            Some(Commands::Session {
+                action: SessionAction::List { json: false }
+            })
+        ));
+        let list_json = Cli::try_parse_from(["spirit", "session", "list", "--json"])
+            .expect("parse session list --json");
+        assert!(matches!(
+            list_json.command,
+            Some(Commands::Session {
+                action: SessionAction::List { json: true }
+            })
+        ));
+
+        let export = Cli::try_parse_from(["spirit", "session", "export", "0b6f7d1e", "--json"])
+            .expect("parse session export");
+        match export.command {
+            Some(Commands::Session {
+                action: SessionAction::Export { id, json },
+            }) => {
+                assert_eq!(id, "0b6f7d1e");
+                assert!(json);
+            }
+            _ => panic!("unexpected command"),
+        }
+    }
+
+    #[test]
+    fn session_export_requires_an_id_and_the_json_format() {
+        assert!(Cli::try_parse_from(["spirit", "session", "export", "0b6f7d1e"]).is_err());
+        assert!(Cli::try_parse_from(["spirit", "session", "export", "--json"]).is_err());
     }
 
     #[test]

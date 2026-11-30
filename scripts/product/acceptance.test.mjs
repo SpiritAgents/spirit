@@ -110,10 +110,8 @@ for (const changedManifest of [false, true]) {
         assert.deepEqual(dev.sharedConsumers, stable.sharedConsumers);
         assert.deepEqual(stable.persistence, [
           "config",
-          "chats",
-          "transcripts",
-          "rewind",
-          "todos",
+          "sessions.db",
+          "sessions",
           "extensions/cli",
           "extensions/desktop",
           "marketplaces",

@@ -93,13 +93,15 @@ pub(crate) struct BridgeChatArchive {
     pub(crate) approval_level: String,
     #[serde(default)]
     pub(crate) subagent_sessions: Vec<BridgeSubagentSessionArchiveEntry>,
-    #[serde(default)]
-    pub(crate) rewind: Option<Value>,
-    /// Daemon-stored desktop timeline pushed by the authoritative desktop host
-    /// (same shape as chat-file `desktopMessageTimeline`); absent when no host
-    /// has pushed one for this session.
+    /// Daemon-stored timeline of the session; absent when no client has pushed
+    /// one for it.
     #[serde(default)]
     pub(crate) desktop_message_timeline: Option<Vec<crate::thread_timeline::PersistedTimelineTurn>>,
+    #[serde(default)]
+    pub(crate) desktop_message_timeline_revision: Option<u64>,
+    /// Presentation sequence the stored timeline reflects.
+    #[serde(default)]
+    pub(crate) desktop_presentation_sequence: Option<u64>,
 }
 
 /// `session.getDesktopTimeline` result (null when the session has none).

@@ -26,7 +26,7 @@ description: スケジュール実行（毎時、毎日、毎週）および Git
 - **モデルと承認** — `modelRef`、任意の `reasoningEffort` または `effort`、`approvalLevel`（`default`、`auto-approval`、または `bypass-approval`）
 - **トリガーとステータス** — `trigger`（時間スケジュール、または拡張機能トリガーの `kind`、`config`、`label`、プロバイダーチェックポイント `state`）、`enabled`、`lastFiredAtUnixMs`、`triggerError`（最後のプロバイダーポーリングエラー）
 
-`runs` の各エントリには、`id`、`sessionPath`、`status`（`running`、`blocked`、`completed`、または `failed`）、タイムスタンプ、任意の `triggerEventId`（プロバイダーイベントの重複排除用）、および発生した `error` が記録されます。アプリ終了時に `running` のまま残っていた実行は、次回起動時に `failed` としてマークされます。
+`runs` の各エントリには、`id`、`sessionId`（その実行のセッションの ID。このセッションも他のセッションと同様にセッションデータベースに保存されます）、`status`（`running`、`blocked`、`completed`、または `failed`）、タイムスタンプ、任意の `triggerEventId`（プロバイダーイベントの重複排除用）、および発生した `error` が記録されます。アプリ終了時に `running` のまま残っていた実行は、次回起動時に `failed` としてマークされます。
 
 ## デスクトップと CLI の対象範囲
 

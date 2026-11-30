@@ -26,7 +26,7 @@ description: 예약 작업(매시간, 매일, 매주)과 GitHub 활동 같은 �
 - **모델 및 승인** — `modelRef`, 선택적 `reasoningEffort` 또는 `effort`, 그리고 `approvalLevel`(`default`, `auto-approval` 또는 `bypass-approval`)
 - **트리거 및 상태** — `trigger`(시간 일정 또는 확장 트리거의 `kind`, `config`, `label` 및 공급자 체크포인트 `state`), `enabled`, `lastFiredAtUnixMs` 및 `triggerError`(마지막 공급자 폴링 오류)
 
-`runs`의 각 항목은 `id`, `sessionPath`, `status`(`running`, `blocked`, `completed` 또는 `failed`), 타임스탬프, 선택적 `triggerEventId`(공급자 이벤트 중복 제거용) 및 `error`를 기록합니다. 앱 종료 시 `running` 상태로 남아 있던 실행은 다음 시작 시 `failed`로 표시됩니다.
+`runs`의 각 항목은 `id`, `sessionId`(해당 실행 세션의 ID이며, 이 세션도 다른 세션과 마찬가지로 세션 데이터베이스에 저장됨), `status`(`running`, `blocked`, `completed` 또는 `failed`), 타임스탬프, 선택적 `triggerEventId`(공급자 이벤트 중복 제거용) 및 `error`를 기록합니다. 앱 종료 시 `running` 상태로 남아 있던 실행은 다음 시작 시 `failed`로 표시됩니다.
 
 ## Desktop 및 CLI 범위
 

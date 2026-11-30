@@ -321,7 +321,7 @@ export function ShellToolXtermOutput({
       onAdd({
         id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
         selectedText,
-        ...(quoteActions?.quoteSessionPath ? { sessionPath: quoteActions.quoteSessionPath } : {}),
+        ...(quoteActions?.quoteSessionId ? { sessionId: quoteActions.quoteSessionId } : {}),
         ...(quoteActions?.quoteOrigin ? { origin: quoteActions.quoteOrigin } : {}),
       });
       dismissQuoteMenu();

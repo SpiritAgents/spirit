@@ -1175,7 +1175,7 @@
     "attachedFiles": "Angehängte Dateien: {{files}}",
     "fileChangeSnapshotMissing": "Snapshot der Dateiänderung fehlt; dieses Rückspulelement wurde übersprungen.",
     "ephemeralSessionExpired": "Temporäre Debug-Sitzung existiert nicht oder ist abgelaufen.",
-    "invalidSessionPath": "Ungültiger Sitzungspfad.",
+    "invalidSessionId": "Ungültige Sitzungs-ID.",
     "emptyThreadDisplayName": "Thread-Titel darf nicht leer sein.",
     "cannotRenameBusyThread": "Ein laufender Thread kann nicht umbenannt werden.",
     "cannotDeleteBusyThread": "Ein laufender Thread kann nicht gelöscht werden.",

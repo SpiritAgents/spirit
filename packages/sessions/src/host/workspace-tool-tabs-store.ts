@@ -1,5 +1,6 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import path from "node:path";
+import { readFile } from "node:fs/promises";
+
+import { writeJsonAtomic } from "@spiritagent/config/atomic-file";
 
 import type {
   DesktopExtensionListItem,
@@ -317,36 +318,6 @@ export class WorkspaceToolTabsStore {
     });
   }
 
-  async rebindSessionScope(previousKey: string, nextKey: string): Promise<void> {
-    if (!previousKey || previousKey === nextKey) {
-      return;
-    }
-    await this.enqueue(async () => {
-      await this.ensureLoaded();
-      for (const [windowId, record] of this.windows) {
-        let changed = false;
-        const tabs = record.tabs.map((tab) => {
-          if (
-            tab.kind !== "extension" ||
-            tab.scope.kind !== "session" ||
-            tab.scope.sessionKey !== previousKey
-          ) {
-            return tab;
-          }
-          changed = true;
-          return { ...tab, scope: { kind: "session" as const, sessionKey: nextKey } };
-        });
-        if (!changed) {
-          continue;
-        }
-        record.tabs = tabs;
-        record.revision += 1;
-        await this.persist();
-        this.emit(windowId, this.snapshot(windowId, record));
-      }
-    });
-  }
-
   subscribe(
     listener: (windowId: string, snapshot: DesktopWorkspaceToolsSnapshot) => void,
   ): () => void {
@@ -444,10 +415,7 @@ export class WorkspaceToolTabsStore {
       };
     }
     const document: PersistedStore = { schemaVersion: STORE_SCHEMA_VERSION, windows };
-    await mkdir(path.dirname(this.filePath), { recursive: true });
-    const temporary = `${this.filePath}.${process.pid}.tmp`;
-    await writeFile(temporary, `${JSON.stringify(document, null, 2)}\n`, "utf8");
-    await rename(temporary, this.filePath);
+    await writeJsonAtomic(this.filePath, document);
   }
 
   private emit(windowId: string, snapshot: DesktopWorkspaceToolsSnapshot): void {

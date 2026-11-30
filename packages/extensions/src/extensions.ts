@@ -17,6 +17,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { unzipSync } from "fflate";
+import { writeFileAtomic } from "@spiritagent/config/atomic-file";
 import { isSpiritIconName } from "@spiritagent/icons/names";
 
 import {
@@ -2523,15 +2524,14 @@ async function saveExtensionRegistryIfChanged(
     return;
   }
 
-  await writeFile(filePath, nextJson, "utf8");
+  await writeFileAtomic(filePath, nextJson);
 }
 
 async function writeExtensionRegistry(
   filePath: string,
   entries: readonly HostExtensionRegistryEntry[],
 ): Promise<void> {
-  await mkdir(path.dirname(filePath), { recursive: true });
-  await writeFile(filePath, serializeRegistry(entries), "utf8");
+  await writeFileAtomic(filePath, serializeRegistry(entries));
 }
 
 function serializeRegistry(entries: readonly HostExtensionRegistryEntry[]): string {

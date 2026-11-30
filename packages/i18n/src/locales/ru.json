@@ -1185,7 +1185,7 @@
     "attachedFiles": "Прикреплённые файлы: {{files}}",
     "fileChangeSnapshotMissing": "Снимок изменений файла отсутствует; этот элемент отката пропущен.",
     "ephemeralSessionExpired": "Временная сессия отладки не существует или истекла.",
-    "invalidSessionPath": "Некорректный путь сессии.",
+    "invalidSessionId": "Некорректный идентификатор сессии.",
     "emptyThreadDisplayName": "Название треда не может быть пустым.",
     "cannotRenameBusyThread": "Нельзя переименовать тред во время его выполнения.",
     "cannotDeleteBusyThread": "Нельзя удалить тред во время его выполнения.",

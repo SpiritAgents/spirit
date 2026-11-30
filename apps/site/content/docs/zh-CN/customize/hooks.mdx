@@ -63,7 +63,7 @@ description: 在会话、工具和子智能体事件上跑脚本。可以允许�
 
 ### 输入 JSON
 
-每个事件都包含这些公共字段：`hookEventName`、`sessionId`、`conversationPath`、`workspaceRoot`、`model` 和 `timestamp`（ISO 8601）。
+每个事件都包含这些公共字段：`hookEventName`、`sessionId`、`conversationPath`、`workspaceRoot`、`model` 和 `timestamp`（ISO 8601）。`conversationPath` 始终为 `null`；请使用 `sessionId` 来标识会话。
 
 各事件附加字段：
 

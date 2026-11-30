@@ -1,7 +1,8 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { createConfigStore, type ConfigStore } from "@spiritagent/config";
+import { writeFileAtomic } from "@spiritagent/config/atomic-file";
 
 import { normalizeRemoteControlConfig } from "./config.js";
 import {
@@ -260,7 +261,7 @@ export class RemoteControlManager {
       existing.port === port
     ) {
       // Heartbeats keep the lease fresh without producing a remote.updated feedback loop.
-      await writeFile(
+      await writeFileAtomic(
         path,
         JSON.stringify({
           ...existing,
@@ -277,8 +278,7 @@ export class RemoteControlManager {
         throw new Error("Remote Control Host is already running.");
       }
     }
-    await mkdirForLease(this.options.dataDir);
-    await writeFile(
+    await writeFileAtomic(
       path,
       JSON.stringify({
         instanceId,
@@ -333,10 +333,6 @@ export class RemoteControlManager {
 
 function hostLeasePath(dataDir: string): string {
   return join(dataDir, "server", "remote-control-host.json");
-}
-
-async function mkdirForLease(dataDir: string): Promise<void> {
-  await mkdir(join(dataDir, "server"), { recursive: true });
 }
 
 async function readHostLease(path: string): Promise<

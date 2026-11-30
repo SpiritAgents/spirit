@@ -238,11 +238,11 @@ pub fn normalize_tui_mode(value: &str) -> String {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AttachChatSessionOutcome {
-    /// `session.attach` missed; created a session and hydrated from disk archive.
-    Created,
-    /// Joined an existing live daemon session for this conversation key.
-    AttachedLive,
+pub enum OpenSessionOutcome {
+    /// The daemon restored the session from its store.
+    Restored,
+    /// The session was already live in the daemon with other clients attached.
+    JoinedLive,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -259,12 +259,6 @@ pub struct ChatArchive {
     pub subagent_sessions: Vec<SubagentSessionArchiveEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub desktop_messages: Option<Vec<crate::rewind::ConversationMessageSnapshot>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rewind: Option<serde_json::Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub session_display_name: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub session_title_source: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -291,7 +285,6 @@ pub struct McpStatusSnapshot {
 pub trait AppPaths: Send + Sync {
     fn workspace_root(&self) -> PathBuf;
     fn config_file(&self) -> PathBuf;
-    fn chats_dir(&self) -> PathBuf;
     fn log_file(&self) -> PathBuf;
 }
 
@@ -300,23 +293,177 @@ pub trait ConfigStore: Send + Sync {
     fn save(&self, config: &AppConfig) -> Result<()>;
 }
 
-#[derive(Clone, Debug, serde::Deserialize)]
+/// One stored session as `session.listStored` reports it; `session_id` is its identity.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadSessionListItem {
-    pub path: String,
+    pub session_id: String,
     pub display_name: String,
+    pub workspace_root: String,
     pub modified_at_unix_ms: u128,
+}
+
+/// A stored session with its conversation, projected from `session.loadStored`.
+#[derive(Clone, Debug)]
+pub struct StoredSessionDocument {
+    pub session: ThreadSessionListItem,
+    pub title_source: Option<String>,
+    /// Model history plus the conversation view rebuilt from the stored timeline.
+    pub archive: ChatArchive,
+    /// Messages the daemon holds a rewind checkpoint for.
+    pub rewindable_message_ids: Vec<usize>,
 }
 
 pub trait ChatRepository: Send + Sync {
     fn list(&self) -> Result<Vec<ThreadSessionListItem>>;
-    fn save(&self, path: Option<&str>, archive: &ChatArchive) -> Result<PathBuf>;
-    fn load(&self, path: &str) -> Result<ChatArchive>;
+    fn load(&self, session_id: &str) -> Result<StoredSessionDocument>;
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SessionLookup<'a> {
+    Found(&'a ThreadSessionListItem),
+    Ambiguous(Vec<&'a ThreadSessionListItem>),
+    NotFound,
+}
+
+/// Resolves a full session id or an unambiguous id prefix.
+pub fn find_session_by_id<'a>(
+    sessions: &'a [ThreadSessionListItem],
+    reference: &str,
+) -> SessionLookup<'a> {
+    let reference = reference.trim();
+    if reference.is_empty() {
+        return SessionLookup::NotFound;
+    }
+    if let Some(exact) = sessions
+        .iter()
+        .find(|session| session.session_id == reference)
+    {
+        return SessionLookup::Found(exact);
+    }
+    let matches = sessions
+        .iter()
+        .filter(|session| session.session_id.starts_with(reference))
+        .collect::<Vec<_>>();
+    match matches.as_slice() {
+        [] => SessionLookup::NotFound,
+        [only] => SessionLookup::Found(only),
+        _ => SessionLookup::Ambiguous(matches),
+    }
+}
+
+/// Resolves a session id, an unambiguous id prefix, or an exact session title.
+pub fn find_session_by_id_or_title<'a>(
+    sessions: &'a [ThreadSessionListItem],
+    reference: &str,
+) -> SessionLookup<'a> {
+    let by_id = find_session_by_id(sessions, reference);
+    if let SessionLookup::Found(_) = by_id {
+        return by_id;
+    }
+    let reference = reference.trim();
+    let titled = sessions
+        .iter()
+        .filter(|session| session.display_name.trim() == reference)
+        .collect::<Vec<_>>();
+    match titled.as_slice() {
+        [only] => SessionLookup::Found(only),
+        [] => by_id,
+        _ => SessionLookup::Ambiguous(titled),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn stored_session(session_id: &str, display_name: &str) -> ThreadSessionListItem {
+        ThreadSessionListItem {
+            session_id: session_id.to_string(),
+            display_name: display_name.to_string(),
+            workspace_root: "/workspace".to_string(),
+            modified_at_unix_ms: 0,
+        }
+    }
+
+    #[test]
+    fn stored_session_list_items_parse_the_daemon_shape() {
+        let item: ThreadSessionListItem = serde_json::from_value(serde_json::json!({
+            "sessionId": "0b6f7d1e-0000-4000-8000-000000000001",
+            "kind": "default",
+            "displayName": "Fixture",
+            "workspaceRoot": "/workspace",
+            "modifiedAtUnixMs": 1_700_000_000_000u64,
+            "transcriptPath": "/data/sessions/fixture/transcript.jsonl"
+        }))
+        .expect("list item parses");
+        assert_eq!(item.session_id, "0b6f7d1e-0000-4000-8000-000000000001");
+        assert_eq!(item.workspace_root, "/workspace");
+        assert_eq!(item.modified_at_unix_ms, 1_700_000_000_000);
+    }
+
+    #[test]
+    fn find_session_by_id_accepts_full_ids_and_unambiguous_prefixes() {
+        let sessions = vec![
+            stored_session("abc1-first", "First"),
+            stored_session("abc2-second", "Second"),
+            stored_session("def3-third", "Third"),
+        ];
+        assert_eq!(
+            find_session_by_id(&sessions, "abc2-second"),
+            SessionLookup::Found(&sessions[1])
+        );
+        assert_eq!(
+            find_session_by_id(&sessions, " def "),
+            SessionLookup::Found(&sessions[2])
+        );
+        assert_eq!(
+            find_session_by_id(&sessions, "abc"),
+            SessionLookup::Ambiguous(vec![&sessions[0], &sessions[1]])
+        );
+        assert_eq!(
+            find_session_by_id(&sessions, "zzz"),
+            SessionLookup::NotFound
+        );
+        assert_eq!(find_session_by_id(&sessions, "  "), SessionLookup::NotFound);
+    }
+
+    #[test]
+    fn find_session_by_id_prefers_an_exact_id_over_longer_ids() {
+        let sessions = vec![
+            stored_session("abc", "Short"),
+            stored_session("abcdef", "Long"),
+        ];
+        assert_eq!(
+            find_session_by_id(&sessions, "abc"),
+            SessionLookup::Found(&sessions[0])
+        );
+    }
+
+    #[test]
+    fn find_session_by_id_or_title_falls_back_to_exact_titles() {
+        let sessions = vec![
+            stored_session("abc1", "Fix Login"),
+            stored_session("abc2", "Fix Login"),
+            stored_session("def3", "Release Notes"),
+        ];
+        assert_eq!(
+            find_session_by_id_or_title(&sessions, "Release Notes"),
+            SessionLookup::Found(&sessions[2])
+        );
+        assert_eq!(
+            find_session_by_id_or_title(&sessions, "Fix Login"),
+            SessionLookup::Ambiguous(vec![&sessions[0], &sessions[1]])
+        );
+        assert_eq!(
+            find_session_by_id_or_title(&sessions, "abc"),
+            SessionLookup::Ambiguous(vec![&sessions[0], &sessions[1]])
+        );
+        assert_eq!(
+            find_session_by_id_or_title(&sessions, "Release"),
+            SessionLookup::NotFound
+        );
+    }
 
     #[test]
     fn parse_approval_level_strict_accepts_canonical_values() {

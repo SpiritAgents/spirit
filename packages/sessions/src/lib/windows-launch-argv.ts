@@ -1,46 +1,21 @@
-import path from "node:path";
-
-export const JUMP_LIST_SESSION_FILE_PATTERN = /^chat-\d+\.json$/;
+const SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export type WindowsLaunchAction =
   | { kind: "new-session" }
-  | { kind: "open-session"; fileName: string };
+  | { kind: "open-session"; sessionId: string };
 
-export function parseJumpListSessionFileName(value: string): string | null {
+/** The session ID a Jump List entry may carry; anything else is rejected. */
+export function parseJumpListSessionId(value: string): string | null {
   const trimmed = value.trim();
-  if (!JUMP_LIST_SESSION_FILE_PATTERN.test(trimmed)) {
-    return null;
-  }
-  return trimmed;
+  return SESSION_ID_PATTERN.test(trimmed) ? trimmed : null;
 }
 
-export function jumpListSessionFileNameFromPath(sessionPath: string): string | null {
-  const normalized = sessionPath.replace(/\\/g, "/");
-  const base = normalized.slice(normalized.lastIndexOf("/") + 1);
-  return parseJumpListSessionFileName(base);
-}
-
-export function buildJumpListSessionLaunchArgs(fileName: string): string {
-  return `--session "${fileName}"`;
+export function buildJumpListSessionLaunchArgs(sessionId: string): string {
+  return `--session "${sessionId}"`;
 }
 
 export function buildJumpListNewSessionLaunchArgs(): string {
   return "--new-session";
-}
-
-/** Resolve a Jump List session basename under `chatsDir`. Rejects traversal and absolute values. */
-export function resolveJumpListSessionPath(chatsDir: string, fileName: string): string | null {
-  const name = parseJumpListSessionFileName(fileName);
-  if (!name) {
-    return null;
-  }
-  const chatsRoot = path.resolve(chatsDir);
-  const resolved = path.resolve(chatsRoot, name);
-  const relative = path.relative(chatsRoot, resolved);
-  if (relative.startsWith("..") || path.isAbsolute(relative) || relative !== name) {
-    return null;
-  }
-  return resolved;
 }
 
 export function parseWindowsLaunchArgv(argv: readonly string[]): WindowsLaunchAction | null {
@@ -59,11 +34,11 @@ export function parseWindowsLaunchArgv(argv: readonly string[]): WindowsLaunchAc
     if (value === undefined || value.startsWith("--")) {
       return null;
     }
-    const fileName = parseJumpListSessionFileName(value);
-    if (!fileName) {
+    const sessionId = parseJumpListSessionId(value);
+    if (!sessionId) {
       return null;
     }
-    return { kind: "open-session", fileName };
+    return { kind: "open-session", sessionId };
   }
   return null;
 }

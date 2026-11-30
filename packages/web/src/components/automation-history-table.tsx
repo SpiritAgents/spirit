@@ -29,7 +29,7 @@ import type { DesktopAutomationRun, DesktopAutomationRunStatus } from "@/types";
 
 type AutomationHistoryTableProps = {
   runs: DesktopAutomationRun[];
-  onOpenSession(sessionPath: string): void;
+  onOpenSession(sessionId: string): void;
 };
 
 const columnHelper = createColumnHelper<DesktopAutomationRun>();
@@ -120,11 +120,11 @@ export function AutomationHistoryTable({ runs, onOpenSession }: AutomationHistor
                     DESKTOP_OUTLINE_FILL_HOVER,
                     instantHoverMotionClass,
                   )}
-                  onClick={() => onOpenSession(row.original.sessionPath)}
+                  onClick={() => onOpenSession(row.original.sessionId)}
                   onKeyDown={(event) => {
                     if (event.key === "Enter" || event.key === " ") {
                       event.preventDefault();
-                      onOpenSession(row.original.sessionPath);
+                      onOpenSession(row.original.sessionId);
                     }
                   }}
                   title={t("automations.openThread")}

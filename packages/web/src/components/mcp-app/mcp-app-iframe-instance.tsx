@@ -73,7 +73,7 @@ export interface McpAppInstanceProps {
   appKey: string;
   tool: ToolBlockSnapshot;
   mcpApp: ToolExecutionMcpAppUi;
-  sessionPath?: string;
+  sessionId?: string;
   sandboxUrl?: string;
   displayMode: McpUiDisplayMode;
   runtime: DesktopRuntime;
@@ -109,7 +109,7 @@ export function McpAppIframeInstance({
   appKey,
   tool,
   mcpApp,
-  sessionPath,
+  sessionId,
   sandboxUrl,
   displayMode,
   runtime,
@@ -181,7 +181,7 @@ export function McpAppIframeInstance({
     runtime,
     mcpApp,
     tool,
-    sessionPath,
+    sessionId,
     onDisplayModeChange,
     onInlineHeightChange,
     onRequestComposerPrefill,
@@ -198,7 +198,7 @@ export function McpAppIframeInstance({
       runtime,
       mcpApp,
       tool,
-      sessionPath,
+      sessionId,
       onDisplayModeChange,
       onInlineHeightChange,
       onRequestComposerPrefill,
@@ -380,7 +380,7 @@ export function McpAppIframeInstance({
         server: current.mcpApp.server,
         tool: params.name,
         ...(params.arguments ? { arguments: params.arguments } : {}),
-        ...(current.sessionPath ? { sessionPath: current.sessionPath } : {}),
+        ...(current.sessionId ? { sessionId: current.sessionId } : {}),
       });
       if (response.status === "ok") {
         return response.result as CallToolResult;
@@ -403,7 +403,7 @@ export function McpAppIframeInstance({
         server: latestRef.current.mcpApp.server,
         tool: params.name,
         ...(params.arguments ? { arguments: params.arguments } : {}),
-        ...(latestRef.current.sessionPath ? { sessionPath: latestRef.current.sessionPath } : {}),
+        ...(latestRef.current.sessionId ? { sessionId: latestRef.current.sessionId } : {}),
         approved: true,
       });
       if (approvedResponse.status !== "ok") {
@@ -417,7 +417,7 @@ export function McpAppIframeInstance({
       const resource = await current.runtime.mcpAppReadResource({
         server: current.mcpApp.server,
         uri: params.uri,
-        ...(current.sessionPath ? { sessionPath: current.sessionPath } : {}),
+        ...(current.sessionId ? { sessionId: current.sessionId } : {}),
       });
       return {
         contents: [
@@ -445,7 +445,7 @@ export function McpAppIframeInstance({
         toolName: current.mcpApp.toolName,
         ...(extracted.text ? { text: extracted.text } : {}),
         ...(structuredRecord ? { structuredContent: structuredRecord } : {}),
-        ...(current.sessionPath ? { sessionPath: current.sessionPath } : {}),
+        ...(current.sessionId ? { sessionId: current.sessionId } : {}),
       });
       return {};
     };
@@ -513,7 +513,7 @@ export function McpAppIframeInstance({
         const resource = await current.runtime.mcpAppReadResource({
           server: current.mcpApp.server,
           uri: current.mcpApp.resourceUri,
-          ...(current.sessionPath ? { sessionPath: current.sessionPath } : {}),
+          ...(current.sessionId ? { sessionId: current.sessionId } : {}),
         });
         if (cancelled) {
           return;

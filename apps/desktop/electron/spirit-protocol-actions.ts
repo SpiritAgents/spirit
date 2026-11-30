@@ -2,7 +2,7 @@ import { BrowserWindow } from "electron";
 
 export type SpiritProtocolActionDeps = {
   focusWindows: () => void;
-  openSession: (path: string) => Promise<void>;
+  openSession: (sessionId: string) => Promise<void>;
 };
 
 let deps: SpiritProtocolActionDeps | undefined;
@@ -35,10 +35,10 @@ export function handleSpiritNewSessionRequest(): void {
   pendingNewSession = true;
 }
 
-export async function handleSpiritOpenSessionRequest(sessionPath: string): Promise<void> {
+export async function handleSpiritOpenSessionRequest(sessionId: string): Promise<void> {
   deps?.focusWindows();
   try {
-    await deps?.openSession(sessionPath);
+    await deps?.openSession(sessionId);
   } catch (error) {
     console.error("[spirit-desktop] open-session protocol failed:", error);
   }

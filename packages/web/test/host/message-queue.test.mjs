@@ -18,7 +18,7 @@ function createBundle(overrides = {}) {
   const bundle = createEmptySessionBundle("/tmp/workspace");
   return {
     ...bundle,
-    activeSession: { filePath: "/tmp/chat.json", displayName: "Test", kind: "stored" },
+    activeSession: { sessionId: bundle.id, displayName: "Test", kind: "stored" },
     queuedUserTurns: [],
     ...overrides,
   };

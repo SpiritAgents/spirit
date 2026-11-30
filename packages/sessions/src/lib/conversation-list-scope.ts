@@ -30,10 +30,10 @@ export function resolveConversationListScopeKey(input: {
 /** Stable list identity — must not include list index (rows insert above tools during finalize-thinking). */
 export function conversationMessageStableId(
   message: ConversationMessageSnapshot,
-  composerSessionKey = "",
+  sessionId = "",
   listScopeKey = "main",
 ): string {
-  const sessionPart = composerSessionKey.trim() ? `${composerSessionKey.trim()}:` : "";
+  const sessionPart = sessionId.trim() ? `${sessionId.trim()}:` : "";
   const scopePart = `${listScopeKey}:`;
   const toolPart =
     message.tool?.toolCallId ??

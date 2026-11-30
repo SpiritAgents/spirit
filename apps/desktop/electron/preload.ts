@@ -284,7 +284,7 @@ contextBridge.exposeInMainWorld("spiritDesktop", {
   refreshGitSnapshot() {
     return ipcRenderer.invoke("desktop:invoke", "refreshGitSnapshot");
   },
-  abortConversation(request?: { sessionPath?: string }) {
+  abortConversation(request?: { sessionId?: string }) {
     return ipcRenderer.invoke("desktop:invoke", "abortConversation", request ?? {});
   },
   abortShell(toolCallId: string) {
@@ -449,8 +449,8 @@ contextBridge.exposeInMainWorld("spiritDesktop", {
   listSessions() {
     return ipcRenderer.invoke("desktop:invoke", "listSessions");
   },
-  openSession(path: string) {
-    return ipcRenderer.invoke("desktop:invoke", "openSession", { path });
+  openSession(sessionId: string) {
+    return ipcRenderer.invoke("desktop:invoke", "openSession", { sessionId });
   },
   beginSplitPaneSession(request: { paneId: string }) {
     return ipcRenderer.invoke("desktop:invoke", "beginSplitPaneSession", { request });
@@ -459,62 +459,59 @@ contextBridge.exposeInMainWorld("spiritDesktop", {
     return ipcRenderer.invoke("desktop:invoke", "beginSideChatPaneSession", { request });
   },
   forkSessionIntoSideChat(request: {
-    sourceSessionPath: string;
+    sourceSessionId: string;
     targetPaneId: string;
     messageId: number;
     listIndex?: number;
   }) {
     return ipcRenderer.invoke("desktop:invoke", "forkSessionIntoSideChat", { request });
   },
-  setVisiblePaneSessions(request: { sessionPaths: string[] }) {
+  setVisiblePaneSessions(request: { sessionIds: string[] }) {
     return ipcRenderer.invoke("desktop:invoke", "setVisiblePaneSessions", { request });
   },
-  syncSplitPaneSessions(request: { sessionPaths: string[]; focusSessionPath?: string }) {
+  syncSplitPaneSessions(request: { sessionIds: string[]; focusSessionId?: string }) {
     return ipcRenderer.invoke("desktop:invoke", "syncSplitPaneSessions", { request });
   },
-  focusPaneSession(request: { sessionPath: string }) {
+  focusPaneSession(request: { sessionId: string }) {
     return ipcRenderer.invoke("desktop:invoke", "focusPaneSession", { request });
   },
-  closeSplitPaneSession(request: { sessionPath: string }) {
+  closeSplitPaneSession(request: { sessionId: string }) {
     return ipcRenderer.invoke("desktop:invoke", "closeSplitPaneSession", { request });
   },
   switchPaneWorkspace(request: {
-    sessionPath: string;
+    sessionId: string;
     workspaceRoot?: string;
     workspaceBinding: "project" | "none";
   }) {
     return ipcRenderer.invoke("desktop:invoke", "switchPaneWorkspace", { request });
   },
-  switchPaneModel(request: {
-    sessionPath: string;
-    modelRef: { providerId: string; name: string };
-  }) {
+  switchPaneModel(request: { sessionId: string; modelRef: { providerId: string; name: string } }) {
     return ipcRenderer.invoke("desktop:invoke", "switchPaneModel", { request });
   },
-  setPanePendingGitBranch(request: { sessionPath: string; branch: string }) {
+  setPanePendingGitBranch(request: { sessionId: string; branch: string }) {
     return ipcRenderer.invoke("desktop:invoke", "setPanePendingGitBranch", { request });
   },
   setPaneWorkLocation(request: {
-    sessionPath: string;
+    sessionId: string;
     workLocation: import("@spiritagent/api/work-location").WorkLocationKind;
   }) {
     return ipcRenderer.invoke("desktop:invoke", "setPaneWorkLocation", { request });
   },
   checkoutPaneGitBranch(request: {
-    sessionPath: string;
+    sessionId: string;
     branch: string;
     discardLocalChanges?: boolean;
   }) {
     return ipcRenderer.invoke("desktop:invoke", "checkoutPaneGitBranch", { request });
   },
-  deleteSession(path: string) {
-    return ipcRenderer.invoke("desktop:invoke", "deleteSession", { path });
+  deleteSession(sessionId: string) {
+    return ipcRenderer.invoke("desktop:invoke", "deleteSession", { sessionId });
   },
-  renameSession(path: string, displayName: string) {
-    return ipcRenderer.invoke("desktop:invoke", "renameSession", { path, displayName });
+  renameSession(sessionId: string, displayName: string) {
+    return ipcRenderer.invoke("desktop:invoke", "renameSession", { sessionId, displayName });
   },
-  setSessionPinned(path: string, pinned: boolean) {
-    return ipcRenderer.invoke("desktop:invoke", "setSessionPinned", { path, pinned });
+  setSessionPinned(sessionId: string, pinned: boolean) {
+    return ipcRenderer.invoke("desktop:invoke", "setSessionPinned", { sessionId, pinned });
   },
   listWorkspaceFileReferenceSuggestions(request: unknown) {
     return ipcRenderer.invoke("desktop:invoke", "listWorkspaceFileReferenceSuggestions", {

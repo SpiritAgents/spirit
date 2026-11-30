@@ -37,7 +37,7 @@ Les serveurs [MCP](../customize/mcp.mdx) et extensions configurés ajoutent plus
 
 ## Troncature et archivage des sorties d'outils
 
-Lorsqu'une sortie d'outil dépasse le budget de taille d'injection dans le contexte, {{product.name|mdx}} tronque le résultat placé dans l'historique du modèle — en conservant les extraits du début et de la fin — et archive la sortie complète sur le disque dans le répertoire de données (`tool-output-archives/`). Le message tronqué inclut le chemin du fichier d'archive afin que l'agent puisse inspecter les détails omis à la demande avec `read_file`.
+Lorsqu'une sortie d'outil dépasse le budget de taille d'injection dans le contexte, {{product.name|mdx}} tronque le résultat placé dans l'historique du modèle — en conservant les extraits du début et de la fin — et archive la sortie complète sur le disque dans le répertoire de la session, sous le répertoire de données (`sessions/{sessionId}/tool-outputs/`). Le message tronqué inclut le chemin du fichier d'archive afin que l'agent puisse inspecter les détails omis à la demande avec `read_file`.
 
 ## MCP Apps
 

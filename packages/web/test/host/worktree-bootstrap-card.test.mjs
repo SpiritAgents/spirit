@@ -11,7 +11,7 @@ import {
 import { toolCallPhaseShowsShimmer } from "../../../../packages/sessions/dist/lib/tool-call-shimmer.js";
 import i18n from "../../../../packages/sessions/dist/lib/i18n-host.js";
 
-test("worktreeBootstrapToolCallId is stable per session key", () => {
+test("worktreeBootstrapToolCallId is stable per session", () => {
   assert.equal(worktreeBootstrapToolCallId("draft-1"), "worktree-bootstrap:draft-1");
 });
 

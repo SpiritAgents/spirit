@@ -24,14 +24,14 @@ test("failDanglingAutomationRuns marks crash-leftover running runs as failed", a
     await store.addRun(created.id, {
       id: "run-running",
       automationId: created.id,
-      sessionPath: "/tmp/session.json",
+      sessionId: "/tmp/session.json",
       status: "running",
       startedAtUnixMs: Date.now(),
     });
     await store.addRun(created.id, {
       id: "run-blocked",
       automationId: created.id,
-      sessionPath: "/tmp/session-blocked.json",
+      sessionId: "/tmp/session-blocked.json",
       status: "blocked",
       startedAtUnixMs: Date.now(),
     });

@@ -122,3 +122,21 @@ test("installPreparedDirectory derives installSource from the dump sourceId and 
     await rm(preparedRoot, { recursive: true, force: true });
   }
 });
+
+test("concurrent built-in removal notes in one process do not lose updates", async () => {
+  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-built-in-state-concurrent-"));
+  try {
+    const skillNames = Array.from({ length: 6 }, (_, index) => `skill-${index}`);
+    const extensionIds = Array.from({ length: 6 }, (_, index) => `built-in/extension-${index}`);
+    await Promise.all([
+      ...skillNames.map((name) => noteBuiltInSkillRemoved(spiritDataDir, name)),
+      ...extensionIds.map((id) => noteBuiltInExtensionRemoved(spiritDataDir, id)),
+    ]);
+    assert.deepEqual(await loadBuiltInState(spiritDataDir), {
+      removedSkillNames: skillNames,
+      removedExtensionIds: extensionIds,
+    });
+  } finally {
+    await rm(spiritDataDir, { recursive: true, force: true });
+  }
+});

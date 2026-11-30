@@ -327,7 +327,7 @@ function MessageQuoteCard({
     <NavigableChipShell
       target={{
         kind: "messageQuote",
-        quoteSessionPath: navigateMeta?.quoteSessionPath,
+        quoteSessionId: navigateMeta?.quoteSessionId,
         quoteMessageId: navigateMeta?.quoteMessageId,
         quoteOrigin: navigateMeta?.quoteOrigin,
       }}

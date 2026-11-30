@@ -25,7 +25,7 @@ export type DesktopNotificationContext = {
   questionId?: string;
   automationId?: string;
   runId?: string;
-  sessionPath?: string;
+  sessionId?: string;
 };
 
 export type DesktopShowNotificationRequest = {

@@ -1,89 +1,71 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
-
 import i18n from "../lib/i18n-host.js";
 import type { DesktopSnapshot } from "../types.js";
-import { deleteSessionRewindData } from "./rewind.js";
-import { deleteDesktopTranscriptSessionDirForChatPath } from "./transcript-session.js";
 import {
   ensureStoredSessionBundleRegistered,
   finishSessionActivationCommand,
   type SessionActivationContext,
 } from "./session-activation.js";
 import type { SessionBundle } from "./session-bundle.js";
-import { sameSessionPath } from "./session-path.js";
 import type { SessionSplitHostContext } from "./session-split.js";
-import { isEphemeralDebugSessionPath } from "./sessions.js";
-import { deleteStoredSession, isSplitProvisionalSessionPath, spiritDataDir } from "./storage.js";
+import { isEphemeralDebugSessionId } from "./sessions.js";
+import { deleteDaemonSession } from "./daemon-sessions.js";
 
 export interface SessionDeleteContext
   extends
     SessionActivationContext,
-    Pick<SessionSplitHostContext, "visiblePaneSessionPaths" | "setVisiblePaneSessionPaths"> {
-  removeEphemeralSession(filePath: string): void;
-  bundleRuntimeIsBusy(sessionPath: string): boolean;
-  disposeSessionRuntime(bundle: SessionBundle | undefined, sessionPath: string): Promise<void>;
-}
-
-/** Reads the rewind sessionId before deleting the session file, for linked cleanup of the rewind sidecar directory. */
-async function readRewindSessionIdFromDisk(filePath: string): Promise<string | undefined> {
-  try {
-    const raw = await readFile(filePath, "utf8");
-    const parsed = JSON.parse(raw) as { rewind?: { sessionId?: unknown } };
-    const sessionId = parsed.rewind?.sessionId;
-    return typeof sessionId === "string" && sessionId.trim() ? sessionId.trim() : undefined;
-  } catch {
-    return undefined;
-  }
+    Pick<SessionSplitHostContext, "visiblePaneSessionIds" | "setVisiblePaneSessionIds"> {
+  removeEphemeralSession(sessionId: string): void;
+  bundleRuntimeIsBusy(sessionId: string): boolean;
+  /** Detaches from the bundle's daemon session before the session is deleted. */
+  disposeSessionRuntime(bundle: SessionBundle): Promise<void>;
 }
 
 export async function deleteSessionCommand(
   ctx: SessionDeleteContext,
-  filePath: string,
+  sessionId: string,
 ): Promise<DesktopSnapshot> {
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
 
-    const trimmed = filePath.trim();
-    if (!trimmed) {
-      throw new Error(i18n.t("error.invalidSessionPath"));
+    const deletedId = sessionId.trim();
+    if (!deletedId) {
+      throw new Error(i18n.t("error.invalidSessionId"));
     }
 
-    const resolvedPath = path.resolve(trimmed);
-    if (ctx.bundleRuntimeIsBusy(resolvedPath)) {
+    if (ctx.bundleRuntimeIsBusy(deletedId)) {
       throw new Error(i18n.t("error.cannotDeleteBusyThread"));
     }
 
     const state = ctx.requireState();
     const registry = ctx.sessionRegistry();
     const activeId = registry.activeSessionId();
-    const wasActive = activeId !== undefined && sameSessionPath(activeId, resolvedPath);
+    const wasActive = activeId === deletedId;
     const closingBundle = wasActive ? registry.getActive() : undefined;
 
     if (closingBundle) {
       await ctx.runSessionEndForBundle?.(closingBundle, "close");
     }
 
-    const visiblePaths = ctx.visiblePaneSessionPaths();
+    const visibleSessionIds = ctx.visiblePaneSessionIds();
     const deletedFromMultiPane =
-      visiblePaths.length > 1 && visiblePaths.some((entry) => sameSessionPath(entry, resolvedPath));
+      visibleSessionIds.length > 1 && visibleSessionIds.some((entry) => entry === deletedId);
     const nextVisible = deletedFromMultiPane
-      ? visiblePaths.filter((entry) => !sameSessionPath(entry, resolvedPath))
-      : visiblePaths;
+      ? visibleSessionIds.filter((entry) => entry !== deletedId)
+      : visibleSessionIds;
     const needsSuccessor = wasActive || !registry.hasActive();
 
-    // Preload the successor: finish the disk load before removing the old bundle,
+    // Preload the successor: finish loading it before removing the old bundle,
     // so that "remove old bundle → establish new active" below completes atomically and synchronously,
     // avoiding a dangling activeId across an await (the throttled snapshot timer firing in the await gap would crash in requireActive).
     let successor: SessionBundle | undefined;
     if (needsSuccessor && deletedFromMultiPane) {
-      for (const sessionPath of nextVisible) {
-        let candidate = registry.findBySessionPath(sessionPath);
-        if (!candidate && !isSplitProvisionalSessionPath(sessionPath)) {
+      for (const visibleId of nextVisible) {
+        let candidate = registry.get(visibleId);
+        if (!candidate) {
           try {
-            candidate = (await ensureStoredSessionBundleRegistered(ctx, sessionPath)) ?? undefined;
+            candidate = (await ensureStoredSessionBundleRegistered(ctx, visibleId)) ?? undefined;
           } catch {
-            // the persisted layout may reference a deleted session file
+            // the persisted layout may reference a deleted session
           }
         }
         if (candidate) {
@@ -93,19 +75,22 @@ export async function deleteSessionCommand(
       }
     }
 
-    await ctx.disposeSessionRuntime(registry.findBySessionPath(resolvedPath), resolvedPath);
+    const deletedBundle = registry.get(deletedId);
+    if (deletedBundle) {
+      await ctx.disposeSessionRuntime(deletedBundle);
+    }
 
     // —— atomic section start: remove the old bundle and synchronously establish the new active; no await allowed in between ——
-    const removedBundle = registry.removeBySessionPath(resolvedPath);
+    registry.remove(deletedId);
     if (deletedFromMultiPane) {
-      ctx.setVisiblePaneSessionPaths(nextVisible);
+      ctx.setVisiblePaneSessionIds(nextVisible);
     }
     let newActive: SessionBundle | undefined;
     let newActiveIsFreshDraft = false;
     if (needsSuccessor) {
       ctx.clearSubagentViewerTarget();
       if (deletedFromMultiPane && successor) {
-        newActive = registry.activateExisting(successor);
+        newActive = registry.activate(successor);
       } else if (deletedFromMultiPane) {
         newActive = registry.ensureDraft(state.workspaceRoot);
       } else {
@@ -118,24 +103,16 @@ export async function deleteSessionCommand(
 
     if (newActive) {
       if (newActiveIsFreshDraft) {
-        await ctx.finalizeTodoScopeForNewActiveBundle(newActive, state.workspaceRoot);
+        await ctx.prepareNewSessionBundle(newActive);
         ctx.resetStreamingPlacementState(true, newActive);
       }
       await finishSessionActivationCommand(ctx, newActive);
     }
-    let rewindSessionId = removedBundle?.rewind.sessionId;
-    if (isEphemeralDebugSessionPath(resolvedPath)) {
-      ctx.removeEphemeralSession(resolvedPath);
-    } else {
-      if (!rewindSessionId) {
-        rewindSessionId = await readRewindSessionIdFromDisk(resolvedPath);
-      }
-      await deleteStoredSession(resolvedPath);
+    if (isEphemeralDebugSessionId(deletedId)) {
+      ctx.removeEphemeralSession(deletedId);
+    } else if (deletedBundle?.storedInDaemon !== false) {
+      await deleteDaemonSession(deletedId);
     }
-    if (rewindSessionId) {
-      await deleteSessionRewindData(spiritDataDir(), rewindSessionId);
-    }
-    await deleteDesktopTranscriptSessionDirForChatPath(resolvedPath);
 
     ctx.setLastRuntimeError("");
     return ctx.buildSnapshot();

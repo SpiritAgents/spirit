@@ -14,7 +14,8 @@ import type { HostAutomationTrigger } from "@spiritagent/automations";
 export type GrepToolOutputMode = "content" | "files_with_matches" | "count_matches";
 
 export interface HostTodoScope {
-  sessionKey: string;
+  /** ID of the session the todos belong to. */
+  sessionId: string;
 }
 
 export type HostTodoStatus = "pending" | "in_progress" | "completed";
@@ -23,6 +24,16 @@ export interface HostTodoItem {
   id?: string;
   title: string;
   status: HostTodoStatus;
+}
+
+/** A session todo as the session store keeps it. */
+export interface HostTodoRecord {
+  id: string;
+  title: string;
+  status: HostTodoStatus;
+  createdAtUnixMs: number;
+  updatedAtUnixMs: number;
+  completedAtUnixMs?: number;
 }
 
 export interface HostToolRequestMetadata {

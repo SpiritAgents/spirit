@@ -6,9 +6,9 @@ import {
   resolveSessionNavPending,
 } from "../../src/lib/conversation-navigation-pending.ts";
 
-function snapshotOf({ activePath = null, paneSessions } = {}) {
+function snapshotOf({ activeSessionId = null, paneSessions } = {}) {
   return {
-    activeSession: activePath ? { filePath: activePath } : null,
+    activeSession: activeSessionId ? { sessionId: activeSessionId } : null,
     ...(paneSessions ? { paneSessions } : {}),
   };
 }
@@ -18,41 +18,30 @@ test("resolveSessionNavPending is false without a navigation intent", () => {
   assert.equal(
     resolveSessionNavPending({
       navTarget: null,
-      snapshot: snapshotOf({ activePath: "/sessions/a.json" }),
+      snapshot: snapshotOf({ activeSessionId: "session-a" }),
     }),
     false,
   );
 });
 
 test("resolveSessionNavPending stays pending until the target session arrives", () => {
-  const navTarget = { path: "/sessions/b.json" };
+  const navTarget = { sessionId: "session-b" };
   assert.equal(resolveSessionNavPending({ navTarget, snapshot: null }), true);
   assert.equal(
-    resolveSessionNavPending({ navTarget, snapshot: snapshotOf({ activePath: null }) }),
+    resolveSessionNavPending({ navTarget, snapshot: snapshotOf({ activeSessionId: null }) }),
     true,
   );
   assert.equal(
     resolveSessionNavPending({
       navTarget,
-      snapshot: snapshotOf({ activePath: "/sessions/a.json" }),
+      snapshot: snapshotOf({ activeSessionId: "session-a" }),
     }),
     true,
   );
   assert.equal(
     resolveSessionNavPending({
       navTarget,
-      snapshot: snapshotOf({ activePath: "/sessions/b.json" }),
-    }),
-    false,
-  );
-});
-
-test("resolveSessionNavPending normalizes case and separators when comparing paths", () => {
-  const navTarget = { path: "C:\\Sessions\\Chat-B.json" };
-  assert.equal(
-    resolveSessionNavPending({
-      navTarget,
-      snapshot: snapshotOf({ activePath: "c:/sessions/chat-b.json" }),
+      snapshot: snapshotOf({ activeSessionId: "session-b" }),
     }),
     false,
   );
@@ -63,50 +52,41 @@ test("resolvePaneContentStatus shows a placeholder while the pane slice is missi
   // has not loaded yet. This must not depend on the pane count — the single-pane
   // case used to slip through paneMissingSliceDuringNav and flash the hero.
   const snapshot = snapshotOf({
-    activePath: "/sessions/c.json",
-    paneSessions: { "/sessions/a.json": {} },
+    activeSessionId: "session-c",
+    paneSessions: { "session-a": {} },
   });
   assert.equal(
-    resolvePaneContentStatus({ paneSessionPath: "/sessions/b.json", snapshot }),
+    resolvePaneContentStatus({ paneSessionId: "session-b", snapshot }),
     "pending-placeholder",
   );
 });
 
 test("resolvePaneContentStatus treats a missing snapshot as pending", () => {
   assert.equal(
-    resolvePaneContentStatus({ paneSessionPath: "/sessions/a.json", snapshot: null }),
+    resolvePaneContentStatus({ paneSessionId: "session-a", snapshot: null }),
     "pending-placeholder",
   );
 });
 
 test("resolvePaneContentStatus is ready when the pane resolves to the foreground", () => {
   const snapshot = snapshotOf({
-    activePath: "/sessions/b.json",
-    paneSessions: { "/sessions/b.json": {} },
+    activeSessionId: "session-b",
+    paneSessions: { "session-b": {} },
   });
-  assert.equal(
-    resolvePaneContentStatus({ paneSessionPath: "/sessions/b.json", snapshot }),
-    "ready",
-  );
+  assert.equal(resolvePaneContentStatus({ paneSessionId: "session-b", snapshot }), "ready");
 });
 
 test("resolvePaneContentStatus is ready when the pane has its own slice", () => {
   const snapshot = snapshotOf({
-    activePath: "/sessions/a.json",
-    paneSessions: { "/sessions/side.json": {} },
+    activeSessionId: "session-a",
+    paneSessions: { "session-side": {} },
   });
-  assert.equal(
-    resolvePaneContentStatus({ paneSessionPath: "/sessions/side.json", snapshot }),
-    "ready",
-  );
+  assert.equal(resolvePaneContentStatus({ paneSessionId: "session-side", snapshot }), "ready");
 });
 
 test("resolvePaneContentStatus projects the foreground snapshot when no pane slices exist", () => {
   // Single-pane sessions carry no paneSessions map; the pane renders the
-  // foreground snapshot even while its layout path has not caught up yet.
-  const snapshot = snapshotOf({ activePath: "/sessions/b.json" });
-  assert.equal(
-    resolvePaneContentStatus({ paneSessionPath: "/sessions/a.json", snapshot }),
-    "ready",
-  );
+  // foreground snapshot even while its layout has not caught up yet.
+  const snapshot = snapshotOf({ activeSessionId: "session-b" });
+  assert.equal(resolvePaneContentStatus({ paneSessionId: "session-a", snapshot }), "ready");
 });

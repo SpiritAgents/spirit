@@ -1,66 +1,64 @@
-import type { DesktopSnapshot, PaneSessionSlice } from "@/types";
-
-function normalizeSessionPathKey(sessionPath: string): string {
-  return sessionPath.replace(/\\/g, "/").toLowerCase();
-}
-
-export const normalizePaneSessionPathKey = normalizeSessionPathKey;
+import type { ActiveSessionSnapshot, DesktopSnapshot, PaneSessionSlice } from "@/types";
 
 export function lookupPaneSessionSlice(
   snapshot: DesktopSnapshot | null | undefined,
-  sessionPath: string,
+  sessionId: string,
 ): PaneSessionSlice | undefined {
-  if (!snapshot?.paneSessions) {
-    return undefined;
+  return snapshot?.paneSessions?.[sessionId];
+}
+
+/** What the host reports about a session shown in the foreground or in a split pane. */
+export function findShownSession(
+  snapshot: DesktopSnapshot | null | undefined,
+  sessionId: string,
+): ActiveSessionSnapshot | undefined {
+  if (snapshot?.activeSession?.sessionId === sessionId) {
+    return snapshot.activeSession;
   }
-  const target = normalizeSessionPathKey(sessionPath);
-  for (const [key, slice] of Object.entries(snapshot.paneSessions)) {
-    if (normalizeSessionPathKey(key) === target) {
-      return slice;
-    }
-  }
-  return undefined;
+  return lookupPaneSessionSlice(snapshot, sessionId)?.activeSession;
+}
+
+/** The empty session a workspace offers for a new conversation: a draft no split pane owns. */
+export function isForegroundDraftSession(
+  snapshot: DesktopSnapshot | null | undefined,
+  sessionId: string,
+): boolean {
+  const session = findShownSession(snapshot, sessionId);
+  return session?.draft === true && !session.paneId;
+}
+
+export function isSideChatSession(
+  snapshot: DesktopSnapshot | null | undefined,
+  sessionId: string,
+): boolean {
+  return findShownSession(snapshot, sessionId)?.sideChat === true;
 }
 
 export function resolvePaneDesktopSnapshot(
   snapshot: DesktopSnapshot | null,
-  sessionPath: string,
+  sessionId: string,
 ): DesktopSnapshot | null {
   if (!snapshot) {
     return null;
   }
 
-  const target = normalizeSessionPathKey(sessionPath);
-  const activeKey = snapshot.activeSession?.filePath
-    ? normalizeSessionPathKey(snapshot.activeSession.filePath)
-    : "";
-  if (activeKey && target === activeKey) {
+  if (snapshot.activeSession?.sessionId === sessionId) {
     return snapshot;
   }
 
-  const pane = lookupPaneSessionSlice(snapshot, sessionPath);
+  const pane = lookupPaneSessionSlice(snapshot, sessionId);
   if (!pane) {
-    // Stale layout path after promote: do not project the foreground conversation onto this pane.
+    // The host has not reported this pane's session yet: show it empty rather than project
+    // the foreground conversation onto it.
     if (snapshot.paneSessions && Object.keys(snapshot.paneSessions).length > 0) {
-      const isProvisional = sessionPath.includes("__provisional__");
       return {
         ...snapshot,
-        activeSession: {
-          filePath: sessionPath,
-          displayName:
-            sessionPath
-              .split(/[/\\]/)
-              .pop()
-              ?.replace(/\.json$/i, "") ?? sessionPath,
-          kind: isProvisional ? "ephemeral" : "stored",
-          readOnly: false,
-        },
+        activeSession: { sessionId, displayName: "", kind: "stored", readOnly: false },
         conversation: {
           ...snapshot.conversation,
           messages: [],
           isBusy: false,
         },
-        composerSessionKey: sessionPath,
       };
     }
     return snapshot;
@@ -73,7 +71,6 @@ export function resolvePaneDesktopSnapshot(
     ...snapshot,
     conversation: pane.conversation,
     ...(pane.activeSession ? { activeSession: pane.activeSession } : {}),
-    composerSessionKey: pane.composerSessionKey,
     ...(pane.workspaceRoot ? { workspaceRoot: pane.workspaceRoot } : {}),
     ...(pane.workspaceBinding ? { workspaceBinding: pane.workspaceBinding } : {}),
     ...(pane.git ? { git: pane.git } : {}),
@@ -90,9 +87,9 @@ export function resolvePaneDesktopSnapshot(
 
 export function resolvePaneIsEmptySession(
   snapshot: DesktopSnapshot | null,
-  sessionPath: string,
+  sessionId: string,
 ): boolean {
-  const paneSnapshot = resolvePaneDesktopSnapshot(snapshot, sessionPath);
+  const paneSnapshot = resolvePaneDesktopSnapshot(snapshot, sessionId);
   if (!paneSnapshot) {
     return true;
   }

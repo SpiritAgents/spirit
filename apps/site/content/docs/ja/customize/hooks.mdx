@@ -63,7 +63,7 @@ description: セッション、ツール、サブエージェントのイベン�
 
 ### 入力 JSON
 
-すべてのイベントに共通フィールドとして `hookEventName`、`sessionId`、`conversationPath`、`workspaceRoot`、`model`、`timestamp`（ISO 8601）が含まれます。
+すべてのイベントに共通フィールドとして `hookEventName`、`sessionId`、`conversationPath`、`workspaceRoot`、`model`、`timestamp`（ISO 8601）が含まれます。`conversationPath` は常に `null` です。セッションの識別には `sessionId` を使用してください。
 
 イベント固有のフィールド:
 

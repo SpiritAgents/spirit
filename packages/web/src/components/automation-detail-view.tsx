@@ -22,7 +22,7 @@ type AutomationDetailViewProps = {
   automationId: string;
   snapshot: DesktopSnapshot | null;
   onBack(): void;
-  onOpenSession(sessionPath: string): void;
+  onOpenSession(sessionId: string): void;
   getAutomation(automationId: string): Promise<DesktopAutomationDetail | undefined>;
   updateAutomation(
     automationId: string,
