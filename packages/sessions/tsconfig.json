@@ -53,6 +53,7 @@
     "src/lib/automation-trigger.ts",
     "src/lib/i18n-host.ts",
     "src/lib/markdown-plain-text.ts",
+    "src/lib/lazy-tool-call-display.ts",
     "src/lib/ui-locale.ts",
     "src/lib/workspace-tool-tabs.ts"
   ]

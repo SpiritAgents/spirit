@@ -89,7 +89,28 @@ test("buildApprovalPromptText renders a lazy MCP tool call", () => {
   );
   assert.equal(
     body,
-    'High-risk tool call: MCP tool_call\nServer: docs\nTool: search\nArguments:\n{\n  "query": "x"\n}',
+    'High-risk tool call: MCP tool_call\nServer: Docs\nTool: Search\nArguments:\n{\n  "query": "x"\n}',
+  );
+});
+
+test("MCP tool_call approvals prefer the spec display names", () => {
+  const { body } = buildApprovalPromptText(
+    {
+      kind: "tool",
+      request: {
+        kind: "lazy_tool_call",
+        provider: "mcp",
+        server: "issue-tracker",
+        tool: "create_issue",
+        serverTitle: "Issue Tracker Cloud",
+        toolTitle: "New Issue",
+      },
+    },
+    "tool_call",
+  );
+  assert.equal(
+    body,
+    "High-risk tool call: MCP tool_call\nServer: Issue Tracker Cloud\nTool: New Issue\nArguments:\n(none)",
   );
 });
 
