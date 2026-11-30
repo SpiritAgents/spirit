@@ -1286,10 +1286,9 @@
   "notification": {
     "defaultThreadName": "스레드",
     "taskComplete": {
-      "title": "작업 완료"
+      "fallbackBody": "작업 완료"
     },
     "automation": {
-      "completedTitle": "{{title}} 완료",
       "blockedTitle": "{{title}} 확인 필요",
       "failedTitle": "{{title}} 실패",
       "triggerErrorTitle": "{{title}} 트리거 확인 필요"

@@ -284,6 +284,7 @@ import {
   type WorktreeBootstrapHostContext,
 } from "@spiritagent/sessions/host/worktree-bootstrap-orchestrator";
 import { isSessionBundleBusy } from "@spiritagent/sessions/host/direct-media-turn";
+import { latestTurnFinalReply } from "@spiritagent/sessions/host/turn-final-reply";
 import {
   appendQueuedUserTurnSnapshots,
   canEnqueueUserTurn,
@@ -379,7 +380,12 @@ import { assertAutomationMenuConfig } from "./automation-menu-values.js";
 import {
   notifyAutomationRunFinished,
   notifyAutomationTriggerError,
-} from "./automation-notifications.js";
+  notifySessionTaskComplete,
+  createSessionSettleTracker,
+  setDesktopNotificationsEnabledSource,
+  syncSessionPendingNotifications,
+  type SessionPendingAttention,
+} from "./desktop-notifications.js";
 import {
   createAutomationCommand,
   deleteAutomationCommand,
@@ -661,6 +667,7 @@ async function loadDesktopPlanSnapshot(
 export class DesktopHostService {
   constructor() {
     configureServerConnector(connectOrSpawnServer);
+    setDesktopNotificationsEnabledSource(() => this.state?.config?.systemNotifications !== false);
     i18n.on("languageChanged", () => {
       if (!this.state) return;
       void this.runSerialized(() => this.refreshExtensionsList())
@@ -744,6 +751,7 @@ export class DesktopHostService {
     Map<string, import("@spiritagent/agent-core").ToolAgentMcpAppContext>
   >();
   private state: HostState | undefined;
+  private readonly sessionSettled = createSessionSettleTracker<SessionBundle>();
   private readonly sessionRegistry = new SessionRegistry((bundle) => {
     void closeRemoteDesktopRuntime(bundle.runtime);
   });
@@ -4481,8 +4489,8 @@ export class DesktopHostService {
         }),
       trackAutomationTriggerPoll: (ownerId, controller) =>
         this.trackAutomationTriggerPoll(ownerId, controller),
-      onAutomationRunFinished: (definition, run) => {
-        void notifyAutomationRunFinished(definition, run);
+      onAutomationRunFinished: (definition, run, finalReply) => {
+        void notifyAutomationRunFinished(definition, run, finalReply);
       },
       onAutomationTriggerError: (definition, error) => {
         void notifyAutomationTriggerError(definition, error);
@@ -4728,6 +4736,7 @@ export class DesktopHostService {
 
   private emitLiveSnapshotUpdate(): void {
     this.lastLiveSnapshotEmitAtMs = Date.now();
+    this.observeSessionActivity();
     if (!this.state || this.dreamUpdateListeners.size === 0) {
       return;
     }
@@ -6141,10 +6150,76 @@ export class DesktopHostService {
       return await work();
     } finally {
       release?.();
+      this.observeSessionActivity();
       // Sole choke point: every command that makes a session busy (sending a message, approval resume, queue, automation…)
       // funnels through runSerialized, so this is where the pump is ensured to start.
       this.sessionPump.ensureRunning();
     }
+  }
+
+  /**
+   * Notifies from what a client can observe: busy → idle edges and newly pending requests.
+   * Runtime state can flip outside any tick (a daemon-backed runtime finishes its turn in a
+   * WebSocket handler), so this compares against the last observation instead of tracking where
+   * the flip happened. It runs at both points where host state becomes visible outside: after
+   * every serialized command or pump tick, and on every live snapshot push (which also covers
+   * work that settles outside `runSerialized`, such as composer direct-media turns).
+   */
+  private observeSessionActivity(): void {
+    for (const bundle of this.sessionRegistry.all()) {
+      // A daemon-backed runtime reports idle before its final events are projected into
+      // `bundle.messages`; the turn has settled only once nothing is left to apply.
+      const active =
+        isSessionBundleBusy(bundle) || remoteDesktopRuntimeNeedsProjection(bundle.runtime);
+      if (this.sessionSettled(bundle, active)) {
+        void notifySessionTaskComplete({
+          sessionId: bundle.id,
+          sessionName: bundle.activeSession?.displayName ?? "",
+          sessionPath: bundle.activeSession?.filePath,
+          finalReply: latestTurnFinalReply(bundle.messages),
+        });
+      }
+    }
+    void syncSessionPendingNotifications(this.collectSessionPendingAttention());
+  }
+
+  private collectSessionPendingAttention(): SessionPendingAttention[] {
+    const entries: SessionPendingAttention[] = [];
+    for (const bundle of this.sessionRegistry.all()) {
+      const session = {
+        sessionId: bundle.id,
+        sessionName: bundle.activeSession?.displayName ?? "",
+        sessionPath: bundle.activeSession?.filePath,
+      };
+      const approval = bundle.runtime?.currentPendingApproval();
+      if (approval) {
+        entries.push({
+          ...session,
+          kind: "approval",
+          key: approval.requestId ?? approval.toolCallId ?? approval.toolName,
+          approval: () =>
+            mapPendingToolApproval({
+              requestId: approval.requestId,
+              toolName: approval.toolName,
+              request: approval.request as DesktopToolRequest,
+              prompt: approval.prompt,
+              rememberTarget: approval.rememberTarget,
+              subagentSessionId: approval.subagentSessionId,
+              autoReviewBlockReason: approval.autoReviewBlockReason,
+            }),
+        });
+      }
+      const questions = bundle.runtime?.currentPendingQuestions();
+      if (questions) {
+        entries.push({
+          ...session,
+          kind: "ask-questions",
+          key: `${questions.requestId ?? ""}:${questions.toolCallId}`,
+          questions: () => mapPendingQuestions(questions),
+        });
+      }
+    }
+    return entries;
   }
 
   private hasSessionPumpWork(): boolean {
@@ -6488,4 +6563,4 @@ function normalizeApprovalDecision(
   }
 }
 
-export { setDesktopAutomationNotificationAdapter } from "./automation-notifications.js";
+export { setDesktopNotificationAdapter } from "./desktop-notifications.js";

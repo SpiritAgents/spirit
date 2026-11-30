@@ -32,10 +32,12 @@ import {
   registerDesktopNotifications,
   registerWindowsToastActivationHandler,
   setApprovalNotificationHandler,
-  setAutomationNotificationHandler,
+  setNotificationOpenHandler,
+  setNotificationReplyHandler,
   showDesktopNotification,
-  type DesktopNotificationPayload,
+  type DesktopNotificationReplyPayload,
 } from "./desktop-notifications.js";
+import type { DesktopNotificationContext } from "../src/lib/desktop-notification-types.js";
 import {
   registerDesktopAttention,
   setDesktopAttentionPending,
@@ -169,7 +171,7 @@ import {
   updateDesktopExtensionTab,
   emitDesktopExtensionTabEvent,
   subscribeDesktopExtensionTabEvents,
-  setDesktopAutomationNotificationAdapter,
+  setDesktopNotificationAdapter,
   setDesktopExtensionHostAdapter,
   shutdownDesktopHostService,
   refreshDesktopRemoteControlConfig,
@@ -492,25 +494,18 @@ async function handleSpiritOpenSessionFromProtocol(sessionPath: string): Promise
   }
 }
 
-async function handleApprovalNotificationAction(
-  decision: "allow" | "deny",
-  requestId?: string,
+async function replyFromNotification(
+  command: "replyPendingApproval" | "replyPendingQuestions",
+  request: Record<string, unknown>,
+  context: DesktopNotificationContext,
 ): Promise<void> {
-  let deliveredToRenderer = false;
-  for (const window of BrowserWindow.getAllWindows()) {
-    if (window.isDestroyed() || window.webContents.isDestroyed()) {
-      continue;
-    }
-    window.webContents.send("desktop:approval-from-notification", { decision, requestId });
-    deliveredToRenderer = true;
-  }
-  if (deliveredToRenderer) {
-    return;
-  }
-
   try {
-    const next = await invokeMainDesktopHostCommand("replyPendingApproval", {
-      request: { decision: { kind: decision }, requestId },
+    const next = await invokeMainDesktopHostCommand(command, {
+      request: {
+        ...request,
+        ...(context.requestId ? { requestId: context.requestId } : {}),
+        ...(context.sessionPath ? { sessionPath: context.sessionPath } : {}),
+      },
     });
     if (isDesktopSnapshot(next)) {
       for (const window of BrowserWindow.getAllWindows()) {
@@ -520,8 +515,45 @@ async function handleApprovalNotificationAction(
       }
     }
   } catch (error) {
-    console.error("[spirit-desktop] approval notification action failed:", error);
+    console.error(`[spirit-desktop] ${command} from notification failed:`, error);
   }
+}
+
+async function handleApprovalNotificationAction(
+  decision: "allow" | "deny",
+  context: DesktopNotificationContext,
+): Promise<void> {
+  await replyFromNotification("replyPendingApproval", { decision: { kind: decision } }, context);
+}
+
+async function handleNotificationReply(payload: DesktopNotificationReplyPayload): Promise<void> {
+  const text = payload.text.trim();
+  const context = payload.context ?? {};
+  if (!text) {
+    return;
+  }
+  if (payload.kind === "approval") {
+    await replyFromNotification(
+      "replyPendingApproval",
+      { decision: { kind: "guidance", userMessage: text } },
+      context,
+    );
+    return;
+  }
+  // Inline replies are only offered for a single question, so the reply answers that question.
+  if (!context.questionId) {
+    return;
+  }
+  await replyFromNotification(
+    "replyPendingQuestions",
+    {
+      result: {
+        status: "answered",
+        answers: [{ questionId: context.questionId, selectedOptionIds: [], customText: text }],
+      },
+    },
+    context,
+  );
 }
 
 function workspaceWindowIdForWebContents(webContents: Electron.WebContents): string {
@@ -1236,14 +1268,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
     }
   });
 
-  registerDesktopNotifications(window, {
-    onApprovalAction: handleApprovalNotificationAction,
-    onNotificationReply: (payload) => {
-      if (!window.webContents.isDestroyed()) {
-        window.webContents.send("desktop:notification-reply", payload);
-      }
-    },
-  });
+  registerDesktopNotifications(window);
   registerDesktopAttention(window);
   registerWindowPresence(window);
 
@@ -1281,6 +1306,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
 if (gotSpiritSingleInstanceLock) {
   app.whenReady().then(async () => {
     setApprovalNotificationHandler(handleApprovalNotificationAction);
+    setNotificationReplyHandler(handleNotificationReply);
     registerWindowsToastActivationHandler();
     installMcpAppSandboxProtocolHandler({ devServerUrl: DEV_SERVER_URL });
     setDesktopMcpAppSandboxUrlProvider(() => MCP_APP_DESKTOP_SANDBOX_URL);
@@ -1301,11 +1327,22 @@ if (gotSpiritSingleInstanceLock) {
     handleWindowsLaunchArgv(process.argv);
     setDesktopApplicationMenu();
 
-    setDesktopAutomationNotificationAdapter({
+    setDesktopNotificationAdapter({
       isAway: () => Promise.resolve(getAppAwayFromUser()),
-      show: (payload) => showDesktopNotification(payload),
+      show: async (payload) => {
+        const shown = await showDesktopNotification(payload);
+        if (shown && payload.kind === "task-complete") {
+          setDesktopAttentionPending({ needsTaskComplete: true });
+          refreshDesktopAttention(getAppAwayFromUser());
+        }
+        return shown;
+      },
+      syncAttention: (flags) => {
+        setDesktopAttentionPending(flags);
+        refreshDesktopAttention(getAppAwayFromUser());
+      },
     });
-    setAutomationNotificationHandler(async (context) => {
+    setNotificationOpenHandler(async (context) => {
       await focusOrCreateSpiritDesktopWindows();
       if (context.sessionPath) {
         await handleSpiritOpenSessionFromProtocol(context.sessionPath);
@@ -1876,19 +1913,6 @@ if (gotSpiritSingleInstanceLock) {
       await shell.openExternal(emailComposerUrl(email));
     });
 
-    ipcMain.handle(
-      "desktop:show-notification",
-      async (_event, payload: DesktopNotificationPayload) => {
-        if (!getAppAwayFromUser()) {
-          return false;
-        }
-        if (!payload || typeof payload.title !== "string" || !payload.title.trim()) {
-          return false;
-        }
-        return showDesktopNotification(payload);
-      },
-    );
-
     ipcMain.handle("desktop:get-app-away", () => getAppAwayFromUser());
 
     ipcMain.handle(
@@ -1908,28 +1932,6 @@ if (gotSpiritSingleInstanceLock) {
     ipcMain.on("desktop:paste-into-focused-content", (event) => {
       event.sender.paste();
     });
-
-    ipcMain.handle(
-      "desktop:sync-attention-pending",
-      (
-        _event,
-        payload: {
-          needsApproval?: boolean;
-          needsQuestions?: boolean;
-          needsTaskComplete?: boolean;
-          attentionBlockKey?: string;
-        },
-      ) => {
-        setDesktopAttentionPending({
-          needsApproval: payload?.needsApproval === true,
-          needsQuestions: payload?.needsQuestions === true,
-          needsTaskComplete: payload?.needsTaskComplete === true,
-          attentionBlockKey:
-            typeof payload?.attentionBlockKey === "string" ? payload.attentionBlockKey : undefined,
-        });
-        refreshDesktopAttention(getAppAwayFromUser());
-      },
-    );
 
     await startDesktopRemoteControlSync();
     await createMainWindow();

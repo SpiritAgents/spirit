@@ -1,5 +1,6 @@
 export type WindowsToastPayload = {
   requestId?: string;
+  sessionPath?: string;
   title: string;
   body?: string;
   tag?: string;
@@ -45,6 +46,21 @@ function parseActionIndexParam(raw: string | null): number | undefined {
   return actionIndex;
 }
 
+/** Body clicks and action buttons both carry the target so either can open the owning session. */
+function toastActivationArguments(
+  payload: WindowsToastPayload,
+  base: Record<string, string>,
+): string {
+  const params = new URLSearchParams(base);
+  if (payload.requestId) {
+    params.set("requestId", payload.requestId);
+  }
+  if (payload.sessionPath) {
+    params.set("sessionPath", payload.sessionPath);
+  }
+  return params.toString();
+}
+
 /** Build WinRT toast XML. Electron's high-level `actions` are hardcoded as foreground; approval toasts need background COM activation. */
 export function buildWindowsToastXml(payload: WindowsToastPayload): string {
   const textXml = toastTextLines(payload)
@@ -53,11 +69,14 @@ export function buildWindowsToastXml(payload: WindowsToastPayload): string {
   const actionsXml = (payload.actions ?? [])
     .slice(0, TOAST_ACTION_MAX)
     .map((action, index) => {
-      const argumentsValue = `type=action&action=${index}${payload.requestId ? `&requestId=${encodeURIComponent(payload.requestId)}` : ""}`;
+      const argumentsValue = toastActivationArguments(payload, {
+        type: "action",
+        action: String(index),
+      });
       return `<action content="${escapeToastXml(action.text)}" arguments="${escapeToastXml(argumentsValue)}" activationType="background" />`;
     })
     .join("");
-  const launch = escapeToastXml("type=click");
+  const launch = escapeToastXml(toastActivationArguments(payload, { type: "click" }));
   return `<toast launch="${launch}" activationType="background"><visual><binding template="ToastGeneric">${textXml}</binding></visual><actions>${actionsXml}</actions></toast>`;
 }
 
@@ -74,20 +93,27 @@ export type WindowsToastActivationDetails = {
 /** Normalize WinRT activation payload from `Notification.handleActivation` / `action` events. */
 export function parseWindowsToastActivation(
   details: WindowsToastActivationDetails,
-): { kind: "click" } | { kind: "action"; actionIndex: number; requestId?: string } {
+):
+  | { kind: "click"; requestId?: string; sessionPath?: string }
+  | { kind: "action"; actionIndex: number; requestId?: string; sessionPath?: string } {
   const rawArguments = details.arguments?.trim() ?? "";
   const params = new URLSearchParams(rawArguments.replace(/;/g, "&"));
   const requestId = params.get("requestId");
+  const sessionPath = params.get("sessionPath");
+  const target = {
+    ...(requestId ? { requestId } : {}),
+    ...(sessionPath ? { sessionPath } : {}),
+  };
   if (details.type?.toLowerCase() === "action") {
     const directIndex = details.actionIndex;
     if (typeof directIndex === "number" && directIndex >= 0) {
-      return { kind: "action", actionIndex: directIndex, ...(requestId ? { requestId } : {}) };
+      return { kind: "action", actionIndex: directIndex, ...target };
     }
   }
 
   const activationType = (params.get("type") ?? details.type ?? "click").toLowerCase();
   if (activationType !== "action") {
-    return { kind: "click" };
+    return { kind: "click", ...target };
   }
   const fromDetails =
     typeof details.actionIndex === "number" && details.actionIndex >= 0
@@ -98,9 +124,9 @@ export function parseWindowsToastActivation(
     parseActionIndexParam(params.get("action")) ??
     parseActionIndexParam(params.get("actionIndex"));
   if (actionIndex === undefined) {
-    return { kind: "click" };
+    return { kind: "click", ...target };
   }
-  return { kind: "action", actionIndex, ...(requestId ? { requestId } : {}) };
+  return { kind: "action", actionIndex, ...target };
 }
 
 export function resolveNotificationActionIndex(

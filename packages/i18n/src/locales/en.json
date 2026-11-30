@@ -1319,10 +1319,9 @@
   "notification": {
     "defaultThreadName": "Thread",
     "taskComplete": {
-      "title": "Task completed"
+      "fallbackBody": "Task completed"
     },
     "automation": {
-      "completedTitle": "{{title}} completed",
       "blockedTitle": "{{title}} needs attention",
       "failedTitle": "{{title}} failed",
       "triggerErrorTitle": "{{title}} trigger needs attention"

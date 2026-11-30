@@ -33,6 +33,7 @@ import {
   type DesktopConfigFile,
 } from "@spiritagent/sessions/host/storage";
 import type { DesktopHostRuntime } from "@spiritagent/sessions/host/runtime";
+import { latestTurnFinalReply } from "@spiritagent/sessions/host/turn-final-reply";
 
 export const AUTOMATION_SESSION_FILE_PREFIX = "chat-automation-";
 export const AUTOMATION_RUN_MAX_GUARD_ROUNDS = 200;
@@ -46,7 +47,11 @@ export interface RunDesktopAutomationOnceInput {
 
 export interface RunDesktopAutomationOnceDeps {
   onRunUpdated?(automationId: string): void;
-  onRunFinished?(definition: HostAutomationDefinition, run: HostAutomationRun): void;
+  onRunFinished?(
+    definition: HostAutomationDefinition,
+    run: HostAutomationRun,
+    finalReply: string,
+  ): void;
   notifySessionListUpdated?(): void;
   syncSessionFromDisk?(sessionPath: string): void | Promise<void>;
 }
@@ -277,7 +282,11 @@ export async function runDesktopAutomationOnce(
     return run;
   } finally {
     if (run.status !== "running") {
-      deps.onRunFinished?.(input.definition, run);
+      deps.onRunFinished?.(
+        input.definition,
+        run,
+        projection ? latestTurnFinalReply(projection.toMessages()) : "",
+      );
     }
     if (runtimeHandle) {
       await disposeAutomationRuntime(runtimeHandle);

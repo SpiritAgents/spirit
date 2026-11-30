@@ -1286,10 +1286,9 @@
   "notification": {
     "defaultThreadName": "執行緒",
     "taskComplete": {
-      "title": "任務完成"
+      "fallbackBody": "任務完成"
     },
     "automation": {
-      "completedTitle": "{{title}} 完成",
       "blockedTitle": "{{title}} 需要處理",
       "failedTitle": "{{title}} 執行失敗",
       "triggerErrorTitle": "{{title}} 觸發程序需要處理"

@@ -1286,10 +1286,9 @@
   "notification": {
     "defaultThreadName": "Hilo",
     "taskComplete": {
-      "title": "Tarea completada"
+      "fallbackBody": "Tarea completada"
     },
     "automation": {
-      "completedTitle": "{{title}} completado",
       "blockedTitle": "{{title}} requiere atención",
       "failedTitle": "{{title}} falló",
       "triggerErrorTitle": "El disparador de {{title}} requiere atención"

@@ -1294,10 +1294,9 @@
   "notification": {
     "defaultThreadName": "线程",
     "taskComplete": {
-      "title": "任务完成"
+      "fallbackBody": "任务完成"
     },
     "automation": {
-      "completedTitle": "{{title}} 完成",
       "blockedTitle": "{{title}} 需要处理",
       "failedTitle": "{{title}} 运行失败",
       "triggerErrorTitle": "{{title}} 触发器需要处理"

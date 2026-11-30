@@ -1286,10 +1286,9 @@
   "notification": {
     "defaultThreadName": "Fil",
     "taskComplete": {
-      "title": "Tâche terminée"
+      "fallbackBody": "Tâche terminée"
     },
     "automation": {
-      "completedTitle": "{{title}} terminé",
       "blockedTitle": "{{title}} nécessite une intervention",
       "failedTitle": "{{title}} a échoué",
       "triggerErrorTitle": "Le déclencheur de {{title}} nécessite une intervention"

@@ -1,12 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { buildSingleTextQuestionNotificationReplyResult } from "@/lib/ask-questions-notification-reply";
 import { applyConversationDelta } from "@/lib/live-update";
 import { runTaskByKey } from "@/lib/task-run-service";
-import {
-  resolvePendingApprovalSessionPath,
-  resolvePendingQuestionsSessionPath,
-  resolvePendingQuestionsSnapshot,
-} from "@/lib/pane-pending-turn-routing";
 import { resolvePaneCanSend } from "@/lib/pane-conversation-controls";
 import i18n, { getStoredLanguagePreference } from "@/lib/i18n";
 import { DEFAULT_TRANSLUCENCY, parseTranslucencyPreference } from "@/lib/translucency";
@@ -56,7 +50,7 @@ import {
 } from "@/lib/session-path-alias";
 import { isProvisionalSessionPromotion } from "@/lib/session-path-kind";
 import { getWebClientViewingSessionPath, setWebClientViewingSessionPath } from "@/adapters/web";
-import { useDesktopSystemNotifications } from "@/hooks/useDesktopSystemNotifications";
+import { useDesktopNotifyRefresh } from "@/hooks/useDesktopAppAway";
 import type {
   AddModelRequest,
   AddMcpServerRequest,
@@ -3594,75 +3588,6 @@ export function useDesktopRuntime() {
     [api, applySnapshot],
   );
 
-  useEffect(() => {
-    const bridge = window.spiritDesktop;
-    if (!bridge?.subscribeApprovalFromNotification) {
-      return;
-    }
-    return bridge.subscribeApprovalFromNotification(({ decision, requestId }) => {
-      const sessionPath = resolvePendingApprovalSessionPath(snapshotRef.current);
-      void submitApproval({ kind: decision }, sessionPath, requestId);
-    });
-  }, [submitApproval]);
-
-  useEffect(() => {
-    const bridge = window.spiritDesktop;
-    if (!bridge?.subscribeNotificationReply) {
-      return;
-    }
-    return bridge.subscribeNotificationReply((payload) => {
-      if (payload.kind !== "approval") {
-        return;
-      }
-      const current = snapshotRef.current?.conversation.pendingToolApproval;
-      const userMessage = payload.text.trim();
-      if (!current || !userMessage) {
-        return;
-      }
-      const sessionPath = resolvePendingApprovalSessionPath(snapshotRef.current);
-      void submitApproval(
-        { kind: "guidance", userMessage },
-        sessionPath,
-        payload.context?.requestId,
-      );
-    });
-  }, [submitApproval]);
-
-  useEffect(() => {
-    const bridge = window.spiritDesktop;
-    if (!api || !bridge?.subscribeNotificationReply) {
-      return;
-    }
-    return bridge.subscribeNotificationReply((payload) => {
-      if (payload.kind !== "ask-questions") {
-        return;
-      }
-      const sessionPath = resolvePendingQuestionsSessionPath(snapshotRef.current);
-      const pendingForReply = resolvePendingQuestionsSnapshot(snapshotRef.current, sessionPath);
-      const result = buildSingleTextQuestionNotificationReplyResult(pendingForReply, payload);
-      if (!result) {
-        return;
-      }
-      void (async () => {
-        setBusyAction("questions");
-        try {
-          const next = await api.replyPendingQuestions({
-            result,
-            ...(payload.context?.requestId ? { requestId: payload.context.requestId } : {}),
-            ...(sessionPath ? { sessionPath } : {}),
-          });
-          applySnapshot(next);
-          setQuestionError("");
-          setRuntimeError("");
-        } catch (error) {
-          setRuntimeError(describeError(error));
-        } finally {
-          setBusyAction("");
-        }
-      })();
-    });
-  }, [api, applySnapshot]);
-
   const submitQuestions = useCallback(
     async (
       sessionPath?: string,
@@ -4200,13 +4125,7 @@ export function useDesktopRuntime() {
     }
   }, [api, applySnapshot, refreshSessions]);
 
-  useDesktopSystemNotifications({
-    enabled: settings.systemNotifications,
-    apiKind: kind,
-    snapshot,
-    sessions,
-    onNotifyRefresh: refreshFromHostPoll,
-  });
+  useDesktopNotifyRefresh(refreshFromHostPoll);
 
   return {
     apiReady: hostReady,

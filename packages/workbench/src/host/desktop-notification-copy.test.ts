@@ -5,7 +5,7 @@ import {
   approvalNotificationBody,
   formatSessionPrefixedTitle,
   truncateNotificationBody,
-} from "../../src/lib/desktop-notification-copy.ts";
+} from "./desktop-notification-copy.js";
 
 test("formatSessionPrefixedTitle prefixes session name", () => {
   assert.equal(formatSessionPrefixedTitle("My chat", "Task completed"), "[My chat] Task completed");

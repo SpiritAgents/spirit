@@ -42,7 +42,7 @@ export function setRendererVisibility(hidden: boolean): void {
 export function isAppAwayFromUser(): boolean {
   const window = mainWindowRef;
   if (!window || window.isDestroyed()) {
-    return false;
+    return true;
   }
   if (rendererHidden) {
     return true;

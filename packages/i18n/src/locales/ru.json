@@ -1296,10 +1296,9 @@
   "notification": {
     "defaultThreadName": "Тред",
     "taskComplete": {
-      "title": "Задача выполнена"
+      "fallbackBody": "Задача выполнена"
     },
     "automation": {
-      "completedTitle": "{{title}} завершено",
       "blockedTitle": "{{title}} требует внимания",
       "failedTitle": "{{title}} не удалось",
       "triggerErrorTitle": "Триггеру {{title}} требуется внимание"

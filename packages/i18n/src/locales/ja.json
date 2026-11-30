@@ -1286,10 +1286,9 @@
   "notification": {
     "defaultThreadName": "スレッド",
     "taskComplete": {
-      "title": "タスク完了"
+      "fallbackBody": "タスク完了"
     },
     "automation": {
-      "completedTitle": "{{title}} が完了しました",
       "blockedTitle": "{{title}} は対応が必要です",
       "failedTitle": "{{title}} は失敗しました",
       "triggerErrorTitle": "{{title}} のトリガーは対応が必要です"
