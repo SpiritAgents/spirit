@@ -1,4 +1,5 @@
 import type { RuntimePresentationPayload, RuntimePresentationState } from "@spiritagent/sessions";
+import { boundToolOutputExcerpt } from "@spiritagent/sessions/host/tool-output-excerpt";
 
 const TRANSIENT_EVENTS = new Set([
   "background-task-changed",
@@ -21,7 +22,7 @@ export class PresentationJournal {
   append(payload: RuntimePresentationPayload): number {
     const sequence = ++this.state.sequence;
     if (payload.kind !== "runtime" || !TRANSIENT_EVENTS.has(payload.event.kind)) {
-      this.state.entries.push({ ...structuredClone(payload), sequence });
+      this.state.entries.push({ ...journaledPayload(payload), sequence });
     }
     return sequence;
   }
@@ -40,4 +41,25 @@ export class PresentationJournal {
   clear(): void {
     this.state.entries = [];
   }
+}
+
+/**
+ * The journal replays into tool cards, which show a bounded output excerpt, so it carries the
+ * excerpt. Output this large is kept in full by the session's tool output archive.
+ */
+function journaledPayload(payload: RuntimePresentationPayload): RuntimePresentationPayload {
+  if (payload.kind !== "runtime" || payload.event.kind !== "tool-execution-finished") {
+    return structuredClone(payload);
+  }
+  const { execution } = payload.event;
+  return {
+    kind: "runtime",
+    event: {
+      ...payload.event,
+      execution: {
+        ...structuredClone({ ...execution, output: "" }),
+        output: boundToolOutputExcerpt(execution.output),
+      },
+    },
+  };
 }
