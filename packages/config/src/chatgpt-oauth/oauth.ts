@@ -6,12 +6,12 @@ import {
   randomBytes,
   verify as verifySignature,
 } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { chmod, rename, writeFile } from "node:fs/promises";
+import { existsSync, readFileSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 
+import { writeFileAtomic } from "../atomic-file.js";
 import {
   CHATGPT_OAUTH_AGENT_NAME_HINT,
   CHATGPT_OAUTH_DYNAMIC_CLIENT_ID,
@@ -128,16 +128,8 @@ export async function getOrCreateChatGptExtAgentHostId(spiritDataDir: string): P
       // Fall through and regenerate if unreadable.
     }
   }
-  mkdirSync(spiritDataDir, { recursive: true });
   const hostId = generateChatGptExtAgentHostId();
-  const tempPath = `${filePath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
-  await writeFile(tempPath, `${hostId}\n`, { encoding: "utf8", mode: 0o600 });
-  try {
-    await chmod(tempPath, 0o600);
-  } catch {
-    // Ignore chmod failures on filesystems that do not support POSIX modes.
-  }
-  await rename(tempPath, filePath);
+  await writeFileAtomic(filePath, `${hostId}\n`, { mode: 0o600 });
   return hostId;
 }
 

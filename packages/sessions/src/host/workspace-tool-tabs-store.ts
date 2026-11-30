@@ -1,5 +1,6 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import path from "node:path";
+import { readFile } from "node:fs/promises";
+
+import { writeJsonAtomic } from "@spiritagent/config/atomic-file";
 
 import type {
   DesktopExtensionListItem,
@@ -444,10 +445,7 @@ export class WorkspaceToolTabsStore {
       };
     }
     const document: PersistedStore = { schemaVersion: STORE_SCHEMA_VERSION, windows };
-    await mkdir(path.dirname(this.filePath), { recursive: true });
-    const temporary = `${this.filePath}.${process.pid}.tmp`;
-    await writeFile(temporary, `${JSON.stringify(document, null, 2)}\n`, "utf8");
-    await rename(temporary, this.filePath);
+    await writeJsonAtomic(this.filePath, document);
   }
 
   private emit(windowId: string, snapshot: DesktopWorkspaceToolsSnapshot): void {

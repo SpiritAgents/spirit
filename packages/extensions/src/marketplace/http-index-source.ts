@@ -1,5 +1,7 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
+
+import { writeFileAtomic } from "@spiritagent/config/atomic-file";
 
 import { marketplaceSourceDirPath } from "./registry-store.js";
 import type { MarketplaceSourceRecord } from "./types.js";
@@ -40,8 +42,7 @@ export async function readHttpIndexSource(
       throw new Error(`HTTP ${response.status}`);
     }
     const raw = await response.text();
-    await mkdir(path.dirname(snapshotPath), { recursive: true });
-    await writeFile(snapshotPath, raw, "utf8");
+    await writeFileAtomic(snapshotPath, raw);
     return { raw };
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);

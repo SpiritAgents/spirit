@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { readdir, readFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
@@ -8,6 +8,7 @@ import type { JsonObject } from "@spiritagent/agent-core";
 import type { ModelEffortSelection } from "@spiritagent/agent-core/model-effort";
 
 import { parseModelRef, type ModelRef } from "@spiritagent/config";
+import { serializeByPath, writeJsonAtomic } from "@spiritagent/config/atomic-file";
 import type { ModelReasoningEffort } from "@spiritagent/agent-core/reasoning-effort";
 
 type ApprovalLevel = "default" | "auto-approval" | "bypass-approval";
@@ -334,27 +335,6 @@ export function shouldFireNow(
   return floorToMinute(lastFiredMs) < dueAt;
 }
 
-// Serialize load-modify-save per file path to avoid losing updates from concurrent
-// in-process writes. Store instances are created and discarded at each call site,
-// so the queue must live at module level rather than on the instance.
-const automationFileTaskQueues = new Map<string, Promise<unknown>>();
-
-function enqueueAutomationFileTask<T>(filePath: string, task: () => Promise<T>): Promise<T> {
-  const previous = automationFileTaskQueues.get(filePath) ?? Promise.resolve();
-  const run = previous.then(task, task);
-  const tail = run.then(
-    () => undefined,
-    () => undefined,
-  );
-  automationFileTaskQueues.set(filePath, tail);
-  void tail.then(() => {
-    if (automationFileTaskQueues.get(filePath) === tail) {
-      automationFileTaskQueues.delete(filePath);
-    }
-  });
-  return run;
-}
-
 export class HostAutomationStore {
   constructor(private readonly spiritDataDir: string) {}
 
@@ -420,7 +400,7 @@ export class HostAutomationStore {
       updatedAtUnixMs: now,
     };
     const file: HostAutomationFile = { version: 1, definition, runs: [] };
-    await enqueueAutomationFileTask(automationFilePath(this.spiritDataDir, definition.id), () =>
+    await serializeByPath(automationFilePath(this.spiritDataDir, definition.id), () =>
       this.saveFile(definition.id, file),
     );
     return { ...definition };
@@ -477,7 +457,7 @@ export class HostAutomationStore {
 
   async delete(automationId: string): Promise<void> {
     const filePath = automationFilePath(this.spiritDataDir, automationId);
-    await enqueueAutomationFileTask(filePath, async () => {
+    await serializeByPath(filePath, async () => {
       if (existsSync(filePath)) {
         await unlink(filePath);
       }
@@ -638,15 +618,14 @@ export class HostAutomationStore {
     automationId: string,
     mutate: (file: HostAutomationFile) => T,
   ): Promise<T> {
-    return enqueueAutomationFileTask(
-      automationFilePath(this.spiritDataDir, automationId),
-      async () => {
-        const file = await this.requireFile(automationId);
-        const result = mutate(file);
-        await this.saveFile(automationId, file);
-        return result;
-      },
-    );
+    // Load-modify-save is serialized per file so concurrent in-process writes cannot
+    // lose updates.
+    return serializeByPath(automationFilePath(this.spiritDataDir, automationId), async () => {
+      const file = await this.requireFile(automationId);
+      const result = mutate(file);
+      await this.saveFile(automationId, file);
+      return result;
+    });
   }
 
   private async listAutomationFiles(): Promise<string[]> {
@@ -699,14 +678,8 @@ export class HostAutomationStore {
   }
 
   private async saveFile(automationId: string, file: HostAutomationFile): Promise<void> {
-    const filePath = automationFilePath(this.spiritDataDir, automationId);
-    await mkdir(path.dirname(filePath), { recursive: true });
-    // tmp+rename atomic write avoids leaving truncated JSON after a crash; writes are
-    // already serialized per file, so the fixed tmp name cannot be reused concurrently
-    // (its suffix is not .json, so listAutomationFiles will not pick it up).
-    const tmpPath = `${filePath}.tmp`;
-    await writeFile(tmpPath, `${JSON.stringify(file, null, 2)}\n`, "utf8");
-    await rename(tmpPath, filePath);
+    // The temporary file's suffix is not .json, so listAutomationFiles never picks it up.
+    await writeJsonAtomic(automationFilePath(this.spiritDataDir, automationId), file);
   }
 }
 

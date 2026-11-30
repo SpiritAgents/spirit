@@ -37,3 +37,20 @@ test("dream store preserves records and source session progress", async () => {
     await rm(spiritDataDir, { recursive: true, force: true });
   }
 });
+
+test("concurrent dream store writes in one process do not lose updates", async () => {
+  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-dream-store-concurrent-"));
+  const scope = { workspaceRoot: "/fixture", gitBranch: "main" };
+  try {
+    const titles = Array.from({ length: 8 }, (_, index) => `Fixture ${index}`);
+    await Promise.all(
+      titles.map((title) =>
+        createHostDreamStore({ spiritDataDir, scope }).record({ title, summary: "Summary" }),
+      ),
+    );
+    const records = await createHostDreamStore({ spiritDataDir, scope }).list();
+    assert.deepEqual(records.map((record) => record.title).sort(), titles);
+  } finally {
+    await rm(spiritDataDir, { recursive: true, force: true });
+  }
+});

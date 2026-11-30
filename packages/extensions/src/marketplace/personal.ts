@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
 
+import { serializeByPath, writeJsonAtomic } from "@spiritagent/config/atomic-file";
 import {
   MARKETPLACE_INDEX_FILE_NAME,
   MARKETPLACE_SPIRIT_DIR_NAME,
@@ -34,6 +35,14 @@ export function personalSourceRecord(spiritDataDir: string): MarketplaceSourceRe
   };
 }
 
+function personalIndexPath(spiritDataDir: string): string {
+  return path.join(
+    personalRegistryRoot(spiritDataDir),
+    MARKETPLACE_SPIRIT_DIR_NAME,
+    MARKETPLACE_INDEX_FILE_NAME,
+  );
+}
+
 function emptyPersonalIndex(): MarketplaceIndex {
   return {
     schemaVersion: 1,
@@ -50,24 +59,20 @@ function emptyPersonalIndex(): MarketplaceIndex {
  * index.
  */
 export async function ensurePersonalMarketplace(spiritDataDir: string): Promise<void> {
-  const spiritDir = path.join(personalRegistryRoot(spiritDataDir), MARKETPLACE_SPIRIT_DIR_NAME);
-  const indexPath = path.join(spiritDir, MARKETPLACE_INDEX_FILE_NAME);
-  if (existsSync(indexPath)) {
-    return;
-  }
-  await mkdir(spiritDir, { recursive: true });
-  await writeFile(indexPath, `${JSON.stringify(emptyPersonalIndex(), null, 2)}\n`, "utf8");
+  const indexPath = personalIndexPath(spiritDataDir);
+  await serializeByPath(indexPath, async () => {
+    if (existsSync(indexPath)) {
+      return;
+    }
+    await writeJsonAtomic(indexPath, emptyPersonalIndex());
+  });
 }
 
 /** Read the Personal registry index; a not-yet-created registry reads as empty. */
 export async function readPersonalMarketplaceIndex(
   spiritDataDir: string,
 ): Promise<MarketplaceIndex> {
-  const indexPath = path.join(
-    personalRegistryRoot(spiritDataDir),
-    MARKETPLACE_SPIRIT_DIR_NAME,
-    MARKETPLACE_INDEX_FILE_NAME,
-  );
+  const indexPath = personalIndexPath(spiritDataDir);
   if (!existsSync(indexPath)) {
     return emptyPersonalIndex();
   }
@@ -83,21 +88,16 @@ export async function upsertPersonalRegistryEntry(
   spiritDataDir: string,
   entry: MarketplaceExtensionEntry,
 ): Promise<void> {
-  const root = personalRegistryRoot(spiritDataDir);
-  const spiritDir = path.join(root, MARKETPLACE_SPIRIT_DIR_NAME);
-  await mkdir(spiritDir, { recursive: true });
-
-  const index = await readPersonalMarketplaceIndex(spiritDataDir);
-  const extensions = [
-    ...index.extensions.filter((existing) => existing.name !== entry.name),
-    entry,
-  ];
-  const document: MarketplaceIndex = { ...index, extensions };
-  await writeFile(
-    path.join(spiritDir, MARKETPLACE_INDEX_FILE_NAME),
-    `${JSON.stringify(document, null, 2)}\n`,
-    "utf8",
-  );
+  const indexPath = personalIndexPath(spiritDataDir);
+  await serializeByPath(indexPath, async () => {
+    const index = await readPersonalMarketplaceIndex(spiritDataDir);
+    const extensions = [
+      ...index.extensions.filter((existing) => existing.name !== entry.name),
+      entry,
+    ];
+    const document: MarketplaceIndex = { ...index, extensions };
+    await writeJsonAtomic(indexPath, document);
+  });
 }
 
 /**
@@ -114,16 +114,15 @@ export async function removePersonalRegistryEntry(
 
   // Index first: a leftover content directory is harmless, while an index
   // entry pointing at deleted content would break catalog reads.
-  const index = await readPersonalMarketplaceIndex(spiritDataDir);
-  const extensions = index.extensions.filter((existing) => existing.name !== name);
-  if (extensions.length !== index.extensions.length) {
-    const document: MarketplaceIndex = { ...index, extensions };
-    await writeFile(
-      path.join(root, MARKETPLACE_SPIRIT_DIR_NAME, MARKETPLACE_INDEX_FILE_NAME),
-      `${JSON.stringify(document, null, 2)}\n`,
-      "utf8",
-    );
-  }
+  const indexPath = personalIndexPath(spiritDataDir);
+  await serializeByPath(indexPath, async () => {
+    const index = await readPersonalMarketplaceIndex(spiritDataDir);
+    const extensions = index.extensions.filter((existing) => existing.name !== name);
+    if (extensions.length !== index.extensions.length) {
+      const document: MarketplaceIndex = { ...index, extensions };
+      await writeJsonAtomic(indexPath, document);
+    }
+  });
 
   await rm(path.join(root, "extensions", name), { recursive: true, force: true });
 }

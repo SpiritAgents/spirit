@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
+
+import { serializeByPath, writeJsonAtomic } from "@spiritagent/config/atomic-file";
 
 export const DREAM_RETENTION_MS = 5 * 24 * 60 * 60 * 1000;
 
@@ -132,106 +134,117 @@ export class HostDreamStore {
   }
 
   async record(input: HostDreamRecordInput): Promise<HostDreamRecord> {
-    const file = await this.loadFile();
-    const now = Date.now();
-    const details = normalizeOptionalText(input.details);
-    const tags = normalizeTags(input.tags ?? []);
-    const record: HostDreamRecord = {
-      id: randomUUID(),
-      scope: this.scope,
-      title: normalizeNonEmpty(input.title, "title"),
-      summary: normalizeNonEmpty(input.summary, "summary"),
-      ...(details ? { details } : {}),
-      ...(tags.length > 0 ? { tags } : {}),
-      status: "active",
-      createdAtUnixMs: now,
-      updatedAtUnixMs: now,
-      expiresAtUnixMs: now + DREAM_RETENTION_MS,
-      sourceSessions: input.sourceSession ? [input.sourceSession] : [],
-    };
-    file.records.push(record);
-    await this.saveFile(file);
-    return record;
+    return serializeByPath(this.filePath, async () => {
+      const file = await this.loadFile();
+      const now = Date.now();
+      const details = normalizeOptionalText(input.details);
+      const tags = normalizeTags(input.tags ?? []);
+      const record: HostDreamRecord = {
+        id: randomUUID(),
+        scope: this.scope,
+        title: normalizeNonEmpty(input.title, "title"),
+        summary: normalizeNonEmpty(input.summary, "summary"),
+        ...(details ? { details } : {}),
+        ...(tags.length > 0 ? { tags } : {}),
+        status: "active",
+        createdAtUnixMs: now,
+        updatedAtUnixMs: now,
+        expiresAtUnixMs: now + DREAM_RETENTION_MS,
+        sourceSessions: input.sourceSession ? [input.sourceSession] : [],
+      };
+      file.records.push(record);
+      await this.saveFile(file);
+      return record;
+    });
   }
 
   async update(input: HostDreamUpdateInput): Promise<HostDreamRecord> {
-    const file = await this.loadFile();
-    const index = file.records.findIndex((record) => record.id === input.id);
-    if (index < 0) {
-      throw new Error(`Dream does not exist: ${input.id}`);
-    }
+    return serializeByPath(this.filePath, async () => {
+      const file = await this.loadFile();
+      const index = file.records.findIndex((record) => record.id === input.id);
+      if (index < 0) {
+        throw new Error(`Dream does not exist: ${input.id}`);
+      }
 
-    const now = Date.now();
-    const current = file.records[index]!;
-    const next: HostDreamRecord = {
-      ...current,
-      ...(input.title !== undefined ? { title: normalizeNonEmpty(input.title, "title") } : {}),
-      ...(input.summary !== undefined
-        ? { summary: normalizeNonEmpty(input.summary, "summary") }
-        : {}),
-      status: current.status === "deleted" ? "active" : current.status,
-      updatedAtUnixMs: now,
-      expiresAtUnixMs: now + DREAM_RETENTION_MS,
-    };
-    if (input.details !== undefined) {
-      const details = normalizeOptionalText(input.details);
-      if (details) {
-        next.details = details;
-      } else {
-        delete next.details;
+      const now = Date.now();
+      const current = file.records[index]!;
+      const next: HostDreamRecord = {
+        ...current,
+        ...(input.title !== undefined ? { title: normalizeNonEmpty(input.title, "title") } : {}),
+        ...(input.summary !== undefined
+          ? { summary: normalizeNonEmpty(input.summary, "summary") }
+          : {}),
+        status: current.status === "deleted" ? "active" : current.status,
+        updatedAtUnixMs: now,
+        expiresAtUnixMs: now + DREAM_RETENTION_MS,
+      };
+      if (input.details !== undefined) {
+        const details = normalizeOptionalText(input.details);
+        if (details) {
+          next.details = details;
+        } else {
+          delete next.details;
+        }
       }
-    }
-    if (input.tags !== undefined) {
-      const tags = normalizeTags(input.tags);
-      if (tags.length > 0) {
-        next.tags = tags;
-      } else {
-        delete next.tags;
+      if (input.tags !== undefined) {
+        const tags = normalizeTags(input.tags);
+        if (tags.length > 0) {
+          next.tags = tags;
+        } else {
+          delete next.tags;
+        }
       }
-    }
-    if (input.sourceSession) {
-      next.sourceSessions = appendSourceSession(next.sourceSessions, input.sourceSession);
-    }
-    file.records[index] = stripUndefinedRecordFields(next);
-    await this.saveFile(file);
-    return file.records[index]!;
+      if (input.sourceSession) {
+        next.sourceSessions = appendSourceSession(next.sourceSessions, input.sourceSession);
+      }
+      file.records[index] = stripUndefinedRecordFields(next);
+      await this.saveFile(file);
+      return file.records[index]!;
+    });
   }
 
   async delete(id: string, reason: string): Promise<HostDreamRecord> {
-    const file = await this.loadFile();
-    const index = file.records.findIndex((record) => record.id === id);
-    if (index < 0) {
-      throw new Error(`Dream does not exist: ${id}`);
-    }
-    const now = Date.now();
-    file.records[index] = {
-      ...file.records[index]!,
-      status: "deleted",
-      details: appendDetails(
-        file.records[index]!.details,
-        `Deleted: ${normalizeNonEmpty(reason, "reason")}`,
-      ),
-      updatedAtUnixMs: now,
-      expiresAtUnixMs: now + DREAM_RETENTION_MS,
-    };
-    await this.saveFile(file);
-    return file.records[index]!;
+    return serializeByPath(this.filePath, async () => {
+      const file = await this.loadFile();
+      const index = file.records.findIndex((record) => record.id === id);
+      if (index < 0) {
+        throw new Error(`Dream does not exist: ${id}`);
+      }
+      const now = Date.now();
+      file.records[index] = {
+        ...file.records[index]!,
+        status: "deleted",
+        details: appendDetails(
+          file.records[index]!.details,
+          `Deleted: ${normalizeNonEmpty(reason, "reason")}`,
+        ),
+        updatedAtUnixMs: now,
+        expiresAtUnixMs: now + DREAM_RETENTION_MS,
+      };
+      await this.saveFile(file);
+      return file.records[index]!;
+    });
   }
 
   async pruneExpired(nowUnixMs = Date.now()): Promise<number> {
-    const file = await this.loadFile();
-    const before = file.records.length;
-    const progressBefore = file.sessionProgress.length;
-    file.records = file.records.filter((record) => record.expiresAtUnixMs > nowUnixMs);
-    const progressCutoffUnixMs = nowUnixMs - DREAM_RETENTION_MS;
-    file.sessionProgress = file.sessionProgress.filter((progress) => {
-      const latestUnixMs = Math.max(progress.lastRunAtUnixMs, progress.lastProcessedSavedAtUnixMs);
-      return latestUnixMs > progressCutoffUnixMs;
+    return serializeByPath(this.filePath, async () => {
+      const file = await this.loadFile();
+      const before = file.records.length;
+      const progressBefore = file.sessionProgress.length;
+      file.records = file.records.filter((record) => record.expiresAtUnixMs > nowUnixMs);
+      const progressCutoffUnixMs = nowUnixMs - DREAM_RETENTION_MS;
+      file.sessionProgress = file.sessionProgress.filter((progress) => {
+        const latestUnixMs = Math.max(
+          progress.lastRunAtUnixMs,
+          progress.lastProcessedSavedAtUnixMs,
+        );
+        return latestUnixMs > progressCutoffUnixMs;
+      });
+      if (file.records.length !== before || file.sessionProgress.length !== progressBefore) {
+        await this.saveFile(file);
+      }
+      return before - file.records.length;
     });
-    if (file.records.length !== before || file.sessionProgress.length !== progressBefore) {
-      await this.saveFile(file);
-    }
-    return before - file.records.length;
   }
 
   async listSessionProgress(): Promise<HostDreamSessionProgress[]> {
@@ -249,34 +262,39 @@ export class HostDreamStore {
   async upsertSessionProgress(
     input: HostDreamSessionProgressInput,
   ): Promise<HostDreamSessionProgress> {
-    const file = await this.loadFile();
-    const normalized = normalizeRequiredSessionProgressInput(input);
-    const index = file.sessionProgress.findIndex((entry) => entry.path === normalized.path);
-    if (index < 0) {
-      file.sessionProgress.push(normalized);
-      await this.saveFile(file);
-      return normalized;
-    }
+    return serializeByPath(this.filePath, async () => {
+      const file = await this.loadFile();
+      const normalized = normalizeRequiredSessionProgressInput(input);
+      const index = file.sessionProgress.findIndex((entry) => entry.path === normalized.path);
+      if (index < 0) {
+        file.sessionProgress.push(normalized);
+        await this.saveFile(file);
+        return normalized;
+      }
 
-    const current = file.sessionProgress[index]!;
-    const next: HostDreamSessionProgress = {
-      ...current,
-      ...normalized,
-      ...(normalized.displayName
-        ? { displayName: normalized.displayName }
-        : current.displayName
-          ? { displayName: current.displayName }
-          : {}),
-    };
-    if (!normalized.displayName && !current.displayName) {
-      delete next.displayName;
-    }
-    if (normalized.cooldownUntilUnixMs === undefined && current.cooldownUntilUnixMs === undefined) {
-      delete next.cooldownUntilUnixMs;
-    }
-    file.sessionProgress[index] = stripUndefinedSessionProgressFields(next);
-    await this.saveFile(file);
-    return file.sessionProgress[index]!;
+      const current = file.sessionProgress[index]!;
+      const next: HostDreamSessionProgress = {
+        ...current,
+        ...normalized,
+        ...(normalized.displayName
+          ? { displayName: normalized.displayName }
+          : current.displayName
+            ? { displayName: current.displayName }
+            : {}),
+      };
+      if (!normalized.displayName && !current.displayName) {
+        delete next.displayName;
+      }
+      if (
+        normalized.cooldownUntilUnixMs === undefined &&
+        current.cooldownUntilUnixMs === undefined
+      ) {
+        delete next.cooldownUntilUnixMs;
+      }
+      file.sessionProgress[index] = stripUndefinedSessionProgressFields(next);
+      await this.saveFile(file);
+      return file.sessionProgress[index]!;
+    });
   }
 
   private async loadFile(): Promise<HostDreamFile> {
@@ -306,8 +324,7 @@ export class HostDreamStore {
   }
 
   private async saveFile(file: HostDreamFile): Promise<void> {
-    await mkdir(path.dirname(this.filePath), { recursive: true });
-    await writeFile(this.filePath, `${JSON.stringify(file, null, 2)}\n`, "utf8");
+    await writeJsonAtomic(this.filePath, file);
   }
 }
 

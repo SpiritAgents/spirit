@@ -1,6 +1,4 @@
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
 
 import i18n from "../lib/i18n-host.js";
 import {
@@ -11,6 +9,7 @@ import {
   type McpConfigFile,
   type McpServerConfig,
 } from "@spiritagent/agent-core";
+import { serializeByPath, writeJsonAtomic } from "@spiritagent/config/atomic-file";
 import { mcpUserConfigPath, mcpWorkspaceConfigPath } from "@spiritagent/config/data-paths";
 
 import type {
@@ -62,8 +61,7 @@ export async function saveMcpConfigFileAt(
   configPath: string,
   config: McpConfigFile,
 ): Promise<void> {
-  await mkdir(path.dirname(configPath), { recursive: true });
-  await writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+  await writeJsonAtomic(configPath, config);
 }
 
 function mapServerListItem(
@@ -120,12 +118,14 @@ export async function addMcpServerToDisk(
   name: string,
   config: McpServerConfig,
 ): Promise<string> {
-  assertMcpServerNameAvailable(workspaceRoot, name);
   const configPath = mcpConfigPathForScope(scope, workspaceRoot);
-  const configFile = loadMcpConfigFileAt(configPath);
-  configFile.servers[name.trim()] = config;
-  await saveMcpConfigFileAt(configPath, configFile);
-  return configPath;
+  return serializeByPath(configPath, async () => {
+    assertMcpServerNameAvailable(workspaceRoot, name);
+    const configFile = loadMcpConfigFileAt(configPath);
+    configFile.servers[name.trim()] = config;
+    await saveMcpConfigFileAt(configPath, configFile);
+    return configPath;
+  });
 }
 
 export async function deleteMcpServerFromDisk(
@@ -139,13 +139,15 @@ export async function deleteMcpServerFromDisk(
   }
 
   const configPath = mcpConfigPathForScope(scope, workspaceRoot);
-  const configFile = loadMcpConfigFileAt(configPath);
-  if (!configFile.servers[trimmed]) {
-    throw new Error(i18n.t("error.mcpNotFound", { name: trimmed }));
-  }
+  await serializeByPath(configPath, async () => {
+    const configFile = loadMcpConfigFileAt(configPath);
+    if (!configFile.servers[trimmed]) {
+      throw new Error(i18n.t("error.mcpNotFound", { name: trimmed }));
+    }
 
-  delete configFile.servers[trimmed];
-  await saveMcpConfigFileAt(configPath, configFile);
+    delete configFile.servers[trimmed];
+    await saveMcpConfigFileAt(configPath, configFile);
+  });
 }
 
 export function buildMcpServerConfigFromRequest(request: AddMcpServerRequest): McpServerConfig {

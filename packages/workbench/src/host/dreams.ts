@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import i18n from "@spiritagent/i18n/host";
@@ -14,6 +13,7 @@ import {
   type HostDreamRecord,
   type HostDreamSessionProgress,
 } from "@spiritagent/automations/dreams";
+import { writeJsonAtomic } from "@spiritagent/config/atomic-file";
 
 import type {
   ConversationMessageSnapshot,
@@ -581,9 +581,8 @@ interface DesktopDreamCollectorRunLog {
 
 async function writeDreamCollectorRunLog(log: DesktopDreamCollectorRunLog): Promise<void> {
   const logsDir = dreamLogsDirPath(spiritDataDir());
-  await mkdir(logsDir, { recursive: true });
   const fileName = `${log.startedAtUnixMs}-${log.runId}.json`;
-  await writeFile(path.join(logsDir, fileName), `${JSON.stringify(log, null, 2)}\n`, "utf8");
+  await writeJsonAtomic(path.join(logsDir, fileName), log);
 }
 
 async function persistDreamCollectorDebugSession(input: {

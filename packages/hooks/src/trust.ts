@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
@@ -8,6 +8,7 @@ import {
   resolveHookCommandPath,
   type ResolvedHookDefinition,
 } from "@spiritagent/agent-core";
+import { writeJsonAtomic } from "@spiritagent/config/atomic-file";
 
 import type { LoadedHooksConfig } from "./loader.js";
 import type {
@@ -174,13 +175,7 @@ export async function saveWorkspaceCapabilityTrustStore(
   spiritDataDir: string,
   store: WorkspaceCapabilityTrustStoreFile,
 ): Promise<void> {
-  const filePath = workspaceCapabilityTrustPath(spiritDataDir);
-  await mkdir(spiritDataDir, { recursive: true });
-  // tmp+rename keeps a crash from leaving truncated JSON; a leftover tmp file from a
-  // crashed write is ignored by load (it never matches the store file name).
-  const tmpPath = `${filePath}.tmp`;
-  await writeFile(tmpPath, `${JSON.stringify(store, null, 2)}\n`, "utf8");
-  await rename(tmpPath, filePath);
+  await writeJsonAtomic(workspaceCapabilityTrustPath(spiritDataDir), store);
 }
 
 function recordsForKind(

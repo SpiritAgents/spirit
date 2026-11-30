@@ -81,6 +81,24 @@ test("saveHookEntry appends to hooks.json", async () => {
   });
 });
 
+test("concurrent saveHookEntry calls in one process do not lose updates", async () => {
+  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-hooks-crud-concurrent-"));
+  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-hooks-crud-concurrent-ws-"));
+  const commands = Array.from({ length: 8 }, (_, index) => `hooks/${index}.sh`);
+
+  await Promise.all(
+    commands.map((command) =>
+      saveHookEntry(
+        { spiritDataDir, workspaceRoot, workspaceBinding: "none" },
+        { scope: "user", event: "submitPrompt", command },
+      ),
+    ),
+  );
+
+  const config = loadHooksConfigFileAt(join(spiritDataDir, "hooks.json"));
+  assert.deepEqual(config.hooks.submitPrompt?.map((entry) => entry.command).sort(), commands);
+});
+
 test("saveHookEntry rejects workspace scope without binding", async () => {
   const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-hooks-crud-reject-"));
   const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-hooks-crud-reject-ws-"));

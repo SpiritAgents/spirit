@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
+
+import { serializeByPath, writeJsonAtomic } from "@spiritagent/config/atomic-file";
 
 export const BUILT_IN_STATE_FILE_NAME = "built-in-state.json";
 
@@ -48,13 +50,23 @@ export async function loadBuiltInState(spiritDataDir: string): Promise<BuiltInSt
 }
 
 async function saveBuiltInState(spiritDataDir: string, state: BuiltInState): Promise<void> {
-  const filePath = resolveBuiltInStatePath(spiritDataDir);
-  await mkdir(path.dirname(filePath), { recursive: true });
   const payload: BuiltInState = {
     removedSkillNames: normalizeNameList(state.removedSkillNames),
     removedExtensionIds: normalizeNameList(state.removedExtensionIds),
   };
-  await writeFile(filePath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
+  await writeJsonAtomic(resolveBuiltInStatePath(spiritDataDir), payload);
+}
+
+async function updateBuiltInState(
+  spiritDataDir: string,
+  update: (state: BuiltInState) => BuiltInState | undefined,
+): Promise<void> {
+  await serializeByPath(resolveBuiltInStatePath(spiritDataDir), async () => {
+    const next = update(await loadBuiltInState(spiritDataDir));
+    if (next) {
+      await saveBuiltInState(spiritDataDir, next);
+    }
+  });
 }
 
 export async function noteBuiltInSkillRemoved(
@@ -65,14 +77,11 @@ export async function noteBuiltInSkillRemoved(
   if (!normalized) {
     return;
   }
-  const state = await loadBuiltInState(spiritDataDir);
-  if (state.removedSkillNames.includes(normalized)) {
-    return;
-  }
-  await saveBuiltInState(spiritDataDir, {
-    ...state,
-    removedSkillNames: [...state.removedSkillNames, normalized],
-  });
+  await updateBuiltInState(spiritDataDir, (state) =>
+    state.removedSkillNames.includes(normalized)
+      ? undefined
+      : { ...state, removedSkillNames: [...state.removedSkillNames, normalized] },
+  );
 }
 
 export async function noteBuiltInExtensionRemoved(
@@ -83,14 +92,11 @@ export async function noteBuiltInExtensionRemoved(
   if (!normalized) {
     return;
   }
-  const state = await loadBuiltInState(spiritDataDir);
-  if (state.removedExtensionIds.includes(normalized)) {
-    return;
-  }
-  await saveBuiltInState(spiritDataDir, {
-    ...state,
-    removedExtensionIds: [...state.removedExtensionIds, normalized],
-  });
+  await updateBuiltInState(spiritDataDir, (state) =>
+    state.removedExtensionIds.includes(normalized)
+      ? undefined
+      : { ...state, removedExtensionIds: [...state.removedExtensionIds, normalized] },
+  );
 }
 
 export async function clearBuiltInExtensionRemoved(
@@ -101,12 +107,12 @@ export async function clearBuiltInExtensionRemoved(
   if (!normalized) {
     return;
   }
-  const state = await loadBuiltInState(spiritDataDir);
-  if (!state.removedExtensionIds.includes(normalized)) {
-    return;
-  }
-  await saveBuiltInState(spiritDataDir, {
-    ...state,
-    removedExtensionIds: state.removedExtensionIds.filter((id) => id !== normalized),
-  });
+  await updateBuiltInState(spiritDataDir, (state) =>
+    state.removedExtensionIds.includes(normalized)
+      ? {
+          ...state,
+          removedExtensionIds: state.removedExtensionIds.filter((id) => id !== normalized),
+        }
+      : undefined,
+  );
 }

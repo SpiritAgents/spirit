@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 
+import { writeJsonAtomic } from "@spiritagent/config/atomic-file";
 import { normalizeOpenAiApiBase } from "@spiritagent/agent-core/model-catalog/openai-api-base";
 import type {
   ProviderListedCatalogCapabilities,
@@ -161,8 +162,6 @@ export async function writeModelCatalogCache(
   modelCatalog: PreviewModelCatalogEntry[] | undefined,
   providerId: string,
 ): Promise<void> {
-  const dir = modelCatalogCacheDir();
-  await mkdir(dir, { recursive: true });
   const normalized = normalizeOpenAiApiBase(apiBase);
   const entry: ModelCatalogCacheEntry = {
     apiBase: normalized,
@@ -172,10 +171,7 @@ export async function writeModelCatalogCache(
     apiKeyFingerprint: modelCatalogApiKeyFingerprint(apiKey),
     providerId,
   };
-  const filePath = modelCatalogCacheFilePath(apiBase, providerId);
-  const tempPath = `${filePath}.${String(process.pid)}.${String(Math.random()).slice(2)}.tmp`;
-  await writeFile(tempPath, `${JSON.stringify(entry)}\n`, "utf8");
-  await rename(tempPath, filePath);
+  await writeJsonAtomic(modelCatalogCacheFilePath(apiBase, providerId), entry, { pretty: false });
 }
 
 export function isModelCatalogCacheFresh(

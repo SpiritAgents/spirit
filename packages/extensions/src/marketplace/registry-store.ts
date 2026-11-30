@@ -1,6 +1,8 @@
 import { Buffer } from "node:buffer";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
+
+import { writeJsonAtomic } from "@spiritagent/config/atomic-file";
 
 import type { MarketplaceSourceKind, MarketplaceSourceRecord } from "./types.js";
 
@@ -106,11 +108,10 @@ export async function writeMarketplaceSourceRegistry(
   spiritDataDir: string,
   sources: readonly MarketplaceSourceRecord[],
 ): Promise<void> {
-  await mkdir(spiritDataDir, { recursive: true });
   const filePath = path.join(spiritDataDir, MARKETPLACES_REGISTRY_FILE_NAME);
   const document = {
     schemaVersion: REGISTRY_SCHEMA_VERSION,
     sources,
   };
-  await writeFile(filePath, `${JSON.stringify(document, null, 2)}\n`, "utf8");
+  await writeJsonAtomic(filePath, document);
 }

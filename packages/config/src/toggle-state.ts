@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import path from "node:path";
+import { readFile } from "node:fs/promises";
+
+import { writeJsonAtomic } from "./atomic-file.js";
 
 export interface HostToggleState {
   enabledOverrides?: Record<string, boolean>;
@@ -20,6 +21,5 @@ export async function loadToggleState(filePath: string): Promise<HostToggleState
 }
 
 export async function saveToggleState(filePath: string, state: HostToggleState): Promise<void> {
-  await mkdir(path.dirname(filePath), { recursive: true });
-  await writeFile(filePath, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+  await writeJsonAtomic(filePath, state);
 }
