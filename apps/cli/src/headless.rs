@@ -32,19 +32,26 @@ pub fn run_headless_prompt(
     let workspace_root = app_paths.workspace_root();
     let config = JsonConfigStore.load()?;
     let mut runtime = DaemonRuntime::new(config, workspace_root)?;
+    let result = run_headless_session(&mut runtime, trimmed, options);
+    // Also drops the session when the run failed before it submitted a turn.
+    runtime.close_session();
+    result
+}
 
+fn run_headless_session(
+    runtime: &mut DaemonRuntime,
+    prompt: &str,
+    options: &GlobalCliOptions,
+) -> Result<()> {
     if let Some(approval) = options.approval.as_deref() {
         let level = crate::cli_bootstrap::parse_cli_approval_level(approval)?;
         runtime.set_approval_level(&level)?;
     }
 
     runtime.run_session_start("startup")?;
-    runtime.submit_user_turn(trimmed.to_string(), None, None)?;
+    runtime.submit_user_turn(prompt.to_string(), None, None)?;
 
-    let deadline = Instant::now() + DEFAULT_TURN_TIMEOUT;
-    let result = run_daemon_headless_turn(&mut runtime, deadline);
-    runtime.close_session();
-    result
+    run_daemon_headless_turn(runtime, Instant::now() + DEFAULT_TURN_TIMEOUT)
 }
 
 fn run_daemon_headless_turn(runtime: &mut DaemonRuntime, deadline: Instant) -> Result<()> {

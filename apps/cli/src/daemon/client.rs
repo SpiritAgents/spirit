@@ -66,7 +66,7 @@ impl DaemonRpcError {
 }
 
 /// The stable domain error code of a daemon RPC failure, if it has one.
-pub(crate) fn domain_error_code(err: &anyhow::Error) -> Option<&str> {
+pub fn domain_error_code(err: &anyhow::Error) -> Option<&str> {
     err.downcast_ref::<DaemonRpcError>()?.domain_code.as_deref()
 }
 

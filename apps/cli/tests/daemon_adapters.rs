@@ -2,6 +2,7 @@
 mod daemon {
     use spirit::{
         adapters::{JsonChatRepository, JsonConfigStore},
+        daemon::domain_error_code,
         ports::{
             ArchivedLlmMessage, ChatArchive, ChatRepository, ConfigStore, OpenSessionOutcome,
             ThreadSessionListItem,
@@ -88,6 +89,28 @@ mod daemon {
         serde_json::from_slice(&output.stdout).expect("stdout is JSON")
     }
 
+    /// Whether the session store still holds a session with this id.
+    fn is_stored(repository: &JsonChatRepository, session_id: &str) -> bool {
+        match repository.load(session_id) {
+            Ok(_) => true,
+            Err(err) => {
+                assert_eq!(
+                    domain_error_code(&err),
+                    Some("session_not_found"),
+                    "unexpected load failure: {err:#}"
+                );
+                false
+            }
+        }
+    }
+
+    fn attached_session_id(runtime: &RuntimeHandle) -> String {
+        runtime
+            .session_id()
+            .expect("the runtime is attached to a session")
+            .to_string()
+    }
+
     fn conversation(archive: &ChatArchive) -> Vec<(String, String)> {
         archive
             .desktop_messages
@@ -119,7 +142,10 @@ mod daemon {
         let repository = JsonChatRepository;
         let mut runtime =
             RuntimeHandle::new(config, workspace.clone()).expect("open a daemon session");
-        // The session this client just opened has no turn yet, so it is not listed.
+        // The session this client just opened has no turn yet: it is stored
+        // as a draft that is not listed.
+        let startup_draft = attached_session_id(&runtime);
+        assert!(is_stored(&repository, &startup_draft));
         assert!(repository.list().expect("list stored sessions").is_empty());
 
         // A session stored with its timeline is listed and loaded by id.
@@ -153,11 +179,10 @@ mod daemon {
                 ("assistant".to_string(), "Hi there.".to_string()),
             ]
         );
-        assert!(
-            repository
-                .load("00000000-0000-4000-8000-000000000000")
-                .is_err()
-        );
+        assert!(!is_stored(
+            &repository,
+            "00000000-0000-4000-8000-000000000000"
+        ));
 
         // A session without a timeline still shows its conversation, rebuilt
         // from the model history.
@@ -190,6 +215,8 @@ mod daemon {
                 .expect("open the stored session"),
             OpenSessionOutcome::Restored
         );
+        // Leaving the startup session without a turn dropped it from the store.
+        assert!(!is_stored(&repository, &startup_draft));
         let live = runtime
             .fetch_live_chat_archive()
             .expect("export the opened session");
@@ -262,6 +289,25 @@ mod daemon {
         );
         assert!(runtime.list_session_todos().expect("list todos").is_empty());
         assert_eq!(repository.list().expect("list stored sessions").len(), 3);
+
+        // Leaving that unused session for a stored one drops it. Leaving the
+        // stored one asks the daemon to discard it too, because this client
+        // never looked at its history, and the daemon keeps it.
+        let unused = attached_session_id(&runtime);
+        runtime
+            .open_stored_session(&with_timeline, &[])
+            .expect("open the stored session");
+        assert!(!is_stored(&repository, &unused));
+        runtime.start_new_session().expect("start a new session");
+        assert!(is_stored(&repository, &with_timeline.session_id));
+        assert_eq!(repository.list().expect("list stored sessions").len(), 3);
+
+        // Exiting with a session that never received a turn drops it as well.
+        let exit_draft = attached_session_id(&runtime);
+        assert!(is_stored(&repository, &exit_draft));
+        runtime.close_session();
+        assert!(!is_stored(&repository, &exit_draft));
+        assert!(is_stored(&repository, &with_timeline.session_id));
 
         // The non-interactive commands list the sessions and export one by an
         // id prefix, passing the daemon's JSON through.

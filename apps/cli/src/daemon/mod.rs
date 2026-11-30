@@ -7,5 +7,5 @@ mod resolve;
 mod runtime;
 mod ws;
 
-pub(crate) use client::domain_error_code;
+pub use client::domain_error_code;
 pub(crate) use runtime::DaemonRuntime;

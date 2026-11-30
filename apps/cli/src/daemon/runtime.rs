@@ -101,6 +101,9 @@ pub(crate) struct DaemonRuntime {
     /// This client started the session's latest turn, so storing its timeline
     /// is this client's job; a turn another client submits is theirs to store.
     drives_turns: bool,
+    /// The attached session is known to have received a turn. Until then it
+    /// may be a draft the daemon should drop when this client leaves it.
+    session_has_turn: bool,
 }
 
 impl DaemonRuntime {
@@ -113,7 +116,10 @@ impl DaemonRuntime {
             "[daemon-runtime] connected session={}",
             runtime.session_id.as_deref().unwrap_or("<none>")
         ));
-        runtime.apply_llm_client_version_from_build()?;
+        if let Err(err) = runtime.apply_llm_client_version_from_build() {
+            runtime.close_session();
+            return Err(err);
+        }
         Ok(runtime)
     }
 
@@ -184,6 +190,7 @@ impl DaemonRuntime {
             timeline_revision: 0,
             timeline_push_due: false,
             drives_turns: false,
+            session_has_turn: false,
         })
     }
 
@@ -209,12 +216,8 @@ impl DaemonRuntime {
         let snapshot = serde_json::from_value::<BridgeRuntimeSnapshot>(
             attached.get("snapshot").cloned().unwrap_or(Value::Null),
         )?;
-        if let Some(previous) = self.session_id.replace(session_id)
-            && let Err(err) = self
-                .client
-                .call("session.detach", json!({ "sessionId": previous }))
-        {
-            logging::log_event(&format!("[daemon-runtime] session.detach failed: {err}"));
+        if let Some(previous) = self.session_id.replace(session_id) {
+            self.release_session(&previous);
         }
         self.session_workspace_root = created
             .get("workspaceRoot")
@@ -229,6 +232,7 @@ impl DaemonRuntime {
         self.timeline_revision = 0;
         self.timeline_push_due = false;
         self.drives_turns = false;
+        self.session_has_turn = false;
         self.pending_local_client_turn_ids.clear();
         self.sync.events.clear();
         self.sync.clear_task_output();
@@ -236,6 +240,38 @@ impl DaemonRuntime {
         self.sync.subagent_message_cache.clear();
         self.sync.apply_snapshot(snapshot);
         Ok(created)
+    }
+
+    /// Detaches from a session this client is leaving. A session that never
+    /// received a turn is a draft nobody can find again, so the daemon is
+    /// asked to drop it; the daemon keeps any session that has history.
+    fn release_session(&mut self, session_id: &str) {
+        if let Err(err) = self
+            .client
+            .call("session.detach", json!({ "sessionId": session_id }))
+        {
+            logging::log_event(&format!("[daemon-runtime] session.detach failed: {err}"));
+        }
+        if self.session_has_turn {
+            return;
+        }
+        match self
+            .client
+            .call("session.discardDraft", json!({ "sessionId": session_id }))
+        {
+            Ok(result) => logging::log_event(&format!(
+                "[daemon-runtime] session.discardDraft session={session_id} discarded={}",
+                result.get("discarded").and_then(Value::as_bool) == Some(true)
+            )),
+            Err(err) => logging::log_event(&format!(
+                "[daemon-runtime] session.discardDraft failed: {err}"
+            )),
+        }
+    }
+
+    /// Id of the attached daemon session.
+    pub fn session_id(&self) -> Option<&str> {
+        self.session_id.as_deref()
     }
 
     fn apply_live_session_plan_metadata(&mut self, llm_history: &[ArchivedLlmMessage]) {
@@ -290,6 +326,7 @@ impl DaemonRuntime {
             stored.revision,
         );
         self.apply_live_session_plan_metadata(&archive.llm_history);
+        self.session_has_turn |= !archive.llm_history.is_empty();
         Ok(archive)
     }
 
@@ -350,6 +387,13 @@ impl DaemonRuntime {
     fn mark_local_turn(&mut self) {
         self.drives_turns = true;
         self.timeline_push_due = true;
+    }
+
+    /// The daemon accepted a new turn for the attached session.
+    fn mark_turn_started(&mut self) {
+        self.sync.is_busy_cache = true;
+        self.session_has_turn = true;
+        self.mark_local_turn();
     }
 
     /// True once a turn this client drives has settled and its timeline is
@@ -581,6 +625,7 @@ impl DaemonRuntime {
                     }
                 }
                 self.drives_turns = false;
+                self.session_has_turn = true;
                 self.sync.push_remote_user_turn(text);
             }
             "session.subagentEvents" if for_this_session => {
@@ -1208,23 +1253,26 @@ impl DaemonRuntime {
         if let Some(images) = explicit_images {
             params["explicitImages"] = serde_json::to_value(images)?;
         }
-        if let Some(rewind) = rewind {
-            params["rewind"] = serde_json::to_value(rewind)?;
-        }
-        self.submit_session_turn("session.submitUserTurn", params)?;
-        if let Some(rewind) = rewind {
-            self.rewindable_message_ids.insert(rewind.message_id);
-        }
-        Ok(())
+        self.submit_session_turn("session.submitUserTurn", params, rewind)
     }
 
-    pub fn start_implementing(&mut self) -> Result<()> {
-        self.submit_session_turn("session.startImplementing", json!({}))
+    /// Approves the recorded plan and submits the implementation turn; `rewind`
+    /// works as for `submit_user_turn`.
+    pub fn start_implementing(&mut self, rewind: Option<TurnRewindTarget>) -> Result<()> {
+        self.submit_session_turn("session.startImplementing", json!({}), rewind)
     }
 
-    fn submit_session_turn(&mut self, method: &str, mut params: Value) -> Result<()> {
+    fn submit_session_turn(
+        &mut self,
+        method: &str,
+        mut params: Value,
+        rewind: Option<TurnRewindTarget>,
+    ) -> Result<()> {
         if self.daemon_failed {
             return Err(anyhow!("daemon is already in a failed state."));
+        }
+        if let Some(rewind) = rewind {
+            params["rewind"] = serde_json::to_value(rewind)?;
         }
         let client_turn_id = uuid::Uuid::new_v4().to_string();
         self.pending_local_client_turn_ids
@@ -1250,8 +1298,10 @@ impl DaemonRuntime {
         // The turn is now running (or queued); the daemon's pushed snapshots
         // maintain the busy flag from here. Set the edge locally so callers
         // that immediately check is_busy (headless loop) don't exit early.
-        self.sync.is_busy_cache = true;
-        self.mark_local_turn();
+        self.mark_turn_started();
+        if let Some(rewind) = rewind {
+            self.rewindable_message_ids.insert(rewind.message_id);
+        }
         Ok(())
     }
 
@@ -1635,8 +1685,7 @@ impl DaemonRuntime {
             params["userMessage"] = Value::String(user_message.to_string());
         }
         let value = self.call_daemon("session.applyMcpPrompt", Some(params))?;
-        self.sync.is_busy_cache = true;
-        self.mark_local_turn();
+        self.mark_turn_started();
         let notice = value
             .get("notice")
             .and_then(Value::as_str)
@@ -2032,20 +2081,16 @@ impl DaemonRuntime {
         cleared
     }
 
-    /// Close the daemon session (headless runs are ephemeral). Best effort.
+    /// Leaves the daemon session when the client exits; a session that never
+    /// received a turn is dropped from the store. Best effort.
     pub fn close_session(&mut self) {
         if self.daemon_failed {
             return;
         }
-        let Some(session_id) = self.session_id.clone() else {
+        let Some(session_id) = self.session_id.take() else {
             return;
         };
-        if let Err(err) = self
-            .client
-            .call("session.detach", json!({ "sessionId": session_id }))
-        {
-            logging::log_event(&format!("[daemon-runtime] session.detach failed: {err}"));
-        }
+        self.release_session(&session_id);
         self.client.close();
     }
 }

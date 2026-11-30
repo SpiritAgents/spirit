@@ -387,8 +387,8 @@ impl RuntimeHandle {
         self.backend.submit_user_turn(text, explicit_images, rewind)
     }
 
-    pub fn start_implementing(&mut self) -> Result<()> {
-        self.backend.start_implementing()
+    pub fn start_implementing(&mut self, rewind: Option<TurnRewindTarget>) -> Result<()> {
+        self.backend.start_implementing(rewind)
     }
 
     pub fn list_mcp_servers(&mut self) -> Result<Vec<ManagedMcpServer>> {
@@ -534,6 +534,15 @@ impl RuntimeHandle {
 
     pub fn start_new_session(&mut self) -> Result<()> {
         self.backend.start_new_session()
+    }
+
+    pub fn session_id(&self) -> Option<&str> {
+        self.backend.session_id()
+    }
+
+    /// Leaves the daemon session when the client exits.
+    pub fn close_session(&mut self) {
+        self.backend.close_session()
     }
 
     pub fn run_session_start(&mut self, source: &str) -> Result<()> {

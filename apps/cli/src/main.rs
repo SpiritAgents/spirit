@@ -753,6 +753,17 @@ fn run_app(
     inline: &mut bool,
 ) -> Result<()> {
     let mut shell = TuiShell::new_with_mode(*inline)?;
+    let result = run_shell(terminal, options, inline, &mut shell);
+    shell.shutdown();
+    result
+}
+
+fn run_shell(
+    terminal: &mut Terminal<tui::InlineBackend>,
+    options: &GlobalCliOptions,
+    inline: &mut bool,
+    shell: &mut TuiShell,
+) -> Result<()> {
     if let Some(approval) = options.approval.as_deref() {
         shell.apply_cli_approval_level(approval)?;
     }
@@ -770,7 +781,7 @@ fn run_app(
         if let Some(next) = shell.take_pending_tui_mode() {
             apply_session_tui_switch(
                 terminal,
-                &mut shell,
+                shell,
                 inline,
                 &mut last_inline_viewport,
                 &mut last_inline_content_bottom,
@@ -823,7 +834,7 @@ fn run_app(
             events.push(event::read()?);
         }
 
-        process_event_batch(&mut shell, events, &mut paste_tracker);
+        process_event_batch(shell, events, &mut paste_tracker);
     }
 
     if *inline {

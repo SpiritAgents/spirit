@@ -165,9 +165,13 @@ impl TuiShell {
         let workspace_root = app_paths.workspace_root();
         let mut runtime = RuntimeHandle::new(config.clone(), workspace_root.clone())
             .context("Failed to initialize TypeScript runtime bridge")?;
-        let cli_metadata = runtime
-            .load_cli_host_metadata("agent")
-            .context("Failed to read shared host metadata")?;
+        let cli_metadata = match runtime.load_cli_host_metadata("agent") {
+            Ok(metadata) => metadata,
+            Err(err) => {
+                runtime.close_session();
+                return Err(err.context("Failed to read shared host metadata"));
+            }
+        };
         let rule_entries = cli_metadata.rule_entries;
         let skill_entries = cli_metadata.skill_entries;
         let extension_skill_entries = cli_metadata
@@ -441,6 +445,13 @@ impl TuiShell {
     pub fn request_quit(&mut self) {
         self.push_timeline_if_due();
         self.should_quit = true;
+    }
+
+    /// Leaves the daemon session when the TUI exits, so a session that never
+    /// received a turn does not stay behind in the session store.
+    pub fn shutdown(&mut self) {
+        self.push_timeline_if_due();
+        self.runtime.close_session();
     }
 
     pub fn move_foreground_tool_to_background(&mut self) {

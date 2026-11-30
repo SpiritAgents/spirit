@@ -976,7 +976,8 @@ impl TuiShell {
         }
 
         self.set_input_mode(MainInputMode::Agent);
-        if let Err(err) = self.submit_runtime_action(|runtime| runtime.start_implementing()) {
+        let rewind = self.rewind_target_for_last_message();
+        if let Err(err) = self.submit_runtime_action(|runtime| runtime.start_implementing(rewind)) {
             self.push_agent_message(err.to_string());
         }
     }
