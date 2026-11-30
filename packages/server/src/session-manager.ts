@@ -44,9 +44,10 @@ import {
   createSessionId,
   readSessionStorageKey,
   resolveSessionTranscriptFilePath,
-  RuntimeSessionStore,
   type BackgroundTaskOwner,
 } from "@spiritagent/sessions";
+import { RuntimeSessionStore } from "@spiritagent/sessions/store/runtime-session-store";
+import { openSessionStore, type SessionStore } from "@spiritagent/sessions/store/session-store";
 
 import {
   createServerRuntime,
@@ -144,19 +145,6 @@ interface ServerSession {
   createParams: CreateSessionParams;
   /** Current todo store scope key. */
   todoSessionKey: string;
-  /**
-   * Latest desktop timeline snapshot pushed by a host client (opaque payload;
-   * the daemon never derives it from llm_history). Revision is assigned here
-   * and increments per accepted push.
-   */
-  desktopTimeline?:
-    | {
-        revision: number;
-        timeline: unknown[];
-        updatedAtUnixMs: number;
-        presentationSequence?: number;
-      }
-    | undefined;
   /** Fingerprint of childSessions summaries; used to push archives when membership/status changes. */
   childSessionsFingerprint?: string;
   agentTurnWaiters?: Array<{
@@ -336,6 +324,7 @@ export class SessionManager {
     }
   >();
   private readonly spiritDataDir: string;
+  private readonly store: SessionStore;
   private taskOwner: Promise<BackgroundTaskOwner> | undefined;
   /** Shared per-workspace MCP services (also serve host.mcp* management RPCs). */
   readonly mcpRegistry: McpRegistry;
@@ -355,6 +344,7 @@ export class SessionManager {
     private readonly callbacks: SessionManagerCallbacks,
   ) {
     this.spiritDataDir = spiritDataDir;
+    this.store = openSessionStore(spiritDataDir);
     this.mcpRegistry = new McpRegistry(
       spiritDataDir,
       createExtensionMcpExtraConfigs(spiritDataDir, ["cli", "desktop"]),
@@ -487,9 +477,6 @@ export class SessionManager {
       polling: false,
       closing: false,
       operations: Promise.resolve(),
-      ...(runtimeResult.restoredDesktopTimeline
-        ? { desktopTimeline: runtimeResult.restoredDesktopTimeline }
-        : {}),
       pendingActiveSkills: [],
       createParams: {
         ...params,
@@ -791,7 +778,7 @@ export class SessionManager {
     }
     const storageKey = readSessionStorageKey(this.spiritDataDir, trimmed);
     const saved = storageKey
-      ? await new RuntimeSessionStore(this.spiritDataDir, storageKey).read()
+      ? new RuntimeSessionStore(this.spiritDataDir, storageKey).read()
       : undefined;
     return this.createSessionInner(
       {
@@ -1557,20 +1544,14 @@ export class SessionManager {
       session.runtimeResult.presentation.clear();
       session.runtimeResult.setActivePlanPath();
       session.info.isBusy = false;
-      session.desktopTimeline = {
-        revision: (session.desktopTimeline?.revision ?? 0) + 1,
-        timeline: [],
-        updatedAtUnixMs: Date.now(),
-        presentationSequence: session.runtimeResult.presentation.snapshot().sequence,
-      };
       // Match the legacy bridge's fresh-session semantics: todos reset with it.
       await createHostTodoStore({
         spiritDataDir: this.spiritDataDir,
         scope: { sessionKey: session.todoSessionKey },
       }).purge();
-      await session.runtimeResult.persist({
-        initialized: true,
-        desktopTimeline: session.desktopTimeline,
+      await session.runtimeResult.persist({ initialized: true });
+      this.store.replaceTimeline(sessionId, [], {
+        presentationSequence: session.runtimeResult.presentation.snapshot().sequence,
       });
       this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
     });
@@ -1613,19 +1594,15 @@ export class SessionManager {
         extractActivePlanPathFromLlmHistory(runtime.history()),
       );
       // Import the matching UI baseline before any new journal events can arrive.
-      session.desktopTimeline = importedTimeline
-        ? {
-            revision: (session.desktopTimeline?.revision ?? 0) + 1,
-            timeline: structuredClone(importedTimeline),
-            updatedAtUnixMs: Date.now(),
-            presentationSequence: session.runtimeResult.presentation.snapshot().sequence,
-          }
-        : undefined;
+      if (importedTimeline) {
+        this.store.replaceTimeline(sessionId, importedTimeline, {
+          presentationSequence: session.runtimeResult.presentation.snapshot().sequence,
+        });
+      } else {
+        this.store.clearTimeline(sessionId);
+      }
       await session.runtimeResult.restoreTaskNotifications();
-      await session.runtimeResult.persist({
-        initialized: true,
-        desktopTimeline: session.desktopTimeline ?? null,
-      });
+      await session.runtimeResult.persist({ initialized: true });
     });
   }
 
@@ -1635,15 +1612,15 @@ export class SessionManager {
       ...session.runtimeResult.runtime.toArchive(messages as never, assistantAux as never),
       presentation: session.runtimeResult.presentation.snapshot(),
     };
-    const stored = session.desktopTimeline;
+    const stored = this.store.readTimeline(sessionId);
     if (!stored) {
       return archive;
     }
     return {
       ...archive,
-      desktopMessageTimeline: stored.timeline,
+      desktopMessageTimeline: stored.turns,
       desktopMessageTimelineRevision: stored.revision,
-      desktopPresentationSequence: stored.presentationSequence ?? 0,
+      desktopPresentationSequence: stored.presentationSequence,
     };
   }
 
@@ -1665,30 +1642,25 @@ export class SessionManager {
       throw new Error("A presentation cursor is required for a desktop timeline.");
     }
     return this.serializeSession(session, async () => {
-      if (presentationSequence < (session.desktopTimeline?.presentationSequence ?? 0)) {
+      const cursor = this.store.readTimelineState(sessionId)?.presentationSequence ?? 0;
+      if (presentationSequence < cursor) {
         throw new Error("The timeline is older than the saved presentation cursor.");
       }
       session.runtimeResult.presentation.acknowledge(presentationSequence);
-      const revision = (session.desktopTimeline?.revision ?? 0) + 1;
-      session.desktopTimeline = {
-        revision,
-        timeline,
-        updatedAtUnixMs: Date.now(),
-        presentationSequence,
-      };
-      await session.runtimeResult.persist({ desktopTimeline: session.desktopTimeline });
+      const revision = this.store.replaceTimeline(sessionId, timeline, { presentationSequence });
+      await session.runtimeResult.persist();
       this.callbacks.broadcastDesktopTimelineUpdated?.(sessionId, revision);
       return { ok: true, revision };
     });
   }
 
   getDesktopTimeline(sessionId: string): { revision: number; timeline: unknown[] } | null {
-    const session = this.requireSession(sessionId);
-    const stored = session.desktopTimeline;
+    this.requireSession(sessionId);
+    const stored = this.store.readTimeline(sessionId);
     if (!stored) {
       return null;
     }
-    return { revision: stored.revision, timeline: stored.timeline };
+    return { revision: stored.revision, timeline: stored.turns };
   }
 
   async exportState(sessionId: string): Promise<unknown> {

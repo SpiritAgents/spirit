@@ -12,6 +12,7 @@ const MIGRATIONS: readonly string[] = [
     id TEXT PRIMARY KEY,
     kind TEXT NOT NULL,
     workspace_root TEXT NOT NULL,
+    conversation_key TEXT,
     title TEXT,
     title_source TEXT,
     git_branch TEXT,

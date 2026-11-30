@@ -196,6 +196,25 @@ it("keeps the presentation journal as an acknowledged, append-only window", asyn
   expect(store.readPresentation(id)).toEqual({ sequence: 5, entries: [] });
 });
 
+it.each([
+  { sequence: -1, entries: [] },
+  { sequence: 0.5, entries: [] },
+  { sequence: 1, entries: [{ sequence: 2, kind: "user" as const, text: "invalid" }] },
+  { sequence: 2, entries: [{ sequence: 0, kind: "user" as const, text: "invalid" }] },
+  {
+    sequence: 2,
+    entries: [
+      { sequence: 2, kind: "user" as const, text: "second" },
+      { sequence: 1, kind: "user" as const, text: "first" },
+    ],
+  },
+])("rejects an invalid presentation cursor or ordering: %j", async (presentation) => {
+  const { store } = await fixture();
+  const id = newSession(store);
+  expect(() => store.savePresentation(id, presentation)).toThrow("Invalid presentation journal");
+  expect(store.readPresentation(id)).toEqual({ sequence: 0, entries: [] });
+});
+
 it("stores a timeline one turn per row and rewrites only changed turns", async () => {
   const { store } = await fixture();
   const id = newSession(store);

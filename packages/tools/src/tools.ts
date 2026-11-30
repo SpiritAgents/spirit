@@ -1572,12 +1572,15 @@ export class NodeHostToolService<
     const dataRoot = canonicalWritePath(this.spiritDataDir);
     const transcripts = resolveTranscriptsDir(dataRoot);
     const relative = path.relative(transcripts, canonical).replaceAll("\\", "/");
-    if (/^[a-f0-9]{32}\/background-tasks(?:\/|$)/u.test(relative)) {
+    if (/^(?!\.\.)[^/]+\/background-tasks(?:\/|$)/u.test(relative)) {
       throw new Error("Background task records and output are read-only host-managed files.");
     }
     const dataRelative = path.relative(dataRoot, canonical).replaceAll("\\", "/");
     if (/^session-storage-index(?:\/|$)/u.test(dataRelative)) {
       throw new Error("Session storage identities are read-only host-managed files.");
+    }
+    if (/^(?:sessions\.db(?:-wal|-shm)?$|blobs(?:\/|$))/u.test(dataRelative)) {
+      throw new Error("Session storage is a read-only host-managed file.");
     }
     return target;
   }

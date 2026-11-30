@@ -183,6 +183,7 @@ for (const [name, { directory }] of packages) {
         !typeOnly &&
         !sessionStoreOwners.has(name) &&
         !relative.startsWith(sessionStoreDirectory) &&
+        !/\.test\.[cm]?[jt]sx?$/u.test(file) &&
         importsSessionStore(relative, specifier)
       ) {
         errors.push(`${relative}: only the daemon and the ACP server may use the session store`);

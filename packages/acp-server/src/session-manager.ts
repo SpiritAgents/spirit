@@ -13,15 +13,16 @@ import {
 import {
   createBackgroundTaskOwner,
   createSessionId,
-  acquireRuntimeSessionLease,
   deleteTranscriptSessionDir,
-  FileBackgroundTaskStore,
   isBackgroundTaskOwnerAlive,
   isSessionId,
   readSessionStorageKey,
   resolveSessionTranscriptFilePath,
   type BackgroundTaskOwner,
 } from "@spiritagent/sessions";
+import { SessionBackgroundTaskStore } from "@spiritagent/sessions/store/background-task-store";
+import { acquireRuntimeSessionLease } from "@spiritagent/sessions/store/runtime-session-lease";
+import { openSessionStore } from "@spiritagent/sessions/store/session-store";
 import { createSubagentWorkspaceBootstrap } from "@spiritagent/workspace";
 import {
   isEmptyModelRef,
@@ -640,7 +641,7 @@ export class SessionManager {
         owner.owner,
       );
       try {
-        const store = new FileBackgroundTaskStore({
+        const store = new SessionBackgroundTaskStore({
           spiritDataDir: this.globalConfig.spiritDataDir,
           ownerSessionId: sessionKey,
           owner: owner.owner,
@@ -652,6 +653,7 @@ export class SessionManager {
           throw new Error(
             "This session has active tasks in another runtime. Close it in that host before deleting it.",
           );
+        await openSessionStore(this.globalConfig.spiritDataDir).deleteSession(sessionId);
         await deleteTranscriptSessionDir(this.globalConfig.spiritDataDir, sessionId);
       } finally {
         await lease.release();

@@ -2,8 +2,9 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { FileBackgroundTaskStore } from "./background-task-store.js";
-import { RuntimeSessionStore, type RuntimePresentationState } from "./runtime-session-store.js";
+import { SessionBackgroundTaskStore } from "./store/background-task-store.js";
+import { RuntimeSessionStore } from "./store/runtime-session-store.js";
+import { closeSessionStore } from "./store/session-store.js";
 import {
   bindSessionStorageKey,
   ensureSessionStorageKey,
@@ -15,7 +16,10 @@ import { deleteTranscriptSessionDir, resolveTranscriptSessionDir } from "./trans
 const directories: string[] = [];
 afterEach(async () => {
   await Promise.all(
-    directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })),
+    directories.splice(0).map((directory) => {
+      closeSessionStore(directory);
+      return rm(directory, { recursive: true, force: true });
+    }),
   );
 });
 
@@ -33,7 +37,15 @@ it("keeps running task files and runtime recovery stable when a conversation get
   expect(isSessionId(key)).toBe(true);
   expect(resolveTranscriptSessionDir(root, key)).toBe(path.join(root, "transcripts", key));
   expect(await ensureSessionStorageKey(root, provisional)).toBe(key);
-  const tasks = new FileBackgroundTaskStore({
+  const state = {
+    sessionId: key,
+    workspaceRoot: root,
+    agentMode: "plan" as const,
+    initialized: true,
+    archive: { messages: [], assistantAux: [], llmHistory: [] },
+  };
+  new RuntimeSessionStore(root, key).save(state);
+  const tasks = new SessionBackgroundTaskStore({
     spiritDataDir: root,
     ownerSessionId: key,
     owner: { id: "owner", pid: process.pid },
@@ -47,16 +59,6 @@ it("keeps running task files and runtime recovery stable when a conversation get
     argumentsJson: "{}",
   });
   await tasks.appendOutput(task.id, "before\n");
-  const runtimeStore = new RuntimeSessionStore(root, key);
-  const state = {
-    version: 1 as const,
-    sessionId: key,
-    workspaceRoot: root,
-    agentMode: "plan" as const,
-    initialized: true,
-    archive: { messages: [], assistantAux: [], llmHistory: [] },
-  };
-  await runtimeStore.save(state);
   await mkdir(resolveTranscriptSessionDir(root, permanent), { recursive: true });
   await bindSessionStorageKey(root, permanent, key);
   await tasks.appendOutput(task.id, "after\n");
@@ -65,9 +67,11 @@ it("keeps running task files and runtime recovery stable when a conversation get
   expect(resolveTranscriptSessionDir(root, permanent)).toBe(
     resolveTranscriptSessionDir(root, provisional),
   );
-  expect(await new RuntimeSessionStore(root, permanent).read()).toEqual(state);
   expect(
-    await new FileBackgroundTaskStore({
+    new RuntimeSessionStore(root, readSessionStorageKey(root, permanent)!).read(),
+  ).toMatchObject({ sessionId: key, workspaceRoot: root, agentMode: "plan", initialized: true });
+  expect(
+    await new SessionBackgroundTaskStore({
       spiritDataDir: root,
       ownerSessionId: key,
       owner: { id: "new-owner", pid: process.pid },
@@ -92,31 +96,4 @@ it("does not reassign a conversation or discard existing destination transcript 
     "already has transcript data",
   );
   expect(await readFile(path.join(directory, "transcript.json"), "utf8")).toBe("existing");
-});
-
-it.each<RuntimePresentationState>([
-  { sequence: -1, entries: [] },
-  { sequence: 0.5, entries: [] },
-  { sequence: 1, entries: [{ sequence: 2, kind: "user", text: "invalid" }] },
-  { sequence: 2, entries: [{ sequence: 0, kind: "user", text: "invalid" }] },
-  {
-    sequence: 2,
-    entries: [
-      { sequence: 2, kind: "user", text: "second" },
-      { sequence: 1, kind: "user", text: "first" },
-    ],
-  },
-])("rejects an invalid persisted presentation cursor or ordering: %j", async (presentation) => {
-  const root = await fixture();
-  const store = new RuntimeSessionStore(root, "journal");
-  await store.save({
-    version: 1,
-    sessionId: "journal",
-    workspaceRoot: root,
-    agentMode: "agent",
-    initialized: true,
-    archive: { messages: [], assistantAux: [], llmHistory: [] },
-    presentation,
-  });
-  await expect(store.read()).rejects.toThrow("Invalid persisted runtime session");
 });

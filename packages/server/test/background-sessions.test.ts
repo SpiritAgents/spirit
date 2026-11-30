@@ -14,11 +14,12 @@ import {
 import {
   createBackgroundTaskOwner,
   ensureSessionStorageKey,
-  FileBackgroundTaskStore,
   isSessionId,
   readSessionStorageKey,
-  RuntimeSessionStore,
 } from "@spiritagent/sessions";
+import { SessionBackgroundTaskStore } from "@spiritagent/sessions/store/background-task-store";
+import { RuntimeSessionStore } from "@spiritagent/sessions/store/runtime-session-store";
+import { openSessionStore } from "@spiritagent/sessions/store/session-store";
 import { SessionManager } from "../src/session-manager.js";
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -288,10 +289,8 @@ it("starts two streamed default-delay shells before either hands off", async () 
   expect(requests).toHaveLength(1);
   await manager.closeSession(sessionId);
   for (const task of tasks) {
-    const record = JSON.parse(
-      await readFile(path.join(path.dirname(task.outputPath), `${task.id}.json`), "utf8"),
-    );
-    expect(record.status).toBe("stopped");
+    const record = openSessionStore(dataDir).getBackgroundTask(task.ownerSessionId, task.id);
+    expect(record?.status).toBe("stopped");
   }
 });
 
@@ -550,10 +549,8 @@ it("reset and explicit close stop work while reset preserves an intentionally em
     .snapshot(restored.sessionId)
     .backgroundTasks!.find((entry) => entry.status === "running")!;
   await manager.closeSession(restored.sessionId);
-  const record = JSON.parse(
-    await readFile(path.join(path.dirname(task.outputPath), `${task.id}.json`), "utf8"),
-  );
-  expect(record.status).toBe("stopped");
+  const record = openSessionStore(dataDir).getBackgroundTask(task.ownerSessionId, task.id);
+  expect(record?.status).toBe("stopped");
 });
 
 it("restores interrupted work and its UI timeline without invoking the model or duplicating notices", async () => {
@@ -561,22 +558,7 @@ it("restores interrupted work and its UI timeline without invoking the model or 
   const conversationKey = "ephemeral://recovery";
   const storageKey = await ensureSessionStorageKey(dataDir, conversationKey);
   const owner = await createBackgroundTaskOwner(dataDir);
-  const tasks = new FileBackgroundTaskStore({
-    spiritDataDir: dataDir,
-    ownerSessionId: storageKey,
-    owner: owner.owner,
-  });
-  const task = await tasks.create({
-    ownerSessionId: storageKey,
-    runtimeId: "main",
-    toolCallId: "orphan",
-    kind: "shell",
-    input: "previous check",
-    argumentsJson: "{}",
-  });
-  await tasks.save({ ...task, status: "running", background: true, elapsedMs: 175 });
-  await new RuntimeSessionStore(dataDir, storageKey).save({
-    version: 1,
+  new RuntimeSessionStore(dataDir, storageKey).save({
     sessionId: storageKey,
     workspaceRoot,
     agentMode: "plan",
@@ -591,12 +573,22 @@ it("restores interrupted work and its UI timeline without invoking the model or 
         },
       ],
     },
-    desktopTimeline: {
-      revision: 4,
-      timeline: [{ id: "existing-turn" }],
-      updatedAtUnixMs: Date.now(),
-    },
   });
+  openSessionStore(dataDir).replaceTimeline(storageKey, [{ id: "existing-turn" }]);
+  const tasks = new SessionBackgroundTaskStore({
+    spiritDataDir: dataDir,
+    ownerSessionId: storageKey,
+    owner: owner.owner,
+  });
+  const task = await tasks.create({
+    ownerSessionId: storageKey,
+    runtimeId: "main",
+    toolCallId: "orphan",
+    kind: "shell",
+    input: "previous check",
+    argumentsJson: "{}",
+  });
+  await tasks.save({ ...task, status: "running", background: true, elapsedMs: 175 });
   await owner.close();
   const requests = scriptedModel(() => response("unexpected"));
   const { manager } = managerFor(dataDir);
@@ -610,7 +602,7 @@ it("restores interrupted work and its UI timeline without invoking the model or 
   });
   expect(snapshot.backgroundTaskNotifications).toHaveLength(1);
   expect(manager.getDesktopTimeline(first.sessionId)).toEqual({
-    revision: 4,
+    revision: 1,
     timeline: [{ id: "existing-turn" }],
   });
   await manager.replaceConfig(first.sessionId);
@@ -1336,7 +1328,7 @@ it("persists and reuses a continued session worktree across restart", async () =
   });
   expect(manager.getSession(targetId)?.worktreePath).toBe(created.worktreePath);
   const storageKey = readSessionStorageKey(dataDir, targetId)!;
-  const saved = await new RuntimeSessionStore(dataDir, storageKey).read();
+  const saved = new RuntimeSessionStore(dataDir, storageKey).read();
   expect(saved).toMatchObject({
     workspaceRoot: created.worktreePath,
     workLocation: "worktree",

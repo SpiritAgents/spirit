@@ -77,11 +77,6 @@ import {
 import {
   createBackgroundTaskOwner,
   isBackgroundTaskOwnerAlive,
-  FileBackgroundTaskStore,
-  RuntimeSessionStore,
-  acquireRuntimeSessionLease,
-  type RuntimeSessionLease,
-  type RuntimeSessionState,
   ensureSessionStorageKey,
   createSessionId,
   bindSessionStorageKey,
@@ -92,6 +87,13 @@ import {
   resolveTranscriptSessionDir,
   type BackgroundTaskOwner,
 } from "@spiritagent/sessions";
+import { SessionBackgroundTaskStore } from "@spiritagent/sessions/store/background-task-store";
+import {
+  acquireRuntimeSessionLease,
+  type RuntimeSessionLease,
+} from "@spiritagent/sessions/store/runtime-session-lease";
+import { RuntimeSessionStore } from "@spiritagent/sessions/store/runtime-session-store";
+import { openSessionStore } from "@spiritagent/sessions/store/session-store";
 import {
   createNestedAgentsTracker,
   extractActivePlanPathFromLlmHistory,
@@ -262,11 +264,7 @@ export interface ServerRuntimeResult extends ServerRuntimeBindings {
   worktreeBranch?: string;
   restoredFromDisk: boolean;
   tasks: SessionTaskManager;
-  restoredDesktopTimeline: RuntimeSessionState["desktopTimeline"];
-  persist(options?: {
-    initialized?: boolean;
-    desktopTimeline?: RuntimeSessionState["desktopTimeline"] | null;
-  }): Promise<void>;
+  persist(options?: { initialized?: boolean }): Promise<void>;
   restoreTaskNotifications(): Promise<void>;
   reconfigure(options: ServerRuntimeOptions): Promise<ServerRuntimeResult>;
   dispose(): Promise<void>;
@@ -314,7 +312,7 @@ export async function createServerRuntime(
       owner.owner,
     );
     lease = sessionLease;
-    const saved = await sessionStore.read();
+    const saved = sessionStore.read();
     if (options.requireExisting && !saved) throw new Error("Stored session not found.");
     if (saved && path.resolve(saved.workspaceRoot) !== path.resolve(options.workspaceRoot)) {
       throw new Error("The stored session belongs to a different workspace.");
@@ -322,10 +320,18 @@ export async function createServerRuntime(
     let result: ServerRuntimeResult;
     let closed = false;
     let initialized = saved?.initialized ?? false;
-    let desktopTimeline: RuntimeSessionState["desktopTimeline"] = saved
-      ? saved.desktopTimeline
-      : { revision: 0, timeline: [], updatedAtUnixMs: Date.now(), presentationSequence: 0 };
     const presentation = new PresentationJournal(saved?.presentation);
+    // A timeline is stored before its journal acknowledgement; after a crash between the two,
+    // the timeline's cursor is the truth.
+    if (saved) {
+      presentation.acknowledge(
+        Math.min(
+          openSessionStore(options.spiritDataDir).readTimelineState(sessionId)
+            ?.presentationSequence ?? 0,
+          presentation.snapshot().sequence,
+        ),
+      );
+    }
     const onEvent: ServerRuntimeOptions["onEvent"] = (event) =>
       options.onEvent(event, presentation.append({ kind: "runtime", event }));
     const report = (error: unknown, taskId?: string): void =>
@@ -334,17 +340,10 @@ export async function createServerRuntime(
         error: error instanceof Error ? error.message : String(error),
         ...(taskId ? { taskId } : {}),
       });
-    const persist = async (
-      state: {
-        initialized?: boolean;
-        desktopTimeline?: RuntimeSessionState["desktopTimeline"] | null;
-      } = {},
-    ): Promise<void> => {
+    const persist = async (state: { initialized?: boolean } = {}): Promise<void> => {
       initialized ||= state.initialized === true || result.runtime.history().length > 0;
-      if ("desktopTimeline" in state) desktopTimeline = state.desktopTimeline ?? undefined;
       const activePlanPath = result.activePlanPathSnapshot();
-      await sessionStore.save({
-        version: 1,
+      sessionStore.save({
         sessionId: sessionId,
         workspaceRoot: result.workspaceRoot,
         agentMode: result.agentModeSnapshot(),
@@ -360,10 +359,9 @@ export async function createServerRuntime(
         initialized,
         archive: result.runtime.toArchive([], []),
         presentation: presentation.snapshot(),
-        ...(desktopTimeline ? { desktopTimeline } : {}),
       });
     };
-    const taskStore = new FileBackgroundTaskStore({
+    const taskStore = new SessionBackgroundTaskStore({
       spiritDataDir: options.spiritDataDir,
       ownerSessionId: sessionId,
       owner: owner.owner,
@@ -433,7 +431,6 @@ export async function createServerRuntime(
         ...(conversationKey ? { conversationKey } : {}),
         ...(prepared.providerId ? { providerId: prepared.providerId } : {}),
         restoredFromDisk: saved?.initialized === true,
-        restoredDesktopTimeline: desktopTimeline,
         tasks,
         presentation,
         persist,
@@ -475,6 +472,12 @@ export async function createServerRuntime(
       return result;
     };
     bind(prepared);
+    if (!saved) {
+      // Task records reference the session row, so it exists before the first turn. The empty
+      // timeline baseline lets a client replay the complete journal from the start.
+      await persist();
+      openSessionStore(options.spiritDataDir).initializeTimeline(sessionId);
+    }
     await tasks.restore();
     if (saved) runtime.replaceFromArchive(saved.archive);
     await runtime.restoreBackgroundTaskNotifications();

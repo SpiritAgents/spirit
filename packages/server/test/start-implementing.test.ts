@@ -7,7 +7,8 @@ import {
   createLlmMessageContentFromText,
   setLlmFetchTransportOverrideForTests,
 } from "@spiritagent/agent-core";
-import { readSessionStorageKey, RuntimeSessionStore } from "@spiritagent/sessions";
+import { readSessionStorageKey } from "@spiritagent/sessions";
+import { RuntimeSessionStore } from "@spiritagent/sessions/store/runtime-session-store";
 import { SessionManager } from "../src/session-manager.js";
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -117,9 +118,9 @@ it.each(["cli", "desktop"] as const)(
       dataDir,
       readSessionStorageKey(dataDir, params.conversationKey)!,
     );
-    const saved = (await store.read())!;
+    const saved = store.read()!;
     expect(saved.activePlanPath).toMatch(/implementation\.md$/);
-    await store.save({
+    store.save({
       ...saved,
       archive: {
         ...saved.archive,

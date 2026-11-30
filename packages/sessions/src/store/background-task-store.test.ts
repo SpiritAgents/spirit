@@ -1,21 +1,27 @@
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { FileBackgroundTaskStore } from "./background-task-store.js";
-import { backgroundTaskOutputKind } from "./background-task-path.js";
+
+import { backgroundTaskOutputKind } from "../background-task-path.js";
+import { SessionBackgroundTaskStore } from "./background-task-store.js";
+import { closeSessionStore, openSessionStore } from "./session-store.js";
 
 const directories: string[] = [];
 afterEach(async () => {
   for (const directory of directories.splice(0)) {
+    closeSessionStore(directory);
     await rm(directory, { recursive: true, force: true });
   }
 });
 
-async function fixture(ownerSessionId = "conversation") {
+async function fixture() {
   const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-background-store-"));
   directories.push(spiritDataDir);
-  const store = new FileBackgroundTaskStore({
+  const ownerSessionId = randomUUID();
+  openSessionStore(spiritDataDir).createSession({ id: ownerSessionId, workspaceRoot: "/w" });
+  const store = new SessionBackgroundTaskStore({
     spiritDataDir,
     ownerSessionId,
     owner: { id: "test-owner", pid: process.pid },
@@ -23,6 +29,7 @@ async function fixture(ownerSessionId = "conversation") {
   return {
     store,
     spiritDataDir,
+    ownerSessionId,
     create: (kind: "shell" | "subagent" = "shell") =>
       store.create({
         ownerSessionId,
@@ -43,7 +50,9 @@ describe("background task storage", () => {
     expect(backgroundTaskOutputKind(records[0]!.outputPath)).toBe("shell");
     expect(backgroundTaskOutputKind(records[1]!.outputPath)).toBe("subagent");
     expect(await store.list()).toHaveLength(2);
-    expect((await readdir(store.directory)).some((name) => name.endsWith(".lock"))).toBe(false);
+    expect((await readdir(store.directory)).sort()).toEqual(
+      records.map((record) => path.basename(record.outputPath)).sort(),
+    );
   });
 
   it("serializes live output and keeps the full file beyond the returned tail", async () => {
@@ -79,14 +88,12 @@ describe("background task storage", () => {
     await expect(store.save(terminal)).rejects.toThrow("cannot become pending");
   });
 
-  it("reports output and corrupt metadata errors without success-shaped fallbacks", async () => {
+  it("reports a missing output file instead of a success-shaped fallback", async () => {
     const { store, create } = await fixture();
     const record = await create();
     await rm(record.outputPath);
     await expect(store.appendOutput(record.id, "lost")).rejects.toThrow();
     await expect(store.readOutputTail(record.id, 10)).rejects.toThrow();
-    await writeFile(path.join(store.directory, `${record.id}.json`), "{invalid");
-    await expect(store.list()).rejects.toThrow();
   });
 
   it("does not accept path traversal or record identity changes", async () => {
@@ -102,7 +109,7 @@ describe("background task storage", () => {
   });
 
   it("recovers only dead owners without counting downtime or duplicating terminal events", async () => {
-    const { store, create, spiritDataDir } = await fixture();
+    const { store, create, spiritDataDir, ownerSessionId } = await fixture();
     const record = await create();
     await store.save({
       ...record,
@@ -111,9 +118,9 @@ describe("background task storage", () => {
       elapsedMs: 12000,
       updatedAtUnixMs: record.startedAtUnixMs + 12000,
     });
-    const restored = new FileBackgroundTaskStore({
+    const restored = new SessionBackgroundTaskStore({
       spiritDataDir,
-      ownerSessionId: "conversation",
+      ownerSessionId,
       owner: { id: "new-owner", pid: process.pid },
     });
     expect(await restored.recoverInterrupted(async () => true)).toEqual([]);
@@ -135,12 +142,21 @@ describe("background task storage", () => {
   it("returns no tasks for a new session while retaining isolation between sessions", async () => {
     const { create, spiritDataDir } = await fixture();
     const record = await create();
-    const other = new FileBackgroundTaskStore({
+    const otherSessionId = randomUUID();
+    openSessionStore(spiritDataDir).createSession({ id: otherSessionId, workspaceRoot: "/w" });
+    const other = new SessionBackgroundTaskStore({
       spiritDataDir,
-      ownerSessionId: "other-conversation",
+      ownerSessionId: otherSessionId,
       owner: { id: "same-owner", pid: process.pid },
     });
     expect(await other.list()).toEqual([]);
     await expect(other.readOutputTail(record.id, 10)).rejects.toThrow();
+  });
+
+  it("removes task records together with their session", async () => {
+    const { store, create, spiritDataDir, ownerSessionId } = await fixture();
+    await create();
+    await openSessionStore(spiritDataDir).deleteSession(ownerSessionId);
+    expect(await store.list()).toEqual([]);
   });
 });

@@ -64,15 +64,17 @@ import {
   resolveTranscriptSessionDir,
   createBackgroundTaskOwner,
   type BackgroundTaskOwner,
-  FileBackgroundTaskStore,
   isBackgroundTaskOwnerAlive,
   ensureSessionStorageKey,
   isSessionId,
   readSessionStorageKey,
-  RuntimeSessionStore,
+} from "@spiritagent/sessions";
+import { SessionBackgroundTaskStore } from "@spiritagent/sessions/store/background-task-store";
+import {
   acquireRuntimeSessionLease,
   type RuntimeSessionLease,
-} from "@spiritagent/sessions";
+} from "@spiritagent/sessions/store/runtime-session-lease";
+import { RuntimeSessionStore } from "@spiritagent/sessions/store/runtime-session-store";
 import {
   createSubagentWorkspaceBootstrap,
   readGitBranchLabelForBasicInfo,
@@ -153,7 +155,7 @@ export async function createAcpRuntime(
       owner.owner,
     );
     lease = sessionLease;
-    const saved = await sessionStore.read();
+    const saved = sessionStore.read();
     let modelRef = options.modelRef ?? saved?.modelRef;
     if (options.requireExisting && !saved) throw new Error("Stored ACP session not found.");
     if (
@@ -174,8 +176,7 @@ export async function createAcpRuntime(
       });
     const persist = async () => {
       if (!result) throw new Error("ACP runtime is not initialized.");
-      await sessionStore.save({
-        version: 1,
+      sessionStore.save({
         sessionId: sessionId,
         workspaceRoot: result.workspaceRoot,
         agentMode: result.agentModeSnapshot(),
@@ -189,7 +190,7 @@ export async function createAcpRuntime(
         archive: result.runtime.toArchive([], []),
       });
     };
-    const store = new FileBackgroundTaskStore({
+    const store = new SessionBackgroundTaskStore({
       spiritDataDir: config.spiritDataDir,
       ownerSessionId: sessionId,
       owner: owner.owner,

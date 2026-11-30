@@ -1,21 +1,25 @@
+import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, it } from "vitest";
-import { FileBackgroundTaskStore } from "./background-task-store.js";
+import { SessionBackgroundTaskStore } from "./store/background-task-store.js";
+import { closeSessionStore, openSessionStore } from "./store/session-store.js";
 import { NodeHostToolService } from "@spiritagent/tools";
 
 it("keeps task logs readable while denying file-tool mutation, including symlink aliases", async () => {
   const workspaceRoot = await mkdtemp(path.join(tmpdir(), "task-readonly-"));
   const spiritDataDir = path.join(workspaceRoot, "data");
   try {
-    const store = new FileBackgroundTaskStore({
+    const sessionId = randomUUID();
+    openSessionStore(spiritDataDir).createSession({ id: sessionId, workspaceRoot });
+    const store = new SessionBackgroundTaskStore({
       spiritDataDir,
-      ownerSessionId: "session",
+      ownerSessionId: sessionId,
       owner: { id: "test", pid: process.pid },
     });
     const task = await store.create({
-      ownerSessionId: "session",
+      ownerSessionId: sessionId,
       runtimeId: "main",
       kind: "shell",
       toolCallId: "call",
@@ -49,6 +53,7 @@ it("keeps task logs readable while denying file-tool mutation, including symlink
     }
     expect(await readFile(task.outputPath, "utf8")).toBe("output");
   } finally {
+    closeSessionStore(spiritDataDir);
     await rm(workspaceRoot, { recursive: true, force: true });
   }
 });

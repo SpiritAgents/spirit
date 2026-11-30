@@ -6,7 +6,6 @@ import type {
   AgentMode,
   BackgroundTaskRecord,
   ChatArchive,
-  RuntimeEvent,
   SubagentSessionArchiveEntry,
   SubagentSessionOrigin,
 } from "@spiritagent/agent-core";
@@ -14,6 +13,10 @@ import type { WorkLocationKind } from "@spiritagent/api/work-location";
 import type { ModelRef } from "@spiritagent/config";
 import type { HostRecordedFileChange } from "@spiritagent/workspace";
 
+import type {
+  RuntimePresentationEntry,
+  RuntimePresentationState,
+} from "../runtime-presentation.js";
 import type { HostTodoRecord } from "../todo-store.js";
 
 import { SessionDatabase, type SqlRow, type SqlValue } from "./database.js";
@@ -47,6 +50,8 @@ export interface StoredSession {
   id: string;
   kind: StoredSessionKind;
   workspaceRoot: string;
+  /** Chat file path a host addresses the session by. */
+  conversationKey?: string;
   title?: string;
   titleSource?: StoredSessionTitleSource;
   gitBranch?: string;
@@ -73,6 +78,7 @@ export interface CreateStoredSessionInput {
   id: string;
   kind?: StoredSessionKind;
   workspaceRoot: string;
+  conversationKey?: string;
   title?: string;
   titleSource?: StoredSessionTitleSource;
   gitBranch?: string;
@@ -94,6 +100,7 @@ export interface CreateStoredSessionInput {
 export interface StoredSessionPatch {
   kind?: StoredSessionKind;
   workspaceRoot?: string;
+  conversationKey?: string | null;
   title?: string | null;
   titleSource?: StoredSessionTitleSource | null;
   gitBranch?: string | null;
@@ -110,18 +117,6 @@ export interface StoredSessionPatch {
   origin?: StoredSessionOrigin | null;
   initialized?: boolean;
   clientState?: Record<string, unknown> | null;
-}
-
-export type RuntimePresentationPayload =
-  | { kind: "runtime"; event: RuntimeEvent<unknown> }
-  | { kind: "user"; text: string; explicitWorkspaceFiles?: unknown[]; clientTurnId?: string };
-
-export type RuntimePresentationEntry = RuntimePresentationPayload & { sequence: number };
-
-/** Runtime events a client has not yet acknowledged with a timeline, and the last sequence. */
-export interface RuntimePresentationState {
-  sequence: number;
-  entries: RuntimePresentationEntry[];
 }
 
 export interface StoredTimeline {
@@ -209,7 +204,7 @@ type HistoryEntry = ChatArchive["llmHistory"][number];
 const INLINE_FILE_CONTENT_MAX_BYTES = 256 * 1024;
 const MAIN_TIMELINE_SCOPE = "";
 
-const SESSION_COLUMNS = `id, kind, workspace_root, title, title_source, git_branch, work_location,
+const SESSION_COLUMNS = `id, kind, workspace_root, conversation_key, title, title_source, git_branch, work_location,
   worktree_path, worktree_branch, agent_mode, model_ref, approval_level, loop_enabled,
   active_plan_path, pinned_at, created_at, updated_at, origin, initialized, client_state`;
 
@@ -233,7 +228,26 @@ function jsonOrNull(value: unknown): string | null {
   return value === undefined || value === null ? null : JSON.stringify(value);
 }
 
+function assertPresentationState(state: RuntimePresentationState): void {
+  let previous = 0;
+  const valid =
+    Number.isSafeInteger(state.sequence) &&
+    state.sequence >= 0 &&
+    state.entries.every((entry) => {
+      const ordered =
+        Number.isSafeInteger(entry.sequence) &&
+        entry.sequence > previous &&
+        entry.sequence <= state.sequence;
+      previous = entry.sequence;
+      return ordered;
+    });
+  if (!valid) {
+    throw new Error("Invalid presentation journal: sequences must increase up to the cursor.");
+  }
+}
+
 function sessionFromRow(row: SqlRow): StoredSession {
+  const conversationKey = optionalText(row.conversation_key);
   const title = optionalText(row.title);
   const titleSource = optionalText(row.title_source) as StoredSessionTitleSource | undefined;
   const gitBranch = optionalText(row.git_branch);
@@ -250,6 +264,7 @@ function sessionFromRow(row: SqlRow): StoredSession {
     id: String(row.id),
     kind: String(row.kind) as StoredSessionKind,
     workspaceRoot: String(row.workspace_root),
+    ...(conversationKey ? { conversationKey } : {}),
     ...(title ? { title } : {}),
     ...(titleSource ? { titleSource } : {}),
     ...(gitBranch ? { gitBranch } : {}),
@@ -306,13 +321,14 @@ export class SessionStore {
     const now = Date.now();
     const createdAt = input.createdAtUnixMs ?? now;
     this.database.run(
-      `INSERT INTO sessions (id, kind, workspace_root, title, title_source, git_branch,
-         work_location, worktree_path, worktree_branch, agent_mode, model_ref, approval_level,
-         active_plan_path, pinned_at, created_at, updated_at, origin, client_state)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO sessions (id, kind, workspace_root, conversation_key, title, title_source,
+         git_branch, work_location, worktree_path, worktree_branch, agent_mode, model_ref,
+         approval_level, active_plan_path, pinned_at, created_at, updated_at, origin, client_state)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       assertSessionId(input.id),
       input.kind ?? "default",
       input.workspaceRoot,
+      input.conversationKey ?? null,
       input.title ?? null,
       input.titleSource ?? null,
       input.gitBranch ?? null,
@@ -358,6 +374,7 @@ export class SessionStore {
     };
     set("kind", patch.kind);
     set("workspace_root", patch.workspaceRoot);
+    set("conversation_key", patch.conversationKey);
     set("title", patch.title);
     set("title_source", patch.titleSource);
     set("git_branch", patch.gitBranch);
@@ -659,6 +676,7 @@ export class SessionStore {
 
   /** Persists the journal: drops acknowledged entries and appends the ones recorded since. */
   savePresentation(sessionId: string, state: RuntimePresentationState): void {
+    assertPresentationState(state);
     this.database.transaction(() => {
       const first = state.entries[0]?.sequence;
       const last = state.entries.at(-1)?.sequence;
@@ -701,6 +719,14 @@ export class SessionStore {
   // Timeline
 
   readTimeline(sessionId: string): StoredTimeline | undefined {
+    const state = this.readTimelineState(sessionId);
+    return state
+      ? { ...state, turns: this.readTimelineTurns(sessionId, MAIN_TIMELINE_SCOPE) }
+      : undefined;
+  }
+
+  /** Revision and presentation cursor of the session timeline, without its turns. */
+  readTimelineState(sessionId: string): Omit<StoredTimeline, "turns"> | undefined {
     const row = this.sessionRow(
       sessionId,
       "timeline_revision, timeline_presentation_sequence, timeline_updated_at",
@@ -713,7 +739,6 @@ export class SessionStore {
       revision: Number(row.timeline_revision),
       updatedAtUnixMs,
       presentationSequence: Number(row.timeline_presentation_sequence),
-      turns: this.readTimelineTurns(sessionId, MAIN_TIMELINE_SCOPE),
     };
   }
 
@@ -864,6 +889,15 @@ export class SessionStore {
         }
       }
     });
+  }
+
+  /** Gives a session without a timeline an empty one at revision zero. */
+  initializeTimeline(sessionId: string): void {
+    this.database.run(
+      "UPDATE sessions SET timeline_updated_at = ? WHERE id = ? AND timeline_updated_at IS NULL",
+      Date.now(),
+      sessionId,
+    );
   }
 
   /** Removes every stored timeline of the session and resets its presentation cursor. */
@@ -1255,6 +1289,14 @@ export class SessionStore {
     if (result.changes === 0) {
       throw new Error(`Unknown background task: ${record.id}`);
     }
+  }
+
+  deleteBackgroundTask(sessionId: string, taskId: string): void {
+    this.database.run(
+      "DELETE FROM background_tasks WHERE session_id = ? AND id = ?",
+      sessionId,
+      taskId,
+    );
   }
 
   listBackgroundTasks(sessionId: string): BackgroundTaskRecord[] {

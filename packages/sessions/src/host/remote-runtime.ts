@@ -25,7 +25,7 @@ import type {
 import type {
   RuntimePresentationEntry,
   RuntimePresentationState,
-} from "../runtime-session-store.js";
+} from "../runtime-presentation.js";
 import type { ModelRef } from "@spiritagent/config";
 import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
 import { isSessionId } from "../session-storage-identity.js";
