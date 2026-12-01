@@ -213,8 +213,10 @@ test("ACP runtime injects nested AGENTS.md reminder on read_file without re-inje
                     id: "call_acp_read",
                     type: "function",
                     function: {
-                      name: "read_file",
-                      arguments: JSON.stringify({ path: "packages/core/index.ts" }),
+                      name: "execute",
+                      arguments: JSON.stringify({
+                        code: 'return await tools.read_file({ path: "packages/core/index.ts" });',
+                      }),
                     },
                   },
                 ],

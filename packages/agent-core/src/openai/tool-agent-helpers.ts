@@ -1,4 +1,3 @@
-import type { CodeModeSetting } from "../code-mode-config.js";
 import { type JsonValue, type LlmMessage } from "../ports.js";
 import {
   llmHistoryToOpenAiMessages,
@@ -84,7 +83,6 @@ export function startOpenAiToolAgentState(
   attribution?: OpenAiAttributionFlags,
   providerId?: string,
   webFetchEnabled?: boolean,
-  codeMode?: CodeModeSetting,
 ): OpenAiToolAgentState {
   return startToolAgentState(
     buildOpenAiToolAgentMessages(
@@ -103,7 +101,6 @@ export function startOpenAiToolAgentState(
       attribution,
       providerId,
       webFetchEnabled,
-      codeMode,
     ),
     userInput,
   );
@@ -125,7 +122,6 @@ export function continueOpenAiToolAgentState(
   attribution?: OpenAiAttributionFlags,
   providerId?: string,
   webFetchEnabled?: boolean,
-  codeMode?: CodeModeSetting,
 ): OpenAiToolAgentState {
   return continueToolAgentState(
     buildOpenAiToolAgentMessages(
@@ -144,7 +140,6 @@ export function continueOpenAiToolAgentState(
       attribution,
       providerId,
       webFetchEnabled,
-      codeMode,
     ),
   );
 }
@@ -165,7 +160,6 @@ function buildOpenAiToolAgentMessages(
   attribution: OpenAiAttributionFlags | undefined,
   providerId: string | undefined,
   webFetchEnabled: boolean | undefined,
-  codeMode: CodeModeSetting | undefined,
 ): JsonValue[] {
   return buildToolAgentMessages({
     historyMessages: llmHistoryToOpenAiMessages(history, assetRoot),
@@ -182,7 +176,6 @@ function buildOpenAiToolAgentMessages(
     ...(loopEnabled === true ? { loopEnabled: true } : {}),
     ...(attribution === undefined ? {} : { attribution }),
     ...(webFetchEnabled === undefined ? {} : { webFetchEnabled }),
-    ...(codeMode === undefined ? {} : { codeMode }),
   });
 }
 
@@ -262,7 +255,6 @@ export function rebuildOpenAiToolAgentStateAfterCompaction(
   attribution?: OpenAiAttributionFlags,
   providerId?: string,
   webFetchEnabled?: boolean,
-  codeMode?: CodeModeSetting,
 ): OpenAiToolAgentState {
   const preservedSpiritSystemMessage = findSpiritSystemMessageContent(retryState.messages);
   const rebuilt = startOpenAiToolAgentState(
@@ -282,7 +274,6 @@ export function rebuildOpenAiToolAgentStateAfterCompaction(
     attribution,
     providerId,
     webFetchEnabled,
-    codeMode,
   );
   if (preservedSpiritSystemMessage !== undefined) {
     const preservedDreams = hasDreamsSystemMessage(preservedSpiritSystemMessage);

@@ -1743,14 +1743,25 @@ export function shouldSkipPersistAssistantToolCalls(
   }
 
   const pendingIds = new Set(calls.map((call) => call.id));
-  for (const message of historyStore) {
-    if (message.role !== "assistant" || !message.toolCalls?.length) {
+  const answeredIds = new Set<string>();
+  for (let index = historyStore.length - 1; index >= 0; index -= 1) {
+    const message = historyStore[index]!;
+    if (message.role === "tool") {
+      if (message.toolCallId) {
+        answeredIds.add(message.toolCallId);
+      }
       continue;
     }
-    const existingIds = new Set(message.toolCalls.map((toolCall) => toolCall.id));
-    if ([...pendingIds].every((id) => existingIds.has(id))) {
-      return true;
+    if (message.role === "assistant" && message.toolCalls?.length) {
+      const existingIds = new Set(message.toolCalls.map((toolCall) => toolCall.id));
+      if (
+        [...pendingIds].every((id) => existingIds.has(id)) &&
+        [...pendingIds].some((id) => !answeredIds.has(id))
+      ) {
+        return true;
+      }
     }
+    break;
   }
 
   return false;

@@ -65,6 +65,7 @@ export interface CodeModeRuntimeHost<ToolRequest> {
     prompt: ToolApprovalPrompt;
     rememberTarget?: PermissionMemoryTarget;
     autoReviewBlockReason?: string;
+    signal?: AbortSignal;
   }): Promise<RuntimeApprovalDecision>;
   requestInteractiveQuestions(input: {
     toolCallId: string;
@@ -72,6 +73,7 @@ export interface CodeModeRuntimeHost<ToolRequest> {
     argumentsJson: string;
     request: ToolRequest;
     questions: AskQuestionsRequest;
+    signal?: AbortSignal;
   }): Promise<AskQuestionsResult>;
   executeSubagent(
     request: SubagentRequest,
@@ -80,7 +82,7 @@ export interface CodeModeRuntimeHost<ToolRequest> {
   ): Promise<SessionTaskResult>;
   executeGenerateImage?(request: ImageGenerationRequest): Promise<ToolExecutionOutput>;
   executeGenerateVideo?(request: VideoGenerationRequest): Promise<ToolExecutionOutput>;
-  markFinishTaskCalled(summary: string): void;
+  markFinishTaskCalled(outerToolCallId: string, summary: string): void;
   extractSubagentRequest(request: ToolRequest): SubagentRequest | undefined;
   extractGenerateImageRequest(request: ToolRequest): ImageGenerationRequest | undefined;
   extractGenerateVideoRequest(request: ToolRequest): VideoGenerationRequest | undefined;
@@ -114,6 +116,14 @@ export async function runCodeModeExecuteTool<ToolRequest>(
 ): Promise<SessionTaskResult> {
   const descriptors: readonly CodeModeToolDescriptor[] =
     host.toolExecutor.codeModeToolDescriptors?.() ?? [];
+  const reviewToolDefinitions: import("../ports.js").JsonValue = descriptors.map((descriptor) => ({
+    type: "function",
+    function: {
+      name: descriptor.canonicalName,
+      description: descriptor.description,
+      parameters: descriptor.inputSchema as import("../ports.js").JsonObject,
+    },
+  }));
   const interactionMutex = new AsyncMutex();
 
   const pauseTimers = (sandboxSetPaused: (paused: boolean) => void, paused: boolean): void => {
@@ -130,8 +140,14 @@ export async function runCodeModeExecuteTool<ToolRequest>(
       void taskContext?.writeOutput(`${prefix}${entry.text}\n`);
     },
     invokeTool: async (call: CodeModeToolInvocationContext): Promise<CodeModeHostToolResult> => {
-      return invokeInnerTool(host, call, outerToolCallId, interactionMutex, taskContext, (paused) =>
-        pauseTimers(call.setTimerPaused, paused),
+      return invokeInnerTool(
+        host,
+        call,
+        outerToolCallId,
+        reviewToolDefinitions,
+        interactionMutex,
+        taskContext,
+        (paused) => pauseTimers(call.setTimerPaused, paused),
       );
     },
   });
@@ -142,6 +158,11 @@ export async function runCodeModeExecuteTool<ToolRequest>(
   for (const image of sandboxResult.images) {
     if (image.kind === "local-path") {
       contentParts.push({ type: "image", path: image.path });
+    } else if (image.kind === "base64") {
+      contentParts.push({
+        type: "image",
+        path: `data:${image.mimeType};base64,${image.data}`,
+      });
     }
   }
 
@@ -161,6 +182,7 @@ async function invokeInnerTool<ToolRequest>(
   host: CodeModeRuntimeHost<ToolRequest>,
   call: CodeModeToolInvocationContext,
   outerToolCallId: string,
+  reviewToolDefinitions: import("../ports.js").JsonValue,
   interactionMutex: AsyncMutex,
   taskContext: SessionTaskContext | undefined,
   setPaused: (paused: boolean) => void,
@@ -246,6 +268,7 @@ async function invokeInnerTool<ToolRequest>(
           argumentsJson,
           request: activeRequest,
           questions: decision.questions,
+          signal: call.signal,
         });
       } finally {
         await taskContext?.update({}, "running").catch(() => {});
@@ -280,7 +303,7 @@ async function invokeInnerTool<ToolRequest>(
       const reviewed = await applyAutoReviewToApprovalGate(
         host.approvalLevel,
         host.reviewToolApproval,
-        host.toolExecutor.toolDefinitionsJson(),
+        reviewToolDefinitions,
         { name: call.canonicalName, argumentsJson },
         resolution.gate,
         preGate,
@@ -304,6 +327,7 @@ async function invokeInnerTool<ToolRequest>(
               ...(reviewed.autoReviewBlockReason !== undefined
                 ? { autoReviewBlockReason: reviewed.autoReviewBlockReason }
                 : {}),
+              signal: call.signal,
             });
           } finally {
             await taskContext?.update({}, "running").catch(() => {});
@@ -327,7 +351,15 @@ async function invokeInnerTool<ToolRequest>(
   let output: ToolExecutionOutput;
   let failed = false;
   try {
-    output = await dispatchInnerExecution(host, call, activeRequest, innerToolCallId, taskContext);
+    output = await dispatchInnerExecution(
+      host,
+      call,
+      activeRequest,
+      outerToolCallId,
+      innerToolCallId,
+      taskContext,
+      setPaused,
+    );
     failed = output.execution?.failed === true;
   } catch (error) {
     failed = true;
@@ -439,12 +471,14 @@ async function dispatchInnerExecution<ToolRequest>(
   host: CodeModeRuntimeHost<ToolRequest>,
   call: CodeModeToolInvocationContext,
   request: ToolRequest,
+  outerToolCallId: string,
   innerToolCallId: string,
   taskContext: SessionTaskContext | undefined,
+  setPaused: (paused: boolean) => void,
 ): Promise<ToolExecutionOutput> {
   const finishSummary = host.extractFinishTaskSummary(request);
   if (finishSummary !== undefined) {
-    host.markFinishTaskCalled(finishSummary);
+    host.markFinishTaskCalled(outerToolCallId, finishSummary);
     return createToolExecutionTextOutput(
       finishSummary ? `Task marked finished: ${finishSummary}` : "Task marked finished.",
     );
@@ -468,23 +502,40 @@ async function dispatchInnerExecution<ToolRequest>(
 
   const subagentRequest = host.extractSubagentRequest(request);
   if (subagentRequest !== undefined) {
+    let blockedPaused = false;
     const childContext: SessionTaskContext = {
       taskId: taskContext?.taskId ?? innerToolCallId,
       signal: call.signal,
       writeOutput: async (chunk) => {
         await taskContext?.writeOutput(chunk);
       },
-      update: async () => {},
+      update: async (metadata, status) => {
+        if (status === "blocked" && !blockedPaused) {
+          blockedPaused = true;
+          setPaused(true);
+        } else if (status !== undefined && status !== "blocked" && blockedPaused) {
+          blockedPaused = false;
+          setPaused(false);
+        }
+        await taskContext?.update(metadata, status);
+      },
     };
-    const subagentResult = await host.executeSubagent(
-      subagentRequest,
-      innerToolCallId,
-      childContext,
-    );
-    return {
-      ...subagentResult.output,
-      execution: { failed: subagentResult.failed === true },
-    };
+    try {
+      const subagentResult = await host.executeSubagent(
+        subagentRequest,
+        innerToolCallId,
+        childContext,
+      );
+      return {
+        ...subagentResult.output,
+        execution: { failed: subagentResult.failed === true },
+      };
+    } finally {
+      if (blockedPaused) {
+        blockedPaused = false;
+        setPaused(false);
+      }
+    }
   }
 
   if (call.canonicalName === "delay" && host.backgroundTasks) {
@@ -540,6 +591,13 @@ async function dispatchInnerExecution<ToolRequest>(
       toolName: call.canonicalName,
       codeModeInternal: true,
       signal: call.signal,
+      ...(taskContext
+        ? {
+            onOutputChunk: async (chunk: string) => {
+              await taskContext.writeOutput(chunk);
+            },
+          }
+        : {}),
     }) ?? request;
 
   return host.toolExecutor.execute(attachedRequest);

@@ -1,4 +1,3 @@
-import type { CodeModeSetting } from "../code-mode-config.js";
 import {
   readAgentModeFromTransportConfig,
   type JsonObject,
@@ -13,7 +12,7 @@ type ApplyPatchTransportConfig = Omit<OpenResponsesTransportConfig, "transportKi
 };
 type ApplyPatchConfig = Pick<
   ApplyPatchTransportConfig,
-  "baseUrl" | "transportKind" | "model" | "sdk" | "options" | "agentMode" | "codeMode"
+  "baseUrl" | "transportKind" | "model" | "sdk" | "options" | "agentMode"
 >;
 
 const LEGACY_FILE_TOOL_NAMES = new Set(["create_file", "edit_file", "delete_file"]);
@@ -94,11 +93,8 @@ export function shouldOmitApplyPatchFromAiSdkMessages(config: ApplyPatchConfig):
 
 export function shouldUseApplyPatchFileTools(
   config: ApplyPatchConfig,
-  options?: { agentMode?: AgentMode; codeMode?: CodeModeSetting },
+  options?: { agentMode?: AgentMode },
 ): boolean {
-  if ((options?.codeMode ?? config.codeMode) === "code-mode") {
-    return false;
-  }
   const agentMode = options?.agentMode ?? readAgentModeFromTransportConfig(config);
   if (agentMode === "ask") {
     return false;

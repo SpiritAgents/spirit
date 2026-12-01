@@ -29,7 +29,7 @@ afterEach(async () => {
 
 async function fixture() {
   const root = await mkdtemp(path.join(tmpdir(), "bs-"));
-  cleanups.push(() => rm(root, { recursive: true, force: true }));
+  cleanups.push(() => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
   const dataDir = path.join(root, "d");
   const workspaceRoot = path.join(root, "w");
   await Promise.all([mkdir(dataDir), mkdir(workspaceRoot)]);
@@ -48,7 +48,6 @@ async function fixture() {
         },
       ],
       activeModel: { providerId: "fixture", name: "fixture-model" },
-      agents: { codeMode: "function-calling" },
     }),
   );
   return { root, dataDir, workspaceRoot };
@@ -133,6 +132,51 @@ function gatedShell(gate: string) {
   );
 }
 
+function executeShell(
+  command: string,
+  reason: string,
+  background?: { type?: boolean; delay?: number },
+) {
+  return {
+    name: "execute",
+    arguments: {
+      code: `return await tools.shell({ command: ${JSON.stringify(command)}, reason: ${JSON.stringify(reason)} });`,
+      ...(background !== undefined ? { background } : {}),
+    },
+  };
+}
+
+function executeSubagent(
+  args: { prompt: string; worktree?: boolean; model?: string; session_id?: string },
+  background?: { type?: boolean; delay?: number },
+) {
+  return {
+    name: "execute",
+    arguments: {
+      code: `return await tools.subagent(${JSON.stringify(args)});`,
+      ...(background !== undefined ? { background } : {}),
+    },
+  };
+}
+
+function executeAskQuestions(questions: Array<{ id: string; title: string }>) {
+  return {
+    name: "execute",
+    arguments: {
+      code: `return await tools.ask_questions({ questions: ${JSON.stringify(questions)} });`,
+    },
+  };
+}
+
+function executeStopTask(taskId: string) {
+  return {
+    name: "execute",
+    arguments: {
+      code: `return await tools.stop_task({ task_id: ${JSON.stringify(taskId)} });`,
+    },
+  };
+}
+
 it("rejects a second host opening an idle session with no task records", async () => {
   const { dataDir, workspaceRoot } = await fixture();
   const first = managerFor(dataDir).manager;
@@ -168,27 +212,21 @@ async function parallelInputFixture(kind: "approval" | "questions", rounds = 1) 
         ? response("Parent response.")
         : response(
             "",
-            ["A", "B"].map((name) => ({
-              name: "subagent",
-              arguments: { prompt: `Parallel child ${name}`, background: { delay: 0 } },
-            })),
+            ["A", "B"].map((name) =>
+              executeSubagent({ prompt: `Parallel child ${name}` }, { delay: 0 }),
+            ),
           );
     }
     if (results >= rounds) return response("Child response.");
     inputRequests += 1;
     return kind === "approval"
-      ? response("", {
-          name: "shell",
-          arguments: {
-            command: nodeCommand("console.log('completed')"),
-            reason: "Inspect the fixture.",
-            background: { type: false },
-          },
-        })
-      : response("", {
-          name: "ask_questions",
-          arguments: { questions: [{ id: "choice", title: "Which option?" }] },
-        });
+      ? response(
+          "",
+          executeShell(nodeCommand("console.log('completed')"), "Inspect the fixture.", {
+            type: false,
+          }),
+        )
+      : response("", executeAskQuestions([{ id: "choice", title: "Which option?" }]));
   });
   const { sessionId } = await manager.createSession({
     workspaceRoot,
@@ -197,7 +235,7 @@ async function parallelInputFixture(kind: "approval" | "questions", rounds = 1) 
   });
   await manager.submitUserTurn(sessionId, { text: "Run two independent tasks." });
   const tasks = () =>
-    manager.snapshot(sessionId).backgroundTasks?.filter((task) => task.kind === "subagent") ?? [];
+    manager.snapshot(sessionId).backgroundTasks?.filter((task) => task.kind === "execute") ?? [];
   await waitUntil(() => tasks().filter((task) => task.status === "blocked").length === 2);
   const pending = () => {
     const snapshot = manager.snapshot(sessionId);
@@ -255,16 +293,13 @@ it.each(["approval", "questions"] as const)(
   },
 );
 
-it("starts two streamed default-delay shells before either hands off", async () => {
+it("starts two streamed default-delay execute tasks before either hands off", async () => {
   const { root, dataDir, workspaceRoot } = await fixture();
   const { manager, finished } = managerFor(dataDir);
   const requests = scriptedModel(() =>
     response(
       "",
-      [0, 1].map(() => ({
-        name: "shell",
-        arguments: { command: gatedShell(path.join(root, "never")), reason: "Run the fixture." },
-      })),
+      [0, 1].map(() => executeShell(gatedShell(path.join(root, "never")), "Run the fixture.")),
     ),
   );
   const { sessionId } = await manager.createSession({
@@ -291,18 +326,12 @@ it("starts two streamed default-delay shells before either hands off", async () 
   }
 });
 
-it("moves a foreground shell to the background and resumes its caller", async () => {
+it("moves a foreground execute task to the background and resumes its caller", async () => {
   const { root, dataDir, workspaceRoot } = await fixture();
   const { manager, finished } = managerFor(dataDir);
   const requests = scriptedModel((_body, index) =>
     index === 0
-      ? response("", {
-          name: "shell",
-          arguments: {
-            command: gatedShell(path.join(root, "never")),
-            reason: "Run the fixture.",
-          },
-        })
+      ? response("", executeShell(gatedShell(path.join(root, "never")), "Run the fixture."))
       : response("Shell moved to the background."),
   );
   const { sessionId } = await manager.createSession({
@@ -336,14 +365,7 @@ it("restores offline background replies after the acknowledged UI checkpoint wit
   const gate = path.join(root, "release");
   const requests = scriptedModel((_body, index) =>
     index === 0
-      ? response("", {
-          name: "shell",
-          arguments: {
-            command: gatedShell(gate),
-            reason: "Run the fixture.",
-            background: { delay: 0 },
-          },
-        })
+      ? response("", executeShell(gatedShell(gate), "Run the fixture.", { delay: 0 }))
       : response(index === 1 ? "The task is running." : "The offline task is complete."),
   );
   const { sessionId } = await manager.createSession({
@@ -404,14 +426,7 @@ it("resolves streamed tool approvals while the foreground poll awaits their outc
   const gate = path.join(root, "release");
   const requests = scriptedModel((_body, index) =>
     index === 0
-      ? response("", {
-          name: "shell",
-          arguments: {
-            command: gatedShell(gate),
-            reason: "Run the local fixture.",
-            background: { delay: 0 },
-          },
-        })
+      ? response("", executeShell(gatedShell(gate), "Run the local fixture.", { delay: 0 }))
       : response("response"),
   );
   const { sessionId } = await manager.createSession({
@@ -423,7 +438,11 @@ it("resolves streamed tool approvals while the foreground poll awaits their outc
   manager.attachSession("client", { sessionId });
   await manager.submitUserTurn(sessionId, { text: "Run the check." });
   await waitUntil(() => events.some((event) => event.kind === "approval-requested"));
-  expect(manager.snapshot(sessionId).backgroundTasks).toHaveLength(0);
+  expect(manager.snapshot(sessionId).backgroundTasks?.[0]).toMatchObject({
+    kind: "execute",
+    status: "blocked",
+    background: true,
+  });
   await manager.replyPendingApproval(sessionId, { kind: "allow" });
   await waitUntil(() => finished.length === 1);
   expect(manager.snapshot(sessionId).backgroundTasks?.[0]?.status).toBe("running");
@@ -438,14 +457,7 @@ it("keeps detached tasks and output paths across promotion and model changes, th
   const gate = path.join(root, "release");
   const requests = scriptedModel((_body, index) =>
     index === 0
-      ? response("", {
-          name: "shell",
-          arguments: {
-            command: gatedShell(gate),
-            reason: "Run the local fixture.",
-            background: { delay: 0 },
-          },
-        })
+      ? response("", executeShell(gatedShell(gate), "Run the local fixture.", { delay: 0 }))
       : response("parent response"),
   );
   const session = await manager.createSession({
@@ -482,19 +494,15 @@ it("foreground cancellation leaves detached work alive and stop_task delivers on
   let taskId = "";
   const requests = scriptedModel((_body, index, signal) => {
     if (index === 0)
-      return response("", {
-        name: "shell",
-        arguments: {
-          command: gatedShell(path.join(root, "never")),
-          reason: "Run the local fixture.",
-          background: { delay: 0 },
-        },
-      });
+      return response(
+        "",
+        executeShell(gatedShell(path.join(root, "never")), "Run the local fixture.", { delay: 0 }),
+      );
     if (index === 2)
       return new Promise<Response>((_resolve, reject) => {
         signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
       });
-    if (index === 3) return response("", { name: "stop_task", arguments: { task_id: taskId } });
+    if (index === 3) return response("", executeStopTask(taskId));
     return response("finished");
   });
   const { sessionId } = await manager.createSession({
@@ -522,14 +530,12 @@ it("reset and explicit close stop work while reset preserves an intentionally em
   const { manager, finished } = managerFor(dataDir);
   scriptedModel((_body, index) =>
     index % 2 === 0
-      ? response("", {
-          name: "shell",
-          arguments: {
-            command: gatedShell(path.join(root, "never")),
-            reason: "Run the local fixture.",
-            background: { delay: 0 },
-          },
-        })
+      ? response(
+          "",
+          executeShell(gatedShell(path.join(root, "never")), "Run the local fixture.", {
+            delay: 0,
+          }),
+        )
       : response("dispatched"),
   );
   const params = {
@@ -691,26 +697,25 @@ it("runs a worktree child with scoped instructions, branch, filesystem, and isol
   const { manager, events, eventSessionIds, snapshots } = managerFor(dataDir);
   const requests = scriptedModel((_body, index) => {
     if (index === 0)
-      return response("", {
-        name: "subagent",
-        arguments: {
-          prompt: "Inspect the fixture worktree.",
-          worktree: true,
-          background: { type: false },
-        },
-      });
+      return response(
+        "",
+        executeSubagent(
+          { prompt: "Inspect the fixture worktree.", worktree: true },
+          { type: false },
+        ),
+      );
 
     if (index === 1)
-      return response("", {
-        name: "shell",
-        arguments: {
-          command: nodeCommand(
+      return response(
+        "",
+        executeShell(
+          nodeCommand(
             "const fs=require('node:fs');console.log(JSON.stringify({cwd:process.cwd(),tracked:fs.readFileSync('tracked.txt','utf8'),local:fs.existsSync('local-only.txt')}));",
           ),
-          reason: "Inspect the fixture worktree.",
-          background: { type: false },
-        },
-      });
+          "Inspect the fixture worktree.",
+          { type: false },
+        ),
+      );
     return response(index === 2 ? "Child final response." : "Parent final response.");
   });
   const { sessionId } = await manager.createSession({
@@ -726,7 +731,7 @@ it("runs a worktree child with scoped instructions, branch, filesystem, and isol
   await expect
     .poll(
       () =>
-        manager.snapshot(sessionId).backgroundTasks?.find((task) => task.kind === "subagent")
+        manager.snapshot(sessionId).backgroundTasks?.find((task) => task.kind === "execute")
           ?.status,
     )
     .toBe("blocked");
@@ -739,10 +744,11 @@ it("runs a worktree child with scoped instructions, branch, filesystem, and isol
   expect(JSON.stringify(requests[1])).toContain(child.worktreePath!);
   expect(JSON.stringify(requests[1])).toContain(child.worktreeBranch!);
   expect(JSON.stringify(requests[1])).toContain("Use the fixture marker.");
-  const shell = manager
+  const childTask = manager
     .snapshot(child.sessionId)
-    .backgroundTasks!.find((entry) => entry.kind === "shell")!;
-  const output = JSON.parse((await readFile(shell.outputPath, "utf8")).trim());
+    .backgroundTasks!.find((entry) => entry.kind === "execute")!;
+  const firstLine = (await readFile(childTask.outputPath, "utf8")).trim().split("\n")[0]!;
+  const output = JSON.parse(firstLine);
   expect(output).toEqual({ cwd: child.worktreePath, tracked: "committed", local: false });
   expect(await readFile(path.join(child.worktreePath!, "tracked.txt"), "utf8")).toBe("committed");
   expect(
@@ -763,26 +769,17 @@ it("keeps target background work on its original model and mode without waking t
   const childRequests: Record<string, unknown>[] = [];
   let parentRequests = 0;
   scriptedModel((request) => {
-    const tools = request.tools as { function: { name: string } }[];
-    const isChild = !tools.some((tool) => tool.function.name === "subagent");
+    const tools = request.tools as { function: { name: string; description?: string } }[];
+    const executeTool = tools.find((tool) => tool.function.name === "execute");
+    const isChild = !String(executeTool?.function.description ?? "").includes("tools.subagent(");
     if (isChild) {
       childRequests.push(request);
       return childRequests.length === 1
-        ? response("", {
-            name: "shell",
-            arguments: {
-              command: gatedShell(gate),
-              reason: "Run the child fixture.",
-              background: { delay: 0 },
-            },
-          })
+        ? response("", executeShell(gatedShell(gate), "Run the child fixture.", { delay: 0 }))
         : response("Child progress.");
     }
     return ++parentRequests === 1
-      ? response("", {
-          name: "subagent",
-          arguments: { prompt: "Run the child fixture.", background: { delay: 0 } },
-        })
+      ? response("", executeSubagent({ prompt: "Run the child fixture." }, { delay: 0 }))
       : response("Parent progress.");
   });
   const { sessionId } = await manager.createSession({
@@ -811,8 +808,10 @@ it("keeps target background work on its original model and mode without waking t
   expect(childRequests).toHaveLength(3);
   expect(childRequests.every((request) => request.model === "fixture-model")).toBe(true);
   expect(
-    (childRequests[2]!.tools as { function: { name: string } }[]).some(
-      (tool) => tool.function.name === "shell",
+    (childRequests[2]!.tools as { function: { name: string; description?: string } }[]).some(
+      (tool) =>
+        tool.function.name === "execute" &&
+        String(tool.function.description ?? "").includes("tools.shell("),
     ),
   ).toBe(true);
   expect(
@@ -882,12 +881,12 @@ function subagentModelDescription(request: Record<string, unknown>): string {
   const tools = request.tools as Array<{
     function: {
       name: string;
-      parameters: { properties: { model: { description: string } } };
+      description?: string;
     };
   }>;
-  const subagent = tools.find((tool) => tool.function.name === "subagent");
-  if (!subagent) throw new Error("Missing subagent tool definition.");
-  return subagent.function.parameters.properties.model.description;
+  const executeTool = tools.find((tool) => tool.function.name === "execute");
+  if (!executeTool?.function.description) throw new Error("Missing execute tool definition.");
+  return executeTool.function.description;
 }
 
 function captureModelCalls() {
@@ -1459,14 +1458,10 @@ it("keeps CLI target background work on its original checkout across a worktree 
   const script = `const fs=require("node:fs");console.log(JSON.stringify({phase:"started",cwd:process.cwd()}));const timer=setInterval(()=>{if(!fs.existsSync(${JSON.stringify(gate)}))return;console.log(JSON.stringify({phase:"done",cwd:process.cwd()}));clearInterval(timer);},20);`;
   const requests = scriptedModel((_body, index) => {
     if (index === 0)
-      return response("", {
-        name: "shell",
-        arguments: {
-          command: nodeCommand(script),
-          reason: "Run the original checkout fixture.",
-          background: { delay: 0 },
-        },
-      });
+      return response(
+        "",
+        executeShell(nodeCommand(script), "Run the original checkout fixture.", { delay: 0 }),
+      );
     return response(
       index === 1 ? "Background started" : index === 2 ? "Worktree reply" : "Background finished",
     );
@@ -1480,7 +1475,7 @@ it("keeps CLI target background work on its original checkout across a worktree 
   });
   const running = manager
     .snapshot(target.sessionId)
-    .backgroundTasks?.find((task) => task.kind === "shell");
+    .backgroundTasks?.find((task) => task.kind === "execute");
   expect(running?.status).toBe("running");
 
   await manager.delegateSubagentTurn(secondParent.sessionId, {
@@ -1495,7 +1490,7 @@ it("keeps CLI target background work on its original checkout across a worktree 
   expect(moved.worktreePath).not.toBe(workspaceRoot);
   const preserved = manager
     .snapshot(target.sessionId)
-    .backgroundTasks?.find((task) => task.kind === "shell");
+    .backgroundTasks?.find((task) => task.kind === "execute");
   expect(preserved).toMatchObject({ status: "running", outputPath: running!.outputPath });
 
   await writeFile(gate, "");
@@ -1504,6 +1499,7 @@ it("keeps CLI target background work on its original checkout across a worktree 
   const lines = output
     .trim()
     .split("\n")
+    .slice(0, 2)
     .map((line) => JSON.parse(line));
   const originalCheckout = await realpath(workspaceRoot);
   expect(lines).toEqual([

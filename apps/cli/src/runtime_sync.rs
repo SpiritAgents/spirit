@@ -107,6 +107,9 @@ impl RuntimeSyncState {
                     self.events.push_back(RuntimeEvent::RemovePendingAssistant);
                 }
                 BridgeRuntimeEvent::ApprovalRequested { approval } => {
+                    if approval.code_mode_inner {
+                        continue;
+                    }
                     let (_, approval_body) =
                         approval_prompt_text(&approval.prompt, &approval.tool_name);
                     if let Some(session_id) = approval.subagent_session_id.as_deref() {
@@ -208,8 +211,10 @@ impl RuntimeSyncState {
                     tool_name,
                     request,
                     decision_kind,
+                    code_mode_inner,
                 } => {
-                    if matches!(decision_kind.as_str(), "deny" | "guidance")
+                    if code_mode_inner
+                        || matches!(decision_kind.as_str(), "deny" | "guidance")
                         || should_hide_tool_card(&tool_name)
                     {
                         continue;
@@ -770,6 +775,7 @@ mod tests {
                     subagent_session_id: None,
                     subagent_title: None,
                     auto_review_block_reason: None,
+                    code_mode_inner: false,
                 }),
             },
         ]);
@@ -785,6 +791,7 @@ mod tests {
             tool_name: "delete_file".to_string(),
             request: request.clone(),
             decision_kind: "allow".to_string(),
+            code_mode_inner: false,
         }]);
         drain_into_messages(&mut sync, &mut messages);
         assert_eq!(messages.len(), 1);
@@ -809,6 +816,44 @@ mod tests {
             messages[0].tool_block.as_ref().map(|b| b.phase),
             Some(ToolUiPhase::Failed)
         );
+    }
+
+    #[test]
+    fn code_mode_inner_approvals_do_not_insert_ghost_tool_cards() {
+        let mut sync = RuntimeSyncState::new();
+        let mut messages = Vec::new();
+        let request = json!({ "name": "create_file", "path": "demo.txt", "content": "hi" });
+
+        sync.apply_bridge_events(vec![
+            BridgeRuntimeEvent::ApprovalRequested {
+                approval: Box::new(BridgePendingApproval {
+                    request_id: Some("req-cm-1".to_string()),
+                    prompt: BridgeToolApprovalPrompt::Tool {
+                        request: BridgeToolApprovalRequest::CreateFile {
+                            path: "demo.txt".to_string(),
+                            content_chars: 2,
+                        },
+                    },
+                    request: request.clone(),
+                    remember_target: None,
+                    tool_call_id: Some("call-exec-1#cm1".to_string()),
+                    tool_name: "create_file".to_string(),
+                    subagent_session_id: None,
+                    subagent_title: None,
+                    auto_review_block_reason: None,
+                    code_mode_inner: true,
+                }),
+            },
+            BridgeRuntimeEvent::ApprovalResolved {
+                tool_call_id: "call-exec-1#cm1".to_string(),
+                tool_name: "create_file".to_string(),
+                request,
+                decision_kind: "allow".to_string(),
+                code_mode_inner: true,
+            },
+        ]);
+        drain_into_messages(&mut sync, &mut messages);
+        assert!(messages.is_empty());
     }
 
     #[test]

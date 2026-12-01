@@ -861,6 +861,31 @@ export function createNestedAgentsTracker(
           return discoverFromDirectories(dirs);
         }
 
+        case "execute": {
+          const code = readStringField(req, "code");
+          if (!code) {
+            return [];
+          }
+          const dirs = new Set<string>(
+            await extractDirectoriesFromShellCommand(code, workspaceRoot),
+          );
+          const stringLiteralPattern =
+            /(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|`((?:\\.|[^`\\])*)`)/gu;
+          for (const match of code.matchAll(stringLiteralPattern)) {
+            const literal = (match[1] ?? match[2] ?? match[3] ?? "").trim();
+            if (!literal) continue;
+            for (const dir of await extractDirectoriesFromShellCommand(literal, workspaceRoot)) {
+              dirs.add(dir);
+            }
+            const resolved = resolveUserPath(workspaceRoot, literal);
+            if (resolved) {
+              const dir = await resolveTargetToExistingDirectory(resolved);
+              if (dir) dirs.add(dir);
+            }
+          }
+          return discoverFromDirectories([...dirs]);
+        }
+
         case "get_diagnostics": {
           const rawPaths = req?.paths;
           if (!Array.isArray(rawPaths)) {

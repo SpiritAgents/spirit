@@ -32,10 +32,7 @@ describe("background task contracts", () => {
     });
     expect(enabled.map(readHostFunctionToolName)).toContain("delay");
     expect(enabled.map(readHostFunctionToolName)).toContain("stop_task");
-    for (const [definitions, background] of [
-      [disabled, false],
-      [enabled, true],
-    ] as const) {
+    for (const definitions of [disabled, enabled] as const) {
       const definition = definitions.find(
         (entry) => readHostFunctionToolName(entry) === "subagent",
       );
@@ -48,11 +45,12 @@ describe("background task contracts", () => {
         throw new Error("Missing subagent parameters.");
       }
       expect(parameters.required).toEqual(["prompt"]);
-      expect(Object.keys(parameters.properties).sort()).toEqual(
-        background
-          ? ["background", "model", "prompt", "session_id", "worktree"]
-          : ["model", "prompt", "session_id", "worktree"],
-      );
+      expect(Object.keys(parameters.properties).sort()).toEqual([
+        "model",
+        "prompt",
+        "session_id",
+        "worktree",
+      ]);
       const sessionIdSchema = parameters.properties.session_id;
       const worktreeSchema = parameters.properties.worktree;
       if (!isJsonObject(sessionIdSchema) || !isJsonObject(worktreeSchema)) {

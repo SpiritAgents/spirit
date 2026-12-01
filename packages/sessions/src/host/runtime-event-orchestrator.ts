@@ -875,7 +875,7 @@ export class DesktopRuntimeEventOrchestrator {
   syncPendingToolStates(): void {
     const runtime = this.options.runtime();
     const approval = runtime?.currentPendingApproval();
-    if (approval && !approval.subagentSessionId) {
+    if (approval && !approval.subagentSessionId && !approval.codeModeInner) {
       const approvalSummary = toolCallSummaryForPhase(
         "pending-approval",
         approval.toolName,
@@ -914,7 +914,7 @@ export class DesktopRuntimeEventOrchestrator {
     }
 
     const questions = runtime?.currentPendingQuestions();
-    if (questions) {
+    if (questions && !questions.codeModeInner) {
       const pendingTool: ToolBlockSnapshot = {
         toolCallId: toolMessageKey(questions),
         toolName: questions.toolName,
@@ -1096,10 +1096,10 @@ export class DesktopRuntimeEventOrchestrator {
       this.options
         .messageTimeline?.()
         ?.upsertToolMessage(execution.toolCallId || `tool:${execution.toolName}`, toolBlock);
-      if (execution.toolName === "subagent") {
+      if (execution.toolName === "subagent" || execution.toolName === "execute") {
         this.options.conversationSnapshotView.clearStandalonePendingAuxState();
       }
-      if (execution.toolName.startsWith("todo_")) {
+      if (execution.toolName.startsWith("todo_") || execution.toolName === "execute") {
         this.options.onTodoStoreMutated?.();
       }
       this.logToolExecutionIntegration(source, execution, message.id);
@@ -1150,6 +1150,11 @@ export class DesktopRuntimeEventOrchestrator {
     event: Extract<RuntimeEvent<DesktopToolRequest>, { kind: "approval-resolved" }>,
     batchId: number,
   ): void {
+    if (event.codeModeInner) {
+      // Inner Code Mode approvals are surfaced in the approval modal only and do not own a
+      // separate top-level tool card in the conversation stream.
+      return;
+    }
     const denied = event.decisionKind === "deny" || event.decisionKind === "guidance";
     if (denied) {
       this.activeGenerateImageTools.delete(event.toolCallId);

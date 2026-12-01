@@ -15,7 +15,7 @@ import {
 import { shouldShowAssistantThinkingCollapsible } from "../../../../packages/sessions/dist/lib/conversation-thinking-ui.js";
 import i18n from "../../../../packages/sessions/dist/lib/i18n-host.js";
 
-function createHarness() {
+function createHarness(options = {}) {
   let messages = [];
   let nextMessageId = 1;
   let nextTimelineMessageId = 1;
@@ -51,6 +51,7 @@ function createHarness() {
       expectLiveReasoningPlaceholder: () => {
         liveReasoningAwaitingDetail = true;
       },
+      ...options.runtime,
     }),
     messages: () => messages,
     allocateMessageId,
@@ -1455,6 +1456,76 @@ test("context-usage-updated records lastInputTokens without a model context leng
 
   assert.equal(harness.getLastInputTokens(), 278529);
   assert.equal(harness.getContextUsage(), undefined);
+});
+
+test("codeModeInner approvals and questions do not insert ghost tool cards into the conversation timeline", () => {
+  const pendingApproval = {
+    requestId: "req-cm-1",
+    toolCallId: "call-exec-1#cm1",
+    toolName: "create_file",
+    request: { name: "create_file", path: "demo.txt", content: "hi" },
+    prompt: {
+      kind: "tool",
+      request: { kind: "create_file", path: "demo.txt", contentChars: 2 },
+    },
+    codeModeInner: true,
+  };
+  const pendingQuestions = {
+    requestId: "req-cm-q1",
+    toolCallId: "call-exec-1#cm2",
+    toolName: "ask_questions",
+    request: { name: "ask_questions" },
+    questions: { title: "Need input", questions: [] },
+    codeModeInner: true,
+  };
+  const harness = createHarness({
+    runtime: {
+      currentPendingApproval: () => pendingApproval,
+      currentPendingQuestions: () => pendingQuestions,
+    },
+  });
+  harness.pushUser("create a file via execute");
+  harness.orchestrator.applyRuntimeHostEvents([
+    { kind: "begin-assistant-response" },
+    {
+      kind: "tool-call-started",
+      toolCallId: "call-exec-1",
+      toolName: "execute",
+      request: {
+        name: "execute",
+        code: 'await tools.create_file({ path: "demo.txt", content: "hi" })',
+      },
+    },
+  ]);
+
+  // Pending inner approval / questions must NOT upsert ghost cards in the thread.
+  harness.orchestrator.syncPendingToolStates();
+  assert.deepEqual(
+    harness.timeline
+      .toMessages()
+      .filter((message) => message.tool)
+      .map((message) => [message.tool?.toolCallId, message.tool?.toolName, message.tool?.phase]),
+    [["call-exec-1", "execute", "running"]],
+  );
+
+  // Resolving the inner approval must NOT insert a shimmering `running` card either.
+  harness.orchestrator.applyRuntimeHostEvents([
+    {
+      kind: "approval-resolved",
+      toolCallId: "call-exec-1#cm1",
+      toolName: "create_file",
+      request: pendingApproval.request,
+      decisionKind: "allow",
+      codeModeInner: true,
+    },
+  ]);
+  assert.deepEqual(
+    harness.timeline
+      .toMessages()
+      .filter((message) => message.tool)
+      .map((message) => [message.tool?.toolCallId, message.tool?.toolName, message.tool?.phase]),
+    [["call-exec-1", "execute", "running"]],
+  );
 });
 
 test("interleaved built-in web_search shows Thinking placeholder after last terminal tool", () => {

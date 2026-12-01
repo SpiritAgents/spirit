@@ -214,6 +214,8 @@ export type RuntimeEvent<ToolRequest> =
       toolName: string;
       request: ToolRequest;
       decisionKind: RuntimeApprovalDecision["kind"];
+      /** True when this approval originated inside a Code Mode `execute` script rather than a top-level tool call. */
+      codeModeInner?: boolean;
     }
   | {
       kind: "background-tool-status";
@@ -271,6 +273,8 @@ export interface RuntimePendingApproval<ToolRequest> {
   subagentSessionId?: string;
   subagentTitle?: string;
   autoReviewBlockReason?: string;
+  /** True when this approval originated inside a Code Mode `execute` script rather than a top-level tool call. */
+  codeModeInner?: boolean;
 }
 
 export interface RuntimeSubagentSessionSummary {
@@ -299,6 +303,8 @@ export interface RuntimePendingQuestions<ToolRequest> {
   toolCallId: string;
   toolName: string;
   questions: AskQuestionsRequest;
+  /** True when these questions originated inside a Code Mode `execute` script rather than a top-level tool call. */
+  codeModeInner?: boolean;
 }
 
 export interface PendingMcpResource {

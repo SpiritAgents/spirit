@@ -1,10 +1,11 @@
+import { PassThrough } from "node:stream";
 import assert from "node:assert/strict";
 import { describe, test } from "vitest";
 
 import {
+  buildCodeModeToolDescriptors,
   createToolExecutionTextOutput,
   EXECUTE_TOOL_NAME,
-  shouldUseApplyPatchFileTools,
   type BackgroundTaskCreateInput,
   type BackgroundTaskRecord,
   type BackgroundTaskStore,
@@ -141,9 +142,31 @@ class MemoryBackgroundTaskStore implements BackgroundTaskStore {
   }
 }
 
-describe("Code Mode surface and runtime integration", () => {
-  test("exposes exact three-mode tool surfaces and suppresses apply_patch in pure code-mode", async () => {
-    const peer = new JsonRpcPeer(() => {});
+function makeStubPeer(): JsonRpcPeer {
+  return new JsonRpcPeer(new PassThrough(), new PassThrough());
+}
+
+function makeStubTransport(
+  startToolAgentRound: LlmTransport<
+    Record<string, unknown>,
+    { messages: JsonValue[]; steps: number }
+  >["startToolAgentRound"],
+): LlmTransport<Record<string, unknown>, { messages: JsonValue[]; steps: number }> {
+  return {
+    startToolAgentRound,
+    compactHistoryManual: async (_config, _history) => {
+      throw new Error("not implemented");
+    },
+    compactSummaryText: () => "",
+    isContextOverflowError: () => false,
+    llmHistoryAsApiMessages: (history) => history as unknown as JsonValue[],
+    llmSystemPromptsForExport: () => [],
+  };
+}
+
+describe("Pure Code Mode surface and runtime integration", () => {
+  test("exposes single-entry execute tool with inline non-lazy TS signatures and lazy describe()", async () => {
+    const peer = makeStubPeer();
     const proxy = new HostToolExecutorProxy(peer);
     proxy.setLocalHostService(makeStubLocalService());
     proxy.setBackgroundTaskExposure(true);
@@ -169,62 +192,38 @@ describe("Code Mode surface and runtime integration", () => {
       options: { applyPatch: true },
     });
 
-    // 1. function-calling mode
-    proxy.setCodeMode("function-calling");
-    await proxy.refreshCaches();
-    const fcDefs = proxy.toolDefinitionsJson();
-    const fcNames = toolNames(fcDefs);
-    assert.ok(!fcNames.includes(EXECUTE_TOOL_NAME));
-    assert.ok(fcNames.includes("tool_describe"));
-    assert.ok(fcNames.includes("tool_call"));
-    assert.ok(fcNames.includes("shell"));
-    assert.ok(!fcNames.includes("edit_file")); // replaced by apply_patch on GPT-6.2
-    const fcShellParams = findDefinitionProperties(fcDefs, "shell");
-    assert.ok("background" in fcShellParams);
-
-    // 2. hybrid mode
-    proxy.setCodeMode("hybrid");
-    await proxy.refreshCaches();
-    const hybridDefs = proxy.toolDefinitionsJson();
-    const hybridNames = toolNames(hybridDefs);
-    assert.ok(hybridNames.includes(EXECUTE_TOOL_NAME));
-    assert.ok(hybridNames.includes("shell"));
-    assert.ok(!hybridNames.includes("tool_describe"));
-    assert.ok(!hybridNames.includes("tool_call"));
-    const hybridShellParams = findDefinitionProperties(hybridDefs, "shell");
-    assert.ok(!("background" in hybridShellParams));
-    const hybridExecParams = findDefinitionProperties(hybridDefs, EXECUTE_TOOL_NAME);
-    assert.ok("background" in hybridExecParams);
-    const hybridExecDesc = String(findDefinition(hybridDefs, EXECUTE_TOOL_NAME)?.description ?? "");
-    assert.match(hybridExecDesc, /tools\.read_file/);
-    assert.doesNotMatch(hybridExecDesc, /desktop\.create_automation/);
-
-    // 3. pure code-mode
-    proxy.setCodeMode("code-mode");
     await proxy.refreshCaches();
     const cmDefs = proxy.toolDefinitionsJson();
-    const cmNames = toolNames(cmDefs);
-    assert.deepEqual(cmNames, [EXECUTE_TOOL_NAME]);
-    assert.equal(
-      shouldUseApplyPatchFileTools(
-        {
-          transportKind: "open-responses",
-          model: "openai/gpt-6.2-astra",
-          sdk: "@ai-sdk/gateway",
-          options: { applyPatch: true },
-          codeMode: "code-mode",
-        },
-        { agentMode: "agent" },
-      ),
-      false,
-    );
+    assert.deepEqual(toolNames(cmDefs), [EXECUTE_TOOL_NAME]);
+
+    const execParams = findDefinitionProperties(cmDefs, EXECUTE_TOOL_NAME);
+    assert.ok("code" in execParams);
+    assert.ok("background" in execParams);
+
     const cmExecDesc = String(findDefinition(cmDefs, EXECUTE_TOOL_NAME)?.description ?? "");
+    assert.match(cmExecDesc, /tools\.read_file/);
     assert.match(cmExecDesc, /tools\.create_file/);
     assert.match(cmExecDesc, /tools\.edit_file/);
     assert.match(cmExecDesc, /tools\.delete_file/);
+    assert.doesNotMatch(cmExecDesc, /desktop\.create_automation/);
+    assert.doesNotMatch(cmExecDesc, /tool_describe/);
+
+    const shellDesc = proxy.codeModeToolDescriptors().find((d) => d.canonicalName === "shell");
+    const subagentDesc = proxy
+      .codeModeToolDescriptors()
+      .find((d) => d.canonicalName === "subagent");
+    assert.ok(shellDesc && subagentDesc);
+    assert.equal(
+      "background" in ((shellDesc.inputSchema.properties ?? {}) as Record<string, unknown>),
+      false,
+    );
+    assert.equal(
+      "background" in ((subagentDesc.inputSchema.properties ?? {}) as Record<string, unknown>),
+      false,
+    );
   });
 
-  test("places dynamic tool catalog at the end of system message with JS paths in Code Mode", () => {
+  test("places dynamic tool catalog at the end of system message with JS paths", () => {
     const catalog = {
       servers: [
         {
@@ -249,7 +248,7 @@ describe("Code Mode surface and runtime integration", () => {
       resourcesTruncated: false,
     };
 
-    const cmCatalog = buildMcpCatalogSystemMessage(catalog, { codeMode: "code-mode" }) ?? "";
+    const cmCatalog = buildMcpCatalogSystemMessage(catalog) ?? "";
     assert.match(cmCatalog, /describe\(name\)/);
     assert.match(cmCatalog, /path="my_mcp\.list_items"/);
     assert.match(cmCatalog, /path="desktop\.create_automation"/);
@@ -259,23 +258,18 @@ describe("Code Mode surface and runtime integration", () => {
       mcpToolCatalog: catalog,
       model: "test-model",
       basicInfo: { workspaceRoot: "/workspace" },
-      codeMode: "code-mode",
     });
     const sysText = String((messages[0] as Record<string, unknown>).content ?? "");
     const basicIdx = sysText.indexOf("<basic_info>");
     const mcpIdx = sysText.indexOf("<mcp_catalog>");
-    assert.ok(
-      basicIdx > 0 && mcpIdx > basicIdx,
-      "mcp_catalog should trail basic_info in Code Mode",
-    );
+    assert.ok(basicIdx > 0 && mcpIdx > basicIdx, "mcp_catalog should trail basic_info");
   });
 
   test("runs execute through AgentRuntime with inner approvals and unified execute background archive", async () => {
-    const peer = new JsonRpcPeer(() => {});
+    const peer = makeStubPeer();
     const proxy = new HostToolExecutorProxy(peer);
     proxy.setLocalHostService(makeStubLocalService());
     proxy.setBackgroundTaskExposure(true);
-    proxy.setCodeMode("code-mode");
     await proxy.refreshCaches();
 
     const taskStore = new MemoryBackgroundTaskStore();
@@ -286,51 +280,46 @@ describe("Code Mode surface and runtime integration", () => {
     });
 
     let round = 0;
-    const fakeTransport: LlmTransport<
-      Record<string, unknown>,
-      { messages: JsonValue[]; steps: number }
-    > = {
-      startToolAgentRound: async (_config, state) => {
-        round += 1;
-        if (round === 1) {
-          return {
-            kind: "success",
-            result: {
-              state: { ...state, steps: state.steps + 1 },
-              step: {
-                kind: "tool-calls",
-                calls: [
-                  {
-                    id: "call_exec_1",
-                    name: EXECUTE_TOOL_NAME,
-                    argumentsJson: JSON.stringify({
-                      code: `
+    const fakeTransport = makeStubTransport(async (_config, state) => {
+      round += 1;
+      if (round === 1) {
+        return {
+          kind: "success",
+          result: {
+            state: { ...state, steps: state.steps + 1 },
+            step: {
+              kind: "tool-calls",
+              calls: [
+                {
+                  id: "call_exec_1",
+                  name: EXECUTE_TOOL_NAME,
+                  argumentsJson: JSON.stringify({
+                    code: `
                         const a = await tools.read_file({ path: "a.ts" });
                         const b = await tools.create_file({ path: "b.ts", content: "export const x = 1;" });
                         console.log("done both");
                         return { read: a.content, created: b.created };
                       `,
-                    }),
-                  },
-                ],
-              },
-              requestTrace: [],
+                  }),
+                },
+              ],
             },
-          };
-        }
-        return {
-          kind: "success",
-          result: {
-            state: {
-              messages: [...state.messages, { role: "assistant", content: "All done." }],
-              steps: state.steps + 1,
-            },
-            step: { kind: "final-response-ready" },
             requestTrace: [],
           },
         };
-      },
-    };
+      }
+      return {
+        kind: "success",
+        result: {
+          state: {
+            messages: [...state.messages, { role: "assistant", content: "All done." }],
+            steps: state.steps + 1,
+          },
+          step: { kind: "final-response-ready" },
+          requestTrace: [],
+        },
+      };
+    });
 
     const runtime = new AgentRuntime<
       Record<string, unknown>,
@@ -364,7 +353,6 @@ describe("Code Mode surface and runtime integration", () => {
       },
     });
 
-    // Auto-approve the inner `create_file` approval triggered from inside the QuickJS sandbox!
     let sawInnerApproval = false;
     const turnPromise = runtime.submitUserTurn("Run code mode script");
     const pollInterval = setInterval(() => {
@@ -372,6 +360,7 @@ describe("Code Mode surface and runtime integration", () => {
       if (pending) {
         sawInnerApproval = true;
         assert.equal(pending.toolName, "create_file");
+        assert.equal(pending.codeModeInner, true);
         void runtime.continuePendingApproval({ kind: "allow" }, pending.requestId);
       }
     }, 10);
@@ -386,7 +375,6 @@ describe("Code Mode surface and runtime integration", () => {
       assert.equal(result.toolExecutions[0]?.failed, false);
       assert.match(result.toolExecutions[0]?.output ?? "", /"created": "b\.ts"/);
 
-      // Verify unified execute task record & full output archiving
       const records = await taskStore.list();
       assert.equal(records.length, 1);
       assert.equal(records[0]?.kind, "execute");
@@ -396,5 +384,374 @@ describe("Code Mode surface and runtime integration", () => {
     } finally {
       clearInterval(pollInterval);
     }
+  });
+
+  test("disambiguates colliding MCP tool JS paths consistently across descriptors and catalog", () => {
+    const descriptors = buildCodeModeToolDescriptors({
+      nonLazyFunctionDefinitions: [],
+      mcpToolIndex: [
+        {
+          server: "tracker",
+          displayName: "Tracker",
+          toolName: "list-issues",
+          description: "List hyphenated issues",
+          inputSchema: { type: "object", properties: {} },
+        },
+        {
+          server: "tracker",
+          displayName: "Tracker",
+          toolName: "list_issues",
+          description: "List underscored issues",
+          inputSchema: { type: "object", properties: {} },
+        },
+        {
+          server: "tracker",
+          displayName: "Tracker",
+          toolName: "delete",
+          description: "Delete item",
+          inputSchema: { type: "object", properties: {} },
+        },
+        {
+          server: "tracker",
+          displayName: "Tracker",
+          toolName: "_delete",
+          description: "Internal delete item",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    assert.deepEqual(
+      descriptors.map((d) => ({ canonical: d.canonicalName, jsPath: d.jsPath })),
+      [
+        { canonical: "mcp:tracker/list-issues", jsPath: "tracker.list_issues" },
+        { canonical: "mcp:tracker/list_issues", jsPath: "tracker.list_issues_2" },
+        { canonical: "mcp:tracker/delete", jsPath: "tracker._delete" },
+        { canonical: "mcp:tracker/_delete", jsPath: "tracker._delete_2" },
+      ],
+    );
+
+    const catalog = buildMcpCatalogSystemMessage({
+      servers: [
+        {
+          name: "tracker",
+          displayName: "Tracker",
+          state: "ready",
+          tools: [
+            { name: "list-issues", description: "List hyphenated issues" },
+            { name: "list_issues", description: "List underscored issues" },
+            { name: "delete", description: "Delete item" },
+            { name: "_delete", description: "Internal delete item" },
+          ],
+          resources: [],
+        },
+      ],
+      totalToolCount: 4,
+      totalResourceCount: 0,
+      truncated: false,
+      resourcesTruncated: false,
+    });
+    assert.match(catalog ?? "", /path="tracker\.list_issues"/);
+    assert.match(catalog ?? "", /path="tracker\.list_issues_2"/);
+    assert.match(catalog ?? "", /path="tracker\._delete"/);
+    assert.match(catalog ?? "", /path="tracker\._delete_2"/);
+
+    // An MCP server whose name collides with a built-in root tool (e.g. `shell`) gets the same disambiguated namespace in both descriptors and catalog.
+    const builtinCollidingDescriptors = buildCodeModeToolDescriptors({
+      nonLazyFunctionDefinitions: [
+        {
+          type: "function",
+          function: {
+            name: "shell",
+            description: "Built-in shell",
+            parameters: { type: "object", properties: {} },
+          },
+        },
+      ],
+      mcpToolIndex: [
+        {
+          server: "shell",
+          displayName: "Shell MCP",
+          toolName: "run",
+          description: "Remote shell MCP tool",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    assert.equal(
+      builtinCollidingDescriptors.find((d) => d.canonicalName === "mcp:shell/run")?.jsPath,
+      "shell_2.run",
+    );
+    const builtinCollidingCatalog = buildMcpCatalogSystemMessage({
+      servers: [
+        {
+          name: "shell",
+          displayName: "Shell MCP",
+          state: "ready",
+          tools: [{ name: "run", description: "Remote shell MCP tool" }],
+          resources: [],
+        },
+      ],
+      totalToolCount: 1,
+      totalResourceCount: 0,
+      truncated: false,
+      resourcesTruncated: false,
+    });
+    assert.match(builtinCollidingCatalog ?? "", /path="shell_2\.run"/);
+  });
+
+  test("queues concurrent execute inner approvals without clobbering either sandbox", async () => {
+    const peer = makeStubPeer();
+    const proxy = new HostToolExecutorProxy(peer);
+    proxy.setLocalHostService(makeStubLocalService());
+    proxy.setBackgroundTaskExposure(true);
+    await proxy.refreshCaches();
+
+    const taskStore = new MemoryBackgroundTaskStore();
+    const taskManager = new SessionTaskManager({
+      ownerSessionId: "ses_concurrent",
+      store: taskStore,
+      onError: () => {},
+    });
+
+    let round = 0;
+    const fakeTransport = makeStubTransport(async (_config, state) => {
+      round += 1;
+      if (round === 1) {
+        return {
+          kind: "success",
+          result: {
+            state: { ...state, steps: state.steps + 1 },
+            step: {
+              kind: "tool-calls",
+              calls: [
+                {
+                  id: "call_exec_a",
+                  name: EXECUTE_TOOL_NAME,
+                  argumentsJson: JSON.stringify({
+                    code: 'return await tools.create_file({ path: "first.ts", content: "1" });',
+                  }),
+                },
+                {
+                  id: "call_exec_b",
+                  name: EXECUTE_TOOL_NAME,
+                  argumentsJson: JSON.stringify({
+                    code: 'return await tools.create_file({ path: "second.ts", content: "2" });',
+                  }),
+                },
+              ],
+            },
+            requestTrace: [],
+          },
+        };
+      }
+      return {
+        kind: "success",
+        result: {
+          state: {
+            messages: [...state.messages, { role: "assistant", content: "Both approved." }],
+            steps: state.steps + 1,
+          },
+          step: { kind: "final-response-ready" },
+          requestTrace: [],
+        },
+      };
+    });
+
+    const runtime = new AgentRuntime<
+      Record<string, unknown>,
+      { messages: JsonValue[]; steps: number },
+      JsonValue
+    >({
+      config: { model: "test-model" },
+      llmTransport: fakeTransport,
+      toolExecutor: proxy as unknown as ToolExecutor<JsonValue>,
+      backgroundTasks: {
+        manager: taskManager,
+        scope: { runtimeId: "main" },
+        persistHistory: async () => {},
+      },
+      createToolAgentState: (_history, userInput) => ({
+        messages: [{ role: "user", content: userInput }],
+        steps: 0,
+      }),
+      createContinuationState: () => ({ messages: [], steps: 0 }),
+      appendToolResultMessage: (state, toolCallId, content) => ({
+        messages: [...state.messages, { role: "tool", tool_call_id: toolCallId, content }],
+        steps: state.steps,
+      }),
+      appendUserMessage: (state, content) => ({
+        messages: [...state.messages, { role: "user", content }],
+        steps: state.steps,
+      }),
+      extractAssistantText: (state) => {
+        const last = state.messages.at(-1) as Record<string, unknown> | undefined;
+        return typeof last?.content === "string" ? last.content : "";
+      },
+    });
+
+    const approvedRequestIds = new Set<string>();
+    const turnPromise = runtime.submitUserTurn("Run two concurrent execute scripts");
+    const pollInterval = setInterval(() => {
+      const pending = runtime.currentPendingApproval();
+      if (pending?.requestId && !approvedRequestIds.has(pending.requestId)) {
+        approvedRequestIds.add(pending.requestId);
+        void runtime.continuePendingApproval({ kind: "allow" }, pending.requestId);
+      }
+    }, 10);
+
+    try {
+      const result = await turnPromise;
+      assert.equal(result.kind, "completed");
+      assert.equal(result.assistantText, "Both approved.");
+      assert.equal(approvedRequestIds.size, 2);
+      assert.equal(result.toolExecutions.length, 2);
+      assert.equal(
+        result.toolExecutions.every((ex) => !ex.failed),
+        true,
+      );
+    } finally {
+      clearInterval(pollInterval);
+    }
+  });
+
+  test("abort settles paused execute approval when backgroundTasks is omitted", async () => {
+    const peer = makeStubPeer();
+    const proxy = new HostToolExecutorProxy(peer);
+    proxy.setLocalHostService(makeStubLocalService());
+    await proxy.refreshCaches();
+
+    let round = 0;
+    const fakeTransport = makeStubTransport(async (_config, state) => {
+      round += 1;
+      if (round === 1) {
+        return {
+          kind: "success",
+          result: {
+            state: { ...state, steps: state.steps + 1 },
+            step: {
+              kind: "tool-calls",
+              calls: [
+                {
+                  id: "call_exec_abort",
+                  name: EXECUTE_TOOL_NAME,
+                  argumentsJson: JSON.stringify({
+                    code: 'return await tools.create_file({ path: "abort.ts", content: "x" });',
+                  }),
+                },
+              ],
+            },
+            requestTrace: [],
+          },
+        };
+      }
+      return {
+        kind: "success",
+        result: {
+          state: {
+            messages: [...state.messages, { role: "assistant", content: "Recovered after abort." }],
+            steps: state.steps + 1,
+          },
+          step: { kind: "final-response-ready" },
+          requestTrace: [],
+        },
+      };
+    });
+
+    const runtime = new AgentRuntime<
+      Record<string, unknown>,
+      { messages: JsonValue[]; steps: number },
+      JsonValue
+    >({
+      config: { model: "test-model" },
+      llmTransport: fakeTransport,
+      toolExecutor: proxy as unknown as ToolExecutor<JsonValue>,
+      createToolAgentState: (_history, userInput) => ({
+        messages: [{ role: "user", content: userInput }],
+        steps: 0,
+      }),
+      createContinuationState: () => ({ messages: [], steps: 0 }),
+      appendToolResultMessage: (state, toolCallId, content) => ({
+        messages: [...state.messages, { role: "tool", tool_call_id: toolCallId, content }],
+        steps: state.steps,
+      }),
+      appendUserMessage: (state, content) => ({
+        messages: [...state.messages, { role: "user", content }],
+        steps: state.steps,
+      }),
+      extractAssistantText: (state) => {
+        const last = state.messages.at(-1) as Record<string, unknown> | undefined;
+        return typeof last?.content === "string" ? last.content : "";
+      },
+    });
+
+    const turnPromise = runtime.submitUserTurn("Run and abort");
+    await new Promise<void>((resolve, reject) => {
+      const deadline = Date.now() + 5000;
+      const timer = setInterval(() => {
+        if (runtime.currentPendingApproval()) {
+          clearInterval(timer);
+          resolve();
+        } else if (Date.now() > deadline) {
+          clearInterval(timer);
+          reject(new Error("Timed out waiting for inner approval"));
+        }
+      }, 10);
+    });
+
+    assert.equal(runtime.isBusy(), true);
+    runtime.abort();
+    assert.equal(runtime.currentPendingApproval(), undefined);
+    const result = await turnPromise;
+    assert.equal(result.kind, "completed");
+    assert.equal(result.toolExecutions[0]?.failed, true);
+    assert.match(result.toolExecutions[0]?.output ?? "", /aborted/i);
+  });
+
+  test("rejects direct top-level calls to sandbox-only tools with actionable execute guidance", async () => {
+    const localHostService: LocalHostToolService = {
+      ...makeStubLocalService(),
+      requestFromFunctionCall: async (name) => {
+        throw new Error(`localHostService must not be reached for top-level ${name}`);
+      },
+    };
+
+    const proxy = new HostToolExecutorProxy(makeStubPeer());
+    proxy.setLocalHostService(localHostService);
+    proxy.setBuiltInLazyTools([
+      {
+        server: LAZY_BUILT_IN_SERVER_DESKTOP,
+        toolName: "create_automation",
+        description: "Create automation",
+        inputSchema: { type: "object", properties: {} },
+      },
+    ]);
+    await proxy.refreshCaches();
+
+    // Even when arguments have mismatched types (e.g. "-C": "1" or "offset": "860"),
+    // top-level calls are rejected with Code Mode guidance instead of schema-field errors.
+    await assert.rejects(
+      () => proxy.requestFromFunctionCall("grep", JSON.stringify({ pattern: "x", "-C": "1" })),
+      /Tool "grep" is not a top-level tool\. Call it inside `execute` as `await tools\.grep\(\{ \.\.\. \}\)`.*Available top-level tools: execute/u,
+    );
+    await assert.rejects(
+      () =>
+        proxy.requestFromFunctionCall("read_file", JSON.stringify({ path: "a.ts", offset: "860" })),
+      /Tool "read_file" is not a top-level tool\. Call it inside `execute` as `await tools\.read_file\(\{ \.\.\. \}\)`/u,
+    );
+    // Even valid arguments cannot bypass pure Code Mode at top level.
+    await assert.rejects(
+      () => proxy.requestFromFunctionCall("read_file", JSON.stringify({ path: "a.ts", offset: 1 })),
+      /Tool "read_file" is not a top-level tool/u,
+    );
+    // Lazy tools also include a describe(...) hint.
+    await assert.rejects(
+      () => proxy.requestFromFunctionCall("create_automation", JSON.stringify({})),
+      /await tools\.desktop\.create_automation\(\{ \.\.\. \}\)` \(call `describe\("desktop\.create_automation"\)` inside `execute` first/u,
+    );
+    // Truly unknown tools still receive standard unknown-tool error.
+    await assert.rejects(
+      () => proxy.requestFromFunctionCall("totally_unknown", JSON.stringify({})),
+      /Unknown tool: totally_unknown\. Available tools: execute/u,
+    );
   });
 });

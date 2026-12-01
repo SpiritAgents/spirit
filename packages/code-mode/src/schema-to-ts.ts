@@ -2,7 +2,7 @@ import { stripToolsPrefix } from "./identifier.js";
 import type { CodeModeToolDescriptor } from "./types.js";
 
 const MAX_SCHEMA_DEPTH = 6;
-const MAX_COMMENT_CHARS = 180;
+const MAX_COMMENT_CHARS = 512;
 
 export function jsonSchemaToTypeScript(
   schema: Record<string, unknown> | undefined,

@@ -1,7 +1,6 @@
-import { parseBackgroundOptions, parseDelayRequest } from "../background-tasks.js";
-import { isCodeModeEnabled, EXECUTE_TOOL_NAME } from "../code-mode-config.js";
+import { parseDelayRequest } from "../background-tasks.js";
+import { EXECUTE_TOOL_NAME } from "../code-mode-config.js";
 import { parseExecuteToolRequest, type ExecuteToolRequest } from "../code-mode.js";
-import { parseShellToolResult, serializeShellToolResult } from "../shell-tool-result.js";
 import {
   createToolExecutionTextOutput,
   type JsonObject,
@@ -65,14 +64,8 @@ export function createSessionTaskExecutor<ToolRequest>(
   const rememberCall = (request: ToolRequest, call: ManagedCall): void => {
     if (typeof request === "object" && request !== null) calls.set(request, call);
   };
-  const isCodeMode = (): boolean => isCodeModeEnabled(base.codeMode?.());
-  const isManaged = (call: ManagedCall | undefined): boolean => {
-    if (!call) return false;
-    if (isCodeMode()) {
-      return [EXECUTE_TOOL_NAME, "subagent", "delay", "stop_task"].includes(call.name);
-    }
-    return ["shell", "subagent", "delay", "stop_task"].includes(call.name);
-  };
+  const isManaged = (call: ManagedCall | undefined): boolean =>
+    call !== undefined && [EXECUTE_TOOL_NAME, "subagent", "delay", "stop_task"].includes(call.name);
   const overrides: Partial<ToolExecutor<ToolRequest>> = {
     async requestFromFunctionCall(name, argumentsJson) {
       const request = await base.requestFromFunctionCall(name, argumentsJson);
@@ -163,12 +156,12 @@ export function createSessionTaskExecutor<ToolRequest>(
               status: task.status,
               elapsed_seconds: task.elapsedMs / 1000,
               output_path: task.outputPath,
-              ...(task.kind === "shell" ? { exit_code: task.exitCode ?? "unknown" } : {}),
             }),
           ),
           hostUi: { backgroundTask: task },
         };
       }
+
       const toolCallId = call.metadata.toolCallId;
       if (!toolCallId) throw new Error("Managed execution requires a tool call ID.");
 
@@ -238,114 +231,35 @@ export function createSessionTaskExecutor<ToolRequest>(
             };
       }
 
-      // In hybrid/code-mode, top-level `subagent` executes synchronously without legacy per-tool background handoff.
-      if (isCodeMode() && call.name === "subagent") {
-        const prompt = call.arguments.prompt;
-        if (typeof prompt !== "string" || !prompt.trim()) {
-          throw new Error("Subagent prompt must be a non-empty string.");
-        }
-        const foregroundContext: SessionTaskContext = {
-          taskId: `fg_${toolCallId}`,
-          signal: foreground.signal,
-          writeOutput: async () => {},
-          update: async () => {},
-        };
-        const subagentResult = await options.executeSubagent(
-          {
-            prompt,
-            ...(typeof call.arguments.model === "string" ? { model: call.arguments.model } : {}),
-            ...(typeof call.arguments.session_id === "string"
-              ? { sessionId: call.arguments.session_id }
-              : {}),
-            ...(call.arguments.worktree === true ? { worktree: true } : {}),
-          },
-          toolCallId,
-          foregroundContext,
-        );
-        return {
-          ...subagentResult.output,
-          execution: {
-            failed: subagentResult.failed === true,
-          },
-        };
+      // Direct subagent calls run synchronously in foreground; backgrounding is owned by `execute`.
+      const prompt = call.arguments.prompt;
+      if (typeof prompt !== "string" || !prompt.trim()) {
+        throw new Error("Subagent prompt must be a non-empty string.");
       }
-
-      const input = call.arguments[call.name === "shell" ? "command" : "prompt"];
-      if (typeof input !== "string" || !input.trim())
-        throw new Error("Task input must be a non-empty string.");
-      const background = parseBackgroundOptions(call.arguments.background);
-      let detached = false;
-      const taskId = await options.manager.launch(
+      const foregroundContext: SessionTaskContext = {
+        taskId: `fg_${toolCallId}`,
+        signal: foreground.signal,
+        writeOutput: async () => {},
+        update: async () => {},
+      };
+      const subagentResult = await options.executeSubagent(
         {
-          ...options.scope,
-          kind: call.name === "shell" ? "shell" : "subagent",
-          toolCallId,
-          input,
-          argumentsJson: call.argumentsJson,
+          prompt,
+          ...(typeof call.arguments.model === "string" ? { model: call.arguments.model } : {}),
+          ...(typeof call.arguments.session_id === "string"
+            ? { sessionId: call.arguments.session_id }
+            : {}),
+          ...(call.arguments.worktree === true ? { worktree: true } : {}),
         },
-        async (context) => {
-          if (call.name === "subagent") {
-            return options.executeSubagent(
-              {
-                prompt: input,
-                ...(typeof call.arguments.model === "string"
-                  ? { model: call.arguments.model }
-                  : {}),
-                ...(typeof call.arguments.session_id === "string"
-                  ? { sessionId: call.arguments.session_id }
-                  : {}),
-                ...(call.arguments.worktree === true ? { worktree: true } : {}),
-              },
-              toolCallId,
-              context,
-            );
-          }
-          if (!base.attachRequestMetadata)
-            throw new Error("The host does not support managed shell execution.");
-          const output = await base.execute(
-            base.attachRequestMetadata(request, {
-              ...call.metadata,
-              signal: context.signal,
-              onOutputChunk: async (chunk) => {
-                await context.writeOutput(chunk);
-                if (!detached) await call.metadata.onOutputChunk?.(chunk);
-              },
-            }),
-          );
-          return { output, ...output.execution };
-        },
-        foreground.signal,
+        toolCallId,
+        foregroundContext,
       );
-      const result = await options.manager.initialResult(taskId, options.scope, background);
-      detached = result.kind === "background";
-      if (result.kind === "completed" && call.name === "shell") {
-        const shell = parseShellToolResult(result.result.output.summaryText);
-        if (shell?.truncated) {
-          const text = serializeShellToolResult({ ...shell, outputPath: result.record.outputPath });
-          result.result.output = {
-            ...result.result.output,
-            ...createToolExecutionTextOutput(text),
-          };
-        }
-      }
-      return result.kind === "completed"
-        ? {
-            ...result.result.output,
-            execution: {
-              failed: result.result.failed === true,
-              ...(result.result.exitCode !== undefined ? { exitCode: result.result.exitCode } : {}),
-            },
-          }
-        : {
-            ...createToolExecutionTextOutput(formatTaskInitialResult(result)),
-            hostUi: {
-              backgroundTask: result.record,
-              backgroundTaskOutput: {
-                text: result.outputTail,
-                truncated: result.outputTruncated,
-              },
-            },
-          };
+      return {
+        ...subagentResult.output,
+        execution: {
+          failed: subagentResult.failed === true,
+        },
+      };
     },
   };
   return new Proxy(base, {

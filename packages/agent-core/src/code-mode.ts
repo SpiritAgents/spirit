@@ -30,6 +30,37 @@ const EXCLUDED_FROM_CODE_MODE_SANDBOX = new Set<string>([
   APPLY_PATCH_HOST_TOOL_NAME,
 ]);
 
+export const DEFAULT_CODE_MODE_RESERVED_ROOT_KEYS: ReadonlySet<string> = new Set([
+  "execute",
+  "read_file",
+  "create_file",
+  "edit_file",
+  "delete_file",
+  "ls",
+  "glob",
+  "grep",
+  "shell",
+  "subagent",
+  "ask_questions",
+  "web_fetch",
+  "fetch_mcp_resource",
+  "create_plan",
+  "todo_read",
+  "todo_write",
+  "delay",
+  "stop_task",
+  "finish_task",
+  "generate_image",
+  "generate_video",
+  "get_diagnostics",
+  "find_references",
+  "goto_definition",
+  "hover",
+  "document_symbols",
+  "workspace_symbols",
+  "code_actions",
+]);
+
 export function isExecuteToolRequest(value: unknown): value is ExecuteToolRequest {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return false;

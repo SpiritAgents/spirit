@@ -275,6 +275,8 @@ pub(crate) struct BridgePendingApproval {
     pub(crate) subagent_title: Option<String>,
     #[serde(default)]
     pub(crate) auto_review_block_reason: Option<String>,
+    #[serde(default)]
+    pub(crate) code_mode_inner: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -419,6 +421,8 @@ pub(crate) enum BridgeRuntimeEvent {
         request: Value,
         #[serde(alias = "decisionKind")]
         decision_kind: String,
+        #[serde(default, alias = "codeModeInner")]
+        code_mode_inner: bool,
     },
     #[serde(rename = "history-compacted")]
     HistoryCompacted {

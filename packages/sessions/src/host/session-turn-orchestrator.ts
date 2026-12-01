@@ -590,7 +590,9 @@ export async function replyPendingApprovalCommand(
     if (runtimeDecision.kind === "guidance" && runtimeDecision.userMessage.trim()) {
       ctx.insertUserApprovalReplyMessage(
         runtimeDecision.userMessage.trim(),
-        pendingApproval?.requestId === requestId && pendingApproval
+        pendingApproval?.requestId === requestId &&
+          pendingApproval &&
+          !pendingApproval.codeModeInner
           ? toolMessageKey(pendingApproval)
           : undefined,
       );

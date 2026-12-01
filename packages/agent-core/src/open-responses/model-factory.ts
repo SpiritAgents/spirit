@@ -243,11 +243,13 @@ export function buildResponsesGenerateTools(
   normalizedTools: readonly OpenAiFunctionToolDefinition[],
   providerTools: Pick<ResolvedProviderTools, "functionTools"> = EMPTY_RESOLVED_PROVIDER_TOOLS,
 ): Record<string, unknown> {
+  const codeModeOnly =
+    normalizedTools.length === 1 && normalizedTools[0]?.function?.name === "execute";
   let merged = buildResponsesAiSdkTools([
     ...normalizedTools,
     ...providerTools.functionTools,
   ]) as Record<string, unknown>;
-  if (shouldUseApplyPatchFunctionTool(config)) {
+  if (!codeModeOnly && shouldUseApplyPatchFunctionTool(config)) {
     merged = {
       ...merged,
       ...buildResponsesAiSdkTools([
@@ -257,7 +259,7 @@ export function buildResponsesGenerateTools(
   }
 
   // The official OpenAI adapter exposes apply_patch as an SDK-native tool.
-  if (shouldUseOpenAiSdkApplyPatchTool(config)) {
+  if (!codeModeOnly && shouldUseOpenAiSdkApplyPatchTool(config)) {
     const openai = createOpenAIResponsesProvider(config, EMPTY_RESOLVED_PROVIDER_TOOLS);
     return { ...merged, apply_patch: openai.tools.applyPatch({}) };
   }

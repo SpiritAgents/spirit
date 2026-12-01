@@ -1,4 +1,3 @@
-import type { CodeModeSetting } from "./code-mode-config.js";
 import type { JsonObject } from "./ports.js";
 
 export type LlmTransportKind = "openai-compatible" | "open-responses" | "anthropic" | "bedrock";
@@ -23,7 +22,6 @@ export interface LlmModelCapabilities {
 export interface LlmWebToolExposure {
   webFetchEnabled?: boolean;
   providerToolsEnabled?: boolean;
-  codeMode?: CodeModeSetting;
 }
 
 /** Literal wire patch merged when the thinking switch is toggled to the owning state. */

@@ -519,12 +519,6 @@ export async function updateConfigCommand(
         },
       });
     }
-    if (request.agents?.codeMode !== undefined) {
-      state.config.agents = normalizeAgentsConfig({
-        ...state.config.agents,
-        codeMode: request.agents.codeMode,
-      });
-    }
     await saveConfig(state.config);
     if (request.apiKey?.trim() && activeEntry) {
       await saveApiKeyForProvider(activeEntry.provider.id, request.apiKey);

@@ -1,5 +1,5 @@
 import type { CodeModeToolDescriptor } from "@spiritagent/code-mode";
-import { isCodeModeEnabled, EXECUTE_TOOL_NAME, type CodeModeSetting } from "../code-mode-config.js";
+import { EXECUTE_TOOL_NAME } from "../code-mode-config.js";
 import {
   buildCodeModeToolDescriptors,
   buildExecuteHostToolDefinition,
@@ -22,10 +22,6 @@ import type {
 } from "../ports.js";
 import { createToolExecutionTextOutput } from "../ports.js";
 import type { LlmTransportConfig } from "../provider-config.js";
-import {
-  filterLegacyHostFileToolDefinitions,
-  shouldUseApplyPatchFileTools,
-} from "../open-responses/apply-patch-eligibility.js";
 import type { AgentMode } from "../ports.js";
 import {
   applyHostToolDescriptionHints,
@@ -40,7 +36,11 @@ import {
   type BuiltinHostToolDefinitionEnvironment,
   type HostToolDescriptionHint,
 } from "../host-tools.js";
-import { enrichUnknownToolError, toolNamesFromDefinitions } from "../unknown-tool-error.js";
+import {
+  enrichUnknownToolError,
+  throwUnknownToolError,
+  toolNamesFromDefinitions,
+} from "../unknown-tool-error.js";
 import { buildLspHostToolDefinitions } from "../lsp/tool-definitions.js";
 import { executeGetDiagnostics } from "../lsp/execute-diagnostics.js";
 import {
@@ -51,20 +51,12 @@ import type { LspDiagnosticsToolRequest } from "../lsp/types.js";
 import type { LspHostBindings, LspHostServiceInstance } from "./lsp-host-bindings.js";
 import { McpService, type McpCallToolOptions, type McpToolRequest } from "../mcp/service.js";
 import type { McpUiOpener } from "../mcp/spirit-ui.js";
-import {
-  buildLazyToolGatewayDefinitions,
-  isLazyToolGatewayToolName,
-  TOOL_CALL_TOOL_NAME,
-  TOOL_DESCRIBE_TOOL_NAME,
-} from "../tool-gateway/definitions.js";
+import { isLazyToolGatewayToolName, TOOL_CALL_TOOL_NAME } from "../tool-gateway/definitions.js";
 import {
   findBuiltInLazyToolIndexEntry,
   mergeLazyToolCatalogSnapshots,
 } from "../tool-gateway/built-in-catalog.js";
-import {
-  LAZY_TOOL_PROVIDER_BUILT_IN,
-  type BuiltInLazyToolIndexEntry,
-} from "../tool-gateway/types.js";
+import { type BuiltInLazyToolIndexEntry } from "../tool-gateway/types.js";
 import {
   authorizeLazyToolGatewayRequest,
   lookupMcpToolCallTarget,
@@ -116,7 +108,6 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   private hostToolDefinitionsLoaded = false;
   private backgroundTasksEnabled = false;
   private subagentEnabled = true;
-  private codeModeOverride: CodeModeSetting | undefined;
   private builtInLazyToolsCache: BuiltInLazyToolIndexEntry[] = [];
   private codeModeToolDescriptorsCache: CodeModeToolDescriptor[] = [];
   private toolDefinitionsCache: JsonValue = [];
@@ -144,28 +135,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   }
 
   setTransportConfigForToolDefinitions(config: LlmTransportConfig | undefined): void {
-    const previousMode = this.codeMode();
     this.transportConfigForToolDefinitions = config;
-    if (this.codeMode() !== previousMode) {
-      this.hostToolDefinitionsLoaded = false;
-    }
-    this.refreshMergedToolDefinitions();
-  }
-
-  codeMode(): CodeModeSetting {
-    return (
-      this.codeModeOverride ??
-      this.transportConfigForToolDefinitions?.codeMode ??
-      "function-calling"
-    );
-  }
-
-  setCodeMode(mode: CodeModeSetting | undefined): void {
-    const previous = this.codeMode();
-    this.codeModeOverride = mode;
-    if (this.codeMode() !== previous) {
-      this.hostToolDefinitionsLoaded = false;
-    }
     this.refreshMergedToolDefinitions();
   }
 
@@ -299,7 +269,6 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
       return;
     }
     if (!this.hostToolDefinitionsLoaded) {
-      const codeModeActive = isCodeModeEnabled(this.codeMode());
       this.hostToolDefinitionsCache = buildBuiltinHostToolDefinitions({
         ...(this.localHostService
           ? this.localHostService.toolDefinitionEnvironment()
@@ -307,7 +276,6 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
               await this.peer.call<JsonValue>("host.builtinToolDefinitionEnvironment"),
             )),
         backgroundTasksEnabled: this.backgroundTasksEnabled,
-        shellSubagentBackgroundEnabled: this.backgroundTasksEnabled && !codeModeActive,
         subagentEnabled: this.subagentEnabled,
       });
       this.hostToolDefinitionsLoaded = true;
@@ -335,37 +303,41 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     );
   }
 
+  private findCodeModeToolDescriptor(name: string): CodeModeToolDescriptor | undefined {
+    const trimmed = name.trim();
+    if (!trimmed) {
+      return undefined;
+    }
+    const stripped = trimmed.startsWith("tools.") ? trimmed.slice("tools.".length) : trimmed;
+    return this.codeModeToolDescriptorsCache.find(
+      (descriptor) =>
+        descriptor.canonicalName === trimmed ||
+        descriptor.jsPath === stripped ||
+        descriptor.toolName === stripped,
+    );
+  }
+
   async requestFromFunctionCall(name: string, argumentsJson: string): Promise<JsonValue> {
     const availableDefinitions = this.toolDefinitionsJson();
-    if (
-      name === EXECUTE_TOOL_NAME &&
-      isCodeModeEnabled(this.codeMode()) &&
-      !this.dreamOnlyToolSurface
-    ) {
+    if (name === EXECUTE_TOOL_NAME && !this.dreamOnlyToolSurface) {
       return parseExecuteToolRequest(argumentsJson) as unknown as JsonValue;
+    }
+    const availableNames = toolNamesFromDefinitions(availableDefinitions);
+    if (availableNames.length > 0 && !availableNames.includes(name)) {
+      const codeModeDescriptor = this.findCodeModeToolDescriptor(name);
+      if (codeModeDescriptor) {
+        const describeHint = codeModeDescriptor.lazy
+          ? ` (call \`describe("${codeModeDescriptor.jsPath}")\` inside \`execute\` first to inspect its signature)`
+          : "";
+        throw new Error(
+          `Tool "${name}" is not a top-level tool. Call it inside \`execute\` as \`await tools.${codeModeDescriptor.jsPath}({ ... })\`${describeHint}. Available top-level tools: ${availableNames.join(", ")}`,
+        );
+      }
+      throwUnknownToolError(name, availableNames);
     }
     assertFinishTaskToolAllowed(name, this.loopToolExposureEnabled, availableDefinitions);
     assertAgentModeAllowsHostTool(name, this.agentMode, availableDefinitions);
     try {
-      const builtInLazyRequest = this.tryParseBuiltInLazyGatewayRequest(name, argumentsJson);
-      if (builtInLazyRequest) {
-        if (
-          isJsonObject(builtInLazyRequest) &&
-          builtInLazyRequest.builtInLazyCall === true &&
-          typeof builtInLazyRequest.toolName === "string" &&
-          typeof builtInLazyRequest.argumentsJson === "string" &&
-          this.localHostService
-        ) {
-          return this.unwrapHostToolRequest(
-            await this.localHostService.requestFromFunctionCall(
-              builtInLazyRequest.toolName,
-              builtInLazyRequest.argumentsJson,
-            ),
-          );
-        }
-        return builtInLazyRequest;
-      }
-
       const localMcpRequest = await this.mcp.requestFromFunctionCall(name, argumentsJson);
       if (localMcpRequest) {
         return localMcpRequest;
@@ -386,7 +358,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
         await this.peer.call<JsonValue>("host.requestFromFunctionCall", { name, argumentsJson }),
       );
     } catch (error) {
-      throw enrichUnknownToolError(error, name, toolNamesFromDefinitions(availableDefinitions));
+      throw enrichUnknownToolError(error, name, availableNames);
     }
   }
 
@@ -474,9 +446,6 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     if (isExecuteToolRequest(request)) {
       return { kind: "allowed" };
     }
-    if (this.isBuiltInLazyDescribeRequest(request)) {
-      return { kind: "allowed" };
-    }
     if (this.mcp.isFetchMcpResourceToolRequest(request)) {
       return { kind: "allowed" };
     }
@@ -516,7 +485,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
    * the hook message-only form.
    */
   async describeApproval(request: JsonValue): Promise<ToolApprovalRequest | undefined> {
-    if (isExecuteToolRequest(request) || this.isBuiltInLazyDescribeRequest(request)) {
+    if (isExecuteToolRequest(request)) {
       return undefined;
     }
     if (this.mcp.isFetchMcpResourceToolRequest(request)) {
@@ -550,25 +519,6 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   }
 
   async execute(request: JsonValue): Promise<ToolExecutionOutput> {
-    if (this.isBuiltInLazyDescribeRequest(request)) {
-      const entry = findBuiltInLazyToolIndexEntry(
-        this.activeBuiltInLazyTools(),
-        request.server,
-        request.tool,
-      );
-      if (!entry) {
-        throw new Error(`Unknown built-in tool: ${request.server}/${request.tool}`);
-      }
-      return createToolExecutionTextOutput(
-        JSON.stringify({
-          provider: LAZY_TOOL_PROVIDER_BUILT_IN,
-          server: entry.server,
-          tool: entry.toolName,
-          description: entry.description,
-          inputSchema: entry.inputSchema,
-        }),
-      );
-    }
     if (this.mcp.isFetchMcpResourceToolRequest(request)) {
       return createToolExecutionTextOutput(
         await this.mcp.executeFetchMcpResourceToolRequest(request),
@@ -718,7 +668,20 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   }
 
   mcpToolCatalogSnapshot() {
-    return mergeLazyToolCatalogSnapshots(this.mcp.catalogSnapshot(), this.activeBuiltInLazyTools());
+    const merged = mergeLazyToolCatalogSnapshots(
+      this.mcp.catalogSnapshot(),
+      this.activeBuiltInLazyTools(),
+    );
+    const reservedRootKeys = this.codeModeToolDescriptorsCache
+      .filter((descriptor) => !descriptor.lazy && !descriptor.namespace)
+      .map((descriptor) => descriptor.jsPath);
+    if (reservedRootKeys.length === 0) {
+      return merged;
+    }
+    return {
+      ...merged,
+      reservedRootKeys,
+    };
   }
 
   async addMcpServer(name: string, config: JsonValue): Promise<string> {
@@ -898,67 +861,6 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     });
   }
 
-  private tryParseBuiltInLazyGatewayRequest(
-    name: string,
-    argumentsJson: string,
-  ): JsonValue | undefined {
-    if (!isLazyToolGatewayToolName(name)) {
-      return undefined;
-    }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(argumentsJson);
-    } catch {
-      return undefined;
-    }
-    if (!isJsonObject(parsed as JsonValue)) {
-      return undefined;
-    }
-    const parsedObj = parsed as Record<string, JsonValue>;
-    if (parsedObj.provider !== LAZY_TOOL_PROVIDER_BUILT_IN) {
-      return undefined;
-    }
-    const server = typeof parsedObj.server === "string" ? parsedObj.server.trim() : "";
-    const tool = typeof parsedObj.tool === "string" ? parsedObj.tool.trim() : "";
-    if (!server || !tool) {
-      return undefined;
-    }
-    if (name === TOOL_DESCRIBE_TOOL_NAME) {
-      return {
-        builtInLazyDescribe: true,
-        server,
-        tool,
-      };
-    }
-    if (name === TOOL_CALL_TOOL_NAME && this.localHostService) {
-      const entry = findBuiltInLazyToolIndexEntry(this.activeBuiltInLazyTools(), server, tool);
-      if (!entry) {
-        throw new Error(`Unknown built-in tool: ${server}/${tool}`);
-      }
-      const rawArgs =
-        parsedObj.arguments !== undefined && isJsonObject(parsedObj.arguments)
-          ? JSON.stringify(parsedObj.arguments)
-          : "{}";
-      return {
-        builtInLazyCall: true,
-        toolName: entry.toolName,
-        argumentsJson: rawArgs,
-      };
-    }
-    return undefined;
-  }
-
-  private isBuiltInLazyDescribeRequest(
-    request: JsonValue,
-  ): request is { builtInLazyDescribe: true; server: string; tool: string } {
-    return (
-      isJsonObject(request) &&
-      request.builtInLazyDescribe === true &&
-      typeof request.server === "string" &&
-      typeof request.tool === "string"
-    );
-  }
-
   private refreshMergedToolDefinitions(): void {
     if (this.dreamOnlyToolSurface) {
       this.codeModeToolDescriptorsCache = [];
@@ -968,8 +870,6 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
       );
       return;
     }
-    const activeCodeMode = this.codeMode();
-    const codeModeActive = isCodeModeEnabled(activeCodeMode);
     let hostDefinitions = this.hostToolDefinitionsCache;
     hostDefinitions = applySubagentLanguageModelSelectors(
       hostDefinitions,
@@ -987,30 +887,9 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     ) {
       hostDefinitions = filterToolDefinitionByName(hostDefinitions, "web_fetch");
     }
-    const useApplyPatch =
-      this.transportConfigForToolDefinitions !== undefined &&
-      shouldUseApplyPatchFileTools(this.transportConfigForToolDefinitions, {
-        agentMode: this.agentMode,
-        codeMode: activeCodeMode,
-      });
-    const hostDefinitionsForTopLevel =
-      useApplyPatch && Array.isArray(hostDefinitions)
-        ? filterLegacyHostFileToolDefinitions(hostDefinitions)
-        : hostDefinitions;
     const planDefinitions = isPlanAgentMode(this.agentMode)
-      ? buildPlanModeHostToolDefinitions(useApplyPatch ? "apply_patch" : "edit_file")
+      ? buildPlanModeHostToolDefinitions("edit_file")
       : [];
-    const mergedTopLevelHostDefinitions = filterHostToolDefinitionsForAgentMode(
-      Array.isArray(hostDefinitionsForTopLevel)
-        ? [
-            ...hostDefinitionsForTopLevel,
-            ...this.loopToolDefinitionsCache,
-            ...planDefinitions,
-            ...this.todoToolDefinitionsCache,
-          ]
-        : [...this.loopToolDefinitionsCache, ...planDefinitions, ...this.todoToolDefinitionsCache],
-      this.agentMode,
-    );
     const mergedSandboxHostDefinitions = filterHostToolDefinitionsForAgentMode(
       Array.isArray(hostDefinitions)
         ? [
@@ -1053,47 +932,15 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
       builtInLazyTools: activeBuiltInLazy,
     });
 
-    if (!codeModeActive) {
-      const lazyGatewayExtras =
-        activeBuiltInLazy.length > 0 &&
-        !mcpDefinitions.some((def) => toolDefinitionName(def) === TOOL_DESCRIBE_TOOL_NAME)
-          ? buildLazyToolGatewayDefinitions()
-          : [];
-      this.toolDefinitionsCache = applyHostToolDescriptionHints(
-        mergeToolDefinitions(
-          mergedTopLevelHostDefinitions,
-          this.extensionToolDefinitionsCache,
-          [...mcpDefinitions, ...lazyGatewayExtras],
-          lspDefinitions,
-        ),
-        this.hostToolDescriptionHints,
-      );
-      return;
-    }
-
     const nonLazyDescriptors = this.codeModeToolDescriptorsCache.filter((d) => !d.lazy);
     const hasLazyTools = this.codeModeToolDescriptorsCache.some((d) => d.lazy);
-    const executeDefinition = buildExecuteHostToolDefinition({
-      nonLazyTools: nonLazyDescriptors,
-      hasLazyTools,
-      backgroundTasksEnabled: this.backgroundTasksEnabled,
-    });
-
-    if (activeCodeMode === "code-mode") {
-      this.toolDefinitionsCache = [executeDefinition];
-      return;
-    }
-
-    // hybrid: top-level non-lazy tools + execute (lazy MCP and built-in tools live inside execute).
-    this.toolDefinitionsCache = applyHostToolDescriptionHints(
-      mergeToolDefinitions(
-        mergedTopLevelHostDefinitions,
-        this.extensionToolDefinitionsCache,
-        [...mcpNonLazyDefinitions, executeDefinition],
-        lspDefinitions,
-      ),
-      this.hostToolDescriptionHints,
-    );
+    this.toolDefinitionsCache = [
+      buildExecuteHostToolDefinition({
+        nonLazyTools: nonLazyDescriptors,
+        hasLazyTools,
+        backgroundTasksEnabled: this.backgroundTasksEnabled,
+      }),
+    ];
   }
 
   private refreshSubagentLanguageModelSelectors(): void {

@@ -1482,7 +1482,7 @@ export class SessionManager {
       .find(
         (record) =>
           record.toolCallId === toolCallId &&
-          (record.kind === "shell" || record.kind === "subagent") &&
+          (record.kind === "execute" || record.kind === "shell" || record.kind === "subagent") &&
           !record.background &&
           record.status !== "completed" &&
           record.status !== "failed" &&
@@ -1490,7 +1490,7 @@ export class SessionManager {
           record.status !== "interrupted",
       );
     if (!task) {
-      throw new Error("No foreground Shell or Subagent call is available for the background.");
+      throw new Error("No foreground task call is available for the background.");
     }
     return session.runtimeResult.tasks.moveToBackground(task.id, { runtimeId: "main" });
   }
@@ -2001,7 +2001,11 @@ export class SessionManager {
     );
     for (const parent of this.sessions.values()) {
       for (const task of parent.runtimeResult.runtime.backgroundTaskRecords()) {
-        if (task.kind !== "subagent" || task.sessionId !== targetSessionId) continue;
+        if (
+          (task.kind !== "subagent" && task.kind !== "execute") ||
+          task.sessionId !== targetSessionId
+        )
+          continue;
         const key = `${parent.info.sessionId}\n${task.toolCallId}`;
         if (links.has(key)) continue;
         links.set(key, {

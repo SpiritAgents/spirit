@@ -138,7 +138,6 @@ async function main() {
     providers: [providerConfig],
     activeModel: { providerId: providerConfig.id, name: modelSpec.id },
     agents: {
-      codeMode: args.mode,
       webFetch: { enabled: false },
       providerTools: { enabled: false },
       lsp: { enabled: false },

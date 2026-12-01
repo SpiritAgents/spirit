@@ -25,7 +25,6 @@ import {
   loadActiveModelProfile,
   loadModelProfile,
   loadSpiritConfig,
-  resolveAgentsCodeMode,
   resolveAgentsProviderToolsExposure,
   resolveAgentsWebFetchExposure,
   resolveProfileCredentialSlot,
@@ -409,13 +408,11 @@ export function tryResolveTransportConfig(
   const fullConfig = loadSpiritConfig(context.spiritDataDir);
   const providerTools = resolveAgentsProviderToolsExposure(fullConfig);
   const webFetch = resolveAgentsWebFetchExposure(fullConfig);
-  const { codeMode } = resolveAgentsCodeMode(fullConfig);
   return {
     ok: true,
     providerId: profile.providerId,
     config: {
       ...config,
-      codeMode,
       ...(providerTools.providerToolsEnabled ? {} : { providerToolsEnabled: false }),
       ...(webFetch.webFetchEnabled ? {} : { webFetchEnabled: false }),
     },

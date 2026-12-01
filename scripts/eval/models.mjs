@@ -74,7 +74,7 @@ export const CODE_MODE_EVAL_MODELS = [
   },
 ];
 
-export const CODE_MODE_EVAL_MODES = ["function-calling", "hybrid", "code-mode"];
+export const CODE_MODE_EVAL_MODES = ["code-mode"];
 
 export function computeRoundCostUsd(modelSpec, usage) {
   if (!usage) return 0;

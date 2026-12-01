@@ -53,7 +53,7 @@ test("mergeLazyToolCatalogSnapshots attaches built-in servers to MCP snapshot", 
   assert.equal(merged.builtInServers?.[0]?.tools[0]?.name, "create_automation");
 });
 
-test("buildMcpCatalogSystemMessage lists built-in tools and references gateway tools", () => {
+test("buildMcpCatalogSystemMessage lists built-in tools with Code Mode JS paths", () => {
   const message = buildMcpCatalogSystemMessage({
     servers: [],
     builtInServers: [
@@ -71,8 +71,8 @@ test("buildMcpCatalogSystemMessage lists built-in tools and references gateway t
   });
 
   assert.ok(message?.includes("<mcp_catalog>"));
-  assert.ok(message?.includes("tool_describe"));
+  assert.ok(message?.includes("describe(name)"));
   assert.ok(message?.includes('<built-in-server name="desktop"'));
-  assert.ok(message?.includes('<tool name="create_automation">'));
+  assert.ok(message?.includes('<tool path="desktop.create_automation">'));
   assert.ok(message?.includes("Create a Desktop automation."));
 });

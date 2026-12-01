@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import type { JsonValue } from "../ports.js";
 import { isJsonObject } from "../tool-agent.js";
 import { JsonRpcPeer } from "./framing.js";
 import { HostToolExecutorProxy, type LocalHostToolService } from "./host-tool-executor.js";
@@ -21,31 +20,27 @@ function createExecutor(): HostToolExecutorProxy {
   return executor;
 }
 
-function subagentModelSchema(definitions: JsonValue) {
-  assert.ok(Array.isArray(definitions));
-  const definition = definitions.find(
-    (entry) =>
-      isJsonObject(entry) && isJsonObject(entry.function) && entry.function.name === "subagent",
-  );
-  assert.ok(isJsonObject(definition));
-  const fn = definition.function;
-  assert.ok(isJsonObject(fn));
-  const parameters = fn.parameters;
-  assert.ok(isJsonObject(parameters));
-  const properties = parameters.properties;
-  assert.ok(isJsonObject(properties));
-  const model = properties.model;
-  assert.ok(isJsonObject(model));
+function subagentModelSchema(executor: HostToolExecutorProxy) {
+  const descriptor = executor
+    .codeModeToolDescriptors()
+    .find((entry) => entry.canonicalName === "subagent");
+  assert.ok(descriptor);
+  const parameters = descriptor.inputSchema;
+  assert.ok(isJsonObject(parameters as never));
+  const properties = parameters.properties as Record<string, unknown>;
+  assert.ok(isJsonObject(properties as never));
+  const model = properties.model as Record<string, unknown>;
+  assert.ok(isJsonObject(model as never));
   return { model, required: parameters.required };
 }
 
-test("subagent model is optional and its available selectors refresh live", async () => {
+test("subagent model is optional and its available selectors refresh live inside Code Mode", async () => {
   let selectors = ["legacy::shared"];
   const executor = createExecutor();
   executor.setSubagentLanguageModelSelectorResolver(() => selectors);
   await executor.refreshCaches();
 
-  const initial = subagentModelSchema(executor.toolDefinitionsJson());
+  const initial = subagentModelSchema(executor);
   assert.deepEqual(initial.required, ["prompt"]);
   assert.match(String(initial.model.description), /providerId::modelId/);
   assert.match(String(initial.model.description), /inherit the current main agent model/);
@@ -53,7 +48,7 @@ test("subagent model is optional and its available selectors refresh live", asyn
   assert.match(String(initial.model.description), /Available language models: legacy::shared\./);
 
   selectors = ["beta::vendor/reasoning", "alpha::shared"];
-  const refreshed = subagentModelSchema(executor.toolDefinitionsJson());
+  const refreshed = subagentModelSchema(executor);
   assert.match(
     String(refreshed.model.description),
     /Available language models: alpha::shared, beta::vendor\/reasoning\./,
@@ -61,6 +56,6 @@ test("subagent model is optional and its available selectors refresh live", asyn
   assert.doesNotMatch(String(refreshed.model.description), /legacy::shared/);
 
   selectors = [];
-  const emptied = subagentModelSchema(executor.toolDefinitionsJson());
+  const emptied = subagentModelSchema(executor);
   assert.doesNotMatch(String(emptied.model.description), /Available language models:/);
 });

@@ -573,6 +573,7 @@ async function prepareServerRuntime(
       await mcpService.waitForInitialToolingCache();
     }
     let currentApprovalLevel = approvalLevel;
+    let updateActivePlanPath: ((activePlanPath?: string) => void) | undefined;
     const service = new NodeHostToolService(
       { workspaceRoot, spiritDataDir },
       {
@@ -596,6 +597,14 @@ async function prepareServerRuntime(
               },
               fileChangeObserver: {
                 async recordFileChange(change: unknown): Promise<void> {
+                  if (
+                    typeof change === "object" &&
+                    change !== null &&
+                    (change as { toolName?: unknown }).toolName === "create_plan" &&
+                    typeof (change as { resolvedPath?: unknown }).resolvedPath === "string"
+                  ) {
+                    updateActivePlanPath?.((change as { resolvedPath: string }).resolvedPath);
+                  }
                   await toolExecutor.lspServiceSnapshot()?.syncFromRecordedChange(change);
                   options.onFileChange?.(change);
                 },
@@ -685,6 +694,7 @@ async function prepareServerRuntime(
         { activePlanPath: activePlanPath ?? "" },
       );
     };
+    updateActivePlanPath = setActivePlanPath;
 
     const applyExtensionInstructionOverlay = async (): Promise<void> => {
       if (!extensionManager) {
@@ -802,7 +812,6 @@ async function prepareServerRuntime(
         attribution,
         hostPromptProviderId,
         transportConfig.webFetchEnabled,
-        transportConfig.codeMode,
       );
 
     const createContinuationState = (messages: LlmMessage[]) =>
@@ -822,7 +831,6 @@ async function prepareServerRuntime(
         attribution,
         hostPromptProviderId,
         transportConfig.webFetchEnabled,
-        transportConfig.codeMode,
       );
 
     const llmTransport = createLlmTransport(transportConfig);
@@ -888,7 +896,6 @@ async function prepareServerRuntime(
           attribution,
           hostPromptProviderId,
           transportConfig.webFetchEnabled,
-          transportConfig.codeMode,
         ),
       generateImage: (request) =>
         llmTransport.generateImage(
@@ -1109,9 +1116,6 @@ async function prepareServerRuntime(
             const skillsCatalogSystemPrompt = buildSkillsCatalogSystemMessage(enabledSkillCatalog);
             const mcpCatalogSystemPrompt = buildMcpCatalogSystemMessage(
               toolExecutor.mcpToolCatalogSnapshot(),
-              transportConfig.codeMode !== undefined
-                ? { codeMode: transportConfig.codeMode }
-                : undefined,
             );
             const agentModeSystemPrompt = buildAgentModeSystemMessage(currentPlanMetadata);
             const loopModeSystemPrompt = buildLoopModeSystemMessage(runtime.loopEnabled());

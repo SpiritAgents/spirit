@@ -12,11 +12,6 @@ import {
 } from "../lib/translucency.js";
 import { deleteKeyringPassword, getKeyringPassword, setKeyringPassword } from "./keyring-secret.js";
 import { configureLlmClientVersion } from "@spiritagent/agent-core";
-import {
-  DEFAULT_CODE_MODE,
-  normalizeCodeModeSetting,
-  type CodeModeSetting,
-} from "@spiritagent/agent-core/code-mode-config";
 import { hasStoredChatGptOAuthCredentials } from "@spiritagent/config/chatgpt-oauth";
 import { createConfigStore } from "@spiritagent/config";
 import {
@@ -131,7 +126,6 @@ export interface DesktopAgentsConfigFile {
   /** Opt-out switch for provider-declared tools (`agents.providerTools.enabled` in config.json). */
   providerTools: DesktopWebToolToggleConfigFile;
   webFetch: DesktopWebToolToggleConfigFile;
-  codeMode: CodeModeSetting;
 }
 
 export interface DesktopConfigFile {
@@ -533,7 +527,6 @@ export function defaultAgentsConfig(): DesktopAgentsConfigFile {
     webFetch: {
       enabled: true,
     },
-    codeMode: DEFAULT_CODE_MODE,
   };
 }
 
@@ -617,7 +610,6 @@ export function normalizeAgentsConfig(raw: unknown): DesktopAgentsConfigFile {
     webFetch: {
       enabled: webFetchRaw.enabled !== false,
     },
-    codeMode: normalizeCodeModeSetting(record.codeMode),
   };
 }
 

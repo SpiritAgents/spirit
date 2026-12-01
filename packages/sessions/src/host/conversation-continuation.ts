@@ -453,7 +453,10 @@ function purgeSubagentLeakedToolRowsInCurrentTurn(
   let subagentIndex = -1;
   for (let index = lastUserIndex + 1; index < messages.length; index += 1) {
     const message = messages[index];
-    if (message?.role === "assistant" && message.tool?.toolName === "subagent") {
+    if (
+      message?.role === "assistant" &&
+      (message.tool?.toolName === "subagent" || message.tool?.toolName === "execute")
+    ) {
       subagentIndex = index;
     }
   }
@@ -462,7 +465,12 @@ function purgeSubagentLeakedToolRowsInCurrentTurn(
   const orchestration = ctx.orchestrationFor(bundle);
   for (let index = messages.length - 1; index >= startIndex; index -= 1) {
     const message = messages[index];
-    if (message?.role !== "assistant" || !message.tool || message.tool.toolName === "subagent") {
+    if (
+      message?.role !== "assistant" ||
+      !message.tool ||
+      message.tool.toolName === "subagent" ||
+      message.tool.toolName === "execute"
+    ) {
       continue;
     }
     const toolCallId = message.tool.toolCallId?.trim();

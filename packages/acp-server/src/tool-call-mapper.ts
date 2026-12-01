@@ -29,6 +29,7 @@ export function mapToolNameToKind(toolName: string): ToolKind {
 
     // Command execution
     case "shell":
+    case "execute":
       return "execute";
 
     // Web
@@ -68,6 +69,8 @@ export function buildToolCallTitle(toolName: string, argumentsJson: string): str
         return `Deleting ${formatPath(args["path"])}`;
       case "shell":
         return `Running: ${truncate(String(args["command"] ?? ""), 60)}`;
+      case "execute":
+        return `Executing: ${truncate(String(args["code"] ?? ""), 60)}`;
       case "subagent":
         return `Subagent: ${truncate(String(args["prompt"] ?? args["task"] ?? ""), 60)}`;
       case "delay":

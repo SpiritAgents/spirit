@@ -850,9 +850,6 @@ export interface ToolExecutor<
   McpInspection = unknown,
 > {
   toolDefinitionsJson(): JsonValue;
-  /** Current Code Mode setting ("function-calling" | "hybrid" | "code-mode"). */
-  codeMode?(): import("./code-mode-config.js").CodeModeSetting;
-  setCodeMode?(mode: import("./code-mode-config.js").CodeModeSetting): void;
   /** Live descriptors for all tools callable inside `execute` (non-lazy + lazy). */
   codeModeToolDescriptors?(): readonly import("@spiritagent/code-mode").CodeModeToolDescriptor[];
   /** Parse an inner tool call made inside `execute`, including tools hidden from top-level `tools[]`. */

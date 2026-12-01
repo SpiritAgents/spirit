@@ -64,7 +64,6 @@ test("server runtime executes Code Mode scripts with lazy describe(), file reads
         },
       ],
       activeModel: { providerId: "local-fixture", name: "fixture-model" },
-      agents: { codeMode: "code-mode" },
     }),
   );
 

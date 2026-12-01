@@ -7,7 +7,7 @@ function nativeSubagentSessions(
   runtimeResult: ServerRuntimeResult,
 ): RuntimeSubagentSessionSummary[] {
   return runtimeResult.runtime.backgroundTaskRecords().flatMap((task) => {
-    if (task.kind !== "subagent" || !task.sessionId) return [];
+    if ((task.kind !== "subagent" && task.kind !== "execute") || !task.sessionId) return [];
     const status =
       task.status === "starting"
         ? "bootstrapping"
