@@ -11,6 +11,7 @@ import { parseDelayRequest } from "../background-tasks.js";
 import type { ExecuteToolRequest } from "../code-mode.js";
 import { HookDeniedError } from "../hooks/errors.js";
 import {
+  resolveHookSessionContext,
   runPostToolUseHook,
   runPreToolUseHook,
   toolInputFromArgumentsJson,
@@ -36,6 +37,7 @@ import {
   type ToolExecutor,
   type VideoGenerationRequest,
 } from "../ports.js";
+import { parseShellToolResult } from "../shell-tool-result.js";
 import { applyAutoReviewToApprovalGate } from "./auto-approval-integration.js";
 import { renderError } from "./helpers.js";
 import type {
@@ -131,10 +133,23 @@ export async function runCodeModeExecuteTool<ToolRequest>(
     taskContext?.setHandoffTimerPaused?.(paused);
   };
 
+  const sessionId = resolveHookSessionContext(host.runtimeOptions).sessionId;
+  const persistToolOutputArchive = host.runtimeOptions.persistToolOutputArchive;
+
   const sandboxResult = await executeCodeMode({
     code: executeRequest.code,
     tools: descriptors,
     ...(taskContext ? { signal: taskContext.signal } : {}),
+    ...(persistToolOutputArchive
+      ? {
+          persistOutputArchive: (fullText: string) =>
+            persistToolOutputArchive({
+              content: fullText,
+              toolCallId: outerToolCallId,
+              ...(sessionId !== undefined ? { sessionId } : {}),
+            }),
+        }
+      : {}),
     onLog: (entry) => {
       const prefix = entry.level === "log" ? "" : `[${entry.level}] `;
       void taskContext?.writeOutput(`${prefix}${entry.text}\n`);
@@ -170,8 +185,10 @@ export async function runCodeModeExecuteTool<ToolRequest>(
     output: {
       content: contentParts,
       summaryText: sandboxResult.formattedText,
+      ...(sandboxResult.truncated ? { fullSummaryText: sandboxResult.fullFormattedText } : {}),
       execution: {
         failed: !sandboxResult.ok,
+        outputBudgetManaged: true,
       },
     },
     failed: !sandboxResult.ok,
@@ -350,6 +367,7 @@ async function invokeInnerTool<ToolRequest>(
   // Dispatch runtime-native tools or host tool executor.
   let output: ToolExecutionOutput;
   let failed = false;
+  let threw = false;
   try {
     output = await dispatchInnerExecution(
       host,
@@ -363,6 +381,7 @@ async function invokeInnerTool<ToolRequest>(
     failed = output.execution?.failed === true;
   } catch (error) {
     failed = true;
+    threw = true;
     output = createToolExecutionTextOutput(renderError(error));
   }
 
@@ -377,7 +396,15 @@ async function invokeInnerTool<ToolRequest>(
     }).catch(() => {});
   }
 
-  if (failed) {
+  // `tools.shell` resolves structured `{ exitCode, output, ... }` even for non-zero exit codes,
+  // matching its return schema and `web_fetch` HTTP status semantics; only spawn/abort/policy
+  // errors reject.
+  const shellResult =
+    !threw && !call.signal.aborted && call.canonicalName === "shell"
+      ? parseShellToolResult(output.summaryText)
+      : undefined;
+
+  if (failed && shellResult === undefined) {
     return { ok: false, error: output.summaryText };
   }
 

@@ -6,7 +6,16 @@ export {
   DEFAULT_CODE_MODE_TIMEOUT_MS,
   executeCodeMode,
 } from "./executor.js";
-export { formatCodeModeExecutionOutput, type FormatExecutionOutputInput } from "./format-result.js";
+export {
+  CODE_MODE_ARCHIVE_READ_GUIDANCE,
+  computeCodeModeOutputBudgetBytes,
+  DEFAULT_CODE_MODE_BASE_OUTPUT_BYTES,
+  DEFAULT_CODE_MODE_MAX_OUTPUT_BYTES_CAP,
+  DEFAULT_CODE_MODE_PER_TOOL_CALL_OUTPUT_BYTES,
+  formatCodeModeExecutionOutput,
+  type FormatExecutionOutputInput,
+  type FormatExecutionOutputResult,
+} from "./format-result.js";
 export {
   allocateUniqueToolJsPath,
   assertJsonBoundaryValue,

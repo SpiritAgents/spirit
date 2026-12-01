@@ -240,6 +240,7 @@ export function buildExecuteToolDescription(
     "- Write plain JavaScript (no TypeScript syntax, no markdown fences). Top-level `await` and `return` are supported; always `return` the final value you want back (a single expression is also returned automatically).",
     "- `console.log`/`warn`/`error` output is captured and returned alongside the return value.",
     "- Every tool call is async and takes a single object argument: `await tools.<name>({ ... })` or `await tools.<namespace>.<tool>({ ... })`.",
+    "- Failed tool calls reject with an `Error` (use `try`/`catch` or `Promise.allSettled` for calls that may fail). `tools.shell` resolves with `{ exitCode, output, ... }` even for non-zero exit codes.",
     "- Run independent calls concurrently with `await Promise.all([...])` or `await Promise.allSettled([...])`. Await all side-effecting promises before returning; unawaited calls are cancelled when the script exits.",
     "- Pure capability sandbox: no `fetch`, `fs`, `process`, `import`/`require`, or timers (`setTimeout`/`setInterval`). Only standard ECMAScript, `URL`/`URLSearchParams`, `TextEncoder`/`TextDecoder`, `atob`/`btoa`, `console`, `describe(...)`, and `tools` are available.",
     "- Calling a tool may trigger host approval; execution pauses cleanly until resolved.",

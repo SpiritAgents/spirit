@@ -6,7 +6,12 @@ import {
   buildExecuteToolDescription,
   buildToolJsPath,
   compileToolTypeScriptSignature,
+  computeCodeModeOutputBudgetBytes,
+  DEFAULT_CODE_MODE_BASE_OUTPUT_BYTES,
+  DEFAULT_CODE_MODE_MAX_OUTPUT_BYTES_CAP,
+  DEFAULT_CODE_MODE_PER_TOOL_CALL_OUTPUT_BYTES,
   executeCodeMode,
+  formatCodeModeExecutionOutput,
   type CodeModeToolDescriptor,
 } from "./index.js";
 
@@ -342,5 +347,133 @@ describe("@spiritagent/code-mode", () => {
     assert.equal(result.ok, false);
     assert.equal(result.error?.code, "Aborted");
     assert.equal(hostAborted, true);
+  });
+
+  test("renders plain objects with multiline string fields as readable sections without escaped newlines", () => {
+    const formatted = formatCodeModeExecutionOutput({
+      ok: true,
+      hasValue: true,
+      value: {
+        summary: 'line 1\nline 2 with "quotes"',
+        count: 3,
+      },
+      logs: [],
+      warnings: [],
+      toolCalls: [],
+    });
+
+    assert.equal(formatted.truncated, false);
+    assert.match(formatted.formattedText, /^=== summary ===\nline 1\nline 2 with "quotes"/u);
+    assert.match(formatted.formattedText, /=== count ===\n3$/u);
+    assert.ok(!formatted.formattedText.includes("\\n"));
+
+    // Plain objects without multiline string fields stay compact JSON.
+    const jsonFormatted = formatCodeModeExecutionOutput({
+      ok: true,
+      hasValue: true,
+      value: { count: 3, ok: true, label: "single line" },
+      logs: [],
+      warnings: [],
+      toolCalls: [],
+    });
+    assert.deepEqual(JSON.parse(jsonFormatted.formattedText), {
+      count: 3,
+      ok: true,
+      label: "single line",
+    });
+  });
+
+  test("scales output budget dynamically by inner tool call count up to the hard cap", () => {
+    assert.equal(computeCodeModeOutputBudgetBytes(0), DEFAULT_CODE_MODE_BASE_OUTPUT_BYTES);
+    assert.equal(computeCodeModeOutputBudgetBytes(1), DEFAULT_CODE_MODE_BASE_OUTPUT_BYTES);
+    assert.equal(
+      computeCodeModeOutputBudgetBytes(5),
+      DEFAULT_CODE_MODE_BASE_OUTPUT_BYTES + 4 * DEFAULT_CODE_MODE_PER_TOOL_CALL_OUTPUT_BYTES,
+    );
+    assert.equal(computeCodeModeOutputBudgetBytes(40), DEFAULT_CODE_MODE_MAX_OUTPUT_BYTES_CAP);
+  });
+
+  test("truncates oversized plain objects fairly by top-level key and preserves short keys intact", () => {
+    const formatted = formatCodeModeExecutionOutput({
+      ok: true,
+      hasValue: true,
+      value: {
+        smallFirst: "short-first-value",
+        hugeDoc: "H".repeat(8000),
+        smallMiddle: "short-middle-value",
+        hugeSecond: "Z".repeat(8000),
+        smallLast: "short-last-value",
+      },
+      logs: [],
+      warnings: [],
+      toolCalls: [],
+      maxOutputBytes: 2048,
+      archivePath: "/data/tool-outputs/call_1.txt",
+    });
+
+    assert.equal(formatted.truncated, true);
+    assert.ok(Buffer.byteLength(formatted.formattedText, "utf8") <= 2200);
+    // Every top-level key header is preserved and short fields remain completely intact.
+    assert.match(formatted.formattedText, /=== smallFirst ===\nshort-first-value/u);
+    assert.match(formatted.formattedText, /=== smallMiddle ===\nshort-middle-value/u);
+    assert.match(formatted.formattedText, /=== smallLast ===\nshort-last-value/u);
+    // Oversized fields explicitly name the truncated key.
+    assert.match(formatted.formattedText, /truncated \d+ bytes of "hugeDoc"/u);
+    assert.match(formatted.formattedText, /truncated \d+ bytes of "hugeSecond"/u);
+    // Archive path + tools.read_file guidance is embedded.
+    assert.match(
+      formatted.formattedText,
+      /Full output archived at: \/data\/tool-outputs\/call_1\.txt/u,
+    );
+    assert.match(formatted.formattedText, /tools\.read_file/u);
+    // Full untruncated text retains all original bytes.
+    assert.ok(formatted.fullFormattedText.includes("H".repeat(8000)));
+    assert.ok(formatted.fullFormattedText.includes("Z".repeat(8000)));
+  });
+
+  test("archives full untruncated output via persistOutputArchive and allows >32 KiB for multi-tool calls", async () => {
+    const archivedPayloads: string[] = [];
+    // 5 inner calls => dynamic budget is 32 + 4*8 = 64 KiB, so a 44 KiB payload must NOT truncate.
+    const multiToolOk = await executeCodeMode({
+      code: `
+        const parts = await Promise.all([1, 2, 3, 4, 5].map((n) => tools.read_file({ path: "f" + n })));
+        return { p1: parts[0], p2: parts[1], p3: parts[2], p4: parts[3], p5: parts[4] };
+      `,
+      tools: sampleTools(),
+      persistOutputArchive: async (fullText) => {
+        archivedPayloads.push(fullText);
+        return "/tmp/should-not-be-called.txt";
+      },
+      invokeTool: async () => ({
+        ok: true,
+        value: `line1\n${"x".repeat(8500)}`,
+      }),
+    });
+    assert.equal(multiToolOk.ok, true);
+    assert.equal(multiToolOk.truncated, false);
+    assert.equal(archivedPayloads.length, 0);
+    assert.ok(Buffer.byteLength(multiToolOk.formattedText, "utf8") > 40 * 1024);
+
+    // Oversized output triggers persistOutputArchive with the COMPLETE untruncated text.
+    const truncatedResult = await executeCodeMode({
+      code: `return { keep: "ok", huge: "M".repeat(9000) };`,
+      tools: sampleTools(),
+      maxOutputBytes: 1500,
+      persistOutputArchive: async (fullText) => {
+        archivedPayloads.push(fullText);
+        return "/data/sessions/s1/tool-outputs/call_huge.txt";
+      },
+      invokeTool: async () => ({ ok: true, value: "unused" }),
+    });
+    assert.equal(truncatedResult.ok, true);
+    assert.equal(truncatedResult.truncated, true);
+    assert.equal(archivedPayloads.length, 1);
+    assert.ok(archivedPayloads[0]!.includes("M".repeat(9000)));
+    assert.equal(archivedPayloads[0], truncatedResult.fullFormattedText);
+    assert.match(
+      truncatedResult.formattedText,
+      /Full output archived at: \/data\/sessions\/s1\/tool-outputs\/call_huge\.txt/u,
+    );
+    assert.match(truncatedResult.formattedText, /=== keep ===\nok/u);
   });
 });

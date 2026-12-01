@@ -920,7 +920,14 @@ export async function executeAuthorizedToolCall<Config, State, ToolRequest>(
     runtime,
     toolCallId,
     execution.output.summaryText,
-    { toolName, request, failed: execution.failed },
+    {
+      toolName,
+      request,
+      failed: execution.failed,
+      ...(execution.output.execution?.outputBudgetManaged === true
+        ? { outputBudgetManaged: true }
+        : {}),
+    },
   );
   const resumedState = await appendToolResultForRoundAsync(
     runtime,
@@ -1234,6 +1241,9 @@ export async function processToolCallsAsync<Config, State, ToolRequest>(
           toolName: call.name,
           request: earlyOutcome.request,
           failed: earlyOutcome.execution.failed,
+          ...(earlyOutcome.output.execution?.outputBudgetManaged === true
+            ? { outputBudgetManaged: true }
+            : {}),
         },
       );
       currentState = await appendToolResultForRoundAsync(
@@ -1662,7 +1672,14 @@ export async function processToolCallsAsync<Config, State, ToolRequest>(
       runtime,
       call.id,
       execution.output.summaryText,
-      { toolName: call.name, request, failed: execution.failed },
+      {
+        toolName: call.name,
+        request,
+        failed: execution.failed,
+        ...(execution.output.execution?.outputBudgetManaged === true
+          ? { outputBudgetManaged: true }
+          : {}),
+      },
     );
     currentState = await appendToolResultForRoundAsync(
       runtime,

@@ -196,11 +196,10 @@ export function createSessionTaskExecutor<ToolRequest>(
               wrappedContext,
             );
             // Always archive the full execution output into the task log file without tool-specific field extraction.
-            if (result.output.summaryText) {
+            const archivedOutputText = result.output.fullSummaryText ?? result.output.summaryText;
+            if (archivedOutputText) {
               await wrappedContext.writeOutput(
-                result.output.summaryText.endsWith("\n")
-                  ? result.output.summaryText
-                  : `${result.output.summaryText}\n`,
+                archivedOutputText.endsWith("\n") ? archivedOutputText : `${archivedOutputText}\n`,
               );
             }
             return result;
@@ -213,6 +212,7 @@ export function createSessionTaskExecutor<ToolRequest>(
           ? {
               ...result.result.output,
               execution: {
+                ...result.result.output.execution,
                 failed: result.result.failed === true,
                 ...(result.result.exitCode !== undefined
                   ? { exitCode: result.result.exitCode }

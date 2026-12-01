@@ -1912,6 +1912,9 @@ export class AgentRuntime<Config, State, ToolRequest> {
           toolName: pending.toolName,
           request: pending.request,
           failed: execution.failed,
+          ...(execution.output.execution?.outputBudgetManaged === true
+            ? { outputBudgetManaged: true }
+            : {}),
         },
       );
 

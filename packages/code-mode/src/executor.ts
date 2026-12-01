@@ -2,7 +2,11 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 
-import { formatCodeModeExecutionOutput } from "./format-result.js";
+import {
+  computeCodeModeOutputBudgetBytes,
+  DEFAULT_CODE_MODE_BASE_OUTPUT_BYTES,
+  formatCodeModeExecutionOutput,
+} from "./format-result.js";
 import { assertJsonBoundaryValue, DEFAULT_MAX_BOUNDARY_BYTES } from "./identifier.js";
 import type {
   CodeModeExecuteOptions,
@@ -20,7 +24,7 @@ import type {
 
 export const DEFAULT_CODE_MODE_TIMEOUT_MS = 120_000;
 export const DEFAULT_CODE_MODE_MEMORY_LIMIT_BYTES = 64 * 1024 * 1024;
-export const DEFAULT_CODE_MODE_MAX_OUTPUT_BYTES = 32 * 1024;
+export const DEFAULT_CODE_MODE_MAX_OUTPUT_BYTES = DEFAULT_CODE_MODE_BASE_OUTPUT_BYTES;
 export const DEFAULT_CODE_MODE_MAX_TOOL_CALLS = 200;
 export const DEFAULT_CODE_MODE_MAX_LOG_ENTRIES = 200;
 const HARD_KILL_GRACE_MS = 300;
@@ -115,7 +119,7 @@ export async function executeCodeMode(
   const startedAt = Date.now();
   const timeoutMs = options.timeoutMs ?? DEFAULT_CODE_MODE_TIMEOUT_MS;
   const memoryLimitBytes = options.memoryLimitBytes ?? DEFAULT_CODE_MODE_MEMORY_LIMIT_BYTES;
-  const maxOutputBytes = options.maxOutputBytes ?? DEFAULT_CODE_MODE_MAX_OUTPUT_BYTES;
+  const maxOutputBytes = options.maxOutputBytes;
   const maxToolCalls = options.maxToolCalls ?? DEFAULT_CODE_MODE_MAX_TOOL_CALLS;
   const maxLogEntries = options.maxLogEntries ?? DEFAULT_CODE_MODE_MAX_LOG_ENTRIES;
   const maxBoundaryPayloadBytes = options.maxBoundaryPayloadBytes ?? DEFAULT_MAX_BOUNDARY_BYTES;
@@ -133,7 +137,7 @@ export async function executeCodeMode(
       logs: [],
       warnings: [],
       toolCalls: [],
-      maxOutputBytes,
+      maxOutputBytes: maxOutputBytes ?? computeCodeModeOutputBudgetBytes(0),
     });
     return {
       ok: false,
@@ -145,6 +149,7 @@ export async function executeCodeMode(
       images: [],
       durationMs: 0,
       formattedText: formatted.formattedText,
+      fullFormattedText: formatted.fullFormattedText,
     };
   }
 
@@ -227,7 +232,9 @@ export async function executeCodeMode(
         }
       }
 
-      const formatted = formatCodeModeExecutionOutput({
+      const effectiveMaxOutputBytes =
+        maxOutputBytes ?? computeCodeModeOutputBudgetBytes(toolCalls.length);
+      const formatInput = {
         ok: payload.ok,
         hasValue: payload.hasValue,
         ...(payload.hasValue ? { value: payload.value } : {}),
@@ -235,21 +242,48 @@ export async function executeCodeMode(
         logs: finalLogs,
         warnings,
         toolCalls,
-        maxOutputBytes,
-      });
+        maxOutputBytes: effectiveMaxOutputBytes,
+      };
 
-      resolve({
-        ok: payload.ok,
-        ...(payload.ok && payload.hasValue ? { value: payload.value } : {}),
-        ...(finalError ? { error: finalError } : {}),
-        logs: finalLogs,
-        warnings,
-        truncated: formatted.truncated,
-        toolCalls,
-        images,
-        durationMs: Date.now() - startedAt,
-        formattedText: formatted.formattedText,
-      });
+      const finishWithFormatted = (
+        formatted: ReturnType<typeof formatCodeModeExecutionOutput>,
+      ): void => {
+        resolve({
+          ok: payload.ok,
+          ...(payload.ok && payload.hasValue ? { value: payload.value } : {}),
+          ...(finalError ? { error: finalError } : {}),
+          logs: finalLogs,
+          warnings,
+          truncated: formatted.truncated,
+          toolCalls,
+          images,
+          durationMs: Date.now() - startedAt,
+          formattedText: formatted.formattedText,
+          fullFormattedText: formatted.fullFormattedText,
+        });
+      };
+
+      const initialFormatted = formatCodeModeExecutionOutput(formatInput);
+      if (initialFormatted.truncated && options.persistOutputArchive) {
+        void options
+          .persistOutputArchive(initialFormatted.fullFormattedText)
+          .catch(() => undefined)
+          .then((archivePath) => {
+            if (!archivePath) {
+              finishWithFormatted(initialFormatted);
+              return;
+            }
+            finishWithFormatted(
+              formatCodeModeExecutionOutput({
+                ...formatInput,
+                archivePath,
+              }),
+            );
+          });
+        return;
+      }
+
+      finishWithFormatted(initialFormatted);
     };
 
     const triggerInterruptAndHardKill = (reason: "timeout" | "abort") => {

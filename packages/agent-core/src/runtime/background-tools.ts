@@ -381,7 +381,14 @@ export async function pollPendingBackgroundToolExecution<Config, State, ToolRequ
       runtime,
       pending.toolCallId,
       pending.output.summaryText,
-      { toolName: pending.toolName, request: pending.request, failed: pending.failed },
+      {
+        toolName: pending.toolName,
+        request: pending.request,
+        failed: pending.failed,
+        ...(pending.output.execution?.outputBudgetManaged === true
+          ? { outputBudgetManaged: true }
+          : {}),
+      },
     );
   } catch (error) {
     // On commit failure, release the slot so the finished execution is not re-committed on

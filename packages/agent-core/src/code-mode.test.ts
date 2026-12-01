@@ -754,4 +754,321 @@ describe("Pure Code Mode surface and runtime integration", () => {
       /Unknown tool: totally_unknown\. Available tools: execute/u,
     );
   });
+
+  test("preserves multi-tool execute outputs >32 KiB without outer re-truncation and spills archive when truncated", async () => {
+    const archived: Array<{ toolCallId?: string; content: string }> = [];
+    const seenToolMessages: string[] = [];
+
+    const localService: LocalHostToolService = {
+      ...makeStubLocalService(),
+      execute: async (request) => {
+        const record =
+          typeof request === "object" && request !== null && !Array.isArray(request)
+            ? (request as Record<string, unknown>)
+            : {};
+        const filePath = String(record.path ?? "");
+        return createToolExecutionTextOutput(
+          JSON.stringify({
+            kind: "text",
+            path: filePath,
+            startLine: 1,
+            endLine: 2,
+            totalLines: 2,
+            truncated: false,
+            content: `header-${filePath}\n${"B".repeat(9_000)}`,
+          }),
+        );
+      },
+    };
+
+    const proxy = new HostToolExecutorProxy(makeStubPeer());
+    proxy.setLocalHostService(localService);
+    await proxy.refreshCaches();
+
+    let round = 0;
+    const fakeTransport = makeStubTransport(async (_config, state) => {
+      for (const message of state.messages) {
+        if (typeof message === "object" && message !== null && !Array.isArray(message)) {
+          const record = message as Record<string, unknown>;
+          if (record.role === "tool") {
+            const text =
+              typeof record.content === "string"
+                ? record.content
+                : Array.isArray(record.content)
+                  ? record.content
+                      .map((part) =>
+                        typeof part === "object" &&
+                        part !== null &&
+                        (part as Record<string, unknown>).type === "text" &&
+                        typeof (part as Record<string, unknown>).text === "string"
+                          ? ((part as Record<string, unknown>).text as string)
+                          : "",
+                      )
+                      .join("")
+                  : "";
+            if (text && !seenToolMessages.includes(text)) {
+              seenToolMessages.push(text);
+            }
+          }
+        }
+      }
+      round += 1;
+      if (round === 1) {
+        // 5 inner calls => dynamic budget 64 KiB, returns ~45 KiB => must NOT be re-truncated to 32 KiB.
+        return {
+          kind: "success",
+          result: {
+            state: { ...state, steps: state.steps + 1 },
+            step: {
+              kind: "tool-calls",
+              calls: [
+                {
+                  id: "call_exec_dynamic",
+                  name: EXECUTE_TOOL_NAME,
+                  argumentsJson: JSON.stringify({
+                    code: `
+                      const files = await Promise.all(["a", "b", "c", "d", "e"].map((p) => tools.read_file({ path: p })));
+                      return {
+                        a: files[0].content,
+                        b: files[1].content,
+                        c: files[2].content,
+                        d: files[3].content,
+                        e: files[4].content,
+                      };
+                    `,
+                  }),
+                },
+              ],
+            },
+            requestTrace: [],
+          },
+        };
+      }
+      if (round === 2) {
+        // 1 inner call => dynamic budget 32 KiB, returns ~54 KiB => MUST truncate key-aware + spill archive once.
+        return {
+          kind: "success",
+          result: {
+            state: { ...state, steps: state.steps + 1 },
+            step: {
+              kind: "tool-calls",
+              calls: [
+                {
+                  id: "call_exec_spill",
+                  name: EXECUTE_TOOL_NAME,
+                  argumentsJson: JSON.stringify({
+                    code: `
+                      const f = await tools.read_file({ path: "big" });
+                      return { small: "kept-intact", massive: f.content.repeat(6) };
+                    `,
+                  }),
+                },
+              ],
+            },
+            requestTrace: [],
+          },
+        };
+      }
+      return {
+        kind: "success",
+        result: {
+          state: {
+            messages: [...state.messages, { role: "assistant", content: "all done" }],
+            steps: state.steps + 1,
+          },
+          step: { kind: "final-response-ready" },
+          requestTrace: [],
+        },
+      };
+    });
+
+    const runtime = new AgentRuntime<
+      Record<string, unknown>,
+      { messages: JsonValue[]; steps: number },
+      JsonValue
+    >({
+      config: { model: "test-model" },
+      llmTransport: fakeTransport,
+      toolExecutor: proxy as unknown as ToolExecutor<JsonValue>,
+      persistToolOutputArchive: async (input) => {
+        archived.push({
+          ...(input.toolCallId !== undefined ? { toolCallId: input.toolCallId } : {}),
+          content: input.content,
+        });
+        return `/archive/${input.toolCallId ?? "out"}.txt`;
+      },
+      createToolAgentState: (_history, userInput) => ({
+        messages: [{ role: "user", content: userInput }],
+        steps: 0,
+      }),
+      createContinuationState: (history) => ({
+        messages: history as unknown as JsonValue[],
+        steps: 0,
+      }),
+      appendToolResultMessage: (state, toolCallId, content) => ({
+        messages: [...state.messages, { role: "tool", tool_call_id: toolCallId, content }],
+        steps: state.steps,
+      }),
+      appendUserMessage: (state, content) => ({
+        messages: [...state.messages, { role: "user", content }],
+        steps: state.steps,
+      }),
+      extractAssistantText: (state) => {
+        const last = state.messages.at(-1) as Record<string, unknown> | undefined;
+        return typeof last?.content === "string" ? last.content : "";
+      },
+    });
+
+    const result = await runtime.submitUserTurn("run");
+    assert.equal(result.kind, "completed");
+    assert.equal(result.assistantText, "all done");
+
+    // First execute call (~45 KiB across 5 tools) survived intact without outer 32 KiB truncation.
+    const firstMsg = seenToolMessages[0] ?? "";
+    assert.ok(
+      Buffer.byteLength(firstMsg, "utf8") > 40 * 1024,
+      `expected >40KiB, got ${Buffer.byteLength(firstMsg, "utf8")} bytes: ${firstMsg.slice(0, 300)}`,
+    );
+    assert.ok(!firstMsg.includes("truncated"));
+    assert.match(firstMsg, /=== a ===\nheader-a\n/u);
+    assert.match(firstMsg, /=== e ===\nheader-e\n/u);
+
+    // Second execute call (~54 KiB from 1 tool) truncated key-aware and archived ONCE.
+    assert.equal(archived.length, 1);
+    assert.equal(archived[0]?.toolCallId, "call_exec_spill");
+    assert.ok(Buffer.byteLength(archived[0]!.content, "utf8") > 50 * 1024);
+    const secondMsg = seenToolMessages[1] ?? "";
+    assert.match(secondMsg, /=== small ===\nkept-intact/u);
+    assert.match(secondMsg, /truncated \d+ bytes of "massive"/u);
+    assert.match(secondMsg, /Full output archived at: \/archive\/call_exec_spill\.txt/u);
+    assert.ok(!secondMsg.includes("[tool output truncated for context retry]"));
+  });
+
+  test("resolves tools.shell with non-zero exitCode structurally while rejecting thrown errors", async () => {
+    const localService: LocalHostToolService = {
+      ...makeStubLocalService(),
+      authorize: async () => ({ kind: "allowed" }),
+      execute: async (request) => {
+        const record =
+          typeof request === "object" && request !== null && !Array.isArray(request)
+            ? (request as Record<string, unknown>)
+            : {};
+        if (record.name === "shell") {
+          const command = String(record.command ?? "");
+          if (command === "spawn-fail") {
+            throw new Error("spawn EACCES");
+          }
+          return {
+            ...createToolExecutionTextOutput(
+              JSON.stringify({
+                terminal: "bash",
+                workspace: "/workspace",
+                command,
+                exitCode: 1,
+                output: "test failed: 1 assertion",
+              }),
+            ),
+            execution: { failed: true, exitCode: 1 },
+          };
+        }
+        return createToolExecutionTextOutput("ok");
+      },
+    };
+
+    const proxy = new HostToolExecutorProxy(makeStubPeer());
+    proxy.setLocalHostService(localService);
+    await proxy.refreshCaches();
+
+    const execDesc = String(
+      findDefinition(proxy.toolDefinitionsJson(), EXECUTE_TOOL_NAME)?.description ?? "",
+    );
+    assert.match(execDesc, /Failed tool calls reject with an `Error`/u);
+    assert.match(execDesc, /tools\.shell` resolves with `\{ exitCode, output, \.\.\. \}`/u);
+    assert.doesNotMatch(execDesc, /tools\.ls\([\s\S]*?error\?: string/u);
+
+    let round = 0;
+    const fakeTransport = makeStubTransport(async (_config, state) => {
+      round += 1;
+      if (round === 1) {
+        return {
+          kind: "success",
+          result: {
+            state: { ...state, steps: state.steps + 1 },
+            step: {
+              kind: "tool-calls",
+              calls: [
+                {
+                  id: "call_shell_nonzero",
+                  name: EXECUTE_TOOL_NAME,
+                  argumentsJson: JSON.stringify({
+                    code: `
+                      const res = await tools.shell({ command: "pnpm test", reason: "Run tests" });
+                      let spawnErr = null;
+                      try {
+                        await tools.shell({ command: "spawn-fail", reason: "Trigger spawn error" });
+                      } catch (err) {
+                        spawnErr = String(err.message || err);
+                      }
+                      return { exitCode: res.exitCode, output: res.output, spawnErr };
+                    `,
+                  }),
+                },
+              ],
+            },
+            requestTrace: [],
+          },
+        };
+      }
+      return {
+        kind: "success",
+        result: {
+          state: {
+            messages: [...state.messages, { role: "assistant", content: "checked" }],
+            steps: state.steps + 1,
+          },
+          step: { kind: "final-response-ready" },
+          requestTrace: [],
+        },
+      };
+    });
+
+    const runtime = new AgentRuntime<
+      Record<string, unknown>,
+      { messages: JsonValue[]; steps: number },
+      JsonValue
+    >({
+      config: { model: "test-model" },
+      llmTransport: fakeTransport,
+      toolExecutor: proxy as unknown as ToolExecutor<JsonValue>,
+      createToolAgentState: (_history, userInput) => ({
+        messages: [{ role: "user", content: userInput }],
+        steps: 0,
+      }),
+      createContinuationState: (history) => ({
+        messages: history as unknown as JsonValue[],
+        steps: 0,
+      }),
+      appendToolResultMessage: (state, toolCallId, content) => ({
+        messages: [...state.messages, { role: "tool", tool_call_id: toolCallId, content }],
+        steps: state.steps,
+      }),
+      appendUserMessage: (state, content) => ({
+        messages: [...state.messages, { role: "user", content }],
+        steps: state.steps,
+      }),
+      extractAssistantText: (state) => {
+        const last = state.messages.at(-1) as Record<string, unknown> | undefined;
+        return typeof last?.content === "string" ? last.content : "";
+      },
+    });
+
+    const result = await runtime.submitUserTurn("check shell");
+    assert.equal(result.kind, "completed");
+    assert.equal(result.toolExecutions[0]?.failed, false);
+    assert.deepEqual(JSON.parse(result.toolExecutions[0]?.output ?? "{}"), {
+      exitCode: 1,
+      output: "test failed: 1 assertion",
+      spawnErr: "spawn EACCES",
+    });
+  });
 });

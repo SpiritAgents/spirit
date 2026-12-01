@@ -79,6 +79,8 @@ export interface CodeModeExecutionResult {
   images: CodeModeImageAttachment[];
   durationMs: number;
   formattedText: string;
+  /** Complete untruncated formatted output text (useful for archiving and task logs). */
+  fullFormattedText: string;
 }
 
 export interface CodeModeToolInvocationContext {
@@ -99,8 +101,16 @@ export interface CodeModeExecuteOptions {
   timeoutMs?: number;
   /** Maximum QuickJS WASM linear heap allocation in bytes. Default: 64 MiB. */
   memoryLimitBytes?: number;
-  /** Maximum UTF-8 bytes for formatted result text. Default: 32 KiB. */
+  /**
+   * Maximum UTF-8 bytes for formatted result text.
+   * When omitted, scales dynamically from 32 KiB (+8 KiB per additional tool call, capped at 96 KiB).
+   */
   maxOutputBytes?: number;
+  /**
+   * Optional host callback to persist the complete untruncated output to disk when truncation
+   * occurs. Returned path is embedded in the truncation notice for targeted `tools.read_file` reads.
+   */
+  persistOutputArchive?: (fullText: string) => Promise<string | undefined>;
   /** Maximum number of tool calls per execution. Default: 200. */
   maxToolCalls?: number;
   /** Maximum captured console log entries. Default: 200. */

@@ -10,6 +10,8 @@ export interface RuntimeToolResultDiscoveryContext<ToolRequest> {
   toolName: string;
   request: ToolRequest;
   failed: boolean;
+  /** True when the tool already applied its own output budget/truncation and archive spill. */
+  outputBudgetManaged?: boolean;
 }
 
 export async function prepareRuntimeToolResultContentForAppend<Config, State, ToolRequest>(
@@ -19,14 +21,17 @@ export async function prepareRuntimeToolResultContentForAppend<Config, State, To
   discoveryContext?: RuntimeToolResultDiscoveryContext<ToolRequest>,
 ): Promise<string> {
   const sessionId = resolveHookSessionContext(options).sessionId;
-  const prepared = await prepareToolOutputForAppend({
-    content,
-    toolCallId,
-    ...(sessionId !== undefined ? { sessionId } : {}),
-    ...(options.persistToolOutputArchive !== undefined
-      ? { persistArchive: options.persistToolOutputArchive }
-      : {}),
-  });
+  const prepared =
+    discoveryContext?.outputBudgetManaged === true
+      ? content
+      : await prepareToolOutputForAppend({
+          content,
+          toolCallId,
+          ...(sessionId !== undefined ? { sessionId } : {}),
+          ...(options.persistToolOutputArchive !== undefined
+            ? { persistArchive: options.persistToolOutputArchive }
+            : {}),
+        });
 
   if (!discoveryContext || !options.nestedAgentsTracker) {
     return prepared;

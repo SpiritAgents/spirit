@@ -126,7 +126,14 @@ function cloneJsonValue(value: JsonValue): JsonValue {
 export interface ToolExecutionOutput {
   content: LlmMessageContent;
   summaryText: string;
-  execution?: { failed?: boolean; exitCode?: number };
+  /** Optional complete untruncated output archived into background task logs when `summaryText` was truncated. */
+  fullSummaryText?: string;
+  execution?: {
+    failed?: boolean;
+    exitCode?: number;
+    /** True when the tool already applied its own output budget/truncation and archive spill. */
+    outputBudgetManaged?: boolean;
+  };
   hostUi?: ToolExecutionHostUi;
 }
 
