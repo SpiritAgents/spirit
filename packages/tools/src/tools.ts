@@ -101,6 +101,7 @@ import {
 import { normalizeMimeType } from "./web-fetch/resolve-url.js";
 
 const MAX_READ_LINES_DEFAULT = 200;
+const CODE_MODE_MAX_READ_LINES_DEFAULT = 2000;
 const WEB_FETCH_IMAGE_CACHE_DIR = "tool-web-fetch-images";
 const WEB_FETCH_IMAGE_RETENTION_MS = 24 * 60 * 60 * 1000;
 const WEB_FETCH_IMAGE_CACHE_MAX_FILES = 128;
@@ -1080,8 +1081,15 @@ export class NodeHostToolService<
         return this.executeLs(request.path);
       case "glob":
         return this.executeGlob(request.pattern);
-      case "read_file":
-        return this.executeReadFile(request.path, request.offset, request.limit);
+      case "read_file": {
+        const readMetadata = this.requestMetadataFor(request);
+        return this.executeReadFile(
+          request.path,
+          request.offset,
+          request.limit,
+          readMetadata?.codeModeInternal === true,
+        );
+      }
       case "grep":
         return this.executeSearchFiles(request.pattern, {
           ...(request.caseInsensitive !== undefined
@@ -1635,6 +1643,7 @@ export class NodeHostToolService<
     inputPath: string,
     offset?: number,
     limit?: number,
+    codeModeInternal = false,
   ): Promise<HostToolExecutionOutput> {
     const target = await this.resolveReadFileTarget(inputPath);
     const canonical = target.canonicalPath;
@@ -1694,7 +1703,8 @@ export class NodeHostToolService<
       throw new Error("offset is 1-based");
     }
 
-    const lineLimit = limit ?? MAX_READ_LINES_DEFAULT;
+    const lineLimit =
+      limit ?? (codeModeInternal ? CODE_MODE_MAX_READ_LINES_DEFAULT : MAX_READ_LINES_DEFAULT);
     if (lineLimit < 1) {
       throw new Error("limit must be >= 1");
     }

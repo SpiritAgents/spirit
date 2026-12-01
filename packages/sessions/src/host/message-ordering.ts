@@ -250,6 +250,18 @@ export function toolCallSummaryCopyForRequest(
         ...(command ? { headlineDetail: truncateSummaryDetail(command) } : {}),
       };
     }
+    case "execute": {
+      const code = typeof record.code === "string" ? record.code : "";
+      const singleLineCode = code
+        .split(/\r?\n/u)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .join(" ");
+      return {
+        headline: i18n.t("tool.execute", tOpts),
+        ...(singleLineCode ? { headlineDetail: truncateSummaryDetail(singleLineCode) } : {}),
+      };
+    }
     case "create_file":
     case "edit_file":
     case "delete_file": {

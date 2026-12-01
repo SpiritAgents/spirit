@@ -42,6 +42,8 @@ export interface HostToolRequestMetadata {
   subagentSessionId?: string;
   subagentTitle?: string;
   userInitiated?: boolean;
+  /** True when invoked from inside a Code Mode `execute` sandbox script. */
+  codeModeInternal?: boolean;
   /** In-process only; not serialized across host bridge IPC. */
   onOutputChunk?: (chunk: string) => void | Promise<void>;
   signal?: AbortSignal;

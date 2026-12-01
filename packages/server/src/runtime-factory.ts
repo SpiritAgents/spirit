@@ -4,6 +4,7 @@ import { PresentationJournal } from "./presentation-journal.js";
 
 import {
   AgentRuntime,
+  LAZY_BUILT_IN_SERVER_DESKTOP,
   SessionTaskManager,
   isBackgroundTaskTerminal,
   type AgentRuntimeOptions,
@@ -61,6 +62,8 @@ import {
   type LocalHostToolService,
   type LspHostBindings,
 } from "@spiritagent/agent-core/host-bridge";
+import { createAutomationContributedTool } from "@spiritagent/automations";
+import { toBuiltInLazyToolIndexEntry } from "@spiritagent/automations/automation-host-tool";
 import { LspService, appendLspDiagnosticsAfterWriteIfNeeded } from "@spiritagent/lsp";
 import {
   NodeHostToolService,
@@ -615,6 +618,12 @@ async function prepareServerRuntime(
       toolExecutor.setTodoToolDefinitions([]);
     } else {
       toolExecutor.setTodoToolDefinitions(buildTodoHostToolDefinitions());
+      toolExecutor.setBuiltInLazyTools([
+        toBuiltInLazyToolIndexEntry(
+          createAutomationContributedTool([]),
+          LAZY_BUILT_IN_SERVER_DESKTOP,
+        ),
+      ]);
       // The bridge passes these via a loosely-typed dynamic import; with static
       // imports the nominal types diverge slightly (structurally compatible).
       toolExecutor.setLspHostBindings({
@@ -793,6 +802,7 @@ async function prepareServerRuntime(
         attribution,
         hostPromptProviderId,
         transportConfig.webFetchEnabled,
+        transportConfig.codeMode,
       );
 
     const createContinuationState = (messages: LlmMessage[]) =>
@@ -812,6 +822,7 @@ async function prepareServerRuntime(
         attribution,
         hostPromptProviderId,
         transportConfig.webFetchEnabled,
+        transportConfig.codeMode,
       );
 
     const llmTransport = createLlmTransport(transportConfig);
@@ -877,6 +888,7 @@ async function prepareServerRuntime(
           attribution,
           hostPromptProviderId,
           transportConfig.webFetchEnabled,
+          transportConfig.codeMode,
         ),
       generateImage: (request) =>
         llmTransport.generateImage(
@@ -1097,6 +1109,9 @@ async function prepareServerRuntime(
             const skillsCatalogSystemPrompt = buildSkillsCatalogSystemMessage(enabledSkillCatalog);
             const mcpCatalogSystemPrompt = buildMcpCatalogSystemMessage(
               toolExecutor.mcpToolCatalogSnapshot(),
+              transportConfig.codeMode !== undefined
+                ? { codeMode: transportConfig.codeMode }
+                : undefined,
             );
             const agentModeSystemPrompt = buildAgentModeSystemMessage(currentPlanMetadata);
             const loopModeSystemPrompt = buildLoopModeSystemMessage(runtime.loopEnabled());

@@ -25,9 +25,15 @@ export function backgroundTaskSummary(tool: ToolBlockSnapshot, t: Translate) {
     detail:
       task.kind === "shell"
         ? task.input
-        : markdownToPlainText(
-            task.finalOutputPreview ?? tool.backgroundTaskOutput?.text ?? task.error ?? "",
-          ),
+        : task.kind === "execute"
+          ? task.input
+              .split(/\r?\n/u)
+              .map((line) => line.trim())
+              .filter(Boolean)
+              .join(" ")
+          : markdownToPlainText(
+              task.finalOutputPreview ?? tool.backgroundTaskOutput?.text ?? task.error ?? "",
+            ),
     ...(task.kind === "subagent" && tool.taskNotification?.outputError
       ? {
           resultDetail: t("tool.backgroundOutputUnavailable", {

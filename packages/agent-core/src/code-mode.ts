@@ -89,6 +89,50 @@ export function parseCodeModeLazyCanonicalName(
   };
 }
 
+const BUILTIN_TOOL_OUTPUT_SCHEMAS: Record<string, Record<string, unknown>> = {
+  shell: {
+    type: "object",
+    required: ["terminal", "workspace", "command", "exitCode", "output"],
+    properties: {
+      terminal: { type: "string" },
+      workspace: { type: "string" },
+      command: { type: "string" },
+      exitCode: { anyOf: [{ type: "number" }, { type: "null" }] },
+      output: { type: "string" },
+      truncated: { type: "boolean" },
+      outputPath: { type: "string" },
+    },
+  },
+  read_file: { type: "string" },
+  ls: { type: "string" },
+  glob: { type: "string" },
+  grep: { type: "string" },
+  create_file: { type: "string" },
+  edit_file: { type: "string" },
+  delete_file: { type: "string" },
+  web_fetch: { type: "string" },
+  delay: {
+    type: "object",
+    required: ["elapsed_seconds"],
+    properties: {
+      elapsed_seconds: { type: "number" },
+      task_id: { type: "string" },
+      status: { type: "string" },
+      output_path: { type: "string" },
+    },
+  },
+  stop_task: {
+    type: "object",
+    required: ["task_id", "status", "elapsed_seconds", "output_path"],
+    properties: {
+      task_id: { type: "string" },
+      status: { type: "string" },
+      elapsed_seconds: { type: "number" },
+      output_path: { type: "string" },
+    },
+  },
+};
+
 export function buildCodeModeToolDescriptors(input: {
   nonLazyFunctionDefinitions: readonly JsonValue[];
   mcpToolIndex?: readonly McpToolIndexEntry[];
@@ -112,6 +156,7 @@ export function buildCodeModeToolDescriptors(input: {
       usedPaths,
     );
     reservedRootKeys.add(toolIdent);
+    const outputSchema = BUILTIN_TOOL_OUTPUT_SCHEMAS[extracted.name];
     descriptors.push({
       canonicalName: extracted.name,
       toolName: extracted.name,
@@ -119,6 +164,7 @@ export function buildCodeModeToolDescriptors(input: {
       ...(!collided && toolIdent !== extracted.name ? { rawAlias: extracted.name } : {}),
       description: extracted.description,
       inputSchema: extracted.parameters,
+      ...(outputSchema ? { outputSchema } : {}),
       lazy: false,
     });
   }

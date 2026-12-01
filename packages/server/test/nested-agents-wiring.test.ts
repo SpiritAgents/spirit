@@ -86,6 +86,7 @@ test("server runtime injects nested AGENTS.md reminders, respects compaction res
         },
       ],
       activeModel: { providerId: "local-fixture", name: "fixture-model" },
+      agents: { codeMode: "function-calling" },
     }),
   );
 

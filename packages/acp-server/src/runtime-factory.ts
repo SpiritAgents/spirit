@@ -489,6 +489,8 @@ async function prepareAcpRuntime(
         undefined, // mcpToolCatalog
         attribution,
         hostPromptProviderId,
+        transportConfig.webFetchEnabled,
+        transportConfig.codeMode,
       );
 
     const createContinuationState = (messages: LlmMessage[]) =>
@@ -507,6 +509,8 @@ async function prepareAcpRuntime(
         undefined, // mcpToolCatalog
         attribution,
         hostPromptProviderId,
+        transportConfig.webFetchEnabled,
+        transportConfig.codeMode,
       );
 
     // 8. Create LLM transport

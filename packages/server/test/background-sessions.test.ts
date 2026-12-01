@@ -48,6 +48,7 @@ async function fixture() {
         },
       ],
       activeModel: { providerId: "fixture", name: "fixture-model" },
+      agents: { codeMode: "function-calling" },
     }),
   );
   return { root, dataDir, workspaceRoot };
