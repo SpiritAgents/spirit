@@ -63,10 +63,10 @@ test("the built extension contributes only the official MCP with an optional sec
 test("the marketplace logo pads the unmodified Exa logomark on a theme-aware tile", async () => {
   const logo = await readFile(path.join(root, "icon.svg"), "utf8");
   assert.match(logo, /<rect class="background" width="100" height="100"\/>/);
-  assert.match(logo, /\.glyph\{fill:#1840ED\}/);
+  assert.match(logo, /\.glyph\{fill:#1818EB\}/);
   assert.match(logo, /prefers-color-scheme:dark/);
-  assert.match(logo, /translate\(25\.2518604651 20\) scale\(0\.4651162791\)/);
-  assert.match(logo, / d="M106\.417 9\.30741C106\.417/);
+  assert.match(logo, /translate\(20 21\.4040596613\) scale\(0\.2803633509\)/);
+  assert.match(logo, / d="M124\.124 4\.57324L124\.173/);
 });
 
 test("the authorization page ships its own browser assets", async () => {
