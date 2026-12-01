@@ -1,0 +1,119 @@
+export type CodeModeErrorCode =
+  | "SyntaxError"
+  | "RuntimeError"
+  | "UnknownTool"
+  | "Timeout"
+  | "OutOfMemory"
+  | "Aborted"
+  | "ToolCallLimitExceeded"
+  | "BoundaryViolation";
+
+export interface CodeModeToolAnnotations {
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+  idempotentHint?: boolean;
+  openWorldHint?: boolean;
+}
+
+export interface CodeModeToolDescriptor {
+  /** Stable host-side tool name (e.g. "read_file", "mcp:github/list_issues", "built-in:desktop/create_automation"). */
+  canonicalName: string;
+  /** Optional namespace under `tools` (e.g. "github", "desktop"). Undefined for top-level built-ins. */
+  namespace?: string;
+  /** Raw tool name within its namespace (e.g. "list-issues" or "read_file"). */
+  toolName: string;
+  /** Normalized valid JavaScript path under `tools` (e.g. "read_file" or "github.list_issues"). */
+  jsPath: string;
+  /** Optional raw alias if normalization changed characters (e.g. "list-issues"). */
+  rawAlias?: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  outputSchema?: Record<string, unknown>;
+  /** True for dynamically discovered tools (MCP, create_automation, etc.). */
+  lazy: boolean;
+  annotations?: CodeModeToolAnnotations;
+}
+
+export interface CodeModeToolCallRecord {
+  callId: number;
+  canonicalName: string;
+  jsPath: string;
+  status: "ok" | "error" | "aborted";
+  durationMs: number;
+  errorMessage?: string;
+}
+
+export type CodeModeImageAttachment =
+  | { kind: "local-path"; path: string }
+  | { kind: "base64"; data: string; mimeType: string };
+
+export interface CodeModeHostToolResult {
+  ok: boolean;
+  value?: unknown;
+  error?: string;
+  images?: CodeModeImageAttachment[];
+}
+
+export interface CodeModeLogEntry {
+  level: "log" | "info" | "warn" | "error";
+  text: string;
+  timestampMs: number;
+}
+
+export interface CodeModeExecutionError {
+  name: string;
+  message: string;
+  code: CodeModeErrorCode;
+  line?: number;
+  column?: number;
+}
+
+export interface CodeModeExecutionResult {
+  ok: boolean;
+  value?: unknown;
+  error?: CodeModeExecutionError;
+  logs: CodeModeLogEntry[];
+  warnings: string[];
+  truncated: boolean;
+  toolCalls: CodeModeToolCallRecord[];
+  images: CodeModeImageAttachment[];
+  durationMs: number;
+  formattedText: string;
+}
+
+export interface CodeModeToolInvocationContext {
+  callId: number;
+  canonicalName: string;
+  jsPath: string;
+  args: unknown;
+  signal: AbortSignal;
+  /** Pause/resume the active execution timeout while waiting on interactive approvals or questions. */
+  setTimerPaused: (paused: boolean) => void;
+}
+
+export interface CodeModeExecuteOptions {
+  code: string;
+  tools: readonly CodeModeToolDescriptor[];
+  invokeTool: (context: CodeModeToolInvocationContext) => Promise<CodeModeHostToolResult>;
+  /** Active execution timeout in milliseconds (paused while waiting for user approval). Default: 120_000. */
+  timeoutMs?: number;
+  /** Maximum QuickJS WASM linear heap allocation in bytes. Default: 64 MiB. */
+  memoryLimitBytes?: number;
+  /** Maximum UTF-8 bytes for formatted result text. Default: 32 KiB. */
+  maxOutputBytes?: number;
+  /** Maximum number of tool calls per execution. Default: 200. */
+  maxToolCalls?: number;
+  /** Maximum captured console log entries. Default: 200. */
+  maxLogEntries?: number;
+  /** Maximum bytes allowed for a single cross-boundary JSON payload. Default: 4 MiB. */
+  maxBoundaryPayloadBytes?: number;
+  signal?: AbortSignal;
+  onLog?: (entry: CodeModeLogEntry) => void;
+  onToolCallStart?: (info: {
+    callId: number;
+    canonicalName: string;
+    jsPath: string;
+    args: unknown;
+  }) => void;
+  onToolCallEnd?: (record: CodeModeToolCallRecord) => void;
+}
