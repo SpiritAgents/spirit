@@ -227,6 +227,10 @@ export class McpService {
     );
   }
 
+  toolIndexEntries(): readonly McpToolIndexEntry[] {
+    return this.toolIndexStore;
+  }
+
   isMcpAppsEnabled(): boolean {
     return this.serviceOptions.enableMcpApps === true;
   }

@@ -275,3 +275,26 @@ test("resolveStreamingToolPreviewEmit repeats tool_call when lazy gateway fields
   const unchanged = resolveStreamingToolPreviewEmit("tool_call", withTrigger, third.nextState);
   assert.equal(unchanged.emit, false);
 });
+
+test("resolveStreamingToolPreviewEmit streams execute scripts in bounded steps", () => {
+  assert.equal(hostToolArgumentsReadyForEarlyStreamingPreview("execute", '{"code":"'), false);
+
+  const first = resolveStreamingToolPreviewEmit("execute", '{"code":"await tools.ls', {
+    readyPreviewEmitted: false,
+  });
+  assert.equal(first.emit, true);
+
+  const sameStep = resolveStreamingToolPreviewEmit(
+    "execute",
+    '{"code":"await tools.ls({',
+    first.nextState,
+  );
+  assert.equal(sameStep.emit, false);
+
+  const nextStep = resolveStreamingToolPreviewEmit(
+    "execute",
+    `{"code":"await tools.ls({ path: \\"src\\" });\\nawait tools.read_file({`,
+    first.nextState,
+  );
+  assert.equal(nextStep.emit, true);
+});

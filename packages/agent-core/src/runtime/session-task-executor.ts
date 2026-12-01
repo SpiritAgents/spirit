@@ -1,4 +1,6 @@
 import { parseBackgroundOptions, parseDelayRequest } from "../background-tasks.js";
+import { isCodeModeEnabled, EXECUTE_TOOL_NAME } from "../code-mode-config.js";
+import { parseExecuteToolRequest, type ExecuteToolRequest } from "../code-mode.js";
 import { parseShellToolResult, serializeShellToolResult } from "../shell-tool-result.js";
 import {
   createToolExecutionTextOutput,
@@ -31,6 +33,11 @@ export interface SessionTaskExecutorOptions {
     toolCallId: string,
     context: SessionTaskContext,
   ): Promise<SessionTaskResult>;
+  executeCodeMode?(
+    request: ExecuteToolRequest,
+    toolCallId: string,
+    context: SessionTaskContext,
+  ): Promise<SessionTaskResult>;
   onHostUi(
     toolCallId: string,
     toolName: string,
@@ -58,8 +65,14 @@ export function createSessionTaskExecutor<ToolRequest>(
   const rememberCall = (request: ToolRequest, call: ManagedCall): void => {
     if (typeof request === "object" && request !== null) calls.set(request, call);
   };
-  const isManaged = (call: ManagedCall | undefined): boolean =>
-    call !== undefined && ["shell", "subagent", "delay", "stop_task"].includes(call.name);
+  const isCodeMode = (): boolean => isCodeModeEnabled(base.codeMode?.());
+  const isManaged = (call: ManagedCall | undefined): boolean => {
+    if (!call) return false;
+    if (isCodeMode()) {
+      return [EXECUTE_TOOL_NAME, "subagent", "delay", "stop_task"].includes(call.name);
+    }
+    return ["shell", "subagent", "delay", "stop_task"].includes(call.name);
+  };
   const overrides: Partial<ToolExecutor<ToolRequest>> = {
     async requestFromFunctionCall(name, argumentsJson) {
       const request = await base.requestFromFunctionCall(name, argumentsJson);
@@ -158,6 +171,105 @@ export function createSessionTaskExecutor<ToolRequest>(
       }
       const toolCallId = call.metadata.toolCallId;
       if (!toolCallId) throw new Error("Managed execution requires a tool call ID.");
+
+      if (call.name === EXECUTE_TOOL_NAME) {
+        if (!options.executeCodeMode) {
+          throw new Error("Code Mode execution is not configured on this runtime.");
+        }
+        const executeRequest = parseExecuteToolRequest(call.argumentsJson);
+        const background = executeRequest.background;
+        let detached = false;
+        const taskId = await options.manager.launch(
+          {
+            ...options.scope,
+            kind: "execute",
+            toolCallId,
+            input: executeRequest.code,
+            argumentsJson: call.argumentsJson,
+          },
+          async (context) => {
+            const wrappedContext: SessionTaskContext = {
+              ...context,
+              writeOutput: async (chunk) => {
+                await context.writeOutput(chunk);
+                if (!detached) {
+                  await call.metadata.onOutputChunk?.(chunk);
+                }
+              },
+            };
+            const result = await options.executeCodeMode!(
+              executeRequest,
+              toolCallId,
+              wrappedContext,
+            );
+            // Always archive the full execution output into the task log file without tool-specific field extraction.
+            if (result.output.summaryText) {
+              await wrappedContext.writeOutput(
+                result.output.summaryText.endsWith("\n")
+                  ? result.output.summaryText
+                  : `${result.output.summaryText}\n`,
+              );
+            }
+            return result;
+          },
+          foreground.signal,
+        );
+        const result = await options.manager.initialResult(taskId, options.scope, background);
+        detached = result.kind === "background";
+        return result.kind === "completed"
+          ? {
+              ...result.result.output,
+              execution: {
+                failed: result.result.failed === true,
+                ...(result.result.exitCode !== undefined
+                  ? { exitCode: result.result.exitCode }
+                  : {}),
+              },
+            }
+          : {
+              ...createToolExecutionTextOutput(formatTaskInitialResult(result)),
+              hostUi: {
+                backgroundTask: result.record,
+                backgroundTaskOutput: {
+                  text: result.outputTail,
+                  truncated: result.outputTruncated,
+                },
+              },
+            };
+      }
+
+      // In hybrid/code-mode, top-level `subagent` executes synchronously without legacy per-tool background handoff.
+      if (isCodeMode() && call.name === "subagent") {
+        const prompt = call.arguments.prompt;
+        if (typeof prompt !== "string" || !prompt.trim()) {
+          throw new Error("Subagent prompt must be a non-empty string.");
+        }
+        const foregroundContext: SessionTaskContext = {
+          taskId: `fg_${toolCallId}`,
+          signal: foreground.signal,
+          writeOutput: async () => {},
+          update: async () => {},
+        };
+        const subagentResult = await options.executeSubagent(
+          {
+            prompt,
+            ...(typeof call.arguments.model === "string" ? { model: call.arguments.model } : {}),
+            ...(typeof call.arguments.session_id === "string"
+              ? { sessionId: call.arguments.session_id }
+              : {}),
+            ...(call.arguments.worktree === true ? { worktree: true } : {}),
+          },
+          toolCallId,
+          foregroundContext,
+        );
+        return {
+          ...subagentResult.output,
+          execution: {
+            failed: subagentResult.failed === true,
+          },
+        };
+      }
+
       const input = call.arguments[call.name === "shell" ? "command" : "prompt"];
       if (typeof input !== "string" || !input.trim())
         throw new Error("Task input must be a non-empty string.");

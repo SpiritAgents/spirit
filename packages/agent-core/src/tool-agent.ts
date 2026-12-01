@@ -1,4 +1,6 @@
+import { buildToolJsPath } from "@spiritagent/code-mode";
 import { product } from "@spiritagent/product";
+import { isCodeModeEnabled, type CodeModeSetting } from "./code-mode-config.js";
 import {
   cloneLlmProviderState,
   cloneLlmMessageContent,
@@ -357,12 +359,17 @@ export function buildToolAgentMessages(input: {
   loopEnabled?: boolean;
   attribution?: ToolAgentAttributionFlags;
   webFetchEnabled?: boolean;
+  codeMode?: CodeModeSetting;
 }): JsonValue[] {
   const rulesSystemMessage = buildRulesSystemMessage(input.enabledRules ?? []);
   const skillsCatalogSystemMessage = buildSkillsCatalogSystemMessage(
     input.enabledSkillCatalog ?? [],
   );
-  const mcpCatalogSystemMessage = buildMcpCatalogSystemMessage(input.mcpToolCatalog);
+  const codeModeActive = isCodeModeEnabled(input.codeMode);
+  const mcpCatalogSystemMessage = buildMcpCatalogSystemMessage(
+    input.mcpToolCatalog,
+    input.codeMode !== undefined ? { codeMode: input.codeMode } : undefined,
+  );
   const agentModeSystemMessage = buildAgentModeSystemMessage(input.planMetadata);
   const loopModeSystemMessage = buildLoopModeSystemMessage(input.loopEnabled);
   const attributionSystemMessage = buildAttributionSystemMessage(input.attribution);
@@ -370,13 +377,22 @@ export function buildToolAgentMessages(input: {
   const dreamsSystemMessage = buildDreamsSystemMessage(input.dreamsContextText);
   const basicInfoSystemMessage = buildBasicInfoSystemMessage(input.basicInfo);
 
-  return [
-    {
-      role: "system",
-      content: buildToolAgentSystemMessage(
-        input.model,
-        input.providerId,
-        { webFetchEnabled: input.webFetchEnabled },
+  // When Code Mode is enabled, place the dynamic tool catalog at the very end of the system
+  // message so attaching/detaching dynamic MCP servers preserves the static KV cache prefix.
+  const orderedSections = codeModeActive
+    ? [
+        rulesSystemMessage,
+        skillsCatalogSystemMessage,
+        agentModeSystemMessage,
+        loopModeSystemMessage,
+        attributionSystemMessage,
+        extensionsSystemMessage,
+        dreamsSystemMessage,
+        basicInfoSystemMessage,
+        input.hostUiPromptSection,
+        mcpCatalogSystemMessage,
+      ]
+    : [
         rulesSystemMessage,
         skillsCatalogSystemMessage,
         mcpCatalogSystemMessage,
@@ -387,6 +403,16 @@ export function buildToolAgentMessages(input: {
         dreamsSystemMessage,
         basicInfoSystemMessage,
         input.hostUiPromptSection,
+      ];
+
+  return [
+    {
+      role: "system",
+      content: buildToolAgentSystemMessage(
+        input.model,
+        input.providerId,
+        { webFetchEnabled: input.webFetchEnabled },
+        ...orderedSections,
       ),
     },
     ...input.historyMessages.map((message) => cloneJsonValue(message)),
@@ -692,6 +718,7 @@ export function buildSkillsCatalogSystemMessage(
 
 export function buildMcpCatalogSystemMessage(
   catalog?: ToolAgentMcpToolCatalogSnapshot,
+  options?: { codeMode?: CodeModeSetting },
 ): string | undefined {
   const mcpServerCount = catalog?.servers.length ?? 0;
   const builtInServerCount = catalog?.builtInServers?.length ?? 0;
@@ -699,6 +726,7 @@ export function buildMcpCatalogSystemMessage(
     return undefined;
   }
 
+  const codeModeActive = isCodeModeEnabled(options?.codeMode);
   const mcpToolCount = catalog.totalToolCount;
   const builtInToolCount = catalog.builtInToolCount ?? 0;
   const hasTools = mcpToolCount > 0 || builtInToolCount > 0;
@@ -706,35 +734,33 @@ export function buildMcpCatalogSystemMessage(
   const lines: string[] = [];
 
   if (hasTools) {
+    const usageLine = codeModeActive
+      ? "Call synchronous describe(name) or describe([names...]) inside execute to inspect TypeScript signatures, then call them via await tools.<path>(args)."
+      : "Use tool_describe to fetch a tool input schema before tool_call.";
     if (mcpToolCount > 0 && builtInToolCount > 0) {
-      lines.push(
-        "The host lists enabled MCP and built-in tools as metadata only.",
-        "Use tool_describe to fetch a tool input schema before tool_call.",
-        "",
-      );
+      lines.push("The host lists enabled MCP and built-in tools as metadata only.", usageLine, "");
     } else if (builtInToolCount > 0) {
-      lines.push(
-        "The host lists built-in tools as metadata only.",
-        "Use tool_describe to fetch a tool input schema before tool_call.",
-        "",
-      );
+      lines.push("The host lists built-in tools as metadata only.", usageLine, "");
     } else {
-      lines.push(
-        "The host lists enabled MCP tools as metadata only.",
-        "Use tool_describe to fetch a tool input schema before tool_call.",
-        "",
-      );
+      lines.push("The host lists enabled MCP tools as metadata only.", usageLine, "");
     }
   }
 
   if (hasResources) {
-    lines.push("Use fetch_mcp_resource to read resource contents when needed.", "");
+    lines.push(
+      codeModeActive && options?.codeMode === "code-mode"
+        ? "Use await tools.fetch_mcp_resource({ server, uri }) inside execute to read resource contents when needed."
+        : "Use fetch_mcp_resource to read resource contents when needed.",
+      "",
+    );
   }
 
   if (catalog.truncated) {
     lines.push(
       `<catalog truncated="true" totalTools="${catalog.totalToolCount}">`,
-      "Some tools were omitted from this catalog. Use tool_describe with the server and tool name to fetch schemas for tools not listed here.",
+      codeModeActive
+        ? "Some tools were omitted from this catalog. Call describe(namespace) or describe(path) inside execute to inspect omitted tools."
+        : "Some tools were omitted from this catalog. Use tool_describe with the server and tool name to fetch schemas for tools not listed here.",
       "</catalog>",
       "",
     );
@@ -756,7 +782,10 @@ export function buildMcpCatalogSystemMessage(
       `<mcp-server name="${escapeRuleAttribute(server.name)}" displayName="${escapeRuleAttribute(server.displayName)}" state="${escapeRuleAttribute(server.state)}"${lastErrorAttribute}>`,
     );
     for (const tool of server.tools) {
-      lines.push(`<tool name="${escapeRuleAttribute(tool.name)}">`);
+      const toolAttr = codeModeActive
+        ? `path="${escapeRuleAttribute(buildToolJsPath(server.name, tool.name).jsPath)}"`
+        : `name="${escapeRuleAttribute(tool.name)}"`;
+      lines.push(`<tool ${toolAttr}>`);
       lines.push(tool.description.trimEnd());
       lines.push("</tool>");
     }
@@ -782,7 +811,10 @@ export function buildMcpCatalogSystemMessage(
       `<built-in-server name="${escapeRuleAttribute(server.name)}" displayName="${escapeRuleAttribute(server.displayName)}">`,
     );
     for (const tool of server.tools) {
-      lines.push(`<tool name="${escapeRuleAttribute(tool.name)}">`);
+      const toolAttr = codeModeActive
+        ? `path="${escapeRuleAttribute(buildToolJsPath(server.name, tool.name).jsPath)}"`
+        : `name="${escapeRuleAttribute(tool.name)}"`;
+      lines.push(`<tool ${toolAttr}>`);
       lines.push(tool.description.trimEnd());
       lines.push("</tool>");
     }

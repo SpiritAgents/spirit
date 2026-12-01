@@ -140,6 +140,8 @@ export interface UpdateConfigRequest {
   agents?: DesktopAgentsConfigUpdate;
 }
 
+export type CodeModeSetting = "function-calling" | "hybrid" | "code-mode";
+
 export interface DesktopAgentsConfigUpdate {
   lsp?: {
     enabled?: boolean;
@@ -161,6 +163,7 @@ export interface DesktopAgentsConfigUpdate {
   webFetch?: {
     enabled?: boolean;
   };
+  codeMode?: CodeModeSetting;
 }
 
 export type DesktopLspProviderStatus = "ready" | "not_found" | "disabled";

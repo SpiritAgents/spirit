@@ -307,9 +307,23 @@ export function hostToolArgumentsReadyForEarlyStreamingPreview(
       const fields = tryExtractPartialLazyToolGatewayFields(argumentsJson);
       return Boolean(fields.provider || fields.server || fields.tool);
     }
+    case "execute":
+      return executeStreamingPreviewSignature(argumentsJson) !== undefined;
     default:
       return false;
   }
+}
+
+/** Streamed script characters per repeated `execute` preview, bounding host refreshes on long scripts. */
+const EXECUTE_STREAMING_PREVIEW_CHARS_STEP = 32;
+
+/** Re-emit while the streamed `execute` script grows so hosts can show it before the call starts. */
+function executeStreamingPreviewSignature(argumentsJson: string): string | undefined {
+  const code = tryExtractPartialEditFileStringField(argumentsJson, "code");
+  if (!code?.trim()) {
+    return undefined;
+  }
+  return `c:${Math.floor(code.length / EXECUTE_STREAMING_PREVIEW_CHARS_STEP)}`;
 }
 
 export function hostToolArgumentsReadyForPreview(name: string, argumentsJson: string): boolean {
@@ -524,6 +538,15 @@ export function shouldRepeatStreamingToolPreview(
   if (toolName === "apply_patch") {
     const nextSignature = options?.nextArgumentsJson
       ? applyPatchStreamingPreviewSignature(options.nextArgumentsJson)
+      : undefined;
+    if (!nextSignature) {
+      return false;
+    }
+    return options?.previousDetailSignature !== nextSignature;
+  }
+  if (toolName === "execute") {
+    const nextSignature = options?.nextArgumentsJson
+      ? executeStreamingPreviewSignature(options.nextArgumentsJson)
       : undefined;
     if (!nextSignature) {
       return false;
@@ -834,7 +857,9 @@ export function resolveStreamingToolPreviewEmit(
                 ? lazyToolGatewayStreamingPreviewSignature(argumentsJson)
                 : toolName === "apply_patch"
                   ? applyPatchStreamingPreviewSignature(argumentsJson)
-                  : undefined;
+                  : toolName === "execute"
+                    ? executeStreamingPreviewSignature(argumentsJson)
+                    : undefined;
 
   const emit =
     !state.readyPreviewEmitted ||

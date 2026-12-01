@@ -106,7 +106,7 @@ export interface EarlyStreamApprovalQueueItem<State, ToolRequest> {
   resolveDecision: (decision: RuntimeApprovalDecision) => void;
 }
 
-export type PendingApprovalSource = "early-stream" | "formal";
+export type PendingApprovalSource = "early-stream" | "formal" | "code-mode";
 
 export interface RuntimeCompactionRecord {
   droppedMessages: number;
@@ -617,6 +617,8 @@ export interface PendingApprovalState<State, ToolRequest> {
   source?: PendingApprovalSource;
   /** Set when source is early-stream; continuePendingApproval resolves the early waiter. */
   resolveEarlyDecision?: (decision: RuntimeApprovalDecision) => void;
+  /** Set when source is code-mode; continuePendingApproval resolves the suspended sandbox call. */
+  resolveCodeModeDecision?: (decision: RuntimeApprovalDecision) => void;
 }
 
 export interface PendingQuestionsState<State, ToolRequest> {
@@ -633,6 +635,8 @@ export interface PendingQuestionsState<State, ToolRequest> {
   resumeAsStreaming: boolean;
   streamingEmitBeginResponse: boolean;
   earlyToolExecutions?: Map<string, PendingEarlyToolExecution<ToolRequest>>;
+  /** Set when triggered from inside Code Mode execute; continuePendingQuestions resolves the sandbox call. */
+  resolveCodeModeQuestions?: (result: import("../ports.js").AskQuestionsResult) => void;
 }
 
 export interface PendingToolCallContinuation<State, ToolRequest> {

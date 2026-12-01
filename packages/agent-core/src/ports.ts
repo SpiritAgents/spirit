@@ -138,7 +138,7 @@ export interface ToolExecutionHostUi {
     deadlineUnixMs?: number;
     elapsedMs?: number;
     taskId?: string;
-    taskKind?: "shell" | "subagent";
+    taskKind?: import("./background-tasks.js").BackgroundTaskKind;
   };
   lspWriteDiagnostics?: import("./lsp/types.js").LspWriteDiagnosticsUi;
   /**
@@ -833,6 +833,8 @@ export interface ToolRequestExecutionMetadata {
   subagentSessionId?: string;
   subagentTitle?: string;
   userInitiated?: boolean;
+  /** True when invoked from inside a Code Mode `execute` sandbox script (relaxes top-level truncation). */
+  codeModeInternal?: boolean;
   /** In-process only; not serialized across host bridge IPC. */
   onOutputChunk?: (chunk: string) => void | Promise<void>;
   /** Execution-scoped cancellation; background work does not inherit a foreground turn abort. */
@@ -848,6 +850,13 @@ export interface ToolExecutor<
   McpInspection = unknown,
 > {
   toolDefinitionsJson(): JsonValue;
+  /** Current Code Mode setting ("function-calling" | "hybrid" | "code-mode"). */
+  codeMode?(): import("./code-mode-config.js").CodeModeSetting;
+  setCodeMode?(mode: import("./code-mode-config.js").CodeModeSetting): void;
+  /** Live descriptors for all tools callable inside `execute` (non-lazy + lazy). */
+  codeModeToolDescriptors?(): readonly import("@spiritagent/code-mode").CodeModeToolDescriptor[];
+  /** Parse an inner tool call made inside `execute`, including tools hidden from top-level `tools[]`. */
+  requestFromCodeModeInnerCall?(canonicalName: string, argumentsJson: string): Promise<ToolRequest>;
   /** When Loop is off, omit finish_task from toolDefinitionsJson(). */
   setLoopToolExposure?(loopEnabled: boolean): void;
   setAgentModeToolExposure?(agentMode: AgentMode): void;

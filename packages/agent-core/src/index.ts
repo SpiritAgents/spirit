@@ -3,6 +3,8 @@ export * from "./transcript-sync.js";
 export * from "./compaction-ui-status.js";
 export * from "./ports.js";
 export * from "./background-tasks.js";
+export * from "./code-mode-config.js";
+export * from "./code-mode.js";
 export * from "./runtime/session-tasks.js";
 export * from "./context-budget.js";
 export * from "./runtime.js";

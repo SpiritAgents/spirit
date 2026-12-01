@@ -1,6 +1,8 @@
 export {
+  resolveAgentsCodeMode,
   resolveAgentsProviderToolsExposure,
   resolveAgentsWebFetchExposure,
+  type AgentsCodeModeConfig,
   type AgentsProviderToolsExposure,
   type AgentsWebFetchExposure,
 } from "./agents-config.js";

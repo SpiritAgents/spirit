@@ -116,6 +116,10 @@
     "./extension-config-files": {
       "types": "./dist/extension-config-files.d.ts",
       "default": "./dist/extension-config-files.js"
+    },
+    "./code-mode-config": {
+      "types": "./dist/code-mode-config.d.ts",
+      "default": "./dist/code-mode-config.js"
     }
   },
   "publishConfig": {
@@ -183,6 +187,7 @@
     "@huggingface/inference": "4.13.32",
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/ext-apps": "2.1.0",
+    "@spiritagent/code-mode": "workspace:*",
     "@spiritagent/product": "workspace:*",
     "ai": "7.0.137",
     "google-auth-library": "10.9.1",
@@ -190,6 +195,7 @@
     "zod": "4.6.6"
   },
   "devDependencies": {
+    "@spiritagent/code-mode": "workspace:*",
     "@spiritagent/product": "workspace:*",
     "@types/node": "26.6.6",
     "typescript": "7.0.2",

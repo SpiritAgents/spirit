@@ -1,4 +1,6 @@
 import { formatBackgroundTaskNotification, parseBackgroundOptions } from "./background-tasks.js";
+import { isExecuteToolRequest, type ExecuteToolRequest } from "./code-mode.js";
+import { runCodeModeExecuteTool, type CodeModeRuntimeHost } from "./runtime/code-mode-execution.js";
 import { createSessionTaskExecutor } from "./runtime/session-task-executor.js";
 import {
   waitForTaskDelay,
@@ -259,6 +261,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
   private pendingApprovalSlotWaiters: Array<(canProceed: boolean) => void> = [];
   private earlyApprovalOrderChain: Promise<void> | undefined;
   private pendingQuestions: PendingQuestionsState<State, ToolRequest> | undefined;
+  private codeModeFinishTaskCalledInTurn = false;
   private pendingManualApproval: PendingManualApprovalState<ToolRequest> | undefined;
   private pendingStreamingRound: PendingStreamingRound<State, ToolRequest> | undefined;
   private pendingToolAgentRound: PendingToolAgentRound<State, ToolRequest> | undefined;
@@ -373,6 +376,8 @@ export class AgentRuntime<Config, State, ToolRequest> {
             ...options.backgroundTasks,
             executeSubagent: (request, toolCallId, context) =>
               this.executeManagedSubagent(request, toolCallId, context),
+            executeCodeMode: (request, toolCallId, context) =>
+              this.executeManagedCodeMode(request, toolCallId, context),
             onHostUi: (toolCallId, toolName, argumentsJson, hostUi) =>
               this.emitEvent({
                 kind: "tool-execution-ui-updated",
@@ -1686,6 +1691,15 @@ export class AgentRuntime<Config, State, ToolRequest> {
       decisionKind: decision.kind,
     });
 
+    if (pending.source === "code-mode") {
+      if (decision.kind === "allow" && decision.remember && pending.rememberTarget !== undefined) {
+        await this.options.toolExecutor.rememberApproval(pending.rememberTarget, decision.remember);
+      }
+      pending.resolveCodeModeDecision?.(decision);
+      pumpEarlyApprovalQueue(this as unknown as TurnMachineRuntime<Config, State, ToolRequest>);
+      return;
+    }
+
     if (pending.source === "early-stream") {
       pending.resolveEarlyDecision?.(decision);
     }
@@ -1920,6 +1934,11 @@ export class AgentRuntime<Config, State, ToolRequest> {
     const pending = this.pendingQuestions;
     this.pendingQuestions = undefined;
     this.completedTurnResultStore = undefined;
+
+    if (pending.resolveCodeModeQuestions) {
+      pending.resolveCodeModeQuestions(result);
+      return;
+    }
 
     const resumeAfterToolOutput = async (output: string): Promise<void> => {
       const resumedState = await this.appendToolResultMessageWithOutputTruncation(
@@ -2819,6 +2838,10 @@ export class AgentRuntime<Config, State, ToolRequest> {
   }
 
   private completedViaFinishTask(result: RuntimeTurnResult<State, ToolRequest>): boolean {
+    if (this.codeModeFinishTaskCalledInTurn) {
+      this.codeModeFinishTaskCalledInTurn = false;
+      return true;
+    }
     return result.toolExecutions.some(
       (execution) => execution.toolName === "finish_task" && !execution.failed,
     );
@@ -3156,6 +3179,17 @@ export class AgentRuntime<Config, State, ToolRequest> {
   }> {
     this.inFlightSynchronousToolExecutionsStore += 1;
     try {
+      if (!this.options.backgroundTasks && isExecuteToolRequest(request)) {
+        const result = await this.executeManagedCodeMode(
+          request,
+          toolCallId ?? `execute_${Date.now()}`,
+        );
+        return {
+          output: result.output,
+          failed: result.failed === true,
+          backgroundExecution: false,
+        };
+      }
       return await performToolExecutionInternal(
         this as unknown as ToolExecutionRuntime<Config, State, ToolRequest>,
         request,
@@ -3167,12 +3201,137 @@ export class AgentRuntime<Config, State, ToolRequest> {
     }
   }
 
+  private async executeManagedCodeMode(
+    request: ExecuteToolRequest,
+    toolCallId: string,
+    context?: SessionTaskContext,
+  ): Promise<SessionTaskResult> {
+    return runCodeModeExecuteTool(this.createCodeModeRuntimeHost(), request, toolCallId, context);
+  }
+
+  private createCodeModeRuntimeHost(): CodeModeRuntimeHost<ToolRequest> {
+    const approvalLevel = this.options.getApprovalLevel?.();
+    return {
+      toolExecutor: this.baseToolExecutor,
+      runtimeOptions: this.options as unknown as AgentRuntimeOptions<unknown, unknown, unknown>,
+      ...(this.options.hookRunner ? { hookRunner: this.options.hookRunner } : {}),
+      ...(this.options.hookSessionContext
+        ? { hookSessionContext: this.options.hookSessionContext }
+        : {}),
+      ...(approvalLevel !== undefined ? { approvalLevel } : {}),
+      ...(this.options.reviewToolApproval
+        ? { reviewToolApproval: this.options.reviewToolApproval }
+        : {}),
+      ...(this.options.backgroundTasks
+        ? {
+            backgroundTasks: {
+              manager: this.options.backgroundTasks.manager,
+              scope: this.options.backgroundTasks.scope,
+            },
+          }
+        : {}),
+      requestInteractiveApproval: (input) =>
+        new Promise<RuntimeApprovalDecision>((resolveDecision) => {
+          const requestId = crypto.randomUUID();
+          const dummyTurn = createTurnContext<ToolRequest>();
+          this.pendingApproval = {
+            requestId,
+            pendingUserInput: this.lastSubmittedUserInputStore,
+            state: undefined as unknown as State,
+            request: input.request,
+            prompt: input.prompt,
+            ...(input.rememberTarget !== undefined ? { rememberTarget: input.rememberTarget } : {}),
+            ...(input.autoReviewBlockReason !== undefined
+              ? { autoReviewBlockReason: input.autoReviewBlockReason }
+              : {}),
+            toolCallId: input.toolCallId,
+            toolName: input.toolName,
+            argumentsJson: input.argumentsJson,
+            remainingCalls: [],
+            turn: dummyTurn,
+            resumeAsStreaming: false,
+            streamingEmitBeginResponse: false,
+            source: "code-mode",
+            resolveCodeModeDecision: resolveDecision,
+          };
+          this.emitEvent({
+            kind: "approval-requested",
+            approval: {
+              requestId,
+              prompt: input.prompt,
+              request: input.request,
+              ...(input.rememberTarget !== undefined
+                ? { rememberTarget: input.rememberTarget }
+                : {}),
+              ...(input.autoReviewBlockReason !== undefined
+                ? { autoReviewBlockReason: input.autoReviewBlockReason }
+                : {}),
+              toolCallId: input.toolCallId,
+              toolName: input.toolName,
+            },
+          });
+        }),
+      requestInteractiveQuestions: (input) =>
+        new Promise<AskQuestionsResult>((resolveQuestions) => {
+          const requestId = crypto.randomUUID();
+          const dummyTurn = createTurnContext<ToolRequest>();
+          this.pendingQuestions = {
+            requestId,
+            pendingUserInput: this.lastSubmittedUserInputStore,
+            state: undefined as unknown as State,
+            request: input.request,
+            questions: input.questions,
+            toolCallId: input.toolCallId,
+            toolName: input.toolName,
+            argumentsJson: input.argumentsJson,
+            remainingCalls: [],
+            turn: dummyTurn,
+            resumeAsStreaming: false,
+            streamingEmitBeginResponse: false,
+            resolveCodeModeQuestions: resolveQuestions,
+          };
+          this.emitEvent({
+            kind: "questions-requested",
+            questions: {
+              requestId,
+              request: input.request,
+              toolCallId: input.toolCallId,
+              toolName: input.toolName,
+              questions: input.questions,
+            },
+          });
+        }),
+      executeSubagent: (request, toolCallId, context) =>
+        this.executeManagedSubagent(request, toolCallId, context),
+      ...(this.options.generateImage
+        ? {
+            executeGenerateImage: (request: ImageGenerationRequest) =>
+              this.options.generateImage!(request),
+          }
+        : {}),
+      ...(this.options.generateVideo
+        ? {
+            executeGenerateVideo: (request: VideoGenerationRequest) =>
+              this.options.generateVideo!(request),
+          }
+        : {}),
+      markFinishTaskCalled: () => {
+        this.codeModeFinishTaskCalledInTurn = true;
+      },
+      extractSubagentRequest: (request) => extractSubagentRequest(request),
+      extractGenerateImageRequest: (request) => extractGenerateImageRequest(request),
+      extractGenerateVideoRequest: (request) => extractGenerateVideoRequest(request),
+      extractFinishTaskSummary: (request) => extractFinishTaskSummary(request),
+      formatAskQuestionsToolOutput: (result) => JSON.stringify(result),
+    };
+  }
+
   private async tryPerformEarlyInternalToolCall(
     request: ToolRequest,
     _toolCallId: string,
     _toolName: string,
   ): Promise<EarlyInternalToolCallResult | undefined> {
-    if (extractFinishTaskSummary(request) !== undefined) {
+    if (extractFinishTaskSummary(request) !== undefined || isExecuteToolRequest(request)) {
       return { kind: "defer-to-formal" };
     }
 

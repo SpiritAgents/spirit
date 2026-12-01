@@ -1236,6 +1236,9 @@ importers:
       '@modelcontextprotocol/ext-apps':
         specifier: 2.1.0
         version: 2.1.0(@modelcontextprotocol/client@2.4.0)(@modelcontextprotocol/core@2.4.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(zod@4.6.6)
+      '@spiritagent/code-mode':
+        specifier: workspace:*
+        version: link:../code-mode
       '@spiritagent/product':
         specifier: workspace:*
         version: link:../product

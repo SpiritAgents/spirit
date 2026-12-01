@@ -22,6 +22,12 @@ export interface BuiltinHostToolDefinitionEnvironment {
   shellDisplayName: string;
   commandParameterDescription: string;
   backgroundTasksEnabled?: boolean;
+  /**
+   * Controls whether `shell` and `subagent` carry legacy per-tool `background` parameters.
+   * Defaults to `backgroundTasksEnabled` for legacy callers; explicitly `false` when Code Mode
+   * owns unified background execution on `execute`.
+   */
+  shellSubagentBackgroundEnabled?: boolean;
   subagentEnabled?: boolean;
 }
 
@@ -266,6 +272,8 @@ export function buildBackgroundTaskToolDefinitions(): JsonValue[] {
 export function buildBuiltinHostToolDefinitions(
   environment: BuiltinHostToolDefinitionEnvironment,
 ): JsonValue[] {
+  const shellSubagentBackgroundEnabled =
+    environment.shellSubagentBackgroundEnabled ?? environment.backgroundTasksEnabled === true;
   return [
     ...(environment.backgroundTasksEnabled ? buildBackgroundTaskToolDefinitions() : []),
     functionTool("shell", buildShellToolDescription(environment.shellDisplayName), {
@@ -283,7 +291,7 @@ export function buildBuiltinHostToolDefinitions(
           type: "string",
           description: environment.commandParameterDescription,
         },
-        ...(environment.backgroundTasksEnabled
+        ...(shellSubagentBackgroundEnabled
           ? { background: buildBackgroundOptionsSchema("shell") }
           : {}),
       },
@@ -464,7 +472,7 @@ export function buildBuiltinHostToolDefinitions(
                   description:
                     "Optional model for the child agent in providerId::modelId format. Omit to inherit the current main agent model when creating a child or to keep the target session's current model when resuming session_id.",
                 },
-                ...(environment.backgroundTasksEnabled
+                ...(shellSubagentBackgroundEnabled
                   ? { background: buildBackgroundOptionsSchema("subagent") }
                   : {}),
                 worktree: {

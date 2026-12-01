@@ -1,3 +1,7 @@
+import {
+  normalizeCodeModeSetting,
+  type CodeModeSetting,
+} from "@spiritagent/agent-core/code-mode-config";
 import type { SpiritConfigFile } from "../config.js";
 
 export interface AgentsProviderToolsExposure {
@@ -6,6 +10,10 @@ export interface AgentsProviderToolsExposure {
 
 export interface AgentsWebFetchExposure {
   webFetchEnabled: boolean;
+}
+
+export interface AgentsCodeModeConfig {
+  codeMode: CodeModeSetting;
 }
 
 /**
@@ -27,6 +35,13 @@ export function resolveAgentsWebFetchExposure(
   config: SpiritConfigFile | undefined,
 ): AgentsWebFetchExposure {
   return { webFetchEnabled: readToggleEnabled(agentsSection(config)?.["webFetch"]) };
+}
+
+/**
+ * Reads `agents.codeMode` from config.json. Defaults to `"hybrid"` when unset or malformed.
+ */
+export function resolveAgentsCodeMode(config: SpiritConfigFile | undefined): AgentsCodeModeConfig {
+  return { codeMode: normalizeCodeModeSetting(agentsSection(config)?.["codeMode"]) };
 }
 
 function agentsSection(config: SpiritConfigFile | undefined): Record<string, unknown> | undefined {
