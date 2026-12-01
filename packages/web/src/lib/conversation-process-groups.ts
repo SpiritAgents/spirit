@@ -181,7 +181,16 @@ export function buildConversationRenderItems(
   while (index < messages.length) {
     const message = messages[index];
     if (!isProcessEligibleMetaMessage(message)) {
-      if (isAssistantBodyTextMessage(message) && pendingAuxIndices.length > 0) {
+      // Standalone tool rows (subagent, …) cannot absorb earlier aux-only runs, so those are
+      // flushed in place to keep thoughts in chronological order around them.
+      if (message?.tool && pendingAuxIndices.length === 1) {
+        // A lone thought has no tool run to fold into, so it keeps its own Thinking row.
+        items.push({ kind: "message", messageIndex: pendingAuxIndices[0]! });
+        pendingAuxIndices = [];
+      } else if (
+        (isAssistantBodyTextMessage(message) || message?.tool) &&
+        pendingAuxIndices.length > 0
+      ) {
         pushProcessGroup(pendingAuxIndices, pendingAuxIndices[0]!);
         pendingAuxIndices = [];
       }

@@ -535,3 +535,36 @@ test("findRenderIndexForMessageId maps grouped tools to the process-group row", 
   assert.equal(typeof grouped?.processGroupId, "string");
   assert.equal(findRenderIndexForMessageId(messages, items, 99), null);
 });
+
+test("aux-only runs before a standalone tool row stay ahead of it", () => {
+  const messages = [
+    { id: 1, role: "user", content: "Do it", pending: false },
+    { id: 2, role: "assistant", content: "Sure.", pending: false },
+    { id: 3, role: "assistant", content: "", pending: false, aux: { thinking: "first" } },
+    {
+      id: 4,
+      role: "assistant",
+      content: "",
+      pending: false,
+      tool: { toolName: "subagent", phase: "succeeded", headline: "Subagent", detailLines: [] },
+    },
+    { id: 5, role: "assistant", content: "", pending: false, aux: { thinking: "second" } },
+    {
+      id: 6,
+      role: "assistant",
+      content: "",
+      pending: false,
+      tool: { toolName: "read_file", phase: "succeeded", headline: "Read", detailLines: [] },
+    },
+    { id: 7, role: "assistant", content: "Done.", pending: false },
+  ];
+
+  const items = buildConversationRenderItems(messages, scopeKey);
+
+  assert.deepEqual(
+    items.map((item) =>
+      item.kind === "message" ? item.messageIndex : `group:${item.messageIndices.join(",")}`,
+    ),
+    [0, 1, 2, 3, "group:4,5", 6],
+  );
+});
