@@ -12,6 +12,11 @@ import {
   WEB_FETCH_USER_AGENT,
 } from "./constants.js";
 
+export interface WebFetchLinkEntry {
+  text: string;
+  url: string;
+}
+
 export interface WebFetchOutputMeta {
   url: string;
   finalUrl: string;
@@ -20,13 +25,32 @@ export interface WebFetchOutputMeta {
   title?: string;
   siteName?: string;
   excerpt?: string;
-  extraction: ExtractedWebContent["extraction"];
   jsonKeys?: string;
+  extraction: ExtractedWebContent["extraction"];
   truncated: boolean;
-  /** Present (and rendered as a header line) whenever the page supplied any links. */
+  /** Present whenever the page supplied any links. */
   linksTruncated?: boolean;
   /** Byte size of the full extracted markdown, before any truncation. */
   contentBytes: number;
+}
+
+export interface WebFetchJsonOutput {
+  kind: "page";
+  url: string;
+  finalUrl: string;
+  status: number;
+  contentType: string;
+  userAgent: string;
+  extraction: ExtractedWebContent["extraction"];
+  title?: string;
+  siteName?: string;
+  excerpt?: string;
+  jsonKeys?: string;
+  contentBytes: number;
+  truncated: boolean;
+  linksTruncated?: boolean;
+  content: string;
+  links: WebFetchLinkEntry[];
 }
 
 export interface TruncateMarkdownResult {
@@ -42,7 +66,7 @@ export function sanitizeWebFetchMetaValue(value: string): string {
 }
 
 // Header values carry externally supplied text (page title, redirect target, link URLs, …)
-// with no upstream length bound; cap each so the header alone can never exhaust the budget.
+// with no upstream length bound; cap each so metadata alone can never exhaust the budget.
 function capWebFetchMetaValue(value: string): string {
   const bytes = encodeUtf8(value);
   return bytes.length <= WEB_FETCH_META_VALUE_MAX_BYTES
@@ -50,8 +74,8 @@ function capWebFetchMetaValue(value: string): string {
     : decodeUtf8(sliceUtf8Head(bytes, WEB_FETCH_META_VALUE_MAX_BYTES));
 }
 
-function formatMetaLine(key: string, value: string): string {
-  return `${key}: ${capWebFetchMetaValue(sanitizeWebFetchMetaValue(value))}`;
+function cleanMetaValue(value: string): string {
+  return capWebFetchMetaValue(sanitizeWebFetchMetaValue(value));
 }
 
 export function escapeMarkdownLinkLabel(text: string): string {
@@ -98,81 +122,120 @@ export function truncateMarkdownAtHeadingBoundary(
   };
 }
 
-function formatLinkLine(link: { text: string; url: string }): string {
-  return `- [${escapeMarkdownLinkLabel(link.text)}](${link.url})`;
-}
-
-function formatLinksSectionWithinBudget(
-  links: ReadonlyArray<{ text: string; url: string }>,
-  maxBytes: number,
-): { section: string; truncated: boolean } {
-  if (links.length === 0) {
-    return { section: "", truncated: false };
-  }
-
-  const prefix = "## links\n";
-  const lines = links.slice(0, WEB_FETCH_MAX_LINKS).map(formatLinkLine);
-  const markerFor = (omitted: number): string => `- … (${omitted} more links omitted)`;
-
-  let usedBytes = utf8ByteLength(prefix);
-  let kept = 0;
-  for (const line of lines) {
-    const separatorBytes = kept > 0 ? 1 : 0;
-    const remainingAfter = links.length - (kept + 1);
-    const markerReserve = remainingAfter > 0 ? utf8ByteLength(`\n${markerFor(remainingAfter)}`) : 0;
-    if (usedBytes + separatorBytes + utf8ByteLength(line) + markerReserve > maxBytes) {
-      break;
-    }
-    usedBytes += separatorBytes + utf8ByteLength(line);
-    kept += 1;
-  }
-
-  const omitted = links.length - kept;
-  if (kept === 0 && omitted > 0) {
-    // A degenerate budget may not even fit one link; fall back to the omission
-    // marker alone, and drop the section entirely if even that does not fit.
-    const markerOnly = `${prefix}${markerFor(omitted)}`;
-    return utf8ByteLength(markerOnly) <= maxBytes
-      ? { section: markerOnly, truncated: true }
-      : { section: "", truncated: true };
-  }
-
+function buildPayload(input: {
+  meta: WebFetchOutputMeta;
+  contentMarkdown: string;
+  links: readonly WebFetchLinkEntry[];
+}): WebFetchJsonOutput {
+  const { meta, contentMarkdown, links } = input;
   return {
-    section: `${prefix}${lines.slice(0, kept).join("\n")}${omitted > 0 ? `\n${markerFor(omitted)}` : ""}`,
-    truncated: omitted > 0,
+    kind: "page",
+    url: cleanMetaValue(meta.url),
+    finalUrl: cleanMetaValue(meta.finalUrl),
+    status: meta.status,
+    contentType: cleanMetaValue(meta.contentType),
+    userAgent: WEB_FETCH_USER_AGENT,
+    extraction: meta.extraction,
+    ...(meta.title ? { title: cleanMetaValue(meta.title) } : {}),
+    ...(meta.siteName ? { siteName: cleanMetaValue(meta.siteName) } : {}),
+    ...(meta.excerpt ? { excerpt: cleanMetaValue(meta.excerpt) } : {}),
+    ...(meta.jsonKeys ? { jsonKeys: cleanMetaValue(meta.jsonKeys) } : {}),
+    contentBytes: meta.contentBytes,
+    truncated: meta.truncated,
+    ...(meta.linksTruncated !== undefined ? { linksTruncated: meta.linksTruncated } : {}),
+    content: contentMarkdown,
+    links: links.map((link) => ({
+      text: sanitizeWebFetchMetaValue(link.text),
+      url: sanitizeWebFetchMetaValue(link.url),
+    })),
   };
 }
 
 export function formatWebFetchToolOutput(input: {
   meta: WebFetchOutputMeta;
   contentMarkdown: string;
-  linksSection: string;
+  links: readonly WebFetchLinkEntry[];
 }): string {
-  const { meta, contentMarkdown, linksSection } = input;
+  return JSON.stringify(buildPayload(input));
+}
 
-  const headerLines = [
-    "[web]",
-    formatMetaLine("url", meta.url),
-    formatMetaLine("final_url", meta.finalUrl),
-    `status: ${meta.status}`,
-    formatMetaLine("content_type", meta.contentType),
-    `user_agent: ${WEB_FETCH_USER_AGENT}`,
-    `extraction: ${meta.extraction}`,
-    ...(meta.title ? [formatMetaLine("title", meta.title)] : []),
-    ...(meta.siteName ? [formatMetaLine("site_name", meta.siteName)] : []),
-    ...(meta.excerpt ? [formatMetaLine("excerpt", meta.excerpt)] : []),
-    ...(meta.jsonKeys ? [formatMetaLine("json_keys", meta.jsonKeys)] : []),
-    `content_bytes: ${meta.contentBytes}`,
-    `truncated: ${meta.truncated}`,
-    ...(meta.linksTruncated !== undefined ? [`links_truncated: ${meta.linksTruncated}`] : []),
-  ];
-
-  const parts = [`${headerLines.join("\n")}\n\n## content\n${contentMarkdown}`];
-  if (linksSection.length > 0) {
-    parts.push("", linksSection);
+function fitContentWithinBudget(
+  skeletonMeta: WebFetchOutputMeta,
+  fullMarkdown: string,
+  maxBytes: number,
+): TruncateMarkdownResult {
+  const emptyBytes = utf8ByteLength(
+    formatWebFetchToolOutput({ meta: skeletonMeta, contentMarkdown: "", links: [] }),
+  );
+  const availableBytes = Math.max(maxBytes - emptyBytes, 0);
+  if (availableBytes === 0) {
+    return { text: "", truncated: fullMarkdown.length > 0 };
   }
 
-  return parts.join("\n");
+  // First try heading-aware truncation with the raw byte budget.
+  let candidate = truncateMarkdownAtHeadingBoundary(fullMarkdown, availableBytes);
+  let serializedBytes = utf8ByteLength(
+    formatWebFetchToolOutput({
+      meta: { ...skeletonMeta, truncated: candidate.truncated },
+      contentMarkdown: candidate.text,
+      links: [],
+    }),
+  );
+  if (serializedBytes <= maxBytes) {
+    return candidate;
+  }
+
+  // JSON string escaping (newlines, quotes, backslashes) can expand bytes beyond raw UTF-8 length;
+  // binary-search the longest prefix of `candidate.text` whose serialized JSON fits `maxBytes`.
+  const sourceBytes = encodeUtf8(candidate.text);
+  let low = 0;
+  let high = sourceBytes.length;
+  let best = "";
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const trial = decodeUtf8(sliceUtf8Head(sourceBytes, mid)).trimEnd();
+    const trialBytes = utf8ByteLength(
+      formatWebFetchToolOutput({
+        meta: { ...skeletonMeta, truncated: true },
+        contentMarkdown: trial,
+        links: [],
+      }),
+    );
+    if (trialBytes <= maxBytes) {
+      best = trial;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return { text: best, truncated: true };
+}
+
+function fitLinksWithinBudget(
+  contentMeta: WebFetchOutputMeta,
+  contentMarkdown: string,
+  links: readonly WebFetchLinkEntry[],
+  maxBytes: number,
+): { links: WebFetchLinkEntry[]; truncated: boolean } {
+  if (links.length === 0) {
+    return { links: [], truncated: false };
+  }
+  const capped = links.slice(0, WEB_FETCH_MAX_LINKS);
+  const kept: WebFetchLinkEntry[] = [];
+  for (const link of capped) {
+    const trial = [...kept, link];
+    const hasOmitted = trial.length < links.length;
+    const trialJson = formatWebFetchToolOutput({
+      meta: { ...contentMeta, linksTruncated: hasOmitted },
+      contentMarkdown,
+      links: trial,
+    });
+    if (utf8ByteLength(trialJson) > maxBytes) {
+      break;
+    }
+    kept.push(link);
+  }
+  return { links: kept, truncated: kept.length < links.length };
 }
 
 export function buildWebFetchOutput(input: {
@@ -181,7 +244,7 @@ export function buildWebFetchOutput(input: {
   status: number;
   contentType: string;
   extracted: ExtractedWebContent;
-  links: ReadonlyArray<{ text: string; url: string }>;
+  links: ReadonlyArray<WebFetchLinkEntry>;
   maxOutputBytes?: number;
 }): string {
   const maxBytes = input.maxOutputBytes ?? CONTEXT_INJECTION_MAX_BYTES;
@@ -202,51 +265,34 @@ export function buildWebFetchOutput(input: {
   const hasLinks = input.links.length > 0;
 
   // Fast path: full content, count-capped links, excerpt included.
-  const eagerLinks = formatLinksSectionWithinBudget(input.links, Number.POSITIVE_INFINITY);
+  const eagerLinks = input.links.slice(0, WEB_FETCH_MAX_LINKS);
+  const eagerLinksTruncated = eagerLinks.length < input.links.length;
   const eager = formatWebFetchToolOutput({
     meta: {
       ...baseMeta,
       ...(input.extracted.excerpt ? { excerpt: input.extracted.excerpt } : {}),
       truncated: false,
-      ...(hasLinks ? { linksTruncated: eagerLinks.truncated } : {}),
+      ...(hasLinks ? { linksTruncated: eagerLinksTruncated } : {}),
     },
     contentMarkdown: fullMarkdown,
-    linksSection: eagerLinks.section,
+    links: eagerLinks,
   });
   if (utf8ByteLength(eager) <= maxBytes) {
     return eager;
   }
 
-  // Tight path: the excerpt duplicates the content head, so it is the first thing
-  // dropped; content keeps priority over links for the remaining budget.
-  // Boolean header values are measured at their worst-case width ("false") so the
-  // final assembly can only come in under the measured size.
-  const skeletonMeta = {
+  // Tight path: drop excerpt first; prioritize content over links within `maxBytes`.
+  const skeletonMeta: WebFetchOutputMeta = {
     ...baseMeta,
     truncated: false,
     ...(hasLinks ? { linksTruncated: false } : {}),
   };
-  const skeletonBytes = utf8ByteLength(
-    formatWebFetchToolOutput({ meta: skeletonMeta, contentMarkdown: "", linksSection: "" }),
-  );
-  const contentResult = truncateMarkdownAtHeadingBoundary(
-    fullMarkdown,
-    Math.max(maxBytes - skeletonBytes, 0),
-  );
-
-  const contentMeta = { ...skeletonMeta, truncated: contentResult.truncated };
-  const linksBudget = Math.max(
-    maxBytes -
-      utf8ByteLength(
-        formatWebFetchToolOutput({
-          meta: contentMeta,
-          contentMarkdown: contentResult.text,
-          linksSection: "",
-        }),
-      ),
-    0,
-  );
-  const linksResult = formatLinksSectionWithinBudget(input.links, linksBudget);
+  const contentResult = fitContentWithinBudget(skeletonMeta, fullMarkdown, maxBytes);
+  const contentMeta: WebFetchOutputMeta = {
+    ...skeletonMeta,
+    truncated: contentResult.truncated,
+  };
+  const linksResult = fitLinksWithinBudget(contentMeta, contentResult.text, input.links, maxBytes);
 
   return formatWebFetchToolOutput({
     meta: {
@@ -254,6 +300,6 @@ export function buildWebFetchOutput(input: {
       ...(hasLinks ? { linksTruncated: linksResult.truncated } : {}),
     },
     contentMarkdown: contentResult.text,
-    linksSection: linksResult.section,
+    links: linksResult.links,
   });
 }

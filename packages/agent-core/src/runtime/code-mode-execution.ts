@@ -589,7 +589,6 @@ async function dispatchInnerExecution<ToolRequest>(
     host.toolExecutor.attachRequestMetadata?.(request, {
       toolCallId: innerToolCallId,
       toolName: call.canonicalName,
-      codeModeInternal: true,
       signal: call.signal,
       ...(taskContext
         ? {

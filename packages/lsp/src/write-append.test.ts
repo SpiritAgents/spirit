@@ -241,3 +241,47 @@ test("appendLspDiagnosticsAfterWriteIfNeeded merges into an existing hostUi payl
   assert.deepEqual(result.hostUi?.fileChangeDiff, fileChangeDiff);
   assert.equal(result.hostUi?.lspWriteDiagnostics?.relativePath, "packages/agent-core/src/a.py");
 });
+
+test("appendLspDiagnosticsAfterWriteIfNeeded merges diagnostics into JSON write outputs", async () => {
+  const lsp = writeAppendLspMock({
+    enabled: true,
+    workspaceRoot: "D:\\Spirit",
+    getDiagnosticsForPath: async () => ({
+      relativePath: "packages/agent-core/src/a.py",
+      diagnostics: [
+        {
+          severity: 1,
+          message: "Type mismatch",
+          range: { start: { line: 0, character: 4 }, end: { line: 0, character: 8 } },
+          source: "pyright",
+          code: "reportAssignmentType",
+        },
+      ],
+      formatted: "ignored",
+    }),
+  });
+
+  const output = createToolExecutionTextOutput(
+    JSON.stringify({
+      action: "edit_file",
+      path: "D:\\Spirit\\packages\\agent-core\\src\\a.py",
+      replacedOnce: true,
+      oldChars: 5,
+      newChars: 6,
+    }),
+  );
+  const result = await appendLspDiagnosticsAfterWriteIfNeeded(
+    lsp,
+    { name: "edit_file", path: "packages/agent-core/src/a.py" },
+    output,
+  );
+
+  const parsed = JSON.parse(result.summaryText) as {
+    action: string;
+    diagnostics?: { path: string; items: unknown[]; summary: string };
+  };
+  assert.equal(parsed.action, "edit_file");
+  assert.equal(parsed.diagnostics?.path, "packages/agent-core/src/a.py");
+  assert.equal(parsed.diagnostics?.items.length, 1);
+  assert.match(parsed.diagnostics?.summary ?? "", /Type mismatch/u);
+});

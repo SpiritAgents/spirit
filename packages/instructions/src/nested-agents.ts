@@ -200,8 +200,22 @@ export function extractStaticPrefixFromGlob(pattern: string): string | undefined
   return staticSegments.join("/");
 }
 
-/** Parse workspace-relative matched file paths from `glob` tool raw output. */
+/** Parse workspace-relative matched file paths from `glob` tool raw output (JSON or legacy text). */
 function parseGlobMatchedRelativePaths(rawOutput: string): string[] {
+  const trimmedAll = rawOutput.trim();
+  if (trimmedAll.startsWith("{") && trimmedAll.endsWith("}")) {
+    try {
+      const parsed: unknown = JSON.parse(trimmedAll);
+      const record = asRecord(parsed);
+      if (record && Array.isArray(record.matches)) {
+        return record.matches.filter(
+          (entry): entry is string => typeof entry === "string" && entry.trim().length > 0,
+        );
+      }
+    } catch {
+      // Fall through to legacy text parser.
+    }
+  }
   const separatorIndex = rawOutput.indexOf("\n\n");
   if (separatorIndex < 0) {
     return [];
@@ -218,11 +232,51 @@ function parseGlobMatchedRelativePaths(rawOutput: string): string[] {
   return paths;
 }
 
-/** Parse workspace-relative matched file paths from `grep` tool raw output across all 3 modes. */
+/** Parse workspace-relative matched file paths from `grep` tool raw output across all 3 modes (JSON or legacy text). */
 function parseGrepMatchedRelativePaths(rawOutput: string, outputMode?: string): string[] {
   const trimmedAll = rawOutput.trim();
   if (!trimmedAll || trimmedAll === "No matches found") {
     return [];
+  }
+
+  if (trimmedAll.startsWith("{") && trimmedAll.endsWith("}")) {
+    try {
+      const parsed: unknown = JSON.parse(trimmedAll);
+      const record = asRecord(parsed);
+      if (record) {
+        const candidates = new Set<string>();
+        if (Array.isArray(record.files)) {
+          for (const entry of record.files) {
+            if (typeof entry === "string" && entry.trim()) {
+              candidates.add(entry.trim());
+            }
+          }
+          return [...candidates];
+        }
+        if (Array.isArray(record.counts)) {
+          for (const entry of record.counts) {
+            const item = asRecord(entry);
+            const file = readStringField(item, "file");
+            if (file) {
+              candidates.add(file);
+            }
+          }
+          return [...candidates];
+        }
+        if (Array.isArray(record.matches)) {
+          for (const entry of record.matches) {
+            const item = asRecord(entry);
+            const file = readStringField(item, "file");
+            if (file) {
+              candidates.add(file);
+            }
+          }
+          return [...candidates];
+        }
+      }
+    } catch {
+      // Fall through to legacy text parser.
+    }
   }
 
   const candidates = new Set<string>();

@@ -84,8 +84,8 @@ test("server runtime executes Code Mode scripts with lazy describe(), file reads
                   code: `
                     const autoDoc = describe("desktop.create_automation");
                     const file = await tools.read_file({ path: "hello.txt" });
-                    console.log("inspected", file.split("\\n").length, "lines");
-                    return { hasAutoDoc: autoDoc.includes("tools.desktop.create_automation"), hasBeta: file.includes("beta") };
+                    console.log("inspected", file.content.split("\\n").length, "lines");
+                    return { hasAutoDoc: autoDoc.includes("tools.desktop.create_automation"), hasBeta: file.content.includes("beta") };
                   `,
                 }),
               },

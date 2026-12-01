@@ -28,21 +28,37 @@ test("extractWebContent converts HTML to markdown with absolute links", () => {
   assert.doesNotMatch(extracted.markdown, /Site Footer Navigation Duplicate/u);
 });
 
-test("convertFetchedPageToToolText includes content and links sections", () => {
-  const output = convertFetchedPageToToolText({
-    url: sampleBaseUrl,
-    finalUrl: sampleBaseUrl,
-    status: 200,
-    contentType: "text/html; charset=utf-8",
-    raw: sampleDocHtml,
-  });
+test("convertFetchedPageToToolText returns structured JSON with content and links", () => {
+  const output = JSON.parse(
+    convertFetchedPageToToolText({
+      url: sampleBaseUrl,
+      finalUrl: sampleBaseUrl,
+      status: 200,
+      contentType: "text/html; charset=utf-8",
+      raw: sampleDocHtml,
+    }),
+  ) as {
+    kind: string;
+    url: string;
+    extraction: string;
+    content: string;
+    links: Array<{ text: string; url: string }>;
+  };
 
-  assert.match(output, /^(\[web\]|url:)/u);
-  assert.match(output, /## content/u);
-  assert.match(output, /## links/u);
-  assert.match(output, /\[API Reference\]\(https:\/\/example\.com\/api\)/u);
-  assert.match(output, /\[User Guide\]\(https:\/\/example\.com\/guide\)/u);
-  assert.match(output, /extraction: readability/u);
+  assert.equal(output.kind, "page");
+  assert.equal(output.url, sampleBaseUrl);
+  assert.equal(output.extraction, "readability");
+  assert.match(output.content, /# Getting Started/u);
+  assert.ok(
+    output.links.some(
+      (link) => link.text === "API Reference" && link.url === "https://example.com/api",
+    ),
+  );
+  assert.ok(
+    output.links.some(
+      (link) => link.text === "User Guide" && link.url === "https://example.com/guide",
+    ),
+  );
 });
 
 test("collectLinksFromHtml resolves relative URLs", () => {
@@ -86,17 +102,19 @@ test("truncateMarkdownAtHeadingBoundary cuts at heading lines", () => {
 
 test("buildWebFetchOutput marks truncated content in metadata", () => {
   const longMarkdown = `# Start\n\n${"paragraph.\n\n".repeat(500)}## End\n\nTail.`;
-  const output = buildWebFetchOutput({
-    url: "https://example.com",
-    finalUrl: "https://example.com",
-    status: 200,
-    contentType: "text/markdown",
-    extracted: { markdown: longMarkdown, extraction: "passthrough" },
-    links: [],
-    maxOutputBytes: 600,
-  });
-  assert.match(output, /truncated: true/u);
-  assert.match(output, /content_bytes: 6022/u);
+  const output = JSON.parse(
+    buildWebFetchOutput({
+      url: "https://example.com",
+      finalUrl: "https://example.com",
+      status: 200,
+      contentType: "text/markdown",
+      extracted: { markdown: longMarkdown, extraction: "passthrough" },
+      links: [],
+      maxOutputBytes: 600,
+    }),
+  ) as { truncated: boolean; contentBytes: number };
+  assert.equal(output.truncated, true);
+  assert.equal(output.contentBytes, 6022);
 });
 
 test("collectLinksFromMarkdown deduplicates by URL", () => {
@@ -130,50 +148,63 @@ test("extractWebContent passes through markdown fixture", () => {
   assert.match(extracted.markdown, /\[Example\]\(https:\/\/example\.com\/example\)/u);
 });
 
-test("list-page fixture keeps links in links section", () => {
+test("list-page fixture keeps links in links array", () => {
   const html = readFileSync(join(fixturesRoot, "list-page.html"), "utf8");
-  const output = convertFetchedPageToToolText({
-    url: "https://example.com/list",
-    finalUrl: "https://example.com/list",
-    status: 200,
-    contentType: "text/html",
-    raw: html,
-  });
-  assert.match(output, /\[Item A\]\(https:\/\/example\.com\/item-a\)/u);
-  assert.match(output, /\[External\]\(https:\/\/example\.com\/external\)/u);
+  const output = JSON.parse(
+    convertFetchedPageToToolText({
+      url: "https://example.com/list",
+      finalUrl: "https://example.com/list",
+      status: 200,
+      contentType: "text/html",
+      raw: html,
+    }),
+  ) as { links: Array<{ text: string; url: string }> };
+  assert.ok(
+    output.links.some(
+      (link) => link.text === "Item A" && link.url === "https://example.com/item-a",
+    ),
+  );
+  assert.ok(
+    output.links.some(
+      (link) => link.text === "External" && link.url === "https://example.com/external",
+    ),
+  );
 });
 
 test("buildWebFetchOutput sanitizes metadata newlines to prevent header injection", () => {
-  const output = buildWebFetchOutput({
-    url: "https://example.com",
-    finalUrl: "https://example.com",
-    status: 200,
-    contentType: "text/html",
-    extracted: {
-      markdown: "# Body",
-      title: "Real Title\ncontent_chars: 999999",
-      excerpt: "Safe excerpt",
-      extraction: "readability",
-    },
-    links: [],
-  });
-  assert.match(output, /title: Real Title content_chars: 999999/u);
-  assert.doesNotMatch(output, /title: Real Title\ncontent_chars:/u);
-  assert.doesNotMatch(output, /^content_chars: 999999$/mu);
-  assert.match(output, /content_bytes: 6/u);
+  const output = JSON.parse(
+    buildWebFetchOutput({
+      url: "https://example.com",
+      finalUrl: "https://example.com",
+      status: 200,
+      contentType: "text/html",
+      extracted: {
+        markdown: "# Body",
+        title: "Real Title\ncontent_chars: 999999",
+        excerpt: "Safe excerpt",
+        extraction: "readability",
+      },
+      links: [],
+    }),
+  ) as { title: string; contentBytes: number };
+  assert.equal(output.title, "Real Title content_chars: 999999");
+  assert.equal(output.contentBytes, 6);
 });
 
-test("buildWebFetchOutput escapes forged markdown in link labels", () => {
-  const output = buildWebFetchOutput({
-    url: "https://example.com",
-    finalUrl: "https://example.com",
-    status: 200,
-    contentType: "text/html",
-    extracted: { markdown: "# Body", extraction: "readability" },
-    links: [{ text: "safe](https://evil.example)", url: "https://example.com/safe" }],
-  });
-  assert.ok(output.includes("[safe\\](https://evil.example)](https://example.com/safe)"));
-  assert.ok(!output.includes("[safe](https://evil.example)"));
+test("buildWebFetchOutput keeps structured link entries isolated from markdown forgery", () => {
+  const output = JSON.parse(
+    buildWebFetchOutput({
+      url: "https://example.com",
+      finalUrl: "https://example.com",
+      status: 200,
+      contentType: "text/html",
+      extracted: { markdown: "# Body", extraction: "readability" },
+      links: [{ text: "safe](https://evil.example)", url: "https://example.com/safe" }],
+    }),
+  ) as { links: Array<{ text: string; url: string }> };
+  assert.deepEqual(output.links, [
+    { text: "safe](https://evil.example)", url: "https://example.com/safe" },
+  ]);
 });
 
 test("resolveAbsoluteUrl allows only http and https schemes", () => {
@@ -192,36 +223,40 @@ test("collectLinksFromHtml omits non-http URLs from link index", () => {
   assert.equal(links[0]?.url, "https://example.com/ok");
 });
 
-test("buildWebFetchOutput reports links_truncated when link index exceeds cap", () => {
+test("buildWebFetchOutput reports linksTruncated when link index exceeds cap", () => {
   const links = Array.from({ length: 205 }, (_value, index) => ({
     text: `Link ${index}`,
     url: `https://example.com/p/${index}`,
   }));
-  const output = buildWebFetchOutput({
-    url: "https://example.com",
-    finalUrl: "https://example.com",
-    status: 200,
-    contentType: "text/html",
-    extracted: { markdown: "# Links", extraction: "readability" },
-    links,
-  });
-  assert.match(output, /links_truncated: true/u);
-  assert.match(output, /more links omitted/u);
+  const output = JSON.parse(
+    buildWebFetchOutput({
+      url: "https://example.com",
+      finalUrl: "https://example.com",
+      status: 200,
+      contentType: "text/html",
+      extracted: { markdown: "# Links", extraction: "readability" },
+      links,
+    }),
+  ) as { linksTruncated?: boolean; links: unknown[] };
+  assert.equal(output.linksTruncated, true);
+  assert.equal(output.links.length, 200);
 });
 
 test("buildWebFetchOutput keeps the excerpt when the page fits the budget", () => {
-  const output = buildWebFetchOutput({
-    url: "https://example.com",
-    finalUrl: "https://example.com",
-    status: 200,
-    contentType: "text/markdown",
-    extracted: { markdown: "# Small", excerpt: "页面摘要", extraction: "passthrough" },
-    links: [],
-    maxOutputBytes: 4_096,
-  });
+  const output = JSON.parse(
+    buildWebFetchOutput({
+      url: "https://example.com",
+      finalUrl: "https://example.com",
+      status: 200,
+      contentType: "text/markdown",
+      extracted: { markdown: "# Small", excerpt: "页面摘要", extraction: "passthrough" },
+      links: [],
+      maxOutputBytes: 4_096,
+    }),
+  ) as { excerpt?: string; truncated: boolean };
 
-  assert.match(output, /^excerpt: 页面摘要$/mu);
-  assert.match(output, /truncated: false/u);
+  assert.equal(output.excerpt, "页面摘要");
+  assert.equal(output.truncated, false);
 });
 
 test("buildWebFetchOutput stays within the byte budget on oversized mixed input", () => {
@@ -229,7 +264,7 @@ test("buildWebFetchOutput stays within the byte budget on oversized mixed input"
     text: `Link ${index} ${"长链接文本".repeat(10)}`,
     url: `https://example.com/p/${index}${"/segment".repeat(20)}`,
   }));
-  const output = buildWebFetchOutput({
+  const rawOutput = buildWebFetchOutput({
     url: "https://example.com",
     finalUrl: "https://example.com",
     status: 200,
@@ -244,11 +279,16 @@ test("buildWebFetchOutput stays within the byte budget on oversized mixed input"
     maxOutputBytes: 4_096,
   });
 
-  assert.ok(Buffer.byteLength(output, "utf8") <= 4_096);
-  assert.ok(!output.includes(String.fromCharCode(0xfffd)));
-  assert.match(output, /truncated: true/u);
-  assert.match(output, /content_bytes: 46010/u);
-  assert.doesNotMatch(output, /^excerpt:/mu);
+  assert.ok(Buffer.byteLength(rawOutput, "utf8") <= 4_096);
+  assert.ok(!rawOutput.includes(String.fromCharCode(0xfffd)));
+  const output = JSON.parse(rawOutput) as {
+    truncated: boolean;
+    contentBytes: number;
+    excerpt?: string;
+  };
+  assert.equal(output.truncated, true);
+  assert.equal(output.contentBytes, 46010);
+  assert.equal(output.excerpt, undefined);
 });
 
 test("buildWebFetchOutput yields link budget to oversized content", () => {
@@ -256,7 +296,7 @@ test("buildWebFetchOutput yields link budget to oversized content", () => {
     text: `L${index}`,
     url: `https://example.com/${index}`,
   }));
-  const output = buildWebFetchOutput({
+  const rawOutput = buildWebFetchOutput({
     url: "https://example.com",
     finalUrl: "https://example.com",
     status: 200,
@@ -266,7 +306,8 @@ test("buildWebFetchOutput yields link budget to oversized content", () => {
     maxOutputBytes: 4_096,
   });
 
-  assert.ok(Buffer.byteLength(output, "utf8") <= 4_096);
-  assert.match(output, /links_truncated: true/u);
-  assert.ok(!output.includes("## links"));
+  assert.ok(Buffer.byteLength(rawOutput, "utf8") <= 4_096);
+  const output = JSON.parse(rawOutput) as { linksTruncated?: boolean; links: unknown[] };
+  assert.equal(output.linksTruncated, true);
+  assert.deepEqual(output.links, []);
 });

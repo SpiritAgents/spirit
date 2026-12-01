@@ -71,6 +71,22 @@ export function parseSkillNameFromMarkdown(raw: string): string | undefined {
 const READ_FILE_TOOL_OUTPUT_LINE = /^\s*\d+\s*\|\s?(.*)$/u;
 
 function stripReadFileToolOutputWrapper(output: string): string | undefined {
+  const trimmed = output.trim();
+  if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (
+        typeof parsed === "object" &&
+        parsed !== null &&
+        !Array.isArray(parsed) &&
+        typeof (parsed as Record<string, unknown>).content === "string"
+      ) {
+        return (parsed as Record<string, unknown>).content as string;
+      }
+    } catch {
+      // Fall through to legacy wrapper parser.
+    }
+  }
   if (!output.trimStart().startsWith("[read]")) {
     return undefined;
   }

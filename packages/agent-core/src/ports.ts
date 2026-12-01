@@ -833,8 +833,6 @@ export interface ToolRequestExecutionMetadata {
   subagentSessionId?: string;
   subagentTitle?: string;
   userInitiated?: boolean;
-  /** True when invoked from inside a Code Mode `execute` sandbox script (relaxes top-level truncation). */
-  codeModeInternal?: boolean;
   /** In-process only; not serialized across host bridge IPC. */
   onOutputChunk?: (chunk: string) => void | Promise<void>;
   /** Execution-scoped cancellation; background work does not inherit a foreground turn abort. */

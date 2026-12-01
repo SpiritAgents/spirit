@@ -320,7 +320,7 @@ export function buildBuiltinHostToolDefinitions(
     ),
     functionTool(
       "read_file",
-      "Read file contents. Workspace files are direct; external files may need approval. Default to ~200-line chunks unless specified. For supported images, returns the actual image content.",
+      "Read file contents. Workspace files are direct; external files may need approval. Returns the full text file by default (capped at ~2 MiB for safety); pass offset/limit only when slicing very large files. For supported images or videos, returns the media content.",
       {
         type: "object",
         properties: {
@@ -332,13 +332,13 @@ export function buildBuiltinHostToolDefinitions(
             type: "integer",
             minimum: 1,
             description:
-              "1-based line number to start reading from. When paging through a file, prefer broad windows such as 1, 201, 401 instead of tiny slices.",
+              "Optional 1-based line number to start reading from. Defaults to 1; only needed when slicing very large files.",
           },
           limit: {
             type: "integer",
             minimum: 1,
             description:
-              "Number of lines to read. Defaults to about 200 when omitted. For image files, line ranges may be ignored.",
+              "Optional maximum number of lines to read. Omit to read the full file; pass only when slicing very large files. Ignored for image/video files.",
           },
         },
         required: ["path"],

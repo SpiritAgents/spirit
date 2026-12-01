@@ -55,7 +55,9 @@ test("create_automation validates contributed triggers for approval and persiste
     });
 
     const output = await service.execute(request);
-    assert.match(String(output), /trigger: Spirit activity/);
+    const parsed = JSON.parse(String(output)) as { action: string; trigger: string };
+    assert.equal(parsed.action, "create_automation");
+    assert.equal(parsed.trigger, "Spirit activity");
     const [created] = await createHostAutomationStore(spiritDataDir).listSummaries();
     assert.equal(created?.scheduleLabel, "Spirit activity");
     assert.equal(created?.trigger.kind, "extension:personal/demo/activity");

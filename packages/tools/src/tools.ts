@@ -9,8 +9,11 @@ import { glob as globPaths } from "glob";
 
 import {
   APPLY_PATCH_HOST_TOOL_NAME,
+  decodeUtf8,
+  encodeUtf8,
   parseBackgroundOptions,
   parseDelayRequest,
+  sliceUtf8Head,
   throwUnknownToolError,
   toolNamesFromDefinitions,
   type JsonValue,
@@ -100,8 +103,8 @@ import {
 } from "./web-fetch/index.js";
 import { normalizeMimeType } from "./web-fetch/resolve-url.js";
 
-const MAX_READ_LINES_DEFAULT = 200;
-const CODE_MODE_MAX_READ_LINES_DEFAULT = 2000;
+/** Safety cap on UTF-8 bytes returned by a single `read_file` call (stays well under the 4 MiB sandbox boundary). */
+export const MAX_READ_FILE_BYTES_DEFAULT = 2 * 1024 * 1024;
 const WEB_FETCH_IMAGE_CACHE_DIR = "tool-web-fetch-images";
 const WEB_FETCH_IMAGE_RETENTION_MS = 24 * 60 * 60 * 1000;
 const WEB_FETCH_IMAGE_CACHE_MAX_FILES = 128;
@@ -1081,15 +1084,8 @@ export class NodeHostToolService<
         return this.executeLs(request.path);
       case "glob":
         return this.executeGlob(request.pattern);
-      case "read_file": {
-        const readMetadata = this.requestMetadataFor(request);
-        return this.executeReadFile(
-          request.path,
-          request.offset,
-          request.limit,
-          readMetadata?.codeModeInternal === true,
-        );
-      }
+      case "read_file":
+        return this.executeReadFile(request.path, request.offset, request.limit);
       case "grep":
         return this.executeSearchFiles(request.pattern, {
           ...(request.caseInsensitive !== undefined
@@ -1591,9 +1587,8 @@ export class NodeHostToolService<
     let entries;
     try {
       entries = await readdir(root, { withFileTypes: true });
-    } catch {
-      skippedDirs += 1;
-      return `[list]\npath: ${root}\nfiles: 0\nskipped_dirs: ${skippedDirs}\nskipped_symlinks: ${skippedSymlinks}\n\n(unable to read directory)`;
+    } catch (error) {
+      throw new Error(`Failed to read directory: ${root}`, { cause: error });
     }
 
     for (const entry of entries) {
@@ -1616,34 +1611,19 @@ export class NodeHostToolService<
     directories.sort((left, right) => left.localeCompare(right));
     files.sort((left, right) => left.localeCompare(right));
 
-    let out = `[list]\npath: ${root}\ndirectories: ${directories.length}\nfiles: ${files.length}\nskipped_dirs: ${skippedDirs}\nskipped_symlinks: ${skippedSymlinks}\n\n`;
-
-    if (directories.length === 0 && files.length === 0) {
-      out += "(empty directory)";
-    } else {
-      if (directories.length > 0) {
-        out += "directories\n";
-        for (const directory of directories) {
-          out += `${directory}\n`;
-        }
-        out += "\n";
-      }
-      if (files.length > 0) {
-        out += "files\n";
-        for (const file of files) {
-          out += `${file}\n`;
-        }
-      }
-    }
-
-    return out;
+    return JSON.stringify({
+      path: root,
+      directories,
+      files,
+      skippedDirs,
+      skippedSymlinks,
+    });
   }
 
   private async executeReadFile(
     inputPath: string,
     offset?: number,
     limit?: number,
-    codeModeInternal = false,
   ): Promise<HostToolExecutionOutput> {
     const target = await this.resolveReadFileTarget(inputPath);
     const canonical = target.canonicalPath;
@@ -1667,12 +1647,7 @@ export class NodeHostToolService<
 
     const image = detectSupportedImageFile(canonical, bytes);
     if (image) {
-      return this.createImageToolOutput(
-        "[read image]",
-        `path: ${target.displayPath}`,
-        canonical,
-        image.mimeType,
-      );
+      return this.createImageToolOutput(target.displayPath, canonical, image.mimeType);
     }
 
     if (hasSupportedImageExtension(canonical)) {
@@ -1681,12 +1656,7 @@ export class NodeHostToolService<
 
     const video = detectSupportedVideoFile(canonical, bytes);
     if (video) {
-      return this.createVideoToolOutput(
-        "[read video]",
-        `path: ${target.displayPath}`,
-        canonical,
-        video.mimeType,
-      );
+      return this.createVideoToolOutput(target.displayPath, canonical, video.mimeType);
     }
 
     if (hasSupportedVideoExtension(canonical)) {
@@ -1703,25 +1673,52 @@ export class NodeHostToolService<
       throw new Error("offset is 1-based");
     }
 
-    const lineLimit =
-      limit ?? (codeModeInternal ? CODE_MODE_MAX_READ_LINES_DEFAULT : MAX_READ_LINES_DEFAULT);
-    if (lineLimit < 1) {
+    if (limit !== undefined && limit < 1) {
       throw new Error("limit must be >= 1");
     }
 
-    const end = start + lineLimit - 1;
-
     const lines = content.split(/\r?\n/u);
-    const maxLine = Math.max(lines.length, 1);
+    const totalLines = lines.length;
+    const maxLine = Math.max(totalLines, 1);
     const s = Math.min(start, maxLine);
-    const e = Math.min(end, maxLine);
+    const requestedEnd = limit !== undefined ? Math.min(s + limit - 1, maxLine) : maxLine;
 
-    let out = `[read]\npath: ${target.displayPath}\nrange: ${s}-${e}\n\n`;
-    for (let index = s; index <= e; index += 1) {
-      const line = lines[index - 1] ?? "";
-      out += `${String(index).padStart(6, " ")} | ${line}\n`;
+    const keptLines: string[] = [];
+    let usedBytes = 0;
+    let byteCapped = false;
+    let e = s;
+
+    for (let lineNum = s; lineNum <= requestedEnd; lineNum += 1) {
+      const line = lines[lineNum - 1] ?? "";
+      const separatorBytes = keptLines.length > 0 ? 1 : 0;
+      const lineBytes = Buffer.byteLength(line, "utf8");
+      if (usedBytes + separatorBytes + lineBytes > MAX_READ_FILE_BYTES_DEFAULT) {
+        if (keptLines.length === 0) {
+          // Single line exceeds the safety cap: return a UTF-8-safe prefix of that line.
+          keptLines.push(decodeUtf8(sliceUtf8Head(encodeUtf8(line), MAX_READ_FILE_BYTES_DEFAULT)));
+          e = lineNum;
+        }
+        byteCapped = true;
+        break;
+      }
+      keptLines.push(line);
+      usedBytes += separatorBytes + lineBytes;
+      e = lineNum;
     }
-    return createHostToolTextOutput(out);
+
+    const slicedContent = keptLines.join("\n");
+
+    return createHostToolTextOutput(
+      JSON.stringify({
+        kind: "text",
+        path: target.displayPath,
+        startLine: s,
+        endLine: e,
+        totalLines,
+        truncated: e < totalLines || byteCapped,
+        content: slicedContent,
+      }),
+    );
   }
 
   private async executeGlob(inputPattern: string): Promise<string> {
@@ -1740,16 +1737,11 @@ export class NodeHostToolService<
       .sort((left, right) => left.localeCompare(right));
     const matches = await filterWorkspaceFilePathsByIgnore(this.workspaceRoot, rawMatches);
 
-    let out = `[glob]\npattern: ${pattern}\nmatches: ${matches.length}\n\n`;
-    if (matches.length === 0) {
-      out += "No files matched";
-      return out;
-    }
-
-    for (const file of matches) {
-      out += `${file}\n`;
-    }
-    return out;
+    return JSON.stringify({
+      pattern,
+      matches,
+      count: matches.length,
+    });
   }
 
   private async executeSearchFiles(
@@ -1858,51 +1850,67 @@ export class NodeHostToolService<
   }
 
   private createImageToolOutput(
-    header: string,
-    locationLine: string,
+    displayPath: string,
     imagePath: string,
     mimeType: string,
-    extraLines: string[] = [],
+    extraFields: Record<string, unknown> = {},
   ): HostToolExecutionOutput {
-    const summaryLines = [header, locationLine, ...extraLines, `mime_type: ${mimeType}`];
     const compatibilityProfile = this.getModelCompatibilityProfile?.();
     if (isImageInputBlocked(compatibilityProfile)) {
       return createHostToolTextOutput(
-        [
-          ...summaryLines,
-          "",
-          "This model does not support image input; the image file cannot be returned as image input.",
-        ].join("\n"),
+        JSON.stringify({
+          kind: "image",
+          ...extraFields,
+          path: displayPath,
+          mimeType,
+          attached: false,
+          note: "This model does not support image input; the image file cannot be returned as image input.",
+        }),
       );
     }
 
     return createHostToolOutput(
-      [...summaryLines, "", "Image file returned as image input."].join("\n"),
+      JSON.stringify({
+        kind: "image",
+        ...extraFields,
+        path: displayPath,
+        mimeType,
+        attached: true,
+        note: "Image file returned as image input.",
+      }),
       [{ type: "image", path: imagePath }],
     );
   }
 
   private createVideoToolOutput(
-    header: string,
-    locationLine: string,
+    displayPath: string,
     videoPath: string,
     mimeType: string,
-    extraLines: string[] = [],
+    extraFields: Record<string, unknown> = {},
   ): HostToolExecutionOutput {
-    const summaryLines = [header, locationLine, ...extraLines, `mime_type: ${mimeType}`];
     const compatibilityProfile = this.getModelCompatibilityProfile?.();
     if (isVideoInputBlocked(compatibilityProfile)) {
       return createHostToolTextOutput(
-        [
-          ...summaryLines,
-          "",
-          "This model does not support video input; the video file cannot be returned as video input.",
-        ].join("\n"),
+        JSON.stringify({
+          kind: "video",
+          ...extraFields,
+          path: displayPath,
+          mimeType,
+          attached: false,
+          note: "This model does not support video input; the video file cannot be returned as video input.",
+        }),
       );
     }
 
     return createHostToolOutput(
-      [...summaryLines, "", "Video file returned as video input."].join("\n"),
+      JSON.stringify({
+        kind: "video",
+        ...extraFields,
+        path: displayPath,
+        mimeType,
+        attached: true,
+        note: "Video file returned as video input.",
+      }),
       [{ type: "video", path: videoPath }],
     );
   }
@@ -1987,18 +1995,12 @@ export class NodeHostToolService<
         }
 
         const cachedImagePath = await this.persistWebFetchedImage(bytes, imageExtension);
-        return this.createImageToolOutput(
-          "[web image]",
-          `url: ${parsedUrl}`,
-          cachedImagePath,
-          image.mimeType,
-          [
-            `final_url: ${finalUrl}`,
-            `status: ${status}`,
-            `content_type: ${contentType}`,
-            `path: ${cachedImagePath}`,
-          ],
-        );
+        return this.createImageToolOutput(cachedImagePath, cachedImagePath, image.mimeType, {
+          url: parsedUrl,
+          finalUrl,
+          status,
+          contentType,
+        });
       }
 
       const raw = await response.text();
@@ -2039,7 +2041,11 @@ export class NodeHostToolService<
     await writeFile(target, content, "utf8");
     const after = await readHostFileSnapshot(target);
     await this.recordFileChange(request, target, before, after);
-    return `[write]\naction: create_file\npath: ${target}\nchars: ${[...content].length}`;
+    return JSON.stringify({
+      action: "create_file",
+      path: target,
+      chars: [...content].length,
+    });
   }
 
   private async resolveAutomationTrigger(input: AutomationTriggerToolInput) {
@@ -2072,14 +2078,13 @@ export class NodeHostToolService<
       enabled: true,
     });
     this.onAutomationCreated?.(definition);
-    return (
-      `[automation]\n` +
-      `action: create_automation\n` +
-      `id: ${definition.id}\n` +
-      `title: ${definition.title}\n` +
-      `trigger: ${formatTriggerLabel(definition.trigger)}\n` +
-      `workspace: ${definition.workspaceRoot}`
-    );
+    return JSON.stringify({
+      action: "create_automation",
+      id: definition.id,
+      title: definition.title,
+      trigger: formatTriggerLabel(definition.trigger),
+      workspace: definition.workspaceRoot,
+    });
   }
 
   private async executeCreatePlan(
@@ -2095,7 +2100,11 @@ export class NodeHostToolService<
     await writeFile(target, content, "utf8");
     const after = await readHostFileSnapshot(target);
     await this.recordFileChange(request, target, before, after);
-    return `[plan]\npath: ${target}\naction: create_plan\nchars: ${[...content].length}`;
+    return JSON.stringify({
+      action: "create_plan",
+      path: target,
+      chars: [...content].length,
+    });
   }
 
   private async executeEditFile(
@@ -2129,7 +2138,14 @@ export class NodeHostToolService<
           await writeFile(target, replaced.updated, "utf8");
           const after = await readHostFileSnapshot(target);
           await this.recordFileChange(request, target, before, after);
-          return `[write]\naction: edit_file\npath: ${target}\nreplaced_once: true\nmatch_mode: normalized_newlines\nold_chars: ${[...oldText].length}\nnew_chars: ${[...newText].length}`;
+          return JSON.stringify({
+            action: "edit_file",
+            path: target,
+            replacedOnce: true,
+            matchMode: "normalized_newlines",
+            oldChars: [...oldText].length,
+            newChars: [...newText].length,
+          });
         }
       }
       throw new Error("edit_file failed: old_text did not match the target file");
@@ -2143,7 +2159,13 @@ export class NodeHostToolService<
     await writeFile(target, source.replace(oldText, newText), "utf8");
     const after = await readHostFileSnapshot(target);
     await this.recordFileChange(request, target, before, after);
-    return `[write]\naction: edit_file\npath: ${target}\nreplaced_once: true\nold_chars: ${[...oldText].length}\nnew_chars: ${[...newText].length}`;
+    return JSON.stringify({
+      action: "edit_file",
+      path: target,
+      replacedOnce: true,
+      oldChars: [...oldText].length,
+      newChars: [...newText].length,
+    });
   }
 
   private async executeApplyPatch(
@@ -2192,7 +2214,13 @@ export class NodeHostToolService<
           newChars: [...updated].length,
         });
         return hostOutputWithFileChangeDiff(
-          `[write]\naction: apply_patch\noperation: update_file\npath: ${target}\nold_chars: ${[...source].length}\nnew_chars: ${[...updated].length}`,
+          JSON.stringify({
+            action: "apply_patch",
+            operation: "update_file",
+            path: target,
+            oldChars: [...source].length,
+            newChars: [...updated].length,
+          }),
           { path: operation.path, before: source, after: updated },
         );
       }
@@ -2236,7 +2264,10 @@ export class NodeHostToolService<
     await unlink(target);
     const after = await readHostFileSnapshot(target);
     await this.recordFileChange(request, target, before, after);
-    return `[write]\naction: delete_file\npath: ${target}`;
+    return JSON.stringify({
+      action: "delete_file",
+      path: target,
+    });
   }
 
   private async recordWritableFileChange(

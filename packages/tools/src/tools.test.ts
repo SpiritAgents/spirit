@@ -231,8 +231,14 @@ test("read_file returns image part for validated ico files", async () => {
       path: imagePath,
     });
     assertHostToolExecutionOutput(output);
-    assert.match(output.summaryText, /^\[read image\]/u);
-    assert.match(output.summaryText, /mime_type: image\/x-icon/u);
+    const parsed = JSON.parse(output.summaryText) as {
+      kind: string;
+      mimeType: string;
+      attached: boolean;
+    };
+    assert.equal(parsed.kind, "image");
+    assert.equal(parsed.mimeType, "image/x-icon");
+    assert.equal(parsed.attached, true);
     assert.equal(
       output.content.some((part) => part.type === "image"),
       true,
@@ -281,7 +287,14 @@ test("web_fetch returns image part for supported remote image responses", async 
       url: "https://example.com/source-image",
     });
     assertHostToolExecutionOutput(output);
-    assert.match(output.summaryText, /^\[web image\]/u);
+    const parsed = JSON.parse(output.summaryText) as {
+      kind: string;
+      url: string;
+      attached: boolean;
+    };
+    assert.equal(parsed.kind, "image");
+    assert.equal(parsed.url, "https://example.com/source-image");
+    assert.equal(parsed.attached, true);
     assert.equal(
       output.content.some((part) => part.type === "image"),
       true,
@@ -417,8 +430,14 @@ test("read_file accepts Spirit-managed generated image refs without leaking loca
       path: saved.markdownRef ?? "",
     });
     assertHostToolExecutionOutput(output);
-    assert.match(output.summaryText, /^\[read image\]/u);
-    assert.match(output.summaryText, new RegExp(`path: ${escapeRegExp(saved.markdownRef ?? "")}`));
+    const parsed = JSON.parse(output.summaryText) as {
+      kind: string;
+      path: string;
+      attached: boolean;
+    };
+    assert.equal(parsed.kind, "image");
+    assert.equal(parsed.path, saved.markdownRef);
+    assert.equal(parsed.attached, true);
     assert.doesNotMatch(output.summaryText, new RegExp(escapeRegExp(saved.path)));
     assert.equal(
       output.content.some((part) => part.type === "image"),
@@ -468,7 +487,9 @@ test("read_file accepts Spirit-managed generated image refs with mixed-case URL 
       path: mixedCaseRef,
     });
     assertHostToolExecutionOutput(output);
-    assert.match(output.summaryText, new RegExp(`path: ${escapeRegExp(mixedCaseRef)}`));
+    const parsed = JSON.parse(output.summaryText) as { kind: string; path: string };
+    assert.equal(parsed.kind, "image");
+    assert.equal(parsed.path, mixedCaseRef);
     assert.equal(
       output.content.some((part) => part.type === "image"),
       true,
@@ -530,10 +551,24 @@ test("read_file reports canonical path for non-managed files", async () => {
     assertHostToolExecutionOutput(output);
     // The tool reports the realpath'd canonical path; on macOS tmpdir() is a
     // /var symlink, so compare against the canonical form of the fixture.
-    assert.match(
-      output.summaryText,
-      new RegExp(`^\\[read\\]\\npath: ${escapeRegExp(await realpath(filePath))}\\nrange: 1-1`, "u"),
-    );
+    const parsed = JSON.parse(output.summaryText) as {
+      kind: string;
+      path: string;
+      startLine: number;
+      endLine: number;
+      totalLines: number;
+      truncated: boolean;
+      content: string;
+    };
+    assert.deepEqual(parsed, {
+      kind: "text",
+      path: await realpath(filePath),
+      startLine: 1,
+      endLine: 1,
+      totalLines: 3,
+      truncated: true,
+      content: "alpha",
+    });
     assert.doesNotMatch(output.summaryText, /\.\/nested\/\.\.\/nested\/note\.txt/u);
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
@@ -559,8 +594,14 @@ test("grep limits search to files matched by glob", async () => {
     });
 
     assertTextToolOutput(output);
-    assert.match(output, /src\/app\.ts:1:needle here/u);
-    assert.doesNotMatch(output, /readme\.md/u);
+    const parsed = JSON.parse(output) as {
+      mode: string;
+      matches: Array<{ file: string; line: number; text: string; kind: string }>;
+    };
+    assert.equal(parsed.mode, "content");
+    assert.deepEqual(parsed.matches, [
+      { file: "src/app.ts", line: 1, text: "needle here", kind: "match" },
+    ]);
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
@@ -657,8 +698,12 @@ test("grep matches ripgrep regular expressions by default", async () => {
     });
 
     assertTextToolOutput(output);
-    assert.match(output, /alpha\.txt:1:runtime    parity/u);
-    assert.doesNotMatch(output, /beta\.txt/u);
+    const parsed = JSON.parse(output) as {
+      matches: Array<{ file: string; line: number; text: string }>;
+    };
+    assert.deepEqual(parsed.matches, [
+      { file: "alpha.txt", line: 1, text: "runtime    parity", kind: "match" },
+    ]);
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
@@ -678,7 +723,13 @@ test("grep is case-sensitive by default and -i ignores case", async () => {
       pattern: "runtime",
     });
     assertTextToolOutput(sensitive);
-    assert.equal(sensitive, "No matches found");
+    assert.deepEqual(JSON.parse(sensitive), {
+      mode: "content",
+      matches: [],
+      totalMatches: 0,
+      offset: 0,
+      truncated: false,
+    });
 
     const insensitive = await service.execute({
       name: "grep",
@@ -686,7 +737,12 @@ test("grep is case-sensitive by default and -i ignores case", async () => {
       caseInsensitive: true,
     });
     assertTextToolOutput(insensitive);
-    assert.match(insensitive, /alpha\.txt:1:Runtime    parity/u);
+    const parsedInsensitive = JSON.parse(insensitive) as {
+      matches: Array<{ file: string; line: number; text: string; kind: string }>;
+    };
+    assert.deepEqual(parsedInsensitive.matches, [
+      { file: "alpha.txt", line: 1, text: "Runtime    parity", kind: "match" },
+    ]);
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
@@ -710,10 +766,9 @@ test("grep lists matching files in files_with_matches mode", async () => {
     });
 
     assertTextToolOutput(output);
-    assert.match(output, /^alpha\.txt$/mu);
-    assert.match(output, /^beta\.txt$/mu);
-    assert.doesNotMatch(output, /gamma\.txt/u);
-    assert.doesNotMatch(output, /needle one/u);
+    const parsed = JSON.parse(output) as { mode: string; files: string[] };
+    assert.equal(parsed.mode, "files_with_matches");
+    assert.deepEqual([...parsed.files].sort(), ["alpha.txt", "beta.txt"]);
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
@@ -736,8 +791,18 @@ test("grep reports per-file counts in count_matches mode", async () => {
     });
 
     assertTextToolOutput(output);
-    assert.match(output, /^alpha\.txt:2$/mu);
-    assert.match(output, /^beta\.txt:1$/mu);
+    const parsed = JSON.parse(output) as {
+      mode: string;
+      counts: Array<{ file: string; count: number }>;
+    };
+    assert.equal(parsed.mode, "count_matches");
+    assert.deepEqual(
+      [...parsed.counts].sort((a, b) => a.file.localeCompare(b.file)),
+      [
+        { file: "alpha.txt", count: 2 },
+        { file: "beta.txt", count: 1 },
+      ],
+    );
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
@@ -758,12 +823,17 @@ test("grep pages content results with head_limit and offset", async () => {
       headLimit: 2,
     });
     assertTextToolOutput(firstPage);
-    assert.match(firstPage, /alpha\.txt:1:needle 1\nalpha\.txt:2:needle 2\n/u);
-    assert.doesNotMatch(firstPage, /needle 3/u);
-    assert.match(
-      firstPage,
-      /\[truncated\] Showing 2 of 4 matches \(offset 0\)\. Pass offset 2 to continue\./u,
-    );
+    assert.deepEqual(JSON.parse(firstPage), {
+      mode: "content",
+      matches: [
+        { file: "alpha.txt", line: 1, text: "needle 1", kind: "match" },
+        { file: "alpha.txt", line: 2, text: "needle 2", kind: "match" },
+      ],
+      totalMatches: 4,
+      offset: 0,
+      truncated: true,
+      nextOffset: 2,
+    });
 
     const secondPage = await service.execute({
       name: "grep",
@@ -772,8 +842,16 @@ test("grep pages content results with head_limit and offset", async () => {
       offset: 2,
     });
     assertTextToolOutput(secondPage);
-    assert.match(secondPage, /alpha\.txt:3:needle 3\nalpha\.txt:4:needle 4\n/u);
-    assert.doesNotMatch(secondPage, /\[truncated\]/u);
+    assert.deepEqual(JSON.parse(secondPage), {
+      mode: "content",
+      matches: [
+        { file: "alpha.txt", line: 3, text: "needle 3", kind: "match" },
+        { file: "alpha.txt", line: 4, text: "needle 4", kind: "match" },
+      ],
+      totalMatches: 4,
+      offset: 2,
+      truncated: false,
+    });
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
@@ -795,8 +873,10 @@ test("grep omits line numbers in content mode when -n is false", async () => {
     });
 
     assertTextToolOutput(output);
-    assert.match(output, /^alpha\.txt:needle here\n/mu);
-    assert.doesNotMatch(output, /alpha\.txt:1:needle/u);
+    const parsed = JSON.parse(output) as {
+      matches: Array<{ file: string; line?: number; text: string; kind: string }>;
+    };
+    assert.deepEqual(parsed.matches, [{ file: "alpha.txt", text: "needle here", kind: "match" }]);
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
@@ -821,11 +901,17 @@ test("grep shows context lines around matches with -C", async () => {
     });
 
     assertTextToolOutput(output);
-    assert.match(
-      output,
-      /alpha\.txt-1-before\nalpha\.txt:2:needle one\nalpha\.txt-3-after\n--\nalpha\.txt-7-before two\nalpha\.txt:8:needle two\nalpha\.txt-9-after two\n/u,
-    );
-    assert.doesNotMatch(output, /filler/u);
+    const parsed = JSON.parse(output) as {
+      matches: Array<{ file: string; line: number; text: string; kind: string }>;
+    };
+    assert.deepEqual(parsed.matches, [
+      { file: "alpha.txt", line: 1, text: "before", kind: "context" },
+      { file: "alpha.txt", line: 2, text: "needle one", kind: "match" },
+      { file: "alpha.txt", line: 3, text: "after", kind: "context" },
+      { file: "alpha.txt", line: 7, text: "before two", kind: "context" },
+      { file: "alpha.txt", line: 8, text: "needle two", kind: "match" },
+      { file: "alpha.txt", line: 9, text: "after two", kind: "context" },
+    ]);
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
@@ -848,8 +934,12 @@ test("grep restricts search to a ripgrep file type", async () => {
     });
 
     assertTextToolOutput(output);
-    assert.match(output, /alpha\.ts:1:needle/u);
-    assert.doesNotMatch(output, /beta\.txt/u);
+    const parsed = JSON.parse(output) as {
+      matches: Array<{ file: string; line: number; text: string; kind: string }>;
+    };
+    assert.deepEqual(parsed.matches, [
+      { file: "alpha.ts", line: 1, text: "needle", kind: "match" },
+    ]);
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
@@ -873,7 +963,12 @@ test("grep searches gitignored files with include_ignored", async () => {
     });
 
     assertTextToolOutput(output);
-    assert.match(output, /ignored\.txt:1:needle here/u);
+    const parsed = JSON.parse(output) as {
+      matches: Array<{ file: string; line: number; text: string; kind: string }>;
+    };
+    assert.deepEqual(parsed.matches, [
+      { file: "ignored.txt", line: 1, text: "needle here", kind: "match" },
+    ]);
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
@@ -895,7 +990,12 @@ test("grep matches across line boundaries with multiline", async () => {
     });
 
     assertTextToolOutput(output);
-    assert.match(output, /alpha\.txt:1:foo\nbar/u);
+    const parsed = JSON.parse(output) as {
+      matches: Array<{ file: string; line: number; text: string; kind: string }>;
+    };
+    assert.deepEqual(parsed.matches, [
+      { file: "alpha.txt", line: 1, text: "foo\nbar", kind: "match" },
+    ]);
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
@@ -1033,8 +1133,12 @@ test("grep skips files matched by .gitignore", async () => {
     });
 
     assertTextToolOutput(output);
-    assert.match(output, /tracked\.txt:1:needle here/u);
-    assert.doesNotMatch(output, /ignored\.txt/u);
+    const parsed = JSON.parse(output) as {
+      matches: Array<{ file: string; line: number; text: string; kind: string }>;
+    };
+    assert.deepEqual(parsed.matches, [
+      { file: "tracked.txt", line: 1, text: "needle here", kind: "match" },
+    ]);
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
@@ -1058,10 +1162,11 @@ test("glob returns matching workspace files for a glob pattern", async () => {
     });
 
     assertTextToolOutput(output);
-    assert.match(output, /^\[glob\]\npattern: src\/\*\*\/\*\.ts\nmatches: 2\n/mu);
-    assert.match(output, /\nsrc\/app\.ts\n/u);
-    assert.match(output, /\nsrc\/nested\/util\.ts\n/u);
-    assert.doesNotMatch(output, /note\.md/u);
+    assert.deepEqual(JSON.parse(output), {
+      pattern: "src/**/*.ts",
+      matches: ["src/app.ts", "src/nested/util.ts"],
+      count: 2,
+    });
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
@@ -1093,9 +1198,10 @@ test("glob skips files matched by .gitignore including dist directories", async 
     });
 
     assertTextToolOutput(output);
-    assert.match(output, /\nsrc\/app\.ts\n/u);
-    assert.doesNotMatch(output, /packages\/tools\/dist\//u);
-    assert.doesNotMatch(output, /apps\/desktop\/dist-electron\//u);
+    const parsed = JSON.parse(output) as { matches: string[] };
+    assert.ok(parsed.matches.includes("src/app.ts"));
+    assert.ok(!parsed.matches.some((entry) => entry.includes("packages/tools/dist/")));
+    assert.ok(!parsed.matches.some((entry) => entry.includes("apps/desktop/dist-electron/")));
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
@@ -1691,7 +1797,14 @@ test("create_plan writes plans/{name}.md and rejects duplicate names", async () 
     });
 
     const output = await service.execute(request);
-    assert.match(String(output), /\[plan\]\npath: .*plans[\\/]+demo-plan\.md/);
+    const parsedPlan = JSON.parse(String(output)) as {
+      action: string;
+      path: string;
+      chars: number;
+    };
+    assert.equal(parsedPlan.action, "create_plan");
+    assert.match(parsedPlan.path, /plans[\\/]+demo-plan\.md/);
+    assert.equal(parsedPlan.chars, "# Demo\n\n- [ ] ship it".length);
 
     await assert.rejects(
       () =>
@@ -1747,7 +1860,9 @@ test("create_automation writes automation file when defaults are provided", asyn
     assert.equal(request.approval_level, "default");
 
     const output = await service.execute(request);
-    assert.match(String(output), /\[automation\]\naction: create_automation\nid: /);
+    const parsedAutomation = JSON.parse(String(output)) as { action: string; id: string };
+    assert.equal(parsedAutomation.action, "create_automation");
+    assert.equal(parsedAutomation.id, createdId);
     assert.ok(createdId);
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
@@ -1871,6 +1986,112 @@ test("apply_patch drops the fileChangeDiff payload when a side exceeds the budge
     });
     assertHostToolExecutionOutput(output);
     assert.equal(output.hostUi?.fileChangeDiff, undefined);
+  } finally {
+    await rm(workspaceRoot, { recursive: true, force: true });
+  }
+});
+
+test("read_file returns the full file by default when limit is omitted, and enforces the safety byte cap on huge files", async () => {
+  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-read-full-"));
+  const spiritDataDir = join(workspaceRoot, ".spirit-data");
+
+  try {
+    await mkdir(spiritDataDir, { recursive: true });
+    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
+
+    // A 2,500-line file must be returned completely when `limit` is omitted.
+    const lines2500 = Array.from({ length: 2500 }, (_, i) => `line-${i + 1}`);
+    const mediumPath = join(workspaceRoot, "medium.txt");
+    await writeFile(mediumPath, lines2500.join("\n"), "utf8");
+
+    const mediumOutput = await service.execute({
+      name: "read_file",
+      path: mediumPath,
+    });
+    assertHostToolExecutionOutput(mediumOutput);
+    const parsedMedium = JSON.parse(mediumOutput.summaryText) as {
+      kind: string;
+      startLine: number;
+      endLine: number;
+      totalLines: number;
+      truncated: boolean;
+      content: string;
+    };
+    assert.equal(parsedMedium.kind, "text");
+    assert.equal(parsedMedium.startLine, 1);
+    assert.equal(parsedMedium.endLine, 2500);
+    assert.equal(parsedMedium.totalLines, 2500);
+    assert.equal(parsedMedium.truncated, false);
+    assert.equal(parsedMedium.content, lines2500.join("\n"));
+
+    // A >2 MiB file is capped cleanly on a line boundary with truncated: true, and continues cleanly from endLine + 1.
+    const bigLine = "x".repeat(1024);
+    const bigLines = Array.from({ length: 2300 }, (_, i) => `${i + 1}:${bigLine}`);
+    const bigPath = join(workspaceRoot, "big.log");
+    await writeFile(bigPath, bigLines.join("\n"), "utf8");
+
+    const firstChunk = await service.execute({
+      name: "read_file",
+      path: bigPath,
+    });
+    assertHostToolExecutionOutput(firstChunk);
+    const parsedFirst = JSON.parse(firstChunk.summaryText) as {
+      startLine: number;
+      endLine: number;
+      totalLines: number;
+      truncated: boolean;
+      content: string;
+    };
+    assert.equal(parsedFirst.startLine, 1);
+    assert.equal(parsedFirst.totalLines, 2300);
+    assert.equal(parsedFirst.truncated, true);
+    assert.ok(parsedFirst.endLine < 2300);
+    assert.ok(Buffer.byteLength(parsedFirst.content, "utf8") <= 2 * 1024 * 1024);
+
+    const secondChunk = await service.execute({
+      name: "read_file",
+      path: bigPath,
+      offset: parsedFirst.endLine + 1,
+    });
+    assertHostToolExecutionOutput(secondChunk);
+    const parsedSecond = JSON.parse(secondChunk.summaryText) as {
+      startLine: number;
+      endLine: number;
+      totalLines: number;
+      truncated: boolean;
+    };
+    assert.equal(parsedSecond.startLine, parsedFirst.endLine + 1);
+    assert.equal(parsedSecond.endLine, 2300);
+    assert.equal(parsedSecond.truncated, false);
+  } finally {
+    await rm(workspaceRoot, { recursive: true, force: true });
+  }
+});
+
+test("grep finds matches in dot-directories when targeted via glob", async () => {
+  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-grep-dotdir-"));
+  const spiritDataDir = join(workspaceRoot, ".spirit-data");
+
+  try {
+    await mkdir(join(workspaceRoot, ".spec"), { recursive: true });
+    await mkdir(spiritDataDir, { recursive: true });
+    await writeFile(join(workspaceRoot, ".spec", "config.md"), "# Config\n## Rules\n", "utf8");
+
+    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
+    const output = await service.execute({
+      name: "grep",
+      pattern: "^#{1,3} ",
+      glob: ".spec/config.md",
+    });
+
+    assertTextToolOutput(output);
+    const parsed = JSON.parse(output) as {
+      matches: Array<{ file: string; line: number; text: string; kind: string }>;
+    };
+    assert.deepEqual(parsed.matches, [
+      { file: ".spec/config.md", line: 1, text: "# Config", kind: "match" },
+      { file: ".spec/config.md", line: 2, text: "## Rules", kind: "match" },
+    ]);
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }

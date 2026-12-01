@@ -7,6 +7,25 @@ import { LspTimeoutError } from "./errors.js";
 import { resolveWorkspaceFilePath } from "./paths.js";
 import type { LspService } from "./service.js";
 
+function tryMergeJsonField(text: string, extraFields: Record<string, unknown>): string | undefined {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
+    return undefined;
+  }
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return undefined;
+    }
+    return JSON.stringify({
+      ...(parsed as Record<string, unknown>),
+      ...extraFields,
+    });
+  } catch {
+    return undefined;
+  }
+}
+
 export async function appendLspDiagnosticsAfterWriteIfNeeded(
   lsp: LspService | undefined,
   request: JsonValue,
@@ -36,7 +55,14 @@ export async function appendLspDiagnosticsAfterWriteIfNeeded(
         ? { ...output, hostUi: { ...output.hostUi, lspWriteDiagnostics } }
         : output;
     }
-    const summaryText = `${output.summaryText ?? ""}${block}`.trim();
+    const mergedJson = tryMergeJsonField(output.summaryText ?? "", {
+      diagnostics: {
+        path: diagnostics.relativePath,
+        items: diagnostics.diagnostics,
+        summary: block.trim(),
+      },
+    });
+    const summaryText = mergedJson ?? `${output.summaryText ?? ""}${block}`.trim();
     return {
       ...output,
       summaryText,
@@ -44,7 +70,14 @@ export async function appendLspDiagnosticsAfterWriteIfNeeded(
         if (part.type !== "text") {
           return part;
         }
-        return { type: "text", text: `${part.text}${block}` };
+        const mergedPart = tryMergeJsonField(part.text, {
+          diagnostics: {
+            path: diagnostics.relativePath,
+            items: diagnostics.diagnostics,
+            summary: block.trim(),
+          },
+        });
+        return { type: "text", text: mergedPart ?? `${part.text}${block}` };
       }),
       ...(lspWriteDiagnostics ? { hostUi: { ...output.hostUi, lspWriteDiagnostics } } : {}),
     };
@@ -53,14 +86,18 @@ export async function appendLspDiagnosticsAfterWriteIfNeeded(
       return output;
     }
     const note = "\n\n[lsp]\n(diagnostics pending or timed out)";
+    const mergedJson = tryMergeJsonField(output.summaryText ?? "", {
+      diagnosticsPending: true,
+    });
     return {
       ...output,
-      summaryText: `${output.summaryText ?? ""}${note}`.trim(),
+      summaryText: mergedJson ?? `${output.summaryText ?? ""}${note}`.trim(),
       content: output.content.map((part) => {
         if (part.type !== "text") {
           return part;
         }
-        return { type: "text", text: `${part.text}${note}` };
+        const mergedPart = tryMergeJsonField(part.text, { diagnosticsPending: true });
+        return { type: "text", text: mergedPart ?? `${part.text}${note}` };
       }),
     };
   }

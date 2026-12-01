@@ -357,35 +357,56 @@ function uniqueMatchPaths(matches: readonly RipgrepMatch[]): string[] {
   return paths;
 }
 
-function renderContentEntry(entry: RipgrepMatch, lineNumbers: boolean): string {
-  if (entry.kind === "context") {
-    return lineNumbers
-      ? `${entry.relativePath}-${entry.lineNumber}-${entry.lineText}`
-      : `${entry.relativePath}-${entry.lineText}`;
-  }
-  return lineNumbers
-    ? `${entry.relativePath}:${entry.lineNumber}:${entry.lineText}`
-    : `${entry.relativePath}:${entry.lineText}`;
-}
+export type GrepToolContentMatchEntry = {
+  file: string;
+  line?: number;
+  text: string;
+  kind: "match" | "context";
+};
+
+export type GrepToolJsonOutput =
+  | {
+      mode: "content";
+      matches: GrepToolContentMatchEntry[];
+      totalMatches: number;
+      offset: number;
+      truncated: boolean;
+      nextOffset?: number;
+      internalLimitHit?: boolean;
+    }
+  | {
+      mode: "files_with_matches";
+      files: string[];
+      totalFiles: number;
+      offset: number;
+      truncated: boolean;
+      nextOffset?: number;
+      internalLimitHit?: boolean;
+    }
+  | {
+      mode: "count_matches";
+      counts: Array<{ file: string; count: number }>;
+      totalFiles: number;
+      offset: number;
+      truncated: boolean;
+      nextOffset?: number;
+      internalLimitHit?: boolean;
+    };
 
 export function formatGrepToolOutput(
   matches: readonly RipgrepMatch[],
   options: FormatGrepToolOutputOptions = {},
 ): string {
   const realMatches = matches.filter((entry) => entry.kind !== "context");
-  if (realMatches.length === 0) {
-    return "No matches found";
-  }
-
   const mode = options.mode ?? "content";
   const offset = options.offset ?? 0;
   const headLimit = options.headLimit ?? GREP_TOOL_DEFAULT_HEAD_LIMIT;
+  const internalLimitHit = options.truncated === true;
 
   if (mode === "content") {
     const lineNumbers = options.lineNumbers !== false;
-    const blockSeparators = options.blockSeparators === true;
     const pageMatches = realMatches.slice(offset, offset + headLimit);
-    let out = "";
+    const entries: GrepToolContentMatchEntry[] = [];
     if (pageMatches.length > 0) {
       let startIndex = matches.indexOf(pageMatches[0]!);
       // Leading context lines belong to the first shown match only when they form a
@@ -409,50 +430,60 @@ export function formatGrepToolOutput(
       ) {
         endIndex += 1;
       }
-      const rendered: string[] = [];
       for (let index = startIndex; index <= endIndex; index += 1) {
         const entry = matches[index]!;
-        if (blockSeparators && index > startIndex) {
-          const previous = matches[index - 1]!;
-          if (
-            entry.relativePath !== previous.relativePath ||
-            entry.lineNumber !== previous.lineNumber + 1
-          ) {
-            rendered.push("--");
-          }
-        }
-        rendered.push(renderContentEntry(entry, lineNumbers));
+        entries.push({
+          file: entry.relativePath,
+          ...(lineNumbers ? { line: entry.lineNumber } : {}),
+          text: entry.lineText,
+          kind: entry.kind === "context" ? "context" : "match",
+        });
       }
-      out += `${rendered.join("\n")}\n`;
     }
-    if (offset + pageMatches.length < realMatches.length) {
-      out += `\n[truncated] Showing ${pageMatches.length} of ${realMatches.length} matches (offset ${offset}). Pass offset ${offset + pageMatches.length} to continue.\n`;
-    }
-    if (options.truncated === true) {
-      out += `\n[truncated] Search hit the internal limit of ${GREP_TOOL_MAX_MATCHES} matches; totals above are incomplete. Narrow the pattern or pass glob/type to reduce scope.\n`;
-    }
-    return out;
+    const hasMore = offset + pageMatches.length < realMatches.length;
+    const payload: GrepToolJsonOutput = {
+      mode: "content",
+      matches: entries,
+      totalMatches: realMatches.length,
+      offset,
+      truncated: hasMore || internalLimitHit,
+      ...(hasMore ? { nextOffset: offset + pageMatches.length } : {}),
+      ...(internalLimitHit ? { internalLimitHit: true } : {}),
+    };
+    return JSON.stringify(payload);
   }
 
-  let lines: string[];
   if (mode === "files_with_matches") {
-    lines = uniqueMatchPaths(realMatches);
-  } else {
-    const counts = new Map<string, number>();
-    for (const match of realMatches) {
-      counts.set(match.relativePath, (counts.get(match.relativePath) ?? 0) + 1);
-    }
-    lines = [...counts.entries()].map(([path, count]) => `${path}:${count}`);
+    const allFiles = uniqueMatchPaths(realMatches);
+    const page = allFiles.slice(offset, offset + headLimit);
+    const hasMore = offset + page.length < allFiles.length;
+    const payload: GrepToolJsonOutput = {
+      mode: "files_with_matches",
+      files: page,
+      totalFiles: allFiles.length,
+      offset,
+      truncated: hasMore || internalLimitHit,
+      ...(hasMore ? { nextOffset: offset + page.length } : {}),
+      ...(internalLimitHit ? { internalLimitHit: true } : {}),
+    };
+    return JSON.stringify(payload);
   }
 
-  const page = lines.slice(offset, offset + headLimit);
-  let out = `${page.join("\n")}\n`;
-
-  if (offset + page.length < lines.length) {
-    out += `\n[truncated] Showing ${page.length} of ${lines.length} entries (offset ${offset}). Pass offset ${offset + page.length} to continue.\n`;
+  const countsMap = new Map<string, number>();
+  for (const match of realMatches) {
+    countsMap.set(match.relativePath, (countsMap.get(match.relativePath) ?? 0) + 1);
   }
-  if (options.truncated === true) {
-    out += `\n[truncated] Search hit the internal limit of ${GREP_TOOL_MAX_MATCHES} matches; totals above are incomplete. Narrow the pattern or pass glob/type to reduce scope.\n`;
-  }
-  return out;
+  const allCounts = [...countsMap.entries()].map(([file, count]) => ({ file, count }));
+  const page = allCounts.slice(offset, offset + headLimit);
+  const hasMore = offset + page.length < allCounts.length;
+  const payload: GrepToolJsonOutput = {
+    mode: "count_matches",
+    counts: page,
+    totalFiles: allCounts.length,
+    offset,
+    truncated: hasMore || internalLimitHit,
+    ...(hasMore ? { nextOffset: offset + page.length } : {}),
+    ...(internalLimitHit ? { internalLimitHit: true } : {}),
+  };
+  return JSON.stringify(payload);
 }
