@@ -42,9 +42,9 @@ test("buildRipgrepArgs maps text query to fixed-string case-insensitive search",
     "--line-number",
     "--max-filesize",
     "1M",
+    "--hidden",
     "-g",
     "!**/.git/**",
-    "--hidden",
     "-F",
     "-i",
     "needle",
@@ -68,9 +68,9 @@ test("buildRipgrepArgs maps case-sensitive whole-word text search", () => {
     "--line-number",
     "--max-filesize",
     "1M",
+    "--hidden",
     "-g",
     "!**/.git/**",
-    "--hidden",
     "-w",
     "-F",
     "Needle",
@@ -78,7 +78,7 @@ test("buildRipgrepArgs maps case-sensitive whole-word text search", () => {
   ]);
 });
 
-test("buildRipgrepArgs maps regexp query without --hidden when glob is set", () => {
+test("buildRipgrepArgs includes --hidden even when glob is set", () => {
   const args = buildRipgrepArgs({
     workspaceRoot: "C:\\repo",
     query: "runtime\\s+parity",
@@ -93,10 +93,11 @@ test("buildRipgrepArgs maps regexp query without --hidden when glob is set", () 
     "--line-number",
     "--max-filesize",
     "1M",
-    "-g",
-    "!**/.git/**",
+    "--hidden",
     "-g",
     "src/**/*.ts",
+    "-g",
+    "!**/.git/**",
     "-i",
     "--regexp",
     "runtime\\s+parity",

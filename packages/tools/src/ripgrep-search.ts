@@ -117,16 +117,18 @@ export function buildRipgrepArgs(options: RipgrepSearchOptions): string[] {
     MAX_SEARCH_FILE_SIZE,
   ];
 
-  for (const excludedGlob of RIPGREP_EXCLUDED_GLOBS) {
-    args.push("-g", excludedGlob);
-  }
-
-  if (globPattern === null || globPattern === undefined) {
-    args.push("--hidden");
-  }
+  // Always pass --hidden so dot-directories like .github/ or .spec/ are searchable consistently
+  // with or without a glob filter; .gitignore rules remain in effect unless includeIgnored is true.
+  args.push("--hidden");
 
   if (globPattern !== null && globPattern !== undefined) {
     args.push("-g", globPattern);
+  }
+
+  // Place .git exclusions AFTER any caller glob because ripgrep evaluates -g rules in order
+  // (last match wins), ensuring .git is always excluded even when glob matches dotfiles.
+  for (const excludedGlob of RIPGREP_EXCLUDED_GLOBS) {
+    args.push("-g", excludedGlob);
   }
 
   if (options.context !== undefined) {
