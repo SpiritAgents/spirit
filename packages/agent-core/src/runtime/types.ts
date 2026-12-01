@@ -207,6 +207,8 @@ export type RuntimeEvent<ToolRequest> =
       toolCallId: string;
       toolName: string;
       request: ToolRequest;
+      /** Outer `execute` tool call that issued this call from inside its Code Mode script. */
+      parentToolCallId?: string;
     }
   | {
       kind: "approval-resolved";

@@ -3377,6 +3377,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     const approvalLevel = this.options.getApprovalLevel?.();
     return {
       toolExecutor: this.baseToolExecutor,
+      emitEvent: (event) => this.emitEvent(event),
       runtimeOptions: this.options as unknown as AgentRuntimeOptions<unknown, unknown, unknown>,
       ...(this.options.hookRunner ? { hookRunner: this.options.hookRunner } : {}),
       ...(this.options.hookSessionContext

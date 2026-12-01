@@ -321,6 +321,7 @@ describe("Pure Code Mode surface and runtime integration", () => {
       };
     });
 
+    const innerLifecycle: string[] = [];
     const runtime = new AgentRuntime<
       Record<string, unknown>,
       { messages: JsonValue[]; steps: number },
@@ -329,6 +330,21 @@ describe("Pure Code Mode surface and runtime integration", () => {
       config: { model: "test-model" },
       llmTransport: fakeTransport,
       toolExecutor: proxy as unknown as ToolExecutor<JsonValue>,
+      onEvent: (event) => {
+        if (event.kind === "tool-call-started" && event.parentToolCallId) {
+          innerLifecycle.push(
+            `started ${event.toolCallId} ${event.toolName} parent=${event.parentToolCallId}`,
+          );
+        }
+        if (
+          event.kind === "tool-execution-finished" &&
+          event.execution.toolCallId.includes("#cm")
+        ) {
+          innerLifecycle.push(
+            `finished ${event.execution.toolCallId} ${event.execution.toolName} failed=${event.execution.failed}`,
+          );
+        }
+      },
       backgroundTasks: {
         manager: taskManager,
         scope: { runtimeId: "main" },
@@ -374,6 +390,12 @@ describe("Pure Code Mode surface and runtime integration", () => {
       assert.equal(result.toolExecutions[0]?.toolName, EXECUTE_TOOL_NAME);
       assert.equal(result.toolExecutions[0]?.failed, false);
       assert.match(result.toolExecutions[0]?.output ?? "", /"created": "b\.ts"/);
+      assert.deepEqual(innerLifecycle, [
+        "started call_exec_1#cm1 read_file parent=call_exec_1",
+        "finished call_exec_1#cm1 read_file failed=false",
+        "started call_exec_1#cm2 create_file parent=call_exec_1",
+        "finished call_exec_1#cm2 create_file failed=false",
+      ]);
 
       const records = await taskStore.list();
       assert.equal(records.length, 1);
@@ -384,6 +406,115 @@ describe("Pure Code Mode surface and runtime integration", () => {
     } finally {
       clearInterval(pollInterval);
     }
+  });
+
+  test("reports delay host UI for an inner delay call like a top-level one", async () => {
+    const peer = makeStubPeer();
+    const proxy = new HostToolExecutorProxy(peer);
+    proxy.setLocalHostService(makeStubLocalService());
+    proxy.setBackgroundTaskExposure(true);
+    await proxy.refreshCaches();
+
+    const taskManager = new SessionTaskManager({
+      ownerSessionId: "ses_test",
+      store: new MemoryBackgroundTaskStore(),
+      onError: () => {},
+    });
+
+    let round = 0;
+    const fakeTransport = makeStubTransport(async (_config, state) => {
+      round += 1;
+      if (round === 1) {
+        return {
+          kind: "success",
+          result: {
+            state: { ...state, steps: state.steps + 1 },
+            step: {
+              kind: "tool-calls",
+              calls: [
+                {
+                  id: "call_exec_delay",
+                  name: EXECUTE_TOOL_NAME,
+                  argumentsJson: JSON.stringify({
+                    code: `await tools.delay({ seconds: 0.05 }); return "waited";`,
+                  }),
+                },
+              ],
+            },
+            requestTrace: [],
+          },
+        };
+      }
+      return {
+        kind: "success",
+        result: {
+          state: {
+            messages: [...state.messages, { role: "assistant", content: "Done." }],
+            steps: state.steps + 1,
+          },
+          step: { kind: "final-response-ready" },
+          requestTrace: [],
+        },
+      };
+    });
+
+    const delayStarts: Array<{
+      toolCallId: string;
+      startedAtUnixMs: number;
+      deadlineUnixMs?: number;
+    }> = [];
+    let finishedDelay: { elapsedMs?: number; deadlineUnixMs?: number } | undefined;
+    const runtime = new AgentRuntime<
+      Record<string, unknown>,
+      { messages: JsonValue[]; steps: number },
+      JsonValue
+    >({
+      config: { model: "test-model" },
+      llmTransport: fakeTransport,
+      toolExecutor: proxy as unknown as ToolExecutor<JsonValue>,
+      onEvent: (event) => {
+        if (event.kind === "tool-execution-ui-updated" && event.hostUi.delay) {
+          delayStarts.push({ toolCallId: event.toolCallId, ...event.hostUi.delay });
+        }
+        if (
+          event.kind === "tool-execution-finished" &&
+          event.execution.toolCallId === "call_exec_delay#cm1"
+        ) {
+          finishedDelay = event.execution.hostUi?.delay;
+        }
+      },
+      backgroundTasks: {
+        manager: taskManager,
+        scope: { runtimeId: "main" },
+        persistHistory: async () => {},
+      },
+      createToolAgentState: (_history, userInput) => ({
+        messages: [{ role: "user", content: userInput }],
+        steps: 0,
+      }),
+      createContinuationState: () => ({ messages: [], steps: 0 }),
+      appendToolResultMessage: (state, toolCallId, content) => ({
+        messages: [...state.messages, { role: "tool", tool_call_id: toolCallId, content }],
+        steps: state.steps,
+      }),
+      appendUserMessage: (state, content) => ({
+        messages: [...state.messages, { role: "user", content }],
+        steps: state.steps,
+      }),
+      extractAssistantText: (state) => {
+        const last = state.messages.at(-1) as Record<string, unknown> | undefined;
+        return typeof last?.content === "string" ? last.content : "";
+      },
+    });
+
+    const result = await runtime.submitUserTurn("Wait a moment");
+    assert.equal(result.kind, "completed");
+
+    assert.equal(delayStarts.length, 1);
+    assert.equal(delayStarts[0]?.toolCallId, "call_exec_delay#cm1");
+    assert.equal(delayStarts[0]!.deadlineUnixMs! - delayStarts[0]!.startedAtUnixMs, 50);
+    assert.equal(finishedDelay?.deadlineUnixMs, delayStarts[0]?.deadlineUnixMs);
+    assert.ok((finishedDelay?.elapsedMs ?? -1) >= 0);
   });
 
   test("disambiguates colliding MCP tool JS paths consistently across descriptors and catalog", () => {

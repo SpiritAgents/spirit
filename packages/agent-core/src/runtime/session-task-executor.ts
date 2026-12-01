@@ -5,6 +5,7 @@ import {
   createToolExecutionTextOutput,
   type JsonObject,
   type SubagentRequest,
+  type ToolExecutionOutput,
   type ToolExecutor,
   type ToolExecutionHostUi,
   type ToolRequestExecutionMetadata,
@@ -43,6 +44,54 @@ export interface SessionTaskExecutorOptions {
     argumentsJson: string,
     hostUi: ToolExecutionHostUi,
   ): void;
+}
+
+/**
+ * Runs a `delay` call and reports its host UI: the deadline when the wait starts, so hosts can
+ * count down, and the elapsed time when it ends. Shared by top-level and Code Mode inner calls.
+ */
+export async function executeManagedDelay(input: {
+  manager: SessionTaskManager;
+  scope: TaskScope;
+  arguments: JsonObject;
+  signal: AbortSignal;
+  reportHostUi(hostUi: ToolExecutionHostUi): void;
+}): Promise<ToolExecutionOutput> {
+  const delayRequest = parseDelayRequest(input.arguments);
+  const startedAtUnixMs = Date.now();
+  const startedAt = performance.now();
+  const task = delayRequest.task_id
+    ? input.manager.record(delayRequest.task_id, input.scope)
+    : undefined;
+  const delay = {
+    startedAtUnixMs,
+    ...(delayRequest.seconds !== undefined
+      ? { deadlineUnixMs: startedAtUnixMs + delayRequest.seconds * 1000 }
+      : {}),
+    ...(task ? { taskId: task.id, taskKind: task.kind } : {}),
+  };
+  input.reportHostUi({ delay });
+  const result = await input.manager
+    .delay(delayRequest, input.scope, input.signal)
+    .catch((error: unknown) => {
+      input.reportHostUi({ delay: { ...delay, elapsedMs: performance.now() - startedAt } });
+      throw error;
+    });
+  return {
+    ...createToolExecutionTextOutput(
+      JSON.stringify({
+        elapsed_seconds: result.elapsedSeconds,
+        ...(result.task
+          ? {
+              task_id: result.task.id,
+              status: result.task.status,
+              output_path: result.task.outputPath,
+            }
+          : {}),
+      }),
+    ),
+    hostUi: { delay: { ...delay, elapsedMs: result.elapsedSeconds * 1000 } },
+  };
 }
 
 function parseArguments(text: string): JsonObject {
@@ -101,50 +150,16 @@ export function createSessionTaskExecutor<ToolRequest>(
         );
       }
       if (call.name === "delay") {
-        const delayRequest = parseDelayRequest(call.arguments);
-        const startedAtUnixMs = Date.now();
-        const startedAt = performance.now();
         const toolCallId = call.metadata.toolCallId;
         if (!toolCallId) throw new Error("Managed execution requires a tool call ID.");
-        const task = delayRequest.task_id
-          ? options.manager.record(delayRequest.task_id, options.scope)
-          : undefined;
-        const delay = {
-          startedAtUnixMs,
-          ...(delayRequest.seconds !== undefined
-            ? { deadlineUnixMs: startedAtUnixMs + delayRequest.seconds * 1000 }
-            : {}),
-          ...(task ? { taskId: task.id, taskKind: task.kind } : {}),
-        };
-        options.onHostUi(toolCallId, call.name, call.argumentsJson, { delay });
-        const result = await options.manager
-          .delay(delayRequest, options.scope, foreground.signal)
-          .catch((error: unknown) => {
-            options.onHostUi(toolCallId, call.name, call.argumentsJson, {
-              delay: { ...delay, elapsedMs: performance.now() - startedAt },
-            });
-            throw error;
-          });
-        return {
-          ...createToolExecutionTextOutput(
-            JSON.stringify({
-              elapsed_seconds: result.elapsedSeconds,
-              ...(result.task
-                ? {
-                    task_id: result.task.id,
-                    status: result.task.status,
-                    output_path: result.task.outputPath,
-                  }
-                : {}),
-            }),
-          ),
-          hostUi: {
-            delay: {
-              ...delay,
-              elapsedMs: result.elapsedSeconds * 1000,
-            },
-          },
-        };
+        return executeManagedDelay({
+          manager: options.manager,
+          scope: options.scope,
+          arguments: call.arguments,
+          signal: foreground.signal,
+          reportHostUi: (hostUi) =>
+            options.onHostUi(toolCallId, call.name, call.argumentsJson, hostUi),
+        });
       }
       if (call.name === "stop_task") {
         if (typeof call.arguments.task_id !== "string") throw new Error("task_id is required.");
