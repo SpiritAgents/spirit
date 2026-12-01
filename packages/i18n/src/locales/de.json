@@ -1468,7 +1468,14 @@
     "todoWrite_running": "Schreibe TODO",
     "todoWrite_succeeded": "TODO geschrieben",
     "todoList_running": "Liste TODO",
-    "todoList_succeeded": "TODO gelistet"
+    "todoList_succeeded": "TODO gelistet",
+    "execute": "Ausführen",
+    "execute_running": "Wird ausgeführt",
+    "execute_succeeded": "Ausgeführt",
+    "backgroundTaskName_execute": "Ausführen",
+    "executeOutput": "Ausführungsausgabe",
+    "executeOutputEmpty": "(keine Ausgabe)",
+    "executeOutputTruncated": "Ausgabe wurde gekürzt."
   },
   "process": {
     "separator": ", ",

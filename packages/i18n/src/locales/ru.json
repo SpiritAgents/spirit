@@ -1480,7 +1480,14 @@
     "todoWrite_running": "Запись TODO",
     "todoWrite_succeeded": "TODO записан",
     "todoList_running": "Список TODO",
-    "todoList_succeeded": "Список TODO получен"
+    "todoList_succeeded": "Список TODO получен",
+    "execute": "Выполнить",
+    "execute_running": "Выполнение",
+    "execute_succeeded": "Выполнено",
+    "backgroundTaskName_execute": "Выполнение",
+    "executeOutput": "Вывод выполнения",
+    "executeOutputEmpty": "(нет вывода)",
+    "executeOutputTruncated": "Вывод был усечён."
   },
   "process": {
     "separator": ", ",

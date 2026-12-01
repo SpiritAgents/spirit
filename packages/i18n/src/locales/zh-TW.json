@@ -1468,7 +1468,14 @@
     "todoWrite_running": "寫入待辦事項",
     "todoWrite_succeeded": "寫入待辦事項",
     "todoList_running": "列出待辦事項",
-    "todoList_succeeded": "列出待辦事項"
+    "todoList_succeeded": "列出待辦事項",
+    "execute": "執行",
+    "execute_running": "執行",
+    "execute_succeeded": "執行",
+    "backgroundTaskName_execute": "執行",
+    "executeOutput": "執行輸出",
+    "executeOutputEmpty": "（無輸出）",
+    "executeOutputTruncated": "輸出已截斷。"
   },
   "process": {
     "separator": "、",

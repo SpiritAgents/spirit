@@ -111,7 +111,7 @@ export function classifyProcessToolCategory(
   if (toolName === "get_diagnostics") {
     return "diagnose";
   }
-  if (toolName === "shell") {
+  if (toolName === "shell" || toolName === "execute") {
     return "run";
   }
   if (EXPLORE_TOOLS.has(toolName)) {

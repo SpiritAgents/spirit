@@ -1468,7 +1468,14 @@
     "todoWrite_running": "Écriture d'une TODO",
     "todoWrite_succeeded": "TODO écrite",
     "todoList_running": "Listage des TODO",
-    "todoList_succeeded": "TODO listées"
+    "todoList_succeeded": "TODO listées",
+    "execute": "Exécuter",
+    "execute_running": "Exécution",
+    "execute_succeeded": "Exécuté",
+    "backgroundTaskName_execute": "Exécuter",
+    "executeOutput": "Sortie d’exécution",
+    "executeOutputEmpty": "(aucune sortie)",
+    "executeOutputTruncated": "La sortie a été tronquée."
   },
   "process": {
     "separator": ", ",

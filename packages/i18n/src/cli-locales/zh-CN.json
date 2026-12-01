@@ -850,5 +850,8 @@
   "form.remote.deny": "拒绝",
   "form.remote.allow": "允许",
   "form.remote.footer": "Enter 确认 · Esc 取消",
-  "form.remote.request": "访问请求\nUA：%{ua}\nIP：%{ip}"
+  "form.remote.request": "访问请求\nUA：%{ua}\nIP：%{ip}",
+  "tui.task.execute": "执行",
+  "tui.tool.preview.execute": "执行",
+  "tui.tool.result.execute_done": "已执行"
 }

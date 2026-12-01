@@ -850,5 +850,8 @@
   "form.remote.deny": "拒否",
   "form.remote.allow": "許可",
   "form.remote.footer": "Enter で確定 · Esc でキャンセル",
-  "form.remote.request": "アクセス要求\nUA: %{ua}\nIP: %{ip}"
+  "form.remote.request": "アクセス要求\nUA: %{ua}\nIP: %{ip}",
+  "tui.task.execute": "実行",
+  "tui.tool.preview.execute": "実行",
+  "tui.tool.result.execute_done": "実行完了"
 }

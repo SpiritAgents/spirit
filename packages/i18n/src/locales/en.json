@@ -1502,7 +1502,14 @@
     "todoWrite_running": "Writing TODO",
     "todoWrite_succeeded": "Wrote TODO",
     "todoList_running": "Listing TODO",
-    "todoList_succeeded": "Listed TODO"
+    "todoList_succeeded": "Listed TODO",
+    "execute": "Execute",
+    "execute_running": "Executing",
+    "execute_succeeded": "Executed",
+    "backgroundTaskName_execute": "Execute",
+    "executeOutput": "Execution Output",
+    "executeOutputEmpty": "(no output)",
+    "executeOutputTruncated": "Output was truncated."
   },
   "process": {
     "separator": ", ",

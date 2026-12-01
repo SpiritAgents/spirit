@@ -535,6 +535,24 @@ fn preview_summary_for_tool(tool_name: &str, request: &ToolUiRequest) -> (String
                 .map(|value| vec![value.to_string()])
                 .unwrap_or_default(),
         ),
+        "execute" => (
+            t!("tui.tool.preview.execute").into_owned(),
+            string_arg(request, "code")
+                .map(|value| {
+                    let single_line = value
+                        .lines()
+                        .map(str::trim)
+                        .filter(|line| !line.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    if single_line.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![single_line]
+                    }
+                })
+                .unwrap_or_default(),
+        ),
         "edit_file" => {
             let path = string_arg(request, "path")
                 .map(str::to_string)
@@ -979,6 +997,31 @@ pub(crate) fn build_tool_result_block(
             metadata: Default::default(),
             suppress_expand: None,
         },
+        "execute" => {
+            let preview = string_arg(request, "code")
+                .map(|value| {
+                    value
+                        .lines()
+                        .map(str::trim)
+                        .filter(|line| !line.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .filter(|value| !value.is_empty());
+            ToolUiBlock {
+                tool_call_id: tool_call_id.map(String::from),
+                tool_name: tool_name.to_string(),
+                phase: ToolUiPhase::Succeeded,
+                headline: t!("tui.tool.result.execute_done").into_owned(),
+                detail_lines: preview.into_iter().collect(),
+                image_paths: Vec::new(),
+                video_paths: Vec::new(),
+                args_excerpt: Some(args_excerpt),
+                output_excerpt: Some(truncate_output_for_tool_ui(output, 3600)),
+                metadata: Default::default(),
+                suppress_expand: None,
+            }
+        }
         _ => ToolUiBlock {
             tool_call_id: tool_call_id.map(String::from),
             tool_name: tool_name.to_string(),

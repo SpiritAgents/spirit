@@ -303,11 +303,13 @@ impl RuntimeSyncState {
                 // TODO(cli): project tool-execution-output-chunk into TUI shell tool cards.
                 BridgeRuntimeEvent::ToolExecutionOutputChunk { .. } => {}
                 BridgeRuntimeEvent::ToolExecutionFinished { execution } => {
-                    if matches!(execution.tool_name.as_str(), "shell" | "subagent")
-                        && let Some(task) = execution
-                            .host_ui
-                            .as_ref()
-                            .and_then(|ui| ui.get("backgroundTask"))
+                    if matches!(
+                        execution.tool_name.as_str(),
+                        "shell" | "subagent" | "execute"
+                    ) && let Some(task) = execution
+                        .host_ui
+                        .as_ref()
+                        .and_then(|ui| ui.get("backgroundTask"))
                     {
                         let output = execution
                             .host_ui

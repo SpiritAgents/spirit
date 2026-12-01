@@ -14,7 +14,10 @@ export function firstMoveableBackgroundToolCallId(
 ): string | undefined {
   for (const message of messages) {
     const tool = message.tool;
-    if (!tool || (tool.toolName !== "shell" && tool.toolName !== "subagent")) {
+    if (
+      !tool ||
+      (tool.toolName !== "shell" && tool.toolName !== "subagent" && tool.toolName !== "execute")
+    ) {
       continue;
     }
     if (tool.backgroundTask || tool.taskNotification) continue;

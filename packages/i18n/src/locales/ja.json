@@ -1468,7 +1468,14 @@
     "todoWrite_running": "TODO書き込み中",
     "todoWrite_succeeded": "TODO書き込み完了",
     "todoList_running": "TODO一覧中",
-    "todoList_succeeded": "TODO一覧完了"
+    "todoList_succeeded": "TODO一覧完了",
+    "execute": "実行",
+    "execute_running": "実行中",
+    "execute_succeeded": "実行済み",
+    "backgroundTaskName_execute": "実行",
+    "executeOutput": "実行出力",
+    "executeOutputEmpty": "(出力なし)",
+    "executeOutputTruncated": "出力は切り詰められました。"
   },
   "process": {
     "separator": ", ",

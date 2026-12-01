@@ -1477,7 +1477,14 @@
     "todoWrite_running": "写入 TODO",
     "todoWrite_succeeded": "写入 TODO",
     "todoList_running": "列出 TODO",
-    "todoList_succeeded": "列出 TODO"
+    "todoList_succeeded": "列出 TODO",
+    "execute": "执行",
+    "execute_running": "执行",
+    "execute_succeeded": "执行",
+    "backgroundTaskName_execute": "执行",
+    "executeOutput": "执行输出",
+    "executeOutputEmpty": "（无输出）",
+    "executeOutputTruncated": "输出已截断。"
   },
   "process": {
     "separator": "，",

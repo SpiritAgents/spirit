@@ -61,6 +61,7 @@ pub(crate) fn task_tool_message(
     let name = match record.kind.as_str() {
         "shell" => "Shell".to_string(),
         "subagent" => t!("tui.task.subagent").into_owned(),
+        "execute" => t!("tui.task.execute").into_owned(),
         kind => return Err(format!("Unknown task kind: {kind}")),
     };
     let (headline, phase) = if notice {
@@ -84,6 +85,8 @@ pub(crate) fn task_tool_message(
         (
             if record.kind == "shell" {
                 t!("tui.tool.result.shell_done").into_owned()
+            } else if record.kind == "execute" {
+                t!("tui.tool.result.execute_done").into_owned()
             } else {
                 t!("tui.task.delegated").into_owned()
             },

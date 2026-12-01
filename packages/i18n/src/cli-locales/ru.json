@@ -850,5 +850,8 @@
   "form.remote.deny": "Отклонить",
   "form.remote.allow": "Разрешить",
   "form.remote.footer": "Enter — подтвердить · Esc — отменить",
-  "form.remote.request": "Запрос доступа\nUA: %{ua}\nIP: %{ip}"
+  "form.remote.request": "Запрос доступа\nUA: %{ua}\nIP: %{ip}",
+  "tui.task.execute": "Выполнение",
+  "tui.tool.preview.execute": "Выполнить",
+  "tui.tool.result.execute_done": "Выполнено"
 }

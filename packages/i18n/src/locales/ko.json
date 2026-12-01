@@ -1468,7 +1468,14 @@
     "todoWrite_running": "TODO 작성 중",
     "todoWrite_succeeded": "TODO 작성됨",
     "todoList_running": "TODO 목록 불러오는 중",
-    "todoList_succeeded": "TODO 목록 불러옴"
+    "todoList_succeeded": "TODO 목록 불러옴",
+    "execute": "실행",
+    "execute_running": "실행 중",
+    "execute_succeeded": "실행됨",
+    "backgroundTaskName_execute": "실행",
+    "executeOutput": "실행 출력",
+    "executeOutputEmpty": "(출력 없음)",
+    "executeOutputTruncated": "출력이 잘렸습니다."
   },
   "process": {
     "separator": ", ",

@@ -850,5 +850,8 @@
   "form.remote.deny": "拒絕",
   "form.remote.allow": "允許",
   "form.remote.footer": "Enter 確認 · Esc 取消",
-  "form.remote.request": "存取請求\nUA：%{ua}\nIP：%{ip}"
+  "form.remote.request": "存取請求\nUA：%{ua}\nIP：%{ip}",
+  "tui.task.execute": "執行",
+  "tui.tool.preview.execute": "執行",
+  "tui.tool.result.execute_done": "已執行"
 }

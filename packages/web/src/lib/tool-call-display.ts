@@ -8,6 +8,11 @@ import {
   shellHasExpandableContent,
 } from "@/lib/shell-tool-display";
 import {
+  executeHasExpandableContent,
+  formatExecuteToolSingleLinePreview,
+  parseExecuteToolCode,
+} from "@/lib/execute-tool-display";
+import {
   isSkillMarkdownPath,
   LEGACY_READ_FILE_HEADLINE,
   lineRangeForReadFile,
@@ -79,6 +84,7 @@ const TOOL_VERB_KEY_MAP: Record<string, string> = {
   fetch_mcp_resource: "tool.fetchMcpResource",
   create_plan: "tool.create",
   create_automation: "tool.create",
+  execute: "tool.execute",
 };
 
 /**
@@ -264,6 +270,16 @@ export function getToolCallSummaryParts(tool: ToolBlockSnapshot): ToolCallSummar
     return {
       ...shellToolSummaryFromReason(headline, tool.phase),
       ...(command ? { detail: command } : {}),
+    };
+  }
+
+  if (tool.toolName === "execute") {
+    const ctx = phaseToVerbContext(tool.phase);
+    const codePreview =
+      snapshotDetail || formatExecuteToolSingleLinePreview(parseExecuteToolCode(tool));
+    return {
+      headline: i18n.t("tool.execute", ctx ? { context: ctx } : {}),
+      ...(codePreview ? { detail: codePreview } : {}),
     };
   }
 
@@ -492,8 +508,8 @@ export function toolHasExpandableContent(tool: ToolBlockSnapshot): boolean {
   if (tool.suppressExpand) {
     return false;
   }
-  if (tool.taskNotification) return tool.toolName === "shell";
-  if (tool.backgroundTask?.kind === "shell") return true;
+  if (tool.taskNotification) return tool.toolName === "shell" || tool.toolName === "execute";
+  if (tool.backgroundTask?.kind === "shell" || tool.backgroundTask?.kind === "execute") return true;
   if (tool.toolName === "read_file") {
     return false;
   }
@@ -509,6 +525,11 @@ export function toolHasExpandableContent(tool: ToolBlockSnapshot): boolean {
   if (tool.toolName === "shell") {
     const command = tool.headlineDetail?.trim() || parseShellToolCommand(tool);
     return shellHasExpandableContent(tool, command);
+  }
+
+  if (tool.toolName === "execute") {
+    const code = parseExecuteToolCode(tool);
+    return executeHasExpandableContent(tool, code);
   }
 
   if (tool.toolName === "subagent") {

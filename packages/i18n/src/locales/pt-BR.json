@@ -1468,7 +1468,14 @@
     "todoWrite_running": "Escrevendo TODO",
     "todoWrite_succeeded": "TODO escrito",
     "todoList_running": "Listando TODO",
-    "todoList_succeeded": "TODO listado"
+    "todoList_succeeded": "TODO listado",
+    "execute": "Executar",
+    "execute_running": "Executando",
+    "execute_succeeded": "Executado",
+    "backgroundTaskName_execute": "Executar",
+    "executeOutput": "Saída da execução",
+    "executeOutputEmpty": "(sem saída)",
+    "executeOutputTruncated": "A saída foi truncada."
   },
   "process": {
     "separator": ", ",

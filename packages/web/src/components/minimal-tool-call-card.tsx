@@ -13,9 +13,11 @@ import {
   FileToolLspDiagnosticsHoverTrigger,
 } from "@/components/file-tool-lsp-diagnostics-hover";
 import {
+  ExecuteToolCodeHighlight,
   JsonToolArgumentsHighlight,
   ShellToolCommandHighlight,
 } from "@/components/shell-tool-command-highlight";
+import { parseExecuteToolCode } from "@/lib/execute-tool-display";
 import { ShellToolXtermOutput } from "@/components/shell-tool-xterm-output";
 import { useToolCallDiffHost } from "@/components/tool-call-diff-host-context";
 import { useCollapsibleChildMount } from "@/hooks/use-collapsible-child-mount";
@@ -755,6 +757,132 @@ function ShellToolExpandedBody({
   );
 }
 
+function ExecuteToolExpandedBody({
+  tool,
+  code,
+  onMoveToBackground,
+  moveBackgroundShortcutEligible,
+  open,
+}: {
+  tool: ToolBlockSnapshot;
+  code: string | undefined;
+  onMoveToBackground?: (toolCallId: string) => void;
+  moveBackgroundShortcutEligible?: boolean;
+  open: boolean;
+}) {
+  const { t } = useTranslation();
+  const readHostTextFile = useToolCallDiffHost()?.readHostTextFile;
+  const task = tool.backgroundTask;
+  const outputPath = task?.outputPath;
+  const taskRunning = task !== undefined && task.endedAtUnixMs === undefined;
+  const [savedOutput, setSavedOutput] = useState<{ path: string; text: string }>();
+  const [outputError, setOutputError] = useState<string>();
+
+  useEffect(() => {
+    if (!open || !outputPath || !readHostTextFile) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = async () => {
+      try {
+        const result = await readHostTextFile(outputPath);
+        if (cancelled) return;
+        setSavedOutput({ path: outputPath, text: result.text });
+        setOutputError(undefined);
+      } catch (error) {
+        if (cancelled) return;
+        setOutputError(error instanceof Error ? error.message : String(error));
+        return;
+      }
+      if (!cancelled && taskRunning) timer = setTimeout(read, 1_000);
+    };
+    void read();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, outputPath, readHostTextFile, taskRunning]);
+
+  const executeOutput = useMemo(() => {
+    if (task) {
+      if (savedOutput?.path === task.outputPath) {
+        return {
+          text: savedOutput.text.slice(-512 * 1024),
+          truncated: savedOutput.text.length > 512 * 1024,
+        };
+      }
+      return tool.backgroundTaskOutput ?? null;
+    }
+    const raw = tool.outputExcerpt?.trim();
+    return raw ? { text: raw, truncated: false } : null;
+  }, [tool.outputExcerpt, task, tool.backgroundTaskOutput, savedOutput]);
+
+  const codeSource = code?.trim();
+  const toolCallId = tool.toolCallId?.trim() ?? "";
+  const showPanel = Boolean(codeSource || executeOutput);
+  const displayedOutputError =
+    outputError ??
+    (savedOutput?.path === outputPath ? undefined : tool.taskNotification?.outputError);
+
+  return (
+    <div className="space-y-2">
+      {displayedOutputError ? (
+        <p role="status" className="text-[13px] text-destructive">
+          {t("tool.backgroundOutputUnavailable", {
+            error: displayedOutputError,
+          })}
+        </p>
+      ) : null}
+      {showPanel ? (
+        <div className="space-y-1">
+          <div className="overflow-hidden rounded-md border border-border/20 bg-muted/15 p-2 text-xs leading-relaxed text-muted-foreground">
+            {codeSource ? (
+              <div className="flex items-start gap-2">
+                <ExecuteToolCodeHighlight code={codeSource} />
+                {onMoveToBackground ? (
+                  <MoveToBackgroundButton
+                    toolCallId={toolCallId}
+                    onMoveToBackground={onMoveToBackground}
+                    showShortcut={moveBackgroundShortcutEligible === true}
+                  />
+                ) : null}
+              </div>
+            ) : null}
+            {executeOutput ? (
+              <div className={codeSource ? "mt-2 border-t border-border/20 pt-2" : undefined}>
+                {executeOutput.text.length > 0 ? (
+                  <ScrollArea className="max-h-96">
+                    <pre
+                      data-spirit-selectable="text"
+                      className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-muted-foreground"
+                    >
+                      {executeOutput.text}
+                    </pre>
+                  </ScrollArea>
+                ) : (
+                  <p className="text-muted-foreground/70">{t("tool.executeOutputEmpty")}</p>
+                )}
+              </div>
+            ) : null}
+          </div>
+          {executeOutput?.truncated ? (
+            <p className="text-[13px] leading-relaxed text-muted-foreground/70">
+              {t("tool.executeOutputTruncated")}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      {!codeSource && tool.argsExcerpt?.trim() ? (
+        <pre
+          data-spirit-selectable="text"
+          className="overflow-x-auto whitespace-pre-wrap break-words rounded-md border border-border/20 bg-muted/15 p-2 font-mono text-xs leading-relaxed text-muted-foreground"
+        >
+          {tool.argsExcerpt}
+        </pre>
+      ) : null}
+    </div>
+  );
+}
+
 export function MinimalToolCallCard({
   tool,
   workspaceRoot = "",
@@ -777,6 +905,7 @@ export function MinimalToolCallCard({
   const summary = getToolCallSummaryParts(tool);
   const shimmerActive = toolCallPhaseShowsShimmer(tool.phase);
   const isShell = tool.toolName === "shell";
+  const isExecute = tool.toolName === "execute";
   const isSubagent = tool.toolName === "subagent";
   const subagentToolCallId = tool.backgroundTask?.toolCallId ?? tool.toolCallId?.trim() ?? "";
   const canOpenSubagentViewer = Boolean(isSubagent && onOpenSubagentViewer && subagentToolCallId);
@@ -810,9 +939,13 @@ export function MinimalToolCallCard({
     () => (isShell ? resolveShellToolExpandedCommand(tool) : undefined),
     [isShell, tool],
   );
+  const executeCode = useMemo(
+    () => (isExecute ? parseExecuteToolCode(tool) : undefined),
+    [isExecute, tool],
+  );
   const expandable = toolHasExpandableContent(tool);
   const moveToBackground =
-    (isShell || isSubagent) &&
+    (isShell || isSubagent || isExecute) &&
     !tool.backgroundTask &&
     !tool.taskNotification &&
     tool.phase === "running" &&
@@ -833,7 +966,9 @@ export function MinimalToolCallCard({
       resultDetailTone={summary.resultDetailTone}
       shellSummary={summary.shellSummary}
       shimmerActive={shimmerActive}
-      detailTone={isShell ? "shell-command" : tool.taskNotification ? "single-line" : "default"}
+      detailTone={
+        isShell || isExecute ? "shell-command" : tool.taskNotification ? "single-line" : "default"
+      }
       hideLineDelta={canOpenFileDiffNav}
       hideLspBadge={canOpenFileDiffNav}
     />
@@ -877,7 +1012,7 @@ export function MinimalToolCallCard({
   if (!expandable) {
     const plainSummaryClass = cn(
       shimmerActive ? undefined : summaryClass,
-      isShell && "min-w-0 overflow-hidden",
+      (isShell || isExecute) && "min-w-0 overflow-hidden",
     );
     const plainCard =
       canOpenSubagentViewer || canOpenReadFile ? (
@@ -922,6 +1057,14 @@ export function MinimalToolCallCard({
           tool={tool}
           command={shellCommand}
           onAbortShell={onAbortShell}
+          onMoveToBackground={moveToBackground}
+          moveBackgroundShortcutEligible={moveBackgroundShortcutEligible}
+          open={open}
+        />
+      ) : isExecute ? (
+        <ExecuteToolExpandedBody
+          tool={tool}
+          code={executeCode}
           onMoveToBackground={moveToBackground}
           moveBackgroundShortcutEligible={moveBackgroundShortcutEligible}
           open={open}

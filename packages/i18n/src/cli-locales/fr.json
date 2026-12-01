@@ -850,5 +850,8 @@
   "form.remote.deny": "Refuser",
   "form.remote.allow": "Autoriser",
   "form.remote.footer": "Entrée pour confirmer · Échap pour annuler",
-  "form.remote.request": "Demande d’accès\nUA : %{ua}\nIP : %{ip}"
+  "form.remote.request": "Demande d’accès\nUA : %{ua}\nIP : %{ip}",
+  "tui.task.execute": "Exécuter",
+  "tui.tool.preview.execute": "Exécuter",
+  "tui.tool.result.execute_done": "Exécuté"
 }

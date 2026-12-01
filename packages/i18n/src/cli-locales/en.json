@@ -850,5 +850,8 @@
   "form.remote.deny": "Deny",
   "form.remote.allow": "Allow",
   "form.remote.footer": "Enter confirms · Esc cancels",
-  "form.remote.request": "Access request\nUA: %{ua}\nIP: %{ip}"
+  "form.remote.request": "Access request\nUA: %{ua}\nIP: %{ip}",
+  "tui.task.execute": "Execute",
+  "tui.tool.preview.execute": "Execute",
+  "tui.tool.result.execute_done": "Executed"
 }

@@ -850,5 +850,8 @@
   "form.remote.deny": "거절",
   "form.remote.allow": "허용",
   "form.remote.footer": "Enter 확인 · Esc 취소",
-  "form.remote.request": "접근 요청\nUA: %{ua}\nIP: %{ip}"
+  "form.remote.request": "접근 요청\nUA: %{ua}\nIP: %{ip}",
+  "tui.task.execute": "실행",
+  "tui.tool.preview.execute": "실행",
+  "tui.tool.result.execute_done": "실행 완료"
 }

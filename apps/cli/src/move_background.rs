@@ -7,7 +7,7 @@ const MOVE_BACKGROUND_HINT_DELAY: Duration = Duration::from_secs(10);
 pub(crate) fn first_moveable_background_tool_call_id(messages: &[ThreadMessage]) -> Option<&str> {
     messages.iter().find_map(|message| {
         let tool = message.tool_block.as_ref()?;
-        if !matches!(tool.tool_name.as_str(), "shell" | "subagent")
+        if !matches!(tool.tool_name.as_str(), "shell" | "subagent" | "execute")
             || tool.phase != ToolUiPhase::Running
             || tool.metadata.contains_key("backgroundTask")
             || tool.metadata.contains_key("taskNotification")
