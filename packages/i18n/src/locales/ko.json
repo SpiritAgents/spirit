@@ -1475,7 +1475,9 @@
     "backgroundTaskName_execute": "실행",
     "executeOutput": "실행 출력",
     "executeOutputEmpty": "(출력 없음)",
-    "executeOutputTruncated": "출력이 잘렸습니다."
+    "executeOutputTruncated": "출력이 잘렸습니다.",
+    "executeShowCode": "코드 보기",
+    "executeShowToolCalls": "도구 호출로 돌아가기"
   },
   "process": {
     "separator": ", ",

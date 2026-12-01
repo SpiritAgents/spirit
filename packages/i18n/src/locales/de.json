@@ -1475,7 +1475,9 @@
     "backgroundTaskName_execute": "Ausführen",
     "executeOutput": "Ausführungsausgabe",
     "executeOutputEmpty": "(keine Ausgabe)",
-    "executeOutputTruncated": "Ausgabe wurde gekürzt."
+    "executeOutputTruncated": "Ausgabe wurde gekürzt.",
+    "executeShowCode": "Code anzeigen",
+    "executeShowToolCalls": "Zurück zu Tool-Aufrufen"
   },
   "process": {
     "separator": ", ",

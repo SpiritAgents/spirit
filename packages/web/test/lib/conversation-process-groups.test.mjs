@@ -568,3 +568,81 @@ test("aux-only runs before a standalone tool row stay ahead of it", () => {
     [0, 1, 2, 3, "group:4,5", 6],
   );
 });
+
+function toolMessage(id, tool) {
+  return {
+    id,
+    role: "assistant",
+    content: "",
+    pending: false,
+    tool: { phase: "succeeded", headline: tool.toolName, detailLines: [], ...tool },
+  };
+}
+
+test("execute renders standalone and its inner calls leave the top-level stream", () => {
+  const messages = [
+    { id: 1, role: "user", content: "Look around", pending: false },
+    { id: 2, role: "assistant", content: "", pending: false, aux: { thinking: "plan" } },
+    toolMessage(3, { toolName: "execute", toolCallId: "exec-1" }),
+    toolMessage(4, { toolName: "read_file", toolCallId: "exec-1#cm1", parentToolCallId: "exec-1" }),
+    toolMessage(5, { toolName: "grep", toolCallId: "exec-1#cm2", parentToolCallId: "exec-1" }),
+    { id: 6, role: "assistant", content: "Found it.", pending: false },
+  ];
+
+  const items = buildConversationRenderItems(messages, scopeKey);
+
+  assert.deepEqual(
+    items.map((item) => (item.kind === "message" ? item.messageIndex : item.kind)),
+    [0, 1, 2, 5],
+  );
+});
+
+test("aux-only runs before a standalone execute are flushed in chronological order", () => {
+  const messages = [
+    { id: 1, role: "user", content: "Do it", pending: false },
+    { id: 2, role: "assistant", content: "Sure.", pending: false },
+    { id: 3, role: "assistant", content: "", pending: false, aux: { thinking: "first" } },
+    toolMessage(4, { toolName: "execute", toolCallId: "exec-1" }),
+    toolMessage(5, { toolName: "edit_file", toolCallId: "exec-1#cm1", parentToolCallId: "exec-1" }),
+    { id: 6, role: "assistant", content: "", pending: false, aux: { thinking: "second" } },
+    toolMessage(7, { toolName: "execute", toolCallId: "exec-2" }),
+    { id: 8, role: "assistant", content: "Done.", pending: false },
+  ];
+
+  const items = buildConversationRenderItems(messages, scopeKey);
+
+  assert.deepEqual(
+    items.map((item) =>
+      item.kind === "message" ? item.messageIndex : `group:${item.messageIndices.join(",")}`,
+    ),
+    [0, 1, 2, 3, 5, 6, 7],
+  );
+});
+
+test("a thought between standalone execute groups renders as its own Thinking row", () => {
+  const messages = [
+    { id: 1, role: "user", content: "Tour the project", pending: false },
+    {
+      id: 2,
+      role: "assistant",
+      content: "I will look around.",
+      pending: false,
+      aux: { thinking: "plan" },
+    },
+    toolMessage(3, { toolName: "execute", toolCallId: "exec-1" }),
+    toolMessage(4, { toolName: "read_file", toolCallId: "exec-1#cm1", parentToolCallId: "exec-1" }),
+    { id: 5, role: "assistant", content: "", pending: false, aux: { thinking: "dig deeper" } },
+    toolMessage(6, { toolName: "execute", toolCallId: "exec-2" }),
+    toolMessage(7, { toolName: "grep", toolCallId: "exec-2#cm1", parentToolCallId: "exec-2" }),
+    { id: 8, role: "assistant", content: "Here is the summary.", pending: false },
+  ];
+
+  const items = buildConversationRenderItems(messages, scopeKey);
+
+  assert.deepEqual(
+    items.map((item) =>
+      item.kind === "message" ? item.messageIndex : `group:${item.messageIndices.join(",")}`,
+    ),
+    [0, 1, 2, 4, 5, 7],
+  );
+});

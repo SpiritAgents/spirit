@@ -1,5 +1,6 @@
 import { MinimalToolCallCard } from "@/components/minimal-tool-call-card";
 import { McpAppToolCard } from "@/components/mcp-app/mcp-app-tool-card";
+import { ExecuteToolGroup } from "@/components/tool-call/execute-tool-group";
 import { ImageGenerationToolCard } from "@/components/tool-call/image-generation-tool-card";
 import type {
   ReadLocalImagePreview,
@@ -8,6 +9,7 @@ import type {
   SaveLocalImageAs,
 } from "@/components/tool-call/tool-call-types";
 import { VideoGenerationToolCard } from "@/components/tool-call/video-generation-tool-card";
+import { isExecuteGroupTool } from "@/lib/execute-tool-group";
 import type { EditorFileTarget } from "@/lib/workspace-editor-navigation";
 import type { ToolBlockSnapshot } from "@/types";
 
@@ -64,6 +66,30 @@ export function ToolCallCollapsible({
 
   if (tool.mcpApp) {
     return <McpAppToolCard tool={tool} />;
+  }
+
+  if (isExecuteGroupTool(tool)) {
+    return (
+      <ExecuteToolGroup
+        tool={tool}
+        onMoveToBackground={onMoveToBackground}
+        moveBackgroundShortcutEligible={moveBackgroundShortcutEligible}
+        renderChildTool={(child) => (
+          <ToolCallCollapsible
+            tool={child}
+            workspaceRoot={workspaceRoot}
+            readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
+            readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
+            readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
+            saveLocalImageAs={saveLocalImageAs}
+            onOpenSubagentViewer={onOpenSubagentViewer}
+            onOpenReadFile={onOpenReadFile}
+            onOpenPlan={onOpenPlan}
+            onAbortShell={onAbortShell}
+          />
+        )}
+      />
+    );
   }
 
   return (

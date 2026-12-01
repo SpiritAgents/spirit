@@ -1475,7 +1475,9 @@
     "backgroundTaskName_execute": "実行",
     "executeOutput": "実行出力",
     "executeOutputEmpty": "(出力なし)",
-    "executeOutputTruncated": "出力は切り詰められました。"
+    "executeOutputTruncated": "出力は切り詰められました。",
+    "executeShowCode": "コードを表示",
+    "executeShowToolCalls": "ツール呼び出しに戻る"
   },
   "process": {
     "separator": ", ",

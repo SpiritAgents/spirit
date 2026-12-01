@@ -63,7 +63,7 @@ import { cn } from "@/lib/utils";
 import type { EditorFileTarget } from "@/lib/workspace-editor-navigation";
 import type { ToolBlockSnapshot } from "@/types";
 
-function MoveToBackgroundButton({
+export function MoveToBackgroundButton({
   toolCallId,
   onMoveToBackground,
   showShortcut,
@@ -163,7 +163,7 @@ const summaryResultDetailToneClass: Record<ToolSummaryResultDetailTone, string> 
   failed: toolCardFailedStatusClass,
 };
 
-function ToolCallSummaryRow({
+export function ToolCallSummaryRow({
   tool,
   headline,
   detail,
@@ -758,7 +758,7 @@ function ShellToolExpandedBody({
   );
 }
 
-function ExecuteToolExpandedBody({
+export function ExecuteToolExpandedBody({
   tool,
   code,
   onMoveToBackground,

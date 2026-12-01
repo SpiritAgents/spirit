@@ -46,8 +46,16 @@ const EDIT_TOOLS = new Set(["edit_file", "todo_write", "dream_update", "dream_re
 
 const DELETE_TOOLS = new Set(["delete_file", "dream_delete"]);
 
-/** Tools excluded from process card grouping and summary counts (rendered outside the process card). */
-export const PROCESS_GROUP_EXCLUDED_TOOL_NAMES = new Set(["finish_task", "todo_write", "subagent"]);
+/**
+ * Tools excluded from process card grouping and summary counts (rendered outside the process card).
+ * `execute` renders as its own group whose inner tool calls carry the category counts.
+ */
+export const PROCESS_GROUP_EXCLUDED_TOOL_NAMES = new Set([
+  "finish_task",
+  "todo_write",
+  "subagent",
+  "execute",
+]);
 
 export function isProcessGroupExcludedToolName(toolName: string): boolean {
   return PROCESS_GROUP_EXCLUDED_TOOL_NAMES.has(toolName);
@@ -111,7 +119,7 @@ export function classifyProcessToolCategory(
   if (toolName === "get_diagnostics") {
     return "diagnose";
   }
-  if (toolName === "shell" || toolName === "execute") {
+  if (toolName === "shell") {
     return "run";
   }
   if (EXPLORE_TOOLS.has(toolName)) {

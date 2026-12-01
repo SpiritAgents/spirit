@@ -3,6 +3,7 @@ import {
   isProcessGroupExcludedToolName,
 } from "@/lib/process-tool-category";
 import type { ProcessToolCounts } from "@/lib/process-tool-category";
+import { collectExecuteChildTools, isExecuteGroupChildMessage } from "@/lib/execute-tool-group";
 import type { ConversationMessageSnapshot } from "@/types";
 
 export type ConversationRenderItem =
@@ -163,6 +164,7 @@ export function buildConversationRenderItems(
   scopeKey: string,
 ): ConversationRenderItem[] {
   const items: ConversationRenderItem[] = [];
+  const executeChildTools = collectExecuteChildTools(messages);
   let pendingAuxIndices: number[] = [];
   let index = 0;
 
@@ -180,6 +182,11 @@ export function buildConversationRenderItems(
 
   while (index < messages.length) {
     const message = messages[index];
+    // Inner Code Mode tool calls render inside their execute group, not as stream rows.
+    if (isExecuteGroupChildMessage(message, executeChildTools)) {
+      index += 1;
+      continue;
+    }
     if (!isProcessEligibleMetaMessage(message)) {
       // Standalone tool rows (subagent, …) cannot absorb earlier aux-only runs, so those are
       // flushed in place to keep thoughts in chronological order around them.
@@ -200,7 +207,11 @@ export function buildConversationRenderItems(
     }
 
     const runStart = index;
-    while (index < messages.length && isProcessEligibleMetaMessage(messages[index])) {
+    while (
+      index < messages.length &&
+      isProcessEligibleMetaMessage(messages[index]) &&
+      !isExecuteGroupChildMessage(messages[index], executeChildTools)
+    ) {
       index += 1;
     }
     const messageIndices = Array.from(
