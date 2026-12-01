@@ -1458,32 +1458,28 @@ test("context-usage-updated records lastInputTokens without a model context leng
   assert.equal(harness.getContextUsage(), undefined);
 });
 
-test("codeModeInner approvals and questions do not insert ghost tool cards into the conversation timeline", () => {
-  const pendingApproval = {
-    requestId: "req-cm-1",
-    toolCallId: "call-exec-1#cm1",
-    toolName: "create_file",
-    request: { name: "create_file", path: "demo.txt", content: "hi" },
-    prompt: {
-      kind: "tool",
-      request: { kind: "create_file", path: "demo.txt", contentChars: 2 },
-    },
-    codeModeInner: true,
-  };
-  const pendingQuestions = {
-    requestId: "req-cm-q1",
-    toolCallId: "call-exec-1#cm2",
-    toolName: "ask_questions",
-    request: { name: "ask_questions" },
-    questions: { title: "Need input", questions: [] },
-    codeModeInner: true,
-  };
+function timelineToolRows(harness) {
+  return harness.timeline
+    .toMessages()
+    .filter((message) => message.tool)
+    .map((message) => [
+      message.tool?.toolCallId,
+      message.tool?.toolName,
+      message.tool?.phase,
+      message.tool?.parentToolCallId,
+    ]);
+}
+
+test("Code Mode inner calls keep their execute parent link through approval and completion", () => {
+  let pendingApproval;
+  let pendingQuestions;
   const harness = createHarness({
     runtime: {
       currentPendingApproval: () => pendingApproval,
       currentPendingQuestions: () => pendingQuestions,
     },
   });
+  const createRequest = { name: "create_file", path: "demo.txt", content: "hi" };
   harness.pushUser("create a file via execute");
   harness.orchestrator.applyRuntimeHostEvents([
     { kind: "begin-assistant-response" },
@@ -1496,36 +1492,125 @@ test("codeModeInner approvals and questions do not insert ghost tool cards into 
         code: 'await tools.create_file({ path: "demo.txt", content: "hi" })',
       },
     },
+    {
+      kind: "tool-call-started",
+      toolCallId: "call-exec-1#cm1",
+      toolName: "create_file",
+      request: createRequest,
+      parentToolCallId: "call-exec-1",
+    },
   ]);
 
-  // Pending inner approval / questions must NOT upsert ghost cards in the thread.
+  pendingApproval = {
+    requestId: "req-cm-1",
+    toolCallId: "call-exec-1#cm1",
+    toolName: "create_file",
+    request: createRequest,
+    prompt: {
+      kind: "tool",
+      request: { kind: "create_file", path: "demo.txt", contentChars: 2 },
+    },
+    codeModeInner: true,
+  };
   harness.orchestrator.syncPendingToolStates();
-  assert.deepEqual(
-    harness.timeline
-      .toMessages()
-      .filter((message) => message.tool)
-      .map((message) => [message.tool?.toolCallId, message.tool?.toolName, message.tool?.phase]),
-    [["call-exec-1", "execute", "running"]],
-  );
+  assert.deepEqual(timelineToolRows(harness), [
+    ["call-exec-1", "execute", "running", undefined],
+    ["call-exec-1#cm1", "create_file", "pending-approval", "call-exec-1"],
+  ]);
 
-  // Resolving the inner approval must NOT insert a shimmering `running` card either.
+  pendingApproval = undefined;
   harness.orchestrator.applyRuntimeHostEvents([
     {
       kind: "approval-resolved",
       toolCallId: "call-exec-1#cm1",
       toolName: "create_file",
-      request: pendingApproval.request,
+      request: createRequest,
       decisionKind: "allow",
       codeModeInner: true,
     },
   ]);
-  assert.deepEqual(
-    harness.timeline
-      .toMessages()
-      .filter((message) => message.tool)
-      .map((message) => [message.tool?.toolCallId, message.tool?.toolName, message.tool?.phase]),
-    [["call-exec-1", "execute", "running"]],
-  );
+  assert.deepEqual(timelineToolRows(harness), [
+    ["call-exec-1", "execute", "running", undefined],
+    ["call-exec-1#cm1", "create_file", "running", "call-exec-1"],
+  ]);
+
+  harness.orchestrator.applyRuntimeHostEvents([
+    {
+      kind: "tool-execution-finished",
+      execution: {
+        toolCallId: "call-exec-1#cm1",
+        toolName: "create_file",
+        request: createRequest,
+        output: '{"action":"create_file","path":"demo.txt","chars":2}',
+        failed: false,
+      },
+    },
+    {
+      kind: "tool-call-started",
+      toolCallId: "call-exec-1#cm2",
+      toolName: "ask_questions",
+      request: { name: "ask_questions" },
+      parentToolCallId: "call-exec-1",
+    },
+  ]);
+  pendingQuestions = {
+    requestId: "req-cm-q1",
+    toolCallId: "call-exec-1#cm2",
+    toolName: "ask_questions",
+    request: { name: "ask_questions" },
+    questions: { title: "Need input", questions: [] },
+    codeModeInner: true,
+  };
+  harness.orchestrator.syncPendingToolStates();
+  assert.deepEqual(timelineToolRows(harness), [
+    ["call-exec-1", "execute", "running", undefined],
+    ["call-exec-1#cm1", "create_file", "succeeded", "call-exec-1"],
+    ["call-exec-1#cm2", "ask_questions", "pending-approval", "call-exec-1"],
+  ]);
+});
+
+test("Code Mode inner calls of a backgrounded execute stay next to it after later turns start", () => {
+  const harness = createHarness();
+  harness.pushUser("scan in the background");
+  harness.orchestrator.applyRuntimeHostEvents([
+    { kind: "begin-assistant-response" },
+    {
+      kind: "tool-call-started",
+      toolCallId: "call-exec-bg",
+      toolName: "execute",
+      request: { name: "execute", code: "await tools.ls({})" },
+    },
+    {
+      kind: "tool-call-started",
+      toolCallId: "call-exec-bg#cm1",
+      toolName: "ls",
+      request: { name: "ls", path: "." },
+      parentToolCallId: "call-exec-bg",
+    },
+  ]);
+  harness.pushUser("what else?");
+  harness.orchestrator.applyRuntimeHostEvents([
+    { kind: "begin-assistant-response" },
+    {
+      kind: "tool-call-started",
+      toolCallId: "call-exec-bg#cm2",
+      toolName: "ls",
+      request: { name: "ls", path: "src" },
+      parentToolCallId: "call-exec-bg",
+    },
+  ]);
+
+  const rows = harness.timeline
+    .toMessages()
+    .filter((message) => message.tool || message.role === "user")
+    .map((message) => message.tool?.toolCallId ?? `${message.role}:${message.content}`);
+  assert.deepEqual(rows, [
+    "user:scan in the background",
+    "call-exec-bg",
+    "call-exec-bg#cm1",
+    "call-exec-bg#cm2",
+    "user:what else?",
+  ]);
 });
 
 test("interleaved built-in web_search shows Thinking placeholder after last terminal tool", () => {

@@ -580,6 +580,7 @@ export class DesktopRuntimeEventOrchestrator {
             {
               toolCallId: event.toolCallId,
               toolName: event.toolName,
+              ...(event.parentToolCallId ? { parentToolCallId: event.parentToolCallId } : {}),
               phase: "running",
               headline: runningSummary.headline,
               detailLines: [],
@@ -875,7 +876,7 @@ export class DesktopRuntimeEventOrchestrator {
   syncPendingToolStates(): void {
     const runtime = this.options.runtime();
     const approval = runtime?.currentPendingApproval();
-    if (approval && !approval.subagentSessionId && !approval.codeModeInner) {
+    if (approval && !approval.subagentSessionId) {
       const approvalSummary = toolCallSummaryForPhase(
         "pending-approval",
         approval.toolName,
@@ -914,7 +915,7 @@ export class DesktopRuntimeEventOrchestrator {
     }
 
     const questions = runtime?.currentPendingQuestions();
-    if (questions && !questions.codeModeInner) {
+    if (questions) {
       const pendingTool: ToolBlockSnapshot = {
         toolCallId: toolMessageKey(questions),
         toolName: questions.toolName,
@@ -1150,11 +1151,6 @@ export class DesktopRuntimeEventOrchestrator {
     event: Extract<RuntimeEvent<DesktopToolRequest>, { kind: "approval-resolved" }>,
     batchId: number,
   ): void {
-    if (event.codeModeInner) {
-      // Inner Code Mode approvals are surfaced in the approval modal only and do not own a
-      // separate top-level tool card in the conversation stream.
-      return;
-    }
     const denied = event.decisionKind === "deny" || event.decisionKind === "guidance";
     if (denied) {
       this.activeGenerateImageTools.delete(event.toolCallId);

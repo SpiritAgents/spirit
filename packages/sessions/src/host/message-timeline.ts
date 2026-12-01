@@ -547,9 +547,12 @@ export class DesktopMessageTimeline {
 
   upsertToolMessage(toolCallId: string, tool: ToolBlockSnapshot): ConversationMessageSnapshot {
     this.markMutated();
-    const normalizedTool = cloneTool(tool);
     const existing = this.findToolRow(toolCallId);
     if (existing) {
+      // The parent link is fixed when the row is created; later lifecycle snapshots (approval,
+      // completion) are rebuilt from runtime events that do not repeat it.
+      const parentToolCallId = existing.tool?.parentToolCallId;
+      const normalizedTool = cloneTool(parentToolCallId ? { ...tool, parentToolCallId } : tool);
       existing.tool = normalizedTool;
       existing.content = "";
       existing.pending = false;
@@ -563,6 +566,14 @@ export class DesktopMessageTimeline {
         this.logSegmentRows(`upsert-tool-${normalizedTool.phase}`, segment);
       }
       return rowToMessage(existing);
+    }
+
+    const normalizedTool = cloneTool(tool);
+    if (normalizedTool.parentToolCallId) {
+      const childRow = this.insertChildToolRow(normalizedTool.parentToolCallId, normalizedTool);
+      if (childRow) {
+        return rowToMessage(childRow);
+      }
     }
 
     // A completion notice arrives after the original tool/response, not inside its tool batch.
@@ -1688,6 +1699,55 @@ export class DesktopMessageTimeline {
         row.createdOrder += 1;
       }
     }
+  }
+
+  /**
+   * Places a Code Mode inner tool row right after its `execute` row and earlier siblings, in the
+   * parent's segment. A backgrounded execute keeps producing inner calls after later turns start;
+   * those rows still belong to the execute group rather than the turn that happens to be active.
+   */
+  private insertChildToolRow(
+    parentToolCallId: string,
+    tool: ToolBlockSnapshot,
+  ): DesktopTimelineRow | undefined {
+    for (const turn of this.turns) {
+      for (const segment of turn.segments) {
+        const parentIndex = segment.rows.findIndex(
+          (row) =>
+            row.kind === "tool" &&
+            row.tool?.toolCallId === parentToolCallId &&
+            !row.tool.taskNotification,
+        );
+        if (parentIndex < 0) {
+          continue;
+        }
+        let anchorIndex = parentIndex;
+        for (let index = 0; index < segment.rows.length; index += 1) {
+          const row = segment.rows[index];
+          if (
+            row?.kind === "tool" &&
+            row.tool?.parentToolCallId === parentToolCallId &&
+            row.createdOrder > segment.rows[anchorIndex]!.createdOrder
+          ) {
+            anchorIndex = index;
+          }
+        }
+        const anchorRow = segment.rows[anchorIndex]!;
+        const row = this.createRow({
+          turnId: segment.turnId,
+          segmentId: segment.segmentId,
+          kind: "tool",
+          section: anchorRow.section ?? "tools",
+          content: "",
+          pending: false,
+          tool,
+          createdOrder: anchorRow.createdOrder + 1,
+        });
+        segment.rows.splice(anchorIndex + 1, 0, row);
+        return row;
+      }
+    }
+    return undefined;
   }
 
   private findToolRow(toolCallId: string): DesktopTimelineRow | undefined {

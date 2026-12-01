@@ -2010,6 +2010,11 @@ export interface ToolBlockSnapshot {
     outputError?: string;
   };
   toolName: string;
+  /**
+   * Outer `execute` call that issued this tool call from its Code Mode script. Fixed when the row
+   * is created; the row renders inside that execute group instead of the top-level stream.
+   */
+  parentToolCallId?: string;
   phase: "preview" | "pending-approval" | "running" | "succeeded" | "failed";
   headline: string;
   /** Muted secondary line shown after headline (e.g. shell command, grep query). */
