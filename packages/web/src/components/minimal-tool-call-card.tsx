@@ -186,9 +186,10 @@ function ToolCallSummaryRow({
   hideLineDelta?: boolean;
   hideLspBadge?: boolean;
 }) {
-  const { t } = useTranslation("settings");
+  const { t } = useTranslation();
   const editLineDelta = useMemo(() => resolveToolLineDeltaForDisplay(tool), [tool]);
-  const statusSuffix = tool.phase === "failed" && !tool.taskNotification ? t("failed") : undefined;
+  const statusSuffix =
+    tool.phase === "failed" && !tool.taskNotification ? t("settings.failed") : undefined;
   const statusSuffixTone: ToolSummaryStatusSuffixTone | undefined = statusSuffix
     ? shellSummary
       ? "failed-status"
