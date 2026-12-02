@@ -34,7 +34,7 @@ export interface ResolvedProviderToolDisplay {
 export interface ResolvedProviderTools {
   /**
    * OpenAI-function-shaped literal `tools`, after the per-name collision filter (local
-   * host/MCP/extension tools win). Merged into the request `tools[]`.
+   * host/MCP tools win). Merged into the request `tools[]`.
    */
   functionTools: OpenAiFunctionToolEntry[];
   /**

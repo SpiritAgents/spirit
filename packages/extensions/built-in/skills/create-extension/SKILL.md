@@ -16,21 +16,20 @@ The docs are the contract. When a field shape or API is unclear, fetch the refer
 
 Declare only what the extension uses; every declared file must exist and parse.
 
-| Capability                            | Contribution                                                             |
-| ------------------------------------- | ------------------------------------------------------------------------ |
-| `skills`                              | `skills/<name>/SKILL.md`                                                 |
-| `rules`                               | package-root `AGENTS.md`                                                 |
-| `mcp`                                 | package-root `mcp.json`                                                  |
-| `hooks`                               | package-root `hooks.json` (agent hooks)                                  |
-| `tool-definitions` + `tool-execution` | model-callable tools declared in the manifest, implemented by `activate` |
-| `system-prompt`                       | system prompt fragment from `activate`                                   |
-| `desktop-ui`                          | Desktop CSS, a settings page, and packaged HTML pages for Views and Tabs |
-| `desktop-composer-attachments`        | Insert attachments from a live Desktop tab without sending a message     |
-| `cli-ui`                              | CLI TUI slot styling from a declarative hooks file                       |
+| Capability                     | Contribution                                                             |
+| ------------------------------ | ------------------------------------------------------------------------ |
+| `skills`                       | `skills/<name>/SKILL.md`                                                 |
+| `rules`                        | package-root `AGENTS.md`                                                 |
+| `mcp`                          | package-root `mcp.json`                                                  |
+| `hooks`                        | package-root `hooks.json` (agent hooks)                                  |
+| `system-prompt`                | system prompt fragment from `activate`                                   |
+| `desktop-ui`                   | Desktop CSS, a settings page, and packaged HTML pages for Views and Tabs |
+| `desktop-composer-attachments` | Insert attachments from a live Desktop tab without sending a message     |
+| `cli-ui`                       | CLI TUI slot styling from a declarative hooks file                       |
 
 A bundled MCP server may send `spirit/ui/open` during `tools/call` for a view that same extension owns. CLI / headless hosts return `{ kind: "unavailable", reason: "host-has-no-ui" }`.
 
-Declaration-only capabilities (`approval-flow`, `questions-flow`, `settings`, `secret-storage`, `structured-results`) tune runtime behavior; see the reference.
+Declaration-only capabilities (`settings`, `secret-storage`) tune runtime behavior; see the reference.
 
 For bundled resource formats, the sibling skills create-skill, create-hook, and create-rule carry the authoring conventions — write the files into the extension's own layout (`skills/<name>/SKILL.md`, extension-root `hooks.json` and `AGENTS.md`), not the managed workspace or user roots.
 

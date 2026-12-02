@@ -12,15 +12,6 @@ import {
  * already deserialize these exact field layouts.
  */
 
-interface ExtensionToolContribution {
-  name: string;
-  description: string;
-  inputSchema: unknown;
-  outputSchema?: unknown;
-  approvalMode?: string;
-  executionMode?: string;
-}
-
 interface ExtensionManifestLike {
   name: string;
   displayName: string;
@@ -34,7 +25,6 @@ interface ExtensionManifestLike {
   activationEvents?: string[];
   requestedCapabilities?: string[];
   contributes?: {
-    tools?: ExtensionToolContribution[];
     desktop?: { css?: Array<{ path: string; media?: string }> };
     cli?: {
       hooks?: Array<{
@@ -65,16 +55,6 @@ function serializeExtensionContributes(
     return {};
   }
   const contributes = {
-    ...(item.tools?.length
-      ? {
-          tools: item.tools.map((tool) => ({
-            name: tool.name,
-            description: tool.description,
-            ...(tool.approvalMode ? { approvalMode: tool.approvalMode } : {}),
-            ...(tool.executionMode ? { executionMode: tool.executionMode } : {}),
-          })),
-        }
-      : {}),
     ...(item.desktop?.css?.length
       ? {
           desktop: {

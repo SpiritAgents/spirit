@@ -653,7 +653,6 @@
     "uninstallExtension": "拡張機能をアンインストール",
     "empty": "拡張機能なし",
     "emptyDescription": "追加した拡張機能がここに表示されます。",
-    "contributionGroupTools": "ツール",
     "contributionGroupAuthorization": "認可",
     "contributionGroupAutomationTriggers": "オートメーショントリガー",
     "contributionGroupDesktop": "デスクトップ",
@@ -906,15 +905,12 @@
       "newTextLength": "変更後の長さ：{{chars}} 文字",
       "diffLines": "Diff 行数：{{lines}}",
       "name": "名前：{{name}}",
-      "extension": "拡張機能：{{id}}",
       "tool": "ツール：{{tool}}",
       "arguments": "引数：\n{{arguments}}",
-      "extensionArguments": "引数\n{{arguments}}",
       "provider": "プロバイダー：{{provider}}",
       "server": "サーバー：{{server}}",
       "noArguments": "（なし）"
     },
-    "extensionToolConfirmation": "拡張ツールの確認が必要です",
     "hookFallback": "フックが {{tool}} の承認を要求しました。"
   },
   "workspace": {
@@ -1181,7 +1177,6 @@
     "cannotDeleteBusyThread": "実行中のスレッドは削除できません。",
     "apiKeyNotConfigured": "APIキーが設定されていません。設定で入力してください。",
     "mcpExecutorNotInitialized": "デスクトップMCPツール実行者が初期化されていません。",
-    "extensionHostNotConnected": "現在のデスクトップホストが拡張ホストアダプターに接続していません。",
     "extensionHostNotAvailable": "現在のホストは拡張ランタイム環境を提供していません。この拡張機能はElectron Desktopで実行してください。",
     "dreamCollectorModelNotConfigured": "Dreamコレクタモデルが設定されていません。",
     "secondaryLanguageModelNotConfigured": "セカンダリ言語モデルが利用できません。",

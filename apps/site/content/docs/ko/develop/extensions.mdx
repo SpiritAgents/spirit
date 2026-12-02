@@ -123,8 +123,6 @@ my-extension/
 
 | 값                    | 런타임                                                                      |
 | --------------------- | --------------------------------------------------------------------------- |
-| `tool-definitions`    | `contributes.tools`를 모델에 노출하려면 `tool-execution`과 함께 필요        |
-| `tool-execution`      | 해당 도구를 실행하려면 `tool-definitions`와 함께 필요                       |
 | `system-prompt`       | 시스템 프롬프트 조각을 기여하려면 `main`과 함께 필요                        |
 | `desktop-ui`                   | `contributes.desktop`와 함께 사용해야 합니다.                                       |
 | `desktop-composer-attachments` | Desktop 작업 공간 탭이 활성 컴포저에 스니펫이나 diff를 첨부할 수 있도록 허용합니다. |
@@ -133,12 +131,9 @@ my-extension/
 | `hooks`               | `contributes.hooks`와 함께 사용하며 패키지 루트 `hooks.json`을 로드합니다.  |
 | `skills`              | `contributes.skills`와 함께 사용하며 `skills/<name>/SKILL.md`를 로드합니다. |
 | `rules`               | `contributes.rules`와 함께 사용하며 패키지 루트 `AGENTS.md`를 로드합니다.     |
-| `approval-flow`       | 선언만 가능합니다. 승인은 각 도구의 `approvalMode`에 따라 결정됩니다.       |
-| `questions-flow`      | 선언만 가능합니다. 질문은 `approvalMode: need-questions`에 따라 결정됩니다. |
 | `settings`            | 선언만 가능합니다. 설정은 `settingsSchema`에서 가져옵니다.                  |
 | `secret-storage`      | `secretSlots`와 함께 사용됩니다.                                            |
 | `automation-triggers` | Used with `contributes.automationTriggers`                                  |
-| `structured-results`  | 선언만 가능합니다.                                                          |
 
 `desktop-ui` / `cli-ui` / `mcp` / `hooks` / `skills` / `rules`와 해당 `contributes` 항목은 모두 있거나 모두 없어야 합니다.
 
@@ -156,19 +151,6 @@ my-extension/
 | `onApprovalResolved`   | 승인 결정이 해결됨            |
 
 호스트는 확장 프로그램이 이벤트를 나열하고 읽을 수 있는 `main`이 있을 때 `activate`를 호출합니다.
-
-### `contributes.tools`
-
-| 필드            | 설명                                                        |
-| --------------- | ----------------------------------------------------------- |
-| `name`          | 필수. `[a-z0-9]+(?:[._-][a-z0-9]+)*`                        |
-| `description`   | 필수. 모델에 표시됩니다.                                    |
-| `inputSchema`   | 필수. JSON Schema 객체                                      |
-| `outputSchema`  | 선택 사항. JSON Schema 객체                                 |
-| `approvalMode`  | 선택 사항. `allowed`, `need-approval` 또는 `need-questions` |
-| `executionMode` | 선택 사항. `foreground` 또는 `background`                   |
-
-모델은 `name`을 그대로 보지 않습니다. 호스트는 `extension__{id}__{tool}__{hash}`와 같은 호출 이름을 구성합니다.
 
 ### `contributes.desktop`
 
@@ -262,7 +244,7 @@ View와 Tab은 JavaScript, CSS, 의존성을 포함하는 HTML 페이지입니�
 
 | 필드           | 설명                                                   |
 | -------------- | ------------------------------------------------------ |
-| `key`          | 필수. 도구 이름과 동일한 패턴                          |
+| `key`          | 필수. `[a-z0-9]+(?:[._-][a-z0-9]+)*`         |
 | `type`         | 필수. `string`, `boolean`, `number` 또는 `select`      |
 | `title`        | 필수. UI 레이블                                        |
 | `description`  | 선택 사항                                              |
@@ -306,28 +288,10 @@ See the English guide for the Authorization action/view-session contract and the
 
 | 필드              | 설명                                                                 |
 | ----------------- | -------------------------------------------------------------------- |
-| `tools`           | `Record<string, (ctx) => unknown>`. 키는 매니페스트 도구 이름입니다. |
-| `invokeTool`      | `(ctx) => unknown`. `tools[name]` 대신 사용됩니다.                   |
 | `systemPrompt`    | 정적 시스템 조각                                                     |
 | `getSystemPrompt` | `() => string \| Promise<string>`. `systemPrompt` 대신 사용됩니다.   |
 | `onEvent`         | `(event) => void`                                                    |
 | `dispose`         | `() => void`. 제거 또는 재로드 시 호출됩니다.                        |
-
-### 도구 핸들러 `ctx`
-
-| 필드              | 설명                                                          |
-| ----------------- | ------------------------------------------------------------- |
-| `extension`       | `activate`와 동일한 런타임 정보                               |
-| `host`            | 동일한 호스트 API                                             |
-| `toolName`        | 매니페스트 도구 이름                                          |
-| `arguments`       | 모델에서 온 객체                                              |
-| `log`             | 동일한 로거                                                   |
-| `settings`        | 동일한 설정 접근자                                            |
-| `secrets`         | 동일한 비밀 접근자                                            |
-| `toolCallId`      | 선택 사항                                                     |
-| `questionsResult` | 선택 사항. `approvalMode`가 `need-questions`일 때 설정됩니다. |
-
-`string` 결과는 그대로 전달됩니다. 다른 값은 `JSON.stringify(value, null, 2)`로 변환됩니다. `undefined`는 `""`가 됩니다.
 
 ### 데스크톱 `host.showMessageBox`
 
@@ -345,14 +309,12 @@ See the English guide for the Authorization action/view-session contract and the
 ```js
 export function activate(ctx) {
   return {
-    systemPrompt: "Use lookup_item when the user asks for an item by id.",
-    async invokeTool({ toolName, arguments: args, settings, secrets }) {
-      if (toolName !== "lookup_item") {
-        throw new Error(`Unknown tool: ${toolName}`);
-      }
-      const region = await settings.get("region");
-      const token = await secrets.get("api_token");
-      return { id: args.id, region, hasToken: Boolean(token) };
+    async getSystemPrompt() {
+      const region = await ctx.settings.get("region");
+      return `Prefer the ${region ?? "default"} region when the user asks about deployments.`;
+    },
+    onEvent(event) {
+      ctx.log(`received ${event.type}`);
     },
     dispose() {
       ctx.log("example-extension disposed");

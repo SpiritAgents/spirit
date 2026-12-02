@@ -219,15 +219,6 @@ pub(crate) enum BridgeToolApprovalRequest {
         #[serde(rename = "overviewChars")]
         overview_chars: u64,
     },
-    #[serde(rename = "extension_tool")]
-    ExtensionTool {
-        #[serde(rename = "extensionId")]
-        extension_id: String,
-        #[serde(rename = "toolName")]
-        tool_name: String,
-        #[serde(rename = "argumentsPreview")]
-        arguments_preview: String,
-    },
     #[serde(rename = "lazy_tool_call")]
     LazyToolCall {
         provider: String,

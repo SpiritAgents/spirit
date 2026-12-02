@@ -531,8 +531,6 @@ pub struct MarketplaceDetailView {
     pub installed_version: Option<String>,
     pub supported_hosts: Vec<String>,
     pub requested_capabilities: Vec<String>,
-    /// Pre-rendered capability lines (declared contributions).
-    pub contribution_lines: Vec<String>,
 }
 
 #[derive(Clone, Debug)]

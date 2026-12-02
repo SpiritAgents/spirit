@@ -22,7 +22,7 @@ description: 키링, 승인, 작업 공간 신뢰, 원격 제어, 샌드박스 M
 
 [승인](./agent/approvals.mdx)을 참조하세요. **기본 승인**이 안전한 시작점입니다.
 
-`permission`의 `deny` 규칙은 절대적이며 항상 차단됩니다 — 규칙 순서, 세션 메모리, `allow`를 반환하는 훅과 무관하게 **승인 우회** 모드에서도 차단됩니다. 승인 우회 역시 `ask_questions`, 사용자 답변이 필요한 확장 흐름, 그리고 `ask`를 반환하는 `preToolUse` 훅에서는 중지됩니다.
+`permission`의 `deny` 규칙은 절대적이며 항상 차단됩니다 — 규칙 순서, 세션 메모리, `allow`를 반환하는 훅과 무관하게 **승인 우회** 모드에서도 차단됩니다. 승인 우회 역시 `ask_questions` 및 `ask`를 반환하는 `preToolUse` 훅에서는 중지됩니다.
 
 ## 작업 공간 기능 신뢰
 
@@ -48,7 +48,7 @@ description: 키링, 승인, 작업 공간 신뢰, 원격 제어, 샌드박스 M
 
 ## 확장 기능과 비밀
 
-확장 기능 선언은 마켓플레이스 인덱스(`marketplace.json`)에 있으며, 레지스트리가 확장이 요청할 수 있는 기능(`mcp`, `hooks`, `tool-execution`, `secret-storage` 등)을 보증합니다.
+확장 기능 선언은 마켓플레이스 인덱스(`marketplace.json`)에 있으며, 레지스트리가 확장이 요청할 수 있는 기능(`mcp`, `hooks`, `skills`, `secret-storage` 등)을 보증합니다.
 
 `reviewStatus`가 `unverified` 또는 `revoked`로 설정된 비내장 확장(개인 레지스트리로의 로컬 ZIP 가져오기 포함)은 설치 및 업데이트 시 명시적 검토 확인 게이트로 차단됩니다.
 

@@ -451,13 +451,6 @@ export function toolCallSummaryCopyForRequest(
     }
     case "todo_list":
       return { headline: i18n.t("tool.todoList", tOpts) };
-    case "extension_tool": {
-      const extensionToolName = typeof record.tool_name === "string" ? record.tool_name.trim() : "";
-      if (!extensionToolName) {
-        return undefined;
-      }
-      return { headline: extensionToolName };
-    }
     default:
       return undefined;
   }

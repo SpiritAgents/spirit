@@ -60,13 +60,6 @@ function approvalRequestText(request: ToolApprovalRequest): string {
         `Run approval: ${automationApprovalLevelLabel(request.approvalLevel)}\n` +
         `Overview length: ${request.overviewChars} characters`
       );
-    case "extension_tool":
-      return (
-        `Extension tool requires confirmation\n` +
-        `Extension: ${request.extensionId}\n` +
-        `Tool: ${request.toolName}\n\n` +
-        `Arguments\n${request.argumentsPreview}`
-      );
     case "lazy_tool_call": {
       const argsText =
         request.arguments === undefined ? "(none)" : JSON.stringify(request.arguments, null, 2);

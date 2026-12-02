@@ -653,7 +653,6 @@
     "uninstallExtension": "解除安裝擴充功能",
     "empty": "無擴充功能",
     "emptyDescription": "已新增的擴充功能將在此處顯示。",
-    "contributionGroupTools": "工具",
     "contributionGroupAuthorization": "授權",
     "contributionGroupAutomationTriggers": "自動化觸發器",
     "contributionGroupDesktop": "桌面",
@@ -906,15 +905,12 @@
       "newTextLength": "新文字長度：{{chars}} 字元",
       "diffLines": "Diff 行數：{{lines}}",
       "name": "名稱：{{name}}",
-      "extension": "擴充功能：{{id}}",
       "tool": "工具：{{tool}}",
       "arguments": "參數：\n{{arguments}}",
-      "extensionArguments": "參數\n{{arguments}}",
       "provider": "提供者：{{provider}}",
       "server": "伺服器：{{server}}",
       "noArguments": "（無）"
     },
-    "extensionToolConfirmation": "擴充功能工具需要確認",
     "hookFallback": "掛鉤要求對 {{tool}} 進行審批。"
   },
   "workspace": {
@@ -1181,7 +1177,6 @@
     "cannotDeleteBusyThread": "執行緒執行中無法刪除。",
     "apiKeyNotConfigured": "API 金鑰尚未設定，請在設定中填入。",
     "mcpExecutorNotInitialized": "桌面 MCP 工具執行器尚未初始化。",
-    "extensionHostNotConnected": "目前桌面主機尚未連接擴充主機轉接器。",
     "extensionHostNotAvailable": "目前主機未提供擴充執行環境，請在 Electron Desktop 中執行此擴充。",
     "dreamCollectorModelNotConfigured": "Dream 收集器模型尚未設定。",
     "secondaryLanguageModelNotConfigured": "次要語言模型不可用。",

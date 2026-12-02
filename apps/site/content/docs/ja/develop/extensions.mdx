@@ -123,8 +123,6 @@ my-extension/
 
 | 値                    | ランタイム                                                                       |
 | --------------------- | -------------------------------------------------------------------------------- |
-| `tool-definitions`    | `contributes.tools` をモデルに公開するには `tool-execution` が必要               |
-| `tool-execution`      | これらのツールを実行するには `tool-definitions` が必要                           |
 | `system-prompt`       | システムプロンプトフラグメントを提供するには `main` が必要                       |
 | `desktop-ui`                   | `contributes.desktop` と対で指定する必要があります                                     |
 | `desktop-composer-attachments` | Desktop ワークスペースタブからアクティブなコンポーザーへスニペットや差分を添付できます |
@@ -133,12 +131,9 @@ my-extension/
 | `hooks`               | `contributes.hooks` と対で指定し、パッケージルートの `hooks.json` を読み込みます |
 | `skills`              | `contributes.skills` と対で指定し、`skills/<name>/SKILL.md` を読み込みます       |
 | `rules`               | `contributes.rules` と対で指定し、パッケージルートの `AGENTS.md` を読み込みます    |
-| `approval-flow`       | 宣言のみ。承認は各ツールの `approvalMode` によって行われます                     |
-| `questions-flow`      | 宣言のみ。質問は `approvalMode: need-questions` によって行われます               |
 | `settings`            | 宣言のみ。設定は `settingsSchema` から取得されます                               |
 | `secret-storage`      | `secretSlots` と一緒に使用されます                                               |
 | `automation-triggers` | Used with `contributes.automationTriggers`                                       |
-| `structured-results`  | 宣言のみ                                                                         |
 
 `desktop-ui` / `cli-ui` / `mcp` / `hooks` / `skills` / `rules` と対応する `contributes` は、両方存在するか、両方存在しないかのどちらかでなければなりません。
 
@@ -156,19 +151,6 @@ my-extension/
 | `onApprovalResolved`   | 承認の決定が解決されたとき         |
 
 ホストは、拡張機能がイベントをリストし、読み取り可能な `main` を持っている場合に `activate` を呼び出します。
-
-### `contributes.tools`
-
-| フィールド      | 説明                                                      |
-| --------------- | --------------------------------------------------------- |
-| `name`          | 必須。`[a-z0-9]+(?:[._-][a-z0-9]+)*`                      |
-| `description`   | 必須。モデルに表示されます                                |
-| `inputSchema`   | 必須。JSONスキーマオブジェクト                            |
-| `outputSchema`  | 任意。JSONスキーマオブジェクト                            |
-| `approvalMode`  | 任意。`allowed`、`need-approval`、または `need-questions` |
-| `executionMode` | 任意。`foreground` または `background`                    |
-
-モデルは `name` をそのまま認識しません。ホストは `extension__{id}__{tool}__{hash}` のような呼び出し名を構築します。
 
 ### `contributes.desktop`
 
@@ -262,7 +244,7 @@ View と Tab は、JavaScript、CSS、依存関係を含む HTML ページです
 
 | フィールド     | 説明                                                       |
 | -------------- | ---------------------------------------------------------- |
-| `key`          | 必須。ツール名と同じパターン                               |
+| `key`          | 必須。`[a-z0-9]+(?:[._-][a-z0-9]+)*`            |
 | `type`         | 必須。`string`, `boolean`, `number`, または `select`       |
 | `title`        | 必須。UIラベル                                             |
 | `description`  | 任意                                                       |
@@ -306,28 +288,10 @@ See the English guide for the Authorization action/view-session contract and the
 
 | フィールド        | 説明                                                                                    |
 | ----------------- | --------------------------------------------------------------------------------------- |
-| `tools`           | `Record<string, (ctx) => unknown>`。キーはマニフェストのツール名です                    |
-| `invokeTool`      | `(ctx) => unknown`。存在する場合は `tools[name]` の代わりに使用されます                 |
 | `systemPrompt`    | 静的システムフラグメント                                                                |
 | `getSystemPrompt` | `() => string \| Promise<string>`。存在する場合は `systemPrompt` の代わりに使用されます |
 | `onEvent`         | `(event) => void`                                                                       |
 | `dispose`         | `() => void`。削除または再読み込み時に呼び出されます                                    |
-
-### ツールハンドラー `ctx`
-
-| フィールド        | 説明                                                          |
-| ----------------- | ------------------------------------------------------------- |
-| `extension`       | `activate` と同じランタイム情報                               |
-| `host`            | 同じホスト API                                                |
-| `toolName`        | マニフェストのツール名                                        |
-| `arguments`       | モデルからのオブジェクト                                      |
-| `log`             | 同じロガー                                                    |
-| `settings`        | 同じ設定アクセサー                                            |
-| `secrets`         | 同じシークレットアクセサー                                    |
-| `toolCallId`      | 任意                                                          |
-| `questionsResult` | 任意。`approvalMode` が `need-questions` の場合に設定されます |
-
-`string` の結果はそのまま渡されます。その他の値は `JSON.stringify(value, null, 2)` になります。`undefined` は `""` になります。
 
 ### デスクトップ `host.showMessageBox`
 
@@ -345,14 +309,12 @@ See the English guide for the Authorization action/view-session contract and the
 ```js
 export function activate(ctx) {
   return {
-    systemPrompt: "Use lookup_item when the user asks for an item by id.",
-    async invokeTool({ toolName, arguments: args, settings, secrets }) {
-      if (toolName !== "lookup_item") {
-        throw new Error(`Unknown tool: ${toolName}`);
-      }
-      const region = await settings.get("region");
-      const token = await secrets.get("api_token");
-      return { id: args.id, region, hasToken: Boolean(token) };
+    async getSystemPrompt() {
+      const region = await ctx.settings.get("region");
+      return `Prefer the ${region ?? "default"} region when the user asks about deployments.`;
+    },
+    onEvent(event) {
+      ctx.log(`received ${event.type}`);
     },
     dispose() {
       ctx.log("example-extension disposed");

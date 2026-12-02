@@ -123,8 +123,6 @@ my-extension/
 
 | 值                    | 运行时                                                                |
 | --------------------- | --------------------------------------------------------------------- |
-| `tool-definitions`    | 须与 `tool-execution` 同时声明，才会把 `contributes.tools` 暴露给模型 |
-| `tool-execution`      | 须与 `tool-definitions` 同时声明，才会执行这些工具                    |
 | `system-prompt`       | 须与 `main` 同时具备，才会贡献 system 片段                            |
 | `desktop-ui`                   | 必须与 `contributes.desktop` 成对出现                               |
 | `desktop-composer-attachments` | 允许 Desktop 工作区标签页将代码片段或差异附加到当前活跃输入框       |
@@ -133,12 +131,9 @@ my-extension/
 | `hooks`               | 必须与 `contributes.hooks` 成对出现；加载包根 `hooks.json`            |
 | `skills`              | 必须与 `contributes.skills` 成对出现；加载 `skills/<name>/SKILL.md`   |
 | `rules`               | 必须与 `contributes.rules` 成对出现；加载包根 `AGENTS.md`               |
-| `approval-flow`       | 仅声明。审批由各工具的 `approvalMode` 驱动                            |
-| `questions-flow`      | 仅声明。问卷由 `approvalMode: need-questions` 驱动                    |
 | `settings`            | 仅声明。设置来自 `settingsSchema`                                     |
 | `secret-storage`      | 与 `secretSlots` 一起使用                                             |
 | `automation-triggers` | Used with `contributes.automationTriggers`                            |
-| `structured-results`  | 仅声明                                                                |
 
 `desktop-ui` / `cli-ui` / `mcp` / `hooks` / `skills` / `rules` 与对应的 `contributes` 项必须同时有或同时没有。
 
@@ -156,19 +151,6 @@ my-extension/
 | `onApprovalResolved`   | 审批决定已解析 |
 
 扩展列出该事件且有可读的 `main` 时，宿主会调用 `activate`。
-
-### `contributes.tools`
-
-| 参数            | 说明                                                 |
-| --------------- | ---------------------------------------------------- |
-| `name`          | 必填。`[a-z0-9]+(?:[._-][a-z0-9]+)*`                 |
-| `description`   | 必填。展示给模型                                     |
-| `inputSchema`   | 必填。JSON Schema 对象                               |
-| `outputSchema`  | 可选。JSON Schema 对象                               |
-| `approvalMode`  | 可选。`allowed`、`need-approval` 或 `need-questions` |
-| `executionMode` | 可选。`foreground` 或 `background`                   |
-
-模型看到的不是原始 `name`。宿主会生成形如 `extension__{id}__{tool}__{hash}` 的调用名。
 
 ### `contributes.desktop`
 
@@ -262,7 +244,7 @@ Token 角色：`default`、`primary`、`secondary`、`muted`、`accent`、`succe
 
 | 参数           | 说明                                                   |
 | -------------- | ------------------------------------------------------ |
-| `key`          | 必填。与工具名相同的模式                               |
+| `key`          | 必填。`[a-z0-9]+(?:[._-][a-z0-9]+)*`          |
 | `type`         | 必填。`string`、`boolean`、`number` 或 `select`        |
 | `title`        | 必填。UI 标签                                          |
 | `description`  | 可选                                                   |
@@ -405,28 +387,10 @@ export const automationTriggers = {
 
 | 参数              | 说明                                                           |
 | ----------------- | -------------------------------------------------------------- |
-| `tools`           | `Record<string, (ctx) => unknown>`。键是宣言里的工具名         |
-| `invokeTool`      | `(ctx) => unknown`。存在时优先于 `tools[name]`                 |
 | `systemPrompt`    | 静态 system 片段                                               |
 | `getSystemPrompt` | `() => string \| Promise<string>`。存在时优先于 `systemPrompt` |
 | `onEvent`         | `(event) => void`                                              |
 | `dispose`         | `() => void`。卸载或重载时调用                                 |
-
-### 工具处理函数的 `ctx`
-
-| 参数              | 说明                                                  |
-| ----------------- | ----------------------------------------------------- |
-| `extension`       | 与 `activate` 相同的运行时信息                        |
-| `host`            | 同一宿主 API                                          |
-| `toolName`        | 宣言中的工具名                                        |
-| `arguments`       | 模型传入的对象                                        |
-| `log`             | 同一日志函数                                          |
-| `settings`        | 同一设置访问器                                        |
-| `secrets`         | 同一密钥访问器                                        |
-| `toolCallId`      | 可选                                                  |
-| `questionsResult` | 可选。`approvalMode` 为 `need-questions` 时由宿主注入 |
-
-`string` 结果原样返回。其他值会 `JSON.stringify(value, null, 2)`。`undefined` 变成 `""`。
 
 ### Desktop `host.showMessageBox`
 
@@ -444,14 +408,12 @@ export const automationTriggers = {
 ```js
 export function activate(ctx) {
   return {
-    systemPrompt: "Use lookup_item when the user asks for an item by id.",
-    async invokeTool({ toolName, arguments: args, settings, secrets }) {
-      if (toolName !== "lookup_item") {
-        throw new Error(`Unknown tool: ${toolName}`);
-      }
-      const region = await settings.get("region");
-      const token = await secrets.get("api_token");
-      return { id: args.id, region, hasToken: Boolean(token) };
+    async getSystemPrompt() {
+      const region = await ctx.settings.get("region");
+      return `Prefer the ${region ?? "default"} region when the user asks about deployments.`;
+    },
+    onEvent(event) {
+      ctx.log(`received ${event.type}`);
     },
     dispose() {
       ctx.log("example-extension disposed");

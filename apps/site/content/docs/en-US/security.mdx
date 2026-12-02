@@ -23,7 +23,7 @@ Secrets are never written into snapshots, broadcasts, logs, or domain-error payl
 
 See [Approvals](./agent/approvals.mdx). **Default Approval** is the safe starting point.
 
-`deny` rules in `permission` are absolute and always block — even in **Bypass Approval** mode, regardless of rule order, session memory, or a hook returning `allow`. Bypass Approval also still stops for `ask_questions`, extension flows requiring user answers, and `preToolUse` hooks that return `ask`.
+`deny` rules in `permission` are absolute and always block — even in **Bypass Approval** mode, regardless of rule order, session memory, or a hook returning `allow`. Bypass Approval also still stops for `ask_questions` and `preToolUse` hooks that return `ask`.
 
 ## Workspace capability trust
 
@@ -49,7 +49,7 @@ Interactive MCP App HTML views (`ui://` / `text/html;profile=mcp-app`) run insid
 
 ## Extension capabilities and secrets
 
-Extension capability declarations live in the marketplace index (`marketplace.json`), so the registry endorses what an extension may request (such as `mcp`, `hooks`, `tool-execution`, or `secret-storage`).
+Extension capability declarations live in the marketplace index (`marketplace.json`), so the registry endorses what an extension may request (such as `mcp`, `hooks`, `skills`, or `secret-storage`).
 
 Non-built-in extensions with `reviewStatus` set to `unverified` or `revoked` (including local ZIP imports into the Personal registry) are blocked at install and update behind an explicit review acknowledgement gate.
 

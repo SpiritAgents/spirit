@@ -23,7 +23,7 @@ Geheimnisse werden niemals in Snapshots, Broadcasts, Protokolle oder Domain-Fehl
 
 Siehe [Genehmigungen](./agent/approvals.mdx). **Standardgenehmigung** ist der sichere Ausgangspunkt.
 
-`deny`-Regeln in `permission` sind absolut und blockieren immer – selbst im Modus **Genehmigung umgehen**, unabhängig von der Regelreihenfolge, dem Sitzungsgedächtnis oder einem Hook, der `allow` zurückgibt. Der Modus **Genehmigung umgehen** hält außerdem weiterhin bei `ask_questions`, Erweiterungsabläufen mit erforderlicher Benutzerantwort und `preToolUse`-Hooks an, die `ask` zurückgeben.
+`deny`-Regeln in `permission` sind absolut und blockieren immer – selbst im Modus **Genehmigung umgehen**, unabhängig von der Regelreihenfolge, dem Sitzungsgedächtnis oder einem Hook, der `allow` zurückgibt. Der Modus **Genehmigung umgehen** hält außerdem weiterhin bei `ask_questions` und `preToolUse`-Hooks an, die `ask` zurückgeben.
 
 ## Vertrauen für Workspace-Funktionen
 
@@ -49,7 +49,7 @@ Interaktive MCP-App-HTML-Ansichten (`ui://` / `text/html;profile=mcp-app`) laufe
 
 ## Erweiterungsfunktionen und Geheimnisse
 
-Deklarationen von Erweiterungsfunktionen liegen im Marketplace-Index (`marketplace.json`), sodass die Registry bestätigt, was eine Erweiterung anfordern darf (etwa `mcp`, `hooks`, `tool-execution` oder `secret-storage`).
+Deklarationen von Erweiterungsfunktionen liegen im Marketplace-Index (`marketplace.json`), sodass die Registry bestätigt, was eine Erweiterung anfordern darf (etwa `mcp`, `hooks`, `skills` oder `secret-storage`).
 
 Nicht integrierte Erweiterungen mit `reviewStatus` auf `unverified` oder `revoked` (einschließlich lokaler ZIP-Importe in die persönliche Registry) werden bei Installation und Aktualisierung hinter einer ausdrücklichen Prüfbestätigung blockiert.
 

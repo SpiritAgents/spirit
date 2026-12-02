@@ -591,7 +591,6 @@ export interface DesktopMarketplaceCatalogEntry {
   automationTriggers?: DesktopExtensionAutomationTrigger[];
   activationEvents?: string[];
   requestedCapabilities?: string[];
-  contributedTools?: DesktopExtensionContributedTool[];
   desktopCss?: DesktopExtensionDesktopCssEntry[];
   desktopSettingsPage?: DesktopExtensionDesktopSettingsPage;
   desktopViews?: DesktopExtensionDesktopView[];
@@ -677,18 +676,6 @@ export type DesktopExtensionSettingValue = string | boolean | number | null;
 export interface UpdateExtensionSettingsRequest {
   id: string;
   values: Record<string, DesktopExtensionSettingValue>;
-}
-
-export type DesktopExtensionToolApprovalMode = "allowed" | "need-approval" | "need-questions";
-
-export type DesktopExtensionToolExecutionMode = "foreground" | "background";
-
-export interface DesktopExtensionContributedTool {
-  name: string;
-  displayName: string;
-  summary: string;
-  approvalMode?: DesktopExtensionToolApprovalMode;
-  executionMode?: DesktopExtensionToolExecutionMode;
 }
 
 export interface DesktopExtensionDesktopCssEntry {
@@ -990,7 +977,6 @@ export interface DesktopExtensionListItem {
   automationTriggers?: DesktopExtensionAutomationTrigger[];
   activationEvents?: string[];
   requestedCapabilities?: string[];
-  contributedTools?: DesktopExtensionContributedTool[];
   desktopCss?: DesktopExtensionDesktopCssEntry[];
   desktopSettingsPage?: DesktopExtensionDesktopSettingsPage;
   desktopViews?: DesktopExtensionDesktopView[];

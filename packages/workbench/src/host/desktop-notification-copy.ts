@@ -170,10 +170,6 @@ function requestBody(
         tool: readableId(request.tool),
       });
     }
-    case "extension_tool":
-      return formatWithCjkSpacing("notification.approval.body.tool", {
-        tool: readableId(request.toolName),
-      });
   }
 }
 

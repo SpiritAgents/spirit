@@ -70,11 +70,6 @@ function englishMessages(
   if (capabilities.includes("hooks")) {
     messages.hooks = { sessionStart: { displayName: `${input.title} Session Start` } };
   }
-  if (capabilities.includes("tools")) {
-    messages.tools = {
-      hello: { displayName: "Hello", summary: `Say hello from ${input.title}.` },
-    };
-  }
   if (capabilities.includes("automation-triggers")) {
     messages.automation = {
       activity: {

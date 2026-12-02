@@ -450,25 +450,6 @@ fn approval_request_text(request: &BridgeToolApprovalRequest) -> (Option<String>
             .join("\n");
             (None, body)
         }
-        BridgeToolApprovalRequest::ExtensionTool {
-            extension_id,
-            tool_name,
-            arguments_preview,
-        } => {
-            let body = [
-                t!("tui.tool.approval.high_risk.extension_tool").into_owned(),
-                t!("tui.tool.approval.field.extension", id = extension_id).into_owned(),
-                t!("tui.tool.approval.field.tool", tool = tool_name).into_owned(),
-                String::new(),
-                t!(
-                    "tui.tool.approval.field.extension_arguments",
-                    arguments = arguments_preview
-                )
-                .into_owned(),
-            ]
-            .join("\n");
-            (None, body)
-        }
         BridgeToolApprovalRequest::LazyToolCall {
             provider,
             server,

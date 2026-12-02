@@ -22,7 +22,7 @@ description: 钥匙串、审批、工作区信任、远程控制、沙箱化 MCP
 
 见[审批](./agent/approvals.mdx)。**默认审批**是安全的起点。
 
-`permission` 中的 `deny` 规则具有绝对优先级，始终会阻断执行——即使处于**绕过审批**模式，也无视规则顺序、会话记忆或挂钩返回的 `allow`。绕过审批同样仍会为 `ask_questions`、需要用户回答的扩展流程以及返回 `ask` 的 `preToolUse` 挂钩停下。
+`permission` 中的 `deny` 规则具有绝对优先级，始终会阻断执行——即使处于**绕过审批**模式，也无视规则顺序、会话记忆或挂钩返回的 `allow`。绕过审批同样仍会为 `ask_questions` 以及返回 `ask` 的 `preToolUse` 挂钩停下。
 
 ## 工作区能力信任
 
@@ -48,7 +48,7 @@ Desktop 与 CLI 共用的守护进程绑在 **`127.0.0.1`** 随机端口。客�
 
 ## 扩展能力与密钥
 
-扩展能力声明位于市场索引（`marketplace.json`）中，由注册表背书扩展可以请求的能力（例如 `mcp`、`hooks`、`tool-execution` 或 `secret-storage`）。
+扩展能力声明位于市场索引（`marketplace.json`）中，由注册表背书扩展可以请求的能力（例如 `mcp`、`hooks`、`skills` 或 `secret-storage`）。
 
 `reviewStatus` 为 `unverified` 或 `revoked` 的非内置扩展（包括通过本地 ZIP 导入到个人注册表的扩展）在安装与更新时会被显式审查确认门控拦截。
 

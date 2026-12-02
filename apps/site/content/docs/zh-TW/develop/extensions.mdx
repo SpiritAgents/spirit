@@ -123,8 +123,6 @@ my-extension/
 
 | 值                    | 執行環境                                                        |
 | --------------------- | --------------------------------------------------------------- |
-| `tool-definitions`    | 需要搭配 `tool-execution` 才能將 `contributes.tools` 暴露給模型 |
-| `tool-execution`      | 需要搭配 `tool-definitions` 才能執行那些工具                    |
 | `system-prompt`       | 需要搭配 `main` 才能貢獻系統提示片段                            |
 | `desktop-ui`                   | 必須與 `contributes.desktop` 配對                                        |
 | `desktop-composer-attachments` | 允許 Desktop 工作區分頁將程式碼片段或差異附加至使用中的 composer         |
@@ -133,12 +131,9 @@ my-extension/
 | `hooks`               | 必須與 `contributes.hooks` 配對；載入套件根目錄 `hooks.json`    |
 | `skills`              | 必須與 `contributes.skills` 配對；載入 `skills/<name>/SKILL.md` |
 | `rules`               | 必須與 `contributes.rules` 配對；載入套件根目錄 `AGENTS.md`       |
-| `approval-flow`       | 僅宣告。核准由每個工具的 `approvalMode` 驅動                    |
-| `questions-flow`      | 僅宣告。問題由 `approvalMode: need-questions` 驅動              |
 | `settings`            | 僅宣告。設定來自 `settingsSchema`                               |
 | `secret-storage`      | 與 `secretSlots` 搭配使用                                       |
 | `automation-triggers` | Used with `contributes.automationTriggers`                      |
-| `structured-results`  | 僅宣告                                                          |
 
 `desktop-ui` / `cli-ui` / `mcp` / `hooks` / `skills` / `rules` 和對應的 `contributes` 項必須同時存在或同時不存在。
 
@@ -156,19 +151,6 @@ my-extension/
 | `onApprovalResolved`   | 核准決定已解決時 |
 
 當擴充功能列出事件且具有可讀的 `main` 時，主機會呼叫 `activate`。
-
-### `contributes.tools`
-
-| 欄位            | 描述                                                 |
-| --------------- | ---------------------------------------------------- |
-| `name`          | 必填。`[a-z0-9]+(?:[._-][a-z0-9]+)*`                 |
-| `description`   | 必填。顯示給模型                                     |
-| `inputSchema`   | 必填。JSON Schema 物件                               |
-| `outputSchema`  | 選填。JSON Schema 物件                               |
-| `approvalMode`  | 選填。`allowed`、`need-approval` 或 `need-questions` |
-| `executionMode` | 選填。`foreground` 或 `background`                   |
-
-模型不會直接看到 `name`。主機會建構一個呼叫名稱，例如 `extension__{id}__{tool}__{hash}`。
 
 ### `contributes.desktop`
 
@@ -262,7 +244,7 @@ Token 角色：`default`、`primary`、`secondary`、`muted`、`accent`、`succe
 
 | 欄位           | 說明                                                   |
 | -------------- | ------------------------------------------------------ |
-| `key`          | 必要。與工具名稱的模式相同                             |
+| `key`          | 必填。`[a-z0-9]+(?:[._-][a-z0-9]+)*`         |
 | `type`         | 必要。`string`、`boolean`、`number` 或 `select`        |
 | `title`        | 必要。UI 標籤                                          |
 | `description`  | 選用                                                   |
@@ -306,28 +288,10 @@ See the English guide for the Authorization action/view-session contract and the
 
 | 欄位              | 描述                                                                 |
 | ----------------- | -------------------------------------------------------------------- |
-| `tools`           | `Record<string, (ctx) => unknown>`。鍵為宣言中的工具名稱             |
-| `invokeTool`      | `(ctx) => unknown`。當存在時，用來取代 `tools[name]`                 |
 | `systemPrompt`    | 靜態系統片段                                                         |
 | `getSystemPrompt` | `() => string \| Promise<string>`。當存在時，用來取代 `systemPrompt` |
 | `onEvent`         | `(event) => void`                                                    |
 | `dispose`         | `() => void`。在移除或重新載入時呼叫                                 |
-
-### 工具處理器 `ctx`
-
-| 欄位              | 描述                                               |
-| ----------------- | -------------------------------------------------- |
-| `extension`       | 與 `activate` 相同的執行時期資訊                   |
-| `host`            | 相同的主機 API                                     |
-| `toolName`        | 宣言中的工具名稱                                   |
-| `arguments`       | 來自模型的物件                                     |
-| `log`             | 相同的記錄器                                       |
-| `settings`        | 相同的設定存取器                                   |
-| `secrets`         | 相同的密鑰存取器                                   |
-| `toolCallId`      | 可選                                               |
-| `questionsResult` | 可選。當 `approvalMode` 為 `need-questions` 時設定 |
-
-`string` 結果會直接傳遞。其他值會轉為 `JSON.stringify(value, null, 2)`。`undefined` 變成 `""`。
 
 ### Desktop `host.showMessageBox`
 
@@ -345,14 +309,12 @@ See the English guide for the Authorization action/view-session contract and the
 ```js
 export function activate(ctx) {
   return {
-    systemPrompt: "Use lookup_item when the user asks for an item by id.",
-    async invokeTool({ toolName, arguments: args, settings, secrets }) {
-      if (toolName !== "lookup_item") {
-        throw new Error(`Unknown tool: ${toolName}`);
-      }
-      const region = await settings.get("region");
-      const token = await secrets.get("api_token");
-      return { id: args.id, region, hasToken: Boolean(token) };
+    async getSystemPrompt() {
+      const region = await ctx.settings.get("region");
+      return `Prefer the ${region ?? "default"} region when the user asks about deployments.`;
+    },
+    onEvent(event) {
+      ctx.log(`received ${event.type}`);
     },
     dispose() {
       ctx.log("example-extension disposed");

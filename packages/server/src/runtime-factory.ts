@@ -11,7 +11,6 @@ import {
   type McpService,
   buildAgentModeSystemMessage,
   buildBasicInfoSystemMessage,
-  buildContributedHostToolDefinitions,
   buildDreamCollectorSystemMessage,
   buildDreamHostToolDefinitions,
   buildExtensionsSystemMessage,
@@ -27,7 +26,6 @@ import {
   pendingWorkspaceFilesFromInput,
   runSessionEndHook,
   runSessionStartHookAndApply,
-  type ContributedHostToolDefinition,
   type GeneratedImageSaveRequest,
   type HostToolDescriptionHint,
   type JsonValue,
@@ -115,7 +113,6 @@ import type { ApprovalLevel } from "@spiritagent/api/approval-level";
 import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
 import {
   collectEnabledExtensionInstructionContributions,
-  collectHostExtensionContributedTools,
   extensionExposesModelContext,
   createHostExtensionManager,
   ensureBuiltInExtensions,
@@ -220,7 +217,7 @@ interface ServerRuntimeBindings {
   activePlanPathSnapshot: () => string | undefined;
   setActivePlanPath: (path?: string) => void;
   setLoopEnabled: (enabled: boolean) => void;
-  /** Re-read installed extensions and refresh tool defs + system prompts. */
+  /** Re-read installed extensions and refresh system prompts, instructions, and MCP. */
   refreshExtensions: () => Promise<void>;
   /** sessionStart hook (startup/resume/open), applying context messages. */
   runSessionStart: (source: "startup" | "resume" | "open") => Promise<void>;
@@ -593,11 +590,6 @@ async function prepareServerRuntime(
                 : {}),
             }
           : {
-              extensions: {
-                manager: extensionManager!,
-                getHost: () => ({}),
-                logger: console,
-              },
               fileChangeObserver: {
                 async recordFileChange(change: unknown): Promise<void> {
                   if (
@@ -626,7 +618,6 @@ async function prepareServerRuntime(
     if (isDreamCollector) {
       toolExecutor.setDreamToolDefinitions(buildDreamHostToolDefinitions());
       toolExecutor.setDreamOnlyToolSurface(true);
-      toolExecutor.setExtensionToolDefinitions([]);
       toolExecutor.setTodoToolDefinitions([]);
     } else {
       toolExecutor.setTodoToolDefinitions(buildTodoHostToolDefinitions());
@@ -644,15 +635,8 @@ async function prepareServerRuntime(
       } as unknown as LspHostBindings);
       await toolExecutor.setLspWorkspaceRoot(workspaceRoot);
 
-      // Extension-contributed tools + system prompts (host-scoped).
+      // Extension system prompts (host-scoped).
       const installedExtensions = await extensionManager!.list();
-      toolExecutor.setExtensionToolDefinitions(
-        buildContributedHostToolDefinitions(
-          collectHostExtensionContributedTools(
-            installedExtensions,
-          ) as unknown as ContributedHostToolDefinition[],
-        ),
-      );
       extensionSystemPrompts.push(
         ...mergeEnabledExtensionSystemPrompts(
           installedExtensions
@@ -1026,13 +1010,6 @@ async function prepareServerRuntime(
             return;
           }
           const installed = await extensionManager.list();
-          toolExecutor.setExtensionToolDefinitions(
-            buildContributedHostToolDefinitions(
-              collectHostExtensionContributedTools(
-                installed,
-              ) as unknown as ContributedHostToolDefinition[],
-            ),
-          );
           const collected = await extensionManager.collectSystemPromptContributions({
             host: {},
             logger: console,

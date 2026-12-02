@@ -276,10 +276,6 @@ fn build_marketplace_overview_lines(
         lines.push(Line::from(capability_spans));
     }
 
-    for line in &detail.contribution_lines {
-        lines.push(Line::from(Span::styled(line.clone(), subtle_style)));
-    }
-
     lines
 }
 

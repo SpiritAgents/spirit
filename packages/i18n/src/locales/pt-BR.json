@@ -653,7 +653,6 @@
     "uninstallExtension": "Desinstalar extensão",
     "empty": "Sem extensões",
     "emptyDescription": "As extensões adicionadas aparecerão aqui.",
-    "contributionGroupTools": "Ferramentas",
     "contributionGroupAuthorization": "Autorização",
     "contributionGroupAutomationTriggers": "Gatilhos de automação",
     "contributionGroupDesktop": "Desktop",
@@ -906,15 +905,12 @@
       "newTextLength": "Tamanho do texto novo: {{chars}} caracteres",
       "diffLines": "Linhas de diff: {{lines}}",
       "name": "Nome: {{name}}",
-      "extension": "Extensão: {{id}}",
       "tool": "Ferramenta: {{tool}}",
       "arguments": "Argumentos:\n{{arguments}}",
-      "extensionArguments": "Argumentos\n{{arguments}}",
       "provider": "provedor: {{provider}}",
       "server": "Servidor: {{server}}",
       "noArguments": "(nenhum)"
     },
-    "extensionToolConfirmation": "A ferramenta de extensão requer confirmação",
     "hookFallback": "Um Hook solicitou aprovação para {{tool}}."
   },
   "workspace": {
@@ -1181,7 +1177,6 @@
     "cannotDeleteBusyThread": "Não é possível excluir uma thread em execução.",
     "apiKeyNotConfigured": "Chave de API não configurada. Configure-a em Configurações.",
     "mcpExecutorNotInitialized": "Executor de ferramentas MCP do Desktop não foi inicializado.",
-    "extensionHostNotConnected": "O host desktop atual não conectou o adaptador do host de extensão.",
     "extensionHostNotAvailable": "O host atual não fornece um ambiente de execução de extensão; execute esta extensão no Electron Desktop.",
     "dreamCollectorModelNotConfigured": "Modelo do Dream Collector não configurado.",
     "secondaryLanguageModelNotConfigured": "Modelo de linguagem secundário não disponível.",

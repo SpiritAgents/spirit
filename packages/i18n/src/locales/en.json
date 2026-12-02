@@ -686,7 +686,6 @@
     "uninstallExtension": "Uninstall Extension",
     "empty": "No Extensions",
     "emptyDescription": "Added extensions will appear here.",
-    "contributionGroupTools": "Tools",
     "contributionGroupAuthorization": "Authorization",
     "contributionGroupAutomationTriggers": "Automation Triggers",
     "contributionGroupDesktop": "Desktop",
@@ -939,15 +938,12 @@
       "newTextLength": "New text length: {{chars}} chars",
       "diffLines": "Diff lines: {{lines}}",
       "name": "Name: {{name}}",
-      "extension": "Extension: {{id}}",
       "tool": "Tool: {{tool}}",
       "arguments": "Arguments:\n{{arguments}}",
-      "extensionArguments": "Arguments\n{{arguments}}",
       "provider": "provider: {{provider}}",
       "server": "Server: {{server}}",
       "noArguments": "(none)"
     },
-    "extensionToolConfirmation": "Extension tool requires confirmation",
     "hookFallback": "Hook requested approval for {{tool}}."
   },
   "workspace": {
@@ -1214,7 +1210,6 @@
     "cannotDeleteBusyThread": "Cannot delete a thread while it is running.",
     "apiKeyNotConfigured": "API Key is not configured. Please fill it in Settings.",
     "mcpExecutorNotInitialized": "Desktop MCP tool executor has not been initialized.",
-    "extensionHostNotConnected": "The current desktop host has not connected the extension host adapter.",
     "extensionHostNotAvailable": "The current host does not provide an extension runtime environment; please run this extension in Electron Desktop.",
     "dreamCollectorModelNotConfigured": "Dream collector model is not configured.",
     "secondaryLanguageModelNotConfigured": "Secondary language model is not available.",

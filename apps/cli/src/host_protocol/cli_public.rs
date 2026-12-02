@@ -16,15 +16,6 @@ pub struct CliHostMetadataSnapshot {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CliExtensionToolEntry {
-    pub name: String,
-    pub description: String,
-    pub approval_mode: Option<String>,
-    pub execution_mode: Option<String>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct CliExtensionSettingOptionEntry {
     pub value: String,
     pub label: String,
@@ -93,7 +84,6 @@ pub struct CliExtensionSecretSlotEntry {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CliExtensionContributes {
-    pub tools: Option<Vec<CliExtensionToolEntry>>,
     pub desktop: Option<CliExtensionDesktopContributes>,
     pub cli: Option<CliExtensionCliContributes>,
 }

@@ -16,7 +16,7 @@ Options:
   --display-name <name>    Display name (default: derived from the name)
   --description <text>     One-line description
   --capabilities <list>    Comma-separated capability ids: skills, rules, mcp,
-                           hooks, tools, desktop-css, desktop-settings-page,
+                           hooks, desktop-css, desktop-settings-page,
                            desktop-views, desktop-tabs, desktop-composer-attachments, system-prompt
   -y, --yes                Skip the confirmation prompt
   -h, --help               Show this help

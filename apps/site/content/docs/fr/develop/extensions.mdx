@@ -124,8 +124,6 @@ L'objet `manifest` est la déclaration d'exécution de l'extension : quels hôte
 
 | Valeur                | Runtime                                                                             |
 | --------------------- | ----------------------------------------------------------------------------------- |
-| `tool-definitions`    | Requis avec `tool-execution` pour exposer `contributes.tools` au modèle             |
-| `tool-execution`      | Requis avec `tool-definitions` pour exécuter ces outils                             |
 | `system-prompt`       | Requis avec `main` pour contribuer un fragment de prompt système                    |
 | `desktop-ui`                   | Doit être associé à `contributes.desktop`                                                                   |
 | `desktop-composer-attachments` | Permet aux onglets d'espace de travail Desktop de joindre des extraits ou des diffs au compositeur actif    |
@@ -134,12 +132,9 @@ L'objet `manifest` est la déclaration d'exécution de l'extension : quels hôte
 | `hooks`               | Doit être associé à `contributes.hooks` ; charge `hooks.json` à la racine du paquet |
 | `skills`              | Doit être associé à `contributes.skills` ; charge `skills/<name>/SKILL.md`          |
 | `rules`               | Doit être associé à `contributes.rules` ; charge `AGENTS.md` à la racine du paquet    |
-| `approval-flow`       | Déclaré uniquement. L'approbation est pilotée par `approvalMode` de chaque outil    |
-| `questions-flow`      | Déclaré uniquement. Les questions sont pilotées par `approvalMode: need-questions`  |
 | `settings`            | Déclaré uniquement. Les paramètres proviennent de `settingsSchema`                  |
 | `secret-storage`      | Utilisé avec `secretSlots`                                                          |
 | `automation-triggers` | Used with `contributes.automationTriggers`                                          |
-| `structured-results`  | Déclaré uniquement                                                                  |
 
 `desktop-ui` / `cli-ui` / `mcp` / `hooks` / `skills` / `rules` et l'entrée `contributes` correspondante doivent être tous deux présents ou tous deux absents.
 
@@ -157,19 +152,6 @@ L'objet `manifest` est la déclaration d'exécution de l'extension : quels hôte
 | `onApprovalResolved`   | Une décision d'approbation est résolue  |
 
 L'hôte appelle `activate` lorsque l'extension répertorie l'événement et possède un `main` lisible.
-
-### `contributes.tools`
-
-| Champ           | Description                                                |
-| --------------- | ---------------------------------------------------------- |
-| `name`          | Obligatoire. `[a-z0-9]+(?:[._-][a-z0-9]+)*`                |
-| `description`   | Obligatoire. Affiché au modèle                             |
-| `inputSchema`   | Obligatoire. Objet JSON Schema                             |
-| `outputSchema`  | Facultatif. Objet JSON Schema                              |
-| `approvalMode`  | Facultatif. `allowed`, `need-approval` ou `need-questions` |
-| `executionMode` | Facultatif. `foreground` ou `background`                   |
-
-Le modèle ne voit pas `name` tel quel. L'hôte construit un nom d'invocation comme `extension__{id}__{tool}__{hash}`.
 
 ### `contributes.desktop`
 
@@ -263,7 +245,7 @@ Pendant `tools/call`, un MCP groupé peut envoyer `spirit/ui/open` (`{ viewId, p
 
 | Champ          | Description                                                       |
 | -------------- | ----------------------------------------------------------------- |
-| `key`          | Requis. Même modèle que les noms d'outils                         |
+| `key`          | Obligatoire. `[a-z0-9]+(?:[._-][a-z0-9]+)*`                       |
 | `type`         | Requis. `string`, `boolean`, `number` ou `select`                 |
 | `title`        | Requis. Libellé de l'interface                                    |
 | `description`  | Optionnel                                                         |
@@ -307,28 +289,10 @@ Renvoie un objet, ou exportez les mêmes champs depuis le module.
 
 | Champ             | Description                                                                             |
 | ----------------- | --------------------------------------------------------------------------------------- |
-| `tools`           | `Record<string, (ctx) => unknown>`. Les clés sont les noms d'outils du manifeste        |
-| `invokeTool`      | `(ctx) => unknown`. Utilisé à la place de `tools[name]` lorsque présent                 |
 | `systemPrompt`    | Fragment système statique                                                               |
 | `getSystemPrompt` | `() => string \| Promise<string>`. Utilisé à la place de `systemPrompt` lorsque présent |
 | `onEvent`         | `(event) => void`                                                                       |
 | `dispose`         | `() => void`. Appelé lors de la suppression ou du rechargement                          |
-
-### Contexte `ctx` du gestionnaire d'outil
-
-| Champ             | Description                                                    |
-| ----------------- | -------------------------------------------------------------- |
-| `extension`       | Mêmes informations d'exécution que `activate`                  |
-| `host`            | Même API hôte                                                  |
-| `toolName`        | Nom d'outil du manifeste                                       |
-| `arguments`       | Objet provenant du modèle                                      |
-| `log`             | Même journaliseur                                              |
-| `settings`        | Même accesseur de paramètres                                   |
-| `secrets`         | Même accesseur de secrets                                      |
-| `toolCallId`      | Facultatif                                                     |
-| `questionsResult` | Facultatif. Défini lorsque `approvalMode` est `need-questions` |
-
-Un résultat `string` est transmis tel quel. Les autres valeurs sont `JSON.stringify(value, null, 2)`. `undefined` devient `""`.
 
 ### Desktop `host.showMessageBox`
 
@@ -346,14 +310,12 @@ Un résultat `string` est transmis tel quel. Les autres valeurs sont `JSON.strin
 ```js
 export function activate(ctx) {
   return {
-    systemPrompt: "Use lookup_item when the user asks for an item by id.",
-    async invokeTool({ toolName, arguments: args, settings, secrets }) {
-      if (toolName !== "lookup_item") {
-        throw new Error(`Unknown tool: ${toolName}`);
-      }
-      const region = await settings.get("region");
-      const token = await secrets.get("api_token");
-      return { id: args.id, region, hasToken: Boolean(token) };
+    async getSystemPrompt() {
+      const region = await ctx.settings.get("region");
+      return `Prefer the ${region ?? "default"} region when the user asks about deployments.`;
+    },
+    onEvent(event) {
+      ctx.log(`received ${event.type}`);
     },
     dispose() {
       ctx.log("example-extension disposed");

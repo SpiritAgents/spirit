@@ -134,14 +134,6 @@ function approvalViewBody(request: ToolApprovalRequest, t: ApprovalPromptTransla
       // The overview is the card's body; the schedule lives in the structured title and the run
       // approval level in its own note line, so the body carries the overview verbatim.
       return request.overview;
-    case "extension_tool":
-      return [
-        t("approval.extensionToolConfirmation"),
-        t("approval.field.extension", { id: request.extensionId }),
-        t("approval.field.tool", { tool: request.toolName }),
-        "",
-        t("approval.field.extensionArguments", { arguments: request.argumentsPreview }),
-      ].join("\n");
     case "lazy_tool_call": {
       // MCP cards render the arguments as a Shiki JSON block; the body is that same pretty JSON
       // for the timeline detail lines and notifications (empty when there are no arguments).

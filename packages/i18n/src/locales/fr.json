@@ -653,7 +653,6 @@
     "uninstallExtension": "Désinstaller l'extension",
     "empty": "Aucune extension",
     "emptyDescription": "Les extensions ajoutées s’affichent ici.",
-    "contributionGroupTools": "Outils",
     "contributionGroupAuthorization": "Autorisation",
     "contributionGroupAutomationTriggers": "Déclencheurs d’automatisation",
     "contributionGroupDesktop": "Bureau",
@@ -906,15 +905,12 @@
       "newTextLength": "Longueur du nouveau texte : {{chars}} caractères",
       "diffLines": "Lignes de diff : {{lines}}",
       "name": "Nom : {{name}}",
-      "extension": "Extension : {{id}}",
       "tool": "Outil : {{tool}}",
       "arguments": "Arguments :\n{{arguments}}",
-      "extensionArguments": "Arguments\n{{arguments}}",
       "provider": "fournisseur : {{provider}}",
       "server": "Serveur : {{server}}",
       "noArguments": "(aucun)"
     },
-    "extensionToolConfirmation": "L'outil d'extension nécessite une confirmation",
     "hookFallback": "Un Hook a demandé une approbation pour {{tool}}."
   },
   "workspace": {
@@ -1181,7 +1177,6 @@
     "cannotDeleteBusyThread": "Impossible de supprimer un fil en cours d'exécution.",
     "apiKeyNotConfigured": "La clé API n'est pas configurée. Veuillez la renseigner dans les Paramètres.",
     "mcpExecutorNotInitialized": "L'exécuteur d'outils MCP du bureau n'a pas été initialisé.",
-    "extensionHostNotConnected": "L'hôte de bureau actuel n'a pas connecté l'adaptateur d'hôte d'extension.",
     "extensionHostNotAvailable": "L'hôte actuel ne fournit pas d'environnement d'exécution d'extension ; veuillez exécuter cette extension dans Electron Desktop.",
     "dreamCollectorModelNotConfigured": "Le modèle Dream Collector n'est pas configuré.",
     "secondaryLanguageModelNotConfigured": "Le modèle de langue secondaire n'est pas disponible.",

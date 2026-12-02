@@ -492,7 +492,6 @@ import { buildDreamContextText, emptyDreamCollectorSnapshot } from "./dreams.js"
 import { resolveSecondaryLanguageModelProfile } from "@spiritagent/sessions/host/secondary-language-model";
 import {
   buildDesktopExtensionListItems,
-  buildDesktopExtensionToolDefinitions,
   buildDesktopMarketplaceCatalogEntries,
   collectDesktopExtensionCssLayers,
   collectExtensionSystemPrompts,
@@ -3842,8 +3841,6 @@ export class DesktopHostService {
       }
       bundle.toolExecutor = await this.buildToolExecutorForBundle(bundle, dreamScope);
       bundle.toolExecutorWorkspaceRoot = workspaceRoot;
-    } else if (bundle.toolExecutor) {
-      await this.refreshExtensionToolDefinitions(bundle.toolExecutor);
     }
     if (isActive) {
       this.toolExecutor = bundle.toolExecutor;
@@ -3902,30 +3899,17 @@ export class DesktopHostService {
   ): Promise<DesktopToolExecutor> {
     const state = this.requireState();
     const workspaceRoot = bundle.workspaceRoot || state.workspaceRoot;
-    const extensions = await this.extensionManager().list();
     const lsp = await ensureLspServiceReady(this.sharedLspServiceForWorkspace(workspaceRoot));
     return new DesktopToolExecutor(workspaceRoot, {
       mcp: this.sharedMcpServiceForWorkspace(workspaceRoot, state.workspaceBinding),
       mcpUiOpener: (request) => this.openLocalExtensionUi(request),
       webFetchEnabled: state.config.agents.webFetch.enabled,
       ...(lsp ? { lsp } : {}),
-      extensionToolDefinitions: buildDesktopExtensionToolDefinitions(extensions),
       fileChangeObserver: {
         recordFileChange: (change) => {
           void lsp?.syncFromRecordedChange(change);
           this.applyRecordedWorkspaceFileChange(bundle, change);
         },
-      },
-      extensions: {
-        manager: this.extensionManager(),
-        getHost: () => {
-          const adapter = getDesktopExtensionHostAdapter();
-          if (!adapter) {
-            throw new Error(i18n.t("error.extensionHostNotConnected"));
-          }
-          return adapter;
-        },
-        logger: console,
       },
       ...(dreamScope
         ? {
@@ -5360,13 +5344,6 @@ export class DesktopHostService {
           this.extensionStateStore.loadSecret?.(extensionId, key) ?? Promise.resolve(undefined),
       },
     );
-  }
-
-  private async refreshExtensionToolDefinitions(
-    executor: DesktopToolExecutor = this.requireToolExecutor(),
-  ): Promise<void> {
-    const extensions = await this.extensionManager().list();
-    executor.setExtensionToolDefinitions(buildDesktopExtensionToolDefinitions(extensions));
   }
 
   private async collectExtensionSystemPrompts(): Promise<LlmExtensionSystemPrompt[]> {

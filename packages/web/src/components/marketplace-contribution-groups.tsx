@@ -1,10 +1,10 @@
 // Capability groups for the extension detail page: everything the extension contributes,
-// grouped as MCPs / Rules / Hooks / Skills / Tools / Desktop with settings-style section labels.
+// grouped as MCPs / Rules / Hooks / Skills / Desktop with settings-style section labels.
 // Rows sit on the page background without a card surface, matching Information.
 
 import { useTranslation } from "react-i18next";
 
-import { Monitor, Plug, ScrollText, ShieldCheck, Wand2, Webhook, Wrench } from "lucide-react";
+import { Monitor, Plug, ScrollText, ShieldCheck, Wand2, Webhook } from "lucide-react";
 import type { ElementType, ReactNode } from "react";
 
 import { DESKTOP_LIST_ITEM_PRIMARY_CLASS } from "@/lib/desktop-typography";
@@ -17,7 +17,6 @@ type ContributionItem = Pick<
   DesktopExtensionListItem,
   | "id"
   | "instructionContributions"
-  | "contributedTools"
   | "desktopCss"
   | "desktopSettingsPage"
   | "desktopViews"
@@ -128,16 +127,6 @@ export function MarketplaceContributionGroups({
       label: t("settings.skills"),
       items: [declaredEntry("skills", Wand2)],
     });
-  }
-
-  const toolItems: ContributionEntry[] = (item.contributedTools ?? []).map((tool) => ({
-    key: `tool:${tool.name}`,
-    icon: Wrench,
-    title: tool.displayName,
-    overview: tool.summary,
-  }));
-  if (toolItems.length > 0) {
-    groups.push({ key: "tools", label: t("marketplace.contributionGroupTools"), items: toolItems });
   }
 
   if (item.authorizations?.length) {

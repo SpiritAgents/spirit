@@ -54,21 +54,6 @@ describe("MarketplaceContributionGroups", () => {
     expect(queryByText("Declared in the Marketplace Index")).toBeNull();
   });
 
-  test("contributed tools render from the inline manifest declaration", () => {
-    const { getByText } = render(
-      <MarketplaceContributionGroups
-        item={{
-          contributedTools: [
-            { name: "read-file", displayName: "Read File", summary: "Read a file." },
-          ],
-        }}
-      />,
-    );
-    expect(getByText("Tools")).toBeTruthy();
-    expect(getByText("Read File")).toBeTruthy();
-    expect(getByText("Read a file.")).toBeTruthy();
-  });
-
   test("desktop views render in the Desktop contribution group", () => {
     const { getByText } = render(
       <MarketplaceContributionGroups

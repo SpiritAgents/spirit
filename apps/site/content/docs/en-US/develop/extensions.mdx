@@ -124,8 +124,6 @@ The `manifest` object is the extension's runtime declaration: which hosts it sup
 
 | Value                 | Runtime                                                                   |
 | --------------------- | ------------------------------------------------------------------------- |
-| `tool-definitions`    | Required with `tool-execution` to expose `contributes.tools` to the model |
-| `tool-execution`      | Required with `tool-definitions` to run those tools                       |
 | `system-prompt`       | Required with `main` to contribute a system prompt fragment               |
 | `desktop-ui`                   | Must be paired with `contributes.desktop`                                        |
 | `desktop-composer-attachments` | Allows Desktop workspace tabs to attach snippets or diffs to the active composer |
@@ -134,12 +132,9 @@ The `manifest` object is the extension's runtime declaration: which hosts it sup
 | `hooks`               | Must be paired with `contributes.hooks`; loads package-root `hooks.json`  |
 | `skills`              | Must be paired with `contributes.skills`; loads `skills/<name>/SKILL.md`  |
 | `rules`               | Must be paired with `contributes.rules`; loads package-root `AGENTS.md`     |
-| `approval-flow`       | Declared only. Approval is driven by each tool's `approvalMode`           |
-| `questions-flow`      | Declared only. Questions are driven by `approvalMode: need-questions`     |
 | `settings`            | Declared only. Settings come from `settingsSchema`                        |
 | `secret-storage`      | Used with `secretSlots`                                                   |
 | `automation-triggers` | Used with `contributes.automationTriggers`                                |
-| `structured-results`  | Declared only                                                             |
 
 `desktop-ui` / `cli-ui` / `mcp` / `hooks` / `skills` / `rules` and the matching `contributes` entry must both be present or both be absent.
 
@@ -157,19 +152,6 @@ The `manifest` object is the extension's runtime declaration: which hosts it sup
 | `onApprovalResolved`   | An approval decision is resolved |
 
 The host calls `activate` when the extension lists the event and has a readable `main`.
-
-### `contributes.tools`
-
-| Field           | Description                                               |
-| --------------- | --------------------------------------------------------- |
-| `name`          | Required. `[a-z0-9]+(?:[._-][a-z0-9]+)*`                  |
-| `description`   | Required. Shown to the model                              |
-| `inputSchema`   | Required. JSON Schema object                              |
-| `outputSchema`  | Optional. JSON Schema object                              |
-| `approvalMode`  | Optional. `allowed`, `need-approval`, or `need-questions` |
-| `executionMode` | Optional. `foreground` or `background`                    |
-
-The model does not see `name` as-is. The host builds an invocation name such as `extension__{id}__{tool}__{hash}`.
 
 ### `contributes.desktop`
 
@@ -263,7 +245,7 @@ During `tools/call`, a bundled MCP server may send a JSON-RPC request `spirit/ui
 
 | Field          | Description                                                      |
 | -------------- | ---------------------------------------------------------------- |
-| `key`          | Required. Same pattern as tool names                             |
+| `key`          | Required. `[a-z0-9]+(?:[._-][a-z0-9]+)*`                         |
 | `type`         | Required. `string`, `boolean`, `number`, or `select`             |
 | `title`        | Required. UI label                                               |
 | `description`  | Optional                                                         |
@@ -406,28 +388,10 @@ Return an object, or export the same fields from the module.
 
 | Field             | Description                                                                    |
 | ----------------- | ------------------------------------------------------------------------------ |
-| `tools`           | `Record<string, (ctx) => unknown>`. Keys are manifest tool names               |
-| `invokeTool`      | `(ctx) => unknown`. Used instead of `tools[name]` when present                 |
 | `systemPrompt`    | Static system fragment                                                         |
 | `getSystemPrompt` | `() => string \| Promise<string>`. Used instead of `systemPrompt` when present |
 | `onEvent`         | `(event) => void`                                                              |
 | `dispose`         | `() => void`. Called on remove or reload                                       |
-
-### Tool handler `ctx`
-
-| Field             | Description                                           |
-| ----------------- | ----------------------------------------------------- |
-| `extension`       | Same runtime info as `activate`                       |
-| `host`            | Same host API                                         |
-| `toolName`        | Manifest tool name                                    |
-| `arguments`       | Object from the model                                 |
-| `log`             | Same logger                                           |
-| `settings`        | Same settings accessor                                |
-| `secrets`         | Same secrets accessor                                 |
-| `toolCallId`      | Optional                                              |
-| `questionsResult` | Optional. Set when `approvalMode` is `need-questions` |
-
-A `string` result is passed through. Other values are `JSON.stringify(value, null, 2)`. `undefined` becomes `""`.
 
 ### Desktop `host.showMessageBox`
 
@@ -445,14 +409,12 @@ A `string` result is passed through. Other values are `JSON.stringify(value, nul
 ```js
 export function activate(ctx) {
   return {
-    systemPrompt: "Use lookup_item when the user asks for an item by id.",
-    async invokeTool({ toolName, arguments: args, settings, secrets }) {
-      if (toolName !== "lookup_item") {
-        throw new Error(`Unknown tool: ${toolName}`);
-      }
-      const region = await settings.get("region");
-      const token = await secrets.get("api_token");
-      return { id: args.id, region, hasToken: Boolean(token) };
+    async getSystemPrompt() {
+      const region = await ctx.settings.get("region");
+      return `Prefer the ${region ?? "default"} region when the user asks about deployments.`;
+    },
+    onEvent(event) {
+      ctx.log(`received ${event.type}`);
     },
     dispose() {
       ctx.log("example-extension disposed");

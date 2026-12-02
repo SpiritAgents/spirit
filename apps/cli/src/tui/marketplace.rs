@@ -613,16 +613,6 @@ impl TuiShell {
     }
 
     fn marketplace_detail_view(item: &CliMarketplaceCatalogEntry) -> MarketplaceDetailView {
-        let mut contribution_lines = Vec::new();
-        if let Some(tools) = item.contributes.as_ref().and_then(|c| c.tools.as_ref()) {
-            for tool in tools {
-                contribution_lines.push(format!(
-                    "{}: {}",
-                    t!("tui.marketplace.contribution_tool"),
-                    tool.name
-                ));
-            }
-        }
         MarketplaceDetailView {
             id: item.id.clone(),
             name: item.name.clone(),
@@ -638,7 +628,6 @@ impl TuiShell {
             installed_version: item.installed_version.clone(),
             supported_hosts: item.supported_hosts.clone(),
             requested_capabilities: item.requested_capabilities.clone().unwrap_or_default(),
-            contribution_lines,
         }
     }
 

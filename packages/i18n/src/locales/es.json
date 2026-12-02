@@ -653,7 +653,6 @@
     "uninstallExtension": "Desinstalar extensión",
     "empty": "Sin extensiones",
     "emptyDescription": "Las extensiones añadidas aparecerán aquí.",
-    "contributionGroupTools": "Herramientas",
     "contributionGroupAuthorization": "Autorización",
     "contributionGroupAutomationTriggers": "Disparadores de automatización",
     "contributionGroupDesktop": "Escritorio",
@@ -906,15 +905,12 @@
       "newTextLength": "Longitud del texto nuevo: {{chars}} caracteres",
       "diffLines": "Líneas de diff: {{lines}}",
       "name": "Nombre: {{name}}",
-      "extension": "Extensión: {{id}}",
       "tool": "Herramienta: {{tool}}",
       "arguments": "Argumentos:\n{{arguments}}",
-      "extensionArguments": "Argumentos\n{{arguments}}",
       "provider": "proveedor: {{provider}}",
       "server": "Servidor: {{server}}",
       "noArguments": "(ninguno)"
     },
-    "extensionToolConfirmation": "La herramienta de extensión requiere confirmación",
     "hookFallback": "Un Hook solicitó aprobación para {{tool}}."
   },
   "workspace": {
@@ -1181,7 +1177,6 @@
     "cannotDeleteBusyThread": "No se puede eliminar un hilo mientras está en ejecución.",
     "apiKeyNotConfigured": "La clave API no está configurada. Por favor, configúrela en Ajustes.",
     "mcpExecutorNotInitialized": "El ejecutor de herramientas MCP del escritorio no se ha inicializado.",
-    "extensionHostNotConnected": "El host de escritorio actual no ha conectado el adaptador del host de extensión.",
     "extensionHostNotAvailable": "El host actual no proporciona un entorno de ejecución de extensiones; ejecute esta extensión en Electron Desktop.",
     "dreamCollectorModelNotConfigured": "El modelo del recolector de sueños no está configurado.",
     "secondaryLanguageModelNotConfigured": "El modelo de lenguaje secundario no está disponible.",

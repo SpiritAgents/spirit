@@ -22,7 +22,7 @@ Los secretos nunca se escriben en instantáneas, difusiones, registros ni cargas
 
 Ver [Aprobaciones](./agent/approvals.mdx). **Aprobación predeterminada** es el punto de partida seguro.
 
-Las reglas `deny` en `permission` son absolutas y siempre bloquean — incluso en el modo **Aprobación omitida**, sin importar el orden de las reglas, la memoria de sesión ni un Hook que devuelva `allow`. La Aprobación omitida también sigue deteniéndose ante `ask_questions`, flujos de extensiones que requieren respuestas del usuario y Hooks `preToolUse` que devuelven `ask`.
+Las reglas `deny` en `permission` son absolutas y siempre bloquean — incluso en el modo **Aprobación omitida**, sin importar el orden de las reglas, la memoria de sesión ni un Hook que devuelva `allow`. La Aprobación omitida también sigue deteniéndose ante `ask_questions` y Hooks `preToolUse` que devuelven `ask`.
 
 ## Confianza de capacidades del espacio de trabajo
 
@@ -48,7 +48,7 @@ Las vistas HTML interactivas de MCP App (`ui://` / `text/html;profile=mcp-app`) 
 
 ## Capacidades y secretos de extensiones
 
-Las declaraciones de capacidades de extensiones residen en el índice del mercado (`marketplace.json`), de modo que el registro avala lo que una extensión puede solicitar (como `mcp`, `hooks`, `tool-execution` o `secret-storage`).
+Las declaraciones de capacidades de extensiones residen en el índice del mercado (`marketplace.json`), de modo que el registro avala lo que una extensión puede solicitar (como `mcp`, `hooks`, `skills` o `secret-storage`).
 
 Las extensiones que no son integradas con `reviewStatus` establecido en `unverified` o `revoked` (incluidas las importaciones ZIP locales al registro Personal) quedan bloqueadas al instalar y actualizar detrás de una confirmación explícita de revisión.
 

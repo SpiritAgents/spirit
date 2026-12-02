@@ -8,7 +8,6 @@ import {
   parseExecuteToolRequest,
 } from "../code-mode.js";
 import type {
-  AskQuestionsResult,
   AuthorizationDecision,
   GeneratedImageFile,
   GeneratedImageSaveRequest,
@@ -109,7 +108,6 @@ export interface LocalHostToolService {
 
 export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   private hostToolDefinitionsCache: JsonValue = [];
-  private extensionToolDefinitionsCache: JsonValue[] = [];
   private todoToolDefinitionsCache: JsonValue[] = [];
   private dreamToolDefinitionsCache: JsonValue[] = [];
   private dreamOnlyToolSurface = false;
@@ -190,11 +188,6 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
 
   setVideoGenerationAvailable(available: boolean): void {
     this.videoGenerationAvailable = available;
-    this.refreshMergedToolDefinitions();
-  }
-
-  setExtensionToolDefinitions(definitions: JsonValue[] | undefined): void {
-    this.extensionToolDefinitionsCache = Array.isArray(definitions) ? [...definitions] : [];
     this.refreshMergedToolDefinitions();
   }
 
@@ -590,18 +583,6 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     return target;
   }
 
-  async continueAfterQuestions(
-    request: JsonValue,
-    result: AskQuestionsResult,
-  ): Promise<JsonValue | undefined> {
-    if (!isExtensionToolRequest(request)) {
-      return undefined;
-    }
-
-    request.questions_result = result as JsonValue;
-    return request;
-  }
-
   shouldExecuteInBackground(request: JsonValue): boolean {
     if (this.mcp.isToolRequest(request)) {
       return true;
@@ -910,7 +891,6 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
 
     const localSandboxDefinitions = mergeToolDefinitions(
       mergedSandboxHostDefinitions,
-      this.extensionToolDefinitionsCache,
       mcpDefinitions,
       lspDefinitions,
     );
@@ -935,7 +915,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     }
 
     const sandboxCandidateDefinitions = applyHostToolDescriptionHints(
-      mergeToolDefinitions(localSandboxDefinitions, hostExecutedProviderToolDefinitions, [], []),
+      mergeToolDefinitions(localSandboxDefinitions, hostExecutedProviderToolDefinitions),
       this.hostToolDescriptionHints,
     );
     const sandboxNonLazyList = Array.isArray(sandboxCandidateDefinitions)
@@ -1113,12 +1093,12 @@ function isJsonObject(value: JsonValue): value is Record<string, JsonValue> {
 
 function mergeToolDefinitions(
   hostDefinitions: JsonValue,
-  extensionDefinitions: JsonValue[],
-  mcpDefinitions: JsonValue[],
-  lspDefinitions: JsonValue[] = [],
+  ...additionalDefinitions: JsonValue[][]
 ): JsonValue {
   const merged = Array.isArray(hostDefinitions) ? [...hostDefinitions] : [];
-  merged.push(...extensionDefinitions, ...mcpDefinitions, ...lspDefinitions);
+  for (const definitions of additionalDefinitions) {
+    merged.push(...definitions);
+  }
   const seenNames = new Set<string>();
 
   return merged.filter((definition) => {
@@ -1152,19 +1132,6 @@ function toolDefinitionName(value: JsonValue): string | undefined {
   }
 
   return typeof candidateFunction.name === "string" ? candidateFunction.name : undefined;
-}
-
-function isExtensionToolRequest(value: JsonValue): value is {
-  name: "extension_tool";
-  tool_name: string;
-  execution_mode?: string;
-  questions_result?: JsonValue;
-} {
-  if (!isJsonObject(value)) {
-    return false;
-  }
-
-  return value.name === "extension_tool" && typeof value.tool_name === "string";
 }
 
 function renderError(error: unknown): string {

@@ -653,7 +653,6 @@
     "uninstallExtension": "확장 프로그램 제거",
     "empty": "확장 기능 없음",
     "emptyDescription": "추가한 확장 기능이 여기에 표시됩니다.",
-    "contributionGroupTools": "도구",
     "contributionGroupAuthorization": "승인",
     "contributionGroupAutomationTriggers": "자동화 트리거",
     "contributionGroupDesktop": "데스크톱",
@@ -906,15 +905,12 @@
       "newTextLength": "새 텍스트 길이: {{chars}}자",
       "diffLines": "Diff 라인 수: {{lines}}",
       "name": "이름: {{name}}",
-      "extension": "확장: {{id}}",
       "tool": "도구: {{tool}}",
       "arguments": "인수:\n{{arguments}}",
-      "extensionArguments": "인수\n{{arguments}}",
       "provider": "제공자: {{provider}}",
       "server": "서버: {{server}}",
       "noArguments": "(없음)"
     },
-    "extensionToolConfirmation": "확장 도구 확인 필요",
     "hookFallback": "훅이 {{tool}} 승인을 요청했습니다."
   },
   "workspace": {
@@ -1181,7 +1177,6 @@
     "cannotDeleteBusyThread": "실행 중인 스레드을 삭제할 수 없습니다.",
     "apiKeyNotConfigured": "API 키가 설정되지 않았습니다. 설정에서 입력하세요.",
     "mcpExecutorNotInitialized": "데스크탑 MCP 도구 실행기가 초기화되지 않았습니다.",
-    "extensionHostNotConnected": "현재 데스크탑 호스트가 확장 호스트 어댑터에 연결되지 않았습니다.",
     "extensionHostNotAvailable": "현재 호스트에서 확장 런타임 환경을 제공하지 않습니다. Electron 데스크탑에서 실행하세요.",
     "dreamCollectorModelNotConfigured": "Dream 수집기 모델이 설정되지 않았습니다.",
     "secondaryLanguageModelNotConfigured": "보조 언어 모델을 사용할 수 없습니다.",

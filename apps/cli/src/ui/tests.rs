@@ -807,7 +807,6 @@ fn marketplace_detail_page_hugs_content_and_hides_id() {
             installed_version: None,
             supported_hosts: vec!["cli".to_string()],
             requested_capabilities: vec!["skills".to_string()],
-            contribution_lines: vec!["skills: demo-skill".to_string()],
         }),
         slash: SlashFlowView {
             title: "Actions".to_string(),
@@ -860,11 +859,11 @@ fn marketplace_detail_page_hugs_content_and_hides_id() {
         .iter()
         .position(|line| line.contains("❯ Install"))
         .expect("actions form renders");
-    // Borderless layout: five overview rows (title, description, email,
-    // capabilities, one contribution line), one blank gap, then the actions.
+    // Borderless layout: four overview rows (title, description, email,
+    // capabilities), one blank gap, then the actions.
     assert_eq!(
         install_row - title_row,
-        6,
+        5,
         "actions form docks one blank row below the overview content, got:\n{snapshot}"
     );
     assert!(
@@ -886,16 +885,16 @@ fn marketplace_detail_page_hugs_content_and_hides_id() {
     // clipping its last line.
     let narrow = render_ui_lines(&app, 40, 24);
     let narrow_snapshot = narrow.join("\n");
-    let contribution_row = narrow
+    let narrow_capabilities_row = narrow
         .iter()
-        .position(|line| line.contains("skills: demo-skill"))
-        .expect("contribution line survives wrapping");
+        .position(|line| line.contains("Capabilities"))
+        .expect("capabilities line survives wrapping");
     let narrow_install_row = narrow
         .iter()
         .position(|line| line.contains("❯ Install"))
         .expect("actions form renders");
     assert!(
-        narrow_install_row - contribution_row <= 2,
+        narrow_install_row - narrow_capabilities_row <= 2,
         "actions form docks right below the wrapped overview, got:\n{narrow_snapshot}"
     );
 

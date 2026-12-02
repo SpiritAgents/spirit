@@ -220,28 +220,6 @@ test("create_automation approval composes a structured title and carries the ove
   assert.equal(fallback.title, "Create Automation");
 });
 
-test("extension tool approval carries the extension, tool, and arguments preview", () => {
-  const view = buildApprovalPromptView(
-    {
-      kind: "tool",
-      request: {
-        kind: "extension_tool",
-        extensionId: "weather",
-        toolName: "forecast",
-        argumentsPreview: '{\n  "city": "Berlin"\n}',
-      },
-    },
-    "extension_tool",
-    t,
-  );
-
-  assert.equal(view.title, "extension_tool");
-  assert.match(
-    view.body,
-    /^Extension tool requires confirmation\nExtension: weather\nTool: forecast\n\nArguments\n\{\n  "city": "Berlin"\n\}$/u,
-  );
-});
-
 test("lazy tool_call approval distinguishes built-in, MCP, and unknown providers", () => {
   const builtIn = buildApprovalPromptView(
     {
