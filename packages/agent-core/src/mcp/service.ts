@@ -49,6 +49,11 @@ import {
 } from "./catalog-snapshot.js";
 import { parseMcpToolApprovalAnnotations } from "./approval-annotations.js";
 import { McpAppToolApprovalRequiredError, McpConfigError, McpConnectionError } from "./errors.js";
+import {
+  mcpExtensionServerKey,
+  type McpExtensionServerTarget,
+  type McpExtensionTransportProvider,
+} from "./extension-transport.js";
 import { McpRegistry } from "./registry.js";
 import {
   SPIRIT_UI_CALL_TOOL_TIMEOUT_MS,
@@ -158,6 +163,8 @@ export interface McpServiceOptions {
   enableMcpApps?: boolean;
   /** Idle TTL before closing an unused pooled MCP connection. Defaults to 10 minutes. */
   idleTimeoutMs?: number;
+  /** Connects servers whose transport is `extension`; without it they stay unavailable. */
+  extensionTransports?: McpExtensionTransportProvider;
 }
 
 export interface McpConfigSource {
@@ -199,6 +206,29 @@ export class McpService {
     private readonly serviceOptions: McpServiceOptions = {},
   ) {
     this.registry.replaceConfig({ servers: {} });
+    this.stopWatchingExtensionTransports = serviceOptions.extensionTransports?.onAvailabilityChange(
+      (target) => this.handleExtensionServerAvailability(target),
+    );
+  }
+
+  private readonly stopWatchingExtensionTransports: (() => void) | undefined;
+
+  /** A host started or stopped serving an extension server: reconnect and rediscover its tools. */
+  private handleExtensionServerAvailability(target: McpExtensionServerTarget): void {
+    const key = mcpExtensionServerKey(target);
+    for (const server of Object.values(this.loadedConfigStore.resolved)) {
+      if (
+        server.transport.type !== "extension" ||
+        mcpExtensionServerKey(server.transport) !== key
+      ) {
+        continue;
+      }
+      const pooled = this.connectionPool.get(server.name);
+      if (pooled) {
+        void this.evictPooledConnection(server.name, pooled, `extensionHost:${server.name}`);
+      }
+      this.invalidateToolingCacheForServer(server.name);
+    }
   }
 
   toolDefinitionsJson(): JsonValue[] {
@@ -1027,6 +1057,7 @@ export class McpService {
       return;
     }
     this.disposed = true;
+    this.stopWatchingExtensionTransports?.();
     this.pendingInvalidationRefresh = false;
     const entries = [...this.connectionPool.entries()];
     this.connectionPool.clear();
@@ -1183,6 +1214,9 @@ export class McpService {
         digest,
         connection: new SdkMcpConnection(undefined, {
           mcpAppsUi: this.serviceOptions.enableMcpApps === true,
+          ...(this.serviceOptions.extensionTransports
+            ? { extensionTransports: this.serviceOptions.extensionTransports }
+            : {}),
           ...(this.extensionServerOwnershipStore[server.name]
             ? { ownership: this.extensionServerOwnershipStore[server.name] }
             : {}),
@@ -1531,6 +1565,14 @@ export class McpService {
     resourceEntries: McpResourceIndexEntry[],
     prompts: Map<string, McpPromptCatalogEntry[]>,
   ): Promise<{ state: McpServerRuntimeState; cachedTools: number; lastError?: string }> {
+    if (
+      server.transport.type === "extension" &&
+      !this.serviceOptions.extensionTransports?.isAvailable(server.transport)
+    ) {
+      // Not an error: the hosting app (for example Desktop) is simply not attached right now.
+      this.registry.setServerState(server.name, "idle", { cachedTools: 0 });
+      return { state: "idle", cachedTools: 0 };
+    }
     this.registry.setServerState(server.name, "loading", { cachedTools: 0 });
     try {
       return await this.withConnection(
@@ -1806,6 +1848,8 @@ async function resolveRuntimeTransportConfig(
         ...transport,
         headers: resolveEnvRecord(transport.headers, (name) => lookupEnvValue(lookup, name)),
       };
+    case "extension":
+      return transport;
   }
 }
 
@@ -1958,6 +2002,12 @@ function transportConfigForRust(transport: McpServerConfig["transport"]): JsonVa
         type: "http",
         url: transport.url,
         ...(transport.headers === undefined ? {} : { headers: transport.headers }),
+        ...(transport.timeoutMs === undefined ? {} : { timeout_ms: transport.timeoutMs }),
+      };
+    case "extension":
+      return {
+        type: "extension",
+        ...(transport.extensionId === undefined ? {} : { extension_id: transport.extensionId }),
         ...(transport.timeoutMs === undefined ? {} : { timeout_ms: transport.timeoutMs }),
       };
   }
