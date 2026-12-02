@@ -1391,6 +1391,11 @@ export class NodeHostToolService<
     return realpath(raw);
   }
 
+  /** Canonical absolute path `read_file` would read for `input`. */
+  async resolveReadFilePath(input: string): Promise<string> {
+    return (await this.resolveReadFileTarget(input)).canonicalPath;
+  }
+
   private async resolveReadFileTarget(input: string): Promise<ResolvedReadFileTarget> {
     const trimmed = input.trim();
     if (!trimmed) {

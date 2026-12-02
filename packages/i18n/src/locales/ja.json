@@ -896,7 +896,8 @@
       "deleteFile": "ファイルの削除",
       "applyPatch": "パッチの適用",
       "lazyBuiltInToolCall": "組み込み tool_call",
-      "lazyToolCall": "tool_call"
+      "lazyToolCall": "tool_call",
+      "useResource": "{{product.name}}に{{subject}}の使用を許可しますか？"
     },
     "field": {
       "path": "パス：{{path}}",
@@ -1303,7 +1304,8 @@
         "readFile": "{{product.name}}に{{path}}の読み取りを許可しますか？",
         "listDirectory": "{{product.name}}に{{path}}の一覧表示を許可しますか？",
         "mcpTool": "{{product.name}}に{{server}}の{{tool}}の呼び出しを許可しますか？",
-        "tool": "{{product.name}}に{{tool}}の呼び出しを許可しますか？"
+        "tool": "{{product.name}}に{{tool}}の呼び出しを許可しますか？",
+        "useResource": "{{product.name}}に{{subject}}の使用を許可しますか？"
       }
     },
     "askQuestions": {

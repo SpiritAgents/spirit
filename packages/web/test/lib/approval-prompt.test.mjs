@@ -8,12 +8,25 @@ const en = JSON.parse(
   readFileSync(new URL("../../../../packages/i18n/src/locales/en.json", import.meta.url), "utf8"),
 );
 
-/** Resolves dotted keys against en.json and interpolates {{var}} like i18next. */
-function t(key, options = {}) {
-  const value = key.split(".").reduce((node, part) => node?.[part], en);
-  assert.equal(typeof value, "string", `missing en locale key: ${key}`);
-  return value.replace(/\{\{(\w+)\}\}/g, (_, name) => String(options[name] ?? ""));
+const zhCN = JSON.parse(
+  readFileSync(
+    new URL("../../../../packages/i18n/src/locales/zh-CN.json", import.meta.url),
+    "utf8",
+  ),
+);
+
+/** Resolves dotted keys against a locale and interpolates {{var}} / {{a.b}} like i18next. */
+function translatorFor(locale) {
+  return (key, options = {}) => {
+    const value = key.split(".").reduce((node, part) => node?.[part], locale);
+    assert.equal(typeof value, "string", `missing locale key: ${key}`);
+    return value.replace(/\{\{([\w.]+)\}\}/g, (_, name) =>
+      String(name.split(".").reduce((node, part) => node?.[part], options) ?? ""),
+    );
+  };
 }
+
+const t = translatorFor(en);
 
 test("shell approval uses the reason as title and the raw command as body", () => {
   const view = buildApprovalPromptView(
@@ -330,4 +343,19 @@ test("hook approval passes the message through and falls back when absent", () =
 
   const withoutMessage = buildApprovalPromptView({ kind: "hook", message: undefined }, "shell", t);
   assert.equal(withoutMessage.body, "Hook requested approval for shell.");
+});
+
+test("resource access approval asks only to use the subject, with CJK-aware spacing", () => {
+  const prompt = {
+    kind: "tool",
+    request: { kind: "mcp_access", server: "browser", subject: "https://example.com" },
+  };
+  assert.deepEqual(buildApprovalPromptView(prompt, "tool_call", t), {
+    title: "Allow Spirit to use https://example.com?",
+    body: "",
+  });
+  assert.equal(
+    buildApprovalPromptView(prompt, "tool_call", translatorFor(zhCN)).title,
+    "是否允许 Spirit 使用 https://example.com？",
+  );
 });

@@ -219,6 +219,18 @@ pub(crate) enum BridgeToolApprovalRequest {
         #[serde(rename = "overviewChars")]
         overview_chars: u64,
     },
+    /// First use of a `spirit/access` resource, such as a browser tab.
+    #[serde(rename = "mcp_access")]
+    McpAccess {
+        server: String,
+        subject: String,
+        #[serde(
+            rename = "serverTitle",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        server_title: Option<String>,
+    },
     #[serde(rename = "lazy_tool_call")]
     LazyToolCall {
         provider: String,

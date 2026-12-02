@@ -130,6 +130,8 @@ export interface McpToolIndexEntry {
   inputSchema: import("../ports.js").JsonValue;
   annotations?: McpToolApprovalAnnotations;
   ui?: import("./apps.js").McpToolUiMeta;
+  /** `spirit/access` declaration; see ./access.ts. */
+  access?: import("./access.js").McpToolAccess;
 }
 
 export interface ToolAgentMcpToolCatalogToolEntry {

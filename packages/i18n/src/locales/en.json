@@ -929,7 +929,8 @@
       "deleteFile": "Delete File",
       "applyPatch": "Apply Patch",
       "lazyBuiltInToolCall": "built-in tool_call",
-      "lazyToolCall": "tool_call"
+      "lazyToolCall": "tool_call",
+      "useResource": "Allow {{product.name}} to use {{subject}}?"
     },
     "field": {
       "path": "Path: {{path}}",
@@ -1336,7 +1337,8 @@
         "readFile": "Allow {{product.name}} to read {{path}}?",
         "listDirectory": "Allow {{product.name}} to list {{path}}?",
         "mcpTool": "Allow {{product.name}} to call {{tool}} from {{server}}?",
-        "tool": "Allow {{product.name}} to call {{tool}}?"
+        "tool": "Allow {{product.name}} to call {{tool}}?",
+        "useResource": "Allow {{product.name}} to use {{subject}}?"
       }
     },
     "askQuestions": {

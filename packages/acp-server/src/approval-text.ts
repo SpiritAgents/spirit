@@ -1,4 +1,5 @@
 import type { JsonValue, ToolApprovalPrompt, ToolApprovalRequest } from "@spiritagent/agent-core";
+import { product } from "@spiritagent/product";
 import { mcpDisplayName } from "@spiritagent/sessions/lib/lazy-tool-call-display";
 
 /**
@@ -60,6 +61,8 @@ function approvalRequestText(request: ToolApprovalRequest): string {
         `Run approval: ${automationApprovalLevelLabel(request.approvalLevel)}\n` +
         `Overview length: ${request.overviewChars} characters`
       );
+    case "mcp_access":
+      return `Allow ${product.name} to use ${request.subject}?`;
     case "lazy_tool_call": {
       const argsText =
         request.arguments === undefined ? "(none)" : JSON.stringify(request.arguments, null, 2);

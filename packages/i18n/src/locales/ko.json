@@ -896,7 +896,8 @@
       "deleteFile": "파일 삭제",
       "applyPatch": "패치 적용",
       "lazyBuiltInToolCall": "기본 제공 tool_call",
-      "lazyToolCall": "tool_call"
+      "lazyToolCall": "tool_call",
+      "useResource": "{{product.name}} 앱의 {{subject}} 사용을 허용하시겠습니까?"
     },
     "field": {
       "path": "경로: {{path}}",
@@ -1303,7 +1304,8 @@
         "readFile": "{{product.name}} 앱의 {{path}} 읽기를 허용하시겠습니까?",
         "listDirectory": "{{product.name}} 앱의 {{path}} 목록 보기를 허용하시겠습니까?",
         "mcpTool": "{{product.name}} 앱의 {{server}} 서버 {{tool}} 호출을 허용하시겠습니까?",
-        "tool": "{{product.name}} 앱의 {{tool}} 호출을 허용하시겠습니까?"
+        "tool": "{{product.name}} 앱의 {{tool}} 호출을 허용하시겠습니까?",
+        "useResource": "{{product.name}} 앱의 {{subject}} 사용을 허용하시겠습니까?"
       }
     },
     "askQuestions": {

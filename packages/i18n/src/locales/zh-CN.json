@@ -904,7 +904,8 @@
       "deleteFile": "删除文件",
       "applyPatch": "应用补丁",
       "lazyBuiltInToolCall": "内置 tool_call",
-      "lazyToolCall": "tool_call"
+      "lazyToolCall": "tool_call",
+      "useResource": "是否允许{{product.name}}使用{{subject}}？"
     },
     "field": {
       "path": "路径：{{path}}",
@@ -1311,7 +1312,8 @@
         "readFile": "是否允许{{product.name}}读取{{path}}？",
         "listDirectory": "是否允许{{product.name}}列出{{path}}？",
         "mcpTool": "是否允许{{product.name}}调用{{server}}的{{tool}}？",
-        "tool": "是否允许{{product.name}}调用{{tool}}？"
+        "tool": "是否允许{{product.name}}调用{{tool}}？",
+        "useResource": "是否允许{{product.name}}使用{{subject}}？"
       }
     },
     "askQuestions": {

@@ -107,6 +107,7 @@
   "tui.tool.approval.field.server": "Server: %{server}",
   "tui.tool.approval.field.no_arguments": "(none)",
   "tui.tool.approval.web_fetch_warning": "The body will enter the conversation; confirm the source is trustworthy — malicious pages may attempt prompt injection.",
+  "tui.tool.approval.use_resource": "Allow %{product_name} to use %{subject}?",
   "tui.tool.approval.hook_fallback": "Hook requested approval for %{tool}.",
   "tui.tool.approval.level.default": "Default approval",
   "tui.tool.approval.level.auto": "Auto-approval",

@@ -107,6 +107,7 @@
   "tui.tool.approval.field.server": "服务器：%{server}",
   "tui.tool.approval.field.no_arguments": "（无）",
   "tui.tool.approval.web_fetch_warning": "网页正文将进入对话；请确认来源可信——恶意页面可能尝试提示词注入。",
+  "tui.tool.approval.use_resource": "是否允许 %{product_name} 使用 %{subject}？",
   "tui.tool.approval.hook_fallback": "挂钩请求对 %{tool} 进行审批。",
   "tui.tool.approval.level.default": "默认审批",
   "tui.tool.approval.level.auto": "自动审批",

@@ -17,6 +17,7 @@ import {
   type RuntimeSubagentSessionArchiveEntry,
   type RuntimeSubagentSessionSummary,
   type AgentMode,
+  McpAccessGrants,
   McpAppToolApprovalRequiredError,
   type SubagentSessionExecutionRequest,
   type SessionTaskContext,
@@ -385,6 +386,8 @@ export class SessionManager {
     );
   }
 
+  private readonly mcpAccessGrantsBySession = new Map<string, McpAccessGrants>();
+
   /**
    * Opens a session. With an ID this is idempotent: a live session is returned as is, a stored
    * one is restored, and concurrent opens of the same session share one runtime.
@@ -470,6 +473,7 @@ export class SessionManager {
     });
     if (params.agentMode) await runtimeResult.setAgentMode(params.agentMode);
     this.attachDesktopMcpUiOpener(sessionId, runtimeResult, params.hostKind);
+    this.attachMcpAccessGrants(sessionId, runtimeResult);
 
     const subagentOrigin = runtimeResult.origin?.subagentOrigin;
     const info: ServerSessionInfo = {
@@ -2241,6 +2245,7 @@ export class SessionManager {
       fresh.setLoopEnabled(old.runtime.loopEnabled());
       await fresh.setAgentMode(mode);
       this.attachDesktopMcpUiOpener(sessionId, fresh, session.createParams.hostKind);
+      this.attachMcpAccessGrants(sessionId, fresh);
       session.runtimeResult = fresh;
       session.info.model = fresh.transportConfig.model;
       await fresh.runSessionStart("resume");
@@ -2321,6 +2326,17 @@ export class SessionManager {
 
   pendingExtensionUiSessionId(requestId: string): string | undefined {
     return this.pendingExtensionUi.get(requestId)?.sessionId;
+  }
+
+  /** spirit/access grants live per root session; a subagent uses its parent's set. */
+  private attachMcpAccessGrants(sessionId: string, runtimeResult: ServerRuntimeResult): void {
+    const parentSessionId = runtimeResult.origin?.subagentOrigin?.parentSessionId;
+    const grants =
+      (parentSessionId ? this.mcpAccessGrantsBySession.get(parentSessionId) : undefined) ??
+      this.mcpAccessGrantsBySession.get(sessionId) ??
+      new McpAccessGrants();
+    this.mcpAccessGrantsBySession.set(sessionId, grants);
+    runtimeResult.toolExecutor.setMcpAccessGrants(grants);
   }
 
   private attachDesktopMcpUiOpener(
@@ -2496,6 +2512,7 @@ export class SessionManager {
     delete session.agentWriter;
     session.closing = true;
     this.attachments.delete(sessionId);
+    this.mcpAccessGrantsBySession.delete(sessionId);
     for (const [requestId, pending] of this.pendingTrustRequests) {
       if (pending.sessionId !== sessionId) continue;
       this.pendingTrustRequests.delete(requestId);

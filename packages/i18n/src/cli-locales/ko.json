@@ -107,6 +107,7 @@
   "tui.tool.approval.field.server": "서버: %{server}",
   "tui.tool.approval.field.no_arguments": "(없음)",
   "tui.tool.approval.web_fetch_warning": "페이지 본문이 대화에 포함됩니다. 악성 페이지가 프롬프트 인젝션을 시도할 수 있으므로 신뢰할 수 있는 소스인지 확인하세요.",
+  "tui.tool.approval.use_resource": "%{product_name} 앱의 %{subject} 사용을 허용하시겠습니까?",
   "tui.tool.approval.hook_fallback": "Hook이 %{tool} 승인을 요청했습니다.",
   "tui.tool.approval.level.default": "기본 승인",
   "tui.tool.approval.level.auto": "자동 승인",

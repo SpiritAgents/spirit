@@ -29,6 +29,8 @@ export function buildAutoApprovalReviewPrompt(input: ToolAutoReviewInput): strin
       : []),
     formatJsonSection("host_approval_context", input.hostApprovalContext),
     "",
+    "An `mcp_access` request in host_approval_context grants the session ongoing, unreviewed use of that resource (for example full control of a browser tab whose page origin is `subject`); judge whether the task needs that resource, not only this one call.",
+    "",
     "Examples that are usually safe to allow:",
     "- Read-only workspace operations (read_file, grep, glob, ls inside the project)",
     "- git commit or git push to a non-main feature branch",

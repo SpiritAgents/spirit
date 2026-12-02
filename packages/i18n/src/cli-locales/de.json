@@ -107,6 +107,7 @@
   "tui.tool.approval.field.server": "Server: %{server}",
   "tui.tool.approval.field.no_arguments": "(keine)",
   "tui.tool.approval.web_fetch_warning": "Der Seiteninhalt gelangt in die Konversation; bestätige, dass die Quelle vertrauenswürdig ist — bösartige Seiten könnten Prompt Injection versuchen.",
+  "tui.tool.approval.use_resource": "Darf %{product_name} %{subject} verwenden?",
   "tui.tool.approval.hook_fallback": "Hook hat eine Genehmigung für %{tool} angefordert.",
   "tui.tool.approval.level.default": "Standardgenehmigung",
   "tui.tool.approval.level.auto": "Automatische Genehmigung",

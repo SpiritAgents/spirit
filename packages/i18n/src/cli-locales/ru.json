@@ -107,6 +107,7 @@
   "tui.tool.approval.field.server": "Сервер: %{server}",
   "tui.tool.approval.field.no_arguments": "(нет)",
   "tui.tool.approval.web_fetch_warning": "Содержимое страницы попадёт в разговор; убедитесь, что источник заслуживает доверия — вредоносные страницы могут пытаться внедрить промпт.",
+  "tui.tool.approval.use_resource": "Разрешить %{product_name} использовать %{subject}?",
   "tui.tool.approval.hook_fallback": "Хук запросил одобрение для %{tool}.",
   "tui.tool.approval.level.default": "Обычное подтверждение",
   "tui.tool.approval.level.auto": "Автоподтверждение",

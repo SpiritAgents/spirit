@@ -896,7 +896,8 @@
       "deleteFile": "Excluir arquivo",
       "applyPatch": "Aplicar patch",
       "lazyBuiltInToolCall": "tool_call interno",
-      "lazyToolCall": "tool_call"
+      "lazyToolCall": "tool_call",
+      "useResource": "Permitir ao {{product.name}} usar {{subject}}?"
     },
     "field": {
       "path": "Caminho: {{path}}",
@@ -1303,7 +1304,8 @@
         "readFile": "Permitir ao {{product.name}} ler {{path}}?",
         "listDirectory": "Permitir ao {{product.name}} listar {{path}}?",
         "mcpTool": "Permitir ao {{product.name}} chamar {{tool}} de {{server}}?",
-        "tool": "Permitir ao {{product.name}} chamar {{tool}}?"
+        "tool": "Permitir ao {{product.name}} chamar {{tool}}?",
+        "useResource": "Permitir ao {{product.name}} usar {{subject}}?"
       }
     },
     "askQuestions": {

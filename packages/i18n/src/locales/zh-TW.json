@@ -896,7 +896,8 @@
       "deleteFile": "刪除檔案",
       "applyPatch": "套用修補",
       "lazyBuiltInToolCall": "內建 tool_call",
-      "lazyToolCall": "tool_call"
+      "lazyToolCall": "tool_call",
+      "useResource": "是否允許{{product.name}}使用{{subject}}？"
     },
     "field": {
       "path": "路徑：{{path}}",
@@ -1303,7 +1304,8 @@
         "readFile": "是否允許{{product.name}}讀取{{path}}？",
         "listDirectory": "是否允許{{product.name}}列出{{path}}？",
         "mcpTool": "是否允許{{product.name}}呼叫{{server}}的{{tool}}？",
-        "tool": "是否允許{{product.name}}呼叫{{tool}}？"
+        "tool": "是否允許{{product.name}}呼叫{{tool}}？",
+        "useResource": "是否允許{{product.name}}使用{{subject}}？"
       }
     },
     "askQuestions": {

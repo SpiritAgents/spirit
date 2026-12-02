@@ -107,6 +107,7 @@
   "tui.tool.approval.field.server": "伺服器：%{server}",
   "tui.tool.approval.field.no_arguments": "（無）",
   "tui.tool.approval.web_fetch_warning": "網頁內容將進入對話；請確認來源可信——惡意頁面可能嘗試提示注入。",
+  "tui.tool.approval.use_resource": "是否允許 %{product_name} 使用 %{subject}？",
   "tui.tool.approval.hook_fallback": "掛鉤要求對 %{tool} 進行審批。",
   "tui.tool.approval.level.default": "預設核准",
   "tui.tool.approval.level.auto": "自動核准",

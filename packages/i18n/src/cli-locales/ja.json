@@ -107,6 +107,7 @@
   "tui.tool.approval.field.server": "サーバー：%{server}",
   "tui.tool.approval.field.no_arguments": "（なし）",
   "tui.tool.approval.web_fetch_warning": "ページの本文が会話に取り込まれます。悪意のあるページがプロンプトインジェクションを試みる可能性があるため、信頼できるソースか確認してください。",
+  "tui.tool.approval.use_resource": "%{product_name} に %{subject} の使用を許可しますか？",
   "tui.tool.approval.hook_fallback": "フックが %{tool} の承認を要求しました。",
   "tui.tool.approval.level.default": "デフォルト承認",
   "tui.tool.approval.level.auto": "自動承認",

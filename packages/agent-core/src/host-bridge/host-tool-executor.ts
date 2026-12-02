@@ -59,7 +59,9 @@ import {
 } from "../lsp/tool-request.js";
 import type { LspDiagnosticsToolRequest } from "../lsp/types.js";
 import type { LspHostBindings, LspHostServiceInstance } from "./lsp-host-bindings.js";
+import { McpAccessGrants } from "../mcp/access.js";
 import { McpService, type McpCallToolOptions, type McpToolRequest } from "../mcp/service.js";
+import { parseLazyToolGatewayArguments } from "../tool-gateway/parse.js";
 import type { McpUiOpener } from "../mcp/spirit-ui.js";
 import { TOOL_CALL_TOOL_NAME } from "../tool-gateway/definitions.js";
 import {
@@ -104,9 +106,13 @@ export interface LocalHostToolService {
   backgroundStatusText?(request: JsonValue): string | undefined;
   abortRunningShell?(): void;
   setTodoScope?(scope: { sessionId: string } | undefined): void;
+  /** Canonical absolute path `read_file` would read for `path`. */
+  resolveReadFilePath?(path: string): Promise<string>;
 }
 
 export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
+  private mcpAccessGrants = new McpAccessGrants();
+  private readonly mcpAccessPaths = new WeakMap<object, Record<string, string | string[]>>();
   private hostToolDefinitionsCache: JsonValue = [];
   private todoToolDefinitionsCache: JsonValue[] = [];
   private dreamToolDefinitionsCache: JsonValue[] = [];
@@ -435,6 +441,10 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
       return { kind: "allowed" };
     }
     if (this.mcp.isLazyToolGatewayToolRequest(request)) {
+      const accessDecision = await this.authorizeMcpAccess(request);
+      if (accessDecision) {
+        return accessDecision;
+      }
       return authorizeLazyToolGatewayRequest(
         request,
         this.approvalLevel,
@@ -516,7 +526,11 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
       );
     }
     if (this.mcp.isLazyToolGatewayToolRequest(request)) {
-      return this.mcp.executeLazyToolGatewayToolRequestWithUi(request, this.mcpCallToolOptions());
+      const resolvedPaths = this.mcpAccessPaths.get(request);
+      return this.mcp.executeLazyToolGatewayToolRequestWithUi(request, {
+        ...this.mcpCallToolOptions(),
+        access: { grants: this.mcpAccessGrants, ...(resolvedPaths ? { resolvedPaths } : {}) },
+      });
     }
     if (this.mcp.isToolRequest(request)) {
       return this.executeLocalMcpTool(request);
@@ -795,6 +809,90 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
       });
       throw error;
     }
+  }
+
+  /** Shares a root session's `spirit/access` grants; see McpAccessGrants. */
+  setMcpAccessGrants(grants: McpAccessGrants): void {
+    this.mcpAccessGrants = grants;
+  }
+
+  /**
+   * `spirit/access` authorization for an MCP call, or undefined when the tool declares none.
+   * Granted resources and workspace paths need no approval; a call that would need more than one
+   * approval is refused so no approval is skipped.
+   */
+  private async authorizeMcpAccess(request: JsonValue): Promise<AuthorizationDecision | undefined> {
+    if (!this.mcp.isLazyToolGatewayToolRequest(request)) {
+      return undefined;
+    }
+    const target = lookupMcpToolCallTarget(request, (server, tool) => ({ server, tool }));
+    const access = target ? this.mcp.lookupToolAccess(target.server, target.tool) : undefined;
+    if (!target || !access) {
+      return undefined;
+    }
+    const parsed = parseLazyToolGatewayArguments(request.name, request.argumentsJson);
+    const args = isJsonObject(parsed.arguments ?? {})
+      ? ((parsed.arguments ?? {}) as Record<string, JsonValue>)
+      : undefined;
+    if (!args) {
+      return { kind: "denied", reason: "MCP tool arguments must be a JSON object" };
+    }
+    const approvals: AuthorizationDecision[] = [];
+
+    if (access.scope) {
+      const key = access.argument ? args[access.argument] : undefined;
+      if (access.argument && (typeof key !== "string" || !key)) {
+        return { kind: "denied", reason: `${access.argument} must be a non-empty string` };
+      }
+      const granted =
+        typeof key === "string" && this.mcpAccessGrants.has(target.server, access.scope, key);
+      if (!granted && this.approvalLevel !== "bypass-approval") {
+        const subject = await this.mcp.resolveAccessSubject(target.server, target.tool, args);
+        const titles = this.mcp.lookupToolDisplayTitles(target.server, target.tool);
+        approvals.push({
+          kind: "need-approval",
+          approval: {
+            kind: "mcp_access",
+            server: target.server,
+            subject,
+            ...(titles?.serverTitle ? { serverTitle: titles.serverTitle } : {}),
+          },
+        });
+      }
+    }
+
+    if (access.paths.length > 0) {
+      if (!this.localHostService?.resolveReadFilePath) {
+        return { kind: "denied", reason: "Local file paths are unavailable in this host." };
+      }
+      const resolvedPaths: Record<string, string | string[]> = {};
+      for (const { argument } of access.paths) {
+        const value = args[argument];
+        if (value === undefined) continue;
+        const values = Array.isArray(value) ? value : [value];
+        if (!values.every((item): item is string => typeof item === "string" && item.length > 0)) {
+          return { kind: "denied", reason: `${argument} must contain file paths` };
+        }
+        const canonical: string[] = [];
+        for (const item of values) {
+          canonical.push(await this.localHostService.resolveReadFilePath(item));
+          const decision = await this.localHostService.authorize({ name: "read_file", path: item });
+          if (decision.kind === "denied") return decision;
+          if (decision.kind === "need-approval") approvals.push(decision);
+        }
+        resolvedPaths[argument] = Array.isArray(value) ? canonical : canonical[0]!;
+      }
+      this.mcpAccessPaths.set(request, resolvedPaths);
+    }
+
+    if (approvals.length > 1) {
+      return {
+        kind: "denied",
+        reason:
+          "This call needs several separate approvals (resource access and files outside the workspace). Use the resource in a call without outside files first, then pass one outside file per call.",
+      };
+    }
+    return approvals[0] ?? { kind: "allowed" };
   }
 
   private mcpCallToolOptions(): McpCallToolOptions | undefined {

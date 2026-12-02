@@ -805,6 +805,18 @@ export type ToolApprovalRequest =
       overviewChars: number;
     }
   | {
+      /**
+       * First use of a `spirit/access` resource: approving lets the session (and its subagents)
+       * use the resource without further approval.
+       */
+      kind: "mcp_access";
+      server: string;
+      /** Short server-provided description of the resource, such as a page origin. */
+      subject: string;
+      /** The server's advertised `serverInfo.title`, when known. */
+      serverTitle?: string;
+    }
+  | {
       kind: "lazy_tool_call";
       provider: string;
       server: string;

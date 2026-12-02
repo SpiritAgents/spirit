@@ -50,6 +50,10 @@ test("every approval asks whether the product may act, with CJK-aware spacing", 
     body({ kind: "create_plan", planName: "迁移方案", contentChars: 1 }),
     `是否允许 ${P} 创建计划迁移方案？`,
   );
+  assert.equal(
+    body({ kind: "mcp_access", server: "browser", subject: "https://example.com" }),
+    `是否允许 ${P} 使用 https://example.com？`,
+  );
 
   await i18n.changeLanguage("ja");
   assert.equal(body(shell("単体テストを実行")), `${P} に「単体テストを実行」を許可しますか？`);

@@ -50,6 +50,12 @@ import {
 import { parseMcpToolApprovalAnnotations } from "./approval-annotations.js";
 import { McpAppToolApprovalRequiredError, McpConfigError, McpConnectionError } from "./errors.js";
 import {
+  grantedAccessKeysFromResult,
+  parseMcpToolAccessMeta,
+  type McpAccessCallContext,
+  type McpToolAccess,
+} from "./access.js";
+import {
   mcpExtensionServerKey,
   type McpExtensionServerTarget,
   type McpExtensionTransportProvider,
@@ -139,6 +145,8 @@ export type McpExtraConfigProvider = () => McpExtraConfigFile | Promise<McpExtra
 
 export interface McpCallToolOptions {
   uiOpener?: McpUiOpener;
+  /** Grants and authorized paths for tools that declare `spirit/access`. */
+  access?: McpAccessCallContext;
 }
 
 const DEFAULT_MCP_POOL_IDLE_TIMEOUT_MS = 10 * 60_000;
@@ -261,6 +269,22 @@ export class McpService {
 
   lookupToolUiMeta(serverName: string, toolName: string): McpToolUiMeta | undefined {
     return findToolIndexEntry(this.toolIndexStore, serverName, toolName)?.ui;
+  }
+
+  lookupToolAccess(serverName: string, toolName: string): McpToolAccess | undefined {
+    return findToolIndexEntry(this.toolIndexStore, serverName, toolName)?.access;
+  }
+
+  /** Asks the server for the approval subject of an access-scoped call. */
+  async resolveAccessSubject(
+    serverName: string,
+    toolName: string,
+    args: Record<string, unknown>,
+  ): Promise<string> {
+    const server = await this.requireConnectableServer(serverName);
+    return this.withConnection(server, (connection) =>
+      connection.resolveAccessSubject(toolName, args),
+    );
   }
 
   lookupToolApprovalAnnotations(
@@ -750,11 +774,24 @@ export class McpService {
           throw new McpConfigError("MCP tool arguments must be a JSON object");
         }
 
+        const access = findToolIndexEntry(
+          this.toolIndexStore,
+          server.name,
+          request.toolName,
+        )?.access;
+        if (access && options?.access) {
+          args = applyAccessBeforeCall(server.name, access, args ?? {}, options.access);
+        }
         const result = await connection.callTool(
           request.toolName,
           args,
           options?.uiOpener ? { timeoutMs: SPIRIT_UI_CALL_TOOL_TIMEOUT_MS } : undefined,
         );
+        if (access?.creates && access.scope && options?.access) {
+          for (const key of grantedAccessKeysFromResult(result)) {
+            options.access.grants.add(server.name, access.scope, key);
+          }
+        }
         this.registry.clearServerError(server.name);
         this.registry.setServerState(server.name, "ready", {
           cachedTools: this.registry.get(server.name)?.cachedTools ?? 0,
@@ -1607,6 +1644,7 @@ export class McpService {
                 };
             const annotations = parseMcpToolApprovalAnnotations(tool.annotations);
             const ui = parseMcpToolUiMeta(tool as { _meta?: Record<string, unknown> });
+            const access = parseMcpToolAccessMeta((tool as Record<string, unknown>)["_meta"]);
             if (ui?.resourceUri) {
               referencedUiUris.add(ui.resourceUri);
             }
@@ -1622,6 +1660,7 @@ export class McpService {
               inputSchema,
               ...(annotations ? { annotations } : {}),
               ...(ui ? { ui } : {}),
+              ...(access ? { access } : {}),
             });
           }
 
@@ -1792,6 +1831,35 @@ function retainUnoverlaidExtensionOwnership(
 
 function mcpConfigDigest(config: McpConfigFile): string {
   return createHash("sha1").update(JSON.stringify(config)).digest("hex");
+}
+
+/**
+ * Reaching execution means the call was authorized (granted, approved, or bypassed), so an
+ * argument-keyed resource becomes granted; path arguments take their authorized canonical form.
+ */
+function applyAccessBeforeCall(
+  serverName: string,
+  access: McpToolAccess,
+  args: Record<string, unknown>,
+  context: McpAccessCallContext,
+): Record<string, unknown> {
+  if (access.scope && access.argument) {
+    const key = args[access.argument];
+    if (typeof key === "string" && key) {
+      context.grants.add(serverName, access.scope, key);
+    }
+  }
+  if (!context.resolvedPaths) {
+    return args;
+  }
+  const next = { ...args };
+  for (const { argument } of access.paths) {
+    const resolved = context.resolvedPaths[argument];
+    if (resolved !== undefined) {
+      next[argument] = resolved;
+    }
+  }
+  return next;
 }
 
 async function resolveRuntimeServerConfig(
