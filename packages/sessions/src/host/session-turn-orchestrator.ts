@@ -22,11 +22,7 @@ import { normalizeTimelineSnapshotForPersistence } from "./chat-schema.js";
 import { spreadChipNavigateMeta } from "../lib/composer-chip-navigate-meta.js";
 import type { ComposerChipNavigateMeta } from "../lib/composer-chip-navigate-meta.js";
 import { toolMessageKey } from "./message-ordering.js";
-import {
-  runtimeEventsIncludeAppliedResponsesBuiltInToolPreview,
-  splitRuntimeEventsForIncrementalFinishTaskPreview,
-  splitRuntimeEventsForIncrementalResponsesBuiltInToolPreview,
-} from "./runtime-event-orchestrator.js";
+import { applyDrainedRuntimeEvents } from "./runtime-event-orchestrator.js";
 import {
   canDrainQueuedUserTurn,
   explicitWorkspaceFilesFromQueuedItem,
@@ -62,13 +58,8 @@ type RuntimeEventsFacade = {
   clearTurnErrorRetryState(): void;
 };
 
-type AssistantMessagesFacade = {
-  handleMessageRemoved(index: number, messageId: number, reason: string): void;
-};
-
 type TurnOrchestration = {
   runtimeEvents: RuntimeEventsFacade;
-  assistantMessages: AssistantMessagesFacade;
 };
 
 export interface SubmitUserTurnAfterInitializedOptions {
@@ -223,13 +214,6 @@ export async function submitUserTurnAfterInitializedCommand(
       });
     } catch (error) {
       bundle.currentTurnSkills = [];
-      ctx
-        .orchestrationFor(bundle)
-        .assistantMessages.handleMessageRemoved(
-          bundle.messages.length - 1,
-          userMessage.id,
-          "send-user-rollback",
-        );
       bundle.messages.pop();
       ctx.rebuildMessageTimelineFromMessages(bundle);
       throw error;
@@ -260,13 +244,6 @@ export async function submitUserTurnAfterInitializedCommand(
     applyDrainedRuntimeHostEvents(ctx, bundle, runtime.drainEvents());
   } catch (error) {
     bundle.currentTurnSkills = [];
-    ctx
-      .orchestrationFor(bundle)
-      .assistantMessages.handleMessageRemoved(
-        bundle.messages.length - 1,
-        userMessage.id,
-        "send-user-rollback",
-      );
     bundle.messages.pop();
     ctx.rebuildMessageTimelineFromMessages(bundle);
     throw error;
@@ -590,9 +567,7 @@ export async function replyPendingApprovalCommand(
     if (runtimeDecision.kind === "guidance" && runtimeDecision.userMessage.trim()) {
       ctx.insertUserApprovalReplyMessage(
         runtimeDecision.userMessage.trim(),
-        pendingApproval?.requestId === requestId &&
-          pendingApproval &&
-          !pendingApproval.codeModeInner
+        pendingApproval && (requestId === undefined || pendingApproval.requestId === requestId)
           ? toolMessageKey(pendingApproval)
           : undefined,
       );
@@ -638,25 +613,15 @@ export function applyDrainedRuntimeHostEvents(
   drained: RuntimeEvent<DesktopToolRequest>[],
 ): boolean {
   const orchestration = ctx.orchestrationFor(bundle);
-  const queued = [...bundle.deferredRuntimeHostEvents, ...drained];
-  bundle.deferredRuntimeHostEvents = [];
-  const splitFinish = splitRuntimeEventsForIncrementalFinishTaskPreview(queued);
-  const splitBuiltin = splitRuntimeEventsForIncrementalResponsesBuiltInToolPreview(
-    splitFinish.toApply,
-    bundle.responsesBuiltInPreviewSeenCallIds,
-  );
-  bundle.deferredRuntimeHostEvents = [...splitFinish.deferred, ...splitBuiltin.deferred];
-  orchestration.runtimeEvents.applyRuntimeHostEvents(splitBuiltin.toApply);
-  for (const event of splitBuiltin.toApply) {
-    if (
-      event.kind === "streaming-tool-preview" &&
-      runtimeEventsIncludeAppliedResponsesBuiltInToolPreview([event])
-    ) {
-      bundle.responsesBuiltInPreviewSeenCallIds.add(event.toolCallId);
-    }
-  }
+  const { appliedCount, deferredEvents } = applyDrainedRuntimeEvents({
+    drained,
+    deferredEvents: bundle.deferredRuntimeHostEvents,
+    responsesBuiltInPreviewSeenCallIds: bundle.responsesBuiltInPreviewSeenCallIds,
+    applyEvents: (events) => orchestration.runtimeEvents.applyRuntimeHostEvents(events),
+  });
+  bundle.deferredRuntimeHostEvents = deferredEvents;
   bundle.messages = bundle.messageTimeline.toMessages();
-  if (splitBuiltin.toApply.length === 0) {
+  if (appliedCount === 0) {
     return false;
   }
   bundle.conversationRevision += 1;

@@ -5,6 +5,7 @@ import {
   resolveRemoteUserSessionTarget,
 } from "../../../../packages/sessions/dist/host/remote-runtime.js";
 import { replyPendingApprovalCommand } from "../../../../packages/sessions/dist/host/session-turn-orchestrator.js";
+import { DesktopMessageTimeline } from "../../../../packages/sessions/dist/host/message-timeline.js";
 
 test("remote replies preserve the displayed input identity rather than the latest snapshot", async () => {
   const calls = [];
@@ -57,6 +58,100 @@ test("a stale guidance reply does not insert a user bubble before the daemon acc
     /no longer pending/,
   );
   assert.deepEqual(messages, []);
+});
+
+test("inner approval guidance anchors the inline user reply to the inner tool card", async () => {
+  let nextMessageId = 1;
+  const timeline = new DesktopMessageTimeline({
+    allocateMessageId: () => nextMessageId++,
+  });
+  timeline.beginUserTurn("run script");
+  timeline.beginAssistantSegment("initial");
+  timeline.upsertToolMessage("exec-1", {
+    toolCallId: "exec-1",
+    toolName: "execute",
+    phase: "running",
+    headline: "Executing",
+    detailLines: [],
+  });
+  timeline.upsertToolMessage("exec-1#cm1", {
+    toolCallId: "exec-1#cm1",
+    toolName: "shell",
+    parentToolCallId: "exec-1",
+    phase: "pending-approval",
+    headline: "Run command",
+    detailLines: [],
+  });
+  timeline.upsertToolMessage("exec-1#cm2", {
+    toolCallId: "exec-1#cm2",
+    toolName: "read_file",
+    parentToolCallId: "exec-1",
+    phase: "succeeded",
+    headline: "Read",
+    detailLines: [],
+  });
+
+  const bundle = {
+    messageTimeline: timeline,
+    messages: timeline.toMessages(),
+  };
+  const anchoredCalls = [];
+  const ctx = {
+    runSerialized: (action) => action(),
+    ensureInitialized: async () => {},
+    activeBundle: () => bundle,
+    requireRuntime: () => ({
+      currentPendingApproval: () => ({
+        requestId: "req-cm-1",
+        toolCallId: "exec-1#cm1",
+        toolName: "shell",
+        codeModeInner: true,
+      }),
+      continuePendingApproval: async () => {},
+      poll: async () => {},
+      drainEvents: () => [],
+    }),
+    normalizeApprovalDecision: (decision) => decision,
+    insertUserApprovalReplyMessage: (content, pendingToolCallId) => {
+      anchoredCalls.push({ content, pendingToolCallId });
+      timeline.insertApprovalGuidanceUserReply(content, pendingToolCallId, nextMessageId++);
+    },
+    resetStreamingPlacementState: () => {},
+    orchestrationFor: () => ({
+      runtimeEvents: {
+        applyRuntimeHostEvents: () => {},
+        consumeCompletedTurnResult: () => false,
+        syncPendingToolStates: () => {},
+        syncAssistantPrefixFromHistoryBeforeToolRow: () => {},
+      },
+    }),
+    emitLiveSnapshotUpdate: () => {},
+    flushDeferredRuntimeRefreshIfIdle: async () => {},
+    buildSnapshot: () => ({ conversation: { messages: bundle.messages } }),
+  };
+
+  await replyPendingApprovalCommand(
+    ctx,
+    { kind: "guidance", userMessage: "Use pnpm test instead." },
+    "req-cm-1",
+  );
+
+  assert.deepEqual(anchoredCalls, [
+    { content: "Use pnpm test instead.", pendingToolCallId: "exec-1#cm1" },
+  ]);
+  const tokens = timeline
+    .toMessages()
+    .filter((message) => message.tool || message.content.trim())
+    .map((message) =>
+      message.tool ? `tool:${message.tool.toolCallId}` : `${message.role}:${message.content}`,
+    );
+  assert.deepEqual(tokens, [
+    "user:run script",
+    "tool:exec-1",
+    "tool:exec-1#cm1",
+    "user:Use pnpm test instead.",
+    "tool:exec-1#cm2",
+  ]);
 });
 
 test("reconnect recovers offline replies and deduplicates notifications racing with archive export", async () => {

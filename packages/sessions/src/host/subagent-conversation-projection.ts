@@ -7,8 +7,6 @@ import { llmMessageTextContent } from "@spiritagent/agent-core";
 import { stripSubagentUserMessageTimestamp } from "../subagent-viewer.js";
 
 import type { ConversationMessageSnapshot } from "../types.js";
-import { DesktopAssistantMessageStateMachine } from "./assistant-message-state.js";
-import { DesktopConversationSnapshotView } from "./conversation-snapshot.js";
 import type { DesktopToolRequest } from "./contracts.js";
 import { DesktopMessageTimeline, type DesktopTimelineSegmentKind } from "./message-timeline.js";
 import {
@@ -17,11 +15,9 @@ import {
   upsertWorktreeBootstrapCardInTimeline,
 } from "./worktree-bootstrap-card.js";
 import {
+  applyDrainedRuntimeEvents,
   DesktopRuntimeEventOrchestrator,
   type DesktopRuntimeEventOrchestratorOptions,
-  runtimeEventsIncludeAppliedResponsesBuiltInToolPreview,
-  splitRuntimeEventsForIncrementalFinishTaskPreview,
-  splitRuntimeEventsForIncrementalResponsesBuiltInToolPreview,
 } from "./runtime-event-orchestrator.js";
 import type { DesktopHostRuntime } from "./runtime.js";
 import type { SessionBundle } from "./session-bundle.js";
@@ -66,7 +62,6 @@ function seedMessagesFromSubagentSession(
 
 export class SubagentConversationProjection {
   readonly messageTimeline: DesktopMessageTimeline;
-  private readonly assistantMessages: DesktopAssistantMessageStateMachine;
   private readonly runtimeEvents: DesktopRuntimeEventOrchestrator;
   private messageIdCounter: number;
   private deferredRuntimeHostEvents: RuntimeEvent<DesktopToolRequest>[] = [];
@@ -85,26 +80,10 @@ export class SubagentConversationProjection {
         this.messageIdCounter = Math.max(this.messageIdCounter, messageId + 1);
       },
     });
-    const conversationSnapshotView = new DesktopConversationSnapshotView(() =>
-      this.allocateMessageId(),
-    );
-    const messageBuffer: ConversationMessageSnapshot[] = [...messages];
-    this.assistantMessages = new DesktopAssistantMessageStateMachine({
-      messages: () => messageBuffer,
-      setMessages: (nextMessages) => {
-        messageBuffer.splice(0, messageBuffer.length, ...nextMessages);
-      },
-      allocateMessageId: () => this.allocateMessageId(),
-      isRuntimeBusy: () => true,
-    });
     this.runtimeEvents = new DesktopRuntimeEventOrchestrator({
       runtime: () => undefined,
-      messages: () => this.messageTimeline.toMessages(),
-      allocateMessageId: () => this.allocateMessageId(),
-      assistantMessages: this.assistantMessages,
       messageTimeline: () => this.messageTimeline,
       takeNextAssistantSegmentKind: () => this.nextTimelineAssistantSegmentKind,
-      conversationSnapshotView,
       clearCurrentTurnSkills: () => {},
       setLastRuntimeError: () => {},
       refreshArchiveFromRuntime: () => {},
@@ -137,23 +116,13 @@ export class SubagentConversationProjection {
   }
 
   applyDrainedEvents(drained: RuntimeEvent<DesktopToolRequest>[]): void {
-    const queued = [...this.deferredRuntimeHostEvents, ...drained];
-    this.deferredRuntimeHostEvents = [];
-    const splitFinish = splitRuntimeEventsForIncrementalFinishTaskPreview(queued);
-    const splitBuiltin = splitRuntimeEventsForIncrementalResponsesBuiltInToolPreview(
-      splitFinish.toApply,
-      this.responsesBuiltInPreviewSeenCallIds,
-    );
-    this.deferredRuntimeHostEvents = [...splitFinish.deferred, ...splitBuiltin.deferred];
-    this.runtimeEvents.applyRuntimeHostEvents(splitBuiltin.toApply);
-    for (const event of splitBuiltin.toApply) {
-      if (
-        event.kind === "streaming-tool-preview" &&
-        runtimeEventsIncludeAppliedResponsesBuiltInToolPreview([event])
-      ) {
-        this.responsesBuiltInPreviewSeenCallIds.add(event.toolCallId);
-      }
-    }
+    const { deferredEvents } = applyDrainedRuntimeEvents({
+      drained,
+      deferredEvents: this.deferredRuntimeHostEvents,
+      responsesBuiltInPreviewSeenCallIds: this.responsesBuiltInPreviewSeenCallIds,
+      applyEvents: (events) => this.runtimeEvents.applyRuntimeHostEvents(events),
+    });
+    this.deferredRuntimeHostEvents = deferredEvents;
   }
 
   toMessages(): ConversationMessageSnapshot[] {

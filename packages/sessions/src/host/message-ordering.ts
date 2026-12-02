@@ -1,5 +1,3 @@
-import { formatTriggerLabel } from "@spiritagent/automations";
-
 import i18n from "../lib/i18n-host.js";
 import type {
   LlmMessageContent,
@@ -12,10 +10,9 @@ import {
   llmMessageTextContent,
   previewRequestFromStreamingArguments,
   RESPONSES_BUILT_IN_SPIRIT_UI_KEY,
-  tryExtractPartialSubagentTask,
-  tryExtractPartialWebSearchQuery,
 } from "@spiritagent/agent-core";
 
+import { flattenExecuteCodeLine } from "../lib/background-task-display.js";
 import {
   hasAssistantNonTerminalToolInCurrentTurn,
   hasAssistantToolLaterInTurn,
@@ -41,10 +38,7 @@ import {
   parseDiagnosticsPathsFromRequest,
 } from "../lib/diagnostics-path-display.js";
 import { todoWriteSummaryDetail, type TodoDisplayItem } from "../lib/todo-tool-display.js";
-import {
-  builtInCreateAutomationToolCallSummaryParts,
-  parseLazyToolGatewayFieldsFromJson,
-} from "../lib/lazy-built-in-tool-display.js";
+import { createAutomationTitleFromLazyArguments } from "../lib/lazy-built-in-tool-display.js";
 import {
   hasActiveSubagentToolInMessages,
   hasInFlightSubagentDelegationInMessages,
@@ -203,9 +197,7 @@ export type ToolCallSummaryOptions = {
   executionOutput?: unknown;
   /** Session todos before todo_write ran; used for incremental UI detail. */
   todosBeforeWrite?: ReadonlyArray<TodoDisplayItem>;
-  /** Incomplete tool-call arguments JSON while streaming preview is in flight. */
-  streamingArgumentsJson?: string;
-  /** Advertised MCP display names for lazy tool_call / tool_describe details. */
+  /** Advertised MCP display names for lazy tool_call details. */
   mcpToolDisplayTitles?: (server: string, tool: string) => McpToolDisplayTitles | undefined;
 };
 
@@ -252,11 +244,7 @@ export function toolCallSummaryCopyForRequest(
     }
     case "execute": {
       const code = typeof record.code === "string" ? record.code : "";
-      const singleLineCode = code
-        .split(/\r?\n/u)
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .join(" ");
+      const singleLineCode = flattenExecuteCodeLine(code);
       return {
         headline: i18n.t("tool.execute", tOpts),
         ...(singleLineCode ? { headlineDetail: truncateSummaryDetail(singleLineCode) } : {}),
@@ -289,7 +277,7 @@ export function toolCallSummaryCopyForRequest(
       };
     }
     case "create_automation": {
-      const title = typeof record.title === "string" ? record.title.trim() : "";
+      const title = createAutomationTitleFromLazyArguments(record) ?? "";
       return {
         headline: i18n.t("tool.create", tOpts),
         headlineDetail: truncateSummaryDetail(title || "automation"),
@@ -343,14 +331,7 @@ export function toolCallSummaryCopyForRequest(
         ...(url ? { headlineDetail: truncateSummaryDetail(url) } : {}),
       };
     }
-    case "tool_describe":
     case "tool_call": {
-      if (toolName === "tool_call") {
-        const builtInCopy = lazyBuiltInCreateAutomationSummaryCopy(record, tOpts, options);
-        if (builtInCopy) {
-          return builtInCopy;
-        }
-      }
       const provider = typeof record.provider === "string" ? record.provider.trim() : "";
       const server = typeof record.server === "string" ? record.server.trim() : "";
       const tool = typeof record.tool === "string" ? record.tool.trim() : "";
@@ -360,10 +341,7 @@ export function toolCallSummaryCopyForRequest(
           : undefined;
       const detail = formatLazyToolCallDetail(provider, server, tool, titles);
       return {
-        headline:
-          toolName === "tool_call"
-            ? i18n.t("tool.lazyCall", tOpts)
-            : i18n.t("tool.lazyToolDescribe", tOpts),
+        headline: i18n.t("tool.lazyCall", tOpts),
         ...(detail ? { headlineDetail: truncateSummaryDetail(detail) } : {}),
       };
     }
@@ -429,20 +407,16 @@ export function toolCallSummaryCopyForRequest(
       };
     }
     case "subagent": {
-      let task =
+      const task =
         typeof record.prompt === "string"
           ? record.prompt.trim()
           : typeof record.task === "string"
             ? record.task.trim()
             : "";
-      if (!task && options?.streamingArgumentsJson?.trim()) {
-        task = tryExtractPartialSubagentTask(options.streamingArgumentsJson)?.trim() ?? "";
-      }
-      const previewSource = task;
       return {
         headline: i18n.t("tool.subagent", tOpts),
-        headlineDetail: previewSource
-          ? truncateSummaryDetail(previewSource, SUBAGENT_TASK_PREVIEW_MAX)
+        headlineDetail: task
+          ? truncateSummaryDetail(task, SUBAGENT_TASK_PREVIEW_MAX)
           : i18n.t("tool.unspecifiedTask"),
       };
     }
@@ -500,41 +474,6 @@ function dreamIdSummaryCopy(
   };
 }
 
-function lazyBuiltInCreateAutomationSummaryCopy(
-  record: Record<string, unknown>,
-  tOpts: Record<string, unknown>,
-  options?: ToolCallSummaryOptions,
-): ToolCallSummaryCopy | undefined {
-  const gatewayJson = options?.streamingArgumentsJson?.trim() ?? "";
-  const partialFields = gatewayJson ? parseLazyToolGatewayFieldsFromJson(gatewayJson) : {};
-  const provider =
-    (typeof record.provider === "string" ? record.provider.trim() : "") ||
-    partialFields.provider ||
-    "";
-  const server =
-    (typeof record.server === "string" ? record.server.trim() : "") || partialFields.server || "";
-  const tool =
-    (typeof record.tool === "string" ? record.tool.trim() : "") || partialFields.tool || "";
-  if (provider !== "built-in" || server !== "desktop" || tool !== "create_automation") {
-    return undefined;
-  }
-
-  const headline = i18n.t("tool.create", tOpts);
-  const parts = builtInCreateAutomationToolCallSummaryParts({
-    gatewayJson: gatewayJson || undefined,
-    requestRecord: record,
-    headline,
-    formatTriggerLabel: (trigger) => formatTriggerLabel(trigger),
-  });
-  if (!parts) {
-    return { headline };
-  }
-  return {
-    headline: parts.headline,
-    ...(parts.detail ? { headlineDetail: truncateSummaryDetail(parts.detail) } : {}),
-  };
-}
-
 function resolveToolSummaryRequest(toolName: string, request: unknown): unknown {
   if (!request || typeof request !== "object") {
     return request;
@@ -570,15 +509,6 @@ export function toolCallSummaryForPhase(
   }
 
   return { headline: defaultToolHeadline(phase, toolName) };
-}
-
-export function headlineForToolPhase(
-  phase: ToolBlockSnapshot["phase"],
-  toolName: string,
-  request: unknown,
-  options?: ToolCallSummaryOptions,
-): string {
-  return toolCallSummaryForPhase(phase, toolName, request, options).headline;
 }
 
 export function applyToolCallSummaryCopy(
@@ -736,20 +666,6 @@ function assistantPlainTextsInCurrentTurnMessages(
   return texts;
 }
 
-export function stripPendingThinkingMatchingFinalized(
-  aux: MessageAuxSnapshot | undefined,
-  finalizedText: string,
-): MessageAuxSnapshot | undefined {
-  if (!aux?.thinking) {
-    return aux;
-  }
-  if (aux.thinking.trim() !== finalizedText.trim()) {
-    return aux;
-  }
-  const { thinking: _t, ...rest } = aux;
-  return Object.keys(rest).length > 0 ? rest : undefined;
-}
-
 export function stripThinkingFromAux(
   aux: MessageAuxSnapshot | undefined,
 ): MessageAuxSnapshot | undefined {
@@ -785,17 +701,6 @@ export function stripRedundantThinkingFromMessageAux(
 
 export { isStandaloneThinkingMessage };
 
-export function rewindStandalonePendingAuxInsertIndexForThinking(
-  messages: ReadonlyArray<ConversationMessageSnapshot>,
-  anchorIndex: number,
-): number {
-  let index = anchorIndex;
-  while (index > 0 && isStandaloneThinkingMessage(messages[index - 1])) {
-    index -= 1;
-  }
-  return index;
-}
-
 export function isStandaloneSubagentStatusAux(
   pendingAux: PendingAssistantAux | undefined,
 ): boolean {
@@ -815,16 +720,6 @@ export function shouldHidePendingAssistantThinkingForLiveStandaloneSubagentStatu
   );
 }
 
-export function shouldReanchorPersistedStandaloneSubagentStatusOnBeginAssistantResponse(
-  lastMessage: ConversationMessageSnapshot | undefined,
-  persistedStandalonePendingAux: PendingAssistantAux | undefined,
-): boolean {
-  return Boolean(
-    lastMessage?.role === "assistant" &&
-    isStandaloneSubagentStatusAux(persistedStandalonePendingAux),
-  );
-}
-
 export function messageIndexIsInCurrentTurn(
   messages: ReadonlyArray<ConversationMessageSnapshot>,
   index: number,
@@ -837,47 +732,6 @@ export function messageIndexIsInCurrentTurn(
     }
   }
   return index > lastUserIdx;
-}
-
-export function hasStandaloneThinkingMessageInCurrentTurn(
-  messages: ReadonlyArray<ConversationMessageSnapshot>,
-): boolean {
-  let lastUserIdx = -1;
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    if (messages[i]?.role === "user") {
-      lastUserIdx = i;
-      break;
-    }
-  }
-
-  for (let i = lastUserIdx + 1; i < messages.length; i += 1) {
-    const message = messages[i];
-    if (
-      message?.role === "assistant" &&
-      !message.tool &&
-      !message.content.trim() &&
-      Boolean(message.aux?.thinking?.trim())
-    ) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-export function describeAuxForDebug(aux: MessageAuxSnapshot): string {
-  const parts: string[] = [];
-  if (aux.thinking?.trim()) {
-    parts.push(`T≈${truncateOneLineForDebug(aux.thinking, 28)}`);
-  }
-  if (aux.compaction?.trim()) {
-    parts.push(`C≈${truncateOneLineForDebug(aux.compaction, 28)}`);
-  }
-  return parts.join("+") || "none";
-}
-
-export function describeOptionalAuxForDebug(aux: MessageAuxSnapshot | undefined): string {
-  return aux ? describeAuxForDebug(aux) : "none";
 }
 
 export function normalizeToolBlockSnapshot(
@@ -1121,12 +975,7 @@ export function normalizeMessageAuxSnapshot(
 
 const FINISH_TASK_DEFAULT_OUTPUT = "Task marked complete.";
 
-export {
-  finishTaskArgumentsJsonComplete,
-  finishTaskNoticeFromSummary,
-  finishTaskNoticePreviewFromArguments,
-  finishTaskSummaryFromStreamingArguments,
-} from "@spiritagent/agent-core";
+export { finishTaskNoticeFromSummary } from "@spiritagent/agent-core";
 
 export function finishTaskSummaryFromExecution(input: {
   request: unknown;
@@ -1134,7 +983,10 @@ export function finishTaskSummaryFromExecution(input: {
 }): string {
   if (input.request && typeof input.request === "object") {
     const request = input.request as { name?: unknown; summary?: unknown };
-    if (request.name === "finish_task" && typeof request.summary === "string") {
+    if (
+      (request.name === undefined || request.name === "finish_task") &&
+      typeof request.summary === "string"
+    ) {
       const summary = request.summary.trim();
       if (summary) {
         return summary;
@@ -1155,23 +1007,6 @@ export function finishTaskNoticeFromExecution(input: {
   output?: string;
 }): string {
   return finishTaskNoticeFromSummary(finishTaskSummaryFromExecution(input));
-}
-
-export function assistantContentDuplicatesFinishTaskSummary(
-  content: string,
-  summary: string,
-  rawCompletionText: string,
-): boolean {
-  const normalizedContent = content.trim();
-  if (!normalizedContent) {
-    return false;
-  }
-  const normalizedSummary = summary.trim();
-  const normalizedRaw = rawCompletionText.trim();
-  return (
-    (normalizedSummary.length > 0 && normalizedContent === normalizedSummary) ||
-    (normalizedRaw.length > 0 && normalizedContent === normalizedRaw)
-  );
 }
 
 export function isFinishTaskToolName(toolName: string): boolean {
@@ -1345,62 +1180,12 @@ export function toolCallSummaryForStreamingPreview(
   request?: unknown,
   options?: ToolCallSummaryOptions,
 ): ToolCallSummaryCopy {
-  if (toolName === "read_file") {
-    return readFileSummaryCopy(request, "running");
-  }
-
-  const streamingJson = options?.streamingArgumentsJson?.trim();
-  let effectiveRequest: unknown = request;
-  if (streamingJson && (toolName === "tool_call" || toolName === "tool_describe")) {
-    const fromStream = previewRequestFromStreamingArguments(toolName, streamingJson);
-    if (
-      fromStream &&
-      request !== undefined &&
-      typeof request === "object" &&
-      typeof fromStream === "object"
-    ) {
-      effectiveRequest = {
-        ...(fromStream as Record<string, unknown>),
-        ...(request as Record<string, unknown>),
-      };
-    } else if (fromStream !== undefined) {
-      effectiveRequest = fromStream;
-    }
-  } else if (streamingJson && toolName === "subagent") {
-    const fromStream = previewRequestFromStreamingArguments(toolName, streamingJson);
-    if (fromStream !== undefined) {
-      effectiveRequest = fromStream;
-    }
-  }
-  const summaryOptions =
-    streamingJson && options
-      ? { ...options, streamingArgumentsJson: streamingJson }
-      : streamingJson
-        ? { streamingArgumentsJson: streamingJson }
-        : options;
   const custom =
-    effectiveRequest !== undefined
-      ? toolCallSummaryCopyForRequest(toolName, effectiveRequest, "running", summaryOptions)
+    request !== undefined
+      ? toolCallSummaryCopyForRequest(toolName, request, "running", options)
       : undefined;
   if (custom) {
     return custom;
-  }
-
-  if (toolName === "get_diagnostics" && request && typeof request === "object") {
-    const detail = diagnosticsPathsHeadlineDetail(parseDiagnosticsPathsFromRequest(request));
-    return {
-      headline: i18n.t("tool.diagnosticsCheck", { context: "running" }),
-      ...(detail ? { headlineDetail: detail } : {}),
-    };
-  }
-
-  if (toolName === "tool_call" || toolName === "tool_describe") {
-    const tOpts = { context: "running" as const };
-    return {
-      headline: hasBlockingToolAheadOfSameTurnPreview(messages, toolCallId)
-        ? i18n.t("tool.queued", { toolName })
-        : i18n.t(toolName === "tool_call" ? "tool.lazyCall" : "tool.lazyToolDescribe", tOpts),
-    };
   }
 
   // apply_patch without parseable args yet (e.g. the model streams the diff first): the Patch
@@ -1418,17 +1203,6 @@ export function toolCallSummaryForStreamingPreview(
       ? i18n.t("tool.queued", { toolName })
       : i18n.t("tool.running", { toolName }),
   };
-}
-
-export function headlineForStreamingToolPreview(
-  messages: ConversationMessageSnapshot[],
-  toolCallId: string,
-  toolName: string,
-  request?: unknown,
-  options?: ToolCallSummaryOptions,
-): string {
-  return toolCallSummaryForStreamingPreview(messages, toolCallId, toolName, request, options)
-    .headline;
 }
 
 function readFileSummaryCopy(
@@ -1453,8 +1227,6 @@ function readFileSummaryCopy(
   const detail = readFileToolHeadlineDetail(rawPath, {
     emptyFileLabel: i18n.t("tool.file"),
     toolOutputLabel: i18n.t("tool.toolOutput"),
-    shellOutputLabel: i18n.t("tool.shellOutput"),
-    subagentOutputLabel: i18n.t("tool.subagentOutput"),
     lineRange,
     skillMarkdownContent,
   });
@@ -1488,11 +1260,9 @@ function webSearchQueryFromArguments(record: Record<string, unknown>): string {
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
         return webSearchQueryFromArguments(parsed as Record<string, unknown>);
       }
-    } catch {
-      const partial = tryExtractPartialWebSearchQuery(argumentsJson);
-      if (partial) {
-        return partial;
-      }
+    } catch (error) {
+      // Built-in web search arguments come from the provider and are complete JSON.
+      if (!(error instanceof SyntaxError)) throw error;
     }
   }
 

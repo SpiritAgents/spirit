@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import {
-  rehydrateFinishTaskNoticesInConversation,
-  rehydrateFinishTaskNoticesInTimeline,
-} from "../../../../packages/sessions/dist/host/finish-task-notice-rehydrate.js";
+import { normalizeTimelineSnapshotForPersistence } from "../../../../packages/sessions/dist/host/chat-schema.js";
 import { DesktopMessageTimeline } from "../../../../packages/sessions/dist/host/message-timeline.js";
+import { DesktopRuntimeEventOrchestrator } from "../../../../packages/sessions/dist/host/runtime-event-orchestrator.js";
 import {
   buildArchiveAssistantAuxFromConversation,
   restoreStoredSessionState,
@@ -79,73 +77,74 @@ test("restoreStoredSessionState restores finishTaskNotice from the stored timeli
   assert.equal(restored[1]?.aux?.finishTaskNotice, "Task completed: greeted.");
 });
 
-test("rehydrateFinishTaskNoticesInConversation rebuilds notice from finish_task tool history", () => {
-  const messages = [
-    { id: 1, role: "user", content: "loop task", pending: false },
-    {
-      id: 2,
-      role: "assistant",
-      content: "done for this turn",
-      pending: false,
-    },
-  ];
-
-  rehydrateFinishTaskNoticesInConversation(messages, [
-    { role: "user", content: "loop task" },
-    {
-      role: "assistant",
-      content: "",
-      toolCalls: [
-        {
-          id: "call-finish",
-          name: "finish_task",
-          argumentsJson: '{"summary":"verified each message"}',
-        },
-      ],
-    },
-    {
-      role: "tool",
-      toolCallId: "call-finish",
-      content: "Task marked complete.",
-    },
-  ]);
-
-  assert.equal(messages[1]?.aux?.finishTaskNotice, "Task completed: verified each message.");
-});
-
-test("rehydrateFinishTaskNoticesInTimeline applies notice to assistant text row by message id", () => {
+test("inner finish_task notice persists through stored timeline reload without a finish_task tool row", () => {
   let nextMessageId = 1;
   const timeline = new DesktopMessageTimeline({
     allocateMessageId: () => nextMessageId++,
   });
-  timeline.beginUserTurn("loop task");
-  timeline.beginAssistantSegment("initial");
-  timeline.appendAssistantTextChunk("done for this turn");
-  timeline.completeActiveAssistantSegment();
+  const orchestrator = new DesktopRuntimeEventOrchestrator({
+    runtime: () => ({ isBusy: () => true, takeCompletedTurnResult: () => undefined }),
+    messageTimeline: () => timeline,
+    clearCurrentTurnSkills: () => {},
+    setLastRuntimeError: () => {},
+    refreshArchiveFromRuntime: () => {},
+    dispatchExtensionEvent: () => {},
+  });
 
-  rehydrateFinishTaskNoticesInTimeline(timeline, [
-    { role: "user", content: "loop task" },
+  timeline.beginUserTurn("run loop task");
+  orchestrator.applyRuntimeHostEvents([
+    { kind: "begin-assistant-response" },
     {
-      role: "assistant",
-      content: "",
-      toolCalls: [
-        {
-          id: "call-finish",
-          name: "finish_task",
-          argumentsJson: '{"summary":"verified each message"}',
-        },
-      ],
+      kind: "tool-call-started",
+      toolCallId: "exec-1",
+      toolName: "execute",
+      request: {
+        name: "execute",
+        code: 'await tools.finish_task({ summary: "all checks green" })',
+      },
     },
     {
-      role: "tool",
-      toolCallId: "call-finish",
-      content: "Task marked complete.",
+      kind: "tool-call-started",
+      toolCallId: "exec-1#cm1",
+      toolName: "finish_task",
+      request: { name: "finish_task", summary: "all checks green" },
+      parentToolCallId: "exec-1",
+    },
+    {
+      kind: "tool-execution-finished",
+      execution: {
+        toolCallId: "exec-1#cm1",
+        toolName: "finish_task",
+        request: { name: "finish_task", summary: "all checks green" },
+        output: "all checks green",
+        failed: false,
+      },
+    },
+    {
+      kind: "tool-execution-finished",
+      execution: {
+        toolCallId: "exec-1",
+        toolName: "execute",
+        request: {
+          name: "execute",
+          code: 'await tools.finish_task({ summary: "all checks green" })',
+        },
+        output: "ok",
+        failed: false,
+      },
     },
   ]);
 
-  assert.equal(
-    timeline.toMessages().find((message) => message.role === "assistant" && !message.tool)?.aux
-      ?.finishTaskNotice,
-    "Task completed: verified each message.",
+  const { messages: restored } = restoreStoredSessionState(
+    buildStoredSessionDocument({
+      desktopMessageTimeline: normalizeTimelineSnapshotForPersistence(timeline.snapshot()),
+    }),
   );
+
+  assert.equal(
+    restored.some((message) => message.tool?.toolName === "finish_task"),
+    false,
+  );
+  const finishRow = restored.find((message) => message.aux?.finishTaskNotice);
+  assert.equal(finishRow?.aux?.finishTaskNotice, "Task completed: all checks green.");
 });

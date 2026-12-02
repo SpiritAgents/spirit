@@ -51,6 +51,7 @@
     "src/lib/workspace-entry-path-sync.ts",
     "src/lib/automation-schedule.ts",
     "src/lib/automation-trigger.ts",
+    "src/lib/background-task-display.ts",
     "src/lib/i18n-host.ts",
     "src/lib/markdown-plain-text.ts",
     "src/lib/lazy-tool-call-display.ts",

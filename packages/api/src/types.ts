@@ -2023,8 +2023,6 @@ export interface ToolBlockSnapshot {
   editLineDelta?: { added: number; removed: number };
   /** delete_file: the full text frozen before deletion, for the expanded Diff (the file no longer exists on disk after completion). */
   deleteFileBaselineText?: string;
-  /** Full argument JSON during the preview phase, for the streaming Diff in the expanded area; cleared after completion. */
-  streamingArgumentsJson?: string;
   /** Completed file-type tool: the full request JSON for Diff. Phase-stable counterpart of argsExcerpt (the pending-approval block carries the approval-shaped request, which lacks the raw content). */
   fileToolDiffArgumentsJson?: string;
   /** apply_patch: the exact before/after pair computed by the executor atomically with the write. */
@@ -2040,7 +2038,7 @@ export interface ToolBlockSnapshot {
   lspWriteDiagnostics?: LspWriteDiagnosticsUi;
   /** Declared provider tool UI restriction: forbid expanding the call details. */
   suppressExpand?: boolean;
-  /** Declared provider tool entry label carried by the preview event; the card renders the MCP-style Calling/Called line with it. */
+  /** Declared provider tool entry label carried via `hostUi.providerTool`; the card renders the MCP-style Calling/Called line with it. */
   providerToolLabel?: string;
   /** Interactive MCP App (`io.modelcontextprotocol/ui`) metadata and result payload for inline/PiP/fullscreen rendering. */
   mcpApp?: ToolExecutionMcpAppUi;

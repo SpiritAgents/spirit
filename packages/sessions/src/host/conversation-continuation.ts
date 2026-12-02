@@ -7,8 +7,6 @@ import {
   buildArchiveMessagesFromConversation,
 } from "./sessions.js";
 import {
-  hasInFlightSubagentDelegationInMessages,
-  isSubagentStatusSurfaceMessage,
   messageIndexIsInCurrentTurn,
   messageOrderDebugLevel,
   summarizeMessagesTailForOrderDebug,
@@ -17,21 +15,9 @@ import {
 } from "./message-ordering.js";
 import { extractSubagentSessionStreamingText } from "./subagent-stream-sync.js";
 
-type ContinuationOrchestration = {
-  assistantMessages: {
-    upsertToolMessage(
-      toolCallId: string,
-      tool: NonNullable<ConversationMessageSnapshot["tool"]>,
-      ordinal: number,
-    ): void;
-    removeToolMessage(toolCallId: string): void;
-  };
-};
-
 export interface ConversationContinuationContext {
   activeBundle(): SessionBundle;
   activeSessionId(): string | undefined;
-  orchestrationFor(bundle: SessionBundle): ContinuationOrchestration;
   lastToolSnapshotLogSignature(): string | undefined;
   setLastToolSnapshotLogSignature(signature: string | undefined): void;
 }
@@ -233,16 +219,13 @@ export function syncSubagentToolStreamingOutput(
 
   refreshArchiveFromRuntime(ctx, bundle);
 
-  purgeSubagentLeakTextInCurrentTurn(bundle);
-  purgeSubagentLeakedToolRowsInCurrentTurn(ctx, bundle);
-
   const sessions = bundle.archiveSubagentSessions;
   if (sessions.length === 0) {
     return;
   }
 
   const timelineMessages = bundle.messageTimeline.toMessages();
-  const orchestration = ctx.orchestrationFor(bundle);
+  let updated = false;
   for (const session of sessions) {
     if (session.summary.status !== "running" && session.summary.status !== "blocked") {
       continue;
@@ -282,8 +265,11 @@ export function syncSubagentToolStreamingOutput(
         : {}),
     };
 
-    orchestration.assistantMessages.upsertToolMessage(toolCallId, nextTool, 0);
     bundle.messageTimeline.upsertToolMessage(toolCallId, nextTool);
+    updated = true;
+  }
+  if (updated) {
+    bundle.messages = bundle.messageTimeline.toMessages();
   }
 }
 
@@ -372,112 +358,4 @@ function describeContinuationMessage(message: ConversationMessageSnapshot): stri
           : "empty";
   const text = message.content.trim() ? truncateOneLineForDebug(message.content, 28) : "∅";
   return `${message.id}:${kind}:${text}`;
-}
-
-function hasLiveForegroundSubagentSession(
-  sessions: SessionBundle["archiveSubagentSessions"],
-  messages: readonly ConversationMessageSnapshot[],
-): boolean {
-  return sessions.some((session) => {
-    if (session.summary.status !== "running" && session.summary.status !== "blocked") {
-      return false;
-    }
-    const parentToolCallId = session.summary.parentToolCallId?.trim();
-    const parentTool = parentToolCallId
-      ? messages.find((message) => message.tool?.toolCallId === parentToolCallId)?.tool
-      : undefined;
-    return !parentTool?.backgroundTask;
-  });
-}
-
-function purgeSubagentLeakTextInCurrentTurn(bundle: SessionBundle): void {
-  const messages = bundle.messageTimeline.toMessages();
-  const liveForegroundSubagentSession = hasLiveForegroundSubagentSession(
-    bundle.archiveSubagentSessions,
-    messages,
-  );
-  if (!hasInFlightSubagentDelegationInMessages(messages) && !liveForegroundSubagentSession) {
-    return;
-  }
-
-  let lastUserIndex = -1;
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index]?.role === "user") {
-      lastUserIndex = index;
-      break;
-    }
-  }
-
-  let subagentIndex = -1;
-  for (let index = lastUserIndex + 1; index < messages.length; index += 1) {
-    const message = messages[index];
-    if (message?.role === "assistant" && message.tool?.toolName === "subagent") {
-      subagentIndex = index;
-    }
-  }
-
-  const startIndex = subagentIndex >= 0 ? subagentIndex + 1 : lastUserIndex + 1;
-  for (let index = startIndex; index < messages.length; index += 1) {
-    const message = messages[index];
-    if (message.role !== "assistant" || message.tool || !message.content.trim()) {
-      break;
-    }
-    if (!isSubagentStatusSurfaceMessage(message)) {
-      continue;
-    }
-    bundle.messageTimeline.clearSubagentStatusLeak(message.id);
-  }
-}
-
-function purgeSubagentLeakedToolRowsInCurrentTurn(
-  ctx: ConversationContinuationContext,
-  bundle: SessionBundle,
-): void {
-  const messages = bundle.messageTimeline.toMessages();
-  const liveForegroundSubagentSession = hasLiveForegroundSubagentSession(
-    bundle.archiveSubagentSessions,
-    messages,
-  );
-  if (!hasInFlightSubagentDelegationInMessages(messages) && !liveForegroundSubagentSession) {
-    return;
-  }
-
-  let lastUserIndex = -1;
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index]?.role === "user") {
-      lastUserIndex = index;
-      break;
-    }
-  }
-
-  let subagentIndex = -1;
-  for (let index = lastUserIndex + 1; index < messages.length; index += 1) {
-    const message = messages[index];
-    if (
-      message?.role === "assistant" &&
-      (message.tool?.toolName === "subagent" || message.tool?.toolName === "execute")
-    ) {
-      subagentIndex = index;
-    }
-  }
-
-  const startIndex = subagentIndex >= 0 ? subagentIndex + 1 : lastUserIndex + 1;
-  const orchestration = ctx.orchestrationFor(bundle);
-  for (let index = messages.length - 1; index >= startIndex; index -= 1) {
-    const message = messages[index];
-    if (
-      message?.role !== "assistant" ||
-      !message.tool ||
-      message.tool.toolName === "subagent" ||
-      message.tool.toolName === "execute"
-    ) {
-      continue;
-    }
-    const toolCallId = message.tool.toolCallId?.trim();
-    if (!toolCallId) {
-      continue;
-    }
-    orchestration.assistantMessages.removeToolMessage(toolCallId);
-    bundle.messageTimeline.removeToolMessage(toolCallId);
-  }
 }

@@ -368,44 +368,39 @@ test("finish_task notice clears duplicate completion text instead of adding a se
   ]);
 });
 
-test("finish_task notice preview updates the active assistant text row", () => {
+test("materializeFinishTaskNotice attaches notice after tool rows in the active segment", () => {
   const timeline = createTimeline();
   timeline.beginUserTurn("loop");
   timeline.beginAssistantSegment("initial");
-  timeline.appendAssistantTextChunk(
-    "Understood, I will call finish_task at the end of each reply.",
+  timeline.appendAssistantTextChunk("Running checks now.");
+  timeline.upsertToolMessage("exec-1", toolBlock("exec-1", "running"));
+
+  timeline.materializeFinishTaskNotice(
+    "Task completed: verified every message.",
+    "verified every message",
   );
 
-  timeline.updateFinishTaskNoticePreview("Task completed: verified each");
-  assert.equal(
-    timeline.toMessages().find((message) => message.role === "assistant" && !message.tool)?.aux
-      ?.finishTaskNotice,
-    "Task completed: verified each",
-  );
-
-  timeline.updateFinishTaskNoticePreview(
-    "Task completed: called finish_task after verifying every message.",
-  );
-  assert.equal(
-    timeline.toMessages().find((message) => message.role === "assistant" && !message.tool)?.aux
-      ?.finishTaskNotice,
-    "Task completed: called finish_task after verifying every message.",
-  );
+  assert.deepEqual(timeline.toMessages().map(rowToken), [
+    "user:loop",
+    "assistant:Running checks now.",
+    "tool:exec-1:running",
+    "finish:Task completed: verified every message.",
+  ]);
 });
 
-test("updatePendingAssistantAux preserves finish_task notice preview on assistant text row", () => {
+test("updatePendingAssistantAux preserves finishTaskNotice on assistant text row", () => {
   const timeline = createTimeline();
   timeline.beginUserTurn("loop");
   timeline.beginAssistantSegment("initial");
   timeline.appendAssistantTextChunk("Body content.");
-  timeline.updateFinishTaskNoticePreview("Task completed: verified each");
+  timeline.materializeFinishTaskNotice("Task completed: verified each.", "verified each");
 
   timeline.updatePendingAssistantAux("thinking", "Still reasoning about the reply.");
 
   assert.equal(
     timeline.toMessages().find((message) => message.content.includes("Body content."))?.aux
       ?.finishTaskNotice,
-    "Task completed: verified each",
+    "Task completed: verified each.",
   );
 });
 
@@ -646,8 +641,7 @@ test("timeline snapshot round-trip preserves finishTaskNotice on assistant text 
   timeline.beginUserTurn("loop");
   timeline.beginAssistantSegment("initial");
   timeline.appendAssistantTextChunk("done for this turn");
-  timeline.updateFinishTaskNoticePreview("Task completed: verified each.");
-  timeline.completeActiveAssistantSegment();
+  timeline.materializeFinishTaskNotice("Task completed: verified each.", "verified each");
 
   const snapshot = timeline.snapshot();
   let nextMessageId = 4;

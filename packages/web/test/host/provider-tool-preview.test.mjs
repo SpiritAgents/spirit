@@ -6,7 +6,7 @@ import {
   providerToolInputJsonFromRequest,
 } from "../../../../packages/sessions/dist/host/provider-tool-preview.js";
 
-test("parseProviderToolSpiritUiPreview reads the declared label and suppressExpand", () => {
+test("parseProviderToolSpiritUiPreview reads suppressExpand and excerpts without legacy label", () => {
   const ui = parseProviderToolSpiritUiPreview(
     JSON.stringify({
       query: "DeepSeek",
@@ -21,7 +21,6 @@ test("parseProviderToolSpiritUiPreview reads the declared label and suppressExpa
     }),
   );
   assert.deepEqual(ui, {
-    label: "Web Search",
     suppressExpand: true,
     inputExcerpt: "DeepSeek",
     headlineDetail: "DeepSeek",

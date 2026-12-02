@@ -84,14 +84,11 @@ function approvalViewTitle(
       return automationStructuredTitle(request, t);
     case "lazy_tool_call":
       // MCP titles read "{Server} {Tool}" from the advertised titles, else the ids in UI casing
-      // (well-known overrides keep `ai` → `AI`); the built-in and unknown-provider forms keep
-      // their localized generic titles.
+      // (well-known overrides keep `ai` → `AI`); unknown providers keep the generic title.
       if (request.provider === "mcp") {
         return formatLazyToolCallDetail("mcp", request.server, request.tool, request);
       }
-      return request.provider === "built-in"
-        ? t("approval.title.lazyBuiltInToolCall")
-        : t("approval.title.lazyToolCall");
+      return t("approval.title.lazyToolCall");
     default:
       return toolName;
   }
@@ -157,9 +154,7 @@ function approvalViewBody(request: ToolApprovalRequest, t: ApprovalPromptTransla
           : JSON.stringify(request.arguments, null, 2);
       return [
         // Unknown providers keep their provider line since the title cannot carry it.
-        ...(request.provider !== "built-in" && request.provider !== "mcp"
-          ? [t("approval.field.provider", { provider: request.provider })]
-          : []),
+        t("approval.field.provider", { provider: request.provider }),
         t("approval.field.server", { server: request.server }),
         t("approval.field.tool", { tool: request.tool }),
         t("approval.field.arguments", { arguments: argsText }),

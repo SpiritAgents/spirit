@@ -46,7 +46,7 @@ function isTaskRecord(value: unknown): value is BackgroundTaskRecord {
       (key) => typeof record[key] === "number" && Number.isFinite(record[key]) && record[key] >= 0,
     ) ||
     !BACKGROUND_TASK_ID_PATTERN.test(String(record.id)) ||
-    (record.kind !== "shell" && record.kind !== "subagent" && record.kind !== "execute") ||
+    record.kind !== "execute" ||
     typeof record.background !== "boolean" ||
     typeof record.status !== "string" ||
     !taskStatuses.has(record.status)
@@ -112,10 +112,7 @@ export class SessionBackgroundTaskStore implements BackgroundTaskStore {
     if (!BACKGROUND_TASK_ID_PATTERN.test(record.id)) {
       throw new Error(`Invalid task ID: ${record.id}`);
     }
-    return path.join(
-      this.directory,
-      `${record.kind}-${record.id}.${record.kind === "subagent" ? "md" : "log"}`,
-    );
+    return path.join(this.directory, `${record.kind}-${record.id}.log`);
   }
 
   private validateRecord(value: unknown, expectedId: string): BackgroundTaskRecord {

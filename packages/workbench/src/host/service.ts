@@ -562,7 +562,6 @@ import {
   mapPendingMcpResources,
   mapPendingToolApproval,
 } from "@spiritagent/sessions/host/snapshot-mappers";
-import { DesktopAssistantMessageStateMachine } from "@spiritagent/sessions/host/assistant-message-state";
 import { DesktopRuntimeEventOrchestrator } from "@spiritagent/sessions/host/runtime-event-orchestrator";
 import {
   DesktopMessageTimeline,
@@ -739,7 +738,6 @@ export class DesktopHostService {
   private readonly bundleOrchestrations = new WeakMap<
     SessionBundle,
     {
-      assistantMessages: DesktopAssistantMessageStateMachine;
       runtimeEvents: DesktopRuntimeEventOrchestrator;
       conversationSnapshotView: DesktopConversationSnapshotView;
     }
@@ -867,7 +865,6 @@ export class DesktopHostService {
   private sessionStartTail: Promise<void> = Promise.resolve();
 
   private orchestrationFor(bundle: SessionBundle): {
-    assistantMessages: DesktopAssistantMessageStateMachine;
     runtimeEvents: DesktopRuntimeEventOrchestrator;
     conversationSnapshotView: DesktopConversationSnapshotView;
   } {
@@ -1414,7 +1411,6 @@ export class DesktopHostService {
     return {
       activeBundle: () => bundle ?? this.activeBundle(),
       activeSessionId: () => this.sessionRegistry.activeSessionId(),
-      orchestrationFor: (bundle) => this.orchestrationFor(bundle),
       lastToolSnapshotLogSignature: () => this.lastToolSnapshotLogSignature,
       setLastToolSnapshotLogSignature: (signature) => {
         this.lastToolSnapshotLogSignature = signature;
@@ -1470,32 +1466,14 @@ export class DesktopHostService {
   }
 
   private createBundleOrchestration(bundle: SessionBundle): {
-    assistantMessages: DesktopAssistantMessageStateMachine;
     runtimeEvents: DesktopRuntimeEventOrchestrator;
     conversationSnapshotView: DesktopConversationSnapshotView;
   } {
-    const allocateMessageId = () => {
-      const next = bundle.messageIdCounter;
-      bundle.messageIdCounter += 1;
-      return next;
-    };
-    const conversationSnapshotView = new DesktopConversationSnapshotView(allocateMessageId);
-    const assistantMessages = new DesktopAssistantMessageStateMachine({
-      messages: () => bundle.messages,
-      setMessages: (messages) => {
-        bundle.messages = messages;
-      },
-      allocateMessageId,
-      isRuntimeBusy: () => bundle.runtime?.isBusy() ?? false,
-    });
+    const conversationSnapshotView = new DesktopConversationSnapshotView();
     const runtimeEvents = new DesktopRuntimeEventOrchestrator({
       runtime: () => bundle.runtime,
-      messages: () => bundle.messages,
-      allocateMessageId,
-      assistantMessages,
       messageTimeline: () => bundle.messageTimeline,
       takeNextAssistantSegmentKind: () => this.takeNextTimelineAssistantSegmentKind(bundle),
-      conversationSnapshotView,
       currentWorkspaceRoot: () => bundle.workspaceRoot,
       mcpToolDisplayTitles: (server, tool) =>
         (bundle.toolExecutor ?? this.toolExecutor)?.mcpToolDisplayTitles(server, tool),
@@ -1552,7 +1530,7 @@ export class DesktopHostService {
         void this.refreshContextUsageCatalogForBundle(bundle, usage, activeModel);
       },
     });
-    return { assistantMessages, runtimeEvents, conversationSnapshotView };
+    return { runtimeEvents, conversationSnapshotView };
   }
 
   private syncActiveRuntimePointer(): void {
@@ -2489,9 +2467,9 @@ export class DesktopHostService {
       messageId: userMessage.id,
     });
     this.resetStreamingPlacementState(false);
-    this.activeOrchestration().assistantMessages.appendAssistantMessage(assistantText);
     this.activeBundle().messageTimeline.beginAssistantSegment("initial");
     this.activeBundle().messageTimeline.materializeCompletedAssistantText(assistantText);
+    this.activeBundle().messages = this.desktopMessages();
     await this.persistCurrentSessionIfNeeded();
     return this.buildSnapshot();
   }
@@ -4816,8 +4794,6 @@ export class DesktopHostService {
     syncLivePendingAuxSnapshot({
       pendingAux,
       activeBundle,
-      assistantMessages: this.activeOrchestration().assistantMessages,
-      conversationSnapshotView: this.activeOrchestration().conversationSnapshotView,
     });
 
     const rawMessages = activeBundle.messages;
@@ -4971,8 +4947,6 @@ export class DesktopHostService {
         syncLivePendingAuxSnapshot({
           pendingAux,
           activeBundle: bundle,
-          assistantMessages: orchestration.assistantMessages,
-          conversationSnapshotView: orchestration.conversationSnapshotView,
         });
       }
 
@@ -5262,7 +5236,6 @@ export class DesktopHostService {
         skills: { ...state.metadata.skills, enabledSkillCatalog: overlay.skills },
       },
       extensionSystemPrompts,
-      toolExecutor,
       runtimeBasicInfo: buildDesktopRuntimeBasicInfo(
         state.workspaceRoot,
         toolExecutor,
@@ -5574,7 +5547,7 @@ export class DesktopHostService {
   }
 
   private markInterruptedToolsInCurrentTurn(): void {
-    const messages = this.activeBundle().messages;
+    const messages = this.desktopMessages();
     let lastUser = -1;
     for (let index = messages.length - 1; index >= 0; index -= 1) {
       if (messages[index]?.role === "user") {
@@ -5605,10 +5578,7 @@ export class DesktopHostService {
         },
         { headline },
       );
-      message.tool = failedTool;
       this.activeBundle().messageTimeline.upsertToolMessage(tool.toolCallId, failedTool);
-      const orchestration = this.activeOrchestration();
-      orchestration.assistantMessages.upsertToolMessage(tool.toolCallId, failedTool, 0);
     }
     this.activeBundle().messages = this.desktopMessages();
   }
@@ -5745,12 +5715,10 @@ export class DesktopHostService {
     bundle: SessionBundle = this.activeBundle(),
   ): void {
     const orchestration = this.orchestrationFor(bundle);
-    orchestration.assistantMessages.resetStreamingPlacementState(full);
     bundle.nextTimelineAssistantSegmentKind = "initial";
     if (!full) {
       return;
     }
-    orchestration.conversationSnapshotView.clearStandalonePendingAuxState();
     orchestration.runtimeEvents.reset();
   }
 

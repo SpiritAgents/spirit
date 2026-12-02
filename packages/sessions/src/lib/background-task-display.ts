@@ -1,16 +1,15 @@
 import type { BackgroundTaskNotification } from "@spiritagent/agent-core";
-import { markdownToPlainText } from "./markdown-plain-text.js";
 import type { ToolBlockSnapshot } from "../types.js";
 
 type Translate = (key: string, options?: { task?: string; error?: string }) => string;
 
-function shellTaskReason(argumentsJson: string): string | undefined {
-  try {
-    const args = JSON.parse(argumentsJson) as { reason?: unknown };
-    return typeof args.reason === "string" && args.reason.trim() ? args.reason.trim() : undefined;
-  } catch {
-    return undefined;
-  }
+/** Flatten multi-line Code Mode script source into a single-line preview for headlines and task notices. */
+export function flattenExecuteCodeLine(code: string): string {
+  return code
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join(" ");
 }
 
 export function backgroundTaskSummary(tool: ToolBlockSnapshot, t: Translate) {
@@ -18,23 +17,10 @@ export function backgroundTaskSummary(tool: ToolBlockSnapshot, t: Translate) {
   const headline = t(`tool.backgroundTaskStatus_${task.status}`, {
     task: t(`tool.backgroundTaskName_${task.kind}`),
   });
-  const reason = task.kind === "shell" ? shellTaskReason(task.argumentsJson) : undefined;
   return {
-    headline: reason ? `${headline} ${reason}` : headline,
-    ...(reason ? { shellSummary: { verb: headline, reason } } : {}),
-    detail:
-      task.kind === "shell"
-        ? task.input
-        : task.kind === "execute"
-          ? task.input
-              .split(/\r?\n/u)
-              .map((line) => line.trim())
-              .filter(Boolean)
-              .join(" ")
-          : markdownToPlainText(
-              task.finalOutputPreview ?? tool.backgroundTaskOutput?.text ?? task.error ?? "",
-            ),
-    ...(task.kind === "subagent" && tool.taskNotification?.outputError
+    headline,
+    detail: flattenExecuteCodeLine(task.input),
+    ...(tool.taskNotification?.outputError
       ? {
           resultDetail: t("tool.backgroundOutputUnavailable", {
             error: tool.taskNotification.outputError,

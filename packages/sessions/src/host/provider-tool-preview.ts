@@ -1,14 +1,11 @@
 import { RESPONSES_BUILT_IN_SPIRIT_UI_KEY } from "@spiritagent/agent-core";
 
 /**
- * The desktop read of the `_spiritUi` preview block that provider tool call events carry
- * (agent-core `buildProviderToolPreviewArgumentsJson` for declaration-driven provider tools, and
- * the responses/anthropic built-in tool cards). `label` and `suppressExpand` are the entry
- * declaration's `label` and `ui.expand` projected onto the event; the rest are display payloads.
+ * The desktop read of the `_spiritUi` preview block that provider-executed built-in tool call
+ * events carry (responses/anthropic/gateway built-in tool cards). `suppressExpand` forbids
+ * expanding the card details (server-side ciphertext); the rest are display payloads.
  */
 export interface ProviderToolSpiritUiPreview {
-  /** Entry `label`; a non-empty value marks a declaration-driven provider tool call. */
-  label?: string;
   /** Entry `ui.expand === false`: forbid expanding the card details (server-side ciphertext). */
   suppressExpand: boolean;
   inputExcerpt?: string;
@@ -56,12 +53,10 @@ export function parseProviderToolSpiritUiPreview(
       ui.internalActionType === "find_in_page"
         ? ui.internalActionType
         : undefined;
-    const label = readNonEmptyString(ui.label)?.trim();
     const inputExcerpt = readNonEmptyString(ui.inputExcerpt);
     const outputExcerpt = readNonEmptyString(ui.outputExcerpt);
     const headlineDetail = readNonEmptyString(ui.headlineDetail)?.trim();
     return {
-      ...(label ? { label } : {}),
       suppressExpand: ui.suppressExpand === true,
       ...(inputExcerpt ? { inputExcerpt } : {}),
       ...(outputExcerpt ? { outputExcerpt } : {}),

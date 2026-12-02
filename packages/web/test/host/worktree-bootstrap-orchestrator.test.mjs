@@ -128,9 +128,6 @@ test("advancePendingWorktreeBootstrapCommand emits snapshot after bootstrap befo
       refreshArchiveFromRuntime: () => {},
       recordRewindCheckpoint: async () => {},
       orchestrationFor: () => ({
-        assistantMessages: {
-          handleMessageRemoved: () => {},
-        },
         runtimeEvents: {
           consumeCompletedTurnResult: () => {},
           syncPendingToolStates: () => {},
