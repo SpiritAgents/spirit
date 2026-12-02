@@ -599,6 +599,38 @@ describe("Pure Code Mode surface and runtime integration", () => {
     assert.match(catalog ?? "", /path="tracker\._delete"/);
     assert.match(catalog ?? "", /path="tracker\._delete_2"/);
 
+    // Dotted MCP tool names nest in both descriptors and catalog.
+    const nested = buildCodeModeToolDescriptors({
+      nonLazyFunctionDefinitions: [],
+      mcpToolIndex: [
+        {
+          server: "browser",
+          displayName: "Browser",
+          toolName: "tabs.open",
+          description: "Open a tab",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    assert.equal(nested[0]?.jsPath, "browser.tabs.open");
+    assert.equal(nested[0]?.rawAlias, undefined);
+    const nestedCatalog = buildMcpCatalogSystemMessage({
+      servers: [
+        {
+          name: "browser",
+          displayName: "Browser",
+          state: "ready",
+          tools: [{ name: "tabs.open", description: "Open a tab" }],
+          resources: [],
+        },
+      ],
+      totalToolCount: 1,
+      totalResourceCount: 0,
+      truncated: false,
+      resourcesTruncated: false,
+    });
+    assert.match(nestedCatalog ?? "", /path="browser\.tabs\.open"/);
+
     // An MCP server whose name collides with a built-in root tool (e.g. `shell`) gets the same disambiguated namespace in both descriptors and catalog.
     const builtinCollidingDescriptors = buildCodeModeToolDescriptors({
       nonLazyFunctionDefinitions: [

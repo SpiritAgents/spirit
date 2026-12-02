@@ -22,9 +22,12 @@ export interface CodeModeToolDescriptor {
   namespace?: string;
   /** Raw tool name within its namespace (e.g. "list-issues" or "read_file"). */
   toolName: string;
-  /** Normalized valid JavaScript path under `tools` (e.g. "read_file" or "github.list_issues"). */
+  /**
+   * Normalized valid JavaScript path under `tools` (e.g. "read_file", "github.list_issues").
+   * Dotted namespaced tool names nest (`tabs.open` on `browser` → "browser.tabs.open").
+   */
   jsPath: string;
-  /** Optional raw alias if normalization changed characters (e.g. "list-issues"). */
+  /** Raw last path segment when normalization changed its characters (e.g. "list-issues"). */
   rawAlias?: string;
   description: string;
   inputSchema: Record<string, unknown>;

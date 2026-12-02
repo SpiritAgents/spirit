@@ -3,7 +3,8 @@ import type { CodeModeToolDescriptor } from "./types.js";
 export interface PreludeToolRegistration {
   canonicalName: string;
   jsPath: string;
-  namespace?: string;
+  /** Nested namespace segments under `tools` (`["browser", "tabs"]` for `browser.tabs.open`). */
+  namespacePath?: string[];
   toolIdent: string;
   rawAlias?: string;
 }
@@ -17,25 +18,16 @@ export function buildPreludeToolRegistrations(
     if (tool.canonicalName === "execute" || tool.jsPath === "execute") {
       continue;
     }
-    const dotIndex = tool.jsPath.indexOf(".");
-    if (dotIndex > 0) {
-      const namespace = tool.jsPath.slice(0, dotIndex);
-      const toolIdent = tool.jsPath.slice(dotIndex + 1);
-      registrations.push({
-        canonicalName: tool.canonicalName,
-        jsPath: tool.jsPath,
-        namespace,
-        toolIdent,
-        ...(tool.rawAlias && tool.rawAlias !== toolIdent ? { rawAlias: tool.rawAlias } : {}),
-      });
-    } else {
-      registrations.push({
-        canonicalName: tool.canonicalName,
-        jsPath: tool.jsPath,
-        toolIdent: tool.jsPath,
-        ...(tool.rawAlias && tool.rawAlias !== tool.jsPath ? { rawAlias: tool.rawAlias } : {}),
-      });
-    }
+    const segments = tool.jsPath.split(".");
+    const toolIdent = segments[segments.length - 1]!;
+    const namespacePath = segments.slice(0, -1);
+    registrations.push({
+      canonicalName: tool.canonicalName,
+      jsPath: tool.jsPath,
+      ...(namespacePath.length > 0 ? { namespacePath } : {}),
+      toolIdent,
+      ...(tool.rawAlias && tool.rawAlias !== toolIdent ? { rawAlias: tool.rawAlias } : {}),
+    });
   }
   return registrations;
 }
@@ -201,41 +193,42 @@ export function buildSandboxPreludeScript(
 
   const registrations = ${serializedRegistrations};
   const rootTools = Object.create(null);
-  const namespaces = Object.create(null);
+  const namespaceObjects = [];
   const fnByIndex = new Array(registrations.length);
+
+  // Host-side path allocation guarantees no path is both a tool and a namespace.
+  function namespaceObjectFor(path) {
+    let target = rootTools;
+    for (const segment of path || []) {
+      let next = target[segment];
+      if (!next) {
+        next = Object.create(null);
+        target[segment] = next;
+        namespaceObjects.push(next);
+      }
+      target = next;
+    }
+    return target;
+  }
 
   for (let i = 0; i < registrations.length; i++) {
     const reg = registrations[i];
     const fn = makeToolFunction(reg.canonicalName, reg.jsPath);
     fnByIndex[i] = fn;
-    if (reg.namespace) {
-      let nsObj = namespaces[reg.namespace];
-      if (!nsObj) {
-        nsObj = Object.create(null);
-        namespaces[reg.namespace] = nsObj;
-      }
-      nsObj[reg.toolIdent] = fn;
-    } else {
-      rootTools[reg.toolIdent] = fn;
-    }
+    namespaceObjectFor(reg.namespacePath)[reg.toolIdent] = fn;
   }
 
   for (let i = 0; i < registrations.length; i++) {
     const reg = registrations[i];
     if (!reg.rawAlias) continue;
-    const fn = fnByIndex[i];
-    if (reg.namespace) {
-      const nsObj = namespaces[reg.namespace];
-      if (nsObj && !(reg.rawAlias in nsObj)) {
-        nsObj[reg.rawAlias] = fn;
-      }
-    } else if (!(reg.rawAlias in rootTools) && !(reg.rawAlias in namespaces)) {
-      rootTools[reg.rawAlias] = fn;
+    const target = namespaceObjectFor(reg.namespacePath);
+    if (!(reg.rawAlias in target)) {
+      target[reg.rawAlias] = fnByIndex[i];
     }
   }
 
-  for (const nsKey of Object.keys(namespaces)) {
-    rootTools[nsKey] = Object.freeze(namespaces[nsKey]);
+  for (let i = namespaceObjects.length - 1; i >= 0; i--) {
+    Object.freeze(namespaceObjects[i]);
   }
 
   Object.defineProperty(globalThis, "tools", {

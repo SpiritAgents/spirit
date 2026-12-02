@@ -65,6 +65,21 @@ export function normalizeJsIdentifier(raw: string): string {
   return normalized;
 }
 
+/**
+ * Splits a namespaced tool name on dots into nested path segments (`tabs.open` → `tabs`, `open`),
+ * so `tools.browser.tabs.open` mirrors the tool's own naming. Names with an empty segment, or
+ * top-level tools, stay a single segment.
+ */
+function rawToolSegments(namespace: string | undefined, toolName: string): string[] {
+  if (!namespace?.trim()) {
+    return [toolName];
+  }
+  const segments = toolName.split(".");
+  return segments.length > 1 && segments.every((segment) => segment.trim().length > 0)
+    ? segments
+    : [toolName];
+}
+
 export function buildToolJsPath(
   namespace: string | undefined,
   toolName: string,
@@ -73,7 +88,8 @@ export function buildToolJsPath(
   namespaceIdent?: string;
   toolIdent: string;
 } {
-  const toolIdent = normalizeJsIdentifier(toolName);
+  const segments = rawToolSegments(namespace, toolName).map(normalizeJsIdentifier);
+  const toolIdent = segments[segments.length - 1]!;
   if (!namespace || !namespace.trim()) {
     return {
       jsPath: toolIdent,
@@ -82,10 +98,23 @@ export function buildToolJsPath(
   }
   const namespaceIdent = normalizeJsIdentifier(namespace);
   return {
-    jsPath: `${namespaceIdent}.${toolIdent}`,
+    jsPath: [namespaceIdent, ...segments].join("."),
     namespaceIdent,
     toolIdent,
   };
+}
+
+/** A path is taken when it is used, or when it would be both a callable and a namespace object. */
+function isToolJsPathTaken(candidate: string, usedPaths: ReadonlySet<string>): boolean {
+  if (usedPaths.has(candidate)) {
+    return true;
+  }
+  for (const used of usedPaths) {
+    if (used.startsWith(`${candidate}.`) || candidate.startsWith(`${used}.`)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function allocateUniqueToolJsPath(
@@ -97,6 +126,8 @@ export function allocateUniqueToolJsPath(
   jsPath: string;
   namespaceIdent?: string;
   toolIdent: string;
+  /** Raw last path segment, set when normalization changed it and no suffix was needed. */
+  rawAlias?: string;
   collided: boolean;
 } {
   const base = buildToolJsPath(namespace, toolName);
@@ -111,24 +142,42 @@ export function allocateUniqueToolJsPath(
     namespaceIdent = `${namespaceIdent}_${nsSuffix}`;
   }
 
-  const basePath = namespaceIdent ? `${namespaceIdent}.${base.toolIdent}` : base.toolIdent;
-  if (!usedPaths.has(basePath)) {
-    usedPaths.add(basePath);
+  const prefix = namespaceIdent ? `${namespaceIdent}.` : "";
+  const nestedSegments = rawToolSegments(namespace, toolName);
+  const nestedPath = `${prefix}${base.jsPath.slice(base.jsPath.indexOf(".") + 1)}`;
+  if (namespaceIdent !== undefined && !isToolJsPathTaken(nestedPath, usedPaths)) {
+    usedPaths.add(nestedPath);
+    const rawLast = nestedSegments[nestedSegments.length - 1]!;
     return {
-      jsPath: basePath,
-      ...(namespaceIdent !== undefined ? { namespaceIdent } : {}),
+      jsPath: nestedPath,
+      namespaceIdent,
       toolIdent: base.toolIdent,
+      ...(!namespaceCollided && rawLast !== base.toolIdent ? { rawAlias: rawLast } : {}),
       collided: namespaceCollided,
+    };
+  }
+
+  // A nested path that clashes with another tool falls back to one flat segment.
+  const flatIdent = normalizeJsIdentifier(toolName);
+  const flatPath = `${prefix}${flatIdent}`;
+  const nestedClash = namespaceIdent !== undefined && nestedSegments.length > 1;
+  if (!isToolJsPathTaken(flatPath, usedPaths)) {
+    usedPaths.add(flatPath);
+    const collided = namespaceCollided || nestedClash;
+    return {
+      jsPath: flatPath,
+      ...(namespaceIdent !== undefined ? { namespaceIdent } : {}),
+      toolIdent: flatIdent,
+      ...(!collided && flatIdent !== toolName ? { rawAlias: toolName } : {}),
+      collided,
     };
   }
 
   let suffix = 2;
   while (true) {
-    const candidateToolIdent = `${base.toolIdent}_${suffix}`;
-    const candidatePath = namespaceIdent
-      ? `${namespaceIdent}.${candidateToolIdent}`
-      : candidateToolIdent;
-    if (!usedPaths.has(candidatePath)) {
+    const candidateToolIdent = `${flatIdent}_${suffix}`;
+    const candidatePath = `${prefix}${candidateToolIdent}`;
+    if (!isToolJsPathTaken(candidatePath, usedPaths)) {
       usedPaths.add(candidatePath);
       return {
         jsPath: candidatePath,
