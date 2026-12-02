@@ -4,6 +4,7 @@ import { PresentationJournal } from "./presentation-journal.js";
 
 import {
   AgentRuntime,
+  LAZY_BUILT_IN_SERVER_DESKTOP,
   SessionTaskManager,
   isBackgroundTaskTerminal,
   type AgentRuntimeOptions,
@@ -61,6 +62,8 @@ import {
   type LocalHostToolService,
   type LspHostBindings,
 } from "@spiritagent/agent-core/host-bridge";
+import { createAutomationContributedTool } from "@spiritagent/automations";
+import { toBuiltInLazyToolIndexEntry } from "@spiritagent/automations/automation-host-tool";
 import { LspService, appendLspDiagnosticsAfterWriteIfNeeded } from "@spiritagent/lsp";
 import {
   NodeHostToolService,
@@ -508,9 +511,12 @@ async function prepareServerRuntime(
         ...(options.modelRef ? { modelRef: options.modelRef } : {}),
       });
   const unconfiguredReason = resolvedTransport.ok ? undefined : resolvedTransport.error;
-  const transportConfig = resolvedTransport.ok
+  const baseTransportConfig = resolvedTransport.ok
     ? resolvedTransport.config
     : unconfiguredTransportConfig(workspaceRoot);
+  const transportConfig: LlmTransportConfig = isDreamCollector
+    ? { ...baseTransportConfig, providerToolsEnabled: false }
+    : baseTransportConfig;
   const hostPromptProviderId = resolvedTransport.ok ? resolvedTransport.providerId : undefined;
   if (options.initialLastInputTokens !== undefined) {
     setTransportConfigLastInputTokens(transportConfig, options.initialLastInputTokens);
@@ -570,6 +576,7 @@ async function prepareServerRuntime(
       await mcpService.waitForInitialToolingCache();
     }
     let currentApprovalLevel = approvalLevel;
+    let updateActivePlanPath: ((activePlanPath?: string) => void) | undefined;
     const service = new NodeHostToolService(
       { workspaceRoot, spiritDataDir },
       {
@@ -593,6 +600,14 @@ async function prepareServerRuntime(
               },
               fileChangeObserver: {
                 async recordFileChange(change: unknown): Promise<void> {
+                  if (
+                    typeof change === "object" &&
+                    change !== null &&
+                    (change as { toolName?: unknown }).toolName === "create_plan" &&
+                    typeof (change as { resolvedPath?: unknown }).resolvedPath === "string"
+                  ) {
+                    updateActivePlanPath?.((change as { resolvedPath: string }).resolvedPath);
+                  }
                   await toolExecutor.lspServiceSnapshot()?.syncFromRecordedChange(change);
                   options.onFileChange?.(change);
                 },
@@ -615,6 +630,12 @@ async function prepareServerRuntime(
       toolExecutor.setTodoToolDefinitions([]);
     } else {
       toolExecutor.setTodoToolDefinitions(buildTodoHostToolDefinitions());
+      toolExecutor.setBuiltInLazyTools([
+        toBuiltInLazyToolIndexEntry(
+          createAutomationContributedTool([]),
+          LAZY_BUILT_IN_SERVER_DESKTOP,
+        ),
+      ]);
       // The bridge passes these via a loosely-typed dynamic import; with static
       // imports the nominal types diverge slightly (structurally compatible).
       toolExecutor.setLspHostBindings({
@@ -676,6 +697,7 @@ async function prepareServerRuntime(
         { activePlanPath: activePlanPath ?? "" },
       );
     };
+    updateActivePlanPath = setActivePlanPath;
 
     const applyExtensionInstructionOverlay = async (): Promise<void> => {
       if (!extensionManager) {

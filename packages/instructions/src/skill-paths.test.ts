@@ -68,6 +68,24 @@ range: 1-6
   );
 });
 
+test("readFileToolDisplayBase uses SKILL.md frontmatter name from structured JSON read_file output", () => {
+  const jsonOutput = JSON.stringify({
+    kind: "text",
+    path: "skills/create-rule/SKILL.md",
+    startLine: 1,
+    endLine: 6,
+    totalLines: 6,
+    truncated: false,
+    content: "---\nname: create-rule\ndescription: Author rules\n---\n## Goal\n",
+  });
+  assert.equal(
+    readFileToolDisplayBase("skills/create-rule/SKILL.md", "File", {
+      skillMarkdownContent: jsonOutput,
+    }),
+    "create-rule",
+  );
+});
+
 test("readFileToolDisplayBase uses SKILL.md frontmatter name", () => {
   const markdown = `---
 name: llm-debug

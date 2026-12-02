@@ -19,6 +19,8 @@ import {
   formatWebFetchToolOutput,
   truncateMarkdownAtHeadingBoundary,
   type TruncateMarkdownResult,
+  type WebFetchJsonOutput,
+  type WebFetchLinkEntry,
   type WebFetchOutputMeta,
 } from "./format-output.js";
 import { fetchWebPage, convertFetchedPageToToolText, type FetchedWebPage } from "./fetch-page.js";
@@ -46,6 +48,8 @@ export {
   type ExtractedWebContent,
   type FetchedWebPage,
   type TruncateMarkdownResult,
+  type WebFetchJsonOutput,
+  type WebFetchLinkEntry,
   type WebFetchOutputMeta,
   type WebPageExtraction,
 };

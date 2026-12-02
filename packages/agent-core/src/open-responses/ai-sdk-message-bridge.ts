@@ -6,16 +6,6 @@ import { renderAiSdkProviderError } from "../openai/ai-sdk-provider-error.js";
 
 import type { JsonObject, JsonValue, ToolCallRequest } from "../ports.js";
 import { cloneJsonValue, isJsonObject } from "../tool-agent.js";
-import {
-  normalizeApplyPatchToolCallArgumentsJson,
-  prepareApplyPatchRequestBodyStash,
-  readApplyPatchToolResultProviderState,
-} from "./apply-patch-bridge.js";
-import {
-  APPLY_PATCH_HOST_TOOL_NAME,
-  shouldOmitApplyPatchFromAiSdkMessages,
-  shouldUseOpenAiSdkApplyPatchTool,
-} from "./apply-patch-eligibility.js";
 import type { OpenResponsesTransportConfig } from "./responses-compat.js";
 import { readResponsesReasoningReplayItems } from "./provider-state.js";
 
@@ -77,12 +67,6 @@ export function openAiMessagesToResponsesAiSdkMessages(
     "baseUrl" | "transportKind" | "model" | "sdk" | "options" | "agentMode" | "modelCapabilities"
   >,
 ): Array<Record<string, unknown>> {
-  const useSdkApplyPatch = config !== undefined && shouldUseOpenAiSdkApplyPatchTool(config);
-  const omitApplyPatchFromSdkMessages =
-    config !== undefined && shouldOmitApplyPatchFromAiSdkMessages(config);
-  if (omitApplyPatchFromSdkMessages) {
-    prepareApplyPatchRequestBodyStash(messages);
-  }
   const toolCallNames = buildToolCallNameIndex(messages);
 
   const sdkMessages = messages.flatMap((message) => {
@@ -100,21 +84,11 @@ export function openAiMessagesToResponsesAiSdkMessages(
         return content === undefined ? [] : [{ role: "user", content }];
       }
       case "assistant": {
-        const assistantMessage = openAiAssistantMessageToAiSdkMessage(
-          message,
-          useSdkApplyPatch,
-          omitApplyPatchFromSdkMessages,
-          config,
-        );
+        const assistantMessage = openAiAssistantMessageToAiSdkMessage(message, config);
         return assistantMessage === undefined ? [] : [assistantMessage];
       }
       case "tool": {
-        const toolMessage = openAiToolMessageToAiSdkMessage(
-          message,
-          toolCallNames,
-          useSdkApplyPatch,
-          omitApplyPatchFromSdkMessages,
-        );
+        const toolMessage = openAiToolMessageToAiSdkMessage(message, toolCallNames);
         return toolMessage === undefined ? [] : [toolMessage];
       }
       default:
@@ -263,16 +237,10 @@ function openAiUserContentToAiSdkContent(
 
 function openAiAssistantMessageToAiSdkMessage(
   message: JsonObject,
-  useSdkApplyPatch: boolean,
-  omitApplyPatchFromSdkMessages: boolean,
   config?: Pick<OpenResponsesTransportConfig, "sdk">,
 ): Record<string, unknown> | undefined {
   const reasoningText = extractAssistantReasoningContentFromJson(message);
-  const toolCallParts = extractAssistantToolCallParts(
-    message,
-    useSdkApplyPatch,
-    omitApplyPatchFromSdkMessages,
-  );
+  const toolCallParts = extractAssistantToolCallParts(message);
   const contentParts: Array<Record<string, unknown>> = [];
 
   const replayItems =
@@ -319,8 +287,6 @@ function openAiAssistantMessageToAiSdkMessage(
 function openAiToolMessageToAiSdkMessage(
   message: JsonObject,
   toolCallNames: Map<string, string>,
-  useSdkApplyPatch: boolean,
-  omitApplyPatchFromSdkMessages: boolean,
 ): Record<string, unknown> | undefined {
   const toolCallId = nonEmptyToolCallIdOrUndefined(message.tool_call_id);
   if (!toolCallId) {
@@ -328,38 +294,6 @@ function openAiToolMessageToAiSdkMessage(
   }
 
   const toolName = toolCallNames.get(toolCallId) ?? "unknown_tool";
-  if (toolName === APPLY_PATCH_HOST_TOOL_NAME) {
-    if (omitApplyPatchFromSdkMessages) {
-      return undefined;
-    }
-
-    if (useSdkApplyPatch) {
-      const patchOutput = readApplyPatchToolResultProviderState(message);
-      const failedText = typeof message.content === "string" ? message.content : "";
-      const status = patchOutput?.status === "failed" ? "failed" : "completed";
-      return {
-        role: "tool",
-        content: [
-          {
-            type: "tool-result",
-            toolCallId,
-            toolName: APPLY_PATCH_HOST_TOOL_NAME,
-            output: {
-              type: "json",
-              value: {
-                status,
-                ...(patchOutput?.output
-                  ? { output: patchOutput.output }
-                  : status === "failed" && failedText
-                    ? { output: failedText }
-                    : {}),
-              },
-            },
-          },
-        ],
-      };
-    }
-  }
   const result = tryParseJsonValue(message.content);
   const output =
     result === undefined
@@ -416,11 +350,7 @@ function buildToolCallNameIndex(messages: JsonValue[]): Map<string, string> {
   return toolCallNames;
 }
 
-function extractAssistantToolCallParts(
-  message: JsonObject,
-  useSdkApplyPatch: boolean,
-  omitApplyPatchFromSdkMessages: boolean,
-): Array<Record<string, unknown>> {
+function extractAssistantToolCallParts(message: JsonObject): Array<Record<string, unknown>> {
   if (!Array.isArray(message.tool_calls)) {
     return [];
   }
@@ -435,19 +365,8 @@ function extractAssistantToolCallParts(
     }
 
     const toolName = toolCall.function.name;
-    if (toolName === APPLY_PATCH_HOST_TOOL_NAME && omitApplyPatchFromSdkMessages) {
-      return [];
-    }
-
-    const rawArguments =
-      typeof toolCall.function.arguments === "string"
-        ? toolCall.function.arguments
-        : JSON.stringify(toolCall.function.arguments ?? {});
     const input =
-      toolName === APPLY_PATCH_HOST_TOOL_NAME
-        ? (tryParseJsonValue(normalizeApplyPatchToolCallArgumentsJson(toolCall.id, rawArguments)) ??
-          {})
-        : (tryParseJsonValue(toolCall.function.arguments) ?? toolCall.function.arguments ?? {});
+      tryParseJsonValue(toolCall.function.arguments) ?? toolCall.function.arguments ?? {};
 
     return [
       {

@@ -10,6 +10,7 @@ import {
 import { resolveWorkspaceDisplayLabel } from "@/lib/workspace-display-label";
 import { resolveConversationListScopeKey } from "@/lib/conversation-list-scope";
 import { buildConversationRenderItems } from "@/lib/conversation-process-groups";
+import { collectExecuteChildTools } from "@/lib/execute-tool-group";
 import { resolveTurnContinuePresentation } from "@/lib/conversation-continue-ui";
 import { useProcessSealAnimationGate } from "@/lib/process-seal-animation";
 import { resolveEffectiveEmptySession } from "@/lib/conversation-empty-session";
@@ -193,9 +194,10 @@ export function useConversationViewState({
     approvalPreviewDemoActive: approvalPreviewDemo.active,
     toolCardPreviewDemoActive: toolCardPreviewDemo.active,
   });
+  const executeChildTools = useMemo(() => collectExecuteChildTools(messages), [messages]);
   const conversationRenderItems = useMemo(
-    () => buildConversationRenderItems(messages, conversationListScopeKey),
-    [conversationListScopeKey, messages],
+    () => buildConversationRenderItems(messages, conversationListScopeKey, executeChildTools),
+    [conversationListScopeKey, executeChildTools, messages],
   );
   const conversationViewKey = `${sessionId.trim() || "__no-session__"}:${conversationListScopeKey}`;
   const processGroupManualOpenKey = useCallback(
@@ -404,6 +406,7 @@ export function useConversationViewState({
     messages,
     conversationListScopeKey,
     conversationRenderItems,
+    executeChildTools,
     conversationViewKey,
     processGroupManualOpenKey,
     conversationPendingAuxState,

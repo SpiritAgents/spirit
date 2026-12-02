@@ -3,7 +3,6 @@ import { test } from "vitest";
 
 import {
   type ContributedHostToolDefinition,
-  assertContributedHostToolAllowed,
   buildContributedHostToolDefinitions,
   filterContributedToolDefinitionsForAgentMode,
 } from "./host-tools.js";
@@ -45,16 +44,4 @@ test("buildContributedHostToolDefinitions ignores gating metadata", () => {
   ]);
   const fn = definition as { function?: { name?: string } };
   assert.equal(fn.function?.name, "sample_tool");
-});
-
-test("assertContributedHostToolAllowed rejects hidden contributed tools", () => {
-  const definitions = [sampleTool({ name: "create_automation", agentModeExposure: "agent" })];
-  const available = buildContributedHostToolDefinitions(definitions);
-  assert.doesNotThrow(() =>
-    assertContributedHostToolAllowed("create_automation", "agent", definitions, available),
-  );
-  assert.throws(
-    () => assertContributedHostToolAllowed("create_automation", "ask", definitions, available),
-    /Unknown tool: create_automation/,
-  );
 });

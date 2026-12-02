@@ -30,25 +30,25 @@ async function fixture() {
     store,
     spiritDataDir,
     ownerSessionId,
-    create: (kind: "shell" | "subagent" = "shell") =>
+    create: () =>
       store.create({
         ownerSessionId,
         runtimeId: "main",
         toolCallId: "call-one",
-        kind,
-        input: "Inspect the workspace",
+        kind: "execute",
+        input: "await tools.ls({})",
         argumentsJson: "{}",
       }),
   };
 }
 
 describe("background task storage", () => {
-  it("allocates distinct task IDs for identical tool call IDs and separates output types", async () => {
+  it("allocates distinct task IDs for identical tool call IDs", async () => {
     const { store, create } = await fixture();
-    const records = await Promise.all([create(), create("subagent")]);
+    const records = await Promise.all([create(), create()]);
     expect(records[0]!.id).not.toBe(records[1]!.id);
-    expect(backgroundTaskOutputKind(records[0]!.outputPath)).toBe("shell");
-    expect(backgroundTaskOutputKind(records[1]!.outputPath)).toBe("subagent");
+    expect(backgroundTaskOutputKind(records[0]!.outputPath)).toBe("execute");
+    expect(backgroundTaskOutputKind(records[1]!.outputPath)).toBe("execute");
     expect(await store.list()).toHaveLength(2);
     expect((await readdir(store.directory)).sort()).toEqual(
       records.map((record) => path.basename(record.outputPath)).sort(),

@@ -209,6 +209,20 @@ fn row_from_assistant_message(
 
     let aux = sanitize_aux(message.aux.as_ref());
     if message.content.trim().is_empty() {
+        if let Some(finish_task_notice) = aux
+            .as_ref()
+            .and_then(|value| value.finish_task_notice.clone())
+        {
+            return Some(PersistedTimelineRow {
+                content: Some(String::new()),
+                aux: Some(MessageAuxSnapshot {
+                    finish_task_notice: Some(finish_task_notice),
+                    ..aux.unwrap_or_default()
+                }),
+                section: Some("after-tools".to_string()),
+                ..base("assistant-text", Some("after-tools"))
+            });
+        }
         if let Some(thinking) = aux.as_ref().and_then(|value| value.thinking.clone()) {
             return Some(PersistedTimelineRow {
                 aux: Some(MessageAuxSnapshot {
@@ -280,8 +294,14 @@ fn row_to_message(row: &PersistedTimelineRow) -> Option<ConversationMessageSnaps
             })
         }
         "assistant-text" => {
-            let content = row.content.as_deref()?.trim();
-            if content.is_empty() {
+            let aux = sanitize_aux(row.aux.as_ref());
+            let content = row.content.as_deref().unwrap_or("").trim();
+            if content.is_empty()
+                && aux
+                    .as_ref()
+                    .and_then(|value| value.finish_task_notice.as_deref())
+                    .is_none()
+            {
                 return None;
             }
             Some(ConversationMessageSnapshot {
@@ -289,7 +309,7 @@ fn row_to_message(row: &PersistedTimelineRow) -> Option<ConversationMessageSnaps
                 role: ConversationMessageRole::Assistant,
                 content: content.to_string(),
                 tool: None,
-                aux: sanitize_aux(row.aux.as_ref()),
+                aux,
                 pending: false,
             })
         }
@@ -348,7 +368,7 @@ pub fn derive_archive_projection(
                 message_index: index,
                 thinking: aux.thinking,
                 compaction: aux.compaction,
-                finish_task_notice: None,
+                finish_task_notice: aux.finish_task_notice,
             });
         }
     }
@@ -505,6 +525,13 @@ pub(crate) fn append_presentation_events(
                         insert,
                     );
                 }
+                RuntimeEvent::SetFinishTaskNotice(notice) => {
+                    crate::host_runtime::apply_finish_task_notice(
+                        &mut projection.messages,
+                        &mut projection.assistant_aux_by_message,
+                        notice,
+                    );
+                }
                 RuntimeEvent::OpenAskQuestions { .. } => {}
             }
         }
@@ -606,6 +633,9 @@ fn push_tool_call_message(
     tool_call: &ArchivedLlmToolCall,
     tool_output: Option<&ArchivedLlmMessage>,
 ) {
+    if matches!(tool_call.name.as_str(), "todo_write" | "finish_task") {
+        return;
+    }
     let request = tool_request_from_streaming_preview(&tool_call.name, &tool_call.arguments_json);
     let (content, tool_block) = if let Some(output) = tool_output {
         let output_text = output.text_content();
@@ -848,10 +878,15 @@ fn sanitize_aux(aux: Option<&MessageAuxSnapshot>) -> Option<MessageAuxSnapshot> 
         .compaction
         .clone()
         .filter(|value| !value.trim().is_empty());
+    let finish_task_notice = aux
+        .finish_task_notice
+        .clone()
+        .filter(|value| !value.trim().is_empty());
     let turn_error = aux.turn_error.filter(|value| *value);
     let turn_error_detail = aux.turn_error_detail.clone();
     if thinking.is_none()
         && compaction.is_none()
+        && finish_task_notice.is_none()
         && turn_error.is_none()
         && turn_error_detail.is_none()
     {
@@ -860,6 +895,7 @@ fn sanitize_aux(aux: Option<&MessageAuxSnapshot>) -> Option<MessageAuxSnapshot> 
         Some(MessageAuxSnapshot {
             thinking,
             compaction,
+            finish_task_notice,
             turn_error,
             turn_error_detail,
         })
@@ -900,7 +936,9 @@ mod tests {
                 tool: Some(crate::rewind::ToolBlockSnapshot {
                     metadata: Default::default(),
                     tool_call_id: Some("call-1".to_string()),
+                    parent_tool_call_id: None,
                     tool_name: "read_file".to_string(),
+                    provider_tool_label: None,
                     phase: ToolBlockSnapshotPhase::Succeeded,
                     headline: "Read".to_string(),
                     detail_lines: Vec::new(),
@@ -908,6 +946,7 @@ mod tests {
                     video_paths: Vec::new(),
                     args_excerpt: None,
                     output_excerpt: None,
+                    suppress_expand: None,
                 }),
                 aux: None,
                 pending: false,
@@ -1424,5 +1463,85 @@ mod tests {
         assert_eq!(tool.tool_name, "read_file");
         assert_eq!(tool.tool_call_id.as_deref(), Some("call-1"));
         assert_eq!(messages[3].content, "Read complete");
+    }
+
+    #[test]
+    fn timeline_roundtrip_preserves_parent_tool_call_id_provider_label_and_finish_notice() {
+        let mut projection = LiveThreadProjection::default();
+        let entries = vec![
+            serde_json::json!({ "kind": "user", "text": "Search and finish" }),
+            serde_json::json!({
+                "kind": "runtime",
+                "event": {
+                    "kind": "tool-call-started",
+                    "toolCallId": "exec-1",
+                    "toolName": "execute",
+                    "request": { "name": "execute", "code": "await tools.web_search({ query: 'hi' })" }
+                }
+            }),
+            serde_json::json!({
+                "kind": "runtime",
+                "event": {
+                    "kind": "tool-call-started",
+                    "toolCallId": "exec-1#cm1",
+                    "toolName": "web_search",
+                    "parentToolCallId": "exec-1",
+                    "request": { "name": "web_search", "query": "hi" }
+                }
+            }),
+            serde_json::json!({
+                "kind": "runtime",
+                "event": {
+                    "kind": "tool-execution-finished",
+                    "execution": {
+                        "toolCallId": "exec-1#cm1",
+                        "toolName": "web_search",
+                        "request": { "name": "web_search", "query": "hi" },
+                        "output": "ok",
+                        "failed": false,
+                        "hostUi": { "providerTool": { "label": "Web Search", "suppressExpand": true } }
+                    }
+                }
+            }),
+            serde_json::json!({
+                "kind": "runtime",
+                "event": {
+                    "kind": "tool-execution-finished",
+                    "execution": {
+                        "toolCallId": "exec-1#cm2",
+                        "toolName": "finish_task",
+                        "request": { "name": "finish_task", "summary": "Done" },
+                        "output": "Done",
+                        "failed": false
+                    }
+                }
+            }),
+        ];
+        append_presentation_events(&mut projection, &entries).expect("presentation replays");
+
+        let snapshots = crate::rewind::conversation_snapshots(
+            &projection.messages,
+            &projection.assistant_aux_by_message,
+            None,
+        );
+        let timeline = build_persisted_timeline(&snapshots);
+        let hydrated = hydrate_desktop_messages_from_timeline(&timeline);
+        let (restored_messages, restored_aux) = crate::rewind::restore_conversation(&hydrated);
+
+        assert_eq!(restored_messages.len(), 4);
+        let inner = restored_messages[2]
+            .tool_block
+            .as_ref()
+            .expect("inner tool card restored");
+        assert_eq!(inner.parent_tool_call_id.as_deref(), Some("exec-1"));
+        assert_eq!(inner.provider_tool_label.as_deref(), Some("Web Search"));
+        assert_eq!(inner.suppress_expand, Some(true));
+        assert!(restored_messages[3].tool_block.is_none());
+        assert_eq!(
+            restored_aux
+                .get(&3)
+                .and_then(|aux| aux.finish_task_notice.as_deref()),
+            Some("Task completed: Done.")
+        );
     }
 }

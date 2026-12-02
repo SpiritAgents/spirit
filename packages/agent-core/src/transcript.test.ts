@@ -96,7 +96,7 @@ test("buildCompactHistorySystemPrompt includes filled transcript section example
   assert.match(prompt, /Example \[Transcript\] section shape/);
   assert.ok(
     prompt.includes(
-      "[Transcript]\n/path/to/sessions/01234567-89ab-4cde-8f01-23456789abcd\nImportant details may be recovered by reading transcript.jsonl and optional subagents/*.jsonl under this directory with read_file.",
+      "[Transcript]\n/path/to/sessions/01234567-89ab-4cde-8f01-23456789abcd\nImportant details may be recovered by reading transcript.jsonl and optional subagents/*.jsonl under this directory with tools.read_file inside execute.",
     ),
   );
   assert.ok(

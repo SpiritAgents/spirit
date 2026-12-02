@@ -7,7 +7,6 @@ import type {
 import type { ComposerChipNavigateMeta } from "../lib/composer-chip-navigate-meta.js";
 import { spreadChipNavigateMeta } from "../lib/composer-chip-navigate-meta.js";
 import { formatTurnErrorRetryProgress } from "../lib/conversation-turn-error-ui.js";
-import { isSubagentStatusSurfaceText } from "../lib/subagent-display.js";
 import {
   messageOrderDebugLevel,
   normalizeMessageAuxSnapshot,
@@ -250,32 +249,6 @@ export class DesktopMessageTimeline {
     return false;
   }
 
-  clearSubagentStatusLeak(messageId: number): boolean {
-    this.markMutated();
-    let cleared = false;
-    for (const row of this.allRows()) {
-      if (row.messageId !== messageId || row.kind !== "assistant-text") {
-        continue;
-      }
-      if (row.content.trim() && isSubagentStatusSurfaceText(row.content)) {
-        row.content = "";
-        cleared = true;
-      }
-      if (row.aux?.thinking?.trim() && isSubagentStatusSurfaceText(row.aux.thinking)) {
-        const nextAux = stripThinkingFromAux(row.aux);
-        if (nextAux) {
-          row.aux = nextAux;
-        } else {
-          delete row.aux;
-        }
-        cleared = true;
-      }
-      row.pending = false;
-      return cleared;
-    }
-    return false;
-  }
-
   appendAssistantTextChunk(chunk: string): ConversationMessageSnapshot {
     this.markMutated();
     const segment = this.ensureActiveSegment();
@@ -347,72 +320,39 @@ export class DesktopMessageTimeline {
     return rowToMessage(row);
   }
 
-  applyFinishTaskNoticeByMessageId(messageId: number, notice: string): boolean {
-    this.markMutated();
-    const normalizedNotice = notice.trim();
-    if (!normalizedNotice) {
+  /**
+   * Returns unfinalized pending aux (thinking/compaction) from the active assistant row,
+   * dropping thinking if a standalone thinking row already exists in the active turn.
+   */
+  takeLatestPendingAux(): MessageAuxSnapshot | undefined {
+    const segment = this.activeSegment();
+    const row = segment ? this.activeAssistantTextRow(segment) : undefined;
+    const current = normalizeMessageAuxSnapshot(row?.aux);
+    if (!current) {
+      return undefined;
+    }
+    if (current.thinking && this.activeTurnHasStandaloneThinkingRow()) {
+      return stripThinkingFromAux(current);
+    }
+    return current;
+  }
+
+  findToolSnapshot(toolCallId: string | undefined): ToolBlockSnapshot | undefined {
+    if (!toolCallId) {
+      return undefined;
+    }
+    const row = this.findToolRow(toolCallId);
+    return row?.tool ? cloneTool(row.tool) : undefined;
+  }
+
+  private activeTurnHasStandaloneThinkingRow(): boolean {
+    const turn = this.activeTurn();
+    if (!turn) {
       return false;
     }
-
-    const row = this.allRows().find(
-      (candidate) => candidate.messageId === messageId && candidate.kind === "assistant-text",
+    return turn.segments.some((segment) =>
+      segment.rows.some((row) => row.kind === "assistant-thinking" && row.content.trim()),
     );
-    if (!row) {
-      return false;
-    }
-
-    row.aux = normalizeMessageAuxSnapshot({
-      ...(row.aux?.thinking ? { thinking: row.aux.thinking } : {}),
-      ...(row.aux?.compaction ? { compaction: row.aux.compaction } : {}),
-      finishTaskNotice: normalizedNotice,
-    });
-    return true;
-  }
-
-  updateFinishTaskNoticePreview(notice: string): ConversationMessageSnapshot | undefined {
-    this.markMutated();
-    const normalizedNotice = notice.trim();
-    if (!normalizedNotice) {
-      return undefined;
-    }
-
-    const segment = this.activeSegment() ?? this.lastSegmentOfActiveTurn();
-    if (!segment) {
-      return undefined;
-    }
-
-    const target = this.findLastAssistantTextRow(segment);
-    if (!target) {
-      return undefined;
-    }
-
-    target.aux = normalizeMessageAuxSnapshot({
-      ...(target.aux?.thinking ? { thinking: target.aux.thinking } : {}),
-      ...(target.aux?.compaction ? { compaction: target.aux.compaction } : {}),
-      finishTaskNotice: normalizedNotice,
-    });
-    this.logSegmentRows("finish-task-notice-preview", segment);
-    return rowToMessage(target);
-  }
-
-  clearFinishTaskNoticePreview(): ConversationMessageSnapshot | undefined {
-    this.markMutated();
-    const segment = this.activeSegment() ?? this.lastSegmentOfActiveTurn();
-    if (!segment) {
-      return undefined;
-    }
-
-    const target = this.findLastAssistantTextRow(segment);
-    if (!target?.aux?.finishTaskNotice) {
-      return undefined;
-    }
-
-    target.aux = normalizeMessageAuxSnapshot({
-      ...(target.aux.thinking ? { thinking: target.aux.thinking } : {}),
-      ...(target.aux.compaction ? { compaction: target.aux.compaction } : {}),
-    });
-    this.logSegmentRows("finish-task-notice-cleared", segment);
-    return rowToMessage(target);
   }
 
   hasFinalizedAuxInActiveSegment(kind: "thinking" | "compacting", text: string): boolean {
@@ -547,9 +487,12 @@ export class DesktopMessageTimeline {
 
   upsertToolMessage(toolCallId: string, tool: ToolBlockSnapshot): ConversationMessageSnapshot {
     this.markMutated();
-    const normalizedTool = cloneTool(tool);
     const existing = this.findToolRow(toolCallId);
     if (existing) {
+      // The parent link is fixed when the row is created; later lifecycle snapshots (approval,
+      // completion) are rebuilt from runtime events that do not repeat it.
+      const parentToolCallId = existing.tool?.parentToolCallId;
+      const normalizedTool = cloneTool(parentToolCallId ? { ...tool, parentToolCallId } : tool);
       existing.tool = normalizedTool;
       existing.content = "";
       existing.pending = false;
@@ -563,6 +506,14 @@ export class DesktopMessageTimeline {
         this.logSegmentRows(`upsert-tool-${normalizedTool.phase}`, segment);
       }
       return rowToMessage(existing);
+    }
+
+    const normalizedTool = cloneTool(tool);
+    if (normalizedTool.parentToolCallId) {
+      const childRow = this.insertChildToolRow(normalizedTool.parentToolCallId, normalizedTool);
+      if (childRow) {
+        return rowToMessage(childRow);
+      }
     }
 
     // A completion notice arrives after the original tool/response, not inside its tool batch.
@@ -896,16 +847,25 @@ export class DesktopMessageTimeline {
     }
 
     const normalizedCompletion = completionText.trim();
-    let target = this.findAssistantTextRowWithContent(segment, normalizedCompletion);
-    if (target) {
-      target.content = "";
+    const hasTools = segmentHasToolRows(segment);
+    let target: DesktopTimelineRow | undefined;
+    if (hasTools) {
+      target = this.findAfterToolsAssistantTextRow(segment, { afterLastTool: true });
+      if (target && normalizedCompletion && target.content.trim() === normalizedCompletion) {
+        target.content = "";
+      }
     } else {
-      target = this.findLastAssistantTextRow(segment);
+      target = this.findAssistantTextRowWithContent(segment, normalizedCompletion);
+      if (target) {
+        target.content = "";
+      } else {
+        target = this.findLastAssistantTextRow(segment);
+      }
     }
     if (!target) {
       target = this.createAssistantTextRow(
         segment,
-        segmentHasToolRows(segment) ? "after-tools" : "before-tools",
+        hasTools ? "after-tools" : "before-tools",
         false,
       );
     }
@@ -1688,6 +1648,55 @@ export class DesktopMessageTimeline {
         row.createdOrder += 1;
       }
     }
+  }
+
+  /**
+   * Places a Code Mode inner tool row right after its `execute` row and earlier siblings, in the
+   * parent's segment. A backgrounded execute keeps producing inner calls after later turns start;
+   * those rows still belong to the execute group rather than the turn that happens to be active.
+   */
+  private insertChildToolRow(
+    parentToolCallId: string,
+    tool: ToolBlockSnapshot,
+  ): DesktopTimelineRow | undefined {
+    for (const turn of this.turns) {
+      for (const segment of turn.segments) {
+        const parentIndex = segment.rows.findIndex(
+          (row) =>
+            row.kind === "tool" &&
+            row.tool?.toolCallId === parentToolCallId &&
+            !row.tool.taskNotification,
+        );
+        if (parentIndex < 0) {
+          continue;
+        }
+        let anchorIndex = parentIndex;
+        for (let index = 0; index < segment.rows.length; index += 1) {
+          const row = segment.rows[index];
+          if (
+            row?.kind === "tool" &&
+            row.tool?.parentToolCallId === parentToolCallId &&
+            row.createdOrder > segment.rows[anchorIndex]!.createdOrder
+          ) {
+            anchorIndex = index;
+          }
+        }
+        const anchorRow = segment.rows[anchorIndex]!;
+        const row = this.createRow({
+          turnId: segment.turnId,
+          segmentId: segment.segmentId,
+          kind: "tool",
+          section: anchorRow.section ?? "tools",
+          content: "",
+          pending: false,
+          tool,
+          createdOrder: anchorRow.createdOrder + 1,
+        });
+        segment.rows.splice(anchorIndex + 1, 0, row);
+        return row;
+      }
+    }
+    return undefined;
   }
 
   private findToolRow(toolCallId: string): DesktopTimelineRow | undefined {

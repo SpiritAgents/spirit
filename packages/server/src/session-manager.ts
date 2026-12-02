@@ -367,6 +367,11 @@ export class SessionManager {
     }>
   >();
   private readonly nativeSubagentLinks = new Map<string, Map<string, NativeSubagentLink>>();
+  /** Per-parent child session summaries keyed by inner subagent toolCallId (`<executeId>#cmN`). */
+  private readonly nativeSubagentSummaries = new Map<
+    string,
+    Map<string, RuntimeSubagentSessionSummary>
+  >();
 
   constructor(
     spiritDataDir: string,
@@ -581,12 +586,37 @@ export class SessionManager {
         });
     const targetSession = this.requireSession(target.sessionId);
     const links = this.nativeSubagentLinks.get(target.sessionId) ?? new Map();
+    const initialTitle =
+      targetSession.info.title?.trim() || request.prompt.trim().slice(0, 72) || "SubAgent";
     links.set(`${parentSessionId}\n${request.parentToolCallId}`, {
       parentSessionId,
       parentToolCallId: request.parentToolCallId,
-      title: request.prompt.trim().slice(0, 72) || "SubAgent",
+      title: initialTitle,
     });
     this.nativeSubagentLinks.set(target.sessionId, links);
+    const parentSummaries = this.nativeSubagentSummaries.get(parentSessionId) ?? new Map();
+    const startedAtUnixMs = Date.now();
+    const summary: RuntimeSubagentSessionSummary = {
+      sessionId: target.sessionId,
+      parentToolCallId: request.parentToolCallId,
+      title: initialTitle,
+      status: request.worktree ? "bootstrapping" : "running",
+      startedAtUnixMs,
+      updatedAtUnixMs: startedAtUnixMs,
+      ...(targetSession.info.worktreePath ? { worktreePath: targetSession.info.worktreePath } : {}),
+      ...(targetSession.info.worktreeBranch
+        ? { worktreeBranch: targetSession.info.worktreeBranch }
+        : {}),
+    };
+    parentSummaries.set(request.parentToolCallId, summary);
+    this.nativeSubagentSummaries.set(parentSessionId, parentSummaries);
+    const broadcastParentSnapshot = (): void => {
+      const liveParent = this.sessions.get(parentSessionId);
+      if (liveParent && !liveParent.closing) {
+        this.callbacks.broadcastSnapshot(parentSessionId, this.snapshotForSession(liveParent));
+      }
+    };
+    broadcastParentSnapshot();
     const { runtime } = targetSession.runtimeResult;
     if (runtime.hasPendingApproval() || runtime.hasPendingQuestions()) {
       throw new Error("Answer the target session's pending approval or questionnaire first.");
@@ -626,6 +656,15 @@ export class SessionManager {
         if (request.worktree) {
           await this.setSessionWorktree(target.sessionId);
         }
+        summary.status = "running";
+        summary.updatedAtUnixMs = Date.now();
+        if (targetSession.info.worktreePath) {
+          summary.worktreePath = targetSession.info.worktreePath;
+        }
+        if (targetSession.info.worktreeBranch) {
+          summary.worktreeBranch = targetSession.info.worktreeBranch;
+        }
+        broadcastParentSnapshot();
         await request.context.update({
           sessionId: target.sessionId,
           sessionTranscript: transcript,
@@ -648,6 +687,21 @@ export class SessionManager {
         });
       });
       const result = await completion!;
+      const completedAtUnixMs = Date.now();
+      summary.status = result.failed ? "failed" : "completed";
+      summary.updatedAtUnixMs = completedAtUnixMs;
+      summary.completedAtUnixMs = completedAtUnixMs;
+      if (targetSession.info.title?.trim()) {
+        summary.title = targetSession.info.title.trim();
+      }
+      if (result.failed) {
+        summary.error = result.text;
+        delete summary.finalOutput;
+      } else {
+        summary.finalOutput = result.text.slice(0, 16_384);
+        delete summary.error;
+      }
+      broadcastParentSnapshot();
       await request.context.update({
         finalOutputPreview: result.text.slice(0, 16_384),
       });
@@ -664,6 +718,13 @@ export class SessionManager {
         failed: result.failed,
       };
     } catch (error) {
+      const failedAtUnixMs = Date.now();
+      summary.status = "failed";
+      summary.updatedAtUnixMs = failedAtUnixMs;
+      summary.completedAtUnixMs = failedAtUnixMs;
+      summary.error = error instanceof Error ? error.message : String(error);
+      delete summary.finalOutput;
+      broadcastParentSnapshot();
       if (targetSession.agentWriter === writer) {
         void completion?.catch(() => {});
         this.failAgentTurnWaiters(target.sessionId, error);
@@ -848,7 +909,10 @@ export class SessionManager {
   }
 
   private snapshotForSession(session: ServerSession): BridgeRuntimeSnapshot {
-    let snapshot = buildServerSnapshot(session.runtimeResult);
+    let snapshot = buildServerSnapshot(
+      session.runtimeResult,
+      this.nativeSubagentSummariesForParent(session.info.sessionId),
+    );
     const delegated = [...this.sessions.values()].filter(
       (target) => target.agentWriter?.ownerSessionId === session.info.sessionId,
     );
@@ -892,6 +956,11 @@ export class SessionManager {
       session.runtimeResult.runtime.hasPendingQuestions();
     if (writer.blocked === blocked) return;
     writer.blocked = blocked;
+    const summary = this.nativeSubagentSummaries.get(writer.ownerSessionId)?.get(writer.toolCallId);
+    if (summary) {
+      summary.status = blocked ? "blocked" : "running";
+      summary.updatedAtUnixMs = Date.now();
+    }
     void writer.context.update({}, blocked ? "blocked" : "running").catch((error: unknown) => {
       this.callbacks.log?.(
         `session ${session.info.sessionId}: delegated input state failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -1482,7 +1551,7 @@ export class SessionManager {
       .find(
         (record) =>
           record.toolCallId === toolCallId &&
-          (record.kind === "shell" || record.kind === "subagent") &&
+          record.kind === "execute" &&
           !record.background &&
           record.status !== "completed" &&
           record.status !== "failed" &&
@@ -1490,7 +1559,7 @@ export class SessionManager {
           record.status !== "interrupted",
       );
     if (!task) {
-      throw new Error("No foreground Shell or Subagent call is available for the background.");
+      throw new Error("No foreground task call is available for the background.");
     }
     return session.runtimeResult.tasks.moveToBackground(task.id, { runtimeId: "main" });
   }
@@ -1581,6 +1650,7 @@ export class SessionManager {
       }
       session.queue = [];
       session.turnActive = false;
+      this.nativeSubagentSummaries.delete(sessionId);
       session.runtimeResult.runtime.replaceHistory([], { retainBackgroundHistory: false });
       session.runtimeResult.presentation.clear();
       session.runtimeResult.setActivePlanPath();
@@ -1995,19 +2065,74 @@ export class SessionManager {
     return this.sessions.get(subagentSessionId)?.runtimeResult.runtime.pendingAuxState() ?? null;
   }
 
+  private nativeSubagentSummariesForParent(
+    parentSessionId: string,
+  ): RuntimeSubagentSessionSummary[] {
+    const summaries: RuntimeSubagentSessionSummary[] = [];
+    const seenKeys = new Set<string>();
+
+    const liveEntries = this.nativeSubagentSummaries.get(parentSessionId);
+    if (liveEntries) {
+      for (const entry of liveEntries.values()) {
+        const target = this.sessions.get(entry.sessionId);
+        const liveTitle = target?.info.title?.trim();
+        summaries.push({
+          ...entry,
+          ...(liveTitle ? { title: liveTitle } : {}),
+          ...(target?.info.worktreePath ? { worktreePath: target.info.worktreePath } : {}),
+          ...(target?.info.worktreeBranch ? { worktreeBranch: target.info.worktreeBranch } : {}),
+        });
+        seenKeys.add(`${entry.sessionId}\n${entry.parentToolCallId}`);
+      }
+    }
+
+    for (const stored of this.store.listSessions({ kinds: ["subagent"] })) {
+      const origin = stored.origin?.subagentOrigin;
+      if (!origin || origin.parentSessionId !== parentSessionId) {
+        continue;
+      }
+      const key = `${stored.id}\n${origin.parentToolCallId}`;
+      if (seenKeys.has(key)) {
+        continue;
+      }
+      seenKeys.add(key);
+      const target = this.sessions.get(stored.id);
+      const status: RuntimeSubagentSessionSummary["status"] = target?.agentWriter?.blocked
+        ? "blocked"
+        : target && (target.turnActive || target.runtimeResult.runtime.isBusy())
+          ? "running"
+          : "completed";
+      const worktreePath = target?.info.worktreePath ?? stored.worktreePath;
+      const worktreeBranch = target?.info.worktreeBranch ?? stored.worktreeBranch;
+      summaries.push({
+        sessionId: stored.id,
+        parentToolCallId: origin.parentToolCallId,
+        title: target?.info.title?.trim() || stored.title?.trim() || "SubAgent",
+        status,
+        startedAtUnixMs: stored.createdAtUnixMs,
+        updatedAtUnixMs: stored.updatedAtUnixMs,
+        ...(status === "completed" ? { completedAtUnixMs: stored.updatedAtUnixMs } : {}),
+        ...(worktreePath ? { worktreePath } : {}),
+        ...(worktreeBranch ? { worktreeBranch } : {}),
+      });
+    }
+
+    return summaries;
+  }
+
   private nativeSubagentLinksForTarget(targetSessionId: string): NativeSubagentLink[] {
     const links = new Map<string, NativeSubagentLink>(
       this.nativeSubagentLinks.get(targetSessionId) ?? [],
     );
-    for (const parent of this.sessions.values()) {
-      for (const task of parent.runtimeResult.runtime.backgroundTaskRecords()) {
-        if (task.kind !== "subagent" || task.sessionId !== targetSessionId) continue;
-        const key = `${parent.info.sessionId}\n${task.toolCallId}`;
-        if (links.has(key)) continue;
+    const stored = this.store.getSession(targetSessionId);
+    const origin = stored?.origin?.subagentOrigin;
+    if (origin) {
+      const key = `${origin.parentSessionId}\n${origin.parentToolCallId}`;
+      if (!links.has(key)) {
         links.set(key, {
-          parentSessionId: parent.info.sessionId,
-          parentToolCallId: task.toolCallId,
-          title: task.input.trim().slice(0, 72) || "SubAgent",
+          parentSessionId: origin.parentSessionId,
+          parentToolCallId: origin.parentToolCallId,
+          title: stored.title?.trim() || "SubAgent",
         });
       }
     }
@@ -2021,8 +2146,7 @@ export class SessionManager {
     target: ServerSession,
     link: NativeSubagentLink,
   ): RuntimeSubagentSessionArchiveEntry {
-    const parent = this.requireSession(link.parentSessionId);
-    const taskSummary = buildServerSnapshot(parent.runtimeResult).childSessions.find(
+    const taskSummary = this.nativeSubagentSummariesForParent(link.parentSessionId).find(
       (summary) =>
         summary.sessionId === target.info.sessionId &&
         summary.parentToolCallId === link.parentToolCallId,
@@ -2384,6 +2508,7 @@ export class SessionManager {
     clearInterval(session.pump);
     session.runtimeResult.runtime.abort();
     await this.serializeSession(session, () => session.runtimeResult.dispose(), true);
+    this.nativeSubagentSummaries.delete(sessionId);
     this.sessions.delete(sessionId);
   }
 

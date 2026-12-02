@@ -3,11 +3,13 @@ import type { JsonObject, JsonValue } from "../ports.js";
 import { resolveProviderEndpointUrl } from "./resolve.js";
 import {
   isPlainJsonObject,
+  PROVIDER_TOOL_RESULT_FIELDS,
   readJsonDotPathValue,
   type ProviderToolExecuteDeclaration,
   type ProviderToolFieldsMap,
   type ProviderToolResultField,
 } from "./types.js";
+import { validateProviderToolArguments } from "./validate.js";
 
 type FetchFn = typeof fetch;
 
@@ -18,7 +20,11 @@ export type ProviderToolExecuteResult =
 export interface ProviderToolCall {
   toolName: string;
   argumentsJson: string;
+  /** Optional declared JSON schema for fail-fast argument validation before fetching. */
+  parameters?: JsonObject;
 }
+
+export type ProviderToolStructuredResultItem = Partial<Record<ProviderToolResultField, string>>;
 
 export interface ProviderToolExecuteSite {
   apiBase: string;
@@ -212,49 +218,74 @@ function readResultSlot(
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-const RESULT_SLOT_LABELS: ReadonlyArray<readonly [ProviderToolResultField, string]> = [
-  ["url", "URL"],
-  ["site", "Site"],
-  ["time", "Time"],
-  ["snippet", "Snippet"],
-  ["content", "Content"],
-];
-
-/** Fixed markdown renderer for `resultsPath` + `fields` result arrays. */
-export function renderProviderToolResults(
+/** Extracts structured result entries for `resultsPath` + `fields` declarations. */
+export function extractProviderToolResults(
   results: readonly unknown[],
   fields: ProviderToolFieldsMap,
-): string {
-  if (results.length === 0) {
-    return "No search results.";
-  }
-
-  return results
-    .map((result, index) => {
-      const record = isPlainJsonObject(result) ? result : {};
-      const title = readResultSlot(record, fields, "title") ?? "Untitled";
-      const lines = [`## ${index + 1}. ${title}`];
-      for (const [slot, label] of RESULT_SLOT_LABELS) {
-        const value = readResultSlot(record, fields, slot);
-        if (value !== undefined) {
-          lines.push(`${label}: ${value}`);
-        }
+): ProviderToolStructuredResultItem[] {
+  return results.map((result) => {
+    const record = isPlainJsonObject(result) ? result : {};
+    const entry: ProviderToolStructuredResultItem = {};
+    for (const slot of PROVIDER_TOOL_RESULT_FIELDS) {
+      const value = readResultSlot(record, fields, slot);
+      if (value !== undefined) {
+        entry[slot] = value;
       }
-      return lines.join("\n");
-    })
-    .join("\n\n");
+    }
+    return entry;
+  });
+}
+
+/** Builds the Code Mode output JSON schema matching `executeProviderToolCall`'s return shape. */
+export function buildProviderToolOutputSchema(
+  execute: ProviderToolExecuteDeclaration,
+): Record<string, unknown> {
+  if (execute.resultsPath?.trim() && execute.fields !== undefined) {
+    const itemProperties: Record<string, unknown> = {};
+    for (const slot of PROVIDER_TOOL_RESULT_FIELDS) {
+      if (execute.fields[slot] !== undefined) {
+        itemProperties[slot] = { type: "string" };
+      }
+    }
+    return {
+      type: "object",
+      required: ["results"],
+      properties: {
+        results: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: itemProperties,
+          },
+        },
+      },
+    };
+  }
+  if (execute.resultPath !== undefined) {
+    return { type: "string" };
+  }
+  return { type: "object" };
 }
 
 /**
- * Host-side execution of a declared provider tool call: POST the interpolated body template,
- * gate on `statusPath`/`okValue`, then extract text via `resultPath`, render `resultsPath` +
- * `fields`, or fall back to the raw response JSON.
+ * Host-side execution of a declared provider tool call: validate arguments, POST the interpolated
+ * body template, gate on `statusPath`/`okValue`, then extract text via `resultPath`, structured
+ * `{ results }` via `resultsPath` + `fields`, or fall back to the raw response JSON.
  */
 export async function executeProviderToolCall(
   execute: ProviderToolExecuteDeclaration,
   call: ProviderToolCall,
   site: ProviderToolExecuteSite,
 ): Promise<ProviderToolExecuteResult> {
+  const validationError = validateProviderToolArguments(
+    call.toolName,
+    call.argumentsJson,
+    call.parameters,
+  );
+  if (validationError !== undefined) {
+    return { kind: "failed", error: validationError };
+  }
+
   let url: string;
   try {
     url = resolveProviderEndpointUrl(site.apiBase, execute);
@@ -334,7 +365,9 @@ export async function executeProviderToolCall(
     const list = readJsonDotPathValue(payload, resultsPath);
     return {
       kind: "succeeded",
-      content: renderProviderToolResults(Array.isArray(list) ? list : [], execute.fields),
+      content: JSON.stringify({
+        results: extractProviderToolResults(Array.isArray(list) ? list : [], execute.fields),
+      }),
     };
   }
 

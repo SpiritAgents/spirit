@@ -3,7 +3,8 @@ import {
   isProcessGroupExcludedToolName,
 } from "@/lib/process-tool-category";
 import type { ProcessToolCounts } from "@/lib/process-tool-category";
-import type { ConversationMessageSnapshot } from "@/types";
+import { collectExecuteChildTools, isExecuteGroupChildMessage } from "@/lib/execute-tool-group";
+import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@/types";
 
 export type ConversationRenderItem =
   | { kind: "message"; messageIndex: number }
@@ -161,6 +162,9 @@ function buildProcessGroupId(scopeKey: string, runStart: number): string {
 export function buildConversationRenderItems(
   messages: readonly ConversationMessageSnapshot[],
   scopeKey: string,
+  executeChildTools: ReadonlyMap<string, readonly ToolBlockSnapshot[]> = collectExecuteChildTools(
+    messages,
+  ),
 ): ConversationRenderItem[] {
   const items: ConversationRenderItem[] = [];
   let pendingAuxIndices: number[] = [];
@@ -180,8 +184,22 @@ export function buildConversationRenderItems(
 
   while (index < messages.length) {
     const message = messages[index];
+    // Inner Code Mode tool calls render inside their execute group, not as stream rows.
+    if (isExecuteGroupChildMessage(message, executeChildTools)) {
+      index += 1;
+      continue;
+    }
     if (!isProcessEligibleMetaMessage(message)) {
-      if (isAssistantBodyTextMessage(message) && pendingAuxIndices.length > 0) {
+      // Standalone tool rows (subagent, …) cannot absorb earlier aux-only runs, so those are
+      // flushed in place to keep thoughts in chronological order around them.
+      if (message?.tool && pendingAuxIndices.length === 1) {
+        // A lone thought has no tool run to fold into, so it keeps its own Thinking row.
+        items.push({ kind: "message", messageIndex: pendingAuxIndices[0]! });
+        pendingAuxIndices = [];
+      } else if (
+        (isAssistantBodyTextMessage(message) || message?.tool) &&
+        pendingAuxIndices.length > 0
+      ) {
         pushProcessGroup(pendingAuxIndices, pendingAuxIndices[0]!);
         pendingAuxIndices = [];
       }
@@ -191,7 +209,11 @@ export function buildConversationRenderItems(
     }
 
     const runStart = index;
-    while (index < messages.length && isProcessEligibleMetaMessage(messages[index])) {
+    while (
+      index < messages.length &&
+      isProcessEligibleMetaMessage(messages[index]) &&
+      !isExecuteGroupChildMessage(messages[index], executeChildTools)
+    ) {
       index += 1;
     }
     const messageIndices = Array.from(
@@ -239,7 +261,7 @@ export function buildConversationRenderItems(
   return items;
 }
 
-export function messageIndexInSealedProcessGroup(
+function messageIndexInSealedProcessGroup(
   renderItems: readonly ConversationRenderItem[],
   messageIndex: number,
 ): ConversationRenderItem | undefined {

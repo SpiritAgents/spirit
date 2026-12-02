@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import type { JsonValue } from "./ports.js";
-import { buildTodoHostToolDefinitions, type TodoHostToolName } from "./host-tools.js";
+import { buildTodoHostToolDefinitions } from "./host-tools.js";
 import { isJsonObject } from "./tool-agent.js";
 
 function readToolName(definition: JsonValue): string {
@@ -22,8 +22,7 @@ function toolNames(definitions: ReturnType<typeof buildTodoHostToolDefinitions>)
 
 test("buildTodoHostToolDefinitions exposes todo_list and todo_write", () => {
   const names = toolNames(buildTodoHostToolDefinitions());
-  const expected: TodoHostToolName[] = ["todo_list", "todo_write"];
-  assert.deepEqual(names, expected);
+  assert.deepEqual(names, ["todo_list", "todo_write"]);
 });
 
 test("todo_write schema requires todos with title and status", () => {

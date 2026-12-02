@@ -81,8 +81,7 @@ export function ImageGenerationToolCard({
     };
   }, [previewableImagePath, readLocalImagePreviewDataUrl]);
 
-  const loading =
-    tool.phase === "preview" || tool.phase === "running" || previewState === "loading";
+  const loading = tool.phase === "running" || previewState === "loading";
   const canInteract = Boolean(previewDataUrl && previewableImagePath);
 
   const handleSaveImage = async () => {

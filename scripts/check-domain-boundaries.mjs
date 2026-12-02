@@ -73,6 +73,7 @@ const nodeDomains = new Set([
   "automations",
   "browser",
   "code-completion",
+  "code-mode",
   "config",
   "exa",
   "extensions",

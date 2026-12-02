@@ -1,3 +1,4 @@
+import { EXECUTE_TOOL_NAME } from "@/lib/execute-tool-group";
 import type { ConversationMessageSnapshot } from "@/types";
 import type { MutableRefObject } from "react";
 
@@ -14,7 +15,7 @@ export function firstMoveableBackgroundToolCallId(
 ): string | undefined {
   for (const message of messages) {
     const tool = message.tool;
-    if (!tool || (tool.toolName !== "shell" && tool.toolName !== "subagent")) {
+    if (!tool || tool.toolName !== EXECUTE_TOOL_NAME) {
       continue;
     }
     if (tool.backgroundTask || tool.taskNotification) continue;

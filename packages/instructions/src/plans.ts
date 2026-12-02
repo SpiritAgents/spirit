@@ -43,6 +43,26 @@ export function isPathUnderPlansDir(
 }
 
 export function parseCreatePlanPathFromToolOutput(output: string): string | undefined {
+  const trimmedAll = output.trim();
+  if (trimmedAll.startsWith("{") && trimmedAll.endsWith("}")) {
+    try {
+      const parsed: unknown = JSON.parse(trimmedAll);
+      if (
+        typeof parsed === "object" &&
+        parsed !== null &&
+        !Array.isArray(parsed) &&
+        (parsed as Record<string, unknown>).action === "create_plan" &&
+        typeof (parsed as Record<string, unknown>).path === "string"
+      ) {
+        const parsedPath = ((parsed as Record<string, unknown>).path as string).trim();
+        if (parsedPath.length > 0) {
+          return parsedPath;
+        }
+      }
+    } catch {
+      // Fall through to legacy text pattern.
+    }
+  }
   const match = output.match(CREATE_PLAN_PATH_PATTERN);
   const trimmed = match?.[1]?.trim();
   return trimmed && trimmed.length > 0 ? trimmed : undefined;

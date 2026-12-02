@@ -8,7 +8,6 @@ import { beforeEach, expect, test, vi } from "vitest";
 import type { BackgroundTaskRecord } from "@spiritagent/agent-core";
 
 import { MinimalToolCallCard } from "@/components/minimal-tool-call-card";
-import { backgroundTaskNotificationTool } from "@/lib/background-task-display";
 import { toolCardFileNameDetailClass } from "@/lib/file-tool-lsp-diagnostics-display";
 import i18n from "@/lib/i18n";
 import type { ToolBlockSnapshot } from "@/types";
@@ -18,31 +17,51 @@ vi.mock("@/components/shell-tool-xterm-output", () => ({
 }));
 
 vi.mock("@/components/shell-tool-command-highlight", () => ({
+  ExecuteToolCodeHighlight: ({ code }: { code: string }) => <pre>{code}</pre>,
   ShellToolCommandHighlight: ({ command }: { command: string }) => <span>{command}</span>,
   JsonToolArgumentsHighlight: ({ argumentsJson }: { argumentsJson: string }) => (
     <pre>{argumentsJson}</pre>
   ),
 }));
 
+const SCRIPT = 'const res = await tools.shell({ command: "echo done" });\nreturn res;';
+
 const task: BackgroundTaskRecord = {
   version: 1,
   id: "task_0123456789ab",
   sessionKey: "fixture",
   runtimeId: "main",
-  toolCallId: "call-shell",
-  kind: "shell",
-  input: "echo done",
-  argumentsJson: JSON.stringify({ command: "echo done", reason: "Run a task" }),
+  toolCallId: "call-execute",
+  kind: "execute",
+  input: SCRIPT,
+  argumentsJson: JSON.stringify({ code: SCRIPT }),
   owner: { id: "fixture", pid: 1 },
   status: "completed",
   background: true,
-  outputPath: "/data/sessions/fixture/tasks/shell-task_0123456789ab.log",
+  outputPath: "/data/sessions/fixture/tasks/execute-task_0123456789ab.log",
   startedAtUnixMs: 100,
   updatedAtUnixMs: 300,
   endedAtUnixMs: 300,
   elapsedMs: 200,
-  exitCode: 0,
+  finalOutputPreview: "done",
   terminalEventId: "task_0123456789ab:completed",
+};
+
+const noticeTool: ToolBlockSnapshot = {
+  toolCallId: `task-notice:${task.terminalEventId}`,
+  toolName: "execute",
+  phase: "succeeded",
+  headline: "Execute Completed",
+  headlineDetail: 'const res = await tools.shell({ command: "echo done" }); return res;',
+  detailLines: [],
+  argsExcerpt: task.argumentsJson,
+  backgroundTask: task,
+  backgroundTaskOutput: { text: "done\n", truncated: false },
+  taskNotification: {
+    eventId: task.terminalEventId!,
+    origin: "background-task",
+    restored: false,
+  },
 };
 
 beforeEach(async () => {
@@ -57,41 +76,22 @@ beforeEach(async () => {
   );
 });
 
-test("Shell notification places its reason before the command with standard detail emphasis", () => {
-  const tool = backgroundTaskNotificationTool(
-    {
-      task,
-      content: "Model notification",
-      restored: false,
-      output: { text: "done\n", truncated: false },
-    },
-    (key, options) => i18n.t(key, options),
-  );
-  render(<MinimalToolCallCard tool={tool} />);
+test("Execute notification displays flattened script preview with command detail tone", () => {
+  render(<MinimalToolCallCard tool={noticeTool} />);
 
-  expect(screen.getByText("Shell Completed")).toBeTruthy();
-  expect(screen.getByText("Run a task").className).toContain("text-foreground-subtle");
-  expect(screen.getByText("echo done").className).toContain(toolCardFileNameDetailClass);
+  expect(screen.getByText("Execute Completed")).toBeTruthy();
+  expect(
+    screen.getByText('const res = await tools.shell({ command: "echo done" }); return res;')
+      .className,
+  ).toContain(toolCardFileNameDetailClass);
 });
 
-test("expanded background Shell output omits task IDs, exit codes, and output paths", async () => {
-  const tool: ToolBlockSnapshot = {
-    toolCallId: task.toolCallId,
-    toolName: "shell",
-    phase: "succeeded",
-    headline: "Ran Run a task",
-    headlineDetail: task.input,
-    detailLines: [],
-    argsExcerpt: task.argumentsJson,
-    backgroundTask: task,
-    backgroundTaskOutput: { text: "done\n", truncated: false },
-  };
-  render(<MinimalToolCallCard tool={tool} onOpenReadFile={() => {}} />);
+test("expanded background Execute notice shows script and output without task IDs or paths", async () => {
+  render(<MinimalToolCallCard tool={noticeTool} onOpenReadFile={() => {}} />);
 
   fireEvent.click(screen.getByRole("button", { expanded: false }));
 
   expect(await screen.findByText("done")).toBeTruthy();
   expect(screen.queryByText(new RegExp(task.id))).toBeNull();
-  expect(screen.queryByText(/Exit Code/u)).toBeNull();
   expect(screen.queryByText(task.outputPath)).toBeNull();
 });

@@ -61,6 +61,22 @@ export function ShellToolCommandHighlight({ command }: { command: string }) {
   );
 }
 
+/** Code Mode execute input: same command-card treatment as shell, JavaScript language, no prompt prefix. */
+export function ExecuteToolCodeHighlight({ code }: { code: string }) {
+  const result = useShikiToolCodeHighlight(code, "javascript");
+  return (
+    <pre
+      data-spirit-selectable="text"
+      className={cn(
+        "min-w-0 flex-1 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed",
+        "bg-transparent p-0 text-muted-foreground",
+      )}
+    >
+      <code>{renderHighlightedCodeLines(result)}</code>
+    </pre>
+  );
+}
+
 /** MCP tool_call approval arguments: same command-card treatment as shell, JSON language, no prompt prefix. */
 export function JsonToolArgumentsHighlight({ argumentsJson }: { argumentsJson: string }) {
   const result = useShikiToolCodeHighlight(argumentsJson, "json");

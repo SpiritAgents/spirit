@@ -477,6 +477,7 @@ async function runCandidate(params) {
       enrichUnknownToolError: modules.enrichUnknownToolError,
       toolNamesFromDefinitions: modules.toolNamesFromDefinitions,
     },
+    codeModeHelpers: modules.codeModeHelpers,
   });
   if (typeof hostToolService.bindAvailableToolDefinitions === 'function') {
     hostToolService.bindAvailableToolDefinitions(() => toolExecutor.toolDefinitionsJson());
@@ -648,11 +649,31 @@ class EvalHostToolExecutor {
     this.bypassApprove = options.bypassApprove;
     this.createToolExecutionTextOutput = options.createToolExecutionTextOutput;
     this.unknownToolHelpers = options.unknownToolHelpers;
-    this.hostToolDefinitionsCache = options.buildBuiltinHostToolDefinitions(service.toolDefinitionEnvironment());
+    this.codeModeHelpers = options.codeModeHelpers;
+    const rawHostDefinitions = options.buildBuiltinHostToolDefinitions(service.toolDefinitionEnvironment());
+    if (this.codeModeHelpers) {
+      this.codeModeToolDescriptorsCache = this.codeModeHelpers.buildCodeModeToolDescriptors({
+        nonLazyFunctionDefinitions: Array.isArray(rawHostDefinitions) ? rawHostDefinitions : [],
+      });
+      this.hostToolDefinitionsCache = [
+        this.codeModeHelpers.buildExecuteHostToolDefinition({
+          nonLazyTools: this.codeModeToolDescriptorsCache.filter((descriptor) => !descriptor.lazy),
+          hasLazyTools: this.codeModeToolDescriptorsCache.some((descriptor) => descriptor.lazy),
+          backgroundTasksEnabled: false,
+        }),
+      ];
+    } else {
+      this.codeModeToolDescriptorsCache = [];
+      this.hostToolDefinitionsCache = rawHostDefinitions;
+    }
   }
 
   toolDefinitionsJson() {
     return this.hostToolDefinitionsCache;
+  }
+
+  codeModeToolDescriptors() {
+    return this.codeModeToolDescriptorsCache;
   }
 
   parseCommand(message) {
@@ -660,6 +681,9 @@ class EvalHostToolExecutor {
   }
 
   async requestFromFunctionCall(name, argumentsJson) {
+    if (this.codeModeHelpers && name === this.codeModeHelpers.EXECUTE_TOOL_NAME) {
+      return this.codeModeHelpers.parseExecuteToolRequest(argumentsJson);
+    }
     const availableDefinitions = this.toolDefinitionsJson();
     try {
       return await this.service.requestFromFunctionCall(name, argumentsJson);
@@ -676,7 +700,17 @@ class EvalHostToolExecutor {
     }
   }
 
+  async requestFromCodeModeInnerCall(canonicalName, argumentsJson) {
+    if (this.codeModeHelpers && canonicalName === this.codeModeHelpers.EXECUTE_TOOL_NAME) {
+      throw new Error('Recursive execute calls are not allowed inside Code Mode.');
+    }
+    return this.service.requestFromFunctionCall(canonicalName, argumentsJson);
+  }
+
   async authorize(request) {
+    if (this.codeModeHelpers && this.codeModeHelpers.isExecuteToolRequest(request)) {
+      return { kind: 'allowed' };
+    }
     const decision = await this.service.authorize(request);
     if (decision.kind !== 'need-approval' || !this.bypassApprove) {
       return decision;
@@ -693,7 +727,10 @@ class EvalHostToolExecutor {
 
   async execute(request) {
     const output = await this.service.execute(request);
-    return normalizeToolExecutionOutput(output);
+    return normalizeToolExecutionOutputWithFactory(
+      output,
+      this.createToolExecutionTextOutput ?? createToolExecutionTextOutputFallback,
+    );
   }
 
   attachRequestMetadata(request, metadata) {
@@ -765,10 +802,6 @@ class EvalHostToolExecutor {
   }
 }
 
-function normalizeToolExecutionOutput(output) {
-  return normalizeToolExecutionOutputWithFactory(output, createToolExecutionTextOutputFallback);
-}
-
 function normalizeToolExecutionOutputWithFactory(output, createToolExecutionTextOutput) {
   if (typeof output === 'string') {
     return createToolExecutionTextOutput(output);
@@ -776,6 +809,9 @@ function normalizeToolExecutionOutputWithFactory(output, createToolExecutionText
 
   return {
     summaryText: output.summaryText,
+    ...(output.fullSummaryText !== undefined ? { fullSummaryText: output.fullSummaryText } : {}),
+    ...(output.execution !== undefined ? { execution: output.execution } : {}),
+    ...(output.hostUi !== undefined ? { hostUi: output.hostUi } : {}),
     content: output.content.map((part) => {
       if (part.type === 'text') {
         return { type: 'text', text: part.text };
@@ -800,7 +836,9 @@ class CandidateTracker {
     this.candidateId = candidateId;
     this.label = label;
     this.lines = [];
-    this.toolCallCount = 0;
+    this.executeCallCount = 0;
+    this.innerToolCallCount = 0;
+    this.otherTopLevelToolCallCount = 0;
     this.approvalRequestCount = 0;
     this.backgroundToolCount = 0;
     this.compactionCount = 0;
@@ -818,8 +856,16 @@ class CandidateTracker {
   handleEvent(event) {
     switch (event.kind) {
       case 'tool-call-started':
-        this.toolCallCount += 1;
-        this.info(`tool call: ${event.toolName}`);
+        if (event.parentToolCallId) {
+          this.innerToolCallCount += 1;
+          this.info(`tool call (inner): ${event.toolName}`);
+        } else if (event.toolName === 'execute') {
+          this.executeCallCount += 1;
+          this.info(`tool call: execute`);
+        } else {
+          this.otherTopLevelToolCallCount += 1;
+          this.info(`tool call: ${event.toolName}`);
+        }
         break;
       case 'tool-execution-finished':
         this.info(
@@ -865,8 +911,10 @@ class CandidateTracker {
         ? [`bypass-approved ${this.bypassApproveCount} risky tool call(s)`]
         : []),
     ])];
+    const toolCallCount =
+      this.innerToolCallCount + this.otherTopLevelToolCallCount || this.executeCallCount;
     return {
-      toolCallCount: this.toolCallCount,
+      toolCallCount,
       approvalRequestCount: this.approvalRequestCount,
       backgroundToolCount: this.backgroundToolCount,
       compactionCount: this.compactionCount,
@@ -980,18 +1028,15 @@ async function linkWorkspaceNodeModules(repoRoot, workspacePath) {
     await symlink(rootNodeModules, targetRootNodeModules, process.platform === 'win32' ? 'junction' : 'dir');
   }
 
-  const packageRelativePaths = [
-    'packages/agent-core/node_modules',
-    'packages/instructions/node_modules',
-    'packages/tools/node_modules',
-    'packages/extension-toolkit/node_modules',
-  ];
+  const packagesDir = path.join(repoRoot, 'packages');
+  const packageEntries = existsSync(packagesDir) ? await readdir(packagesDir) : [];
 
-  for (const relativePath of packageRelativePaths) {
-    const sourceNodeModules = path.join(repoRoot, relativePath);
-    const targetNodeModules = path.join(workspacePath, relativePath);
+  for (const pkgName of packageEntries) {
+    const sourceNodeModules = path.join(packagesDir, pkgName, 'node_modules');
+    const targetPkgDir = path.join(workspacePath, 'packages', pkgName);
+    const targetNodeModules = path.join(targetPkgDir, 'node_modules');
 
-    if (!existsSync(sourceNodeModules)) {
+    if (!existsSync(sourceNodeModules) || !existsSync(targetPkgDir)) {
       continue;
     }
 
@@ -999,7 +1044,6 @@ async function linkWorkspaceNodeModules(repoRoot, workspacePath) {
       continue;
     }
 
-    await mkdir(path.dirname(targetNodeModules), { recursive: true });
     await symlink(sourceNodeModules, targetNodeModules, process.platform === 'win32' ? 'junction' : 'dir');
   }
 }
@@ -1054,12 +1098,48 @@ async function loadWorkspaceRuntimeModules(workspacePath) {
     importModuleFromWorkspace(workspacePath, 'packages/tools/dist/tools.js'),
   ]);
 
+  const codeModePath = path.join(workspacePath, 'packages/agent-core/dist/code-mode.js');
+  const unknownToolErrorPath = path.join(
+    workspacePath,
+    'packages/agent-core/dist/unknown-tool-error.js',
+  );
+  const [codeModeModule, unknownToolErrorModule] = await Promise.all([
+    existsSync(codeModePath)
+      ? importModuleFromWorkspace(workspacePath, 'packages/agent-core/dist/code-mode.js')
+      : Promise.resolve(undefined),
+    existsSync(unknownToolErrorPath)
+      ? importModuleFromWorkspace(workspacePath, 'packages/agent-core/dist/unknown-tool-error.js')
+      : Promise.resolve(undefined),
+  ]);
+
+  const codeModeHelpers =
+    codeModeModule &&
+    typeof codeModeModule.buildCodeModeToolDescriptors === 'function' &&
+    typeof codeModeModule.buildExecuteHostToolDefinition === 'function' &&
+    typeof codeModeModule.parseExecuteToolRequest === 'function' &&
+    typeof codeModeModule.isExecuteToolRequest === 'function'
+      ? {
+          EXECUTE_TOOL_NAME: codeModeModule.EXECUTE_TOOL_NAME ?? 'execute',
+          buildCodeModeToolDescriptors: codeModeModule.buildCodeModeToolDescriptors,
+          buildExecuteHostToolDefinition: codeModeModule.buildExecuteHostToolDefinition,
+          parseExecuteToolRequest: codeModeModule.parseExecuteToolRequest,
+          isExecuteToolRequest: codeModeModule.isExecuteToolRequest,
+        }
+      : undefined;
+
   return {
     AgentRuntime: runtimeModule.AgentRuntime,
     pendingWorkspaceFilesFromInput: runtimeModule.pendingWorkspaceFilesFromInput,
     buildBuiltinHostToolDefinitions: hostToolsModule.buildBuiltinHostToolDefinitions,
-    enrichUnknownToolError: hostToolsModule.enrichUnknownToolError ?? undefined,
-    toolNamesFromDefinitions: hostToolsModule.toolNamesFromDefinitions ?? undefined,
+    enrichUnknownToolError:
+      unknownToolErrorModule?.enrichUnknownToolError ??
+      hostToolsModule.enrichUnknownToolError ??
+      undefined,
+    toolNamesFromDefinitions:
+      unknownToolErrorModule?.toolNamesFromDefinitions ??
+      hostToolsModule.toolNamesFromDefinitions ??
+      undefined,
+    codeModeHelpers,
     createToolExecutionTextOutput: portsModule.createToolExecutionTextOutput,
     createOpenAiCompatibleTransport: transportFactoryModule.createOpenAiCompatibleTransport,
     appendOpenAiToolResultMessage: toolAgentHelpersModule.appendOpenAiToolResultMessage,

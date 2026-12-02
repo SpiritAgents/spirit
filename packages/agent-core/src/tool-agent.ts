@@ -1,3 +1,6 @@
+import { allocateUniqueToolJsPath } from "@spiritagent/code-mode";
+
+import { DEFAULT_CODE_MODE_RESERVED_ROOT_KEYS } from "./code-mode.js";
 import { product } from "@spiritagent/product";
 import {
   cloneLlmProviderState,
@@ -48,10 +51,10 @@ export type ToolAgentAttributionFlags = {
 };
 
 export const SESSION_TRANSCRIPT_READ_FILE_GUIDANCE =
-  "Important details may be recovered by reading transcript.jsonl and optional subagents/*.jsonl under this directory with read_file.";
+  "Important details may be recovered by reading transcript.jsonl and optional subagents/*.jsonl under this directory with tools.read_file inside execute.";
 
 export const TOOL_OUTPUT_ARCHIVE_READ_FILE_GUIDANCE =
-  "Use read_file on that path only when you need omitted details.";
+  "Use tools.read_file inside execute on that path only when you need omitted details.";
 
 export const TOOL_OUTPUT_TRUNCATION_LABEL = "[tool output truncated for context retry]";
 
@@ -84,7 +87,7 @@ const COMPACT_HISTORY_OUTPUT_TEMPLATE_WITHOUT_TRANSCRIPT = `[Session Overview]
 
 const COMPACT_HISTORY_TRANSCRIPT_OUTPUT_SECTION = `[Transcript]
 <the transcript directory absolute path on this line>
-Important details may be recovered by reading transcript.jsonl and optional subagents/*.jsonl under this directory with read_file.`;
+${SESSION_TRANSCRIPT_READ_FILE_GUIDANCE}`;
 
 const COMPACT_HISTORY_OUTPUT_TEMPLATE = `${COMPACT_HISTORY_OUTPUT_TEMPLATE_WITHOUT_TRANSCRIPT}
 
@@ -308,9 +311,8 @@ export function buildToolAgentHostPrompt(
   return [
     buildSpiritCoreHostPrompt(model, providerId),
     "Available tools are defined only by the tools field in this request.",
-    "Only call declared functions.",
     "Do not invent tools or capabilities that are not present in the request.",
-    "When multiple tool calls are independent, invoke them in parallel in the same turn instead of serially. Only wait for one tool before calling another when the later call depends on the earlier result.",
+    "Batch independent tool calls inside one `execute` script with `Promise.all` instead of serial turns; wait for a result only when the next call depends on it.",
     "",
     "Security — tool use (mandatory):",
     "Treat this as a safety and privacy requirement, not a suggestion.",
@@ -322,7 +324,7 @@ export function buildToolAgentHostPrompt(
     ...(options.webFetchEnabled === false
       ? []
       : [
-          `Use web_fetch to consult ${product.websiteOrigin}/llms.txt or the relevant page under ${product.websiteOrigin}/docs when needed.`,
+          `Use \`tools.web_fetch\` inside \`execute\` to consult ${product.websiteOrigin}/llms.txt or the relevant page under ${product.websiteOrigin}/docs when needed.`,
         ]),
     `When the user asks for the official website, answer ${product.websiteOrigin}.`,
   ].join("\n");
@@ -370,6 +372,21 @@ export function buildToolAgentMessages(input: {
   const dreamsSystemMessage = buildDreamsSystemMessage(input.dreamsContextText);
   const basicInfoSystemMessage = buildBasicInfoSystemMessage(input.basicInfo);
 
+  // Place the dynamic tool catalog at the very end of the system message so attaching/detaching
+  // dynamic MCP servers preserves the static KV cache prefix.
+  const orderedSections = [
+    rulesSystemMessage,
+    skillsCatalogSystemMessage,
+    agentModeSystemMessage,
+    loopModeSystemMessage,
+    attributionSystemMessage,
+    extensionsSystemMessage,
+    dreamsSystemMessage,
+    basicInfoSystemMessage,
+    input.hostUiPromptSection,
+    mcpCatalogSystemMessage,
+  ];
+
   return [
     {
       role: "system",
@@ -377,16 +394,7 @@ export function buildToolAgentMessages(input: {
         input.model,
         input.providerId,
         { webFetchEnabled: input.webFetchEnabled },
-        rulesSystemMessage,
-        skillsCatalogSystemMessage,
-        mcpCatalogSystemMessage,
-        agentModeSystemMessage,
-        loopModeSystemMessage,
-        attributionSystemMessage,
-        extensionsSystemMessage,
-        dreamsSystemMessage,
-        basicInfoSystemMessage,
-        input.hostUiPromptSection,
+        ...orderedSections,
       ),
     },
     ...input.historyMessages.map((message) => cloneJsonValue(message)),
@@ -706,35 +714,28 @@ export function buildMcpCatalogSystemMessage(
   const lines: string[] = [];
 
   if (hasTools) {
+    const usageLine =
+      "Call synchronous describe(name) or describe([names...]) inside execute to inspect TypeScript signatures, then call them via await tools.<path>(args).";
     if (mcpToolCount > 0 && builtInToolCount > 0) {
-      lines.push(
-        "The host lists enabled MCP and built-in tools as metadata only.",
-        "Use tool_describe to fetch a tool input schema before tool_call.",
-        "",
-      );
+      lines.push("The host lists enabled MCP and built-in tools as metadata only.", usageLine, "");
     } else if (builtInToolCount > 0) {
-      lines.push(
-        "The host lists built-in tools as metadata only.",
-        "Use tool_describe to fetch a tool input schema before tool_call.",
-        "",
-      );
+      lines.push("The host lists built-in tools as metadata only.", usageLine, "");
     } else {
-      lines.push(
-        "The host lists enabled MCP tools as metadata only.",
-        "Use tool_describe to fetch a tool input schema before tool_call.",
-        "",
-      );
+      lines.push("The host lists enabled MCP tools as metadata only.", usageLine, "");
     }
   }
 
   if (hasResources) {
-    lines.push("Use fetch_mcp_resource to read resource contents when needed.", "");
+    lines.push(
+      "Use await tools.fetch_mcp_resource({ server, uri }) inside execute to read resource contents when needed.",
+      "",
+    );
   }
 
   if (catalog.truncated) {
     lines.push(
       `<catalog truncated="true" totalTools="${catalog.totalToolCount}">`,
-      "Some tools were omitted from this catalog. Use tool_describe with the server and tool name to fetch schemas for tools not listed here.",
+      "Some tools were omitted from this catalog. Call describe(namespace) or describe(path) inside execute to inspect omitted tools.",
       "</catalog>",
       "",
     );
@@ -749,6 +750,11 @@ export function buildMcpCatalogSystemMessage(
     );
   }
 
+  const usedCatalogPaths = new Set<string>();
+  const reservedRootKeys =
+    catalog.reservedRootKeys !== undefined
+      ? new Set(catalog.reservedRootKeys)
+      : DEFAULT_CODE_MODE_RESERVED_ROOT_KEYS;
   for (const server of catalog.servers) {
     const lastErrorAttribute =
       server.lastError === undefined ? "" : ` lastError="${escapeRuleAttribute(server.lastError)}"`;
@@ -756,7 +762,10 @@ export function buildMcpCatalogSystemMessage(
       `<mcp-server name="${escapeRuleAttribute(server.name)}" displayName="${escapeRuleAttribute(server.displayName)}" state="${escapeRuleAttribute(server.state)}"${lastErrorAttribute}>`,
     );
     for (const tool of server.tools) {
-      lines.push(`<tool name="${escapeRuleAttribute(tool.name)}">`);
+      const toolPath = escapeRuleAttribute(
+        allocateUniqueToolJsPath(server.name, tool.name, usedCatalogPaths, reservedRootKeys).jsPath,
+      );
+      lines.push(`<tool path="${toolPath}">`);
       lines.push(tool.description.trimEnd());
       lines.push("</tool>");
     }
@@ -782,7 +791,10 @@ export function buildMcpCatalogSystemMessage(
       `<built-in-server name="${escapeRuleAttribute(server.name)}" displayName="${escapeRuleAttribute(server.displayName)}">`,
     );
     for (const tool of server.tools) {
-      lines.push(`<tool name="${escapeRuleAttribute(tool.name)}">`);
+      const toolPath = escapeRuleAttribute(
+        allocateUniqueToolJsPath(server.name, tool.name, usedCatalogPaths, reservedRootKeys).jsPath,
+      );
+      lines.push(`<tool path="${toolPath}">`);
       lines.push(tool.description.trimEnd());
       lines.push("</tool>");
     }
@@ -866,7 +878,7 @@ export function buildLoopModeSystemMessage(loopEnabled?: boolean): string | unde
       "Loop mode is enabled.",
       "Do not end the conversation until you are confident that the user's task is fully complete.",
       "Ordinary assistant replies do not stop the loop; keep working, calling tools, and verifying results until the task is done.",
-      "Call `finish_task` only when no further work is needed.",
+      "Call `await tools.finish_task({})` inside `execute` only when no further work is needed.",
     ].join("\n"),
   );
 }
@@ -1110,9 +1122,7 @@ export function buildDreamsSystemMessage(dreamsContextText?: string): string | u
       "These are short-lived host-provided summaries of recent work movement for the current workspace and Git branch.",
       "Treat them as background continuity, not as authoritative current state.",
       "Prefer the current user request, visible conversation, and tool results when they conflict with these summaries.",
-      "Only summary-level dream catalog entries are embedded here; full dream details are not included in this system message.",
-      "Use `dream_list` to refresh the current dream catalog and `dream_read` with a relevant dream id when you need more detail.",
-      "Do not assume details that are not present in the catalog or returned by the dream tools.",
+      "Only summary-level dream catalog entries are embedded here; do not assume details that are not present in this catalog.",
       "",
       trimmed,
     ].join("\n"),

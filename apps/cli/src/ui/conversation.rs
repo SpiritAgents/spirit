@@ -6,6 +6,7 @@ use crate::subagent_display::{
 };
 
 const TOOL_CARD_RAIL_SYMBOL: &str = "▌ ";
+const INNER_TOOL_CARD_GUTTER: &str = "  │ ";
 const TOOL_IMAGE_MAX_ROWS: u16 = 12;
 const TOOL_IMAGE_MEDIUM_ROWS: u16 = 8;
 const TOOL_IMAGE_MIN_ROWS: u16 = 6;
@@ -104,6 +105,46 @@ struct PendingHistoryImageRenderBlock {
     x_offset: u16,
 }
 
+struct RenderedHistoryBlock {
+    message_id: Option<usize>,
+    lines: Vec<Line<'static>>,
+    pending_image_block: Option<PendingHistoryImageRenderBlock>,
+    tool_call_id: Option<String>,
+    parent_tool_call_id: Option<String>,
+}
+
+/// Inner tool cards arrive in event order, so a backgrounded execute's inner calls can land after
+/// later messages; move each one directly after its parent execute and earlier siblings.
+fn group_inner_blocks_under_parent(blocks: Vec<RenderedHistoryBlock>) -> Vec<RenderedHistoryBlock> {
+    let mut grouped: Vec<RenderedHistoryBlock> = Vec::with_capacity(blocks.len());
+    for block in blocks {
+        let insert_at = block.parent_tool_call_id.as_deref().and_then(|parent| {
+            let parent_idx = grouped
+                .iter()
+                .rposition(|entry| entry.tool_call_id.as_deref() == Some(parent))?;
+            let mut idx = parent_idx + 1;
+            while idx < grouped.len() && grouped[idx].parent_tool_call_id.as_deref() == Some(parent)
+            {
+                idx += 1;
+            }
+            Some(idx)
+        });
+        match insert_at {
+            Some(idx) => grouped.insert(idx, block),
+            None => grouped.push(block),
+        }
+    }
+    grouped
+}
+
+fn shares_execute_group(prev: &RenderedHistoryBlock, next: &RenderedHistoryBlock) -> bool {
+    let Some(next_parent) = next.parent_tool_call_id.as_deref() else {
+        return false;
+    };
+    prev.tool_call_id.as_deref() == Some(next_parent)
+        || prev.parent_tool_call_id.as_deref() == Some(next_parent)
+}
+
 pub(in crate::ui) fn conversation_norm_for_paint(
     app: &TuiViewModel,
     total_lines: usize,
@@ -160,11 +201,7 @@ pub(in crate::ui) fn build_history_render_result(
     } else {
         None
     };
-    let mut rendered_blocks: Vec<(
-        Option<usize>,
-        Vec<Line<'static>>,
-        Option<PendingHistoryImageRenderBlock>,
-    )> = Vec::new();
+    let mut rendered_blocks: Vec<RenderedHistoryBlock> = Vec::new();
     let mut inserted_standalone_block = false;
 
     let mut lines = Vec::new();
@@ -182,15 +219,27 @@ pub(in crate::ui) fn build_history_render_result(
     }
 
     for (idx, msg) in visible_messages.iter().enumerate() {
-        if should_hide_pending_assistant_placeholder(app, msg, idx, visible_messages.len()) {
+        let global_idx = start_index + idx;
+        if should_hide_pending_assistant_placeholder(
+            app,
+            msg,
+            idx,
+            global_idx,
+            visible_messages.len(),
+        ) {
             continue;
         }
-        let global_idx = start_index + idx;
         if !inserted_standalone_block
             && standalone_insert_before == Some(global_idx)
             && standalone_block.is_some()
         {
-            rendered_blocks.push((None, standalone_block.clone().unwrap_or_default(), None));
+            rendered_blocks.push(RenderedHistoryBlock {
+                message_id: None,
+                lines: standalone_block.clone().unwrap_or_default(),
+                pending_image_block: None,
+                tool_call_id: None,
+                parent_tool_call_id: None,
+            });
             inserted_standalone_block = true;
         }
         let mut rendered = render_message_lines(app, msg, global_idx);
@@ -198,31 +247,52 @@ pub(in crate::ui) fn build_history_render_result(
             None
         } else {
             msg.tool_block.as_ref().and_then(|tool| {
+                let nested = tool.parent_tool_call_id.is_some();
                 let mut image_block = pending_image_block_for_tool(tool, max_width)?;
                 image_block.line_offset_in_block = rendered.len();
                 rendered.extend(render_tool_image_placeholder_lines(
                     image_block.reserved_rows,
+                    nested,
                 ));
                 Some(image_block)
             })
         };
         if !rendered.is_empty() {
-            rendered_blocks.push((Some(global_idx + 1), rendered, pending_image_block));
+            rendered_blocks.push(RenderedHistoryBlock {
+                message_id: Some(global_idx + 1),
+                lines: rendered,
+                pending_image_block,
+                tool_call_id: msg
+                    .tool_block
+                    .as_ref()
+                    .and_then(|tool| tool.tool_call_id.clone()),
+                parent_tool_call_id: msg
+                    .tool_block
+                    .as_ref()
+                    .and_then(|tool| tool.parent_tool_call_id.clone()),
+            });
         }
     }
 
     if !inserted_standalone_block && let Some(standalone_block) = standalone_block {
-        rendered_blocks.push((None, standalone_block, None));
+        rendered_blocks.push(RenderedHistoryBlock {
+            message_id: None,
+            lines: standalone_block,
+            pending_image_block: None,
+            tool_call_id: None,
+            parent_tool_call_id: None,
+        });
     }
+    let mut rendered_blocks = group_inner_blocks_under_parent(rendered_blocks);
 
     let mut message_ranges = Vec::new();
     let mut image_blocks = Vec::new();
     let rendered_count = rendered_blocks.len();
-    for (idx, (message_id, block_lines, pending_image_block)) in
-        rendered_blocks.into_iter().enumerate()
-    {
+    for idx in 0..rendered_count {
+        let same_group_with_next = idx + 1 < rendered_count
+            && shares_execute_group(&rendered_blocks[idx], &rendered_blocks[idx + 1]);
         let start_line = lines.len();
-        if let Some(image_block) = pending_image_block {
+        if let Some(image_block) = rendered_blocks[idx].pending_image_block.take() {
             image_blocks.push(HistoryImageRenderBlock {
                 path: image_block.path,
                 logical_top_line: start_line + image_block.line_offset_in_block,
@@ -230,9 +300,9 @@ pub(in crate::ui) fn build_history_render_result(
                 x_offset: image_block.x_offset,
             });
         }
-        lines.extend(block_lines);
+        lines.extend(std::mem::take(&mut rendered_blocks[idx].lines));
         let end_line = lines.len().saturating_sub(1);
-        if let Some(message_id) = message_id
+        if let Some(message_id) = rendered_blocks[idx].message_id
             && start_line <= end_line
         {
             message_ranges.push(ConversationMessageRenderRange {
@@ -241,7 +311,7 @@ pub(in crate::ui) fn build_history_render_result(
                 end_line,
             });
         }
-        if idx + 1 < rendered_count {
+        if idx + 1 < rendered_count && !same_group_with_next {
             lines.push(Line::from(""));
         }
     }
@@ -266,18 +336,19 @@ fn pending_image_block_for_tool(
         .iter()
         .find(|path| !path.trim().is_empty())?
         .clone();
-    let reserved_rows = tool_image_reserved_rows(max_width)?;
+    let nested = tool.parent_tool_call_id.is_some();
+    let reserved_rows = tool_image_reserved_rows(max_width, nested)?;
 
     Some(PendingHistoryImageRenderBlock {
         path,
         line_offset_in_block: 0,
         reserved_rows,
-        x_offset: tool_image_x_offset(),
+        x_offset: tool_image_x_offset(nested),
     })
 }
 
-fn tool_image_reserved_rows(max_width: usize) -> Option<u16> {
-    let available_width = max_width.saturating_sub(tool_image_x_offset() as usize);
+fn tool_image_reserved_rows(max_width: usize, nested: bool) -> Option<u16> {
+    let available_width = max_width.saturating_sub(tool_image_x_offset(nested) as usize);
     if available_width < 16 {
         None
     } else if available_width < 24 {
@@ -289,13 +360,19 @@ fn tool_image_reserved_rows(max_width: usize) -> Option<u16> {
     }
 }
 
-fn tool_image_x_offset() -> u16 {
-    UnicodeWidthStr::width(
+fn tool_image_x_offset(nested: bool) -> u16 {
+    let base = UnicodeWidthStr::width(
         format!("{}{}", message_gutter_padding(), TOOL_CARD_RAIL_SYMBOL).as_str(),
-    ) as u16
+    );
+    let extra = if nested {
+        UnicodeWidthStr::width(INNER_TOOL_CARD_GUTTER)
+    } else {
+        0
+    };
+    (base + extra) as u16
 }
 
-fn render_tool_image_placeholder_lines(rows: u16) -> Vec<Line<'static>> {
+fn render_tool_image_placeholder_lines(rows: u16, nested: bool) -> Vec<Line<'static>> {
     let rail = patch_style_foreground(
         Style::default().fg(Color::Rgb(96, 110, 130)),
         cli_ui_border_color(CliUiHookSlot::MessageTool)
@@ -305,10 +382,14 @@ fn render_tool_image_placeholder_lines(rows: u16) -> Vec<Line<'static>> {
 
     (0..rows)
         .map(|_| {
-            Line::from(vec![
-                Span::raw(indent),
-                Span::styled(TOOL_CARD_RAIL_SYMBOL, rail),
-            ])
+            let mut spans = Vec::with_capacity(4);
+            if nested {
+                spans.push(Span::raw("  "));
+                spans.push(Span::styled("│ ", rail));
+            }
+            spans.push(Span::raw(indent));
+            spans.push(Span::styled(TOOL_CARD_RAIL_SYMBOL, rail));
+            Line::from(spans)
         })
         .collect()
 }
@@ -403,14 +484,20 @@ pub(in crate::ui) fn should_hide_pending_assistant_placeholder(
     app: &TuiViewModel,
     msg: &ThreadMessage,
     idx: usize,
+    global_idx: usize,
     total: usize,
 ) -> bool {
+    let has_finish_notice = app
+        .assistant_aux_for_message(global_idx)
+        .and_then(|aux| aux.finish_task_notice.as_deref())
+        .is_some_and(|value| !value.trim().is_empty());
     app.pending_response_active
         && idx + 1 == total
         && msg.role == MessageRole::Agent
         && msg.tool_block.is_none()
         && msg.content.trim().is_empty()
         && app.pending_aux_state().is_none()
+        && !has_finish_notice
 }
 
 pub(in crate::ui) fn user_message_prefix_text() -> &'static str {
@@ -755,6 +842,16 @@ pub(in crate::ui) fn render_message_lines(
         );
     }
 
+    let finish_task_notice =
+        if synthetic_subagent_status_text.is_none() && msg.role == MessageRole::Agent {
+            app.assistant_aux_for_message(message_index)
+                .and_then(|aux| aux.finish_task_notice.as_deref())
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+        } else {
+            None
+        };
+
     let mut iter = content_lines.into_iter();
     if let Some(first) = iter.next() {
         push_message_line(first);
@@ -767,6 +864,15 @@ pub(in crate::ui) fn render_message_lines(
 
     for line in iter {
         push_message_line(line);
+    }
+
+    if let Some(notice) = finish_task_notice {
+        for segment in notice.lines() {
+            push_message_line(vec![Span::styled(
+                segment.to_string(),
+                subtle_aux_text_style(),
+            )]);
+        }
     }
 
     maybe_picker_deemphasize_lines(out, picker_deemphasized_message)
@@ -873,6 +979,13 @@ pub(in crate::ui) fn render_tool_card_lines(
         None
     };
 
+    let display_name = tool
+        .provider_tool_label
+        .as_deref()
+        .map(str::trim)
+        .filter(|label| !label.is_empty())
+        .unwrap_or(&tool.tool_name);
+
     let mut title_spans = vec![
         Span::styled(
             "[tool] ",
@@ -884,7 +997,7 @@ pub(in crate::ui) fn render_tool_card_lines(
             ),
         ),
         Span::styled(
-            tool.tool_name.clone(),
+            display_name.to_string(),
             patch_style_foreground(
                 Style::default()
                     .fg(Color::Rgb(170, 170, 170))
@@ -1057,6 +1170,16 @@ pub(in crate::ui) fn render_tool_card_lines(
                         .add_modifier(Modifier::ITALIC),
                 ),
             ]));
+        }
+    }
+
+    if tool.parent_tool_call_id.is_some() {
+        for line in &mut out {
+            let mut nested_spans = Vec::with_capacity(line.spans.len() + 2);
+            nested_spans.push(Span::raw("  "));
+            nested_spans.push(Span::styled("│ ", rail));
+            nested_spans.append(&mut line.spans);
+            line.spans = nested_spans;
         }
     }
 

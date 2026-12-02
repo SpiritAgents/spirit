@@ -75,6 +75,7 @@ type DesktopRuntime = ReturnType<typeof useDesktopRuntime>;
 export type ConversationListSectionProps = {
   messages: readonly ConversationMessageSnapshot[];
   conversationRenderItems: readonly ConversationRenderItem[];
+  executeChildTools: ReadonlyMap<string, readonly ToolBlockSnapshot[]>;
   sessionId: string;
   conversationListScopeKey: string;
   conversationListRemountEpoch: number;
@@ -911,6 +912,7 @@ export function ConversationView({
                         <ConversationList
                           messages={list.messages}
                           conversationRenderItems={list.conversationRenderItems}
+                          executeChildTools={list.executeChildTools}
                           pinScrollToTail={pinScrollToTail}
                           releaseTailFollow={releaseTailFollow}
                           registerSendTopAnchorResolver={registerSendTopAnchorResolver}

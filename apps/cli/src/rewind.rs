@@ -70,6 +70,8 @@ pub struct MessageAuxSnapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compaction: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish_task_notice: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_error: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_error_detail: Option<TurnErrorDetailSnapshot>,
@@ -82,7 +84,11 @@ pub struct ToolBlockSnapshot {
     pub metadata: serde_json::Map<String, Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_tool_call_id: Option<String>,
     pub tool_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_tool_label: Option<String>,
     pub phase: ToolBlockSnapshotPhase,
     pub headline: String,
     pub detail_lines: Vec<String>,
@@ -94,6 +100,8 @@ pub struct ToolBlockSnapshot {
     pub args_excerpt: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_excerpt: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suppress_expand: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -304,14 +312,18 @@ pub fn assistant_aux_entries(
                 .compaction
                 .clone()
                 .filter(|value| !value.trim().is_empty());
-            if thinking.is_none() && compaction.is_none() {
+            let finish_task_notice = aux
+                .finish_task_notice
+                .clone()
+                .filter(|value| !value.trim().is_empty());
+            if thinking.is_none() && compaction.is_none() && finish_task_notice.is_none() {
                 None
             } else {
                 Some(AssistantAuxArchiveEntry {
                     message_index: *idx,
                     thinking,
                     compaction,
-                    finish_task_notice: None,
+                    finish_task_notice,
                 })
             }
         })
@@ -329,10 +341,15 @@ fn message_aux_snapshot_from_data(aux: &AssistantAuxData) -> Option<MessageAuxSn
         .compaction
         .clone()
         .filter(|value| !value.trim().is_empty());
+    let finish_task_notice = aux
+        .finish_task_notice
+        .clone()
+        .filter(|value| !value.trim().is_empty());
     let turn_error = aux.turn_error.filter(|value| *value);
     let turn_error_detail = aux.turn_error_detail.clone();
     if thinking.is_none()
         && compaction.is_none()
+        && finish_task_notice.is_none()
         && turn_error.is_none()
         && turn_error_detail.is_none()
     {
@@ -341,6 +358,7 @@ fn message_aux_snapshot_from_data(aux: &AssistantAuxData) -> Option<MessageAuxSn
         Some(MessageAuxSnapshot {
             thinking,
             compaction,
+            finish_task_notice,
             turn_error,
             turn_error_detail,
         })
@@ -356,10 +374,15 @@ fn assistant_aux_data_from_snapshot(snapshot: &MessageAuxSnapshot) -> Option<Ass
         .compaction
         .clone()
         .filter(|value| !value.trim().is_empty());
+    let finish_task_notice = snapshot
+        .finish_task_notice
+        .clone()
+        .filter(|value| !value.trim().is_empty());
     let turn_error = snapshot.turn_error.filter(|value| *value);
     let turn_error_detail = snapshot.turn_error_detail.clone();
     if thinking.is_none()
         && compaction.is_none()
+        && finish_task_notice.is_none()
         && turn_error.is_none()
         && turn_error_detail.is_none()
     {
@@ -368,6 +391,7 @@ fn assistant_aux_data_from_snapshot(snapshot: &MessageAuxSnapshot) -> Option<Ass
         Some(AssistantAuxData {
             thinking,
             compaction,
+            finish_task_notice,
             turn_error,
             turn_error_detail,
         })
@@ -378,7 +402,9 @@ fn tool_snapshot_from_block(block: &ToolUiBlock) -> ToolBlockSnapshot {
     ToolBlockSnapshot {
         metadata: block.metadata.clone(),
         tool_call_id: block.tool_call_id.clone(),
+        parent_tool_call_id: block.parent_tool_call_id.clone(),
         tool_name: block.tool_name.clone(),
+        provider_tool_label: block.provider_tool_label.clone(),
         phase: match block.phase {
             ToolUiPhase::Preview => ToolBlockSnapshotPhase::Preview,
             ToolUiPhase::PendingApproval => ToolBlockSnapshotPhase::PendingApproval,
@@ -392,6 +418,7 @@ fn tool_snapshot_from_block(block: &ToolUiBlock) -> ToolBlockSnapshot {
         video_paths: block.video_paths.clone(),
         args_excerpt: block.args_excerpt.clone(),
         output_excerpt: block.output_excerpt.clone(),
+        suppress_expand: block.suppress_expand,
     }
 }
 
@@ -399,7 +426,9 @@ fn tool_block_from_snapshot(snapshot: &ToolBlockSnapshot) -> ToolUiBlock {
     ToolUiBlock {
         metadata: snapshot.metadata.clone(),
         tool_call_id: snapshot.tool_call_id.clone(),
+        parent_tool_call_id: snapshot.parent_tool_call_id.clone(),
         tool_name: snapshot.tool_name.clone(),
+        provider_tool_label: snapshot.provider_tool_label.clone(),
         phase: match snapshot.phase {
             ToolBlockSnapshotPhase::Preview => ToolUiPhase::Preview,
             ToolBlockSnapshotPhase::PendingApproval => ToolUiPhase::PendingApproval,
@@ -413,7 +442,7 @@ fn tool_block_from_snapshot(snapshot: &ToolBlockSnapshot) -> ToolUiBlock {
         video_paths: snapshot.video_paths.clone(),
         args_excerpt: snapshot.args_excerpt.clone(),
         output_excerpt: snapshot.output_excerpt.clone(),
-        suppress_expand: None,
+        suppress_expand: snapshot.suppress_expand,
     }
 }
 

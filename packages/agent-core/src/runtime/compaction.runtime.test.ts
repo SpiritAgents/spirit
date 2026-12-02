@@ -363,7 +363,7 @@ test("compactHistoryImmediate persists tool output archive path in truncated exc
   );
   assert.match(
     compactionToolText,
-    /Use read_file on that path only when you need omitted details\./u,
+    /Use tools\.read_file inside execute on that path only when you need omitted details\./u,
   );
 });
 

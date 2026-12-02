@@ -192,7 +192,9 @@ mod tests {
             String::new(),
             ToolUiBlock {
                 tool_call_id: Some("tc-1".to_string()),
+                parent_tool_call_id: None,
                 tool_name: "subagent".to_string(),
+                provider_tool_label: None,
                 phase: ToolUiPhase::Running,
                 headline: "SubAgent".to_string(),
                 detail_lines: vec![],

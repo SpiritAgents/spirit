@@ -2,7 +2,6 @@ import { product } from "@spiritagent/product";
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { DesktopAssistantMessageStateMachine } from "../../../../packages/sessions/dist/host/assistant-message-state.js";
 import { DesktopMessageTimeline } from "../../../../packages/sessions/dist/host/message-timeline.js";
 import { DesktopRuntimeEventOrchestrator } from "../../../../packages/sessions/dist/host/runtime-event-orchestrator.js";
 import { createPersistedSessionState } from "../../../../packages/sessions/dist/host/session-persistence.js";
@@ -76,8 +75,6 @@ test("shouldUseComposerDirectMediaTurn accepts only image references for Muse Im
 });
 
 function createDirectMediaHarness(harnessConfig = config) {
-  let messages = [];
-  let nextMessageId = 1;
   let nextTimelineMessageId = 1;
   const timeline = new DesktopMessageTimeline({
     allocateMessageId: () => nextTimelineMessageId++,
@@ -86,14 +83,6 @@ function createDirectMediaHarness(harnessConfig = config) {
         nextTimelineMessageId = messageId + 1;
       }
     },
-  });
-  const assistantMessages = new DesktopAssistantMessageStateMachine({
-    messages: () => messages,
-    setMessages: (nextMessages) => {
-      messages = nextMessages;
-    },
-    allocateMessageId: () => nextMessageId++,
-    isRuntimeBusy: () => false,
   });
   const orchestrator = new DesktopRuntimeEventOrchestrator({
     runtime: () => ({
@@ -104,14 +93,8 @@ function createDirectMediaHarness(harnessConfig = config) {
       history: () => [],
       isBusy: () => false,
     }),
-    messages: () => messages,
-    allocateMessageId: () => nextMessageId++,
-    assistantMessages,
     messageTimeline: () => timeline,
     takeNextAssistantSegmentKind: () => "initial",
-    conversationSnapshotView: {
-      snapshotFromMessages: () => ({ messages: [] }),
-    },
     clearCurrentTurnSkills: () => {},
     setLastRuntimeError: () => {},
     refreshArchiveFromRuntime: () => {},
@@ -178,7 +161,6 @@ function createDirectMediaHarness(harnessConfig = config) {
     }),
     orchestrationFor: () => ({
       runtimeEvents: orchestrator,
-      assistantMessages,
     }),
     recordRewindCheckpoint: async () => {},
     persistSessionBundle: async () => {},
@@ -189,7 +171,7 @@ function createDirectMediaHarness(harnessConfig = config) {
     notifySessionListUpdated: () => {},
   };
 
-  return { bundle, ctx, messages: () => messages, imageRequests };
+  return { bundle, ctx, messages: () => timeline.toMessages(), imageRequests };
 }
 
 test("executeDirectMediaTurn forwards Muse options and reference images through generate_image", async () => {

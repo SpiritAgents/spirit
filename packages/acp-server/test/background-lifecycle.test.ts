@@ -135,13 +135,13 @@ function response(tool?: { name: string; arguments: object }): Response {
 }
 
 function shell(gate: string) {
+  const command = `${JSON.stringify(process.execPath)} -e ${JSON.stringify(
+    `const fs=require('node:fs');console.log('started');const t=setInterval(()=>{if(fs.existsSync(${JSON.stringify(gate)})){console.log('done');clearInterval(t);}},20);`,
+  )}`;
   return {
-    name: "shell",
+    name: "execute",
     arguments: {
-      command: `${JSON.stringify(process.execPath)} -e ${JSON.stringify(
-        `const fs=require('node:fs');console.log('started');const t=setInterval(()=>{if(fs.existsSync(${JSON.stringify(gate)})){console.log('done');clearInterval(t);}},20);`,
-      )}`,
-      reason: "Run the local fixture.",
+      code: `const res = await tools.shell({ reason: "Run the local fixture.", command: ${JSON.stringify(command)} }); return res.output;`,
       background: { delay: 0 },
     },
   };
@@ -189,7 +189,7 @@ it("reports output and completion after the prompt response using stable task ID
       (entry) =>
         entry.update.sessionUpdate === "tool_call_update" &&
         entry.update.toolCallId === task.toolCallId &&
-        JSON.stringify(entry.update.content).includes("done"),
+        (JSON.stringify(entry.update.content) ?? "").includes("done"),
     ),
   ).toBe(true);
   expect(
@@ -380,15 +380,17 @@ it("runs ACP worktree children against committed files with scoped context and r
     requests.push(JSON.parse(String(init?.body)));
     if (requests.length === 1)
       return response({
-        name: "subagent",
-        arguments: { prompt: "Inspect the worktree.", worktree: true, background: { type: false } },
+        name: "execute",
+        arguments: {
+          code: 'return await tools.subagent({ prompt: "Inspect the worktree.", worktree: true });',
+          background: { type: false },
+        },
       });
     if (requests.length === 2)
       return response({
-        name: "shell",
+        name: "execute",
         arguments: {
-          command: `${JSON.stringify(process.execPath)} -e ${JSON.stringify("const fs=require('node:fs');console.log(JSON.stringify({cwd:process.cwd(),tracked:fs.readFileSync('tracked.txt','utf8')}));")}`,
-          reason: "Inspect the local fixture.",
+          code: `const res = await tools.shell({ command: ${JSON.stringify(`${JSON.stringify(process.execPath)} -e ${JSON.stringify("const fs=require('node:fs');console.log(JSON.stringify({cwd:process.cwd(),tracked:fs.readFileSync('tracked.txt','utf8')}));")}`)}, reason: "Inspect the local fixture." }); return { exitCode: res.exitCode, output: res.output.trim() };`,
           background: { type: false },
         },
       });
@@ -473,16 +475,18 @@ async function writeModelSelectionConfig(config: AcpServerConfig) {
   );
 }
 
-function subagentModelDescription(definitions: unknown): string {
-  const tools = definitions as Array<{
-    function: {
-      name: string;
-      parameters: { properties: { model: { description: string } } };
-    };
+function subagentModelDescription(toolExecutor: {
+  codeModeToolDescriptors(): ReadonlyArray<{
+    canonicalName: string;
+    inputSchema: Record<string, unknown>;
   }>;
-  const subagent = tools.find((tool) => tool.function.name === "subagent");
+}): string {
+  const subagent = toolExecutor
+    .codeModeToolDescriptors()
+    .find((descriptor) => descriptor.canonicalName === "subagent");
   if (!subagent) throw new Error("Missing subagent tool definition.");
-  return subagent.function.parameters.properties.model.description;
+  const props = subagent.inputSchema.properties as { model: { description: string } };
+  return props.model.description;
 }
 
 function captureModelCalls() {
@@ -512,7 +516,7 @@ it("refreshes the ACP subagent language-model catalog in live tool definitions",
   const parent = await manager.createSession(config.workspaceRoot, () => {});
   const toolExecutor = manager.getSession(parent.sessionId)!.toolExecutor;
 
-  const initialDescription = subagentModelDescription(toolExecutor.toolDefinitionsJson());
+  const initialDescription = subagentModelDescription(toolExecutor);
   expect(initialDescription).toContain(
     "Available language models: alpha::shared, alpha::vendor/reasoning, beta::shared.",
   );
@@ -533,7 +537,7 @@ it("refreshes the ACP subagent language-model catalog in live tool definitions",
   });
   await writeFile(configPath, JSON.stringify(updated));
 
-  const refreshedDescription = subagentModelDescription(toolExecutor.toolDefinitionsJson());
+  const refreshedDescription = subagentModelDescription(toolExecutor);
   expect(refreshedDescription).toContain(
     "Available language models: alpha::shared, alpha::vendor/reasoning, gamma::latest.",
   );

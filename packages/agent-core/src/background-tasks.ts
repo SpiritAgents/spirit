@@ -7,7 +7,7 @@ export interface BackgroundOptions {
 
 export const DEFAULT_BACKGROUND_DELAY_SECONDS = 30;
 
-export type BackgroundTaskKind = "shell" | "subagent";
+export type BackgroundTaskKind = "execute";
 export type BackgroundTaskStatus =
   | "starting"
   | "running"
@@ -144,13 +144,11 @@ export function parseDelayRequest(value: JsonObject): DelayRequest {
   };
 }
 
-export function buildBackgroundOptionsSchema(kind: BackgroundTaskKind): JsonObject {
+export function buildBackgroundOptionsSchema(_kind: BackgroundTaskKind = "execute"): JsonObject {
   return {
     type: "object",
     description:
-      kind === "subagent"
-        ? "Use foreground execution when its research is the next input you need, such as exploration before drafting a plan. Use delay: 0 to dispatch independent implementation work while you continue other work."
-        : "Long-running commands can return their latest output after the initial wait. Use delay to wait longer, read the output file for progress, or stop_task to stop a command before rerunning it with suitable non-interactive arguments.",
+      "Long-running execute scripts can hand off to the background after the initial wait with full output archived to a log file. Use tools.delay(...) to wait longer, tools.read_file(...) on output_path to inspect progress, or tools.stop_task(...) to stop it.",
     properties: {
       type: {
         type: "boolean",
@@ -174,23 +172,16 @@ export function formatBackgroundTaskNotification(record: BackgroundTaskRecord): 
   if (!isBackgroundTaskTerminal(record.status)) {
     throw new Error(`Task ${record.id} is not finished.`);
   }
+  const displayInput = record.input.length > 240 ? `${record.input.slice(0, 240)}…` : record.input;
   const lines = [
     `Background task ${record.status}.`,
     `task_id: ${record.id}`,
     ...(record.terminalEventId ? [`task_event_id: ${record.terminalEventId}`] : []),
     `tool: ${record.kind}`,
-    `${record.kind === "shell" ? "command" : "prompt"}: ${JSON.stringify(record.input)}`,
+    `code: ${JSON.stringify(displayInput)}`,
     `elapsed_seconds: ${record.elapsedMs / 1000}`,
   ];
   if (record.elapsedApproximate) lines.push("elapsed_time: last recorded duration");
-  if (record.kind === "shell") lines.push(`exit_code: ${record.exitCode ?? "unknown"}`);
-  if (record.sessionId) lines.push(`sessionId: ${record.sessionId}`);
-  if (record.sessionTranscript) {
-    lines.push(`sessionTranscript: ${JSON.stringify(record.sessionTranscript)}`);
-  }
-  if (record.worktreePath) lines.push(`worktree_path: ${JSON.stringify(record.worktreePath)}`);
-  if (record.worktreeBranch)
-    lines.push(`worktree_branch: ${JSON.stringify(record.worktreeBranch)}`);
   lines.push(`output_path: ${JSON.stringify(record.outputPath)}`);
   if (record.error) lines.push(`error: ${JSON.stringify(record.error)}`);
   if (record.status === "interrupted") {

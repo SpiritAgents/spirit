@@ -2,35 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { buildMcpCatalogSystemMessage } from "../tool-agent.js";
-import {
-  buildBuiltInLazyToolCatalogSnapshot,
-  mergeLazyToolCatalogSnapshots,
-} from "./built-in-catalog.js";
+import { mergeLazyToolCatalogSnapshots } from "./built-in-catalog.js";
 import { LAZY_BUILT_IN_SERVER_DESKTOP } from "./types.js";
 
-test("buildBuiltInLazyToolCatalogSnapshot groups tools by server", () => {
-  const snapshot = buildBuiltInLazyToolCatalogSnapshot([
-    {
-      server: LAZY_BUILT_IN_SERVER_DESKTOP,
-      toolName: "create_automation",
-      description: "Create a Desktop automation.",
-      inputSchema: { type: "object" },
-    },
-  ]);
-
-  assert.deepEqual(snapshot, {
-    builtInToolCount: 1,
-    builtInServers: [
-      {
-        name: "desktop",
-        displayName: "Desktop",
-        tools: [{ name: "create_automation", description: "Create a Desktop automation." }],
-      },
-    ],
-  });
-});
-
-test("mergeLazyToolCatalogSnapshots attaches built-in servers to MCP snapshot", () => {
+test("mergeLazyToolCatalogSnapshots groups built-in tools by server and attaches them to MCP snapshot", () => {
   const merged = mergeLazyToolCatalogSnapshots(
     {
       servers: [],
@@ -50,10 +25,16 @@ test("mergeLazyToolCatalogSnapshots attaches built-in servers to MCP snapshot", 
   );
 
   assert.equal(merged.builtInToolCount, 1);
-  assert.equal(merged.builtInServers?.[0]?.tools[0]?.name, "create_automation");
+  assert.deepEqual(merged.builtInServers, [
+    {
+      name: "desktop",
+      displayName: "Desktop",
+      tools: [{ name: "create_automation", description: "Create a Desktop automation." }],
+    },
+  ]);
 });
 
-test("buildMcpCatalogSystemMessage lists built-in tools and references gateway tools", () => {
+test("buildMcpCatalogSystemMessage lists built-in tools with Code Mode JS paths", () => {
   const message = buildMcpCatalogSystemMessage({
     servers: [],
     builtInServers: [
@@ -71,8 +52,8 @@ test("buildMcpCatalogSystemMessage lists built-in tools and references gateway t
   });
 
   assert.ok(message?.includes("<mcp_catalog>"));
-  assert.ok(message?.includes("tool_describe"));
+  assert.ok(message?.includes("describe(name)"));
   assert.ok(message?.includes('<built-in-server name="desktop"'));
-  assert.ok(message?.includes('<tool name="create_automation">'));
+  assert.ok(message?.includes('<tool path="desktop.create_automation">'));
   assert.ok(message?.includes("Create a Desktop automation."));
 });

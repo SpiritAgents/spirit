@@ -10,7 +10,6 @@ import {
   type ToolExecutionOutput,
 } from "../ports.js";
 import {
-  buildLazyToolGatewayDefinitions,
   buildFetchMcpResourceDefinition,
   createMcpLazyToolGatewayBackend,
   executeFetchMcpResourceCall,
@@ -23,7 +22,6 @@ import {
   parseFetchMcpResourceArguments,
   parseLazyToolGatewayArguments,
   TOOL_CALL_TOOL_NAME,
-  TOOL_DESCRIBE_TOOL_NAME,
   type LazyToolGatewayApprovalLevel,
 } from "../tool-gateway/index.js";
 import {
@@ -204,14 +202,10 @@ export class McpService {
   }
 
   toolDefinitionsJson(): JsonValue[] {
-    const definitions: JsonValue[] = [];
-    if (this.toolIndexStore.length > 0) {
-      definitions.push(...buildLazyToolGatewayDefinitions());
-    }
     if (this.resourceIndexStore.length > 0) {
-      definitions.push(buildFetchMcpResourceDefinition());
+      return [buildFetchMcpResourceDefinition()];
     }
-    return definitions;
+    return [];
   }
 
   catalogRevision(): number {
@@ -227,33 +221,16 @@ export class McpService {
     );
   }
 
+  toolIndexEntries(): readonly McpToolIndexEntry[] {
+    return this.toolIndexStore;
+  }
+
   isMcpAppsEnabled(): boolean {
     return this.serviceOptions.enableMcpApps === true;
   }
 
   lookupToolUiMeta(serverName: string, toolName: string): McpToolUiMeta | undefined {
     return findToolIndexEntry(this.toolIndexStore, serverName, toolName)?.ui;
-  }
-
-  async describeTool(
-    serverName: string,
-    toolName: string,
-  ): Promise<{ description: string; inputSchema: JsonValue }> {
-    await this.ensureToolingCache();
-    const entry = findToolIndexEntry(this.toolIndexStore, serverName, toolName);
-    if (!entry) {
-      throw new McpConfigError(`Unknown MCP tool: ${serverName}/${toolName}`);
-    }
-    if (entry.ui?.appOnly) {
-      throw new McpConfigError(
-        `MCP tool ${serverName}/${toolName} is app-only and cannot be inspected by the model`,
-      );
-    }
-
-    return {
-      description: entry.description,
-      inputSchema: entry.inputSchema,
-    };
   }
 
   lookupToolApprovalAnnotations(
@@ -296,19 +273,11 @@ export class McpService {
     request: import("../tool-gateway/types.js").LazyToolGatewayToolRequest,
     options?: McpCallToolOptions,
   ): Promise<ToolExecutionOutput> {
-    if (request.name === TOOL_DESCRIBE_TOOL_NAME) {
-      const text = await this.executeLazyToolGatewayToolRequest(request, options);
-      return createToolExecutionTextOutput(text);
-    }
     if (request.name !== TOOL_CALL_TOOL_NAME) {
       throw new McpConfigError(`Unknown lazy tool gateway name: ${request.name}`);
     }
 
-    const parsed = parseLazyToolGatewayArguments(request.name, request.argumentsJson) as {
-      server: string;
-      tool: string;
-      arguments?: JsonValue;
-    };
+    const parsed = parseLazyToolGatewayArguments(request.name, request.argumentsJson);
     await this.ensureToolingCache();
     const indexed = findToolIndexEntry(this.toolIndexStore, parsed.server, parsed.tool);
     if (indexed?.ui?.appOnly) {
@@ -320,12 +289,6 @@ export class McpService {
     const argsJson = parsed.arguments === undefined ? undefined : JSON.stringify(parsed.arguments);
     const mcpRequest = await this.createToolRequest(parsed.server, parsed.tool, argsJson);
     return this.executeToolRequestWithUi(mcpRequest, options, argsJson);
-  }
-
-  lazyToolGatewayBackgroundStatusText(value: JsonValue): string | undefined {
-    // Status is shown on the tool card; do not write it into thinking aux (consistent with the shared shell/web_fetch tools).
-    void value;
-    return undefined;
   }
 
   isToolRequest(value: JsonValue): value is McpToolRequest {
@@ -546,12 +509,6 @@ export class McpService {
     request: import("../tool-gateway/fetch-mcp-resource.js").FetchMcpResourceToolRequest,
   ): Promise<string> {
     return executeFetchMcpResourceCall({ server: request.server, uri: request.uri }, this);
-  }
-
-  fetchMcpResourceBackgroundStatusText(value: JsonValue): string | undefined {
-    // Status is shown on the tool card; do not write it into thinking aux.
-    void value;
-    return undefined;
   }
 
   async assertResourceReadable(server: string, uri: string): Promise<void> {

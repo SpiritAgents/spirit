@@ -86,8 +86,7 @@ export function VideoGenerationToolCard({
     };
   }, [previewSourcePath, readLocalVideoPreviewUrl, readManagedVideoPreviewUrl]);
 
-  const loading =
-    tool.phase === "preview" || tool.phase === "running" || previewState === "loading";
+  const loading = tool.phase === "running" || previewState === "loading";
 
   return (
     <div className="w-full max-w-[min(28rem,100%)] py-1">

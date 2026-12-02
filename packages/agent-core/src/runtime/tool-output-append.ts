@@ -1,5 +1,6 @@
+import { EXECUTE_TOOL_NAME } from "../code-mode-config.js";
 import { resolveHookSessionContext } from "../hooks/integration.js";
-import { appendNestedAgentsReminder } from "../nested-agents.js";
+import { appendNestedAgentsReminder, type NestedAgentsNotification } from "../nested-agents.js";
 import { prepareToolOutputForAppend } from "../tool-output-truncation.js";
 
 import { syncPreparedToolResultContentToHistory } from "./tool-execution.js";
@@ -10,6 +11,10 @@ export interface RuntimeToolResultDiscoveryContext<ToolRequest> {
   toolName: string;
   request: ToolRequest;
   failed: boolean;
+  /** True when the tool already applied its own output budget/truncation and archive spill. */
+  outputBudgetManaged?: boolean;
+  /** Notifications already discovered from Code Mode inner tool calls for this `execute` call. */
+  nestedAgentsNotifications?: readonly NestedAgentsNotification[];
 }
 
 export async function prepareRuntimeToolResultContentForAppend<Config, State, ToolRequest>(
@@ -19,16 +24,27 @@ export async function prepareRuntimeToolResultContentForAppend<Config, State, To
   discoveryContext?: RuntimeToolResultDiscoveryContext<ToolRequest>,
 ): Promise<string> {
   const sessionId = resolveHookSessionContext(options).sessionId;
-  const prepared = await prepareToolOutputForAppend({
-    content,
-    toolCallId,
-    ...(sessionId !== undefined ? { sessionId } : {}),
-    ...(options.persistToolOutputArchive !== undefined
-      ? { persistArchive: options.persistToolOutputArchive }
-      : {}),
-  });
+  const prepared =
+    discoveryContext?.outputBudgetManaged === true
+      ? content
+      : await prepareToolOutputForAppend({
+          content,
+          toolCallId,
+          ...(sessionId !== undefined ? { sessionId } : {}),
+          ...(options.persistToolOutputArchive !== undefined
+            ? { persistArchive: options.persistToolOutputArchive }
+            : {}),
+        });
 
-  if (!discoveryContext || !options.nestedAgentsTracker) {
+  if (!discoveryContext) {
+    return prepared;
+  }
+
+  if (discoveryContext.nestedAgentsNotifications !== undefined) {
+    return appendNestedAgentsReminder(prepared, discoveryContext.nestedAgentsNotifications);
+  }
+
+  if (!options.nestedAgentsTracker || discoveryContext.toolName === EXECUTE_TOOL_NAME) {
     return prepared;
   }
 
@@ -45,16 +61,29 @@ export async function prepareAndSyncRuntimeToolResultToHistory<Config, State, To
   runtime: {
     options: AgentRuntimeOptions<Config, State, ToolRequest>;
     historyStore: LlmMessage[];
+    takeCodeModeNestedAgentsNotifications?: (
+      toolCallId: string,
+    ) => readonly NestedAgentsNotification[] | undefined;
   },
   toolCallId: string,
   content: string,
   discoveryContext?: RuntimeToolResultDiscoveryContext<ToolRequest>,
 ): Promise<string> {
+  const codeModeNotifications =
+    discoveryContext?.toolName === EXECUTE_TOOL_NAME
+      ? (discoveryContext.nestedAgentsNotifications ??
+        runtime.takeCodeModeNestedAgentsNotifications?.(toolCallId) ??
+        [])
+      : discoveryContext?.nestedAgentsNotifications;
+  const resolvedDiscoveryContext =
+    discoveryContext && codeModeNotifications !== undefined
+      ? { ...discoveryContext, nestedAgentsNotifications: codeModeNotifications }
+      : discoveryContext;
   const prepared = await prepareRuntimeToolResultContentForAppend(
     runtime.options,
     toolCallId,
     content,
-    discoveryContext,
+    resolvedDiscoveryContext,
   );
   syncPreparedToolResultContentToHistory(runtime, toolCallId, prepared);
   return prepared;

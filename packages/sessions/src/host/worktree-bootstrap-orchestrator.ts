@@ -160,13 +160,6 @@ async function startStreamingAfterWorktreeBootstrap(
     applyDrainedRuntimeHostEvents(ctx, bundle, runtime.drainEvents());
   } catch (error) {
     bundle.currentTurnSkills = [];
-    ctx
-      .orchestrationFor(bundle)
-      .assistantMessages.handleMessageRemoved(
-        bundle.messages.length - 1,
-        pending.userMessageId,
-        "send-user-rollback",
-      );
     bundle.messages.pop();
     ctx.rebuildMessageTimelineFromMessages();
     throw error;

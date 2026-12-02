@@ -217,6 +217,16 @@ export function buildOpenResponsesTraceExtras(
   };
 }
 
+export function buildResponsesTraceTools(
+  normalizedFunctionTools: readonly unknown[],
+  providerTools: { literalEntries: readonly JsonObject[] } = { literalEntries: [] },
+): JsonValue[] {
+  return [
+    ...normalizedFunctionTools.map((tool) => cloneJsonValue(tool as JsonValue)),
+    ...providerTools.literalEntries.map((tool) => cloneJsonValue(tool as JsonValue)),
+  ];
+}
+
 export function buildOpenResponsesRequestTrace(
   config: OpenResponsesTransportConfig,
   stepIndex: number,

@@ -15,7 +15,7 @@ export function isSubagentToolCallPending(
       continue;
     }
     const phase = message.tool.phase;
-    return phase === "preview" || phase === "running" || phase === "pending-approval";
+    return phase === "running" || phase === "pending-approval";
   }
 
   return false;

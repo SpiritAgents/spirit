@@ -53,3 +53,15 @@ test("all locales define compaction shimmer labels", () => {
   assert.equal(resources["zh-TW"].translation.app.reasoningCompactingIdle, "壓縮");
   assert.equal(resources["zh-TW"].translation.app.modelPickerThinking, "思考");
 });
+
+test("all locales define process.delegated labels and omit removed tool keys", () => {
+  for (const [locale, { translation }] of Object.entries(resources)) {
+    const tool = translation.tool as Record<string, unknown>;
+    assert.equal("lazyToolDescribe" in tool, false, locale);
+    assert.equal("lazyToolDescribe_running" in tool, false, locale);
+    assert.equal("lazyToolDescribe_succeeded" in tool, false, locale);
+    assert.equal("executeOutput" in tool, false, locale);
+    assert.ok(translation.process.delegated_one.trim().length > 0, locale);
+    assert.ok(translation.process.delegated_other.trim().length > 0, locale);
+  }
+});

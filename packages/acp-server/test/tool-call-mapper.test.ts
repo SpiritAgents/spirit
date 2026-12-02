@@ -97,6 +97,33 @@ test("buildToolCallTitle: invalid JSON returns tool name", () => {
   assert.equal(title, "read_file");
 });
 
+test("buildToolCallTitle: apply_patch includes filename from operation.path", () => {
+  const title = buildToolCallTitle("apply_patch", {
+    name: "apply_patch",
+    operation: { type: "update_file", path: "src/index.ts", diff: "@@\n-a\n+b\n" },
+  });
+  assert.equal(title, "Applying patch: index.ts");
+  assert.equal(buildToolCallTitle("apply_patch", "{}"), "Applying patch");
+});
+
+test("buildToolCallTitle: grep reads query field", () => {
+  assert.equal(buildToolCallTitle("grep", { name: "grep", query: "TODO" }), "Searching: TODO");
+});
+
+test("buildToolCallTitle: lazy MCP tool_call formats server and tool", () => {
+  assert.equal(
+    buildToolCallTitle("tool_call", {
+      kind: "mcpTool",
+      name: "docs/search",
+      server: "docs",
+      displayName: "Docs",
+      toolName: "search",
+      arguments: { query: "agents" },
+    }),
+    "MCP: docs / search",
+  );
+});
+
 // --- extractToolCallLocations ---
 
 test("extractToolCallLocations: extracts path from arguments", () => {
@@ -107,6 +134,14 @@ test("extractToolCallLocations: extracts path from arguments", () => {
 test("extractToolCallLocations: extracts file_path", () => {
   const locations = extractToolCallLocations(JSON.stringify({ file_path: "/test.ts" }));
   assert.deepEqual(locations, [{ path: "/test.ts" }]);
+});
+
+test("extractToolCallLocations: extracts apply_patch operation.path", () => {
+  const locations = extractToolCallLocations({
+    name: "apply_patch",
+    operation: { type: "create_file", path: "/repo/new.ts", diff: "+hi\n" },
+  });
+  assert.deepEqual(locations, [{ path: "/repo/new.ts" }]);
 });
 
 test("extractToolCallLocations: empty for no path", () => {

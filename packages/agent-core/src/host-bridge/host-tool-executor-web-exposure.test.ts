@@ -23,13 +23,14 @@ function createExecutor(): HostToolExecutorProxy {
   return executor;
 }
 
-async function toolNamesFor(config?: LlmTransportConfig): Promise<string[]> {
+async function codeModeToolNamesFor(config?: LlmTransportConfig): Promise<string[]> {
   const executor = createExecutor();
   await executor.refreshCaches();
   if (config) {
     executor.setTransportConfigForToolDefinitions(config);
   }
-  return toolNamesFromDefinitions(executor.toolDefinitionsJson());
+  assert.deepEqual(toolNamesFromDefinitions(executor.toolDefinitionsJson()), ["execute"]);
+  return executor.codeModeToolDescriptors().map((descriptor) => descriptor.canonicalName);
 }
 
 const DECLARED_PROVIDER_TOOLS_CONFIG: LlmTransportConfig = {
@@ -52,42 +53,50 @@ const DECLARED_PROVIDER_TOOLS_CONFIG: LlmTransportConfig = {
   ],
 };
 
-test("default exposure keeps web_fetch", async () => {
-  const names = await toolNamesFor(DECLARED_PROVIDER_TOOLS_CONFIG);
+test("default exposure keeps web_fetch inside Code Mode", async () => {
+  const names = await codeModeToolNamesFor(DECLARED_PROVIDER_TOOLS_CONFIG);
   assert.ok(names.includes("web_fetch"));
 });
 
-test("webFetchEnabled=false hides web_fetch", async () => {
-  const names = await toolNamesFor({ ...DECLARED_PROVIDER_TOOLS_CONFIG, webFetchEnabled: false });
+test("webFetchEnabled=false hides web_fetch from Code Mode", async () => {
+  const names = await codeModeToolNamesFor({
+    ...DECLARED_PROVIDER_TOOLS_CONFIG,
+    webFetchEnabled: false,
+  });
   assert.ok(!names.includes("web_fetch"));
 });
 
-test("provider tool declarations merge at the transport, not into host tool definitions", async () => {
-  const names = await toolNamesFor(DECLARED_PROVIDER_TOOLS_CONFIG);
-  assert.ok(!names.includes("web_search"));
+test("host-executed provider tools merge into Code Mode descriptors when enabled", async () => {
+  const names = await codeModeToolNamesFor(DECLARED_PROVIDER_TOOLS_CONFIG);
+  assert.ok(names.includes("web_search"));
+
+  const disabledNames = await codeModeToolNamesFor({
+    ...DECLARED_PROVIDER_TOOLS_CONFIG,
+    providerToolsEnabled: false,
+  });
+  assert.ok(!disabledNames.includes("web_search"));
 });
 
-test("Plan edit guidance follows live transport changes", async () => {
+test("Plan mode exposes create_plan with edit_file by default and apply_patch when options.applyPatch is set", async () => {
   const executor = createExecutor();
   await executor.refreshCaches();
   executor.setAgentModeToolExposure("plan");
-  assert.match(JSON.stringify(executor.toolDefinitionsJson()), /revise this plan with edit_file/);
+  const planDescriptor = executor
+    .codeModeToolDescriptors()
+    .find((descriptor) => descriptor.canonicalName === "create_plan");
+  assert.ok(planDescriptor);
+  assert.ok(executor.codeModeToolDescriptors().some((d) => d.canonicalName === "edit_file"));
   executor.setTransportConfigForToolDefinitions({
     transportKind: "open-responses",
     apiKey: "fixture",
     model: "fixture-model",
     options: { applyPatch: true },
   });
-  assert.match(JSON.stringify(executor.toolDefinitionsJson()), /revise this plan with apply_patch/);
-  assert.ok(!toolNamesFromDefinitions(executor.toolDefinitionsJson()).includes("edit_file"));
-  executor.setTransportConfigForToolDefinitions({
-    transportKind: "openai-compatible",
-    apiKey: "fixture",
-    model: "fixture-model",
-    options: { applyPatch: true },
-  });
-  assert.match(JSON.stringify(executor.toolDefinitionsJson()), /revise this plan with apply_patch/);
-  assert.ok(!toolNamesFromDefinitions(executor.toolDefinitionsJson()).includes("edit_file"));
-  executor.setTransportConfigForToolDefinitions({ apiKey: "fixture", model: "fixture-model" });
-  assert.match(JSON.stringify(executor.toolDefinitionsJson()), /revise this plan with edit_file/);
+  assert.deepEqual(toolNamesFromDefinitions(executor.toolDefinitionsJson()), ["execute"]);
+  assert.ok(executor.codeModeToolDescriptors().some((d) => d.canonicalName === "apply_patch"));
+  assert.ok(!executor.codeModeToolDescriptors().some((d) => d.canonicalName === "edit_file"));
+  const applyPatchPlanDescriptor = executor
+    .codeModeToolDescriptors()
+    .find((descriptor) => descriptor.canonicalName === "create_plan");
+  assert.match(JSON.stringify(applyPatchPlanDescriptor?.inputSchema), /apply_patch/);
 });

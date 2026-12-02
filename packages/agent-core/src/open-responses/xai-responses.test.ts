@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import type { JsonValue } from "../ports.js";
-import { buildResponsesTraceTools } from "./apply-patch-bridge.js";
 import { buildResponsesProviderOptions } from "./model-factory.js";
 import {
   buildOpenResponsesRequestTrace,
+  buildResponsesTraceTools,
   type OpenResponsesTransportConfig,
 } from "./responses-compat.js";
 import {
@@ -43,8 +43,7 @@ test("xAI responses provider options and trace kind key on the declared sdk", ()
 });
 
 test("xAI responses trace lists declared provider tools alongside host tools", () => {
-  const traceTools = buildResponsesTraceTools(xaiConfig, [demoToolDefinition()], {
-    functionTools: [],
+  const traceTools = buildResponsesTraceTools([demoToolDefinition()], {
     literalEntries: [{ type: "web_search" }],
   });
   assert.ok(
@@ -76,9 +75,8 @@ function demoToolDefinition(): JsonValue {
   };
 }
 
-const noResolvedProviderTools = { functionTools: [], literalEntries: [] };
+const noResolvedProviderTools = { literalEntries: [] };
 const resolvedWebSearchEntry = {
-  functionTools: [],
   literalEntries: [{ type: "web_search" }],
 };
 

@@ -77,10 +77,9 @@ function response(createPlan = false): Response {
             id: "plan-call",
             type: "function",
             function: {
-              name: "create_plan",
+              name: "execute",
               arguments: JSON.stringify({
-                name: "implementation",
-                content: "# Plan\n\nImplement the fixture.",
+                code: 'return await tools.create_plan({ name: "implementation", content: "# Plan\\n\\nImplement the fixture." });',
               }),
             },
           },

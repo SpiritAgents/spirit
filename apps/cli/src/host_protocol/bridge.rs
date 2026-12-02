@@ -400,6 +400,8 @@ pub(crate) enum BridgeRuntimeEvent {
         #[serde(alias = "toolName")]
         tool_name: String,
         request: Value,
+        #[serde(default, alias = "parentToolCallId")]
+        parent_tool_call_id: Option<String>,
     },
     #[serde(rename = "streaming-tool-preview")]
     StreamingToolPreview {

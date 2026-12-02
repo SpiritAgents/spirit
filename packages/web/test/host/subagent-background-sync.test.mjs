@@ -48,12 +48,6 @@ function createHarness(tool, { includeParentTool = false } = {}) {
   const ctx = {
     activeBundle: () => bundle,
     activeSessionId: () => "session",
-    orchestrationFor: () => ({
-      assistantMessages: {
-        upsertToolMessage: () => {},
-        removeToolMessage: () => {},
-      },
-    }),
   };
   return {
     timeline,
@@ -146,4 +140,93 @@ test("a completed foreground Subagent stays terminal while its child archive is 
   const tool = harness.tool();
   assert.equal(tool.phase, "succeeded");
   assert.equal(tool.outputExcerpt, "Final child response");
+});
+
+test("in-flight inner subagent does not purge concurrent sibling inner tool rows", () => {
+  let nextMessageId = 1;
+  const timeline = new DesktopMessageTimeline({
+    allocateMessageId: () => nextMessageId++,
+  });
+  timeline.beginUserTurn("Inspect files and delegate in parallel");
+  timeline.upsertToolMessage("exec-1", {
+    toolCallId: "exec-1",
+    toolName: "execute",
+    phase: "running",
+    headline: "Executing",
+    detailLines: [],
+  });
+  timeline.upsertToolMessage("exec-1#cm1", {
+    ...baseTool,
+    toolCallId: "exec-1#cm1",
+    parentToolCallId: "exec-1",
+  });
+  timeline.upsertToolMessage("exec-1#cm2", {
+    toolCallId: "exec-1#cm2",
+    toolName: "read_file",
+    parentToolCallId: "exec-1",
+    phase: "running",
+    headline: "Reading",
+    headlineDetail: "README.md",
+    detailLines: [],
+  });
+
+  const child = {
+    summary: {
+      sessionId: "child-cm",
+      parentToolCallId: "exec-1#cm1",
+      title: "Research",
+      status: "running",
+      startedAtUnixMs: 1,
+      updatedAtUnixMs: 2,
+      latestMessage: "Scanning repo",
+    },
+    llmHistory: [{ role: "assistant", content: "Scanning repo" }],
+  };
+  const bundle = {
+    runtime: {
+      isBusy: () => true,
+      toArchive: () => ({ llmHistory: [], subagentSessions: [child] }),
+    },
+    messages: timeline.toMessages(),
+    messageTimeline: timeline,
+    archiveHistory: [],
+    archiveSubagentSessions: [],
+    loopEnabled: false,
+  };
+  const ctx = {
+    activeBundle: () => bundle,
+    activeSessionId: () => "session",
+  };
+
+  syncSubagentToolStreamingOutput(ctx, bundle);
+
+  const tools = timeline
+    .toMessages()
+    .filter((message) => message.tool)
+    .map((message) => ({
+      toolCallId: message.tool.toolCallId,
+      toolName: message.tool.toolName,
+      parentToolCallId: message.tool.parentToolCallId,
+      outputExcerpt: message.tool.outputExcerpt,
+    }));
+  assert.deepEqual(tools, [
+    {
+      toolCallId: "exec-1",
+      toolName: "execute",
+      parentToolCallId: undefined,
+      outputExcerpt: undefined,
+    },
+    {
+      toolCallId: "exec-1#cm1",
+      toolName: "subagent",
+      parentToolCallId: "exec-1",
+      outputExcerpt: "Scanning repo",
+    },
+    {
+      toolCallId: "exec-1#cm2",
+      toolName: "read_file",
+      parentToolCallId: "exec-1",
+      outputExcerpt: undefined,
+    },
+  ]);
 });

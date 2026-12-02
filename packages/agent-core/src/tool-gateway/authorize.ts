@@ -1,9 +1,9 @@
 import type { McpToolApprovalAnnotations } from "../mcp/types.js";
 import type { AuthorizationDecision } from "../ports.js";
-import { TOOL_CALL_TOOL_NAME, TOOL_DESCRIBE_TOOL_NAME } from "./definitions.js";
+import { TOOL_CALL_TOOL_NAME } from "./definitions.js";
 import { parseLazyToolGatewayArguments } from "./parse.js";
 import { LAZY_TOOL_PROVIDER_MCP } from "./types.js";
-import type { LazyToolCallRequest, LazyToolGatewayToolRequest } from "./types.js";
+import type { LazyToolGatewayToolRequest } from "./types.js";
 
 export type LazyToolGatewayApprovalLevel = "default" | "auto-approval" | "bypass-approval";
 
@@ -51,10 +51,6 @@ export function authorizeLazyToolGatewayRequest(
   mcpAnnotations?: McpToolApprovalAnnotations,
   mcpDisplayTitles?: McpToolDisplayTitles,
 ): AuthorizationDecision {
-  if (request.name === TOOL_DESCRIBE_TOOL_NAME) {
-    return { kind: "allowed" };
-  }
-
   if (request.name !== TOOL_CALL_TOOL_NAME) {
     return { kind: "allowed" };
   }
@@ -63,10 +59,7 @@ export function authorizeLazyToolGatewayRequest(
     return { kind: "allowed" };
   }
 
-  const parsed = parseLazyToolGatewayArguments(
-    request.name,
-    request.argumentsJson,
-  ) as LazyToolCallRequest;
+  const parsed = parseLazyToolGatewayArguments(request.name, request.argumentsJson);
   if (parsed.provider === LAZY_TOOL_PROVIDER_MCP && mcpToolCallSkipsApproval(mcpAnnotations)) {
     return { kind: "allowed" };
   }

@@ -42,9 +42,9 @@ test("buildRipgrepArgs maps text query to fixed-string case-insensitive search",
     "--line-number",
     "--max-filesize",
     "1M",
+    "--hidden",
     "-g",
     "!**/.git/**",
-    "--hidden",
     "-F",
     "-i",
     "needle",
@@ -68,9 +68,9 @@ test("buildRipgrepArgs maps case-sensitive whole-word text search", () => {
     "--line-number",
     "--max-filesize",
     "1M",
+    "--hidden",
     "-g",
     "!**/.git/**",
-    "--hidden",
     "-w",
     "-F",
     "Needle",
@@ -78,7 +78,7 @@ test("buildRipgrepArgs maps case-sensitive whole-word text search", () => {
   ]);
 });
 
-test("buildRipgrepArgs maps regexp query without --hidden when glob is set", () => {
+test("buildRipgrepArgs includes --hidden even when glob is set", () => {
   const args = buildRipgrepArgs({
     workspaceRoot: "C:\\repo",
     query: "runtime\\s+parity",
@@ -93,10 +93,11 @@ test("buildRipgrepArgs maps regexp query without --hidden when glob is set", () 
     "--line-number",
     "--max-filesize",
     "1M",
-    "-g",
-    "!**/.git/**",
+    "--hidden",
     "-g",
     "src/**/*.ts",
+    "-g",
+    "!**/.git/**",
     "-i",
     "--regexp",
     "runtime\\s+parity",
@@ -255,44 +256,77 @@ function grepToolMatch(relativePath: string, lineNumber: number, lineText: strin
   return { relativePath, lineNumber, lineText, submatches: [] };
 }
 
-test("formatGrepToolOutput renders ripgrep-style content lines", () => {
-  const output = formatGrepToolOutput([grepToolMatch("src/app.ts", 1, "needle here")]);
+test("formatGrepToolOutput renders structured JSON content entries", () => {
+  const output = JSON.parse(formatGrepToolOutput([grepToolMatch("src/app.ts", 1, "needle here")]));
 
-  assert.equal(output, "src/app.ts:1:needle here\n");
+  assert.deepEqual(output, {
+    mode: "content",
+    matches: [{ file: "src/app.ts", line: 1, text: "needle here", kind: "match" }],
+    totalMatches: 1,
+    offset: 0,
+    truncated: false,
+  });
 });
 
 test("formatGrepToolOutput omits line numbers when disabled", () => {
-  const output = formatGrepToolOutput([grepToolMatch("src/app.ts", 1, "needle here")], {
-    lineNumbers: false,
-  });
+  const output = JSON.parse(
+    formatGrepToolOutput([grepToolMatch("src/app.ts", 1, "needle here")], {
+      lineNumbers: false,
+    }),
+  );
 
-  assert.equal(output, "src/app.ts:needle here\n");
+  assert.deepEqual(output, {
+    mode: "content",
+    matches: [{ file: "src/app.ts", text: "needle here", kind: "match" }],
+    totalMatches: 1,
+    offset: 0,
+    truncated: false,
+  });
 });
 
 test("formatGrepToolOutput lists unique paths in files_with_matches mode", () => {
-  const output = formatGrepToolOutput(
-    [
-      grepToolMatch("src/app.ts", 1, "needle"),
-      grepToolMatch("src/app.ts", 5, "needle again"),
-      grepToolMatch("docs/readme.md", 2, "needle"),
-    ],
-    { mode: "files_with_matches" },
+  const output = JSON.parse(
+    formatGrepToolOutput(
+      [
+        grepToolMatch("src/app.ts", 1, "needle"),
+        grepToolMatch("src/app.ts", 5, "needle again"),
+        grepToolMatch("docs/readme.md", 2, "needle"),
+      ],
+      { mode: "files_with_matches" },
+    ),
   );
 
-  assert.equal(output, "src/app.ts\ndocs/readme.md\n");
+  assert.deepEqual(output, {
+    mode: "files_with_matches",
+    files: ["src/app.ts", "docs/readme.md"],
+    totalFiles: 2,
+    offset: 0,
+    truncated: false,
+  });
 });
 
 test("formatGrepToolOutput counts matches per file in count_matches mode", () => {
-  const output = formatGrepToolOutput(
-    [
-      grepToolMatch("src/app.ts", 1, "needle"),
-      grepToolMatch("src/app.ts", 5, "needle again"),
-      grepToolMatch("docs/readme.md", 2, "needle"),
-    ],
-    { mode: "count_matches" },
+  const output = JSON.parse(
+    formatGrepToolOutput(
+      [
+        grepToolMatch("src/app.ts", 1, "needle"),
+        grepToolMatch("src/app.ts", 5, "needle again"),
+        grepToolMatch("docs/readme.md", 2, "needle"),
+      ],
+      { mode: "count_matches" },
+    ),
   );
 
-  assert.equal(output, "src/app.ts:2\ndocs/readme.md:1\n");
+  assert.deepEqual(output, {
+    mode: "count_matches",
+    counts: [
+      { file: "src/app.ts", count: 2 },
+      { file: "docs/readme.md", count: 1 },
+    ],
+    totalFiles: 2,
+    offset: 0,
+    truncated: false,
+  });
 });
 
 test("formatGrepToolOutput pages entries with headLimit and offset", () => {
@@ -302,22 +336,38 @@ test("formatGrepToolOutput pages entries with headLimit and offset", () => {
     grepToolMatch("a.txt", 3, "needle 3"),
   ];
 
-  const firstPage = formatGrepToolOutput(matches, { headLimit: 2 });
-  assert.equal(
-    firstPage,
-    "a.txt:1:needle 1\na.txt:2:needle 2\n\n[truncated] Showing 2 of 3 matches (offset 0). Pass offset 2 to continue.\n",
-  );
+  const firstPage = JSON.parse(formatGrepToolOutput(matches, { headLimit: 2 }));
+  assert.deepEqual(firstPage, {
+    mode: "content",
+    matches: [
+      { file: "a.txt", line: 1, text: "needle 1", kind: "match" },
+      { file: "a.txt", line: 2, text: "needle 2", kind: "match" },
+    ],
+    totalMatches: 3,
+    offset: 0,
+    truncated: true,
+    nextOffset: 2,
+  });
 
-  const secondPage = formatGrepToolOutput(matches, { headLimit: 2, offset: 2 });
-  assert.equal(secondPage, "a.txt:3:needle 3\n");
+  const secondPage = JSON.parse(formatGrepToolOutput(matches, { headLimit: 2, offset: 2 }));
+  assert.deepEqual(secondPage, {
+    mode: "content",
+    matches: [{ file: "a.txt", line: 3, text: "needle 3", kind: "match" }],
+    totalMatches: 3,
+    offset: 2,
+    truncated: false,
+  });
 });
 
 test("formatGrepToolOutput notes when the internal match cap was hit", () => {
-  const output = formatGrepToolOutput([grepToolMatch("a.txt", 1, "needle")], {
-    truncated: true,
-  });
+  const output = JSON.parse(
+    formatGrepToolOutput([grepToolMatch("a.txt", 1, "needle")], {
+      truncated: true,
+    }),
+  );
 
-  assert.match(output, /\[truncated\] Search hit the internal limit of 10000 matches/u);
+  assert.equal(output.truncated, true);
+  assert.equal(output.internalLimitHit, true);
 });
 
 test("runRipgrepSearch returns context lines around matches", async () => {
@@ -345,30 +395,27 @@ function grepContextLine(relativePath: string, lineNumber: number, lineText: str
   return { relativePath, lineNumber, lineText, submatches: [], kind: "context" as const };
 }
 
-test("formatGrepToolOutput renders context lines with block separators", () => {
-  const output = formatGrepToolOutput(
-    [
-      grepContextLine("a.txt", 1, "before"),
-      grepToolMatch("a.txt", 2, "needle one"),
-      grepContextLine("a.txt", 3, "after"),
-      grepToolMatch("a.txt", 9, "needle two"),
-      grepContextLine("a.txt", 10, "trailing"),
-    ],
-    { blockSeparators: true },
+test("formatGrepToolOutput renders context lines with kind annotations", () => {
+  const output = JSON.parse(
+    formatGrepToolOutput(
+      [
+        grepContextLine("a.txt", 1, "before"),
+        grepToolMatch("a.txt", 2, "needle one"),
+        grepContextLine("a.txt", 3, "after"),
+        grepToolMatch("a.txt", 9, "needle two"),
+        grepContextLine("a.txt", 10, "trailing"),
+      ],
+      { blockSeparators: true },
+    ),
   );
 
-  assert.equal(
-    output,
-    [
-      "a.txt-1-before",
-      "a.txt:2:needle one",
-      "a.txt-3-after",
-      "--",
-      "a.txt:9:needle two",
-      "a.txt-10-trailing",
-      "",
-    ].join("\n"),
-  );
+  assert.deepEqual(output.matches, [
+    { file: "a.txt", line: 1, text: "before", kind: "context" },
+    { file: "a.txt", line: 2, text: "needle one", kind: "match" },
+    { file: "a.txt", line: 3, text: "after", kind: "context" },
+    { file: "a.txt", line: 9, text: "needle two", kind: "match" },
+    { file: "a.txt", line: 10, text: "trailing", kind: "context" },
+  ]);
 });
 
 test("formatGrepToolOutput ignores context lines in files and count modes", () => {
@@ -378,8 +425,20 @@ test("formatGrepToolOutput ignores context lines in files and count modes", () =
     grepContextLine("a.txt", 3, "after"),
   ];
 
-  assert.equal(formatGrepToolOutput(entries, { mode: "files_with_matches" }), "a.txt\n");
-  assert.equal(formatGrepToolOutput(entries, { mode: "count_matches" }), "a.txt:1\n");
+  assert.deepEqual(JSON.parse(formatGrepToolOutput(entries, { mode: "files_with_matches" })), {
+    mode: "files_with_matches",
+    files: ["a.txt"],
+    totalFiles: 1,
+    offset: 0,
+    truncated: false,
+  });
+  assert.deepEqual(JSON.parse(formatGrepToolOutput(entries, { mode: "count_matches" })), {
+    mode: "count_matches",
+    counts: [{ file: "a.txt", count: 1 }],
+    totalFiles: 1,
+    offset: 0,
+    truncated: false,
+  });
 });
 
 test("formatGrepToolOutput pages by matches and keeps trailing context", () => {
@@ -390,18 +449,38 @@ test("formatGrepToolOutput pages by matches and keeps trailing context", () => {
     grepContextLine("a.txt", 6, "after 2"),
   ];
 
-  const firstPage = formatGrepToolOutput(entries, { headLimit: 1, blockSeparators: true });
-  assert.equal(
-    firstPage,
-    "a.txt:1:needle 1\na.txt-2-after 1\n\n[truncated] Showing 1 of 2 matches (offset 0). Pass offset 1 to continue.\n",
+  const firstPage = JSON.parse(
+    formatGrepToolOutput(entries, { headLimit: 1, blockSeparators: true }),
   );
-
-  const secondPage = formatGrepToolOutput(entries, {
-    headLimit: 1,
-    offset: 1,
-    blockSeparators: true,
+  assert.deepEqual(firstPage, {
+    mode: "content",
+    matches: [
+      { file: "a.txt", line: 1, text: "needle 1", kind: "match" },
+      { file: "a.txt", line: 2, text: "after 1", kind: "context" },
+    ],
+    totalMatches: 2,
+    offset: 0,
+    truncated: true,
+    nextOffset: 1,
   });
-  assert.equal(secondPage, "a.txt:5:needle 2\na.txt-6-after 2\n");
+
+  const secondPage = JSON.parse(
+    formatGrepToolOutput(entries, {
+      headLimit: 1,
+      offset: 1,
+      blockSeparators: true,
+    }),
+  );
+  assert.deepEqual(secondPage, {
+    mode: "content",
+    matches: [
+      { file: "a.txt", line: 5, text: "needle 2", kind: "match" },
+      { file: "a.txt", line: 6, text: "after 2", kind: "context" },
+    ],
+    totalMatches: 2,
+    offset: 1,
+    truncated: false,
+  });
 });
 
 test("normalizeSearchLine strips trailing newline but keeps leading indent", () => {
@@ -461,7 +540,45 @@ test("runRipgrepSearch stops at maxMatches and reports truncated", async () => {
 });
 
 test("formatGrepToolOutput reports empty results", () => {
-  assert.equal(formatGrepToolOutput([]), "No matches found");
+  assert.deepEqual(JSON.parse(formatGrepToolOutput([])), {
+    mode: "content",
+    matches: [],
+    totalMatches: 0,
+    offset: 0,
+    truncated: false,
+  });
+});
+
+test("runRipgrepSearch searches hidden dot-directories when glob targets them while still excluding .git", async () => {
+  await withTempWorkspace(async (root) => {
+    await initGitRepo(root);
+    await mkdir(join(root, ".spec"), { recursive: true });
+    await writeFile(join(root, ".spec", "config.md"), "# Config\n## Schema\n", "utf8");
+    await writeFile(join(root, ".git", "hidden-needle.md"), "# Config\n", "utf8");
+
+    const { matches } = await runRipgrepSearch({
+      workspaceRoot: root,
+      query: "^#{1,3} ",
+      isRegexp: true,
+      globPattern: ".spec/config.md",
+    });
+
+    assert.deepEqual(
+      matches.map((entry) => [entry.relativePath, entry.lineNumber, entry.lineText]),
+      [
+        [".spec/config.md", 1, "# Config"],
+        [".spec/config.md", 2, "## Schema"],
+      ],
+    );
+
+    const gitCheck = await runRipgrepSearch({
+      workspaceRoot: root,
+      query: "^# Config",
+      isRegexp: true,
+      globPattern: ".git/**",
+    });
+    assert.deepEqual(gitCheck.matches, []);
+  });
 });
 
 test("runRipgrepSearch restricts search to a file type", async () => {

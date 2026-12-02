@@ -203,16 +203,11 @@ const DEMO_AUTOMATION_TRIGGER = {
   schedule: { kind: "daily", hour: 9, minute: 0 },
 };
 
-const DEMO_AUTOMATION_GATEWAY_ARGS = {
-  provider: "built-in",
-  server: "desktop",
-  tool: "create_automation",
-  arguments: {
-    title: DEMO_AUTOMATION_TITLE,
-    overview: DEMO_AUTOMATION_OVERVIEW,
-    trigger: DEMO_AUTOMATION_TRIGGER,
-    approval_level: "default",
-  },
+const DEMO_AUTOMATION_ARGS = {
+  title: DEMO_AUTOMATION_TITLE,
+  overview: DEMO_AUTOMATION_OVERVIEW,
+  trigger: DEMO_AUTOMATION_TRIGGER,
+  approval_level: "default",
 };
 
 const DEMO_AUTOMATION_OUTPUT = `[automation]
@@ -426,11 +421,11 @@ export function buildToolCardPreviewDemoTools(): ToolBlockSnapshot[] {
     },
     {
       toolCallId: "demo-create-automation",
-      toolName: "tool_call",
+      toolName: "create_automation",
       phase: "succeeded",
       headline: "Created",
       detailLines: [],
-      argsExcerpt: JSON.stringify(DEMO_AUTOMATION_GATEWAY_ARGS),
+      argsExcerpt: JSON.stringify(DEMO_AUTOMATION_ARGS),
       outputExcerpt: DEMO_AUTOMATION_OUTPUT,
     },
     {

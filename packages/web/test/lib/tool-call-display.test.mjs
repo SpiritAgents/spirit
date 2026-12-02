@@ -14,14 +14,14 @@ function toolHeadline(key, phase) {
   return i18n.t(key, context ? { context } : {});
 }
 
-test("file diff tools are expandable during preview with streaming args only", () => {
+test("file diff tools are expandable with fileToolDiffArgumentsJson", () => {
   assert.equal(
     toolHasExpandableContent({
       toolName: "create_file",
-      phase: "preview",
+      phase: "running",
       headline: "创建",
       detailLines: [],
-      streamingArgumentsJson: '{"path":"a.ts"}',
+      fileToolDiffArgumentsJson: '{"path":"a.ts","content":"hello"}',
     }),
     true,
   );
@@ -606,11 +606,11 @@ test("getToolCallSummaryParts: todo_write keeps snapshot detail when before snap
   );
 });
 
-test("getToolCallSummaryParts: todo_write preview prefers snapshot over unreliable args recompute", () => {
+test("getToolCallSummaryParts: todo_write running prefers snapshot over args recompute", () => {
   assert.deepEqual(
     getToolCallSummaryParts({
       toolName: "todo_write",
-      phase: "preview",
+      phase: "running",
       headline: "写入 TODO",
       headlineDetail: "完成 5 个",
       argsExcerpt: '{"todos":[{"title":"Task 01","status":"completed"',
@@ -623,52 +623,24 @@ test("getToolCallSummaryParts: todo_write preview prefers snapshot over unreliab
       ],
       detailLines: [],
     }),
-    { headline: toolHeadline("tool.todoWrite", "preview"), detail: "完成 5 个" },
+    { headline: toolHeadline("tool.todoWrite", "running"), detail: "完成 5 个" },
   );
 });
 
-test("getToolCallSummaryParts: built-in create_automation preview uses streaming JSON for progressive detail", () => {
-  const previewTool = {
-    toolName: "tool_call",
-    phase: "preview",
-    headline: "Running: tool_call",
-    argsExcerpt: '{"provider":"built-in"',
-    streamingArgumentsJson:
-      '{"provider":"built-in","server":"desktop","tool":"create_automation","arguments":{"title":"AI news daily","trigger":{"kind":"time","schedule":{"kind":"daily","hour":8,"minute":0}}}}',
-    detailLines: [],
-  };
-
-  assert.deepEqual(getToolCallSummaryParts(previewTool), {
-    headline: toolHeadline("tool.create", "preview"),
-    detail: "AI news daily",
-    resultDetail: `${i18n.t("automations.schedule.daily")} 08:00`,
-  });
-});
-
-test("getToolCallSummaryParts: built-in create_automation uses automation headline instead of lazy gateway verb", async () => {
-  const callTool = {
-    toolName: "tool_call",
+test("getToolCallSummaryParts: create_automation extracts title and localized trigger from plain args", async () => {
+  const automationTool = {
+    toolName: "create_automation",
     phase: "running",
     headline: "已创建",
-    headlineDetail: "CI check",
     argsExcerpt: JSON.stringify({
-      kind: "lazyToolGateway",
-      name: "tool_call",
-      argumentsJson: JSON.stringify({
-        provider: "built-in",
-        server: "desktop",
-        tool: "create_automation",
-        arguments: {
-          overview: "Summarize CI failures.",
-          title: "CI check",
-          trigger: { kind: "time", schedule: { kind: "weekly", weekday: 1, hour: 9, minute: 0 } },
-        },
-      }),
+      overview: "Summarize CI failures.",
+      title: "CI check",
+      trigger: { kind: "time", schedule: { kind: "weekly", weekday: 1, hour: 9, minute: 0 } },
     }),
     detailLines: [],
   };
 
-  assert.deepEqual(getToolCallSummaryParts(callTool), {
+  assert.deepEqual(getToolCallSummaryParts(automationTool), {
     headline: toolHeadline("tool.create", "running"),
     detail: "CI check",
     resultDetail: "每周一 09:00",
@@ -676,24 +648,34 @@ test("getToolCallSummaryParts: built-in create_automation uses automation headli
 
   await i18n.changeLanguage("en");
   try {
-    assert.deepEqual(getToolCallSummaryParts(callTool), {
+    assert.deepEqual(getToolCallSummaryParts(automationTool), {
       headline: toolHeadline("tool.create", "running"),
       detail: "CI check",
       resultDetail: "Weekly Monday 09:00",
     });
+    assert.deepEqual(
+      getToolCallSummaryParts({
+        toolName: "create_automation",
+        phase: "succeeded",
+        headline: "Created",
+        argsExcerpt: JSON.stringify({
+          overview: "Daily digest of repository updates.\nSecond line ignored.",
+          trigger: { kind: "time", schedule: { kind: "daily", hour: 8, minute: 0 } },
+        }),
+        detailLines: [],
+      }),
+      {
+        headline: toolHeadline("tool.create", "succeeded"),
+        detail: "Daily digest of repository updates.",
+        resultDetail: `${i18n.t("automations.schedule.daily")} 08:00`,
+      },
+    );
   } finally {
     await i18n.changeLanguage("zh-CN");
   }
 });
 
-test("getToolCallSummaryParts: lazy gateway tools re-translate on language switch", async () => {
-  const describeTool = {
-    toolName: "tool_describe",
-    phase: "succeeded",
-    headline: "读取工具 schema",
-    headlineDetail: "mcp / microsoft-learn / microsoft_docs_search",
-    detailLines: [],
-  };
+test("getToolCallSummaryParts: lazy MCP tool_call re-translates on language switch", async () => {
   const callTool = {
     toolName: "tool_call",
     phase: "running",
@@ -702,10 +684,6 @@ test("getToolCallSummaryParts: lazy gateway tools re-translate on language switc
     detailLines: [],
   };
 
-  assert.deepEqual(getToolCallSummaryParts(describeTool), {
-    headline: toolHeadline("tool.lazyToolDescribe", "succeeded"),
-    detail: "mcp / microsoft-learn / microsoft_docs_search",
-  });
   assert.deepEqual(getToolCallSummaryParts(callTool), {
     headline: toolHeadline("tool.lazyCall", "running"),
     detail: "mcp / microsoft-learn / microsoft_docs_search",
@@ -713,10 +691,6 @@ test("getToolCallSummaryParts: lazy gateway tools re-translate on language switc
 
   await i18n.changeLanguage("en");
   try {
-    assert.deepEqual(getToolCallSummaryParts(describeTool), {
-      headline: toolHeadline("tool.lazyToolDescribe", "succeeded"),
-      detail: "mcp / microsoft-learn / microsoft_docs_search",
-    });
     assert.deepEqual(getToolCallSummaryParts(callTool), {
       headline: toolHeadline("tool.lazyCall", "running"),
       detail: "mcp / microsoft-learn / microsoft_docs_search",

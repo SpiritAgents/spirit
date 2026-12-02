@@ -6,6 +6,7 @@ import {
   type RuntimeEvent,
   type RuntimeToolExecution,
   type RuntimeTurnResult,
+  type ToolExecutionHostUi,
 } from "@spiritagent/agent-core";
 import { toolCallPhaseShowsShimmer } from "../lib/tool-call-shimmer.js";
 import {
@@ -52,15 +53,12 @@ import {
 import { boundToolOutputExcerpt } from "./tool-output-excerpt.js";
 import type { DesktopToolRequest } from "./contracts.js";
 import type { DesktopHostRuntime } from "./runtime.js";
-import type { DesktopAssistantMessageStateMachine } from "./assistant-message-state.js";
-import type { DesktopConversationSnapshotView } from "./conversation-snapshot.js";
 import type { DesktopMessageTimeline, DesktopTimelineSegmentKind } from "./message-timeline.js";
 import { hasAssistantToolInCurrentTurn } from "../lib/conversation-thinking-ui.js";
 import {
   assistantPrefixBeforeFirstToolInCurrentTurn,
   assistantTurnHasPlainPrefixMessage,
   finishTaskNoticeFromExecution,
-  finishTaskNoticePreviewFromArguments,
   finishTaskSummaryFromExecution,
   applyToolCallSummaryCopy,
   isSubagentStatusSurfaceText,
@@ -81,12 +79,8 @@ import {
 
 export interface DesktopRuntimeEventOrchestratorOptions {
   runtime: () => DesktopHostRuntime | undefined;
-  messages: () => ConversationMessageSnapshot[];
-  allocateMessageId: () => number;
-  assistantMessages: DesktopAssistantMessageStateMachine;
-  messageTimeline?: () => DesktopMessageTimeline | undefined;
+  messageTimeline: () => DesktopMessageTimeline;
   takeNextAssistantSegmentKind?: () => DesktopTimelineSegmentKind;
-  conversationSnapshotView: DesktopConversationSnapshotView;
   clearCurrentTurnSkills: () => void;
   setLastRuntimeError: (error: string) => void;
   refreshArchiveFromRuntime: () => void;
@@ -117,6 +111,26 @@ export interface DesktopRuntimeEventOrchestratorOptions {
   mcpToolDisplayTitles?: ToolCallSummaryOptions["mcpToolDisplayTitles"];
 }
 
+type ProviderToolHostUi = {
+  label: string;
+  suppressExpand?: boolean;
+};
+
+function providerToolFromHostUi(
+  hostUi: ToolExecutionHostUi | undefined,
+): ProviderToolHostUi | undefined {
+  const providerTool = (
+    hostUi as (ToolExecutionHostUi & { providerTool?: ProviderToolHostUi }) | undefined
+  )?.providerTool;
+  if (!providerTool || typeof providerTool.label !== "string" || !providerTool.label.trim()) {
+    return undefined;
+  }
+  return {
+    label: providerTool.label.trim(),
+    ...(providerTool.suppressExpand === true ? { suppressExpand: true } : {}),
+  };
+}
+
 export class DesktopRuntimeEventOrchestrator {
   private lastApplyEventBatchId = 0;
   private messageOrderDebugLastVerboseLogMs = 0;
@@ -128,16 +142,13 @@ export class DesktopRuntimeEventOrchestrator {
    * instance; split it into a standalone thinking row when this segment completes.
    */
   private deferredAfterStreamThinking: string | undefined;
-  private turnErrorRetryMessageId: number | undefined;
+  /** Set when an inner `finish_task` call succeeds during the current turn. */
+  private turnFinishTaskNotice: { notice: string; summary: string } | undefined;
 
   constructor(private readonly options: DesktopRuntimeEventOrchestratorOptions) {}
 
   private clearTurnErrorRetryUi(): void {
-    if (this.turnErrorRetryMessageId !== undefined) {
-      this.options.assistantMessages.removeTurnErrorRetryMessage(this.turnErrorRetryMessageId);
-      this.turnErrorRetryMessageId = undefined;
-    }
-    this.options.messageTimeline?.()?.removeTurnErrorRetryMessage();
+    this.options.messageTimeline().removeTurnErrorRetryMessage();
   }
 
   clearTurnErrorRetryState(): void {
@@ -163,17 +174,7 @@ export class DesktopRuntimeEventOrchestrator {
   }
 
   private findExistingToolSnapshot(toolCallId: string | undefined): ToolBlockSnapshot | undefined {
-    if (!toolCallId) {
-      return undefined;
-    }
-    const messages = this.options.messages();
-    for (let index = messages.length - 1; index >= 0; index -= 1) {
-      const message = messages[index];
-      if (message?.tool?.toolCallId === toolCallId) {
-        return message.tool;
-      }
-    }
-    return undefined;
+    return this.options.messageTimeline().findToolSnapshot(toolCallId);
   }
 
   private attachLineDelta(
@@ -203,6 +204,7 @@ export class DesktopRuntimeEventOrchestrator {
     this.activeGenerateImageTools.clear();
     this.activeGenerateVideoTools.clear();
     this.deferredAfterStreamThinking = undefined;
+    this.turnFinishTaskNotice = undefined;
   }
 
   /** After-stream thinking deferred in a tool-less turn: split into a standalone thinking row when the segment completes or ends with an empty body. */
@@ -214,7 +216,7 @@ export class DesktopRuntimeEventOrchestrator {
       return;
     }
     this.deferredAfterStreamThinking = undefined;
-    this.options.messageTimeline?.()?.finalizeThinkingSegment(deferred, placement);
+    this.options.messageTimeline().finalizeThinkingSegment(deferred, placement);
   }
 
   /**
@@ -228,10 +230,7 @@ export class DesktopRuntimeEventOrchestrator {
   ): void {
     const thinking = input.thinkingText?.trim() || this.deferredAfterStreamThinking?.trim() || "";
     this.deferredAfterStreamThinking = undefined;
-    const timeline = this.options.messageTimeline?.();
-    if (!timeline) {
-      return;
-    }
+    const timeline = this.options.messageTimeline();
     if (thinking) {
       timeline.finalizeThinkingSegment(thinking, "after-stream");
       return;
@@ -259,79 +258,41 @@ export class DesktopRuntimeEventOrchestrator {
 
   applyCompletedTurnResult(result: RuntimeTurnResult<unknown, DesktopToolRequest>): void {
     this.integrateToolExecutions(result.toolExecutions, "turn-result");
+    const timeline = this.options.messageTimeline();
     switch (result.kind) {
       case "completed": {
         this.options.clearCurrentTurnSkills();
-        const finishExecution = [...result.toolExecutions]
-          .reverse()
-          .find((execution) => isFinishTaskToolName(execution.toolName) && !execution.failed);
-        const failedFinishTask = result.toolExecutions.some(
-          (execution) => isFinishTaskToolName(execution.toolName) && execution.failed,
-        );
-        const aux = this.options.assistantMessages.takeLatestPendingAux();
-        if (finishExecution) {
-          const summary = finishTaskSummaryFromExecution(finishExecution);
-          const notice = finishTaskNoticeFromExecution(finishExecution);
-          this.options.assistantMessages.applyFinishTaskNotice(
-            notice,
-            result.assistantText,
-            aux,
-            summary,
+        const aux = timeline.takeLatestPendingAux();
+        const finishNotice = this.turnFinishTaskNotice;
+        this.turnFinishTaskNotice = undefined;
+        if (finishNotice) {
+          timeline.materializeFinishTaskNotice(
+            finishNotice.notice,
+            finishNotice.summary || result.assistantText,
           );
-          this.options
-            .messageTimeline?.()
-            ?.materializeFinishTaskNotice(notice, summary || result.assistantText);
-        } else if (failedFinishTask) {
-          this.clearFinishTaskNoticePreview();
         } else if (result.assistantText.trim()) {
           this.clearTurnErrorRetryUi();
-          if (
-            !this.options.assistantMessages.materializeExistingCompletedAssistantMessage(
-              result.assistantText,
-              aux,
-            )
-          ) {
-            this.options.assistantMessages.appendAssistantMessage(result.assistantText, aux);
-          }
-          this.options
-            .messageTimeline?.()
-            ?.materializeCompletedAssistantText(result.assistantText, aux);
+          timeline.materializeCompletedAssistantText(result.assistantText, aux);
         } else {
           // On streaming done with an empty body, only remove-pending-assistant runs, then clearStreamingUiState
           // finalizes the thinking; no assistant-response-completed is emitted, so consume the deferred aux and split the row here.
           this.flushDeferredAfterStreamThinking();
-          this.options.messageTimeline?.()?.completeActiveAssistantSegment();
+          timeline.completeActiveAssistantSegment();
         }
         this.options.setLastRuntimeError("");
         break;
       }
       case "failed":
         this.options.clearCurrentTurnSkills();
+        this.turnFinishTaskNotice = undefined;
         {
-          const aux = this.options.assistantMessages.takeLatestPendingAux();
+          const aux = timeline.takeLatestPendingAux();
           const errorAux = {
             ...aux,
             turnError: true as const,
             ...(result.providerError ? { turnErrorDetail: result.providerError } : {}),
           };
-          if (this.turnErrorRetryMessageId !== undefined) {
-            this.options.assistantMessages.materializeTurnErrorFailureMessage(
-              this.turnErrorRetryMessageId,
-              result.error,
-              errorAux,
-            );
-            this.turnErrorRetryMessageId = undefined;
-          } else if (
-            !this.options.assistantMessages.materializeExistingCompletedAssistantMessage(
-              result.error,
-              errorAux,
-            )
-          ) {
-            this.options.assistantMessages.appendAssistantMessage(result.error, errorAux);
-          }
-          this.options
-            .messageTimeline?.()
-            ?.materializeTurnErrorFailureMessage(result.error, errorAux);
+          timeline.materializeTurnErrorFailureMessage(result.error, errorAux);
         }
         this.options.setLastRuntimeError(result.error);
         break;
@@ -355,24 +316,39 @@ export class DesktopRuntimeEventOrchestrator {
 
   applyRuntimeHostEvents(events: RuntimeEvent<DesktopToolRequest>[]): void {
     // Child streams arrive separately through session.subagentEvents, not this root event stream.
-    const messages = this.options.messages();
+    const timeline = this.options.messageTimeline();
     const batchId =
       events.length > 0 ? (this.lastApplyEventBatchId += 1) : this.lastApplyEventBatchId;
     for (const event of events) {
       if (event.kind === "tool-execution-ui-updated") {
         const existing = this.findExistingToolSnapshot(event.toolCallId);
-        const tool: ToolBlockSnapshot = {
-          ...existing,
-          toolCallId: event.toolCallId,
-          toolName: event.toolName,
-          phase: existing && existing.phase !== "preview" ? existing.phase : "running",
-          headline: existing?.headline ?? event.toolName,
-          detailLines: existing?.detailLines ?? [],
-          argsExcerpt: event.argumentsJson,
-          ...(event.hostUi.delay ? { delay: event.hostUi.delay } : {}),
-        };
-        this.options.assistantMessages.upsertToolMessage(event.toolCallId, tool, batchId);
-        this.options.messageTimeline?.()?.upsertToolMessage(event.toolCallId, tool);
+        const providerTool = providerToolFromHostUi(event.hostUi);
+        const providerToolLabel = providerTool?.label ?? existing?.providerToolLabel;
+        const suppressExpand = providerTool?.suppressExpand ?? existing?.suppressExpand;
+        const phase = existing && existing.phase !== "preview" ? existing.phase : "running";
+        const providerSummary =
+          providerToolLabel !== undefined
+            ? providerToolCallSummaryCopy(providerToolLabel, phase)
+            : undefined;
+        const tool: ToolBlockSnapshot = applyToolCallSummaryCopy(
+          {
+            ...existing,
+            toolCallId: event.toolCallId,
+            toolName: event.toolName,
+            phase,
+            headline: providerSummary?.headline ?? existing?.headline ?? event.toolName,
+            detailLines: existing?.detailLines ?? [],
+            argsExcerpt: event.argumentsJson,
+            ...(event.hostUi.delay ? { delay: event.hostUi.delay } : {}),
+            ...(providerToolLabel !== undefined ? { providerToolLabel } : {}),
+            ...(suppressExpand ? { suppressExpand: true } : {}),
+          },
+          providerSummary ?? {
+            headline: existing?.headline ?? event.toolName,
+            ...(existing?.headlineDetail ? { headlineDetail: existing.headlineDetail } : {}),
+          },
+        );
+        timeline.upsertToolMessage(event.toolCallId, tool);
         continue;
       }
       if (event.kind === "background-task-error") {
@@ -382,13 +358,11 @@ export class DesktopRuntimeEventOrchestrator {
       if (event.kind === "background-task-notification") {
         const runtime = this.options.runtime();
         const tool = backgroundTaskNotificationTool(event, (key, options) => i18n.t(key, options));
-        const timeline = this.options.messageTimeline?.();
-        this.options.assistantMessages.upsertToolMessage(tool.toolCallId!, tool, batchId);
-        timeline?.upsertToolMessage(tool.toolCallId!, tool);
+        timeline.upsertToolMessage(tool.toolCallId!, tool);
         if (runtime?.isBusy()) {
           // Task notices precede begin-assistant-response, so the notified turn needs the same
           // post-tool placeholder as an ordinary tool completion while model output is pending.
-          const placeholder = timeline?.ensureAfterToolsThinkingPlaceholderRow();
+          const placeholder = timeline.ensureAfterToolsThinkingPlaceholderRow();
           if (placeholder) {
             runtime.expectLiveReasoningPlaceholder?.();
           }
@@ -405,32 +379,13 @@ export class DesktopRuntimeEventOrchestrator {
             ? { backgroundTaskOutput: appendBackgroundTaskOutput(existing, event.chunk) }
             : {}),
         };
-        this.options.assistantMessages.upsertToolMessage(event.task.toolCallId, tool, batchId);
-        this.options.messageTimeline?.()?.upsertToolMessage(event.task.toolCallId, tool);
+        timeline.upsertToolMessage(event.task.toolCallId, tool);
         continue;
       }
       if (event.kind === "begin-assistant-response") {
         this.deferredAfterStreamThinking = undefined;
-        const insertAt = messages.length;
-        const shouldReanchorStandalonePendingAux =
-          this.options.conversationSnapshotView.shouldReanchorPersistedStandaloneSubagentStatusOnBeginAssistantResponse(
-            messages[messages.length - 1],
-          );
-        const pendingAssistant = this.options.assistantMessages.beginAssistantResponse(
-          insertAt,
-          batchId,
-        );
-        const timeline = this.options.messageTimeline?.();
-        const timelinePendingAssistant = timeline
-          ? timeline.beginAssistantSegment(
-              this.options.takeNextAssistantSegmentKind?.() ?? "initial",
-            )
-          : undefined;
-        if (shouldReanchorStandalonePendingAux) {
-          this.options.conversationSnapshotView.reanchorPersistedStandalonePendingAux(
-            timelinePendingAssistant?.id ?? pendingAssistant.id,
-          );
-        }
+        this.turnFinishTaskNotice = undefined;
+        timeline.beginAssistantSegment(this.options.takeNextAssistantSegmentKind?.() ?? "initial");
         continue;
       }
       if (event.kind === "context-usage-updated") {
@@ -466,11 +421,7 @@ export class DesktopRuntimeEventOrchestrator {
         continue;
       }
       if (event.kind === "turn-error-retry") {
-        this.turnErrorRetryMessageId = this.options.assistantMessages.upsertTurnErrorRetryMessage(
-          { attempt: event.attempt, maxAttempts: event.maxAttempts },
-          this.turnErrorRetryMessageId,
-        );
-        this.options.messageTimeline?.()?.upsertTurnErrorRetryMessage({
+        timeline.upsertTurnErrorRetryMessage({
           attempt: event.attempt,
           maxAttempts: event.maxAttempts,
         });
@@ -481,47 +432,35 @@ export class DesktopRuntimeEventOrchestrator {
         continue;
       }
       if (event.kind === "update-pending-assistant-thinking") {
-        const timeline = this.options.messageTimeline?.();
-        if (
-          timeline &&
-          event.text.trim() &&
-          timeline.hasFinalizedAuxInActiveSegment("thinking", event.text)
-        ) {
+        if (event.text.trim() && timeline.hasFinalizedAuxInActiveSegment("thinking", event.text)) {
           continue;
         }
-        this.options.assistantMessages.updatePendingAssistantAux("thinking", event.text);
-        timeline?.updatePendingAssistantAux("thinking", event.text);
+        timeline.updatePendingAssistantAux("thinking", event.text);
         continue;
       }
       if (event.kind === "update-pending-assistant-compaction") {
-        this.options.assistantMessages.updatePendingAssistantAux("compacting", event.text);
-        this.options.messageTimeline?.()?.updatePendingAssistantAux("compacting", event.text);
+        timeline.updatePendingAssistantAux("compacting", event.text);
         continue;
       }
       if (event.kind === "assistant-chunk") {
-        this.options.assistantMessages.appendPendingAssistantChunk(event.text);
-        this.options.messageTimeline?.()?.appendAssistantTextChunk(event.text);
+        timeline.appendAssistantTextChunk(event.text);
         continue;
       }
       if (event.kind === "replace-pending-assistant") {
-        this.options.assistantMessages.replacePendingAssistantText(event.text);
-        this.options.messageTimeline?.()?.replaceAssistantText(event.text);
+        timeline.replaceAssistantText(event.text);
         continue;
       }
       if (event.kind === "assistant-response-completed") {
-        this.finalizeResponsesBuiltInToolPreviews(messages);
-        this.options.assistantMessages.completePendingAssistantMessage();
+        this.finalizeResponsesBuiltInToolPreviews(timeline.toMessages());
         // The collapse animation has already finished on the same instance; now split the thinking into its own row (consistent with the persisted structure).
         this.flushDeferredAfterStreamThinking();
-        this.options.messageTimeline?.()?.completeActiveAssistantSegment();
+        timeline.completeActiveAssistantSegment();
         continue;
       }
       if (event.kind === "remove-pending-assistant") {
-        this.options.assistantMessages.removePendingAssistantMessage();
-        const timeline = this.options.messageTimeline?.();
-        timeline?.removePendingAssistantText();
+        timeline.removePendingAssistantText();
         const runtime = this.options.runtime();
-        if (timeline && runtime?.isBusy()) {
+        if (runtime?.isBusy()) {
           timeline.ensureAfterToolsThinkingPlaceholderRow();
           runtime.expectLiveReasoningPlaceholder?.();
         }
@@ -529,21 +468,17 @@ export class DesktopRuntimeEventOrchestrator {
       }
       if (event.kind === "assistant-thinking-segment-finalized") {
         if (event.text.trim()) {
-          const timeline = this.options.messageTimeline?.();
+          const messages = timeline.toMessages();
           const turnHasTools =
             messages.length > 0 && hasAssistantToolInCurrentTurn(messages, messages.length - 1);
-          const activeTurnHasTools = timeline?.activeTurnHasToolRows() ?? false;
-          const segmentHasPreToolBody = timeline?.activeSegmentHasPreToolAssistantBody() ?? false;
+          const activeTurnHasTools = timeline.activeTurnHasToolRows();
+          const segmentHasPreToolBody = timeline.activeSegmentHasPreToolAssistantBody();
           const deferAfterStream =
             event.placement === "after-stream" &&
-            Boolean(timeline) &&
             !activeTurnHasTools &&
             !turnHasTools &&
             !segmentHasPreToolBody;
-          if (!timeline) {
-            this.options.assistantMessages.appendAssistantThinkingSegment(event.text);
-          }
-          if (deferAfterStream && timeline) {
+          if (deferAfterStream) {
             if (timeline.hasFinalizedAuxInActiveSegment("thinking", event.text)) {
               continue;
             }
@@ -553,12 +488,13 @@ export class DesktopRuntimeEventOrchestrator {
             timeline.updatePendingAssistantAux("thinking", event.text);
             this.deferredAfterStreamThinking = event.text;
           } else {
-            timeline?.finalizeThinkingSegment(event.text, event.placement);
+            timeline.finalizeThinkingSegment(event.text, event.placement);
           }
         }
         continue;
       }
       if (event.kind === "tool-call-started") {
+        // Inner finish_task becomes the turn's finish notice on completion, not a tool card.
         if (isFinishTaskToolName(event.toolName)) {
           continue;
         }
@@ -580,6 +516,7 @@ export class DesktopRuntimeEventOrchestrator {
             {
               toolCallId: event.toolCallId,
               toolName: event.toolName,
+              ...(event.parentToolCallId ? { parentToolCallId: event.parentToolCallId } : {}),
               phase: "running",
               headline: runningSummary.headline,
               detailLines: [],
@@ -598,8 +535,7 @@ export class DesktopRuntimeEventOrchestrator {
         if (event.toolName === "generate_video") {
           this.activeGenerateVideoTools.set(event.toolCallId, runningTool);
         }
-        this.options.assistantMessages.upsertToolMessage(event.toolCallId, runningTool, batchId);
-        this.options.messageTimeline?.()?.upsertToolMessage(event.toolCallId, runningTool);
+        timeline.upsertToolMessage(event.toolCallId, runningTool);
         this.options.dispatchExtensionEvent({
           type: "onToolCall",
           detail: {
@@ -611,7 +547,7 @@ export class DesktopRuntimeEventOrchestrator {
         continue;
       }
       if (event.kind === "approval-resolved") {
-        this.integrateApprovalResolution(event, batchId);
+        this.integrateApprovalResolution(event);
         this.options.dispatchExtensionEvent({
           type: "onApprovalResolved",
           detail: {
@@ -632,8 +568,7 @@ export class DesktopRuntimeEventOrchestrator {
           ...existing,
           outputExcerpt: boundToolOutputExcerpt(`${existing.outputExcerpt ?? ""}${event.chunk}`),
         };
-        this.options.assistantMessages.upsertToolMessage(event.toolCallId, updated, batchId);
-        this.options.messageTimeline?.()?.upsertToolMessage(event.toolCallId, updated);
+        timeline.upsertToolMessage(event.toolCallId, updated);
         continue;
       }
       if (event.kind === "tool-execution-finished") {
@@ -644,10 +579,8 @@ export class DesktopRuntimeEventOrchestrator {
           this.activeGenerateVideoTools.delete(event.execution.toolCallId);
         }
         this.integrateToolExecutions([event.execution], "event");
-        if (this.options.runtime()?.isBusy()) {
-          const placeholder = this.options
-            .messageTimeline?.()
-            ?.ensureAfterToolsThinkingPlaceholderRow();
+        if (!this.turnFinishTaskNotice && this.options.runtime()?.isBusy()) {
+          const placeholder = timeline.ensureAfterToolsThinkingPlaceholderRow();
           if (placeholder) {
             this.options.runtime()?.expectLiveReasoningPlaceholder?.();
           }
@@ -667,21 +600,11 @@ export class DesktopRuntimeEventOrchestrator {
       if (event.kind !== "streaming-tool-preview") {
         continue;
       }
-      if (isFinishTaskToolName(event.toolName)) {
-        const notice = finishTaskNoticePreviewFromArguments(event.argumentsJson);
-        if (notice) {
-          this.applyFinishTaskNoticePreview(notice);
-        }
-        continue;
-      }
       // Before the tool preview, materialize the thinking deferred on the body aux into its own row (before-tools), so inserting the tool does not strip it away.
       this.flushDeferredAfterStreamThinking("before-next-tool");
       const isResponsesBuiltIn = isResponsesBuiltInToolName(event.toolName);
-      // The `_spiritUi` preview block carries the display contract: a declared entry `label`
-      // marks a provider tool call (rendered MCP-style), `suppressExpand` is the entry's
-      // `ui.expand === false` (ciphertext), and the excerpts feed the input/output detail.
+      // Provider-executed built-in calls carry `_spiritUi` excerpts and `suppressExpand`.
       const spiritUi = parseProviderToolSpiritUiPreview(event.argumentsJson);
-      const providerToolLabel = spiritUi?.label;
       const suppressExpand = spiritUi?.suppressExpand === true;
       const previewRequest = previewRequestFromStreamingArguments(
         event.toolName,
@@ -693,61 +616,39 @@ export class DesktopRuntimeEventOrchestrator {
           ? JSON.stringify(previewRequest, null, 2)
           : event.argumentsJson;
       const previewSummary = toolCallSummaryForStreamingPreview(
-        messages,
+        timeline.toMessages(),
         event.toolCallId,
         event.toolName,
         previewRequest,
-        {
-          ...this.toolSummaryOptions(),
-          streamingArgumentsJson: event.argumentsJson,
-        },
+        this.toolSummaryOptions(),
       );
-      const streamPhase =
-        isResponsesBuiltIn || spiritUi !== undefined
-          ? resolveResponsesBuiltInToolStreamPhaseFromArgumentsJson(event.argumentsJson)
-          : undefined;
+      const streamPhase = isResponsesBuiltIn
+        ? resolveResponsesBuiltInToolStreamPhaseFromArgumentsJson(event.argumentsJson)
+        : undefined;
       const toolPhase: ToolBlockSnapshot["phase"] =
         streamPhase === "succeeded" ? "succeeded" : streamPhase === "failed" ? "failed" : "preview";
-      const summaryCopy =
-        providerToolLabel !== undefined
-          ? providerToolCallSummaryCopy(providerToolLabel, toolPhase)
-          : isResponsesBuiltIn
-            ? toolCallSummaryCopyForResponsesBuiltInTool(
-                event.toolName,
-                toolPhase,
-                previewSummary,
-                spiritUi,
-              )
-            : previewSummary;
-      const runningTool: ToolBlockSnapshot = this.attachLineDelta(
-        applyToolCallSummaryCopy(
-          {
-            toolCallId: event.toolCallId,
-            toolName: event.toolName,
-            phase: toolPhase,
-            headline: summaryCopy.headline,
-            detailLines: spiritUi?.detailLines ?? [],
-            argsExcerpt,
-            ...(spiritUi?.outputExcerpt ? { outputExcerpt: spiritUi.outputExcerpt } : {}),
-            ...(suppressExpand ? { suppressExpand: true } : {}),
-            ...(providerToolLabel !== undefined ? { providerToolLabel } : {}),
-            ...(FILE_DIFF_TOOL_NAMES.has(event.toolName) ||
-            event.toolName === "tool_call" ||
-            event.toolName === "tool_describe" ||
-            event.toolName === "subagent"
-              ? { streamingArgumentsJson: event.argumentsJson }
-              : {}),
-            ...(event.toolName === "todo_write"
-              ? { todoWriteBeforeTodos: [...this.todoWriteBeforeSnapshot(event.toolCallId)] }
-              : {}),
-          },
-          summaryCopy,
-        ),
-        // preview: every argument delta batch recomputes line additions/removals; large edits skip LCS and are fully recomputed on the completion event
-        { argumentsJson: event.argumentsJson, preview: true },
+      const summaryCopy = isResponsesBuiltIn
+        ? toolCallSummaryCopyForResponsesBuiltInTool(
+            event.toolName,
+            toolPhase,
+            previewSummary,
+            spiritUi,
+          )
+        : previewSummary;
+      const runningTool: ToolBlockSnapshot = applyToolCallSummaryCopy(
+        {
+          toolCallId: event.toolCallId,
+          toolName: event.toolName,
+          phase: toolPhase,
+          headline: summaryCopy.headline,
+          detailLines: spiritUi?.detailLines ?? [],
+          argsExcerpt,
+          ...(spiritUi?.outputExcerpt ? { outputExcerpt: spiritUi.outputExcerpt } : {}),
+          ...(suppressExpand ? { suppressExpand: true } : {}),
+        },
+        summaryCopy,
       );
-      this.options.assistantMessages.upsertToolMessage(event.toolCallId, runningTool, batchId);
-      this.options.messageTimeline?.()?.upsertToolMessage(event.toolCallId, runningTool);
+      timeline.upsertToolMessage(event.toolCallId, runningTool);
       if (
         isResponsesBuiltIn &&
         (toolPhase === "succeeded" || toolPhase === "failed") &&
@@ -755,10 +656,10 @@ export class DesktopRuntimeEventOrchestrator {
       ) {
         // On Gateway resume with pre-tool body text, remove-pending-assistant is not emitted (body non-empty),
         // so the placeholder row cannot hang off that event alone; seed the after-tools Thinking placeholder as soon as a built-in tool's final state lands.
-        this.options.messageTimeline?.()?.ensureAfterToolsThinkingPlaceholderRow();
+        timeline.ensureAfterToolsThinkingPlaceholderRow();
       }
     }
-    this.logMessageOrderApplyBatch(batchId, events, messages);
+    this.logMessageOrderApplyBatch(batchId, events, timeline.toMessages());
   }
 
   syncAssistantPrefixFromHistoryBeforeToolRow(): void {
@@ -766,7 +667,7 @@ export class DesktopRuntimeEventOrchestrator {
     if (!runtime) {
       return;
     }
-    const messages = this.options.messageTimeline?.()?.toMessages() ?? this.options.messages();
+    const messages = this.options.messageTimeline().toMessages();
 
     const pendingTrim = runtime.pendingAssistantText().trim();
     const awaitingInteractive =
@@ -815,7 +716,7 @@ export class DesktopRuntimeEventOrchestrator {
       if (before?.role === "assistant" && !before.tool && before.content.trim() === prefix) {
         return;
       }
-      this.insertAssistantPrefix(insertAt, prefix, `append-unsynced-prefix@${insertAt}`);
+      this.insertAssistantPrefix(prefix, `append-unsynced-prefix@${insertAt}`);
       return;
     }
 
@@ -836,26 +737,19 @@ export class DesktopRuntimeEventOrchestrator {
           if (before?.role === "assistant" && !before.tool && before.content.trim() === prefix) {
             return;
           }
-          this.insertAssistantPrefix(index, prefix, `splice-before-approval@${index}`);
+          this.insertAssistantPrefix(prefix, `splice-before-approval@${index}`);
         }
       }
       return;
     }
 
     if (lastMessage!.role === "user") {
-      messages.push({
-        id: this.options.allocateMessageId(),
-        role: "assistant",
-        content: prefix,
-        pending: false,
-      });
-      this.options.messageTimeline?.()?.insertAssistantPrefix(prefix);
-      this.logMessageOrderPrefixSync("push-after-user", messages);
+      this.insertAssistantPrefix(prefix, "push-after-user");
       return;
     }
 
     if (lastMessage!.role === "assistant" && lastMessage!.tool) {
-      this.insertAssistantPrefix(messages.length, prefix, "append-prefix-after-tool");
+      this.insertAssistantPrefix(prefix, "append-prefix-after-tool");
       return;
     }
 
@@ -866,7 +760,7 @@ export class DesktopRuntimeEventOrchestrator {
       lastMessage!.content.trim() !== prefix
     ) {
       if (!lastMessage!.content.trim().startsWith(prefix)) {
-        this.insertAssistantPrefix(messages.length, prefix, "append-prefix-before-tail");
+        this.insertAssistantPrefix(prefix, "append-prefix-before-tail");
       }
       return;
     }
@@ -874,6 +768,7 @@ export class DesktopRuntimeEventOrchestrator {
 
   syncPendingToolStates(): void {
     const runtime = this.options.runtime();
+    const timeline = this.options.messageTimeline();
     const approval = runtime?.currentPendingApproval();
     if (approval && !approval.subagentSessionId) {
       const approvalSummary = toolCallSummaryForPhase(
@@ -905,12 +800,7 @@ export class DesktopRuntimeEventOrchestrator {
         ),
         { request: approval.request },
       );
-      this.options.assistantMessages.upsertToolMessage(
-        toolMessageKey(approval),
-        pendingTool,
-        this.lastApplyEventBatchId,
-      );
-      this.options.messageTimeline?.()?.upsertToolMessage(toolMessageKey(approval), pendingTool);
+      timeline.upsertToolMessage(toolMessageKey(approval), pendingTool);
     }
 
     const questions = runtime?.currentPendingQuestions();
@@ -923,12 +813,7 @@ export class DesktopRuntimeEventOrchestrator {
         detailLines: [questions.questions.title ?? i18n.t("tool.answerFormQuestions")],
         argsExcerpt: JSON.stringify(questions.questions, null, 2),
       };
-      this.options.assistantMessages.upsertToolMessage(
-        toolMessageKey(questions),
-        pendingTool,
-        this.lastApplyEventBatchId,
-      );
-      this.options.messageTimeline?.()?.upsertToolMessage(toolMessageKey(questions), pendingTool);
+      timeline.upsertToolMessage(toolMessageKey(questions), pendingTool);
     }
 
     for (const toolMap of [this.activeGenerateImageTools, this.activeGenerateVideoTools]) {
@@ -937,41 +822,24 @@ export class DesktopRuntimeEventOrchestrator {
           ...tool,
           phase: "running",
         };
-        this.options.assistantMessages.upsertToolMessage(
-          toolCallId,
-          runningTool,
-          this.lastApplyEventBatchId,
-        );
-        this.options.messageTimeline?.()?.upsertToolMessage(toolCallId, runningTool);
+        timeline.upsertToolMessage(toolCallId, runningTool);
       }
     }
-  }
-
-  private applyFinishTaskNoticePreview(notice: string): void {
-    this.options.assistantMessages.updateFinishTaskNoticePreview(notice);
-    this.options.messageTimeline?.()?.updateFinishTaskNoticePreview(notice);
-  }
-
-  private clearFinishTaskNoticePreview(): void {
-    this.options.assistantMessages.clearFinishTaskNoticePreview();
-    this.options.messageTimeline?.()?.clearFinishTaskNoticePreview();
   }
 
   private integrateToolExecutions(
     executions: RuntimeToolExecution<DesktopToolRequest>[],
     source: "event" | "turn-result",
   ): void {
+    const timeline = this.options.messageTimeline();
     for (const execution of executions) {
       if (isFinishTaskToolName(execution.toolName)) {
-        const toolCallId = execution.toolCallId || `tool:${execution.toolName}`;
-        this.options.assistantMessages.removeToolMessage(toolCallId);
-        this.options.messageTimeline?.()?.removeToolMessage(toolCallId);
-        if (execution.failed) {
-          this.clearFinishTaskNoticePreview();
-        } else {
+        if (!execution.failed) {
+          const summary = finishTaskSummaryFromExecution(execution);
           const notice = finishTaskNoticeFromExecution(execution);
           if (notice) {
-            this.applyFinishTaskNoticePreview(notice);
+            this.turnFinishTaskNotice = { notice, summary };
+            timeline.materializeFinishTaskNotice(notice, summary);
           }
         }
         continue;
@@ -993,7 +861,9 @@ export class DesktopRuntimeEventOrchestrator {
       const videoPaths = videoPathsFromExecution(execution);
       const todosBeforeWrite =
         execution.toolName === "todo_write" ? this.todoWriteBeforeSnapshot(callId) : undefined;
-      const providerToolLabel = existingSnapshot?.providerToolLabel;
+      const hostUiProviderTool = providerToolFromHostUi(execution.hostUi);
+      const providerToolLabel = hostUiProviderTool?.label ?? existingSnapshot?.providerToolLabel;
+      const suppressExpand = hostUiProviderTool?.suppressExpand ?? existingSnapshot?.suppressExpand;
       const executionSummary =
         providerToolLabel !== undefined
           ? providerToolCallSummaryCopy(
@@ -1049,7 +919,7 @@ export class DesktopRuntimeEventOrchestrator {
       const toolBlock: ToolBlockSnapshot = this.attachLineDelta(
         applyToolCallSummaryCopy(
           {
-            toolCallId: execution.toolCallId || `tool:${execution.toolName}`,
+            toolCallId: callId,
             toolName: execution.toolName,
             phase: execution.failed ? "failed" : "succeeded",
             headline: executionSummary.headline,
@@ -1068,7 +938,7 @@ export class DesktopRuntimeEventOrchestrator {
             ...(execution.hostUi?.backgroundTaskOutput
               ? { backgroundTaskOutput: execution.hostUi.backgroundTaskOutput }
               : {}),
-            ...(existingSnapshot?.suppressExpand ? { suppressExpand: true } : {}),
+            ...(suppressExpand ? { suppressExpand: true } : {}),
             ...(providerToolLabel !== undefined ? { providerToolLabel } : {}),
             ...(fileToolDiffArgumentsJson ? { fileToolDiffArgumentsJson } : {}),
             ...(imagePaths.length > 0 ? { imagePaths } : {}),
@@ -1088,18 +958,8 @@ export class DesktopRuntimeEventOrchestrator {
         ),
         { request: execution.request },
       );
-      const message = this.options.assistantMessages.upsertToolMessage(
-        execution.toolCallId || `tool:${execution.toolName}`,
-        toolBlock,
-        this.lastApplyEventBatchId,
-      );
-      this.options
-        .messageTimeline?.()
-        ?.upsertToolMessage(execution.toolCallId || `tool:${execution.toolName}`, toolBlock);
-      if (execution.toolName === "subagent") {
-        this.options.conversationSnapshotView.clearStandalonePendingAuxState();
-      }
-      if (execution.toolName.startsWith("todo_")) {
+      const message = timeline.upsertToolMessage(callId, toolBlock);
+      if (execution.toolName.startsWith("todo_") || execution.toolName === "execute") {
         this.options.onTodoStoreMutated?.();
       }
       this.logToolExecutionIntegration(source, execution, message.id);
@@ -1115,7 +975,7 @@ export class DesktopRuntimeEventOrchestrator {
       return;
     }
 
-    const messages = this.options.messages();
+    const messages = this.options.messageTimeline().toMessages();
     const callId = execution.toolCallId || `tool:${execution.toolName}`;
     const images = imagePathsFromExecution(execution).length;
     const videos = videoPathsFromExecution(execution).length;
@@ -1125,6 +985,7 @@ export class DesktopRuntimeEventOrchestrator {
   }
 
   private finalizeResponsesBuiltInToolPreviews(messages: ConversationMessageSnapshot[]): void {
+    const timeline = this.options.messageTimeline();
     for (const message of messages) {
       const tool = message.tool;
       if (!tool || !isResponsesBuiltInToolName(tool.toolName)) {
@@ -1141,14 +1002,12 @@ export class DesktopRuntimeEventOrchestrator {
         ...tool,
         phase: "succeeded",
       };
-      this.options.assistantMessages.upsertToolMessage(toolCallId, succeededTool, 0);
-      this.options.messageTimeline?.()?.upsertToolMessage(toolCallId, succeededTool);
+      timeline.upsertToolMessage(toolCallId, succeededTool);
     }
   }
 
   private integrateApprovalResolution(
     event: Extract<RuntimeEvent<DesktopToolRequest>, { kind: "approval-resolved" }>,
-    batchId: number,
   ): void {
     const denied = event.decisionKind === "deny" || event.decisionKind === "guidance";
     if (denied) {
@@ -1180,20 +1039,13 @@ export class DesktopRuntimeEventOrchestrator {
       ),
       { request: event.request },
     );
-    this.options.assistantMessages.upsertToolMessage(event.toolCallId, runningTool, batchId);
-    this.options.messageTimeline?.()?.upsertToolMessage(event.toolCallId, runningTool);
+    this.options.messageTimeline().upsertToolMessage(event.toolCallId, runningTool);
   }
 
-  private insertAssistantPrefix(insertAt: number, prefix: string, logLabel: string): void {
-    const messages = this.options.messages();
-    messages.splice(insertAt, 0, {
-      id: this.options.allocateMessageId(),
-      role: "assistant",
-      content: prefix,
-      pending: false,
-    });
-    this.options.messageTimeline?.()?.insertAssistantPrefix(prefix);
-    this.logMessageOrderPrefixSync(logLabel, messages);
+  private insertAssistantPrefix(prefix: string, logLabel: string): void {
+    const timeline = this.options.messageTimeline();
+    timeline.insertAssistantPrefix(prefix);
+    this.logMessageOrderPrefixSync(logLabel, timeline.toMessages());
   }
 
   private logMessageOrderApplyBatch(
@@ -1360,35 +1212,37 @@ export function runtimeEventsIncludeAppliedResponsesBuiltInToolStreamingUpdate(
   );
 }
 
-export function splitRuntimeEventsForIncrementalFinishTaskPreview(
-  events: RuntimeEvent<DesktopToolRequest>[],
-): {
-  toApply: RuntimeEvent<DesktopToolRequest>[];
-  deferred: RuntimeEvent<DesktopToolRequest>[];
+/**
+ * Shared drain-and-split helper for main sessions, subagent projections, and automation projections.
+ * Defers terminal provider-builtin previews until an in-progress preview for that callId has been seen.
+ */
+export function applyDrainedRuntimeEvents(input: {
+  drained: RuntimeEvent<DesktopToolRequest>[];
+  deferredEvents: RuntimeEvent<DesktopToolRequest>[];
+  responsesBuiltInPreviewSeenCallIds: Set<string>;
+  applyEvents: (events: RuntimeEvent<DesktopToolRequest>[]) => void;
+}): {
+  appliedCount: number;
+  deferredEvents: RuntimeEvent<DesktopToolRequest>[];
 } {
-  let previewIndex = -1;
-  for (let index = 0; index < events.length; index += 1) {
-    const event = events[index]!;
-    if (event.kind === "streaming-tool-preview" && isFinishTaskToolName(event.toolName)) {
-      previewIndex = index;
-      break;
+  const queued = [...input.deferredEvents, ...input.drained];
+  const splitBuiltin = splitRuntimeEventsForIncrementalResponsesBuiltInToolPreview(
+    queued,
+    input.responsesBuiltInPreviewSeenCallIds,
+  );
+  input.applyEvents(splitBuiltin.toApply);
+  for (const event of splitBuiltin.toApply) {
+    if (
+      event.kind === "streaming-tool-preview" &&
+      runtimeEventsIncludeAppliedResponsesBuiltInToolPreview([event])
+    ) {
+      input.responsesBuiltInPreviewSeenCallIds.add(event.toolCallId);
     }
   }
-  if (previewIndex < 0) {
-    return { toApply: events, deferred: [] };
-  }
   return {
-    toApply: events.slice(0, previewIndex + 1),
-    deferred: events.slice(previewIndex + 1),
+    appliedCount: splitBuiltin.toApply.length,
+    deferredEvents: splitBuiltin.deferred,
   };
-}
-
-export function runtimeEventsIncludeAppliedFinishTaskPreview(
-  events: RuntimeEvent<DesktopToolRequest>[],
-): boolean {
-  return events.some(
-    (event) => event.kind === "streaming-tool-preview" && isFinishTaskToolName(event.toolName),
-  );
 }
 
 export function runtimeEventsIncludeAppliedHostToolStreamingUpdate(
@@ -1401,6 +1255,6 @@ export function runtimeEventsIncludeAppliedHostToolStreamingUpdate(
     if (event.kind !== "streaming-tool-preview") {
       return false;
     }
-    return !isFinishTaskToolName(event.toolName) && !isResponsesBuiltInToolName(event.toolName);
+    return !isResponsesBuiltInToolName(event.toolName);
   });
 }

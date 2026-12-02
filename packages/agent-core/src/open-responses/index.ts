@@ -27,7 +27,6 @@ export {
   createResponsesLanguageModel,
   OPEN_RESPONSES_SDK_ADAPTER_PACKAGES,
 } from "./model-factory.js";
-export { createApplyPatchAwareFetch } from "./apply-patch-responses-fetch.js";
 export {
   wrapFetchForDynamicBearerAuth,
   resolveDynamicBearerOpenResponsesApiKey,
@@ -42,18 +41,9 @@ export {
   APPLY_PATCH_HOST_TOOL_NAME,
   type ApplyPatchOperation,
   type ApplyPatchOperationType,
-  filterBuiltinFileToolsForApplyPatch,
-  shouldUseBuiltInApplyPatchRequestItems,
-  shouldUseOpenAiSdkApplyPatchTool,
   filterLegacyHostFileToolDefinitions,
-  isLegacyHostFileToolName,
   shouldUseApplyPatchFileTools,
-  shouldUseApplyPatchFunctionTool,
   buildApplyPatchFunctionToolDefinition,
-  buildApplyPatchResponsesFunctionToolDefinition,
-  hasApplyPatchToolInResponsesTools,
-  isApplyPatchFunctionToolDefinition,
-  shouldUseOpenAiApplyPatchTool,
 } from "./apply-patch-eligibility.js";
 export {
   buildResponsesBuiltInToolCardData,

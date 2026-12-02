@@ -126,7 +126,14 @@ function cloneJsonValue(value: JsonValue): JsonValue {
 export interface ToolExecutionOutput {
   content: LlmMessageContent;
   summaryText: string;
-  execution?: { failed?: boolean; exitCode?: number };
+  /** Optional complete untruncated output archived into background task logs when `summaryText` was truncated. */
+  fullSummaryText?: string;
+  execution?: {
+    failed?: boolean;
+    exitCode?: number;
+    /** True when the tool already applied its own output budget/truncation and archive spill. */
+    outputBudgetManaged?: boolean;
+  };
   hostUi?: ToolExecutionHostUi;
 }
 
@@ -138,7 +145,7 @@ export interface ToolExecutionHostUi {
     deadlineUnixMs?: number;
     elapsedMs?: number;
     taskId?: string;
-    taskKind?: "shell" | "subagent";
+    taskKind?: import("./background-tasks.js").BackgroundTaskKind;
   };
   lspWriteDiagnostics?: import("./lsp/types.js").LspWriteDiagnosticsUi;
   /**
@@ -152,6 +159,14 @@ export interface ToolExecutionHostUi {
    * ui:// resource so desktop and web hosts can mount the interactive App inside the tool card.
    */
   mcpApp?: ToolExecutionMcpAppUi;
+  /**
+   * Host-executed provider tool display metadata (e.g. "Web Search"), carried from the
+   * providerTools declaration so hosts can render the entry's label and expand policy.
+   */
+  providerTool?: {
+    label: string;
+    suppressExpand?: boolean;
+  };
 }
 
 export interface ToolExecutionMcpAppUi {
@@ -693,7 +708,6 @@ export interface SubagentRequest {
   sessionId?: string;
   subagentType?: string;
   worktree?: boolean;
-  background?: import("./background-tasks.js").BackgroundOptions;
 }
 
 export interface SubagentSessionOrigin {
@@ -848,6 +862,10 @@ export interface ToolExecutor<
   McpInspection = unknown,
 > {
   toolDefinitionsJson(): JsonValue;
+  /** Live descriptors for all tools callable inside `execute` (non-lazy + lazy). */
+  codeModeToolDescriptors?(): readonly import("@spiritagent/code-mode").CodeModeToolDescriptor[];
+  /** Parse an inner tool call made inside `execute`, including tools hidden from top-level `tools[]`. */
+  requestFromCodeModeInnerCall?(canonicalName: string, argumentsJson: string): Promise<ToolRequest>;
   /** When Loop is off, omit finish_task from toolDefinitionsJson(). */
   setLoopToolExposure?(loopEnabled: boolean): void;
   setAgentModeToolExposure?(agentMode: AgentMode): void;

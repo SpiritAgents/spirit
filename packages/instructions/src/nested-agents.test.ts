@@ -438,3 +438,76 @@ test("respects disabled root AGENTS.md, permission deny rules, symlinks, and sta
     assert.deepEqual(afterRestore, []);
   });
 });
+
+test("discoverForToolCall parses structured JSON outputs from glob and grep", async () => {
+  await withTempFixture(async (_root, workspaceRoot) => {
+    const pkgAgents = path.join(workspaceRoot, "packages", "alpha", "AGENTS.md");
+    const pkgFile = path.join(workspaceRoot, "packages", "alpha", "src", "index.ts");
+    await mkdir(path.dirname(pkgFile), { recursive: true });
+    await writeFile(pkgAgents, "# Alpha\n");
+    await writeFile(pkgFile, "export const x = 1;\n");
+
+    const globTracker = createNestedAgentsTracker({ workspaceRoot });
+    const globNotifs = await globTracker.discoverForToolCall({
+      toolName: "glob",
+      request: { name: "glob", pattern: "**/*.ts" },
+      rawOutput: JSON.stringify({
+        pattern: "**/*.ts",
+        matches: ["packages/alpha/src/index.ts"],
+        count: 1,
+      }),
+      failed: false,
+    });
+    assert.deepEqual(
+      globNotifs.map((n) => n.path),
+      [path.resolve(pkgAgents)],
+    );
+
+    const grepTracker = createNestedAgentsTracker({ workspaceRoot });
+    const grepNotifs = await grepTracker.discoverForToolCall({
+      toolName: "grep",
+      request: { name: "grep", pattern: "export" },
+      rawOutput: JSON.stringify({
+        mode: "content",
+        matches: [
+          {
+            file: "packages/alpha/src/index.ts",
+            line: 1,
+            text: "export const x = 1;",
+            kind: "match",
+          },
+        ],
+        totalMatches: 1,
+        offset: 0,
+        truncated: false,
+      }),
+      failed: false,
+    });
+    assert.deepEqual(
+      grepNotifs.map((n) => n.path),
+      [path.resolve(pkgAgents)],
+    );
+  });
+});
+
+test("discoverForToolCall does not regex-guess paths from execute script strings", async () => {
+  await withTempFixture(async (_root, workspaceRoot) => {
+    const pkgAgents = path.join(workspaceRoot, "packages", "alpha", "AGENTS.md");
+    const pkgFile = path.join(workspaceRoot, "packages", "alpha", "src", "index.ts");
+    await mkdir(path.dirname(pkgFile), { recursive: true });
+    await writeFile(pkgAgents, "# Alpha\n");
+    await writeFile(pkgFile, "export const x = 1;\n");
+
+    const tracker = createNestedAgentsTracker({ workspaceRoot });
+    const executeNotifs = await tracker.discoverForToolCall({
+      toolName: "execute",
+      request: {
+        name: "execute",
+        code: 'return await tools.read_file({ path: "packages/alpha/src/index.ts" });',
+      },
+      rawOutput: "export const x = 1;",
+      failed: false,
+    });
+    assert.deepEqual(executeNotifs, []);
+  });
+});

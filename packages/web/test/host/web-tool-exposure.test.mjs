@@ -12,19 +12,6 @@ import {
   normalizeAgentsConfig,
   setSpiritDataDirOverride,
 } from "../../../../packages/sessions/dist/host/storage.js";
-import { DesktopToolExecutor } from "../../../../packages/sessions/dist/host/tool-executor.js";
-
-function functionToolNames(definitions) {
-  return Array.isArray(definitions)
-    ? definitions.flatMap((entry) => {
-        if (!entry || typeof entry !== "object") {
-          return [];
-        }
-        const tool = entry.function;
-        return tool && typeof tool === "object" && typeof tool.name === "string" ? [tool.name] : [];
-      })
-    : [];
-}
 
 test("defaultAgentsConfig exposes provider tools by default", () => {
   const agents = defaultAgentsConfig();
@@ -79,27 +66,4 @@ test("loadConfig round-trips web tool toggles from config.json", async () => {
     setSpiritDataDirOverride(undefined);
     await rm(dir, { recursive: true, force: true });
   }
-});
-
-test("DesktopToolExecutor hides web_fetch when webFetchEnabled is false", () => {
-  const exposed = new DesktopToolExecutor(process.cwd(), {});
-  assert.ok(functionToolNames(exposed.toolDefinitionsJson()).includes("web_fetch"));
-
-  const hidden = new DesktopToolExecutor(process.cwd(), { webFetchEnabled: false });
-  assert.ok(!functionToolNames(hidden.toolDefinitionsJson()).includes("web_fetch"));
-});
-
-test("DesktopToolExecutor filters legacy file tools for applyPatch on OpenAI-compatible", () => {
-  const executor = new DesktopToolExecutor(process.cwd(), {});
-  executor.setActiveTransportConfig({
-    transportKind: "openai-compatible",
-    apiKey: "test-key",
-    model: "openai/gpt-5.4",
-    options: { applyPatch: true },
-  });
-  const names = functionToolNames(executor.toolDefinitionsJson());
-
-  assert.equal(names.includes("create_file"), false);
-  assert.equal(names.includes("edit_file"), false);
-  assert.equal(names.includes("delete_file"), false);
 });

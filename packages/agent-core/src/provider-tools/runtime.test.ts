@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import {
-  declaredProviderToolWirePatches,
-  peekDeclaredProviderTools,
-  resolveDeclaredProviderTools,
-} from "./runtime.js";
+import { resolveDeclaredProviderTools, resolveDeclaredProviderToolsSync } from "./runtime.js";
 import type { ProviderToolEntry } from "./types.js";
 
 const EXECUTE_ENTRY: ProviderToolEntry = {
@@ -38,8 +34,7 @@ test("resolveDeclaredProviderTools merges literal function tools and recognizes 
   assert.equal(resolved.executions.get("web_search")?.execute.path, "/search");
   assert.equal(resolved.display.get("web_search")?.label, "Web Search");
   assert.equal(resolved.display.get("web_search")?.suppressExpand, false);
-  // The completed resolution is synchronously peekable.
-  assert.equal(peekDeclaredProviderTools(config), resolved);
+  assert.equal(resolveDeclaredProviderToolsSync(config, new Set()), resolved);
 });
 
 test("resolveDeclaredProviderTools merges literal transport-native entries and entry bodies", async () => {
@@ -126,31 +121,5 @@ test("resolveDeclaredProviderTools resolves to empty when providerToolsEnabled i
   };
   const resolved = await resolveDeclaredProviderTools(config, new Set());
   assert.equal(resolved.recognizedNames.size, 0);
-  assert.equal(peekDeclaredProviderTools(config), undefined);
-  assert.deepEqual(declaredProviderToolWirePatches(config), {
-    literalEntries: [],
-    bodyPatches: [],
-  });
-});
-
-test("declaredProviderToolWirePatches reads literal entries and bodies synchronously", () => {
-  const config = {
-    apiKey: "k",
-    providerTools: [
-      {
-        tools: [
-          { type: "web_search_20250305", name: "web_search" },
-          {
-            type: "function",
-            function: { name: "web_search", parameters: { type: "object", properties: {} } },
-          },
-        ],
-        body: { enable_search: true },
-      },
-    ] as ProviderToolEntry[],
-  };
-  const patches = declaredProviderToolWirePatches(config);
-  // Only non-function wire literals pass through here; function-shaped tools ride tools[] assembly.
-  assert.deepEqual(patches.literalEntries, [{ type: "web_search_20250305", name: "web_search" }]);
-  assert.deepEqual(patches.bodyPatches, [{ enable_search: true }]);
+  assert.equal(resolveDeclaredProviderToolsSync(config, new Set()).recognizedNames.size, 0);
 });

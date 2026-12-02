@@ -10,7 +10,6 @@ import type {
   GeneratedVideoFile,
   GeneratedVideoSaveRequest,
   ImageGenerationRequest,
-  JsonObject,
   JsonValue,
   LlmMessage,
   LlmTransport,
@@ -37,7 +36,6 @@ import {
   buildCompactHistoryPromptMessages,
   buildToolAgentHostPrompt,
   cloneJsonValue,
-  isJsonObject,
   type ToolAgentState,
 } from "../tool-agent.js";
 import { llmHistoryToOpenAiMessages } from "../openai/tool-agent-helpers.js";
@@ -53,17 +51,6 @@ import {
   collectExecutedProviderBuiltinToolCallIdsFromSteps,
   filterPendingHostToolCalls,
 } from "./provider-builtin-tool-round.js";
-import {
-  appendApplyPatchToolCallsToAssistantMessage,
-  beginApplyPatchBridgeRound,
-  buildResponsesTraceTools,
-  endApplyPatchBridgeRound,
-  mergeToolCallsWithApplyPatch,
-  registerPendingApplyPatchCallIds,
-  runWithApplyPatchBridgeContext,
-  takeLastExtractedApplyPatchCalls,
-} from "./apply-patch-bridge.js";
-import { shouldUseOpenAiSdkApplyPatchTool } from "./apply-patch-eligibility.js";
 import { isResponsesBuiltInToolName } from "./responses-built-in-tools.js";
 import {
   buildResponsesGenerateTools,
@@ -85,6 +72,7 @@ import {
 import {
   buildOpenResponsesRequestTrace,
   buildOpenResponsesTraceExtras,
+  buildResponsesTraceTools,
   type OpenResponsesTransportConfig,
 } from "./responses-compat.js";
 import {
@@ -237,7 +225,7 @@ export class AiSdkOpenResponsesTransport
       config,
       nextState.steps,
       roundInput.apiMessages,
-      buildResponsesTraceTools(config, normalizedTools, providerTools),
+      buildResponsesTraceTools(normalizedTools, providerTools),
       false,
       traceExtras,
     );
@@ -251,9 +239,10 @@ export class AiSdkOpenResponsesTransport
     }
 
     try {
-      return await runWithResponsesStoredStateRequestContext(roundInput.previousResponseId, () =>
-        runWithApplyPatchBridgeContext(async () => {
-          const generateTools = buildResponsesGenerateTools(config, normalizedTools, providerTools);
+      return await runWithResponsesStoredStateRequestContext(
+        roundInput.previousResponseId,
+        async () => {
+          const generateTools = buildResponsesGenerateTools(normalizedTools);
           const hasGenerateTools = Object.keys(generateTools).length > 0;
           const providerToolStopWhen = buildProviderToolStopWhen(config);
           const result = await generateText({
@@ -275,9 +264,6 @@ export class AiSdkOpenResponsesTransport
             maxRetries: 2,
           });
 
-          const applyPatchCalls = shouldUseOpenAiSdkApplyPatchTool(config)
-            ? []
-            : takeLastExtractedApplyPatchCalls();
           const executedProviderBuiltinToolCallIds =
             collectExecutedProviderBuiltinToolCallIdsFromSteps(result.steps);
           const pendingAssistantToolCalls = result.toolCalls.filter(
@@ -302,24 +288,12 @@ export class AiSdkOpenResponsesTransport
               (result.response as { body?: unknown } | undefined)?.body,
             ),
           );
-          if (applyPatchCalls.length > 0 && isJsonObject(assistantMessage as JsonValue)) {
-            appendApplyPatchToolCallsToAssistantMessage(
-              assistantMessage as JsonObject,
-              applyPatchCalls,
-            );
-          }
           nextState.messages.push(assistantMessage);
 
-          if (applyPatchCalls.length > 0) {
-            registerPendingApplyPatchCallIds(applyPatchCalls.map((call) => call.id));
-          }
           const usage = await readAiSdkUsage(result);
-          const calls = mergeToolCallsWithApplyPatch(
-            filterPendingHostToolCalls(
-              extractToolCallsFromAiSdk(pendingAssistantToolCalls),
-              executedProviderBuiltinToolCallIds,
-            ),
-            applyPatchCalls,
+          const calls = filterPendingHostToolCalls(
+            extractToolCallsFromAiSdk(pendingAssistantToolCalls),
+            executedProviderBuiltinToolCallIds,
           );
           if (calls.length > 0) {
             return {
@@ -347,7 +321,7 @@ export class AiSdkOpenResponsesTransport
               ...(usage ? { usage } : {}),
             },
           } as ToolAgentRoundCompletion<ToolAgentState>;
-        }),
+        },
       );
     } catch (error) {
       const providerError = extractAiSdkProviderErrorDetail(error);
@@ -382,7 +356,7 @@ export class AiSdkOpenResponsesTransport
       config,
       nextState.steps,
       roundInput.apiMessages,
-      buildResponsesTraceTools(config, normalizedTools, providerTools),
+      buildResponsesTraceTools(normalizedTools, providerTools),
       true,
       traceExtras,
     );
@@ -402,8 +376,7 @@ export class AiSdkOpenResponsesTransport
     }
 
     try {
-      beginApplyPatchBridgeRound();
-      const generateTools = buildResponsesGenerateTools(config, normalizedTools, providerTools);
+      const generateTools = buildResponsesGenerateTools(normalizedTools);
       const hasGenerateTools = Object.keys(generateTools).length > 0;
       const providerOptions = buildResponsesProviderOptionsWithServiceTier(
         config,
@@ -435,9 +408,6 @@ export class AiSdkOpenResponsesTransport
           }),
         );
       const completion = createDeferred<ToolAgentRoundCompletion<ToolAgentState>>();
-      void completion.promise.finally(() => {
-        endApplyPatchBridgeRound();
-      });
 
       return {
         eventStream: responsesEventStreamToRuntimeEvents(
@@ -455,7 +425,6 @@ export class AiSdkOpenResponsesTransport
         cancel: () => abortController.abort(),
       };
     } catch (error) {
-      endApplyPatchBridgeRound();
       const providerError = extractAiSdkProviderErrorDetail(error);
       return {
         eventStream: emptyResponsesEventStream(),

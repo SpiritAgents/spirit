@@ -42,13 +42,10 @@ export function serializeFileToolDiffArgumentsJson(request: unknown): string | u
 }
 
 function fileToolDiffArgumentsJsonForTool(tool: ToolBlockSnapshot): string | undefined {
-  if (tool.phase === "preview") {
-    return tool.streamingArgumentsJson;
-  }
-  return tool.fileToolDiffArgumentsJson ?? tool.streamingArgumentsJson;
+  return tool.fileToolDiffArgumentsJson;
 }
 
-/** On upsert during the approval/execution phases, keep the preview streaming arguments or the existing full JSON, so the diff resolver keeps a raw-request JSON even when the phase block's argsExcerpt is approval-shaped. */
+/** On upsert during the approval/execution phases, keep the existing full JSON, so the diff resolver keeps a raw-request JSON even when the phase block's argsExcerpt is approval-shaped. */
 export function preserveFileToolDiffArguments(
   toolName: string,
   attached: ToolBlockSnapshot,
@@ -60,8 +57,7 @@ export function preserveFileToolDiffArguments(
   if (attached.fileToolDiffArgumentsJson?.trim()) {
     return attached;
   }
-  const fromPrior =
-    prior?.fileToolDiffArgumentsJson?.trim() || prior?.streamingArgumentsJson?.trim();
+  const fromPrior = prior?.fileToolDiffArgumentsJson?.trim();
   if (!fromPrior) {
     return attached;
   }

@@ -21,9 +21,9 @@ it("keeps task logs readable while denying file-tool mutation, including symlink
     const task = await store.create({
       ownerSessionId: sessionId,
       runtimeId: "main",
-      kind: "shell",
+      kind: "execute",
       toolCallId: "call",
-      input: "build",
+      input: "await tools.shell({ command: 'build' })",
       argumentsJson: "{}",
     });
     await store.appendOutput(task.id, "output");

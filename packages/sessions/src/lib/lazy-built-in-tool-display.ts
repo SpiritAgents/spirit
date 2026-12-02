@@ -169,12 +169,8 @@ export function parseLazyToolGatewayFieldsFromJson(
 }
 
 export function lazyToolGatewayFieldsFromToolSnapshot(
-  tool: Pick<ToolBlockSnapshot, "argsExcerpt" | "streamingArgumentsJson">,
+  tool: Pick<ToolBlockSnapshot, "argsExcerpt">,
 ): LazyToolGatewayFields {
-  const streaming = parseLazyToolGatewayFieldsFromJson(tool.streamingArgumentsJson);
-  if (streaming.provider || streaming.server || streaming.tool) {
-    return streaming;
-  }
   return parseLazyToolGatewayFieldsFromJson(tool.argsExcerpt);
 }
 

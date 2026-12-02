@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 
 import { ProcessCardCollapsible } from "@/components/process-card-collapsible";
 import { ToolCallDiffHostProvider } from "@/components/tool-call-diff-host-context";
+import { ExecuteChildToolsProvider } from "@/components/tool-call/execute-child-tools-context";
 import { ToolCallCollapsible } from "@/components/tool-call/tool-call-collapsible";
 import type { ComposerLocalFileAttachmentView } from "@spiritagent/ui/composer";
 import type { ComposerRichInputHandle } from "@spiritagent/ui/composer";
@@ -40,6 +41,7 @@ import type {
   MessageRewindDraftState,
   ModelRef,
   PendingAssistantAux,
+  ToolBlockSnapshot,
 } from "@/types";
 import type { MoveBackgroundShortcutTarget } from "@/lib/move-background-shortcut";
 import type { PointerEvent, ReactNode, RefObject } from "react";
@@ -76,6 +78,7 @@ const ASYNC_BLOCK_RESIZE_COMPENSATION_WINDOW_MS = 350;
 export type ConversationListProps = {
   messages: readonly ConversationMessageSnapshot[];
   conversationRenderItems: readonly ConversationRenderItem[];
+  executeChildTools: ReadonlyMap<string, readonly ToolBlockSnapshot[]>;
   /** Synchronously pins to the bottom while tail-following (stream tail owns the stick semantics); called on every commit where totalSize changes */
   pinScrollToTail: () => void;
   releaseTailFollow?: () => void;
@@ -128,6 +131,7 @@ export type ConversationListProps = {
 export function ConversationList({
   messages,
   conversationRenderItems,
+  executeChildTools,
   pinScrollToTail,
   releaseTailFollow,
   registerSendTopAnchorResolver,
@@ -624,15 +628,6 @@ export function ConversationList({
                   onOpenReadFile={onOpenReadFile}
                   onOpenPlan={onOpenPlan}
                   onAbortShell={handleAbortShell}
-                  onMoveToBackground={handleMoveToBackground}
-                  moveBackgroundShortcutEligible={(() => {
-                    const target = moveBackgroundShortcutTarget;
-                    return (
-                      target?.eligible === true &&
-                      target.toolCallId === message.tool?.toolCallId &&
-                      (target.sessionId ?? "") === sessionId
-                    );
-                  })()}
                 />
               )}
               readManagedImagePreviewDataUrl={runtime.readManagedImagePreviewDataUrl}
@@ -817,62 +812,66 @@ export function ConversationList({
       )}
     >
       <ToolCallDiffHostProvider value={toolCallDiffHostValue}>
-        <AsyncBlockScrollAnchorProvider value={asyncBlockScrollAnchorValue}>
-          {subagentViewActive && messages.length === 0 ? (
-            <p className="text-sm leading-relaxed text-muted-foreground">
-              {t("app.subagentViewerEmpty")}
-            </p>
-          ) : null}
-          <div
-            key={`${sessionId || "__no-session__"}:${conversationListScopeKey}:e${conversationListRemountEpoch}`}
-            // directDomUpdates: container height and row transforms are written directly by the
-            // virtualizer; JSX must not set height / translateY again (see the useVirtualizer comment above).
-            ref={(el) => {
-              sizingRef.current = el;
-              virtualizer.containerRef(el);
-            }}
-            data-spirit-surface="conversation-list"
-            className="relative w-full"
-          >
-            {virtualItems.map((virtualItem) => (
-              <div
-                key={virtualItem.key}
-                ref={(el) => {
-                  virtualizer.measureElement(el);
-                  // For rows mounted mid-scroll, virtual-core skips synchronous measurement
-                  // (when isScrolling and no scrollState it only registers RO); measurement and
-                  // scrollTop compensation are deferred until after paint.
-                  // When not scrolling, measureElement already resizeItem'ed synchronously; do not
-                  // call it again.
-                  if (el && virtualizer.isScrolling) {
-                    virtualizer.resizeItem(virtualItem.index, el.offsetHeight);
-                  }
-                }}
-                data-index={virtualItem.index}
-                className="absolute left-0 top-0 w-full"
-                style={{
-                  paddingTop: conversationRenderItemGapBeforePxAt(
-                    virtualItem.index,
-                    conversationRenderItems,
-                    messages,
-                  ),
-                  // translateY (written directly by the virtualizer) makes the row wrapper its own
-                  // stacking context, so the in-card z-40 cannot escape to compete with the z-30
-                  // rewind overlay; rewind rows must be promoted in z at the wrapper level.
-                  ...(rewindDraft &&
-                  (() => {
-                    const item = conversationRenderItems[virtualItem.index];
-                    return item?.kind === "message" && item.messageIndex === rewindDraft.listIndex;
-                  })()
-                    ? { zIndex: 40 }
-                    : undefined),
-                }}
-              >
-                {renderRow(virtualItem.index)}
-              </div>
-            ))}
-          </div>
-        </AsyncBlockScrollAnchorProvider>
+        <ExecuteChildToolsProvider value={executeChildTools}>
+          <AsyncBlockScrollAnchorProvider value={asyncBlockScrollAnchorValue}>
+            {subagentViewActive && messages.length === 0 ? (
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                {t("app.subagentViewerEmpty")}
+              </p>
+            ) : null}
+            <div
+              key={`${sessionId || "__no-session__"}:${conversationListScopeKey}:e${conversationListRemountEpoch}`}
+              // directDomUpdates: container height and row transforms are written directly by the
+              // virtualizer; JSX must not set height / translateY again (see the useVirtualizer comment above).
+              ref={(el) => {
+                sizingRef.current = el;
+                virtualizer.containerRef(el);
+              }}
+              data-spirit-surface="conversation-list"
+              className="relative w-full"
+            >
+              {virtualItems.map((virtualItem) => (
+                <div
+                  key={virtualItem.key}
+                  ref={(el) => {
+                    virtualizer.measureElement(el);
+                    // For rows mounted mid-scroll, virtual-core skips synchronous measurement
+                    // (when isScrolling and no scrollState it only registers RO); measurement and
+                    // scrollTop compensation are deferred until after paint.
+                    // When not scrolling, measureElement already resizeItem'ed synchronously; do not
+                    // call it again.
+                    if (el && virtualizer.isScrolling) {
+                      virtualizer.resizeItem(virtualItem.index, el.offsetHeight);
+                    }
+                  }}
+                  data-index={virtualItem.index}
+                  className="absolute left-0 top-0 w-full"
+                  style={{
+                    paddingTop: conversationRenderItemGapBeforePxAt(
+                      virtualItem.index,
+                      conversationRenderItems,
+                      messages,
+                    ),
+                    // translateY (written directly by the virtualizer) makes the row wrapper its own
+                    // stacking context, so the in-card z-40 cannot escape to compete with the z-30
+                    // rewind overlay; rewind rows must be promoted in z at the wrapper level.
+                    ...(rewindDraft &&
+                    (() => {
+                      const item = conversationRenderItems[virtualItem.index];
+                      return (
+                        item?.kind === "message" && item.messageIndex === rewindDraft.listIndex
+                      );
+                    })()
+                      ? { zIndex: 40 }
+                      : undefined),
+                  }}
+                >
+                  {renderRow(virtualItem.index)}
+                </div>
+              ))}
+            </div>
+          </AsyncBlockScrollAnchorProvider>
+        </ExecuteChildToolsProvider>
       </ToolCallDiffHostProvider>
     </div>
   );

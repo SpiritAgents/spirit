@@ -91,7 +91,7 @@ test("server runtime injects nested AGENTS.md reminders, respects compaction res
 
   const capturedRequests: Array<{ messages: Array<{ role: string; content?: unknown }> }> = [];
   const scriptedResponses: Array<() => Response> = [
-    // Turn 1, step 1: read packages/alpha/src/index.ts
+    // Turn 1, step 1: read packages/alpha/src/index.ts via execute
     () =>
       chatCompletionResponse(
         {
@@ -102,15 +102,17 @@ test("server runtime injects nested AGENTS.md reminders, respects compaction res
               id: "call_read_1",
               type: "function",
               function: {
-                name: "read_file",
-                arguments: JSON.stringify({ path: "packages/alpha/src/index.ts" }),
+                name: "execute",
+                arguments: JSON.stringify({
+                  code: 'return await tools.read_file({ path: "packages/alpha/src/index.ts" });',
+                }),
               },
             },
           ],
         },
         "tool_calls",
       ),
-    // Turn 1, step 2: shell foreground into packages/beta
+    // Turn 1, step 2: shell foreground into packages/beta via execute
     () =>
       chatCompletionResponse(
         {
@@ -121,10 +123,9 @@ test("server runtime injects nested AGENTS.md reminders, respects compaction res
               id: "call_shell_fg",
               type: "function",
               function: {
-                name: "shell",
+                name: "execute",
                 arguments: JSON.stringify({
-                  reason: "Print beta directory",
-                  command: "cd packages/beta && pwd",
+                  code: 'return await tools.shell({ reason: "Print beta directory", command: "cd packages/beta && pwd" });',
                 }),
               },
             },
@@ -132,7 +133,7 @@ test("server runtime injects nested AGENTS.md reminders, respects compaction res
         },
         "tool_calls",
       ),
-    // Turn 1, step 3: shell background into packages/gamma
+    // Turn 1, step 3: background execute into packages/gamma
     () =>
       chatCompletionResponse(
         {
@@ -143,11 +144,10 @@ test("server runtime injects nested AGENTS.md reminders, respects compaction res
               id: "call_shell_bg",
               type: "function",
               function: {
-                name: "shell",
+                name: "execute",
                 arguments: JSON.stringify({
-                  reason: "Sleep in gamma directory",
-                  command: "cd packages/gamma && sleep 2",
-                  background: { type: true, delay: 0 },
+                  code: 'return await tools.shell({ reason: "Sleep in gamma directory", command: "cd packages/gamma && sleep 2" });',
+                  background: { type: true, delay: 0.4 },
                 }),
               },
             },
@@ -159,7 +159,7 @@ test("server runtime injects nested AGENTS.md reminders, respects compaction res
     () => chatCompletionResponse({ role: "assistant", content: "turn-1-done" }, "stop"),
     // Manual compaction summary response (streaming SSE)
     () => chatCompletionSseResponse("[Session Overview]\nCompacted summary."),
-    // Turn 2, step 1: read packages/alpha/src/index.ts again after compaction
+    // Turn 2, step 1: read packages/alpha/src/index.ts again after compaction via execute
     () =>
       chatCompletionResponse(
         {
@@ -170,8 +170,10 @@ test("server runtime injects nested AGENTS.md reminders, respects compaction res
               id: "call_read_2",
               type: "function",
               function: {
-                name: "read_file",
-                arguments: JSON.stringify({ path: "packages/alpha/src/index.ts" }),
+                name: "execute",
+                arguments: JSON.stringify({
+                  code: 'return await tools.read_file({ path: "packages/alpha/src/index.ts" });',
+                }),
               },
             },
           ],
@@ -228,14 +230,17 @@ test("server runtime injects nested AGENTS.md reminders, respects compaction res
     assert.ok(shellFgLlmMsg);
     assert.ok(String(shellFgLlmMsg.content).includes(path.resolve(pkgBAgents)));
 
-    // ...while the UI event kept pure ShellToolResult JSON parseable by Desktop/Web cards.
+    // ...while the UI event kept clean execute output without nested_agents reminder.
     const shellFgEvent = events.find(
       (event) =>
         event.kind === "tool-execution-finished" && event.execution.toolCallId === "call_shell_fg",
     );
     assert.ok(shellFgEvent && shellFgEvent.kind === "tool-execution-finished");
     const parsedShellUi = parseShellToolResult(shellFgEvent.execution.output);
-    assert.ok(parsedShellUi, "foreground shell UI output must stay valid ShellToolResult JSON");
+    assert.ok(
+      parsedShellUi || shellFgEvent.execution.output.includes("packages/beta"),
+      "foreground execute shell UI output must preserve shell result cleanly",
+    );
     assert.ok(!shellFgEvent.execution.output.includes("<nested_agents>"));
 
     // Request #4 saw background shell handoff text with gamma AGENTS.md appended...

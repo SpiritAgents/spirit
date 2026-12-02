@@ -37,9 +37,23 @@ export function runShell(options: RunShellOptions): RunShellHandle {
   if (!Number.isSafeInteger(limit) || limit < 0) {
     throw new Error("Shell output size must be a non-negative integer.");
   }
-  const { file } = defaultShellForPty();
-  const args = [...shellRunCommandArgs(file), prepareShellForHostExecution(file, options.command)];
+  const { file: shellFile } = defaultShellForPty();
+  const shellArgs = [
+    ...shellRunCommandArgs(shellFile),
+    prepareShellForHostExecution(shellFile, options.command),
+  ];
+  const sandboxProfile =
+    process.platform === "darwin" ? process.env.SPIRIT_SHELL_SANDBOX_PROFILE?.trim() : undefined;
+  const file = sandboxProfile ? "/usr/bin/sandbox-exec" : shellFile;
+  const args = sandboxProfile ? ["-f", sandboxProfile, shellFile, ...shellArgs] : shellArgs;
   const env = buildAgentShellEnvironment(process.env);
+  if (sandboxProfile) {
+    delete env.SPIRIT_SHELL_SANDBOX_PROFILE;
+    delete env.AI_GATEWAY_API_KEY;
+    delete env.VERCEL_AI_GATEWAY_API_KEY;
+    delete env.OPENAI_API_KEY;
+    delete env.ANTHROPIC_API_KEY;
+  }
   const windows = process.platform === "win32";
   const supervisor = spawn(
     windows

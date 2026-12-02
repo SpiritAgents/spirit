@@ -2,11 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import {
+  buildApplyPatchFunctionToolDefinition,
   shouldUseApplyPatchFileTools,
-  shouldUseApplyPatchFunctionTool,
-  shouldUseBuiltInApplyPatchRequestItems,
-  shouldOmitApplyPatchFromAiSdkMessages,
-  shouldUseOpenAiSdkApplyPatchTool,
 } from "./apply-patch-eligibility.js";
 
 test("apply_patch file tools require the options.applyPatch declaration on OpenAI-family transports", () => {
@@ -30,7 +27,7 @@ test("apply_patch file tools require the options.applyPatch declaration on OpenA
     }),
     false,
   );
-  // OpenAI-compatible exposes the same host-executed function tool.
+  // OpenAI-compatible exposes the same sandbox tool when declared.
   assert.equal(
     shouldUseApplyPatchFileTools({
       transportKind: "openai-compatible",
@@ -53,20 +50,6 @@ test("apply_patch file tools require the options.applyPatch declaration on OpenA
   );
 });
 
-test("OpenAI-compatible never selects Responses-native apply_patch bridges", () => {
-  const config = {
-    transportKind: "openai-compatible" as const,
-    model: "openai/gpt-5.4",
-    sdk: "@ai-sdk/openai" as const,
-    options: { applyPatch: true },
-  };
-  assert.equal(shouldUseApplyPatchFileTools(config), true);
-  assert.equal(shouldUseOpenAiSdkApplyPatchTool(config), false);
-  assert.equal(shouldUseApplyPatchFunctionTool(config), false);
-  assert.equal(shouldUseBuiltInApplyPatchRequestItems(config), false);
-  assert.equal(shouldOmitApplyPatchFromAiSdkMessages(config), false);
-});
-
 test("apply_patch is hidden in ask mode even when declared", () => {
   const config = {
     transportKind: "open-responses",
@@ -84,53 +67,9 @@ test("apply_patch is hidden in ask mode even when declared", () => {
   );
 });
 
-test("the @ai-sdk/openai adapter uses the official SDK apply_patch tool", () => {
-  const config = {
-    transportKind: "open-responses",
-    model: "gpt-5.1",
-    sdk: "@ai-sdk/openai",
-    options: { applyPatch: true },
-  } as const;
-  assert.equal(shouldUseOpenAiSdkApplyPatchTool(config), true);
-  assert.equal(shouldUseApplyPatchFunctionTool(config), false);
-  assert.equal(shouldUseBuiltInApplyPatchRequestItems(config), false);
-});
-
-test("the gateway adapter registers the flat function tool", () => {
-  const config = {
-    transportKind: "open-responses",
-    model: "openai/gpt-5.4",
-    sdk: "@ai-sdk/gateway",
-    options: { applyPatch: true },
-  } as const;
-  assert.equal(shouldUseApplyPatchFunctionTool(config), true);
-  assert.equal(shouldUseOpenAiSdkApplyPatchTool(config), false);
-  assert.equal(shouldUseBuiltInApplyPatchRequestItems(config), false);
-});
-
-test("Bedrock Mantle takes the function-tool path on the OpenAI adapter", () => {
-  const mantleConfig = {
-    transportKind: "open-responses" as const,
-    sdk: "@ai-sdk/openai" as const,
-    model: "openai.gpt-5.5",
-    baseUrl: "https://bedrock-mantle.us-east-2.api.aws/openai/v1",
-    options: { auth: "aws-sigv4" as const, applyPatch: true },
-  };
-
-  assert.equal(shouldUseApplyPatchFileTools(mantleConfig), true);
-  assert.equal(shouldUseOpenAiSdkApplyPatchTool(mantleConfig), false);
-  assert.equal(shouldUseApplyPatchFunctionTool(mantleConfig), true);
-  assert.equal(shouldUseBuiltInApplyPatchRequestItems(mantleConfig), false);
-});
-
-test("the generic open-responses adapter patches built-in request items", () => {
-  const config = {
-    transportKind: "open-responses",
-    model: "openai/gpt-5.4",
-    options: { applyPatch: true },
-  } as const;
-  assert.equal(shouldUseBuiltInApplyPatchRequestItems(config), true);
-  assert.equal(shouldUseOpenAiSdkApplyPatchTool(config), false);
-  assert.equal(shouldUseApplyPatchFunctionTool(config), false);
-  assert.equal(shouldOmitApplyPatchFromAiSdkMessages(config), true);
+test("buildApplyPatchFunctionToolDefinition exposes operation schema for sandbox execution", () => {
+  const def = buildApplyPatchFunctionToolDefinition();
+  const fn = def.function as Record<string, unknown>;
+  assert.equal(fn.name, "apply_patch");
+  assert.match(String(fn.description), /V4A/);
 });

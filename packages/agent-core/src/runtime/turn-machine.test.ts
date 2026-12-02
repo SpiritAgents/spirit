@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { AgentRuntime } from "../runtime.js";
-import { createLlmMessageContentFromText, llmMessageTextContent } from "../ports.js";
+import { createLlmMessageContentFromText } from "../ports.js";
 import { assistantToolCallMessageFromState } from "../tool-agent.js";
 import {
   createTurnContext,
@@ -18,7 +18,6 @@ import {
   pumpEarlyApprovalQueue,
   resolveEarlyToolCallArguments,
   resumePendingApproval,
-  resumePendingQuestions,
   runTurnLoop,
   shouldSkipPersistAssistantToolCalls,
   persistProviderBuiltinToolRoundToHistoryStore,
@@ -278,320 +277,6 @@ test("executeAuthorizedToolCall forwards toolArgumentsJson to postToolUse hook",
   );
 
   assert.deepEqual(capturedToolInput, { path: "README.md" });
-});
-
-test("resumePendingQuestions forwards argumentsJson to postToolUse hook", async () => {
-  const state = { messages: [] as Array<{ role: string; content: string }>, steps: 0 };
-  let capturedToolInput: unknown;
-  const hookRunner = createStubHookRunner(async () => ({
-    records: [],
-    denied: false,
-    permission: undefined,
-    userMessage: undefined,
-    agentMessage: undefined,
-    updatedInput: undefined,
-    additionalContexts: [],
-    followupMessage: undefined,
-  }));
-  hookRunner.runPostToolUse = async (input) => {
-    capturedToolInput = input.toolInput;
-    return {
-      records: [],
-      denied: false,
-      permission: undefined,
-      userMessage: undefined,
-      agentMessage: undefined,
-      updatedInput: undefined,
-      additionalContexts: [],
-      followupMessage: undefined,
-    };
-  };
-  const turn = createTurnContext<{ name: string; command?: string }>();
-  const request = { name: "shell", command: "echo hi" };
-  const runtime = {
-    options: {
-      config: {},
-      hookRunner,
-      hookSessionContext: {
-        sessionId: "s1",
-        conversationPath: null,
-        workspaceRoot: "/w",
-        model: "m",
-      },
-      llmTransport: {
-        startToolAgentRound: async () => ({
-          kind: "success",
-          result: {
-            state,
-            step: { kind: "final-response-ready" },
-            requestTrace: [],
-          },
-        }),
-      },
-      toolExecutor: {
-        toolDefinitionsJson: () => [],
-        continueAfterQuestions: async () => request,
-        requestFromFunctionCall: async (name: string, argumentsJson: string) => ({
-          name,
-          ...(JSON.parse(argumentsJson) as Record<string, unknown>),
-        }),
-        authorize: async () => ({ kind: "allowed" as const }),
-        execute: async () => ({
-          output: { content: [], summaryText: "ok" },
-          failed: false,
-          backgroundExecution: false,
-        }),
-      },
-      appendToolResultMessage: (currentState: typeof state) => currentState,
-      createContinuationState: (messages: unknown[]) => ({ messages, steps: 0 }),
-      extractAssistantText: () => "done",
-    },
-    historyStore: [],
-    requestTraceStore: [],
-    pendingUserTurnStore: undefined,
-    pendingApproval: undefined,
-    pendingQuestions: {
-      pendingUserInput: "run shell",
-      state,
-      request,
-      questions: [],
-      toolCallId: "call_shell",
-      toolName: "shell",
-      argumentsJson: '{"command":"echo hi"}',
-      remainingCalls: [],
-      turn,
-    },
-    pendingToolAgentRound: undefined,
-    appendTrace: () => {},
-    clearStreamingUiState: () => {},
-    completeTurn: () => {},
-    emitEvent: () => {},
-    performToolExecution: async () => ({
-      output: { content: [], summaryText: "ok" },
-      failed: false,
-      backgroundExecution: false,
-    }),
-    startBackgroundToolExecutionAsync: () => {},
-    startHistoryCompactionAsync: () => {},
-    loopEnabled: () => false,
-    queuePendingToolCallContinuation: () => {},
-    takeCompletedTurnResult: () => undefined,
-    compactHistoryImmediate: async () => ({ droppedMessages: 0, beforeLength: 0, afterLength: 0 }),
-    isBusy: () => false,
-    poll: async () => {},
-  } as unknown as TurnMachineRuntime<{}, typeof state, typeof request>;
-
-  await resumePendingQuestions(runtime, { status: "answered", answers: [] });
-
-  assert.deepEqual(capturedToolInput, { command: "echo hi" });
-});
-
-test("resumePendingQuestions syncs native ask_questions answers into historyStore", async () => {
-  const state = { messages: [] as Array<{ role: string; content: string }>, steps: 0 };
-  const turn = createTurnContext<{ name: string }>();
-  const request = { name: "ask_questions" };
-  const answersResult = {
-    status: "answered" as const,
-    answers: [{ questionId: "q1", selectedOptionIds: [], customText: "alpha" }],
-  };
-  const historyStore = [
-    {
-      role: "assistant" as const,
-      content: [],
-      toolCalls: [{ id: "call_q", name: "ask_questions", argumentsJson: "{}" }],
-    },
-  ];
-  const runtime = {
-    options: {
-      config: {},
-      llmTransport: {
-        startToolAgentRound: async () => ({
-          kind: "success",
-          result: {
-            state,
-            step: { kind: "final-response-ready" },
-            requestTrace: [],
-          },
-        }),
-      },
-      toolExecutor: {
-        toolDefinitionsJson: () => [],
-        continueAfterQuestions: async () => undefined,
-      },
-      appendToolResultMessage: (
-        currentState: typeof state,
-        toolCallId: string,
-        content: string,
-      ) => ({
-        messages: [...currentState.messages, { role: "tool", content, toolCallId }],
-        steps: currentState.steps,
-      }),
-      createContinuationState: (messages: unknown[]) => ({ messages, steps: 0 }),
-      extractAssistantText: () => "done",
-    },
-    historyStore,
-    requestTraceStore: [],
-    pendingUserTurnStore: undefined,
-    pendingApproval: undefined,
-    pendingQuestions: {
-      pendingUserInput: "ask me",
-      state,
-      request,
-      questions: [],
-      toolCallId: "call_q",
-      toolName: "ask_questions",
-      argumentsJson: "{}",
-      remainingCalls: [],
-      turn,
-      resumeAsStreaming: false,
-      streamingEmitBeginResponse: true,
-    },
-    pendingToolAgentRound: undefined,
-    appendTrace: () => {},
-    clearStreamingUiState: () => {},
-    completeTurn: () => {},
-    emitEvent: () => {},
-    performToolExecution: async () => {
-      throw new Error("native ask_questions should not execute");
-    },
-    startBackgroundToolExecutionAsync: () => {},
-    startHistoryCompactionAsync: () => {},
-    loopEnabled: () => false,
-    queuePendingToolCallContinuation: () => {},
-    takeCompletedTurnResult: () => undefined,
-    compactHistoryImmediate: async () => ({ droppedMessages: 0, beforeLength: 0, afterLength: 0 }),
-    isBusy: () => false,
-    poll: async () => {},
-  } as unknown as TurnMachineRuntime<{}, typeof state, typeof request>;
-
-  await resumePendingQuestions(runtime, answersResult);
-
-  const toolMessage = runtime.historyStore.find(
-    (message) => message.role === "tool" && message.toolCallId === "call_q",
-  );
-  assert.ok(toolMessage);
-  assert.equal(llmMessageTextContent(toolMessage.content), JSON.stringify(answersResult));
-});
-
-test("executeAuthorizedToolCall runs postToolUse after internal tool completion", async () => {
-  const state = { messages: [] as Array<{ role: string; content: string }>, steps: 0 };
-  let postToolUseCount = 0;
-  const hookRunner = createStubHookRunner(async () => ({
-    records: [],
-    denied: false,
-    permission: undefined,
-    userMessage: undefined,
-    agentMessage: undefined,
-    updatedInput: undefined,
-    additionalContexts: [],
-    followupMessage: undefined,
-  }));
-  hookRunner.runPostToolUse = async () => {
-    postToolUseCount += 1;
-    return {
-      records: [],
-      denied: false,
-      permission: undefined,
-      userMessage: undefined,
-      agentMessage: undefined,
-      updatedInput: undefined,
-      additionalContexts: [],
-      followupMessage: undefined,
-    };
-  };
-  const turn = createTurnContext<{ name: string }>();
-  const runtime = {
-    options: {
-      config: {},
-      hookRunner,
-      hookSessionContext: {
-        sessionId: "s1",
-        conversationPath: null,
-        workspaceRoot: "/w",
-        model: "m",
-      },
-      llmTransport: {
-        startToolAgentRound: async () => ({
-          kind: "success",
-          result: {
-            state,
-            step: { kind: "final-response-ready" },
-            requestTrace: [],
-          },
-        }),
-      },
-      toolExecutor: {
-        toolDefinitionsJson: () => [],
-        requestFromFunctionCall: async (name: string) => ({ name }),
-        authorize: async () => ({ kind: "allowed" as const }),
-        execute: async () => ({
-          output: { content: [], summaryText: "ok" },
-          failed: false,
-          backgroundExecution: false,
-        }),
-      },
-      appendToolResultMessage: (currentState: typeof state) => currentState,
-      createContinuationState: (messages: unknown[]) => ({ messages, steps: 0 }),
-      extractAssistantText: () => "done",
-    },
-    historyStore: [],
-    requestTraceStore: [],
-    pendingUserTurnStore: undefined,
-    pendingApproval: undefined,
-    pendingQuestions: undefined,
-    pendingToolAgentRound: undefined,
-    appendTrace: () => {},
-    clearStreamingUiState: () => {},
-    completeTurn: () => {},
-    emitEvent: () => {},
-    performToolExecution: async () => {
-      throw new Error("external execution should not run");
-    },
-    maybeExecuteInternalToolCall: async (
-      _pendingUserInput: string,
-      currentState: typeof state,
-      toolRequest: { name: string },
-      toolCallId: string,
-    ) => {
-      turn.toolExecutions.push({
-        toolCallId,
-        toolName: toolRequest.name,
-        request: toolRequest,
-        output: "internal done",
-        failed: false,
-      });
-      return {
-        kind: "completed",
-        assistantText: "internal done",
-        state: currentState,
-        requestTrace: [],
-        toolExecutions: [...turn.toolExecutions],
-        compactions: [],
-      };
-    },
-    startBackgroundToolExecutionAsync: () => {},
-    startHistoryCompactionAsync: () => {},
-    loopEnabled: () => false,
-    queuePendingToolCallContinuation: () => {},
-    takeCompletedTurnResult: () => undefined,
-    compactHistoryImmediate: async () => ({ droppedMessages: 0, beforeLength: 0, afterLength: 0 }),
-    isBusy: () => false,
-    poll: async () => {},
-  } as unknown as TurnMachineRuntime<{}, typeof state, { name: string }>;
-
-  await executeAuthorizedToolCall(
-    runtime,
-    "finish",
-    state,
-    { name: "finish_task" },
-    "call_finish",
-    "finish_task",
-    [],
-    turn,
-    '{"summary":"done"}',
-  );
-
-  assert.equal(postToolUseCount, 1);
 });
 
 test("processToolCalls passes hook updatedInput to postToolUse", async () => {
@@ -1760,17 +1445,36 @@ test("runTurnLoop continues ordinary final response when Loop is enabled", async
   assert.equal(runtime.pendingUserTurnStore, "work");
 });
 
-test("AgentRuntime completes Loop when finish_task is called", async () => {
+test("AgentRuntime completes Loop when tools.finish_task runs inside execute", async () => {
   const runtime = new AgentRuntime(
-    buildAgentRuntimeOptions([
-      { kind: "final", text: "step one" },
+    buildAgentRuntimeOptions(
+      [
+        { kind: "final", text: "step one" },
+        {
+          kind: "tool",
+          id: "call_exec_finish",
+          name: "execute",
+          argumentsJson: JSON.stringify({
+            code: 'await tools.finish_task({ summary: "all done" });',
+          }),
+        },
+      ],
       {
-        kind: "tool",
-        id: "call_finish",
-        name: "finish_task",
-        argumentsJson: '{"summary":"all done"}',
+        codeModeToolDescriptors: () => [
+          {
+            canonicalName: "finish_task",
+            toolName: "finish_task",
+            jsPath: "finish_task",
+            description: "Mark the loop task complete.",
+            inputSchema: {
+              type: "object",
+              properties: { summary: { type: "string" } },
+            },
+            lazy: false,
+          },
+        ],
       },
-    ]),
+    ),
   );
   runtime.setLoopEnabled(true);
 
@@ -1783,18 +1487,50 @@ test("AgentRuntime completes Loop when finish_task is called", async () => {
     runtime.history().map((message) => message.role),
     ["user", "assistant", "user", "assistant", "tool"],
   );
+  const events = runtime.drainEvents();
+  const startedFinish = events.find(
+    (event) => event.kind === "tool-call-started" && event.toolName === "finish_task",
+  );
+  assert.ok(startedFinish && startedFinish.kind === "tool-call-started");
+  assert.equal(startedFinish.parentToolCallId, "call_exec_finish");
+  const finishedFinish = events.find(
+    (event) =>
+      event.kind === "tool-execution-finished" && event.execution.toolName === "finish_task",
+  );
+  assert.ok(finishedFinish && finishedFinish.kind === "tool-execution-finished");
+  assert.equal(finishedFinish.execution.output, "all done");
+  assert.equal(finishedFinish.execution.failed, false);
 });
 
-test("AgentRuntime omits sync assistant UI events when finish_task completes", async () => {
+test("AgentRuntime omits sync assistant UI events when inner finish_task completes", async () => {
   const runtime = new AgentRuntime(
-    buildAgentRuntimeOptions([
+    buildAgentRuntimeOptions(
+      [
+        {
+          kind: "tool",
+          id: "call_exec_finish",
+          name: "execute",
+          argumentsJson: JSON.stringify({
+            code: 'await tools.finish_task({ summary: "all done" });',
+          }),
+        },
+      ],
       {
-        kind: "tool",
-        id: "call_finish",
-        name: "finish_task",
-        argumentsJson: '{"summary":"all done"}',
+        codeModeToolDescriptors: () => [
+          {
+            canonicalName: "finish_task",
+            toolName: "finish_task",
+            jsPath: "finish_task",
+            description: "Mark the loop task complete.",
+            inputSchema: {
+              type: "object",
+              properties: { summary: { type: "string" } },
+            },
+            lazy: false,
+          },
+        ],
       },
-    ]),
+    ),
   );
   runtime.setLoopEnabled(true);
 
@@ -2145,7 +1881,6 @@ test("startEarlyToolExecution executes read_file once arguments JSON is complete
     emitEvent: (event: RuntimeEvent<{ name: string; path: string }>) => {
       events.push(event);
     },
-    tryPerformEarlyInternalToolCall: undefined,
     earlyApprovalQueue: [],
   } as unknown as TurnMachineRuntime<{}, {}, { name: string; path: string }>;
 

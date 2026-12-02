@@ -106,7 +106,7 @@ export interface EarlyStreamApprovalQueueItem<State, ToolRequest> {
   resolveDecision: (decision: RuntimeApprovalDecision) => void;
 }
 
-export type PendingApprovalSource = "early-stream" | "formal";
+export type PendingApprovalSource = "early-stream" | "formal" | "code-mode";
 
 export interface RuntimeCompactionRecord {
   droppedMessages: number;
@@ -207,6 +207,8 @@ export type RuntimeEvent<ToolRequest> =
       toolCallId: string;
       toolName: string;
       request: ToolRequest;
+      /** Outer `execute` tool call that issued this call from inside its Code Mode script. */
+      parentToolCallId?: string;
     }
   | {
       kind: "approval-resolved";
@@ -214,6 +216,8 @@ export type RuntimeEvent<ToolRequest> =
       toolName: string;
       request: ToolRequest;
       decisionKind: RuntimeApprovalDecision["kind"];
+      /** True when this approval originated inside a Code Mode `execute` script rather than a top-level tool call. */
+      codeModeInner?: boolean;
     }
   | {
       kind: "background-tool-status";
@@ -271,6 +275,8 @@ export interface RuntimePendingApproval<ToolRequest> {
   subagentSessionId?: string;
   subagentTitle?: string;
   autoReviewBlockReason?: string;
+  /** True when this approval originated inside a Code Mode `execute` script rather than a top-level tool call. */
+  codeModeInner?: boolean;
 }
 
 export interface RuntimeSubagentSessionSummary {
@@ -299,6 +305,8 @@ export interface RuntimePendingQuestions<ToolRequest> {
   toolCallId: string;
   toolName: string;
   questions: AskQuestionsRequest;
+  /** True when these questions originated inside a Code Mode `execute` script rather than a top-level tool call. */
+  codeModeInner?: boolean;
 }
 
 export interface PendingMcpResource {
@@ -500,8 +508,6 @@ export interface AgentRuntimeOptions<Config, State, ToolRequest> {
   ) => State;
   maxAutoCompactRetries?: number;
   onEvent?: (event: RuntimeEvent<ToolRequest>) => void;
-  /** Host hook to apply queued runtime events before long-running managed provider work (e.g. web_search). */
-  flushPendingHostEvents?: () => void | Promise<void>;
   hookRunner?: HookRunner;
   hookSessionContext?: HookSessionContext;
   /**
@@ -617,22 +623,17 @@ export interface PendingApprovalState<State, ToolRequest> {
   source?: PendingApprovalSource;
   /** Set when source is early-stream; continuePendingApproval resolves the early waiter. */
   resolveEarlyDecision?: (decision: RuntimeApprovalDecision) => void;
+  /** Set when source is code-mode; continuePendingApproval resolves the suspended sandbox call. */
+  resolveCodeModeDecision?: (decision: RuntimeApprovalDecision) => void;
 }
 
-export interface PendingQuestionsState<State, ToolRequest> {
+export interface PendingQuestionsState<ToolRequest> {
   requestId: string;
-  pendingUserInput: string;
-  state: State;
   request: ToolRequest;
   questions: AskQuestionsRequest;
   toolCallId: string;
   toolName: string;
-  argumentsJson: string;
-  remainingCalls: ToolCallRequest[];
-  turn: RuntimeTurnContext<ToolRequest>;
-  resumeAsStreaming: boolean;
-  streamingEmitBeginResponse: boolean;
-  earlyToolExecutions?: Map<string, PendingEarlyToolExecution<ToolRequest>>;
+  resolveCodeModeQuestions: (result: import("../ports.js").AskQuestionsResult) => void;
 }
 
 export interface PendingToolCallContinuation<State, ToolRequest> {

@@ -4,8 +4,6 @@ import { test } from "vitest";
 import { isSubagentStatusSurfaceText } from "../../../../packages/sessions/dist/lib/subagent-display.js";
 import {
   assistantTurnHasPlainPrefixMessage,
-  finishTaskNoticePreviewFromArguments,
-  finishTaskSummaryFromStreamingArguments,
   normalizeToolBlockSnapshot,
   providerToolCallSummaryCopy,
   shouldHideEmptyPendingAssistantSnapshot,
@@ -261,73 +259,30 @@ test("toolCallSummaryForPhase: lazyToolGateway execution request preserves MCP d
     headline: toolHeadline("tool.lazyCall", "running"),
     headlineDetail: "Microsoft Learn Microsoft Docs Search",
   });
-  assert.deepEqual(
-    toolCallSummaryForPhase("succeeded", "tool_describe", {
-      kind: "lazyToolGateway",
-      name: "tool_describe",
-      argumentsJson: JSON.stringify({
-        provider: "mcp",
-        server: "microsoft-learn",
-        tool: "microsoft_docs_fetch",
-      }),
-    }),
-    {
-      headline: toolHeadline("tool.lazyToolDescribe", "succeeded"),
-      headlineDetail: "Microsoft Learn Microsoft Docs Fetch",
-    },
-  );
 });
 
-test("toolCallSummaryForPhase: built-in create_automation preserves automation card copy", () => {
-  const lazyRequest = {
-    kind: "lazyToolGateway",
-    name: "tool_call",
-    argumentsJson: JSON.stringify({
-      provider: "built-in",
-      server: "desktop",
-      tool: "create_automation",
-      arguments: {
-        overview: "Summarize CI failures.",
-        title: "CI check",
-        trigger: { kind: "time", schedule: { kind: "weekly", weekday: 1, hour: 9, minute: 0 } },
-      },
-    }),
-  };
-  assert.deepEqual(toolCallSummaryForPhase("running", "tool_call", lazyRequest), {
-    headline: toolHeadline("tool.create", "running"),
-    headlineDetail: "CI check",
-  });
-});
-
-test("toolCallSummaryForStreamingPreview: built-in create_automation uses progressive streaming JSON", () => {
-  const partialGateway =
-    '{"provider":"built-in","server":"desktop","tool":"create_automation","arguments":{"title":"AI news digest","trigger":{"kind":"time","schedule":{"kind":"daily","hour":8,"minute":0}}}}';
+test("toolCallSummaryForPhase: direct create_automation displays by its own tool name", () => {
   assert.deepEqual(
-    toolCallSummaryForStreamingPreview([], "tool-1", "tool_call", undefined, {
-      streamingArgumentsJson: partialGateway,
+    toolCallSummaryForPhase("running", "create_automation", {
+      name: "create_automation",
+      overview: "Summarize CI failures.",
+      title: "CI check",
+      trigger: { kind: "time", schedule: { kind: "weekly", weekday: 1, hour: 9, minute: 0 } },
     }),
     {
       headline: toolHeadline("tool.create", "running"),
-      headlineDetail: "AI news digest",
+      headlineDetail: "CI check",
     },
   );
-
-  const titleOnly =
-    '{"provider":"built-in","server":"desktop","tool":"create_automation","arguments":{"title":"AI news digest"';
   assert.deepEqual(
-    toolCallSummaryForStreamingPreview([], "tool-1", "tool_call", undefined, {
-      streamingArgumentsJson: titleOnly,
+    toolCallSummaryForPhase("succeeded", "create_automation", {
+      name: "create_automation",
+      overview: "Daily standup digest\nExtra detail",
     }),
-    { headline: toolHeadline("tool.create", "running"), headlineDetail: "AI news digest" },
-  );
-
-  const gatewayIdentified =
-    '{"provider":"built-in","server":"desktop","tool":"create_automation","arguments":{';
-  assert.deepEqual(
-    toolCallSummaryForStreamingPreview([], "tool-1", "tool_call", undefined, {
-      streamingArgumentsJson: gatewayIdentified,
-    }),
-    { headline: toolHeadline("tool.create", "running") },
+    {
+      headline: toolHeadline("tool.create", "succeeded"),
+      headlineDetail: "Daily standup digest",
+    },
   );
 });
 
@@ -385,12 +340,6 @@ test("toolCallSummaryCopyForRequest: ask_questions and subagent", () => {
     headline: toolHeadline("tool.subagent"),
     headlineDetail: "Review auth module",
   });
-  assert.deepEqual(
-    toolCallSummaryCopyForRequest("subagent", {}, "preview", {
-      streamingArgumentsJson: '{"task":"Review auth',
-    }),
-    { headline: toolHeadline("tool.subagent", "preview"), headlineDetail: "Review auth" },
-  );
 });
 
 test("toolCallSummaryCopyForRequest: todo_write shows incremental delta detail", () => {
@@ -567,23 +516,6 @@ test("shouldHideEmptyPendingAssistantSnapshot keeps pending row between tool bat
       2,
     ),
     false,
-  );
-});
-
-test("finishTaskNoticePreviewFromArguments streams partial summary text", () => {
-  assert.equal(
-    finishTaskSummaryFromStreamingArguments('{"summary":"verified each'),
-    "verified each",
-  );
-  assert.equal(
-    finishTaskNoticePreviewFromArguments('{"summary":"verified each'),
-    "Task completed: verified each",
-  );
-  assert.equal(
-    finishTaskNoticePreviewFromArguments(
-      '{"summary":"called finish_task after verifying every message"}',
-    ),
-    "Task completed: called finish_task after verifying every message.",
   );
 });
 

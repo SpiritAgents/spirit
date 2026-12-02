@@ -75,6 +75,7 @@ pub enum AssistantAuxKind {
 pub struct AssistantAuxData {
     pub thinking: Option<String>,
     pub compaction: Option<String>,
+    pub finish_task_notice: Option<String>,
     pub turn_error: Option<bool>,
     pub turn_error_detail: Option<crate::rewind::TurnErrorDetailSnapshot>,
 }
@@ -219,7 +220,11 @@ pub enum ToolUiPhase {
 pub struct ToolUiBlock {
     pub metadata: serde_json::Map<String, serde_json::Value>,
     pub tool_call_id: Option<String>,
+    /// Outer `execute` tool call that issued this call from its Code Mode script.
+    pub parent_tool_call_id: Option<String>,
     pub tool_name: String,
+    /// Display label for declared provider tools (shown instead of raw `tool_name`).
+    pub provider_tool_label: Option<String>,
     pub phase: ToolUiPhase,
     pub headline: String,
     pub detail_lines: Vec<String>,

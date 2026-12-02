@@ -12,7 +12,7 @@ export function findBuiltInLazyToolIndexEntry(
   return entries.find((entry) => entry.server === server && entry.toolName === toolName);
 }
 
-export function buildBuiltInLazyToolCatalogSnapshot(
+function buildBuiltInLazyToolCatalogSnapshot(
   entries: readonly BuiltInLazyToolIndexEntry[],
 ): Pick<ToolAgentMcpToolCatalogSnapshot, "builtInServers" | "builtInToolCount"> | undefined {
   if (entries.length === 0) {

@@ -824,16 +824,20 @@ impl TuiShell {
         );
         let output = serde_json::to_string_pretty(&result)
             .unwrap_or_else(|_| "{\"status\":\"skipped\"}".to_string());
-        self.messages.push(ThreadMessage::with_tool_block(
-            MessageRole::Agent,
-            format_tool_ui_message(&request_value, &tool_name, &output),
-            build_tool_result_block(
-                &request_value,
-                &tool_name,
-                Some(tool_call_id.as_str()),
-                &output,
+        crate::host_runtime::upsert_tool_message(
+            &mut self.messages,
+            ThreadMessage::with_tool_block(
+                MessageRole::Agent,
+                format_tool_ui_message(&request_value, &tool_name, &output),
+                build_tool_result_block(
+                    &request_value,
+                    &tool_name,
+                    Some(tool_call_id.as_str()),
+                    &output,
+                ),
             ),
-        ));
+            true,
+        );
         self.scroll_history_to_bottom();
         self.apply_runtime_events();
     }

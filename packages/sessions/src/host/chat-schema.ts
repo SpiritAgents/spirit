@@ -97,12 +97,14 @@ function cloneRowForPersistence(
     if (row.aux?.turnErrorRetry !== undefined) {
       return undefined;
     }
-    if (!hasTrimmedContent(row.content)) {
+    const hasContent = hasTrimmedContent(row.content);
+    const hasFinishNotice = Boolean(aux?.finishTaskNotice?.trim());
+    if (!hasContent && !hasFinishNotice) {
       return undefined;
     }
     return {
       ...base,
-      content: row.content,
+      ...(hasContent ? { content: row.content } : {}),
       ...(row.localFileAttachments?.length
         ? {
             localFileAttachments: row.localFileAttachments.map((attachment) => ({ ...attachment })),
@@ -244,8 +246,10 @@ function validatePersistedTimelineRowV2(
       }
       return;
     case "assistant-text":
-      if (!hasTrimmedContent(row.content)) {
-        throw new ChatSessionSchemaError(`${path}: assistant-text rows require non-empty content`);
+      if (!hasTrimmedContent(row.content) && !aux?.finishTaskNotice?.trim()) {
+        throw new ChatSessionSchemaError(
+          `${path}: assistant-text rows require non-empty content or aux.finishTaskNotice`,
+        );
       }
       if (tool) {
         throw new ChatSessionSchemaError(`${path}: assistant-text rows must not include tool`);

@@ -14,14 +14,7 @@ export interface BuiltInLazyToolIndexEntry {
 }
 
 export interface BuiltInLazyToolGatewayBackend {
-  describe(request: LazyToolDescribeRequest): Promise<LazyToolDescribeResult>;
   call(request: LazyToolCallRequest): Promise<JsonValue>;
-}
-
-export interface LazyToolDescribeRequest {
-  provider: string;
-  server: string;
-  tool: string;
 }
 
 export interface LazyToolCallRequest {
@@ -31,13 +24,7 @@ export interface LazyToolCallRequest {
   arguments?: JsonValue;
 }
 
-export interface LazyToolDescribeResult {
-  description: string;
-  inputSchema: JsonValue;
-}
-
 export interface LazyToolGatewayBackend {
-  describe(request: LazyToolDescribeRequest): Promise<LazyToolDescribeResult>;
   call(request: LazyToolCallRequest): Promise<JsonValue>;
 }
 

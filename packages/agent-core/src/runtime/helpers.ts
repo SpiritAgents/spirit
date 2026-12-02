@@ -19,9 +19,11 @@ import { CONTEXT_INJECTION_MAX_BYTES, decodeUtf8, sliceUtf8Head } from "../conte
 import { formatUserMessageContentForLlm } from "./user-turn-timestamp.js";
 import type {
   AgentRuntimeOptions,
+  DeferredUserGuidance,
   PendingMcpResource,
   PendingWorkspaceFile,
   PendingWorkspaceTextFile,
+  RuntimeApprovalDecision,
   RuntimeToolArtifact,
   RuntimeTurnContext,
 } from "./types.js";
@@ -73,6 +75,19 @@ interface DeferredUserGuidanceRuntime<State, ToolRequest> {
   >;
   historyStore: LlmMessage[];
   pendingUserTurnStore: string | undefined;
+  drainRuntimeDeferredGuidances?: () => DeferredUserGuidance[];
+  flushPendingHookContexts?: () => boolean;
+}
+
+export function formatApprovalRejectionText(
+  decision: Extract<RuntimeApprovalDecision, { kind: "deny" | "guidance" }>,
+): string {
+  if (decision.resultText?.trim()) {
+    return decision.resultText;
+  }
+  return decision.kind === "guidance"
+    ? "[denied by user] tool call rejected by user guidance"
+    : "[denied by user] tool call rejected by user approval policy";
 }
 
 interface LoopContinuationGuidanceRuntime<State, ToolRequest> {
@@ -229,16 +244,24 @@ export function applyDeferredUserGuidance<State, ToolRequest>(
   pendingUserInput: string,
   turn: RuntimeTurnContext<ToolRequest>,
 ): { state: State; pendingUserInput: string } {
-  if (turn.deferredUserGuidances.length === 0) {
-    return { state, pendingUserInput };
+  const flushedContexts = runtime.flushPendingHookContexts?.() ?? false;
+  const runtimeDeferred = runtime.drainRuntimeDeferredGuidances?.() ?? [];
+  if (turn.deferredUserGuidances.length === 0 && runtimeDeferred.length === 0) {
+    if (!flushedContexts) {
+      return { state, pendingUserInput };
+    }
+    return {
+      state: runtime.options.createToolAgentState(runtime.historyStore, pendingUserInput),
+      pendingUserInput,
+    };
   }
 
-  const deferred = [...turn.deferredUserGuidances];
+  const deferred = [...turn.deferredUserGuidances, ...runtimeDeferred];
   turn.deferredUserGuidances = [];
 
   let nextState = state;
   let nextPendingUserInput = pendingUserInput;
-  let requiresStateRebuild = !runtime.options.appendUserMessage;
+  let requiresStateRebuild = flushedContexts || !runtime.options.appendUserMessage;
   for (const item of deferred) {
     const historyContent = item.historyContent
       ? cloneLlmMessageContent(item.historyContent)
@@ -305,7 +328,7 @@ export function appendLoopContinuationGuidance<State, ToolRequest>(
 export function formatLoopContinuationGuidance(originalUserInput: string): string {
   const original = originalUserInput.trim() || "(empty original user request)";
   return [
-    "Revisit the user's goal and the results so far. Continue with useful improvements or verification within the requested scope, respecting any explicit iteration requirement. Call finish_task when the requested work is complete; if blocked, explain what is needed.",
+    "Revisit the user's goal and the results so far. Continue with useful improvements or verification within the requested scope, respecting any explicit iteration requirement. Call tools.finish_task(...) inside execute when the requested work is complete; if blocked, explain what is needed.",
     "",
     "Original user request:",
     original,

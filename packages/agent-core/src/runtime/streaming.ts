@@ -29,14 +29,13 @@ import type {
   RuntimeTurnContext,
 } from "./types.js";
 import type { ToolExecutionResult } from "./tool-execution.js";
-import type { EarlyInternalToolCallResult, TurnMachineRuntime } from "./turn-machine.js";
+import type { TurnMachineRuntime } from "./turn-machine.js";
 import { prepareStateForContextRetryAsync } from "./compaction.js";
 import {
   isResponsesBuiltInToolName,
   resolveResponsesBuiltInToolStreamPhaseFromArgumentsJson,
 } from "../open-responses/responses-built-in-tools.js";
 import { findLatestProviderBuiltinToolRoundInState } from "../open-responses/provider-builtin-tool-round.js";
-import { shouldSkipEarlyExecutionForDeclaredProviderTool } from "./provider-tool-calls.js";
 import type { ToolAgentState } from "../tool-agent.js";
 import { prefetchAutoReviewForToolCallIfNeeded } from "./auto-approval-integration.js";
 import {
@@ -118,11 +117,6 @@ export interface StreamingRuntime<Config, State, ToolRequest> {
     toolName: string,
     toolCallId?: string,
   ): Promise<ToolExecutionResult>;
-  tryPerformEarlyInternalToolCall?(
-    request: ToolRequest,
-    toolCallId: string,
-    toolName: string,
-  ): Promise<EarlyInternalToolCallResult | undefined>;
   loopEnabled(): boolean;
 }
 
@@ -515,16 +509,10 @@ export async function handlePendingStreamEvent<Config, State, ToolRequest>(
         authorize: (request) => runtime.options.toolExecutor.authorize(request),
       });
     }
-    // Early-execution admission must match the argument parsing inside startEarlyToolExecution:
-    // ls/delete_file may start once the path is complete, even with unclosed JSON.
-    // read_file waits for complete JSON so offset/limit cannot change after approval.
+    // Early execution starts once the streamed tool call JSON is complete.
     const earlyExecutable =
       resolveEarlyToolCallArguments(event.toolName, event.argumentsJson) !== undefined;
-    if (
-      !isResponsesBuiltInToolName(event.toolName) &&
-      !shouldSkipEarlyExecutionForDeclaredProviderTool(event.toolName, runtime.options.config) &&
-      earlyExecutable
-    ) {
+    if (!isResponsesBuiltInToolName(event.toolName) && earlyExecutable) {
       startEarlyToolExecution(
         runtime as unknown as TurnMachineRuntime<Config, State, ToolRequest>,
         {

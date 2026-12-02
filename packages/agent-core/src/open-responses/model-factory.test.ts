@@ -7,94 +7,22 @@ import {
   buildResponsesProviderOptionsWithServiceTier,
 } from "./model-factory.js";
 import { applyCodeCompletionTransportProfile } from "../code-completion/transport-profile.js";
-import type { ResolvedProviderTools } from "../provider-tools/runtime.js";
 
-const hostTool = {
-  type: "function",
+const executeTool = {
+  type: "function" as const,
   function: {
-    name: "grep",
-    description: "search",
-    parameters: { type: "object", properties: {} },
+    name: "execute",
+    description: "Run sandbox script",
+    parameters: { type: "object", properties: { code: { type: "string" } }, required: ["code"] },
   },
-} as const;
+};
 
-const declaredWebSearchTool = {
-  type: "function",
-  function: {
-    name: "web_search",
-    description: "Search the web.",
-    parameters: { type: "object", properties: {} },
-  },
-} as const;
+test("buildResponsesGenerateTools exposes only normalized function tools without apply_patch or provider function tools", () => {
+  const tools = buildResponsesGenerateTools([executeTool]);
 
-function providerToolsWith(
-  functionTools: readonly (typeof declaredWebSearchTool)[],
-): Pick<ResolvedProviderTools, "functionTools"> {
-  return { functionTools: [...functionTools] };
-}
-
-test("buildResponsesGenerateTools merges declared provider function tools", () => {
-  const tools = buildResponsesGenerateTools(
-    {
-      transportKind: "open-responses",
-      apiKey: "test-key",
-      model: "gpt-5.4",
-      sdk: "@ai-sdk/openai",
-    },
-    [hostTool],
-    providerToolsWith([declaredWebSearchTool]),
-  );
-
-  assert.ok("web_search" in tools);
-  assert.ok("grep" in tools);
-});
-
-test("buildResponsesGenerateTools uses the flat function apply_patch for the SigV4 surface", () => {
-  const tools = buildResponsesGenerateTools(
-    {
-      transportKind: "open-responses",
-      apiKey: "test-key",
-      model: "openai.gpt-5.5",
-      baseUrl: "https://bedrock-mantle.us-east-2.api.aws/openai/v1",
-      sdk: "@ai-sdk/openai",
-      options: { auth: "aws-sigv4", applyPatch: true },
-    },
-    [hostTool],
-  );
-
-  assert.ok("apply_patch" in tools);
-  assert.equal("grep" in tools, true);
-});
-
-test("buildResponsesGenerateTools uses the SDK apply_patch tool on the openai adapter", () => {
-  const tools = buildResponsesGenerateTools(
-    {
-      transportKind: "open-responses",
-      apiKey: "test-key",
-      model: "gpt-5.4",
-      sdk: "@ai-sdk/openai",
-      options: { applyPatch: true },
-    },
-    [hostTool],
-  );
-
-  assert.ok("apply_patch" in tools);
-  assert.ok("grep" in tools);
-});
-
-test("buildResponsesGenerateTools adds no apply_patch without the options declaration", () => {
-  const tools = buildResponsesGenerateTools(
-    {
-      transportKind: "open-responses",
-      apiKey: "test-key",
-      model: "gpt-5.4",
-      sdk: "@ai-sdk/openai",
-    },
-    [hostTool],
-  );
-
+  assert.deepEqual(Object.keys(tools), ["execute"]);
   assert.equal("apply_patch" in tools, false);
-  assert.ok("grep" in tools);
+  assert.equal("web_search" in tools, false);
 });
 
 test("buildResponsesProviderOptions passes the declared reasoning effort verbatim on xai", () => {

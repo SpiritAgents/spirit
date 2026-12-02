@@ -7,7 +7,7 @@ const MOVE_BACKGROUND_HINT_DELAY: Duration = Duration::from_secs(10);
 pub(crate) fn first_moveable_background_tool_call_id(messages: &[ThreadMessage]) -> Option<&str> {
     messages.iter().find_map(|message| {
         let tool = message.tool_block.as_ref()?;
-        if !matches!(tool.tool_name.as_str(), "shell" | "subagent")
+        if tool.tool_name != "execute"
             || tool.phase != ToolUiPhase::Running
             || tool.metadata.contains_key("backgroundTask")
             || tool.metadata.contains_key("taskNotification")
@@ -62,7 +62,9 @@ mod tests {
             ToolUiBlock {
                 metadata: Map::new(),
                 tool_call_id: Some(tool_call_id.to_string()),
+                parent_tool_call_id: None,
                 tool_name: tool_name.to_string(),
+                provider_tool_label: None,
                 phase,
                 headline: String::new(),
                 detail_lines: Vec::new(),
@@ -76,12 +78,14 @@ mod tests {
     }
 
     #[test]
-    fn selects_the_first_running_shell_or_subagent() {
+    fn selects_only_the_first_running_execute_call() {
         let messages = vec![
-            tool_message("done", "shell", ToolUiPhase::Succeeded),
-            tool_message("approval", "shell", ToolUiPhase::PendingApproval),
-            tool_message("first", "subagent", ToolUiPhase::Running),
-            tool_message("second", "shell", ToolUiPhase::Running),
+            tool_message("done", "execute", ToolUiPhase::Succeeded),
+            tool_message("approval", "execute", ToolUiPhase::PendingApproval),
+            tool_message("inner-shell", "shell", ToolUiPhase::Running),
+            tool_message("inner-subagent", "subagent", ToolUiPhase::Running),
+            tool_message("first", "execute", ToolUiPhase::Running),
+            tool_message("second", "execute", ToolUiPhase::Running),
         ];
         assert_eq!(
             first_moveable_background_tool_call_id(&messages),
@@ -91,7 +95,7 @@ mod tests {
 
     #[test]
     fn ignores_calls_that_are_already_backgrounded() {
-        let mut message = tool_message("detached", "shell", ToolUiPhase::Running);
+        let mut message = tool_message("detached", "execute", ToolUiPhase::Running);
         message.tool_block.as_mut().expect("tool").metadata.insert(
             "backgroundTask".to_string(),
             serde_json::json!({ "id": "task" }),
@@ -102,13 +106,13 @@ mod tests {
     #[test]
     fn shows_the_hint_after_ten_seconds_on_the_same_target() {
         let now = Instant::now();
-        let messages = vec![tool_message("call", "shell", ToolUiPhase::Running)];
+        let messages = vec![tool_message("call", "execute", ToolUiPhase::Running)];
         let mut state = MoveBackgroundHintState::default();
         state.sync(&messages, now);
         assert!(!state.visible(now + Duration::from_secs(9)));
         assert!(state.visible(now + MOVE_BACKGROUND_HINT_DELAY));
 
-        let next_messages = vec![tool_message("next", "shell", ToolUiPhase::Running)];
+        let next_messages = vec![tool_message("next", "execute", ToolUiPhase::Running)];
         state.sync(&next_messages, now + MOVE_BACKGROUND_HINT_DELAY);
         assert!(!state.visible(now + MOVE_BACKGROUND_HINT_DELAY));
         assert!(state.visible(now + Duration::from_secs(20)));

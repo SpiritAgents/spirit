@@ -165,12 +165,16 @@ fn build_hanging_indent(line: &[StyledGrapheme<'_>]) -> HangingIndent {
             return indent;
         }
 
-        if marker.symbol == "▌" {
-            if let Some(marker) = iter.next() {
-                push_indent_symbol(&mut indent, marker);
-            }
-            while let Some(grapheme) = iter.next_if(|g| is_display_space(g.symbol)) {
-                push_indent_space(&mut indent, grapheme);
+        while let Some(marker) = iter.peek() {
+            if matches!(marker.symbol, "│" | "▌") {
+                if let Some(marker) = iter.next() {
+                    push_indent_symbol(&mut indent, marker);
+                }
+                while let Some(grapheme) = iter.next_if(|g| is_display_space(g.symbol)) {
+                    push_indent_space(&mut indent, grapheme);
+                }
+            } else {
+                break;
             }
         }
     }

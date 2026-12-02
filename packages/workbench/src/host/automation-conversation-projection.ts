@@ -3,8 +3,6 @@ import { setImmediate as waitForImmediate } from "node:timers/promises";
 import type { RuntimeEvent, RuntimeTurnResult } from "@spiritagent/agent-core";
 
 import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
-import { DesktopAssistantMessageStateMachine } from "@spiritagent/sessions/host/assistant-message-state";
-import { DesktopConversationSnapshotView } from "@spiritagent/sessions/host/conversation-snapshot";
 import type { DesktopToolRequest } from "@spiritagent/sessions/host/contracts";
 import {
   DesktopMessageTimeline,
@@ -12,10 +10,8 @@ import {
   type DesktopTimelineTurnSnapshot,
 } from "@spiritagent/sessions/host/message-timeline";
 import {
+  applyDrainedRuntimeEvents,
   DesktopRuntimeEventOrchestrator,
-  runtimeEventsIncludeAppliedResponsesBuiltInToolPreview,
-  splitRuntimeEventsForIncrementalFinishTaskPreview,
-  splitRuntimeEventsForIncrementalResponsesBuiltInToolPreview,
 } from "@spiritagent/sessions/host/runtime-event-orchestrator";
 import type { DesktopHostRuntime } from "@spiritagent/sessions/host/runtime";
 import {
@@ -30,7 +26,6 @@ function nextMessageIdFromMessages(messages: ConversationMessageSnapshot[]): num
 
 export class AutomationConversationProjection {
   readonly messageTimeline: DesktopMessageTimeline;
-  private readonly assistantMessages: DesktopAssistantMessageStateMachine;
   private readonly runtimeEvents: DesktopRuntimeEventOrchestrator;
   private messageIdCounter: number;
   private deferredRuntimeHostEvents: RuntimeEvent<DesktopToolRequest>[] = [];
@@ -46,26 +41,10 @@ export class AutomationConversationProjection {
         this.messageIdCounter = Math.max(this.messageIdCounter, messageId + 1);
       },
     });
-    const conversationSnapshotView = new DesktopConversationSnapshotView(() =>
-      this.allocateMessageId(),
-    );
-    const messageBuffer: ConversationMessageSnapshot[] = [...messages];
-    this.assistantMessages = new DesktopAssistantMessageStateMachine({
-      messages: () => messageBuffer,
-      setMessages: (nextMessages) => {
-        messageBuffer.splice(0, messageBuffer.length, ...nextMessages);
-      },
-      allocateMessageId: () => this.allocateMessageId(),
-      isRuntimeBusy: () => Boolean(this.runtime?.isBusy()),
-    });
     this.runtimeEvents = new DesktopRuntimeEventOrchestrator({
       runtime: () => this.runtime,
-      messages: () => this.messageTimeline.toMessages(),
-      allocateMessageId: () => this.allocateMessageId(),
-      assistantMessages: this.assistantMessages,
       messageTimeline: () => this.messageTimeline,
       takeNextAssistantSegmentKind: () => this.nextTimelineAssistantSegmentKind,
-      conversationSnapshotView,
       clearCurrentTurnSkills: () => {},
       setLastRuntimeError: () => {},
       refreshArchiveFromRuntime: () => {},
@@ -90,23 +69,13 @@ export class AutomationConversationProjection {
   }
 
   applyDrainedEvents(drained: RuntimeEvent<DesktopToolRequest>[]): void {
-    const queued = [...this.deferredRuntimeHostEvents, ...drained];
-    this.deferredRuntimeHostEvents = [];
-    const splitFinish = splitRuntimeEventsForIncrementalFinishTaskPreview(queued);
-    const splitBuiltin = splitRuntimeEventsForIncrementalResponsesBuiltInToolPreview(
-      splitFinish.toApply,
-      this.responsesBuiltInPreviewSeenCallIds,
-    );
-    this.deferredRuntimeHostEvents = [...splitFinish.deferred, ...splitBuiltin.deferred];
-    this.runtimeEvents.applyRuntimeHostEvents(splitBuiltin.toApply);
-    for (const event of splitBuiltin.toApply) {
-      if (
-        event.kind === "streaming-tool-preview" &&
-        runtimeEventsIncludeAppliedResponsesBuiltInToolPreview([event])
-      ) {
-        this.responsesBuiltInPreviewSeenCallIds.add(event.toolCallId);
-      }
-    }
+    const { deferredEvents } = applyDrainedRuntimeEvents({
+      drained,
+      deferredEvents: this.deferredRuntimeHostEvents,
+      responsesBuiltInPreviewSeenCallIds: this.responsesBuiltInPreviewSeenCallIds,
+      applyEvents: (events) => this.runtimeEvents.applyRuntimeHostEvents(events),
+    });
+    this.deferredRuntimeHostEvents = deferredEvents;
   }
 
   applyCompletedTurnResult(result: RuntimeTurnResult<unknown, DesktopToolRequest>): void {

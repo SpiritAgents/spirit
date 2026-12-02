@@ -17,6 +17,7 @@ import type {
   RuntimeCompletedManualToolCommandResult,
   RuntimeEvent,
   RuntimeTurnContext,
+  RuntimeTurnResult,
   StartedBackgroundToolExecution,
 } from "./types.js";
 
@@ -67,6 +68,19 @@ export interface BackgroundToolsRuntime<Config, State, ToolRequest> {
   };
   advanceTurnToolState?: (turn: RuntimeTurnContext<ToolRequest>, state: State) => void;
   resolveTurnToolState?: (turn: RuntimeTurnContext<ToolRequest>, fallback: State) => State;
+  completeTurn?(
+    result: RuntimeTurnResult<State, ToolRequest>,
+    options?: { viaFinishTask?: boolean },
+  ): void;
+  consumeCodeModeFinishTaskResult?(
+    outerToolCallId: string,
+    execution: { failed: boolean; hostUi?: import("../ports.js").ToolExecutionHostUi },
+    state: State,
+    turn: RuntimeTurnContext<ToolRequest>,
+  ): RuntimeTurnResult<State, ToolRequest> | undefined;
+  takeCodeModeNestedAgentsNotifications?(
+    toolCallId: string,
+  ): readonly import("../nested-agents.js").NestedAgentsNotification[] | undefined;
 }
 
 function hasOutstandingToolTurnWork<Config, State, ToolRequest>(
@@ -381,7 +395,14 @@ export async function pollPendingBackgroundToolExecution<Config, State, ToolRequ
       runtime,
       pending.toolCallId,
       pending.output.summaryText,
-      { toolName: pending.toolName, request: pending.request, failed: pending.failed },
+      {
+        toolName: pending.toolName,
+        request: pending.request,
+        failed: pending.failed,
+        ...(pending.output.execution?.outputBudgetManaged === true
+          ? { outputBudgetManaged: true }
+          : {}),
+      },
     );
   } catch (error) {
     // On commit failure, release the slot so the finished execution is not re-committed on
@@ -393,6 +414,21 @@ export async function pollPendingBackgroundToolExecution<Config, State, ToolRequ
   }
   const continuationState = buildBackgroundToolContinuationState(runtime, pending.pendingUserInput);
   runtime.advanceTurnToolState?.(pending.turn, continuationState);
+  const finishTurnResult = runtime.consumeCodeModeFinishTaskResult?.(
+    pending.toolCallId,
+    {
+      failed: pending.failed,
+      ...(pending.output.hostUi ? { hostUi: pending.output.hostUi } : {}),
+    },
+    continuationState,
+    pending.turn,
+  );
+  if (finishTurnResult) {
+    runtime.pendingBackgroundToolExecution = undefined;
+    runtime.deferredBackgroundToolExecutions = [];
+    runtime.completeTurn?.(finishTurnResult, { viaFinishTask: true });
+    return;
+  }
   // Release the slot and hand off to the next deferred execution atomically (no await in
   // between), so no concurrently-scheduled execution can slip into the free slot here.
   runtime.pendingBackgroundToolExecution = undefined;

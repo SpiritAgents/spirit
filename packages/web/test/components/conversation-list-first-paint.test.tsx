@@ -39,6 +39,7 @@ const listProps = {
     kind: "message" as const,
     messageIndex,
   })),
+  executeChildTools: new Map(),
   pinScrollToTail: vi.fn(),
   subagentViewActive: false,
   sessionId: "session",

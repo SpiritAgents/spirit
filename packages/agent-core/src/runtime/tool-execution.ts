@@ -85,6 +85,9 @@ export function syncPreparedToolResultContentToHistory<Config, State, ToolReques
   const content = createLlmMessageContentFromText(preparedContent);
   for (let index = runtime.historyStore.length - 1; index >= 0; index -= 1) {
     const message = runtime.historyStore[index];
+    if (message?.role === "assistant" && (message.toolCalls?.length ?? 0) > 0) {
+      break;
+    }
     if (message?.role === "tool" && message.toolCallId === toolCallId) {
       runtime.historyStore[index] = {
         role: "tool",

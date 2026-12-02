@@ -10,7 +10,6 @@ import {
   type AgentMode,
 } from "./ports.js";
 import { throwUnknownToolError, toolNamesFromDefinitions } from "./unknown-tool-error.js";
-import { buildBackgroundOptionsSchema } from "./background-tasks.js";
 
 export {
   enrichUnknownToolError,
@@ -44,8 +43,6 @@ export type DreamHostToolName =
   | "dream_record"
   | "dream_update"
   | "dream_delete";
-
-export type TodoHostToolName = "todo_list" | "todo_write";
 
 export const FINISH_TASK_TOOL_NAME = "finish_task";
 
@@ -283,9 +280,6 @@ export function buildBuiltinHostToolDefinitions(
           type: "string",
           description: environment.commandParameterDescription,
         },
-        ...(environment.backgroundTasksEnabled
-          ? { background: buildBackgroundOptionsSchema("shell") }
-          : {}),
       },
       required: ["reason", "command"],
       additionalProperties: false,
@@ -324,7 +318,7 @@ export function buildBuiltinHostToolDefinitions(
     ),
     functionTool(
       "read_file",
-      "Read file contents. Workspace files are direct; external files may need approval. Default to ~200-line chunks unless specified. For supported images, returns the actual image content.",
+      "Read file contents. Workspace files are direct; external files may need approval. Returns the full text file by default (capped at ~2 MiB for safety); pass offset/limit only when slicing very large files. For supported images or videos, returns the media content.",
       {
         type: "object",
         properties: {
@@ -336,13 +330,13 @@ export function buildBuiltinHostToolDefinitions(
             type: "integer",
             minimum: 1,
             description:
-              "1-based line number to start reading from. When paging through a file, prefer broad windows such as 1, 201, 401 instead of tiny slices.",
+              "Optional 1-based line number to start reading from. Defaults to 1; only needed when slicing very large files.",
           },
           limit: {
             type: "integer",
             minimum: 1,
             description:
-              "Number of lines to read. Defaults to about 200 when omitted. For image files, line ranges may be ignored.",
+              "Optional maximum number of lines to read. Omit to read the full file; pass only when slicing very large files. Ignored for image/video files.",
           },
         },
         required: ["path"],
@@ -464,9 +458,6 @@ export function buildBuiltinHostToolDefinitions(
                   description:
                     "Optional model for the child agent in providerId::modelId format. Omit to inherit the current main agent model when creating a child or to keep the target session's current model when resuming session_id.",
                 },
-                ...(environment.backgroundTasksEnabled
-                  ? { background: buildBackgroundOptionsSchema("subagent") }
-                  : {}),
                 worktree: {
                   type: "boolean",
                   description:
@@ -730,23 +721,6 @@ export function filterContributedToolDefinitionsForAgentMode(
   });
 }
 
-/** Reject contributed host tools hidden for the current agent mode (e.g. prior-turn calls in Ask). */
-export function assertContributedHostToolAllowed(
-  toolName: string,
-  agentMode: AgentMode,
-  contributedDefinitions: readonly ContributedHostToolDefinition[],
-  availableToolDefinitions: JsonValue,
-): void {
-  const trimmed = toolName.trim();
-  const definition = contributedDefinitions.find((item) => item.name === trimmed);
-  if (!definition) {
-    return;
-  }
-  if (filterContributedToolDefinitionsForAgentMode([definition], agentMode).length === 0) {
-    throwUnknownToolError(trimmed, toolNamesFromDefinitions(availableToolDefinitions));
-  }
-}
-
 export function buildContributedHostToolDefinitions(
   definitions: readonly ContributedHostToolDefinition[],
 ): JsonValue[] {
@@ -876,46 +850,6 @@ export function buildDreamHostToolDefinitions(): JsonValue[] {
   ];
 }
 
-export function buildDreamReadHostToolDefinitions(): JsonValue[] {
-  return [
-    functionTool(
-      "dream_list",
-      "List short-lived dream summaries for the current workspace and Git branch. Use this when the dream catalog in the system message suggests relevant prior work, or when you want the freshest list of dream ids before reading one in detail.",
-      {
-        type: "object",
-        properties: {
-          include_deleted: {
-            type: "boolean",
-            description:
-              "Whether to include dreams previously marked as deleted. Defaults to false.",
-          },
-          include_expired: {
-            type: "boolean",
-            description: "Whether to include expired dreams. Defaults to false.",
-          },
-        },
-        additionalProperties: false,
-      },
-    ),
-    functionTool(
-      "dream_read",
-      "Read one dream by id for the current workspace and Git branch. Use this after dream_list or after the dream catalog in the system message highlights a potentially relevant dream id.",
-      {
-        type: "object",
-        properties: {
-          id: {
-            type: "string",
-            description:
-              "Dream id returned by dream_list or shown in the system message dream catalog.",
-          },
-        },
-        required: ["id"],
-        additionalProperties: false,
-      },
-    ),
-  ];
-}
-
 export function buildTodoHostToolDefinitions(): JsonValue[] {
   const todoItemSchema: JsonObject = {
     type: "object",
@@ -1010,13 +944,13 @@ export function buildDreamCollectorSystemMessage(): string {
       `You are the dream collector for ${product.name}.`,
       "Dreams are short-lived summaries of recent work movement, not permanent memory.",
       "The host has already scoped this collection run to one workspace and one Git branch.",
-      "First call dream_list to inspect existing dreams in this scope.",
+      "First call `await tools.dream_list({})` inside `execute` to inspect existing dreams in this scope.",
       "Then decide whether the source session should create a new dream, update an existing dream, delete a stale dream, or leave dreams unchanged.",
       "Prefer updating an existing related dream over creating duplicates.",
       "When the host marks the source session context as incremental, focus on the newly added movement and merge it into existing dreams instead of restating older context.",
       "Record why the work matters, user intent, important decisions, constraints, and unresolved follow-ups.",
       "Do not summarize every message mechanically. Preserve signal that helps future host consumers understand the current work direction.",
-      "Do not perform production work. Only read the provided context and maintain dreams through the dream tools.",
+      "Do not perform production work. Only read the provided context and maintain dreams via `tools.dream_*` inside `execute`.",
     ].join("\n"),
   );
 }

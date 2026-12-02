@@ -308,12 +308,9 @@ test("todos live in the store: they survive a daemon restart and a rewind restor
         return {
           tools: [
             {
-              name: "todo_write",
+              name: "execute",
               arguments: {
-                todos: [
-                  { title: "Write", status: "pending" },
-                  { title: "Review", status: "pending" },
-                ],
+                code: 'return await tools.todo_write({ todos: [{ title: "Write", status: "pending" }, { title: "Review", status: "pending" }] });',
               },
             },
           ],
@@ -323,12 +320,9 @@ test("todos live in the store: they survive a daemon restart and a rewind restor
         return {
           tools: [
             {
-              name: "todo_write",
+              name: "execute",
               arguments: {
-                todos: [
-                  { title: "Write", status: "completed" },
-                  { title: "Review", status: "in_progress" },
-                ],
+                code: 'return await tools.todo_write({ todos: [{ title: "Write", status: "completed" }, { title: "Review", status: "in_progress" }] });',
               },
             },
           ],
@@ -373,7 +367,14 @@ test("subagent timelines are stored with the session and come back when it is re
       }
       return answeredTool(request)
         ? { text: "Parent answer" }
-        : { tools: [{ name: "subagent", arguments: { prompt: "Child task" } }] };
+        : {
+            tools: [
+              {
+                name: "execute",
+                arguments: { code: 'return await tools.subagent({ prompt: "Child task" });' },
+              },
+            ],
+          };
     },
   });
   const sessionId = activeId(host.snapshot);

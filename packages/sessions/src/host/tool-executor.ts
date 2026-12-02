@@ -7,21 +7,7 @@ import {
   createLlmImageContentPart,
   createLlmVideoContentPart,
   createLlmTextContentPart,
-  buildBuiltinHostToolDefinitions,
-  buildDreamHostToolDefinitions,
-  buildDreamReadHostToolDefinitions,
-  assertAgentModeAllowsHostTool,
-  assertFinishTaskToolAllowed,
   filterContributedToolDefinitionsForAgentMode,
-  filterHostToolDefinitionsForAgentMode,
-  isPlanAgentMode,
-  enrichUnknownToolError,
-  toolNamesFromDefinitions,
-  buildFinishTaskHostToolDefinitions,
-  buildPlanModeHostToolDefinitions,
-  buildTodoHostToolDefinitions,
-  filterLegacyHostFileToolDefinitions,
-  shouldUseApplyPatchFileTools,
   AuthorizationDecision,
   createToolExecutionTextOutput,
   JsonValue,
@@ -29,11 +15,9 @@ import {
   McpStatusSnapshot,
   type McpUiOpener,
   TOOL_CALL_TOOL_NAME,
-  isLazyToolGatewayToolName,
   authorizeLazyToolGatewayRequest,
   lookupMcpToolCallTarget,
   resolveMcpToolCallApprovalAnnotations,
-  buildLazyToolGatewayDefinitions,
   createBuiltInLazyToolGatewayBackendWithCall,
   createCompositeLazyToolGatewayBackend,
   createMcpLazyToolGatewayBackend,
@@ -51,10 +35,7 @@ import {
   type ToolApprovalRequest,
   type ToolExecutionOutput,
   ToolRequestExecutionMetadata,
-  ToolExecutor,
-  buildLspHostToolDefinitions,
   isLspDiagnosticsToolRequest,
-  requestFromGetDiagnosticsFunctionCall,
   executeGetDiagnostics,
 } from "@spiritagent/agent-core";
 import { LspService, appendLspDiagnosticsAfterWriteIfNeeded } from "@spiritagent/lsp";
@@ -104,29 +85,16 @@ function isDreamToolRequest(
   return typeof request?.name === "string" && request.name.startsWith("dream_");
 }
 
-function includesLazyToolGatewayDefinitions(definitions: JsonValue[]): boolean {
-  return toolNamesFromDefinitions(definitions).some((name) => isLazyToolGatewayToolName(name));
-}
-
-export class DesktopToolExecutor implements ToolExecutor<DesktopToolRequest> {
+export class DesktopToolExecutor {
   private readonly tools: NodeHostToolService<AskQuestionsQuestionSpec>;
   private readonly mcp: McpService;
   private readonly lsp: LspService | undefined;
-  private readonly dreamToolDefinitions: JsonValue[];
-  private readonly todoToolDefinitions: JsonValue[];
   private readonly dreamScope: HostDreamScope | undefined;
   private readonly dreamToolMode: DesktopDreamToolMode | undefined;
   private extensionToolDefinitions: JsonValue[];
   private readonly hostContributedToolsEnabled: boolean;
-  private readonly webFetchEnabled: boolean;
-  private loopToolDefinitions: JsonValue[] = [];
-  private loopToolExposureEnabled = false;
-  private planToolDefinitions: JsonValue[] = [];
   private agentMode: DesktopAgentMode = "agent";
   private activeModelCompatibilityProfile: OpenAiModelCompatibilityProfile | undefined;
-  private activeTransportConfig: LlmTransportConfig | undefined;
-  private imageGenerationAvailable = false;
-  private videoGenerationAvailable = false;
   private approvalLevel: ApprovalLevel = "default";
   private readonly mcpUiOpener: McpUiOpener | undefined;
   private readonly automationTriggerContributions:
@@ -164,15 +132,8 @@ export class DesktopToolExecutor implements ToolExecutor<DesktopToolRequest> {
     this.lsp = options.lsp;
     this.extensionToolDefinitions = [...(options.extensionToolDefinitions ?? [])];
     this.hostContributedToolsEnabled = options.hostContributedToolsEnabled === true;
-    this.webFetchEnabled = options.webFetchEnabled !== false;
     this.dreamScope = options.dreamScope;
     this.dreamToolMode = options.dreamScope ? (options.dreamToolMode ?? "collector") : undefined;
-    this.dreamToolDefinitions = !options.dreamScope
-      ? []
-      : this.dreamToolMode === "read-only"
-        ? buildDreamReadHostToolDefinitions()
-        : buildDreamHostToolDefinitions();
-    this.todoToolDefinitions = options.todoToolsEnabled ? buildTodoHostToolDefinitions() : [];
     this.tools = new NodeHostToolService<AskQuestionsQuestionSpec>(
       {
         workspaceRoot,
@@ -195,32 +156,22 @@ export class DesktopToolExecutor implements ToolExecutor<DesktopToolRequest> {
         ...(options.validateAutomationTrigger
           ? { validateAutomationTrigger: options.validateAutomationTrigger }
           : {}),
-        availableToolDefinitions: () => this.toolDefinitionsJson(),
       },
     );
   }
 
   setActiveTransportConfig(config: LlmTransportConfig): void {
-    this.activeTransportConfig = config;
     this.activeModelCompatibilityProfile = resolveOpenAiModelCompatibilityProfile(config as any);
-    this.imageGenerationAvailable =
-      "imageGeneration" in config && config.imageGeneration !== undefined;
-    this.videoGenerationAvailable =
-      "videoGeneration" in config && config.videoGeneration !== undefined;
   }
 
   setApprovalLevel(level: ApprovalLevel): void {
     this.approvalLevel = normalizeApprovalLevel(level);
   }
 
-  setLoopToolExposure(loopEnabled: boolean): void {
-    this.loopToolExposureEnabled = loopEnabled;
-    this.loopToolDefinitions = loopEnabled ? buildFinishTaskHostToolDefinitions() : [];
-  }
+  setLoopToolExposure(_loopEnabled: boolean): void {}
 
   setAgentModeToolExposure(agentMode: DesktopAgentMode): void {
     this.agentMode = agentMode;
-    this.planToolDefinitions = isPlanAgentMode(agentMode) ? buildPlanModeHostToolDefinitions() : [];
   }
 
   setPlanModeToolExposure(planMode: boolean): void {
@@ -250,61 +201,6 @@ export class DesktopToolExecutor implements ToolExecutor<DesktopToolRequest> {
     );
   }
 
-  toolDefinitionsJson(): JsonValue {
-    let builtinDefinitions = buildBuiltinHostToolDefinitions(
-      this.tools.toolDefinitionEnvironment(),
-    );
-    if (!this.imageGenerationAvailable) {
-      builtinDefinitions = builtinDefinitions.filter(
-        (definition) => toolDefinitionName(definition) !== "generate_image",
-      );
-    }
-    if (!this.videoGenerationAvailable) {
-      builtinDefinitions = builtinDefinitions.filter(
-        (definition) => toolDefinitionName(definition) !== "generate_video",
-      );
-    }
-    if (!this.webFetchEnabled) {
-      builtinDefinitions = builtinDefinitions.filter(
-        (definition) => toolDefinitionName(definition) !== "web_fetch",
-      );
-    }
-
-    if (
-      this.activeTransportConfig !== undefined &&
-      shouldUseApplyPatchFileTools(this.activeTransportConfig, { agentMode: this.agentMode })
-    ) {
-      builtinDefinitions = filterLegacyHostFileToolDefinitions(builtinDefinitions);
-    }
-
-    const mergedHostDefinitions = filterHostToolDefinitionsForAgentMode(
-      [
-        ...builtinDefinitions,
-        ...this.loopToolDefinitions,
-        ...this.planToolDefinitions,
-        ...this.dreamToolDefinitions,
-        ...this.todoToolDefinitions,
-      ],
-      this.agentMode,
-    );
-    const hostDefinitionItems = Array.isArray(mergedHostDefinitions) ? mergedHostDefinitions : [];
-    const mcpDefinitions = this.mcp.toolDefinitionsJson();
-    const builtInLazyGatewayDefinitions =
-      this.builtInLazyToolIndex().length > 0 && !includesLazyToolGatewayDefinitions(mcpDefinitions)
-        ? buildLazyToolGatewayDefinitions()
-        : [];
-
-    return mergeToolDefinitions(
-      ...hostDefinitionItems,
-      ...builtInLazyGatewayDefinitions,
-      ...this.extensionToolDefinitions,
-      ...mcpDefinitions,
-      ...(this.lsp?.enabled
-        ? buildLspHostToolDefinitions(this.lsp.readyProvidersForToolDefinitions())
-        : []),
-    );
-  }
-
   lspServiceSnapshot(): LspService | undefined {
     return this.lsp?.enabled ? this.lsp : undefined;
   }
@@ -315,27 +211,6 @@ export class DesktopToolExecutor implements ToolExecutor<DesktopToolRequest> {
 
   async parseCommand(_message: string): Promise<DesktopToolRequest> {
     throw new Error("The current desktop host does not implement manual tool command parsing.");
-  }
-
-  async requestFromFunctionCall(name: string, argumentsJson: string): Promise<DesktopToolRequest> {
-    const availableDefinitions = this.toolDefinitionsJson();
-    assertFinishTaskToolAllowed(name, this.loopToolExposureEnabled, availableDefinitions);
-    assertAgentModeAllowsHostTool(name, this.agentMode, availableDefinitions);
-    try {
-      const localMcpRequest = await this.mcp.requestFromFunctionCall(name, argumentsJson);
-      if (localMcpRequest) {
-        return localMcpRequest as unknown as DesktopToolRequest;
-      }
-      const lspRequest = requestFromGetDiagnosticsFunctionCall(name, argumentsJson);
-      if (lspRequest) {
-        return lspRequest as unknown as DesktopToolRequest;
-      }
-      const request = await this.tools.requestFromFunctionCall(name, argumentsJson);
-      this.assertAllowedDreamToolRequest(request);
-      return request;
-    } catch (error) {
-      throw enrichUnknownToolError(error, name, toolNamesFromDefinitions(availableDefinitions));
-    }
   }
 
   async authorize(request: DesktopToolRequest): Promise<AuthorizationDecision> {
@@ -497,12 +372,6 @@ export class DesktopToolExecutor implements ToolExecutor<DesktopToolRequest> {
 
   backgroundStatusText(request: DesktopToolRequest): string | undefined {
     const jsonRequest = request as JsonValue;
-    if (this.mcp.isFetchMcpResourceToolRequest(jsonRequest)) {
-      return this.mcp.fetchMcpResourceBackgroundStatusText(jsonRequest);
-    }
-    if (this.mcp.isLazyToolGatewayToolRequest(jsonRequest)) {
-      return this.mcp.lazyToolGatewayBackgroundStatusText(jsonRequest);
-    }
     if (this.mcp.isToolRequest(jsonRequest)) {
       return this.mcp.backgroundStatusText(request as unknown as McpToolRequest);
     }
@@ -687,38 +556,4 @@ function isExtensionToolRequest(
   request: DesktopToolRequest,
 ): request is Extract<DesktopToolRequest, { name: "extension_tool" }> {
   return typeof request === "object" && request !== null && request.name === "extension_tool";
-}
-
-function mergeToolDefinitions(...definitions: JsonValue[]): JsonValue {
-  const seenNames = new Set<string>();
-
-  return definitions.filter((definition) => {
-    const name = toolDefinitionName(definition);
-    if (!name) {
-      return true;
-    }
-    if (seenNames.has(name)) {
-      console.warn(`[desktop-host] duplicate tool definition dropped: ${name}`);
-      return false;
-    }
-    seenNames.add(name);
-    return true;
-  });
-}
-
-function toolDefinitionName(value: JsonValue): string | undefined {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return undefined;
-  }
-
-  const candidateFunction = "function" in value ? value.function : undefined;
-  if (
-    typeof candidateFunction !== "object" ||
-    candidateFunction === null ||
-    Array.isArray(candidateFunction)
-  ) {
-    return undefined;
-  }
-
-  return typeof candidateFunction.name === "string" ? candidateFunction.name : undefined;
 }

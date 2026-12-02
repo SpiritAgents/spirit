@@ -20,6 +20,7 @@ const CATEGORY_I18N_KEY: Record<ProcessToolCategory, string> = {
   diagnose: "process.diagnosed",
   generate: "process.generated",
   run: "process.ran",
+  delegate: "process.delegated",
   other: "process.other",
 };
 

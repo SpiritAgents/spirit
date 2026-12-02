@@ -104,7 +104,19 @@ describe("MCP Apps protocol, model-context filtering, and proxy enforcement", ()
     assert.ok(resourceUris.includes("data://demo/readme"));
     assert.ok(!resourceUris.includes("ui://demo/dashboard"));
 
-    await assert.rejects(() => service.describeTool("demo-apps", "app_only_refresh"), /app-only/i);
+    await assert.rejects(
+      () =>
+        service.executeLazyToolGatewayToolRequestWithUi({
+          kind: "lazyToolGateway",
+          name: "tool_call",
+          argumentsJson: JSON.stringify({
+            provider: "mcp",
+            server: "demo-apps",
+            tool: "app_only_refresh",
+          }),
+        }),
+      /app-only/i,
+    );
 
     await assert.rejects(
       () =>

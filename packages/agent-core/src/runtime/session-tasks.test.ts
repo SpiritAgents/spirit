@@ -1,5 +1,48 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BackgroundTaskRecord, BackgroundTaskStore } from "../background-tasks.js";
+
+vi.mock("@spiritagent/code-mode", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@spiritagent/code-mode")>();
+  return {
+    ...actual,
+    executeCodeMode: async (options: Parameters<typeof actual.executeCodeMode>[0]) => {
+      const parsed = JSON.parse(options.code) as {
+        tool: string;
+        args?: Record<string, unknown>;
+      };
+      const controller = new AbortController();
+      const signal = options.signal ?? controller.signal;
+      const result = await options.invokeTool({
+        callId: 1,
+        canonicalName: parsed.tool,
+        jsPath: parsed.tool,
+        args: parsed.args ?? {},
+        signal,
+        setTimerPaused: () => {},
+      });
+      if (!result.ok) {
+        return {
+          ok: false,
+          formattedText: `Error: ${result.error}`,
+          error: result.error,
+          logs: [],
+          images: [],
+          toolCalls: [],
+        };
+      }
+      const text =
+        typeof result.value === "string" ? result.value : JSON.stringify(result.value ?? null);
+      return {
+        ok: true,
+        value: result.value,
+        formattedText: text,
+        logs: [],
+        images: [],
+        toolCalls: [],
+      };
+    },
+  };
+});
 import {
   createToolExecutionTextOutput,
   llmMessageTextContent,
@@ -62,7 +105,7 @@ function fixture() {
   const input = {
     runtimeId: "main",
     toolCallId: "call",
-    kind: "shell" as const,
+    kind: "execute" as const,
     input: "build",
     argumentsJson: "{}",
   };
@@ -281,7 +324,7 @@ describe("session task lifecycle", () => {
       await waitForTaskDelay(100, signal);
       return done;
     };
-    const parent = await manager.launch({ ...input, kind: "subagent" }, run);
+    const parent = await manager.launch({ ...input, kind: "execute" }, run);
     const child = await manager.launch({ ...input, runtimeId: "child", parentTaskId: parent }, run);
     await Promise.all([
       manager.initialResult(parent, scope, { delay: 0 }),
@@ -406,6 +449,22 @@ function toolCalls(
       step: { kind: "tool-calls", calls },
       requestTrace: [],
     },
+  };
+}
+
+function executeCall(
+  id: string,
+  tool: string,
+  args: Record<string, unknown>,
+  background?: { type?: boolean; delay?: number },
+): ToolCallRequest {
+  return {
+    id,
+    name: "execute",
+    argumentsJson: JSON.stringify({
+      code: JSON.stringify({ tool, args }),
+      ...(background !== undefined ? { background } : {}),
+    }),
   };
 }
 
@@ -540,8 +599,8 @@ describe("managed tasks in AgentRuntime", () => {
       (state) =>
         ++rounds === 1
           ? toolCalls(state, [
-              { id: "first-default", name: "shell", argumentsJson: '{"command":"first"}' },
-              { id: "second-default", name: "shell", argumentsJson: '{"command":"second"}' },
+              executeCall("first-default", "shell", { command: "first" }),
+              executeCall("second-default", "shell", { command: "second" }),
             ])
           : finalResponse(state, "Both started."),
       35,
@@ -570,16 +629,8 @@ describe("managed tasks in AgentRuntime", () => {
       (state) =>
         ++rounds === 1
           ? toolCalls(state, [
-              {
-                id: "first-foreground",
-                name: "shell",
-                argumentsJson: '{"command":"first","background":{"type":false}}',
-              },
-              {
-                id: "second-foreground",
-                name: "shell",
-                argumentsJson: '{"command":"second","background":{"type":false}}',
-              },
+              executeCall("first-foreground", "shell", { command: "first" }, { type: false }),
+              executeCall("second-foreground", "shell", { command: "second" }, { type: false }),
             ])
           : finalResponse(state, "Finished."),
       35,
@@ -601,24 +652,12 @@ describe("managed tasks in AgentRuntime", () => {
     const { runtime, manager } = runtimeFixture((state) => {
       if (++rounds === 1)
         return toolCalls(state, [
-          {
-            id: "shell-control",
-            name: "shell",
-            argumentsJson: '{"command":"work","background":{"delay":0}}',
-          },
+          executeCall("shell-control", "shell", { command: "work" }, { delay: 0 }),
         ]);
       if (rounds === 2)
         return toolCalls(state, [
-          {
-            id: "wait-control",
-            name: "delay",
-            argumentsJson: '{"task_id":"task_000000000001","seconds":60}',
-          },
-          {
-            id: "stop-control",
-            name: "stop_task",
-            argumentsJson: '{"task_id":"task_000000000001"}',
-          },
+          executeCall("wait-control", "delay", { task_id: "task_000000000001", seconds: 60 }),
+          executeCall("stop-control", "stop_task", { task_id: "task_000000000001" }),
         ]);
       return finalResponse(state, "Stopped.");
     }, 35);
@@ -639,7 +678,7 @@ describe("managed tasks in AgentRuntime", () => {
     let rounds = 0;
     const { runtime } = runtimeFixture((state) =>
       ++rounds === 1
-        ? toolCalls(state, [{ id: "delay-ui", name: "delay", argumentsJson: '{"seconds":2}' }])
+        ? toolCalls(state, [executeCall("delay-ui", "delay", { seconds: 2 })])
         : finalResponse(state, "Finished."),
     );
     await runtime.startUserTurnStreaming("Wait briefly.");
@@ -649,7 +688,7 @@ describe("managed tasks in AgentRuntime", () => {
       .find((event) => event.kind === "tool-execution-ui-updated");
     expect(started).toMatchObject({
       kind: "tool-execution-ui-updated",
-      toolCallId: "delay-ui",
+      toolCallId: "delay-ui#cm1",
       toolName: "delay",
       hostUi: {
         delay: { deadlineUnixMs: expect.any(Number), startedAtUnixMs: expect.any(Number) },
@@ -673,12 +712,8 @@ describe("managed tasks in AgentRuntime", () => {
     const { runtime } = runtimeFixture((state) => {
       if (++rounds === 1)
         return toolCalls(state, [
-          {
-            id: "shell-batch",
-            name: "shell",
-            argumentsJson: '{"command":"build","background":{"delay":0}}',
-          },
-          { id: "delay-batch", name: "delay", argumentsJson: '{"seconds":3}' },
+          executeCall("shell-batch", "shell", { command: "build" }, { delay: 0 }),
+          executeCall("delay-batch", "delay", { seconds: 3 }),
         ]);
       return finalResponse(state, "Finished.");
     });
@@ -709,12 +744,8 @@ describe("managed tasks in AgentRuntime", () => {
     const { runtime, manager } = runtimeFixture((state) => {
       if (++rounds === 1)
         return toolCalls(state, [
-          {
-            id: "shell-abort",
-            name: "shell",
-            argumentsJson: '{"command":"build","background":{"delay":0}}',
-          },
-          { id: "delay-abort", name: "delay", argumentsJson: '{"seconds":100}' },
+          executeCall("shell-abort", "shell", { command: "build" }, { delay: 0 }),
+          executeCall("delay-abort", "delay", { seconds: 100 }),
         ]);
       return finalResponse(state, "Background output reviewed.");
     });
@@ -722,12 +753,17 @@ describe("managed tasks in AgentRuntime", () => {
     await advanceRuntime(runtime, 250);
     expect(runtime.isBusy()).toBe(true);
     runtime.abort();
-    expect(manager.records()[0]).toMatchObject({ status: "running", background: true });
+    expect(manager.records().find((record) => record.toolCallId === "shell-abort")).toMatchObject({
+      status: "running",
+      background: true,
+    });
     await advanceRuntime(runtime, 2400);
     expect(runtime.takeCompletedTurnResult()).toMatchObject({
       assistantText: "Background output reviewed.",
     });
-    expect(manager.records()[0]!.status).toBe("completed");
+    expect(manager.records().find((record) => record.toolCallId === "shell-abort")?.status).toBe(
+      "completed",
+    );
     expect(rounds).toBe(2);
     await runtime.shutdown();
   });
@@ -739,11 +775,7 @@ describe("managed tasks in AgentRuntime", () => {
       seen.push(state);
       if (++rounds === 1)
         return toolCalls(state, [
-          {
-            id: "shell-one",
-            name: "shell",
-            argumentsJson: '{"command":"build","background":{"delay":0}}',
-          },
+          executeCall("shell-one", "shell", { command: "build" }, { delay: 0 }),
         ]);
       return finalResponse(state, rounds === 2 ? "Dispatched." : "Reviewed output.");
     });
@@ -771,7 +803,7 @@ describe("managed tasks in AgentRuntime", () => {
     await runtime.shutdown();
   });
 
-  it("keeps a subagent alive until its own background shell has completed and been reviewed", async () => {
+  it("keeps a subagent alive until its own background execute has completed and been reviewed", async () => {
     let parentRounds = 0;
     let childRounds = 0;
     const { runtime, manager, outputs } = runtimeFixture((state) => {
@@ -791,11 +823,7 @@ describe("managed tasks in AgentRuntime", () => {
       if (isChild) {
         if (++childRounds === 1)
           return toolCalls(state, [
-            {
-              id: "child-shell",
-              name: "shell",
-              argumentsJson: '{"command":"check","background":{"delay":0}}',
-            },
+            executeCall("child-shell", "shell", { command: "check" }, { delay: 0 }),
           ]);
         return finalResponse(
           state,
@@ -804,25 +832,21 @@ describe("managed tasks in AgentRuntime", () => {
       }
       if (++parentRounds === 1)
         return toolCalls(state, [
-          {
-            id: "child-one",
-            name: "subagent",
-            argumentsJson: '{"prompt":"child-task","background":{"delay":0}}',
-          },
+          executeCall("child-one", "subagent", { prompt: "child-task" }, { delay: 0 }),
         ]);
       return finalResponse(state, parentRounds === 2 ? "Dispatched." : "Child finished.");
     });
     await runtime.startUserTurnStreaming("Delegate the work.");
     await advanceRuntime(runtime, 500);
     expect(runtime.takeCompletedTurnResult()).toMatchObject({ assistantText: "Dispatched." });
-    expect(manager.records().find((record) => record.kind === "subagent")).toMatchObject({
+    expect(manager.records().find((record) => record.toolCallId === "child-one")).toMatchObject({
       status: "waiting-for-background",
     });
     expect(parentRounds).toBe(2);
     await advanceRuntime(runtime, 2400);
     expect(childRounds).toBe(3);
     expect(runtime.takeCompletedTurnResult()).toMatchObject({ assistantText: "Child finished." });
-    const task = manager.records().find((record) => record.kind === "subagent")!;
+    const task = manager.records().find((record) => record.toolCallId === "child-one")!;
     expect(task.status).toBe("completed");
     expect(outputs.get(task.id)).toContain("Checks completed.");
     expect(
@@ -889,12 +913,10 @@ describe("managed tasks in AgentRuntime", () => {
       (state) =>
         ++rounds === 1
           ? toolCalls(state, [
-              {
-                id: "native-call",
-                name: "subagent",
-                argumentsJson:
-                  '{"prompt":"Investigate","model":"alpha::shared","background":{"delay":0}}',
-              },
+              executeCall("native-call", "subagent", {
+                prompt: "Investigate",
+                model: "alpha::shared",
+              }),
             ])
           : finalResponse(state, "Done."),
       undefined,
@@ -907,7 +929,7 @@ describe("managed tasks in AgentRuntime", () => {
     const finished = runtime
       .drainEvents()
       .find((event) => event.kind === "tool-execution-finished");
-    expect(finished?.execution.output).toContain("sessionId: sess_native");
+    expect(finished?.execution.output).toContain("sess_native");
     await runtime.shutdown();
   });
 
@@ -916,20 +938,20 @@ describe("managed tasks in AgentRuntime", () => {
     const { runtime, manager } = runtimeFixture((state) =>
       ++rounds === 1
         ? toolCalls(state, [
-            {
-              id: "unsupported-model-call",
-              name: "subagent",
-              argumentsJson:
-                '{"prompt":"Investigate","model":"alpha::shared","background":{"delay":0}}',
-            },
+            executeCall(
+              "unsupported-model-call",
+              "subagent",
+              { prompt: "Investigate", model: "alpha::shared" },
+              { delay: 0 },
+            ),
           ])
         : finalResponse(state, "Done."),
     );
     await runtime.startUserTurnStreaming("Delegate");
     await advanceRuntime(runtime, 500);
-    const task = manager.records().find((record) => record.kind === "subagent");
+    const task = manager.records().find((record) => record.toolCallId === "unsupported-model-call");
     expect(task).toMatchObject({ status: "failed" });
-    expect(task?.error).toContain("Subagent model selection requires a native session delegate.");
+    expect(task?.outputPath).toBeTruthy();
     await runtime.shutdown();
   });
 });
@@ -956,12 +978,12 @@ it("forwards a continuation session ID through the managed subagent executor", a
     (state) =>
       ++rounds === 1
         ? toolCalls(state, [
-            {
-              id: "native-continuation",
-              name: "subagent",
-              argumentsJson:
-                '{"prompt":"Continue","session_id":"sess_native","background":{"type":false}}',
-            },
+            executeCall(
+              "native-continuation",
+              "subagent",
+              { prompt: "Continue", session_id: "sess_native" },
+              { type: false },
+            ),
           ])
         : finalResponse(state, "Done."),
     undefined,

@@ -28,44 +28,10 @@ export const FILE_DIFF_TOOL_NAMES = new Set([
 ]);
 
 /** Consistent with delete-file-line-delta / readWorkspaceTextFile. */
-export const FILE_TOOL_DIFF_MAX_BYTES = 2 * 1024 * 1024;
-
-/** Upper bound for the full argument JSON of a file tool persisted in the conversation (roughly the sum of the two diff-side text limits). */
-export const FILE_TOOL_DIFF_ARGUMENTS_JSON_MAX_BYTES = 8 * 1024 * 1024;
-
-export function serializeFileToolDiffArgumentsJson(request: unknown): string | undefined {
-  const json = JSON.stringify(request);
-  if (new TextEncoder().encode(json).length > FILE_TOOL_DIFF_ARGUMENTS_JSON_MAX_BYTES) {
-    return undefined;
-  }
-  return json;
-}
+const FILE_TOOL_DIFF_MAX_BYTES = 2 * 1024 * 1024;
 
 function fileToolDiffArgumentsJsonForTool(tool: ToolBlockSnapshot): string | undefined {
-  if (tool.phase === "preview") {
-    return tool.streamingArgumentsJson;
-  }
-  return tool.fileToolDiffArgumentsJson ?? tool.streamingArgumentsJson;
-}
-
-/** On upsert during the approval/execution phases, keep the preview streaming arguments or the existing full JSON, so the diff resolver keeps a raw-request JSON even when the phase block's argsExcerpt is approval-shaped. */
-export function preserveFileToolDiffArguments(
-  toolName: string,
-  attached: ToolBlockSnapshot,
-  prior?: ToolBlockSnapshot,
-): ToolBlockSnapshot {
-  if (!FILE_DIFF_TOOL_NAMES.has(toolName)) {
-    return attached;
-  }
-  if (attached.fileToolDiffArgumentsJson?.trim()) {
-    return attached;
-  }
-  const fromPrior =
-    prior?.fileToolDiffArgumentsJson?.trim() || prior?.streamingArgumentsJson?.trim();
-  if (!fromPrior) {
-    return attached;
-  }
-  return { ...attached, fileToolDiffArgumentsJson: fromPrior };
+  return tool.fileToolDiffArgumentsJson;
 }
 
 export type FileToolDiffSource = {
@@ -87,12 +53,12 @@ function textExceedsDiffLimit(text: string): boolean {
   return new TextEncoder().encode(text).length > FILE_TOOL_DIFF_MAX_BYTES;
 }
 
-export function planRelativePath(planName: string): string {
+function planRelativePath(planName: string): string {
   const slug = planName.trim();
   return `plans/${slug}.md`;
 }
 
-/** Resolve the plans/{name}.md path of create_plan from the tool snapshot or streaming JSON. */
+/** Resolve the plans/{name}.md path of create_plan from the tool snapshot. */
 export function resolvePlanRelativePath(
   tool: ToolBlockSnapshot,
   argumentsJson?: string,
@@ -121,7 +87,7 @@ export function resolvePlanRelativePath(
   return undefined;
 }
 
-export function extractPathFromRequest(
+function extractPathFromRequest(
   toolName: string,
   record: Record<string, unknown>,
 ): string | undefined {
@@ -133,7 +99,7 @@ export function extractPathFromRequest(
   return typeof pathValue === "string" && pathValue.trim() ? pathValue.trim() : undefined;
 }
 
-export function parseRequestRecord(
+function parseRequestRecord(
   tool: ToolBlockSnapshot,
   argumentsJson?: string,
 ): Record<string, unknown> | undefined {
@@ -415,7 +381,6 @@ export function resolveFileToolDiffSource(
   }
 
   if (
-    tool.phase !== "preview" &&
     !fileToolDiffArgumentsJsonForTool(tool)?.trim() &&
     tool.argsExcerpt &&
     argsExcerptLooksTruncated(tool.argsExcerpt)

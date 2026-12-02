@@ -17,7 +17,7 @@ test("buildMcpCatalogSystemMessage returns undefined for empty catalog", () => {
   );
 });
 
-test("buildMcpCatalogSystemMessage lists MCP tools and references gateway tools", () => {
+test("buildMcpCatalogSystemMessage lists MCP tools with Code Mode JS paths", () => {
   const message = buildMcpCatalogSystemMessage({
     servers: [
       {
@@ -35,10 +35,10 @@ test("buildMcpCatalogSystemMessage lists MCP tools and references gateway tools"
   });
 
   assert.ok(message?.includes("<mcp_catalog>"));
-  assert.ok(message?.includes("tool_describe"));
-  assert.ok(message?.includes("tool_call"));
+  assert.ok(message?.includes("describe(name)"));
+  assert.ok(message?.includes("await tools.<path>(args)"));
   assert.ok(message?.includes('<mcp-server name="github"'));
-  assert.ok(message?.includes('<tool name="create_issue">'));
+  assert.ok(message?.includes('<tool path="github.create_issue">'));
   assert.ok(message?.includes("Create a repository issue."));
 });
 

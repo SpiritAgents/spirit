@@ -24,7 +24,6 @@ import type { QueuedUserTurn } from "./message-queue.js";
 import type { PendingWorktreeBootstrap } from "./worktree-bootstrap-card.js";
 import type { DesktopTimelineSegmentKind, DesktopMessageTimeline } from "./message-timeline.js";
 import { createSessionId } from "../session-id.js";
-import { rehydrateFinishTaskNoticesForRestoredSession } from "./finish-task-notice-rehydrate.js";
 import { nextMessageIdFromMessages, type RestoredSessionState } from "./sessions.js";
 import type { SubagentConversationProjection } from "./subagent-conversation-projection.js";
 import { DesktopMessageTimeline as TimelineCtor } from "./message-timeline.js";
@@ -210,11 +209,7 @@ export function sessionBundleFromRestored(
     restored.messages.length === 0 &&
     restored.archiveHistory.length === 0;
   const messageTimeline = createTimeline(restored.messages, restored.desktopMessageTimeline);
-  const messages = rehydrateFinishTaskNoticesForRestoredSession({
-    messages: restored.messages,
-    messageTimeline,
-    archiveHistory: restored.archiveHistory,
-  });
+  const messages = messageTimeline.toMessages();
   return {
     id,
     draft,

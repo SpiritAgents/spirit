@@ -19,6 +19,8 @@ export interface SessionTaskContext {
   taskId: string;
   signal: AbortSignal;
   writeOutput(text: string): Promise<void>;
+  /** Pause or resume the background-handoff timer (e.g. while waiting on user approval). */
+  setHandoffTimerPaused?(paused: boolean): void;
   update(
     metadata: Partial<
       Pick<
@@ -65,6 +67,8 @@ interface TaskEntry {
   failure?: Error;
   stopping: boolean;
   releaseForeground?(): void;
+  handoffPauseCount: number;
+  handoffPauseListeners: Set<(paused: boolean) => void>;
 }
 
 export type SessionTaskInitialResult =
@@ -78,6 +82,84 @@ export type SessionTaskInitialResult =
 
 function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
+}
+
+/** Pauseable delay used for background-handoff timers so user approval wait time is excluded. */
+function waitForPauseableTaskDelay(
+  seconds: number,
+  entry: TaskEntry,
+  signal?: AbortSignal,
+): Promise<void> {
+  validateWaitSeconds(seconds);
+  signal?.throwIfAborted();
+  if (seconds === 0) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    let remainingMs = seconds * 1000;
+    let startedAt: number | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const cleanup = (): void => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      signal?.removeEventListener("abort", onAbort);
+      entry.handoffPauseListeners.delete(onPauseChange);
+    };
+
+    const onAbort = (): void => {
+      cleanup();
+      reject(signal?.reason ?? new Error("Delay cancelled."));
+    };
+
+    const startTick = (): void => {
+      if (timer !== undefined || entry.handoffPauseCount > 0) return;
+      if (remainingMs <= 0) {
+        cleanup();
+        resolve();
+        return;
+      }
+      startedAt = performance.now();
+      timer = setTimeout(
+        () => {
+          timer = undefined;
+          if (startedAt !== undefined) {
+            remainingMs -= performance.now() - startedAt;
+            startedAt = undefined;
+          }
+          if (remainingMs <= 0) {
+            cleanup();
+            resolve();
+          } else {
+            startTick();
+          }
+        },
+        Math.min(remainingMs, 2_147_483_647),
+      );
+    };
+
+    const stopTick = (): void => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      if (startedAt !== undefined) {
+        remainingMs = Math.max(remainingMs - (performance.now() - startedAt), 0);
+        startedAt = undefined;
+      }
+    };
+
+    const onPauseChange = (paused: boolean): void => {
+      if (paused) stopTick();
+      else startTick();
+    };
+
+    signal?.addEventListener("abort", onAbort, { once: true });
+    entry.handoffPauseListeners.add(onPauseChange);
+    startTick();
+  });
 }
 
 /** Long waits use bounded timer slices rather than the platform's overflowing timeout coercion. */
@@ -239,6 +321,8 @@ export class SessionTaskManager {
       stopping: this.closing || this.cancellation !== undefined,
       initialDelivered: false,
       settled: false,
+      handoffPauseCount: 0,
+      handoffPauseListeners: new Set(),
     };
     if (entry.stopping) entry.controller.abort(new Error("The task host is stopping owned work."));
     const stopForeground = (): void => {
@@ -256,6 +340,18 @@ export class SessionTaskManager {
     const context: SessionTaskContext = {
       taskId: record.id,
       signal: entry.controller.signal,
+      setHandoffTimerPaused: (paused: boolean) => {
+        const wasPaused = entry.handoffPauseCount > 0;
+        entry.handoffPauseCount = paused
+          ? entry.handoffPauseCount + 1
+          : Math.max(0, entry.handoffPauseCount - 1);
+        const nowPaused = entry.handoffPauseCount > 0;
+        if (wasPaused !== nowPaused) {
+          for (const listener of entry.handoffPauseListeners) {
+            listener(nowPaused);
+          }
+        }
+      },
       writeOutput: (text) =>
         this.mutate(entry, async () => {
           await this.options.store.appendOutput(record.id, text);
@@ -345,8 +441,9 @@ export class SessionTaskManager {
       ];
       if (background?.type !== false) {
         waiters.push(
-          waitForTaskDelay(
+          waitForPauseableTaskDelay(
             background?.delay ?? DEFAULT_BACKGROUND_DELAY_SECONDS,
+            entry,
             timer.signal,
           ).then(() => true),
         );
@@ -572,15 +669,8 @@ export function formatTaskInitialResult(
     `Task ${result.record.status}.`,
     `task_id: ${result.record.id}`,
     `output_path: ${JSON.stringify(result.record.outputPath)}`,
-    ...(result.record.sessionId ? [`sessionId: ${result.record.sessionId}`] : []),
-    ...(result.record.sessionTranscript
-      ? [`sessionTranscript: ${JSON.stringify(result.record.sessionTranscript)}`]
-      : []),
-    ...(result.record.worktreePath
-      ? [`worktree_path: ${JSON.stringify(result.record.worktreePath)}`]
-      : []),
     `elapsed_seconds: ${result.record.elapsedMs / 1000}`,
-    "Use delay to wait, read_file to inspect the output, or stop_task to stop it.",
+    "Use tools.delay(...) to wait, tools.read_file(...) to inspect the output, or tools.stop_task(...) to stop it.",
     ...(result.outputTail ? ["", "Latest output:", result.outputTail] : []),
   ].join("\n");
 }
