@@ -21,6 +21,10 @@ import {
 export interface EventMapperState {
   /** Length of thinking text already sent to the client */
   sentThinkingLength: number;
+  /** Tool call IDs already announced to the client with a `tool_call` notification */
+  announcedToolCalls: Set<string>;
+  /** Tool call IDs that reported `tool-call-started` and have not finished */
+  startedToolCalls: Set<string>;
   tasks: Set<string>;
   outputs: Map<string, string>;
 }
@@ -29,7 +33,30 @@ export interface EventMapperState {
  * Creates a fresh per-session mapper state.
  */
 export function createEventMapperState(): EventMapperState {
-  return { sentThinkingLength: 0, tasks: new Set(), outputs: new Map() };
+  return {
+    sentThinkingLength: 0,
+    announcedToolCalls: new Set(),
+    startedToolCalls: new Set(),
+    tasks: new Set(),
+    outputs: new Map(),
+  };
+}
+
+function forgetToolCall(state: EventMapperState, toolCallId: string): void {
+  state.announcedToolCalls.delete(toolCallId);
+  state.startedToolCalls.delete(toolCallId);
+  state.outputs.delete(toolCallId);
+}
+
+/**
+ * Model-assigned tool call IDs can repeat in a later turn, and an interrupted
+ * call never reports `tool-execution-finished`. A preview or start for an ID
+ * that already started is therefore a new call, so its stale state is dropped.
+ */
+function forgetReusedToolCall(state: EventMapperState, toolCallId: string): void {
+  if (state.startedToolCalls.has(toolCallId)) {
+    forgetToolCall(state, toolCallId);
+  }
 }
 
 /**
@@ -82,13 +109,19 @@ export function mapRuntimeEventToUpdate(
       return undefined;
 
     case "streaming-tool-preview": {
+      if (event.toolName === "finish_task") {
+        return undefined;
+      }
+      forgetReusedToolCall(state, event.toolCallId);
+      const alreadyAnnounced = state.announcedToolCalls.has(event.toolCallId);
+      state.announcedToolCalls.add(event.toolCallId);
       const kind = mapToolNameToKind(event.toolName);
       const title = buildToolCallTitle(event.toolName, event.argumentsJson);
       const locations = extractToolCallLocations(event.argumentsJson);
       return {
         sessionId,
         update: {
-          sessionUpdate: "tool_call",
+          sessionUpdate: alreadyAnnounced ? "tool_call_update" : "tool_call",
           toolCallId: event.toolCallId,
           title,
           kind,
@@ -98,7 +131,32 @@ export function mapRuntimeEventToUpdate(
       } as schema.SessionNotification;
     }
 
-    case "tool-call-started":
+    case "tool-call-started": {
+      if (event.toolName === "finish_task") {
+        return undefined;
+      }
+      forgetReusedToolCall(state, event.toolCallId);
+      state.startedToolCalls.add(event.toolCallId);
+      if (!state.announcedToolCalls.has(event.toolCallId)) {
+        state.announcedToolCalls.add(event.toolCallId);
+        const kind = mapToolNameToKind(event.toolName);
+        const title = buildToolCallTitle(event.toolName, event.request);
+        const locations = extractToolCallLocations(event.request);
+        return {
+          sessionId,
+          update: {
+            sessionUpdate: "tool_call",
+            toolCallId: event.toolCallId,
+            title,
+            kind,
+            status: "in_progress",
+            ...(locations.length > 0 ? { locations } : {}),
+            ...(event.parentToolCallId
+              ? { _meta: { parentToolCallId: event.parentToolCallId } }
+              : {}),
+          },
+        } as schema.SessionNotification;
+      }
       return {
         sessionId,
         update: {
@@ -107,17 +165,39 @@ export function mapRuntimeEventToUpdate(
           status: "in_progress",
         },
       } as schema.SessionNotification;
+    }
 
     case "tool-execution-finished": {
       const ex = event.execution;
-      state.outputs.delete(ex.toolCallId);
-      const content = formatToolExecutionOutput(ex.output);
+      forgetToolCall(state, ex.toolCallId);
+      if (ex.toolName === "finish_task") {
+        if (ex.failed) {
+          return undefined;
+        }
+        return {
+          sessionId,
+          update: {
+            sessionUpdate: "agent_message_chunk",
+            content: {
+              type: "text",
+              // agent_message_chunk is append-only; keep the notice its own paragraph.
+              text: `\n\n${formatFinishTaskNotice(ex.request, ex.output)}\n\n`,
+            },
+          },
+        } as schema.SessionNotification;
+      }
+      const providerTool = readProviderToolHostUi(ex.hostUi);
+      const content =
+        providerTool?.suppressExpand && !ex.failed
+          ? undefined
+          : formatToolExecutionOutput(ex.output);
       return {
         sessionId,
         update: {
           sessionUpdate: "tool_call_update",
           toolCallId: ex.toolCallId,
           status: ex.failed ? "failed" : "completed",
+          ...(providerTool?.label ? { title: providerTool.label } : {}),
           ...(content !== undefined ? { content } : {}),
         },
       } as schema.SessionNotification;
@@ -276,4 +356,54 @@ function formatToolExecutionOutput(
 function truncateOutput(text: string, maxLen = 4000): string {
   if (text.length <= maxLen) return text;
   return text.slice(0, maxLen) + `\n… [truncated ${text.length - maxLen} chars]`;
+}
+
+const FINISH_TASK_DEFAULT_OUTPUT = "Task marked complete.";
+
+function formatFinishTaskNotice(
+  request: JsonValue,
+  output: string | import("@spiritagent/agent-core").ToolExecutionOutput,
+): string {
+  if (typeof request === "object" && request !== null && !Array.isArray(request)) {
+    const summary = (request as Record<string, unknown>)["summary"];
+    if (typeof summary === "string" && summary.trim().length > 0) {
+      return `Task completed: ${summary.trim()}.`;
+    }
+  }
+  const text =
+    typeof output === "string"
+      ? output.trim()
+      : typeof output === "object" && output !== null && "summaryText" in output
+        ? String((output as { summaryText?: unknown }).summaryText ?? "").trim()
+        : "";
+  if (text.length > 0 && text !== FINISH_TASK_DEFAULT_OUTPUT) {
+    return `Task completed: ${text}.`;
+  }
+  return "Task completed.";
+}
+
+function readProviderToolHostUi(
+  hostUi: unknown,
+): { label?: string; suppressExpand?: boolean } | undefined {
+  if (typeof hostUi !== "object" || hostUi === null || Array.isArray(hostUi)) {
+    return undefined;
+  }
+  const providerTool = (hostUi as Record<string, unknown>)["providerTool"];
+  if (typeof providerTool !== "object" || providerTool === null || Array.isArray(providerTool)) {
+    return undefined;
+  }
+  const record = providerTool as Record<string, unknown>;
+  const label =
+    typeof record["label"] === "string" && record["label"].trim().length > 0
+      ? record["label"].trim()
+      : undefined;
+  const suppressExpand =
+    typeof record["suppressExpand"] === "boolean" ? record["suppressExpand"] : undefined;
+  if (label === undefined && suppressExpand === undefined) {
+    return undefined;
+  }
+  return {
+    ...(label !== undefined ? { label } : {}),
+    ...(suppressExpand !== undefined ? { suppressExpand } : {}),
+  };
 }

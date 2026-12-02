@@ -59,8 +59,6 @@ pub(crate) fn task_tool_message(
     let record: TaskView =
         serde_json::from_value(task.clone()).map_err(|error| error.to_string())?;
     let name = match record.kind.as_str() {
-        "shell" => "Shell".to_string(),
-        "subagent" => t!("tui.task.subagent").into_owned(),
         "execute" => t!("tui.task.execute").into_owned(),
         kind => return Err(format!("Unknown task kind: {kind}")),
     };
@@ -83,13 +81,7 @@ pub(crate) fn task_tool_message(
         )
     } else {
         (
-            if record.kind == "shell" {
-                t!("tui.tool.result.shell_done").into_owned()
-            } else if record.kind == "execute" {
-                t!("tui.tool.result.execute_done").into_owned()
-            } else {
-                t!("tui.task.delegated").into_owned()
-            },
+            t!("tui.tool.result.execute_done").into_owned(),
             ToolUiPhase::Succeeded,
         )
     };
@@ -147,7 +139,9 @@ pub(crate) fn task_tool_message(
         ToolUiBlock {
             metadata,
             tool_call_id: Some(tool_call_id),
+            parent_tool_call_id: None,
             tool_name: record.kind,
+            provider_tool_label: None,
             phase,
             headline,
             detail_lines: details,
@@ -169,7 +163,7 @@ mod tests {
 
     fn task() -> Value {
         json!({
-            "id": "task_000000000001", "toolCallId": "original-call", "kind": "shell",
+            "id": "task_000000000001", "toolCallId": "original-call", "kind": "execute",
             "status": "interrupted", "input": "build", "outputPath": "/tasks/output.log",
             "terminalEventId": "event-1", "elapsedMs": 1200,
         })
@@ -227,18 +221,18 @@ mod tests {
     }
 
     #[test]
-    fn subagent_task_displays_effective_model_and_keeps_legacy_records_unchanged() {
+    fn execute_task_displays_effective_model_and_rejects_legacy_kinds() {
         let mut value = task();
-        value["kind"] = json!("subagent");
+        value["kind"] = json!("execute");
         value["status"] = json!("running");
-        value["argumentsJson"] = json!(r#"{"prompt":"inherit the parent model"}"#);
+        value["argumentsJson"] = json!(r#"{"code":"await tools.shell({ command: 'ls' })"}"#);
 
-        let legacy = task_tool_message(&value, &TaskOutput::default(), false, false, None)
+        let without_model = task_tool_message(&value, &TaskOutput::default(), false, false, None)
             .unwrap()
             .tool_block
             .unwrap();
         assert_eq!(
-            legacy.detail_lines,
+            without_model.detail_lines,
             vec![
                 "task_000000000001".to_string(),
                 "/tasks/output.log".to_string()
@@ -258,6 +252,11 @@ mod tests {
                 t!("tui.tool.detail.model", model = "alpha::vendor/shared").into_owned(),
             ]
         );
+
+        value["kind"] = json!("shell");
+        assert!(task_tool_message(&value, &TaskOutput::default(), false, false, None).is_err());
+        value["kind"] = json!("subagent");
+        assert!(task_tool_message(&value, &TaskOutput::default(), false, false, None).is_err());
     }
 
     #[test]

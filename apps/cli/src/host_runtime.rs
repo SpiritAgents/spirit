@@ -28,6 +28,7 @@ pub enum RuntimeEvent {
         message: ThreadMessage,
         insert: bool,
     },
+    SetFinishTaskNotice(String),
     OpenAskQuestions {
         request_id: Option<String>,
         tool_call_id: String,
@@ -44,17 +45,103 @@ pub enum RuntimeEvent {
     RemovePendingAssistant,
 }
 
+const FINISH_TASK_DEFAULT_OUTPUT: &str = "Task marked complete.";
+
+pub(crate) fn finish_task_notice_from_execution(request: &Value, output: &str) -> String {
+    let summary = request
+        .as_object()
+        .filter(|obj| obj.get("name").and_then(Value::as_str) == Some("finish_task"))
+        .and_then(|obj| obj.get("summary").and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .or_else(|| {
+            let trimmed = output.trim();
+            (!trimmed.is_empty() && trimmed != FINISH_TASK_DEFAULT_OUTPUT).then_some(trimmed)
+        });
+    match summary {
+        Some(summary) => format!("Task completed: {summary}."),
+        None => "Task completed.".to_string(),
+    }
+}
+
+/// The notice follows the turn's tool cards, matching the persisted `after-tools` section, so it
+/// never attaches to an assistant row that sits above the execute group.
+pub(crate) fn apply_finish_task_notice(
+    messages: &mut Vec<ThreadMessage>,
+    assistant_aux_by_message: &mut std::collections::HashMap<usize, crate::view::AssistantAuxData>,
+    notice: String,
+) {
+    let trimmed = notice.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    let target_index = messages
+        .last()
+        .filter(|msg| msg.role == crate::view::MessageRole::Agent && msg.tool_block.is_none())
+        .map(|_| messages.len() - 1)
+        .unwrap_or_else(|| {
+            messages.push(ThreadMessage::new(
+                crate::view::MessageRole::Agent,
+                String::new(),
+            ));
+            messages.len() - 1
+        });
+    assistant_aux_by_message
+        .entry(target_index)
+        .or_default()
+        .finish_task_notice = Some(trimmed.to_string());
+}
+
+/// Drops the removed message's aux and shifts later entries so they stay on their messages.
+pub(crate) fn remove_aux_for_removed_message(
+    assistant_aux_by_message: &mut std::collections::HashMap<usize, crate::view::AssistantAuxData>,
+    removed_index: usize,
+) {
+    *assistant_aux_by_message = std::mem::take(assistant_aux_by_message)
+        .into_iter()
+        .filter(|(index, _)| *index != removed_index)
+        .map(|(index, aux)| {
+            let index = if index > removed_index {
+                index - 1
+            } else {
+                index
+            };
+            (index, aux)
+        })
+        .collect();
+}
+
+pub(crate) fn extract_provider_tool_host_ui(
+    host_ui: Option<&Value>,
+) -> (Option<String>, Option<bool>) {
+    let Some(provider_tool) = host_ui
+        .and_then(|ui| ui.get("providerTool"))
+        .and_then(Value::as_object)
+    else {
+        return (None, None);
+    };
+    let label = provider_tool
+        .get("label")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    let suppress_expand = provider_tool.get("suppressExpand").and_then(Value::as_bool);
+    (label, suppress_expand)
+}
+
 pub(crate) fn upsert_tool_message(
     messages: &mut Vec<ThreadMessage>,
-    message: ThreadMessage,
+    mut message: ThreadMessage,
     insert: bool,
 ) {
     let id = message
         .tool_block
         .as_ref()
         .and_then(|tool| tool.tool_call_id.as_deref())
-        .filter(|id| !id.is_empty());
-    if let Some(target_id) = id
+        .filter(|id| !id.is_empty())
+        .map(str::to_string);
+    if let Some(target_id) = id.as_deref()
         && let Some(existing) = messages.iter_mut().rev().find(|entry| {
             entry
                 .tool_block
@@ -63,10 +150,25 @@ pub(crate) fn upsert_tool_message(
                 == Some(target_id)
         })
     {
+        if let (Some(prev), Some(next)) =
+            (existing.tool_block.as_ref(), message.tool_block.as_mut())
+        {
+            if next.parent_tool_call_id.is_none() {
+                next.parent_tool_call_id = prev.parent_tool_call_id.clone();
+            }
+            if next.provider_tool_label.is_none() {
+                next.provider_tool_label = prev.provider_tool_label.clone();
+            }
+            if next.suppress_expand.is_none() {
+                next.suppress_expand = prev.suppress_expand;
+            }
+        }
         *existing = message;
         return;
     }
     if insert {
+        // Append only: message indices key pending-assistant and aux state, so execute inner
+        // cards are grouped under their parent at render time instead.
         messages.push(message);
     }
 }
@@ -107,6 +209,26 @@ fn string_arg<'a>(request: &'a ToolUiRequest, key: &str) -> Option<&'a str> {
         .get(key)
         .and_then(Value::as_str)
         .filter(|value| !value.trim().is_empty())
+}
+
+struct McpToolCallDisplay<'a> {
+    display_name: &'a str,
+    server: &'a str,
+    tool: &'a str,
+}
+
+/// MCP requests are named `server/tool` and carry `kind: "mcpTool"`; the host tool name is
+/// `tool_call`, so neither name identifies them.
+fn mcp_tool_call_display(request: &ToolUiRequest) -> Option<McpToolCallDisplay<'_>> {
+    if args_object(request)?.get("kind").and_then(Value::as_str) != Some("mcpTool") {
+        return None;
+    }
+    let server = string_arg(request, "server")?;
+    Some(McpToolCallDisplay {
+        display_name: string_arg(request, "displayName").unwrap_or(server),
+        server,
+        tool: string_arg(request, "toolName")?,
+    })
 }
 
 fn u64_arg(request: &ToolUiRequest, key: &str) -> Option<u64> {
@@ -361,9 +483,6 @@ fn approval_request_text(request: &BridgeToolApprovalRequest) -> (Option<String>
                 .filter(|text| !text.is_empty())
                 .unwrap_or_else(|| t!("tui.tool.approval.field.no_arguments").into_owned());
             let headline = match provider.as_str() {
-                "built-in" => {
-                    t!("tui.tool.approval.high_risk.lazy_built_in_tool_call").into_owned()
-                }
                 "mcp" => t!("tui.tool.approval.high_risk.lazy_mcp_tool_call").into_owned(),
                 other => [
                     t!("tui.tool.approval.high_risk.lazy_tool_call").into_owned(),
@@ -468,30 +587,62 @@ fn spirit_ui_input_excerpt(arguments: &Value) -> Option<String> {
         .map(str::to_string)
 }
 
+fn spirit_ui_label(arguments: &Value) -> Option<String> {
+    arguments
+        .get("_spiritUi")
+        .and_then(|ui| ui.get("label"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
+fn flatten_execute_code_preview(request: &ToolUiRequest) -> Option<String> {
+    string_arg(request, "code")
+        .map(|value| {
+            value
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .filter(|value| !value.is_empty())
+}
+
 pub(crate) fn build_tool_preview_block(
     tool_name: &str,
     tool_call_id: &str,
     request: &ToolUiRequest,
 ) -> ToolUiBlock {
-    build_tool_in_progress_block(tool_name, tool_call_id, request, ToolUiPhase::Preview)
+    build_tool_in_progress_block(tool_name, tool_call_id, None, request, ToolUiPhase::Preview)
 }
 
 pub(crate) fn build_tool_running_block(
     tool_name: &str,
     tool_call_id: &str,
+    parent_tool_call_id: Option<String>,
     request: &ToolUiRequest,
 ) -> ToolUiBlock {
-    build_tool_in_progress_block(tool_name, tool_call_id, request, ToolUiPhase::Running)
+    build_tool_in_progress_block(
+        tool_name,
+        tool_call_id,
+        parent_tool_call_id,
+        request,
+        ToolUiPhase::Running,
+    )
 }
 
 fn build_tool_in_progress_block(
     tool_name: &str,
     tool_call_id: &str,
+    parent_tool_call_id: Option<String>,
     request: &ToolUiRequest,
     phase: ToolUiPhase,
 ) -> ToolUiBlock {
     let (headline, detail_lines) = preview_summary_for_tool(tool_name, request);
     let suppress_expand = spirit_ui_suppresses_expand(&request.arguments);
+    let provider_tool_label = spirit_ui_label(&request.arguments);
     let args_excerpt = if suppress_expand {
         spirit_ui_input_excerpt(&request.arguments)
     } else {
@@ -499,7 +650,9 @@ fn build_tool_in_progress_block(
     };
     ToolUiBlock {
         tool_call_id: Some(tool_call_id.to_string()),
+        parent_tool_call_id,
         tool_name: tool_name.to_string(),
+        provider_tool_label,
         phase,
         headline,
         detail_lines,
@@ -513,6 +666,16 @@ fn build_tool_in_progress_block(
 }
 
 fn preview_summary_for_tool(tool_name: &str, request: &ToolUiRequest) -> (String, Vec<String>) {
+    if let Some(mcp) = mcp_tool_call_display(request) {
+        return (
+            t!(
+                "tui.tool.preview.call_generic",
+                tool = format!("MCP {} / {}", mcp.display_name, mcp.tool)
+            )
+            .into_owned(),
+            Vec::new(),
+        );
+    }
     match tool_name {
         "read_file" => {
             let path = string_arg(request, "path")
@@ -537,21 +700,7 @@ fn preview_summary_for_tool(tool_name: &str, request: &ToolUiRequest) -> (String
         ),
         "execute" => (
             t!("tui.tool.preview.execute").into_owned(),
-            string_arg(request, "code")
-                .map(|value| {
-                    let single_line = value
-                        .lines()
-                        .map(str::trim)
-                        .filter(|line| !line.is_empty())
-                        .collect::<Vec<_>>()
-                        .join(" ");
-                    if single_line.is_empty() {
-                        Vec::new()
-                    } else {
-                        vec![single_line]
-                    }
-                })
-                .unwrap_or_default(),
+            flatten_execute_code_preview(request).into_iter().collect(),
         ),
         "edit_file" => {
             let path = string_arg(request, "path")
@@ -566,10 +715,6 @@ fn preview_summary_for_tool(tool_name: &str, request: &ToolUiRequest) -> (String
                     )
                     .into_owned(),
                 );
-            } else if let Some(chars) = u64_arg(request, "old_text_chars")
-                && chars > 0
-            {
-                lines.push(t!("tui.tool.preview.old_text_streaming", count = chars).into_owned());
             }
             if let Some(new) = string_arg(request, "new_text") {
                 lines.push(
@@ -579,10 +724,6 @@ fn preview_summary_for_tool(tool_name: &str, request: &ToolUiRequest) -> (String
                     )
                     .into_owned(),
                 );
-            } else if let Some(chars) = u64_arg(request, "new_text_chars")
-                && chars > 0
-            {
-                lines.push(t!("tui.tool.preview.new_text_streaming", count = chars).into_owned());
             }
             (t!("tui.tool.preview.edit").into_owned(), lines)
         }
@@ -599,10 +740,6 @@ fn preview_summary_for_tool(tool_name: &str, request: &ToolUiRequest) -> (String
                     )
                     .into_owned(),
                 );
-            } else if let Some(chars) = u64_arg(request, "content_chars")
-                && chars > 0
-            {
-                lines.push(t!("tui.tool.preview.content_streaming", count = chars).into_owned());
             }
             (t!("tui.tool.preview.create").into_owned(), lines)
         }
@@ -623,7 +760,9 @@ fn preview_summary_for_tool(tool_name: &str, request: &ToolUiRequest) -> (String
             (headline, lines)
         }
         "web_search" => {
-            if let Some(query) = spirit_ui_input_excerpt(&request.arguments) {
+            if let Some(query) = spirit_ui_input_excerpt(&request.arguments)
+                .or_else(|| string_arg(request, "query").map(str::to_string))
+            {
                 return (t!("tui.tool.preview.web_search").into_owned(), vec![query]);
             }
             (t!("tui.tool.preview.web_search").into_owned(), Vec::new())
@@ -660,7 +799,9 @@ pub(crate) fn tool_approval_block(
     });
     ToolUiBlock {
         tool_call_id: tool_call_id.map(String::from),
+        parent_tool_call_id: None,
         tool_name: tool_name.to_string(),
+        provider_tool_label: None,
         phase: ToolUiPhase::PendingApproval,
         headline: shell_reason.unwrap_or_else(|| t!("tui.tool.approval.headline").into_owned()),
         detail_lines,
@@ -681,7 +822,9 @@ pub(crate) fn tool_failed_block(
 ) -> ToolUiBlock {
     ToolUiBlock {
         tool_call_id: tool_call_id.map(String::from),
+        parent_tool_call_id: None,
         tool_name: tool_name.to_string(),
+        provider_tool_label: None,
         phase: ToolUiPhase::Failed,
         headline: summary.to_string(),
         detail_lines: Vec::new(),
@@ -701,92 +844,80 @@ pub(crate) fn build_tool_result_block(
     output: &str,
 ) -> ToolUiBlock {
     let args_excerpt = tool_request_args_excerpt(request);
-    match request.name.as_str() {
-        "mcp_tool" => ToolUiBlock {
-            tool_call_id: tool_call_id.map(String::from),
-            tool_name: tool_name.to_string(),
-            phase: ToolUiPhase::Succeeded,
-            headline: t!("tui.tool.result.mcp_done").into_owned(),
-            detail_lines: vec![
-                format!(
-                    "Server: {} ({})",
-                    string_arg(request, "display_name").unwrap_or("<unknown>"),
-                    string_arg(request, "server").unwrap_or("<unknown>")
-                ),
-                format!(
-                    "Tool: {}",
-                    string_arg(request, "tool_name").unwrap_or("<unknown>")
-                ),
+    let make_block = |headline: String,
+                      detail_lines: Vec<String>,
+                      image_paths: Vec<String>,
+                      video_paths: Vec<String>,
+                      output_excerpt: Option<String>| ToolUiBlock {
+        tool_call_id: tool_call_id.map(String::from),
+        parent_tool_call_id: None,
+        tool_name: tool_name.to_string(),
+        provider_tool_label: None,
+        phase: ToolUiPhase::Succeeded,
+        headline,
+        detail_lines,
+        image_paths,
+        video_paths,
+        args_excerpt: Some(args_excerpt.clone()),
+        output_excerpt,
+        metadata: Default::default(),
+        suppress_expand: None,
+    };
+    let output_excerpt = || Some(truncate_output_for_tool_ui(output, 3600));
+    if let Some(mcp) = mcp_tool_call_display(request) {
+        return make_block(
+            t!("tui.tool.result.mcp_done").into_owned(),
+            vec![
+                format!("Server: {} ({})", mcp.display_name, mcp.server),
+                format!("Tool: {}", mcp.tool),
             ],
-            image_paths: Vec::new(),
-            video_paths: Vec::new(),
-            args_excerpt: Some(args_excerpt),
-            output_excerpt: Some(truncate_output_for_tool_ui(output, 3600)),
-            metadata: Default::default(),
-            suppress_expand: None,
-        },
-        "web_fetch" => ToolUiBlock {
-            tool_call_id: tool_call_id.map(String::from),
-            tool_name: tool_name.to_string(),
-            phase: ToolUiPhase::Succeeded,
-            headline: t!("tui.tool.result.web_fetch_done").into_owned(),
-            detail_lines: vec![format!(
+            Vec::new(),
+            Vec::new(),
+            output_excerpt(),
+        );
+    }
+    match request.name.as_str() {
+        "web_fetch" => make_block(
+            t!("tui.tool.result.web_fetch_done").into_owned(),
+            vec![format!(
                 "URL: {}",
                 string_arg(request, "url").unwrap_or("<unknown>")
             )],
-            image_paths: Vec::new(),
-            video_paths: Vec::new(),
-            args_excerpt: Some(args_excerpt),
-            output_excerpt: Some(truncate_output_for_tool_ui(output, 3600)),
-            metadata: Default::default(),
-            suppress_expand: None,
-        },
-        "ls" => ToolUiBlock {
-            tool_call_id: tool_call_id.map(String::from),
-            tool_name: tool_name.to_string(),
-            phase: ToolUiPhase::Succeeded,
-            headline: t!("tui.tool.result.ls_done").into_owned(),
-            detail_lines: vec![
+            Vec::new(),
+            Vec::new(),
+            output_excerpt(),
+        ),
+        "ls" => make_block(
+            t!("tui.tool.result.ls_done").into_owned(),
+            vec![
                 t!(
                     "tui.tool.detail.path",
                     path = string_arg(request, "path").unwrap_or("<unknown>")
                 )
                 .into_owned(),
             ],
-            image_paths: Vec::new(),
-            video_paths: Vec::new(),
-            args_excerpt: Some(args_excerpt),
-            output_excerpt: Some(truncate_output_for_tool_ui(output, 3600)),
-            metadata: Default::default(),
-            suppress_expand: None,
-        },
-        "glob" => ToolUiBlock {
-            tool_call_id: tool_call_id.map(String::from),
-            tool_name: tool_name.to_string(),
-            phase: ToolUiPhase::Succeeded,
-            headline: t!("tui.tool.result.glob_done").into_owned(),
-            detail_lines: vec![
+            Vec::new(),
+            Vec::new(),
+            output_excerpt(),
+        ),
+        "glob" => make_block(
+            t!("tui.tool.result.glob_done").into_owned(),
+            vec![
                 t!(
                     "tui.tool.detail.pattern",
                     pattern = string_arg(request, "pattern").unwrap_or("<unknown>")
                 )
                 .into_owned(),
             ],
-            image_paths: Vec::new(),
-            video_paths: Vec::new(),
-            args_excerpt: Some(args_excerpt),
-            output_excerpt: Some(truncate_output_for_tool_ui(output, 3600)),
-            metadata: Default::default(),
-            suppress_expand: None,
-        },
+            Vec::new(),
+            Vec::new(),
+            output_excerpt(),
+        ),
         "read_file" => {
             let (offset, end) = read_file_range_display(request);
-            ToolUiBlock {
-                tool_call_id: tool_call_id.map(String::from),
-                tool_name: tool_name.to_string(),
-                phase: ToolUiPhase::Succeeded,
-                headline: t!("tui.tool.result.read_done").into_owned(),
-                detail_lines: vec![
+            make_block(
+                t!("tui.tool.result.read_done").into_owned(),
+                vec![
                     t!(
                         "tui.tool.detail.path",
                         path = string_arg(request, "path").unwrap_or("<unknown>")
@@ -794,39 +925,27 @@ pub(crate) fn build_tool_result_block(
                     .into_owned(),
                     t!("tui.tool.detail.line_range", start = offset, end = end).into_owned(),
                 ],
-                image_paths: Vec::new(),
-                video_paths: Vec::new(),
-                args_excerpt: Some(args_excerpt),
-                output_excerpt: None,
-                metadata: Default::default(),
-                suppress_expand: None,
-            }
+                Vec::new(),
+                Vec::new(),
+                None,
+            )
         }
-        "grep" => ToolUiBlock {
-            tool_call_id: tool_call_id.map(String::from),
-            tool_name: tool_name.to_string(),
-            phase: ToolUiPhase::Succeeded,
-            headline: t!("tui.tool.result.grep_done").into_owned(),
-            detail_lines: vec![
+        "grep" => make_block(
+            t!("tui.tool.result.grep_done").into_owned(),
+            vec![
                 t!(
                     "tui.tool.detail.query",
                     query = string_arg(request, "query").unwrap_or("<unknown>")
                 )
                 .into_owned(),
             ],
-            image_paths: Vec::new(),
-            video_paths: Vec::new(),
-            args_excerpt: Some(args_excerpt),
-            output_excerpt: Some(truncate_output_for_tool_ui(output, 3600)),
-            metadata: Default::default(),
-            suppress_expand: None,
-        },
-        "subagent" => ToolUiBlock {
-            tool_call_id: tool_call_id.map(String::from),
-            tool_name: tool_name.to_string(),
-            phase: ToolUiPhase::Succeeded,
-            headline: t!("tui.tool.result.subagent_done").into_owned(),
-            detail_lines: vec![
+            Vec::new(),
+            Vec::new(),
+            output_excerpt(),
+        ),
+        "subagent" => make_block(
+            t!("tui.tool.result.subagent_done").into_owned(),
+            vec![
                 t!(
                     "tui.tool.detail.task",
                     task = string_arg(request, "prompt")
@@ -835,127 +954,90 @@ pub(crate) fn build_tool_result_block(
                 )
                 .into_owned(),
             ],
-            image_paths: Vec::new(),
-            video_paths: Vec::new(),
-            args_excerpt: Some(args_excerpt),
-            output_excerpt: Some(truncate_output_for_tool_ui(output, 3600)),
-            metadata: Default::default(),
-            suppress_expand: None,
-        },
-        "ask_questions" => ToolUiBlock {
-            tool_call_id: tool_call_id.map(String::from),
-            tool_name: tool_name.to_string(),
-            phase: ToolUiPhase::Succeeded,
-            headline: t!("tui.tool.result.ask_done").into_owned(),
-            detail_lines: vec![
+            Vec::new(),
+            Vec::new(),
+            output_excerpt(),
+        ),
+        "ask_questions" => make_block(
+            t!("tui.tool.result.ask_done").into_owned(),
+            vec![
                 t!(
                     "tui.tool.detail.question_count",
                     count = question_count(request)
                 )
                 .into_owned(),
             ],
-            image_paths: Vec::new(),
-            video_paths: Vec::new(),
-            args_excerpt: Some(args_excerpt),
-            output_excerpt: Some(truncate_output_for_tool_ui(output, 3600)),
-            metadata: Default::default(),
-            suppress_expand: None,
-        },
+            Vec::new(),
+            Vec::new(),
+            output_excerpt(),
+        ),
         "generate_image" => {
             let image_paths = generated_image_paths_from_output(output);
-            ToolUiBlock {
-                tool_call_id: tool_call_id.map(String::from),
-                tool_name: tool_name.to_string(),
-                phase: ToolUiPhase::Succeeded,
-                headline: t!("tui.tool.result.image_done").into_owned(),
-                detail_lines: image_paths
-                    .iter()
-                    .map(|path| t!("tui.tool.detail.path", path = path).into_owned())
-                    .collect(),
+            let detail_lines = image_paths
+                .iter()
+                .map(|path| t!("tui.tool.detail.path", path = path).into_owned())
+                .collect();
+            make_block(
+                t!("tui.tool.result.image_done").into_owned(),
+                detail_lines,
                 image_paths,
-                video_paths: Vec::new(),
-                args_excerpt: Some(args_excerpt),
-                output_excerpt: Some(truncate_output_for_tool_ui(output, 3600)),
-                metadata: Default::default(),
-                suppress_expand: None,
-            }
+                Vec::new(),
+                output_excerpt(),
+            )
         }
         "generate_video" => {
             let video_paths = generated_video_paths_from_output(output);
-            ToolUiBlock {
-                tool_call_id: tool_call_id.map(String::from),
-                tool_name: tool_name.to_string(),
-                phase: ToolUiPhase::Succeeded,
-                headline: t!("tui.tool.result.video_done").into_owned(),
-                detail_lines: video_paths
-                    .iter()
-                    .map(|path| t!("tui.tool.detail.path", path = path).into_owned())
-                    .collect(),
-                image_paths: Vec::new(),
+            let detail_lines = video_paths
+                .iter()
+                .map(|path| t!("tui.tool.detail.path", path = path).into_owned())
+                .collect();
+            make_block(
+                t!("tui.tool.result.video_done").into_owned(),
+                detail_lines,
+                Vec::new(),
                 video_paths,
-                args_excerpt: Some(args_excerpt),
-                output_excerpt: Some(truncate_output_for_tool_ui(output, 3600)),
-                metadata: Default::default(),
-                suppress_expand: None,
-            }
+                output_excerpt(),
+            )
         }
-        "create_file" => ToolUiBlock {
-            tool_call_id: tool_call_id.map(String::from),
-            tool_name: tool_name.to_string(),
-            phase: ToolUiPhase::Succeeded,
-            headline: t!("tui.tool.result.file_created").into_owned(),
-            detail_lines: vec![
+        "create_file" => make_block(
+            t!("tui.tool.result.file_created").into_owned(),
+            vec![
                 t!(
                     "tui.tool.detail.path",
                     path = string_arg(request, "path").unwrap_or("<unknown>")
                 )
                 .into_owned(),
             ],
-            image_paths: Vec::new(),
-            video_paths: Vec::new(),
-            args_excerpt: Some(args_excerpt),
-            output_excerpt: None,
-            metadata: Default::default(),
-            suppress_expand: None,
-        },
-        "edit_file" => ToolUiBlock {
-            tool_call_id: tool_call_id.map(String::from),
-            tool_name: tool_name.to_string(),
-            phase: ToolUiPhase::Succeeded,
-            headline: t!("tui.tool.result.file_edited").into_owned(),
-            detail_lines: vec![
+            Vec::new(),
+            Vec::new(),
+            None,
+        ),
+        "edit_file" => make_block(
+            t!("tui.tool.result.file_edited").into_owned(),
+            vec![
                 t!(
                     "tui.tool.detail.path",
                     path = string_arg(request, "path").unwrap_or("<unknown>")
                 )
                 .into_owned(),
             ],
-            image_paths: Vec::new(),
-            video_paths: Vec::new(),
-            args_excerpt: Some(args_excerpt),
-            output_excerpt: None,
-            metadata: Default::default(),
-            suppress_expand: None,
-        },
-        "delete_file" => ToolUiBlock {
-            tool_call_id: tool_call_id.map(String::from),
-            tool_name: tool_name.to_string(),
-            phase: ToolUiPhase::Succeeded,
-            headline: t!("tui.tool.result.file_deleted").into_owned(),
-            detail_lines: vec![
+            Vec::new(),
+            Vec::new(),
+            None,
+        ),
+        "delete_file" => make_block(
+            t!("tui.tool.result.file_deleted").into_owned(),
+            vec![
                 t!(
                     "tui.tool.detail.path",
                     path = string_arg(request, "path").unwrap_or("<unknown>")
                 )
                 .into_owned(),
             ],
-            image_paths: Vec::new(),
-            video_paths: Vec::new(),
-            args_excerpt: Some(args_excerpt),
-            output_excerpt: None,
-            metadata: Default::default(),
-            suppress_expand: None,
-        },
+            Vec::new(),
+            Vec::new(),
+            None,
+        ),
         "apply_patch" => {
             let path = apply_patch_path(request).unwrap_or("<unknown>");
             let headline = match apply_patch_operation_type(request) {
@@ -964,77 +1046,41 @@ pub(crate) fn build_tool_result_block(
                 Some("delete_file") => t!("tui.tool.result.file_deleted").into_owned(),
                 _ => t!("tui.tool.result.patch_applied").into_owned(),
             };
-            ToolUiBlock {
-                tool_call_id: tool_call_id.map(String::from),
-                tool_name: tool_name.to_string(),
-                phase: ToolUiPhase::Succeeded,
+            make_block(
                 headline,
-                detail_lines: vec![t!("tui.tool.detail.path", path = path).into_owned()],
-                image_paths: Vec::new(),
-                video_paths: Vec::new(),
-                args_excerpt: Some(args_excerpt),
-                output_excerpt: None,
-                metadata: Default::default(),
-                suppress_expand: None,
-            }
+                vec![t!("tui.tool.detail.path", path = path).into_owned()],
+                Vec::new(),
+                Vec::new(),
+                None,
+            )
         }
-        "shell" => ToolUiBlock {
-            tool_call_id: tool_call_id.map(String::from),
-            tool_name: tool_name.to_string(),
-            phase: ToolUiPhase::Succeeded,
-            headline: t!("tui.tool.result.shell_done").into_owned(),
-            detail_lines: vec![
+        "shell" => make_block(
+            t!("tui.tool.result.shell_done").into_owned(),
+            vec![
                 t!(
                     "tui.tool.detail.command",
                     command = string_arg(request, "command").unwrap_or("<unknown>")
                 )
                 .into_owned(),
             ],
-            image_paths: Vec::new(),
-            video_paths: Vec::new(),
-            args_excerpt: Some(args_excerpt),
-            output_excerpt: Some(truncate_output_for_tool_ui(output, 3600)),
-            metadata: Default::default(),
-            suppress_expand: None,
-        },
-        "execute" => {
-            let preview = string_arg(request, "code")
-                .map(|value| {
-                    value
-                        .lines()
-                        .map(str::trim)
-                        .filter(|line| !line.is_empty())
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                })
-                .filter(|value| !value.is_empty());
-            ToolUiBlock {
-                tool_call_id: tool_call_id.map(String::from),
-                tool_name: tool_name.to_string(),
-                phase: ToolUiPhase::Succeeded,
-                headline: t!("tui.tool.result.execute_done").into_owned(),
-                detail_lines: preview.into_iter().collect(),
-                image_paths: Vec::new(),
-                video_paths: Vec::new(),
-                args_excerpt: Some(args_excerpt),
-                output_excerpt: Some(truncate_output_for_tool_ui(output, 3600)),
-                metadata: Default::default(),
-                suppress_expand: None,
-            }
-        }
-        _ => ToolUiBlock {
-            tool_call_id: tool_call_id.map(String::from),
-            tool_name: tool_name.to_string(),
-            phase: ToolUiPhase::Succeeded,
-            headline: t!("tui.tool.result.generic_done").into_owned(),
-            detail_lines: Vec::new(),
-            image_paths: Vec::new(),
-            video_paths: Vec::new(),
-            args_excerpt: Some(args_excerpt),
-            output_excerpt: Some(truncate_output_for_tool_ui(output, 3600)),
-            metadata: Default::default(),
-            suppress_expand: None,
-        },
+            Vec::new(),
+            Vec::new(),
+            output_excerpt(),
+        ),
+        "execute" => make_block(
+            t!("tui.tool.result.execute_done").into_owned(),
+            flatten_execute_code_preview(request).into_iter().collect(),
+            Vec::new(),
+            Vec::new(),
+            output_excerpt(),
+        ),
+        _ => make_block(
+            t!("tui.tool.result.generic_done").into_owned(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            output_excerpt(),
+        ),
     }
 }
 
@@ -1043,15 +1089,17 @@ pub(crate) fn format_tool_ui_message(
     tool_name: &str,
     output: &str,
 ) -> String {
-    match request.name.as_str() {
-        "mcp_tool" => t!(
+    if let Some(mcp) = mcp_tool_call_display(request) {
+        return t!(
             "tui.tool.message.mcp_done",
-            display = string_arg(request, "display_name").unwrap_or("<unknown>"),
-            server = string_arg(request, "server").unwrap_or("<unknown>"),
-            tool = string_arg(request, "tool_name").unwrap_or("<unknown>"),
+            display = mcp.display_name,
+            server = mcp.server,
+            tool = mcp.tool,
             output = truncate_for_preview(output, 1200)
         )
-        .into_owned(),
+        .into_owned();
+    }
+    match request.name.as_str() {
         "web_fetch" => t!(
             "tui.tool.message.web_fetch_done",
             url = string_arg(request, "url").unwrap_or("<unknown>")
@@ -1166,8 +1214,8 @@ fn generated_media_paths_from_output(output: &str, prefixes: &[&str]) -> Vec<Str
 mod tests {
     use super::{
         ToolUiPhase, ToolUiRequest, automation_trigger_label, build_tool_preview_block,
-        build_tool_result_block, format_tool_ui_message, tool_approval_block,
-        tool_request_args_excerpt,
+        build_tool_result_block, build_tool_running_block, format_tool_ui_message,
+        tool_approval_block, tool_request_args_excerpt,
     };
     use crate::host_protocol::{BridgeToolApprovalPrompt, BridgeToolApprovalRequest};
     use rust_i18n::t;
@@ -1183,6 +1231,61 @@ mod tests {
             })),
             "Repository Activity"
         );
+    }
+
+    #[test]
+    fn removing_a_message_shifts_later_aux_onto_the_same_messages() {
+        let mut aux = std::collections::HashMap::new();
+        for (index, notice) in [(0, "before"), (1, "removed"), (3, "after")] {
+            aux.insert(
+                index,
+                crate::view::AssistantAuxData {
+                    finish_task_notice: Some(notice.to_string()),
+                    ..Default::default()
+                },
+            );
+        }
+
+        super::remove_aux_for_removed_message(&mut aux, 1);
+
+        let notice = |index: usize| {
+            aux.get(&index)
+                .and_then(|a| a.finish_task_notice.as_deref())
+        };
+        assert_eq!(notice(0), Some("before"));
+        assert_eq!(notice(2), Some("after"));
+        assert_eq!(aux.len(), 2);
+    }
+
+    #[test]
+    fn inner_mcp_tool_cards_show_server_and_tool() {
+        let request = ToolUiRequest::new(
+            "docs/search",
+            json!({
+                "kind": "mcpTool",
+                "server": "docs",
+                "displayName": "Docs",
+                "toolName": "search",
+                "arguments": { "query": "agents" },
+            }),
+        );
+
+        let running = build_tool_running_block("tool_call", "exec-1#cm1", None, &request);
+        assert!(
+            running.headline.contains("MCP Docs / search"),
+            "running headline should name the MCP tool, got: {}",
+            running.headline
+        );
+
+        let finished = build_tool_result_block(&request, "tool_call", Some("exec-1#cm1"), "ok");
+        assert_eq!(
+            finished.detail_lines,
+            vec![
+                "Server: Docs (docs)".to_string(),
+                "Tool: search".to_string()
+            ]
+        );
+        assert!(format_tool_ui_message(&request, "tool_call", "ok").contains("Docs"));
     }
 
     #[test]

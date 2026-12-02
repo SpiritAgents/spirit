@@ -16,27 +16,44 @@ pub(crate) fn approval_decision_from_input(message: &str) -> Value {
     }
 }
 
-pub(crate) fn extract_path_from_partial_tool_json(arguments_json: &str) -> Option<String> {
-    let marker = "\"path\"";
+fn extract_code_from_partial_execute_json(arguments_json: &str) -> Option<String> {
+    let marker = "\"code\"";
     let start = arguments_json.find(marker)? + marker.len();
     let after = arguments_json.get(start..)?.trim_start();
     let after = after.strip_prefix(':')?.trim_start();
     let after = after.strip_prefix('"')?;
-    let mut escaped = String::new();
+    let mut decoded = String::new();
     let mut chars = after.chars();
     while let Some(ch) = chars.next() {
         if ch == '\\' {
-            escaped.push(chars.next()?);
+            match chars.next() {
+                Some('n') => decoded.push('\n'),
+                Some('r') => decoded.push('\r'),
+                Some('t') => decoded.push('\t'),
+                Some('"') => decoded.push('"'),
+                Some('\\') => decoded.push('\\'),
+                Some('u') => {
+                    let hex: String = chars.by_ref().take(4).collect();
+                    if hex.len() == 4
+                        && let Ok(code) = u32::from_str_radix(&hex, 16)
+                        && let Some(c) = char::from_u32(code)
+                    {
+                        decoded.push(c);
+                    }
+                }
+                Some(other) => decoded.push(other),
+                None => break,
+            }
         } else if ch == '"' {
             break;
         } else {
-            escaped.push(ch);
+            decoded.push(ch);
         }
     }
-    if escaped.is_empty() {
+    if decoded.trim().is_empty() {
         None
     } else {
-        Some(escaped)
+        Some(decoded)
     }
 }
 
@@ -48,8 +65,10 @@ pub(crate) fn tool_request_from_streaming_preview(
         Ok(arguments) => ToolUiRequest::new(tool_name, arguments),
         Err(_) => {
             let mut object = serde_json::Map::new();
-            if let Some(path) = extract_path_from_partial_tool_json(arguments_json) {
-                object.insert("path".to_string(), Value::String(path));
+            if tool_name == "execute"
+                && let Some(code) = extract_code_from_partial_execute_json(arguments_json)
+            {
+                object.insert("code".to_string(), Value::String(code));
             }
             ToolUiRequest::new(tool_name, Value::Object(object))
         }
@@ -208,5 +227,20 @@ mod tests {
 
         assert!(!is_retired("host.addMcpServer"));
         assert!(!is_retired("host.localToolExecuted"));
+    }
+
+    #[test]
+    fn streaming_preview_extracts_partial_execute_code_only() {
+        let exec = tool_request_from_streaming_preview(
+            "execute",
+            r#"{"code":"const x = 1;\nawait tools.read_file"#,
+        );
+        assert_eq!(
+            exec.arguments.get("code").and_then(Value::as_str),
+            Some("const x = 1;\nawait tools.read_file")
+        );
+
+        let non_exec = tool_request_from_streaming_preview("read_file", r#"{"path":"foo.rs""#);
+        assert!(non_exec.arguments.get("path").is_none());
     }
 }

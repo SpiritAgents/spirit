@@ -71,11 +71,9 @@ function approvalRequestText(request: ToolApprovalRequest): string {
       const argsText =
         request.arguments === undefined ? "(none)" : JSON.stringify(request.arguments, null, 2);
       const headline =
-        request.provider === "built-in"
-          ? "High-risk tool call: built-in tool_call"
-          : request.provider === "mcp"
-            ? "High-risk tool call: MCP tool_call"
-            : `High-risk tool call: tool_call\nprovider: ${request.provider}`;
+        request.provider === "mcp"
+          ? "High-risk tool call: MCP tool_call"
+          : `High-risk tool call: tool_call\nprovider: ${request.provider}`;
       // MCP names prefer the spec titles (serverInfo.title, tool title) over readable ids.
       const server =
         request.provider === "mcp"

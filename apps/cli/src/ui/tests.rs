@@ -1076,6 +1076,8 @@ fn rewind_picker_deemphasizes_tool_messages() {
         MessageRole::Agent,
         "",
         ToolUiBlock {
+            parent_tool_call_id: None,
+            provider_tool_label: None,
             tool_call_id: Some("tool-1".to_string()),
             tool_name: "read_file".to_string(),
             phase: ToolUiPhase::Succeeded,
@@ -1135,6 +1137,8 @@ fn streaming_tool_preview_renders_tool_card_on_separate_message_row() {
         MessageRole::Agent,
         String::new(),
         ToolUiBlock {
+            parent_tool_call_id: None,
+            provider_tool_label: None,
             tool_call_id: Some("call-preview-shell".to_string()),
             tool_name: "shell".to_string(),
             phase: ToolUiPhase::Preview,
@@ -1647,6 +1651,8 @@ fn subagent_pending_aux_detail_is_visible_when_aux_details_expanded() {
 #[test]
 fn subagent_tool_card_hides_output_when_aux_details_collapsed() {
     let tool = ToolUiBlock {
+        parent_tool_call_id: None,
+        provider_tool_label: None,
         tool_call_id: Some("call-1".to_string()),
         tool_name: "grep".to_string(),
         phase: ToolUiPhase::Succeeded,
@@ -1671,6 +1677,8 @@ fn subagent_tool_card_hides_output_when_aux_details_collapsed() {
 #[test]
 fn subagent_tool_card_shows_output_when_aux_details_expanded() {
     let tool = ToolUiBlock {
+        parent_tool_call_id: None,
+        provider_tool_label: None,
         tool_call_id: Some("call-1".to_string()),
         tool_name: "grep".to_string(),
         phase: ToolUiPhase::Succeeded,
@@ -1698,6 +1706,8 @@ fn shell_pending_approval_title_line_shows_reason_instead_of_call_id() {
         MessageRole::Agent,
         String::new(),
         ToolUiBlock {
+            parent_tool_call_id: None,
+            provider_tool_label: None,
             tool_call_id: Some("call_00_demo_reason".to_string()),
             tool_name: "shell".to_string(),
             phase: ToolUiPhase::PendingApproval,
@@ -1730,6 +1740,8 @@ fn generate_image_tool_card_shows_structured_path_when_aux_details_collapsed() {
         MessageRole::Agent,
         String::new(),
         ToolUiBlock {
+            parent_tool_call_id: None,
+            provider_tool_label: None,
             tool_call_id: Some("call-image-1".to_string()),
             tool_name: "generate_image".to_string(),
             phase: ToolUiPhase::Succeeded,
@@ -1774,6 +1786,8 @@ fn generate_video_tool_card_shows_managed_uri_when_aux_details_collapsed() {
         MessageRole::Agent,
         String::new(),
         ToolUiBlock {
+            parent_tool_call_id: None,
+            provider_tool_label: None,
             tool_call_id: Some("call-video-1".to_string()),
             tool_name: "generate_video".to_string(),
             phase: ToolUiPhase::Succeeded,
@@ -1811,6 +1825,8 @@ fn generate_image_tool_card_keeps_rail_on_wrapped_path_lines() {
         MessageRole::Agent,
         String::new(),
         ToolUiBlock {
+            parent_tool_call_id: None,
+            provider_tool_label: None,
             tool_call_id: Some("call-image-wrap".to_string()),
             tool_name: "generate_image".to_string(),
             phase: ToolUiPhase::Succeeded,
@@ -1854,6 +1870,8 @@ fn generate_image_tool_card_selection_highlights_wrapped_rail_consistently() {
         MessageRole::Agent,
         String::new(),
         ToolUiBlock {
+            parent_tool_call_id: None,
+            provider_tool_label: None,
             tool_call_id: Some("call-image-select-wrap".to_string()),
             tool_name: "generate_image".to_string(),
             phase: ToolUiPhase::Succeeded,
@@ -1923,6 +1941,8 @@ fn generate_image_history_render_reserves_image_block() {
         MessageRole::Agent,
         String::new(),
         ToolUiBlock {
+            parent_tool_call_id: None,
+            provider_tool_label: None,
             tool_call_id: Some("call-image-range".to_string()),
             tool_name: "generate_image".to_string(),
             phase: ToolUiPhase::Succeeded,
@@ -1957,6 +1977,8 @@ fn generate_image_ui_renders_halfblock_preview_from_local_file() {
         MessageRole::Agent,
         String::new(),
         ToolUiBlock {
+            parent_tool_call_id: None,
+            provider_tool_label: None,
             tool_call_id: Some("call-image-render".to_string()),
             tool_name: "generate_image".to_string(),
             phase: ToolUiPhase::Succeeded,
@@ -2043,6 +2065,8 @@ fn assistant_reply_and_tool_card_omit_chevron_prefix() {
     let tool_lines = render_text_lines(render_tool_card_lines(
         assistant_message_prefix_style(),
         &ToolUiBlock {
+            parent_tool_call_id: None,
+            provider_tool_label: None,
             tool_name: "shell".to_string(),
             tool_call_id: Some("call_123".to_string()),
             phase: ToolUiPhase::Succeeded,
@@ -2110,6 +2134,8 @@ fn inline_mode_skips_tool_image_blocks() {
         MessageRole::Agent,
         String::new(),
         ToolUiBlock {
+            parent_tool_call_id: None,
+            provider_tool_label: None,
             tool_call_id: Some("call-image-inline".to_string()),
             tool_name: "generate_image".to_string(),
             phase: ToolUiPhase::Succeeded,
@@ -2430,5 +2456,185 @@ fn empty_session_renders_spirit_glyph_in_inline_without_polluting_scrollback() {
     assert!(
         !tiny_snapshot.contains(EMPTY_STATE_GLYPH_LINES[2]),
         "tiny viewport should omit empty-state glyph instead of clipping, got:\n{tiny_snapshot}"
+    );
+}
+
+#[test]
+fn inner_tool_cards_render_nested_under_execute_in_fullscreen_and_inline() {
+    let mut app = build_view_model(ThreadMessage::with_tool_block(
+        MessageRole::Agent,
+        String::new(),
+        ToolUiBlock {
+            parent_tool_call_id: None,
+            provider_tool_label: None,
+            tool_call_id: Some("exec-1".to_string()),
+            tool_name: "execute".to_string(),
+            phase: ToolUiPhase::Running,
+            headline: "Execute".to_string(),
+            detail_lines: vec!["await tools.read_file({ path: 'Cargo.toml' })".to_string()],
+            image_paths: Vec::new(),
+            video_paths: Vec::new(),
+            args_excerpt: None,
+            output_excerpt: None,
+            metadata: Default::default(),
+            suppress_expand: None,
+        },
+    ));
+    app.messages.push(ThreadMessage::with_tool_block(
+        MessageRole::Agent,
+        String::new(),
+        ToolUiBlock {
+            parent_tool_call_id: Some("exec-1".to_string()),
+            provider_tool_label: None,
+            tool_call_id: Some("exec-1#cm1".to_string()),
+            tool_name: "read_file".to_string(),
+            phase: ToolUiPhase::Succeeded,
+            headline: "File segment read".to_string(),
+            detail_lines: vec!["Path: Cargo.toml".to_string()],
+            image_paths: Vec::new(),
+            video_paths: Vec::new(),
+            args_excerpt: None,
+            output_excerpt: None,
+            metadata: Default::default(),
+            suppress_expand: None,
+        },
+    ));
+
+    let fullscreen_lines = render_text_lines(build_history_lines(&app, 80));
+    let exec_row = fullscreen_lines
+        .iter()
+        .position(|line| line.starts_with("[tool] execute"))
+        .expect("execute card renders");
+    let inner_row = fullscreen_lines
+        .iter()
+        .position(|line| line.starts_with("  │ [tool] read_file"))
+        .expect("inner card renders indented with nesting rail");
+    assert!(inner_row > exec_row);
+    assert!(
+        !fullscreen_lines[exec_row + 1..inner_row]
+            .iter()
+            .any(|line| line.is_empty()),
+        "inner card should stay grouped directly under parent execute card: {fullscreen_lines:#?}"
+    );
+    assert!(
+        fullscreen_lines
+            .iter()
+            .any(|line| line.starts_with("  │   ▌ Path: Cargo.toml")),
+        "inner card detail should align inside nesting gutter: {fullscreen_lines:#?}"
+    );
+
+    app.inline_mode = true;
+    let inline_lines = render_text_lines(inline_history_visual_lines(&app, 80));
+    assert!(
+        inline_lines
+            .iter()
+            .any(|line| line.starts_with("  │ [tool] read_file")),
+        "inline layout should also nest inner tool cards: {inline_lines:#?}"
+    );
+}
+
+#[test]
+fn late_inner_tool_card_appends_but_renders_under_its_execute() {
+    let tool_block = |tool_call_id: &str, parent: Option<&str>, tool_name: &str| ToolUiBlock {
+        parent_tool_call_id: parent.map(str::to_string),
+        provider_tool_label: None,
+        tool_call_id: Some(tool_call_id.to_string()),
+        tool_name: tool_name.to_string(),
+        phase: ToolUiPhase::Succeeded,
+        headline: "Done".to_string(),
+        detail_lines: Vec::new(),
+        image_paths: Vec::new(),
+        video_paths: Vec::new(),
+        args_excerpt: None,
+        output_excerpt: None,
+        metadata: Default::default(),
+        suppress_expand: None,
+    };
+    let mut app = build_view_model(ThreadMessage::with_tool_block(
+        MessageRole::Agent,
+        String::new(),
+        tool_block("exec-1", None, "execute"),
+    ));
+    app.messages.push(ThreadMessage::new(
+        MessageRole::Agent,
+        "Later assistant reply".to_string(),
+    ));
+    crate::host_runtime::upsert_tool_message(
+        &mut app.messages,
+        ThreadMessage::with_tool_block(
+            MessageRole::Agent,
+            String::new(),
+            tool_block("exec-1#cm1", Some("exec-1"), "read_file"),
+        ),
+        true,
+    );
+
+    assert_eq!(
+        app.messages[1].content, "Later assistant reply",
+        "inner card must not shift later message indices"
+    );
+    let lines = render_text_lines(build_history_lines(&app, 80));
+    let inner_row = lines
+        .iter()
+        .position(|line| line.starts_with("  │ [tool] read_file"))
+        .expect("inner card renders nested");
+    let reply_row = lines
+        .iter()
+        .position(|line| line.contains("Later assistant reply"))
+        .expect("later reply renders");
+    assert!(
+        inner_row < reply_row,
+        "inner card should render under its execute: {lines:#?}"
+    );
+}
+
+#[test]
+fn provider_tool_card_renders_provider_tool_label() {
+    let app = build_view_model(ThreadMessage::with_tool_block(
+        MessageRole::Agent,
+        String::new(),
+        ToolUiBlock {
+            parent_tool_call_id: Some("exec-1".to_string()),
+            provider_tool_label: Some("Web Search".to_string()),
+            tool_call_id: Some("exec-1#cm1".to_string()),
+            tool_name: "web_search".to_string(),
+            phase: ToolUiPhase::Succeeded,
+            headline: "Tool execution completed".to_string(),
+            detail_lines: Vec::new(),
+            image_paths: Vec::new(),
+            video_paths: Vec::new(),
+            args_excerpt: None,
+            output_excerpt: None,
+            metadata: Default::default(),
+            suppress_expand: Some(true),
+        },
+    ));
+
+    let lines = render_text_lines(render_message_lines(&app, &app.messages[0], 0));
+    assert!(
+        lines[0].contains("[tool] Web Search"),
+        "expected provider_tool_label in header, got: {lines:#?}"
+    );
+    assert!(!lines[0].contains("[tool] web_search"));
+}
+
+#[test]
+fn finish_task_notice_renders_even_when_aux_details_collapsed() {
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, String::new()));
+    app.show_aux_details = false;
+    app.assistant_aux_by_message.insert(
+        0,
+        AssistantAuxData {
+            finish_task_notice: Some("Task completed: Build is green.".to_string()),
+            ..Default::default()
+        },
+    );
+
+    let lines = render_text_lines(build_history_lines(&app, 80));
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("Task completed: Build is green.")),
+        "finish task notice should render visibly when aux details are collapsed: {lines:#?}"
     );
 }
