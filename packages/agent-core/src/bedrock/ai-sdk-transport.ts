@@ -22,7 +22,6 @@ import {
 } from "../openai/json-schema.js";
 import { buildAiSdkUserImageFilePartFromUrl } from "../ai-sdk-image-url-part.js";
 import { readAiSdkUsage } from "../ai-sdk-usage.js";
-import { finishTaskStreamingPreviewReady } from "../finish-task-preview.js";
 import {
   hostToolArgumentsReadyForEarlyStreamingPreview,
   hostToolArgumentsReadyForPreview,
@@ -927,9 +926,6 @@ async function* bedrockEventStreamToRuntimeEvents(
 }
 
 function toolArgumentsReadyForStreamingPreview(name: string, argumentsJson: string): boolean {
-  if (name === "finish_task") {
-    return finishTaskStreamingPreviewReady(name, argumentsJson);
-  }
   return (
     hostToolArgumentsReadyForEarlyStreamingPreview(name, argumentsJson) ||
     hostToolArgumentsReadyForPreview(name, argumentsJson)

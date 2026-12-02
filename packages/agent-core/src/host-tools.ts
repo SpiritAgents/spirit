@@ -44,8 +44,6 @@ export type DreamHostToolName =
   | "dream_update"
   | "dream_delete";
 
-export type TodoHostToolName = "todo_list" | "todo_write";
-
 export const FINISH_TASK_TOOL_NAME = "finish_task";
 
 export const ASK_MODE_EXCLUDED_HOST_TOOL_NAMES = new Set<string>([
@@ -723,23 +721,6 @@ export function filterContributedToolDefinitionsForAgentMode(
   });
 }
 
-/** Reject contributed host tools hidden for the current agent mode (e.g. prior-turn calls in Ask). */
-export function assertContributedHostToolAllowed(
-  toolName: string,
-  agentMode: AgentMode,
-  contributedDefinitions: readonly ContributedHostToolDefinition[],
-  availableToolDefinitions: JsonValue,
-): void {
-  const trimmed = toolName.trim();
-  const definition = contributedDefinitions.find((item) => item.name === trimmed);
-  if (!definition) {
-    return;
-  }
-  if (filterContributedToolDefinitionsForAgentMode([definition], agentMode).length === 0) {
-    throwUnknownToolError(trimmed, toolNamesFromDefinitions(availableToolDefinitions));
-  }
-}
-
 export function buildContributedHostToolDefinitions(
   definitions: readonly ContributedHostToolDefinition[],
 ): JsonValue[] {
@@ -869,46 +850,6 @@ export function buildDreamHostToolDefinitions(): JsonValue[] {
   ];
 }
 
-export function buildDreamReadHostToolDefinitions(): JsonValue[] {
-  return [
-    functionTool(
-      "dream_list",
-      "List short-lived dream summaries for the current workspace and Git branch. Use this when the dream catalog in the system message suggests relevant prior work, or when you want the freshest list of dream ids before reading one in detail.",
-      {
-        type: "object",
-        properties: {
-          include_deleted: {
-            type: "boolean",
-            description:
-              "Whether to include dreams previously marked as deleted. Defaults to false.",
-          },
-          include_expired: {
-            type: "boolean",
-            description: "Whether to include expired dreams. Defaults to false.",
-          },
-        },
-        additionalProperties: false,
-      },
-    ),
-    functionTool(
-      "dream_read",
-      "Read one dream by id for the current workspace and Git branch. Use this after dream_list or after the dream catalog in the system message highlights a potentially relevant dream id.",
-      {
-        type: "object",
-        properties: {
-          id: {
-            type: "string",
-            description:
-              "Dream id returned by dream_list or shown in the system message dream catalog.",
-          },
-        },
-        required: ["id"],
-        additionalProperties: false,
-      },
-    ),
-  ];
-}
-
 export function buildTodoHostToolDefinitions(): JsonValue[] {
   const todoItemSchema: JsonObject = {
     type: "object",
@@ -1003,13 +944,13 @@ export function buildDreamCollectorSystemMessage(): string {
       `You are the dream collector for ${product.name}.`,
       "Dreams are short-lived summaries of recent work movement, not permanent memory.",
       "The host has already scoped this collection run to one workspace and one Git branch.",
-      "First call dream_list to inspect existing dreams in this scope.",
+      "First call `await tools.dream_list({})` inside `execute` to inspect existing dreams in this scope.",
       "Then decide whether the source session should create a new dream, update an existing dream, delete a stale dream, or leave dreams unchanged.",
       "Prefer updating an existing related dream over creating duplicates.",
       "When the host marks the source session context as incremental, focus on the newly added movement and merge it into existing dreams instead of restating older context.",
       "Record why the work matters, user intent, important decisions, constraints, and unresolved follow-ups.",
       "Do not summarize every message mechanically. Preserve signal that helps future host consumers understand the current work direction.",
-      "Do not perform production work. Only read the provided context and maintain dreams through the dream tools.",
+      "Do not perform production work. Only read the provided context and maintain dreams via `tools.dream_*` inside `execute`.",
     ].join("\n"),
   );
 }

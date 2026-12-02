@@ -511,9 +511,12 @@ async function prepareServerRuntime(
         ...(options.modelRef ? { modelRef: options.modelRef } : {}),
       });
   const unconfiguredReason = resolvedTransport.ok ? undefined : resolvedTransport.error;
-  const transportConfig = resolvedTransport.ok
+  const baseTransportConfig = resolvedTransport.ok
     ? resolvedTransport.config
     : unconfiguredTransportConfig(workspaceRoot);
+  const transportConfig: LlmTransportConfig = isDreamCollector
+    ? { ...baseTransportConfig, providerToolsEnabled: false }
+    : baseTransportConfig;
   const hostPromptProviderId = resolvedTransport.ok ? resolvedTransport.providerId : undefined;
   if (options.initialLastInputTokens !== undefined) {
     setTransportConfigLastInputTokens(transportConfig, options.initialLastInputTokens);

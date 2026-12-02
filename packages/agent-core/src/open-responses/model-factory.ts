@@ -24,7 +24,6 @@ import {
   shouldUseResponsesStoredStateFetch,
 } from "./responses-stored-state-fetch.js";
 import { createDefaultInputItemStatusFetch } from "./responses-input-item-status.js";
-import { createApplyPatchAwareFetch } from "./apply-patch-responses-fetch.js";
 import {
   resolveBedrockMantleOpenResponsesApiKey,
   wrapFetchForBedrockMantleIamAuth,
@@ -41,12 +40,6 @@ import {
   buildResponsesAiSdkTools,
   type OpenAiFunctionToolDefinition,
 } from "./ai-sdk-message-bridge.js";
-import {
-  buildApplyPatchFunctionToolDefinition,
-  shouldUseApplyPatchFileTools,
-  shouldUseApplyPatchFunctionTool,
-  shouldUseOpenAiSdkApplyPatchTool,
-} from "./apply-patch-eligibility.js";
 import { responsesUsesStoredState } from "./responses-incremental-input.js";
 import { createOpenRouterAnthropicReasoningFetch } from "../openrouter-anthropic-reasoning.js";
 import { createResponsesFileUploadFetch } from "./responses-file-upload.js";
@@ -150,9 +143,6 @@ function responsesFetchForConfig(
   if (shouldUseResponsesStoredStateFetch(config)) {
     fetchFn = createResponsesStoredStateAwareFetch(config, fetchFn);
   }
-  if (shouldUseApplyPatchFileTools(config)) {
-    fetchFn = createApplyPatchAwareFetch(config, fetchFn);
-  }
   fetchFn = createStatelessStreamingResponsesFetch(config, fetchFn);
   fetchFn = createResponsesFileUploadFetch(
     config,
@@ -239,32 +229,9 @@ export function createResponsesLanguageModel(
 }
 
 export function buildResponsesGenerateTools(
-  config: OpenResponsesTransportConfig,
   normalizedTools: readonly OpenAiFunctionToolDefinition[],
-  providerTools: Pick<ResolvedProviderTools, "functionTools"> = EMPTY_RESOLVED_PROVIDER_TOOLS,
 ): Record<string, unknown> {
-  const codeModeOnly =
-    normalizedTools.length === 1 && normalizedTools[0]?.function?.name === "execute";
-  let merged = buildResponsesAiSdkTools([
-    ...normalizedTools,
-    ...providerTools.functionTools,
-  ]) as Record<string, unknown>;
-  if (!codeModeOnly && shouldUseApplyPatchFunctionTool(config)) {
-    merged = {
-      ...merged,
-      ...buildResponsesAiSdkTools([
-        buildApplyPatchFunctionToolDefinition() as OpenAiFunctionToolDefinition,
-      ]),
-    };
-  }
-
-  // The official OpenAI adapter exposes apply_patch as an SDK-native tool.
-  if (!codeModeOnly && shouldUseOpenAiSdkApplyPatchTool(config)) {
-    const openai = createOpenAIResponsesProvider(config, EMPTY_RESOLVED_PROVIDER_TOOLS);
-    return { ...merged, apply_patch: openai.tools.applyPatch({}) };
-  }
-
-  return merged;
+  return buildResponsesAiSdkTools([...normalizedTools]) as Record<string, unknown>;
 }
 
 export function buildResponsesProviderOptions(

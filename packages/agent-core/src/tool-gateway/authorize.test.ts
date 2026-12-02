@@ -7,7 +7,7 @@ import {
   mcpToolCallSkipsApproval,
   resolveMcpToolCallApprovalAnnotations,
 } from "./authorize.js";
-import { TOOL_CALL_TOOL_NAME, TOOL_DESCRIBE_TOOL_NAME } from "./definitions.js";
+import { TOOL_CALL_TOOL_NAME } from "./definitions.js";
 import type { LazyToolGatewayToolRequest } from "./types.js";
 
 function lazyRequest(name: string, args: Record<string, unknown>): LazyToolGatewayToolRequest {
@@ -17,14 +17,6 @@ function lazyRequest(name: string, args: Record<string, unknown>): LazyToolGatew
     argumentsJson: JSON.stringify(args),
   };
 }
-
-test("authorizeLazyToolGatewayRequest allows tool_describe without approval", () => {
-  const decision = authorizeLazyToolGatewayRequest(
-    lazyRequest(TOOL_DESCRIBE_TOOL_NAME, { provider: "mcp", server: "github", tool: "search" }),
-    "default",
-  );
-  assert.equal(decision.kind, "allowed");
-});
 
 test("authorizeLazyToolGatewayRequest requires approval for tool_call under default", () => {
   const decision = authorizeLazyToolGatewayRequest(
@@ -223,7 +215,7 @@ test("resolveMcpToolCallApprovalAnnotations looks up MCP tool_call only", () => 
   );
   assert.equal(
     resolveMcpToolCallApprovalAnnotations(
-      lazyRequest(TOOL_DESCRIBE_TOOL_NAME, { provider: "mcp", server: "memory", tool: "get_note" }),
+      lazyRequest("other_tool", { provider: "mcp", server: "memory", tool: "get_note" }),
       lookup,
     ),
     undefined,

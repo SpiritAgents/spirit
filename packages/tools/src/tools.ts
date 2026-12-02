@@ -1246,10 +1246,7 @@ export class NodeHostToolService<
   }
 
   shouldExecuteInBackground(request: HostToolRequest<QuestionSpec>): boolean {
-    if (request.name === "shell" || request.name === "web_fetch") {
-      return true;
-    }
-    return request.name === "extension_tool" && request.execution_mode === "background";
+    return request.name === "shell" || request.name === "web_fetch";
   }
 
   abortRunningShell(): void {
@@ -1274,14 +1271,9 @@ export class NodeHostToolService<
   }
 
   backgroundStatusText(request: HostToolRequest<QuestionSpec>): string | undefined {
-    if (request.name === "shell" || request.name === "web_fetch") {
-      // Status is shown on the tool card; do not mirror into thinking aux.
-      return undefined;
-    }
-    if (request.name !== "extension_tool" || request.execution_mode !== "background") {
-      return undefined;
-    }
-    return `Running extension tool: ${request.tool_name}`;
+    // Status is shown on the tool card; do not mirror into thinking aux.
+    void request;
+    return undefined;
   }
 
   startMcpBackgroundRefresh(): void {

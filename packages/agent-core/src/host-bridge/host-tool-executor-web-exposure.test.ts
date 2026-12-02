@@ -66,12 +66,18 @@ test("webFetchEnabled=false hides web_fetch from Code Mode", async () => {
   assert.ok(!names.includes("web_fetch"));
 });
 
-test("provider tool declarations merge at the transport, not into host tool definitions", async () => {
+test("host-executed provider tools merge into Code Mode descriptors when enabled", async () => {
   const names = await codeModeToolNamesFor(DECLARED_PROVIDER_TOOLS_CONFIG);
-  assert.ok(!names.includes("web_search"));
+  assert.ok(names.includes("web_search"));
+
+  const disabledNames = await codeModeToolNamesFor({
+    ...DECLARED_PROVIDER_TOOLS_CONFIG,
+    providerToolsEnabled: false,
+  });
+  assert.ok(!disabledNames.includes("web_search"));
 });
 
-test("Plan mode exposes create_plan with edit_file inside Code Mode regardless of applyPatch", async () => {
+test("Plan mode exposes create_plan with edit_file by default and apply_patch when options.applyPatch is set", async () => {
   const executor = createExecutor();
   await executor.refreshCaches();
   executor.setAgentModeToolExposure("plan");
@@ -87,5 +93,10 @@ test("Plan mode exposes create_plan with edit_file inside Code Mode regardless o
     options: { applyPatch: true },
   });
   assert.deepEqual(toolNamesFromDefinitions(executor.toolDefinitionsJson()), ["execute"]);
-  assert.ok(executor.codeModeToolDescriptors().some((d) => d.canonicalName === "edit_file"));
+  assert.ok(executor.codeModeToolDescriptors().some((d) => d.canonicalName === "apply_patch"));
+  assert.ok(!executor.codeModeToolDescriptors().some((d) => d.canonicalName === "edit_file"));
+  const applyPatchPlanDescriptor = executor
+    .codeModeToolDescriptors()
+    .find((descriptor) => descriptor.canonicalName === "create_plan");
+  assert.match(JSON.stringify(applyPatchPlanDescriptor?.inputSchema), /apply_patch/);
 });

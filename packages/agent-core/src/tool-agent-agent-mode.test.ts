@@ -24,7 +24,7 @@ test("implementation approval without a recorded path guides diagnosis and user 
     const message = buildStartImplementingPrompt(activePlanPath);
     assert.ok(message.includes("Investigate the cause."));
     assert.ok(message.includes("switch to Plan mode"));
-    assert.ok(message.includes("use ask_questions"));
+    assert.ok(message.includes("tools.ask_questions"));
     assert.ok(!message.includes("create_plan"));
   }
 });

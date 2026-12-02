@@ -30,7 +30,6 @@ import { buildAiSdkUserVideoFilePartFromUrl } from "../ai-sdk-video-url-part.js"
 import {
   resolveStreamingToolPreviewEmit,
   shouldEmitStreamingToolNamePreview,
-  tryExtractPartialWebSearchQuery,
 } from "../tool-streaming-preview-gate.js";
 import { DEFAULT_IMAGE_GENERATION_SIZE, llmMessageTextContent } from "../ports.js";
 import type {
@@ -64,7 +63,6 @@ import {
 } from "../tool-agent.js";
 import { renderAiSdkProviderError } from "./ai-sdk-provider-error.js";
 import { readAiSdkUsage } from "../ai-sdk-usage.js";
-import { finishTaskStreamingPreviewReady } from "../finish-task-preview.js";
 import {
   buildOpenAiRequestTrace,
   openAiReasoningEffort,
@@ -86,18 +84,11 @@ import { createToolsRejectReasoningEffortFetch } from "./tools-reject-reasoning-
 import { createOpenRouterAnthropicReasoningFetch } from "../openrouter-anthropic-reasoning.js";
 import {
   EMPTY_RESOLVED_PROVIDER_TOOLS,
-  peekDeclaredProviderTools,
   resolveDeclaredProviderTools,
   type ResolvedProviderTools,
 } from "../provider-tools/runtime.js";
 import { createProviderToolsWireFetch } from "../provider-tools/wire-fetch.js";
-import { buildProviderToolPreviewArgumentsJson } from "../provider-tools/spirit-ui.js";
 import { toolNamesFromDefinitions } from "../unknown-tool-error.js";
-import {
-  buildApplyPatchFunctionToolDefinition,
-  isApplyPatchFunctionToolDefinition,
-  shouldUseApplyPatchFileTools,
-} from "../open-responses/apply-patch-eligibility.js";
 import {
   mergeServiceTierProviderOptions,
   resolveServiceTierRequestPlan,
@@ -309,10 +300,7 @@ export class AiSdkOpenAiCompatibleTransport
       config,
       new Set(toolNamesFromDefinitions(tools)),
     );
-    const normalizedTools = withDeclaredApplyPatchTool(config, [
-      ...normalizeToolDefinitions(tools),
-      ...providerTools.functionTools,
-    ]);
+    const normalizedTools = normalizeToolDefinitions(tools);
     const tracedRequest = buildAiSdkRequestTrace(
       config,
       nextState.steps,
@@ -424,10 +412,7 @@ export class AiSdkOpenAiCompatibleTransport
         cancel: () => {},
       };
     }
-    const normalizedTools = withDeclaredApplyPatchTool(config, [
-      ...normalizeToolDefinitions(tools),
-      ...providerTools.functionTools,
-    ]);
+    const normalizedTools = normalizeToolDefinitions(tools);
     const requestTrace = buildAiSdkRequestTrace(
       config,
       nextState.steps,
@@ -1184,22 +1169,6 @@ function normalizeToolDefinitions(tools: JsonValue): OpenAiFunctionToolDefinitio
     .map((toolDefinition) => cloneJsonValue(toolDefinition) as OpenAiFunctionToolDefinition);
 }
 
-function withDeclaredApplyPatchTool(
-  config: OpenAiTransportConfig,
-  normalizedTools: OpenAiFunctionToolDefinition[],
-): OpenAiFunctionToolDefinition[] {
-  if (
-    !shouldUseApplyPatchFileTools(config) ||
-    normalizedTools.some((toolDefinition) => isApplyPatchFunctionToolDefinition(toolDefinition))
-  ) {
-    return normalizedTools;
-  }
-  return [
-    ...normalizedTools,
-    buildApplyPatchFunctionToolDefinition() as OpenAiFunctionToolDefinition,
-  ];
-}
-
 function buildAiSdkTools(
   normalizedTools: OpenAiFunctionToolDefinition[],
 ): Record<string, ReturnType<typeof tool>> {
@@ -1554,7 +1523,6 @@ async function* aiSdkEventStreamToRuntimeEvents(
           const rawToolUpdates = accumulateStreamingToolCallProgressFromRawChunk(
             toolCalls,
             part.rawValue,
-            config,
           );
           if (rawToolUpdates.length > 0) {
             sawAnswerOrToolOutput = true;
@@ -1622,47 +1590,9 @@ function extractFallbackStreamingThinkingTextFromRawChunk(rawValue: unknown): st
   return chunks || undefined;
 }
 
-/**
- * Streaming preview for a host-executed provider tool call: the raw argument JSON is rewritten to
- * the card-friendly `{query?, status, _spiritUi}` preview shape (declared entry's `label` +
- * `ui.expand` bridge for the current desktop reader).
- */
-function resolveStreamingToolPreviewArgumentsJson(
-  config: OpenAiTransportConfig,
-  toolName: string,
-  argumentsJson: string,
-): string {
-  const resolved = peekDeclaredProviderTools(config);
-  if (resolved === undefined || !resolved.recognizedNames.has(toolName)) {
-    return argumentsJson;
-  }
-
-  const display = resolved.display.get(toolName);
-  return buildProviderToolPreviewArgumentsJson({
-    toolName,
-    ...(display?.label !== undefined ? { label: display.label } : {}),
-    query: readPreviewQuery(argumentsJson),
-    status: "in_progress",
-    suppressExpand: display?.suppressExpand === true,
-  });
-}
-
-function readPreviewQuery(argumentsJson: string): string {
-  try {
-    const parsed = JSON.parse(argumentsJson) as JsonValue;
-    if (isJsonObject(parsed) && typeof parsed.query === "string") {
-      return parsed.query.trim();
-    }
-  } catch {
-    // Fall through to the partial-argument reader for in-flight JSON.
-  }
-  return tryExtractPartialWebSearchQuery(argumentsJson) ?? "";
-}
-
 function accumulateStreamingToolCallProgressFromRawChunk(
   toolCalls: Map<number, AggregatedStreamingToolCall>,
   rawValue: unknown,
-  config: OpenAiTransportConfig,
 ): LlmStreamEvent[] {
   if (!isJsonObjectUnknown(rawValue) || !Array.isArray(rawValue.choices)) {
     return [];
@@ -1715,24 +1645,11 @@ function accumulateStreamingToolCallProgressFromRawChunk(
           kind: "streaming-tool-preview",
           toolCallId: current.id,
           toolName: current.functionName,
-          argumentsJson: resolveStreamingToolPreviewArgumentsJson(
-            config,
-            current.functionName,
-            current.functionArguments,
-          ),
+          argumentsJson: current.functionArguments,
         });
       }
 
-      if (current.functionName === "finish_task") {
-        if (finishTaskStreamingPreviewReady(current.functionName, current.functionArguments)) {
-          updates.push({
-            kind: "streaming-tool-preview",
-            toolCallId: current.id,
-            toolName: current.functionName,
-            argumentsJson: current.functionArguments,
-          });
-        }
-      } else if (current.functionName && !isGeneratedStreamingToolCallId(current.id)) {
+      if (current.functionName && !isGeneratedStreamingToolCallId(current.id)) {
         const previewState = {
           readyPreviewEmitted: current.readyPreviewEmitted,
           ...(current.lastPreviewArgsLen === undefined
@@ -1752,11 +1669,7 @@ function accumulateStreamingToolCallProgressFromRawChunk(
             kind: "streaming-tool-preview",
             toolCallId: current.id,
             toolName: current.functionName,
-            argumentsJson: resolveStreamingToolPreviewArgumentsJson(
-              config,
-              current.functionName,
-              current.functionArguments,
-            ),
+            argumentsJson: current.functionArguments,
           });
           current.readyPreviewEmitted = decision.nextState.readyPreviewEmitted;
           if (decision.nextState.lastPreviewArgsLen !== undefined) {

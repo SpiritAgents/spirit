@@ -3,9 +3,10 @@ import { test } from "vitest";
 
 import type { JsonObject } from "../ports.js";
 import {
+  buildProviderToolOutputSchema,
   executeProviderToolCall,
+  extractProviderToolResults,
   interpolateProviderToolExecuteBody,
-  renderProviderToolResults,
 } from "./execute.js";
 
 type CapturedRequest = { url: string; init: RequestInit | undefined };
@@ -233,7 +234,7 @@ test("executeProviderToolCall fails when a declared resultPath has no value", as
   }
 });
 
-test("executeProviderToolCall renders resultsPath + fields with the markdown renderer", async () => {
+test("executeProviderToolCall returns structured results for resultsPath + fields", async () => {
   const { fetchImpl } = fakeFetch(
     () =>
       new Response(
@@ -265,10 +266,35 @@ test("executeProviderToolCall renders resultsPath + fields with the markdown ren
   if (result.kind !== "succeeded") {
     return;
   }
-  assert.equal(
-    result.content,
-    ["## 1. First", "Site: A", "", "## 2. Untitled", "URL: https://b.example"].join("\n"),
+  assert.deepEqual(JSON.parse(result.content), {
+    results: [{ title: "First", site: "A" }, { url: "https://b.example" }],
+  });
+});
+
+test("executeProviderToolCall validates arguments against declared parameters before fetching", async () => {
+  const { fetchImpl, requests } = fakeFetch(() => new Response("{}"));
+  const result = await executeProviderToolCall(
+    { path: "/search", body: { query: "{arg.query}" } },
+    {
+      toolName: "web_search",
+      argumentsJson: JSON.stringify({ max_results: 5 }),
+      parameters: {
+        type: "object",
+        required: ["query"],
+        properties: {
+          query: { type: "string" },
+          max_results: { type: "integer", minimum: 1, maximum: 50 },
+        },
+        additionalProperties: false,
+      },
+    },
+    { ...SITE, fetchImpl },
   );
+  assert.equal(result.kind, "failed");
+  if (result.kind === "failed") {
+    assert.match(result.error, /missing required argument "query"/);
+  }
+  assert.equal(requests.length, 0);
 });
 
 test("executeProviderToolCall falls back to the raw response JSON without result declarations", async () => {
@@ -313,9 +339,9 @@ test("executeProviderToolCall fails on non-OK, non-JSON, and network errors", as
   assert.deepEqual(c, { kind: "failed", error: "socket hangup" });
 });
 
-test("renderProviderToolResults renders slots in order, skips missing fields, and handles empty input", () => {
-  assert.equal(renderProviderToolResults([], { title: "title" }), "No search results.");
-  const rendered = renderProviderToolResults(
+test("extractProviderToolResults extracts slots in order, skips missing fields, and handles empty input", () => {
+  assert.deepEqual(extractProviderToolResults([], { title: "title" }), []);
+  const extracted = extractProviderToolResults(
     [
       { t: "Title A", u: "https://a.example", s: "A", d: "2026-01-01", sn: "snip", c: "body" },
       { u: "https://b.example" },
@@ -323,20 +349,46 @@ test("renderProviderToolResults renders slots in order, skips missing fields, an
     ],
     { title: "t", url: "u", site: "s", time: "d", snippet: "sn", content: "c" },
   );
-  assert.equal(
-    rendered,
-    [
-      "## 1. Title A",
-      "URL: https://a.example",
-      "Site: A",
-      "Time: 2026-01-01",
-      "Snippet: snip",
-      "Content: body",
-      "",
-      "## 2. Untitled",
-      "URL: https://b.example",
-      "",
-      "## 3. Untitled",
-    ].join("\n"),
+  assert.deepEqual(extracted, [
+    {
+      title: "Title A",
+      url: "https://a.example",
+      site: "A",
+      time: "2026-01-01",
+      snippet: "snip",
+      content: "body",
+    },
+    { url: "https://b.example" },
+    {},
+  ]);
+});
+
+test("buildProviderToolOutputSchema reflects resultsPath+fields, resultPath, and raw JSON shapes", () => {
+  assert.deepEqual(
+    buildProviderToolOutputSchema({
+      path: "/search",
+      resultsPath: "results",
+      fields: { title: "t", url: "u" },
+    }),
+    {
+      type: "object",
+      required: ["results"],
+      properties: {
+        results: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              title: { type: "string" },
+              url: { type: "string" },
+            },
+          },
+        },
+      },
+    },
   );
+  assert.deepEqual(buildProviderToolOutputSchema({ path: "/x", resultPath: "out" }), {
+    type: "string",
+  });
+  assert.deepEqual(buildProviderToolOutputSchema({ path: "/x" }), { type: "object" });
 });

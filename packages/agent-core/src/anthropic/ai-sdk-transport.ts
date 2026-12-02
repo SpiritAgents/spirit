@@ -23,7 +23,6 @@ import {
 } from "../openai/json-schema.js";
 import { buildAiSdkUserImageFilePartFromUrl } from "../ai-sdk-image-url-part.js";
 import { readAiSdkUsage } from "../ai-sdk-usage.js";
-import { finishTaskStreamingPreviewReady } from "../finish-task-preview.js";
 import {
   hostToolArgumentsReadyForEarlyStreamingPreview,
   hostToolArgumentsReadyForPreview,
@@ -210,7 +209,7 @@ export class AiSdkAnthropicTransport
       config,
       new Set(toolNamesFromDefinitions(tools)),
     );
-    const normalizedTools = [...normalizeToolDefinitions(tools), ...providerTools.functionTools];
+    const normalizedTools = normalizeToolDefinitions(tools);
     const requestTrace = buildAnthropicRequestTrace(
       config,
       nextState.steps,
@@ -296,7 +295,7 @@ export class AiSdkAnthropicTransport
       config,
       new Set(toolNamesFromDefinitions(tools)),
     );
-    const normalizedTools = [...normalizeToolDefinitions(tools), ...providerTools.functionTools];
+    const normalizedTools = normalizeToolDefinitions(tools);
     // Declared in-band server tools (entries without `execute`): their literal entries ride the
     // request tools[] and their calls/results arrive as server-tool content blocks in the stream.
     const serverToolNames = new Set(
@@ -1206,9 +1205,6 @@ async function* anthropicEventStreamToRuntimeEvents(
 }
 
 function toolArgumentsReadyForStreamingPreview(name: string, argumentsJson: string): boolean {
-  if (name === "finish_task") {
-    return finishTaskStreamingPreviewReady(name, argumentsJson);
-  }
   return (
     hostToolArgumentsReadyForEarlyStreamingPreview(name, argumentsJson) ||
     hostToolArgumentsReadyForPreview(name, argumentsJson)

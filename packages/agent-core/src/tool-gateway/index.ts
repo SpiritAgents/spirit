@@ -1,9 +1,4 @@
-export {
-  TOOL_CALL_TOOL_NAME,
-  TOOL_DESCRIBE_TOOL_NAME,
-  buildLazyToolGatewayDefinitions,
-  isLazyToolGatewayToolName,
-} from "./definitions.js";
+export { TOOL_CALL_TOOL_NAME, isLazyToolGatewayToolName } from "./definitions.js";
 export {
   FETCH_MCP_RESOURCE_TOOL_NAME,
   buildFetchMcpResourceDefinition,
@@ -20,12 +15,10 @@ export {
   isLazyToolGatewayToolRequest,
 } from "./mcp-backend.js";
 export {
-  buildBuiltInLazyToolCatalogSnapshot,
   findBuiltInLazyToolIndexEntry,
   mergeLazyToolCatalogSnapshots,
 } from "./built-in-catalog.js";
 export {
-  createBuiltInLazyToolGatewayBackend,
   createBuiltInLazyToolGatewayBackendWithCall,
   parseBuiltInLazyToolCallArguments,
 } from "./built-in-backend.js";
@@ -46,8 +39,6 @@ export {
   type BuiltInLazyToolGatewayBackend,
   type BuiltInLazyToolIndexEntry,
   type LazyToolCallRequest,
-  type LazyToolDescribeRequest,
-  type LazyToolDescribeResult,
   type LazyToolGatewayBackend,
   type LazyToolGatewayToolRequest,
 } from "./types.js";

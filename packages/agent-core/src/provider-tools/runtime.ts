@@ -84,35 +84,6 @@ function collectEntryNames(entry: ProviderToolEntry): string[] {
   return names;
 }
 
-/**
- * Synchronous read of literal entries and entry-level body patches, gated by
- * `providerToolsEnabled`. Not collision-filtered — the wire merge point applies the resolved
- * (filtered) sets; this read exists for paths that assemble a request without a local tool list
- * (there are none today) and for tests.
- */
-export function declaredProviderToolWirePatches(config: DeclaredProviderToolsConfig | undefined): {
-  literalEntries: JsonObject[];
-  bodyPatches: JsonObject[];
-} {
-  if (!config || config.providerToolsEnabled === false || !config.providerTools?.length) {
-    return { literalEntries: [], bodyPatches: [] };
-  }
-
-  const literalEntries: JsonObject[] = [];
-  const bodyPatches: JsonObject[] = [];
-  for (const entry of config.providerTools) {
-    for (const tool of entry.tools ?? []) {
-      if (!isOpenAiFunctionToolEntry(tool)) {
-        literalEntries.push(tool);
-      }
-    }
-    if (entry.body !== undefined) {
-      bodyPatches.push(entry.body);
-    }
-  }
-  return { literalEntries, bodyPatches };
-}
-
 function resolveToolsAgainstLocal(
   config: DeclaredProviderToolsConfig,
   localToolNames: ReadonlySet<string>,
@@ -201,11 +172,9 @@ function resolveToolsAgainstLocal(
 }
 
 /**
- * Resolution cache: one in-flight/resolved value per (config object, local-tool-name set), pinning
- * the resolved view so the turn machine, streaming gate, and transports share one resolution per
- * request round.
+ * Resolution cache: one resolved value per (config object, local-tool-name set), pinning the
+ * resolved view across calls on the same transport config.
  */
-const resolutionCache = new WeakMap<object, Map<string, Promise<ResolvedProviderTools>>>();
 const resolvedValueCache = new WeakMap<object, Map<string, ResolvedProviderTools>>();
 
 function localToolNamesKey(localToolNames: ReadonlySet<string>): string {
@@ -213,68 +182,40 @@ function localToolNamesKey(localToolNames: ReadonlySet<string>): string {
 }
 
 /**
- * Resolves the config's literal `providerTools` declarations against the local tool names
- * (local wins, one console warning per skipped name). `providerToolsEnabled === false` yields the
- * empty resolution without touching the cache, so live exposure toggles never go stale.
+ * Synchronously resolves the config's literal `providerTools` declarations against local tool
+ * names (local wins, one console warning per skipped name). `providerToolsEnabled === false`
+ * yields the empty resolution without touching the cache, so live exposure toggles never go stale.
+ */
+export function resolveDeclaredProviderToolsSync(
+  config: DeclaredProviderToolsConfig | undefined,
+  localToolNames: ReadonlySet<string>,
+): ResolvedProviderTools {
+  if (!config || config.providerToolsEnabled === false || !config.providerTools?.length) {
+    return EMPTY_RESOLVED_PROVIDER_TOOLS;
+  }
+
+  const cacheKey = localToolNamesKey(localToolNames);
+  let values = resolvedValueCache.get(config as object);
+  const cached = values?.get(cacheKey);
+  if (cached !== undefined) {
+    return cached;
+  }
+  if (values === undefined) {
+    values = new Map();
+    resolvedValueCache.set(config as object, values);
+  }
+
+  const resolved = resolveToolsAgainstLocal(config, localToolNames);
+  values.set(cacheKey, resolved);
+  return resolved;
+}
+
+/**
+ * Async wrapper around {@link resolveDeclaredProviderToolsSync} for transport call sites.
  */
 export function resolveDeclaredProviderTools(
   config: DeclaredProviderToolsConfig | undefined,
   localToolNames: ReadonlySet<string>,
 ): Promise<ResolvedProviderTools> {
-  if (!config || config.providerToolsEnabled === false || !config.providerTools?.length) {
-    return Promise.resolve(EMPTY_RESOLVED_PROVIDER_TOOLS);
-  }
-
-  const cacheKey = localToolNamesKey(localToolNames);
-  let perConfig = resolutionCache.get(config as object);
-  const cached = perConfig?.get(cacheKey);
-  if (cached !== undefined) {
-    return cached;
-  }
-  if (perConfig === undefined) {
-    perConfig = new Map();
-    resolutionCache.set(config as object, perConfig);
-  }
-
-  const resolution = (async () => {
-    const resolved = resolveToolsAgainstLocal(config, localToolNames);
-    let values = resolvedValueCache.get(config as object);
-    if (values === undefined) {
-      values = new Map();
-      resolvedValueCache.set(config as object, values);
-    }
-    values.set(cacheKey, resolved);
-    return resolved;
-  })();
-  // A rejected resolution must not be pinned.
-  resolution.catch(() => perConfig.delete(cacheKey));
-  perConfig.set(cacheKey, resolution);
-  return resolution;
-}
-
-/**
- * Synchronous peek at the latest completed resolution for this config (any local-name set). Used
- * by paths that cannot await (streaming preview gates).
- */
-export function peekDeclaredProviderTools(
-  config: DeclaredProviderToolsConfig | undefined,
-): ResolvedProviderTools | undefined {
-  if (!config || config.providerToolsEnabled === false || !config.providerTools?.length) {
-    return undefined;
-  }
-  const values = resolvedValueCache.get(config as object);
-  if (values === undefined || values.size === 0) {
-    return undefined;
-  }
-  return [...values.values()].at(-1);
-}
-
-/**
- * Synchronous peek at the recognized provider tool names from the latest completed resolution for
- * this config (any local-name set). Used by the streaming early-execution gate, which cannot await.
- */
-export function peekDeclaredProviderToolNames(
-  config: DeclaredProviderToolsConfig,
-): ReadonlySet<string> | undefined {
-  return peekDeclaredProviderTools(config)?.recognizedNames;
+  return Promise.resolve(resolveDeclaredProviderToolsSync(config, localToolNames));
 }

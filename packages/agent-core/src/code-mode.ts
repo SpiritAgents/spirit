@@ -12,9 +12,7 @@ import {
 } from "./background-tasks.js";
 import { EXECUTE_TOOL_NAME } from "./code-mode-config.js";
 import type { McpToolIndexEntry } from "./mcp/types.js";
-import { APPLY_PATCH_HOST_TOOL_NAME } from "./open-responses/apply-patch-eligibility.js";
 import type { JsonObject, JsonValue } from "./ports.js";
-import { TOOL_CALL_TOOL_NAME, TOOL_DESCRIBE_TOOL_NAME } from "./tool-gateway/definitions.js";
 import type { BuiltInLazyToolIndexEntry } from "./tool-gateway/types.js";
 
 export interface ExecuteToolRequest {
@@ -23,19 +21,14 @@ export interface ExecuteToolRequest {
   background?: BackgroundOptions;
 }
 
-const EXCLUDED_FROM_CODE_MODE_SANDBOX = new Set<string>([
-  EXECUTE_TOOL_NAME,
-  TOOL_DESCRIBE_TOOL_NAME,
-  TOOL_CALL_TOOL_NAME,
-  APPLY_PATCH_HOST_TOOL_NAME,
-]);
+const EXCLUDED_FROM_CODE_MODE_SANDBOX = new Set<string>([EXECUTE_TOOL_NAME]);
 
 export const DEFAULT_CODE_MODE_RESERVED_ROOT_KEYS: ReadonlySet<string> = new Set([
-  "execute",
   "read_file",
   "create_file",
   "edit_file",
   "delete_file",
+  "apply_patch",
   "ls",
   "glob",
   "grep",
@@ -45,7 +38,7 @@ export const DEFAULT_CODE_MODE_RESERVED_ROOT_KEYS: ReadonlySet<string> = new Set
   "web_fetch",
   "fetch_mcp_resource",
   "create_plan",
-  "todo_read",
+  "todo_list",
   "todo_write",
   "delay",
   "stop_task",
@@ -53,12 +46,11 @@ export const DEFAULT_CODE_MODE_RESERVED_ROOT_KEYS: ReadonlySet<string> = new Set
   "generate_image",
   "generate_video",
   "get_diagnostics",
-  "find_references",
-  "goto_definition",
-  "hover",
-  "document_symbols",
-  "workspace_symbols",
-  "code_actions",
+  "dream_list",
+  "dream_read",
+  "dream_record",
+  "dream_update",
+  "dream_delete",
 ]);
 
 export function isExecuteToolRequest(value: unknown): value is ExecuteToolRequest {
@@ -282,6 +274,44 @@ const BUILTIN_TOOL_OUTPUT_SCHEMAS: Record<string, Record<string, unknown>> = {
       diagnosticsPending: { type: "boolean" },
     },
   },
+  apply_patch: {
+    oneOf: [
+      {
+        type: "object",
+        required: ["action", "path", "chars"],
+        properties: {
+          action: { const: "create_file" },
+          path: { type: "string" },
+          chars: { type: "number" },
+          diagnostics: { type: "object" },
+          diagnosticsPending: { type: "boolean" },
+        },
+      },
+      {
+        type: "object",
+        required: ["action", "operation", "path", "oldChars", "newChars"],
+        properties: {
+          action: { const: "apply_patch" },
+          operation: { const: "update_file" },
+          path: { type: "string" },
+          oldChars: { type: "number" },
+          newChars: { type: "number" },
+          diagnostics: { type: "object" },
+          diagnosticsPending: { type: "boolean" },
+        },
+      },
+      {
+        type: "object",
+        required: ["action", "path"],
+        properties: {
+          action: { const: "delete_file" },
+          path: { type: "string" },
+          diagnostics: { type: "object" },
+          diagnosticsPending: { type: "boolean" },
+        },
+      },
+    ],
+  },
   create_plan: {
     type: "object",
     required: ["action", "path", "chars"],
@@ -386,6 +416,7 @@ const BUILTIN_TOOL_OUTPUT_SCHEMAS: Record<string, Record<string, unknown>> = {
 
 export function buildCodeModeToolDescriptors(input: {
   nonLazyFunctionDefinitions: readonly JsonValue[];
+  outputSchemas?: ReadonlyMap<string, Record<string, unknown>>;
   mcpToolIndex?: readonly McpToolIndexEntry[];
   builtInLazyTools?: readonly BuiltInLazyToolIndexEntry[];
 }): CodeModeToolDescriptor[] {
@@ -407,7 +438,8 @@ export function buildCodeModeToolDescriptors(input: {
       usedPaths,
     );
     reservedRootKeys.add(toolIdent);
-    const outputSchema = BUILTIN_TOOL_OUTPUT_SCHEMAS[extracted.name];
+    const outputSchema =
+      input.outputSchemas?.get(extracted.name) ?? BUILTIN_TOOL_OUTPUT_SCHEMAS[extracted.name];
     descriptors.push({
       canonicalName: extracted.name,
       toolName: extracted.name,

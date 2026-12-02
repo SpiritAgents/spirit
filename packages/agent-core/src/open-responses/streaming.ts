@@ -2,13 +2,6 @@ import type { TextStreamPart } from "ai";
 
 import { readAiSdkUsage } from "../ai-sdk-usage.js";
 import type { JsonObject, JsonValue, LlmStreamEvent, ToolAgentRoundCompletion } from "../ports.js";
-import { APPLY_PATCH_HOST_TOOL_NAME } from "./apply-patch-eligibility.js";
-import {
-  buildApplyPatchToolCallArgumentsJson,
-  normalizeApplyPatchToolCallArgumentsJson,
-  parseApplyPatchOperationFromArguments,
-  registerPendingApplyPatchCallIds,
-} from "./apply-patch-bridge.js";
 import { resolveStreamingToolPreviewEmit } from "../tool-streaming-preview-gate.js";
 import { isJsonObject, type ToolAgentState } from "../tool-agent.js";
 import {
@@ -374,12 +367,6 @@ export async function* responsesEventStreamToRuntimeEvents(
       );
       nextState.messages.push(assistantMessage);
     }
-    const applyPatchCallIds = calls
-      .filter((call) => call.name === APPLY_PATCH_HOST_TOOL_NAME)
-      .map((call) => call.id);
-    if (applyPatchCallIds.length > 0) {
-      registerPendingApplyPatchCallIds(applyPatchCallIds);
-    }
     const usage = await readAiSdkUsage(usageSource);
     completion.resolve({
       kind: "success",
@@ -424,10 +411,7 @@ function buildStreamingAssistantMessage(
       type: call.type,
       function: {
         name: call.functionName,
-        arguments:
-          call.functionName === APPLY_PATCH_HOST_TOOL_NAME
-            ? normalizeApplyPatchToolCallArgumentsJson(call.id, call.functionArguments)
-            : call.functionArguments,
+        arguments: call.functionArguments,
       },
     }));
 
@@ -480,31 +464,6 @@ function accumulateOpenResponsesToolCallProgressFromRawChunk(
   if (
     chunk.type === "response.output_item.added" &&
     isJsonObject(chunk.item) &&
-    chunk.item.type === "apply_patch_call"
-  ) {
-    const item = chunk.item;
-    const index = toolIndex;
-    toolIndex += 1;
-    const callId = typeof item.call_id === "string" ? item.call_id : `stream-apply-patch-${index}`;
-    const parsedOperation = isJsonObject(item.operation as JsonValue)
-      ? parseApplyPatchOperationFromArguments(item.operation)
-      : undefined;
-    toolCalls.set(index, {
-      index,
-      id: callId,
-      ...(typeof item.id === "string" ? { streamItemId: item.id } : {}),
-      type: "function",
-      functionName: APPLY_PATCH_HOST_TOOL_NAME,
-      functionArguments: parsedOperation
-        ? buildApplyPatchToolCallArgumentsJson(callId, parsedOperation)
-        : "{}",
-      readyPreviewEmitted: false,
-    });
-  }
-
-  if (
-    chunk.type === "response.output_item.added" &&
-    isJsonObject(chunk.item) &&
     chunk.item.type === "function_call"
   ) {
     const item = chunk.item;
@@ -545,42 +504,6 @@ function accumulateOpenResponsesToolCallProgressFromRawChunk(
       existing.functionArguments += chunk.delta;
       maybeEmitPreview(events, existing);
     }
-  }
-
-  if (
-    chunk.type === "response.output_item.done" &&
-    isJsonObject(chunk.item) &&
-    chunk.item.type === "apply_patch_call"
-  ) {
-    const item = chunk.item;
-    const existing = findToolCallByItemId(toolCalls, typeof item.id === "string" ? item.id : "");
-    const target =
-      existing ??
-      (() => {
-        const index = toolIndex;
-        toolIndex += 1;
-        const created: AggregatedStreamingToolCall = {
-          index,
-          id: typeof item.call_id === "string" ? item.call_id : `stream-apply-patch-${index}`,
-          type: "function",
-          functionName: APPLY_PATCH_HOST_TOOL_NAME,
-          functionArguments: "{}",
-          readyPreviewEmitted: false,
-        };
-        toolCalls.set(index, created);
-        return created;
-      })();
-
-    if (typeof item.call_id === "string") {
-      target.id = item.call_id;
-    }
-    const parsedOperation = isJsonObject(item.operation as JsonValue)
-      ? parseApplyPatchOperationFromArguments(item.operation)
-      : undefined;
-    if (parsedOperation) {
-      target.functionArguments = buildApplyPatchToolCallArgumentsJson(target.id, parsedOperation);
-    }
-    maybeEmitPreview(events, target);
   }
 
   if (

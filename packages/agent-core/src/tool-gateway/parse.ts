@@ -4,14 +4,17 @@ import {
   LAZY_TOOL_PROVIDER_BUILT_IN,
   LAZY_TOOL_PROVIDER_MCP,
   type LazyToolCallRequest,
-  type LazyToolDescribeRequest,
 } from "./types.js";
-import { TOOL_CALL_TOOL_NAME, TOOL_DESCRIBE_TOOL_NAME } from "./definitions.js";
+import { TOOL_CALL_TOOL_NAME } from "./definitions.js";
 
 export function parseLazyToolGatewayArguments(
   toolName: string,
   argumentsJson: string,
-): LazyToolDescribeRequest | LazyToolCallRequest {
+): LazyToolCallRequest {
+  if (toolName !== TOOL_CALL_TOOL_NAME) {
+    throw new McpConfigError(`Unknown lazy tool gateway name: ${toolName}`);
+  }
+
   let parsed: JsonValue;
   try {
     parsed = JSON.parse(argumentsJson) as JsonValue;
@@ -31,22 +34,14 @@ export function parseLazyToolGatewayArguments(
     throw new McpConfigError(`Unsupported lazy tool provider: ${provider}`);
   }
 
-  if (toolName === TOOL_DESCRIBE_TOOL_NAME) {
+  const argsValue = parsed.arguments;
+  if (argsValue === undefined) {
     return { provider, server, tool };
   }
-
-  if (toolName === TOOL_CALL_TOOL_NAME) {
-    const argsValue = parsed.arguments;
-    if (argsValue === undefined) {
-      return { provider, server, tool };
-    }
-    if (typeof argsValue !== "object" || argsValue === null || Array.isArray(argsValue)) {
-      throw new McpConfigError("tool_call arguments must be a JSON object when provided");
-    }
-    return { provider, server, tool, arguments: argsValue as JsonValue };
+  if (typeof argsValue !== "object" || argsValue === null || Array.isArray(argsValue)) {
+    throw new McpConfigError("tool_call arguments must be a JSON object when provided");
   }
-
-  throw new McpConfigError(`Unknown lazy tool gateway name: ${toolName}`);
+  return { provider, server, tool, arguments: argsValue as JsonValue };
 }
 
 function readRequiredString(value: Record<string, JsonValue>, key: string): string {

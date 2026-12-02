@@ -93,7 +93,7 @@ export function formatCodeModeExecutionOutput(
     const err = input.error;
     const loc =
       err?.line !== undefined ? ` (line ${err.line}${err.column ? `:${err.column}` : ""})` : "";
-    const heading = err ? `${err.name}${loc}: ${err.message}` : "Code Mode execution failed.";
+    const heading = err ? `${err.name}${loc}: ${err.message}` : "Script execution failed.";
     primarySections.push(heading);
   }
 

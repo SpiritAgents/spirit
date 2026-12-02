@@ -11,7 +11,7 @@ import type { OpenResponsesTransportConfig } from "./responses-compat.js";
 export function xaiResponsesRejectsLocalFunctionTools(
   config: Pick<OpenResponsesTransportConfig, "sdk" | "providerToolsEnabled">,
   localFunctionToolCount: number,
-  providerTools: Pick<ResolvedProviderTools, "functionTools" | "literalEntries">,
+  providerTools: Pick<ResolvedProviderTools, "literalEntries">,
 ): boolean {
   if (config.sdk !== "@ai-sdk/xai" || localFunctionToolCount === 0) {
     return false;
@@ -23,7 +23,7 @@ export function xaiResponsesRejectsLocalFunctionTools(
   if (config.providerToolsEnabled === false) {
     return true;
   }
-  return providerTools.functionTools.length + providerTools.literalEntries.length === 0;
+  return providerTools.literalEntries.length === 0;
 }
 
 export function xaiResponsesLocalToolsUnsupportedMessage(): string {

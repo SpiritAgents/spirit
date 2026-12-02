@@ -51,10 +51,10 @@ export type ToolAgentAttributionFlags = {
 };
 
 export const SESSION_TRANSCRIPT_READ_FILE_GUIDANCE =
-  "Important details may be recovered by reading transcript.jsonl and optional subagents/*.jsonl under this directory with read_file.";
+  "Important details may be recovered by reading transcript.jsonl and optional subagents/*.jsonl under this directory with tools.read_file inside execute.";
 
 export const TOOL_OUTPUT_ARCHIVE_READ_FILE_GUIDANCE =
-  "Use read_file on that path only when you need omitted details.";
+  "Use tools.read_file inside execute on that path only when you need omitted details.";
 
 export const TOOL_OUTPUT_TRUNCATION_LABEL = "[tool output truncated for context retry]";
 
@@ -87,7 +87,7 @@ const COMPACT_HISTORY_OUTPUT_TEMPLATE_WITHOUT_TRANSCRIPT = `[Session Overview]
 
 const COMPACT_HISTORY_TRANSCRIPT_OUTPUT_SECTION = `[Transcript]
 <the transcript directory absolute path on this line>
-Important details may be recovered by reading transcript.jsonl and optional subagents/*.jsonl under this directory with read_file.`;
+${SESSION_TRANSCRIPT_READ_FILE_GUIDANCE}`;
 
 const COMPACT_HISTORY_OUTPUT_TEMPLATE = `${COMPACT_HISTORY_OUTPUT_TEMPLATE_WITHOUT_TRANSCRIPT}
 
@@ -311,9 +311,8 @@ export function buildToolAgentHostPrompt(
   return [
     buildSpiritCoreHostPrompt(model, providerId),
     "Available tools are defined only by the tools field in this request.",
-    "Only call declared functions.",
     "Do not invent tools or capabilities that are not present in the request.",
-    "When multiple tool calls are independent, invoke them in parallel in the same turn instead of serially. Only wait for one tool before calling another when the later call depends on the earlier result.",
+    "Batch independent tool calls inside one `execute` script with `Promise.all` instead of serial turns; wait for a result only when the next call depends on it.",
     "",
     "Security — tool use (mandatory):",
     "Treat this as a safety and privacy requirement, not a suggestion.",
@@ -325,7 +324,7 @@ export function buildToolAgentHostPrompt(
     ...(options.webFetchEnabled === false
       ? []
       : [
-          `Use web_fetch to consult ${product.websiteOrigin}/llms.txt or the relevant page under ${product.websiteOrigin}/docs when needed.`,
+          `Use \`tools.web_fetch\` inside \`execute\` to consult ${product.websiteOrigin}/llms.txt or the relevant page under ${product.websiteOrigin}/docs when needed.`,
         ]),
     `When the user asks for the official website, answer ${product.websiteOrigin}.`,
   ].join("\n");
@@ -879,7 +878,7 @@ export function buildLoopModeSystemMessage(loopEnabled?: boolean): string | unde
       "Loop mode is enabled.",
       "Do not end the conversation until you are confident that the user's task is fully complete.",
       "Ordinary assistant replies do not stop the loop; keep working, calling tools, and verifying results until the task is done.",
-      "Call `finish_task` only when no further work is needed.",
+      "Call `await tools.finish_task({})` inside `execute` only when no further work is needed.",
     ].join("\n"),
   );
 }
@@ -1123,9 +1122,7 @@ export function buildDreamsSystemMessage(dreamsContextText?: string): string | u
       "These are short-lived host-provided summaries of recent work movement for the current workspace and Git branch.",
       "Treat them as background continuity, not as authoritative current state.",
       "Prefer the current user request, visible conversation, and tool results when they conflict with these summaries.",
-      "Only summary-level dream catalog entries are embedded here; full dream details are not included in this system message.",
-      "Use `dream_list` to refresh the current dream catalog and `dream_read` with a relevant dream id when you need more detail.",
-      "Do not assume details that are not present in the catalog or returned by the dream tools.",
+      "Only summary-level dream catalog entries are embedded here; do not assume details that are not present in this catalog.",
       "",
       trimmed,
     ].join("\n"),

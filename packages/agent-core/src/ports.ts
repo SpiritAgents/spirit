@@ -159,6 +159,14 @@ export interface ToolExecutionHostUi {
    * ui:// resource so desktop and web hosts can mount the interactive App inside the tool card.
    */
   mcpApp?: ToolExecutionMcpAppUi;
+  /**
+   * Host-executed provider tool display metadata (e.g. "Web Search"), carried from the
+   * providerTools declaration so hosts can render the entry's label and expand policy.
+   */
+  providerTool?: {
+    label: string;
+    suppressExpand?: boolean;
+  };
 }
 
 export interface ToolExecutionMcpAppUi {
@@ -700,7 +708,6 @@ export interface SubagentRequest {
   sessionId?: string;
   subagentType?: string;
   worktree?: boolean;
-  background?: import("./background-tasks.js").BackgroundOptions;
 }
 
 export interface SubagentSessionOrigin {

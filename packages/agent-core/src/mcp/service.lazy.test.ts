@@ -44,7 +44,7 @@ test("McpService catalog snapshot truncates tool metadata at 128 entries", async
   assert.equal(snapshot.servers[0]?.tools.length, 128);
 });
 
-test("McpService toolDefinitionsJson returns gateway tools only when index is non-empty", async () => {
+test("McpService toolDefinitionsJson omits lazy tool gateway definitions even when index is non-empty", async () => {
   const { McpService } = await import("./service.js");
   const service = new McpService(process.cwd());
   assert.deepEqual(service.toolDefinitionsJson(), []);
@@ -59,13 +59,7 @@ test("McpService toolDefinitionsJson returns gateway tools only when index is no
     },
   ];
 
-  const withTools = service.toolDefinitionsJson();
-  assert.equal(withTools.length, 2);
-  assert.ok(
-    withTools.some(
-      (entry) => (entry as { function?: { name?: string } }).function?.name === "tool_describe",
-    ),
-  );
+  assert.deepEqual(service.toolDefinitionsJson(), []);
 });
 
 test("McpService lookupToolApprovalAnnotations reads cached index hints", async () => {
