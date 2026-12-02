@@ -5,10 +5,10 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { CODE_MODE_EVAL_MODELS, CODE_MODE_EVAL_MODES } from "./models.mjs";
+import { CODE_MODE_EVAL_MODELS, defaultEvalModels } from "./models.mjs";
 import { generateEvalReportAndCharts } from "./report-and-chart.mjs";
 import { verifySandboxPreflight } from "./sandbox.mjs";
-import { CODE_MODE_EVAL_SCENARIOS } from "./scenarios.mjs";
+import { CODE_MODE_EVAL_SCENARIOS, defaultEvalScenarios } from "./scenarios.mjs";
 
 const evalDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(evalDir, "..", "..");
@@ -16,6 +16,10 @@ const workerScript = path.join(evalDir, "worker-run.mjs");
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
+  if (options.help) {
+    printHelp();
+    return;
+  }
 
   console.log("[eval] Running macOS sandbox-exec preflight isolation check...");
   const preflight = await verifySandboxPreflight(repoRoot);
@@ -23,6 +27,9 @@ async function main() {
   if (options.preflightOnly) {
     return;
   }
+
+  const selectedModels = resolveSelectedModels(options.models);
+  const selectedScenarios = resolveSelectedScenarios(options.scenarios);
 
   const timestamp = new Date().toISOString().replaceAll(/[:.]/gu, "-").slice(0, 19);
   const outputDir = options.outputDir
@@ -45,19 +52,17 @@ async function main() {
     dryRunServer = started.server;
     dryRunApiBase = started.apiBase;
     console.log(`[eval] Dry-run fake provider listening on ${dryRunApiBase}`);
-  } else if (!process.env.AI_GATEWAY_API_KEY) {
-    throw new Error("Missing AI_GATEWAY_API_KEY environment variable (pass via Keychain lookup).");
+  } else {
+    const requiredEnvVars = [
+      ...new Set(selectedModels.map((m) => m.apiKeyEnv ?? "AI_GATEWAY_API_KEY")),
+    ];
+    const missingEnvVars = requiredEnvVars.filter((name) => !process.env[name]);
+    if (missingEnvVars.length > 0) {
+      throw new Error(
+        `Missing required API key environment variable(s): ${missingEnvVars.join(", ")}.`,
+      );
+    }
   }
-
-  const selectedModels = options.models
-    ? CODE_MODE_EVAL_MODELS.filter((m) => options.models.includes(m.id))
-    : CODE_MODE_EVAL_MODELS;
-  const selectedModes = options.modes
-    ? CODE_MODE_EVAL_MODES.filter((m) => options.modes.includes(m))
-    : CODE_MODE_EVAL_MODES;
-  const selectedScenarios = options.scenarios
-    ? CODE_MODE_EVAL_SCENARIOS.filter((s) => options.scenarios.includes(s.id))
-    : CODE_MODE_EVAL_SCENARIOS;
 
   // Load previously completed cells when resuming.
   const completedMap = new Map();
@@ -82,19 +87,17 @@ async function main() {
   const jobs = [];
   let seq = 1;
   for (const scenario of selectedScenarios) {
-    for (const mode of selectedModes) {
-      for (const model of selectedModels) {
-        const cellId = `${model.id}::${mode}::${scenario.id}`;
-        const index = seq++;
-        if (completedMap.has(cellId)) continue;
-        jobs.push({ index, cellId, model, mode, scenario });
-      }
+    for (const model of selectedModels) {
+      const cellId = `${model.id}::${scenario.id}`;
+      const index = seq++;
+      if (completedMap.has(cellId)) continue;
+      jobs.push({ index, cellId, model, scenario });
     }
   }
 
-  const totalCells = selectedModels.length * selectedModes.length * selectedScenarios.length;
+  const totalCells = selectedModels.length * selectedScenarios.length;
   console.log(
-    `[eval] Matrix: ${selectedModels.length} models × ${selectedModes.length} modes × ${selectedScenarios.length} scenarios = ${totalCells} cells (${jobs.length} to run, concurrency=${options.concurrency}, budgetCap=$${options.budgetUsd})`,
+    `[eval] Matrix: ${selectedModels.length} models × ${selectedScenarios.length} scenarios = ${totalCells} cells (${jobs.length} to run, concurrency=${options.concurrency}, budgetCap=$${options.budgetUsd})`,
   );
 
   let cumulativeCostUsd = [...completedMap.values()].reduce(
@@ -107,7 +110,7 @@ async function main() {
 
   async function runOneJob(job) {
     if (budgetTripped) return;
-    const safeName = `${String(job.index).padStart(3, "0")}-${job.model.id.replaceAll("/", "_")}-${job.mode}-${job.scenario.id}`;
+    const safeName = `${String(job.index).padStart(3, "0")}-${job.model.id.replaceAll("/", "_")}-${job.scenario.id}`;
     const runDir = path.join(scratchRoot, `r${job.index}`);
     const artifactPath = path.join(artifactsDir, `${safeName}.json`);
 
@@ -115,8 +118,6 @@ async function main() {
       workerScript,
       "--model",
       job.model.id,
-      "--mode",
-      job.mode,
       "--scenario",
       job.scenario.id,
       "--run-dir",
@@ -129,6 +130,8 @@ async function main() {
       artifactPath,
       "--timeout-ms",
       String(options.timeoutMs),
+      ...(options.enableProviderTools ? ["--enable-provider-tools"] : []),
+      ...(options.site ? ["--site", options.site] : []),
       ...(options.dryRun ? ["--dry-run", "--dry-run-api-base", dryRunApiBase] : []),
     ];
 
@@ -143,9 +146,11 @@ async function main() {
       artifact = {
         cellId: job.cellId,
         modelId: job.model.id,
+        modelName: job.model.modelName ?? job.model.id,
         modelLabel: job.model.label,
-        effort: job.model.effort,
-        mode: job.mode,
+        providerId: job.model.presetId ?? "vercel-ai-gateway",
+        providerToolsEnabled: Boolean(options.enableProviderTools || job.scenario.enableProviderTools),
+        effort: job.model.effort ?? null,
         scenarioId: job.scenario.id,
         scenarioCategory: job.scenario.category,
         status: "failed",
@@ -158,8 +163,12 @@ async function main() {
           durationMs: Date.now() - startedAt,
           ttftMs: null,
           llmRounds: 0,
+          executeCalls: 0,
+          innerToolCalls: 0,
           toolCalls: 0,
           failedToolCalls: 0,
+          failedExecuteCalls: 0,
+          failedInnerToolCalls: 0,
           syntaxErrors: 0,
           runtimeErrors: 0,
           editMismatchErrors: 0,
@@ -185,7 +194,7 @@ async function main() {
     await appendFile(resultsJsonlPath, `${JSON.stringify(artifact)}\n`, "utf8");
 
     console.log(
-      `[eval] (${completedCount}/${totalCells}) ${job.model.shortLabel} | ${job.mode} | ${job.scenario.id} -> score=${artifact.score}/100 status=${artifact.status} rounds=${artifact.metrics.llmRounds} tools=${artifact.metrics.toolCalls} time=${(artifact.metrics.durationMs / 1000).toFixed(1)}s cost=$${artifact.metrics.costUsd.toFixed(4)} (cum=$${cumulativeCostUsd.toFixed(2)})`,
+      `[eval] (${completedCount}/${totalCells}) ${job.model.shortLabel} | ${job.scenario.id} -> score=${artifact.score}/100 status=${artifact.status} rounds=${artifact.metrics.llmRounds} exec=${artifact.metrics.executeCalls ?? 0} tools=${artifact.metrics.toolCalls} time=${(artifact.metrics.durationMs / 1000).toFixed(1)}s cost=$${artifact.metrics.costUsd.toFixed(4)} (cum=$${cumulativeCostUsd.toFixed(2)})`,
     );
 
     if (cumulativeCostUsd >= options.budgetUsd) {
@@ -206,7 +215,7 @@ async function main() {
     });
     await Promise.all(workers);
 
-    console.log("[eval] Generating analysis report and score-jump charts...");
+    console.log("[eval] Generating analysis report and score charts...");
     const reportOutputs = await generateEvalReportAndCharts(outputDir);
     console.log(`[eval] Done! Output dir: ${outputDir}`);
     console.log(`[eval] Report: ${reportOutputs.reportPath}`);
@@ -388,25 +397,92 @@ async function startDryRunFakeServer() {
   return { server, apiBase: `http://127.0.0.1:${port}/v1` };
 }
 
+function resolveSelectedModels(requestedIds) {
+  if (!requestedIds) {
+    return defaultEvalModels();
+  }
+  if (requestedIds.length === 1 && requestedIds[0] === "all") {
+    return CODE_MODE_EVAL_MODELS;
+  }
+  const byId = new Map(CODE_MODE_EVAL_MODELS.map((m) => [m.id, m]));
+  const unknown = requestedIds.filter((id) => !byId.has(id));
+  if (unknown.length > 0) {
+    throw new Error(
+      `Unknown model(s): ${unknown.join(", ")}. Available: ${CODE_MODE_EVAL_MODELS.map((m) => m.id).join(", ")}`,
+    );
+  }
+  return requestedIds.map((id) => byId.get(id));
+}
+
+function resolveSelectedScenarios(requestedIds) {
+  if (!requestedIds) {
+    return defaultEvalScenarios();
+  }
+  if (requestedIds.length === 1 && requestedIds[0] === "all") {
+    return CODE_MODE_EVAL_SCENARIOS;
+  }
+  const byId = new Map(CODE_MODE_EVAL_SCENARIOS.map((s) => [s.id, s]));
+  const unknown = requestedIds.filter((id) => !byId.has(id));
+  if (unknown.length > 0) {
+    throw new Error(
+      `Unknown scenario(s): ${unknown.join(", ")}. Available: ${CODE_MODE_EVAL_SCENARIOS.map((s) => s.id).join(", ")}`,
+    );
+  }
+  return requestedIds.map((id) => byId.get(id));
+}
+
+function printHelp() {
+  console.log("Usage: node scripts/eval/runner.mjs [options]");
+  console.log("");
+  console.log("Options:");
+  console.log("  --models <ids|all>       Comma-separated model IDs (defaults to baseline gateway models)");
+  console.log("  --scenarios <ids|all>    Comma-separated scenario IDs (defaults to 6 baseline scenarios)");
+  console.log("  --enable-provider-tools  Force agents.providerTools.enabled=true on all selected scenarios");
+  console.log("  --site <siteId>          Optional preset site override (e.g. cn, intl)");
+  console.log("  --output-dir <dir>       Output directory (resumes completed cells if results.jsonl exists)");
+  console.log("  --concurrency <n>        Parallel worker count (default: 4)");
+  console.log("  --budget-usd <usd>       Cumulative spend guardrail in USD (default: 100)");
+  console.log("  --timeout-ms <ms>        Per-cell timeout in ms (default: 240000)");
+  console.log("  --dry-run                Run against an in-process fake OpenAI-compatible server");
+  console.log("  --preflight-only         Run macOS sandbox-exec preflight check and exit");
+  console.log("");
+  console.log("Models:");
+  for (const m of CODE_MODE_EVAL_MODELS) {
+    const tag = m.defaultSelected !== false ? "default" : "targeted";
+    console.log(`  - ${m.id} [${tag}, preset=${m.presetId}, env=${m.apiKeyEnv}]`);
+  }
+  console.log("");
+  console.log("Scenarios:");
+  for (const s of CODE_MODE_EVAL_SCENARIOS) {
+    const tag = s.defaultSelected !== false ? "default" : "targeted";
+    console.log(`  - ${s.id} [${tag}, category=${s.category}]`);
+  }
+}
+
 function parseArgs(argv) {
   const out = {
+    help: false,
     preflightOnly: false,
     dryRun: false,
+    enableProviderTools: false,
     concurrency: 4,
     budgetUsd: 100,
     timeoutMs: 240_000,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === "--preflight-only") out.preflightOnly = true;
+    if (arg === "--help" || arg === "-h") out.help = true;
+    else if (arg === "--preflight-only") out.preflightOnly = true;
     else if (arg === "--dry-run") out.dryRun = true;
+    else if (arg === "--enable-provider-tools") out.enableProviderTools = true;
+    else if (arg === "--site") out.site = argv[++i];
     else if (arg === "--output-dir") out.outputDir = argv[++i];
     else if (arg === "--concurrency") out.concurrency = Math.max(1, Number(argv[++i]));
     else if (arg === "--budget-usd") out.budgetUsd = Number(argv[++i]);
     else if (arg === "--timeout-ms") out.timeoutMs = Number(argv[++i]);
     else if (arg === "--models") out.models = argv[++i].split(",").map((s) => s.trim()).filter(Boolean);
-    else if (arg === "--modes") out.modes = argv[++i].split(",").map((s) => s.trim()).filter(Boolean);
     else if (arg === "--scenarios") out.scenarios = argv[++i].split(",").map((s) => s.trim()).filter(Boolean);
+    else throw new Error(`Unknown argument: ${arg}`);
   }
   return out;
 }

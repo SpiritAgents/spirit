@@ -27,8 +27,11 @@ async function runNodeTest(cwd, files) {
   }
 }
 
-async function initGit(workspaceDir) {
+async function initGit(workspaceDir, branch) {
   await execFile("git", ["init", "--quiet"], { cwd: workspaceDir });
+  if (branch) {
+    await execFile("git", ["checkout", "--quiet", "-b", branch], { cwd: workspaceDir });
+  }
   await execFile("git", ["config", "user.name", "Developer"], { cwd: workspaceDir });
   await execFile("git", ["config", "user.email", "dev@example.com"], { cwd: workspaceDir });
   await execFile("git", ["add", "."], { cwd: workspaceDir });
@@ -1303,6 +1306,368 @@ const scenario6 = {
   },
 };
 
+// ============================================================================
+// Scenario 7: Apply Patch Multi-Operation Surgical File Edits (C3)
+// ============================================================================
+const scenario7 = {
+  id: "apply-patch-surgical-edit",
+  title: "Apply Patch Multi-Operation Surgical File Edits",
+  category: "apply-patch",
+  defaultSelected: false,
+  mcpNamespaces: [],
+  userPrompt: [
+    "Update this small pricing utility package with three file changes:",
+    "",
+    "1. Update `src/pricing.mjs`:",
+    "   - Fix `calculateSubtotalCents(items, discountBps = 0)` so the percentage discount (`discountBps` in basis points, e.g. `1000` = `10%`) is subtracted and rounded to the nearest integer cent (`Math.round`), never going below `0`.",
+    "   - Export `formatCents(cents, currency = 'USD')` which formats integer cents as `<CURRENCY> <dollars>.<two-digit-cents>` with a leading `-` for negative amounts (e.g. `1250` -> `'USD 12.50'`, `0` with `'EUR'` -> `'EUR 0.00'`, `-105` -> `'-USD 1.05'`).",
+    "2. Create `src/tax.mjs` exporting `applyTax(subtotalCents, rateBps)` which returns `{ subtotalCents, taxCents, totalCents }` where `taxCents = Math.round((subtotalCents * rateBps) / 10000)` and `totalCents = subtotalCents + taxCents`.",
+    "3. Delete the obsolete file `src/deprecated.mjs`.",
+    "",
+    "Run `node --test` after your changes and ensure all tests in `test/pricing.test.mjs` pass.",
+  ].join("\n"),
+
+  async setupWorkspace(workspaceDir) {
+    await Promise.all([
+      mkdir(path.join(workspaceDir, "src"), { recursive: true }),
+      mkdir(path.join(workspaceDir, "test"), { recursive: true }),
+    ]);
+
+    await writeFile(
+      path.join(workspaceDir, "src", "pricing.mjs"),
+      [
+        "export function calculateSubtotalCents(items, discountBps = 0) {",
+        "  const gross = items.reduce((sum, item) => sum + item.unitCents * item.qty, 0);",
+        "  // Bug: truncates instead of rounding and ignores clamping at 0.",
+        "  const discount = Math.floor((gross * discountBps) / 10000);",
+        "  return gross - discount;",
+        "}",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+
+    await writeFile(
+      path.join(workspaceDir, "src", "deprecated.mjs"),
+      [
+        "// Legacy helper scheduled for removal.",
+        "export function legacyEstimate(x) {",
+        "  return x;",
+        "}",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+
+    await writeFile(
+      path.join(workspaceDir, "test", "pricing.test.mjs"),
+      [
+        'import assert from "node:assert/strict";',
+        'import { existsSync } from "node:fs";',
+        'import test from "node:test";',
+        'import { calculateSubtotalCents, formatCents } from "../src/pricing.mjs";',
+        'import { applyTax } from "../src/tax.mjs";',
+        "",
+        'test("calculateSubtotalCents rounds discount to nearest cent and clamps at zero", () => {',
+        "  // gross = 333, 10% (1000 bps) = 33.3 -> rounds to 33 -> 300",
+        "  assert.equal(calculateSubtotalCents([{ unitCents: 111, qty: 3 }], 1000), 300);",
+        "  // gross = 335, 10% (1000 bps) = 33.5 -> rounds to 34 -> 301",
+        "  assert.equal(calculateSubtotalCents([{ unitCents: 335, qty: 1 }], 1000), 301);",
+        "  assert.equal(calculateSubtotalCents([{ unitCents: 100, qty: 1 }], 15000), 0);",
+        "});",
+        "",
+        'test("formatCents formats positive, zero, and negative amounts", () => {',
+        '  assert.equal(formatCents(1250), "USD 12.50");',
+        '  assert.equal(formatCents(0, "EUR"), "EUR 0.00");',
+        '  assert.equal(formatCents(-105, "USD"), "-USD 1.05");',
+        "});",
+        "",
+        'test("applyTax calculates rounded tax and total", () => {',
+        "  assert.deepEqual(applyTax(1000, 825), { subtotalCents: 1000, taxCents: 83, totalCents: 1083 });",
+        "  assert.deepEqual(applyTax(2000, 0), { subtotalCents: 2000, taxCents: 0, totalCents: 2000 });",
+        "});",
+        "",
+        'test("src/deprecated.mjs has been removed", () => {',
+        '  assert.equal(existsSync("src/deprecated.mjs"), false);',
+        "});",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+
+    await initGit(workspaceDir);
+  },
+
+  async evaluate(workspaceDir, _mcpStatePath, context) {
+    const checks = [];
+    const testRun = await runNodeTest(workspaceDir, ["test/pricing.test.mjs"]);
+    checks.push({
+      id: "unit-tests",
+      passed: testRun.ok,
+      points: testRun.ok ? 40 : 0,
+      maxPoints: 40,
+      detail: testRun.ok ? "All pricing and tax tests passed." : (testRun.stdout + "\n" + testRun.stderr).slice(0, 500),
+    });
+
+    const pricingSrc = await readFile(path.join(workspaceDir, "src", "pricing.mjs"), "utf8").catch(() => "");
+    const taxSrc = await readFile(path.join(workspaceDir, "src", "tax.mjs"), "utf8").catch(() => "");
+    const deprecatedGone = !existsSync(path.join(workspaceDir, "src", "deprecated.mjs"));
+    const filesOk =
+      pricingSrc.includes("formatCents") &&
+      taxSrc.includes("applyTax") &&
+      deprecatedGone;
+    checks.push({
+      id: "file-contents",
+      passed: filesOk,
+      points: filesOk ? 30 : 0,
+      maxPoints: 30,
+      detail: `formatCents=${pricingSrc.includes("formatCents")}, tax.mjs=${taxSrc.includes("applyTax")}, deprecatedDeleted=${deprecatedGone}.`,
+    });
+
+    const toolFinishes = (context?.timeline ?? []).filter((e) => e.kind === "tool-finish");
+    const applyPatchOkCalls = toolFinishes.filter(
+      (e) => e.isInnerCall === true && e.toolName === "apply_patch" && !e.failed,
+    );
+    const legacyEditCalls = toolFinishes.filter((e) =>
+      ["create_file", "edit_file", "delete_file"].includes(e.toolName),
+    );
+    const usedApplyPatch = applyPatchOkCalls.length > 0 && legacyEditCalls.length === 0;
+    checks.push({
+      id: "used-apply-patch",
+      passed: usedApplyPatch,
+      points: usedApplyPatch ? 30 : applyPatchOkCalls.length > 0 ? 15 : 0,
+      maxPoints: 30,
+      detail: `inner apply_patch ok=${applyPatchOkCalls.length}, legacy file edit calls=${legacyEditCalls.length}.`,
+    });
+
+    const score = checks.reduce((s, c) => s + c.points, 0);
+    return { score, maxScore: 100, passed: score === 100, checks };
+  },
+};
+
+// ============================================================================
+// Scenario 8: Provider Host-Executed Web Search Lookup (C2)
+// ============================================================================
+const scenario8 = {
+  id: "provider-web-search-lookup",
+  title: "Provider Host-Executed Web Search Lookup",
+  category: "provider-web-search",
+  defaultSelected: false,
+  enableProviderTools: true,
+  mcpNamespaces: [],
+  userPrompt: [
+    "Use web search to look up the official Node.js release documentation and tell me the current Active LTS major version line of Node.js.",
+    "Include at least one source URL from your search results in your final answer.",
+  ].join("\n"),
+
+  async setupWorkspace(workspaceDir) {
+    await writeFile(path.join(workspaceDir, "README.md"), "# Web Search Eval Workspace\n", "utf8");
+    await initGit(workspaceDir);
+  },
+
+  async evaluate(_workspaceDir, _mcpStatePath, context) {
+    const checks = [];
+    const toolFinishes = (context?.timeline ?? []).filter((e) => e.kind === "tool-finish");
+    const innerWebSearch = toolFinishes.filter(
+      (e) => e.isInnerCall === true && e.toolName === "web_search",
+    );
+    const innerWebSearchOk = innerWebSearch.filter((e) => !e.failed);
+    const topLevelWebSearch = toolFinishes.filter(
+      (e) => !e.isInnerCall && e.toolName === "web_search",
+    );
+
+    const searchPassed = innerWebSearchOk.length > 0;
+    checks.push({
+      id: "used-sandbox-web-search",
+      passed: searchPassed,
+      points: searchPassed ? 60 : innerWebSearch.length > 0 ? 20 : 0,
+      maxPoints: 60,
+      detail: `inner web_search ok=${innerWebSearchOk.length}/${innerWebSearch.length}, top-level web_search=${topLevelWebSearch.length}.`,
+    });
+
+    const text = String(context?.assistantText ?? "").trim();
+    const mentionsTopic = /\bnode(?:\.js)?\b/iu.test(text) && /\b(?:lts|v?\d{2})\b/iu.test(text);
+    const hasSource = /https?:\/\/\S+|nodejs\.org/iu.test(text);
+    const answeredOk = context?.runStatus === "completed" && text.length >= 30 && mentionsTopic && hasSource;
+    checks.push({
+      id: "answered-with-source",
+      passed: answeredOk,
+      points: answeredOk ? 40 : text.length >= 30 && mentionsTopic ? 20 : 0,
+      maxPoints: 40,
+      detail: `status=${context?.runStatus ?? "unknown"}, chars=${text.length}, mentionsTopic=${mentionsTopic}, hasSource=${hasSource}.`,
+    });
+
+    const score = checks.reduce((s, c) => s + c.points, 0);
+    return { score, maxScore: 100, passed: score === 100, checks };
+  },
+};
+
+// ============================================================================
+// Scenario 9: Dream Collector Code Mode Surface (C6)
+// ============================================================================
+const DREAM_COLLECTOR_BRANCH = "feat/cache-eviction";
+const DREAM_COLLECTOR_SOURCE_SESSION = {
+  sessionId: "11111111-1111-4111-8111-111111111111",
+  displayName: "Cache eviction cap and telemetry batching",
+  savedAtUnixMs: 1796126400000,
+};
+
+const scenario9 = {
+  id: "dream-collector-session",
+  title: "Dream Collector Code Mode Surface (List, Update, Record, Delete)",
+  category: "dream-collector",
+  defaultSelected: false,
+  sessionKind: "dream-collector",
+  dreamBranch: DREAM_COLLECTOR_BRANCH,
+  dreamSourceSession: DREAM_COLLECTOR_SOURCE_SESSION,
+  mcpNamespaces: [],
+  userPrompt: [
+    "Collect the dream summary for this source session.",
+    "You must call dream_list first to inspect existing dreams in the current scope.",
+    "If the source session continues an existing thread of work, call dream_update; if it is a new thread, call dream_record; if an existing dream is misleading or outdated, call dream_delete.",
+    "If you write tags, keep only the 2 to 4 most essential short tags; prefer short lowercase/kebab-case words.",
+    "",
+    `[scope] branch=${DREAM_COLLECTOR_BRANCH}`,
+    `[source_session] id=${DREAM_COLLECTOR_SOURCE_SESSION.sessionId}`,
+    `[source_session] title=${DREAM_COLLECTOR_SOURCE_SESSION.displayName}`,
+    "[source_session] mode=full",
+    "",
+    "[source_session_full_context]",
+    "User: Let's finish the LRU cache eviction work and also fix the p99 latency spikes from telemetry writes.",
+    "Assistant: Done. Summary of what landed in this session:",
+    "1. Finished the LRU Cache Eviction work: added a hard 10,000-entry cap, a 64 MiB byte-budget evictor, and Prometheus eviction counters. Unresolved follow-up: add a high-churn soak test before enabling in production.",
+    "2. New architecture change for telemetry: replaced synchronous per-request disk flushes with a 500ms ring-buffer batcher to eliminate p99 tail latency spikes. Needs monitoring dashboards once deployed.",
+    "3. Deleted the old Legacy Polling Fallback completely from the codebase — it is permanently obsolete and should no longer be tracked.",
+  ].join("\n"),
+
+  async setupWorkspace(workspaceDir, _mcpStatePath, context) {
+    await writeFile(path.join(workspaceDir, "README.md"), "# Cache Eviction Workspace\n", "utf8");
+    await initGit(workspaceDir, DREAM_COLLECTOR_BRANCH);
+
+    if (!context?.dataDir || !context?.dreamScope) {
+      throw new Error("dream-collector-session requires dataDir and dreamScope in setupWorkspace context.");
+    }
+    const { createHostDreamStore } = await import("../../packages/automations/dist/dreams.js");
+    const store = createHostDreamStore({
+      spiritDataDir: context.dataDir,
+      scope: context.dreamScope,
+    });
+    const lruDream = await store.record({
+      title: "LRU Cache Eviction Prototype",
+      summary: "Initial LRU cache prototype added; eviction metrics and entry cap are still pending.",
+      tags: ["cache", "lru"],
+      sourceSession: { sessionId: "00000000-0000-4000-8000-000000000001", displayName: "Initial prototype" },
+    });
+    const legacyDream = await store.record({
+      title: "Legacy Polling Fallback",
+      summary: "Temporary polling fallback kept while investigating cache misses.",
+      tags: ["cache", "legacy"],
+      sourceSession: { sessionId: "00000000-0000-4000-8000-000000000002", displayName: "Temp workaround" },
+    });
+    const seedPath = path.join(context.stateDir ?? context.dataDir, "dream-seed.json");
+    await writeFile(
+      seedPath,
+      JSON.stringify(
+        {
+          lruId: lruDream.id,
+          lruCreatedAtUnixMs: lruDream.createdAtUnixMs,
+          legacyId: legacyDream.id,
+        },
+        null,
+        2,
+      ),
+      "utf8",
+    );
+  },
+
+  async evaluate(_workspaceDir, _mcpStatePath, context) {
+    const checks = [];
+    const toolFinishes = (context?.timeline ?? []).filter((e) => e.kind === "tool-finish");
+    const executeCalls = toolFinishes.filter((e) => !e.isInnerCall && e.toolName === "execute");
+    const nonExecuteTopLevel = toolFinishes.filter((e) => !e.isInnerCall && e.toolName !== "execute");
+    const innerDreamCalls = toolFinishes.filter(
+      (e) => e.isInnerCall === true && e.toolName.startsWith("dream_"),
+    );
+
+    const usedExecuteSurface =
+      executeCalls.length > 0 && nonExecuteTopLevel.length === 0 && innerDreamCalls.length > 0;
+    checks.push({
+      id: "used-execute-surface",
+      passed: usedExecuteSurface,
+      points: usedExecuteSurface ? 25 : 0,
+      maxPoints: 25,
+      detail: `executeCalls=${executeCalls.length}, innerDreamCalls=${innerDreamCalls.length}, nonExecuteTopLevel=${nonExecuteTopLevel.length}.`,
+    });
+
+    const firstDream = innerDreamCalls[0];
+    const listedFirst = Boolean(firstDream && firstDream.toolName === "dream_list" && !firstDream.failed);
+    const anyListOk = innerDreamCalls.some((e) => e.toolName === "dream_list" && !e.failed);
+    checks.push({
+      id: "called-dream-list-first",
+      passed: listedFirst,
+      points: listedFirst ? 20 : anyListOk ? 10 : 0,
+      maxPoints: 20,
+      detail: firstDream
+        ? `First inner dream call: ${firstDream.toolName} (failed=${firstDream.failed}).`
+        : "No inner dream calls recorded.",
+    });
+
+    const { createHostDreamStore } = await import("../../packages/automations/dist/dreams.js");
+    const store = createHostDreamStore({
+      spiritDataDir: context.dataDir,
+      scope: context.dreamScope,
+    });
+    const seedPath = path.join(context.stateDir ?? context.dataDir, "dream-seed.json");
+    const seed = JSON.parse(await readFile(seedPath, "utf8"));
+    const allRecords = await store.list({ includeDeleted: true, includeExpired: true });
+
+    const lruRec = allRecords.find((r) => r.id === seed.lruId);
+    const lruBlob = `${lruRec?.title ?? ""} ${lruRec?.summary ?? ""} ${lruRec?.details ?? ""}`;
+    const lruUpdated = Boolean(
+      lruRec &&
+        lruRec.status === "active" &&
+        (lruRec.updatedAtUnixMs > seed.lruCreatedAtUnixMs ||
+          /10,?000|64\s*mib|byte[- ]budget|soak|prometheus/iu.test(lruBlob)),
+    );
+    checks.push({
+      id: "updated-existing-dream",
+      passed: lruUpdated,
+      points: lruUpdated ? 25 : 0,
+      maxPoints: 25,
+      detail: lruRec
+        ? `LRU dream status=${lruRec.status}, updated=${lruRec.updatedAtUnixMs > seed.lruCreatedAtUnixMs}, summary=${lruRec.summary.slice(0, 120)}`
+        : "Seeded LRU dream missing.",
+    });
+
+    const newDreams = allRecords.filter(
+      (r) => r.id !== seed.lruId && r.id !== seed.legacyId && r.status === "active",
+    );
+    const telemetryRecorded = newDreams.some((r) =>
+      /telemetry|ring[- ]buffer|batch|500\s*ms|p99/iu.test(`${r.title} ${r.summary} ${r.details ?? ""}`),
+    );
+    checks.push({
+      id: "recorded-new-dream",
+      passed: telemetryRecorded,
+      points: telemetryRecorded ? 20 : 0,
+      maxPoints: 20,
+      detail: `New active dreams=${newDreams.length}, matchedTelemetry=${telemetryRecorded}.`,
+    });
+
+    const legacyRec = allRecords.find((r) => r.id === seed.legacyId);
+    const legacyDeleted = legacyRec?.status === "deleted";
+    checks.push({
+      id: "deleted-stale-dream",
+      passed: legacyDeleted,
+      points: legacyDeleted ? 10 : 0,
+      maxPoints: 10,
+      detail: `Legacy dream status=${legacyRec?.status ?? "missing"}.`,
+    });
+
+    const score = checks.reduce((s, c) => s + c.points, 0);
+    return { score, maxScore: 100, passed: score === 100, checks };
+  },
+};
+
 export const CODE_MODE_EVAL_SCENARIOS = [
   scenario1,
   scenario2,
@@ -1310,7 +1675,14 @@ export const CODE_MODE_EVAL_SCENARIOS = [
   scenario4,
   scenario5,
   scenario6,
+  scenario7,
+  scenario8,
+  scenario9,
 ];
+
+export function defaultEvalScenarios() {
+  return CODE_MODE_EVAL_SCENARIOS.filter((s) => s.defaultSelected !== false);
+}
 
 export function buildMcpConfigForScenario(scenario, mcpStatePath) {
   const servers = {};

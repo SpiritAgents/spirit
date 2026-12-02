@@ -5,6 +5,7 @@ import path from "node:path";
 import {
   isBackgroundTaskTerminal,
   lookupModelKnowledge,
+  materializeProviderPreset,
 } from "../../packages/agent-core/dist/index.js";
 import { setKeyringStoreForTests } from "../../packages/config/dist/credentials/index.js";
 import { validateSpiritConfig } from "../../packages/config/dist/schema.js";
@@ -14,21 +15,26 @@ import { CODE_MODE_EVAL_MODELS, computeRoundCostUsd } from "./models.mjs";
 import { writeEvalSandboxProfile } from "./sandbox.mjs";
 import { buildMcpConfigForScenario, CODE_MODE_EVAL_SCENARIOS } from "./scenarios.mjs";
 
+const SCRUBBED_API_KEY_ENV_VARS = [
+  "AI_GATEWAY_API_KEY",
+  "VERCEL_AI_GATEWAY_API_KEY",
+  "OPENAI_API_KEY",
+  "ANTHROPIC_API_KEY",
+  "DEEPSEEK_API_KEY",
+  "MOONSHOT_API_KEY",
+  "KIMI_CODE_API_KEY",
+  "STEPFUN_API_KEY",
+  "Z_AI_API_KEY",
+  "ZHIPU_API_KEY",
+];
+
 /**
  * Isolated per-cell worker invoked by scripts/eval/runner.mjs.
- * Reads API key once from env into memory and immediately deletes it from process.env
- * so no child process or shell command can ever observe it.
+ * Reads API key once from env into memory and immediately deletes all provider keys from process.env
+ * so no child process or shell command can ever observe them.
  */
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  const apiKey = process.env.AI_GATEWAY_API_KEY ?? (args.dryRun ? "dry-run-key" : "");
-  delete process.env.AI_GATEWAY_API_KEY;
-  delete process.env.VERCEL_AI_GATEWAY_API_KEY;
-  delete process.env.OPENAI_API_KEY;
-
-  if (!apiKey) {
-    throw new Error("Missing AI_GATEWAY_API_KEY in worker environment.");
-  }
 
   const modelSpec = CODE_MODE_EVAL_MODELS.find((m) => m.id === args.model);
   if (!modelSpec) {
@@ -37,6 +43,17 @@ async function main() {
   const scenario = CODE_MODE_EVAL_SCENARIOS.find((s) => s.id === args.scenario);
   if (!scenario) {
     throw new Error(`Unknown scenario: ${args.scenario}`);
+  }
+
+  const apiKeyEnv = modelSpec.apiKeyEnv ?? "AI_GATEWAY_API_KEY";
+  const apiKey = process.env[apiKeyEnv] ?? (args.dryRun ? "dry-run-key" : "");
+  for (const keyName of SCRUBBED_API_KEY_ENV_VARS) {
+    delete process.env[keyName];
+  }
+  delete process.env[apiKeyEnv];
+
+  if (!apiKey) {
+    throw new Error(`Missing ${apiKeyEnv} in worker environment.`);
   }
 
   const runDir = path.resolve(args.runDir);
@@ -53,7 +70,16 @@ async function main() {
     mkdir(stateDir, { recursive: true }),
   ]);
 
-  await scenario.setupWorkspace(workspaceDir, mcpStatePath);
+  const isDreamCollector = scenario.sessionKind === "dream-collector";
+  const dreamScope = isDreamCollector
+    ? { workspaceRoot: workspaceDir, gitBranch: scenario.dreamBranch ?? "main" }
+    : undefined;
+
+  await scenario.setupWorkspace(workspaceDir, mcpStatePath, {
+    dataDir,
+    stateDir,
+    dreamScope,
+  });
 
   if (process.platform === "darwin") {
     await writeEvalSandboxProfile({
@@ -81,13 +107,30 @@ async function main() {
     },
   });
 
-  const knowledge = lookupModelKnowledge(modelSpec.id);
+  const effectiveModelName = modelSpec.modelName ?? modelSpec.id;
+  const presetId = modelSpec.presetId ?? "vercel-ai-gateway";
+  const baseProviderConfig = args.dryRun
+    ? {
+        id: "eval-dry-run",
+        label: "Eval Dry Run",
+        apiBase: args.dryRunApiBase,
+        transportKind: "openai-compatible",
+        sdk: "@ai-sdk/openai-compatible",
+        models: [],
+      }
+    : materializeProviderPreset({
+        presetId,
+        ...(args.site ? { siteId: args.site } : {}),
+      });
+
+  const effectiveTransportKind = baseProviderConfig.transportKind ?? "openai-compatible";
+  const knowledge = lookupModelKnowledge(effectiveModelName);
   const modelEntry = {
-    name: modelSpec.id,
+    name: effectiveModelName,
     ...(knowledge?.effortSemantics === "output"
       ? {
           effortSemantics: "output",
-          effort: modelSpec.effort,
+          ...(modelSpec.effort !== undefined ? { effort: modelSpec.effort } : {}),
           ...(knowledge.supportedEfforts ? { supportedEfforts: knowledge.supportedEfforts } : {}),
           ...(knowledge.defaultEffort ? { defaultEffort: knowledge.defaultEffort } : {}),
           ...(knowledge.thinkingCapabilities
@@ -102,44 +145,38 @@ async function main() {
           ...(knowledge.thinkingSwitch ? { thinkingSwitch: knowledge.thinkingSwitch } : {}),
         }
       : {
-          reasoningEffort: modelSpec.effort,
+          ...(modelSpec.effort !== undefined ? { reasoningEffort: modelSpec.effort } : {}),
           ...(knowledge?.supportedReasoningEfforts
             ? { supportedReasoningEfforts: knowledge.supportedReasoningEfforts }
             : {}),
           ...(knowledge?.supportsThinkingType
             ? { supportsThinkingType: knowledge.supportsThinkingType }
             : {}),
+          ...(knowledge?.supportsThinkingSwitch !== undefined
+            ? { supportsThinkingSwitch: knowledge.supportsThinkingSwitch }
+            : {}),
+          ...(knowledge?.thinkingSwitch ? { thinkingSwitch: knowledge.thinkingSwitch } : {}),
         }),
-    ...(knowledge?.applyPatch === true ? { applyPatch: true } : {}),
+    ...(knowledge?.applyPatch === true &&
+    (effectiveTransportKind === "openai-compatible" || effectiveTransportKind === "open-responses")
+      ? { applyPatch: true }
+      : {}),
   };
 
-  const providerConfig = args.dryRun
-    ? {
-        id: "eval-dry-run",
-        label: "Eval Dry Run",
-        apiBase: args.dryRunApiBase,
-        transportKind: "openai-compatible",
-        sdk: "@ai-sdk/openai-compatible",
-        models: [modelEntry],
-      }
-    : {
-        id: "vercel-ai-gateway",
-        label: "Vercel AI Gateway",
-        apiBase: "https://ai-gateway.vercel.sh/v1",
-        transportKind: "open-responses",
-        sdk: "@ai-sdk/gateway",
-        options: { reasoningSummary: true },
-        models: [modelEntry],
-      };
+  const providerConfig = {
+    ...baseProviderConfig,
+    models: [modelEntry],
+  };
 
+  const providerToolsEnabled = Boolean(args.enableProviderTools || scenario.enableProviderTools);
   const resolvedRepoRoot = path.resolve(args.repoRoot);
   const configJson = {
     schemaVersion: 1,
     providers: [providerConfig],
-    activeModel: { providerId: providerConfig.id, name: modelSpec.id },
+    activeModel: { providerId: providerConfig.id, name: effectiveModelName },
     agents: {
       webFetch: { enabled: false },
-      providerTools: { enabled: false },
+      providerTools: { enabled: providerToolsEnabled },
       lsp: { enabled: false },
       attribution: { commit: { enabled: false }, pr: { enabled: false } },
     },
@@ -168,6 +205,7 @@ async function main() {
   const reasoningSegments = [];
   let pendingThinking = "";
   const activeToolStarts = new Map();
+  const toolParents = new Map();
   const roundUsages = [];
   let turnCount = 0;
 
@@ -175,8 +213,15 @@ async function main() {
     sessionId: randomUUID(),
     workspaceRoot: workspaceDir,
     spiritDataDir: dataDir,
-    hostKind: "cli",
+    hostKind: isDreamCollector ? "desktop" : "cli",
     approvalLevel: "bypass-approval",
+    ...(isDreamCollector
+      ? {
+          sessionKind: "dream-collector",
+          dreamScope,
+          ...(scenario.dreamSourceSession ? { dreamSourceSession: scenario.dreamSourceSession } : {}),
+        }
+      : {}),
     onEvent: (event) => {
       const nowOffsetMs = Date.now() - startedAt;
       if (event.kind === "assistant-chunk" || event.kind === "update-pending-assistant-thinking") {
@@ -203,34 +248,52 @@ async function main() {
         });
       } else if (event.kind === "tool-call-started") {
         activeToolStarts.set(event.toolCallId, nowOffsetMs);
+        if (event.parentToolCallId) {
+          toolParents.set(event.toolCallId, event.parentToolCallId);
+        }
         timeline.push({
           atMs: nowOffsetMs,
           kind: "tool-start",
           toolCallId: event.toolCallId,
           toolName: event.toolName,
+          isInnerCall: Boolean(event.parentToolCallId),
+          ...(event.parentToolCallId ? { parentToolCallId: event.parentToolCallId } : {}),
         });
       } else if (event.kind === "tool-execution-finished") {
         const startMs = activeToolStarts.get(event.execution.toolCallId) ?? nowOffsetMs;
+        const parentToolCallId = toolParents.get(event.execution.toolCallId);
         const output = event.execution.output ?? "";
         const errorCategory = classifyToolFailure(event.execution.toolName, event.execution.failed, output);
+        const req = event.execution.request;
+        const targetTool =
+          event.execution.toolName === "tool_call" &&
+          typeof req === "object" &&
+          req !== null &&
+          typeof req.server === "string" &&
+          typeof req.tool === "string"
+            ? `${req.server}/${req.tool}`
+            : undefined;
         timeline.push({
           atMs: nowOffsetMs,
           kind: "tool-finish",
           toolCallId: event.execution.toolCallId,
           toolName: event.execution.toolName,
+          isInnerCall: Boolean(parentToolCallId),
+          ...(parentToolCallId ? { parentToolCallId } : {}),
+          ...(targetTool ? { targetTool } : {}),
           durationMs: Math.max(0, nowOffsetMs - startMs),
           failed: event.execution.failed,
           ...(errorCategory ? { errorCategory } : {}),
           outputChars: output.length,
           outputPreview: output.slice(0, 400),
           ...(event.execution.toolName === "execute" &&
-          typeof event.execution.request === "object" &&
-          event.execution.request !== null &&
-          typeof event.execution.request.code === "string"
+          typeof req === "object" &&
+          req !== null &&
+          typeof req.code === "string"
             ? {
-                codeChars: event.execution.request.code.length,
-                usedDescribe: /\bdescribe\s*\(/u.test(event.execution.request.code),
-                usedPromiseAll: /\bPromise\.(?:all|allSettled)\s*\(/u.test(event.execution.request.code),
+                codeChars: req.code.length,
+                usedDescribe: /\bdescribe\s*\(/u.test(req.code),
+                usedPromiseAll: /\bPromise\.(?:all|allSettled)\s*\(/u.test(req.code),
               }
             : {}),
         });
@@ -304,7 +367,14 @@ async function main() {
   }
 
   const durationMs = Date.now() - startedAt;
-  const grading = await scenario.evaluate(workspaceDir, mcpStatePath);
+  const grading = await scenario.evaluate(workspaceDir, mcpStatePath, {
+    dataDir,
+    stateDir,
+    dreamScope,
+    timeline,
+    assistantText,
+    runStatus,
+  });
 
   const totalInputTokens = roundUsages.reduce((s, r) => s + (r.inputTokens ?? 0), 0);
   const totalCachedInputTokens = roundUsages.reduce((s, r) => s + (r.cachedInputTokens ?? 0), 0);
@@ -313,21 +383,29 @@ async function main() {
   const totalCostUsd = roundUsages.reduce((s, r) => s + (r.costUsd ?? 0), 0);
 
   const toolFinishes = timeline.filter((e) => e.kind === "tool-finish");
+  const executeFinishes = toolFinishes.filter((e) => !e.isInnerCall && e.toolName === "execute");
+  const innerToolFinishes = toolFinishes.filter((e) => e.isInnerCall === true);
+  const nonExecuteTopLevelFinishes = toolFinishes.filter((e) => !e.isInnerCall && e.toolName !== "execute");
   const failedToolCalls = toolFinishes.filter((e) => e.failed);
+  const failedExecuteCalls = executeFinishes.filter((e) => e.failed).length;
+  const failedInnerToolCalls = innerToolFinishes.filter((e) => e.failed).length;
   const syntaxErrors = failedToolCalls.filter((e) => e.errorCategory === "js-syntax").length;
   const runtimeErrors = failedToolCalls.filter((e) => e.errorCategory === "js-runtime").length;
   const editMismatchErrors = failedToolCalls.filter((e) => e.errorCategory === "edit-mismatch").length;
-  const discoveryCalls = toolFinishes.filter(
-    (e) => e.toolName === "tool_describe" || e.usedDescribe === true,
-  ).length;
-  const concurrentCodeCalls = toolFinishes.filter((e) => e.usedPromiseAll === true).length;
+  const discoveryCalls = executeFinishes.filter((e) => e.usedDescribe === true).length;
+  const concurrentCodeCalls = executeFinishes.filter((e) => e.usedPromiseAll === true).length;
+  const toolCallsCount =
+    innerToolFinishes.length + nonExecuteTopLevelFinishes.length ||
+    (toolFinishes.length === 0 ? toolExecutionCount : 0);
 
   const artifact = {
-    cellId: `${modelSpec.id}::${args.mode}::${scenario.id}`,
+    cellId: `${modelSpec.id}::${scenario.id}`,
     modelId: modelSpec.id,
+    modelName: effectiveModelName,
     modelLabel: modelSpec.label,
-    effort: modelSpec.effort,
-    mode: args.mode,
+    providerId: providerConfig.id,
+    providerToolsEnabled,
+    effort: modelSpec.effort ?? null,
     scenarioId: scenario.id,
     scenarioCategory: scenario.category,
     status: runStatus,
@@ -340,8 +418,12 @@ async function main() {
       durationMs,
       ttftMs: firstTokenAt,
       llmRounds: roundUsages.length,
-      toolCalls: toolFinishes.length || toolExecutionCount,
+      executeCalls: executeFinishes.length,
+      innerToolCalls: innerToolFinishes.length,
+      toolCalls: toolCallsCount,
       failedToolCalls: failedToolCalls.length,
+      failedExecuteCalls,
+      failedInnerToolCalls,
       syntaxErrors,
       runtimeErrors,
       editMismatchErrors,
@@ -384,17 +466,24 @@ function classifyToolFailure(toolName, failed, output) {
 }
 
 function parseArgs(argv) {
-  const out = {};
+  const out = {
+    dryRun: false,
+    enableProviderTools: false,
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const key = argv[i];
     if (key === "--dry-run") {
       out.dryRun = true;
       continue;
     }
+    if (key === "--enable-provider-tools") {
+      out.enableProviderTools = true;
+      continue;
+    }
     const val = argv[++i];
     if (key === "--model") out.model = val;
-    else if (key === "--mode") out.mode = val;
     else if (key === "--scenario") out.scenario = val;
+    else if (key === "--site") out.site = val;
     else if (key === "--run-dir") out.runDir = val;
     else if (key === "--eval-root") out.evalRoot = val;
     else if (key === "--repo-root") out.repoRoot = val;
