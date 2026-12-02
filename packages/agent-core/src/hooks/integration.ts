@@ -19,15 +19,13 @@ export const DEFAULT_HOOK_SESSION_CONTEXT: HookSessionContext = {
   model: undefined,
 };
 
-export function resolveHookSessionContext<Config, State, ToolRequest>(
-  options: AgentRuntimeOptions<Config, State, ToolRequest>,
-): HookSessionContext {
+export function resolveHookSessionContext(options: {
+  hookSessionContext?: HookSessionContext;
+}): HookSessionContext {
   return options.hookSessionContext ?? DEFAULT_HOOK_SESSION_CONTEXT;
 }
 
-export function resolveHookRunner<Config, State, ToolRequest>(
-  options: AgentRuntimeOptions<Config, State, ToolRequest>,
-): HookRunner | undefined {
+export function resolveHookRunner(options: { hookRunner?: HookRunner }): HookRunner | undefined {
   return options.hookRunner;
 }
 
@@ -108,8 +106,8 @@ export async function runSessionEndHook(
   });
 }
 
-export async function runPreToolUseHook<Config, State, ToolRequest>(
-  options: AgentRuntimeOptions<Config, State, ToolRequest>,
+export async function runPreToolUseHook(
+  options: { hookRunner?: HookRunner; hookSessionContext?: HookSessionContext },
   call: ToolCallRequest,
   toolInput: JsonObject,
 ): Promise<HookRunResult> {
@@ -139,8 +137,8 @@ export async function runPreToolUseHook<Config, State, ToolRequest>(
   return result;
 }
 
-export async function runPostToolUseHook<Config, State, ToolRequest>(
-  options: AgentRuntimeOptions<Config, State, ToolRequest>,
+export async function runPostToolUseHook(
+  options: { hookRunner?: HookRunner; hookSessionContext?: HookSessionContext },
   input: Omit<PostToolUseHookInput, "hookEventName" | "timestamp" | keyof HookSessionContext>,
 ): Promise<HookRunResult> {
   const hookRunner = resolveHookRunner(options);

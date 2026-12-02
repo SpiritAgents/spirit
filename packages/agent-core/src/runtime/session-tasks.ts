@@ -669,15 +669,8 @@ export function formatTaskInitialResult(
     `Task ${result.record.status}.`,
     `task_id: ${result.record.id}`,
     `output_path: ${JSON.stringify(result.record.outputPath)}`,
-    ...(result.record.sessionId ? [`sessionId: ${result.record.sessionId}`] : []),
-    ...(result.record.sessionTranscript
-      ? [`sessionTranscript: ${JSON.stringify(result.record.sessionTranscript)}`]
-      : []),
-    ...(result.record.worktreePath
-      ? [`worktree_path: ${JSON.stringify(result.record.worktreePath)}`]
-      : []),
     `elapsed_seconds: ${result.record.elapsedMs / 1000}`,
-    "Use delay to wait, read_file to inspect the output, or stop_task to stop it.",
+    "Use tools.delay(...) to wait, tools.read_file(...) to inspect the output, or tools.stop_task(...) to stop it.",
     ...(result.outputTail ? ["", "Latest output:", result.outputTail] : []),
   ].join("\n");
 }

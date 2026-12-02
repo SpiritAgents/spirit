@@ -6,8 +6,9 @@ import type {
   ToolApprovalRequest,
   ToolCallRequest,
   ToolExecutionOutput,
+  ToolExecutor,
 } from "../ports.js";
-import type { TurnMachineRuntime } from "../runtime/turn-machine.js";
+import type { HookRunner, HookSessionContext } from "./types.js";
 
 import { HookDeniedError } from "./errors.js";
 import {
@@ -17,6 +18,15 @@ import {
   runPreToolUseHook,
   toolInputFromArgumentsJson,
 } from "./integration.js";
+
+export interface ToolHookRuntime<ToolRequest> {
+  options: {
+    hookRunner?: HookRunner;
+    hookSessionContext?: HookSessionContext;
+    toolExecutor: ToolExecutor<ToolRequest>;
+  };
+  recordContextMessage?(role: "system" | "user" | "assistant", content: string): void;
+}
 
 export type PreToolUseGateResult<ToolRequest> =
   | {
@@ -91,6 +101,24 @@ export function resolveApprovalGateAfterAuthorize<ToolRequest>(
   return null;
 }
 
+/**
+ * Resolves the approval gate after authorization. For the corner where a hook asks on a call
+ * the host auto-allowed, the executor lazily describes the structured approval, so the hook
+ * prompt renders the same rich form as a direct tool approval. Only that corner pays for
+ * descriptor building (describeApproval may read file contents for previews).
+ */
+export async function resolveDescribedApprovalGate<ToolRequest>(
+  toolExecutor: Pick<ToolExecutor<ToolRequest>, "describeApproval">,
+  preGate: PreToolUseGateResult<ToolRequest>,
+  authorization: AuthorizationDecision,
+): Promise<ToolApprovalGateResolution | null> {
+  const describedApproval =
+    preGate.kind === "needs-approval" && authorization.kind === "allowed"
+      ? await toolExecutor.describeApproval?.(preGate.request)
+      : undefined;
+  return resolveApprovalGateAfterAuthorize(preGate, authorization, describedApproval);
+}
+
 function preToolUseGateFromHookResult<ToolRequest>(
   request: ToolRequest,
   permission: "allow" | "ask" | undefined,
@@ -110,10 +138,11 @@ function preToolUseGateFromHookResult<ToolRequest>(
   };
 }
 
-export async function runPreToolUseGate<Config, State, ToolRequest>(
-  runtime: TurnMachineRuntime<Config, State, ToolRequest>,
+export async function runPreToolUseGate<ToolRequest>(
+  runtime: ToolHookRuntime<ToolRequest>,
   call: ToolCallRequest,
   request: ToolRequest,
+  parseUpdatedRequest?: (updatedInput: JsonObject) => Promise<ToolRequest>,
 ): Promise<PreToolUseGateResult<ToolRequest>> {
   try {
     const toolInput = toolInputFromArgumentsJson(call.argumentsJson);
@@ -129,11 +158,9 @@ export async function runPreToolUseGate<Config, State, ToolRequest>(
     let effectiveToolInput: JsonObject | undefined;
     if (preHook.updatedInput) {
       effectiveToolInput = preHook.updatedInput;
-      resolvedRequest = await applyUpdatedToolRequest(
-        runtime.options.toolExecutor,
-        call,
-        preHook.updatedInput,
-      );
+      resolvedRequest = parseUpdatedRequest
+        ? await parseUpdatedRequest(preHook.updatedInput)
+        : await applyUpdatedToolRequest(runtime.options.toolExecutor, call, preHook.updatedInput);
     }
 
     const gate = preToolUseGateFromHookResult(
@@ -158,8 +185,8 @@ export async function runPreToolUseGate<Config, State, ToolRequest>(
   }
 }
 
-export async function runPostToolUseSideEffects<Config, State, ToolRequest>(
-  runtime: TurnMachineRuntime<Config, State, ToolRequest>,
+export async function runPostToolUseSideEffects<ToolRequest>(
+  runtime: ToolHookRuntime<ToolRequest>,
   call: Pick<ToolCallRequest, "id" | "name" | "argumentsJson">,
   toolInput: JsonObject,
   output: ToolExecutionOutput,

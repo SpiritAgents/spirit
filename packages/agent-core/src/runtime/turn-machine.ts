@@ -1,7 +1,6 @@
 import { setImmediate as waitForImmediate } from "node:timers/promises";
 
 import type {
-  AskQuestionsResult,
   AuthorizationDecision,
   JsonObject,
   JsonValue,
@@ -17,17 +16,8 @@ import {
   cloneLlmProviderState,
   createLlmMessageContentFromText,
 } from "../ports.js";
+import { isExecuteToolRequest } from "../code-mode.js";
 import { emitContextUsageUpdated } from "./context-usage.js";
-import { isOpenResponsesTransportConfig } from "../provider-config.js";
-import {
-  handleDeclaredProviderToolCallInTurn,
-  handleDeclaredProviderToolCallInTurnAsync,
-} from "./provider-tool-calls.js";
-import {
-  buildApplyPatchToolResultProviderState,
-  registerPendingApplyPatchCallIds,
-} from "../open-responses/apply-patch-bridge.js";
-import { APPLY_PATCH_HOST_TOOL_NAME } from "../open-responses/apply-patch-eligibility.js";
 import {
   applyAutoReviewToApprovalGate,
   prefetchAutoReviewsForToolCalls,
@@ -35,25 +25,22 @@ import {
 import {
   hookDeniedToolOutput,
   postHookToolInputFromPreGate,
-  resolveApprovalGateAfterAuthorize,
+  resolveDescribedApprovalGate,
   runPostToolUseSideEffects,
   runPreToolUseGate,
   type PreToolUseGateResult,
-  type ToolApprovalGateResolution,
 } from "../hooks/tool-hooks.js";
 import { toolInputFromArgumentsJson } from "../hooks/integration.js";
-import { appendToolResultMessages } from "../tool-agent.js";
 import { prepareStateForContextRetryAsync } from "./compaction.js";
 import { syncPreparedToolResultContentToHistory } from "./tool-execution.js";
-import { buildEarlyExecutableArgumentsJson } from "../tool-streaming-preview-gate.js";
 import {
   applyDeferredUserGuidance,
   appendLoopContinuationGuidance,
   buildToolContinuationStateFromHistory,
   enqueueDeferredToolOutputGuidance,
   enqueueDeferredUserGuidance,
+  formatApprovalRejectionText,
   hasUnansweredAssistantToolCalls,
-  isCompatibleContinuedToolRequest,
   renderError,
   resolveFinalAssistantHistoryMessage,
   toolArtifactsFromOutput,
@@ -62,67 +49,22 @@ import { prepareAndSyncRuntimeToolResultToHistory } from "./tool-output-append.j
 import type { ToolExecutionResult } from "./tool-execution.js";
 import type {
   AgentRuntimeOptions,
+  DeferredUserGuidance,
   EarlyStreamApprovalQueueItem,
   PendingEarlyToolExecution,
   PendingEarlyToolExecutionOutcome,
   PendingApprovalState,
-  PendingQuestionsState,
   PendingToolAgentRound,
   RuntimeApprovalDecision,
   RuntimeCompactionRecord,
   RuntimeEvent,
   RuntimePendingApproval,
-  RuntimePendingQuestions,
   RuntimeToolExecution,
   RuntimeTurnContext,
   RuntimeTurnResult,
 } from "./types.js";
 
-export type EarlyInternalToolCallResult =
-  | {
-      kind: "completed";
-      output: ToolExecutionOutput;
-      failed: boolean;
-      enqueueDeferredGuidance?: boolean;
-      fatalError?: string;
-    }
-  | { kind: "defer-to-formal" };
-
-export interface InternalToolCallRuntime<_Config, State, ToolRequest> {
-  maybeExecuteInternalToolCall?: (
-    pendingUserInput: string,
-    state: State,
-    request: ToolRequest,
-    toolCallId: string,
-    toolName: string,
-    remainingCalls: ToolCallRequest[],
-    turn: RuntimeTurnContext<ToolRequest>,
-    resumeAsStreaming?: boolean,
-    streamingEmitBeginResponse?: boolean,
-  ) => Promise<RuntimeTurnResult<State, ToolRequest> | undefined>;
-  maybeContinueInternalToolCallAsync?: (
-    pendingUserInput: string,
-    state: State,
-    request: ToolRequest,
-    toolCallId: string,
-    toolName: string,
-    remainingCalls: ToolCallRequest[],
-    turn: RuntimeTurnContext<ToolRequest>,
-    resumeAsStreaming?: boolean,
-    streamingEmitBeginResponse?: boolean,
-  ) => Promise<boolean>;
-  tryPerformEarlyInternalToolCall?: (
-    request: ToolRequest,
-    toolCallId: string,
-    toolName: string,
-  ) => Promise<EarlyInternalToolCallResult | undefined>;
-}
-
-export interface TurnMachineRuntime<Config, State, ToolRequest> extends InternalToolCallRuntime<
-  Config,
-  State,
-  ToolRequest
-> {
+export interface TurnMachineRuntime<Config, State, ToolRequest> {
   options: AgentRuntimeOptions<Config, State, ToolRequest>;
   historyStore: LlmMessage[];
   requestTraceStore: JsonValue[];
@@ -134,11 +76,24 @@ export interface TurnMachineRuntime<Config, State, ToolRequest> extends Internal
   pendingApprovalSlotWaiters: Array<(canProceed: boolean) => void>;
   /** FIFO chain tail linking early executions in start order: approval cards are shown in argument-completion order, not authorization-race order. */
   earlyApprovalOrderChain?: Promise<void>;
-  pendingQuestions: PendingQuestionsState<State, ToolRequest> | undefined;
   pendingToolAgentRound: PendingToolAgentRound<State, ToolRequest> | undefined;
   appendTrace(trace: JsonValue[], turn: RuntimeTurnContext<ToolRequest>): void;
   clearStreamingUiState(): void;
-  completeTurn(result: RuntimeTurnResult<State, ToolRequest>): void;
+  completeTurn(
+    result: RuntimeTurnResult<State, ToolRequest>,
+    options?: { viaFinishTask?: boolean },
+  ): void;
+  consumeCodeModeFinishTaskResult?(
+    outerToolCallId: string,
+    execution: { failed: boolean; hostUi?: import("../ports.js").ToolExecutionHostUi },
+    state: State,
+    turn: RuntimeTurnContext<ToolRequest>,
+  ): RuntimeTurnResult<State, ToolRequest> | undefined;
+  drainRuntimeDeferredGuidances?(): DeferredUserGuidance[];
+  flushPendingHookContexts?(): boolean;
+  takeCodeModeNestedAgentsNotifications?(
+    toolCallId: string,
+  ): readonly import("../nested-agents.js").NestedAgentsNotification[] | undefined;
   emitEvent(event: RuntimeEvent<ToolRequest>): void;
   recordContextMessage?(role: "system" | "user" | "assistant", content: string): void;
   performToolExecution(
@@ -254,9 +209,7 @@ export async function resumePendingApproval<Config, State, ToolRequest>(
   }
 
   if (decision.kind === "guidance") {
-    const guidanceText = decision.resultText?.trim()
-      ? decision.resultText
-      : "[denied by user] tool call rejected by user guidance";
+    const guidanceText = formatApprovalRejectionText(decision);
     const guidanceMessage = decision.userMessage.trim();
     commitSyntheticToolExecutionFailure(
       runtime,
@@ -266,7 +219,7 @@ export async function resumePendingApproval<Config, State, ToolRequest>(
       pending.toolName,
       guidanceText,
     );
-    let resumedState = runtime.options.appendToolResultMessage(
+    const resumedState = runtime.options.appendToolResultMessage(
       pending.state,
       pending.toolCallId,
       guidanceText,
@@ -290,9 +243,7 @@ export async function resumePendingApproval<Config, State, ToolRequest>(
     return runTurnLoop(runtime, resumedState, pending.pendingUserInput, pending.turn);
   }
 
-  const deniedText = decision.resultText?.trim()
-    ? decision.resultText
-    : "[denied by user] tool call rejected by user approval policy";
+  const deniedText = formatApprovalRejectionText(decision);
   commitSyntheticToolExecutionFailure(
     runtime,
     pending.turn,
@@ -314,169 +265,6 @@ export async function resumePendingApproval<Config, State, ToolRequest>(
     pending.remainingCalls,
     pending.turn,
   );
-}
-
-export async function resumePendingQuestions<Config, State, ToolRequest>(
-  runtime: TurnMachineRuntime<Config, State, ToolRequest>,
-  result: AskQuestionsResult,
-): Promise<RuntimeTurnResult<State, ToolRequest>> {
-  const pending = runtime.pendingQuestions;
-  if (!pending) {
-    throw new Error("There is no pending question form to answer.");
-  }
-
-  runtime.pendingQuestions = undefined;
-  const continuedRequest = runtime.options.toolExecutor.continueAfterQuestions
-    ? await runtime.options.toolExecutor.continueAfterQuestions(pending.request, result)
-    : undefined;
-
-  if (continuedRequest !== undefined) {
-    if (!isCompatibleContinuedToolRequest(pending.request, continuedRequest)) {
-      return continueAfterQuestionsFailure(
-        runtime,
-        pending,
-        pending.request,
-        "[continueAfterQuestions error] continued request must stay on the same tool.",
-      );
-    }
-
-    let authorization: AuthorizationDecision;
-    try {
-      authorization = await runtime.options.toolExecutor.authorize(continuedRequest);
-    } catch (error) {
-      return continueAfterQuestionsFailure(
-        runtime,
-        pending,
-        continuedRequest,
-        `[authorization error] ${renderError(error)}`,
-      );
-    }
-
-    if (authorization.kind === "denied") {
-      return continueAfterQuestionsFailure(
-        runtime,
-        pending,
-        continuedRequest,
-        `[denied by permission rule] ${authorization.reason}`,
-      );
-    }
-
-    if (authorization.kind === "need-approval") {
-      const activeGate = await applyAutoReviewToApprovalGate(
-        runtime.options.getApprovalLevel?.(),
-        runtime.options.reviewToolApproval,
-        runtime.options.toolExecutor.toolDefinitionsJson(),
-        { name: pending.toolName, argumentsJson: pending.argumentsJson },
-        {
-          prompt: { kind: "tool", request: authorization.approval },
-          rememberTarget: authorization.rememberTarget,
-        },
-        undefined,
-        pending.toolCallId,
-        pending.turn.autoReviewCache,
-      );
-      if (activeGate) {
-        const approval = createApproval(
-          activeGate.prompt,
-          continuedRequest,
-          pending.toolCallId,
-          pending.toolName,
-          activeGate.rememberTarget,
-          activeGate.autoReviewBlockReason,
-        );
-        runtime.pendingApproval = {
-          requestId: approval.requestId,
-          pendingUserInput: pending.pendingUserInput,
-          state: pending.state,
-          request: continuedRequest,
-          prompt: activeGate.prompt,
-          ...(activeGate.rememberTarget !== undefined
-            ? { rememberTarget: activeGate.rememberTarget }
-            : {}),
-          ...(activeGate.autoReviewBlockReason !== undefined
-            ? { autoReviewBlockReason: activeGate.autoReviewBlockReason }
-            : {}),
-          toolCallId: pending.toolCallId,
-          toolName: pending.toolName,
-          argumentsJson: pending.argumentsJson,
-          remainingCalls: pending.remainingCalls,
-          turn: pending.turn,
-          resumeAsStreaming: false,
-          streamingEmitBeginResponse: true,
-        };
-        runtime.emitEvent({
-          kind: "approval-requested",
-          approval,
-        });
-
-        return {
-          kind: "requires-approval",
-          approval,
-          requestTrace: [...pending.turn.requestTrace],
-          toolExecutions: [...pending.turn.toolExecutions],
-          compactions: [...pending.turn.compactions],
-        };
-      }
-    }
-
-    if (authorization.kind === "need-questions") {
-      return continueAfterQuestionsFailure(
-        runtime,
-        pending,
-        continuedRequest,
-        "[continueAfterQuestions error] continued request cannot require questions again.",
-      );
-    }
-
-    return executeAuthorizedToolCall(
-      runtime,
-      pending.pendingUserInput,
-      pending.state,
-      continuedRequest,
-      pending.toolCallId,
-      pending.toolName,
-      pending.remainingCalls,
-      pending.turn,
-      pending.argumentsJson,
-    );
-  }
-
-  const output = JSON.stringify(result);
-  const questionsExecution: RuntimeToolExecution<ToolRequest> = {
-    toolCallId: pending.toolCallId,
-    toolName: pending.toolName,
-    request: pending.request,
-    output,
-    failed: false,
-  };
-  pending.turn.toolExecutions.push(questionsExecution);
-  runtime.emitEvent({
-    kind: "tool-execution-finished",
-    execution: questionsExecution,
-  });
-
-  const preparedContent = await prepareAndSyncRuntimeToolResultToHistory(
-    runtime,
-    pending.toolCallId,
-    output,
-  );
-  const resumedState = runtime.options.appendToolResultMessage(
-    pending.state,
-    pending.toolCallId,
-    preparedContent,
-  );
-
-  if (pending.remainingCalls.length > 0) {
-    return processToolCalls(
-      runtime,
-      resumedState,
-      pending.pendingUserInput,
-      pending.remainingCalls,
-      pending.turn,
-    );
-  }
-
-  return runTurnLoop(runtime, resumedState, pending.pendingUserInput, pending.turn);
 }
 
 export async function runTurnLoop<Config, State, ToolRequest>(
@@ -643,22 +431,6 @@ export async function processToolCalls<Config, State, ToolRequest>(
       break;
     }
 
-    const declaredProviderToolOutcome = await handleDeclaredProviderToolCallInTurn(
-      runtime,
-      pendingUserInput,
-      currentState,
-      call,
-      remaining,
-      turn,
-    );
-    if (declaredProviderToolOutcome.kind === "turn-result") {
-      return declaredProviderToolOutcome.result;
-    }
-    if (declaredProviderToolOutcome.kind === "advance") {
-      currentState = declaredProviderToolOutcome.state;
-      continue;
-    }
-
     let request: ToolRequest;
     let preGate: PreToolUseGateResult<ToolRequest>;
     try {
@@ -707,7 +479,19 @@ export async function processToolCalls<Config, State, ToolRequest>(
       continue;
     }
 
-    const gateResolution = await resolveDescribedApprovalGate(runtime, preGate, authorization);
+    if (authorization.kind === "need-questions") {
+      const output =
+        "[authorization error] Interactive questions are only supported inside execute.";
+      commitSyntheticToolExecutionFailure(runtime, turn, request, call.id, call.name, output);
+      currentState = runtime.options.appendToolResultMessage(currentState, call.id, output);
+      continue;
+    }
+
+    const gateResolution = await resolveDescribedApprovalGate(
+      runtime.options.toolExecutor,
+      preGate,
+      authorization,
+    );
     if (gateResolution?.kind === "denied") {
       const output = `[denied by permission rule] ${gateResolution.reason}`;
       commitSyntheticToolExecutionFailure(runtime, turn, request, call.id, call.name, output);
@@ -770,36 +554,6 @@ export async function processToolCalls<Config, State, ToolRequest>(
       };
     }
 
-    if (authorization.kind === "need-questions") {
-      const questions = createQuestions(request, call.id, call.name, authorization.questions);
-      runtime.pendingQuestions = {
-        requestId: questions.requestId,
-        pendingUserInput,
-        state: currentState,
-        request,
-        questions: authorization.questions,
-        toolCallId: call.id,
-        toolName: call.name,
-        argumentsJson: call.argumentsJson,
-        remainingCalls: remaining,
-        turn,
-        resumeAsStreaming: false,
-        streamingEmitBeginResponse: true,
-      };
-      runtime.emitEvent({
-        kind: "questions-requested",
-        questions,
-      });
-
-      return {
-        kind: "requires-questions",
-        questions,
-        requestTrace: [...turn.requestTrace],
-        toolExecutions: [...turn.toolExecutions],
-        compactions: [...turn.compactions],
-      };
-    }
-
     return executeAuthorizedToolCall(
       runtime,
       pendingUserInput,
@@ -817,54 +571,6 @@ export async function processToolCalls<Config, State, ToolRequest>(
   return runTurnLoop(runtime, currentState, pendingUserInput, turn);
 }
 
-/**
- * Resolves the approval gate after authorization. For the corner where a hook asks on a call
- * the host auto-allowed, the executor lazily describes the structured approval, so the hook
- * prompt renders the same rich form as a direct tool approval. Only that corner pays for
- * descriptor building (describeApproval may read file contents for previews).
- */
-async function resolveDescribedApprovalGate<Config, State, ToolRequest>(
-  runtime: TurnMachineRuntime<Config, State, ToolRequest>,
-  preGate: PreToolUseGateResult<ToolRequest>,
-  authorization: AuthorizationDecision,
-): Promise<ToolApprovalGateResolution | null> {
-  const describedApproval =
-    preGate.kind === "needs-approval" && authorization.kind === "allowed"
-      ? await runtime.options.toolExecutor.describeApproval?.(preGate.request)
-      : undefined;
-  return resolveApprovalGateAfterAuthorize(preGate, authorization, describedApproval);
-}
-
-async function runPostToolUseForTurnExecution<Config, State, ToolRequest>(
-  runtime: TurnMachineRuntime<Config, State, ToolRequest>,
-  turn: RuntimeTurnContext<ToolRequest>,
-  toolCallId: string,
-  toolName: string,
-  argumentsJson: string,
-  startedAt: number,
-  postHookToolInput?: JsonObject,
-): Promise<void> {
-  const execution = [...turn.toolExecutions]
-    .reverse()
-    .find((entry) => entry.toolCallId === toolCallId);
-  if (!execution) {
-    return;
-  }
-  const summaryText =
-    typeof execution.output === "string" ? execution.output : JSON.stringify(execution.output);
-  await runPostToolUseSideEffects(
-    runtime,
-    { id: toolCallId, name: toolName, argumentsJson },
-    postHookToolInput ?? toolInputFromArgumentsJson(argumentsJson),
-    {
-      summaryText,
-      content: createLlmMessageContentFromText(summaryText),
-    },
-    Math.max(0, Date.now() - startedAt),
-    execution.failed ?? false,
-  );
-}
-
 export async function executeAuthorizedToolCall<Config, State, ToolRequest>(
   runtime: TurnMachineRuntime<Config, State, ToolRequest>,
   pendingUserInput: string,
@@ -878,28 +584,6 @@ export async function executeAuthorizedToolCall<Config, State, ToolRequest>(
   postHookToolInput?: JsonObject,
 ): Promise<RuntimeTurnResult<State, ToolRequest>> {
   const startedAt = Date.now();
-  const internal = await runtime.maybeExecuteInternalToolCall?.(
-    pendingUserInput,
-    state,
-    request,
-    toolCallId,
-    toolName,
-    remainingCalls,
-    turn,
-  );
-  if (internal) {
-    await runPostToolUseForTurnExecution(
-      runtime,
-      turn,
-      toolCallId,
-      toolName,
-      toolArgumentsJson,
-      startedAt,
-      postHookToolInput,
-    );
-    return internal;
-  }
-
   const execution = await runtime.performToolExecution(request, toolName, toolCallId);
   commitToolExecutionOutput(runtime, turn, {
     toolCallId,
@@ -929,81 +613,24 @@ export async function executeAuthorizedToolCall<Config, State, ToolRequest>(
         : {}),
     },
   );
-  const resumedState = await appendToolResultForRoundAsync(
-    runtime,
-    state,
+  const resumedState = runtime.options.appendToolResultMessage(state, toolCallId, preparedContent);
+  const finishTurnResult = runtime.consumeCodeModeFinishTaskResult?.(
     toolCallId,
-    toolName,
-    preparedContent,
-    execution.failed,
+    {
+      failed: execution.failed,
+      ...(execution.output.hostUi ? { hostUi: execution.output.hostUi } : {}),
+    },
+    resumedState,
+    turn,
   );
+  if (finishTurnResult) {
+    return finishTurnResult;
+  }
   if (remainingCalls.length > 0) {
     return processToolCalls(runtime, resumedState, pendingUserInput, remainingCalls, turn);
   }
 
   return runTurnLoop(runtime, resumedState, pendingUserInput, turn);
-}
-
-async function appendToolResultForRoundAsync<Config, State, ToolRequest>(
-  runtime: TurnMachineRuntime<Config, State, ToolRequest>,
-  state: State,
-  toolCallId: string,
-  toolName: string,
-  content: string,
-  failed = false,
-): Promise<State> {
-  if (
-    toolName === APPLY_PATCH_HOST_TOOL_NAME &&
-    isOpenResponsesTransportConfig(runtime.options.config as any)
-  ) {
-    registerPendingApplyPatchCallIds([toolCallId]);
-    return appendToolResultMessages(state as any, [
-      {
-        toolCallId,
-        content,
-        providerState: buildApplyPatchToolResultProviderState(
-          toolCallId,
-          failed ? "failed" : "completed",
-          failed ? content : undefined,
-        ),
-      },
-    ]) as State;
-  }
-
-  return runtime.options.appendToolResultMessage(state, toolCallId, content);
-}
-
-async function continueAfterQuestionsFailure<Config, State, ToolRequest>(
-  runtime: TurnMachineRuntime<Config, State, ToolRequest>,
-  pending: PendingQuestionsState<State, ToolRequest>,
-  request: ToolRequest,
-  output: string,
-): Promise<RuntimeTurnResult<State, ToolRequest>> {
-  commitSyntheticToolExecutionFailure(
-    runtime,
-    pending.turn,
-    request,
-    pending.toolCallId,
-    pending.toolName,
-    output,
-  );
-  const resumedState = runtime.options.appendToolResultMessage(
-    pending.state,
-    pending.toolCallId,
-    output,
-  );
-
-  if (pending.remainingCalls.length > 0) {
-    return processToolCalls(
-      runtime,
-      resumedState,
-      pending.pendingUserInput,
-      pending.remainingCalls,
-      pending.turn,
-    );
-  }
-
-  return runTurnLoop(runtime, resumedState, pending.pendingUserInput, pending.turn);
 }
 
 export function startToolAgentRoundAsync<Config, State, ToolRequest>(
@@ -1190,20 +817,6 @@ export async function processToolCallsAsync<Config, State, ToolRequest>(
       break;
     }
 
-    const declaredProviderToolHandled = await handleDeclaredProviderToolCallInTurnAsync(
-      runtime,
-      pendingUserInput,
-      currentState,
-      call,
-      remaining,
-      turn,
-      resumeAsStreaming,
-      streamingEmitBeginResponse,
-    );
-    if (declaredProviderToolHandled) {
-      return;
-    }
-
     const earlyOutcome = await matchingEarlyToolExecutionOutcome(call, earlyToolExecutions);
     if (earlyOutcome?.kind === "completed") {
       commitPreparedToolExecution(
@@ -1246,14 +859,20 @@ export async function processToolCallsAsync<Config, State, ToolRequest>(
             : {}),
         },
       );
-      currentState = await appendToolResultForRoundAsync(
-        runtime,
-        currentState,
+      currentState = runtime.options.appendToolResultMessage(currentState, call.id, preparedOutput);
+      const finishTurnResult = runtime.consumeCodeModeFinishTaskResult?.(
         call.id,
-        call.name,
-        preparedOutput,
-        earlyOutcome.execution.failed,
+        {
+          failed: earlyOutcome.execution.failed,
+          ...(earlyOutcome.output.hostUi ? { hostUi: earlyOutcome.output.hostUi } : {}),
+        },
+        currentState,
+        turn,
       );
+      if (finishTurnResult) {
+        runtime.completeTurn(finishTurnResult, { viaFinishTask: true });
+        return;
+      }
       if (
         queueRemainingToolCallsAsync(
           runtime,
@@ -1477,7 +1096,33 @@ export async function processToolCallsAsync<Config, State, ToolRequest>(
       continue;
     }
 
-    const gateResolution = await resolveDescribedApprovalGate(runtime, preGate, authorization);
+    if (authorization.kind === "need-questions") {
+      const output =
+        "[authorization error] Interactive questions are only supported inside execute.";
+      commitSyntheticToolExecutionFailure(runtime, turn, request, call.id, call.name, output);
+      currentState = runtime.options.appendToolResultMessage(currentState, call.id, output);
+      if (
+        queueRemainingToolCallsAsync(
+          runtime,
+          currentState,
+          pendingUserInput,
+          remaining,
+          turn,
+          resumeAsStreaming,
+          streamingEmitBeginResponse,
+          earlyToolExecutions,
+        )
+      ) {
+        return;
+      }
+      continue;
+    }
+
+    const gateResolution = await resolveDescribedApprovalGate(
+      runtime.options.toolExecutor,
+      preGate,
+      authorization,
+    );
     if (gateResolution?.kind === "denied") {
       const output = `[denied by permission rule] ${gateResolution.reason}`;
       commitSyntheticToolExecutionFailure(runtime, turn, request, call.id, call.name, output);
@@ -1570,41 +1215,6 @@ export async function processToolCallsAsync<Config, State, ToolRequest>(
       return;
     }
 
-    if (authorization.kind === "need-questions") {
-      const questions = createQuestions(request, call.id, call.name, authorization.questions);
-      runtime.pendingQuestions = {
-        requestId: questions.requestId,
-        pendingUserInput,
-        state: currentState,
-        request,
-        questions: authorization.questions,
-        toolCallId: call.id,
-        toolName: call.name,
-        argumentsJson: call.argumentsJson,
-        remainingCalls: remaining,
-        turn,
-        resumeAsStreaming,
-        streamingEmitBeginResponse,
-        ...(earlyToolExecutions ? { earlyToolExecutions } : {}),
-      };
-
-      if (resumeAsStreaming) {
-        runtime.emitEvent({
-          kind: "questions-requested",
-          questions,
-        });
-      } else {
-        runtime.completeTurn({
-          kind: "requires-questions",
-          questions,
-          requestTrace: [...turn.requestTrace],
-          toolExecutions: [...turn.toolExecutions],
-          compactions: [...turn.compactions],
-        });
-      }
-      return;
-    }
-
     if (runtime.options.toolExecutor.shouldExecuteInBackground?.(request) ?? false) {
       runtime.scheduleBackgroundToolExecutionAsync(
         pendingUserInput,
@@ -1633,21 +1243,6 @@ export async function processToolCallsAsync<Config, State, ToolRequest>(
       ) {
         return;
       }
-      return;
-    }
-
-    const internalHandled = await runtime.maybeContinueInternalToolCallAsync?.(
-      pendingUserInput,
-      currentState,
-      request,
-      call.id,
-      call.name,
-      remaining,
-      turn,
-      resumeAsStreaming,
-      streamingEmitBeginResponse,
-    );
-    if (internalHandled) {
       return;
     }
 
@@ -1681,14 +1276,20 @@ export async function processToolCallsAsync<Config, State, ToolRequest>(
           : {}),
       },
     );
-    currentState = await appendToolResultForRoundAsync(
-      runtime,
-      currentState,
+    currentState = runtime.options.appendToolResultMessage(currentState, call.id, preparedOutput);
+    const finishTurnResult = runtime.consumeCodeModeFinishTaskResult?.(
       call.id,
-      call.name,
-      preparedOutput,
-      execution.failed,
+      {
+        failed: execution.failed,
+        ...(execution.output.hostUi ? { hostUi: execution.output.hostUi } : {}),
+      },
+      currentState,
+      turn,
     );
+    if (finishTurnResult) {
+      runtime.completeTurn(finishTurnResult, { viaFinishTask: true });
+      return;
+    }
     if (
       queueRemainingToolCallsAsync(
         runtime,
@@ -1942,25 +1543,15 @@ export function canonicalizeToolArguments(argumentsJson: string): string | undef
 }
 
 export function resolveEarlyToolCallArguments(
-  name: string,
+  _name: string,
   argumentsJson: string,
 ): { argumentsJson: string; canonicalArgumentsJson: string } | undefined {
   const directCanonical = canonicalizeToolArguments(argumentsJson);
-  if (directCanonical !== undefined) {
-    return { argumentsJson, canonicalArgumentsJson: directCanonical };
-  }
-
-  const builtArgumentsJson = buildEarlyExecutableArgumentsJson(name, argumentsJson);
-  if (builtArgumentsJson === undefined) {
+  if (directCanonical === undefined) {
     return undefined;
   }
 
-  const builtCanonical = canonicalizeToolArguments(builtArgumentsJson);
-  if (builtCanonical === undefined) {
-    return undefined;
-  }
-
-  return { argumentsJson: builtArgumentsJson, canonicalArgumentsJson: builtCanonical };
+  return { argumentsJson, canonicalArgumentsJson: directCanonical };
 }
 
 export function startEarlyToolExecution<Config, State, ToolRequest>(
@@ -2052,7 +1643,11 @@ async function runEarlyToolExecution<Config, State, ToolRequest>(
     return { kind: "deferred", reason: "authorization-error", preGate };
   }
 
-  const gateResolution = await resolveDescribedApprovalGate(runtime, preGate, authorization);
+  const gateResolution = await resolveDescribedApprovalGate(
+    runtime.options.toolExecutor,
+    preGate,
+    authorization,
+  );
   if (gateResolution?.kind === "denied") {
     // Defer to the formal path, which re-authorizes and commits the permission-rule denial.
     return { kind: "deferred", reason: "authorization-error", preGate };
@@ -2113,9 +1708,7 @@ async function runEarlyToolExecution<Config, State, ToolRequest>(
         );
       }
     } else if (decision.kind === "guidance") {
-      const guidanceText = decision.resultText?.trim()
-        ? decision.resultText
-        : "[denied by user] tool call rejected by user guidance";
+      const guidanceText = formatApprovalRejectionText(decision);
       const guidanceMessage = decision.userMessage.trim();
       if (guidanceMessage) {
         enqueueDeferredUserGuidance(context.turn, guidanceMessage);
@@ -2127,13 +1720,10 @@ async function runEarlyToolExecution<Config, State, ToolRequest>(
         preGate,
       };
     } else {
-      const deniedText = decision.resultText?.trim()
-        ? decision.resultText
-        : "[denied by user] tool call rejected by user approval policy";
       return {
         kind: "rejected",
         request,
-        resultText: deniedText,
+        resultText: formatApprovalRejectionText(decision),
         preGate,
       };
     }
@@ -2146,7 +1736,7 @@ async function runEarlyToolExecution<Config, State, ToolRequest>(
   orderTurn?.releaseTurn();
 
   if (authorization.kind === "need-questions") {
-    return { kind: "deferred", reason: "questions-required", preGate };
+    return { kind: "deferred", reason: "authorization-error", preGate };
   }
 
   if (runtime.options.toolExecutor.shouldExecuteInBackground?.(request) ?? false) {
@@ -2182,8 +1772,7 @@ async function runEarlyToolExecution<Config, State, ToolRequest>(
     };
   }
 
-  const internal = await runtime.tryPerformEarlyInternalToolCall?.(request, call.id, call.name);
-  if (internal?.kind === "defer-to-formal") {
+  if (isExecuteToolRequest(request)) {
     return { kind: "deferred", reason: "internal-deferred", preGate };
   }
 
@@ -2194,32 +1783,22 @@ async function runEarlyToolExecution<Config, State, ToolRequest>(
     request,
   });
 
-  const external =
-    internal === undefined ? await performEarlyExternalToolExecution(runtime, request) : undefined;
-  const output = internal?.kind === "completed" ? internal.output : external?.output;
-  const failed = internal?.kind === "completed" ? internal.failed : external?.failed;
-  if (!output || failed === undefined) {
-    return { kind: "deferred", reason: "internal-deferred", preGate };
-  }
-  const fatalError = internal?.kind === "completed" ? internal.fatalError : undefined;
-  const enqueueDeferredGuidance =
-    internal?.kind === "completed" ? (internal.enqueueDeferredGuidance ?? true) : true;
+  const external = await performEarlyExternalToolExecution(runtime, request);
   const execution = buildRuntimeToolExecution({
     toolCallId: call.id,
     toolName: call.name,
     request,
-    output,
-    failed,
+    output: external.output,
+    failed: external.failed,
   });
   runtime.emitEvent({ kind: "tool-execution-finished", execution });
   return {
     kind: "completed",
     request,
     execution,
-    output,
-    enqueueDeferredGuidance,
+    output: external.output,
+    enqueueDeferredGuidance: true,
     postHookToolInput: postHookToolInputFromPreGate(preGate, call.argumentsJson),
-    ...(fatalError !== undefined ? { fatalError } : {}),
   };
 }
 
@@ -2432,12 +2011,9 @@ async function resolveEarlyPreGateForFormalCall<ToolRequest>(
   }
 
   const canonicalArgumentsJson = canonicalizeToolArguments(call.argumentsJson);
-  if (canonicalArgumentsJson === undefined) {
-    return undefined;
-  }
   if (
-    canonicalArgumentsJson !== early.canonicalArgumentsJson &&
-    !earlyToolArgumentsMatchFormal(call.name, early.canonicalArgumentsJson, call.argumentsJson)
+    canonicalArgumentsJson === undefined ||
+    canonicalArgumentsJson !== early.canonicalArgumentsJson
   ) {
     return undefined;
   }
@@ -2459,12 +2035,9 @@ async function matchingEarlyToolExecutionOutcome<ToolRequest>(
   }
 
   const canonicalArgumentsJson = canonicalizeToolArguments(call.argumentsJson);
-  if (canonicalArgumentsJson === undefined) {
-    return undefined;
-  }
   if (
-    canonicalArgumentsJson !== early.canonicalArgumentsJson &&
-    !earlyToolArgumentsMatchFormal(call.name, early.canonicalArgumentsJson, call.argumentsJson)
+    canonicalArgumentsJson === undefined ||
+    canonicalArgumentsJson !== early.canonicalArgumentsJson
   ) {
     return undefined;
   }
@@ -2478,48 +2051,6 @@ async function matchingEarlyToolExecutionOutcome<ToolRequest>(
     return outcome;
   }
   return undefined;
-}
-
-function earlyToolArgumentsMatchFormal(
-  toolName: string,
-  earlyCanonicalJson: string,
-  formalArgumentsJson: string,
-): boolean {
-  const formalCanonical = canonicalizeToolArguments(formalArgumentsJson);
-  if (formalCanonical === undefined || formalCanonical === earlyCanonicalJson) {
-    return formalCanonical === earlyCanonicalJson;
-  }
-
-  if (toolName !== "read_file" && toolName !== "ls" && toolName !== "delete_file") {
-    return false;
-  }
-
-  let early: Record<string, unknown>;
-  let formal: Record<string, unknown>;
-  try {
-    early = JSON.parse(earlyCanonicalJson) as Record<string, unknown>;
-    formal = JSON.parse(formalCanonical) as Record<string, unknown>;
-  } catch {
-    return false;
-  }
-
-  if (typeof early.path !== "string" || early.path !== formal.path) {
-    return false;
-  }
-
-  const earlyKeys = Object.keys(early).sort();
-  if (earlyKeys.length !== 1 || earlyKeys[0] !== "path") {
-    return false;
-  }
-
-  if (toolName === "read_file") {
-    if (early.offset === formal.offset && early.limit === formal.limit) {
-      return true;
-    }
-    return formal.offset === undefined && formal.limit === undefined;
-  }
-
-  return true;
 }
 
 function stableJsonValue(value: JsonValue): JsonValue {
@@ -2580,21 +2111,6 @@ function createApproval<ToolRequest>(
     ...(autoReviewBlockReason !== undefined ? { autoReviewBlockReason } : {}),
     toolCallId,
     toolName,
-  };
-}
-
-function createQuestions<ToolRequest>(
-  request: ToolRequest,
-  toolCallId: string,
-  toolName: string,
-  questions: RuntimePendingQuestions<ToolRequest>["questions"],
-): RuntimePendingQuestions<ToolRequest> & { requestId: string } {
-  return {
-    requestId: crypto.randomUUID(),
-    request,
-    toolCallId,
-    toolName,
-    questions,
   };
 }
 

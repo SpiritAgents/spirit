@@ -147,7 +147,7 @@ test("server runtime injects nested AGENTS.md reminders, respects compaction res
                 name: "execute",
                 arguments: JSON.stringify({
                   code: 'return await tools.shell({ reason: "Sleep in gamma directory", command: "cd packages/gamma && sleep 2" });',
-                  background: { type: true, delay: 0 },
+                  background: { type: true, delay: 0.4 },
                 }),
               },
             },

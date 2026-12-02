@@ -598,7 +598,7 @@ it("restores interrupted work and its UI timeline without invoking the model or 
     ownerSessionId: storageKey,
     runtimeId: "main",
     toolCallId: "orphan",
-    kind: "shell",
+    kind: "execute",
     input: "previous check",
     argumentsJson: "{}",
   });
@@ -1508,5 +1508,47 @@ it("keeps CLI target background work on its original checkout across a worktree 
   ]);
   expect(JSON.stringify(manager.exportArchive(target.sessionId, [], []))).toContain(
     "Switch CLI target to a worktree",
+  );
+});
+
+it("attributes multiple inner subagents to their own inner toolCallIds in server snapshots and across reload", async () => {
+  const { dataDir, workspaceRoot } = await fixture();
+  const { manager } = managerFor(dataDir);
+  const parent = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
+  let replies = 0;
+  setLlmFetchTransportOverrideForTests(async () => response(`Reply ${++replies}`));
+
+  await manager.delegateSubagentTurn(parent.sessionId, {
+    prompt: "Audit package alpha",
+    parentToolCallId: "call_exec_1#cm1",
+    context: delegatedContext().context,
+  });
+  await manager.delegateSubagentTurn(parent.sessionId, {
+    prompt: "Audit package beta",
+    parentToolCallId: "call_exec_1#cm2",
+    context: delegatedContext().context,
+  });
+
+  const liveChildren = manager.snapshot(parent.sessionId).childSessions;
+  expect(liveChildren).toHaveLength(2);
+  expect(liveChildren.map((child) => child.parentToolCallId)).toEqual([
+    "call_exec_1#cm1",
+    "call_exec_1#cm2",
+  ]);
+  expect(liveChildren.map((child) => child.title)).toEqual([
+    "Audit package alpha",
+    "Audit package beta",
+  ]);
+
+  await manager.closeSession(parent.sessionId);
+  const reopened = await manager.createSession({
+    workspaceRoot,
+    hostKind: "desktop",
+    sessionId: parent.sessionId,
+  });
+  const restoredChildren = manager.snapshot(reopened.sessionId).childSessions;
+  expect(restoredChildren).toHaveLength(2);
+  expect(new Set(restoredChildren.map((child) => child.parentToolCallId))).toEqual(
+    new Set(["call_exec_1#cm1", "call_exec_1#cm2"]),
   );
 });

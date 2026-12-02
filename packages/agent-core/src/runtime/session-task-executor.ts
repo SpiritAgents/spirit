@@ -4,7 +4,6 @@ import { parseExecuteToolRequest, type ExecuteToolRequest } from "../code-mode.j
 import {
   createToolExecutionTextOutput,
   type JsonObject,
-  type SubagentRequest,
   type ToolExecutionOutput,
   type ToolExecutor,
   type ToolExecutionHostUi,
@@ -21,34 +20,22 @@ import {
 interface ManagedCall {
   name: string;
   argumentsJson: string;
-  arguments: JsonObject;
   metadata: ToolRequestExecutionMetadata;
 }
 
 export interface SessionTaskExecutorOptions {
   manager: SessionTaskManager;
   scope: TaskScope;
-  executeSubagent(
-    request: SubagentRequest,
-    toolCallId: string,
-    context: SessionTaskContext,
-  ): Promise<SessionTaskResult>;
-  executeCodeMode?(
+  executeCodeMode(
     request: ExecuteToolRequest,
     toolCallId: string,
     context: SessionTaskContext,
   ): Promise<SessionTaskResult>;
-  onHostUi(
-    toolCallId: string,
-    toolName: string,
-    argumentsJson: string,
-    hostUi: ToolExecutionHostUi,
-  ): void;
 }
 
 /**
  * Runs a `delay` call and reports its host UI: the deadline when the wait starts, so hosts can
- * count down, and the elapsed time when it ends. Shared by top-level and Code Mode inner calls.
+ * count down, and the elapsed time when it ends.
  */
 export async function executeManagedDelay(input: {
   manager: SessionTaskManager;
@@ -94,12 +81,28 @@ export async function executeManagedDelay(input: {
   };
 }
 
-function parseArguments(text: string): JsonObject {
-  const parsed: unknown = JSON.parse(text);
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new Error("Tool arguments must be an object.");
+/** Stops a running background task and returns the structured task status payload and host UI. */
+export async function executeManagedStopTask(input: {
+  manager: SessionTaskManager;
+  scope: TaskScope;
+  arguments: JsonObject;
+}): Promise<ToolExecutionOutput> {
+  const taskId = typeof input.arguments.task_id === "string" ? input.arguments.task_id.trim() : "";
+  if (!taskId) {
+    throw new Error("task_id is required.");
   }
-  return parsed as JsonObject;
+  const task = await input.manager.stop(taskId, input.scope);
+  return {
+    ...createToolExecutionTextOutput(
+      JSON.stringify({
+        task_id: task.id,
+        status: task.status,
+        elapsed_seconds: task.elapsedMs / 1000,
+        output_path: task.outputPath,
+      }),
+    ),
+    hostUi: { backgroundTask: task },
+  };
 }
 
 export function createSessionTaskExecutor<ToolRequest>(
@@ -114,14 +117,13 @@ export function createSessionTaskExecutor<ToolRequest>(
     if (typeof request === "object" && request !== null) calls.set(request, call);
   };
   const isManaged = (call: ManagedCall | undefined): boolean =>
-    call !== undefined && [EXECUTE_TOOL_NAME, "subagent", "delay", "stop_task"].includes(call.name);
+    call !== undefined && call.name === EXECUTE_TOOL_NAME;
   const overrides: Partial<ToolExecutor<ToolRequest>> = {
     async requestFromFunctionCall(name, argumentsJson) {
       const request = await base.requestFromFunctionCall(name, argumentsJson);
       rememberCall(request, {
         name,
         argumentsJson,
-        arguments: parseArguments(argumentsJson),
         metadata: {},
       });
       return request;
@@ -149,132 +151,64 @@ export function createSessionTaskExecutor<ToolRequest>(
           base.attachRequestMetadata?.(request, { signal: foreground.signal }) ?? request,
         );
       }
-      if (call.name === "delay") {
-        const toolCallId = call.metadata.toolCallId;
-        if (!toolCallId) throw new Error("Managed execution requires a tool call ID.");
-        return executeManagedDelay({
-          manager: options.manager,
-          scope: options.scope,
-          arguments: call.arguments,
-          signal: foreground.signal,
-          reportHostUi: (hostUi) =>
-            options.onHostUi(toolCallId, call.name, call.argumentsJson, hostUi),
-        });
-      }
-      if (call.name === "stop_task") {
-        if (typeof call.arguments.task_id !== "string") throw new Error("task_id is required.");
-        const task = await options.manager.stop(call.arguments.task_id, options.scope);
-        return {
-          ...createToolExecutionTextOutput(
-            JSON.stringify({
-              task_id: task.id,
-              status: task.status,
-              elapsed_seconds: task.elapsedMs / 1000,
-              output_path: task.outputPath,
-            }),
-          ),
-          hostUi: { backgroundTask: task },
-        };
-      }
 
       const toolCallId = call.metadata.toolCallId;
       if (!toolCallId) throw new Error("Managed execution requires a tool call ID.");
 
-      if (call.name === EXECUTE_TOOL_NAME) {
-        if (!options.executeCodeMode) {
-          throw new Error("Code Mode execution is not configured on this runtime.");
-        }
-        const executeRequest = parseExecuteToolRequest(call.argumentsJson);
-        const background = executeRequest.background;
-        let detached = false;
-        const taskId = await options.manager.launch(
-          {
-            ...options.scope,
-            kind: "execute",
-            toolCallId,
-            input: executeRequest.code,
-            argumentsJson: call.argumentsJson,
-          },
-          async (context) => {
-            const wrappedContext: SessionTaskContext = {
-              ...context,
-              writeOutput: async (chunk) => {
-                await context.writeOutput(chunk);
-                if (!detached) {
-                  await call.metadata.onOutputChunk?.(chunk);
-                }
-              },
-            };
-            const result = await options.executeCodeMode!(
-              executeRequest,
-              toolCallId,
-              wrappedContext,
-            );
-            // Always archive the full execution output into the task log file without tool-specific field extraction.
-            const archivedOutputText = result.output.fullSummaryText ?? result.output.summaryText;
-            if (archivedOutputText) {
-              await wrappedContext.writeOutput(
-                archivedOutputText.endsWith("\n") ? archivedOutputText : `${archivedOutputText}\n`,
-              );
-            }
-            return result;
-          },
-          foreground.signal,
-        );
-        const result = await options.manager.initialResult(taskId, options.scope, background);
-        detached = result.kind === "background";
-        return result.kind === "completed"
-          ? {
-              ...result.result.output,
-              execution: {
-                ...result.result.output.execution,
-                failed: result.result.failed === true,
-                ...(result.result.exitCode !== undefined
-                  ? { exitCode: result.result.exitCode }
-                  : {}),
-              },
-            }
-          : {
-              ...createToolExecutionTextOutput(formatTaskInitialResult(result)),
-              hostUi: {
-                backgroundTask: result.record,
-                backgroundTaskOutput: {
-                  text: result.outputTail,
-                  truncated: result.outputTruncated,
-                },
-              },
-            };
-      }
-
-      // Direct subagent calls run synchronously in foreground; backgrounding is owned by `execute`.
-      const prompt = call.arguments.prompt;
-      if (typeof prompt !== "string" || !prompt.trim()) {
-        throw new Error("Subagent prompt must be a non-empty string.");
-      }
-      const foregroundContext: SessionTaskContext = {
-        taskId: `fg_${toolCallId}`,
-        signal: foreground.signal,
-        writeOutput: async () => {},
-        update: async () => {},
-      };
-      const subagentResult = await options.executeSubagent(
+      const executeRequest = parseExecuteToolRequest(call.argumentsJson);
+      const background = executeRequest.background;
+      let detached = false;
+      const taskId = await options.manager.launch(
         {
-          prompt,
-          ...(typeof call.arguments.model === "string" ? { model: call.arguments.model } : {}),
-          ...(typeof call.arguments.session_id === "string"
-            ? { sessionId: call.arguments.session_id }
-            : {}),
-          ...(call.arguments.worktree === true ? { worktree: true } : {}),
+          ...options.scope,
+          kind: "execute",
+          toolCallId,
+          input: executeRequest.code,
+          argumentsJson: call.argumentsJson,
         },
-        toolCallId,
-        foregroundContext,
+        async (context) => {
+          const wrappedContext: SessionTaskContext = {
+            ...context,
+            writeOutput: async (chunk) => {
+              await context.writeOutput(chunk);
+              if (!detached) {
+                await call.metadata.onOutputChunk?.(chunk);
+              }
+            },
+          };
+          const result = await options.executeCodeMode(executeRequest, toolCallId, wrappedContext);
+          // Always archive the full execution output into the task log file without tool-specific field extraction.
+          const archivedOutputText = result.output.fullSummaryText ?? result.output.summaryText;
+          if (archivedOutputText) {
+            await wrappedContext.writeOutput(
+              archivedOutputText.endsWith("\n") ? archivedOutputText : `${archivedOutputText}\n`,
+            );
+          }
+          return result;
+        },
+        foreground.signal,
       );
-      return {
-        ...subagentResult.output,
-        execution: {
-          failed: subagentResult.failed === true,
-        },
-      };
+      const result = await options.manager.initialResult(taskId, options.scope, background);
+      detached = result.kind === "background";
+      return result.kind === "completed"
+        ? {
+            ...result.result.output,
+            execution: {
+              ...result.result.output.execution,
+              failed: result.result.failed === true,
+              ...(result.result.exitCode !== undefined ? { exitCode: result.result.exitCode } : {}),
+            },
+          }
+        : {
+            ...createToolExecutionTextOutput(formatTaskInitialResult(result)),
+            hostUi: {
+              backgroundTask: result.record,
+              backgroundTaskOutput: {
+                text: result.outputTail,
+                truncated: result.outputTruncated,
+              },
+            },
+          };
     },
   };
   return new Proxy(base, {

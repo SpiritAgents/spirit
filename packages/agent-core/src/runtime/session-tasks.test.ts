@@ -105,7 +105,7 @@ function fixture() {
   const input = {
     runtimeId: "main",
     toolCallId: "call",
-    kind: "shell" as const,
+    kind: "execute" as const,
     input: "build",
     argumentsJson: "{}",
   };
@@ -324,7 +324,7 @@ describe("session task lifecycle", () => {
       await waitForTaskDelay(100, signal);
       return done;
     };
-    const parent = await manager.launch({ ...input, kind: "subagent" }, run);
+    const parent = await manager.launch({ ...input, kind: "execute" }, run);
     const child = await manager.launch({ ...input, runtimeId: "child", parentTaskId: parent }, run);
     await Promise.all([
       manager.initialResult(parent, scope, { delay: 0 }),
@@ -656,16 +656,8 @@ describe("managed tasks in AgentRuntime", () => {
         ]);
       if (rounds === 2)
         return toolCalls(state, [
-          {
-            id: "wait-control",
-            name: "delay",
-            argumentsJson: '{"task_id":"task_000000000001","seconds":60}',
-          },
-          {
-            id: "stop-control",
-            name: "stop_task",
-            argumentsJson: '{"task_id":"task_000000000001"}',
-          },
+          executeCall("wait-control", "delay", { task_id: "task_000000000001", seconds: 60 }),
+          executeCall("stop-control", "stop_task", { task_id: "task_000000000001" }),
         ]);
       return finalResponse(state, "Stopped.");
     }, 35);
@@ -686,7 +678,7 @@ describe("managed tasks in AgentRuntime", () => {
     let rounds = 0;
     const { runtime } = runtimeFixture((state) =>
       ++rounds === 1
-        ? toolCalls(state, [{ id: "delay-ui", name: "delay", argumentsJson: '{"seconds":2}' }])
+        ? toolCalls(state, [executeCall("delay-ui", "delay", { seconds: 2 })])
         : finalResponse(state, "Finished."),
     );
     await runtime.startUserTurnStreaming("Wait briefly.");
@@ -696,7 +688,7 @@ describe("managed tasks in AgentRuntime", () => {
       .find((event) => event.kind === "tool-execution-ui-updated");
     expect(started).toMatchObject({
       kind: "tool-execution-ui-updated",
-      toolCallId: "delay-ui",
+      toolCallId: "delay-ui#cm1",
       toolName: "delay",
       hostUi: {
         delay: { deadlineUnixMs: expect.any(Number), startedAtUnixMs: expect.any(Number) },
@@ -721,7 +713,7 @@ describe("managed tasks in AgentRuntime", () => {
       if (++rounds === 1)
         return toolCalls(state, [
           executeCall("shell-batch", "shell", { command: "build" }, { delay: 0 }),
-          { id: "delay-batch", name: "delay", argumentsJson: '{"seconds":3}' },
+          executeCall("delay-batch", "delay", { seconds: 3 }),
         ]);
       return finalResponse(state, "Finished.");
     });
@@ -753,7 +745,7 @@ describe("managed tasks in AgentRuntime", () => {
       if (++rounds === 1)
         return toolCalls(state, [
           executeCall("shell-abort", "shell", { command: "build" }, { delay: 0 }),
-          { id: "delay-abort", name: "delay", argumentsJson: '{"seconds":100}' },
+          executeCall("delay-abort", "delay", { seconds: 100 }),
         ]);
       return finalResponse(state, "Background output reviewed.");
     });
@@ -761,12 +753,17 @@ describe("managed tasks in AgentRuntime", () => {
     await advanceRuntime(runtime, 250);
     expect(runtime.isBusy()).toBe(true);
     runtime.abort();
-    expect(manager.records()[0]).toMatchObject({ status: "running", background: true });
+    expect(manager.records().find((record) => record.toolCallId === "shell-abort")).toMatchObject({
+      status: "running",
+      background: true,
+    });
     await advanceRuntime(runtime, 2400);
     expect(runtime.takeCompletedTurnResult()).toMatchObject({
       assistantText: "Background output reviewed.",
     });
-    expect(manager.records()[0]!.status).toBe("completed");
+    expect(manager.records().find((record) => record.toolCallId === "shell-abort")?.status).toBe(
+      "completed",
+    );
     expect(rounds).toBe(2);
     await runtime.shutdown();
   });
@@ -981,12 +978,12 @@ it("forwards a continuation session ID through the managed subagent executor", a
     (state) =>
       ++rounds === 1
         ? toolCalls(state, [
-            {
-              id: "native-continuation",
-              name: "subagent",
-              argumentsJson:
-                '{"prompt":"Continue","session_id":"sess_native","background":{"type":false}}',
-            },
+            executeCall(
+              "native-continuation",
+              "subagent",
+              { prompt: "Continue", session_id: "sess_native" },
+              { type: false },
+            ),
           ])
         : finalResponse(state, "Done."),
     undefined,

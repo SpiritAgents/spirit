@@ -1,47 +1,17 @@
 import type { BridgeRuntimeSnapshot } from "@spiritagent/agent-core/host-bridge";
-
-import type { ServerRuntimeResult } from "./runtime-factory.js";
 import type { RuntimeSubagentSessionSummary } from "@spiritagent/agent-core";
 
-function nativeSubagentSessions(
-  runtimeResult: ServerRuntimeResult,
-): RuntimeSubagentSessionSummary[] {
-  return runtimeResult.runtime.backgroundTaskRecords().flatMap((task) => {
-    if ((task.kind !== "subagent" && task.kind !== "execute") || !task.sessionId) return [];
-    const status =
-      task.status === "starting"
-        ? "bootstrapping"
-        : task.status === "blocked"
-          ? "blocked"
-          : task.status === "completed"
-            ? "completed"
-            : task.status === "failed" || task.status === "stopped" || task.status === "interrupted"
-              ? "failed"
-              : "running";
-    return [
-      {
-        sessionId: task.sessionId,
-        parentToolCallId: task.toolCallId,
-        title: task.input.trim().slice(0, 72) || "SubAgent",
-        status,
-        startedAtUnixMs: task.startedAtUnixMs,
-        updatedAtUnixMs: task.updatedAtUnixMs,
-        ...(task.endedAtUnixMs ? { completedAtUnixMs: task.endedAtUnixMs } : {}),
-        ...(task.finalOutputPreview ? { finalOutput: task.finalOutputPreview } : {}),
-        ...(task.error ? { error: task.error } : {}),
-        ...(task.worktreePath ? { worktreePath: task.worktreePath } : {}),
-        ...(task.worktreeBranch ? { worktreeBranch: task.worktreeBranch } : {}),
-      },
-    ];
-  });
-}
+import type { ServerRuntimeResult } from "./runtime-factory.js";
 
 /**
  * Projects a session runtime into the bridge-compatible snapshot shape.
  * Same fields as the legacy host bridge's `buildSnapshot` — clients written
  * against the sidecar protocol read this unchanged.
  */
-export function buildServerSnapshot(runtimeResult: ServerRuntimeResult): BridgeRuntimeSnapshot {
+export function buildServerSnapshot(
+  runtimeResult: ServerRuntimeResult,
+  nativeChildSessions: readonly RuntimeSubagentSessionSummary[] = [],
+): BridgeRuntimeSnapshot {
   const target = runtimeResult.runtime;
   const pendingUserTurn = target.pendingUserTurn();
   const pendingAuxState = target.pendingAuxState();
@@ -49,10 +19,16 @@ export function buildServerSnapshot(runtimeResult: ServerRuntimeResult): BridgeR
   const currentPendingQuestions = target.currentPendingQuestions();
   const backgroundToolStatus = target.backgroundToolStatus();
   const childSessions = [...target.childSessions()];
-  const knownChildIds = new Set(childSessions.map((child) => child.sessionId));
-  childSessions.push(
-    ...nativeSubagentSessions(runtimeResult).filter((child) => !knownChildIds.has(child.sessionId)),
+  const knownChildKeys = new Set(
+    childSessions.map((child) => `${child.sessionId}\n${child.parentToolCallId}`),
   );
+  for (const child of nativeChildSessions) {
+    const key = `${child.sessionId}\n${child.parentToolCallId}`;
+    if (!knownChildKeys.has(key)) {
+      knownChildKeys.add(key);
+      childSessions.push(child);
+    }
+  }
 
   return {
     ...(pendingUserTurn !== undefined ? { pendingUserTurn } : {}),

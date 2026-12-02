@@ -75,13 +75,15 @@ describe("dream-collector session", () => {
       });
 
       const toolNames = toolNamesFromDefinitions(result.toolExecutor.toolDefinitionsJson());
-      assert.deepEqual([...toolNames].sort(), [
-        "dream_delete",
-        "dream_list",
-        "dream_read",
-        "dream_record",
-        "dream_update",
-      ]);
+      assert.deepEqual([...toolNames], ["execute"]);
+      assert.deepEqual(
+        result.toolExecutor
+          .codeModeToolDescriptors()
+          .map((descriptor) => descriptor.canonicalName)
+          .sort(),
+        ["dream_delete", "dream_list", "dream_read", "dream_record", "dream_update"],
+      );
+      assert.equal(result.transportConfig.providerToolsEnabled, false);
       assert.equal(result.enabledRules.length, 0);
       assert.equal(result.enabledSkillCatalog.length, 0);
 

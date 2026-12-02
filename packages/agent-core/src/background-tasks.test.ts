@@ -95,20 +95,20 @@ describe("background task contracts", () => {
     }
   });
 
-  it("reports recovery duration and unknown exit status without embedding output", () => {
+  it("reports recovery duration without embedding output", () => {
     const record: BackgroundTaskRecord = {
       version: 1,
       id: "task_one",
       ownerSessionId: "conversation",
       runtimeId: "main",
       toolCallId: "call_one",
-      kind: "shell",
-      input: "node build.mjs\n",
+      kind: "execute",
+      input: 'await tools.shell({ command: "node build.mjs" });',
       argumentsJson: "{}",
       owner: { id: "host_one", pid: 100 },
       status: "interrupted",
       background: true,
-      outputPath: "/data/background-tasks/shell-task_one.log",
+      outputPath: "/data/background-tasks/execute-task_one.log",
       startedAtUnixMs: 1000,
       updatedAtUnixMs: 13000,
       elapsedMs: 12000,
@@ -116,8 +116,9 @@ describe("background task contracts", () => {
     };
     const notification = formatBackgroundTaskNotification(record);
     expect(notification).toContain("elapsed_seconds: 12");
-    expect(notification).toContain("exit_code: unknown");
-    expect(notification).toContain('command: "node build.mjs\\n"');
+    expect(notification).toContain("tool: execute");
+    expect(notification).toContain('code: "await tools.shell({ command: \\"node build.mjs\\" });"');
+    expect(notification).toContain("The task was interrupted");
     expect(notification).toContain("last recorded duration");
     expect(notification).toContain("Read the output file");
     expect(isBackgroundTaskTerminal("interrupted")).toBe(true);

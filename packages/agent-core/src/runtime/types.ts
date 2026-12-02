@@ -508,8 +508,6 @@ export interface AgentRuntimeOptions<Config, State, ToolRequest> {
   ) => State;
   maxAutoCompactRetries?: number;
   onEvent?: (event: RuntimeEvent<ToolRequest>) => void;
-  /** Host hook to apply queued runtime events before long-running managed provider work (e.g. web_search). */
-  flushPendingHostEvents?: () => void | Promise<void>;
   hookRunner?: HookRunner;
   hookSessionContext?: HookSessionContext;
   /**
@@ -629,22 +627,13 @@ export interface PendingApprovalState<State, ToolRequest> {
   resolveCodeModeDecision?: (decision: RuntimeApprovalDecision) => void;
 }
 
-export interface PendingQuestionsState<State, ToolRequest> {
+export interface PendingQuestionsState<ToolRequest> {
   requestId: string;
-  pendingUserInput: string;
-  state: State;
   request: ToolRequest;
   questions: AskQuestionsRequest;
   toolCallId: string;
   toolName: string;
-  argumentsJson: string;
-  remainingCalls: ToolCallRequest[];
-  turn: RuntimeTurnContext<ToolRequest>;
-  resumeAsStreaming: boolean;
-  streamingEmitBeginResponse: boolean;
-  earlyToolExecutions?: Map<string, PendingEarlyToolExecution<ToolRequest>>;
-  /** Set when triggered from inside Code Mode execute; continuePendingQuestions resolves the sandbox call. */
-  resolveCodeModeQuestions?: (result: import("../ports.js").AskQuestionsResult) => void;
+  resolveCodeModeQuestions: (result: import("../ports.js").AskQuestionsResult) => void;
 }
 
 export interface PendingToolCallContinuation<State, ToolRequest> {

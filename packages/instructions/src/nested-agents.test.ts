@@ -489,3 +489,25 @@ test("discoverForToolCall parses structured JSON outputs from glob and grep", as
     );
   });
 });
+
+test("discoverForToolCall does not regex-guess paths from execute script strings", async () => {
+  await withTempFixture(async (_root, workspaceRoot) => {
+    const pkgAgents = path.join(workspaceRoot, "packages", "alpha", "AGENTS.md");
+    const pkgFile = path.join(workspaceRoot, "packages", "alpha", "src", "index.ts");
+    await mkdir(path.dirname(pkgFile), { recursive: true });
+    await writeFile(pkgAgents, "# Alpha\n");
+    await writeFile(pkgFile, "export const x = 1;\n");
+
+    const tracker = createNestedAgentsTracker({ workspaceRoot });
+    const executeNotifs = await tracker.discoverForToolCall({
+      toolName: "execute",
+      request: {
+        name: "execute",
+        code: 'return await tools.read_file({ path: "packages/alpha/src/index.ts" });',
+      },
+      rawOutput: "export const x = 1;",
+      failed: false,
+    });
+    assert.deepEqual(executeNotifs, []);
+  });
+});
