@@ -147,7 +147,7 @@ export interface HostExtensionContributionSet {
   desktop?: HostExtensionDesktopContributionSet;
   cli?: HostExtensionCliContributionSet;
   /** Declared agent MCP contribution; files live at the package-root mcp.json. */
-  mcp?: Array<{ name: string; displayName: string; transport: "stdio" | "http" }>;
+  mcp?: Array<{ name: string; displayName: string; transport: "stdio" | "http" | "extension" }>;
   /** Declared agent hooks contribution; files live at the package-root hooks.json. */
   hooks?: Array<{ event: string; displayName: string }>;
   /** Declared skills contribution; files live under package-root skills/<name>/SKILL.md. */
@@ -610,7 +610,31 @@ export interface HostActivatedExtension {
   systemPrompt?: string;
   getSystemPrompt?(): Promise<string | undefined> | string | undefined;
   onEvent?(event: HostExtensionEvent): Promise<void> | void;
+  /** Factories for `contributes.mcp` entries with `transport: "extension"`. */
+  mcpServers?: Record<string, HostExtensionMcpServerFactory>;
   dispose?(): Promise<void> | void;
+}
+
+/** An extension-hosted MCP server; shaped like an MCP SDK `McpServer`. */
+export interface HostExtensionMcpServer {
+  connect(transport: unknown): Promise<void>;
+  close(): Promise<void>;
+}
+
+/** Called once per MCP client connection with an unbound host API. */
+export type HostExtensionMcpServerFactory = (context: { host: unknown }) => HostExtensionMcpServer;
+
+export interface CreateExtensionMcpServerRequest<THostApi> {
+  extensionId: string;
+  server: string;
+  host: THostApi;
+  logger?: Pick<Console, "error" | "log">;
+}
+
+/** An `extension`-transport MCP server declared by an enabled extension. */
+export interface HostExtensionMcpServerTarget {
+  extensionId: string;
+  server: string;
 }
 
 export interface UpdateExtensionSettingsRequest {
@@ -637,6 +661,10 @@ export interface HostExtensionManager {
   run<THostApi>(request: RunExtensionRequest<THostApi>): Promise<void>;
   invokeTabRequest<THostApi>(request: InvokeExtensionTabRequest<THostApi>): Promise<unknown>;
   invokeViewRequest<THostApi>(request: InvokeExtensionTabRequest<THostApi>): Promise<unknown>;
+  /** Activates the extension and creates one instance of an extension-hosted MCP server. */
+  createMcpServer<THostApi>(
+    request: CreateExtensionMcpServerRequest<THostApi>,
+  ): Promise<HostExtensionMcpServer>;
   openLink<THostApi>(
     request: InvokeExtensionActionRequest<THostApi> & { url: string; sourceTabId?: string },
   ): Promise<boolean>;
@@ -705,6 +733,28 @@ export function createHostExtensionManager(
     },
     async invokeViewRequest(request) {
       return invokeExtensionPageRequest(context, activatedExtensions, stateStore, request, "view");
+    },
+    async createMcpServer(request) {
+      const target = await requireInstalledExtension(context, request.extensionId);
+      if (!target.enabled) {
+        throw new Error(`The extension is disabled: ${target.id}`);
+      }
+      const declared = target.manifest.contributes?.mcp?.some(
+        (entry) => entry.name === request.server && entry.transport === "extension",
+      );
+      if (!declared) {
+        throw new Error(`The extension does not host the MCP server: ${request.server}`);
+      }
+      const entry = await ensureActivatedExtension(target, activatedExtensions, stateStore, {
+        host: request.host,
+        ...(request.logger ? { logger: request.logger } : {}),
+        log: (message) => request.logger?.log(`[extension:${target.id}] ${message}`),
+      });
+      const factory = entry.activatedExtension?.mcpServers?.[request.server];
+      if (!factory) {
+        throw new Error(`The extension does not export mcpServers.${request.server}: ${target.id}`);
+      }
+      return factory({ host: bindHostForExtension(request.host, target.id) });
     },
     async openLink(request) {
       const target = await requireInstalledExtension(context, request.extensionId);
@@ -2388,7 +2438,9 @@ function resolveActivatedExtension(value: unknown): HostActivatedExtension | und
   const onWebViewEvent =
     typeof value.onWebViewEvent === "function" ? value.onWebViewEvent : undefined;
   const dispose = typeof value.dispose === "function" ? value.dispose : undefined;
+  const mcpServers = resolveActivatedMcpServers(value.mcpServers);
   if (
+    !mcpServers &&
     !actions &&
     !automationTriggers &&
     !systemPrompt &&
@@ -2419,7 +2471,34 @@ function resolveActivatedExtension(value: unknown): HostActivatedExtension | und
       ? { onWebViewEvent: onWebViewEvent as HostActivatedExtension["onWebViewEvent"] }
       : {},
     dispose ? { dispose: dispose as HostActivatedExtension["dispose"] } : {},
+    mcpServers ? { mcpServers } : {},
   ) as HostActivatedExtension;
+}
+
+function resolveActivatedMcpServers(value: unknown): HostActivatedExtension["mcpServers"] {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const entries = Object.entries(value).filter(([, factory]) => typeof factory === "function");
+  return entries.length > 0
+    ? (Object.fromEntries(entries) as HostActivatedExtension["mcpServers"])
+    : undefined;
+}
+
+/** Extension-hosted MCP servers of the enabled extensions that support `hostKind`. */
+export function collectHostedMcpServerTargets(
+  extensions: readonly Pick<HostInstalledExtension, "id" | "enabled" | "manifest">[],
+  hostKind: ExtensionHostKind,
+): HostExtensionMcpServerTarget[] {
+  return extensions
+    .filter(
+      (extension) => extension.enabled && extension.manifest.supportedHosts.includes(hostKind),
+    )
+    .flatMap((extension) =>
+      (extension.manifest.contributes?.mcp ?? [])
+        .filter((entry) => entry.transport === "extension")
+        .map((entry) => ({ extensionId: extension.id, server: entry.name })),
+    );
 }
 
 function resolveActivatedAutomationTriggers(
@@ -2748,7 +2827,11 @@ function optionalMcpPresentationField(
   return value.map((entry, index) => {
     const field = `${fieldPrefix}[${index}]`;
     if (!isRecord(entry)) throw new Error(`Extension field ${field} must be an object.`);
-    const transport = enumField(entry.transport, `${field}.transport`, ["stdio", "http"] as const);
+    const transport = enumField(entry.transport, `${field}.transport`, [
+      "stdio",
+      "http",
+      "extension",
+    ] as const);
     return {
       name: stringField(entry.name, `${field}.name`),
       displayName: text(entry.displayName, `${field}.displayName`),

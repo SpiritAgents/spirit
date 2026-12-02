@@ -111,6 +111,18 @@ export const SESSION_SET_ATTRIBUTION = "session.setAttribution";
 /** RPC: web tool exposure toggles applied live to future turns. */
 export const SESSION_SET_WEB_TOOL_EXPOSURE = "session.setWebToolExposure";
 
+/**
+ * RPC: a Desktop client declares the extension-hosted MCP servers it serves
+ * (`{ servers: [{ extensionId, server }] }`, replacing its previous set). The daemon then opens
+ * one channel per MCP client connection with `mcp.extensionHost.open` notifications, forwards
+ * messages with `mcp.extensionHost.message`, and ends channels with `mcp.extensionHost.close`.
+ */
+export const EXTENSION_MCP_HOST_ATTACH = "mcp.extensionHost.attach";
+/** RPC: one MCP message from the hosted server for a channel. */
+export const EXTENSION_MCP_HOST_SEND = "mcp.extensionHost.send";
+/** RPC: the hosted server of a channel closed. */
+export const EXTENSION_MCP_HOST_CLOSED = "mcp.extensionHost.closed";
+
 /** RPC: offline permission rule check for a shell command or read_file path. */
 export const HOST_CHECK_PERMISSION = "host.checkPermission";
 

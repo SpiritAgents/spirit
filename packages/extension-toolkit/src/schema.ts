@@ -91,7 +91,8 @@ export interface MarketplaceManifestContributes {
 export interface MarketplaceMcpContributionPresentation {
   name: string;
   displayName: LocalizableText;
-  transport: "stdio" | "http";
+  /** `extension`: served in-process by the extension's `mcpServers` export. */
+  transport: "stdio" | "http" | "extension";
 }
 
 export interface MarketplaceHookContributionPresentation {
@@ -418,8 +419,8 @@ function parseMcpPresentations(
       throw new Error(`${field} must be an object.`);
     }
     const transport = requiredString(entry.transport, `${field}.transport`);
-    if (transport !== "stdio" && transport !== "http") {
-      throw new Error(`${field}.transport must be "stdio" or "http".`);
+    if (transport !== "stdio" && transport !== "http" && transport !== "extension") {
+      throw new Error(`${field}.transport must be "stdio", "http", or "extension".`);
     }
     return {
       name: requiredString(entry.name, `${field}.name`),

@@ -1,6 +1,10 @@
 import path from "node:path";
 
-import type { McpExtraConfigProvider, McpService } from "@spiritagent/agent-core";
+import type {
+  McpExtensionTransportProvider,
+  McpExtraConfigProvider,
+  McpService,
+} from "@spiritagent/agent-core";
 
 import { createHostMcpService } from "./mcp-config-source.js";
 
@@ -10,6 +14,7 @@ export class McpRegistry {
   constructor(
     private readonly spiritDataDir: string,
     private readonly extraConfigs?: McpExtraConfigProvider,
+    private readonly extensionTransports?: McpExtensionTransportProvider,
   ) {}
 
   forWorkspace(workspaceRoot: string, options?: { enableMcpApps?: boolean }): McpService {
@@ -20,6 +25,7 @@ export class McpRegistry {
     if (!service) {
       service = createHostMcpService(resolvedRoot, this.spiritDataDir, true, {
         ...(this.extraConfigs ? { extraConfigs: this.extraConfigs } : {}),
+        ...(this.extensionTransports ? { extensionTransports: this.extensionTransports } : {}),
         enableMcpApps,
       });
       this.cache.set(key, service);

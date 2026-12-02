@@ -932,7 +932,7 @@ export interface DesktopExtensionSettingDefinition {
 export type DesktopExtensionHostKind = "cli" | "desktop";
 
 export interface DesktopExtensionInstructionContributionSummary {
-  mcp?: Array<{ name: string; displayName: string; transport: "stdio" | "http" }>;
+  mcp?: Array<{ name: string; displayName: string; transport: "stdio" | "http" | "extension" }>;
   hooks?: Array<{ event: string; displayName: string }>;
   skills?: Array<{ name: string; displayName: string; summary: string }>;
   rules?: { displayName: string; summary: string };

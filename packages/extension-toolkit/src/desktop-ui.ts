@@ -272,3 +272,33 @@ export interface SpiritDesktopOpenLinkContext extends SpiritExtensionContext {
   url: string;
   sourceTabId?: string;
 }
+
+/** One JSON-RPC message between Spirit and an extension-hosted MCP server. */
+export type SpiritMcpJsonRpcMessage = Record<string, unknown> & { jsonrpc: "2.0" };
+
+/**
+ * Transport handed to an extension-hosted MCP server, shaped like the MCP SDK `Transport`, so an
+ * SDK `McpServer` connects to it directly. Spirit opens one transport per MCP client connection.
+ */
+export interface SpiritMcpServerTransport {
+  start(): Promise<void>;
+  send(message: SpiritMcpJsonRpcMessage): Promise<void>;
+  close(): Promise<void>;
+  onmessage?: (message: SpiritMcpJsonRpcMessage) => void;
+  onclose?: () => void;
+  onerror?: (error: Error) => void;
+}
+
+export interface SpiritExtensionMcpServer {
+  connect(transport: SpiritMcpServerTransport): Promise<void>;
+  close(): Promise<void>;
+}
+
+/**
+ * Exported from `activate` as `mcpServers[name]` for each `contributes.mcp` entry whose
+ * transport is `extension`. Called once per MCP client connection. `host` is not bound to a
+ * window, so Desktop tab APIs default to the focused window.
+ */
+export type SpiritExtensionMcpServerFactory = (context: {
+  host: SpiritDesktopActionHost;
+}) => SpiritExtensionMcpServer;

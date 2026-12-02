@@ -76,7 +76,9 @@ import {
   type HostExtensionInstructionContributions,
   assertHostExtensionJsonValue,
   parseHostExtensionTabRuntimeIcon,
+  collectHostedMcpServerTargets,
 } from "@spiritagent/extensions";
+import { DesktopExtensionMcpHost } from "@spiritagent/sessions/host/extension-mcp-host";
 import {
   computeWorkspaceTasksContentHash,
   loadTaskFiles,
@@ -474,6 +476,7 @@ import {
   closeRemoteDesktopRuntime,
   closeSharedDesktopServerClient,
   notifyDesktopServerRefreshExtensions,
+  onSharedDesktopServerClientConnected,
   disposeRemoteDesktopRuntime,
   ensureRemoteChildSessionArchivesFresh,
   resolveRemoteUserSessionTarget,
@@ -700,6 +703,26 @@ export class DesktopHostService {
     locale: () => i18n.language,
   });
   private readonly extensionWarmup = new ExtensionWarmupCoordinator();
+  /** Serves extension-hosted MCP servers (such as Browser Use) to the daemon; Desktop only. */
+  private readonly extensionMcpHost = new DesktopExtensionMcpHost({
+    listTargets: async () =>
+      collectHostedMcpServerTargets(await this.extensionManager().list(), "desktop"),
+    createServer: (target) =>
+      this.extensionManager().createMcpServer({
+        extensionId: target.extensionId,
+        server: target.server,
+        host: this.requireExtensionHostAdapter().forExtension(target.extensionId),
+        logger: console,
+      }),
+    log: (message) => console.error(message),
+  });
+  private readonly stopExtensionMcpHosting = onSharedDesktopServerClientConnected((client) => {
+    // Only the Electron process owns native web views; the standalone web host serves nothing.
+    if (!getDesktopExtensionHostAdapter()) return;
+    void this.extensionMcpHost.attach(client).catch((error: unknown) => {
+      console.error("[extensions] failed to attach hosted MCP servers", error);
+    });
+  });
   private readonly extensionWebViewEventListeners = new Set<
     (event: import("@spiritagent/api/types").DesktopExtensionWebViewEvent) => void
   >();
@@ -5288,6 +5311,10 @@ export class DesktopHostService {
     const manager = this.extensionManager();
     const extensions = await manager.list();
     state.extensionsList = await buildDesktopExtensionListItems(manager, extensions, options);
+    // Built-in seeding and every install, enable, or removal pass through here.
+    void this.extensionMcpHost.refresh().catch((error: unknown) => {
+      console.error("[extensions] failed to refresh hosted MCP servers", error);
+    });
     this.applyAutomationTriggerOverrides();
     await this.workspaceToolTabs.reconcileExtensions(state.extensionsList);
 
@@ -5915,6 +5942,7 @@ export class DesktopHostService {
     );
     await disposeAllMcpServices(this.mcpServiceByWorkspaceRoot);
     // After sessions close, drop the shared WS so daemon can idle-exit when we are the last host.
+    this.stopExtensionMcpHosting();
     await closeSharedDesktopServerClient();
   }
 }

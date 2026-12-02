@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
 
-import { createHostExtensionManager, installPreparedExtensionDirectory } from "./index.js";
+import {
+  collectEnabledExtensionInstructionContributions,
+  collectHostedMcpServerTargets,
+  createHostExtensionManager,
+  installPreparedExtensionDirectory,
+} from "./index.js";
 import { localizedTestPackage } from "@spiritagent/extension-toolkit/test-localization";
 
 const TOGGLE_EVENTS_GLOBAL = "__spiritExtensionToggleDemoEvents";
@@ -808,6 +813,80 @@ test("desktop views parse chrome modes and reject invalid values", async () => {
         ),
       /chrome has an invalid value/,
     );
+  } finally {
+    await rm(spiritDataDir, { recursive: true, force: true });
+    await rm(preparedRoot, { recursive: true, force: true });
+  }
+});
+
+test("extension-transport MCP servers are collected and created from the activated backend", async () => {
+  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-ext-hosted-mcp-data-"));
+  const preparedRoot = await mkdtemp(join(tmpdir(), "spirit-ext-hosted-mcp-prepared-"));
+  try {
+    const packageDir = join(preparedRoot, "hosted-mcp");
+    await writeExtensionDumpPackage(
+      packageDir,
+      {
+        name: "hosted-mcp",
+        displayName: "Hosted MCP",
+        main: "index.mjs",
+        manifest: {
+          supportedHosts: ["desktop"],
+          requestedCapabilities: ["mcp"],
+          contributes: {
+            mcp: [{ name: "notes", displayName: "Notes", transport: "extension" }],
+          },
+        },
+      },
+      {
+        "mcp.json": JSON.stringify({
+          servers: { notes: { transport: { type: "extension", extensionId: "spoofed" } } },
+        }),
+        "index.mjs": `export function activate() {
+          return {
+            mcpServers: {
+              notes: ({ host }) => ({
+                host: host.marker,
+                async connect() {},
+                async close() {},
+              }),
+            },
+          };
+        }
+`,
+      },
+    );
+    const manager = createHostExtensionManager({ spiritDataDir, hostKind: "desktop" });
+    const installed = await manager.installPreparedDirectory({ preparedDirectoryPath: packageDir });
+    assert.deepEqual(collectHostedMcpServerTargets(await manager.list(), "desktop"), [
+      { extensionId: installed.id, server: "notes" },
+    ]);
+    assert.deepEqual(collectHostedMcpServerTargets(await manager.list(), "cli"), []);
+
+    const server = (await manager.createMcpServer({
+      extensionId: installed.id,
+      server: "notes",
+      host: {
+        forExtension(extensionId: string) {
+          return { marker: `bound:${extensionId}` };
+        },
+      },
+    })) as unknown as { host: string };
+    assert.equal(server.host, `bound:${installed.id}`);
+    await assert.rejects(
+      manager.createMcpServer({ extensionId: installed.id, server: "missing", host: {} }),
+      /does not host the MCP server/,
+    );
+
+    // The collected config names the installed extension, not what mcp.json claims.
+    const contributions = await collectEnabledExtensionInstructionContributions(
+      await manager.list(),
+    );
+    assert.deepEqual(contributions.mcp.servers.notes?.transport, {
+      type: "extension",
+      extensionId: installed.id,
+      server: "notes",
+    });
   } finally {
     await rm(spiritDataDir, { recursive: true, force: true });
     await rm(preparedRoot, { recursive: true, force: true });

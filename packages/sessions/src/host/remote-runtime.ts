@@ -167,6 +167,15 @@ const EMPTY_SNAPSHOT: BridgeRuntimeSnapshot = {
 };
 
 let sharedClientPromise: Promise<ServerRpcClient> | undefined;
+const sharedClientConnectedListeners = new Set<(client: ServerRpcClient) => void>();
+
+/** Runs for every new shared daemon connection, after its handshake (for example to re-attach hosts). */
+export function onSharedDesktopServerClientConnected(
+  listener: (client: ServerRpcClient) => void,
+): () => void {
+  sharedClientConnectedListeners.add(listener);
+  return () => sharedClientConnectedListeners.delete(listener);
+}
 
 export async function sharedDesktopServerClient(dataDir: string): Promise<ServerRpcClient> {
   if (!sharedClientPromise) {
@@ -184,6 +193,9 @@ export async function sharedDesktopServerClient(dataDir: string): Promise<Server
             sharedClientPromise = undefined;
           }
         });
+        for (const listener of sharedClientConnectedListeners) {
+          listener(client);
+        }
         return client;
       })
       .catch((error) => {

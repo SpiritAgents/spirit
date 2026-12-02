@@ -25,7 +25,7 @@ export const EXTENSION_RULE_FILE_NAME = "AGENTS.md";
 export const EXTENSION_SKILLS_DIR_NAME = SKILLS_DIR_NAME;
 
 export interface MarketplaceInstructionContributionDeclarations {
-  mcp?: Array<{ name: string; transport: "stdio" | "http" }>;
+  mcp?: Array<{ name: string; transport: "stdio" | "http" | "extension" }>;
   hooks?: Array<{ event: string }>;
   skills?: Array<{ name: string }>;
   rules?: { displayName: unknown; summary: unknown };
@@ -41,7 +41,7 @@ export interface MarketplaceContributionContentValidators {
   parseMcpConfigFile(parsed: unknown): {
     servers: Record<
       string,
-      { transport: { type: "stdio" | "http"; headers?: Record<string, string> } }
+      { transport: { type: "stdio" | "http" | "extension"; headers?: Record<string, string> } }
     >;
   };
   /** Throws when the parsed hooks.json content is invalid. */
