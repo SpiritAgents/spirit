@@ -18,21 +18,21 @@ test("FILE_DIFF_TOOL_NAMES includes the file/plan tools and apply_patch", () => 
 test("resolveFileToolDiffSource returns undefined when collapsed", () => {
   const tool = {
     toolName: "create_file",
-    phase: "preview",
+    phase: "running",
     headline: "Create",
     detailLines: [],
-    streamingArgumentsJson: '{"path":"a.ts","content":"hello"}',
+    argsExcerpt: '{"path":"a.ts","content":"hello"}',
   };
   assert.equal(resolveFileToolDiffSource(tool, { open: false }), undefined);
 });
 
-test("resolveFileToolDiffSource parses streaming create_file content", () => {
+test("resolveFileToolDiffSource parses create_file content from fileToolDiffArgumentsJson", () => {
   const tool = {
     toolName: "create_file",
-    phase: "preview",
+    phase: "running",
     headline: "Create",
     detailLines: [],
-    streamingArgumentsJson: '{"path":"src/a.ts","content":"line1\\nline2',
+    fileToolDiffArgumentsJson: '{"path":"src/a.ts","content":"line1\\nline2"}',
   };
   const result = resolveFileToolDiffSource(tool, { open: true });
   assert.ok(result && typeof result === "object" && "modified" in result);
@@ -81,10 +81,10 @@ test("resolveFileToolDiffSource uses delete baseline", () => {
 test("resolveFileToolDiffSource maps create_plan name to plans path", () => {
   const tool = {
     toolName: "create_plan",
-    phase: "preview",
+    phase: "running",
     headline: "Plan",
     detailLines: [],
-    streamingArgumentsJson: '{"name":"my-plan","content":"# Plan"}',
+    argsExcerpt: '{"name":"my-plan","content":"# Plan"}',
   };
   const result = resolveFileToolDiffSource(tool, { open: true });
   assert.equal(result.relativePath, "plans/my-plan.md");
@@ -207,10 +207,10 @@ test("resolveFileToolDiffSource renders an executor delete diff for apply_patch"
 test("resolveFileToolDiffSource uses planBaselineText for create_plan overwrite", () => {
   const tool = {
     toolName: "create_plan",
-    phase: "preview",
+    phase: "running",
     headline: "Plan",
     detailLines: [],
-    streamingArgumentsJson: '{"name":"my-plan","content":"# New"}',
+    argsExcerpt: '{"name":"my-plan","content":"# New"}',
   };
   const result = resolveFileToolDiffSource(tool, {
     open: true,
@@ -268,14 +268,14 @@ test("resolveFileToolDiffSource resolves create_plan from host request plan_name
   assert.equal(result.modified, "# Plan body");
 });
 
-test("resolveFileToolDiffSource keeps diff during pending-approval via streamingArgumentsJson fallback", () => {
+test("resolveFileToolDiffSource keeps diff during pending-approval via fileToolDiffArgumentsJson", () => {
   const tool = {
     toolName: "create_plan",
     phase: "pending-approval",
     headline: "Plan",
     detailLines: [],
     argsExcerpt: '{"name":"debug-diagnostics-subsystem","content":"# Plan"...<truncated>',
-    streamingArgumentsJson: JSON.stringify({
+    fileToolDiffArgumentsJson: JSON.stringify({
       name: "debug-diagnostics-subsystem",
       content: "# Plan\n\nLong body",
     }),

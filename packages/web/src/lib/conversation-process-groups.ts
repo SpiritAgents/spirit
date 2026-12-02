@@ -4,7 +4,7 @@ import {
 } from "@/lib/process-tool-category";
 import type { ProcessToolCounts } from "@/lib/process-tool-category";
 import { collectExecuteChildTools, isExecuteGroupChildMessage } from "@/lib/execute-tool-group";
-import type { ConversationMessageSnapshot } from "@/types";
+import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@/types";
 
 export type ConversationRenderItem =
   | { kind: "message"; messageIndex: number }
@@ -162,9 +162,11 @@ function buildProcessGroupId(scopeKey: string, runStart: number): string {
 export function buildConversationRenderItems(
   messages: readonly ConversationMessageSnapshot[],
   scopeKey: string,
+  executeChildTools: ReadonlyMap<string, readonly ToolBlockSnapshot[]> = collectExecuteChildTools(
+    messages,
+  ),
 ): ConversationRenderItem[] {
   const items: ConversationRenderItem[] = [];
-  const executeChildTools = collectExecuteChildTools(messages);
   let pendingAuxIndices: number[] = [];
   let index = 0;
 
@@ -259,7 +261,7 @@ export function buildConversationRenderItems(
   return items;
 }
 
-export function messageIndexInSealedProcessGroup(
+function messageIndexInSealedProcessGroup(
   renderItems: readonly ConversationRenderItem[],
   messageIndex: number,
 ): ConversationRenderItem | undefined {

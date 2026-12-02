@@ -8,7 +8,7 @@ import {
   resolveTodoToolSnapshotTodos,
   resolveTodoWriteBeforeSnapshot,
   todoWriteSummaryDetail,
-} from "../../../../packages/sessions/dist/lib/todo-tool-display.js";
+} from "../../src/lib/todo-tool-display.ts";
 
 const t = (key, options = {}) => {
   const count = options.count ?? 0;
@@ -190,17 +190,14 @@ test("resolveTodoToolSnapshotTodos reads the call's own after-state payload", ()
     }),
     after.todos,
   );
-  // Preview card: streaming arguments carry the in-flight state.
-  assert.deepEqual(
-    resolveTodoToolSnapshotTodos({ streamingArgumentsJson: JSON.stringify(after) }),
-    [
-      { title: "Wire frames", status: "completed" },
-      { title: "Audit surfaces", status: "in_progress" },
-    ],
-  );
-  // Partial streaming JSON does not parse yet: no list, the raw detail view stays.
+  // Running card: argsExcerpt carries the request state.
+  assert.deepEqual(resolveTodoToolSnapshotTodos({ argsExcerpt: JSON.stringify(after) }), [
+    { title: "Wire frames", status: "completed" },
+    { title: "Audit surfaces", status: "in_progress" },
+  ]);
+  // Unparseable argsExcerpt does not parse: no list, the raw detail view stays.
   assert.equal(
-    resolveTodoToolSnapshotTodos({ streamingArgumentsJson: '{"todos":[{"title":"Wire' }),
+    resolveTodoToolSnapshotTodos({ argsExcerpt: '{"todos":[{"title":"Wire' }),
     undefined,
   );
   assert.equal(resolveTodoToolSnapshotTodos({}), undefined);

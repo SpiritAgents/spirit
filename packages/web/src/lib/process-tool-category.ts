@@ -1,5 +1,7 @@
 import type { ToolBlockSnapshot } from "@/types";
 
+export const EXECUTE_TOOL_NAME = "execute";
+
 export type ProcessToolCategory =
   | "explore"
   | "view"
@@ -10,6 +12,7 @@ export type ProcessToolCategory =
   | "diagnose"
   | "generate"
   | "run"
+  | "delegate"
   | "other";
 
 export type ProcessToolCounts = Record<ProcessToolCategory, number>;
@@ -24,6 +27,7 @@ export const PROCESS_TOOL_CATEGORY_ORDER: readonly ProcessToolCategory[] = [
   "diagnose",
   "generate",
   "run",
+  "delegate",
   "other",
 ];
 
@@ -47,14 +51,19 @@ const EDIT_TOOLS = new Set(["edit_file", "todo_write", "dream_update", "dream_re
 const DELETE_TOOLS = new Set(["delete_file", "dream_delete"]);
 
 /**
- * Tools excluded from process card grouping and summary counts (rendered outside the process card).
+ * Tool calls that update dedicated surfaces (TODO panel, finish notice) instead of rendering as
+ * cards or counting in group summaries.
+ */
+export const HIDDEN_TOOL_NAMES = new Set(["finish_task", "todo_write"]);
+
+/**
+ * Tools excluded from process card grouping (rendered outside the process card).
  * `execute` renders as its own group whose inner tool calls carry the category counts.
  */
-export const PROCESS_GROUP_EXCLUDED_TOOL_NAMES = new Set([
-  "finish_task",
-  "todo_write",
+const PROCESS_GROUP_EXCLUDED_TOOL_NAMES = new Set([
+  ...HIDDEN_TOOL_NAMES,
   "subagent",
-  "execute",
+  EXECUTE_TOOL_NAME,
 ]);
 
 export function isProcessGroupExcludedToolName(toolName: string): boolean {
@@ -76,6 +85,7 @@ export function emptyProcessToolCounts(): ProcessToolCounts {
     diagnose: 0,
     generate: 0,
     run: 0,
+    delegate: 0,
     other: 0,
   };
 }
@@ -94,21 +104,12 @@ function classifyApplyPatch(headline: string | undefined): ProcessToolCategory {
   return "edit";
 }
 
-const CREATE_AUTOMATION_HEADLINES = new Set(["创建自动化", "Create automation"]);
-
-function isCreateAutomationHeadline(headline: string | undefined): boolean {
-  return CREATE_AUTOMATION_HEADLINES.has(headline?.trim() ?? "");
-}
-
-export function classifyProcessToolCategory(
-  toolName: string,
-  headline?: string,
-): ProcessToolCategory {
-  if (isProcessGroupExcludedToolName(toolName)) {
+function classifyProcessToolCategory(toolName: string, headline?: string): ProcessToolCategory {
+  if (HIDDEN_TOOL_NAMES.has(toolName) || toolName === EXECUTE_TOOL_NAME) {
     return "other";
   }
-  if (toolName === "tool_call" && isCreateAutomationHeadline(headline)) {
-    return "create";
+  if (toolName === "subagent") {
+    return "delegate";
   }
   if (toolName === "generate_image" || toolName === "generate_video") {
     return "generate";
@@ -140,13 +141,13 @@ export function classifyProcessToolCategory(
   return "other";
 }
 
-export function classifyProcessToolCategoryFromSnapshot(
+function classifyProcessToolCategoryFromSnapshot(
   tool: Pick<ToolBlockSnapshot, "toolName" | "headline">,
 ): ProcessToolCategory {
   return classifyProcessToolCategory(tool.toolName, tool.headline);
 }
 
-export function incrementProcessToolCounts(
+function incrementProcessToolCounts(
   counts: ProcessToolCounts,
   category: ProcessToolCategory,
 ): ProcessToolCounts {

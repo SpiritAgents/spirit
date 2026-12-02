@@ -184,7 +184,7 @@ export function hasActiveSubagentToolInMessages(
     (message) =>
       message.role === "assistant" &&
       message.tool?.toolName === "subagent" &&
-      (message.tool.phase === "preview" || message.tool.phase === "running"),
+      message.tool.phase === "running",
   );
 }
 
@@ -196,9 +196,7 @@ export function hasInFlightSubagentDelegationInMessages(
     (message) =>
       message.role === "assistant" &&
       message.tool?.toolName === "subagent" &&
-      (message.tool.phase === "preview" ||
-        message.tool.phase === "running" ||
-        message.tool.phase === "pending-approval"),
+      (message.tool.phase === "running" || message.tool.phase === "pending-approval"),
   );
 }
 

@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import { ProcessCardCollapsible } from "@/components/process-card-collapsible";
 import { ToolCallDiffHostProvider } from "@/components/tool-call-diff-host-context";
 import { ExecuteChildToolsProvider } from "@/components/tool-call/execute-child-tools-context";
-import { collectExecuteChildTools } from "@/lib/execute-tool-group";
 import { ToolCallCollapsible } from "@/components/tool-call/tool-call-collapsible";
 import type { ComposerLocalFileAttachmentView } from "@spiritagent/ui/composer";
 import type { ComposerRichInputHandle } from "@spiritagent/ui/composer";
@@ -42,6 +41,7 @@ import type {
   MessageRewindDraftState,
   ModelRef,
   PendingAssistantAux,
+  ToolBlockSnapshot,
 } from "@/types";
 import type { MoveBackgroundShortcutTarget } from "@/lib/move-background-shortcut";
 import type { PointerEvent, ReactNode, RefObject } from "react";
@@ -78,6 +78,7 @@ const ASYNC_BLOCK_RESIZE_COMPENSATION_WINDOW_MS = 350;
 export type ConversationListProps = {
   messages: readonly ConversationMessageSnapshot[];
   conversationRenderItems: readonly ConversationRenderItem[];
+  executeChildTools: ReadonlyMap<string, readonly ToolBlockSnapshot[]>;
   /** Synchronously pins to the bottom while tail-following (stream tail owns the stick semantics); called on every commit where totalSize changes */
   pinScrollToTail: () => void;
   releaseTailFollow?: () => void;
@@ -130,6 +131,7 @@ export type ConversationListProps = {
 export function ConversationList({
   messages,
   conversationRenderItems,
+  executeChildTools,
   pinScrollToTail,
   releaseTailFollow,
   registerSendTopAnchorResolver,
@@ -285,8 +287,6 @@ export function ConversationList({
     }),
     [workspaceRoot, runtime.readWorkspaceTextFile, runtime.readHostTextFile],
   );
-
-  const executeChildTools = useMemo(() => collectExecuteChildTools(messages), [messages]);
 
   const sizingRef = useRef<HTMLDivElement | null>(null);
   const [scrollMargin, setScrollMargin] = useState(0);
@@ -628,15 +628,6 @@ export function ConversationList({
                   onOpenReadFile={onOpenReadFile}
                   onOpenPlan={onOpenPlan}
                   onAbortShell={handleAbortShell}
-                  onMoveToBackground={handleMoveToBackground}
-                  moveBackgroundShortcutEligible={(() => {
-                    const target = moveBackgroundShortcutTarget;
-                    return (
-                      target?.eligible === true &&
-                      target.toolCallId === message.tool?.toolCallId &&
-                      (target.sessionId ?? "") === sessionId
-                    );
-                  })()}
                 />
               )}
               readManagedImagePreviewDataUrl={runtime.readManagedImagePreviewDataUrl}

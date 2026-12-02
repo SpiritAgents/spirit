@@ -239,6 +239,7 @@ export function useConversationPaneController({
   const list: ConversationListSectionProps = {
     messages: conversation.messages,
     conversationRenderItems: conversation.conversationRenderItems,
+    executeChildTools: conversation.executeChildTools,
     sessionId: conversation.sessionId,
     conversationListScopeKey: conversation.conversationListScopeKey,
     conversationListRemountEpoch: conversation.conversationListRemountEpoch,

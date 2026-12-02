@@ -8,10 +8,10 @@ import {
   shellHasExpandableContent,
 } from "@/lib/shell-tool-display";
 import {
-  executeHasExpandableContent,
   formatExecuteToolSingleLinePreview,
   parseExecuteToolCode,
 } from "@/lib/execute-tool-display";
+import { EXECUTE_TOOL_NAME } from "@/lib/execute-tool-group";
 import {
   isSkillMarkdownPath,
   LEGACY_READ_FILE_HEADLINE,
@@ -29,7 +29,6 @@ import {
   formatDesktopAutomationTriggerLabel,
   isValidDesktopAutomationTrigger,
 } from "./automation-trigger.js";
-import { builtInCreateAutomationToolCallSummaryParts } from "./lazy-built-in-tool-display.js";
 import { resolveTodoWriteBeforeSnapshot, todoWriteSummaryDetail } from "@/lib/todo-tool-display.js";
 import type { ToolBlockSnapshot } from "@/types";
 
@@ -80,11 +79,10 @@ const TOOL_VERB_KEY_MAP: Record<string, string> = {
   todo_write: "tool.todoWrite",
   todo_list: "tool.todoList",
   tool_call: "tool.lazyCall",
-  tool_describe: "tool.lazyToolDescribe",
   fetch_mcp_resource: "tool.fetchMcpResource",
   create_plan: "tool.create",
   create_automation: "tool.create",
-  execute: "tool.execute",
+  [EXECUTE_TOOL_NAME]: "tool.execute",
 };
 
 /**
@@ -201,8 +199,6 @@ function readFileToolSummaryParts(tool: ToolBlockSnapshot): ToolCallSummaryParts
     const computedDetail = readFileToolHeadlineDetail(rawPath, {
       emptyFileLabel: i18n.t("tool.file"),
       toolOutputLabel: i18n.t("tool.toolOutput"),
-      shellOutputLabel: i18n.t("tool.shellOutput"),
-      subagentOutputLabel: i18n.t("tool.subagentOutput"),
       lineRange,
       skillMarkdownContent,
     }).trim();
@@ -222,8 +218,6 @@ function readFileToolSummaryParts(tool: ToolBlockSnapshot): ToolCallSummaryParts
       const legacyDetail = readFileToolHeadlineDetail(legacyPath, {
         emptyFileLabel: i18n.t("tool.file"),
         toolOutputLabel: i18n.t("tool.toolOutput"),
-        shellOutputLabel: i18n.t("tool.shellOutput"),
-        subagentOutputLabel: i18n.t("tool.subagentOutput"),
       }).trim();
       return {
         headline: i18n.t(readFileVerbKey(legacyPath), tOpts),
@@ -273,7 +267,7 @@ export function getToolCallSummaryParts(tool: ToolBlockSnapshot): ToolCallSummar
     };
   }
 
-  if (tool.toolName === "execute") {
+  if (tool.toolName === EXECUTE_TOOL_NAME) {
     const ctx = phaseToVerbContext(tool.phase);
     const codePreview =
       snapshotDetail || formatExecuteToolSingleLinePreview(parseExecuteToolCode(tool));
@@ -313,32 +307,6 @@ export function getToolCallSummaryParts(tool: ToolBlockSnapshot): ToolCallSummar
       headline,
       ...(snapshotDetail ? { detail: snapshotDetail } : {}),
     };
-  }
-
-  if (tool.toolName === "tool_call") {
-    const ctx = phaseToVerbContext(tool.phase);
-    const tOpts = ctx ? { context: ctx } : {};
-    const gatewayJson = tool.streamingArgumentsJson?.trim() || tool.argsExcerpt?.trim() || "";
-    const triggerLabels = buildAutomationTriggerFormatLabels((key, opts) =>
-      i18n.t(key, { ...opts, ...(ctx ? { context: ctx } : {}) }),
-    );
-    const parts = builtInCreateAutomationToolCallSummaryParts({
-      gatewayJson: gatewayJson || undefined,
-      headline: i18n.t("tool.create", tOpts),
-      formatTriggerLabel: (trigger) => formatDesktopAutomationTriggerLabel(trigger, triggerLabels),
-    });
-    if (parts) {
-      const snapshotDetail = tool.headlineDetail?.trim();
-      const useProgressiveDetail = tool.phase === "preview";
-      const resolvedDetail = useProgressiveDetail
-        ? (parts.detail ?? snapshotDetail)
-        : (snapshotDetail ?? parts.detail);
-      return {
-        headline: parts.headline,
-        ...(resolvedDetail ? { detail: resolvedDetail } : {}),
-        ...(parts.resultDetail ? { resultDetail: parts.resultDetail } : {}),
-      };
-    }
   }
 
   // --- Dynamic re-translation for known tools ---
@@ -401,11 +369,15 @@ export function getToolCallSummaryParts(tool: ToolBlockSnapshot): ToolCallSummar
         : undefined;
     const inFlightTodoWrite =
       tool.toolName === "todo_write" &&
-      (tool.phase === "preview" || tool.phase === "running" || tool.phase === "pending-approval");
+      (tool.phase === "running" || tool.phase === "pending-approval");
+    const automationDetails =
+      tool.toolName === "create_automation"
+        ? createAutomationSummaryDetails(tool.argsExcerpt)
+        : undefined;
     let detail: string | undefined;
     if (tool.toolName === "todo_write") {
       if (inFlightTodoWrite) {
-        // During preview/running, headlineDetail is written by the orchestrator from the full previewRequest; recomputing from the streaming argsExcerpt is unreliable
+        // While running, headlineDetail is written by the host from the request; recomputing from argsExcerpt is unnecessary
         detail = snapshotDetail ?? todoWriteDetail;
       } else if (beforeItems.length === 0 && snapshotDetail) {
         detail = snapshotDetail;
@@ -414,17 +386,15 @@ export function getToolCallSummaryParts(tool: ToolBlockSnapshot): ToolCallSummar
       }
     } else if (tool.toolName === "grep") {
       detail = grepDetail ?? snapshotDetail;
+    } else if (tool.toolName === "create_automation") {
+      detail = snapshotDetail ?? automationDetails?.title;
     } else {
       detail = todoWriteDetail || snapshotDetail;
     }
-    const automationResultDetail =
-      tool.toolName === "create_automation"
-        ? directCreateAutomationTriggerLabel(tool.argsExcerpt)
-        : undefined;
     return {
       headline: i18n.t(verbKey, ctx ? { context: ctx } : {}),
       ...(detail ? { detail } : {}),
-      ...(automationResultDetail ? { resultDetail: automationResultDetail } : {}),
+      ...(automationDetails?.triggerLabel ? { resultDetail: automationDetails.triggerLabel } : {}),
     };
   }
 
@@ -434,21 +404,39 @@ export function getToolCallSummaryParts(tool: ToolBlockSnapshot): ToolCallSummar
   };
 }
 
-/** Direct (non-lazy) create_automation cards: the schedule rides the dimmer third level. */
-function directCreateAutomationTriggerLabel(argsExcerpt: string | undefined): string | undefined {
+/** create_automation cards: the title rides the second level and the schedule the dimmer third level. */
+function createAutomationSummaryDetails(
+  argsExcerpt: string | undefined,
+): { title?: string; triggerLabel?: string } | undefined {
   const raw = argsExcerpt?.trim();
   if (!raw) {
     return undefined;
   }
   try {
-    const trigger = (JSON.parse(raw) as Record<string, unknown>).trigger;
-    if (!isValidDesktopAutomationTrigger(trigger as never)) {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return undefined;
     }
-    return formatDesktopAutomationTriggerLabel(
-      trigger as never,
-      buildAutomationTriggerFormatLabels((key, opts) => i18n.t(key, opts)),
-    );
+    const record = parsed as Record<string, unknown>;
+    let title = typeof record.title === "string" ? record.title.trim() : "";
+    if (!title && typeof record.overview === "string") {
+      const firstLine = record.overview.trim().split(/\r?\n/u)[0]?.trim() ?? "";
+      title = [...firstLine].length > 80 ? [...firstLine].slice(0, 80).join("") : firstLine;
+    }
+    let triggerLabel: string | undefined;
+    if (isValidDesktopAutomationTrigger(record.trigger as never)) {
+      triggerLabel = formatDesktopAutomationTriggerLabel(
+        record.trigger as never,
+        buildAutomationTriggerFormatLabels((key, opts) => i18n.t(key, opts)),
+      );
+    }
+    if (!title && !triggerLabel) {
+      return undefined;
+    }
+    return {
+      ...(title ? { title } : {}),
+      ...(triggerLabel ? { triggerLabel } : {}),
+    };
   } catch {
     return undefined;
   }
@@ -479,19 +467,14 @@ function fileDiffToolHasExpandableContent(tool: ToolBlockSnapshot): boolean {
     return false;
   }
 
-  if (
+  return (
     Boolean(tool.outputExcerpt?.trim()) ||
     tool.detailLines.some((line) => line.trim()) ||
-    tool.deleteFileBaselineText !== undefined
-  ) {
-    return true;
-  }
-
-  if (tool.phase === "preview" || tool.phase === "running") {
-    return Boolean(tool.argsExcerpt?.trim()) || Boolean(tool.streamingArgumentsJson?.trim());
-  }
-
-  return Boolean(tool.argsExcerpt?.trim());
+    tool.deleteFileBaselineText !== undefined ||
+    tool.fileChangeDiff !== undefined ||
+    Boolean(tool.fileToolDiffArgumentsJson?.trim()) ||
+    Boolean(tool.argsExcerpt?.trim())
+  );
 }
 
 /** Provider tool cards (built-in or declaration-driven): expandable when input/output detail exists. */
@@ -508,8 +491,7 @@ export function toolHasExpandableContent(tool: ToolBlockSnapshot): boolean {
   if (tool.suppressExpand) {
     return false;
   }
-  if (tool.taskNotification) return tool.toolName === "shell" || tool.toolName === "execute";
-  if (tool.backgroundTask?.kind === "shell" || tool.backgroundTask?.kind === "execute") return true;
+  if (tool.taskNotification) return tool.toolName === EXECUTE_TOOL_NAME;
   if (tool.toolName === "read_file") {
     return false;
   }
@@ -527,26 +509,16 @@ export function toolHasExpandableContent(tool: ToolBlockSnapshot): boolean {
     return shellHasExpandableContent(tool, command);
   }
 
-  if (tool.toolName === "execute") {
-    const code = parseExecuteToolCode(tool);
-    return executeHasExpandableContent(tool, code);
-  }
-
   if (tool.toolName === "subagent") {
     return (
       Boolean(tool.outputExcerpt?.trim()) ||
       tool.detailLines.some((line) => line.trim()) ||
       Boolean(tool.argsExcerpt?.trim()) ||
-      tool.phase === "preview" ||
       tool.phase === "running"
     );
   }
 
-  return (
-    Boolean(tool.outputExcerpt?.trim()) ||
-    tool.detailLines.some((line) => line.trim()) ||
-    (tool.phase === "preview" && Boolean(tool.argsExcerpt?.trim()))
-  );
+  return Boolean(tool.outputExcerpt?.trim()) || tool.detailLines.some((line) => line.trim());
 }
 
 export function genericExpandableDetailLines(tool: ToolBlockSnapshot): string[] {

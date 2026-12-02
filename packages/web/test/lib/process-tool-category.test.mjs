@@ -1,47 +1,70 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
+import { executeGroupChildCounts } from "../../src/lib/execute-tool-group.ts";
 import {
   aggregateProcessToolCounts,
-  classifyProcessToolCategory,
+  collectProcessCategoryOrder,
   emptyProcessToolCounts,
 } from "../../src/lib/process-tool-category.ts";
 import { formatProcessSummary } from "../../src/lib/process-summary-format.ts";
 import i18n from "../../src/lib/i18n.ts";
 
-test("classifyProcessToolCategory maps known tools", () => {
-  assert.equal(classifyProcessToolCategory("read_file"), "explore");
-  assert.equal(classifyProcessToolCategory("grep"), "explore");
-  assert.equal(classifyProcessToolCategory("glob"), "explore");
-  assert.equal(classifyProcessToolCategory("ls"), "explore");
-  assert.equal(classifyProcessToolCategory("web_fetch"), "explore");
-  assert.equal(classifyProcessToolCategory("web_search"), "explore");
-  assert.equal(classifyProcessToolCategory("code_interpreter"), "other");
-  assert.equal(classifyProcessToolCategory("dream_read"), "explore");
-  assert.equal(classifyProcessToolCategory("dream_list"), "explore");
-  assert.equal(classifyProcessToolCategory("todo_list"), "explore");
-  assert.equal(classifyProcessToolCategory("create_file"), "create");
-  assert.equal(classifyProcessToolCategory("edit_file"), "edit");
-  assert.equal(classifyProcessToolCategory("delete_file"), "delete");
-  assert.equal(classifyProcessToolCategory("ask_questions"), "ask");
-  assert.equal(classifyProcessToolCategory("get_diagnostics"), "diagnose");
-  assert.equal(classifyProcessToolCategory("generate_image"), "generate");
-  assert.equal(classifyProcessToolCategory("shell"), "run");
+function categoryOf(toolName, headline = "") {
+  return collectProcessCategoryOrder([{ toolName, headline }])[0];
+}
+
+test("process tool categories map known tools including subagent and create_automation", () => {
+  assert.equal(categoryOf("read_file"), "explore");
+  assert.equal(categoryOf("grep"), "explore");
+  assert.equal(categoryOf("glob"), "explore");
+  assert.equal(categoryOf("ls"), "explore");
+  assert.equal(categoryOf("web_fetch"), "explore");
+  assert.equal(categoryOf("web_search"), "explore");
+  assert.equal(categoryOf("code_interpreter"), "other");
+  assert.equal(categoryOf("dream_read"), "explore");
+  assert.equal(categoryOf("dream_list"), "explore");
+  assert.equal(categoryOf("todo_list"), "explore");
+  assert.equal(categoryOf("create_file"), "create");
+  assert.equal(categoryOf("create_automation"), "create");
+  assert.equal(categoryOf("edit_file"), "edit");
+  assert.equal(categoryOf("delete_file"), "delete");
+  assert.equal(categoryOf("ask_questions"), "ask");
+  assert.equal(categoryOf("get_diagnostics"), "diagnose");
+  assert.equal(categoryOf("generate_image"), "generate");
+  assert.equal(categoryOf("shell"), "run");
+  assert.equal(categoryOf("subagent"), "delegate");
+  assert.equal(categoryOf("tool_call", "Called"), "other");
 });
 
-test("classifyProcessToolCategory: apply_patch uses headline verb", () => {
-  assert.equal(classifyProcessToolCategory("apply_patch", "Created"), "create");
-  assert.equal(classifyProcessToolCategory("apply_patch", "Edited"), "edit");
-  assert.equal(classifyProcessToolCategory("apply_patch", "删除"), "delete");
+test("process tool categories: apply_patch uses headline verb", () => {
+  assert.equal(categoryOf("apply_patch", "Created"), "create");
+  assert.equal(categoryOf("apply_patch", "Edited"), "edit");
+  assert.equal(categoryOf("apply_patch", "删除"), "delete");
 });
 
-test("classifyProcessToolCategory: apply_patch recognizes zh-CN tense headlines", () => {
-  assert.equal(classifyProcessToolCategory("apply_patch", "已创建"), "create");
-  assert.equal(classifyProcessToolCategory("apply_patch", "创建中"), "create");
-  assert.equal(classifyProcessToolCategory("apply_patch", "已编辑"), "edit");
-  assert.equal(classifyProcessToolCategory("apply_patch", "编辑中"), "edit");
-  assert.equal(classifyProcessToolCategory("apply_patch", "已删除"), "delete");
-  assert.equal(classifyProcessToolCategory("apply_patch", "删除中"), "delete");
+test("process tool categories: apply_patch recognizes zh-CN tense headlines", () => {
+  assert.equal(categoryOf("apply_patch", "已创建"), "create");
+  assert.equal(categoryOf("apply_patch", "创建中"), "create");
+  assert.equal(categoryOf("apply_patch", "已编辑"), "edit");
+  assert.equal(categoryOf("apply_patch", "编辑中"), "edit");
+  assert.equal(categoryOf("apply_patch", "已删除"), "delete");
+  assert.equal(categoryOf("apply_patch", "删除中"), "delete");
+});
+
+test("executeGroupChildCounts omits hidden finish_task and todo_write and counts inner subagent as delegate", () => {
+  const { counts, order } = executeGroupChildCounts([
+    { toolName: "read_file", phase: "succeeded", headline: "Read", detailLines: [] },
+    { toolName: "todo_write", phase: "succeeded", headline: "Wrote TODO", detailLines: [] },
+    { toolName: "subagent", phase: "succeeded", headline: "Subagent done", detailLines: [] },
+    { toolName: "finish_task", phase: "succeeded", headline: "Finished", detailLines: [] },
+  ]);
+  assert.deepEqual(counts, {
+    ...emptyProcessToolCounts(),
+    explore: 1,
+    delegate: 1,
+  });
+  assert.deepEqual(order, ["explore", "delegate"]);
 });
 
 test("aggregateProcessToolCounts counts each tool once", () => {

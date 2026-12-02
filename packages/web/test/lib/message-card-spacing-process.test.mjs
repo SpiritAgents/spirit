@@ -35,6 +35,7 @@ test("process groups tighten both gray cards and body text", () => {
       diagnose: 0,
       generate: 0,
       run: 0,
+      delegate: 0,
       other: 0,
     },
   };

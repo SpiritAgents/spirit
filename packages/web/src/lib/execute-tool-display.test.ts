@@ -2,11 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "vitest";
 
 import type { ToolBlockSnapshot } from "@/types";
-import {
-  executeHasExpandableContent,
-  formatExecuteToolSingleLinePreview,
-  parseExecuteToolCode,
-} from "./execute-tool-display";
+import { formatExecuteToolSingleLinePreview, parseExecuteToolCode } from "./execute-tool-display";
 import { getToolCallSummaryParts, toolHasExpandableContent } from "./tool-call-display";
 
 function makeExecuteTool(overrides: Partial<ToolBlockSnapshot> = {}): ToolBlockSnapshot {
@@ -35,17 +31,15 @@ describe("execute tool display", () => {
     );
   });
 
-  test("extracts partial streaming code during preview phase", () => {
+  test("extracts partial streaming code from argsExcerpt during preview phase", () => {
     const tool = makeExecuteTool({
       phase: "preview",
-      argsExcerpt: undefined,
-      streamingArgumentsJson: '{"code":"const a = 1;\\nawait tools.glob',
+      argsExcerpt: '{"code":"const a = 1;\\nawait tools.glob',
     });
     assert.equal(parseExecuteToolCode(tool), "const a = 1;\nawait tools.glob");
-    assert.equal(executeHasExpandableContent(tool, parseExecuteToolCode(tool)), true);
   });
 
-  test("resolves Executing / Executed / Execute headlines and expandability", () => {
+  test("resolves Executing / Executed / Execute headlines and task-notice expandability", () => {
     const running = getToolCallSummaryParts(makeExecuteTool({ phase: "running" }));
     assert.equal(running.headline, "Executing");
     assert.match(running.detail ?? "", /^const x = await tools\.read_file/);
@@ -56,6 +50,17 @@ describe("execute tool display", () => {
     const failed = getToolCallSummaryParts(makeExecuteTool({ phase: "failed" }));
     assert.equal(failed.headline, "Execute");
 
-    assert.equal(toolHasExpandableContent(makeExecuteTool()), true);
+    assert.equal(
+      toolHasExpandableContent(
+        makeExecuteTool({
+          taskNotification: {
+            eventId: "task_1:completed",
+            origin: "background-task",
+            restored: false,
+          },
+        }),
+      ),
+      true,
+    );
   });
 });

@@ -71,7 +71,7 @@ test("keeps every delay phase unexpandable and distinguishes preview, running, a
     getToolCallSummaryParts({
       ...tool,
       phase: "succeeded",
-      delay: { taskId: "task_1", taskKind: "shell", elapsedMs: 1200, startedAtUnixMs: 0 },
+      delay: { taskId: "task_1", taskKind: "execute", elapsedMs: 1200, startedAtUnixMs: 0 },
     }).headline,
-  ).toBe("Waited for Shell to Finish");
+  ).toBe("Waited for Execute to Finish");
 });

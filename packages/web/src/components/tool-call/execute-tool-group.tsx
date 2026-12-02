@@ -10,6 +10,10 @@ import {
   ToolCallSummaryRow,
 } from "@/components/minimal-tool-call-card";
 import { useExecuteChildTools } from "@/components/tool-call/execute-child-tools-context";
+import {
+  TOOL_CARD_HEADER_BUTTON_CLASS,
+  TOOL_CARD_HOVER_REVEAL_CLASS,
+} from "@/components/tool-call/tool-call-chrome";
 import { AnimatedCollapse, AnimatedCollapseContent } from "@/components/ui/animated-collapse";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -25,13 +29,6 @@ import { formatProcessSummary } from "@/lib/process-summary-format";
 import { getToolCallSummaryParts } from "@/lib/tool-call-display";
 import { cn } from "@/lib/utils";
 import type { ToolBlockSnapshot } from "@/types";
-
-/** Fade used by tool card expand arrows: hidden until the header row is hovered or keyboard-focused. */
-const HOVER_REVEAL_CLASS =
-  "opacity-0 transition-all duration-150 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100";
-
-const HEADER_BUTTON_CLASS =
-  "text-muted-foreground hover:text-muted-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground aria-expanded:hover:bg-canvas-hover";
 
 /**
  * Code Mode `execute` card rendered as a group of its inner tool calls. The script itself is one
@@ -121,7 +118,7 @@ export function ExecuteToolGroup({
           <ChevronRight
             className={cn(
               "size-3 shrink-0 text-muted-foreground/55",
-              HOVER_REVEAL_CLASS,
+              TOOL_CARD_HOVER_REVEAL_CLASS,
               open && "rotate-90",
             )}
             aria-hidden
@@ -143,7 +140,7 @@ export function ExecuteToolGroup({
                   type="button"
                   variant="ghost"
                   size="icon-xs"
-                  className={cn(HEADER_BUTTON_CLASS, HOVER_REVEAL_CLASS)}
+                  className={cn(TOOL_CARD_HEADER_BUTTON_CLASS, TOOL_CARD_HOVER_REVEAL_CLASS)}
                   aria-pressed={codeView}
                   aria-label={codeLabel}
                   onClick={() => {

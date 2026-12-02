@@ -6,11 +6,13 @@ import {
   moveBackgroundShortcutTargetForMessages,
 } from "../../src/lib/move-background-shortcut.ts";
 
-test("move-background shortcut selects the first foreground Shell or Subagent call", () => {
+test("move-background shortcut selects the first foreground Execute call", () => {
   const messages = [
-    { tool: { toolName: "shell", toolCallId: "done", phase: "succeeded" } },
-    { tool: { toolName: "subagent", toolCallId: "first", phase: "running" } },
-    { tool: { toolName: "shell", toolCallId: "second", phase: "pending-approval" } },
+    { tool: { toolName: "execute", toolCallId: "done", phase: "succeeded" } },
+    { tool: { toolName: "shell", toolCallId: "inner-shell", phase: "running" } },
+    { tool: { toolName: "subagent", toolCallId: "inner-subagent", phase: "running" } },
+    { tool: { toolName: "execute", toolCallId: "first", phase: "running" } },
+    { tool: { toolName: "execute", toolCallId: "second", phase: "pending-approval" } },
   ];
   assert.equal(firstMoveableBackgroundToolCallId(messages), "first");
   assert.deepEqual(moveBackgroundShortcutTargetForMessages(messages, "/chat.json"), {
@@ -20,18 +22,20 @@ test("move-background shortcut selects the first foreground Shell or Subagent ca
   });
 });
 
-test("move-background shortcut ignores completed and already-background calls", () => {
+test("move-background shortcut ignores completed, backgrounded, and non-execute calls", () => {
   const messages = [
-    { tool: { toolName: "shell", toolCallId: "done", phase: "succeeded" } },
-    { tool: { toolName: "shell", toolCallId: "approval", phase: "pending-approval" } },
+    { tool: { toolName: "execute", toolCallId: "done", phase: "succeeded" } },
+    { tool: { toolName: "execute", toolCallId: "approval", phase: "pending-approval" } },
     {
       tool: {
-        toolName: "subagent",
+        toolName: "execute",
         toolCallId: "detached",
         phase: "running",
         backgroundTask: { id: "task-1" },
       },
     },
+    { tool: { toolName: "shell", toolCallId: "shell-1", phase: "running" } },
+    { tool: { toolName: "subagent", toolCallId: "sub-1", phase: "running" } },
     { tool: { toolName: "read_file", toolCallId: "other", phase: "running" } },
   ];
   assert.equal(firstMoveableBackgroundToolCallId(messages), undefined);

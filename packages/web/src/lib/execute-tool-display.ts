@@ -1,3 +1,4 @@
+import { EXECUTE_TOOL_NAME } from "@/lib/execute-tool-group";
 import type { ToolBlockSnapshot } from "@/types";
 
 function extractCodeFromJson(raw: string | undefined): string | undefined {
@@ -26,8 +27,7 @@ function extractCodeFromJson(raw: string | undefined): string | undefined {
 export function parseExecuteToolCode(tool: ToolBlockSnapshot): string | undefined {
   return (
     extractCodeFromJson(tool.argsExcerpt) ??
-    extractCodeFromJson(tool.streamingArgumentsJson) ??
-    (tool.backgroundTask?.kind === "execute" && tool.backgroundTask.input.trim()
+    (tool.backgroundTask?.kind === EXECUTE_TOOL_NAME && tool.backgroundTask.input.trim()
       ? tool.backgroundTask.input
       : undefined)
   );
@@ -41,25 +41,4 @@ export function formatExecuteToolSingleLinePreview(code: string | undefined): st
     .filter(Boolean)
     .join(" ");
   return flattened || undefined;
-}
-
-export function executeHasExpandableContent(
-  tool: ToolBlockSnapshot,
-  code: string | undefined,
-): boolean {
-  if (tool.taskNotification) {
-    return tool.toolName === "execute" && tool.backgroundTask?.kind === "execute";
-  }
-  if (tool.backgroundTask?.kind === "execute") {
-    return true;
-  }
-  if (tool.phase === "running" || tool.phase === "preview") {
-    return true;
-  }
-  return Boolean(
-    code?.trim() ||
-    tool.outputExcerpt?.trim() ||
-    tool.detailLines.some((line) => line.trim()) ||
-    tool.argsExcerpt?.trim(),
-  );
 }

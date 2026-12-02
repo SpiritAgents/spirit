@@ -39,7 +39,7 @@ test("tool card preview demo covers every listed agent tool as a completed card"
       "delete_file",
       "apply_patch",
       "apply_patch",
-      "tool_call",
+      "create_automation",
       "tool_call",
       "ask_questions",
       "fetch_mcp_resource",
@@ -116,13 +116,11 @@ test("tool card preview demo covers every listed agent tool as a completed card"
   assert.ok(deleteFile.deleteFileBaselineText?.includes("render frame ok"));
   assert.deepEqual(deleteFile.editLineDelta, { added: 0, removed: 4 });
 
-  // create_automation rides the built-in lazy gateway shape; MCP rides the mcp shape.
+  // create_automation reports under its own tool name with plain arguments; MCP rides tool_call.
   const automation = tools[15];
   const automationArgs = JSON.parse(automation.argsExcerpt ?? "");
-  assert.equal(automationArgs.provider, "built-in");
-  assert.equal(automationArgs.server, "desktop");
-  assert.equal(automationArgs.tool, "create_automation");
-  assert.equal(automationArgs.arguments.title, "Nightly Session Sweep");
+  assert.equal(automation.toolName, "create_automation");
+  assert.equal(automationArgs.title, "Nightly Session Sweep");
 
   const mcp = tools[16];
   const mcpArgs = JSON.parse(mcp.argsExcerpt ?? "");
@@ -130,8 +128,7 @@ test("tool card preview demo covers every listed agent tool as a completed card"
   assert.equal(mcpArgs.server, "notes");
   assert.equal(mcpArgs.tool, "search_notes");
 
-  // The expanded body resolves the model's arguments as the Input card; built-in lazy calls
-  // keep the generic body.
+  // The expanded body resolves MCP arguments as the Input card; create_automation keeps the generic body.
   assert.equal(
     resolveLazyMcpToolCallInputJson(mcp.argsExcerpt),
     '{\n  "query": "approval preview",\n  "limit": 5\n}',

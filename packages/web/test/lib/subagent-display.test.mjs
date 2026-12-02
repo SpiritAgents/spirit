@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import {
+  hasActiveSubagentToolInMessages,
   hasInFlightSubagentDelegationInMessages,
   isGenericPendingCompactionStatusText,
   isGenericPendingThinkingStatusText,
   isSubagentStatusSurfaceText,
   parsePendingSubagentStatusText,
-} from "../../../../packages/sessions/dist/lib/subagent-display.js";
+} from "../../src/lib/subagent-display.ts";
 
 test("isSubagentStatusSurfaceText detects runtime status lines", () => {
   assert.equal(
@@ -95,5 +96,22 @@ test("hasInFlightSubagentDelegationInMessages includes pending-approval subagent
       },
     ]),
     false,
+  );
+  assert.equal(
+    hasActiveSubagentToolInMessages([
+      {
+        id: 1,
+        role: "assistant",
+        content: "",
+        pending: false,
+        tool: {
+          toolName: "subagent",
+          phase: "running",
+          headline: "SubAgent",
+          detailLines: [],
+        },
+      },
+    ]),
+    true,
   );
 });

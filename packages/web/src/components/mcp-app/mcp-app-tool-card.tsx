@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useMcpAppPane } from "@/contexts/mcp-app-contexts";
+import { TOOL_CARD_HEADER_BUTTON_CLASS } from "@/components/tool-call/tool-call-chrome";
 import { AnimatedCollapse, AnimatedCollapseContent } from "@/components/ui/animated-collapse";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -17,8 +18,6 @@ import { cn } from "@/lib/utils";
 import type { ToolBlockSnapshot } from "@/types";
 
 const MCP_APP_HEADER_HEIGHT_PX = 32;
-const INLINE_HEADER_BUTTON_CLASS =
-  "text-muted-foreground hover:text-muted-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground aria-expanded:hover:bg-canvas-hover";
 
 export function McpAppToolCard({ tool }: { tool: ToolBlockSnapshot }) {
   const { t } = useTranslation();
@@ -157,7 +156,7 @@ export function McpAppToolCard({ tool }: { tool: ToolBlockSnapshot }) {
                 type="button"
                 variant="ghost"
                 size="icon-xs"
-                className={INLINE_HEADER_BUTTON_CLASS}
+                className={TOOL_CARD_HEADER_BUTTON_CLASS}
                 aria-label={t("mcpApp.pictureInPicture")}
                 onClick={() => pane.setDisplayMode(appKey, "pip")}
               >
@@ -173,7 +172,7 @@ export function McpAppToolCard({ tool }: { tool: ToolBlockSnapshot }) {
                 type="button"
                 variant="ghost"
                 size="icon-xs"
-                className={INLINE_HEADER_BUTTON_CLASS}
+                className={TOOL_CARD_HEADER_BUTTON_CLASS}
                 aria-label={t("mcpApp.fullscreen")}
                 onClick={() => pane.setDisplayMode(appKey, "fullscreen")}
               >
@@ -189,7 +188,7 @@ export function McpAppToolCard({ tool }: { tool: ToolBlockSnapshot }) {
                 type="button"
                 variant="ghost"
                 size="icon-xs"
-                className={INLINE_HEADER_BUTTON_CLASS}
+                className={TOOL_CARD_HEADER_BUTTON_CLASS}
                 aria-expanded={inlineExpanded}
                 aria-label={inlineExpanded ? t("common.collapse") : t("common.expand")}
                 onClick={() => pane.setInlineExpanded(appKey, !inlineExpanded)}

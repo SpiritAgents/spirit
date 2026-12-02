@@ -10,8 +10,6 @@ export function readFileToolHeadlineDetail(
   options: {
     emptyFileLabel: string;
     toolOutputLabel: string;
-    shellOutputLabel: string;
-    subagentOutputLabel: string;
     lineRange?: string;
     skillMarkdownContent?: string;
   },
@@ -19,7 +17,7 @@ export function readFileToolHeadlineDetail(
   const lineRange = options.lineRange ?? "";
   const taskKind = backgroundTaskOutputKind(rawPath);
   if (taskKind) {
-    return `${taskKind === "shell" ? options.shellOutputLabel : options.subagentOutputLabel}${lineRange}`.trim();
+    return `${options.toolOutputLabel}${lineRange}`.trim();
   }
   if (isToolOutputArchivePath(rawPath)) {
     return toolOutputArchiveHeadlineDetail(options.toolOutputLabel, lineRange);

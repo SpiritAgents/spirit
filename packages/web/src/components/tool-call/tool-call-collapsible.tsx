@@ -40,10 +40,6 @@ export function ToolCallCollapsible({
   onMoveToBackground?: (toolCallId: string) => void;
   moveBackgroundShortcutEligible?: boolean;
 }) {
-  if (tool.toolName === "finish_task") {
-    return null;
-  }
-
   if (tool.toolName === "generate_image") {
     return (
       <ImageGenerationToolCard
@@ -100,8 +96,6 @@ export function ToolCallCollapsible({
       onOpenReadFile={onOpenReadFile}
       onOpenPlan={onOpenPlan}
       onAbortShell={onAbortShell}
-      onMoveToBackground={onMoveToBackground}
-      moveBackgroundShortcutEligible={moveBackgroundShortcutEligible}
     />
   );
 }

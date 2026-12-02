@@ -82,7 +82,7 @@ export function shellHasExpandableContent(
   tool: Pick<ToolBlockSnapshot, "argsExcerpt" | "detailLines" | "outputExcerpt" | "phase">,
   command: string | undefined,
 ): boolean {
-  if (tool.phase === "running" || tool.phase === "preview") {
+  if (tool.phase === "running") {
     return true;
   }
   if (tool.outputExcerpt?.trim()) {

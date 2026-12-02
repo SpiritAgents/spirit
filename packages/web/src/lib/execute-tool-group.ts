@@ -1,4 +1,6 @@
 import {
+  EXECUTE_TOOL_NAME,
+  HIDDEN_TOOL_NAMES,
   collectProcessCategoryOrder,
   aggregateProcessToolCounts,
   type ProcessToolCategory,
@@ -7,10 +9,7 @@ import {
 import { toolCallPhaseShowsShimmer } from "@/lib/tool-call-shimmer";
 import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@/types";
 
-export const EXECUTE_TOOL_NAME = "execute";
-
-/** Inner tool calls that update other surfaces (the TODO panel) instead of showing a card in the group. */
-const EXECUTE_GROUP_HIDDEN_CHILD_TOOL_NAMES = new Set(["todo_write", "finish_task"]);
+export { EXECUTE_TOOL_NAME };
 
 /** Execute cards that own inner tool calls; task notices only report a finished background run. */
 export function isExecuteGroupTool(tool: ToolBlockSnapshot | undefined): boolean {
@@ -59,16 +58,17 @@ export function isExecuteGroupChildMessage(
 export function visibleExecuteGroupChildTools(
   children: readonly ToolBlockSnapshot[],
 ): ToolBlockSnapshot[] {
-  return children.filter((child) => !EXECUTE_GROUP_HIDDEN_CHILD_TOOL_NAMES.has(child.toolName));
+  return children.filter((child) => !HIDDEN_TOOL_NAMES.has(child.toolName));
 }
 
 export function executeGroupChildCounts(children: readonly ToolBlockSnapshot[]): {
   counts: ProcessToolCounts;
   order: ProcessToolCategory[];
 } {
+  const visible = visibleExecuteGroupChildTools(children);
   return {
-    counts: aggregateProcessToolCounts(children),
-    order: collectProcessCategoryOrder(children),
+    counts: aggregateProcessToolCounts(visible),
+    order: collectProcessCategoryOrder(visible),
   };
 }
 

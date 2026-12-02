@@ -18,6 +18,8 @@ import {
   ShellToolCommandHighlight,
 } from "@/components/shell-tool-command-highlight";
 import { parseExecuteToolCode } from "@/lib/execute-tool-display";
+import { EXECUTE_TOOL_NAME } from "@/lib/execute-tool-group";
+import { TOOL_CARD_HOVER_REVEAL_CLASS } from "@/components/tool-call/tool-call-chrome";
 import { ShellToolXtermOutput } from "@/components/shell-tool-xterm-output";
 import { useToolCallDiffHost } from "@/components/tool-call-diff-host-context";
 import { useCollapsibleChildMount } from "@/hooks/use-collapsible-child-mount";
@@ -335,15 +337,7 @@ function ProviderToolExpandedBody({
   );
 }
 
-function GenericToolExpandedBody({
-  tool,
-  onMoveToBackground,
-  moveBackgroundShortcutEligible,
-}: {
-  tool: ToolBlockSnapshot;
-  onMoveToBackground?: (toolCallId: string) => void;
-  moveBackgroundShortcutEligible?: boolean;
-}) {
+function GenericToolExpandedBody({ tool }: { tool: ToolBlockSnapshot }) {
   const { t } = useTranslation();
   const mcpInputJson = useMemo(
     () => resolveLazyMcpToolCallInputJson(tool.argsExcerpt),
@@ -361,8 +355,6 @@ function GenericToolExpandedBody({
     [tool],
   );
   const detailLines = genericExpandableDetailLines(tool);
-  const showArgsExcerpt =
-    tool.phase === "preview" && Boolean(tool.argsExcerpt?.trim()) && !tool.outputExcerpt?.trim();
 
   // ask_questions: Q/A groups resolved to readable titles and option labels; answers join with
   // the locale's official list conjunction (Intl.ListFormat → "、"/", "/…).
@@ -439,17 +431,8 @@ function GenericToolExpandedBody({
     );
   }
 
-  const moveBackgroundButton = onMoveToBackground ? (
-    <MoveToBackgroundButton
-      toolCallId={tool.toolCallId ?? ""}
-      onMoveToBackground={onMoveToBackground}
-      showShortcut={moveBackgroundShortcutEligible === true}
-    />
-  ) : null;
-
   return (
     <div className="space-y-2">
-      {moveBackgroundButton}
       {tool.outputExcerpt ? (
         <pre
           data-spirit-selectable="text"
@@ -465,25 +448,11 @@ function GenericToolExpandedBody({
           ))}
         </ul>
       ) : null}
-      {showArgsExcerpt ? (
-        <pre
-          data-spirit-selectable="text"
-          className="overflow-x-auto whitespace-pre-wrap break-words rounded-md border border-border/20 bg-muted/15 p-2 font-mono text-xs leading-relaxed text-muted-foreground"
-        >
-          {tool.argsExcerpt}
-        </pre>
-      ) : null}
     </div>
   );
 }
 
-function FileToolDiffScrollView({
-  diff,
-  followTail,
-}: {
-  diff: FileToolDiffSource;
-  followTail: boolean;
-}) {
+function FileToolDiffScrollView({ diff }: { diff: FileToolDiffSource }) {
   const lines = useMemo(
     () => buildToolCallDiffLines(diff.original, diff.modified),
     [diff.original, diff.modified],
@@ -507,7 +476,6 @@ function FileToolDiffScrollView({
       <DiffCodeScrollView
         lines={lines}
         languageId={diff.languageId}
-        followTail={followTail}
         relativePath={diff.relativePath}
       />
     </div>
@@ -526,7 +494,7 @@ function FileToolDiffExpandedBody({ tool, open }: { tool: ToolBlockSnapshot; ope
     if (!open || tool.toolName !== "create_plan") {
       return undefined;
     }
-    return resolvePlanRelativePath(tool, open ? tool.streamingArgumentsJson : undefined);
+    return resolvePlanRelativePath(tool);
   }, [open, tool]);
   const [baselinePath, setBaselinePath] = useState(planRelativePath);
   if (baselinePath !== planRelativePath) {
@@ -598,9 +566,7 @@ function FileToolDiffExpandedBody({ tool, open }: { tool: ToolBlockSnapshot; ope
   }
 
   if (displayDiff) {
-    return (
-      <FileToolDiffScrollView diff={displayDiff} followTail={open && tool.phase === "preview"} />
-    );
+    return <FileToolDiffScrollView diff={displayDiff} />;
   }
 
   return <GenericToolExpandedBody tool={tool} />;
@@ -610,65 +576,21 @@ function ShellToolExpandedBody({
   tool,
   command,
   onAbortShell,
-  onMoveToBackground,
-  moveBackgroundShortcutEligible,
-  open,
 }: {
   tool: ToolBlockSnapshot;
   command: string | undefined;
   onAbortShell?: (toolCallId: string) => void;
-  onMoveToBackground?: (toolCallId: string) => void;
-  moveBackgroundShortcutEligible?: boolean;
-  open: boolean;
 }) {
   const { t } = useTranslation();
-  const readHostTextFile = useToolCallDiffHost()?.readHostTextFile;
-  const task = tool.backgroundTask;
-  const outputPath = task?.outputPath;
-  const taskRunning = task !== undefined && task.endedAtUnixMs === undefined;
-  const followTail = task ? taskRunning : tool.phase === "running";
-  const [savedOutput, setSavedOutput] = useState<{ path: string; text: string }>();
-  const [outputError, setOutputError] = useState<string>();
-  useEffect(() => {
-    if (!open || !outputPath || !readHostTextFile) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const read = async () => {
-      try {
-        const result = await readHostTextFile(outputPath);
-        if (cancelled) return;
-        setSavedOutput({ path: outputPath, text: result.text });
-        setOutputError(undefined);
-      } catch (error) {
-        if (cancelled) return;
-        setOutputError(error instanceof Error ? error.message : String(error));
-        return;
-      }
-      if (!cancelled && taskRunning) timer = setTimeout(read, 1_000);
-    };
-    void read();
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [open, outputPath, readHostTextFile, taskRunning]);
+  const followTail = tool.phase === "running";
   const shellOutput = useMemo(() => {
-    if (task) {
-      if (savedOutput?.path === task.outputPath) {
-        return {
-          text: savedOutput.text.slice(-512 * 1024),
-          truncated: savedOutput.text.length > 512 * 1024,
-        };
-      }
-      return tool.backgroundTaskOutput ?? null;
-    }
     const parsed = parseShellToolResult(tool.outputExcerpt);
     if (parsed) {
       return { text: parsed.output, truncated: parsed.truncated === true };
     }
     const raw = tool.outputExcerpt?.trim();
     return raw ? { text: raw, truncated: false } : null;
-  }, [tool.outputExcerpt, task, tool.backgroundTaskOutput, savedOutput]);
+  }, [tool.outputExcerpt]);
   const detailLines = shellToolExpandableDetailLines(tool, command);
   const showArgsExcerpt = !command && Boolean(tool.argsExcerpt?.trim());
 
@@ -677,32 +599,15 @@ function ShellToolExpandedBody({
   const showTerminateButton =
     tool.phase === "running" && toolCallId.length > 0 && Boolean(onAbortShell);
   const showShellPanel = Boolean(commandLine || shellOutput);
-  const displayedOutputError =
-    outputError ??
-    (savedOutput?.path === outputPath ? undefined : tool.taskNotification?.outputError);
 
   return (
     <div className="space-y-2">
-      {displayedOutputError ? (
-        <p role="status" className="text-[13px] text-destructive">
-          {t("tool.backgroundOutputUnavailable", {
-            error: displayedOutputError,
-          })}
-        </p>
-      ) : null}
       {showShellPanel ? (
         <div className="space-y-1">
           <div className="overflow-hidden rounded-md border border-border/20 bg-muted/15 p-2 text-xs leading-relaxed text-muted-foreground">
             {commandLine ? (
               <div className="flex items-start gap-2">
                 <ShellToolCommandHighlight command={commandLine} />
-                {onMoveToBackground ? (
-                  <MoveToBackgroundButton
-                    toolCallId={toolCallId}
-                    onMoveToBackground={onMoveToBackground}
-                    showShortcut={moveBackgroundShortcutEligible === true}
-                  />
-                ) : null}
                 {showTerminateButton ? (
                   <Button
                     type="button"
@@ -761,14 +666,10 @@ function ShellToolExpandedBody({
 export function ExecuteToolExpandedBody({
   tool,
   code,
-  onMoveToBackground,
-  moveBackgroundShortcutEligible,
   open,
 }: {
   tool: ToolBlockSnapshot;
   code: string | undefined;
-  onMoveToBackground?: (toolCallId: string) => void;
-  moveBackgroundShortcutEligible?: boolean;
   open: boolean;
 }) {
   const { t } = useTranslation();
@@ -818,7 +719,6 @@ export function ExecuteToolExpandedBody({
   }, [tool.outputExcerpt, task, tool.backgroundTaskOutput, savedOutput]);
 
   const codeSource = code?.trim();
-  const toolCallId = tool.toolCallId?.trim() ?? "";
   const showPanel = Boolean(codeSource || executeOutput);
   const displayedOutputError =
     outputError ??
@@ -836,18 +736,7 @@ export function ExecuteToolExpandedBody({
       {showPanel ? (
         <div className="space-y-1">
           <div className="overflow-hidden rounded-md border border-border/20 bg-muted/15 p-2 text-xs leading-relaxed text-muted-foreground">
-            {codeSource ? (
-              <div className="flex items-start gap-2">
-                <ExecuteToolCodeHighlight code={codeSource} />
-                {onMoveToBackground ? (
-                  <MoveToBackgroundButton
-                    toolCallId={toolCallId}
-                    onMoveToBackground={onMoveToBackground}
-                    showShortcut={moveBackgroundShortcutEligible === true}
-                  />
-                ) : null}
-              </div>
-            ) : null}
+            {codeSource ? <ExecuteToolCodeHighlight code={codeSource} /> : null}
             {executeOutput ? (
               <div className={codeSource ? "mt-2 border-t border-border/20 pt-2" : undefined}>
                 {executeOutput.text.length > 0 ? (
@@ -891,8 +780,6 @@ export function MinimalToolCallCard({
   onOpenReadFile,
   onOpenPlan,
   onAbortShell,
-  onMoveToBackground,
-  moveBackgroundShortcutEligible,
 }: {
   tool: ToolBlockSnapshot;
   workspaceRoot?: string;
@@ -900,15 +787,13 @@ export function MinimalToolCallCard({
   onOpenReadFile?: (target: EditorFileTarget) => void;
   onOpenPlan?: () => void;
   onAbortShell?: (toolCallId: string) => void;
-  onMoveToBackground?: (toolCallId: string) => void;
-  moveBackgroundShortcutEligible?: boolean;
 }) {
   const summary = getToolCallSummaryParts(tool);
   const shimmerActive = toolCallPhaseShowsShimmer(tool.phase);
   const isShell = tool.toolName === "shell";
-  const isExecute = tool.toolName === "execute";
+  const isExecute = tool.toolName === EXECUTE_TOOL_NAME;
   const isSubagent = tool.toolName === "subagent";
-  const subagentToolCallId = tool.backgroundTask?.toolCallId ?? tool.toolCallId?.trim() ?? "";
+  const subagentToolCallId = tool.toolCallId?.trim() ?? "";
   const canOpenSubagentViewer = Boolean(isSubagent && onOpenSubagentViewer && subagentToolCallId);
   const readFileTarget = useMemo(
     () =>
@@ -945,14 +830,6 @@ export function MinimalToolCallCard({
     [isExecute, tool],
   );
   const expandable = toolHasExpandableContent(tool);
-  const moveToBackground =
-    (isShell || isSubagent || isExecute) &&
-    !tool.backgroundTask &&
-    !tool.taskNotification &&
-    tool.phase === "running" &&
-    tool.toolCallId?.trim()
-      ? onMoveToBackground
-      : undefined;
   const [open, setOpen] = useState(false);
   const showLspHover = shouldShowLspDiagnosticsOnToolCard(tool);
   const lspHoverItemId = tool.toolCallId ?? tool.toolName;
@@ -1000,8 +877,8 @@ export function MinimalToolCallCard({
     >
       <ChevronRight
         className={cn(
-          "size-3 text-muted-foreground/55 transition-all duration-150",
-          "opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100",
+          "size-3 text-muted-foreground/55",
+          TOOL_CARD_HOVER_REVEAL_CLASS,
           open && "rotate-90",
         )}
         aria-hidden
@@ -1013,7 +890,7 @@ export function MinimalToolCallCard({
   if (!expandable) {
     const plainSummaryClass = cn(
       shimmerActive ? undefined : summaryClass,
-      (isShell || isExecute) && "min-w-0 overflow-hidden",
+      isShell && "min-w-0 overflow-hidden",
     );
     const plainCard =
       canOpenSubagentViewer || canOpenReadFile ? (
@@ -1054,32 +931,15 @@ export function MinimalToolCallCard({
   const expandedBody = (
     <div className="pt-1.5">
       {isShell ? (
-        <ShellToolExpandedBody
-          tool={tool}
-          command={shellCommand}
-          onAbortShell={onAbortShell}
-          onMoveToBackground={moveToBackground}
-          moveBackgroundShortcutEligible={moveBackgroundShortcutEligible}
-          open={open}
-        />
+        <ShellToolExpandedBody tool={tool} command={shellCommand} onAbortShell={onAbortShell} />
       ) : isExecute ? (
-        <ExecuteToolExpandedBody
-          tool={tool}
-          code={executeCode}
-          onMoveToBackground={moveToBackground}
-          moveBackgroundShortcutEligible={moveBackgroundShortcutEligible}
-          open={open}
-        />
+        <ExecuteToolExpandedBody tool={tool} code={executeCode} open={open} />
       ) : isFileDiff ? (
         <FileToolDiffExpandedBody tool={tool} open={open} />
       ) : isProviderToolCard ? (
         <ProviderToolExpandedBody tool={tool} shimmerActive={shimmerActive} />
       ) : (
-        <GenericToolExpandedBody
-          tool={tool}
-          onMoveToBackground={moveToBackground}
-          moveBackgroundShortcutEligible={moveBackgroundShortcutEligible}
-        />
+        <GenericToolExpandedBody tool={tool} />
       )}
     </div>
   );
@@ -1112,8 +972,8 @@ export function MinimalToolCallCard({
       >
         <ChevronRight
           className={cn(
-            "size-3 text-muted-foreground/55 transition-all duration-150",
-            "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
+            "size-3 text-muted-foreground/55",
+            TOOL_CARD_HOVER_REVEAL_CLASS,
             open && "rotate-90",
           )}
           aria-hidden
@@ -1172,8 +1032,8 @@ export function MinimalToolCallCard({
       <span className="min-w-0 overflow-hidden">{summaryRow}</span>
       <ChevronRight
         className={cn(
-          "size-3 shrink-0 text-muted-foreground/55 transition-all duration-150",
-          "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100",
+          "size-3 shrink-0 text-muted-foreground/55",
+          TOOL_CARD_HOVER_REVEAL_CLASS,
           open && "rotate-90",
         )}
         aria-hidden
