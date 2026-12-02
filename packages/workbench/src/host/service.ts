@@ -2835,7 +2835,13 @@ export class DesktopHostService {
       icon: contribution.icon,
       reuse: request.reuse,
       ...(request.preferInstanceId ? { preferInstanceId: request.preferInstanceId } : {}),
+      ...(request.activate === false ? { activate: false } : {}),
     });
+  }
+
+  async listExtensionTabs(extensionId: string, windowIds: Iterable<string>) {
+    await this.ensureInitialized(undefined, { fastPath: true });
+    return this.workspaceToolTabs.listExtensionTabs({ extensionId, windowIds });
   }
 
   async focusExtensionTab(request: {
@@ -6022,6 +6028,20 @@ export function subscribeDesktopAutomationsUpdates(
 
 export function subscribeDesktopSessionListUpdates(listener: () => void): () => void {
   return desktopHostService.subscribeSessionListUpdates(listener);
+}
+
+export async function listDesktopExtensionTabs(
+  extensionId: string,
+  windowIds: Iterable<string>,
+): Promise<
+  Array<
+    import("@spiritagent/api/types").DesktopWorkspaceExtensionToolTab & {
+      windowId: string;
+      active: boolean;
+    }
+  >
+> {
+  return desktopHostService.listExtensionTabs(extensionId, windowIds);
 }
 
 export async function openDesktopExtensionTab(

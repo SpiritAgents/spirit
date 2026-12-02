@@ -108,7 +108,10 @@ export class WorkspaceToolTabsStore {
     initialParams?: unknown;
     icon?: DesktopWorkspaceExtensionToolTab["icon"];
     reuse: "new" | "context" | "vacant";
+    /** Select the tab; false opens or updates it in the background. */
+    activate?: boolean;
   }): Promise<DesktopWorkspaceExtensionToolTab> {
+    const activate = input.activate !== false;
     return this.enqueue(async () => {
       await this.ensureLoaded();
       const record = await this.ensureWindow(input.windowId);
@@ -128,15 +131,19 @@ export class WorkspaceToolTabsStore {
               candidates.find((tab) => tab.id === record.activeTabId) ??
               candidates[0]);
         if (existing) {
-          if (record.activeTabId !== existing.id || input.initialParams !== undefined) {
+          const changed =
+            (activate && record.activeTabId !== existing.id) || input.initialParams !== undefined;
+          if (changed) {
             if (input.initialParams !== undefined) {
               existing.initialParams = structuredClone(input.initialParams);
               existing.navigationRevision = (existing.navigationRevision ?? 0) + 1;
             }
-            record.activeTabId = existing.id;
+            if (activate) record.activeTabId = existing.id;
             record.revision += 1;
             await this.persist();
-            this.emit(input.windowId, this.snapshot(input.windowId, record));
+          }
+          if (changed || activate) {
+            this.emit(input.windowId, this.snapshot(input.windowId, record), activate);
           }
           return structuredClone(existing);
         }
@@ -149,11 +156,33 @@ export class WorkspaceToolTabsStore {
         ...(input.icon ? { icon: input.icon } : {}),
       });
       record.tabs = [...record.tabs, tab];
-      record.activeTabId = tab.id;
+      if (activate) record.activeTabId = tab.id;
       record.revision += 1;
       await this.persist();
-      this.emit(input.windowId, this.snapshot(input.windowId, record));
+      this.emit(input.windowId, this.snapshot(input.windowId, record), activate);
       return structuredClone(tab);
+    });
+  }
+
+  /** An extension's tabs in the given windows, with the window and selection of each. */
+  listExtensionTabs(input: {
+    extensionId: string;
+    windowIds: Iterable<string>;
+  }): Promise<Array<DesktopWorkspaceExtensionToolTab & { windowId: string; active: boolean }>> {
+    return this.enqueue(async () => {
+      await this.ensureLoaded();
+      const listed: Array<
+        DesktopWorkspaceExtensionToolTab & { windowId: string; active: boolean }
+      > = [];
+      for (const windowId of new Set(input.windowIds)) {
+        const record = await this.ensureWindow(windowId);
+        for (const tab of this.snapshot(windowId, record).tabs) {
+          if (tab.kind === "extension" && tab.extensionId === input.extensionId) {
+            listed.push({ ...tab, windowId, active: record.activeTabId === tab.id });
+          }
+        }
+      }
+      return listed;
     });
   }
 
@@ -170,8 +199,9 @@ export class WorkspaceToolTabsStore {
         record.activeTabId = tab.id;
         record.revision += 1;
         await this.persist();
-        this.emit(input.windowId, this.snapshot(input.windowId, record));
       }
+      // Focusing shows the tab even when it is already selected behind a closed panel.
+      this.emit(input.windowId, this.snapshot(input.windowId, record), true);
       return this.snapshot(input.windowId, record);
     });
   }
@@ -418,9 +448,11 @@ export class WorkspaceToolTabsStore {
     await writeJsonAtomic(this.filePath, document);
   }
 
-  private emit(windowId: string, snapshot: DesktopWorkspaceToolsSnapshot): void {
+  /** `reveal` marks a host-side selection, which the renderer shows by opening the panel. */
+  private emit(windowId: string, snapshot: DesktopWorkspaceToolsSnapshot, reveal = false): void {
+    const update: DesktopWorkspaceToolsSnapshot = reveal ? { ...snapshot, reveal: true } : snapshot;
     for (const listener of this.listeners) {
-      listener(windowId, structuredClone(snapshot));
+      listener(windowId, structuredClone(update));
     }
   }
 }

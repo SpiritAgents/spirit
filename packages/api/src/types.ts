@@ -775,6 +775,8 @@ export interface DesktopExtensionTabOpenRequest {
   initialParams?: unknown;
   reuse: "new" | "context" | "vacant";
   windowId?: string;
+  /** Select the tab in its window. Defaults to true; false opens it in the background. */
+  activate?: boolean;
 }
 
 export interface DesktopExtensionTabChromePatch {
@@ -849,6 +851,17 @@ export type DesktopExtensionWebViewEvent =
       channelId: string;
       kind: "devtools-toggle";
       viewId: string;
+    }
+  | {
+      windowId: string;
+      extensionId: string;
+      contributionId: string;
+      instanceId: string;
+      channelId: string;
+      /** An extension debugger session started or ended on the view. */
+      kind: "automation";
+      viewId: string;
+      automated: boolean;
     };
 
 export type DesktopExtensionWebViewRequest =
@@ -885,6 +898,8 @@ export interface DesktopWorkspaceToolsSnapshot {
   activeTabId: string;
   restoreReady: boolean;
   revision: number;
+  /** Set on the update from a host-side open or focus that selected a tab, to show the panel. */
+  reveal?: true;
 }
 
 export interface DesktopExtensionDesktopView {

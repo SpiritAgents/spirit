@@ -505,3 +505,65 @@ test("context navigation prefers the source, then active tab, and persists undel
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("store opens extension tabs in the background and lists them across windows", async () => {
+  const { directory, filePath } = await fixture();
+  try {
+    const store = new WorkspaceToolTabsStore(filePath);
+    const reveals: boolean[] = [];
+    const unsubscribe = store.subscribe((_windowId, snapshot) =>
+      reveals.push(snapshot.reveal === true),
+    );
+    const visible = await store.openExtensionTab({
+      windowId: "main",
+      extensionId: "personal/demo",
+      contributionId: "notes",
+      scope: { kind: "window-shared" },
+      reuse: "new",
+    });
+    const background = await store.openExtensionTab({
+      windowId: "main",
+      extensionId: "personal/demo",
+      contributionId: "notes",
+      scope: { kind: "window-shared" },
+      reuse: "new",
+      activate: false,
+      initialParams: { url: "https://example.com/" },
+    });
+    await store.openExtensionTab({
+      windowId: "second",
+      extensionId: "personal/other",
+      contributionId: "notes",
+      scope: { kind: "window-shared" },
+      reuse: "new",
+    });
+    assert.equal((await store.getSnapshot("main")).activeTabId, visible.id);
+    await store.focusExtensionTab({
+      windowId: "main",
+      extensionId: "personal/demo",
+      instanceId: visible.instanceId,
+    });
+    unsubscribe();
+    // Selecting opens and focus reveal the panel, even for the tab already selected.
+    assert.deepEqual(reveals, [true, false, true, true]);
+    assert.equal((await store.getSnapshot("main")).reveal, undefined);
+
+    const listed = await store.listExtensionTabs({
+      extensionId: "personal/demo",
+      windowIds: ["main", "second"],
+    });
+    assert.deepEqual(
+      listed.map((tab) => [tab.instanceId, tab.windowId, tab.active]),
+      [
+        [visible.instanceId, "main", true],
+        [background.instanceId, "main", false],
+      ],
+    );
+    assert.deepEqual(
+      await store.listExtensionTabs({ extensionId: "personal/demo", windowIds: ["second"] }),
+      [],
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

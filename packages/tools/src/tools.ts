@@ -31,7 +31,7 @@ import {
   type ApprovalFileDiffPreviewSource,
 } from "@spiritagent/permissions/approval-file-preview";
 import { GREP_TOOL_MAX_MATCHES, formatGrepToolOutput, runRipgrepSearch } from "./ripgrep-search.js";
-import { sessionFilesRoot } from "@spiritagent/config/data-paths";
+import { sessionFilesRoot, webViewDownloadsRoot } from "@spiritagent/config/data-paths";
 import { runShell } from "@spiritagent/process/shell-execution";
 import {
   readHostFileSnapshot,
@@ -2867,9 +2867,14 @@ function canonicalWritePath(target: string): string {
 }
 
 function isSpiritDataInternalReadPath(resolvedPath: string, spiritDataDir: string): boolean {
-  // Part of the built-in no-rule read fallback (see isAllowedReadLocation):
-  // a session's transcripts, task output and tool output archives stay readable without a rule.
-  return pathHasPrefix(resolvedPath, sessionFilesRoot(path.resolve(spiritDataDir)));
+  // Part of the built-in no-rule read fallback (see isAllowedReadLocation): a session's
+  // transcripts, task output and tool output archives, and files downloaded while Spirit drives
+  // a Desktop web view, stay readable without a rule.
+  const root = path.resolve(spiritDataDir);
+  return (
+    pathHasPrefix(resolvedPath, sessionFilesRoot(root)) ||
+    pathHasPrefix(resolvedPath, webViewDownloadsRoot(root))
+  );
 }
 
 function isInsideSpiritManagedUserArea(

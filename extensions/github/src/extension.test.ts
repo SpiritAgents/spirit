@@ -56,7 +56,11 @@ function fixture() {
       async openExternal(url) {
         links.push(url);
       },
+      webViews: {} as never,
       tabs: {
+        async list() {
+          return [];
+        },
         async open(input) {
           links.push(input);
           return {} as never;

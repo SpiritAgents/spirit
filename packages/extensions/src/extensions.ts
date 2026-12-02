@@ -92,6 +92,7 @@ export const SUPPORTED_HOST_EXTENSION_REQUESTED_CAPABILITIES = [
   "desktop-webview-display",
   "desktop-webview-control",
   "desktop-webview-script",
+  "desktop-webview-debugger",
   "cli-ui",
   "mcp",
   "hooks",
