@@ -28,7 +28,9 @@
       "desktop-composer-attachments",
       "desktop-webview-display",
       "desktop-webview-control",
-      "desktop-webview-script"
+      "desktop-webview-script",
+      "desktop-webview-debugger",
+      "mcp"
     ],
     "settingsSchema": [
       {
@@ -39,6 +41,13 @@
       }
     ],
     "contributes": {
+      "mcp": [
+        {
+          "name": "browser",
+          "displayName": { "message": "mcp.browser.displayName" },
+          "transport": "extension"
+        }
+      ],
       "desktop": {
         "tabs": [
           {

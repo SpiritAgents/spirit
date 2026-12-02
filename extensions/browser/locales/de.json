@@ -8,6 +8,11 @@
       "devtools": "DevTools"
     }
   },
+  "mcp": {
+    "browser": {
+      "displayName": "Browser"
+    }
+  },
   "settings": {
     "devtoolsWidth": {
       "title": "DevTools-Breite"

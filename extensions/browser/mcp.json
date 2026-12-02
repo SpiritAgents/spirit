@@ -1,0 +1,10 @@
+{
+  "servers": {
+    "browser": {
+      "displayName": "Browser",
+      "transport": {
+        "type": "extension"
+      }
+    }
+  }
+}

@@ -8,6 +8,11 @@
       "devtools": "開發者工具"
     }
   },
+  "mcp": {
+    "browser": {
+      "displayName": "瀏覽器"
+    }
+  },
   "settings": {
     "devtoolsWidth": {
       "title": "DevTools 寬度"

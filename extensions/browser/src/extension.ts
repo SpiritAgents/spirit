@@ -1,4 +1,5 @@
 import type {
+  SpiritDesktopActionHost,
   SpiritDesktopOpenLinkContext,
   SpiritDesktopPageRequestContext,
   SpiritDesktopTabsHost,
@@ -6,6 +7,7 @@ import type {
 } from "@spiritagent/extension-toolkit/desktop-ui";
 import { normalizeBrowserUrl } from "./browser-url.js";
 import { createLocalListenersScanner, type LocalListenersScanner } from "./local-listeners.js";
+import { BROWSER_MCP_SERVER_NAME, createBrowserMcpServer } from "./mcp/browser-mcp-server.js";
 
 const BROWSER_TAB_ID = "browser";
 const DEVTOOLS_WIDTH_KEY = "devtools-width";
@@ -46,6 +48,10 @@ export function createBrowserExtension(
   }
 
   return {
+    mcpServers: {
+      [BROWSER_MCP_SERVER_NAME]: ({ host }: { host: SpiritDesktopActionHost }) =>
+        createBrowserMcpServer(host),
+    },
     async onOpenLink(input: SpiritDesktopOpenLinkContext): Promise<boolean> {
       return openUrlInBrowserTab(
         input.host.tabs,

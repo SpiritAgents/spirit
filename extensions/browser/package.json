@@ -24,6 +24,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
     "@spiritagent/extension-toolkit": "workspace:*",
     "@spiritagent/i18n": "workspace:*",
     "@spiritagent/product": "workspace:*",

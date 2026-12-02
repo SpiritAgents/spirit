@@ -8,6 +8,11 @@
       "devtools": "개발자 도구"
     }
   },
+  "mcp": {
+    "browser": {
+      "displayName": "브라우저"
+    }
+  },
   "settings": {
     "devtoolsWidth": {
       "title": "DevTools 너비"
