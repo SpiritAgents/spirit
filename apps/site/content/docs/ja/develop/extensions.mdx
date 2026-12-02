@@ -127,6 +127,7 @@ my-extension/
 | `desktop-ui`                   | `contributes.desktop` と対で指定する必要があります                                     |
 | `desktop-composer-attachments` | Desktop ワークスペースタブからアクティブなコンポーザーへスニペットや差分を添付できます |
 | `cli-ui`                       | `contributes.cli` と対で指定する必要があります                                         |
+| `desktop-webview-debugger`     | `desktop-webview-control` と併用すると、バックエンドが自身のタブの Web ビューでページスコープの CDP セッションを開けます |
 | `mcp`                 | `contributes.mcp` と対で指定し、パッケージルートの `mcp.json` を読み込みます     |
 | `hooks`               | `contributes.hooks` と対で指定し、パッケージルートの `hooks.json` を読み込みます |
 | `skills`              | `contributes.skills` と対で指定し、`skills/<name>/SKILL.md` を読み込みます       |
@@ -240,6 +241,48 @@ View と Tab は、JavaScript、CSS、依存関係を含む HTML ページです
 
 `tools/call` 中、クライアントが `experimental["spirit/ui"]` を宣言していれば、同梱 MCP は JSON-RPC の `spirit/ui/open`（`{ viewId, params }`）を送れます。{{product.name|mdx}} は同じ拡張機能の `contributes.desktop.views` だけを開きます。ユーザー / ワークスペース MCP は拒否されます。Dialog はその `tools/call` をブロックし、`close(result)` は同じリクエストに戻ります。ウィンドウのないホストは `{ "kind": "unavailable", "reason": "host-has-no-ui" }` を返し、ツール側でフォールバックします。拡張機能が所有する Desktop モーダルビューではなく MCP サーバーが直接提供するインタラクティブなツール UI には、標準の [MCP Apps](../customize/mcp.mdx#mcp-apps)（`ui://` リソース）を使用してください。
 
+### 拡張機能がホストする MCP サーバー
+
+`mcp.json` で `"transport": { "type": "extension" }` を指定したサーバーは、プロセスや URL ではなく拡張機能の内部で動作します。`mcpServers` からサーバー名をキーにしてファクトリをエクスポートしてください。{{product.name|mdx}} は MCP クライアント接続ごとに一度それを呼び出し、返されたサーバーを MCP SDK の `Transport` と同じ形のトランスポートに接続するため、SDK の `McpServer` をそのまま使えます。
+
+```json
+{
+  "servers": {
+    "notes": { "displayName": "Notes", "transport": { "type": "extension" } }
+  }
+}
+```
+
+```js
+import { McpServer } from "@modelcontextprotocol/server";
+
+export const mcpServers = {
+  notes: ({ host }) => {
+    const server = new McpServer({ name: "notes", version: "1.0.0" });
+    // server.registerTool(...)
+    return server;
+  },
+};
+```
+
+Desktop では、`host` は Desktop のアクションホスト（`tabs`、`webViews`、`ui`、`openExternal`）です。ウィンドウに紐付かないため、タブ API はデフォルトでフォーカス中のウィンドウを対象にします。Desktop はデーモンとの接続を通じて、同じデーモン上の CLI セッションを含むすべてのセッションにこれらのツールを提供し、Desktop が起動していない間はツールが消えます。Desktop が提供していないときは、`cli` ホストをサポートする拡張機能のサーバーがデーモン自身で動作し、`host` は `{}` になります。
+
+### リソース単位の承認（`spirit/access`）
+
+どの MCP ツールも `_meta["spirit/access"]` を宣言でき、ユーザーは呼び出しのたびではなく、セッションごとに一度だけリソースを承認すれば済みます。
+
+| 宣言                                                   | 効果                                                                                                                                         |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{ "scope": "tab", "argument": "tabId" }`              | 呼び出しはその文字列引数で指定されたリソースを使用します。キーに対する最初の呼び出しで確認し、以降は同じ scope とキーを持つそのサーバーのすべてのツールが確認なしで実行されます |
+| `{ "scope": "tab", "creates": true }`                  | 呼び出しのたびに確認します。結果が `_meta["spirit/access"].granted` に列挙したキーは、そのセッションで承認済みになります                     |
+| `"paths": [{ "argument": "paths", "access": "read" }]` | 文字列または文字列配列のパス引数は `read_file` と同様に認可され、正規化された絶対パスとして転送されます                                      |
+
+確認の前に、{{product.name|mdx}} は `{ name, arguments }` を付けてリクエスト `spirit/access/resolve` を送信します。承認に表示する短いテキストである `{ subject }`（「{{product.name|mdx}} に `{subject}` の使用を許可しますか？」）を返すか、リソースが存在しない場合はエラーを返してください。エラーの場合、呼び出しは確認なしで失敗します。承認はルートセッションのメモリ上に保持され、そのサブエージェントと共有されます。一度に複数の承認が必要になる呼び出し（新しいリソースとワークスペース外のファイル）は拒否されます。
+
+### Desktop Web ビューデバッガー
+
+`desktop-webview-debugger` を宣言すると、`host.webViews.attachDebugger(viewId)` は拡張機能のいずれかのタブが作成した Web ビュー上の Chrome DevTools Protocol セッションを返します。`host.webViews.list()` と `onChange()` でそれらのビューを見つけ、`host.tabs.list()` / `host.tabs.open({ activate: false })` でバックグラウンドのタブを管理します。利用できるのはページスコープのドメインのみです。browser、target、storage、input ドメインは拒否され、URL ポリシーを適用するためナビゲーションは `webViews.navigate` を経由します。セッションがアタッチされている間は非表示のタブも描画を続けるため、バックグラウンドでもキャプチャでき、ダウンロードは {{product.name|mdx}} が管理するストレージに保存されます。`read_file` は承認なしでこれを読み取れ、`downloads()` で一覧できます。
+
 ### `settingsSchema`
 
 | フィールド     | 説明                                                       |
@@ -291,6 +334,7 @@ See the English guide for the Authorization action/view-session contract and the
 | `systemPrompt`    | 静的システムフラグメント                                                                |
 | `getSystemPrompt` | `() => string \| Promise<string>`。存在する場合は `systemPrompt` の代わりに使用されます |
 | `onEvent`         | `(event) => void`                                                                       |
+| `mcpServers`      | `extension` トランスポートの MCP サーバー用ファクトリ。サーバー名をキーにします         |
 | `dispose`         | `() => void`。削除または再読み込み時に呼び出されます                                    |
 
 ### デスクトップ `host.showMessageBox`

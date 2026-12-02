@@ -128,6 +128,7 @@ El objeto `manifest` es la declaración en tiempo de ejecución de la extensión
 | `desktop-ui`                   | Debe estar emparejado con `contributes.desktop`                                                                   |
 | `desktop-composer-attachments` | Permite a las pestañas del espacio de trabajo de Desktop adjuntar fragmentos o diffs al compositor activo         |
 | `cli-ui`                       | Debe estar emparejado con `contributes.cli`                                                                       |
+| `desktop-webview-debugger`     | Junto con `desktop-webview-control`, permite al backend abrir una sesión CDP limitada a la página en las vistas web de sus pestañas |
 | `mcp`                 | Debe estar emparejado con `contributes.mcp`; carga `mcp.json` en la raíz del paquete     |
 | `hooks`               | Debe estar emparejado con `contributes.hooks`; carga `hooks.json` en la raíz del paquete |
 | `skills`              | Debe estar emparejado con `contributes.skills`; carga `skills/<name>/SKILL.md`           |
@@ -241,6 +242,48 @@ Estas contribuciones se superponen en la sesión cuando la extensión está habi
 
 Durante `tools/call`, un MCP empaquetado puede enviar `spirit/ui/open` (`{ viewId, params }`) si el cliente declaró `experimental["spirit/ui"]`. {{product.name|mdx}} solo abre una vista de la misma extensión en `contributes.desktop.views`. Los MCP de usuario/espacio de trabajo se rechazan. El diálogo bloquea esa llamada; `close(result)` vuelve en la misma petición. Un host sin ventana responde `{ "kind": "unavailable", "reason": "host-has-no-ui" }` y la herramienta debe degradarse. Para interfaces de herramientas interactivas servidas directamente por un servidor MCP en lugar de vistas modales de Desktop propiedad de la extensión, usa [MCP Apps](../customize/mcp.mdx#mcp-apps) estándar (recursos `ui://`).
 
+### Servidores MCP alojados en la extensión
+
+Un servidor de `mcp.json` con `"transport": { "type": "extension" }` se ejecuta dentro de la extensión en lugar de como proceso o URL. Exporta desde `mcpServers` una función fábrica con el nombre del servidor; {{product.name|mdx}} la llama una vez por cada conexión de cliente MCP y conecta el servidor devuelto a un transporte con la forma del `Transport` del SDK de MCP, de modo que un `McpServer` del SDK funciona tal cual.
+
+```json
+{
+  "servers": {
+    "notes": { "displayName": "Notes", "transport": { "type": "extension" } }
+  }
+}
+```
+
+```js
+import { McpServer } from "@modelcontextprotocol/server";
+
+export const mcpServers = {
+  notes: ({ host }) => {
+    const server = new McpServer({ name: "notes", version: "1.0.0" });
+    // server.registerTool(...)
+    return server;
+  },
+};
+```
+
+En Desktop, `host` es el host de acciones de Desktop (`tabs`, `webViews`, `ui`, `openExternal`). No está vinculado a ninguna ventana, así que las API de pestañas usan por defecto la ventana enfocada. Desktop ofrece las herramientas a través de su conexión con el daemon a todas las sesiones, incluidas las sesiones de la CLI en el mismo daemon, y desaparecen mientras Desktop no se está ejecutando. Cuando Desktop no las ofrece, los servidores de las extensiones que admiten el host `cli` se ejecutan en el propio daemon, con `host` como `{}`.
+
+### Aprobaciones por recurso (`spirit/access`)
+
+Cualquier herramienta MCP puede declarar `_meta["spirit/access"]` para que la persona apruebe un recurso una vez por sesión en lugar de en cada llamada:
+
+| Declaración                                            | Efecto                                                                                                                                                                       |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{ "scope": "tab", "argument": "tabId" }`              | La llamada usa el recurso indicado por ese argumento de cadena. La primera llamada con una clave pregunta; después, todas las herramientas del servidor con el mismo scope y la misma clave se ejecutan sin preguntar |
+| `{ "scope": "tab", "creates": true }`                  | Cada llamada pregunta. Las claves que el resultado enumera en `_meta["spirit/access"].granted` quedan aprobadas para la sesión                                               |
+| `"paths": [{ "argument": "paths", "access": "read" }]` | Los argumentos de ruta de tipo cadena o arreglo de cadenas se autorizan como en `read_file` y se reenvían como rutas absolutas canónicas                                     |
+
+Antes de preguntar, {{product.name|mdx}} envía la petición `spirit/access/resolve` con `{ name, arguments }`. Responde `{ subject }`, el texto breve de la aprobación ("¿Permitir a {{product.name|mdx}} usar `{subject}`?"), o un error si el recurso no existe, lo que hace fallar la llamada sin preguntar. Las aprobaciones se guardan en memoria para la sesión raíz y se comparten con sus subagentes. Se rechaza una llamada que necesitaría varias aprobaciones a la vez (un recurso nuevo y un archivo fuera del espacio de trabajo).
+
+### Depurador de vistas web de Desktop
+
+Con `desktop-webview-debugger`, `host.webViews.attachDebugger(viewId)` devuelve una sesión de Chrome DevTools Protocol sobre una vista web creada por una de las pestañas de la extensión; `host.webViews.list()` y `onChange()` encuentran esas vistas, y `host.tabs.list()` / `host.tabs.open({ activate: false })` gestionan pestañas en segundo plano. Solo están disponibles los dominios limitados a la página: los dominios browser, target, storage e input se rechazan, y la navegación pasa por `webViews.navigate` para que se aplique la política de URL. Mientras hay una sesión adjunta, una pestaña oculta sigue pintándose, así que las capturas funcionan en segundo plano, y las descargas se guardan en un almacenamiento gestionado por {{product.name|mdx}} que `read_file` puede leer sin aprobación; `downloads()` las enumera.
+
 ### `settingsSchema`
 
 | Campo          | Descripción                                                          |
@@ -292,6 +335,7 @@ Retorna un objeto, o exporta los mismos campos desde el módulo.
 | `systemPrompt`    | Fragmento estático del sistema                                                                    |
 | `getSystemPrompt` | `() => string \| Promise<string>`. Se usa en lugar de `systemPrompt` cuando está presente         |
 | `onEvent`         | `(event) => void`                                                                                 |
+| `mcpServers`      | Funciones fábrica para servidores MCP con transporte `extension`, indexadas por nombre de servidor |
 | `dispose`         | `() => void`. Se llama al eliminar o recargar                                                     |
 
 ### Escritorio `host.showMessageBox`

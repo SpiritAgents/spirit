@@ -127,6 +127,7 @@ my-extension/
 | `desktop-ui`                   | 必須與 `contributes.desktop` 配對                                        |
 | `desktop-composer-attachments` | 允許 Desktop 工作區分頁將程式碼片段或差異附加至使用中的 composer         |
 | `cli-ui`                       | 必須與 `contributes.cli` 配對                                            |
+| `desktop-webview-debugger`     | 與 `desktop-webview-control` 一起宣告時，允許後端在自己分頁的 Web 檢視上開啟頁面層級的 CDP 工作階段 |
 | `mcp`                 | 必須與 `contributes.mcp` 配對；載入套件根目錄 `mcp.json`        |
 | `hooks`               | 必須與 `contributes.hooks` 配對；載入套件根目錄 `hooks.json`    |
 | `skills`              | 必須與 `contributes.skills` 配對；載入 `skills/<name>/SKILL.md` |
@@ -240,6 +241,48 @@ Token 角色：`default`、`primary`、`secondary`、`muted`、`accent`、`succe
 
 在 `tools/call` 期間，若客戶端宣告了 `experimental["spirit/ui"]`，捆綁 MCP 可發出 JSON-RPC 請求 `spirit/ui/open`（`{ viewId, params }`）。{{product.name|mdx}} 只開啟同一擴充功能在 `contributes.desktop.views` 宣告的 View；使用者/工作區 MCP 一律拒絕。Dialog 會擋住這次 `tools/call`，`close(result)` 的結果回到同一條請求。無視窗宿主回傳 `{ "kind": "unavailable", "reason": "host-has-no-ui" }`，工具應自行降級。若需由 MCP 伺服器直接提供的互動式工具 UI，而非擴充功能擁有的 Desktop 強制回應視窗，請改用標準的 [MCP Apps](../customize/mcp.mdx#mcp-apps)（`ui://` 資源）。
 
+### 擴充功能內託管的 MCP 伺服器
+
+`mcp.json` 中 `"transport": { "type": "extension" }` 的伺服器在擴充功能內部執行，而不是作為獨立處理程序或 URL。在 `mcpServers` 中以伺服器名稱匯出工廠函式；{{product.name|mdx}} 每建立一個 MCP 客戶端連線就呼叫一次，並將回傳的伺服器連接到與 MCP SDK `Transport` 同形的傳輸上，因此 SDK 的 `McpServer` 可直接使用。
+
+```json
+{
+  "servers": {
+    "notes": { "displayName": "Notes", "transport": { "type": "extension" } }
+  }
+}
+```
+
+```js
+import { McpServer } from "@modelcontextprotocol/server";
+
+export const mcpServers = {
+  notes: ({ host }) => {
+    const server = new McpServer({ name: "notes", version: "1.0.0" });
+    // server.registerTool(...)
+    return server;
+  },
+};
+```
+
+在 Desktop 上，`host` 是 Desktop 動作宿主（`tabs`、`webViews`、`ui`、`openExternal`）。它不綁定視窗，因此分頁 API 預設作用於目前聚焦的視窗。Desktop 透過與守護程式的連線將這些工具提供給所有工作階段，包括同一守護程式上的 CLI 工作階段；Desktop 未執行時這些工具會消失。Desktop 未提供時，支援 `cli` 宿主的擴充功能的伺服器由守護程式本身執行，`host` 為 `{}`。
+
+### 依資源核准（`spirit/access`）
+
+任何 MCP 工具都可以宣告 `_meta["spirit/access"]`，讓使用者對一個資源每個工作階段只核准一次，而不是每次呼叫都核准：
+
+| 宣告                                                   | 效果                                                                                                         |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `{ "scope": "tab", "argument": "tabId" }`              | 呼叫作用於該字串參數指定的資源。同一個鍵首次呼叫時詢問；之後該伺服器所有相同 scope、相同鍵的工具都不再詢問 |
+| `{ "scope": "tab", "creates": true }`                  | 每次呼叫都詢問。結果在 `_meta["spirit/access"].granted` 中列出的鍵在本工作階段內獲准                        |
+| `"paths": [{ "argument": "paths", "access": "read" }]` | 字串或字串陣列形式的路徑參數依 `read_file` 規則授權，並以正規化的絕對路徑轉送                                |
+
+詢問前，{{product.name|mdx}} 會傳送請求 `spirit/access/resolve`（`{ name, arguments }`）。伺服器回傳 `{ subject }`，即核准中顯示的簡短文字（「是否允許 {{product.name|mdx}} 使用 `{subject}`？」）；資源不存在時回傳錯誤，呼叫直接失敗而不詢問。核准記錄保存在根工作階段的記憶體中，並與其子智慧體共用。一次呼叫若同時需要多項核准（新資源加工作區外檔案）會被拒絕。
+
+### Desktop Web 檢視偵錯工具
+
+宣告 `desktop-webview-debugger` 後，`host.webViews.attachDebugger(viewId)` 會在擴充功能自己分頁建立的 Web 檢視上回傳一個 Chrome DevTools Protocol 工作階段；`host.webViews.list()` 與 `onChange()` 用於找到這些檢視，`host.tabs.list()` / `host.tabs.open({ activate: false })` 用於在背景管理分頁。只開放頁面層級的 domain：browser、target、storage 與 input domain 會被拒絕，導覽須經 `webViews.navigate` 以套用 URL 原則。工作階段附加期間，隱藏的分頁仍會持續繪製，因此在背景也能擷取畫面；下載會儲存在 {{product.name|mdx}} 管理的儲存空間中，`read_file` 無需核准即可讀取，`downloads()` 會列出它們。
+
 ### `settingsSchema`
 
 | 欄位           | 說明                                                   |
@@ -291,6 +334,7 @@ See the English guide for the Authorization action/view-session contract and the
 | `systemPrompt`    | 靜態系統片段                                                         |
 | `getSystemPrompt` | `() => string \| Promise<string>`。當存在時，用來取代 `systemPrompt` |
 | `onEvent`         | `(event) => void`                                                    |
+| `mcpServers`      | `extension` 傳輸 MCP 伺服器的工廠函式，以伺服器名稱為鍵              |
 | `dispose`         | `() => void`。在移除或重新載入時呼叫                                 |
 
 ### Desktop `host.showMessageBox`

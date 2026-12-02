@@ -128,6 +128,7 @@ The `manifest` object is the extension's runtime declaration: which hosts it sup
 | `desktop-ui`                   | Must be paired with `contributes.desktop`                                        |
 | `desktop-composer-attachments` | Allows Desktop workspace tabs to attach snippets or diffs to the active composer |
 | `cli-ui`                       | Must be paired with `contributes.cli`                                            |
+| `desktop-webview-debugger`     | With `desktop-webview-control`, lets the backend open a page-scoped CDP session on its tabs' web views |
 | `mcp`                 | Must be paired with `contributes.mcp`; loads package-root `mcp.json`      |
 | `hooks`               | Must be paired with `contributes.hooks`; loads package-root `hooks.json`  |
 | `skills`              | Must be paired with `contributes.skills`; loads `skills/<name>/SKILL.md`  |
@@ -240,6 +241,48 @@ Bundled HTTP MCP headers may use `${extension-secret:SLOT}` and `${extension-sec
 These contributions overlay into the agent session when the extension is enabled. They do not appear in **Settings → MCPs | Hooks | Skills | Rules**. On a name conflict, workspace wins, then user, then extension.
 
 During `tools/call`, a bundled MCP server may send a JSON-RPC request `spirit/ui/open` with `{ viewId, params }` when the client advertised `experimental["spirit/ui"]`. {{product.name|mdx}} only opens a view declared by the same extension in `contributes.desktop.views`. User and workspace MCP servers are rejected. The Dialog stays open while that `tools/call` is in flight; `close(result)` returns on the same request. Hosts without a window respond `{ "kind": "unavailable", "reason": "host-has-no-ui" }` — the tool should degrade. For interactive tool UIs served directly by an MCP server rather than extension-owned Desktop modal views, use standard [MCP Apps](../customize/mcp.mdx#mcp-apps) (`ui://` resources).
+
+### Extension-hosted MCP servers
+
+A server in `mcp.json` with `"transport": { "type": "extension" }` runs inside the extension instead of as a process or URL. Export a factory under the server name from `mcpServers`; {{product.name|mdx}} calls it once per MCP client connection and connects the returned server to a transport shaped like the MCP SDK `Transport`, so an SDK `McpServer` works as is.
+
+```json
+{
+  "servers": {
+    "notes": { "displayName": "Notes", "transport": { "type": "extension" } }
+  }
+}
+```
+
+```js
+import { McpServer } from "@modelcontextprotocol/server";
+
+export const mcpServers = {
+  notes: ({ host }) => {
+    const server = new McpServer({ name: "notes", version: "1.0.0" });
+    // server.registerTool(...)
+    return server;
+  },
+};
+```
+
+On Desktop, `host` is the Desktop action host (`tabs`, `webViews`, `ui`, `openExternal`). It is not bound to a window, so tab APIs default to the focused one. Desktop serves the tools over its daemon connection to every session, including CLI sessions on the same daemon, and they disappear while Desktop is not running. When Desktop does not serve them, servers of extensions that support the `cli` host run in the daemon itself, with `host` as `{}`.
+
+### Per-resource approvals (`spirit/access`)
+
+Any MCP tool can declare `_meta["spirit/access"]` so the person approves a resource once per session instead of every call:
+
+| Declaration                              | Effect                                                                                                                                  |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `{ "scope": "tab", "argument": "tabId" }` | The call uses the resource named by that string argument. The first call on a key asks; after that, every tool of the server with the same scope and key runs without asking |
+| `{ "scope": "tab", "creates": true }`    | Each call asks. Keys the result lists in `_meta["spirit/access"].granted` are approved for the session                                   |
+| `"paths": [{ "argument": "paths", "access": "read" }]` | String or string-array path arguments are authorized like `read_file` and forwarded as canonical absolute paths              |
+
+Before asking, {{product.name|mdx}} sends the request `spirit/access/resolve` with `{ name, arguments }`. Answer `{ subject }`, the short text in the approval ("Allow {{product.name|mdx}} to use `{subject}`?"), or an error when the resource does not exist, which fails the call without asking. Approvals stay in memory for the root session and are shared with its subagents. A call that would need several approvals at once (a new resource and an outside file) is refused.
+
+### Desktop web view debugger
+
+With `desktop-webview-debugger`, `host.webViews.attachDebugger(viewId)` returns a Chrome DevTools Protocol session on a web view created by one of the extension's tabs; `host.webViews.list()` and `onChange()` find those views, and `host.tabs.list()` / `host.tabs.open({ activate: false })` manage tabs in the background. Only page-scoped domains are available: browser, target, storage, and input domains are refused, and navigation goes through `webViews.navigate` so the URL policy applies. While a session is attached, a hidden tab keeps painting, so captures work in the background, and downloads are saved to {{product.name|mdx}}-managed storage that `read_file` can read without approval; `downloads()` lists them.
 
 ### `settingsSchema`
 
@@ -391,6 +434,7 @@ Return an object, or export the same fields from the module.
 | `systemPrompt`    | Static system fragment                                                         |
 | `getSystemPrompt` | `() => string \| Promise<string>`. Used instead of `systemPrompt` when present |
 | `onEvent`         | `(event) => void`                                                              |
+| `mcpServers`      | Factories for `extension`-transport MCP servers, keyed by server name          |
 | `dispose`         | `() => void`. Called on remove or reload                                       |
 
 ### Desktop `host.showMessageBox`
