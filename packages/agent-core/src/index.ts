@@ -29,6 +29,7 @@ export { bedrockApiBaseFromRegion } from "./bedrock/index.js";
 export * from "./llm-fetch.js";
 export * from "./llm-retry.js";
 export * from "./transport-factory.js";
+export * from "./provider-transport.js";
 export * from "./openai/index.js";
 export * from "./anthropic/index.js";
 export * from "./bedrock/index.js";

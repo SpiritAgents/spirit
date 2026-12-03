@@ -66,12 +66,26 @@ export interface LlmDocumentContentPart extends JsonObject {
   path: string;
 }
 
+export interface LlmReasoningContentPart extends JsonObject {
+  type: "reasoning";
+  text: string;
+}
+
+export interface LlmProviderToolContentPart extends JsonObject {
+  type: "provider-tool";
+  id: string;
+  name: string;
+  status: "done" | "error";
+}
+
 export type LlmContentPart =
   | LlmTextContentPart
   | LlmImageContentPart
   | LlmVideoContentPart
   | LlmAudioContentPart
-  | LlmDocumentContentPart;
+  | LlmDocumentContentPart
+  | LlmReasoningContentPart
+  | LlmProviderToolContentPart;
 export type LlmMessageContent = LlmContentPart[];
 
 export interface LlmMessage {
@@ -309,6 +323,14 @@ export function cloneLlmMessageContent(content: readonly LlmContentPart[]): LlmM
   return content.map((part) => {
     if (part.type === "text") {
       return { type: "text", text: part.text };
+    }
+
+    if (part.type === "reasoning") {
+      return { type: "reasoning", text: part.text };
+    }
+
+    if (part.type === "provider-tool") {
+      return cloneLlmProviderState(part) as LlmProviderToolContentPart;
     }
 
     if (part.type === "video") {
@@ -643,7 +665,9 @@ export type ToolAgentRoundCompletion<State = JsonValue> =
   | {
       kind: "failure";
       error: string;
-      providerError?: import("./openai/ai-sdk-provider-error.js").ProviderErrorDetail;
+      errorKind?: import("@spiritagent/provider").ProviderErrorKind;
+      retryable?: boolean;
+      providerError?: import("@spiritagent/provider").ProviderErrorDetail;
       requestTrace: JsonValue[];
     };
 
@@ -655,6 +679,20 @@ export type LlmStreamEvent =
       toolName: string;
       argumentsJson: string;
     }
+  | {
+      kind: "provider-tool";
+      id: string;
+      name: string;
+      label?: string;
+      phase: "start" | "done" | "error";
+      input?: JsonValue;
+      output?: JsonValue;
+      expandable?: boolean;
+    }
+  | {
+      kind: "usage";
+      usage: LlmTokenUsage;
+    }
   | { kind: "assistant-chunk"; text: string }
   | {
       kind: "history-compacted";
@@ -665,7 +703,9 @@ export type LlmStreamEvent =
   | {
       kind: "error";
       error: string;
-      providerError?: import("./openai/ai-sdk-provider-error.js").ProviderErrorDetail;
+      errorKind?: import("@spiritagent/provider").ProviderErrorKind;
+      retryable?: boolean;
+      providerError?: import("@spiritagent/provider").ProviderErrorDetail;
     };
 
 export interface StartedToolAgentRound<State = JsonValue> {
@@ -916,6 +956,7 @@ export interface ToolExecutor<
 
 export interface CompactHistoryManualContext {
   transcriptDirPath?: string;
+  signal?: AbortSignal;
 }
 
 export interface LlmTransport<Config, State = JsonValue> {

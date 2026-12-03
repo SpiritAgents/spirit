@@ -189,6 +189,7 @@
     "@modelcontextprotocol/ext-apps": "2.1.0",
     "@spiritagent/code-mode": "workspace:*",
     "@spiritagent/product": "workspace:*",
+    "@spiritagent/provider": "workspace:*",
     "ai": "7.0.137",
     "google-auth-library": "10.9.1",
     "undici": "8.12.2",
@@ -197,6 +198,7 @@
   "devDependencies": {
     "@spiritagent/code-mode": "workspace:*",
     "@spiritagent/product": "workspace:*",
+    "@spiritagent/provider": "workspace:*",
     "@types/node": "26.6.6",
     "typescript": "7.0.2",
     "vitest": "^5.1.0"

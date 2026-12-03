@@ -234,6 +234,16 @@ export type RuntimeEvent<ToolRequest> =
       argumentsJson: string;
     }
   | {
+      kind: "provider-tool";
+      id: string;
+      name: string;
+      label?: string;
+      phase: "start" | "done" | "error";
+      input?: JsonValue;
+      output?: JsonValue;
+      expandable?: boolean;
+    }
+  | {
       kind: "tool-execution-ui-updated";
       toolCallId: string;
       toolName: string;
@@ -747,6 +757,7 @@ export interface PendingAutoHistoryCompaction<State, ToolRequest> {
   compactedHistory: LlmMessage[] | undefined;
   result: RuntimeCompactionRecord | undefined;
   failure: string | undefined;
+  abortController?: AbortController;
 }
 
 export interface PendingManualHistoryCompaction {
@@ -754,6 +765,7 @@ export interface PendingManualHistoryCompaction {
   compactedHistory: LlmMessage[] | undefined;
   result: RuntimeCompactionRecord | undefined;
   failure: string | undefined;
+  abortController?: AbortController;
 }
 
 export type PendingHistoryCompaction<State, ToolRequest> =

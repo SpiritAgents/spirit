@@ -294,7 +294,8 @@ export async function runTurnLoop<Config, State, ToolRequest>(
       runtime.appendTrace(completion.requestTrace, turn);
 
       if (
-        runtime.options.llmTransport.isContextOverflowError(completion.error) &&
+        (completion.errorKind === "context-overflow" ||
+          runtime.options.llmTransport.isContextOverflowError(completion.error)) &&
         turn.autoCompactAttempts < (runtime.options.maxAutoCompactRetries ?? 1)
       ) {
         turn.autoCompactAttempts += 1;
@@ -697,7 +698,8 @@ export async function handlePendingToolAgentRoundCompletion<Config, State, ToolR
     runtime.appendTrace(completion.requestTrace, pending.turn);
 
     if (
-      runtime.options.llmTransport.isContextOverflowError(completion.error) &&
+      (completion.errorKind === "context-overflow" ||
+        runtime.options.llmTransport.isContextOverflowError(completion.error)) &&
       pending.turn.autoCompactAttempts < (runtime.options.maxAutoCompactRetries ?? 1)
     ) {
       pending.turn.autoCompactAttempts += 1;

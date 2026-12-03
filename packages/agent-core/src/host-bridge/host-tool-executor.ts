@@ -135,6 +135,10 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   private videoGenerationAvailable = false;
   private approvalLevel: LazyToolGatewayApprovalLevel = "default";
   private transportConfigForToolDefinitions: LlmTransportConfig | undefined;
+  private modelProfileForToolDefinitions:
+    | import("@spiritagent/provider").ResolvedModelProfile
+    | undefined;
+  private webFetchEnabledOverride: boolean | undefined;
   private resolvedProviderToolsCache: ResolvedProviderTools = EMPTY_RESOLVED_PROVIDER_TOOLS;
   private hostToolDescriptionHints: HostToolDescriptionHint[] = [];
   private subagentLanguageModelSelectorResolver: (() => readonly string[]) | undefined;
@@ -152,6 +156,18 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
 
   setTransportConfigForToolDefinitions(config: LlmTransportConfig | undefined): void {
     this.transportConfigForToolDefinitions = config;
+    this.refreshMergedToolDefinitions();
+  }
+
+  /** Sets the resolved model profile used to drive declaration-based tool selection (`apply_patch`). */
+  setModelProfile(profile: import("@spiritagent/provider").ResolvedModelProfile | undefined): void {
+    this.modelProfileForToolDefinitions = profile;
+    this.refreshMergedToolDefinitions();
+  }
+
+  /** Explicitly toggles `web_fetch` tool exposure without coupling to a legacy transport config. */
+  setWebFetchEnabled(enabled: boolean): void {
+    this.webFetchEnabledOverride = enabled;
     this.refreshMergedToolDefinitions();
   }
 
@@ -948,17 +964,21 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     if (!this.videoGenerationAvailable && Array.isArray(hostDefinitions)) {
       hostDefinitions = filterToolDefinitionByName(hostDefinitions, "generate_video");
     }
-    if (
-      this.transportConfigForToolDefinitions?.webFetchEnabled === false &&
-      Array.isArray(hostDefinitions)
-    ) {
+    const webFetchDisabled =
+      this.webFetchEnabledOverride !== undefined
+        ? !this.webFetchEnabledOverride
+        : this.transportConfigForToolDefinitions?.webFetchEnabled === false;
+    if (webFetchDisabled && Array.isArray(hostDefinitions)) {
       hostDefinitions = filterToolDefinitionByName(hostDefinitions, "web_fetch");
     }
     const useApplyPatch =
-      this.transportConfigForToolDefinitions !== undefined &&
-      shouldUseApplyPatchFileTools(this.transportConfigForToolDefinitions, {
-        agentMode: this.agentMode,
-      });
+      this.modelProfileForToolDefinitions !== undefined
+        ? this.modelProfileForToolDefinitions.applyPatch === true &&
+          !isPlanAgentMode(this.agentMode)
+        : this.transportConfigForToolDefinitions !== undefined &&
+          shouldUseApplyPatchFileTools(this.transportConfigForToolDefinitions, {
+            agentMode: this.agentMode,
+          });
     if (useApplyPatch && Array.isArray(hostDefinitions)) {
       hostDefinitions = [
         ...filterLegacyHostFileToolDefinitions(hostDefinitions),

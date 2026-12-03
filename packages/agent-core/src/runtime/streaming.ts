@@ -545,6 +545,36 @@ export async function handlePendingStreamEvent<Config, State, ToolRequest>(
     return false;
   }
 
+  if (event.kind === "provider-tool") {
+    const isTerminal = event.phase === "done" || event.phase === "error";
+    if (isTerminal) {
+      runtime.providerBuiltinToolTerminalSeenInStreamRoundStore = true;
+    }
+    runtime.awaitingPostBuiltInToolStreamDeltaStore = isTerminal;
+    if (runtime.thinkingTextStore.trim()) {
+      finalizeInFlightStreamThinking(runtime);
+    }
+    runtime.emitEvent({
+      kind: "provider-tool",
+      id: event.id,
+      name: event.name,
+      ...(event.label !== undefined ? { label: event.label } : {}),
+      phase: event.phase,
+      ...(event.input !== undefined ? { input: event.input } : {}),
+      ...(event.output !== undefined ? { output: event.output } : {}),
+      ...(event.expandable !== undefined ? { expandable: event.expandable } : {}),
+    });
+    return false;
+  }
+
+  if (event.kind === "usage") {
+    runtime.emitEvent({
+      kind: "context-usage-updated",
+      usage: event.usage,
+    });
+    return false;
+  }
+
   if (event.kind === "assistant-chunk") {
     runtime.awaitingPostBuiltInToolStreamDeltaStore = false;
     if (runtime.thinkingTextStore.trim()) {
@@ -665,7 +695,8 @@ export async function handlePendingStreamEvent<Config, State, ToolRequest>(
   }
 
   if (
-    runtime.options.llmTransport.isContextOverflowError(event.error) &&
+    (event.errorKind === "context-overflow" ||
+      runtime.options.llmTransport.isContextOverflowError(event.error)) &&
     pending.turn.autoCompactAttempts < (runtime.options.maxAutoCompactRetries ?? 1)
   ) {
     pending.turn.autoCompactAttempts += 1;
@@ -715,7 +746,8 @@ export async function handlePendingStreamingCompletion<Config, State, ToolReques
     runtime.appendTrace(completion.requestTrace, pending.turn);
 
     if (
-      runtime.options.llmTransport.isContextOverflowError(completion.error) &&
+      (completion.errorKind === "context-overflow" ||
+        runtime.options.llmTransport.isContextOverflowError(completion.error)) &&
       pending.turn.autoCompactAttempts < (runtime.options.maxAutoCompactRetries ?? 1)
     ) {
       pending.turn.autoCompactAttempts += 1;

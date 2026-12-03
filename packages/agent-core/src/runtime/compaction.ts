@@ -216,13 +216,17 @@ export function launchHistoryCompaction<Config, State, ToolRequest>(
   archiveSourceHistory: LlmMessage[],
 ): void {
   runtime.pendingHistoryCompaction = pending;
+  const abortController = new AbortController();
+  pending.abortController = abortController;
 
   void (async () => {
     try {
       const transcriptDirPath =
         await runtime.syncSessionTranscriptFromHistory(archiveSourceHistory);
-      const compactionContext: CompactHistoryManualContext | undefined =
-        transcriptDirPath !== undefined ? { transcriptDirPath } : undefined;
+      const compactionContext: CompactHistoryManualContext = {
+        ...(transcriptDirPath !== undefined ? { transcriptDirPath } : {}),
+        signal: abortController.signal,
+      };
 
       const result = await runtime.options.llmTransport.compactHistoryManual(
         runtime.options.config,

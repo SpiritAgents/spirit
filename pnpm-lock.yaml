@@ -1245,6 +1245,9 @@ importers:
       '@spiritagent/product':
         specifier: workspace:*
         version: link:../product
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../provider
       ai:
         specifier: 7.0.137
         version: 7.0.137(zod@4.6.6)
