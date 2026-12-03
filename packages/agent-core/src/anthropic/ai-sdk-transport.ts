@@ -23,6 +23,7 @@ import {
 } from "../openai/json-schema.js";
 import { buildAiSdkUserImageFilePartFromUrl } from "../ai-sdk-image-url-part.js";
 import { readAiSdkUsage } from "../ai-sdk-usage.js";
+import { isContextOverflowErrorMessage } from "../context-overflow.js";
 import {
   hostToolArgumentsReadyForEarlyStreamingPreview,
   hostToolArgumentsReadyForPreview,
@@ -473,13 +474,7 @@ export class AiSdkAnthropicTransport
   }
 
   isContextOverflowError(error: string): boolean {
-    const normalized = error.toLowerCase();
-    return (
-      normalized.includes("context length") ||
-      normalized.includes("maximum context length") ||
-      normalized.includes("too many tokens") ||
-      normalized.includes("context_window_exceeded")
-    );
+    return isContextOverflowErrorMessage(error);
   }
 
   llmHistoryAsApiMessages(history: LlmMessage[]): JsonValue[] {

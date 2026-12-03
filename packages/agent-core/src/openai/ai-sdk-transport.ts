@@ -62,6 +62,7 @@ import {
   type ToolAgentState,
 } from "../tool-agent.js";
 import { renderAiSdkProviderError } from "./ai-sdk-provider-error.js";
+import { isContextOverflowErrorMessage } from "../context-overflow.js";
 import { readAiSdkUsage } from "../ai-sdk-usage.js";
 import {
   buildOpenAiRequestTrace,
@@ -598,13 +599,7 @@ export class AiSdkOpenAiCompatibleTransport
   }
 
   isContextOverflowError(error: string): boolean {
-    const normalized = error.toLowerCase();
-    return (
-      normalized.includes("context length") ||
-      normalized.includes("maximum context length") ||
-      normalized.includes("too many tokens") ||
-      normalized.includes("context_window_exceeded")
-    );
+    return isContextOverflowErrorMessage(error);
   }
 
   llmHistoryAsApiMessages(history: LlmMessage[]): JsonValue[] {
