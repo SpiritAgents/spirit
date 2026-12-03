@@ -515,6 +515,14 @@ function stateMessagesToNeutral(state: ToolAgentState): {
         (p): p is LlmContentPart => isJsonObject(p) && typeof p.type === "string",
       );
     }
+    if (
+      role === "assistant" &&
+      typeof entry.reasoning === "string" &&
+      entry.reasoning.length > 0 &&
+      !content.some((part) => part.type === "reasoning")
+    ) {
+      content = [{ type: "reasoning", text: entry.reasoning }, ...content];
+    }
 
     const toolCallId =
       typeof entry.toolCallId === "string"
@@ -627,18 +635,29 @@ export class ProviderContractLlmTransport implements LlmTransport<
               ev.result.assistant,
               ev.result.providerState,
             );
+            const assistantText = llmMessageTextContent(llmAssistant.content);
+            const reasoningText = llmAssistant.content
+              .filter(
+                (part): part is { type: "reasoning"; text: string } => part.type === "reasoning",
+              )
+              .map((part) => part.text)
+              .join("");
             const nextState: ToolAgentState = {
               messages: [
                 ...state.messages,
                 {
                   role: "assistant",
-                  content: llmAssistant.content as unknown as JsonValue,
+                  content: assistantText,
+                  ...(reasoningText ? { reasoning: reasoningText } : {}),
                   ...(llmAssistant.toolCalls
                     ? {
-                        toolCalls: llmAssistant.toolCalls.map((c) => ({
+                        tool_calls: llmAssistant.toolCalls.map((c) => ({
                           id: c.id,
-                          name: c.name,
-                          argumentsJson: c.argumentsJson,
+                          type: "function",
+                          function: {
+                            name: c.name,
+                            arguments: c.argumentsJson,
+                          },
                         })),
                       }
                     : {}),

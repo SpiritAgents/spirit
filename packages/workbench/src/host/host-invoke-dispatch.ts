@@ -19,6 +19,47 @@ export interface HostCommandDelegate {
     request: CommandPayloads["completeChatGptOAuth"]["request"],
   ): Promise<unknown>;
   cancelChatGptOAuth(request: CommandPayloads["cancelChatGptOAuth"]["request"]): Promise<unknown>;
+  providerListCatalog(
+    request?: CommandPayloads["providerListCatalog"]["request"],
+  ): Promise<unknown>;
+  providerListInstances(
+    request?: CommandPayloads["providerListInstances"]["request"],
+  ): Promise<unknown>;
+  providerConnect(request: CommandPayloads["providerConnect"]["request"]): Promise<unknown>;
+  providerUpdateInstance(
+    request: CommandPayloads["providerUpdateInstance"]["request"],
+  ): Promise<unknown>;
+  providerDisconnect(request: CommandPayloads["providerDisconnect"]["request"]): Promise<unknown>;
+  providerTestConnection(
+    request: CommandPayloads["providerTestConnection"]["request"],
+  ): Promise<unknown>;
+  providerModelsList(request: CommandPayloads["providerModelsList"]["request"]): Promise<unknown>;
+  providerModelsRefresh(
+    request: CommandPayloads["providerModelsRefresh"]["request"],
+  ): Promise<unknown>;
+  providerModelsAdd(request: CommandPayloads["providerModelsAdd"]["request"]): Promise<unknown>;
+  providerModelsRemove(
+    request: CommandPayloads["providerModelsRemove"]["request"],
+  ): Promise<unknown>;
+  providerModelsUpdate(
+    request: CommandPayloads["providerModelsUpdate"]["request"],
+  ): Promise<unknown>;
+  providerAuthBegin(request: CommandPayloads["providerAuthBegin"]["request"]): Promise<unknown>;
+  providerAuthPoll(request: CommandPayloads["providerAuthPoll"]["request"]): Promise<unknown>;
+  providerAuthCancel(request: CommandPayloads["providerAuthCancel"]["request"]): Promise<unknown>;
+  providerMediaGenerateImage(
+    request: CommandPayloads["providerMediaGenerateImage"]["request"],
+  ): Promise<unknown>;
+  providerMediaGenerateVideo(
+    request: CommandPayloads["providerMediaGenerateVideo"]["request"],
+  ): Promise<unknown>;
+  providerCodeCompletionRequest(
+    request: CommandPayloads["providerCodeCompletionRequest"]["request"],
+  ): Promise<unknown>;
+  providerWorktreeGenerateNames(
+    request: CommandPayloads["providerWorktreeGenerateNames"]["request"],
+  ): Promise<unknown>;
+  providerMigrate(request?: CommandPayloads["providerMigrate"]["request"]): Promise<unknown>;
   openExternalUrl(request: CommandPayloads["openExternalUrl"]["request"]): Promise<unknown>;
   fetchLinkPreview(request: CommandPayloads["fetchLinkPreview"]["request"]): Promise<unknown>;
   addMcpServer(request: CommandPayloads["addMcpServer"]["request"]): Promise<unknown>;
@@ -251,6 +292,27 @@ const hostCommandDispatch = {
   beginChatGptOAuth: (host, payload) => host.beginChatGptOAuth(payload?.request),
   completeChatGptOAuth: (host, payload) => host.completeChatGptOAuth(payload.request),
   cancelChatGptOAuth: (host, payload) => host.cancelChatGptOAuth(payload.request),
+  providerListCatalog: (host, payload) => host.providerListCatalog(payload?.request),
+  providerListInstances: (host, payload) => host.providerListInstances(payload?.request),
+  providerConnect: (host, payload) => host.providerConnect(payload.request),
+  providerUpdateInstance: (host, payload) => host.providerUpdateInstance(payload.request),
+  providerDisconnect: (host, payload) => host.providerDisconnect(payload.request),
+  providerTestConnection: (host, payload) => host.providerTestConnection(payload.request),
+  providerModelsList: (host, payload) => host.providerModelsList(payload.request),
+  providerModelsRefresh: (host, payload) => host.providerModelsRefresh(payload.request),
+  providerModelsAdd: (host, payload) => host.providerModelsAdd(payload.request),
+  providerModelsRemove: (host, payload) => host.providerModelsRemove(payload.request),
+  providerModelsUpdate: (host, payload) => host.providerModelsUpdate(payload.request),
+  providerAuthBegin: (host, payload) => host.providerAuthBegin(payload.request),
+  providerAuthPoll: (host, payload) => host.providerAuthPoll(payload.request),
+  providerAuthCancel: (host, payload) => host.providerAuthCancel(payload.request),
+  providerMediaGenerateImage: (host, payload) => host.providerMediaGenerateImage(payload.request),
+  providerMediaGenerateVideo: (host, payload) => host.providerMediaGenerateVideo(payload.request),
+  providerCodeCompletionRequest: (host, payload) =>
+    host.providerCodeCompletionRequest(payload.request),
+  providerWorktreeGenerateNames: (host, payload) =>
+    host.providerWorktreeGenerateNames(payload.request),
+  providerMigrate: (host, payload) => host.providerMigrate(payload?.request),
   openExternalUrl: (host, payload) => host.openExternalUrl(payload.request),
   fetchLinkPreview: (host, payload) => host.fetchLinkPreview(payload.request),
   addMcpServer: (host, payload) => host.addMcpServer(payload.request),

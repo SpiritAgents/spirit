@@ -99,6 +99,7 @@
     "@spiritagent/agent-core": "workspace:*",
     "@spiritagent/automations": "workspace:*",
     "@spiritagent/config": "workspace:*",
+    "@spiritagent/provider": "workspace:*",
     "@spiritagent/remote-control": "workspace:*",
     "@spiritagent/ui": "workspace:*"
   },
@@ -106,6 +107,7 @@
     "@spiritagent/agent-core": "workspace:*",
     "@spiritagent/automations": "workspace:*",
     "@spiritagent/config": "workspace:*",
+    "@spiritagent/provider": "workspace:*",
     "@spiritagent/remote-control": "workspace:*",
     "@spiritagent/ui": "workspace:*",
     "@types/node": "26.6.6",

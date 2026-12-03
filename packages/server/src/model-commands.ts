@@ -1,8 +1,17 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+
 import { listProviderPresets } from "@spiritagent/agent-core/provider-presets";
 import { buildFormattedDisplayTitlesFromIds } from "@spiritagent/agent-core/model-catalog/id-display-title";
 import type { DesktopSnapshot } from "@spiritagent/api/types";
 import { hasStoredChatGptOAuthCredentials } from "@spiritagent/config/chatgpt-oauth";
+import { writeJsonAtomic } from "@spiritagent/config/atomic-file";
 import { resolveProviderApiKeyResolution } from "@spiritagent/config/credentials";
+import {
+  isLegacySpiritConfig,
+  validateExtensionProviderConfigShell,
+} from "@spiritagent/config/provider-config";
+import { withSpiritConfigWriteLock } from "@spiritagent/config/write-lock";
 import {
   addModelCommand,
   addProviderModelsCommand,
@@ -17,9 +26,12 @@ import {
   loadHostMetadata,
   runWithSpiritDataDir,
 } from "@spiritagent/sessions/host/storage";
-import { saveConfig } from "@spiritagent/sessions/host/storage";
 import { buildModelCatalogHints } from "@spiritagent/sessions/host/model-config";
-import { assertSpiritConfigSchemaVersion, validateSpiritConfig } from "@spiritagent/config";
+import {
+  assertSpiritConfigSchemaVersion,
+  SPIRIT_CONFIG_SCHEMA_VERSION,
+  validateSpiritConfig,
+} from "@spiritagent/config";
 
 function modelContext(): HostModelCommandContext {
   return {
@@ -50,25 +62,101 @@ export async function executeHostModelCommand(
   params: Record<string, unknown>,
   spiritDataDir: string,
 ): Promise<unknown> {
-  return runWithSpiritDataDir(spiritDataDir, () => executeHostModelCommandInScope(method, params));
+  return runWithSpiritDataDir(spiritDataDir, () =>
+    executeHostModelCommandInScope(method, params, spiritDataDir),
+  );
+}
+
+async function readRawConfigRecord(
+  spiritDataDir: string,
+): Promise<Record<string, unknown> | undefined> {
+  const filePath = path.join(spiritDataDir, "config.json");
+  try {
+    const raw = JSON.parse(await readFile(filePath, "utf8")) as unknown;
+    return typeof raw === "object" && raw !== null && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : undefined;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return undefined;
+    }
+    throw error;
+  }
 }
 
 async function executeHostModelCommandInScope(
   method: string,
   params: Record<string, unknown>,
+  spiritDataDir: string,
 ): Promise<unknown> {
   if (method === "host.getConfig") {
+    const raw = await readRawConfigRecord(spiritDataDir);
+    if (
+      raw &&
+      !isLegacySpiritConfig(raw) &&
+      Array.isArray(raw["providers"]) &&
+      raw["providers"].length > 0
+    ) {
+      return validateExtensionProviderConfigShell(raw);
+    }
     return loadConfig();
   }
   if (method === "host.validateConfig") {
     const config = params["config"];
     assertSpiritConfigSchemaVersion(config);
-    validateSpiritConfig(config);
+    if (
+      typeof config === "object" &&
+      config !== null &&
+      !Array.isArray(config) &&
+      !isLegacySpiritConfig(config) &&
+      Array.isArray((config as Record<string, unknown>)["providers"]) &&
+      ((config as Record<string, unknown>)["providers"] as unknown[]).length > 0
+    ) {
+      validateExtensionProviderConfigShell(config);
+    } else {
+      validateSpiritConfig(config);
+    }
     return { ok: true };
   }
   if (method === "host.replaceConfig") {
-    await saveConfig(params["config"] as never);
-    return loadConfig();
+    const incoming = params["config"];
+    if (typeof incoming !== "object" || incoming === null || Array.isArray(incoming)) {
+      throw new Error("config must be a JSON object");
+    }
+    const filePath = path.join(spiritDataDir, "config.json");
+    const saved = await withSpiritConfigWriteLock(spiritDataDir, async () => {
+      const current = (await readRawConfigRecord(spiritDataDir)) ?? {
+        schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
+        providers: [],
+      };
+      // Never allow host.replaceConfig to overwrite `providers[]`; mutations to providers
+      // must go through targeted `provider.*` RPCs.
+      const preservedProviders = Array.isArray(current["providers"])
+        ? structuredClone(current["providers"])
+        : [];
+      const next: Record<string, unknown> = {
+        ...(incoming as Record<string, unknown>),
+        schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
+        providers: preservedProviders,
+      };
+      if (current["webHost"] !== undefined) {
+        next["webHost"] = structuredClone(current["webHost"]);
+      }
+      if (isLegacySpiritConfig(next)) {
+        validateSpiritConfig(next);
+      } else {
+        validateExtensionProviderConfigShell(next);
+      }
+      await writeJsonAtomic(filePath, next);
+      return next;
+    });
+    if (
+      isLegacySpiritConfig(saved) ||
+      (Array.isArray(saved["providers"]) && saved["providers"].length === 0)
+    ) {
+      return loadConfig();
+    }
+    return saved;
   }
   if (method === "host.listProviderPresets") {
     return listProviderPresets();

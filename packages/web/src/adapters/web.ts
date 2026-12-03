@@ -246,6 +246,151 @@ export function createWebHostApi(): HostApi {
     cancelChatGptOAuth(request: import("@spiritagent/api/types").CancelChatGptOAuthRequest) {
       return post<{ ok: true }>(baseUrl, "/api/models/chatgpt-oauth/cancel", request);
     },
+    providerListCatalog(request?: import("@spiritagent/api/types").ProviderListCatalogRequest) {
+      const qs = request?.locale ? `?locale=${encodeURIComponent(request.locale)}` : "";
+      return get<import("@spiritagent/api/types").ProviderListCatalogResponse>(
+        baseUrl,
+        `/api/providers/catalog${qs}`,
+      );
+    },
+    providerListInstances(request?: import("@spiritagent/api/types").ProviderListInstancesRequest) {
+      const qs = request?.locale ? `?locale=${encodeURIComponent(request.locale)}` : "";
+      return get<import("@spiritagent/api/types").ProviderListInstancesResponse>(
+        baseUrl,
+        `/api/providers/instances${qs}`,
+      );
+    },
+    providerConnect(request: import("@spiritagent/api/types").ProviderConnectRequest) {
+      return post<import("@spiritagent/api/types").ProviderConnectResponse>(
+        baseUrl,
+        "/api/providers/connect",
+        request,
+      );
+    },
+    providerUpdateInstance(
+      request: import("@spiritagent/api/types").ProviderUpdateInstanceRequest,
+    ) {
+      return post<import("@spiritagent/api/types").ProviderUpdateInstanceResponse>(
+        baseUrl,
+        "/api/providers/update",
+        request,
+      );
+    },
+    providerDisconnect(request: import("@spiritagent/api/types").ProviderDisconnectRequest) {
+      return post<import("@spiritagent/api/types").ProviderDisconnectResponse>(
+        baseUrl,
+        "/api/providers/disconnect",
+        request,
+      );
+    },
+    providerTestConnection(
+      request: import("@spiritagent/api/types").ProviderTestConnectionRequest,
+    ) {
+      return post<import("@spiritagent/api/types").ProviderTestConnectionResponse>(
+        baseUrl,
+        "/api/providers/test-connection",
+        request,
+      );
+    },
+    providerModelsList(request: import("@spiritagent/api/types").ProviderModelsListRequest) {
+      return post<import("@spiritagent/api/types").ProviderModelsListResponse>(
+        baseUrl,
+        "/api/providers/models/list",
+        request,
+      );
+    },
+    providerModelsRefresh(request: import("@spiritagent/api/types").ProviderModelsRefreshRequest) {
+      return post<import("@spiritagent/api/types").ProviderModelsRefreshResponse>(
+        baseUrl,
+        "/api/providers/models/refresh",
+        request,
+      );
+    },
+    providerModelsAdd(request: import("@spiritagent/api/types").ProviderModelsAddRequest) {
+      return post<import("@spiritagent/api/types").ProviderModelsAddResponse>(
+        baseUrl,
+        "/api/providers/models/add",
+        request,
+      );
+    },
+    providerModelsRemove(request: import("@spiritagent/api/types").ProviderModelsRemoveRequest) {
+      return post<import("@spiritagent/api/types").ProviderModelsRemoveResponse>(
+        baseUrl,
+        "/api/providers/models/remove",
+        request,
+      );
+    },
+    providerModelsUpdate(request: import("@spiritagent/api/types").ProviderModelsUpdateRequest) {
+      return post<import("@spiritagent/api/types").ProviderModelsUpdateResponse>(
+        baseUrl,
+        "/api/providers/models/update",
+        request,
+      );
+    },
+    providerAuthBegin(request: import("@spiritagent/api/types").ProviderAuthBeginRequest) {
+      return post<import("@spiritagent/api/types").ProviderAuthBeginResponse>(
+        baseUrl,
+        "/api/providers/auth/begin",
+        request,
+      );
+    },
+    providerAuthPoll(request: import("@spiritagent/api/types").ProviderAuthPollRequest) {
+      return post<import("@spiritagent/api/types").ProviderAuthPollResponse>(
+        baseUrl,
+        "/api/providers/auth/poll",
+        request,
+      );
+    },
+    providerAuthCancel(request: import("@spiritagent/api/types").ProviderAuthCancelRequest) {
+      return post<import("@spiritagent/api/types").ProviderAuthCancelResponse>(
+        baseUrl,
+        "/api/providers/auth/cancel",
+        request,
+      );
+    },
+    providerMediaGenerateImage(
+      request: import("@spiritagent/api/types").ProviderMediaGenerateImageRequest,
+    ) {
+      return post<import("@spiritagent/api/types").ProviderMediaGenerateImageResponse>(
+        baseUrl,
+        "/api/providers/media/generate-image",
+        request,
+      );
+    },
+    providerMediaGenerateVideo(
+      request: import("@spiritagent/api/types").ProviderMediaGenerateVideoRequest,
+    ) {
+      return post<import("@spiritagent/api/types").ProviderMediaGenerateVideoResponse>(
+        baseUrl,
+        "/api/providers/media/generate-video",
+        request,
+      );
+    },
+    providerCodeCompletionRequest(
+      request: import("@spiritagent/api/types").ProviderCodeCompletionRpcRequest,
+    ) {
+      return post<import("@spiritagent/api/types").CodeCompletionResponse>(
+        baseUrl,
+        "/api/providers/code-completion",
+        request,
+      );
+    },
+    providerWorktreeGenerateNames(
+      request: import("@spiritagent/api/types").ProviderWorktreeGenerateNamesRequest,
+    ) {
+      return post<import("@spiritagent/api/types").ProviderWorktreeGenerateNamesResponse>(
+        baseUrl,
+        "/api/providers/worktree/generate-names",
+        request,
+      );
+    },
+    providerMigrate(request?: import("@spiritagent/api/types").ProviderMigrateRequest) {
+      return post<import("@spiritagent/api/types").ProviderMigrateResponse>(
+        baseUrl,
+        "/api/providers/migrate",
+        request ?? {},
+      );
+    },
     async openExternalUrl(request: import("@spiritagent/api/types").OpenExternalUrlRequest) {
       if (typeof window !== "undefined") {
         window.open(request.url, "_blank", "noopener,noreferrer");

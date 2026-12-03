@@ -12,6 +12,7 @@ import type {
 import type { JsonObject } from "@spiritagent/agent-core";
 import type { ModelReasoningEffort } from "@spiritagent/agent-core/reasoning-effort";
 import type { RemoteControlPendingPairing } from "@spiritagent/remote-control";
+export * from "./provider-types.js";
 import type {
   EffortSemantics,
   ModelEffort,

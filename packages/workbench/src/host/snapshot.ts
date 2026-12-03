@@ -15,7 +15,7 @@ import type {
   DesktopSnapshot,
   McpStatusSnapshot,
 } from "@spiritagent/api/types";
-import type { ProviderEntry } from "@spiritagent/config";
+import { modelRefKey, type ProviderEntry } from "@spiritagent/config";
 import { listProviderPresets } from "@spiritagent/agent-core/provider-presets";
 
 import { buildModelCatalogHints } from "@spiritagent/sessions/host/model-config";
@@ -129,7 +129,7 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
       })),
       models: flattenedModels.map((model) => ({
         ...model,
-        keyConfigured: input.modelKeyPresence[model.name] ?? false,
+        keyConfigured: input.modelKeyPresence[modelRefKey(model.ref)] ?? false,
       })),
       activeModel: input.config.activeModel,
       ...(input.config.imageGenerationModel

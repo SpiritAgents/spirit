@@ -25,12 +25,9 @@ import {
   createPersistedSessionState,
   pushChangedTimelines,
 } from "@spiritagent/sessions/host/session-persistence";
-import { modelExistsInProvider, modelRefKey } from "@spiritagent/config";
-import {
-  resolveApiKeyForConfigModel,
-  spiritDataDir,
-  type DesktopConfigFile,
-} from "@spiritagent/sessions/host/storage";
+import { modelRefKey } from "@spiritagent/config";
+import { spiritDataDir, type DesktopConfigFile } from "@spiritagent/sessions/host/storage";
+import { assertBackgroundModelReady } from "./provider-readiness.js";
 import type { DesktopHostRuntime } from "@spiritagent/sessions/host/runtime";
 import { latestTurnFinalReply } from "@spiritagent/sessions/host/turn-final-reply";
 import { createSessionId } from "@spiritagent/sessions/session-id";
@@ -107,13 +104,12 @@ export async function runDesktopAutomationOnce(
 
   try {
     const modelRef = input.definition.modelRef;
-    if (!modelExistsInProvider(input.config.providers, modelRef.providerId, modelRef.name)) {
-      throw new Error(`Model not found: ${modelRefKey(modelRef)}`);
-    }
-    const apiKey = await resolveApiKeyForConfigModel(input.config, modelRef);
-    if (!apiKey) {
-      throw new Error(`Missing API key for model: ${modelRefKey(modelRef)}`);
-    }
+    await assertBackgroundModelReady({
+      config: input.config,
+      modelRef,
+      missingModelMessage: `Model not found: ${modelRefKey(modelRef)}`,
+      missingCredentialMessage: `Missing API key for model: ${modelRefKey(modelRef)}`,
+    });
 
     const runtimeInput: Parameters<typeof createAutomationRuntime>[0] = {
       definition: input.definition,

@@ -126,6 +126,63 @@ export interface HostApi {
   cancelChatGptOAuth(
     request: import("./types.js").CancelChatGptOAuthRequest,
   ): Promise<{ ok: true }>;
+  providerListCatalog?(
+    request?: import("./provider-types.js").ProviderListCatalogRequest,
+  ): Promise<import("./provider-types.js").ProviderListCatalogResponse>;
+  providerListInstances?(
+    request?: import("./provider-types.js").ProviderListInstancesRequest,
+  ): Promise<import("./provider-types.js").ProviderListInstancesResponse>;
+  providerConnect?(
+    request: import("./provider-types.js").ProviderConnectRequest,
+  ): Promise<import("./provider-types.js").ProviderConnectResponse>;
+  providerUpdateInstance?(
+    request: import("./provider-types.js").ProviderUpdateInstanceRequest,
+  ): Promise<import("./provider-types.js").ProviderUpdateInstanceResponse>;
+  providerDisconnect?(
+    request: import("./provider-types.js").ProviderDisconnectRequest,
+  ): Promise<import("./provider-types.js").ProviderDisconnectResponse>;
+  providerTestConnection?(
+    request: import("./provider-types.js").ProviderTestConnectionRequest,
+  ): Promise<import("./provider-types.js").ProviderTestConnectionResponse>;
+  providerModelsList?(
+    request: import("./provider-types.js").ProviderModelsListRequest,
+  ): Promise<import("./provider-types.js").ProviderModelsListResponse>;
+  providerModelsRefresh?(
+    request: import("./provider-types.js").ProviderModelsRefreshRequest,
+  ): Promise<import("./provider-types.js").ProviderModelsRefreshResponse>;
+  providerModelsAdd?(
+    request: import("./provider-types.js").ProviderModelsAddRequest,
+  ): Promise<import("./provider-types.js").ProviderModelsAddResponse>;
+  providerModelsRemove?(
+    request: import("./provider-types.js").ProviderModelsRemoveRequest,
+  ): Promise<import("./provider-types.js").ProviderModelsRemoveResponse>;
+  providerModelsUpdate?(
+    request: import("./provider-types.js").ProviderModelsUpdateRequest,
+  ): Promise<import("./provider-types.js").ProviderModelsUpdateResponse>;
+  providerAuthBegin?(
+    request: import("./provider-types.js").ProviderAuthBeginRequest,
+  ): Promise<import("./provider-types.js").ProviderAuthBeginResponse>;
+  providerAuthPoll?(
+    request: import("./provider-types.js").ProviderAuthPollRequest,
+  ): Promise<import("./provider-types.js").ProviderAuthPollResponse>;
+  providerAuthCancel?(
+    request: import("./provider-types.js").ProviderAuthCancelRequest,
+  ): Promise<import("./provider-types.js").ProviderAuthCancelResponse>;
+  providerMediaGenerateImage?(
+    request: import("./provider-types.js").ProviderMediaGenerateImageRequest,
+  ): Promise<import("./provider-types.js").ProviderMediaGenerateImageResponse>;
+  providerMediaGenerateVideo?(
+    request: import("./provider-types.js").ProviderMediaGenerateVideoRequest,
+  ): Promise<import("./provider-types.js").ProviderMediaGenerateVideoResponse>;
+  providerCodeCompletionRequest?(
+    request: import("./provider-types.js").ProviderCodeCompletionRpcRequest,
+  ): Promise<CodeCompletionResponse>;
+  providerWorktreeGenerateNames?(
+    request: import("./provider-types.js").ProviderWorktreeGenerateNamesRequest,
+  ): Promise<import("./provider-types.js").ProviderWorktreeGenerateNamesResponse>;
+  providerMigrate?(
+    request?: import("./provider-types.js").ProviderMigrateRequest,
+  ): Promise<import("./provider-types.js").ProviderMigrateResponse>;
   openExternalUrl?(request: import("./types.js").OpenExternalUrlRequest): Promise<void>;
   fetchLinkPreview(
     request: import("./types.js").LinkPreviewRequest,

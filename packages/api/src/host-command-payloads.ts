@@ -89,6 +89,33 @@ export type CommandPayloads = {
   beginChatGptOAuth: { request?: import("./types.js").BeginChatGptOAuthRequest };
   completeChatGptOAuth: { request: import("./types.js").CompleteChatGptOAuthRequest };
   cancelChatGptOAuth: { request: import("./types.js").CancelChatGptOAuthRequest };
+  providerListCatalog: { request?: import("./provider-types.js").ProviderListCatalogRequest };
+  providerListInstances: { request?: import("./provider-types.js").ProviderListInstancesRequest };
+  providerConnect: { request: import("./provider-types.js").ProviderConnectRequest };
+  providerUpdateInstance: { request: import("./provider-types.js").ProviderUpdateInstanceRequest };
+  providerDisconnect: { request: import("./provider-types.js").ProviderDisconnectRequest };
+  providerTestConnection: { request: import("./provider-types.js").ProviderTestConnectionRequest };
+  providerModelsList: { request: import("./provider-types.js").ProviderModelsListRequest };
+  providerModelsRefresh: { request: import("./provider-types.js").ProviderModelsRefreshRequest };
+  providerModelsAdd: { request: import("./provider-types.js").ProviderModelsAddRequest };
+  providerModelsRemove: { request: import("./provider-types.js").ProviderModelsRemoveRequest };
+  providerModelsUpdate: { request: import("./provider-types.js").ProviderModelsUpdateRequest };
+  providerAuthBegin: { request: import("./provider-types.js").ProviderAuthBeginRequest };
+  providerAuthPoll: { request: import("./provider-types.js").ProviderAuthPollRequest };
+  providerAuthCancel: { request: import("./provider-types.js").ProviderAuthCancelRequest };
+  providerMediaGenerateImage: {
+    request: import("./provider-types.js").ProviderMediaGenerateImageRequest;
+  };
+  providerMediaGenerateVideo: {
+    request: import("./provider-types.js").ProviderMediaGenerateVideoRequest;
+  };
+  providerCodeCompletionRequest: {
+    request: import("./provider-types.js").ProviderCodeCompletionRpcRequest;
+  };
+  providerWorktreeGenerateNames: {
+    request: import("./provider-types.js").ProviderWorktreeGenerateNamesRequest;
+  };
+  providerMigrate: { request?: import("./provider-types.js").ProviderMigrateRequest };
   openExternalUrl: { request: import("./types.js").OpenExternalUrlRequest };
   fetchLinkPreview: { request: import("./types.js").LinkPreviewRequest };
   addMcpServer: { request: AddMcpServerRequest };

@@ -1136,6 +1136,12 @@ importers:
       '@spiritagent/product':
         specifier: workspace:*
         version: link:../product
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../provider
+      '@spiritagent/provider-host':
+        specifier: workspace:*
+        version: link:../provider-host
       '@spiritagent/sessions':
         specifier: workspace:*
         version: link:../sessions
@@ -1282,6 +1288,9 @@ importers:
       '@spiritagent/config':
         specifier: workspace:*
         version: link:../config
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../provider
       '@spiritagent/remote-control':
         specifier: workspace:*
         version: link:../remote-control
@@ -1807,6 +1816,9 @@ importers:
       '@spiritagent/automations':
         specifier: workspace:*
         version: link:../automations
+      '@spiritagent/code-completion':
+        specifier: workspace:*
+        version: link:../code-completion
       '@spiritagent/config':
         specifier: workspace:*
         version: link:../config
@@ -1834,6 +1846,12 @@ importers:
       '@spiritagent/product':
         specifier: workspace:*
         version: link:../product
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../provider
+      '@spiritagent/provider-host':
+        specifier: workspace:*
+        version: link:../provider-host
       '@spiritagent/remote-control':
         specifier: workspace:*
         version: link:../remote-control

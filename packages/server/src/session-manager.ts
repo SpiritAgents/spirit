@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 import {
+  buildSpiritCoreHostPrompt,
   buildStartImplementingPrompt,
   buildParentSubagentToolResultText,
   createToolExecutionTextOutput,
@@ -24,7 +25,15 @@ import {
   type SessionTaskResult,
 } from "@spiritagent/agent-core";
 import type { BridgeRuntimeSnapshot } from "@spiritagent/agent-core/host-bridge";
-import { deriveSessionTitleFallbackSeed, generateSessionTitleForTurn } from "@spiritagent/sessions";
+import {
+  buildSessionTitlePrompt,
+  deriveSessionTitleFallbackSeed,
+  generateSessionTitleForTurn,
+  normalizeGeneratedSessionTitle,
+  SESSION_TITLE_JSON_SCHEMA,
+} from "@spiritagent/sessions";
+import { isJsonObject, type ProviderUserContentPart } from "@spiritagent/provider";
+import { listResolvedSubagentModelSelectors } from "@spiritagent/provider-host";
 import type { SessionRewindResult, TimelineTurnsUpdate } from "@spiritagent/api/stored-sessions";
 import { DomainError } from "@spiritagent/api/errors";
 import { createSubagentWorkspaceBootstrap } from "@spiritagent/workspace";
@@ -67,6 +76,7 @@ import { ExtensionHostBridge } from "./extension-host-bridge.js";
 import { ExtensionMcpHub } from "./extension-mcp-hub.js";
 import { DaemonExtensionRuntime } from "./extension-runtime.js";
 import { McpRegistry, createExtensionMcpExtraConfigs } from "./mcp-registry.js";
+import { DaemonProviderRuntime } from "./provider-runtime.js";
 import { buildServerSnapshot } from "./snapshot-projector.js";
 import {
   isFirstUserTurnInHistory,
@@ -233,6 +243,8 @@ export interface SessionManagerCallbacks {
   broadcastTitleUpdated?: (sessionId: string, title: string) => void;
   /** Shared persistent Daemon extension runtime; if omitted, SessionManager creates and owns one. */
   extensionRuntime?: DaemonExtensionRuntime;
+  /** Shared persistent Daemon provider runtime; if omitted, SessionManager creates and owns one. */
+  providerRuntime?: DaemonProviderRuntime;
   /** Shared capability-routed reverse Host RPC bridge; if omitted, SessionManager creates one. */
   extensionHostBridge?: ExtensionHostBridge;
   log?: (message: string) => void;
@@ -384,9 +396,12 @@ export class SessionManager {
 
   /** Shared persistent extension runtime (injected by Daemon or owned by this SessionManager). */
   readonly extensionRuntime: DaemonExtensionRuntime;
+  /** Shared persistent provider runtime (injected by Daemon or owned by this SessionManager). */
+  readonly providerRuntime: DaemonProviderRuntime;
   /** Capability-routed reverse Host RPC bridge (injected by Daemon or owned by this SessionManager). */
   readonly extensionHostBridge: ExtensionHostBridge;
   private readonly ownsExtensionRuntime: boolean;
+  private readonly ownsProviderRuntime: boolean;
   private readonly ownsExtensionHostBridge: boolean;
 
   constructor(
@@ -395,15 +410,29 @@ export class SessionManager {
   ) {
     this.spiritDataDir = spiritDataDir;
     this.store = openSessionStore(spiritDataDir);
-    this.ownsExtensionRuntime = !callbacks.extensionRuntime;
+    this.ownsExtensionRuntime = !callbacks.extensionRuntime && !callbacks.providerRuntime;
+    this.ownsProviderRuntime = !callbacks.providerRuntime;
     this.ownsExtensionHostBridge = !callbacks.extensionHostBridge;
     this.extensionRuntime =
-      callbacks.extensionRuntime ?? new DaemonExtensionRuntime({ spiritDataDir });
+      callbacks.extensionRuntime ??
+      callbacks.providerRuntime?.extensionRuntime ??
+      new DaemonExtensionRuntime({ spiritDataDir });
+    this.providerRuntime =
+      callbacks.providerRuntime ??
+      new DaemonProviderRuntime({
+        spiritDataDir,
+        extensionRuntime: this.extensionRuntime,
+        ...(callbacks.log ? { log: callbacks.log } : {}),
+      });
     this.extensionHostBridge =
       callbacks.extensionHostBridge ?? new ExtensionHostBridge(callbacks.log);
     this.mcpRegistry = new McpRegistry(
       spiritDataDir,
-      createExtensionMcpExtraConfigs(this.extensionRuntime),
+      createExtensionMcpExtraConfigs({
+        manager: this.extensionRuntime.manager,
+        stateStore: this.extensionRuntime.stateStore,
+        providerRuntime: this.providerRuntime,
+      }),
       this.extensionMcpHub,
     );
   }
@@ -430,12 +459,19 @@ export class SessionManager {
   /** Serves all enabled `extension`-transport MCP servers directly in Daemon with reverse-RPC host proxies. */
   async refreshHostedMcpServers(): Promise<void> {
     await this.extensionRuntime.ensureSeeded();
-    const targets = collectHostedMcpServerTargets(await this.extensionRuntime.manager.list());
+    const installed = await this.extensionRuntime.manager.list();
+    const isProviderInstanceConfigured =
+      await this.providerRuntime.buildProviderInstanceConfiguredPredicate(installed);
+    const targets = collectHostedMcpServerTargets(installed, { isProviderInstanceConfigured });
     this.extensionMcpHub.setLocalTargets(targets, async (target) => {
       const server = await this.extensionRuntime.manager.createMcpServer({
         extensionId: target.extensionId,
         server: target.server,
         host: this.extensionHostBridge.createHostProxy(target.extensionId),
+        providerInstances: this.providerRuntime.registry.createExtensionProviderAccessor(
+          target.extensionId,
+          () => this.providerRuntime.readExtensionConfigOrEmpty(),
+        ),
         logger: console,
       });
       return {
@@ -508,12 +544,15 @@ export class SessionManager {
       taskOwner: await (this.taskOwner ??= createBackgroundTaskOwner(this.spiritDataDir)),
       ...(params.modelRef ? { modelRef: params.modelRef } : {}),
       ...(params.sessionKind === "dream-collector"
-        ? {}
+        ? {
+            providerRuntime: this.providerRuntime,
+          }
         : {
             mcpService: this.mcpRegistry.forWorkspace(params.workspaceRoot, {
               enableMcpApps: supportsMcpAppsForHostKind(params.hostKind),
             }),
             extensionRuntime: this.extensionRuntime,
+            providerRuntime: this.providerRuntime,
             extensionHostBridge: this.extensionHostBridge,
           }),
       hostKind: params.hostKind === "web" ? "cli" : params.hostKind,
@@ -614,18 +653,43 @@ export class SessionManager {
     if (!request.sessionId && parent.info.sessionKind === "subagent") {
       throw new Error("Nested subagents are not supported.");
     }
-    const selectedModel =
-      request.model !== undefined
-        ? resolveSubagentLanguageModelSelector(
-            loadSpiritConfig(this.spiritDataDir)?.providers ?? [],
-            request.model,
-          )
-        : undefined;
+    const configRead = await this.providerRuntime.readConfig();
+    let selectedModel: ModelRef | undefined;
+    let activeModelFallback: ModelRef | undefined;
+    if (configRead.kind === "extension") {
+      activeModelFallback = configRead.config.activeModel;
+      if (request.model !== undefined) {
+        const inspected = await this.providerRuntime.registry.inspectInstances(configRead.config);
+        const allowedSelectors = await listResolvedSubagentModelSelectors(
+          inspected.map((inst) => ({
+            id: inst.id,
+            enabled: inst.enabled,
+            status: inst.status,
+            models: inst.models.map((m) => m.selection),
+          })),
+          this.providerRuntime.registry.archive,
+        );
+        const normalized = request.model.trim();
+        if (!allowedSelectors.includes(normalized)) {
+          throw new Error(`Invalid subagent model selector: ${request.model}`);
+        }
+        const sepIdx = normalized.indexOf("::");
+        selectedModel = {
+          providerId: normalized.slice(0, sepIdx),
+          name: normalized.slice(sepIdx + 2),
+        };
+      }
+    } else {
+      const legacyConfig = loadSpiritConfig(this.spiritDataDir);
+      activeModelFallback = legacyConfig?.activeModel;
+      selectedModel =
+        request.model !== undefined
+          ? resolveSubagentLanguageModelSelector(legacyConfig?.providers ?? [], request.model)
+          : undefined;
+    }
     const inheritedModel = request.sessionId
       ? undefined
-      : (selectedModel ??
-        parent.createParams.modelRef ??
-        loadSpiritConfig(this.spiritDataDir)?.activeModel);
+      : (selectedModel ?? parent.createParams.modelRef ?? activeModelFallback);
     const target = request.sessionId
       ? await this.resumeSession(request.sessionId, parent.info.workspaceRoot, parent.info.hostKind)
       : await this.createSession({
@@ -716,8 +780,7 @@ export class SessionManager {
           await this.replaceConfig(target.sessionId, selectedModel);
         }
       }
-      const effectiveModel =
-        targetSession.createParams.modelRef ?? loadSpiritConfig(this.spiritDataDir)?.activeModel;
+      const effectiveModel = targetSession.createParams.modelRef ?? activeModelFallback;
       await this.serializeSession(targetSession, async () => {
         if (request.worktree) {
           await this.setSessionWorktree(target.sessionId);
@@ -1344,6 +1407,9 @@ export class SessionManager {
   }
 
   private async startTurn(session: ServerSession, turn: QueuedUserTurn): Promise<void> {
+    if (session.runtimeResult.unconfiguredError) {
+      throw session.runtimeResult.unconfiguredError;
+    }
     const unconfiguredReason = session.runtimeResult.unconfiguredReason;
     if (unconfiguredReason) {
       throw new Error(unconfiguredReason);
@@ -1500,14 +1566,62 @@ export class SessionManager {
     const { imagePaths, videoPaths } = mediaPathsFromLatestUserMessage(history);
     const fallbackSeedTitle = deriveSessionTitleFallbackSeed(userText);
     const sessionId = session.info.sessionId;
-    void generateSessionTitleForTurn({
-      spiritDataDir: this.spiritDataDir,
-      workspaceRoot: session.info.workspaceRoot,
-      userText,
-      imagePaths,
-      videoPaths,
-      fallbackSeedTitle,
-    })
+    const workspaceRoot = session.info.workspaceRoot;
+
+    const generateTitle = async (): Promise<{ title: string; modelName: string }> => {
+      const configRead = await this.providerRuntime.readConfig();
+      if (configRead.kind === "extension" && configRead.config.providers.length > 0) {
+        const extConfig = configRead.config;
+        const targetRef = extConfig.secondaryLanguageModel ?? extConfig.activeModel;
+        if (!targetRef || isEmptyModelRef(targetRef)) {
+          return { title: fallbackSeedTitle, modelName: "" };
+        }
+        const inspected = await this.providerRuntime.registry.inspectInstances(extConfig, "en");
+        const instance = inspected.find((item) => item.id === targetRef.providerId);
+        const defaultDisplayName =
+          instance?.contribution?.defaultDisplayName ?? targetRef.providerId;
+        const hasMedia = imagePaths.length > 0 || videoPaths.length > 0;
+        const userParts: ProviderUserContentPart[] = [
+          { type: "text", text: buildSessionTitlePrompt(userText, { hasMedia }) },
+          ...imagePaths.map((imgPath): ProviderUserContentPart => ({
+            type: "image",
+            asset: { id: imgPath },
+          })),
+          ...videoPaths.map((vidPath): ProviderUserContentPart => ({
+            type: "video",
+            asset: { id: vidPath },
+          })),
+        ];
+        const generated = await this.providerRuntime.registry.generateJsonSchema(extConfig, {
+          instanceId: targetRef.providerId,
+          modelName: targetRef.name,
+          purpose: "utility",
+          system: [buildSpiritCoreHostPrompt(targetRef.name, defaultDisplayName)],
+          messages: [{ role: "user", content: userParts }],
+          schemaName: "session_title",
+          schema: SESSION_TITLE_JSON_SCHEMA,
+          knobsOverride: {},
+        });
+        const rawTitle =
+          isJsonObject(generated.value) && typeof generated.value["title"] === "string"
+            ? generated.value["title"]
+            : "";
+        return {
+          title: normalizeGeneratedSessionTitle(rawTitle, fallbackSeedTitle),
+          modelName: targetRef.name,
+        };
+      }
+      return generateSessionTitleForTurn({
+        spiritDataDir: this.spiritDataDir,
+        workspaceRoot,
+        userText,
+        imagePaths,
+        videoPaths,
+        fallbackSeedTitle,
+      });
+    };
+
+    void generateTitle()
       .then((result) => {
         const live = this.sessions.get(sessionId);
         if (!live) {
@@ -2288,6 +2402,9 @@ export class SessionManager {
         mcpService: this.mcpRegistry.forWorkspace(session.createParams.workspaceRoot, {
           enableMcpApps: supportsMcpAppsForHostKind(session.createParams.hostKind),
         }),
+        extensionRuntime: this.extensionRuntime,
+        providerRuntime: this.providerRuntime,
+        extensionHostBridge: this.extensionHostBridge,
         hostKind: session.createParams.hostKind === "web" ? "cli" : session.createParams.hostKind,
         approvalLevel: session.info.approvalLevel,
         ...(session.createParams.hostUiPromptSection
@@ -2615,6 +2732,9 @@ export class SessionManager {
     }
     const settled = await Promise.allSettled(disposals);
     const mcpDisposed = await Promise.allSettled([this.mcpRegistry.disposeAll()]);
+    const providerDisposed = await Promise.allSettled(
+      this.ownsProviderRuntime ? [this.providerRuntime.dispose()] : [],
+    );
     const extensionsDisposed = await Promise.allSettled(
       this.ownsExtensionRuntime ? [this.extensionRuntime.dispose()] : [],
     );
@@ -2625,9 +2745,13 @@ export class SessionManager {
       this.taskOwner ? [this.taskOwner.then((value) => value.close())] : [],
     );
     this.taskOwner = undefined;
-    const failures = [...settled, ...mcpDisposed, ...extensionsDisposed, ...owner].flatMap(
-      (entry) => (entry.status === "rejected" ? [entry.reason] : []),
-    );
+    const failures = [
+      ...settled,
+      ...mcpDisposed,
+      ...providerDisposed,
+      ...extensionsDisposed,
+      ...owner,
+    ].flatMap((entry) => (entry.status === "rejected" ? [entry.reason] : []));
     if (failures.length) throw new AggregateError(failures, "Daemon session shutdown failed.");
   }
 }

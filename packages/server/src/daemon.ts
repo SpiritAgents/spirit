@@ -103,9 +103,18 @@ import { HostService, HOST_METHODS } from "./host-service.js";
 import {
   ExtensionHostBridge,
   isExtensionHostCapability,
+  type ExtensionHostClientChannel,
   type ExtensionHostClientEvent,
 } from "./extension-host-bridge.js";
+import {
+  ProviderCapabilityUnsupportedError,
+  ProviderInstanceUnavailableError,
+  ProviderLoopbackUnavailableError,
+  ProviderModelNotFoundError,
+} from "@spiritagent/provider-host";
 import { DaemonExtensionRuntime } from "./extension-runtime.js";
+import { DaemonProviderRuntime } from "./provider-runtime.js";
+import { handleProviderRpc, PROVIDER_METHODS } from "./provider-rpc.js";
 import {
   normalizeHostToolDescriptionHints,
   normalizeHostUiPromptSection,
@@ -199,6 +208,8 @@ export interface DaemonOptions {
   onIdleExit?: () => void;
   /** Optional override for the persistent DaemonExtensionRuntime (primarily for tests). */
   extensionRuntime?: DaemonExtensionRuntime;
+  /** Optional override for the persistent DaemonProviderRuntime (primarily for tests). */
+  providerRuntime?: DaemonProviderRuntime;
 }
 
 export interface RunningDaemon {
@@ -215,6 +226,7 @@ interface ClientState {
   clientKind?: ClientKind;
   clientId?: string;
   extensionHostClientId?: string;
+  extensionHostChannel?: ExtensionHostClientChannel;
   workspaceRoot?: string;
   attachedSessionIds?: Set<string>;
 }
@@ -285,8 +297,18 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
   };
 
   const extensionRuntime =
-    options.extensionRuntime ?? new DaemonExtensionRuntime({ spiritDataDir: dataDir });
+    options.extensionRuntime ??
+    options.providerRuntime?.extensionRuntime ??
+    new DaemonExtensionRuntime({ spiritDataDir: dataDir });
   const extensionHostBridge = new ExtensionHostBridge(log);
+  const providerRuntime =
+    options.providerRuntime ??
+    new DaemonProviderRuntime({
+      spiritDataDir: dataDir,
+      extensionRuntime,
+      log,
+      extensionHost: extensionHostBridge.createUnboundHostProxy(),
+    });
 
   const onClientGone = (conn: WebSocketConnection): void => {
     if (closed) {
@@ -294,8 +316,9 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     }
     const state = clientStates.get(conn);
     if (state?.extensionHostClientId) {
-      extensionHostBridge.detachClient(state.extensionHostClientId);
+      extensionHostBridge.detachClient(state.extensionHostClientId, state.extensionHostChannel);
       delete state.extensionHostClientId;
+      delete state.extensionHostChannel;
     }
     const attached = state?.attachedSessionIds;
     if (attached && attached.size > 0) {
@@ -335,9 +358,17 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
           : undefined;
       const clientId = requestedClientId ?? resolveClientId(state);
       if (state.extensionHostClientId && state.extensionHostClientId !== clientId) {
-        extensionHostBridge.detachClient(state.extensionHostClientId);
+        extensionHostBridge.detachClient(state.extensionHostClientId, state.extensionHostChannel);
+        delete state.extensionHostChannel;
       }
       state.extensionHostClientId = clientId;
+      if (!state.extensionHostChannel || state.extensionHostChannel.clientId !== clientId) {
+        state.extensionHostChannel = {
+          clientId,
+          notify: (notificationMethod, notificationParams) =>
+            conn.send(JSON.stringify(notification(notificationMethod, notificationParams))),
+        };
+      }
       const rawCapabilities = Array.isArray(params["capabilities"]) ? params["capabilities"] : [];
       const capabilities: ExtensionHostCapability[] = [];
       for (const entry of rawCapabilities) {
@@ -345,20 +376,14 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
           capabilities.push(entry);
         }
       }
-      extensionHostBridge.attachClient(
-        {
-          clientId,
-          notify: (notificationMethod, notificationParams) =>
-            conn.send(JSON.stringify(notification(notificationMethod, notificationParams))),
-        },
-        capabilities,
-      );
+      extensionHostBridge.attachClient(state.extensionHostChannel, capabilities);
       return { clientId, capabilities };
     }
     if (method === EXTENSION_HOST_DETACH) {
       if (state.extensionHostClientId) {
-        extensionHostBridge.detachClient(state.extensionHostClientId);
+        extensionHostBridge.detachClient(state.extensionHostClientId, state.extensionHostChannel);
         delete state.extensionHostClientId;
+        delete state.extensionHostChannel;
       }
       return { ok: true };
     }
@@ -474,6 +499,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
       broadcast(SESSION_TITLE_UPDATED, { sessionId, title });
     },
     extensionRuntime,
+    providerRuntime,
     extensionHostBridge,
     log,
   });
@@ -491,6 +517,19 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
 
   const startupExtensionsPromise = sessionManager
     .ensureExtensionsReady()
+    .then(() => {
+      if (closed) {
+        return;
+      }
+      // Background catalog refresh for configured extension-provider instances only (never writes config.json).
+      void providerRuntime.refreshConfiguredCatalogsInBackground().catch((error: unknown) => {
+        if (!closed) {
+          log(
+            `[spirit-server] background provider catalog refresh failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      });
+    })
     .catch((error: unknown) => {
       if (!closed) {
         log(
@@ -1015,14 +1054,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
         );
         return { ok: true };
       case SESSION_SET_WEB_TOOL_EXPOSURE: {
-        const exposure: { webSearchEnabled?: boolean; webFetchEnabled?: boolean } = {};
-        const webSearchEnabled = params["webSearchEnabled"];
-        if (webSearchEnabled !== undefined) {
-          if (typeof webSearchEnabled !== "boolean") {
-            throw new Error("invalid webSearchEnabled");
-          }
-          exposure.webSearchEnabled = webSearchEnabled;
-        }
+        const exposure: { webFetchEnabled?: boolean } = {};
         const webFetchEnabled = params["webFetchEnabled"];
         if (webFetchEnabled !== undefined) {
           if (typeof webFetchEnabled !== "boolean") {
@@ -1131,6 +1163,14 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
             conn.send(JSON.stringify(successResponse(parsed.id, result ?? null)));
             return;
           }
+          if (PROVIDER_METHODS.has(parsed.method)) {
+            const result = await handleProviderRpc(parsed.method, parsed.params, {
+              providerRuntime,
+              onProvidersChanged: () => sessionManager.refreshExtensions(),
+            });
+            conn.send(JSON.stringify(successResponse(parsed.id, result ?? null)));
+            return;
+          }
           if (HOST_METHODS.has(parsed.method)) {
             const state = clientStates.get(conn);
             const clientId = state?.extensionHostClientId ?? resolveClientId(state);
@@ -1150,13 +1190,21 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
       }
     } catch (err) {
       const domainError = domainErrorPayload(err);
+      const providerError = serializeProviderHostError(err);
+      const errorData =
+        domainError || providerError
+          ? {
+              ...(domainError ? { domainError } : {}),
+              ...(providerError ? { providerError } : {}),
+            }
+          : undefined;
       conn.send(
         JSON.stringify(
           errorResponse(
             parsed.id,
             JSON_RPC_INTERNAL_ERROR,
             err instanceof Error ? err.message : String(err),
-            domainError ? { domainError } : undefined,
+            errorData,
           ),
         ),
       );
@@ -1241,6 +1289,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     closed = true;
     cancelIdleExit();
     await sessionManager.shutdown();
+    await providerRuntime.dispose();
     await extensionRuntime.dispose();
     await startupExtensionsPromise;
     extensionHostBridge.dispose();
@@ -1269,4 +1318,35 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     url: `ws://${host}:${port}`,
     close: () => closeDaemon(),
   };
+}
+
+function serializeProviderHostError(err: unknown): Record<string, unknown> | undefined {
+  if (err instanceof ProviderInstanceUnavailableError) {
+    return {
+      name: err.name,
+      instanceId: err.instanceId,
+      reason: err.reason,
+      ...(err.detail !== undefined ? { detail: err.detail } : {}),
+    };
+  }
+  if (err instanceof ProviderModelNotFoundError) {
+    return {
+      name: err.name,
+      instanceId: err.instanceId,
+      modelName: err.modelName,
+    };
+  }
+  if (err instanceof ProviderCapabilityUnsupportedError) {
+    return {
+      name: err.name,
+      instanceId: err.instanceId,
+      capability: err.capability,
+    };
+  }
+  if (err instanceof ProviderLoopbackUnavailableError) {
+    return {
+      name: err.name,
+    };
+  }
+  return undefined;
 }

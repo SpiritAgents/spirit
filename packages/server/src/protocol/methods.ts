@@ -172,6 +172,45 @@ export const HOST_CHECK_PERMISSION = "host.checkPermission";
 /** RPC: process-global LLM client version (matches the legacy bridge semantics). */
 export const SERVER_SET_LLM_CLIENT_VERSION = "server.setLlmClientVersion";
 
+/** RPC: list static provider contributions from installed extensions (0 activation). */
+export const PROVIDER_LIST_CATALOG = "provider.listCatalog";
+/** RPC: inspect configured provider instances statically (0 activation). */
+export const PROVIDER_LIST_INSTANCES = "provider.listInstances";
+/** RPC: connect or reconnect a provider instance. */
+export const PROVIDER_CONNECT = "provider.connect";
+/** RPC: update an existing provider instance's config, credentials, or models. */
+export const PROVIDER_UPDATE_INSTANCE = "provider.updateInstance";
+/** RPC: disconnect a provider instance and wipe its credentials + model archive. */
+export const PROVIDER_DISCONNECT = "provider.disconnect";
+/** RPC: test connectivity for a configured provider instance. */
+export const PROVIDER_TEST_CONNECTION = "provider.testConnection";
+/** RPC: list configured and catalog models for a provider instance. */
+export const PROVIDER_MODELS_LIST = "provider.models.list";
+/** RPC: refresh a provider instance's model profile archive without writing config.json. */
+export const PROVIDER_MODELS_REFRESH = "provider.models.refresh";
+/** RPC: add models to a provider instance. */
+export const PROVIDER_MODELS_ADD = "provider.models.add";
+/** RPC: remove a model from a provider instance (preserving 0-model instances). */
+export const PROVIDER_MODELS_REMOVE = "provider.models.remove";
+/** RPC: update one model's knobs or profile override on a provider instance. */
+export const PROVIDER_MODELS_UPDATE = "provider.models.update";
+/** RPC: start a headless provider authorization session. */
+export const PROVIDER_AUTH_BEGIN = "provider.auth.begin";
+/** RPC: advance or inspect an active provider authorization session. */
+export const PROVIDER_AUTH_POLL = "provider.auth.poll";
+/** RPC: cancel an active provider authorization session. */
+export const PROVIDER_AUTH_CANCEL = "provider.auth.cancel";
+/** RPC: generate image(s) through a configured provider instance. */
+export const PROVIDER_MEDIA_GENERATE_IMAGE = "provider.media.generateImage";
+/** RPC: generate video(s) through a configured provider instance. */
+export const PROVIDER_MEDIA_GENERATE_VIDEO = "provider.media.generateVideo";
+/** RPC: run code completion via Daemon provider host. */
+export const PROVIDER_CODE_COMPLETION_REQUEST = "provider.codeCompletion.request";
+/** RPC: generate git worktree and branch names via Daemon provider host. */
+export const PROVIDER_WORKTREE_GENERATE_NAMES = "provider.worktree.generateNames";
+/** RPC: run one-time legacy config.json -> extension-provider migration. */
+export const PROVIDER_MIGRATE = "provider.migrate";
+
 /** Notification: one agent-core RuntimeEvent for a session. */
 export const RUNTIME_EVENT = "runtime.event";
 /** Notification: a submitted turn reached a terminal state. */

@@ -592,6 +592,7 @@ import {
   readWorkspaceGitSnapshot,
 } from "@spiritagent/sessions/host/git";
 import { generateWorktreeNamesFromModelTask } from "./ephemeral-llm-tasks.js";
+import { isExtensionProviderConfigOnDisk } from "./provider-readiness.js";
 import { buildSubagentViewerSnapshot } from "@spiritagent/sessions/host/subagent-viewer";
 import {
   markTimelinesPersisted,
@@ -759,6 +760,14 @@ export class DesktopHostService {
   ): Promise<Result> {
     const client = await sharedDesktopServerClient(spiritDataDir());
     await this.ensureExtensionHostAttached(client);
+    return client.call<Result>(method, params ?? {});
+  }
+
+  private async callDaemonProviderRpc<Result = unknown>(
+    method: string,
+    params?: unknown,
+  ): Promise<Result> {
+    const client = await sharedDesktopServerClient(spiritDataDir());
     return client.call<Result>(method, params ?? {});
   }
 
@@ -1920,6 +1929,120 @@ export class DesktopHostService {
   ): Promise<{ ok: true }> {
     this.chatGptOAuthConnect.cancel(request.sessionId);
     return { ok: true };
+  }
+
+  async providerListCatalog(
+    request?: import("@spiritagent/api/types").ProviderListCatalogRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderListCatalogResponse> {
+    return this.callDaemonProviderRpc("provider.listCatalog", request ?? {});
+  }
+
+  async providerListInstances(
+    request?: import("@spiritagent/api/types").ProviderListInstancesRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderListInstancesResponse> {
+    return this.callDaemonProviderRpc("provider.listInstances", request ?? {});
+  }
+
+  async providerConnect(
+    request: import("@spiritagent/api/types").ProviderConnectRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderConnectResponse> {
+    return this.callDaemonProviderRpc("provider.connect", request);
+  }
+
+  async providerUpdateInstance(
+    request: import("@spiritagent/api/types").ProviderUpdateInstanceRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderUpdateInstanceResponse> {
+    return this.callDaemonProviderRpc("provider.updateInstance", request);
+  }
+
+  async providerDisconnect(
+    request: import("@spiritagent/api/types").ProviderDisconnectRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderDisconnectResponse> {
+    return this.callDaemonProviderRpc("provider.disconnect", request);
+  }
+
+  async providerTestConnection(
+    request: import("@spiritagent/api/types").ProviderTestConnectionRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderTestConnectionResponse> {
+    return this.callDaemonProviderRpc("provider.testConnection", request);
+  }
+
+  async providerModelsList(
+    request: import("@spiritagent/api/types").ProviderModelsListRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderModelsListResponse> {
+    return this.callDaemonProviderRpc("provider.models.list", request);
+  }
+
+  async providerModelsRefresh(
+    request: import("@spiritagent/api/types").ProviderModelsRefreshRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderModelsRefreshResponse> {
+    return this.callDaemonProviderRpc("provider.models.refresh", request);
+  }
+
+  async providerModelsAdd(
+    request: import("@spiritagent/api/types").ProviderModelsAddRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderModelsAddResponse> {
+    return this.callDaemonProviderRpc("provider.models.add", request);
+  }
+
+  async providerModelsRemove(
+    request: import("@spiritagent/api/types").ProviderModelsRemoveRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderModelsRemoveResponse> {
+    return this.callDaemonProviderRpc("provider.models.remove", request);
+  }
+
+  async providerModelsUpdate(
+    request: import("@spiritagent/api/types").ProviderModelsUpdateRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderModelsUpdateResponse> {
+    return this.callDaemonProviderRpc("provider.models.update", request);
+  }
+
+  async providerAuthBegin(
+    request: import("@spiritagent/api/types").ProviderAuthBeginRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderAuthBeginResponse> {
+    return this.callDaemonProviderRpc("provider.auth.begin", request);
+  }
+
+  async providerAuthPoll(
+    request: import("@spiritagent/api/types").ProviderAuthPollRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderAuthPollResponse> {
+    return this.callDaemonProviderRpc("provider.auth.poll", request);
+  }
+
+  async providerAuthCancel(
+    request: import("@spiritagent/api/types").ProviderAuthCancelRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderAuthCancelResponse> {
+    return this.callDaemonProviderRpc("provider.auth.cancel", request);
+  }
+
+  async providerMediaGenerateImage(
+    request: import("@spiritagent/api/types").ProviderMediaGenerateImageRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderMediaGenerateImageResponse> {
+    return this.callDaemonProviderRpc("provider.media.generateImage", request);
+  }
+
+  async providerMediaGenerateVideo(
+    request: import("@spiritagent/api/types").ProviderMediaGenerateVideoRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderMediaGenerateVideoResponse> {
+    return this.callDaemonProviderRpc("provider.media.generateVideo", request);
+  }
+
+  async providerCodeCompletionRequest(
+    request: import("@spiritagent/api/types").ProviderCodeCompletionRpcRequest,
+  ): Promise<CodeCompletionResponse> {
+    return this.callDaemonProviderRpc("provider.codeCompletion.request", request);
+  }
+
+  async providerWorktreeGenerateNames(
+    request: import("@spiritagent/api/types").ProviderWorktreeGenerateNamesRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderWorktreeGenerateNamesResponse> {
+    return this.callDaemonProviderRpc("provider.worktree.generateNames", request);
+  }
+
+  async providerMigrate(
+    request?: import("@spiritagent/api/types").ProviderMigrateRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderMigrateResponse> {
+    return this.callDaemonProviderRpc("provider.migrate", request ?? {});
   }
 
   async openExternalUrl(
@@ -3664,6 +3787,20 @@ export class DesktopHostService {
   async requestCodeCompletion(
     request: RequestCodeCompletionRequest,
   ): Promise<CodeCompletionResponse> {
+    if (await isExtensionProviderConfigOnDisk()) {
+      const state = this.requireState();
+      if (!state.config.agents.codeCompletion.enabled) {
+        return { operations: [] };
+      }
+      return this.providerCodeCompletionRequest({
+        workspaceRoot: state.workspaceRoot,
+        relativePath: request.relativePath,
+        languageId: request.languageId,
+        documentText: request.documentText,
+        cursorLine: request.cursorLine,
+        cursorColumn: request.cursorColumn,
+      });
+    }
     return requestCodeCompletionCommand(this.codeCompletionCommandContext(), request);
   }
 
@@ -5628,6 +5765,14 @@ export class DesktopHostService {
     repoRoot: string,
   ): Promise<{ worktreeName: string; branchName: string }> {
     const state = this.requireState();
+    if (await isExtensionProviderConfigOnDisk()) {
+      return this.providerWorktreeGenerateNames({
+        task: userPrompt,
+        baseBranch,
+        repoRoot,
+        workspaceRoot: state.workspaceRoot,
+      });
+    }
     const secondaryModel = resolveSecondaryLanguageModelProfile(state.config);
     if (!secondaryModel) {
       throw new Error(i18n.t("error.secondaryLanguageModelNotConfigured"));

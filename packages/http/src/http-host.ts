@@ -773,6 +773,205 @@ async function handleApiRequest({
     return;
   }
 
+  if (request.method === "GET" && pathname === "/api/providers/catalog") {
+    const locale = searchParams.get("locale")?.trim() || undefined;
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("providerListCatalog", { request: locale ? { locale } : {} }),
+    );
+    return;
+  }
+
+  if (request.method === "GET" && pathname === "/api/providers/instances") {
+    const locale = searchParams.get("locale")?.trim() || undefined;
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("providerListInstances", { request: locale ? { locale } : {} }),
+    );
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/providers/connect") {
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("providerConnect", { request: jsonBody ?? {} }),
+    );
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/providers/update") {
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("providerUpdateInstance", { request: jsonBody ?? {} }),
+    );
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/providers/disconnect") {
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("providerDisconnect", { request: jsonBody ?? {} }),
+    );
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/providers/test-connection") {
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("providerTestConnection", { request: jsonBody ?? {} }),
+    );
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/providers/models/list") {
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("providerModelsList", { request: jsonBody ?? {} }),
+    );
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/providers/models/refresh") {
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("providerModelsRefresh", { request: jsonBody ?? {} }),
+    );
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/providers/models/add") {
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("providerModelsAdd", { request: jsonBody ?? {} }),
+    );
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/providers/models/remove") {
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("providerModelsRemove", { request: jsonBody ?? {} }),
+    );
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/providers/models/update") {
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("providerModelsUpdate", { request: jsonBody ?? {} }),
+    );
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/providers/auth/begin") {
+    const loopbackAvailable =
+      isLoopbackHttpRequest(request) && jsonBody?.loopbackAvailable !== false;
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("providerAuthBegin", {
+        request: {
+          ...jsonBody,
+          loopbackAvailable,
+        },
+      }),
+    );
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/providers/auth/poll") {
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("providerAuthPoll", { request: jsonBody ?? {} }),
+    );
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/providers/auth/cancel") {
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("providerAuthCancel", { request: jsonBody ?? {} }),
+    );
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/providers/media/generate-image") {
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("providerMediaGenerateImage", { request: jsonBody ?? {} }),
+    );
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/providers/media/generate-video") {
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("providerMediaGenerateVideo", { request: jsonBody ?? {} }),
+    );
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/providers/code-completion") {
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("providerCodeCompletionRequest", { request: jsonBody ?? {} }),
+    );
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/providers/worktree/generate-names") {
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("providerWorktreeGenerateNames", { request: jsonBody ?? {} }),
+    );
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/providers/migrate") {
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("providerMigrate", { request: jsonBody ?? {} }),
+    );
+    return;
+  }
+
   if (request.method === "POST" && pathname === "/api/mcps") {
     writeJson(
       request,
@@ -2815,6 +3014,37 @@ function withHttpSandboxUrl<T>(payload: T, sandboxUrl: string | undefined): T {
     } as T;
   }
   return payload;
+}
+
+/**
+ * Returns true iff the HTTP request arrived directly from loopback (`127.0.0.1` / `::1`) without
+ * reverse-proxy forwarding and with a loopback Host header. Used to gate loopback OAuth flows.
+ */
+export function isLoopbackHttpRequest(request: IncomingMessage): boolean {
+  if (request.headers["x-forwarded-for"] || request.headers["forwarded"]) {
+    return false;
+  }
+  const remoteAddress = request.socket?.remoteAddress?.trim().toLowerCase() ?? "";
+  const remoteIsLoopback =
+    remoteAddress === "127.0.0.1" ||
+    remoteAddress === "::1" ||
+    remoteAddress === "::ffff:127.0.0.1" ||
+    remoteAddress.startsWith("127.") ||
+    remoteAddress.startsWith("::ffff:127.");
+  if (!remoteIsLoopback) {
+    return false;
+  }
+  const hostHeader = request.headers.host;
+  if (!hostHeader) {
+    return true;
+  }
+  const hostname = extractHostnameFromHostHeader(hostHeader)?.toLowerCase();
+  return (
+    hostname === "127.0.0.1" ||
+    hostname === "localhost" ||
+    hostname === "::1" ||
+    hostname === "[::1]"
+  );
 }
 
 function buildAllowedSandboxParentOrigins(
