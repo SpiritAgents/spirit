@@ -153,34 +153,35 @@ export class AiSdkOpenResponsesTransport
     );
     const requestTrace = buildOpenResponsesRequestTrace(config, 1, messages, []);
 
-    const statelessStreaming = isStatelessStreamingResponsesConfig(config);
+    const { promptCacheKey: _omittedPromptCacheKey, ...jsonSchemaConfig } = config;
+    const statelessStreaming = isStatelessStreamingResponsesConfig(jsonSchemaConfig);
     const maxOutputTokensOption =
-      !statelessStreaming && config.outputLimit !== undefined
-        ? { maxOutputTokens: config.outputLimit }
+      !statelessStreaming && jsonSchemaConfig.outputLimit !== undefined
+        ? { maxOutputTokens: jsonSchemaConfig.outputLimit }
         : {};
 
     try {
       let output: T;
       if (statelessStreaming) {
         const streamed = streamObject({
-          model: createResponsesLanguageModel(config) as any,
-          messages: openAiMessagesToResponsesAiSdkMessages(messages, config) as any,
+          model: createResponsesLanguageModel(jsonSchemaConfig) as any,
+          messages: openAiMessagesToResponsesAiSdkMessages(messages, jsonSchemaConfig) as any,
           allowSystemInMessages: true,
           schema: jsonSchema(request.schema as Record<string, unknown>),
           schemaName: request.schemaName,
-          providerOptions: buildResponsesProviderOptionsWithServiceTier(config),
+          providerOptions: buildResponsesProviderOptionsWithServiceTier(jsonSchemaConfig),
           maxRetries: 2,
         });
         output = cloneJsonValue((await streamed.object) as JsonValue) as T;
       } else {
         const result = await generateObject({
-          model: createResponsesLanguageModel(config) as any,
-          messages: openAiMessagesToResponsesAiSdkMessages(messages, config) as any,
+          model: createResponsesLanguageModel(jsonSchemaConfig) as any,
+          messages: openAiMessagesToResponsesAiSdkMessages(messages, jsonSchemaConfig) as any,
           allowSystemInMessages: true,
           ...maxOutputTokensOption,
           schema: jsonSchema(request.schema as Record<string, unknown>),
           schemaName: request.schemaName,
-          providerOptions: buildResponsesProviderOptionsWithServiceTier(config),
+          providerOptions: buildResponsesProviderOptionsWithServiceTier(jsonSchemaConfig),
           maxRetries: 2,
         });
         output = cloneJsonValue(result.object as JsonValue) as T;

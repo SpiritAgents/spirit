@@ -120,6 +120,8 @@ export interface OpenAiTransportConfig extends LlmWebToolExposure {
   serviceTiers?: ModelServiceTiersDeclaration;
   /** Runtime-only last upstream input usage used by conditional tiers; never persisted in config.json. */
   lastInputTokens?: number;
+  /** Runtime-only stable prompt cache routing key (e.g. derived from session ID); never persisted in config.json. */
+  promptCacheKey?: string;
   /** Full npm package name of the SDK adapter (e.g. `@ai-sdk/openai-compatible`); absent = default for the transport kind. */
   sdk?: string;
   /** Literal extra headers merged into every outbound request; explicit declarations win on conflicts. */

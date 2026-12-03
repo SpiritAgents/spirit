@@ -90,6 +90,13 @@ import {
 } from "../provider-tools/runtime.js";
 import { createProviderToolsWireFetch } from "../provider-tools/wire-fetch.js";
 import { toolNamesFromDefinitions } from "../unknown-tool-error.js";
+import { isCodeCompletionTransportProfile } from "../code-completion/transport-profile.js";
+import { gatewayUpstreamRouteSlug } from "../open-responses/gateway-v3-provider-options.js";
+import {
+  ANTHROPIC_EPHEMERAL_CACHE_CONTROL,
+  applyMessagePromptCacheMarkers,
+  normalizePromptCacheKey,
+} from "../prompt-cache.js";
 import {
   mergeServiceTierProviderOptions,
   resolveServiceTierRequestPlan,
@@ -253,15 +260,18 @@ export class AiSdkOpenAiCompatibleTransport
     const messages = normalizeMessagesForRequest(config, rawMessages);
     const requestTrace = buildAiSdkRequestTrace(config, 1, messages, []);
 
+    const { promptCacheKey: _omittedPromptCacheKey, ...jsonSchemaConfig } = config;
     try {
       const result = await generateObject({
-        model: createAiSdkLanguageModel(config),
-        messages: openAiMessagesToAiSdkMessages(config, messages) as any,
+        model: createAiSdkLanguageModel(jsonSchemaConfig),
+        messages: openAiMessagesToAiSdkMessages(jsonSchemaConfig, messages) as any,
         allowSystemInMessages: true,
-        ...(config.outputLimit !== undefined ? { maxOutputTokens: config.outputLimit } : {}),
+        ...(jsonSchemaConfig.outputLimit !== undefined
+          ? { maxOutputTokens: jsonSchemaConfig.outputLimit }
+          : {}),
         schema: jsonSchema(request.schema as Record<string, unknown>),
         schemaName: request.schemaName,
-        providerOptions: buildAiSdkProviderOptionsWithServiceTier(config),
+        providerOptions: buildAiSdkProviderOptionsWithServiceTier(jsonSchemaConfig),
         maxRetries: 2,
       });
       const output = cloneJsonValue(result.object as JsonValue) as T;
@@ -311,9 +321,12 @@ export class AiSdkOpenAiCompatibleTransport
 
     prepareVideoPassthroughRequest(config, requestMessages);
     try {
+      const enablePromptCaching = shouldUseAlibabaChatPromptCaching(config);
       const result: any = await generateText({
         model: createAiSdkLanguageModel(config, providerTools),
-        messages: openAiMessagesToAiSdkMessages(config, requestMessages) as any,
+        messages: openAiMessagesToAiSdkMessages(config, requestMessages, {
+          enablePromptCaching,
+        }) as any,
         allowSystemInMessages: true,
         ...(config.outputLimit !== undefined ? { maxOutputTokens: config.outputLimit } : {}),
         include: { responseBody: true },
@@ -427,9 +440,12 @@ export class AiSdkOpenAiCompatibleTransport
     // Video passthrough: the stash must be cleaned up only after streamText has asynchronously issued the HTTP request, not in a synchronous finally.
     prepareVideoPassthroughRequest(config, requestMessages);
     try {
+      const enablePromptCaching = shouldUseAlibabaChatPromptCaching(config);
       const result: any = streamText({
         model: createAiSdkLanguageModel(config, providerTools),
-        messages: openAiMessagesToAiSdkMessages(config, requestMessages) as any,
+        messages: openAiMessagesToAiSdkMessages(config, requestMessages, {
+          enablePromptCaching,
+        }) as any,
         allowSystemInMessages: true,
         ...(config.outputLimit !== undefined ? { maxOutputTokens: config.outputLimit } : {}),
         ...(normalizedTools.length === 0
@@ -1091,13 +1107,38 @@ function buildAiSdkProviderOptionsWithServiceTier(
  * effort through the `reasoning_effort` body field instead (see `chatReasoningEffortBodyBase`);
  * the declared value is never clamped or gated by model.
  */
+function shouldUseAlibabaChatPromptCaching(
+  config: Pick<OpenAiTransportConfig, "sdk" | "transportRequestProfile">,
+): boolean {
+  return !isCodeCompletionTransportProfile(config) && config.sdk === "@ai-sdk/alibaba";
+}
+
 function buildAiSdkProviderOptions(config: OpenAiTransportConfig): Record<string, JsonObject> {
+  const sdk = config.sdk ?? "@ai-sdk/openai-compatible";
+  const promptCacheKey = isCodeCompletionTransportProfile(config)
+    ? undefined
+    : normalizePromptCacheKey(config.promptCacheKey);
+
+  if (sdk === "@ai-sdk/gateway") {
+    if (promptCacheKey === undefined) {
+      return {};
+    }
+    const slug = gatewayUpstreamRouteSlug(config.model);
+    if (slug === "xai") {
+      return { xai: { promptCacheKey } };
+    }
+    if (slug === undefined || slug === "openai") {
+      return { openai: { promptCacheKey } };
+    }
+    return {};
+  }
+
   const reasoningEffort = openAiReasoningEffort(config);
   if (reasoningEffort === undefined) {
     return {};
   }
 
-  switch (config.sdk ?? "@ai-sdk/openai-compatible") {
+  switch (sdk) {
     case "@ai-sdk/google": {
       const thinkingConfig = buildGeminiThinkingConfigForEffort(config.model, reasoningEffort);
       if (thinkingConfig === undefined) {
@@ -1195,11 +1236,12 @@ function buildAiSdkTools(
 function openAiMessagesToAiSdkMessages(
   config: Pick<OpenAiTransportConfig, "sdk">,
   messages: JsonValue[],
+  options: { enablePromptCaching?: boolean } = {},
 ): Array<Record<string, unknown>> {
   const toolCallNames = buildToolCallNameIndex(messages);
   const includeVideoFileParts = isMoonshotOfficialAiSdkProvider(config);
 
-  return messages.flatMap((message) => {
+  const sdkMessages = messages.flatMap((message) => {
     if (!isJsonObject(message) || typeof message.role !== "string") {
       return [];
     }
@@ -1225,6 +1267,14 @@ function openAiMessagesToAiSdkMessages(
       default:
         return [];
     }
+  });
+
+  if (!options.enablePromptCaching) {
+    return sdkMessages;
+  }
+
+  return applyMessagePromptCacheMarkers(sdkMessages, "alibaba", {
+    cacheControl: ANTHROPIC_EPHEMERAL_CACHE_CONTROL,
   });
 }
 

@@ -62,8 +62,13 @@ import type { JsonSchemaTransport } from "../json-schema.js";
 import {
   buildAnthropicProviderOptions,
   buildAnthropicRequestTrace,
+  shouldUseAnthropicPromptCaching,
   type AnthropicTransportConfig,
 } from "./anthropic-compat.js";
+import {
+  ANTHROPIC_EPHEMERAL_CACHE_CONTROL,
+  applyMessagePromptCacheMarkers,
+} from "../prompt-cache.js";
 import {
   appendStreamingTextAnthropicBlock,
   buildAnthropicServerToolAssistantMessageFields,
@@ -219,15 +224,20 @@ export class AiSdkAnthropicTransport
     );
 
     try {
+      const enablePromptCaching = shouldUseAnthropicPromptCaching(config);
       const result: any = await generateText({
         model: createAnthropicLanguageModel(config, providerTools),
-        messages: toolStateMessagesToAiSdkMessages(normalizedRequestMessages, config) as any,
+        messages: toolStateMessagesToAiSdkMessages(normalizedRequestMessages, config, {
+          enablePromptCaching,
+        }) as any,
         allowSystemInMessages: true,
         ...(config.outputLimit !== undefined ? { maxOutputTokens: config.outputLimit } : {}),
         ...(normalizedTools.length === 0
           ? {}
           : {
-              tools: buildAiSdkTools(normalizedTools) as any,
+              tools: buildAiSdkTools(normalizedTools, {
+                cacheLastTool: enablePromptCaching,
+              }) as any,
               toolChoice: "auto" as const,
             }),
         providerOptions: buildAnthropicProviderOptions(config),
@@ -314,15 +324,20 @@ export class AiSdkAnthropicTransport
     const abortController = new AbortController();
 
     try {
+      const enablePromptCaching = shouldUseAnthropicPromptCaching(config);
       const result: any = streamText({
         model: createAnthropicLanguageModel(config, providerTools),
-        messages: toolStateMessagesToAiSdkMessages(normalizedRequestMessages, config) as any,
+        messages: toolStateMessagesToAiSdkMessages(normalizedRequestMessages, config, {
+          enablePromptCaching,
+        }) as any,
         allowSystemInMessages: true,
         ...(config.outputLimit !== undefined ? { maxOutputTokens: config.outputLimit } : {}),
         ...(normalizedTools.length === 0
           ? {}
           : {
-              tools: buildAiSdkTools(normalizedTools) as any,
+              tools: buildAiSdkTools(normalizedTools, {
+                cacheLastTool: enablePromptCaching,
+              }) as any,
               toolChoice: "auto" as const,
             }),
         providerOptions: buildAnthropicProviderOptions(config),
@@ -539,39 +554,56 @@ function normalizeToolDefinitions(tools: JsonValue): OpenAiStyleFunctionToolDefi
 
 function buildAiSdkTools(
   normalizedTools: OpenAiStyleFunctionToolDefinition[],
+  options: { cacheLastTool?: boolean } = {},
 ): Record<string, ReturnType<typeof tool>> {
-  return Object.fromEntries(
-    normalizedTools.flatMap((toolDefinition) => {
-      const functionDefinition = toolDefinition.function;
-      if (
-        typeof functionDefinition.name !== "string" ||
-        !isJsonObject(functionDefinition.parameters)
-      ) {
-        return [];
-      }
+  const entries = normalizedTools.flatMap((toolDefinition) => {
+    const functionDefinition = toolDefinition.function;
+    if (
+      typeof functionDefinition.name !== "string" ||
+      !isJsonObject(functionDefinition.parameters)
+    ) {
+      return [];
+    }
 
-      return [
-        [
-          functionDefinition.name,
-          tool({
-            ...(typeof functionDefinition.description === "string"
-              ? { description: functionDefinition.description }
-              : {}),
-            inputSchema: jsonSchema(functionDefinition.parameters as Record<string, unknown>),
-          }),
-        ],
-      ];
-    }),
+    return [
+      {
+        name: functionDefinition.name,
+        ...(typeof functionDefinition.description === "string"
+          ? { description: functionDefinition.description }
+          : {}),
+        parameters: functionDefinition.parameters as Record<string, unknown>,
+      },
+    ];
+  });
+
+  return Object.fromEntries(
+    entries.map((entry, index) => [
+      entry.name,
+      tool({
+        ...(entry.description !== undefined ? { description: entry.description } : {}),
+        inputSchema: jsonSchema(entry.parameters),
+        ...(options.cacheLastTool === true && index === entries.length - 1
+          ? {
+              providerOptions: {
+                anthropic: {
+                  cacheControl: ANTHROPIC_EPHEMERAL_CACHE_CONTROL,
+                },
+              },
+            }
+          : {}),
+      }),
+    ]),
   );
 }
 
 function toolStateMessagesToAiSdkMessages(
   messages: JsonValue[],
   config: AnthropicTransportConfig,
+  options: { enablePromptCaching?: boolean } = {},
 ): Array<Record<string, unknown>> {
   const toolCallNames = buildToolCallNameIndex(messages);
 
-  return messages.flatMap((message) => {
+  const sdkMessages = messages.flatMap((message) => {
     if (!isJsonObject(message) || typeof message.role !== "string") {
       return [];
     }
@@ -596,6 +628,14 @@ function toolStateMessagesToAiSdkMessages(
       default:
         return [];
     }
+  });
+
+  if (!options.enablePromptCaching) {
+    return sdkMessages;
+  }
+
+  return applyMessagePromptCacheMarkers(sdkMessages, "anthropic", {
+    cacheControl: ANTHROPIC_EPHEMERAL_CACHE_CONTROL,
   });
 }
 

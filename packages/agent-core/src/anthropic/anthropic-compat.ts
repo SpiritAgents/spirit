@@ -112,6 +112,14 @@ export function resolveAnthropicThinkingConfig(
   return undefined;
 }
 
+export function shouldUseAnthropicPromptCaching(
+  config: Pick<AnthropicTransportConfig, "sdk" | "transportRequestProfile">,
+): boolean {
+  // MiniMax's Messages adapter does not implement Anthropic cache_control breakpoints, and
+  // one-shot code completions should not pay cache-write overhead.
+  return !isCodeCompletionTransportProfile(config) && config.sdk !== "@ai-sdk/minimax";
+}
+
 export function buildAnthropicProviderOptions(
   config: Pick<
     AnthropicTransportConfig,

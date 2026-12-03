@@ -79,6 +79,8 @@ export interface OpenResponsesTransportConfig extends LlmWebToolExposure {
   serviceTiers?: ModelServiceTiersDeclaration;
   /** Runtime-only last upstream input usage used by conditional tiers; never persisted in config.json. */
   lastInputTokens?: number;
+  /** Runtime-only stable prompt cache routing key (e.g. derived from session ID); never persisted in config.json. */
+  promptCacheKey?: string;
   /** Full npm package name of the SDK adapter (e.g. `@ai-sdk/openai`); absent = the generic `@ai-sdk/open-responses` adapter. */
   sdk?: string;
   /** Literal extra headers merged into every outbound request; explicit declarations win on conflicts. */
