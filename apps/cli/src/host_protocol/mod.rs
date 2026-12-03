@@ -8,7 +8,7 @@ pub(crate) use bridge::{
     BridgeToolApprovalRequest, BridgeWorkspaceFileReferenceSuggestions,
 };
 pub use bridge::{
-    WorkspaceCapabilityTrustDecision, WorkspaceCapabilityTrustHookEntry,
-    WorkspaceCapabilityTrustPrompter, WorkspaceCapabilityTrustRequest,
+    PendingWorkspaceCapabilityTrustRequest, WorkspaceCapabilityTrustDecision,
+    WorkspaceCapabilityTrustHookEntry, WorkspaceCapabilityTrustRequest,
 };
 pub use cli_public::*;

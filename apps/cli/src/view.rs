@@ -114,6 +114,7 @@ pub enum BottomFormKind {
         validation_message: Option<String>,
     },
     WorkspaceCapabilityTrust {
+        request_id: String,
         hash_changed: bool,
         hooks: Vec<WorkspaceCapabilityTrustHookView>,
         /// 0 = allow once, 1 = deny, 2 = always trust

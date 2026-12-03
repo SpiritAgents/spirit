@@ -5,11 +5,8 @@
 use anyhow::{Context, Result, anyhow};
 use serde_json::{Value, json};
 use std::{
-    collections::VecDeque,
-    sync::{
-        Arc, Mutex,
-        mpsc::{self, Receiver},
-    },
+    collections::{HashMap, HashSet, VecDeque},
+    sync::mpsc::{self, Receiver, Sender},
     thread,
     time::Duration,
 };
@@ -70,12 +67,25 @@ pub fn domain_error_code(err: &anyhow::Error) -> Option<&str> {
     err.downcast_ref::<DaemonRpcError>()?.domain_code.as_deref()
 }
 
+enum WsOutbound {
+    Text {
+        payload: String,
+        ack: Sender<Result<()>>,
+    },
+    Pong(Vec<u8>),
+    Close,
+}
+
 pub(crate) struct DaemonClient {
-    writer: Arc<Mutex<WsStream>>,
+    writer_tx: Sender<WsOutbound>,
     rx: Receiver<Result<Value>>,
     next_id: u64,
     /// Server-initiated notifications buffered while waiting for responses.
     notifications: VecDeque<Value>,
+    /// Responses for in-flight requests received while polling or awaiting another request.
+    responses: HashMap<u64, Result<Value>>,
+    /// In-flight request ids whose eventual response should be dropped rather than buffered.
+    discarded_response_ids: HashSet<u64>,
 }
 
 impl DaemonClient {
@@ -83,12 +93,41 @@ impl DaemonClient {
         if !is_loopback_host(host) {
             return Err(anyhow!("daemon host must be loopback: {host}"));
         }
-        let stream = WsStream::connect(host, port, "/", Some(token))?;
-        let mut reader = stream.try_clone()?;
-        let writer = Arc::new(Mutex::new(stream));
+        let mut writer_stream = WsStream::connect(host, port, "/", Some(token))?;
+        let mut reader = writer_stream.try_clone()?;
 
         let (tx, rx) = mpsc::channel::<Result<Value>>();
-        let writer_for_reader = Arc::clone(&writer);
+        let (writer_tx, writer_rx) = mpsc::channel::<WsOutbound>();
+
+        // Dedicated single-owner writer thread serializes all outbound WebSocket
+        // frames while keeping the reader thread non-blocking on PING replies.
+        let tx_for_writer = tx.clone();
+        thread::spawn(move || {
+            while let Ok(item) = writer_rx.recv() {
+                match item {
+                    WsOutbound::Text { payload, ack } => {
+                        let result = writer_stream.send_text(&payload);
+                        let failed = result.is_err();
+                        let _ = ack.send(result);
+                        if failed {
+                            break;
+                        }
+                    }
+                    WsOutbound::Pong(payload) => {
+                        if let Err(err) = writer_stream.send_pong(&payload) {
+                            let _ = tx_for_writer.send(Err(err));
+                            break;
+                        }
+                    }
+                    WsOutbound::Close => {
+                        let _ = writer_stream.send_close();
+                        break;
+                    }
+                }
+            }
+        });
+
+        let writer_tx_for_reader = writer_tx.clone();
         thread::spawn(move || {
             loop {
                 match reader.read_event() {
@@ -100,11 +139,17 @@ impl DaemonClient {
                         }
                     }
                     Ok(WsReadEvent::Binary) => {}
+                    Ok(WsReadEvent::Ping(payload)) => {
+                        if writer_tx_for_reader
+                            .send(WsOutbound::Pong(payload))
+                            .is_err()
+                        {
+                            let _ = tx.send(Err(anyhow!("daemon writer thread ended")));
+                            break;
+                        }
+                    }
                     Ok(WsReadEvent::Closed) => {
-                        let _ = writer_for_reader
-                            .lock()
-                            .ok()
-                            .map(|mut locked| locked.send_close());
+                        let _ = writer_tx_for_reader.send(WsOutbound::Close);
                         let _ = tx.send(Err(anyhow!("daemon closed the connection")));
                         break;
                     }
@@ -117,14 +162,24 @@ impl DaemonClient {
         });
 
         Ok(Self {
-            writer,
+            writer_tx,
             rx,
             next_id: 1,
             notifications: VecDeque::new(),
+            responses: HashMap::new(),
+            discarded_response_ids: HashSet::new(),
         })
     }
 
-    pub(crate) fn call(&mut self, method: &str, params: Value) -> Result<Value> {
+    /// Removes any buffered response for `id` and ensures a late arrival is dropped.
+    pub(crate) fn discard_response(&mut self, id: u64) {
+        if self.responses.remove(&id).is_none() {
+            self.discarded_response_ids.insert(id);
+        }
+    }
+
+    /// Sends a JSON-RPC request without waiting for its response, returning the assigned request id.
+    pub(crate) fn send_request(&mut self, method: &str, params: Value) -> Result<u64> {
         let id = self.next_id;
         self.next_id += 1;
         let request = json!({
@@ -133,51 +188,92 @@ impl DaemonClient {
             "method": method,
             "params": params,
         });
-        self.writer
-            .lock()
-            .map_err(|_| anyhow!("daemon writer poisoned"))?
-            .send_text(&request.to_string())?;
+        let (ack_tx, ack_rx) = mpsc::channel();
+        self.writer_tx
+            .send(WsOutbound::Text {
+                payload: request.to_string(),
+                ack: ack_tx,
+            })
+            .map_err(|_| anyhow!("daemon writer thread ended"))?;
+        ack_rx
+            .recv()
+            .map_err(|_| anyhow!("daemon writer thread ended"))??;
+        Ok(id)
+    }
+
+    /// Removes a buffered response for a previously issued `send_request` id, if already received.
+    pub(crate) fn try_take_response(&mut self, id: u64) -> Option<Result<Value>> {
+        self.responses.remove(&id)
+    }
+
+    fn parse_rpc_response(message: &Value) -> Result<Value> {
+        if let Some(error) = message.get("error") {
+            return Err(DaemonRpcError::from_response(error).into());
+        }
+        Ok(message.get("result").cloned().unwrap_or(Value::Null))
+    }
+
+    pub(crate) fn call(&mut self, method: &str, params: Value) -> Result<Value> {
+        let id = self.send_request(method, params)?;
+        if let Some(response) = self.responses.remove(&id) {
+            return response;
+        }
 
         loop {
             let message = self
                 .rx
                 .recv()
                 .map_err(|_| anyhow!("daemon reader thread ended"))??;
-            if message.get("id").and_then(Value::as_u64) == Some(id) {
-                if let Some(error) = message.get("error") {
-                    return Err(DaemonRpcError::from_response(error).into());
+            if let Some(response_id) = message.get("id").and_then(Value::as_u64) {
+                let parsed = Self::parse_rpc_response(&message);
+                if response_id == id {
+                    return parsed;
                 }
-                return Ok(message.get("result").cloned().unwrap_or(Value::Null));
+                if !self.discarded_response_ids.remove(&response_id) {
+                    self.responses.insert(response_id, parsed);
+                }
+                continue;
             }
-            // A notification or a stale response: keep it for the event loop.
+            // A server-initiated notification: keep it for the event loop.
             self.notifications.push_back(message);
         }
     }
 
     /// Blocks for the next server notification, with a timeout so callers can
-    /// re-check deadlines. Returns None on timeout.
+    /// re-check deadlines. Also buffers any in-flight RPC responses encountered
+    /// while reading. Returns None on timeout.
     pub(crate) fn next_notification(&mut self, timeout: Duration) -> Result<Option<Value>> {
         if let Some(value) = self.notifications.pop_front() {
             return Ok(Some(value));
         }
-        match self.rx.recv_timeout(timeout) {
-            Ok(message) => {
-                let message = message?;
-                if message.get("method").is_some() {
-                    return Ok(Some(message));
+        let mut wait = timeout;
+        loop {
+            match self.rx.recv_timeout(wait) {
+                Ok(message) => {
+                    let message = message?;
+                    if let Some(response_id) = message.get("id").and_then(Value::as_u64) {
+                        if !self.discarded_response_ids.remove(&response_id) {
+                            self.responses
+                                .insert(response_id, Self::parse_rpc_response(&message));
+                        }
+                        wait = Duration::ZERO;
+                        continue;
+                    }
+                    if message.get("method").is_some() {
+                        return Ok(Some(message));
+                    }
+                    wait = Duration::ZERO;
                 }
-                // Responses with no matching call should not happen; drop.
-                Ok(None)
+                Err(mpsc::RecvTimeoutError::Timeout) => return Ok(None),
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(anyhow!("daemon reader thread ended"));
+                }
             }
-            Err(mpsc::RecvTimeoutError::Timeout) => Ok(None),
-            Err(mpsc::RecvTimeoutError::Disconnected) => Err(anyhow!("daemon reader thread ended")),
         }
     }
 
     pub(crate) fn close(&mut self) {
-        if let Ok(mut writer) = self.writer.lock() {
-            let _ = writer.send_close();
-        }
+        let _ = self.writer_tx.send(WsOutbound::Close);
     }
 }
 
@@ -219,5 +315,101 @@ mod tests {
             DaemonRpcError::from_response(&json!({ "code": -32000, "message": "boom" })).into();
         assert_eq!(domain_error_code(&system), None);
         assert_eq!(domain_error_code(&anyhow!("not an RPC error")), None);
+    }
+
+    #[test]
+    fn concurrent_large_requests_and_server_pings_do_not_corrupt_frames() {
+        use super::super::ws::test_support::{
+            SERVER_OPCODE_CLOSE, SERVER_OPCODE_PING, SERVER_OPCODE_PONG, SERVER_OPCODE_TEXT,
+            accept_ws_handshake, read_client_frame, write_server_frame,
+        };
+        use std::net::TcpListener;
+        use std::sync::{
+            Arc, Mutex,
+            atomic::{AtomicBool, Ordering},
+        };
+
+        const REQUEST_COUNT: usize = 24;
+        const PAYLOAD_BYTES: usize = 96 * 1024;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let stop_pings = Arc::new(AtomicBool::new(false));
+        let stop_pings_server = Arc::clone(&stop_pings);
+
+        let server_handle = thread::spawn(move || -> (usize, usize) {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+
+            let writer_socket = Arc::new(Mutex::new(socket.try_clone().unwrap()));
+            let pinger_socket = Arc::clone(&writer_socket);
+            let stop_pings_pinger = Arc::clone(&stop_pings_server);
+            let pinger = thread::spawn(move || {
+                let mut seq = 0u32;
+                while !stop_pings_pinger.load(Ordering::Relaxed) {
+                    let payload = format!("ping-{seq:06}");
+                    let mut locked = pinger_socket.lock().unwrap();
+                    if write_server_frame(&mut locked, SERVER_OPCODE_PING, payload.as_bytes(), true)
+                        .is_err()
+                    {
+                        break;
+                    }
+                    drop(locked);
+                    seq = seq.wrapping_add(1);
+                    thread::sleep(Duration::from_millis(1));
+                }
+            });
+
+            let mut text_frames = 0usize;
+            let mut pong_frames = 0usize;
+            loop {
+                let frame = read_client_frame(&mut socket).unwrap();
+                match frame.opcode {
+                    SERVER_OPCODE_TEXT => {
+                        let req: Value = serde_json::from_slice(&frame.payload)
+                            .expect("client text frame must remain valid JSON");
+                        let id = req["id"].as_u64().expect("request id");
+                        let body = req["params"]["blob"].as_str().expect("blob");
+                        assert_eq!(body.len(), PAYLOAD_BYTES);
+                        text_frames += 1;
+
+                        let resp = json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "result": { "received": body.len() }
+                        })
+                        .to_string();
+                        let mut locked = writer_socket.lock().unwrap();
+                        write_server_frame(&mut locked, SERVER_OPCODE_TEXT, resp.as_bytes(), true)
+                            .unwrap();
+                    }
+                    SERVER_OPCODE_PONG => {
+                        let payload = String::from_utf8(frame.payload)
+                            .expect("pong payload must remain intact utf8");
+                        assert!(payload.starts_with("ping-"), "unexpected pong: {payload}");
+                        pong_frames += 1;
+                    }
+                    SERVER_OPCODE_CLOSE => break,
+                    other => panic!("unexpected opcode {other}"),
+                }
+            }
+
+            stop_pings_server.store(true, Ordering::Relaxed);
+            pinger.join().unwrap();
+            (text_frames, pong_frames)
+        });
+
+        let mut client = DaemonClient::connect("127.0.0.1", port, "test-token").unwrap();
+        let blob = "x".repeat(PAYLOAD_BYTES);
+        for _ in 0..REQUEST_COUNT {
+            let result = client.call("echo", json!({ "blob": blob })).unwrap();
+            assert_eq!(result["received"].as_u64(), Some(PAYLOAD_BYTES as u64));
+        }
+        stop_pings.store(true, Ordering::Relaxed);
+        client.close();
+
+        let (text_frames, pong_frames) = server_handle.join().unwrap();
+        assert_eq!(text_frames, REQUEST_COUNT);
+        assert!(pong_frames > 0, "expected at least one synchronized PONG");
     }
 }

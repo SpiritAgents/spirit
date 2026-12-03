@@ -45,6 +45,8 @@ pub(super) fn provider_request(parsed: &bottom_form::ParsedModelAddForm) -> serd
 #[derive(Default)]
 pub(crate) struct BottomFormUiState {
     pub(crate) active: Option<BottomFormView>,
+    /// Previous bottom form temporarily hidden while a workspace trust prompt is active.
+    pub(crate) suspended: Option<BottomFormView>,
 }
 
 impl TuiShell {
@@ -120,8 +122,12 @@ impl TuiShell {
             BottomFormKind::AskQuestions { .. } => {
                 self.complete_ask_questions_form(ask_questions::dismiss_result());
             }
-            BottomFormKind::WorkspaceCapabilityTrust { .. }
-            | BottomFormKind::McpAdd
+            BottomFormKind::WorkspaceCapabilityTrust { .. } => {
+                self.complete_workspace_trust_form(
+                    crate::host_protocol::WorkspaceCapabilityTrustDecision::Deny,
+                );
+            }
+            BottomFormKind::McpAdd
             | BottomFormKind::ModelAdd
             | BottomFormKind::HookAdd
             | BottomFormKind::McpPrompt { .. } => self.cancel_bottom_form(),
@@ -227,6 +233,11 @@ impl TuiShell {
             return;
         }
         if matches!(form.kind, BottomFormKind::WorkspaceCapabilityTrust { .. }) {
+            match ch {
+                'k' => workspace_trust_form::select_prev_row(form),
+                'j' => workspace_trust_form::select_next_row(form),
+                _ => {}
+            }
             return;
         }
         bottom_form::insert_char(form, ch);
@@ -241,6 +252,13 @@ impl TuiShell {
             return;
         }
         if matches!(form.kind, BottomFormKind::WorkspaceCapabilityTrust { .. }) {
+            for ch in text.chars() {
+                match ch {
+                    'k' => workspace_trust_form::select_prev_row(form),
+                    'j' => workspace_trust_form::select_next_row(form),
+                    _ => {}
+                }
+            }
             return;
         }
         bottom_form::insert_text(form, text);
@@ -306,8 +324,16 @@ impl TuiShell {
                     }
                 }
             }
-            // Nested host prompt owns Enter/Esc; ignore if somehow left open in the main loop.
-            BottomFormKind::WorkspaceCapabilityTrust { .. } => {}
+            BottomFormKind::WorkspaceCapabilityTrust { .. } => {
+                if let Some(decision) = self
+                    .forms
+                    .active
+                    .as_ref()
+                    .map(workspace_trust_form::decision_for_selected_row)
+                {
+                    self.complete_workspace_trust_form(decision);
+                }
+            }
             BottomFormKind::McpAdd | BottomFormKind::ModelAdd => self.save_bottom_form(),
             BottomFormKind::HookAdd => {
                 let should_toggle = self

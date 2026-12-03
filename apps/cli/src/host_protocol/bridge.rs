@@ -40,8 +40,11 @@ impl WorkspaceCapabilityTrustDecision {
     }
 }
 
-pub type WorkspaceCapabilityTrustPrompter =
-    Box<dyn FnMut(WorkspaceCapabilityTrustRequest) -> WorkspaceCapabilityTrustDecision>;
+#[derive(Clone, Debug)]
+pub struct PendingWorkspaceCapabilityTrustRequest {
+    pub request_id: String,
+    pub request: WorkspaceCapabilityTrustRequest,
+}
 
 fn default_bridge_approval_level() -> String {
     "default".to_string()
