@@ -23,7 +23,7 @@ Segredos nunca são gravados em snapshots, broadcasts, logs ou payloads de erro 
 
 Consulte [Aprovações](./agent/approvals.mdx). **Aprovação Padrão** é o ponto de partida seguro.
 
-As regras `deny` em `permission` são absolutas e sempre bloqueiam — mesmo no modo **Bypass de Aprovação**, independentemente da ordem das regras, da memória da sessão ou de um Hook retornar `allow`. O Bypass de Aprovação também continua parando para `ask_questions`, fluxos de extensão que exigem respostas do usuário e Hooks `preToolUse` que retornam `ask`.
+As regras `deny` em `permission` são absolutas e sempre bloqueiam — mesmo no modo **Bypass de Aprovação**, independentemente da ordem das regras, da memória da sessão ou de um Hook retornar `allow`. O Bypass de Aprovação também continua parando para `ask_questions` e Hooks `preToolUse` que retornam `ask`.
 
 ## Confiança de capacidades do workspace
 
@@ -49,7 +49,7 @@ Visualizações HTML interativas de MCP Apps (`ui://` / `text/html;profile=mcp-a
 
 ## Capacidades e segredos de extensões
 
-As declarações de capacidade de extensão vivem no índice do marketplace (`marketplace.json`), de modo que o registro endossa o que uma extensão pode solicitar (como `mcp`, `hooks`, `tool-execution` ou `secret-storage`).
+As declarações de capacidade de extensão vivem no índice do marketplace (`marketplace.json`), de modo que o registro endossa o que uma extensão pode solicitar (como `mcp`, `hooks`, `skills` ou `secret-storage`).
 
 Extensões não integradas com `reviewStatus` definido como `unverified` ou `revoked` (incluindo importações locais de ZIP no registro Pessoal) são bloqueadas na instalação e na atualização por uma barreira explícita de confirmação de revisão.
 

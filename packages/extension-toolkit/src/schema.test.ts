@@ -347,17 +347,6 @@ test("manifest presentation fields reject literal copy before host parsing", () 
   };
   assert.throws(() => parseMarketplaceIndex(tabDoc), /tabs\[0\]\.name must be a message reference/);
 
-  const toolDoc = validIndex();
-  const toolEntry = (toolDoc["extensions"] as Record<string, unknown>[])[0]!;
-  toolEntry["manifest"] = {
-    supportedHosts: ["desktop"],
-    requestedCapabilities: ["tool-definitions"],
-    contributes: {
-      tools: [{ name: "demo", description: "English model-facing copy.", inputSchema: {} }],
-    },
-  };
-  assert.throws(() => parseMarketplaceIndex(toolDoc), /presentation must be an object/);
-
   const settingsDoc = validIndex();
   const settingsEntry = (settingsDoc["extensions"] as Record<string, unknown>[])[0]!;
   settingsEntry["manifest"] = {

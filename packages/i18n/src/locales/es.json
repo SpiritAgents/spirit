@@ -653,7 +653,6 @@
     "uninstallExtension": "Desinstalar extensión",
     "empty": "Sin extensiones",
     "emptyDescription": "Las extensiones añadidas aparecerán aquí.",
-    "contributionGroupTools": "Herramientas",
     "contributionGroupAuthorization": "Autorización",
     "contributionGroupAutomationTriggers": "Disparadores de automatización",
     "contributionGroupDesktop": "Escritorio",
@@ -897,7 +896,8 @@
       "deleteFile": "Eliminar archivo",
       "applyPatch": "Aplicar parche",
       "lazyBuiltInToolCall": "tool_call integrado",
-      "lazyToolCall": "tool_call"
+      "lazyToolCall": "tool_call",
+      "useResource": "¿Permitir a {{product.name}} usar {{subject}}?"
     },
     "field": {
       "path": "Ruta: {{path}}",
@@ -906,15 +906,12 @@
       "newTextLength": "Longitud del texto nuevo: {{chars}} caracteres",
       "diffLines": "Líneas de diff: {{lines}}",
       "name": "Nombre: {{name}}",
-      "extension": "Extensión: {{id}}",
       "tool": "Herramienta: {{tool}}",
       "arguments": "Argumentos:\n{{arguments}}",
-      "extensionArguments": "Argumentos\n{{arguments}}",
       "provider": "proveedor: {{provider}}",
       "server": "Servidor: {{server}}",
       "noArguments": "(ninguno)"
     },
-    "extensionToolConfirmation": "La herramienta de extensión requiere confirmación",
     "hookFallback": "Un Hook solicitó aprobación para {{tool}}."
   },
   "workspace": {
@@ -1181,7 +1178,6 @@
     "cannotDeleteBusyThread": "No se puede eliminar un hilo mientras está en ejecución.",
     "apiKeyNotConfigured": "La clave API no está configurada. Por favor, configúrela en Ajustes.",
     "mcpExecutorNotInitialized": "El ejecutor de herramientas MCP del escritorio no se ha inicializado.",
-    "extensionHostNotConnected": "El host de escritorio actual no ha conectado el adaptador del host de extensión.",
     "extensionHostNotAvailable": "El host actual no proporciona un entorno de ejecución de extensiones; ejecute esta extensión en Electron Desktop.",
     "dreamCollectorModelNotConfigured": "El modelo del recolector de sueños no está configurado.",
     "secondaryLanguageModelNotConfigured": "El modelo de lenguaje secundario no está disponible.",
@@ -1308,7 +1304,8 @@
         "readFile": "¿Permitir a {{product.name}} leer {{path}}?",
         "listDirectory": "¿Permitir a {{product.name}} listar {{path}}?",
         "mcpTool": "¿Permitir a {{product.name}} llamar a {{tool}} de {{server}}?",
-        "tool": "¿Permitir a {{product.name}} llamar a {{tool}}?"
+        "tool": "¿Permitir a {{product.name}} llamar a {{tool}}?",
+        "useResource": "¿Permitir a {{product.name}} usar {{subject}}?"
       }
     },
     "askQuestions": {

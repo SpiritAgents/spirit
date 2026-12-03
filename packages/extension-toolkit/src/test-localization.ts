@@ -14,7 +14,6 @@ export function localizedTestFields(displayName = "Demo", description = "Demo ex
         },
         hooks: { sessionStart: { displayName: "Session Start" } },
         rules: { displayName: "Demo Rules", summary: "Demo rules summary." },
-        tools: { hello: { displayName: "Hello", summary: "Say hello." } },
         desktop: {
           settingsPage: { title: displayName },
           views: {
@@ -81,16 +80,6 @@ function localizeManifest(manifest: Record<string, unknown>) {
       } else {
         result[key] = visit(entry, nextPath);
       }
-    }
-    if (path.length === 3 && path[0] === "contributes" && path[1] === "tools") {
-      const name = typeof result.name === "string" ? result.name : "Tool";
-      const description = typeof result.description === "string" ? result.description : name;
-      result.presentation ??= {
-        displayName: { message: `generated.${path.join(".")}.presentation.displayName` },
-        summary: { message: `generated.${path.join(".")}.presentation.summary` },
-      };
-      setMessage(messages, ["generated", ...path, "presentation", "displayName"], name);
-      setMessage(messages, ["generated", ...path, "presentation", "summary"], description);
     }
     if (path.length === 3 && path[0] === "contributes" && path[1] === "authorizations") {
       const displayName = typeof result.id === "string" ? result.id : "Authorization";

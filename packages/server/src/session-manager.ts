@@ -17,6 +17,7 @@ import {
   type RuntimeSubagentSessionArchiveEntry,
   type RuntimeSubagentSessionSummary,
   type AgentMode,
+  McpAccessGrants,
   McpAppToolApprovalRequiredError,
   type SubagentSessionExecutionRequest,
   type SessionTaskContext,
@@ -61,6 +62,9 @@ import {
   type ServerRuntimeResult,
   type ServerSessionKind,
 } from "./runtime-factory.js";
+import { collectHostedMcpServerTargets, createHostExtensionManager } from "@spiritagent/extensions";
+import { createKeyringExtensionStateStore } from "@spiritagent/extensions/storage";
+import { ExtensionMcpHub } from "./extension-mcp-hub.js";
 import { McpRegistry, createExtensionMcpExtraConfigs } from "./mcp-registry.js";
 import { buildServerSnapshot } from "./snapshot-projector.js";
 import {
@@ -382,7 +386,42 @@ export class SessionManager {
     this.mcpRegistry = new McpRegistry(
       spiritDataDir,
       createExtensionMcpExtraConfigs(spiritDataDir, ["cli", "desktop"]),
+      this.extensionMcpHub,
     );
+  }
+
+  /** Extension-hosted MCP servers: attached Desktop hosts and in-process headless hosting. */
+  readonly extensionMcpHub = new ExtensionMcpHub();
+  private readonly mcpAccessGrantsBySession = new Map<string, McpAccessGrants>();
+  private hostedMcpExtensionManager: ReturnType<typeof createHostExtensionManager> | undefined;
+
+  private get hostedMcpExtensions(): ReturnType<typeof createHostExtensionManager> {
+    this.hostedMcpExtensionManager ??= createHostExtensionManager({
+      spiritDataDir: this.spiritDataDir,
+      hostKind: "cli",
+      stateStore: createKeyringExtensionStateStore({
+        spiritDataDir: this.spiritDataDir,
+        hostKind: "cli",
+      }),
+    });
+    return this.hostedMcpExtensionManager;
+  }
+
+  /** Serves the headless (`cli`) extension-hosted MCP servers in this process. */
+  async refreshHostedMcpServers(): Promise<void> {
+    const targets = collectHostedMcpServerTargets(await this.hostedMcpExtensions.list(), "cli");
+    this.extensionMcpHub.setLocalTargets(targets, async (target) => {
+      const server = await this.hostedMcpExtensions.createMcpServer({
+        extensionId: target.extensionId,
+        server: target.server,
+        host: {},
+        logger: console,
+      });
+      return {
+        connect: (transport) => server.connect(transport),
+        close: () => server.close(),
+      };
+    });
   }
 
   /**
@@ -470,6 +509,7 @@ export class SessionManager {
     });
     if (params.agentMode) await runtimeResult.setAgentMode(params.agentMode);
     this.attachDesktopMcpUiOpener(sessionId, runtimeResult, params.hostKind);
+    this.attachMcpAccessGrants(sessionId, runtimeResult);
 
     const subagentOrigin = runtimeResult.origin?.subagentOrigin;
     const info: ServerSessionInfo = {
@@ -2241,6 +2281,7 @@ export class SessionManager {
       fresh.setLoopEnabled(old.runtime.loopEnabled());
       await fresh.setAgentMode(mode);
       this.attachDesktopMcpUiOpener(sessionId, fresh, session.createParams.hostKind);
+      this.attachMcpAccessGrants(sessionId, fresh);
       session.runtimeResult = fresh;
       session.info.model = fresh.transportConfig.model;
       await fresh.runSessionStart("resume");
@@ -2321,6 +2362,17 @@ export class SessionManager {
 
   pendingExtensionUiSessionId(requestId: string): string | undefined {
     return this.pendingExtensionUi.get(requestId)?.sessionId;
+  }
+
+  /** spirit/access grants live per root session; a subagent uses its parent's set. */
+  private attachMcpAccessGrants(sessionId: string, runtimeResult: ServerRuntimeResult): void {
+    const parentSessionId = runtimeResult.origin?.subagentOrigin?.parentSessionId;
+    const grants =
+      (parentSessionId ? this.mcpAccessGrantsBySession.get(parentSessionId) : undefined) ??
+      this.mcpAccessGrantsBySession.get(sessionId) ??
+      new McpAccessGrants();
+    this.mcpAccessGrantsBySession.set(sessionId, grants);
+    runtimeResult.toolExecutor.setMcpAccessGrants(grants);
   }
 
   private attachDesktopMcpUiOpener(
@@ -2477,6 +2529,7 @@ export class SessionManager {
 
   /** Re-read installed extensions into every live session (post install/remove). */
   async refreshExtensions(): Promise<void> {
+    await this.refreshHostedMcpServers();
     await this.mcpRegistry.refreshAllConfigs();
     for (const session of this.sessions.values()) {
       await session.runtimeResult.refreshExtensions();
@@ -2496,6 +2549,7 @@ export class SessionManager {
     delete session.agentWriter;
     session.closing = true;
     this.attachments.delete(sessionId);
+    this.mcpAccessGrantsBySession.delete(sessionId);
     for (const [requestId, pending] of this.pendingTrustRequests) {
       if (pending.sessionId !== sessionId) continue;
       this.pendingTrustRequests.delete(requestId);

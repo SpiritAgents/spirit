@@ -76,7 +76,9 @@ import {
   type HostExtensionInstructionContributions,
   assertHostExtensionJsonValue,
   parseHostExtensionTabRuntimeIcon,
+  collectHostedMcpServerTargets,
 } from "@spiritagent/extensions";
+import { DesktopExtensionMcpHost } from "@spiritagent/sessions/host/extension-mcp-host";
 import {
   computeWorkspaceTasksContentHash,
   loadTaskFiles,
@@ -474,6 +476,7 @@ import {
   closeRemoteDesktopRuntime,
   closeSharedDesktopServerClient,
   notifyDesktopServerRefreshExtensions,
+  onSharedDesktopServerClientConnected,
   disposeRemoteDesktopRuntime,
   ensureRemoteChildSessionArchivesFresh,
   resolveRemoteUserSessionTarget,
@@ -492,7 +495,6 @@ import { buildDreamContextText, emptyDreamCollectorSnapshot } from "./dreams.js"
 import { resolveSecondaryLanguageModelProfile } from "@spiritagent/sessions/host/secondary-language-model";
 import {
   buildDesktopExtensionListItems,
-  buildDesktopExtensionToolDefinitions,
   buildDesktopMarketplaceCatalogEntries,
   collectDesktopExtensionCssLayers,
   collectExtensionSystemPrompts,
@@ -701,6 +703,26 @@ export class DesktopHostService {
     locale: () => i18n.language,
   });
   private readonly extensionWarmup = new ExtensionWarmupCoordinator();
+  /** Serves extension-hosted MCP servers (such as Browser Use) to the daemon; Desktop only. */
+  private readonly extensionMcpHost = new DesktopExtensionMcpHost({
+    listTargets: async () =>
+      collectHostedMcpServerTargets(await this.extensionManager().list(), "desktop"),
+    createServer: (target) =>
+      this.extensionManager().createMcpServer({
+        extensionId: target.extensionId,
+        server: target.server,
+        host: this.requireExtensionHostAdapter().forExtension(target.extensionId),
+        logger: console,
+      }),
+    log: (message) => console.error(message),
+  });
+  private readonly stopExtensionMcpHosting = onSharedDesktopServerClientConnected((client) => {
+    // Only the Electron process owns native web views; the standalone web host serves nothing.
+    if (!getDesktopExtensionHostAdapter()) return;
+    void this.extensionMcpHost.attach(client).catch((error: unknown) => {
+      console.error("[extensions] failed to attach hosted MCP servers", error);
+    });
+  });
   private readonly extensionWebViewEventListeners = new Set<
     (event: import("@spiritagent/api/types").DesktopExtensionWebViewEvent) => void
   >();
@@ -2813,7 +2835,13 @@ export class DesktopHostService {
       icon: contribution.icon,
       reuse: request.reuse,
       ...(request.preferInstanceId ? { preferInstanceId: request.preferInstanceId } : {}),
+      ...(request.activate === false ? { activate: false } : {}),
     });
+  }
+
+  async listExtensionTabs(extensionId: string, windowIds: Iterable<string>) {
+    await this.ensureInitialized(undefined, { fastPath: true });
+    return this.workspaceToolTabs.listExtensionTabs({ extensionId, windowIds });
   }
 
   async focusExtensionTab(request: {
@@ -3842,8 +3870,6 @@ export class DesktopHostService {
       }
       bundle.toolExecutor = await this.buildToolExecutorForBundle(bundle, dreamScope);
       bundle.toolExecutorWorkspaceRoot = workspaceRoot;
-    } else if (bundle.toolExecutor) {
-      await this.refreshExtensionToolDefinitions(bundle.toolExecutor);
     }
     if (isActive) {
       this.toolExecutor = bundle.toolExecutor;
@@ -3902,30 +3928,17 @@ export class DesktopHostService {
   ): Promise<DesktopToolExecutor> {
     const state = this.requireState();
     const workspaceRoot = bundle.workspaceRoot || state.workspaceRoot;
-    const extensions = await this.extensionManager().list();
     const lsp = await ensureLspServiceReady(this.sharedLspServiceForWorkspace(workspaceRoot));
     return new DesktopToolExecutor(workspaceRoot, {
       mcp: this.sharedMcpServiceForWorkspace(workspaceRoot, state.workspaceBinding),
       mcpUiOpener: (request) => this.openLocalExtensionUi(request),
       webFetchEnabled: state.config.agents.webFetch.enabled,
       ...(lsp ? { lsp } : {}),
-      extensionToolDefinitions: buildDesktopExtensionToolDefinitions(extensions),
       fileChangeObserver: {
         recordFileChange: (change) => {
           void lsp?.syncFromRecordedChange(change);
           this.applyRecordedWorkspaceFileChange(bundle, change);
         },
-      },
-      extensions: {
-        manager: this.extensionManager(),
-        getHost: () => {
-          const adapter = getDesktopExtensionHostAdapter();
-          if (!adapter) {
-            throw new Error(i18n.t("error.extensionHostNotConnected"));
-          }
-          return adapter;
-        },
-        logger: console,
       },
       ...(dreamScope
         ? {
@@ -5304,6 +5317,10 @@ export class DesktopHostService {
     const manager = this.extensionManager();
     const extensions = await manager.list();
     state.extensionsList = await buildDesktopExtensionListItems(manager, extensions, options);
+    // Built-in seeding and every install, enable, or removal pass through here.
+    void this.extensionMcpHost.refresh().catch((error: unknown) => {
+      console.error("[extensions] failed to refresh hosted MCP servers", error);
+    });
     this.applyAutomationTriggerOverrides();
     await this.workspaceToolTabs.reconcileExtensions(state.extensionsList);
 
@@ -5360,13 +5377,6 @@ export class DesktopHostService {
           this.extensionStateStore.loadSecret?.(extensionId, key) ?? Promise.resolve(undefined),
       },
     );
-  }
-
-  private async refreshExtensionToolDefinitions(
-    executor: DesktopToolExecutor = this.requireToolExecutor(),
-  ): Promise<void> {
-    const extensions = await this.extensionManager().list();
-    executor.setExtensionToolDefinitions(buildDesktopExtensionToolDefinitions(extensions));
   }
 
   private async collectExtensionSystemPrompts(): Promise<LlmExtensionSystemPrompt[]> {
@@ -5938,6 +5948,7 @@ export class DesktopHostService {
     );
     await disposeAllMcpServices(this.mcpServiceByWorkspaceRoot);
     // After sessions close, drop the shared WS so daemon can idle-exit when we are the last host.
+    this.stopExtensionMcpHosting();
     await closeSharedDesktopServerClient();
   }
 }
@@ -6017,6 +6028,20 @@ export function subscribeDesktopAutomationsUpdates(
 
 export function subscribeDesktopSessionListUpdates(listener: () => void): () => void {
   return desktopHostService.subscribeSessionListUpdates(listener);
+}
+
+export async function listDesktopExtensionTabs(
+  extensionId: string,
+  windowIds: Iterable<string>,
+): Promise<
+  Array<
+    import("@spiritagent/api/types").DesktopWorkspaceExtensionToolTab & {
+      windowId: string;
+      active: boolean;
+    }
+  >
+> {
+  return desktopHostService.listExtensionTabs(extensionId, windowIds);
 }
 
 export async function openDesktopExtensionTab(

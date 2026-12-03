@@ -450,25 +450,15 @@ fn approval_request_text(request: &BridgeToolApprovalRequest) -> (Option<String>
             .join("\n");
             (None, body)
         }
-        BridgeToolApprovalRequest::ExtensionTool {
-            extension_id,
-            tool_name,
-            arguments_preview,
-        } => {
-            let body = [
-                t!("tui.tool.approval.high_risk.extension_tool").into_owned(),
-                t!("tui.tool.approval.field.extension", id = extension_id).into_owned(),
-                t!("tui.tool.approval.field.tool", tool = tool_name).into_owned(),
-                String::new(),
-                t!(
-                    "tui.tool.approval.field.extension_arguments",
-                    arguments = arguments_preview
-                )
-                .into_owned(),
-            ]
-            .join("\n");
-            (None, body)
-        }
+        BridgeToolApprovalRequest::McpAccess { subject, .. } => (
+            None,
+            t!(
+                "tui.tool.approval.use_resource",
+                product_name = crate::product::NAME,
+                subject = subject
+            )
+            .into_owned(),
+        ),
         BridgeToolApprovalRequest::LazyToolCall {
             provider,
             server,
@@ -1419,6 +1409,32 @@ mod tests {
                 )
                 .as_ref()
         }));
+    }
+
+    #[test]
+    fn mcp_access_approval_asks_to_use_the_subject() {
+        let request: BridgeToolApprovalRequest = serde_json::from_value(json!({
+            "kind": "mcp_access",
+            "server": "browser",
+            "subject": "https://example.test",
+            "serverTitle": "Browser",
+        }))
+        .expect("mcp_access request");
+        let block = tool_approval_block(
+            "tool_call",
+            Some("call_access"),
+            &BridgeToolApprovalPrompt::Tool { request },
+            false,
+            None,
+        );
+        let question = t!(
+            "tui.tool.approval.use_resource",
+            product_name = crate::product::NAME,
+            subject = "https://example.test"
+        )
+        .into_owned();
+        assert!(block.detail_lines.contains(&question));
+        assert!(question.contains("https://example.test"));
     }
 
     #[test]

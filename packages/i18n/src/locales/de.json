@@ -653,7 +653,6 @@
     "uninstallExtension": "Erweiterung deinstallieren",
     "empty": "Keine Erweiterungen",
     "emptyDescription": "Hinzugefügte Erweiterungen werden hier angezeigt.",
-    "contributionGroupTools": "Tools",
     "contributionGroupAuthorization": "Autorisierung",
     "contributionGroupAutomationTriggers": "Automatisierungs-Trigger",
     "contributionGroupDesktop": "Desktop",
@@ -897,7 +896,8 @@
       "deleteFile": "Datei löschen",
       "applyPatch": "Patch anwenden",
       "lazyBuiltInToolCall": "Integrierter tool_call",
-      "lazyToolCall": "tool_call"
+      "lazyToolCall": "tool_call",
+      "useResource": "Darf {{product.name}} {{subject}} verwenden?"
     },
     "field": {
       "path": "Pfad: {{path}}",
@@ -906,15 +906,12 @@
       "newTextLength": "Neue Textlänge: {{chars}} Zeichen",
       "diffLines": "Diff-Zeilen: {{lines}}",
       "name": "Name: {{name}}",
-      "extension": "Erweiterung: {{id}}",
       "tool": "Tool: {{tool}}",
       "arguments": "Argumente:\n{{arguments}}",
-      "extensionArguments": "Argumente\n{{arguments}}",
       "provider": "Anbieter: {{provider}}",
       "server": "Server: {{server}}",
       "noArguments": "(keine)"
     },
-    "extensionToolConfirmation": "Erweiterungs-Tool erfordert Bestätigung",
     "hookFallback": "Hook hat eine Genehmigung für {{tool}} angefordert."
   },
   "workspace": {
@@ -1181,7 +1178,6 @@
     "cannotDeleteBusyThread": "Ein laufender Thread kann nicht gelöscht werden.",
     "apiKeyNotConfigured": "API-Schlüssel ist nicht konfiguriert. Bitte in den Einstellungen ausfüllen.",
     "mcpExecutorNotInitialized": "Desktop-MCP-Tool-Ausführer wurde nicht initialisiert.",
-    "extensionHostNotConnected": "Der aktuelle Desktop-Host hat den Extension-Host-Adapter nicht verbunden.",
     "extensionHostNotAvailable": "Der aktuelle Host bietet keine Extension-Laufzeitumgebung; bitte führen Sie diese Extension in Electron Desktop aus.",
     "dreamCollectorModelNotConfigured": "Dream-Collector-Modell ist nicht konfiguriert.",
     "secondaryLanguageModelNotConfigured": "Sekundäres Sprachmodell ist nicht verfügbar.",
@@ -1308,7 +1304,8 @@
         "readFile": "Darf {{product.name}} {{path}} lesen?",
         "listDirectory": "Darf {{product.name}} den Inhalt von {{path}} auflisten?",
         "mcpTool": "Darf {{product.name}} {{tool}} aus {{server}} aufrufen?",
-        "tool": "Darf {{product.name}} {{tool}} aufrufen?"
+        "tool": "Darf {{product.name}} {{tool}} aufrufen?",
+        "useResource": "Darf {{product.name}} {{subject}} verwenden?"
       }
     },
     "askQuestions": {

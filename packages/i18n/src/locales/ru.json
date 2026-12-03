@@ -663,7 +663,6 @@
     "uninstallExtension": "Удалить расширение",
     "empty": "Нет расширений",
     "emptyDescription": "Добавленные расширения будут отображаться здесь.",
-    "contributionGroupTools": "Инструменты",
     "contributionGroupAuthorization": "Авторизация",
     "contributionGroupAutomationTriggers": "Триггеры автоматизации",
     "contributionGroupDesktop": "Рабочий стол",
@@ -907,7 +906,8 @@
       "deleteFile": "Удаление файла",
       "applyPatch": "Применение патча",
       "lazyBuiltInToolCall": "Встроенный tool_call",
-      "lazyToolCall": "tool_call"
+      "lazyToolCall": "tool_call",
+      "useResource": "Разрешить {{product.name}} использовать {{subject}}?"
     },
     "field": {
       "path": "Путь: {{path}}",
@@ -916,15 +916,12 @@
       "newTextLength": "Длина нового текста: {{chars}} символов",
       "diffLines": "Строк diff: {{lines}}",
       "name": "Имя: {{name}}",
-      "extension": "Расширение: {{id}}",
       "tool": "Инструмент: {{tool}}",
       "arguments": "Аргументы:\n{{arguments}}",
-      "extensionArguments": "Аргументы\n{{arguments}}",
       "provider": "поставщик: {{provider}}",
       "server": "Сервер: {{server}}",
       "noArguments": "(нет)"
     },
-    "extensionToolConfirmation": "Инструмент расширения требует подтверждения",
     "hookFallback": "Хук запросил одобрение для {{tool}}."
   },
   "workspace": {
@@ -1191,7 +1188,6 @@
     "cannotDeleteBusyThread": "Нельзя удалить тред во время его выполнения.",
     "apiKeyNotConfigured": "API-ключ не настроен. Пожалуйста, укажите его в настройках.",
     "mcpExecutorNotInitialized": "Исполнитель инструментов MCP для рабочего стола не инициализирован.",
-    "extensionHostNotConnected": "Текущий хост рабочего стола не подключил адаптер хоста расширений.",
     "extensionHostNotAvailable": "Текущий хост не предоставляет среду выполнения расширений; запустите это расширение в Electron Desktop.",
     "dreamCollectorModelNotConfigured": "Модель Dream Collector не настроена.",
     "secondaryLanguageModelNotConfigured": "Вспомогательная языковая модель недоступна.",
@@ -1318,7 +1314,8 @@
         "readFile": "Разрешить {{product.name}} прочитать {{path}}?",
         "listDirectory": "Разрешить {{product.name}} показать содержимое {{path}}?",
         "mcpTool": "Разрешить {{product.name}} вызвать {{tool}} из {{server}}?",
-        "tool": "Разрешить {{product.name}} вызвать {{tool}}?"
+        "tool": "Разрешить {{product.name}} вызвать {{tool}}?",
+        "useResource": "Разрешить {{product.name}} использовать {{subject}}?"
       }
     },
     "askQuestions": {

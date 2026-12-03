@@ -5,35 +5,16 @@ import { formatTitleFromId } from "@spiritagent/agent-core/model-catalog/id-disp
 import { WELL_KNOWN_CASING_OVERRIDES } from "@spiritagent/agent-core/model-catalog/well-known-casing";
 import { product } from "@spiritagent/product";
 import i18n from "@spiritagent/sessions/lib/i18n-host";
-import { joinWithCjkSpacing } from "@spiritagent/ui/cjk";
-
-const PLACEHOLDER_MARK = "\u0000";
-
-const PRODUCT_NAME_VALUE = "product.name";
-
-function placeholderMarker(name: string): string {
-  return `${PLACEHOLDER_MARK}${name}${PLACEHOLDER_MARK}`;
-}
+import { translateWithCjkSpacing } from "@spiritagent/ui/cjk";
 
 /**
  * Translates a template and splices the values in with CJK-aware spacing: one ASCII space is
  * added only where a CJK run meets a Latin/digit run, so "是否允许{{product.name}}创建{{name}}？"
  * reads "是否允许 Spirit 创建 README.md？" and "…创建配置.md？" while English templates keep their
- * own spaces. The product name is spliced the same way, and values never pass through i18next,
- * so paths and commands stay verbatim.
+ * own spaces. Values never pass through i18next, so paths and commands stay verbatim.
  */
 function formatWithCjkSpacing(key: string, values: Record<string, string>): string {
-  const spliced: Record<string, string> = { ...values, [PRODUCT_NAME_VALUE]: product.name };
-  const markers = {
-    ...Object.fromEntries(Object.keys(values).map((name) => [name, placeholderMarker(name)])),
-    product: { ...product, name: placeholderMarker(PRODUCT_NAME_VALUE) },
-  };
-  const parts = i18n
-    .t(key, markers)
-    .split(PLACEHOLDER_MARK)
-    .map((part, index) => (index % 2 === 1 ? (spliced[part] ?? part) : part))
-    .filter((part) => part.length > 0);
-  return joinWithCjkSpacing(...parts);
+  return translateWithCjkSpacing((name, options) => i18n.t(name, options), key, values, product);
 }
 
 /** Languages whose sentences lowercase a leading common word; German capitalizes nouns and CJK has no case. */
@@ -158,6 +139,10 @@ function requestBody(
           : "notification.approval.body.readFile",
         { path: request.path },
       );
+    case "mcp_access":
+      return formatWithCjkSpacing("notification.approval.body.useResource", {
+        subject: request.subject,
+      });
     case "lazy_tool_call": {
       if (request.provider === "mcp") {
         // Spec display names (`serverInfo.title`, tool `title`) ride on the approval request.
@@ -170,10 +155,6 @@ function requestBody(
         tool: readableId(request.tool),
       });
     }
-    case "extension_tool":
-      return formatWithCjkSpacing("notification.approval.body.tool", {
-        tool: readableId(request.toolName),
-      });
   }
 }
 

@@ -14,6 +14,9 @@ import {
   type ServerInstanceRecord,
 } from "./instance-registry.js";
 import {
+  EXTENSION_MCP_HOST_ATTACH,
+  EXTENSION_MCP_HOST_CLOSED,
+  EXTENSION_MCP_HOST_SEND,
   JSON_RPC_INTERNAL_ERROR,
   JSON_RPC_INVALID_REQUEST,
   JSON_RPC_METHOD_NOT_FOUND,
@@ -94,6 +97,7 @@ import type { StoredSessionOrigin } from "@spiritagent/api/stored-sessions";
 import type { ServerSessionKind } from "./runtime-factory.js";
 import { SessionManager, type TurnRewindTarget } from "./session-manager.js";
 import { HostService, HOST_METHODS } from "./host-service.js";
+import type { ExtensionMcpRemoteHost } from "./extension-mcp-hub.js";
 import {
   normalizeHostToolDescriptionHints,
   normalizeHostUiPromptSection,
@@ -273,6 +277,11 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     if (closed) {
       return;
     }
+    const extensionMcpHost = extensionMcpHosts.get(conn);
+    if (extensionMcpHost) {
+      extensionMcpHosts.delete(conn);
+      sessionManager.extensionMcpHub.detachRemoteHost(extensionMcpHost);
+    }
     const state = clientStates.get(conn);
     const attached = state?.attachedSessionIds;
     if (attached && attached.size > 0) {
@@ -292,6 +301,50 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     // Nobody left to answer: release parked approvals / questions / trust.
     sessionManager.handleNoClientsRemaining();
     scheduleIdleExit();
+  };
+
+  const extensionMcpHosts = new Map<WebSocketConnection, ExtensionMcpRemoteHost>();
+
+  const handleExtensionMcpHostRpc = (
+    conn: WebSocketConnection,
+    method: string,
+    rawParams: unknown,
+  ): void => {
+    if (clientStates.get(conn)?.clientKind !== "desktop") {
+      throw new Error("only Desktop clients host extension MCP servers");
+    }
+    const params = (rawParams ?? {}) as Record<string, unknown>;
+    let host = extensionMcpHosts.get(conn);
+    if (!host) {
+      host = {
+        notify: (notificationMethod, notificationParams) =>
+          conn.send(JSON.stringify(notification(notificationMethod, notificationParams))),
+      };
+      extensionMcpHosts.set(conn, host);
+    }
+    const hub = sessionManager.extensionMcpHub;
+    if (method === EXTENSION_MCP_HOST_ATTACH) {
+      const servers = Array.isArray(params["servers"]) ? params["servers"] : [];
+      hub.attachRemoteHost(
+        host,
+        servers.flatMap((entry) => {
+          const record = (entry ?? {}) as Record<string, unknown>;
+          return typeof record["extensionId"] === "string" && typeof record["server"] === "string"
+            ? [{ extensionId: record["extensionId"], server: record["server"] }]
+            : [];
+        }),
+      );
+      return;
+    }
+    const channelId = params["channelId"];
+    if (typeof channelId !== "string") {
+      throw new Error("invalid channelId");
+    }
+    if (method === EXTENSION_MCP_HOST_SEND) {
+      hub.deliverFromHost(host, channelId, params["message"]);
+      return;
+    }
+    hub.closedByHost(host, channelId);
   };
 
   const resolveClientId = (state: ClientState | undefined): string => {
@@ -394,6 +447,11 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     },
   );
 
+  void sessionManager.refreshHostedMcpServers().catch((error: unknown) => {
+    log(
+      `[spirit-server] hosted MCP servers unavailable: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  });
   const hostService = new HostService(dataDir, sessionManager, (method, params) =>
     broadcast(method, params),
   );
@@ -992,6 +1050,13 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
             dataDir,
           };
           conn.send(JSON.stringify(successResponse(parsed.id, result)));
+          return;
+        }
+        case EXTENSION_MCP_HOST_ATTACH:
+        case EXTENSION_MCP_HOST_SEND:
+        case EXTENSION_MCP_HOST_CLOSED: {
+          handleExtensionMcpHostRpc(conn, parsed.method, parsed.params);
+          conn.send(JSON.stringify(successResponse(parsed.id, null)));
           return;
         }
         default:

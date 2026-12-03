@@ -16,17 +16,19 @@ const en = JSON.parse(
   readFileSync(new URL("../../../../packages/i18n/src/locales/en.json", import.meta.url), "utf8"),
 );
 
-/** Resolves dotted keys against en.json and interpolates {{var}} like i18next. */
+/** Resolves dotted keys against en.json and interpolates {{var}} / {{a.b}} like i18next. */
 function t(key, options = {}) {
   const value = key.split(".").reduce((node, part) => node?.[part], en);
   assert.equal(typeof value, "string", `missing en locale key: ${key}`);
-  return value.replace(/\{\{(\w+)\}\}/g, (_, name) => String(options[name] ?? ""));
+  return value.replace(/\{\{([\w.]+)\}\}/g, (_, name) =>
+    String(name.split(".").reduce((node, part) => node?.[part], options) ?? ""),
+  );
 }
 
 test("approval preview demo covers every tool approval form as structured descriptors", () => {
   const entries = buildApprovalPreviewDemoEntries();
 
-  assert.equal(entries.length, 18);
+  assert.equal(entries.length, 19);
 
   const shells = entries.filter((entry) => entry.approval.kind === "shell");
   assert.equal(shells.length, 3);
@@ -190,12 +192,18 @@ test("approval preview demo entries render through the real approval prompt buil
   assert.equal(mcp.title, "Notes Search Notes");
   assert.ok(mcp.body.includes('"query": "approval preview"'));
 
+  // Resource access asks only the question; the card has no body.
+  assert.deepEqual(views[18], { title: "Allow Spirit to use https://example.com?", body: "" });
+
   assert.ok(views.every((view) => view.title.trim().length > 0));
-  // web_fetch intentionally carries no body: the URL lives in the title and the card skips
-  // an empty body.
+  // web_fetch and resource access intentionally carry no body: the subject lives in the title
+  // and the card skips an empty body.
   assert.ok(
     views.every(
-      (view, index) => entries[index]?.approval.kind === "web_fetch" || view.body.trim().length > 0,
+      (view, index) =>
+        entries[index]?.approval.kind === "web_fetch" ||
+        entries[index]?.approval.kind === "mcp_access" ||
+        view.body.trim().length > 0,
     ),
   );
 });

@@ -99,7 +99,7 @@ export async function collectEnabledExtensionInstructionContributions(
 export interface HostExtensionMcpContributionSummary {
   name: string;
   displayName: string;
-  transport: "stdio" | "http";
+  transport: "stdio" | "http" | "extension";
 }
 
 export interface HostExtensionHookContributionSummary {
@@ -151,17 +151,10 @@ function isDeclaredInstructionContribution(
   );
 }
 
-/** Skills, rules, MCP, hooks, tools, or systemPrompt — not host-only UI such as desktop CSS. */
+/** Skills, rules, MCP, hooks, or systemPrompt — not host-only UI such as desktop CSS. */
 export function extensionExposesModelContext(extension: HostInstalledExtension): boolean {
   const capabilities = extension.manifest.requestedCapabilities ?? [];
   if (capabilities.includes("system-prompt")) {
-    return true;
-  }
-  if (
-    capabilities.includes("tool-definitions") &&
-    capabilities.includes("tool-execution") &&
-    (extension.manifest.contributes?.tools?.length ?? 0) > 0
-  ) {
     return true;
   }
   return (
@@ -197,7 +190,10 @@ async function collectExtensionMcpContribution(
       continue;
     }
     try {
-      const rewritten = rewriteExtensionMcpServer(server, extension.directoryPath);
+      const rewritten = rewriteExtensionMcpServer(server, extension.directoryPath, {
+        extensionId: extension.id,
+        server: name,
+      });
       merged.servers[name] = await resolveExtensionMcpServerSecrets(
         rewritten,
         extension,
@@ -251,7 +247,12 @@ async function resolveExtensionMcpServerSecrets(
 function rewriteExtensionMcpServer(
   server: McpServerConfig,
   extensionRoot: string,
+  target: { extensionId: string; server: string },
 ): McpServerConfig {
+  if (server.transport.type === "extension") {
+    // The extension id and name are authoritative; mcp.json cannot point at another extension.
+    return { ...server, transport: { ...server.transport, ...target } };
+  }
   if (server.transport.type !== "stdio") {
     return server;
   }

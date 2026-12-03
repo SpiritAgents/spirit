@@ -72,6 +72,7 @@ import { WorkspacePtyManager } from "./workspace-pty.js";
 import { shouldBlockExtensionTabNavigation } from "./extension-ui-protocol.js";
 import { emailComposerUrl } from "./email-composer.js";
 import { ExtensionWebViewManager } from "./extension-web-view.js";
+import { applyWebviewAttachPolicy } from "./webview-attach-policy.js";
 import { toggleBrowserWindowFullScreen } from "./window-fullscreen.js";
 
 function isHttpUrl(url: string): boolean {
@@ -166,6 +167,7 @@ import {
   openDesktopHostExtensionUiSession,
   updateDesktopAutomationTriggerContribution,
   openDesktopExtensionTab,
+  listDesktopExtensionTabs,
   focusDesktopExtensionTab,
   closeDesktopExtensionTab,
   updateDesktopExtensionTab,
@@ -182,6 +184,7 @@ import {
   subscribeDesktopTasksUpdates,
   subscribeDesktopWorkspaceToolTabsUpdates,
 } from "@spiritagent/workbench/host/service";
+import { webViewDownloadsRoot } from "@spiritagent/config/data-paths";
 import {
   configFilePath,
   loadConfig,
@@ -250,6 +253,7 @@ const workspacePtyManager = new WorkspacePtyManager();
 const extensionWebViewManager = new ExtensionWebViewManager({
   resolveOwner: resolveDesktopExtensionWebViewOwner,
   publish: publishDesktopExtensionWebViewEvent,
+  downloadsDir: (viewId) => path.join(webViewDownloadsRoot(spiritDataDir()), viewId),
 });
 
 const desktopExtensionHostAdapter: NonNullable<
@@ -287,6 +291,9 @@ const desktopExtensionHostAdapter: NonNullable<
     },
   },
   tabs: {
+    async list() {
+      throw new Error("Extension identity is not bound to the tab API.");
+    },
     async open() {
       throw new Error("Extension identity is not bound to the tab API.");
     },
@@ -304,6 +311,15 @@ const desktopExtensionHostAdapter: NonNullable<
     },
   },
   webViews: {
+    async list() {
+      throw new Error("Extension identity is not bound to the WebView API.");
+    },
+    onChange() {
+      throw new Error("Extension identity is not bound to the WebView API.");
+    },
+    async attachDebugger() {
+      throw new Error("Extension identity is not bound to the WebView API.");
+    },
     async navigate() {
       throw new Error("Extension identity is not bound to the WebView API.");
     },
@@ -340,6 +356,17 @@ const desktopExtensionHostAdapter: NonNullable<
       if (!target) throw new Error("No Desktop window is available for the extension tab.");
       return workspaceWindowIdForWebContents(target.webContents);
     };
+    const liveWindowIds = () =>
+      BrowserWindow.getAllWindows()
+        .filter((window) => !window.isDestroyed())
+        .map((window) => workspaceWindowIdForWebContents(window.webContents));
+    let emitChain = Promise.resolve();
+    /** An unbound host lists tabs across windows, so a tab is acted on in the window holding it. */
+    const windowOfTab = async (instanceId: string) => {
+      if (windowId) return windowId;
+      const tabs = await listDesktopExtensionTabs(extensionId, liveWindowIds());
+      return tabs.find((tab) => tab.instanceId === instanceId)?.windowId ?? resolveWindowId();
+    };
     return {
       boundExtensionId: extensionId,
       showMessageBox: (request) => desktopExtensionHostAdapter.showMessageBox(request),
@@ -358,33 +385,59 @@ const desktopExtensionHostAdapter: NonNullable<
           updateDesktopAutomationTriggerContribution({ extensionId, contributionId, patch }),
       },
       tabs: {
+        list: () => listDesktopExtensionTabs(extensionId, liveWindowIds()),
         open: (request) =>
           openDesktopExtensionTab({
             ...request,
             extensionId,
             windowId: resolveWindowId(request.windowId),
           }),
-        focus: (instanceId) =>
-          focusDesktopExtensionTab({ extensionId, windowId: resolveWindowId(), instanceId }),
-        close: (instanceId) =>
-          closeDesktopExtensionTab({ extensionId, windowId: resolveWindowId(), instanceId }),
-        update: (instanceId, patch) =>
+        focus: async (instanceId) =>
+          focusDesktopExtensionTab({
+            extensionId,
+            windowId: await windowOfTab(instanceId),
+            instanceId,
+          }),
+        close: async (instanceId) =>
+          closeDesktopExtensionTab({
+            extensionId,
+            windowId: await windowOfTab(instanceId),
+            instanceId,
+          }),
+        update: async (instanceId, patch) =>
           updateDesktopExtensionTab({
             extensionId,
-            windowId: resolveWindowId(),
+            windowId: await windowOfTab(instanceId),
             instanceId,
             patch,
           }),
-        emit: (instanceId, event, params) =>
-          emitDesktopExtensionTabEvent({
-            extensionId,
-            windowId: resolveWindowId(),
-            instanceId,
-            event,
-            ...(params === undefined ? {} : { params }),
-          }),
+        emit: (instanceId, event, params) => {
+          const send = (target: string) =>
+            emitDesktopExtensionTabEvent({
+              extensionId,
+              windowId: target,
+              instanceId,
+              event,
+              ...(params === undefined ? {} : { params }),
+            });
+          if (windowId) {
+            send(windowId);
+            return;
+          }
+          // The unbound lookup is async; chaining keeps events in emit order.
+          emitChain = emitChain
+            .then(() => windowOfTab(instanceId))
+            .then(send)
+            .catch((error: unknown) => {
+              console.error("[extensions] failed to emit a tab event", error);
+            });
+        },
       },
       webViews: {
+        list: () => extensionWebViewManager.listBackend(extensionId),
+        onChange: (listener) => extensionWebViewManager.subscribeBackend(extensionId, listener),
+        attachDebugger: (viewId) =>
+          extensionWebViewManager.attachDebuggerBackend(extensionId, viewId),
         navigate: (viewId, url) =>
           extensionWebViewManager.navigateBackend(extensionId, viewId, url),
         goBack: (viewId) => extensionWebViewManager.goBackBackend(extensionId, viewId),
@@ -1242,6 +1295,15 @@ async function createMainWindow(): Promise<BrowserWindow> {
     // A freshly loaded renderer bootstraps its own full snapshot; drop the delta baseline so
     // the next push is a full snapshot and no delta is applied against bootstrapping state.
     lastLivePushByWebContents.delete(window.webContents);
+  });
+  window.webContents.on("will-attach-webview", (event, webPreferences, params) => {
+    if (!applyWebviewAttachPolicy(webPreferences, params)) {
+      event.preventDefault();
+      console.warn("[extensions] blocked a web view outside the extension web view policy", {
+        src: params.src,
+        partition: params.partition,
+      });
+    }
   });
   window.webContents.on("will-frame-navigate", (details) => {
     if (shouldBlockExtensionTabNavigation(details.frame?.url ?? "", details.url)) {

@@ -66,7 +66,7 @@ export type MarketplaceExtensionSource = string | MarketplaceNpmSource;
 
 /**
  * Registry-entry manifest (the runtime declaration). Deep per-field parsing
- * of tools / desktop (css, settingsPage, views) / cli / settingsSchema / secretSlots runs at install
+ * of desktop (css, settingsPage, views) / cli / settingsSchema / secretSlots runs at install
  * time in the host; the toolkit validates structure and declaration
  * consistency so registry CI can gate obviously broken entries.
  */
@@ -84,14 +84,15 @@ export interface MarketplaceManifestContributes {
   hooks?: MarketplaceHookContributionPresentation[];
   skills?: MarketplaceSkillContributionPresentation[];
   rules?: MarketplaceRuleContributionPresentation;
-  /** Deeper contribution shapes (tools / desktop / cli) validated at install. */
+  /** Deeper contribution shapes (desktop / cli) validated at install. */
   [key: string]: unknown;
 }
 
 export interface MarketplaceMcpContributionPresentation {
   name: string;
   displayName: LocalizableText;
-  transport: "stdio" | "http";
+  /** `extension`: served in-process by the extension's `mcpServers` export. */
+  transport: "stdio" | "http" | "extension";
 }
 
 export interface MarketplaceHookContributionPresentation {
@@ -418,8 +419,8 @@ function parseMcpPresentations(
       throw new Error(`${field} must be an object.`);
     }
     const transport = requiredString(entry.transport, `${field}.transport`);
-    if (transport !== "stdio" && transport !== "http") {
-      throw new Error(`${field}.transport must be "stdio" or "http".`);
+    if (transport !== "stdio" && transport !== "http" && transport !== "extension") {
+      throw new Error(`${field}.transport must be "stdio", "http", or "extension".`);
     }
     return {
       name: requiredString(entry.name, `${field}.name`),
@@ -570,14 +571,6 @@ function assertManifestPresentationFields(value: unknown, fieldName: string): vo
         parseLocalizableText(entry.displayName, `${field}.displayName`);
       },
     );
-    forEachRecord(contributes.tools, `${fieldName}.contributes.tools`, (entry, field) => {
-      requiredString(entry.description, `${field}.description`);
-      if (!isRecord(entry.presentation)) {
-        throw new Error(`${field}.presentation must be an object.`);
-      }
-      parseLocalizableText(entry.presentation.displayName, `${field}.presentation.displayName`);
-      parseLocalizableText(entry.presentation.summary, `${field}.presentation.summary`);
-    });
     if (isRecord(contributes.desktop)) {
       const desktop = contributes.desktop;
       forEachRecord(desktop.views, `${fieldName}.contributes.desktop.views`, (entry, field) => {

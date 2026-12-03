@@ -22,7 +22,7 @@ description: 鑰匙圈、核准、工作區信任、遠端控制、沙箱化 MCP
 
 請參閱[核准](./agent/approvals.mdx)。**預設核准**是安全的起點。
 
-`permission` 中的 `deny` 規則是絕對的，一律會阻擋——即使在**略過核准**模式下，也不受規則順序、工作階段記憶或回傳 `allow` 的掛鉤影響。略過核准同樣仍會針對 `ask_questions`、需要使用者作答的擴充功能流程，以及回傳 `ask` 的 `preToolUse` 掛鉤暫停。
+`permission` 中的 `deny` 規則是絕對的，一律會阻擋——即使在**略過核准**模式下，也不受規則順序、工作階段記憶或回傳 `allow` 的掛鉤影響。略過核准同樣仍會針對 `ask_questions`，以及回傳 `ask` 的 `preToolUse` 掛鉤暫停。
 
 ## 工作區能力信任
 
@@ -48,7 +48,7 @@ Desktop 與 CLI 共用一個精靈，該精靈綁定**`127.0.0.1`** 的隨機連
 
 ## 擴充功能能力與機密
 
-擴充功能能力宣告位於市集索引（`marketplace.json`）中，由登錄庫背書擴充功能可請求的能力（例如 `mcp`、`hooks`、`tool-execution` 或 `secret-storage`）。
+擴充功能能力宣告位於市集索引（`marketplace.json`）中，由登錄庫背書擴充功能可請求的能力（例如 `mcp`、`hooks`、`skills` 或 `secret-storage`）。
 
 `reviewStatus` 為 `unverified` 或 `revoked` 的非內建擴充功能（包含匯入至個人登錄庫的本機 ZIP）在安裝與更新時都會經過明確的審查確認閘門。
 

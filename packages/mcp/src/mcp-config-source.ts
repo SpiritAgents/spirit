@@ -49,7 +49,10 @@ export function createHostMcpService(
   workspaceRoot: string,
   spiritDataDir: string,
   includeWorkspace = true,
-  options: Pick<McpServiceOptions, "extraConfigs" | "enableMcpApps" | "idleTimeoutMs"> = {},
+  options: Pick<
+    McpServiceOptions,
+    "extraConfigs" | "enableMcpApps" | "idleTimeoutMs" | "extensionTransports"
+  > = {},
 ): McpService {
   return new McpService(workspaceRoot, includeWorkspace, {
     ...options,

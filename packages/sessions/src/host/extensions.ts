@@ -2,16 +2,12 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import {
-  buildContributedHostToolDefinitions,
   mergeEnabledExtensionSystemPrompts,
-  type JsonObject,
-  type JsonValue,
   type OpenAiExtensionSystemPrompt,
 } from "@spiritagent/agent-core";
 import {
   buildExtensionDumpFromEntry,
   buildHostExtensionManifestFromDump,
-  collectHostExtensionContributedTools,
   extensionExposesModelContext,
   installSourceForSourceId,
   localizeExtensionText,
@@ -34,18 +30,6 @@ import type {
   DesktopExtensionListItem,
   DesktopMarketplaceCatalogEntry,
 } from "../types.js";
-
-export function buildDesktopExtensionToolDefinitions(
-  extensions: readonly HostInstalledExtension[],
-): JsonValue[] {
-  return buildContributedHostToolDefinitions(
-    collectHostExtensionContributedTools(extensions).map((tool) => ({
-      name: tool.name,
-      description: tool.description,
-      inputSchema: tool.inputSchema as JsonObject,
-    })),
-  );
-}
 
 function mapDesktopAuthorizations(
   manifest: HostExtensionManifest,
@@ -149,17 +133,6 @@ export async function buildDesktopExtensionListItems(
           : {}),
         ...(item.manifest.requestedCapabilities?.length
           ? { requestedCapabilities: [...item.manifest.requestedCapabilities] }
-          : {}),
-        ...(item.manifest.contributes?.tools?.length
-          ? {
-              contributedTools: item.manifest.contributes.tools.map((tool) => ({
-                name: tool.name,
-                displayName: tool.presentation!.displayName,
-                summary: tool.presentation!.summary,
-                ...(tool.approvalMode ? { approvalMode: tool.approvalMode } : {}),
-                ...(tool.executionMode ? { executionMode: tool.executionMode } : {}),
-              })),
-            }
           : {}),
         ...(item.manifest.contributes?.desktop?.css?.length
           ? {
@@ -359,17 +332,6 @@ export async function buildDesktopMarketplaceCatalogEntries(
           : {}),
         ...(manifest.requestedCapabilities?.length
           ? { requestedCapabilities: [...manifest.requestedCapabilities] }
-          : {}),
-        ...(manifest.contributes?.tools?.length
-          ? {
-              contributedTools: manifest.contributes.tools.map((tool) => ({
-                name: tool.name,
-                displayName: tool.presentation!.displayName,
-                summary: tool.presentation!.summary,
-                ...(tool.approvalMode ? { approvalMode: tool.approvalMode } : {}),
-                ...(tool.executionMode ? { executionMode: tool.executionMode } : {}),
-              })),
-            }
           : {}),
         ...(manifest.contributes?.desktop?.css?.length
           ? {

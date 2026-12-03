@@ -124,22 +124,18 @@ The `manifest` object is the extension's runtime declaration: which hosts it sup
 
 | Value                 | Runtime                                                                   |
 | --------------------- | ------------------------------------------------------------------------- |
-| `tool-definitions`    | Required with `tool-execution` to expose `contributes.tools` to the model |
-| `tool-execution`      | Required with `tool-definitions` to run those tools                       |
 | `system-prompt`       | Required with `main` to contribute a system prompt fragment               |
 | `desktop-ui`                   | Must be paired with `contributes.desktop`                                        |
 | `desktop-composer-attachments` | Allows Desktop workspace tabs to attach snippets or diffs to the active composer |
 | `cli-ui`                       | Must be paired with `contributes.cli`                                            |
+| `desktop-webview-debugger`     | With `desktop-webview-control`, lets the backend open a page-scoped CDP session on its tabs' web views |
 | `mcp`                 | Must be paired with `contributes.mcp`; loads package-root `mcp.json`      |
 | `hooks`               | Must be paired with `contributes.hooks`; loads package-root `hooks.json`  |
 | `skills`              | Must be paired with `contributes.skills`; loads `skills/<name>/SKILL.md`  |
 | `rules`               | Must be paired with `contributes.rules`; loads package-root `AGENTS.md`     |
-| `approval-flow`       | Declared only. Approval is driven by each tool's `approvalMode`           |
-| `questions-flow`      | Declared only. Questions are driven by `approvalMode: need-questions`     |
 | `settings`            | Declared only. Settings come from `settingsSchema`                        |
 | `secret-storage`      | Used with `secretSlots`                                                   |
 | `automation-triggers` | Used with `contributes.automationTriggers`                                |
-| `structured-results`  | Declared only                                                             |
 
 `desktop-ui` / `cli-ui` / `mcp` / `hooks` / `skills` / `rules` and the matching `contributes` entry must both be present or both be absent.
 
@@ -157,19 +153,6 @@ The `manifest` object is the extension's runtime declaration: which hosts it sup
 | `onApprovalResolved`   | An approval decision is resolved |
 
 The host calls `activate` when the extension lists the event and has a readable `main`.
-
-### `contributes.tools`
-
-| Field           | Description                                               |
-| --------------- | --------------------------------------------------------- |
-| `name`          | Required. `[a-z0-9]+(?:[._-][a-z0-9]+)*`                  |
-| `description`   | Required. Shown to the model                              |
-| `inputSchema`   | Required. JSON Schema object                              |
-| `outputSchema`  | Optional. JSON Schema object                              |
-| `approvalMode`  | Optional. `allowed`, `need-approval`, or `need-questions` |
-| `executionMode` | Optional. `foreground` or `background`                    |
-
-The model does not see `name` as-is. The host builds an invocation name such as `extension__{id}__{tool}__{hash}`.
 
 ### `contributes.desktop`
 
@@ -259,11 +242,53 @@ These contributions overlay into the agent session when the extension is enabled
 
 During `tools/call`, a bundled MCP server may send a JSON-RPC request `spirit/ui/open` with `{ viewId, params }` when the client advertised `experimental["spirit/ui"]`. {{product.name|mdx}} only opens a view declared by the same extension in `contributes.desktop.views`. User and workspace MCP servers are rejected. The Dialog stays open while that `tools/call` is in flight; `close(result)` returns on the same request. Hosts without a window respond `{ "kind": "unavailable", "reason": "host-has-no-ui" }` — the tool should degrade. For interactive tool UIs served directly by an MCP server rather than extension-owned Desktop modal views, use standard [MCP Apps](../customize/mcp.mdx#mcp-apps) (`ui://` resources).
 
+### Extension-hosted MCP servers
+
+A server in `mcp.json` with `"transport": { "type": "extension" }` runs inside the extension instead of as a process or URL. Export a factory under the server name from `mcpServers`; {{product.name|mdx}} calls it once per MCP client connection and connects the returned server to a transport shaped like the MCP SDK `Transport`, so an SDK `McpServer` works as is.
+
+```json
+{
+  "servers": {
+    "notes": { "displayName": "Notes", "transport": { "type": "extension" } }
+  }
+}
+```
+
+```js
+import { McpServer } from "@modelcontextprotocol/server";
+
+export const mcpServers = {
+  notes: ({ host }) => {
+    const server = new McpServer({ name: "notes", version: "1.0.0" });
+    // server.registerTool(...)
+    return server;
+  },
+};
+```
+
+On Desktop, `host` is the Desktop action host (`tabs`, `webViews`, `ui`, `openExternal`). It is not bound to a window, so tab APIs default to the focused one. Desktop serves the tools over its daemon connection to every session, including CLI sessions on the same daemon, and they disappear while Desktop is not running. When Desktop does not serve them, servers of extensions that support the `cli` host run in the daemon itself, with `host` as `{}`.
+
+### Per-resource approvals (`spirit/access`)
+
+Any MCP tool can declare `_meta["spirit/access"]` so the person approves a resource once per session instead of every call:
+
+| Declaration                              | Effect                                                                                                                                  |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `{ "scope": "tab", "argument": "tabId" }` | The call uses the resource named by that string argument. The first call on a key asks; after that, every tool of the server with the same scope and key runs without asking |
+| `{ "scope": "tab", "creates": true }`    | Each call asks. Keys the result lists in `_meta["spirit/access"].granted` are approved for the session                                   |
+| `"paths": [{ "argument": "paths", "access": "read" }]` | String or string-array path arguments are authorized like `read_file` and forwarded as canonical absolute paths              |
+
+Before asking, {{product.name|mdx}} sends the request `spirit/access/resolve` with `{ name, arguments }`. Answer `{ subject }`, the short text in the approval ("Allow {{product.name|mdx}} to use `{subject}`?"), or an error when the resource does not exist, which fails the call without asking. Approvals stay in memory for the root session and are shared with its subagents. A call that would need several approvals at once (a new resource and an outside file) is refused.
+
+### Desktop web view debugger
+
+With `desktop-webview-debugger`, `host.webViews.attachDebugger(viewId)` returns a Chrome DevTools Protocol session on a web view created by one of the extension's tabs; `host.webViews.list()` and `onChange()` find those views, and `host.tabs.list()` / `host.tabs.open({ activate: false })` manage tabs in the background. Only page-scoped domains are available: browser, target, storage, and input domains are refused, and navigation goes through `webViews.navigate` so the URL policy applies. While a session is attached, a hidden tab keeps painting, so captures work in the background, and downloads are saved to {{product.name|mdx}}-managed storage that `read_file` can read without approval; `downloads()` lists them.
+
 ### `settingsSchema`
 
 | Field          | Description                                                      |
 | -------------- | ---------------------------------------------------------------- |
-| `key`          | Required. Same pattern as tool names                             |
+| `key`          | Required. `[a-z0-9]+(?:[._-][a-z0-9]+)*`                         |
 | `type`         | Required. `string`, `boolean`, `number`, or `select`             |
 | `title`        | Required. UI label                                               |
 | `description`  | Optional                                                         |
@@ -406,28 +431,11 @@ Return an object, or export the same fields from the module.
 
 | Field             | Description                                                                    |
 | ----------------- | ------------------------------------------------------------------------------ |
-| `tools`           | `Record<string, (ctx) => unknown>`. Keys are manifest tool names               |
-| `invokeTool`      | `(ctx) => unknown`. Used instead of `tools[name]` when present                 |
 | `systemPrompt`    | Static system fragment                                                         |
 | `getSystemPrompt` | `() => string \| Promise<string>`. Used instead of `systemPrompt` when present |
 | `onEvent`         | `(event) => void`                                                              |
+| `mcpServers`      | Factories for `extension`-transport MCP servers, keyed by server name          |
 | `dispose`         | `() => void`. Called on remove or reload                                       |
-
-### Tool handler `ctx`
-
-| Field             | Description                                           |
-| ----------------- | ----------------------------------------------------- |
-| `extension`       | Same runtime info as `activate`                       |
-| `host`            | Same host API                                         |
-| `toolName`        | Manifest tool name                                    |
-| `arguments`       | Object from the model                                 |
-| `log`             | Same logger                                           |
-| `settings`        | Same settings accessor                                |
-| `secrets`         | Same secrets accessor                                 |
-| `toolCallId`      | Optional                                              |
-| `questionsResult` | Optional. Set when `approvalMode` is `need-questions` |
-
-A `string` result is passed through. Other values are `JSON.stringify(value, null, 2)`. `undefined` becomes `""`.
 
 ### Desktop `host.showMessageBox`
 
@@ -445,14 +453,12 @@ A `string` result is passed through. Other values are `JSON.stringify(value, nul
 ```js
 export function activate(ctx) {
   return {
-    systemPrompt: "Use lookup_item when the user asks for an item by id.",
-    async invokeTool({ toolName, arguments: args, settings, secrets }) {
-      if (toolName !== "lookup_item") {
-        throw new Error(`Unknown tool: ${toolName}`);
-      }
-      const region = await settings.get("region");
-      const token = await secrets.get("api_token");
-      return { id: args.id, region, hasToken: Boolean(token) };
+    async getSystemPrompt() {
+      const region = await ctx.settings.get("region");
+      return `Prefer the ${region ?? "default"} region when the user asks about deployments.`;
+    },
+    onEvent(event) {
+      ctx.log(`received ${event.type}`);
     },
     dispose() {
       ctx.log("example-extension disposed");

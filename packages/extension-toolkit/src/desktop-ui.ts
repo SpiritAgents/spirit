@@ -14,6 +14,8 @@ export interface SpiritDesktopTabOpenRequest {
   initialParams?: unknown;
   reuse: "new" | "context" | "vacant";
   windowId?: string;
+  /** Select the tab in its window. Defaults to true; false opens it in the background. */
+  activate?: boolean;
 }
 
 export interface SpiritDesktopTabInstance {
@@ -37,7 +39,16 @@ export interface SpiritDesktopTabChromePatch {
   params?: unknown;
 }
 
+/** A live tab of this extension in any Desktop window. */
+export interface SpiritDesktopTabListing extends SpiritDesktopTabInstance {
+  windowId: string;
+  /** Whether the tab is the selected tab of its window. */
+  active: boolean;
+}
+
 export interface SpiritDesktopTabsHost {
+  /** Lists this extension's tabs across all Desktop windows. */
+  list(): Promise<SpiritDesktopTabListing[]>;
   open(request: SpiritDesktopTabOpenRequest): Promise<SpiritDesktopTabInstance>;
   focus(instanceId: string): Promise<void>;
   close(instanceId: string): Promise<void>;
@@ -64,7 +75,54 @@ export interface SpiritDesktopWebViewState {
   error?: string;
 }
 
+/** A live web view created by one of this extension's tabs. */
+export interface SpiritDesktopWebViewListing {
+  viewId: string;
+  contributionId: string;
+  /** Tab instance that created the view. */
+  instanceId: string;
+  windowId: string;
+  state: SpiritDesktopWebViewState;
+}
+
+export interface SpiritDesktopWebViewChange {
+  kind: "attached" | "state" | "destroyed";
+  view: SpiritDesktopWebViewListing;
+}
+
+export interface SpiritDesktopWebViewDownload {
+  id: string;
+  url: string;
+  filename: string;
+  /** Host-managed local path; the file is complete only when `state` is `completed`. */
+  path: string;
+  mimeType: string;
+  state: "progressing" | "completed" | "cancelled" | "interrupted";
+  receivedBytes: number;
+  totalBytes: number;
+  startedAtMs: number;
+}
+
+/**
+ * Chrome DevTools Protocol session for one web view (`desktop-webview-debugger`). Commands are
+ * limited to page-scoped domains; navigation goes through `navigate` so the URL policy applies.
+ * While attached, the view keeps rendering in the background and downloads are saved to
+ * host-managed storage instead of prompting.
+ */
+export interface SpiritDesktopWebViewDebugger {
+  send<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T>;
+  onEvent(listener: (method: string, params: unknown) => void): () => void;
+  /** Called once when the session ends: the view was destroyed or the user's DevTools took over. */
+  onDetach(listener: (reason: string) => void): () => void;
+  downloads(): SpiritDesktopWebViewDownload[];
+  detach(): Promise<void>;
+}
+
 export interface SpiritDesktopWebViewsHost {
+  /** Lists this extension's live web views across all Desktop windows. */
+  list(): Promise<SpiritDesktopWebViewListing[]>;
+  onChange(listener: (change: SpiritDesktopWebViewChange) => void): () => void;
+  attachDebugger(viewId: string): Promise<SpiritDesktopWebViewDebugger>;
   navigate(viewId: string, url: string): Promise<SpiritDesktopWebViewState>;
   goBack(viewId: string): Promise<SpiritDesktopWebViewState>;
   goForward(viewId: string): Promise<SpiritDesktopWebViewState>;
@@ -215,6 +273,7 @@ export interface SpiritDesktopAutomationTriggerHost {
 export interface SpiritDesktopActionHost {
   ui: SpiritDesktopViewHost;
   tabs: SpiritDesktopTabsHost;
+  webViews: SpiritDesktopWebViewsHost;
   openExternal(url: string): Promise<void>;
   automationTriggers: SpiritDesktopAutomationTriggerHost;
 }
@@ -272,3 +331,33 @@ export interface SpiritDesktopOpenLinkContext extends SpiritExtensionContext {
   url: string;
   sourceTabId?: string;
 }
+
+/** One JSON-RPC message between Spirit and an extension-hosted MCP server. */
+export type SpiritMcpJsonRpcMessage = Record<string, unknown> & { jsonrpc: "2.0" };
+
+/**
+ * Transport handed to an extension-hosted MCP server, shaped like the MCP SDK `Transport`, so an
+ * SDK `McpServer` connects to it directly. Spirit opens one transport per MCP client connection.
+ */
+export interface SpiritMcpServerTransport {
+  start(): Promise<void>;
+  send(message: SpiritMcpJsonRpcMessage): Promise<void>;
+  close(): Promise<void>;
+  onmessage?: (message: SpiritMcpJsonRpcMessage) => void;
+  onclose?: () => void;
+  onerror?: (error: Error) => void;
+}
+
+export interface SpiritExtensionMcpServer {
+  connect(transport: SpiritMcpServerTransport): Promise<void>;
+  close(): Promise<void>;
+}
+
+/**
+ * Exported from `activate` as `mcpServers[name]` for each `contributes.mcp` entry whose
+ * transport is `extension`. Called once per MCP client connection. `host` is not bound to a
+ * window, so Desktop tab APIs default to the focused window.
+ */
+export type SpiritExtensionMcpServerFactory = (context: {
+  host: SpiritDesktopActionHost;
+}) => SpiritExtensionMcpServer;

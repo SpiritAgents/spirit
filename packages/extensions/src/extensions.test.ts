@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { test } from "vitest";
 
 import {
-  collectHostExtensionContributedTools,
+  collectEnabledExtensionInstructionContributions,
+  collectHostedMcpServerTargets,
   createHostExtensionManager,
   installPreparedExtensionDirectory,
 } from "./index.js";
@@ -81,20 +82,7 @@ async function installToggleDemoFixture(): Promise<ToggleDemoFixture> {
     manifest: {
       supportedHosts: ["desktop"],
       activationEvents: ["onStartup"],
-      requestedCapabilities: ["system-prompt", "tool-definitions", "tool-execution"],
-      contributes: {
-        tools: [
-          {
-            name: "demo_tool",
-            description: "Demo tool",
-            presentation: {
-              displayName: { message: "tools.hello.displayName" },
-              summary: { message: "tools.hello.summary" },
-            },
-            inputSchema: { type: "object" },
-          },
-        ],
-      },
+      requestedCapabilities: ["system-prompt"],
     },
   });
   await writeFile(
@@ -170,7 +158,7 @@ test("extensions are enabled by default and setEnabled persists per-host overrid
   }
 });
 
-test("disabled extensions contribute no tools, prompts, events, or runs", async () => {
+test("disabled extensions contribute no prompts, events, or runs", async () => {
   const fixture = await installToggleDemoFixture();
   try {
     (globalThis as Record<string, unknown>)[TOGGLE_EVENTS_GLOBAL] = 0;
@@ -180,8 +168,6 @@ test("disabled extensions contribute no tools, prompts, events, or runs", async 
     });
     const host = {};
 
-    let listed = await manager.list();
-    assert.equal(collectHostExtensionContributedTools(listed).length, 1);
     assert.equal((await manager.collectSystemPromptContributions({ host })).length, 1);
     await manager.dispatchEvent({ event: { type: "onStartup" }, host });
     assert.equal(readToggleEventCount(), 1);
@@ -189,23 +175,11 @@ test("disabled extensions contribute no tools, prompts, events, or runs", async 
 
     await manager.setEnabled(fixture.extensionId, false);
 
-    listed = await manager.list();
-    assert.equal(collectHostExtensionContributedTools(listed).length, 0);
     assert.equal((await manager.collectSystemPromptContributions({ host })).length, 0);
     await manager.dispatchEvent({ event: { type: "onStartup" }, host });
     assert.equal(readToggleEventCount(), 1);
     await assert.rejects(
       () => manager.run({ id: fixture.extensionId, host }),
-      /The extension is disabled/,
-    );
-    await assert.rejects(
-      () =>
-        manager.invokeTool({
-          extensionId: fixture.extensionId,
-          toolName: "demo_tool",
-          arguments: {},
-          host,
-        }),
       /The extension is disabled/,
     );
 
@@ -839,6 +813,80 @@ test("desktop views parse chrome modes and reject invalid values", async () => {
         ),
       /chrome has an invalid value/,
     );
+  } finally {
+    await rm(spiritDataDir, { recursive: true, force: true });
+    await rm(preparedRoot, { recursive: true, force: true });
+  }
+});
+
+test("extension-transport MCP servers are collected and created from the activated backend", async () => {
+  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-ext-hosted-mcp-data-"));
+  const preparedRoot = await mkdtemp(join(tmpdir(), "spirit-ext-hosted-mcp-prepared-"));
+  try {
+    const packageDir = join(preparedRoot, "hosted-mcp");
+    await writeExtensionDumpPackage(
+      packageDir,
+      {
+        name: "hosted-mcp",
+        displayName: "Hosted MCP",
+        main: "index.mjs",
+        manifest: {
+          supportedHosts: ["desktop"],
+          requestedCapabilities: ["mcp"],
+          contributes: {
+            mcp: [{ name: "notes", displayName: "Notes", transport: "extension" }],
+          },
+        },
+      },
+      {
+        "mcp.json": JSON.stringify({
+          servers: { notes: { transport: { type: "extension", extensionId: "spoofed" } } },
+        }),
+        "index.mjs": `export function activate() {
+          return {
+            mcpServers: {
+              notes: ({ host }) => ({
+                host: host.marker,
+                async connect() {},
+                async close() {},
+              }),
+            },
+          };
+        }
+`,
+      },
+    );
+    const manager = createHostExtensionManager({ spiritDataDir, hostKind: "desktop" });
+    const installed = await manager.installPreparedDirectory({ preparedDirectoryPath: packageDir });
+    assert.deepEqual(collectHostedMcpServerTargets(await manager.list(), "desktop"), [
+      { extensionId: installed.id, server: "notes" },
+    ]);
+    assert.deepEqual(collectHostedMcpServerTargets(await manager.list(), "cli"), []);
+
+    const server = (await manager.createMcpServer({
+      extensionId: installed.id,
+      server: "notes",
+      host: {
+        forExtension(extensionId: string) {
+          return { marker: `bound:${extensionId}` };
+        },
+      },
+    })) as unknown as { host: string };
+    assert.equal(server.host, `bound:${installed.id}`);
+    await assert.rejects(
+      manager.createMcpServer({ extensionId: installed.id, server: "missing", host: {} }),
+      /does not host the MCP server/,
+    );
+
+    // The collected config names the installed extension, not what mcp.json claims.
+    const contributions = await collectEnabledExtensionInstructionContributions(
+      await manager.list(),
+    );
+    assert.deepEqual(contributions.mcp.servers.notes?.transport, {
+      type: "extension",
+      extensionId: installed.id,
+      server: "notes",
+    });
   } finally {
     await rm(spiritDataDir, { recursive: true, force: true });
     await rm(preparedRoot, { recursive: true, force: true });

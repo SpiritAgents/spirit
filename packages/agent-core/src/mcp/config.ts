@@ -165,6 +165,19 @@ export function normalizeTransportConfig(
       };
       return base;
     }
+    case "extension": {
+      const extensionId = transport.extensionId?.trim();
+      const server = transport.server?.trim();
+      if (!extensionId || !server) {
+        throw new McpConfigError("extension MCP transport is only available to extensions");
+      }
+      return {
+        type: "extension",
+        extensionId,
+        server,
+        ...(typeof transport.timeoutMs === "number" ? { timeoutMs: transport.timeoutMs } : {}),
+      };
+    }
   }
 }
 
@@ -233,6 +246,8 @@ export function summarizeTransport(transport: ResolvedMcpTransportConfig): strin
         transport.timeoutMs !== undefined ? `, timeout=${transport.timeoutMs}ms` : "";
       return `http ${transport.url}${timeoutText}`;
     }
+    case "extension":
+      return `extension ${transport.extensionId}`;
   }
 }
 
@@ -322,6 +337,17 @@ function parseTransportConfigForConfig(
           `MCP server ${serverName} http url must not be empty`,
         ),
         ...(headers === undefined ? {} : { headers }),
+        ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      };
+    }
+    case "extension": {
+      const extensionId = readOptionalString(raw, ["extensionId"]);
+      const server = readOptionalString(raw, ["server"]);
+      const timeoutMs = readOptionalNumber(raw, ["timeoutMs", "timeout_ms"]);
+      return {
+        type: "extension",
+        ...(extensionId === undefined ? {} : { extensionId }),
+        ...(server === undefined ? {} : { server }),
         ...(timeoutMs === undefined ? {} : { timeoutMs }),
       };
     }

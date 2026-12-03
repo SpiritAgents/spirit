@@ -1101,7 +1101,8 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                 id={`workspace-tool-panel-${item.id}`}
                 role="tabpanel"
                 aria-labelledby={`workspace-tool-tab-${item.id}`}
-                hidden={!selected}
+                // Unselected extension tabs stay laid out (invisible, not display:none) so their
+                // native web views keep a real viewport for background automation.
                 inert={!selected}
                 aria-hidden={!selected}
                 className={cn(

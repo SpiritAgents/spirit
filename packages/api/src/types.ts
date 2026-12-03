@@ -591,7 +591,6 @@ export interface DesktopMarketplaceCatalogEntry {
   automationTriggers?: DesktopExtensionAutomationTrigger[];
   activationEvents?: string[];
   requestedCapabilities?: string[];
-  contributedTools?: DesktopExtensionContributedTool[];
   desktopCss?: DesktopExtensionDesktopCssEntry[];
   desktopSettingsPage?: DesktopExtensionDesktopSettingsPage;
   desktopViews?: DesktopExtensionDesktopView[];
@@ -677,18 +676,6 @@ export type DesktopExtensionSettingValue = string | boolean | number | null;
 export interface UpdateExtensionSettingsRequest {
   id: string;
   values: Record<string, DesktopExtensionSettingValue>;
-}
-
-export type DesktopExtensionToolApprovalMode = "allowed" | "need-approval" | "need-questions";
-
-export type DesktopExtensionToolExecutionMode = "foreground" | "background";
-
-export interface DesktopExtensionContributedTool {
-  name: string;
-  displayName: string;
-  summary: string;
-  approvalMode?: DesktopExtensionToolApprovalMode;
-  executionMode?: DesktopExtensionToolExecutionMode;
 }
 
 export interface DesktopExtensionDesktopCssEntry {
@@ -788,6 +775,8 @@ export interface DesktopExtensionTabOpenRequest {
   initialParams?: unknown;
   reuse: "new" | "context" | "vacant";
   windowId?: string;
+  /** Select the tab in its window. Defaults to true; false opens it in the background. */
+  activate?: boolean;
 }
 
 export interface DesktopExtensionTabChromePatch {
@@ -862,6 +851,17 @@ export type DesktopExtensionWebViewEvent =
       channelId: string;
       kind: "devtools-toggle";
       viewId: string;
+    }
+  | {
+      windowId: string;
+      extensionId: string;
+      contributionId: string;
+      instanceId: string;
+      channelId: string;
+      /** An extension debugger session started or ended on the view. */
+      kind: "automation";
+      viewId: string;
+      automated: boolean;
     };
 
 export type DesktopExtensionWebViewRequest =
@@ -898,6 +898,8 @@ export interface DesktopWorkspaceToolsSnapshot {
   activeTabId: string;
   restoreReady: boolean;
   revision: number;
+  /** Set on the update from a host-side open or focus that selected a tab, to show the panel. */
+  reveal?: true;
 }
 
 export interface DesktopExtensionDesktopView {
@@ -945,7 +947,7 @@ export interface DesktopExtensionSettingDefinition {
 export type DesktopExtensionHostKind = "cli" | "desktop";
 
 export interface DesktopExtensionInstructionContributionSummary {
-  mcp?: Array<{ name: string; displayName: string; transport: "stdio" | "http" }>;
+  mcp?: Array<{ name: string; displayName: string; transport: "stdio" | "http" | "extension" }>;
   hooks?: Array<{ event: string; displayName: string }>;
   skills?: Array<{ name: string; displayName: string; summary: string }>;
   rules?: { displayName: string; summary: string };
@@ -990,7 +992,6 @@ export interface DesktopExtensionListItem {
   automationTriggers?: DesktopExtensionAutomationTrigger[];
   activationEvents?: string[];
   requestedCapabilities?: string[];
-  contributedTools?: DesktopExtensionContributedTool[];
   desktopCss?: DesktopExtensionDesktopCssEntry[];
   desktopSettingsPage?: DesktopExtensionDesktopSettingsPage;
   desktopViews?: DesktopExtensionDesktopView[];

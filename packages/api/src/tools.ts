@@ -221,15 +221,6 @@ export type HostToolRequest<QuestionSpec = HostAskQuestionsQuestionSpec> =
       title?: string;
       questions: QuestionSpec[];
     }
-  | {
-      name: "extension_tool";
-      extension_id: string;
-      tool_name: string;
-      arguments: HostJsonObject;
-      approval_mode?: HostExtensionToolApprovalMode;
-      execution_mode?: HostExtensionToolExecutionMode;
-      questions_result?: HostJsonValue;
-    }
   | { name: "create_file"; path: string; content: string }
   | { name: "create_plan"; plan_name: string; content: string }
   | { name: "edit_file"; path: string; old_text: string; new_text: string }
@@ -333,36 +324,4 @@ export interface HostMcpAdapter {
   listCachedPrompts(name: string): Promise<unknown[]>;
   listPrompts(name: string): Promise<unknown[]>;
   getPrompt(name: string, prompt: string, argsJson?: string): Promise<HostJsonValue>;
-}
-
-export interface HostExtensionRuntimeBinding<THostApi> {
-  manager: HostToolExtensionManager<THostApi>;
-  getHost(): THostApi;
-  logger?: Pick<Console, "error" | "log">;
-}
-
-type HostExtensionToolApprovalMode = "allowed" | "need-approval" | "need-questions";
-type HostExtensionToolExecutionMode = "foreground" | "background";
-
-export interface HostToolExtensionManager<THostApi> {
-  resolveTool(name: string): Promise<
-    | {
-        extensionId: string;
-        tool: {
-          name: string;
-          approvalMode?: HostExtensionToolApprovalMode;
-          executionMode?: HostExtensionToolExecutionMode;
-        };
-      }
-    | undefined
-  >;
-  invokeTool(request: {
-    extensionId: string;
-    toolName: string;
-    arguments: Record<string, unknown>;
-    host: THostApi;
-    logger?: Pick<Console, "error" | "log">;
-    toolCallId?: string;
-    questionsResult?: unknown;
-  }): Promise<string>;
 }

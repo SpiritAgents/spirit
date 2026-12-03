@@ -22,7 +22,6 @@ function remoteEntry(): MarketplaceExtensionEntry {
       hook: { displayName: "Session Start" },
       skill: { displayName: "Demo Skill", summary: "Use the demo skill." },
       rule: { displayName: "Demo Rules", summary: "Follow the demo rules." },
-      tool: { displayName: "Demo Tool", summary: "Run the demo tool." },
     },
   };
   const localized = structuredClone(messages);
@@ -36,7 +35,6 @@ function remoteEntry(): MarketplaceExtensionEntry {
     hook: { displayName: "会话开始" },
     skill: { displayName: "示例技能", summary: "使用示例技能。" },
     rule: { displayName: "示例规则", summary: "遵循示例规则。" },
-    tool: { displayName: "示例工具", summary: "运行示例工具。" },
   };
   return {
     name: "remote-demo",
@@ -50,7 +48,7 @@ function remoteEntry(): MarketplaceExtensionEntry {
     reviewStatus: "verified",
     manifest: {
       supportedHosts: ["desktop"],
-      requestedCapabilities: ["mcp", "hooks", "skills", "rules", "tool-definitions"],
+      requestedCapabilities: ["mcp", "hooks", "skills", "rules"],
       contributes: {
         mcp: [
           {
@@ -76,17 +74,6 @@ function remoteEntry(): MarketplaceExtensionEntry {
           displayName: { message: "contributions.rule.displayName" },
           summary: { message: "contributions.rule.summary" },
         },
-        tools: [
-          {
-            name: "demo",
-            description: "English model-facing description.",
-            presentation: {
-              displayName: { message: "contributions.tool.displayName" },
-              summary: { message: "contributions.tool.summary" },
-            },
-            inputSchema: { type: "object" },
-          },
-        ],
       },
     },
   };
@@ -129,21 +116,17 @@ test("uninstalled http-index entries project localized concrete contributions wi
     displayName: "示例规则",
     summary: "遵循示例规则。",
   });
-  assert.deepEqual(item.contributedTools?.[0], {
-    name: "demo",
-    displayName: "示例工具",
-    summary: "运行示例工具。",
-  });
 });
 
-test("localized presentation never changes the model-facing tool description", async () => {
+test("installed manifests resolve localized contribution presentation from the dump", async () => {
   const manifest = await buildHostExtensionManifestFromDump(
     buildExtensionDumpFromEntry(remoteEntry(), "remote"),
     undefined,
     { locale: "zh-CN" },
   );
-  const tool = manifest.contributes?.tools?.[0];
-  assert.equal(tool?.description, "English model-facing description.");
-  assert.equal(tool?.presentation?.displayName, "示例工具");
-  assert.equal(tool?.presentation?.summary, "运行示例工具。");
+  assert.deepEqual(manifest.contributes?.skills?.[0], {
+    name: "demo",
+    displayName: "示例技能",
+    summary: "使用示例技能。",
+  });
 });

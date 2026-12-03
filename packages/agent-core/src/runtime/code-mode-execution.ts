@@ -37,11 +37,7 @@ import {
 import { parseShellToolResult } from "../shell-tool-result.js";
 import { TOOL_CALL_TOOL_NAME } from "../tool-gateway/definitions.js";
 import { applyAutoReviewToApprovalGate } from "./auto-approval-integration.js";
-import {
-  formatApprovalRejectionText,
-  isCompatibleContinuedToolRequest,
-  renderError,
-} from "./helpers.js";
+import { formatApprovalRejectionText, renderError } from "./helpers.js";
 import type {
   SessionTaskContext,
   SessionTaskManager,
@@ -452,42 +448,13 @@ async function runInnerTool<ToolRequest>(
       }
     });
 
-    const resumedRequest = await host.toolExecutor.continueAfterQuestions?.(activeRequest, answers);
-    if (resumedRequest === undefined) {
-      const formatted = host.formatAskQuestionsToolOutput(answers);
-      return {
-        result: { ok: true, value: parseValueOrText(formatted) },
-        request: activeRequest,
-        output: createToolExecutionTextOutput(formatted),
-        failed: false,
-      };
-    }
-
-    if (!isCompatibleContinuedToolRequest(activeRequest, resumedRequest)) {
-      return failedInnerToolOutcome(
-        activeRequest,
-        "[continueAfterQuestions error] continued request must stay on the same tool.",
-      );
-    }
-
-    activeRequest = resumedRequest;
-    try {
-      decision = await host.toolExecutor.authorize(activeRequest);
-    } catch (error) {
-      return failedInnerToolOutcome(activeRequest, `[authorization error] ${renderError(error)}`);
-    }
-    if (decision.kind === "denied") {
-      return failedInnerToolOutcome(
-        activeRequest,
-        `[denied by permission rule] ${decision.reason}`,
-      );
-    }
-    if (decision.kind === "need-questions") {
-      return failedInnerToolOutcome(
-        activeRequest,
-        "[continueAfterQuestions error] continued request cannot require questions again.",
-      );
-    }
+    const formatted = host.formatAskQuestionsToolOutput(answers);
+    return {
+      result: { ok: true, value: parseValueOrText(formatted) },
+      request: activeRequest,
+      output: createToolExecutionTextOutput(formatted),
+      failed: false,
+    };
   }
 
   const resolution = await resolveDescribedApprovalGate(host.toolExecutor, preGate, decision);

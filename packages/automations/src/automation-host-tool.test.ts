@@ -165,7 +165,7 @@ test("contributed trigger schemas are exposed as closed oneOf branches", () => {
   });
 });
 
-test("extension tool inputs reject injected labels and use provider validation for previews", async () => {
+test("extension trigger inputs reject injected labels and use provider validation for previews", async () => {
   assert.throws(
     () =>
       parseCreateAutomationTrigger({

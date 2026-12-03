@@ -3,6 +3,8 @@ import { formatDesktopAutomationTimeOfDay } from "./automation-schedule.js";
 import type { DesktopAutomationTrigger } from "./automation-trigger.js";
 import { isValidDesktopAutomationTrigger } from "./automation-trigger.js";
 import { formatLazyToolCallDetail } from "./lazy-tool-call-display.js";
+import { product } from "@spiritagent/product";
+import { translateWithCjkSpacing } from "@spiritagent/ui/cjk";
 
 export type ApprovalPromptTranslate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -82,6 +84,13 @@ function approvalViewTitle(
       return t("approval.title.applyPatch");
     case "create_automation":
       return automationStructuredTitle(request, t);
+    case "mcp_access":
+      return translateWithCjkSpacing(
+        t,
+        "approval.title.useResource",
+        { subject: request.subject },
+        product,
+      );
     case "lazy_tool_call":
       // MCP titles read "{Server} {Tool}" from the advertised titles, else the ids in UI casing
       // (well-known overrides keep `ai` → `AI`); unknown providers keep the generic title.
@@ -134,14 +143,9 @@ function approvalViewBody(request: ToolApprovalRequest, t: ApprovalPromptTransla
       // The overview is the card's body; the schedule lives in the structured title and the run
       // approval level in its own note line, so the body carries the overview verbatim.
       return request.overview;
-    case "extension_tool":
-      return [
-        t("approval.extensionToolConfirmation"),
-        t("approval.field.extension", { id: request.extensionId }),
-        t("approval.field.tool", { tool: request.toolName }),
-        "",
-        t("approval.field.extensionArguments", { arguments: request.argumentsPreview }),
-      ].join("\n");
+    case "mcp_access":
+      // The question is the whole approval; the card has no body.
+      return "";
     case "lazy_tool_call": {
       // MCP cards render the arguments as a Shiki JSON block; the body is that same pretty JSON
       // for the timeline detail lines and notifications (empty when there are no arguments).

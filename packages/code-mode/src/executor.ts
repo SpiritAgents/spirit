@@ -22,7 +22,6 @@ import type {
   WorkerToHostMessage,
 } from "./worker-protocol.js";
 
-export const DEFAULT_CODE_MODE_TIMEOUT_MS = 120_000;
 export const DEFAULT_CODE_MODE_MEMORY_LIMIT_BYTES = 64 * 1024 * 1024;
 export const DEFAULT_CODE_MODE_MAX_OUTPUT_BYTES = DEFAULT_CODE_MODE_BASE_OUTPUT_BYTES;
 export const DEFAULT_CODE_MODE_MAX_TOOL_CALLS = 200;
@@ -117,7 +116,7 @@ export async function executeCodeMode(
   options: CodeModeExecuteOptions,
 ): Promise<CodeModeExecutionResult> {
   const startedAt = Date.now();
-  const timeoutMs = options.timeoutMs ?? DEFAULT_CODE_MODE_TIMEOUT_MS;
+  const timeoutMs = options.timeoutMs;
   const memoryLimitBytes = options.memoryLimitBytes ?? DEFAULT_CODE_MODE_MEMORY_LIMIT_BYTES;
   const maxOutputBytes = options.maxOutputBytes;
   const maxToolCalls = options.maxToolCalls ?? DEFAULT_CODE_MODE_MAX_TOOL_CALLS;
@@ -204,7 +203,7 @@ export async function executeCodeMode(
       if (settled) return;
       settled = true;
 
-      deadlineTimer.dispose();
+      deadlineTimer?.dispose();
       if (hardKillTimer) {
         clearTimeout(hardKillTimer);
         hardKillTimer = undefined;
@@ -302,9 +301,12 @@ export async function executeCodeMode(
       }
     };
 
-    const deadlineTimer = new PauseableDeadlineTimer(timeoutMs, () => {
-      triggerInterruptAndHardKill("timeout");
-    });
+    const deadlineTimer =
+      timeoutMs === undefined
+        ? undefined
+        : new PauseableDeadlineTimer(timeoutMs, () => {
+            triggerInterruptAndHardKill("timeout");
+          });
 
     const handleAbort = () => {
       triggerInterruptAndHardKill("abort");
@@ -451,9 +453,9 @@ export async function executeCodeMode(
         if (paused === timerPausedByThisCall) return;
         timerPausedByThisCall = paused;
         if (paused) {
-          deadlineTimer.pause();
+          deadlineTimer?.pause();
         } else {
-          deadlineTimer.resume();
+          deadlineTimer?.resume();
         }
       };
 

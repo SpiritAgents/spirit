@@ -31,7 +31,7 @@ import {
   type ApprovalFileDiffPreviewSource,
 } from "@spiritagent/permissions/approval-file-preview";
 import { GREP_TOOL_MAX_MATCHES, formatGrepToolOutput, runRipgrepSearch } from "./ripgrep-search.js";
-import { sessionFilesRoot } from "@spiritagent/config/data-paths";
+import { sessionFilesRoot, webViewDownloadsRoot } from "@spiritagent/config/data-paths";
 import { runShell } from "@spiritagent/process/shell-execution";
 import {
   readHostFileSnapshot,
@@ -120,7 +120,6 @@ import type {
   HostAuthorizationDecision,
   HostBuiltinToolDefinitionEnvironment,
   HostBuiltinToolService,
-  HostExtensionRuntimeBinding,
   HostFileToolRequest,
   HostGeneratedImageFile,
   HostGeneratedImageSaveRequest,
@@ -203,7 +202,6 @@ export interface HostAutomationCreateDefaults {
 export interface NodeHostToolServiceOptions {
   mcp?: HostMcpAdapter;
   fileChangeObserver?: HostFileChangeObserver;
-  extensions?: HostExtensionRuntimeBinding<unknown>;
   dreamScope?: HostDreamScope;
   dreamSourceSession?: HostDreamSourceSessionRef;
   todoScope?: HostTodoScope;
@@ -213,7 +211,7 @@ export interface NodeHostToolServiceOptions {
   getAutomationCreateDefaults?: () => HostAutomationCreateDefaults;
   validateAutomationTrigger?: AutomationTriggerValidator;
   onAutomationCreated?: (definition: HostAutomationDefinition) => void;
-  /** Full tool list exposed to the model (builtin + extension + MCP). Used for unknown-tool errors. */
+  /** Full tool list exposed to the model (builtin + MCP). Used for unknown-tool errors. */
   availableToolDefinitions?: () => JsonValue;
 }
 
@@ -268,7 +266,6 @@ export class NodeHostToolService<
   private readonly spiritDataDir: string;
   private readonly mcp: HostMcpAdapter;
   private readonly fileChangeObserver: HostFileChangeObserver | undefined;
-  private readonly extensions: HostExtensionRuntimeBinding<unknown> | undefined;
   private readonly dreamStore: HostDreamStore | undefined;
   private readonly dreamSourceSession: HostDreamSourceSessionRef | undefined;
   private todoStore: HostTodoToolStore | undefined;
@@ -290,7 +287,6 @@ export class NodeHostToolService<
     this.permissionConfigLoader = createPermissionConfigLoader(this.spiritDataDir);
     this.mcp = options.mcp ?? createNoopMcpAdapter();
     this.fileChangeObserver = options.fileChangeObserver;
-    this.extensions = options.extensions;
     this.dreamStore = options.dreamScope
       ? createHostDreamStore({ spiritDataDir: this.spiritDataDir, scope: options.dreamScope })
       : undefined;
@@ -650,12 +646,6 @@ export class NodeHostToolService<
           todos: parseTodoWriteItems(parsed),
         };
       default:
-        {
-          const extensionTool = await this.resolveExtensionToolRequest(name, parsed);
-          if (extensionTool) {
-            return extensionTool;
-          }
-        }
         throwUnknownToolError(
           name,
           toolNamesFromDefinitions(this.resolveAvailableToolDefinitions()),
@@ -666,12 +656,8 @@ export class NodeHostToolService<
   async authorize(
     request: HostToolRequest<QuestionSpec>,
   ): Promise<HostAuthorizationDecision<QuestionSpec>> {
-    const isExtensionQuestions =
-      request.name === "extension_tool" && request.approval_mode === "need-questions";
     const bypassHighRiskApproval =
-      this.getApprovalLevel?.() === "bypass-approval" &&
-      request.name !== "ask_questions" &&
-      !isExtensionQuestions;
+      this.getApprovalLevel?.() === "bypass-approval" && request.name !== "ask_questions";
     // shell / ls / read_file evaluate permission rules first and fold the
     // bypass themselves: a deny rule is absolute and must win over
     // bypass-approval, so these tools never short-circuit here.
@@ -702,27 +688,6 @@ export class NodeHostToolService<
             questions: request.questions,
           },
         };
-      case "extension_tool":
-        if (request.approval_mode === "need-questions") {
-          if (request.questions_result !== undefined) {
-            return { kind: "allowed" };
-          }
-          return buildExtensionQuestionsAuthorization(
-            request,
-          ) as HostAuthorizationDecision<QuestionSpec>;
-        }
-        if (request.approval_mode === "need-approval") {
-          return {
-            kind: "need-approval",
-            approval: {
-              kind: "extension_tool",
-              extensionId: request.extension_id,
-              toolName: request.tool_name,
-              argumentsPreview: truncateChars(JSON.stringify(request.arguments, null, 2), 1_200),
-            },
-          };
-        }
-        return { kind: "allowed" };
       case "shell": {
         const metadata = this.requestMetadataFor(request);
         const evaluation = evaluateShellPermission(
@@ -1121,24 +1086,6 @@ export class NodeHostToolService<
         throw new Error(
           "ask_questions must be suspended by the runtime for user input, not executed directly",
         );
-      case "extension_tool":
-        if (!this.extensions) {
-          throw new Error("Extension tool execution is not enabled for this host.");
-        }
-        return this.extensions.manager.invokeTool({
-          extensionId: request.extension_id,
-          toolName: request.tool_name,
-          arguments: request.arguments,
-          host: this.extensions.getHost(),
-          ...(this.extensions.logger ? { logger: this.extensions.logger } : {}),
-          ...(typeof request.questions_result === "object" && request.questions_result !== null
-            ? { questionsResult: request.questions_result }
-            : {}),
-          ...(() => {
-            const toolCallId = this.requestMetadata.get(request)?.toolCallId;
-            return toolCallId ? { toolCallId } : {};
-          })(),
-        });
       case "create_file":
         return this.executeCreateFile(request);
       case "create_plan":
@@ -1324,29 +1271,6 @@ export class NodeHostToolService<
     return this.availableToolDefinitions?.() ?? [];
   }
 
-  private async resolveExtensionToolRequest(
-    name: string,
-    parsed: HostJsonObject,
-  ): Promise<HostToolRequest<QuestionSpec> | undefined> {
-    if (!this.extensions) {
-      return undefined;
-    }
-
-    const resolved = await this.extensions.manager.resolveTool(name);
-    if (!resolved) {
-      return undefined;
-    }
-
-    return {
-      name: "extension_tool",
-      extension_id: resolved.extensionId,
-      tool_name: resolved.tool.name,
-      arguments: parsed,
-      ...(resolved.tool.approvalMode ? { approval_mode: resolved.tool.approvalMode } : {}),
-      ...(resolved.tool.executionMode ? { execution_mode: resolved.tool.executionMode } : {}),
-    };
-  }
-
   private requireDreamStore(): HostDreamStore {
     if (!this.dreamStore) {
       throw new Error("Dream scope is not configured for this host.");
@@ -1465,6 +1389,11 @@ export class NodeHostToolService<
     }
     const raw = path.isAbsolute(trimmed) ? trimmed : path.resolve(this.workspaceRoot, trimmed);
     return realpath(raw);
+  }
+
+  /** Canonical absolute path `read_file` would read for `input`. */
+  async resolveReadFilePath(input: string): Promise<string> {
+    return (await this.resolveReadFileTarget(input)).canonicalPath;
   }
 
   private async resolveReadFileTarget(input: string): Promise<ResolvedReadFileTarget> {
@@ -2684,25 +2613,6 @@ function inferSupportedImageExtensionFromWebResponse(
   }
 }
 
-function buildExtensionQuestionsAuthorization<QuestionSpec>(
-  request: Extract<HostToolRequest<QuestionSpec>, { name: "extension_tool" }>,
-): HostAuthorizationDecision<QuestionSpec> {
-  return {
-    kind: "need-questions",
-    questions: {
-      title: `Additional execution info for extension tool: ${request.tool_name}`,
-      questions: [
-        {
-          id: "execution_note",
-          title: "Additional execution notes",
-          allowMultiple: false,
-          options: [],
-        } as QuestionSpec,
-      ],
-    },
-  };
-}
-
 function normalizeLineEndings(text: string): string {
   return text.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
 }
@@ -2804,14 +2714,6 @@ function replaceSingleMatchAllowingNewlineDifferences(
   const prefix = Buffer.from(source, "utf8").subarray(0, sourceStart).toString("utf8");
   const suffix = Buffer.from(source, "utf8").subarray(sourceEnd).toString("utf8");
   return { updated: `${prefix}${replacement}${suffix}` };
-}
-
-function truncateChars(value: string, maxChars: number): string {
-  const chars = [...value];
-  if (chars.length <= maxChars) {
-    return value;
-  }
-  return chars.slice(0, maxChars).join("");
 }
 
 function detectGeneratedImageType(
@@ -2965,9 +2867,14 @@ function canonicalWritePath(target: string): string {
 }
 
 function isSpiritDataInternalReadPath(resolvedPath: string, spiritDataDir: string): boolean {
-  // Part of the built-in no-rule read fallback (see isAllowedReadLocation):
-  // a session's transcripts, task output and tool output archives stay readable without a rule.
-  return pathHasPrefix(resolvedPath, sessionFilesRoot(path.resolve(spiritDataDir)));
+  // Part of the built-in no-rule read fallback (see isAllowedReadLocation): a session's
+  // transcripts, task output and tool output archives, and files downloaded while Spirit drives
+  // a Desktop web view, stay readable without a rule.
+  const root = path.resolve(spiritDataDir);
+  return (
+    pathHasPrefix(resolvedPath, sessionFilesRoot(root)) ||
+    pathHasPrefix(resolvedPath, webViewDownloadsRoot(root))
+  );
 }
 
 function isInsideSpiritManagedUserArea(

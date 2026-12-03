@@ -10,7 +10,6 @@ export const INIT_CAPABILITY_IDS = [
   "rules",
   "mcp",
   "hooks",
-  "tools",
   "desktop-css",
   "desktop-settings-page",
   "desktop-views",
@@ -64,8 +63,8 @@ Tell the agent how to use this skill: when it applies, and what to do.
 const MAIN_MODULE_HEADER = (title: string): string =>
   `/**
  * ${title} extension main module. The host imports this file and calls
- * activate(context) on activation; the module-level exports below (tools,
- * systemPrompt) are picked up afterwards.
+ * activate(context) on activation; the other module-level exports below are
+ * picked up afterwards.
  */
 `;
 
@@ -227,25 +226,6 @@ export const CAPABILITY_DEFINITIONS: readonly CapabilityDefinition[] = [
 echo "session started with ${input.name}"
 `,
     }),
-  },
-  {
-    id: "tools",
-    label: "Tools (contributes.tools + main module handlers)",
-    requestedCapabilities: ["tool-definitions", "tool-execution"],
-    contributes: (input) => ({
-      tools: [
-        {
-          name: "hello",
-          description: `Say hello from ${input.title}.`,
-          presentation: {
-            displayName: { message: "tools.hello.displayName" },
-            summary: { message: "tools.hello.summary" },
-          },
-          inputSchema: { type: "object", properties: {}, additionalProperties: false },
-        },
-      ],
-    }),
-    files: () => ({}),
   },
   {
     id: "desktop-css",
@@ -441,7 +421,6 @@ export function capabilityDefinition(id: InitCapabilityId): CapabilityDefinition
 /** Whether the capability set needs a main module (package.json main + index.mjs). */
 export function needsMainModule(capabilities: readonly InitCapabilityId[]): boolean {
   return (
-    capabilities.includes("tools") ||
     capabilities.includes("system-prompt") ||
     capabilities.includes("desktop-tabs") ||
     capabilities.includes("authorization") ||
@@ -461,13 +440,6 @@ export function buildMainModule(
   context.log("${input.title} activated");
 }
 `);
-  if (capabilities.includes("tools")) {
-    parts.push(`export const tools = {
-  hello: async ({ arguments: args }) =>
-    \`Hello from ${input.name}! You passed: \${JSON.stringify(args)}\`,
-};
-`);
-  }
   if (capabilities.includes("desktop-tabs")) {
     parts.push(`export function onTabRequest({ method, params }) {
   if (method === "echo") {

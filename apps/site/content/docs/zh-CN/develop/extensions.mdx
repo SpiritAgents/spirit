@@ -123,22 +123,18 @@ my-extension/
 
 | 值                    | 运行时                                                                |
 | --------------------- | --------------------------------------------------------------------- |
-| `tool-definitions`    | 须与 `tool-execution` 同时声明，才会把 `contributes.tools` 暴露给模型 |
-| `tool-execution`      | 须与 `tool-definitions` 同时声明，才会执行这些工具                    |
 | `system-prompt`       | 须与 `main` 同时具备，才会贡献 system 片段                            |
 | `desktop-ui`                   | 必须与 `contributes.desktop` 成对出现                               |
 | `desktop-composer-attachments` | 允许 Desktop 工作区标签页将代码片段或差异附加到当前活跃输入框       |
 | `cli-ui`                       | 必须与 `contributes.cli` 成对出现                                   |
+| `desktop-webview-debugger`     | 与 `desktop-webview-control` 一起声明，允许后端在自己标签页的 Web 视图上打开页面级 CDP 会话 |
 | `mcp`                 | 必须与 `contributes.mcp` 成对出现；加载包根 `mcp.json`                |
 | `hooks`               | 必须与 `contributes.hooks` 成对出现；加载包根 `hooks.json`            |
 | `skills`              | 必须与 `contributes.skills` 成对出现；加载 `skills/<name>/SKILL.md`   |
 | `rules`               | 必须与 `contributes.rules` 成对出现；加载包根 `AGENTS.md`               |
-| `approval-flow`       | 仅声明。审批由各工具的 `approvalMode` 驱动                            |
-| `questions-flow`      | 仅声明。问卷由 `approvalMode: need-questions` 驱动                    |
 | `settings`            | 仅声明。设置来自 `settingsSchema`                                     |
 | `secret-storage`      | 与 `secretSlots` 一起使用                                             |
 | `automation-triggers` | Used with `contributes.automationTriggers`                            |
-| `structured-results`  | 仅声明                                                                |
 
 `desktop-ui` / `cli-ui` / `mcp` / `hooks` / `skills` / `rules` 与对应的 `contributes` 项必须同时有或同时没有。
 
@@ -156,19 +152,6 @@ my-extension/
 | `onApprovalResolved`   | 审批决定已解析 |
 
 扩展列出该事件且有可读的 `main` 时，宿主会调用 `activate`。
-
-### `contributes.tools`
-
-| 参数            | 说明                                                 |
-| --------------- | ---------------------------------------------------- |
-| `name`          | 必填。`[a-z0-9]+(?:[._-][a-z0-9]+)*`                 |
-| `description`   | 必填。展示给模型                                     |
-| `inputSchema`   | 必填。JSON Schema 对象                               |
-| `outputSchema`  | 可选。JSON Schema 对象                               |
-| `approvalMode`  | 可选。`allowed`、`need-approval` 或 `need-questions` |
-| `executionMode` | 可选。`foreground` 或 `background`                   |
-
-模型看到的不是原始 `name`。宿主会生成形如 `extension__{id}__{tool}__{hash}` 的调用名。
 
 ### `contributes.desktop`
 
@@ -258,11 +241,53 @@ Token 角色：`default`、`primary`、`secondary`、`muted`、`accent`、`succe
 
 在 `tools/call` 期间，捆绑 MCP 可以在客户端声明了 `experimental["spirit/ui"]` 时发出 JSON-RPC 请求 `spirit/ui/open`（`{ viewId, params }`）。{{product.name|mdx}} 只打开同一扩展在 `contributes.desktop.views` 里声明的 View；用户/工作区 MCP 一律拒绝。Dialog 会挡住这次 `tools/call`，`close(result)` 的结果回到同一条请求。无窗口宿主返回 `{ "kind": "unavailable", "reason": "host-has-no-ui" }`，工具应自行降级。如果交互式工具界面由 MCP 服务器直接提供，而非扩展自有的 Desktop 模态视图，请使用标准 [MCP Apps](../customize/mcp.mdx#mcp-apps)（`ui://` 资源）。
 
+### 扩展内托管的 MCP 服务器
+
+`mcp.json` 中 `"transport": { "type": "extension" }` 的服务器运行在扩展内部，而不是独立进程或 URL。在 `mcpServers` 中按服务器名导出工厂函数；{{product.name|mdx}} 每建立一个 MCP 客户端连接就调用一次，并把返回的服务器连接到与 MCP SDK `Transport` 同形的传输上，因此 SDK 的 `McpServer` 可以直接使用。
+
+```json
+{
+  "servers": {
+    "notes": { "displayName": "Notes", "transport": { "type": "extension" } }
+  }
+}
+```
+
+```js
+import { McpServer } from "@modelcontextprotocol/server";
+
+export const mcpServers = {
+  notes: ({ host }) => {
+    const server = new McpServer({ name: "notes", version: "1.0.0" });
+    // server.registerTool(...)
+    return server;
+  },
+};
+```
+
+在 Desktop 上，`host` 是 Desktop 动作宿主（`tabs`、`webViews`、`ui`、`openExternal`）。它不绑定窗口，标签页 API 默认作用于当前聚焦的窗口。Desktop 通过与守护进程的连接把这些工具提供给所有会话，包括同一守护进程上的 CLI 会话；Desktop 未运行时这些工具会消失。Desktop 未提供时，支持 `cli` 宿主的扩展的服务器由守护进程自身运行，`host` 为 `{}`。
+
+### 按资源审批（`spirit/access`）
+
+任何 MCP 工具都可以声明 `_meta["spirit/access"]`，让用户对一个资源每会话只批准一次，而不是每次调用都批准：
+
+| 声明                                                   | 效果                                                                                                                     |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `{ "scope": "tab", "argument": "tabId" }`              | 调用作用于该字符串参数指定的资源。同一个键首次调用时询问；之后该服务器所有同 scope、同键的工具都不再询问                 |
+| `{ "scope": "tab", "creates": true }`                  | 每次调用都询问。结果在 `_meta["spirit/access"].granted` 中列出的键在本会话内获准                                          |
+| `"paths": [{ "argument": "paths", "access": "read" }]` | 字符串或字符串数组形式的路径参数按 `read_file` 规则授权，并以规范化的绝对路径转发                                          |
+
+询问前，{{product.name|mdx}} 会发送请求 `spirit/access/resolve`（`{ name, arguments }`）。服务器返回 `{ subject }`，即审批中显示的简短文本（“是否允许 {{product.name|mdx}} 使用 `{subject}`？”）；资源不存在时返回错误，调用直接失败而不询问。批准记录保存在根会话的内存中，并与其子代理共享。一次调用若同时需要多项审批（新资源加工作区外文件）会被拒绝。
+
+### Desktop Web 视图调试器
+
+声明 `desktop-webview-debugger` 后，`host.webViews.attachDebugger(viewId)` 会在扩展自己标签页创建的 Web 视图上返回一个 Chrome DevTools Protocol 会话；`host.webViews.list()` 与 `onChange()` 用于找到这些视图，`host.tabs.list()` / `host.tabs.open({ activate: false })` 用于在后台管理标签页。只开放页面级的域：browser、target、storage 与 input 域会被拒绝，导航须经 `webViews.navigate` 以套用 URL 策略。会话附加期间，隐藏的标签页仍会持续绘制，因此后台也能截图；下载保存在 {{product.name|mdx}} 管理的存储中，`read_file` 无需审批即可读取，`downloads()` 会列出它们。
+
 ### `settingsSchema`
 
 | 参数           | 说明                                                   |
 | -------------- | ------------------------------------------------------ |
-| `key`          | 必填。与工具名相同的模式                               |
+| `key`          | 必填。`[a-z0-9]+(?:[._-][a-z0-9]+)*`          |
 | `type`         | 必填。`string`、`boolean`、`number` 或 `select`        |
 | `title`        | 必填。UI 标签                                          |
 | `description`  | 可选                                                   |
@@ -405,28 +430,11 @@ export const automationTriggers = {
 
 | 参数              | 说明                                                           |
 | ----------------- | -------------------------------------------------------------- |
-| `tools`           | `Record<string, (ctx) => unknown>`。键是宣言里的工具名         |
-| `invokeTool`      | `(ctx) => unknown`。存在时优先于 `tools[name]`                 |
 | `systemPrompt`    | 静态 system 片段                                               |
 | `getSystemPrompt` | `() => string \| Promise<string>`。存在时优先于 `systemPrompt` |
 | `onEvent`         | `(event) => void`                                              |
+| `mcpServers`      | `extension` 传输 MCP 服务器的工厂函数，以服务器名为键          |
 | `dispose`         | `() => void`。卸载或重载时调用                                 |
-
-### 工具处理函数的 `ctx`
-
-| 参数              | 说明                                                  |
-| ----------------- | ----------------------------------------------------- |
-| `extension`       | 与 `activate` 相同的运行时信息                        |
-| `host`            | 同一宿主 API                                          |
-| `toolName`        | 宣言中的工具名                                        |
-| `arguments`       | 模型传入的对象                                        |
-| `log`             | 同一日志函数                                          |
-| `settings`        | 同一设置访问器                                        |
-| `secrets`         | 同一密钥访问器                                        |
-| `toolCallId`      | 可选                                                  |
-| `questionsResult` | 可选。`approvalMode` 为 `need-questions` 时由宿主注入 |
-
-`string` 结果原样返回。其他值会 `JSON.stringify(value, null, 2)`。`undefined` 变成 `""`。
 
 ### Desktop `host.showMessageBox`
 
@@ -444,14 +452,12 @@ export const automationTriggers = {
 ```js
 export function activate(ctx) {
   return {
-    systemPrompt: "Use lookup_item when the user asks for an item by id.",
-    async invokeTool({ toolName, arguments: args, settings, secrets }) {
-      if (toolName !== "lookup_item") {
-        throw new Error(`Unknown tool: ${toolName}`);
-      }
-      const region = await settings.get("region");
-      const token = await secrets.get("api_token");
-      return { id: args.id, region, hasToken: Boolean(token) };
+    async getSystemPrompt() {
+      const region = await ctx.settings.get("region");
+      return `Prefer the ${region ?? "default"} region when the user asks about deployments.`;
+    },
+    onEvent(event) {
+      ctx.log(`received ${event.type}`);
     },
     dispose() {
       ctx.log("example-extension disposed");

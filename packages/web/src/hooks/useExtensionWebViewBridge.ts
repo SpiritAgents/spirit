@@ -75,7 +75,13 @@ type LocalSurface = {
   visible: boolean;
   interactive: boolean;
   element: SpiritWebviewTag;
+  lastSize?: { width: number; height: number };
+  /** An extension debugger drives the view; see layoutSurface. */
+  automated?: boolean;
 };
+
+/** Layout size of a web view that has never been shown. */
+const HIDDEN_SIZE = { width: 1280, height: 800 };
 
 type LocalRegion = LocalSurface & {
   devtools?: LocalSurface;
@@ -116,11 +122,36 @@ export function useExtensionWebViewBridge({
       const width = Math.max(0, right - left);
       const height = Math.max(0, bottom - top);
       const visible = active && surface.visible && width > 0 && height > 0;
+      if (width > 0 && height > 0) {
+        surface.lastSize = { width, height };
+      }
+      // A collapsed panel lays the view out at zero size; hidden views keep their last real size
+      // so background automation (layout, screenshots) still sees a usable viewport.
+      const size = width > 0 && height > 0 ? { width, height } : (surface.lastSize ?? HIDDEN_SIZE);
+      if (!visible && surface.automated) {
+        // Chromium paints a guest only while it is visible and unclipped in the window, so an
+        // automated background view stays laid out on screen, fully transparent and inert.
+        Object.assign(surface.element.style, {
+          position: "fixed",
+          left: "0px",
+          top: "0px",
+          width: `${size.width}px`,
+          height: `${size.height}px`,
+          visibility: "visible",
+          opacity: "0",
+          zIndex: "-1",
+          pointerEvents: "none",
+        });
+        return;
+      }
       Object.assign(surface.element.style, {
+        position: "",
+        opacity: "",
+        zIndex: "",
         left: `${iframe.offsetLeft + left}px`,
         top: `${iframe.offsetTop + top}px`,
-        width: `${width}px`,
-        height: `${height}px`,
+        width: `${size.width}px`,
+        height: `${size.height}px`,
         visibility: visible ? "visible" : "hidden",
         pointerEvents: surface.interactive ? "" : "none",
       });
@@ -273,6 +304,7 @@ export function useExtensionWebViewBridge({
         }
         const devtoolsElement = document.createElement("webview") as SpiritWebviewTag;
         devtoolsElement.setAttribute("src", "about:blank");
+        devtoolsElement.setAttribute("partition", `extension-webview-devtools-${viewId}`);
         devtoolsElement.setAttribute("webpreferences", EXTENSION_WEBVIEW_WEBPREFERENCES);
         devtoolsElement.setAttribute("data-extension-web-view-devtools-for", viewId);
         devtoolsElement.className = "electron-no-drag absolute";
@@ -393,6 +425,14 @@ export function useExtensionWebViewBridge({
         event.instanceId !== tab.instanceId ||
         event.channelId !== tab.channelId
       ) {
+        return;
+      }
+      if (event.kind === "automation") {
+        const region = regionsRef.current.get(event.viewId);
+        if (region) {
+          region.automated = event.automated;
+          syncLayoutRef.current();
+        }
         return;
       }
       iframeRef.current?.contentWindow?.postMessage(

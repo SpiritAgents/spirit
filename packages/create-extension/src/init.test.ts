@@ -64,21 +64,6 @@ test("skills + rules scaffold valid files and a consistent dump", async () => {
   });
 });
 
-test("tools scaffold a main module with a handler and matching declaration", async () => {
-  const { files } = await scaffold({ capabilities: ["tools"] });
-
-  assert.ok(files["index.mjs"]?.includes("export const tools"));
-  // The host refuses to activate a module without an activate export.
-  assert.ok(files["index.mjs"]?.includes("export function activate"));
-  const packageJson = JSON.parse(files["package.json"] ?? "{}");
-  assert.equal(packageJson.main, "index.mjs");
-
-  const dump = parseExtensionDumpText(files[".spirit/extension.json"] ?? "");
-  assert.deepEqual(dump.manifest.requestedCapabilities, ["tool-definitions", "tool-execution"]);
-  const tools = (dump.manifest.contributes as { tools: Array<{ name: string }> }).tools;
-  assert.equal(tools[0]?.name, "hello");
-});
-
 test("desktop css and settings page merge into one desktop contribution", async () => {
   const { files } = await scaffold({ capabilities: ["desktop-css", "desktop-settings-page"] });
 
@@ -138,7 +123,9 @@ test("desktop tabs scaffold a plain page and its backend channel", async () => {
 test("system-prompt scaffolds the main module export", async () => {
   const { files } = await scaffold({ capabilities: ["system-prompt"] });
   assert.ok(files["index.mjs"]?.includes("export const systemPrompt"));
+  // The host refuses to activate a module without an activate export.
   assert.ok(files["index.mjs"]?.includes("export function activate"));
+  assert.equal(JSON.parse(files["package.json"] ?? "{}").main, "index.mjs");
   const dump = parseExtensionDumpText(files[".spirit/extension.json"] ?? "");
   assert.deepEqual(dump.manifest.requestedCapabilities, ["system-prompt"]);
 });

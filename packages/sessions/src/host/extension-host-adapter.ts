@@ -39,6 +39,7 @@ export interface DesktopExtensionHostAutomationTriggers {
 }
 
 export interface DesktopExtensionHostTabs {
+  list(): Promise<Array<DesktopWorkspaceExtensionToolTab & { windowId: string; active: boolean }>>;
   open(request: DesktopExtensionTabOpenRequest): Promise<DesktopWorkspaceExtensionToolTab>;
   focus(instanceId: string): Promise<void>;
   close(instanceId: string): Promise<void>;

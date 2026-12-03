@@ -592,5 +592,10 @@ export function buildApprovalPreviewDemoEntries(): ApprovalPreviewDemoEntry[] {
       },
       autoReviewBlockReason: DEMO_AUTO_REVIEW_BLOCK_REASON,
     },
+    {
+      toolName: "tool_call",
+      approval: { kind: "mcp_access", server: "browser", subject: "https://example.com" },
+      autoReviewBlockReason: DEMO_AUTO_REVIEW_BLOCK_REASON,
+    },
   ];
 }

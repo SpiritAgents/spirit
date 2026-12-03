@@ -424,6 +424,9 @@ export function useWorkspaceToolsController({
         currentActiveIsMcpApp ? activeWorkspaceToolTabIdRef.current : snapshot.activeTabId,
       );
       workspaceToolsHostReadyRef.current = true;
+      if (snapshot.reveal) {
+        setWorkspaceToolsOpen(true);
+      }
     };
     const unsubscribe = subscribeWorkspaceToolTabsUpdates(applySnapshot);
     void fetchWorkspaceToolTabs()
@@ -436,7 +439,13 @@ export function useWorkspaceToolsController({
       workspaceToolsHostReadyRef.current = false;
       unsubscribe();
     };
-  }, [runtimeApiReady, runtimeHostKind, fetchWorkspaceToolTabs, subscribeWorkspaceToolTabsUpdates]);
+  }, [
+    runtimeApiReady,
+    runtimeHostKind,
+    fetchWorkspaceToolTabs,
+    subscribeWorkspaceToolTabsUpdates,
+    setWorkspaceToolsOpen,
+  ]);
 
   useEffect(() => {
     if (runtimeHostKind !== "electron" || !workspaceToolsHostReadyRef.current) {

@@ -123,22 +123,18 @@ my-extension/
 
 | 値                    | ランタイム                                                                       |
 | --------------------- | -------------------------------------------------------------------------------- |
-| `tool-definitions`    | `contributes.tools` をモデルに公開するには `tool-execution` が必要               |
-| `tool-execution`      | これらのツールを実行するには `tool-definitions` が必要                           |
 | `system-prompt`       | システムプロンプトフラグメントを提供するには `main` が必要                       |
 | `desktop-ui`                   | `contributes.desktop` と対で指定する必要があります                                     |
 | `desktop-composer-attachments` | Desktop ワークスペースタブからアクティブなコンポーザーへスニペットや差分を添付できます |
 | `cli-ui`                       | `contributes.cli` と対で指定する必要があります                                         |
+| `desktop-webview-debugger`     | `desktop-webview-control` と併用すると、バックエンドが自身のタブの Web ビューでページスコープの CDP セッションを開けます |
 | `mcp`                 | `contributes.mcp` と対で指定し、パッケージルートの `mcp.json` を読み込みます     |
 | `hooks`               | `contributes.hooks` と対で指定し、パッケージルートの `hooks.json` を読み込みます |
 | `skills`              | `contributes.skills` と対で指定し、`skills/<name>/SKILL.md` を読み込みます       |
 | `rules`               | `contributes.rules` と対で指定し、パッケージルートの `AGENTS.md` を読み込みます    |
-| `approval-flow`       | 宣言のみ。承認は各ツールの `approvalMode` によって行われます                     |
-| `questions-flow`      | 宣言のみ。質問は `approvalMode: need-questions` によって行われます               |
 | `settings`            | 宣言のみ。設定は `settingsSchema` から取得されます                               |
 | `secret-storage`      | `secretSlots` と一緒に使用されます                                               |
 | `automation-triggers` | Used with `contributes.automationTriggers`                                       |
-| `structured-results`  | 宣言のみ                                                                         |
 
 `desktop-ui` / `cli-ui` / `mcp` / `hooks` / `skills` / `rules` と対応する `contributes` は、両方存在するか、両方存在しないかのどちらかでなければなりません。
 
@@ -156,19 +152,6 @@ my-extension/
 | `onApprovalResolved`   | 承認の決定が解決されたとき         |
 
 ホストは、拡張機能がイベントをリストし、読み取り可能な `main` を持っている場合に `activate` を呼び出します。
-
-### `contributes.tools`
-
-| フィールド      | 説明                                                      |
-| --------------- | --------------------------------------------------------- |
-| `name`          | 必須。`[a-z0-9]+(?:[._-][a-z0-9]+)*`                      |
-| `description`   | 必須。モデルに表示されます                                |
-| `inputSchema`   | 必須。JSONスキーマオブジェクト                            |
-| `outputSchema`  | 任意。JSONスキーマオブジェクト                            |
-| `approvalMode`  | 任意。`allowed`、`need-approval`、または `need-questions` |
-| `executionMode` | 任意。`foreground` または `background`                    |
-
-モデルは `name` をそのまま認識しません。ホストは `extension__{id}__{tool}__{hash}` のような呼び出し名を構築します。
 
 ### `contributes.desktop`
 
@@ -258,11 +241,53 @@ View と Tab は、JavaScript、CSS、依存関係を含む HTML ページです
 
 `tools/call` 中、クライアントが `experimental["spirit/ui"]` を宣言していれば、同梱 MCP は JSON-RPC の `spirit/ui/open`（`{ viewId, params }`）を送れます。{{product.name|mdx}} は同じ拡張機能の `contributes.desktop.views` だけを開きます。ユーザー / ワークスペース MCP は拒否されます。Dialog はその `tools/call` をブロックし、`close(result)` は同じリクエストに戻ります。ウィンドウのないホストは `{ "kind": "unavailable", "reason": "host-has-no-ui" }` を返し、ツール側でフォールバックします。拡張機能が所有する Desktop モーダルビューではなく MCP サーバーが直接提供するインタラクティブなツール UI には、標準の [MCP Apps](../customize/mcp.mdx#mcp-apps)（`ui://` リソース）を使用してください。
 
+### 拡張機能がホストする MCP サーバー
+
+`mcp.json` で `"transport": { "type": "extension" }` を指定したサーバーは、プロセスや URL ではなく拡張機能の内部で動作します。`mcpServers` からサーバー名をキーにしてファクトリをエクスポートしてください。{{product.name|mdx}} は MCP クライアント接続ごとに一度それを呼び出し、返されたサーバーを MCP SDK の `Transport` と同じ形のトランスポートに接続するため、SDK の `McpServer` をそのまま使えます。
+
+```json
+{
+  "servers": {
+    "notes": { "displayName": "Notes", "transport": { "type": "extension" } }
+  }
+}
+```
+
+```js
+import { McpServer } from "@modelcontextprotocol/server";
+
+export const mcpServers = {
+  notes: ({ host }) => {
+    const server = new McpServer({ name: "notes", version: "1.0.0" });
+    // server.registerTool(...)
+    return server;
+  },
+};
+```
+
+Desktop では、`host` は Desktop のアクションホスト（`tabs`、`webViews`、`ui`、`openExternal`）です。ウィンドウに紐付かないため、タブ API はデフォルトでフォーカス中のウィンドウを対象にします。Desktop はデーモンとの接続を通じて、同じデーモン上の CLI セッションを含むすべてのセッションにこれらのツールを提供し、Desktop が起動していない間はツールが消えます。Desktop が提供していないときは、`cli` ホストをサポートする拡張機能のサーバーがデーモン自身で動作し、`host` は `{}` になります。
+
+### リソース単位の承認（`spirit/access`）
+
+どの MCP ツールも `_meta["spirit/access"]` を宣言でき、ユーザーは呼び出しのたびではなく、セッションごとに一度だけリソースを承認すれば済みます。
+
+| 宣言                                                   | 効果                                                                                                                                         |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{ "scope": "tab", "argument": "tabId" }`              | 呼び出しはその文字列引数で指定されたリソースを使用します。キーに対する最初の呼び出しで確認し、以降は同じ scope とキーを持つそのサーバーのすべてのツールが確認なしで実行されます |
+| `{ "scope": "tab", "creates": true }`                  | 呼び出しのたびに確認します。結果が `_meta["spirit/access"].granted` に列挙したキーは、そのセッションで承認済みになります                     |
+| `"paths": [{ "argument": "paths", "access": "read" }]` | 文字列または文字列配列のパス引数は `read_file` と同様に認可され、正規化された絶対パスとして転送されます                                      |
+
+確認の前に、{{product.name|mdx}} は `{ name, arguments }` を付けてリクエスト `spirit/access/resolve` を送信します。承認に表示する短いテキストである `{ subject }`（「{{product.name|mdx}} に `{subject}` の使用を許可しますか？」）を返すか、リソースが存在しない場合はエラーを返してください。エラーの場合、呼び出しは確認なしで失敗します。承認はルートセッションのメモリ上に保持され、そのサブエージェントと共有されます。一度に複数の承認が必要になる呼び出し（新しいリソースとワークスペース外のファイル）は拒否されます。
+
+### Desktop Web ビューデバッガー
+
+`desktop-webview-debugger` を宣言すると、`host.webViews.attachDebugger(viewId)` は拡張機能のいずれかのタブが作成した Web ビュー上の Chrome DevTools Protocol セッションを返します。`host.webViews.list()` と `onChange()` でそれらのビューを見つけ、`host.tabs.list()` / `host.tabs.open({ activate: false })` でバックグラウンドのタブを管理します。利用できるのはページスコープのドメインのみです。browser、target、storage、input ドメインは拒否され、URL ポリシーを適用するためナビゲーションは `webViews.navigate` を経由します。セッションがアタッチされている間は非表示のタブも描画を続けるため、バックグラウンドでもキャプチャでき、ダウンロードは {{product.name|mdx}} が管理するストレージに保存されます。`read_file` は承認なしでこれを読み取れ、`downloads()` で一覧できます。
+
 ### `settingsSchema`
 
 | フィールド     | 説明                                                       |
 | -------------- | ---------------------------------------------------------- |
-| `key`          | 必須。ツール名と同じパターン                               |
+| `key`          | 必須。`[a-z0-9]+(?:[._-][a-z0-9]+)*`            |
 | `type`         | 必須。`string`, `boolean`, `number`, または `select`       |
 | `title`        | 必須。UIラベル                                             |
 | `description`  | 任意                                                       |
@@ -306,28 +331,11 @@ See the English guide for the Authorization action/view-session contract and the
 
 | フィールド        | 説明                                                                                    |
 | ----------------- | --------------------------------------------------------------------------------------- |
-| `tools`           | `Record<string, (ctx) => unknown>`。キーはマニフェストのツール名です                    |
-| `invokeTool`      | `(ctx) => unknown`。存在する場合は `tools[name]` の代わりに使用されます                 |
 | `systemPrompt`    | 静的システムフラグメント                                                                |
 | `getSystemPrompt` | `() => string \| Promise<string>`。存在する場合は `systemPrompt` の代わりに使用されます |
 | `onEvent`         | `(event) => void`                                                                       |
+| `mcpServers`      | `extension` トランスポートの MCP サーバー用ファクトリ。サーバー名をキーにします         |
 | `dispose`         | `() => void`。削除または再読み込み時に呼び出されます                                    |
-
-### ツールハンドラー `ctx`
-
-| フィールド        | 説明                                                          |
-| ----------------- | ------------------------------------------------------------- |
-| `extension`       | `activate` と同じランタイム情報                               |
-| `host`            | 同じホスト API                                                |
-| `toolName`        | マニフェストのツール名                                        |
-| `arguments`       | モデルからのオブジェクト                                      |
-| `log`             | 同じロガー                                                    |
-| `settings`        | 同じ設定アクセサー                                            |
-| `secrets`         | 同じシークレットアクセサー                                    |
-| `toolCallId`      | 任意                                                          |
-| `questionsResult` | 任意。`approvalMode` が `need-questions` の場合に設定されます |
-
-`string` の結果はそのまま渡されます。その他の値は `JSON.stringify(value, null, 2)` になります。`undefined` は `""` になります。
 
 ### デスクトップ `host.showMessageBox`
 
@@ -345,14 +353,12 @@ See the English guide for the Authorization action/view-session contract and the
 ```js
 export function activate(ctx) {
   return {
-    systemPrompt: "Use lookup_item when the user asks for an item by id.",
-    async invokeTool({ toolName, arguments: args, settings, secrets }) {
-      if (toolName !== "lookup_item") {
-        throw new Error(`Unknown tool: ${toolName}`);
-      }
-      const region = await settings.get("region");
-      const token = await secrets.get("api_token");
-      return { id: args.id, region, hasToken: Boolean(token) };
+    async getSystemPrompt() {
+      const region = await ctx.settings.get("region");
+      return `Prefer the ${region ?? "default"} region when the user asks about deployments.`;
+    },
+    onEvent(event) {
+      ctx.log(`received ${event.type}`);
     },
     dispose() {
       ctx.log("example-extension disposed");

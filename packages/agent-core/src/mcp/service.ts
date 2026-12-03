@@ -49,6 +49,17 @@ import {
 } from "./catalog-snapshot.js";
 import { parseMcpToolApprovalAnnotations } from "./approval-annotations.js";
 import { McpAppToolApprovalRequiredError, McpConfigError, McpConnectionError } from "./errors.js";
+import {
+  grantedAccessKeysFromResult,
+  parseMcpToolAccessMeta,
+  type McpAccessCallContext,
+  type McpToolAccess,
+} from "./access.js";
+import {
+  mcpExtensionServerKey,
+  type McpExtensionServerTarget,
+  type McpExtensionTransportProvider,
+} from "./extension-transport.js";
 import { McpRegistry } from "./registry.js";
 import {
   SPIRIT_UI_CALL_TOOL_TIMEOUT_MS,
@@ -134,6 +145,8 @@ export type McpExtraConfigProvider = () => McpExtraConfigFile | Promise<McpExtra
 
 export interface McpCallToolOptions {
   uiOpener?: McpUiOpener;
+  /** Grants and authorized paths for tools that declare `spirit/access`. */
+  access?: McpAccessCallContext;
 }
 
 const DEFAULT_MCP_POOL_IDLE_TIMEOUT_MS = 10 * 60_000;
@@ -158,6 +171,8 @@ export interface McpServiceOptions {
   enableMcpApps?: boolean;
   /** Idle TTL before closing an unused pooled MCP connection. Defaults to 10 minutes. */
   idleTimeoutMs?: number;
+  /** Connects servers whose transport is `extension`; without it they stay unavailable. */
+  extensionTransports?: McpExtensionTransportProvider;
 }
 
 export interface McpConfigSource {
@@ -199,6 +214,29 @@ export class McpService {
     private readonly serviceOptions: McpServiceOptions = {},
   ) {
     this.registry.replaceConfig({ servers: {} });
+    this.stopWatchingExtensionTransports = serviceOptions.extensionTransports?.onAvailabilityChange(
+      (target) => this.handleExtensionServerAvailability(target),
+    );
+  }
+
+  private readonly stopWatchingExtensionTransports: (() => void) | undefined;
+
+  /** A host started or stopped serving an extension server: reconnect and rediscover its tools. */
+  private handleExtensionServerAvailability(target: McpExtensionServerTarget): void {
+    const key = mcpExtensionServerKey(target);
+    for (const server of Object.values(this.loadedConfigStore.resolved)) {
+      if (
+        server.transport.type !== "extension" ||
+        mcpExtensionServerKey(server.transport) !== key
+      ) {
+        continue;
+      }
+      const pooled = this.connectionPool.get(server.name);
+      if (pooled) {
+        void this.evictPooledConnection(server.name, pooled, `extensionHost:${server.name}`);
+      }
+      this.invalidateToolingCacheForServer(server.name);
+    }
   }
 
   toolDefinitionsJson(): JsonValue[] {
@@ -231,6 +269,22 @@ export class McpService {
 
   lookupToolUiMeta(serverName: string, toolName: string): McpToolUiMeta | undefined {
     return findToolIndexEntry(this.toolIndexStore, serverName, toolName)?.ui;
+  }
+
+  lookupToolAccess(serverName: string, toolName: string): McpToolAccess | undefined {
+    return findToolIndexEntry(this.toolIndexStore, serverName, toolName)?.access;
+  }
+
+  /** Asks the server for the approval subject of an access-scoped call. */
+  async resolveAccessSubject(
+    serverName: string,
+    toolName: string,
+    args: Record<string, unknown>,
+  ): Promise<string> {
+    const server = await this.requireConnectableServer(serverName);
+    return this.withConnection(server, (connection) =>
+      connection.resolveAccessSubject(toolName, args),
+    );
   }
 
   lookupToolApprovalAnnotations(
@@ -720,11 +774,24 @@ export class McpService {
           throw new McpConfigError("MCP tool arguments must be a JSON object");
         }
 
+        const access = findToolIndexEntry(
+          this.toolIndexStore,
+          server.name,
+          request.toolName,
+        )?.access;
+        if (access && options?.access) {
+          args = applyAccessBeforeCall(server.name, access, args ?? {}, options.access);
+        }
         const result = await connection.callTool(
           request.toolName,
           args,
           options?.uiOpener ? { timeoutMs: SPIRIT_UI_CALL_TOOL_TIMEOUT_MS } : undefined,
         );
+        if (access?.creates && access.scope && options?.access) {
+          for (const key of grantedAccessKeysFromResult(result)) {
+            options.access.grants.add(server.name, access.scope, key);
+          }
+        }
         this.registry.clearServerError(server.name);
         this.registry.setServerState(server.name, "ready", {
           cachedTools: this.registry.get(server.name)?.cachedTools ?? 0,
@@ -1027,6 +1094,7 @@ export class McpService {
       return;
     }
     this.disposed = true;
+    this.stopWatchingExtensionTransports?.();
     this.pendingInvalidationRefresh = false;
     const entries = [...this.connectionPool.entries()];
     this.connectionPool.clear();
@@ -1183,6 +1251,9 @@ export class McpService {
         digest,
         connection: new SdkMcpConnection(undefined, {
           mcpAppsUi: this.serviceOptions.enableMcpApps === true,
+          ...(this.serviceOptions.extensionTransports
+            ? { extensionTransports: this.serviceOptions.extensionTransports }
+            : {}),
           ...(this.extensionServerOwnershipStore[server.name]
             ? { ownership: this.extensionServerOwnershipStore[server.name] }
             : {}),
@@ -1531,6 +1602,14 @@ export class McpService {
     resourceEntries: McpResourceIndexEntry[],
     prompts: Map<string, McpPromptCatalogEntry[]>,
   ): Promise<{ state: McpServerRuntimeState; cachedTools: number; lastError?: string }> {
+    if (
+      server.transport.type === "extension" &&
+      !this.serviceOptions.extensionTransports?.isAvailable(server.transport)
+    ) {
+      // Not an error: the hosting app (for example Desktop) is simply not attached right now.
+      this.registry.setServerState(server.name, "idle", { cachedTools: 0 });
+      return { state: "idle", cachedTools: 0 };
+    }
     this.registry.setServerState(server.name, "loading", { cachedTools: 0 });
     try {
       return await this.withConnection(
@@ -1565,6 +1644,7 @@ export class McpService {
                 };
             const annotations = parseMcpToolApprovalAnnotations(tool.annotations);
             const ui = parseMcpToolUiMeta(tool as { _meta?: Record<string, unknown> });
+            const access = parseMcpToolAccessMeta((tool as Record<string, unknown>)["_meta"]);
             if (ui?.resourceUri) {
               referencedUiUris.add(ui.resourceUri);
             }
@@ -1580,6 +1660,7 @@ export class McpService {
               inputSchema,
               ...(annotations ? { annotations } : {}),
               ...(ui ? { ui } : {}),
+              ...(access ? { access } : {}),
             });
           }
 
@@ -1752,6 +1833,35 @@ function mcpConfigDigest(config: McpConfigFile): string {
   return createHash("sha1").update(JSON.stringify(config)).digest("hex");
 }
 
+/**
+ * Reaching execution means the call was authorized (granted, approved, or bypassed), so an
+ * argument-keyed resource becomes granted; path arguments take their authorized canonical form.
+ */
+function applyAccessBeforeCall(
+  serverName: string,
+  access: McpToolAccess,
+  args: Record<string, unknown>,
+  context: McpAccessCallContext,
+): Record<string, unknown> {
+  if (access.scope && access.argument) {
+    const key = args[access.argument];
+    if (typeof key === "string" && key) {
+      context.grants.add(serverName, access.scope, key);
+    }
+  }
+  if (!context.resolvedPaths) {
+    return args;
+  }
+  const next = { ...args };
+  for (const { argument } of access.paths) {
+    const resolved = context.resolvedPaths[argument];
+    if (resolved !== undefined) {
+      next[argument] = resolved;
+    }
+  }
+  return next;
+}
+
 async function resolveRuntimeServerConfig(
   name: string,
   server: McpServerConfig,
@@ -1806,6 +1916,8 @@ async function resolveRuntimeTransportConfig(
         ...transport,
         headers: resolveEnvRecord(transport.headers, (name) => lookupEnvValue(lookup, name)),
       };
+    case "extension":
+      return transport;
   }
 }
 
@@ -1958,6 +2070,12 @@ function transportConfigForRust(transport: McpServerConfig["transport"]): JsonVa
         type: "http",
         url: transport.url,
         ...(transport.headers === undefined ? {} : { headers: transport.headers }),
+        ...(transport.timeoutMs === undefined ? {} : { timeout_ms: transport.timeoutMs }),
+      };
+    case "extension":
+      return {
+        type: "extension",
+        ...(transport.extensionId === undefined ? {} : { extension_id: transport.extensionId }),
         ...(transport.timeoutMs === undefined ? {} : { timeout_ms: transport.timeoutMs }),
       };
   }

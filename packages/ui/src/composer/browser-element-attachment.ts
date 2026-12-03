@@ -6,7 +6,7 @@ export interface BrowserElementAttachment {
   outerHtml: string;
   screenshotDataUrl: string;
   pageUrl: string;
-  /** Host-only: workspace tool tab that produced this chip. Never sent to the agent. */
+  /** Workspace tool tab that produced this chip; the wire block names it as the tab ID. */
   sourceTabId?: string;
 }
 

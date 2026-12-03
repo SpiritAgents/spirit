@@ -432,7 +432,7 @@ export function buildCodeModeToolDescriptors(input: {
     if (seenCanonical.has(extracted.name)) continue;
     seenCanonical.add(extracted.name);
 
-    const { jsPath, toolIdent, collided } = allocateUniqueToolJsPath(
+    const { jsPath, toolIdent, rawAlias } = allocateUniqueToolJsPath(
       undefined,
       extracted.name,
       usedPaths,
@@ -444,7 +444,7 @@ export function buildCodeModeToolDescriptors(input: {
       canonicalName: extracted.name,
       toolName: extracted.name,
       jsPath,
-      ...(!collided && toolIdent !== extracted.name ? { rawAlias: extracted.name } : {}),
+      ...(rawAlias ? { rawAlias } : {}),
       description: extracted.description,
       inputSchema: extracted.parameters,
       ...(outputSchema ? { outputSchema } : {}),
@@ -458,7 +458,7 @@ export function buildCodeModeToolDescriptors(input: {
     if (seenCanonical.has(canonicalName)) continue;
     seenCanonical.add(canonicalName);
 
-    const { jsPath, namespaceIdent, toolIdent, collided } = allocateUniqueToolJsPath(
+    const { jsPath, namespaceIdent, rawAlias } = allocateUniqueToolJsPath(
       entry.server,
       entry.toolName,
       usedPaths,
@@ -470,7 +470,7 @@ export function buildCodeModeToolDescriptors(input: {
       ...(namespaceIdent ? { namespace: namespaceIdent } : {}),
       toolName: entry.toolName,
       jsPath,
-      ...(!collided && toolIdent !== entry.toolName ? { rawAlias: entry.toolName } : {}),
+      ...(rawAlias ? { rawAlias } : {}),
       description: entry.description,
       inputSchema: isRecord(entry.inputSchema)
         ? entry.inputSchema
@@ -485,7 +485,7 @@ export function buildCodeModeToolDescriptors(input: {
     if (seenCanonical.has(canonicalName)) continue;
     seenCanonical.add(canonicalName);
 
-    const { jsPath, namespaceIdent, toolIdent, collided } = allocateUniqueToolJsPath(
+    const { jsPath, namespaceIdent, rawAlias } = allocateUniqueToolJsPath(
       entry.server,
       entry.toolName,
       usedPaths,
@@ -496,7 +496,7 @@ export function buildCodeModeToolDescriptors(input: {
       ...(namespaceIdent ? { namespace: namespaceIdent } : {}),
       toolName: entry.toolName,
       jsPath,
-      ...(!collided && toolIdent !== entry.toolName ? { rawAlias: entry.toolName } : {}),
+      ...(rawAlias ? { rawAlias } : {}),
       description: entry.description,
       inputSchema: isRecord(entry.inputSchema)
         ? entry.inputSchema

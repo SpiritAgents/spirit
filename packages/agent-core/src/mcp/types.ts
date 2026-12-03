@@ -21,7 +21,21 @@ export interface McpHttpTransportConfig {
   timeoutMs?: number;
 }
 
-export type McpTransportConfig = McpStdioTransportConfig | McpHttpTransportConfig;
+/**
+ * A server an extension hosts in-process. Only extension contributions may declare it; the
+ * extension id and server name are filled in when the contribution is collected.
+ */
+export interface McpExtensionTransportConfig {
+  type: "extension";
+  extensionId?: string;
+  server?: string;
+  timeoutMs?: number;
+}
+
+export type McpTransportConfig =
+  | McpStdioTransportConfig
+  | McpHttpTransportConfig
+  | McpExtensionTransportConfig;
 
 export interface McpServerConfig {
   displayName?: string;
@@ -51,9 +65,17 @@ export interface ResolvedMcpHttpTransportConfig {
   timeoutMs?: number;
 }
 
+export interface ResolvedMcpExtensionTransportConfig {
+  type: "extension";
+  extensionId: string;
+  server: string;
+  timeoutMs?: number;
+}
+
 export type ResolvedMcpTransportConfig =
   | ResolvedMcpStdioTransportConfig
-  | ResolvedMcpHttpTransportConfig;
+  | ResolvedMcpHttpTransportConfig
+  | ResolvedMcpExtensionTransportConfig;
 
 export interface ResolvedMcpServerConfig {
   name: string;
@@ -108,6 +130,8 @@ export interface McpToolIndexEntry {
   inputSchema: import("../ports.js").JsonValue;
   annotations?: McpToolApprovalAnnotations;
   ui?: import("./apps.js").McpToolUiMeta;
+  /** `spirit/access` declaration; see ./access.ts. */
+  access?: import("./access.js").McpToolAccess;
 }
 
 export interface ToolAgentMcpToolCatalogToolEntry {

@@ -1,5 +1,4 @@
 import { Buffer } from "node:buffer";
-import { createHash } from "node:crypto";
 import { existsSync, type Dirent } from "node:fs";
 import {
   cp,
@@ -71,9 +70,6 @@ import {
 const TEMP_DIR_PREFIX = "spirit-extension-";
 const EXTENSION_FIELD_KEY_PATTERN = /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/u;
 const EXTENSION_SECRET_SLOT_KEY_PATTERN = /^[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*$/u;
-const EXTENSION_TOOL_INVOCATION_NAME_MAX_LENGTH = 64;
-const EXTENSION_TOOL_ID_FRAGMENT_LIMIT = 16;
-const EXTENSION_TOOL_NAME_FRAGMENT_LIMIT = 24;
 
 export const SUPPORTED_HOST_EXTENSION_ACTIVATION_EVENTS = [
   "onStartup",
@@ -87,20 +83,16 @@ export const SUPPORTED_HOST_EXTENSION_ACTIVATION_EVENTS = [
 ] as const;
 
 export const SUPPORTED_HOST_EXTENSION_REQUESTED_CAPABILITIES = [
-  "tool-definitions",
-  "tool-execution",
   "system-prompt",
-  "approval-flow",
-  "questions-flow",
   "settings",
   "secret-storage",
   "automation-triggers",
-  "structured-results",
   "desktop-ui",
   "desktop-composer-attachments",
   "desktop-webview-display",
   "desktop-webview-control",
   "desktop-webview-script",
+  "desktop-webview-debugger",
   "cli-ui",
   "mcp",
   "hooks",
@@ -112,14 +104,6 @@ export const EXTENSION_MCP_CONFIG_FILE_NAME = MCP_CONFIG_FILE_NAME;
 export const EXTENSION_HOOKS_CONFIG_FILE_NAME = HOOKS_CONFIG_FILE_NAME;
 export { EXTENSION_RULE_FILE_NAME } from "@spiritagent/extension-toolkit";
 export const EXTENSION_SKILLS_DIR_NAME = SKILLS_DIR_NAME;
-
-export const SUPPORTED_HOST_EXTENSION_TOOL_APPROVAL_MODES = [
-  "allowed",
-  "need-approval",
-  "need-questions",
-] as const;
-
-export const SUPPORTED_HOST_EXTENSION_TOOL_EXECUTION_MODES = ["foreground", "background"] as const;
 
 export const SUPPORTED_HOST_EXTENSION_SETTING_TYPES = [
   "string",
@@ -134,12 +118,6 @@ export type HostExtensionActivationEventName =
 export type HostExtensionRequestedCapability =
   (typeof SUPPORTED_HOST_EXTENSION_REQUESTED_CAPABILITIES)[number];
 
-export type HostExtensionToolApprovalMode =
-  (typeof SUPPORTED_HOST_EXTENSION_TOOL_APPROVAL_MODES)[number];
-
-export type HostExtensionToolExecutionMode =
-  (typeof SUPPORTED_HOST_EXTENSION_TOOL_EXECUTION_MODES)[number];
-
 export type HostExtensionSettingType = (typeof SUPPORTED_HOST_EXTENSION_SETTING_TYPES)[number];
 
 export type HostExtensionJsonSchema = Record<string, unknown>;
@@ -150,19 +128,6 @@ export type HostExtensionSettingsValues = Record<string, ExtensionSettingValue>;
 export interface HostExtensionEvent {
   type: HostExtensionActivationEventName;
   detail?: Record<string, unknown>;
-}
-
-export interface HostExtensionContributedToolDefinition {
-  name: string;
-  description: string;
-  presentation?: {
-    displayName: string;
-    summary: string;
-  };
-  inputSchema: HostExtensionJsonSchema;
-  outputSchema?: HostExtensionJsonSchema;
-  approvalMode?: HostExtensionToolApprovalMode;
-  executionMode?: HostExtensionToolExecutionMode;
 }
 
 export interface HostExtensionAuthorizationDefinition {
@@ -178,13 +143,12 @@ export interface HostExtensionAutomationTriggerDefinition extends AutomationTrig
 }
 
 export interface HostExtensionContributionSet {
-  tools?: HostExtensionContributedToolDefinition[];
   automationTriggers?: HostExtensionAutomationTriggerDefinition[];
   authorizations?: HostExtensionAuthorizationDefinition[];
   desktop?: HostExtensionDesktopContributionSet;
   cli?: HostExtensionCliContributionSet;
   /** Declared agent MCP contribution; files live at the package-root mcp.json. */
-  mcp?: Array<{ name: string; displayName: string; transport: "stdio" | "http" }>;
+  mcp?: Array<{ name: string; displayName: string; transport: "stdio" | "http" | "extension" }>;
   /** Declared agent hooks contribution; files live at the package-root hooks.json. */
   hooks?: Array<{ event: string; displayName: string }>;
   /** Declared skills contribution; files live under package-root skills/<name>/SKILL.md. */
@@ -507,22 +471,6 @@ export interface HostExtensionActivationContext<THostApi> {
   activationEvent?: HostExtensionEvent;
 }
 
-export interface HostExtensionToolExecutionContext<THostApi> {
-  extension: HostExtensionRuntimeInfo;
-  host: THostApi;
-  toolName: string;
-  arguments: Record<string, unknown>;
-  log(message: string): void;
-  settings: HostExtensionSettingsAccessor;
-  secrets: HostExtensionSecretsAccessor;
-  toolCallId?: string;
-  questionsResult?: unknown;
-}
-
-export type HostExtensionToolHandler<THostApi> = (
-  context: HostExtensionToolExecutionContext<THostApi>,
-) => Promise<unknown> | unknown;
-
 export interface HostExtensionSystemPromptContribution {
   extensionId: string;
   extensionName: string;
@@ -660,31 +608,34 @@ export interface HostActivatedExtension {
   onTabRequest?<THostApi>(
     request: HostExtensionTabRequestContext<THostApi>,
   ): Promise<unknown> | unknown;
-  tools?: Record<string, HostExtensionToolHandler<unknown>>;
-  invokeTool?<THostApi>(
-    request: HostExtensionToolExecutionContext<THostApi>,
-  ): Promise<unknown> | unknown;
   systemPrompt?: string;
   getSystemPrompt?(): Promise<string | undefined> | string | undefined;
   onEvent?(event: HostExtensionEvent): Promise<void> | void;
+  /** Factories for `contributes.mcp` entries with `transport: "extension"`. */
+  mcpServers?: Record<string, HostExtensionMcpServerFactory>;
   dispose?(): Promise<void> | void;
 }
 
-export interface HostResolvedExtensionTool {
-  extensionId: string;
-  extensionName: string;
-  tool: HostExtensionContributedToolDefinition;
-  invocationName: string;
+/** An extension-hosted MCP server; shaped like an MCP SDK `McpServer`. */
+export interface HostExtensionMcpServer {
+  connect(transport: unknown): Promise<void>;
+  close(): Promise<void>;
 }
 
-export interface InvokeExtensionToolRequest<THostApi> {
+/** Called once per MCP client connection with an unbound host API. */
+export type HostExtensionMcpServerFactory = (context: { host: unknown }) => HostExtensionMcpServer;
+
+export interface CreateExtensionMcpServerRequest<THostApi> {
   extensionId: string;
-  toolName: string;
-  arguments: Record<string, unknown>;
+  server: string;
   host: THostApi;
   logger?: Pick<Console, "error" | "log">;
-  toolCallId?: string;
-  questionsResult?: unknown;
+}
+
+/** An `extension`-transport MCP server declared by an enabled extension. */
+export interface HostExtensionMcpServerTarget {
+  extensionId: string;
+  server: string;
 }
 
 export interface UpdateExtensionSettingsRequest {
@@ -702,7 +653,6 @@ export interface DispatchExtensionEventRequest<THostApi> {
 export interface HostExtensionManager {
   getPaths(): ExtensionPaths;
   list(): Promise<readonly HostInstalledExtension[]>;
-  resolveTool(name: string): Promise<HostResolvedExtensionTool | undefined>;
   importArchive(request: ImportExtensionArchiveRequest): Promise<HostInstalledExtension>;
   installPreparedDirectory(
     request: InstallPreparedExtensionDirectoryRequest,
@@ -710,9 +660,12 @@ export interface HostExtensionManager {
   remove(id: string): Promise<void>;
   setEnabled(id: string, enabled: boolean): Promise<void>;
   run<THostApi>(request: RunExtensionRequest<THostApi>): Promise<void>;
-  invokeTool<THostApi>(request: InvokeExtensionToolRequest<THostApi>): Promise<string>;
   invokeTabRequest<THostApi>(request: InvokeExtensionTabRequest<THostApi>): Promise<unknown>;
   invokeViewRequest<THostApi>(request: InvokeExtensionTabRequest<THostApi>): Promise<unknown>;
+  /** Activates the extension and creates one instance of an extension-hosted MCP server. */
+  createMcpServer<THostApi>(
+    request: CreateExtensionMcpServerRequest<THostApi>,
+  ): Promise<HostExtensionMcpServer>;
   openLink<THostApi>(
     request: InvokeExtensionActionRequest<THostApi> & { url: string; sourceTabId?: string },
   ): Promise<boolean>;
@@ -739,19 +692,6 @@ export interface HostExtensionManager {
   deactivateAll(): Promise<void>;
 }
 
-export function collectHostExtensionContributedTools(
-  extensions: readonly Pick<HostInstalledExtension, "id" | "manifest" | "enabled">[],
-): HostExtensionContributedToolDefinition[] {
-  return collectResolvableExtensionTools(extensions).map((entry) => ({
-    name: entry.invocationName,
-    description: entry.tool.description,
-    inputSchema: entry.tool.inputSchema,
-    ...(entry.tool.outputSchema ? { outputSchema: entry.tool.outputSchema } : {}),
-    ...(entry.tool.approvalMode ? { approvalMode: entry.tool.approvalMode } : {}),
-    ...(entry.tool.executionMode ? { executionMode: entry.tool.executionMode } : {}),
-  }));
-}
-
 export function createHostExtensionManager(
   context: ExtensionManagementContext,
 ): HostExtensionManager {
@@ -768,9 +708,6 @@ export function createHostExtensionManager(
     },
     async list() {
       return listInstalledExtensions(context);
-    },
-    async resolveTool(name) {
-      return resolveExtensionTool(context, name);
     },
     async importArchive(request) {
       return importExtensionArchive(context, request);
@@ -792,14 +729,33 @@ export function createHostExtensionManager(
     async run(request) {
       await runInstalledExtension(context, activatedExtensions, stateStore, request);
     },
-    async invokeTool(request) {
-      return invokeExtensionTool(context, activatedExtensions, stateStore, request);
-    },
     async invokeTabRequest(request) {
       return invokeExtensionTabRequest(context, activatedExtensions, stateStore, request);
     },
     async invokeViewRequest(request) {
       return invokeExtensionPageRequest(context, activatedExtensions, stateStore, request, "view");
+    },
+    async createMcpServer(request) {
+      const target = await requireInstalledExtension(context, request.extensionId);
+      if (!target.enabled) {
+        throw new Error(`The extension is disabled: ${target.id}`);
+      }
+      const declared = target.manifest.contributes?.mcp?.some(
+        (entry) => entry.name === request.server && entry.transport === "extension",
+      );
+      if (!declared) {
+        throw new Error(`The extension does not host the MCP server: ${request.server}`);
+      }
+      const entry = await ensureActivatedExtension(target, activatedExtensions, stateStore, {
+        host: request.host,
+        ...(request.logger ? { logger: request.logger } : {}),
+        log: (message) => request.logger?.log(`[extension:${target.id}] ${message}`),
+      });
+      const factory = entry.activatedExtension?.mcpServers?.[request.server];
+      if (!factory) {
+        throw new Error(`The extension does not export mcpServers.${request.server}: ${target.id}`);
+      }
+      return factory({ host: bindHostForExtension(request.host, target.id) });
     },
     async openLink(request) {
       const target = await requireInstalledExtension(context, request.extensionId);
@@ -1308,59 +1264,6 @@ export async function runInstalledExtension<THostApi>(
   });
 }
 
-export async function resolveExtensionTool(
-  context: ExtensionManagementContext,
-  name: string,
-): Promise<HostResolvedExtensionTool | undefined> {
-  const normalizedName = name.trim();
-  if (!normalizedName) {
-    return undefined;
-  }
-  const installed = await listInstalledExtensions(context);
-  return (
-    collectResolvableExtensionTools(installed).find(
-      (entry) => entry.invocationName === normalizedName,
-    ) ?? undefined
-  );
-}
-
-export async function invokeExtensionTool<THostApi>(
-  context: ExtensionManagementContext,
-  activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
-  stateStore: ExtensionStateStore,
-  request: InvokeExtensionToolRequest<THostApi>,
-): Promise<string> {
-  const target = await requireInstalledExtension(context, request.extensionId);
-  if (!target.enabled) {
-    throw new Error(`The extension is disabled: ${target.id}`);
-  }
-  const tool = target.manifest.contributes?.tools?.find((item) => item.name === request.toolName);
-  if (!tool) {
-    throw new Error(`The extension does not declare the tool: ${request.toolName}`);
-  }
-  if (!target.manifest.requestedCapabilities?.includes("tool-execution")) {
-    throw new Error(`The extension does not declare the tool-execution capability: ${target.id}`);
-  }
-
-  const entry = await ensureActivatedExtension(target, activatedExtensions, stateStore, {
-    host: request.host,
-    ...(request.logger ? { logger: request.logger } : {}),
-    log: (message) => {
-      request.logger?.log(`[extension:${target.id}] ${message}`);
-    },
-  });
-
-  const result = await invokeActivatedExtensionTool(target, entry, stateStore, {
-    host: bindHostForExtension(request.host, target.id),
-    toolName: tool.name,
-    arguments: request.arguments,
-    ...(request.logger ? { logger: request.logger } : {}),
-    ...(request.toolCallId ? { toolCallId: request.toolCallId } : {}),
-    ...(request.questionsResult !== undefined ? { questionsResult: request.questionsResult } : {}),
-  });
-  return renderExtensionToolResult(result);
-}
-
 async function requireAutomationTriggerProvider<THostApi>(
   context: ExtensionManagementContext,
   activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
@@ -1842,50 +1745,6 @@ function createRuntimeInfo(target: HostInstalledExtension): HostExtensionRuntime
   };
 }
 
-async function invokeActivatedExtensionTool<THostApi>(
-  extension: HostInstalledExtension,
-  entry: ActivatedExtensionCacheEntry,
-  stateStore: ExtensionStateStore,
-  request: {
-    host: THostApi;
-    toolName: string;
-    arguments: Record<string, unknown>;
-    logger?: Pick<Console, "error" | "log">;
-    toolCallId?: string;
-    questionsResult?: unknown;
-  },
-): Promise<unknown> {
-  const activated = entry.activatedExtension;
-  if (!activated) {
-    throw new Error(`The extension did not return a callable instance: ${entry.runtimeInfo.name}`);
-  }
-
-  const toolContext: HostExtensionToolExecutionContext<THostApi> = {
-    extension: entry.runtimeInfo,
-    host: request.host,
-    toolName: request.toolName,
-    arguments: request.arguments,
-    log: (message) => {
-      request.logger?.log(`[extension:${entry.id}] ${message}`);
-    },
-    settings: createSettingsAccessor(extension, stateStore),
-    secrets: createSecretsAccessor(extension, stateStore),
-    ...(request.toolCallId ? { toolCallId: request.toolCallId } : {}),
-    ...(request.questionsResult !== undefined ? { questionsResult: request.questionsResult } : {}),
-  };
-
-  const directInvoker = activated.invokeTool;
-  if (typeof directInvoker === "function") {
-    return directInvoker(toolContext);
-  }
-
-  const toolHandler = resolveToolHandler(activated.tools, request.toolName);
-  if (!toolHandler) {
-    throw new Error(`The extension does not export a tool handler: ${request.toolName}`);
-  }
-  return toolHandler(toolContext);
-}
-
 async function resolveActivatedExtensionSystemPrompt(
   activated: HostActivatedExtension | undefined,
 ): Promise<string | undefined> {
@@ -1901,28 +1760,6 @@ async function resolveActivatedExtensionSystemPrompt(
 
   const staticPrompt = activated.systemPrompt?.trim();
   return staticPrompt ? staticPrompt : undefined;
-}
-
-function resolveToolHandler(
-  tools: HostActivatedExtension["tools"],
-  toolName: string,
-): HostExtensionToolHandler<unknown> | undefined {
-  if (!tools || typeof tools !== "object") {
-    return undefined;
-  }
-
-  const handler = tools[toolName];
-  return typeof handler === "function" ? handler : undefined;
-}
-
-function renderExtensionToolResult(result: unknown): string {
-  if (typeof result === "string") {
-    return result;
-  }
-  if (result === undefined) {
-    return "";
-  }
-  return JSON.stringify(result, null, 2);
 }
 
 function createSettingsAccessor(
@@ -2163,106 +2000,6 @@ function validateSettingValue(
     throw new Error(`Extension setting ${definition.key} has an invalid value: ${value}`);
   }
   return value;
-}
-
-function supportsResolvableToolContribution(manifest: HostExtensionManifest): boolean {
-  return (
-    manifest.requestedCapabilities?.includes("tool-definitions") === true &&
-    manifest.requestedCapabilities?.includes("tool-execution") === true
-  );
-}
-
-function collectResolvableExtensionTools(
-  extensions: readonly Pick<HostInstalledExtension, "id" | "manifest" | "enabled">[],
-): HostResolvedExtensionTool[] {
-  const collected: HostResolvedExtensionTool[] = [];
-  const seenInvocationNames = new Set<string>();
-
-  for (const extension of extensions) {
-    if (extension.enabled === false) {
-      continue;
-    }
-    if (!supportsResolvableToolContribution(extension.manifest)) {
-      continue;
-    }
-
-    for (const tool of extension.manifest.contributes?.tools ?? []) {
-      const baseName = buildExtensionToolInvocationName(extension.id, tool.name);
-      const invocationName = ensureUniqueExtensionToolInvocationName(baseName, seenInvocationNames);
-      seenInvocationNames.add(invocationName);
-      collected.push({
-        extensionId: extension.id,
-        extensionName: extension.manifest.displayName,
-        tool,
-        invocationName,
-      });
-    }
-  }
-
-  return collected;
-}
-
-function buildExtensionToolInvocationName(extensionId: string, toolName: string): string {
-  const extensionFragment = truncateExtensionToolInvocationFragment(
-    sanitizeExtensionToolInvocationFragment(extensionId),
-    EXTENSION_TOOL_ID_FRAGMENT_LIMIT,
-  );
-  const toolFragment = truncateExtensionToolInvocationFragment(
-    sanitizeExtensionToolInvocationFragment(toolName),
-    EXTENSION_TOOL_NAME_FRAGMENT_LIMIT,
-  );
-  const digest = createHash("sha1")
-    .update(`${extensionFragment}\0${toolFragment}`)
-    .digest("hex")
-    .slice(0, 8);
-  const base = `extension__${extensionFragment}__${toolFragment}__${digest}`;
-
-  return base.length > EXTENSION_TOOL_INVOCATION_NAME_MAX_LENGTH
-    ? base.slice(0, EXTENSION_TOOL_INVOCATION_NAME_MAX_LENGTH)
-    : base;
-}
-
-function ensureUniqueExtensionToolInvocationName(
-  baseName: string,
-  seenInvocationNames: ReadonlySet<string>,
-): string {
-  if (!seenInvocationNames.has(baseName)) {
-    return baseName;
-  }
-
-  for (let index = 1; ; index += 1) {
-    const suffix = `__${index}`;
-    const candidate = `${baseName.slice(0, EXTENSION_TOOL_INVOCATION_NAME_MAX_LENGTH - suffix.length)}${suffix}`;
-    if (!seenInvocationNames.has(candidate)) {
-      return candidate;
-    }
-  }
-}
-
-function sanitizeExtensionToolInvocationFragment(input: string): string {
-  let output = "";
-
-  for (const char of input) {
-    if (
-      (char >= "a" && char <= "z") ||
-      (char >= "A" && char <= "Z") ||
-      (char >= "0" && char <= "9")
-    ) {
-      output += char.toLowerCase();
-      continue;
-    }
-
-    if (!output.endsWith("_")) {
-      output += "_";
-    }
-  }
-
-  const trimmed = output.replace(/^_+|_+$/gu, "");
-  return trimmed || "tool";
-}
-
-function truncateExtensionToolInvocationFragment(input: string, maxLength: number): string {
-  return Array.from(input).slice(0, maxLength).join("");
 }
 
 function supportsSystemPromptContribution(manifest: HostExtensionManifest): boolean {
@@ -2687,11 +2424,6 @@ function resolveActivatedExtension(value: unknown): HostActivatedExtension | und
 
   const actions = resolveActivatedExtensionActions(value.actions);
   const automationTriggers = resolveActivatedAutomationTriggers(value.automationTriggers);
-  const tools = resolveActivatedExtensionTools(value.tools);
-  const invokeTool =
-    typeof value.invokeTool === "function"
-      ? (value.invokeTool as HostActivatedExtension["invokeTool"])
-      : undefined;
   const systemPrompt =
     typeof value.systemPrompt === "string" && value.systemPrompt.trim()
       ? value.systemPrompt
@@ -2707,11 +2439,11 @@ function resolveActivatedExtension(value: unknown): HostActivatedExtension | und
   const onWebViewEvent =
     typeof value.onWebViewEvent === "function" ? value.onWebViewEvent : undefined;
   const dispose = typeof value.dispose === "function" ? value.dispose : undefined;
+  const mcpServers = resolveActivatedMcpServers(value.mcpServers);
   if (
+    !mcpServers &&
     !actions &&
     !automationTriggers &&
-    !tools &&
-    !invokeTool &&
     !systemPrompt &&
     !getSystemPrompt &&
     !onEvent &&
@@ -2728,8 +2460,6 @@ function resolveActivatedExtension(value: unknown): HostActivatedExtension | und
     {},
     actions ? { actions } : {},
     automationTriggers ? { automationTriggers } : {},
-    tools ? { tools } : {},
-    invokeTool ? { invokeTool } : {},
     systemPrompt ? { systemPrompt } : {},
     getSystemPrompt ? { getSystemPrompt } : {},
     onEvent ? { onEvent: onEvent as HostActivatedExtension["onEvent"] } : {},
@@ -2742,7 +2472,34 @@ function resolveActivatedExtension(value: unknown): HostActivatedExtension | und
       ? { onWebViewEvent: onWebViewEvent as HostActivatedExtension["onWebViewEvent"] }
       : {},
     dispose ? { dispose: dispose as HostActivatedExtension["dispose"] } : {},
+    mcpServers ? { mcpServers } : {},
   ) as HostActivatedExtension;
+}
+
+function resolveActivatedMcpServers(value: unknown): HostActivatedExtension["mcpServers"] {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const entries = Object.entries(value).filter(([, factory]) => typeof factory === "function");
+  return entries.length > 0
+    ? (Object.fromEntries(entries) as HostActivatedExtension["mcpServers"])
+    : undefined;
+}
+
+/** Extension-hosted MCP servers of the enabled extensions that support `hostKind`. */
+export function collectHostedMcpServerTargets(
+  extensions: readonly Pick<HostInstalledExtension, "id" | "enabled" | "manifest">[],
+  hostKind: ExtensionHostKind,
+): HostExtensionMcpServerTarget[] {
+  return extensions
+    .filter(
+      (extension) => extension.enabled && extension.manifest.supportedHosts.includes(hostKind),
+    )
+    .flatMap((extension) =>
+      (extension.manifest.contributes?.mcp ?? [])
+        .filter((entry) => entry.transport === "extension")
+        .map((entry) => ({ extensionId: extension.id, server: entry.name })),
+    );
 }
 
 function resolveActivatedAutomationTriggers(
@@ -2772,21 +2529,6 @@ function resolveActivatedExtensionActions(
   return entries.length > 0
     ? (Object.fromEntries(entries) as HostActivatedExtension["actions"])
     : undefined;
-}
-
-function resolveActivatedExtensionTools(
-  value: unknown,
-): HostActivatedExtension["tools"] | undefined {
-  if (!isRecord(value)) {
-    return undefined;
-  }
-
-  const entries = Object.entries(value).filter(([, handler]) => typeof handler === "function");
-  if (entries.length === 0) {
-    return undefined;
-  }
-
-  return Object.fromEntries(entries) as HostActivatedExtension["tools"];
 }
 
 function resolveActivateHandler<THostApi>(
@@ -2935,7 +2677,6 @@ async function optionalContributionSetField(
     return undefined;
   }
 
-  const tools = optionalContributedToolsField(value.tools, `${fieldPrefix}.tools`, text);
   const authorizations = optionalAuthorizationsField(
     value.authorizations,
     `${fieldPrefix}.authorizations`,
@@ -2957,7 +2698,6 @@ async function optionalContributionSetField(
   const skills = optionalSkillPresentationField(value.skills, `${fieldPrefix}.skills`, text);
   const rules = optionalRulePresentationField(value.rules, `${fieldPrefix}.rules`, text);
   if (
-    tools.length === 0 &&
     authorizations.length === 0 &&
     automationTriggers.length === 0 &&
     !desktop &&
@@ -2971,7 +2711,6 @@ async function optionalContributionSetField(
   }
 
   return {
-    ...(tools.length > 0 ? { tools } : {}),
     ...(authorizations.length > 0 ? { authorizations } : {}),
     ...(automationTriggers.length > 0 ? { automationTriggers } : {}),
     ...(desktop ? { desktop } : {}),
@@ -3089,7 +2828,11 @@ function optionalMcpPresentationField(
   return value.map((entry, index) => {
     const field = `${fieldPrefix}[${index}]`;
     if (!isRecord(entry)) throw new Error(`Extension field ${field} must be an object.`);
-    const transport = enumField(entry.transport, `${field}.transport`, ["stdio", "http"] as const);
+    const transport = enumField(entry.transport, `${field}.transport`, [
+      "stdio",
+      "http",
+      "extension",
+    ] as const);
     return {
       name: stringField(entry.name, `${field}.name`),
       displayName: text(entry.displayName, `${field}.displayName`),
@@ -3142,20 +2885,6 @@ function optionalRulePresentationField(
     displayName: text(value.displayName, `${fieldPrefix}.displayName`),
     summary: text(value.summary, `${fieldPrefix}.summary`),
   };
-}
-
-function optionalContributedToolsField(
-  value: unknown,
-  fieldPrefix: string,
-  text: ExtensionLocalizedField,
-): HostExtensionContributedToolDefinition[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-
-  return value.map((entry, index) =>
-    parseContributedToolDefinition(entry, index, fieldPrefix, text),
-  );
 }
 
 function optionalDesktopContributionSetField(
@@ -3589,59 +3318,6 @@ async function assertDeclaredInstructionContributionFiles(
   });
 }
 
-function parseContributedToolDefinition(
-  value: unknown,
-  index: number,
-  fieldPrefix: string,
-  text: ExtensionLocalizedField,
-): HostExtensionContributedToolDefinition {
-  if (!isRecord(value)) {
-    throw new Error(`Extension field ${fieldPrefix}[${index}] must be an object.`);
-  }
-
-  const name = stringField(value.name, `${fieldPrefix}[${index}].name`);
-  if (!EXTENSION_FIELD_KEY_PATTERN.test(name)) {
-    throw new Error(`Invalid extension tool name: ${name}`);
-  }
-
-  const description = stringField(value.description, `${fieldPrefix}[${index}].description`);
-  if (!isRecord(value.presentation)) {
-    throw new Error(`Extension field ${fieldPrefix}[${index}].presentation must be an object.`);
-  }
-  const presentation = {
-    displayName: text(
-      value.presentation.displayName,
-      `${fieldPrefix}[${index}].presentation.displayName`,
-    ),
-    summary: text(value.presentation.summary, `${fieldPrefix}[${index}].presentation.summary`),
-  };
-  const inputSchema = schemaField(value.inputSchema, `${fieldPrefix}[${index}].inputSchema`);
-  const outputSchema = optionalSchemaField(
-    value.outputSchema,
-    `${fieldPrefix}[${index}].outputSchema`,
-  );
-  const approvalMode = optionalEnumField(
-    value.approvalMode,
-    `${fieldPrefix}[${index}].approvalMode`,
-    SUPPORTED_HOST_EXTENSION_TOOL_APPROVAL_MODES,
-  );
-  const executionMode = optionalEnumField(
-    value.executionMode,
-    `${fieldPrefix}[${index}].executionMode`,
-    SUPPORTED_HOST_EXTENSION_TOOL_EXECUTION_MODES,
-  );
-
-  return {
-    name,
-    description,
-    presentation,
-    inputSchema,
-    ...(outputSchema ? { outputSchema } : {}),
-    ...(approvalMode ? { approvalMode } : {}),
-    ...(executionMode ? { executionMode } : {}),
-  };
-}
-
 function optionalSettingsSchemaField(
   value: unknown,
   fieldPrefix: string,
@@ -3805,16 +3481,6 @@ function schemaField(value: unknown, fieldName: string): HostExtensionJsonSchema
     throw new Error(`Extension field ${fieldName} must be an object.`);
   }
   return value;
-}
-
-function optionalSchemaField(
-  value: unknown,
-  fieldName: string,
-): HostExtensionJsonSchema | undefined {
-  if (value === undefined || value === null) {
-    return undefined;
-  }
-  return schemaField(value, fieldName);
 }
 
 function enumField<T extends readonly string[]>(

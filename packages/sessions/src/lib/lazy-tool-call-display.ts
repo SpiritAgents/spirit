@@ -8,9 +8,12 @@ function readableId(id: string): string {
   return formatTitleFromId(id, { casingOverrides: WELL_KNOWN_CASING_OVERRIDES });
 }
 
-/** The advertised title when present, else the id in UI casing (`github` → `GitHub`). */
+/**
+ * The advertised title when present, else the id in UI casing (`github` → `GitHub`). Dots
+ * separate namespaces in MCP tool names, so `tabs.open` reads as `Tabs Open`.
+ */
 export function mcpDisplayName(id: string, title?: string): string {
-  return title?.trim() || readableId(id.trim());
+  return title?.trim() || readableId(id.trim().replaceAll(".", " "));
 }
 
 /**

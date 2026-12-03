@@ -138,6 +138,65 @@ test("native create mounts a clipped DOM webview and attaches its owned guest", 
   expect(onWebView.mock.calls.some(([request]) => request.operation === "bounds")).toBe(false);
 });
 
+test("an automated hidden view stays painted, transparent and inert", async () => {
+  const onWebView = vi.fn().mockImplementation(async () => nativeState);
+  let emit: (event: Record<string, unknown>) => void = () => {};
+  const rendered = render(
+    <ExtensionTabHost
+      tab={tab}
+      contribution={contribution}
+      active
+      onWebView={onWebView}
+      subscribeWebViewEvents={(callback) => {
+        emit = callback as typeof emit;
+        return () => {};
+      }}
+    />,
+  );
+  const iframe = rendered.container.querySelector("iframe")!;
+  mockFrameLayout(iframe);
+  dispatchNative(iframe, {
+    type: SPIRIT_EXTENSION_WEB_VIEW_REQUEST,
+    requestId: "native-1",
+    operation: "create",
+    localRect: { x: 0, y: 0, width: 300, height: 200 },
+    visible: true,
+    url: "http://127.0.0.1:4173",
+  });
+  const webview = await attachRenderedWebview(rendered);
+  const hide = (requestId: string) => {
+    dispatchNative(iframe, {
+      type: SPIRIT_EXTENSION_WEB_VIEW_REQUEST,
+      requestId,
+      operation: "bounds",
+      viewId: "view-1",
+      localRect: { x: 0, y: 0, width: 300, height: 200 },
+      visible: false,
+    });
+  };
+  const automation = (automated: boolean) => {
+    act(() => {
+      emit({ ...tab, kind: "automation", viewId: "view-1", automated, windowId: "w" });
+    });
+  };
+
+  hide("hide-1");
+  expect(webview.style.visibility).toBe("hidden");
+
+  automation(true);
+  expect(webview.style).toMatchObject({
+    position: "fixed",
+    width: "300px",
+    height: "200px",
+    visibility: "visible",
+    opacity: "0",
+    pointerEvents: "none",
+  });
+
+  automation(false);
+  expect(webview.style).toMatchObject({ position: "", opacity: "", visibility: "hidden" });
+});
+
 test("native operations clean up the owned DOM guest on unmount", async () => {
   const onWebView = vi.fn().mockImplementation(async () => nativeState);
   const rendered = render(

@@ -18,7 +18,20 @@ class FakeGuest extends EventEmitter {
     this.hostWebContents = host;
     this.url = "about:blank";
     this.destroyed = false;
-    this.session = { setPermissionRequestHandler: vi.fn() };
+    this.session = Object.assign(new EventEmitter(), { setPermissionRequestHandler: vi.fn() });
+    this.debugger = Object.assign(new EventEmitter(), {
+      attached: false,
+      isAttached: () => this.debugger.attached,
+      attach: vi.fn(() => {
+        if (this.debugger.attached) throw new Error("Another debugger is already attached.");
+        this.debugger.attached = true;
+      }),
+      detach: vi.fn(() => {
+        this.debugger.attached = false;
+      }),
+      sendCommand: vi.fn(async (method) => ({ method })),
+    });
+    this.setBackgroundThrottling = vi.fn();
     this.navigationHistory = {
       canGoBack: vi.fn(() => false),
       canGoForward: vi.fn(() => false),
@@ -80,6 +93,7 @@ const owner = {
     "desktop-webview-display",
     "desktop-webview-control",
     "desktop-webview-script",
+    "desktop-webview-debugger",
   ]),
 };
 
@@ -95,6 +109,7 @@ test("manager attaches only an owned webview guest and tears it down with its ho
   const manager = new ExtensionWebViewManager({
     resolveOwner: async () => owner,
     publish,
+    downloadsDir: (viewId) => `/downloads/${viewId}`,
   });
 
   const created = await manager.handleRenderer(
@@ -247,6 +262,7 @@ test("manager supports history, cropped capture, CSS injection, same-origin new-
   const manager = new ExtensionWebViewManager({
     resolveOwner: async () => owner,
     publish,
+    downloadsDir: (viewId) => `/downloads/${viewId}`,
   });
 
   const created = await manager.handleRenderer(
@@ -280,7 +296,10 @@ test("manager supports history, cropped capture, CSS injection, same-origin new-
     { operation: "capture", viewId: created.viewId, rect: { x: 10, y: 20, width: 80, height: 40 } },
     "main",
   );
-  expect(guest.capturePage).toHaveBeenCalledWith({ x: 10, y: 20, width: 80, height: 40 });
+  expect(guest.capturePage).toHaveBeenCalledWith(
+    { x: 10, y: 20, width: 80, height: 40 },
+    { stayHidden: true },
+  );
 
   const cssKey = await manager.handleRenderer(
     host,
@@ -348,4 +367,124 @@ test("manager supports history, cropped capture, CSS injection, same-origin new-
     "main",
   );
   expect(guest.closeDevTools).toHaveBeenCalledOnce();
+});
+
+test("backend debugger sessions are page-scoped, shared, and end with the view", async () => {
+  const host = { id: 8 };
+  const guest = new FakeGuest(43, host);
+  electronMock.guests.set(guest.id, guest);
+  const publish = vi.fn();
+  const automation = () =>
+    publish.mock.calls.map(([event]) => event).filter((event) => event.kind === "automation");
+  const manager = new ExtensionWebViewManager({
+    resolveOwner: async () => owner,
+    publish,
+    downloadsDir: (viewId) => `/downloads/${viewId}`,
+  });
+  const changes = [];
+  manager.subscribeBackend(owner.extensionId, (change) => changes.push(change.kind));
+  const created = await manager.handleRenderer(
+    host,
+    {
+      operation: "create",
+      extensionId: owner.extensionId,
+      contributionId: owner.contributionId,
+      instanceId: owner.instanceId,
+      url: "https://example.com/",
+    },
+    "main",
+  );
+  await manager.handleRenderer(host, {
+    operation: "attach",
+    viewId: created.viewId,
+    guestWebContentsId: guest.id,
+  });
+  assert.ok(changes.includes("attached"));
+  const [listed] = await manager.listBackend(owner.extensionId);
+  assert.equal(listed.instanceId, owner.instanceId);
+  assert.deepEqual(await manager.listBackend("personal/other"), []);
+
+  const first = await manager.attachDebuggerBackend(owner.extensionId, created.viewId);
+  const second = await manager.attachDebuggerBackend(owner.extensionId, created.viewId);
+  expect(guest.debugger.attach).toHaveBeenCalledOnce();
+  expect(guest.setBackgroundThrottling).toHaveBeenCalledWith(false);
+  assert.deepEqual(
+    automation().map((event) => event.automated),
+    [true],
+  );
+  assert.deepEqual(await first.send("Runtime.evaluate", { expression: "1" }), {
+    method: "Runtime.evaluate",
+  });
+  for (const method of [
+    "Page.navigate",
+    "Target.createTarget",
+    "Browser.close",
+    "Storage.clearDataForOrigin",
+    "Input.insertText",
+    "Network.getAllCookies",
+    "Network.getCookies",
+    "Network.setUserAgentOverride",
+  ]) {
+    await assert.rejects(first.send(method), /not available to extension web views/);
+  }
+  const events = [];
+  second.onEvent((method) => events.push(method));
+  guest.debugger.emit("message", {}, "Runtime.consoleAPICalled", {});
+  guest.debugger.emit("message", {}, "Runtime.consoleAPICalled", {}, "child-session");
+  assert.deepEqual(events, ["Runtime.consoleAPICalled"]);
+
+  await first.detach();
+  assert.equal(guest.debugger.attached, true);
+  const detached = vi.fn();
+  second.onDetach(detached);
+  guest.close();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(detached).toHaveBeenCalledWith("target closed");
+  assert.ok(changes.includes("destroyed"));
+  // The partition session outlives the guest, so its download listener must still be removed.
+  assert.equal(guest.session.listenerCount("will-download"), 0);
+  assert.deepEqual(
+    automation().map((event) => event.automated),
+    [true, false],
+  );
+});
+
+test("backend debugger sessions never release a debugger they did not attach", async () => {
+  const host = { id: 9 };
+  const guest = new FakeGuest(44, host);
+  electronMock.guests.set(guest.id, guest);
+  const manager = new ExtensionWebViewManager({
+    resolveOwner: async () => owner,
+    publish: vi.fn(),
+    downloadsDir: (viewId) => `/downloads/${viewId}`,
+  });
+  const created = await manager.handleRenderer(
+    host,
+    {
+      operation: "create",
+      extensionId: owner.extensionId,
+      contributionId: owner.contributionId,
+      instanceId: owner.instanceId,
+      url: "https://example.com/",
+    },
+    "main",
+  );
+  await manager.handleRenderer(host, {
+    operation: "attach",
+    viewId: created.viewId,
+    guestWebContentsId: guest.id,
+  });
+  guest.debugger.attached = true;
+  await assert.rejects(
+    manager.attachDebuggerBackend(owner.extensionId, created.viewId),
+    /already attached/,
+  );
+  expect(guest.debugger.detach).not.toHaveBeenCalled();
+  assert.equal(guest.session.listenerCount("will-download"), 0);
+
+  guest.debugger.attached = false;
+  const handle = await manager.attachDebuggerBackend(owner.extensionId, created.viewId);
+  await handle.detach();
+  expect(guest.debugger.detach).toHaveBeenCalledOnce();
 });

@@ -63,7 +63,11 @@ function fixture() {
       async openExternal() {
         assert.fail("tests inject openExternal");
       },
+      webViews: {} as never,
       tabs: {
+        async list() {
+          return [];
+        },
         async open() {
           return {} as never;
         },

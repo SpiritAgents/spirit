@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "vitest";
 
 import {
+  allocateUniqueToolJsPath,
   buildDescribePayload,
   buildExecuteToolDescription,
   buildToolJsPath,
@@ -106,6 +107,76 @@ describe("@spiritagent/code-mode", () => {
 
     const built = buildToolJsPath("my-server", "get-item");
     assert.equal(built.jsPath, "my_server.get_item");
+  });
+
+  test("nests dotted namespaced tool names and falls back to a flat path on clashes", () => {
+    assert.equal(buildToolJsPath("browser", "tabs.open").jsPath, "browser.tabs.open");
+    assert.equal(buildToolJsPath(undefined, "tabs.open").jsPath, "tabs_open");
+    assert.equal(buildToolJsPath("browser", "tabs..open").jsPath, "browser.tabs_open");
+
+    const used = new Set<string>();
+    const open = allocateUniqueToolJsPath("browser", "tabs.open", used);
+    assert.deepEqual(open, {
+      jsPath: "browser.tabs.open",
+      namespaceIdent: "browser",
+      toolIdent: "open",
+      collided: false,
+    });
+    const listAll = allocateUniqueToolJsPath("browser", "tabs.list-all", used);
+    assert.equal(listAll.jsPath, "browser.tabs.list_all");
+    assert.equal(listAll.rawAlias, "list-all");
+
+    // `tabs` cannot be both a namespace object and a callable.
+    const tabs = allocateUniqueToolJsPath("browser", "tabs", used);
+    assert.equal(tabs.jsPath, "browser.tabs_2");
+    assert.equal(tabs.collided, true);
+    const clash = allocateUniqueToolJsPath("other", "a", used);
+    assert.equal(clash.jsPath, "other.a");
+    const nestedUnderLeaf = allocateUniqueToolJsPath("other", "a.b", used);
+    assert.equal(nestedUnderLeaf.jsPath, "other.a_b");
+    assert.equal(nestedUnderLeaf.collided, true);
+    assert.equal(nestedUnderLeaf.rawAlias, undefined);
+  });
+
+  test("exposes nested namespaces as frozen objects inside the sandbox", async () => {
+    const tools: CodeModeToolDescriptor[] = [
+      {
+        canonicalName: "mcp:browser/tabs.open",
+        namespace: "browser",
+        toolName: "tabs.open",
+        jsPath: "browser.tabs.open",
+        description: "Open a tab.",
+        inputSchema: { type: "object", properties: { url: { type: "string" } } },
+        lazy: true,
+      },
+      {
+        canonicalName: "mcp:browser/snapshot",
+        namespace: "browser",
+        toolName: "snapshot",
+        jsPath: "browser.snapshot",
+        description: "Read a tab.",
+        inputSchema: { type: "object", properties: {} },
+        lazy: true,
+      },
+    ];
+    const result = await executeCodeMode({
+      code: `
+        const opened = await tools.browser.tabs.open({ url: "https://example.test" });
+        const snap = await tools.browser.snapshot({});
+        let frozen = true;
+        try { tools.browser.tabs.extra = 1; frozen = tools.browser.tabs.extra === undefined; } catch { frozen = true; }
+        return { opened, snap, frozen, keys: Object.keys(tools.browser).sort() };
+      `,
+      tools,
+      invokeTool: async ({ canonicalName }) => ({ ok: true, value: canonicalName }),
+    });
+    assert.equal(result.ok, true, result.formattedText);
+    assert.deepEqual(result.value, {
+      opened: "mcp:browser/tabs.open",
+      snap: "mcp:browser/snapshot",
+      frozen: true,
+      keys: ["snapshot", "tabs"],
+    });
   });
 
   test("executes async JS with loops, Promise.all, console capture, and implicit expression return", async () => {

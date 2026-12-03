@@ -124,22 +124,18 @@ Das `manifest`-Objekt ist die Laufzeitdeklaration der Erweiterung: welche Hosts 
 
 | Wert                  | Laufzeit                                                                                 |
 | --------------------- | ---------------------------------------------------------------------------------------- |
-| `tool-definitions`    | Erforderlich mit `tool-execution`, um `contributes.tools` für das Modell bereitzustellen |
-| `tool-execution`      | Erforderlich mit `tool-definitions`, um diese Werkzeuge auszuführen                      |
 | `system-prompt`       | Erforderlich mit `main`, um einen Systemprompt-Fragment beizutragen                      |
 | `desktop-ui`                   | Muss mit `contributes.desktop` gepaart sein                                                                    |
 | `desktop-composer-attachments` | Erlaubt Desktop-Workspace-Tabs, Ausschnitte oder Diffs an den aktiven Composer anzuhängen                      |
 | `cli-ui`                       | Muss mit `contributes.cli` gepaart sein                                                                        |
+| `desktop-webview-debugger`     | Erlaubt dem Backend zusammen mit `desktop-webview-control`, eine seitenbezogene CDP-Sitzung auf den Web-Views seiner Tabs zu öffnen |
 | `mcp`                 | Muss mit `contributes.mcp` gepaart sein; lädt `mcp.json` im Paketstamm                   |
 | `hooks`               | Muss mit `contributes.hooks` gepaart sein; lädt `hooks.json` im Paketstamm               |
 | `skills`              | Muss mit `contributes.skills` gepaart sein; lädt `skills/<name>/SKILL.md`                |
 | `rules`               | Muss mit `contributes.rules` gepaart sein; lädt `AGENTS.md` im Paketstamm                  |
-| `approval-flow`       | Nur deklariert. Die Genehmigung wird durch den `approvalMode` jedes Tools gesteuert      |
-| `questions-flow`      | Nur deklariert. Fragen werden durch `approvalMode: need-questions` gesteuert             |
 | `settings`            | Nur deklariert. Einstellungen kommen aus `settingsSchema`                                |
 | `secret-storage`      | Wird mit `secretSlots` verwendet                                                         |
 | `automation-triggers` | Used with `contributes.automationTriggers`                                               |
-| `structured-results`  | Nur deklariert                                                                           |
 
 `desktop-ui` / `cli-ui` / `mcp` / `hooks` / `skills` / `rules` und der passende `contributes`-Eintrag müssen entweder beide vorhanden oder beide nicht vorhanden sein.
 
@@ -157,19 +153,6 @@ Das `manifest`-Objekt ist die Laufzeitdeklaration der Erweiterung: welche Hosts 
 | `onApprovalResolved`   | Eine Genehmigungsentscheidung ist aufgelöst |
 
 Der Host ruft `activate` auf, wenn die Erweiterung das Ereignis auflistet und eine lesbare `main` hat.
-
-### `contributes.tools`
-
-| Feld            | Beschreibung                                               |
-| --------------- | ---------------------------------------------------------- |
-| `name`          | Erforderlich. `[a-z0-9]+(?:[._-][a-z0-9]+)*`               |
-| `description`   | Erforderlich. Wird dem Modell angezeigt                    |
-| `inputSchema`   | Erforderlich. JSON-Schema-Objekt                           |
-| `outputSchema`  | Optional. JSON-Schema-Objekt                               |
-| `approvalMode`  | Optional. `allowed`, `need-approval` oder `need-questions` |
-| `executionMode` | Optional. `foreground` oder `background`                   |
-
-Das Modell sieht `name` nicht unverändert. Der Host erstellt einen Aufrufnamen wie `extension__{id}__{tool}__{hash}`.
 
 ### `contributes.desktop`
 
@@ -259,11 +242,53 @@ Diese Beiträge werden zur Laufzeit in die Sitzung gelegt, wenn die Erweiterung 
 
 Während `tools/call` kann ein gebündelter MCP-Server `spirit/ui/open` (`{ viewId, params }`) senden, wenn der Client `experimental["spirit/ui"]` anbietet. {{product.name|mdx}} öffnet nur Views derselben Erweiterung aus `contributes.desktop.views`. Benutzer- und Workspace-MCP werden abgelehnt. Der Dialog blockiert diesen `tools/call`; `close(result)` kehrt auf derselben Anfrage zurück. Hosts ohne Fenster antworten `{ "kind": "unavailable", "reason": "host-has-no-ui" }` — das Tool sollte degradieren. Für interaktive Tool-Oberflächen, die direkt von einem MCP-Server ausgeliefert werden (statt erweiterungseigener modaler Desktop-Views), verwenden Sie standardisierte [MCP Apps](../customize/mcp.mdx#mcp-apps) (`ui://`-Ressourcen).
 
+### Von Erweiterungen gehostete MCP-Server
+
+Ein Server in `mcp.json` mit `"transport": { "type": "extension" }` läuft innerhalb der Erweiterung statt als Prozess oder URL. Exportieren Sie aus `mcpServers` eine Factory unter dem Servernamen; {{product.name|mdx}} ruft sie einmal pro MCP-Client-Verbindung auf und verbindet den zurückgegebenen Server mit einem Transport in der Form des MCP-SDK-`Transport`, sodass ein SDK-`McpServer` unverändert funktioniert.
+
+```json
+{
+  "servers": {
+    "notes": { "displayName": "Notes", "transport": { "type": "extension" } }
+  }
+}
+```
+
+```js
+import { McpServer } from "@modelcontextprotocol/server";
+
+export const mcpServers = {
+  notes: ({ host }) => {
+    const server = new McpServer({ name: "notes", version: "1.0.0" });
+    // server.registerTool(...)
+    return server;
+  },
+};
+```
+
+Auf Desktop ist `host` der Desktop-Aktionshost (`tabs`, `webViews`, `ui`, `openExternal`). Er ist an kein Fenster gebunden, daher wirken Tab-APIs standardmäßig auf das fokussierte Fenster. Desktop stellt die Tools über seine Daemon-Verbindung allen Sitzungen bereit, einschließlich CLI-Sitzungen am selben Daemon; solange Desktop nicht läuft, verschwinden sie. Stellt Desktop sie nicht bereit, laufen die Server von Erweiterungen, die den `cli`-Host unterstützen, im Daemon selbst, mit `host` als `{}`.
+
+### Genehmigungen pro Ressource (`spirit/access`)
+
+Jedes MCP-Tool kann `_meta["spirit/access"]` deklarieren, sodass eine Ressource einmal pro Sitzung genehmigt wird statt bei jedem Aufruf:
+
+| Deklaration                                            | Wirkung                                                                                                                                                                  |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `{ "scope": "tab", "argument": "tabId" }`              | Der Aufruf verwendet die Ressource, die dieses String-Argument benennt. Der erste Aufruf für einen Schlüssel fragt nach; danach laufen alle Tools des Servers mit demselben Scope und Schlüssel ohne Nachfrage |
+| `{ "scope": "tab", "creates": true }`                  | Jeder Aufruf fragt nach. Schlüssel, die das Ergebnis in `_meta["spirit/access"].granted` auflistet, sind für die Sitzung genehmigt                                       |
+| `"paths": [{ "argument": "paths", "access": "read" }]` | Pfadargumente als String oder String-Array werden wie bei `read_file` autorisiert und als kanonische absolute Pfade weitergegeben                                        |
+
+Vor der Nachfrage sendet {{product.name|mdx}} die Anfrage `spirit/access/resolve` mit `{ name, arguments }`. Antworten Sie mit `{ subject }`, dem kurzen Text in der Genehmigung („Darf {{product.name|mdx}} `{subject}` verwenden?“), oder mit einem Fehler, wenn die Ressource nicht existiert; dann schlägt der Aufruf ohne Nachfrage fehl. Genehmigungen bleiben für die Stammsitzung im Speicher und werden mit ihren Subagents geteilt. Ein Aufruf, der mehrere Genehmigungen gleichzeitig bräuchte (eine neue Ressource und eine Datei außerhalb des Workspace), wird abgelehnt.
+
+### Desktop-Web-View-Debugger
+
+Mit `desktop-webview-debugger` liefert `host.webViews.attachDebugger(viewId)` eine Chrome-DevTools-Protocol-Sitzung für eine Web-View, die einer der Tabs der Erweiterung erstellt hat; `host.webViews.list()` und `onChange()` finden diese Views, und `host.tabs.list()` / `host.tabs.open({ activate: false })` verwalten Tabs im Hintergrund. Nur seitenbezogene Domains sind verfügbar: Die Domains browser, target, storage und input werden abgelehnt, und die Navigation läuft über `webViews.navigate`, damit die URL-Richtlinie greift. Solange eine Sitzung angehängt ist, rendert ein ausgeblendeter Tab weiter, sodass Aufnahmen im Hintergrund funktionieren, und Downloads werden in einem von {{product.name|mdx}} verwalteten Speicher abgelegt, den `read_file` ohne Genehmigung lesen kann; `downloads()` listet sie auf.
+
 ### `settingsSchema`
 
 | Feld           | Beschreibung                                                          |
 | -------------- | --------------------------------------------------------------------- |
-| `key`          | Erforderlich. Gleiches Muster wie Tool-Namen                          |
+| `key`          | Erforderlich. `[a-z0-9]+(?:[._-][a-z0-9]+)*`                          |
 | `type`         | Erforderlich. `string`, `boolean`, `number` oder `select`             |
 | `title`        | Erforderlich. UI-Label                                                |
 | `description`  | Optional                                                              |
@@ -307,28 +332,11 @@ Geben Sie ein Objekt zurück oder exportieren Sie dieselben Felder aus dem Modul
 
 | Feld              | Beschreibung                                                                                  |
 | ----------------- | --------------------------------------------------------------------------------------------- |
-| `tools`           | `Record<string, (ctx) => unknown>`. Schlüssel sind Manifest-Toolnamen                         |
-| `invokeTool`      | `(ctx) => unknown`. Wird anstelle von `tools[name]` verwendet, wenn vorhanden                 |
 | `systemPrompt`    | Statisches Systemfragment                                                                     |
 | `getSystemPrompt` | `() => string \| Promise<string>`. Wird anstelle von `systemPrompt` verwendet, wenn vorhanden |
 | `onEvent`         | `(event) => void`                                                                             |
+| `mcpServers`      | Factories für MCP-Server mit `extension`-Transport, mit dem Servernamen als Schlüssel          |
 | `dispose`         | `() => void`. Wird beim Entfernen oder Neuladen aufgerufen                                    |
-
-### Tool-Handler `ctx`
-
-| Feld              | Beschreibung                                                   |
-| ----------------- | -------------------------------------------------------------- |
-| `extension`       | Gleiche Laufzeitinformationen wie `activate`                   |
-| `host`            | Gleiche Host-API                                               |
-| `toolName`        | Manifest-Toolname                                              |
-| `arguments`       | Objekt vom Modell                                              |
-| `log`             | Gleicher Logger                                                |
-| `settings`        | Gleicher Settings-Zugriff                                      |
-| `secrets`         | Gleicher Secrets-Zugriff                                       |
-| `toolCallId`      | Optional                                                       |
-| `questionsResult` | Optional. Festgelegt, wenn `approvalMode` `need-questions` ist |
-
-Ein `string`-Ergebnis wird durchgereicht. Andere Werte werden `JSON.stringify(value, null, 2)`. `undefined` wird zu `""`.
 
 ### Desktop `host.showMessageBox`
 
@@ -346,14 +354,12 @@ Ein `string`-Ergebnis wird durchgereicht. Andere Werte werden `JSON.stringify(va
 ```js
 export function activate(ctx) {
   return {
-    systemPrompt: "Use lookup_item when the user asks for an item by id.",
-    async invokeTool({ toolName, arguments: args, settings, secrets }) {
-      if (toolName !== "lookup_item") {
-        throw new Error(`Unknown tool: ${toolName}`);
-      }
-      const region = await settings.get("region");
-      const token = await secrets.get("api_token");
-      return { id: args.id, region, hasToken: Boolean(token) };
+    async getSystemPrompt() {
+      const region = await ctx.settings.get("region");
+      return `Prefer the ${region ?? "default"} region when the user asks about deployments.`;
+    },
+    onEvent(event) {
+      ctx.log(`received ${event.type}`);
     },
     dispose() {
       ctx.log("example-extension disposed");

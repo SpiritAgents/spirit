@@ -659,57 +659,53 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
     await runtime.shutdown();
   });
 
-  it("re-authorizes continued requests after inner ask_questions before executing", async () => {
+  it("returns inner ask_questions answers to the script without executing the host tool", async () => {
     let executed = false;
-    let authorizeCalls = 0;
-    const { transport } = createScriptedTransport([
+    const round2Messages: LlmMessage[] = [];
+    const { transport } = createScriptedTransport(
+      [
+        {
+          kind: "execute",
+          id: "call_q_answer",
+          code: 'return await tools.ask_questions({ title: "Pick target" });',
+        },
+        { kind: "final", text: "done" },
+      ],
       {
-        kind: "execute",
-        id: "call_q_continue",
-        code: 'return await tools.ext_tool({ step: "initial" });',
+        onRound: (state, round) => {
+          if (round === 2) round2Messages.push(...state.messages);
+        },
       },
-      { kind: "final", text: "done" },
-    ]);
+    );
     const toolExecutor = createBaseToolExecutor({
       codeModeToolDescriptors: () => [
         {
-          canonicalName: "ext_tool",
-          toolName: "ext_tool",
-          jsPath: "ext_tool",
-          description: "Extension tool needing questions then approval.",
-          inputSchema: { type: "object", properties: { step: { type: "string" } } },
+          canonicalName: "ask_questions",
+          toolName: "ask_questions",
+          jsPath: "ask_questions",
+          description: "Ask the user questions.",
+          inputSchema: { type: "object", properties: { title: { type: "string" } } },
           lazy: false,
         },
       ],
       authorize: async (request): Promise<AuthorizationDecision> => {
-        if (request.name !== "ext_tool") return { kind: "allowed" };
-        authorizeCalls += 1;
-        if (request.step === "initial") {
-          return {
-            kind: "need-questions",
-            questions: {
-              questions: [
-                {
-                  id: "q1",
-                  title: "Pick target",
-                  options: [{ id: "prod", label: "Prod" }],
-                },
-              ],
-            },
-          };
-        }
+        if (request.name !== "ask_questions") return { kind: "allowed" };
         return {
-          kind: "need-approval",
-          approval: { kind: "shell", command: "deploy prod", terminal: "zsh" },
+          kind: "need-questions",
+          questions: {
+            questions: [
+              {
+                id: "q1",
+                title: "Pick target",
+                options: [{ id: "prod", label: "Prod" }],
+              },
+            ],
+          },
         };
       },
-      continueAfterQuestions: async (request) => ({
-        ...request,
-        step: "continued",
-      }),
       execute: async () => {
         executed = true;
-        return createToolExecutionTextOutput(JSON.stringify({ deployed: true }));
+        return createToolExecutionTextOutput("unexpected");
       },
     });
     const { options } = createRuntimeOptions({
@@ -718,7 +714,7 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
       backgroundTasks: true,
     });
     const runtime = new AgentRuntime(options);
-    await runtime.startUserTurn("run extension");
+    await runtime.startUserTurn("ask first");
 
     for (let tick = 0; tick < 50 && !runtime.hasPendingQuestions(); tick += 1) {
       await runtime.poll();
@@ -729,18 +725,14 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
       status: "answered",
       answers: [{ questionId: "q1", selectedOptionIds: ["prod"] }],
     });
-
-    for (let tick = 0; tick < 50 && !runtime.hasPendingApproval(); tick += 1) {
-      await runtime.poll();
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
-    expect(runtime.hasPendingApproval()).toBe(true);
-    expect(authorizeCalls).toBe(2);
-    expect(executed).toBe(false);
-
-    await runtime.continuePendingApproval({ kind: "allow" });
     await drainUntilIdle(runtime);
-    expect(executed).toBe(true);
+
+    expect(executed).toBe(false);
+    expect(
+      round2Messages.some(
+        (msg) => msg.role === "tool" && llmMessageTextContent(msg.content).includes("prod"),
+      ),
+    ).toBe(true);
     await runtime.shutdown();
   });
 

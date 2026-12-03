@@ -22,9 +22,12 @@ export interface CodeModeToolDescriptor {
   namespace?: string;
   /** Raw tool name within its namespace (e.g. "list-issues" or "read_file"). */
   toolName: string;
-  /** Normalized valid JavaScript path under `tools` (e.g. "read_file" or "github.list_issues"). */
+  /**
+   * Normalized valid JavaScript path under `tools` (e.g. "read_file", "github.list_issues").
+   * Dotted namespaced tool names nest (`tabs.open` on `browser` → "browser.tabs.open").
+   */
   jsPath: string;
-  /** Optional raw alias if normalization changed characters (e.g. "list-issues"). */
+  /** Raw last path segment when normalization changed its characters (e.g. "list-issues"). */
   rawAlias?: string;
   description: string;
   inputSchema: Record<string, unknown>;
@@ -97,7 +100,10 @@ export interface CodeModeExecuteOptions {
   code: string;
   tools: readonly CodeModeToolDescriptor[];
   invokeTool: (context: CodeModeToolInvocationContext) => Promise<CodeModeHostToolResult>;
-  /** Active execution timeout in milliseconds (paused while waiting for user approval). Default: 120_000. */
+  /**
+   * Active execution timeout in milliseconds, paused while waiting for user approval. Unset runs
+   * without a deadline, and the caller ends a long execution through `signal`.
+   */
   timeoutMs?: number;
   /** Maximum QuickJS WASM linear heap allocation in bytes. Default: 64 MiB. */
   memoryLimitBytes?: number;

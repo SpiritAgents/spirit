@@ -22,7 +22,7 @@ Les secrets ne sont jamais écrits dans les instantanés, les diffusions, les jo
 
 Voir [Approbations](./agent/approvals.mdx). **Default Approval** est le point de départ sécurisé.
 
-Les règles `deny` dans `permission` sont absolues et bloquent toujours — même en mode **Bypass Approval**, quels que soient l'ordre des règles, la mémoire de session ou un Hook renvoyant `allow`. Bypass Approval s'arrête également toujours pour `ask_questions`, les flux d'extension nécessitant des réponses utilisateur et les Hooks `preToolUse` renvoyant `ask`.
+Les règles `deny` dans `permission` sont absolues et bloquent toujours — même en mode **Bypass Approval**, quels que soient l'ordre des règles, la mémoire de session ou un Hook renvoyant `allow`. Bypass Approval s'arrête également toujours pour `ask_questions` et les Hooks `preToolUse` renvoyant `ask`.
 
 ## Confiance des capacités de l'espace de travail
 
@@ -48,7 +48,7 @@ Les vues HTML interactives des MCP Apps (`ui://` / `text/html;profile=mcp-app`) 
 
 ## Capacités et secrets des extensions
 
-Les déclarations de capacités des extensions résident dans l'index du marché (`marketplace.json`), de sorte que le registre cautionne ce qu'une extension peut demander (comme `mcp`, `hooks`, `tool-execution` ou `secret-storage`).
+Les déclarations de capacités des extensions résident dans l'index du marché (`marketplace.json`), de sorte que le registre cautionne ce qu'une extension peut demander (comme `mcp`, `hooks`, `skills` ou `secret-storage`).
 
 Les extensions non intégrées dont `reviewStatus` vaut `unverified` ou `revoked` (y compris les imports ZIP locaux dans le registre Personnel) sont bloquées à l'installation et à la mise à jour derrière une confirmation explicite de vérification.
 

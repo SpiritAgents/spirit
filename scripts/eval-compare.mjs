@@ -739,16 +739,6 @@ class EvalHostToolExecutor {
       : request;
   }
 
-  async continueAfterQuestions(request, result) {
-    if (!request || request.name !== 'extension_tool') {
-      return undefined;
-    }
-    return {
-      ...request,
-      questions_result: result,
-    };
-  }
-
   shouldExecuteInBackground(request) {
     return this.service.shouldExecuteInBackground?.(request) ?? false;
   }

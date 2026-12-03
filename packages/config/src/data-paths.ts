@@ -74,6 +74,16 @@ export function sessionToolOutputsDir(spiritDataDir: string, sessionId: string):
   return path.join(sessionFilesDir(spiritDataDir, sessionId), SESSION_TOOL_OUTPUTS_DIR_NAME);
 }
 
+export const WEB_VIEW_DOWNLOADS_DIR_NAME = "web-view-downloads";
+
+/**
+ * Downloads saved while Spirit drives a Desktop web view. Agent-readable, like session files, so
+ * a downloaded file can be inspected without leaving Spirit-managed storage.
+ */
+export function webViewDownloadsRoot(spiritDataDir: string): string {
+  return path.join(spiritDataDir, WEB_VIEW_DOWNLOADS_DIR_NAME);
+}
+
 /** Parent of every session's host-only payloads; never agent-readable. */
 export function sessionBlobsRoot(spiritDataDir: string): string {
   return path.join(spiritDataDir, SESSION_BLOBS_DIR_NAME);

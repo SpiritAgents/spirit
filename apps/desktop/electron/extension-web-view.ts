@@ -9,7 +9,13 @@ import type {
   DesktopExtensionWebViewRequest,
   DesktopExtensionWebViewState,
 } from "../src/types.js";
-import type { DesktopExtensionWebViewOwner } from "@spiritagent/sessions/host/extension-web-view-contracts";
+import type {
+  DesktopExtensionWebViewChange,
+  DesktopExtensionWebViewDebugger,
+  DesktopExtensionWebViewListing,
+  DesktopExtensionWebViewOwner,
+} from "@spiritagent/sessions/host/extension-web-view-contracts";
+import { ExtensionWebViewDebuggerSession } from "./extension-web-view-debugger.js";
 import { toggleBrowserWindowFullScreen } from "./window-fullscreen.js";
 
 const WEBVIEW_PARTITION_KEY_PATTERN = /^[A-Za-z0-9._-]{1,128}$/u;
@@ -23,6 +29,7 @@ type WebViewRecord = {
   initialUrl: string;
   navigationPolicy: DesktopExtensionWebViewNavigationPolicy;
   state: DesktopExtensionWebViewState;
+  debuggerSession?: ExtensionWebViewDebuggerSession;
 };
 
 function findOwnedWebviewGuest(host: WebContents, guestWebContentsId: number): WebContents | null {
@@ -67,6 +74,10 @@ function isHttpOrHttpsUrl(value: string): boolean {
 
 export class ExtensionWebViewManager {
   private readonly records = new Map<string, WebViewRecord>();
+  private readonly backendListeners = new Map<
+    string,
+    Set<(change: DesktopExtensionWebViewChange) => void>
+  >();
 
   constructor(
     private readonly deps: {
@@ -76,6 +87,8 @@ export class ExtensionWebViewManager {
         windowId: string;
       }) => Promise<DesktopExtensionWebViewOwner | null>;
       publish: (event: DesktopExtensionWebViewEvent) => void;
+      /** Directory for downloads made while an extension debugger drives the view. */
+      downloadsDir: (viewId: string) => string;
     },
   ) {}
 
@@ -220,6 +233,78 @@ export class ExtensionWebViewManager {
     );
   }
 
+  async listBackend(extensionId: string): Promise<DesktopExtensionWebViewListing[]> {
+    return [...this.records.values()]
+      .filter(
+        (record) =>
+          record.owner.extensionId === extensionId &&
+          record.guest &&
+          !record.guest.isDestroyed() &&
+          record.owner.capabilities.has("desktop-webview-control"),
+      )
+      .map((record) => this.listing(record));
+  }
+
+  subscribeBackend(
+    extensionId: string,
+    listener: (change: DesktopExtensionWebViewChange) => void,
+  ): () => void {
+    let listeners = this.backendListeners.get(extensionId);
+    if (!listeners) {
+      listeners = new Set();
+      this.backendListeners.set(extensionId, listeners);
+    }
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  }
+
+  async attachDebuggerBackend(
+    extensionId: string,
+    viewId: string,
+  ): Promise<DesktopExtensionWebViewDebugger> {
+    const record = this.requireBackendRecord(extensionId, viewId, "desktop-webview-debugger");
+    const guest = this.requireGuest(record);
+    if (!record.debuggerSession) {
+      const session = ExtensionWebViewDebuggerSession.attach(
+        guest,
+        this.deps.downloadsDir(viewId),
+        () => {
+          if (record.debuggerSession === session) record.debuggerSession = undefined;
+          this.publishAutomation(record, false);
+        },
+      );
+      record.debuggerSession = session;
+      this.publishAutomation(record, true);
+    }
+    return record.debuggerSession.createHandle();
+  }
+
+  private listing(record: WebViewRecord): DesktopExtensionWebViewListing {
+    return {
+      viewId: record.state.viewId,
+      contributionId: record.owner.contributionId,
+      instanceId: record.owner.instanceId,
+      windowId: record.windowId,
+      state: this.getState(record),
+    };
+  }
+
+  private notifyBackend(record: WebViewRecord, kind: DesktopExtensionWebViewChange["kind"]): void {
+    if (!record.owner.capabilities.has("desktop-webview-control")) {
+      return;
+    }
+    const listeners = this.backendListeners.get(record.owner.extensionId);
+    if (!listeners?.size) {
+      return;
+    }
+    const change = { kind, view: this.listing(record) };
+    for (const listener of listeners) {
+      listener(change);
+    }
+  }
+
   disposeAllForWebContents(host: WebContents): void {
     for (const record of this.records.values()) {
       if (record.host.id === host.id) {
@@ -343,8 +428,10 @@ export class ExtensionWebViewManager {
       publish();
     });
     guest.once("destroyed", () => {
+      record.debuggerSession?.end("target closed");
       if (this.records.get(record.state.viewId) === record) {
         this.records.delete(record.state.viewId);
+        this.notifyBackend(record, "destroyed");
       }
     });
     await this.navigate(record, record.initialUrl);
@@ -354,6 +441,7 @@ export class ExtensionWebViewManager {
       this.refreshState(record);
       this.publishState(record);
     }
+    this.notifyBackend(record, "attached");
     return record.owner.capabilities.has("desktop-webview-control")
       ? this.getState(record)
       : initialState;
@@ -418,7 +506,8 @@ export class ExtensionWebViewManager {
   ): Promise<string> {
     const guest = this.requireGuest(record);
     const captureRect = rect ? normalizeCaptureRect(rect) : undefined;
-    const image = captureRect ? await guest.capturePage(captureRect) : await guest.capturePage();
+    // stayHidden lets background tabs paint for the capture without becoming visible.
+    const image = await guest.capturePage(captureRect, { stayHidden: true });
     return image.toDataURL();
   }
 
@@ -492,6 +581,9 @@ export class ExtensionWebViewManager {
       return;
     }
     this.refreshState(record);
+    if (record.guest) {
+      this.notifyBackend(record, "state");
+    }
     this.deps.publish({
       windowId: record.windowId,
       extensionId: record.owner.extensionId,
@@ -516,6 +608,23 @@ export class ExtensionWebViewManager {
       kind: "new-window",
       viewId: record.state.viewId,
       url,
+    });
+  }
+
+  /**
+   * Tells the renderer that an extension debugger drives the view, so a background view stays
+   * painted (Chromium skips frames, and so captures, for hidden or clipped guests).
+   */
+  private publishAutomation(record: WebViewRecord, automated: boolean): void {
+    this.deps.publish({
+      windowId: record.windowId,
+      extensionId: record.owner.extensionId,
+      contributionId: record.owner.contributionId,
+      instanceId: record.owner.instanceId,
+      channelId: record.owner.channelId,
+      kind: "automation",
+      viewId: record.state.viewId,
+      automated,
     });
   }
 
@@ -550,7 +659,7 @@ export class ExtensionWebViewManager {
   private requireBackendRecord(
     extensionId: string,
     viewId: string,
-    capability: "desktop-webview-control" | "desktop-webview-script",
+    capability: "desktop-webview-control" | "desktop-webview-script" | "desktop-webview-debugger",
   ): WebViewRecord {
     const record = this.records.get(viewId);
     if (!record || record.owner.extensionId !== extensionId) {
@@ -580,6 +689,10 @@ export class ExtensionWebViewManager {
 
   private destroyRecord(record: WebViewRecord): void {
     this.records.delete(record.state.viewId);
+    record.debuggerSession?.end("target closed");
+    if (record.guest) {
+      this.notifyBackend(record, "destroyed");
+    }
     this.closeDevTools(record);
     if (record.guest && !record.guest.isDestroyed()) {
       record.guest.close({ waitForBeforeUnload: false });
@@ -589,16 +702,20 @@ export class ExtensionWebViewManager {
 
 export function requireExtensionWebViewCapability(
   owner: DesktopExtensionWebViewOwner,
-  capability: "desktop-webview-display" | "desktop-webview-control" | "desktop-webview-script",
+  capability:
+    | "desktop-webview-display"
+    | "desktop-webview-control"
+    | "desktop-webview-script"
+    | "desktop-webview-debugger",
 ): void {
   if (!owner.capabilities.has(capability)) {
     throw new Error(`The extension does not declare ${capability}.`);
   }
   if (
-    capability === "desktop-webview-script" &&
+    (capability === "desktop-webview-script" || capability === "desktop-webview-debugger") &&
     !owner.capabilities.has("desktop-webview-control")
   ) {
-    throw new Error("desktop-webview-script also requires desktop-webview-control.");
+    throw new Error(`${capability} also requires desktop-webview-control.`);
   }
 }
 

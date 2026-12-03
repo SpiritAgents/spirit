@@ -3,6 +3,7 @@ import {
   LATEST_PROTOCOL_VERSION,
   StreamableHTTPClientTransport,
   type ClientCapabilities,
+  type Transport,
   type Implementation,
   type ServerCapabilities,
 } from "@modelcontextprotocol/client";
@@ -11,9 +12,15 @@ import {
   type StdioServerParameters,
 } from "@modelcontextprotocol/client/stdio";
 import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/app-bridge";
+import { z } from "zod";
 
 import { DEFAULT_MCP_CLIENT_INFO } from "./config.js";
+import { SPIRIT_ACCESS_KEY, SPIRIT_ACCESS_RESOLVE_METHOD } from "./access.js";
 import { McpConnectionError } from "./errors.js";
+import {
+  McpExtensionServerUnavailableError,
+  type McpExtensionTransportProvider,
+} from "./extension-transport.js";
 import {
   parseSpiritUiOpenParams,
   resolveSpiritUiOpen,
@@ -33,6 +40,8 @@ import type {
 export const MCP_APPS_EXTENSION_ID = "io.modelcontextprotocol/ui";
 export const MCP_APPS_RESOURCE_MIME_TYPE = RESOURCE_MIME_TYPE;
 
+const SPIRIT_ACCESS_RESOLVE_RESULT = z.object({ subject: z.string().trim().min(1) });
+
 export type McpListToolsResult = Awaited<ReturnType<Client["listTools"]>>;
 export type McpListResourcesResult = Awaited<ReturnType<Client["listResources"]>>;
 export type McpListResourceTemplatesResult = Awaited<ReturnType<Client["listResourceTemplates"]>>;
@@ -40,7 +49,7 @@ export type McpListPromptsResult = Awaited<ReturnType<Client["listPrompts"]>>;
 export type McpReadResourceResult = Awaited<ReturnType<Client["readResource"]>>;
 export type McpGetPromptResult = Awaited<ReturnType<Client["getPrompt"]>>;
 export type McpCallToolResult = Awaited<ReturnType<Client["callTool"]>>;
-type McpSdkTransport = StdioClientTransport | StreamableHTTPClientTransport;
+type McpSdkTransport = StdioClientTransport | StreamableHTTPClientTransport | Transport;
 type McpConnectTransport = Parameters<Client["connect"]>[0];
 
 export interface CreateMcpSdkClientOptions {
@@ -57,6 +66,7 @@ export function createMcpSdkClient(
   const capabilities: ClientCapabilities = {
     experimental: {
       [SPIRIT_UI_EXPERIMENTAL_KEY]: {},
+      [SPIRIT_ACCESS_KEY]: {},
     },
     ...(options?.mcpAppsUi
       ? {
@@ -105,6 +115,7 @@ export interface SdkMcpConnectionSpiritUi {
 
 export interface SdkMcpConnectionOptions extends SdkMcpConnectionSpiritUi {
   mcpAppsUi?: boolean;
+  extensionTransports?: McpExtensionTransportProvider;
   onUnexpectedClose?: () => void;
   onToolsListChanged?: () => void;
   onResourcesListChanged?: () => void;
@@ -120,6 +131,7 @@ export class SdkMcpConnection {
   private connectionGeneration = 0;
   private broken = false;
   private readonly onUnexpectedCloseCallback: (() => void) | undefined;
+  private readonly extensionTransports: McpExtensionTransportProvider | undefined;
 
   constructor(
     clientInfo: McpClientInfo = DEFAULT_MCP_CLIENT_INFO,
@@ -130,6 +142,7 @@ export class SdkMcpConnection {
       ...(options.opener ? { opener: options.opener } : {}),
     };
     this.onUnexpectedCloseCallback = options.onUnexpectedClose;
+    this.extensionTransports = options.extensionTransports;
     this.clientStore = createMcpSdkClient(clientInfo, {
       mcpAppsUi: options.mcpAppsUi === true,
       ...(options.onToolsListChanged ? { onToolsListChanged: options.onToolsListChanged } : {}),
@@ -187,7 +200,7 @@ export class SdkMcpConnection {
     await this.close();
     this.broken = false;
     const generation = ++this.connectionGeneration;
-    const transport = createTransport(server.transport);
+    const transport = createTransport(server.transport, this.extensionTransports);
     this.timeoutMsStore = server.transport.timeoutMs;
     let handshakeCompleted = false;
     let closedDuringConnect = false;
@@ -285,6 +298,16 @@ export class SdkMcpConnection {
     );
   }
 
+  /** `spirit/access/resolve`: the approval subject of a tool call. */
+  async resolveAccessSubject(name: string, args: Record<string, unknown>): Promise<string> {
+    const result = await this.clientStore.request(
+      { method: SPIRIT_ACCESS_RESOLVE_METHOD, params: { name, arguments: args } },
+      SPIRIT_ACCESS_RESOLVE_RESULT,
+      this.requestOptions(),
+    );
+    return result.subject.trim();
+  }
+
   async callTool(
     name: string,
     args?: Record<string, unknown>,
@@ -304,8 +327,18 @@ export class SdkMcpConnection {
   }
 }
 
-export function createTransport(config: ResolvedMcpTransportConfig): McpSdkTransport {
+export function createTransport(
+  config: ResolvedMcpTransportConfig,
+  extensionTransports?: McpExtensionTransportProvider,
+): McpSdkTransport {
   switch (config.type) {
+    case "extension": {
+      const target = { extensionId: config.extensionId, server: config.server };
+      if (!extensionTransports?.isAvailable(target)) {
+        throw new McpExtensionServerUnavailableError(target);
+      }
+      return extensionTransports.open(target);
+    }
     case "stdio":
       return new StdioClientTransport(buildStdioServerParameters(config));
     case "http":

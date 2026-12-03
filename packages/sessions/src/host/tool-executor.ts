@@ -1,5 +1,4 @@
 import {
-  type AskQuestionsResult,
   type DreamHostToolName,
   type LlmTransportConfig,
   type OpenAiModelCompatibilityProfile,
@@ -57,7 +56,6 @@ import {
   type HostDreamSourceSessionRef,
 } from "@spiritagent/automations/dreams";
 import {
-  type HostExtensionRuntimeBinding,
   type HostGeneratedImageFile,
   type HostGeneratedImageSaveRequest,
   type HostGeneratedVideoFile,
@@ -91,7 +89,6 @@ export class DesktopToolExecutor {
   private readonly lsp: LspService | undefined;
   private readonly dreamScope: HostDreamScope | undefined;
   private readonly dreamToolMode: DesktopDreamToolMode | undefined;
-  private extensionToolDefinitions: JsonValue[];
   private readonly hostContributedToolsEnabled: boolean;
   private agentMode: DesktopAgentMode = "agent";
   private activeModelCompatibilityProfile: OpenAiModelCompatibilityProfile | undefined;
@@ -107,9 +104,7 @@ export class DesktopToolExecutor {
     options: {
       mcp?: McpService;
       lsp?: LspService;
-      extensionToolDefinitions?: JsonValue[];
       fileChangeObserver?: HostFileChangeObserver;
-      extensions?: HostExtensionRuntimeBinding<unknown>;
       dreamScope?: HostDreamScope;
       dreamToolMode?: DesktopDreamToolMode;
       dreamSourceSession?: HostDreamSourceSessionRef;
@@ -130,7 +125,6 @@ export class DesktopToolExecutor {
     this.automationTriggerContributions = options.automationTriggerContributions;
     this.validateAutomationTrigger = options.validateAutomationTrigger;
     this.lsp = options.lsp;
-    this.extensionToolDefinitions = [...(options.extensionToolDefinitions ?? [])];
     this.hostContributedToolsEnabled = options.hostContributedToolsEnabled === true;
     this.dreamScope = options.dreamScope;
     this.dreamToolMode = options.dreamScope ? (options.dreamToolMode ?? "collector") : undefined;
@@ -144,7 +138,6 @@ export class DesktopToolExecutor {
         getModelCompatibilityProfile: () => this.activeModelCompatibilityProfile,
         getApprovalLevel: () => this.approvalLevel,
         ...(options.fileChangeObserver ? { fileChangeObserver: options.fileChangeObserver } : {}),
-        ...(options.extensions ? { extensions: options.extensions } : {}),
         ...(options.dreamScope ? { dreamScope: options.dreamScope } : {}),
         ...(options.dreamSourceSession ? { dreamSourceSession: options.dreamSourceSession } : {}),
         ...(options.getAutomationCreateDefaults
@@ -203,10 +196,6 @@ export class DesktopToolExecutor {
 
   lspServiceSnapshot(): LspService | undefined {
     return this.lsp?.enabled ? this.lsp : undefined;
-  }
-
-  setExtensionToolDefinitions(definitions: JsonValue[] | undefined): void {
-    this.extensionToolDefinitions = Array.isArray(definitions) ? [...definitions] : [];
   }
 
   async parseCommand(_message: string): Promise<DesktopToolRequest> {
@@ -341,18 +330,6 @@ export class DesktopToolExecutor {
     metadata: ToolRequestExecutionMetadata,
   ): DesktopToolRequest {
     return this.tools.attachRequestMetadata(request, metadata);
-  }
-
-  async continueAfterQuestions(
-    request: DesktopToolRequest,
-    result: AskQuestionsResult,
-  ): Promise<DesktopToolRequest | undefined> {
-    if (!isExtensionToolRequest(request)) {
-      return undefined;
-    }
-
-    request.questions_result = result as JsonValue;
-    return request;
   }
 
   shouldExecuteInBackground(request: DesktopToolRequest): boolean {
@@ -550,10 +527,4 @@ export class DesktopToolExecutor {
   async getMcpPrompt(name: string, prompt: string, _argsJson?: string): Promise<JsonValue> {
     return this.mcp.getPrompt(name, prompt, _argsJson);
   }
-}
-
-function isExtensionToolRequest(
-  request: DesktopToolRequest,
-): request is Extract<DesktopToolRequest, { name: "extension_tool" }> {
-  return typeof request === "object" && request !== null && request.name === "extension_tool";
 }

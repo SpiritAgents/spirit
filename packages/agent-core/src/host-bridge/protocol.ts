@@ -90,7 +90,6 @@ export interface RuntimeInitParams {
   enabledRules?: LlmEnabledRule[];
   enabledSkillCatalog?: LlmEnabledSkillCatalogEntry[];
   planMetadata?: LlmPlanMetadata;
-  extensionToolDefinitions?: JsonValue[];
   loopEnabled?: boolean;
   attribution?: {
     commitEnabled?: boolean;

@@ -12,6 +12,7 @@ test("mcpDisplayName prefers the advertised title, else the readable id", () => 
   assert.equal(mcpDisplayName("search_notes", "Find Notes"), "Find Notes");
   assert.equal(mcpDisplayName("search_notes", "  "), "Search Notes");
   assert.equal(mcpDisplayName("github"), "GitHub");
+  assert.equal(mcpDisplayName("tabs.open"), "Tabs Open");
 });
 
 test("MCP tool_call detail uses advertised titles per segment with readable fallbacks", () => {

@@ -2143,3 +2143,19 @@ function assertTextToolOutput(output: HostToolExecutionOutput | string): asserts
 function escapeRegExp(input: string): string {
   return input.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
+
+test("files downloaded by Desktop web views are readable without approval", async () => {
+  const { workspaceRoot, spiritDataDir } = await createPermissionTestDirs();
+  try {
+    const download = join(spiritDataDir, "web-view-downloads", "view-1", "d1", "report.csv");
+    await mkdir(dirname(download), { recursive: true });
+    await writeFile(download, "a,b\n");
+    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
+    assert.deepEqual(await service.authorize({ name: "read_file", path: download }), {
+      kind: "allowed",
+    });
+    assert.equal(await service.resolveReadFilePath(download), await realpath(download));
+  } finally {
+    await rm(workspaceRoot, { recursive: true, force: true });
+  }
+});

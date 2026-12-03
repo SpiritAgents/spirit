@@ -661,7 +661,6 @@
     "uninstallExtension": "卸载扩展",
     "empty": "无扩展",
     "emptyDescription": "已添加的扩展将在此处显示。",
-    "contributionGroupTools": "工具",
     "contributionGroupAuthorization": "授权",
     "contributionGroupAutomationTriggers": "自动化触发器",
     "contributionGroupDesktop": "桌面",
@@ -905,7 +904,8 @@
       "deleteFile": "删除文件",
       "applyPatch": "应用补丁",
       "lazyBuiltInToolCall": "内置 tool_call",
-      "lazyToolCall": "tool_call"
+      "lazyToolCall": "tool_call",
+      "useResource": "是否允许{{product.name}}使用{{subject}}？"
     },
     "field": {
       "path": "路径：{{path}}",
@@ -914,15 +914,12 @@
       "newTextLength": "新文本长度：{{chars}} 字符",
       "diffLines": "Diff 行数：{{lines}}",
       "name": "名称：{{name}}",
-      "extension": "扩展：{{id}}",
       "tool": "工具：{{tool}}",
       "arguments": "参数：\n{{arguments}}",
-      "extensionArguments": "参数\n{{arguments}}",
       "provider": "提供方：{{provider}}",
       "server": "服务器：{{server}}",
       "noArguments": "（无）"
     },
-    "extensionToolConfirmation": "扩展工具需要确认",
     "hookFallback": "挂钩请求对 {{tool}} 进行审批。"
   },
   "workspace": {
@@ -1189,7 +1186,6 @@
     "cannotDeleteBusyThread": "运行中的线程无法删除。",
     "apiKeyNotConfigured": "未配置 API Key，请在设置中填写。",
     "mcpExecutorNotInitialized": "Desktop MCP tool executor 尚未初始化。",
-    "extensionHostNotConnected": "当前桌面宿主尚未连接扩展 host adapter。",
     "extensionHostNotAvailable": "当前宿主未提供扩展运行环境；请在 Electron Desktop 中运行该扩展。",
     "dreamCollectorModelNotConfigured": "梦境收集模型未配置。",
     "secondaryLanguageModelNotConfigured": "次要语言模型不可用。",
@@ -1316,7 +1312,8 @@
         "readFile": "是否允许{{product.name}}读取{{path}}？",
         "listDirectory": "是否允许{{product.name}}列出{{path}}？",
         "mcpTool": "是否允许{{product.name}}调用{{server}}的{{tool}}？",
-        "tool": "是否允许{{product.name}}调用{{tool}}？"
+        "tool": "是否允许{{product.name}}调用{{tool}}？",
+        "useResource": "是否允许{{product.name}}使用{{subject}}？"
       }
     },
     "askQuestions": {
