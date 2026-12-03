@@ -673,9 +673,9 @@ jobs:
             parsed="$(node scripts/release/version.mjs --version "$version")"
             tag="$(node -e 'console.log(JSON.parse(process.argv[1]).npmTag)' "$parsed")"
             echo "Packing ${name}@${version} from ${dir} (tag: ${tag})"
-            # Stage a local tarball so pack failures are visible before OIDC upload.
-            tarball="$(pnpm --dir "./${dir}" pack --pack-destination "../../npm-publish-logs" | tail -1)"
-            tarball_path="./npm-publish-logs/$(basename "$tarball")"
+            # Pack with unpublished workspace dependencies bundled and verify the tarball before OIDC upload.
+            tarball_path="$(node scripts/release/pack-npm-package.mjs --dir "./${dir}" --out-dir "./npm-publish-logs" | tail -1)"
+            node scripts/publish/verify-npm-tarball.mjs "${tarball_path}"
             echo "Staging tarball ${tarball_path}"
             tag_args=()
             if [ "$tag" != "latest" ]; then
