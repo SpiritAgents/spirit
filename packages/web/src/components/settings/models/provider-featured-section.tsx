@@ -83,7 +83,7 @@ export function ProviderFeaturedSection({
       style={bottomScrollFadeMaskStyle(hasMoreBelow, { animate: animateFade })}
     >
       <RovingFocusGroup asChild orientation="vertical" onKeyDownCapture={onListKeyDownCapture}>
-        <div ref={listRef} className={cn(listClassName, hasFeatured && "overflow-y-clip pt-5")}>
+        <div ref={listRef} className={cn(listClassName, hasFeatured && "overflow-y-clip")}>
           {hasFeatured ? (
             <section aria-label={label} className="mb-3">
               <div

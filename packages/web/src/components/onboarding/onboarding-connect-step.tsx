@@ -167,7 +167,10 @@ export function OnboardingConnectControls({
         label={t("marketplace.featured")}
         rows={showFeaturedProviders ? featuredProviders : []}
         className="-mx-8 min-h-0 w-[calc(100%+4rem)] flex-1"
-        listClassName="mx-auto w-full max-w-md px-1 pt-2 pb-4"
+        listClassName={cn(
+          "mx-auto w-full max-w-md px-1 pb-4",
+          showFeaturedProviders ? "pt-5" : "pt-2",
+        )}
         listRef={providerListRef}
         onListKeyDownCapture={(event) => {
           if (event.key !== "ArrowUp") {

@@ -966,6 +966,7 @@ export function ModelsSettingsPanel({
               label={t("marketplace.featured")}
               rows={showFeaturedProviders ? featuredProviders : []}
               className="-mx-3 h-[min(28rem,calc(100dvh-6rem))]"
+              listClassName={showFeaturedProviders ? "pt-1" : undefined}
               listRef={providerListRef}
               onListKeyDownCapture={handleProviderListKeyDownCapture}
               type="hover"
