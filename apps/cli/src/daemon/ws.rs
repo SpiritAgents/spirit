@@ -84,22 +84,28 @@ pub(crate) struct WsFrame {
     pub(crate) payload: Vec<u8>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum WsReadEvent {
     Text(String),
     /// Binary frames carry no protocol meaning for us; payload is discarded.
     Binary,
+    /// Server ping payload; callers must send the pong through their synchronized writer.
+    Ping(Vec<u8>),
     Closed,
 }
 
 pub(crate) struct WsStream {
     stream: TcpStream,
+    fragment_opcode: Option<u8>,
+    fragments: Vec<u8>,
 }
 
 impl WsStream {
     pub(crate) fn try_clone(&self) -> Result<Self> {
         Ok(Self {
             stream: self.stream.try_clone().context("clone ws socket")?,
+            fragment_opcode: None,
+            fragments: Vec::new(),
         })
     }
 
@@ -157,7 +163,11 @@ impl WsStream {
         if accept.as_deref() != Some(expected_accept.as_str()) {
             bail!("ws handshake accept-key mismatch");
         }
-        Ok(Self { stream })
+        Ok(Self {
+            stream,
+            fragment_opcode: None,
+            fragments: Vec::new(),
+        })
     }
 
     pub(crate) fn send_text(&mut self, text: &str) -> Result<()> {
@@ -236,31 +246,36 @@ impl WsStream {
         })
     }
 
-    /// Reads one complete message, answering pings and reassembling fragments.
+    /// Reads one complete message or control event, reassembling fragments
+    /// without writing to the socket. Control frames (such as `PING`) may
+    /// interleave between fragments and preserve in-progress fragment state.
     pub(crate) fn read_event(&mut self) -> Result<WsReadEvent> {
-        let mut fragment_opcode: Option<u8> = None;
-        let mut fragments: Vec<u8> = Vec::new();
         loop {
             let frame = self.read_frame()?;
             match frame.opcode {
                 OPCODE_TEXT | OPCODE_BINARY => {
+                    if self.fragment_opcode.is_some() {
+                        bail!("unexpected data frame while fragment is in progress");
+                    }
                     if frame.fin {
                         return self.message_event(frame.opcode, frame.payload);
                     }
-                    fragment_opcode = Some(frame.opcode);
-                    fragments = frame.payload;
+                    self.fragment_opcode = Some(frame.opcode);
+                    self.fragments = frame.payload;
                 }
                 OPCODE_CONTINUATION => {
-                    let Some(opcode) = fragment_opcode else {
+                    let Some(opcode) = self.fragment_opcode else {
                         bail!("unexpected continuation frame");
                     };
-                    fragments.extend_from_slice(&frame.payload);
+                    self.fragments.extend_from_slice(&frame.payload);
                     if frame.fin {
-                        return self.message_event(opcode, std::mem::take(&mut fragments));
+                        self.fragment_opcode = None;
+                        let payload = std::mem::take(&mut self.fragments);
+                        return self.message_event(opcode, payload);
                     }
                 }
                 OPCODE_PING => {
-                    self.send_pong(&frame.payload)?;
+                    return Ok(WsReadEvent::Ping(frame.payload));
                 }
                 OPCODE_PONG => {}
                 OPCODE_CLOSE => {
@@ -280,6 +295,82 @@ impl WsStream {
             Ok(WsReadEvent::Binary)
         }
     }
+}
+
+#[cfg(test)]
+pub(super) mod test_support {
+    use super::*;
+
+    pub(crate) fn accept_ws_handshake(stream: &mut TcpStream) -> Result<()> {
+        let mut raw = Vec::new();
+        let mut byte = [0u8; 1];
+        while !raw.ends_with(b"\r\n\r\n") {
+            stream.read_exact(&mut byte)?;
+            raw.push(byte[0]);
+            if raw.len() > MAX_HANDSHAKE_BYTES {
+                bail!("ws request handshake too large");
+            }
+        }
+        let req = String::from_utf8_lossy(&raw);
+        let key = req
+            .lines()
+            .find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                if name.trim().eq_ignore_ascii_case("sec-websocket-key") {
+                    Some(value.trim().to_string())
+                } else {
+                    None
+                }
+            })
+            .ok_or_else(|| anyhow!("missing Sec-WebSocket-Key"))?;
+        let accept = BASE64.encode(sha1_digest(format!("{key}{WS_GUID}").as_bytes()));
+        let response = format!(
+            "HTTP/1.1 101 Switching Protocols\r\n\
+             Upgrade: websocket\r\n\
+             Connection: Upgrade\r\n\
+             Sec-WebSocket-Accept: {accept}\r\n\
+             \r\n"
+        );
+        stream.write_all(response.as_bytes())?;
+        Ok(())
+    }
+
+    pub(crate) fn write_server_frame(
+        stream: &mut TcpStream,
+        opcode: u8,
+        payload: &[u8],
+        fin: bool,
+    ) -> Result<()> {
+        let mut frame = Vec::with_capacity(payload.len() + 10);
+        frame.push(if fin { 0x80 } else { 0x00 } | opcode);
+        let len = payload.len();
+        if len < 126 {
+            frame.push(len as u8);
+        } else if len <= 0xffff {
+            frame.push(126);
+            frame.extend_from_slice(&(len as u16).to_be_bytes());
+        } else {
+            frame.push(127);
+            frame.extend_from_slice(&(len as u64).to_be_bytes());
+        }
+        frame.extend_from_slice(payload);
+        stream.write_all(&frame)?;
+        Ok(())
+    }
+
+    pub(crate) fn read_client_frame(stream: &mut TcpStream) -> Result<WsFrame> {
+        let mut ws = WsStream {
+            stream: stream.try_clone()?,
+            fragment_opcode: None,
+            fragments: Vec::new(),
+        };
+        ws.read_frame()
+    }
+
+    pub(crate) const SERVER_OPCODE_TEXT: u8 = OPCODE_TEXT;
+    pub(crate) const SERVER_OPCODE_PING: u8 = OPCODE_PING;
+    pub(crate) const SERVER_OPCODE_PONG: u8 = OPCODE_PONG;
+    pub(crate) const SERVER_OPCODE_CLOSE: u8 = OPCODE_CLOSE;
 }
 
 #[cfg(test)]
@@ -311,15 +402,54 @@ mod tests {
 
         let mut client = WsStream {
             stream: client_socket,
+            fragment_opcode: None,
+            fragments: Vec::new(),
         };
         client.send_text("hello").unwrap();
 
         let mut server = WsStream {
             stream: server_socket,
+            fragment_opcode: None,
+            fragments: Vec::new(),
         };
         // Server side reads a masked client frame via read_frame.
         let frame = server.read_frame().unwrap();
         assert_eq!(frame.opcode, OPCODE_TEXT);
         assert_eq!(frame.payload, b"hello");
+    }
+
+    #[test]
+    fn ping_interleaved_within_fragmented_text_returns_ping_and_preserves_fragments() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let client_socket = TcpStream::connect(addr).unwrap();
+        let (mut server_socket, _) = listener.accept().unwrap();
+        server_socket
+            .set_read_timeout(Some(std::time::Duration::from_millis(50)))
+            .unwrap();
+
+        test_support::write_server_frame(&mut server_socket, OPCODE_TEXT, b"hel", false).unwrap();
+        test_support::write_server_frame(&mut server_socket, OPCODE_PING, b"beat", true).unwrap();
+        test_support::write_server_frame(&mut server_socket, OPCODE_CONTINUATION, b"lo", true)
+            .unwrap();
+
+        let mut client = WsStream {
+            stream: client_socket,
+            fragment_opcode: None,
+            fragments: Vec::new(),
+        };
+
+        assert_eq!(
+            client.read_event().unwrap(),
+            WsReadEvent::Ping(b"beat".to_vec())
+        );
+        // `read_event` must not write a PONG directly to the socket.
+        let mut probe = [0u8; 1];
+        assert!(server_socket.read(&mut probe).is_err());
+
+        assert_eq!(
+            client.read_event().unwrap(),
+            WsReadEvent::Text("hello".to_string())
+        );
     }
 }

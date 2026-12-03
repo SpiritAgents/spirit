@@ -100,6 +100,16 @@ impl DaemonClient {
                         }
                     }
                     Ok(WsReadEvent::Binary) => {}
+                    Ok(WsReadEvent::Ping(payload)) => {
+                        if let Err(err) = writer_for_reader
+                            .lock()
+                            .map_err(|_| anyhow!("daemon writer poisoned"))
+                            .and_then(|mut locked| locked.send_pong(&payload))
+                        {
+                            let _ = tx.send(Err(err));
+                            break;
+                        }
+                    }
                     Ok(WsReadEvent::Closed) => {
                         let _ = writer_for_reader
                             .lock()
@@ -219,5 +229,98 @@ mod tests {
             DaemonRpcError::from_response(&json!({ "code": -32000, "message": "boom" })).into();
         assert_eq!(domain_error_code(&system), None);
         assert_eq!(domain_error_code(&anyhow!("not an RPC error")), None);
+    }
+
+    #[test]
+    fn concurrent_large_requests_and_server_pings_do_not_corrupt_frames() {
+        use super::super::ws::test_support::{
+            SERVER_OPCODE_CLOSE, SERVER_OPCODE_PING, SERVER_OPCODE_PONG, SERVER_OPCODE_TEXT,
+            accept_ws_handshake, read_client_frame, write_server_frame,
+        };
+        use std::net::TcpListener;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        const REQUEST_COUNT: usize = 24;
+        const PAYLOAD_BYTES: usize = 96 * 1024;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let stop_pings = Arc::new(AtomicBool::new(false));
+        let stop_pings_server = Arc::clone(&stop_pings);
+
+        let server_handle = thread::spawn(move || -> (usize, usize) {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+
+            let writer_socket = Arc::new(Mutex::new(socket.try_clone().unwrap()));
+            let pinger_socket = Arc::clone(&writer_socket);
+            let stop_pings_pinger = Arc::clone(&stop_pings_server);
+            let pinger = thread::spawn(move || {
+                let mut seq = 0u32;
+                while !stop_pings_pinger.load(Ordering::Relaxed) {
+                    let payload = format!("ping-{seq:06}");
+                    let mut locked = pinger_socket.lock().unwrap();
+                    if write_server_frame(&mut locked, SERVER_OPCODE_PING, payload.as_bytes(), true)
+                        .is_err()
+                    {
+                        break;
+                    }
+                    drop(locked);
+                    seq = seq.wrapping_add(1);
+                    thread::sleep(Duration::from_millis(1));
+                }
+            });
+
+            let mut text_frames = 0usize;
+            let mut pong_frames = 0usize;
+            loop {
+                let frame = read_client_frame(&mut socket).unwrap();
+                match frame.opcode {
+                    SERVER_OPCODE_TEXT => {
+                        let req: Value = serde_json::from_slice(&frame.payload)
+                            .expect("client text frame must remain valid JSON");
+                        let id = req["id"].as_u64().expect("request id");
+                        let body = req["params"]["blob"].as_str().expect("blob");
+                        assert_eq!(body.len(), PAYLOAD_BYTES);
+                        text_frames += 1;
+
+                        let resp = json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "result": { "received": body.len() }
+                        })
+                        .to_string();
+                        let mut locked = writer_socket.lock().unwrap();
+                        write_server_frame(&mut locked, SERVER_OPCODE_TEXT, resp.as_bytes(), true)
+                            .unwrap();
+                    }
+                    SERVER_OPCODE_PONG => {
+                        let payload = String::from_utf8(frame.payload)
+                            .expect("pong payload must remain intact utf8");
+                        assert!(payload.starts_with("ping-"), "unexpected pong: {payload}");
+                        pong_frames += 1;
+                    }
+                    SERVER_OPCODE_CLOSE => break,
+                    other => panic!("unexpected opcode {other}"),
+                }
+            }
+
+            stop_pings_server.store(true, Ordering::Relaxed);
+            pinger.join().unwrap();
+            (text_frames, pong_frames)
+        });
+
+        let mut client = DaemonClient::connect("127.0.0.1", port, "test-token").unwrap();
+        let blob = "x".repeat(PAYLOAD_BYTES);
+        for _ in 0..REQUEST_COUNT {
+            let result = client.call("echo", json!({ "blob": blob })).unwrap();
+            assert_eq!(result["received"].as_u64(), Some(PAYLOAD_BYTES as u64));
+        }
+        stop_pings.store(true, Ordering::Relaxed);
+        client.close();
+
+        let (text_frames, pong_frames) = server_handle.join().unwrap();
+        assert_eq!(text_frames, REQUEST_COUNT);
+        assert!(pong_frames > 0, "expected at least one synchronized PONG");
     }
 }
