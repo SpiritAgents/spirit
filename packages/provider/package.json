@@ -1,0 +1,91 @@
+{
+  "name": "@spiritagent/provider",
+  "version": "1.0.0-alpha.0",
+  "description": "Spirit provider extension runtime contracts, opt-in protocol presets, and model knowledge",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SpiritAgents/spirit.git",
+    "directory": "packages/provider"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./model-knowledge": {
+      "types": "./dist/model-knowledge/index.d.ts",
+      "default": "./dist/model-knowledge/index.js"
+    },
+    "./presets/chat-completions": {
+      "types": "./dist/presets/chat-completions.d.ts",
+      "default": "./dist/presets/chat-completions.js"
+    },
+    "./presets/responses": {
+      "types": "./dist/presets/responses.d.ts",
+      "default": "./dist/presets/responses.js"
+    },
+    "./presets/messages": {
+      "types": "./dist/presets/messages.d.ts",
+      "default": "./dist/presets/messages.js"
+    },
+    "./presets/openai-images": {
+      "types": "./dist/presets/openai-images.d.ts",
+      "default": "./dist/presets/openai-images.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "node ../../scripts/clean-package-dist.mjs && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@ai-sdk/anthropic": "4.0.78",
+    "@ai-sdk/open-responses": "2.0.63",
+    "@ai-sdk/openai": "4.0.91",
+    "@ai-sdk/openai-compatible": "3.0.67",
+    "@types/node": "26.6.6",
+    "ai": "7.0.137",
+    "typescript": "7.0.2",
+    "vitest": "^5.1.0"
+  },
+  "peerDependencies": {
+    "@ai-sdk/anthropic": "4.0.78",
+    "@ai-sdk/open-responses": "2.0.63",
+    "@ai-sdk/openai": "4.0.91",
+    "@ai-sdk/openai-compatible": "3.0.67",
+    "ai": "7.0.137"
+  },
+  "peerDependenciesMeta": {
+    "@ai-sdk/anthropic": {
+      "optional": true
+    },
+    "@ai-sdk/open-responses": {
+      "optional": true
+    },
+    "@ai-sdk/openai": {
+      "optional": true
+    },
+    "@ai-sdk/openai-compatible": {
+      "optional": true
+    },
+    "ai": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": "26.13.0"
+  }
+}
