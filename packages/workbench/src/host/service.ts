@@ -1031,7 +1031,29 @@ export class DesktopHostService {
       hasState: () => Boolean(this.state),
       buildSnapshot: () => this.buildSnapshot(),
       clearCodeCompletionStateForWorkspace,
+      allowedHostFileRoots: () => this.collectAllowedHostFileRoots(),
     };
+  }
+
+  private collectAllowedHostFileRoots(): string[] {
+    const roots = new Set<string>();
+    if (this.state?.workspaceRoot?.trim()) {
+      roots.add(this.state.workspaceRoot.trim());
+    }
+    for (const root of this.state?.config.recentWorkspaces ?? []) {
+      if (root?.trim()) {
+        roots.add(root.trim());
+      }
+    }
+    for (const bundle of this.sessionRegistry.all()) {
+      if (bundle.workspaceRoot?.trim()) {
+        roots.add(bundle.workspaceRoot.trim());
+      }
+      if (bundle.worktreePath?.trim()) {
+        roots.add(bundle.worktreePath.trim());
+      }
+    }
+    return [...roots];
   }
 
   private codeCompletionCommandContext(): CodeCompletionCommandContext {
@@ -3429,7 +3451,13 @@ export class DesktopHostService {
   }
 
   async classifyLocalFileComposerRoute(absolutePath: string): Promise<LocalFileComposerRoute> {
-    return resolveLocalFileComposerRoute(absolutePath);
+    await this.ensureInitialized(undefined, { fastPath: true });
+    const { assertAllowedHostFilePath } = await import("@spiritagent/workspace/host-text-file");
+    const canonical = await assertAllowedHostFilePath(absolutePath, {
+      allowedRoots: this.collectAllowedHostFileRoots(),
+      spiritDataDir: spiritDataDir(),
+    });
+    return resolveLocalFileComposerRoute(canonical);
   }
 
   async openSession(

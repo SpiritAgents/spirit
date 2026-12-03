@@ -111,6 +111,7 @@ export interface HostWorkspaceGitCommandContext {
   hasState(): boolean;
   buildSnapshot(): DesktopSnapshot;
   clearCodeCompletionStateForWorkspace(workspaceRoot: string): void;
+  allowedHostFileRoots?: () => readonly string[];
 }
 
 export async function rememberWorkspaceRootCommand(
@@ -499,13 +500,35 @@ export async function forceDeleteWorkspaceEntryCommand(
   });
 }
 
+function hostTextFileAccessOptionsForContext(ctx: HostWorkspaceGitCommandContext) {
+  const state = ctx.requireState();
+  const allowedRoots = new Set<string>();
+  if (state.workspaceRoot?.trim()) {
+    allowedRoots.add(state.workspaceRoot.trim());
+  }
+  for (const root of state.config.recentWorkspaces ?? []) {
+    if (root?.trim()) {
+      allowedRoots.add(root.trim());
+    }
+  }
+  for (const root of ctx.allowedHostFileRoots?.() ?? []) {
+    if (root?.trim()) {
+      allowedRoots.add(root.trim());
+    }
+  }
+  return {
+    allowedRoots: [...allowedRoots],
+    spiritDataDir: spiritDataDir(),
+  };
+}
+
 export async function readHostTextFileCommand(
   ctx: HostWorkspaceGitCommandContext,
   absolutePath: string,
 ): Promise<WorkspaceReadTextFileResult> {
   await ctx.ensureInitialized(undefined, { fastPath: true });
   const { readHostTextFile } = await import("./host-text-file.js");
-  return readHostTextFile(absolutePath);
+  return readHostTextFile(absolutePath, hostTextFileAccessOptionsForContext(ctx));
 }
 
 export async function writeHostTextFileCommand(
@@ -515,7 +538,11 @@ export async function writeHostTextFileCommand(
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized();
     const { writeHostTextFile } = await import("./host-text-file.js");
-    await writeHostTextFile(request.absolutePath, request.text);
+    await writeHostTextFile(
+      request.absolutePath,
+      request.text,
+      hostTextFileAccessOptionsForContext(ctx),
+    );
   });
 }
 
@@ -525,7 +552,7 @@ export async function statHostTextFileCommand(
 ): Promise<HostTextFileStatResult> {
   await ctx.ensureInitialized(undefined, { fastPath: true });
   const { statHostTextFile } = await import("./host-text-file.js");
-  return statHostTextFile(absolutePath);
+  return statHostTextFile(absolutePath, hostTextFileAccessOptionsForContext(ctx));
 }
 
 export async function refreshGitSnapshotCommand(

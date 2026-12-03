@@ -272,8 +272,17 @@ export function createDesktopHttpRequestHandler({
 
       writeJson(request, response, 404, { error: `Unknown route: ${request.method} ${pathname}` });
     } catch (error) {
+      const statusCode =
+        typeof error === "object" &&
+        error !== null &&
+        "statusCode" in error &&
+        typeof (error as { statusCode?: unknown }).statusCode === "number" &&
+        (error as { statusCode: number }).statusCode >= 400 &&
+        (error as { statusCode: number }).statusCode < 600
+          ? (error as { statusCode: number }).statusCode
+          : 500;
       const message = error instanceof Error ? error.message : String(error);
-      writeJson(request, response, 500, { error: message });
+      writeJson(request, response, statusCode, { error: message });
     }
   };
 }
