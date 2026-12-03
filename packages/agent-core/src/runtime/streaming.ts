@@ -164,6 +164,7 @@ export async function startStreamingRound<Config, State, ToolRequest>(
   pendingUserInput: string,
   turn: RuntimeTurnContext<ToolRequest>,
   emitBeginResponse: boolean,
+  emptyAssistantRetries = 0,
 ): Promise<void> {
   ({ state, pendingUserInput } = applyDeferredUserGuidance(runtime, state, pendingUserInput, turn));
   clearPendingStreamingState(runtime);
@@ -181,6 +182,7 @@ export async function startStreamingRound<Config, State, ToolRequest>(
     completionHandled: false,
     streamEnded: false,
     streamConsumerFinished: false,
+    emptyAssistantRetries,
     cancel: undefined,
   };
   runtime.pendingStreamingRound = pending;
@@ -778,7 +780,30 @@ export async function handlePendingStreamingCompletion<Config, State, ToolReques
 
   const assistantText = runtime.options.extractAssistantText(round.state)?.trim();
   if (!assistantText) {
-    await startStreamingRound(runtime, round.state, pending.pendingUserInput, pending.turn, false);
+    if (pending.emptyAssistantRetries >= 1) {
+      discardPendingAssistantBubbleOnTurnFailure(runtime);
+      runtime.pendingUserTurnStore = undefined;
+      clearPendingStreamingState(runtime);
+      runtime.storeCompletedTurnResult({
+        kind: "failed",
+        error: "The model returned final-response-ready, but there is no usable assistant text.",
+        state: round.state,
+        requestTrace: [...pending.turn.requestTrace],
+        toolExecutions: [...pending.turn.toolExecutions],
+        compactions: [...pending.turn.compactions],
+      });
+      runtime.emitEvent({ kind: "assistant-response-completed" });
+      return;
+    }
+
+    await startStreamingRound(
+      runtime,
+      round.state,
+      pending.pendingUserInput,
+      pending.turn,
+      pending.streamEnded,
+      pending.emptyAssistantRetries + 1,
+    );
     return;
   }
 

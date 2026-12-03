@@ -668,6 +668,7 @@ export interface PendingStreamingRound<State, ToolRequest> {
   completionHandled: boolean;
   streamEnded: boolean;
   streamConsumerFinished: boolean;
+  emptyAssistantRetries: number;
   cancel: (() => void) | undefined;
 }
 
