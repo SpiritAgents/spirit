@@ -1,0 +1,251 @@
+/** @vitest-environment jsdom */
+
+import "./setup";
+
+import { render } from "@testing-library/react";
+import { memo } from "react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import {
+  ConversationList,
+  type ConversationListProps,
+} from "@/components/conversation/conversation-list";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import type { ConversationMessageSnapshot, ModelRef } from "@/types";
+
+const renderCounts = new Map<number, number>();
+const latestPropsByRow = new Map<number, Record<string, unknown>>();
+
+vi.mock("@/components/conversation/message-card", () => {
+  const MessageCard = memo(function MessageCardSpy(props: Record<string, unknown>) {
+    const index = props.listIndex as number;
+    renderCounts.set(index, (renderCounts.get(index) ?? 0) + 1);
+    latestPropsByRow.set(index, props);
+    const message = props.message as ConversationMessageSnapshot;
+    return <div data-testid={`message-${index}`}>{message.content}</div>;
+  });
+  return { MessageCard };
+});
+
+vi.mock("@/components/process-card-collapsible", () => ({
+  ProcessCardCollapsible: () => null,
+}));
+
+vi.mock("@/components/tool-call/tool-call-collapsible", () => ({
+  ToolCallCollapsible: () => null,
+}));
+
+const originalScrollTo = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollTo");
+
+beforeEach(() => {
+  renderCounts.clear();
+  latestPropsByRow.clear();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(800);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.hasAttribute("data-radix-scroll-area-viewport") ? 2000 : 80;
+  });
+  Object.defineProperty(HTMLElement.prototype, "scrollTo", {
+    configurable: true,
+    value: vi.fn(),
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  if (originalScrollTo) {
+    Object.defineProperty(HTMLElement.prototype, "scrollTo", originalScrollTo);
+  } else {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
+  }
+});
+
+function createStableHarness() {
+  const runtime = {
+    hostKind: "electron",
+    busyAction: "",
+    continueAssistantCompletion: vi.fn(),
+    abortShell: vi.fn(),
+    moveToBackground: vi.fn(),
+    reorderQueuedUserTurn: vi.fn(),
+    sendQueuedUserTurnNow: vi.fn(),
+    removeQueuedUserTurn: vi.fn(),
+    setActiveModel: vi.fn(),
+    setModelReasoningEffort: vi.fn(),
+    setModelReasoningMode: vi.fn(),
+    setModelThinkingEnabled: vi.fn(),
+    setModelServiceTier: vi.fn(),
+    readManagedImagePreviewDataUrl: vi.fn(),
+    readManagedVideoPreviewUrl: vi.fn(),
+    readLocalImagePreviewDataUrl: vi.fn(),
+    readLocalVideoPreviewUrl: vi.fn(),
+    saveLocalImageAs: vi.fn(),
+    readWorkspaceTextFile: vi.fn(),
+    readHostTextFile: vi.fn(),
+  } as unknown as ConversationListProps["runtime"];
+
+  const executeChildTools = new Map();
+  const pinScrollToTail = vi.fn();
+  const processGroupManualOpen = {};
+  const processGroupManualOpenKey = (groupId: string) => groupId;
+  const onProcessGroupManualOpenChange = vi.fn();
+  const shouldPlayProcessSealAnimation = () => false;
+  const onRewindDraftChange = vi.fn();
+  const rewindRichInputRef = { current: null };
+  const onStartMessageRewind = vi.fn();
+  const onSubmitMessageRewind = vi.fn();
+  const onRewindRemoveLocalFileAttachment = vi.fn();
+  const onRewindPickLocalFile = vi.fn();
+  const onRewindPaste = vi.fn();
+  const onRewindDragOver = vi.fn();
+  const onRewindDrop = vi.fn();
+  const onComposerAgentModeChange = vi.fn();
+  const onForkMessage = vi.fn();
+
+  return function buildProps(
+    messages: ConversationMessageSnapshot[],
+    overrides: Partial<ConversationListProps> = {},
+  ): ConversationListProps {
+    return {
+      messages,
+      conversationRenderItems: messages.map((_, messageIndex) => ({
+        kind: "message" as const,
+        messageIndex,
+      })),
+      executeChildTools,
+      pinScrollToTail,
+      subagentViewActive: false,
+      sessionId: "session-1",
+      conversationListScopeKey: "main",
+      conversationListRemountEpoch: 0,
+      conversationPendingAuxState: undefined,
+      processGroupManualOpen,
+      processGroupManualOpenKey,
+      onProcessGroupManualOpenChange,
+      shouldPlayProcessSealAnimation,
+      workspaceRoot: "",
+      runtime,
+      turnContinue: undefined,
+      activeSessionReadOnly: false,
+      conversationIsBusy: true,
+      continueBusy: true,
+      rewindDraft: null,
+      onRewindDraftChange,
+      messageRewindComposerEnabled: true,
+      rewindRichInputRef,
+      models: [],
+      catalogHints: undefined,
+      providerPresets: [],
+      activeModel: { providerId: "test", name: "model-a" } satisfies ModelRef,
+      agentMode: "agent",
+      onOpenSubagentViewer: undefined,
+      onOpenReadFile: undefined,
+      onOpenPlan: undefined,
+      onStartMessageRewind,
+      onSubmitMessageRewind,
+      onRewindRemoveLocalFileAttachment,
+      onRewindPickLocalFile,
+      onRewindPaste,
+      onRewindDragOver,
+      onRewindDrop,
+      onComposerAgentModeChange,
+      onForkMessage,
+      ...overrides,
+    };
+  };
+}
+
+test("streaming deltas do not invalidate memo(MessageCard) on unchanged historical rows", () => {
+  const buildProps = createStableHarness();
+  const history: ConversationMessageSnapshot[] = [
+    { id: 1, role: "user", content: "Question 1", pending: false },
+    { id: 2, role: "assistant", content: "Answer 1", pending: false },
+    { id: 3, role: "user", content: "Question 2", pending: false },
+    { id: 4, role: "assistant", content: "Answer 2", pending: false },
+  ];
+  const initialTail: ConversationMessageSnapshot = {
+    id: 5,
+    role: "assistant",
+    content: "Streaming",
+    pending: true,
+  };
+
+  const { rerender } = render(
+    <ScrollArea>
+      <ConversationList {...buildProps([...history, initialTail])} />
+    </ScrollArea>,
+  );
+
+  const baseline = new Map(renderCounts);
+
+  for (let delta = 1; delta <= 5; delta += 1) {
+    // Pass fresh JSON-parsed config objects on every poll snapshot (models, providerPresets,
+    // catalogHints, activeModel) to mirror real IPC polling.
+    rerender(
+      <ScrollArea>
+        <ConversationList
+          {...buildProps([...history, { ...initialTail, content: `Streaming ${delta}` }], {
+            models: [],
+            catalogHints: {},
+            providerPresets: [],
+            activeModel: { providerId: "test", name: "model-a" },
+          })}
+        />
+      </ScrollArea>,
+    );
+  }
+
+  for (let row = 0; row < history.length; row += 1) {
+    expect(renderCounts.get(row)).toBe(baseline.get(row));
+  }
+  expect((renderCounts.get(4) ?? 0) - (baseline.get(4) ?? 0)).toBe(5);
+});
+
+test("rewind-selected row receives live rewind segments, provider presets, and active model", () => {
+  const buildProps = createStableHarness();
+  const messages: ConversationMessageSnapshot[] = [
+    { id: 1, role: "user", content: "Editable question", pending: false, canRewind: true },
+    { id: 2, role: "assistant", content: "Answer", pending: false },
+  ];
+  const rewindSegments = [{ kind: "text" as const, text: "Edited prompt" }];
+  const activeModel: ModelRef = { providerId: "p1", name: "m1" };
+  const providerPresets: ConversationListProps["providerPresets"] = [];
+
+  render(
+    <ScrollArea>
+      <ConversationList
+        {...buildProps(messages, {
+          conversationIsBusy: false,
+          continueBusy: false,
+          activeModel,
+          providerPresets,
+          rewindDraft: {
+            messageId: 1,
+            listIndex: 0,
+            segments: rewindSegments,
+            localFileAttachments: [],
+          },
+        })}
+      />
+    </ScrollArea>,
+  );
+
+  expect(latestPropsByRow.get(0)?.rewindSelected).toBe(true);
+  expect(latestPropsByRow.get(0)?.rewindSegments).toBe(rewindSegments);
+  expect(latestPropsByRow.get(0)?.activeModel).toBe(activeModel);
+  expect(latestPropsByRow.get(0)?.providerPresets).toBe(providerPresets);
+
+  expect(latestPropsByRow.get(1)?.rewindSelected).toBe(false);
+  expect(latestPropsByRow.get(1)?.rewindSegments).toEqual([]);
+  expect(latestPropsByRow.get(1)?.providerPresets).toBeUndefined();
+});
