@@ -1,22 +1,7 @@
 import type { SpiritConfigFile } from "../config.js";
 
-export interface AgentsProviderToolsExposure {
-  providerToolsEnabled: boolean;
-}
-
 export interface AgentsWebFetchExposure {
   webFetchEnabled: boolean;
-}
-
-/**
- * Reads `agents.providerTools.enabled` from config.json. Opt-out switch for provider-declared
- * tools: only an explicit `false` disables; missing keys, malformed sections, or a missing
- * config file all mean enabled.
- */
-export function resolveAgentsProviderToolsExposure(
-  config: SpiritConfigFile | undefined,
-): AgentsProviderToolsExposure {
-  return { providerToolsEnabled: readToggleEnabled(agentsSection(config)?.["providerTools"]) };
 }
 
 /**

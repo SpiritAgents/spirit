@@ -1,4 +1,4 @@
-import { type JsonSchemaTransport, type LlmTransportConfig } from "@spiritagent/agent-core";
+import type { ProviderJsonSchemaCapability, ResolvedModelProfile } from "@spiritagent/provider";
 import {
   CODE_COMPLETION_JSON_SCHEMA,
   CODE_COMPLETION_SCHEMA_NAME,
@@ -11,10 +11,10 @@ import { buildCodeCompletionSystemSections, buildCodeCompletionUserPrompt } from
 import type { CodeCompletionRequestContext, CodeCompletionSource } from "./types.js";
 
 export interface LlmCodeCompletionDependencies {
-  transport: JsonSchemaTransport;
-  transportConfig: LlmTransportConfig;
+  jsonSchema: ProviderJsonSchemaCapability;
   modelName: string;
-  providerId?: string;
+  providerDisplayName?: string;
+  profile?: ResolvedModelProfile | undefined;
 }
 
 export class LlmCodeCompletionSource implements CodeCompletionSource {
@@ -29,21 +29,28 @@ export class LlmCodeCompletionSource implements CodeCompletionSource {
       recentEditsText: recentEdits.text,
       recentEditsTruncated: recentEdits.truncated,
     });
-    const result = await this.dependencies.transport.createJsonSchemaCompletion(
-      this.dependencies.transportConfig,
-      {
-        userPrompt,
-        schemaName: CODE_COMPLETION_SCHEMA_NAME,
-        schema: CODE_COMPLETION_JSON_SCHEMA,
-        systemSections: buildCodeCompletionSystemSections(
-          this.dependencies.modelName,
-          this.dependencies.providerId,
-        ),
-        includeToolAgentHostPrompt: false,
-      },
+    const system = buildCodeCompletionSystemSections(
+      this.dependencies.modelName,
+      this.dependencies.providerDisplayName,
+    ).filter(
+      (section): section is string => typeof section === "string" && section.trim().length > 0,
     );
+    const result = await this.dependencies.jsonSchema.generate({
+      purpose: "code-completion",
+      model: { name: this.dependencies.modelName, profile: this.dependencies.profile },
+      ...(system.length > 0 ? { system } : {}),
+      messages: [
+        {
+          role: "user",
+          content: [{ type: "text", text: userPrompt }],
+        },
+      ],
+      schemaName: CODE_COMPLETION_SCHEMA_NAME,
+      schema: CODE_COMPLETION_JSON_SCHEMA,
+      signal: context.signal ?? new AbortController().signal,
+    });
 
-    const validated = validateCodeCompletionOutput(result.output);
+    const validated = validateCodeCompletionOutput(result.value);
     if (!validated) {
       return null;
     }

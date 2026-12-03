@@ -1,4 +1,4 @@
-import { APPLY_PATCH_HOST_TOOL_NAME } from "../open-responses/apply-patch-eligibility.js";
+import { APPLY_PATCH_HOST_TOOL_NAME } from "../apply-patch-eligibility.js";
 
 export const GET_DIAGNOSTICS_TOOL_NAME = "get_diagnostics";
 

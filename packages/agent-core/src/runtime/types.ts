@@ -408,7 +408,7 @@ export type RuntimeTurnResult<State, ToolRequest> =
   | {
       kind: "failed";
       error: string;
-      providerError?: import("../openai/ai-sdk-provider-error.js").ProviderErrorDetail;
+      providerError?: import("@spiritagent/provider").ProviderErrorDetail;
       state?: State;
       requestTrace: JsonValue[];
       toolExecutions: RuntimeToolExecution<ToolRequest>[];

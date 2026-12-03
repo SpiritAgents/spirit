@@ -23,7 +23,6 @@ import {
   createScriptedState,
   extractScriptedAssistantText,
   flushMicrotasks,
-  historyAsPlainApiMessages,
   isJsonObject,
   llmMessageImagePaths,
   llmMessageTextContent,
@@ -998,22 +997,6 @@ class PreviewEarlyExecutionTransport implements LlmTransport<undefined, Scripted
     };
   }
 
-  compactSummaryText(): string | undefined {
-    return undefined;
-  }
-
-  isContextOverflowError(error: string): boolean {
-    return error.includes("context");
-  }
-
-  llmHistoryAsApiMessages(history: LlmMessage[]): JsonValue[] {
-    return historyAsPlainApiMessages(history);
-  }
-
-  llmSystemPromptsForExport(): JsonValue {
-    return {};
-  }
-
   private buildToolCallRound(state: ScriptedState): ToolAgentRoundCompletion<ScriptedState> {
     return {
       kind: "success",
@@ -1165,22 +1148,6 @@ class AuthorizationFailureTransport implements LlmTransport<undefined, ScriptedS
       afterLength: history.length,
     };
   }
-
-  compactSummaryText(): string | undefined {
-    return undefined;
-  }
-
-  isContextOverflowError(error: string): boolean {
-    return error.includes("context");
-  }
-
-  llmHistoryAsApiMessages(history: LlmMessage[]): JsonValue[] {
-    return historyAsPlainApiMessages(history);
-  }
-
-  llmSystemPromptsForExport(): JsonValue {
-    return {};
-  }
 }
 
 class AuthorizationFailureExecutor extends HostExecutor {
@@ -1324,22 +1291,6 @@ class PreviewBackgroundTransport implements LlmTransport<undefined, ScriptedStat
       beforeLength: history.length,
       afterLength: history.length,
     };
-  }
-
-  compactSummaryText(): string | undefined {
-    return undefined;
-  }
-
-  isContextOverflowError(error: string): boolean {
-    return error.includes("context");
-  }
-
-  llmHistoryAsApiMessages(history: LlmMessage[]): JsonValue[] {
-    return historyAsPlainApiMessages(history);
-  }
-
-  llmSystemPromptsForExport(): JsonValue {
-    return {};
   }
 }
 

@@ -16,12 +16,10 @@ import {
   providerUnifiedSlotAccount,
 } from "@spiritagent/config/provider-credentials";
 import {
-  defaultSdkPackageName,
   isEmptyModelRef,
   parseModelRef,
   SPIRIT_CONFIG_SCHEMA_VERSION,
   type ModelRef,
-  type SpiritTransportKind,
 } from "@spiritagent/config/schema";
 import { withSpiritConfigWriteLock } from "@spiritagent/config/write-lock";
 import {
@@ -36,9 +34,24 @@ import {
   type ProviderLegacyMigrationInput,
 } from "@spiritagent/provider";
 
+type LegacyTransportKind = "openai-compatible" | "open-responses" | "anthropic" | "bedrock";
+
+function legacyDefaultSdkPackageName(kind: LegacyTransportKind): string {
+  switch (kind) {
+    case "open-responses":
+      return "@ai-sdk/open-responses";
+    case "anthropic":
+      return "@ai-sdk/anthropic";
+    case "bedrock":
+      return "@ai-sdk/amazon-bedrock";
+    default:
+      return "@ai-sdk/openai-compatible";
+  }
+}
+
 const CONFIG_FILE_NAME = "config.json";
 const CUSTOM_PROVIDER_ID = "custom";
-const GENERIC_TRANSPORT_KINDS: ReadonlySet<SpiritTransportKind> = new Set([
+const GENERIC_TRANSPORT_KINDS: ReadonlySet<LegacyTransportKind> = new Set([
   "openai-compatible",
   "open-responses",
   "anthropic",
@@ -120,13 +133,13 @@ function asStringMap(value: unknown): Record<string, string> | undefined {
 
 function isGenericLegacyTransport(legacy: UnknownRecord): boolean {
   const rawTransport = legacy["transportKind"];
-  const transportKind: SpiritTransportKind =
-    typeof rawTransport === "string" ? (rawTransport as SpiritTransportKind) : "openai-compatible";
+  const transportKind: LegacyTransportKind =
+    typeof rawTransport === "string" ? (rawTransport as LegacyTransportKind) : "openai-compatible";
   if (!GENERIC_TRANSPORT_KINDS.has(transportKind)) {
     return false;
   }
   const sdk = typeof legacy["sdk"] === "string" ? legacy["sdk"] : undefined;
-  if (sdk !== undefined && sdk !== defaultSdkPackageName(transportKind)) {
+  if (sdk !== undefined && sdk !== legacyDefaultSdkPackageName(transportKind)) {
     return false;
   }
   const options = isPlainRecord(legacy["options"]) ? legacy["options"] : undefined;

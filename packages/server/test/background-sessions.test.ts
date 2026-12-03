@@ -40,10 +40,10 @@ async function fixture() {
       providers: [
         {
           id: "fixture",
-          transportKind: "openai-compatible",
-          sdk: "@ai-sdk/openai-compatible",
-          apiBase: "https://fixture.invalid/v1",
-          apiKey: "fixture-key",
+          extensionId: "built-in/custom",
+          provider: "custom",
+          config: { protocol: "chat-completions", baseUrl: "https://fixture.invalid/v1" },
+          credentials: { apiKey: { value: "fixture-key" } },
           models: [{ name: "fixture-model" }, { name: "next-model" }],
         },
       ],
@@ -849,26 +849,25 @@ async function writeModelSelectionConfig(dataDir: string) {
       providers: [
         {
           id: "alpha",
-          transportKind: "openai-compatible",
-          sdk: "@ai-sdk/openai-compatible",
-          apiBase: "https://alpha.invalid/v1",
-          apiKey: "fixture-key",
-          capabilities: ["languageModel"],
+          extensionId: "built-in/custom",
+          provider: "custom",
+          config: { protocol: "chat-completions", baseUrl: "https://alpha.invalid/v1" },
+          credentials: { apiKey: { value: "fixture-key" } },
           models: [
-            { name: "shared" },
-            { name: "vendor/reasoning" },
-            { name: "image-only", capabilities: ["imageGeneration"] },
+            { name: "shared", profile: { capabilities: ["languageModel"] } },
+            { name: "vendor/reasoning", profile: { capabilities: ["languageModel"] } },
+            { name: "image-only", profile: { capabilities: ["imageGeneration"] } },
           ],
         },
         {
           id: "beta",
-          transportKind: "openai-compatible",
-          sdk: "@ai-sdk/openai-compatible",
-          apiBase: "https://beta.invalid/v1",
-          apiKey: "fixture-key",
+          extensionId: "built-in/custom",
+          provider: "custom",
+          config: { protocol: "chat-completions", baseUrl: "https://beta.invalid/v1" },
+          credentials: { apiKey: { value: "fixture-key" } },
           models: [
-            { name: "shared", capabilities: ["languageModel"] },
-            { name: "image-only", capabilities: ["imageGeneration"] },
+            { name: "shared", profile: { capabilities: ["languageModel"] } },
+            { name: "image-only", profile: { capabilities: ["imageGeneration"] } },
           ],
         },
       ],
@@ -930,11 +929,11 @@ it("refreshes the subagent language-model catalog in live tool definitions", asy
   config.providers = config.providers.filter((provider) => provider.id !== "beta");
   config.providers.push({
     id: "gamma",
-    transportKind: "openai-compatible",
-    sdk: "@ai-sdk/openai-compatible",
-    apiBase: "https://gamma.invalid/v1",
-    apiKey: "fixture-key",
-    models: [{ name: "latest", capabilities: ["languageModel"] }],
+    extensionId: "built-in/custom",
+    provider: "custom",
+    config: { protocol: "chat-completions", baseUrl: "https://gamma.invalid/v1" },
+    credentials: { apiKey: { value: "fixture-key" } },
+    models: [{ name: "latest", profile: { capabilities: ["languageModel"] } }],
   });
   await writeFile(configPath, JSON.stringify(config));
 

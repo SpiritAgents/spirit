@@ -239,10 +239,96 @@ describe("ProviderContractLlmTransport and neutral history", () => {
     });
     const review = await reviewer({
       toolName: "read_file",
-      toolSummary: "Read README.md",
-      rawArgumentsJson: '{"path":"README.md"}',
-      workspaceRoot: "/workspace",
+      argumentsJson: '{"path":"README.md"}',
+      hostApprovalContext: {
+        kind: "tool",
+        request: { kind: "read_path", operation: "read_file", path: "README.md" },
+      },
     });
     expect(review).toEqual({ allow: true, reason: "Read-only inspection command" });
+  });
+
+  it("compactHistoryWithProviderChat preserves tool calls, tool results, and media, and throws on empty summary", async () => {
+    const capturedRequests: ProviderTurnRequest[] = [];
+    const summaryChat: ProviderChatCapability = {
+      async *streamTurn(request) {
+        capturedRequests.push(request);
+        yield { type: "text-delta", delta: "Compacted summary of tool activity." };
+      },
+    };
+
+    const history: LlmMessage[] = [
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "Check screenshot" },
+          { type: "image", path: "/assets/shot.png" },
+        ],
+      },
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "Running tool" }],
+        toolCalls: [{ id: "tc_1", name: "read_file", argumentsJson: '{"path":"a.ts"}' }],
+      },
+      {
+        role: "tool",
+        toolCallId: "tc_1",
+        content: [{ type: "text", text: "export const value = 42;" }],
+      },
+    ];
+
+    const result = await compactHistoryWithProviderChat(
+      {
+        instanceId: "inst-1",
+        model: "demo-1",
+        providerDisplayName: "Demo Provider",
+        profile: undefined,
+        resolveKnobs: () => ({}),
+        chat: summaryChat,
+      },
+      history,
+    );
+
+    expect(result.beforeLength).toBe(3);
+    expect(result.afterLength).toBe(1);
+    expect(result.droppedMessages).toBe(2);
+
+    const sent = capturedRequests[0]?.messages ?? [];
+    expect(sent.some((m) => m.role === "user" && m.content.some((p) => p.type === "image"))).toBe(
+      true,
+    );
+    expect(sent.some((m) => m.role === "assistant" && m.toolCalls?.[0]?.id === "tc_1")).toBe(true);
+    expect(
+      sent.some(
+        (m) =>
+          m.role === "tool" &&
+          m.content[0]?.toolCallId === "tc_1" &&
+          m.content[0]?.output === "export const value = 42;",
+      ),
+    ).toBe(true);
+
+    // Throws on empty summary instead of returning droppedMessages: 0
+    const emptyChat: ProviderChatCapability = {
+      async *streamTurn() {
+        yield { type: "text-delta", delta: "   \n  " };
+      },
+    };
+    const untouchedHistory: LlmMessage[] = [
+      { role: "user", content: [{ type: "text", text: "hello" }] },
+    ];
+    await expect(
+      compactHistoryWithProviderChat(
+        {
+          instanceId: "inst-1",
+          model: "demo-1",
+          providerDisplayName: "Demo Provider",
+          profile: undefined,
+          resolveKnobs: () => ({}),
+          chat: emptyChat,
+        },
+        untouchedHistory,
+      ),
+    ).rejects.toThrow(/empty summary/i);
+    expect(untouchedHistory).toHaveLength(1);
   });
 });

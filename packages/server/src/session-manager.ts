@@ -6,7 +6,6 @@ import {
   buildStartImplementingPrompt,
   buildParentSubagentToolResultText,
   createToolExecutionTextOutput,
-  getTransportConfigLastInputTokens,
   type HostToolDescriptionHint,
   type JsonValue,
   type LlmActiveSkill,
@@ -28,15 +27,18 @@ import type { BridgeRuntimeSnapshot } from "@spiritagent/agent-core/host-bridge"
 import {
   buildSessionTitlePrompt,
   deriveSessionTitleFallbackSeed,
-  generateSessionTitleForTurn,
   normalizeGeneratedSessionTitle,
+  resolveSessionTitleModelRef,
   SESSION_TITLE_JSON_SCHEMA,
 } from "@spiritagent/sessions";
 import { isJsonObject, type ProviderUserContentPart } from "@spiritagent/provider";
 import { listResolvedSubagentModelSelectors } from "@spiritagent/provider-host";
 import type { SessionRewindResult, TimelineTurnsUpdate } from "@spiritagent/api/stored-sessions";
 import { DomainError } from "@spiritagent/api/errors";
-import { createSubagentWorkspaceBootstrap } from "@spiritagent/workspace";
+import {
+  createSubagentWorkspaceBootstrap,
+  parseManagedGeneratedAssetReference,
+} from "@spiritagent/workspace";
 import {
   restoreHostFileChanges,
   type HostRecordedFileChange,
@@ -45,14 +47,7 @@ import { readCurrentGitBranch } from "@spiritagent/workspace/git-workspace";
 import { extractActivePlanPathFromLlmHistory } from "@spiritagent/instructions";
 import type { ApprovalLevel } from "@spiritagent/api/approval-level";
 import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
-import {
-  isEmptyModelRef,
-  loadSpiritConfig,
-  modelRefKey,
-  modelRefsEqual,
-  resolveSubagentLanguageModelSelector,
-  type ModelRef,
-} from "@spiritagent/config";
+import { isEmptyModelRef, modelRefKey, modelRefsEqual, type ModelRef } from "@spiritagent/config";
 import {
   createBackgroundTaskOwner,
   createSessionId,
@@ -94,7 +89,7 @@ export type ServerTurnResult =
   | {
       kind: "failed";
       error: string;
-      providerError?: import("@spiritagent/agent-core").ProviderErrorDetail;
+      providerError?: import("@spiritagent/provider").ProviderErrorDetail;
       toolExecutions: unknown[];
     };
 
@@ -106,6 +101,7 @@ export interface ServerSessionInfo {
   title?: string;
   isBusy: boolean;
   approvalLevel: ApprovalLevel;
+  providerId?: string;
   model: string;
   queuedTurns: number;
   sessionKind: ServerSessionKind;
@@ -367,6 +363,8 @@ export class SessionManager {
   private noClientsRemaining = false;
   private readonly unattendedInputs = new Set<string>();
   private readonly pendingTrustRequests = new Map<string, PendingTrustRequest>();
+  private readonly titleGenerationControllers = new Map<string, AbortController>();
+  private readonly titleGenerationTasks = new Set<Promise<void>>();
   private readonly pendingExtensionUi = new Map<
     string,
     {
@@ -585,6 +583,9 @@ export class SessionManager {
       ...(runtimeResult.title ? { title: runtimeResult.title } : {}),
       isBusy: false,
       approvalLevel: params.approvalLevel ?? "default",
+      ...(runtimeResult.transportConfig.instanceId
+        ? { providerId: runtimeResult.transportConfig.instanceId }
+        : {}),
       model: runtimeResult.transportConfig.model,
       queuedTurns: 0,
       attachmentCount: 0,
@@ -653,39 +654,29 @@ export class SessionManager {
     if (!request.sessionId && parent.info.sessionKind === "subagent") {
       throw new Error("Nested subagents are not supported.");
     }
-    const configRead = await this.providerRuntime.readConfig();
+    const extConfig = await this.providerRuntime.readExtensionConfigOrEmpty();
     let selectedModel: ModelRef | undefined;
-    let activeModelFallback: ModelRef | undefined;
-    if (configRead.kind === "extension") {
-      activeModelFallback = configRead.config.activeModel;
-      if (request.model !== undefined) {
-        const inspected = await this.providerRuntime.registry.inspectInstances(configRead.config);
-        const allowedSelectors = await listResolvedSubagentModelSelectors(
-          inspected.map((inst) => ({
-            id: inst.id,
-            enabled: inst.enabled,
-            status: inst.status,
-            models: inst.models.map((m) => m.selection),
-          })),
-          this.providerRuntime.registry.archive,
-        );
-        const normalized = request.model.trim();
-        if (!allowedSelectors.includes(normalized)) {
-          throw new Error(`Invalid subagent model selector: ${request.model}`);
-        }
-        const sepIdx = normalized.indexOf("::");
-        selectedModel = {
-          providerId: normalized.slice(0, sepIdx),
-          name: normalized.slice(sepIdx + 2),
-        };
+    const activeModelFallback = extConfig.activeModel;
+    if (request.model !== undefined) {
+      const inspected = await this.providerRuntime.registry.inspectInstances(extConfig);
+      const allowedSelectors = await listResolvedSubagentModelSelectors(
+        inspected.map((inst) => ({
+          id: inst.id,
+          enabled: inst.enabled,
+          status: inst.status,
+          models: inst.models.map((m) => m.selection),
+        })),
+        this.providerRuntime.registry.archive,
+      );
+      const normalized = request.model.trim();
+      if (!allowedSelectors.includes(normalized)) {
+        throw new Error(`Invalid subagent model selector: ${request.model}`);
       }
-    } else {
-      const legacyConfig = loadSpiritConfig(this.spiritDataDir);
-      activeModelFallback = legacyConfig?.activeModel;
-      selectedModel =
-        request.model !== undefined
-          ? resolveSubagentLanguageModelSelector(legacyConfig?.providers ?? [], request.model)
-          : undefined;
+      const sepIdx = normalized.indexOf("::");
+      selectedModel = {
+        providerId: normalized.slice(0, sepIdx),
+        name: normalized.slice(sepIdx + 2),
+      };
     }
     const inheritedModel = request.sessionId
       ? undefined
@@ -1415,6 +1406,7 @@ export class SessionManager {
       throw new Error(unconfiguredReason);
     }
     const { runtime } = session.runtimeResult;
+    await session.runtimeResult.refreshSubagentSelectors();
     await session.runtimeResult.toolExecutor.refreshCaches();
     // Skills activated out-of-turn (slash) merge with per-turn activations.
     const pending = session.pendingActiveSkills ?? [];
@@ -1566,30 +1558,63 @@ export class SessionManager {
     const { imagePaths, videoPaths } = mediaPathsFromLatestUserMessage(history);
     const fallbackSeedTitle = deriveSessionTitleFallbackSeed(userText);
     const sessionId = session.info.sessionId;
-    const workspaceRoot = session.info.workspaceRoot;
+    this.titleGenerationControllers.get(sessionId)?.abort();
+    const controller = new AbortController();
+    this.titleGenerationControllers.set(sessionId, controller);
 
-    const generateTitle = async (): Promise<{ title: string; modelName: string }> => {
-      const configRead = await this.providerRuntime.readConfig();
-      if (configRead.kind === "extension" && configRead.config.providers.length > 0) {
-        const extConfig = configRead.config;
-        const targetRef = extConfig.secondaryLanguageModel ?? extConfig.activeModel;
-        if (!targetRef || isEmptyModelRef(targetRef)) {
-          return { title: fallbackSeedTitle, modelName: "" };
+    const generateTitle = async (): Promise<{ title: string; modelName: string } | undefined> => {
+      if (controller.signal.aborted) {
+        return undefined;
+      }
+      const extConfig = await this.providerRuntime.readExtensionConfigOrEmpty();
+      if (controller.signal.aborted) {
+        return undefined;
+      }
+      if (extConfig.providers.length === 0) {
+        return { title: fallbackSeedTitle, modelName: "" };
+      }
+      const inspected = await this.providerRuntime.registry.inspectInstances(extConfig, "en");
+      if (controller.signal.aborted) {
+        return undefined;
+      }
+      const resolveProfile = (ref: ModelRef) =>
+        inspected
+          .find((item) => item.id === ref.providerId)
+          ?.models.find((entry) => entry.name === ref.name)?.profile;
+      const targetRef = resolveSessionTitleModelRef(extConfig, {
+        needsImage: imagePaths.length > 0,
+        needsVideo: videoPaths.length > 0,
+        resolveProfile,
+      });
+      if (!targetRef || isEmptyModelRef(targetRef)) {
+        return { title: fallbackSeedTitle, modelName: "" };
+      }
+      const instance = inspected.find((item) => item.id === targetRef.providerId);
+      const defaultDisplayName = instance?.contribution?.defaultDisplayName ?? targetRef.providerId;
+      const targetCapabilities = resolveProfile(targetRef)?.capabilities ?? [];
+      const includedImagePaths = targetCapabilities.includes("image") ? imagePaths : [];
+      const includedVideoPaths = targetCapabilities.includes("video") ? videoPaths : [];
+      const hasMedia = includedImagePaths.length > 0 || includedVideoPaths.length > 0;
+      const releases: Array<() => void> = [];
+      const toAssetId = (filePath: string): string => {
+        const trimmed = filePath.trim();
+        if (!trimmed || parseManagedGeneratedAssetReference(trimmed) || !path.isAbsolute(trimmed)) {
+          return trimmed;
         }
-        const inspected = await this.providerRuntime.registry.inspectInstances(extConfig, "en");
-        const instance = inspected.find((item) => item.id === targetRef.providerId);
-        const defaultDisplayName =
-          instance?.contribution?.defaultDisplayName ?? targetRef.providerId;
-        const hasMedia = imagePaths.length > 0 || videoPaths.length > 0;
+        const handle = this.providerRuntime.assets.allowRequestAsset({ filePath: trimmed });
+        releases.push(handle.release);
+        return handle.id;
+      };
+      try {
         const userParts: ProviderUserContentPart[] = [
           { type: "text", text: buildSessionTitlePrompt(userText, { hasMedia }) },
-          ...imagePaths.map((imgPath): ProviderUserContentPart => ({
+          ...includedImagePaths.map((imgPath): ProviderUserContentPart => ({
             type: "image",
-            asset: { id: imgPath },
+            asset: { id: toAssetId(imgPath) },
           })),
-          ...videoPaths.map((vidPath): ProviderUserContentPart => ({
+          ...includedVideoPaths.map((vidPath): ProviderUserContentPart => ({
             type: "video",
-            asset: { id: vidPath },
+            asset: { id: toAssetId(vidPath) },
           })),
         ];
         const generated = await this.providerRuntime.registry.generateJsonSchema(extConfig, {
@@ -1601,7 +1626,11 @@ export class SessionManager {
           schemaName: "session_title",
           schema: SESSION_TITLE_JSON_SCHEMA,
           knobsOverride: {},
+          signal: controller.signal,
         });
+        if (controller.signal.aborted) {
+          return undefined;
+        }
         const rawTitle =
           isJsonObject(generated.value) && typeof generated.value["title"] === "string"
             ? generated.value["title"]
@@ -1610,19 +1639,18 @@ export class SessionManager {
           title: normalizeGeneratedSessionTitle(rawTitle, fallbackSeedTitle),
           modelName: targetRef.name,
         };
+      } finally {
+        for (const release of releases) {
+          release();
+        }
       }
-      return generateSessionTitleForTurn({
-        spiritDataDir: this.spiritDataDir,
-        workspaceRoot,
-        userText,
-        imagePaths,
-        videoPaths,
-        fallbackSeedTitle,
-      });
     };
 
-    void generateTitle()
+    const task = generateTitle()
       .then((result) => {
+        if (!result || controller.signal.aborted) {
+          return;
+        }
         const live = this.sessions.get(sessionId);
         if (!live) {
           return;
@@ -1637,11 +1665,21 @@ export class SessionManager {
         this.callbacks.broadcastTitleUpdated?.(sessionId, result.title);
       })
       .catch((error) => {
+        if (controller.signal.aborted) {
+          return;
+        }
         console.warn(
           "[session-title] generation failed:",
           error instanceof Error ? error.message : String(error),
         );
+      })
+      .finally(() => {
+        if (this.titleGenerationControllers.get(sessionId) === controller) {
+          this.titleGenerationControllers.delete(sessionId);
+        }
+        this.titleGenerationTasks.delete(task);
       });
+    this.titleGenerationTasks.add(task);
   }
 
   private async finishTurn(
@@ -2391,7 +2429,7 @@ export class SessionManager {
       const mode = session.createParams.agentMode ?? old.agentModeSnapshot();
       await old.runSessionEnd("switch");
       old.runtime.abort();
-      const lastInputTokens = getTransportConfigLastInputTokens(old.transportConfig);
+      const lastInputTokens = old.lastInputTokens();
 
       const fresh = await old.reconfigure({
         workspaceRoot: session.createParams.workspaceRoot,
@@ -2427,6 +2465,11 @@ export class SessionManager {
       this.attachMcpAccessGrants(sessionId, fresh);
       session.runtimeResult = fresh;
       session.info.model = fresh.transportConfig.model;
+      if (fresh.transportConfig.instanceId) {
+        session.info.providerId = fresh.transportConfig.instanceId;
+      } else {
+        delete session.info.providerId;
+      }
       await fresh.runSessionStart("resume");
       await fresh.persist();
       session.turnActive = false;
@@ -2458,10 +2501,7 @@ export class SessionManager {
     this.requireSession(sessionId).runtimeResult.setAttribution(attribution);
   }
 
-  setWebToolExposure(
-    sessionId: string,
-    exposure: { webSearchEnabled?: boolean; webFetchEnabled?: boolean },
-  ): void {
+  setWebToolExposure(sessionId: string, exposure: { webFetchEnabled?: boolean }): void {
     this.requireSession(sessionId).runtimeResult.setWebToolExposure(exposure);
   }
 
@@ -2691,6 +2731,8 @@ export class SessionManager {
     this.failAgentTurnWaiters(sessionId, new Error("The target session was closed."));
     delete session.agentWriter;
     session.closing = true;
+    this.titleGenerationControllers.get(sessionId)?.abort();
+    this.titleGenerationControllers.delete(sessionId);
     this.attachments.delete(sessionId);
     this.mcpAccessGrantsBySession.delete(sessionId);
     for (const [requestId, pending] of this.pendingTrustRequests) {
@@ -2711,6 +2753,10 @@ export class SessionManager {
 
   /** Aborts every session; called on daemon shutdown. */
   async shutdown(): Promise<void> {
+    for (const controller of this.titleGenerationControllers.values()) {
+      controller.abort();
+    }
+    this.titleGenerationControllers.clear();
     const disposals: Promise<void>[] = [];
     for (const session of this.sessions.values()) {
       session.closing = true;
@@ -2731,6 +2777,7 @@ export class SessionManager {
       pending.resolve({ kind: "unavailable", reason: "host-has-no-ui" });
     }
     const settled = await Promise.allSettled(disposals);
+    await Promise.allSettled(this.titleGenerationTasks);
     const mcpDisposed = await Promise.allSettled([this.mcpRegistry.disposeAll()]);
     const providerDisposed = await Promise.allSettled(
       this.ownsProviderRuntime ? [this.providerRuntime.dispose()] : [],

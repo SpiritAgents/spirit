@@ -12,29 +12,33 @@ const exampleProviderId = "example";
 
 const chatModel = {
   name: "gpt-4o-mini",
-  capabilities: ["languageModel"],
+  profile: { capabilities: ["languageModel"] },
 };
 
 const flashModel = {
   name: "deepseek/deepseek-v4-flash",
-  capabilities: ["languageModel"],
+  profile: { capabilities: ["languageModel"] },
 };
 
 const imageOnlyModel = {
   name: "dall-e-3",
-  capabilities: ["imageGeneration"],
+  profile: { capabilities: ["imageGeneration"] },
 };
 
 const config = {
   providers: [
     {
       id: openAiProviderId,
-      apiBase: "https://api.openai.com/v1",
+      extensionId: "built-in/custom",
+      provider: "custom",
+      config: { protocol: "chat-completions", baseUrl: "https://fixture.invalid/v1" },
       models: [chatModel, imageOnlyModel],
     },
     {
       id: exampleProviderId,
-      apiBase: "https://api.example.com/v1",
+      extensionId: "built-in/custom",
+      provider: "custom",
+      config: { protocol: "chat-completions", baseUrl: "https://example.invalid/v1" },
       models: [flashModel],
     },
   ],

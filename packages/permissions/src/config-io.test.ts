@@ -16,7 +16,15 @@ import {
 function baseConfig(extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
-    providers: [],
+    providers: [
+      {
+        id: "g",
+        extensionId: "built-in/custom",
+        provider: "custom",
+        config: {},
+        models: [{ name: "m" }],
+      },
+    ],
     activeModel: { providerId: "g", name: "m" },
     ...extra,
   };

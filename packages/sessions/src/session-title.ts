@@ -1,25 +1,25 @@
 import {
   USE_SAME_LANGUAGE_AS_USER_MESSAGE_RULE,
   buildSpiritCoreHostPrompt,
-  createJsonSchemaTransport,
   type JsonObject,
-  type LlmTransportConfig,
 } from "@spiritagent/agent-core";
-
 import {
-  resolveModelByRef,
-  resolveModelEntry,
+  emptyModelRef,
+  findModelByRef,
   type ModelRef,
   type ProviderEntry,
   type SpiritConfigFile,
-  type SpiritModelCapability,
 } from "@spiritagent/config";
-import { loadSpiritConfig } from "@spiritagent/config/credentials";
-import { resolveTransportConfig } from "@spiritagent/config/resolve-transport";
+import type {
+  ModelCapability,
+  ProviderAssetRef,
+  ProviderJsonSchemaCapability,
+  ProviderUserContentPart,
+  ResolvedModelProfile,
+} from "@spiritagent/provider";
 
 export const SESSION_TITLE_MAX_LENGTH = 40;
 export const SESSION_TITLE_FALLBACK_SEED = "New conversation";
-export const SECONDARY_LANGUAGE_MODEL_FALLBACK_PATTERNS = ["deepseek-v4-flash"] as const;
 
 export const SESSION_TITLE_JSON_SCHEMA: JsonObject = {
   type: "object",
@@ -94,129 +94,159 @@ export function deriveSessionTitleFallbackSeed(text: string): string {
 }
 
 export function modelSupportsLanguageModel(model: {
-  capabilities?: readonly SpiritModelCapability[];
+  capabilities?: readonly ModelCapability[];
 }): boolean {
   return model.capabilities === undefined || model.capabilities.includes("languageModel");
+}
+
+function modelCapabilitiesForEntry(
+  providers: readonly ProviderEntry[],
+  ref: ModelRef | undefined,
+  resolveProfile?: (ref: ModelRef) => { capabilities?: readonly ModelCapability[] } | undefined,
+): readonly ModelCapability[] | undefined {
+  if (!ref) {
+    return undefined;
+  }
+  const external = resolveProfile?.(ref);
+  if (external?.capabilities !== undefined) {
+    return external.capabilities;
+  }
+  const found = findModelByRef(providers, ref);
+  return found?.model.profile?.capabilities;
 }
 
 export function normalizeSecondaryLanguageModel(
   value: ModelRef | undefined,
   config: Pick<SessionTitleModelConfig, "providers">,
+  resolveProfile?: (ref: ModelRef) => { capabilities?: readonly ModelCapability[] } | undefined,
 ): ModelRef | undefined {
-  const resolved = resolveModelByRef(config.providers, value);
-  return resolved && modelSupportsLanguageModel(resolved.model) ? value : undefined;
+  const found = findModelByRef(config.providers, value);
+  if (!found || !value) {
+    return undefined;
+  }
+  const capabilities = modelCapabilitiesForEntry(config.providers, value, resolveProfile);
+  return modelSupportsLanguageModel(capabilities ? { capabilities } : {}) ? value : undefined;
 }
 
-export function resolveSecondaryLanguageModelRef(config: SessionTitleModelConfig): ModelRef {
-  const explicit = normalizeSecondaryLanguageModel(config.secondaryLanguageModel, config);
+export function resolveSecondaryLanguageModelRef(
+  config: SessionTitleModelConfig,
+  resolveProfile?: (ref: ModelRef) => { capabilities?: readonly ModelCapability[] } | undefined,
+): ModelRef {
+  const explicit = normalizeSecondaryLanguageModel(
+    config.secondaryLanguageModel,
+    config,
+    resolveProfile,
+  );
   if (explicit) {
     return explicit;
   }
 
-  for (const pattern of SECONDARY_LANGUAGE_MODEL_FALLBACK_PATTERNS) {
-    const lowerPattern = pattern.toLowerCase();
-    for (const provider of config.providers) {
-      for (const model of provider.models) {
-        const effective = resolveModelEntry(provider, model.name);
-        if (
-          effective &&
-          modelSupportsLanguageModel(effective) &&
-          effective.name.toLowerCase().includes(lowerPattern)
-        ) {
-          return { providerId: provider.id, name: effective.name };
-        }
-      }
-    }
-  }
-
-  return config.activeModel;
+  return config.activeModel ?? emptyModelRef();
 }
 
 export function resolveSessionTitleModelRef(
   config: SessionTitleModelConfig,
-  options?: { needsImage?: boolean; needsVideo?: boolean },
+  options?: {
+    needsImage?: boolean;
+    needsVideo?: boolean;
+    resolveProfile?: (ref: ModelRef) => { capabilities?: readonly ModelCapability[] } | undefined;
+  },
 ): ModelRef {
-  const secondary = resolveSecondaryLanguageModelRef(config);
+  const secondary = resolveSecondaryLanguageModelRef(config, options?.resolveProfile);
   const needsImage = options?.needsImage === true;
   const needsVideo = options?.needsVideo === true;
   if (!needsImage && !needsVideo) {
     return secondary;
   }
 
-  if (modelRefSupportsMedia(config.providers, secondary, needsImage, needsVideo)) {
+  if (
+    modelRefSupportsMedia(
+      config.providers,
+      secondary,
+      needsImage,
+      needsVideo,
+      options?.resolveProfile,
+    )
+  ) {
     return secondary;
   }
-  if (modelRefSupportsMedia(config.providers, config.activeModel, needsImage, needsVideo)) {
+  if (
+    config.activeModel &&
+    modelRefSupportsMedia(
+      config.providers,
+      config.activeModel,
+      needsImage,
+      needsVideo,
+      options?.resolveProfile,
+    )
+  ) {
     return config.activeModel;
   }
   return secondary;
 }
 
 export async function completeSessionTitle(input: {
-  transportConfig: LlmTransportConfig;
+  jsonSchema: ProviderJsonSchemaCapability;
+  modelName: string;
+  profile?: ResolvedModelProfile | undefined;
+  providerDisplayName?: string;
   userText: string;
   imagePaths?: readonly string[];
   videoPaths?: readonly string[];
+  resolveAssetRef?: (localPath: string, kind: "image" | "video") => ProviderAssetRef;
   fallbackSeedTitle: string;
-  /** Config provider id, used as the prompt's provider display label. */
-  providerId?: string;
+  signal?: AbortSignal;
 }): Promise<{ title: string; modelName: string }> {
   const imagePaths = [...(input.imagePaths ?? [])];
   const videoPaths = [...(input.videoPaths ?? [])];
   const hasMedia = imagePaths.length > 0 || videoPaths.length > 0;
-  const transport = createJsonSchemaTransport(input.transportConfig);
-  const result = await transport.createJsonSchemaCompletion<{ title: string }>(
-    input.transportConfig,
-    {
-      userPrompt: buildSessionTitlePrompt(input.userText, { hasMedia }),
-      schemaName: "session_title",
-      schema: SESSION_TITLE_JSON_SCHEMA,
-      includeToolAgentHostPrompt: false,
-      systemSections: [buildSpiritCoreHostPrompt(input.transportConfig.model, input.providerId)],
-      ...(imagePaths.length > 0 ? { imagePaths } : {}),
-      ...(videoPaths.length > 0 ? { videoPaths } : {}),
-    },
-  );
-
-  return {
-    title: normalizeGeneratedSessionTitle(result.output.title, input.fallbackSeedTitle),
-    modelName: input.transportConfig.model,
-  };
-}
-
-export async function generateSessionTitleForTurn(input: {
-  spiritDataDir: string;
-  workspaceRoot: string;
-  userText: string;
-  imagePaths?: readonly string[];
-  videoPaths?: readonly string[];
-  fallbackSeedTitle: string;
-}): Promise<{ title: string; modelName: string }> {
-  const config = loadSpiritConfig(input.spiritDataDir);
-  if (!config) {
-    throw new Error(`${product.name} config is not available.`);
+  const resolveAsset =
+    input.resolveAssetRef ??
+    ((localPath: string, kind: "image" | "video"): ProviderAssetRef => ({
+      id: localPath,
+      mimeType: kind === "image" ? "image/png" : "video/mp4",
+    }));
+  const content: ProviderUserContentPart[] = [
+    { type: "text", text: buildSessionTitlePrompt(input.userText, { hasMedia }) },
+  ];
+  for (const imagePath of imagePaths) {
+    const ref = resolveAsset(imagePath, "image");
+    content.push({
+      type: "image",
+      asset: ref,
+      ...(ref.mimeType ? { mimeType: ref.mimeType } : {}),
+    });
+  }
+  for (const videoPath of videoPaths) {
+    const ref = resolveAsset(videoPath, "video");
+    content.push({
+      type: "video",
+      asset: ref,
+      ...(ref.mimeType ? { mimeType: ref.mimeType } : {}),
+    });
   }
 
-  const imagePaths = input.imagePaths ?? [];
-  const videoPaths = input.videoPaths ?? [];
-  const modelRef = resolveSessionTitleModelRef(config, {
-    needsImage: imagePaths.length > 0,
-    needsVideo: videoPaths.length > 0,
-  });
-  const transportConfig = resolveTransportConfig({
-    workspaceRoot: input.workspaceRoot,
-    spiritDataDir: input.spiritDataDir,
-    modelRef,
+  const response = await input.jsonSchema.generate({
+    purpose: "utility",
+    model: { name: input.modelName, profile: input.profile },
+    system: [buildSpiritCoreHostPrompt(input.modelName, input.providerDisplayName)],
+    messages: [{ role: "user", content }],
+    schemaName: "session_title",
+    schema: SESSION_TITLE_JSON_SCHEMA,
+    signal: input.signal ?? new AbortController().signal,
   });
 
-  return completeSessionTitle({
-    transportConfig,
-    userText: input.userText,
-    imagePaths,
-    videoPaths,
-    fallbackSeedTitle: input.fallbackSeedTitle,
-    providerId: modelRef.providerId,
-  });
+  const rawTitle =
+    typeof response.value === "object" &&
+    response.value !== null &&
+    typeof (response.value as { title?: unknown }).title === "string"
+      ? (response.value as { title: string }).title
+      : "";
+
+  return {
+    title: normalizeGeneratedSessionTitle(rawTitle, input.fallbackSeedTitle),
+    modelName: input.modelName,
+  };
 }
 
 function modelRefSupportsMedia(
@@ -224,12 +254,16 @@ function modelRefSupportsMedia(
   ref: ModelRef | undefined,
   needsImage: boolean,
   needsVideo: boolean,
+  resolveProfile?: (ref: ModelRef) => { capabilities?: readonly ModelCapability[] } | undefined,
 ): boolean {
-  const resolved = resolveModelByRef(providers, ref);
-  if (!resolved || !modelSupportsLanguageModel(resolved.model)) {
+  const found = findModelByRef(providers, ref);
+  if (!found || !ref) {
     return false;
   }
-  const capabilities = resolved.model.capabilities ?? [];
+  const capabilities = modelCapabilitiesForEntry(providers, ref, resolveProfile) ?? [];
+  if (!modelSupportsLanguageModel({ capabilities })) {
+    return false;
+  }
   if (needsImage && !capabilities.includes("image")) {
     return false;
   }
@@ -238,4 +272,3 @@ function modelRefSupportsMedia(
   }
   return true;
 }
-import { product } from "@spiritagent/product";

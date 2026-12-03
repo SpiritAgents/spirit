@@ -20,7 +20,6 @@ import {
   resumePendingApproval,
   runTurnLoop,
   shouldSkipPersistAssistantToolCalls,
-  persistProviderBuiltinToolRoundToHistoryStore,
   startEarlyToolExecution,
   type TurnMachineRuntime,
 } from "./turn-machine.js";
@@ -45,59 +44,6 @@ test("shouldSkipPersistAssistantToolCalls skips subset re-persist after partial 
     ]),
     false,
   );
-});
-
-test("persistProviderBuiltinToolRoundToHistoryStore writes assistant tool_calls and tool results", () => {
-  const historyStore: Array<{
-    role: "user" | "assistant" | "tool";
-    content: string | [];
-    toolCalls?: Array<{ id: string; name: string; argumentsJson: string }>;
-    toolCallId?: string;
-  }> = [{ role: "user", content: "search" }];
-  const state = {
-    messages: [
-      { role: "user", content: "search" },
-      {
-        role: "assistant",
-        content: "Searching now.",
-        tool_calls: [
-          {
-            id: "call_search",
-            type: "function",
-            function: { name: "web_search", arguments: '{"query":"latest models"}' },
-          },
-        ],
-      },
-      {
-        role: "tool",
-        tool_call_id: "call_search",
-        content: "[web_search]\n1. Example",
-      },
-    ],
-    steps: 1,
-  };
-
-  persistProviderBuiltinToolRoundToHistoryStore(
-    {
-      historyStore: historyStore as never,
-      options: {
-        assistantToolCallMessageFromState: assistantToolCallMessageFromState as never,
-      } as never,
-    },
-    state,
-    {
-      calls: [
-        { id: "call_search", name: "web_search", argumentsJson: '{"query":"latest models"}' },
-      ],
-      toolResults: [{ toolCallId: "call_search", content: "[web_search]\n1. Example" }],
-    },
-  );
-
-  assert.equal(historyStore.length, 3);
-  assert.equal(historyStore[1]?.role, "assistant");
-  assert.equal(historyStore[1]?.toolCalls?.[0]?.name, "web_search");
-  assert.equal(historyStore[2]?.role, "tool");
-  assert.equal(historyStore[2]?.toolCallId, "call_search");
 });
 
 test("resumePendingApproval deny persists tool result into historyStore", async () => {
@@ -721,7 +667,6 @@ test("processToolCalls auto-approval reviewer allow skips manual approval", asyn
           error: "unused",
           requestTrace: [],
         }),
-        isContextOverflowError: () => false,
       },
       toolExecutor: {
         toolDefinitionsJson: () => [],
@@ -794,7 +739,6 @@ test("processToolCalls auto-approval reviewer block requires manual approval wit
           error: "unused",
           requestTrace: [],
         }),
-        isContextOverflowError: () => false,
       },
       toolExecutor: {
         toolDefinitionsJson: () => [],
@@ -869,7 +813,6 @@ test("processToolCalls auto-approval reviews multiple tools concurrently then ex
           error: "unused",
           requestTrace: [],
         }),
-        isContextOverflowError: () => false,
       },
       toolExecutor: {
         toolDefinitionsJson: () => [],
@@ -964,7 +907,6 @@ test("processToolCalls auto-approval block stops later tools after earlier allow
           error: "unused",
           requestTrace: [],
         }),
-        isContextOverflowError: () => false,
       },
       toolExecutor: {
         toolDefinitionsJson: () => [],
@@ -1063,7 +1005,6 @@ test("processToolCalls hook ask triggers approval when host allows", async () =>
           error: "unused",
           requestTrace: [],
         }),
-        isContextOverflowError: () => false,
       },
       toolExecutor: {
         toolDefinitionsJson: () => [],
@@ -1146,7 +1087,6 @@ test("processToolCalls hook ask on host-allowed call carries the described appro
           error: "unused",
           requestTrace: [],
         }),
-        isContextOverflowError: () => false,
       },
       toolExecutor: {
         toolDefinitionsJson: () => [],
@@ -1226,7 +1166,6 @@ test("processToolCalls auto-approval does not bypass hook ask permission", async
           error: "unused",
           requestTrace: [],
         }),
-        isContextOverflowError: () => false,
       },
       toolExecutor: {
         toolDefinitionsJson: () => [],
@@ -1286,17 +1225,10 @@ test("processToolCalls persists the full assistant tool-call message from state"
       {
         role: "assistant",
         content: "calling weather",
-        reasoning_parts: [
-          {
-            type: "reasoning",
-            text: "Need weather first.",
-            providerOptions: {
-              anthropic: {
-                signature: "sig_turn_machine",
-              },
-            },
-          },
-        ],
+        providerState: {
+          producer: { instanceId: "demo-inst", model: "demo-model" },
+          data: { signature: "sig_turn_machine" },
+        },
         tool_calls: [
           {
             id: "call_weather",
@@ -1380,17 +1312,8 @@ test("processToolCalls persists the full assistant tool-call message from state"
       },
     ],
     providerState: {
-      reasoning_parts: [
-        {
-          type: "reasoning",
-          text: "Need weather first.",
-          providerOptions: {
-            anthropic: {
-              signature: "sig_turn_machine",
-            },
-          },
-        },
-      ],
+      producer: { instanceId: "demo-inst", model: "demo-model" },
+      data: { signature: "sig_turn_machine" },
     },
   });
 });
@@ -1656,7 +1579,6 @@ function buildLoopTestRuntime(options: {
             },
           };
         },
-        isContextOverflowError: () => false,
       },
       toolExecutor: {
         toolDefinitionsJson: () => [],
@@ -1803,10 +1725,6 @@ function buildAgentRuntimeOptions(
         };
       },
       compactHistoryManual: async () => ({ droppedMessages: 0, beforeLength: 0, afterLength: 0 }),
-      compactSummaryText: () => undefined,
-      isContextOverflowError: () => false,
-      llmHistoryAsApiMessages: () => [],
-      llmSystemPromptsForExport: () => ({}),
     },
     toolExecutor: {
       ...baseToolExecutor,

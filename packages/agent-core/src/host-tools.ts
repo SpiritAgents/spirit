@@ -1,4 +1,4 @@
-import { APPLY_PATCH_HOST_TOOL_NAME } from "./open-responses/apply-patch-eligibility.js";
+import { APPLY_PATCH_HOST_TOOL_NAME } from "./apply-patch-eligibility.js";
 import { product } from "@spiritagent/product";
 import { LLM_CONTEXT_TAGS, wrapLlmContextBlock } from "./llm-context-block.js";
 import { USE_SAME_LANGUAGE_AS_USER_MESSAGE_RULE } from "./user-message-language.js";

@@ -232,15 +232,8 @@ export class HostService {
       method === "host.getConfig" ||
       method === "host.validateConfig" ||
       method === "host.replaceConfig" ||
-      method === "host.listProviderPresets" ||
       method === "host.buildModelDisplayTitles" ||
-      method === "host.hasProviderCredential" ||
-      method === "host.previewModels" ||
-      method === "host.updateConfig" ||
-      method === "host.addModel" ||
-      method === "host.addProviderModels" ||
-      method === "host.removeModel" ||
-      method === "host.disconnectProvider"
+      method === "host.updateConfig"
     ) {
       return executeHostModelCommand(method, params, this.spiritDataDir);
     }
@@ -1260,15 +1253,8 @@ export const HOST_METHODS = new Set([
   "host.getConfig",
   "host.validateConfig",
   "host.replaceConfig",
-  "host.listProviderPresets",
   "host.buildModelDisplayTitles",
-  "host.hasProviderCredential",
-  "host.previewModels",
   "host.updateConfig",
-  "host.addModel",
-  "host.addProviderModels",
-  "host.removeModel",
-  "host.disconnectProvider",
   "session.listStored",
   "session.loadStored",
   "session.exportStored",

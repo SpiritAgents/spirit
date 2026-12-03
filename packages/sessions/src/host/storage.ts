@@ -12,20 +12,18 @@ import {
 } from "../lib/translucency.js";
 import { deleteKeyringPassword, getKeyringPassword, setKeyringPassword } from "./keyring-secret.js";
 import { configureLlmClientVersion } from "@spiritagent/agent-core";
-import { hasStoredChatGptOAuthCredentials } from "@spiritagent/config/chatgpt-oauth";
 import { createConfigStore } from "@spiritagent/config";
 import {
   normalizeRemoteControlConfig,
   type RemoteControlConfig,
   type RemoteControlDeviceRecord,
 } from "@spiritagent/remote-control";
-import { normalizeModelReasoningEffort } from "@spiritagent/agent-core/reasoning-effort";
+import { normalizeEffortToken } from "@spiritagent/provider";
 import {
   assertSpiritConfigSchemaVersion,
   emptyModelRef,
   findModelByRef,
   findProviderEntry,
-  GOOGLE_VERTEX_SDK_PACKAGE_NAME,
   listAllModelRefs,
   parseModelRef,
   SPIRIT_CONFIG_SCHEMA_VERSION,
@@ -33,17 +31,14 @@ import {
   type ModelRef,
   type PermissionConfig,
   type ProviderEntry,
-  resolveModelByRef,
 } from "@spiritagent/config";
 import {
   createKeyringExtensionStateStore,
   type ExtensionManagementContext,
   type ExtensionStateStore,
 } from "@spiritagent/extensions/storage";
-import {
-  providerInternalSlotAccount,
-  resolveProviderApiKey,
-} from "@spiritagent/config/credentials";
+import { providerInternalSlotAccount } from "@spiritagent/config/credentials";
+import { resolveProviderCredentialSlot } from "@spiritagent/config/provider-credentials";
 import {
   loadHostInstructionMetadata,
   type HostInstructionMetadataSummary,
@@ -59,23 +54,11 @@ import type {
   DesktopModelReasoningEffort,
   ModelProfileSnapshot,
 } from "../types.js";
-import {
-  buildModelSecretKeyPresence,
-  hasBedrockRuntimeCredentials,
-  hasGoogleVertexRuntimeCredentials,
-  type BedrockProviderCredentials,
-  type GoogleVertexProviderCredentials,
-  type ModelKeyPresenceProfile,
-} from "./provider-api-key.js";
+import { buildModelSecretKeyPresence, type ModelKeyPresenceProfile } from "./provider-api-key.js";
 
 export { SpiritConfigSchemaError as ConfigSchemaError } from "@spiritagent/config";
-export {
-  buildModelSecretKeyPresence,
-  hasBedrockRuntimeCredentials,
-  hasGoogleVertexRuntimeCredentials,
-} from "./provider-api-key.js";
+export { buildModelSecretKeyPresence } from "./provider-api-key.js";
 
-export const DEFAULT_API_BASE = "https://api.openai.com/v1";
 export const DEFAULT_DESKTOP_WEB_HOST = "127.0.0.1";
 export const DEFAULT_DESKTOP_WEB_PORT = 7788;
 const CONFIG_FILE_NAME = "config.json";
@@ -208,87 +191,11 @@ export function configFilePath(): string {
   return path.join(spiritDataDir(), CONFIG_FILE_NAME);
 }
 
-/** Internal keyring slot read: `provider::{id}` for `apiKey`, `provider::{id}::{slot}` otherwise. */
+/** Internal keyring slot read: `provider::{instanceId}::{slot}`. */
 function readProviderSlotFromKeyring(providerId: string, slot: string): string | undefined {
   const value = getKeyringPassword(KEYRING_SERVICE, providerInternalSlotAccount(providerId, slot));
   const trimmed = value?.trim();
   return trimmed || undefined;
-}
-
-export function readProviderAccessKeyIdFromKeyring(providerId: string): string | undefined {
-  return readProviderSlotFromKeyring(providerId, "accessKeyId");
-}
-
-export function readProviderSecretAccessKeyFromKeyring(providerId: string): string | undefined {
-  return readProviderSlotFromKeyring(providerId, "secretAccessKey");
-}
-
-export function readProviderVertexClientEmailFromKeyring(providerId: string): string | undefined {
-  return readProviderSlotFromKeyring(providerId, "clientEmail");
-}
-
-export function readProviderVertexPrivateKeyFromKeyring(providerId: string): string | undefined {
-  return readProviderSlotFromKeyring(providerId, "privateKey");
-}
-
-export function readBedrockProviderCredentialsFromKeyring(
-  providerId: string,
-): BedrockProviderCredentials {
-  return {
-    apiKey: readProviderKeyFromKeyring(providerId),
-    accessKeyId: readProviderAccessKeyIdFromKeyring(providerId),
-    secretAccessKey: readProviderSecretAccessKeyFromKeyring(providerId),
-  };
-}
-
-function writeProviderSlotToKeyring(providerId: string, slot: string, secret?: string): void {
-  const account = providerInternalSlotAccount(providerId, slot);
-  const trimmed = secret?.trim();
-  if (trimmed) {
-    setKeyringPassword(KEYRING_SERVICE, account, trimmed);
-  } else {
-    deleteKeyringPassword(KEYRING_SERVICE, account);
-  }
-}
-
-export async function saveBedrockProviderCredentialsForProvider(
-  providerId: string,
-  credentials: BedrockProviderCredentials,
-): Promise<void> {
-  writeProviderSlotToKeyring(providerId, "apiKey", credentials.apiKey);
-  writeProviderSlotToKeyring(providerId, "accessKeyId", credentials.accessKeyId);
-  writeProviderSlotToKeyring(providerId, "secretAccessKey", credentials.secretAccessKey);
-}
-
-export async function removeBedrockProviderCredentials(providerId: string): Promise<void> {
-  writeProviderSlotToKeyring(providerId, "apiKey", undefined);
-  writeProviderSlotToKeyring(providerId, "accessKeyId", undefined);
-  writeProviderSlotToKeyring(providerId, "secretAccessKey", undefined);
-}
-
-export function readGoogleVertexProviderCredentialsFromKeyring(
-  providerId: string,
-): GoogleVertexProviderCredentials {
-  return {
-    apiKey: readProviderKeyFromKeyring(providerId),
-    clientEmail: readProviderVertexClientEmailFromKeyring(providerId),
-    privateKey: readProviderVertexPrivateKeyFromKeyring(providerId),
-  };
-}
-
-export async function saveGoogleVertexProviderCredentialsForProvider(
-  providerId: string,
-  credentials: GoogleVertexProviderCredentials,
-): Promise<void> {
-  writeProviderSlotToKeyring(providerId, "apiKey", credentials.apiKey);
-  writeProviderSlotToKeyring(providerId, "clientEmail", credentials.clientEmail);
-  writeProviderSlotToKeyring(providerId, "privateKey", credentials.privateKey);
-}
-
-export async function removeGoogleVertexProviderCredentials(providerId: string): Promise<void> {
-  writeProviderSlotToKeyring(providerId, "apiKey", undefined);
-  writeProviderSlotToKeyring(providerId, "clientEmail", undefined);
-  writeProviderSlotToKeyring(providerId, "privateKey", undefined);
 }
 
 export function readProviderKeyFromKeyring(providerId: string): string | undefined {
@@ -339,21 +246,16 @@ export async function saveConfig(config: DesktopConfigFile): Promise<void> {
   await createConfigStore({ dataDir: spiritDataDir() }).write(
     { ...config },
     {
-      preserveSections: ["webHost"],
+      preserveSections: ["webHost", "providers"],
     },
   );
 }
 
 /**
- * API key resolution for a config model: the `SPIRIT_API_KEY` process override first (CLI
- * parity), then the provider entry's declared channels and the internal keyring
- * (`provider::{id}`), resolved by config.
+ * API key resolution for a provider instance via the uniform internal keyring slot
+ * (`provider::{instanceId}::apiKey`). No process-level `SPIRIT_API_KEY` override.
  */
 export async function resolveApiKeyForModel(providerId: string): Promise<string | undefined> {
-  const envKey = process.env.SPIRIT_API_KEY?.trim();
-  if (envKey) {
-    return envKey;
-  }
   return readProviderKeyFromKeyring(providerId);
 }
 
@@ -365,43 +267,23 @@ export async function resolveApiKeyForConfigModel(
   config: Pick<DesktopConfigFile, "providers">,
   ref: ModelRef,
 ): Promise<string | undefined> {
-  const envKey = process.env.SPIRIT_API_KEY?.trim();
-  if (envKey) {
-    return envKey;
-  }
   const provider = findProviderEntry(config.providers, ref.providerId);
   if (!provider) {
     return undefined;
   }
-  return resolveProviderApiKey({
-    id: provider.id,
-    ...(provider.apiKey !== undefined ? { apiKey: provider.apiKey } : {}),
-    ...(provider.apiKeyEnv !== undefined ? { apiKeyEnv: provider.apiKeyEnv } : {}),
-    ...(provider.apiKeyKeyring !== undefined ? { apiKeyKeyring: provider.apiKeyKeyring } : {}),
-    ...(provider.credentials !== undefined ? { credentials: provider.credentials } : {}),
-  });
+  return resolveProviderCredentialSlot(provider.id, "apiKey", provider.credentials?.["apiKey"]);
 }
 
 /** Keychain-internal credential slot read for presence display (excludes declared env/keyring channels). */
 function hasProviderSecretInKeyring(provider: ProviderEntry): boolean {
-  if (provider.options?.auth === "chatgpt-oauth") {
-    return hasStoredChatGptOAuthCredentials(provider.id);
-  }
   if (readProviderKeyFromKeyring(provider.id)) {
     return true;
   }
-  if (provider.transportKind === "bedrock") {
-    return hasBedrockRuntimeCredentials(readBedrockProviderCredentialsFromKeyring(provider.id));
-  }
-  if (provider.sdk === GOOGLE_VERTEX_SDK_PACKAGE_NAME) {
-    const credentials = readGoogleVertexProviderCredentialsFromKeyring(provider.id);
-    return hasGoogleVertexRuntimeCredentials({
-      apiKey: credentials.apiKey,
-      clientEmail: credentials.clientEmail,
-      privateKey: credentials.privateKey,
-      vertexProject: provider.options?.project,
-      vertexLocation: provider.options?.location,
-    });
+  const declaredSlots = Object.keys(provider.credentials ?? {});
+  for (const slot of declaredSlots) {
+    if (readProviderSlotFromKeyring(provider.id, slot)) {
+      return true;
+    }
   }
   return false;
 }
@@ -675,13 +557,12 @@ function normalizeConfig(raw: Partial<DesktopConfigFile>): DesktopConfigFile {
   };
 }
 
-/** Capability checks read the effective entry: provider-level flat declarations inherit down. */
 function effectiveCapabilities(
   providers: readonly ProviderEntry[],
   ref: ModelRef,
 ): readonly DesktopModelCapability[] | undefined {
-  const resolved = resolveModelByRef(providers, ref);
-  return resolved?.model.capabilities;
+  const found = findModelByRef(providers, ref);
+  return found?.model.profile?.capabilities;
 }
 
 function normalizeImageGenerationModelRef(
@@ -689,10 +570,11 @@ function normalizeImageGenerationModelRef(
   providers: readonly ProviderEntry[],
 ): ModelRef | undefined {
   const ref = parseModelRef(value);
-  if (!ref) {
+  if (!ref || !findModelByRef(providers, ref)) {
     return undefined;
   }
-  return effectiveCapabilities(providers, ref)?.includes("imageGeneration") ? ref : undefined;
+  const capabilities = effectiveCapabilities(providers, ref);
+  return capabilities === undefined || capabilities.includes("imageGeneration") ? ref : undefined;
 }
 
 function normalizeVideoGenerationModelRef(
@@ -700,10 +582,11 @@ function normalizeVideoGenerationModelRef(
   providers: readonly ProviderEntry[],
 ): ModelRef | undefined {
   const ref = parseModelRef(value);
-  if (!ref) {
+  if (!ref || !findModelByRef(providers, ref)) {
     return undefined;
   }
-  return effectiveCapabilities(providers, ref)?.includes("videoGeneration") ? ref : undefined;
+  const capabilities = effectiveCapabilities(providers, ref);
+  return capabilities === undefined || capabilities.includes("videoGeneration") ? ref : undefined;
 }
 
 function normalizeSecondaryLanguageModelRef(
@@ -711,12 +594,11 @@ function normalizeSecondaryLanguageModelRef(
   providers: readonly ProviderEntry[],
 ): ModelRef | undefined {
   const ref = parseModelRef(value);
-  if (!ref) {
+  if (!ref || !findModelByRef(providers, ref)) {
     return undefined;
   }
   const capabilities = effectiveCapabilities(providers, ref);
   if (capabilities === undefined) {
-    // No capability declaration: the model counts as a language model (legacy default).
     return ref;
   }
   return capabilities.includes("languageModel") ? ref : undefined;
@@ -763,7 +645,7 @@ export function normalizeSupportedReasoningEfforts(
   const seen = new Set<string>();
   const normalized: DesktopModelReasoningEffort[] = [];
   for (const item of value) {
-    const effort = normalizeModelReasoningEffort(item);
+    const effort = normalizeEffortToken(item);
     if (!effort || effort === "default" || seen.has(effort)) {
       continue;
     }

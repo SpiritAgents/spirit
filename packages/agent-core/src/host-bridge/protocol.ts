@@ -14,7 +14,6 @@ import type {
   LlmEnabledSkillCatalogEntry,
   LlmPlanMetadata,
 } from "../llm-tool-agent.js";
-import type { LlmTransportConfig } from "../provider-config.js";
 
 export interface JsonRpcRequest {
   jsonrpc: "2.0";
@@ -85,7 +84,6 @@ export interface BridgeExportState {
 }
 
 export interface RuntimeInitParams {
-  transportConfig: LlmTransportConfig;
   history?: LlmMessage[];
   enabledRules?: LlmEnabledRule[];
   enabledSkillCatalog?: LlmEnabledSkillCatalogEntry[];
@@ -130,10 +128,6 @@ export interface RuntimeExportArchiveParams {
     compaction?: string;
     finishTaskNotice?: string;
   }>;
-}
-
-export interface RuntimeReplaceConfigParams {
-  transportConfig: LlmTransportConfig;
 }
 
 export interface RuntimeReplacePlanMetadataParams {

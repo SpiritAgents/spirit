@@ -22,13 +22,9 @@ import { SessionBackgroundTaskStore } from "@spiritagent/sessions/store/backgrou
 import { acquireRuntimeSessionLease } from "@spiritagent/sessions/store/runtime-session-lease";
 import { openSessionStore } from "@spiritagent/sessions/store/session-store";
 import { createSubagentWorkspaceBootstrap } from "@spiritagent/workspace";
-import {
-  isEmptyModelRef,
-  loadSpiritConfig,
-  modelRefKey,
-  modelRefsEqual,
-  resolveSubagentLanguageModelSelector,
-} from "@spiritagent/config";
+import { isEmptyModelRef, modelRefKey, modelRefsEqual, type ModelRef } from "@spiritagent/config";
+import { listResolvedSubagentModelSelectors } from "@spiritagent/provider-host";
+import { createEmbeddedAcpProviderHost, readAcpConfigMode } from "./provider-host.js";
 import type { AcpServerConfig, AcpSessionState } from "./types.js";
 import { AVAILABLE_MODES, normalizeModeId } from "./types.js";
 import { createAcpRuntime, type AcpRuntimeResult } from "./runtime-factory.js";
@@ -414,18 +410,41 @@ export class SessionManager {
     if (!request.sessionId && parent.sessionKind === "subagent") {
       throw new Error("Nested subagents are not supported.");
     }
-    const selectedModel =
-      request.model !== undefined
-        ? resolveSubagentLanguageModelSelector(
-            loadSpiritConfig(this.globalConfig.spiritDataDir)?.providers ?? [],
-            request.model,
-          )
-        : undefined;
+    const configMode = await readAcpConfigMode(this.globalConfig.spiritDataDir);
+    const extConfig = configMode.kind === "extension" ? configMode.config : undefined;
+    let selectedModel: ModelRef | undefined;
+    if (request.model !== undefined) {
+      if (!extConfig) {
+        throw new Error(`Invalid subagent model selector: ${request.model}`);
+      }
+      const embedded = createEmbeddedAcpProviderHost(this.globalConfig.spiritDataDir);
+      try {
+        const inspected = await embedded.registry.inspectInstances(extConfig);
+        const allowedSelectors = await listResolvedSubagentModelSelectors(
+          inspected.map((inst) => ({
+            id: inst.id,
+            enabled: inst.enabled,
+            status: inst.status,
+            models: inst.models.map((m) => m.selection),
+          })),
+          embedded.registry.archive,
+        );
+        const normalized = request.model.trim();
+        if (!allowedSelectors.includes(normalized)) {
+          throw new Error(`Invalid subagent model selector: ${request.model}`);
+        }
+        const sepIdx = normalized.indexOf("::");
+        selectedModel = {
+          providerId: normalized.slice(0, sepIdx),
+          name: normalized.slice(sepIdx + 2),
+        };
+      } finally {
+        await embedded.dispose();
+      }
+    }
     const inheritedModel = request.sessionId
       ? undefined
-      : (selectedModel ??
-        parent.result.modelRef ??
-        loadSpiritConfig(this.globalConfig.spiritDataDir)?.activeModel);
+      : (selectedModel ?? parent.result.modelRef ?? extConfig?.activeModel);
     const target = request.sessionId
       ? await this.loadSession(request.sessionId, parent.workspaceRoot, parent.onEvent, true)
       : await this.createSession(parent.workspaceRoot, parent.onEvent, parent.currentMode, {
@@ -474,8 +493,7 @@ export class SessionManager {
           await fresh.persist();
         }
       }
-      const effectiveModel =
-        session.result.modelRef ?? loadSpiritConfig(this.globalConfig.spiritDataDir)?.activeModel;
+      const effectiveModel = session.result.modelRef ?? extConfig?.activeModel;
       const transcript = resolveSessionTranscriptFilePath(
         this.globalConfig.spiritDataDir,
         target.sessionId,

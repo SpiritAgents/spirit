@@ -28,7 +28,7 @@ import {
   buildSkillsCatalogSystemMessage,
   buildMcpCatalogSystemMessage,
   buildToolAgentHostPrompt,
-  createLlmTransport,
+  exportNeutralHistory,
   type AssistantAuxArchiveEntry,
   type ChatArchive,
   type LlmExtensionSystemPrompt,
@@ -36,7 +36,6 @@ import {
   type RuntimeApprovalDecision,
   type RuntimeEvent,
   type PendingWorkspaceFile,
-  type SpiritLlmTransport,
   McpAppToolApprovalRequiredError,
   type LlmActiveSkill,
   type McpUiOpenRequest,
@@ -358,8 +357,6 @@ import {
   type SessionDeleteContext,
 } from "@spiritagent/sessions/host/session-delete";
 import { findProviderEntry, modelRefKey, modelRefsEqual } from "@spiritagent/config";
-import { tryResolveTransportConfig } from "@spiritagent/config/resolve-transport";
-import { findProviderPreset } from "@spiritagent/agent-core/provider-presets";
 import type { ModelRef } from "@spiritagent/api/types";
 import {
   renameSessionCommand,
@@ -453,20 +450,13 @@ import {
   abortCodeCompletionCommand,
   clearCodeCompletionStateForWorkspace,
   recordCodeCompletionFileStateCommand,
-  requestCodeCompletionCommand,
   resetCodeCompletionJournalCommand,
   type CodeCompletionCommandContext,
 } from "@spiritagent/code-completion/commands";
 import {
   buildContextUsagePercent,
   type ContextUsageModelProfile,
-  resolveModelContextLength,
 } from "@spiritagent/sessions/lib/context-usage";
-import {
-  applyConfiguredModelCatalogRefreshResults,
-  fetchConfiguredModelCatalogsOnStartup,
-  forceRefreshModelCatalogForProvider,
-} from "@spiritagent/sessions/host/model-catalog-startup-refresh";
 import {
   loadHostMetadata,
   modelSecretKeyPresence,
@@ -517,7 +507,6 @@ import {
   buildDesktopMarketplaceCatalogEntries,
   collectDesktopExtensionCssLayers,
 } from "@spiritagent/sessions/host/extensions";
-import { ChatGptOAuthConnectManager } from "@spiritagent/sessions/host/chatgpt-oauth-connect";
 import {
   getDesktopExtensionHostAdapter,
   requireDesktopExtensionHostAdapter,
@@ -591,8 +580,6 @@ import {
   readPrimaryRepoRoot,
   readWorkspaceGitSnapshot,
 } from "@spiritagent/sessions/host/git";
-import { generateWorktreeNamesFromModelTask } from "./ephemeral-llm-tasks.js";
-import { isExtensionProviderConfigOnDisk } from "./provider-readiness.js";
 import { buildSubagentViewerSnapshot } from "@spiritagent/sessions/host/subagent-viewer";
 import {
   markTimelinesPersisted,
@@ -667,8 +654,6 @@ export class DesktopHostService {
   }
 
   private readonly invokeDispatch = createHostInvokeDispatch(this);
-  private readonly chatGptOAuthConnect = new ChatGptOAuthConnectManager();
-  private runtimeTransport: SpiritLlmTransport = createLlmTransport();
   private readonly pendingSecretRefreshExtensionIds = new Set<string>();
   private secretRefreshTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly extensionStateStore = createDesktopExtensionStateStore(
@@ -958,7 +943,6 @@ export class DesktopHostService {
   private workspaceContentInvalidation: WorkspaceContentInvalidation | undefined;
   private workspaceContentInvalidationWorkspaceRoot = "";
   private contextUsageCatalogRefreshInFlight: Promise<void> | null = null;
-  private modelCatalogStartupRefreshInFlight: Promise<void> | null = null;
   private pendingContextUsageCatalogRefresh:
     | {
         bundle: SessionBundle;
@@ -1223,9 +1207,8 @@ export class DesktopHostService {
     const state = this.requireState();
     return {
       workspaceRoot: state.workspaceRoot,
-      spiritDataDir: spiritDataDir(),
       config: state.config,
-      resolveSecondaryLanguageModelProfile,
+      resolveCodeCompletionProvider: async () => undefined,
     };
   }
 
@@ -1721,10 +1704,7 @@ export class DesktopHostService {
         return resolveModelProfile(state.config, activeModelRef) ?? undefined;
       },
       resolveCatalogHints: () => buildModelCatalogHints(this.requireState().config),
-      // Only providers whose preset declares a catalog can re-fetch a missing context length.
-      supportsCatalogRefresh: (model) =>
-        model.providerId !== undefined &&
-        findProviderPreset(model.providerId)?.catalog !== undefined,
+      supportsCatalogRefresh: (model) => model.providerId !== undefined,
       setLastInputTokens: (inputTokens) => {
         bundle.lastInputTokens = inputTokens;
       },
@@ -1773,60 +1753,7 @@ export class DesktopHostService {
     }, "bootstrap");
     await this.prepareWorkspaceToolTabsRestore();
     this.scheduleExtensionWarmup({ type: "startup", workspaceRoot: snapshot.workspaceRoot });
-    this.scheduleModelCatalogStartupRefresh();
     return snapshot;
-  }
-
-  private scheduleModelCatalogStartupRefresh(): void {
-    void this.runModelCatalogStartupRefresh();
-  }
-
-  private async runModelCatalogStartupRefresh(): Promise<void> {
-    if (this.modelCatalogStartupRefreshInFlight) {
-      return this.modelCatalogStartupRefreshInFlight;
-    }
-
-    this.modelCatalogStartupRefreshInFlight = (async () => {
-      try {
-        const state = this.state;
-        if (!state) {
-          return;
-        }
-        const fetchSummary = await fetchConfiguredModelCatalogsOnStartup(state.config, {
-          forceRefresh: false,
-        });
-        await this.runSerialized(async () => {
-          const applyState = this.state;
-          if (!applyState) {
-            return;
-          }
-          const summary = applyConfiguredModelCatalogRefreshResults(
-            applyState.config,
-            fetchSummary.fetched,
-          );
-          if (summary.merged > 0 || summary.synced > 0 || summary.pruned > 0) {
-            await saveConfig(applyState.config);
-            if (this.runtime?.isBusy() !== true) {
-              await this.refreshRuntime();
-            }
-          }
-          if (
-            summary.refreshed > 0 ||
-            summary.merged > 0 ||
-            summary.synced > 0 ||
-            summary.pruned > 0
-          ) {
-            this.emitLiveSnapshotUpdate();
-          }
-        }, "model-catalog-startup-refresh-apply");
-      } catch {
-        // best-effort: a catalog refresh failure at startup must not block Desktop
-      } finally {
-        this.modelCatalogStartupRefreshInFlight = null;
-      }
-    })();
-
-    return this.modelCatalogStartupRefreshInFlight;
   }
 
   subscribeDreamUpdates(listener: (snapshot: DesktopSnapshot) => void): () => void {
@@ -1889,7 +1816,7 @@ export class DesktopHostService {
   }
 
   async previewModels(request: PreviewModelsRequest): Promise<PreviewModelsResponse> {
-    return previewModelsCommand(request);
+    return previewModelsCommand(this.modelCommandContext(), request);
   }
 
   async addProviderModels(request: AddProviderModelsRequest): Promise<DesktopSnapshot> {
@@ -1906,29 +1833,6 @@ export class DesktopHostService {
 
   async disconnectProvider(request: DisconnectProviderRequest): Promise<DesktopSnapshot> {
     return disconnectProviderCommand(this.modelCommandContext(), request);
-  }
-
-  async beginChatGptOAuth(
-    request?: import("@spiritagent/api/types").BeginChatGptOAuthRequest,
-  ): Promise<import("@spiritagent/api/types").BeginChatGptOAuthResponse> {
-    const adapter = request?.openBrowser === false ? undefined : getDesktopExtensionHostAdapter();
-    return this.chatGptOAuthConnect.begin(
-      request,
-      adapter ? { openExternal: (url) => adapter.openExternal(url) } : undefined,
-    );
-  }
-
-  async completeChatGptOAuth(
-    request: import("@spiritagent/api/types").CompleteChatGptOAuthRequest,
-  ): Promise<import("@spiritagent/api/types").CompleteChatGptOAuthResponse> {
-    return this.chatGptOAuthConnect.complete(request.sessionId, this.modelCommandContext());
-  }
-
-  async cancelChatGptOAuth(
-    request: import("@spiritagent/api/types").CancelChatGptOAuthRequest,
-  ): Promise<{ ok: true }> {
-    this.chatGptOAuthConnect.cancel(request.sessionId);
-    return { ok: true };
   }
 
   async providerListCatalog(
@@ -2395,7 +2299,6 @@ export class DesktopHostService {
         api_base: currentApiBase(state.config),
         working_directory: state.workspaceRoot,
         system_prompts: remoteState?.systemPrompts ?? {
-          ...(this.runtimeTransport.llmSystemPromptsForExport() as Record<string, unknown>),
           tool_agent: buildToolAgentHostPrompt(
             state.config.activeModel.name,
             resolveModelProfile(state.config, state.config.activeModel)?.providerId,
@@ -2413,9 +2316,7 @@ export class DesktopHostService {
         },
         note: i18n.t("error.exportSessionNote"),
         message_count: remoteState?.apiMessages.length ?? runtime.history().length,
-        messages:
-          remoteState?.apiMessages ??
-          this.runtimeTransport.llmHistoryAsApiMessages([...runtime.history()]),
+        messages: remoteState?.apiMessages ?? exportNeutralHistory([...runtime.history()]),
         api_request_trace_count: remoteState?.requestTrace.length ?? runtime.requestTrace().length,
         api_request_trace: remoteState?.requestTrace ?? [...runtime.requestTrace()],
       };
@@ -3787,21 +3688,18 @@ export class DesktopHostService {
   async requestCodeCompletion(
     request: RequestCodeCompletionRequest,
   ): Promise<CodeCompletionResponse> {
-    if (await isExtensionProviderConfigOnDisk()) {
-      const state = this.requireState();
-      if (!state.config.agents.codeCompletion.enabled) {
-        return { operations: [] };
-      }
-      return this.providerCodeCompletionRequest({
-        workspaceRoot: state.workspaceRoot,
-        relativePath: request.relativePath,
-        languageId: request.languageId,
-        documentText: request.documentText,
-        cursorLine: request.cursorLine,
-        cursorColumn: request.cursorColumn,
-      });
+    const state = this.requireState();
+    if (!state.config.agents.codeCompletion.enabled) {
+      return { operations: [] };
     }
-    return requestCodeCompletionCommand(this.codeCompletionCommandContext(), request);
+    return this.providerCodeCompletionRequest({
+      workspaceRoot: state.workspaceRoot,
+      relativePath: request.relativePath,
+      languageId: request.languageId,
+      documentText: request.documentText,
+      cursorLine: request.cursorLine,
+      cursorColumn: request.cursorColumn,
+    });
   }
 
   async abortCodeCompletion(): Promise<void> {
@@ -4169,7 +4067,6 @@ export class DesktopHostService {
       approvalLevel: bundle.approvalLevel,
     } satisfies ChatArchive;
     const previousRuntime = bundle.runtime;
-    bundle.runtimeTransport = createLlmTransport();
     const remoteRuntimeInput = {
       restorePresentation: true,
       dataDir: spiritDataDir(),
@@ -4303,11 +4200,15 @@ export class DesktopHostService {
       if (bundle.id === this.sessionRegistry.activeSessionId()) {
         this.runtime = runtime;
       }
-      this.activeApiKeyConfigured = tryResolveTransportConfig({
-        workspaceRoot: bundle.workspaceRoot || state.workspaceRoot,
-        spiritDataDir: spiritDataDir(),
-        modelRef: effectiveActiveModel,
-      }).ok;
+      const listed = effectiveActiveModel.providerId
+        ? await this.providerListInstances().catch(() => ({ instances: [] }))
+        : { instances: [] };
+      const activeInstance = listed.instances.find(
+        (entry) => entry.id === effectiveActiveModel.providerId,
+      );
+      this.activeApiKeyConfigured = Boolean(
+        activeInstance && activeInstance.enabled && activeInstance.status === "ready",
+      );
       this.lastRuntimeError = "";
       await this.refreshTodoSnapshotForBundle(bundle);
       bundle.runtimeActivationSignature = this.runtimeActivationSignature(bundle);
@@ -5210,14 +5111,13 @@ export class DesktopHostService {
     if (!provider) {
       return;
     }
-    const refreshed = await forceRefreshModelCatalogForProvider(provider);
-    if (!refreshed) {
-      return;
-    }
-    const contextLength = resolveModelContextLength(
-      activeModel,
-      buildModelCatalogHints(state.config),
-    );
+    const refreshed = await this.providerModelsRefresh({
+      instanceId: provider.id,
+      force: true,
+    }).catch(() => undefined);
+    const contextLength = refreshed?.models.find(
+      (entry) => entry.name === activeModel.name,
+    )?.contextLength;
     if (contextLength === undefined) {
       return;
     }
@@ -5765,48 +5665,11 @@ export class DesktopHostService {
     repoRoot: string,
   ): Promise<{ worktreeName: string; branchName: string }> {
     const state = this.requireState();
-    if (await isExtensionProviderConfigOnDisk()) {
-      return this.providerWorktreeGenerateNames({
-        task: userPrompt,
-        baseBranch,
-        repoRoot,
-        workspaceRoot: state.workspaceRoot,
-      });
-    }
-    const secondaryModel = resolveSecondaryLanguageModelProfile(state.config);
-    if (!secondaryModel) {
-      throw new Error(i18n.t("error.secondaryLanguageModelNotConfigured"));
-    }
-    const apiKey = await resolveApiKeyForConfigModel(state.config, secondaryModel.profile.ref);
-    if (!apiKey) {
-      throw new Error(i18n.t("error.autoWorktreeNameFailedNoKey"));
-    }
-
-    const overlay = overlayExtensionRulesAndSkills(
-      state.metadata.rules.enabledRules,
-      state.metadata.skills.enabledSkillCatalog,
-      state.extensionInstructionContributions,
-    );
-    const extensionSystemPrompts = await this.collectExtensionSystemPrompts();
-    const toolExecutor = await this.ensureToolExecutor();
-    return generateWorktreeNamesFromModelTask({
-      workspaceRoot: state.workspaceRoot,
-      gitBranch: state.git.branch,
-      taskModelRef: secondaryModel.profile.ref,
-      metadata: {
-        ...state.metadata,
-        rules: { ...state.metadata.rules, enabledRules: overlay.rules },
-        skills: { ...state.metadata.skills, enabledSkillCatalog: overlay.skills },
-      },
-      extensionSystemPrompts,
-      runtimeBasicInfo: buildDesktopRuntimeBasicInfo(
-        state.workspaceRoot,
-        toolExecutor,
-        gitBranchLabelForBasicInfo(state.git),
-      ),
-      userPrompt,
+    return this.providerWorktreeGenerateNames({
+      task: userPrompt,
       baseBranch,
       repoRoot,
+      workspaceRoot: state.workspaceRoot,
     });
   }
 
@@ -6495,7 +6358,6 @@ export class DesktopHostService {
   }
 
   async shutdown(): Promise<void> {
-    this.chatGptOAuthConnect.dispose();
     if (this.secretRefreshTimer !== undefined) {
       clearTimeout(this.secretRefreshTimer);
       this.secretRefreshTimer = undefined;

@@ -429,6 +429,9 @@ function validateRoleModelRef(
     );
   }
   assertAllowedKeys(value, MODEL_REF_ALLOWED_KEYS, `config.json.${key}`);
+  if (key === "activeModel" && value["providerId"] === "" && value["name"] === "") {
+    return undefined;
+  }
   const providerId = assertRequiredNonBlankString(value, "providerId", `config.json.${key}`);
   const name = assertRequiredNonBlankString(value, "name", `config.json.${key}`);
   const models = modelsByInstance.get(providerId);

@@ -1,6 +1,5 @@
 import {
   findProviderEntry,
-  resolveModelEntry,
   type ModelEntry,
   type ModelRef,
   type ProviderEntry,
@@ -27,9 +26,9 @@ export function flattenProviders(
 }
 
 /**
- * Snapshot projection of one config model entry: connection facts come from the provider entry;
- * model-level fields are the effective (post-inheritance) values per config
- * `resolveModelEntry`. Vendor-free by construction.
+ * Snapshot projection of one config model entry from `config.json`.
+ * Model objective capabilities come from `model.profile` when present (user overrides) or from the
+ * Daemon's provider profile archive; `config.json` stores user intent only.
  */
 export function resolveModelProfileFromParts(
   provider: ProviderEntry,
@@ -38,64 +37,34 @@ export function resolveModelProfileFromParts(
   if (!provider.id.trim() || !model.name.trim()) {
     return null;
   }
-  const effective = resolveModelEntry(provider, model.name);
-  if (!effective) {
-    return null;
-  }
   const ref: ModelRef = { providerId: provider.id, name: model.name };
+  const override = model.profile;
+  const thinking = override?.thinking;
   return {
     ref,
     providerId: provider.id,
     name: model.name,
-    apiBase: provider.apiBase,
-    ...(effective.transportKind !== undefined
-      ? { transportKind: effective.transportKind }
-      : provider.transportKind !== undefined
-        ? { transportKind: provider.transportKind }
-        : {}),
-    ...(effective.reasoningEffort !== undefined
-      ? { reasoningEffort: effective.reasoningEffort }
+    apiBase: "",
+    ...(model.effort !== undefined ? { effort: model.effort } : {}),
+    ...(model.thinkingEnabled !== undefined ? { thinkingEnabled: model.thinkingEnabled } : {}),
+    ...(model.serviceTier !== undefined ? { serviceTier: model.serviceTier } : {}),
+    ...(model.mode !== undefined ? { reasoningMode: model.mode } : {}),
+    ...(override?.capabilities !== undefined ? { capabilities: [...override.capabilities] } : {}),
+    ...(override?.contextLength !== undefined ? { contextLength: override.contextLength } : {}),
+    ...(override?.outputLimit !== undefined ? { outputLimit: override.outputLimit } : {}),
+    ...(override?.effort?.values !== undefined
+      ? { supportedEfforts: [...override.effort.values] }
       : {}),
-    ...(effective.reasoningMode !== undefined ? { reasoningMode: effective.reasoningMode } : {}),
-    ...(effective.supportedReasoningEfforts !== undefined
-      ? { supportedReasoningEfforts: [...effective.supportedReasoningEfforts] }
+    ...(override?.effort?.default !== undefined ? { defaultEffort: override.effort.default } : {}),
+    ...(thinking !== undefined ? { thinkingCapabilities: thinking } : {}),
+    ...(thinking && "always" in thinking && thinking.always === true
+      ? { supportsThinkingType: "only" as const }
       : {}),
-    ...(effective.effortSemantics !== undefined
-      ? { effortSemantics: effective.effortSemantics }
+    ...(thinking && "switchable" in thinking && thinking.switchable === true
+      ? { supportsThinkingSwitch: true }
       : {}),
-    ...(effective.effort !== undefined ? { effort: effective.effort } : {}),
-    ...(effective.supportedEfforts !== undefined
-      ? { supportedEfforts: [...effective.supportedEfforts] }
-      : {}),
-    ...(effective.defaultEffort !== undefined ? { defaultEffort: effective.defaultEffort } : {}),
-    ...(effective.thinkingCapabilities !== undefined
-      ? { thinkingCapabilities: structuredClone(effective.thinkingCapabilities) }
-      : {}),
-    ...(effective.supportedReasoningModes !== undefined
-      ? { supportedReasoningModes: [...effective.supportedReasoningModes] }
-      : {}),
-    ...(effective.capabilities !== undefined ? { capabilities: [...effective.capabilities] } : {}),
-    ...(effective.contextLength !== undefined ? { contextLength: effective.contextLength } : {}),
-    ...(effective.outputLimit !== undefined ? { outputLimit: effective.outputLimit } : {}),
-    ...(effective.supportsThinkingType !== undefined
-      ? { supportsThinkingType: effective.supportsThinkingType }
-      : {}),
-    ...(effective.supportsThinkingSwitch !== undefined
-      ? { supportsThinkingSwitch: effective.supportsThinkingSwitch }
-      : {}),
-    ...(effective.thinkingSwitch !== undefined
-      ? { thinkingSwitch: structuredClone(effective.thinkingSwitch) }
-      : {}),
-    ...(effective.thinkingEnabled !== undefined
-      ? { thinkingEnabled: effective.thinkingEnabled }
-      : {}),
-    ...(provider.providerTools !== undefined && provider.providerTools.length > 0
-      ? { hasProviderTools: true }
-      : {}),
-    ...(provider.imageApi !== undefined ? { imageApi: provider.imageApi } : {}),
-    ...(provider.videoApi !== undefined ? { videoApi: provider.videoApi } : {}),
-    ...(effective.serviceTiers !== undefined ? { serviceTiers: effective.serviceTiers } : {}),
-    ...(effective.serviceTier !== undefined ? { serviceTier: effective.serviceTier } : {}),
+    ...(override?.serviceTiers !== undefined ? { serviceTiers: override.serviceTiers } : {}),
+    ...(override?.modes !== undefined ? { supportedReasoningModes: [...override.modes] } : {}),
   };
 }
 

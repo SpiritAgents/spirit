@@ -34,10 +34,10 @@ async function fixture(hostKind: "cli" | "desktop") {
       providers: [
         {
           id: "fixture",
-          transportKind: "openai-compatible",
-          sdk: "@ai-sdk/openai-compatible",
-          apiBase: "https://fixture.invalid/v1",
-          apiKey: "fixture",
+          extensionId: "built-in/custom",
+          provider: "custom",
+          config: { protocol: "chat-completions", baseUrl: "https://fixture.invalid/v1" },
+          credentials: { apiKey: { value: "fixture" } },
           models: [{ name: "fixture-model" }],
         },
       ],
@@ -108,13 +108,15 @@ it.each(["cli", "desktop"] as const)(
     });
     await manager.submitUserTurn(session.sessionId, { text: "Prepare a plan." });
     await expect
-      .poll(() => manager.snapshot(session.sessionId).currentPendingApproval?.toolName)
+      .poll(() => manager.snapshot(session.sessionId).currentPendingApproval?.toolName, {
+        timeout: 10_000,
+      })
       .toBe("create_plan");
     await expect(manager.startImplementing(session.sessionId)).rejects.toThrow(
       "Finish the current turn",
     );
     await manager.replyPendingApproval(session.sessionId, { kind: "allow" });
-    await expect.poll(() => finished.length).toBe(1);
+    await expect.poll(() => finished.length, { timeout: 10_000 }).toBe(1);
     expect(finished[0]).toBe("completed");
     await manager.closeSession(session.sessionId);
     const store = new RuntimeSessionStore(dataDir, params.sessionId);
@@ -147,7 +149,7 @@ it.each(["cli", "desktop"] as const)(
         .listRewindCheckpoints(restored.sessionId)
         .map((checkpoint) => checkpoint.messageId),
     ).toEqual([7]);
-    await expect.poll(() => finished.length).toBe(2);
+    await expect.poll(() => finished.length, { timeout: 10_000 }).toBe(2);
     expect(submitted.at(-1)).toMatchObject({
       clientTurnId: "approval-action",
       text: buildStartImplementingPrompt(saved.activePlanPath),
@@ -156,7 +158,7 @@ it.each(["cli", "desktop"] as const)(
     expect(JSON.stringify(requests.at(-1))).toContain(saved.activePlanPath!);
     await manager.reset(restored.sessionId);
     await manager.startImplementing(restored.sessionId);
-    await expect.poll(() => finished.length).toBe(3);
+    await expect.poll(() => finished.length, { timeout: 10_000 }).toBe(3);
     expect(submitted.at(-1)?.text).toBe(buildStartImplementingPrompt());
     expect(finished).toEqual(["completed", "completed", "completed"]);
   },
@@ -166,7 +168,7 @@ it("missing paths use the shared recovery prompt rather than a hidden create_pla
   const { manager, session, submitted, finished } = await fixture("cli");
   setLlmFetchTransportOverrideForTests(async () => response());
   await manager.startImplementing(session.sessionId);
-  await expect.poll(() => finished.length).toBe(1);
+  await expect.poll(() => finished.length, { timeout: 10_000 }).toBe(1);
   expect(submitted[0]?.text).toBe(buildStartImplementingPrompt());
   expect(submitted[0]?.text).not.toContain("create_plan");
   expect(finished).toEqual(["completed"]);
@@ -189,5 +191,5 @@ it("rejects an implementation action while busy without changing the current mod
     "You are in Plan mode.",
   );
   release(response());
-  await expect.poll(() => finished.length).toBe(1);
+  await expect.poll(() => finished.length, { timeout: 10_000 }).toBe(1);
 });

@@ -32,7 +32,6 @@ import {
 } from "../hooks/tool-hooks.js";
 import { toolInputFromArgumentsJson } from "../hooks/integration.js";
 import { prepareStateForContextRetryAsync } from "./compaction.js";
-import { syncPreparedToolResultContentToHistory } from "./tool-execution.js";
 import {
   applyDeferredUserGuidance,
   appendLoopContinuationGuidance,
@@ -294,8 +293,7 @@ export async function runTurnLoop<Config, State, ToolRequest>(
       runtime.appendTrace(completion.requestTrace, turn);
 
       if (
-        (completion.errorKind === "context-overflow" ||
-          runtime.options.llmTransport.isContextOverflowError(completion.error)) &&
+        completion.errorKind === "context-overflow" &&
         turn.autoCompactAttempts < (runtime.options.maxAutoCompactRetries ?? 1)
       ) {
         turn.autoCompactAttempts += 1;
@@ -698,8 +696,7 @@ export async function handlePendingToolAgentRoundCompletion<Config, State, ToolR
     runtime.appendTrace(completion.requestTrace, pending.turn);
 
     if (
-      (completion.errorKind === "context-overflow" ||
-        runtime.options.llmTransport.isContextOverflowError(completion.error)) &&
+      completion.errorKind === "context-overflow" &&
       pending.turn.autoCompactAttempts < (runtime.options.maxAutoCompactRetries ?? 1)
     ) {
       pending.turn.autoCompactAttempts += 1;
@@ -1431,27 +1428,6 @@ function persistAssistantToolCalls<Config, State, ToolRequest>(
       argumentsJson: call.argumentsJson,
     })),
   });
-}
-
-export function persistProviderBuiltinToolRoundToHistoryStore<Config, State, ToolRequest>(
-  runtime: Pick<TurnMachineRuntime<Config, State, ToolRequest>, "historyStore" | "options">,
-  state: State,
-  round: {
-    calls: ToolCallRequest[];
-    toolResults: ReadonlyArray<{ toolCallId: string; content: string }>;
-  },
-): void {
-  if (round.calls.length === 0) {
-    return;
-  }
-
-  if (!shouldSkipPersistAssistantToolCalls(runtime.historyStore, round.calls)) {
-    persistAssistantToolCalls(runtime, state, round.calls);
-  }
-
-  for (const result of round.toolResults) {
-    syncPreparedToolResultContentToHistory(runtime, result.toolCallId, result.content);
-  }
 }
 
 function requestStubFromToolCall(call: ToolCallRequest): Record<string, unknown> {

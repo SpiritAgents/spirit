@@ -86,15 +86,6 @@ declare global {
     disconnectProvider(
       request: import("./types").DisconnectProviderRequest,
     ): Promise<DesktopSnapshot>;
-    beginChatGptOAuth(
-      request?: import("@spiritagent/api/types").BeginChatGptOAuthRequest,
-    ): Promise<import("@spiritagent/api/types").BeginChatGptOAuthResponse>;
-    completeChatGptOAuth(
-      request: import("@spiritagent/api/types").CompleteChatGptOAuthRequest,
-    ): Promise<import("@spiritagent/api/types").CompleteChatGptOAuthResponse>;
-    cancelChatGptOAuth(
-      request: import("@spiritagent/api/types").CancelChatGptOAuthRequest,
-    ): Promise<{ ok: true }>;
     providerListCatalog(
       request?: import("@spiritagent/api/types").ProviderListCatalogRequest,
     ): Promise<import("@spiritagent/api/types").ProviderListCatalogResponse>;

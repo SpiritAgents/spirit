@@ -37,7 +37,6 @@ import type {
 import { cloneLlmMessageContent, llmMessageTextContent } from "./ports.js";
 import {
   buildCompactHistoryPromptMessages,
-  buildToolAgentHostPrompt,
   isJsonObject,
   type ToolAgentState,
 } from "./tool-agent.js";
@@ -433,22 +432,19 @@ export async function compactHistoryWithProviderChat(
       ? { transcriptDirPath: context.transcriptDirPath }
       : undefined,
   );
+  const converted = llmMessagesToProviderMessages(promptMessages, {
+    currentInstanceId: config.instanceId,
+    ...(config.resolveAssetRef ? { resolveAssetRef: config.resolveAssetRef } : {}),
+  });
   const system: string[] = [];
   const providerMessages: ProviderMessage[] = [];
-  for (const item of promptMessages) {
-    const contentText = llmMessageTextContent(item.content);
+  for (const item of converted) {
     if (item.role === "system") {
-      if (contentText.trim()) system.push(contentText);
-    } else if (item.role === "user") {
-      providerMessages.push({
-        role: "user",
-        content: [{ type: "text", text: contentText }],
-      });
-    } else if (item.role === "assistant") {
-      providerMessages.push({
-        role: "assistant",
-        content: [{ type: "text", text: contentText }],
-      });
+      if (item.content.trim().length > 0) {
+        system.push(item.content);
+      }
+    } else {
+      providerMessages.push(item);
     }
   }
 
@@ -474,7 +470,7 @@ export async function compactHistoryWithProviderChat(
 
   const trimmedSummary = summaryText.trim();
   if (!trimmedSummary) {
-    return { droppedMessages: 0, beforeLength, afterLength: beforeLength };
+    throw new Error("Compaction returned an empty summary.");
   }
 
   const wrapped = wrapCompactSummaryBlock(trimmedSummary);
@@ -763,23 +759,6 @@ export class ProviderContractLlmTransport implements LlmTransport<
     context?: CompactHistoryManualContext,
   ): Promise<{ droppedMessages: number; beforeLength: number; afterLength: number }> {
     return compactHistoryWithProviderChat(config, history, onProgress, context);
-  }
-
-  compactSummaryText(history: LlmMessage[]): string | undefined {
-    return findCompactSummaryTextInHistory(history);
-  }
-
-  isContextOverflowError(_error: string): boolean {
-    // ProviderContractLlmTransport classifies context-overflow strictly via `errorKind === "context-overflow"`.
-    return false;
-  }
-
-  llmHistoryAsApiMessages(history: LlmMessage[]): JsonValue[] {
-    return exportNeutralHistory(history);
-  }
-
-  llmSystemPromptsForExport(): JsonValue {
-    return { tool_agent: buildToolAgentHostPrompt("—", undefined) };
   }
 }
 

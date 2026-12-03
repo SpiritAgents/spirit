@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { isBackgroundTaskTerminal } from "../../packages/agent-core/dist/index.js";
 import {
-  isBackgroundTaskTerminal,
-  lookupModelKnowledge,
-  materializeProviderPreset,
-} from "../../packages/agent-core/dist/index.js";
-import { setKeyringStoreForTests } from "../../packages/config/dist/credentials/index.js";
+  KEYRING_SERVICE,
+  providerInternalSlotAccount,
+  setKeyringStoreForTests,
+} from "../../packages/config/dist/credentials/index.js";
 import { validateSpiritConfig } from "../../packages/config/dist/schema.js";
 import { createServerRuntime } from "../../packages/server/dist/src/runtime-factory.js";
 
@@ -108,75 +108,66 @@ async function main() {
   });
 
   const effectiveModelName = modelSpec.modelName ?? modelSpec.id;
-  const presetId = modelSpec.presetId ?? "vercel-ai-gateway";
-  const baseProviderConfig = args.dryRun
-    ? {
-        id: "eval-dry-run",
-        label: "Eval Dry Run",
-        apiBase: args.dryRunApiBase,
-        transportKind: "openai-compatible",
-        sdk: "@ai-sdk/openai-compatible",
-        models: [],
-      }
-    : materializeProviderPreset({
-        presetId,
-        ...(args.site ? { siteId: args.site } : {}),
-      });
-
-  const effectiveTransportKind = baseProviderConfig.transportKind ?? "openai-compatible";
-  const knowledge = lookupModelKnowledge(effectiveModelName);
+  const providerId = args.dryRun ? "eval-dry-run" : (modelSpec.presetId ?? "vercel-ai-gateway");
+  const resolvedRepoRoot = path.resolve(args.repoRoot);
+  const providerToolsEnabled = Boolean(args.enableProviderTools || scenario.enableProviderTools);
+  const providerToolConfig = args.dryRun
+    ? {}
+    : await resolveProviderToolConfig(resolvedRepoRoot, providerId, providerToolsEnabled);
+  const effectiveProviderToolsEnabled =
+    providerToolConfig.webSearchEnabled === true ||
+    providerToolConfig.perplexitySearchEnabled === true
+      ? true
+      : providerToolsEnabled;
   const modelEntry = {
     name: effectiveModelName,
-    ...(knowledge?.effortSemantics === "output"
-      ? {
-          effortSemantics: "output",
-          ...(modelSpec.effort !== undefined ? { effort: modelSpec.effort } : {}),
-          ...(knowledge.supportedEfforts ? { supportedEfforts: knowledge.supportedEfforts } : {}),
-          ...(knowledge.defaultEffort ? { defaultEffort: knowledge.defaultEffort } : {}),
-          ...(knowledge.thinkingCapabilities
-            ? { thinkingCapabilities: knowledge.thinkingCapabilities }
-            : {}),
-          ...(knowledge.supportsThinkingType
-            ? { supportsThinkingType: knowledge.supportsThinkingType }
-            : {}),
-          ...(knowledge.supportsThinkingSwitch !== undefined
-            ? { supportsThinkingSwitch: knowledge.supportsThinkingSwitch }
-            : {}),
-          ...(knowledge.thinkingSwitch ? { thinkingSwitch: knowledge.thinkingSwitch } : {}),
-        }
-      : {
-          ...(modelSpec.effort !== undefined ? { reasoningEffort: modelSpec.effort } : {}),
-          ...(knowledge?.supportedReasoningEfforts
-            ? { supportedReasoningEfforts: knowledge.supportedReasoningEfforts }
-            : {}),
-          ...(knowledge?.supportsThinkingType
-            ? { supportsThinkingType: knowledge.supportsThinkingType }
-            : {}),
-          ...(knowledge?.supportsThinkingSwitch !== undefined
-            ? { supportsThinkingSwitch: knowledge.supportsThinkingSwitch }
-            : {}),
-          ...(knowledge?.thinkingSwitch ? { thinkingSwitch: knowledge.thinkingSwitch } : {}),
-        }),
-    ...(knowledge?.applyPatch === true &&
-    (effectiveTransportKind === "openai-compatible" || effectiveTransportKind === "open-responses")
-      ? { applyPatch: true }
-      : {}),
+    ...(modelSpec.effort !== undefined && !args.dryRun ? { effort: modelSpec.effort } : {}),
   };
+  const providerConfig = args.dryRun
+    ? {
+        id: providerId,
+        extensionId: "built-in/custom",
+        provider: "custom",
+        label: "Eval Dry Run",
+        config: {
+          protocol: "chat-completions",
+          baseUrl: args.dryRunApiBase ?? "http://127.0.0.1:1/v1",
+        },
+        credentials: {
+          apiKey: {
+            keyring: {
+              service: KEYRING_SERVICE,
+              account: providerInternalSlotAccount(providerId, "apiKey"),
+            },
+          },
+        },
+        models: [modelEntry],
+      }
+    : {
+        id: providerId,
+        extensionId: `built-in/${providerId}`,
+        provider: providerId,
+        config: {
+          ...(args.site ? { site: args.site } : {}),
+          ...providerToolConfig,
+        },
+        credentials: {
+          apiKey: {
+            keyring: {
+              service: KEYRING_SERVICE,
+              account: providerInternalSlotAccount(providerId, "apiKey"),
+            },
+          },
+        },
+        models: [modelEntry],
+      };
 
-  const providerConfig = {
-    ...baseProviderConfig,
-    models: [modelEntry],
-  };
-
-  const providerToolsEnabled = Boolean(args.enableProviderTools || scenario.enableProviderTools);
-  const resolvedRepoRoot = path.resolve(args.repoRoot);
   const configJson = {
     schemaVersion: 1,
     providers: [providerConfig],
     activeModel: { providerId: providerConfig.id, name: effectiveModelName },
     agents: {
       webFetch: { enabled: false },
-      providerTools: { enabled: providerToolsEnabled },
       lsp: { enabled: false },
       attribution: { commit: { enabled: false }, pr: { enabled: false } },
     },
@@ -404,7 +395,7 @@ async function main() {
     modelName: effectiveModelName,
     modelLabel: modelSpec.label,
     providerId: providerConfig.id,
-    providerToolsEnabled,
+    providerToolsEnabled: effectiveProviderToolsEnabled,
     effort: modelSpec.effort ?? null,
     scenarioId: scenario.id,
     scenarioCategory: scenario.category,
@@ -447,6 +438,39 @@ async function main() {
   await writeFile(artifactPath, JSON.stringify(artifact, null, 2), "utf8");
   process.stdout.write(`${JSON.stringify({ ok: true, cellId: artifact.cellId, score: artifact.score, passed: artifact.passed, costUsd: artifact.metrics.costUsd, durationMs })}\n`);
   process.exit(0);
+}
+
+async function resolveProviderToolConfig(repoRoot, providerId, providerToolsEnabled) {
+  const manifestPath = path.join(
+    repoRoot,
+    "extensions",
+    "providers",
+    providerId,
+    "spirit-extension.json",
+  );
+  let manifest;
+  try {
+    manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  } catch {
+    return {};
+  }
+  const providers = manifest?.manifest?.contributes?.providers;
+  const entry = Array.isArray(providers)
+    ? providers.find((item) => item?.id === providerId)
+    : undefined;
+  const properties = entry?.configSchema?.properties;
+  if (!properties || typeof properties !== "object") {
+    return {};
+  }
+  const config = {};
+  if (Object.hasOwn(properties, "perplexitySearchEnabled")) {
+    config.perplexitySearchEnabled = providerToolsEnabled;
+  }
+  if (Object.hasOwn(properties, "webSearchEnabled")) {
+    // @ai-sdk/xai Responses API rejects local function tools unless webSearchEnabled is true.
+    config.webSearchEnabled = providerId === "xai" ? true : providerToolsEnabled;
+  }
+  return config;
 }
 
 function classifyToolFailure(toolName, failed, output) {

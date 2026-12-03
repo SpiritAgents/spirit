@@ -1,11 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import {
-  extractProviderErrorDetailFromBody,
-  isNonRetryableProviderErrorCode,
-  NonRetryableProviderError,
-} from "./openai/ai-sdk-provider-error.js";
 
-/** AI SDK `maxRetries`: number of retries allowed beyond the initial request. */
+/** Default number of retries allowed beyond the initial request when observing HTTP retries. */
 export const LLM_MAX_RETRIES = 2;
 
 export type LlmRetryObserverEvent =
@@ -81,20 +76,6 @@ export async function readLlmRetryErrorMessage(response: Response): Promise<stri
 
 export async function observeLlmFetchResponse(response: Response): Promise<Response> {
   if (isRetryableLlmHttpStatus(response.status)) {
-    const clonedText = await response
-      .clone()
-      .text()
-      .catch(() => "");
-    const requestId = response.headers.get("x-request-id") ?? undefined;
-    const detail = extractProviderErrorDetailFromBody(clonedText, response.status, requestId);
-    if (isNonRetryableProviderErrorCode(detail?.code)) {
-      const errorMessage = (await readLlmRetryErrorMessage(response)) ?? `HTTP ${response.status}`;
-      throw new NonRetryableProviderError(errorMessage, {
-        ...detail,
-        status: response.status,
-      });
-    }
-
     const store = llmRetryObservationStore.getStore();
     if (store?.observer) {
       store.retryableFailureCount += 1;

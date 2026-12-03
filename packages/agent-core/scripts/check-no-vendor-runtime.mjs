@@ -1,18 +1,54 @@
 #!/usr/bin/env node
 /**
- * Structural no-vendor-runtime check: runtime code must not branch on provider identity. Builds a
- * forbidden-token list from the preset ids + declared endpoint hostnames in provider-presets.json
- * (the materialization zone) plus the legacy field/family names, and fails on any hit in the
- * runtime sources. Dependency-free (node:fs/node:path only); wired into `pnpm test` before vitest.
+ * Structural no-vendor-runtime check:
+ * 1. `packages/agent-core/package.json` and every host package under `packages/*` (excluding
+ *    `packages/provider`'s optional peer/dev dependencies for opt-in presets) declare zero
+ *    provider SDK dependencies.
+ * 2. `packages/agent-core/src` and host packages under `packages/*` have zero imports of
+ *    provider SDKs or `provider-presets`.
+ * 3. `packages/agent-core/src` and host packages have zero `extensionId` / `providerId`
+ *    branching switches or legacy vendor runtime tokens; vendor knowledge lives exclusively in
+ *    `extensions/providers/*` and `@spiritagent/provider/model-knowledge`.
+ *
+ * Dependency-free (`node:fs`, `node:path`, `node:url` only); wired into `pnpm test` before vitest.
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const agentCoreRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = join(agentCoreRoot, "..", "..");
+const packagesRoot = join(repoRoot, "packages");
+const builtInProvidersRoot = join(repoRoot, "extensions", "providers");
 
-const STATIC_TOKENS = [
+const FORBIDDEN_SDK_PATTERNS = [
+  /^@ai-sdk\//,
+  /^ai$/,
+  /^@aws-sdk\//,
+  /^@aws\/bedrock-token-generator$/,
+  /^@huggingface\/inference$/,
+  /^google-auth-library$/,
+];
+
+const HOST_PACKAGES_FOR_SOURCE_SCAN = [
+  "agent-core",
+  "config",
+  "provider-host",
+  "extensions",
+  "sessions",
+  "server",
+  "workbench",
+  "http",
+  "acp-server",
+  "web",
+  "ui",
+  "tools",
+  "code-completion",
+  "workspace",
+  "automations",
+];
+
+const LEGACY_VENDOR_TOKENS = [
   "llmVendor",
   "responsesProvider",
   "upstreamProvider",
@@ -22,83 +58,48 @@ const STATIC_TOKENS = [
   "providerUi",
   "DIRECT_THINKING_SWITCH_PROVIDERS",
   "cloudflareGatewayId",
+  "CUSTOM_PROVIDER_PRESET_ID",
+  "NON_RETRYABLE_PROVIDER_ERROR_CODES",
 ];
 
-/** Subtrees where write-time (materialization) knowledge legitimately lives. */
-const EXCLUDED_DIR_NAMES = new Set([
-  "provider-presets",
-  "model-knowledge",
-  "model-catalog",
-  "smoke",
-  "eval",
-]);
-
-function collectUrlStrings(value, out) {
-  if (typeof value === "string") {
-    if (value.startsWith("https://") || value.startsWith("http://")) {
-      out.push(value);
-    }
-    return;
-  }
-  if (Array.isArray(value)) {
-    for (const item of value) collectUrlStrings(item, out);
-    return;
-  }
-  if (typeof value === "object" && value !== null) {
-    for (const item of Object.values(value)) collectUrlStrings(item, out);
-  }
+function isForbiddenSdkName(name) {
+  return FORBIDDEN_SDK_PATTERNS.some((pattern) => pattern.test(name));
 }
 
-function hostnameOf(urlString) {
-  try {
-    return new URL(urlString).hostname;
-  } catch {
-    return undefined;
-  }
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function loadDynamicTokens() {
-  const presetsPath = join(agentCoreRoot, "src/provider-presets/provider-presets.json");
-  const presets = JSON.parse(readFileSync(presetsPath, "utf8"));
-
-  const presetIds = [];
-  const urlStrings = [];
-  for (const provider of presets.providers ?? []) {
-    if (typeof provider.id === "string") {
-      presetIds.push(provider.id);
-    }
-    collectUrlStrings(provider, urlStrings);
+function listBuiltInProviderIds() {
+  if (!existsSync(builtInProvidersRoot)) {
+    return [];
   }
-
-  // The generic openai-compatible default base URL doubles as a preset host (custom.defaultApiBase)
-  // and stays as the adapter default; it is not vendor knowledge.
-  const genericDefaultHost = hostnameOf(presets.custom?.defaultApiBase ?? "");
-  const hostnames = new Set();
-  for (const urlString of urlStrings) {
-    if (urlString.includes("{")) {
-      continue; // wizard write-time template (`{resourceName}` etc.), not a runtime fact
-    }
-    const hostname = hostnameOf(urlString);
-    if (hostname && hostname !== genericDefaultHost) {
-      hostnames.add(hostname);
-    }
-  }
-  return { presetIds, hostnames: [...hostnames] };
+  return readdirSync(builtInProvidersRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+    .map((entry) => entry.name)
+    .sort();
 }
 
 function collectSourceFiles(rootDir) {
+  if (!existsSync(rootDir)) {
+    return [];
+  }
   const files = [];
   const stack = [rootDir];
   while (stack.length > 0) {
     const dir = stack.pop();
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (entry.isDirectory()) {
-        if (!EXCLUDED_DIR_NAMES.has(entry.name)) {
-          stack.push(join(dir, entry.name));
+        if (entry.name === "node_modules" || entry.name === "dist") {
+          continue;
         }
+        stack.push(join(dir, entry.name));
         continue;
       }
-      if (entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts")) {
+      if (
+        /\.(?:ts|tsx|mts|js|mjs)$/.test(entry.name) &&
+        !/\.test\.(?:ts|tsx|mts|js|mjs)$/.test(entry.name)
+      ) {
         files.push(join(dir, entry.name));
       }
     }
@@ -106,65 +107,111 @@ function collectSourceFiles(rootDir) {
   return files;
 }
 
-function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-const { presetIds, hostnames } = loadDynamicTokens();
-
-// A preset id hits only as a standalone token: not inside an npm package name (@ai-sdk/xai), a
-// hostname segment, a longer kebab token (minimax-h3 is an upstream model name, not the preset
-// id), or an identifier (openai_sdk_responses is a trace kind, not the preset id).
-// Single-segment ids (openai, anthropic, groq, …) are intentionally NOT scanned: they are also
-// transport/protocol/adapter-namespace names, so a text scan cannot distinguish mechanism from
-// vendor identity. The static tokens + hostname scan carry the guarantee for those.
-const presetIdPatterns = presetIds
-  .filter((id) => id.includes("-"))
-  .map((id) => new RegExp(`(?<![A-Za-z0-9@/._-])${escapeRegExp(id)}(?![A-Za-z0-9_-])`));
-
-const scanRoots = [join(agentCoreRoot, "src")];
-const configSrc = join(repoRoot, "packages/config/src");
-const configTargets = [join(configSrc, "resolve-transport.ts")];
-const configCredentials = join(configSrc, "credentials");
-for (const file of collectSourceFiles(configCredentials)) {
-  configTargets.push(file);
-}
-
 const hits = [];
 
-function scanFile(filePath) {
-  const content = readFileSync(filePath, "utf8");
-  const lines = content.split("\n");
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index];
-    for (const token of STATIC_TOKENS) {
-      if (line.includes(token)) {
-        hits.push(`${relative(repoRoot, filePath)}:${index + 1} — ${token}`);
-      }
+// 1. Package manifest dependency check across packages/*
+for (const entry of readdirSync(packagesRoot, { withFileTypes: true })) {
+  if (!entry.isDirectory()) {
+    continue;
+  }
+  const pkgPath = join(packagesRoot, entry.name, "package.json");
+  if (!existsSync(pkgPath)) {
+    continue;
+  }
+  const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+  const sections =
+    entry.name === "provider"
+      ? ["dependencies"]
+      : ["dependencies", "optionalDependencies", "peerDependencies", "devDependencies"];
+  for (const section of sections) {
+    const deps = pkg[section];
+    if (!deps || typeof deps !== "object") {
+      continue;
     }
-    for (const pattern of presetIdPatterns) {
-      const match = pattern.exec(line);
-      if (match) {
-        hits.push(`${relative(repoRoot, filePath)}:${index + 1} — ${match[0]} (preset id)`);
-      }
-    }
-    for (const hostname of hostnames) {
-      if (line.includes(hostname)) {
-        hits.push(`${relative(repoRoot, filePath)}:${index + 1} — ${hostname} (preset host)`);
+    for (const depName of Object.keys(deps)) {
+      if (isForbiddenSdkName(depName)) {
+        hits.push(
+          `${relative(repoRoot, pkgPath)} — forbidden provider SDK in ${section}: ${depName}`,
+        );
       }
     }
   }
 }
 
-for (const file of collectSourceFiles(scanRoots[0])) {
-  scanFile(file);
+// 2 & 3. Source import + provider/extension branching + legacy vendor token checks
+const providerIds = listBuiltInProviderIds();
+const providerIdAlternation = providerIds.map(escapeRegExp).join("|");
+
+const IMPORT_SPECIFIER_RE = /(?:from\s+|import\s*\(\s*|require\s*\(\s*)["']([^"']+)["']/g;
+
+const PROVIDER_BRANCH_PATTERNS =
+  providerIds.length > 0
+    ? [
+        new RegExp(`\\bcase\\s+["'](?:built-in/)?(?:${providerIdAlternation})["']\\s*:`),
+        new RegExp(
+          `\\b(?:extensionId|providerId|provider)\\s*(?:===|!==|==|!=)\\s*["'](?:built-in/)?(?:${providerIdAlternation})["']`,
+        ),
+        new RegExp(
+          `["'](?:built-in/)?(?:${providerIdAlternation})["']\\s*(?:===|!==|==|!=)\\s*(?:extensionId|providerId|provider)\\b`,
+        ),
+        new RegExp(`["']built-in/(?:${providerIdAlternation})["']`),
+      ]
+    : [];
+
+function isForbiddenImportSpecifier(specifier) {
+  if (specifier.includes("provider-presets")) {
+    return true;
+  }
+  return (
+    specifier === "ai" ||
+    specifier.startsWith("ai/") ||
+    specifier.startsWith("@ai-sdk/") ||
+    specifier.startsWith("@aws-sdk/") ||
+    specifier === "@aws/bedrock-token-generator" ||
+    specifier === "@huggingface/inference" ||
+    specifier === "google-auth-library"
+  );
 }
-for (const file of configTargets) {
-  scanFile(file);
+
+let scannedFiles = 0;
+
+for (const pkgName of HOST_PACKAGES_FOR_SOURCE_SCAN) {
+  const srcDir = join(packagesRoot, pkgName, "src");
+  for (const filePath of collectSourceFiles(srcDir)) {
+    scannedFiles += 1;
+    const content = readFileSync(filePath, "utf8");
+    const lines = content.split("\n");
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index];
+      const rel = relative(repoRoot, filePath);
+
+      for (const token of LEGACY_VENDOR_TOKENS) {
+        if (line.includes(token)) {
+          hits.push(`${rel}:${index + 1} — forbidden legacy vendor token: ${token}`);
+        }
+      }
+
+      IMPORT_SPECIFIER_RE.lastIndex = 0;
+      let importMatch;
+      while ((importMatch = IMPORT_SPECIFIER_RE.exec(line)) !== null) {
+        const specifier = importMatch[1];
+        if (specifier && isForbiddenImportSpecifier(specifier)) {
+          hits.push(`${rel}:${index + 1} — forbidden provider import: ${specifier}`);
+        }
+      }
+
+      for (const pattern of PROVIDER_BRANCH_PATTERNS) {
+        const match = pattern.exec(line);
+        if (match) {
+          hits.push(`${rel}:${index + 1} — forbidden provider identity branch: ${match[0]}`);
+        }
+      }
+    }
+  }
 }
 
 if (hits.length > 0) {
-  console.error("check-no-vendor-runtime: forbidden vendor tokens in runtime sources:");
+  console.error("check-no-vendor-runtime: structural boundary violations found:");
   for (const hit of hits) {
     console.error(`  ${hit}`);
   }
@@ -172,5 +219,5 @@ if (hits.length > 0) {
 }
 
 console.log(
-  `check-no-vendor-runtime: clean (${STATIC_TOKENS.length} legacy tokens, ${presetIds.length} preset ids, ${hostnames.length} preset hosts scanned).`,
+  `check-no-vendor-runtime: clean (${HOST_PACKAGES_FOR_SOURCE_SCAN.length} packages, ${scannedFiles} source files, ${providerIds.length} built-in provider ids checked).`,
 );

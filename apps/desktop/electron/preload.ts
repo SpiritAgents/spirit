@@ -161,15 +161,6 @@ contextBridge.exposeInMainWorld("spiritDesktop", {
   disconnectProvider(request: unknown) {
     return ipcRenderer.invoke("desktop:invoke", "disconnectProvider", { request });
   },
-  beginChatGptOAuth(request?: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "beginChatGptOAuth", { request });
-  },
-  completeChatGptOAuth(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "completeChatGptOAuth", { request });
-  },
-  cancelChatGptOAuth(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "cancelChatGptOAuth", { request });
-  },
   providerListCatalog(request?: unknown) {
     return ipcRenderer.invoke("desktop:invoke", "providerListCatalog", { request });
   },

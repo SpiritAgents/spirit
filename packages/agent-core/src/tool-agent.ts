@@ -511,12 +511,22 @@ export function assistantToolCallMessageFromState(
       continue;
     }
 
-    const providerState = extractAssistantProviderState(message);
+    const providerState = isJsonObject(message.providerState)
+      ? cloneLlmProviderState(message.providerState)
+      : undefined;
+    const baseContent = createLlmMessageContentFromText(
+      typeof message.content === "string" ? message.content : "",
+    );
+    const reasoning =
+      typeof message.reasoning === "string" && message.reasoning.length > 0
+        ? message.reasoning
+        : undefined;
     return {
       role: "assistant",
-      content: createLlmMessageContentFromText(
-        typeof message.content === "string" ? message.content : "",
-      ),
+      content:
+        reasoning !== undefined
+          ? [{ type: "reasoning", text: reasoning }, ...baseContent]
+          : baseContent,
       toolCalls,
       ...(providerState !== undefined ? { providerState } : {}),
     };
@@ -535,10 +545,20 @@ export function finalAssistantHistoryMessageFromState(
       continue;
     }
 
-    const providerState = extractAssistantProviderState(message);
+    const providerState = isJsonObject(message.providerState)
+      ? cloneLlmProviderState(message.providerState)
+      : undefined;
+    const baseContent = createLlmMessageContentFromText(assistantText);
+    const reasoning =
+      typeof message.reasoning === "string" && message.reasoning.length > 0
+        ? message.reasoning
+        : undefined;
     return {
       role: "assistant",
-      content: createLlmMessageContentFromText(assistantText),
+      content:
+        reasoning !== undefined
+          ? [{ type: "reasoning", text: reasoning }, ...baseContent]
+          : baseContent,
       ...(providerState !== undefined ? { providerState } : {}),
     };
   }
@@ -1348,29 +1368,6 @@ function assistantToolCallsMatchRequests(
     const expected = calls[index];
     return expected !== undefined && toolCall.id === expected.id && toolCall.name === expected.name;
   });
-}
-
-function extractAssistantProviderState(message: JsonObject): JsonObject | undefined {
-  if (isJsonObject(message.providerState)) {
-    return cloneLlmProviderState(message.providerState);
-  }
-
-  const entries = Object.entries(message).filter(
-    ([key]) =>
-      key !== "role" &&
-      key !== "content" &&
-      key !== "tool_calls" &&
-      key !== "toolCallId" &&
-      key !== "tool_call_id" &&
-      key !== "toolCalls" &&
-      key !== "providerState",
-  );
-
-  if (entries.length === 0) {
-    return undefined;
-  }
-
-  return Object.fromEntries(entries.map(([key, value]) => [key, cloneJsonValue(value)]));
 }
 
 function truncateMessageContentForRetry(

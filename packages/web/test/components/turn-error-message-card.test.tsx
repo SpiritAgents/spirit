@@ -67,41 +67,29 @@ test("maps remaining documented SIWC error codes and preserves non-ChatGPT error
 
   rerender(
     <TurnErrorMessageCard
-      content="raw refresh reused"
-      detail={{ providerId: "chatgpt", code: "refresh_token_reused", status: 401 }}
-    />,
-  );
-  expect(screen.getByText(/authorization has expired or been revoked/i)).toBeTruthy();
-
-  rerender(
-    <TurnErrorMessageCard
       content="raw scope denied"
       detail={{ providerId: "chatgpt", code: "chatpass_v2_scope_not_authorized", status: 403 }}
     />,
   );
   expect(screen.getByText(/plan usage permission is not authorized/i)).toBeTruthy();
 
-  rerender(
-    <TurnErrorMessageCard
-      content="raw region blocked"
-      detail={{ providerId: "chatgpt", status: 403 }}
-    />,
-  );
-  expect(screen.getByText(/region or workspace policy restrictions/i)).toBeTruthy();
+  // Generic RFC 6749 OAuth error codes must preserve provider messages verbatim rather than
+  // mapping to ChatGPT-specific instructions.
+  for (const code of ["invalid_grant", "token_expired", "invalid_client", "refresh_token_reused"]) {
+    rerender(
+      <TurnErrorMessageCard
+        content={`Provider OAuth failure (${code})`}
+        detail={{ providerId: "oauth-other", code, status: 401 }}
+      />,
+    );
+    expect(screen.getByText(`Provider OAuth failure (${code})`)).toBeTruthy();
+  }
 
   rerender(
     <TurnErrorMessageCard
-      content="raw routing down"
-      detail={{ providerId: "chatgpt", status: 503 }}
+      content="Generic API error"
+      detail={{ providerId: "provider-a", status: 403 }}
     />,
   );
-  expect(screen.getByText(/temporarily unavailable/i)).toBeTruthy();
-
-  rerender(
-    <TurnErrorMessageCard
-      content="Generic OpenAI API error"
-      detail={{ providerId: "openai", status: 403 }}
-    />,
-  );
-  expect(screen.getByText("Generic OpenAI API error")).toBeTruthy();
+  expect(screen.getByText("Generic API error")).toBeTruthy();
 });

@@ -1,9 +1,4 @@
-import type {
-  ChatArchive,
-  LlmActiveSkill,
-  RuntimeEvent,
-  SpiritLlmTransport,
-} from "@spiritagent/agent-core";
+import type { ChatArchive, LlmActiveSkill, RuntimeEvent } from "@spiritagent/agent-core";
 import type { StoredSessionKind } from "@spiritagent/api/stored-sessions";
 import type { DesktopToolRequest } from "./contracts.js";
 import type { ApprovalLevel } from "@spiritagent/api/approval-level";
@@ -90,7 +85,6 @@ export interface SessionBundle {
   runtime?: DesktopHostRuntime;
   /** Fingerprint of host config used when `runtime` was last built for this bundle. */
   runtimeActivationSignature?: string;
-  runtimeTransport?: SpiritLlmTransport;
   toolExecutor?: DesktopToolExecutor;
   toolExecutorWorkspaceRoot?: string;
   cachedTodoSnapshot?: import("../types.js").ConversationTodoSnapshot;

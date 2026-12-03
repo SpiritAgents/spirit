@@ -59,10 +59,10 @@ export async function startDaemonHost(options = {}) {
       providers: [
         {
           id: "fixture",
-          transportKind: "openai-compatible",
-          sdk: "@ai-sdk/openai-compatible",
-          apiBase: "https://fixture.invalid/v1",
-          apiKey: "fixture-key",
+          extensionId: "built-in/custom",
+          provider: "custom",
+          config: { protocol: "chat-completions", baseUrl: "https://fixture.invalid/v1" },
+          credentials: { apiKey: { value: "fixture-key" } },
           models: [{ name: "fixture-model" }],
         },
       ],

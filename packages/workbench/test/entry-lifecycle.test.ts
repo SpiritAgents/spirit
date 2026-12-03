@@ -81,17 +81,30 @@ async function waitForExit(
   }
 }
 
+async function waitForPidExit(pid: number, timeoutMs = 3_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 async function cleanup(dataDir: string, child?: ChildProcess): Promise<void> {
   child?.kill("SIGTERM");
-  for (const instance of await listInstances(dataDir)) {
+  const instances = await listInstances(dataDir);
+  for (const instance of instances) {
     try {
       process.kill(instance.pid, "SIGTERM");
     } catch {
       // The daemon may already have exited.
     }
   }
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  await rm(dataDir, { recursive: true, force: true });
+  await Promise.all(instances.map((instance) => waitForPidExit(instance.pid)));
+  await rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }
 
 async function waitForHostAvailability(dataDir: string, expected: boolean): Promise<boolean> {

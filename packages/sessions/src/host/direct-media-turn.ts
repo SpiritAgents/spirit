@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 
 import {
+  createLlmImageContentPart,
   createLlmMessageContentFromText,
-  createLlmTransport,
+  createLlmTextContentPart,
+  createLlmVideoContentPart,
   createToolExecutionTextOutput,
   DEFAULT_IMAGE_GENERATION_SIZE,
   type ImageGenerationRequest,
@@ -12,29 +14,29 @@ import {
   type StoredLlmMessageArchiveEntry,
   type ToolExecutionOutput,
 } from "@spiritagent/agent-core";
+import type {
+  ProviderImageGenerationResult,
+  ProviderVideoGenerationResult,
+} from "@spiritagent/provider";
 
 import i18n from "../lib/i18n-host.js";
 import {
   resolveComposerDirectMediaTool,
   type DirectMediaTool,
 } from "../lib/composer-direct-media.js";
-import type { LlmTransportConfig } from "@spiritagent/agent-core";
 
 import type { DesktopToolRequest } from "./contracts.js";
-import {
-  modelCapabilitiesFromConfig,
-  type DirectMediaTool as HostDirectMediaTool,
-} from "./model-config.js";
+import type { DirectMediaTool as HostDirectMediaTool } from "./model-config.js";
 import { deriveSessionTitleFallbackSeed } from "../session-title.js";
 import { DRAFT_SESSION_DISPLAY_NAME, type SessionBundle } from "./session-bundle.js";
 import { updateDaemonSession } from "./daemon-sessions.js";
+import { sharedDesktopServerClient } from "./remote-runtime.js";
 import { isWorktreeBootstrapInFlight } from "./worktree-bootstrap-card.js";
 import { syncRuntimeHistoryFromBundleArchive } from "./conversation-continuation.js";
 import type { SessionTurnOrchestratorContext } from "./session-turn-orchestrator.js";
-import type { DesktopConfigFile } from "./storage.js";
-import type { ModelProfileSnapshot, ModelRef } from "../types.js";
+import { spiritDataDir, type DesktopConfigFile } from "./storage.js";
+import type { ModelRef } from "../types.js";
 import { flattenProviders, resolveModelProfile } from "./model-config-access.js";
-import type { DesktopToolExecutor } from "./tool-executor.js";
 
 export interface DirectMediaTurnInput {
   bundle: SessionBundle;
@@ -46,48 +48,6 @@ export interface DirectMediaTurnInput {
     ImageGenerationRequest,
     "count" | "outputFormat" | "reasoningStrength" | "responseFormat"
   >;
-}
-
-/**
- * Media-only turn shell: the resolved profile carries the materialized apiBase; the generation
- * backend reads the `imageGeneration` / `videoGeneration` sub-config off the transport config.
- * The provider entry's declared `imageApi` / `videoApi` shape names key the backend registry
- * (absent = the default `openai-images` shape; unknown shape names fail fast in agent-core).
- */
-function buildMediaOnlyTransportConfig(
-  toolName: DirectMediaTool,
-  input: { profile: ModelProfileSnapshot; apiKey: string },
-): LlmTransportConfig {
-  const subConfig = {
-    apiKey: input.apiKey,
-    model: input.profile.name,
-    baseUrl: input.profile.apiBase,
-    ...(input.profile.capabilities
-      ? { modelCapabilities: modelCapabilitiesFromConfig(input.profile.capabilities) }
-      : {}),
-  };
-  const shell = {
-    transportKind: "openai-compatible" as const,
-    apiKey: input.apiKey,
-    model: input.profile.name,
-    baseUrl: input.profile.apiBase,
-  };
-  if (toolName === "generate_image") {
-    return {
-      ...shell,
-      imageGeneration: {
-        ...subConfig,
-        ...(input.profile.imageApi !== undefined ? { imageApi: input.profile.imageApi } : {}),
-      },
-    } as LlmTransportConfig;
-  }
-  return {
-    ...shell,
-    videoGeneration: {
-      ...subConfig,
-      ...(input.profile.videoApi !== undefined ? { videoApi: input.profile.videoApi } : {}),
-    },
-  } as LlmTransportConfig;
 }
 
 function buildMediaToolRequest(input: DirectMediaTurnInput): DesktopToolRequest {
@@ -219,15 +179,46 @@ async function validateDirectMediaTurnSetup(
   const config = ctx.requireConfig();
   const profile = resolveModelProfile(config, config.activeModel);
   if (!profile) {
-    throw new Error(i18n.t("error.modelNotFound", { model: config.activeModel.name }));
-  }
-
-  const apiKey = await ctx.resolveApiKeyForConfigModel(profile.ref);
-  if (!apiKey) {
-    throw new Error(i18n.t("error.apiKeyNotConfigured"));
+    throw new Error(i18n.t("error.modelNotFound", { model: config.activeModel?.name ?? "" }));
   }
 
   await ctx.ensureToolExecutor(input.bundle);
+}
+
+function outputFromImageResult(result: ProviderImageGenerationResult): ToolExecutionOutput {
+  const paths = result.images.map((item) => item.asset.id).filter((id) => id.trim().length > 0);
+  if (paths.length === 0) {
+    throw new Error("Image generation returned no images.");
+  }
+  const summaryText =
+    paths.length === 1
+      ? `Generated image saved to ${paths[0]}`
+      : `Generated ${paths.length} images:\n${paths.map((p) => `- ${p}`).join("\n")}`;
+  return {
+    content: [
+      createLlmTextContentPart(summaryText),
+      ...paths.map((p) => createLlmImageContentPart(p)),
+    ],
+    summaryText,
+  };
+}
+
+function outputFromVideoResult(result: ProviderVideoGenerationResult): ToolExecutionOutput {
+  const paths = result.videos.map((item) => item.asset.id).filter((id) => id.trim().length > 0);
+  if (paths.length === 0) {
+    throw new Error("Video generation returned no videos.");
+  }
+  const summaryText =
+    paths.length === 1
+      ? `Generated video saved to ${paths[0]}`
+      : `Generated ${paths.length} videos:\n${paths.map((p) => `- ${p}`).join("\n")}`;
+  return {
+    content: [
+      createLlmTextContentPart(summaryText),
+      ...paths.map((p) => createLlmVideoContentPart(p)),
+    ],
+    summaryText,
+  };
 }
 
 async function runDirectMediaGeneration(
@@ -239,42 +230,44 @@ async function runDirectMediaGeneration(
   const config = ctx.requireConfig();
   const profile = resolveModelProfile(config, config.activeModel);
   if (!profile) {
-    throw new Error(i18n.t("error.modelNotFound", { model: config.activeModel.name }));
+    throw new Error(i18n.t("error.modelNotFound", { model: config.activeModel?.name ?? "" }));
   }
 
-  const apiKey = await ctx.resolveApiKeyForConfigModel(profile.ref);
-  if (!apiKey) {
-    throw new Error(i18n.t("error.apiKeyNotConfigured"));
-  }
-
-  const mediaTransportConfig = buildMediaOnlyTransportConfig(input.toolName, {
-    profile,
-    apiKey,
-  });
-  const toolExecutor = (await ctx.ensureToolExecutor(input.bundle)) as DesktopToolExecutor;
-  const llmTransport = input.bundle.runtimeTransport ?? createLlmTransport();
   const orchestration = ctx.orchestrationFor(input.bundle);
 
   try {
+    const client = await sharedDesktopServerClient(spiritDataDir());
     let output: ToolExecutionOutput;
     if (input.toolName === "generate_image") {
-      const imageRequest: ImageGenerationRequest = {
-        prompt: input.prompt,
-        size: DEFAULT_IMAGE_GENERATION_SIZE,
-        ...input.imageOptions,
-        ...(input.referenceImagePaths && input.referenceImagePaths.length > 0
-          ? { referenceImages: input.referenceImagePaths.map((path) => ({ path })) }
-          : {}),
-      };
-      output = await llmTransport.generateImage(mediaTransportConfig, imageRequest, (saveRequest) =>
-        toolExecutor.saveGeneratedImage(saveRequest),
+      const response = await client.call<ProviderImageGenerationResult>(
+        "provider.media.generateImage",
+        {
+          instanceId: profile.ref.providerId,
+          model: profile.ref.name,
+          prompt: input.prompt,
+          size: DEFAULT_IMAGE_GENERATION_SIZE,
+          ...(input.imageOptions?.count !== undefined ? { count: input.imageOptions.count } : {}),
+          ...(input.imageOptions?.outputFormat !== undefined
+            ? { outputFormat: input.imageOptions.outputFormat }
+            : {}),
+          ...(input.referenceImagePaths && input.referenceImagePaths.length > 0
+            ? {
+                referenceImages: input.referenceImagePaths.map((p) => ({ id: p })),
+              }
+            : {}),
+        },
       );
+      output = outputFromImageResult(response);
     } else {
-      output = await llmTransport.generateVideo(
-        mediaTransportConfig,
-        { prompt: input.prompt },
-        (saveRequest) => toolExecutor.saveGeneratedVideo(saveRequest),
+      const response = await client.call<ProviderVideoGenerationResult>(
+        "provider.media.generateVideo",
+        {
+          instanceId: profile.ref.providerId,
+          model: profile.ref.name,
+          prompt: input.prompt,
+        },
       );
+      output = outputFromVideoResult(response);
     }
 
     const execution = buildMediaToolExecution(toolCallId, input.toolName, request, output, false);
@@ -356,7 +349,7 @@ async function finishDirectMediaTurn(
   }
 }
 
-/** Runs a full direct-media turn synchronously (tests and legacy call paths). */
+/** Runs a full direct-media turn synchronously. */
 export async function executeDirectMediaTurn(
   ctx: SessionTurnOrchestratorContext,
   input: DirectMediaTurnInput,
@@ -368,7 +361,7 @@ export async function executeDirectMediaTurn(
 
 /**
  * Consistent with LLM streaming turns: validate and show the tool card, then return the snapshot immediately;
- * the long-running generateImage/generateVideo completes in the background without holding runSerialized.
+ * the long-running media generation completes in the background without holding runSerialized.
  */
 export async function startComposerDirectMediaTurn(
   ctx: SessionTurnOrchestratorContext,
@@ -386,6 +379,9 @@ export function shouldUseComposerDirectMediaTurn(
   config: DesktopConfigFile,
   activeModel: ModelRef,
   explicitWorkspaceFiles: number | readonly PendingWorkspaceFile[],
+  options?: {
+    resolveModelCapabilities?: (ref: ModelRef) => readonly string[] | undefined;
+  },
 ): DirectMediaTool | null {
   const activeProfile = resolveModelProfile(config, activeModel);
   if (!activeProfile) {
@@ -393,8 +389,9 @@ export function shouldUseComposerDirectMediaTurn(
   }
   const directMediaTool = resolveComposerDirectMediaTool(activeModel, {
     models: flattenProviders(config).map((model) => ({
+      providerId: model.providerId,
       name: model.name,
-      capabilities: model.capabilities,
+      capabilities: model.capabilities ?? options?.resolveModelCapabilities?.(model.ref),
     })),
     imageGenerationModel: config.imageGenerationModel,
     videoGenerationModel: config.videoGenerationModel,
@@ -406,14 +403,13 @@ export function shouldUseComposerDirectMediaTurn(
     typeof explicitWorkspaceFiles === "number"
       ? explicitWorkspaceFiles
       : explicitWorkspaceFiles.length;
-  const museImageReferences =
+  const imageReferencesOnly =
     directMediaTool === "generate_image" &&
-    resolveModelProfile(config, config.imageGenerationModel)?.imageApi === "meta-images" &&
     typeof explicitWorkspaceFiles !== "number" &&
     explicitWorkspaceFiles.length > 0 &&
     explicitWorkspaceFiles.length <= 10 &&
     explicitWorkspaceFiles.every((file) => file.kind === "image");
-  if (attachmentCount > 0 && !museImageReferences) {
+  if (attachmentCount > 0 && !imageReferencesOnly) {
     console.warn("[desktop][composer-direct-media] attachments present; falling back to chat", {
       activeModel: activeProfile.name,
       tool: directMediaTool,

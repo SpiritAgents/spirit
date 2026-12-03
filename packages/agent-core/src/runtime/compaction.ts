@@ -2,6 +2,7 @@ import { setImmediate as waitForImmediate } from "node:timers/promises";
 
 import { MANUAL_COMPACTION_SKIPPED_STATUS } from "../compaction-ui-status.js";
 import type { CompactHistoryManualContext, LlmMessage } from "../ports.js";
+import { findCompactSummaryTextInHistory } from "../provider-transport.js";
 import { resolveHookSessionContext } from "../hooks/integration.js";
 import {
   prepareToolOutputTruncationForHistory,
@@ -137,7 +138,7 @@ export async function compactHistoryImmediate<Config, State, ToolRequest>(
   if (result.droppedMessages > 0) {
     runtime.options.nestedAgentsTracker?.resetForCompaction();
   }
-  const summary = runtime.options.llmTransport.compactSummaryText(runtime.historyStore);
+  const summary = findCompactSummaryTextInHistory(runtime.historyStore);
   return buildCompactionRecord(result, summary, transcriptDirPath);
 }
 
@@ -249,7 +250,7 @@ export function launchHistoryCompaction<Config, State, ToolRequest>(
         return;
       }
 
-      const summary = runtime.options.llmTransport.compactSummaryText(history);
+      const summary = findCompactSummaryTextInHistory(history);
       pending.compactedHistory = cloneHistory(history);
       pending.result = buildCompactionRecord(result, summary, transcriptDirPath);
     } catch (error: unknown) {

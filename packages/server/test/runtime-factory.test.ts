@@ -1,101 +1,177 @@
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
 
-import {
-  deriveSessionPromptCacheKey,
-  getTransportConfigPromptCacheKey,
-} from "@spiritagent/agent-core";
-import {
-  providerInternalKeyAccount,
-  setKeyringStoreForTests,
-} from "@spiritagent/config/credentials";
+import { deriveSessionPromptCacheKey } from "@spiritagent/agent-core";
+import { setKeyringStoreForTests } from "@spiritagent/config/credentials";
 
+import { DaemonExtensionRuntime } from "../src/extension-runtime.js";
+import { DaemonProviderRuntime } from "../src/provider-runtime.js";
 import { createServerRuntime } from "../src/runtime-factory.js";
 
-const fixtures = [
-  {
-    providerId: "moonshot-ai",
-    sdk: "@ai-sdk/moonshotai",
-    apiBase: "https://api.moonshot.cn/v1",
-    model: "kimi-k3",
-  },
-  {
-    providerId: "kimi-code",
-    sdk: "@ai-sdk/openai-compatible",
-    apiBase: "https://api.kimi.com/coding/v1",
-    model: "k3",
-  },
-  {
-    providerId: "vercel-ai-gateway",
-    sdk: "@ai-sdk/gateway",
-    apiBase: "https://ai-gateway.vercel.sh/v1",
-    defaultTransport: "open-responses",
-    options: { applyPatch: true },
-    model: "openai/gpt-5.4",
-  },
-] as const;
-
-for (const fixture of fixtures) {
-  test(`server export uses the config provider id for ${fixture.providerId}`, async () => {
-    const spiritDataDir = mkdtempSync(join(tmpdir(), "rf-"));
-    const workspaceRoot = mkdtempSync(join(tmpdir(), "spirit-server-host-prompt-ws-"));
-    writeFileSync(
-      join(spiritDataDir, "config.json"),
-      JSON.stringify({
-        schemaVersion: 1,
-        providers: [
-          {
-            id: fixture.providerId,
-            apiBase: fixture.apiBase,
-            sdk: fixture.sdk,
-            models: [{ name: fixture.model }],
+function installFakeProviderExtension(root: string): {
+  emptyBuiltInRoot: string;
+  extDir: string;
+} {
+  const emptyBuiltInRoot = join(root, "built-in");
+  mkdirSync(join(emptyBuiltInRoot, ".spirit"), { recursive: true });
+  writeFileSync(
+    join(emptyBuiltInRoot, ".spirit", "marketplace.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      name: "built-in",
+      displayName: "Built-in",
+      extensions: [],
+    }),
+  );
+  const extDir = join(root, "ext-src", "studio-provider");
+  mkdirSync(join(extDir, ".spirit"), { recursive: true });
+  writeFileSync(
+    join(extDir, "package.json"),
+    JSON.stringify({ name: "studio-provider", version: "1.0.0", main: "index.mjs" }),
+  );
+  writeFileSync(join(extDir, "icon.svg"), `<svg xmlns="http://www.w3.org/2000/svg"></svg>\n`);
+  writeFileSync(
+    join(extDir, ".spirit", "extension.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      sourceId: "built-in",
+      name: "studio-provider",
+      version: "1.0.0",
+      displayName: { message: "metadata.displayName" },
+      description: { message: "metadata.description" },
+      keywords: [{ message: "metadata.keyword" }],
+      defaultLocale: "en",
+      messages: {
+        en: {
+          metadata: {
+            displayName: "Studio Provider Extension",
+            description: "Synthetic provider for runtime-factory tests.",
+            keyword: "provider",
           },
-        ],
-        activeModel: { providerId: fixture.providerId, name: fixture.model },
-      }),
-    );
-    setKeyringStoreForTests({
-      getPassword: (_service, account) =>
-        account === providerInternalKeyAccount(fixture.providerId) ? "test-key" : undefined,
-      setPassword: () => {},
-      deletePassword: () => {},
-    });
-
-    let result: Awaited<ReturnType<typeof createServerRuntime>> | undefined;
-    try {
-      const sessionId = randomUUID();
-      result = await createServerRuntime({
-        workspaceRoot,
-        spiritDataDir,
-        sessionId,
-        hostKind: "desktop",
-        approvalLevel: "default",
-        onEvent: () => {},
-      });
-      assert.equal(
-        getTransportConfigPromptCacheKey(result.transportConfig),
-        deriveSessionPromptCacheKey(sessionId),
-      );
-      const exported = (await result.exportState()) as {
-        systemPrompts: Record<string, unknown>;
-      };
-      const prompt = exported.systemPrompts.tool_agent;
-      assert.ok(typeof prompt === "string");
-      assert.match(
-        prompt,
-        new RegExp(`The user's model is ${fixture.model} from ${fixture.providerId}\\.`),
-      );
-      assert.doesNotMatch(prompt, /@ai-sdk\//);
-      if (fixture.providerId === "vercel-ai-gateway") {
-        assert.equal(exported.systemPrompts.applyPatchFileTools, undefined);
-      }
-    } finally {
-      await result?.dispose();
-      setKeyringStoreForTests(undefined);
-    }
-  });
+          provider: {
+            displayName: "Studio Engine",
+            keyLabel: "API Key",
+          },
+        },
+      },
+      manifest: {
+        supportedHosts: ["cli", "desktop"],
+        requestedCapabilities: ["provider"],
+        contributes: {
+          providers: [
+            {
+              id: "studio",
+              displayName: { message: "provider.displayName" },
+              icon: { type: "file", path: "icon.svg" },
+              capabilities: ["chat"],
+              models: { catalog: false, manual: true },
+              credentialSlots: [{ key: "apiKey", required: true }],
+              connectForm: {
+                fields: [
+                  {
+                    key: "apiKey",
+                    kind: "secret",
+                    target: "credential",
+                    label: { message: "provider.keyLabel" },
+                    required: true,
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    }),
+  );
+  writeFileSync(
+    join(extDir, "index.mjs"),
+    `export default {
+      createProvider() {
+        return {
+          chat: {
+            async *streamTurn() {
+              yield { type: "text-delta", text: "ok" };
+              yield { type: "finish", finishReason: "stop" };
+            },
+          },
+        };
+      },
+    };\n`,
+  );
+  return { emptyBuiltInRoot, extDir };
 }
+
+test("server export uses the provider contribution display name and derives session prompt cache key", async () => {
+  const root = mkdtempSync(join(tmpdir(), "rf-"));
+  const spiritDataDir = join(root, "data");
+  const workspaceRoot = join(root, "ws");
+  mkdirSync(spiritDataDir, { recursive: true });
+  mkdirSync(workspaceRoot, { recursive: true });
+  const { emptyBuiltInRoot, extDir } = installFakeProviderExtension(root);
+
+  writeFileSync(
+    join(spiritDataDir, "config.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      providers: [
+        {
+          id: "studio",
+          extensionId: "built-in/studio-provider",
+          provider: "studio",
+          config: {},
+          credentials: { apiKey: { value: "test-key" } },
+          models: [{ name: "studio-chat-1" }],
+        },
+      ],
+      activeModel: { providerId: "studio", name: "studio-chat-1" },
+    }),
+  );
+  setKeyringStoreForTests({
+    getPassword: () => undefined,
+    setPassword: () => {},
+    deletePassword: () => {},
+  });
+
+  const extensionRuntime = new DaemonExtensionRuntime({
+    spiritDataDir,
+    builtInRegistryRoot: emptyBuiltInRoot,
+  });
+  await extensionRuntime.manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+  const providerRuntime = new DaemonProviderRuntime({
+    spiritDataDir,
+    extensionRuntime,
+  });
+
+  let result: Awaited<ReturnType<typeof createServerRuntime>> | undefined;
+  try {
+    const sessionId = randomUUID();
+    result = await createServerRuntime({
+      workspaceRoot,
+      spiritDataDir,
+      sessionId,
+      hostKind: "desktop",
+      approvalLevel: "default",
+      extensionRuntime,
+      providerRuntime,
+      onEvent: () => {},
+    });
+    assert.equal(result.transportConfig.promptCacheKey, deriveSessionPromptCacheKey(sessionId));
+    const exported = (await result.exportState()) as {
+      systemPrompts: Record<string, unknown>;
+    };
+    const prompt = exported.systemPrompts.tool_agent;
+    assert.ok(typeof prompt === "string");
+    assert.match(prompt, /The user's model is studio-chat-1 from Studio Engine\./);
+    assert.doesNotMatch(prompt, /@ai-sdk\//);
+  } finally {
+    setKeyringStoreForTests(undefined);
+    await result?.dispose();
+    await providerRuntime.dispose();
+    await extensionRuntime.dispose();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

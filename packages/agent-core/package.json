@@ -21,93 +21,9 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./reasoning-effort": {
-      "types": "./dist/reasoning-effort.d.ts",
-      "default": "./dist/reasoning-effort.js"
-    },
-    "./model-effort": {
-      "types": "./dist/model-effort.d.ts",
-      "default": "./dist/model-effort.js"
-    },
-    "./thinking-switch": {
-      "types": "./dist/thinking-switch.d.ts",
-      "default": "./dist/thinking-switch.js"
-    },
-    "./model-service-tier": {
-      "types": "./dist/model-service-tier.d.ts",
-      "default": "./dist/model-service-tier.js"
-    },
-    "./provider-tools": {
-      "types": "./dist/provider-tools/index.d.ts",
-      "default": "./dist/provider-tools/index.js"
-    },
-    "./file-upload": {
-      "types": "./dist/file-upload/index.d.ts",
-      "default": "./dist/file-upload/index.js"
-    },
-    "./model-knowledge": {
-      "types": "./dist/model-knowledge/index.d.ts",
-      "default": "./dist/model-knowledge/index.js"
-    },
-    "./model-catalog": {
-      "types": "./dist/model-catalog/index.d.ts",
-      "default": "./dist/model-catalog/index.js"
-    },
-    "./model-catalog/openai-models": {
-      "types": "./dist/model-catalog/openai-models.d.ts",
-      "default": "./dist/model-catalog/openai-models.js"
-    },
-    "./model-catalog/openai-api-base": {
-      "types": "./dist/model-catalog/openai-api-base.d.ts",
-      "default": "./dist/model-catalog/openai-api-base.js"
-    },
-    "./model-catalog/google-gemini-endpoints": {
-      "types": "./dist/model-catalog/google-gemini-endpoints.d.ts",
-      "default": "./dist/model-catalog/google-gemini-endpoints.js"
-    },
-    "./model-catalog/google-vertex-endpoints": {
-      "types": "./dist/model-catalog/google-vertex-endpoints.d.ts",
-      "default": "./dist/model-catalog/google-vertex-endpoints.js"
-    },
-    "./model-catalog/google-vertex-models": {
-      "types": "./dist/model-catalog/google-vertex-models.d.ts",
-      "default": "./dist/model-catalog/google-vertex-models.js"
-    },
-    "./model-catalog/bedrock-models": {
-      "types": "./dist/model-catalog/bedrock-models.d.ts",
-      "default": "./dist/model-catalog/bedrock-models.js"
-    },
-    "./model-catalog/bedrock-region": {
-      "types": "./dist/model-catalog/bedrock-region.d.ts",
-      "default": "./dist/model-catalog/bedrock-region.js"
-    },
-    "./model-catalog/bedrock-mantle": {
-      "types": "./dist/model-catalog/bedrock-mantle.d.ts",
-      "default": "./dist/model-catalog/bedrock-mantle.js"
-    },
-    "./model-catalog/id-display-title": {
-      "types": "./dist/model-catalog/id-display-title.d.ts",
-      "default": "./dist/model-catalog/id-display-title.js"
-    },
-    "./model-catalog/well-known-casing": {
-      "types": "./dist/model-catalog/well-known-casing.d.ts",
-      "default": "./dist/model-catalog/well-known-casing.js"
-    },
-    "./provider-presets": {
-      "types": "./dist/provider-presets/index.d.ts",
-      "default": "./dist/provider-presets/index.js"
-    },
     "./shell-tool-result": {
       "types": "./dist/shell-tool-result.d.ts",
       "default": "./dist/shell-tool-result.js"
-    },
-    "./azure-resource": {
-      "types": "./dist/azure-resource.d.ts",
-      "default": "./dist/azure-resource.js"
-    },
-    "./cloudflare-ai-gateway-resource": {
-      "types": "./dist/cloudflare-ai-gateway-resource.d.ts",
-      "default": "./dist/cloudflare-ai-gateway-resource.js"
     },
     "./host-bridge": {
       "types": "./dist/host-bridge-public.d.ts",
@@ -131,67 +47,23 @@
     "test": "node scripts/check-no-vendor-runtime.mjs && vitest run",
     "test:file": "vitest run",
     "prepublishOnly": "pnpm run build && node ../../scripts/publish/assert-no-workspace-deps.mjs",
-    "smoke:contract": "npm run build && node dist/smoke/contract/ai-sdk-openai-smoke.js && node dist/smoke/contract/ai-sdk-openai-json-schema-smoke.js && node dist/smoke/contract/ai-sdk-openai-streaming-smoke.js && node dist/smoke/contract/ai-sdk-openai-stream-reasoning-only-smoke.js && node dist/smoke/contract/ai-sdk-deepseek-streaming-smoke.js && node dist/smoke/contract/ai-sdk-deepseek-responses-smoke.js && node dist/smoke/contract/ai-sdk-anthropic-streaming-smoke.js && node dist/smoke/contract/ai-sdk-bedrock-streaming-smoke.js && node dist/smoke/contract/ai-sdk-google-streaming-smoke.js && node dist/smoke/contract/ai-sdk-google-vertex-streaming-smoke.js && node dist/smoke/contract/ai-sdk-open-responses-smoke.js && node dist/smoke/contract/ai-sdk-openai-responses-smoke.js && node dist/smoke/contract/ai-sdk-openai-responses-incremental-smoke.js && node dist/smoke/contract/ai-sdk-openai-apply-patch-smoke.js && node dist/smoke/contract/ai-sdk-gateway-apply-patch-smoke.js && node dist/smoke/contract/ai-sdk-gateway-web-search-smoke.js && node dist/smoke/contract/ai-sdk-openrouter-apply-patch-smoke.js && node dist/smoke/contract/ai-sdk-open-responses-streaming-smoke.js && node dist/smoke/contract/ai-sdk-alibaba-built-in-tools-smoke.js",
-    "smoke:runtime": "npm run build && node dist/smoke/runtime/ai-sdk-openai-runtime-smoke.js && node dist/smoke/runtime/runtime-parity-smoke.js",
+    "smoke:runtime": "npm run build && node dist/smoke/runtime/provider-runtime-smoke.js && node dist/smoke/runtime/runtime-parity-smoke.js",
     "smoke:host-config": "npm run build && node dist/smoke/host-config/mcp-missing-env-smoke.js && node dist/smoke/host-config/mcp-stdio-cwd-smoke.js",
     "smoke:lsp": "pnpm --filter @spiritagent/lsp run smoke:lsp",
-    "smoke:offline": "npm run smoke:contract && npm run smoke:runtime && npm run smoke:host-config",
-    "smoke:live": "npm run smoke:live:openai-compatible",
-    "smoke:live:anthropic": "npm run build && node dist/smoke/live/ai-sdk-anthropic-live-smoke.js",
-    "smoke:live:bedrock": "npm run build && node dist/smoke/live/ai-sdk-bedrock-live-smoke.js",
-    "smoke:live:openai-compatible": "npm run build && node dist/smoke/live/ai-sdk-openai-compatible-live-smoke.js",
-    "smoke:live:minimax-web-search": "npm run build && node dist/smoke/live/ai-sdk-minimax-web-search-live-smoke.js",
+    "smoke:offline": "npm run smoke:runtime && npm run smoke:host-config",
     "eval:scenario:validate": "npm run build && node dist/eval/validate-scenario.js",
     "eval:compare:dry-run": "npm run build && node dist/eval/compare-dry-run.js",
-    "smoke:ai-sdk:openai:runtime": "npm run build && node dist/smoke/runtime/ai-sdk-openai-runtime-smoke.js",
-    "smoke:ai-sdk:openai": "npm run build && node dist/smoke/contract/ai-sdk-openai-smoke.js",
-    "smoke:ai-sdk:openai:json-schema": "npm run build && node dist/smoke/contract/ai-sdk-openai-json-schema-smoke.js",
-    "smoke:ai-sdk:openai:streaming": "npm run build && node dist/smoke/contract/ai-sdk-openai-streaming-smoke.js",
-    "smoke:ai-sdk:openai:stream-reasoning-only": "npm run build && node dist/smoke/contract/ai-sdk-openai-stream-reasoning-only-smoke.js",
-    "smoke:ai-sdk:deepseek:streaming": "npm run build && node dist/smoke/contract/ai-sdk-deepseek-streaming-smoke.js",
-    "smoke:ai-sdk:openai:all": "npm run smoke:ai-sdk:openai && npm run smoke:ai-sdk:openai:streaming && npm run smoke:ai-sdk:openai:stream-reasoning-only",
-    "smoke:ai-sdk:anthropic:streaming": "npm run build && node dist/smoke/contract/ai-sdk-anthropic-streaming-smoke.js",
-    "smoke:ai-sdk:open-responses": "npm run build && node dist/smoke/contract/ai-sdk-open-responses-smoke.js",
-    "smoke:ai-sdk:openai-responses": "npm run build && node dist/smoke/contract/ai-sdk-openai-responses-smoke.js",
-    "smoke:ai-sdk:open-responses:streaming": "npm run build && node dist/smoke/contract/ai-sdk-open-responses-streaming-smoke.js",
     "smoke:runtime:parity": "npm run build && node dist/smoke/runtime/runtime-parity-smoke.js",
     "smoke:mcp:missing-env": "npm run build && node dist/smoke/host-config/mcp-missing-env-smoke.js",
     "notice": "node scripts/gen-notice.mjs",
     "notice:production": "node scripts/gen-notice.mjs --production"
   },
   "dependencies": {
-    "@ai-sdk/alibaba": "2.0.65",
-    "@ai-sdk/amazon-bedrock": "5.0.113",
-    "@ai-sdk/anthropic": "4.0.78",
-    "@ai-sdk/azure": "4.0.99",
-    "@ai-sdk/baseten": "2.1.45",
-    "@ai-sdk/cerebras": "3.0.85",
-    "@ai-sdk/cohere": "4.0.59",
-    "@ai-sdk/deepinfra": "3.0.67",
-    "@ai-sdk/deepseek": "3.0.63",
-    "@ai-sdk/fireworks": "3.0.70",
-    "@ai-sdk/gateway": "4.0.110",
-    "@ai-sdk/google": "4.0.124",
-    "@ai-sdk/google-vertex": "5.0.144",
-    "@ai-sdk/groq": "4.0.59",
-    "@ai-sdk/huggingface": "2.0.67",
-    "@ai-sdk/minimax": "3.0.55",
-    "@ai-sdk/moonshotai": "3.0.67",
-    "@ai-sdk/open-responses": "2.0.63",
-    "@ai-sdk/openai": "4.0.91",
-    "@ai-sdk/openai-compatible": "3.0.67",
-    "@ai-sdk/togetherai": "3.0.68",
-    "@ai-sdk/xai": "5.0.20",
-    "@aws-sdk/client-bedrock": "3.1103.0",
-    "@aws/bedrock-token-generator": "1.1.0",
-    "@huggingface/inference": "4.13.32",
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/ext-apps": "2.1.0",
     "@spiritagent/code-mode": "workspace:*",
     "@spiritagent/product": "workspace:*",
     "@spiritagent/provider": "workspace:*",
-    "ai": "7.0.137",
-    "google-auth-library": "10.9.1",
     "undici": "8.12.2",
     "zod": "4.6.6"
   },

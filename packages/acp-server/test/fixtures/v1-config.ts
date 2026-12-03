@@ -13,11 +13,16 @@ export function v1ConfigFixture(input: {
   };
 }
 
-export function openAiProvider(models: ProviderEntry["models"]): ProviderEntry {
+export function customFixtureProvider(
+  models: ProviderEntry["models"],
+  options?: { id?: string; apiKey?: string },
+): ProviderEntry {
   return {
-    id: "openai",
-    apiBase: "https://api.openai.com/v1",
-    transportKind: "open-responses",
+    id: options?.id ?? "fixture",
+    extensionId: "built-in/custom",
+    provider: "custom",
+    config: { protocol: "responses", baseUrl: "https://fixture.invalid/v1" },
+    credentials: { apiKey: { value: options?.apiKey ?? "stored-key" } },
     models,
   };
 }

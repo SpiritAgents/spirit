@@ -67,15 +67,6 @@ export async function createElectronHostApi(): Promise<HostApi> {
     disconnectProvider(request) {
       return bridge.disconnectProvider(request);
     },
-    beginChatGptOAuth(request) {
-      return bridge.beginChatGptOAuth(request);
-    },
-    completeChatGptOAuth(request) {
-      return bridge.completeChatGptOAuth(request);
-    },
-    cancelChatGptOAuth(request) {
-      return bridge.cancelChatGptOAuth(request);
-    },
     providerListCatalog(request) {
       return bridge.providerListCatalog(request);
     },

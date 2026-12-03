@@ -1,15 +1,12 @@
 import {
-  createLlmTransport,
-  extractLastLlmAssistantText,
-  isBedrockTransportConfig,
   startLlmToolAgentState,
   type LlmEnabledRule,
   type LlmEnabledSkillCatalogEntry,
   type LlmExtensionSystemPrompt,
   type LlmPlanMetadata,
   type LlmToolAgentBasicInfo,
-  type LlmTransportConfig,
 } from "@spiritagent/agent-core";
+import type { ProviderChatCapability, ResolvedModelProfile } from "@spiritagent/provider";
 
 import {
   buildWorktreeNamingPrompt,
@@ -24,13 +21,15 @@ export interface WorktreeNamingErrorMessages {
 }
 
 export interface GenerateWorktreeNamesFromTaskInput {
-  transport: LlmTransportConfig;
+  chat: ProviderChatCapability;
+  model: string;
+  profile?: ResolvedModelProfile | undefined;
+  /** Provider contribution default-locale display name for the system prompt. */
+  providerDisplayName?: string;
   task: string;
   baseBranch: string;
   repoRoot: string;
   workspaceRoot: string;
-  /** Config provider id, used as the prompt's provider display label. */
-  providerId?: string;
   enabledRules?: readonly LlmEnabledRule[];
   enabledSkillCatalog?: readonly LlmEnabledSkillCatalogEntry[];
   extensionSystemPrompts?: readonly LlmExtensionSystemPrompt[];
@@ -38,6 +37,7 @@ export interface GenerateWorktreeNamesFromTaskInput {
   runtimeBasicInfo?: LlmToolAgentBasicInfo;
   dreamContextText?: string;
   errorMessages?: WorktreeNamingErrorMessages;
+  signal?: AbortSignal;
 }
 
 const defaultErrorMessages: WorktreeNamingErrorMessages = {
@@ -55,7 +55,12 @@ export async function generateWorktreeNamesFromTask(
     repoRoot: input.repoRoot,
   });
   const assistantText = await runWorktreeNamingRound({
-    transport: input.transport,
+    chat: input.chat,
+    model: input.model,
+    profile: input.profile,
+    ...(input.providerDisplayName !== undefined
+      ? { providerDisplayName: input.providerDisplayName }
+      : {}),
     prompt,
     workspaceRoot: input.workspaceRoot,
     enabledRules: input.enabledRules ?? [],
@@ -65,13 +70,16 @@ export async function generateWorktreeNamesFromTask(
     ...(input.runtimeBasicInfo !== undefined ? { runtimeBasicInfo: input.runtimeBasicInfo } : {}),
     ...(input.dreamContextText !== undefined ? { dreamContextText: input.dreamContextText } : {}),
     errorMessages: input.errorMessages ?? defaultErrorMessages,
-    ...(input.providerId !== undefined ? { providerId: input.providerId } : {}),
+    ...(input.signal !== undefined ? { signal: input.signal } : {}),
   });
   return parseGeneratedWorktreeNamingResponse(assistantText);
 }
 
 async function runWorktreeNamingRound(input: {
-  transport: LlmTransportConfig;
+  chat: ProviderChatCapability;
+  model: string;
+  profile?: ResolvedModelProfile | undefined;
+  providerDisplayName?: string;
   prompt: string;
   workspaceRoot: string;
   enabledRules: readonly LlmEnabledRule[];
@@ -81,21 +89,15 @@ async function runWorktreeNamingRound(input: {
   runtimeBasicInfo?: LlmToolAgentBasicInfo;
   dreamContextText?: string;
   errorMessages: WorktreeNamingErrorMessages;
-  providerId?: string;
+  signal?: AbortSignal;
 }): Promise<string> {
-  const transport: LlmTransportConfig = {
-    ...input.transport,
-    providerToolsEnabled: false,
-  };
-  const llmTransport = createLlmTransport(transport);
-
   const toolState = startLlmToolAgentState(
     [],
     input.prompt,
     input.workspaceRoot,
     [...input.enabledRules],
     [...input.enabledSkillCatalog],
-    transport.model,
+    input.model,
     input.planMetadata,
     [...input.extensionSystemPrompts],
     input.dreamContextText || undefined,
@@ -104,18 +106,54 @@ async function runWorktreeNamingRound(input: {
     undefined,
     undefined,
     undefined,
-    input.providerId ?? (isBedrockTransportConfig(transport) ? "bedrock" : undefined),
+    input.providerDisplayName,
   );
-
-  const completion = await llmTransport.startToolAgentRound(transport, toolState, []);
-  if (completion.kind !== "success") {
-    throw new Error(input.errorMessages.failurePrefix(completion.error));
+  const system: string[] = [];
+  for (const msg of toolState.messages) {
+    if (
+      typeof msg === "object" &&
+      msg !== null &&
+      !Array.isArray(msg) &&
+      msg.role === "system" &&
+      typeof msg.content === "string" &&
+      msg.content.trim().length > 0
+    ) {
+      system.push(msg.content);
+    }
   }
-  if (completion.result.step.kind !== "final-response-ready") {
-    throw new Error(input.errorMessages.incomplete);
+
+  let streamedText = "";
+  let finalText: string | undefined;
+  for await (const event of input.chat.streamTurn({
+    purpose: "utility",
+    model: { name: input.model, profile: input.profile },
+    knobs: {},
+    system,
+    messages: [
+      {
+        role: "user",
+        content: [{ type: "text", text: input.prompt }],
+      },
+    ],
+    tools: [],
+    signal: input.signal ?? new AbortController().signal,
+  })) {
+    if (event.type === "text-delta") {
+      streamedText += event.delta;
+    } else if (event.type === "error") {
+      throw new Error(input.errorMessages.failurePrefix(event.error.message));
+    } else if (event.type === "finish") {
+      if ((event.result.assistant.toolCalls?.length ?? 0) > 0) {
+        throw new Error(input.errorMessages.incomplete);
+      }
+      finalText = event.result.assistant.content
+        .filter((part): part is { type: "text"; text: string } => part.type === "text")
+        .map((part) => part.text)
+        .join("");
+    }
   }
 
-  const assistantText = extractLastLlmAssistantText(completion.result.state)?.trim();
+  const assistantText = (finalText ?? streamedText).trim();
   if (!assistantText) {
     throw new Error(input.errorMessages.noBody);
   }

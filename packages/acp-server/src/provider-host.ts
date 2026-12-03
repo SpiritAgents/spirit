@@ -75,22 +75,6 @@ export async function readAcpConfigMode(spiritDataDir: string): Promise<AcpConfi
   if (isLegacySpiritConfig(raw)) {
     return { kind: "legacy" };
   }
-  if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
-    const record = raw as Record<string, unknown>;
-    const providers = record["providers"];
-    const rawActive = record["activeModel"];
-    const hasLegacyEmptyActive =
-      typeof rawActive === "object" &&
-      rawActive !== null &&
-      !Array.isArray(rawActive) &&
-      typeof (rawActive as Record<string, unknown>)["providerId"] === "string" &&
-      ((rawActive as Record<string, unknown>)["providerId"] as string).trim() === "" &&
-      typeof (rawActive as Record<string, unknown>)["name"] === "string" &&
-      ((rawActive as Record<string, unknown>)["name"] as string).trim() === "";
-    if (Array.isArray(providers) && providers.length === 0 && hasLegacyEmptyActive) {
-      return { kind: "legacy" };
-    }
-  }
   return {
     kind: "extension",
     config: validateExtensionProviderConfigShell(raw),
@@ -209,7 +193,7 @@ export function createEmbeddedAcpProviderHost(
   const registry = new ProviderHostRegistry({
     spiritDataDir,
     extensionManager,
-    fetch: options.fetch ?? getLlmFetch(),
+    fetch: options.fetch ?? (((input, init) => getLlmFetch()(input, init)) as typeof fetch),
     assets: createAcpProviderAssetsAccessor(spiritDataDir),
     ...(options.keyringStore !== undefined ? { keyringStore: options.keyringStore } : {}),
     ...(options.env !== undefined ? { env: options.env } : {}),
@@ -245,6 +229,7 @@ export async function hasResolvableExtensionProviderCredentials(
 
   const embedded = createEmbeddedAcpProviderHost(spiritDataDir);
   try {
+    await seedAcpBuiltInExtensions(spiritDataDir, embedded.extensionManager);
     const extConfig = mode.config;
     const active = extConfig.activeModel;
     if (active && !isEmptyModelRef(active)) {

@@ -104,7 +104,6 @@ export type ModelCatalogEntry = {
   contextLength?: number;
   outputLimit?: number;
   maxCompletionTokens?: number;
-  upstreamProvider?: string;
   architecture?: {
     modality?: string;
     tokenizer?: string;

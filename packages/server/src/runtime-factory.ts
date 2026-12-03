@@ -28,18 +28,13 @@ import {
   buildSkillsCatalogSystemMessage,
   buildTodoHostToolDefinitions,
   buildToolAgentHostPrompt,
-  createLlmTransport,
   deriveSessionPromptCacheKey,
-  setTransportConfigLastInputTokens,
-  setTransportConfigPromptCacheKey,
   pendingWorkspaceFilesFromInput,
   runSessionEndHook,
   runSessionStartHookAndApply,
-  type GeneratedImageSaveRequest,
   type HostToolDescriptionHint,
   type JsonValue,
   type LlmMessage,
-  type LlmTransportConfig,
   type RuntimeEvent,
   type AgentMode,
 } from "@spiritagent/agent-core";
@@ -65,7 +60,6 @@ import {
 } from "@spiritagent/agent-core";
 import {
   HostToolExecutorProxy,
-  createCliAutoApprovalReviewer,
   createProviderAutoApprovalReviewer,
   type LocalHostToolService,
   type LspHostBindings,
@@ -112,14 +106,7 @@ import {
   planMetadataSnapshot,
   overlayExtensionRulesAndSkills,
 } from "@spiritagent/instructions";
-import {
-  isEmptyModelRef,
-  listSubagentLanguageModelSelectors,
-  loadSpiritConfig,
-  tryResolveTransportConfig,
-  unconfiguredTransportConfig,
-  type ModelRef,
-} from "@spiritagent/config";
+import { isEmptyModelRef, type ModelRef } from "@spiritagent/config";
 import { resolveAgentsWebFetchExposure } from "@spiritagent/config/credentials";
 import type {
   ExtensionSpiritConfigFile,
@@ -151,7 +138,7 @@ import { createExtensionMcpExtraConfigs } from "./mcp-registry.js";
 import { createNoopPeer } from "./noop-peer.js";
 import { DaemonProviderRuntime } from "./provider-runtime.js";
 
-export type ServerRuntimeTransportConfig = LlmTransportConfig | ProviderRuntimeConfig;
+export type ServerRuntimeTransportConfig = ProviderRuntimeConfig;
 export type ServerHostRuntime = AgentRuntime<
   ServerRuntimeTransportConfig,
   LlmToolAgentState,
@@ -234,7 +221,8 @@ interface ServerRuntimeBindings {
   runtime: ServerHostRuntime;
   toolExecutor: HostToolExecutorProxy;
   mcpService: McpService;
-  transportConfig: LlmTransportConfig;
+  transportConfig: ProviderRuntimeConfig;
+  lastInputTokens: () => number | undefined;
   /**
    * Present when the session booted without a resolvable model/credentials.
    * CLI/Desktop can still open; turns fail with this reason instead of calling the LLM.
@@ -255,6 +243,8 @@ interface ServerRuntimeBindings {
   setLoopEnabled: (enabled: boolean) => void;
   /** Re-read installed extensions and refresh system prompts, instructions, and MCP. */
   refreshExtensions: () => Promise<void>;
+  /** Re-read config.json and refresh subagent language-model selectors for live tool definitions. */
+  refreshSubagentSelectors: () => Promise<void>;
   /** sessionStart hook (startup/resume/open), applying context messages. */
   runSessionStart: (source: "startup" | "resume" | "open") => Promise<void>;
   /** sessionEnd hook (switch/close). */
@@ -526,20 +516,7 @@ interface ExtensionProviderSessionBinding {
   webFetchEnabled: boolean;
 }
 
-function asServerRuntimeOptions<TConfig extends ServerRuntimeTransportConfig>(
-  options: AgentRuntimeOptions<TConfig, LlmToolAgentState, JsonValue>,
-): AgentRuntimeOptions<ServerRuntimeTransportConfig, LlmToolAgentState, JsonValue> {
-  return options as unknown as AgentRuntimeOptions<
-    ServerRuntimeTransportConfig,
-    LlmToolAgentState,
-    JsonValue
-  >;
-}
-
-async function prepareServerRuntime(
-  options: ServerRuntimeOptions,
-  inheritedTransport?: { config: LlmTransportConfig; providerId?: string },
-): Promise<PreparedServerRuntime> {
+async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<PreparedServerRuntime> {
   const { workspaceRoot, spiritDataDir, sessionId, hostKind, onEvent } = options;
   const log = options.log ?? (() => {});
   const approvalLevel = options.approvalLevel;
@@ -600,18 +577,23 @@ async function prepareServerRuntime(
       await extensionRuntime.ensureSeeded();
     }
 
-    const configRead = inheritedTransport ? undefined : await providerRuntime.readConfig();
-    const useExtensionProviderPath =
-      !inheritedTransport &&
-      configRead?.kind === "extension" &&
-      (configRead.config.providers.length > 0 || options.modelRef !== undefined);
+    let configRead: Awaited<ReturnType<DaemonProviderRuntime["readConfig"]>> | undefined;
+    let configReadError: string | undefined;
+    try {
+      configRead = await providerRuntime.readConfig();
+    } catch (error) {
+      configReadError = error instanceof Error ? error.message : String(error);
+    }
+    const extConfig: ExtensionSpiritConfigFile =
+      configRead?.kind === "extension" ? configRead.config : { schemaVersion: 1, providers: [] };
+    const webFetchEnabled = resolveAgentsWebFetchExposure(extConfig as never).webFetchEnabled;
 
     let unconfiguredReason: string | undefined;
     let unconfiguredError: Error | undefined;
-    let transportConfig: LlmTransportConfig;
     let hostPromptProviderId: string | undefined;
     let extensionBinding: ExtensionProviderSessionBinding | undefined;
     let cachedSubagentSelectors: string[] = [];
+    let latestInputTokens = options.initialLastInputTokens;
 
     const refreshExtensionSubagentSelectors = async (
       config: ExtensionSpiritConfigFile,
@@ -628,98 +610,119 @@ async function prepareServerRuntime(
       );
     };
 
-    if (useExtensionProviderPath && configRead?.kind === "extension") {
-      const extConfig = configRead.config;
-      const webFetchEnabled = resolveAgentsWebFetchExposure(extConfig as never).webFetchEnabled;
-      const inspectedInstances = await providerRuntime.registry.inspectInstances(extConfig, "en");
-      cachedSubagentSelectors = await listResolvedSubagentModelSelectors(
-        inspectedInstances.map((inst) => ({
-          id: inst.id,
-          enabled: inst.enabled,
-          status: inst.status,
-          models: inst.models.map((m) => m.selection),
-        })),
-        providerRuntime.registry.archive,
-      );
+    const inspectedInstances = await providerRuntime.registry.inspectInstances(extConfig, "en");
+    cachedSubagentSelectors = await listResolvedSubagentModelSelectors(
+      inspectedInstances.map((inst) => ({
+        id: inst.id,
+        enabled: inst.enabled,
+        status: inst.status,
+        models: inst.models.map((m) => m.selection),
+      })),
+      providerRuntime.registry.archive,
+    );
 
-      const targetRef = options.modelRef ?? extConfig.activeModel;
-      if (!targetRef || isEmptyModelRef(targetRef)) {
-        unconfiguredReason = "No active model configured.";
+    const targetRef = configReadError ? undefined : (options.modelRef ?? extConfig.activeModel);
+    if (configReadError) {
+      unconfiguredReason = `Invalid configuration: ${configReadError}`;
+    } else if (configRead?.kind === "legacy") {
+      unconfiguredReason =
+        "Legacy provider configuration detected; run provider migration before starting a turn.";
+    } else if (!targetRef || isEmptyModelRef(targetRef)) {
+      unconfiguredReason = "No active model configured.";
+    } else {
+      const inspected = inspectedInstances.find((inst) => inst.id === targetRef.providerId);
+      if (!inspected) {
+        unconfiguredError = new ProviderInstanceUnavailableError(
+          targetRef.providerId,
+          "contribution-missing",
+          `Provider instance "${targetRef.providerId}" is not configured.`,
+        );
+        unconfiguredReason = unconfiguredError.message;
+      } else if (inspected.status === "unavailable") {
+        unconfiguredError = new ProviderInstanceUnavailableError(
+          targetRef.providerId,
+          inspected.unavailableReason ?? "activation-failed",
+          inspected.unavailableDetail,
+        );
+        unconfiguredReason = unconfiguredError.message;
       } else {
-        const inspected = inspectedInstances.find((inst) => inst.id === targetRef.providerId);
-        if (!inspected) {
-          unconfiguredError = new ProviderInstanceUnavailableError(
-            targetRef.providerId,
-            "contribution-missing",
-            `Provider instance "${targetRef.providerId}" is not configured.`,
-          );
-          unconfiguredReason = unconfiguredError.message;
-        } else if (inspected.status === "unavailable") {
-          unconfiguredError = new ProviderInstanceUnavailableError(
-            targetRef.providerId,
-            inspected.unavailableReason ?? "activation-failed",
-            inspected.unavailableDetail,
-          );
+        const inspectedModel = inspected.models.find((m) => m.name === targetRef.name);
+        if (!inspectedModel) {
+          unconfiguredError = new ProviderModelNotFoundError(targetRef.providerId, targetRef.name);
           unconfiguredReason = unconfiguredError.message;
         } else {
-          const inspectedModel = inspected.models.find((m) => m.name === targetRef.name);
-          if (!inspectedModel) {
-            unconfiguredError = new ProviderModelNotFoundError(
-              targetRef.providerId,
-              targetRef.name,
-            );
-            unconfiguredReason = unconfiguredError.message;
-          } else {
-            const defaultDisplayName = inspected.contribution?.defaultDisplayName ?? inspected.id;
-            extensionBinding = {
-              config: extConfig,
-              instanceId: inspected.id,
-              modelName: inspectedModel.name,
-              defaultDisplayName,
-              profile: inspectedModel.profile,
-              selection: inspectedModel.selection,
-              webFetchEnabled,
-            };
-            hostPromptProviderId = defaultDisplayName;
-          }
+          const defaultDisplayName = inspected.contribution?.defaultDisplayName ?? inspected.id;
+          extensionBinding = {
+            config: extConfig,
+            instanceId: inspected.id,
+            modelName: inspectedModel.name,
+            defaultDisplayName,
+            profile: inspectedModel.profile,
+            selection: inspectedModel.selection,
+            webFetchEnabled,
+          };
+          hostPromptProviderId = defaultDisplayName;
         }
       }
-
-      const shellConfig = unconfiguredTransportConfig(workspaceRoot);
-      transportConfig = {
-        ...shellConfig,
-        model: extensionBinding?.modelName ?? targetRef?.name ?? shellConfig.model,
-        webFetchEnabled,
-        providerToolsEnabled: !isDreamCollector,
-      };
-    } else {
-      const resolvedTransport = inheritedTransport
-        ? { ok: true as const, ...inheritedTransport }
-        : tryResolveTransportConfig({
-            workspaceRoot,
-            spiritDataDir,
-            ...(options.modelRef ? { modelRef: options.modelRef } : {}),
-          });
-      unconfiguredReason = resolvedTransport.ok ? undefined : resolvedTransport.error;
-      const baseTransportConfig = resolvedTransport.ok
-        ? resolvedTransport.config
-        : unconfiguredTransportConfig(workspaceRoot);
-      transportConfig = isDreamCollector
-        ? { ...baseTransportConfig, providerToolsEnabled: false }
-        : baseTransportConfig;
-      hostPromptProviderId = resolvedTransport.ok ? resolvedTransport.providerId : undefined;
     }
 
-    setTransportConfigPromptCacheKey(transportConfig, deriveSessionPromptCacheKey(sessionId));
-    if (options.initialLastInputTokens !== undefined) {
-      setTransportConfigLastInputTokens(transportConfig, options.initialLastInputTokens);
-    }
+    const promptCacheKey = deriveSessionPromptCacheKey(sessionId);
+    const chat: ProviderChatCapability = extensionBinding
+      ? {
+          streamTurn(req) {
+            return providerRuntime.registry.streamChatTurn(extensionBinding.config, {
+              instanceId: extensionBinding.instanceId,
+              modelName: req.model.name,
+              purpose: req.purpose,
+              system: req.system,
+              messages: req.messages,
+              tools: req.tools,
+              ...(req.maxOutputTokens !== undefined
+                ? { maxOutputTokens: req.maxOutputTokens }
+                : {}),
+              ...(req.promptCacheKey !== undefined ? { promptCacheKey: req.promptCacheKey } : {}),
+              ...(latestInputTokens !== undefined ? { lastInputTokens: latestInputTokens } : {}),
+              ...(req.purpose === "utility" ? { knobsOverride: {} } : {}),
+              signal: req.signal,
+            });
+          },
+        }
+      : {
+          streamTurn(): AsyncIterable<never> {
+            return {
+              [Symbol.asyncIterator]() {
+                return {
+                  next() {
+                    return Promise.reject(
+                      unconfiguredError ??
+                        new Error(unconfiguredReason ?? "No active model configured."),
+                    );
+                  },
+                };
+              },
+            };
+          },
+        };
 
-    toolExecutor.setSubagentLanguageModelSelectorResolver(() =>
-      useExtensionProviderPath
-        ? cachedSubagentSelectors
-        : listSubagentLanguageModelSelectors(loadSpiritConfig(spiritDataDir)?.providers ?? []),
-    );
+    const transportConfig: ProviderRuntimeConfig = {
+      instanceId: extensionBinding?.instanceId ?? targetRef?.providerId ?? "",
+      model: extensionBinding?.modelName ?? targetRef?.name ?? "",
+      providerDisplayName: extensionBinding?.defaultDisplayName ?? targetRef?.providerId ?? "",
+      profile: extensionBinding?.profile,
+      resolveKnobs: extensionBinding
+        ? (inputTokens) =>
+            resolveEffectiveKnobs({
+              profile: extensionBinding.profile,
+              selection: extensionBinding.selection,
+              ...(inputTokens !== undefined ? { lastInputTokens: inputTokens } : {}),
+            })
+        : () => ({}),
+      chat,
+      ...(promptCacheKey !== undefined ? { promptCacheKey } : {}),
+      webFetchEnabled,
+    };
+
+    toolExecutor.setSubagentLanguageModelSelectorResolver(() => cachedSubagentSelectors);
     toolExecutor.setBackgroundTaskExposure(!isDreamCollector);
     toolExecutor.setSubagentExposure(options.sessionKind !== "subagent");
 
@@ -776,12 +779,8 @@ async function prepareServerRuntime(
       },
     );
     toolExecutor.setLocalHostService(service as unknown as LocalHostToolService);
-    if (useExtensionProviderPath) {
-      toolExecutor.setModelProfile(extensionBinding?.profile);
-      toolExecutor.setWebFetchEnabled(transportConfig.webFetchEnabled !== false);
-    } else {
-      toolExecutor.setTransportConfigForToolDefinitions(transportConfig);
-    }
+    toolExecutor.setModelProfile(extensionBinding?.profile);
+    toolExecutor.setWebFetchEnabled(transportConfig.webFetchEnabled !== false);
     if (options.hostToolDescriptionHints) {
       toolExecutor.setHostToolDescriptionHints(options.hostToolDescriptionHints);
     }
@@ -1093,24 +1092,16 @@ async function prepareServerRuntime(
         parentWorkspaceRoot: workspaceRoot,
         buildScopedRuntime: async (scopedRoot) => {
           const { mcpService: _parentMcpService, ...childOptions } = options;
-          const child = await prepareServerRuntime(
-            {
-              ...childOptions,
-              extensionRuntime,
-              providerRuntime,
-              extensionHostBridge,
-              workspaceRoot: scopedRoot,
-              activePlanPath: "",
-              approvalLevel: currentApprovalLevel,
-              agentMode: currentPlanMetadata?.agentMode ?? "agent",
-            },
-            useExtensionProviderPath
-              ? undefined
-              : {
-                  config: { ...transportConfig, workspaceRoot: scopedRoot },
-                  ...(hostPromptProviderId ? { providerId: hostPromptProviderId } : {}),
-                },
-          );
+          const child = await prepareServerRuntime({
+            ...childOptions,
+            extensionRuntime,
+            providerRuntime,
+            extensionHostBridge,
+            workspaceRoot: scopedRoot,
+            activePlanPath: "",
+            approvalLevel: currentApprovalLevel,
+            agentMode: currentPlanMetadata?.agentMode ?? "agent",
+          });
           return {
             runtimeOptions: child.runtimeOptions,
             toolExecutor: child.runtimeOptions.toolExecutor,
@@ -1124,59 +1115,15 @@ async function prepareServerRuntime(
       }),
     };
 
-    let runtimeOptions: AgentRuntimeOptions<
-      ServerRuntimeTransportConfig,
-      LlmToolAgentState,
-      JsonValue
-    >;
-    let providerRuntimeConfig: ProviderRuntimeConfig | undefined;
-
-    if (extensionBinding) {
-      const binding = extensionBinding;
-      let latestInputTokens = options.initialLastInputTokens;
-      const chat: ProviderChatCapability = {
-        streamTurn(req) {
-          return providerRuntime.registry.streamChatTurn(binding.config, {
-            instanceId: binding.instanceId,
-            modelName: req.model.name,
-            purpose: req.purpose,
-            system: req.system,
-            messages: req.messages,
-            tools: req.tools,
-            ...(req.maxOutputTokens !== undefined ? { maxOutputTokens: req.maxOutputTokens } : {}),
-            ...(req.promptCacheKey !== undefined ? { promptCacheKey: req.promptCacheKey } : {}),
-            ...(latestInputTokens !== undefined ? { lastInputTokens: latestInputTokens } : {}),
-            ...(req.purpose === "utility" ? { knobsOverride: {} } : {}),
-            signal: req.signal,
-          });
-        },
-      };
-
-      const promptCacheKey = deriveSessionPromptCacheKey(sessionId);
-      const nextProviderRuntimeConfig: ProviderRuntimeConfig = {
-        instanceId: binding.instanceId,
-        model: binding.modelName,
-        providerDisplayName: binding.defaultDisplayName,
-        profile: binding.profile,
-        resolveKnobs: (inputTokens) =>
-          resolveEffectiveKnobs({
-            profile: binding.profile,
-            selection: binding.selection,
-            ...(inputTokens !== undefined ? { lastInputTokens: inputTokens } : {}),
-          }),
-        chat,
-        ...(promptCacheKey !== undefined ? { promptCacheKey } : {}),
-        webFetchEnabled: binding.webFetchEnabled,
-      };
-      providerRuntimeConfig = nextProviderRuntimeConfig;
-
-      const providerTransport = new ProviderContractLlmTransport();
-      runtimeOptions = asServerRuntimeOptions<ProviderRuntimeConfig>({
+    const providerTransport = new ProviderContractLlmTransport();
+    const runtimeOptions: AgentRuntimeOptions<ProviderRuntimeConfig, LlmToolAgentState, JsonValue> =
+      {
         ...sharedBaseOptions,
-        config: nextProviderRuntimeConfig,
+        config: transportConfig,
         llmTransport: providerTransport,
         generateImage: async (request): Promise<ToolExecutionOutput> => {
-          const target = binding.config.imageGenerationModel;
+          const target =
+            extensionBinding?.config.imageGenerationModel ?? extConfig.imageGenerationModel;
           if (!target) {
             throw new Error("No image generation model configured.");
           }
@@ -1191,15 +1138,18 @@ async function prepareServerRuntime(
                 : undefined,
             )
             .filter((item): item is NonNullable<typeof item> => item !== undefined);
-          const generated = await providerRuntime.registry.generateImage(binding.config, {
-            instanceId: target.providerId,
-            model: target.name,
-            prompt: request.prompt,
-            size: request.size,
-            ...(request.count !== undefined ? { count: request.count } : {}),
-            ...(request.outputFormat !== undefined ? { outputFormat: request.outputFormat } : {}),
-            ...(referenceImages && referenceImages.length > 0 ? { referenceImages } : {}),
-          });
+          const generated = await providerRuntime.registry.generateImage(
+            extensionBinding?.config ?? extConfig,
+            {
+              instanceId: target.providerId,
+              model: target.name,
+              prompt: request.prompt,
+              size: request.size,
+              ...(request.count !== undefined ? { count: request.count } : {}),
+              ...(request.outputFormat !== undefined ? { outputFormat: request.outputFormat } : {}),
+              ...(referenceImages && referenceImages.length > 0 ? { referenceImages } : {}),
+            },
+          );
           const summary =
             generated.images.length > 0
               ? `Generated ${generated.images.length} image(s): ${generated.images.map((item) => item.asset.id).join(", ")}`
@@ -1213,18 +1163,22 @@ async function prepareServerRuntime(
           };
         },
         generateVideo: async (request): Promise<ToolExecutionOutput> => {
-          const target = binding.config.videoGenerationModel;
+          const target =
+            extensionBinding?.config.videoGenerationModel ?? extConfig.videoGenerationModel;
           if (!target) {
             throw new Error("No video generation model configured.");
           }
-          const generated = await providerRuntime.registry.generateVideo(binding.config, {
-            instanceId: target.providerId,
-            model: target.name,
-            prompt: request.prompt,
-            ...(request.duration !== undefined ? { durationSeconds: request.duration } : {}),
-            ...(request.aspectRatio !== undefined ? { aspectRatio: request.aspectRatio } : {}),
-            ...(request.resolution !== undefined ? { resolution: request.resolution } : {}),
-          });
+          const generated = await providerRuntime.registry.generateVideo(
+            extensionBinding?.config ?? extConfig,
+            {
+              instanceId: target.providerId,
+              model: target.name,
+              prompt: request.prompt,
+              ...(request.duration !== undefined ? { durationSeconds: request.duration } : {}),
+              ...(request.aspectRatio !== undefined ? { aspectRatio: request.aspectRatio } : {}),
+              ...(request.resolution !== undefined ? { resolution: request.resolution } : {}),
+            },
+          );
           const summary =
             generated.videos.length > 0
               ? `Generated ${generated.videos.length} video(s): ${generated.videos.map((item) => item.asset.id).join(", ")}`
@@ -1237,28 +1191,32 @@ async function prepareServerRuntime(
             summaryText: summary,
           };
         },
-        reviewToolApproval: createProviderAutoApprovalReviewer({
-          jsonSchema: {
-            generate: (req) =>
-              providerRuntime.registry.generateJsonSchema(binding.config, {
-                instanceId: binding.instanceId,
-                modelName: req.model.name,
-                purpose: req.purpose,
-                ...(req.system ? { system: req.system } : {}),
-                messages: req.messages,
-                schemaName: req.schemaName,
-                schema: req.schema,
-                ...(req.maxOutputTokens !== undefined
-                  ? { maxOutputTokens: req.maxOutputTokens }
-                  : {}),
-                knobsOverride: {},
-                signal: req.signal,
+        ...(extensionBinding
+          ? {
+              reviewToolApproval: createProviderAutoApprovalReviewer({
+                jsonSchema: {
+                  generate: (req) =>
+                    providerRuntime.registry.generateJsonSchema(extensionBinding.config, {
+                      instanceId: extensionBinding.instanceId,
+                      modelName: req.model.name,
+                      purpose: req.purpose,
+                      ...(req.system ? { system: req.system } : {}),
+                      messages: req.messages,
+                      schemaName: req.schemaName,
+                      schema: req.schema,
+                      ...(req.maxOutputTokens !== undefined
+                        ? { maxOutputTokens: req.maxOutputTokens }
+                        : {}),
+                      knobsOverride: {},
+                      signal: req.signal,
+                    }),
+                },
+                modelName: extensionBinding.modelName,
+                providerDisplayName: extensionBinding.defaultDisplayName,
+                profile: extensionBinding.profile,
               }),
-          },
-          modelName: binding.modelName,
-          providerDisplayName: binding.defaultDisplayName,
-          profile: binding.profile,
-        }),
+            }
+          : {}),
         onEvent: (event) => {
           if (
             event.kind === "tool-execution-finished" &&
@@ -1270,54 +1228,10 @@ async function prepareServerRuntime(
           }
           if (event.kind === "context-usage-updated") {
             latestInputTokens = event.usage.inputTokens;
-            setTransportConfigLastInputTokens(transportConfig, event.usage.inputTokens);
           }
           onEvent(event);
         },
-      });
-    } else {
-      const llmTransport = createLlmTransport(transportConfig);
-      runtimeOptions = asServerRuntimeOptions<LlmTransportConfig>({
-        ...sharedBaseOptions,
-        config: transportConfig,
-        llmTransport,
-        generateImage: (request) =>
-          llmTransport.generateImage(
-            transportConfig,
-            request,
-            async (saveRequest: GeneratedImageSaveRequest) => {
-              const saveGeneratedImage = service.saveGeneratedImage;
-              if (!saveGeneratedImage) {
-                throw new Error("server host: image generation not supported");
-              }
-              return saveGeneratedImage.call(service, saveRequest);
-            },
-          ),
-        generateVideo: (request) =>
-          llmTransport.generateVideo(transportConfig, request, async (saveRequest) => {
-            const saveGeneratedVideo = service.saveGeneratedVideo;
-            if (!saveGeneratedVideo) {
-              throw new Error("server host: video generation not supported");
-            }
-            return saveGeneratedVideo.call(service, saveRequest);
-          }),
-        reviewToolApproval: createCliAutoApprovalReviewer(transportConfig, hostPromptProviderId),
-        onEvent: (event) => {
-          if (
-            event.kind === "tool-execution-finished" &&
-            event.execution.toolName === "create_plan" &&
-            !event.execution.failed
-          ) {
-            const planPath = parseCreatePlanPathFromToolOutput(event.execution.output);
-            if (planPath) setActivePlanPath(planPath);
-          }
-          if (event.kind === "context-usage-updated") {
-            setTransportConfigLastInputTokens(transportConfig, event.usage.inputTokens);
-          }
-          onEvent(event);
-        },
-      });
-    }
+      };
 
     return {
       toolExecutor,
@@ -1379,10 +1293,8 @@ async function prepareServerRuntime(
             ),
           );
           await applyExtensionInstructionOverlay();
-          if (useExtensionProviderPath) {
-            const latestConfig = await providerRuntime.readExtensionConfigOrEmpty();
-            await refreshExtensionSubagentSelectors(latestConfig);
-          }
+          const latestConfig = await providerRuntime.readExtensionConfigOrEmpty();
+          await refreshExtensionSubagentSelectors(latestConfig);
           await mcpService.refreshConfig();
           mcpService.startBackgroundRefreshInBackground(true);
         };
@@ -1392,6 +1304,7 @@ async function prepareServerRuntime(
           toolExecutor,
           mcpService,
           transportConfig,
+          lastInputTokens: () => latestInputTokens,
           ...(unconfiguredReason ? { unconfiguredReason } : {}),
           ...(unconfiguredError ? { unconfiguredError } : {}),
           enabledRules,
@@ -1407,6 +1320,14 @@ async function prepareServerRuntime(
           setActivePlanPath,
           setLoopEnabled,
           refreshExtensions,
+          refreshSubagentSelectors: async () => {
+            try {
+              const latestConfig = await providerRuntime.readExtensionConfigOrEmpty();
+              await refreshExtensionSubagentSelectors(latestConfig);
+            } catch {
+              // Keep existing selectors when config.json is temporarily invalid.
+            }
+          },
           runSessionStart: async (source) => {
             await runSessionStartHookAndApply(
               hookRunner,
@@ -1439,15 +1360,7 @@ async function prepareServerRuntime(
             currentPlanMetadata = refreshed.planMetadata;
           },
           exportState: async () => {
-            const apiMessages = useExtensionProviderPath
-              ? exportNeutralHistory([...runtime.history()])
-              : createLlmTransport(transportConfig).llmHistoryAsApiMessages([...runtime.history()]);
-            const baseSystemPrompts: Record<string, JsonValue> = useExtensionProviderPath
-              ? {}
-              : (createLlmTransport(transportConfig).llmSystemPromptsForExport() as Record<
-                  string,
-                  JsonValue
-                >);
+            const apiMessages = exportNeutralHistory([...runtime.history()]);
             const rulesSystemPrompt = buildRulesSystemMessage(enabledRules);
             const skillsCatalogSystemPrompt = buildSkillsCatalogSystemMessage(enabledSkillCatalog);
             const mcpCatalogSystemPrompt = buildMcpCatalogSystemMessage(
@@ -1461,7 +1374,6 @@ async function prepareServerRuntime(
               apiMessages,
               requestTrace: [...runtime.requestTrace()],
               systemPrompts: {
-                ...baseSystemPrompts,
                 tool_agent: buildToolAgentHostPrompt(transportConfig.model, hostPromptProviderId, {
                   webFetchEnabled: transportConfig.webFetchEnabled,
                 }),
@@ -1488,23 +1400,9 @@ async function prepareServerRuntime(
             attribution = next;
           },
           setWebToolExposure: (next) => {
-            // The daemon wire field keeps the legacy `webSearchEnabled` name until the CLI end flips;
-            // it maps onto the providerTools exposure gate.
-            if (next.webSearchEnabled !== undefined) {
-              transportConfig.providerToolsEnabled = next.webSearchEnabled;
-            }
             if (next.webFetchEnabled !== undefined) {
               transportConfig.webFetchEnabled = next.webFetchEnabled;
-              if (providerRuntimeConfig) {
-                providerRuntimeConfig.webFetchEnabled = next.webFetchEnabled;
-              }
-            }
-            if (useExtensionProviderPath) {
-              if (next.webFetchEnabled !== undefined) {
-                toolExecutor.setWebFetchEnabled(next.webFetchEnabled);
-              }
-            } else {
-              toolExecutor.setTransportConfigForToolDefinitions(transportConfig);
+              toolExecutor.setWebFetchEnabled(next.webFetchEnabled);
             }
           },
           abortShell: (toolCallId) => service.abortShell(toolCallId),

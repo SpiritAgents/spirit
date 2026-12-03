@@ -69,10 +69,6 @@ export function modelHasCatalogDetail(entry: ModelCatalogEntry | undefined): boo
   if (entry.displayName?.trim()) {
     return true;
   }
-  // The upstream identity fact is display metadata for aggregator routes.
-  if (entry.upstreamProvider?.trim()) {
-    return true;
-  }
   // Declared service tiers feed the picker's tier control even without other display detail.
   if (entry.serviceTiers && entry.serviceTiers.length > 0) {
     return true;

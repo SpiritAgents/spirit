@@ -10,7 +10,6 @@
   },
   "files": [
     "dist",
-    "LICENSE",
     "README.md"
   ],
   "type": "module",
@@ -49,11 +48,11 @@
   "scripts": {
     "build": "node ../../scripts/clean-package-dist.mjs && tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepublishOnly": "pnpm run build && node ../../scripts/publish/assert-no-workspace-deps.mjs"
   },
   "devDependencies": {
     "@ai-sdk/anthropic": "4.0.78",
-    "@ai-sdk/open-responses": "2.0.63",
     "@ai-sdk/openai": "4.0.91",
     "@ai-sdk/openai-compatible": "3.0.67",
     "@types/node": "26.6.6",
@@ -63,16 +62,12 @@
   },
   "peerDependencies": {
     "@ai-sdk/anthropic": "4.0.78",
-    "@ai-sdk/open-responses": "2.0.63",
     "@ai-sdk/openai": "4.0.91",
     "@ai-sdk/openai-compatible": "3.0.67",
     "ai": "7.0.137"
   },
   "peerDependenciesMeta": {
     "@ai-sdk/anthropic": {
-      "optional": true
-    },
-    "@ai-sdk/open-responses": {
       "optional": true
     },
     "@ai-sdk/openai": {

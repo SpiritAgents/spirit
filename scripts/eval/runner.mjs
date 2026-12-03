@@ -437,7 +437,7 @@ function printHelp() {
   console.log("Options:");
   console.log("  --models <ids|all>       Comma-separated model IDs (defaults to baseline gateway models)");
   console.log("  --scenarios <ids|all>    Comma-separated scenario IDs (defaults to 6 baseline scenarios)");
-  console.log("  --enable-provider-tools  Force agents.providerTools.enabled=true on all selected scenarios");
+  console.log("  --enable-provider-tools  Enable provider search tools in provider config on all selected scenarios");
   console.log("  --site <siteId>          Optional preset site override (e.g. cn, intl)");
   console.log("  --output-dir <dir>       Output directory (resumes completed cells if results.jsonl exists)");
   console.log("  --concurrency <n>        Parallel worker count (default: 4)");

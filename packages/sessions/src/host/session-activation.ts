@@ -293,7 +293,7 @@ export function isBundleRuntimeFresh(
   ctx: SessionActivationContext,
   bundle: SessionBundle,
 ): boolean {
-  if (!bundle.runtime || bundle.runtime.isBusy() || !bundle.runtimeTransport) {
+  if (!bundle.runtime || bundle.runtime.isBusy()) {
     return false;
   }
   if (!bundle.runtimeActivationSignature) {

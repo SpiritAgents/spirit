@@ -16,9 +16,7 @@ import type {
   McpStatusSnapshot,
 } from "@spiritagent/api/types";
 import { modelRefKey, type ProviderEntry } from "@spiritagent/config";
-import { listProviderPresets } from "@spiritagent/agent-core/provider-presets";
 
-import { buildModelCatalogHints } from "@spiritagent/sessions/host/model-config";
 import { flattenProviders } from "@spiritagent/sessions/host/model-config-access";
 import {
   normalizeAgentsConfig,
@@ -83,9 +81,6 @@ function snapshotProviders(config: DesktopConfigFile): DesktopSnapshot["config"]
       ...provider,
       models: provider.models.map((model) => ({ ...model })),
     };
-    delete entry.apiKey;
-    delete entry.apiKeyEnv;
-    delete entry.apiKeyKeyring;
     delete entry.credentials;
     return entry as DesktopSnapshot["config"]["providers"][number];
   });
@@ -121,12 +116,6 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
     ...(input.runtimeError ? { runtimeError: input.runtimeError } : {}),
     config: {
       providers: snapshotProviders(input.config),
-      // Picker row data rides the snapshot so the renderer never imports the preset manifest.
-      providerPickerPresets: listProviderPresets().map((preset) => ({
-        id: preset.id,
-        label: preset.label,
-        ...(preset.featured === true ? { featured: true } : {}),
-      })),
       models: flattenedModels.map((model) => ({
         ...model,
         keyConfigured: input.modelKeyPresence[modelRefKey(model.ref)] ?? false,
@@ -148,7 +137,6 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
       trayIcon: input.config.trayIcon !== false,
       onboardingCompleted: input.config.onboardingCompleted === true,
       agentMode: input.config.agentMode ?? "agent",
-      modelCatalogHints: buildModelCatalogHints(input.config),
     },
     remoteControl: buildWebHostSnapshot(input.config.webHost),
     rules: {
@@ -235,5 +223,3 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
       : {}),
   };
 }
-
-export { buildModelCatalogHints };

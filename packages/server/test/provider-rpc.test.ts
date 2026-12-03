@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "vitest";
@@ -15,6 +15,7 @@ import {
   PROVIDER_AUTH_BEGIN,
   PROVIDER_AUTH_CANCEL,
   PROVIDER_AUTH_POLL,
+  PROVIDER_CODE_COMPLETION_ABORT,
   PROVIDER_CODE_COMPLETION_REQUEST,
   PROVIDER_CONNECT,
   PROVIDER_DISCONNECT,
@@ -34,7 +35,11 @@ import {
   SESSION_SUBMIT_USER_TURN,
   SESSION_TURN_FINISHED,
 } from "../src/protocol/index.js";
-import { DaemonProviderRuntime } from "../src/provider-runtime.js";
+import {
+  createHostProviderAssetsAccessor,
+  DaemonProviderRuntime,
+} from "../src/provider-runtime.js";
+import { handleProviderRpc } from "../src/provider-rpc.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -400,8 +405,6 @@ describe("daemon provider.* RPC suite", () => {
     const client = new ServerRpcClient({
       url: daemon.url,
       token,
-      clientKind: "desktop",
-      workspaceRoot,
     });
     await client.connect();
     cleanups.push(() => client.close());
@@ -490,11 +493,14 @@ describe("daemon provider.* RPC suite", () => {
       sessionId: hangBegin.sessionId,
     });
     assert.deepEqual(cancelRes, { ok: true });
-    const cancelledSnap = await client.call<{ status: string }>(PROVIDER_AUTH_POLL, {
-      sessionId: hangBegin.sessionId,
-      advance: false,
-    });
-    assert.equal(cancelledSnap.status, "cancelled");
+    await assert.rejects(
+      () =>
+        client.call(PROVIDER_AUTH_POLL, {
+          sessionId: hangBegin.sessionId,
+          advance: false,
+        }),
+      /Unknown provider authorization session/,
+    );
 
     // 6. provider.connect persists instance + tests connection + brings requiresProviderInstance MCP online!
     const connected = await client.call<{
@@ -605,7 +611,7 @@ describe("daemon provider.* RPC suite", () => {
     );
     assert.equal(configAfterReplace.uiLocale, "en");
 
-    // 10. provider.media.generateImage persists under <dataDir>/generated-assets/
+    // 10. provider.media.generateImage persists under <dataDir>/generated-images/ and rejects arbitrary paths
     const imageRes = await client.call<{
       images: Array<{ asset: { id: string; mimeType?: string }; revisedPrompt?: string }>;
     }>(PROVIDER_MEDIA_GENERATE_IMAGE, {
@@ -616,10 +622,23 @@ describe("daemon provider.* RPC suite", () => {
     assert.equal(imageRes.images.length, 1);
     const savedImagePath = imageRes.images[0]!.asset.id;
     assert.ok(
-      savedImagePath.startsWith(path.join(dataDir, "generated-assets")),
-      `expected generated asset under generated-assets/, got ${savedImagePath}`,
+      savedImagePath.startsWith(path.join(dataDir, "generated-images")),
+      `expected generated image under generated-images/, got ${savedImagePath}`,
     );
     assert.equal(existsSync(savedImagePath), true);
+
+    const outsideSecret = path.join(workspaceRoot, "secret.txt");
+    await writeFile(outsideSecret, "do-not-leak", "utf8");
+    await assert.rejects(
+      () =>
+        client.call(PROVIDER_MEDIA_GENERATE_IMAGE, {
+          instanceId: "studio",
+          model: "studio-canvas",
+          prompt: "attempt exfil",
+          referenceImages: [{ id: outsideSecret }],
+        }),
+      /outside allowed host asset directories/,
+    );
 
     // 11. provider.codeCompletion.request & provider.worktree.generateNames
     const completionRes = await client.call<{ operations: Array<{ kind: string; text?: string }> }>(
@@ -738,5 +757,193 @@ describe("daemon provider.* RPC suite", () => {
         }),
       /studio-search|not configured|unknown/i,
     );
+  });
+
+  it("confines host provider assets.read to managed roots and per-request handles (#10.2, #10.3)", async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), "spirit-assets-test-"));
+    const outsideDir = await mkdtemp(path.join(tmpdir(), "spirit-assets-outside-"));
+    cleanups.push(async () => {
+      await rm(dataDir, { recursive: true, force: true });
+      await rm(outsideDir, { recursive: true, force: true });
+    });
+
+    const assets = createHostProviderAssetsAccessor(dataDir);
+    const savedImage = await assets.save(new Uint8Array([1, 2, 3]), "image/png", "sample.png");
+    assert.ok(savedImage.id.startsWith(path.join(dataDir, "generated-images")));
+    const savedVideo = await assets.save(new Uint8Array([4, 5, 6]), "video/mp4", "clip.mp4");
+    assert.ok(savedVideo.id.startsWith(path.join(dataDir, "generated-videos")));
+
+    // Managed refs and saved managed paths read cleanly
+    const readImg = await assets.read(savedImage);
+    assert.deepEqual([...readImg.bytes], [1, 2, 3]);
+    const readViaManagedRef = await assets.read({
+      id: `spirit://generated/video/${path.basename(savedVideo.id)}`,
+    });
+    assert.deepEqual([...readViaManagedRef.bytes], [4, 5, 6]);
+
+    // Arbitrary absolute paths, parent traversal, and symlink escapes are rejected
+    const secretFile = path.join(outsideDir, "secret.txt");
+    await writeFile(secretFile, "top-secret", "utf8");
+    await assert.rejects(() => assets.read({ id: secretFile }), /outside allowed host asset/);
+    await assert.rejects(() => assets.read({ id: "../config.json" }), /outside allowed host asset/);
+    await assert.rejects(
+      () => assets.validateRpcAssetRef(secretFile),
+      /outside allowed host asset/,
+    );
+
+    const escapeLink = path.join(dataDir, "generated-images", "escape.png");
+    await symlink(secretFile, escapeLink);
+    await assert.rejects(() => assets.read({ id: escapeLink }), /escapes allowed host asset/);
+
+    // Explicit per-request opaque handle works until released, and cannot be forged via RPC
+    const handle = assets.allowRequestAsset({ filePath: secretFile, mimeType: "text/plain" });
+    await assert.rejects(
+      () => assets.validateRpcAssetRef(handle.id),
+      /cannot be supplied directly via RPC/,
+    );
+    const readViaHandle = await assets.read({ id: handle.id });
+    assert.equal(Buffer.from(readViaHandle.bytes).toString("utf8"), "top-secret");
+    handle.release();
+    await assert.rejects(() => assets.read({ id: handle.id }), /invalid or expired/);
+  });
+
+  it("notifies onProvidersChanged on model mutations and handles emptyModelRef + completion abort (#10.7, #10.9)", async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), "spirit-provider-rpc-unit-"));
+    const workspaceRoot = await mkdtemp(path.join(tmpdir(), "spirit-provider-rpc-ws-"));
+    cleanups.push(async () => {
+      await rm(dataDir, { recursive: true, force: true });
+      await rm(workspaceRoot, { recursive: true, force: true });
+    });
+
+    const configPath = path.join(dataDir, "config.json");
+    await writeFile(
+      configPath,
+      JSON.stringify({
+        schemaVersion: 1,
+        providers: [
+          {
+            id: "alpha",
+            extensionId: "built-in/custom",
+            provider: "custom",
+            config: { protocol: "chat-completions", baseUrl: "https://fixture.invalid/v1" },
+            models: [],
+          },
+        ],
+        activeModel: { providerId: "", name: "" },
+      }),
+      "utf8",
+    );
+
+    const extensionRuntime = new DaemonExtensionRuntime({ spiritDataDir: dataDir });
+    const providerRuntime = new DaemonProviderRuntime({
+      spiritDataDir: dataDir,
+      extensionRuntime,
+      keyringStore: createMemoryKeyringStore(),
+    });
+    cleanups.push(() => providerRuntime.dispose());
+
+    let changedCount = 0;
+    const ctx = {
+      providerRuntime,
+      onProvidersChanged: async () => {
+        changedCount += 1;
+      },
+    };
+
+    // #10.9: setActiveModel: true must treat emptyModelRef as unset and call onProvidersChanged
+    await handleProviderRpc(
+      PROVIDER_MODELS_ADD,
+      {
+        instanceId: "alpha",
+        models: [{ name: "model-1" }],
+        setActiveModel: true,
+      },
+      ctx,
+    );
+    assert.equal(changedCount, 1);
+    const afterAdd = JSON.parse(await readFile(configPath, "utf8")) as {
+      activeModel?: { providerId: string; name: string };
+    };
+    assert.deepEqual(afterAdd.activeModel, { providerId: "alpha", name: "model-1" });
+
+    await handleProviderRpc(
+      PROVIDER_MODELS_UPDATE,
+      {
+        instanceId: "alpha",
+        model: { name: "model-1", effort: "low" },
+      },
+      ctx,
+    );
+    assert.equal(changedCount, 2);
+
+    await handleProviderRpc(
+      PROVIDER_MODELS_REMOVE,
+      {
+        instanceId: "alpha",
+        modelName: "model-1",
+      },
+      ctx,
+    );
+    assert.equal(changedCount, 3);
+
+    // #10.7: provider.codeCompletion.abort aborts an in-flight generateJsonSchema signal
+    await handleProviderRpc(
+      PROVIDER_MODELS_ADD,
+      {
+        instanceId: "alpha",
+        models: [{ name: "model-1" }],
+        setActiveModel: true,
+      },
+      ctx,
+    );
+    let capturedSignal: AbortSignal | undefined;
+    let capturedPromptText = "";
+    let startedResolve!: () => void;
+    const started = new Promise<void>((resolve) => {
+      startedResolve = resolve;
+    });
+    providerRuntime.registry.generateJsonSchema = (async (_cfg, req) => {
+      capturedSignal = req.signal;
+      const firstUser = req.messages[0];
+      if (firstUser && firstUser.role === "user") {
+        capturedPromptText = firstUser.content
+          .map((part) => (part.type === "text" ? part.text : ""))
+          .join("\n");
+      }
+      startedResolve();
+      await new Promise<void>((_resolve, reject) => {
+        req.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+      });
+      return { value: { operations: [] } };
+    }) as typeof providerRuntime.registry.generateJsonSchema;
+
+    const reqPromise = handleProviderRpc(
+      PROVIDER_CODE_COMPLETION_REQUEST,
+      {
+        workspaceRoot,
+        relativePath: "src/app.ts",
+        languageId: "typescript",
+        documentText: "const a = 1;\n",
+        cursorLine: 1,
+        cursorColumn: 1,
+        recentEditsText: "--- src/app.ts\n-old\n+new",
+        recentEditsTruncated: true,
+        requestId: "req-abort-1",
+      },
+      ctx,
+    );
+    await started;
+    assert.match(capturedPromptText, /\+new/);
+    assert.match(capturedPromptText, /truncated: true/);
+    assert.equal(capturedSignal?.aborted, false);
+
+    const abortRes = await handleProviderRpc(
+      PROVIDER_CODE_COMPLETION_ABORT,
+      { requestId: "req-abort-1" },
+      ctx,
+    );
+    assert.deepEqual(abortRes, { aborted: true });
+    assert.equal(capturedSignal?.aborted, true);
+    assert.deepEqual(await reqPromise, { operations: [] });
   });
 });

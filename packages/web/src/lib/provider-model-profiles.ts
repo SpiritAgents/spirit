@@ -209,6 +209,71 @@ function inspectedModelToPickerProfile(
   };
 }
 
+function normalizeLegacyThinkingProfile(
+  supportsThinkingType: unknown,
+  supportsThinkingSwitch: unknown,
+  thinkingSwitch: Record<string, unknown> | undefined,
+): ModelPickerProfile["thinking"] {
+  if (supportsThinkingType === "only") {
+    return { always: true };
+  }
+  if (!supportsThinkingSwitch) {
+    return undefined;
+  }
+  const defaultState =
+    thinkingSwitch?.defaultState === "on" || thinkingSwitch?.defaultState === "off"
+      ? thinkingSwitch.defaultState
+      : undefined;
+  const rawBlocked = thinkingSwitch?.offBlockedEfforts;
+  const blockedEfforts =
+    Array.isArray(rawBlocked) && rawBlocked.length > 0
+      ? (rawBlocked.filter((item): item is string => typeof item === "string") as EffortToken[])
+      : undefined;
+  return {
+    switchable: true,
+    ...(defaultState !== undefined ? { defaultState } : {}),
+    ...(blockedEfforts?.length ? { blockedEfforts } : {}),
+  };
+}
+
+function normalizeLegacyServiceTiers(raw: unknown): ModelServiceTierProfile[] | undefined {
+  if (!raw) {
+    return undefined;
+  }
+  if (Array.isArray(raw)) {
+    const out: ModelServiceTierProfile[] = [];
+    for (const item of raw) {
+      if (typeof item === "string") {
+        out.push({ id: item });
+      } else if (
+        item &&
+        typeof item === "object" &&
+        typeof (item as { id?: unknown }).id === "string"
+      ) {
+        const record = item as { id: string; maxInputTokens?: unknown };
+        out.push({
+          id: record.id,
+          ...(typeof record.maxInputTokens === "number"
+            ? { maxInputTokens: record.maxInputTokens }
+            : {}),
+        });
+      }
+    }
+    return out;
+  }
+  if (typeof raw === "object") {
+    return Object.entries(raw as Record<string, unknown>).map(([id, spec]) => ({
+      id,
+      ...(spec &&
+      typeof spec === "object" &&
+      typeof (spec as { maxInputTokens?: unknown }).maxInputTokens === "number"
+        ? { maxInputTokens: (spec as { maxInputTokens: number }).maxInputTokens }
+        : {}),
+    }));
+  }
+  return undefined;
+}
+
 function legacySnapshotModelToPickerProfile(
   model: DesktopSnapshot["config"]["models"][number],
 ): ModelPickerModelProfile {
@@ -216,30 +281,12 @@ function legacySnapshotModelToPickerProfile(
   const effortValues = (model.supportedEfforts ?? model.supportedReasoningEfforts) as
     | EffortToken[]
     | undefined;
-  const thinkingProfile =
-    model.supportsThinkingType === "only"
-      ? ({ always: true } as const)
-      : model.supportsThinkingSwitch
-        ? ({
-            switchable: true,
-            ...(model.thinkingSwitch?.defaultState !== undefined
-              ? { defaultState: model.thinkingSwitch.defaultState }
-              : {}),
-            ...(model.thinkingSwitch?.offBlockedEfforts?.length
-              ? { blockedEfforts: model.thinkingSwitch.offBlockedEfforts as EffortToken[] }
-              : {}),
-          } as const)
-        : undefined;
-  const serviceTiers = model.serviceTiers
-    ? Array.isArray(model.serviceTiers)
-      ? model.serviceTiers.map((id) => ({ id }))
-      : Object.entries(model.serviceTiers).map(([id, spec]) => ({
-          id,
-          ...(spec && typeof spec === "object" && typeof spec.maxInputTokens === "number"
-            ? { maxInputTokens: spec.maxInputTokens }
-            : {}),
-        }))
-    : undefined;
+  const thinkingProfile = normalizeLegacyThinkingProfile(
+    model.supportsThinkingType,
+    model.supportsThinkingSwitch,
+    model.thinkingSwitch,
+  );
+  const serviceTiers = normalizeLegacyServiceTiers(model.serviceTiers);
   const modes = model.supportedReasoningModes ? [...model.supportedReasoningModes] : undefined;
 
   const hasProfile =
@@ -306,35 +353,15 @@ export function toNeutralCatalogHints(
     ...(hint.modelCatalog
       ? {
           modelCatalog: hint.modelCatalog.map((entry): ModelCatalogEntry => {
-            const serviceTiers: ModelServiceTierProfile[] | undefined = entry.serviceTiers
-              ? Array.isArray(entry.serviceTiers)
-                ? entry.serviceTiers.map((id) => ({ id }))
-                : Object.entries(entry.serviceTiers).map(([id, spec]) => ({
-                    id,
-                    ...(spec && typeof spec === "object" && typeof spec.maxInputTokens === "number"
-                      ? { maxInputTokens: spec.maxInputTokens }
-                      : {}),
-                  }))
-              : undefined;
+            const serviceTiers = normalizeLegacyServiceTiers(entry.serviceTiers);
             const effortValues = (entry.supportedEfforts ?? entry.supportedReasoningEfforts) as
               | EffortToken[]
               | undefined;
-            const thinking =
-              entry.supportsThinkingType === "only"
-                ? ({ always: true } as const)
-                : entry.supportsThinkingSwitch
-                  ? ({
-                      switchable: true,
-                      ...(entry.thinkingSwitch?.defaultState !== undefined
-                        ? { defaultState: entry.thinkingSwitch.defaultState }
-                        : {}),
-                      ...(entry.thinkingSwitch?.offBlockedEfforts?.length
-                        ? {
-                            blockedEfforts: entry.thinkingSwitch.offBlockedEfforts as EffortToken[],
-                          }
-                        : {}),
-                    } as const)
-                  : undefined;
+            const thinking = normalizeLegacyThinkingProfile(
+              entry.supportsThinkingType,
+              entry.supportsThinkingSwitch,
+              entry.thinkingSwitch,
+            );
 
             return {
               id: entry.id,
@@ -358,7 +385,6 @@ export function toNeutralCatalogHints(
               ...(entry.maxCompletionTokens !== undefined
                 ? { maxCompletionTokens: entry.maxCompletionTokens }
                 : {}),
-              ...(entry.upstreamProvider ? { upstreamProvider: entry.upstreamProvider } : {}),
               ...(entry.architecture ? { architecture: entry.architecture } : {}),
               ...(entry.quantization ? { quantization: entry.quantization } : {}),
               ...(entry.perRequestLimits ? { perRequestLimits: entry.perRequestLimits } : {}),
@@ -393,11 +419,11 @@ export function buildNeutralPickerModels(
     const models: ModelPickerModelProfile[] = [];
     const coveredInstances = new Set<string>();
     for (const instance of instances) {
+      coveredInstances.add(instance.id);
       if (!includeUnavailable && instance.status === "unavailable") {
         continue;
       }
       if (Array.isArray(instance.models)) {
-        coveredInstances.add(instance.id);
         for (const model of instance.models) {
           models.push(inspectedModelToPickerProfile(instance.id, model));
         }

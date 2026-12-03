@@ -173,7 +173,7 @@ export class DaemonProviderRuntime {
     this.registry = new ProviderHostRegistry({
       spiritDataDir: options.spiritDataDir,
       extensionManager: options.extensionRuntime.manager,
-      fetch: options.fetch ?? getLlmFetch(),
+      fetch: options.fetch ?? (((input, init) => getLlmFetch()(input, init)) as typeof fetch),
       assets: options.assets ?? createHostProviderAssetsAccessor(options.spiritDataDir),
       log: createProviderLogger(options.log),
       ...(options.extensionHost !== undefined ? { extensionHost: options.extensionHost } : {}),
@@ -199,22 +199,6 @@ export class DaemonProviderRuntime {
     if (isLegacySpiritConfig(raw)) {
       return { kind: "legacy", raw: raw as Record<string, unknown> };
     }
-    if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
-      const record = raw as Record<string, unknown>;
-      const providers = record["providers"];
-      const rawActive = record["activeModel"];
-      const hasLegacyEmptyActive =
-        typeof rawActive === "object" &&
-        rawActive !== null &&
-        !Array.isArray(rawActive) &&
-        typeof (rawActive as Record<string, unknown>)["providerId"] === "string" &&
-        ((rawActive as Record<string, unknown>)["providerId"] as string).trim() === "" &&
-        typeof (rawActive as Record<string, unknown>)["name"] === "string" &&
-        ((rawActive as Record<string, unknown>)["name"] as string).trim() === "";
-      if (Array.isArray(providers) && providers.length === 0 && hasLegacyEmptyActive) {
-        return { kind: "legacy", raw: record };
-      }
-    }
     return {
       kind: "extension",
       config: validateExtensionProviderConfigShell(raw),
@@ -226,9 +210,13 @@ export class DaemonProviderRuntime {
    * missing or still in legacy format (safe for static inspection / MCP gating).
    */
   async readExtensionConfigOrEmpty(): Promise<ExtensionSpiritConfigFile> {
-    const read = await this.readConfig();
-    if (read.kind === "extension") {
-      return read.config;
+    try {
+      const read = await this.readConfig();
+      if (read.kind === "extension") {
+        return read.config;
+      }
+    } catch {
+      // Malformed/invalid config.json is surfaced by runtime creation; static inspection degrades to empty.
     }
     return {
       schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,

@@ -86,9 +86,6 @@ export type CommandPayloads = {
   previewModels: { request: PreviewModelsRequest };
   removeModel: { request: RemoveModelRequest };
   disconnectProvider: { request: DisconnectProviderRequest };
-  beginChatGptOAuth: { request?: import("./types.js").BeginChatGptOAuthRequest };
-  completeChatGptOAuth: { request: import("./types.js").CompleteChatGptOAuthRequest };
-  cancelChatGptOAuth: { request: import("./types.js").CancelChatGptOAuthRequest };
   providerListCatalog: { request?: import("./provider-types.js").ProviderListCatalogRequest };
   providerListInstances: { request?: import("./provider-types.js").ProviderListInstancesRequest };
   providerConnect: { request: import("./provider-types.js").ProviderConnectRequest };

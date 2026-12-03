@@ -33,7 +33,6 @@ async function writeConfig(dir: string, permission: unknown): Promise<void> {
     `${JSON.stringify({
       schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
       providers: [],
-      activeModel: { providerId: "g", name: "m" },
       permission,
     })}\n`,
     "utf8",
@@ -69,7 +68,6 @@ test("HOST_METHODS whitelists shared model skill and stored-session contracts", 
   for (const method of [
     "host.getConfig",
     "host.updateConfig",
-    "host.addModel",
     "host.resolveActiveSkill",
     "session.listStored",
     "session.loadStored",
@@ -81,6 +79,14 @@ test("HOST_METHODS whitelists shared model skill and stored-session contracts", 
     "session.fork",
   ]) {
     assert.ok(HOST_METHODS.has(method), method);
+  }
+  for (const removed of [
+    "host.addModel",
+    "host.addProviderModels",
+    "host.removeModel",
+    "host.disconnectProvider",
+  ]) {
+    assert.equal(HOST_METHODS.has(removed), false, removed);
   }
 });
 

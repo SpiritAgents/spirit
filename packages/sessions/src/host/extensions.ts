@@ -3,7 +3,7 @@ import path from "node:path";
 
 import {
   mergeEnabledExtensionSystemPrompts,
-  type OpenAiExtensionSystemPrompt,
+  type LlmExtensionSystemPrompt,
 } from "@spiritagent/agent-core";
 import {
   buildExtensionDumpFromEntry,
@@ -504,7 +504,7 @@ export async function collectDesktopExtensionCssLayers(
 export async function collectExtensionSystemPrompts(
   manager: HostExtensionManager,
   host: unknown,
-): Promise<OpenAiExtensionSystemPrompt[]> {
+): Promise<LlmExtensionSystemPrompt[]> {
   const [installed, collected] = await Promise.all([
     manager.list(),
     manager.collectSystemPromptContributions({

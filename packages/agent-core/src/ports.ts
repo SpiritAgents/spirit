@@ -12,20 +12,6 @@ export function normalizeAgentMode(input?: { agentMode?: unknown; planMode?: boo
   return input?.planMode === true ? "plan" : "agent";
 }
 
-export function readAgentModeFromTransportConfig(
-  config: { agentMode?: AgentMode; planMode?: boolean } | undefined,
-): AgentMode {
-  if (
-    config?.agentMode === "agent" ||
-    config?.agentMode === "plan" ||
-    config?.agentMode === "ask" ||
-    config?.agentMode === "debug"
-  ) {
-    return config.agentMode;
-  }
-  return config?.planMode === true ? "plan" : "agent";
-}
-
 export type JsonPrimitive = string | number | boolean | null;
 export type JsonValue = JsonPrimitive | JsonObject | JsonValue[];
 
@@ -656,8 +642,6 @@ export interface ToolAgentRoundResult<State = JsonValue> {
   step: ToolAgentStep;
   requestTrace: JsonValue[];
   usage?: LlmTokenUsage;
-  /** Provider SDK executed built-in search in-stream but the answer step is not ready yet. */
-  resumeStreamingAfterProviderSearch?: boolean;
 }
 
 export type ToolAgentRoundCompletion<State = JsonValue> =
@@ -980,8 +964,4 @@ export interface LlmTransport<Config, State = JsonValue> {
     beforeLength: number;
     afterLength: number;
   }>;
-  compactSummaryText(history: LlmMessage[]): string | undefined;
-  isContextOverflowError(error: string): boolean;
-  llmHistoryAsApiMessages(history: LlmMessage[]): JsonValue[];
-  llmSystemPromptsForExport(): JsonValue;
 }

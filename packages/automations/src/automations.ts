@@ -5,11 +5,10 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import type { JsonObject } from "@spiritagent/agent-core";
-import type { ModelEffortSelection } from "@spiritagent/agent-core/model-effort";
+import type { EffortToken } from "@spiritagent/provider";
 
 import { parseModelRef, type ModelRef } from "@spiritagent/config";
 import { serializeByPath, writeJsonAtomic } from "@spiritagent/config/atomic-file";
-import type { ModelReasoningEffort } from "@spiritagent/agent-core/reasoning-effort";
 
 type ApprovalLevel = "default" | "auto-approval" | "bypass-approval";
 
@@ -45,8 +44,8 @@ export interface HostAutomationDefinition {
   trigger: HostAutomationTrigger;
   workspaceRoot: string;
   modelRef: ModelRef;
-  reasoningEffort?: ModelReasoningEffort;
-  effort?: ModelEffortSelection;
+  reasoningEffort?: EffortToken;
+  effort?: EffortToken;
   approvalLevel: ApprovalLevel;
   enabled: boolean;
   createdAtUnixMs: number;
@@ -86,8 +85,8 @@ export interface HostAutomationCreateInput {
   trigger: HostAutomationTrigger;
   workspaceRoot: string;
   modelRef: ModelRef;
-  reasoningEffort?: ModelReasoningEffort;
-  effort?: ModelEffortSelection;
+  reasoningEffort?: EffortToken;
+  effort?: EffortToken;
   approvalLevel: ApprovalLevel;
   enabled?: boolean;
 }
@@ -98,8 +97,8 @@ export interface HostAutomationUpdateInput {
   trigger?: HostAutomationTrigger;
   workspaceRoot?: string;
   modelRef?: ModelRef;
-  reasoningEffort?: ModelReasoningEffort;
-  effort?: ModelEffortSelection;
+  reasoningEffort?: EffortToken;
+  effort?: EffortToken;
   approvalLevel?: ApprovalLevel;
   enabled?: boolean;
 }

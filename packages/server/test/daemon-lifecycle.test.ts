@@ -276,10 +276,15 @@ describe("daemon lifecycle (smoke #1)", () => {
 
   it("idle-exits after client process hard-exits (TCP half-close / CLOSE_WAIT)", async () => {
     const idleExits: number[] = [];
+    let resolveIdleExit!: () => void;
+    const idleExitFired = new Promise<void>((resolve) => {
+      resolveIdleExit = resolve;
+    });
     const { daemon, dataDir } = await startTestDaemon({
       idleExitGraceMs: 150,
       onIdleExit: () => {
         idleExits.push(Date.now());
+        resolveIdleExit();
       },
     });
     const token = await readCurrentToken(dataDir);
@@ -302,17 +307,27 @@ ws.addEventListener('error', () => process.exit(1));
       { stdio: "ignore" },
     );
     assert.equal(await new Promise<number | null>((resolve) => client.on("exit", resolve)), 0);
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await Promise.race([
+      idleExitFired,
+      new Promise<void>((_, reject) =>
+        setTimeout(() => reject(new Error("hard client exit must still trigger idle-exit")), 5_000),
+      ),
+    ]);
     assert.equal(idleExits.length, 1, "hard client exit must still trigger idle-exit");
     assert.equal((await listInstances(dataDir)).length, 0);
   });
 
   it("idle-exits after the last client disconnects (grace), cancelled by a new client", async () => {
     const idleExits: number[] = [];
+    let resolveIdleExit!: () => void;
+    const idleExitFired = new Promise<void>((resolve) => {
+      resolveIdleExit = resolve;
+    });
     const { daemon, dataDir } = await startTestDaemon({
       idleExitGraceMs: 200,
       onIdleExit: () => {
         idleExits.push(Date.now());
+        resolveIdleExit();
       },
     });
     const token = await readCurrentToken(dataDir);
@@ -334,7 +349,12 @@ ws.addEventListener('error', () => process.exit(1));
 
     second.close();
     await second.closed;
-    await new Promise((resolve) => setTimeout(resolve, 350));
+    await Promise.race([
+      idleExitFired,
+      new Promise<void>((_, reject) =>
+        setTimeout(() => reject(new Error("idle-exit fires after last client + grace")), 5_000),
+      ),
+    ]);
     assert.equal(idleExits.length, 1, "idle-exit fires after last client + grace");
 
     const instances = await listInstances(dataDir);

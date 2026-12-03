@@ -7,7 +7,7 @@ import {
   filterHostToolDefinitionsForAgentMode,
   readHostFunctionToolName,
 } from "./host-tools.js";
-import { shouldUseApplyPatchFileTools } from "./open-responses/apply-patch-eligibility.js";
+import { shouldUseApplyPatchFileTools } from "./apply-patch-eligibility.js";
 import { isJsonObject } from "./tool-agent.js";
 
 function toolNames(definitions: ReturnType<typeof buildBuiltinHostToolDefinitions>): string[] {
@@ -80,15 +80,5 @@ test("subagent inherits Ask-filtered tools without nested subagent", () => {
 });
 
 test("shouldUseApplyPatchFileTools returns false in Ask mode", () => {
-  assert.equal(
-    shouldUseApplyPatchFileTools(
-      {
-        transportKind: "open-responses",
-        model: "gpt-5.2",
-        options: { applyPatch: true },
-      },
-      { agentMode: "ask" },
-    ),
-    false,
-  );
+  assert.equal(shouldUseApplyPatchFileTools({ applyPatch: true }, { agentMode: "ask" }), false);
 });

@@ -59,7 +59,6 @@ const modelSnapshot = {
         ],
       },
     ],
-    providerPickerPresets: [{ id: "provider-a", label: "Provider A" }],
     models: [
       {
         providerId: "provider-a",

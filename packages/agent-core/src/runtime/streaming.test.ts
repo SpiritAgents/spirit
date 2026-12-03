@@ -65,10 +65,6 @@ test("streaming runtime caps empty final-response-ready retries at 1 and fails c
     async compactHistoryManual(_config, history) {
       return { droppedMessages: 0, beforeLength: history.length, afterLength: history.length };
     },
-    compactSummaryText: () => undefined,
-    isContextOverflowError: () => false,
-    llmHistoryAsApiMessages: () => [],
-    llmSystemPromptsForExport: () => ({}),
   };
 
   const runtime = new AgentRuntime<undefined, TestState, string>({
@@ -140,10 +136,6 @@ test("streaming runtime recovers when single retry after empty final-response-re
     async compactHistoryManual(_config, history) {
       return { droppedMessages: 0, beforeLength: history.length, afterLength: history.length };
     },
-    compactSummaryText: () => undefined,
-    isContextOverflowError: () => false,
-    llmHistoryAsApiMessages: () => [],
-    llmSystemPromptsForExport: () => ({}),
   };
 
   const runtime = new AgentRuntime<undefined, TestState, string>({
@@ -197,10 +189,6 @@ test("handleStreamStallTimeout fires during an active mid-stream stall and fails
     async compactHistoryManual(_config, history) {
       return { droppedMessages: 0, beforeLength: history.length, afterLength: history.length };
     },
-    compactSummaryText: () => undefined,
-    isContextOverflowError: () => false,
-    llmHistoryAsApiMessages: () => [],
-    llmSystemPromptsForExport: () => ({}),
   };
 
   const runtime = new AgentRuntime<undefined, TestState, string>({
@@ -269,10 +257,6 @@ test("handleStreamStallTimeout replaces empty pending assistant when stall occur
     async compactHistoryManual(_config, history) {
       return { droppedMessages: 0, beforeLength: history.length, afterLength: history.length };
     },
-    compactSummaryText: () => undefined,
-    isContextOverflowError: () => false,
-    llmHistoryAsApiMessages: () => [],
-    llmSystemPromptsForExport: () => ({}),
   };
 
   const runtime = new AgentRuntime<undefined, TestState, string>({
@@ -332,10 +316,6 @@ test("handleStreamStallTimeout does not time out slow TTFT before the first stre
     async compactHistoryManual(_config, history) {
       return { droppedMessages: 0, beforeLength: history.length, afterLength: history.length };
     },
-    compactSummaryText: () => undefined,
-    isContextOverflowError: () => false,
-    llmHistoryAsApiMessages: () => [],
-    llmSystemPromptsForExport: () => ({}),
   };
 
   const runtime = new AgentRuntime<undefined, TestState, string>({

@@ -148,8 +148,14 @@ export async function generateProductContent({
   const expected = new Set(entries.map(({ output }) => output));
   for (const outputRoot of generatedRoots) {
     for (const file of await filesUnder(outputRoot, true)) {
-      // Extension bundles are managed separately by assemble-built-in-extensions.
-      if (path.relative(outputRoot, file).startsWith(`extensions${path.sep}`)) continue;
+      // Extension bundles and the assembled marketplace index are managed separately by assemble-built-in-extensions.
+      const relative = path.relative(outputRoot, file);
+      if (
+        relative.startsWith(`extensions${path.sep}`) ||
+        relative === path.join(products.current.workspaceDataFolderName, "marketplace.json")
+      ) {
+        continue;
+      }
       if (expected.has(file)) continue;
       if (check) throw new Error(`Stale product content: ${path.relative(root, file)}`);
       await unlink(file);

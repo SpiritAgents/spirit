@@ -379,7 +379,7 @@ export interface SessionTurnFinishedParams {
     | {
         kind: "failed";
         error: string;
-        providerError?: import("@spiritagent/agent-core").ProviderErrorDetail;
+        providerError?: import("@spiritagent/provider").ProviderErrorDetail;
         toolExecutions: unknown[];
       };
 }

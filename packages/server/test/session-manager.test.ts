@@ -8,7 +8,7 @@ import { describe, it } from "vitest";
 import { setLlmFetchTransportOverrideForTests } from "@spiritagent/agent-core";
 import {
   setKeyringStoreForTests,
-  providerInternalKeyAccount,
+  providerInternalSlotAccount,
 } from "@spiritagent/config/credentials";
 import { isSessionId } from "@spiritagent/sessions";
 import { openSessionStore } from "@spiritagent/sessions/store/session-store";
@@ -24,8 +24,10 @@ function freshDataDir(): string {
       providers: [
         {
           id: "openai",
-          apiBase: "https://api.openai.com/v1",
-          transportKind: "open-responses",
+          extensionId: "built-in/custom",
+          provider: "custom",
+          config: { protocol: "responses", baseUrl: "https://fixture.invalid/v1" },
+          credentials: { apiKey: { value: "test-key" } },
           models: [{ name: "gpt-4o-mini" }, { name: "gpt-4o-mini-pane" }],
         },
       ],
@@ -46,15 +48,14 @@ function withMockKeyring(run: () => Promise<void>): Promise<void> {
       store.delete(`${service}/${account}`);
     },
   });
-  // The canonical internal account scheme: provider::{id}.
-  store.set(`Spirit/${providerInternalKeyAccount("openai")}`, "test-key");
+  // The canonical internal account scheme: provider::{id}::{slot}.
+  store.set(`Spirit/${providerInternalSlotAccount("openai", "apiKey")}`, "test-key");
   return run().finally(() => setKeyringStoreForTests(undefined));
 }
 
 /**
- * Rewrites config.json with a per-model service tier preference. `serviceTiers` is declared so
- * the file stays schema-valid for declared values (`flex`); anything else (`priority`) makes the
- * whole config fail validation, which the daemon surfaces as an unconfigured session.
+ * Rewrites config.json with a per-model service tier preference. A blank tier fails schema
+ * validation, which the daemon surfaces as an unconfigured session.
  */
 function writeServiceTierConfig(dir: string, serviceTier: string): void {
   writeFileSync(
@@ -64,10 +65,16 @@ function writeServiceTierConfig(dir: string, serviceTier: string): void {
       providers: [
         {
           id: "openai",
-          apiBase: "https://api.openai.com/v1",
-          transportKind: "open-responses",
+          extensionId: "built-in/custom",
+          provider: "custom",
+          config: { protocol: "responses", baseUrl: "https://fixture.invalid/v1" },
+          credentials: { apiKey: { value: "test-key" } },
           models: [
-            { name: "gpt-4o-mini", serviceTiers: ["default", "flex"], serviceTier },
+            {
+              name: "gpt-4o-mini",
+              profile: { serviceTiers: [{ id: "default" }, { id: "flex" }] },
+              serviceTier,
+            },
             { name: "gpt-4o-mini-pane" },
           ],
         },
@@ -629,15 +636,15 @@ describe("SessionManager", () => {
       await manager.replaceConfig(created.sessionId);
       assert.equal(manager.getSession(created.sessionId)?.model, "gpt-4o-mini");
 
-      // A tier outside the declared list fails schema validation: the session re-resolves to
+      // An invalid serviceTier value fails schema validation: the session re-resolves to
       // unconfigured and the config file is left untouched for the user to fix.
-      writeServiceTierConfig(dataDir, "priority");
+      writeServiceTierConfig(dataDir, "");
       const untouched = readFileSync(join(dataDir, "config.json"), "utf8");
       await manager.replaceConfig(created.sessionId);
       assert.equal(manager.getSession(created.sessionId)?.model, "");
       await assert.rejects(
         manager.submitUserTurn(created.sessionId, { text: "hi" }),
-        /No active model configured/,
+        /Invalid configuration/,
       );
       assert.equal(readFileSync(join(dataDir, "config.json"), "utf8"), untouched);
 
@@ -655,17 +662,20 @@ describe("SessionManager", () => {
           providers: [
             {
               id: "openai",
-              apiBase: "https://api.openai.com/v1",
-              transportKind: "open-responses",
-              sdk: "@ai-sdk/openai",
+              extensionId: "built-in/custom",
+              provider: "custom",
+              config: { protocol: "responses", baseUrl: "https://fixture.invalid/v1" },
+              credentials: { apiKey: { value: "test-key" } },
               models: [
                 {
                   name: "gpt-5.4",
-                  serviceTier: "fast",
-                  serviceTiers: {
-                    default: { body: { service_tier: "default" } },
-                    flex: { body: { service_tier: "flex" } },
-                    fast: { body: { service_tier: "fast" }, maxInputTokens: 278528 },
+                  serviceTier: "priority",
+                  profile: {
+                    serviceTiers: [
+                      { id: "default" },
+                      { id: "flex" },
+                      { id: "priority", maxInputTokens: 278528 },
+                    ],
                   },
                 },
               ],
@@ -778,10 +788,10 @@ describe("SessionManager", () => {
           accepted: true,
         });
         await thirdFinished;
-        assert.deepEqual(requestTiers, ["fast", "default", "fast"]);
+        assert.deepEqual(requestTiers, ["priority", "default", "priority"]);
 
         const persisted = JSON.parse(readFileSync(join(dataDir, "config.json"), "utf8"));
-        assert.equal(persisted.providers[0].models[0].serviceTier, "fast");
+        assert.equal(persisted.providers[0].models[0].serviceTier, "priority");
       } finally {
         setLlmFetchTransportOverrideForTests(undefined);
         await manager.shutdown();
@@ -792,7 +802,7 @@ describe("SessionManager", () => {
   it("createSession keeps an invalid service tier config unconfigured instead of serving it", async () => {
     await withMockKeyring(async () => {
       const dataDir = freshDataDir();
-      writeServiceTierConfig(dataDir, "priority");
+      writeServiceTierConfig(dataDir, "");
       const manager = new SessionManager(dataDir, {
         broadcastRuntimeEvent: () => {},
         broadcastTurnFinished: () => {},
@@ -808,10 +818,186 @@ describe("SessionManager", () => {
       assert.equal(created.model, "");
       await assert.rejects(
         manager.submitUserTurn(created.sessionId, { text: "hi" }),
-        /No active model configured/,
+        /Invalid configuration/,
       );
 
       await manager.shutdown();
+    });
+  });
+
+  it("exposes providerId on SessionInfo across createSession and replaceConfig (#10.10)", async () => {
+    await withMockKeyring(async () => {
+      const dataDir = freshDataDir();
+      writeFileSync(
+        join(dataDir, "config.json"),
+        JSON.stringify({
+          schemaVersion: 1,
+          providers: [
+            {
+              id: "provider-a",
+              extensionId: "built-in/custom",
+              provider: "custom",
+              config: { protocol: "chat-completions", baseUrl: "https://a.invalid/v1" },
+              credentials: { apiKey: { value: "key-a" } },
+              models: [{ name: "shared-model" }],
+            },
+            {
+              id: "provider-b",
+              extensionId: "built-in/custom",
+              provider: "custom",
+              config: { protocol: "chat-completions", baseUrl: "https://b.invalid/v1" },
+              credentials: { apiKey: { value: "key-b" } },
+              models: [{ name: "shared-model" }],
+            },
+          ],
+          activeModel: { providerId: "provider-a", name: "shared-model" },
+        }),
+      );
+      const manager = new SessionManager(dataDir, {
+        broadcastRuntimeEvent: () => {},
+        broadcastTurnFinished: () => {},
+        broadcastSnapshot: () => {},
+        broadcastTrustRequest: () => {},
+        broadcastFileChange: () => {},
+      });
+      try {
+        const created = await manager.createSession({
+          workspaceRoot: tmpdir(),
+          hostKind: "desktop",
+        });
+        assert.equal(created.providerId, "provider-a");
+        assert.equal(created.model, "shared-model");
+
+        await manager.replaceConfig(created.sessionId, {
+          providerId: "provider-b",
+          name: "shared-model",
+        });
+        const updated = manager.getSession(created.sessionId);
+        assert.equal(updated?.providerId, "provider-b");
+        assert.equal(updated?.model, "shared-model");
+      } finally {
+        await manager.shutdown();
+      }
+    });
+  });
+
+  it("drops unsupported media parts or falls back to media-capable activeModel during session title generation (#10.8)", async () => {
+    await withMockKeyring(async () => {
+      const dataDir = freshDataDir();
+      writeFileSync(
+        join(dataDir, "config.json"),
+        JSON.stringify({
+          schemaVersion: 1,
+          providers: [
+            {
+              id: "provider-a",
+              extensionId: "built-in/custom",
+              provider: "custom",
+              config: { protocol: "chat-completions", baseUrl: "https://a.invalid/v1" },
+              credentials: { apiKey: { value: "key-a" } },
+              models: [
+                {
+                  name: "text-only-secondary",
+                  profile: { capabilities: ["languageModel"] },
+                },
+                {
+                  name: "vision-active",
+                  profile: { capabilities: ["languageModel", "image"] },
+                },
+              ],
+            },
+          ],
+          activeModel: { providerId: "provider-a", name: "vision-active" },
+          secondaryLanguageModel: { providerId: "provider-a", name: "text-only-secondary" },
+        }),
+      );
+
+      let titleResolve!: (title: string) => void;
+      const titleReady = new Promise<string>((resolve) => {
+        titleResolve = resolve;
+      });
+      const manager = new SessionManager(dataDir, {
+        broadcastRuntimeEvent: () => {},
+        broadcastTurnFinished: () => {},
+        broadcastSnapshot: () => {},
+        broadcastTrustRequest: () => {},
+        broadcastFileChange: () => {},
+        broadcastTitleUpdated: (_sid, title) => {
+          titleResolve(title);
+        },
+      });
+      try {
+        const capturedCalls: Array<{ modelName: string; partTypes: string[] }> = [];
+        const providerRuntime = (
+          manager as unknown as {
+            providerRuntime: {
+              registry: {
+                generateJsonSchema: (
+                  config: unknown,
+                  req: {
+                    modelName: string;
+                    messages: Array<{ role: string; content: Array<{ type: string }> }>;
+                  },
+                ) => Promise<{ value: { title: string } }>;
+              };
+            };
+          }
+        ).providerRuntime;
+        providerRuntime.registry.generateJsonSchema = async (_config, req) => {
+          const userMsg = req.messages[0];
+          capturedCalls.push({
+            modelName: req.modelName,
+            partTypes: Array.isArray(userMsg?.content)
+              ? userMsg.content.map((part) => part.type)
+              : [],
+          });
+          return { value: { title: "Image Turn Title" } };
+        };
+
+        const created = await manager.createSession({
+          workspaceRoot: tmpdir(),
+          hostKind: "desktop",
+        });
+        const session = (
+          manager as unknown as {
+            sessions: Map<
+              string,
+              {
+                runtimeResult: {
+                  runtime: {
+                    history: () => Array<Record<string, unknown>>;
+                  };
+                };
+              }
+            >;
+            maybeGenerateTitleAfterFirstTurn: (session: unknown, userText: string) => void;
+          }
+        ).sessions.get(created.sessionId);
+        assert.ok(session);
+        session.runtimeResult.runtime.history = () => [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "Describe this image" },
+              { type: "image", path: "/tmp/sample.png" },
+            ],
+          },
+          { role: "assistant", content: [{ type: "text", text: "It is a sample." }] },
+        ];
+        (
+          manager as unknown as {
+            scheduleSessionTitleGenerationIfNeeded: (session: unknown, userText: string) => void;
+          }
+        ).scheduleSessionTitleGenerationIfNeeded(session, "Describe this image");
+
+        const generated = await titleReady;
+        assert.equal(generated, "Image Turn Title");
+        assert.equal(capturedCalls.length, 1);
+        assert.equal(capturedCalls[0]?.modelName, "vision-active");
+        assert.deepEqual(capturedCalls[0]?.partTypes, ["text", "image"]);
+      } finally {
+        await manager.shutdown();
+      }
     });
   });
 });

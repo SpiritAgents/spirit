@@ -205,10 +205,6 @@ function createScriptedTransport(
       beforeLength: history.length,
       afterLength: history.length,
     }),
-    compactSummaryText: () => undefined,
-    isContextOverflowError: () => false,
-    llmHistoryAsApiMessages: () => [],
-    llmSystemPromptsForExport: () => ({}),
   };
 
   return { transport, roundCount: () => index };
