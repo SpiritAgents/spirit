@@ -200,7 +200,7 @@ export interface HostExtensionProviderContribution {
   connectForm: HostExtensionConnectForm;
   authorization?: string;
   setupView?: string;
-  catalogTtl?: number;
+  catalogTtl?: string | number;
 }
 
 export interface HostExtensionAutomationTriggerDefinition extends AutomationTriggerContributionDefinition {
@@ -716,6 +716,19 @@ export interface CreateExtensionMcpServerRequest<THostApi> {
   logger?: Pick<Console, "error" | "log">;
 }
 
+export interface ActivateExtensionProviderRequest<THostApi = unknown> {
+  extensionId: string;
+  providerId: string;
+  host?: THostApi;
+  logger?: Pick<Console, "error" | "log">;
+}
+
+export interface ActivatedExtensionProvider {
+  extension: HostInstalledExtension;
+  implementation: ProviderImplementation;
+  lifecycleSignal: AbortSignal;
+}
+
 /** An `extension`-transport MCP server declared by an enabled extension. */
 export interface HostExtensionMcpServerTarget {
   extensionId: string;
@@ -751,6 +764,10 @@ export interface HostExtensionManager {
   createMcpServer<THostApi>(
     request: CreateExtensionMcpServerRequest<THostApi>,
   ): Promise<HostExtensionMcpServer>;
+  /** Activates the extension and returns one declared provider implementation. */
+  activateProvider<THostApi = unknown>(
+    request: ActivateExtensionProviderRequest<THostApi>,
+  ): Promise<ActivatedExtensionProvider>;
   openLink<THostApi>(
     request: InvokeExtensionActionRequest<THostApi> & { url: string; sourceTabId?: string },
   ): Promise<boolean>;
@@ -858,6 +875,34 @@ export function createHostExtensionManager(
           ? { providerInstances: request.providerInstances }
           : {}),
       });
+    },
+    async activateProvider(request) {
+      const target = await requireInstalledExtension(context, request.extensionId);
+      if (!target.enabled) {
+        throw new Error(`The extension is disabled: ${target.id}`);
+      }
+      const declared = target.manifest.contributes?.providers?.some(
+        (entry) => entry.id === request.providerId,
+      );
+      if (!declared) {
+        throw new Error(`The extension does not contribute provider: ${request.providerId}`);
+      }
+      const entry = await ensureActivatedExtension(target, activatedExtensions, stateStore, {
+        host: request.host ?? {},
+        ...(request.logger ? { logger: request.logger } : {}),
+        log: (message) => request.logger?.log(`[extension:${target.id}] ${message}`),
+      });
+      const implementation = entry.activatedExtension?.providers?.[request.providerId];
+      if (!implementation) {
+        throw new Error(
+          `The extension does not export providers.${request.providerId}: ${target.id}`,
+        );
+      }
+      return {
+        extension: target,
+        implementation,
+        lifecycleSignal: entry.lifecycle.signal,
+      };
     },
     async openLink(request) {
       const target = await requireInstalledExtension(context, request.extensionId);
@@ -3125,7 +3170,7 @@ function parseProviderContribution(
   const connectForm = parseProviderConnectForm(value.connectForm, `${field}.connectForm`, text);
   const authorization = optionalStringField(value.authorization);
   const setupView = optionalStringField(value.setupView);
-  const catalogTtl = optionalPositiveNumberField(value.catalogTtl, `${field}.catalogTtl`);
+  const catalogTtl = parseCatalogTtlField(value.catalogTtl, `${field}.catalogTtl`);
 
   return {
     id,
@@ -3141,6 +3186,28 @@ function parseProviderContribution(
     ...(setupView ? { setupView } : {}),
     ...(catalogTtl !== undefined ? { catalogTtl } : {}),
   };
+}
+
+function parseCatalogTtlField(value: unknown, field: string): string | number | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (typeof value === "number") {
+    return optionalPositiveNumberField(value, field);
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    const match = /^(\d+(?:\.\d+)?)\s*(ms|s|m|h|d)$/iu.exec(trimmed);
+    if (match && Number(match[1]) > 0) {
+      return trimmed;
+    }
+    throw new Error(
+      `Extension field ${field} must be a positive duration string (e.g. "24h") or number.`,
+    );
+  }
+  throw new Error(
+    `Extension field ${field} must be a positive duration string (e.g. "24h") or number.`,
+  );
 }
 
 function parseProviderFileIcon(

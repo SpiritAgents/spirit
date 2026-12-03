@@ -60,6 +60,14 @@
       "types": "./dist/workspace-trust.d.ts",
       "default": "./dist/workspace-trust.js"
     },
+    "./provider-config": {
+      "types": "./dist/provider-config-v2.d.ts",
+      "default": "./dist/provider-config-v2.js"
+    },
+    "./provider-credentials": {
+      "types": "./dist/provider-credentials.d.ts",
+      "default": "./dist/provider-credentials.js"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -71,11 +79,13 @@
     "@napi-rs/keyring": "1.3.0",
     "@spiritagent/agent-core": "workspace:*",
     "@spiritagent/product": "workspace:*",
+    "@spiritagent/provider": "workspace:*",
     "koffi": "2.16.3"
   },
   "devDependencies": {
     "@spiritagent/agent-core": "workspace:*",
     "@spiritagent/product": "workspace:*",
+    "@spiritagent/provider": "workspace:*",
     "@types/node": "26.6.6",
     "typescript": "7.0.2",
     "vitest": "^5.1.0"
