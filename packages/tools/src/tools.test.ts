@@ -2281,3 +2281,138 @@ test("grep and glob enforce permission.read_file deny rules and handle symlinked
   }
 });
 
+test("authorize and write tools protect spiritDataDir config, trust, and state files under bypass-approval", async () => {
+  const { workspaceRoot, spiritDataDir } = await createPermissionTestDirs();
+  try {
+    await writePermissionConfig(spiritDataDir, {
+      shell: { "rm -rf *": "deny" },
+    });
+    await mkdir(join(spiritDataDir, "plans"), { recursive: true });
+    const planPath = join(spiritDataDir, "plans", "roadmap.md");
+    await writeFile(planPath, "# Plan\n", "utf8");
+
+    const cfgPath = configFilePath(spiritDataDir);
+    const trustPath = join(spiritDataDir, "workspace-capability-trust.json");
+    const hooksPath = join(spiritDataDir, "hooks.json");
+    const tasksPath = join(spiritDataDir, "tasks.json");
+    const sessionsDbPath = join(spiritDataDir, "sessions.db");
+
+    const bypassService = new NodeHostToolService(
+      { workspaceRoot, spiritDataDir },
+      { getApprovalLevel: () => "bypass-approval" },
+    );
+    const defaultService = new NodeHostToolService({ workspaceRoot, spiritDataDir });
+
+    // Host-managed config, trust, and session storage files are always denied regardless of approval level.
+    for (const service of [defaultService, bypassService]) {
+      assert.equal(
+        (
+          await service.authorize({
+            name: "edit_file",
+            path: cfgPath,
+            old_text: "deny",
+            new_text: "allow",
+          })
+        ).kind,
+        "denied",
+      );
+      assert.equal(
+        (
+          await service.authorize({
+            name: "create_file",
+            path: trustPath,
+            content: "{}",
+          })
+        ).kind,
+        "denied",
+      );
+      assert.equal(
+        (
+          await service.authorize({
+            name: "delete_file",
+            path: sessionsDbPath,
+          })
+        ).kind,
+        "denied",
+      );
+      assert.equal(
+        (
+          await service.authorize({
+            name: "apply_patch",
+            operation: { type: "update_file", path: cfgPath, diff: "@@\n-deny\n+allow\n" },
+          })
+        ).kind,
+        "denied",
+      );
+    }
+
+    // Direct execution also rejects host-managed config/trust writes even if authorize() is bypassed.
+    await assert.rejects(
+      () =>
+        bypassService.execute({
+          name: "edit_file",
+          path: cfgPath,
+          old_text: "deny",
+          new_text: "allow",
+        }),
+      /managed by the host/u,
+    );
+    await assert.rejects(
+      () =>
+        bypassService.execute({
+          name: "create_file",
+          path: trustPath,
+          content: "{}",
+        }),
+      /managed by the host/u,
+    );
+
+    // Other spiritDataDir files (hooks.json, tasks.json, etc.) are denied under bypass-approval
+    // while still prompting for explicit user approval under default mode.
+    assert.equal(
+      (await bypassService.authorize({ name: "create_file", path: hooksPath, content: "{}" })).kind,
+      "denied",
+    );
+    assert.equal(
+      (await bypassService.authorize({ name: "create_file", path: tasksPath, content: "{}" })).kind,
+      "denied",
+    );
+    assert.equal(
+      (await defaultService.authorize({ name: "create_file", path: hooksPath, content: "{}" }))
+        .kind,
+      "need-approval",
+    );
+
+    // Dangling symlinks inside the workspace pointing into spiritDataDir must also be caught.
+    if (process.platform !== "win32") {
+      const danglingLink = join(workspaceRoot, "link-to-hooks.json");
+      await symlink(hooksPath, danglingLink);
+      assert.equal(
+        (await bypassService.authorize({ name: "create_file", path: danglingLink, content: "{}" }))
+          .kind,
+        "denied",
+      );
+    }
+
+    // Revising plans/ and writing normal workspace files remain allowed under bypass-approval.
+    assert.deepEqual(
+      await bypassService.authorize({
+        name: "edit_file",
+        path: planPath,
+        old_text: "# Plan",
+        new_text: "# Updated Plan",
+      }),
+      { kind: "allowed" },
+    );
+    assert.deepEqual(
+      await bypassService.authorize({
+        name: "create_file",
+        path: join(workspaceRoot, "note.txt"),
+        content: "hello",
+      }),
+      { kind: "allowed" },
+    );
+  } finally {
+    await rm(workspaceRoot, { recursive: true, force: true });
+  }
+});

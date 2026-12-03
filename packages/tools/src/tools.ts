@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { product } from "@spiritagent/product";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { lstat, mkdir, readdir, readFile, realpath, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { detectOperatingSystemInfo, detectShellForTools } from "@spiritagent/process/environment";
@@ -660,12 +660,17 @@ export class NodeHostToolService<
       this.getApprovalLevel?.() === "bypass-approval" && request.name !== "ask_questions";
     // shell / ls / read_file evaluate permission rules first and fold the
     // bypass themselves: a deny rule is absolute and must win over
-    // bypass-approval, so these tools never short-circuit here.
+    // bypass-approval, so these tools never short-circuit here. File-write
+    // tools also check Spirit data directory protections before folding bypass.
     if (
       bypassHighRiskApproval &&
       request.name !== "shell" &&
       request.name !== "ls" &&
-      request.name !== "read_file"
+      request.name !== "read_file" &&
+      request.name !== "create_file" &&
+      request.name !== "edit_file" &&
+      request.name !== "delete_file" &&
+      request.name !== APPLY_PATCH_HOST_TOOL_NAME
     ) {
       return { kind: "allowed" };
     }
@@ -748,10 +753,9 @@ export class NodeHostToolService<
         );
       }
       case "create_file": {
-        return {
-          kind: "need-approval",
-          approval: await this.describeCreateFileApproval(request),
-        };
+        return this.authorizeWriteTool(request.path, bypassHighRiskApproval, () =>
+          this.describeCreateFileApproval(request),
+        );
       }
       case "create_plan": {
         return {
@@ -765,22 +769,19 @@ export class NodeHostToolService<
           approval: await this.describeCreateAutomationApproval(request),
         };
       case "edit_file": {
-        return {
-          kind: "need-approval",
-          approval: await this.describeEditFileApproval(request),
-        };
+        return this.authorizeWriteTool(request.path, bypassHighRiskApproval, () =>
+          this.describeEditFileApproval(request),
+        );
       }
       case "delete_file": {
-        return {
-          kind: "need-approval",
-          approval: await this.describeDeleteFileApproval(request),
-        };
+        return this.authorizeWriteTool(request.path, bypassHighRiskApproval, () =>
+          this.describeDeleteFileApproval(request),
+        );
       }
       case APPLY_PATCH_HOST_TOOL_NAME: {
-        return {
-          kind: "need-approval",
-          approval: await this.describeApplyPatchApproval(request),
-        };
+        return this.authorizeWriteTool(request.operation.path, bypassHighRiskApproval, () =>
+          this.describeApplyPatchApproval(request),
+        );
       }
       case "dream_list":
       case "dream_read":
@@ -1399,6 +1400,55 @@ export class NodeHostToolService<
     };
   }
 
+  private async authorizeWriteTool(
+    inputPath: string,
+    bypassHighRiskApproval: boolean,
+    describeApproval: () => Promise<ToolApprovalRequest>,
+  ): Promise<HostAuthorizationDecision<QuestionSpec>> {
+    const classification = this.classifySpiritDataWritePath(inputPath);
+    if (classification === "session-storage") {
+      return {
+        kind: "denied",
+        reason: "Session storage is read-only and managed by the host.",
+      };
+    }
+    if (classification === "host-managed-immutable") {
+      return {
+        kind: "denied",
+        reason: `path "${inputPath}" is a host-managed configuration or trust file and cannot be modified by file tools`,
+      };
+    }
+    if (classification === "spirit-data" && bypassHighRiskApproval) {
+      return {
+        kind: "denied",
+        reason: `writes to "${inputPath}" inside the ${product.name} data directory are denied under bypass-approval`,
+      };
+    }
+    if (bypassHighRiskApproval) {
+      return { kind: "allowed" };
+    }
+    return {
+      kind: "need-approval",
+      approval: await describeApproval(),
+    };
+  }
+
+  private classifySpiritDataWritePath(
+    inputPath: string,
+  ): "outside" | "plans" | "session-storage" | "host-managed-immutable" | "spirit-data" {
+    const trimmed = inputPath.trim();
+    if (!trimmed) {
+      return "outside";
+    }
+    const target = path.isAbsolute(trimmed)
+      ? path.resolve(trimmed)
+      : path.resolve(this.workspaceRoot, trimmed);
+    return classifyCanonicalSpiritDataWritePath(
+      canonicalWritePath(target),
+      canonicalWritePath(this.spiritDataDir),
+    );
+  }
+
   private async needReadPathApproval(
     canonical: string,
     operation: "read_file" | "ls",
@@ -1546,11 +1596,17 @@ export class NodeHostToolService<
     const target = path.isAbsolute(trimmed)
       ? path.resolve(trimmed)
       : path.resolve(this.workspaceRoot, trimmed);
-    const canonical = canonicalWritePath(target);
-    const dataRoot = canonicalWritePath(this.spiritDataDir);
-    const dataRelative = path.relative(dataRoot, canonical).replaceAll("\\", "/");
-    if (/^(?:sessions\.db(?:-wal|-shm)?$|(?:sessions|blobs)(?:\/|$))/u.test(dataRelative)) {
+    const classification = classifyCanonicalSpiritDataWritePath(
+      canonicalWritePath(target),
+      canonicalWritePath(this.spiritDataDir),
+    );
+    if (classification === "session-storage") {
       throw new Error("Session storage is read-only and managed by the host.");
+    }
+    if (classification === "host-managed-immutable") {
+      throw new Error(
+        "Host configuration and trust files are managed by the host and cannot be modified by file tools.",
+      );
     }
     return target;
   }
@@ -2934,14 +2990,48 @@ function isWithinRoot(candidate: string, root: string): boolean {
   return relative === "" || !isRelativePathEscape(relative);
 }
 
-function canonicalWritePath(target: string): string {
+function classifyCanonicalSpiritDataWritePath(
+  canonicalTarget: string,
+  canonicalDataRoot: string,
+): "outside" | "plans" | "session-storage" | "host-managed-immutable" | "spirit-data" {
+  const relative = path.relative(canonicalDataRoot, canonicalTarget);
+  if (isRelativePathEscape(relative)) {
+    return "outside";
+  }
+  const posixLower = relative.replaceAll("\\", "/").toLowerCase();
+  if (/^(?:sessions\.db(?:-wal|-shm)?$|(?:sessions|blobs)(?:\/|$))/u.test(posixLower)) {
+    return "session-storage";
+  }
+  if (/^(?:config\.json(?:\.lock)?$|workspace-capability-trust\.json$)/u.test(posixLower)) {
+    return "host-managed-immutable";
+  }
+  if (/^plans(?:\/|$)/u.test(posixLower)) {
+    return "plans";
+  }
+  return "spirit-data";
+}
+
+function canonicalWritePath(target: string, depth = 0): string {
+  const MAX_SYMLINK_HOPS = 40;
   try {
     return realpathSync(target);
   } catch (error) {
     if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error;
+    // Follow dangling symlinks so links pointing to not-yet-created protected files still resolve
+    // to their true destination.
+    if (depth < MAX_SYMLINK_HOPS) {
+      try {
+        if (lstatSync(target).isSymbolicLink()) {
+          const linkTarget = readlinkSync(target);
+          return canonicalWritePath(path.resolve(path.dirname(target), linkTarget), depth + 1);
+        }
+      } catch {
+        // Not a symlink; canonicalize the parent directory below.
+      }
+    }
     const parent = path.dirname(target);
     if (parent === target) throw error;
-    return path.join(canonicalWritePath(parent), path.basename(target));
+    return path.join(canonicalWritePath(parent, depth), path.basename(target));
   }
 }
 
