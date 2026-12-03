@@ -192,7 +192,7 @@ async function restoreEditFileChange(
   // Overlapping user edits are intentionally skipped; callers surface the warning instead of broad overwrites.
   await writeFile(
     change.resolvedPath,
-    current.content.replace(hunk.afterText, hunk.beforeText),
+    current.content.replace(hunk.afterText, () => hunk.beforeText),
     "utf8",
   );
   return { restored: true };

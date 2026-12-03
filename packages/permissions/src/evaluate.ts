@@ -194,12 +194,21 @@ export function matchReadFilePattern(
     );
   }
   const relative = path.relative(workspaceRoot, filePath);
-  if (relative.startsWith("..") || path.isAbsolute(relative)) {
+  if (isRelativePathEscape(relative)) {
     return false; // escapes the workspace: relative patterns never match
   }
   return matchPermissionPattern(
     pathMatchKey(pattern, caseInsensitive),
     pathMatchKey(relative, caseInsensitive),
+  );
+}
+
+function isRelativePathEscape(relative: string): boolean {
+  return (
+    relative === ".." ||
+    relative.startsWith("../") ||
+    relative.startsWith("..\\") ||
+    path.isAbsolute(relative)
   );
 }
 

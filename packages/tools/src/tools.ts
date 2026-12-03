@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { product } from "@spiritagent/product";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { lstat, mkdir, readdir, readFile, realpath, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { detectOperatingSystemInfo, detectShellForTools } from "@spiritagent/process/environment";
@@ -660,12 +660,17 @@ export class NodeHostToolService<
       this.getApprovalLevel?.() === "bypass-approval" && request.name !== "ask_questions";
     // shell / ls / read_file evaluate permission rules first and fold the
     // bypass themselves: a deny rule is absolute and must win over
-    // bypass-approval, so these tools never short-circuit here.
+    // bypass-approval, so these tools never short-circuit here. File-write
+    // tools also check Spirit data directory protections before folding bypass.
     if (
       bypassHighRiskApproval &&
       request.name !== "shell" &&
       request.name !== "ls" &&
-      request.name !== "read_file"
+      request.name !== "read_file" &&
+      request.name !== "create_file" &&
+      request.name !== "edit_file" &&
+      request.name !== "delete_file" &&
+      request.name !== APPLY_PATCH_HOST_TOOL_NAME
     ) {
       return { kind: "allowed" };
     }
@@ -748,10 +753,9 @@ export class NodeHostToolService<
         );
       }
       case "create_file": {
-        return {
-          kind: "need-approval",
-          approval: await this.describeCreateFileApproval(request),
-        };
+        return this.authorizeWriteTool(request.path, bypassHighRiskApproval, () =>
+          this.describeCreateFileApproval(request),
+        );
       }
       case "create_plan": {
         return {
@@ -765,22 +769,19 @@ export class NodeHostToolService<
           approval: await this.describeCreateAutomationApproval(request),
         };
       case "edit_file": {
-        return {
-          kind: "need-approval",
-          approval: await this.describeEditFileApproval(request),
-        };
+        return this.authorizeWriteTool(request.path, bypassHighRiskApproval, () =>
+          this.describeEditFileApproval(request),
+        );
       }
       case "delete_file": {
-        return {
-          kind: "need-approval",
-          approval: await this.describeDeleteFileApproval(request),
-        };
+        return this.authorizeWriteTool(request.path, bypassHighRiskApproval, () =>
+          this.describeDeleteFileApproval(request),
+        );
       }
       case APPLY_PATCH_HOST_TOOL_NAME: {
-        return {
-          kind: "need-approval",
-          approval: await this.describeApplyPatchApproval(request),
-        };
+        return this.authorizeWriteTool(request.operation.path, bypassHighRiskApproval, () =>
+          this.describeApplyPatchApproval(request),
+        );
       }
       case "dream_list":
       case "dream_read":
@@ -1308,6 +1309,14 @@ export class NodeHostToolService<
    * built-in location fallback when NO rule matched. `foldAskToAllow` folds
    * every ask (rule or fallback) to allow under bypass-approval / userInitiated.
    */
+  private canonicalWorkspaceRoot(): string {
+    try {
+      return realpathSync(this.workspaceRoot);
+    } catch {
+      return path.resolve(this.workspaceRoot);
+    }
+  }
+
   private async authorizeExternalReadPath(
     canonical: string,
     operation: "read_file" | "ls",
@@ -1316,7 +1325,7 @@ export class NodeHostToolService<
     const evaluation = evaluateReadFilePermission(
       canonical,
       this.loadPermissionRules().read_file ?? {},
-      { workspaceRoot: this.workspaceRoot },
+      { workspaceRoot: this.canonicalWorkspaceRoot() },
     );
     if (evaluation.verdict === "deny") {
       return {
@@ -1342,6 +1351,104 @@ export class NodeHostToolService<
     return this.needReadPathApproval(canonical, operation);
   }
 
+  private createReadFileExclusionPredicate(options: {
+    excludeExplicitAsk: boolean;
+  }): ((relativePath: string) => boolean) | undefined {
+    const rules = this.loadPermissionRules().read_file ?? {};
+    const bypass = this.getApprovalLevel?.() === "bypass-approval";
+    const hasRelevantRule = Object.values(rules).some(
+      (action) => action === "deny" || (options.excludeExplicitAsk && !bypass && action === "ask"),
+    );
+    if (!hasRelevantRule) {
+      return undefined;
+    }
+
+    const workspaceRoot = this.canonicalWorkspaceRoot();
+    const cache = new Map<string, boolean>();
+    return (relativePath: string): boolean => {
+      const cached = cache.get(relativePath);
+      if (cached !== undefined) {
+        return cached;
+      }
+
+      const absolute = path.resolve(workspaceRoot, relativePath);
+      let canonical = absolute;
+      try {
+        canonical = realpathSync(absolute);
+      } catch {
+        // Keep unresolved absolute path when the entry disappeared or is unreadable.
+      }
+
+      const isDisallowed = (candidate: string): boolean => {
+        const evaluation = evaluateReadFilePermission(candidate, rules, { workspaceRoot });
+        if (evaluation.verdict === "deny") {
+          return true;
+        }
+        return (
+          options.excludeExplicitAsk &&
+          !bypass &&
+          evaluation.matched !== undefined &&
+          evaluation.verdict === "ask" &&
+          !this.sessionApprovals.has(sessionApprovalKey({ kind: "read_file", path: canonical }))
+        );
+      };
+
+      const excluded =
+        isDisallowed(canonical) || (canonical !== absolute && isDisallowed(absolute));
+      cache.set(relativePath, excluded);
+      return excluded;
+    };
+  }
+
+  private async authorizeWriteTool(
+    inputPath: string,
+    bypassHighRiskApproval: boolean,
+    describeApproval: () => Promise<ToolApprovalRequest>,
+  ): Promise<HostAuthorizationDecision<QuestionSpec>> {
+    const classification = this.classifySpiritDataWritePath(inputPath);
+    if (classification === "session-storage") {
+      return {
+        kind: "denied",
+        reason: "Session storage is read-only and managed by the host.",
+      };
+    }
+    if (classification === "host-managed-immutable") {
+      return {
+        kind: "denied",
+        reason: `path "${inputPath}" is a host-managed configuration or trust file and cannot be modified by file tools`,
+      };
+    }
+    if (classification === "spirit-data" && bypassHighRiskApproval) {
+      return {
+        kind: "denied",
+        reason: `writes to "${inputPath}" inside the ${product.name} data directory are denied under bypass-approval`,
+      };
+    }
+    if (bypassHighRiskApproval) {
+      return { kind: "allowed" };
+    }
+    return {
+      kind: "need-approval",
+      approval: await describeApproval(),
+    };
+  }
+
+  private classifySpiritDataWritePath(
+    inputPath: string,
+  ): "outside" | "plans" | "session-storage" | "host-managed-immutable" | "spirit-data" {
+    const trimmed = inputPath.trim();
+    if (!trimmed) {
+      return "outside";
+    }
+    const target = path.isAbsolute(trimmed)
+      ? path.resolve(trimmed)
+      : path.resolve(this.workspaceRoot, trimmed);
+    return classifyCanonicalSpiritDataWritePath(
+      canonicalWritePath(target),
+      canonicalWritePath(this.spiritDataDir),
+    );
+  }
+
   private async needReadPathApproval(
     canonical: string,
     operation: "read_file" | "ls",
@@ -1360,7 +1467,7 @@ export class NodeHostToolService<
    */
   private isAllowedReadLocation(canonical: string): boolean {
     return (
-      isWithinRoot(canonical, this.workspaceRoot) ||
+      isWithinRoot(canonical, this.canonicalWorkspaceRoot()) ||
       isInsideSpiritManagedUserArea(canonical, this.context) ||
       isSpiritDataInternalReadPath(canonical, this.context.spiritDataDir)
     );
@@ -1489,11 +1596,17 @@ export class NodeHostToolService<
     const target = path.isAbsolute(trimmed)
       ? path.resolve(trimmed)
       : path.resolve(this.workspaceRoot, trimmed);
-    const canonical = canonicalWritePath(target);
-    const dataRoot = canonicalWritePath(this.spiritDataDir);
-    const dataRelative = path.relative(dataRoot, canonical).replaceAll("\\", "/");
-    if (/^(?:sessions\.db(?:-wal|-shm)?$|(?:sessions|blobs)(?:\/|$))/u.test(dataRelative)) {
+    const classification = classifyCanonicalSpiritDataWritePath(
+      canonicalWritePath(target),
+      canonicalWritePath(this.spiritDataDir),
+    );
+    if (classification === "session-storage") {
       throw new Error("Session storage is read-only and managed by the host.");
+    }
+    if (classification === "host-managed-immutable") {
+      throw new Error(
+        "Host configuration and trust files are managed by the host and cannot be modified by file tools.",
+      );
     }
     return target;
   }
@@ -1656,7 +1769,14 @@ export class NodeHostToolService<
     )
       .map((value) => value.replace(/\\/gu, "/"))
       .sort((left, right) => left.localeCompare(right));
-    const matches = await filterWorkspaceFilePathsByIgnore(this.workspaceRoot, rawMatches);
+    const nonIgnoredMatches = await filterWorkspaceFilePathsByIgnore(
+      this.workspaceRoot,
+      rawMatches,
+    );
+    const isExcluded = this.createReadFileExclusionPredicate({ excludeExplicitAsk: false });
+    const matches = isExcluded
+      ? nonIgnoredMatches.filter((relativePath) => !isExcluded(relativePath))
+      : nonIgnoredMatches;
 
     return JSON.stringify({
       pattern,
@@ -1691,6 +1811,7 @@ export class NodeHostToolService<
       options.glob !== undefined && options.glob.trim() !== ""
         ? normalizeWorkspaceGlobPattern(options.glob)
         : null;
+    const isPathExcluded = this.createReadFileExclusionPredicate({ excludeExplicitAsk: true });
 
     const { matches, truncated } = await runRipgrepSearch({
       workspaceRoot: this.workspaceRoot,
@@ -1705,6 +1826,7 @@ export class NodeHostToolService<
       ...(options.fileType ? { fileType: options.fileType } : {}),
       ...(options.includeIgnored !== undefined ? { includeIgnored: options.includeIgnored } : {}),
       ...(options.multiline !== undefined ? { multiline: options.multiline } : {}),
+      ...(isPathExcluded ? { isPathExcluded } : {}),
     });
 
     const hasContext =
@@ -2077,7 +2199,11 @@ export class NodeHostToolService<
       );
     }
 
-    await writeFile(target, source.replace(oldText, newText), "utf8");
+    await writeFile(
+      target,
+      source.replace(oldText, () => newText),
+      "utf8",
+    );
     const after = await readHostFileSnapshot(target);
     await this.recordFileChange(request, target, before, after);
     return JSON.stringify({
@@ -2850,19 +2976,71 @@ function isJsonObject(value: HostJsonValue): value is HostJsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isWithinRoot(candidate: string, root: string): boolean {
-  const relative = path.relative(root, candidate);
-  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+function isRelativePathEscape(relative: string): boolean {
+  return (
+    relative === ".." ||
+    relative.startsWith("../") ||
+    relative.startsWith("..\\") ||
+    path.isAbsolute(relative)
+  );
 }
 
-function canonicalWritePath(target: string): string {
+function isWithinRoot(candidate: string, root: string): boolean {
+  const relative = path.relative(root, candidate);
+  return relative === "" || !isRelativePathEscape(relative);
+}
+
+function classifyCanonicalSpiritDataWritePath(
+  canonicalTarget: string,
+  canonicalDataRoot: string,
+): "outside" | "plans" | "session-storage" | "host-managed-immutable" | "spirit-data" {
+  const relative = path.relative(canonicalDataRoot, canonicalTarget);
+  if (isRelativePathEscape(relative)) {
+    return "outside";
+  }
+  const posixLower = relative.replaceAll("\\", "/").toLowerCase();
+  if (/^(?:sessions\.db(?:-wal|-shm)?$|(?:sessions|blobs)(?:\/|$))/u.test(posixLower)) {
+    return "session-storage";
+  }
+  if (/^(?:config\.json(?:\.lock)?$|workspace-capability-trust\.json$)/u.test(posixLower)) {
+    return "host-managed-immutable";
+  }
+  if (/^plans(?:\/|$)/u.test(posixLower)) {
+    return "plans";
+  }
+  return "spirit-data";
+}
+
+function canonicalWritePath(target: string, depth = 0): string {
+  const MAX_SYMLINK_HOPS = 40;
   try {
     return realpathSync(target);
   } catch (error) {
     if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error;
+    // Follow dangling symlinks so links pointing to not-yet-created protected files still resolve
+    // to their true destination.
+    if (depth < MAX_SYMLINK_HOPS) {
+      try {
+        if (lstatSync(target).isSymbolicLink()) {
+          const linkTarget = readlinkSync(target);
+          return canonicalWritePath(path.resolve(path.dirname(target), linkTarget), depth + 1);
+        }
+      } catch {
+        // Not a symlink; canonicalize the parent directory below.
+      }
+    }
     const parent = path.dirname(target);
     if (parent === target) throw error;
-    return path.join(canonicalWritePath(parent), path.basename(target));
+    return path.join(canonicalWritePath(parent, depth), path.basename(target));
+  }
+}
+
+function canonicalPathOrResolved(inputPath: string): string {
+  const resolved = path.resolve(inputPath);
+  try {
+    return canonicalWritePath(resolved);
+  } catch {
+    return resolved;
   }
 }
 
@@ -2870,7 +3048,7 @@ function isSpiritDataInternalReadPath(resolvedPath: string, spiritDataDir: strin
   // Part of the built-in no-rule read fallback (see isAllowedReadLocation): a session's
   // transcripts, task output and tool output archives, and files downloaded while Spirit drives
   // a Desktop web view, stay readable without a rule.
-  const root = path.resolve(spiritDataDir);
+  const root = canonicalPathOrResolved(spiritDataDir);
   return (
     pathHasPrefix(resolvedPath, sessionFilesRoot(root)) ||
     pathHasPrefix(resolvedPath, webViewDownloadsRoot(root))
@@ -2894,7 +3072,7 @@ function isInsideSpiritManagedUserArea(
     paths.userSkillsDir,
     paths.userAgentsSkillsDir,
   ]
-    .map((allowed) => path.resolve(allowed))
+    .map((allowed) => canonicalPathOrResolved(allowed))
     .some((allowed) => pathHasPrefix(resolvedPath, allowed));
 }
 

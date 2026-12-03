@@ -3,7 +3,7 @@ import { test } from "vitest";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -2155,6 +2155,263 @@ test("files downloaded by Desktop web views are readable without approval", asyn
       kind: "allowed",
     });
     assert.equal(await service.resolveReadFilePath(download), await realpath(download));
+  } finally {
+    await rm(workspaceRoot, { recursive: true, force: true });
+  }
+});
+
+test("edit_file writes $ replacement patterns verbatim without String.prototype.replace expansion", async () => {
+  const { workspaceRoot, spiritDataDir } = await createPermissionTestDirs();
+  try {
+    const target = join(workspaceRoot, "dollar.ts");
+    await writeFile(target, "const value = PLACEHOLDER;\nconst tail = 1;\n", "utf8");
+    const replacement = "cost=$$ match=$& before=$` after=$' group=$1";
+
+    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
+    await service.execute({
+      name: "edit_file",
+      path: target,
+      old_text: "PLACEHOLDER",
+      new_text: replacement,
+    });
+
+    assert.equal(
+      await readFile(target, "utf8"),
+      `const value = ${replacement};\nconst tail = 1;\n`,
+    );
+  } finally {
+    await rm(workspaceRoot, { recursive: true, force: true });
+  }
+});
+
+test("grep and glob enforce permission.read_file deny rules and handle symlinked workspace roots and ..-prefixed names", async () => {
+  const base = await createCanonicalTempDir("spirit-host-tools-grep-deny-");
+  const realWorkspace = join(base, "real-ws");
+  const linkWorkspace = join(base, "link-ws");
+  const spiritDataDir = join(base, ".spirit-data");
+
+  try {
+    await mkdir(realWorkspace, { recursive: true });
+    await mkdir(spiritDataDir, { recursive: true });
+    await symlink(realWorkspace, linkWorkspace, process.platform === "win32" ? "junction" : "dir");
+
+    await writeFile(join(realWorkspace, ".env"), "API_KEY=secret-env-value\n", "utf8");
+    await writeFile(join(realWorkspace, ".gitignore"), ".env\n", "utf8");
+    await writeFile(join(realWorkspace, "..secret"), "API_KEY=secret-doubledot-value\n", "utf8");
+    await writeFile(join(realWorkspace, "ask.txt"), "API_KEY=ask-only-value\n", "utf8");
+    await writeFile(join(realWorkspace, "public.txt"), "API_KEY=public-value\n", "utf8");
+
+    await writePermissionConfig(spiritDataDir, {
+      read_file: {
+        ".env": "deny",
+        "..secret": "deny",
+        "ask.txt": "ask",
+      },
+    });
+
+    const service = new NodeHostToolService({
+      workspaceRoot: linkWorkspace,
+      spiritDataDir,
+    });
+
+    // Relative deny rules must still apply when workspaceRoot is a symlink (e.g. macOS /var -> /private/var).
+    const readEnv = await service.authorize({
+      name: "read_file",
+      path: join(linkWorkspace, ".env"),
+    });
+    assert.equal(readEnv.kind, "denied");
+
+    // Workspace entries starting with `..` (like `..secret`) are inside the workspace, not parent escapes.
+    const readDoubleDot = await service.authorize({
+      name: "read_file",
+      path: join(linkWorkspace, "..secret"),
+    });
+    assert.equal(readDoubleDot.kind, "denied");
+
+    // grep must exclude denied files (even with includeIgnored) and unapproved explicit ask files.
+    const grepOutput = await service.execute({
+      name: "grep",
+      pattern: "API_KEY",
+      includeIgnored: true,
+    });
+    assertTextToolOutput(grepOutput);
+    const parsedGrep = JSON.parse(grepOutput) as {
+      matches: Array<{ file: string; text: string }>;
+    };
+    assert.deepEqual(
+      parsedGrep.matches.map((entry) => entry.file),
+      ["public.txt"],
+    );
+
+    // glob must exclude denied files while keeping non-denied files visible.
+    const globOutput = await service.execute({ name: "glob", pattern: "*" });
+    assertTextToolOutput(globOutput);
+    const parsedGlob = JSON.parse(globOutput) as { matches: string[]; count: number };
+    assert.equal(parsedGlob.matches.includes(".env"), false);
+    assert.equal(parsedGlob.matches.includes("..secret"), false);
+    assert.equal(parsedGlob.matches.includes("public.txt"), true);
+    assert.equal(parsedGlob.matches.includes("ask.txt"), true);
+    assert.equal(parsedGlob.count, parsedGlob.matches.length);
+
+    // Under bypass-approval, explicit ask rules fold to allow, but deny rules remain enforced.
+    const bypassService = new NodeHostToolService(
+      { workspaceRoot: linkWorkspace, spiritDataDir },
+      { getApprovalLevel: () => "bypass-approval" },
+    );
+    assert.equal(
+      (await bypassService.authorize({ name: "read_file", path: join(linkWorkspace, ".env") }))
+        .kind,
+      "denied",
+    );
+    const bypassGrep = await bypassService.execute({
+      name: "grep",
+      pattern: "API_KEY",
+      includeIgnored: true,
+    });
+    assertTextToolOutput(bypassGrep);
+    const parsedBypassGrep = JSON.parse(bypassGrep) as {
+      matches: Array<{ file: string }>;
+    };
+    assert.deepEqual(parsedBypassGrep.matches.map((entry) => entry.file).sort(), [
+      "ask.txt",
+      "public.txt",
+    ]);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test("authorize and write tools protect spiritDataDir config, trust, and state files under bypass-approval", async () => {
+  const { workspaceRoot, spiritDataDir } = await createPermissionTestDirs();
+  try {
+    await writePermissionConfig(spiritDataDir, {
+      shell: { "rm -rf *": "deny" },
+    });
+    await mkdir(join(spiritDataDir, "plans"), { recursive: true });
+    const planPath = join(spiritDataDir, "plans", "roadmap.md");
+    await writeFile(planPath, "# Plan\n", "utf8");
+
+    const cfgPath = configFilePath(spiritDataDir);
+    const trustPath = join(spiritDataDir, "workspace-capability-trust.json");
+    const hooksPath = join(spiritDataDir, "hooks.json");
+    const tasksPath = join(spiritDataDir, "tasks.json");
+    const sessionsDbPath = join(spiritDataDir, "sessions.db");
+
+    const bypassService = new NodeHostToolService(
+      { workspaceRoot, spiritDataDir },
+      { getApprovalLevel: () => "bypass-approval" },
+    );
+    const defaultService = new NodeHostToolService({ workspaceRoot, spiritDataDir });
+
+    // Host-managed config, trust, and session storage files are always denied regardless of approval level.
+    for (const service of [defaultService, bypassService]) {
+      assert.equal(
+        (
+          await service.authorize({
+            name: "edit_file",
+            path: cfgPath,
+            old_text: "deny",
+            new_text: "allow",
+          })
+        ).kind,
+        "denied",
+      );
+      assert.equal(
+        (
+          await service.authorize({
+            name: "create_file",
+            path: trustPath,
+            content: "{}",
+          })
+        ).kind,
+        "denied",
+      );
+      assert.equal(
+        (
+          await service.authorize({
+            name: "delete_file",
+            path: sessionsDbPath,
+          })
+        ).kind,
+        "denied",
+      );
+      assert.equal(
+        (
+          await service.authorize({
+            name: "apply_patch",
+            operation: { type: "update_file", path: cfgPath, diff: "@@\n-deny\n+allow\n" },
+          })
+        ).kind,
+        "denied",
+      );
+    }
+
+    // Direct execution also rejects host-managed config/trust writes even if authorize() is bypassed.
+    await assert.rejects(
+      () =>
+        bypassService.execute({
+          name: "edit_file",
+          path: cfgPath,
+          old_text: "deny",
+          new_text: "allow",
+        }),
+      /managed by the host/u,
+    );
+    await assert.rejects(
+      () =>
+        bypassService.execute({
+          name: "create_file",
+          path: trustPath,
+          content: "{}",
+        }),
+      /managed by the host/u,
+    );
+
+    // Other spiritDataDir files (hooks.json, tasks.json, etc.) are denied under bypass-approval
+    // while still prompting for explicit user approval under default mode.
+    assert.equal(
+      (await bypassService.authorize({ name: "create_file", path: hooksPath, content: "{}" })).kind,
+      "denied",
+    );
+    assert.equal(
+      (await bypassService.authorize({ name: "create_file", path: tasksPath, content: "{}" })).kind,
+      "denied",
+    );
+    assert.equal(
+      (await defaultService.authorize({ name: "create_file", path: hooksPath, content: "{}" }))
+        .kind,
+      "need-approval",
+    );
+
+    // Dangling symlinks inside the workspace pointing into spiritDataDir must also be caught.
+    if (process.platform !== "win32") {
+      const danglingLink = join(workspaceRoot, "link-to-hooks.json");
+      await symlink(hooksPath, danglingLink);
+      assert.equal(
+        (await bypassService.authorize({ name: "create_file", path: danglingLink, content: "{}" }))
+          .kind,
+        "denied",
+      );
+    }
+
+    // Revising plans/ and writing normal workspace files remain allowed under bypass-approval.
+    assert.deepEqual(
+      await bypassService.authorize({
+        name: "edit_file",
+        path: planPath,
+        old_text: "# Plan",
+        new_text: "# Updated Plan",
+      }),
+      { kind: "allowed" },
+    );
+    assert.deepEqual(
+      await bypassService.authorize({
+        name: "create_file",
+        path: join(workspaceRoot, "note.txt"),
+        content: "hello",
+      }),
+      { kind: "allowed" },
+    );
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }

@@ -113,12 +113,12 @@ function scanTopLevel(input: string, segments: string[], substitutions: string[]
     // `#` begins a comment when it starts a word (after whitespace, a
     // separator, or at the very start of the input).
     if (ch === "#" && (current === "" || /\s/u.test(current[current.length - 1]!))) {
+      pushCurrent();
       const newline = input.indexOf("\n", i);
       if (newline === -1) {
         break;
       }
-      current = "";
-      i = newline;
+      i = newline + 1;
       continue;
     }
 

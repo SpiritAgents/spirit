@@ -137,6 +137,13 @@ test("command substitution content is evaluated (echo $(rm -rf /) is denied)", (
   assert.equal(result.segments?.length, 2);
 });
 
+test("inline # comment followed by a newline cannot bypass a shell deny rule", () => {
+  const rules: PermissionDomainRules = { "echo *": "allow", "rm -rf *": "deny" };
+  const result = evaluateShellPermission("rm -rf / # note\necho ok", rules);
+  assert.equal(result.verdict, "deny");
+  assert.deepEqual(result.matched, { pattern: "rm -rf *", action: "deny" });
+});
+
 test("shell no-match is a fail-safe ask with matched undefined", () => {
   const result = evaluateShellPermission("some-random-command --flag", { "echo *": "allow" });
   assert.equal(result.verdict, "ask");
@@ -200,6 +207,33 @@ test("read_file: relative patterns match workspace-internal paths only", () => {
   });
   assert.equal(outside.verdict, "ask");
   assert.equal(outside.matched, undefined);
+});
+
+test("read_file: relative patterns match workspace entries starting with .. without matching parent escapes", () => {
+  const workspaceRoot = abs("tmp", "perm-test-workspace");
+  const rules: PermissionDomainRules = { "..secret": "deny", "..dir/*": "deny" };
+
+  const insideFile = evaluateReadFilePermission(path.join(workspaceRoot, "..secret"), rules, {
+    workspaceRoot,
+  });
+  assert.equal(insideFile.verdict, "deny");
+  assert.deepEqual(insideFile.matched, { pattern: "..secret", action: "deny" });
+
+  const insideNested = evaluateReadFilePermission(
+    path.join(workspaceRoot, "..dir", "key.pem"),
+    rules,
+    { workspaceRoot },
+  );
+  assert.equal(insideNested.verdict, "deny");
+  assert.deepEqual(insideNested.matched, { pattern: "..dir/*", action: "deny" });
+
+  const parentEscape = evaluateReadFilePermission(
+    path.resolve(workspaceRoot, "..", "..secret"),
+    rules,
+    { workspaceRoot },
+  );
+  assert.equal(parentEscape.verdict, "ask");
+  assert.equal(parentEscape.matched, undefined);
 });
 
 test("read_file: leading-wildcard patterns match canonical paths anywhere", () => {
