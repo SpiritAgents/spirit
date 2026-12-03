@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
+import http from "node:http";
 import { test } from "vitest";
 
 import {
+  createDesktopHttpHost,
   createDesktopHttpRequestHandler,
   isAllowedRequestHostHeader,
 } from "../../../../packages/http/dist/http-host.js";
 import { hashRemoteControlToken } from "@spiritagent/remote-control";
 import {
   closeDesktopWebHostDeviceConnections,
+  closeDesktopWebHostUnlistedDeviceConnections,
   isDesktopWebHostDeviceOnline,
   registerDesktopWebHostDeviceConnection,
 } from "../../../../packages/http/dist/web-host-state.js";
@@ -234,4 +237,189 @@ test("tracks concurrent streams and closes only the selected device connections"
   });
   assert.equal(secondCloseCount, 2);
   assert.equal(isDesktopWebHostDeviceOnline(deviceB.id), false);
+});
+
+test("createDesktopHttpHost reports /api/events connection lifecycle and closes stream on revocation", async () => {
+  const deviceC = makeDevice("device-c-stream", "fake-token-c");
+  const connectionEvents = [];
+  const listeners = new Set();
+  let emitRevoked = () => {};
+
+  const host = createDesktopHttpHost({
+    host: "127.0.0.1",
+    port: 0,
+    invokeHostCommand: async () => ({ ok: true }),
+    subscribeHostUpdates: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    auth: {
+      requestAccess: async (token) =>
+        token === "fake-token-c" ? { code: "OK", device: deviceC } : { code: "TOKEN_REQUIRED" },
+      onConnectionChanged: async (event) => {
+        connectionEvents.push(event);
+        return { active: true };
+      },
+      onDeviceRevoked: (listener) => {
+        emitRevoked = listener;
+        return () => {
+          emitRevoked = () => {};
+        };
+      },
+    },
+  });
+
+  const started = await host.start();
+  let req;
+  try {
+    const chunks = [];
+    let ended = false;
+    await new Promise((resolve, reject) => {
+      req = http.request(
+        {
+          hostname: "127.0.0.1",
+          port: started.port,
+          path: "/api/events",
+          method: "GET",
+          headers: {
+            Host: `127.0.0.1:${started.port}`,
+            Authorization: "Bearer fake-token-c",
+          },
+        },
+        (res) => {
+          assert.equal(res.statusCode, 200);
+          res.setEncoding("utf8");
+          res.once("data", (chunk) => {
+            chunks.push(chunk);
+            resolve();
+          });
+          res.on("data", (chunk) => chunks.push(chunk));
+          res.on("end", () => {
+            ended = true;
+          });
+          res.on("close", () => {
+            ended = true;
+          });
+        },
+      );
+      req.on("error", reject);
+      req.end();
+    });
+
+    assert.equal(connectionEvents.length, 1);
+    assert.equal(connectionEvents[0].deviceId, deviceC.id);
+    assert.equal(connectionEvents[0].connected, true);
+    assert.equal(listeners.size, 1);
+
+    // Revoking immediately unsubscribes and closes the live stream.
+    emitRevoked(deviceC.id);
+    assert.equal(listeners.size, 0);
+    for (const listener of listeners) {
+      listener({ secret: "MUST_NOT_DELIVER" });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(ended, true);
+    assert.equal(
+      chunks.some((c) => c.includes("MUST_NOT_DELIVER")),
+      false,
+    );
+    assert.equal(connectionEvents.length, 2);
+    assert.equal(connectionEvents[1].connected, false);
+  } finally {
+    req?.destroy();
+    await host.stop();
+  }
+});
+
+test("closeDesktopWebHostUnlistedDeviceConnections closes active streams without permanently banning the device", () => {
+  const deviceId = "device-unlisted-reconcile";
+  let closed = 0;
+  registerDesktopWebHostDeviceConnection(deviceId, () => {
+    closed += 1;
+  });
+  assert.equal(isDesktopWebHostDeviceOnline(deviceId), true);
+
+  closeDesktopWebHostUnlistedDeviceConnections(new Set());
+  assert.equal(closed, 1);
+  assert.equal(isDesktopWebHostDeviceOnline(deviceId), false);
+
+  // Device can reconnect later if it was merely absent from a stale snapshot.
+  const unregister = registerDesktopWebHostDeviceConnection(deviceId, () => {
+    closed += 1;
+  });
+  assert.equal(closed, 1);
+  assert.equal(isDesktopWebHostDeviceOnline(deviceId), true);
+  unregister();
+});
+
+test("sends disconnect when a stream is revoked while onConnectionChanged(connected: true) is in flight", async () => {
+  const deviceD = makeDevice("device-d-inflight", "fake-token-d");
+  const connectionEvents = [];
+  let resolveConnect;
+  let markConnectStarted;
+  const connectStarted = new Promise((resolve) => {
+    markConnectStarted = resolve;
+  });
+  let emitRevoked = () => {};
+
+  const host = createDesktopHttpHost({
+    host: "127.0.0.1",
+    port: 0,
+    invokeHostCommand: async () => ({ ok: true }),
+    subscribeHostUpdates: () => () => {},
+    auth: {
+      requestAccess: async (token) =>
+        token === "fake-token-d" ? { code: "OK", device: deviceD } : { code: "TOKEN_REQUIRED" },
+      onConnectionChanged: async (event) => {
+        connectionEvents.push(event);
+        if (event.connected) {
+          await new Promise((resolve) => {
+            resolveConnect = resolve;
+            markConnectStarted();
+          });
+          return { active: true };
+        }
+        return { active: false };
+      },
+      onDeviceRevoked: (listener) => {
+        emitRevoked = listener;
+        return () => {
+          emitRevoked = () => {};
+        };
+      },
+    },
+  });
+
+  const started = await host.start();
+  let req;
+  try {
+    req = http.request({
+      hostname: "127.0.0.1",
+      port: started.port,
+      path: "/api/events",
+      method: "GET",
+      headers: {
+        Host: `127.0.0.1:${started.port}`,
+        Authorization: "Bearer fake-token-d",
+      },
+    });
+    req.on("error", () => {});
+    req.end();
+
+    // Wait for connect RPC to enter flight.
+    await connectStarted;
+
+    // Revoke while connect RPC is still pending, then let connect resolve with { active: true }.
+    emitRevoked(deviceD.id);
+    resolveConnect();
+    await new Promise((r) => setTimeout(r, 100));
+
+    assert.equal(connectionEvents.length, 2);
+    assert.equal(connectionEvents[0].connected, true);
+    assert.equal(connectionEvents[1].connected, false);
+    assert.equal(connectionEvents[1].connectionId, connectionEvents[0].connectionId);
+  } finally {
+    req?.destroy();
+    await host.stop();
+  }
 });

@@ -91,6 +91,7 @@ export class HostService {
       onStateChanged: (state) => this.remoteEvent?.("remote.updated", state),
       onConfirmationRequested: (pairing) =>
         this.remoteEvent?.("remote.confirmationRequested", pairing),
+      onDeviceRevoked: (deviceId) => this.remoteEvent?.("remote.deviceRevoked", { deviceId }),
     });
   }
 
@@ -252,6 +253,13 @@ export class HostService {
       case "remote.unregisterHost":
         await this.remoteControl.unregisterHost(requiredString(params, "instanceId"));
         return { ok: true };
+      case "remote.reportConnection":
+        return this.remoteControl.reportDeviceConnection({
+          instanceId: requiredString(params, "instanceId"),
+          deviceId: requiredString(params, "deviceId"),
+          connectionId: requiredString(params, "connectionId"),
+          connected: params["connected"] === true,
+        });
       case "remote.cancelOwnerPairing":
         await this.remoteControl.cancelOwnerPairing(requiredOwnerClientId(params));
         return { ok: true };
@@ -854,6 +862,7 @@ export const HOST_METHODS = new Set([
   "remote.requestAccess",
   "remote.registerHost",
   "remote.unregisterHost",
+  "remote.reportConnection",
   "remote.cancelOwnerPairing",
   "host.loadCliMetadata",
   "host.loadPlanMetadata",

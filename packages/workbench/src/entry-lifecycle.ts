@@ -26,8 +26,17 @@ export async function runWorkbench({
       subscribeDesktopDreamUpdates,
       refreshDesktopRemoteControlConfig,
     },
-    { setDesktopWebHostRuntimeStatus },
-    { callDesktopRemoteControl, requestDesktopRemoteControlAccess, subscribeDesktopRemoteControl },
+    {
+      closeDesktopWebHostDeviceConnections,
+      closeDesktopWebHostUnlistedDeviceConnections,
+      setDesktopWebHostRuntimeStatus,
+    },
+    {
+      callDesktopRemoteControl,
+      reportDesktopRemoteControlConnection,
+      requestDesktopRemoteControlAccess,
+      subscribeDesktopRemoteControl,
+    },
     { createDesktopHttpHost, resolveDesktopWebHostFromEnv },
   ] = await Promise.all([
     import("./host/service.js"),
@@ -71,6 +80,13 @@ export async function runWorkbench({
       auth: {
         requestAccess: (token, metadata) =>
           requestDesktopRemoteControlAccess(spiritDataDir(), token, metadata),
+        onConnectionChanged: ({ deviceId, connectionId, connected }) =>
+          reportDesktopRemoteControlConnection(spiritDataDir(), {
+            instanceId,
+            deviceId,
+            connectionId,
+            connected,
+          }),
       },
       static: { root: webDistPath(), spaFallback: true },
     });
@@ -120,7 +136,15 @@ export async function runWorkbench({
   leaseTimer.unref();
 
   await subscribeDesktopRemoteControl(spiritDataDir(), {
-    onUpdated: () => {
+    onDeviceRevoked: (deviceId) => {
+      closeDesktopWebHostDeviceConnections(deviceId);
+    },
+    onUpdated: (remoteState) => {
+      if (remoteState?.devices) {
+        closeDesktopWebHostUnlistedDeviceConnections(
+          new Set(remoteState.devices.map((device) => device.id)),
+        );
+      }
       syncTail = syncTail.then(async () => {
         if (stopping) return;
         const config = await loadConfig();

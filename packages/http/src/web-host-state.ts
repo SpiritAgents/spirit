@@ -9,6 +9,7 @@ import {
 import {
   closeAllRemoteControlConnections,
   closeRemoteControlConnections,
+  closeUnlistedRemoteControlConnections,
   isRemoteControlDeviceOnline,
   registerRemoteControlConnection,
 } from "@spiritagent/remote-control";
@@ -43,6 +44,12 @@ export function registerDesktopWebHostDeviceConnection(
 
 export function closeDesktopWebHostDeviceConnections(deviceId: string): void {
   closeRemoteControlConnections(deviceId);
+}
+
+export function closeDesktopWebHostUnlistedDeviceConnections(
+  allowedDeviceIds: ReadonlySet<string>,
+): void {
+  closeUnlistedRemoteControlConnections(allowedDeviceIds);
 }
 
 export function closeAllDesktopWebHostDeviceConnections(): void {
