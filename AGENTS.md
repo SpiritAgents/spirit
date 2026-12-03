@@ -16,7 +16,7 @@ Use this exact scope for `pnpm --filter`, `pnpm --filter ... exec`, and any pack
 
 ## Layering and Specialized Guides
 
-- Capability and host boundary (agent-core model semantics, focused TypeScript domain packages, daemon composition, browser-safe entry points, and the no-vendor-identity rule on runtime paths): `.github/instructions/agent-core-host-boundary.instructions.md`
+- Capability and host boundary (`agent-core` model semantics, `@spiritagent/provider` contracts and `@spiritagent/provider-host` registry, focused TypeScript domain packages, single-daemon extension/provider hosting, Desktop/Web Host UI parity, browser-safe entry points, and the zero-SDK / no-extension-or-provider-identity branching rules): `.github/instructions/agent-core-host-boundary.instructions.md`
 - Rust CLI: `.github/instructions/cli-rust.instructions.md`
 
 ## Branch Names

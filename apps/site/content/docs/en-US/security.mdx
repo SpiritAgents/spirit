@@ -8,14 +8,12 @@ description: Keyring, approvals, workspace trust, Remote Control, sandboxed MCP
 
 The operating system keyring is the default secret store for provider API keys, Bedrock / Vertex credentials, **ChatGPT OAuth** bundles, and extension secrets (including OAuth tokens for built-in connectors such as GitHub, Exa, Linear, Notion, and Vercel). The service name is `{{product.name}}`.
 
-- Provider keys written by the connect wizard use `provider::{id}` — one per provider entry in `config.json`.
-- Composite credential slots (such as Bedrock IAM or a Vertex service account) use `provider::{id}::{slot}`.
-- **ChatGPT OAuth** stores its refreshable OAuth bundle under `provider::{id}::oauth`.
+- Provider credentials written by the connect or authorization flow use `provider::{id}::{slot}` (for example `provider::{id}::apiKey` for API keys, `provider::{id}::oauth` for **ChatGPT OAuth**, and per-slot entries for composite credentials such as Bedrock IAM or a Vertex service account).
 - Extension secrets use `extension::{extensionId}::secret::{slot}`.
 
 Large secrets may be sharded in the keyring.
 
-`config.json` holds provider entries and model refs, not secrets by default — though explicit credential channels are supported when intentionally configured: an environment-variable reference (`apiKeyEnv` / `env`), an external keyring reference (`apiKeyKeyring` / `keyring`), or a plaintext escape hatch (`apiKey` / `value`, not recommended). See [Config](./config.mdx).
+`config.json` holds provider entries and model refs, not secrets by default — though explicit credential channels are supported under `credentials.<slot>` when intentionally configured: an environment-variable reference (`credentials.<slot>.env`), an external keyring reference (`credentials.<slot>.keyring`), or a plaintext escape hatch (`credentials.<slot>.value`, not recommended). See [Config](./config.mdx).
 
 Secrets are never written into snapshots, broadcasts, logs, or domain-error payloads.
 

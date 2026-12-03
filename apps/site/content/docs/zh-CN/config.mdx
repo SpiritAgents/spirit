@@ -31,6 +31,7 @@ Breaking Change：不会自动读取或迁移旧平台数据目录；仍支持�
   sessions/
   plans/
   extensions/
+  provider-models/
   automations/
   dreams/
   dream-logs/
@@ -38,76 +39,89 @@ Breaking Change：不会自动读取或迁移旧平台数据目录；仍支持�
   server/instances/
 ```
 
-会话保存在 `sessions.db`（SQLite 数据库）和 `sessions/`（每个会话的文件）中，见[会话](./agent/sessions.mdx)。
+会话保存在 `sessions.db`（SQLite 数据库）和 `sessions/`（每个会话的文件）中，见[会话](./agent/sessions.mdx)。已安装的扩展统一存放在单棵 `extensions/` 目录下，缓存的模型档案保存在 `provider-models/` 中。
 
 CLI 二进制使用 `SPIRIT_HOME`。在 Unix 上，Stable 安装与共享数据可以共用父目录；`bin/` 和 `cli/` 仍属于安装文件。安装设置不决定共享数据目录。
 
 ## config.json v1
 
-`schemaVersion` 必须是 `1`。其他值一律拒绝——删掉旧文件，再[重连提供商](./providers.mdx)。不从旧形状迁移。
+`schemaVersion` 在 1.0.0 之前恒为 `1`，其他值一律拒绝。
 
 核心顶层字段：
 
-- `providers` — 已连接的提供商：端点、传输、凭证、模型
+- `providers` — 已连接的提供商实例（仅存用户意图：扩展绑定、连接配置、凭据通道、所选模型、语义旋钮与可选的手动档案覆盖）
 - `activeModel`
 - `imageGenerationModel` / `videoGenerationModel` / `secondaryLanguageModel`
-- `agents` — Agent 开关，如 `agents.providerTools.enabled`
 - `permission` — 权限允许列表规则
 - `webHost` — [远程控制](./customize/remote-control.mdx)宿主配置与已配对设备记录
 
-`activeModel` 等模型槽位是模型引用：`{ "providerId": "…", "name": "…" }`，其中 `providerId` 是某个 `providers[].id`，`name` 是它某个 `models[].name`。
+`activeModel` 等模型槽位是模型引用：`{ "providerId": "…", "name": "…" }`，其中 `providerId` 是某个 `providers[].id`（实例 ID），`name` 是它某个 `models[].name`。
 
 `config.json` 中未知的顶层键在分节合并与写入时会被原样保留（pass-through），确保其他工具或未来的配置项在更新后不会丢失。
 
 ### 提供商条目
 
-每个 `providers[]` 条目都是完全声明式的连接——向导写什么，运行时读什么。运行时不会按提供商身份重新推导 `apiBase`；站点、套餐、云厂商选择在连接时已物化进最终 URL。
+`config.json` 只保存提供商的**用户意图**，不存放目录物化的能力数据或传输适配器声明。模型的客观能力档案统一保存在 `{spiritDataDir}/provider-models/`。
 
-连接级字段：
+```json
+{
+  "schemaVersion": 1,
+  "providers": [
+    {
+      "id": "openai",
+      "extensionId": "built-in/openai",
+      "provider": "openai",
+      "label": "OpenAI (Work)",
+      "enabled": true,
+      "config": {
+        "baseUrl": "https://api.openai.com/v1",
+        "webSearchEnabled": true
+      },
+      "credentials": {
+        "apiKey": { "env": "OPENAI_API_KEY" }
+      },
+      "models": [
+        {
+          "name": "gpt-x",
+          "effort": "high",
+          "thinkingEnabled": true,
+          "serviceTier": "priority",
+          "mode": "pro"
+        }
+      ]
+    }
+  ],
+  "activeModel": { "providerId": "openai", "name": "gpt-x" }
+}
+```
 
-- `id`（必填）— 条目唯一身份。模型引用和内部钥匙串账户都指向它
-- `label` — 可选显示名
-- `apiBase`（必填）— 端点，唯一真相
-- `transportKind` — wire 协议：`openai-compatible`（默认）/ `open-responses` / `anthropic` / `bedrock`
-- `sdk` — 随包捆绑的 SDK 适配器的完整 npm 包名（如 `@ai-sdk/openai-compatible`）。缺省 = 按传输推导；未知名称在加载时报错
-- `headers` — 字面附加请求头，合并进每个出站请求
-- `body` — 字面请求体字段，合并进每个请求体。逃生口——能用结构化声明表达时不要用它
-- `providerTools` — 提供商暴露的工具（联网搜索、代码解释器）。见[提供商工具](./agent/tools.mdx#provider-tools)
-- `fileUpload` — 不适合内联的本地文件的上传通道（`path` / `url`、`purpose`、`idPath`、`refTemplate`、`maxBytes`）。缺席 = 媒体走内联
-- `imageApi` / `videoApi` — 生图 / 生视频的 API 形状名；缺席 = 无对应生成能力
-- `options` — 传输参数；合法键集按 `transportKind` × `sdk` 定义，未知键会被拒绝：
-  - `bedrock`：`awsRegion`
-  - `@ai-sdk/google-vertex`：`project`、`location`
-  - `open-responses`：`auth`（`"aws-sigv4"` / `"chatgpt-oauth"`）、`storedState`、`statelessStreamingResponses`、`responsesFileUpload`、`applyPatch`、`reasoningSummary`、`defaultInputItemStatus`、`openRouterAnthropicReasoning`
-  - `openai-compatible`：`toolsRejectReasoningEffort`、`maxInlineMediaBytes`、`inlineImageInput`、`applyPatch`、`chatMediaValidation`、`openRouterAnthropicReasoning`
-- `models`（必填数组，可为空）
+实例级字段：
 
-可继承的模型级字段——`capabilities`、`contextLength`、`outputLimit`、`reasoningEffort`、`supportedReasoningEfforts`、`effortSemantics`、`effort`、`supportedEfforts`、`defaultEffort`、`thinkingCapabilities`、`reasoningMode`、`supportedReasoningModes`、`supportsThinkingType`、`supportsThinkingSwitch`、`thinkingSwitch`、`serviceTiers`、`serviceTier`——也可以平铺在提供商条目上，作为全部模型继承的默认值；模型自己的声明胜出。`models[]` 里除 `name` 外全部可选，缺席 = 未声明，不是默认值。
+- `id`（必填）— 唯一实例 ID。模型引用和内部钥匙串账户均指向它。某提供商的第一个实例默认采用其 `provider` ID（例如 `openai`）；后续实例递增（`openai-2`）或使用自定义的 kebab-case 标识
+- `extensionId`（必填）— 所属扩展 ID（`<sourceId>/<name>`，例如 `built-in/openai`）
+- `provider`（必填）— 该扩展声明的提供商贡献 ID
+- `label` — 可选的用户显示名
+- `enabled` — 可选布尔值（默认 `true`）
+- `config` — 不透明 JSON 对象，在不激活扩展的情况下按提供商贡献的静态 `configSchema` 校验（保存站点、套餐、协议、Base URL、按实例配置的上游工具开关等扩展自有选项）
+- `credentials` — 凭据槽位通道映射（见[凭据通道](#凭据通道)）
+- `models`（必填数组，可为空——删掉最后一个模型不会连带删除实例；删除实例时会一并清除其全部内部钥匙串凭据）
 
-仅限模型级的字段（只在 `models[]` 内有效，不会从提供商条目继承）：
+如果某个实例引用的扩展未安装、已禁用或激活失败，`config.json` 仍可正常加载并保留该配置；该实例会标记为 `unavailable` 并给出恢复提示，而不会导致整份配置报错。
 
-- `thinkingEnabled` — 你的 thinking 开关状态（不是能力声明）；要求已声明 `supportsThinkingSwitch: true`
-- `applyPatch` — 为单个模型启用 `apply_patch`（设为 `true`，适用于 `openai-compatible` 或 `open-responses`）
-- `transportKind` 与 `sdk` — 按模型覆盖连接配置；二者必须同时声明
+`models[]` 中的模型条目字段（除 `name` 外均可选）：
 
-关键模型字段规则：
+- `name`（必填）— 模型标识
+- `effort` — 统一的力度旋钮：`default`、`none`、`minimal`、`low`、`medium`、`high`、`xhigh` 或 `max`（合并旧的推理力度与输出力度；`default` 或缺席表示不发送）
+- `thinkingEnabled` — 当模型档案声明可切换思考时的布尔开关偏好
+- `serviceTier` — 模型档案声明的服务档位 ID（带 `maxInputTokens` 条件限制的档位由宿主在每次请求时自动解析，不改写 `config.json`）
+- `mode` — 模型档案声明的模式 ID（如 `standard` 或 `pro`，取代旧的 `reasoningMode`）
+- `profile` — 可选的用户声明档案覆盖（`capabilities`、`contextLength`、`outputLimit`、`effort`、`thinking`、`serviceTiers`、`modes`、`applyPatch`），用于无目录提供商的手动模型或显式覆盖
 
-- `capabilities` 取值：`languageModel`、`image`、`audio`、`document`、`video`、`imageGeneration`、`videoGeneration`
-- `outputLimit` 是输出 token 上限，与 `contextLength` 分开
-- `supportedReasoningEfforts` / `supportedReasoningModes` / `serviceTiers` 是选择器与校验的唯一来源——选了列表之外的值会在加载时报错，不会被静默钳制
-- 使用输出力度（output effort）的模型需设置 `effortSemantics: "output"`，并配以 `supportedEfforts`、可选的 `defaultEffort` 以及 `effort`（`"default"` 或已声明的力度值）；不可与 `reasoningEffort` / `supportedReasoningEfforts` 混用
-- `thinkingCapabilities` 声明 `{ supported?: boolean, types?: { adaptive?, betweenTools?, disabled?, enabled? } }`
+若所选旋钮值超出已解析模型档案的允许范围，请求时会 fail-fast 并提示在选择器中更正——{{product.name|mdx}} 绝不会静默改写你保存的偏好。旧的提供商字段（`apiBase`、`transportKind`、`sdk`、`headers`、`body`、`providerTools`、`fileUpload`、`imageApi`、`videoApi`、`options`、扁平 `apiKey` / `apiKeyEnv` / `apiKeyKeyring`、可继承能力字段以及 `agents.providerTools`）均已移除。
 
-### 密钥通道
+### 凭据通道
 
-Key 不一定要放在这个文件里——连接向导默认直接写进[钥匙串](./security.mdx)。config 也可以声明通道，按以下顺序解析：
-
-1. `apiKey` — 明文。不推荐，仅作逃生口
-2. `apiKeyEnv` — 从指定环境变量读取
-3. `apiKeyKeyring` — `{ "service": "…", "account": "…" }`，外部钥匙串里的条目
-4. 内部钥匙串 — 向导写入的隐式兜底（账户 `provider::{id}`）
-
-复合凭证（Bedrock IAM、Vertex 服务账号）改用 `credentials` 槽位映射：
+凭据不必明文写入 `config.json`——连接流程默认将密钥写入操作系统[钥匙串](./security.mdx)。每个提供商扩展声明自己合法的 `credentialSlots`（无鉴权端点或 Vertex ADC 等环境凭据模式可声明 0 个必填槽位）。
 
 ```json
 {
@@ -118,13 +132,23 @@ Key 不一定要放在这个文件里——连接向导默认直接写进[钥匙
 }
 ```
 
-槽名是协议字段——`apiKey`、`accessKeyId` / `secretAccessKey`（Bedrock IAM / SigV4）、`clientEmail` / `privateKey`（Vertex）——未知槽名拒绝。每个槽位按 `value` → `env` → `keyring` → 内部钥匙串解析（`provider::{id}::{slot}`；`apiKey` 槽就是 `provider::{id}`）。扁平三键与 `credentials.apiKey` 不得同时出现。
+每个槽位按以下顺序解析：
 
-**ChatGPT OAuth** 条目（`options.auth: "chatgpt-oauth"`）将可刷新的 OAuth 凭证包存放在内部钥匙串的 `provider::{id}::oauth` 下，而不使用 API Key 槽位。
+1. `value` — 明文字符串（不推荐，仅作逃生口）
+2. `env` — 从指定环境变量读取密钥
+3. `keyring` — `{ "service": "…", "account": "…" }`，外部钥匙串中的条目
+4. 内部钥匙串 — 由连接或授权流程写入的隐式兜底，账户为 `provider::{instanceId}::{slot}`（服务名 `Spirit`，大值按 `::shard::N` 分片，并在 OAuth 并发刷新时经跨进程锁保护）
 
-### agents.providerTools
+扁平的 `apiKey`、`apiKeyEnv`、`apiKeyKeyring` 已移除，请改用 `credentials.apiKey`。
 
-`agents.providerTools.enabled` 统一控制所有提供商声明的工具（由 `agents.webSearch.enabled` 改名而来，语义不变：opt-out、默认开启）。设为 `false` 时，提供商工具条目和 body 开关都不进请求。
+### 模型档案库
+
+模型的客观事实（`capabilities`、`contextLength`、`outputLimit`、`effort`、`thinking`、`serviceTiers`、`modes`、`applyPatch` 以及仅展示用的 `pricing`）按实例缓存在 `{spiritDataDir}/provider-models/<instanceId>.json` 中（默认 TTL 24 小时，凭据指纹变化时自动失效）。
+
+- **目录刷新永不回写 `config.json`。** 你选择的模型、旋钮偏好与手动添加的模型不会被后台刷新覆盖或删除。
+- **档案解析顺序：** `config.models[].profile`（字段级覆盖）→ 档案库目录记录 → 扩展 `describeModel(name)` → 显式 `unknown`（能力未知）状态。
+- **已下架模型** 会保留在 `config.json` 中并显示 `delisted` 徽标，不会被自动删除。
+- **能力未知（`unknown`）** 是显式状态：UI 显示徽标、不发送任何语义旋钮、不做媒体剥离，且不进入子智能体可选模型列表。
 
 ### 远程控制（`webHost`）
 
@@ -135,10 +159,6 @@ Key 不一定要放在这个文件里——连接向导默认直接写进[钥匙
 - `port` — 监听端口（默认 `7788`）
 - `hasCompletedPairing` — 是否已有至少一台远程设备完成配对
 - `devices` — 已批准的远程设备（`id`、`name`、SHA-256 `tokenHash` 与连接元数据；绝不存储原始 Bearer 令牌）
-
-### 目录刷新与重连
-
-日常目录刷新会重写目录拥有的模型声明字段（`capabilities`、`supportedReasoningEfforts`、`supportedReasoningModes`、`serviceTiers` 等）——模型事实以目录为唯一来源，你对这些字段的手改会在下次刷新时被覆盖。提供商级物化（`apiBase`、`sdk`、`providerTools`、`fileUpload`、`options`、`imageApi` / `videoApi`）只在重连时变化。重连会重置向导拥有的键（你对它们的修改被覆盖），其余全部保留：`label`、凭证通道、`headers` / `body`、平铺的模型默认值，以及你手动添加的模型。
 
 ### permission
 
@@ -161,25 +181,26 @@ Key 不一定要放在这个文件里——连接向导默认直接写进[钥匙
 
 ## 工作区 `{{product.workspaceDataFolderName}}/`
 
-| 路径                                             | 作用                                    |
-| ------------------------------------------------ | --------------------------------------- |
-| `{{product.workspaceDataFolderName}}/AGENTS.md`  | 工作区 [rule](./customize/rules.mdx)    |
+| 路径                                             | 作用                                  |
+| ------------------------------------------------ | ------------------------------------- |
+| `{{product.workspaceDataFolderName}}/AGENTS.md`  | 工作区 [rule](./customize/rules.mdx)  |
 | `{{product.workspaceDataFolderName}}/skills/`    | 工作区 [技能](./customize/skills.mdx) |
-| `{{product.workspaceDataFolderName}}/mcp.json`   | 工作区 [MCP](./customize/mcp.mdx)       |
-| `{{product.workspaceDataFolderName}}/hooks.json` | 工作区 [挂钩](./customize/hooks.mdx)   |
-| `{{product.workspaceDataFolderName}}/tasks.json` | 工作区 [任务](./customize/tasks.mdx)   |
+| `{{product.workspaceDataFolderName}}/mcp.json`   | 工作区 [MCP](./customize/mcp.mdx)     |
+| `{{product.workspaceDataFolderName}}/hooks.json` | 工作区 [挂钩](./customize/hooks.mdx)  |
+| `{{product.workspaceDataFolderName}}/tasks.json` | 工作区 [任务](./customize/tasks.mdx)  |
 
 另外还会用：`{workspace}/AGENTS.md`、`{workspace}/.agents/skills/`、`{workspace}/.vscode/tasks.json`、`~/.agents/AGENTS.md`、`~/.agents/skills/`、`{workspace}/plans/`。
 
 ## 环境变量
 
-| 变量                                                              | 作用                                      |
-| ----------------------------------------------------------------- | ----------------------------------------- |
-| `SPIRIT_DATA_DIR`                                                 | 数据目录                                  |
-| `SPIRIT_SERVER_DATA_DIR`                                          | Server 数据目录（优先）                   |
-| `SPIRIT_PRODUCT_QUALITY`                                          | 构建 quality（`stable` 或 `dev`）         |
-| `SPIRIT_ACP_DATA_DIR` / `SPIRIT_ACP_WORKSPACE`                    | [ACP](./acp.mdx)                          |
-| `SPIRIT_HOME` / `SPIRIT_VERSION` / `SPIRIT_DOWNLOAD_HOST`         | CLI 安装脚本                              |
-| `SPIRIT_API_KEY` / `SPIRIT_API_BASE`                              | [CLI](./cli.mdx) 进程覆盖                 |
+| 变量                                                              | 作用                                            |
+| ----------------------------------------------------------------- | ----------------------------------------------- |
+| `SPIRIT_DATA_DIR`                                                 | 数据目录                                        |
+| `SPIRIT_SERVER_DATA_DIR`                                          | Server 数据目录（优先）                         |
+| `SPIRIT_PRODUCT_QUALITY`                                          | 构建 quality（`stable` 或 `dev`）               |
+| `SPIRIT_ACP_DATA_DIR` / `SPIRIT_ACP_WORKSPACE`                    | [ACP](./acp.mdx)                                |
+| `SPIRIT_HOME` / `SPIRIT_VERSION` / `SPIRIT_DOWNLOAD_HOST`         | CLI 安装脚本                                    |
 | `SPIRIT_WEB_HOST` / `SPIRIT_WEB_PORT` / `SPIRIT_DESKTOP_WEB_HOST` | [远程控制](./customize/remote-control.mdx) 宿主 |
-| `SPIRIT_TERMINAL_SHELL`                                           | Desktop PTY shell                         |
+| `SPIRIT_TERMINAL_SHELL`                                           | Desktop PTY shell                               |
+
+旧的进程级覆盖环境变量 `SPIRIT_API_KEY` 与 `SPIRIT_API_BASE` 已移除——如需从环境变量读取密钥，请在对应提供商实例中使用 `credentials.<slot>.env`。

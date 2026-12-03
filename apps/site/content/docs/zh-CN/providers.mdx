@@ -1,448 +1,106 @@
 ---
 title: 提供商
-description: 使用自有 API Key 或 ChatGPT OAuth 运行连接向导；更换提供商时，Agent 工作流保持不变。
+description: 通过统一表单与无头 OAuth 连接内置或第三方提供商扩展，管理缓存的模型档案，并在切换提供商时保持一致的智能体工作流。
 ---
 
-{{product.name|mdx}} 支持自带密钥（BYOK）API 提供商以及 **ChatGPT OAuth**。对于 API Key 提供商，在提供商控制台创建 Key 并粘贴进 Desktop 或 CLI。对于 **ChatGPT**，通过浏览器登录；{{product.name|mdx}} 会将可刷新的 OAuth 凭证包写入操作系统钥匙串的 `provider::{id}::oauth` 下，自动刷新 Bearer 令牌，并在触发订阅额度或资格限制时展示本地化的错误恢复操作卡片（例如 **管理用量** 或 **升级订阅**）。更换提供商不会改变你打开工作区、审批编辑或运行 Agent 的方式。
-
-在 Desktop 中从 **设置 → 模型** 打开交互式连接向导，或在 CLI TUI 中运行 `/model add`。如需脚本化或非交互配置，可在 CLI 中使用 `spirit model add <name> …`。附加字段只在该提供商需要时出现。
-
-连接选择器顶部会展示 **精选** 分组——**Anthropic**、**ChatGPT**、**Google**、**OpenAI**、**SpaceXSI** 与 **Vercel AI Gateway**——随后按字母顺序排列全部内置提供商（共 37 个内置预设），底部为 **自定义**。
-
-{{product.name|mdx}} 用下面四种传输之一与提供商通信。Desktop 向导要么固定该提供商的默认传输，要么提供 API 类型选择器（适用于 **BytePlus**、**Cloudflare AI Gateway**、**Fireworks AI**、**Nebius Token Factory**、**OpenRouter**、**硅基流动**、**火山引擎** 和 **自定义**）。还有若干预设在清单中声明了备选传输端点，可通过 `spirit model add --transport-kind` 或 `config.json` 选用。
-
-| 传输                | 向导标签                           | 典型用途                                                                       |
-| ------------------- | ---------------------------------- | ------------------------------------------------------------------------------ |
-| `openai-compatible` | Chat Completions API               | 大多数 OpenAI 兼容端点                                                         |
-| `open-responses`    | Responses API / Open Responses API | OpenAI、ChatGPT、Azure、Meta、SpaceXSI、Vercel AI Gateway、Hugging Face        |
-| `anthropic`         | Messages API                       | Anthropic、MiniMax，以及可选的 Messages 兼容端点                               |
-| `bedrock`           | Amazon Bedrock                     | 仅 Amazon Bedrock                                                              |
-
-Google 与 Vertex AI 预设固定走 Chat Completions——向导和预设清单均不为其提供其他传输。
-
-有的提供商在凭证之外还有第二维：
-
-- **区域站点** — 阿里巴巴（区域 + `workspaceId`）、Kimi Code、MiniMax、Moonshot AI、硅基流动、阶跃星辰（中国 / 国际）、腾讯 TokenHub（广州 / 新加坡）
-- **套餐端点** — 阿里巴巴 Token Plan、阶跃星辰 Step Plan、Z.ai / 智谱 AI GLM Coding Plan
-- **云厂商字段** — Bedrock 区域、Azure 资源名、Cloudflare 账户（及可选 gateway）、Vertex 项目 / 位置
-
-没有这些维的提供商，向导就是：凭证 → 导入模型 → 选当前语言模型。
-
-{{product.name|mdx}} 会导入模型目录，并让你指定当前语言模型；目录标了生图 / 生视频 / 次要语言模型时再指定对应槽位。推理选项跟随各模型声明的 `supportedReasoningEfforts`（对于输出力度模型则为 `supportedEfforts`）。
-
-联网搜索、代码解释器等提供商声明的工具按提供商配置（`providerTools`），由 **设置 → 智能体** 中的 **提供商工具** 开关统一控制——见[工具](./agent/tools.mdx#provider-tools)。如果你使用的提供商未声明内置联网搜索，也可以通过内置 MCP 连接器（如 **Exa**）使用独立联网搜索（见[集成](./customize/integrations.mdx)与 [MCP](./customize/mcp.mdx)）。
-
-向导写入 `config.json` 的是完全声明式的条目：最终 API Base、传输、SDK 适配器，以及提供商工具 / 文件上传 / 生成 API 声明。运行时原样读取这些声明，不会按提供商身份重新推导——你的修改会保留，只有重连会重置向导拥有的键（见[配置](./config.mdx)）。
-
-## 目录
-
-未筛选的连接选择器中会优先显示 6 个 **精选** 提供商（**Anthropic**、**ChatGPT**、**Google**、**OpenAI**、**SpaceXSI**、**Vercel AI Gateway**）。下面是与选择器一致、按字母顺序排列的全部 37 个内置提供商目录，最后是 **自定义**。除非特别说明，凭证形态都是存入钥匙串的单个 API Key。
-
-### 阿里巴巴
-
-在[阿里云百炼 / 模型服务](https://bailian.console.aliyun.com) 创建 API Key。
-
-默认传输：**Chat Completions API**（`openai-compatible`）。该预设还为 CLI 或 `config.json` 声明了 **Messages API**（`anthropic`，`/apps/anthropic`）和 **Open Responses API**（`open-responses`，`/compatible-mode/v1`）。不选站点时的默认 Base：`https://dashscope.aliyuncs.com/compatible-mode/v1`（Messages：`https://dashscope.aliyuncs.com/apps/anthropic`）。
-
-- **cn-beijing**（默认）— `https://{workspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`（Messages：`/apps/anthropic`；需要 Workspace ID）
-- **ap-southeast-1** — `https://{workspaceId}.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1`（Messages：`/apps/anthropic`；需要 Workspace ID）
-- **us-virginia** — `https://dashscope-us.aliyuncs.com/compatible-mode/v1`（Messages：`/apps/anthropic`；不需要 Workspace ID）
-- **eu-central-1** — `https://{workspaceId}.eu-central-1.maas.aliyuncs.com/compatible-mode/v1`（Messages：`/apps/anthropic`；需要 Workspace ID）
-
-**Token Plan** 会改到 `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`（Messages：`https://token-plan.cn-beijing.maas.aliyuncs.com/apps/anthropic`），并忽略站点 / Workspace ID。说明见 [Token Plan](https://bailian.console.aliyun.com/cn-beijing?tab=doc#/doc/?type=model&url=3029020)。即使选了其他站点，Token Plan 也固定走 `cn-beijing` 套餐端点。
-
-导入后即可对话。其他能力跟目录走。
-
-声明：**联网搜索**和**代码解释器**提供商工具（请求体开关，由上游执行），以及 Open Responses 上的 `reasoningSummary` 和 `storedState`。
-
-### Amazon Bedrock
-
-在 [AWS Bedrock 控制台](https://console.aws.amazon.com/bedrock) 创建 Bearer API Key，或能调用 Bedrock 的 IAM 用户。
-
-固定 **Amazon Bedrock**（`bedrock`）。默认主机形态：`https://bedrock.{awsRegion}.amazonaws.com`。
-
-- **AWS 区域**（必填），例如 `us-east-1`
-- **认证**：**Bearer** 或 **IAM**
-  - Bearer — 粘贴 Bedrock API Key 和模型 id。**不会**自动拉模型列表。
-  - IAM — Access Key ID + Secret Access Key。{{product.name|mdx}} 从账户列出 foundation models。
-
-选定模型后即可对话。其他能力跟该模型走。Bearer 只能做推理。`ListFoundationModels` 不接受 Bearer，所以导入目录需要 IAM。
-
-区域会物化进最终 API Base 和 `options.awsRegion`。Bearer 存为提供商 Key；IAM 存为 `accessKeyId` / `secretAccessKey` 凭证槽位。
-
-### Anthropic
-
-_精选。_ 在 [Anthropic 控制台](https://console.anthropic.com/settings/keys) 创建 API Key。
-
-固定 **Messages API**（`anthropic`）。默认 Base：`https://api.anthropic.com/v1`。
-
-导入后即可对话。推理跟模型走。除非目录后来标了生图 / 生视频，否则没有 {{product.name|mdx}} 侧的对应槽位。
-
-### Azure
-
-在 [Azure 门户](https://portal.azure.com) 为 Azure OpenAI 资源创建 Key。
-
-固定 **Responses API**（`open-responses`）。无传输选择器。
-
-- **资源名**（必填）— 2–64 个字符，仅字母、数字和连字符；不能以连字符开头或结尾
-
-{{product.name|mdx}} 会拼出 `https://{resourceName}.openai.azure.com/openai/v1`。导入后即可对话。生图在 Azure 目录标了时再指定。声明 `reasoningSummary`。
-
-### Baseten
-
-在 [Baseten 控制台](https://app.baseten.co/settings/api_keys) 创建 API Key。
-
-固定 **Chat Completions API**（`openai-compatible`）。默认 Base：`https://inference.baseten.co/v1`。
-
-导入后即可对话。其他能力跟目录走。
-
-### BytePlus
-
-在 [BytePlus Ark 控制台](https://console.byteplus.com/ark/apiKey) 创建 API Key。
-
-选择器：**Chat Completions**（`openai-compatible`，默认）或 **Responses API**（`open-responses`）。默认 Base：`https://ark.ap-southeast.bytepluses.com/api/v3`。
-
-导入后即可对话。其他能力跟目录走。
-
-声明：生视频 API、字面 `stream_options` 请求体合并，以及 Open Responses 上的 `defaultInputItemStatus` / `storedState`。
-
-### Cerebras
-
-在 Cerebras 控制台创建 API Key。
-
-固定 **Chat Completions API**（`openai-compatible`）。默认 Base：`https://api.cerebras.ai/v1`。
-
-导入后即可对话。{{product.name|mdx}} 会拉取你鉴权后的 Shared Inference 模型列表，并在可用时补充公开目录元数据。
-
-声明：`inlineImageInput`（将图片输入物化为 base64 data URL）。
-
-### ChatGPT
-
-_精选。_ 通过浏览器使用 **ChatGPT OAuth** 登录——无需 API Key。
-
-固定 **Responses API**（`open-responses`）。默认 Base：`https://api.openai.com/v1`。
-
-{{product.name|mdx}} 将 OAuth 凭证包存在操作系统钥匙串的 `provider::{id}::oauth` 下，并自动刷新 Bearer 令牌。如果账号触及用量上限或套餐资格限制，对话中会显示带直接操作按钮（**管理用量** / **升级订阅**）的本地化恢复卡片。
-
-导入 Sign in with ChatGPT（SIWC）模型目录（`GET /v1/models`）。推理及文档 / 图片输入能力跟目录走。
-
-声明：**联网搜索**提供商工具（由上游在请求内执行），以及 `auth: "chatgpt-oauth"`、`statelessStreamingResponses`、`applyPatch` 和 `reasoningSummary`。
-
-### Cloudflare AI Gateway
-
-在 [Cloudflare 控制台](https://developers.cloudflare.com/ai-gateway/) 创建 API token，并准备好账户 ID。
-
-选择器：**Chat Completions**（默认）、**Open Responses** 或 **Messages**。Base 由账户拼出：`https://api.cloudflare.com/client/v4/accounts/{accountId}/ai/v1`。
-
-- **账户 ID**（必填）— 32 位十六进制
-- **Gateway ID**（可选）— 写成字面 `cf-aig-gateway-id` 请求头
-
-没有账户 ID，向导无法拼出 API Base。Cloudflare AI Gateway 没有模型目录 API——需手动输入模型 ID。
-
-声明：Chat Completions 上的 `toolsRejectReasoningEffort` 与 Open Responses 上的 `reasoningSummary`。
-
-### Cohere
-
-在 [Cohere 控制台](https://dashboard.cohere.com) 创建 API Key。
-
-固定 **Chat Completions API**（`openai-compatible`）。默认 Base：`https://api.cohere.com/v2`（模型目录从 `https://api.cohere.com/v1/models` 拉取）。
-
-导入后即可对话。其他能力跟目录走。
-
-### DeepInfra
-
-在 [DeepInfra Dashboard](https://deepinfra.com/dash/keys) 创建 API Key。
-
-固定 **Chat Completions API**（`openai-compatible`）。默认 Base：`https://api.deepinfra.com/v1/openai`。
-
-导入后即可对话。其他能力跟目录走。
-
-声明：生图和生视频 API。
-
-### DeepSeek
-
-在 [DeepSeek 平台](https://platform.deepseek.com/api-keys) 创建 API Key。
-
-默认传输：**Chat Completions API**（`openai-compatible`），Base `https://api.deepseek.com/v1`。预设中声明的备选传输为 **Open Responses**（`open-responses`，Base `https://api.deepseek.com`）和 **Messages**（`anthropic`，Base `https://api.deepseek.com/anthropic`）。
-
-导入后即可对话。推理跟模型走。
-
-声明：**联网搜索**提供商工具（静态 `function` 声明，由 {{product.name|mdx}} 通过 `POST /v1/tools/search` 执行调用）。
-
-### Fireworks AI
-
-在 [Fireworks 控制台](https://app.fireworks.ai/settings/users/api-keys) 创建 API Key。
-
-选择器：**Chat Completions**（默认）、**Open Responses** 或 **Messages**。Chat / Responses Base：`https://api.fireworks.ai/inference/v1`。Messages Base：`https://api.fireworks.ai/inference`。
-
-导入后即可对话。其他能力跟 Fireworks 目录走。Open Responses 声明 `reasoningSummary`。
-
-### Google
-
-_精选。_ 在 [Google AI Studio](https://aistudio.google.com/apikey) 创建 API Key。
-
-固定 **Chat Completions API**（`openai-compatible`），向导不提供传输选择器。默认 Base：`https://generativelanguage.googleapis.com/v1beta`。
-
-导入后即可对话。生图只在目录标了时再指定。要用 GCP 项目 / 位置，走 [Google Vertex AI](#google-vertex-ai)。
-
-### Google Vertex AI
-
-使用已开通 Vertex AI 的 GCP 项目。认证是 ADC、服务账号或 Express API Key，不是普通 OpenAI Key。
-
-固定 **Chat Completions API**（`openai-compatible`），向导不提供传输选择器。Base 为 `https://{location}-aiplatform.googleapis.com/v1/projects/{project}/locations/{location}`。
-
-- **GCP 项目 ID** 和 **位置**（必填），例如 `us-central1`
-- **认证**
-  - **ADC** — 本机 Application Default Credentials（`GOOGLE_APPLICATION_CREDENTIALS`）
-  - **服务账号** — client email + 私钥；用来拉模型列表
-  - **Express API Key** — 使用 `https://aiplatform.googleapis.com/v1/publishers/google`，不需要项目 / 位置，且不能自动拉目录，需手填模型 id
-
-选定模型后即可对话。没有 GCP 项目、只用 AI Studio Key 时，走 [Google](#google)。服务账号模式需要同时提供 email 和私钥才能列出模型，并以 `clientEmail` / `privateKey` 凭证槽位配合 `options.project` / `options.location` 存储。
-
-### Groq
-
-在 [Groq 控制台](https://console.groq.com) 创建 API Key。
-
-固定 **Chat Completions API**（`openai-compatible`）。默认 Base：`https://api.groq.com/openai/v1`。
-
-导入后即可对话。Groq 暴露推理时跟模型走。
-
-### Hugging Face
-
-在 [Hugging Face 设置](https://huggingface.co/settings/tokens) 创建 token。
-
-固定 **Open Responses API**（`open-responses`）。默认 Base：`https://router.huggingface.co/v1`。
-
-导入后即可对话。其他能力跟路由目录走。
-
-声明：生图和生视频 API，以及 `reasoningSummary`。
-
-### Kimi Code
-
-在 [Kimi Code 控制台](https://www.kimi.com/code/console) 创建 Kimi Code API Key。
-
-默认传输：**Chat Completions API**（`openai-compatible`）；预设也为 CLI 或 `config.json` 声明了 **Messages API**（`anthropic`）。
-
-- **国际**（默认）— `https://api.kimi.ai/coding/v1`（Messages：`https://api.kimi.ai/coding`）
-- **中国** — `https://api.kimi.com/coding/v1`（Messages：`https://api.kimi.com/coding`）
-
-导入后即可对话。这与 [Moonshot AI](#moonshot-ai) 相互独立；Kimi Code 的 Key 和 Moonshot 开放平台的 Key 是两条不同的连接，这里的托管搜索端点只属于 Kimi Code。
-
-声明：**联网搜索**提供商工具（由宿主在 OpenAI 兼容根路径上通过 `POST /search` 执行）、视频文件上传（`ms://` 文件引用），以及字面 `stream_options` 请求体合并。
-
-### 美团
-
-在 [LongCat 控制台](https://longcat.chat/platform/api_keys) 创建 API Key。
-
-默认传输：**Chat Completions API**（`openai-compatible`），Base `https://api.longcat.chat/openai/v1`。预设也为 CLI 或 `config.json` 声明了 **Messages API**（`anthropic`，Base `https://api.longcat.chat/anthropic/v1`）。
-
-导入后即可对话。其他能力跟目录走。
-
-声明：thinking 开关的 wire 编码（`thinkingSwitch`），带 thinking 开关的模型才有可用的切换。
-
-### Meta
-
-在 Meta AI 开发者控制台创建 API Key。
-
-默认传输：**Responses API**（`open-responses`）。预设也为 CLI 或 `config.json` 声明了 **Chat Completions API**（`openai-compatible`）和 **Messages API**（`anthropic`）。三种传输均使用 Base `https://api.meta.ai/v1`。
-
-导入后即可对话。推理与多模态能力跟目录走。
-
-声明：Open Responses 与 Messages 上的**联网搜索**提供商工具（Chat Completions 上无）、Open Responses 文件上传（`/files`，`purpose: "user_data"`，上限 1 GiB）及 `responsesFileUpload`、`reasoningSummary`、Chat Completions 上的 `chatMediaValidation`，以及生图 API。
-
-### MiniMax
-
-在对应站点的控制台创建 API Key：[中国站](https://platform.minimax.cn/console/) 或 [国际站](https://platform.minimax.io/console/)。
-
-默认传输：**Messages API**（`anthropic`）；预设也为 CLI 或 `config.json` 声明了 **Chat Completions API**（`openai-compatible`）。
-
-- **国际**（默认）— `https://api.minimax.io/anthropic/v1`（Messages）/ `https://api.minimax.io/v1`（Chat Completions）
-- **中国** — `https://api.minimax.cn/anthropic/v1`（Messages）/ `https://api.minimax.cn/v1`（Chat Completions）
-
-导入后即可对话。上游 `/models` 没有多模态字段；只有 M3 被当作支持图 / 视频输入。经 Vercel AI Gateway 的 Open Responses，MiniMax M3 不会返回可展示的思考流。
-
-声明：**联网搜索**提供商工具（Messages API server tool，由上游执行）和按区域固定的视频文件上传（`https://api.minimax.io/v1/files/upload` 或 `https://api.minimax.cn/v1/files/upload`，`mm_file://` 文件引用）。
-
-### Mistral
-
-在 [Mistral 控制台](https://console.mistral.ai) 创建 API Key。
-
-固定 **Chat Completions API**（`openai-compatible`）。默认 Base：`https://api.mistral.ai/v1`。
-
-导入后即可对话。其他能力跟目录走。
-
-### Modal
-
-在你的 Modal 工作区中创建 **Proxy Token**（`wk-ID.ws-SECRET`）——请使用 Proxy Token，不要使用 Member 或 API Token。
-
-默认传输：**Chat Completions API**（`openai-compatible`）；预设也为 CLI 或 `config.json` 声明了 **Open Responses API**（`open-responses`）和 **Messages API**（`anthropic`）。三种传输均使用 Base `https://inference.us-west.modal.direct/v1`。
-
-目录只列出你工作区中已部署的 Shared Endpoints。你可以在部署任何端点前先连接，部署完成后再重连刷新模型列表。
-
-### Moonshot AI
-
-在对应站点的控制台创建 API Key：[中国站](https://platform.kimi.com/console/api-keys) 或 [国际站](https://platform.kimi.ai/console/api-keys)。
-
-固定 **Chat Completions API**（`openai-compatible`）。无传输选择器。
-
-- **国际**（默认）— `https://api.moonshot.ai/v1`
-- **中国** — `https://api.moonshot.cn/v1`
-
-这是 Moonshot 开放平台提供商，不是 [Kimi Code](#kimi-code)。Kimi Code 的 Key 和 Moonshot 开放平台的 Key 是两条不同的连接。
-
-声明：**联网搜索**提供商工具（静态 `function` 工具 schema，由 {{product.name|mdx}} 通过 `POST /v1/tools/search_pro` 执行调用）和视频文件上传（`ms://` 文件引用）。
-
-### Nebius Token Factory
-
-在 Nebius Token Factory 创建 API Key。
-
-选择器：**Chat Completions**（`openai-compatible`，默认）或 **Open Responses**（`open-responses`）。默认 Base：`https://api.tokenfactory.nebius.com/v1`。
-
-导入后即可对话。从 `/models?verbose=true` 导入可用的文本输出语言模型及其声明的图片和视频输入模态。
-
-### OpenAI
-
-_精选。_ 在 [OpenAI 平台](https://platform.openai.com/api-keys) 创建 API Key。{{product.name|mdx}} 不出售 OpenAI 额度。
-
-固定 **Responses API**（`open-responses`），没有传输选择器。默认 Base：`https://api.openai.com/v1`。
-
-导入后即可对话。推理跟模型走。生图 / 生视频只在目录标了对应能力时出现，到生图 / 生视频槽位里指定。
-
-声明：**联网搜索**提供商工具（由上游在请求内执行）、`applyPatch`、`reasoningSummary` 和生图 API。
-
-### OpenRouter
-
-在 [OpenRouter](https://openrouter.ai/keys) 创建 Key。
-
-选择器：**Chat Completions**（默认）、**Open Responses** 或 **Messages**。默认 Base：`https://openrouter.ai/api/v1`。
-
-导入后即可对话；OpenRouter 目录标出生图 / 生视频能力时，再指定对应槽位。
-
-声明：生视频 API、`openRouterAnthropicReasoning`，以及 Open Responses 上的 `reasoningSummary`。
-
-### 硅基流动
-
-在对应站点的控制台创建 API Key：[国际站](https://cloud.siliconflow.com/me/account/ak) 或 [中国站](https://cloud.siliconflow.cn/me/account/ak)。
-
-选择器：**Chat Completions**（默认）或 **Messages**。
-
-- **国际**（默认）— `https://api.siliconflow.com/v1`
-- **中国** — `https://api.siliconflow.cn/v1`
-
-导入后即可对话。其他能力跟目录走。
-
-声明：生图和生视频 API。
-
-### SpaceXSI
-
-_精选。_ 在 [SpaceXSI 控制台](https://console.x.ai/team/default/api-keys) 创建 API Key。
-
-固定 **Open Responses API**（`open-responses`）。默认 Base：`https://api.x.ai/v1`。
-
-导入后即可对话。推理、生图、生视频跟导入目录走，出现对应能力时再指定槽位。
-
-声明：**联网搜索**提供商工具（由上游在请求内执行）和 `reasoningSummary`。
-
-### 阶跃星辰
-
-在 [阶跃星辰中国站](https://platform.stepfun.com) 或 [国际站](https://platform.stepfun.ai) 创建 API Key。套餐说明见 [Step Plan](https://platform.stepfun.com/docs/zh/step-plan/integrations/reasoning-api)。
-
-默认传输：**Chat Completions API**（`openai-compatible`）；预设也为 CLI 或 `config.json` 声明了 **Open Responses API**（`open-responses`）和 **Messages API**（`anthropic`）。
-
-- **国际站**（默认）— `https://api.stepfun.ai/v1`（Chat / Responses）/ `https://api.stepfun.ai`（Messages）
-- **中国站** — `https://api.stepfun.com/v1`（Chat / Responses）/ `https://api.stepfun.com`（Messages）
-
-**Step Plan** 会切换到 `https://api.stepfun.com/step_plan/v1`（Chat / Responses）或 `https://api.stepfun.com/step_plan`（Messages），覆盖站点选择。
-
-导入后即可对话。推理跟模型走。
-
-声明：**联网搜索**提供商工具（由宿主通过 `POST /search` 执行；`max_results` 1–20）、视频文件上传（`stepfile://` 文件引用，128 MiB 上限）和生图 API。
-
-### 腾讯 TokenHub
-
-在 [腾讯 TokenHub 控制台](https://console.cloud.tencent.com/tokenhub) 创建 API Key。
-
-固定 **Chat Completions API**（`openai-compatible`）。向导不提供 Responses 或 Messages。
-
-- **广州**（默认）— `https://tokenhub.tencentmaas.com/v1`
-- **新加坡** — `https://tokenhub-intl.tencentmaas.com/v1`
-
-导入后即可对话。不要依赖 Chat 注入的联网搜索。TokenHub 文档写了 Chat `web_search_options` 和 Responses `web_search`，但实测 Chat 注入无效，Responses 也只覆盖少数模型。因此 {{product.name|mdx}} 只保留 Chat Completions。
-
-### Together AI
-
-在 [Together AI 控制台](https://api.together.ai/settings/api-keys) 创建 API Key。
-
-固定 **Chat Completions API**（`openai-compatible`）。默认 Base：`https://api.together.ai/v1`。
-
-导入后即可对话。只有目录标了生图 / 生视频时再指定槽位。
-
-声明：生图和生视频 API。
-
-### Vercel AI Gateway
-
-_精选。_ 在 [Vercel AI Gateway](https://vercel.com/docs/ai-gateway) 控制台创建 Key。
-
-固定 **Open Responses API**（`open-responses`）。默认 Base：`https://ai-gateway.vercel.sh/v1`。
-
-导入后即可对话，其他能力取决于网关目录暴露的内容。生图以目录的 `type=image` 为准，不从 tags 推断。
-
-不要用 tags 推断视觉或生图。经此网关的 MiniMax M3 在 Open Responses 下不会返回可展示的思考流。
-
-声明：**Perplexity Search** 提供商工具（由网关在请求内执行）、`reasoningSummary` 和生图 / 生视频 API。
-
-### 火山引擎
-
-在 [火山引擎方舟控制台](https://console.volcengine.com/ark/apiKey) 创建 API Key。
-
-选择器：**Chat Completions**（`openai-compatible`，默认）或 **Responses API**（`open-responses`）。默认 Base：`https://ark.cn-beijing.volces.com/api/v3`。
-
-导入后即可对话。其他能力跟目录走。
-
-声明：生视频 API、字面 `stream_options` 请求体合并，以及 Open Responses 上的 `defaultInputItemStatus` / `storedState`。
-
-### 小米
-
-在 [小米 MiMo 控制台](https://platform.xiaomimimo.com/console/api-keys) 创建 API Key。
-
-默认传输：**Chat Completions API**（`openai-compatible`），Base `https://api.xiaomimimo.com/v1`。预设也为 CLI 或 `config.json` 声明了 **Open Responses API**（`open-responses`，Base `https://api.xiaomimimo.com/v1`）和 **Messages API**（`anthropic`，Base `https://api.xiaomimimo.com/anthropic`）。
-
-导入后即可对话。其他能力跟目录走。
-
-声明：Chat Completions 上的 `maxInlineMediaBytes`（50 MiB 内联媒体上限）以及 Open Responses 上的 `reasoningSummary`。
-
-### Z.ai
-
-在 [Z.ai 控制台](https://z.ai/manage-apikey/apikey-list) 创建 API Key。套餐说明见 [GLM Coding Plan](https://docs.z.ai/devpack/quick-start)。
-
-固定 **Chat Completions API**（`openai-compatible`）。默认 Base：`https://api.z.ai/api/paas/v4`。
-
-在向导里打开 **GLM Coding Plan**，改用 `https://api.z.ai/api/coding/paas/v4`，不再走默认 PaaS Base。
-
-导入后即可对话。推理跟模型走。
-
-声明：**联网搜索**提供商工具（由宿主通过 `POST /web_search` 执行；`max_results` 1–50）。
-
-### 智谱 AI
-
-在 [智谱 AI 控制台](https://bigmodel.cn/console) 创建 API Key。套餐说明见 [GLM Coding Plan](https://docs.bigmodel.cn/cn/coding-plan/quick-start)。
-
-固定 **Chat Completions API**（`openai-compatible`）。默认 Base：`https://open.bigmodel.cn/api/paas/v4`。
-
-打开 **GLM Coding Plan** 后改用 `https://open.bigmodel.cn/api/coding/paas/v4`。
-
-导入后即可对话。推理跟模型走。
-
-声明：**联网搜索**提供商工具（由宿主通过 `POST /web_search` 执行；`max_results` 1–50）。
-
-### 自定义
-
-使用该端点要求的 API Key。{{product.name|mdx}} 不托管自定义提供商。
-
-选择器：**Chat Completions**、**Open Responses** 或 **Messages**。必须填写 **Base URL**。留空时占位默认是 `https://api.openai.com/v1`。
-
-填写厂商文档里的根地址，若对方要求版本后缀（`/v1`、`/v1/openai` 等）一并带上。自定义端点 {{product.name|mdx}} 不会猜路径。
-
-还可以给提供商条目起显示名，方便区分多条自定义端点。
-
-连接后导入或手填模型 id。若端点没有 {{product.name|mdx}} 能读的目录，在向导里自行标记对话 / 生图 / 生视频能力。
+{{product.name|mdx}} 中的每个模型提供商都是一个独立的 **Spirit 扩展**——既可以是随产品分发的内置扩展（`built-in/<id>`），也可以是从第三方市场安装的扩展。模型目录解析、LLM 回合执行、图片与视频生成、提供商工具、图标、多语言文案、连接表单和授权流程全部封装在各自扩展内。内置提供商不享有任何宿主特权：你可以按需禁用、卸载，或用第三方扩展平替，且切换提供商不会改变你打开工作区、审批编辑或运行智能体的方式。如需自行开发提供商扩展，见[开发扩展](./develop/extensions.mdx#contributesproviders)。
+
+## 连接提供商
+
+所有客户端共用提供商扩展声明的同一份声明式 `connectForm`——打开连接选择器时不会执行任何扩展 JavaScript：
+
+- **Desktop 与 Web Host** — 打开**设置 → 模型**即可连接、编辑或测试提供商实例。声明了可选自定义 `setupView` 的提供商在 Desktop 与 Web Host 上均能以一致体验打开该视图。
+- **Rust CLI** — 在 TUI 中运行 `/model add` 启动交互向导，或在脚本中使用 `spirit model add <name> --provider <id> --option key=value --credential-env <slot>=<ENV_VAR>`（密钥通过交互输入或环境变量通道绑定，不走命令行参数）。
+- **ACP（`spirit-acp`）** — 通过 ACP 客户端（如 Zed）拉起 `--setup` Terminal Auth 向导。它复用同一套共享 Provider Registry 渲染相同的 `connectForm`、授权步骤和模型选择器，仅安装独立 `spirit-acp` 的用户无需安装 Desktop 或 Rust CLI。
+
+你可以为同一个提供商创建多个实例（例如分别连接个人与工作账号）。第一个实例默认采用该提供商的贡献 ID（如 `openai`），后续实例自动递增（`openai-2`）或使用自定义的 kebab-case 标识。删除实例会一并清除其全部内部钥匙串凭据；删掉实例下的最后一个模型会保留该实例本身。
+
+## 无头授权
+
+采用交互式登录的提供商——例如 **ChatGPT**（`built-in/chatgpt`）——声明 `provider-instance` 作用域授权，在连接流程内直接拉起授权，无需跳转扩展详情页。
+
+授权通过无头步骤（`open-url` 或 `device-code`）执行，Desktop、Web Host、Rust CLI 与 ACP `--setup` 均完整支持。凭据按实例写入操作系统[钥匙串](./security.mdx)的 `provider::{instanceId}::{slot}` 下，并经跨进程锁保护，确保守护进程与 ACP 并发刷新令牌时安全不冲突。
+
+> **同机 loopback 说明：** Loopback OAuth 回调监听在执行授权的进程（守护进程或 ACP `--setup` 进程）内，只要发起授权的浏览器与该进程位于同一台机器上即可正常使用——涵盖本机 Desktop、本机 Web Host、Rust CLI 与 ACP `--setup`。当 Web Host 被远程访问（例如绑定 `0.0.0.0`）时，loopback 回调不可用；请改用扩展提供的 `device-code` 或手动粘贴回调等非 loopback 方式。
+
+## 模型档案与档案库
+
+模型的客观元数据——`capabilities`（`languageModel`、`image`、`audio`、`video`、`imageGeneration`、`videoGeneration`）、`contextLength`、`outputLimit`、支持的语义旋钮、`applyPatch` 及仅用于展示的 `pricing`——按实例缓存在 `{spiritDataDir}/provider-models/<instanceId>.json` 中（默认 TTL 24 小时，凭据指纹变化时自动失效）。
+
+- **目录刷新永不回写 `config.json`。** `config.json` 只存放你的用户意图（实例清单、扩展连接配置、凭据通道、所选模型、语义旋钮与可选的手动 `profile` 覆盖）。见[配置](./config.mdx)。
+- **档案解析顺序：** `config.models[].profile` → 档案库目录记录 → 扩展 `describeModel(name)` → 显式 `unknown`。
+- **已下架模型：** 上游目录不再列出你已选中的模型时，{{product.name|mdx}} 会将其保留在 `config.json` 中并标注 `delisted` 徽标，而不会删除。
+- **能力未知（`unknown`）：** 缺乏已知档案的模型会在 UI 上显示显式徽标、不发送任何语义旋钮、不做媒体剥离，且不会出现在子智能体可选模型列表中。
+
+## 统一语义旋钮
+
+{{product.name|mdx}} 在全部提供商之间统一暴露同一套语义旋钮，由各扩展自行编码为上游协议字段：
+
+| 旋钮              | 取值与行为                                                                                                                   |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `effort`          | `default`、`none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max` —— 合并旧推理力度与输出力度（`default` 或省略不发送）  |
+| `thinkingEnabled` | 当模型档案声明支持思考开关时的布尔切换                                                                                       |
+| `serviceTier`     | 模型档案声明的服务档位 ID（带 `maxInputTokens` 条件限制的档位由宿主在每次请求时解析，不修改 `config.json`）                  |
+| `mode`            | 模型档案声明的模式 ID（例如 `standard` / `pro`，取代旧的 `reasoningMode`）                                                   |
+
+若选定的值不在已解析模型档案的允许范围内，请求时会 fail-fast 并提示在选择器中更正——系统不会静默改写你保存的配置。
+
+## 提供商工具
+
+提供商通过两种方式暴露额外工具（旧的全局 `agents.providerTools` 开关已移除——见[工具](./agent/tools.mdx#provider-tools)）：
+
+- **扩展内托管的 MCP 服务器** — **DeepSeek**、**Kimi Code**、**Moonshot AI**、**阶跃星辰**、**Z.ai** 与 **智谱 AI** 均自带受 `requiresProviderInstance` 门控的 `extension` 传输 MCP 搜索服务器。只要存在已配置凭据的实例，搜索服务器就会在工作区全局按需懒加载，不受当前活动模型限制。
+- **上游内置工具（in-band）** — **阿里巴巴**、**Anthropic**、**ChatGPT**、**Meta**、**MiniMax**、**OpenAI**、**SpaceXSI** 与 **Vercel AI Gateway** 在各自的实例连接配置 `config` 中提供上游工具开关（如联网搜索或代码解释器），并以带类型的提供商工具事件呈现在对话中。
+
+## 内置提供商扩展
+
+连接选择器顶部优先展示 6 个**精选**提供商——**Anthropic**、**ChatGPT**、**Google**、**OpenAI**、**SpaceXSI** 与 **Vercel AI Gateway**——随后按字母顺序排列全部 **37 个内置提供商**，底部为**自定义**（`built-in/custom`）。除特别注明外，各提供商均使用存入钥匙串的单个 API Key 并自动拉取模型目录。
+
+| 提供商 | 扩展 ID | 鉴权与连接选项 | 特色能力与工具 |
+| --- | --- | --- | --- |
+| **阿里巴巴** | `built-in/alibaba` | API Key；套餐（**Token Plan**）、区域（`cn-beijing`、`ap-southeast-1`、`us-virginia`、`eu-central-1`）、Workspace ID | 上游内置**联网搜索**与**代码解释器** |
+| **Amazon Bedrock** | `built-in/amazon-bedrock` | AWS 区域 + IAM（`accessKeyId`/`secretAccessKey`，可选 session token）、AWS Profile 或 Bearer Token | IAM / Profile 自动拉取目录；Bearer 模式手填模型（`models.manual`） |
+| **Anthropic**（精选） | `built-in/anthropic` | API Key、可选 Base URL | 上游内置**联网搜索** |
+| **Azure** | `built-in/azure` | Azure 资源名 + API Key | 手动填写部署 / 模型 ID（`models.manual`） |
+| **Baseten** | `built-in/baseten` | API Key、可选 Base URL | 目录导入 |
+| **BytePlus** | `built-in/byteplus` | API Key、协议选择、可选 Base URL | 视频生成 |
+| **Cerebras** | `built-in/cerebras` | API Key、可选 Base URL | Shared Inference 目录 |
+| **ChatGPT**（精选） | `built-in/chatgpt` | 无头 **ChatGPT OAuth**（`provider::{id}::oauth`），自动刷新令牌 | 上游内置**联网搜索**、`applyPatch`、订阅恢复操作卡片 |
+| **Cloudflare AI Gateway** | `built-in/cloudflare-ai-gateway` | 32 位账户 ID、可选 Gateway ID、协议选择、API Key / 上游令牌 | 手动填写模型 ID（`models.manual`） |
+| **Cohere** | `built-in/cohere` | API Key、可选 Base URL | 目录导入 |
+| **DeepInfra** | `built-in/deepinfra` | API Key、可选 Base URL | 图片与视频生成 |
+| **DeepSeek** | `built-in/deepseek` | API Key | 扩展 MCP **DeepSeek Search**（`deepseek-search`） |
+| **Fireworks AI** | `built-in/fireworks-ai` | API Key、协议选择、可选 Base URL | 目录导入 |
+| **Google**（精选） | `built-in/google` | Google AI Studio API Key、可选 Base URL | 目录导入（GCP 项目请使用 Google Vertex AI） |
+| **Google Vertex AI** | `built-in/google-vertex-ai` | 认证模式：**ADC**、**服务账号**（`clientEmail`/`privateKey` + GCP 项目/位置）或 **Express API Key** | ADC / 服务账号拉取目录；Express 模式手填模型 ID |
+| **Groq** | `built-in/groq` | API Key、可选 Base URL | 目录导入 |
+| **Hugging Face** | `built-in/hugging-face` | Hugging Face Token、可选 Base URL | 图片与视频生成 |
+| **Kimi Code** | `built-in/kimi-code` | Kimi Code API Key（与 Moonshot AI 独立）、站点（国际 / 中国） | 扩展 MCP **Kimi Code Search**（`kimi-code-search`） |
+| **美团** | `built-in/meituan` | LongCat API Key、可选 Base URL | 目录导入与可切换思考 |
+| **Meta** | `built-in/meta` | API Key | 上游内置**联网搜索**、图片生成 |
+| **MiniMax** | `built-in/minimax` | API Key、站点（国际 / 中国） | 上游内置**联网搜索** |
+| **Mistral** | `built-in/mistral` | API Key、可选 Base URL | 目录导入 |
+| **Modal** | `built-in/modal` | 工作区 **Proxy Token**（`wk-ID.ws-SECRET`）、可选 Base URL | 列出已部署的 Shared Endpoints |
+| **Moonshot AI** | `built-in/moonshot-ai` | Moonshot 开放平台 API Key（与 Kimi Code 独立）、站点（国际 / 中国） | 扩展 MCP **Moonshot Search**（`moonshot-search`） |
+| **Nebius Token Factory** | `built-in/nebius-token-factory` | API Key、协议选择、可选 Base URL | 导入带图片/视频输入模态的目录 |
+| **OpenAI**（精选） | `built-in/openai` | API Key、可选 Base URL | 上游内置**联网搜索**、`applyPatch`、图片生成 |
+| **OpenRouter** | `built-in/openrouter` | API Key、协议选择、可选 Base URL | 视频生成 |
+| **硅基流动** | `built-in/siliconflow` | API Key、站点（国际 / 中国）、协议选择、可选 Base URL | 图片与视频生成 |
+| **SpaceXSI**（精选） | `built-in/xai` | API Key、可选 Base URL | 上游内置**联网搜索** |
+| **阶跃星辰** | `built-in/stepfun` | API Key、套餐（**Step Plan**）、站点（国际 / 中国） | 扩展 MCP **StepFun Search**（`stepfun-search`）、图片生成 |
+| **腾讯 TokenHub** | `built-in/tencent-tokenhub` | API Key、站点（广州 / 新加坡）、可选 Base URL | 目录导入 |
+| **Together AI** | `built-in/together-ai` | API Key、可选 Base URL | 图片与视频生成 |
+| **Vercel AI Gateway**（精选） | `built-in/vercel-ai-gateway` | API Key、可选 Base URL | 上游内置 **Perplexity Search**、图片与视频生成 |
+| **火山引擎** | `built-in/volcengine` | API Key、协议选择、可选 Base URL | 视频生成 |
+| **小米** | `built-in/xiaomi` | API Key、可选 Base URL | 目录导入 |
+| **Z.ai** | `built-in/z-ai` | API Key、套餐（**GLM Coding Plan**） | 扩展 MCP **Z.ai Search**（`z-ai-search`） |
+| **智谱 AI** | `built-in/zhipu-ai` | API Key、套餐（**GLM Coding Plan**） | 扩展 MCP **Zhipu AI Search**（`zhipu-ai-search`） |
+
+## 自定义（`built-in/custom`）
+
+**自定义**是一个支持多实例的内置扩展，用于连接自托管服务、网关或第三方兼容端点。你可以按需创建多条带自定义标签的实例：
+
+- **协议** — 选择 **Chat Completions**（`chat-completions`）、**Responses**（`responses`）或 **Messages**（`messages`）。
+- **Base URL** — 必填。填写完整的 API 根地址，并在服务端要求时包含版本后缀（如 `/v1`、`/v1/openai` 等）。
+- **凭据与自定义请求头** — 可选 API Key（存入钥匙串或经 `credentials.apiKey.env` 绑定）与可选的额外 JSON 请求头（`headersJson`）。
+- **手动模型** — 手动添加模型 ID（`models.manual: true`）并在 `models[].profile` 中声明能力；识别到已知模型名时，扩展可调用 `@spiritagent/provider/model-knowledge` 自动预填建议默认值。

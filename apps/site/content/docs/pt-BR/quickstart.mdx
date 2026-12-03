@@ -74,13 +74,13 @@ Você precisa de uma chave de API de um provedor que já usa (ou entrar com OAut
 </Tab>
   <Tab value="CLI">
 
-Na TUI, execute `/model add` para abrir o assistente de conexão interativo. Para adicionar um modelo de forma não interativa pelo shell, passe `<name>` e as flags do provedor:
+Na TUI, execute `/model add` para abrir o assistente de conexão interativo. Para adicionar um modelo pelo shell, passe `<name>` e `--provider <id>` (segredos são solicitados interativamente ou vinculados a uma variável de ambiente — nunca passados como argumentos de CLI):
 
 ```bash
-spirit model add <name> --provider <id> --key <key>
+spirit model add <name> --provider <id> --credential-env apiKey=<ENV_VAR>
 ```
 
-`SPIRIT_API_KEY` e `SPIRIT_API_BASE` substituem a chave e a URL base armazenadas para esse processo quando você precisar de uma edição única.
+Passe `--option key=value` para campos específicos do provedor (como site, região ou URL base), ou omita `--credential-env` para informar a credencial interativamente e salvá-la no chaveiro.
 
 </Tab>
 </Tabs>

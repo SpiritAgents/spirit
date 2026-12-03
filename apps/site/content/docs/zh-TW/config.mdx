@@ -31,6 +31,7 @@ Breaking Change：不會自動讀取或遷移舊平台資料目錄；仍支援�
   sessions/
   plans/
   extensions/
+  provider-models/
   automations/
   dreams/
   dream-logs/
@@ -38,76 +39,89 @@ Breaking Change：不會自動讀取或遷移舊平台資料目錄；仍支援�
   server/instances/
 ```
 
-工作階段儲存在 `sessions.db`（SQLite 資料庫）與 `sessions/`（各工作階段的檔案）中，請參閱[工作階段](./agent/sessions.mdx)。
+工作階段儲存在 `sessions.db`（SQLite 資料庫）與 `sessions/`（各工作階段的檔案）中，請參閱[工作階段](./agent/sessions.mdx)。已安裝的擴充功能統一存放於單一 `extensions/` 目錄樹下，快取的模型檔案庫則位於 `provider-models/`。
 
 CLI 二進位檔使用 `SPIRIT_HOME`。在 Unix 上，Stable 安裝與共用資料可以共用父目錄；`bin/` 和 `cli/` 仍屬於安裝檔案。安裝設定不決定共用資料目錄。
 
 ## config.json v1
 
-`schemaVersion` 必須是 `1`。其他值一律拒絕——刪除舊檔案並[重新連接供應商](./providers.mdx)。不從舊形狀遷移。
+`schemaVersion` 在 1.0.0 之前恆為 `1`，其他值一律拒絕。
 
 核心頂層欄位：
 
-- `providers` — 已連線的供應商：端點、傳輸、憑證、模型
+- `providers` — 已連線的供應商執行個體（僅儲存使用者意圖：擴充功能繫結、連線設定、憑證通道、所選模型、語意旋鈕與選填的手動檔案覆寫）
 - `activeModel`
 - `imageGenerationModel` / `videoGenerationModel` / `secondaryLanguageModel`
-- `agents` — 智慧體開關，例如 `agents.providerTools.enabled`
 - `permission` — 權限允許清單規則
 - `webHost` — [遠端控制](./customize/remote-control.mdx)主機設定與已配對裝置記錄
 
-`activeModel` 等模型位置是模型參照：`{ "providerId": "…", "name": "…" }`，其中 `providerId` 是某個 `providers[].id`，`name` 是它某個 `models[].name`。
+`activeModel` 等模型位置是模型參照：`{ "providerId": "…", "name": "…" }`，其中 `providerId` 是某個 `providers[].id`（執行個體 ID），`name` 是它某個 `models[].name`。
 
 `config.json` 中的未知頂層鍵在區段合併與寫入過程中會被保留（透傳），因此不相關工具的設定或未來新增的設定不會在更新時遺失。
 
 ### 供應商條目
 
-每個 `providers[]` 條目都是完全宣告式的連線——精靈寫什麼，執行階段就讀什麼。執行階段不會依供應商身份重新推導 `apiBase`；站點、方案、雲端選擇在連線時已物化進最終 URL。
+`config.json` 僅儲存供應商的**使用者意圖**，不儲存目錄物化的能力資料或傳輸配接器宣告。模型的客觀能力檔案獨立存放於 `{spiritDataDir}/provider-models/`。
 
-連線級欄位：
+```json
+{
+  "schemaVersion": 1,
+  "providers": [
+    {
+      "id": "openai",
+      "extensionId": "built-in/openai",
+      "provider": "openai",
+      "label": "OpenAI (Work)",
+      "enabled": true,
+      "config": {
+        "baseUrl": "https://api.openai.com/v1",
+        "webSearchEnabled": true
+      },
+      "credentials": {
+        "apiKey": { "env": "OPENAI_API_KEY" }
+      },
+      "models": [
+        {
+          "name": "gpt-x",
+          "effort": "high",
+          "thinkingEnabled": true,
+          "serviceTier": "priority",
+          "mode": "pro"
+        }
+      ]
+    }
+  ],
+  "activeModel": { "providerId": "openai", "name": "gpt-x" }
+}
+```
 
-- `id`（必填）— 條目唯一身份。模型參照與內部鑰匙圈帳戶都指向它
-- `label` — 可選顯示名稱
-- `apiBase`（必填）— 端點，唯一真相
-- `transportKind` — wire 協定：`openai-compatible`（預設）/ `open-responses` / `anthropic` / `bedrock`
-- `sdk` — 隨套件捆綁的 SDK 配接器的完整 npm 套件名（例如 `@ai-sdk/openai-compatible`）。缺省 = 依傳輸推導；未知名稱在載入時報錯
-- `headers` — 字面附加請求標頭，合併進每個出站請求
-- `body` — 字面請求主體欄位，合併進每個請求主體。逃生口——能用結構化宣告表達時不要用它
-- `providerTools` — 供應商暴露的工具（網路搜尋、程式碼解譯器）。請參閱[供應商工具](./agent/tools.mdx#provider-tools)
-- `fileUpload` — 不適合內嵌的本機檔案的上傳通道（`path` / `url`、`purpose`、`idPath`、`refTemplate`、`maxBytes`）。缺席 = 媒體走內嵌
-- `imageApi` / `videoApi` — 影像 / 影片生成的 API 形狀名；缺席 = 無對應生成能力
-- `options` — 傳輸參數；合法鍵集依 `transportKind` × `sdk` 定義，未知鍵會被拒絕：
-  - `bedrock`：`awsRegion`
-  - `@ai-sdk/google-vertex`：`project`、`location`
-  - `open-responses`：`auth`（`"aws-sigv4"` / `"chatgpt-oauth"`）、`storedState`、`statelessStreamingResponses`、`responsesFileUpload`、`applyPatch`、`reasoningSummary`、`defaultInputItemStatus`、`openRouterAnthropicReasoning`
-  - `openai-compatible`：`toolsRejectReasoningEffort`、`maxInlineMediaBytes`、`inlineImageInput`、`applyPatch`、`chatMediaValidation`、`openRouterAnthropicReasoning`
-- `models`（必填陣列，可為空）
+執行個體層級欄位：
 
-可繼承的模型級欄位——`capabilities`、`contextLength`、`outputLimit`、`reasoningEffort`、`supportedReasoningEfforts`、`effortSemantics`、`effort`、`supportedEfforts`、`defaultEffort`、`thinkingCapabilities`、`reasoningMode`、`supportedReasoningModes`、`supportsThinkingType`、`supportsThinkingSwitch`、`thinkingSwitch`、`serviceTiers`、`serviceTier`——也可以平鋪在供應商條目上，作為全部模型繼承的預設值；模型自己的宣告勝出。`models[]` 裡除 `name` 外全部可選，缺席 = 未宣告，不是預設值。
+- `id`（必填）— 唯一執行個體 ID。模型參照與內部鑰匙圈帳戶均指向它。某供應商的第一個執行個體預設採用其 `provider` ID（例如 `openai`）；後續執行個體遞增（`openai-2`）或使用自訂 kebab-case 識別碼
+- `extensionId`（必填）— 所屬擴充功能 ID（`<sourceId>/<name>`，例如 `built-in/openai`）
+- `provider`（必填）— 該擴充功能宣告的供應商貢獻 ID
+- `label` — 選填的使用者顯示名稱
+- `enabled` — 選填布林值（預設 `true`）
+- `config` — 不透明 JSON 物件，於不啟用擴充功能的情況下依供應商貢獻的靜態 `configSchema` 驗證（存放站點、方案、協定、Base URL、依執行個體設定的上游工具開關等擴充功能自有選項）
+- `credentials` — 憑證槽位通道對應（見[憑證通道](#憑證通道)）
+- `models`（必填陣列，可為空——移除最後一個模型會保留執行個體；刪除執行個體時會一併清除其所有內部鑰匙圈憑證）
 
-僅模型級欄位（僅在 `models[]` 內有效，絕不從供應商條目繼承）：
+若執行個體參照的擴充功能尚未安裝、已停用或啟用失敗，`config.json` 仍可正常載入並保留該條目；該執行個體會標記為 `unavailable` 並顯示復原指引，不會導致整份設定失敗。
 
-- `thinkingEnabled` — 使用者的 thinking 開關狀態（不是能力宣告）；要求已宣告 `supportsThinkingSwitch: true`
-- `applyPatch` — 為單一模型啟用 `apply_patch`（`true`，適用於 `openai-compatible` 或 `open-responses`）
-- `transportKind` 與 `sdk` — 單一模型的連線覆寫；兩者必須同時宣告
+`models[]` 內的模型條目欄位（除 `name` 外皆為選填）：
 
-主要模型欄位規則：
+- `name`（必填）— 模型識別碼
+- `effort` — 統一的強度旋鈕：`default`、`none`、`minimal`、`low`、`medium`、`high`、`xhigh` 或 `max`（合併舊版推理強度與輸出強度；`default` 或省略代表不送出）
+- `thinkingEnabled` — 當模型檔案宣告可切換思考時的布林開關偏好
+- `serviceTier` — 模型檔案宣告的服務層級 ID（含 `maxInputTokens` 條件限制的層級由主機在每次請求時自動解析，不改寫 `config.json`）
+- `mode` — 模型檔案宣告的模式 ID（例如 `standard` 或 `pro`，取代舊版 `reasoningMode`）
+- `profile` — 選填的使用者宣告檔案覆寫（`capabilities`、`contextLength`、`outputLimit`、`effort`、`thinking`、`serviceTiers`、`modes`、`applyPatch`），用於無目錄供應商的手動模型或明確覆寫
 
-- `capabilities` 取值：`languageModel`、`image`、`audio`、`document`、`video`、`imageGeneration`、`videoGeneration`
-- `outputLimit` 是輸出 token 上限，與 `contextLength` 分開
-- `supportedReasoningEfforts` / `supportedReasoningModes` / `serviceTiers` 是選擇器與驗證的唯一來源——選了清單之外的值會在載入時報錯，不會被靜默鉗制
-- 輸出強度（output-effort）模型設定 `effortSemantics: "output"`，搭配 `supportedEfforts`、選填的 `defaultEffort` 與 `effort`（`"default"` 或已宣告的強度值）；不可與 `reasoningEffort` / `supportedReasoningEfforts` 混用
-- `thinkingCapabilities` 宣告 `{ supported?: boolean, types?: { adaptive?, betweenTools?, disabled?, enabled? } }`
+若已選旋鈕值超出已解析檔案的允許集合，請求時會快速失敗並指向選擇器——{{product.name|mdx}} 絕不會靜默改寫你儲存的偏好。舊版供應商欄位（`apiBase`、`transportKind`、`sdk`、`headers`、`body`、`providerTools`、`fileUpload`、`imageApi`、`videoApi`、`options`、扁平 `apiKey` / `apiKeyEnv` / `apiKeyKeyring`、可繼承能力欄位與 `agents.providerTools`）皆已移除。
 
-### 金鑰通道
+### 憑證通道
 
-金鑰不一定要放在此檔案——連線精靈預設直接寫進[鑰匙圈](./security.mdx)。config 也可以宣告通道，依以下順序解析：
-
-1. `apiKey` — 明文。不建議，僅作逃生口
-2. `apiKeyEnv` — 從指定環境變數讀取
-3. `apiKeyKeyring` — `{ "service": "…", "account": "…" }`，外部鑰匙圈中的條目
-4. 內部鑰匙圈 — 精靈寫入的隱式兜底（帳戶 `provider::{id}`）
-
-複合憑證（Bedrock IAM、Vertex 服務帳戶）改用 `credentials` 槽位對應：
+憑證無須寫入此檔案——連線流程預設將密鑰存入作業系統[鑰匙圈](./security.mdx)。各供應商擴充功能宣告其合法的 `credentialSlots`（使用無驗證端點或 Vertex ADC 等環境憑證的供應商可宣告 0 個必填槽位）。
 
 ```json
 {
@@ -118,13 +132,23 @@ CLI 二進位檔使用 `SPIRIT_HOME`。在 Unix 上，Stable 安裝與共用資�
 }
 ```
 
-槽名是協定欄位——`apiKey`、`accessKeyId` / `secretAccessKey`（Bedrock IAM / SigV4）、`clientEmail` / `privateKey`（Vertex）——未知槽名拒絕。每個槽位依 `value` → `env` → `keyring` → 內部鑰匙圈解析（`provider::{id}::{slot}`；`apiKey` 槽就是 `provider::{id}`）。扁平三鍵與 `credentials.apiKey` 不得同時出現。
+每個槽位依下列順序解析：
 
-**ChatGPT OAuth** 條目（`options.auth: "chatgpt-oauth"`）會在內部鑰匙圈的 `provider::{id}::oauth` 之下儲存可重新整理的 OAuth 套件，而不是使用 API 金鑰槽位。
+1. `value` — 明文字串（不建議，僅作逃生口）
+2. `env` — 從指定環境變數讀取密鑰
+3. `keyring` — `{ "service": "…", "account": "…" }`，外部鑰匙圈中的項目
+4. 內部鑰匙圈 — 連線或授權流程寫入的隱含備援，帳戶為 `provider::{instanceId}::{slot}`（服務名稱 `Spirit`，大型值依 `::shard::N` 分片，並在 OAuth 並行重新整理時以跨程序鎖保護）
 
-### agents.providerTools
+扁平的 `apiKey`、`apiKeyEnv`、`apiKeyKeyring` 已不再支援，請改用 `credentials.apiKey`。
 
-`agents.providerTools.enabled` 統一控制所有供應商宣告的工具（由 `agents.webSearch.enabled` 改名而來，語意不變：opt-out、預設開啟）。設為 `false` 時，供應商工具條目與 body 開關都不進請求。
+### 模型檔案庫
+
+模型的客觀事實（`capabilities`、`contextLength`、`outputLimit`、`effort`、`thinking`、`serviceTiers`、`modes`、`applyPatch` 與僅供顯示的 `pricing`）依執行個體快取於 `{spiritDataDir}/provider-models/<instanceId>.json`（預設 TTL 24 小時，憑證指紋變更時失效）。
+
+- **目錄重新整理絕不回寫 `config.json`。** 你選擇的模型、旋鈕偏好與手動條目不會被背景重新整理覆寫或刪除。
+- **檔案解析順序：** `config.models[].profile`（欄位層級覆寫）→ 檔案庫中的目錄紀錄 → 擴充功能 `describeModel(name)` → 明確的 `unknown`（能力未知）狀態。
+- **已下架模型** 會保留於 `config.json` 並加上 `delisted` 徽章，不會被自動移除。
+- **能力未知（`unknown`）** 為明確狀態：UI 顯示徽章、不送出任何語意旋鈕、不執行媒體剝離，且不納入子智慧體可選模型清單。
 
 ### 遠端控制（`webHost`）
 
@@ -135,10 +159,6 @@ CLI 二進位檔使用 `SPIRIT_HOME`。在 Unix 上，Stable 安裝與共用資�
 - `port` — 監聽連接埠（預設為 `7788`）
 - `hasCompletedPairing` — 是否至少有一部遠端裝置已完成配對
 - `devices` — 已核准的遠端裝置（`id`、`name`、SHA-256 `tokenHash` 與連線中繼資料；絕不儲存原始 Bearer 權杖）
-
-### 目錄重新整理與重新連線
-
-例行目錄重新整理會重寫目錄擁有的模型宣告欄位（`capabilities`、`supportedReasoningEfforts`、`supportedReasoningModes`、`serviceTiers` 等）——模型事實以目錄為唯一來源，你對這些欄位的手動修改會在下次重新整理時被覆寫。供應商級物化（`apiBase`、`sdk`、`providerTools`、`fileUpload`、`options`、`imageApi` / `videoApi`）只在重新連線時變化。重新連線會重置精靈擁有的鍵（你對它們的修改被覆寫），其餘全部保留：`label`、憑證通道、`headers` / `body`、平鋪的模型預設值，以及你手動新增的模型。
 
 ### permission
 
@@ -173,13 +193,14 @@ CLI 二進位檔使用 `SPIRIT_HOME`。在 Unix 上，Stable 安裝與共用資�
 
 ## 環境變數
 
-| 變數                                                              | 角色                                          |
-| ----------------------------------------------------------------- | --------------------------------------------- |
-| `SPIRIT_DATA_DIR`                                                 | 資料目錄                                      |
-| `SPIRIT_SERVER_DATA_DIR`                                          | 伺服器資料目錄（優先）                        |
-| `SPIRIT_PRODUCT_QUALITY`                                          | 建置品質（`stable` 或 `dev`）                 |
-| `SPIRIT_ACP_DATA_DIR` / `SPIRIT_ACP_WORKSPACE`                    | [ACP](./acp.mdx)                              |
-| `SPIRIT_HOME` / `SPIRIT_VERSION` / `SPIRIT_DOWNLOAD_HOST`         | CLI 安裝程式                                  |
-| `SPIRIT_API_KEY` / `SPIRIT_API_BASE`                              | [CLI](./cli.mdx) 程序覆寫                     |
+| 變數                                                              | 角色                                           |
+| ----------------------------------------------------------------- | ---------------------------------------------- |
+| `SPIRIT_DATA_DIR`                                                 | 資料目錄                                       |
+| `SPIRIT_SERVER_DATA_DIR`                                          | 伺服器資料目錄（優先）                         |
+| `SPIRIT_PRODUCT_QUALITY`                                          | 建置品質（`stable` 或 `dev`）                  |
+| `SPIRIT_ACP_DATA_DIR` / `SPIRIT_ACP_WORKSPACE`                    | [ACP](./acp.mdx)                               |
+| `SPIRIT_HOME` / `SPIRIT_VERSION` / `SPIRIT_DOWNLOAD_HOST`         | CLI 安裝程式                                   |
 | `SPIRIT_WEB_HOST` / `SPIRIT_WEB_PORT` / `SPIRIT_DESKTOP_WEB_HOST` | [遠端控制](./customize/remote-control.mdx)主機 |
-| `SPIRIT_TERMINAL_SHELL`                                           | 桌面 PTY Shell                                |
+| `SPIRIT_TERMINAL_SHELL`                                           | 桌面 PTY Shell                                 |
+
+舊版程序層級覆寫環境變數 `SPIRIT_API_KEY` 與 `SPIRIT_API_BASE` 已移除——請改透過對應供應商執行個體的 `credentials.<slot>.env` 繫結環境變數。

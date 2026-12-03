@@ -5,7 +5,7 @@ description: Alte Konfiguration, unbeaufsichtigte Blöcke, Remote-Steuerung-Kopp
 
 ## config.json wird abgelehnt
 
-Die Datei muss `schemaVersion: 1` sein. Jede andere Version wird abgelehnt – löschen Sie die alte Datei und [verbinden Sie einen Anbieter neu](./providers.mdx). Sofern Sie kein Klartext-`apiKey` deklariert haben, befinden sich Schlüssel nicht in dieser Datei – sie liegen im [Schlüsselbund](./security.mdx).
+Die Datei muss `schemaVersion: 1` sein. Jede andere Version wird abgelehnt – löschen Sie die alte Datei und [verbinden Sie einen Anbieter neu](./providers.mdx). Sofern Sie keinen Klartext unter `credentials.<slot>.value` deklariert haben, befinden sich Schlüssel nicht in dieser Datei – sie liegen im [Schlüsselbund](./security.mdx).
 
 ## CLI installiert, Einstellungen leer
 
@@ -23,7 +23,7 @@ Sie haben Binärdateien in `SPIRIT_HOME` (`~/.spirit`) installiert. Sitzungen un
 
 ## Schlüssel nicht im Schlüsselbund oder OAuth abgelaufen
 
-Verbinden Sie erneut unter **Einstellungen → Modelle**, führen Sie `/model add` in der TUI aus oder führen Sie `spirit model add <name> --provider <id> --key <key>` in der Shell aus. Der Assistent schreibt den Schlüsselbund **vor** `config.json`. Fügen Sie keine Schlüssel in das Repository ein.
+Verbinden Sie erneut unter **Einstellungen → Modelle**, führen Sie `/model add` in der TUI aus oder führen Sie `spirit model add <name> --provider <id>` in der Shell aus (übergeben Sie `--credential-env apiKey=<ENV_VAR>`, um eine Umgebungsvariable statt interaktiver Eingabe zu binden). Der Assistent schreibt den Schlüsselbund **vor** `config.json`. Fügen Sie keine Schlüssel in das Repository ein.
 
 Wenn eine **ChatGPT**-OAuth-Sitzung abläuft oder einen Autorisierungsfehler zurückgibt, verbinden Sie ChatGPT unter **Einstellungen → Modelle** erneut, um das Token zu aktualisieren.
 

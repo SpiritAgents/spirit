@@ -1,6 +1,6 @@
 ---
 title: CLI
-description: TUI, 비대화형 -p, SPIRIT_API_KEY / SPIRIT_API_BASE 및 공유 데몬.
+description: TUI, 비대화형 -p, 환경 변수 및 공유 데몬.
 ---
 
 CLI는 터미널 호스트입니다. [설치 스크립트](./install/cli.mdx)로 설치하세요. Desktop과 동일한 데몬과 통신합니다.
@@ -30,10 +30,10 @@ spirit -p "your prompt here"
 
 | 변수              | 역할                                                          |
 | ----------------- | ------------------------------------------------------------- |
-| `SPIRIT_API_KEY`  | 이 프로세스의 API 키. 순서: 환경 변수 → 모델 키링 → 전역 키링 |
-| `SPIRIT_API_BASE` | API 기본 URL 재정의                                           |
 | `SPIRIT_DATA_DIR` | 데이터 디렉터리 (Desktop과 동일한 저장소)                     |
 | `SPIRIT_HOME`     | CLI 바이너리 설치 루트(bin/ 및 cli/), 공유 데이터 설정과 별개 |
+
+기존 `SPIRIT_API_KEY` 및 `SPIRIT_API_BASE` 프로세스 재정의는 제거되었습니다 — 대신 프로바이더 인스턴스별로 `--credential-env <slot>=<ENV_VAR>` 또는 `config.json`의 `credentials.<slot>.env`로 환경 변수를 바인딩하세요. [설정](./config.mdx)을 참조하세요.
 
 ## 공유 데몬
 

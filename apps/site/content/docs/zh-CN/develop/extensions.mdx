@@ -3,12 +3,13 @@ title: 扩展
 description: 用 npm create 向导或手动创建扩展，并搭建你自己的远程扩展市场。
 ---
 
-扩展是一个文件夹：内含 `{{product.workspaceDataFolderName}}/extension.json`（{{product.name|mdx}} 宣言转储）与一个纯 npm 的 `package.json`。{{product.name|mdx}} 按用户、按宿主安装扩展，不放在工作区 `{{product.workspaceDataFolderName}}/` 下，并按来源市场对每次安装做隔离：安装身份为 `(源 id, name)`。
+扩展是一个文件夹：内含 `{{product.workspaceDataFolderName}}/extension.json`（{{product.name|mdx}} 宣言转储）与一个纯 npm 的 `package.json`。{{product.name|mdx}} 按用户将扩展安装在由守护进程统一管理的单棵目录树中，不放在工作区 `{{product.workspaceDataFolderName}}/` 下，并按来源市场对每次安装做隔离：安装身份为 `(源 id, name)`。
 
-| 宿主    | 路径                                                    |
-| ------- | ------------------------------------------------------- |
-| Desktop | `{spiritDataDir}/extensions/desktop/<sourceId>/<name>/` |
-| CLI     | `{spiritDataDir}/extensions/cli/<sourceId>/<name>/`     |
+```text
+{spiritDataDir}/extensions/<sourceId>/<name>/
+```
+
+`supportedHosts` 声明哪些客户端可以渲染扩展的 UI 贡献，不再作为安装门槛。
 
 这与 [技能](../customize/skills.mdx)（`SKILL.md` 文件夹）、[MCP](../customize/mcp.mdx)（外部 server）、[挂钩](../customize/hooks.mdx)（`hooks.json` 脚本）不同。`contributes.cli.hooks` 用来给 CLI TUI 槽位加样式，不是 `hooks.json`。扩展也可以在声明 `mcp`、`hooks`、`skills` 或 `rules` 后，用同样的文件规范捆绑这些资源。
 
@@ -121,47 +122,48 @@ my-extension/
 
 ### 能力
 
-| 值                    | 运行时                                                                |
-| --------------------- | --------------------------------------------------------------------- |
-| `system-prompt`       | 须与 `main` 同时具备，才会贡献 system 片段                            |
-| `desktop-ui`                   | 必须与 `contributes.desktop` 成对出现                               |
-| `desktop-composer-attachments` | 允许 Desktop 工作区标签页将代码片段或差异附加到当前活跃输入框       |
-| `cli-ui`                       | 必须与 `contributes.cli` 成对出现                                   |
-| `desktop-webview-debugger`     | 与 `desktop-webview-control` 一起声明，允许后端在自己标签页的 Web 视图上打开页面级 CDP 会话 |
-| `mcp`                 | 必须与 `contributes.mcp` 成对出现；加载包根 `mcp.json`                |
-| `hooks`               | 必须与 `contributes.hooks` 成对出现；加载包根 `hooks.json`            |
-| `skills`              | 必须与 `contributes.skills` 成对出现；加载 `skills/<name>/SKILL.md`   |
-| `rules`               | 必须与 `contributes.rules` 成对出现；加载包根 `AGENTS.md`               |
-| `settings`            | 仅声明。设置来自 `settingsSchema`                                     |
-| `secret-storage`      | 与 `secretSlots` 一起使用                                             |
-| `automation-triggers` | Used with `contributes.automationTriggers`                            |
+| 值                         | 运行时                                                                                         |
+| -------------------------- | ---------------------------------------------------------------------------------------------- |
+| `system-prompt`            | 须与 `main` 同时具备，才会贡献 system 片段                                                     |
+| `ui`                       | 必须与 `contributes.ui` 成对出现（Desktop 与 Web Host 均支持渲染）                             |
+| `composer-attachments`     | 允许 Desktop 与 Web Host 工作区标签页将代码片段或差异附加到当前活跃输入框                      |
+| `cli-ui`                   | 必须与 `contributes.cli` 成对出现                                                              |
+| `provider`                 | 必须与 `contributes.providers` 成对出现；实现 `@spiritagent/provider` 运行时契约               |
+| `desktop-webview-debugger` | 与 `desktop-webview-control` 一起声明，允许后端在自己标签页的 Web 视图上打开页面级 CDP 会话（仅 Desktop / Electron） |
+| `mcp`                      | 必须与 `contributes.mcp` 成对出现；加载包根 `mcp.json`                                         |
+| `hooks`                    | 必须与 `contributes.hooks` 成对出现；加载包根 `hooks.json`                                     |
+| `skills`                   | 必须与 `contributes.skills` 成对出现；加载 `skills/<name>/SKILL.md`                            |
+| `rules`                    | 必须与 `contributes.rules` 成对出现；加载包根 `AGENTS.md`                                      |
+| `settings`                 | 仅声明。设置来自 `settingsSchema`                                                              |
+| `secret-storage`           | 与 `secretSlots` 一起使用                                                                      |
+| `automation-triggers`      | 与 `contributes.automationTriggers` 一起使用                                                   |
 
-`desktop-ui` / `cli-ui` / `mcp` / `hooks` / `skills` / `rules` 与对应的 `contributes` 项必须同时有或同时没有。
+`ui` / `cli-ui` / `provider` / `mcp` / `hooks` / `skills` / `rules` 与对应的 `contributes` 项必须同时有或同时没有。
 
 ### 激活事件
 
-| 事件                   | 何时触发       |
-| ---------------------- | -------------- |
-| `onStartup`            | 宿主预热       |
-| `onExtensionInstalled` | 安装完成之后   |
-| `onSessionOpened`      | 会话变为活动   |
-| `onSessionReset`       | 会话重置       |
-| `onUserMessage`        | 用户提交消息   |
-| `onToolCall`           | 工具即将运行   |
-| `onToolResult`         | 工具结果可用   |
-| `onApprovalResolved`   | 审批决定已解析 |
+| 事件                   | 何时触发                         |
+| ---------------------- | -------------------------------- |
+| `onStartup`            | 宿主预热（提供商扩展禁止声明）   |
+| `onExtensionInstalled` | 安装完成之后                     |
+| `onSessionOpened`      | 会话变为活动                     |
+| `onSessionReset`       | 会话重置                         |
+| `onUserMessage`        | 用户提交消息                     |
+| `onToolCall`           | 工具即将运行                     |
+| `onToolResult`         | 工具结果可用                     |
+| `onApprovalResolved`   | 审批决定已解析                   |
 
-扩展列出该事件且有可读的 `main` 时，宿主会调用 `activate`。
+扩展列出该事件且有可读的 `main` 时，宿主会调用 `activate`。提供商扩展（声明了 `provider` 能力）**禁止**声明 `onStartup`——它们只在按需触发时（发起回合、刷新目录、测试连接、授权或受门控的 MCP 启动）懒激活。
 
-### `contributes.desktop`
+### `contributes.ui`
 
-需要 `desktop-ui`。
+需要 `ui`。
 
 | 参数                     | 说明                                                                                                                         |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
 | `css[].path`             | 必填。相对包根的 CSS 文件                                                                                                    |
 | `css[].media`            | 可选。CSS media query                                                                                                        |
-| `settingsPage`           | 可选。`true`、`{}` 或 `{ title }` — 在 Desktop 设置中增加入口                                                                |
+| `settingsPage`           | 可选。`true`、`{}` 或 `{ title }` — 在 Desktop 与 Web Host 设置中增加入口                                                    |
 | `views[].id`             | 必填。kebab-case，同一扩展内唯一                                                                                             |
 | `views[].path`           | 必填。相对包根的 HTML 页面（`.html`）                                                                                        |
 | `views[].title`          | 可选。Dialog 标题                                                                                                            |
@@ -178,9 +180,11 @@ my-extension/
 | `linkHandlers[].origins` | 必填。非空数组，包含精确的 `http:` 或 `https:` 源（例如 `["https://github.com"]`）                                           |
 | `linkHandlers[].tab`     | 必填。同一扩展中已声明的 `tabs[].id`，用于打开匹配链接                                                                       |
 
-View 与 Tab 都是自带 JavaScript、CSS 和依赖的 HTML 页面。宿主提供 `window.spirit.page`；View 通过 `window.spirit.view.close(result)` 关闭。等待 `ready()`，渲染后调用 `mounted()`，通过 `onContextChange()` 接收参数、语言和主题更新。宿主不再提供 React import map。同时请求了 `desktop-composer-attachments` 的标签页可以将差异或片段直接插入当前活跃线程的输入框。
+View 与 Tab 都是自带 JavaScript、CSS 和依赖的 HTML 页面。宿主提供 `window.spirit.page`；View 通过 `window.spirit.view.close(result)` 关闭。等待 `ready()`，渲染后调用 `mounted()`，通过 `onContextChange()` 接收参数、语言和主题更新。宿主不再提供 React import map。同时请求了 `composer-attachments` 的标签页可以将差异或片段直接插入当前活跃线程的输入框。
 
-扩展自有的 Desktop 模态视图（`contributes.desktop.views`，通过 `host.ui.open` 或 `spirit/ui/open` 打开）与标准的 **MCP Apps** 相互独立：MCP Apps 是由任意 MCP 服务器提供的 `ui://` HTML 资源，无需声明扩展 UI 视图即可渲染在沙箱工具卡片、画中画窗口、全屏或工作区 **MCP App** 标签页中。见 [MCP Apps](../customize/mcp.mdx#mcp-apps)。
+**Desktop 与 Web Host 一等对齐：** **Desktop** 与 **Web Host** 同为一等扩展 UI 客户端。在 Web Host 上，`packages/http` 直接从 `{spiritDataDir}/extensions/` 提供 view、tab 与标签图标资源，页面运行在不透明 origin 的 `sandbox="allow-scripts"` iframe 中（不带 `allow-same-origin`，并在已认证的作用域授权下执行 CSP 与防路径逃逸校验），所有 view / tab / action 调用均转发至守护进程。守护进程按能力通过反向 RPC 将宿主 API（`ui.open`、`tabs.*`、`showMessageBox`、`openExternal`、`automationTriggers.*`）路由到发起交互的 UI 客户端。只有 `webViews.*` 因浏览器缺少 `<webview>` 物理等价物而仅限 Electron，在 Web Host 上会以明确错误失败，不影响扩展其余功能。
+
+扩展自有的模态视图（`contributes.ui.views`，通过 `host.ui.open` 或 `spirit/ui/open` 打开）与标准的 **MCP Apps** 相互独立：MCP Apps 是由任意 MCP 服务器提供的 `ui://` HTML 资源，无需声明扩展 UI 视图即可渲染在沙箱工具卡片、画中画窗口、全屏或工作区 **MCP App** 标签页中。见 [MCP Apps](../customize/mcp.mdx#mcp-apps)。
 
 ### `contributes.cli`
 
@@ -239,11 +243,11 @@ Token 角色：`default`、`primary`、`secondary`、`muted`、`accent`、`succe
 
 扩展启用后，这些贡献会 overlay 进会话运行时，**不会**出现在 **设置 → MCP | 挂钩 | 技能 | Rules**。同名冲突：工作区优先于用户，用户优先于扩展。
 
-在 `tools/call` 期间，捆绑 MCP 可以在客户端声明了 `experimental["spirit/ui"]` 时发出 JSON-RPC 请求 `spirit/ui/open`（`{ viewId, params }`）。{{product.name|mdx}} 只打开同一扩展在 `contributes.desktop.views` 里声明的 View；用户/工作区 MCP 一律拒绝。Dialog 会挡住这次 `tools/call`，`close(result)` 的结果回到同一条请求。无窗口宿主返回 `{ "kind": "unavailable", "reason": "host-has-no-ui" }`，工具应自行降级。如果交互式工具界面由 MCP 服务器直接提供，而非扩展自有的 Desktop 模态视图，请使用标准 [MCP Apps](../customize/mcp.mdx#mcp-apps)（`ui://` 资源）。
+在 `tools/call` 期间，捆绑 MCP 可以在客户端声明了 `experimental["spirit/ui"]` 时发出 JSON-RPC 请求 `spirit/ui/open`（`{ viewId, params }`）。{{product.name|mdx}} 只打开同一扩展在 `contributes.ui.views` 里声明的 View；用户/工作区 MCP 一律拒绝。Dialog 会挡住这次 `tools/call`，`close(result)` 的结果回到同一条请求。无 UI 宿主返回 `{ "kind": "unavailable", "reason": "host-has-no-ui" }`，工具应自行降级。如果交互式工具界面由 MCP 服务器直接提供，而非扩展自有的模态视图，请使用标准 [MCP Apps](../customize/mcp.mdx#mcp-apps)（`ui://` 资源）。
 
 ### 扩展内托管的 MCP 服务器
 
-`mcp.json` 中 `"transport": { "type": "extension" }` 的服务器运行在扩展内部，而不是独立进程或 URL。在 `mcpServers` 中按服务器名导出工厂函数；{{product.name|mdx}} 每建立一个 MCP 客户端连接就调用一次，并把返回的服务器连接到与 MCP SDK `Transport` 同形的传输上，因此 SDK 的 `McpServer` 可以直接使用。
+`mcp.json` 中 `"transport": { "type": "extension" }` 的服务器运行在守护进程内的扩展后端中，而不是独立进程或 URL。在 `mcpServers` 中按服务器名导出工厂函数；{{product.name|mdx}} 每建立一个 MCP 客户端连接就调用一次，并把返回的服务器连接到与 MCP SDK `Transport` 同形的传输上，因此 SDK 的 `McpServer` 可以直接使用。
 
 ```json
 {
@@ -265,7 +269,9 @@ export const mcpServers = {
 };
 ```
 
-在 Desktop 上，`host` 是 Desktop 动作宿主（`tabs`、`webViews`、`ui`、`openExternal`）。它不绑定窗口，标签页 API 默认作用于当前聚焦的窗口。Desktop 通过与守护进程的连接把这些工具提供给所有会话，包括同一守护进程上的 CLI 会话；Desktop 未运行时这些工具会消失。Desktop 未提供时，支持 `cli` 宿主的扩展的服务器由守护进程自身运行，`host` 为 `{}`。
+扩展后端运行在唯一的常驻守护进程中，通过按能力路由的反向 RPC 调用发起交互的 UI 客户端（Desktop 或 Web Host）的宿主 API（`ui.open`、`tabs.*`、`showMessageBox`、`openExternal`）。`webViews.*` 仅限 Electron（Desktop）；当发起客户端不支持某个 API（例如纯 CLI 或 ACP 会话）时，调用会以明确错误失败。
+
+**提供商实例门控（`requiresProviderInstance`）：** 提供商扩展可以在 `contributes.mcp[]` 的 `extension` 传输条目上声明 `"requiresProviderInstance": "<providerId>"`。只要该提供商贡献存在至少一个已配置凭据的实例，宿主就会在工作区全局按需懒加载该 MCP 服务器，无需按扩展身份做任何分支。
 
 ### 按资源审批（`spirit/access`）
 
@@ -313,7 +319,7 @@ export const mcpServers = {
 
 ### `authorizations`
 
-当扩展需要自行完成交互式授权流程时，声明 `authorizations`。扩展安装后，市场会显示“授权”按钮。`configured` 仅表示关联槽位均已配置，不代表远端凭据仍然有效。
+当扩展需要自行完成交互式授权流程时，声明 `authorizations`。`scope` 可设为 `"extension"`（默认——在扩展详情页显示“授权”按钮）或 `"provider-instance"`（不在扩展详情页显示，被 `contributes.providers[].authorization` 引用后直接在“连接提供商”流程中触发）。`configured` 仅表示关联槽位均已配置，不代表远端凭据仍然有效。
 
 ```jsonc
 {
@@ -322,6 +328,7 @@ export const mcpServers = {
       {
         "id": "oauth",
         "action": "authorize",
+        "scope": "extension",
         "secretSlots": ["oauthAccessToken"],
       },
     ],
@@ -329,7 +336,9 @@ export const mcpServers = {
 }
 ```
 
-通过 `actions` 实现动作。`host.ui.open(viewId, params)` 返回属于当前扩展的 view session，提供 `result` 与 `close(result)`，不能打开或关闭其他扩展的视图。`host.openExternal(url)` 支持 HTTPS 与本地回环 HTTP。
+对于 `scope: "extension"`，通过 `actions` 实现动作。`host.ui.open(viewId, params)` 在 Desktop 与 Web Host 上均返回属于当前扩展的 view session，提供 `result` 与 `close(result)`，不能打开或关闭其他扩展的视图。`host.openExternal(url)` 支持 HTTPS 与本地回环 HTTP。
+
+对于 `scope: "provider-instance"`，在提供商的 `ProviderImplementation` 上实现 `authorize(ctx)` 并产出无头步骤（`open-url`、`device-code`、`completed`、`failed`），使 Desktop、Web Host、Rust CLI 与 ACP `--setup` 都能完成登录并按实例保存凭据。Loopback OAuth 回调仅在浏览器与执行授权的进程位于同一台机器时可用（`ctx.loopbackAvailable`）。
 
 ```js
 export const actions = {
@@ -345,6 +354,52 @@ export const actions = {
 ```
 
 长期凭据只能留在后台：不要放入 action 返回值、视图参数、快照或日志。
+
+### `contributes.providers`
+
+需要 `provider` 能力。{{product.name|mdx}} 中的每个模型提供商——无论是内置（`built-in/<id>`）还是第三方——都是不享有任何宿主特权的标准扩展。
+
+```jsonc
+{
+  "manifest": {
+    "supportedHosts": ["desktop", "cli"],
+    "activationEvents": [],
+    "requestedCapabilities": ["provider", "mcp"],
+    "contributes": {
+      "providers": [
+        {
+          "id": "example-provider",
+          "displayName": { "message": "provider.displayName" },
+          "icon": { "type": "file", "path": "icon.svg", "monochrome": true },
+          "capabilities": ["chat", "jsonSchema", "catalog"],
+          "models": { "catalog": true, "manual": false },
+          "credentialSlots": [{ "key": "apiKey", "envHint": "EXAMPLE_API_KEY", "required": true }],
+          "configSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+          "connectForm": { "fields": [] },
+          "authorization": "oauth",
+          "setupView": "setup",
+          "catalogTtl": "24h"
+        }
+      ],
+      "mcp": [
+        {
+          "name": "example-search",
+          "displayName": { "message": "mcp.search.displayName" },
+          "transport": "extension",
+          "requiresProviderInstance": "example-provider"
+        }
+      ]
+    }
+  }
+}
+```
+
+开发提供商扩展的核心要求：
+
+- **静态元数据与跨端表单：** 声明 `capabilities`（`chat`、`jsonSchema`、`imageGeneration`、`videoGeneration`、`catalog`）、`models`（`{ catalog, manual }`）、`credentialSlots`、静态 `configSchema` 以及声明式 `connectForm`（`string`、`secret`、`select`、`boolean`、`number`、`url`、`text`，支持 `visibleWhen`）。打开连接选择器时不会执行任何扩展 JS。可选的 `setupView` 引用 `contributes.ui.views[].id`，在 Desktop 与 Web Host 均可用；但为了支持 Rust CLI 与 ACP `--setup`，始终必须同时提供 `connectForm`。
+- **运行时契约（`@spiritagent/provider`）：** 从 `activate()` 返回 `providers: { [providerId]: ProviderImplementation }`。零运行时依赖的根包 `@spiritagent/provider` 提供契约类型，按需可选引入 `@spiritagent/provider/presets/*`（`chat-completions`、`responses`、`messages`、`openai-images`）或 `@spiritagent/provider/model-knowledge`。务必向 HTTP 客户端或 SDK 传入 `ctx.fetch`，并通过 `ctx.assets` 读写附件，禁止直接访问工作区路径。
+- **禁止声明 `onStartup`：** 提供商扩展不得在 `activationEvents` 中声明 `onStartup`（构建与安装校验会拒绝）。它们仅在已配置实例发起回合、刷新目录、测试连接、执行授权或启动受门控的 MCP 服务器时按需懒激活。
+- **禁止原生 `.node` 依赖并自包含打包：** 守护进程的 Node/V8 ABI 取决于启动方，构建检查禁止提供商扩展携带任何原生 `.node` 二进制。每个提供商扩展必须打包为压缩后的自包含 ESM bundle，只将 `node:*` 标为 external。
 
 ### `automationTriggers`
 
@@ -418,7 +473,7 @@ export const automationTriggers = {
 | 参数              | 说明                                                                                                                       |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `extension`       | `{ id, name, version, directoryPath, manifestPath, main }`                                                                 |
-| `host`            | 宿主 API。Desktop 实现 `showMessageBox` 与 `ui.open` sessions (`result` / `close(result)`) and `openExternal`。CLI 为 `{}` |
+| `host`            | 按能力路由的反向 RPC 宿主 API（Desktop 与 Web Host 均实现 `ui.open`、`tabs.*`、`showMessageBox`、`openExternal`、`automationTriggers.*`；`webViews.*` 仅限 Desktop / Electron；不可用时显式报错） |
 | `log`             | `(message: string) => void`                                                                                                |
 | `settings`        | `get(key)`、`getAll()`、`set(key, value)`、`setAll(values)`                                                                |
 | `secrets`         | `get(key)`、`has(key)`、`set(key, value)`、`update(key, updater)`、`delete(key)` — 键必须在 `secretSlots` 中声明         |
@@ -434,9 +489,10 @@ export const automationTriggers = {
 | `getSystemPrompt` | `() => string \| Promise<string>`。存在时优先于 `systemPrompt` |
 | `onEvent`         | `(event) => void`                                              |
 | `mcpServers`      | `extension` 传输 MCP 服务器的工厂函数，以服务器名为键          |
+| `providers`       | `ProviderImplementation` 映射，以 `contributes.providers[].id` 为键 |
 | `dispose`         | `() => void`。卸载或重载时调用                                 |
 
-### Desktop `host.showMessageBox`
+### `host.showMessageBox`
 
 | 参数        | 说明                                                 |
 | ----------- | ---------------------------------------------------- |

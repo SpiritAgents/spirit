@@ -32,6 +32,7 @@ Typical files:
   sessions/
   plans/
   extensions/
+  provider-models/
   automations/
   dreams/
   dream-logs/
@@ -39,76 +40,89 @@ Typical files:
   server/instances/
 ```
 
-Sessions live in `sessions.db` (a SQLite database) and `sessions/` (per-session files). See [Sessions](./agent/sessions.mdx).
+Sessions live in `sessions.db` (a SQLite database) and `sessions/` (per-session files). See [Sessions](./agent/sessions.mdx). Installed extensions share a single unified `extensions/` tree, and cached model profiles live under `provider-models/`.
 
 CLI binaries use `SPIRIT_HOME`. On Unix, the Stable install and shared data may have the same parent directory; `bin/` and `cli/` remain installation files. The installer setting does not select the shared-data directory.
 
 ## config.json v1
 
-`schemaVersion` must be `1`. Any other value is rejected — delete the old file and [reconnect a provider](./providers.mdx). There is no migration from older shapes.
+`schemaVersion` is always `1` (pre-1.0.0). Any other value is rejected.
 
 Core top-level fields:
 
-- `providers` — connected providers: endpoint, transport, credentials, models
+- `providers` — connected provider instances (user intent only: extension binding, connection config, credential channels, selected models, semantic knobs, and optional manual profile overrides)
 - `activeModel`
 - `imageGenerationModel` / `videoGenerationModel` / `secondaryLanguageModel`
-- `agents` — agent toggles such as `agents.providerTools.enabled`
 - `permission` — permission allowlist rules
 - `webHost` — [Remote Control](./customize/remote-control.mdx) host settings and paired device records
 
-`activeModel` and the other model slots are model refs: `{ "providerId": "…", "name": "…" }`, where `providerId` is a `providers[].id` and `name` is one of its `models[].name`.
+`activeModel` and the other model slots are model refs: `{ "providerId": "…", "name": "…" }`, where `providerId` is a `providers[].id` (the instance ID) and `name` is one of its `models[].name`.
 
 Unknown top-level keys in `config.json` are preserved (pass-through) across section merges and writes, so unrelated tool or future settings survive updates.
 
 ### Provider entries
 
-Each `providers[]` entry is a fully declarative connection — what the connect wizard writes is what the runtime reads. The runtime never re-derives `apiBase` from the provider's identity; site, plan, and cloud choices are baked into the final URL at connect time.
+`config.json` stores only **user intent** for providers — never catalog-materialized capabilities or wire protocol adapters. Objective model metadata lives in `{spiritDataDir}/provider-models/`.
 
-Connection-level fields:
+```json
+{
+  "schemaVersion": 1,
+  "providers": [
+    {
+      "id": "openai",
+      "extensionId": "built-in/openai",
+      "provider": "openai",
+      "label": "OpenAI (Work)",
+      "enabled": true,
+      "config": {
+        "baseUrl": "https://api.openai.com/v1",
+        "webSearchEnabled": true
+      },
+      "credentials": {
+        "apiKey": { "env": "OPENAI_API_KEY" }
+      },
+      "models": [
+        {
+          "name": "gpt-x",
+          "effort": "high",
+          "thinkingEnabled": true,
+          "serviceTier": "priority",
+          "mode": "pro"
+        }
+      ]
+    }
+  ],
+  "activeModel": { "providerId": "openai", "name": "gpt-x" }
+}
+```
 
-- `id` (required) — unique entry id. Model refs and the internal keyring account point at it
-- `label` — optional display name
-- `apiBase` (required) — the endpoint, the single source of truth
-- `transportKind` — wire protocol: `openai-compatible` (default) / `open-responses` / `anthropic` / `bedrock`
-- `sdk` — full npm package name of the bundled SDK adapter (for example `@ai-sdk/openai-compatible`). Absent = the transport default; an unknown package name is rejected at load
-- `headers` — literal extra request headers merged into every outbound request
-- `body` — literal fields merged into every request body. An escape hatch for odd wire quirks — prefer a structured declaration where one exists
-- `providerTools` — tools the provider exposes (web search, code interpreter). See [Provider Tools](./agent/tools.mdx#provider-tools)
-- `fileUpload` — the upload channel for local files that should not go inline (`path` / `url`, `purpose`, `idPath`, `refTemplate`, `maxBytes`). Absent = media go inline
-- `imageApi` / `videoApi` — API shape names for image / video generation; absent = no such generation
-- `options` — transport parameters; the legal key set depends on `transportKind` × `sdk`, and unknown keys are rejected:
-  - `bedrock`: `awsRegion`
-  - `@ai-sdk/google-vertex`: `project`, `location`
-  - `open-responses`: `auth` (`"aws-sigv4"` / `"chatgpt-oauth"`), `storedState`, `statelessStreamingResponses`, `responsesFileUpload`, `applyPatch`, `reasoningSummary`, `defaultInputItemStatus`, `openRouterAnthropicReasoning`
-  - `openai-compatible`: `toolsRejectReasoningEffort`, `maxInlineMediaBytes`, `inlineImageInput`, `applyPatch`, `chatMediaValidation`, `openRouterAnthropicReasoning`
-- `models` (required array, may be empty)
+Instance-level fields:
 
-Inheritable model-level fields — `capabilities`, `contextLength`, `outputLimit`, `reasoningEffort`, `supportedReasoningEfforts`, `effortSemantics`, `effort`, `supportedEfforts`, `defaultEffort`, `thinkingCapabilities`, `reasoningMode`, `supportedReasoningModes`, `supportsThinkingType`, `supportsThinkingSwitch`, `thinkingSwitch`, `serviceTiers`, `serviceTier` — may also be declared flat on the provider entry as defaults inherited by every model; a model's own declaration wins. Inside `models[]`, everything except `name` is optional, and absent means undeclared, not a default.
+- `id` (required) — unique instance ID. Model refs and internal keyring accounts point to it. The first instance of a provider defaults to its `provider` ID (for example `openai`); additional instances increment (`openai-2`) or use a chosen kebab-case slug
+- `extensionId` (required) — owning extension ID (`<sourceId>/<name>`, for example `built-in/openai`)
+- `provider` (required) — provider contribution ID declared by that extension
+- `label` — optional user display name
+- `enabled` — optional boolean (defaults to `true`)
+- `config` — opaque JSON object validated against the provider contribution's static `configSchema` without activating the extension (stores extension-owned options such as site, billing plan, protocol, base URL, or per-instance in-band tool switches)
+- `credentials` — slot channel map (see [Credential channels](#credential-channels))
+- `models` (required array, may be empty — removing the last model keeps the instance intact; deleting an instance removes all of its internal keyring credentials)
 
-Model-only fields (valid inside `models[]`, never inherited from the provider entry):
+If an instance references an extension that is missing, disabled, or fails to activate, `config.json` still loads and preserves the entry; the instance is marked `unavailable` with recovery guidance instead of failing the entire configuration.
 
-- `thinkingEnabled` — user thinking on/off state (not a capability); requires `supportsThinkingSwitch: true`
-- `applyPatch` — opt a single model into `apply_patch` (`true`, on `openai-compatible` or `open-responses`)
-- `transportKind` and `sdk` — per-model connection override; both must be declared together
+Model entry fields inside `models[]` (everything except `name` is optional):
 
-Key model field rules:
+- `name` (required) — model identifier
+- `effort` — unified effort level: `default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max` (merges legacy reasoning effort and output effort; `default` or omitted sends nothing)
+- `thinkingEnabled` — boolean on/off preference when the model profile declares switchable thinking
+- `serviceTier` — service tier ID declared by the model profile (conditional `maxInputTokens` tiers are resolved per request by the host without modifying `config.json`)
+- `mode` — mode ID declared by the model profile (for example `standard` or `pro`, replacing legacy `reasoningMode`)
+- `profile` — optional user-declared partial profile override (`capabilities`, `contextLength`, `outputLimit`, `effort`, `thinking`, `serviceTiers`, `modes`, `applyPatch`), used for manual models on catalog-less providers or explicit overrides
 
-- `capabilities` tokens: `languageModel`, `image`, `audio`, `document`, `video`, `imageGeneration`, `videoGeneration`
-- `outputLimit` is the output token cap, separate from `contextLength`
-- `supportedReasoningEfforts` / `supportedReasoningModes` / `serviceTiers` are the sole picker and validation sources — an out-of-list selection is a load-time error, never silently clamped
-- Output-effort models set `effortSemantics: "output"` with `supportedEfforts`, optional `defaultEffort`, and `effort` (`"default"` or a declared effort); these cannot be mixed with `reasoningEffort` / `supportedReasoningEfforts`
-- `thinkingCapabilities` declares `{ supported?: boolean, types?: { adaptive?, betweenTools?, disabled?, enabled? } }`
+Selecting a knob value outside the resolved profile fails fast at request time with an error pointing to the picker — {{product.name|mdx}} never silently rewrites your saved choice. Legacy provider fields (`apiBase`, `transportKind`, `sdk`, `headers`, `body`, `providerTools`, `fileUpload`, `imageApi`, `videoApi`, `options`, flat `apiKey` / `apiKeyEnv` / `apiKeyKeyring`, inheritable capability fields, and `agents.providerTools`) have been removed.
 
-### Key channels
+### Credential channels
 
-Keys do not have to live in this file — the connect wizard writes them to the [keyring](./security.mdx) by default. Config may instead declare a channel, resolved in this order:
-
-1. `apiKey` — plaintext. Not recommended; an escape hatch only
-2. `apiKeyEnv` — the name of an environment variable to read the key from
-3. `apiKeyKeyring` — `{ "service": "…", "account": "…" }`, an entry in an external keyring
-4. Internal keyring — the implicit fallback written by the wizard (account `provider::{id}`)
-
-Composite credentials (Bedrock IAM, Vertex service accounts) use a `credentials` slot map instead of the flat keys:
+Credentials do not have to live in `config.json` — the connect flow stores secrets in the OS [keyring](./security.mdx) by default. Each provider extension declares its valid `credentialSlots` (providers using keyless endpoints or ambient credentials such as Vertex ADC may have zero required slots).
 
 ```json
 {
@@ -119,13 +133,23 @@ Composite credentials (Bedrock IAM, Vertex service accounts) use a `credentials`
 }
 ```
 
-Slot names are protocol fields — `apiKey`, `accessKeyId` / `secretAccessKey` (Bedrock IAM / SigV4), `clientEmail` / `privateKey` (Vertex) — and unknown slots are rejected. Each slot resolves `value` → `env` → `keyring` → internal keyring (`provider::{id}::{slot}`; the `apiKey` slot is plain `provider::{id}`). Flat keys and `credentials.apiKey` cannot coexist in one entry.
+Each slot resolves in this order:
 
-**ChatGPT OAuth** entries (`options.auth: "chatgpt-oauth"`) store a refreshable OAuth bundle in the internal keyring under `provider::{id}::oauth` rather than an API key slot.
+1. `value` — plaintext string (not recommended; escape hatch only)
+2. `env` — name of an environment variable to read the secret from
+3. `keyring` — `{ "service": "…", "account": "…" }`, an entry in an external keyring
+4. Internal keyring — implicit fallback written by the connect or authorization flow under account `provider::{instanceId}::{slot}` (service `Spirit`, with `::shard::N` sharding for large values and cross-process locking for concurrent OAuth refreshes)
 
-### agents.providerTools
+Flat `apiKey`, `apiKeyEnv`, and `apiKeyKeyring` fields are no longer supported; use `credentials.apiKey` instead.
 
-`agents.providerTools.enabled` gates all provider-declared tools at once (renamed from `agents.webSearch.enabled`; the semantics did not change: opt-out, on by default). Set to `false`, no provider tool entries or body switches reach requests.
+### Model profile archive
+
+Objective model facts (`capabilities`, `contextLength`, `outputLimit`, `effort`, `thinking`, `serviceTiers`, `modes`, `applyPatch`, and display-only `pricing`) are cached per instance in `{spiritDataDir}/provider-models/<instanceId>.json` (default 24h TTL, invalidated when the credential fingerprint changes).
+
+- **Catalog refresh never mutates `config.json`.** Your selected models, knobs, and manual entries are never overwritten or deleted by background refreshes.
+- **Resolution order:** `config.models[].profile` (field-level override) → archived catalog entry → extension `describeModel(name)` → explicit `unknown` state.
+- **Delisted models** remain in `config.json` with a `delisted` badge rather than being removed.
+- **Unknown capabilities** are an explicit state: the UI shows a badge, no semantic knobs are sent, media stripping is skipped, and the model is excluded from subagent selectable model lists.
 
 ### Remote Control (`webHost`)
 
@@ -136,10 +160,6 @@ Slot names are protocol fields — `apiKey`, `accessKeyId` / `secretAccessKey` (
 - `port` — listen port (`7788` by default)
 - `hasCompletedPairing` — whether at least one remote device has completed pairing
 - `devices` — approved remote devices (`id`, `name`, SHA-256 `tokenHash`, and connection metadata; raw bearer tokens are never stored)
-
-### Catalog refresh and reconnect
-
-Routine catalog refreshes rewrite the model declaration fields the catalog owns (`capabilities`, `supportedReasoningEfforts`, `supportedReasoningModes`, `serviceTiers`, …) — model facts come from the catalog as the single source of truth, so manual edits to those fields are overwritten on the next refresh. Provider-level materializations (`apiBase`, `sdk`, `providerTools`, `fileUpload`, `options`, `imageApi` / `videoApi`) change only when you reconnect the provider. Reconnect resets the wizard-owned keys (edits you made to them are overwritten) and preserves everything else: `label`, credential channels, `headers` / `body`, flat model defaults, and models you added by hand.
 
 ### permission
 
@@ -181,6 +201,7 @@ Also used: `{workspace}/AGENTS.md`, `{workspace}/.agents/skills/`, `{workspace}/
 | `SPIRIT_PRODUCT_QUALITY`                                          | Build quality (`stable` or `dev`)                      |
 | `SPIRIT_ACP_DATA_DIR` / `SPIRIT_ACP_WORKSPACE`                    | [ACP](./acp.mdx)                                       |
 | `SPIRIT_HOME` / `SPIRIT_VERSION` / `SPIRIT_DOWNLOAD_HOST`         | CLI installer                                          |
-| `SPIRIT_API_KEY` / `SPIRIT_API_BASE`                              | [CLI](./cli.mdx) process overrides                     |
 | `SPIRIT_WEB_HOST` / `SPIRIT_WEB_PORT` / `SPIRIT_DESKTOP_WEB_HOST` | [Remote Control](./customize/remote-control.mdx) host  |
 | `SPIRIT_TERMINAL_SHELL`                                           | Desktop PTY shell                                      |
+
+Legacy `SPIRIT_API_KEY` and `SPIRIT_API_BASE` process overrides have been removed — bind environment variables per provider instance via `credentials.<slot>.env` instead.

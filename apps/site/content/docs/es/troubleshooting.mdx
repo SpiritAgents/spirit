@@ -5,7 +5,7 @@ description: Configuración antigua, bloques sin interfaz, vinculación de Contr
 
 ## config.json es rechazado
 
-El archivo debe ser `schemaVersion: 1`. Cualquier otra versión se rechaza: elimina el archivo antiguo y [vuelve a conectar un proveedor](./providers.mdx). A menos que hayas declarado un `apiKey` en texto plano, las claves no están en ese archivo — están en el [llavero](./security.mdx).
+El archivo debe ser `schemaVersion: 1`. Cualquier otra versión se rechaza: elimina el archivo antiguo y [vuelve a conectar un proveedor](./providers.mdx). A menos que hayas declarado un `credentials.<slot>.value` en texto plano, las claves no están en ese archivo — están en el [llavero](./security.mdx).
 
 ## CLI instalada, ajustes vacíos
 
@@ -23,7 +23,7 @@ Abre la [página del proveedor](./providers.mdx) para esa casa. Verifica el siti
 
 ## Clave no está en el llavero u OAuth expiró
 
-Vuelve a conectar en **Configuración → Modelos**, ejecuta `/model add` en la TUI o ejecuta `spirit model add <name> --provider <id> --key <key>` desde la shell. El asistente escribe el llavero **antes** de `config.json`. No pegues claves en el repositorio.
+Vuelve a conectar en **Configuración → Modelos**, ejecuta `/model add` en la TUI o ejecuta `spirit model add <name> --provider <id>` desde la shell (pasa `--credential-env apiKey=<ENV_VAR>` para vincular una variable de entorno en lugar de introducir el secreto de forma interactiva). El asistente escribe el llavero **antes** de `config.json`. No pegues claves en el repositorio.
 
 Si una sesión OAuth de **ChatGPT** expira o devuelve un error de autorización, vuelve a conectar ChatGPT en **Configuración → Modelos** para renovar el token.
 

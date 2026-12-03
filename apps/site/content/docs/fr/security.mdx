@@ -7,14 +7,12 @@ description: Trousseau de clés, approbations, confiance dans l'espace de travai
 
 Le trousseau du système d'exploitation est le stockage de secrets par défaut pour les clés API de fournisseurs, les identifiants Bedrock / Vertex, les ensembles **ChatGPT OAuth** et les secrets d'extension (y compris les jetons OAuth des connecteurs intégrés tels que GitHub, Exa, Linear, Notion et Vercel). Le nom du service est `{{product.name}}`.
 
-- Les clés de fournisseur écrites par l'assistant de connexion utilisent `provider::{id}` — un par entrée de fournisseur dans `config.json`.
-- Les emplacements d'identifiants composites (tels que Bedrock IAM ou un compte de service Vertex) utilisent `provider::{id}::{slot}`.
-- **ChatGPT OAuth** stocke son ensemble OAuth actualisable sous `provider::{id}::oauth`.
+- Les identifiants de fournisseur écrits par le flux de connexion ou d'autorisation utilisent `provider::{id}::{slot}` (par exemple `provider::{id}::apiKey` pour les clés API, `provider::{id}::oauth` pour **ChatGPT OAuth**, et des entrées par emplacement pour les identifiants composites tels que Bedrock IAM ou un compte de service Vertex).
 - Les secrets d'extension utilisent `extension::{extensionId}::secret::{slot}`.
 
 Les grands secrets peuvent être partitionnés dans le trousseau.
 
-`config.json` contient les entrées de fournisseur et les références de modèle, pas les secrets par défaut — même si des canaux d'identifiants explicites sont pris en charge lorsqu'ils sont configurés intentionnellement : une référence de variable d'environnement (`apiKeyEnv` / `env`), une référence de trousseau externe (`apiKeyKeyring` / `keyring`) ou une trappe de secours en texte clair (`apiKey` / `value`, non recommandé). Voir [Configuration](./config.mdx).
+`config.json` contient les entrées de fournisseur et les références de modèle, pas les secrets par défaut — même si des canaux d'identifiants explicites sont pris en charge sous `credentials.<slot>` lorsqu'ils sont configurés intentionnellement : une référence de variable d'environnement (`credentials.<slot>.env`), une référence de trousseau externe (`credentials.<slot>.keyring`) ou une trappe de secours en texte clair (`credentials.<slot>.value`, non recommandé). Voir [Configuration](./config.mdx).
 
 Les secrets ne sont jamais écrits dans les instantanés, les diffusions, les journaux ou les charges utiles d'erreur de domaine.
 

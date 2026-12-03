@@ -5,7 +5,7 @@ description: Old config, headless blocks, Remote Control pairing, missing keys, 
 
 ## config.json is rejected
 
-The file must be `schemaVersion: 1`. Any other version is rejected — delete the old file and [reconnect a provider](./providers.mdx). Unless you declared a plaintext `apiKey`, keys are not in that file — they are in the [keyring](./security.mdx).
+The file must be `schemaVersion: 1`. Any other version is rejected — delete the old file and [reconnect a provider](./providers.mdx). Unless you declared a plaintext `credentials.<slot>.value`, keys are not in that file — they are in the [keyring](./security.mdx).
 
 ## CLI installed, settings empty
 
@@ -23,7 +23,7 @@ Open the [provider page](./providers.mdx) for that house. Check site, plan endpo
 
 ## Key not in the keyring or OAuth expired
 
-Reconnect in **Settings → Models**, run `/model add` in the TUI, or run `spirit model add <name> --provider <id> --key <key>` from the shell. The wizard writes the keyring **before** `config.json`. Do not paste keys into the repo.
+Reconnect in **Settings → Models**, run `/model add` in the TUI, or run `spirit model add <name> --provider <id>` from the shell (pass `--credential-env apiKey=<ENV_VAR>` to bind an environment variable instead of entering the secret interactively). The wizard writes the keyring **before** `config.json`. Do not paste keys into the repo.
 
 If a **ChatGPT** OAuth session expires or returns an authorization error, reconnect ChatGPT in **Settings → Models** to refresh the token.
 

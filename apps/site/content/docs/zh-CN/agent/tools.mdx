@@ -11,7 +11,7 @@ description: Agent 可以调用的工具。有的只在模型、槽位或模式�
 | `create_file`     | 在工作区或 {{product.name|mdx}} 管理的规则/计划/技能路径下创建新文件。Ask 模式不能调用                                                    |
 | `edit_file`       | 通过替换一段精确片段（`old_text` → `new_text`）编辑已有文件。Ask 模式不能调用                                                             |
 | `delete_file`     | 删除已有文件。Ask 模式不能调用                                                                                                            |
-| `apply_patch`     | 在模型与传输符合条件时（例如 OpenAI 提供商的 GPT 模型）暴露此工具，并替代该路径上的 `create_file` / `edit_file` / `delete_file`。Ask 模式不能调用 |
+| `apply_patch`     | 在模型已解析档案声明 `applyPatch: true` 时（例如受支持的 OpenAI 模型）暴露此工具，并替代该路径上的 `create_file` / `edit_file` / `delete_file`。Ask 模式不能调用 |
 | `glob`            | 按 glob 查找工作区路径（尊重 `.gitignore`）                                                                                               |
 | `grep`            | 使用 ripgrep 搜索工作区文件内容（除非设置 `include_ignored`，否则尊重 `.gitignore`）                                                      |
 | `ls`              | 列出一个目录，不递归。路径必须是绝对路径                                                                                                  |
@@ -50,10 +50,9 @@ description: Agent 可以调用的工具。有的只在模型、槽位或模式�
 
 ## 提供商工具 [#provider-tools]
 
-提供商可以暴露自己的工具——联网搜索、代码解释器等。有哪些工具取决于已连接提供商在 [config.json](../config.mdx) 里的声明（由连接向导写入），而不是 {{product.name|mdx}} 的内置工具：没声明工具的提供商就不暴露。
+提供商扩展通过两种方式提供额外工具——不再有全局的 `agents.providerTools` 开关或请求模板 DSL：
 
-按声明不同，一次调用要么由上游在请求内执行，要么由 {{product.name|mdx}} 按声明发 HTTP 执行并回填为工具结果。两种形态的渲染都和 MCP 工具调用一致，运行时也不会擅自改动声明的参数。
+- **扩展内托管的 MCP 服务器（宿主执行型）** — 提供宿主执行型搜索 API 的提供商（如 DeepSeek、Kimi Code、Moonshot AI、阶跃星辰、Z.ai、智谱 AI）会在扩展中自带 `extension` 传输的 [MCP](../customize/mcp.mdx) 服务器，并通过 `requiresProviderInstance` 做可用性门控。只要该提供商存在至少一个已配置凭据的实例，该 MCP 服务器就会在工作区全局按需懒加载——与当前活动模型无关（例如用其他提供商模型对话时也能调用 Moonshot Search），并直接融入标准 MCP 工具卡片、[审批](./approvals.mdx)与 Code Mode 体系。
+- **上游内置工具（in-band）** — 在上游模型请求内部执行的工具（例如阿里巴巴、Anthropic、ChatGPT、Meta、MiniMax、OpenAI、SpaceXSI 上的联网搜索或代码解释器，以及 Vercel AI Gateway 上的 Perplexity Search）由对应提供商扩展在 `streamTurn` 内处理。开关按提供商实例存放在连接设置（`config`）中，执行进度与结果以带类型的提供商工具事件呈现在对话里。
 
-**设置 → 智能体**里的**提供商工具**开关（`agents.providerTools.enabled`，默认开启）统一控制所有提供商原生工具。每家声明了哪些工具见[提供商](../providers.mdx)。
-
-独立搜索连接器（例如通过 [MCP](../customize/mcp.mdx) 或内置[扩展](../customize/extensions.mdx)接入的 Exa）与提供商原生工具相互独立：它们作为 MCP 工具运行，不依赖当前活动的模型提供商，也不受提供商工具开关控制。
+各内置提供商扩展具体贡献的工具见[提供商](../providers.mdx)。独立搜索连接器（例如通过 [MCP](../customize/mcp.mdx) 或内置[扩展](../customize/extensions.mdx)接入的 Exa）继续作为标准 MCP 服务器运行。

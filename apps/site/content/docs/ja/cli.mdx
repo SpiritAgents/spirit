@@ -1,6 +1,6 @@
 ---
 title: CLI
-description: TUI、非対話型 -p、SPIRIT_API_KEY / SPIRIT_API_BASE、共有デーモン。
+description: TUI、非対話型 -p、環境変数、共有デーモン。
 ---
 
 CLI はターミナルホストです。[インストールスクリプト](./install/cli.mdx) でインストールします。[Desktop](./desktop.mdx) と同じデーモンと通信します。
@@ -28,12 +28,12 @@ spirit -p "your prompt here"
 
 ## 環境
 
-| 変数              | 役割                                                                             |
-| ----------------- | -------------------------------------------------------------------------------- |
-| `SPIRIT_API_KEY`  | このプロセスの API キー。優先順位: env → モデルキーリング → グローバルキーリング |
-| `SPIRIT_API_BASE` | API ベース URL の上書き                                                          |
-| `SPIRIT_DATA_DIR` | データディレクトリ（Desktop と同じストア）                                       |
-| `SPIRIT_HOME`     | CLI バイナリのインストール先（bin/ と cli/）。共有データの設定とは独立           |
+| 変数              | 役割                                                                   |
+| ----------------- | ---------------------------------------------------------------------- |
+| `SPIRIT_DATA_DIR` | データディレクトリ（Desktop と同じストア）                             |
+| `SPIRIT_HOME`     | CLI バイナリのインストール先（bin/ と cli/）。共有データの設定とは独立 |
+
+従来の `SPIRIT_API_KEY` および `SPIRIT_API_BASE` によるプロセス単位の上書きは廃止されました。プロバイダーの認証情報はインスタンスごとに `--credential-env <slot>=<ENV_VAR>` または `config.json` の `credentials.<slot>.env` でバインドしてください。詳しくは [設定](./config.mdx) を参照してください。
 
 ## 共有デーモン
 

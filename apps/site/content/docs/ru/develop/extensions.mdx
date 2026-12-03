@@ -4,12 +4,13 @@ description: Создавайте расширения мастером npm crea
   собственным удалённым маркетплейсом расширений.
 ---
 
-Расширение — это папка с `{{product.workspaceDataFolderName}}/extension.json` — дампом манифеста {{product.name|mdx}} — рядом с чисто npm-ным `package.json`. {{product.name|mdx}} устанавливает расширения для каждого пользователя и каждого хоста отдельно, а не в каталог `{{product.workspaceDataFolderName}}/` рабочей области, и ограничивает каждую установку маркетплейсом-источником: идентичность установки — `(id источника, name)`.
+Расширение — это папка с `{{product.workspaceDataFolderName}}/extension.json` — дампом манифеста {{product.name|mdx}} — рядом с чисто npm-ным `package.json`. {{product.name|mdx}} устанавливает расширения для пользователя в единое дерево каталогов под управлением демона (вне `{{product.workspaceDataFolderName}}/` рабочей области) и ограничивает каждую установку маркетплейсом-источником: идентичность установки — `(id источника, name)`.
 
-| Хост    | Путь                                                    |
-| ------- | ------------------------------------------------------- |
-| Desktop | `{spiritDataDir}/extensions/desktop/<sourceId>/<name>/` |
-| CLI     | `{spiritDataDir}/extensions/cli/<sourceId>/<name>/`     |
+```text
+{spiritDataDir}/extensions/<sourceId>/<name>/
+```
+
+`supportedHosts` объявляет, какие клиенты умеют отображать UI-вклады расширения — это не ограничение установки.
 
 Это отличается от [Навыки](../customize/skills.mdx) (папки `SKILL.md`), [MCP](../customize/mcp.mdx) (внешние серверы) и [Хуки](../customize/hooks.mdx) (скрипты `hooks.json`). `contributes.cli.hooks` стилизует слоты TUI CLI. Это не `hooks.json`. Расширение всё же может _поставлять_ те же файлы, если объявляет `mcp`, `hooks`, `skills` или `rules`.
 
@@ -122,47 +123,48 @@ my-extension/
 
 ### Возможности
 
-| Значение              | Среда выполнения                                                                          |
-| --------------------- | ----------------------------------------------------------------------------------------- |
-| `system-prompt`       | Требуется с `main` для добавления фрагмента системного промпта                            |
-| `desktop-ui`                   | Должен использоваться вместе с `contributes.desktop`                                                       |
-| `desktop-composer-attachments` | Позволяет вкладкам рабочей области Desktop прикреплять фрагменты или диффы к активному композеру          |
-| `cli-ui`                       | Должен использоваться вместе с `contributes.cli`                                                           |
-| `desktop-webview-debugger`     | Вместе с `desktop-webview-control` позволяет бэкенду открывать CDP-сессию в пределах страницы на веб-представлениях своих вкладок |
-| `mcp`                 | Должен использоваться вместе с `contributes.mcp`; загружает `mcp.json` в корне пакета     |
-| `hooks`               | Должен использоваться вместе с `contributes.hooks`; загружает `hooks.json` в корне пакета |
-| `skills`              | Должен использоваться вместе с `contributes.skills`; загружает `skills/<name>/SKILL.md`   |
-| `rules`               | Должен использоваться вместе с `contributes.rules`; загружает `AGENTS.md` в корне пакета    |
-| `settings`            | Только объявлено. Настройки берутся из `settingsSchema`                                   |
-| `secret-storage`      | Используется с `secretSlots`                                                              |
-| `automation-triggers` | Used with `contributes.automationTriggers`                                                |
+| Значение                   | Среда выполнения                                                                                                                 |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `system-prompt`            | Требуется с `main` для добавления фрагмента системного промпта                                                                   |
+| `ui`                       | Должен использоваться вместе с `contributes.ui` (отображается на Desktop и Web Host)                                             |
+| `composer-attachments`     | Позволяет вкладкам рабочей области Desktop и Web Host прикреплять фрагменты или диффы к активному композеру                      |
+| `cli-ui`                   | Должен использоваться вместе с `contributes.cli`                                                                                 |
+| `provider`                 | Должен использоваться вместе с `contributes.providers`; реализует контракт среды выполнения `@spiritagent/provider`              |
+| `desktop-webview-debugger` | Вместе с `desktop-webview-control` позволяет бэкенду открывать CDP-сессию в пределах страницы на веб-представлениях своих вкладок (только Desktop/Electron) |
+| `mcp`                      | Должен использоваться вместе с `contributes.mcp`; загружает `mcp.json` в корне пакета                                            |
+| `hooks`                    | Должен использоваться вместе с `contributes.hooks`; загружает `hooks.json` в корне пакета                                        |
+| `skills`                   | Должен использоваться вместе с `contributes.skills`; загружает `skills/<name>/SKILL.md`                                          |
+| `rules`                    | Должен использоваться вместе с `contributes.rules`; загружает `AGENTS.md` в корне пакета                                         |
+| `settings`                 | Только объявлено. Настройки берутся из `settingsSchema`                                                                          |
+| `secret-storage`           | Используется с `secretSlots`                                                                                                     |
+| `automation-triggers`      | Используется с `contributes.automationTriggers`                                                                                  |
 
-`desktop-ui` / `cli-ui` / `mcp` / `hooks` / `skills` / `rules` и соответствующая запись `contributes` должны либо присутствовать оба, либо отсутствовать оба.
+`ui` / `cli-ui` / `provider` / `mcp` / `hooks` / `skills` / `rules` и соответствующая запись `contributes` должны либо присутствовать оба, либо отсутствовать оба.
 
 ### События активации
 
-| Событие                | Когда срабатывает                 |
-| ---------------------- | --------------------------------- |
-| `onStartup`            | Прогрев хоста                     |
-| `onExtensionInstalled` | После завершения установки        |
-| `onSessionOpened`      | Сеанс становится активным         |
-| `onSessionReset`       | Сброс сеанса                      |
-| `onUserMessage`        | Пользователь отправляет сообщение |
-| `onToolCall`           | Инструмент собирается запуститься |
-| `onToolResult`         | Результат инструмента доступен    |
-| `onApprovalResolved`   | Решение об одобрении принято      |
+| Событие                | Когда срабатывает                                      |
+| ---------------------- | ------------------------------------------------------ |
+| `onStartup`            | Прогрев хоста (запрещено для расширений провайдеров)   |
+| `onExtensionInstalled` | После завершения установки                             |
+| `onSessionOpened`      | Сеанс становится активным                              |
+| `onSessionReset`       | Сброс сеанса                                           |
+| `onUserMessage`        | Пользователь отправляет сообщение                      |
+| `onToolCall`           | Инструмент собирается запуститься                      |
+| `onToolResult`         | Результат инструмента доступен                         |
+| `onApprovalResolved`   | Решение об одобрении принято                           |
 
-Хост вызывает `activate`, когда расширение перечисляет событие и имеет читаемый `main`.
+Хост вызывает `activate`, когда расширение перечисляет событие и имеет читаемый `main`. Расширения провайдеров (`provider`) **не имеют права объявлять `onStartup`** — они активируются лениво по требованию (выполнение хода, обновление каталога, проверка подключения, авторизация или запуск условного MCP).
 
-### `contributes.desktop`
+### `contributes.ui`
 
-Требует `desktop-ui`.
+Требует `ui`.
 
 | Поле                     | Описание                                                                                                                                      |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `css[].path`             | Обязательно. CSS-файл относительно корня пакета                                                                                               |
 | `css[].media`            | Необязательно. CSS media query                                                                                                                |
-| `settingsPage`           | Необязательно. `true`, `{}` или `{ title }` — добавляет запись в настройки Desktop                                                            |
+| `settingsPage`           | Необязательно. `true`, `{}` или `{ title }` — добавляет запись в настройки Desktop и Web Host                                                 |
 | `views[].id`             | Обязательно. kebab-case, уникален в расширении                                                                                                |
 | `views[].path`           | Обязательно. HTML-страница (`.html`) относительно корня пакета                                                                                |
 | `views[].title`          | Необязательно. Заголовок диалога                                                                                                              |
@@ -179,9 +181,11 @@ my-extension/
 | `linkHandlers[].origins` | Обязательно. Непустой массив точных источников `http:` или `https:` (например, `["https://github.com"]`)                                      |
 | `linkHandlers[].tab`     | Обязательно. Объявленный `tabs[].id` в том же расширении для открытия подходящих ссылок                                                       |
 
-View и Tab — упакованные HTML-страницы с собственными JavaScript, CSS и зависимостями. Хост предоставляет `window.spirit.page`; View также используют `window.spirit.view.close(result)`. Дождитесь `ready()`, выполните рендеринг и вызовите `mounted()`. Подпишитесь на `onContextChange()` для получения обновлений параметров, языка и темы. Хост не предоставляет React import map. Вкладки, которые также запрашивают `desktop-composer-attachments`, могут вставлять диффы или фрагменты напрямую в композер активного треда.
+View и Tab — упакованные HTML-страницы с собственными JavaScript, CSS и зависимостями. Хост предоставляет `window.spirit.page`; View также используют `window.spirit.view.close(result)`. Дождитесь `ready()`, выполните рендеринг и вызовите `mounted()`. Подпишитесь на `onContextChange()` для получения обновлений параметров, языка и темы. Хост не предоставляет React import map. Вкладки, которые также запрашивают `composer-attachments`, могут вставлять диффы или фрагменты напрямую в композер активного треда.
 
-Модальные представления Desktop, принадлежащие расширению (`contributes.desktop.views`, открываемые через `host.ui.open` или `spirit/ui/open`), существуют отдельно от стандартных **MCP Apps**: MCP Apps — это HTML-ресурсы `ui://`, обслуживаемые любым MCP-сервером и отображаемые внутри изолированных карточек инструментов, окон PiP, на весь экран или во вкладках **MCP App** рабочей области без объявления UI-представления расширения. См. [MCP Apps](../customize/mcp.mdx#mcp-apps).
+**Паритет Desktop и Web Host:** И **Desktop**, и **Web Host** являются полноправными UI-клиентами расширений. В Web Host пакет `packages/http` отдаёт ресурсы представлений, вкладок и иконок вкладок напрямую из `{spiritDataDir}/extensions/` в iframe с непрозрачным origin и `sandbox="allow-scripts"` (без `allow-same-origin`, с CSP, защитой от выхода за пределы каталога и аутентифицированными ограниченными доступами) и пересылает вызовы представлений, вкладок и действий в демон. Демон маршрутизирует API хоста (`ui.open`, `tabs.*`, `showMessageBox`, `openExternal`, `automationTriggers.*`) через обратный RPC по возможностям к инициирующему UI-клиенту. Физически только для Electron остаётся `webViews.*` (в браузерах нет аналога `<webview>`) — на Web Host этот вызов завершается явной ошибкой, не затрагивая остальные функции расширения.
+
+Модальные представления, принадлежащие расширению (`contributes.ui.views`, открываемые через `host.ui.open` или `spirit/ui/open`), существуют отдельно от стандартных **MCP Apps**: MCP Apps — это HTML-ресурсы `ui://`, обслуживаемые любым MCP-сервером и отображаемые внутри изолированных карточек инструментов, окон PiP, на весь экран или во вкладках **MCP App** рабочей области без объявления UI-представления расширения. См. [MCP Apps](../customize/mcp.mdx#mcp-apps).
 
 ### `contributes.cli`
 
@@ -240,11 +244,11 @@ View и Tab — упакованные HTML-страницы с собствен
 
 Эти вклады попадают в сессию при включённом расширении и **не** появляются в **Настройки → MCP | Хуки | Навыки | Rules**. При конфликте имён: workspace > user > extension.
 
-Во время `tools/call` встроенный MCP может отправить `spirit/ui/open` (`{ viewId, params }`), если клиент объявил `experimental["spirit/ui"]`. {{product.name|mdx}} открывает только view того же расширения из `contributes.desktop.views`. Пользовательский и workspace MCP отклоняются. Диалог блокирует этот вызов; `close(result)` возвращается в том же запросе. Хост без окна отвечает `{ "kind": "unavailable", "reason": "host-has-no-ui" }` — инструмент должен деградировать. Для интерактивных интерфейсов инструментов, обслуживаемых напрямую MCP-сервером, а не модальными представлениями Desktop, принадлежащими расширению, используйте стандартные [MCP Apps](../customize/mcp.mdx#mcp-apps) (ресурсы `ui://`).
+Во время `tools/call` встроенный MCP может отправить `spirit/ui/open` (`{ viewId, params }`), если клиент объявил `experimental["spirit/ui"]`. {{product.name|mdx}} открывает только view того же расширения из `contributes.ui.views`. Пользовательский и workspace MCP отклоняются. Диалог блокирует этот вызов; `close(result)` возвращается в том же запросе. Хост без UI отвечает `{ "kind": "unavailable", "reason": "host-has-no-ui" }` — инструмент должен деградировать. Для интерактивных интерфейсов инструментов, обслуживаемых напрямую MCP-сервером, а не модальными представлениями расширения, используйте стандартные [MCP Apps](../customize/mcp.mdx#mcp-apps) (ресурсы `ui://`).
 
 ### MCP-серверы внутри расширения
 
-Сервер в `mcp.json` с `"transport": { "type": "extension" }` работает внутри расширения, а не как процесс или URL. Экспортируйте из `mcpServers` фабрику под именем сервера; {{product.name|mdx}} вызывает её один раз на каждое подключение MCP-клиента и подключает возвращённый сервер к транспорту той же формы, что и `Transport` из MCP SDK, поэтому `McpServer` из SDK работает без изменений.
+Сервер в `mcp.json` с `"transport": { "type": "extension" }` работает в бэкенде расширения внутри демона, а не как отдельный процесс или URL. Экспортируйте из `mcpServers` фабрику под именем сервера; {{product.name|mdx}} вызывает её один раз на каждое подключение MCP-клиента и подключает возвращённый сервер к транспорту той же формы, что и `Transport` из MCP SDK, поэтому `McpServer` из SDK работает без изменений.
 
 ```json
 {
@@ -266,7 +270,9 @@ export const mcpServers = {
 };
 ```
 
-В Desktop `host` — это хост действий Desktop (`tabs`, `webViews`, `ui`, `openExternal`). Он не привязан к окну, поэтому API вкладок по умолчанию работают с окном в фокусе. Desktop предоставляет эти инструменты через своё подключение к демону всем сессиям, включая сессии CLI на том же демоне, и они исчезают, пока Desktop не запущен. Когда Desktop их не предоставляет, серверы расширений с поддержкой хоста `cli` работают в самом демоне, а `host` равен `{}`.
+Бэкенды расширений выполняются в едином постоянном демоне и вызывают UI-API хоста (`ui.open`, `tabs.*`, `showMessageBox`, `openExternal`) через обратный RPC по возможностям к инициирующему UI-клиенту (Desktop или Web Host). `webViews.*` доступен только в Electron (Desktop); вызовы неподдерживаемых клиентом API (например, в чистых CLI- или ACP-сессиях) завершаются явной ошибкой.
+
+**Ограничение по экземпляру провайдера (`requiresProviderInstance`):** Расширение провайдера может указать `"requiresProviderInstance": "<providerId>"` в записи MCP с транспортом `extension` внутри `contributes.mcp[]`. Хост включает такой MCP-сервер глобально в рабочей области и загружает его лениво, как только у данного провайдера настроен хотя бы один экземпляр с учётными данными — без ветвлений по идентификатору расширения на стороне хоста.
 
 ### Подтверждения по ресурсам (`spirit/access`)
 
@@ -301,11 +307,20 @@ export const mcpServers = {
 
 ### `secretSlots`
 
-`secretSlots` is a string array of extension-private credential keys; it does not create a generic Settings editor. Only the extension backend can use `secrets.get/has/set/delete`. Empty values are rejected and all other values are preserved exactly. Removed slots are deleted on update, declared credentials are deleted before uninstall, and disabling preserves them.
+`secretSlots` — массив строк с закрытыми ключами учётных данных расширения; он не создаёт общий редактор в настройках. Только бэкенд расширения может обращаться к ним через `secrets.get/has/set/update/delete`. Пустые значения отклоняются, остальные сохраняются без изменений. Удалённые слоты стираются при обновлении, объявленные учётные данные удаляются перед деинсталляцией, а отключение их сохраняет.
 
-### `authorizations` and `automationTriggers`
+### `authorizations` и `automationTriggers`
 
-See the English guide for the Authorization action/view-session contract and the Automation Trigger `validate/menu/poll` provider contract, including Native menu nodes, namespaced trigger kinds, baselines, and atomic event checkpoints.
+`contributes.authorizations[]` поддерживает `scope: "extension"` (по умолчанию — кнопка на странице сведений расширения) и `scope: "provider-instance"` (скрыт со страницы сведений и запускается прямо в мастере подключения провайдера через `contributes.providers[].authorization`, где `ProviderImplementation.authorize(ctx)` возвращает безголовые шаги `open-url` / `device-code` для Desktop, Web Host, Rust CLI и ACP `--setup` и сохраняет учётные данные на экземпляр). Полный контракт `validate/menu/poll` триггеров автоматизации описан в английском руководстве.
+
+### `contributes.providers`
+
+Требует возможность `provider`. Каждый провайдер моделей в {{product.name|mdx}} — встроенный (`built-in/<id>`) или сторонний — является обычным расширением без хостовых привилегий:
+
+- **Статические метаданные и кросс-клиентская форма:** Объявите `capabilities` (`chat`, `jsonSchema`, `imageGeneration`, `videoGeneration`, `catalog`), `models` (`{ catalog, manual }`), `credentialSlots`, статическую `configSchema` и декларативную `connectForm` (`string`, `secret`, `select`, `boolean`, `number`, `url`, `text` с необязательным `visibleWhen`). Открытие выбора провайдера не исполняет JS расширений. Необязательная `setupView` (`contributes.ui.views[].id`) работает на Desktop и Web Host, но `connectForm` всегда обязательна для Rust CLI и ACP `--setup`.
+- **Контракт среды выполнения (`@spiritagent/provider`):** Верните `providers: { [providerId]: ProviderImplementation }` из `activate()`. Импортируйте типы контракта из корня без зависимостей `@spiritagent/provider`, а при необходимости подключайте `@spiritagent/provider/presets/*` (`chat-completions`, `responses`, `messages`, `openai-images`) или `@spiritagent/provider/model-knowledge`. Всегда передавайте `ctx.fetch` в HTTP-клиенты/SDK и пользуйтесь `ctx.assets` вместо прямого чтения путей рабочей области.
+- **Запрет `onStartup`:** Расширениям провайдеров запрещено объявлять `onStartup` (отклоняется при сборке и установке) — они активируются только лениво по требованию.
+- **Запрет нативных аддонов `.node` и самодостаточный бандл:** ABI Node/V8 демона зависит от запускающей стороны, поэтому нативные модули `.node` запрещены. Собирайте каждое расширение провайдера как минифицированный самодостаточный ESM-бандл с `node:*` в качестве единственных external-зависимостей.
 
 ## `activate`
 
@@ -320,7 +335,7 @@ See the English guide for the Authorization action/view-session contract and the
 | Поле              | Описание                                                                                                                       |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `extension`       | `{ id, name, version, directoryPath, manifestPath, main }`                                                                     |
-| `host`            | API хоста. Desktop реализует `showMessageBox` и `ui.open` sessions (`result` / `close(result)`) and `openExternal`. CLI — `{}` |
+| `host`            | API хоста через обратный RPC по возможностям (`ui.open`, `tabs.*`, `showMessageBox`, `openExternal`, `automationTriggers.*` на Desktop и Web Host; `webViews.*` только Desktop/Electron; явная ошибка при недоступности) |
 | `log`             | `(message: string) => void`                                                                                                    |
 | `settings`        | `get(key)`, `getAll()`, `set(key, value)`, `setAll(values)`                                                                    |
 | `secrets`         | `get(key)`, `has(key)`, `set(key, value)`, `update(key, updater)`, `delete(key)` — ключи должны быть объявлены в `secretSlots` |
@@ -336,9 +351,10 @@ See the English guide for the Authorization action/view-session contract and the
 | `getSystemPrompt` | `() => string \| Promise<string>`. Используется вместо `systemPrompt`, если присутствует |
 | `onEvent`         | `(event) => void`                                                                        |
 | `mcpServers`      | Фабрики MCP-серверов с транспортом `extension`; ключ — имя сервера                       |
+| `providers`       | Словарь `ProviderImplementation` по ключу `contributes.providers[].id`                   |
 | `dispose`         | `() => void`. Вызывается при удалении или перезагрузке                                   |
 
-### Desktop `host.showMessageBox`
+### `host.showMessageBox`
 
 | Поле        | Описание                                                      |
 | ----------- | ------------------------------------------------------------- |

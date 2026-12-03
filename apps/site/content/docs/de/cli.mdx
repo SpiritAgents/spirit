@@ -1,7 +1,6 @@
 ---
 title: CLI
-description: TUI, nicht-interaktiv -p, SPIRIT_API_KEY / SPIRIT_API_BASE und der
-  gemeinsame Daemon.
+description: TUI, nicht-interaktiv -p, Umgebungsvariablen und der gemeinsame Daemon.
 ---
 
 Die CLI ist ein Terminal-Host. Installieren Sie sie mit dem [Installationsskript](./install/cli.mdx). Sie kommuniziert mit demselben Daemon wie [Desktop](./desktop.mdx).
@@ -31,10 +30,10 @@ Nur der endgültige Assistententext gelangt nach stdout. Setzen Sie `-m`, `-a` u
 
 | Variable          | Rolle                                                                                           |
 | ----------------- | ----------------------------------------------------------------------------------------------- |
-| `SPIRIT_API_KEY`  | API-Schlüssel für diesen Prozess. Reihenfolge: env → Modell-Keyring → globaler Keyring          |
-| `SPIRIT_API_BASE` | API-Basis-URL-Überschreibung                                                                    |
 | `SPIRIT_DATA_DIR` | Datenverzeichnis (gleicher Speicher wie Desktop)                                                |
 | `SPIRIT_HOME`     | Installationsverzeichnis der CLI-Binärdateien (bin/ und cli/), unabhängig von gemeinsamen Daten |
+
+Veraltete Prozessüberschreibungen `SPIRIT_API_KEY` und `SPIRIT_API_BASE` wurden entfernt – binden Sie Anbieter-Zugangsdaten pro Instanz über `--credential-env <slot>=<ENV_VAR>` oder `credentials.<slot>.env` in `config.json`. Siehe [Konfiguration](./config.mdx).
 
 ## Gemeinsamer Daemon
 

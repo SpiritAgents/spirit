@@ -11,7 +11,7 @@ These tools operate on the workspace you opened. Ask mode can read and search; i
 | `create_file`     | Create a new file inside the workspace or {{product.name|mdx}}-managed rule/plan/skills paths. Ask mode cannot call it                                          |
 | `edit_file`       | Edit an existing file by replacing one exact snippet (`old_text` → `new_text`). Ask mode cannot call it                                                         |
 | `delete_file`     | Delete an existing file. Ask mode cannot call it                                                                                                                |
-| `apply_patch`     | Exposed when the model and transport are eligible (for example an OpenAI-provider GPT model); replaces `create_file` / `edit_file` / `delete_file` on that path. Ask mode cannot call it |
+| `apply_patch`     | Exposed when the model's resolved profile declares `applyPatch: true` (for example supported OpenAI models); replaces `create_file` / `edit_file` / `delete_file` on that path. Ask mode cannot call it |
 | `glob`            | Find workspace paths by glob (respects `.gitignore`)                                                                                                            |
 | `grep`            | Search workspace file contents with ripgrep (respects `.gitignore` unless `include_ignored` is set)                                                             |
 | `ls`              | List one directory, not recursive. Path must be absolute                                                                                                        |
@@ -50,10 +50,9 @@ An [MCP](../customize/mcp.mdx) tool can declare a `ui://` resource (`_meta.ui.re
 
 ## Provider Tools [#provider-tools]
 
-Providers can expose their own tools — web search, code interpreters, and similar. Which tools exist comes from the connected provider's declaration in [config.json](../config.mdx) (written by the connect wizard), not from a built-in {{product.name|mdx}} tool: a provider that declares no tools exposes none.
+Provider extensions expose extra tools in two ways — there is no global `agents.providerTools` toggle or request-template DSL:
 
-Depending on the declaration, a call either runs inside the upstream request or is executed by {{product.name|mdx}} over plain HTTP and written back as the tool result. Either way it renders like an MCP tool call, and the runtime never second-guesses the declared parameters.
+- **Extension-hosted MCP servers (host-executed)** — Providers that offer host-executed search APIs (such as DeepSeek, Kimi Code, Moonshot AI, StepFun, Z.ai, and Zhipu AI) bundle an `extension`-transport [MCP](../customize/mcp.mdx) server gated by `requiresProviderInstance`. As soon as that provider has at least one configured instance with credentials, the server becomes available workspace-wide and loads lazily on demand — regardless of which model is currently active (for example, you can call Moonshot Search while chatting with another provider's model). Calls go through the standard MCP tool cards, [approvals](./approvals.mdx), and Code Mode.
+- **Upstream in-band tools** — Tools executed inside the upstream model request (such as web search or code interpreter on Alibaba, Anthropic, ChatGPT, Meta, MiniMax, OpenAI, SpaceXSI, or Perplexity Search on Vercel AI Gateway) are handled inside the provider extension's `streamTurn` implementation. Enable or disable them per provider instance in the provider's connection settings (`config`); execution progress and results appear as typed provider-tool events in the conversation.
 
-The **Provider Tools** toggle in **Settings → Agents** (`agents.providerTools.enabled`, on by default) gates all provider-native tools at once. The per-house list of declared tools is in [Providers](../providers.mdx).
-
-Standalone search connectors (such as Exa via [MCP](../customize/mcp.mdx) or a bundled [extension](../customize/extensions.mdx)) are separate from provider-native tools: they run as MCP tools independent of which model provider is active and are not controlled by the Provider Tools toggle.
+See [Providers](../providers.mdx) for what each built-in provider extension contributes. Standalone search connectors (such as Exa via [MCP](../customize/mcp.mdx) or a bundled [extension](../customize/extensions.mdx)) continue to run as standard MCP servers.

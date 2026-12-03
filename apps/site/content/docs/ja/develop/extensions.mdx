@@ -3,12 +3,13 @@ title: 拡張機能
 description: npm create ウィザードまたは手動で拡張機能を作成し、独自のリモート拡張機能マーケットプレイスを運営します。
 ---
 
-拡張機能は、`{{product.workspaceDataFolderName}}/extension.json`（{{product.name|mdx}} マニフェストダンプ）と純粋な npm の `package.json` を持つフォルダーです。{{product.name|mdx}} は拡張機能をユーザーごと・ホストごとにインストールし、ワークスペースの `{{product.workspaceDataFolderName}}/` には置きません。各インストールは入手元のマーケットプレイスでスコープされます：インストール ID は `(ソース id, name)` です。
+拡張機能は、`{{product.workspaceDataFolderName}}/extension.json`（{{product.name|mdx}} マニフェストダンプ）と純粋な npm の `package.json` を持つフォルダーです。{{product.name|mdx}} は拡張機能をユーザーごとにデーモンが管理する単一の統合ディレクトリツリーへインストールし、ワークスペースの `{{product.workspaceDataFolderName}}/` には置きません。各インストールは入手元のマーケットプレイスでスコープされます：インストール ID は `(ソース id, name)` です。
 
-| ホスト  | パス                                                    |
-| ------- | ------------------------------------------------------- |
-| Desktop | `{spiritDataDir}/extensions/desktop/<sourceId>/<name>/` |
-| CLI     | `{spiritDataDir}/extensions/cli/<sourceId>/<name>/`     |
+```text
+{spiritDataDir}/extensions/<sourceId>/<name>/
+```
+
+`supportedHosts` はどのクライアントがその拡張機能の UI コントリビューションを描画できるかを宣言するものであり、インストールの門番ではありません。
 
 これは [スキル](../customize/skills.mdx)（`SKILL.md` フォルダー）、[MCP](../customize/mcp.mdx)（外部サーバー）、[フック](../customize/hooks.mdx)（`hooks.json` スクリプト）とは異なります。`contributes.cli.hooks` は CLI TUI スロットにスタイルを適用するもので、`hooks.json` ではありません。拡張機能は `mcp`、`hooks`、`skills`、`rules` を宣言すれば、同じファイル群を*バンドル*することもできます。
 
@@ -121,47 +122,48 @@ my-extension/
 
 ### 機能
 
-| 値                    | ランタイム                                                                       |
-| --------------------- | -------------------------------------------------------------------------------- |
-| `system-prompt`       | システムプロンプトフラグメントを提供するには `main` が必要                       |
-| `desktop-ui`                   | `contributes.desktop` と対で指定する必要があります                                     |
-| `desktop-composer-attachments` | Desktop ワークスペースタブからアクティブなコンポーザーへスニペットや差分を添付できます |
-| `cli-ui`                       | `contributes.cli` と対で指定する必要があります                                         |
-| `desktop-webview-debugger`     | `desktop-webview-control` と併用すると、バックエンドが自身のタブの Web ビューでページスコープの CDP セッションを開けます |
-| `mcp`                 | `contributes.mcp` と対で指定し、パッケージルートの `mcp.json` を読み込みます     |
-| `hooks`               | `contributes.hooks` と対で指定し、パッケージルートの `hooks.json` を読み込みます |
-| `skills`              | `contributes.skills` と対で指定し、`skills/<name>/SKILL.md` を読み込みます       |
-| `rules`               | `contributes.rules` と対で指定し、パッケージルートの `AGENTS.md` を読み込みます    |
-| `settings`            | 宣言のみ。設定は `settingsSchema` から取得されます                               |
-| `secret-storage`      | `secretSlots` と一緒に使用されます                                               |
-| `automation-triggers` | Used with `contributes.automationTriggers`                                       |
+| 値                         | ランタイム                                                                                                     |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `system-prompt`            | システムプロンプトフラグメントを提供するには `main` が必要                                                     |
+| `ui`                       | `contributes.ui` と対で指定する必要があります（Desktop と Web Host の両方で描画されます）                      |
+| `composer-attachments`     | Desktop および Web Host のワークスペースタブからアクティブなコンポーザーへスニペットや差分を添付できます       |
+| `cli-ui`                   | `contributes.cli` と対で指定する必要があります                                                                 |
+| `provider`                 | `contributes.providers` と対で指定する必要があります。`@spiritagent/provider` ランタイム契約を実装します       |
+| `desktop-webview-debugger` | `desktop-webview-control` と併用すると、バックエンドが自身のタブの Web ビューでページスコープの CDP セッションを開けます（Desktop / Electron のみ） |
+| `mcp`                      | `contributes.mcp` と対で指定し、パッケージルートの `mcp.json` を読み込みます                                   |
+| `hooks`                    | `contributes.hooks` と対で指定し、パッケージルートの `hooks.json` を読み込みます                               |
+| `skills`                   | `contributes.skills` と対で指定し、`skills/<name>/SKILL.md` を読み込みます                                     |
+| `rules`                    | `contributes.rules` と対で指定し、パッケージルートの `AGENTS.md` を読み込みます                                |
+| `settings`                 | 宣言のみ。設定は `settingsSchema` から取得されます                                                             |
+| `secret-storage`           | `secretSlots` と一緒に使用されます                                                                             |
+| `automation-triggers`      | `contributes.automationTriggers` と一緒に使用されます                                                          |
 
-`desktop-ui` / `cli-ui` / `mcp` / `hooks` / `skills` / `rules` と対応する `contributes` は、両方存在するか、両方存在しないかのどちらかでなければなりません。
+`ui` / `cli-ui` / `provider` / `mcp` / `hooks` / `skills` / `rules` と対応する `contributes` は、両方存在するか、両方存在しないかのどちらかでなければなりません。
 
 ### アクティベーションイベント
 
-| イベント               | 発火タイミング                     |
-| ---------------------- | ---------------------------------- |
-| `onStartup`            | ホストのウォームアップ             |
-| `onExtensionInstalled` | インストール完了後                 |
-| `onSessionOpened`      | セッションがアクティブになったとき |
-| `onSessionReset`       | セッションのリセット               |
-| `onUserMessage`        | ユーザーがメッセージを送信したとき |
-| `onToolCall`           | ツールが実行されようとしているとき |
-| `onToolResult`         | ツールの結果が利用可能になったとき |
-| `onApprovalResolved`   | 承認の決定が解決されたとき         |
+| イベント               | 発火タイミング                                     |
+| ---------------------- | -------------------------------------------------- |
+| `onStartup`            | ホストのウォームアップ（プロバイダー拡張では禁止） |
+| `onExtensionInstalled` | インストール完了後                                 |
+| `onSessionOpened`      | セッションがアクティブになったとき                 |
+| `onSessionReset`       | セッションのリセット                               |
+| `onUserMessage`        | ユーザーがメッセージを送信したとき                 |
+| `onToolCall`           | ツールが実行されようとしているとき                 |
+| `onToolResult`         | ツールの結果が利用可能になったとき                 |
+| `onApprovalResolved`   | 承認の決定が解決されたとき                         |
 
-ホストは、拡張機能がイベントをリストし、読み取り可能な `main` を持っている場合に `activate` を呼び出します。
+ホストは、拡張機能がイベントをリストし、読み取り可能な `main` を持っている場合に `activate` を呼び出します。プロバイダー拡張機能（`provider`）は **`onStartup` を宣言できません**。リクエスト実行、カタログ更新、接続テスト、認可、ゲート制御された MCP 起動など必要時にのみ遅延アクティブ化されます。
 
-### `contributes.desktop`
+### `contributes.ui`
 
-`desktop-ui` が必要です。
+`ui` が必要です。
 
 | フィールド               | 説明                                                                                                                                   |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `css[].path`             | 必須。パッケージルートからの相対パスで指定する CSS ファイル                                                                            |
 | `css[].media`            | 任意。CSS メディアクエリ                                                                                                               |
-| `settingsPage`           | 任意。`true`、`{}`、または `{ title }` — Desktop の設定エントリを追加します                                                            |
+| `settingsPage`           | 任意。`true`、`{}`、または `{ title }` — Desktop と Web Host に設定エントリを追加します                                                |
 | `views[].id`             | 必須。kebab-case。拡張機能内で一意                                                                                                     |
 | `views[].path`           | 必須。パッケージルートからの相対パスの HTML ページ（`.html`）                                                                          |
 | `views[].title`          | 任意。Dialog のタイトル                                                                                                                |
@@ -178,9 +180,11 @@ my-extension/
 | `linkHandlers[].origins` | 必須。厳密な `http:` または `https:` オリジンの空でない配列（例：`["https://github.com"]`）                                            |
 | `linkHandlers[].tab`     | 必須。一致するリンクを開くための、同じ拡張機能内で宣言された `tabs[].id`                                                               |
 
-View と Tab は、JavaScript、CSS、依存関係を含む HTML ページです。ホストは `window.spirit.page` を提供します。View は `window.spirit.view.close(result)` で閉じます。`ready()` を待ち、描画後に `mounted()` を呼びます。パラメーター、言語、テーマの更新は `onContextChange()` で受け取ります。ホストの React import map は使用しません。`desktop-composer-attachments` も要求するタブは、差分やスニペットをアクティブなスレッドのコンポーザーへ直接挿入できます。
+View と Tab は、JavaScript、CSS、依存関係を含む HTML ページです。ホストは `window.spirit.page` を提供します。View は `window.spirit.view.close(result)` で閉じます。`ready()` を待ち、描画後に `mounted()` を呼びます。パラメーター、言語、テーマの更新は `onContextChange()` で受け取ります。ホストの React import map は使用しません。`composer-attachments` も要求するタブは、差分やスニペットをアクティブなスレッドのコンポーザーへ直接挿入できます。
 
-拡張機能が所有する Desktop モーダルビュー（`host.ui.open` または `spirit/ui/open` で開く `contributes.desktop.views`）は、標準の **MCP Apps** とは別です: MCP Apps は任意の MCP サーバーが提供する `ui://` HTML リソースであり、拡張機能 UI ビューを宣言することなく、サンドボックス化されたツールカード、PiP ウィンドウ、フルスクリーン、またはワークスペースの **MCP App** タブ内に描画されます。[MCP Apps](../customize/mcp.mdx#mcp-apps) を参照してください。
+**Desktop と Web Host の同格対応:** **Desktop** と **Web Host** はどちらも第一級の拡張機能 UI クライアントです。Web Host では `packages/http` が `{spiritDataDir}/extensions/` からビュー・タブ・タブアイコンのアセットを直接配信し、不透明オリジンの `sandbox="allow-scripts"` iframe（`allow-same-origin` なし、認証済みスコープ付与のもとで CSP とパス逸脱検証を適用）で描画し、ビュー・タブ・アクション要求をデーモンへ転送します。デーモンはホスト API（`ui.open`、`tabs.*`、`showMessageBox`、`openExternal`、`automationTriggers.*`）を機能ベースのリバース RPC で操作元 UI クライアントへルーティングします。`webViews.*` のみブラウザーに `<webview>` 相当が存在しない物理的制約により Electron 専用となり、Web Host では明示的なエラーを返しますが拡張機能の残りの機能はそのまま動作します。
+
+拡張機能が所有するモーダルビュー（`host.ui.open` または `spirit/ui/open` で開く `contributes.ui.views`）は、標準の **MCP Apps** とは別です: MCP Apps は任意の MCP サーバーが提供する `ui://` HTML リソースであり、拡張機能 UI ビューを宣言することなく、サンドボックス化されたツールカード、PiP ウィンドウ、フルスクリーン、またはワークスペースの **MCP App** タブ内に描画されます。[MCP Apps](../customize/mcp.mdx#mcp-apps) を参照してください。
 
 ### `contributes.cli`
 
@@ -239,11 +243,11 @@ View と Tab は、JavaScript、CSS、依存関係を含む HTML ページです
 
 拡張機能が有効なときだけセッションに overlay され、**設定 → MCP | フック | スキル | Rules** には出ません。名前の衝突は workspace > user > extension です。
 
-`tools/call` 中、クライアントが `experimental["spirit/ui"]` を宣言していれば、同梱 MCP は JSON-RPC の `spirit/ui/open`（`{ viewId, params }`）を送れます。{{product.name|mdx}} は同じ拡張機能の `contributes.desktop.views` だけを開きます。ユーザー / ワークスペース MCP は拒否されます。Dialog はその `tools/call` をブロックし、`close(result)` は同じリクエストに戻ります。ウィンドウのないホストは `{ "kind": "unavailable", "reason": "host-has-no-ui" }` を返し、ツール側でフォールバックします。拡張機能が所有する Desktop モーダルビューではなく MCP サーバーが直接提供するインタラクティブなツール UI には、標準の [MCP Apps](../customize/mcp.mdx#mcp-apps)（`ui://` リソース）を使用してください。
+`tools/call` 中、クライアントが `experimental["spirit/ui"]` を宣言していれば、同梱 MCP は JSON-RPC の `spirit/ui/open`（`{ viewId, params }`）を送れます。{{product.name|mdx}} は同じ拡張機能の `contributes.ui.views` だけを開きます。ユーザー / ワークスペース MCP は拒否されます。Dialog はその `tools/call` をブロックし、`close(result)` は同じリクエストに戻ります。UI を持たないホストは `{ "kind": "unavailable", "reason": "host-has-no-ui" }` を返し、ツール側でフォールバックします。拡張機能が所有するモーダルビューではなく MCP サーバーが直接提供するインタラクティブなツール UI には、標準の [MCP Apps](../customize/mcp.mdx#mcp-apps)（`ui://` リソース）を使用してください。
 
 ### 拡張機能がホストする MCP サーバー
 
-`mcp.json` で `"transport": { "type": "extension" }` を指定したサーバーは、プロセスや URL ではなく拡張機能の内部で動作します。`mcpServers` からサーバー名をキーにしてファクトリをエクスポートしてください。{{product.name|mdx}} は MCP クライアント接続ごとに一度それを呼び出し、返されたサーバーを MCP SDK の `Transport` と同じ形のトランスポートに接続するため、SDK の `McpServer` をそのまま使えます。
+`mcp.json` で `"transport": { "type": "extension" }` を指定したサーバーは、独立したプロセスや URL ではなくデーモン内の拡張機能バックエンドで動作します。`mcpServers` からサーバー名をキーにしてファクトリをエクスポートしてください。{{product.name|mdx}} は MCP クライアント接続ごとに一度それを呼び出し、返されたサーバーを MCP SDK の `Transport` と同じ形のトランスポートに接続するため、SDK の `McpServer` をそのまま使えます。
 
 ```json
 {
@@ -265,7 +269,9 @@ export const mcpServers = {
 };
 ```
 
-Desktop では、`host` は Desktop のアクションホスト（`tabs`、`webViews`、`ui`、`openExternal`）です。ウィンドウに紐付かないため、タブ API はデフォルトでフォーカス中のウィンドウを対象にします。Desktop はデーモンとの接続を通じて、同じデーモン上の CLI セッションを含むすべてのセッションにこれらのツールを提供し、Desktop が起動していない間はツールが消えます。Desktop が提供していないときは、`cli` ホストをサポートする拡張機能のサーバーがデーモン自身で動作し、`host` は `{}` になります。
+拡張機能バックエンドは単一の常駐デーモン内で動作し、機能ベースのリバース RPC を介して操作元 UI クライアント（Desktop または Web Host）のホスト API（`ui.open`、`tabs.*`、`showMessageBox`、`openExternal`）を呼び出します。`webViews.*` は Electron（Desktop）専用です。要求元クライアントが未対応の API（純粋な CLI や ACP セッションなど）を呼ぶと明示的なエラーで失敗します。
+
+**プロバイダーインスタンスによるゲート制御（`requiresProviderInstance`）:** プロバイダー拡張機能は `contributes.mcp[]` の `extension` トランスポートエントリに `"requiresProviderInstance": "<providerId>"` を宣言できます。該当プロバイダーに認証情報設定済みのインスタンスが 1 つ以上存在すると、ホストが拡張機能 ID で分岐することなくワークスペース全体でその MCP サーバーを遅延有効化します。
 
 ### リソース単位の承認（`spirit/access`）
 
@@ -300,11 +306,20 @@ Desktop では、`host` は Desktop のアクションホスト（`tabs`、`webV
 
 ### `secretSlots`
 
-`secretSlots` is a string array of extension-private credential keys; it does not create a generic Settings editor. Only the extension backend can use `secrets.get/has/set/delete`. Empty values are rejected and all other values are preserved exactly. Removed slots are deleted on update, declared credentials are deleted before uninstall, and disabling preserves them.
+`secretSlots` は拡張機能専用の認証情報キーの文字列配列です。設定画面に汎用エディターは作成されず、拡張機能バックエンドのみが `secrets.get/has/set/update/delete` でアクセスできます。空文字列は拒否され、その他の値はそのまま保持されます。更新時に削除されたスロットは消去され、アンインストール前にすべての宣言済み認証情報が削除され、無効化では保持されます。
 
-### `authorizations` and `automationTriggers`
+### `authorizations` と `automationTriggers`
 
-See the English guide for the Authorization action/view-session contract and the Automation Trigger `validate/menu/poll` provider contract, including Native menu nodes, namespaced trigger kinds, baselines, and atomic event checkpoints.
+`contributes.authorizations[]` は `scope: "extension"`（デフォルト — 拡張機能詳細ページの認可ボタン）と `scope: "provider-instance"`（詳細ページには表示されず、`contributes.providers[].authorization` から参照されてプロバイダー接続フロー内で直接開始。`ProviderImplementation.authorize(ctx)` が `open-url` / `device-code` などのヘッドレスステップを返し、Desktop・Web Host・Rust CLI・ACP `--setup` すべてでインスタンス単位の認証情報を保存）をサポートします。オートメーショントリガーの `validate/menu/poll` 契約の詳細は英語版ガイドを参照してください。
+
+### `contributes.providers`
+
+`provider` 機能が必要です。{{product.name|mdx}} のすべてのモデルプロバイダー（組み込み `built-in/<id>` もサードパーティも）は、ホスト特権を持たない通常の拡張機能です:
+
+- **静的メタデータとクロスクライアントフォーム:** `capabilities`（`chat`、`jsonSchema`、`imageGeneration`、`videoGeneration`、`catalog`）、`models`（`{ catalog, manual }`）、`credentialSlots`、静的な `configSchema`、宣言的な `connectForm`（`string`、`secret`、`select`、`boolean`、`number`、`url`、`text`、任意の `visibleWhen`）を宣言します。接続ピッカーを開いただけでは拡張機能 JS は一切実行されません。任意の `setupView`（`contributes.ui.views[].id`）は Desktop と Web Host の両方で動作しますが、Rust CLI と ACP `--setup` のため `connectForm` は常に必須です。
+- **ランタイム契約（`@spiritagent/provider`）:** `activate()` から `providers: { [providerId]: ProviderImplementation }` を返します。ランタイム依存ゼロのルート `@spiritagent/provider` から契約型をインポートし、必要に応じて `@spiritagent/provider/presets/*`（`chat-completions`、`responses`、`messages`、`openai-images`）や `@spiritagent/provider/model-knowledge` をバンドルできます。HTTP クライアントや SDK には必ず `ctx.fetch` を渡し、ワークスペースのパスを直接読まず `ctx.assets` を使用してください。
+- **`onStartup` 禁止:** プロバイダー拡張機能は `onStartup` を宣言できません（ビルド・インストール検証で拒否）。常にオンデマンドで遅延アクティブ化されます。
+- **ネイティブ `.node` アドオン禁止と自己完結バンドル:** デーモンの Node/V8 ABI は起動元に依存するため、ネイティブ `.node` バイナリは禁止です。各プロバイダー拡張機能は `node:*` のみを external とするミニファイ済み自己完結 ESM バンドルとしてビルドしてください。
 
 ## `activate`
 
@@ -319,7 +334,7 @@ See the English guide for the Authorization action/view-session contract and the
 | フィールド        | 説明                                                                                                                                      |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `extension`       | `{ id, name, version, directoryPath, manifestPath, main }`                                                                                |
-| `host`            | ホストAPI。デスクトップは `showMessageBox` と `ui.open` sessions (`result` / `close(result)`) and `openExternal` を実装します。CLIは `{}` |
+| `host`            | 機能ルーティング型リバース RPC ホスト API（Desktop と Web Host で `ui.open`、`tabs.*`、`showMessageBox`、`openExternal`、`automationTriggers.*` を実装、`webViews.*` は Desktop/Electron 専用、未対応時は明示的エラー） |
 | `log`             | `(message: string) => void`                                                                                                               |
 | `settings`        | `get(key)`, `getAll()`, `set(key, value)`, `setAll(values)`                                                                               |
 | `secrets`         | `get(key)`, `has(key)`, `set(key, value)`, `update(key, updater)`, `delete(key)` — キーは `secretSlots` で宣言されている必要があります |
@@ -335,9 +350,10 @@ See the English guide for the Authorization action/view-session contract and the
 | `getSystemPrompt` | `() => string \| Promise<string>`。存在する場合は `systemPrompt` の代わりに使用されます |
 | `onEvent`         | `(event) => void`                                                                       |
 | `mcpServers`      | `extension` トランスポートの MCP サーバー用ファクトリ。サーバー名をキーにします         |
+| `providers`       | `contributes.providers[].id` をキーにした `ProviderImplementation` マップ               |
 | `dispose`         | `() => void`。削除または再読み込み時に呼び出されます                                    |
 
-### デスクトップ `host.showMessageBox`
+### `host.showMessageBox`
 
 | フィールド  | 説明                                                 |
 | ----------- | ---------------------------------------------------- |

@@ -3,12 +3,13 @@ title: 擴充功能
 description: 用 npm create 精靈或手動建立擴充功能，並搭建你自己的遠端擴充功能市場。
 ---
 
-擴充功能是一個資料夾：內含 `{{product.workspaceDataFolderName}}/extension.json`（{{product.name|mdx}} 宣言轉儲）與一個純 npm 的 `package.json`。{{product.name|mdx}} 按使用者、按主機安裝擴充功能，不放在工作區 `{{product.workspaceDataFolderName}}/` 下，並按來源市場對每次安裝做隔離：安裝身份為 `(源 id, name)`。
+擴充功能是一個資料夾：內含 `{{product.workspaceDataFolderName}}/extension.json`（{{product.name|mdx}} 宣言轉儲）與一個純 npm 的 `package.json`。{{product.name|mdx}} 按使用者將擴充功能安裝於由守護程式統一管理的單一目録樹中，不放在工作區 `{{product.workspaceDataFolderName}}/` 下，並按來源市場對每次安裝做隔離：安裝身份為 `(源 id, name)`。
 
-| 主機    | 路徑                                                    |
-| ------- | ------------------------------------------------------- |
-| Desktop | `{spiritDataDir}/extensions/desktop/<sourceId>/<name>/` |
-| CLI     | `{spiritDataDir}/extensions/cli/<sourceId>/<name>/`     |
+```text
+{spiritDataDir}/extensions/<sourceId>/<name>/
+```
+
+`supportedHosts` 宣告哪些客戶端能算繪擴充功能的 UI 貢獻，不再作為安裝門檻。
 
 這與 [技能](../customize/skills.mdx)（`SKILL.md` 資料夾）、[MCP](../customize/mcp.mdx)（外部伺服器）、[掛鉤](../customize/hooks.mdx)（`hooks.json` 腳本）不同。`contributes.cli.hooks` 用來為 CLI TUI 插槽加樣式，不是 `hooks.json`。擴充功能也可以在宣告 `mcp`、`hooks`、`skills` 或 `rules` 後，用同樣的檔案規範捆綁這些資源。
 
@@ -121,47 +122,48 @@ my-extension/
 
 ### 功能
 
-| 值                    | 執行環境                                                        |
-| --------------------- | --------------------------------------------------------------- |
-| `system-prompt`       | 需要搭配 `main` 才能貢獻系統提示片段                            |
-| `desktop-ui`                   | 必須與 `contributes.desktop` 配對                                        |
-| `desktop-composer-attachments` | 允許 Desktop 工作區分頁將程式碼片段或差異附加至使用中的 composer         |
-| `cli-ui`                       | 必須與 `contributes.cli` 配對                                            |
-| `desktop-webview-debugger`     | 與 `desktop-webview-control` 一起宣告時，允許後端在自己分頁的 Web 檢視上開啟頁面層級的 CDP 工作階段 |
-| `mcp`                 | 必須與 `contributes.mcp` 配對；載入套件根目錄 `mcp.json`        |
-| `hooks`               | 必須與 `contributes.hooks` 配對；載入套件根目錄 `hooks.json`    |
-| `skills`              | 必須與 `contributes.skills` 配對；載入 `skills/<name>/SKILL.md` |
-| `rules`               | 必須與 `contributes.rules` 配對；載入套件根目錄 `AGENTS.md`       |
-| `settings`            | 僅宣告。設定來自 `settingsSchema`                               |
-| `secret-storage`      | 與 `secretSlots` 搭配使用                                       |
-| `automation-triggers` | Used with `contributes.automationTriggers`                      |
+| 值                         | 執行環境                                                                                      |
+| -------------------------- | --------------------------------------------------------------------------------------------- |
+| `system-prompt`            | 需要搭配 `main` 才能貢獻系統提示片段                                                          |
+| `ui`                       | 必須與 `contributes.ui` 配對（Desktop 與 Web Host 皆支援算繪）                                |
+| `composer-attachments`     | 允許 Desktop 與 Web Host 工作區分頁將程式碼片段或差異附加至使用中的 composer                  |
+| `cli-ui`                   | 必須與 `contributes.cli` 配對                                                                 |
+| `provider`                 | 必須與 `contributes.providers` 配對；實作 `@spiritagent/provider` 執行階段契約                |
+| `desktop-webview-debugger` | 與 `desktop-webview-control` 一起宣告時，允許後端在自己分頁的 Web 檢視上開啟頁面層級的 CDP 工作階段（僅限 Desktop / Electron） |
+| `mcp`                      | 必須與 `contributes.mcp` 配對；載入套件根目錄 `mcp.json`                                      |
+| `hooks`                    | 必須與 `contributes.hooks` 配對；載入套件根目錄 `hooks.json`                                  |
+| `skills`                   | 必須與 `contributes.skills` 配對；載入 `skills/<name>/SKILL.md`                               |
+| `rules`                    | 必須與 `contributes.rules` 配對；載入套件根目錄 `AGENTS.md`                                   |
+| `settings`                 | 僅宣告。設定來自 `settingsSchema`                                                             |
+| `secret-storage`           | 與 `secretSlots` 搭配使用                                                                     |
+| `automation-triggers`      | 與 `contributes.automationTriggers` 搭配使用                                                  |
 
-`desktop-ui` / `cli-ui` / `mcp` / `hooks` / `skills` / `rules` 和對應的 `contributes` 項必須同時存在或同時不存在。
+`ui` / `cli-ui` / `provider` / `mcp` / `hooks` / `skills` / `rules` 和對應的 `contributes` 項必須同時存在或同時不存在。
 
 ### 啟動事件
 
-| 事件                   | 觸發時機         |
-| ---------------------- | ---------------- |
-| `onStartup`            | 主機預熱         |
-| `onExtensionInstalled` | 安裝完成之後     |
-| `onSessionOpened`      | 會話變為啟用狀態 |
-| `onSessionReset`       | 會話重置         |
-| `onUserMessage`        | 使用者提交訊息   |
-| `onToolCall`           | 工具即將執行     |
-| `onToolResult`         | 工具結果可用時   |
-| `onApprovalResolved`   | 核准決定已解決時 |
+| 事件                   | 觸發時機                         |
+| ---------------------- | -------------------------------- |
+| `onStartup`            | 主機預熱（供應商擴充功能禁止宣告） |
+| `onExtensionInstalled` | 安裝完成之後                     |
+| `onSessionOpened`      | 會話變為啟用狀態                 |
+| `onSessionReset`       | 會話重置                         |
+| `onUserMessage`        | 使用者提交訊息                   |
+| `onToolCall`           | 工具即將執行                     |
+| `onToolResult`         | 工具結果可用時                   |
+| `onApprovalResolved`   | 核准決定已解決時                 |
 
-當擴充功能列出事件且具有可讀的 `main` 時，主機會呼叫 `activate`。
+當擴充功能列出事件且具有可讀的 `main` 時，主機會呼叫 `activate`。供應商擴充功能（`provider` 能力）**禁止**宣告 `onStartup`——它們僅在按需觸發時（執行回合、重新整理目錄、測試連線、授權或受門控的 MCP 啟動）延遲啟用。
 
-### `contributes.desktop`
+### `contributes.ui`
 
-需要 `desktop-ui`。
+需要 `ui`。
 
 | 欄位                     | 描述                                                                                                                         |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
 | `css[].path`             | 必填。相對於套件根目錄的 CSS 檔案                                                                                            |
 | `css[].media`            | 選填。CSS media query                                                                                                        |
-| `settingsPage`           | 選填。`true`、`{}` 或 `{ title }` — 新增 Desktop 設定項目                                                                    |
+| `settingsPage`           | 選填。`true`、`{}` 或 `{ title }` — 在 Desktop 與 Web Host 設定中新增項目                                                    |
 | `views[].id`             | 必填。kebab-case，同一擴充內唯一                                                                                             |
 | `views[].path`           | 必填。相對於套件根目錄的 HTML 頁面（`.html`）                                                                                |
 | `views[].title`          | 選填。Dialog 標題                                                                                                            |
@@ -178,9 +180,11 @@ my-extension/
 | `linkHandlers[].origins` | 必填。非空的精確 `http:` 或 `https:` 來源陣列（例如 `["https://github.com"]`）                                               |
 | `linkHandlers[].tab`     | 必填。同一擴充內已宣告的 `tabs[].id`，用於開啟相符的連結                                                                     |
 
-View 與 Tab 都是自帶 JavaScript、CSS 和依賴的 HTML 頁面。宿主提供 `window.spirit.page`；View 透過 `window.spirit.view.close(result)` 關閉。等待 `ready()`，渲染後呼叫 `mounted()`，透過 `onContextChange()` 接收參數、語言和主題更新。宿主不再提供 React import map。同時請求 `desktop-composer-attachments` 的 Tab 可以將差異或程式碼片段直接插入使用中執行緒的 composer。
+View 與 Tab 都是自帶 JavaScript、CSS 和依賴的 HTML 頁面。宿主提供 `window.spirit.page`；View 透過 `window.spirit.view.close(result)` 關閉。等待 `ready()`，渲染後呼叫 `mounted()`，透過 `onContextChange()` 接收參數、語言和主題更新。宿主不再提供 React import map。同時請求 `composer-attachments` 的 Tab 可以將差異或程式碼片段直接插入使用中執行緒的 composer。
 
-擴充功能擁有的 Desktop 強制回應視窗（`contributes.desktop.views`，透過 `host.ui.open` 或 `spirit/ui/open` 開啟）與標準的 **MCP Apps** 分開運作：MCP Apps 是由任何 MCP 伺服器提供的 `ui://` HTML 資源，會在沙箱化的工具卡片、子母畫面（PiP）視窗、全螢幕或工作區 **MCP App** 分頁中算繪，無需宣告擴充功能 UI 檢視。請參閱 [MCP Apps](../customize/mcp.mdx#mcp-apps)。
+**Desktop 與 Web Host 同等支援：** **Desktop** 與 **Web Host** 同為一等擴充功能 UI 客戶端。在 Web Host 上，`packages/http` 直接從 `{spiritDataDir}/extensions/` 提供 view、tab 與分頁圖示資源，頁面在具不透明來源的 `sandbox="allow-scripts"` iframe 中執行（不含 `allow-same-origin`，並在已驗證的作用域授權下執行 CSP 與防路徑逃逸檢查），並將 view / tab / action 請求轉送至守護程式。守護程式依能力透過反向 RPC 將主機 API（`ui.open`、`tabs.*`、`showMessageBox`、`openExternal`、`automationTriggers.*`）路由至發起互動的 UI 客戶端。僅 `webViews.*` 因瀏覽器無 `<webview>` 實體對等物而限於 Electron，在 Web Host 上會以明確錯誤失敗，其餘功能皆正常運作。
+
+擴充功能擁有的強制回應檢視（`contributes.ui.views`，透過 `host.ui.open` 或 `spirit/ui/open` 開啟）與標準的 **MCP Apps** 分開運作：MCP Apps 是由任何 MCP 伺服器提供的 `ui://` HTML 資源，會在沙箱化的工具卡片、子母畫面（PiP）視窗、全螢幕或工作區 **MCP App** 分頁中算繪，無需宣告擴充功能 UI 檢視。請參閱 [MCP Apps](../customize/mcp.mdx#mcp-apps)。
 
 ### `contributes.cli`
 
@@ -239,11 +243,11 @@ Token 角色：`default`、`primary`、`secondary`、`muted`、`accent`、`succe
 
 擴充功能啟用後，這些貢獻會 overlay 進工作階段執行階段，**不會**出現在 **設定 → MCP | 掛鉤 | 技能 | Rules**。同名衝突：工作區優先於使用者，使用者優先於擴充功能。
 
-在 `tools/call` 期間，若客戶端宣告了 `experimental["spirit/ui"]`，捆綁 MCP 可發出 JSON-RPC 請求 `spirit/ui/open`（`{ viewId, params }`）。{{product.name|mdx}} 只開啟同一擴充功能在 `contributes.desktop.views` 宣告的 View；使用者/工作區 MCP 一律拒絕。Dialog 會擋住這次 `tools/call`，`close(result)` 的結果回到同一條請求。無視窗宿主回傳 `{ "kind": "unavailable", "reason": "host-has-no-ui" }`，工具應自行降級。若需由 MCP 伺服器直接提供的互動式工具 UI，而非擴充功能擁有的 Desktop 強制回應視窗，請改用標準的 [MCP Apps](../customize/mcp.mdx#mcp-apps)（`ui://` 資源）。
+在 `tools/call` 期間，若客戶端宣告了 `experimental["spirit/ui"]`，捆綁 MCP 可發出 JSON-RPC 請求 `spirit/ui/open`（`{ viewId, params }`）。{{product.name|mdx}} 只開啟同一擴充功能在 `contributes.ui.views` 宣告的 View；使用者/工作區 MCP 一律拒絕。Dialog 會擋住這次 `tools/call`，`close(result)` 的結果回到同一條請求。無 UI 宿主回傳 `{ "kind": "unavailable", "reason": "host-has-no-ui" }`，工具應自行降級。若需由 MCP 伺服器直接提供的互動式工具 UI，而非擴充功能擁有的強制回應檢視，請改用標準的 [MCP Apps](../customize/mcp.mdx#mcp-apps)（`ui://` 資源）。
 
 ### 擴充功能內託管的 MCP 伺服器
 
-`mcp.json` 中 `"transport": { "type": "extension" }` 的伺服器在擴充功能內部執行，而不是作為獨立處理程序或 URL。在 `mcpServers` 中以伺服器名稱匯出工廠函式；{{product.name|mdx}} 每建立一個 MCP 客戶端連線就呼叫一次，並將回傳的伺服器連接到與 MCP SDK `Transport` 同形的傳輸上，因此 SDK 的 `McpServer` 可直接使用。
+`mcp.json` 中 `"transport": { "type": "extension" }` 的伺服器在守護程式的擴充功能後端內執行，而不是作為獨立處理程序或 URL。在 `mcpServers` 中以伺服器名稱匯出工廠函式；{{product.name|mdx}} 每建立一個 MCP 客戶端連線就呼叫一次，並將回傳的伺服器連接到與 MCP SDK `Transport` 同形的傳輸上，因此 SDK 的 `McpServer` 可直接使用。
 
 ```json
 {
@@ -265,7 +269,9 @@ export const mcpServers = {
 };
 ```
 
-在 Desktop 上，`host` 是 Desktop 動作宿主（`tabs`、`webViews`、`ui`、`openExternal`）。它不綁定視窗，因此分頁 API 預設作用於目前聚焦的視窗。Desktop 透過與守護程式的連線將這些工具提供給所有工作階段，包括同一守護程式上的 CLI 工作階段；Desktop 未執行時這些工具會消失。Desktop 未提供時，支援 `cli` 宿主的擴充功能的伺服器由守護程式本身執行，`host` 為 `{}`。
+擴充功能後端執行於單一常駐守護程式中，透過依能力路由的反向 RPC 呼叫發起互動的 UI 客戶端（Desktop 或 Web Host）之主機 API（`ui.open`、`tabs.*`、`showMessageBox`、`openExternal`）。`webViews.*` 僅限 Electron（Desktop）；當發起客戶端不支援某 API（例如純 CLI 或 ACP 工作階段）時，呼叫會以明確錯誤失敗。
+
+**供應商執行個體門控（`requiresProviderInstance`）：** 供應商擴充功能可在 `contributes.mcp[]` 的 `extension` 傳輸條目宣告 `"requiresProviderInstance": "<providerId>"`。只要該供應商貢獻至少有一個已設定憑證的執行個體，主機便會於工作區全域按需延遲載入該 MCP 伺服器，無須依擴充功能身份做任何分支。
 
 ### 依資源核准（`spirit/access`）
 
@@ -302,9 +308,18 @@ export const mcpServers = {
 
 `secretSlots` 是擴充功能私有的憑證鍵字串陣列；它不會在「設定」中建立通用的設定編輯器。僅擴充功能後端能透過 `secrets.get/has/set/update/delete` 讀取或寫入這些值。空值會被拒絕，其餘值會原樣保留。`update(slot, current => next)` 會在擴充功能宿主程序之間序列化讀取／修改／寫入週期；回傳 `undefined` 會刪除該機密，回傳目前值則不執行寫入。更新擴充功能時會刪除已移除的槽位，解除安裝前會刪除所有宣告的憑證，停用則會保留它們。
 
-### `authorizations` and `automationTriggers`
+### `authorizations` 與 `automationTriggers`
 
-See the English guide for the Authorization action/view-session contract and the Automation Trigger `validate/menu/poll` provider contract, including Native menu nodes, namespaced trigger kinds, baselines, and atomic event checkpoints.
+`contributes.authorizations[]` 支援 `scope: "extension"`（預設，顯示於擴充功能詳細頁）與 `scope: "provider-instance"`（不顯示於詳細頁，由 `contributes.providers[].authorization` 參照並於連線供應商流程中直接啟動，透過 `ProviderImplementation.authorize(ctx)` 產出 `open-url` / `device-code` 等無頭步驟，於 Desktop、Web Host、Rust CLI 與 ACP `--setup` 皆可完成並依執行個體寫入憑證）。自動化觸發器的 `validate/menu/poll` 契約請參閱英文版說明。
+
+### `contributes.providers`
+
+需要 `provider` 能力。{{product.name|mdx}} 中的每個模型供應商（內建 `built-in/<id>` 或第三方）皆為不具任何主機特權的標準擴充功能：
+
+- **靜態中繼資料與跨端表單：** 宣告 `capabilities`（`chat`、`jsonSchema`、`imageGeneration`、`videoGeneration`、`catalog`）、`models`（`{ catalog, manual }`）、`credentialSlots`、靜態 `configSchema` 與宣告式 `connectForm`（`string`、`secret`、`select`、`boolean`、`number`、`url`、`text`，支援 `visibleWhen`）。開啟連線選擇器不執行任何擴充功能 JS。選填的 `setupView` 參照 `contributes.ui.views[].id` 並於 Desktop 與 Web Host 皆可用，但仍必須同時提供 `connectForm` 以支援 Rust CLI 與 ACP `--setup`。
+- **執行階段契約（`@spiritagent/provider`）：** 從 `activate()` 回傳 `providers: { [providerId]: ProviderImplementation }`。零執行階段相依的根套件 `@spiritagent/provider` 提供契約型別，並可按需選用 `@spiritagent/provider/presets/*`（`chat-completions`、`responses`、`messages`、`openai-images`）或 `@spiritagent/provider/model-knowledge`。務必將 `ctx.fetch` 傳入 HTTP 客戶端或 SDK，並透過 `ctx.assets` 讀寫附件，不得直接讀取工作區路徑。
+- **禁止 `onStartup`：** 供應商擴充功能不得宣告 `onStartup`（建置與安裝驗證會拒絕），一律按需延遲啟用。
+- **禁止原生 `.node` 套件並自包含封裝：** 守護程式的 Node/V8 ABI 取決於啟動方，建置檢查禁止供應商擴充功能攜帶原生 `.node` 模組；請封裝為壓縮後的自包含 ESM bundle（僅將 `node:*` 設為 external）。
 
 ## `activate`
 
@@ -319,7 +334,7 @@ See the English guide for the Authorization action/view-session contract and the
 | 欄位              | 說明                                                                                                                       |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `extension`       | `{ id, name, version, directoryPath, manifestPath, main }`                                                                 |
-| `host`            | 主機 API。Desktop 實作 `showMessageBox` 與 `ui.open` sessions (`result` / `close(result)`) and `openExternal`。CLI 為 `{}` |
+| `host`            | 依能力路由的反向 RPC 主機 API（Desktop 與 Web Host 皆實作 `ui.open`、`tabs.*`、`showMessageBox`、`openExternal`、`automationTriggers.*`；`webViews.*` 僅限 Desktop / Electron；不可用時明確報錯） |
 | `log`             | `(message: string) => void`                                                                                                |
 | `settings`        | `get(key)`、`getAll()`、`set(key, value)`、`setAll(values)`                                                                |
 | `secrets`         | `get(key)`、`has(key)`、`set(key, value)`、`update(key, updater)`、`delete(key)` — 金鑰必須在 `secretSlots` 中宣告         |
@@ -335,9 +350,10 @@ See the English guide for the Authorization action/view-session contract and the
 | `getSystemPrompt` | `() => string \| Promise<string>`。當存在時，用來取代 `systemPrompt` |
 | `onEvent`         | `(event) => void`                                                    |
 | `mcpServers`      | `extension` 傳輸 MCP 伺服器的工廠函式，以伺服器名稱為鍵              |
+| `providers`       | `ProviderImplementation` 對應表，以 `contributes.providers[].id` 為鍵 |
 | `dispose`         | `() => void`。在移除或重新載入時呼叫                                 |
 
-### Desktop `host.showMessageBox`
+### `host.showMessageBox`
 
 | 欄位        | 描述                                                 |
 | ----------- | ---------------------------------------------------- |

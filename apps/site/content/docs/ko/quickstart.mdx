@@ -73,13 +73,13 @@ TUI는 현재 디렉터리를 작업 공간으로 사용합니다.
 </Tab>
   <Tab value="CLI">
 
-TUI에서 `/model add`를 실행하여 대화형 연결 마법사를 여세요. 셸에서 비대화형으로 모델을 추가하려면 `<name>`과 공급자 플래그를 전달하세요:
+TUI에서 `/model add`를 실행하여 대화형 연결 마법사를 여세요. 셸에서 모델을 추가하려면 `<name>`과 `--provider <id>`를 전달하세요(비밀 값은 대화형으로 입력하거나 환경 변수에 바인딩하며 CLI 인자로 전달하지 않습니다):
 
 ```bash
-spirit model add <name> --provider <id> --key <key>
+spirit model add <name> --provider <id> --credential-env apiKey=<ENV_VAR>
 ```
 
-`SPIRIT_API_KEY` 및 `SPIRIT_API_BASE`는 일회용이 필요할 때 해당 프로세스의 저장된 키와 기본 URL을 재정의합니다.
+공급자별 필드(사이트, 리전, 기본 URL 등)는 `--option key=value`로 전달하고, `--credential-env`를 생략하면 대화형으로 자격 증명을 입력해 키링에 저장합니다.
 
 </Tab>
 </Tabs>

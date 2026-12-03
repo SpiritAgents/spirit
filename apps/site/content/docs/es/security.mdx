@@ -7,14 +7,12 @@ description: Llavero, aprobaciones, confianza en el espacio de trabajo, Control 
 
 El llavero del sistema operativo es el almacén de secretos predeterminado para las claves de API de proveedores, las credenciales de Bedrock / Vertex, los paquetes de **OAuth de ChatGPT** y los secretos de extensiones (incluidos los tokens OAuth para conectores integrados como GitHub, Exa, Linear, Notion y Vercel). El nombre del servicio es `{{product.name}}`.
 
-- Las claves de proveedor escritas por el asistente de conexión usan `provider::{id}` — una por entrada de proveedor en `config.json`.
-- Los slots de credenciales compuestas (como IAM de Bedrock o una cuenta de servicio de Vertex) usan `provider::{id}::{slot}`.
-- **OAuth de ChatGPT** almacena su paquete OAuth renovable bajo `provider::{id}::oauth`.
+- Las credenciales de proveedor escritas por el flujo de conexión o autorización usan `provider::{id}::{slot}` (por ejemplo `provider::{id}::apiKey` para claves API, `provider::{id}::oauth` para **OAuth de ChatGPT** y entradas por slot para credenciales compuestas como IAM de Bedrock o una cuenta de servicio de Vertex).
 - Los secretos de extensiones usan `extension::{extensionId}::secret::{slot}`.
 
 Los secretos grandes pueden dividirse en el llavero.
 
-`config.json` contiene entradas de proveedor y referencias de modelos, no secretos de forma predeterminada — aunque se admiten canales explícitos de credenciales cuando se configuran intencionalmente: una referencia a variable de entorno (`apiKeyEnv` / `env`), una referencia a llavero externo (`apiKeyKeyring` / `keyring`) o una escotilla de escape en texto plano (`apiKey` / `value`, no recomendada). Ver [Config](./config.mdx).
+`config.json` contiene entradas de proveedor y referencias de modelos, no secretos de forma predeterminada — aunque se admiten canales explícitos de credenciales bajo `credentials.<slot>` cuando se configuran intencionalmente: una referencia a variable de entorno (`credentials.<slot>.env`), una referencia a llavero externo (`credentials.<slot>.keyring`) o una escotilla de escape en texto plano (`credentials.<slot>.value`, no recomendada). Ver [Config](./config.mdx).
 
 Los secretos nunca se escriben en instantáneas, difusiones, registros ni cargas de error de dominio.
 

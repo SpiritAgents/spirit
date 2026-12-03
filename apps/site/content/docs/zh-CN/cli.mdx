@@ -1,6 +1,6 @@
 ---
 title: CLI
-description: TUI、非交互 -p、SPIRIT_API_KEY / SPIRIT_API_BASE，以及共用守护进程。
+description: TUI、非交互 -p、环境变量，以及共用守护进程。
 ---
 
 CLI 是终端宿主。用[安装脚本](./install/cli.mdx)安装。它与 [Desktop](./desktop.mdx) 连同一套守护进程。
@@ -28,12 +28,12 @@ spirit -p "your prompt here"
 
 ## 环境变量
 
-| 变量              | 作用                                                         |
-| ----------------- | ------------------------------------------------------------ |
-| `SPIRIT_API_KEY`  | 本进程的 API Key。优先级：环境变量 → 模型钥匙串 → 全局钥匙串 |
-| `SPIRIT_API_BASE` | 覆盖 API Base URL                                            |
-| `SPIRIT_DATA_DIR` | 数据目录（与 Desktop 同一份）                                |
-| `SPIRIT_HOME`     | CLI 二进制安装根（bin/ 和 cli/），独立于共享数据设置         |
+| 变量              | 作用                                                 |
+| ----------------- | ---------------------------------------------------- |
+| `SPIRIT_DATA_DIR` | 数据目录（与 Desktop 同一份）                        |
+| `SPIRIT_HOME`     | CLI 二进制安装根（bin/ 和 cli/），独立于共享数据设置 |
+
+旧版 `SPIRIT_API_KEY` 与 `SPIRIT_API_BASE` 进程覆盖已移除——请按提供商实例通过 `--credential-env <slot>=<ENV_VAR>` 或 `config.json` 中的 `credentials.<slot>.env` 绑定环境变量。见[配置](./config.mdx)。
 
 ## 共用守护进程
 

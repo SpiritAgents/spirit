@@ -73,13 +73,13 @@ TUI 把当前目录当作工作区。
   </Tab>
   <Tab value="CLI">
 
-在 TUI 里运行 `/model add` 打开交互式连接向导。要在 shell 里非交互添加模型，请传入 `<name>` 与提供商参数：
+在 TUI 里运行 `/model add` 打开交互式连接向导。要在 shell 里添加模型，请传入 `<name>` 与 `--provider <id>`（密钥通过交互输入或绑定环境变量提供，绝不作为命令行参数传入）：
 
 ```bash
-spirit model add <name> --provider <id> --key <key>
+spirit model add <name> --provider <id> --credential-env apiKey=<ENV_VAR>
 ```
 
-需要一次性覆盖时，用 `SPIRIT_API_KEY` 和 `SPIRIT_API_BASE` 覆盖该进程里已保存的 Key 与 Base URL。
+提供商专用字段（如站点、区域或 Base URL）可通过 `--option key=value` 传入；若省略 `--credential-env`，则会交互式提示输入凭证并存入钥匙串。
 
   </Tab>
 </Tabs>
