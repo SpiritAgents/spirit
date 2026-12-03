@@ -1,0 +1,40 @@
+{
+  "metadata": {
+    "displayName": "Personalizado",
+    "description": "Use qualquer modelo.",
+    "keywords": {
+      "custom": "personalizado",
+      "endpoint": "endpoint",
+      "provider": "provedor"
+    }
+  },
+  "provider": {
+    "displayName": "Personalizado",
+    "fields": {
+      "protocol": {
+        "label": "Protocolo",
+        "description": "Escolha o protocolo aceito pelo seu endpoint.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses",
+          "messages": "Messages"
+        }
+      },
+      "baseUrl": {
+        "label": "URL Base",
+        "description": "URL raiz HTTP ou HTTPS do endpoint.",
+        "placeholder": "https://api.example.com/v1"
+      },
+      "apiKey": {
+        "label": "Chave de API",
+        "description": "Token secreto opcional enviado nas requisições.",
+        "placeholder": "Digite a chave de API"
+      },
+      "headersJson": {
+        "label": "Cabeçalhos Personalizados (JSON)",
+        "description": "Objeto JSON opcional com cabeçalhos HTTP adicionais.",
+        "placeholder": "{\"X-Custom-Header\": \"value\"}"
+      }
+    }
+  }
+}

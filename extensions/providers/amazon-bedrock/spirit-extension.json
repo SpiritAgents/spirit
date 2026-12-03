@@ -1,0 +1,210 @@
+{
+  "schemaVersion": 1,
+  "sourceId": "built-in",
+  "name": "amazon-bedrock",
+  "version": "1.0.0",
+  "defaultLocale": "en",
+  "displayName": {
+    "message": "metadata.displayName"
+  },
+  "description": {
+    "message": "metadata.description"
+  },
+  "icon": "icon.svg",
+  "author": {
+    "name": "Spirit",
+    "email": "hi@spirit.dev",
+    "url": "https://spirit.dev"
+  },
+  "homepage": "https://spirit.dev",
+  "category": "providers",
+  "keywords": [
+    {
+      "message": "metadata.keywords.bedrock"
+    },
+    {
+      "message": "metadata.keywords.aws"
+    },
+    {
+      "message": "metadata.keywords.provider"
+    }
+  ],
+  "manifest": {
+    "supportedHosts": ["desktop", "cli"],
+    "activationEvents": [],
+    "requestedCapabilities": ["provider"],
+    "contributes": {
+      "providers": [
+        {
+          "id": "amazon-bedrock",
+          "displayName": {
+            "message": "provider.displayName"
+          },
+          "icon": {
+            "type": "file",
+            "path": "provider-icon.svg",
+            "monochrome": false
+          },
+          "capabilities": ["chat", "jsonSchema", "catalog"],
+          "models": {
+            "catalog": true,
+            "manual": true
+          },
+          "credentialSlots": [
+            {
+              "key": "accessKeyId",
+              "envHint": "AWS_ACCESS_KEY_ID",
+              "required": false
+            },
+            {
+              "key": "secretAccessKey",
+              "envHint": "AWS_SECRET_ACCESS_KEY",
+              "required": false
+            },
+            {
+              "key": "sessionToken",
+              "envHint": "AWS_SESSION_TOKEN",
+              "required": false
+            },
+            {
+              "key": "bearerToken",
+              "envHint": "AWS_BEARER_TOKEN_BEDROCK",
+              "required": false
+            }
+          ],
+          "configSchema": {
+            "type": "object",
+            "properties": {
+              "authMode": {
+                "type": "string",
+                "enum": ["iam", "bearer", "profile"],
+                "default": "bearer"
+              },
+              "awsRegion": {
+                "type": "string",
+                "minLength": 1,
+                "default": "us-east-1"
+              },
+              "awsProfile": {
+                "type": "string"
+              },
+              "baseUrl": {
+                "type": "string",
+                "format": "url"
+              }
+            },
+            "required": ["authMode", "awsRegion"],
+            "additionalProperties": false
+          },
+          "connectForm": {
+            "fields": [
+              {
+                "key": "authMode",
+                "kind": "select",
+                "target": "config",
+                "label": {
+                  "message": "provider.fields.authMode.label"
+                },
+                "description": {
+                  "message": "provider.fields.authMode.description"
+                },
+                "required": true,
+                "default": "bearer",
+                "options": [
+                  {
+                    "value": "bearer",
+                    "label": {
+                      "message": "provider.fields.authMode.options.bearer"
+                    }
+                  },
+                  {
+                    "value": "iam",
+                    "label": {
+                      "message": "provider.fields.authMode.options.iam"
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "awsRegion",
+                "kind": "string",
+                "target": "config",
+                "label": {
+                  "message": "provider.fields.awsRegion.label"
+                },
+                "description": {
+                  "message": "provider.fields.awsRegion.description"
+                },
+                "placeholder": {
+                  "message": "provider.fields.awsRegion.placeholder"
+                },
+                "required": true,
+                "default": "us-east-1"
+              },
+              {
+                "key": "bearerToken",
+                "kind": "secret",
+                "target": "credential",
+                "label": {
+                  "message": "provider.fields.bearerToken.label"
+                },
+                "description": {
+                  "message": "provider.fields.bearerToken.description"
+                },
+                "placeholder": {
+                  "message": "provider.fields.bearerToken.placeholder"
+                },
+                "required": true,
+                "envHint": "AWS_BEARER_TOKEN_BEDROCK",
+                "visibleWhen": {
+                  "field": "authMode",
+                  "equals": "bearer"
+                }
+              },
+              {
+                "key": "accessKeyId",
+                "kind": "secret",
+                "target": "credential",
+                "label": {
+                  "message": "provider.fields.accessKeyId.label"
+                },
+                "description": {
+                  "message": "provider.fields.accessKeyId.description"
+                },
+                "placeholder": {
+                  "message": "provider.fields.accessKeyId.placeholder"
+                },
+                "required": true,
+                "envHint": "AWS_ACCESS_KEY_ID",
+                "visibleWhen": {
+                  "field": "authMode",
+                  "equals": "iam"
+                }
+              },
+              {
+                "key": "secretAccessKey",
+                "kind": "secret",
+                "target": "credential",
+                "label": {
+                  "message": "provider.fields.secretAccessKey.label"
+                },
+                "description": {
+                  "message": "provider.fields.secretAccessKey.description"
+                },
+                "placeholder": {
+                  "message": "provider.fields.secretAccessKey.placeholder"
+                },
+                "required": true,
+                "envHint": "AWS_SECRET_ACCESS_KEY",
+                "visibleWhen": {
+                  "field": "authMode",
+                  "equals": "iam"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

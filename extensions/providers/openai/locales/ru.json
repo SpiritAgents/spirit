@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "OpenAI",
+    "description": "Используйте модели GPT через API OpenAI.",
+    "keywords": {
+      "openai": "openai",
+      "responses": "responses",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "OpenAI",
+    "fields": {
+      "apiKey": {
+        "label": "API-ключ",
+        "description": "Ваш API-ключ OpenAI.",
+        "placeholder": "sk-proj-"
+      }
+    }
+  }
+}

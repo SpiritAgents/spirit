@@ -1,0 +1,44 @@
+{
+  "metadata": {
+    "displayName": "Amazon Bedrock",
+    "description": "通过 Amazon Bedrock 使用任意模型。",
+    "keywords": {
+      "bedrock": "bedrock",
+      "aws": "aws",
+      "provider": "提供商"
+    }
+  },
+  "provider": {
+    "displayName": "Amazon Bedrock",
+    "fields": {
+      "authMode": {
+        "label": "认证方式",
+        "description": "选择访问 Amazon Bedrock 的认证方式。",
+        "options": {
+          "iam": "IAM 访问密钥",
+          "bearer": "Bearer API 令牌"
+        }
+      },
+      "awsRegion": {
+        "label": "AWS 区域",
+        "description": "承载 Bedrock 端点的 AWS 区域。",
+        "placeholder": "us-east-1"
+      },
+      "accessKeyId": {
+        "label": "访问密钥 ID",
+        "description": "用于 SigV4 签名的 IAM Access Key ID。",
+        "placeholder": "AKIA"
+      },
+      "secretAccessKey": {
+        "label": "私有访问密钥",
+        "description": "用于 SigV4 签名的 IAM Secret Access Key。",
+        "placeholder": "输入私有访问密钥"
+      },
+      "bearerToken": {
+        "label": "Bearer 令牌",
+        "description": "用于 Bearer 认证的 Amazon Bedrock API 密钥。",
+        "placeholder": "输入 Bearer 令牌"
+      }
+    }
+  }
+}

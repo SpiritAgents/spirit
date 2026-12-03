@@ -1,0 +1,40 @@
+{
+  "metadata": {
+    "displayName": "Personnalisé",
+    "description": "Utilisez n'importe quel modèle.",
+    "keywords": {
+      "custom": "personnalisé",
+      "endpoint": "point de terminaison",
+      "provider": "fournisseur"
+    }
+  },
+  "provider": {
+    "displayName": "Personnalisé",
+    "fields": {
+      "protocol": {
+        "label": "Protocole",
+        "description": "Choisissez le protocole utilisé par votre point de terminaison.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses",
+          "messages": "Messages"
+        }
+      },
+      "baseUrl": {
+        "label": "URL de Base",
+        "description": "URL racine HTTP ou HTTPS du point de terminaison.",
+        "placeholder": "https://api.example.com/v1"
+      },
+      "apiKey": {
+        "label": "Clé API",
+        "description": "Jeton secret facultatif envoyé avec les requêtes.",
+        "placeholder": "Saisissez la clé API"
+      },
+      "headersJson": {
+        "label": "En-têtes Personnalisés (JSON)",
+        "description": "Objet JSON facultatif d'en-têtes HTTP supplémentaires.",
+        "placeholder": "{\"X-Custom-Header\": \"value\"}"
+      }
+    }
+  }
+}

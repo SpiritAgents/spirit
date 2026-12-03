@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "OpenAI",
+    "description": "透過 OpenAI API 使用 GPT 模型。",
+    "keywords": {
+      "openai": "openai",
+      "responses": "responses",
+      "provider": "供應商"
+    }
+  },
+  "provider": {
+    "displayName": "OpenAI",
+    "fields": {
+      "apiKey": {
+        "label": "API 金鑰",
+        "description": "您的 OpenAI API 金鑰。",
+        "placeholder": "sk-proj-"
+      }
+    }
+  }
+}

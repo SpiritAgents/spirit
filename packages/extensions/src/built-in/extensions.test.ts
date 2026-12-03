@@ -43,12 +43,21 @@ test("the shipped built-in registry is a valid marketplace.json (dogfood)", asyn
     const contentDir = join(resolveBuiltInRegistryRoot(), "extensions", entry.name);
     const shippedPkgPath = join(contentDir, "package.json");
     assert.ok(existsSync(shippedPkgPath), `${entry.name}/package.json`);
-    const artifactPkg = JSON.parse(
-      await readFile(
-        join(extensionProjectsRoot, entry.name, "dist/extension/package.json"),
-        "utf8",
-      ),
-    ) as { version: string };
+    const featureArtifactPkgPath = join(
+      extensionProjectsRoot,
+      entry.name,
+      "dist/extension/package.json",
+    );
+    const providerArtifactPkgPath = join(
+      extensionProjectsRoot,
+      "providers",
+      entry.name,
+      "dist/extension/package.json",
+    );
+    const artifactPkgPath = existsSync(featureArtifactPkgPath)
+      ? featureArtifactPkgPath
+      : providerArtifactPkgPath;
+    const artifactPkg = JSON.parse(await readFile(artifactPkgPath, "utf8")) as { version: string };
     const shippedPkg = JSON.parse(await readFile(shippedPkgPath, "utf8")) as { version: string };
     assert.equal(entry.version, artifactPkg.version, entry.name);
     assert.equal(shippedPkg.version, artifactPkg.version, entry.name);
@@ -820,6 +829,49 @@ test("installBuiltInExtension rejects unknown ids", async () => {
         }),
       /Unknown built-in extension/,
     );
+  } finally {
+    await rm(spiritDataDir, { recursive: true, force: true });
+  }
+});
+
+test("benchmark built-in provider extensions are default-installed without onStartup and contribute providers", async () => {
+  const expectedProviderIds = ["amazon-bedrock", "chatgpt", "custom", "moonshot-ai", "openai"];
+  const index = await readBuiltInMarketplaceIndex();
+  for (const id of expectedProviderIds) {
+    const entry = index.extensions.find((item) => item.name === id);
+    assert.ok(entry, `missing built-in provider entry: ${id}`);
+    assert.equal(entry.defaultInstalled, true, id);
+    assert.equal(entry.category, "providers", id);
+    assert.equal((entry.manifest.activationEvents ?? []).includes("onStartup"), false, id);
+    assert.ok(entry.manifest.requestedCapabilities?.includes("provider"), id);
+  }
+
+  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-built-in-providers-"));
+  try {
+    const manager = createHostExtensionManager({ spiritDataDir, hostKind: "desktop" });
+    await ensureBuiltInExtensions({ spiritDataDir, hostKind: "desktop", manager });
+    const listed = await manager.list();
+    for (const id of expectedProviderIds) {
+      const installed = listed.find((item) => item.id === `built-in/${id}`);
+      assert.ok(installed, `built-in/${id} should be seeded`);
+      assert.equal(installed.enabled, true, id);
+      const contrib = installed.manifest.contributes?.providers?.[0];
+      assert.equal(contrib?.id, id, id);
+      if (id === "chatgpt") {
+        assert.equal(contrib?.authorization, "oauth");
+        assert.equal(
+          installed.manifest.contributes?.authorizations?.[0]?.scope,
+          "provider-instance",
+        );
+      }
+      if (id === "moonshot-ai") {
+        assert.equal(installed.manifest.contributes?.mcp?.[0]?.name, "moonshot-search");
+        assert.equal(
+          installed.manifest.contributes?.mcp?.[0]?.requiresProviderInstance,
+          "moonshot-ai",
+        );
+      }
+    }
   } finally {
     await rm(spiritDataDir, { recursive: true, force: true });
   }

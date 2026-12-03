@@ -1,0 +1,44 @@
+{
+  "metadata": {
+    "displayName": "Amazon Bedrock",
+    "description": "Amazon Bedrock で任意のモデルを使用します。",
+    "keywords": {
+      "bedrock": "bedrock",
+      "aws": "aws",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "Amazon Bedrock",
+    "fields": {
+      "authMode": {
+        "label": "認証モード",
+        "description": "Amazon Bedrock への認証方式を選択します。",
+        "options": {
+          "iam": "IAM アクセスキー",
+          "bearer": "Bearer API トークン"
+        }
+      },
+      "awsRegion": {
+        "label": "AWS リージョン",
+        "description": "Bedrock エンドポイントがホストされている AWS リージョン。",
+        "placeholder": "us-east-1"
+      },
+      "accessKeyId": {
+        "label": "アクセスキー ID",
+        "description": "SigV4 署名用の IAM アクセスキー ID。",
+        "placeholder": "AKIA"
+      },
+      "secretAccessKey": {
+        "label": "シークレットアクセスキー",
+        "description": "SigV4 署名用の IAM シークレットアクセスキー。",
+        "placeholder": "シークレットアクセスキーを入力"
+      },
+      "bearerToken": {
+        "label": "Bearer トークン",
+        "description": "Bearer 認証用の Amazon Bedrock API キー。",
+        "placeholder": "Bearer トークンを入力"
+      }
+    }
+  }
+}

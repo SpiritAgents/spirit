@@ -1,0 +1,40 @@
+{
+  "metadata": {
+    "displayName": "Custom",
+    "description": "Use any model.",
+    "keywords": {
+      "custom": "custom",
+      "endpoint": "endpoint",
+      "provider": "provider"
+    }
+  },
+  "provider": {
+    "displayName": "Custom",
+    "fields": {
+      "protocol": {
+        "label": "Protocol",
+        "description": "Choose the wire protocol spoken by your endpoint.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses",
+          "messages": "Messages"
+        }
+      },
+      "baseUrl": {
+        "label": "Base URL",
+        "description": "HTTP or HTTPS endpoint root URL.",
+        "placeholder": "https://api.example.com/v1"
+      },
+      "apiKey": {
+        "label": "API Key",
+        "description": "Optional secret token sent with requests.",
+        "placeholder": "Enter API key"
+      },
+      "headersJson": {
+        "label": "Custom Headers (JSON)",
+        "description": "Optional JSON object of additional HTTP headers.",
+        "placeholder": "{\"X-Custom-Header\": \"value\"}"
+      }
+    }
+  }
+}

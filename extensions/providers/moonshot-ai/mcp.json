@@ -1,0 +1,10 @@
+{
+  "servers": {
+    "moonshot-search": {
+      "displayName": "Moonshot Search",
+      "transport": {
+        "type": "extension"
+      }
+    }
+  }
+}

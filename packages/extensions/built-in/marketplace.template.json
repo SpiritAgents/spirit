@@ -49,6 +49,43 @@
       "icon": "./extensions/vercel/icon.svg",
       "reviewStatus": "verified",
       "defaultInstalled": false
+    },
+    {
+      "name": "custom",
+      "source": "./extensions/custom",
+      "icon": "./extensions/custom/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "openai",
+      "source": "./extensions/openai",
+      "icon": "./extensions/openai/icon.svg",
+      "reviewStatus": "verified",
+      "featured": true,
+      "defaultInstalled": true
+    },
+    {
+      "name": "moonshot-ai",
+      "source": "./extensions/moonshot-ai",
+      "icon": "./extensions/moonshot-ai/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "chatgpt",
+      "source": "./extensions/chatgpt",
+      "icon": "./extensions/chatgpt/icon.svg",
+      "reviewStatus": "verified",
+      "featured": true,
+      "defaultInstalled": true
+    },
+    {
+      "name": "amazon-bedrock",
+      "source": "./extensions/amazon-bedrock",
+      "icon": "./extensions/amazon-bedrock/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
     }
   ]
 }

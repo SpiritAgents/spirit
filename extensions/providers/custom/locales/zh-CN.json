@@ -1,0 +1,40 @@
+{
+  "metadata": {
+    "displayName": "自定义",
+    "description": "使用任意模型。",
+    "keywords": {
+      "custom": "自定义",
+      "endpoint": "端点",
+      "provider": "提供商"
+    }
+  },
+  "provider": {
+    "displayName": "自定义",
+    "fields": {
+      "protocol": {
+        "label": "协议",
+        "description": "选择目标端点支持的接口协议。",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses",
+          "messages": "Messages"
+        }
+      },
+      "baseUrl": {
+        "label": "基础 URL",
+        "description": "HTTP 或 HTTPS 接口根地址。",
+        "placeholder": "https://api.example.com/v1"
+      },
+      "apiKey": {
+        "label": "API 密钥",
+        "description": "随请求发送的可选访问令牌。",
+        "placeholder": "输入 API 密钥"
+      },
+      "headersJson": {
+        "label": "自定义请求头（JSON）",
+        "description": "可选的附加 HTTP 请求头 JSON 对象。",
+        "placeholder": "{\"X-Custom-Header\": \"value\"}"
+      }
+    }
+  }
+}

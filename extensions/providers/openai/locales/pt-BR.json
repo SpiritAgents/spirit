@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "OpenAI",
+    "description": "Use modelos GPT pela API da OpenAI.",
+    "keywords": {
+      "openai": "openai",
+      "responses": "responses",
+      "provider": "provedor"
+    }
+  },
+  "provider": {
+    "displayName": "OpenAI",
+    "fields": {
+      "apiKey": {
+        "label": "Chave de API",
+        "description": "Sua chave de API da OpenAI.",
+        "placeholder": "sk-proj-"
+      }
+    }
+  }
+}

@@ -1028,6 +1028,149 @@ importers:
         specifier: ^5.1.0
         version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
 
+  extensions/providers/amazon-bedrock:
+    dependencies:
+      '@ai-sdk/amazon-bedrock':
+        specifier: 5.0.113
+        version: 5.0.113(zod@4.6.6)
+      '@aws-sdk/client-bedrock':
+        specifier: 3.1103.0
+        version: 3.1103.0
+      '@aws-sdk/credential-providers':
+        specifier: 3.1103.0
+        version: 3.1103.0
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/chatgpt:
+    dependencies:
+      '@ai-sdk/openai':
+        specifier: 4.0.91
+        version: 4.0.91(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/custom:
+    dependencies:
+      '@ai-sdk/anthropic':
+        specifier: 4.0.78
+        version: 4.0.78(zod@4.6.6)
+      '@ai-sdk/openai':
+        specifier: 4.0.91
+        version: 4.0.91(zod@4.6.6)
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/moonshot-ai:
+    dependencies:
+      '@ai-sdk/moonshotai':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@modelcontextprotocol/server':
+        specifier: 2.4.0
+        version: 2.4.0
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/openai:
+    dependencies:
+      '@ai-sdk/openai':
+        specifier: 4.0.91
+        version: 4.0.91(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
   extensions/vercel:
     dependencies:
       '@spiritagent/extension-toolkit':
@@ -1500,6 +1643,21 @@ importers:
       '@spiritagent/notion':
         specifier: workspace:*
         version: link:../../extensions/notion
+      '@spiritagent/provider-amazon-bedrock':
+        specifier: workspace:*
+        version: link:../../extensions/providers/amazon-bedrock
+      '@spiritagent/provider-chatgpt':
+        specifier: workspace:*
+        version: link:../../extensions/providers/chatgpt
+      '@spiritagent/provider-custom':
+        specifier: workspace:*
+        version: link:../../extensions/providers/custom
+      '@spiritagent/provider-moonshot-ai':
+        specifier: workspace:*
+        version: link:../../extensions/providers/moonshot-ai
+      '@spiritagent/provider-openai':
+        specifier: workspace:*
+        version: link:../../extensions/providers/openai
       '@spiritagent/vercel':
         specifier: workspace:*
         version: link:../../extensions/vercel
