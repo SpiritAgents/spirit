@@ -11,12 +11,15 @@
         if (!window.spiritDesktop) return;
         var root = document.documentElement;
         root.classList.add("spirit-desktop-native", "spirit-launch-splash-active");
-        var translucency = true;
-        try {
-          if (window.spiritDesktop && window.spiritDesktop.readTranslucency() === false) {
-            translucency = false;
-          }
-        } catch (_err) {}
+        var platform = window.spiritDesktop.platform;
+        var translucency = platform === "win32" || platform === "darwin";
+        if (translucency) {
+          try {
+            if (window.spiritDesktop.readTranslucency() === "off") {
+              translucency = false;
+            }
+          } catch (_err) {}
+        }
         if (translucency) root.classList.add("spirit-desktop-translucency");
         var themeRaw = null;
         try {

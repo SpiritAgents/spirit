@@ -1,11 +1,11 @@
 import { Menu, app } from "electron";
 
-import { invokeDesktopHostCommand } from "@spiritagent/workbench/host/service";
 import type { SessionListItem } from "../src/types.js";
 
 import { buildRecentSessionMenuItems } from "./session-menu-items.js";
 
 export type MacOSDockMenuDeps = {
+  listSessions: () => Promise<unknown>;
   openSession: (sessionId: string) => void | Promise<void>;
 };
 
@@ -40,7 +40,7 @@ async function syncMacOSDockMenuUnlocked(
 
   let sessions: SessionListItem[] = [];
   try {
-    const listed = await invokeDesktopHostCommand("listSessions");
+    const listed = await deps.listSessions();
     sessions = Array.isArray(listed) ? (listed as SessionListItem[]) : [];
   } catch (error) {
     console.warn("[spirit-desktop] dock menu listSessions failed:", error);

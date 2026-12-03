@@ -635,9 +635,10 @@ async function loadDesktopPlanSnapshot(
   }
 }
 
+configureServerConnector(connectOrSpawnServer);
+
 export class DesktopHostService {
   constructor() {
-    configureServerConnector(connectOrSpawnServer);
     setDesktopNotificationsEnabledSource(() => this.state?.config?.systemNotifications !== false);
     i18n.on("languageChanged", () => {
       if (!this.state) return;
@@ -5953,54 +5954,59 @@ export class DesktopHostService {
   }
 }
 
-const desktopHostService = new DesktopHostService();
+let desktopHostService: DesktopHostService | undefined;
+
+function getDesktopHostService(): DesktopHostService {
+  desktopHostService ??= new DesktopHostService();
+  return desktopHostService;
+}
 
 export async function invokeDesktopHostCommand(
   command: HostCommandName,
   payload?: unknown,
 ): Promise<unknown> {
-  return desktopHostService.invoke(command, payload);
+  return getDesktopHostService().invoke(command, payload);
 }
 
 export function publishDesktopSnapshot(): void {
-  desktopHostService.publishSnapshot();
+  getDesktopHostService().publishSnapshot();
 }
 
 export function setDesktopMcpAppSandboxUrlProvider(
   provider: (() => string | undefined) | undefined,
 ): void {
-  desktopHostService.setMcpAppSandboxUrlProvider(provider);
+  getDesktopHostService().setMcpAppSandboxUrlProvider(provider);
 }
 
 export async function refreshDesktopRemoteControlConfig(): Promise<void> {
-  await desktopHostService.refreshRemoteControlConfig();
+  await getDesktopHostService().refreshRemoteControlConfig();
 }
 
 export async function resolveDesktopExtensionViewFile(
   extensionId: string,
   viewId: string,
 ): Promise<{ filePath: string; extensionRoot: string } | null> {
-  return desktopHostService.resolveExtensionViewFile(extensionId, viewId);
+  return getDesktopHostService().resolveExtensionViewFile(extensionId, viewId);
 }
 
 export async function resolveDesktopExtensionTabFile(
   extensionId: string,
   contributionId: string,
 ): Promise<{ filePath: string; extensionRoot: string } | null> {
-  return desktopHostService.resolveExtensionTabFile(extensionId, contributionId);
+  return getDesktopHostService().resolveExtensionTabFile(extensionId, contributionId);
 }
 
 export async function resolveDesktopExtensionIconFile(
   extensionId: string,
   iconPath: string,
 ): Promise<{ filePath: string; extensionRoot: string } | null> {
-  return desktopHostService.resolveExtensionIconFile(extensionId, iconPath);
+  return getDesktopHostService().resolveExtensionIconFile(extensionId, iconPath);
 }
 
 export function openDesktopHostExtensionUiSession(
   request: McpUiOpenRequest,
 ): DesktopExtensionViewSession {
-  return desktopHostService.openLocalExtensionUiSession(request);
+  return getDesktopHostService().openLocalExtensionUiSession(request);
 }
 
 export async function updateDesktopAutomationTriggerContribution(request: {
@@ -6011,23 +6017,23 @@ export async function updateDesktopAutomationTriggerContribution(request: {
     icon?: import("@spiritagent/api/types").DesktopExtensionDesktopTabRuntimeIcon;
   };
 }): Promise<void> {
-  return desktopHostService.updateAutomationTriggerContribution(request);
+  return getDesktopHostService().updateAutomationTriggerContribution(request);
 }
 
 export function subscribeDesktopDreamUpdates(
   listener: (snapshot: DesktopSnapshot) => void,
 ): () => void {
-  return desktopHostService.subscribeDreamUpdates(listener);
+  return getDesktopHostService().subscribeDreamUpdates(listener);
 }
 
 export function subscribeDesktopAutomationsUpdates(
   listener: (snapshot: DesktopSnapshot) => void,
 ): () => void {
-  return desktopHostService.subscribeAutomationsUpdates(listener);
+  return getDesktopHostService().subscribeAutomationsUpdates(listener);
 }
 
 export function subscribeDesktopSessionListUpdates(listener: () => void): () => void {
-  return desktopHostService.subscribeSessionListUpdates(listener);
+  return getDesktopHostService().subscribeSessionListUpdates(listener);
 }
 
 export async function listDesktopExtensionTabs(
@@ -6041,7 +6047,7 @@ export async function listDesktopExtensionTabs(
     }
   >
 > {
-  return desktopHostService.listExtensionTabs(extensionId, windowIds);
+  return getDesktopHostService().listExtensionTabs(extensionId, windowIds);
 }
 
 export async function openDesktopExtensionTab(
@@ -6050,7 +6056,7 @@ export async function openDesktopExtensionTab(
     windowId: string;
   },
 ): Promise<import("@spiritagent/api/types").DesktopWorkspaceExtensionToolTab> {
-  return desktopHostService.openExtensionTab(request);
+  return getDesktopHostService().openExtensionTab(request);
 }
 
 export async function focusDesktopExtensionTab(request: {
@@ -6058,7 +6064,7 @@ export async function focusDesktopExtensionTab(request: {
   windowId: string;
   instanceId: string;
 }): Promise<void> {
-  return desktopHostService.focusExtensionTab(request);
+  return getDesktopHostService().focusExtensionTab(request);
 }
 
 export async function closeDesktopExtensionTab(request: {
@@ -6066,7 +6072,7 @@ export async function closeDesktopExtensionTab(request: {
   windowId: string;
   instanceId: string;
 }): Promise<void> {
-  return desktopHostService.closeExtensionTab(request);
+  return getDesktopHostService().closeExtensionTab(request);
 }
 
 export async function updateDesktopExtensionTab(request: {
@@ -6075,7 +6081,7 @@ export async function updateDesktopExtensionTab(request: {
   instanceId: string;
   patch: import("@spiritagent/api/types").DesktopExtensionTabChromePatch;
 }): Promise<void> {
-  return desktopHostService.updateExtensionTab(request);
+  return getDesktopHostService().updateExtensionTab(request);
 }
 
 export function emitDesktopExtensionTabEvent(request: {
@@ -6085,13 +6091,13 @@ export function emitDesktopExtensionTabEvent(request: {
   event: string;
   params?: unknown;
 }): void {
-  return desktopHostService.emitExtensionTabEvent(request);
+  return getDesktopHostService().emitExtensionTabEvent(request);
 }
 
 export function subscribeDesktopExtensionTabEvents(
   listener: (event: import("@spiritagent/api/types").DesktopExtensionTabEvent) => void,
 ): () => void {
-  return desktopHostService.subscribeExtensionTabEvents(listener);
+  return getDesktopHostService().subscribeExtensionTabEvents(listener);
 }
 
 export async function resolveDesktopExtensionWebViewOwner(request: {
@@ -6102,19 +6108,19 @@ export async function resolveDesktopExtensionWebViewOwner(request: {
   | import("@spiritagent/sessions/host/extension-web-view-contracts").DesktopExtensionWebViewOwner
   | null
 > {
-  return desktopHostService.resolveExtensionWebViewOwner(request);
+  return getDesktopHostService().resolveExtensionWebViewOwner(request);
 }
 
 export function publishDesktopExtensionWebViewEvent(
   event: import("@spiritagent/api/types").DesktopExtensionWebViewEvent,
 ): void {
-  return desktopHostService.publishExtensionWebViewEvent(event);
+  return getDesktopHostService().publishExtensionWebViewEvent(event);
 }
 
 export function subscribeDesktopExtensionWebViewEvents(
   listener: (event: import("@spiritagent/api/types").DesktopExtensionWebViewEvent) => void,
 ): () => void {
-  return desktopHostService.subscribeExtensionWebViewEvents(listener);
+  return getDesktopHostService().subscribeExtensionWebViewEvents(listener);
 }
 
 export function subscribeDesktopWorkspaceToolTabsUpdates(
@@ -6123,16 +6129,19 @@ export function subscribeDesktopWorkspaceToolTabsUpdates(
     snapshot: import("@spiritagent/api/types").DesktopWorkspaceToolsSnapshot,
   ) => void,
 ): () => void {
-  return desktopHostService.subscribeWorkspaceToolTabsUpdates(listener);
+  return getDesktopHostService().subscribeWorkspaceToolTabsUpdates(listener);
 }
 
 export function subscribeDesktopTasksUpdates(
   listener: (items: DesktopTaskMenuItem[]) => void,
 ): () => void {
-  return desktopHostService.subscribeTasksUpdates(listener);
+  return getDesktopHostService().subscribeTasksUpdates(listener);
 }
 
 export async function shutdownDesktopHostService(): Promise<void> {
+  if (!desktopHostService) {
+    return;
+  }
   await desktopHostService.shutdown();
 }
 

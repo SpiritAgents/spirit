@@ -371,6 +371,60 @@ async function handleApiRequest({
     return;
   }
 
+  if (request.method === "GET" && pathname === "/api/automations") {
+    writeJson(request, response, 200, await runHostCommand("listAutomations"));
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/automations") {
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("createAutomation", { request: jsonBody ?? {} }),
+    );
+    return;
+  }
+
+  const automationRoute = parseAutomationRoute(pathname);
+  if (automationRoute) {
+    if ("invalid" in automationRoute) {
+      writeJson(request, response, 400, { error: "Invalid automation ID." });
+      return;
+    }
+    const { automationId, action } = automationRoute;
+    if (request.method === "GET" && action === "item") {
+      const detail = await runHostCommand("getAutomation", { automationId });
+      writeJson(request, response, 200, detail ?? null);
+      return;
+    }
+    if (request.method === "POST" && action === "item") {
+      writeJson(
+        request,
+        response,
+        200,
+        await runHostCommand("updateAutomation", { automationId, patch: jsonBody ?? {} }),
+      );
+      return;
+    }
+    if (request.method === "POST" && action === "delete") {
+      writeJson(request, response, 200, await runHostCommand("deleteAutomation", { automationId }));
+      return;
+    }
+    if (request.method === "POST" && action === "enabled") {
+      writeJson(
+        request,
+        response,
+        200,
+        await runHostCommand("setAutomationEnabled", {
+          automationId,
+          enabled: jsonBody?.enabled === true,
+        }),
+      );
+      return;
+    }
+  }
+
   if (request.method === "POST" && pathname === "/api/bootstrap") {
     writeJson(
       request,
@@ -738,6 +792,21 @@ async function handleApiRequest({
     return;
   }
 
+  if (request.method === "POST" && pathname === "/api/extensions/settings") {
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("updateExtensionSettings", {
+        request: {
+          id: typeof jsonBody?.id === "string" ? jsonBody.id : "",
+          values: isJsonObject(jsonBody?.values) ? jsonBody.values : {},
+        },
+      }),
+    );
+    return;
+  }
+
   if (request.method === "POST" && pathname === "/api/extensions/remove") {
     writeJson(
       request,
@@ -905,6 +974,7 @@ async function handleApiRequest({
         200,
         await runHostCommand("replyPendingApproval", {
           request: {
+            ...(typeof jsonBody.requestId === "string" ? { requestId: jsonBody.requestId } : {}),
             decision: normalizeApprovalDecisionPayload(jsonBody.decision),
             ...(typeof jsonBody.sessionId === "string" ? { sessionId: jsonBody.sessionId } : {}),
           },
@@ -1229,6 +1299,7 @@ async function handleApiRequest({
       200,
       await runHostCommand("replyPendingQuestions", {
         request: {
+          ...(typeof jsonBody?.requestId === "string" ? { requestId: jsonBody.requestId } : {}),
           result: jsonBody?.result,
           ...(typeof jsonBody?.sessionId === "string" ? { sessionId: jsonBody.sessionId } : {}),
         },
@@ -1820,6 +1891,40 @@ async function readJsonBody(request: IncomingMessage): Promise<unknown> {
   }
 
   return JSON.parse(text) as unknown;
+}
+
+function parseAutomationRoute(
+  pathname: string,
+): { automationId: string; action: "item" | "delete" | "enabled" } | { invalid: true } | null {
+  const prefix = "/api/automations/";
+  if (!pathname.startsWith(prefix)) {
+    return null;
+  }
+  const rest = pathname.slice(prefix.length);
+  const segments = rest.split("/");
+  if (segments.length === 0 || segments.length > 2) {
+    return null;
+  }
+  const [rawId, subAction] = segments;
+  if (!rawId) {
+    return null;
+  }
+  if (subAction !== undefined && subAction !== "delete" && subAction !== "enabled") {
+    return null;
+  }
+  let automationId: string;
+  try {
+    automationId = decodeURIComponent(rawId);
+  } catch {
+    return { invalid: true };
+  }
+  if (!automationId.trim()) {
+    return { invalid: true };
+  }
+  return {
+    automationId,
+    action: subAction ?? "item",
+  };
 }
 
 function writeJson(
