@@ -28,10 +28,12 @@ development tasks before switching quality in the same checkout.
 
 Cargo invokes the same generator during a native build. For cross containers
 without Node, generate first on the build host and pass
-`SPIRIT_PRODUCT_ARTIFACT_DIR` pointing to that output. Cargo verifies the quality,
-source-input fingerprint, and Rust artifact hash before including it. Relative
-artifact directories resolve from the repository root. `Cross.toml` forwards
-both product environment variables into cross containers. Desktop release jobs
+`SPIRIT_PRODUCT_ARTIFACT_DIR` pointing to that output (and
+`SPIRIT_CLI_I18N_ARTIFACT_DIR` pointing to `packages/i18n/dist/rust-locales`
+for pre-generated CLI locales). Cargo verifies the quality, source-input
+fingerprint, and artifact hashes before including them. Relative artifact
+directories resolve from the repository root. `Cross.toml` forwards the product
+and CLI i18n environment variables into cross containers. Desktop release jobs
 use native Linux ARM runners for their C++ native modules.
 
 Consumers import `product` and `PRODUCT_BUILD_ID` from `@spiritagent/product`.
