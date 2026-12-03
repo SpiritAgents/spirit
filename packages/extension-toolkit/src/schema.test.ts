@@ -269,22 +269,46 @@ test("instruction contributions must agree with requestedCapabilities", () => {
   assert.throws(() => parseMarketplaceIndex(doc), /declares the mcp capability but is missing/);
 });
 
-test("desktop/cli contributions must agree with desktop-ui/cli-ui capabilities", () => {
+test("ui/cli/provider contributions must agree with ui/cli-ui/provider capabilities", () => {
   const doc = validIndex();
   const entry = (doc["extensions"] as Record<string, unknown>[])[0]!;
   entry["manifest"] = {
     supportedHosts: ["desktop"],
-    contributes: { desktop: {} },
+    contributes: { ui: {} },
   };
-  assert.throws(() => parseMarketplaceIndex(doc), /contributes\.desktop but is missing desktop-ui/);
+  assert.throws(() => parseMarketplaceIndex(doc), /contributes\.ui but is missing ui/);
   entry["manifest"] = {
     supportedHosts: ["desktop"],
-    requestedCapabilities: ["desktop-ui"],
-    contributes: { desktop: {} },
+    requestedCapabilities: ["ui"],
+    contributes: { ui: {} },
   };
   assert.equal(
-    parseMarketplaceIndex(doc).extensions[0]!.manifest.contributes?.["desktop-ui"],
-    undefined,
+    parseMarketplaceIndex(doc).extensions[0]!.manifest.contributes?.["ui"] !== undefined,
+    true,
+  );
+
+  entry["manifest"] = {
+    supportedHosts: ["cli", "desktop"],
+    contributes: { providers: [] },
+  };
+  assert.throws(() => parseMarketplaceIndex(doc), /contributes\.providers but is missing provider/);
+  entry["manifest"] = {
+    supportedHosts: ["cli", "desktop"],
+    requestedCapabilities: ["provider"],
+  };
+  assert.throws(
+    () => parseMarketplaceIndex(doc),
+    /declares the provider capability but is missing.*contributes\.providers/,
+  );
+  entry["manifest"] = {
+    supportedHosts: ["cli", "desktop"],
+    activationEvents: ["onStartup"],
+    requestedCapabilities: ["provider"],
+    contributes: { providers: [] },
+  };
+  assert.throws(
+    () => parseMarketplaceIndex(doc),
+    /Provider extensions must not declare "onStartup"/,
   );
 });
 
@@ -333,6 +357,8 @@ test("locale catalogs preserve interpolation and rich-text placeholders", () => 
 test("categories use the Spirit taxonomy instead of extension-authored labels", () => {
   const doc = validIndex();
   const entry = (doc["extensions"] as Record<string, unknown>[])[0]!;
+  entry["category"] = "providers";
+  assert.equal(parseMarketplaceIndex(doc).extensions[0]?.category, "providers");
   entry["category"] = "developer-tools";
   assert.throws(() => parseMarketplaceIndex(doc), /category must be one of: development/);
 });
@@ -342,8 +368,8 @@ test("manifest presentation fields reject literal copy before host parsing", () 
   const tabEntry = (tabDoc["extensions"] as Record<string, unknown>[])[0]!;
   tabEntry["manifest"] = {
     supportedHosts: ["desktop"],
-    requestedCapabilities: ["desktop-ui"],
-    contributes: { desktop: { tabs: [{ id: "main", name: "Main" }] } },
+    requestedCapabilities: ["ui"],
+    contributes: { ui: { tabs: [{ id: "main", name: "Main" }] } },
   };
   assert.throws(() => parseMarketplaceIndex(tabDoc), /tabs\[0\]\.name must be a message reference/);
 
@@ -354,6 +380,110 @@ test("manifest presentation fields reject literal copy before host parsing", () 
     settingsSchema: [{ key: "demo", type: "string", title: "Literal title" }],
   };
   assert.throws(() => parseMarketplaceIndex(settingsDoc), /settingsSchema\[0\]\.title/);
+
+  const providerDoc = validIndex();
+  const providerEntry = (providerDoc["extensions"] as Record<string, unknown>[])[0]!;
+  providerEntry["manifest"] = {
+    supportedHosts: ["cli", "desktop"],
+    requestedCapabilities: ["provider"],
+    contributes: {
+      providers: [
+        {
+          id: "demo",
+          displayName: "Literal Provider",
+          connectForm: { fields: [] },
+        },
+      ],
+    },
+  };
+  assert.throws(
+    () => parseMarketplaceIndex(providerDoc),
+    /providers\[0\]\.displayName must be a message reference/,
+  );
+
+  const connectFieldDoc = validIndex();
+  const connectFieldEntry = (connectFieldDoc["extensions"] as Record<string, unknown>[])[0]!;
+  connectFieldEntry["manifest"] = {
+    supportedHosts: ["cli", "desktop"],
+    requestedCapabilities: ["provider"],
+    contributes: {
+      providers: [
+        {
+          id: "demo",
+          displayName: { message: "metadata.displayName" },
+          connectForm: {
+            fields: [
+              {
+                key: "apiKey",
+                kind: "secret",
+                target: "credential",
+                label: "Literal Label",
+              },
+            ],
+          },
+        },
+      ],
+    },
+  };
+  assert.throws(
+    () => parseMarketplaceIndex(connectFieldDoc),
+    /connectForm\.fields\[0\]\.label must be a message reference/,
+  );
+});
+
+test("MCP requiresProviderInstance and authorization scope are parsed and validated", () => {
+  const doc = validIndex();
+  const entry = (doc["extensions"] as Record<string, unknown>[])[0]!;
+  entry["messages"] = {
+    en: {
+      ...(entry["messages"] as Record<string, Record<string, unknown>>).en,
+      mcp: { search: { displayName: "Provider Search" } },
+      auth: { oauth: { displayName: "OAuth" } },
+    },
+  };
+  entry["manifest"] = {
+    supportedHosts: ["cli", "desktop"],
+    requestedCapabilities: ["mcp"],
+    contributes: {
+      mcp: [
+        {
+          name: "search",
+          displayName: { message: "mcp.search.displayName" },
+          transport: "extension",
+          requiresProviderInstance: "demo-provider",
+        },
+      ],
+      authorizations: [
+        {
+          id: "oauth",
+          displayName: { message: "auth.oauth.displayName" },
+          action: "authorize",
+          scope: "provider-instance",
+          secretSlots: [],
+        },
+      ],
+    },
+  };
+  const parsed = parseMarketplaceIndex(doc);
+  assert.equal(
+    parsed.extensions[0]?.manifest.contributes?.mcp?.[0]?.requiresProviderInstance,
+    "demo-provider",
+  );
+
+  const badScopeDoc = structuredClone(doc);
+  const badAuth = (
+    (
+      (badScopeDoc["extensions"] as Record<string, unknown>[])[0]!["manifest"] as Record<
+        string,
+        unknown
+      >
+    )["contributes"] as Record<string, unknown>
+  )["authorizations"] as Record<string, unknown>[];
+  badAuth[0]!["scope"] = "global";
+  assert.throws(
+    () => parseMarketplaceIndex(badScopeDoc),
+    /authorizations\[0\]\.scope must be "extension" or "provider-instance"/,
+  );
 });
 
 test("parseExtensionDump validates the install-record schema", () => {

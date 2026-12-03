@@ -120,29 +120,27 @@ export async function readMarketplaceCatalogForSource(
       .map((item) => [item.manifest.name, item] as const),
   );
 
-  const items = read.index
-    .filter((entry) => entry.manifest.supportedHosts.includes(context.hostKind))
-    .map((entry) => {
-      const installedItem = installedByName.get(entry.name);
-      const iconUrl = resolveIconUrl(read.registryRoot, entry.icon);
-      const contentDir =
-        installedItem?.directoryPath ?? resolveEntryContentDir(read.registryRoot, entry);
-      const updateAvailable =
-        installedItem !== undefined &&
-        source.id !== BUILT_IN_MARKETPLACE_SOURCE_ID &&
-        source.id !== PERSONAL_MARKETPLACE_SOURCE_ID &&
-        isMarketplaceVersionNewer(entry.version, installedItem.manifest.version);
-      return {
-        source,
-        entry,
-        ...(iconUrl ? { iconUrl } : {}),
-        ...(contentDir ? { contentDir } : {}),
-        installed: installedItem !== undefined,
-        ...(installedItem ? { enabled: installedItem.enabled } : {}),
-        ...(installedItem ? { installedVersion: installedItem.manifest.version } : {}),
-        updateAvailable,
-      } satisfies MarketplaceCatalogItem;
-    });
+  const items = read.index.map((entry) => {
+    const installedItem = installedByName.get(entry.name);
+    const iconUrl = resolveIconUrl(read.registryRoot, entry.icon);
+    const contentDir =
+      installedItem?.directoryPath ?? resolveEntryContentDir(read.registryRoot, entry);
+    const updateAvailable =
+      installedItem !== undefined &&
+      source.id !== BUILT_IN_MARKETPLACE_SOURCE_ID &&
+      source.id !== PERSONAL_MARKETPLACE_SOURCE_ID &&
+      isMarketplaceVersionNewer(entry.version, installedItem.manifest.version);
+    return {
+      source,
+      entry,
+      ...(iconUrl ? { iconUrl } : {}),
+      ...(contentDir ? { contentDir } : {}),
+      installed: installedItem !== undefined,
+      ...(installedItem ? { enabled: installedItem.enabled } : {}),
+      ...(installedItem ? { installedVersion: installedItem.manifest.version } : {}),
+      updateAvailable,
+    } satisfies MarketplaceCatalogItem;
+  });
 
   const locale = resolveExtensionContextLocale(context.locale);
   items.sort((left, right) => compareMarketplaceCatalogItems(left, right, locale));

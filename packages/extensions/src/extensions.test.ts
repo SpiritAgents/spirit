@@ -131,10 +131,7 @@ test("extensions are enabled by default and setEnabled persists per-host overrid
     const disabled = await manager.list();
     assert.equal(disabled.find((item) => item.id === fixture.extensionId)?.enabled, false);
     const stateRaw = JSON.parse(
-      await readFile(
-        join(fixture.spiritDataDir, "extensions", "desktop", "extensions-state.json"),
-        "utf8",
-      ),
+      await readFile(join(fixture.spiritDataDir, "extensions", "extensions-state.json"), "utf8"),
     ) as { enabledOverrides?: Record<string, boolean> };
     assert.equal(stateRaw.enabledOverrides?.[fixture.extensionId], false);
 
@@ -142,10 +139,7 @@ test("extensions are enabled by default and setEnabled persists per-host overrid
     const reenabled = await manager.list();
     assert.equal(reenabled.find((item) => item.id === fixture.extensionId)?.enabled, true);
     const prunedRaw = JSON.parse(
-      await readFile(
-        join(fixture.spiritDataDir, "extensions", "desktop", "extensions-state.json"),
-        "utf8",
-      ),
+      await readFile(join(fixture.spiritDataDir, "extensions", "extensions-state.json"), "utf8"),
     ) as { enabledOverrides?: Record<string, boolean> };
     assert.equal(fixture.extensionId in (prunedRaw.enabledOverrides ?? {}), false);
 
@@ -465,9 +459,9 @@ test("desktop views-only contributions parse and reject illegal view paths", asy
     await writeMinimalExtensionPackage(
       viewsOnlyDir,
       {
-        requestedCapabilities: ["desktop-ui"],
+        requestedCapabilities: ["ui"],
         contributes: {
-          desktop: {
+          ui: {
             views: [{ id: "enable", path: "ui/enable.html", title: "Enable", width: 480 }],
           },
         },
@@ -480,15 +474,15 @@ test("desktop views-only contributions parse and reject illegal view paths", asy
       { spiritDataDir, hostKind: "desktop" },
       { preparedDirectoryPath: viewsOnlyDir },
     );
-    assert.deepEqual(installed.manifest.contributes?.desktop, {
+    assert.deepEqual(installed.manifest.contributes?.ui, {
       views: [{ id: "enable", path: "ui/enable.html", title: "Enable", width: 480 }],
     });
 
     const sourcePathDir = join(preparedRoot, "tsx-path");
     await writeMinimalExtensionPackage(sourcePathDir, {
-      requestedCapabilities: ["desktop-ui"],
+      requestedCapabilities: ["ui"],
       contributes: {
-        desktop: { views: [{ id: "enable", path: "ui/enable.tsx" }] },
+        ui: { views: [{ id: "enable", path: "ui/enable.tsx" }] },
       },
     });
     await assert.rejects(
@@ -502,9 +496,9 @@ test("desktop views-only contributions parse and reject illegal view paths", asy
 
     const duplicateDir = join(preparedRoot, "duplicate-id");
     await writeMinimalExtensionPackage(duplicateDir, {
-      requestedCapabilities: ["desktop-ui"],
+      requestedCapabilities: ["ui"],
       contributes: {
-        desktop: {
+        ui: {
           views: [
             { id: "enable", path: "ui/a.html" },
             { id: "enable", path: "ui/b.html" },
@@ -539,9 +533,9 @@ test("tab requests activate the owning backend with its declared contribution", 
         main: "index.mjs",
         manifest: {
           supportedHosts: ["desktop"],
-          requestedCapabilities: ["desktop-ui"],
+          requestedCapabilities: ["ui"],
           contributes: {
-            desktop: {
+            ui: {
               tabs: [
                 {
                   id: "notes",
@@ -622,13 +616,9 @@ test("WebView events activate the owning backend handler", async () => {
         main: "index.mjs",
         manifest: {
           supportedHosts: ["desktop"],
-          requestedCapabilities: [
-            "desktop-ui",
-            "desktop-webview-display",
-            "desktop-webview-control",
-          ],
+          requestedCapabilities: ["ui", "desktop-webview-display", "desktop-webview-control"],
           contributes: {
-            desktop: {
+            ui: {
               tabs: [
                 {
                   id: "browser",
@@ -691,8 +681,8 @@ test("desktop tabs parse contributions and reject invalid entries", async () => 
       displayName: name,
       manifest: {
         supportedHosts: ["desktop"],
-        requestedCapabilities: ["desktop-ui"],
-        contributes: { desktop: { tabs } },
+        requestedCapabilities: ["ui"],
+        contributes: { ui: { tabs } },
       },
     });
     return installPreparedExtensionDirectory(
@@ -717,7 +707,7 @@ test("desktop tabs parse contributions and reject invalid entries", async () => 
         icon: { type: "file", path: "assets/preview.svg" },
       },
     ]);
-    assert.deepEqual(installed.manifest.contributes?.desktop?.tabs, [
+    assert.deepEqual(installed.manifest.contributes?.ui?.tabs, [
       {
         id: "notes",
         name: "Notes",
@@ -777,9 +767,9 @@ test("desktop views parse chrome modes and reject invalid values", async () => {
     await writeMinimalExtensionPackage(
       closeOnlyDir,
       {
-        requestedCapabilities: ["desktop-ui"],
+        requestedCapabilities: ["ui"],
         contributes: {
-          desktop: {
+          ui: {
             views: [
               { id: "enable", path: "ui/enable.html", title: "Enable", chrome: "close-only" },
             ],
@@ -794,15 +784,15 @@ test("desktop views parse chrome modes and reject invalid values", async () => {
       { spiritDataDir, hostKind: "desktop" },
       { preparedDirectoryPath: closeOnlyDir },
     );
-    assert.deepEqual(installed.manifest.contributes?.desktop, {
+    assert.deepEqual(installed.manifest.contributes?.ui, {
       views: [{ id: "enable", path: "ui/enable.html", title: "Enable", chrome: "close-only" }],
     });
 
     const invalidDir = join(preparedRoot, "invalid-chrome");
     await writeMinimalExtensionPackage(invalidDir, {
-      requestedCapabilities: ["desktop-ui"],
+      requestedCapabilities: ["ui"],
       contributes: {
-        desktop: { views: [{ id: "enable", path: "ui/enable.html", chrome: "hidden" }] },
+        ui: { views: [{ id: "enable", path: "ui/enable.html", chrome: "hidden" }] },
       },
     });
     await assert.rejects(
@@ -858,10 +848,9 @@ test("extension-transport MCP servers are collected and created from the activat
     );
     const manager = createHostExtensionManager({ spiritDataDir, hostKind: "desktop" });
     const installed = await manager.installPreparedDirectory({ preparedDirectoryPath: packageDir });
-    assert.deepEqual(collectHostedMcpServerTargets(await manager.list(), "desktop"), [
+    assert.deepEqual(collectHostedMcpServerTargets(await manager.list()), [
       { extensionId: installed.id, server: "notes" },
     ]);
-    assert.deepEqual(collectHostedMcpServerTargets(await manager.list(), "cli"), []);
 
     const server = (await manager.createMcpServer({
       extensionId: installed.id,

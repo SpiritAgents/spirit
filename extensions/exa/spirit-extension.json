@@ -22,7 +22,7 @@
   "manifest": {
     "supportedHosts": ["desktop"],
     "activationEvents": ["onStartup"],
-    "requestedCapabilities": ["secret-storage", "mcp", "desktop-ui"],
+    "requestedCapabilities": ["secret-storage", "mcp", "ui"],
     "secretSlots": ["oauthCredentials"],
     "contributes": {
       "mcp": [
@@ -40,7 +40,7 @@
           "secretSlots": ["oauthCredentials"]
         }
       ],
-      "desktop": {
+      "ui": {
         "views": [
           {
             "id": "authorize",

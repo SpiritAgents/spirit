@@ -1125,7 +1125,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                   sessionKey={sessionKey}
                   onRequest={onExtensionTabRequest}
                   allowComposerAttachments={entry.extension.requestedCapabilities?.includes(
-                    "desktop-composer-attachments",
+                    "composer-attachments",
                   )}
                   onAttachment={(input) => {
                     if (input.kind === "prDiff" && onPrDiffAddToThread)

@@ -63,6 +63,8 @@ export interface InstallMarketplaceExtensionEntryRequest {
   replaceExisting?: boolean;
   /** Original ZIP file name for Personal imports, recorded in the install registry. */
   fileName?: string;
+  /** Optional deterministic content hash persisted in the install registry for built-in skip gating. */
+  contentHash?: string;
 }
 
 /**
@@ -117,6 +119,7 @@ export async function installMarketplaceExtensionEntry(
       preparedDirectoryPath: stagingDirectory,
       replaceExisting: request.replaceExisting === true,
       ...(request.fileName?.trim() ? { fileName: request.fileName.trim() } : {}),
+      ...(request.contentHash ? { contentHash: request.contentHash } : {}),
     });
   } finally {
     await rm(stagingRoot, { recursive: true, force: true });

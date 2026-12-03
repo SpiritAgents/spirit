@@ -24,8 +24,8 @@
     "activationEvents": ["onStartup"],
     "requestedCapabilities": [
       "settings",
-      "desktop-ui",
-      "desktop-composer-attachments",
+      "ui",
+      "composer-attachments",
       "desktop-webview-display",
       "desktop-webview-control",
       "desktop-webview-script",
@@ -48,7 +48,7 @@
           "transport": "extension"
         }
       ],
-      "desktop": {
+      "ui": {
         "tabs": [
           {
             "id": "browser",

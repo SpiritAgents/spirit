@@ -409,7 +409,7 @@ export class SessionManager {
 
   /** Serves the headless (`cli`) extension-hosted MCP servers in this process. */
   async refreshHostedMcpServers(): Promise<void> {
-    const targets = collectHostedMcpServerTargets(await this.hostedMcpExtensions.list(), "cli");
+    const targets = collectHostedMcpServerTargets(await this.hostedMcpExtensions.list());
     this.extensionMcpHub.setLocalTargets(targets, async (target) => {
       const server = await this.hostedMcpExtensions.createMcpServer({
         extensionId: target.extensionId,

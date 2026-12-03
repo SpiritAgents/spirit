@@ -25,7 +25,7 @@ interface ExtensionManifestLike {
   activationEvents?: string[];
   requestedCapabilities?: string[];
   contributes?: {
-    desktop?: { css?: Array<{ path: string; media?: string }> };
+    ui?: { css?: Array<{ path: string; media?: string }> };
     cli?: {
       hooks?: Array<{
         slot: string;
@@ -55,10 +55,10 @@ function serializeExtensionContributes(
     return {};
   }
   const contributes = {
-    ...(item.desktop?.css?.length
+    ...(item.ui?.css?.length
       ? {
-          desktop: {
-            css: item.desktop.css.map((entry) => ({
+          ui: {
+            css: item.ui.css.map((entry) => ({
               path: entry.path,
               ...(entry.media ? { media: entry.media } : {}),
             })),

@@ -201,10 +201,7 @@ try {
     assert.deepEqual(await host.createFileExtensionStateStore(extension).loadSettings("fixture"), {
       quality: product.quality,
     });
-    assert.equal(
-      host.resolveExtensionPaths(extension).extensionsDir,
-      path.join(dataDir, "extensions", hostKind),
-    );
+    assert.equal(host.resolveExtensionPaths(extension).extensionsDir, path.join(dataDir, "extensions"));
   }
   await extensions.ensurePersonalMarketplace(dataDir);
   assert.equal(
@@ -320,8 +317,7 @@ try {
       "config",
       "sessions.db",
       "sessions",
-      "extensions/cli",
-      "extensions/desktop",
+      "extensions",
       "marketplaces",
       "automations",
       "dreams",

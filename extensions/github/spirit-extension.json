@@ -27,8 +27,8 @@
       "secret-storage",
       "mcp",
       "automation-triggers",
-      "desktop-ui",
-      "desktop-composer-attachments"
+      "ui",
+      "composer-attachments"
     ],
     "secretSlots": ["oauthCredentials"],
     "settingsSchema": [
@@ -88,7 +88,7 @@
           }
         }
       ],
-      "desktop": {
+      "ui": {
         "views": [
           {
             "id": "authorize",

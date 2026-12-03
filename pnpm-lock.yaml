@@ -1463,6 +1463,9 @@ importers:
       '@spiritagent/product':
         specifier: workspace:*
         version: link:../product
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../provider
       fflate:
         specifier: 0.8.3
         version: 0.8.3

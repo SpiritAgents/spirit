@@ -291,8 +291,8 @@ test("page and link handlers receive scoped backend services and declared origin
     await writeActionPackage(packageDir);
     const dumpPath = join(packageDir, ".spirit", "extension.json");
     const dump = JSON.parse(await readFile(dumpPath, "utf8"));
-    dump.manifest.requestedCapabilities.push("desktop-ui");
-    dump.manifest.contributes.desktop = {
+    dump.manifest.requestedCapabilities.push("ui");
+    dump.manifest.contributes.ui = {
       tabs: [
         {
           id: "notes",
@@ -412,9 +412,9 @@ test("link handlers accept http://* and https://* scheme wildcards", async () =>
         description: { message: "metadata.description" },
         manifest: {
           supportedHosts: ["desktop"],
-          requestedCapabilities: ["desktop-ui"],
+          requestedCapabilities: ["ui"],
           contributes: {
-            desktop: {
+            ui: {
               tabs: [
                 {
                   id: "main",

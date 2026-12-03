@@ -36,14 +36,10 @@ test("the built extension contributes only the official MCP with an optional sec
     },
   });
   const dump = JSON.parse(await readFile(path.join(root, ".spirit/extension.json"), "utf8"));
-  assert.deepEqual(dump.manifest.requestedCapabilities, ["secret-storage", "mcp", "desktop-ui"]);
+  assert.deepEqual(dump.manifest.requestedCapabilities, ["secret-storage", "mcp", "ui"]);
   assert.deepEqual(dump.manifest.secretSlots, ["oauthCredentials"]);
-  assert.deepEqual(Object.keys(dump.manifest.contributes).sort(), [
-    "authorizations",
-    "desktop",
-    "mcp",
-  ]);
-  assert.deepEqual(Object.keys(dump.manifest.contributes.desktop), ["views"]);
+  assert.deepEqual(Object.keys(dump.manifest.contributes).sort(), ["authorizations", "mcp", "ui"]);
+  assert.deepEqual(Object.keys(dump.manifest.contributes.ui), ["views"]);
   assert.deepEqual(Object.keys(dump.messages).sort(), [
     "de",
     "en",

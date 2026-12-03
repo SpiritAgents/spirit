@@ -97,7 +97,7 @@ test("local source install copies content, dumps identity + declaration + source
     assert.equal(installed.installSource, "marketplace");
     assert.equal(
       installed.directoryPath,
-      path.join(spiritDataDir, "extensions", "desktop", "test-source", "extension-demo"),
+      path.join(spiritDataDir, "extensions", "test-source", "extension-demo"),
     );
 
     // The dump carries identity + display + declaration + source id.

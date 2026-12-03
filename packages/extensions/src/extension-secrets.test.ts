@@ -256,7 +256,6 @@ test("failed update secret cleanup restores the installed extension and can be r
     const manifestPath = join(
       current.spiritDataDir,
       "extensions",
-      "desktop",
       "personal",
       "secret-demo",
       ".spirit",

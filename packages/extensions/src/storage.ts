@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, watchFile } from "node:fs";
-import { mkdir, open, readFile, readdir, rm, stat } from "node:fs/promises";
+import { copyFile, cp, mkdir, open, readFile, readdir, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { writeFileAtomic, writeJsonAtomic } from "@spiritagent/config/atomic-file";
 import {
@@ -9,8 +9,9 @@ import {
   getKeyringPassword,
   setKeyringPassword,
 } from "@spiritagent/config/keyring-secret";
+import { loadToggleState, saveToggleState } from "@spiritagent/config/toggle-state";
 
-export { loadToggleState, saveToggleState } from "@spiritagent/config/toggle-state";
+export { loadToggleState, saveToggleState };
 
 export const EXTENSIONS_DIR_NAME = "extensions";
 export const EXTENSIONS_INDEX_FILE_NAME = "extensions.json";
@@ -43,7 +44,8 @@ function extensionSecretAccount(extensionId: string, key: string): string {
 
 export interface ExtensionManagementContext {
   spiritDataDir: string;
-  hostKind: ExtensionHostKind;
+  /** Optional legacy host hint; storage is unified under `<spiritDataDir>/extensions/`. */
+  hostKind?: ExtensionHostKind;
   stateStore?: ExtensionStateStore;
   /** Current UI locale; a callback keeps long-lived managers reactive to language changes. */
   locale?: string | (() => string);
@@ -56,13 +58,288 @@ export interface ExtensionPaths {
   extensionStateDir: string;
 }
 
-export function resolveExtensionPaths(context: ExtensionManagementContext): ExtensionPaths {
-  const hostRoot = path.join(context.spiritDataDir, EXTENSIONS_DIR_NAME, context.hostKind);
+export function resolveExtensionPaths(
+  context: Pick<ExtensionManagementContext, "spiritDataDir">,
+): ExtensionPaths {
+  const root = path.join(context.spiritDataDir, EXTENSIONS_DIR_NAME);
   return {
-    extensionsDir: hostRoot,
-    extensionsIndexFile: path.join(hostRoot, EXTENSIONS_INDEX_FILE_NAME),
-    extensionsStateFile: path.join(hostRoot, EXTENSIONS_STATE_FILE_NAME),
-    extensionStateDir: path.join(hostRoot, EXTENSION_STATE_DIR_NAME),
+    extensionsDir: root,
+    extensionsIndexFile: path.join(root, EXTENSIONS_INDEX_FILE_NAME),
+    extensionsStateFile: path.join(root, EXTENSIONS_STATE_FILE_NAME),
+    extensionStateDir: path.join(root, EXTENSION_STATE_DIR_NAME),
+  };
+}
+
+export interface DualTreeExtensionMigrationResult {
+  migrated: boolean;
+  mergedDesktopCount: number;
+  mergedCliCount: number;
+}
+
+const extensionMigrationListeners = new Set<(extensionsDir: string) => void>();
+
+/** Internal hook so manifest caches invalidate whenever a dual-tree migration runs. */
+export function registerExtensionMigrationListener(
+  listener: (extensionsDir: string) => void,
+): () => void {
+  extensionMigrationListeners.add(listener);
+  return () => {
+    extensionMigrationListeners.delete(listener);
+  };
+}
+
+const pendingDualTreeMigrations = new Map<string, Promise<DualTreeExtensionMigrationResult>>();
+
+/**
+ * One-time convergence from legacy `<spiritDataDir>/extensions/{desktop,cli}/`
+ * into the unified `<spiritDataDir>/extensions/` tree. On conflicts, desktop
+ * wins (installed version, settings, and toggle overrides); CLI-only entries
+ * are preserved. Steady-state cost when already converged is two `existsSync`
+ * checks.
+ */
+export async function migrateDualTreeExtensions(
+  spiritDataDir: string,
+): Promise<DualTreeExtensionMigrationResult> {
+  const extensionsDir = path.join(spiritDataDir, EXTENSIONS_DIR_NAME);
+  const desktopDir = path.join(extensionsDir, "desktop");
+  const cliDir = path.join(extensionsDir, "cli");
+  if (!existsSync(desktopDir) && !existsSync(cliDir)) {
+    return { migrated: false, mergedDesktopCount: 0, mergedCliCount: 0 };
+  }
+
+  const key = path.resolve(spiritDataDir);
+  const existing = pendingDualTreeMigrations.get(key);
+  if (existing) {
+    return existing;
+  }
+
+  const task = migrateDualTreeExtensionsInner(spiritDataDir, extensionsDir, desktopDir, cliDir);
+  pendingDualTreeMigrations.set(key, task);
+  try {
+    return await task;
+  } finally {
+    if (pendingDualTreeMigrations.get(key) === task) {
+      pendingDualTreeMigrations.delete(key);
+    }
+  }
+}
+
+interface LegacyRegistryEntry {
+  id: string;
+  relativePath: string;
+  installedAtUnixMs: number;
+  archiveFileName?: string;
+  contentHash?: string;
+}
+
+async function readLegacyRegistryMap(filePath: string): Promise<Map<string, LegacyRegistryEntry>> {
+  if (!existsSync(filePath)) {
+    return new Map();
+  }
+  try {
+    const raw = await readFile(filePath, "utf8");
+    const parsed = JSON.parse(raw) as { entries?: LegacyRegistryEntry[] };
+    const entries = Array.isArray(parsed.entries) ? parsed.entries : [];
+    return new Map(
+      entries
+        .filter((entry) => typeof entry?.id === "string" && typeof entry?.relativePath === "string")
+        .map((entry) => [entry.id, entry]),
+    );
+  } catch {
+    return new Map();
+  }
+}
+
+async function moveDirectoryCrossSafe(source: string, destination: string): Promise<void> {
+  await mkdir(path.dirname(destination), { recursive: true });
+  try {
+    await rename(source, destination);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException)?.code;
+    if (code !== "EXDEV" && code !== "EPERM" && code !== "EACCES") {
+      throw error;
+    }
+    await cp(source, destination, { recursive: true });
+    await rm(source, { recursive: true, force: true });
+  }
+}
+
+async function migrateLegacyTreeExtensions(
+  legacyDir: string,
+  unifiedDir: string,
+  claimed: Set<string>,
+): Promise<{ count: number; ids: Set<string> }> {
+  const ids = new Set<string>();
+  let count = 0;
+  if (!existsSync(legacyDir)) {
+    return { count, ids };
+  }
+  const sourceEntries = await readdir(legacyDir, { withFileTypes: true }).catch(() => []);
+  for (const sourceEntry of sourceEntries) {
+    if (
+      !sourceEntry.isDirectory() ||
+      sourceEntry.name.startsWith(".") ||
+      sourceEntry.name === EXTENSION_STATE_DIR_NAME
+    ) {
+      continue;
+    }
+    const sourceDir = path.join(legacyDir, sourceEntry.name);
+    const nameEntries = await readdir(sourceDir, { withFileTypes: true }).catch(() => []);
+    for (const nameEntry of nameEntries) {
+      if (!nameEntry.isDirectory() || nameEntry.name.startsWith(".")) {
+        continue;
+      }
+      const id = `${sourceEntry.name}/${nameEntry.name}`;
+      ids.add(id);
+      const targetDir = path.join(unifiedDir, sourceEntry.name, nameEntry.name);
+      if (claimed.has(id) || existsSync(targetDir)) {
+        claimed.add(id);
+        continue;
+      }
+      await moveDirectoryCrossSafe(path.join(sourceDir, nameEntry.name), targetDir);
+      claimed.add(id);
+      count += 1;
+    }
+  }
+  return { count, ids };
+}
+
+async function mergeLegacyExtensionStateFiles(
+  legacyStateDir: string,
+  unifiedStateDir: string,
+): Promise<void> {
+  if (!existsSync(legacyStateDir)) {
+    return;
+  }
+  const entries = await readdir(legacyStateDir, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    if (
+      !entry.isFile() ||
+      entry.name.endsWith(".lock") ||
+      entry.name.endsWith(".recovery") ||
+      entry.name.endsWith(".secrets-revision.json")
+    ) {
+      continue;
+    }
+    const destination = path.join(unifiedStateDir, entry.name);
+    if (existsSync(destination)) {
+      continue;
+    }
+    await copyFile(path.join(legacyStateDir, entry.name), destination);
+  }
+}
+
+async function migrateDualTreeExtensionsInner(
+  _spiritDataDir: string,
+  extensionsDir: string,
+  desktopDir: string,
+  cliDir: string,
+): Promise<DualTreeExtensionMigrationResult> {
+  const hasDesktop = existsSync(desktopDir);
+  const hasCli = existsSync(cliDir);
+  if (!hasDesktop && !hasCli) {
+    return { migrated: false, mergedDesktopCount: 0, mergedCliCount: 0 };
+  }
+
+  const unifiedStateDir = path.join(extensionsDir, EXTENSION_STATE_DIR_NAME);
+  await mkdir(extensionsDir, { recursive: true });
+  await mkdir(unifiedStateDir, { recursive: true });
+
+  const unifiedRegistryFile = path.join(extensionsDir, EXTENSIONS_INDEX_FILE_NAME);
+  const unifiedStateFile = path.join(extensionsDir, EXTENSIONS_STATE_FILE_NAME);
+
+  const [
+    unifiedRegistry,
+    desktopRegistry,
+    cliRegistry,
+    unifiedToggleState,
+    desktopToggleState,
+    cliToggleState,
+  ] = await Promise.all([
+    readLegacyRegistryMap(unifiedRegistryFile),
+    readLegacyRegistryMap(path.join(desktopDir, EXTENSIONS_INDEX_FILE_NAME)),
+    readLegacyRegistryMap(path.join(cliDir, EXTENSIONS_INDEX_FILE_NAME)),
+    loadToggleState(unifiedStateFile),
+    hasDesktop
+      ? loadToggleState(path.join(desktopDir, EXTENSIONS_STATE_FILE_NAME))
+      : Promise.resolve<{ enabledOverrides?: Record<string, boolean> }>({}),
+    hasCli
+      ? loadToggleState(path.join(cliDir, EXTENSIONS_STATE_FILE_NAME))
+      : Promise.resolve<{ enabledOverrides?: Record<string, boolean> }>({}),
+  ]);
+
+  const claimed = new Set<string>();
+  const desktopMoved = await migrateLegacyTreeExtensions(desktopDir, extensionsDir, claimed);
+  const cliMoved = await migrateLegacyTreeExtensions(cliDir, extensionsDir, claimed);
+
+  // Settings files: desktop wins on conflicts; CLI fills in missing entries.
+  await mergeLegacyExtensionStateFiles(
+    path.join(desktopDir, EXTENSION_STATE_DIR_NAME),
+    unifiedStateDir,
+  );
+  await mergeLegacyExtensionStateFiles(
+    path.join(cliDir, EXTENSION_STATE_DIR_NAME),
+    unifiedStateDir,
+  );
+
+  // Registry index: CLI < Desktop < existing unified.
+  const mergedRegistry = new Map<string, LegacyRegistryEntry>();
+  for (const [id, entry] of cliRegistry) {
+    mergedRegistry.set(id, entry);
+  }
+  for (const [id, entry] of desktopRegistry) {
+    mergedRegistry.set(id, entry);
+  }
+  for (const [id, entry] of unifiedRegistry) {
+    mergedRegistry.set(id, entry);
+  }
+  if (mergedRegistry.size > 0) {
+    const sortedEntries = [...mergedRegistry.values()].sort((left, right) =>
+      left.id.localeCompare(right.id, "en"),
+    );
+    await writeFileAtomic(
+      unifiedRegistryFile,
+      `${JSON.stringify({ entries: sortedEntries }, null, 2)}\n`,
+    );
+  }
+
+  // Toggle overrides: if desktop owned the extension, desktop's enabled state (including absence = enabled) wins.
+  const desktopOwnedIds = new Set<string>([...desktopMoved.ids, ...desktopRegistry.keys()]);
+  const mergedOverrides: Record<string, boolean> = {};
+  for (const [id, value] of Object.entries(cliToggleState.enabledOverrides ?? {})) {
+    if (!desktopOwnedIds.has(id)) {
+      mergedOverrides[id] = value;
+    }
+  }
+  for (const [id, value] of Object.entries(desktopToggleState.enabledOverrides ?? {})) {
+    mergedOverrides[id] = value;
+  }
+  for (const [id, value] of Object.entries(unifiedToggleState.enabledOverrides ?? {})) {
+    mergedOverrides[id] = value;
+  }
+  if (
+    Object.keys(mergedOverrides).length > 0 ||
+    existsSync(path.join(desktopDir, EXTENSIONS_STATE_FILE_NAME)) ||
+    existsSync(path.join(cliDir, EXTENSIONS_STATE_FILE_NAME))
+  ) {
+    await saveToggleState(unifiedStateFile, { enabledOverrides: mergedOverrides });
+  }
+
+  if (hasDesktop) {
+    await rm(desktopDir, { recursive: true, force: true });
+  }
+  if (hasCli) {
+    await rm(cliDir, { recursive: true, force: true });
+  }
+
+  for (const listener of extensionMigrationListeners) {
+    listener(extensionsDir);
+  }
+
+  return {
+    migrated: true,
+    mergedDesktopCount: desktopMoved.count,
+    mergedCliCount: cliMoved.count,
   };
 }
 

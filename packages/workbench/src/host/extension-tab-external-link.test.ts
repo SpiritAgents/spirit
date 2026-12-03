@@ -75,7 +75,7 @@ test("openExtensionLink prefers exact-origin handlers over scheme wildcards and 
       enabled: true,
       manifest: {
         contributes: {
-          desktop: {
+          ui: {
             tabs: [{ id: "browser" }],
             linkHandlers: [{ id: "web", tab: "browser", origins: ["http://*", "https://*"] }],
           },
@@ -87,7 +87,7 @@ test("openExtensionLink prefers exact-origin handlers over scheme wildcards and 
       enabled: true,
       manifest: {
         contributes: {
-          desktop: {
+          ui: {
             tabs: [{ id: "pull-requests" }],
             linkHandlers: [
               { id: "pull-request", tab: "pull-requests", origins: ["https://github.com"] },

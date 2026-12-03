@@ -184,8 +184,8 @@ test("Exa is an opt-in built-in that contributes only its keyless-or-authorized 
   assert.equal(readExtensionMessage(exa, exa.description, "zh-CN"), "搜索与抓取。");
   assert.deepEqual(Object.keys(exa.manifest.contributes ?? {}).sort(), [
     "authorizations",
-    "desktop",
     "mcp",
+    "ui",
   ]);
   assert.ok(existsSync(join(resolveBuiltInRegistryRoot(), "extensions/exa/mcp.json")));
 
@@ -410,8 +410,8 @@ test("Linear is an opt-in built-in that contributes only its authorized MCP serv
   assert.equal(readExtensionMessage(linear, linear.description, "zh-CN"), "处理议题与项目。");
   assert.deepEqual(Object.keys(linear.manifest.contributes ?? {}).sort(), [
     "authorizations",
-    "desktop",
     "mcp",
+    "ui",
   ]);
   assert.ok(existsSync(join(resolveBuiltInRegistryRoot(), "extensions/linear/mcp.json")));
 
@@ -448,8 +448,8 @@ test("Notion is an opt-in built-in that contributes only its authorized MCP serv
   assert.equal(readExtensionMessage(notion, notion.description, "zh-CN"), "处理页面与数据库。");
   assert.deepEqual(Object.keys(notion.manifest.contributes ?? {}).sort(), [
     "authorizations",
-    "desktop",
     "mcp",
+    "ui",
   ]);
   assert.ok(existsSync(join(resolveBuiltInRegistryRoot(), "extensions/notion/mcp.json")));
 
@@ -486,8 +486,8 @@ test("Vercel is an opt-in built-in that contributes only its authorized MCP serv
   assert.equal(readExtensionMessage(vercel, vercel.description, "zh-CN"), "处理项目、部署与日志。");
   assert.deepEqual(Object.keys(vercel.manifest.contributes ?? {}).sort(), [
     "authorizations",
-    "desktop",
     "mcp",
+    "ui",
   ]);
   assert.ok(existsSync(join(resolveBuiltInRegistryRoot(), "extensions/vercel/mcp.json")));
 
@@ -531,12 +531,12 @@ test("installed GitHub manifests follow the manager's current locale", async () 
     });
 
     const english = (await manager.list()).find((item) => item.id === "built-in/github");
-    assert.equal(english?.manifest.contributes?.desktop?.tabs?.[0]?.name, "Pull Requests");
+    assert.equal(english?.manifest.contributes?.ui?.tabs?.[0]?.name, "Pull Requests");
     assert.equal(english?.manifest.settingsSchema?.[0]?.title, "Pull Request Overview Ratio");
 
     locale = "ja";
     const japanese = (await manager.list()).find((item) => item.id === "built-in/github");
-    assert.equal(japanese?.manifest.contributes?.desktop?.tabs?.[0]?.name, "プルリクエスト");
+    assert.equal(japanese?.manifest.contributes?.ui?.tabs?.[0]?.name, "プルリクエスト");
     assert.equal(japanese?.manifest.settingsSchema?.[0]?.title, "プルリクエスト概要の比率");
     assert.equal(
       japanese?.manifest.contributes?.automationTriggers?.[0]?.description,
@@ -614,7 +614,7 @@ async function makeFixtureRegistry(version: string): Promise<FixtureRegistry> {
   };
 }
 
-test("ensureBuiltInExtensions seeds defaultInstalled entries and skips opt-in and other hosts", async () => {
+test("ensureBuiltInExtensions seeds defaultInstalled entries across hosts and skips unchanged recopies", async () => {
   const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-built-in-seed-"));
   const registry = await makeFixtureRegistry("1.0.0");
   try {
@@ -625,24 +625,31 @@ test("ensureBuiltInExtensions seeds defaultInstalled entries and skips opt-in an
       manager,
       registryRoot: registry.root,
     });
-    assert.deepEqual(
-      seeded.map((item) => item.id),
-      ["built-in/extension-fixture"],
-    );
+    assert.deepEqual(seeded.map((item) => item.id).sort(), [
+      "built-in/extension-cli-only",
+      "built-in/extension-fixture",
+    ]);
+    const firstInstalledAt = (await manager.list()).find(
+      (item) => item.id === "built-in/extension-fixture",
+    )?.installedAtUnixMs;
+    assert.ok(firstInstalledAt);
 
-    // Same-version ensure still recopies from the bundled registry.
+    // Identical version + contentHash skips copying and preserves installedAtUnixMs.
+    await new Promise((resolve) => setTimeout(resolve, 10));
     const again = await ensureBuiltInExtensions({
       spiritDataDir,
       hostKind: "desktop",
       manager,
       registryRoot: registry.root,
     });
-    assert.deepEqual(
-      again.map((item) => item.id),
-      ["built-in/extension-fixture"],
-    );
+    assert.deepEqual(again, []);
+    const secondInstalledAt = (await manager.list()).find(
+      (item) => item.id === "built-in/extension-fixture",
+    )?.installedAtUnixMs;
+    assert.equal(secondInstalledAt, firstInstalledAt);
 
     await manager.remove("built-in/extension-fixture");
+    await manager.remove("built-in/extension-cli-only");
     const state = await loadBuiltInState(spiritDataDir);
     assert.ok(state.removedExtensionIds.includes("built-in/extension-fixture"));
     const afterRemoval = await ensureBuiltInExtensions({
@@ -658,7 +665,7 @@ test("ensureBuiltInExtensions seeds defaultInstalled entries and skips opt-in an
   }
 });
 
-test("ensureBuiltInExtensions recopies installed built-ins from the registry", async () => {
+test("ensureBuiltInExtensions recopies installed built-ins when version or content changes", async () => {
   const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-built-in-update-"));
   const registry = await makeFixtureRegistry("1.0.0");
   try {
@@ -677,10 +684,10 @@ test("ensureBuiltInExtensions recopies installed built-ins from the registry", a
       manager,
       registryRoot: registry.root,
     });
-    assert.deepEqual(
-      updated.map((item) => item.id),
-      ["built-in/extension-fixture"],
-    );
+    assert.deepEqual(updated.map((item) => item.id).sort(), [
+      "built-in/extension-cli-only",
+      "built-in/extension-fixture",
+    ]);
     const listed = await manager.list();
     const fixture = listed.find((item) => item.id === "built-in/extension-fixture");
     assert.equal(fixture?.manifest.version, "1.1.0");
@@ -716,7 +723,11 @@ test("listMarketplaceCatalog merges built-in entries with installed state", asyn
       registryRoot: registry.root,
     });
     const names = before.map((item) => item.id).sort();
-    assert.deepEqual(names, ["built-in/extension-fixture", "built-in/extension-opt-in"]);
+    assert.deepEqual(names, [
+      "built-in/extension-cli-only",
+      "built-in/extension-fixture",
+      "built-in/extension-opt-in",
+    ]);
     assert.equal(before.find((item) => item.id === "built-in/extension-fixture")?.installed, false);
     assert.equal(
       before.find((item) => item.id === "built-in/extension-fixture")?.manifest.displayName,

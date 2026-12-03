@@ -98,9 +98,16 @@ function isLocalizedPath(path: string[]): boolean {
     /^contributes\.authorizations\.\d+\.displayName$/.test(value) ||
     /^contributes\.(mcp|hooks|skills)\.\d+\.(displayName|summary)$/.test(value) ||
     /^contributes\.rules\.(displayName|summary)$/.test(value) ||
-    /^contributes\.desktop\.views\.\d+\.title$/.test(value) ||
-    /^contributes\.desktop\.tabs\.\d+\.name$/.test(value) ||
-    /^contributes\.desktop\.settingsPage\.title$/.test(value) ||
+    /^contributes\.ui\.views\.\d+\.title$/.test(value) ||
+    /^contributes\.ui\.tabs\.\d+\.name$/.test(value) ||
+    /^contributes\.ui\.settingsPage\.title$/.test(value) ||
+    /^contributes\.providers\.\d+\.displayName$/.test(value) ||
+    /^contributes\.providers\.\d+\.connectForm\.fields\.\d+\.(label|description|placeholder)$/.test(
+      value,
+    ) ||
+    /^contributes\.providers\.\d+\.connectForm\.fields\.\d+\.options\.\d+\.(label|description)$/.test(
+      value,
+    ) ||
     /^settingsSchema\.\d+\.(title|description|placeholder)$/.test(value) ||
     /^settingsSchema\.\d+\.options\.\d+\.(label|description)$/.test(value)
   );

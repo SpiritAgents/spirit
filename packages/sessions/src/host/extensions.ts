@@ -134,29 +134,29 @@ export async function buildDesktopExtensionListItems(
         ...(item.manifest.requestedCapabilities?.length
           ? { requestedCapabilities: [...item.manifest.requestedCapabilities] }
           : {}),
-        ...(item.manifest.contributes?.desktop?.css?.length
+        ...(item.manifest.contributes?.ui?.css?.length
           ? {
-              desktopCss: item.manifest.contributes.desktop.css.map((entry) => ({
+              desktopCss: item.manifest.contributes.ui.css.map((entry) => ({
                 path: entry.path,
                 ...(entry.media ? { media: entry.media } : {}),
               })),
             }
           : {}),
-        ...(item.manifest.contributes?.desktop?.settingsPage
+        ...(item.manifest.contributes?.ui?.settingsPage
           ? {
-              desktopSettingsPage: item.manifest.contributes.desktop.settingsPage.title
-                ? { title: item.manifest.contributes.desktop.settingsPage.title }
+              desktopSettingsPage: item.manifest.contributes.ui.settingsPage.title
+                ? { title: item.manifest.contributes.ui.settingsPage.title }
                 : {},
             }
           : {}),
-        ...(item.manifest.contributes?.desktop?.views?.length
-          ? { desktopViews: mapDesktopViews(item.manifest.contributes.desktop.views) }
+        ...(item.manifest.contributes?.ui?.views?.length
+          ? { desktopViews: mapDesktopViews(item.manifest.contributes.ui.views) }
           : {}),
-        ...(item.manifest.contributes?.desktop?.linkHandlers?.length
-          ? { desktopLinkHandlers: item.manifest.contributes.desktop.linkHandlers }
+        ...(item.manifest.contributes?.ui?.linkHandlers?.length
+          ? { desktopLinkHandlers: item.manifest.contributes.ui.linkHandlers }
           : {}),
-        ...(item.manifest.contributes?.desktop?.tabs?.length
-          ? { desktopTabs: mapDesktopTabs(item.manifest.contributes.desktop.tabs) }
+        ...(item.manifest.contributes?.ui?.tabs?.length
+          ? { desktopTabs: mapDesktopTabs(item.manifest.contributes.ui.tabs) }
           : {}),
         ...(item.manifest.contributes?.cli?.hooks?.length
           ? {
@@ -333,29 +333,29 @@ export async function buildDesktopMarketplaceCatalogEntries(
         ...(manifest.requestedCapabilities?.length
           ? { requestedCapabilities: [...manifest.requestedCapabilities] }
           : {}),
-        ...(manifest.contributes?.desktop?.css?.length
+        ...(manifest.contributes?.ui?.css?.length
           ? {
-              desktopCss: manifest.contributes.desktop.css.map((css) => ({
+              desktopCss: manifest.contributes.ui.css.map((css) => ({
                 path: css.path,
                 ...(css.media ? { media: css.media } : {}),
               })),
             }
           : {}),
-        ...(manifest.contributes?.desktop?.settingsPage
+        ...(manifest.contributes?.ui?.settingsPage
           ? {
-              desktopSettingsPage: manifest.contributes.desktop.settingsPage.title
-                ? { title: manifest.contributes.desktop.settingsPage.title }
+              desktopSettingsPage: manifest.contributes.ui.settingsPage.title
+                ? { title: manifest.contributes.ui.settingsPage.title }
                 : {},
             }
           : {}),
-        ...(manifest.contributes?.desktop?.views?.length
-          ? { desktopViews: mapDesktopViews(manifest.contributes.desktop.views) }
+        ...(manifest.contributes?.ui?.views?.length
+          ? { desktopViews: mapDesktopViews(manifest.contributes.ui.views) }
           : {}),
-        ...(manifest.contributes?.desktop?.linkHandlers?.length
-          ? { desktopLinkHandlers: manifest.contributes.desktop.linkHandlers }
+        ...(manifest.contributes?.ui?.linkHandlers?.length
+          ? { desktopLinkHandlers: manifest.contributes.ui.linkHandlers }
           : {}),
-        ...(manifest.contributes?.desktop?.tabs?.length
-          ? { desktopTabs: mapDesktopTabs(manifest.contributes.desktop.tabs) }
+        ...(manifest.contributes?.ui?.tabs?.length
+          ? { desktopTabs: mapDesktopTabs(manifest.contributes.ui.tabs) }
           : {}),
         ...(manifest.contributes?.cli?.hooks?.length
           ? {
@@ -419,7 +419,7 @@ export async function resolveEnabledExtensionViewFile(
 ): Promise<{ filePath: string; extensionRoot: string } | null> {
   const listed = await manager.list();
   const item = listed.find((entry) => entry.id === extensionId && entry.enabled);
-  const view = item?.manifest.contributes?.desktop?.views?.find((entry) => entry.id === viewId);
+  const view = item?.manifest.contributes?.ui?.views?.find((entry) => entry.id === viewId);
   if (!item || !view) {
     return null;
   }
@@ -436,9 +436,7 @@ export async function resolveEnabledExtensionTabFile(
 ): Promise<{ filePath: string; extensionRoot: string } | null> {
   const listed = await manager.list();
   const item = listed.find((entry) => entry.id === extensionId && entry.enabled);
-  const tab = item?.manifest.contributes?.desktop?.tabs?.find(
-    (entry) => entry.id === contributionId,
-  );
+  const tab = item?.manifest.contributes?.ui?.tabs?.find((entry) => entry.id === contributionId);
   if (!item || !tab) {
     return null;
   }
@@ -456,8 +454,9 @@ export async function resolveEnabledExtensionIconFile(
   const listed = await manager.list();
   const item = listed.find((entry) => entry.id === extensionId && entry.enabled);
   const icons = [
-    ...(item?.manifest.contributes?.desktop?.tabs ?? []).map((tab) => tab.icon),
+    ...(item?.manifest.contributes?.ui?.tabs ?? []).map((tab) => tab.icon),
     ...(item?.manifest.contributes?.automationTriggers ?? []).map((trigger) => trigger.icon),
+    ...(item?.manifest.contributes?.providers ?? []).map((provider) => provider.icon),
   ];
   const declared = icons.some((icon) => icon.type === "file" && icon.path === iconPath);
   if (!item || !declared) {
@@ -478,7 +477,7 @@ export async function collectDesktopExtensionCssLayers(
     if (!item.enabled) {
       continue;
     }
-    const cssEntries = item.manifest.contributes?.desktop?.css ?? [];
+    const cssEntries = item.manifest.contributes?.ui?.css ?? [];
     for (const entry of cssEntries) {
       const sourcePath = path.join(item.directoryPath, ...entry.path.split("/"));
       try {

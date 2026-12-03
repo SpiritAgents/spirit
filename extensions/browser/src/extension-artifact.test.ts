@@ -29,7 +29,7 @@ test("the built browser extension ships all 10 locales, padded globe icon, and w
   assert.equal(dump.messages.en.metadata.description, "Browse the web.");
   assert.equal(dump.messages["zh-CN"].metadata.displayName, "浏览器");
   assert.equal(dump.messages["zh-CN"].metadata.description, "浏览网页。");
-  assert.deepEqual(dump.manifest.contributes.desktop.linkHandlers, [
+  assert.deepEqual(dump.manifest.contributes.ui.linkHandlers, [
     { id: "web-url", origins: ["http://*", "https://*"], tab: "browser" },
   ]);
   const icon = await readFile(path.join(root, "icon.svg"), "utf8");

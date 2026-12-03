@@ -715,8 +715,7 @@ export class DesktopHostService {
   private readonly extensionWarmup = new ExtensionWarmupCoordinator();
   /** Serves extension-hosted MCP servers (such as Browser Use) to the daemon; Desktop only. */
   private readonly extensionMcpHost = new DesktopExtensionMcpHost({
-    listTargets: async () =>
-      collectHostedMcpServerTargets(await this.extensionManager().list(), "desktop"),
+    listTargets: async () => collectHostedMcpServerTargets(await this.extensionManager().list()),
     createServer: (target) =>
       this.extensionManager().createMcpServer({
         extensionId: target.extensionId,
@@ -3107,14 +3106,14 @@ export class DesktopHostService {
     const candidates: Array<{
       extension: (typeof extensions)[number];
       handler: NonNullable<
-        NonNullable<(typeof extensions)[number]["manifest"]["contributes"]>["desktop"]
+        NonNullable<(typeof extensions)[number]["manifest"]["contributes"]>["ui"]
       >["linkHandlers"] extends Array<infer T> | undefined
         ? T
         : never;
       specificity: "exact" | "wildcard";
     }> = [];
     for (const extension of extensions) {
-      for (const handler of extension.manifest.contributes?.desktop?.linkHandlers ?? []) {
+      for (const handler of extension.manifest.contributes?.ui?.linkHandlers ?? []) {
         const specificity = matchLinkHandlerOrigin(handler.origins, url);
         if (specificity) {
           candidates.push({ extension, handler, specificity });
@@ -3128,9 +3127,7 @@ export class DesktopHostService {
       return left.extension.id.localeCompare(right.extension.id);
     });
     for (const { extension, handler } of candidates) {
-      const tab = extension.manifest.contributes?.desktop?.tabs?.find(
-        (item) => item.id === handler.tab,
-      );
+      const tab = extension.manifest.contributes?.ui?.tabs?.find((item) => item.id === handler.tab);
       if (tab?.authorization) {
         const configured = await this.extensionManager().getAuthorizationConfigurations(
           extension.id,
@@ -3266,7 +3263,7 @@ export class DesktopHostService {
   private async requireExtensionTabContribution(extensionId: string, contributionId: string) {
     const installed = await this.extensionManager().list();
     const extension = installed.find((item) => item.id === extensionId && item.enabled);
-    const contribution = extension?.manifest.contributes?.desktop?.tabs?.find(
+    const contribution = extension?.manifest.contributes?.ui?.tabs?.find(
       (tab) => tab.id === contributionId,
     );
     if (!extension || !contribution) {
