@@ -369,10 +369,10 @@ export function createWebHostApi(): HostApi {
       return get<import("../types.js").DesktopAutomationListItem[]>(baseUrl, "/api/automations");
     },
     getAutomation(automationId: string) {
-      return get<import("../types.js").DesktopAutomationDetail | undefined>(
+      return get<import("../types.js").DesktopAutomationDetail | null>(
         baseUrl,
         `/api/automations/${encodeURIComponent(automationId)}`,
-      );
+      ).then((detail) => detail ?? undefined);
     },
     createAutomation(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/automations", request);
