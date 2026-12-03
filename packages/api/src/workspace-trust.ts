@@ -1,6 +1,6 @@
 import type { HookEventName } from "@spiritagent/agent-core";
 
-export type WorkspaceCapabilityKind = "hooks" | "tasks";
+export type WorkspaceCapabilityKind = "hooks" | "tasks" | "mcp";
 export type WorkspaceCapabilityTrustDecision = "allowOnce" | "deny" | "alwaysTrust";
 
 export interface WorkspaceHookTrustListEntry {
@@ -15,6 +15,13 @@ export interface WorkspaceTaskTrustListEntry {
   sourcePath: string;
 }
 
+export interface WorkspaceMcpTrustListEntry {
+  name: string;
+  transport: string;
+  detail: string;
+  sourcePath: string;
+}
+
 export interface WorkspaceCapabilityTrustRequest {
   workspaceRoot: string;
   contentHash: string;
@@ -24,5 +31,10 @@ export interface WorkspaceCapabilityTrustRequest {
     contentHash: string;
     hashChanged: boolean;
     items: WorkspaceTaskTrustListEntry[];
+  };
+  mcp?: {
+    contentHash: string;
+    hashChanged: boolean;
+    items: WorkspaceMcpTrustListEntry[];
   };
 }

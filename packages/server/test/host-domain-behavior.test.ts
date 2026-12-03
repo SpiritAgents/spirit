@@ -79,6 +79,19 @@ test("TypeScript MCP config source applies user then workspace precedence", asyn
       }),
     );
 
+    const { applyWorkspaceMcpTrustDecision, computeWorkspaceMcpContentHash } =
+      await import("@spiritagent/mcp/trust");
+    await applyWorkspaceMcpTrustDecision({
+      spiritDataDir,
+      workspaceRoot,
+      contentHash: computeWorkspaceMcpContentHash(
+        JSON.stringify({
+          servers: { shared: { transport: { type: "stdio", command: "workspace-fixture" } } },
+        }),
+      ),
+      decision: "alwaysTrust",
+    });
+
     const source = createMcpConfigSource(spiritDataDir, workspaceRoot);
     const loaded = source.read(true);
     const merged = mergeMcpConfigFiles(loaded.user, loaded.workspace);

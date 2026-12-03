@@ -83,21 +83,35 @@ function WorkspaceCapabilityTrustDialogBody({
   const hasHooks = pending.hooks.length > 0;
   const tasks = pending.tasks;
   const hasTasks = (tasks?.items.length ?? 0) > 0;
-  const riskKey = hasHooks
-    ? hasTasks
-      ? "workspaceTrust.riskBoth"
-      : "workspaceTrust.risk"
-    : "workspaceTrust.riskTasks";
+  const mcp = pending.mcp;
+  const hasMcp = (mcp?.items.length ?? 0) > 0;
+  const sectionCount = Number(hasHooks) + Number(hasTasks) + Number(hasMcp);
+  const showSectionHeaders = sectionCount > 1;
+  const riskKey = hasMcp
+    ? sectionCount > 1
+      ? "workspaceTrust.riskMultiple"
+      : "workspaceTrust.riskMcp"
+    : hasHooks
+      ? hasTasks
+        ? "workspaceTrust.riskBoth"
+        : "workspaceTrust.risk"
+      : "workspaceTrust.riskTasks";
   const openPathInDefaultApp = api?.openPathInDefaultApp;
   const hooksChanged = hasHooks && pending.hashChanged;
   const tasksChanged = hasTasks && tasks?.hashChanged === true;
-  const bannerKey = hooksChanged
-    ? tasksChanged
-      ? "workspaceTrust.bothChanged"
-      : "workspaceTrust.hooksChanged"
-    : tasksChanged
-      ? "workspaceTrust.tasksChanged"
-      : null;
+  const mcpChanged = hasMcp && mcp?.hashChanged === true;
+  const changedCount = Number(hooksChanged) + Number(tasksChanged) + Number(mcpChanged);
+  const bannerKey = mcpChanged
+    ? changedCount > 1
+      ? "workspaceTrust.multipleChanged"
+      : "workspaceTrust.mcpChanged"
+    : hooksChanged
+      ? tasksChanged
+        ? "workspaceTrust.bothChanged"
+        : "workspaceTrust.hooksChanged"
+      : tasksChanged
+        ? "workspaceTrust.tasksChanged"
+        : null;
 
   return (
     <>
@@ -117,7 +131,7 @@ function WorkspaceCapabilityTrustDialogBody({
 
       {hasHooks ? (
         <div className="grid gap-1.5">
-          {hasTasks ? (
+          {showSectionHeaders ? (
             <div className="text-xs font-normal text-muted-foreground">
               {t("workspaceTrust.hooksSection")}
             </div>
@@ -163,7 +177,7 @@ function WorkspaceCapabilityTrustDialogBody({
 
       {tasks !== undefined && hasTasks ? (
         <div className="grid gap-1.5">
-          {hasHooks ? (
+          {showSectionHeaders ? (
             <div className="text-xs font-normal text-muted-foreground">
               {t("workspaceTrust.tasksSection")}
             </div>
@@ -197,6 +211,54 @@ function WorkspaceCapabilityTrustDialogBody({
                         className="break-all font-mono text-[0.65rem] text-muted-foreground"
                       >
                         {item.command}
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </ScrollArea>
+        </div>
+      ) : null}
+
+      {mcp !== undefined && hasMcp ? (
+        <div className="grid gap-1.5">
+          {showSectionHeaders ? (
+            <div className="text-xs font-normal text-muted-foreground">
+              {t("workspaceTrust.mcpSection")}
+            </div>
+          ) : null}
+          <ScrollArea type="always" className="pr-3 [&>[data-radix-scroll-area-viewport]]:max-h-40">
+            <ul className="grid gap-1.5">
+              {mcp.items.map((item) => {
+                const canOpen = Boolean(openPathInDefaultApp);
+                return (
+                  <li key={`${item.sourcePath}:${item.name}`}>
+                    <button
+                      type="button"
+                      disabled={!canOpen || busy}
+                      title={t("workspaceTrust.openMcpFile")}
+                      className={cn(
+                        "w-full min-w-0 rounded-md border border-border/40 bg-muted/15 px-2.5 py-2 text-left outline-none",
+                        "focus-visible:ring-2 focus-visible:ring-ring/50",
+                        canOpen && "cursor-pointer",
+                        canOpen && clickableToolCardTriggerClass,
+                      )}
+                      onClick={() => {
+                        if (!openPathInDefaultApp) {
+                          return;
+                        }
+                        void openPathInDefaultApp(item.sourcePath);
+                      }}
+                    >
+                      <div className="text-xs font-normal text-foreground/80">
+                        {item.name} ({item.transport})
+                      </div>
+                      <div
+                        data-spirit-selectable="text"
+                        className="break-all font-mono text-[0.65rem] text-muted-foreground"
+                      >
+                        {item.detail}
                       </div>
                     </button>
                   </li>

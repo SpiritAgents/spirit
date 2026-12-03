@@ -54,6 +54,12 @@ import {
   readMcpConfigFiles,
   setMcpServerEnabled,
 } from "@spiritagent/mcp/config-files";
+import {
+  applyWorkspaceMcpTrustDecision,
+  computeWorkspaceMcpContentHash,
+  readWorkspaceMcpRawText,
+  syncWorkspaceMcpTrustAfterHostEdit,
+} from "@spiritagent/mcp/trust";
 import { executeHostModelCommand } from "./model-commands.js";
 import { executeStoredSessionCommand } from "./stored-session-service.js";
 
@@ -669,37 +675,74 @@ export class HostService {
             service.startBackgroundRefreshInBackground(true);
             return service.statusSnapshot();
           case "initializeMcpConfig": {
+            const scope = inner["scope"] === "workspace" ? "workspace" : "user";
+            const beforeRawText =
+              scope === "workspace" ? readWorkspaceMcpRawText(workspaceRoot) : undefined;
             const result = await initializeMcpConfig({
-              scope: inner["scope"] === "workspace" ? "workspace" : "user",
+              scope,
               spiritDataDir: this.spiritDataDir,
               workspaceRoot,
               force: inner["force"] === true,
               config: inner["config"] as never,
             });
+            if (scope === "workspace") {
+              await syncWorkspaceMcpTrustAfterHostEdit({
+                spiritDataDir: this.spiritDataDir,
+                workspaceRoot,
+                beforeRawText,
+                afterRawText: readWorkspaceMcpRawText(workspaceRoot),
+                grantWhenUntrusted: beforeRawText === undefined,
+              });
+            }
             await this.sessions.mcpRegistry.refreshAllConfigs();
             return { path: result };
           }
           case "addMcpServer": {
+            const scope = inner["scope"] === "workspace" ? "workspace" : "user";
+            const beforeRawText =
+              scope === "workspace" ? readWorkspaceMcpRawText(workspaceRoot) : undefined;
             const result = await addMcpServer({
-              scope: inner["scope"] === "workspace" ? "workspace" : "user",
+              scope,
               spiritDataDir: this.spiritDataDir,
               workspaceRoot,
               name: String(inner["name"] ?? ""),
               config: inner["config"] as never,
             });
+            if (scope === "workspace") {
+              await syncWorkspaceMcpTrustAfterHostEdit({
+                spiritDataDir: this.spiritDataDir,
+                workspaceRoot,
+                beforeRawText,
+                afterRawText: readWorkspaceMcpRawText(workspaceRoot),
+                grantWhenUntrusted: beforeRawText === undefined,
+              });
+            }
             await this.sessions.mcpRegistry.refreshAllConfigs();
             return { path: result };
           }
-          case "deleteMcpServer":
+          case "deleteMcpServer": {
+            const scope = inner["scope"] === "workspace" ? "workspace" : "user";
+            const beforeRawText =
+              scope === "workspace" ? readWorkspaceMcpRawText(workspaceRoot) : undefined;
             await deleteMcpServer({
-              scope: inner["scope"] === "workspace" ? "workspace" : "user",
+              scope,
               spiritDataDir: this.spiritDataDir,
               workspaceRoot,
               name: String(inner["name"] ?? ""),
             });
+            if (scope === "workspace") {
+              await syncWorkspaceMcpTrustAfterHostEdit({
+                spiritDataDir: this.spiritDataDir,
+                workspaceRoot,
+                beforeRawText,
+                afterRawText: readWorkspaceMcpRawText(workspaceRoot),
+              });
+            }
             await this.sessions.mcpRegistry.refreshAllConfigs();
             return null;
-          case "setMcpServerEnabled":
+          }
+          case "setMcpServerEnabled": {
+            const beforeRawText = readWorkspaceMcpRawText(workspaceRoot);
             const result = await setMcpServerEnabled({
               ...(inner["scope"] === "workspace" || inner["scope"] === "user"
                 ? { scope: inner["scope"] }
@@ -709,8 +752,36 @@ export class HostService {
               name: String(inner["name"] ?? ""),
               enabled: inner["enabled"] === true,
             });
+            await syncWorkspaceMcpTrustAfterHostEdit({
+              spiritDataDir: this.spiritDataDir,
+              workspaceRoot,
+              beforeRawText,
+              afterRawText: readWorkspaceMcpRawText(workspaceRoot),
+            });
             await this.sessions.mcpRegistry.refreshAllConfigs();
             return { path: result };
+          }
+          case "applyWorkspaceMcpTrust": {
+            const contentHash = requiredString(inner, "contentHash");
+            const decision = inner["decision"];
+            if (decision !== "allowOnce" && decision !== "deny" && decision !== "alwaysTrust") {
+              throw new Error("invalid workspace capability trust decision");
+            }
+            const rawText = readWorkspaceMcpRawText(workspaceRoot);
+            if (rawText === undefined || computeWorkspaceMcpContentHash(rawText) !== contentHash) {
+              return { applied: false };
+            }
+            await applyWorkspaceMcpTrustDecision({
+              spiritDataDir: this.spiritDataDir,
+              workspaceRoot,
+              contentHash,
+              decision,
+            });
+            if (decision !== "deny") {
+              await this.sessions.mcpRegistry.refreshAllConfigs();
+            }
+            return { applied: true };
+          }
           default:
             throw new Error(`unknown mcp action: ${action}`);
         }

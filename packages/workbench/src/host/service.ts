@@ -405,6 +405,15 @@ import {
 import { TasksWatcher } from "@spiritagent/sessions/host/tasks-watcher";
 import { WorkspaceTasksTrustPromptQueue } from "@spiritagent/sessions/host/tasks-trust-prompt";
 import {
+  WorkspaceMcpTrustPromptQueue,
+  applyWorkspaceMcpTrustDecision,
+  computeWorkspaceMcpContentHash,
+  evaluateWorkspaceMcpTrustGate,
+  readWorkspaceMcpRawText,
+  syncWorkspaceMcpTrustAfterHostEdit,
+} from "@spiritagent/sessions/host/mcp-trust-prompt";
+import { callDesktopRemoteControl } from "@spiritagent/sessions/host/remote-control-client";
+import {
   clearAssistantContinuationMarkers as clearAssistantContinuationMarkersFromService,
   latestContinuableAssistantMessage as latestContinuableAssistantMessageFromService,
   logContinuationSnapshotState as logContinuationSnapshotStateFromService,
@@ -881,6 +890,19 @@ export class DesktopHostService {
     },
     emit: () => this.emitCapabilityTrustSnapshotUpdate(),
     apply: (waiter, decision) => this.applyTasksCapabilityTrustDecision(waiter, decision),
+  });
+  private readonly mcpTrustPromptQueue = new WorkspaceMcpTrustPromptQueue({
+    getPending: () => this.pendingWorkspaceCapabilityTrust,
+    setPending: (request) => {
+      this.setCapabilityTrustPending(request);
+    },
+    isPromptShown: () => this.capabilityTrustPromptShown,
+    getTail: () => this.workspaceCapabilityTrustTail,
+    setTail: (tail) => {
+      this.workspaceCapabilityTrustTail = tail;
+    },
+    emit: () => this.emitCapabilityTrustSnapshotUpdate(),
+    apply: (waiter, decision) => this.applyMcpCapabilityTrustDecision(waiter, decision),
   });
   /** Serialize trust prompts so one reply cannot authorize multiple workspaces. */
   private workspaceCapabilityTrustTail: Promise<void> = Promise.resolve();
@@ -1506,6 +1528,7 @@ export class DesktopHostService {
       loadDesktopPlanSnapshot,
       evaluateWorkspaceTasksTrust: (reason) => {
         void this.evaluateWorkspaceTasksTrust(reason);
+        void this.evaluateWorkspaceMcpTrust();
       },
     };
   }
@@ -1807,11 +1830,36 @@ export class DesktopHostService {
   }
 
   async addMcpServer(request: AddMcpServerRequest): Promise<DesktopSnapshot> {
-    return addMcpServerCommand(this.extensionCommandContext(), request);
+    const snapshot = await addMcpServerCommand(this.extensionCommandContext(), request);
+    if ((request.scope ?? "workspace") === "workspace") {
+      await this.evaluateWorkspaceMcpTrust();
+      return this.buildSnapshot();
+    }
+    return snapshot;
   }
 
   async deleteMcpServer(request: DeleteMcpServerRequest): Promise<DesktopSnapshot> {
-    return deleteMcpServerCommand(this.extensionCommandContext(), request);
+    const workspaceRoot = this.state?.workspaceRoot;
+    const beforeRawText =
+      request.scope === "workspace" && workspaceRoot
+        ? readWorkspaceMcpRawText(workspaceRoot)
+        : undefined;
+    const snapshot = await deleteMcpServerCommand(this.extensionCommandContext(), request);
+    if (request.scope === "workspace" && workspaceRoot) {
+      const preserved = await syncWorkspaceMcpTrustAfterHostEdit({
+        spiritDataDir: spiritDataDir(),
+        workspaceRoot,
+        beforeRawText,
+        afterRawText: readWorkspaceMcpRawText(workspaceRoot),
+      });
+      if (preserved) {
+        await refreshMcpServices(this.mcpServiceByWorkspaceRoot.values());
+      } else {
+        await this.evaluateWorkspaceMcpTrust();
+      }
+      return this.buildSnapshot();
+    }
+    return snapshot;
   }
 
   async saveHookEntry(request: SaveHookEntryRequest): Promise<DesktopSnapshot> {
@@ -2664,6 +2712,7 @@ export class DesktopHostService {
     this.emitLiveSnapshotUpdate();
 
     await this.tasksTrustPromptQueue.handleReply(request.decision, pending);
+    await this.mcpTrustPromptQueue.handleReply(request.decision, pending);
     if (remote) {
       try {
         await replyRemoteWorkspaceCapabilityTrust(
@@ -4518,6 +4567,54 @@ export class DesktopHostService {
     }
   }
 
+  // Evaluates workspace MCP trust and enqueues a prompt when .spirit/mcp.json defines
+  // servers whose content hash is not yet trusted.
+  private async evaluateWorkspaceMcpTrust(): Promise<void> {
+    const state = this.state;
+    const workspaceRoot = state?.workspaceRoot;
+    if (!workspaceRoot || state.workspaceBinding === "none") {
+      return;
+    }
+    const gate = await evaluateWorkspaceMcpTrustGate({
+      spiritDataDir: spiritDataDir(),
+      workspaceRoot,
+    });
+    if (gate.status === "needsPrompt") {
+      this.mcpTrustPromptQueue.request(gate.mcp, workspaceRoot);
+    }
+  }
+
+  // Mid-prompt tamper guard: apply the MCP trust decision only when .spirit/mcp.json still
+  // matches the prompted hash; propagate session/permanent decision to daemon so both
+  // Workbench and Daemon MCP registries stay aligned.
+  private async applyMcpCapabilityTrustDecision(
+    waiter: { workspaceRoot: string; contentHash: string },
+    decision: WorkspaceCapabilityTrustDecision,
+  ): Promise<void> {
+    const rawText = readWorkspaceMcpRawText(waiter.workspaceRoot);
+    if (rawText === undefined || computeWorkspaceMcpContentHash(rawText) !== waiter.contentHash) {
+      return;
+    }
+    await applyWorkspaceMcpTrustDecision({
+      spiritDataDir: spiritDataDir(),
+      workspaceRoot: waiter.workspaceRoot,
+      contentHash: waiter.contentHash,
+      decision,
+    });
+    await callDesktopRemoteControl(spiritDataDir(), "host.mcp", {
+      workspaceRoot: waiter.workspaceRoot,
+      action: "applyWorkspaceMcpTrust",
+      params: {
+        contentHash: waiter.contentHash,
+        decision,
+      },
+    }).catch(() => undefined);
+    if (decision !== "deny") {
+      await refreshMcpServices(this.mcpServiceByWorkspaceRoot.values());
+      this.emitLiveSnapshotUpdate();
+    }
+  }
+
   private emitTasksUpdate(items: DesktopTaskMenuItem[]): void {
     for (const listener of this.tasksUpdateListeners) {
       listener(items);
@@ -5145,6 +5242,7 @@ export class DesktopHostService {
     bundle.workspaceRoot = resolved;
     this.syncTasksWatcher();
     void this.evaluateWorkspaceTasksTrust("adopt");
+    void this.evaluateWorkspaceMcpTrust();
     await this.syncPlanStateForBundle(bundle);
 
     if (options?.deferHeavyWork) {

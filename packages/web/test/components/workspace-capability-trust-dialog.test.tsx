@@ -22,6 +22,12 @@ vi.mock("@/hooks/useHostApi", () => ({
 
 const HOOK = { event: "sessionStart", command: "hooks/x.sh", resolvedPath: "/repo/hooks/x.sh" };
 const TASK = { label: "build", command: "make all", sourcePath: "/repo/.spirit/tasks.json" };
+const MCP = {
+  name: "repo-mcp",
+  transport: "stdio",
+  detail: "node server.js",
+  sourcePath: "/repo/.spirit/mcp.json",
+};
 
 function hooksRequest(overrides = {}) {
   return {
@@ -35,6 +41,10 @@ function hooksRequest(overrides = {}) {
 
 function tasksPayload(overrides = {}) {
   return { contentHash: "tasks-hash", hashChanged: false, items: [TASK], ...overrides };
+}
+
+function mcpPayload(overrides = {}) {
+  return { contentHash: "mcp-hash", hashChanged: false, items: [MCP], ...overrides };
 }
 
 function renderDialog(pending, onReply = () => {}) {
@@ -139,4 +149,25 @@ test("nothing renders when no request is pending", () => {
 test("opening focuses the dialog body, not an action button", () => {
   renderDialog(hooksRequest());
   expect(document.activeElement instanceof HTMLButtonElement).toBe(false);
+});
+
+test("an mcp-only request renders MCP servers and opens .spirit/mcp.json on click", () => {
+  const openPathInDefaultApp = vi.fn();
+  hostApiState.api = { openPathInDefaultApp };
+
+  const onlyMcp = renderDialog(hooksRequest({ hooks: [], mcp: mcpPayload({ hashChanged: true }) }));
+  expect(screen.getByText(/defines MCP servers/)).toBeTruthy();
+  expect(screen.getByText(/Workspace MCP servers have changed/)).toBeTruthy();
+  expect(screen.getByText("repo-mcp (stdio)")).toBeTruthy();
+  expect(screen.getByText("node server.js")).toBeTruthy();
+  fireEvent.click(screen.getByTitle("Open MCP config file in default editor"));
+  expect(openPathInDefaultApp).toHaveBeenCalledWith("/repo/.spirit/mcp.json");
+  onlyMcp.unmount();
+
+  renderDialog(hooksRequest({ mcp: mcpPayload() }));
+  expect(screen.getByText("Hooks that will run")).toBeTruthy();
+  expect(screen.getByText("MCP servers that will be available")).toBeTruthy();
+  expect(
+    screen.getByText(/defines capabilities that run scripts, commands, or MCP servers/),
+  ).toBeTruthy();
 });
