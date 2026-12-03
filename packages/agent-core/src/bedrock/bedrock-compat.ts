@@ -1,3 +1,4 @@
+import { isCodeCompletionTransportProfile } from "../code-completion/transport-profile.js";
 import type { FileUploadConfig } from "../file-upload/uploader.js";
 import { normalizeModelEffort } from "../model-effort.js";
 import type { ModelReasoningMode } from "../reasoning-effort.js";
@@ -110,6 +111,35 @@ export function bedrockSupportsReasoningConfig(model: string): boolean {
     isAmazonNovaBedrockModel(model) ||
     isDeepSeekReasoningBedrockModel(model)
   );
+}
+
+/**
+ * Legacy Bedrock Claude models reject Converse `cachePoint` with `ValidationException`.
+ * Prompt caching on Bedrock Claude starts with Claude 3.5 Sonnet v2 (`20241022`), Claude 3.5
+ * Haiku, Claude 3.7, and Claude 4+.
+ */
+const BEDROCK_UNSUPPORTED_CLAUDE_CACHE_PATTERN =
+  /anthropic\.claude-(?:instant|v\d|3-(?:haiku|sonnet|opus)|3-5-sonnet-20240620)(?:$|[.:_-])/;
+
+/** Non-Converse Nova media/speech models do not support Converse `cachePoint`. */
+const BEDROCK_UNSUPPORTED_NOVA_CACHE_PATTERN = /amazon\.nova-(?:canvas|reel|sonic)(?:$|[.:_-])/;
+
+/** Bedrock Converse prompt caching (`cachePoint`) is supported by Claude 3.5 v2+/4+ and Nova text/multimodal models. */
+export function bedrockSupportsPromptCaching(model: string): boolean {
+  const normalized = model.trim().toLowerCase();
+  if (isAnthropicClaudeBedrockModel(normalized)) {
+    return !BEDROCK_UNSUPPORTED_CLAUDE_CACHE_PATTERN.test(normalized);
+  }
+  if (isAmazonNovaBedrockModel(normalized)) {
+    return !BEDROCK_UNSUPPORTED_NOVA_CACHE_PATTERN.test(normalized);
+  }
+  return false;
+}
+
+export function shouldUseBedrockPromptCaching(
+  config: Pick<BedrockTransportConfig, "model" | "transportRequestProfile">,
+): boolean {
+  return !isCodeCompletionTransportProfile(config) && bedrockSupportsPromptCaching(config.model);
 }
 
 export function bedrockReasoningConfigFromEffort(

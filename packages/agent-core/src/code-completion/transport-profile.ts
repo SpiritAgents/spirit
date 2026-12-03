@@ -70,7 +70,11 @@ const RESPONSES_NONE_REASONING_EFFORT_SDKS: ReadonlySet<string> = new Set([
 function applyOpenAiCompatibleCodeCompletionProfile(
   config: OpenAiTransportConfig,
 ): OpenAiTransportConfig {
-  const { effort: _effort, ...profiled } = withThinkingOff(withCodeCompletionProfile(config));
+  const {
+    effort: _effort,
+    promptCacheKey: _promptCacheKey,
+    ...profiled
+  } = withThinkingOff(withCodeCompletionProfile(config));
   return {
     ...profiled,
     reasoningEffort: CHAT_NONE_REASONING_EFFORT_SDKS.has(config.sdk ?? "@ai-sdk/openai-compatible")
@@ -89,7 +93,11 @@ function applyAnthropicCodeCompletionProfile(
 function applyOpenResponsesCodeCompletionProfile(
   config: OpenResponsesTransportConfig,
 ): OpenResponsesTransportConfig {
-  const { effort: _effort, ...profiled } = withThinkingOff(withCodeCompletionProfile(config));
+  const {
+    effort: _effort,
+    promptCacheKey: _promptCacheKey,
+    ...profiled
+  } = withThinkingOff(withCodeCompletionProfile(config));
   return {
     ...profiled,
     reasoningEffort: RESPONSES_NONE_REASONING_EFFORT_SDKS.has(

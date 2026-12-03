@@ -44,6 +44,8 @@ import { responsesUsesStoredState } from "./responses-incremental-input.js";
 import { createOpenRouterAnthropicReasoningFetch } from "../openrouter-anthropic-reasoning.js";
 import { createResponsesFileUploadFetch } from "./responses-file-upload.js";
 import { buildGatewayV3ProviderOptions } from "./gateway-v3-provider-options.js";
+import { isCodeCompletionTransportProfile } from "../code-completion/transport-profile.js";
+import { normalizePromptCacheKey } from "../prompt-cache.js";
 import {
   openResponsesPostUrl,
   openResponsesReasoningEffort,
@@ -241,17 +243,22 @@ export function buildResponsesProviderOptions(
   const reasoningEffort = openResponsesReasoningEffort(config);
   const reasoningMode = openResponsesReasoningMode(config);
   const reasoningSummary = resolveOpenResponsesReasoningSummary(config);
+  const promptCacheKey = isCodeCompletionTransportProfile(config)
+    ? undefined
+    : normalizePromptCacheKey(config.promptCacheKey);
   const sdk = config.sdk ?? "@ai-sdk/open-responses";
 
   if (sdk === "@ai-sdk/xai") {
-    if (reasoningEffort === undefined) {
+    const xaiOptions: JsonObject = {
+      ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
+      ...(promptCacheKey !== undefined ? { promptCacheKey } : {}),
+    };
+    if (Object.keys(xaiOptions).length === 0) {
       return {};
     }
 
     return {
-      xai: {
-        reasoningEffort,
-      } as JsonObject,
+      xai: xaiOptions,
     };
   }
 
@@ -267,6 +274,10 @@ export function buildResponsesProviderOptions(
 
     if (reasoningSummary !== undefined) {
       azureOptions.reasoningSummary = reasoningSummary;
+    }
+
+    if (promptCacheKey !== undefined) {
+      azureOptions.promptCacheKey = promptCacheKey;
     }
 
     if (previousResponseId && responsesUsesStoredState(config)) {
@@ -300,6 +311,10 @@ export function buildResponsesProviderOptions(
 
     if (reasoningSummary !== undefined) {
       openaiOptions.reasoningSummary = reasoningSummary;
+    }
+
+    if (promptCacheKey !== undefined) {
+      openaiOptions.promptCacheKey = promptCacheKey;
     }
 
     if (!statelessStreaming && previousResponseId && responsesUsesStoredState(config)) {

@@ -7,7 +7,9 @@ import {
   isBackgroundTaskTerminal,
   type AgentRuntimeOptions,
   createLlmTransport,
+  deriveSessionPromptCacheKey,
   setTransportConfigLastInputTokens,
+  setTransportConfigPromptCacheKey,
   pendingWorkspaceFilesFromInput,
   type LlmTransportConfig,
   type LlmMessage,
@@ -370,6 +372,7 @@ async function prepareAcpRuntime(
   }
   const transportConfig = resolvedTransport.config;
   const hostPromptProviderId = resolvedTransport.providerId;
+  setTransportConfigPromptCacheKey(transportConfig, deriveSessionPromptCacheKey(sessionId));
   const workspaceRoot = config.workspaceRoot;
   const spiritDataDir = config.spiritDataDir;
   const transcriptWriter = createSessionTranscriptWriter(spiritDataDir);

@@ -60,8 +60,10 @@ import type { JsonSchemaTransport } from "../json-schema.js";
 import {
   buildBedrockProviderOptions,
   buildBedrockRequestTrace,
+  shouldUseBedrockPromptCaching,
   type BedrockTransportConfig,
 } from "./bedrock-compat.js";
+import { applyMessagePromptCacheMarkers, BEDROCK_DEFAULT_CACHE_POINT } from "../prompt-cache.js";
 
 type AnthropicToolCall = {
   toolCallId: string;
@@ -183,9 +185,12 @@ export class AiSdkBedrockTransport
     );
 
     try {
+      const enablePromptCaching = shouldUseBedrockPromptCaching(config);
       const result: any = await generateText({
         model: createBedrockLanguageModel(config),
-        messages: toolStateMessagesToAiSdkMessages(normalizedRequestMessages) as any,
+        messages: toolStateMessagesToAiSdkMessages(normalizedRequestMessages, {
+          enablePromptCaching,
+        }) as any,
         allowSystemInMessages: true,
         ...(config.outputLimit !== undefined ? { maxOutputTokens: config.outputLimit } : {}),
         ...(normalizedTools.length === 0
@@ -262,9 +267,12 @@ export class AiSdkBedrockTransport
     const abortController = new AbortController();
 
     try {
+      const enablePromptCaching = shouldUseBedrockPromptCaching(config);
       const result: any = streamText({
         model: createBedrockLanguageModel(config),
-        messages: toolStateMessagesToAiSdkMessages(normalizedRequestMessages) as any,
+        messages: toolStateMessagesToAiSdkMessages(normalizedRequestMessages, {
+          enablePromptCaching,
+        }) as any,
         allowSystemInMessages: true,
         ...(config.outputLimit !== undefined ? { maxOutputTokens: config.outputLimit } : {}),
         ...(normalizedTools.length === 0
@@ -488,10 +496,13 @@ function buildAiSdkTools(
   );
 }
 
-function toolStateMessagesToAiSdkMessages(messages: JsonValue[]): Array<Record<string, unknown>> {
+function toolStateMessagesToAiSdkMessages(
+  messages: JsonValue[],
+  options: { enablePromptCaching?: boolean } = {},
+): Array<Record<string, unknown>> {
   const toolCallNames = buildToolCallNameIndex(messages);
 
-  return messages.flatMap((message) => {
+  const sdkMessages = messages.flatMap((message) => {
     if (!isJsonObject(message) || typeof message.role !== "string") {
       return [];
     }
@@ -516,6 +527,14 @@ function toolStateMessagesToAiSdkMessages(messages: JsonValue[]): Array<Record<s
       default:
         return [];
     }
+  });
+
+  if (!options.enablePromptCaching) {
+    return sdkMessages;
+  }
+
+  return applyMessagePromptCacheMarkers(sdkMessages, "bedrock", {
+    cachePoint: BEDROCK_DEFAULT_CACHE_POINT,
   });
 }
 

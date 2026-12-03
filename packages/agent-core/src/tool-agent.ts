@@ -372,18 +372,20 @@ export function buildToolAgentMessages(input: {
   const dreamsSystemMessage = buildDreamsSystemMessage(input.dreamsContextText);
   const basicInfoSystemMessage = buildBasicInfoSystemMessage(input.basicInfo);
 
-  // Place the dynamic tool catalog at the very end of the system message so attaching/detaching
-  // dynamic MCP servers preserves the static KV cache prefix.
+  // Order sections from most static to most dynamic to maximize KV prefix cache hits:
+  // 1. Static host/workspace instructions (UI guidance, rules, skills catalog, attribution, extensions)
+  // 2. Session-toggleable modes (agent mode, loop mode)
+  // 3. Volatile runtime context (basic info, dreams, dynamic MCP/tool catalog)
   const orderedSections = [
+    input.hostUiPromptSection,
     rulesSystemMessage,
     skillsCatalogSystemMessage,
-    agentModeSystemMessage,
-    loopModeSystemMessage,
     attributionSystemMessage,
     extensionsSystemMessage,
-    dreamsSystemMessage,
+    agentModeSystemMessage,
+    loopModeSystemMessage,
     basicInfoSystemMessage,
-    input.hostUiPromptSection,
+    dreamsSystemMessage,
     mcpCatalogSystemMessage,
   ];
 

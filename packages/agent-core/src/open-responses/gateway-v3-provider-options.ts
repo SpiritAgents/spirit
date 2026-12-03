@@ -1,6 +1,8 @@
 import type { AnthropicEffort } from "../anthropic/anthropic-compat.js";
+import { isCodeCompletionTransportProfile } from "../code-completion/transport-profile.js";
 import { buildGeminiThinkingConfigForEffort } from "../openai/gemini-thinking-config.js";
 import type { JsonObject } from "../ports.js";
+import { normalizePromptCacheKey } from "../prompt-cache.js";
 import { resolveThinkingSwitchWirePatch } from "../thinking-switch.js";
 import {
   openResponsesReasoningEffort,
@@ -63,6 +65,8 @@ export function buildGatewayV3ProviderOptions(
     | "options"
     | "thinkingSwitch"
     | "vendorExtendedThinking"
+    | "promptCacheKey"
+    | "transportRequestProfile"
   >,
 ): Record<string, JsonObject> {
   const result: Record<string, JsonObject> = {};
@@ -76,6 +80,9 @@ export function buildGatewayV3ProviderOptions(
   const effort =
     config.effortSemantics === "output" ? config.effort : openResponsesReasoningEffort(config);
   const summary = resolveOpenResponsesReasoningSummary(config);
+  const promptCacheKey = isCodeCompletionTransportProfile(config)
+    ? undefined
+    : normalizePromptCacheKey(config.promptCacheKey);
   const slug = gatewayUpstreamRouteSlug(config.model);
 
   switch (slug) {
@@ -103,8 +110,14 @@ export function buildGatewayV3ProviderOptions(
       break;
     }
     case "xai": {
-      if (effort !== undefined && XAI_REASONING_EFFORT_TOKENS.has(effort)) {
-        result.xai = { reasoningEffort: effort, ...result.xai };
+      const xai: JsonObject = {
+        ...(effort !== undefined && XAI_REASONING_EFFORT_TOKENS.has(effort)
+          ? { reasoningEffort: effort }
+          : {}),
+        ...(promptCacheKey !== undefined ? { promptCacheKey } : {}),
+      };
+      if (Object.keys(xai).length > 0) {
+        result.xai = { ...xai, ...result.xai };
       }
       break;
     }
@@ -114,6 +127,7 @@ export function buildGatewayV3ProviderOptions(
       const openai: JsonObject = {
         ...(effort !== undefined ? { reasoningEffort: effort } : {}),
         ...(summary !== undefined ? { reasoningSummary: summary } : {}),
+        ...(promptCacheKey !== undefined ? { promptCacheKey } : {}),
       };
       if (Object.keys(openai).length > 0) {
         result.openai = { ...openai, ...result.openai };
