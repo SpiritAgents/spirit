@@ -21,6 +21,7 @@ use spirit::{
 const MAX_EVENT_BATCH_PER_TICK: usize = 2048;
 const IMPLICIT_PASTE_MAX_GAP: Duration = Duration::from_millis(180);
 const EXPLICIT_PASTE_REPLAY_MAX_GAP: Duration = Duration::from_millis(750);
+const MAX_RECENT_BURST_CHARS: usize = 4096;
 
 #[cfg(target_os = "windows")]
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LSHIFT, VK_RSHIFT};
@@ -806,8 +807,9 @@ fn process_event_batch(
 
     paste_tracker.expire_if_idle(now);
 
-    for evt in events {
-        match evt {
+    for index in 0..events.len() {
+        let next_batch_unit = next_paste_unit_in_batch(&events[index + 1..]);
+        match &events[index] {
             Event::Resize(_, _) => continue,
             Event::Mouse(mouse) => {
                 if shell.is_inline_mode() {
@@ -861,7 +863,7 @@ fn process_event_batch(
                 {
                     continue;
                 }
-                let normalized = normalize_pasted_text(&text);
+                let normalized = normalize_pasted_text(text);
                 bracketed_paste_chars += normalized.chars().count();
                 bracketed_paste_lines += normalized.lines().count().max(1);
                 let Some(target) = paste_target(shell) else {
@@ -871,11 +873,12 @@ fn process_event_batch(
                 pending_text.push_str(&normalized);
             }
             Event::Key(key) => {
+                let key = *key;
                 if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
                     continue;
                 }
 
-                match paste_tracker.intercept_key(&key, paste_target(shell), now) {
+                match paste_tracker.intercept_key(&key, paste_target(shell), now, next_batch_unit) {
                     PasteKeyHandling::InsertText(text) => {
                         pending_text.push_str(&text);
                         continue;
@@ -1453,27 +1456,40 @@ struct PasteTrackingState {
     logged: bool,
 }
 
+#[derive(Debug)]
+struct RecentBurst {
+    target: PasteTarget,
+    chars: Vec<char>,
+    first_seen_at: Instant,
+    last_seen_at: Instant,
+}
+
 #[derive(Debug, Default)]
 struct PasteReplayTracker {
     state: Option<PasteTrackingState>,
+    recent_burst: Option<RecentBurst>,
 }
 
 impl PasteReplayTracker {
     fn expire_if_idle(&mut self, now: Instant) {
-        let Some(state) = self.state.as_ref() else {
-            return;
-        };
-
-        let max_gap = match state.mode {
-            PasteTrackingMode::ImplicitReplay => IMPLICIT_PASTE_MAX_GAP,
-            PasteTrackingMode::ExplicitReplaySuppression => EXPLICIT_PASTE_REPLAY_MAX_GAP,
-        };
-        if now.duration_since(state.last_seen_at) > max_gap {
-            self.state = None;
+        if let Some(state) = self.state.as_ref() {
+            let max_gap = match state.mode {
+                PasteTrackingMode::ImplicitReplay => IMPLICIT_PASTE_MAX_GAP,
+                PasteTrackingMode::ExplicitReplaySuppression => EXPLICIT_PASTE_REPLAY_MAX_GAP,
+            };
+            if now.duration_since(state.last_seen_at) > max_gap {
+                self.state = None;
+            }
+        }
+        if let Some(burst) = self.recent_burst.as_ref()
+            && now.duration_since(burst.last_seen_at) > IMPLICIT_PASTE_MAX_GAP
+        {
+            self.recent_burst = None;
         }
     }
 
     fn prime_explicit_replay_suppression(&mut self, text: &str, target: PasteTarget, now: Instant) {
+        self.recent_burst = None;
         let normalized = normalize_pasted_text(text);
         if normalized.is_empty() {
             self.state = None;
@@ -1497,54 +1513,144 @@ impl PasteReplayTracker {
         });
     }
 
+    fn record_burst_char(&mut self, ch: char, target: PasteTarget, now: Instant) {
+        match self.recent_burst.as_mut() {
+            Some(burst)
+                if burst.target == target
+                    && now.duration_since(burst.last_seen_at) <= IMPLICIT_PASTE_MAX_GAP =>
+            {
+                if burst.chars.len() >= MAX_RECENT_BURST_CHARS {
+                    burst.chars.remove(0);
+                }
+                burst.chars.push(ch);
+                burst.last_seen_at = now;
+            }
+            _ => {
+                self.recent_burst = Some(RecentBurst {
+                    target,
+                    chars: vec![ch],
+                    first_seen_at: now,
+                    last_seen_at: now,
+                });
+            }
+        }
+    }
+
     fn intercept_key(
         &mut self,
         key: &crossterm::event::KeyEvent,
         target: Option<PasteTarget>,
         now: Instant,
+        next_batch_unit: Option<char>,
     ) -> PasteKeyHandling {
+        self.intercept_key_with(
+            key,
+            target,
+            now,
+            next_batch_unit,
+            load_multiline_clipboard_text,
+        )
+    }
+
+    fn intercept_key_with<F>(
+        &mut self,
+        key: &crossterm::event::KeyEvent,
+        target: Option<PasteTarget>,
+        now: Instant,
+        next_batch_unit: Option<char>,
+        load_multiline_clipboard: F,
+    ) -> PasteKeyHandling
+    where
+        F: FnOnce() -> Option<String>,
+    {
         self.expire_if_idle(now);
 
         let Some(unit) = key_to_paste_unit(key) else {
             if matches!(key.code, KeyCode::Esc) {
                 self.state = None;
             }
+            self.recent_burst = None;
             return PasteKeyHandling::Passthrough;
         };
 
         if self.advance_existing_state(unit, target, now) {
+            self.recent_burst = None;
             return self.resolve_existing_state(unit, now);
         }
 
         let Some(target) = target else {
+            self.recent_burst = None;
             return PasteKeyHandling::Passthrough;
         };
 
-        let Some(clipboard_text) = load_multiline_clipboard_text() else {
-            return PasteKeyHandling::Passthrough;
-        };
-        let clipboard_chars: Vec<char> = clipboard_text.chars().collect();
-        if clipboard_chars.first().copied() != Some(unit) {
+        // Ordinary character keys never touch the OS clipboard; record them in a
+        // lightweight burst buffer and only probe the clipboard on Enter after a
+        // rapid multi-character burst or a short/blank first line followed in the
+        // same read batch by the next pasted key.
+        if unit != '\n' {
+            self.record_burst_char(unit, target, now);
             return PasteKeyHandling::Passthrough;
         }
 
-        self.state = Some(PasteTrackingState {
-            mode: PasteTrackingMode::ImplicitReplay,
-            source_text: clipboard_chars,
-            cursor: 1,
-            first_seen_at: now,
-            last_seen_at: now,
-            target,
-            logged: false,
+        let burst = self.recent_burst.take();
+        let rapid_multi_char_burst = burst.as_ref().is_some_and(|b| {
+            b.target == target
+                && b.chars.len() >= 2
+                && now.duration_since(b.first_seen_at) <= IMPLICIT_PASTE_MAX_GAP
         });
+        let short_first_line_with_continuation = next_batch_unit.is_some()
+            && burst.as_ref().is_none_or(|b| {
+                b.target == target && now.duration_since(b.first_seen_at) <= IMPLICIT_PASTE_MAX_GAP
+            });
+        if !rapid_multi_char_burst && !short_first_line_with_continuation {
+            return PasteKeyHandling::Passthrough;
+        }
 
+        let Some(clipboard_text) = load_multiline_clipboard() else {
+            return PasteKeyHandling::Passthrough;
+        };
+        let normalized = normalize_pasted_text(&clipboard_text);
+        if !normalized.contains('\n') {
+            return PasteKeyHandling::Passthrough;
+        }
+        let clipboard_chars: Vec<char> = normalized.chars().collect();
+        let Some(first_newline_idx) = clipboard_chars.iter().position(|&c| c == '\n') else {
+            return PasteKeyHandling::Passthrough;
+        };
+        let first_line = &clipboard_chars[..first_newline_idx];
+        let burst_chars = burst.as_ref().map_or(&[][..], |b| b.chars.as_slice());
+        if !burst_chars.ends_with(first_line) {
+            return PasteKeyHandling::Passthrough;
+        }
+        if first_line.len() < 2
+            && (next_batch_unit.is_none()
+                || clipboard_chars.get(first_newline_idx + 1).copied() != next_batch_unit)
+        {
+            return PasteKeyHandling::Passthrough;
+        }
+
+        let first_seen_at = burst.as_ref().map_or(now, |b| b.first_seen_at);
+        let cursor_after_newline = first_newline_idx + 1;
         logging::log_event(&format!(
-            "[paste] detected implicit replay candidate target={} first_char={:?}",
+            "[paste] translated replayed newline target={} elapsed_ms={} matched_chars={}",
             target.as_str(),
-            unit
+            now.duration_since(first_seen_at).as_millis(),
+            first_line.len()
         ));
 
-        self.resolve_existing_state(unit, now)
+        if cursor_after_newline < clipboard_chars.len() {
+            self.state = Some(PasteTrackingState {
+                mode: PasteTrackingMode::ImplicitReplay,
+                source_text: clipboard_chars,
+                cursor: cursor_after_newline,
+                first_seen_at,
+                last_seen_at: now,
+                target,
+                logged: false,
+            });
+        }
+
+        PasteKeyHandling::InsertText(target.newline_text().to_string())
     }
 
     fn advance_existing_state(
@@ -1588,9 +1694,7 @@ impl PasteReplayTracker {
                 PasteKeyHandling::Suppress
             }
             PasteTrackingMode::ImplicitReplay => {
-                if unit == '\n'
-                    && now.duration_since(state.first_seen_at) <= IMPLICIT_PASTE_MAX_GAP
-                    && state.cursor > 2
+                if unit == '\n' && now.duration_since(state.first_seen_at) <= IMPLICIT_PASTE_MAX_GAP
                 {
                     logging::log_event(&format!(
                         "[paste] translated replayed newline target={} elapsed_ms={} matched_chars={}",
@@ -1714,6 +1818,15 @@ fn key_to_paste_unit(key: &crossterm::event::KeyEvent) -> Option<char> {
         KeyCode::Enter => Some('\n'),
         _ => None,
     }
+}
+
+fn next_paste_unit_in_batch(remaining: &[Event]) -> Option<char> {
+    remaining.iter().find_map(|evt| match evt {
+        Event::Key(key) if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) => {
+            key_to_paste_unit(key)
+        }
+        _ => None,
+    })
 }
 
 fn maybe_log_event_batch(shell: &TuiShell, events: &[Event]) {
@@ -1880,89 +1993,227 @@ mod tests {
         }
     }
 
-    impl PasteReplayTracker {
-        fn intercept_key_with_clipboard(
-            &mut self,
-            key: &KeyEvent,
-            target: Option<PasteTarget>,
-            now: Instant,
-            clipboard_text: Option<&str>,
-        ) -> PasteKeyHandling {
-            self.expire_if_idle(now);
+    #[test]
+    fn ordinary_typing_never_reads_os_clipboard() {
+        let mut tracker = PasteReplayTracker::default();
+        let start = Instant::now();
+        let mut clipboard_reads = 0usize;
 
-            let Some(unit) = key_to_paste_unit(key) else {
-                return PasteKeyHandling::Passthrough;
-            };
-
-            if self.advance_existing_state(unit, target, now) {
-                return self.resolve_existing_state(unit, now);
-            }
-
-            let Some(target) = target else {
-                return PasteKeyHandling::Passthrough;
-            };
-            let Some(clipboard_text) = clipboard_text else {
-                return PasteKeyHandling::Passthrough;
-            };
-            let normalized = normalize_pasted_text(clipboard_text);
-            if !normalized.contains('\n') {
-                return PasteKeyHandling::Passthrough;
-            }
-            let chars: Vec<char> = normalized.chars().collect();
-            if chars.first().copied() != Some(unit) {
-                return PasteKeyHandling::Passthrough;
-            }
-
-            self.state = Some(PasteTrackingState {
-                mode: PasteTrackingMode::ImplicitReplay,
-                source_text: chars,
-                cursor: 1,
-                first_seen_at: now,
-                last_seen_at: now,
-                target,
-                logged: false,
-            });
-            self.resolve_existing_state(unit, now)
+        for (index, ch) in "Hello world, typing normally".chars().enumerate() {
+            let handling = tracker.intercept_key_with(
+                &key(KeyCode::Char(ch)),
+                Some(PasteTarget::MainInput),
+                start + Duration::from_millis(index as u64 * 40),
+                None,
+                || {
+                    clipboard_reads += 1;
+                    Some("Hello\nWorld".to_string())
+                },
+            );
+            assert_eq!(handling, PasteKeyHandling::Passthrough);
         }
+        assert_eq!(clipboard_reads, 0);
+
+        // Pressing Enter after ordinary typing (> IMPLICIT_PASTE_MAX_GAP) also skips the clipboard.
+        let enter_handling = tracker.intercept_key_with(
+            &key(KeyCode::Enter),
+            Some(PasteTarget::MainInput),
+            start + Duration::from_millis(28 * 40 + 50),
+            None,
+            || {
+                clipboard_reads += 1;
+                Some("Hello\nWorld".to_string())
+            },
+        );
+        assert_eq!(enter_handling, PasteKeyHandling::Passthrough);
+        assert_eq!(clipboard_reads, 0);
+
+        // A standalone blank Enter or single-char confirmation + Enter without batch continuation
+        // also skips the clipboard.
+        assert_eq!(
+            tracker.intercept_key_with(
+                &key(KeyCode::Enter),
+                Some(PasteTarget::MainInput),
+                start + Duration::from_millis(2000),
+                None,
+                || {
+                    clipboard_reads += 1;
+                    Some("\nWorld".to_string())
+                },
+            ),
+            PasteKeyHandling::Passthrough
+        );
+        assert_eq!(
+            tracker.intercept_key_with(
+                &key(KeyCode::Char('y')),
+                Some(PasteTarget::MainInput),
+                start + Duration::from_millis(2500),
+                None,
+                || {
+                    clipboard_reads += 1;
+                    Some("y\nWorld".to_string())
+                },
+            ),
+            PasteKeyHandling::Passthrough
+        );
+        assert_eq!(
+            tracker.intercept_key_with(
+                &key(KeyCode::Enter),
+                Some(PasteTarget::MainInput),
+                start + Duration::from_millis(2505),
+                None,
+                || {
+                    clipboard_reads += 1;
+                    Some("y\nWorld".to_string())
+                },
+            ),
+            PasteKeyHandling::Passthrough
+        );
+        assert_eq!(clipboard_reads, 0);
     }
 
     #[test]
-    fn implicit_multiline_replay_inserts_newline_in_main_input() {
-        let mut tracker = PasteReplayTracker::default();
-        let clipboard = "Hello\nThis is a test\nbro";
+    fn implicit_multiline_replay_handles_single_char_and_blank_first_lines_in_batch() {
         let start = Instant::now();
 
+        // Single-character first line (e.g., JSON block starting with "{\n  \"a\": 1\n}").
+        let mut tracker = PasteReplayTracker::default();
+        let json_clipboard = "{\n  \"a\": 1\n}";
+        let mut clipboard_reads = 0usize;
         assert_eq!(
-            tracker.intercept_key_with_clipboard(
-                &key(KeyCode::Char('H')),
+            tracker.intercept_key_with(
+                &key(KeyCode::Char('{')),
                 Some(PasteTarget::MainInput),
                 start,
-                Some(clipboard)
+                Some('\n'),
+                || {
+                    clipboard_reads += 1;
+                    Some(json_clipboard.to_string())
+                }
             ),
-            PasteKeyHandling::InsertText("H".to_string())
+            PasteKeyHandling::Passthrough
         );
-
-        for (ch, offset) in [('e', 5), ('l', 10), ('l', 15), ('o', 20)] {
-            assert_eq!(
-                tracker.intercept_key_with_clipboard(
-                    &key(KeyCode::Char(ch)),
-                    Some(PasteTarget::MainInput),
-                    start + Duration::from_millis(offset),
-                    Some(clipboard)
-                ),
-                PasteKeyHandling::InsertText(ch.to_string())
-            );
-        }
-
+        assert_eq!(clipboard_reads, 0);
         assert_eq!(
-            tracker.intercept_key_with_clipboard(
+            tracker.intercept_key_with(
                 &key(KeyCode::Enter),
                 Some(PasteTarget::MainInput),
-                start + Duration::from_millis(25),
-                Some(clipboard)
+                start + Duration::from_millis(2),
+                Some(' '),
+                || {
+                    clipboard_reads += 1;
+                    Some(json_clipboard.to_string())
+                }
             ),
             PasteKeyHandling::InsertText("\n".to_string())
         );
+        assert_eq!(clipboard_reads, 1);
+
+        // Leading blank line ("\n\nline3") followed by continuation keys in the same batch.
+        let mut blank_tracker = PasteReplayTracker::default();
+        let blank_clipboard = "\n\nline3";
+        let mut blank_reads = 0usize;
+        assert_eq!(
+            blank_tracker.intercept_key_with(
+                &key(KeyCode::Enter),
+                Some(PasteTarget::MainInput),
+                start,
+                Some('\n'),
+                || {
+                    blank_reads += 1;
+                    Some(blank_clipboard.to_string())
+                }
+            ),
+            PasteKeyHandling::InsertText("\n".to_string())
+        );
+        assert_eq!(blank_reads, 1);
+        assert_eq!(
+            blank_tracker.intercept_key_with(
+                &key(KeyCode::Enter),
+                Some(PasteTarget::MainInput),
+                start + Duration::from_millis(2),
+                Some('l'),
+                || {
+                    blank_reads += 1;
+                    Some(blank_clipboard.to_string())
+                }
+            ),
+            PasteKeyHandling::InsertText("\n".to_string())
+        );
+        assert_eq!(blank_reads, 1);
+    }
+
+    #[test]
+    fn implicit_multiline_replay_inserts_newline_and_reads_clipboard_once() {
+        let mut tracker = PasteReplayTracker::default();
+        let clipboard = "Hello\nThis is a test\nbro";
+        let start = Instant::now();
+        let mut clipboard_reads = 0usize;
+
+        for (ch, offset) in [('H', 0), ('e', 5), ('l', 10), ('l', 15), ('o', 20)] {
+            assert_eq!(
+                tracker.intercept_key_with(
+                    &key(KeyCode::Char(ch)),
+                    Some(PasteTarget::MainInput),
+                    start + Duration::from_millis(offset),
+                    None,
+                    || {
+                        clipboard_reads += 1;
+                        Some(clipboard.to_string())
+                    }
+                ),
+                PasteKeyHandling::Passthrough
+            );
+        }
+        assert_eq!(clipboard_reads, 0);
+
+        assert_eq!(
+            tracker.intercept_key_with(
+                &key(KeyCode::Enter),
+                Some(PasteTarget::MainInput),
+                start + Duration::from_millis(25),
+                None,
+                || {
+                    clipboard_reads += 1;
+                    Some(clipboard.to_string())
+                }
+            ),
+            PasteKeyHandling::InsertText("\n".to_string())
+        );
+        assert_eq!(clipboard_reads, 1);
+
+        // Subsequent lines in the same paste stream reuse the cached state without re-reading the clipboard.
+        let mut offset = 30u64;
+        for ch in "This is a test".chars() {
+            assert_eq!(
+                tracker.intercept_key_with(
+                    &key(KeyCode::Char(ch)),
+                    Some(PasteTarget::MainInput),
+                    start + Duration::from_millis(offset),
+                    None,
+                    || {
+                        clipboard_reads += 1;
+                        Some(clipboard.to_string())
+                    }
+                ),
+                PasteKeyHandling::InsertText(ch.to_string())
+            );
+            offset += 2;
+        }
+        assert_eq!(
+            tracker.intercept_key_with(
+                &key(KeyCode::Enter),
+                Some(PasteTarget::MainInput),
+                start + Duration::from_millis(offset),
+                None,
+                || {
+                    clipboard_reads += 1;
+                    Some(clipboard.to_string())
+                }
+            ),
+            PasteKeyHandling::InsertText("\n".to_string())
+        );
+        assert_eq!(clipboard_reads, 1);
     }
 
     #[test]
@@ -1970,28 +2221,38 @@ mod tests {
         let mut tracker = PasteReplayTracker::default();
         let clipboard = "Header\nBearer";
         let start = Instant::now();
+        let mut clipboard_reads = 0usize;
 
         for (index, ch) in ['H', 'e', 'a', 'd', 'e', 'r'].into_iter().enumerate() {
             assert_eq!(
-                tracker.intercept_key_with_clipboard(
+                tracker.intercept_key_with(
                     &key(KeyCode::Char(ch)),
                     Some(PasteTarget::BottomFormSingleLine),
                     start + Duration::from_millis(index as u64 * 5),
-                    Some(clipboard)
+                    None,
+                    || {
+                        clipboard_reads += 1;
+                        Some(clipboard.to_string())
+                    }
                 ),
-                PasteKeyHandling::InsertText(ch.to_string())
+                PasteKeyHandling::Passthrough
             );
         }
 
         assert_eq!(
-            tracker.intercept_key_with_clipboard(
+            tracker.intercept_key_with(
                 &key(KeyCode::Enter),
                 Some(PasteTarget::BottomFormSingleLine),
                 start + Duration::from_millis(35),
-                Some(clipboard)
+                None,
+                || {
+                    clipboard_reads += 1;
+                    Some(clipboard.to_string())
+                }
             ),
             PasteKeyHandling::InsertText(" ".to_string())
         );
+        assert_eq!(clipboard_reads, 1);
     }
 
     #[test]
@@ -1999,28 +2260,38 @@ mod tests {
         let mut tracker = PasteReplayTracker::default();
         let clipboard = "line1\nline2";
         let start = Instant::now();
+        let mut clipboard_reads = 0usize;
 
         for (index, ch) in ['l', 'i', 'n', 'e', '1'].into_iter().enumerate() {
             assert_eq!(
-                tracker.intercept_key_with_clipboard(
+                tracker.intercept_key_with(
                     &key(KeyCode::Char(ch)),
                     Some(PasteTarget::BottomFormMultiline),
                     start + Duration::from_millis(index as u64 * 5),
-                    Some(clipboard)
+                    None,
+                    || {
+                        clipboard_reads += 1;
+                        Some(clipboard.to_string())
+                    }
                 ),
-                PasteKeyHandling::InsertText(ch.to_string())
+                PasteKeyHandling::Passthrough
             );
         }
 
         assert_eq!(
-            tracker.intercept_key_with_clipboard(
+            tracker.intercept_key_with(
                 &key(KeyCode::Enter),
                 Some(PasteTarget::BottomFormMultiline),
                 start + Duration::from_millis(30),
-                Some(clipboard)
+                None,
+                || {
+                    clipboard_reads += 1;
+                    Some(clipboard.to_string())
+                }
             ),
             PasteKeyHandling::InsertText("\n".to_string())
         );
+        assert_eq!(clipboard_reads, 1);
     }
 
     #[test]
@@ -2028,32 +2299,38 @@ mod tests {
         let mut tracker = PasteReplayTracker::default();
         let clipboard = "Hello\nWorld";
         let start = Instant::now();
+        let mut clipboard_reads = 0usize;
 
         for (index, ch) in ['H', 'e', 'l', 'l', 'o'].into_iter().enumerate() {
             assert_eq!(
-                tracker.intercept_key_with_clipboard(
+                tracker.intercept_key_with(
                     &key(KeyCode::Char(ch)),
                     Some(PasteTarget::MainInput),
                     start + Duration::from_millis(index as u64 * 80),
-                    Some(clipboard)
+                    None,
+                    || {
+                        clipboard_reads += 1;
+                        Some(clipboard.to_string())
+                    }
                 ),
-                if index == 0 {
-                    PasteKeyHandling::InsertText("H".to_string())
-                } else {
-                    PasteKeyHandling::InsertText(ch.to_string())
-                }
+                PasteKeyHandling::Passthrough
             );
         }
 
         assert_eq!(
-            tracker.intercept_key_with_clipboard(
+            tracker.intercept_key_with(
                 &key(KeyCode::Enter),
                 Some(PasteTarget::MainInput),
                 start + Duration::from_millis(500),
-                Some(clipboard)
+                None,
+                || {
+                    clipboard_reads += 1;
+                    Some(clipboard.to_string())
+                }
             ),
             PasteKeyHandling::Passthrough
         );
+        assert_eq!(clipboard_reads, 0);
     }
 
     #[test]
@@ -2063,14 +2340,15 @@ mod tests {
         tracker.prime_explicit_replay_suppression("Hello\nWorld", PasteTarget::MainInput, start);
 
         assert_eq!(
-            tracker.intercept_key(&ctrl_v(), Some(PasteTarget::MainInput), start),
+            tracker.intercept_key(&ctrl_v(), Some(PasteTarget::MainInput), start, None),
             PasteKeyHandling::Passthrough
         );
         assert_eq!(
             tracker.intercept_key(
                 &key(KeyCode::Char('H')),
                 Some(PasteTarget::MainInput),
-                start + Duration::from_millis(5)
+                start + Duration::from_millis(5),
+                None
             ),
             PasteKeyHandling::Suppress
         );
@@ -2079,7 +2357,8 @@ mod tests {
                 tracker.intercept_key(
                     &key(KeyCode::Char(ch)),
                     Some(PasteTarget::MainInput),
-                    start + Duration::from_millis(10 + index as u64 * 5)
+                    start + Duration::from_millis(10 + index as u64 * 5),
+                    None
                 ),
                 PasteKeyHandling::Suppress
             );
@@ -2088,7 +2367,8 @@ mod tests {
             tracker.intercept_key(
                 &key(KeyCode::Enter),
                 Some(PasteTarget::MainInput),
-                start + Duration::from_millis(35)
+                start + Duration::from_millis(35),
+                None
             ),
             PasteKeyHandling::Suppress
         );
