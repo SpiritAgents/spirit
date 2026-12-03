@@ -52,3 +52,16 @@ test("segmentsToMessageText round-trips browser element chips", () => {
   const segments = messageContentToRichSegments(message, "rewind");
   assert.equal(segments[0]?.kind, "element");
 });
+
+test("element blocks name the source tab on a leading Tab ID line", () => {
+  const message = segmentsToMessageText([
+    { kind: "element", attachment: { ...sampleAttachment, sourceTabId: "tab-1" } },
+  ]);
+  assert.equal(message, '```element:https://example.com\nTab ID: tab-1\n<img src="x">\n```');
+
+  const [block] = scanBrowserElementWireBlocks(message);
+  assert.equal(block?.tabId, "tab-1");
+  assert.equal(block?.outerHtml, '<img src="x">');
+  const [part] = parseMessageContentParts(message);
+  assert.equal(part?.kind === "element" ? part.outerHtml : undefined, '<img src="x">');
+});
