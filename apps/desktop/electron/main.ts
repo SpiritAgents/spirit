@@ -207,6 +207,7 @@ import { stopWorkbenchChild, type WorkbenchChildState } from "./workbench-child.
 import { resolveRendererDistPath } from "./renderer-dist.js";
 
 import { assertExtensionExternalUrl } from "./extension-external-url.js";
+import { createTrustedIpcRegistrar } from "./ipc-sender-guard.js";
 import { listSystemFonts } from "./system-fonts.js";
 import { syncWindowsImmersiveDarkMode } from "./win-dwm.js";
 import { PRODUCT_DISPLAY_NAME } from "./product-display-name.js";
@@ -1520,15 +1521,22 @@ if (gotSpiritSingleInstanceLock) {
         }
       });
 
-    ipcMain.handle("desktop:extension-web-view", (event, request) =>
+    const trustedIpc = createTrustedIpcRegistrar(ipcMain, {
+      ...(DEV_SERVER_URL ? { devServerUrl: DEV_SERVER_URL } : {}),
+      rendererDistDir: rendererDistPath(),
+      isMainWindowWebContents: (sender) =>
+        BrowserWindow.fromWebContents(sender as Electron.WebContents) !== null,
+    });
+
+    trustedIpc.handle("desktop:extension-web-view", (event, request) =>
       extensionWebViewManager.handleRenderer(
         event.sender,
-        request,
+        request as Parameters<typeof extensionWebViewManager.handleRenderer>[1],
         workspaceWindowIdForWebContents(event.sender),
       ),
     );
 
-    ipcMain.handle(
+    trustedIpc.handle(
       "desktop:invoke",
       (
         event,
@@ -1552,14 +1560,14 @@ if (gotSpiritSingleInstanceLock) {
       },
     );
 
-    ipcMain.handle("desktop:remote-control", (_event, method: string, params: unknown) =>
+    trustedIpc.handle("desktop:remote-control", (_event, method: string, params: unknown) =>
       callDesktopRemoteControl(spiritDataDir(), method, {
         ...(params as Record<string, unknown>),
         ownerClientId: `desktop-${process.pid}`,
       }),
     );
 
-    ipcMain.handle("desktop:export-session", async () => {
+    trustedIpc.handle("desktop:export-session", async () => {
       const result = (await invokeMainDesktopHostCommand("exportSession")) as {
         snapshot: DesktopSnapshot;
         path: string;
@@ -1571,7 +1579,7 @@ if (gotSpiritSingleInstanceLock) {
       return result.snapshot;
     });
 
-    ipcMain.handle("desktop:pick-workspace-directory", async (event) => {
+    trustedIpc.handle("desktop:pick-workspace-directory", async (event) => {
       const targetWindow = BrowserWindow.fromWebContents(event.sender);
       const result = targetWindow
         ? await dialog.showOpenDialog(targetWindow, {
@@ -1586,7 +1594,7 @@ if (gotSpiritSingleInstanceLock) {
       return result.filePaths[0] ?? null;
     });
 
-    ipcMain.handle("desktop:pick-local-file", async (event) => {
+    trustedIpc.handle("desktop:pick-local-file", async (event) => {
       const targetWindow = BrowserWindow.fromWebContents(event.sender);
       const options = {
         properties: ["openFile", "multiSelections"] as ("openFile" | "multiSelections")[],
@@ -1601,7 +1609,7 @@ if (gotSpiritSingleInstanceLock) {
       return result.filePaths;
     });
 
-    ipcMain.handle(
+    trustedIpc.handle(
       "desktop:ingest-browser-element-screenshot",
       async (_event: IpcMainInvokeEvent, payload: { base64: string }) => {
         const base64 = typeof payload?.base64 === "string" ? payload.base64 : "";
@@ -1614,7 +1622,7 @@ if (gotSpiritSingleInstanceLock) {
       },
     );
 
-    ipcMain.handle("desktop:ingest-clipboard-image", async () => {
+    trustedIpc.handle("desktop:ingest-clipboard-image", async () => {
       const image = clipboard.readImage();
       if (image.isEmpty()) {
         return null;
@@ -1627,9 +1635,9 @@ if (gotSpiritSingleInstanceLock) {
       return filePath;
     });
 
-    ipcMain.handle("desktop:list-system-fonts", () => listSystemFonts());
+    trustedIpc.handle("desktop:list-system-fonts", () => listSystemFonts());
 
-    ipcMain.handle(
+    trustedIpc.handle(
       "desktop:read-local-image-preview",
       async (_event, payload: { filePath?: string }) => {
         const filePath = typeof payload?.filePath === "string" ? payload.filePath.trim() : "";
@@ -1641,7 +1649,7 @@ if (gotSpiritSingleInstanceLock) {
       },
     );
 
-    ipcMain.handle(
+    trustedIpc.handle(
       "desktop:read-managed-image-preview",
       async (_event, payload: { reference?: string }) => {
         const reference = typeof payload?.reference === "string" ? payload.reference.trim() : "";
@@ -1658,7 +1666,7 @@ if (gotSpiritSingleInstanceLock) {
       },
     );
 
-    ipcMain.handle(
+    trustedIpc.handle(
       "desktop:read-managed-video-preview",
       async (_event, payload: { reference?: string }) => {
         const reference = typeof payload?.reference === "string" ? payload.reference.trim() : "";
@@ -1675,7 +1683,7 @@ if (gotSpiritSingleInstanceLock) {
       },
     );
 
-    ipcMain.handle(
+    trustedIpc.handle(
       "desktop:read-local-video-preview",
       async (_event, payload: { filePath?: string }) => {
         const filePath = typeof payload?.filePath === "string" ? payload.filePath.trim() : "";
@@ -1687,44 +1695,47 @@ if (gotSpiritSingleInstanceLock) {
       },
     );
 
-    ipcMain.handle("desktop:save-local-image-as", async (event, payload: { filePath?: string }) => {
-      const sourcePath = typeof payload?.filePath === "string" ? payload.filePath.trim() : "";
-      if (!sourcePath) {
-        return false;
-      }
+    trustedIpc.handle(
+      "desktop:save-local-image-as",
+      async (event, payload: { filePath?: string }) => {
+        const sourcePath = typeof payload?.filePath === "string" ? payload.filePath.trim() : "";
+        if (!sourcePath) {
+          return false;
+        }
 
-      const extension = path.extname(sourcePath).toLowerCase();
-      const mimeType = imagePreviewMimeType(extension);
-      if (!mimeType) {
-        throw new Error(i18nHost.t("app.saveImageAsUnsupportedFormat"));
-      }
+        const extension = path.extname(sourcePath).toLowerCase();
+        const mimeType = imagePreviewMimeType(extension);
+        if (!mimeType) {
+          throw new Error(i18nHost.t("app.saveImageAsUnsupportedFormat"));
+        }
 
-      const sourceStat = await stat(sourcePath);
-      if (!sourceStat.isFile()) {
-        throw new Error(i18nHost.t("app.saveImageAsFileMissing"));
-      }
+        const sourceStat = await stat(sourcePath);
+        if (!sourceStat.isFile()) {
+          throw new Error(i18nHost.t("app.saveImageAsFileMissing"));
+        }
 
-      const targetWindow = BrowserWindow.fromWebContents(event.sender);
-      const saveResult = targetWindow
-        ? await dialog.showSaveDialog(
-            targetWindow,
-            buildSaveImageDialogOptions(sourcePath, extension),
-          )
-        : await dialog.showSaveDialog(buildSaveImageDialogOptions(sourcePath, extension));
+        const targetWindow = BrowserWindow.fromWebContents(event.sender);
+        const saveResult = targetWindow
+          ? await dialog.showSaveDialog(
+              targetWindow,
+              buildSaveImageDialogOptions(sourcePath, extension),
+            )
+          : await dialog.showSaveDialog(buildSaveImageDialogOptions(sourcePath, extension));
 
-      if (saveResult.canceled || !saveResult.filePath) {
-        return false;
-      }
+        if (saveResult.canceled || !saveResult.filePath) {
+          return false;
+        }
 
-      if (path.resolve(saveResult.filePath) === path.resolve(sourcePath)) {
+        if (path.resolve(saveResult.filePath) === path.resolve(sourcePath)) {
+          return true;
+        }
+
+        await copyFile(sourcePath, saveResult.filePath);
         return true;
-      }
+      },
+    );
 
-      await copyFile(sourcePath, saveResult.filePath);
-      return true;
-    });
-
-    ipcMain.handle(
+    trustedIpc.handle(
       "desktop:application-menu-popup",
       (event, payload: { section: ApplicationMenuSection; clientX: number; clientY: number }) => {
         const win = BrowserWindow.fromWebContents(event.sender);
@@ -1736,7 +1747,7 @@ if (gotSpiritSingleInstanceLock) {
       },
     );
 
-    ipcMain.handle("desktop:execute-window-action", (event, action: string) => {
+    trustedIpc.handle("desktop:execute-window-action", (event, action: string) => {
       const win = BrowserWindow.fromWebContents(event.sender);
       switch (action) {
         case "quit":
@@ -1788,7 +1799,7 @@ if (gotSpiritSingleInstanceLock) {
       }
     });
 
-    ipcMain.on("desktop:launch-splash-ready", (event) => {
+    trustedIpc.on("desktop:launch-splash-ready", (event) => {
       const window = BrowserWindow.fromWebContents(event.sender);
       if (!window) {
         return;
@@ -1796,13 +1807,21 @@ if (gotSpiritSingleInstanceLock) {
       revealMainWindowWhenLaunchSplashReady(window);
     });
 
-    ipcMain.on("desktop:read-translucency", (event) => {
-      event.returnValue = readTranslucencyFromDisk();
-    });
+    trustedIpc.on(
+      "desktop:read-translucency",
+      (event) => {
+        event.returnValue = readTranslucencyFromDisk();
+      },
+      { returnValue: "off" },
+    );
 
-    ipcMain.on("desktop:read-onboarding-completed", (event) => {
-      event.returnValue = readOnboardingCompletedFromDisk();
-    });
+    trustedIpc.on(
+      "desktop:read-onboarding-completed",
+      (event) => {
+        event.returnValue = readOnboardingCompletedFromDisk();
+      },
+      { returnValue: false },
+    );
 
     // Tracked value of the OS-level dark preference. While themeSource is overridden to
     // light/dark, shouldUseDarkColors / prefers-color-scheme on both the main and renderer
@@ -1819,21 +1838,29 @@ if (gotSpiritSingleInstanceLock) {
       }
     });
 
-    ipcMain.on("desktop:read-os-prefers-dark", (event) => {
-      event.returnValue = osPrefersDark;
-    });
+    trustedIpc.on(
+      "desktop:read-os-prefers-dark",
+      (event) => {
+        event.returnValue = osPrefersDark;
+      },
+      { returnValue: false },
+    );
 
-    ipcMain.on("desktop:flush-renderer-storage", (event) => {
-      event.sender.session.flushStorageData();
-      event.returnValue = true;
-    });
+    trustedIpc.on(
+      "desktop:flush-renderer-storage",
+      (event) => {
+        event.sender.session.flushStorageData();
+        event.returnValue = true;
+      },
+      { returnValue: false },
+    );
 
-    ipcMain.handle("desktop:get-window-fullscreen", (event) => {
+    trustedIpc.handle("desktop:get-window-fullscreen", (event) => {
       const window = BrowserWindow.fromWebContents(event.sender);
       return window?.isFullScreen() ?? false;
     });
 
-    ipcMain.handle(
+    trustedIpc.handle(
       "desktop:sync-window-frame",
       (
         event,
@@ -1865,7 +1892,7 @@ if (gotSpiritSingleInstanceLock) {
       },
     );
 
-    ipcMain.handle(
+    trustedIpc.handle(
       "desktop:sync-traffic-light-position",
       (event, position: { x: number; y: number }) => {
         if (process.platform !== "darwin") {
@@ -1885,7 +1912,7 @@ if (gotSpiritSingleInstanceLock) {
 
     // The renderer applies the zoom synchronously via webFrame; the main process only persists
     // it so the next launch can set the zoom before the window is revealed.
-    ipcMain.on("desktop:persist-ui-layout-scale", (_event, scale: unknown) => {
+    trustedIpc.on("desktop:persist-ui-layout-scale", (_event, scale: unknown) => {
       if (typeof scale !== "number" || !Number.isFinite(scale)) {
         return;
       }
@@ -1896,7 +1923,7 @@ if (gotSpiritSingleInstanceLock) {
     });
 
     // Preload forwards uncaught renderer errors/rejections (with stacks) for the crash page log.
-    ipcMain.on("desktop:renderer-error", (event, report: RendererErrorReport) => {
+    trustedIpc.on("desktop:renderer-error", (event, report: RendererErrorReport) => {
       if (!report || typeof report !== "object") {
         return;
       }
@@ -1916,7 +1943,7 @@ if (gotSpiritSingleInstanceLock) {
       }
     });
 
-    ipcMain.handle("desktop:sync-language", async (_event, lang: string) => {
+    trustedIpc.handle("desktop:sync-language", async (_event, lang: string) => {
       try {
         await i18nHost.changeLanguage(lang);
       } catch {
@@ -1930,7 +1957,7 @@ if (gotSpiritSingleInstanceLock) {
       refreshMacOSDockMenu();
     });
 
-    ipcMain.handle(
+    trustedIpc.handle(
       "desktop:pty-create",
       (
         event,
@@ -1958,26 +1985,26 @@ if (gotSpiritSingleInstanceLock) {
       },
     );
 
-    ipcMain.on("desktop:pty-write", (event, payload: { id: string; data: string }) => {
+    trustedIpc.on("desktop:pty-write", (event, payload: { id: string; data: string }) => {
       workspacePtyManager.write(event.sender, payload.id, payload.data);
     });
 
-    ipcMain.on(
+    trustedIpc.on(
       "desktop:pty-resize",
       (event, payload: { id: string; cols: number; rows: number }) => {
         workspacePtyManager.resize(event.sender, payload.id, payload.cols, payload.rows);
       },
     );
 
-    ipcMain.handle("desktop:pty-kill", (event, id: string) => {
+    trustedIpc.handle("desktop:pty-kill", (event, id: string) => {
       workspacePtyManager.kill(event.sender, id);
     });
 
-    ipcMain.handle("desktop:open-system-terminal", (_event, cwd: string) => {
+    trustedIpc.handle("desktop:open-system-terminal", (_event, cwd: string) => {
       openSystemTerminalInDirectory(cwd);
     });
 
-    ipcMain.handle("desktop:open-url", async (event, payload: { url?: string }) => {
+    trustedIpc.handle("desktop:open-url", async (event, payload: { url?: string }) => {
       const url = typeof payload?.url === "string" ? payload.url.trim() : "";
       if (!url || !isHttpUrl(url)) {
         throw new Error("Invalid URL");
@@ -1988,18 +2015,21 @@ if (gotSpiritSingleInstanceLock) {
       event.sender.send("desktop:open-url", { url });
     });
 
-    ipcMain.handle("desktop:open-email-composer", async (_event, payload: { email?: string }) => {
-      const email = typeof payload?.email === "string" ? payload.email : "";
-      await shell.openExternal(emailComposerUrl(email));
-    });
+    trustedIpc.handle(
+      "desktop:open-email-composer",
+      async (_event, payload: { email?: string }) => {
+        const email = typeof payload?.email === "string" ? payload.email : "";
+        await shell.openExternal(emailComposerUrl(email));
+      },
+    );
 
-    ipcMain.on("desktop:sync-edit-command-state", (_event, payload: unknown) => {
+    trustedIpc.on("desktop:sync-edit-command-state", (_event, payload: unknown) => {
       rememberEditCommandState(payload);
     });
 
     // The composer paste pipeline (image attachments, rich segments) only runs on a real
     // ClipboardEvent, so the Edit-menu paste routes back through Chromium's native paste.
-    ipcMain.on("desktop:paste-into-focused-content", (event) => {
+    trustedIpc.on("desktop:paste-into-focused-content", (event) => {
       event.sender.paste();
     });
 
