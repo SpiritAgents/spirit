@@ -31,7 +31,7 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "build": "node ../../scripts/clean-package-dist.mjs && tsc -p tsconfig.build.json",
+    "build": "node ../../scripts/clean-package-dist.mjs && tsc -p tsconfig.build.json && node scripts/generate-rust-locales.mjs --out-dir dist/rust-locales",
     "generate:rust": "node scripts/generate-rust-locales.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"

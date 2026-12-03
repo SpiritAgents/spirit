@@ -282,6 +282,19 @@ async function main() {
     ignoreScripts: process.argv.includes('--ignore-scripts'),
   });
   const require = createRequire(path.join(workbenchRoot, 'package.json'));
+  for (const requiredRelative of ['dist/entry.js', 'dist/index.js']) {
+    if (!(await pathExists(path.join(workbenchRoot, requiredRelative)))) {
+      throw new Error(
+        `Deployed @spiritagent/workbench is missing ${requiredRelative}; build @spiritagent/workbench before bundling`,
+      );
+    }
+  }
+  const deployedWebDir = path.dirname(require.resolve('@spiritagent/web/package.json'));
+  if (!(await pathExists(path.join(deployedWebDir, 'dist', 'index.html')))) {
+    throw new Error(
+      'Deployed @spiritagent/web is missing dist/index.html; build @spiritagent/workbench before bundling',
+    );
+  }
   const deployedProduct = await import(pathToFileURL(require.resolve('@spiritagent/product')).href);
   if (deployedProduct.PRODUCT_BUILD_ID !== PRODUCT_BUILD_ID) {
     throw new Error('Deployed product build does not match the release build');

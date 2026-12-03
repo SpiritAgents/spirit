@@ -10,6 +10,7 @@ import {
   spiritDownloadObjectKey,
   spiritDownloadUrl,
 } from "../../apps/site/src/lib/spirit-download-urls.ts";
+import { generateRustLocales } from "../../packages/i18n/scripts/generate-rust-locales.mjs";
 import { verifyNpmTarball } from "../publish/verify-npm-tarball.mjs";
 import { assertContainedLinks } from "./deploy-package.mjs";
 import { readNpmPackages } from "./npm-packages.mjs";
@@ -313,10 +314,31 @@ test("verifyNpmTarball rejects workspace specs, unbundled private deps, and brok
   }
 });
 
-test("release workflow packs and verifies npm tarballs", async () => {
+test("release workflow, Cross.toml, and CLI i18n pre-generation stay aligned", async () => {
   const releaseWorkflow = await readFile(path.join(repoRoot, ".github/workflows/release.yml"), "utf8");
+  assert.match(releaseWorkflow, /turbo run build --filter=@spiritagent\/workbench/);
+  assert.match(releaseWorkflow, /SPIRIT_CLI_I18N_ARTIFACT_DIR:\s*packages\/i18n\/dist\/rust-locales/);
   assert.match(releaseWorkflow, /scripts\/release\/pack-npm-package\.mjs/);
   assert.match(releaseWorkflow, /scripts\/publish\/verify-npm-tarball\.mjs/);
+
+  const crossToml = await readFile(path.join(repoRoot, "Cross.toml"), "utf8");
+  assert.match(crossToml, /"SPIRIT_PRODUCT_QUALITY"/);
+  assert.match(crossToml, /"SPIRIT_PRODUCT_ARTIFACT_DIR"/);
+  assert.match(crossToml, /"SPIRIT_CLI_I18N_ARTIFACT_DIR"/);
+
+  const fixture = await mkdtemp(path.join(tmpdir(), "spirit-cli-i18n-test-"));
+  try {
+    await writeFile(path.join(fixture, "stale.yml"), "stale: true\n");
+    const first = await generateRustLocales({ outDir: fixture, root: repoRoot });
+    assert.ok(first.files.includes("en.yml"));
+    const stamp = await readFile(path.join(fixture, "inputs.sha256"), "utf8");
+    assert.equal(stamp, first.stamp);
+    await assert.rejects(access(path.join(fixture, "stale.yml")), { code: "ENOENT" });
+    const second = await generateRustLocales({ outDir: fixture, root: repoRoot });
+    assert.equal(second.stamp, first.stamp);
+  } finally {
+    await rm(fixture, { recursive: true, force: true });
+  }
 });
 
 test("deployment rejects source links but permits internal package links", async () => {

@@ -67,6 +67,7 @@ jobs:
     env:
       PRODUCT_NAME: ${{ needs.verify.outputs.product_name }}
       SPIRIT_PRODUCT_ARTIFACT_DIR: packages/product/dist
+      SPIRIT_CLI_I18N_ARTIFACT_DIR: packages/i18n/dist/rust-locales
     runs-on: ${{ matrix.os }}
     # Only the macOS legs sign, so only they get the signing secrets; an empty name means no
     # environment at all, which also keeps the Windows and Linux legs out of the deployment log.
@@ -120,7 +121,7 @@ jobs:
         run: pnpm install --frozen-lockfile --cpu=x64 --cpu=arm64
 
       - name: Build TypeScript runtime
-        run: pnpm exec turbo run build --filter=@spiritagent/server
+        run: pnpm exec turbo run build --filter=@spiritagent/workbench
 
       - name: Setup Rust target
         run: rustup target add ${{ matrix.rust_target }}
