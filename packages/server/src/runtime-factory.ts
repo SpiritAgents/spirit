@@ -22,7 +22,9 @@ import {
   buildTodoHostToolDefinitions,
   buildToolAgentHostPrompt,
   createLlmTransport,
+  deriveSessionPromptCacheKey,
   setTransportConfigLastInputTokens,
+  setTransportConfigPromptCacheKey,
   pendingWorkspaceFilesFromInput,
   runSessionEndHook,
   runSessionStartHookAndApply,
@@ -515,6 +517,7 @@ async function prepareServerRuntime(
     ? { ...baseTransportConfig, providerToolsEnabled: false }
     : baseTransportConfig;
   const hostPromptProviderId = resolvedTransport.ok ? resolvedTransport.providerId : undefined;
+  setTransportConfigPromptCacheKey(transportConfig, deriveSessionPromptCacheKey(sessionId));
   if (options.initialLastInputTokens !== undefined) {
     setTransportConfigLastInputTokens(transportConfig, options.initialLastInputTokens);
   }

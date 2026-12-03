@@ -6,6 +6,10 @@ import { join } from "node:path";
 import { test } from "vitest";
 
 import {
+  deriveSessionPromptCacheKey,
+  getTransportConfigPromptCacheKey,
+} from "@spiritagent/agent-core";
+import {
   providerInternalKeyAccount,
   setKeyringStoreForTests,
 } from "@spiritagent/config/credentials";
@@ -63,14 +67,19 @@ for (const fixture of fixtures) {
 
     let result: Awaited<ReturnType<typeof createServerRuntime>> | undefined;
     try {
+      const sessionId = randomUUID();
       result = await createServerRuntime({
         workspaceRoot,
         spiritDataDir,
-        sessionId: randomUUID(),
+        sessionId,
         hostKind: "desktop",
         approvalLevel: "default",
         onEvent: () => {},
       });
+      assert.equal(
+        getTransportConfigPromptCacheKey(result.transportConfig),
+        deriveSessionPromptCacheKey(sessionId),
+      );
       const exported = (await result.exportState()) as {
         systemPrompts: Record<string, unknown>;
       };
