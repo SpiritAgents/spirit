@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Groq",
+    "description": "通过 Groq API 使用任意模型。",
+    "keywords": {
+      "groq": "groq",
+      "inference": "推理",
+      "provider": "提供商"
+    }
+  },
+  "provider": {
+    "displayName": "Groq",
+    "fields": {
+      "apiKey": {
+        "label": "API 密钥",
+        "description": "你的 Groq API 密钥。",
+        "placeholder": "gsk_"
+      }
+    }
+  }
+}

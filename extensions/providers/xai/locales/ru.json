@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "SpaceXSI",
+    "description": "Используйте модели Grok через API SpaceXSI.",
+    "keywords": {
+      "xai": "xai",
+      "grok": "grok",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "SpaceXSI",
+    "fields": {
+      "apiKey": {
+        "label": "API-ключ",
+        "description": "Ваш API-ключ SpaceXSI.",
+        "placeholder": "xai-"
+      }
+    }
+  }
+}

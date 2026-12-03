@@ -1,0 +1,26 @@
+{
+  "metadata": {
+    "displayName": "Azure",
+    "description": "Используйте любую модель через Azure.",
+    "keywords": {
+      "azure": "azure",
+      "openai": "openai",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "Azure",
+    "fields": {
+      "resourceName": {
+        "label": "Имя Ресурса",
+        "description": "Имя вашего ресурса Azure OpenAI (используется в https://{resourceName}.openai.azure.com).",
+        "placeholder": "my-azure-resource"
+      },
+      "apiKey": {
+        "label": "API-Ключ",
+        "description": "Ваш API-ключ Azure OpenAI.",
+        "placeholder": "Введите API-ключ Azure"
+      }
+    }
+  }
+}

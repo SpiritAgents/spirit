@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "displayName": "Zhipu AI",
+    "description": "Используйте модели GLM через API Zhipu AI.",
+    "keywords": {
+      "zhipu": "zhipu",
+      "glm": "glm",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "Zhipu AI",
+    "fields": {
+      "billingPlan": {
+        "label": "Тарифный План",
+        "description": "Выберите стандартные конечные точки или GLM Coding Plan.",
+        "options": {
+          "standard": "Стандартный (open.bigmodel.cn/api/paas/v4)",
+          "glmCodingPlan": "GLM Coding Plan (open.bigmodel.cn/api/coding/paas/v4)"
+        }
+      },
+      "apiKey": {
+        "label": "API-ключ",
+        "description": "Ваш API-ключ Zhipu AI.",
+        "placeholder": "Введите API-ключ Zhipu AI"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "Поиск Zhipu AI"
+    }
+  }
+}

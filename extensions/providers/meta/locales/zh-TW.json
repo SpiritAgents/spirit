@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Meta",
+    "description": "透過 Meta API 使用 Llama 模型。",
+    "keywords": {
+      "meta": "meta",
+      "muse": "muse",
+      "provider": "供應商"
+    }
+  },
+  "provider": {
+    "displayName": "Meta",
+    "fields": {
+      "apiKey": {
+        "label": "API 金鑰",
+        "description": "你的 Meta AI API 金鑰。",
+        "placeholder": "輸入你的 Meta AI API 金鑰"
+      }
+    }
+  }
+}

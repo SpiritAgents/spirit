@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Cerebras",
+    "description": "Utilisez n'importe quel modèle via l'API Cerebras.",
+    "keywords": {
+      "cerebras": "cerebras",
+      "inference": "inférence",
+      "provider": "fournisseur"
+    }
+  },
+  "provider": {
+    "displayName": "Cerebras",
+    "fields": {
+      "apiKey": {
+        "label": "Clé API",
+        "description": "Votre clé API Cerebras.",
+        "placeholder": "csk-"
+      }
+    }
+  }
+}

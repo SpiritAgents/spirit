@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "displayName": "Kimi Code",
+    "description": "Use Kimi models with your Kimi subscription.",
+    "keywords": {
+      "kimi": "kimi",
+      "coding": "coding",
+      "provider": "provider"
+    }
+  },
+  "provider": {
+    "displayName": "Kimi Code",
+    "fields": {
+      "site": {
+        "label": "API Region",
+        "description": "Choose the Kimi Code regional API endpoint.",
+        "options": {
+          "intl": "International (api.kimi.ai)",
+          "cn": "China (api.kimi.com)"
+        }
+      },
+      "apiKey": {
+        "label": "API Key",
+        "description": "Your Kimi Code API key.",
+        "placeholder": "sk-kimi-"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "Kimi Code Search"
+    }
+  }
+}

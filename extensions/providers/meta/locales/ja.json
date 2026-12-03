@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Meta",
+    "description": "Meta API で Llama モデルを使用します。",
+    "keywords": {
+      "meta": "meta",
+      "muse": "muse",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "Meta",
+    "fields": {
+      "apiKey": {
+        "label": "API キー",
+        "description": "Meta AI の API キーを入力します。",
+        "placeholder": "Meta AI の API キーを入力"
+      }
+    }
+  }
+}

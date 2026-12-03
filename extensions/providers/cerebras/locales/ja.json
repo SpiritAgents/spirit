@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Cerebras",
+    "description": "Cerebras API で任意のモデルを使用します。",
+    "keywords": {
+      "cerebras": "cerebras",
+      "inference": "推論",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "Cerebras",
+    "fields": {
+      "apiKey": {
+        "label": "API キー",
+        "description": "Cerebras の API キーを入力します。",
+        "placeholder": "csk-"
+      }
+    }
+  }
+}

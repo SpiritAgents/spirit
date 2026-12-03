@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "BytePlus",
+    "description": "Use Dola and other models through the BytePlus API.",
+    "keywords": {
+      "byteplus": "byteplus",
+      "ark": "ark",
+      "provider": "provider"
+    }
+  },
+  "provider": {
+    "displayName": "BytePlus",
+    "fields": {
+      "protocol": {
+        "label": "Protocol",
+        "description": "Wire protocol used when communicating with BytePlus ModelArk.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses"
+        }
+      },
+      "apiKey": {
+        "label": "API Key",
+        "description": "Your BytePlus ModelArk API key.",
+        "placeholder": "Enter BytePlus API key"
+      }
+    }
+  }
+}

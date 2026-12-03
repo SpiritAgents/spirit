@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "BytePlus",
+    "description": "BytePlus API で Dola などのモデルを使用します。",
+    "keywords": {
+      "byteplus": "byteplus",
+      "ark": "ark",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "BytePlus",
+    "fields": {
+      "protocol": {
+        "label": "プロトコル",
+        "description": "BytePlus ModelArk との通信に使用するプロトコル。",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses"
+        }
+      },
+      "apiKey": {
+        "label": "API キー",
+        "description": "BytePlus ModelArk の API キー。",
+        "placeholder": "BytePlus API キーを入力"
+      }
+    }
+  }
+}

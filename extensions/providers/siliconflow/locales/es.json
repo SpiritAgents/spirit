@@ -1,0 +1,37 @@
+{
+  "metadata": {
+    "displayName": "SiliconFlow",
+    "description": "Usa cualquier modelo a través de la API de SiliconFlow.",
+    "keywords": {
+      "siliconflow": "siliconflow",
+      "inference": "inferencia",
+      "provider": "proveedor"
+    }
+  },
+  "provider": {
+    "displayName": "SiliconFlow",
+    "fields": {
+      "site": {
+        "label": "Región API",
+        "description": "Elige el punto de conexión regional de la API de SiliconFlow.",
+        "options": {
+          "intl": "Internacional (api.siliconflow.com)",
+          "cn": "China (api.siliconflow.cn)"
+        }
+      },
+      "protocol": {
+        "label": "Protocolo",
+        "description": "Elige el protocolo utilizado para las solicitudes a SiliconFlow.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "messages": "Messages"
+        }
+      },
+      "apiKey": {
+        "label": "Clave API",
+        "description": "Tu clave API de SiliconFlow.",
+        "placeholder": "sk-"
+      }
+    }
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "metadata": {
+    "displayName": "Alibaba",
+    "description": "Используйте Qwen и другие модели через API Alibaba.",
+    "keywords": {
+      "alibaba": "alibaba",
+      "qwen": "qwen",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "Alibaba",
+    "fields": {
+      "billingPlan": {
+        "label": "Тарифный План",
+        "description": "Выберите стандартные региональные конечные точки или Token Plan.",
+        "options": {
+          "standard": "Стандартный",
+          "tokenPlan": "Token Plan"
+        }
+      },
+      "site": {
+        "label": "Регион API",
+        "description": "Выберите регион Alibaba Cloud MaaS.",
+        "options": {
+          "cnBeijing": "Китай (Пекин — cn-beijing)",
+          "apSoutheast1": "Сингапур (ap-southeast-1)",
+          "usVirginia": "США Восток (Вирджиния — us-virginia)",
+          "euCentral1": "Германия (Франкфурт — eu-central-1)"
+        }
+      },
+      "workspaceId": {
+        "label": "ID Рабочей Области",
+        "description": "Поддомен рабочей области Model Studio для региональных конечных точек MaaS. Требуется для ap-southeast-1 и eu-central-1.",
+        "placeholder": "llm-xxxxxxxx"
+      },
+      "apiKey": {
+        "label": "API-ключ",
+        "description": "Ваш API-ключ Alibaba Cloud DashScope.",
+        "placeholder": "sk-"
+      }
+    }
+  }
+}

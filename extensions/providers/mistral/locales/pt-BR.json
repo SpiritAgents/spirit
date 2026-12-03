@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Mistral",
+    "description": "Use Mistral e outros modelos pela API da Mistral.",
+    "keywords": {
+      "mistral": "mistral",
+      "chat": "chat",
+      "provider": "provedor"
+    }
+  },
+  "provider": {
+    "displayName": "Mistral",
+    "fields": {
+      "apiKey": {
+        "label": "Chave de API",
+        "description": "Sua chave de API da Mistral.",
+        "placeholder": "Digite a chave de API"
+      }
+    }
+  }
+}

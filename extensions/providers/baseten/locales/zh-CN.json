@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Baseten",
+    "description": "通过 Baseten API 使用任意模型。",
+    "keywords": {
+      "baseten": "baseten",
+      "inference": "推理",
+      "provider": "提供商"
+    }
+  },
+  "provider": {
+    "displayName": "Baseten",
+    "fields": {
+      "apiKey": {
+        "label": "API 密钥",
+        "description": "你的 Baseten API 密钥。",
+        "placeholder": "输入 API 密钥"
+      }
+    }
+  }
+}

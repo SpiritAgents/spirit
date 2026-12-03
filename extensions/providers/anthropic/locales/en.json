@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Anthropic",
+    "description": "Use Claude models through the Anthropic API.",
+    "keywords": {
+      "anthropic": "anthropic",
+      "claude": "claude",
+      "provider": "provider"
+    }
+  },
+  "provider": {
+    "displayName": "Anthropic",
+    "fields": {
+      "apiKey": {
+        "label": "API Key",
+        "description": "Your Anthropic API key.",
+        "placeholder": "sk-ant-"
+      }
+    }
+  }
+}

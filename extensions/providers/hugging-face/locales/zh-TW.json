@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Hugging Face",
+    "description": "透過 Hugging Face 使用任意模型。",
+    "keywords": {
+      "huggingface": "huggingface",
+      "inference": "推論",
+      "provider": "供應商"
+    }
+  },
+  "provider": {
+    "displayName": "Hugging Face",
+    "fields": {
+      "apiKey": {
+        "label": "存取權杖",
+        "description": "具有 Inference Providers 權限的 Hugging Face 存取權杖。",
+        "placeholder": "hf_"
+      }
+    }
+  }
+}

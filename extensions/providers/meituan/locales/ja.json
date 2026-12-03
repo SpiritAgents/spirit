@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Meituan",
+    "description": "Meituan LongCat API で LongCat モデルを使用します。",
+    "keywords": {
+      "meituan": "meituan",
+      "longcat": "longcat",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "Meituan",
+    "fields": {
+      "apiKey": {
+        "label": "API キー",
+        "description": "Meituan LongCat の API キー。",
+        "placeholder": "LongCat API キーを入力"
+      }
+    }
+  }
+}

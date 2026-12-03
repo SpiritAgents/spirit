@@ -1,0 +1,42 @@
+{
+  "metadata": {
+    "displayName": "StepFun",
+    "description": "StepFun API로 Step 모델을 사용합니다.",
+    "keywords": {
+      "stepfun": "stepfun",
+      "multimodal": "멀티모달",
+      "provider": "공급자"
+    }
+  },
+  "provider": {
+    "displayName": "StepFun",
+    "fields": {
+      "billingPlan": {
+        "label": "요금제",
+        "description": "표준 종량제 엔드포인트와 Step Plan 중 선택합니다.",
+        "options": {
+          "standard": "표준",
+          "stepPlan": "Step Plan"
+        }
+      },
+      "site": {
+        "label": "API 리전",
+        "description": "StepFun의 리전별 API 엔드포인트를 선택합니다.",
+        "options": {
+          "intl": "국제 (api.stepfun.ai)",
+          "cn": "중국 (api.stepfun.com)"
+        }
+      },
+      "apiKey": {
+        "label": "API 키",
+        "description": "StepFun API 키를 입력하세요.",
+        "placeholder": "sk-"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "StepFun 검색"
+    }
+  }
+}

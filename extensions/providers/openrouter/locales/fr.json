@@ -1,0 +1,30 @@
+{
+  "metadata": {
+    "displayName": "OpenRouter",
+    "description": "Utilisez n'importe quel modèle via OpenRouter.",
+    "keywords": {
+      "openrouter": "openrouter",
+      "router": "routeur",
+      "provider": "fournisseur"
+    }
+  },
+  "provider": {
+    "displayName": "OpenRouter",
+    "fields": {
+      "protocol": {
+        "label": "Protocole",
+        "description": "Choisissez le protocole utilisé pour les requêtes OpenRouter.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses",
+          "messages": "Messages"
+        }
+      },
+      "apiKey": {
+        "label": "Clé API",
+        "description": "Votre clé API OpenRouter.",
+        "placeholder": "sk-or-"
+      }
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "metadata": {
+    "displayName": "Azure",
+    "description": "透過 Azure 使用任意模型。",
+    "keywords": {
+      "azure": "azure",
+      "openai": "openai",
+      "provider": "供應商"
+    }
+  },
+  "provider": {
+    "displayName": "Azure",
+    "fields": {
+      "resourceName": {
+        "label": "資源名稱",
+        "description": "你的 Azure OpenAI 資源名稱（用於 https://{resourceName}.openai.azure.com）。",
+        "placeholder": "my-azure-resource"
+      },
+      "apiKey": {
+        "label": "API 金鑰",
+        "description": "你的 Azure OpenAI API 金鑰。",
+        "placeholder": "輸入 Azure API 金鑰"
+      }
+    }
+  }
+}

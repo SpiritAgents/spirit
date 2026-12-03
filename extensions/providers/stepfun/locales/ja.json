@@ -1,0 +1,42 @@
+{
+  "metadata": {
+    "displayName": "StepFun",
+    "description": "StepFun API で Step モデルを使用します。",
+    "keywords": {
+      "stepfun": "stepfun",
+      "multimodal": "マルチモーダル",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "StepFun",
+    "fields": {
+      "billingPlan": {
+        "label": "課金プラン",
+        "description": "標準エンドポイントと Step Plan のどちらかを選択します。",
+        "options": {
+          "standard": "標準",
+          "stepPlan": "Step Plan"
+        }
+      },
+      "site": {
+        "label": "API リージョン",
+        "description": "StepFun のリージョン別 API エンドポイントを選択します。",
+        "options": {
+          "intl": "インターナショナル（api.stepfun.ai）",
+          "cn": "中国（api.stepfun.com）"
+        }
+      },
+      "apiKey": {
+        "label": "API キー",
+        "description": "StepFun の API キーを入力します。",
+        "placeholder": "sk-"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "StepFun 検索"
+    }
+  }
+}

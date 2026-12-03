@@ -1,0 +1,137 @@
+{
+  "schemaVersion": 1,
+  "sourceId": "built-in",
+  "name": "z-ai",
+  "version": "1.0.0",
+  "defaultLocale": "en",
+  "displayName": {
+    "message": "metadata.displayName"
+  },
+  "description": {
+    "message": "metadata.description"
+  },
+  "icon": "icon.svg",
+  "author": {
+    "name": "Spirit",
+    "email": "hi@spirit.dev",
+    "url": "https://spirit.dev"
+  },
+  "homepage": "https://spirit.dev",
+  "category": "providers",
+  "keywords": [
+    {
+      "message": "metadata.keywords.zai"
+    },
+    {
+      "message": "metadata.keywords.glm"
+    },
+    {
+      "message": "metadata.keywords.provider"
+    }
+  ],
+  "manifest": {
+    "supportedHosts": ["desktop", "cli"],
+    "activationEvents": [],
+    "requestedCapabilities": ["provider", "mcp"],
+    "contributes": {
+      "providers": [
+        {
+          "id": "z-ai",
+          "displayName": {
+            "message": "provider.displayName"
+          },
+          "icon": {
+            "type": "file",
+            "path": "provider-icon.svg",
+            "monochrome": false
+          },
+          "capabilities": ["chat", "jsonSchema", "catalog"],
+          "models": {
+            "catalog": true,
+            "manual": false
+          },
+          "credentialSlots": [
+            {
+              "key": "apiKey",
+              "envHint": "Z_AI_API_KEY",
+              "required": true
+            }
+          ],
+          "configSchema": {
+            "type": "object",
+            "properties": {
+              "billingPlan": {
+                "type": "string",
+                "enum": ["standard", "glm-coding-plan"],
+                "default": "standard"
+              },
+              "baseUrl": {
+                "type": "string",
+                "format": "url"
+              }
+            },
+            "additionalProperties": false
+          },
+          "connectForm": {
+            "fields": [
+              {
+                "key": "billingPlan",
+                "kind": "select",
+                "target": "config",
+                "label": {
+                  "message": "provider.fields.billingPlan.label"
+                },
+                "description": {
+                  "message": "provider.fields.billingPlan.description"
+                },
+                "required": true,
+                "default": "standard",
+                "options": [
+                  {
+                    "value": "standard",
+                    "label": {
+                      "message": "provider.fields.billingPlan.options.standard"
+                    }
+                  },
+                  {
+                    "value": "glm-coding-plan",
+                    "label": {
+                      "message": "provider.fields.billingPlan.options.glmCodingPlan"
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "apiKey",
+                "kind": "secret",
+                "target": "credential",
+                "label": {
+                  "message": "provider.fields.apiKey.label"
+                },
+                "description": {
+                  "message": "provider.fields.apiKey.description"
+                },
+                "placeholder": {
+                  "message": "provider.fields.apiKey.placeholder"
+                },
+                "required": true,
+                "envHint": "Z_AI_API_KEY",
+                "helpUrl": "https://docs.z.ai/devpack/quick-start"
+              }
+            ]
+          }
+        }
+      ],
+      "mcp": [
+        {
+          "name": "z-ai-search",
+          "displayName": {
+            "message": "mcp.search.displayName"
+          },
+          "transport": "extension",
+          "requiresProviderInstance": "z-ai"
+        }
+      ]
+    }
+  }
+}

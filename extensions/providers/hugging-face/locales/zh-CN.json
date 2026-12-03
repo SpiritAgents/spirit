@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Hugging Face",
+    "description": "通过 Hugging Face 使用任意模型。",
+    "keywords": {
+      "huggingface": "huggingface",
+      "inference": "推理",
+      "provider": "提供商"
+    }
+  },
+  "provider": {
+    "displayName": "Hugging Face",
+    "fields": {
+      "apiKey": {
+        "label": "访问令牌",
+        "description": "具有 Inference Providers 权限的 Hugging Face 访问令牌。",
+        "placeholder": "hf_"
+      }
+    }
+  }
+}

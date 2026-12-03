@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Meta",
+    "description": "Utilisez les modèles Llama via l'API Meta.",
+    "keywords": {
+      "meta": "meta",
+      "muse": "muse",
+      "provider": "fournisseur"
+    }
+  },
+  "provider": {
+    "displayName": "Meta",
+    "fields": {
+      "apiKey": {
+        "label": "Clé API",
+        "description": "Votre clé API Meta AI.",
+        "placeholder": "Saisissez votre clé API Meta AI"
+      }
+    }
+  }
+}

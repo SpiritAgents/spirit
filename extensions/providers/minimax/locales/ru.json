@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "MiniMax",
+    "description": "Используйте модели MiniMax через API MiniMax.",
+    "keywords": {
+      "minimax": "minimax",
+      "multimodal": "мультимодальный",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "MiniMax",
+    "fields": {
+      "site": {
+        "label": "Регион API",
+        "description": "Выберите региональную конечную точку API MiniMax.",
+        "options": {
+          "intl": "Международный (api.minimax.io)",
+          "cn": "Китай (api.minimax.cn)"
+        }
+      },
+      "apiKey": {
+        "label": "API-ключ",
+        "description": "Ваш API-ключ MiniMax.",
+        "placeholder": "Введите API-ключ MiniMax"
+      }
+    }
+  }
+}

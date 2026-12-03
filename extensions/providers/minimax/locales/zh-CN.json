@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "MiniMax",
+    "description": "通过 MiniMax API 使用 MiniMax 模型。",
+    "keywords": {
+      "minimax": "minimax",
+      "multimodal": "多模态",
+      "provider": "提供商"
+    }
+  },
+  "provider": {
+    "displayName": "MiniMax",
+    "fields": {
+      "site": {
+        "label": "API 区域",
+        "description": "选择 MiniMax 的区域接口端点。",
+        "options": {
+          "intl": "国际站（api.minimax.io）",
+          "cn": "中国站（api.minimax.cn）"
+        }
+      },
+      "apiKey": {
+        "label": "API 密钥",
+        "description": "你的 MiniMax API 密钥。",
+        "placeholder": "输入你的 MiniMax API 密钥"
+      }
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "displayName": "Zhipu AI",
+    "description": "Usa modelos GLM a través de la API de Zhipu AI.",
+    "keywords": {
+      "zhipu": "zhipu",
+      "glm": "glm",
+      "provider": "proveedor"
+    }
+  },
+  "provider": {
+    "displayName": "Zhipu AI",
+    "fields": {
+      "billingPlan": {
+        "label": "Plan de Facturación",
+        "description": "Elige entre los puntos de enlace estándar y GLM Coding Plan.",
+        "options": {
+          "standard": "Estándar (open.bigmodel.cn/api/paas/v4)",
+          "glmCodingPlan": "GLM Coding Plan (open.bigmodel.cn/api/coding/paas/v4)"
+        }
+      },
+      "apiKey": {
+        "label": "Clave API",
+        "description": "Tu clave API de Zhipu AI.",
+        "placeholder": "Ingresa tu clave API de Zhipu AI"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "Búsqueda de Zhipu AI"
+    }
+  }
+}

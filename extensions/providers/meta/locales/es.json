@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Meta",
+    "description": "Usa modelos Llama a través de la API de Meta.",
+    "keywords": {
+      "meta": "meta",
+      "muse": "muse",
+      "provider": "proveedor"
+    }
+  },
+  "provider": {
+    "displayName": "Meta",
+    "fields": {
+      "apiKey": {
+        "label": "Clave API",
+        "description": "Tu clave API de Meta AI.",
+        "placeholder": "Ingresa tu clave API de Meta AI"
+      }
+    }
+  }
+}

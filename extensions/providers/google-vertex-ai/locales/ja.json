@@ -1,0 +1,50 @@
+{
+  "metadata": {
+    "displayName": "Google Vertex AI",
+    "description": "Google Vertex AI で Gemini などのモデルを使用します。",
+    "keywords": {
+      "vertex": "vertex",
+      "google": "google",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "Google Vertex AI",
+    "fields": {
+      "authMode": {
+        "label": "認証モード",
+        "description": "Google Vertex AI へのリクエスト認証方式を選択します。",
+        "options": {
+          "serviceAccount": "サービスアカウント",
+          "adc": "アプリケーション デフォルト認証情報 (ADC)",
+          "express": "Express API キー"
+        }
+      },
+      "project": {
+        "label": "GCP プロジェクト ID",
+        "description": "Vertex AI が有効になっている Google Cloud プロジェクト ID。",
+        "placeholder": "my-gcp-project"
+      },
+      "location": {
+        "label": "ロケーション",
+        "description": "Vertex AI のリージョンまたはグローバルエンドポイント。",
+        "placeholder": "us-central1"
+      },
+      "clientEmail": {
+        "label": "サービスアカウントメール",
+        "description": "Google Cloud サービスアカウントキーのクライアントメール。",
+        "placeholder": "service-account@project.iam.gserviceaccount.com"
+      },
+      "privateKey": {
+        "label": "秘密鍵",
+        "description": "Google Cloud サービスアカウント JSON の PEM 秘密鍵。",
+        "placeholder": "-----BEGIN PRIVATE KEY-----"
+      },
+      "apiKey": {
+        "label": "Express API キー",
+        "description": "プロジェクト設定不要でアクセスする Vertex AI Express API キー。",
+        "placeholder": "Vertex AI API キーを入力"
+      }
+    }
+  }
+}

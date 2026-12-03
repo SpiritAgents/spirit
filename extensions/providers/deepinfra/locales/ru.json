@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "DeepInfra",
+    "description": "Используйте любую модель через API DeepInfra.",
+    "keywords": {
+      "deepinfra": "deepinfra",
+      "inference": "инференс",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "DeepInfra",
+    "fields": {
+      "apiKey": {
+        "label": "API-ключ",
+        "description": "Ваш API-ключ DeepInfra.",
+        "placeholder": "Введите API-ключ DeepInfra"
+      }
+    }
+  }
+}

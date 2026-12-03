@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "displayName": "Zhipu AI",
+    "description": "Zhipu AI API で GLM モデルを使用します。",
+    "keywords": {
+      "zhipu": "zhipu",
+      "glm": "glm",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "Zhipu AI",
+    "fields": {
+      "billingPlan": {
+        "label": "課金プラン",
+        "description": "標準エンドポイントと GLM Coding Plan のどちらかを選択します。",
+        "options": {
+          "standard": "標準（open.bigmodel.cn/api/paas/v4）",
+          "glmCodingPlan": "GLM Coding Plan（open.bigmodel.cn/api/coding/paas/v4）"
+        }
+      },
+      "apiKey": {
+        "label": "API キー",
+        "description": "Zhipu AI の API キーを入力します。",
+        "placeholder": "Zhipu AI の API キーを入力"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "Zhipu AI 検索"
+    }
+  }
+}

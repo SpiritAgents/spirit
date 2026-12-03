@@ -1,0 +1,45 @@
+{
+  "metadata": {
+    "displayName": "Cloudflare AI Gateway",
+    "description": "Usa cualquier modelo a través de Cloudflare AI Gateway.",
+    "keywords": {
+      "cloudflare": "cloudflare",
+      "gateway": "gateway",
+      "provider": "proveedor"
+    }
+  },
+  "provider": {
+    "displayName": "Cloudflare AI Gateway",
+    "fields": {
+      "accountId": {
+        "label": "ID de Cuenta",
+        "description": "Tu ID de cuenta hexadecimal de Cloudflare de 32 caracteres.",
+        "placeholder": "0123456789abcdef0123456789abcdef"
+      },
+      "gatewayId": {
+        "label": "ID de Gateway",
+        "description": "Nombre opcional de AI Gateway enrutado mediante el encabezado cf-aig-gateway-id.",
+        "placeholder": "mi-ai-gateway"
+      },
+      "protocol": {
+        "label": "Protocolo",
+        "description": "Protocolo de comunicación utilizado con Cloudflare AI Gateway.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses",
+          "messages": "Messages"
+        }
+      },
+      "apiKey": {
+        "label": "Token API de Cloudflare",
+        "description": "Token API opcional de Cloudflare para facturación unificada o gateways autenticados.",
+        "placeholder": "Introduce el token API de Cloudflare"
+      },
+      "providerToken": {
+        "label": "Token del Proveedor Externo",
+        "description": "Clave API opcional del proveedor externo si no usas facturación unificada de Cloudflare.",
+        "placeholder": "Introduce la clave del proveedor externo"
+      }
+    }
+  }
+}

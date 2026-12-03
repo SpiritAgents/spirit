@@ -1,0 +1,50 @@
+{
+  "metadata": {
+    "displayName": "Google Vertex AI",
+    "description": "Gemini und andere Modelle über Google Vertex AI verwenden.",
+    "keywords": {
+      "vertex": "vertex",
+      "google": "google",
+      "provider": "anbieter"
+    }
+  },
+  "provider": {
+    "displayName": "Google Vertex AI",
+    "fields": {
+      "authMode": {
+        "label": "Authentifizierungsmodus",
+        "description": "Wählen Sie aus, wie Anfragen an Google Vertex AI authentifiziert werden.",
+        "options": {
+          "serviceAccount": "Dienstkonto",
+          "adc": "Application Default Credentials (ADC)",
+          "express": "Express-API-Schlüssel"
+        }
+      },
+      "project": {
+        "label": "GCP-Projekt-ID",
+        "description": "Google-Cloud-Projekt-ID mit aktiviertem Vertex AI.",
+        "placeholder": "mein-gcp-projekt"
+      },
+      "location": {
+        "label": "Standort",
+        "description": "Vertex-AI-Region oder globaler Endpunkt.",
+        "placeholder": "us-central1"
+      },
+      "clientEmail": {
+        "label": "Dienstkonto-E-Mail",
+        "description": "Client-E-Mail aus Ihrem Google-Cloud-Dienstkontoschlüssel.",
+        "placeholder": "service-account@project.iam.gserviceaccount.com"
+      },
+      "privateKey": {
+        "label": "Privater Schlüssel",
+        "description": "Privater PEM-Schlüssel aus Ihrer Google-Cloud-Dienstkonto-JSON.",
+        "placeholder": "-----BEGIN PRIVATE KEY-----"
+      },
+      "apiKey": {
+        "label": "Express-API-Schlüssel",
+        "description": "Vertex-AI-Express-API-Schlüssel für projektlosen Zugriff.",
+        "placeholder": "Vertex-AI-API-Schlüssel eingeben"
+      }
+    }
+  }
+}

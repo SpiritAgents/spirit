@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Meta",
+    "description": "Llama-Modelle über die Meta-API verwenden.",
+    "keywords": {
+      "meta": "meta",
+      "muse": "muse",
+      "provider": "anbieter"
+    }
+  },
+  "provider": {
+    "displayName": "Meta",
+    "fields": {
+      "apiKey": {
+        "label": "API-Schlüssel",
+        "description": "Ihr Meta AI API-Schlüssel.",
+        "placeholder": "Meta AI API-Schlüssel eingeben"
+      }
+    }
+  }
+}

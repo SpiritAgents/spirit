@@ -1,0 +1,44 @@
+{
+  "metadata": {
+    "displayName": "Alibaba",
+    "description": "Utilisez Qwen et d'autres modèles via l'API Alibaba.",
+    "keywords": {
+      "alibaba": "alibaba",
+      "qwen": "qwen",
+      "provider": "fournisseur"
+    }
+  },
+  "provider": {
+    "displayName": "Alibaba",
+    "fields": {
+      "billingPlan": {
+        "label": "Offre de Facturation",
+        "description": "Choisissez entre les points de terminaison régionaux standard et Token Plan.",
+        "options": {
+          "standard": "Standard",
+          "tokenPlan": "Token Plan"
+        }
+      },
+      "site": {
+        "label": "Région API",
+        "description": "Choisissez la région MaaS d'Alibaba Cloud.",
+        "options": {
+          "cnBeijing": "Chine (Pékin — cn-beijing)",
+          "apSoutheast1": "Singapour (ap-southeast-1)",
+          "usVirginia": "US Est (Virginie — us-virginia)",
+          "euCentral1": "Allemagne (Francfort — eu-central-1)"
+        }
+      },
+      "workspaceId": {
+        "label": "ID d'Espace de Travail",
+        "description": "Votre sous-domaine d'espace de travail Model Studio pour les points de terminaison MaaS régionaux. Requis pour ap-southeast-1 et eu-central-1.",
+        "placeholder": "llm-xxxxxxxx"
+      },
+      "apiKey": {
+        "label": "Clé API",
+        "description": "Votre clé API DashScope Alibaba Cloud.",
+        "placeholder": "sk-"
+      }
+    }
+  }
+}

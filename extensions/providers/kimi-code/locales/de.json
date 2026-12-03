@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "displayName": "Kimi Code",
+    "description": "Kimi-Modelle mit deinem Kimi-Abo verwenden.",
+    "keywords": {
+      "kimi": "kimi",
+      "coding": "programmieren",
+      "provider": "anbieter"
+    }
+  },
+  "provider": {
+    "displayName": "Kimi Code",
+    "fields": {
+      "site": {
+        "label": "API-Region",
+        "description": "Wählen Sie den regionalen Kimi Code API-Endpunkt.",
+        "options": {
+          "intl": "International (api.kimi.ai)",
+          "cn": "China (api.kimi.com)"
+        }
+      },
+      "apiKey": {
+        "label": "API-Schlüssel",
+        "description": "Ihr Kimi Code API-Schlüssel.",
+        "placeholder": "sk-kimi-"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "Kimi Code-Suche"
+    }
+  }
+}

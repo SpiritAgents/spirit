@@ -1,0 +1,30 @@
+{
+  "metadata": {
+    "displayName": "Fireworks AI",
+    "description": "Fireworks AI API で任意のモデルを使用します。",
+    "keywords": {
+      "fireworks": "fireworks",
+      "inference": "推論",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "Fireworks AI",
+    "fields": {
+      "protocol": {
+        "label": "プロトコル",
+        "description": "Fireworks AI へのリクエストに使用する通信プロトコルを選択します。",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses",
+          "messages": "Messages"
+        }
+      },
+      "apiKey": {
+        "label": "API キー",
+        "description": "Fireworks AI の API キーを入力します。",
+        "placeholder": "fw_"
+      }
+    }
+  }
+}

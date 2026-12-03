@@ -1028,6 +1028,40 @@ importers:
         specifier: ^5.1.0
         version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
 
+  extensions/providers/alibaba:
+    dependencies:
+      '@ai-sdk/alibaba':
+        specifier: 2.0.65
+        version: 2.0.65(zod@4.6.6)
+      '@ai-sdk/anthropic':
+        specifier: 4.0.78
+        version: 4.0.78(zod@4.6.6)
+      '@ai-sdk/openai':
+        specifier: 4.0.91
+        version: 4.0.91(zod@4.6.6)
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
   extensions/providers/amazon-bedrock:
     dependencies:
       '@ai-sdk/amazon-bedrock':
@@ -1039,6 +1073,143 @@ importers:
       '@aws-sdk/credential-providers':
         specifier: 3.1103.0
         version: 3.1103.0
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/anthropic:
+    dependencies:
+      '@ai-sdk/anthropic':
+        specifier: 4.0.78
+        version: 4.0.78(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/azure:
+    dependencies:
+      '@ai-sdk/azure':
+        specifier: 4.0.99
+        version: 4.0.99(zod@4.6.6)
+      '@ai-sdk/openai':
+        specifier: 4.0.91
+        version: 4.0.91(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/baseten:
+    dependencies:
+      '@ai-sdk/baseten':
+        specifier: 2.1.45
+        version: 2.1.45(zod@4.6.6)
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/byteplus:
+    dependencies:
+      '@ai-sdk/openai':
+        specifier: 4.0.91
+        version: 4.0.91(zod@4.6.6)
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/cerebras:
+    dependencies:
+      '@ai-sdk/cerebras':
+        specifier: 3.0.85
+        version: 3.0.85(zod@4.6.6)
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
       '@spiritagent/provider':
         specifier: workspace:*
         version: link:../../../packages/provider
@@ -1084,7 +1255,454 @@ importers:
         specifier: ^5.1.0
         version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
 
+  extensions/providers/cloudflare-ai-gateway:
+    dependencies:
+      '@ai-sdk/anthropic':
+        specifier: 4.0.78
+        version: 4.0.78(zod@4.6.6)
+      '@ai-sdk/openai':
+        specifier: 4.0.91
+        version: 4.0.91(zod@4.6.6)
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/cohere:
+    dependencies:
+      '@ai-sdk/cohere':
+        specifier: 4.0.59
+        version: 4.0.59(zod@4.6.6)
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
   extensions/providers/custom:
+    dependencies:
+      '@ai-sdk/anthropic':
+        specifier: 4.0.78
+        version: 4.0.78(zod@4.6.6)
+      '@ai-sdk/openai':
+        specifier: 4.0.91
+        version: 4.0.91(zod@4.6.6)
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/deepinfra:
+    dependencies:
+      '@ai-sdk/deepinfra':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/deepseek:
+    dependencies:
+      '@ai-sdk/anthropic':
+        specifier: 4.0.78
+        version: 4.0.78(zod@4.6.6)
+      '@ai-sdk/openai':
+        specifier: 4.0.91
+        version: 4.0.91(zod@4.6.6)
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@modelcontextprotocol/server':
+        specifier: 2.4.0
+        version: 2.4.0
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/fireworks-ai:
+    dependencies:
+      '@ai-sdk/anthropic':
+        specifier: 4.0.78
+        version: 4.0.78(zod@4.6.6)
+      '@ai-sdk/fireworks':
+        specifier: 3.0.70
+        version: 3.0.70(zod@4.6.6)
+      '@ai-sdk/openai':
+        specifier: 4.0.91
+        version: 4.0.91(zod@4.6.6)
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/google:
+    dependencies:
+      '@ai-sdk/google':
+        specifier: 4.0.124
+        version: 4.0.124(zod@4.6.6)
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/google-vertex-ai:
+    dependencies:
+      '@ai-sdk/google-vertex':
+        specifier: 5.0.144
+        version: 5.0.144(supports-color@8.1.1)(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+      google-auth-library:
+        specifier: 10.9.1
+        version: 10.9.1(supports-color@8.1.1)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/groq:
+    dependencies:
+      '@ai-sdk/groq':
+        specifier: 4.0.59
+        version: 4.0.59(zod@4.6.6)
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/hugging-face:
+    dependencies:
+      '@ai-sdk/huggingface':
+        specifier: 2.0.67
+        version: 2.0.67(zod@4.6.6)
+      '@ai-sdk/openai':
+        specifier: 4.0.91
+        version: 4.0.91(zod@4.6.6)
+      '@huggingface/inference':
+        specifier: 4.13.32
+        version: 4.13.32
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/kimi-code:
+    dependencies:
+      '@ai-sdk/anthropic':
+        specifier: 4.0.78
+        version: 4.0.78(zod@4.6.6)
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@modelcontextprotocol/server':
+        specifier: 2.4.0
+        version: 2.4.0
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/meituan:
+    dependencies:
+      '@ai-sdk/anthropic':
+        specifier: 4.0.78
+        version: 4.0.78(zod@4.6.6)
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/meta:
+    dependencies:
+      '@ai-sdk/anthropic':
+        specifier: 4.0.78
+        version: 4.0.78(zod@4.6.6)
+      '@ai-sdk/openai':
+        specifier: 4.0.91
+        version: 4.0.91(zod@4.6.6)
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/minimax:
+    dependencies:
+      '@ai-sdk/anthropic':
+        specifier: 4.0.78
+        version: 4.0.78(zod@4.6.6)
+      '@ai-sdk/minimax':
+        specifier: 3.0.55
+        version: 3.0.55(zod@4.6.6)
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/mistral:
+    dependencies:
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/modal:
     dependencies:
       '@ai-sdk/anthropic':
         specifier: 4.0.78
@@ -1146,11 +1764,356 @@ importers:
         specifier: ^5.1.0
         version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
 
+  extensions/providers/nebius-token-factory:
+    dependencies:
+      '@ai-sdk/openai':
+        specifier: 4.0.91
+        version: 4.0.91(zod@4.6.6)
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
   extensions/providers/openai:
     dependencies:
       '@ai-sdk/openai':
         specifier: 4.0.91
         version: 4.0.91(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/openrouter:
+    dependencies:
+      '@ai-sdk/anthropic':
+        specifier: 4.0.78
+        version: 4.0.78(zod@4.6.6)
+      '@ai-sdk/openai':
+        specifier: 4.0.91
+        version: 4.0.91(zod@4.6.6)
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/siliconflow:
+    dependencies:
+      '@ai-sdk/anthropic':
+        specifier: 4.0.78
+        version: 4.0.78(zod@4.6.6)
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/stepfun:
+    dependencies:
+      '@ai-sdk/anthropic':
+        specifier: 4.0.78
+        version: 4.0.78(zod@4.6.6)
+      '@ai-sdk/openai':
+        specifier: 4.0.91
+        version: 4.0.91(zod@4.6.6)
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@modelcontextprotocol/server':
+        specifier: 2.4.0
+        version: 2.4.0
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/tencent-tokenhub:
+    dependencies:
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/together-ai:
+    dependencies:
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@ai-sdk/togetherai':
+        specifier: 3.0.68
+        version: 3.0.68(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/vercel-ai-gateway:
+    dependencies:
+      '@ai-sdk/gateway':
+        specifier: 4.0.110
+        version: 4.0.110(zod@4.6.6)
+      '@ai-sdk/openai':
+        specifier: 4.0.91
+        version: 4.0.91(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/volcengine:
+    dependencies:
+      '@ai-sdk/openai':
+        specifier: 4.0.91
+        version: 4.0.91(zod@4.6.6)
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/xai:
+    dependencies:
+      '@ai-sdk/openai':
+        specifier: 4.0.91
+        version: 4.0.91(zod@4.6.6)
+      '@ai-sdk/xai':
+        specifier: 5.0.20
+        version: 5.0.20(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/xiaomi:
+    dependencies:
+      '@ai-sdk/anthropic':
+        specifier: 4.0.78
+        version: 4.0.78(zod@4.6.6)
+      '@ai-sdk/openai':
+        specifier: 4.0.91
+        version: 4.0.91(zod@4.6.6)
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/z-ai:
+    dependencies:
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@modelcontextprotocol/server':
+        specifier: 2.4.0
+        version: 2.4.0
+      '@spiritagent/provider':
+        specifier: workspace:*
+        version: link:../../../packages/provider
+      ai:
+        specifier: 7.0.137
+        version: 7.0.137(zod@4.6.6)
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
+  extensions/providers/zhipu-ai:
+    dependencies:
+      '@ai-sdk/openai-compatible':
+        specifier: 3.0.67
+        version: 3.0.67(zod@4.6.6)
+      '@modelcontextprotocol/server':
+        specifier: 2.4.0
+        version: 2.4.0
       '@spiritagent/provider':
         specifier: workspace:*
         version: link:../../../packages/provider
@@ -1643,21 +2606,120 @@ importers:
       '@spiritagent/notion':
         specifier: workspace:*
         version: link:../../extensions/notion
+      '@spiritagent/provider-alibaba':
+        specifier: workspace:*
+        version: link:../../extensions/providers/alibaba
       '@spiritagent/provider-amazon-bedrock':
         specifier: workspace:*
         version: link:../../extensions/providers/amazon-bedrock
+      '@spiritagent/provider-anthropic':
+        specifier: workspace:*
+        version: link:../../extensions/providers/anthropic
+      '@spiritagent/provider-azure':
+        specifier: workspace:*
+        version: link:../../extensions/providers/azure
+      '@spiritagent/provider-baseten':
+        specifier: workspace:*
+        version: link:../../extensions/providers/baseten
+      '@spiritagent/provider-byteplus':
+        specifier: workspace:*
+        version: link:../../extensions/providers/byteplus
+      '@spiritagent/provider-cerebras':
+        specifier: workspace:*
+        version: link:../../extensions/providers/cerebras
       '@spiritagent/provider-chatgpt':
         specifier: workspace:*
         version: link:../../extensions/providers/chatgpt
+      '@spiritagent/provider-cloudflare-ai-gateway':
+        specifier: workspace:*
+        version: link:../../extensions/providers/cloudflare-ai-gateway
+      '@spiritagent/provider-cohere':
+        specifier: workspace:*
+        version: link:../../extensions/providers/cohere
       '@spiritagent/provider-custom':
         specifier: workspace:*
         version: link:../../extensions/providers/custom
+      '@spiritagent/provider-deepinfra':
+        specifier: workspace:*
+        version: link:../../extensions/providers/deepinfra
+      '@spiritagent/provider-deepseek':
+        specifier: workspace:*
+        version: link:../../extensions/providers/deepseek
+      '@spiritagent/provider-fireworks-ai':
+        specifier: workspace:*
+        version: link:../../extensions/providers/fireworks-ai
+      '@spiritagent/provider-google':
+        specifier: workspace:*
+        version: link:../../extensions/providers/google
+      '@spiritagent/provider-google-vertex-ai':
+        specifier: workspace:*
+        version: link:../../extensions/providers/google-vertex-ai
+      '@spiritagent/provider-groq':
+        specifier: workspace:*
+        version: link:../../extensions/providers/groq
+      '@spiritagent/provider-hugging-face':
+        specifier: workspace:*
+        version: link:../../extensions/providers/hugging-face
+      '@spiritagent/provider-kimi-code':
+        specifier: workspace:*
+        version: link:../../extensions/providers/kimi-code
+      '@spiritagent/provider-meituan':
+        specifier: workspace:*
+        version: link:../../extensions/providers/meituan
+      '@spiritagent/provider-meta':
+        specifier: workspace:*
+        version: link:../../extensions/providers/meta
+      '@spiritagent/provider-minimax':
+        specifier: workspace:*
+        version: link:../../extensions/providers/minimax
+      '@spiritagent/provider-mistral':
+        specifier: workspace:*
+        version: link:../../extensions/providers/mistral
+      '@spiritagent/provider-modal':
+        specifier: workspace:*
+        version: link:../../extensions/providers/modal
       '@spiritagent/provider-moonshot-ai':
         specifier: workspace:*
         version: link:../../extensions/providers/moonshot-ai
+      '@spiritagent/provider-nebius-token-factory':
+        specifier: workspace:*
+        version: link:../../extensions/providers/nebius-token-factory
       '@spiritagent/provider-openai':
         specifier: workspace:*
         version: link:../../extensions/providers/openai
+      '@spiritagent/provider-openrouter':
+        specifier: workspace:*
+        version: link:../../extensions/providers/openrouter
+      '@spiritagent/provider-siliconflow':
+        specifier: workspace:*
+        version: link:../../extensions/providers/siliconflow
+      '@spiritagent/provider-stepfun':
+        specifier: workspace:*
+        version: link:../../extensions/providers/stepfun
+      '@spiritagent/provider-tencent-tokenhub':
+        specifier: workspace:*
+        version: link:../../extensions/providers/tencent-tokenhub
+      '@spiritagent/provider-together-ai':
+        specifier: workspace:*
+        version: link:../../extensions/providers/together-ai
+      '@spiritagent/provider-vercel-ai-gateway':
+        specifier: workspace:*
+        version: link:../../extensions/providers/vercel-ai-gateway
+      '@spiritagent/provider-volcengine':
+        specifier: workspace:*
+        version: link:../../extensions/providers/volcengine
+      '@spiritagent/provider-xai':
+        specifier: workspace:*
+        version: link:../../extensions/providers/xai
+      '@spiritagent/provider-xiaomi':
+        specifier: workspace:*
+        version: link:../../extensions/providers/xiaomi
+      '@spiritagent/provider-z-ai':
+        specifier: workspace:*
+        version: link:../../extensions/providers/z-ai
+      '@spiritagent/provider-zhipu-ai':
+        specifier: workspace:*
+        version: link:../../extensions/providers/zhipu-ai
       '@spiritagent/vercel':
         specifier: workspace:*
         version: link:../../extensions/vercel

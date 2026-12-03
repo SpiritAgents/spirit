@@ -1,0 +1,45 @@
+{
+  "metadata": {
+    "displayName": "Cloudflare AI Gateway",
+    "description": "Cloudflare AI Gateway で任意のモデルを使用します。",
+    "keywords": {
+      "cloudflare": "cloudflare",
+      "gateway": "ゲートウェイ",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "Cloudflare AI Gateway",
+    "fields": {
+      "accountId": {
+        "label": "アカウント ID",
+        "description": "32 文字の 16 進数 Cloudflare アカウント ID。",
+        "placeholder": "0123456789abcdef0123456789abcdef"
+      },
+      "gatewayId": {
+        "label": "ゲートウェイ ID",
+        "description": "cf-aig-gateway-id ヘッダーでルーティングする任意の AI Gateway 名。",
+        "placeholder": "my-ai-gateway"
+      },
+      "protocol": {
+        "label": "プロトコル",
+        "description": "Cloudflare AI Gateway との通信に使用するプロトコル。",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses",
+          "messages": "Messages"
+        }
+      },
+      "apiKey": {
+        "label": "Cloudflare API トークン",
+        "description": "統合課金または認証付きゲートウェイ用の任意の Cloudflare API トークン。",
+        "placeholder": "Cloudflare API トークンを入力"
+      },
+      "providerToken": {
+        "label": "上流プロバイダートークン",
+        "description": "Cloudflare 統合課金を使用しない場合の任意の上流プロバイダー API キー。",
+        "placeholder": "上流プロバイダーキーを入力"
+      }
+    }
+  }
+}

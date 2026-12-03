@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Together AI",
+    "description": "Используйте любую модель через API Together AI.",
+    "keywords": {
+      "together": "together",
+      "inference": "инференс",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "Together AI",
+    "fields": {
+      "apiKey": {
+        "label": "API-ключ",
+        "description": "Ваш API-ключ Together AI.",
+        "placeholder": "tgp_v1_"
+      }
+    }
+  }
+}

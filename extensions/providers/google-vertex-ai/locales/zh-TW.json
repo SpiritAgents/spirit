@@ -1,0 +1,50 @@
+{
+  "metadata": {
+    "displayName": "Google Vertex AI",
+    "description": "透過 Google Vertex AI 使用 Gemini 等模型。",
+    "keywords": {
+      "vertex": "vertex",
+      "google": "google",
+      "provider": "供應商"
+    }
+  },
+  "provider": {
+    "displayName": "Google Vertex AI",
+    "fields": {
+      "authMode": {
+        "label": "驗證方式",
+        "description": "選擇向 Google Vertex AI 發送請求時的身分驗證方式。",
+        "options": {
+          "serviceAccount": "服務帳戶",
+          "adc": "應用程式預設憑證 (ADC)",
+          "express": "Express API 金鑰"
+        }
+      },
+      "project": {
+        "label": "GCP 專案 ID",
+        "description": "已啟用 Vertex AI 的 Google Cloud 專案 ID。",
+        "placeholder": "my-gcp-project"
+      },
+      "location": {
+        "label": "區域",
+        "description": "Vertex AI 所在區域或 global 端點。",
+        "placeholder": "us-central1"
+      },
+      "clientEmail": {
+        "label": "服務帳戶電子郵件",
+        "description": "Google Cloud 服務帳戶金鑰中的用戶端電子郵件。",
+        "placeholder": "service-account@project.iam.gserviceaccount.com"
+      },
+      "privateKey": {
+        "label": "私密金鑰",
+        "description": "Google Cloud 服務帳戶 JSON 中的 PEM 私密金鑰。",
+        "placeholder": "-----BEGIN PRIVATE KEY-----"
+      },
+      "apiKey": {
+        "label": "Express API 金鑰",
+        "description": "用於免專案設定的 Vertex AI Express API 金鑰。",
+        "placeholder": "輸入 Vertex AI API 金鑰"
+      }
+    }
+  }
+}

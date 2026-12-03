@@ -1,0 +1,37 @@
+{
+  "metadata": {
+    "displayName": "硅基流动",
+    "description": "通过硅基流动 API 使用任意模型。",
+    "keywords": {
+      "siliconflow": "硅基流动",
+      "inference": "推理",
+      "provider": "提供商"
+    }
+  },
+  "provider": {
+    "displayName": "硅基流动",
+    "fields": {
+      "site": {
+        "label": "API 区域",
+        "description": "选择硅基流动区域 API 端点。",
+        "options": {
+          "intl": "国际站 (api.siliconflow.com)",
+          "cn": "中国站 (api.siliconflow.cn)"
+        }
+      },
+      "protocol": {
+        "label": "协议",
+        "description": "选择请求硅基流动所使用的接口协议。",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "messages": "Messages"
+        }
+      },
+      "apiKey": {
+        "label": "API 密钥",
+        "description": "你的 SiliconFlow API 密钥。",
+        "placeholder": "sk-"
+      }
+    }
+  }
+}

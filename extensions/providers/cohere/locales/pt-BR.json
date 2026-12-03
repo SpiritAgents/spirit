@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Cohere",
+    "description": "Use Command e outros modelos pela API da Cohere.",
+    "keywords": {
+      "cohere": "cohere",
+      "command": "command",
+      "provider": "provedor"
+    }
+  },
+  "provider": {
+    "displayName": "Cohere",
+    "fields": {
+      "apiKey": {
+        "label": "Chave de API",
+        "description": "Sua chave de API da Cohere.",
+        "placeholder": "Digite a chave de API"
+      }
+    }
+  }
+}

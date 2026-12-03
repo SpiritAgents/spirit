@@ -1,0 +1,37 @@
+{
+  "metadata": {
+    "displayName": "SiliconFlow",
+    "description": "Используйте любую модель через API SiliconFlow.",
+    "keywords": {
+      "siliconflow": "siliconflow",
+      "inference": "инференс",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "SiliconFlow",
+    "fields": {
+      "site": {
+        "label": "Регион API",
+        "description": "Выберите региональную конечную точку API SiliconFlow.",
+        "options": {
+          "intl": "Международный (api.siliconflow.com)",
+          "cn": "Китай (api.siliconflow.cn)"
+        }
+      },
+      "protocol": {
+        "label": "Протокол",
+        "description": "Выберите протокол для запросов к SiliconFlow.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "messages": "Messages"
+        }
+      },
+      "apiKey": {
+        "label": "API-ключ",
+        "description": "Ваш API-ключ SiliconFlow.",
+        "placeholder": "sk-"
+      }
+    }
+  }
+}

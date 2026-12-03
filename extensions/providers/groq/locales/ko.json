@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Groq",
+    "description": "Groq API로 모든 모델을 사용합니다.",
+    "keywords": {
+      "groq": "groq",
+      "inference": "추론",
+      "provider": "공급자"
+    }
+  },
+  "provider": {
+    "displayName": "Groq",
+    "fields": {
+      "apiKey": {
+        "label": "API 키",
+        "description": "Groq API 키를 입력하세요.",
+        "placeholder": "gsk_"
+      }
+    }
+  }
+}

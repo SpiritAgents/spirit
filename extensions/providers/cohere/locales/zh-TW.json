@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Cohere",
+    "description": "透過 Cohere API 使用 Command 等模型。",
+    "keywords": {
+      "cohere": "cohere",
+      "command": "command",
+      "provider": "供應商"
+    }
+  },
+  "provider": {
+    "displayName": "Cohere",
+    "fields": {
+      "apiKey": {
+        "label": "API 金鑰",
+        "description": "您的 Cohere API 金鑰。",
+        "placeholder": "輸入 API 金鑰"
+      }
+    }
+  }
+}

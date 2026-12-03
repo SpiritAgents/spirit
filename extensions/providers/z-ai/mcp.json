@@ -1,0 +1,10 @@
+{
+  "servers": {
+    "z-ai-search": {
+      "displayName": "Z.ai Search",
+      "transport": {
+        "type": "extension"
+      }
+    }
+  }
+}

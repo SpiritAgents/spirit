@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Modal",
+    "description": "Используйте любую модель через API Modal.",
+    "keywords": {
+      "modal": "modal",
+      "inference": "инференс",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "Modal",
+    "fields": {
+      "apiKey": {
+        "label": "API-ключ",
+        "description": "Ваш API-ключ Modal.",
+        "placeholder": "Введите API-ключ"
+      }
+    }
+  }
+}

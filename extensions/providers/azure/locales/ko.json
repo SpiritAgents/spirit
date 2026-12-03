@@ -1,0 +1,26 @@
+{
+  "metadata": {
+    "displayName": "Azure",
+    "description": "Azure로 모든 모델을 사용합니다.",
+    "keywords": {
+      "azure": "azure",
+      "openai": "openai",
+      "provider": "공급자"
+    }
+  },
+  "provider": {
+    "displayName": "Azure",
+    "fields": {
+      "resourceName": {
+        "label": "리소스 이름",
+        "description": "Azure OpenAI 리소스 이름(https://{resourceName}.openai.azure.com에 사용).",
+        "placeholder": "my-azure-resource"
+      },
+      "apiKey": {
+        "label": "API 키",
+        "description": "Azure OpenAI API 키입니다.",
+        "placeholder": "Azure API 키 입력"
+      }
+    }
+  }
+}

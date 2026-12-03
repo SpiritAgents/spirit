@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Hugging Face",
+    "description": "Hugging Face で任意のモデルを使用します。",
+    "keywords": {
+      "huggingface": "huggingface",
+      "inference": "推論",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "Hugging Face",
+    "fields": {
+      "apiKey": {
+        "label": "アクセストークン",
+        "description": "Inference Providers 権限を持つ Hugging Face アクセストークン。",
+        "placeholder": "hf_"
+      }
+    }
+  }
+}

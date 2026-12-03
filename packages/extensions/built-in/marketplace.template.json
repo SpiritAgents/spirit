@@ -51,6 +51,76 @@
       "defaultInstalled": false
     },
     {
+      "name": "alibaba",
+      "source": "./extensions/alibaba",
+      "icon": "./extensions/alibaba/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "amazon-bedrock",
+      "source": "./extensions/amazon-bedrock",
+      "icon": "./extensions/amazon-bedrock/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "anthropic",
+      "source": "./extensions/anthropic",
+      "icon": "./extensions/anthropic/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "azure",
+      "source": "./extensions/azure",
+      "icon": "./extensions/azure/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "baseten",
+      "source": "./extensions/baseten",
+      "icon": "./extensions/baseten/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "byteplus",
+      "source": "./extensions/byteplus",
+      "icon": "./extensions/byteplus/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "cerebras",
+      "source": "./extensions/cerebras",
+      "icon": "./extensions/cerebras/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "chatgpt",
+      "source": "./extensions/chatgpt",
+      "icon": "./extensions/chatgpt/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "cloudflare-ai-gateway",
+      "source": "./extensions/cloudflare-ai-gateway",
+      "icon": "./extensions/cloudflare-ai-gateway/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "cohere",
+      "source": "./extensions/cohere",
+      "icon": "./extensions/cohere/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
       "name": "custom",
       "source": "./extensions/custom",
       "icon": "./extensions/custom/icon.svg",
@@ -58,11 +128,94 @@
       "defaultInstalled": true
     },
     {
-      "name": "openai",
-      "source": "./extensions/openai",
-      "icon": "./extensions/openai/icon.svg",
+      "name": "deepinfra",
+      "source": "./extensions/deepinfra",
+      "icon": "./extensions/deepinfra/icon.svg",
       "reviewStatus": "verified",
-      "featured": true,
+      "defaultInstalled": true
+    },
+    {
+      "name": "deepseek",
+      "source": "./extensions/deepseek",
+      "icon": "./extensions/deepseek/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "fireworks-ai",
+      "source": "./extensions/fireworks-ai",
+      "icon": "./extensions/fireworks-ai/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "google",
+      "source": "./extensions/google",
+      "icon": "./extensions/google/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "google-vertex-ai",
+      "source": "./extensions/google-vertex-ai",
+      "icon": "./extensions/google-vertex-ai/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "groq",
+      "source": "./extensions/groq",
+      "icon": "./extensions/groq/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "hugging-face",
+      "source": "./extensions/hugging-face",
+      "icon": "./extensions/hugging-face/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "kimi-code",
+      "source": "./extensions/kimi-code",
+      "icon": "./extensions/kimi-code/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "meituan",
+      "source": "./extensions/meituan",
+      "icon": "./extensions/meituan/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "meta",
+      "source": "./extensions/meta",
+      "icon": "./extensions/meta/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "minimax",
+      "source": "./extensions/minimax",
+      "icon": "./extensions/minimax/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "mistral",
+      "source": "./extensions/mistral",
+      "icon": "./extensions/mistral/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "modal",
+      "source": "./extensions/modal",
+      "icon": "./extensions/modal/icon.svg",
+      "reviewStatus": "verified",
       "defaultInstalled": true
     },
     {
@@ -73,17 +226,93 @@
       "defaultInstalled": true
     },
     {
-      "name": "chatgpt",
-      "source": "./extensions/chatgpt",
-      "icon": "./extensions/chatgpt/icon.svg",
+      "name": "nebius-token-factory",
+      "source": "./extensions/nebius-token-factory",
+      "icon": "./extensions/nebius-token-factory/icon.svg",
       "reviewStatus": "verified",
-      "featured": true,
       "defaultInstalled": true
     },
     {
-      "name": "amazon-bedrock",
-      "source": "./extensions/amazon-bedrock",
-      "icon": "./extensions/amazon-bedrock/icon.svg",
+      "name": "openai",
+      "source": "./extensions/openai",
+      "icon": "./extensions/openai/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "openrouter",
+      "source": "./extensions/openrouter",
+      "icon": "./extensions/openrouter/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "siliconflow",
+      "source": "./extensions/siliconflow",
+      "icon": "./extensions/siliconflow/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "stepfun",
+      "source": "./extensions/stepfun",
+      "icon": "./extensions/stepfun/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "tencent-tokenhub",
+      "source": "./extensions/tencent-tokenhub",
+      "icon": "./extensions/tencent-tokenhub/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "together-ai",
+      "source": "./extensions/together-ai",
+      "icon": "./extensions/together-ai/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "vercel-ai-gateway",
+      "source": "./extensions/vercel-ai-gateway",
+      "icon": "./extensions/vercel-ai-gateway/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "volcengine",
+      "source": "./extensions/volcengine",
+      "icon": "./extensions/volcengine/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "xai",
+      "source": "./extensions/xai",
+      "icon": "./extensions/xai/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "xiaomi",
+      "source": "./extensions/xiaomi",
+      "icon": "./extensions/xiaomi/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "z-ai",
+      "source": "./extensions/z-ai",
+      "icon": "./extensions/z-ai/icon.svg",
+      "reviewStatus": "verified",
+      "defaultInstalled": true
+    },
+    {
+      "name": "zhipu-ai",
+      "source": "./extensions/zhipu-ai",
+      "icon": "./extensions/zhipu-ai/icon.svg",
       "reviewStatus": "verified",
       "defaultInstalled": true
     }

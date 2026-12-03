@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "displayName": "Kimi Code",
+    "description": "透過 Kimi 訂閱使用 Kimi 模型。",
+    "keywords": {
+      "kimi": "kimi",
+      "coding": "程式開發",
+      "provider": "供應商"
+    }
+  },
+  "provider": {
+    "displayName": "Kimi Code",
+    "fields": {
+      "site": {
+        "label": "API 區域",
+        "description": "選擇 Kimi Code 的區域介面端點。",
+        "options": {
+          "intl": "國際站（api.kimi.ai）",
+          "cn": "中國站（api.kimi.com）"
+        }
+      },
+      "apiKey": {
+        "label": "API 金鑰",
+        "description": "你的 Kimi Code API 金鑰。",
+        "placeholder": "sk-kimi-"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "Kimi Code 搜尋"
+    }
+  }
+}

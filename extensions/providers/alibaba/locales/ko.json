@@ -1,0 +1,44 @@
+{
+  "metadata": {
+    "displayName": "Alibaba",
+    "description": "Alibaba API로 Qwen 등의 모델을 사용합니다.",
+    "keywords": {
+      "alibaba": "alibaba",
+      "qwen": "qwen",
+      "provider": "공급자"
+    }
+  },
+  "provider": {
+    "displayName": "Alibaba",
+    "fields": {
+      "billingPlan": {
+        "label": "요금제",
+        "description": "표준 리전 엔드포인트와 Token Plan 중 선택합니다.",
+        "options": {
+          "standard": "표준",
+          "tokenPlan": "Token Plan"
+        }
+      },
+      "site": {
+        "label": "API 리전",
+        "description": "Alibaba Cloud MaaS 리전을 선택합니다.",
+        "options": {
+          "cnBeijing": "중국 (베이징 — cn-beijing)",
+          "apSoutheast1": "싱가포르 (ap-southeast-1)",
+          "usVirginia": "미국 동부 (버지니아 — us-virginia)",
+          "euCentral1": "독일 (프랑크푸르트 — eu-central-1)"
+        }
+      },
+      "workspaceId": {
+        "label": "워크스페이스 ID",
+        "description": "리전별 MaaS 엔드포인트용 Model Studio 워크스페이스 서브도메인입니다. ap-southeast-1 및 eu-central-1에 필요합니다.",
+        "placeholder": "llm-xxxxxxxx"
+      },
+      "apiKey": {
+        "label": "API 키",
+        "description": "Alibaba Cloud DashScope API 키를 입력하세요.",
+        "placeholder": "sk-"
+      }
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "MiniMax",
+    "description": "MiniMax API로 MiniMax 모델을 사용합니다.",
+    "keywords": {
+      "minimax": "minimax",
+      "multimodal": "멀티모달",
+      "provider": "공급자"
+    }
+  },
+  "provider": {
+    "displayName": "MiniMax",
+    "fields": {
+      "site": {
+        "label": "API 리전",
+        "description": "MiniMax의 리전별 API 엔드포인트를 선택합니다.",
+        "options": {
+          "intl": "국제 (api.minimax.io)",
+          "cn": "중국 (api.minimax.cn)"
+        }
+      },
+      "apiKey": {
+        "label": "API 키",
+        "description": "MiniMax API 키를 입력하세요.",
+        "placeholder": "MiniMax API 키 입력"
+      }
+    }
+  }
+}

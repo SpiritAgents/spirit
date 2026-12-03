@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Anthropic",
+    "description": "通过 Anthropic API 使用 Claude 模型。",
+    "keywords": {
+      "anthropic": "anthropic",
+      "claude": "claude",
+      "provider": "提供商"
+    }
+  },
+  "provider": {
+    "displayName": "Anthropic",
+    "fields": {
+      "apiKey": {
+        "label": "API 密钥",
+        "description": "你的 Anthropic API 密钥。",
+        "placeholder": "sk-ant-"
+      }
+    }
+  }
+}

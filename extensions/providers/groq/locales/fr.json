@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Groq",
+    "description": "Utilisez n'importe quel modèle via l'API Groq.",
+    "keywords": {
+      "groq": "groq",
+      "inference": "inférence",
+      "provider": "fournisseur"
+    }
+  },
+  "provider": {
+    "displayName": "Groq",
+    "fields": {
+      "apiKey": {
+        "label": "Clé API",
+        "description": "Votre clé API Groq.",
+        "placeholder": "gsk_"
+      }
+    }
+  }
+}

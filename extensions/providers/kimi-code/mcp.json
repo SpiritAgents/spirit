@@ -1,0 +1,10 @@
+{
+  "servers": {
+    "kimi-code-search": {
+      "displayName": "Kimi Code Search",
+      "transport": {
+        "type": "extension"
+      }
+    }
+  }
+}

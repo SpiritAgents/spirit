@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Hugging Face",
+    "description": "Use qualquer modelo pelo Hugging Face.",
+    "keywords": {
+      "huggingface": "huggingface",
+      "inference": "inferência",
+      "provider": "provedor"
+    }
+  },
+  "provider": {
+    "displayName": "Hugging Face",
+    "fields": {
+      "apiKey": {
+        "label": "Token de Acesso",
+        "description": "Seu token de acesso do Hugging Face com permissão de Inference Providers.",
+        "placeholder": "hf_"
+      }
+    }
+  }
+}

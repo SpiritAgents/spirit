@@ -1,0 +1,185 @@
+import assert from "node:assert/strict";
+import { createServer, type RequestListener } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, describe, it } from "vitest";
+
+import type { ProviderInstanceContext } from "@spiritagent/provider";
+
+import { activate, META_PROVIDER_ID, parseMetaCatalogPayload } from "./extension.js";
+import { uploadMetaResponsesAsset } from "./file-upload.js";
+import { DEFAULT_META_BASE_URL, migrateLegacyMetaConfig, resolveMetaBaseUrl } from "./migrate.js";
+
+function createTestContext(
+  config: ProviderInstanceContext["config"],
+  secrets: Record<string, string> = { apiKey: "meta-test-key" },
+  assetBytes: Record<string, { bytes: Uint8Array; mimeType: string; filename?: string }> = {},
+  savedAssets: Array<{ bytes: Uint8Array; mimeType: string }> = [],
+): ProviderInstanceContext {
+  return {
+    instanceId: "meta",
+    config,
+    credentials: {
+      async get(slot) {
+        return secrets[slot];
+      },
+      async update(slot, updater) {
+        const next = await updater(secrets[slot]);
+        if (next === undefined) {
+          delete secrets[slot];
+        } else {
+          secrets[slot] = next;
+        }
+        return next;
+      },
+    },
+    fetch: globalThis.fetch,
+    assets: {
+      async read(ref) {
+        const found = assetBytes[ref.id];
+        if (!found) {
+          throw new Error(`Missing asset ${ref.id}`);
+        }
+        return found;
+      },
+      async save(bytes, mimeType) {
+        savedAssets.push({ bytes, mimeType });
+        return { id: `saved-${savedAssets.length}`, mimeType, byteLength: bytes.byteLength };
+      },
+    },
+    log: { debug() {}, info() {}, warn() {}, error() {} },
+    signal: new AbortController().signal,
+  };
+}
+
+describe("meta provider extension", () => {
+  const servers: Array<ReturnType<typeof createServer>> = [];
+
+  afterEach(() => {
+    for (const server of servers.splice(0)) {
+      server.close();
+      server.closeIdleConnections();
+    }
+  });
+
+  async function startServer(handler: RequestListener): Promise<{ baseUrl: string }> {
+    const server = createServer(handler);
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    return { baseUrl: `http://127.0.0.1:${port}/v1` };
+  }
+
+  it("enriches recognized Muse models and filters unrelated models from Meta catalog", () => {
+    assert.equal(resolveMetaBaseUrl({}), DEFAULT_META_BASE_URL);
+
+    const profiles = parseMetaCatalogPayload({
+      data: [
+        { id: "muse-wonder-1.0" },
+        { id: "muse-spark-1.3-contributor" },
+        { id: "muse-image-1.0" },
+        { id: "sam-segmentation-v2" },
+      ],
+    });
+    assert.equal(profiles.length, 3);
+    const wonder = profiles.find((p) => p.name === "muse-wonder-1.0");
+    assert.ok(wonder);
+    assert.equal(wonder.displayName, "Muse Wonder 1.0");
+    assert.equal(wonder.contextLength, 1_048_576);
+    assert.ok(wonder.capabilities.includes("video"));
+
+    const img = profiles.find((p) => p.name === "muse-image-1.0");
+    assert.ok(img);
+    assert.deepEqual(img.capabilities, ["imageGeneration"]);
+  });
+
+  it("uploads Responses files with purpose user_data and generates/edits Muse images via ctx.assets", async () => {
+    let uploadedBody = "";
+    let seenEditPath = "";
+    let seenEditBody: Record<string, unknown> | undefined;
+
+    const { baseUrl } = await startServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      const body = Buffer.concat(chunks).toString("utf8");
+
+      if (req.url === "/v1/files" && req.method === "POST") {
+        uploadedBody = body;
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ id: "file_meta_77" }));
+        return;
+      }
+
+      if (req.url === "/v1/images/edits" && req.method === "POST") {
+        seenEditPath = req.url;
+        seenEditBody = JSON.parse(body) as Record<string, unknown>;
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            output_format: "png",
+            data: [{ b64_json: Buffer.from("MUSE_IMG").toString("base64") }],
+          }),
+        );
+        return;
+      }
+
+      res.writeHead(404);
+      res.end();
+    });
+
+    const savedAssets: Array<{ bytes: Uint8Array; mimeType: string }> = [];
+    const ctx = createTestContext(
+      { protocol: "openai-responses", baseUrl, webSearchEnabled: true },
+      { apiKey: "meta-live-key" },
+      {
+        "doc-1": {
+          bytes: new Uint8Array([37, 80, 68, 70]),
+          mimeType: "application/pdf",
+          filename: "spec.pdf",
+        },
+        "ref-img": {
+          bytes: new Uint8Array([137, 80, 78, 71]),
+          mimeType: "image/png",
+          filename: "ref.png",
+        },
+      },
+      savedAssets,
+    );
+
+    const fileId = await uploadMetaResponsesAsset(
+      { id: "doc-1", mimeType: "application/pdf" },
+      {
+        baseUrl,
+        apiKey: "meta-live-key",
+        fetch: ctx.fetch,
+        assets: ctx.assets,
+        signal: new AbortController().signal,
+      },
+    );
+    assert.equal(fileId, "file_meta_77");
+    assert.match(uploadedBody, /name="purpose"\r\n\r\nuser_data/);
+
+    const instance = await activate().providers[META_PROVIDER_ID].createInstance(ctx);
+    const out = await instance.imageGeneration!.generate({
+      model: "muse-image-1.0",
+      prompt: "Add warm sunlight",
+      size: "1024x1024",
+      referenceImages: [{ id: "ref-img", mimeType: "image/png" }],
+      signal: new AbortController().signal,
+    });
+    assert.equal(seenEditPath, "/v1/images/edits");
+    assert.equal("moderation" in (seenEditBody ?? {}), false);
+    assert.equal(Array.isArray(seenEditBody?.images), true);
+    assert.equal(out.images.length, 1);
+    assert.equal(savedAssets.length, 1);
+    assert.equal(savedAssets[0]?.mimeType, "image/png");
+
+    assert.deepEqual(
+      migrateLegacyMetaConfig({
+        id: "meta",
+        apiBase: DEFAULT_META_BASE_URL,
+        transportKind: "anthropic",
+      }),
+      { config: { protocol: "anthropic", webSearchEnabled: true } },
+    );
+  });
+});

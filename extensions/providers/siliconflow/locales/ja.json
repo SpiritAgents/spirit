@@ -1,0 +1,37 @@
+{
+  "metadata": {
+    "displayName": "SiliconFlow",
+    "description": "SiliconFlow API で任意のモデルを使用します。",
+    "keywords": {
+      "siliconflow": "siliconflow",
+      "inference": "推論",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "SiliconFlow",
+    "fields": {
+      "site": {
+        "label": "API リージョン",
+        "description": "SiliconFlow の地域別 API エンドポイントを選択します。",
+        "options": {
+          "intl": "国際 (api.siliconflow.com)",
+          "cn": "中国 (api.siliconflow.cn)"
+        }
+      },
+      "protocol": {
+        "label": "プロトコル",
+        "description": "SiliconFlow リクエストで使用する通信プロトコルを選択します。",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "messages": "Messages"
+        }
+      },
+      "apiKey": {
+        "label": "API キー",
+        "description": "SiliconFlow API キーを入力します。",
+        "placeholder": "sk-"
+      }
+    }
+  }
+}

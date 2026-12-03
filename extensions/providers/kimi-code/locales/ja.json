@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "displayName": "Kimi Code",
+    "description": "Kimi サブスクリプションで Kimi モデルを使用します。",
+    "keywords": {
+      "kimi": "kimi",
+      "coding": "コーディング",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "Kimi Code",
+    "fields": {
+      "site": {
+        "label": "API リージョン",
+        "description": "Kimi Code のリージョン別 API エンドポイントを選択します。",
+        "options": {
+          "intl": "インターナショナル（api.kimi.ai）",
+          "cn": "中国（api.kimi.com）"
+        }
+      },
+      "apiKey": {
+        "label": "API キー",
+        "description": "Kimi Code の API キーを入力します。",
+        "placeholder": "sk-kimi-"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "Kimi Code 検索"
+    }
+  }
+}

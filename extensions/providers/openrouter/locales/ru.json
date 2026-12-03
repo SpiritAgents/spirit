@@ -1,0 +1,30 @@
+{
+  "metadata": {
+    "displayName": "OpenRouter",
+    "description": "Используйте любую модель через OpenRouter.",
+    "keywords": {
+      "openrouter": "openrouter",
+      "router": "маршрутизатор",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "OpenRouter",
+    "fields": {
+      "protocol": {
+        "label": "Протокол",
+        "description": "Выберите протокол для запросов к OpenRouter.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses",
+          "messages": "Messages"
+        }
+      },
+      "apiKey": {
+        "label": "API-ключ",
+        "description": "Ваш API-ключ OpenRouter.",
+        "placeholder": "sk-or-"
+      }
+    }
+  }
+}

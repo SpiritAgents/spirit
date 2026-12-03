@@ -1,0 +1,37 @@
+{
+  "metadata": {
+    "displayName": "SiliconFlow",
+    "description": "Beliebige Modelle über die SiliconFlow-API verwenden.",
+    "keywords": {
+      "siliconflow": "siliconflow",
+      "inference": "inferenz",
+      "provider": "anbieter"
+    }
+  },
+  "provider": {
+    "displayName": "SiliconFlow",
+    "fields": {
+      "site": {
+        "label": "API-Region",
+        "description": "Wählen Sie den regionalen SiliconFlow-API-Endpunkt.",
+        "options": {
+          "intl": "International (api.siliconflow.com)",
+          "cn": "China (api.siliconflow.cn)"
+        }
+      },
+      "protocol": {
+        "label": "Protokoll",
+        "description": "Wählen Sie das Übertragungsprotokoll für SiliconFlow-Anfragen.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "messages": "Messages"
+        }
+      },
+      "apiKey": {
+        "label": "API-Schlüssel",
+        "description": "Ihr SiliconFlow-API-Schlüssel.",
+        "placeholder": "sk-"
+      }
+    }
+  }
+}

@@ -1,0 +1,195 @@
+{
+  "schemaVersion": 1,
+  "sourceId": "built-in",
+  "name": "cloudflare-ai-gateway",
+  "version": "1.0.0",
+  "defaultLocale": "en",
+  "displayName": {
+    "message": "metadata.displayName"
+  },
+  "description": {
+    "message": "metadata.description"
+  },
+  "icon": "icon.svg",
+  "author": {
+    "name": "Spirit",
+    "email": "hi@spirit.dev",
+    "url": "https://spirit.dev"
+  },
+  "homepage": "https://spirit.dev",
+  "category": "providers",
+  "keywords": [
+    {
+      "message": "metadata.keywords.cloudflare"
+    },
+    {
+      "message": "metadata.keywords.gateway"
+    },
+    {
+      "message": "metadata.keywords.provider"
+    }
+  ],
+  "manifest": {
+    "supportedHosts": ["desktop", "cli"],
+    "activationEvents": [],
+    "requestedCapabilities": ["provider"],
+    "contributes": {
+      "providers": [
+        {
+          "id": "cloudflare-ai-gateway",
+          "displayName": {
+            "message": "provider.displayName"
+          },
+          "icon": {
+            "type": "file",
+            "path": "provider-icon.svg",
+            "monochrome": false
+          },
+          "capabilities": ["chat", "jsonSchema"],
+          "models": {
+            "catalog": false,
+            "manual": true
+          },
+          "credentialSlots": [
+            {
+              "key": "apiKey",
+              "envHint": "CLOUDFLARE_API_TOKEN",
+              "required": false
+            },
+            {
+              "key": "providerToken",
+              "required": false
+            }
+          ],
+          "configSchema": {
+            "type": "object",
+            "properties": {
+              "accountId": {
+                "type": "string",
+                "minLength": 32,
+                "maxLength": 32,
+                "pattern": "^[a-fA-F0-9]{32}$"
+              },
+              "gatewayId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9_-]{0,62}[a-zA-Z0-9])?$"
+              },
+              "protocol": {
+                "type": "string",
+                "enum": ["chat-completions", "responses", "messages"],
+                "default": "chat-completions"
+              },
+              "baseUrl": {
+                "type": "string",
+                "format": "url"
+              }
+            },
+            "required": ["accountId", "protocol"],
+            "additionalProperties": false
+          },
+          "connectForm": {
+            "fields": [
+              {
+                "key": "accountId",
+                "kind": "string",
+                "target": "config",
+                "label": {
+                  "message": "provider.fields.accountId.label"
+                },
+                "description": {
+                  "message": "provider.fields.accountId.description"
+                },
+                "placeholder": {
+                  "message": "provider.fields.accountId.placeholder"
+                },
+                "required": true
+              },
+              {
+                "key": "gatewayId",
+                "kind": "string",
+                "target": "config",
+                "label": {
+                  "message": "provider.fields.gatewayId.label"
+                },
+                "description": {
+                  "message": "provider.fields.gatewayId.description"
+                },
+                "placeholder": {
+                  "message": "provider.fields.gatewayId.placeholder"
+                },
+                "required": false
+              },
+              {
+                "key": "protocol",
+                "kind": "select",
+                "target": "config",
+                "label": {
+                  "message": "provider.fields.protocol.label"
+                },
+                "description": {
+                  "message": "provider.fields.protocol.description"
+                },
+                "required": true,
+                "default": "chat-completions",
+                "options": [
+                  {
+                    "value": "chat-completions",
+                    "label": {
+                      "message": "provider.fields.protocol.options.chatCompletions"
+                    }
+                  },
+                  {
+                    "value": "responses",
+                    "label": {
+                      "message": "provider.fields.protocol.options.responses"
+                    }
+                  },
+                  {
+                    "value": "messages",
+                    "label": {
+                      "message": "provider.fields.protocol.options.messages"
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "apiKey",
+                "kind": "secret",
+                "target": "credential",
+                "label": {
+                  "message": "provider.fields.apiKey.label"
+                },
+                "description": {
+                  "message": "provider.fields.apiKey.description"
+                },
+                "placeholder": {
+                  "message": "provider.fields.apiKey.placeholder"
+                },
+                "required": false,
+                "envHint": "CLOUDFLARE_API_TOKEN",
+                "helpUrl": "https://dash.cloudflare.com/profile/api-tokens"
+              },
+              {
+                "key": "providerToken",
+                "kind": "secret",
+                "target": "credential",
+                "label": {
+                  "message": "provider.fields.providerToken.label"
+                },
+                "description": {
+                  "message": "provider.fields.providerToken.description"
+                },
+                "placeholder": {
+                  "message": "provider.fields.providerToken.placeholder"
+                },
+                "required": false
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

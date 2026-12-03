@@ -1,0 +1,236 @@
+import assert from "node:assert/strict";
+import { createServer, type RequestListener } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, describe, it } from "vitest";
+
+import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
+
+import {
+  activate,
+  parseXaiCatalogPayload,
+  XAI_PROVIDER_ID,
+  xaiResponsesRejectsLocalFunctionTools,
+} from "./extension.js";
+import { migrateLegacyXaiConfig } from "./migrate.js";
+
+function createTestContext(
+  config: ProviderInstanceContext["config"],
+  secrets: Record<string, string> = { apiKey: "xai-test" },
+): ProviderInstanceContext {
+  return {
+    instanceId: "xai",
+    config,
+    credentials: {
+      async get(slot) {
+        return secrets[slot];
+      },
+      async update(slot, updater) {
+        const next = await updater(secrets[slot]);
+        if (next === undefined) {
+          delete secrets[slot];
+        } else {
+          secrets[slot] = next;
+        }
+        return next;
+      },
+    },
+    fetch: globalThis.fetch,
+    assets: {
+      async read() {
+        throw new Error("Unexpected asset read");
+      },
+      async save() {
+        throw new Error("Unexpected asset save");
+      },
+    },
+    log: { debug() {}, info() {}, warn() {}, error() {} },
+    signal: new AbortController().signal,
+  };
+}
+
+describe("xai provider extension", () => {
+  const servers: Array<ReturnType<typeof createServer>> = [];
+
+  afterEach(() => {
+    for (const server of servers.splice(0)) {
+      server.close();
+      server.closeIdleConnections();
+    }
+  });
+
+  async function startServer(handler: RequestListener): Promise<{ baseUrl: string }> {
+    const server = createServer(handler);
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    return { baseUrl: `http://127.0.0.1:${port}/v1` };
+  }
+
+  it("streams xAI Responses with web_search enabled and lists enriched models", async () => {
+    const responseBodies: Array<Record<string, unknown>> = [];
+
+    const { baseUrl } = await startServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      const rawBody = Buffer.concat(chunks).toString("utf8");
+
+      if (req.url === "/v1/models" && req.method === "GET") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            data: [{ id: "grok-4" }],
+          }),
+        );
+        return;
+      }
+
+      if (req.url === "/v1/responses" && req.method === "POST") {
+        responseBodies.push(JSON.parse(rawBody) as Record<string, unknown>);
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        const events = [
+          {
+            type: "response.created",
+            response: {
+              id: "resp_xai_1",
+              object: "response",
+              created_at: 1700000000,
+              model: "grok-4",
+              output: [],
+            },
+          },
+          {
+            type: "response.output_item.added",
+            output_index: 0,
+            item: {
+              id: "msg_1",
+              type: "message",
+              role: "assistant",
+              status: "in_progress",
+              content: [],
+            },
+          },
+          {
+            type: "response.output_text.delta",
+            item_id: "msg_1",
+            output_index: 0,
+            content_index: 0,
+            delta: "Grok online.",
+          },
+          {
+            type: "response.completed",
+            response: {
+              id: "resp_xai_1",
+              object: "response",
+              created_at: 1700000000,
+              model: "grok-4",
+              status: "completed",
+              output: [],
+              usage: { input_tokens: 10, output_tokens: 3, total_tokens: 13 },
+            },
+          },
+        ];
+        for (const ev of events) {
+          res.write(`event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`);
+        }
+        res.end();
+        return;
+      }
+
+      res.writeHead(404);
+      res.end();
+    });
+
+    const instance = await activate().providers[XAI_PROVIDER_ID].createInstance(
+      createTestContext({ baseUrl, webSearchEnabled: true }),
+    );
+
+    const models = await instance.catalog!.list(new AbortController().signal);
+    assert.equal(models[0]?.name, "grok-4");
+
+    const streamEvents: ProviderStreamEvent[] = [];
+    for await (const ev of instance.chat!.streamTurn({
+      purpose: "agent",
+      model: { name: "grok-4", profile: undefined },
+      knobs: { effort: "high" },
+      system: ["Be direct."],
+      messages: [{ role: "user", content: [{ type: "text", text: "Hello" }] }],
+      tools: [
+        {
+          name: "read_file",
+          description: "Read a file",
+          inputSchema: { type: "object", properties: { path: { type: "string" } } },
+        },
+      ],
+      signal: new AbortController().signal,
+    })) {
+      streamEvents.push(ev);
+    }
+
+    const toolsSent = responseBodies[0]?.tools as Array<{ type?: string }> | undefined;
+    assert.ok(toolsSent?.some((t) => t.type === "web_search"));
+    const text = streamEvents
+      .filter(
+        (e): e is Extract<ProviderStreamEvent, { type: "text-delta" }> => e.type === "text-delta",
+      )
+      .map((e) => e.delta)
+      .join("");
+    assert.equal(text, "Grok online.");
+  });
+
+  it("blocks local function tools via pre-guard when webSearchEnabled is false", async () => {
+    let serverCalled = false;
+    const { baseUrl } = await startServer((_req, res) => {
+      serverCalled = true;
+      res.writeHead(200);
+      res.end();
+    });
+
+    const instance = await activate().providers[XAI_PROVIDER_ID].createInstance(
+      createTestContext({ baseUrl, webSearchEnabled: false }),
+    );
+
+    const events: ProviderStreamEvent[] = [];
+    for await (const ev of instance.chat!.streamTurn({
+      purpose: "agent",
+      model: { name: "grok-4", profile: undefined },
+      knobs: {},
+      system: [],
+      messages: [{ role: "user", content: [{ type: "text", text: "Run tool" }] }],
+      tools: [
+        {
+          name: "read_file",
+          description: "Read a file",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+      signal: new AbortController().signal,
+    })) {
+      events.push(ev);
+    }
+
+    assert.equal(serverCalled, false);
+    assert.equal(events.length, 1);
+    assert.equal(events[0]?.type, "error");
+    if (events[0]?.type === "error") {
+      assert.equal(events[0].error.kind, "invalid-request");
+    }
+
+    assert.equal(
+      xaiResponsesRejectsLocalFunctionTools({
+        webSearchEnabled: false,
+        purpose: "agent",
+        localFunctionToolCount: 0,
+      }),
+      false,
+    );
+    assert.equal(parseXaiCatalogPayload({ data: [{ id: "grok-4" }] }).length, 1);
+    assert.deepEqual(
+      migrateLegacyXaiConfig({
+        id: "xai",
+        apiBase: "https://api.x.ai/v1",
+        options: { reasoningSummary: true },
+      }),
+      { config: { baseUrl: "https://api.x.ai/v1", webSearchEnabled: true } },
+    );
+  });
+});

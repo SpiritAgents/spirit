@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Vercel AI Gateway",
+    "description": "Vercel AI Gateway で任意のモデルを使用します。",
+    "keywords": {
+      "vercel": "vercel",
+      "gateway": "gateway",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "Vercel AI Gateway",
+    "fields": {
+      "apiKey": {
+        "label": "API キー",
+        "description": "Vercel AI Gateway の API キーを入力します。",
+        "placeholder": "vck_"
+      }
+    }
+  }
+}

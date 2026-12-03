@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Together AI",
+    "description": "Together AI API로 모든 모델을 사용합니다.",
+    "keywords": {
+      "together": "together",
+      "inference": "추론",
+      "provider": "공급자"
+    }
+  },
+  "provider": {
+    "displayName": "Together AI",
+    "fields": {
+      "apiKey": {
+        "label": "API 키",
+        "description": "Together AI API 키를 입력하세요.",
+        "placeholder": "tgp_v1_"
+      }
+    }
+  }
+}

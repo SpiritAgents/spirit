@@ -1,0 +1,30 @@
+{
+  "metadata": {
+    "displayName": "Fireworks AI",
+    "description": "Используйте любую модель через API Fireworks AI.",
+    "keywords": {
+      "fireworks": "fireworks",
+      "inference": "инференс",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "Fireworks AI",
+    "fields": {
+      "protocol": {
+        "label": "Протокол",
+        "description": "Выберите сетевой протокол для запросов к Fireworks AI.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses",
+          "messages": "Messages"
+        }
+      },
+      "apiKey": {
+        "label": "API-ключ",
+        "description": "Ваш API-ключ Fireworks AI.",
+        "placeholder": "fw_"
+      }
+    }
+  }
+}

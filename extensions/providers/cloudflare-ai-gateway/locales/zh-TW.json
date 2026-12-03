@@ -1,0 +1,45 @@
+{
+  "metadata": {
+    "displayName": "Cloudflare AI Gateway",
+    "description": "透過 Cloudflare AI Gateway 使用任意模型。",
+    "keywords": {
+      "cloudflare": "cloudflare",
+      "gateway": "閘道",
+      "provider": "供應商"
+    }
+  },
+  "provider": {
+    "displayName": "Cloudflare AI Gateway",
+    "fields": {
+      "accountId": {
+        "label": "帳戶 ID",
+        "description": "你的 32 位十六進位 Cloudflare Account ID。",
+        "placeholder": "0123456789abcdef0123456789abcdef"
+      },
+      "gatewayId": {
+        "label": "閘道 ID",
+        "description": "選填的 AI Gateway 名稱，透過 cf-aig-gateway-id 請求標頭路由。",
+        "placeholder": "my-ai-gateway"
+      },
+      "protocol": {
+        "label": "協定",
+        "description": "與 Cloudflare AI Gateway 通訊時使用的協定。",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses",
+          "messages": "Messages"
+        }
+      },
+      "apiKey": {
+        "label": "Cloudflare API 權杖",
+        "description": "選填的 Cloudflare API 權杖，用於統一計費或驗證閘道。",
+        "placeholder": "輸入 Cloudflare API 權杖"
+      },
+      "providerToken": {
+        "label": "上游供應商權杖",
+        "description": "未使用 Cloudflare 統一計費時可選填的上游供應商 API 金鑰。",
+        "placeholder": "輸入上游供應商金鑰"
+      }
+    }
+  }
+}

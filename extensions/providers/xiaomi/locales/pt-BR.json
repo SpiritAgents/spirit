@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Xiaomi",
+    "description": "Use modelos MiMo pela API da Xiaomi.",
+    "keywords": {
+      "xiaomi": "xiaomi",
+      "mimo": "mimo",
+      "provider": "provedor"
+    }
+  },
+  "provider": {
+    "displayName": "Xiaomi",
+    "fields": {
+      "apiKey": {
+        "label": "Chave API",
+        "description": "Sua chave API do Xiaomi MiMo.",
+        "placeholder": "Digite a chave API do Xiaomi MiMo"
+      }
+    }
+  }
+}

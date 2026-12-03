@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Vercel AI Gateway",
+    "description": "透過 Vercel AI Gateway 使用任意模型。",
+    "keywords": {
+      "vercel": "vercel",
+      "gateway": "閘道",
+      "provider": "供應商"
+    }
+  },
+  "provider": {
+    "displayName": "Vercel AI Gateway",
+    "fields": {
+      "apiKey": {
+        "label": "API 金鑰",
+        "description": "您的 Vercel AI Gateway API 金鑰。",
+        "placeholder": "vck_"
+      }
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Meta",
+    "description": "Meta API로 Llama 모델을 사용합니다.",
+    "keywords": {
+      "meta": "meta",
+      "muse": "muse",
+      "provider": "공급자"
+    }
+  },
+  "provider": {
+    "displayName": "Meta",
+    "fields": {
+      "apiKey": {
+        "label": "API 키",
+        "description": "Meta AI API 키를 입력하세요.",
+        "placeholder": "Meta AI API 키 입력"
+      }
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "metadata": {
+    "displayName": "DeepSeek",
+    "description": "Utilisez les modèles DeepSeek via l'API DeepSeek.",
+    "keywords": {
+      "deepseek": "deepseek",
+      "reasoning": "raisonnement",
+      "provider": "fournisseur"
+    }
+  },
+  "provider": {
+    "displayName": "DeepSeek",
+    "fields": {
+      "apiKey": {
+        "label": "Clé API",
+        "description": "Votre clé API DeepSeek.",
+        "placeholder": "sk-"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "Recherche DeepSeek"
+    }
+  }
+}

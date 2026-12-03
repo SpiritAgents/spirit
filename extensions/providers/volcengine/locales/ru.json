@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "Volcengine",
+    "description": "Используйте Doubao и другие модели через API Volcengine.",
+    "keywords": {
+      "volcengine": "volcengine",
+      "ark": "ark",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "Volcengine",
+    "fields": {
+      "protocol": {
+        "label": "Протокол",
+        "description": "Протокол взаимодействия с Volcengine Ark.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses"
+        }
+      },
+      "apiKey": {
+        "label": "API-Ключ",
+        "description": "Ваш API-ключ Volcengine Ark.",
+        "placeholder": "Введите API-ключ Volcengine Ark"
+      }
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "displayName": "Kimi Code",
+    "description": "Use modelos Kimi com sua assinatura do Kimi.",
+    "keywords": {
+      "kimi": "kimi",
+      "coding": "programação",
+      "provider": "provedor"
+    }
+  },
+  "provider": {
+    "displayName": "Kimi Code",
+    "fields": {
+      "site": {
+        "label": "Região da API",
+        "description": "Escolha o endpoint regional da API do Kimi Code.",
+        "options": {
+          "intl": "Internacional (api.kimi.ai)",
+          "cn": "China (api.kimi.com)"
+        }
+      },
+      "apiKey": {
+        "label": "Chave de API",
+        "description": "Sua chave de API do Kimi Code.",
+        "placeholder": "sk-kimi-"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "Pesquisa Kimi Code"
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "displayName": "Kimi Code",
+    "description": "Используйте модели Kimi по подписке Kimi.",
+    "keywords": {
+      "kimi": "kimi",
+      "coding": "программирование",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "Kimi Code",
+    "fields": {
+      "site": {
+        "label": "Регион API",
+        "description": "Выберите региональную конечную точку API Kimi Code.",
+        "options": {
+          "intl": "Международный (api.kimi.ai)",
+          "cn": "Китай (api.kimi.com)"
+        }
+      },
+      "apiKey": {
+        "label": "API-ключ",
+        "description": "Ваш API-ключ Kimi Code.",
+        "placeholder": "sk-kimi-"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "Поиск Kimi Code"
+    }
+  }
+}

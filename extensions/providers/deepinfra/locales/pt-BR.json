@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "DeepInfra",
+    "description": "Use qualquer modelo pela API da DeepInfra.",
+    "keywords": {
+      "deepinfra": "deepinfra",
+      "inference": "inferência",
+      "provider": "provedor"
+    }
+  },
+  "provider": {
+    "displayName": "DeepInfra",
+    "fields": {
+      "apiKey": {
+        "label": "Chave de API",
+        "description": "Sua chave de API da DeepInfra.",
+        "placeholder": "Digite sua chave de API da DeepInfra"
+      }
+    }
+  }
+}

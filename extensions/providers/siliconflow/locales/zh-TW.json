@@ -1,0 +1,37 @@
+{
+  "metadata": {
+    "displayName": "SiliconFlow",
+    "description": "透過 SiliconFlow API 使用任意模型。",
+    "keywords": {
+      "siliconflow": "siliconflow",
+      "inference": "推論",
+      "provider": "供應商"
+    }
+  },
+  "provider": {
+    "displayName": "SiliconFlow",
+    "fields": {
+      "site": {
+        "label": "API 區域",
+        "description": "選擇 SiliconFlow 區域 API 端點。",
+        "options": {
+          "intl": "國際站 (api.siliconflow.com)",
+          "cn": "中國站 (api.siliconflow.cn)"
+        }
+      },
+      "protocol": {
+        "label": "通訊協定",
+        "description": "選擇呼叫 SiliconFlow 所使用的介面協定。",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "messages": "Messages"
+        }
+      },
+      "apiKey": {
+        "label": "API 金鑰",
+        "description": "您的 SiliconFlow API 金鑰。",
+        "placeholder": "sk-"
+      }
+    }
+  }
+}

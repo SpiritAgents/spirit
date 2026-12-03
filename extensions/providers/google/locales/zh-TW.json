@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Google",
+    "description": "透過 Google API 使用 Gemini 模型。",
+    "keywords": {
+      "google": "google",
+      "gemini": "gemini",
+      "provider": "供應商"
+    }
+  },
+  "provider": {
+    "displayName": "Google",
+    "fields": {
+      "apiKey": {
+        "label": "API 金鑰",
+        "description": "您的 Google AI Studio (Gemini) API 金鑰。",
+        "placeholder": "AIza"
+      }
+    }
+  }
+}

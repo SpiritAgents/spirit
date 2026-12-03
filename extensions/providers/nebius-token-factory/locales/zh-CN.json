@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "Nebius Token Factory",
+    "description": "通过 Nebius Token Factory 使用任意模型。",
+    "keywords": {
+      "nebius": "nebius",
+      "tokenFactory": "token factory",
+      "provider": "提供商"
+    }
+  },
+  "provider": {
+    "displayName": "Nebius Token Factory",
+    "fields": {
+      "protocol": {
+        "label": "协议",
+        "description": "选择请求 Nebius Token Factory 时使用的接口协议。",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses"
+        }
+      },
+      "apiKey": {
+        "label": "API 密钥",
+        "description": "你的 Nebius Token Factory API 密钥。",
+        "placeholder": "输入 API 密钥"
+      }
+    }
+  }
+}

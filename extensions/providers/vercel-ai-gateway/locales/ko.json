@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Vercel AI Gateway",
+    "description": "Vercel AI Gateway로 모든 모델을 사용합니다.",
+    "keywords": {
+      "vercel": "vercel",
+      "gateway": "gateway",
+      "provider": "공급자"
+    }
+  },
+  "provider": {
+    "displayName": "Vercel AI Gateway",
+    "fields": {
+      "apiKey": {
+        "label": "API 키",
+        "description": "Vercel AI Gateway API 키를 입력하세요.",
+        "placeholder": "vck_"
+      }
+    }
+  }
+}

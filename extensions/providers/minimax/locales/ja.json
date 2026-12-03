@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "MiniMax",
+    "description": "MiniMax API で MiniMax モデルを使用します。",
+    "keywords": {
+      "minimax": "minimax",
+      "multimodal": "マルチモーダル",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "MiniMax",
+    "fields": {
+      "site": {
+        "label": "API リージョン",
+        "description": "MiniMax のリージョン別 API エンドポイントを選択します。",
+        "options": {
+          "intl": "インターナショナル（api.minimax.io）",
+          "cn": "中国（api.minimax.cn）"
+        }
+      },
+      "apiKey": {
+        "label": "API キー",
+        "description": "MiniMax の API キーを入力します。",
+        "placeholder": "MiniMax の API キーを入力"
+      }
+    }
+  }
+}

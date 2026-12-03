@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "美团",
+    "description": "通过美团 LongCat API 使用 LongCat 模型。",
+    "keywords": {
+      "meituan": "美团",
+      "longcat": "longcat",
+      "provider": "提供商"
+    }
+  },
+  "provider": {
+    "displayName": "美团",
+    "fields": {
+      "apiKey": {
+        "label": "API 密钥",
+        "description": "你的美团 LongCat API 密钥。",
+        "placeholder": "输入 LongCat API 密钥"
+      }
+    }
+  }
+}

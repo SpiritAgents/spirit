@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "Volcengine",
+    "description": "Doubao und andere Modelle über die Volcengine-API verwenden.",
+    "keywords": {
+      "volcengine": "volcengine",
+      "ark": "ark",
+      "provider": "anbieter"
+    }
+  },
+  "provider": {
+    "displayName": "Volcengine",
+    "fields": {
+      "protocol": {
+        "label": "Protokoll",
+        "description": "Übertragungsprotokoll für die Kommunikation mit Volcengine Ark.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses"
+        }
+      },
+      "apiKey": {
+        "label": "API-Schlüssel",
+        "description": "Ihr Volcengine-Ark-API-Schlüssel.",
+        "placeholder": "Volcengine-Ark-API-Schlüssel eingeben"
+      }
+    }
+  }
+}

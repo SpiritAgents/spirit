@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "SpaceXSI",
+    "description": "Grok-Modelle über die SpaceXSI-API verwenden.",
+    "keywords": {
+      "xai": "xai",
+      "grok": "grok",
+      "provider": "anbieter"
+    }
+  },
+  "provider": {
+    "displayName": "SpaceXSI",
+    "fields": {
+      "apiKey": {
+        "label": "API-Schlüssel",
+        "description": "Ihr SpaceXSI-API-Schlüssel.",
+        "placeholder": "xai-"
+      }
+    }
+  }
+}

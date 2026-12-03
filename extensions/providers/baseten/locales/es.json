@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Baseten",
+    "description": "Usa cualquier modelo a través de la API de Baseten.",
+    "keywords": {
+      "baseten": "baseten",
+      "inference": "inferencia",
+      "provider": "proveedor"
+    }
+  },
+  "provider": {
+    "displayName": "Baseten",
+    "fields": {
+      "apiKey": {
+        "label": "Clave API",
+        "description": "Tu clave API de Baseten.",
+        "placeholder": "Introduce tu clave API"
+      }
+    }
+  }
+}
