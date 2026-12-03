@@ -2159,3 +2159,28 @@ test("files downloaded by Desktop web views are readable without approval", asyn
     await rm(workspaceRoot, { recursive: true, force: true });
   }
 });
+
+test("edit_file writes $ replacement patterns verbatim without String.prototype.replace expansion", async () => {
+  const { workspaceRoot, spiritDataDir } = await createPermissionTestDirs();
+  try {
+    const target = join(workspaceRoot, "dollar.ts");
+    await writeFile(target, "const value = PLACEHOLDER;\nconst tail = 1;\n", "utf8");
+    const replacement = "cost=$$ match=$& before=$` after=$' group=$1";
+
+    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
+    await service.execute({
+      name: "edit_file",
+      path: target,
+      old_text: "PLACEHOLDER",
+      new_text: replacement,
+    });
+
+    assert.equal(
+      await readFile(target, "utf8"),
+      `const value = ${replacement};\nconst tail = 1;\n`,
+    );
+  } finally {
+    await rm(workspaceRoot, { recursive: true, force: true });
+  }
+});
+

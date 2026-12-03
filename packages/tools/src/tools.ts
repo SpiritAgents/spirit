@@ -2077,7 +2077,11 @@ export class NodeHostToolService<
       );
     }
 
-    await writeFile(target, source.replace(oldText, newText), "utf8");
+    await writeFile(
+      target,
+      source.replace(oldText, () => newText),
+      "utf8",
+    );
     const after = await readHostFileSnapshot(target);
     await this.recordFileChange(request, target, before, after);
     return JSON.stringify({
