@@ -4,7 +4,11 @@
 use anyhow::{Result, anyhow};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{collections::HashSet, path::PathBuf, time::Duration};
+use std::{
+    collections::{HashSet, VecDeque},
+    path::PathBuf,
+    time::Duration,
+};
 
 use crate::{
     chat_archive::chat_archive_to_bridge_json,
@@ -13,8 +17,8 @@ use crate::{
         BridgeRuntimeEvent, BridgeRuntimeSnapshot, BridgeSubagentSessionArchiveEntry,
         BridgeWorkspaceFileReferenceSuggestions, CliExtensionEntry, CliHostMetadataSnapshot,
         CliMarketplaceActionResult, CliMarketplaceCatalogEntry, CliMarketplaceCatalogResponse,
-        CliMarketplaceSource, WorkspaceCapabilityTrustDecision, WorkspaceCapabilityTrustPrompter,
-        WorkspaceCapabilityTrustRequest,
+        CliMarketplaceSource, PendingWorkspaceCapabilityTrustRequest,
+        WorkspaceCapabilityTrustDecision, WorkspaceCapabilityTrustRequest,
     },
     host_runtime::{RuntimeEvent, approval_prompt_text},
     logging,
@@ -88,7 +92,9 @@ pub(crate) struct DaemonRuntime {
     pub(crate) plan_metadata: PlanMetadata,
     pub(crate) active_plan_path: Option<PathBuf>,
     daemon_failed: bool,
-    workspace_capability_trust_prompter: Option<WorkspaceCapabilityTrustPrompter>,
+    interactive_workspace_trust: bool,
+    pending_workspace_trust_requests: VecDeque<PendingWorkspaceCapabilityTrustRequest>,
+    pending_session_start_rpc_id: Option<u64>,
     pending_local_client_turn_ids: HashSet<String>,
     recovered_presentation_sequence: u64,
     exported_presentation_sequence: u64,
@@ -181,7 +187,9 @@ impl DaemonRuntime {
             plan_metadata: bootstrap_plan_metadata(),
             active_plan_path: None,
             daemon_failed: false,
-            workspace_capability_trust_prompter: None,
+            interactive_workspace_trust: false,
+            pending_workspace_trust_requests: VecDeque::new(),
+            pending_session_start_rpc_id: None,
             pending_local_client_turn_ids: HashSet::new(),
             recovered_presentation_sequence: 0,
             exported_presentation_sequence: 0,
@@ -215,8 +223,15 @@ impl DaemonRuntime {
         let snapshot = serde_json::from_value::<BridgeRuntimeSnapshot>(
             attached.get("snapshot").cloned().unwrap_or(Value::Null),
         )?;
-        if let Some(previous) = self.session_id.replace(session_id) {
+        if let Some(previous) = self.session_id.clone() {
+            self.deny_all_pending_workspace_trust_requests();
+            if let Some(rpc_id) = self.pending_session_start_rpc_id.take() {
+                self.client.discard_response(rpc_id);
+            }
+            self.session_id = Some(session_id);
             self.release_session(&previous);
+        } else {
+            self.session_id = Some(session_id);
         }
         self.session_workspace_root = created
             .get("workspaceRoot")
@@ -231,6 +246,10 @@ impl DaemonRuntime {
         self.timeline_revision = 0;
         self.drives_turns = false;
         self.session_has_turn = false;
+        self.pending_workspace_trust_requests.clear();
+        if let Some(rpc_id) = self.pending_session_start_rpc_id.take() {
+            self.client.discard_response(rpc_id);
+        }
         self.pending_local_client_turn_ids.clear();
         self.sync.events.clear();
         self.sync.clear_task_output();
@@ -456,6 +475,18 @@ impl DaemonRuntime {
 
     // ------------------------------------------------------------ transport
 
+    fn classify_daemon_rpc_error(err: anyhow::Error) -> anyhow::Error {
+        let message = err.to_string();
+        if message.contains("daemon reader thread ended")
+            || message.contains("daemon writer thread ended")
+            || message.contains("daemon closed the connection")
+            || message.contains("daemon writer poisoned")
+        {
+            return err;
+        }
+        anyhow!("runtime-error: {}", message)
+    }
+
     pub(crate) fn call_daemon(&mut self, method: &str, params: Option<Value>) -> Result<Value> {
         if self.daemon_failed {
             return Err(anyhow!("daemon connection is already in a failed state."));
@@ -473,16 +504,9 @@ impl DaemonRuntime {
                 params = json!({ "sessionId": session_id });
             }
         }
-        self.client.call(method, params).map_err(|err| {
-            let message = err.to_string();
-            if message.contains("daemon reader thread ended")
-                || message.contains("daemon closed the connection")
-                || message.contains("daemon writer poisoned")
-            {
-                return err;
-            }
-            anyhow!("runtime-error: {}", message)
-        })
+        self.client
+            .call(method, params)
+            .map_err(Self::classify_daemon_rpc_error)
     }
 
     pub(crate) fn take_remote_control_confirmation(&mut self) -> Option<Value> {
@@ -547,6 +571,27 @@ impl DaemonRuntime {
                     self.handle_daemon_error(err);
                     break;
                 }
+            }
+        }
+        self.poll_pending_session_start();
+    }
+
+    fn poll_pending_session_start(&mut self) {
+        let Some(rpc_id) = self.pending_session_start_rpc_id else {
+            return;
+        };
+        let Some(result) = self.client.try_take_response(rpc_id) else {
+            return;
+        };
+        self.pending_session_start_rpc_id = None;
+        match result {
+            Ok(_) => {
+                if let Err(err) = self.sync_snapshot_remote() {
+                    self.handle_daemon_error(err);
+                }
+            }
+            Err(err) => {
+                self.handle_daemon_error(Self::classify_daemon_rpc_error(err));
             }
         }
     }
@@ -688,22 +733,17 @@ impl DaemonRuntime {
                     return;
                 }
             };
-        // Take the prompter out so the nested UI can redraw without holding it via self.
-        let mut prompter = self.workspace_capability_trust_prompter.take();
-        let decision = match prompter.as_mut() {
-            Some(prompter) => prompter(request),
-            None => {
-                logging::log_event("[workspace-trust] no interactive prompter registered; denying");
-                WorkspaceCapabilityTrustDecision::Deny
-            }
-        };
-        self.workspace_capability_trust_prompter = prompter;
-        if let Err(err) = self.call_daemon(
-            "session.replyWorkspaceCapabilityTrust",
-            Some(json!({ "requestId": request_id, "decision": decision.as_str() })),
-        ) {
-            self.handle_daemon_error(err);
+        if self.interactive_workspace_trust {
+            self.pending_workspace_trust_requests.push_back(
+                PendingWorkspaceCapabilityTrustRequest {
+                    request_id,
+                    request,
+                },
+            );
+            return;
         }
+        logging::log_event("[workspace-trust] no interactive prompter registered; denying");
+        self.reply_workspace_capability_trust(&request_id, WorkspaceCapabilityTrustDecision::Deny);
     }
 
     fn sync_snapshot_remote(&mut self) -> Result<()> {
@@ -768,15 +808,51 @@ impl DaemonRuntime {
         Ok(())
     }
 
-    pub fn run_session_start(&mut self, source: &str) -> Result<()> {
+    fn send_session_start_request(&mut self, source: &str) -> Result<u64> {
         if self.daemon_failed {
             return Err(anyhow!(
                 "daemon is no longer available; cannot run sessionStart"
             ));
         }
-        self.call_daemon("session.runSessionStart", Some(json!({ "source": source })))?;
-        self.sync_snapshot_remote()?;
+        let session_id = self
+            .session_id
+            .as_deref()
+            .ok_or_else(|| anyhow!("current connection has no session (host-only)"))?;
+        self.client.send_request(
+            "session.runSessionStart",
+            json!({ "sessionId": session_id, "source": source }),
+        )
+    }
+
+    /// Starts `session.runSessionStart` asynchronously so the outer TUI event loop
+    /// can handle any `workspace.trustRequested` prompt before the RPC completes.
+    pub fn start_session_start(&mut self, source: &str) -> Result<()> {
+        let rpc_id = self.send_session_start_request(source)?;
+        self.pending_session_start_rpc_id = Some(rpc_id);
+        self.pump_notifications();
         Ok(())
+    }
+
+    /// Runs `session.runSessionStart` to completion for non-interactive callers,
+    /// pumping server notifications while waiting so unattended trust prompts are
+    /// denied immediately instead of blocking until the daemon times out.
+    pub fn run_session_start(&mut self, source: &str) -> Result<()> {
+        let rpc_id = self.send_session_start_request(source)?;
+        loop {
+            if let Some(result) = self.client.try_take_response(rpc_id) {
+                result?;
+                self.sync_snapshot_remote()?;
+                return Ok(());
+            }
+            match self.client.next_notification(NOTIFICATION_DRAIN_TIMEOUT) {
+                Ok(Some(message)) => self.handle_notification(message),
+                Ok(None) => {}
+                Err(err) => {
+                    self.daemon_failed = true;
+                    return Err(err);
+                }
+            }
+        }
     }
 
     /// Starts a fresh daemon session. The previous one stays in the session
@@ -2046,15 +2122,39 @@ impl DaemonRuntime {
 
     // -------------------------------------------------------- trust prompt
 
-    pub fn set_workspace_capability_trust_prompter(
-        &mut self,
-        prompter: Option<WorkspaceCapabilityTrustPrompter>,
-    ) {
-        self.workspace_capability_trust_prompter = prompter;
+    pub fn set_interactive_workspace_trust(&mut self, enabled: bool) {
+        self.interactive_workspace_trust = enabled;
     }
 
-    pub fn has_workspace_capability_trust_prompter(&self) -> bool {
-        self.workspace_capability_trust_prompter.is_some()
+    pub fn take_pending_workspace_trust_request(
+        &mut self,
+    ) -> Option<PendingWorkspaceCapabilityTrustRequest> {
+        self.pending_workspace_trust_requests.pop_front()
+    }
+
+    pub fn reply_workspace_capability_trust(
+        &mut self,
+        request_id: &str,
+        decision: WorkspaceCapabilityTrustDecision,
+    ) {
+        if self.daemon_failed {
+            return;
+        }
+        if let Err(err) = self.call_daemon(
+            "session.replyWorkspaceCapabilityTrust",
+            Some(json!({ "requestId": request_id, "decision": decision.as_str() })),
+        ) {
+            self.handle_daemon_error(err);
+        }
+    }
+
+    pub fn deny_all_pending_workspace_trust_requests(&mut self) {
+        while let Some(pending) = self.pending_workspace_trust_requests.pop_front() {
+            self.reply_workspace_capability_trust(
+                &pending.request_id,
+                WorkspaceCapabilityTrustDecision::Deny,
+            );
+        }
     }
 
     // ------------------------------------------------------------- images
@@ -2096,6 +2196,7 @@ impl DaemonRuntime {
         if self.daemon_failed {
             return;
         }
+        self.deny_all_pending_workspace_trust_requests();
         let Some(session_id) = self.session_id.take() else {
             return;
         };
@@ -2149,8 +2250,338 @@ fn chat_archive_from_bridge(archive: BridgeChatArchive) -> ChatArchive {
 
 #[cfg(test)]
 mod tests {
-    use super::SessionRewindResult;
+    use super::*;
+    use crate::daemon::ws::test_support::{
+        SERVER_OPCODE_CLOSE, SERVER_OPCODE_TEXT, accept_ws_handshake, read_client_frame,
+        write_server_frame,
+    };
     use serde_json::json;
+    use std::net::TcpListener;
+    use std::thread;
+
+    fn test_runtime_over_client(client: DaemonClient, session_id: &str) -> DaemonRuntime {
+        let workspace = PathBuf::from("/workspace");
+        DaemonRuntime {
+            client,
+            session_id: Some(session_id.to_string()),
+            config: AppConfig::default(),
+            session_workspace_root: workspace.clone(),
+            workspace_root: workspace,
+            remote_control_confirmation: None,
+            sync: RuntimeSyncState::new(),
+            rewindable_message_ids: HashSet::new(),
+            plan_metadata: bootstrap_plan_metadata(),
+            active_plan_path: None,
+            daemon_failed: false,
+            interactive_workspace_trust: false,
+            pending_workspace_trust_requests: VecDeque::new(),
+            pending_session_start_rpc_id: None,
+            pending_local_client_turn_ids: HashSet::new(),
+            recovered_presentation_sequence: 0,
+            exported_presentation_sequence: 0,
+            presentation_sequence: 0,
+            timeline: TimelinePushState::default(),
+            timeline_revision: 0,
+            drives_turns: false,
+            session_has_turn: false,
+        }
+    }
+
+    fn minimal_snapshot_json() -> Value {
+        json!({
+            "pendingUserTurn": null,
+            "pendingImagePaths": [],
+            "pendingMcpResources": [],
+            "pendingAuxState": null,
+            "hasPendingApproval": false,
+            "hasPendingManualApproval": false,
+            "hasPendingQuestions": false,
+            "currentPendingApproval": null,
+            "childSessions": [],
+            "currentPendingQuestions": null,
+            "isBusy": false,
+            "loopEnabled": false,
+            "approvalLevel": "default",
+            "backgroundToolStatus": null
+        })
+    }
+
+    #[test]
+    fn interactive_session_start_queues_trust_request_and_completes_after_reply() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let server = thread::spawn(move || -> String {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+
+            let mut start_id: Option<u64> = None;
+            let mut recorded_decision: Option<String> = None;
+            loop {
+                let frame = read_client_frame(&mut socket).unwrap();
+                if frame.opcode == SERVER_OPCODE_CLOSE {
+                    break;
+                }
+                assert_eq!(frame.opcode, SERVER_OPCODE_TEXT);
+                let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+                let id = req["id"].as_u64().unwrap();
+                match req["method"].as_str().unwrap_or("") {
+                    "session.runSessionStart" => {
+                        start_id = Some(id);
+                        // Daemon broadcasts workspace.trustRequested while session.runSessionStart is awaiting.
+                        let trust_notification = json!({
+                            "jsonrpc": "2.0",
+                            "method": "workspace.trustRequested",
+                            "params": {
+                                "sessionId": "sess-1",
+                                "requestId": "trust-req-1",
+                                "request": {
+                                    "workspaceRoot": "/workspace",
+                                    "contentHash": "abc123",
+                                    "hashChanged": false,
+                                    "hooks": [{
+                                        "event": "SessionStart",
+                                        "command": "echo hi",
+                                        "resolvedPath": "/workspace/.spirit/hooks.json"
+                                    }]
+                                }
+                            }
+                        })
+                        .to_string();
+                        write_server_frame(
+                            &mut socket,
+                            SERVER_OPCODE_TEXT,
+                            trust_notification.as_bytes(),
+                            true,
+                        )
+                        .unwrap();
+                    }
+                    "session.takeCompletedManualToolCommandResult" => {
+                        let resp = json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "result": null
+                        })
+                        .to_string();
+                        write_server_frame(&mut socket, SERVER_OPCODE_TEXT, resp.as_bytes(), true)
+                            .unwrap();
+                    }
+                    "session.replyWorkspaceCapabilityTrust" => {
+                        recorded_decision = req["params"]["decision"].as_str().map(str::to_string);
+                        let reply_resp =
+                            json!({ "jsonrpc": "2.0", "id": id, "result": { "ok": true } })
+                                .to_string();
+                        write_server_frame(
+                            &mut socket,
+                            SERVER_OPCODE_TEXT,
+                            reply_resp.as_bytes(),
+                            true,
+                        )
+                        .unwrap();
+                        if let Some(pending_start_id) = start_id.take() {
+                            let start_resp = json!({
+                                "jsonrpc": "2.0",
+                                "id": pending_start_id,
+                                "result": { "ok": true }
+                            })
+                            .to_string();
+                            write_server_frame(
+                                &mut socket,
+                                SERVER_OPCODE_TEXT,
+                                start_resp.as_bytes(),
+                                true,
+                            )
+                            .unwrap();
+                        }
+                    }
+                    "session.poll" => {
+                        let poll_resp = json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "result": { "snapshot": minimal_snapshot_json() }
+                        })
+                        .to_string();
+                        write_server_frame(
+                            &mut socket,
+                            SERVER_OPCODE_TEXT,
+                            poll_resp.as_bytes(),
+                            true,
+                        )
+                        .unwrap();
+                    }
+                    other => panic!("unexpected RPC method: {other}"),
+                }
+            }
+            recorded_decision.expect("expected trust decision")
+        });
+
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let mut runtime = test_runtime_over_client(client, "sess-1");
+        runtime.set_interactive_workspace_trust(true);
+        runtime.start_session_start("startup").unwrap();
+
+        // Outer event loop polls until the trust request arrives (never blocking inside a raw-pointer callback).
+        let mut pending = None;
+        for _ in 0..40 {
+            runtime.poll();
+            if let Some(req) = runtime.take_pending_workspace_trust_request() {
+                pending = Some(req);
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        let pending = pending.expect("interactive trust request should be queued");
+        assert_eq!(pending.request_id, "trust-req-1");
+        assert_eq!(pending.request.hooks.len(), 1);
+
+        runtime.reply_workspace_capability_trust(
+            &pending.request_id,
+            WorkspaceCapabilityTrustDecision::AllowOnce,
+        );
+        for _ in 0..40 {
+            runtime.poll();
+            if runtime.pending_session_start_rpc_id.is_none() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(runtime.pending_session_start_rpc_id.is_none());
+        assert!(!runtime.daemon_failed);
+        runtime.client.close();
+
+        assert_eq!(server.join().unwrap(), "allowOnce");
+    }
+
+    #[test]
+    fn noninteractive_run_session_start_auto_denies_trust_request_without_blocking() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let server = thread::spawn(move || -> String {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+
+            let start_frame = read_client_frame(&mut socket).unwrap();
+            let start_req: Value = serde_json::from_slice(&start_frame.payload).unwrap();
+            let start_id = start_req["id"].as_u64().unwrap();
+
+            let trust_notification = json!({
+                "jsonrpc": "2.0",
+                "method": "workspace.trustRequested",
+                "params": {
+                    "sessionId": "sess-2",
+                    "requestId": "trust-req-2",
+                    "request": {
+                        "workspaceRoot": "/workspace",
+                        "contentHash": "def456",
+                        "hashChanged": true,
+                        "hooks": []
+                    }
+                }
+            })
+            .to_string();
+            write_server_frame(
+                &mut socket,
+                SERVER_OPCODE_TEXT,
+                trust_notification.as_bytes(),
+                true,
+            )
+            .unwrap();
+
+            let reply_frame = read_client_frame(&mut socket).unwrap();
+            let reply_req: Value = serde_json::from_slice(&reply_frame.payload).unwrap();
+            assert_eq!(reply_req["method"], "session.replyWorkspaceCapabilityTrust");
+            let decision = reply_req["params"]["decision"]
+                .as_str()
+                .unwrap()
+                .to_string();
+
+            for resp in [
+                json!({ "jsonrpc": "2.0", "id": reply_req["id"], "result": { "ok": true } }),
+                json!({ "jsonrpc": "2.0", "id": start_id, "result": { "ok": true } }),
+            ] {
+                let text = resp.to_string();
+                write_server_frame(&mut socket, SERVER_OPCODE_TEXT, text.as_bytes(), true).unwrap();
+            }
+
+            let poll_frame = read_client_frame(&mut socket).unwrap();
+            let poll_req: Value = serde_json::from_slice(&poll_frame.payload).unwrap();
+            let poll_resp = json!({
+                "jsonrpc": "2.0",
+                "id": poll_req["id"],
+                "result": { "snapshot": minimal_snapshot_json() }
+            })
+            .to_string();
+            write_server_frame(&mut socket, SERVER_OPCODE_TEXT, poll_resp.as_bytes(), true)
+                .unwrap();
+
+            let _ = read_client_frame(&mut socket);
+            decision
+        });
+
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let mut runtime = test_runtime_over_client(client, "sess-2");
+        runtime.run_session_start("startup").unwrap();
+        runtime.client.close();
+
+        assert_eq!(server.join().unwrap(), "deny");
+    }
+
+    #[test]
+    fn session_start_rpc_error_does_not_mark_daemon_failed() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+
+            loop {
+                let frame = read_client_frame(&mut socket).unwrap();
+                if frame.opcode == SERVER_OPCODE_CLOSE {
+                    break;
+                }
+                let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+                let id = req["id"].as_u64().unwrap();
+                let resp = match req["method"].as_str().unwrap_or("") {
+                    "session.runSessionStart" => json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "error": { "code": -32000, "message": "hook script exited with code 1" }
+                    }),
+                    "session.takeCompletedManualToolCommandResult" => json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": null
+                    }),
+                    other => panic!("unexpected RPC method: {other}"),
+                }
+                .to_string();
+                write_server_frame(&mut socket, SERVER_OPCODE_TEXT, resp.as_bytes(), true).unwrap();
+            }
+        });
+
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let mut runtime = test_runtime_over_client(client, "sess-err");
+        runtime.set_interactive_workspace_trust(true);
+        runtime.start_session_start("startup").unwrap();
+
+        for _ in 0..40 {
+            runtime.poll();
+            if runtime.pending_session_start_rpc_id.is_none() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+
+        assert!(runtime.pending_session_start_rpc_id.is_none());
+        assert!(
+            !runtime.daemon_failed,
+            "a regular session.runSessionStart RPC failure must not kill the daemon connection"
+        );
+        runtime.client.close();
+        server.join().unwrap();
+    }
 
     #[test]
     fn session_rewind_result_parses_the_daemon_shape() {

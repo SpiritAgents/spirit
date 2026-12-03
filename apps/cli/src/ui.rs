@@ -52,15 +52,6 @@ use crate::{
     },
 };
 
-/// Nested host prompts (e.g. workspace capability trust) redraw via this entry.
-pub fn draw_nested_bottom_form(
-    frame: &mut ratatui::Frame<'_>,
-    area: ratatui::layout::Rect,
-    form: &BottomFormView,
-) {
-    let _ = draw_bottom_form(frame, area, form);
-}
-
 const SLASH_SUGGESTION_VISIBLE_ITEMS: usize = 10;
 const SLASH_SUGGESTION_BLOCK_HEIGHT: u16 = 12;
 #[derive(Clone, Debug, Default)]

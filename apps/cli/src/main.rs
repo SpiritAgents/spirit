@@ -767,7 +767,7 @@ fn run_shell(
     if let Some(approval) = options.approval.as_deref() {
         shell.apply_cli_approval_level(approval)?;
     }
-    shell.run_deferred_session_start(terminal)?;
+    shell.run_deferred_session_start()?;
     let mut paste_tracker = PasteReplayTracker::default();
     shell.refresh_suggestions();
     if !*inline {

@@ -13,7 +13,10 @@ use crate::{
 
 pub(crate) const OPTION_COUNT: usize = 3;
 
-pub(crate) fn new_form(request: &WorkspaceCapabilityTrustRequest) -> BottomFormView {
+pub(crate) fn new_form(
+    request_id: impl Into<String>,
+    request: &WorkspaceCapabilityTrustRequest,
+) -> BottomFormView {
     let mut fields = vec![BottomFormFieldView {
         label: String::new(),
         help: String::new(),
@@ -52,6 +55,7 @@ pub(crate) fn new_form(request: &WorkspaceCapabilityTrustRequest) -> BottomFormV
 
     BottomFormView {
         kind: BottomFormKind::WorkspaceCapabilityTrust {
+            request_id: request_id.into(),
             hash_changed: request.hash_changed,
             hooks: request
                 .hooks

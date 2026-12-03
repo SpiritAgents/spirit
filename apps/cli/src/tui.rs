@@ -407,6 +407,7 @@ impl TuiShell {
     pub fn poll_runtime(&mut self) {
         self.runtime.poll();
         self.apply_runtime_events();
+        self.sync_workspace_capability_trust_prompt();
         self.sync_mcp_status();
         self.refresh_active_subagent_view();
         self.refresh_plan_metadata_from_disk();
@@ -421,6 +422,7 @@ impl TuiShell {
     pub fn handle_stream_stall_timeout(&mut self) {
         self.runtime.handle_stream_stall_timeout();
         self.apply_runtime_events();
+        self.sync_workspace_capability_trust_prompt();
         self.sync_mcp_status();
         if !self.can_interrupt_current_turn() {
             self.clear_interrupt_escape_arm();
@@ -448,6 +450,7 @@ impl TuiShell {
     /// Leaves the daemon session when the TUI exits, so a session that never
     /// received a turn does not stay behind in the session store.
     pub fn shutdown(&mut self) {
+        self.deny_pending_workspace_trust_on_shutdown();
         self.push_pending_timeline();
         self.runtime.close_session();
     }

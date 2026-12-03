@@ -8,7 +8,7 @@ use crate::{
     host_protocol::{
         CliExtensionEntry, CliHostMetadataSnapshot, CliMarketplaceActionResult,
         CliMarketplaceCatalogEntry, CliMarketplaceCatalogResponse, CliMarketplaceSource,
-        WorkspaceCapabilityTrustPrompter,
+        PendingWorkspaceCapabilityTrustRequest, WorkspaceCapabilityTrustDecision,
     },
     host_runtime::RuntimeEvent,
     mcp::{McpScope, McpServerConfig},
@@ -549,20 +549,31 @@ impl RuntimeHandle {
         self.backend.close_session()
     }
 
-    pub fn run_session_start(&mut self, source: &str) -> Result<()> {
-        self.backend.run_session_start(source)
+    pub fn start_session_start(&mut self, source: &str) -> Result<()> {
+        self.backend.start_session_start(source)
     }
 
-    pub fn set_workspace_capability_trust_prompter(
+    pub fn set_interactive_workspace_trust(&mut self, enabled: bool) {
+        self.backend.set_interactive_workspace_trust(enabled)
+    }
+
+    pub fn take_pending_workspace_trust_request(
         &mut self,
-        prompter: Option<WorkspaceCapabilityTrustPrompter>,
+    ) -> Option<PendingWorkspaceCapabilityTrustRequest> {
+        self.backend.take_pending_workspace_trust_request()
+    }
+
+    pub fn reply_workspace_capability_trust(
+        &mut self,
+        request_id: &str,
+        decision: WorkspaceCapabilityTrustDecision,
     ) {
         self.backend
-            .set_workspace_capability_trust_prompter(prompter)
+            .reply_workspace_capability_trust(request_id, decision)
     }
 
-    pub fn has_workspace_capability_trust_prompter(&self) -> bool {
-        self.backend.has_workspace_capability_trust_prompter()
+    pub fn deny_all_pending_workspace_trust_requests(&mut self) {
+        self.backend.deny_all_pending_workspace_trust_requests()
     }
 
     pub fn add_pending_image(&mut self, path: String) {
