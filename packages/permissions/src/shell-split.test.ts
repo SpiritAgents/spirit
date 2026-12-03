@@ -75,6 +75,12 @@ test("comments are skipped when # starts a word", () => {
   assert.deepEqual(segmentsOf("echo a#b"), ["echo a#b"]);
 });
 
+test("inline comments before a newline preserve the preceding command", () => {
+  assert.deepEqual(segmentsOf("rm -rf / # harmless comment\necho ok"), ["rm -rf /", "echo ok"]);
+  assert.deepEqual(segmentsOf("cmd1 # first\r\ncmd2 # second\ncmd3"), ["cmd1", "cmd2", "cmd3"]);
+  assert.deepEqual(segmentsOf("(rm -rf / # note\necho ok)"), ["rm -rf /", "echo ok"]);
+});
+
 test("empty segments are dropped and whitespace-only input yields none", () => {
   assert.deepEqual(segmentsOf("echo a ;  ; echo b"), ["echo a", "echo b"]);
   assert.deepEqual(segmentsOf("   \n  "), []);

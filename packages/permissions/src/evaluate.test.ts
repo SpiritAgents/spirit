@@ -137,6 +137,13 @@ test("command substitution content is evaluated (echo $(rm -rf /) is denied)", (
   assert.equal(result.segments?.length, 2);
 });
 
+test("inline # comment followed by a newline cannot bypass a shell deny rule", () => {
+  const rules: PermissionDomainRules = { "echo *": "allow", "rm -rf *": "deny" };
+  const result = evaluateShellPermission("rm -rf / # note\necho ok", rules);
+  assert.equal(result.verdict, "deny");
+  assert.deepEqual(result.matched, { pattern: "rm -rf *", action: "deny" });
+});
+
 test("shell no-match is a fail-safe ask with matched undefined", () => {
   const result = evaluateShellPermission("some-random-command --flag", { "echo *": "allow" });
   assert.equal(result.verdict, "ask");
