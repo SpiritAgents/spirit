@@ -1471,7 +1471,7 @@ function normalizeRawAssistantMessage(message: JsonObject): JsonValue {
   );
 }
 
-async function* aiSdkEventStreamToRuntimeEvents(
+export async function* aiSdkEventStreamToRuntimeEvents(
   stream: AsyncIterable<TextStreamPart<any>>,
   usageSource: Parameters<typeof readAiSdkUsage>[0],
   nextState: ToolAgentState,
@@ -1481,6 +1481,8 @@ async function* aiSdkEventStreamToRuntimeEvents(
   config: OpenAiTransportConfig,
 ): AsyncGenerator<LlmStreamEvent, void, undefined> {
   const toolCalls = new Map<number, AggregatedStreamingToolCall>();
+  const structuredToolCalls = new Map<string, AggregatedStreamingToolCall>();
+  let nextStructuredToolIndex = 0;
   let assistantContent = "";
   let reasoningContent = "";
   let sawAnswerOrToolOutput = false;
@@ -1504,8 +1506,57 @@ async function* aiSdkEventStreamToRuntimeEvents(
           yield { kind: "assistant-chunk", text: part.text };
           break;
         }
+        case "tool-input-start": {
+          sawAnswerOrToolOutput = true;
+          if (toolCalls.size > 0) {
+            break;
+          }
+          const result = accumulateStructuredStreamingToolCallStart(
+            structuredToolCalls,
+            nextStructuredToolIndex,
+            part.id,
+            part.toolName,
+          );
+          nextStructuredToolIndex = result.nextIndex;
+          for (const update of result.updates) {
+            yield update;
+          }
+          break;
+        }
+        case "tool-input-delta": {
+          sawAnswerOrToolOutput = true;
+          if (toolCalls.size > 0) {
+            break;
+          }
+          const result = accumulateStructuredStreamingToolCallDelta(
+            structuredToolCalls,
+            nextStructuredToolIndex,
+            part.id,
+            "toolName" in part && typeof part.toolName === "string" ? part.toolName : "",
+            part.delta,
+          );
+          nextStructuredToolIndex = result.nextIndex;
+          for (const update of result.updates) {
+            yield update;
+          }
+          break;
+        }
         case "tool-call": {
           sawAnswerOrToolOutput = true;
+          if (toolCalls.size > 0) {
+            break;
+          }
+          const result = accumulateStructuredStreamingToolCallComplete(
+            structuredToolCalls,
+            nextStructuredToolIndex,
+            part.toolCallId,
+            part.toolName,
+            part.input,
+          );
+          nextStructuredToolIndex = result.nextIndex;
+          for (const update of result.updates) {
+            yield update;
+          }
           break;
         }
         case "error": {
@@ -1524,7 +1575,7 @@ async function* aiSdkEventStreamToRuntimeEvents(
             toolCalls,
             part.rawValue,
           );
-          if (rawToolUpdates.length > 0) {
+          if (rawToolUpdates.length > 0 || toolCalls.size > 0) {
             sawAnswerOrToolOutput = true;
             for (const update of rawToolUpdates) {
               yield update;
@@ -1544,10 +1595,15 @@ async function* aiSdkEventStreamToRuntimeEvents(
       );
     }
 
+    const activeToolCalls =
+      toolCalls.size > 0
+        ? toolCalls
+        : new Map([...structuredToolCalls.values()].map((call) => [call.index, call] as const));
+
     nextState.messages.push(
-      buildStreamingAssistantMessage(assistantContent, reasoningContent, toolCalls),
+      buildStreamingAssistantMessage(assistantContent, reasoningContent, activeToolCalls),
     );
-    const calls = extractToolCallsFromAggregatedMap(toolCalls);
+    const calls = extractToolCallsFromAggregatedMap(activeToolCalls);
     const usage = await readAiSdkUsage(usageSource);
     completion.resolve({
       kind: "success",
@@ -1588,6 +1644,139 @@ function extractFallbackStreamingThinkingTextFromRawChunk(rawValue: unknown): st
     .join("");
 
   return chunks || undefined;
+}
+
+function collectStreamingToolPreviewUpdates(
+  current: AggregatedStreamingToolCall,
+  previousFunctionName: string,
+): LlmStreamEvent[] {
+  if (!current.functionName || isGeneratedStreamingToolCallId(current.id)) {
+    return [];
+  }
+
+  const previewState = {
+    readyPreviewEmitted: current.readyPreviewEmitted,
+    ...(current.lastPreviewArgsLen === undefined
+      ? {}
+      : { lastPreviewArgsLen: current.lastPreviewArgsLen }),
+    ...(current.lastPreviewDetailSignature === undefined
+      ? {}
+      : { lastPreviewDetailSignature: current.lastPreviewDetailSignature }),
+  };
+  const decision = resolveStreamingToolPreviewEmit(
+    current.functionName,
+    current.functionArguments,
+    previewState,
+  );
+  if (decision.emit) {
+    current.readyPreviewEmitted = decision.nextState.readyPreviewEmitted;
+    if (decision.nextState.lastPreviewArgsLen !== undefined) {
+      current.lastPreviewArgsLen = decision.nextState.lastPreviewArgsLen;
+    }
+    if (decision.nextState.lastPreviewDetailSignature !== undefined) {
+      current.lastPreviewDetailSignature = decision.nextState.lastPreviewDetailSignature;
+    }
+    return [
+      {
+        kind: "streaming-tool-preview",
+        toolCallId: current.id,
+        toolName: current.functionName,
+        argumentsJson: current.functionArguments,
+      },
+    ];
+  }
+
+  if (shouldEmitStreamingToolNamePreview(current.functionName, previousFunctionName)) {
+    return [
+      {
+        kind: "streaming-tool-preview",
+        toolCallId: current.id,
+        toolName: current.functionName,
+        argumentsJson: current.functionArguments,
+      },
+    ];
+  }
+
+  return [];
+}
+
+function getOrCreateStructuredStreamingToolCall(
+  toolCalls: Map<string, AggregatedStreamingToolCall>,
+  nextIndex: number,
+  rawId: unknown,
+): { call: AggregatedStreamingToolCall; nextIndex: number; key: string } {
+  const stableId = nonEmptyToolCallIdOrUndefined(rawId);
+  const key = stableId ?? `stream-tool-call-${nextIndex}`;
+  const existing = toolCalls.get(key);
+  if (existing) {
+    return { call: existing, nextIndex, key };
+  }
+
+  const created: AggregatedStreamingToolCall = {
+    index: nextIndex,
+    id: key,
+    type: "function",
+    functionName: "",
+    functionArguments: "",
+    readyPreviewEmitted: false,
+  };
+  toolCalls.set(key, created);
+  return { call: created, nextIndex: nextIndex + 1, key };
+}
+
+function accumulateStructuredStreamingToolCallStart(
+  toolCalls: Map<string, AggregatedStreamingToolCall>,
+  nextIndex: number,
+  rawId: unknown,
+  toolName: string,
+): { updates: LlmStreamEvent[]; nextIndex: number } {
+  const resolved = getOrCreateStructuredStreamingToolCall(toolCalls, nextIndex, rawId);
+  const previousFunctionName = resolved.call.functionName;
+  if (toolName) {
+    resolved.call.functionName = toolName;
+  }
+  const updates = collectStreamingToolPreviewUpdates(resolved.call, previousFunctionName);
+  return { updates, nextIndex: resolved.nextIndex };
+}
+
+function accumulateStructuredStreamingToolCallDelta(
+  toolCalls: Map<string, AggregatedStreamingToolCall>,
+  nextIndex: number,
+  rawId: unknown,
+  toolName: string,
+  delta: unknown,
+): { updates: LlmStreamEvent[]; nextIndex: number } {
+  const resolved = getOrCreateStructuredStreamingToolCall(toolCalls, nextIndex, rawId);
+  const previousFunctionName = resolved.call.functionName;
+  if (toolName && !resolved.call.functionName) {
+    resolved.call.functionName = toolName;
+  }
+  if (typeof delta === "string" && delta.length > 0) {
+    resolved.call.functionArguments += delta;
+  }
+  const updates = collectStreamingToolPreviewUpdates(resolved.call, previousFunctionName);
+  return { updates, nextIndex: resolved.nextIndex };
+}
+
+function accumulateStructuredStreamingToolCallComplete(
+  toolCalls: Map<string, AggregatedStreamingToolCall>,
+  nextIndex: number,
+  rawId: unknown,
+  toolName: string,
+  input: unknown,
+): { updates: LlmStreamEvent[]; nextIndex: number } {
+  const resolved = getOrCreateStructuredStreamingToolCall(toolCalls, nextIndex, rawId);
+  const previousFunctionName = resolved.call.functionName;
+  if (toolName) {
+    resolved.call.functionName = toolName;
+  }
+  if (input !== undefined) {
+    resolved.call.functionArguments = typeof input === "string" ? input : JSON.stringify(input);
+  } else if (!resolved.call.functionArguments) {
+    resolved.call.functionArguments = "{}";
+  }
+  const updates = collectStreamingToolPreviewUpdates(resolved.call, previousFunctionName);
+  return { updates, nextIndex: resolved.nextIndex };
 }
 
 function accumulateStreamingToolCallProgressFromRawChunk(
@@ -1637,50 +1826,7 @@ function accumulateStreamingToolCallProgressFromRawChunk(
         current.functionArguments += delta.function.arguments;
       }
 
-      if (
-        shouldEmitStreamingToolNamePreview(current.functionName, previousFunctionName) &&
-        !isGeneratedStreamingToolCallId(current.id)
-      ) {
-        updates.push({
-          kind: "streaming-tool-preview",
-          toolCallId: current.id,
-          toolName: current.functionName,
-          argumentsJson: current.functionArguments,
-        });
-      }
-
-      if (current.functionName && !isGeneratedStreamingToolCallId(current.id)) {
-        const previewState = {
-          readyPreviewEmitted: current.readyPreviewEmitted,
-          ...(current.lastPreviewArgsLen === undefined
-            ? {}
-            : { lastPreviewArgsLen: current.lastPreviewArgsLen }),
-          ...(current.lastPreviewDetailSignature === undefined
-            ? {}
-            : { lastPreviewDetailSignature: current.lastPreviewDetailSignature }),
-        };
-        const decision = resolveStreamingToolPreviewEmit(
-          current.functionName,
-          current.functionArguments,
-          previewState,
-        );
-        if (decision.emit) {
-          updates.push({
-            kind: "streaming-tool-preview",
-            toolCallId: current.id,
-            toolName: current.functionName,
-            argumentsJson: current.functionArguments,
-          });
-          current.readyPreviewEmitted = decision.nextState.readyPreviewEmitted;
-          if (decision.nextState.lastPreviewArgsLen !== undefined) {
-            current.lastPreviewArgsLen = decision.nextState.lastPreviewArgsLen;
-          }
-          if (decision.nextState.lastPreviewDetailSignature !== undefined) {
-            current.lastPreviewDetailSignature = decision.nextState.lastPreviewDetailSignature;
-          }
-        }
-      }
-
+      updates.push(...collectStreamingToolPreviewUpdates(current, previousFunctionName));
       toolCalls.set(delta.index, current);
     }
   }
@@ -2083,7 +2229,7 @@ function saturatingSub(value: number, delta: number): number {
   return Math.max(0, value - delta);
 }
 
-function createDeferred<T>(): Deferred<T> {
+export function createDeferred<T>(): Deferred<T> {
   let resolve!: (value: T) => void;
   let reject!: (error: unknown) => void;
   const promise = new Promise<T>((resolvePromise, rejectPromise) => {
