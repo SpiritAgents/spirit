@@ -304,6 +304,7 @@ export function useExtensionWebViewBridge({
         }
         const devtoolsElement = document.createElement("webview") as SpiritWebviewTag;
         devtoolsElement.setAttribute("src", "about:blank");
+        devtoolsElement.setAttribute("partition", `extension-webview-devtools-${viewId}`);
         devtoolsElement.setAttribute("webpreferences", EXTENSION_WEBVIEW_WEBPREFERENCES);
         devtoolsElement.setAttribute("data-extension-web-view-devtools-for", viewId);
         devtoolsElement.className = "electron-no-drag absolute";

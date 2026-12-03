@@ -72,6 +72,7 @@ import { WorkspacePtyManager } from "./workspace-pty.js";
 import { shouldBlockExtensionTabNavigation } from "./extension-ui-protocol.js";
 import { emailComposerUrl } from "./email-composer.js";
 import { ExtensionWebViewManager } from "./extension-web-view.js";
+import { applyWebviewAttachPolicy } from "./webview-attach-policy.js";
 import { toggleBrowserWindowFullScreen } from "./window-fullscreen.js";
 
 function isHttpUrl(url: string): boolean {
@@ -1294,6 +1295,15 @@ async function createMainWindow(): Promise<BrowserWindow> {
     // A freshly loaded renderer bootstraps its own full snapshot; drop the delta baseline so
     // the next push is a full snapshot and no delta is applied against bootstrapping state.
     lastLivePushByWebContents.delete(window.webContents);
+  });
+  window.webContents.on("will-attach-webview", (event, webPreferences, params) => {
+    if (!applyWebviewAttachPolicy(webPreferences, params)) {
+      event.preventDefault();
+      console.warn("[extensions] blocked a web view outside the extension web view policy", {
+        src: params.src,
+        partition: params.partition,
+      });
+    }
   });
   window.webContents.on("will-frame-navigate", (details) => {
     if (shouldBlockExtensionTabNavigation(details.frame?.url ?? "", details.url)) {
