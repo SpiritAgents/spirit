@@ -44,6 +44,48 @@ type LongConversationListDemo = ReturnType<typeof useLongConversationListDemo>;
 type ApprovalPreviewDemo = ReturnType<typeof useApprovalPreviewDemo>;
 type ToolCardPreviewDemo = ReturnType<typeof useToolCardPreviewDemo>;
 
+const EMPTY_MODELS: DesktopSnapshot["config"]["models"] = [];
+const EMPTY_MESSAGES: readonly ConversationMessageSnapshot[] = [];
+const EMPTY_REWIND_WARNINGS: NonNullable<DesktopSnapshot["conversation"]["rewindWarnings"]> = [];
+
+function createConversationMessagesStabilizer() {
+  let committed: readonly ConversationMessageSnapshot[] = EMPTY_MESSAGES;
+  return {
+    stabilize(next: readonly ConversationMessageSnapshot[]) {
+      return stabilizeConversationMessages(committed, next);
+    },
+    commit(next: readonly ConversationMessageSnapshot[]) {
+      committed = next;
+    },
+  };
+}
+
+function createPendingAuxStabilizer() {
+  let committed: PendingAssistantAux | undefined;
+  return {
+    stabilize(next: PendingAssistantAux | undefined) {
+      return committed && next && jsonLikeEquals(committed, next) ? committed : next;
+    },
+    commit(next: PendingAssistantAux | undefined) {
+      committed = next;
+    },
+  };
+}
+
+function createRemountEpochTracker(initialCount: number) {
+  let committedCount = initialCount;
+  let committedEpoch = 0;
+  return {
+    resolve(nextCount: number): number {
+      return nextCount < committedCount ? committedEpoch + 1 : committedEpoch;
+    },
+    commit(nextCount: number, nextEpoch: number) {
+      committedCount = nextCount;
+      committedEpoch = nextEpoch;
+    },
+  };
+}
+
 /** IPC snapshot data is all JSON-derived (no function / Date / circular references); undefined fields are treated as absent */
 export function jsonLikeEquals(a: unknown, b: unknown): boolean {
   if (a === b) {
@@ -141,7 +183,7 @@ export function useConversationViewState({
   useIsolatedPane = false,
   conversationAbortShortcutTargetRef,
 }: UseConversationViewStateOptions) {
-  const models = snapshot?.config.models ?? [];
+  const models = snapshot?.config.models ?? EMPTY_MODELS;
   const sessionId = snapshot?.activeSession?.sessionId ?? "";
   const workspaceDisplayLabel = useMemo(
     () =>
@@ -170,22 +212,24 @@ export function useConversationViewState({
     t,
   ]);
 
-  const sessionMessages = snapshot?.conversation.messages ?? [];
+  const sessionMessages = snapshot?.conversation.messages ?? EMPTY_MESSAGES;
   const rawMessages = subagentViewActive
-    ? (snapshot?.subagentViewer?.messages ?? [])
+    ? (snapshot?.subagentViewer?.messages ?? EMPTY_MESSAGES)
     : longConversationListDemo.active
       ? longConversationListDemo.messages
       : compactionDemo.active
         ? compactionDemo.messages
         : sessionMessages;
-  // Every poll snapshot rebuilds all objects; structural sharing keeps "unchanged messages / unchanged array" reference-stable
-  const [stableMessages, setStableMessages] = useState<readonly ConversationMessageSnapshot[]>([]);
-  const messages = useMemo(() => {
-    return stabilizeConversationMessages(stableMessages, rawMessages);
-  }, [rawMessages, stableMessages]);
-  if (messages !== stableMessages) {
-    setStableMessages(messages);
-  }
+  // Every poll snapshot rebuilds all objects; structural sharing against the last committed
+  // snapshot keeps unchanged rows and arrays reference-stable without setState during render.
+  const [messagesStabilizer] = useState(createConversationMessagesStabilizer);
+  const messages = useMemo(
+    () => messagesStabilizer.stabilize(rawMessages),
+    [messagesStabilizer, rawMessages],
+  );
+  useLayoutEffect(() => {
+    messagesStabilizer.commit(messages);
+  }, [messages, messagesStabilizer]);
   const conversationListScopeKey = resolveConversationListScopeKey({
     subagentViewActive,
     subagentToolCallId: subagentViewer.toolCallId,
@@ -209,32 +253,20 @@ export function useConversationViewState({
     : compactionDemo.active
       ? compactionDemo.pendingAuxState
       : snapshot?.conversation.pendingAuxState;
-  const [stablePendingAux, setStablePendingAux] = useState<PendingAssistantAux | undefined>();
-  const conversationPendingAuxState = useMemo(() => {
-    return stablePendingAux &&
-      rawPendingAuxState &&
-      jsonLikeEquals(stablePendingAux, rawPendingAuxState)
-      ? stablePendingAux
-      : rawPendingAuxState;
-  }, [rawPendingAuxState, stablePendingAux]);
-  if (conversationPendingAuxState !== stablePendingAux) {
-    setStablePendingAux(conversationPendingAuxState);
-  }
+  const [pendingAuxStabilizer] = useState(createPendingAuxStabilizer);
+  const conversationPendingAuxState = useMemo(
+    () => pendingAuxStabilizer.stabilize(rawPendingAuxState),
+    [pendingAuxStabilizer, rawPendingAuxState],
+  );
+  useLayoutEffect(() => {
+    pendingAuxStabilizer.commit(conversationPendingAuxState);
+  }, [conversationPendingAuxState, pendingAuxStabilizer]);
 
-  const [messageCountState, setMessageCountState] = useState({
-    count: sessionMessages.length,
-    remountEpoch: 0,
-  });
-  if (messageCountState.count !== sessionMessages.length) {
-    setMessageCountState({
-      count: sessionMessages.length,
-      remountEpoch:
-        sessionMessages.length < messageCountState.count
-          ? messageCountState.remountEpoch + 1
-          : messageCountState.remountEpoch,
-    });
-  }
-  const conversationListRemountEpoch = messageCountState.remountEpoch;
+  const [remountEpochTracker] = useState(() => createRemountEpochTracker(sessionMessages.length));
+  const conversationListRemountEpoch = remountEpochTracker.resolve(sessionMessages.length);
+  useLayoutEffect(() => {
+    remountEpochTracker.commit(sessionMessages.length, conversationListRemountEpoch);
+  }, [conversationListRemountEpoch, remountEpochTracker, sessionMessages.length]);
 
   const shouldPlayProcessSealAnimation = useProcessSealAnimationGate({
     conversationViewKey,
@@ -273,7 +305,7 @@ export function useConversationViewState({
     ],
   );
 
-  const rewindWarnings = snapshot?.conversation.rewindWarnings ?? [];
+  const rewindWarnings = snapshot?.conversation.rewindWarnings ?? EMPTY_REWIND_WARNINGS;
   const pendingApproval = snapshot?.conversation.pendingToolApproval;
   const showPendingApprovalInComposer = Boolean(
     pendingApproval &&
