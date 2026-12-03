@@ -156,34 +156,29 @@ async function focusOrCreateSpiritDesktopWindows(): Promise<void> {
   focusSpiritDesktopWindows();
 }
 
-import {
-  invokeDesktopHostCommand,
-  resolveDesktopExtensionViewFile,
-  resolveDesktopExtensionTabFile,
-  resolveDesktopExtensionWebViewOwner,
-  publishDesktopExtensionWebViewEvent,
-  subscribeDesktopExtensionWebViewEvents,
-  resolveDesktopExtensionIconFile,
-  openDesktopHostExtensionUiSession,
-  updateDesktopAutomationTriggerContribution,
-  openDesktopExtensionTab,
-  listDesktopExtensionTabs,
-  focusDesktopExtensionTab,
-  closeDesktopExtensionTab,
-  updateDesktopExtensionTab,
-  emitDesktopExtensionTabEvent,
-  subscribeDesktopExtensionTabEvents,
-  setDesktopNotificationAdapter,
-  setDesktopExtensionHostAdapter,
-  shutdownDesktopHostService,
-  refreshDesktopRemoteControlConfig,
-  setDesktopMcpAppSandboxUrlProvider,
-  subscribeDesktopAutomationsUpdates,
-  subscribeDesktopDreamUpdates,
-  subscribeDesktopSessionListUpdates,
-  subscribeDesktopTasksUpdates,
-  subscribeDesktopWorkspaceToolTabsUpdates,
-} from "@spiritagent/workbench/host/service";
+type DesktopHostServiceModule = typeof import("@spiritagent/workbench/host/service");
+let desktopHostServiceModule: DesktopHostServiceModule | undefined;
+let desktopHostServiceModulePromise: Promise<DesktopHostServiceModule> | undefined;
+
+async function loadDesktopHostService(): Promise<DesktopHostServiceModule> {
+  if (desktopHostServiceModule) {
+    return desktopHostServiceModule;
+  }
+  desktopHostServiceModulePromise ??= import("@spiritagent/workbench/host/service").then(
+    (loaded) => {
+      desktopHostServiceModule = loaded;
+      return loaded;
+    },
+  );
+  return desktopHostServiceModulePromise;
+}
+
+function requireDesktopHostService(): DesktopHostServiceModule {
+  if (!desktopHostServiceModule) {
+    throw new Error("DesktopHostService has not been loaded yet.");
+  }
+  return desktopHostServiceModule;
+}
 import { webViewDownloadsRoot } from "@spiritagent/config/data-paths";
 import {
   configFilePath,
@@ -251,13 +246,14 @@ let desktopHostShutdownPromise: Promise<void> | undefined;
 
 const workspacePtyManager = new WorkspacePtyManager();
 const extensionWebViewManager = new ExtensionWebViewManager({
-  resolveOwner: resolveDesktopExtensionWebViewOwner,
-  publish: publishDesktopExtensionWebViewEvent,
+  resolveOwner: (request) =>
+    requireDesktopHostService().resolveDesktopExtensionWebViewOwner(request),
+  publish: (event) => requireDesktopHostService().publishDesktopExtensionWebViewEvent(event),
   downloadsDir: (viewId) => path.join(webViewDownloadsRoot(spiritDataDir()), viewId),
 });
 
 const desktopExtensionHostAdapter: NonNullable<
-  Parameters<typeof setDesktopExtensionHostAdapter>[0]
+  Parameters<DesktopHostServiceModule["setDesktopExtensionHostAdapter"]>[0]
 > = {
   async showMessageBox(request) {
     const targetWindow = BrowserWindow.getAllWindows().find((window) => !window.isDestroyed());
@@ -364,7 +360,10 @@ const desktopExtensionHostAdapter: NonNullable<
     /** An unbound host lists tabs across windows, so a tab is acted on in the window holding it. */
     const windowOfTab = async (instanceId: string) => {
       if (windowId) return windowId;
-      const tabs = await listDesktopExtensionTabs(extensionId, liveWindowIds());
+      const tabs = await requireDesktopHostService().listDesktopExtensionTabs(
+        extensionId,
+        liveWindowIds(),
+      );
       return tabs.find((tab) => tab.instanceId === instanceId)?.windowId ?? resolveWindowId();
     };
     return {
@@ -373,39 +372,51 @@ const desktopExtensionHostAdapter: NonNullable<
       openExternal: (url) => desktopExtensionHostAdapter.openExternal(url),
       ui: {
         async open(viewId, params) {
-          const view = await resolveDesktopExtensionViewFile(extensionId, viewId);
+          const view = await requireDesktopHostService().resolveDesktopExtensionViewFile(
+            extensionId,
+            viewId,
+          );
           if (!view) {
             throw new Error(`Unknown extension view: ${extensionId}/${viewId}`);
           }
-          return openDesktopHostExtensionUiSession({ extensionId, viewId, params });
+          return requireDesktopHostService().openDesktopHostExtensionUiSession({
+            extensionId,
+            viewId,
+            params,
+          });
         },
       },
       automationTriggers: {
         update: (contributionId, patch) =>
-          updateDesktopAutomationTriggerContribution({ extensionId, contributionId, patch }),
+          requireDesktopHostService().updateDesktopAutomationTriggerContribution({
+            extensionId,
+            contributionId,
+            patch,
+          }),
       },
       tabs: {
-        list: () => listDesktopExtensionTabs(extensionId, liveWindowIds()),
+        list: () =>
+          requireDesktopHostService().listDesktopExtensionTabs(extensionId, liveWindowIds()),
         open: (request) =>
-          openDesktopExtensionTab({
+          requireDesktopHostService().openDesktopExtensionTab({
             ...request,
             extensionId,
             windowId: resolveWindowId(request.windowId),
           }),
         focus: async (instanceId) =>
-          focusDesktopExtensionTab({
+          requireDesktopHostService().focusDesktopExtensionTab({
             extensionId,
             windowId: await windowOfTab(instanceId),
             instanceId,
           }),
         close: async (instanceId) =>
-          closeDesktopExtensionTab({
+          requireDesktopHostService().closeDesktopExtensionTab({
             extensionId,
             windowId: await windowOfTab(instanceId),
             instanceId,
           }),
         update: async (instanceId, patch) =>
-          updateDesktopExtensionTab({
+          requireDesktopHostService().updateDesktopExtensionTab({
             extensionId,
             windowId: await windowOfTab(instanceId),
             instanceId,
@@ -413,7 +424,7 @@ const desktopExtensionHostAdapter: NonNullable<
           }),
         emit: (instanceId, event, params) => {
           const send = (target: string) =>
-            emitDesktopExtensionTabEvent({
+            requireDesktopHostService().emitDesktopExtensionTabEvent({
               extensionId,
               windowId: target,
               instanceId,
@@ -458,7 +469,6 @@ const desktopExtensionHostAdapter: NonNullable<
     };
   },
 };
-setDesktopExtensionHostAdapter(desktopExtensionHostAdapter);
 
 function shouldStartDesktopWebHostFromEnv(): boolean {
   return process.env.SPIRIT_DESKTOP_WEB_HOST === "1";
@@ -498,14 +508,14 @@ async function startDesktopRemoteControlSync(): Promise<void> {
       void (async () => {
         const config = await loadConfig();
         await syncDesktopWebHostWithConfig(config.webHost);
-        await refreshDesktopRemoteControlConfig();
+        await requireDesktopHostService().refreshDesktopRemoteControlConfig();
       })();
     },
     onConfirmationRequested: () => {
       void (async () => {
         const config = await loadConfig();
         await syncDesktopWebHostWithConfig(config.webHost);
-        await refreshDesktopRemoteControlConfig();
+        await requireDesktopHostService().refreshDesktopRemoteControlConfig();
       })();
     },
   });
@@ -608,10 +618,10 @@ function workspaceWindowIdForWebContents(webContents: Electron.WebContents): str
 }
 
 async function invokeMainDesktopHostCommand(
-  command: Parameters<typeof invokeDesktopHostCommand>[0],
+  command: Parameters<DesktopHostServiceModule["invokeDesktopHostCommand"]>[0],
   payload?: unknown,
 ) {
-  const result = await invokeDesktopHostCommand(command, payload);
+  const result = await requireDesktopHostService().invokeDesktopHostCommand(command, payload);
   const shouldSyncWebHost =
     (command === "bootstrap" || command === "updateConfig") && isDesktopSnapshot(result);
   if (shouldSyncWebHost) {
@@ -753,7 +763,10 @@ function refreshWindowsJumpList(): void {
   }
   windowsJumpListRefreshTimer = setTimeout(() => {
     windowsJumpListRefreshTimer = undefined;
-    void syncWindowsJumpList(resolveWindowIconPath());
+    void syncWindowsJumpList(
+      () => requireDesktopHostService().invokeDesktopHostCommand("listSessions"),
+      resolveWindowIconPath(),
+    );
   }, WINDOWS_JUMP_LIST_REFRESH_COALESCE_MS);
 }
 
@@ -1359,19 +1372,21 @@ async function createMainWindow(): Promise<BrowserWindow> {
 
 if (gotSpiritSingleInstanceLock) {
   app.whenReady().then(async () => {
+    const desktopHostService = await loadDesktopHostService();
+    desktopHostService.setDesktopExtensionHostAdapter(desktopExtensionHostAdapter);
     setApprovalNotificationHandler(handleApprovalNotificationAction);
     setNotificationReplyHandler(handleNotificationReply);
     registerScreenLockPresence();
     registerWindowsToastActivationHandler();
     installMcpAppSandboxProtocolHandler({ devServerUrl: DEV_SERVER_URL });
-    setDesktopMcpAppSandboxUrlProvider(() => MCP_APP_DESKTOP_SANDBOX_URL);
+    desktopHostService.setDesktopMcpAppSandboxUrlProvider(() => MCP_APP_DESKTOP_SANDBOX_URL);
     installSpiritGeneratedAssetProtocolHandler({
       resolveManagedGeneratedAssetPath,
       videoPreviewMimeType,
       imagePreviewMimeType,
-      resolveExtensionViewFile: resolveDesktopExtensionViewFile,
-      resolveExtensionTabFile: resolveDesktopExtensionTabFile,
-      resolveExtensionIconFile: resolveDesktopExtensionIconFile,
+      resolveExtensionViewFile: desktopHostService.resolveDesktopExtensionViewFile,
+      resolveExtensionTabFile: desktopHostService.resolveDesktopExtensionTabFile,
+      resolveExtensionIconFile: desktopHostService.resolveDesktopExtensionIconFile,
       resolveExtensionPageRuntimePath: () =>
         path.join(rendererDistPath(), "extension-ui", "page-runtime.js"),
     });
@@ -1382,7 +1397,7 @@ if (gotSpiritSingleInstanceLock) {
     handleWindowsLaunchArgv(process.argv);
     setDesktopApplicationMenu();
 
-    setDesktopNotificationAdapter({
+    desktopHostService.setDesktopNotificationAdapter({
       isAway: () => Promise.resolve(getAppAwayFromUser()),
       show: async (payload) => {
         const shown = await showDesktopNotification(payload);
@@ -1414,7 +1429,7 @@ if (gotSpiritSingleInstanceLock) {
       }
     });
 
-    unsubscribeDesktopDreamUpdates = subscribeDesktopDreamUpdates((snapshot) => {
+    unsubscribeDesktopDreamUpdates = desktopHostService.subscribeDesktopDreamUpdates((snapshot) => {
       for (const window of BrowserWindow.getAllWindows()) {
         // A crashed webContents cannot receive IPC (sending throws EPIPE); the crash page
         // reload re-enables delivery, so skipping here is safe.
@@ -1442,15 +1457,17 @@ if (gotSpiritSingleInstanceLock) {
       }
     });
 
-    unsubscribeDesktopAutomationsUpdates = subscribeDesktopAutomationsUpdates((snapshot) => {
-      for (const window of BrowserWindow.getAllWindows()) {
-        if (!window.isDestroyed()) {
-          window.webContents.send("desktop:automations-updated", snapshot);
+    unsubscribeDesktopAutomationsUpdates = desktopHostService.subscribeDesktopAutomationsUpdates(
+      (snapshot) => {
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (!window.isDestroyed()) {
+            window.webContents.send("desktop:automations-updated", snapshot);
+          }
         }
-      }
-    });
+      },
+    );
 
-    unsubscribeDesktopTasksUpdates = subscribeDesktopTasksUpdates((items) => {
+    unsubscribeDesktopTasksUpdates = desktopHostService.subscribeDesktopTasksUpdates((items) => {
       for (const window of BrowserWindow.getAllWindows()) {
         if (!window.isDestroyed()) {
           window.webContents.send("desktop:tasks-updated", items);
@@ -1458,14 +1475,16 @@ if (gotSpiritSingleInstanceLock) {
       }
     });
 
-    unsubscribeDesktopSessionListUpdates = subscribeDesktopSessionListUpdates(() => {
-      refreshWindowsJumpList();
-      refreshStatusTray();
-      refreshMacOSDockMenu();
-    });
+    unsubscribeDesktopSessionListUpdates = desktopHostService.subscribeDesktopSessionListUpdates(
+      () => {
+        refreshWindowsJumpList();
+        refreshStatusTray();
+        refreshMacOSDockMenu();
+      },
+    );
 
-    unsubscribeDesktopWorkspaceToolTabsUpdates = subscribeDesktopWorkspaceToolTabsUpdates(
-      (windowId, snapshot) => {
+    unsubscribeDesktopWorkspaceToolTabsUpdates =
+      desktopHostService.subscribeDesktopWorkspaceToolTabsUpdates((windowId, snapshot) => {
         for (const window of BrowserWindow.getAllWindows()) {
           if (
             !window.isDestroyed() &&
@@ -1474,30 +1493,32 @@ if (gotSpiritSingleInstanceLock) {
             window.webContents.send("desktop:workspace-tool-tabs-updated", snapshot);
           }
         }
+      });
+
+    unsubscribeDesktopExtensionTabEvents = desktopHostService.subscribeDesktopExtensionTabEvents(
+      (event) => {
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (
+            !window.isDestroyed() &&
+            workspaceWindowIdForWebContents(window.webContents) === event.windowId
+          ) {
+            window.webContents.send("desktop:extension-tab-event", event);
+          }
+        }
       },
     );
 
-    unsubscribeDesktopExtensionTabEvents = subscribeDesktopExtensionTabEvents((event) => {
-      for (const window of BrowserWindow.getAllWindows()) {
-        if (
-          !window.isDestroyed() &&
-          workspaceWindowIdForWebContents(window.webContents) === event.windowId
-        ) {
-          window.webContents.send("desktop:extension-tab-event", event);
+    unsubscribeDesktopExtensionWebViewEvents =
+      desktopHostService.subscribeDesktopExtensionWebViewEvents((event) => {
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (
+            !window.isDestroyed() &&
+            workspaceWindowIdForWebContents(window.webContents) === event.windowId
+          ) {
+            window.webContents.send("desktop:extension-web-view-event", event);
+          }
         }
-      }
-    });
-
-    unsubscribeDesktopExtensionWebViewEvents = subscribeDesktopExtensionWebViewEvents((event) => {
-      for (const window of BrowserWindow.getAllWindows()) {
-        if (
-          !window.isDestroyed() &&
-          workspaceWindowIdForWebContents(window.webContents) === event.windowId
-        ) {
-          window.webContents.send("desktop:extension-web-view-event", event);
-        }
-      }
-    });
+      });
 
     ipcMain.handle("desktop:extension-web-view", (event, request) =>
       extensionWebViewManager.handleRenderer(
@@ -1509,7 +1530,11 @@ if (gotSpiritSingleInstanceLock) {
 
     ipcMain.handle(
       "desktop:invoke",
-      (event, command: Parameters<typeof invokeDesktopHostCommand>[0], payload?: unknown) => {
+      (
+        event,
+        command: Parameters<DesktopHostServiceModule["invokeDesktopHostCommand"]>[0],
+        payload?: unknown,
+      ) => {
         if (
           command === "getWorkspaceToolTabs" ||
           command === "syncWorkspaceToolTabs" ||
@@ -1985,7 +2010,10 @@ if (gotSpiritSingleInstanceLock) {
       await focusOrCreateSpiritDesktopWindows();
       await handleSpiritOpenSessionFromProtocol(sessionId);
     };
+    const listSessionsForQuickMenu = () =>
+      desktopHostService.invokeDesktopHostCommand("listSessions");
     bindStatusTrayDeps({
+      listSessions: listSessionsForQuickMenu,
       focusOrCreateMainWindow: focusOrCreateSpiritDesktopWindows,
       openSession: openSessionFromQuickMenu,
       newSession: async () => {
@@ -2002,6 +2030,7 @@ if (gotSpiritSingleInstanceLock) {
       },
     });
     bindMacOSDockMenuDeps({
+      listSessions: listSessionsForQuickMenu,
       openSession: openSessionFromQuickMenu,
     });
     try {
@@ -2031,6 +2060,9 @@ if (gotSpiritSingleInstanceLock) {
 }
 
 app.on("before-quit", (event) => {
+  if (!gotSpiritSingleInstanceLock) {
+    return;
+  }
   if (statusTrayRefreshTimer !== undefined) {
     clearTimeout(statusTrayRefreshTimer);
     statusTrayRefreshTimer = undefined;
@@ -2057,13 +2089,17 @@ app.on("before-quit", (event) => {
   unsubscribeDesktopExtensionWebViewEvents = undefined;
   unsubscribeDesktopRemoteControl?.();
   unsubscribeDesktopRemoteControl = undefined;
-  if (quittingAfterDesktopWebHostStop && desktopHostShutdownComplete) {
+  if (
+    !desktopHostServiceModule ||
+    (quittingAfterDesktopWebHostStop && desktopHostShutdownComplete)
+  ) {
     return;
   }
 
   event.preventDefault();
   quittingAfterDesktopWebHostStop = true;
-  desktopHostShutdownPromise ??= shutdownDesktopHostService().finally(() => {
+  const hostService = desktopHostServiceModule;
+  desktopHostShutdownPromise ??= hostService.shutdownDesktopHostService().finally(() => {
     desktopHostShutdownComplete = true;
   });
   void Promise.resolve(desktopHostShutdownPromise).finally(() => {

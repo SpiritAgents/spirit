@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 
 import { Menu, Tray, app, nativeImage, type MenuItemConstructorOptions } from "electron";
 
-import { invokeDesktopHostCommand } from "@spiritagent/workbench/host/service";
 import { loadConfig } from "@spiritagent/sessions/host/storage";
 import i18nHost from "../src/lib/i18n-host.js";
 import type { SessionListItem } from "../src/types.js";
@@ -14,6 +13,7 @@ import { buildRecentSessionMenuItems } from "./session-menu-items.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export type StatusTrayDeps = {
+  listSessions: () => Promise<unknown>;
   focusOrCreateMainWindow: () => void | Promise<void>;
   openSession: (sessionId: string) => void | Promise<void>;
   newSession: () => void | Promise<void>;
@@ -151,7 +151,7 @@ async function syncStatusTrayUnlocked(deps: StatusTrayDeps, generation: number):
 
   let sessions: SessionListItem[] = [];
   try {
-    const listed = await invokeDesktopHostCommand("listSessions");
+    const listed = await deps.listSessions();
     sessions = Array.isArray(listed) ? (listed as SessionListItem[]) : [];
   } catch (error) {
     console.warn("[spirit-desktop] status tray listSessions failed:", error);
