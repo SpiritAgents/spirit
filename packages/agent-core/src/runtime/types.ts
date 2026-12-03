@@ -666,6 +666,7 @@ export interface PendingStreamingRound<State, ToolRequest> {
   autoReviewArgFingerprints: Map<string, string>;
   completion: ToolAgentRoundCompletion<State> | undefined;
   completionHandled: boolean;
+  receivedStreamEvent: boolean;
   streamEnded: boolean;
   streamConsumerFinished: boolean;
   emptyAssistantRetries: number;

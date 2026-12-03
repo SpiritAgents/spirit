@@ -37,6 +37,7 @@ import {
   type ScriptedState,
   type ScriptedToolRequest,
 } from "./harness.js";
+import { STREAM_STALL_TIMEOUT_MS } from "../../../../runtime/constants.js";
 import type {
   JsonValue,
   LlmTransport,
@@ -399,7 +400,7 @@ export async function runStreamingCase(): Promise<RuntimeParityCaseResult> {
   await timeoutRuntime.startUserTurnStreaming("Please wait for the timeout");
   await flushMicrotasks();
   await timeoutRuntime.poll();
-  timeoutRuntime.handleStreamStallTimeout(Date.now() + 25_000);
+  timeoutRuntime.handleStreamStallTimeout(Date.now() + STREAM_STALL_TIMEOUT_MS + 5_000);
   const drainedTimeoutEvents = timeoutRuntime.drainEvents();
   if (
     !drainedTimeoutEvents.some(
@@ -891,7 +892,7 @@ export async function runStreamingCase(): Promise<RuntimeParityCaseResult> {
   });
 
   await noTimeoutRuntime.startUserTurnStreaming("This is a tool round");
-  noTimeoutRuntime.handleStreamStallTimeout(Date.now() + 25_000);
+  noTimeoutRuntime.handleStreamStallTimeout(Date.now() + STREAM_STALL_TIMEOUT_MS + 5_000);
   if (!noTimeoutRuntime.isBusy()) {
     throw new Error("tool round timeout smoke should not time out before the decision completes.");
   }
