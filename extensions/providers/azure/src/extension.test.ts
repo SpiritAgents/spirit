@@ -15,7 +15,6 @@ import {
   isValidAzureResourceName,
 } from "./azure-resource.js";
 import { activate, AZURE_PROVIDER_ID } from "./extension.js";
-import { migrateLegacyAzureConfig } from "./migrate.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -155,7 +154,7 @@ describe("azure provider extension", () => {
     assert.ok(capturedHeaders.some((h) => h["api-key"] === "az-live-key"));
   });
 
-  it("validates resourceName and migrates legacy Azure configs", () => {
+  it("validates resourceName and derives Azure endpoints", () => {
     assert.equal(isValidAzureResourceName("my-resource-01"), true);
     assert.equal(isValidAzureResourceName("-bad"), false);
     assert.equal(isValidAzureResourceName("a"), false);
@@ -175,14 +174,5 @@ describe("azure provider extension", () => {
         ),
       (err: unknown) => err instanceof ProviderContractError && err.kind === "invalid-request",
     );
-
-    const migrated = migrateLegacyAzureConfig({
-      id: "azure",
-      apiBase: "https://acme-ai.openai.azure.com/openai/v1",
-      options: { reasoningSummary: true },
-    });
-    assert.deepEqual(migrated, {
-      config: { resourceName: "acme-ai" },
-    });
   });
 });

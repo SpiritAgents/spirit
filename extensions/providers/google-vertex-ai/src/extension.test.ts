@@ -11,13 +11,15 @@ import {
 
 import { listVertexPublisherModels, parseVertexCatalogPayload } from "./catalog.js";
 import {
-  DEFAULT_VERTEX_EXPRESS_BASE_URL,
   extractVertexProjectAndLocationFromApiBase,
   vertexApiBaseFromProjectAndLocation,
 } from "./endpoints.js";
 import { activate, GOOGLE_VERTEX_AI_PROVIDER_ID } from "./extension.js";
-import { migrateLegacyVertexConfig } from "./migrate.js";
-import { buildGeminiThinkingConfigForEffort } from "./vertex-stream.js";
+import {
+  buildGeminiThinkingConfigForEffort,
+  buildVertexModelMessages,
+  buildVertexTurnProviderOptions,
+} from "./vertex-stream.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -205,7 +207,7 @@ describe("google-vertex-ai provider extension", () => {
     assert.equal(models[1]?.contextLength, 1048576);
   });
 
-  it("parses endpoints, thinking config, catalog payloads, and migrates legacy configs", () => {
+  it("parses endpoints, thinking config, and catalog payloads", () => {
     assert.equal(
       vertexApiBaseFromProjectAndLocation("my-proj", "global"),
       "https://aiplatform.googleapis.com/v1/projects/my-proj/locations/global",
@@ -227,28 +229,94 @@ describe("google-vertex-ai provider extension", () => {
     });
     assert.equal(parsed.length, 1);
     assert.equal(parsed[0]?.name, "gemini-2.5-pro");
+  });
 
-    const migratedSa = migrateLegacyVertexConfig({
-      id: "google-vertex-ai",
-      apiBase:
-        "https://europe-west4-aiplatform.googleapis.com/v1/projects/acme-prod/locations/europe-west4",
+  it("selects lowest allowed effort on code-completion and thinking-off, replays producer-scoped thoughtSignature, and avoids undeclared serviceAccountJson slot", async () => {
+    const turnFor = (
+      modelName: string,
+      purpose: "agent" | "code-completion",
+      knobs: { thinking?: boolean } = {},
+    ) =>
+      buildVertexTurnProviderOptions({
+        purpose,
+        model: { name: modelName, profile: undefined },
+        knobs,
+        system: [],
+        messages: [],
+        tools: [],
+        signal: new AbortController().signal,
+      });
+
+    assert.deepEqual(turnFor("gemini-2.5-flash", "code-completion"), {
+      vertex: { thinkingConfig: { thinkingBudget: 0 } },
     });
-    assert.deepEqual(migratedSa, {
-      config: {
-        authMode: "service-account",
-        project: "acme-prod",
-        location: "europe-west4",
-      },
-      credentialSlotRename: {
-        vertexClientEmail: "clientEmail",
-        vertexPrivateKey: "privateKey",
-      },
+    assert.deepEqual(turnFor("gemini-2.5-pro", "code-completion"), {
+      vertex: { thinkingConfig: { thinkingBudget: 1024, includeThoughts: true } },
+    });
+    assert.deepEqual(turnFor("gemini-3-flash-preview", "code-completion"), {
+      vertex: { thinkingConfig: { thinkingLevel: "minimal" } },
+    });
+    assert.deepEqual(turnFor("gemini-3.7-flash", "code-completion"), {
+      vertex: { thinkingConfig: { thinkingLevel: "low", includeThoughts: true } },
+    });
+    assert.deepEqual(turnFor("gemini-3.1-pro-preview", "agent", { thinking: false }), {
+      vertex: { thinkingConfig: { thinkingLevel: "low", includeThoughts: true } },
+    });
+    assert.deepEqual(turnFor("gemini-4-neon", "code-completion"), {
+      vertex: { thinkingConfig: { thinkingLevel: "low", includeThoughts: true } },
     });
 
-    const migratedExpress = migrateLegacyVertexConfig({
-      id: "google-vertex-ai",
-      apiBase: DEFAULT_VERTEX_EXPRESS_BASE_URL,
+    const assistantWithSig = {
+      role: "assistant" as const,
+      content: [
+        {
+          type: "tool-call" as const,
+          toolCallId: "tc_1",
+          toolName: "read_file",
+          arguments: { path: "a.ts" },
+        },
+      ],
+      providerState: {
+        producer: { instanceId: "google-vertex-ai", model: "gemini-3.1-pro-preview" },
+        data: {
+          toolCallSignatures: { tc_1: "sig-abc" },
+          reasoningParts: [{ type: "reasoning", text: "Plan", thoughtSignature: "sig-r1" }],
+        },
+      },
+    };
+
+    const replayedSame = await buildVertexModelMessages({
+      messages: [assistantWithSig],
+      assets: createTestContext({}).assets,
+      producerScope: { instanceId: "google-vertex-ai", model: "gemini-3.1-pro-preview" },
     });
-    assert.deepEqual(migratedExpress.config, { authMode: "express" });
+    const sameContent = (replayedSame[0] as { content: Array<Record<string, unknown>> }).content;
+    assert.deepEqual(sameContent[0]?.providerOptions, { vertex: { thoughtSignature: "sig-r1" } });
+    assert.deepEqual(sameContent[1]?.providerOptions, { vertex: { thoughtSignature: "sig-abc" } });
+
+    const replayedForeign = await buildVertexModelMessages({
+      messages: [assistantWithSig],
+      assets: createTestContext({}).assets,
+      producerScope: { instanceId: "other-instance", model: "gemini-3.1-pro-preview" },
+    });
+    const foreignContent = (replayedForeign[0] as { content: Array<Record<string, unknown>> })
+      .content;
+    assert.equal(foreignContent.length, 1);
+    assert.equal(foreignContent[0]?.providerOptions, undefined);
+
+    // Ensure service-account resolution never queries undeclared `serviceAccountJson` slot
+    const requestedSlots: string[] = [];
+    const ctx = createTestContext({
+      authMode: "service-account",
+      project: "demo-proj",
+      location: "us-central1",
+    });
+    ctx.credentials.get = async (slot) => {
+      requestedSlots.push(slot);
+      return undefined;
+    };
+    const instance = await activate().providers[GOOGLE_VERTEX_AI_PROVIDER_ID].createInstance(ctx);
+    await assert.rejects(() => instance.testConnection!(new AbortController().signal));
+    assert.deepEqual(requestedSlots.sort(), ["clientEmail", "privateKey"]);
   });
 });

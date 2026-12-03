@@ -14,9 +14,8 @@ import {
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 
-import { DEFAULT_GROQ_BASE_URL, migrateLegacyGroqConfig } from "./migrate.js";
-
 export const GROQ_PROVIDER_ID = "groq";
+export const DEFAULT_GROQ_BASE_URL = "https://api.groq.com/openai/v1";
 
 const GROQ_NON_CHAT_PATTERNS = [/^whisper-/iu, /^distil-whisper-/iu, /^playai-tts/iu] as const;
 
@@ -191,6 +190,30 @@ function createGroqInstance(ctx: ProviderInstanceContext): ProviderInstance {
         ...(apiKey !== undefined ? { apiKey } : {}),
         fetch,
       })(modelName),
+    buildProviderOptions: (request) => {
+      const modelName = request.model.name;
+      const supportedEfforts =
+        request.model.profile?.effort?.values ?? groqSupportedReasoningEfforts(modelName);
+      const isGptOss =
+        GROQ_GPT_OSS_REASONING_MODEL_IDS.has(modelName) || modelName.startsWith("openai/gpt-oss-");
+
+      if (request.purpose === "code-completion") {
+        if (isGptOss) {
+          return { groq: { reasoningEffort: "low" } };
+        }
+        if (supportedEfforts?.includes("none")) {
+          return { groq: { reasoningEffort: "none" } };
+        }
+        return { groq: { reasoningEffort: undefined } };
+      }
+
+      // "default" is wire-neutral on Groq (omits reasoning_effort).
+      if ((request.knobs.effort as string | undefined) === "default") {
+        return { groq: { reasoningEffort: undefined } };
+      }
+
+      return undefined;
+    },
   });
 
   async function fetchModelsPayload(signal: AbortSignal): Promise<unknown> {
@@ -250,9 +273,6 @@ function createGroqInstance(ctx: ProviderInstanceContext): ProviderInstance {
 export const groqProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createGroqInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyGroqConfig(input);
   },
 };
 

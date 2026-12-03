@@ -1,4 +1,3 @@
-import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAI } from "@ai-sdk/openai";
 import type { ToolSet } from "ai";
 
@@ -12,13 +11,11 @@ import {
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
-import { createMessagesPreset } from "@spiritagent/provider/presets/messages";
-import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
+import { resolveMetaBaseUrl } from "./endpoints.js";
 import { createMetaResponsesFileIdFetch, rewriteMetaResponsesAssets } from "./file-upload.js";
 import { createMetaImageGeneration } from "./image-generation.js";
-import { migrateLegacyMetaConfig, readMetaProtocol, resolveMetaBaseUrl } from "./migrate.js";
 
 export const META_PROVIDER_ID = "meta";
 
@@ -113,7 +110,6 @@ export function parseMetaCatalogPayload(payload: unknown): ModelProfile[] {
 }
 
 function createMetaInstance(ctx: ProviderInstanceContext): ProviderInstance {
-  const protocol = readMetaProtocol(ctx.config);
   const baseUrl = resolveMetaBaseUrl(ctx.config);
   const webSearchEnabled =
     typeof ctx.config.webSearchEnabled === "boolean" ? ctx.config.webSearchEnabled : true;
@@ -137,55 +133,32 @@ function createMetaInstance(ctx: ProviderInstanceContext): ProviderInstance {
     fetch: ctx.fetch,
   });
 
-  const anthropicToolClient = createAnthropic({
-    baseURL: baseUrl,
-    apiKey: "placeholder",
-    fetch: ctx.fetch,
-  });
-
   const responsesFetch = createMetaResponsesFileIdFetch(ctx.fetch);
 
-  const facets =
-    protocol === "messages"
-      ? createMessagesPreset(ctx, {
-          baseUrl,
-          apiKey: requireApiKey,
-          buildExtraTools: (request): ToolSet | undefined => {
-            if (!webSearchEnabled || request.purpose !== "agent") {
-              return undefined;
-            }
-            return {
-              web_search: anthropicToolClient.tools.webSearch_20250305(),
-            };
-          },
-          isProviderBuiltinToolName: (name) =>
-            name === "web_search" || name.startsWith("web_search_"),
-          providerBuiltinToolLabel: (name) =>
-            name === "web_search" || name.startsWith("web_search_") ? "Web Search" : name,
-        })
-      : protocol === "chat-completions"
-        ? createChatCompletionsPreset(ctx, {
-            name: "meta",
-            baseUrl,
-            apiKey: requireApiKey,
-          })
-        : createResponsesPreset(ctx, {
-            baseUrl,
-            apiKey: requireApiKey,
-            fetch: responsesFetch,
-            storedState: false,
-            reasoningSummary: "auto",
-            buildExtraTools: (request): ToolSet | undefined => {
-              if (!webSearchEnabled || request.purpose !== "agent") {
-                return undefined;
-              }
-              return {
-                web_search: openaiToolClient.tools.webSearch(),
-              };
-            },
-            isProviderBuiltinToolName: (name) => name === "web_search",
-            providerBuiltinToolLabel: (name) => (name === "web_search" ? "Web Search" : name),
-          });
+  const facets = createResponsesPreset(ctx, {
+    baseUrl,
+    apiKey: requireApiKey,
+    fetch: responsesFetch,
+    storedState: false,
+    reasoningSummary: "auto",
+    forceReasoning: true,
+    buildProviderOptions: () => ({
+      openai: {
+        forceReasoning: true,
+        passThroughUnsupportedFiles: true,
+      },
+    }),
+    buildExtraTools: (request): ToolSet | undefined => {
+      if (!webSearchEnabled || request.purpose !== "agent") {
+        return undefined;
+      }
+      return {
+        web_search: openaiToolClient.tools.webSearch(),
+      };
+    },
+    isProviderBuiltinToolName: (name) => name === "web_search",
+    providerBuiltinToolLabel: (name) => (name === "web_search" ? "Web Search" : name),
+  });
 
   const imageGeneration = createMetaImageGeneration(ctx, {
     baseUrl,
@@ -231,17 +204,15 @@ function createMetaInstance(ctx: ProviderInstanceContext): ProviderInstance {
   return {
     chat: {
       async *streamTurn(request) {
-        const needsUpload =
-          protocol === "responses" &&
-          request.messages.some(
-            (msg) =>
-              msg.role === "user" &&
-              msg.content.some(
-                (part) =>
-                  (part.type === "file" || part.type === "video" || part.type === "audio") &&
-                  part.asset,
-              ),
-          );
+        const needsUpload = request.messages.some(
+          (msg) =>
+            msg.role === "user" &&
+            msg.content.some(
+              (part) =>
+                (part.type === "file" || part.type === "video" || part.type === "audio") &&
+                part.asset,
+            ),
+        );
         if (!needsUpload) {
           yield* facets.chat.streamTurn(request);
           return;
@@ -293,9 +264,6 @@ function createMetaInstance(ctx: ProviderInstanceContext): ProviderInstance {
 export const metaProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createMetaInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyMetaConfig(input);
   },
 };
 

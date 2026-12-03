@@ -4,7 +4,7 @@ import { mkdir, open, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
 
 import { keyringStore, type KeyringStore } from "./credentials/keyring-store.js";
-import type { ProviderCredentialChannel } from "./provider-config-v2.js";
+import type { ProviderCredentialChannel } from "./provider-config.js";
 
 export const PROVIDER_KEYRING_SERVICE = "Spirit";
 
@@ -333,28 +333,4 @@ export async function deleteAllProviderInstanceCredentialsLocked(
   for (const slot of uniqueSlots) {
     await deleteProviderCredentialSlotLocked(spiritDataDir, instanceId, slot, options);
   }
-}
-
-/**
- * Migrates a keyring entry (including sharded values transparently via `getKeyringPassword` /
- * `setKeyringPassword`) from `oldAccount` to `newAccount`, deleting `oldAccount` and its shards
- * only after `newAccount` is persisted.
- */
-export function migrateProviderKeyringAccount(
-  oldAccount: string,
-  newAccount: string,
-  options: { service?: string; store?: KeyringStore } = {},
-): boolean {
-  if (oldAccount === newAccount) {
-    return false;
-  }
-  const service = options.service ?? PROVIDER_KEYRING_SERVICE;
-  const store = options.store ?? keyringStore();
-  const value = store.getPassword(service, oldAccount);
-  if (value === undefined) {
-    return false;
-  }
-  store.setPassword(service, newAccount, value);
-  store.deletePassword(service, oldAccount);
-  return true;
 }

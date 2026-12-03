@@ -6,7 +6,6 @@ import { afterEach, describe, it } from "vitest";
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
 
 import { activate, ANTHROPIC_PROVIDER_ID, parseAnthropicCatalogPayload } from "./extension.js";
-import { migrateLegacyAnthropicConfig } from "./migrate.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -212,7 +211,7 @@ describe("anthropic provider extension", () => {
     assert.equal(text, "Hello from Claude.");
   });
 
-  it("omits web_search when disabled and migrates legacy config", async () => {
+  it("omits web_search when disabled and parses catalog payload", async () => {
     const messageBodies: Array<Record<string, unknown>> = [];
     const { baseUrl } = await startServer(async (req, res) => {
       const chunks: Buffer[] = [];
@@ -268,13 +267,77 @@ describe("anthropic provider extension", () => {
       data: [{ id: "claude-opus-4-6" }],
     });
     assert.equal(parsed[0]?.name, "claude-opus-4-6");
+  });
 
-    const migrated = migrateLegacyAnthropicConfig({
-      id: "anthropic",
-      apiBase: "https://api.anthropic.com/v1/",
+  it("enables toolStreaming, maps fast serviceTier to speed, and uses adaptive thinking for adaptive-only Claude models", async () => {
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    const capturedBetas: Array<string | string[] | undefined> = [];
+
+    const { baseUrl } = await startServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      capturedBodies.push(
+        JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>,
+      );
+      capturedBetas.push(req.headers["anthropic-beta"]);
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(
+        `event: message_start\ndata: ${JSON.stringify({
+          type: "message_start",
+          message: {
+            id: "msg_fast_1",
+            type: "message",
+            role: "assistant",
+            model: "claude-opus-4-8",
+            content: [],
+            stop_reason: null,
+            usage: { input_tokens: 5, output_tokens: 1 },
+          },
+        })}\n\n`,
+      );
+      res.write(
+        `event: message_delta\ndata: ${JSON.stringify({
+          type: "message_delta",
+          delta: { stop_reason: "end_turn" },
+          usage: { output_tokens: 1 },
+        })}\n\n`,
+      );
+      res.write(`event: message_stop\ndata: ${JSON.stringify({ type: "message_stop" })}\n\n`);
+      res.end();
     });
-    assert.deepEqual(migrated, {
-      config: { baseUrl: "https://api.anthropic.com/v1", webSearchEnabled: true },
-    });
+
+    const instance = await activate().providers[ANTHROPIC_PROVIDER_ID].createInstance(
+      createTestContext({ baseUrl, webSearchEnabled: false }),
+    );
+    const events: ProviderStreamEvent[] = [];
+    for await (const ev of instance.chat!.streamTurn({
+      purpose: "agent",
+      model: { name: "claude-opus-4-8", profile: undefined },
+      knobs: { thinking: true, effort: "high", serviceTier: "fast" },
+      system: ["Be brief."],
+      messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
+      tools: [
+        {
+          name: "read_file",
+          description: "Read a file",
+          inputSchema: { type: "object", properties: { path: { type: "string" } } },
+        },
+      ],
+      signal: new AbortController().signal,
+    })) {
+      events.push(ev);
+    }
+
+    assert.ok(events.some((e) => e.type === "finish"));
+    const betaHeader = Array.isArray(capturedBetas[0])
+      ? capturedBetas[0].join(",")
+      : String(capturedBetas[0] ?? "");
+    assert.match(betaHeader, /fast-mode/u);
+    assert.equal(capturedBodies[0]?.speed, "fast");
+    assert.equal(capturedBodies[0]?.service_tier, undefined);
+    assert.deepEqual(capturedBodies[0]?.thinking, { type: "adaptive", display: "summarized" });
+    const sentTools = capturedBodies[0]?.tools as Array<Record<string, unknown>> | undefined;
+    assert.equal(sentTools?.[0]?.eager_input_streaming, true);
+    assert.deepEqual(sentTools?.[0]?.cache_control, { type: "ephemeral" });
   });
 });

@@ -6,7 +6,6 @@ import { afterEach, describe, it } from "vitest";
 import type { ProviderInstance, ProviderInstanceContext } from "@spiritagent/provider";
 
 import { activate, NEBIUS_PROVIDER_ID, parseNebiusCatalogPayload } from "./extension.js";
-import { migrateLegacyNebiusConfig } from "./migrate.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -189,24 +188,58 @@ describe("nebius-token-factory provider extension", () => {
     assert.equal(await collectText(responsesInstance), "Nebius responses.");
   });
 
-  it("rejects non-text outputs and migrates legacy Nebius config", () => {
+  it("rejects non-text outputs", () => {
     assert.deepEqual(
       parseNebiusCatalogPayload({
         data: [{ id: "example/img", architecture: { modality: "text->image" } }],
       }),
       [],
     );
+  });
 
-    const migrated = migrateLegacyNebiusConfig({
-      id: "nebius-token-factory",
-      apiBase: "https://api.tokenfactory.nebius.com/v1",
-      transportKind: "open-responses",
+  it("forces reasoning on Responses for non-bare-OpenAI model IDs when effort is requested", async () => {
+    const responsesBodies: Array<Record<string, unknown>> = [];
+    const { baseUrl } = await startServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      if (req.url === "/v1/responses" && req.method === "POST") {
+        responsesBodies.push(
+          JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>,
+        );
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write(
+          `event: response.completed\ndata: ${JSON.stringify({
+            type: "response.completed",
+            response: {
+              id: "resp_nb_reason",
+              status: "completed",
+              usage: { input_tokens: 3, output_tokens: 2 },
+            },
+          })}\n\n`,
+        );
+        res.end();
+        return;
+      }
+      res.writeHead(404);
+      res.end();
     });
-    assert.deepEqual(migrated, {
-      config: {
-        protocol: "openai-responses",
-        baseUrl: "https://api.tokenfactory.nebius.com/v1",
-      },
-    });
+
+    const instance = await activate().providers[NEBIUS_PROVIDER_ID].createInstance(
+      createTestContext({ protocol: "responses", baseUrl }),
+    );
+    for await (const _event of instance.chat!.streamTurn({
+      purpose: "agent",
+      model: { name: "openai/gpt-5.4", profile: undefined },
+      knobs: { effort: "high" },
+      system: [],
+      messages: [{ role: "user", content: [{ type: "text", text: "Think" }] }],
+      tools: [],
+      signal: new AbortController().signal,
+    })) {
+      // drain
+    }
+    const reasoning = responsesBodies[0]?.reasoning as Record<string, unknown> | undefined;
+    assert.equal(reasoning?.effort, "high");
+    assert.deepEqual(responsesBodies[0]?.include, ["reasoning.encrypted_content"]);
   });
 });

@@ -19,9 +19,9 @@ import {
   createTogetherVideoCapability,
   type VideoPollTiming,
 } from "./media.js";
-import { DEFAULT_TOGETHER_BASE_URL, migrateLegacyTogetherConfig } from "./migrate.js";
 
 export const TOGETHER_AI_PROVIDER_ID = "together-ai";
+export const DEFAULT_TOGETHER_BASE_URL = "https://api.together.ai/v1";
 
 const TOGETHER_LISTED_TYPES = new Set(["chat", "language", "image", "video"]);
 
@@ -238,9 +238,6 @@ export function createTogetherInstance(
 export const togetherAiProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createTogetherInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyTogetherConfig(input);
   },
 };
 

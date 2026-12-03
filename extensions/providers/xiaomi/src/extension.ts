@@ -9,46 +9,22 @@ import {
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
-import { createMessagesPreset } from "@spiritagent/provider/presets/messages";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
-import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
-
-import {
-  DEFAULT_XIAOMI_ANTHROPIC_BASE_URL,
-  DEFAULT_XIAOMI_OPENAI_BASE_URL,
-  defaultXiaomiBaseUrl,
-  migrateLegacyXiaomiConfig,
-  type XiaomiProtocol,
-} from "./migrate.js";
 
 export const XIAOMI_PROVIDER_ID = "xiaomi";
+export const DEFAULT_XIAOMI_OPENAI_BASE_URL = "https://api.xiaomimimo.com/v1";
 
 /** Xiaomi MiMo upstream `/models` returns no modality fields; multimodal models use a maintained allowlist. */
 const XIAOMI_MULTIMODAL_MODEL_IDS = new Set(["mimo-v2.5", "mimo-v2-omni"]);
 
 export interface XiaomiProviderConfig {
-  protocol: XiaomiProtocol;
   baseUrl: string;
 }
 
 export function readXiaomiProviderConfig(config: JsonObject): XiaomiProviderConfig {
-  const rawProtocol = config.protocol;
-  const protocol: XiaomiProtocol =
-    rawProtocol === "messages" ||
-    rawProtocol === "responses" ||
-    rawProtocol === "chat-completions"
-      ? rawProtocol
-      : "chat-completions";
   const rawBaseUrl = typeof config.baseUrl === "string" ? config.baseUrl.trim() : "";
-  const baseUrl = (rawBaseUrl || defaultXiaomiBaseUrl(protocol)).replace(/\/+$/u, "");
-  return { protocol, baseUrl };
-}
-
-function resolveXiaomiListingBaseUrl(baseUrl: string): string {
-  if (baseUrl === DEFAULT_XIAOMI_ANTHROPIC_BASE_URL) {
-    return DEFAULT_XIAOMI_OPENAI_BASE_URL;
-  }
-  return baseUrl;
+  const baseUrl = (rawBaseUrl || DEFAULT_XIAOMI_OPENAI_BASE_URL).replace(/\/+$/u, "");
+  return { baseUrl };
 }
 
 export function parseXiaomiCatalogPayload(payload: unknown): ModelProfile[] {
@@ -98,7 +74,6 @@ export function parseXiaomiCatalogPayload(payload: unknown): ModelProfile[] {
 
 function createXiaomiInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const parsed = readXiaomiProviderConfig(ctx.config);
-  const listingBaseUrl = resolveXiaomiListingBaseUrl(parsed.baseUrl);
 
   const requireApiKey = async (): Promise<string> => {
     const key = (await ctx.credentials.get("apiKey"))?.trim();
@@ -112,31 +87,42 @@ function createXiaomiInstance(ctx: ProviderInstanceContext): ProviderInstance {
     return key;
   };
 
-  const facets =
-    parsed.protocol === "messages"
-      ? createMessagesPreset(ctx, {
-          baseUrl: parsed.baseUrl,
-          apiKey: requireApiKey,
-        })
-      : parsed.protocol === "responses"
-        ? createResponsesPreset(ctx, {
-            baseUrl: parsed.baseUrl,
-            apiKey: requireApiKey,
-            storedState: false,
-            reasoningSummary: "auto",
-          })
-        : createChatCompletionsPreset(ctx, {
-            name: "xiaomi",
-            baseUrl: parsed.baseUrl,
-            apiKey: requireApiKey,
-            includeUsage: true,
-          });
+  const facets = createChatCompletionsPreset(ctx, {
+    name: "xiaomi",
+    baseUrl: parsed.baseUrl,
+    apiKey: requireApiKey,
+    includeUsage: true,
+    buildProviderOptions: (request) => {
+      const profileThinking = request.model.profile?.thinking;
+      const knownThinking = describeModelFromKnowledge(request.model.name)?.thinking;
+      const supportsThinkingSwitch =
+        (profileThinking !== undefined &&
+          "switchable" in profileThinking &&
+          profileThinking.switchable === true) ||
+        (knownThinking !== undefined &&
+          "switchable" in knownThinking &&
+          knownThinking.switchable === true);
+      const thinkingType: "enabled" | "disabled" | undefined =
+        request.purpose === "code-completion"
+          ? supportsThinkingSwitch
+            ? "disabled"
+            : undefined
+          : request.knobs.thinking === true
+            ? "enabled"
+            : request.knobs.thinking === false
+              ? "disabled"
+              : undefined;
+      return thinkingType !== undefined
+        ? { xiaomi: { thinking: { type: thinkingType } } }
+        : undefined;
+    },
+  });
 
   async function fetchModelsPayload(signal: AbortSignal): Promise<unknown> {
     const apiKey = await requireApiKey();
     let response: Response;
     try {
-      response = await ctx.fetch(`${listingBaseUrl}/models`, {
+      response = await ctx.fetch(`${parsed.baseUrl}/models`, {
         method: "GET",
         headers: {
           Accept: "application/json",
@@ -189,9 +175,6 @@ function createXiaomiInstance(ctx: ProviderInstanceContext): ProviderInstance {
 export const xiaomiProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createXiaomiInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyXiaomiConfig(input);
   },
 };
 

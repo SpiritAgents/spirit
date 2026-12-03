@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -12,13 +11,7 @@ import {
   collectHostedMcpServerTargets,
   createHostExtensionManager,
   installPreparedExtensionDirectory,
-  listInstalledExtensions,
 } from "./extensions.js";
-import {
-  createFileExtensionStateStore,
-  migrateDualTreeExtensions,
-  resolveExtensionPaths,
-} from "./storage.js";
 
 async function writePreparedExtension(
   dir: string,
@@ -68,148 +61,6 @@ async function writePreparedExtension(
     await writeFile(target, content, "utf8");
   }
 }
-
-test("migrateDualTreeExtensions converges desktop (priority) and cli trees into unified extensions/", async () => {
-  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ext-dual-tree-"));
-  try {
-    const desktopRoot = path.join(spiritDataDir, "extensions", "desktop");
-    const cliRoot = path.join(spiritDataDir, "extensions", "cli");
-
-    // Shared extension: desktop has v2.0.0 (enabled), cli has v1.0.0 (disabled).
-    await writePreparedExtension(path.join(desktopRoot, "personal", "shared-ext"), {
-      name: "shared-ext",
-      version: "2.0.0",
-      displayName: "Shared Desktop",
-      manifest: { supportedHosts: ["cli", "desktop"] },
-    });
-    await writePreparedExtension(path.join(cliRoot, "personal", "shared-ext"), {
-      name: "shared-ext",
-      version: "1.0.0",
-      displayName: "Shared CLI",
-      manifest: { supportedHosts: ["cli", "desktop"] },
-    });
-
-    // CLI-only extension: disabled in CLI.
-    await writePreparedExtension(path.join(cliRoot, "personal", "cli-only-ext"), {
-      name: "cli-only-ext",
-      version: "1.0.0",
-      displayName: "CLI Only",
-      manifest: { supportedHosts: ["cli"] },
-    });
-
-    // Desktop-only extension: disabled in desktop.
-    await writePreparedExtension(path.join(desktopRoot, "personal", "desktop-only-ext"), {
-      name: "desktop-only-ext",
-      version: "1.0.0",
-      displayName: "Desktop Only",
-      manifest: { supportedHosts: ["desktop"] },
-    });
-
-    // Legacy registry entries
-    await writeFile(
-      path.join(desktopRoot, "extensions.json"),
-      JSON.stringify({
-        entries: [
-          {
-            id: "personal/shared-ext",
-            relativePath: "personal/shared-ext",
-            installedAtUnixMs: 200,
-          },
-          {
-            id: "personal/desktop-only-ext",
-            relativePath: "personal/desktop-only-ext",
-            installedAtUnixMs: 210,
-          },
-        ],
-      }),
-    );
-    await writeFile(
-      path.join(cliRoot, "extensions.json"),
-      JSON.stringify({
-        entries: [
-          {
-            id: "personal/shared-ext",
-            relativePath: "personal/shared-ext",
-            installedAtUnixMs: 100,
-          },
-          {
-            id: "personal/cli-only-ext",
-            relativePath: "personal/cli-only-ext",
-            installedAtUnixMs: 110,
-          },
-        ],
-      }),
-    );
-
-    // Legacy toggle states
-    await writeFile(
-      path.join(desktopRoot, "extensions-state.json"),
-      JSON.stringify({ enabledOverrides: { "personal/desktop-only-ext": false } }),
-    );
-    await writeFile(
-      path.join(cliRoot, "extensions-state.json"),
-      JSON.stringify({
-        enabledOverrides: {
-          "personal/shared-ext": false,
-          "personal/cli-only-ext": false,
-        },
-      }),
-    );
-
-    // Legacy settings: desktop wins for shared-ext, cli preserved for cli-only-ext
-    const sharedSettingsName = `ext-${Buffer.from("personal/shared-ext", "utf8").toString("base64url")}.json`;
-    const cliSettingsName = `ext-${Buffer.from("personal/cli-only-ext", "utf8").toString("base64url")}.json`;
-    await mkdir(path.join(desktopRoot, "extension-state"), { recursive: true });
-    await mkdir(path.join(cliRoot, "extension-state"), { recursive: true });
-    await writeFile(
-      path.join(desktopRoot, "extension-state", sharedSettingsName),
-      JSON.stringify({ winner: "desktop" }),
-    );
-    await writeFile(
-      path.join(cliRoot, "extension-state", sharedSettingsName),
-      JSON.stringify({ winner: "cli" }),
-    );
-    await writeFile(
-      path.join(cliRoot, "extension-state", cliSettingsName),
-      JSON.stringify({ source: "cli" }),
-    );
-
-    const result = await migrateDualTreeExtensions(spiritDataDir);
-    assert.deepEqual(result, {
-      migrated: true,
-      mergedDesktopCount: 2,
-      mergedCliCount: 1,
-    });
-    assert.equal(existsSync(desktopRoot), false);
-    assert.equal(existsSync(cliRoot), false);
-
-    // Steady-state re-run is a no-op
-    assert.deepEqual(await migrateDualTreeExtensions(spiritDataDir), {
-      migrated: false,
-      mergedDesktopCount: 0,
-      mergedCliCount: 0,
-    });
-
-    const paths = resolveExtensionPaths({ spiritDataDir });
-    assert.equal(paths.extensionsDir, path.join(spiritDataDir, "extensions"));
-
-    const listed = await listInstalledExtensions({ spiritDataDir });
-    const byId = new Map(listed.map((item) => [item.id, item]));
-    assert.equal(byId.get("personal/shared-ext")?.manifest.version, "2.0.0");
-    assert.equal(byId.get("personal/shared-ext")?.installedAtUnixMs, 200);
-    // Desktop had shared-ext enabled (not in desktop enabledOverrides), so desktop wins over CLI disabled.
-    assert.equal(byId.get("personal/shared-ext")?.enabled, true);
-    assert.equal(byId.get("personal/desktop-only-ext")?.enabled, false);
-    assert.equal(byId.get("personal/cli-only-ext")?.enabled, false);
-    assert.equal(byId.get("personal/cli-only-ext")?.installedAtUnixMs, 110);
-
-    const store = createFileExtensionStateStore({ spiritDataDir });
-    assert.deepEqual(await store.loadSettings("personal/shared-ext"), { winner: "desktop" });
-    assert.deepEqual(await store.loadSettings("personal/cli-only-ext"), { source: "cli" });
-  } finally {
-    await rm(spiritDataDir, { recursive: true, force: true });
-  }
-});
 
 test("listInstalledExtensions caches manifests without rewriting extensions.json and supports per-request locale", async () => {
   const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ext-cache-"));

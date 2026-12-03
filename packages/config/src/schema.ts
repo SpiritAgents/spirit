@@ -3,15 +3,13 @@ import { join } from "node:path";
 
 import { writeJsonAtomic } from "./atomic-file.js";
 import {
-  isLegacyProviderConfigEntry,
-  isLegacySpiritConfig,
   validateExtensionProviderConfigShell,
   type ExtensionSpiritConfigCore,
   type ExtensionSpiritConfigFile,
   type ProviderCredentialChannel,
   type ProviderInstanceConfigEntry,
   type ProviderModelIntentEntry,
-} from "./provider-config-v2.js";
+} from "./provider-config.js";
 import { withSpiritConfigWriteLock } from "./write-lock.js";
 
 export const SPIRIT_CONFIG_SCHEMA_VERSION = 1 as const;
@@ -42,8 +40,6 @@ export type SpiritConfigCore = ExtensionSpiritConfigCore;
 export type SpiritConfigFile = ExtensionSpiritConfigFile;
 
 export {
-  isLegacyProviderConfigEntry,
-  isLegacySpiritConfig,
   validateExtensionProviderConfigShell,
   type ExtensionSpiritConfigCore,
   type ExtensionSpiritConfigFile,

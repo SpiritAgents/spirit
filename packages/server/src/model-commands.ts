@@ -4,16 +4,9 @@ import path from "node:path";
 import { buildFormattedDisplayTitlesFromIds } from "@spiritagent/api/display-title";
 import type { DesktopSnapshot } from "@spiritagent/api/types";
 import { writeJsonAtomic } from "@spiritagent/config/atomic-file";
-import {
-  isLegacySpiritConfig,
-  validateExtensionProviderConfigShell,
-} from "@spiritagent/config/provider-config";
+import { validateExtensionProviderConfigShell } from "@spiritagent/config/provider-config";
 import { withSpiritConfigWriteLock } from "@spiritagent/config/write-lock";
 import {
-  addModelCommand,
-  addProviderModelsCommand,
-  removeModelCommand,
-  disconnectProviderCommand,
   updateConfigCommand,
   type HostModelCommandContext,
 } from "@spiritagent/sessions/host/host-model-commands";
@@ -22,7 +15,6 @@ import {
   loadHostMetadata,
   runWithSpiritDataDir,
 } from "@spiritagent/sessions/host/storage";
-import { buildModelCatalogHints } from "@spiritagent/sessions/host/model-config";
 import {
   assertSpiritConfigSchemaVersion,
   SPIRIT_CONFIG_SCHEMA_VERSION,
@@ -87,12 +79,7 @@ async function executeHostModelCommandInScope(
 ): Promise<unknown> {
   if (method === "host.getConfig") {
     const raw = await readRawConfigRecord(spiritDataDir);
-    if (
-      raw &&
-      !isLegacySpiritConfig(raw) &&
-      Array.isArray(raw["providers"]) &&
-      raw["providers"].length > 0
-    ) {
+    if (raw && Array.isArray(raw["providers"]) && raw["providers"].length > 0) {
       return validateExtensionProviderConfigShell(raw);
     }
     return loadConfig();
@@ -100,18 +87,7 @@ async function executeHostModelCommandInScope(
   if (method === "host.validateConfig") {
     const config = params["config"];
     assertSpiritConfigSchemaVersion(config);
-    if (
-      typeof config === "object" &&
-      config !== null &&
-      !Array.isArray(config) &&
-      !isLegacySpiritConfig(config) &&
-      Array.isArray((config as Record<string, unknown>)["providers"]) &&
-      ((config as Record<string, unknown>)["providers"] as unknown[]).length > 0
-    ) {
-      validateExtensionProviderConfigShell(config);
-    } else {
-      validateSpiritConfig(config);
-    }
+    validateSpiritConfig(config);
     return { ok: true };
   }
   if (method === "host.replaceConfig") {
@@ -138,65 +114,36 @@ async function executeHostModelCommandInScope(
       if (current["webHost"] !== undefined) {
         next["webHost"] = structuredClone(current["webHost"]);
       }
-      if (isLegacySpiritConfig(next)) {
-        validateSpiritConfig(next);
-      } else {
-        validateExtensionProviderConfigShell(next);
-      }
+      validateExtensionProviderConfigShell(next);
       await writeJsonAtomic(filePath, next);
       return next;
     });
-    if (
-      isLegacySpiritConfig(saved) ||
-      (Array.isArray(saved["providers"]) && saved["providers"].length === 0)
-    ) {
+    if (Array.isArray(saved["providers"]) && saved["providers"].length === 0) {
       return loadConfig();
     }
     return saved;
   }
   if (method === "host.buildModelDisplayTitles") {
     const profiles = (params["profiles"] as Array<Record<string, unknown>>) ?? [];
-    const hints = buildModelCatalogHints(await loadConfig());
-    const titles: Record<string, string> = {};
     const idsToFormat: string[] = [];
     for (const profile of profiles) {
-      const providerId = String(profile["providerId"] ?? "");
-      const apiBase = String(profile["apiBase"] ?? "");
       const name = String(profile["name"] ?? "");
-      const catalog = hints.find(
-        (hint) => hint.providerId === providerId && hint.apiBase === apiBase,
-      )?.modelCatalog;
-      const displayName = catalog?.find((entry) => entry.id === name)?.displayName?.trim();
-      if (displayName && displayName !== name) {
-        titles[name] = displayName;
-      } else if (!name.includes("/")) {
+      if (name && !name.includes("/")) {
         idsToFormat.push(name);
       }
     }
-    return { ...titles, ...buildFormattedDisplayTitlesFromIds(idsToFormat) };
+    return buildFormattedDisplayTitlesFromIds(idsToFormat);
   }
 
   const workspaceRoot = String(params["workspaceRoot"] ?? "").trim();
   if (!workspaceRoot) {
     throw new Error("missing workspaceRoot");
   }
-  const context = await createInitializedModelContext(workspaceRoot);
+  const context = await createInitializedModelContext(workspaceRoot, spiritDataDir);
   const request = params["request"] as never;
   switch (method) {
     case "host.updateConfig":
       await updateConfigCommand(context, request);
-      break;
-    case "host.addModel":
-      await addModelCommand(context, request);
-      break;
-    case "host.addProviderModels":
-      await addProviderModelsCommand(context, request);
-      break;
-    case "host.removeModel":
-      await removeModelCommand(context, request);
-      break;
-    case "host.disconnectProvider":
-      await disconnectProviderCommand(context, request);
       break;
     default:
       throw new Error(`unknown model command: ${method}`);
@@ -206,6 +153,7 @@ async function executeHostModelCommandInScope(
 
 async function createInitializedModelContext(
   workspaceRoot: string,
+  spiritDataDir: string,
 ): Promise<HostModelCommandContext> {
   const [config, metadata] = await Promise.all([loadConfig(), loadHostMetadata(workspaceRoot)]);
   const context = modelContext();
@@ -214,5 +162,32 @@ async function createInitializedModelContext(
     deferredRuntimeRefreshWhileBusy: false,
     activeModel: config.activeModel,
   });
+  context.updateProviderModel = async (instanceId, updatedModel) => {
+    const filePath = path.join(spiritDataDir, "config.json");
+    await withSpiritConfigWriteLock(spiritDataDir, async () => {
+      const current = await readRawConfigRecord(spiritDataDir);
+      if (!current || !Array.isArray(current["providers"])) {
+        throw new Error(`Provider instance "${instanceId}" does not exist.`);
+      }
+      const nextProviders = (current["providers"] as Array<Record<string, unknown>>).map(
+        (entry) => {
+          if (entry["id"] !== instanceId) {
+            return entry;
+          }
+          const models = Array.isArray(entry["models"])
+            ? (entry["models"] as Array<Record<string, unknown>>).map((candidate) =>
+                candidate["name"] === updatedModel.name ? structuredClone(updatedModel) : candidate,
+              )
+            : [];
+          return { ...entry, models };
+        },
+      );
+      const validated = validateExtensionProviderConfigShell({
+        ...current,
+        providers: nextProviders,
+      });
+      await writeJsonAtomic(filePath, validated);
+    });
+  };
   return context;
 }

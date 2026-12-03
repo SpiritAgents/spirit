@@ -6,7 +6,6 @@ import { afterEach, describe, it } from "vitest";
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
 
 import { activate, MISTRAL_PROVIDER_ID, parseMistralCatalogPayload } from "./extension.js";
-import { migrateLegacyMistralConfig } from "./migrate.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -142,12 +141,7 @@ describe("mistral provider extension", () => {
     assert.equal(text, "Bonjour.");
   });
 
-  it("ignores non-chat entries and migrates legacy Mistral config", () => {
+  it("ignores non-chat entries", () => {
     assert.deepEqual(parseMistralCatalogPayload({ data: [{ id: "no-caps" }] }), []);
-    const migrated = migrateLegacyMistralConfig({
-      id: "mistral",
-      apiBase: "https://api.mistral.ai/v1",
-    });
-    assert.deepEqual(migrated, { config: { baseUrl: "https://api.mistral.ai/v1" } });
   });
 });

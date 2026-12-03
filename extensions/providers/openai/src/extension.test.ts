@@ -10,7 +10,6 @@ import type {
 } from "@spiritagent/provider";
 
 import { activate, OPENAI_PROVIDER_ID, parseOpenAiCatalogPayload } from "./extension.js";
-import { migrateLegacyOpenAiConfig } from "./migrate.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -206,7 +205,7 @@ describe("openai provider extension", () => {
     assert.equal(text, "Found it.");
   });
 
-  it("omits web_search tool when webSearchEnabled is false and migrates legacy config", async () => {
+  it("omits web_search tool when webSearchEnabled is false", async () => {
     const requestBodies: Array<Record<string, unknown>> = [];
     const { baseUrl } = await startServer(async (req, res) => {
       const chunks: Buffer[] = [];
@@ -246,14 +245,55 @@ describe("openai provider extension", () => {
 
     const parsed = parseOpenAiCatalogPayload({ data: [{ id: "gpt-5.4" }] });
     assert.equal(parsed[0]?.applyPatch, true);
+  });
 
-    const migrated = migrateLegacyOpenAiConfig({
-      id: "openai",
-      apiBase: "https://api.openai.com/v1",
-      options: { applyPatch: true, reasoningSummary: true },
+  it("forwards knobs.mode (standard/pro) to Responses reasoning.mode on GPT-6 models", async () => {
+    const requestBodies: Array<Record<string, unknown>> = [];
+    const { baseUrl } = await startServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      requestBodies.push(
+        JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>,
+      );
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(
+        `event: response.completed\ndata: ${JSON.stringify({
+          type: "response.completed",
+          response: {
+            id: "resp_mode",
+            status: "completed",
+            usage: { input_tokens: 2, output_tokens: 1 },
+          },
+        })}\n\n`,
+      );
+      res.end();
     });
-    assert.deepEqual(migrated, {
-      config: { baseUrl: "https://api.openai.com/v1", webSearchEnabled: true },
+
+    const instance = await activate().providers[OPENAI_PROVIDER_ID].createInstance(
+      createTestContext({ baseUrl, webSearchEnabled: false }),
+    );
+    for (const mode of ["pro", "standard"] as const) {
+      for await (const _event of instance.chat!.streamTurn({
+        purpose: "agent",
+        model: { name: "gpt-6", profile: undefined },
+        knobs: { effort: "high", mode },
+        system: [],
+        messages: [{ role: "user", content: [{ type: "text", text: "Solve" }] }],
+        tools: [],
+        signal: new AbortController().signal,
+      })) {
+        // drain
+      }
+    }
+    assert.deepEqual(requestBodies[0]?.reasoning, {
+      effort: "high",
+      mode: "pro",
+      summary: "auto",
+    });
+    assert.deepEqual(requestBodies[1]?.reasoning, {
+      effort: "high",
+      mode: "standard",
+      summary: "auto",
     });
   });
 });

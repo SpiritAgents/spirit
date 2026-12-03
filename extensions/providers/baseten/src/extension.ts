@@ -14,9 +14,8 @@ import {
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 
-import { DEFAULT_BASETEN_BASE_URL, migrateLegacyBasetenConfig } from "./migrate.js";
-
 export const BASETEN_PROVIDER_ID = "baseten";
+export const DEFAULT_BASETEN_BASE_URL = "https://inference.baseten.co/v1";
 
 export interface BasetenProviderConfig {
   baseUrl: string;
@@ -280,9 +279,6 @@ function createBasetenInstance(ctx: ProviderInstanceContext): ProviderInstance {
 export const basetenProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createBasetenInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyBasetenConfig(input);
   },
 };
 

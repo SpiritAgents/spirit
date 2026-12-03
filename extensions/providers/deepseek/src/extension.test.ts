@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
+import { join } from "node:path";
 import { afterEach, describe, it } from "vitest";
 
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
@@ -11,13 +13,7 @@ import {
   DEEPSEEK_SEARCH_MCP_SERVER_NAME,
   executeDeepSeekWebSearch,
 } from "./mcp-search.js";
-import {
-  DEEPSEEK_ANTHROPIC_BASE_URL,
-  DEEPSEEK_OPENAI_CHAT_BASE_URL,
-  DEEPSEEK_RESPONSES_BASE_URL,
-  migrateLegacyDeepSeekConfig,
-  resolveDeepSeekBaseUrl,
-} from "./migrate.js";
+import { DEEPSEEK_OPENAI_CHAT_BASE_URL, resolveDeepSeekBaseUrl } from "./endpoints.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -72,16 +68,8 @@ describe("deepseek provider extension", () => {
     return { baseUrl: `http://127.0.0.1:${port}/v1` };
   }
 
-  it("resolves protocol defaults and parses DeepSeek catalog including vision exp model", () => {
-    assert.equal(
-      resolveDeepSeekBaseUrl({ protocol: "openai-chat" }),
-      DEEPSEEK_OPENAI_CHAT_BASE_URL,
-    );
-    assert.equal(resolveDeepSeekBaseUrl({ protocol: "anthropic" }), DEEPSEEK_ANTHROPIC_BASE_URL);
-    assert.equal(
-      resolveDeepSeekBaseUrl({ protocol: "openai-responses" }),
-      DEEPSEEK_RESPONSES_BASE_URL,
-    );
+  it("resolves default base URL and parses DeepSeek catalog including vision exp model", () => {
+    assert.equal(resolveDeepSeekBaseUrl({}), DEEPSEEK_OPENAI_CHAT_BASE_URL);
 
     const profiles = parseDeepSeekCatalogPayload({
       data: [{ id: "deepseek-chat" }, { id: "deepseek-v4-flash-vision-exp" }],
@@ -126,7 +114,7 @@ describe("deepseek provider extension", () => {
       res.end();
     });
 
-    const ctx = createTestContext({ protocol: "openai-chat", baseUrl });
+    const ctx = createTestContext({ baseUrl });
     const instance = await activate().providers[DEEPSEEK_PROVIDER_ID].createInstance(ctx);
     const models = await instance.catalog!.list(new AbortController().signal);
     assert.equal(models.length, 1);
@@ -154,7 +142,7 @@ describe("deepseek provider extension", () => {
     assert.equal(text, "DeepSeek ready.");
   });
 
-  it("exposes deepseek-search MCP server calling POST /tools/search and migrates legacy config", async () => {
+  it("exposes deepseek-search MCP server calling POST /tools/search", async () => {
     let seenBody: Record<string, unknown> | undefined;
     let seenAuth: string | undefined;
     const { baseUrl } = await startServer(async (req, res) => {
@@ -210,22 +198,96 @@ describe("deepseek provider extension", () => {
     assert.deepEqual(out.structuredContent, {
       results: [{ title: "DeepSeek API", url: "https://api-docs.deepseek.com" }],
     });
+  });
 
+  it("ships a valid manifest and complete locales without removed fields", () => {
+    const rootDir = join(import.meta.dirname, "..");
+    const manifest = JSON.parse(readFileSync(join(rootDir, "spirit-extension.json"), "utf8")) as {
+      manifest: {
+        contributes: {
+          providers: Array<{
+            configSchema: { properties: Record<string, unknown> };
+            connectForm: { fields: Array<{ key: string }> };
+          }>;
+        };
+      };
+    };
+    const provider = manifest.manifest.contributes.providers[0]!;
+    assert.equal("protocol" in provider.configSchema.properties, false);
     assert.deepEqual(
-      migrateLegacyDeepSeekConfig({
-        id: "deepseek",
-        apiBase: DEEPSEEK_ANTHROPIC_BASE_URL,
-        transportKind: "anthropic",
-      }),
-      { config: { protocol: "anthropic" } },
+      provider.connectForm.fields.map((f) => f.key),
+      ["apiKey"],
     );
-    assert.deepEqual(
-      migrateLegacyDeepSeekConfig({
-        id: "deepseek",
-        apiBase: DEEPSEEK_RESPONSES_BASE_URL,
-        transportKind: "open-responses",
-      }),
-      { config: { protocol: "openai-responses" } },
+
+    const localesDir = join(rootDir, "locales");
+    const localeFiles = readdirSync(localesDir).filter((f) => f.endsWith(".json"));
+    assert.equal(localeFiles.length, 10);
+    for (const file of localeFiles) {
+      const locale = JSON.parse(readFileSync(join(localesDir, file), "utf8")) as {
+        provider: { fields: Record<string, unknown> };
+      };
+      assert.deepEqual(Object.keys(locale.provider.fields), ["apiKey"]);
+    }
+  });
+
+  it("injects thinking enabled/disabled for DeepSeek V4 and disables thinking without reasoning_effort on code-completion", async () => {
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    const { baseUrl } = await startServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      capturedBodies.push(
+        JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>,
+      );
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(
+        `data: ${JSON.stringify({
+          id: "chatcmpl-ds-think",
+          object: "chat.completion.chunk",
+          choices: [
+            { index: 0, delta: { role: "assistant", content: "ok" }, finish_reason: "stop" },
+          ],
+        })}\n\n`,
+      );
+      res.end("data: [DONE]\n\n");
+    });
+
+    const instance = await activate().providers[DEEPSEEK_PROVIDER_ID].createInstance(
+      createTestContext({ baseUrl }),
     );
+
+    const runTurn = async (
+      purpose: "agent" | "code-completion",
+      modelName: string,
+      knobs: { thinking?: boolean; effort?: "high" | "max" },
+    ) => {
+      for await (const _ of instance.chat!.streamTurn({
+        purpose,
+        model: { name: modelName, profile: undefined },
+        knobs,
+        system: [],
+        messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+        tools: [],
+        signal: new AbortController().signal,
+      })) {
+        // drain
+      }
+    };
+
+    await runTurn("agent", "deepseek-v4-pro", { thinking: true, effort: "max" });
+    await runTurn("agent", "deepseek-v4-pro", { thinking: false, effort: "high" });
+    await runTurn("code-completion", "deepseek-v4-pro", {});
+    await runTurn("code-completion", "deepseek-chat", {});
+
+    assert.deepEqual(capturedBodies[0]?.thinking, { type: "enabled" });
+    assert.equal(capturedBodies[0]?.reasoning_effort, "max");
+
+    assert.deepEqual(capturedBodies[1]?.thinking, { type: "disabled" });
+    assert.equal("reasoning_effort" in (capturedBodies[1] ?? {}), false);
+
+    assert.deepEqual(capturedBodies[2]?.thinking, { type: "disabled" });
+    assert.equal("reasoning_effort" in (capturedBodies[2] ?? {}), false);
+
+    assert.equal("thinking" in (capturedBodies[3] ?? {}), false);
+    assert.equal("reasoning_effort" in (capturedBodies[3] ?? {}), false);
   });
 });

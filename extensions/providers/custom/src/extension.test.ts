@@ -6,7 +6,6 @@ import { afterEach, describe, it } from "vitest";
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
 
 import { activate, CUSTOM_PROVIDER_ID, parseCustomHeadersJson } from "./extension.js";
-import { migrateLegacyCustomConfig } from "./migrate.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -157,21 +156,5 @@ describe("custom provider extension", () => {
 
     assert.throws(() => parseCustomHeadersJson("{not-json}"), /valid JSON/);
     assert.throws(() => parseCustomHeadersJson('["array"]'), /must be an object/);
-  });
-
-  it("migrates legacy custom provider configs cleanly", () => {
-    const migrated = migrateLegacyCustomConfig({
-      id: "my-proxy",
-      apiBase: "https://proxy.example.com/v1",
-      transportKind: "open-responses",
-      headers: { "X-Env": "dev" },
-      body: { custom_flag: true },
-    });
-    assert.deepEqual(migrated.config, {
-      protocol: "openai-responses",
-      baseUrl: "https://proxy.example.com/v1",
-      headersJson: '{"X-Env":"dev"}',
-    });
-    assert.deepEqual(migrated.unmappedFields, ["body"]);
   });
 });

@@ -1,3 +1,5 @@
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+
 import {
   classifyHttpStatus,
   ProviderContractError,
@@ -8,10 +10,9 @@ import {
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
-import { createMessagesPreset } from "@spiritagent/provider/presets/messages";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
-import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
+import { resolveStepFunBaseUrl } from "./endpoints.js";
 import { rewriteStepFunVideoAssets } from "./file-upload.js";
 import { createStepFunImageGeneration } from "./image-generation.js";
 import {
@@ -19,12 +20,6 @@ import {
   STEPFUN_SEARCH_MCP_SERVER_NAME,
   type ProviderInstancesAccessor,
 } from "./mcp-search.js";
-import {
-  migrateLegacyStepFunConfig,
-  readStepFunProtocol,
-  resolveStepFunBaseUrl,
-  resolveStepFunOpenAiBaseUrl,
-} from "./migrate.js";
 
 export const STEPFUN_PROVIDER_ID = "stepfun";
 
@@ -82,10 +77,9 @@ export function parseStepFunCatalogPayload(payload: unknown): ModelProfile[] {
 }
 
 function createStepFunInstance(ctx: ProviderInstanceContext): ProviderInstance {
-  const protocol = readStepFunProtocol(ctx.config);
   const baseUrl = resolveStepFunBaseUrl(ctx.config);
-  const openAiBaseUrl = resolveStepFunOpenAiBaseUrl(ctx.config);
   const uploadCache = new Map<string, string>();
+  const uploadMimeTypeCache = new Map<string, string>();
 
   const requireApiKey = async (): Promise<string> => {
     const key = (await ctx.credentials.get("apiKey"))?.trim();
@@ -99,26 +93,29 @@ function createStepFunInstance(ctx: ProviderInstanceContext): ProviderInstance {
     return key;
   };
 
-  const facets =
-    protocol === "messages"
-      ? createMessagesPreset(ctx, {
-          baseUrl,
-          apiKey: requireApiKey,
-        })
-      : protocol === "responses"
-        ? createResponsesPreset(ctx, {
-            baseUrl,
-            apiKey: requireApiKey,
-            storedState: false,
-          })
-        : createChatCompletionsPreset(ctx, {
-            name: "stepfun",
-            baseUrl,
-            apiKey: requireApiKey,
-          });
+  const facets = createChatCompletionsPreset(ctx, {
+    name: "stepfun",
+    baseUrl,
+    apiKey: requireApiKey,
+    createModel: ({ modelName, apiKey, fetch }) => {
+      const client = createOpenAICompatible({
+        name: "stepfun",
+        baseURL: baseUrl,
+        ...(apiKey !== undefined ? { apiKey } : {}),
+        includeUsage: true,
+        supportsStructuredOutputs: true,
+        supportedUrls: () => ({
+          "image/*": [/^stepfile:\/\//i],
+          "video/*": [/^stepfile:\/\//i],
+        }),
+        fetch,
+      });
+      return client.chatModel(modelName);
+    },
+  });
 
   const imageGeneration = createStepFunImageGeneration(ctx, {
-    baseUrl: openAiBaseUrl,
+    baseUrl,
     apiKey: requireApiKey,
   });
 
@@ -126,7 +123,7 @@ function createStepFunInstance(ctx: ProviderInstanceContext): ProviderInstance {
     const apiKey = await requireApiKey();
     let response: Response;
     try {
-      response = await ctx.fetch(`${openAiBaseUrl}/models`, {
+      response = await ctx.fetch(`${baseUrl}/models`, {
         method: "GET",
         headers: {
           Accept: "application/json",
@@ -172,12 +169,13 @@ function createStepFunInstance(ctx: ProviderInstanceContext): ProviderInstance {
         try {
           const apiKey = await requireApiKey();
           const rewrittenMessages = await rewriteStepFunVideoAssets(request.messages, {
-            baseUrl: openAiBaseUrl,
+            baseUrl,
             apiKey,
             fetch: ctx.fetch,
             assets: ctx.assets,
             signal: request.signal,
             cache: uploadCache,
+            mimeTypeCache: uploadMimeTypeCache,
           });
           yield* facets.chat.streamTurn({
             ...request,
@@ -216,9 +214,6 @@ function createStepFunInstance(ctx: ProviderInstanceContext): ProviderInstance {
 export const stepfunProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createStepFunInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyStepFunConfig(input);
   },
 };
 

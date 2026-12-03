@@ -53,8 +53,8 @@
       "default": "./dist/workspace-trust.js"
     },
     "./provider-config": {
-      "types": "./dist/provider-config-v2.d.ts",
-      "default": "./dist/provider-config-v2.js"
+      "types": "./dist/provider-config.d.ts",
+      "default": "./dist/provider-config.js"
     },
     "./provider-credentials": {
       "types": "./dist/provider-credentials.d.ts",

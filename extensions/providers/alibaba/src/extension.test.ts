@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
+import { join } from "node:path";
 import { afterEach, describe, it } from "vitest";
 
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
@@ -10,9 +12,8 @@ import {
   ALIBABA_LEGACY_OPENAI_BASE_URL,
   ALIBABA_TOKEN_PLAN_OPENAI_BASE_URL,
   ALIBABA_US_VIRGINIA_OPENAI_BASE_URL,
-  migrateLegacyAlibabaConfig,
   resolveAlibabaBaseUrl,
-} from "./migrate.js";
+} from "./endpoints.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -77,9 +78,8 @@ describe("alibaba provider extension", () => {
       resolveAlibabaBaseUrl({
         site: "ap-southeast-1",
         workspaceId: "ws-sg",
-        protocol: "anthropic",
       }),
-      "https://ws-sg.ap-southeast-1.maas.aliyuncs.com/apps/anthropic",
+      "https://ws-sg.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
     );
     assert.equal(
       resolveAlibabaBaseUrl({ site: "us-virginia" }),
@@ -130,7 +130,6 @@ describe("alibaba provider extension", () => {
     });
 
     const ctx = createTestContext({
-      protocol: "openai-chat",
       baseUrl,
       webSearchEnabled: true,
       codeInterpreterEnabled: true,
@@ -159,22 +158,119 @@ describe("alibaba provider extension", () => {
     assert.equal(seenBody?.enable_search, true);
     assert.deepEqual(seenBody?.search_options, { search_strategy: "agent_max" });
     assert.equal(seenBody?.enable_code_interpreter, true);
+  });
 
+  it("ships a valid manifest and complete locales without removed fields", () => {
+    const rootDir = join(import.meta.dirname, "..");
+    const manifest = JSON.parse(readFileSync(join(rootDir, "spirit-extension.json"), "utf8")) as {
+      manifest: {
+        contributes: {
+          providers: Array<{
+            configSchema: { properties: Record<string, unknown> };
+            connectForm: { fields: Array<{ key: string }> };
+          }>;
+        };
+      };
+    };
+    const provider = manifest.manifest.contributes.providers[0]!;
+    assert.equal("protocol" in provider.configSchema.properties, false);
     assert.deepEqual(
-      migrateLegacyAlibabaConfig({
-        id: "alibaba",
-        apiBase: "https://ws-abc.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
-      }),
-      {
-        config: {
-          billingPlan: "standard",
-          site: "ap-southeast-1",
-          protocol: "openai-chat",
-          webSearchEnabled: true,
-          codeInterpreterEnabled: false,
-          workspaceId: "ws-abc",
-        },
-      },
+      provider.connectForm.fields.map((f) => f.key),
+      ["billingPlan", "site", "workspaceId", "apiKey"],
+    );
+
+    const localesDir = join(rootDir, "locales");
+    const localeFiles = readdirSync(localesDir).filter((f) => f.endsWith(".json"));
+    assert.equal(localeFiles.length, 10);
+    for (const file of localeFiles) {
+      const locale = JSON.parse(readFileSync(join(localesDir, file), "utf8")) as {
+        provider: {
+          fields: Record<string, { description?: string }>;
+        };
+      };
+      assert.deepEqual(Object.keys(locale.provider.fields), [
+        "billingPlan",
+        "site",
+        "workspaceId",
+        "apiKey",
+      ]);
+      const wsDesc = locale.provider.fields.workspaceId?.description ?? "";
+      assert.match(wsDesc, /ap-southeast-1/u);
+      assert.match(wsDesc, /eu-central-1/u);
+    }
+  });
+
+  it("applies DashScope cache_control breakpoints on multi-turn chat and skips them on code-completion", async () => {
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    const { baseUrl } = await startServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      capturedBodies.push(
+        JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>,
+      );
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(
+        `data: ${JSON.stringify({
+          id: "chatcmpl-ali-cache",
+          object: "chat.completion.chunk",
+          choices: [
+            { index: 0, delta: { role: "assistant", content: "ok" }, finish_reason: "stop" },
+          ],
+        })}\n\n`,
+      );
+      res.end("data: [DONE]\n\n");
+    });
+
+    const instance = await activate().providers[ALIBABA_PROVIDER_ID].createInstance(
+      createTestContext({ baseUrl, webSearchEnabled: false, codeInterpreterEnabled: false }),
+    );
+
+    const multiTurnMessages = [
+      { role: "user" as const, content: [{ type: "text" as const, text: "First turn" }] },
+      { role: "assistant" as const, content: [{ type: "text" as const, text: "Reply 1" }] },
+      { role: "user" as const, content: [{ type: "text" as const, text: "Second turn" }] },
+    ];
+
+    for await (const _ of instance.chat!.streamTurn({
+      purpose: "agent",
+      model: { name: "qwen3-max", profile: undefined },
+      knobs: {},
+      system: ["System instructions."],
+      messages: multiTurnMessages,
+      tools: [],
+      signal: new AbortController().signal,
+    })) {
+      // drain
+    }
+
+    for await (const _ of instance.chat!.streamTurn({
+      purpose: "code-completion",
+      model: { name: "qwen3-max", profile: undefined },
+      knobs: {},
+      system: ["System instructions."],
+      messages: multiTurnMessages,
+      tools: [],
+      signal: new AbortController().signal,
+    })) {
+      // drain
+    }
+
+    assert.equal(JSON.stringify(capturedBodies[0]).match(/"cache_control"/gu)?.length, 3);
+    assert.equal(JSON.stringify(capturedBodies[1]).includes("cache_control"), false);
+  });
+
+  it("requires workspaceId for ap-southeast-1 and eu-central-1 while ignoring it on token-plan", () => {
+    assert.throws(
+      () => resolveAlibabaBaseUrl({ billingPlan: "standard", site: "ap-southeast-1" }),
+      /requires a workspaceId/u,
+    );
+    assert.throws(
+      () => resolveAlibabaBaseUrl({ billingPlan: "standard", site: "eu-central-1" }),
+      /requires a workspaceId/u,
+    );
+    assert.equal(
+      resolveAlibabaBaseUrl({ billingPlan: "token-plan", site: "ap-southeast-1" }),
+      ALIBABA_TOKEN_PLAN_OPENAI_BASE_URL,
     );
   });
 });

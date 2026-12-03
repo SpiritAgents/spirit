@@ -11,16 +11,13 @@ import {
 } from "@spiritagent/provider";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createMessagesPreset } from "@spiritagent/provider/presets/messages";
-import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 
-import { rewriteMiniMaxVideoAssets } from "./file-upload.js";
 import {
-  migrateLegacyMiniMaxConfig,
-  readMiniMaxProtocol,
   resolveMiniMaxBaseUrl,
   resolveMiniMaxFileUploadUrl,
   resolveMiniMaxOpenAiBaseUrl,
-} from "./migrate.js";
+} from "./endpoints.js";
+import { createMiniMaxVideoRewriteFetch, prepareMiniMaxVideoMessages } from "./file-upload.js";
 
 export const MINIMAX_PROVIDER_ID = "minimax";
 
@@ -130,7 +127,6 @@ export function createMiniMaxWebSearchFetch(
 }
 
 function createMiniMaxInstance(ctx: ProviderInstanceContext): ProviderInstance {
-  const protocol = readMiniMaxProtocol(ctx.config);
   const baseUrl = resolveMiniMaxBaseUrl(ctx.config);
   const openAiBaseUrl = resolveMiniMaxOpenAiBaseUrl(ctx.config);
   const uploadUrl = resolveMiniMaxFileUploadUrl(ctx.config);
@@ -150,20 +146,8 @@ function createMiniMaxInstance(ctx: ProviderInstanceContext): ProviderInstance {
     return key;
   };
 
-  const buildFacets = (fetchImpl: typeof globalThis.fetch) => {
-    if (protocol === "chat-completions") {
-      return createChatCompletionsPreset(ctx, {
-        name: "minimax",
-        baseUrl,
-        apiKey: requireApiKey,
-        fetch: fetchImpl,
-        isProviderBuiltinToolName: (name) =>
-          name === "web_search" || name.startsWith("web_search_"),
-        providerBuiltinToolLabel: (name) =>
-          name === "web_search" || name.startsWith("web_search_") ? "Web Search" : name,
-      });
-    }
-    return createMessagesPreset(ctx, {
+  const buildFacets = (fetchImpl: typeof globalThis.fetch) =>
+    createMessagesPreset(ctx, {
       baseUrl,
       apiKey: requireApiKey,
       fetch: fetchImpl,
@@ -180,7 +164,6 @@ function createMiniMaxInstance(ctx: ProviderInstanceContext): ProviderInstance {
       providerBuiltinToolLabel: (name) =>
         name === "web_search" || name.startsWith("web_search_") ? "Web Search" : name,
     });
-  };
 
   const plainFacets = buildFacets(ctx.fetch);
   const agentFacets = webSearchEnabled
@@ -226,26 +209,31 @@ function createMiniMaxInstance(ctx: ProviderInstanceContext): ProviderInstance {
   return {
     chat: {
       async *streamTurn(request) {
-        const active = request.purpose === "agent" ? agentFacets : plainFacets;
-        const hasAssetVideo = request.messages.some(
-          (msg) =>
-            msg.role === "user" && msg.content.some((part) => part.type === "video" && part.asset),
+        const useWebSearch = request.purpose === "agent" && webSearchEnabled;
+        const active = useWebSearch ? agentFacets : plainFacets;
+        const hasVideoPart = request.messages.some(
+          (msg) => msg.role === "user" && msg.content.some((part) => part.type === "video"),
         );
-        if (!hasAssetVideo) {
+        if (!hasVideoPart) {
           yield* active.chat.streamTurn(request);
           return;
         }
         try {
           const apiKey = await requireApiKey();
-          const rewrittenMessages = await rewriteMiniMaxVideoAssets(request.messages, {
-            uploadUrl,
-            apiKey,
-            fetch: ctx.fetch,
-            assets: ctx.assets,
-            signal: request.signal,
-            cache: uploadCache,
-          });
-          yield* active.chat.streamTurn({
+          const { messages: rewrittenMessages, videoPlaceholders } =
+            await prepareMiniMaxVideoMessages(request.messages, {
+              uploadUrl,
+              apiKey,
+              fetch: ctx.fetch,
+              assets: ctx.assets,
+              signal: request.signal,
+              cache: uploadCache,
+            });
+          const baseFetch = useWebSearch ? createMiniMaxWebSearchFetch(ctx.fetch) : ctx.fetch;
+          const turnFacets = buildFacets(
+            createMiniMaxVideoRewriteFetch(baseFetch, videoPlaceholders),
+          );
+          yield* turnFacets.chat.streamTurn({
             ...request,
             messages: rewrittenMessages,
           });
@@ -281,9 +269,6 @@ function createMiniMaxInstance(ctx: ProviderInstanceContext): ProviderInstance {
 export const minimaxProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createMiniMaxInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyMiniMaxConfig(input);
   },
 };
 

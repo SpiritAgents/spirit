@@ -1,7 +1,7 @@
 import { fromJsonSchema, McpServer } from "@modelcontextprotocol/server";
 import type { JsonObject } from "@spiritagent/provider";
 
-import { resolveDeepSeekOpenAiBaseUrl } from "./migrate.js";
+import { resolveDeepSeekBaseUrl } from "./endpoints.js";
 
 export const DEEPSEEK_SEARCH_MCP_SERVER_NAME = "deepseek-search";
 
@@ -84,7 +84,7 @@ export async function executeDeepSeekWebSearch(
     )?.trim();
     if (key) {
       resolved = {
-        baseUrl: resolveDeepSeekOpenAiBaseUrl(instance.config),
+        baseUrl: resolveDeepSeekBaseUrl(instance.config),
         apiKey: key,
       };
       break;

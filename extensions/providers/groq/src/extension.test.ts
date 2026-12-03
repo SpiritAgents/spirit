@@ -6,7 +6,6 @@ import { afterEach, describe, it } from "vitest";
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
 
 import { activate, GROQ_PROVIDER_ID, parseGroqCatalogPayload } from "./extension.js";
-import { migrateLegacyGroqConfig } from "./migrate.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -157,17 +156,59 @@ describe("groq provider extension", () => {
     assert.equal(text, "Groq fast.");
   });
 
-  it("identifies Groq vision/reasoning models and migrates legacy config", () => {
+  it("identifies Groq vision/reasoning models", () => {
     const models = parseGroqCatalogPayload({
       data: [{ id: "qwen/qwen3.6-27b", object: "model", active: true }],
     });
     assert.ok(models[0]?.capabilities.includes("image"));
     assert.deepEqual(models[0]?.effort, { values: ["none", "default"] });
+  });
 
-    const migrated = migrateLegacyGroqConfig({
-      id: "groq",
-      apiBase: "https://api.groq.com/openai/v1",
+  it("never sends invalid reasoning_effort: none on code-completion for non-reasoning or GPT-OSS models", async () => {
+    const requestBodies: Array<Record<string, unknown>> = [];
+    const { baseUrl } = await startServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      requestBodies.push(
+        JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>,
+      );
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(
+        `data: ${JSON.stringify({
+          id: "chatcmpl-groq-cc",
+          object: "chat.completion.chunk",
+          choices: [
+            { index: 0, delta: { role: "assistant", content: "ok" }, finish_reason: "stop" },
+          ],
+        })}\n\n`,
+      );
+      res.end("data: [DONE]\n\n");
     });
-    assert.deepEqual(migrated, { config: { baseUrl: "https://api.groq.com/openai/v1" } });
+
+    const instance = await activate().providers[GROQ_PROVIDER_ID].createInstance(
+      createTestContext({ baseUrl }),
+    );
+
+    const runCodeCompletion = async (modelName: string) => {
+      for await (const _ of instance.chat!.streamTurn({
+        purpose: "code-completion",
+        model: { name: modelName, profile: undefined },
+        knobs: {},
+        system: [],
+        messages: [{ role: "user", content: [{ type: "text", text: "const x =" }] }],
+        tools: [],
+        signal: new AbortController().signal,
+      })) {
+        // drain
+      }
+    };
+
+    await runCodeCompletion("llama-3.3-70b-versatile");
+    await runCodeCompletion("openai/gpt-oss-20b");
+    await runCodeCompletion("qwen/qwen3.6-27b");
+
+    assert.equal("reasoning_effort" in (requestBodies[0] ?? {}), false);
+    assert.equal(requestBodies[1]?.reasoning_effort, "low");
+    assert.equal(requestBodies[2]?.reasoning_effort, "none");
   });
 });

@@ -10,12 +10,12 @@ import {
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 
+import { resolveZAiBaseUrl } from "./endpoints.js";
 import {
   createZAiSearchMcpServer,
   Z_AI_SEARCH_MCP_SERVER_NAME,
   type ProviderInstancesAccessor,
 } from "./mcp-search.js";
-import { migrateLegacyZAiConfig, resolveZAiBaseUrl } from "./migrate.js";
 
 export const Z_AI_PROVIDER_ID = "z-ai";
 
@@ -70,6 +70,28 @@ function createZAiInstance(ctx: ProviderInstanceContext): ProviderInstance {
     name: "z-ai",
     baseUrl,
     apiKey: requireApiKey,
+    buildProviderOptions: (request) => {
+      const profileThinking = request.model.profile?.thinking;
+      const knownThinking = describeModelFromKnowledge(request.model.name)?.thinking;
+      const supportsThinkingSwitch =
+        (profileThinking !== undefined &&
+          "switchable" in profileThinking &&
+          profileThinking.switchable === true) ||
+        (knownThinking !== undefined &&
+          "switchable" in knownThinking &&
+          knownThinking.switchable === true);
+      const thinkingType: "enabled" | "disabled" | undefined =
+        request.purpose === "code-completion"
+          ? supportsThinkingSwitch
+            ? "disabled"
+            : undefined
+          : request.knobs.thinking === true
+            ? "enabled"
+            : request.knobs.thinking === false
+              ? "disabled"
+              : undefined;
+      return thinkingType !== undefined ? { zAi: { thinking: { type: thinkingType } } } : undefined;
+    },
   });
 
   async function fetchModelsPayload(signal: AbortSignal): Promise<unknown> {
@@ -129,9 +151,6 @@ function createZAiInstance(ctx: ProviderInstanceContext): ProviderInstance {
 export const zAiProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createZAiInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyZAiConfig(input);
   },
 };
 

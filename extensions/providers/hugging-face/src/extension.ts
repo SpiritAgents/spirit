@@ -16,10 +16,10 @@ import {
   listHuggingFaceCatalog,
   parseHuggingFaceRouterCatalogPayload,
 } from "./catalog.js";
-import { DEFAULT_HUGGING_FACE_BASE_URL, migrateLegacyHuggingFaceConfig } from "./migrate.js";
 import { createHuggingFaceImageCapability, createHuggingFaceVideoCapability } from "./media.js";
 
 export const HUGGING_FACE_PROVIDER_ID = "hugging-face";
+export const DEFAULT_HUGGING_FACE_BASE_URL = "https://router.huggingface.co/v1";
 
 export { parseHuggingFaceRouterCatalogPayload };
 
@@ -136,9 +136,6 @@ function createHuggingFaceInstance(ctx: ProviderInstanceContext): ProviderInstan
 export const huggingFaceProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createHuggingFaceInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyHuggingFaceConfig(input);
   },
 };
 

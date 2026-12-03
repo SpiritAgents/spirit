@@ -1,13 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { getLlmFetch } from "@spiritagent/agent-core";
 import { isEmptyModelRef } from "@spiritagent/config";
 import type { KeyringStore } from "@spiritagent/config/credentials";
 import {
-  isLegacySpiritConfig,
   validateExtensionProviderConfigShell,
   type ExtensionSpiritConfigFile,
 } from "@spiritagent/config/provider-config";
@@ -25,9 +24,23 @@ import {
 } from "@spiritagent/extensions/storage";
 import type { ProviderAssetsAccessor } from "@spiritagent/provider";
 import { ProviderHostRegistry } from "@spiritagent/provider-host";
+import {
+  GENERATED_IMAGES_DIR,
+  GENERATED_VIDEOS_DIR,
+  generatedDirForKind,
+  parseManagedGeneratedAssetReference,
+} from "@spiritagent/workspace";
 
 const CONFIG_FILE_NAME = "config.json";
 const GENERATED_ASSETS_DIR_NAME = "generated-assets";
+const ATTACHMENTS_DIR_NAME = "attachments";
+const MANAGED_ASSET_ROOT_NAMES = [
+  GENERATED_ASSETS_DIR_NAME,
+  GENERATED_IMAGES_DIR,
+  GENERATED_VIDEOS_DIR,
+  ATTACHMENTS_DIR_NAME,
+] as const;
+const ALLOWLIST_HANDLE_PREFIX = "spirit-asset-handle:";
 
 const MIME_TO_EXT: Readonly<Record<string, string>> = {
   "image/png": ".png",
@@ -57,7 +70,6 @@ const EXT_TO_MIME: Readonly<Record<string, string>> = {
 
 export type AcpConfigMode =
   | { kind: "missing" }
-  | { kind: "legacy" }
   | { kind: "extension"; config: ExtensionSpiritConfigFile };
 
 export async function readAcpConfigMode(spiritDataDir: string): Promise<AcpConfigMode> {
@@ -72,35 +84,130 @@ export async function readAcpConfigMode(spiritDataDir: string): Promise<AcpConfi
     throw error;
   }
   const raw = JSON.parse(rawText) as unknown;
-  if (isLegacySpiritConfig(raw)) {
-    return { kind: "legacy" };
-  }
   return {
     kind: "extension",
     config: validateExtensionProviderConfigShell(raw),
   };
 }
 
-export function createAcpProviderAssetsAccessor(spiritDataDir: string): ProviderAssetsAccessor {
-  const generatedDir = path.resolve(spiritDataDir, GENERATED_ASSETS_DIR_NAME);
+export type AllowedRequestAssetTarget =
+  | { filePath: string; mimeType?: string; filename?: string }
+  | { bytes: Uint8Array; mimeType?: string; filename?: string };
+
+export interface AcpProviderAssetsAccessor extends ProviderAssetsAccessor {
+  allowRequestAsset(target: AllowedRequestAssetTarget): { id: string; release: () => void };
+}
+
+function isPathInsideDirectory(candidate: string, directory: string): boolean {
+  const relative = path.relative(directory, candidate);
+  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+}
+
+async function resolveExistingRealPath(targetPath: string): Promise<string | undefined> {
+  try {
+    return await realpath(targetPath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+export function createAcpProviderAssetsAccessor(spiritDataDir: string): AcpProviderAssetsAccessor {
+  const resolvedDataDir = path.resolve(spiritDataDir);
+  const generatedDir = path.join(resolvedDataDir, GENERATED_ASSETS_DIR_NAME);
+  const allowedRoots = MANAGED_ASSET_ROOT_NAMES.map((dirName) =>
+    path.join(resolvedDataDir, dirName),
+  );
+  const allowedHandles = new Map<string, AllowedRequestAssetTarget>();
+
+  async function resolveConfinedPath(
+    candidatePath: string,
+    roots: readonly string[],
+  ): Promise<string> {
+    const resolvedCandidate = path.resolve(candidatePath);
+    const dataDirReal = await resolveExistingRealPath(resolvedDataDir);
+    const candidateRoots = [...roots];
+    if (dataDirReal && dataDirReal !== resolvedDataDir) {
+      for (const root of roots) {
+        const rel = path.relative(resolvedDataDir, root);
+        if (!rel.startsWith("..") && !path.isAbsolute(rel)) {
+          candidateRoots.push(path.join(dataDirReal, rel));
+        }
+      }
+    }
+    if (!candidateRoots.some((root) => isPathInsideDirectory(resolvedCandidate, root))) {
+      throw new Error(
+        `Provider asset ref is outside allowed host asset directories: ${candidatePath}`,
+      );
+    }
+
+    const candidateReal = await realpath(resolvedCandidate);
+    for (const root of roots) {
+      const rootReal = await resolveExistingRealPath(root);
+      if (rootReal && isPathInsideDirectory(candidateReal, rootReal)) {
+        return candidateReal;
+      }
+    }
+    throw new Error(`Provider asset ref escapes allowed host asset directories: ${candidatePath}`);
+  }
+
   return {
+    allowRequestAsset(target) {
+      const id = `${ALLOWLIST_HANDLE_PREFIX}${randomUUID()}`;
+      allowedHandles.set(id, target);
+      return {
+        id,
+        release: () => {
+          allowedHandles.delete(id);
+        },
+      };
+    },
     async read(ref) {
       const targetId = ref.id?.trim();
       if (!targetId) {
         throw new Error("Provider asset ref is missing id.");
       }
-      let resolvedPath: string;
-      if (path.isAbsolute(targetId)) {
-        resolvedPath = path.resolve(targetId);
-      } else {
-        resolvedPath = path.resolve(generatedDir, targetId);
-        if (
-          resolvedPath !== generatedDir &&
-          !resolvedPath.startsWith(`${generatedDir}${path.sep}`)
-        ) {
-          throw new Error(`Provider asset ref escapes generated assets directory: ${ref.id}`);
+
+      if (targetId.startsWith(ALLOWLIST_HANDLE_PREFIX)) {
+        const entry = allowedHandles.get(targetId);
+        if (!entry) {
+          throw new Error(`Provider asset handle is invalid or expired: ${ref.id}`);
         }
+        if ("bytes" in entry) {
+          return {
+            bytes: entry.bytes,
+            mimeType: ref.mimeType?.trim() || entry.mimeType?.trim() || "application/octet-stream",
+            filename: ref.filename?.trim() || entry.filename?.trim() || "asset.bin",
+          };
+        }
+        const data = await readFile(entry.filePath);
+        const ext = path.extname(entry.filePath).toLowerCase();
+        return {
+          bytes: new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
+          mimeType:
+            ref.mimeType?.trim() ||
+            entry.mimeType?.trim() ||
+            EXT_TO_MIME[ext] ||
+            "application/octet-stream",
+          filename: ref.filename?.trim() || entry.filename?.trim() || path.basename(entry.filePath),
+        };
       }
+
+      const managedRef = parseManagedGeneratedAssetReference(targetId);
+      let resolvedPath: string;
+      if (managedRef) {
+        const managedRoot = path.join(resolvedDataDir, generatedDirForKind(managedRef.kind));
+        resolvedPath = await resolveConfinedPath(path.join(managedRoot, managedRef.basename), [
+          managedRoot,
+        ]);
+      } else if (path.isAbsolute(targetId)) {
+        resolvedPath = await resolveConfinedPath(targetId, allowedRoots);
+      } else {
+        resolvedPath = await resolveConfinedPath(path.join(generatedDir, targetId), [generatedDir]);
+      }
+
       const data = await readFile(resolvedPath);
       const ext = path.extname(resolvedPath).toLowerCase();
       return {
@@ -133,6 +240,7 @@ export interface EmbeddedAcpProviderHost {
   extensionStateStore: ExtensionStateStore;
   extensionManager: HostExtensionManager;
   registry: ProviderHostRegistry;
+  assets: AcpProviderAssetsAccessor;
   dispose(): Promise<void>;
 }
 
@@ -190,11 +298,12 @@ export function createEmbeddedAcpProviderHost(
     hostKind: "cli",
     stateStore: extensionStateStore,
   });
+  const assets = createAcpProviderAssetsAccessor(spiritDataDir);
   const registry = new ProviderHostRegistry({
     spiritDataDir,
     extensionManager,
     fetch: options.fetch ?? (((input, init) => getLlmFetch()(input, init)) as typeof fetch),
-    assets: createAcpProviderAssetsAccessor(spiritDataDir),
+    assets,
     ...(options.keyringStore !== undefined ? { keyringStore: options.keyringStore } : {}),
     ...(options.env !== undefined ? { env: options.env } : {}),
   });
@@ -202,6 +311,7 @@ export function createEmbeddedAcpProviderHost(
     extensionStateStore,
     extensionManager,
     registry,
+    assets,
     async dispose() {
       await registry.dispose();
       await extensionManager.deactivateAll();
@@ -210,9 +320,8 @@ export function createEmbeddedAcpProviderHost(
 }
 
 /**
- * Checks whether an extension-provider `config.json` has a ready configured provider instance
- * (zero JS activation). Returns `undefined` when config is missing/legacy/empty so callers can
- * fall back to legacy credential checks.
+ * Checks whether `config.json` has a ready configured provider instance (zero JS activation).
+ * Returns `undefined` when config is missing or empty.
  */
 export async function hasResolvableExtensionProviderCredentials(
   spiritDataDir: string,
@@ -243,7 +352,7 @@ export async function hasResolvableExtensionProviderCredentials(
         return false;
       }
       return embedded.registry.isProviderInstanceConfigured(
-        extConfig,
+        { ...extConfig, providers: [entry] },
         entry.extensionId,
         entry.provider,
       );
@@ -254,7 +363,7 @@ export async function hasResolvableExtensionProviderCredentials(
         continue;
       }
       const ready = await embedded.registry.isProviderInstanceConfigured(
-        extConfig,
+        { ...extConfig, providers: [entry] },
         entry.extensionId,
         entry.provider,
       );

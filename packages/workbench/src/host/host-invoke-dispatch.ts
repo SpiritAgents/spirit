@@ -9,11 +9,6 @@ export interface HostCommandDelegate {
   forgetWorkspace(request: CommandPayloads["forgetWorkspace"]["request"]): Promise<unknown>;
   commitChanges(request: CommandPayloads["commitChanges"]["request"]): Promise<unknown>;
   updateConfig(request: CommandPayloads["updateConfig"]["request"]): Promise<unknown>;
-  addModel(request: CommandPayloads["addModel"]["request"]): Promise<unknown>;
-  addProviderModels(request: CommandPayloads["addProviderModels"]["request"]): Promise<unknown>;
-  previewModels(request: CommandPayloads["previewModels"]["request"]): Promise<unknown>;
-  removeModel(request: CommandPayloads["removeModel"]["request"]): Promise<unknown>;
-  disconnectProvider(request: CommandPayloads["disconnectProvider"]["request"]): Promise<unknown>;
   providerListCatalog(
     request?: CommandPayloads["providerListCatalog"]["request"],
   ): Promise<unknown>;
@@ -54,7 +49,6 @@ export interface HostCommandDelegate {
   providerWorktreeGenerateNames(
     request: CommandPayloads["providerWorktreeGenerateNames"]["request"],
   ): Promise<unknown>;
-  providerMigrate(request?: CommandPayloads["providerMigrate"]["request"]): Promise<unknown>;
   openExternalUrl(request: CommandPayloads["openExternalUrl"]["request"]): Promise<unknown>;
   fetchLinkPreview(request: CommandPayloads["fetchLinkPreview"]["request"]): Promise<unknown>;
   addMcpServer(request: CommandPayloads["addMcpServer"]["request"]): Promise<unknown>;
@@ -279,11 +273,6 @@ const hostCommandDispatch = {
   forgetWorkspace: (host, payload) => host.forgetWorkspace(payload.request),
   commitChanges: (host, payload) => host.commitChanges(payload.request),
   updateConfig: (host, payload) => host.updateConfig(payload.request),
-  addModel: (host, payload) => host.addModel(payload.request),
-  addProviderModels: (host, payload) => host.addProviderModels(payload.request),
-  previewModels: (host, payload) => host.previewModels(payload.request),
-  removeModel: (host, payload) => host.removeModel(payload.request),
-  disconnectProvider: (host, payload) => host.disconnectProvider(payload.request),
   providerListCatalog: (host, payload) => host.providerListCatalog(payload?.request),
   providerListInstances: (host, payload) => host.providerListInstances(payload?.request),
   providerConnect: (host, payload) => host.providerConnect(payload.request),
@@ -304,7 +293,6 @@ const hostCommandDispatch = {
     host.providerCodeCompletionRequest(payload.request),
   providerWorktreeGenerateNames: (host, payload) =>
     host.providerWorktreeGenerateNames(payload.request),
-  providerMigrate: (host, payload) => host.providerMigrate(payload?.request),
   openExternalUrl: (host, payload) => host.openExternalUrl(payload.request),
   fetchLinkPreview: (host, payload) => host.fetchLinkPreview(payload.request),
   addMcpServer: (host, payload) => host.addMcpServer(payload.request),

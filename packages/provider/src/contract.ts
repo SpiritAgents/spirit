@@ -200,32 +200,9 @@ export interface ProviderInstance {
   dispose?(): void | Promise<void>;
 }
 
-/** Input passed to an extension's optional one-time legacy config migrator. */
-export interface ProviderLegacyMigrationInput {
-  id: string;
-  apiBase: string;
-  transportKind?: string;
-  sdk?: string;
-  headers?: Record<string, string>;
-  body?: JsonObject;
-  options?: JsonObject;
-  imageApi?: string;
-  videoApi?: string;
-}
-
-export interface ProviderLegacyMigrationResult {
-  config: JsonObject;
-  /** Fields from the legacy entry that could not be converted automatically. */
-  unmappedFields?: string[];
-  /** Optional legacy slot mapping overrides (e.g. `oauth` -> target slot key). */
-  credentialSlotRename?: Record<string, string>;
-}
-
 /** Entry exported by a provider extension under `activate().providers[providerId]`. */
 export interface ProviderImplementation {
   createInstance(ctx: ProviderInstanceContext): ProviderInstance | Promise<ProviderInstance>;
   /** Optional headless provider-instance authorization step generator (`open-url` / `device-code`). */
   authorize?(ctx: ProviderAuthorizationContext): AsyncIterable<AuthorizationStep>;
-  /** Optional one-time converter for migrating legacy `config.json` provider fields into `config`. */
-  migrateLegacyConfig?(input: ProviderLegacyMigrationInput): ProviderLegacyMigrationResult;
 }

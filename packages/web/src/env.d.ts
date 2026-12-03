@@ -1,9 +1,7 @@
 /// <reference types="vite/client" />
 
 import type {
-  AddModelRequest,
   AddMcpServerRequest,
-  AddProviderModelsRequest,
   AskQuestionsResult,
   BootstrapRequest,
   CommitChangesRequest,
@@ -32,8 +30,6 @@ import type {
   SaveHookEntryRequest,
   SetExtensionEnabledRequest,
   UpdateExtensionSettingsRequest,
-  PreviewModelsRequest,
-  PreviewModelsResponse,
   QueryWorkspaceFileReferenceSuggestionsRequest,
   RememberWorkspaceRequest,
   ForgetWorkspaceRequest,
@@ -79,13 +75,6 @@ declare global {
     commitChanges(request: CommitChangesRequest): Promise<DesktopSnapshot>;
     updateConfig(request: UpdateConfigRequest): Promise<DesktopSnapshot>;
     remoteControlInvoke<T = unknown>(method: string, params: unknown): Promise<T>;
-    addModel(request: AddModelRequest): Promise<DesktopSnapshot>;
-    addProviderModels(request: AddProviderModelsRequest): Promise<DesktopSnapshot>;
-    previewModels(request: PreviewModelsRequest): Promise<PreviewModelsResponse>;
-    removeModel(name: string): Promise<DesktopSnapshot>;
-    disconnectProvider(
-      request: import("./types").DisconnectProviderRequest,
-    ): Promise<DesktopSnapshot>;
     providerListCatalog(
       request?: import("@spiritagent/api/types").ProviderListCatalogRequest,
     ): Promise<import("@spiritagent/api/types").ProviderListCatalogResponse>;
@@ -140,9 +129,6 @@ declare global {
     providerWorktreeGenerateNames(
       request: import("@spiritagent/api/types").ProviderWorktreeGenerateNamesRequest,
     ): Promise<import("@spiritagent/api/types").ProviderWorktreeGenerateNamesResponse>;
-    providerMigrate(
-      request?: import("@spiritagent/api/types").ProviderMigrateRequest,
-    ): Promise<import("@spiritagent/api/types").ProviderMigrateResponse>;
     openExternalUrl(
       request: import("@spiritagent/api/types").OpenExternalUrlRequest,
     ): Promise<void>;

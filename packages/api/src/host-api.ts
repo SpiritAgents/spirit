@@ -1,7 +1,5 @@
 import type {
-  AddModelRequest,
   AddMcpServerRequest,
-  AddProviderModelsRequest,
   BootstrapRequest,
   CheckoutGitBranchRequest,
   CommitChangesRequest,
@@ -46,9 +44,6 @@ import type {
   SaveHookEntryRequest,
   SetExtensionEnabledRequest,
   UpdateExtensionSettingsRequest,
-  DisconnectProviderRequest,
-  PreviewModelsRequest,
-  PreviewModelsResponse,
   QueryWorkspaceFileReferenceSuggestionsRequest,
   RecordCodeCompletionFileStateRequest,
   RequestCodeCompletionRequest,
@@ -112,11 +107,6 @@ export interface HostApi {
   rejectRemoteControlPairing?(pairingId: string): Promise<RemoteControlEnrollment>;
   cancelRemoteControlPairing?(pairingId: string): Promise<void>;
   revokeRemoteControlDevice?(deviceId: string): Promise<RemoteControlState>;
-  addModel(request: AddModelRequest): Promise<DesktopSnapshot>;
-  addProviderModels(request: AddProviderModelsRequest): Promise<DesktopSnapshot>;
-  previewModels(request: PreviewModelsRequest): Promise<PreviewModelsResponse>;
-  removeModel(name: string): Promise<DesktopSnapshot>;
-  disconnectProvider(request: DisconnectProviderRequest): Promise<DesktopSnapshot>;
   providerListCatalog?(
     request?: import("./provider-types.js").ProviderListCatalogRequest,
   ): Promise<import("./provider-types.js").ProviderListCatalogResponse>;
@@ -171,9 +161,6 @@ export interface HostApi {
   providerWorktreeGenerateNames?(
     request: import("./provider-types.js").ProviderWorktreeGenerateNamesRequest,
   ): Promise<import("./provider-types.js").ProviderWorktreeGenerateNamesResponse>;
-  providerMigrate?(
-    request?: import("./provider-types.js").ProviderMigrateRequest,
-  ): Promise<import("./provider-types.js").ProviderMigrateResponse>;
   openExternalUrl?(request: import("./types.js").OpenExternalUrlRequest): Promise<void>;
   fetchLinkPreview(
     request: import("./types.js").LinkPreviewRequest,

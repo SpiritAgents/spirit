@@ -15,9 +15,8 @@ import {
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
-import { DEFAULT_XAI_BASE_URL, migrateLegacyXaiConfig } from "./migrate.js";
-
 export const XAI_PROVIDER_ID = "xai";
+export const DEFAULT_XAI_BASE_URL = "https://api.x.ai/v1";
 
 const XAI_EFFORT_TOKENS: ReadonlySet<string> = new Set(["none", "low", "medium", "high"]);
 
@@ -116,7 +115,7 @@ function createXaiInstance(ctx: ProviderInstanceContext): ProviderInstance {
     baseUrl: parsed.baseUrl,
     apiKey: requireApiKey,
     storedState: false,
-    reasoningSummary: "auto",
+    skipDefaultOpenAiOptions: true,
     createModel: ({ modelName, apiKey, fetch }) => {
       const client = createXai({
         baseURL: parsed.baseUrl,
@@ -126,7 +125,9 @@ function createXaiInstance(ctx: ProviderInstanceContext): ProviderInstance {
       return client.responses(modelName) as unknown as LanguageModel;
     },
     buildProviderOptions: (request) => {
-      const xaiOpts: Record<string, unknown> = {};
+      const xaiOpts: Record<string, unknown> = {
+        store: false,
+      };
       if (request.purpose === "code-completion") {
         xaiOpts.reasoningEffort = "none";
       } else {
@@ -138,7 +139,10 @@ function createXaiInstance(ctx: ProviderInstanceContext): ProviderInstance {
           xaiOpts.promptCacheKey = cacheKey;
         }
       }
-      return Object.keys(xaiOpts).length > 0 ? { xai: xaiOpts } : undefined;
+      if (request.knobs.serviceTier === "default" || request.knobs.serviceTier === "priority") {
+        xaiOpts.serviceTier = request.knobs.serviceTier;
+      }
+      return { xai: xaiOpts };
     },
     buildExtraTools: (request): ToolSet | undefined => {
       if (!parsed.webSearchEnabled || request.purpose !== "agent") {
@@ -238,9 +242,6 @@ function createXaiInstance(ctx: ProviderInstanceContext): ProviderInstance {
 export const xaiProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createXaiInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyXaiConfig(input);
   },
 };
 

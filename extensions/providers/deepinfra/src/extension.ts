@@ -15,10 +15,10 @@ import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledg
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 import { createOpenAiImagesPreset } from "@spiritagent/provider/presets/openai-images";
 
-import { DEFAULT_DEEPINFRA_BASE_URL, migrateLegacyDeepInfraConfig } from "./migrate.js";
 import { createDeepInfraVideoCapability, type VideoPollTiming } from "./video.js";
 
 export const DEEPINFRA_PROVIDER_ID = "deepinfra";
+export const DEFAULT_DEEPINFRA_BASE_URL = "https://api.deepinfra.com/v1/openai";
 export const DEEPINFRA_MODELS_LIST_URL = "https://api.deepinfra.com/models/list";
 
 const DEEPINFRA_CHAT_TYPE = "text-generation";
@@ -286,9 +286,6 @@ export function createDeepInfraInstance(
 export const deepinfraProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createDeepInfraInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyDeepInfraConfig(input);
   },
 };
 

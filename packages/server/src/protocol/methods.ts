@@ -206,10 +206,10 @@ export const PROVIDER_MEDIA_GENERATE_IMAGE = "provider.media.generateImage";
 export const PROVIDER_MEDIA_GENERATE_VIDEO = "provider.media.generateVideo";
 /** RPC: run code completion via Daemon provider host. */
 export const PROVIDER_CODE_COMPLETION_REQUEST = "provider.codeCompletion.request";
+/** RPC: abort an in-flight code completion request on the Daemon provider host. */
+export const PROVIDER_CODE_COMPLETION_ABORT = "provider.codeCompletion.abort";
 /** RPC: generate git worktree and branch names via Daemon provider host. */
 export const PROVIDER_WORKTREE_GENERATE_NAMES = "provider.worktree.generateNames";
-/** RPC: run one-time legacy config.json -> extension-provider migration. */
-export const PROVIDER_MIGRATE = "provider.migrate";
 
 /** Notification: one agent-core RuntimeEvent for a session. */
 export const RUNTIME_EVENT = "runtime.event";
@@ -283,7 +283,7 @@ export interface SessionCreateParams {
   sessionId?: string;
   title?: string;
   approvalLevel?: SessionApprovalLevel;
-  modelRef?: { groupId: string; name: string };
+  modelRef?: { providerId: string; name: string };
   agentMode?: "agent" | "plan" | "ask" | "debug";
   /** Stored on the session when it is created; an existing session keeps its kind. */
   kind?: StoredSessionKind;
@@ -333,6 +333,7 @@ export interface SessionInfo {
   createdAt: string;
   isBusy: boolean;
   approvalLevel: SessionApprovalLevel;
+  providerId?: string;
   model: string;
   sessionKind: StoredSessionKind;
   subagentOrigin?: import("@spiritagent/agent-core").SubagentSessionOrigin;

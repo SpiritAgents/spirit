@@ -2,24 +2,59 @@ import { createFireworks } from "@ai-sdk/fireworks";
 
 import {
   classifyHttpStatus,
+  isJsonObject,
   ProviderContractError,
+  type JsonValue,
   type ModelCapability,
   type ModelProfile,
   type ProviderImplementation,
   type ProviderInstance,
   type ProviderInstanceContext,
+  type ProviderJsonSchemaRequest,
+  type ProviderTurnRequest,
 } from "@spiritagent/provider";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createMessagesPreset } from "@spiritagent/provider/presets/messages";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
-import { migrateLegacyFireworksConfig, resolveFireworksBaseUrl } from "./migrate.js";
+import { resolveFireworksBaseUrl } from "./endpoints.js";
 
 export const FIREWORKS_PROVIDER_ID = "fireworks-ai";
 
 const FIREWORKS_SERVERLESS_FILTER = "supports_serverless=true";
 const FIREWORKS_NON_CHAT_KINDS = new Set(["EMBEDDING_MODEL"]);
+/**
+ * `@ai-sdk/fireworks` clamps `minimal` -> `low` and `xhigh`/`max` -> `high`. Inject these raw wire
+ * values directly into the outgoing JSON body so Fireworks receives the requested effort verbatim.
+ */
+const FIREWORKS_RAW_REASONING_EFFORTS = new Set(["minimal", "xhigh", "max"]);
+
+function createFireworksRawReasoningEffortFetch(
+  baseFetch: typeof globalThis.fetch,
+  reasoningEffort: string,
+): typeof globalThis.fetch {
+  return async (input, init) => {
+    if (typeof init?.body !== "string") {
+      return baseFetch(input, init);
+    }
+    try {
+      const body = JSON.parse(init.body) as JsonValue;
+      if (!isJsonObject(body)) {
+        return baseFetch(input, init);
+      }
+      return baseFetch(input, {
+        ...init,
+        body: JSON.stringify({
+          ...body,
+          reasoning_effort: reasoningEffort,
+        }),
+      });
+    } catch {
+      return baseFetch(input, init);
+    }
+  };
+}
 
 /** Fireworks hosts its model catalog on the API root rather than under `/inference/v1`. */
 export function fireworksModelsListUrl(baseUrl: string, pageToken?: string): string {
@@ -118,6 +153,41 @@ function createFireworksInstance(ctx: ProviderInstanceContext): ProviderInstance
     return key;
   };
 
+  const makeChatCompletionsFacets = (rawReasoningEffort?: string) =>
+    createChatCompletionsPreset(ctx, {
+      name: "fireworks",
+      baseUrl,
+      apiKey: requireApiKey,
+      fetch: rawReasoningEffort
+        ? createFireworksRawReasoningEffortFetch(ctx.fetch, rawReasoningEffort)
+        : ctx.fetch,
+      createModel: ({ modelName, apiKey, fetch }) =>
+        createFireworks({
+          baseURL: baseUrl,
+          ...(apiKey !== undefined ? { apiKey } : {}),
+          fetch,
+        })(modelName),
+      ...(rawReasoningEffort
+        ? {
+            buildProviderOptions: (request) =>
+              request.purpose !== "code-completion"
+                ? { fireworks: { reasoningEffort: undefined } }
+                : undefined,
+          }
+        : {}),
+    });
+
+  const defaultChatFacets =
+    protocol === "chat-completions" ? makeChatCompletionsFacets() : undefined;
+
+  const resolveRawReasoningEffort = (
+    purpose: string,
+    effort: string | undefined,
+  ): string | undefined =>
+    purpose !== "code-completion" && effort && FIREWORKS_RAW_REASONING_EFFORTS.has(effort)
+      ? effort
+      : undefined;
+
   const facets =
     protocol === "responses"
       ? createResponsesPreset(ctx, {
@@ -131,17 +201,26 @@ function createFireworksInstance(ctx: ProviderInstanceContext): ProviderInstance
             baseUrl,
             apiKey: requireApiKey,
           })
-        : createChatCompletionsPreset(ctx, {
-            name: "fireworks",
-            baseUrl,
-            apiKey: requireApiKey,
-            createModel: ({ modelName, apiKey, fetch }) =>
-              createFireworks({
-                baseURL: baseUrl,
-                ...(apiKey !== undefined ? { apiKey } : {}),
-                fetch,
-              })(modelName),
-          });
+        : {
+            chat: {
+              streamTurn(request: ProviderTurnRequest) {
+                const rawEffort = resolveRawReasoningEffort(request.purpose, request.knobs.effort);
+                const target = rawEffort
+                  ? makeChatCompletionsFacets(rawEffort)
+                  : defaultChatFacets!;
+                return target.chat.streamTurn(request);
+              },
+            },
+            jsonSchema: {
+              generate(request: ProviderJsonSchemaRequest) {
+                const rawEffort = resolveRawReasoningEffort(request.purpose, request.knobs?.effort);
+                const target = rawEffort
+                  ? makeChatCompletionsFacets(rawEffort)
+                  : defaultChatFacets!;
+                return target.jsonSchema.generate(request);
+              },
+            },
+          };
 
   async function fetchModelsPage(signal: AbortSignal, pageToken?: string): Promise<unknown> {
     const apiKey = await requireApiKey();
@@ -220,9 +299,6 @@ function createFireworksInstance(ctx: ProviderInstanceContext): ProviderInstance
 export const fireworksProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createFireworksInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyFireworksConfig(input);
   },
 };
 

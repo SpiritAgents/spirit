@@ -15,9 +15,8 @@ import {
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 
-import { DEFAULT_CEREBRAS_BASE_URL, migrateLegacyCerebrasConfig } from "./migrate.js";
-
 export const CEREBRAS_PROVIDER_ID = "cerebras";
+export const DEFAULT_CEREBRAS_BASE_URL = "https://api.cerebras.ai/v1";
 
 export const CEREBRAS_SHARED_MODEL_IDS = ["gpt-oss-120b", "qwen-3.8-27b"] as const;
 
@@ -179,8 +178,29 @@ function createCerebrasInstance(ctx: ProviderInstanceContext): ProviderInstance 
         fetch,
       })(modelName) as unknown as LanguageModel,
     buildProviderOptions: (request) => {
-      if (request.purpose !== "code-completion" && request.knobs.thinking === false) {
-        return { cerebras: { reasoningEffort: "none" } };
+      const thinking = request.model.profile?.thinking;
+      const isAlwaysOnThinking =
+        request.model.name === "gpt-oss-120b" ||
+        (thinking !== undefined && "always" in thinking && thinking.always === true);
+      const supportsSwitchOff =
+        !isAlwaysOnThinking &&
+        (request.model.profile?.effort?.values?.includes("none") === true ||
+          (thinking !== undefined && "switchable" in thinking && thinking.switchable === true) ||
+          request.model.name.startsWith("qwen-"));
+
+      if (request.purpose === "code-completion") {
+        return {
+          cerebras: {
+            reasoningEffort: supportsSwitchOff ? "none" : undefined,
+          },
+        };
+      }
+      if (request.knobs.thinking === false) {
+        return {
+          cerebras: {
+            reasoningEffort: supportsSwitchOff ? "none" : undefined,
+          },
+        };
       }
       return undefined;
     },
@@ -263,9 +283,6 @@ function createCerebrasInstance(ctx: ProviderInstanceContext): ProviderInstance 
 export const cerebrasProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createCerebrasInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyCerebrasConfig(input);
   },
 };
 

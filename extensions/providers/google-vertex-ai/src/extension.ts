@@ -17,10 +17,10 @@ import {
   normalizeVertexLocation,
   normalizeVertexProject,
 } from "./endpoints.js";
-import { migrateLegacyVertexConfig, type VertexAuthMode } from "./migrate.js";
 import { generateVertexJsonSchema, streamVertexTurn } from "./vertex-stream.js";
 
 export const GOOGLE_VERTEX_AI_PROVIDER_ID = "google-vertex-ai";
+export type VertexAuthMode = "service-account" | "adc" | "express";
 
 export { parseVertexCatalogPayload };
 
@@ -61,39 +61,13 @@ export function readVertexProviderConfig(config: JsonObject): VertexProviderConf
 async function resolveServiceAccountCredentials(
   ctx: ProviderInstanceContext,
 ): Promise<{ clientEmail: string; privateKey: string }> {
-  const [rawEmail, rawPrivateKey, rawJson] = await Promise.all([
+  const [rawEmail, rawPrivateKey] = await Promise.all([
     ctx.credentials.get("clientEmail"),
     ctx.credentials.get("privateKey"),
-    ctx.credentials.get("serviceAccountJson"),
   ]);
 
-  let clientEmail = rawEmail?.trim();
-  let privateKey = rawPrivateKey?.trim();
-
-  if ((!clientEmail || !privateKey) && rawJson?.trim()) {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(rawJson.trim());
-    } catch (error) {
-      throw new ProviderContractError(
-        {
-          kind: "auth",
-          retryable: false,
-          message: "Google Vertex AI service account JSON is not valid JSON.",
-        },
-        { cause: error },
-      );
-    }
-    if (typeof parsed === "object" && parsed !== null) {
-      const rec = parsed as Record<string, unknown>;
-      if (!clientEmail && typeof rec.client_email === "string") {
-        clientEmail = rec.client_email.trim();
-      }
-      if (!privateKey && typeof rec.private_key === "string") {
-        privateKey = rec.private_key.trim();
-      }
-    }
-  }
+  const clientEmail = rawEmail?.trim();
+  const privateKey = rawPrivateKey?.trim();
 
   if (!clientEmail || !privateKey) {
     throw new ProviderContractError({
@@ -256,9 +230,6 @@ function createVertexInstance(ctx: ProviderInstanceContext): ProviderInstance {
 export const googleVertexAiProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createVertexInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyVertexConfig(input);
   },
 };
 

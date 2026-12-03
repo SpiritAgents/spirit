@@ -11,7 +11,6 @@ import {
   fireworksModelsListUrl,
   parseFireworksCatalogPayload,
 } from "./extension.js";
-import { migrateLegacyFireworksConfig } from "./migrate.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -252,7 +251,7 @@ describe("fireworks-ai provider extension", () => {
     assert.equal(await collectText(anthropicInstance), "Anthropic OK.");
   });
 
-  it("builds gateway catalog URLs and migrates legacy Fireworks configs", () => {
+  it("builds gateway catalog URLs", () => {
     assert.equal(
       fireworksModelsListUrl("https://api.fireworks.ai/inference/v1"),
       "https://api.fireworks.ai/v1/accounts/fireworks/models?filter=supports_serverless%3Dtrue&pageSize=200",
@@ -263,13 +262,50 @@ describe("fireworks-ai provider extension", () => {
       }),
       [],
     );
+  });
 
-    const migrated = migrateLegacyFireworksConfig({
-      id: "fireworks-ai",
-      apiBase: "https://api.fireworks.ai/inference",
-      transportKind: "anthropic",
-      options: { reasoningSummary: true },
+  it("preserves raw minimal/xhigh/max reasoning_effort in chat-completions without @ai-sdk/fireworks clamping", async () => {
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    const { origin } = await startServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      capturedBodies.push(
+        JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>,
+      );
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(
+        `data: ${JSON.stringify({
+          id: "chatcmpl-fw-effort",
+          object: "chat.completion.chunk",
+          choices: [
+            { index: 0, delta: { role: "assistant", content: "ok" }, finish_reason: "stop" },
+          ],
+        })}\n\n`,
+      );
+      res.end("data: [DONE]\n\n");
     });
-    assert.deepEqual(migrated, { config: { protocol: "anthropic" } });
+
+    const instance = await activate().providers[FIREWORKS_PROVIDER_ID].createInstance(
+      createTestContext({ protocol: "chat-completions", baseUrl: `${origin}/inference/v1` }),
+    );
+
+    for (const effort of ["minimal", "xhigh", "max"] as const) {
+      for await (const _ of instance.chat!.streamTurn({
+        purpose: "agent",
+        model: { name: "accounts/fireworks/models/deepseek-v4-pro", profile: undefined },
+        knobs: { effort },
+        system: [],
+        messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+        tools: [],
+        signal: new AbortController().signal,
+      })) {
+        // drain
+      }
+    }
+
+    assert.deepEqual(
+      capturedBodies.map((b) => b.reasoning_effort),
+      ["minimal", "xhigh", "max"],
+    );
   });
 });

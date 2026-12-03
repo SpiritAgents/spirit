@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
+import { join } from "node:path";
 import { afterEach, describe, it } from "vitest";
 
 import type { ProviderInstance, ProviderInstanceContext } from "@spiritagent/provider";
 
 import { activate, MODAL_PROVIDER_ID, parseModalCatalogPayload } from "./extension.js";
-import { migrateLegacyModalConfig } from "./migrate.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -61,7 +62,7 @@ describe("modal provider extension", () => {
     return { baseUrl: `http://127.0.0.1:${port}/v1` };
   }
 
-  it("lists deployment-keyed Modal models and streams chat, responses, and anthropic protocols", async () => {
+  it("lists deployment-keyed Modal models and streams OpenAI Chat Completions", async () => {
     const { baseUrl } = await startServer((req, res) => {
       if (req.url === "/v1/models" && req.method === "GET") {
         res.writeHead(200, { "content-type": "application/json" });
@@ -105,78 +106,6 @@ describe("modal provider extension", () => {
         return;
       }
 
-      if (req.url === "/v1/responses" && req.method === "POST") {
-        res.writeHead(200, { "content-type": "text/event-stream" });
-        const events = [
-          {
-            type: "response.created",
-            response: { id: "resp_md_1", created_at: 1700000000, model: "m" },
-          },
-          {
-            type: "response.output_item.added",
-            output_index: 0,
-            item: { id: "msg_1", type: "message", role: "assistant", content: [] },
-          },
-          {
-            type: "response.output_text.delta",
-            item_id: "msg_1",
-            output_index: 0,
-            content_index: 0,
-            delta: "Modal responses.",
-          },
-          {
-            type: "response.completed",
-            response: {
-              id: "resp_md_1",
-              status: "completed",
-              usage: { input_tokens: 4, output_tokens: 2, total_tokens: 6 },
-            },
-          },
-        ];
-        for (const ev of events) {
-          res.write(`event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`);
-        }
-        res.end();
-        return;
-      }
-
-      if (req.url === "/v1/messages" && req.method === "POST") {
-        res.writeHead(200, { "content-type": "text/event-stream" });
-        const events = [
-          {
-            type: "message_start",
-            message: {
-              id: "msg_md_ant_1",
-              type: "message",
-              role: "assistant",
-              model: "m",
-              content: [],
-              stop_reason: null,
-              stop_sequence: null,
-              usage: { input_tokens: 4, output_tokens: 0 },
-            },
-          },
-          { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-          {
-            type: "content_block_delta",
-            index: 0,
-            delta: { type: "text_delta", text: "Modal anthropic." },
-          },
-          { type: "content_block_stop", index: 0 },
-          {
-            type: "message_delta",
-            delta: { stop_reason: "end_turn", stop_sequence: null },
-            usage: { output_tokens: 2 },
-          },
-          { type: "message_stop" },
-        ];
-        for (const ev of events) {
-          res.write(`event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`);
-        }
-        res.end();
-        return;
-      }
-
       res.writeHead(404);
       res.end();
     });
@@ -200,7 +129,7 @@ describe("modal provider extension", () => {
     };
 
     const chatInstance = await activate().providers[MODAL_PROVIDER_ID].createInstance(
-      createTestContext({ protocol: "openai-chat", baseUrl }),
+      createTestContext({ baseUrl }),
     );
     const models = await chatInstance.catalog!.list(new AbortController().signal);
     assert.equal(models.length, 1);
@@ -212,31 +141,39 @@ describe("modal provider extension", () => {
     assert.deepEqual(models[0]?.effort, { values: ["low", "high", "max"] });
 
     assert.equal(await collectText(chatInstance), "Modal chat.");
-
-    const responsesInstance = await activate().providers[MODAL_PROVIDER_ID].createInstance(
-      createTestContext({ protocol: "openai-responses", baseUrl }),
-    );
-    assert.equal(await collectText(responsesInstance), "Modal responses.");
-
-    const anthropicInstance = await activate().providers[MODAL_PROVIDER_ID].createInstance(
-      createTestContext({ protocol: "anthropic", baseUrl }),
-    );
-    assert.equal(await collectText(anthropicInstance), "Modal anthropic.");
   });
 
-  it("ignores malformed entries and migrates legacy Modal config", () => {
+  it("ignores malformed entries", () => {
     assert.deepEqual(parseModalCatalogPayload({ data: [null, { id: "  " }] }), []);
+  });
 
-    const migrated = migrateLegacyModalConfig({
-      id: "modal",
-      apiBase: "https://inference.us-west.modal.direct/v1",
-      transportKind: "open-responses",
-    });
-    assert.deepEqual(migrated, {
-      config: {
-        protocol: "openai-responses",
-        baseUrl: "https://inference.us-west.modal.direct/v1",
-      },
-    });
+  it("ships a valid manifest and complete locales without removed fields", () => {
+    const rootDir = join(import.meta.dirname, "..");
+    const manifest = JSON.parse(readFileSync(join(rootDir, "spirit-extension.json"), "utf8")) as {
+      manifest: {
+        contributes: {
+          providers: Array<{
+            configSchema: { properties: Record<string, unknown> };
+            connectForm: { fields: Array<{ key: string }> };
+          }>;
+        };
+      };
+    };
+    const provider = manifest.manifest.contributes.providers[0]!;
+    assert.equal("protocol" in provider.configSchema.properties, false);
+    assert.deepEqual(
+      provider.connectForm.fields.map((f) => f.key),
+      ["apiKey"],
+    );
+
+    const localesDir = join(rootDir, "locales");
+    const localeFiles = readdirSync(localesDir).filter((f) => f.endsWith(".json"));
+    assert.equal(localeFiles.length, 10);
+    for (const file of localeFiles) {
+      const locale = JSON.parse(readFileSync(join(localesDir, file), "utf8")) as {
+        provider: { fields: Record<string, unknown> };
+      };
+      assert.deepEqual(Object.keys(locale.provider.fields), ["apiKey"]);
+    }
   });
 });

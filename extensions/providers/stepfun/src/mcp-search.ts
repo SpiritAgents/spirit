@@ -1,7 +1,7 @@
 import { fromJsonSchema, McpServer } from "@modelcontextprotocol/server";
 import type { JsonObject } from "@spiritagent/provider";
 
-import { resolveStepFunOpenAiBaseUrl } from "./migrate.js";
+import { resolveStepFunBaseUrl } from "./endpoints.js";
 
 export const STEPFUN_SEARCH_MCP_SERVER_NAME = "stepfun-search";
 
@@ -68,7 +68,7 @@ export async function executeStepFunWebSearch(
     )?.trim();
     if (key) {
       resolved = {
-        baseUrl: resolveStepFunOpenAiBaseUrl(instance.config),
+        baseUrl: resolveStepFunBaseUrl(instance.config),
         apiKey: key,
       };
       break;

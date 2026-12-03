@@ -1,7 +1,7 @@
 import { fromJsonSchema, McpServer } from "@modelcontextprotocol/server";
 import type { JsonObject } from "@spiritagent/provider";
 
-import { resolveMoonshotBaseUrl } from "./migrate.js";
+import { resolveMoonshotBaseUrl } from "./endpoints.js";
 
 export const MOONSHOT_SEARCH_MCP_SERVER_NAME = "moonshot-search";
 

@@ -69,8 +69,6 @@ import {
   createAtomicExtensionStateStore,
   createFileExtensionStateStore,
   loadToggleState,
-  migrateDualTreeExtensions,
-  registerExtensionMigrationListener,
   resolveExtensionPaths,
   saveToggleState,
   SUPPORTED_EXTENSION_HOST_KINDS,
@@ -999,10 +997,6 @@ interface ExtensionManifestIndexCacheEntry {
 }
 
 const extensionManifestIndexCache = new Map<string, ExtensionManifestIndexCacheEntry>();
-
-registerExtensionMigrationListener((extensionsDir) => {
-  invalidateExtensionManifestCache(extensionsDir);
-});
 
 /** Clear cached installed-extension listings for a specific extensionsDir (or all dirs when omitted). */
 export function invalidateExtensionManifestCache(extensionsDir?: string): void {
@@ -2225,12 +2219,6 @@ async function deactivateExtensionById(
 }
 
 async function ensureExtensionDirectories(paths: ExtensionPaths): Promise<void> {
-  if (
-    existsSync(path.join(paths.extensionsDir, "desktop")) ||
-    existsSync(path.join(paths.extensionsDir, "cli"))
-  ) {
-    await migrateDualTreeExtensions(path.dirname(paths.extensionsDir));
-  }
   await mkdir(paths.extensionsDir, { recursive: true });
   await mkdir(paths.extensionStateDir, { recursive: true });
   await mkdir(path.dirname(paths.extensionsIndexFile), { recursive: true });

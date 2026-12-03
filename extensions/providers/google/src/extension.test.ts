@@ -11,7 +11,6 @@ import {
   GOOGLE_PROVIDER_ID,
   parseGoogleCatalogPayload,
 } from "./extension.js";
-import { migrateLegacyGoogleConfig } from "./migrate.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -187,7 +186,7 @@ describe("google provider extension", () => {
     assert.equal(ccConfig?.thinkingConfig?.thinkingBudget, 0);
   });
 
-  it("maps Gemini 3 thinkingLevel vs Gemini 2.5 thinkingBudget and migrates legacy config", () => {
+  it("maps Gemini 3 thinkingLevel vs Gemini 2.5 thinkingBudget", () => {
     assert.deepEqual(buildGeminiThinkingConfigForEffort("gemini-3-flash", "minimal"), {
       thinkingLevel: "minimal",
     });
@@ -209,13 +208,71 @@ describe("google provider extension", () => {
       ],
     });
     assert.equal(parsed[0]?.name, "gemini-2.5-flash");
+  });
 
-    assert.deepEqual(
-      migrateLegacyGoogleConfig({
-        id: "google",
-        apiBase: "https://generativelanguage.googleapis.com/v1beta/openai",
-      }),
-      { config: { baseUrl: "https://generativelanguage.googleapis.com/v1beta" } },
+  it("forwards serviceTier and picks lowest allowed thinking effort on code-completion per model", async () => {
+    const generateBodies: Array<Record<string, unknown>> = [];
+    const { baseUrl } = await startServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      generateBodies.push(
+        JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>,
+      );
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(
+        `data: ${JSON.stringify({
+          candidates: [
+            { content: { role: "model", parts: [{ text: "ok" }] }, finishReason: "STOP" },
+          ],
+        })}\n\n`,
+      );
+      res.end();
+    });
+
+    const instance = await activate().providers[GOOGLE_PROVIDER_ID].createInstance(
+      createTestContext({ baseUrl }),
     );
+
+    const run = async (
+      purpose: "agent" | "code-completion",
+      modelName: string,
+      knobs: { effort?: "low" | "high"; serviceTier?: string } = {},
+    ) => {
+      for await (const _ of instance.chat!.streamTurn({
+        purpose,
+        model: { name: modelName, profile: undefined },
+        knobs,
+        system: [],
+        messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+        tools: [],
+        signal: new AbortController().signal,
+      })) {
+        // drain
+      }
+    };
+
+    await run("agent", "gemini-2.5-pro", { effort: "low", serviceTier: "priority" });
+    await run("agent", "gemini-2.5-pro", { serviceTier: "default" });
+    await run("code-completion", "gemini-2.5-pro");
+    await run("code-completion", "gemini-3-flash-preview");
+    await run("code-completion", "gemini-3.7-flash");
+    await run("code-completion", "gemini-3.1-pro-preview");
+    await run("code-completion", "gemini-4-neon");
+
+    assert.equal(generateBodies[0]?.serviceTier, "priority");
+    assert.equal(generateBodies[1]?.serviceTier, "standard");
+
+    const thinkingOf = (idx: number) =>
+      (generateBodies[idx]?.generationConfig as { thinkingConfig?: Record<string, unknown> })
+        ?.thinkingConfig;
+
+    // Gemini 2.5 Pro rejects thinkingBudget: 0 -> lowest allowed is "low" (1024)
+    assert.equal(thinkingOf(2)?.thinkingBudget, 1024);
+    // Gemini 3 Flash accepts "minimal"
+    assert.deepEqual(thinkingOf(3), { thinkingLevel: "minimal" });
+    // Gemini 3.7 Flash, 3.1 Pro, and 4 Neon reject "minimal" -> lowest allowed is "low"
+    assert.deepEqual(thinkingOf(4), { thinkingLevel: "low", includeThoughts: true });
+    assert.deepEqual(thinkingOf(5), { thinkingLevel: "low", includeThoughts: true });
+    assert.deepEqual(thinkingOf(6), { thinkingLevel: "low", includeThoughts: true });
   });
 });

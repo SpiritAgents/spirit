@@ -6,16 +6,15 @@ import { afterEach, describe, it } from "vitest";
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
 
 import {
+  resolveTencentTokenHubBaseUrl,
+  TENCENT_TOKENHUB_CN_BASE_URL,
+  TENCENT_TOKENHUB_INTL_BASE_URL,
+} from "./endpoints.js";
+import {
   activate,
   parseTencentTokenHubCatalogPayload,
   TENCENT_TOKENHUB_PROVIDER_ID,
 } from "./extension.js";
-import {
-  migrateLegacyTencentTokenHubConfig,
-  resolveTencentTokenHubBaseUrl,
-  TENCENT_TOKENHUB_CN_BASE_URL,
-  TENCENT_TOKENHUB_INTL_BASE_URL,
-} from "./migrate.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -141,7 +140,7 @@ describe("tencent-tokenhub provider extension", () => {
     assert.equal(text, "TokenHub ready.");
   });
 
-  it("routes cn/intl sites and migrates legacy Tencent TokenHub configs", () => {
+  it("routes cn/intl sites and filters pre-offline models", () => {
     assert.equal(resolveTencentTokenHubBaseUrl({}), TENCENT_TOKENHUB_CN_BASE_URL);
     assert.equal(resolveTencentTokenHubBaseUrl({ site: "cn" }), TENCENT_TOKENHUB_CN_BASE_URL);
     assert.equal(resolveTencentTokenHubBaseUrl({ site: "intl" }), TENCENT_TOKENHUB_INTL_BASE_URL);
@@ -151,22 +150,6 @@ describe("tencent-tokenhub provider extension", () => {
         data: [{ id: "m-1", status: "pre-offline" }],
       }),
       [],
-    );
-
-    assert.deepEqual(
-      migrateLegacyTencentTokenHubConfig({
-        id: "tencent-tokenhub",
-        apiBase: TENCENT_TOKENHUB_INTL_BASE_URL,
-      }),
-      { config: { site: "intl" } },
-    );
-
-    assert.deepEqual(
-      migrateLegacyTencentTokenHubConfig({
-        id: "tencent-tokenhub",
-        apiBase: "https://custom.tokenhub.example/v1",
-      }),
-      { config: { site: "cn", baseUrl: "https://custom.tokenhub.example/v1" } },
     );
   });
 });

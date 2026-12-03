@@ -11,16 +11,12 @@ import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledg
 import { createMessagesPreset } from "@spiritagent/provider/presets/messages";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 
+import { normalizeSiliconFlowProtocol, resolveSiliconFlowBaseUrl } from "./endpoints.js";
 import {
   createSiliconFlowImageCapability,
   createSiliconFlowVideoCapability,
   type VideoPollTiming,
 } from "./media.js";
-import {
-  migrateLegacySiliconFlowConfig,
-  normalizeSiliconFlowProtocol,
-  resolveSiliconFlowBaseUrl,
-} from "./migrate.js";
 
 export const SILICONFLOW_PROVIDER_ID = "siliconflow";
 
@@ -225,9 +221,6 @@ export function createSiliconFlowInstance(
 export const siliconflowProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createSiliconFlowInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacySiliconFlowConfig(input);
   },
 };
 

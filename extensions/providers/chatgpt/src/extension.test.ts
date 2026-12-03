@@ -14,8 +14,12 @@ import type {
   ProviderStreamEvent,
 } from "@spiritagent/provider";
 
-import { activate, CHATGPT_PROVIDER_ID, parseChatGptCatalogPayload } from "./extension.js";
-import { migrateLegacyChatGptConfig } from "./migrate.js";
+import {
+  activate,
+  CHATGPT_PROVIDER_ID,
+  parseChatGptCatalogPayload,
+  patchStatelessStreamingResponsesBody,
+} from "./extension.js";
 import { CHATGPT_PLAN_USAGE_SCOPE, setChatGptOAuthEndpointsForTests } from "./oauth.js";
 
 function signRs256Jwt(
@@ -345,19 +349,193 @@ describe("chatgpt provider extension", () => {
     assert.equal(credStore.store.oauth, undefined);
   });
 
-  it("parses fallback data[] catalogs and migrates legacy config", () => {
+  it("parses fallback data[] catalogs", () => {
     const fallback = parseChatGptCatalogPayload({ data: [{ id: "gpt-5.4" }] });
     assert.equal(fallback[0]?.name, "gpt-5.4");
     assert.equal(fallback[0]?.applyPatch, true);
+  });
 
-    const migrated = migrateLegacyChatGptConfig({
-      id: "chatgpt",
-      apiBase: "https://api.openai.com/v1",
-      options: { auth: "chatgpt-oauth", applyPatch: true, statelessStreamingResponses: true },
+  it("patches stateless-streaming Responses bodies and streams jsonSchema without max_output_tokens", async () => {
+    const patched = patchStatelessStreamingResponsesBody({
+      model: "gpt-5.4",
+      store: true,
+      stream: false,
+      max_output_tokens: 4096,
+      max_completion_tokens: 2048,
+      temperature: 0.7,
+      top_p: 0.9,
+      truncation: "disabled",
+      service_tier: "priority",
+      metadata: { trace: "1" },
+      safety_identifier: "sid",
+      user: "u_1",
+      prompt_cache_retention: "24h",
+      previous_response_id: "resp_prev",
+      prompt_cache_key: "spirit:session-1",
+      input: [
+        { type: "message", role: "system", content: "You are helpful." },
+        { type: "message", role: "user", content: "Hello" },
+      ],
     });
-    assert.deepEqual(migrated, {
-      config: { webSearchEnabled: true },
-      credentialSlotRename: { oauth: "oauth" },
+
+    assert.equal(patched.store, false);
+    assert.equal(patched.stream, true);
+    assert.equal(patched.prompt_cache_key, "spirit:session-1");
+    for (const removed of [
+      "max_output_tokens",
+      "max_completion_tokens",
+      "temperature",
+      "top_p",
+      "truncation",
+      "service_tier",
+      "metadata",
+      "safety_identifier",
+      "user",
+      "prompt_cache_retention",
+      "previous_response_id",
+    ]) {
+      assert.equal(removed in patched, false, `expected ${removed} to be stripped`);
+    }
+    assert.deepEqual(patched.input, [
+      { type: "message", role: "developer", content: "You are helpful." },
+      { type: "message", role: "user", content: "Hello" },
+    ]);
+
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    const server = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+      capturedBodies.push(body);
+
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      const text = capturedBodies.length === 1 ? "Chat ok" : '{"title":"Fixed"}';
+      res.write(
+        `event: response.created\ndata: ${JSON.stringify({
+          type: "response.created",
+          response: {
+            id: `resp_${capturedBodies.length}`,
+            created_at: 1700000000,
+            model: "gpt-5.4",
+          },
+        })}\n\n`,
+      );
+      res.write(
+        `event: response.output_item.added\ndata: ${JSON.stringify({
+          type: "response.output_item.added",
+          output_index: 0,
+          item: { id: "m1", type: "message", role: "assistant", content: [] },
+        })}\n\n`,
+      );
+      res.write(
+        `event: response.output_text.delta\ndata: ${JSON.stringify({
+          type: "response.output_text.delta",
+          item_id: "m1",
+          output_index: 0,
+          content_index: 0,
+          delta: text,
+        })}\n\n`,
+      );
+      res.write(
+        `event: response.completed\ndata: ${JSON.stringify({
+          type: "response.completed",
+          response: {
+            id: `resp_${capturedBodies.length}`,
+            status: "completed",
+            usage: { input_tokens: 10, output_tokens: 4, total_tokens: 14 },
+          },
+        })}\n\n`,
+      );
+      res.end();
     });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    const origin = `http://127.0.0.1:${port}`;
+    setChatGptOAuthEndpointsForTests({
+      issuer: origin,
+      authorizationUrl: `${origin}/authorize`,
+      tokenUrl: `${origin}/oauth/token`,
+      jwksUrl: `${origin}/.well-known/jwks.json`,
+      resource: `${origin}/v1`,
+    });
+
+    const credStore = createCredStore({
+      oauth: JSON.stringify({
+        clientId: "issued-client-1",
+        extAgentHostId: "host-1",
+        subject: "user-sub-1",
+        accessToken: "at-valid",
+        refreshToken: "rt-valid",
+        accessTokenExpiresAt: Date.now() + 3600_000,
+        refreshTokenExpiresAt: Date.now() + 86_400_000,
+      }),
+    });
+    const instance = await activate().providers[CHATGPT_PROVIDER_ID].createInstance({
+      instanceId: "chatgpt",
+      config: { webSearchEnabled: false },
+      credentials: credStore.accessor,
+      fetch: globalThis.fetch,
+      assets: {
+        async read() {
+          throw new Error("Unexpected read");
+        },
+        async save() {
+          throw new Error("Unexpected save");
+        },
+      },
+      log: { debug() {}, info() {}, warn() {}, error() {} },
+      signal: new AbortController().signal,
+    });
+
+    for await (const _ of instance.chat!.streamTurn({
+      purpose: "agent",
+      model: { name: "gpt-5.4", profile: undefined },
+      knobs: { effort: "high", serviceTier: "priority" },
+      maxOutputTokens: 2048,
+      promptCacheKey: "spirit:cache-1",
+      system: ["System instructions."],
+      messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
+      tools: [],
+      signal: new AbortController().signal,
+    })) {
+      // drain
+    }
+
+    const schemaResult = await instance.jsonSchema!.generate({
+      purpose: "agent",
+      model: { name: "gpt-5.4", profile: undefined },
+      system: ["Summarize."],
+      messages: [{ role: "user", content: [{ type: "text", text: "Fix bug" }] }],
+      schemaName: "title",
+      schema: {
+        type: "object",
+        properties: { title: { type: "string" } },
+        required: ["title"],
+        additionalProperties: false,
+      },
+      maxOutputTokens: 512,
+      signal: new AbortController().signal,
+    });
+
+    assert.deepEqual(schemaResult.value, { title: "Fixed" });
+
+    // Both chat and jsonSchema must stream, set store=false, omit max_output_tokens, and use developer role
+    for (const body of capturedBodies) {
+      assert.equal(body.stream, true);
+      assert.equal(body.store, false);
+      assert.equal("max_output_tokens" in body, false);
+      assert.equal("service_tier" in body, false);
+      const inputItems = body.input as Array<{ role?: string }>;
+      assert.equal(
+        inputItems.some((item) => item.role === "system"),
+        false,
+      );
+      assert.equal(
+        inputItems.some((item) => item.role === "developer"),
+        true,
+      );
+    }
+    assert.equal(capturedBodies[0]?.prompt_cache_key, "spirit:cache-1");
   });
 });

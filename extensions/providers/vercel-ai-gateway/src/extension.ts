@@ -16,6 +16,7 @@ import {
   type ProviderTurnRequest,
 } from "@spiritagent/provider";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
+import { resolveMessagesThinkingOption } from "@spiritagent/provider/presets/messages";
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
 import {
@@ -23,9 +24,9 @@ import {
   createVercelGatewayVideoCapability,
   resolveGatewaySdkBaseUrl,
 } from "./media.js";
-import { DEFAULT_VERCEL_GATEWAY_BASE_URL, migrateLegacyVercelGatewayConfig } from "./migrate.js";
 
 export const VERCEL_AI_GATEWAY_PROVIDER_ID = "vercel-ai-gateway";
+export const DEFAULT_VERCEL_GATEWAY_BASE_URL = "https://ai-gateway.vercel.sh/v1";
 
 const SKIPPED_GATEWAY_MODEL_TYPES = new Set(["embedding", "reranking"]);
 const ANTHROPIC_EFFORT_TOKENS = new Set(["low", "medium", "high", "xhigh", "max"]);
@@ -94,10 +95,9 @@ export function buildVercelGatewayProviderOptions(
   switch (slug) {
     case "anthropic": {
       const anthropic: Record<string, unknown> = { toolStreaming: true };
-      if (request.purpose === "code-completion" || request.knobs.thinking === false) {
-        anthropic.thinking = { type: "disabled" };
-      } else if (request.knobs.thinking === true) {
-        anthropic.thinking = { type: "enabled", budgetTokens: 10_000 };
+      const thinking = resolveMessagesThinkingOption(request);
+      if (thinking !== undefined) {
+        anthropic.thinking = thinking;
       }
       if (effort !== undefined && ANTHROPIC_EFFORT_TOKENS.has(effort)) {
         anthropic.effort = effort;
@@ -363,7 +363,7 @@ function createVercelGatewayInstance(ctx: ProviderInstanceContext): ProviderInst
     baseUrl: parsed.baseUrl,
     apiKey: requireApiKey,
     storedState: false,
-    reasoningSummary: "auto",
+    skipDefaultOpenAiOptions: true,
     createModel: ({ modelName, apiKey, fetch }) => {
       const client = createGateway({
         ...(apiKey !== undefined ? { apiKey } : {}),
@@ -456,9 +456,6 @@ function createVercelGatewayInstance(ctx: ProviderInstanceContext): ProviderInst
 export const vercelAiGatewayProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createVercelGatewayInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyVercelGatewayConfig(input);
   },
 };
 

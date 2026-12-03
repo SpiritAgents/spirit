@@ -1,7 +1,7 @@
 import { fromJsonSchema, McpServer } from "@modelcontextprotocol/server";
 import type { JsonObject } from "@spiritagent/provider";
 
-import { resolveKimiCodeOpenAiBaseUrl } from "./migrate.js";
+import { resolveKimiCodeBaseUrl } from "./endpoints.js";
 
 export const KIMI_CODE_SEARCH_MCP_SERVER_NAME = "kimi-code-search";
 
@@ -83,7 +83,7 @@ export async function executeKimiCodeWebSearch(
     )?.trim();
     if (key) {
       resolved = {
-        baseUrl: resolveKimiCodeOpenAiBaseUrl(instance.config),
+        baseUrl: resolveKimiCodeBaseUrl(instance.config),
         apiKey: key,
       };
       break;

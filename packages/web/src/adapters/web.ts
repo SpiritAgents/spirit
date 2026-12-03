@@ -1,9 +1,7 @@
 import type { HostApi } from "../host-api";
 import type { ApprovalLevel, LocalFileComposerRoute, WorkLocationKind } from "../types.js";
 import type {
-  AddModelRequest,
   AddMcpServerRequest,
-  AddProviderModelsRequest,
   BootstrapRequest,
   CommitChangesRequest,
   GitHistorySnapshot,
@@ -35,8 +33,6 @@ import type {
   SaveHookEntryRequest,
   SetExtensionEnabledRequest,
   UpdateExtensionSettingsRequest,
-  PreviewModelsRequest,
-  PreviewModelsResponse,
   QueryWorkspaceFileReferenceSuggestionsRequest,
   QueuedUserTurnRequest,
   RewindAndSubmitMessageRequest,
@@ -210,21 +206,6 @@ export function createWebHostApi(): HostApi {
     updateConfig(request: UpdateConfigRequest) {
       return post<DesktopSnapshot>(baseUrl, "/api/config", request);
     },
-    addModel(request: AddModelRequest) {
-      return post<DesktopSnapshot>(baseUrl, "/api/models", request);
-    },
-    addProviderModels(request: AddProviderModelsRequest) {
-      return post<DesktopSnapshot>(baseUrl, "/api/models/add-provider", request);
-    },
-    previewModels(request: PreviewModelsRequest) {
-      return post<PreviewModelsResponse>(baseUrl, "/api/models/preview", request);
-    },
-    removeModel(name: string) {
-      return post<DesktopSnapshot>(baseUrl, "/api/models/remove", { name });
-    },
-    disconnectProvider(request: import("../types").DisconnectProviderRequest) {
-      return post<DesktopSnapshot>(baseUrl, "/api/models/disconnect-provider", request);
-    },
     providerListCatalog(request?: import("@spiritagent/api/types").ProviderListCatalogRequest) {
       const qs = request?.locale ? `?locale=${encodeURIComponent(request.locale)}` : "";
       return get<import("@spiritagent/api/types").ProviderListCatalogResponse>(
@@ -361,13 +342,6 @@ export function createWebHostApi(): HostApi {
         baseUrl,
         "/api/providers/worktree/generate-names",
         request,
-      );
-    },
-    providerMigrate(request?: import("@spiritagent/api/types").ProviderMigrateRequest) {
-      return post<import("@spiritagent/api/types").ProviderMigrateResponse>(
-        baseUrl,
-        "/api/providers/migrate",
-        request ?? {},
       );
     },
     async openExternalUrl(request: import("@spiritagent/api/types").OpenExternalUrlRequest) {

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
+import { join } from "node:path";
 import { afterEach, describe, it } from "vitest";
 
 import type {
@@ -12,7 +14,6 @@ import type {
 import { parseArkCatalogPayload } from "./ark-catalog.js";
 import { createArkVideoCapability } from "./ark-video.js";
 import { activate, VOLCENGINE_PROVIDER_ID } from "./extension.js";
-import { DEFAULT_VOLCENGINE_BASE_URL, migrateLegacyVolcengineConfig } from "./migrate.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -219,23 +220,85 @@ describe("volcengine provider extension", () => {
     assert.equal(savedAssets[0]?.mimeType, "video/mp4");
   });
 
-  it("parses Ark payloads and migrates legacy Volcengine configs", () => {
+  it("parses Ark payloads", () => {
     const parsed = parseArkCatalogPayload({
       data: [{ id: "shutdown-model", status: "shutdown" }],
     });
     assert.equal(parsed.length, 0);
+  });
 
-    const migrated = migrateLegacyVolcengineConfig({
-      id: "volcengine",
-      apiBase: DEFAULT_VOLCENGINE_BASE_URL,
-      body: { stream_options: { include_usage: true } },
-      options: { defaultInputItemStatus: "completed", storedState: true },
+  it("supports imageGeneration capability and Responses forceReasoning for non-OpenAI model IDs", async () => {
+    const pngBase64 = Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString("base64");
+    const responsesBodies: Array<Record<string, unknown>> = [];
+
+    const { baseUrl } = await startServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      const rawBody = Buffer.concat(chunks).toString("utf8");
+
+      if (req.url === "/api/v3/images/generations" && req.method === "POST") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ data: [{ b64_json: pngBase64 }] }));
+        return;
+      }
+
+      if (req.url === "/api/v3/responses" && req.method === "POST") {
+        responsesBodies.push(JSON.parse(rawBody) as Record<string, unknown>);
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write(
+          `event: response.completed\ndata: ${JSON.stringify({
+            type: "response.completed",
+            response: {
+              id: "resp_ark_1",
+              status: "completed",
+              usage: { input_tokens: 4, output_tokens: 2 },
+            },
+          })}\n\n`,
+        );
+        res.end();
+        return;
+      }
+
+      res.writeHead(404);
+      res.end();
     });
-    assert.deepEqual(migrated, {
-      config: {
-        protocol: "openai-chat",
-        baseUrl: DEFAULT_VOLCENGINE_BASE_URL,
-      },
+
+    const manifest = JSON.parse(
+      readFileSync(join(import.meta.dirname, "..", "spirit-extension.json"), "utf8"),
+    ) as {
+      manifest: { contributes: { providers: Array<{ capabilities: string[] }> } };
+    };
+    assert.ok(manifest.manifest.contributes.providers[0]?.capabilities.includes("imageGeneration"));
+
+    const savedAssets: Array<{ bytes: Uint8Array; mimeType: string; ref: ProviderAssetRef }> = [];
+    const instance = await activate().providers[VOLCENGINE_PROVIDER_ID].createInstance(
+      createTestContext(
+        { protocol: "responses", baseUrl },
+        { apiKey: "ark-live-key" },
+        savedAssets,
+      ),
+    );
+
+    const imgResult = await instance.imageGeneration!.generate({
+      model: "doubao-seedream-3-0-t2i",
+      prompt: "misty mountains",
+      signal: new AbortController().signal,
     });
+    assert.equal(imgResult.images.length, 1);
+    assert.equal(savedAssets.length, 1);
+
+    for await (const event of instance.chat!.streamTurn({
+      purpose: "agent",
+      model: { name: "doubao-seed-1-6", profile: undefined },
+      knobs: { effort: "high" },
+      system: [],
+      messages: [{ role: "user", content: [{ type: "text", text: "Reason" }] }],
+      tools: [],
+      signal: new AbortController().signal,
+    })) {
+      assert.notEqual(event.type, "error");
+    }
+    const reasoning = responsesBodies[0]?.reasoning as Record<string, unknown> | undefined;
+    assert.equal(reasoning?.effort, "high");
   });
 });

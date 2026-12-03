@@ -14,11 +14,60 @@ import {
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 
-import { DEFAULT_GOOGLE_BASE_URL, migrateLegacyGoogleConfig } from "./migrate.js";
-
 export const GOOGLE_PROVIDER_ID = "google";
+export const DEFAULT_GOOGLE_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 
 const GOOGLE_GEMINI_HOST = "generativelanguage.googleapis.com";
+const GEMINI_LOWEST_EFFORT_ORDER = [
+  "none",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+] as const;
+
+export function resolveGoogleServiceTier(
+  serviceTier: string | undefined,
+): GoogleLanguageModelOptions["serviceTier"] | undefined {
+  switch (serviceTier) {
+    case "default":
+    case "standard":
+      return "standard";
+    case "flex":
+      return "flex";
+    case "priority":
+      return "priority";
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Selects the lowest thinking effort permitted for a Gemini model on `code-completion` /
+ * thinking-off turns so models that reject `minimal` (Gemini 3+ Pro, 3.7/3.8 Flash, Gemini 4) or
+ * `thinkingBudget: 0` (Gemini 2.5 Pro) never fail with HTTP 400.
+ */
+export function resolveLowestAllowedGeminiEffort(
+  modelName: string,
+  profile?: ModelProfile,
+): string | undefined {
+  const allowed = profile?.effort?.values ?? describeModelFromKnowledge(modelName)?.effort?.values;
+  if (allowed && allowed.length > 0) {
+    for (const candidate of GEMINI_LOWEST_EFFORT_ORDER) {
+      if (allowed.includes(candidate)) {
+        return candidate;
+      }
+    }
+    return allowed[0];
+  }
+  const major = parseGeminiMajorVersion(modelName);
+  if (major === undefined) {
+    return undefined;
+  }
+  return major >= 3 ? "low" : "none";
+}
 
 export interface GoogleProviderConfig {
   baseUrl: string;
@@ -214,19 +263,30 @@ function createGoogleInstance(ctx: ProviderInstanceContext): ProviderInstance {
     buildProviderOptions: (request) => {
       const effectiveEffort =
         request.purpose === "code-completion"
-          ? (parseGeminiMajorVersion(request.model.name) ?? 0) >= 3
-            ? "minimal"
-            : "none"
-          : request.knobs.effort;
+          ? resolveLowestAllowedGeminiEffort(request.model.name, request.model.profile)
+          : request.knobs.effort !== undefined
+            ? request.knobs.effort
+            : request.knobs.thinking === false
+              ? resolveLowestAllowedGeminiEffort(request.model.name, request.model.profile)
+              : undefined;
       const thinkingConfig = buildGeminiThinkingConfigForEffort(
         request.model.name,
         effectiveEffort,
       );
-      if (!thinkingConfig) {
+      const serviceTier = resolveGoogleServiceTier(request.knobs.serviceTier);
+
+      const googleOpts: Record<string, unknown> = {};
+      if (thinkingConfig !== undefined) {
+        googleOpts.thinkingConfig = thinkingConfig;
+      }
+      if (serviceTier !== undefined) {
+        googleOpts.serviceTier = serviceTier;
+      }
+      if (Object.keys(googleOpts).length === 0) {
         return undefined;
       }
       return {
-        google: { thinkingConfig } as Record<string, unknown>,
+        google: googleOpts,
       };
     },
   });
@@ -320,9 +380,6 @@ function createGoogleInstance(ctx: ProviderInstanceContext): ProviderInstance {
 export const googleProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createGoogleInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyGoogleConfig(input);
   },
 };
 

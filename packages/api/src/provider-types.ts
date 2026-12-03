@@ -88,7 +88,6 @@ export interface ProviderListInstancesRequest {
 
 export interface ProviderListInstancesResponse {
   instances: ProviderInspectedInstanceDto[];
-  legacyConfig?: boolean;
   activeModel?: ModelRef;
   secondaryLanguageModel?: ModelRef;
   imageGenerationModel?: ModelRef;
@@ -318,6 +317,7 @@ export interface ProviderCodeCompletionRpcRequest {
   cursorColumn: number;
   recentEditsText?: string;
   recentEditsTruncated?: boolean;
+  requestId?: string;
 }
 
 export interface ProviderWorktreeGenerateNamesRequest {
@@ -333,20 +333,4 @@ export interface ProviderWorktreeGenerateNamesRequest {
 export interface ProviderWorktreeGenerateNamesResponse {
   worktreeName: string;
   branchName: string;
-}
-
-export interface ProviderMigrateRequest {
-  dryRun?: boolean;
-}
-
-export interface ProviderMigrateResponse {
-  migrated: boolean;
-  dryRun: boolean;
-  reason?: "missing" | "already-migrated";
-  migratedProviderIds: string[];
-  skippedProviders: Array<{ id: string; reason: string }>;
-  unmappedFields: Array<{ instanceId: string; fields: string[] }>;
-  migratedKeyringAccounts: Array<{ from: string; to: string }>;
-  removedAgentsProviderTools: boolean;
-  clearedRoleRefs: string[];
 }

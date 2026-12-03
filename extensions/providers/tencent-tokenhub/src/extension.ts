@@ -9,7 +9,7 @@ import {
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 
-import { migrateLegacyTencentTokenHubConfig, resolveTencentTokenHubBaseUrl } from "./migrate.js";
+import { resolveTencentTokenHubBaseUrl } from "./endpoints.js";
 
 export const TENCENT_TOKENHUB_PROVIDER_ID = "tencent-tokenhub";
 
@@ -141,9 +141,6 @@ function createTencentTokenHubInstance(ctx: ProviderInstanceContext): ProviderIn
 export const tencentTokenHubProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createTencentTokenHubInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyTencentTokenHubConfig(input);
   },
 };
 

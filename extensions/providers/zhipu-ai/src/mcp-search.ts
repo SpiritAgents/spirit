@@ -1,7 +1,7 @@
 import { fromJsonSchema, McpServer } from "@modelcontextprotocol/server";
 import type { JsonObject } from "@spiritagent/provider";
 
-import { resolveZhipuAiBaseUrl } from "./migrate.js";
+import { resolveZhipuAiBaseUrl } from "./endpoints.js";
 
 export const ZHIPU_AI_SEARCH_MCP_SERVER_NAME = "zhipu-ai-search";
 

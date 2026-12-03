@@ -16,9 +16,8 @@ import {
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createMessagesPreset } from "@spiritagent/provider/presets/messages";
 
-import { DEFAULT_ANTHROPIC_BASE_URL, migrateLegacyAnthropicConfig } from "./migrate.js";
-
 export const ANTHROPIC_PROVIDER_ID = "anthropic";
+export const DEFAULT_ANTHROPIC_BASE_URL = "https://api.anthropic.com/v1";
 
 const ANTHROPIC_API_VERSION = "2023-06-01";
 const ANTHROPIC_EFFORT_LEVELS: readonly EffortToken[] = ["low", "medium", "high", "xhigh", "max"];
@@ -180,6 +179,7 @@ function createAnthropicInstance(ctx: ProviderInstanceContext): ProviderInstance
   const preset = createMessagesPreset(ctx, {
     baseUrl: parsed.baseUrl,
     apiKey: requireApiKey,
+    toolStreaming: true,
     buildExtraTools: (request): ToolSet | undefined => {
       if (!parsed.webSearchEnabled || request.purpose !== "agent") {
         return undefined;
@@ -290,9 +290,6 @@ function createAnthropicInstance(ctx: ProviderInstanceContext): ProviderInstance
 export const anthropicProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createAnthropicInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyAnthropicConfig(input);
   },
 };
 

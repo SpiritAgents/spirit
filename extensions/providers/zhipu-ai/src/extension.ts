@@ -10,12 +10,12 @@ import {
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 
+import { resolveZhipuAiBaseUrl } from "./endpoints.js";
 import {
   createZhipuAiSearchMcpServer,
   ZHIPU_AI_SEARCH_MCP_SERVER_NAME,
   type ProviderInstancesAccessor,
 } from "./mcp-search.js";
-import { migrateLegacyZhipuAiConfig, resolveZhipuAiBaseUrl } from "./migrate.js";
 
 export const ZHIPU_AI_PROVIDER_ID = "zhipu-ai";
 
@@ -70,6 +70,30 @@ function createZhipuAiInstance(ctx: ProviderInstanceContext): ProviderInstance {
     name: "zhipu-ai",
     baseUrl,
     apiKey: requireApiKey,
+    buildProviderOptions: (request) => {
+      const profileThinking = request.model.profile?.thinking;
+      const knownThinking = describeModelFromKnowledge(request.model.name)?.thinking;
+      const supportsThinkingSwitch =
+        (profileThinking !== undefined &&
+          "switchable" in profileThinking &&
+          profileThinking.switchable === true) ||
+        (knownThinking !== undefined &&
+          "switchable" in knownThinking &&
+          knownThinking.switchable === true);
+      const thinkingType: "enabled" | "disabled" | undefined =
+        request.purpose === "code-completion"
+          ? supportsThinkingSwitch
+            ? "disabled"
+            : undefined
+          : request.knobs.thinking === true
+            ? "enabled"
+            : request.knobs.thinking === false
+              ? "disabled"
+              : undefined;
+      return thinkingType !== undefined
+        ? { zhipuAi: { thinking: { type: thinkingType } } }
+        : undefined;
+    },
   });
 
   async function fetchModelsPayload(signal: AbortSignal): Promise<unknown> {
@@ -129,9 +153,6 @@ function createZhipuAiInstance(ctx: ProviderInstanceContext): ProviderInstance {
 export const zhipuAiProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createZhipuAiInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyZhipuAiConfig(input);
   },
 };
 

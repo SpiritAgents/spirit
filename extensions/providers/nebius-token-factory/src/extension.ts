@@ -12,14 +12,19 @@ import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledg
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
-import {
-  DEFAULT_NEBIUS_BASE_URL,
-  migrateLegacyNebiusConfig,
-  normalizeNebiusProtocol,
-  type NebiusProtocol,
-} from "./migrate.js";
-
 export const NEBIUS_PROVIDER_ID = "nebius-token-factory";
+export const DEFAULT_NEBIUS_BASE_URL = "https://api.tokenfactory.nebius.com/v1";
+
+export type NebiusProtocol = "chat-completions" | "responses";
+
+export function normalizeNebiusProtocol(value: unknown): NebiusProtocol {
+  switch (value) {
+    case "responses":
+      return "responses";
+    default:
+      return "chat-completions";
+  }
+}
 
 const COMMON_PRICING_FIELDS = new Set(["prompt", "completion", "input_cache_read", "request"]);
 
@@ -249,9 +254,6 @@ function createNebiusInstance(ctx: ProviderInstanceContext): ProviderInstance {
 export const nebiusProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createNebiusInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyNebiusConfig(input);
   },
 };
 

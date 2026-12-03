@@ -302,8 +302,6 @@ fn default_ready_status() -> String {
 pub struct ProviderListInstancesResponse {
     #[serde(default)]
     pub instances: Vec<ProviderInspectedInstance>,
-    #[serde(default)]
-    pub legacy_config: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_model: Option<ModelRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

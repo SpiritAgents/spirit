@@ -11,7 +11,6 @@ import {
   XAI_PROVIDER_ID,
   xaiResponsesRejectsLocalFunctionTools,
 } from "./extension.js";
-import { migrateLegacyXaiConfig } from "./migrate.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -224,13 +223,92 @@ describe("xai provider extension", () => {
       false,
     );
     assert.equal(parseXaiCatalogPayload({ data: [{ id: "grok-4" }] }).length, 1);
-    assert.deepEqual(
-      migrateLegacyXaiConfig({
-        id: "xai",
-        apiBase: "https://api.x.ai/v1",
-        options: { reasoningSummary: true },
-      }),
-      { config: { baseUrl: "https://api.x.ai/v1", webSearchEnabled: true } },
+  });
+
+  it("sets store: false and forwards serviceTier on both chat.streamTurn and jsonSchema.generate", async () => {
+    const responseBodies: Array<Record<string, unknown>> = [];
+    const { baseUrl } = await startServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      const rawBody = Buffer.concat(chunks).toString("utf8");
+
+      if (req.url === "/v1/responses" && req.method === "POST") {
+        const parsed = JSON.parse(rawBody) as Record<string, unknown>;
+        responseBodies.push(parsed);
+        if (parsed.stream === true) {
+          res.writeHead(200, { "content-type": "text/event-stream" });
+          res.write(
+            `event: response.completed\ndata: ${JSON.stringify({
+              type: "response.completed",
+              response: {
+                id: "resp_xai_tier",
+                object: "response",
+                created_at: 1700000000,
+                model: "grok-4",
+                status: "completed",
+                output: [],
+                usage: { input_tokens: 4, output_tokens: 2, total_tokens: 6 },
+              },
+            })}\n\n`,
+          );
+          res.end();
+        } else {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              id: "resp_xai_schema",
+              object: "response",
+              created_at: 1700000000,
+              model: "grok-4",
+              status: "completed",
+              output: [
+                {
+                  id: "msg_schema",
+                  type: "message",
+                  role: "assistant",
+                  status: "completed",
+                  content: [{ type: "output_text", text: '{"ok":true}', annotations: [] }],
+                },
+              ],
+              usage: { input_tokens: 4, output_tokens: 2, total_tokens: 6 },
+            }),
+          );
+        }
+        return;
+      }
+
+      res.writeHead(404);
+      res.end();
+    });
+
+    const instance = await activate().providers[XAI_PROVIDER_ID].createInstance(
+      createTestContext({ baseUrl, webSearchEnabled: false }),
     );
+
+    for await (const event of instance.chat!.streamTurn({
+      purpose: "agent",
+      model: { name: "grok-4", profile: undefined },
+      knobs: { effort: "high", serviceTier: "priority" },
+      system: [],
+      messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
+      tools: [],
+      signal: new AbortController().signal,
+    })) {
+      assert.notEqual(event.type, "error");
+    }
+    assert.equal(responseBodies[0]?.store, false);
+    assert.equal(responseBodies[0]?.service_tier, "priority");
+
+    await instance.jsonSchema!.generate({
+      purpose: "utility",
+      model: { name: "grok-4", profile: undefined },
+      knobs: { serviceTier: "priority" },
+      messages: [{ role: "user", content: [{ type: "text", text: "Title" }] }],
+      schemaName: "title",
+      schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
+      signal: new AbortController().signal,
+    });
+    assert.equal(responseBodies[1]?.store, false);
+    assert.equal(responseBodies[1]?.service_tier, "priority");
   });
 });

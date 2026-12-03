@@ -11,7 +11,6 @@ import type {
 
 import { activate, HUGGING_FACE_PROVIDER_ID } from "./extension.js";
 import { resolveHuggingFaceInferenceProvider } from "./inference-provider.js";
-import { DEFAULT_HUGGING_FACE_BASE_URL, migrateLegacyHuggingFaceConfig } from "./migrate.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -283,14 +282,5 @@ describe("hugging-face provider extension", () => {
 
     assert.equal(resolveHuggingFaceInferenceProvider({ modelId: "org/model:groq" }), "groq");
     assert.equal(resolveHuggingFaceInferenceProvider({ modelId: "org/model:fastest" }), undefined);
-
-    const migrated = migrateLegacyHuggingFaceConfig({
-      id: "hugging-face",
-      apiBase: DEFAULT_HUGGING_FACE_BASE_URL,
-      options: { reasoningSummary: true },
-    });
-    assert.deepEqual(migrated, {
-      config: { baseUrl: DEFAULT_HUGGING_FACE_BASE_URL },
-    });
   });
 });

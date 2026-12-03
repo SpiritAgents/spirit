@@ -10,17 +10,16 @@ import {
 } from "@spiritagent/provider";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
+import { createOpenAiImagesPreset } from "@spiritagent/provider/presets/openai-images";
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
 import { parseArkCatalogPayload } from "./ark-catalog.js";
 import { createArkVideoCapability } from "./ark-video.js";
-import {
-  DEFAULT_VOLCENGINE_BASE_URL,
-  migrateLegacyVolcengineConfig,
-  type VolcengineProtocol,
-} from "./migrate.js";
 
 export const VOLCENGINE_PROVIDER_ID = "volcengine";
+export const DEFAULT_VOLCENGINE_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3";
+
+export type VolcengineProtocol = "chat-completions" | "responses";
 
 export { parseArkCatalogPayload };
 
@@ -95,6 +94,11 @@ function createVolcengineInstance(ctx: ProviderInstanceContext): ProviderInstanc
           includeUsage: true,
         });
 
+  const imageGeneration = createOpenAiImagesPreset(ctx, {
+    baseUrl: parsed.baseUrl,
+    apiKey: requireApiKey,
+  });
+
   const videoGeneration = createArkVideoCapability(ctx, {
     baseUrl: parsed.baseUrl,
     requireApiKey,
@@ -139,6 +143,7 @@ function createVolcengineInstance(ctx: ProviderInstanceContext): ProviderInstanc
   return {
     chat: facets.chat,
     jsonSchema: facets.jsonSchema,
+    imageGeneration,
     videoGeneration,
     catalog: {
       async list(signal) {
@@ -158,9 +163,6 @@ function createVolcengineInstance(ctx: ProviderInstanceContext): ProviderInstanc
 export const volcengineProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createVolcengineInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyVolcengineConfig(input);
   },
 };
 

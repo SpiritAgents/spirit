@@ -2,7 +2,7 @@
   "name": "@spiritagent/provider-host",
   "version": "1.0.0-alpha.0",
   "private": true,
-  "description": "Shared provider extension registry, profile archive, connection orchestration, and one-time migrator",
+  "description": "Shared provider extension registry, profile archive, and connection orchestration",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
@@ -31,10 +31,6 @@
     "./connect": {
       "types": "./dist/connect.d.ts",
       "default": "./dist/connect.js"
-    },
-    "./migrate": {
-      "types": "./dist/migrate.d.ts",
-      "default": "./dist/migrate.js"
     },
     "./package.json": "./package.json"
   },

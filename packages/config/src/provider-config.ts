@@ -96,6 +96,35 @@ const MODEL_PROFILE_OVERRIDE_ALLOWED_KEYS: ReadonlySet<string> = new Set([
   "audioInputSupport",
   "pricing",
 ]);
+const MODEL_PRICING_ALLOWED_KEYS: ReadonlySet<string> = new Set([
+  "inputPerTokenUsd",
+  "outputPerTokenUsd",
+  "cachedInputPerTokenUsd",
+  "imagePerUnitUsd",
+  "requestPerCallUsd",
+  "additionalPricing",
+  "imagePerMegapixelUsd",
+  "imageExamplePricing",
+  "videoExamplePricing",
+  "videoDurationPricing",
+]);
+const MODEL_PRICING_STRING_KEYS = [
+  "inputPerTokenUsd",
+  "outputPerTokenUsd",
+  "cachedInputPerTokenUsd",
+  "imagePerUnitUsd",
+  "requestPerCallUsd",
+  "imagePerMegapixelUsd",
+] as const;
+const MODEL_EXAMPLE_PRICING_ALLOWED_KEYS: ReadonlySet<string> = new Set([
+  "priceUsd",
+  "description",
+]);
+const MODEL_VIDEO_DURATION_PRICING_ALLOWED_KEYS: ReadonlySet<string> = new Set([
+  "resolution",
+  "audio",
+  "costPerSecondUsd",
+]);
 const MODEL_REF_ALLOWED_KEYS: ReadonlySet<string> = new Set(["providerId", "name"]);
 
 const ROLE_MODEL_REF_KEYS = [
@@ -325,6 +354,70 @@ function validateModelProfileOverride(value: unknown, context: string): void {
   if (value["applyPatch"] !== undefined && typeof value["applyPatch"] !== "boolean") {
     throw new SpiritConfigSchemaError(`${context}: "applyPatch" must be a boolean.`);
   }
+  if (value["pricing"] !== undefined) {
+    validateModelPricingProfile(value["pricing"], `${context}.pricing`);
+  }
+}
+
+function validateModelPricingProfile(value: unknown, context: string): void {
+  if (!isPlainRecord(value)) {
+    throw new SpiritConfigSchemaError(`${context} must be an object.`);
+  }
+  assertAllowedKeys(value, MODEL_PRICING_ALLOWED_KEYS, context);
+  for (const strKey of MODEL_PRICING_STRING_KEYS) {
+    if (value[strKey] !== undefined && typeof value[strKey] !== "string") {
+      throw new SpiritConfigSchemaError(`${context}: ${JSON.stringify(strKey)} must be a string.`);
+    }
+  }
+  if (value["additionalPricing"] !== undefined) {
+    const additional = value["additionalPricing"];
+    if (!isPlainRecord(additional)) {
+      throw new SpiritConfigSchemaError(`${context}.additionalPricing must be an object.`);
+    }
+    for (const [k, v] of Object.entries(additional)) {
+      if (v !== undefined && typeof v !== "string") {
+        throw new SpiritConfigSchemaError(`${context}.additionalPricing.${k} must be a string.`);
+      }
+    }
+  }
+  for (const exampleKey of ["imageExamplePricing", "videoExamplePricing"] as const) {
+    const example = value[exampleKey];
+    if (example !== undefined) {
+      const exampleContext = `${context}.${exampleKey}`;
+      if (!isPlainRecord(example)) {
+        throw new SpiritConfigSchemaError(`${exampleContext} must be an object.`);
+      }
+      assertAllowedKeys(example, MODEL_EXAMPLE_PRICING_ALLOWED_KEYS, exampleContext);
+      if (example["priceUsd"] !== undefined && typeof example["priceUsd"] !== "string") {
+        throw new SpiritConfigSchemaError(`${exampleContext}: "priceUsd" must be a string.`);
+      }
+      if (example["description"] !== undefined && typeof example["description"] !== "string") {
+        throw new SpiritConfigSchemaError(`${exampleContext}: "description" must be a string.`);
+      }
+    }
+  }
+  if (value["videoDurationPricing"] !== undefined) {
+    if (!Array.isArray(value["videoDurationPricing"])) {
+      throw new SpiritConfigSchemaError(`${context}: "videoDurationPricing" must be an array.`);
+    }
+    value["videoDurationPricing"].forEach((entry, index) => {
+      const entryContext = `${context}.videoDurationPricing[${index}]`;
+      if (!isPlainRecord(entry)) {
+        throw new SpiritConfigSchemaError(`${entryContext} must be an object.`);
+      }
+      assertAllowedKeys(entry, MODEL_VIDEO_DURATION_PRICING_ALLOWED_KEYS, entryContext);
+      assertRequiredNonBlankString(entry, "resolution", entryContext);
+      if (entry["audio"] !== undefined && typeof entry["audio"] !== "boolean") {
+        throw new SpiritConfigSchemaError(`${entryContext}: "audio" must be a boolean.`);
+      }
+      if (
+        entry["costPerSecondUsd"] !== undefined &&
+        typeof entry["costPerSecondUsd"] !== "string"
+      ) {
+        throw new SpiritConfigSchemaError(`${entryContext}: "costPerSecondUsd" must be a string.`);
+      }
+    });
+  }
 }
 
 function validateModelIntentEntry(entry: unknown, context: string): string {
@@ -446,33 +539,6 @@ function validateRoleModelRef(
     );
   }
   return { providerId, name };
-}
-
-/**
- * Single structural discriminator for legacy provider entries (`apiBase` present and `extensionId`
- * absent). Used solely by the one-time migrator and config detection boundaries.
- */
-export function isLegacyProviderConfigEntry(entry: unknown): boolean {
-  if (!isPlainRecord(entry)) {
-    return false;
-  }
-  return (
-    "apiBase" in entry &&
-    entry["apiBase"] !== undefined &&
-    (!("extensionId" in entry) || entry["extensionId"] === undefined)
-  );
-}
-
-/** Returns true when `raw` is a legacy config containing at least one legacy provider entry. */
-export function isLegacySpiritConfig(raw: unknown): boolean {
-  if (!isPlainRecord(raw)) {
-    return false;
-  }
-  const providers = raw["providers"];
-  if (!Array.isArray(providers)) {
-    return false;
-  }
-  return providers.some((entry) => isLegacyProviderConfigEntry(entry));
 }
 
 /**

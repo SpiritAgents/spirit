@@ -11,29 +11,18 @@ import {
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
-import { createMessagesPreset } from "@spiritagent/provider/presets/messages";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
-import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
-
-import {
-  DEFAULT_MODAL_BASE_URL,
-  migrateLegacyModalConfig,
-  normalizeModalProtocol,
-  type ModalProtocol,
-} from "./migrate.js";
 
 export const MODAL_PROVIDER_ID = "modal";
+export const DEFAULT_MODAL_BASE_URL = "https://inference.us-west.modal.direct/v1";
 
 export interface ModalProviderConfig {
-  protocol: ModalProtocol;
   baseUrl: string;
 }
 
 export function readModalProviderConfig(config: JsonObject): ModalProviderConfig {
-  const protocol = normalizeModalProtocol(config.protocol);
   const rawBaseUrl = typeof config.baseUrl === "string" ? config.baseUrl.trim() : "";
   return {
-    protocol,
     baseUrl: (rawBaseUrl || DEFAULT_MODAL_BASE_URL).replace(/\/+$/u, ""),
   };
 }
@@ -158,7 +147,7 @@ export function parseModalCatalogPayload(payload: unknown): ModelProfile[] {
 }
 
 function createModalInstance(ctx: ProviderInstanceContext): ProviderInstance {
-  const { protocol, baseUrl } = readModalProviderConfig(ctx.config);
+  const { baseUrl } = readModalProviderConfig(ctx.config);
 
   const requireApiKey = async (): Promise<string> => {
     const key = (await ctx.credentials.get("apiKey"))?.trim();
@@ -172,23 +161,11 @@ function createModalInstance(ctx: ProviderInstanceContext): ProviderInstance {
     return key;
   };
 
-  const facets =
-    protocol === "responses"
-      ? createResponsesPreset(ctx, {
-          baseUrl,
-          apiKey: requireApiKey,
-          storedState: false,
-        })
-      : protocol === "messages"
-        ? createMessagesPreset(ctx, {
-            baseUrl,
-            apiKey: requireApiKey,
-          })
-        : createChatCompletionsPreset(ctx, {
-            name: "modal",
-            baseUrl,
-            apiKey: requireApiKey,
-          });
+  const facets = createChatCompletionsPreset(ctx, {
+    name: "modal",
+    baseUrl,
+    apiKey: requireApiKey,
+  });
 
   async function fetchModelsPayload(signal: AbortSignal): Promise<unknown> {
     const apiKey = await requireApiKey();
@@ -247,9 +224,6 @@ function createModalInstance(ctx: ProviderInstanceContext): ProviderInstance {
 export const modalProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createModalInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyModalConfig(input);
   },
 };
 

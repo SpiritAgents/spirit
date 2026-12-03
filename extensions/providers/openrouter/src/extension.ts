@@ -1,9 +1,11 @@
 import {
   classifyHttpStatus,
+  isJsonObject,
   normalizeEffortToken,
   ProviderContractError,
   type EffortToken,
   type JsonObject,
+  type JsonValue,
   type ModelCapability,
   type ModelPricingProfile,
   type ModelProfile,
@@ -18,16 +20,25 @@ import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
 import {
-  DEFAULT_OPENROUTER_BASE_URL,
-  migrateLegacyOpenRouterConfig,
-  normalizeOpenRouterProtocol,
-  type OpenRouterProtocol,
-} from "./migrate.js";
-import {
   buildOpenRouterAnthropicReasoningBody,
   createOpenRouterAnthropicReasoningFetch,
 } from "./reasoning.js";
 import { createOpenRouterVideoCapability, type VideoPollTiming } from "./video.js";
+
+export const DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+
+export type OpenRouterProtocol = "chat-completions" | "responses" | "messages";
+
+export function normalizeOpenRouterProtocol(protocol: string | undefined): OpenRouterProtocol {
+  switch (protocol) {
+    case "responses":
+      return "responses";
+    case "messages":
+      return "messages";
+    default:
+      return "chat-completions";
+  }
+}
 
 export const OPENROUTER_PROVIDER_ID = "openrouter";
 
@@ -240,6 +251,30 @@ export function parseOpenRouterCatalogPayload(payload: unknown): ModelProfile[] 
   return profiles;
 }
 
+function createOpenRouterServiceTierFetch(
+  serviceTier: string,
+  baseFetch: typeof globalThis.fetch,
+): typeof globalThis.fetch {
+  return async (input, init) => {
+    if (typeof init?.body !== "string") {
+      return baseFetch(input, init);
+    }
+    let parsed: JsonValue;
+    try {
+      parsed = JSON.parse(init.body) as JsonValue;
+    } catch {
+      return baseFetch(input, init);
+    }
+    if (!isJsonObject(parsed)) {
+      return baseFetch(input, init);
+    }
+    return baseFetch(input, {
+      ...init,
+      body: JSON.stringify({ ...parsed, service_tier: serviceTier }),
+    });
+  };
+}
+
 export function createOpenRouterInstance(
   ctx: ProviderInstanceContext,
   internalOptions?: { videoPollTiming?: VideoPollTiming },
@@ -265,6 +300,12 @@ export function createOpenRouterInstance(
         baseUrl: parsed.baseUrl,
         apiKey: requireApiKey,
         fetch: fetchFn,
+        buildProviderOptions: () => ({
+          anthropic: {
+            serviceTier: undefined,
+            speed: undefined,
+          },
+        }),
       });
     }
     if (parsed.protocol === "responses") {
@@ -274,12 +315,28 @@ export function createOpenRouterInstance(
         storedState: false,
         reasoningSummary: "auto",
         fetch: fetchFn,
+        buildProviderOptions: (request) => {
+          if (request.purpose === "code-completion" || request.model.profile !== undefined) {
+            return undefined;
+          }
+          const known = describeModelFromKnowledge(request.model.name);
+          if (
+            known?.effort !== undefined ||
+            known?.thinking !== undefined ||
+            known?.modes !== undefined
+          ) {
+            return { openai: { forceReasoning: true } };
+          }
+          return undefined;
+        },
       });
     }
     return createChatCompletionsPreset(ctx, {
       name: "openrouter",
       baseUrl: parsed.baseUrl,
       apiKey: requireApiKey,
+      includeServiceTier: true,
+      includePromptCacheKey: true,
       fetch: fetchFn,
     });
   };
@@ -330,7 +387,14 @@ export function createOpenRouterInstance(
   return {
     chat: {
       async *streamTurn(request) {
-        if (parsed.protocol !== "messages") {
+        if (parsed.protocol === "messages") {
+          const serviceTier = request.knobs.serviceTier;
+          if (serviceTier !== undefined) {
+            const turnFacets = makeFacets(createOpenRouterServiceTierFetch(serviceTier, ctx.fetch));
+            yield* turnFacets.chat.streamTurn(request);
+            return;
+          }
+        } else {
           const reasoning = buildOpenRouterAnthropicReasoningBody(request);
           if (reasoning !== undefined) {
             const turnFacets = makeFacets(
@@ -343,7 +407,17 @@ export function createOpenRouterInstance(
         yield* defaultFacets.chat.streamTurn(request);
       },
     },
-    jsonSchema: defaultFacets.jsonSchema,
+    jsonSchema: {
+      async generate(request) {
+        if (parsed.protocol === "messages" && request.knobs?.serviceTier !== undefined) {
+          const turnFacets = makeFacets(
+            createOpenRouterServiceTierFetch(request.knobs.serviceTier, ctx.fetch),
+          );
+          return turnFacets.jsonSchema.generate(request);
+        }
+        return defaultFacets.jsonSchema.generate(request);
+      },
+    },
     videoGeneration,
     catalog: {
       async list(signal) {
@@ -363,9 +437,6 @@ export function createOpenRouterInstance(
 export const openrouterProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createOpenRouterInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyOpenRouterConfig(input);
   },
 };
 

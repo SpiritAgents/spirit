@@ -3,8 +3,6 @@ import type { WorkLocationKind } from "./work-location.js";
 
 import type {
   AddMcpServerRequest,
-  AddModelRequest,
-  AddProviderModelsRequest,
   BootstrapRequest,
   CheckoutGitBranchRequest,
   CommitChangesRequest,
@@ -23,8 +21,6 @@ import type {
   InstallMarketplaceExtensionRequest,
   RemoveMarketplaceSourceRequest,
   UpdateExtensionRequest,
-  PreviewModelsRequest,
-  DisconnectProviderRequest,
   QueryWorkspaceFileReferenceSuggestionsRequest,
   RecordCodeCompletionFileStateRequest,
   RequestCodeCompletionRequest,
@@ -32,7 +28,6 @@ import type {
   ReadGitCommitMessageRequest,
   RememberWorkspaceRequest,
   ForgetWorkspaceRequest,
-  RemoveModelRequest,
   QueuedUserTurnRequest,
   RewindAndSubmitMessageRequest,
   ReplyPendingApprovalRequest,
@@ -81,11 +76,6 @@ export type CommandPayloads = {
   readGitHistory: { request?: ReadGitHistoryRequest };
   readGitCommitMessage: { request: ReadGitCommitMessageRequest };
 
-  addModel: { request: AddModelRequest };
-  addProviderModels: { request: AddProviderModelsRequest };
-  previewModels: { request: PreviewModelsRequest };
-  removeModel: { request: RemoveModelRequest };
-  disconnectProvider: { request: DisconnectProviderRequest };
   providerListCatalog: { request?: import("./provider-types.js").ProviderListCatalogRequest };
   providerListInstances: { request?: import("./provider-types.js").ProviderListInstancesRequest };
   providerConnect: { request: import("./provider-types.js").ProviderConnectRequest };
@@ -112,7 +102,6 @@ export type CommandPayloads = {
   providerWorktreeGenerateNames: {
     request: import("./provider-types.js").ProviderWorktreeGenerateNamesRequest;
   };
-  providerMigrate: { request?: import("./provider-types.js").ProviderMigrateRequest };
   openExternalUrl: { request: import("./types.js").OpenExternalUrlRequest };
   fetchLinkPreview: { request: import("./types.js").LinkPreviewRequest };
   addMcpServer: { request: AddMcpServerRequest };

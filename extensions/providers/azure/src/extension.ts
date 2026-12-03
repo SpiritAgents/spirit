@@ -12,7 +12,6 @@ import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledg
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
 import { azureApiBaseFromResourceName, validateAzureResourceName } from "./azure-resource.js";
-import { migrateLegacyAzureConfig } from "./migrate.js";
 
 export const AZURE_PROVIDER_ID = "azure";
 
@@ -126,9 +125,6 @@ function createAzureInstance(ctx: ProviderInstanceContext): ProviderInstance {
 export const azureProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createAzureInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyAzureConfig(input);
   },
 };
 

@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
+import { join } from "node:path";
 import { afterEach, describe, it } from "vitest";
 
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
 
 import { activate, parseXiaomiCatalogPayload, XIAOMI_PROVIDER_ID } from "./extension.js";
-import { DEFAULT_XIAOMI_ANTHROPIC_BASE_URL, migrateLegacyXiaomiConfig } from "./migrate.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -107,7 +108,7 @@ describe("xiaomi provider extension", () => {
     });
 
     const instance = await activate().providers[XIAOMI_PROVIDER_ID].createInstance(
-      createTestContext({ protocol: "openai-chat", baseUrl }),
+      createTestContext({ baseUrl }),
     );
 
     const models = await instance.catalog!.list(new AbortController().signal);
@@ -140,88 +141,101 @@ describe("xiaomi provider extension", () => {
       .map((e) => e.delta)
       .join("");
     assert.equal(text, "MiMo reply.");
+
+    const parsed = parseXiaomiCatalogPayload({ data: [{ id: "mimo-v2.5" }] });
+    assert.ok(parsed[0]?.capabilities.includes("image"));
+    assert.ok(parsed[0]?.capabilities.includes("video"));
   });
 
-  it("streams OpenAI Responses and migrates legacy Xiaomi configs", async () => {
+  it("injects thinking enabled/disabled and disables on code-completion for switchable MiMo models", async () => {
+    const capturedBodies: Array<Record<string, unknown>> = [];
     const { baseUrl } = await startServer(async (req, res) => {
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(Buffer.from(chunk));
-
-      if (req.url === "/v1/responses" && req.method === "POST") {
+      if (req.url === "/v1/chat/completions" && req.method === "POST") {
+        capturedBodies.push(
+          JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>,
+        );
         res.writeHead(200, { "content-type": "text/event-stream" });
-        const events = [
-          {
-            type: "response.created",
-            response: { id: "resp_xm_1", created_at: 1700000000, model: "mimo-v2.5" },
-          },
-          {
-            type: "response.output_item.added",
-            output_index: 0,
-            item: { id: "msg_1", type: "message", role: "assistant", content: [] },
-          },
-          {
-            type: "response.output_text.delta",
-            item_id: "msg_1",
-            output_index: 0,
-            content_index: 0,
-            delta: "MiMo Responses.",
-          },
-          {
-            type: "response.completed",
-            response: {
-              id: "resp_xm_1",
-              status: "completed",
-              usage: { input_tokens: 6, output_tokens: 3, total_tokens: 9 },
-            },
-          },
-        ];
-        for (const ev of events) {
-          res.write(`event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`);
-        }
-        res.end();
+        res.write(
+          `data: ${JSON.stringify({
+            id: "chatcmpl-xm-2",
+            object: "chat.completion.chunk",
+            created: 1700000000,
+            model: "mimo-v2.5",
+            choices: [
+              { index: 0, delta: { role: "assistant", content: "ok" }, finish_reason: "stop" },
+            ],
+            usage: { prompt_tokens: 4, completion_tokens: 1, total_tokens: 5 },
+          })}\n\n`,
+        );
+        res.end("data: [DONE]\n\n");
         return;
       }
-
       res.writeHead(404);
       res.end();
     });
 
     const instance = await activate().providers[XIAOMI_PROVIDER_ID].createInstance(
-      createTestContext({ protocol: "openai-responses", baseUrl }),
+      createTestContext({ baseUrl }),
     );
-    const events: ProviderStreamEvent[] = [];
-    for await (const event of instance.chat!.streamTurn({
-      purpose: "agent",
-      model: { name: "mimo-v2.5", profile: undefined },
-      knobs: {},
-      system: [],
-      messages: [{ role: "user", content: [{ type: "text", text: "Hello" }] }],
-      tools: [],
-      signal: new AbortController().signal,
-    })) {
-      events.push(event);
+    const runTurn = async (
+      modelName: string,
+      purpose: "agent" | "code-completion",
+      thinking?: boolean,
+    ) => {
+      for await (const event of instance.chat!.streamTurn({
+        purpose,
+        model: { name: modelName, profile: undefined },
+        knobs: thinking === undefined ? {} : { thinking },
+        system: [],
+        messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
+        tools: [],
+        signal: new AbortController().signal,
+      })) {
+        assert.notEqual(event.type, "error");
+      }
+    };
+
+    await runTurn("mimo-v2.5", "agent", true);
+    await runTurn("mimo-v2.5", "agent", false);
+    await runTurn("mimo-v2.5", "code-completion");
+    await runTurn("mimo-v2-flash", "code-completion");
+
+    assert.deepEqual(capturedBodies[0]?.thinking, { type: "enabled" });
+    assert.deepEqual(capturedBodies[1]?.thinking, { type: "disabled" });
+    assert.deepEqual(capturedBodies[2]?.thinking, { type: "disabled" });
+    assert.equal(capturedBodies[3]?.thinking, undefined);
+  });
+
+  it("ships a valid manifest and complete locales without removed fields", () => {
+    const rootDir = join(import.meta.dirname, "..");
+    const manifest = JSON.parse(readFileSync(join(rootDir, "spirit-extension.json"), "utf8")) as {
+      manifest: {
+        contributes: {
+          providers: Array<{
+            configSchema: { properties: Record<string, unknown>; required?: string[] };
+            connectForm: { fields: Array<{ key: string }> };
+          }>;
+        };
+      };
+    };
+    const provider = manifest.manifest.contributes.providers[0]!;
+    assert.equal("protocol" in provider.configSchema.properties, false);
+    assert.equal(provider.configSchema.required, undefined);
+    assert.deepEqual(
+      provider.connectForm.fields.map((f) => f.key),
+      ["apiKey"],
+    );
+
+    const localesDir = join(rootDir, "locales");
+    const localeFiles = readdirSync(localesDir).filter((f) => f.endsWith(".json"));
+    assert.equal(localeFiles.length, 10);
+    for (const file of localeFiles) {
+      const locale = JSON.parse(readFileSync(join(localesDir, file), "utf8")) as {
+        provider: { fields: Record<string, unknown> };
+      };
+      assert.deepEqual(Object.keys(locale.provider.fields), ["apiKey"]);
     }
-
-    const text = events
-      .filter(
-        (e): e is Extract<ProviderStreamEvent, { type: "text-delta" }> => e.type === "text-delta",
-      )
-      .map((e) => e.delta)
-      .join("");
-    assert.equal(text, "MiMo Responses.");
-
-    const parsed = parseXiaomiCatalogPayload({ data: [{ id: "mimo-v2.5" }] });
-    assert.ok(parsed[0]?.capabilities.includes("image"));
-    assert.ok(parsed[0]?.capabilities.includes("video"));
-
-    const migrated = migrateLegacyXiaomiConfig({
-      id: "xiaomi",
-      apiBase: DEFAULT_XIAOMI_ANTHROPIC_BASE_URL,
-      transportKind: "anthropic",
-      options: { maxInlineMediaBytes: 52428800, reasoningSummary: true },
-    });
-    assert.deepEqual(migrated, {
-      config: { protocol: "anthropic" },
-    });
   });
 });

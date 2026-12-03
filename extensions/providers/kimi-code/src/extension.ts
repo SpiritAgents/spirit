@@ -1,3 +1,5 @@
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+
 import {
   classifyHttpStatus,
   normalizeEffortToken,
@@ -10,21 +12,15 @@ import {
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
-import { createMessagesPreset } from "@spiritagent/provider/presets/messages";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 
+import { resolveKimiCodeBaseUrl } from "./endpoints.js";
 import { rewriteKimiCodeVideoAssets } from "./file-upload.js";
 import {
   createKimiCodeSearchMcpServer,
   KIMI_CODE_SEARCH_MCP_SERVER_NAME,
   type ProviderInstancesAccessor,
 } from "./mcp-search.js";
-import {
-  migrateLegacyKimiCodeConfig,
-  readKimiCodeProtocol,
-  resolveKimiCodeBaseUrl,
-  resolveKimiCodeOpenAiBaseUrl,
-} from "./migrate.js";
 
 export const KIMI_CODE_PROVIDER_ID = "kimi-code";
 
@@ -132,10 +128,9 @@ export function parseKimiCodeCatalogPayload(payload: unknown): ModelProfile[] {
 }
 
 function createKimiCodeInstance(ctx: ProviderInstanceContext): ProviderInstance {
-  const protocol = readKimiCodeProtocol(ctx.config);
   const baseUrl = resolveKimiCodeBaseUrl(ctx.config);
-  const openAiBaseUrl = resolveKimiCodeOpenAiBaseUrl(ctx.config);
   const uploadCache = new Map<string, string>();
+  const uploadMimeCache = new Map<string, string>();
 
   const requireApiKey = async (): Promise<string> => {
     const key = (await ctx.credentials.get("apiKey"))?.trim();
@@ -149,24 +144,30 @@ function createKimiCodeInstance(ctx: ProviderInstanceContext): ProviderInstance 
     return key;
   };
 
-  const facets =
-    protocol === "messages"
-      ? createMessagesPreset(ctx, {
-          baseUrl,
-          apiKey: requireApiKey,
-        })
-      : createChatCompletionsPreset(ctx, {
-          name: "kimi-code",
-          baseUrl,
-          apiKey: requireApiKey,
-          includeUsage: true,
-        });
+  const facets = createChatCompletionsPreset(ctx, {
+    name: "kimi-code",
+    baseUrl,
+    apiKey: requireApiKey,
+    includeUsage: true,
+    createModel: ({ modelName, apiKey, fetch }) =>
+      createOpenAICompatible({
+        name: "kimi-code",
+        baseURL: baseUrl,
+        ...(apiKey !== undefined ? { apiKey } : {}),
+        includeUsage: true,
+        supportsStructuredOutputs: true,
+        supportedUrls: () => ({
+          "video/*": [/^ms:\/\//iu],
+        }),
+        fetch,
+      }).chatModel(modelName),
+  });
 
   async function fetchModelsPayload(signal: AbortSignal): Promise<unknown> {
     const apiKey = await requireApiKey();
     let response: Response;
     try {
-      response = await ctx.fetch(`${openAiBaseUrl}/models`, {
+      response = await ctx.fetch(`${baseUrl}/models`, {
         method: "GET",
         headers: {
           Accept: "application/json",
@@ -212,12 +213,13 @@ function createKimiCodeInstance(ctx: ProviderInstanceContext): ProviderInstance 
         try {
           const apiKey = await requireApiKey();
           const rewrittenMessages = await rewriteKimiCodeVideoAssets(request.messages, {
-            baseUrl: openAiBaseUrl,
+            baseUrl,
             apiKey,
             fetch: ctx.fetch,
             assets: ctx.assets,
             signal: request.signal,
             cache: uploadCache,
+            mimeCache: uploadMimeCache,
           });
           yield* facets.chat.streamTurn({
             ...request,
@@ -255,9 +257,6 @@ function createKimiCodeInstance(ctx: ProviderInstanceContext): ProviderInstance 
 export const kimiCodeProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createKimiCodeInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyKimiCodeConfig(input);
   },
 };
 

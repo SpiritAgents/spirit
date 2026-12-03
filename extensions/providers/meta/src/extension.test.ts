@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
+import { join } from "node:path";
 import { afterEach, describe, it } from "vitest";
 
-import type { ProviderInstanceContext } from "@spiritagent/provider";
+import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
 
+import { DEFAULT_META_BASE_URL, resolveMetaBaseUrl } from "./endpoints.js";
 import { activate, META_PROVIDER_ID, parseMetaCatalogPayload } from "./extension.js";
 import { uploadMetaResponsesAsset } from "./file-upload.js";
-import { DEFAULT_META_BASE_URL, migrateLegacyMetaConfig, resolveMetaBaseUrl } from "./migrate.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -96,6 +98,7 @@ describe("meta provider extension", () => {
     let uploadedBody = "";
     let seenEditPath = "";
     let seenEditBody: Record<string, unknown> | undefined;
+    const seenResponsesBodies: Array<Record<string, unknown>> = [];
 
     const { baseUrl } = await startServer(async (req, res) => {
       const chunks: Buffer[] = [];
@@ -106,6 +109,42 @@ describe("meta provider extension", () => {
         uploadedBody = body;
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ id: "file_meta_77" }));
+        return;
+      }
+
+      if (req.url === "/v1/responses" && req.method === "POST") {
+        seenResponsesBodies.push(JSON.parse(body) as Record<string, unknown>);
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        const events = [
+          {
+            type: "response.created",
+            response: { id: "resp_meta_1", created_at: 1700000000, model: "muse-wonder-1.0" },
+          },
+          {
+            type: "response.output_item.added",
+            output_index: 0,
+            item: { id: "msg_1", type: "message", role: "assistant", content: [] },
+          },
+          {
+            type: "response.output_text.delta",
+            item_id: "msg_1",
+            output_index: 0,
+            content_index: 0,
+            delta: "Meta Responses ready.",
+          },
+          {
+            type: "response.completed",
+            response: {
+              id: "resp_meta_1",
+              status: "completed",
+              usage: { input_tokens: 5, output_tokens: 3, total_tokens: 8 },
+            },
+          },
+        ];
+        for (const ev of events) {
+          res.write(`event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`);
+        }
+        res.end();
         return;
       }
 
@@ -128,13 +167,18 @@ describe("meta provider extension", () => {
 
     const savedAssets: Array<{ bytes: Uint8Array; mimeType: string }> = [];
     const ctx = createTestContext(
-      { protocol: "openai-responses", baseUrl, webSearchEnabled: true },
+      { baseUrl, webSearchEnabled: true },
       { apiKey: "meta-live-key" },
       {
         "doc-1": {
           bytes: new Uint8Array([37, 80, 68, 70]),
           mimeType: "application/pdf",
           filename: "spec.pdf",
+        },
+        "vid-1": {
+          bytes: new Uint8Array([0, 0, 0, 24]),
+          mimeType: "video/mp4",
+          filename: "clip.mp4",
         },
         "ref-img": {
           bytes: new Uint8Array([137, 80, 78, 71]),
@@ -173,13 +217,79 @@ describe("meta provider extension", () => {
     assert.equal(savedAssets.length, 1);
     assert.equal(savedAssets[0]?.mimeType, "image/png");
 
-    assert.deepEqual(
-      migrateLegacyMetaConfig({
-        id: "meta",
-        apiBase: DEFAULT_META_BASE_URL,
-        transportKind: "anthropic",
-      }),
-      { config: { protocol: "anthropic", webSearchEnabled: true } },
+    const events: ProviderStreamEvent[] = [];
+    for await (const event of instance.chat!.streamTurn({
+      purpose: "agent",
+      model: { name: "muse-wonder-1.0", profile: undefined },
+      knobs: { effort: "high" },
+      system: ["Be helpful."],
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "Analyze video" },
+            { type: "video", asset: { id: "vid-1", mimeType: "video/mp4" }, mimeType: "video/mp4" },
+          ],
+        },
+      ],
+      tools: [],
+      signal: new AbortController().signal,
+    })) {
+      events.push(event);
+    }
+    assert.equal(
+      events.some((e) => e.type === "error"),
+      false,
+      `Unexpected stream error: ${JSON.stringify(events)}`,
     );
+    const text = events
+      .filter(
+        (e): e is Extract<ProviderStreamEvent, { type: "text-delta" }> => e.type === "text-delta",
+      )
+      .map((e) => e.delta)
+      .join("");
+    assert.equal(text, "Meta Responses ready.");
+    assert.deepEqual(seenResponsesBodies[0]?.reasoning, { effort: "high", summary: "auto" });
+    assert.ok(
+      Array.isArray(seenResponsesBodies[0]?.include) &&
+        seenResponsesBodies[0].include.includes("reasoning.encrypted_content"),
+    );
+    const inputItems = seenResponsesBodies[0]?.input as Array<{
+      content?: Array<{ type?: string; file_id?: string }>;
+    }>;
+    const inputFile = inputItems
+      .flatMap((item) => (Array.isArray(item.content) ? item.content : []))
+      .find((part) => part.type === "input_file");
+    assert.deepEqual(inputFile, { type: "input_file", file_id: "file_meta_77" });
+  });
+
+  it("ships a valid manifest and complete locales without removed fields", () => {
+    const rootDir = join(import.meta.dirname, "..");
+    const manifest = JSON.parse(readFileSync(join(rootDir, "spirit-extension.json"), "utf8")) as {
+      manifest: {
+        contributes: {
+          providers: Array<{
+            configSchema: { properties: Record<string, unknown> };
+            connectForm: { fields: Array<{ key: string }> };
+          }>;
+        };
+      };
+    };
+    const provider = manifest.manifest.contributes.providers[0]!;
+    assert.equal("protocol" in provider.configSchema.properties, false);
+    assert.deepEqual(
+      provider.connectForm.fields.map((f) => f.key),
+      ["apiKey"],
+    );
+
+    const localesDir = join(rootDir, "locales");
+    const localeFiles = readdirSync(localesDir).filter((f) => f.endsWith(".json"));
+    assert.equal(localeFiles.length, 10);
+    for (const file of localeFiles) {
+      const locale = JSON.parse(readFileSync(join(localesDir, file), "utf8")) as {
+        provider: { fields: Record<string, unknown> };
+      };
+      assert.deepEqual(Object.keys(locale.provider.fields), ["apiKey"]);
+    }
   });
 });

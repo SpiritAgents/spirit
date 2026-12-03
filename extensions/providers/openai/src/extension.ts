@@ -15,9 +15,8 @@ import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledg
 import { createOpenAiImagesPreset } from "@spiritagent/provider/presets/openai-images";
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
-import { DEFAULT_OPENAI_BASE_URL, migrateLegacyOpenAiConfig } from "./migrate.js";
-
 export const OPENAI_PROVIDER_ID = "openai";
+export const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
 
 const IMAGE_GENERATION_MODEL_PATTERN = /^(?:gpt-image-|dall-e-)/iu;
 
@@ -181,9 +180,6 @@ function createOpenAiInstance(ctx: ProviderInstanceContext): ProviderInstance {
 export const openaiProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createOpenAiInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyOpenAiConfig(input);
   },
 };
 

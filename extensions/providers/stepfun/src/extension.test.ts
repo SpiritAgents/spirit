@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
+import { join } from "node:path";
 import { afterEach, describe, it } from "vitest";
 
-import type { ProviderInstanceContext } from "@spiritagent/provider";
+import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
 
+import {
+  resolveStepFunBaseUrl,
+  STEPFUN_CN_OPENAI_BASE_URL,
+  STEPFUN_INTL_OPENAI_BASE_URL,
+  STEPFUN_PLAN_OPENAI_BASE_URL,
+} from "./endpoints.js";
 import { activate, parseStepFunCatalogPayload, STEPFUN_PROVIDER_ID } from "./extension.js";
 import { STEPFUN_FILE_UPLOAD_MAX_BYTES, uploadStepFunAsset } from "./file-upload.js";
 import { mapStepFunImageSize } from "./image-generation.js";
@@ -13,14 +21,6 @@ import {
   executeStepFunWebSearch,
   STEPFUN_SEARCH_MCP_SERVER_NAME,
 } from "./mcp-search.js";
-import {
-  migrateLegacyStepFunConfig,
-  resolveStepFunBaseUrl,
-  STEPFUN_CN_OPENAI_BASE_URL,
-  STEPFUN_INTL_OPENAI_BASE_URL,
-  STEPFUN_PLAN_ANTHROPIC_BASE_URL,
-  STEPFUN_PLAN_OPENAI_BASE_URL,
-} from "./migrate.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -82,17 +82,10 @@ describe("stepfun provider extension", () => {
     return { baseUrl: `http://127.0.0.1:${port}/v1` };
   }
 
-  it("resolves site/billingPlan/protocol defaults and parses StepFun catalog", () => {
+  it("resolves site/billingPlan defaults and parses StepFun catalog", () => {
     assert.equal(resolveStepFunBaseUrl({}), STEPFUN_INTL_OPENAI_BASE_URL);
     assert.equal(resolveStepFunBaseUrl({ site: "cn" }), STEPFUN_CN_OPENAI_BASE_URL);
-    assert.equal(
-      resolveStepFunBaseUrl({ billingPlan: "step-plan", protocol: "openai-chat" }),
-      STEPFUN_PLAN_OPENAI_BASE_URL,
-    );
-    assert.equal(
-      resolveStepFunBaseUrl({ billingPlan: "step-plan", protocol: "anthropic" }),
-      STEPFUN_PLAN_ANTHROPIC_BASE_URL,
-    );
+    assert.equal(resolveStepFunBaseUrl({ billingPlan: "step-plan" }), STEPFUN_PLAN_OPENAI_BASE_URL);
 
     const profiles = parseStepFunCatalogPayload({
       data: [{ id: "step-3.7-flash" }, { id: "step-image-edit-2" }],
@@ -121,6 +114,27 @@ describe("stepfun provider extension", () => {
         uploadedBody = body;
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ id: "sf_file_7" }));
+        return;
+      }
+
+      if (req.url === "/v1/chat/completions" && req.method === "POST") {
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write(
+          `data: ${JSON.stringify({
+            id: "chatcmpl-sf-1",
+            object: "chat.completion.chunk",
+            choices: [{ index: 0, delta: { role: "assistant", content: "StepFun ready." } }],
+          })}\n\n`,
+        );
+        res.write(
+          `data: ${JSON.stringify({
+            id: "chatcmpl-sf-1",
+            object: "chat.completion.chunk",
+            choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+            usage: { prompt_tokens: 7, completion_tokens: 3, total_tokens: 10 },
+          })}\n\n`,
+        );
+        res.end("data: [DONE]\n\n");
         return;
       }
 
@@ -190,9 +204,120 @@ describe("stepfun provider extension", () => {
     assert.equal(seenImageBody?.size, "768x1024");
     assert.equal(savedAssets.length, 1);
     assert.equal(Buffer.from(savedAssets[0]!.bytes).toString("utf8"), "PNGDATA");
+
+    const events: ProviderStreamEvent[] = [];
+    for await (const event of instance.chat!.streamTurn({
+      purpose: "agent",
+      model: { name: "step-3.7-flash", profile: undefined },
+      knobs: {},
+      system: [],
+      messages: [{ role: "user", content: [{ type: "text", text: "Hello" }] }],
+      tools: [],
+      signal: new AbortController().signal,
+    })) {
+      events.push(event);
+    }
+    const text = events
+      .filter(
+        (e): e is Extract<ProviderStreamEvent, { type: "text-delta" }> => e.type === "text-delta",
+      )
+      .map((e) => e.delta)
+      .join("");
+    assert.equal(text, "StepFun ready.");
   });
 
-  it("exposes stepfun-search MCP server calling /search and migrates legacy config", async () => {
+  it("streams uploaded video assets without part.mimeType and passes stepfile:// URLs through", async () => {
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    const { baseUrl } = await startServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      const body = Buffer.concat(chunks).toString("utf8");
+
+      if (req.url === "/v1/files" && req.method === "POST") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ id: "sf_vid_42" }));
+        return;
+      }
+
+      if (req.url === "/v1/chat/completions" && req.method === "POST") {
+        capturedBodies.push(JSON.parse(body) as Record<string, unknown>);
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write(
+          `data: ${JSON.stringify({
+            id: "chatcmpl-sf-2",
+            object: "chat.completion.chunk",
+            choices: [{ index: 0, delta: { role: "assistant", content: "Saw video." } }],
+          })}\n\n`,
+        );
+        res.write(
+          `data: ${JSON.stringify({
+            id: "chatcmpl-sf-2",
+            object: "chat.completion.chunk",
+            choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+            usage: { prompt_tokens: 7, completion_tokens: 3, total_tokens: 10 },
+          })}\n\n`,
+        );
+        res.end("data: [DONE]\n\n");
+        return;
+      }
+
+      res.writeHead(404);
+      res.end();
+    });
+
+    const ctx = createTestContext(
+      { baseUrl },
+      { apiKey: "sk-step-live" },
+      {
+        "vid-asset-only": {
+          bytes: new Uint8Array([1, 2, 3]),
+          mimeType: "video/mp4",
+          filename: "clip.mp4",
+        },
+      },
+    );
+    const instance = await activate().providers[STEPFUN_PROVIDER_ID].createInstance(ctx);
+
+    const events: ProviderStreamEvent[] = [];
+    for await (const event of instance.chat!.streamTurn({
+      purpose: "agent",
+      model: { name: "step-3.7-flash", profile: undefined },
+      knobs: {},
+      system: [],
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "Describe both" },
+            { type: "video", asset: { id: "vid-asset-only" } },
+            { type: "image", url: "stepfile://sf_img_9", mimeType: "image/png" },
+          ],
+        },
+      ],
+      tools: [],
+      signal: new AbortController().signal,
+    })) {
+      events.push(event);
+    }
+
+    assert.equal(
+      events.some((e) => e.type === "error"),
+      false,
+      `Unexpected stream error: ${JSON.stringify(events)}`,
+    );
+    const wireMessages = capturedBodies[0]?.messages as Array<{
+      content?: Array<{
+        type?: string;
+        video_url?: { url?: string };
+        image_url?: { url?: string };
+      }>;
+    }>;
+    const parts = wireMessages.flatMap((m) => (Array.isArray(m.content) ? m.content : []));
+    assert.equal(parts.find((p) => p.type === "video_url")?.video_url?.url, "stepfile://sf_vid_42");
+    assert.equal(parts.find((p) => p.type === "image_url")?.image_url?.url, "stepfile://sf_img_9");
+  });
+
+  it("exposes stepfun-search MCP server calling /search", async () => {
     let seenBody: Record<string, unknown> | undefined;
     const { baseUrl } = await startServer(async (req, res) => {
       if (req.url === "/v1/search" && req.method === "POST") {
@@ -235,14 +360,35 @@ describe("stepfun provider extension", () => {
     assert.deepEqual(out.structuredContent, {
       results: [{ title: "StepFun", url: "https://platform.stepfun.com" }],
     });
+  });
 
+  it("ships a valid manifest and complete locales without removed fields", () => {
+    const rootDir = join(import.meta.dirname, "..");
+    const manifest = JSON.parse(readFileSync(join(rootDir, "spirit-extension.json"), "utf8")) as {
+      manifest: {
+        contributes: {
+          providers: Array<{
+            configSchema: { properties: Record<string, unknown> };
+            connectForm: { fields: Array<{ key: string }> };
+          }>;
+        };
+      };
+    };
+    const provider = manifest.manifest.contributes.providers[0]!;
+    assert.equal("protocol" in provider.configSchema.properties, false);
     assert.deepEqual(
-      migrateLegacyStepFunConfig({
-        id: "stepfun",
-        apiBase: STEPFUN_PLAN_OPENAI_BASE_URL,
-        transportKind: "openai-compatible",
-      }),
-      { config: { billingPlan: "step-plan", site: "cn", protocol: "openai-chat" } },
+      provider.connectForm.fields.map((f) => f.key),
+      ["billingPlan", "site", "apiKey"],
     );
+
+    const localesDir = join(rootDir, "locales");
+    const localeFiles = readdirSync(localesDir).filter((f) => f.endsWith(".json"));
+    assert.equal(localeFiles.length, 10);
+    for (const file of localeFiles) {
+      const locale = JSON.parse(readFileSync(join(localesDir, file), "utf8")) as {
+        provider: { fields: Record<string, unknown> };
+      };
+      assert.deepEqual(Object.keys(locale.provider.fields), ["billingPlan", "site", "apiKey"]);
+    }
   });
 });

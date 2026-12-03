@@ -10,17 +10,16 @@ import {
 } from "@spiritagent/provider";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
+import { createOpenAiImagesPreset } from "@spiritagent/provider/presets/openai-images";
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
 import { parseArkCatalogPayload } from "./ark-catalog.js";
 import { createArkVideoCapability } from "./ark-video.js";
-import {
-  DEFAULT_BYTEPLUS_BASE_URL,
-  migrateLegacyBytePlusConfig,
-  type BytePlusProtocol,
-} from "./migrate.js";
 
 export const BYTEPLUS_PROVIDER_ID = "byteplus";
+export const DEFAULT_BYTEPLUS_BASE_URL = "https://ark.ap-southeast.bytepluses.com/api/v3";
+
+export type BytePlusProtocol = "chat-completions" | "responses";
 
 export { parseArkCatalogPayload };
 
@@ -95,6 +94,11 @@ function createBytePlusInstance(ctx: ProviderInstanceContext): ProviderInstance 
           includeUsage: true,
         });
 
+  const imageGeneration = createOpenAiImagesPreset(ctx, {
+    baseUrl: parsed.baseUrl,
+    apiKey: requireApiKey,
+  });
+
   const videoGeneration = createArkVideoCapability(ctx, {
     baseUrl: parsed.baseUrl,
     requireApiKey,
@@ -139,6 +143,7 @@ function createBytePlusInstance(ctx: ProviderInstanceContext): ProviderInstance 
   return {
     chat: facets.chat,
     jsonSchema: facets.jsonSchema,
+    imageGeneration,
     videoGeneration,
     catalog: {
       async list(signal) {
@@ -158,9 +163,6 @@ function createBytePlusInstance(ctx: ProviderInstanceContext): ProviderInstance 
 export const byteplusProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createBytePlusInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyBytePlusConfig(input);
   },
 };
 

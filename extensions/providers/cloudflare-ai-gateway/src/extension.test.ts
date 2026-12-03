@@ -16,7 +16,6 @@ import {
   isValidCloudflareGatewayId,
 } from "./cloudflare-ai-gateway-resource.js";
 import { activate, CLOUDFLARE_AI_GATEWAY_PROVIDER_ID } from "./extension.js";
-import { migrateLegacyCloudflareGatewayConfig } from "./migrate.js";
 
 const VALID_ACCOUNT_ID = "0123456789abcdef0123456789abcdef";
 
@@ -173,7 +172,7 @@ describe("cloudflare-ai-gateway provider extension", () => {
     assert.equal(capturedBodies[0]?.reasoning_effort, "none");
   });
 
-  it("validates accountId and gatewayId and migrates legacy configs", () => {
+  it("validates accountId and gatewayId", () => {
     assert.equal(isValidCloudflareAccountId(VALID_ACCOUNT_ID), true);
     assert.equal(isValidCloudflareAccountId("short"), false);
     assert.equal(isValidCloudflareGatewayId("my_gw-1"), true);
@@ -196,20 +195,5 @@ describe("cloudflare-ai-gateway provider extension", () => {
         ),
       (err: unknown) => err instanceof ProviderContractError && err.kind === "invalid-request",
     );
-
-    const migrated = migrateLegacyCloudflareGatewayConfig({
-      id: "cloudflare-ai-gateway",
-      apiBase: `https://api.cloudflare.com/client/v4/accounts/${VALID_ACCOUNT_ID}/ai/v1`,
-      transportKind: "open-responses",
-      headers: { "cf-aig-gateway-id": "gw-main" },
-      options: { toolsRejectReasoningEffort: true, reasoningSummary: true },
-    });
-    assert.deepEqual(migrated, {
-      config: {
-        protocol: "openai-responses",
-        accountId: VALID_ACCOUNT_ID,
-        gatewayId: "gw-main",
-      },
-    });
   });
 });

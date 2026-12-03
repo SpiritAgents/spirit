@@ -1,3 +1,5 @@
+import { readFileSync, statSync } from "node:fs";
+import { realpath } from "node:fs/promises";
 import { release as osRelease } from "node:os";
 import path from "node:path";
 
@@ -41,13 +43,7 @@ import type { AgentMode } from "@spiritagent/agent-core";
 import type { LocalHostToolService } from "@spiritagent/agent-core/host-bridge";
 import { HostToolExecutorProxy } from "@spiritagent/agent-core/host-bridge";
 
-import {
-  createHostExtensionManager,
-  ensureBuiltInSkills,
-  ensurePersonalMarketplace,
-  collectEnabledExtensionInstructionContributions,
-} from "@spiritagent/extensions";
-import { createKeyringExtensionStateStore } from "@spiritagent/extensions/storage";
+import { collectEnabledExtensionInstructionContributions } from "@spiritagent/extensions";
 import {
   NodeHostToolService,
   createNoopMcpAdapter,
@@ -75,7 +71,10 @@ import {
 } from "@spiritagent/sessions/store/runtime-session-lease";
 import { RuntimeSessionStore } from "@spiritagent/sessions/store/runtime-session-store";
 import {
+  GENERATED_IMAGES_DIR,
+  GENERATED_VIDEOS_DIR,
   createSubagentWorkspaceBootstrap,
+  parseManagedGeneratedAssetReference,
   readGitBranchLabelForBasicInfo,
 } from "@spiritagent/workspace";
 
@@ -88,13 +87,18 @@ import type {
 } from "@spiritagent/config/provider-config";
 import {
   resolveEffectiveKnobs,
+  type ProviderAssetRef,
   type ProviderChatCapability,
   type ResolvedModelProfile,
 } from "@spiritagent/provider";
 import {
+  PROVIDER_MODEL_ARCHIVE_VERSION,
   listResolvedSubagentModelSelectors,
   ProviderInstanceUnavailableError,
   ProviderModelNotFoundError,
+  resolveModelProfile,
+  type ProviderModelArchive,
+  type ProviderModelArchiveRecord,
 } from "@spiritagent/provider-host";
 import {
   createEmbeddedAcpProviderHost,
@@ -374,6 +378,112 @@ interface AcpExtensionProviderBinding {
   webFetchEnabled: boolean;
 }
 
+const ACP_MANAGED_ASSET_DIRS = [
+  "generated-assets",
+  GENERATED_IMAGES_DIR,
+  GENERATED_VIDEOS_DIR,
+  "attachments",
+] as const;
+
+function isPathInsideRoot(candidate: string, root: string): boolean {
+  const relative = path.relative(root, candidate);
+  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+}
+
+async function resolveExistingRealPath(targetPath: string): Promise<string | undefined> {
+  try {
+    return await realpath(targetPath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+async function resolveAllowedReferenceImagePath(
+  rawPath: string,
+  workspaceRoot: string,
+  spiritDataDir: string,
+): Promise<string> {
+  const candidate = path.isAbsolute(rawPath)
+    ? path.resolve(rawPath)
+    : path.resolve(workspaceRoot, rawPath);
+  const allowedRoots = [
+    path.resolve(workspaceRoot),
+    ...ACP_MANAGED_ASSET_DIRS.map((dir) => path.resolve(spiritDataDir, dir)),
+  ];
+  const candidateReal = await realpath(candidate);
+  for (const root of allowedRoots) {
+    const rootReal = await resolveExistingRealPath(root);
+    if (rootReal && isPathInsideRoot(candidateReal, rootReal)) {
+      return candidateReal;
+    }
+  }
+  throw new Error(
+    `Reference image path is outside the workspace and host-managed asset directories: ${rawPath}`,
+  );
+}
+
+function readArchiveRecordSync(
+  archive: ProviderModelArchive,
+  instanceId: string,
+): ProviderModelArchiveRecord | undefined {
+  let targetPath: string;
+  try {
+    targetPath = archive.filePath(instanceId);
+  } catch {
+    return undefined;
+  }
+  let raw: string;
+  try {
+    raw = readFileSync(targetPath, "utf8");
+  } catch {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return undefined;
+    }
+    const record = parsed as Record<string, unknown>;
+    if (
+      record["version"] !== PROVIDER_MODEL_ARCHIVE_VERSION ||
+      record["instanceId"] !== instanceId ||
+      typeof record["extensionId"] !== "string" ||
+      typeof record["provider"] !== "string" ||
+      typeof record["fetchedAtUnixMs"] !== "number" ||
+      !Number.isFinite(record["fetchedAtUnixMs"]) ||
+      typeof record["credentialFingerprint"] !== "string" ||
+      typeof record["ttlMs"] !== "number" ||
+      !Number.isFinite(record["ttlMs"]) ||
+      !Array.isArray(record["models"])
+    ) {
+      return undefined;
+    }
+    return parsed as ProviderModelArchiveRecord;
+  } catch {
+    return undefined;
+  }
+}
+
+function buildSubagentSelectorSignature(
+  providers: ExtensionSpiritConfigFile["providers"],
+  archive: ProviderModelArchive,
+): string {
+  const archiveStamp = providers
+    .filter((provider) => provider.enabled !== false)
+    .map((provider) => {
+      try {
+        return `${provider.id}:${statSync(archive.filePath(provider.id)).mtimeMs}`;
+      } catch {
+        return `${provider.id}:missing`;
+      }
+    })
+    .join(",");
+  return `${JSON.stringify(providers)}|${archiveStamp}`;
+}
+
 async function prepareAcpRuntime(
   config: AcpServerConfig,
   onEvent: (event: RuntimeEvent<JsonValue>) => void,
@@ -384,11 +494,6 @@ async function prepareAcpRuntime(
   const workspaceRoot = config.workspaceRoot;
   const spiritDataDir = config.spiritDataDir;
   const configMode = await readAcpConfigMode(spiritDataDir);
-  if (configMode.kind === "legacy") {
-    throw new Error(
-      "Legacy provider configuration detected; run `spirit-acp --setup` or provider migration first.",
-    );
-  }
   if (configMode.kind !== "extension") {
     throw new Error("No active model configured.");
   }
@@ -397,6 +502,7 @@ async function prepareAcpRuntime(
     createEmbeddedAcpProviderHost(spiritDataDir);
   let extensionBinding: AcpExtensionProviderBinding;
   let cachedSubagentSelectors: string[] = [];
+  let unavailableInstanceKeys = new Set<string>();
   let hostPromptProviderId: string;
 
   try {
@@ -406,6 +512,11 @@ async function prepareAcpRuntime(
     const inspectedInstances = await embeddedProviderHost.registry.inspectInstances(
       extConfig,
       "en",
+    );
+    unavailableInstanceKeys = new Set(
+      inspectedInstances
+        .filter((inst) => inst.status === "unavailable")
+        .map((inst) => `${inst.id}\0${inst.extensionId}\0${inst.provider}`),
     );
     cachedSubagentSelectors = await listResolvedSubagentModelSelectors(
       inspectedInstances.map((inst) => ({
@@ -500,31 +611,55 @@ async function prepareAcpRuntime(
     await Promise.all([mcpService.dispose(), embeddedProviderHost.dispose()]);
   };
   try {
-    const initialConfigSignature = JSON.stringify(extensionBinding.config.providers);
+    let cachedSubagentSignature = buildSubagentSelectorSignature(
+      extensionBinding.config.providers,
+      embeddedProviderHost.registry.archive,
+    );
     const toolExecutor = new HostToolExecutorProxy(noopPeer, mcpService);
     toolExecutor.setSubagentLanguageModelSelectorResolver(() => {
       const liveConfig = loadSpiritConfig(spiritDataDir);
-      if (!liveConfig || JSON.stringify(liveConfig.providers) === initialConfigSignature) {
+      if (!liveConfig) {
         return cachedSubagentSelectors;
       }
-      const selectors: string[] = [];
+      const nextSignature = buildSubagentSelectorSignature(
+        liveConfig.providers,
+        embeddedProviderHost.registry.archive,
+      );
+      if (nextSignature === cachedSubagentSignature) {
+        return cachedSubagentSelectors;
+      }
+      const selectors = new Set<string>();
       for (const provider of liveConfig.providers) {
         if (provider.enabled === false) {
           continue;
         }
+        if (
+          unavailableInstanceKeys.has(
+            `${provider.id}\0${provider.extensionId}\0${provider.provider}`,
+          )
+        ) {
+          continue;
+        }
+        const archiveRecord = readArchiveRecordSync(
+          embeddedProviderHost.registry.archive,
+          provider.id,
+        );
         for (const model of provider.models) {
-          if (!model.profile?.capabilities?.includes("languageModel")) {
-            continue;
+          const { profile } = resolveModelProfile({
+            modelEntry: model,
+            ...(archiveRecord !== undefined ? { archiveRecord } : {}),
+          });
+          if (profile && profile.capabilities.includes("languageModel")) {
+            selectors.add(`${provider.id}::${model.name}`);
           }
-          selectors.push(`${provider.id}::${model.name}`);
         }
       }
-      return selectors;
+      cachedSubagentSelectors = [...selectors].sort();
+      cachedSubagentSignature = nextSignature;
+      return cachedSubagentSelectors;
     });
 
     // 2. Create NodeHostToolService with noop MCP adapter
-    await ensureBuiltInSkills(spiritDataDir);
-    await ensurePersonalMarketplace(spiritDataDir);
     const service = new NodeHostToolService(
       { workspaceRoot, spiritDataDir },
       {
@@ -550,19 +685,7 @@ async function prepareAcpRuntime(
       ...metadata.skills.enabledSkillCatalog,
     ];
     try {
-      const extensionStateStore =
-        embeddedProviderHost?.extensionStateStore ??
-        createKeyringExtensionStateStore({
-          spiritDataDir,
-          hostKind: "cli",
-        });
-      const extensionManager =
-        embeddedProviderHost?.extensionManager ??
-        createHostExtensionManager({
-          spiritDataDir,
-          hostKind: "cli",
-          stateStore: extensionStateStore,
-        });
+      const { extensionStateStore, extensionManager } = embeddedProviderHost;
       const overlay = overlayExtensionRulesAndSkills(
         enabledRules,
         enabledSkillCatalog,
@@ -655,7 +778,7 @@ async function prepareAcpRuntime(
         transportConfig.webFetchEnabled,
       );
 
-    // 8. Assemble AgentRuntime (extension provider host or legacy transport)
+    // 8. Assemble AgentRuntime
     const sharedBaseOptions: Omit<
       AgentRuntimeOptions<ProviderRuntimeConfig, LlmToolAgentState, JsonValue>,
       "config" | "llmTransport" | "generateImage" | "generateVideo" | "onEvent"
@@ -745,25 +868,74 @@ async function prepareAcpRuntime(
           if (!target) {
             throw new Error("No image generation model configured.");
           }
-          const generated = await registry.generateImage(extensionBinding.config, {
-            instanceId: target.providerId,
-            model: target.name,
-            prompt: request.prompt,
-            size: request.size,
-            ...(request.count !== undefined ? { count: request.count } : {}),
-            ...(request.outputFormat !== undefined ? { outputFormat: request.outputFormat } : {}),
-          });
-          const summary =
-            generated.images.length > 0
-              ? `Generated ${generated.images.length} image(s): ${generated.images.map((item) => item.asset.id).join(", ")}`
-              : "No images were generated.";
-          return {
-            content: [
-              createLlmTextContentPart(summary),
-              ...generated.images.map((item) => createLlmImageContentPart(item.asset.id)),
-            ],
-            summaryText: summary,
-          };
+          const releases: Array<() => void> = [];
+          try {
+            const referenceImages: ProviderAssetRef[] = [];
+            for (const ref of request.referenceImages ?? []) {
+              if (ref.path) {
+                if (parseManagedGeneratedAssetReference(ref.path)) {
+                  referenceImages.push({
+                    id: ref.path,
+                    ...(ref.mediaType ? { mimeType: ref.mediaType } : {}),
+                    ...(ref.filename ? { filename: ref.filename } : {}),
+                  });
+                } else {
+                  const allowedPath = await resolveAllowedReferenceImagePath(
+                    ref.path,
+                    workspaceRoot,
+                    spiritDataDir,
+                  );
+                  const handle = embeddedProviderHost.assets.allowRequestAsset({
+                    filePath: allowedPath,
+                    ...(ref.mediaType ? { mimeType: ref.mediaType } : {}),
+                    ...(ref.filename ? { filename: ref.filename } : {}),
+                  });
+                  releases.push(handle.release);
+                  referenceImages.push({
+                    id: handle.id,
+                    ...(ref.mediaType ? { mimeType: ref.mediaType } : {}),
+                    ...(ref.filename ? { filename: ref.filename } : {}),
+                  });
+                }
+              } else if (ref.data) {
+                const handle = embeddedProviderHost.assets.allowRequestAsset({
+                  bytes: ref.data,
+                  ...(ref.mediaType ? { mimeType: ref.mediaType } : {}),
+                  ...(ref.filename ? { filename: ref.filename } : {}),
+                });
+                releases.push(handle.release);
+                referenceImages.push({
+                  id: handle.id,
+                  ...(ref.mediaType ? { mimeType: ref.mediaType } : {}),
+                  ...(ref.filename ? { filename: ref.filename } : {}),
+                });
+              }
+            }
+            const generated = await registry.generateImage(extensionBinding.config, {
+              instanceId: target.providerId,
+              model: target.name,
+              prompt: request.prompt,
+              size: request.size,
+              ...(request.count !== undefined ? { count: request.count } : {}),
+              ...(request.outputFormat !== undefined ? { outputFormat: request.outputFormat } : {}),
+              ...(referenceImages.length > 0 ? { referenceImages } : {}),
+            });
+            const summary =
+              generated.images.length > 0
+                ? `Generated ${generated.images.length} image(s): ${generated.images.map((item) => item.asset.id).join(", ")}`
+                : "No images were generated.";
+            return {
+              content: [
+                createLlmTextContentPart(summary),
+                ...generated.images.map((item) => createLlmImageContentPart(item.asset.id)),
+              ],
+              summaryText: summary,
+            };
+          } finally {
+            for (const release of releases) {
+              release();
+            }
+          }
         },
         generateVideo: async (request): Promise<ToolExecutionOutput> => {
           const target = extensionBinding.config.videoGenerationModel;

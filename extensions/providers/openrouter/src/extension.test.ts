@@ -15,7 +15,6 @@ import {
   OPENROUTER_PROVIDER_ID,
   parseOpenRouterCatalogPayload,
 } from "./extension.js";
-import { migrateLegacyOpenRouterConfig } from "./migrate.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -77,7 +76,7 @@ describe("openrouter provider extension", () => {
     return { baseUrl: `http://127.0.0.1:${port}/api/v1` };
   }
 
-  it("rewrites Anthropic reasoning payload on openai-chat, polls openrouter-videos, and parses catalog", async () => {
+  it("rewrites Anthropic reasoning payload on chat-completions, polls openrouter-videos, and parses catalog", async () => {
     const chatBodies: Array<Record<string, unknown>> = [];
     let pollCount = 0;
     const mp4Bytes = Buffer.from([0x00, 0x00, 0x00, 0x18]);
@@ -244,9 +243,18 @@ describe("openrouter provider extension", () => {
     assert.equal(savedAssets[0]?.mimeType, "video/mp4");
   });
 
-  it("supports anthropic protocol and migrates legacy OpenRouter config", async () => {
-    const { baseUrl } = await startServer((req, res) => {
+  it("supports messages service_tier, chat-completions snake_case service_tier/prompt_cache_key, and responses forceReasoning", async () => {
+    const messagesBodies: Array<Record<string, unknown>> = [];
+    const chatBodies: Array<Record<string, unknown>> = [];
+    const responsesBodies: Array<Record<string, unknown>> = [];
+
+    const { baseUrl } = await startServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      const rawBody = Buffer.concat(chunks).toString("utf8");
+
       if (req.url === "/api/v1/messages" && req.method === "POST") {
+        messagesBodies.push(JSON.parse(rawBody) as Record<string, unknown>);
         res.writeHead(200, { "content-type": "text/event-stream" });
         res.write(
           `event: message_start\ndata: ${JSON.stringify({
@@ -273,40 +281,140 @@ describe("openrouter provider extension", () => {
         res.end();
         return;
       }
+
+      if (req.url === "/api/v1/chat/completions" && req.method === "POST") {
+        chatBodies.push(JSON.parse(rawBody) as Record<string, unknown>);
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write(
+          `data: ${JSON.stringify({
+            id: "chatcmpl-or-2",
+            object: "chat.completion.chunk",
+            created: 1700000000,
+            model: "openai/gpt-5.4",
+            choices: [
+              { index: 0, delta: { role: "assistant", content: "ok" }, finish_reason: null },
+            ],
+          })}\n\n`,
+        );
+        res.write(
+          `data: ${JSON.stringify({
+            id: "chatcmpl-or-2",
+            object: "chat.completion.chunk",
+            created: 1700000000,
+            model: "openai/gpt-5.4",
+            choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+            usage: { prompt_tokens: 5, completion_tokens: 1, total_tokens: 6 },
+          })}\n\n`,
+        );
+        res.end("data: [DONE]\n\n");
+        return;
+      }
+
+      if (req.url === "/api/v1/responses" && req.method === "POST") {
+        responsesBodies.push(JSON.parse(rawBody) as Record<string, unknown>);
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write(
+          `event: response.completed\ndata: ${JSON.stringify({
+            type: "response.completed",
+            response: {
+              id: "resp_or_1",
+              status: "completed",
+              usage: { input_tokens: 2, output_tokens: 1 },
+            },
+          })}\n\n`,
+        );
+        res.end();
+        return;
+      }
+
       res.writeHead(404);
       res.end();
     });
 
-    const instance = await activate().providers[OPENROUTER_PROVIDER_ID].createInstance(
+    // Messages protocol: serviceTier "priority" and "fast" must inject snake_case service_tier
+    // without failing @ai-sdk/anthropic validation or setting speed.
+    const msgInstance = await activate().providers[OPENROUTER_PROVIDER_ID].createInstance(
       createTestContext({ protocol: "messages", baseUrl }),
     );
-    const events: ProviderStreamEvent[] = [];
-    for await (const ev of instance.chat!.streamTurn({
+    for (const tier of ["priority", "fast"] as const) {
+      const events: ProviderStreamEvent[] = [];
+      for await (const ev of msgInstance.chat!.streamTurn({
+        purpose: "agent",
+        model: { name: "anthropic/claude-sonnet-4.5", profile: undefined },
+        knobs: { serviceTier: tier },
+        system: [],
+        messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
+        tools: [],
+        signal: new AbortController().signal,
+      })) {
+        events.push(ev);
+      }
+      assert.equal(
+        events.some((e) => e.type === "error"),
+        false,
+        `Unexpected error on messages tier=${tier}: ${JSON.stringify(events)}`,
+      );
+      assert.ok(events.some((e) => e.type === "finish"));
+    }
+    assert.equal(messagesBodies[0]?.service_tier, "priority");
+    assert.equal(messagesBodies[0]?.speed, undefined);
+    assert.equal(messagesBodies[1]?.service_tier, "fast");
+    assert.equal(messagesBodies[1]?.speed, undefined);
+
+    // Chat Completions protocol: emits snake_case service_tier and prompt_cache_key.
+    const chatInstance = await activate().providers[OPENROUTER_PROVIDER_ID].createInstance(
+      createTestContext({ protocol: "chat-completions", baseUrl }),
+    );
+    for await (const event of chatInstance.chat!.streamTurn({
       purpose: "agent",
-      model: { name: "anthropic/claude-sonnet-4.5", profile: undefined },
-      knobs: {},
+      model: { name: "openai/gpt-5.4", profile: undefined },
+      knobs: { serviceTier: "flex" },
+      promptCacheKey: "session-cache-key",
       system: [],
       messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
       tools: [],
       signal: new AbortController().signal,
     })) {
-      events.push(ev);
+      assert.notEqual(event.type, "error");
     }
-    assert.ok(events.some((e) => e.type === "finish"));
-    assert.equal(parseOpenRouterCatalogPayload({ data: [] }).length, 0);
-    assert.deepEqual(
-      migrateLegacyOpenRouterConfig({
-        id: "openrouter",
-        apiBase: "https://openrouter.ai/api/v1",
-        transportKind: "open-responses",
-        options: { reasoningSummary: true, openRouterAnthropicReasoning: true },
-      }),
-      {
-        config: {
-          protocol: "responses",
-          baseUrl: "https://openrouter.ai/api/v1",
-        },
-      },
+    assert.equal(chatBodies[0]?.service_tier, "flex");
+    assert.equal(chatBodies[0]?.prompt_cache_key, "session-cache-key");
+    assert.equal(chatBodies[0]?.serviceTier, undefined);
+    assert.equal(chatBodies[0]?.promptCacheKey, undefined);
+
+    // Responses protocol: non-bare-OpenAI IDs like "openai/gpt-5.4" preserve reasoning + encrypted_content.
+    const respInstance = await activate().providers[OPENROUTER_PROVIDER_ID].createInstance(
+      createTestContext({ protocol: "responses", baseUrl }),
     );
+    for await (const event of respInstance.chat!.streamTurn({
+      purpose: "agent",
+      model: { name: "openai/gpt-5.4", profile: undefined },
+      knobs: { effort: "high" },
+      system: [],
+      messages: [{ role: "user", content: [{ type: "text", text: "Think" }] }],
+      tools: [],
+      signal: new AbortController().signal,
+    })) {
+      assert.notEqual(event.type, "error");
+    }
+    assert.deepEqual(responsesBodies[0]?.reasoning, { effort: "high", summary: "auto" });
+    assert.deepEqual(responsesBodies[0]?.include, ["reasoning.encrypted_content"]);
+
+    // Even without explicit effort or profile, known reasoning model openai/gpt-5.4 still enables reasoning summary.
+    for await (const event of respInstance.chat!.streamTurn({
+      purpose: "agent",
+      model: { name: "openai/gpt-5.4", profile: undefined },
+      knobs: {},
+      system: [],
+      messages: [{ role: "user", content: [{ type: "text", text: "Default" }] }],
+      tools: [],
+      signal: new AbortController().signal,
+    })) {
+      assert.notEqual(event.type, "error");
+    }
+    assert.deepEqual(responsesBodies[1]?.reasoning, { summary: "auto" });
+    assert.deepEqual(responsesBodies[1]?.include, ["reasoning.encrypted_content"]);
+
+    assert.equal(parseOpenRouterCatalogPayload({ data: [] }).length, 0);
   });
 });

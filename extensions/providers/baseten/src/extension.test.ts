@@ -6,7 +6,6 @@ import { afterEach, describe, it } from "vitest";
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
 
 import { activate, BASETEN_PROVIDER_ID, parseBasetenCatalogPayload } from "./extension.js";
-import { migrateLegacyBasetenConfig } from "./migrate.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -154,22 +153,12 @@ describe("baseten provider extension", () => {
     assert.equal(text, "Baseten ready.");
   });
 
-  it("parses Baseten catalog payloads and migrates legacy config", () => {
+  it("parses Baseten catalog payloads", () => {
     const models = parseBasetenCatalogPayload([
       { id: "org/kimi-k3-preview", supported_features: ["reasoning_effort"] },
       { id: "org/non-model", object: "checkpoint" },
     ]);
     assert.equal(models.length, 1);
     assert.deepEqual(models[0]?.effort, { values: ["low", "high", "max"] });
-
-    const migrated = migrateLegacyBasetenConfig({
-      id: "baseten",
-      apiBase: "https://inference.baseten.co/v1/",
-      headers: { "X-Team": "alpha" },
-    });
-    assert.deepEqual(migrated, {
-      config: { baseUrl: "https://inference.baseten.co/v1" },
-      unmappedFields: ["headers"],
-    });
   });
 });

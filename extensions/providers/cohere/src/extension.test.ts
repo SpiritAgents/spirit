@@ -11,7 +11,6 @@ import {
   cohereModelsListUrl,
   parseCohereCatalogPayload,
 } from "./extension.js";
-import { migrateLegacyCohereConfig } from "./migrate.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -177,7 +176,7 @@ describe("cohere provider extension", () => {
     assert.equal(text, "Cohere ready.");
   });
 
-  it("builds v1 catalog URLs, filters deprecated entries, and migrates legacy config", () => {
+  it("builds v1 catalog URLs and filters deprecated entries", () => {
     assert.equal(
       cohereModelsListUrl("https://api.cohere.com/v2"),
       "https://api.cohere.com/v1/models?endpoint=chat&page_size=1000",
@@ -192,11 +191,5 @@ describe("cohere provider extension", () => {
       parsed.map((m) => m.name),
       ["command-new"],
     );
-
-    const migrated = migrateLegacyCohereConfig({
-      id: "cohere",
-      apiBase: "https://api.cohere.com/v2",
-    });
-    assert.deepEqual(migrated, { config: { baseUrl: "https://api.cohere.com/v2" } });
   });
 });

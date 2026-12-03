@@ -1,71 +1,12 @@
-import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
-
-type DatabaseMigration = string | ((database: DatabaseSync) => void);
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isProducerScopedProviderState(value: unknown): boolean {
-  if (!isPlainRecord(value)) {
-    return false;
-  }
-  const producer = value["producer"];
-  const data = value["data"];
-  if (!isPlainRecord(producer) || !isPlainRecord(data)) {
-    return false;
-  }
-  return (
-    typeof producer["instanceId"] === "string" &&
-    producer["instanceId"].length > 0 &&
-    typeof producer["model"] === "string" &&
-    producer["model"].length > 0
-  );
-}
-
-function hashHistoryPayload(text: string): string {
-  return createHash("sha256").update(text, "utf8").digest("base64url").slice(0, 22);
-}
-
-/**
- * Migration v1 -> v2: strips legacy untagged `providerState` fields from stored
- * `history_entries.payload` JSON while preserving producer-scoped envelopes
- * (`{ producer: { instanceId, model }, data }`).
- */
-function migrateHistoryProviderStateV1ToV2(database: DatabaseSync): void {
-  const rows = database.prepare("SELECT id, payload FROM history_entries").all() as Array<{
-    id: number;
-    payload: string;
-  }>;
-  const update = database.prepare("UPDATE history_entries SET hash = ?, payload = ? WHERE id = ?");
-
-  for (const row of rows) {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(row.payload);
-    } catch {
-      continue;
-    }
-    if (!isPlainRecord(parsed) || !("providerState" in parsed)) {
-      continue;
-    }
-    if (isProducerScopedProviderState(parsed["providerState"])) {
-      continue;
-    }
-    delete parsed["providerState"];
-    const nextPayload = JSON.stringify(parsed);
-    update.run(hashHistoryPayload(nextPayload), nextPayload, row.id);
-  }
-}
 
 /**
  * Forward-only schema migrations. A migration at index `n` moves the database from
  * `PRAGMA user_version = n` to `n + 1`; append new entries and never edit shipped ones.
  */
-const MIGRATIONS: readonly DatabaseMigration[] = [
+const MIGRATIONS: readonly string[] = [
   `
   CREATE TABLE sessions (
     id TEXT PRIMARY KEY,
@@ -178,7 +119,6 @@ const MIGRATIONS: readonly DatabaseMigration[] = [
     owner_pid INTEGER NOT NULL
   ) STRICT, WITHOUT ROWID;
   `,
-  migrateHistoryProviderStateV1ToV2,
 ];
 
 export const SESSIONS_SCHEMA_VERSION = MIGRATIONS.length;
@@ -214,12 +154,7 @@ export class SessionDatabase {
         if (version === MIGRATIONS.length) {
           return true;
         }
-        const migration = MIGRATIONS[version]!;
-        if (typeof migration === "string") {
-          this.database.exec(migration);
-        } else {
-          migration(this.database);
-        }
+        this.database.exec(MIGRATIONS[version]!);
         this.database.exec(`PRAGMA user_version = ${version + 1}`);
         return false;
       });

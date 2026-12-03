@@ -15,7 +15,6 @@ import {
   normalizeDeepInfraSdkBaseUrl,
   parseDeepInfraCatalogPayload,
 } from "./extension.js";
-import { migrateLegacyDeepInfraConfig } from "./migrate.js";
 import { resolveDeepInfraVideoApiBase } from "./video.js";
 
 function createTestContext(
@@ -247,7 +246,7 @@ describe("deepinfra provider extension", () => {
     assert.equal(savedAssets.length, 2);
   });
 
-  it("normalizes SDK/video/catalog URLs and migrates legacy config", () => {
+  it("normalizes SDK/video/catalog URLs", () => {
     assert.equal(
       normalizeDeepInfraSdkBaseUrl("https://api.deepinfra.com/v1/openai"),
       "https://api.deepinfra.com/v1",
@@ -261,12 +260,5 @@ describe("deepinfra provider extension", () => {
       "https://api.deepinfra.com/models/list",
     );
     assert.equal(parseDeepInfraCatalogPayload(null).length, 0);
-    assert.deepEqual(
-      migrateLegacyDeepInfraConfig({
-        id: "deepinfra",
-        apiBase: "https://api.deepinfra.com/v1/openai/",
-      }),
-      { config: { baseUrl: "https://api.deepinfra.com/v1/openai" } },
-    );
   });
 });

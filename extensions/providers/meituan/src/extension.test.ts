@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
+import { join } from "node:path";
 import { afterEach, describe, it } from "vitest";
 
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
 
 import { parseMeituanModelDetailPayload } from "./catalog.js";
 import { activate, MEITUAN_PROVIDER_ID } from "./extension.js";
-import { DEFAULT_MEITUAN_ANTHROPIC_BASE_URL, migrateLegacyMeituanConfig } from "./migrate.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -146,7 +147,7 @@ describe("meituan provider extension", () => {
     });
 
     const instance = await activate().providers[MEITUAN_PROVIDER_ID].createInstance(
-      createTestContext({ protocol: "openai-chat", baseUrl }),
+      createTestContext({ baseUrl }),
     );
 
     const models = await instance.catalog!.list(new AbortController().signal);
@@ -195,7 +196,7 @@ describe("meituan provider extension", () => {
     assert.equal(text, "LongCat reply.");
   });
 
-  it("parses Meituan detail payloads and migrates legacy configs", () => {
+  it("parses Meituan detail payloads", () => {
     const detail = parseMeituanModelDetailPayload({
       id: "LongCat-Image",
       name: "LongCat Image",
@@ -207,14 +208,36 @@ describe("meituan provider extension", () => {
       inputPerTokenUsd: "0.000001",
       outputPerTokenUsd: "0.000002",
     });
+  });
 
-    const migrated = migrateLegacyMeituanConfig({
-      id: "meituan",
-      apiBase: DEFAULT_MEITUAN_ANTHROPIC_BASE_URL,
-      transportKind: "anthropic",
-    });
-    assert.deepEqual(migrated, {
-      config: { protocol: "anthropic" },
-    });
+  it("ships a valid manifest and complete locales without removed fields", () => {
+    const rootDir = join(import.meta.dirname, "..");
+    const manifest = JSON.parse(readFileSync(join(rootDir, "spirit-extension.json"), "utf8")) as {
+      manifest: {
+        contributes: {
+          providers: Array<{
+            configSchema: { properties: Record<string, unknown>; required?: string[] };
+            connectForm: { fields: Array<{ key: string }> };
+          }>;
+        };
+      };
+    };
+    const provider = manifest.manifest.contributes.providers[0]!;
+    assert.equal("protocol" in provider.configSchema.properties, false);
+    assert.equal(provider.configSchema.required, undefined);
+    assert.deepEqual(
+      provider.connectForm.fields.map((f) => f.key),
+      ["apiKey"],
+    );
+
+    const localesDir = join(rootDir, "locales");
+    const localeFiles = readdirSync(localesDir).filter((f) => f.endsWith(".json"));
+    assert.equal(localeFiles.length, 10);
+    for (const file of localeFiles) {
+      const locale = JSON.parse(readFileSync(join(localesDir, file), "utf8")) as {
+        provider: { fields: Record<string, unknown> };
+      };
+      assert.deepEqual(Object.keys(locale.provider.fields), ["apiKey"]);
+    }
   });
 });

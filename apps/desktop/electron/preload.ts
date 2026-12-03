@@ -146,21 +146,6 @@ contextBridge.exposeInMainWorld("spiritDesktop", {
   remoteControlInvoke(method: string, params: unknown) {
     return ipcRenderer.invoke("desktop:remote-control", method, params);
   },
-  addModel(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "addModel", { request });
-  },
-  addProviderModels(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "addProviderModels", { request });
-  },
-  previewModels(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "previewModels", { request });
-  },
-  removeModel(name: string) {
-    return ipcRenderer.invoke("desktop:invoke", "removeModel", { request: { name } });
-  },
-  disconnectProvider(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "disconnectProvider", { request });
-  },
   providerListCatalog(request?: unknown) {
     return ipcRenderer.invoke("desktop:invoke", "providerListCatalog", { request });
   },
@@ -214,9 +199,6 @@ contextBridge.exposeInMainWorld("spiritDesktop", {
   },
   providerWorktreeGenerateNames(request: unknown) {
     return ipcRenderer.invoke("desktop:invoke", "providerWorktreeGenerateNames", { request });
-  },
-  providerMigrate(request?: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "providerMigrate", { request });
   },
   openExternalUrl(request: unknown) {
     return ipcRenderer.invoke("desktop:invoke", "openExternalUrl", { request });

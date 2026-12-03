@@ -13,7 +13,7 @@ import {
   CODE_COMPLETION_SCHEMA_NAME,
   validateCodeCompletionOutput,
 } from "@spiritagent/code-completion";
-import { SPIRIT_CONFIG_SCHEMA_VERSION, type ModelRef } from "@spiritagent/config";
+import { isEmptyModelRef, SPIRIT_CONFIG_SCHEMA_VERSION, type ModelRef } from "@spiritagent/config";
 import { writeJsonAtomic } from "@spiritagent/config/atomic-file";
 import {
   validateExtensionProviderConfigShell,
@@ -32,11 +32,9 @@ import {
   allocateInstanceId,
   connectProviderInstance,
   disconnectProviderInstance,
-  migrateLegacySpiritConfig,
   ProviderModelNotFoundError,
   removeModelFromInstance,
   updateProviderInstance,
-  type BuiltInContributionMigrationSpec,
   type ConnectProviderInstanceRequest,
   type DisconnectProviderInstanceRequest,
   type UpdateProviderInstanceRequest,
@@ -50,6 +48,7 @@ import {
   PROVIDER_AUTH_BEGIN,
   PROVIDER_AUTH_CANCEL,
   PROVIDER_AUTH_POLL,
+  PROVIDER_CODE_COMPLETION_ABORT,
   PROVIDER_CODE_COMPLETION_REQUEST,
   PROVIDER_CONNECT,
   PROVIDER_DISCONNECT,
@@ -57,7 +56,6 @@ import {
   PROVIDER_LIST_INSTANCES,
   PROVIDER_MEDIA_GENERATE_IMAGE,
   PROVIDER_MEDIA_GENERATE_VIDEO,
-  PROVIDER_MIGRATE,
   PROVIDER_MODELS_ADD,
   PROVIDER_MODELS_LIST,
   PROVIDER_MODELS_REFRESH,
@@ -99,9 +97,25 @@ export const PROVIDER_METHODS = new Set<string>([
   PROVIDER_MEDIA_GENERATE_IMAGE,
   PROVIDER_MEDIA_GENERATE_VIDEO,
   PROVIDER_CODE_COMPLETION_REQUEST,
+  PROVIDER_CODE_COMPLETION_ABORT,
   PROVIDER_WORKTREE_GENERATE_NAMES,
-  PROVIDER_MIGRATE,
 ]);
+
+const codeCompletionControllersByRuntime = new WeakMap<
+  DaemonProviderRuntime,
+  Map<string, AbortController>
+>();
+
+function codeCompletionControllersFor(
+  providerRuntime: DaemonProviderRuntime,
+): Map<string, AbortController> {
+  let map = codeCompletionControllersByRuntime.get(providerRuntime);
+  if (!map) {
+    map = new Map<string, AbortController>();
+    codeCompletionControllersByRuntime.set(providerRuntime, map);
+  }
+  return map;
+}
 
 export interface ProviderRpcContext {
   providerRuntime: DaemonProviderRuntime;
@@ -255,9 +269,6 @@ export async function handleProviderRpc(
     case PROVIDER_LIST_INSTANCES: {
       const locale = optionalString(params, "locale");
       const read = await providerRuntime.readConfig();
-      if (read.kind === "legacy") {
-        return { instances: [], legacyConfig: true };
-      }
       const config =
         read.kind === "extension"
           ? read.config
@@ -394,7 +405,7 @@ export async function handleProviderRpc(
           };
 
           if (setActiveModel === true) {
-            if (!nextConfig.activeModel && nextEntry.models[0]) {
+            if (isEmptyModelRef(nextConfig.activeModel) && nextEntry.models[0]) {
               nextConfig.activeModel = { providerId: instanceId, name: nextEntry.models[0].name };
             }
           } else if (setActiveModel && typeof setActiveModel === "object") {
@@ -407,6 +418,7 @@ export async function handleProviderRpc(
         },
       );
 
+      await onProvidersChanged?.();
       return {
         instance: sanitizeInstanceSummary(instance),
         added,
@@ -417,6 +429,7 @@ export async function handleProviderRpc(
       const instanceId = requiredString(params, "instanceId");
       const modelName = requiredString(params, "modelName");
       const result = await removeModelFromInstance(registry, { instanceId, modelName });
+      await onProvidersChanged?.();
       return {
         instance: sanitizeInstanceSummary(result.instance),
         removed: result.removed,
@@ -470,6 +483,7 @@ export async function handleProviderRpc(
         },
       );
 
+      await onProvidersChanged?.();
       return {
         instance: sanitizeInstanceSummary(instance),
         model,
@@ -564,6 +578,11 @@ export async function handleProviderRpc(
           ? params["count"]
           : undefined;
       const referenceImages = parseAssetRefs(params["referenceImages"]);
+      if (referenceImages) {
+        for (const ref of referenceImages) {
+          await providerRuntime.assets.validateRpcAssetRef(ref.id);
+        }
+      }
 
       return registry.generateImage(config, {
         instanceId,
@@ -592,6 +611,11 @@ export async function handleProviderRpc(
       const aspectRatio = optionalString(params, "aspectRatio");
       const resolution = optionalString(params, "resolution");
       const referenceImages = parseAssetRefs(params["referenceImages"]);
+      if (referenceImages) {
+        for (const ref of referenceImages) {
+          await providerRuntime.assets.validateRpcAssetRef(ref.id);
+        }
+      }
 
       return registry.generateVideo(config, {
         instanceId,
@@ -620,44 +644,82 @@ export async function handleProviderRpc(
       const recentEditsText =
         typeof params["recentEditsText"] === "string" ? params["recentEditsText"] : "";
       const recentEditsTruncated = params["recentEditsTruncated"] === true;
+      const requestId = optionalString(params, "requestId");
 
-      const config = await providerRuntime.readExtensionConfigOrEmpty();
-      const fallbackRef = config.secondaryLanguageModel ?? config.activeModel;
-      const { instanceId, modelName } = resolveTargetModelRef(
-        params,
-        fallbackRef,
-        "code completion",
-      );
-      const defaultDisplayName = await resolveDefaultDisplayName(
-        providerRuntime,
-        config,
-        instanceId,
-      );
-      const userPrompt = buildCodeCompletionUserPrompt({
-        context: {
-          workspaceRoot,
-          relativePath,
-          languageId: languageId ?? "plaintext",
-          documentText,
-          cursorLine,
-          cursorColumn,
-        },
-        recentEditsText,
-        recentEditsTruncated,
-      });
-      const system = buildCodeCompletionSystemSections(modelName, defaultDisplayName);
-      const generated = await registry.generateJsonSchema(config, {
-        instanceId,
-        modelName,
-        purpose: "code-completion",
-        system,
-        messages: [{ role: "user", content: [{ type: "text", text: userPrompt }] }],
-        schemaName: CODE_COMPLETION_SCHEMA_NAME,
-        schema: CODE_COMPLETION_JSON_SCHEMA,
-        knobsOverride: {},
-      });
-      const validated = validateCodeCompletionOutput(generated.value);
-      return validated ?? { operations: [] };
+      const controllers = codeCompletionControllersFor(providerRuntime);
+      const controller = new AbortController();
+      if (requestId) {
+        controllers.get(requestId)?.abort();
+        controllers.set(requestId, controller);
+      }
+
+      try {
+        const config = await providerRuntime.readExtensionConfigOrEmpty();
+        const fallbackRef = config.secondaryLanguageModel ?? config.activeModel;
+        const { instanceId, modelName } = resolveTargetModelRef(
+          params,
+          fallbackRef,
+          "code completion",
+        );
+        const defaultDisplayName = await resolveDefaultDisplayName(
+          providerRuntime,
+          config,
+          instanceId,
+        );
+        const userPrompt = buildCodeCompletionUserPrompt({
+          context: {
+            workspaceRoot,
+            relativePath,
+            languageId: languageId ?? "plaintext",
+            documentText,
+            cursorLine,
+            cursorColumn,
+          },
+          recentEditsText,
+          recentEditsTruncated,
+        });
+        const system = buildCodeCompletionSystemSections(modelName, defaultDisplayName);
+        const generated = await registry.generateJsonSchema(config, {
+          instanceId,
+          modelName,
+          purpose: "code-completion",
+          system,
+          messages: [{ role: "user", content: [{ type: "text", text: userPrompt }] }],
+          schemaName: CODE_COMPLETION_SCHEMA_NAME,
+          schema: CODE_COMPLETION_JSON_SCHEMA,
+          knobsOverride: {},
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) {
+          return { operations: [] };
+        }
+        const validated = validateCodeCompletionOutput(generated.value);
+        return validated ?? { operations: [] };
+      } catch (error) {
+        if (controller.signal.aborted) {
+          return { operations: [] };
+        }
+        throw error;
+      } finally {
+        if (requestId && controllers.get(requestId) === controller) {
+          controllers.delete(requestId);
+        }
+      }
+    }
+
+    case PROVIDER_CODE_COMPLETION_ABORT: {
+      const requestId = optionalString(params, "requestId");
+      const controllers = codeCompletionControllersFor(providerRuntime);
+      if (requestId) {
+        const active = controllers.get(requestId);
+        if (active) {
+          controllers.delete(requestId);
+          active.abort();
+          return { aborted: true };
+        }
+        return { aborted: false };
+      }
+      return { aborted: false };
     }
 
     case PROVIDER_WORKTREE_GENERATE_NAMES: {
@@ -702,52 +764,6 @@ export async function handleProviderRpc(
         worktreeName: output["worktreeName"],
         branchName: output["branchName"],
       });
-    }
-
-    case PROVIDER_MIGRATE: {
-      const dryRun = params["dryRun"] === true;
-      const installed = await registry.extensionManager.list({ locale: "en" });
-      const builtInContributions: BuiltInContributionMigrationSpec[] = [];
-      for (const ext of installed) {
-        if (!ext.enabled) {
-          continue;
-        }
-        for (const contribution of ext.manifest.contributes?.providers ?? []) {
-          builtInContributions.push({
-            extensionId: ext.id,
-            providerId: contribution.id,
-            models: {
-              catalog: contribution.models.catalog,
-              manual: contribution.models.manual,
-            },
-            credentialSlots: contribution.credentialSlots,
-          });
-        }
-      }
-
-      const report = await migrateLegacySpiritConfig({
-        spiritDataDir: providerRuntime.spiritDataDir,
-        builtInContributions,
-        loadExtensionMigrator: async (extensionId, providerId) => {
-          const activated = await registry.extensionManager.activateProvider({
-            extensionId,
-            providerId,
-            host: registry.extensionHost,
-          });
-          return activated.implementation.migrateLegacyConfig;
-        },
-        dryRun,
-        ...(registry.keyringStoreOverride !== undefined
-          ? { keyringStore: registry.keyringStoreOverride }
-          : {}),
-      });
-
-      if (!dryRun && report.migrated) {
-        await onProvidersChanged();
-      }
-
-      const { config: _omittedConfig, ...safeReport } = report;
-      return safeReport;
     }
 
     default:

@@ -91,11 +91,7 @@ import {
 import { overlayExtensionRulesAndSkills } from "@spiritagent/instructions/contributions";
 
 import type {
-  AddModelRequest,
   AddMcpServerRequest,
-  AddProviderModelsRequest,
-  PreviewModelsRequest,
-  PreviewModelsResponse,
   BootstrapRequest,
   DesktopClientHost,
   CommitChangesRequest,
@@ -150,8 +146,6 @@ import type {
   ForkSessionRequest,
   RememberWorkspaceRequest,
   ForgetWorkspaceRequest,
-  RemoveModelRequest,
-  DisconnectProviderRequest,
   QueryWorkspaceFileReferenceSuggestionsRequest,
   RecordCodeCompletionFileStateRequest,
   RequestCodeCompletionRequest,
@@ -197,11 +191,6 @@ import type {
 import type { DesktopToolRequest, HostCommandName } from "@spiritagent/sessions/host/contracts";
 import { createHostInvokeDispatch } from "./host-invoke-dispatch.js";
 import {
-  addModelCommand,
-  addProviderModelsCommand,
-  previewModelsCommand,
-  removeModelCommand,
-  disconnectProviderCommand,
   updateConfigCommand,
   type HostModelCommandContext,
 } from "@spiritagent/sessions/host/host-model-commands";
@@ -348,10 +337,7 @@ import {
   resolveEffectivePaneActiveModel,
   resolvePaneModelProjection,
 } from "@spiritagent/sessions/host/active-model-sync";
-import {
-  findModelRefByName,
-  resolveModelProfile,
-} from "@spiritagent/sessions/host/model-config-access";
+import { resolveModelProfile } from "@spiritagent/sessions/host/model-config-access";
 import {
   deleteSessionCommand,
   type SessionDeleteContext,
@@ -446,13 +432,7 @@ import {
   nextMessageIdFromMessages,
   removeEphemeralSessionRecord,
 } from "@spiritagent/sessions/host/sessions";
-import {
-  abortCodeCompletionCommand,
-  clearCodeCompletionStateForWorkspace,
-  recordCodeCompletionFileStateCommand,
-  resetCodeCompletionJournalCommand,
-  type CodeCompletionCommandContext,
-} from "@spiritagent/code-completion/commands";
+import { CodeCompletionEditJournal } from "@spiritagent/code-completion";
 import {
   buildContextUsagePercent,
   type ContextUsageModelProfile,
@@ -556,7 +536,7 @@ import {
   resolveEffectiveWorkspaceRoot,
 } from "@spiritagent/sessions/host/workspace-root-sync";
 import { DesktopConversationSnapshotView } from "@spiritagent/sessions/host/conversation-snapshot";
-import { buildDesktopSnapshot, buildModelCatalogHints } from "./snapshot.js";
+import { buildDesktopSnapshot } from "./snapshot.js";
 import {
   gitWorkingTreeFingerprint,
   nextWorkspaceContentInvalidation,
@@ -889,6 +869,16 @@ export class DesktopHostService {
   private lastRuntimeError = "";
   private activeApiKeyConfigured = false;
   private modelKeyPresence: Record<string, boolean> = {};
+  private readonly providerModelProfilesByRef = new Map<
+    string,
+    { contextLength?: number; capabilities?: readonly string[] }
+  >();
+  private readonly contextUsageCatalogAttempted = new Set<string>();
+  private readonly codeCompletionJournalsByWorkspaceRoot = new Map<
+    string,
+    CodeCompletionEditJournal
+  >();
+  private readonly activeCodeCompletionRequestIdByWorkspaceRoot = new Map<string, string>();
   private readonly bundleOrchestrations = new WeakMap<
     SessionBundle,
     {
@@ -987,7 +977,11 @@ export class DesktopHostService {
   private pendingExtensionHostRequests: DesktopPendingExtensionHostRequest[] = [];
   private readonly pendingExtensionHostWaiters = new Map<
     string,
-    { resolve: (result: unknown) => void; reject: (error: Error) => void }
+    {
+      resolve: (result: unknown) => void;
+      reject: (error: Error) => void;
+      timer?: ReturnType<typeof setTimeout>;
+    }
   >();
   private pendingRemoteExtensionUi:
     | {
@@ -1073,6 +1067,9 @@ export class DesktopHostService {
       invalidateToolExecutors: () => this.invalidateToolExecutors(),
       applyWebToolExposureToRuntimes: (exposure) => this.applyWebToolExposureToRuntimes(exposure),
       refreshLspSnapshot: () => this.refreshLspSnapshot(),
+      updateProviderModel: async (instanceId, model) => {
+        await this.callDaemonProviderRpc("provider.models.update", { instanceId, model });
+      },
     };
   }
 
@@ -1099,7 +1096,6 @@ export class DesktopHostService {
    * session; a failed push is logged and dropped (the next attach re-syncs).
    */
   private async applyWebToolExposureToRuntimes(exposure: {
-    providerToolsEnabled: boolean;
     webFetchEnabled: boolean;
   }): Promise<void> {
     const runtimes = new Set<DesktopHostRuntime>();
@@ -1114,10 +1110,7 @@ export class DesktopHostService {
     await Promise.all(
       [...runtimes].map(async (runtime) => {
         try {
-          // The daemon wire field keeps the legacy `webSearchEnabled` name until the CLI's
-          // daemon runtime flips with it (P8); agent-core reads it as the providerTools bridge.
           await runtime.clientCall("session.setWebToolExposure", {
-            webSearchEnabled: exposure.providerToolsEnabled,
             webFetchEnabled: exposure.webFetchEnabled,
           });
         } catch (error) {
@@ -1177,7 +1170,8 @@ export class DesktopHostService {
       runCoalescedGitRefresh: () => this.runCoalescedGitRefresh(),
       hasState: () => Boolean(this.state),
       buildSnapshot: () => this.buildSnapshot(),
-      clearCodeCompletionStateForWorkspace,
+      clearCodeCompletionStateForWorkspace: (workspaceRoot) =>
+        this.clearCodeCompletionState(workspaceRoot),
       allowedHostFileRoots: () => this.collectAllowedHostFileRoots(),
     };
   }
@@ -1203,13 +1197,24 @@ export class DesktopHostService {
     return [...roots];
   }
 
-  private codeCompletionCommandContext(): CodeCompletionCommandContext {
-    const state = this.requireState();
-    return {
-      workspaceRoot: state.workspaceRoot,
-      config: state.config,
-      resolveCodeCompletionProvider: async () => undefined,
-    };
+  private getCodeCompletionJournal(workspaceRoot: string): CodeCompletionEditJournal {
+    let journal = this.codeCompletionJournalsByWorkspaceRoot.get(workspaceRoot);
+    if (!journal) {
+      journal = new CodeCompletionEditJournal();
+      this.codeCompletionJournalsByWorkspaceRoot.set(workspaceRoot, journal);
+    }
+    return journal;
+  }
+
+  private clearCodeCompletionState(workspaceRoot: string): void {
+    this.codeCompletionJournalsByWorkspaceRoot.delete(workspaceRoot);
+    const activeRequestId = this.activeCodeCompletionRequestIdByWorkspaceRoot.get(workspaceRoot);
+    if (activeRequestId) {
+      this.activeCodeCompletionRequestIdByWorkspaceRoot.delete(workspaceRoot);
+      void this.callDaemonProviderRpc("provider.codeCompletion.abort", {
+        requestId: activeRequestId,
+      }).catch(() => undefined);
+    }
   }
 
   private sessionTurnContext(): SessionTurnOrchestratorContext {
@@ -1222,6 +1227,8 @@ export class DesktopHostService {
       requireConfig: () => this.requireState().config,
       resolveApiKeyForConfigModel: (model) =>
         resolveApiKeyForConfigModel(this.requireState().config, model),
+      resolveModelCapabilities: (ref) =>
+        this.providerModelProfilesByRef.get(modelRefKey(ref))?.capabilities,
       activeBundle: () => this.activeBundle(),
       allBundles: () => this.sessionRegistry.all(),
       bundleNeedsRuntimeProjection: (bundle) => remoteDesktopRuntimeNeedsProjection(bundle.runtime),
@@ -1650,6 +1657,7 @@ export class DesktopHostService {
         void this.evaluateWorkspaceTasksTrust(reason);
         void this.evaluateWorkspaceMcpTrust();
       },
+      clearCodeCompletionState: (workspaceRoot) => this.clearCodeCompletionState(workspaceRoot),
     };
   }
 
@@ -1701,10 +1709,24 @@ export class DesktopHostService {
           return undefined;
         }
         const activeModelRef = resolveEffectivePaneActiveModel(bundle, state);
-        return resolveModelProfile(state.config, activeModelRef) ?? undefined;
+        const profile = resolveModelProfile(state.config, activeModelRef);
+        if (!profile) {
+          return undefined;
+        }
+        if (profile.contextLength === undefined) {
+          const cached = this.providerModelProfilesByRef.get(modelRefKey(activeModelRef));
+          if (cached?.contextLength !== undefined) {
+            return { ...profile, contextLength: cached.contextLength };
+          }
+        }
+        return profile;
       },
-      resolveCatalogHints: () => buildModelCatalogHints(this.requireState().config),
-      supportsCatalogRefresh: (model) => model.providerId !== undefined,
+      resolveCatalogHints: () => [],
+      supportsCatalogRefresh: (model) =>
+        model.providerId !== undefined &&
+        !this.contextUsageCatalogAttempted.has(
+          modelRefKey({ providerId: model.providerId, name: model.name }),
+        ),
       setLastInputTokens: (inputTokens) => {
         bundle.lastInputTokens = inputTokens;
       },
@@ -1815,24 +1837,114 @@ export class DesktopHostService {
     return updateConfigCommand(this.modelCommandContext(), request);
   }
 
-  async previewModels(request: PreviewModelsRequest): Promise<PreviewModelsResponse> {
-    return previewModelsCommand(this.modelCommandContext(), request);
+  private cacheProfilesFromInstances(
+    instances: readonly import("@spiritagent/api/types").ProviderInspectedInstanceDto[],
+  ): void {
+    for (const instance of instances) {
+      for (const model of instance.models) {
+        if (!model.profile) {
+          continue;
+        }
+        const key = modelRefKey({ providerId: instance.id, name: model.name });
+        this.providerModelProfilesByRef.set(key, {
+          ...(model.profile.contextLength !== undefined
+            ? { contextLength: model.profile.contextLength }
+            : {}),
+          ...(model.profile.capabilities !== undefined
+            ? { capabilities: [...model.profile.capabilities] }
+            : {}),
+        });
+      }
+    }
   }
 
-  async addProviderModels(request: AddProviderModelsRequest): Promise<DesktopSnapshot> {
-    return addProviderModelsCommand(this.modelCommandContext(), request);
+  private cacheProfilesFromModelsList(
+    response: import("@spiritagent/api/types").ProviderModelsListResponse,
+  ): void {
+    for (const model of response.catalogModels) {
+      const key = modelRefKey({ providerId: response.instanceId, name: model.name });
+      this.providerModelProfilesByRef.set(key, {
+        ...(model.contextLength !== undefined ? { contextLength: model.contextLength } : {}),
+        ...(model.capabilities !== undefined ? { capabilities: [...model.capabilities] } : {}),
+      });
+    }
+    for (const model of response.models) {
+      if (!model.profile) {
+        continue;
+      }
+      const key = modelRefKey({ providerId: response.instanceId, name: model.name });
+      this.providerModelProfilesByRef.set(key, {
+        ...(model.profile.contextLength !== undefined
+          ? { contextLength: model.profile.contextLength }
+          : {}),
+        ...(model.profile.capabilities !== undefined
+          ? { capabilities: [...model.profile.capabilities] }
+          : {}),
+      });
+    }
   }
 
-  async addModel(request: AddModelRequest): Promise<DesktopSnapshot> {
-    return addModelCommand(this.modelCommandContext(), request);
+  private cacheProfilesFromModelsRefresh(
+    response: import("@spiritagent/api/types").ProviderModelsRefreshResponse,
+  ): void {
+    for (const model of response.models) {
+      const key = modelRefKey({ providerId: response.instanceId, name: model.name });
+      this.providerModelProfilesByRef.set(key, {
+        ...(model.contextLength !== undefined ? { contextLength: model.contextLength } : {}),
+        ...(model.capabilities !== undefined ? { capabilities: [...model.capabilities] } : {}),
+      });
+      this.contextUsageCatalogAttempted.delete(key);
+    }
   }
 
-  async removeModel(request: RemoveModelRequest): Promise<DesktopSnapshot> {
-    return removeModelCommand(this.modelCommandContext(), request);
+  private invalidateProviderProfileCache(): void {
+    this.providerModelProfilesByRef.clear();
+    this.contextUsageCatalogAttempted.clear();
   }
 
-  async disconnectProvider(request: DisconnectProviderRequest): Promise<DesktopSnapshot> {
-    return disconnectProviderCommand(this.modelCommandContext(), request);
+  private async syncAfterProviderMutation(options?: {
+    inferencePreferenceOnly?: boolean;
+  }): Promise<void> {
+    if (!this.state) {
+      return;
+    }
+    await this.runSerialized(async () => {
+      const state = this.state;
+      if (!state) {
+        return;
+      }
+      const prevActiveModel = state.config.activeModel;
+      const nextConfig = await loadConfig();
+      state.config = nextConfig;
+      this.invalidateProviderProfileCache();
+      await this.refreshModelKeyPresence();
+      const activeModelChanged = !modelRefsEqual(prevActiveModel, nextConfig.activeModel);
+      if (activeModelChanged) {
+        this.clearActiveBundleContextUsage();
+        this.activeBundle().activeModel = nextConfig.activeModel;
+      }
+      const inferencePreferenceOnly =
+        options?.inferencePreferenceOnly === true && !activeModelChanged;
+      if (inferencePreferenceOnly) {
+        await this.refreshActiveModelTransportConfig();
+      } else if (this.runtime?.isBusy()) {
+        this.activeBundle().deferredRuntimeRefreshWhileBusy = true;
+        const effectiveActiveModel = resolveEffectivePaneActiveModel(this.activeBundle(), state);
+        const listed = effectiveActiveModel.providerId
+          ? await this.providerListInstances().catch(() => ({ instances: [] }))
+          : { instances: [] };
+        const activeInstance = listed.instances.find(
+          (entry) => entry.id === effectiveActiveModel.providerId,
+        );
+        this.activeApiKeyConfigured = Boolean(
+          activeInstance && activeInstance.enabled && activeInstance.status === "ready",
+        );
+      } else {
+        this.activeBundle().deferredRuntimeRefreshWhileBusy = false;
+        await this.refreshRuntime({ refreshDaemonConfig: true });
+      }
+      this.emitLiveSnapshotUpdate();
+    }, "provider.sync");
   }
 
   async providerListCatalog(
@@ -1844,25 +1956,41 @@ export class DesktopHostService {
   async providerListInstances(
     request?: import("@spiritagent/api/types").ProviderListInstancesRequest,
   ): Promise<import("@spiritagent/api/types").ProviderListInstancesResponse> {
-    return this.callDaemonProviderRpc("provider.listInstances", request ?? {});
+    const response = await this.callDaemonProviderRpc<
+      import("@spiritagent/api/types").ProviderListInstancesResponse
+    >("provider.listInstances", request ?? {});
+    this.cacheProfilesFromInstances(response.instances);
+    return response;
   }
 
   async providerConnect(
     request: import("@spiritagent/api/types").ProviderConnectRequest,
   ): Promise<import("@spiritagent/api/types").ProviderConnectResponse> {
-    return this.callDaemonProviderRpc("provider.connect", request);
+    const response = await this.callDaemonProviderRpc<
+      import("@spiritagent/api/types").ProviderConnectResponse
+    >("provider.connect", request);
+    await this.syncAfterProviderMutation();
+    return response;
   }
 
   async providerUpdateInstance(
     request: import("@spiritagent/api/types").ProviderUpdateInstanceRequest,
   ): Promise<import("@spiritagent/api/types").ProviderUpdateInstanceResponse> {
-    return this.callDaemonProviderRpc("provider.updateInstance", request);
+    const response = await this.callDaemonProviderRpc<
+      import("@spiritagent/api/types").ProviderUpdateInstanceResponse
+    >("provider.updateInstance", request);
+    await this.syncAfterProviderMutation();
+    return response;
   }
 
   async providerDisconnect(
     request: import("@spiritagent/api/types").ProviderDisconnectRequest,
   ): Promise<import("@spiritagent/api/types").ProviderDisconnectResponse> {
-    return this.callDaemonProviderRpc("provider.disconnect", request);
+    const response = await this.callDaemonProviderRpc<
+      import("@spiritagent/api/types").ProviderDisconnectResponse
+    >("provider.disconnect", request);
+    await this.syncAfterProviderMutation();
+    return response;
   }
 
   async providerTestConnection(
@@ -1874,43 +2002,75 @@ export class DesktopHostService {
   async providerModelsList(
     request: import("@spiritagent/api/types").ProviderModelsListRequest,
   ): Promise<import("@spiritagent/api/types").ProviderModelsListResponse> {
-    return this.callDaemonProviderRpc("provider.models.list", request);
+    const response = await this.callDaemonProviderRpc<
+      import("@spiritagent/api/types").ProviderModelsListResponse
+    >("provider.models.list", request);
+    this.cacheProfilesFromModelsList(response);
+    return response;
   }
 
   async providerModelsRefresh(
     request: import("@spiritagent/api/types").ProviderModelsRefreshRequest,
   ): Promise<import("@spiritagent/api/types").ProviderModelsRefreshResponse> {
-    return this.callDaemonProviderRpc("provider.models.refresh", request);
+    const response = await this.callDaemonProviderRpc<
+      import("@spiritagent/api/types").ProviderModelsRefreshResponse
+    >("provider.models.refresh", request);
+    this.cacheProfilesFromModelsRefresh(response);
+    return response;
   }
 
   async providerModelsAdd(
     request: import("@spiritagent/api/types").ProviderModelsAddRequest,
   ): Promise<import("@spiritagent/api/types").ProviderModelsAddResponse> {
-    return this.callDaemonProviderRpc("provider.models.add", request);
+    const response = await this.callDaemonProviderRpc<
+      import("@spiritagent/api/types").ProviderModelsAddResponse
+    >("provider.models.add", request);
+    await this.syncAfterProviderMutation();
+    return response;
   }
 
   async providerModelsRemove(
     request: import("@spiritagent/api/types").ProviderModelsRemoveRequest,
   ): Promise<import("@spiritagent/api/types").ProviderModelsRemoveResponse> {
-    return this.callDaemonProviderRpc("provider.models.remove", request);
+    const response = await this.callDaemonProviderRpc<
+      import("@spiritagent/api/types").ProviderModelsRemoveResponse
+    >("provider.models.remove", request);
+    await this.syncAfterProviderMutation();
+    return response;
   }
 
   async providerModelsUpdate(
     request: import("@spiritagent/api/types").ProviderModelsUpdateRequest,
   ): Promise<import("@spiritagent/api/types").ProviderModelsUpdateResponse> {
-    return this.callDaemonProviderRpc("provider.models.update", request);
+    const response = await this.callDaemonProviderRpc<
+      import("@spiritagent/api/types").ProviderModelsUpdateResponse
+    >("provider.models.update", request);
+    await this.syncAfterProviderMutation({ inferencePreferenceOnly: true });
+    return response;
   }
 
   async providerAuthBegin(
     request: import("@spiritagent/api/types").ProviderAuthBeginRequest,
   ): Promise<import("@spiritagent/api/types").ProviderAuthBeginResponse> {
-    return this.callDaemonProviderRpc("provider.auth.begin", request);
+    const response = await this.callDaemonProviderRpc<
+      import("@spiritagent/api/types").ProviderAuthBeginResponse
+    >("provider.auth.begin", request);
+    if (response.status === "completed" || response.step?.type === "completed") {
+      await this.syncAfterProviderMutation();
+    }
+    return response;
   }
 
   async providerAuthPoll(
     request: import("@spiritagent/api/types").ProviderAuthPollRequest,
   ): Promise<import("@spiritagent/api/types").ProviderAuthPollResponse> {
-    return this.callDaemonProviderRpc("provider.auth.poll", request);
+    const response = await this.callDaemonProviderRpc<
+      import("@spiritagent/api/types").ProviderAuthPollResponse
+    >("provider.auth.poll", request);
+    if (response.status === "completed" || response.step?.type === "completed") {
+      await this.syncAfterProviderMutation();
+    }
+    return response;
   }
 
   async providerAuthCancel(
@@ -1941,12 +2101,6 @@ export class DesktopHostService {
     request: import("@spiritagent/api/types").ProviderWorktreeGenerateNamesRequest,
   ): Promise<import("@spiritagent/api/types").ProviderWorktreeGenerateNamesResponse> {
     return this.callDaemonProviderRpc("provider.worktree.generateNames", request);
-  }
-
-  async providerMigrate(
-    request?: import("@spiritagent/api/types").ProviderMigrateRequest,
-  ): Promise<import("@spiritagent/api/types").ProviderMigrateResponse> {
-    return this.callDaemonProviderRpc("provider.migrate", request ?? {});
   }
 
   async openExternalUrl(
@@ -2955,6 +3109,7 @@ export class DesktopHostService {
 
   private enqueueExtensionHostRequest(
     request: Omit<DesktopPendingExtensionHostRequest, "requestId">,
+    options?: { timeoutMs?: number },
   ): Promise<unknown> {
     const requestId = crypto.randomUUID();
     const pending: DesktopPendingExtensionHostRequest = {
@@ -2962,7 +3117,31 @@ export class DesktopHostService {
       ...request,
     };
     const promise = new Promise<unknown>((resolve, reject) => {
-      this.pendingExtensionHostWaiters.set(requestId, { resolve, reject });
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      if (options?.timeoutMs !== undefined && options.timeoutMs > 0) {
+        timer = setTimeout(() => {
+          const waiter = this.pendingExtensionHostWaiters.get(requestId);
+          if (!waiter) {
+            return;
+          }
+          this.pendingExtensionHostWaiters.delete(requestId);
+          this.pendingExtensionHostRequests = this.pendingExtensionHostRequests.filter(
+            (item) => item.requestId !== requestId,
+          );
+          this.emitLiveSnapshotUpdate();
+          waiter.reject(
+            new Error(
+              `Extension host request "${request.kind}" timed out after ${options.timeoutMs}ms.`,
+            ),
+          );
+        }, options.timeoutMs);
+        timer.unref?.();
+      }
+      this.pendingExtensionHostWaiters.set(requestId, {
+        resolve,
+        reject,
+        ...(timer ? { timer } : {}),
+      });
     });
     this.pendingExtensionHostRequests = [...this.pendingExtensionHostRequests, pending];
     this.emitLiveSnapshotUpdate();
@@ -2976,6 +3155,9 @@ export class DesktopHostService {
     }
     const waiter = this.pendingExtensionHostWaiters.get(requestId);
     if (waiter) {
+      if (waiter.timer) {
+        clearTimeout(waiter.timer);
+      }
       this.pendingExtensionHostWaiters.delete(requestId);
       this.pendingExtensionHostRequests = this.pendingExtensionHostRequests.filter(
         (item) => item.requestId !== requestId,
@@ -3038,11 +3220,14 @@ export class DesktopHostService {
         },
         openExternal: async (url) => {
           const validated = assertExtensionExternalUrl(url).toString();
-          await this.enqueueExtensionHostRequest({
-            kind: "openExternal",
-            ...(boundExtensionId ? { extensionId: boundExtensionId } : {}),
-            url: validated,
-          });
+          await this.enqueueExtensionHostRequest(
+            {
+              kind: "openExternal",
+              ...(boundExtensionId ? { extensionId: boundExtensionId } : {}),
+              url: validated,
+            },
+            { timeoutMs: 30_000 },
+          );
         },
         ui: {
           open: async (viewId, params) => {
@@ -3692,28 +3877,75 @@ export class DesktopHostService {
     if (!state.config.agents.codeCompletion.enabled) {
       return { operations: [] };
     }
-    return this.providerCodeCompletionRequest({
-      workspaceRoot: state.workspaceRoot,
-      relativePath: request.relativePath,
-      languageId: request.languageId,
-      documentText: request.documentText,
-      cursorLine: request.cursorLine,
-      cursorColumn: request.cursorColumn,
-    });
+    const workspaceRoot = state.workspaceRoot;
+    const previousRequestId = this.activeCodeCompletionRequestIdByWorkspaceRoot.get(workspaceRoot);
+    if (previousRequestId) {
+      void this.callDaemonProviderRpc("provider.codeCompletion.abort", {
+        requestId: previousRequestId,
+      }).catch(() => undefined);
+    }
+    const requestId = crypto.randomUUID();
+    this.activeCodeCompletionRequestIdByWorkspaceRoot.set(workspaceRoot, requestId);
+    const recentEdits = this.codeCompletionJournalsByWorkspaceRoot
+      .get(workspaceRoot)
+      ?.formatRecentEdits() ?? { text: "", truncated: false };
+    try {
+      const response = await this.providerCodeCompletionRequest({
+        workspaceRoot,
+        relativePath: request.relativePath,
+        languageId: request.languageId,
+        documentText: request.documentText,
+        cursorLine: request.cursorLine,
+        cursorColumn: request.cursorColumn,
+        recentEditsText: recentEdits.text,
+        recentEditsTruncated: recentEdits.truncated,
+        requestId,
+      });
+      if (this.activeCodeCompletionRequestIdByWorkspaceRoot.get(workspaceRoot) !== requestId) {
+        return { operations: [] };
+      }
+      return response;
+    } catch (error) {
+      if (this.activeCodeCompletionRequestIdByWorkspaceRoot.get(workspaceRoot) !== requestId) {
+        return { operations: [] };
+      }
+      throw error;
+    } finally {
+      if (this.activeCodeCompletionRequestIdByWorkspaceRoot.get(workspaceRoot) === requestId) {
+        this.activeCodeCompletionRequestIdByWorkspaceRoot.delete(workspaceRoot);
+      }
+    }
   }
 
   async abortCodeCompletion(): Promise<void> {
-    abortCodeCompletionCommand(this.requireState().workspaceRoot);
+    const workspaceRoot = this.requireState().workspaceRoot;
+    const activeRequestId = this.activeCodeCompletionRequestIdByWorkspaceRoot.get(workspaceRoot);
+    if (!activeRequestId) {
+      return;
+    }
+    this.activeCodeCompletionRequestIdByWorkspaceRoot.delete(workspaceRoot);
+    await this.callDaemonProviderRpc("provider.codeCompletion.abort", {
+      requestId: activeRequestId,
+    }).catch(() => undefined);
   }
 
   async recordCodeCompletionFileState(
     request: RecordCodeCompletionFileStateRequest,
   ): Promise<void> {
-    recordCodeCompletionFileStateCommand(this.codeCompletionCommandContext(), request);
+    const state = this.requireState();
+    if (!state.config.agents.codeCompletion.enabled) {
+      return;
+    }
+    this.getCodeCompletionJournal(state.workspaceRoot).recordFileState({
+      relativePath: request.relativePath,
+      baselineText: request.baselineText,
+      currentText: request.currentText,
+    });
   }
 
   async resetCodeCompletionJournal(): Promise<void> {
-    resetCodeCompletionJournalCommand(this.codeCompletionCommandContext());
+    const state = this.requireState();
+    this.codeCompletionJournalsByWorkspaceRoot.get(state.workspaceRoot)?.clear();
   }
 
   async primeWorkspaceFileReferenceIndex(): Promise<void> {
@@ -3969,10 +4201,10 @@ export class DesktopHostService {
     );
   }
 
-  private async refreshRuntime(): Promise<void> {
+  private async refreshRuntime(options?: { refreshDaemonConfig?: boolean }): Promise<void> {
     const bundle = this.activeBundle();
     const hadRuntime = bundle.runtime !== undefined;
-    await this.refreshRuntimeForBundle(bundle);
+    await this.refreshRuntimeForBundle(bundle, options);
     this.syncActiveRuntimePointer();
     // First runtime creation (e.g. bootstrap) must still fire sessionStart so workspace
     // hook trust can prompt; previously only re-refresh of an existing runtime did.
@@ -4025,14 +4257,14 @@ export class DesktopHostService {
 
   private async refreshRuntimeForBundle(
     bundle: SessionBundle,
-    options: { inferencePreferenceOnly?: boolean } = {},
+    options: { inferencePreferenceOnly?: boolean; refreshDaemonConfig?: boolean } = {},
   ): Promise<void> {
     return this.enqueueRuntimeRefresh(() => this.refreshRuntimeForBundleExclusive(bundle, options));
   }
 
   private async refreshRuntimeForBundleExclusive(
     bundle: SessionBundle,
-    options: { inferencePreferenceOnly?: boolean } = {},
+    options: { inferencePreferenceOnly?: boolean; refreshDaemonConfig?: boolean } = {},
   ): Promise<void> {
     const state = this.requireState();
     // In-memory debug sessions are read-only views; nothing in the daemon backs them.
@@ -4081,13 +4313,15 @@ export class DesktopHostService {
       ...(bundle.worktreePath ? { worktreePath: bundle.worktreePath } : {}),
       ...(bundle.worktreeBranch ? { worktreeBranch: bundle.worktreeBranch } : {}),
       webToolExposure: {
-        providerToolsEnabled: state.config.agents.providerTools.enabled,
         webFetchEnabled: state.config.agents.webFetch.enabled,
       },
       ...(bundle.basicInfoHost ? { basicInfoHost: bundle.basicInfoHost } : {}),
-      // Inference-preference-only updates (reasoning/thinking/service tier) must reach the
-      // daemon even when the model ref is unchanged; attach forces `session.replaceConfig`.
-      ...(inferencePreferenceOnly ? { refreshDaemonConfig: true } : {}),
+      // Inference-preference-only updates (reasoning/thinking/service tier) and provider config
+      // mutations must reach the daemon even when the model ref is unchanged; attach forces
+      // `session.replaceConfig`.
+      ...(inferencePreferenceOnly || options.refreshDaemonConfig === true
+        ? { refreshDaemonConfig: true }
+        : {}),
       onActivity: () => {
         this.sessionPump.ensureRunning();
         this.requestThrottledLiveSnapshotEmit();
@@ -5104,20 +5338,22 @@ export class DesktopHostService {
     if (!state || !activeModel.providerId) {
       return;
     }
-    const activeRef = findModelRefByName(state.config, activeModel.name);
-    const provider = activeRef
-      ? findProviderEntry(state.config.providers, activeRef.providerId)
-      : undefined;
+    const provider = findProviderEntry(state.config.providers, activeModel.providerId);
     if (!provider) {
       return;
     }
-    const refreshed = await this.providerModelsRefresh({
-      instanceId: provider.id,
-      force: true,
-    }).catch(() => undefined);
-    const contextLength = refreshed?.models.find(
-      (entry) => entry.name === activeModel.name,
-    )?.contextLength;
+    const cacheKey = modelRefKey({ providerId: provider.id, name: activeModel.name });
+    let contextLength = this.providerModelProfilesByRef.get(cacheKey)?.contextLength;
+    if (contextLength === undefined && !this.contextUsageCatalogAttempted.has(cacheKey)) {
+      this.contextUsageCatalogAttempted.add(cacheKey);
+      const listed = await this.providerModelsList({
+        instanceId: provider.id,
+      }).catch(() => undefined);
+      contextLength =
+        this.providerModelProfilesByRef.get(cacheKey)?.contextLength ??
+        listed?.models.find((entry) => entry.name === activeModel.name)?.profile?.contextLength ??
+        listed?.catalogModels.find((entry) => entry.name === activeModel.name)?.contextLength;
+    }
     if (contextLength === undefined) {
       return;
     }
@@ -6384,6 +6620,9 @@ export class DesktopHostService {
     await disposeAllMcpServices(this.mcpServiceByWorkspaceRoot);
     // After sessions close, detach the reverse extension host and drop the shared WS so daemon can idle-exit.
     for (const waiter of this.pendingExtensionHostWaiters.values()) {
+      if (waiter.timer) {
+        clearTimeout(waiter.timer);
+      }
       waiter.reject(new Error("Host service is shutting down."));
     }
     this.pendingExtensionHostWaiters.clear();

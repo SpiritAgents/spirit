@@ -5,14 +5,18 @@ import { afterEach, describe, it } from "vitest";
 
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
 
-import { activate, MOONSHOT_PROVIDER_ID, parseMoonshotCatalogPayload } from "./extension.js";
+import {
+  activate,
+  MOONSHOT_PROVIDER_ID,
+  moonshotSupportedReasoningEfforts,
+  parseMoonshotCatalogPayload,
+} from "./extension.js";
 import { uploadMoonshotAsset } from "./file-upload.js";
 import {
   createMoonshotSearchMcpServer,
   executeMoonshotWebSearch,
   MOONSHOT_SEARCH_MCP_SERVER_NAME,
 } from "./mcp-search.js";
-import { migrateLegacyMoonshotConfig } from "./migrate.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -101,6 +105,138 @@ describe("moonshot-ai provider extension", () => {
     const k3 = profiles.find((p) => p.name === "kimi-k3");
     assert.ok(k3);
     assert.deepEqual(k3.effort?.values, ["low", "high", "max"]);
+    assert.deepEqual(moonshotSupportedReasoningEfforts(true, "future-moonshot"), [
+      "low",
+      "high",
+      "max",
+    ]);
+  });
+
+  it("clears invalid reasoningEffort on code-completion/medium effort and preserves video mimeType", async () => {
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    const { baseUrl } = await startServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      const body = Buffer.concat(chunks).toString("utf8");
+
+      if (req.url === "/v1/files" && req.method === "POST") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ id: "file_vid_99" }));
+        return;
+      }
+
+      if (req.url === "/v1/chat/completions" && req.method === "POST") {
+        capturedBodies.push(JSON.parse(body) as Record<string, unknown>);
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write(
+          `data: ${JSON.stringify({
+            id: "chatcmpl-ms-2",
+            object: "chat.completion.chunk",
+            choices: [{ index: 0, delta: { role: "assistant", content: "ok" } }],
+          })}\n\n`,
+        );
+        res.write(
+          `data: ${JSON.stringify({
+            id: "chatcmpl-ms-2",
+            object: "chat.completion.chunk",
+            choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+            usage: { prompt_tokens: 5, completion_tokens: 1, total_tokens: 6 },
+          })}\n\n`,
+        );
+        res.end("data: [DONE]\n\n");
+        return;
+      }
+
+      res.writeHead(404);
+      res.end();
+    });
+
+    const ctx = createTestContext(
+      { site: "intl", baseUrl },
+      { apiKey: "sk-ms-key" },
+      {
+        "vid-no-part-mime": {
+          bytes: new Uint8Array([1, 2, 3, 4]),
+          mimeType: "video/mp4",
+          filename: "clip.mp4",
+        },
+      },
+    );
+    const instance = await activate().providers[MOONSHOT_PROVIDER_ID].createInstance(ctx);
+
+    const runTurn = async (
+      request: Parameters<NonNullable<typeof instance.chat>["streamTurn"]>[0],
+    ) => {
+      const events: ProviderStreamEvent[] = [];
+      for await (const event of instance.chat!.streamTurn(request)) {
+        events.push(event);
+      }
+      assert.equal(
+        events.some((e) => e.type === "error"),
+        false,
+        `Unexpected stream error: ${JSON.stringify(events)}`,
+      );
+    };
+
+    // code-completion must clear reasoningEffort even when profile lists "none"
+    await runTurn({
+      purpose: "code-completion",
+      model: {
+        name: "kimi-k2.6",
+        profile: {
+          name: "kimi-k2.6",
+          source: "catalog",
+          capabilities: ["languageModel"],
+          effort: { values: ["none", "low", "high"] },
+        },
+      },
+      knobs: { effort: "high" },
+      system: [],
+      messages: [{ role: "user", content: [{ type: "text", text: "complete" }] }],
+      tools: [],
+      signal: new AbortController().signal,
+    });
+    assert.deepEqual(capturedBodies[0]?.thinking, { type: "disabled" });
+    assert.equal(capturedBodies[0]?.reasoning_effort, undefined);
+
+    // Non-low|high|max effort must be cleared instead of throwing AI_InvalidArgumentError
+    await runTurn({
+      purpose: "agent",
+      model: { name: "kimi-k3", profile: undefined },
+      knobs: { effort: "medium" },
+      system: [],
+      messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+      tools: [],
+      signal: new AbortController().signal,
+    });
+    assert.equal(capturedBodies[1]?.reasoning_effort, undefined);
+
+    // Valid effort ("high") + video asset without part.mimeType must succeed cleanly
+    await runTurn({
+      purpose: "agent",
+      model: { name: "kimi-k3", profile: undefined },
+      knobs: { effort: "high" },
+      system: [],
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "Describe video" },
+            { type: "video", asset: { id: "vid-no-part-mime" } },
+          ],
+        },
+      ],
+      tools: [],
+      signal: new AbortController().signal,
+    });
+    assert.equal(capturedBodies[2]?.reasoning_effort, "high");
+    const wireMessages = capturedBodies[2]?.messages as Array<{
+      content?: Array<{ type?: string; video_url?: { url?: string } }>;
+    }>;
+    const videoPart = wireMessages
+      .flatMap((m) => (Array.isArray(m.content) ? m.content : []))
+      .find((p) => p.type === "video_url");
+    assert.equal(videoPart?.video_url?.url, "ms://file_vid_99");
   });
 
   it("uploads video assets strictly via ctx.assets.read and streams chat via @ai-sdk/moonshotai", async () => {
@@ -244,11 +380,5 @@ describe("moonshot-ai provider extension", () => {
     assert.deepEqual(out.structuredContent, {
       results: [{ title: "Spirit Docs", url: "https://spirit.dev" }],
     });
-
-    const migratedCn = migrateLegacyMoonshotConfig({
-      id: "moonshot-ai",
-      apiBase: "https://api.moonshot.cn/v1",
-    });
-    assert.deepEqual(migratedCn, { config: { site: "cn" } });
   });
 });

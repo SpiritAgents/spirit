@@ -12,7 +12,7 @@ import {
 } from "@spiritagent/provider";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 
-import type { BedrockAuthMode } from "./migrate.js";
+import type { BedrockAuthMode } from "./endpoints.js";
 
 function isDeprecatedBedrockModel(summary: FoundationModelSummary): boolean {
   const status = summary.modelLifecycle?.status?.trim().toLowerCase();
@@ -88,7 +88,6 @@ export interface ListBedrockCatalogOptions {
   secretAccessKey?: string;
   sessionToken?: string;
   awsProfile?: string;
-  endpoint?: string;
   signal: AbortSignal;
 }
 
@@ -130,7 +129,6 @@ export async function listBedrockFoundationModels(
   const client = new BedrockClient({
     region: options.region,
     credentials,
-    ...(options.endpoint ? { endpoint: options.endpoint } : {}),
   });
 
   try {

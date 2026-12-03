@@ -10,10 +10,25 @@ import {
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
+import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
 import { generateBedrockJsonSchema, streamBedrockTurn } from "./bedrock-stream.js";
 import { listBedrockFoundationModels } from "./catalog.js";
-import { migrateLegacyBedrockConfig, normalizeAwsRegion, type BedrockAuthMode } from "./migrate.js";
+import { normalizeAwsRegion, type BedrockAuthMode } from "./endpoints.js";
+import {
+  bedrockMantleApiBaseFromRegion,
+  createBedrockMantleTokenResolver,
+  generateBedrockSigV4BearerToken,
+  isBedrockMantleOpenAiModel,
+  resolveBedrockMantleBaseUrl,
+} from "./mantle.js";
+
+export {
+  bedrockMantleApiBaseFromRegion,
+  generateBedrockSigV4BearerToken,
+  isBedrockMantleOpenAiModel,
+  resolveBedrockMantleBaseUrl,
+};
 
 export const AMAZON_BEDROCK_PROVIDER_ID = "amazon-bedrock";
 
@@ -27,7 +42,7 @@ export interface BedrockProviderConfig {
 export function readBedrockProviderConfig(config: JsonObject): BedrockProviderConfig {
   const rawMode = config.authMode;
   const authMode: BedrockAuthMode =
-    rawMode === "bearer" || rawMode === "profile" || rawMode === "iam" ? rawMode : "iam";
+    rawMode === "bearer" || rawMode === "profile" || rawMode === "iam" ? rawMode : "bearer";
   const awsRegion = normalizeAwsRegion(
     typeof config.awsRegion === "string" ? config.awsRegion : undefined,
   );
@@ -106,6 +121,19 @@ function createBedrockInstance(ctx: ProviderInstanceContext): ProviderInstance {
     return provider(modelName);
   }
 
+  const mantleBaseUrl = resolveBedrockMantleBaseUrl(parsed.awsRegion, parsed.baseUrl);
+  const mantleTokenResolver = createBedrockMantleTokenResolver(ctx, {
+    authMode: parsed.authMode,
+    awsRegion: parsed.awsRegion,
+    ...(parsed.awsProfile ? { awsProfile: parsed.awsProfile } : {}),
+  });
+  const mantleResponses = createResponsesPreset(ctx, {
+    baseUrl: mantleBaseUrl,
+    apiKey: mantleTokenResolver,
+    storedState: false,
+    reasoningSummary: "auto",
+  });
+
   async function listCatalog(signal: AbortSignal) {
     const [accessKeyId, secretAccessKey, sessionToken] =
       parsed.authMode === "iam"
@@ -123,7 +151,6 @@ function createBedrockInstance(ctx: ProviderInstanceContext): ProviderInstance {
       ...(secretAccessKey ? { secretAccessKey } : {}),
       ...(sessionToken ? { sessionToken } : {}),
       ...(parsed.awsProfile ? { awsProfile: parsed.awsProfile } : {}),
-      ...(parsed.baseUrl ? { endpoint: parsed.baseUrl } : {}),
       signal,
     });
   }
@@ -131,6 +158,10 @@ function createBedrockInstance(ctx: ProviderInstanceContext): ProviderInstance {
   return {
     chat: {
       async *streamTurn(request) {
+        if (isBedrockMantleOpenAiModel(request.model.name)) {
+          yield* mantleResponses.chat.streamTurn(request);
+          return;
+        }
         let model: LanguageModel;
         try {
           model = await resolveLanguageModel(request.model.name);
@@ -153,6 +184,9 @@ function createBedrockInstance(ctx: ProviderInstanceContext): ProviderInstance {
     },
     jsonSchema: {
       async generate(request) {
+        if (isBedrockMantleOpenAiModel(request.model.name)) {
+          return mantleResponses.jsonSchema.generate(request);
+        }
         const model = await resolveLanguageModel(request.model.name);
         return generateBedrockJsonSchema({ ctx, request, model });
       },
@@ -185,9 +219,6 @@ function createBedrockInstance(ctx: ProviderInstanceContext): ProviderInstance {
 export const amazonBedrockProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createBedrockInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyBedrockConfig(input);
   },
 };
 

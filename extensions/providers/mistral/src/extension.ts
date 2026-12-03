@@ -11,9 +11,8 @@ import {
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 
-import { DEFAULT_MISTRAL_BASE_URL, migrateLegacyMistralConfig } from "./migrate.js";
-
 export const MISTRAL_PROVIDER_ID = "mistral";
+export const DEFAULT_MISTRAL_BASE_URL = "https://api.mistral.ai/v1";
 
 export interface MistralProviderConfig {
   baseUrl: string;
@@ -171,9 +170,6 @@ function createMistralInstance(ctx: ProviderInstanceContext): ProviderInstance {
 export const mistralProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createMistralInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyMistralConfig(input);
   },
 };
 

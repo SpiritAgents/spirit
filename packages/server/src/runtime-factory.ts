@@ -76,6 +76,9 @@ import { createHostMcpService } from "@spiritagent/mcp";
 import { createHookRunner } from "@spiritagent/hooks";
 import {
   createSubagentWorkspaceBootstrap,
+  generatedImageMarkdownRef,
+  generatedVideoMarkdownRef,
+  parseManagedGeneratedAssetReference,
   readGitBranchLabelForBasicInfo,
 } from "@spiritagent/workspace";
 import {
@@ -114,7 +117,10 @@ import type {
 } from "@spiritagent/config/provider-config";
 import {
   resolveEffectiveKnobs,
+  type ProviderAssetRef,
   type ProviderChatCapability,
+  type ProviderMessage,
+  type ProviderUserContentPart,
   type ResolvedModelProfile,
 } from "@spiritagent/provider";
 import {
@@ -261,7 +267,7 @@ interface ServerRuntimeBindings {
    * Web tool exposure toggles applied live: mutates the shared transport config
    * (read lazily by state factories and transports) and refreshes tool definitions.
    */
-  setWebToolExposure: (exposure: { webSearchEnabled?: boolean; webFetchEnabled?: boolean }) => void;
+  setWebToolExposure: (exposure: { webFetchEnabled?: boolean }) => void;
   /** Abort a running shell process owned by this session. */
   abortShell: (toolCallId: string) => boolean;
 }
@@ -430,7 +436,7 @@ export async function createServerRuntime(
         ...(worktreeBranch ? { worktreeBranch } : {}),
         sessionId,
         ...(title ? { title } : {}),
-        ...(prepared.providerId ? { providerId: prepared.providerId } : {}),
+        ...(environment.providerId ? { providerId: environment.providerId } : {}),
         restoredFromDisk: saved?.initialized === true,
         isInitialized: () => initialized || runtime.history().length > 0,
         tasks,
@@ -624,9 +630,6 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
     const targetRef = configReadError ? undefined : (options.modelRef ?? extConfig.activeModel);
     if (configReadError) {
       unconfiguredReason = `Invalid configuration: ${configReadError}`;
-    } else if (configRead?.kind === "legacy") {
-      unconfiguredReason =
-        "Legacy provider configuration detected; run provider migration before starting a turn.";
     } else if (!targetRef || isEmptyModelRef(targetRef)) {
       unconfiguredReason = "No active model configured.";
     } else {
@@ -666,16 +669,84 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       }
     }
 
+    const allowAssetPart = (
+      part: ProviderUserContentPart,
+      releases: Array<() => void>,
+    ): ProviderUserContentPart => {
+      if (part.type === "text" || !part.asset) {
+        return part;
+      }
+      const asset = part.asset;
+      const targetId = asset.id.trim();
+      if (
+        !targetId ||
+        parseManagedGeneratedAssetReference(targetId) ||
+        !path.isAbsolute(targetId)
+      ) {
+        return part;
+      }
+      const handle = providerRuntime.assets.allowRequestAsset({
+        filePath: targetId,
+        ...(asset.mimeType ? { mimeType: asset.mimeType } : {}),
+        ...(asset.filename ? { filename: asset.filename } : {}),
+      });
+      releases.push(handle.release);
+      return {
+        ...part,
+        asset: {
+          ...asset,
+          id: handle.id,
+        },
+      };
+    };
+
+    const allowMessageAssets = (
+      messages: readonly ProviderMessage[],
+    ): { messages: ProviderMessage[]; release: () => void } => {
+      const releases: Array<() => void> = [];
+      const rewritten = messages.map((message): ProviderMessage => {
+        if (message.role === "user") {
+          return {
+            ...message,
+            content: message.content.map((part) => allowAssetPart(part, releases)),
+          };
+        }
+        if (message.role === "tool") {
+          return {
+            ...message,
+            content: message.content.map((toolResult) =>
+              Array.isArray(toolResult.output)
+                ? {
+                    ...toolResult,
+                    output: toolResult.output.map((part) => allowAssetPart(part, releases)),
+                  }
+                : toolResult,
+            ),
+          };
+        }
+        return message;
+      });
+      return {
+        messages: rewritten,
+        release: () => {
+          for (const release of releases) {
+            release();
+          }
+        },
+      };
+    };
+
     const promptCacheKey = deriveSessionPromptCacheKey(sessionId);
     const chat: ProviderChatCapability = extensionBinding
       ? {
           streamTurn(req) {
-            return providerRuntime.registry.streamChatTurn(extensionBinding.config, {
+            const bound = allowMessageAssets(req.messages);
+            const stream = providerRuntime.registry.streamChatTurn(extensionBinding.config, {
               instanceId: extensionBinding.instanceId,
               modelName: req.model.name,
               purpose: req.purpose,
               system: req.system,
-              messages: req.messages,
+              messages: bound.messages,
               tools: req.tools,
               ...(req.maxOutputTokens !== undefined
                 ? { maxOutputTokens: req.maxOutputTokens }
@@ -685,6 +756,15 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
               ...(req.purpose === "utility" ? { knobsOverride: {} } : {}),
               signal: req.signal,
             });
+            return (async function* () {
+              try {
+                for await (const chunk of stream) {
+                  yield chunk;
+                }
+              } finally {
+                bound.release();
+              }
+            })();
           },
         }
       : {
@@ -1122,72 +1202,137 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
         config: transportConfig,
         llmTransport: providerTransport,
         generateImage: async (request): Promise<ToolExecutionOutput> => {
-          const target =
-            extensionBinding?.config.imageGenerationModel ?? extConfig.imageGenerationModel;
-          if (!target) {
+          const freshConfig = await providerRuntime.readExtensionConfigOrEmpty();
+          const target = freshConfig.imageGenerationModel;
+          if (!target || isEmptyModelRef(target)) {
             throw new Error("No image generation model configured.");
           }
-          const referenceImages = request.referenceImages
-            ?.map((ref) =>
-              ref.path
-                ? {
+          const releases: Array<() => void> = [];
+          try {
+            const referenceImages: ProviderAssetRef[] = [];
+            for (const ref of request.referenceImages ?? []) {
+              if (ref.path) {
+                if (parseManagedGeneratedAssetReference(ref.path)) {
+                  referenceImages.push({
                     id: ref.path,
                     ...(ref.mediaType ? { mimeType: ref.mediaType } : {}),
                     ...(ref.filename ? { filename: ref.filename } : {}),
-                  }
-                : undefined,
-            )
-            .filter((item): item is NonNullable<typeof item> => item !== undefined);
-          const generated = await providerRuntime.registry.generateImage(
-            extensionBinding?.config ?? extConfig,
-            {
+                  });
+                } else {
+                  const handle = providerRuntime.assets.allowRequestAsset({
+                    filePath: ref.path,
+                    ...(ref.mediaType ? { mimeType: ref.mediaType } : {}),
+                    ...(ref.filename ? { filename: ref.filename } : {}),
+                  });
+                  releases.push(handle.release);
+                  referenceImages.push({
+                    id: handle.id,
+                    ...(ref.mediaType ? { mimeType: ref.mediaType } : {}),
+                    ...(ref.filename ? { filename: ref.filename } : {}),
+                  });
+                }
+              } else if (ref.data) {
+                const handle = providerRuntime.assets.allowRequestAsset({
+                  bytes: ref.data,
+                  ...(ref.mediaType ? { mimeType: ref.mediaType } : {}),
+                  ...(ref.filename ? { filename: ref.filename } : {}),
+                });
+                releases.push(handle.release);
+                referenceImages.push({
+                  id: handle.id,
+                  ...(ref.mediaType ? { mimeType: ref.mediaType } : {}),
+                  ...(ref.filename ? { filename: ref.filename } : {}),
+                });
+              }
+            }
+            const generated = await providerRuntime.registry.generateImage(freshConfig, {
               instanceId: target.providerId,
               model: target.name,
               prompt: request.prompt,
               size: request.size,
               ...(request.count !== undefined ? { count: request.count } : {}),
               ...(request.outputFormat !== undefined ? { outputFormat: request.outputFormat } : {}),
-              ...(referenceImages && referenceImages.length > 0 ? { referenceImages } : {}),
-            },
-          );
-          const summary =
-            generated.images.length > 0
-              ? `Generated ${generated.images.length} image(s): ${generated.images.map((item) => item.asset.id).join(", ")}`
-              : "No images were generated.";
-          return {
-            content: [
-              createLlmTextContentPart(summary),
-              ...generated.images.map((item) => createLlmImageContentPart(item.asset.id)),
-            ],
-            summaryText: summary,
-          };
+              ...(referenceImages.length > 0 ? { referenceImages } : {}),
+            });
+            if (generated.images.length === 0) {
+              return {
+                content: [createLlmTextContentPart("No images were generated.")],
+                summaryText: "No images were generated.",
+              };
+            }
+            const blocks = generated.images.map((item) => {
+              const markdownRef = generatedImageMarkdownRef(item.asset.id);
+              const lines = [
+                "[generated image]",
+                `image_ref: ${markdownRef}`,
+                `read_file_path: ${markdownRef}`,
+                `embed_markdown: ![Generated image](${markdownRef})`,
+                ...(item.asset.mimeType ? [`mime_type: ${item.asset.mimeType}`] : []),
+                `model: ${target.name}`,
+              ];
+              return {
+                summary: lines.join("\n"),
+                path: item.asset.id,
+              };
+            });
+            const summary = blocks.map((block) => block.summary).join("\n\n");
+            return {
+              content: blocks.flatMap((block) => [
+                createLlmTextContentPart(block.summary),
+                createLlmImageContentPart(block.path),
+              ]),
+              summaryText: summary,
+            };
+          } finally {
+            for (const release of releases) {
+              release();
+            }
+          }
         },
         generateVideo: async (request): Promise<ToolExecutionOutput> => {
-          const target =
-            extensionBinding?.config.videoGenerationModel ?? extConfig.videoGenerationModel;
-          if (!target) {
+          const freshConfig = await providerRuntime.readExtensionConfigOrEmpty();
+          const target = freshConfig.videoGenerationModel;
+          if (!target || isEmptyModelRef(target)) {
             throw new Error("No video generation model configured.");
           }
-          const generated = await providerRuntime.registry.generateVideo(
-            extensionBinding?.config ?? extConfig,
-            {
-              instanceId: target.providerId,
-              model: target.name,
-              prompt: request.prompt,
-              ...(request.duration !== undefined ? { durationSeconds: request.duration } : {}),
-              ...(request.aspectRatio !== undefined ? { aspectRatio: request.aspectRatio } : {}),
-              ...(request.resolution !== undefined ? { resolution: request.resolution } : {}),
-            },
-          );
-          const summary =
-            generated.videos.length > 0
-              ? `Generated ${generated.videos.length} video(s): ${generated.videos.map((item) => item.asset.id).join(", ")}`
-              : "No videos were generated.";
+          const generated = await providerRuntime.registry.generateVideo(freshConfig, {
+            instanceId: target.providerId,
+            model: target.name,
+            prompt: request.prompt,
+            ...(request.duration !== undefined ? { durationSeconds: request.duration } : {}),
+            ...(request.aspectRatio !== undefined ? { aspectRatio: request.aspectRatio } : {}),
+            ...(request.resolution !== undefined ? { resolution: request.resolution } : {}),
+          });
+          if (generated.videos.length === 0) {
+            return {
+              content: [createLlmTextContentPart("No videos were generated.")],
+              summaryText: "No videos were generated.",
+            };
+          }
+          const blocks = generated.videos.map((item) => {
+            const markdownRef = generatedVideoMarkdownRef(item.asset.id);
+            const lines = [
+              "[generated video]",
+              `video_ref: ${markdownRef}`,
+              `read_file_path: ${markdownRef}`,
+              `embed_markdown: <video src="${markdownRef}" controls></video>`,
+              ...(item.asset.mimeType ? [`mime_type: ${item.asset.mimeType}`] : []),
+              `model: ${target.name}`,
+              ...(request.duration !== undefined ? [`duration: ${request.duration}`] : []),
+              ...(request.aspectRatio ? [`aspect_ratio: ${request.aspectRatio}`] : []),
+              ...(request.resolution ? [`resolution: ${request.resolution}`] : []),
+            ];
+            return {
+              summary: lines.join("\n"),
+              path: item.asset.id,
+            };
+          });
+          const summary = blocks.map((block) => block.summary).join("\n\n");
           return {
-            content: [
-              createLlmTextContentPart(summary),
-              ...generated.videos.map((item) => createLlmVideoContentPart(item.asset.id)),
-            ],
+            content: blocks.flatMap((block) => [
+              createLlmTextContentPart(block.summary),
+              createLlmVideoContentPart(block.path),
+            ]),
             summaryText: summary,
           };
         },

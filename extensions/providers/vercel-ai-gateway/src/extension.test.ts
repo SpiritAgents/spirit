@@ -19,7 +19,6 @@ import {
   resolveAiGatewayVideoDuration,
   resolveGatewaySdkBaseUrl,
 } from "./media.js";
-import { migrateLegacyVercelGatewayConfig } from "./migrate.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -248,7 +247,7 @@ describe("vercel-ai-gateway provider extension", () => {
     assert.equal(savedAssets.length, 2);
   });
 
-  it("handles Veo/MiniMax video helpers, gateway SDK URL resolution, and legacy migration", () => {
+  it("handles Veo/MiniMax video helpers and gateway SDK URL resolution", () => {
     assert.equal(resolveGatewaySdkBaseUrl("https://ai-gateway.vercel.sh/v1"), undefined);
     assert.equal(
       resolveGatewaySdkBaseUrl("http://127.0.0.1:4321/v1"),
@@ -257,18 +256,125 @@ describe("vercel-ai-gateway provider extension", () => {
     assert.equal(resolveAiGatewayVideoAspectRatio("minimax/minimax-h3", undefined), "16:9");
     assert.equal(resolveAiGatewayVideoDuration("google/veo-3.1-generate-001", 5), 6);
     assert.equal(parseVercelGatewayCatalogPayload({ data: [] }).length, 0);
-    assert.deepEqual(
-      migrateLegacyVercelGatewayConfig({
-        id: "vercel-ai-gateway",
-        apiBase: "https://ai-gateway.vercel.sh/v1",
-        options: { reasoningSummary: true },
-      }),
-      {
-        config: {
-          baseUrl: "https://ai-gateway.vercel.sh/v1",
-          perplexitySearchEnabled: true,
-        },
-      },
+  });
+
+  it("skips default openai providerOptions on non-OpenAI routes and uses adaptive thinking for Claude", async () => {
+    const gatewayBodies: Array<Record<string, unknown>> = [];
+
+    const { baseUrl } = await startServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      const rawBody = Buffer.concat(chunks).toString("utf8");
+
+      if (req.url === "/v3/ai/language-model" && req.method === "POST") {
+        const parsedBody = JSON.parse(rawBody) as Record<string, unknown>;
+        gatewayBodies.push(parsedBody);
+        const responseFormat = parsedBody.responseFormat as { type?: string } | undefined;
+        const isJsonSchema = responseFormat?.type === "json";
+        if (!isJsonSchema) {
+          res.writeHead(200, { "content-type": "text/event-stream" });
+          res.write(`data: ${JSON.stringify({ type: "text-start", id: "t1" })}\n\n`);
+          res.write(`data: ${JSON.stringify({ type: "text-delta", id: "t1", delta: "ok" })}\n\n`);
+          res.write(`data: ${JSON.stringify({ type: "text-end", id: "t1" })}\n\n`);
+          res.write(
+            `data: ${JSON.stringify({
+              type: "finish",
+              finishReason: { unified: "stop", raw: "stop" },
+              usage: { inputTokens: { total: 4 }, outputTokens: { total: 1 } },
+            })}\n\n`,
+          );
+          res.end();
+        } else {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              content: [{ type: "text", text: '{"ok":true}' }],
+              finishReason: { unified: "stop", raw: "stop" },
+              usage: { inputTokens: { total: 4 }, outputTokens: { total: 2 } },
+              warnings: [],
+            }),
+          );
+        }
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    const instance = await activate().providers[VERCEL_AI_GATEWAY_PROVIDER_ID].createInstance(
+      createTestContext({ baseUrl, perplexitySearchEnabled: false }),
     );
+
+    // 1. Adaptive Claude route: no openai leak, adaptive thinking, gateway.serviceTier only.
+    for await (const event of instance.chat!.streamTurn({
+      purpose: "agent",
+      model: { name: "anthropic/claude-opus-4.7", profile: undefined },
+      knobs: { thinking: true, effort: "high", serviceTier: "priority" },
+      system: [],
+      messages: [{ role: "user", content: [{ type: "text", text: "Think" }] }],
+      tools: [],
+      signal: new AbortController().signal,
+    })) {
+      assert.notEqual(event.type, "error");
+    }
+    const claudeOpts = gatewayBodies[0]?.providerOptions as Record<string, Record<string, unknown>>;
+    assert.equal(claudeOpts?.openai, undefined);
+    assert.equal(claudeOpts?.anthropic?.toolStreaming, true);
+    assert.equal(claudeOpts?.anthropic?.effort, "high");
+    assert.equal(
+      (claudeOpts?.anthropic?.thinking as Record<string, unknown> | undefined)?.type,
+      "adaptive",
+    );
+    assert.deepEqual(claudeOpts?.gateway, { serviceTier: "priority" });
+
+    // 2. jsonSchema.generate on Anthropic route: no openai leak.
+    await instance.jsonSchema!.generate({
+      purpose: "utility",
+      model: { name: "anthropic/claude-sonnet-4.5", profile: undefined },
+      messages: [{ role: "user", content: [{ type: "text", text: "Title" }] }],
+      schemaName: "title",
+      schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
+      signal: new AbortController().signal,
+    });
+    const schemaOpts = gatewayBodies[1]?.providerOptions as Record<string, Record<string, unknown>>;
+    assert.equal(schemaOpts?.openai, undefined);
+
+    // 3. OpenAI route with serviceTier="default" must not leak openai.serviceTier.
+    for await (const event of instance.chat!.streamTurn({
+      purpose: "agent",
+      model: { name: "openai/gpt-5.4", profile: undefined },
+      knobs: { serviceTier: "default", effort: "medium" },
+      system: [],
+      messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
+      tools: [],
+      signal: new AbortController().signal,
+    })) {
+      assert.notEqual(event.type, "error");
+    }
+    const openaiDefaultOpts = gatewayBodies[2]?.providerOptions as Record<
+      string,
+      Record<string, unknown>
+    >;
+    assert.equal(openaiDefaultOpts?.openai?.serviceTier, undefined);
+    assert.equal(openaiDefaultOpts?.gateway, undefined);
+
+    // 4. OpenAI route with serviceTier="flex" sends gateway.serviceTier without duplicating openai.serviceTier.
+    for await (const event of instance.chat!.streamTurn({
+      purpose: "agent",
+      model: { name: "openai/gpt-5.4", profile: undefined },
+      knobs: { serviceTier: "flex" },
+      system: [],
+      messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
+      tools: [],
+      signal: new AbortController().signal,
+    })) {
+      assert.notEqual(event.type, "error");
+    }
+    const openaiFlexOpts = gatewayBodies[3]?.providerOptions as Record<
+      string,
+      Record<string, unknown>
+    >;
+    assert.equal(openaiFlexOpts?.openai?.serviceTier, undefined);
+    assert.deepEqual(openaiFlexOpts?.gateway, { serviceTier: "flex" });
   });
 });

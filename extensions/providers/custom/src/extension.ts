@@ -11,9 +11,8 @@ import { createMessagesPreset } from "@spiritagent/provider/presets/messages";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
-import { migrateLegacyCustomConfig, type CustomProtocol } from "./migrate.js";
-
 export const CUSTOM_PROVIDER_ID = "custom";
+export type CustomProtocol = "chat-completions" | "responses" | "messages";
 const ANTHROPIC_API_VERSION = "2023-06-01";
 
 export interface CustomProviderConfig {
@@ -197,9 +196,6 @@ function createCustomInstance(ctx: ProviderInstanceContext): ProviderInstance {
 export const customProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createCustomInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyCustomConfig(input);
   },
 };
 

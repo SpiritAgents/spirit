@@ -15,7 +15,6 @@ import {
 } from "./keyring-secret.js";
 import {
   deleteAllProviderInstanceCredentialsLocked,
-  migrateProviderKeyringAccount,
   PROVIDER_KEYRING_SERVICE,
   providerCredentialLockPath,
   providerUnifiedSlotAccount,
@@ -180,33 +179,6 @@ test("deleteAllProviderInstanceCredentialsLocked removes all slots including sha
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
-});
-
-test("migrateProviderKeyringAccount copies sharded payloads and deletes old account only after new write succeeds", () => {
-  const largePayload = "token-segment-".repeat(400);
-
-  // Success path: copies all shards to new account and deletes old shards + primary
-  const { store, raw } = createShardedMemoryKeyringStore();
-  store.setPassword(PROVIDER_KEYRING_SERVICE, "provider::demo", largePayload);
-  assert.ok(raw.has(`${PROVIDER_KEYRING_SERVICE}\0provider::demo::shard::0`));
-
-  const migrated = migrateProviderKeyringAccount("provider::demo", "provider::demo::apiKey", {
-    store,
-  });
-  assert.equal(migrated, true);
-  assert.equal(store.getPassword(PROVIDER_KEYRING_SERVICE, "provider::demo::apiKey"), largePayload);
-  assert.equal(store.getPassword(PROVIDER_KEYRING_SERVICE, "provider::demo"), undefined);
-  assert.equal(raw.has(`${PROVIDER_KEYRING_SERVICE}\0provider::demo::shard::0`), false);
-
-  // Failure path: if writing newAccount fails, oldAccount remains untouched
-  const failing = createShardedMemoryKeyringStore({ failSetOnAccount: "provider::demo::apiKey" });
-  failing.store.setPassword(PROVIDER_KEYRING_SERVICE, "provider::demo", largePayload);
-  assert.throws(() =>
-    migrateProviderKeyringAccount("provider::demo", "provider::demo::apiKey", {
-      store: failing.store,
-    }),
-  );
-  assert.equal(failing.store.getPassword(PROVIDER_KEYRING_SERVICE, "provider::demo"), largePayload);
 });
 
 test("withProviderCredentialLock recovers stale lock left by a dead PID", async () => {

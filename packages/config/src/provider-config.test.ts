@@ -1,35 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import {
-  isLegacyProviderConfigEntry,
-  isLegacySpiritConfig,
-  validateExtensionProviderConfigShell,
-} from "./provider-config-v2.js";
+import { validateExtensionProviderConfigShell } from "./provider-config.js";
 import { SpiritConfigSchemaError } from "./schema.js";
-
-test("isLegacyProviderConfigEntry and isLegacySpiritConfig use structural apiBase vs extensionId check", () => {
-  const legacyEntry = {
-    id: "demo-provider",
-    apiBase: "https://api.example.invalid/v1",
-    models: [{ name: "model-alpha" }],
-  };
-  const v2Entry = {
-    id: "demo-provider",
-    extensionId: "built-in/demo-provider",
-    provider: "demo-provider",
-    config: { apiBase: "https://api.example.invalid/v1" },
-    models: [{ name: "model-alpha" }],
-  };
-
-  assert.equal(isLegacyProviderConfigEntry(legacyEntry), true);
-  assert.equal(isLegacyProviderConfigEntry(v2Entry), false);
-  assert.equal(isLegacyProviderConfigEntry(null), false);
-
-  assert.equal(isLegacySpiritConfig({ schemaVersion: 1, providers: [legacyEntry] }), true);
-  assert.equal(isLegacySpiritConfig({ schemaVersion: 1, providers: [v2Entry] }), false);
-  assert.equal(isLegacySpiritConfig({ schemaVersion: 1, providers: [] }), false);
-});
 
 test("validateExtensionProviderConfigShell accepts unknown extensionId, opaque config, 0-model instances, and unrelated sections", () => {
   const validated = validateExtensionProviderConfigShell({
@@ -158,6 +131,96 @@ test("validateExtensionProviderConfigShell rejects flat legacy credential sugar,
       validateExtensionProviderConfigShell({
         schemaVersion: 2,
         providers: [],
+      }),
+    SpiritConfigSchemaError,
+  );
+});
+
+test("validateExtensionProviderConfigShell validates model profile pricing overrides", () => {
+  const valid = validateExtensionProviderConfigShell({
+    schemaVersion: 1,
+    providers: [
+      {
+        id: "demo",
+        extensionId: "built-in/demo",
+        provider: "demo",
+        config: {},
+        models: [
+          {
+            name: "m1",
+            profile: {
+              pricing: {
+                inputPerTokenUsd: "0.000001",
+                outputPerTokenUsd: "0.000002",
+                additionalPricing: { audio: "0.000005" },
+                imageExamplePricing: { priceUsd: "0.04", description: "1024x1024" },
+                videoDurationPricing: [
+                  { resolution: "720p", audio: true, costPerSecondUsd: "0.08" },
+                ],
+              },
+            },
+          },
+        ],
+      },
+    ],
+  });
+  assert.equal(valid.providers[0]?.models[0]?.profile?.pricing?.inputPerTokenUsd, "0.000001");
+
+  // Non-object pricing rejected
+  assert.throws(
+    () =>
+      validateExtensionProviderConfigShell({
+        schemaVersion: 1,
+        providers: [
+          {
+            id: "demo",
+            extensionId: "built-in/demo",
+            provider: "demo",
+            config: {},
+            models: [{ name: "m1", profile: { pricing: "invalid" } }],
+          },
+        ],
+      }),
+    SpiritConfigSchemaError,
+  );
+
+  // Unknown pricing key rejected
+  assert.throws(
+    () =>
+      validateExtensionProviderConfigShell({
+        schemaVersion: 1,
+        providers: [
+          {
+            id: "demo",
+            extensionId: "built-in/demo",
+            provider: "demo",
+            config: {},
+            models: [{ name: "m1", profile: { pricing: { unknownField: "1" } } }],
+          },
+        ],
+      }),
+    SpiritConfigSchemaError,
+  );
+
+  // Invalid videoDurationPricing entry rejected
+  assert.throws(
+    () =>
+      validateExtensionProviderConfigShell({
+        schemaVersion: 1,
+        providers: [
+          {
+            id: "demo",
+            extensionId: "built-in/demo",
+            provider: "demo",
+            config: {},
+            models: [
+              {
+                name: "m1",
+                profile: { pricing: { videoDurationPricing: [{ resolution: "" }] } },
+              },
+            ],
+          },
+        ],
       }),
     SpiritConfigSchemaError,
   );

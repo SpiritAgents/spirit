@@ -5,18 +5,17 @@ import { afterEach, describe, it } from "vitest";
 
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
 
+import {
+  resolveZAiBaseUrl,
+  Z_AI_CODING_PLAN_BASE_URL,
+  Z_AI_STANDARD_BASE_URL,
+} from "./endpoints.js";
 import { activate, parseZAiCatalogPayload, Z_AI_PROVIDER_ID } from "./extension.js";
 import {
   createZAiSearchMcpServer,
   executeZAiWebSearch,
   Z_AI_SEARCH_MCP_SERVER_NAME,
 } from "./mcp-search.js";
-import {
-  migrateLegacyZAiConfig,
-  resolveZAiBaseUrl,
-  Z_AI_CODING_PLAN_BASE_URL,
-  Z_AI_STANDARD_BASE_URL,
-} from "./migrate.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -183,9 +182,64 @@ describe("z-ai provider extension", () => {
         },
       ],
     });
+  });
 
-    assert.deepEqual(migrateLegacyZAiConfig({ id: "z-ai", apiBase: Z_AI_CODING_PLAN_BASE_URL }), {
-      config: { billingPlan: "glm-coding-plan" },
+  it("injects thinking enabled/disabled and disables on code-completion for switchable GLM models", async () => {
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    const { baseUrl } = await startServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      if (req.url === "/api/paas/v4/chat/completions" && req.method === "POST") {
+        capturedBodies.push(
+          JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>,
+        );
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write(
+          `data: ${JSON.stringify({
+            id: "chatcmpl-zai-2",
+            object: "chat.completion.chunk",
+            choices: [
+              { index: 0, delta: { role: "assistant", content: "ok" }, finish_reason: "stop" },
+            ],
+            usage: { prompt_tokens: 4, completion_tokens: 1, total_tokens: 5 },
+          })}\n\n`,
+        );
+        res.end("data: [DONE]\n\n");
+        return;
+      }
+      res.writeHead(404);
+      res.end();
     });
+
+    const instance = await activate().providers[Z_AI_PROVIDER_ID].createInstance(
+      createTestContext({ baseUrl }),
+    );
+    const runTurn = async (
+      modelName: string,
+      purpose: "agent" | "code-completion",
+      thinking?: boolean,
+    ) => {
+      for await (const event of instance.chat!.streamTurn({
+        purpose,
+        model: { name: modelName, profile: undefined },
+        knobs: thinking === undefined ? {} : { thinking },
+        system: [],
+        messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
+        tools: [],
+        signal: new AbortController().signal,
+      })) {
+        assert.notEqual(event.type, "error");
+      }
+    };
+
+    await runTurn("glm-4.5", "agent", true);
+    await runTurn("glm-4.5", "agent", false);
+    await runTurn("glm-4.5", "code-completion");
+    await runTurn("glm-4", "code-completion");
+
+    assert.deepEqual(capturedBodies[0]?.thinking, { type: "enabled" });
+    assert.deepEqual(capturedBodies[1]?.thinking, { type: "disabled" });
+    assert.deepEqual(capturedBodies[2]?.thinking, { type: "disabled" });
+    assert.equal(capturedBodies[3]?.thinking, undefined);
   });
 });

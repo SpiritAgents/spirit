@@ -17,9 +17,9 @@ import {
   validateCloudflareAccountId,
   validateCloudflareGatewayId,
 } from "./cloudflare-ai-gateway-resource.js";
-import { migrateLegacyCloudflareGatewayConfig, type CloudflareGatewayProtocol } from "./migrate.js";
 
 export const CLOUDFLARE_AI_GATEWAY_PROVIDER_ID = "cloudflare-ai-gateway";
+export type CloudflareGatewayProtocol = "chat-completions" | "responses" | "messages";
 const ANTHROPIC_API_VERSION = "2023-06-01";
 
 export interface CloudflareGatewayProviderConfig {
@@ -32,9 +32,7 @@ export interface CloudflareGatewayProviderConfig {
 export function readCloudflareGatewayConfig(config: JsonObject): CloudflareGatewayProviderConfig {
   const rawProtocol = config.protocol;
   const protocol: CloudflareGatewayProtocol =
-    rawProtocol === "chat-completions" ||
-    rawProtocol === "responses" ||
-    rawProtocol === "messages"
+    rawProtocol === "chat-completions" || rawProtocol === "responses" || rawProtocol === "messages"
       ? rawProtocol
       : "chat-completions";
 
@@ -307,9 +305,6 @@ function createCloudflareGatewayInstance(ctx: ProviderInstanceContext): Provider
 export const cloudflareAiGatewayProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createCloudflareGatewayInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyCloudflareGatewayConfig(input);
   },
 };
 

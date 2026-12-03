@@ -52,21 +52,6 @@ export async function createElectronHostApi(): Promise<HostApi> {
     revokeRemoteControlDevice(deviceId) {
       return bridge.remoteControlInvoke<RemoteControlState>("remote.revokeDevice", { deviceId });
     },
-    addModel(request) {
-      return bridge.addModel(request);
-    },
-    addProviderModels(request) {
-      return bridge.addProviderModels(request);
-    },
-    previewModels(request) {
-      return bridge.previewModels(request);
-    },
-    removeModel(name) {
-      return bridge.removeModel(name);
-    },
-    disconnectProvider(request) {
-      return bridge.disconnectProvider(request);
-    },
     providerListCatalog(request) {
       return bridge.providerListCatalog(request);
     },
@@ -120,9 +105,6 @@ export async function createElectronHostApi(): Promise<HostApi> {
     },
     providerWorktreeGenerateNames(request) {
       return bridge.providerWorktreeGenerateNames(request);
-    },
-    providerMigrate(request) {
-      return bridge.providerMigrate(request);
     },
     openExternalUrl(request) {
       return bridge.openExternalUrl(request);

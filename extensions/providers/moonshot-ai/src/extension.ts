@@ -14,13 +14,13 @@ import {
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 
+import { resolveMoonshotBaseUrl } from "./endpoints.js";
 import { rewriteMoonshotVideoAssets } from "./file-upload.js";
 import {
   createMoonshotSearchMcpServer,
   MOONSHOT_SEARCH_MCP_SERVER_NAME,
   type ProviderInstancesAccessor,
 } from "./mcp-search.js";
-import { migrateLegacyMoonshotConfig, resolveMoonshotBaseUrl } from "./migrate.js";
 
 export const MOONSHOT_PROVIDER_ID = "moonshot-ai";
 
@@ -42,7 +42,7 @@ export function moonshotSupportedReasoningEfforts(
   if (/^kimi-k3(?:-|$)/u.test(bareId) || bareId.startsWith("kimi-k")) {
     return ["low", "high", "max"];
   }
-  return ["minimal", "low", "medium", "high"];
+  return ["low", "high", "max"];
 }
 
 export function parseMoonshotCatalogPayload(payload: unknown): ModelProfile[] {
@@ -114,6 +114,7 @@ export function parseMoonshotCatalogPayload(payload: unknown): ModelProfile[] {
 function createMoonshotInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const baseUrl = resolveMoonshotBaseUrl(ctx.config);
   const uploadCache = new Map<string, string>();
+  const uploadMimeTypeCache = new Map<string, string>();
 
   const requireApiKey = async (): Promise<string> => {
     const key = (await ctx.credentials.get("apiKey"))?.trim();
@@ -140,7 +141,9 @@ function createMoonshotInstance(ctx: ProviderInstanceContext): ProviderInstance 
       return client.chatModel(modelName);
     },
     buildProviderOptions: (request) => {
-      const opts: Record<string, unknown> = {};
+      const opts: Record<string, unknown> = {
+        reasoningEffort: undefined,
+      };
       if (request.purpose === "code-completion") {
         opts.thinking = { type: "disabled" };
       } else {
@@ -154,7 +157,7 @@ function createMoonshotInstance(ctx: ProviderInstanceContext): ProviderInstance 
           opts.reasoningEffort = effort;
         }
       }
-      return Object.keys(opts).length > 0 ? { moonshotai: opts } : undefined;
+      return { moonshotai: opts };
     },
   });
 
@@ -214,6 +217,7 @@ function createMoonshotInstance(ctx: ProviderInstanceContext): ProviderInstance 
             assets: ctx.assets,
             signal: request.signal,
             cache: uploadCache,
+            mimeTypeCache: uploadMimeTypeCache,
           });
           yield* preset.chat.streamTurn({
             ...request,
@@ -251,9 +255,6 @@ function createMoonshotInstance(ctx: ProviderInstanceContext): ProviderInstance 
 export const moonshotProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createMoonshotInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyMoonshotConfig(input);
   },
 };
 

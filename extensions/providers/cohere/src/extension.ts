@@ -13,9 +13,8 @@ import {
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 
-import { DEFAULT_COHERE_BASE_URL, migrateLegacyCohereConfig } from "./migrate.js";
-
 export const COHERE_PROVIDER_ID = "cohere";
+export const DEFAULT_COHERE_BASE_URL = "https://api.cohere.com/v2";
 
 const COHERE_MODELS_PAGE_SIZE = "1000";
 
@@ -217,9 +216,6 @@ function createCohereInstance(ctx: ProviderInstanceContext): ProviderInstance {
 export const cohereProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createCohereInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyCohereConfig(input);
   },
 };
 

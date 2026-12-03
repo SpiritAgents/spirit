@@ -646,75 +646,6 @@ async function handleApiRequest({
     return;
   }
 
-  if (request.method === "POST" && pathname === "/api/models/preview") {
-    writeJson(
-      request,
-      response,
-      200,
-      await runHostCommand("previewModels", {
-        request: {
-          apiBase: typeof jsonBody?.apiBase === "string" ? jsonBody.apiBase : "",
-          apiKey: typeof jsonBody?.apiKey === "string" ? jsonBody.apiKey : "",
-          forceRefresh: jsonBody?.forceRefresh === true,
-        },
-      }),
-    );
-    return;
-  }
-
-  if (request.method === "POST" && pathname === "/api/models/add-provider") {
-    const modelIds = Array.isArray(jsonBody?.modelIds)
-      ? jsonBody.modelIds.filter((id: unknown): id is string => typeof id === "string")
-      : [];
-    const provider =
-      typeof jsonBody?.provider === "string" && jsonBody.provider.trim()
-        ? jsonBody.provider.trim()
-        : undefined;
-    writeJson(
-      request,
-      response,
-      200,
-      await runHostCommand("addProviderModels", {
-        request: {
-          apiBase: typeof jsonBody?.apiBase === "string" ? jsonBody.apiBase : "",
-          apiKey: typeof jsonBody?.apiKey === "string" ? jsonBody.apiKey : "",
-          modelIds,
-          ...(provider ? { provider } : {}),
-        },
-      }),
-    );
-    return;
-  }
-
-  if (request.method === "POST" && pathname === "/api/models") {
-    writeJson(request, response, 200, await runHostCommand("addModel", { request: jsonBody }));
-    return;
-  }
-
-  if (request.method === "POST" && pathname === "/api/models/remove") {
-    const name = typeof jsonBody?.name === "string" ? jsonBody.name : "";
-    writeJson(request, response, 200, await runHostCommand("removeModel", { request: { name } }));
-    return;
-  }
-
-  if (request.method === "POST" && pathname === "/api/models/disconnect-provider") {
-    const providerId =
-      typeof jsonBody?.providerId === "string" && jsonBody.providerId.trim()
-        ? jsonBody.providerId.trim()
-        : undefined;
-    if (!providerId) {
-      writeJson(request, response, 400, { error: i18nHost.t("webHost.error.invalidProvider") });
-      return;
-    }
-    writeJson(
-      request,
-      response,
-      200,
-      await runHostCommand("disconnectProvider", { request: { providerId } }),
-    );
-    return;
-  }
-
   if (request.method === "GET" && pathname === "/api/providers/catalog") {
     const locale = searchParams.get("locale")?.trim() || undefined;
     writeJson(
@@ -900,16 +831,6 @@ async function handleApiRequest({
       response,
       200,
       await runHostCommand("providerWorktreeGenerateNames", { request: jsonBody ?? {} }),
-    );
-    return;
-  }
-
-  if (request.method === "POST" && pathname === "/api/providers/migrate") {
-    writeJson(
-      request,
-      response,
-      200,
-      await runHostCommand("providerMigrate", { request: jsonBody ?? {} }),
     );
     return;
   }

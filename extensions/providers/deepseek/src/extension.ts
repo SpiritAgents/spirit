@@ -1,28 +1,27 @@
 import {
   classifyHttpStatus,
+  isJsonObject,
   ProviderContractError,
+  type JsonValue,
   type ModelCapability,
   type ModelProfile,
   type ProviderImplementation,
   type ProviderInstance,
   type ProviderInstanceContext,
+  type ProviderTurnRequest,
 } from "@spiritagent/provider";
-import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
-import { createMessagesPreset } from "@spiritagent/provider/presets/messages";
+import {
+  describeModelFromKnowledge,
+  lookupModelKnowledge,
+} from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
-import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
+import { resolveDeepSeekBaseUrl } from "./endpoints.js";
 import {
   createDeepSeekSearchMcpServer,
   DEEPSEEK_SEARCH_MCP_SERVER_NAME,
   type ProviderInstancesAccessor,
 } from "./mcp-search.js";
-import {
-  migrateLegacyDeepSeekConfig,
-  readDeepSeekProtocol,
-  resolveDeepSeekBaseUrl,
-  resolveDeepSeekOpenAiBaseUrl,
-} from "./migrate.js";
 
 export const DEEPSEEK_PROVIDER_ID = "deepseek";
 
@@ -78,10 +77,67 @@ export function parseDeepSeekCatalogPayload(payload: unknown): ModelProfile[] {
   return profiles;
 }
 
+type DeepSeekThinkingWireType = "enabled" | "disabled";
+
+function supportsDeepSeekThinkingSwitch(request: {
+  model: { name: string; profile?: ModelProfile };
+}): boolean {
+  const thinking = request.model.profile?.thinking;
+  if (thinking !== undefined && "switchable" in thinking && thinking.switchable === true) {
+    return true;
+  }
+  const knowledge = lookupModelKnowledge(request.model.name);
+  return knowledge?.supportsThinkingSwitch === true || knowledge?.thinkingSwitch !== undefined;
+}
+
+export function resolveDeepSeekThinkingType(request: {
+  purpose: ProviderTurnRequest["purpose"];
+  model: { name: string; profile?: ModelProfile };
+  knobs?: { thinking?: boolean };
+}): DeepSeekThinkingWireType | undefined {
+  if (!supportsDeepSeekThinkingSwitch(request)) {
+    return undefined;
+  }
+  if (request.purpose === "code-completion") {
+    return "disabled";
+  }
+  if (request.knobs?.thinking === true) {
+    return "enabled";
+  }
+  if (request.knobs?.thinking === false) {
+    return "disabled";
+  }
+  return undefined;
+}
+
+function createDeepSeekThinkingBodyFetch(
+  baseFetch: typeof globalThis.fetch,
+  thinkingType: DeepSeekThinkingWireType,
+): typeof globalThis.fetch {
+  return async (input, init) => {
+    if (typeof init?.body !== "string") {
+      return baseFetch(input, init);
+    }
+    try {
+      const body = JSON.parse(init.body) as JsonValue;
+      if (!isJsonObject(body)) {
+        return baseFetch(input, init);
+      }
+      return baseFetch(input, {
+        ...init,
+        body: JSON.stringify({
+          ...body,
+          thinking: { type: thinkingType },
+        }),
+      });
+    } catch {
+      return baseFetch(input, init);
+    }
+  };
+}
+
 function createDeepSeekInstance(ctx: ProviderInstanceContext): ProviderInstance {
-  const protocol = readDeepSeekProtocol(ctx.config);
   const baseUrl = resolveDeepSeekBaseUrl(ctx.config);
-  const modelsBaseUrl = resolveDeepSeekOpenAiBaseUrl(ctx.config);
 
   const requireApiKey = async (): Promise<string> => {
     const key = (await ctx.credentials.get("apiKey"))?.trim();
@@ -95,29 +151,43 @@ function createDeepSeekInstance(ctx: ProviderInstanceContext): ProviderInstance 
     return key;
   };
 
-  const facets =
-    protocol === "messages"
-      ? createMessagesPreset(ctx, {
-          baseUrl,
-          apiKey: requireApiKey,
-        })
-      : protocol === "responses"
-        ? createResponsesPreset(ctx, {
-            baseUrl,
-            apiKey: requireApiKey,
-            storedState: false,
-          })
-        : createChatCompletionsPreset(ctx, {
-            name: "deepseek",
-            baseUrl,
-            apiKey: requireApiKey,
-          });
+  const makeChatFacets = (thinkingType?: DeepSeekThinkingWireType) =>
+    createChatCompletionsPreset(ctx, {
+      name: "deepseek",
+      baseUrl,
+      apiKey: requireApiKey,
+      fetch: thinkingType ? createDeepSeekThinkingBodyFetch(ctx.fetch, thinkingType) : ctx.fetch,
+      buildProviderOptions: (request) => {
+        if (request.purpose === "code-completion" || thinkingType === "disabled") {
+          return { deepseek: { reasoningEffort: undefined } };
+        }
+        return undefined;
+      },
+    });
+
+  const defaultFacets = makeChatFacets();
+  const facets = {
+    chat: {
+      streamTurn(request: ProviderTurnRequest) {
+        const thinkingType = resolveDeepSeekThinkingType(request);
+        const target = thinkingType ? makeChatFacets(thinkingType) : defaultFacets;
+        return target.chat.streamTurn(request);
+      },
+    },
+    jsonSchema: {
+      generate(request: Parameters<NonNullable<ProviderInstance["jsonSchema"]>["generate"]>[0]) {
+        const thinkingType = resolveDeepSeekThinkingType(request);
+        const target = thinkingType ? makeChatFacets(thinkingType) : defaultFacets;
+        return target.jsonSchema.generate(request);
+      },
+    },
+  };
 
   async function fetchModelsPayload(signal: AbortSignal): Promise<unknown> {
     const apiKey = await requireApiKey();
     let response: Response;
     try {
-      response = await ctx.fetch(`${modelsBaseUrl}/models`, {
+      response = await ctx.fetch(`${baseUrl}/models`, {
         method: "GET",
         headers: {
           Accept: "application/json",
@@ -170,9 +240,6 @@ function createDeepSeekInstance(ctx: ProviderInstanceContext): ProviderInstance 
 export const deepseekProvider: ProviderImplementation = {
   createInstance(ctx) {
     return createDeepSeekInstance(ctx);
-  },
-  migrateLegacyConfig(input) {
-    return migrateLegacyDeepSeekConfig(input);
   },
 };
 
