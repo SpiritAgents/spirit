@@ -12,13 +12,7 @@ import { loadBaseConfig } from "../src/config.js";
 import { hasResolvableCredentials, setKeyringStoreForTests } from "@spiritagent/config/credentials";
 import { providerInternalKeyAccount } from "@spiritagent/config/credentials";
 import { resolveTransportConfig } from "@spiritagent/config/resolve-transport";
-import {
-  validateAzureSetup,
-  validateBedrockCredentials,
-  validateCustomSetup,
-  validateModelName,
-  buildProviderSetupResult,
-} from "../src/setup/provider-wizard.js";
+import { validateConnectFormField, validateModelName } from "../src/setup/provider-wizard.js";
 import { openAiProvider, v1ConfigFixture } from "./fixtures/v1-config.js";
 
 test("buildTerminalAuthMethod declares terminal setup args", () => {
@@ -235,22 +229,20 @@ test("resolveTransportConfig reads shared config and keyring", () => {
   }
 });
 
-test("setup validation helpers catch missing fields", () => {
+test("setup validation helpers catch missing required connectForm fields", () => {
   assert.ok(validateModelName(""));
-  assert.ok(validateBedrockCredentials({ awsRegion: "us-east-1" }));
-  assert.ok(validateAzureSetup({ azureResourceName: "my-resource", apiKey: "k", modelName: "" }));
+  assert.equal(validateModelName("synth-model"), undefined);
+  assert.ok(
+    validateConnectFormField(
+      { key: "endpoint", kind: "url", target: "config", label: "Endpoint", required: true },
+      "not-a-url",
+    ),
+  );
   assert.equal(
-    validateCustomSetup({ apiBase: "https://example.com/v1", apiKey: "k", modelName: "m" }),
+    validateConnectFormField(
+      { key: "endpoint", kind: "url", target: "config", label: "Endpoint", required: true },
+      "https://example.com/v1",
+    ),
     undefined,
   );
-});
-
-test("buildProviderSetupResult materializes the preset entry", () => {
-  const setup = buildProviderSetupResult({
-    provider: "openai",
-    modelName: "gpt-4o-mini",
-  });
-  assert.equal(setup.materialize.presetId, "openai");
-  assert.deepEqual(setup.activeModel, { providerId: "openai", name: "gpt-4o-mini" });
-  assert.equal(setup.models?.[0]?.name, "gpt-4o-mini");
 });

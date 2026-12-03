@@ -1,19 +1,24 @@
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
+
+import type { HostExtensionConnectFormField } from "@spiritagent/extensions";
 import {
-  CUSTOM_PROVIDER_PRESET_ID,
-  findProviderPreset,
-  materializeProviderPreset,
-  type MaterializeProviderPresetInput,
-} from "@spiritagent/agent-core/provider-presets";
-import type {
-  ModelEntry,
-  ProviderOptions,
-  ProviderSetupResult,
-  SpiritTransportKind,
-} from "@spiritagent/config";
-import {
-  isValidCloudflareAccountId,
-  isValidCloudflareGatewayId,
-} from "@spiritagent/agent-core/cloudflare-ai-gateway-resource";
+  isConnectFormFieldVisible,
+  validateProviderConfigAgainstSchema,
+  type JsonPrimitive,
+  type ModelCapability,
+  type ModelProfile,
+  type ModelProfileOverride,
+  type ProviderConfigSchema,
+} from "@spiritagent/provider";
+import type { ProviderContributionSummary } from "@spiritagent/provider-host";
+
+export interface TextFieldResolveOptions {
+  readFileText?: (filePath: string) => string;
+}
+
+export type ResolvedTextFieldResult = { ok: true; value: string } | { ok: false; error: string };
 
 export function validateModelName(modelName: string): string | undefined {
   const trimmed = modelName.trim();
@@ -23,222 +28,224 @@ export function validateModelName(modelName: string): string | undefined {
   return undefined;
 }
 
-export function validateApiKeyRequired(provider: string, apiKey: string): string | undefined {
-  if (provider === "amazon-bedrock" || provider === "google-vertex-ai" || provider === "custom") {
-    return undefined;
-  }
-  if (!apiKey.trim()) {
-    return "API key is required for this provider.";
-  }
-  return undefined;
-}
-
-export function validateBedrockCredentials(input: {
-  apiKey?: string;
-  accessKeyId?: string;
-  secretAccessKey?: string;
-  awsRegion?: string;
-}): string | undefined {
-  if (!input.awsRegion?.trim()) {
-    return "AWS region is required for Amazon Bedrock.";
-  }
-  const hasApiKey = Boolean(input.apiKey?.trim());
-  const hasIam = Boolean(input.accessKeyId?.trim() && input.secretAccessKey?.trim());
-  if (!hasApiKey && !hasIam) {
-    return "Provide either a Bedrock API key or IAM access key credentials.";
-  }
-  return undefined;
-}
-
-export function validateVertexCredentials(input: {
-  apiKey?: string;
-  clientEmail?: string;
-  privateKey?: string;
-  vertexProject?: string;
-  vertexLocation?: string;
-}): string | undefined {
-  if (!input.vertexProject?.trim() || !input.vertexLocation?.trim()) {
-    return "GCP project ID and location are required for Google Vertex AI.";
-  }
-  const hasApiKey = Boolean(input.apiKey?.trim());
-  const hasSa = Boolean(input.clientEmail?.trim() && input.privateKey?.trim());
-  if (!hasApiKey && !hasSa) {
-    return "Provide either a Vertex API key or a service account email and private key.";
-  }
-  return undefined;
-}
-
-export function validateAzureSetup(input: {
-  azureResourceName?: string;
-  apiKey?: string;
-  modelName?: string;
-}): string | undefined {
-  if (!input.azureResourceName?.trim()) {
-    return "Azure resource name is required.";
-  }
-  if (!input.apiKey?.trim()) {
-    return "Azure API key is required.";
-  }
-  if (!input.modelName?.trim()) {
-    return "Azure deployment name is required.";
-  }
-  return undefined;
-}
-
-export function validateCloudflareSetup(input: {
-  cloudflareAccountId?: string;
-  cloudflareGatewayId?: string;
-  apiKey?: string;
-}): string | undefined {
-  const accountId = input.cloudflareAccountId?.trim();
-  if (!accountId) {
-    return "Cloudflare Account ID is required.";
-  }
-  if (!isValidCloudflareAccountId(accountId)) {
-    return "Cloudflare Account ID must be a 32-character hexadecimal string.";
-  }
-  const gatewayId = input.cloudflareGatewayId?.trim();
-  if (!gatewayId) {
-    return "Cloudflare Gateway ID is required.";
-  }
-  if (!isValidCloudflareGatewayId(gatewayId)) {
-    return "Cloudflare Gateway ID is invalid.";
-  }
-  if (!input.apiKey?.trim()) {
-    return "Cloudflare API token is required.";
-  }
-  return undefined;
-}
-
-export function validateCustomSetup(input: {
-  apiBase?: string;
-  apiKey?: string;
-  modelName?: string;
-}): string | undefined {
-  if (!input.apiBase?.trim()) {
-    return "API base URL is required for custom providers.";
-  }
-  if (!input.apiKey?.trim()) {
-    return "API key is required for custom providers.";
-  }
-  if (!input.modelName?.trim()) {
-    return "Model name is required.";
-  }
-  return undefined;
-}
-
-/** Wizard form fields collected by the terminal setup flow (preset id + materialization inputs). */
-export interface WizardSetupInput {
-  provider: string;
-  modelName: string;
-  siteId?: string;
-  workspaceId?: string;
-  awsRegion?: string;
-  azureResourceName?: string;
-  cloudflareAccountId?: string;
-  cloudflareGatewayId?: string;
-  vertexProject?: string;
-  vertexLocation?: string;
-  apiBaseOverride?: string;
-}
-
-/** The wizard's materialization input: site/workspace/template values resolve to the final apiBase. */
-export function buildMaterializeInput(input: WizardSetupInput): MaterializeProviderPresetInput {
-  const templateValues: Record<string, string> = {};
-  if (input.awsRegion?.trim()) {
-    templateValues["awsRegion"] = input.awsRegion.trim();
-  }
-  if (input.azureResourceName?.trim()) {
-    templateValues["resourceName"] = input.azureResourceName.trim();
-  }
-  if (input.cloudflareAccountId?.trim()) {
-    templateValues["accountId"] = input.cloudflareAccountId.trim();
-  }
-  if (input.vertexProject?.trim()) {
-    templateValues["project"] = input.vertexProject.trim();
-  }
-  if (input.vertexLocation?.trim()) {
-    templateValues["location"] = input.vertexLocation.trim();
-  }
-  return {
-    presetId: input.provider,
-    ...(input.siteId ? { siteId: input.siteId } : {}),
-    ...(input.workspaceId?.trim() ? { workspaceId: input.workspaceId.trim() } : {}),
-    ...(input.apiBaseOverride?.trim() ? { apiBaseOverride: input.apiBaseOverride.trim() } : {}),
-    ...(Object.keys(templateValues).length > 0 ? { templateValues } : {}),
-  };
-}
-
-/** The apiBase the wizard would persist for the given inputs (prompt-time preview/listing). */
-export function resolveWizardApiBase(input: WizardSetupInput): string {
-  return materializeProviderPreset(buildMaterializeInput(input)).apiBase;
-}
-
-/** The default transport of a preset (`openai-compatible` for custom/unknown ids). */
-export function resolveSetupTransportKind(provider: string): SpiritTransportKind {
-  if (provider === CUSTOM_PROVIDER_PRESET_ID) {
-    return "openai-compatible";
-  }
-  return findProviderPreset(provider)?.defaultTransport ?? "openai-compatible";
-}
-
-/** Wizard-owned transport options (Bedrock region / Vertex project+location). */
-function buildSetupOptions(input: WizardSetupInput): ProviderOptions | undefined {
-  if (input.provider === "amazon-bedrock") {
-    const awsRegion = input.awsRegion?.trim();
-    return awsRegion ? { awsRegion } : undefined;
-  }
-  if (input.provider === "google-vertex-ai") {
-    const options: ProviderOptions = {};
-    if (input.vertexProject?.trim()) {
-      options.project = input.vertexProject.trim();
+/**
+ * Resolves a `text` connectForm input: a value starting with `@` (e.g. `@/path/to/file` or
+ * `@~/key.pem`) reads UTF-8 file contents; all other inputs are used inline as entered.
+ */
+export function resolveTextFieldValue(
+  raw: string,
+  options: TextFieldResolveOptions = {},
+): ResolvedTextFieldResult {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("@") && trimmed.length > 1) {
+    const rawPath = trimmed.slice(1).trim();
+    if (!rawPath) {
+      return { ok: false, error: "File path after '@' cannot be empty." };
     }
-    if (input.vertexLocation?.trim()) {
-      options.location = input.vertexLocation.trim();
+    const expandedPath =
+      rawPath === "~"
+        ? homedir()
+        : rawPath.startsWith("~/") || rawPath.startsWith("~\\")
+          ? path.join(homedir(), rawPath.slice(2))
+          : rawPath;
+    const readText = options.readFileText ?? ((filePath: string) => readFileSync(filePath, "utf8"));
+    try {
+      return { ok: true, value: readText(expandedPath) };
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      return { ok: false, error: `Could not read file "${expandedPath}": ${detail}` };
     }
-    return Object.keys(options).length > 0 ? options : undefined;
   }
-  return undefined;
+  return { ok: true, value: raw };
 }
 
 /**
- * Builds the setup payload for config `saveProviderSetup`: materialization input, wizard
- * transport options, the first model entry, and the active model ref. Credential secrets are
- * attached by the caller (`credentials`).
+ * Parses a validated raw terminal prompt answer into its typed JSON primitive according to the
+ * `connectForm` field kind. Empty optional inputs return `undefined` so they are omitted.
  */
-export function buildProviderSetupResult(input: WizardSetupInput): ProviderSetupResult {
-  const name = input.modelName.trim();
-  const materialize = buildMaterializeInput(input);
-  const providerId = materializeProviderPreset(materialize).id;
-  const model: ModelEntry = {
-    name,
-    capabilities: ["languageModel", "image"],
-  };
-  const options = buildSetupOptions(input);
-  return {
-    materialize,
-    ...(options ? { options } : {}),
-    models: [model],
-    activeModel: { providerId, name },
-  };
-}
-
-export function providerNeedsSiteSelection(provider: string): boolean {
-  if (provider === CUSTOM_PROVIDER_PRESET_ID) {
-    return false;
+export function parseConnectFormFieldValue(
+  field: Pick<HostExtensionConnectFormField, "kind">,
+  rawValue: string | boolean,
+  options: TextFieldResolveOptions = {},
+): JsonPrimitive | undefined {
+  if (field.kind === "boolean") {
+    return Boolean(rawValue);
   }
-  return findProviderPreset(provider)?.sites !== undefined;
+
+  const rawText = typeof rawValue === "string" ? rawValue : String(rawValue);
+  if (field.kind === "number") {
+    const trimmed = rawText.trim();
+    if (!trimmed) {
+      return undefined;
+    }
+    return Number(trimmed);
+  }
+
+  if (field.kind === "text") {
+    const resolved = resolveTextFieldValue(rawText, options);
+    if (!resolved.ok) {
+      throw new Error(resolved.error);
+    }
+    return resolved.value.trim().length > 0 ? resolved.value : undefined;
+  }
+
+  const trimmed = rawText.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
 }
 
-export function listSiteOptions(provider: string): Array<{ value: string; name: string }> {
-  const preset = provider === CUSTOM_PROVIDER_PRESET_ID ? undefined : findProviderPreset(provider);
-  return (preset?.sites?.items ?? []).map((site) => ({
-    value: site.id,
-    name: site.label,
-  }));
+/**
+ * Validates one `connectForm` field value against its `required` flag, field `kind` constraints,
+ * and matching property in the contribution's static `configSchema`.
+ */
+export function validateConnectFormField(
+  field: HostExtensionConnectFormField,
+  rawValue: string | boolean,
+  configSchema?: ProviderConfigSchema,
+  options: TextFieldResolveOptions = {},
+): string | undefined {
+  if (field.kind === "boolean") {
+    return typeof rawValue === "boolean" ? undefined : `${field.label} must be a boolean.`;
+  }
+
+  const rawText = typeof rawValue === "string" ? rawValue : String(rawValue);
+  const trimmed = rawText.trim();
+
+  if (field.kind === "select") {
+    if (!trimmed) {
+      return field.required ? `${field.label} is required.` : undefined;
+    }
+    if (field.options && field.options.length > 0) {
+      const allowed = field.options.some((option) => option.value === trimmed);
+      if (!allowed) {
+        return `${field.label} must be one of the available options.`;
+      }
+    }
+    return validateFieldAgainstConfigSchema(field, trimmed, configSchema);
+  }
+
+  if (field.kind === "number") {
+    if (!trimmed) {
+      return field.required ? `${field.label} is required.` : undefined;
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) {
+      return `${field.label} must be a valid number.`;
+    }
+    const schemaProp = configSchema?.properties?.[field.key];
+    if (schemaProp?.type === "integer" && !Number.isInteger(parsed)) {
+      return `${field.label} must be an integer.`;
+    }
+    return validateFieldAgainstConfigSchema(field, parsed, configSchema);
+  }
+
+  if (field.kind === "url") {
+    if (!trimmed) {
+      return field.required ? `${field.label} is required.` : undefined;
+    }
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        return `${field.label} must be an http or https URL.`;
+      }
+    } catch {
+      return `${field.label} must be a valid URL.`;
+    }
+    return validateFieldAgainstConfigSchema(field, trimmed, configSchema);
+  }
+
+  if (field.kind === "text") {
+    const resolved = resolveTextFieldValue(rawText, options);
+    if (!resolved.ok) {
+      return resolved.error;
+    }
+    if (resolved.value.trim().length === 0) {
+      return field.required ? `${field.label} is required.` : undefined;
+    }
+    return validateFieldAgainstConfigSchema(field, resolved.value, configSchema);
+  }
+
+  // `string` and `secret`
+  if (!trimmed) {
+    return field.required ? `${field.label} is required.` : undefined;
+  }
+  return validateFieldAgainstConfigSchema(field, trimmed, configSchema);
 }
 
-export function siteNeedsWorkspaceId(provider: string, siteId: string): boolean {
-  const preset = provider === CUSTOM_PROVIDER_PRESET_ID ? undefined : findProviderPreset(provider);
-  return preset?.sites?.items.find((site) => site.id === siteId)?.requiresWorkspaceId === true;
+function validateFieldAgainstConfigSchema(
+  field: Pick<HostExtensionConnectFormField, "key" | "target">,
+  parsedValue: JsonPrimitive,
+  configSchema: ProviderConfigSchema | undefined,
+): string | undefined {
+  if (field.target !== "config" || !configSchema?.properties?.[field.key]) {
+    return undefined;
+  }
+  const singleFieldSchema: ProviderConfigSchema = {
+    type: "object",
+    properties: {
+      [field.key]: configSchema.properties[field.key]!,
+    },
+  };
+  const errors = validateProviderConfigAgainstSchema(singleFieldSchema, {
+    [field.key]: parsedValue,
+  });
+  return errors[0];
 }
+
+/** Resolves the environment variable hint declared on a credential field or its matching slot. */
+export function resolveFieldEnvHint(
+  contribution: Pick<ProviderContributionSummary, "credentialSlots">,
+  field: Pick<HostExtensionConnectFormField, "key" | "envHint">,
+): string | undefined {
+  const fromField = field.envHint?.trim();
+  if (fromField) {
+    return fromField;
+  }
+  const fromSlot = contribution.credentialSlots
+    .find((slot) => slot.key === field.key)
+    ?.envHint?.trim();
+  return fromSlot || undefined;
+}
+
+/** Formats the interactive prompt message for one `connectForm` field. */
+export function formatFieldPromptMessage(
+  field: Pick<HostExtensionConnectFormField, "kind" | "label" | "placeholder" | "required">,
+): string {
+  const hints: string[] = [];
+  if (field.kind === "text") {
+    hints.push("inline or @path/to/file");
+  }
+  if (!field.required && field.kind !== "boolean" && field.kind !== "select") {
+    hints.push("optional");
+  }
+  if (hints.length === 0) {
+    return field.label;
+  }
+  return `${field.label} (${hints.join(", ")})`;
+}
+
+/**
+ * Builds the `models[].profile` override persisted for a manually added model, carrying any
+ * non-capability metadata from `describeModel` while applying the user's selected capabilities.
+ */
+export function buildManualModelProfileOverride(
+  capabilities: readonly ModelCapability[],
+  described?: ModelProfile,
+): ModelProfileOverride {
+  const override: ModelProfileOverride = {
+    capabilities: [...capabilities],
+  };
+  if (described) {
+    if (described.displayName !== undefined) override.displayName = described.displayName;
+    if (described.contextLength !== undefined) override.contextLength = described.contextLength;
+    if (described.outputLimit !== undefined) override.outputLimit = described.outputLimit;
+    if (described.effort !== undefined) override.effort = described.effort;
+    if (described.thinking !== undefined) override.thinking = described.thinking;
+    if (described.serviceTiers !== undefined) override.serviceTiers = described.serviceTiers;
+    if (described.modes !== undefined) override.modes = described.modes;
+    if (described.applyPatch !== undefined) override.applyPatch = described.applyPatch;
+    if (described.pricing !== undefined) override.pricing = described.pricing;
+  }
+  return override;
+}
+
+export { isConnectFormFieldVisible };

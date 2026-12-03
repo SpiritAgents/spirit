@@ -1,15 +1,24 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { getLlmFetch } from "@spiritagent/agent-core";
 import { isEmptyModelRef } from "@spiritagent/config";
+import type { KeyringStore } from "@spiritagent/config/credentials";
 import {
   isLegacySpiritConfig,
   validateExtensionProviderConfigShell,
   type ExtensionSpiritConfigFile,
 } from "@spiritagent/config/provider-config";
-import { createHostExtensionManager, type HostExtensionManager } from "@spiritagent/extensions";
+import {
+  createHostExtensionManager,
+  ensureBuiltInExtensions,
+  ensureBuiltInSkills,
+  ensurePersonalMarketplace,
+  resolveBuiltInRegistryRoot,
+  type HostExtensionManager,
+} from "@spiritagent/extensions";
 import {
   createKeyringExtensionStateStore,
   type ExtensionStateStore,
@@ -143,11 +152,51 @@ export interface EmbeddedAcpProviderHost {
   dispose(): Promise<void>;
 }
 
+export interface EmbeddedAcpProviderHostOptions {
+  fetch?: typeof globalThis.fetch;
+  keyringStore?: KeyringStore;
+  env?: NodeJS.ProcessEnv;
+}
+
+/**
+ * Seeds built-in skills, personal marketplace, and default-installed built-in extensions so a
+ * standalone `spirit-acp` install with an empty `SPIRIT_DATA_DIR` works from scratch.
+ */
+export async function seedAcpBuiltInExtensions(
+  spiritDataDir: string,
+  extensionManager: Pick<HostExtensionManager, "list">,
+  options: { registryRoot?: string } = {},
+): Promise<void> {
+  await ensureBuiltInSkills(spiritDataDir);
+  await ensurePersonalMarketplace(spiritDataDir);
+  if (options.registryRoot !== undefined) {
+    await ensureBuiltInExtensions({
+      spiritDataDir,
+      hostKind: "cli",
+      manager: extensionManager,
+      registryRoot: options.registryRoot,
+    });
+    return;
+  }
+  const builtInRoot = resolveBuiltInRegistryRoot();
+  if (!existsSync(builtInRoot)) {
+    return;
+  }
+  await ensureBuiltInExtensions({
+    spiritDataDir,
+    hostKind: "cli",
+    manager: extensionManager,
+  });
+}
+
 /**
  * Boots an in-process `HostExtensionManager` + `ProviderHostRegistry` sharing `<spiritDataDir>/extensions/`,
  * `<spiritDataDir>/provider-models/`, and cross-process `O_EXCL` credential locks with Daemon.
  */
-export function createEmbeddedAcpProviderHost(spiritDataDir: string): EmbeddedAcpProviderHost {
+export function createEmbeddedAcpProviderHost(
+  spiritDataDir: string,
+  options: EmbeddedAcpProviderHostOptions = {},
+): EmbeddedAcpProviderHost {
   const extensionStateStore = createKeyringExtensionStateStore({
     spiritDataDir,
     hostKind: "cli",
@@ -160,8 +209,10 @@ export function createEmbeddedAcpProviderHost(spiritDataDir: string): EmbeddedAc
   const registry = new ProviderHostRegistry({
     spiritDataDir,
     extensionManager,
-    fetch: getLlmFetch(),
+    fetch: options.fetch ?? getLlmFetch(),
     assets: createAcpProviderAssetsAccessor(spiritDataDir),
+    ...(options.keyringStore !== undefined ? { keyringStore: options.keyringStore } : {}),
+    ...(options.env !== undefined ? { env: options.env } : {}),
   });
   return {
     extensionStateStore,
