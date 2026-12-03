@@ -1562,7 +1562,13 @@
     "tasksChanged": "Workspace tasks have changed since you last trusted them. Review the list before continuing.",
     "bothChanged": "Workspace hooks and tasks have changed since you last trusted them. Review the list before continuing.",
     "tasksSection": "Tasks that will be available",
-    "openTaskFile": "Open tasks file in default editor"
+    "openTaskFile": "Open tasks file in default editor",
+    "riskMcp": "This workspace defines MCP servers that run commands or connect to endpoints from the project. Only continue if you trust this codebase.",
+    "riskMultiple": "This workspace defines capabilities that run scripts, commands, or MCP servers from the project. Only continue if you trust this codebase.",
+    "mcpChanged": "Workspace MCP servers have changed since you last trusted them. Review the list before continuing.",
+    "multipleChanged": "Workspace capabilities have changed since you last trusted them. Review the list before continuing.",
+    "mcpSection": "MCP servers that will be available",
+    "openMcpFile": "Open MCP config file in default editor"
   },
   "webHost": {
     "error": {

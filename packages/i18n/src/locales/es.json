@@ -1528,7 +1528,13 @@
     "tasksChanged": "Las tareas del espacio de trabajo han cambiado desde la última vez que confiaste en ellas. Revisa la lista antes de continuar.",
     "bothChanged": "Los Hooks y las tareas del espacio de trabajo han cambiado desde la última vez que confiaste en ellos. Revisa la lista antes de continuar.",
     "tasksSection": "Tareas que estarán disponibles",
-    "openTaskFile": "Abrir archivo de tareas en el editor predeterminado"
+    "openTaskFile": "Abrir archivo de tareas en el editor predeterminado",
+    "riskMcp": "Este espacio de trabajo define servidores MCP que ejecutan comandos o se conectan a puntos de conexión del proyecto. Continúa solo si confías en este código.",
+    "riskMultiple": "Este espacio de trabajo define capacidades que ejecutan scripts, comandos o servidores MCP del proyecto. Continúa solo si confías en este código.",
+    "mcpChanged": "Los servidores MCP del espacio de trabajo han cambiado desde la última vez que confiaste en ellos. Revisa la lista antes de continuar.",
+    "multipleChanged": "Las capacidades del espacio de trabajo han cambiado desde la última vez que confiaste en ellas. Revisa la lista antes de continuar.",
+    "mcpSection": "Servidores MCP que estarán disponibles",
+    "openMcpFile": "Abrir archivo de configuración MCP en el editor predeterminado"
   },
   "webHost": {
     "error": {

@@ -12,7 +12,11 @@ import {
   hashRemoteControlToken,
   remoteControlDeviceLabel,
 } from "./devices.js";
-import { closeRemoteControlConnections, isRemoteControlDeviceOnline } from "./connections.js";
+import {
+  closeAllRemoteControlConnections,
+  closeRemoteControlConnections,
+  isRemoteControlDeviceOnline,
+} from "./connections.js";
 import type {
   RemoteControlConfig,
   RemoteControlDeviceRecord,
@@ -25,6 +29,7 @@ interface RemoteControlManagerOptions {
   dataDir: string;
   onStateChanged?: (state: RemoteControlState) => void;
   onConfirmationRequested?: (pairing: RemoteControlState["pendingPairing"]) => void;
+  onDeviceRevoked?: (deviceId: string) => void;
 }
 
 export type RemoteControlAccessResult =
@@ -34,6 +39,12 @@ export type RemoteControlAccessResult =
 
 export class RemoteControlManager {
   private readonly store: ConfigStore;
+  /** Live /api/events streams reported by remote HTTP host processes: instanceId -> deviceId -> connectionIds. */
+  private readonly remoteDeviceConnections = new Map<string, Map<string, Set<string>>>();
+  /** Synchronously tracks revoked device IDs to prevent in-flight reportDeviceConnection races. */
+  private readonly revokedDeviceIds = new Set<string>();
+  /** Incremented synchronously on disable() to invalidate in-flight connect reports. */
+  private disableEpoch = 0;
 
   constructor(private readonly options: RemoteControlManagerOptions) {
     this.store = createConfigStore({ dataDir: options.dataDir });
@@ -55,6 +66,9 @@ export class RemoteControlManager {
   }
 
   async disable(): Promise<RemoteControlState> {
+    this.disableEpoch += 1;
+    closeAllRemoteControlConnections();
+    this.remoteDeviceConnections.clear();
     return this.update((current) => ({
       ...current,
       enabled: false,
@@ -243,11 +257,90 @@ export class RemoteControlManager {
   }
 
   async revokeDevice(deviceId: string): Promise<RemoteControlState> {
+    this.revokedDeviceIds.add(deviceId);
     closeRemoteControlConnections(deviceId);
-    return this.update((current) => ({
+    this.clearTrackedDeviceConnections(deviceId);
+    const next = await this.update((current) => ({
       ...current,
       devices: current.devices.filter((device) => device.id !== deviceId),
     }));
+    this.options.onDeviceRevoked?.(deviceId);
+    return next;
+  }
+
+  async reportDeviceConnection(input: {
+    instanceId: string;
+    deviceId: string;
+    connectionId: string;
+    connected: boolean;
+  }): Promise<{ active: boolean }> {
+    const instanceId = input.instanceId.trim();
+    const deviceId = input.deviceId.trim();
+    const connectionId = input.connectionId.trim();
+    if (!instanceId || !deviceId || !connectionId) {
+      return { active: false };
+    }
+
+    if (input.connected) {
+      if (this.revokedDeviceIds.has(deviceId)) {
+        return { active: false };
+      }
+      const epoch = this.disableEpoch;
+      const config = await this.read();
+      // Re-check synchronously after await so a concurrent revokeDevice/disable cannot be undone.
+      if (this.revokedDeviceIds.has(deviceId) || this.disableEpoch !== epoch) {
+        return { active: false };
+      }
+      const exists = config.enabled && config.devices.some((device) => device.id === deviceId);
+      if (!exists) {
+        return { active: false };
+      }
+      const wasOnline = this.hasTrackedDeviceConnection(deviceId);
+      let byDevice = this.remoteDeviceConnections.get(instanceId);
+      if (!byDevice) {
+        byDevice = new Map();
+        this.remoteDeviceConnections.set(instanceId, byDevice);
+      }
+      let connections = byDevice.get(deviceId);
+      if (!connections) {
+        connections = new Set();
+        byDevice.set(deviceId, connections);
+      }
+      connections.add(connectionId);
+      if (!wasOnline) {
+        const state = await this.projectWithHostAvailability(await this.read());
+        if (
+          this.revokedDeviceIds.has(deviceId) ||
+          this.disableEpoch !== epoch ||
+          !state.enabled ||
+          !state.devices.some((device) => device.id === deviceId)
+        ) {
+          return { active: false };
+        }
+        this.options.onStateChanged?.(state);
+      }
+      return {
+        active: !this.revokedDeviceIds.has(deviceId) && this.disableEpoch === epoch,
+      };
+    }
+
+    const wasOnline = this.hasTrackedDeviceConnection(deviceId);
+    const byDevice = this.remoteDeviceConnections.get(instanceId);
+    const connections = byDevice?.get(deviceId);
+    if (connections) {
+      connections.delete(connectionId);
+      if (connections.size === 0) {
+        byDevice?.delete(deviceId);
+      }
+      if (byDevice?.size === 0) {
+        this.remoteDeviceConnections.delete(instanceId);
+      }
+    }
+    const isNowOnline = this.hasTrackedDeviceConnection(deviceId);
+    if (wasOnline && !isNowOnline) {
+      this.options.onStateChanged?.(await this.projectWithHostAvailability(await this.read()));
+    }
+    return { active: false };
   }
 
   async registerHost(instanceId: string, pid: number, host: string, port: number): Promise<void> {
@@ -278,6 +371,12 @@ export class RemoteControlManager {
         throw new Error("Remote Control Host is already running.");
       }
     }
+    // A new host instance is taking over; drop any stale connections tracked under dead instances.
+    for (const trackedInstanceId of this.remoteDeviceConnections.keys()) {
+      if (trackedInstanceId !== instanceId) {
+        this.remoteDeviceConnections.delete(trackedInstanceId);
+      }
+    }
     await writeFileAtomic(
       path,
       JSON.stringify({
@@ -293,18 +392,47 @@ export class RemoteControlManager {
   }
 
   async unregisterHost(instanceId: string): Promise<void> {
+    this.remoteDeviceConnections.delete(instanceId);
     const current = await readHostLease(hostLeasePath(this.options.dataDir));
     if (current?.instanceId !== instanceId) return;
     await rm(hostLeasePath(this.options.dataDir), { force: true });
     this.options.onStateChanged?.(await this.getState());
   }
 
+  private hasTrackedDeviceConnection(deviceId: string): boolean {
+    for (const byDevice of this.remoteDeviceConnections.values()) {
+      if ((byDevice.get(deviceId)?.size ?? 0) > 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private clearTrackedDeviceConnections(deviceId: string): void {
+    for (const [instanceId, byDevice] of this.remoteDeviceConnections.entries()) {
+      byDevice.delete(deviceId);
+      if (byDevice.size === 0) {
+        this.remoteDeviceConnections.delete(instanceId);
+      }
+    }
+  }
+
   private async hostAvailable(): Promise<boolean> {
     try {
       const lease = await readHostLease(hostLeasePath(this.options.dataDir));
-      if (!lease) return false;
-      if (Date.now() - lease.heartbeatAt > 30_000) return false;
-      process.kill(lease.pid, 0);
+      if (!lease) {
+        return false;
+      }
+      if (Date.now() - lease.heartbeatAt > 30_000) {
+        return false;
+      }
+      try {
+        process.kill(lease.pid, 0);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code !== "EPERM") {
+          return false;
+        }
+      }
       return true;
     } catch {
       return false;
@@ -327,7 +455,16 @@ export class RemoteControlManager {
   private async projectWithHostAvailability(
     config: RemoteControlConfig,
   ): Promise<RemoteControlState> {
-    return { ...projectState(config), hostAvailable: await this.hostAvailable() };
+    const available = await this.hostAvailable();
+    return {
+      ...projectState(
+        config,
+        (deviceId) =>
+          isRemoteControlDeviceOnline(deviceId) ||
+          (available && this.hasTrackedDeviceConnection(deviceId)),
+      ),
+      hostAvailable: available,
+    };
   }
 }
 
@@ -353,7 +490,10 @@ async function readHostLease(path: string): Promise<
   }
 }
 
-function projectState(config: RemoteControlConfig): Omit<RemoteControlState, "hostAvailable"> {
+function projectState(
+  config: RemoteControlConfig,
+  isOnline: (deviceId: string) => boolean,
+): Omit<RemoteControlState, "hostAvailable"> {
   return {
     enabled: config.enabled,
     host: config.host,
@@ -367,7 +507,7 @@ function projectState(config: RemoteControlConfig): Omit<RemoteControlState, "ho
       ...(device.lastConnectedAt ? { lastConnectedAt: device.lastConnectedAt } : {}),
       ...(device.lastUserAgent ? { lastUserAgent: device.lastUserAgent } : {}),
       ...(device.lastIp ? { lastIp: device.lastIp } : {}),
-      status: isRemoteControlDeviceOnline(device.id) ? "online" : "offline",
+      status: isOnline(device.id) ? "online" : "offline",
     })),
     ...(config.pendingPairing ? { pendingPairing: projectPending(config.pendingPairing) } : {}),
   };

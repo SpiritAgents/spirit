@@ -11,13 +11,15 @@ import {
 } from "@spiritagent/agent-core";
 
 import { mcpUserConfigPath, mcpWorkspaceConfigPath } from "@spiritagent/config/data-paths";
+import { isWorkspaceMcpTrustedSync } from "./trust.js";
 
-function readConfig(filePath: string): McpConfigFile {
+function readConfigRaw(filePath: string): { rawText: string; config: McpConfigFile } | undefined {
   try {
-    return parseMcpConfigFile(JSON.parse(readFileSync(filePath, "utf8")) as unknown);
+    const rawText = readFileSync(filePath, "utf8");
+    return { rawText, config: parseMcpConfigFile(JSON.parse(rawText) as unknown) };
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-      return { servers: {} };
+      return undefined;
     }
     if (error instanceof SyntaxError) {
       throw new McpConfigError(`Failed to parse MCP config: ${filePath}`, { cause: error });
@@ -26,6 +28,29 @@ function readConfig(filePath: string): McpConfigFile {
       cause: error instanceof Error ? error : undefined,
     });
   }
+}
+
+function readConfig(filePath: string): McpConfigFile {
+  return readConfigRaw(filePath)?.config ?? { servers: {} };
+}
+
+function readTrustedWorkspaceConfig(spiritDataDir: string, workspaceRoot: string): McpConfigFile {
+  const loaded = readConfigRaw(mcpWorkspaceConfigPath(workspaceRoot));
+  if (!loaded || Object.keys(loaded.config.servers).length === 0) {
+    return { servers: {} };
+  }
+  // Fail-closed: workspace-declared MCP servers (.spirit/mcp.json) must be explicitly trusted
+  // for their exact file content hash before they can be loaded or spawned.
+  if (
+    !isWorkspaceMcpTrustedSync({
+      spiritDataDir,
+      workspaceRoot,
+      rawText: loaded.rawText,
+    })
+  ) {
+    return { servers: {} };
+  }
+  return loaded.config;
 }
 
 export function createMcpConfigSource(
@@ -38,7 +63,7 @@ export function createMcpConfigSource(
       return {
         user: readConfig(mcpUserConfigPath(spiritDataDir)),
         workspace: includeWorkspace
-          ? readConfig(mcpWorkspaceConfigPath(workspaceRoot))
+          ? readTrustedWorkspaceConfig(spiritDataDir, workspaceRoot)
           : { servers: {} },
       };
     },

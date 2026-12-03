@@ -1,4 +1,4 @@
-import type { RemoteControlAccessResult } from "@spiritagent/remote-control";
+import type { RemoteControlAccessResult, RemoteControlState } from "@spiritagent/remote-control";
 import { sharedDesktopServerClient } from "./remote-runtime.js";
 
 export async function callDesktopRemoteControl<T = unknown>(
@@ -21,9 +21,20 @@ export function requestDesktopRemoteControlAccess(
   });
 }
 
+export function reportDesktopRemoteControlConnection(
+  dataDir: string,
+  input: { instanceId: string; deviceId: string; connectionId: string; connected: boolean },
+): Promise<{ active: boolean }> {
+  return callDesktopRemoteControl<{ active: boolean }>(dataDir, "remote.reportConnection", input);
+}
+
 export async function subscribeDesktopRemoteControl(
   dataDir: string,
-  handlers: { onUpdated?: () => void; onConfirmationRequested?: () => void },
+  handlers: {
+    onUpdated?: (state?: RemoteControlState) => void;
+    onConfirmationRequested?: () => void;
+    onDeviceRevoked?: (deviceId: string) => void;
+  },
 ): Promise<() => void> {
   let stopped = false;
   let attaching = false;
@@ -36,9 +47,17 @@ export async function subscribeDesktopRemoteControl(
     try {
       const client = await sharedDesktopServerClient(dataDir);
       unsubscribeNotifications = client.onNotification((notification) => {
-        if (notification.method === "remote.updated") handlers.onUpdated?.();
+        if (notification.method === "remote.updated") {
+          handlers.onUpdated?.(notification.params as RemoteControlState | undefined);
+        }
         if (notification.method === "remote.confirmationRequested") {
           handlers.onConfirmationRequested?.();
+        }
+        if (notification.method === "remote.deviceRevoked") {
+          const deviceId = (notification.params as { deviceId?: unknown } | undefined)?.deviceId;
+          if (typeof deviceId === "string" && deviceId.trim()) {
+            handlers.onDeviceRevoked?.(deviceId.trim());
+          }
         }
       });
       client.onDisconnect(() => {

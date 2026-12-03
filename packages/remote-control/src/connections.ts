@@ -21,6 +21,14 @@ export function closeRemoteControlConnections(deviceId: string): void {
   closeConnections(deviceId);
 }
 
+export function closeUnlistedRemoteControlConnections(allowedDeviceIds: ReadonlySet<string>): void {
+  for (const deviceId of activeConnections.keys()) {
+    if (!allowedDeviceIds.has(deviceId)) {
+      closeConnections(deviceId);
+    }
+  }
+}
+
 export function closeAllRemoteControlConnections(): void {
   for (const deviceId of activeConnections.keys()) closeConnections(deviceId);
 }

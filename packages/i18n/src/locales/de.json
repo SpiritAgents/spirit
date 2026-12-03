@@ -1528,7 +1528,13 @@
     "tasksChanged": "Workspace-Tasks haben sich seit Ihrer letzten Zustimmung geändert. Überprüfen Sie die Liste, bevor Sie fortfahren.",
     "bothChanged": "Workspace-Hooks und -Tasks haben sich seit Ihrer letzten Zustimmung geändert. Überprüfen Sie die Liste, bevor Sie fortfahren.",
     "tasksSection": "Tasks, die verfügbar werden",
-    "openTaskFile": "Tasks-Datei im Standard-Editor öffnen"
+    "openTaskFile": "Tasks-Datei im Standard-Editor öffnen",
+    "riskMcp": "Dieser Arbeitsbereich definiert MCP-Server, die Befehle aus dem Projekt ausführen oder sich mit Endpunkten verbinden. Fahren Sie nur fort, wenn Sie dieser Codebasis vertrauen.",
+    "riskMultiple": "Dieser Arbeitsbereich definiert Funktionen, die Skripte, Befehle oder MCP-Server aus dem Projekt ausführen. Fahren Sie nur fort, wenn Sie dieser Codebasis vertrauen.",
+    "mcpChanged": "Die MCP-Server des Arbeitsbereichs haben sich seit Ihrer letzten Vertrauensentscheidung geändert. Prüfen Sie die Liste, bevor Sie fortfahren.",
+    "multipleChanged": "Die Arbeitsbereichsfunktionen haben sich seit Ihrer letzten Vertrauensentscheidung geändert. Prüfen Sie die Liste, bevor Sie fortfahren.",
+    "mcpSection": "Verfügbare MCP-Server",
+    "openMcpFile": "MCP-Konfigurationsdatei im Standardeditor öffnen"
   },
   "webHost": {
     "error": {

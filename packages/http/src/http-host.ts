@@ -1,4 +1,5 @@
 import { product } from "@spiritagent/product";
+import { randomUUID } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { isIP, type AddressInfo } from "node:net";
@@ -13,6 +14,7 @@ import {
 import type { RemoteControlAccessResult } from "@spiritagent/remote-control";
 import {
   closeAllDesktopWebHostDeviceConnections,
+  closeDesktopWebHostDeviceConnections,
   registerDesktopWebHostDeviceConnection,
 } from "./web-host-state.js";
 
@@ -49,6 +51,12 @@ export interface DesktopHttpAuthOptions {
     token: string,
     metadata: { userAgent?: string; ip?: string; recordConnection?: boolean },
   ): Promise<RemoteControlAccessResult>;
+  onConnectionChanged?(event: {
+    deviceId: string;
+    connectionId: string;
+    connected: boolean;
+  }): Promise<{ active: boolean } | void>;
+  onDeviceRevoked?(listener: (deviceId: string) => void): () => void;
 }
 
 export interface DesktopHttpStaticOptions {
@@ -78,6 +86,7 @@ export function createDesktopHttpHost(options: DesktopHttpHostOptions): DesktopH
   const logger = options.logger ?? console;
   let server: Server | undefined;
   let sandboxServer: Server | undefined;
+  let unsubscribeDeviceRevoked: (() => void) | undefined;
   let activeSandboxPort: number | undefined;
   let activeMainPort: number | undefined;
   let state: DesktopHttpHostState = {
@@ -97,6 +106,11 @@ export function createDesktopHttpHost(options: DesktopHttpHostOptions): DesktopH
       if (server?.listening) {
         return { ...state };
       }
+
+      unsubscribeDeviceRevoked?.();
+      unsubscribeDeviceRevoked = options.auth.onDeviceRevoked?.((deviceId) => {
+        closeDesktopWebHostDeviceConnections(deviceId);
+      });
 
       const nextServer = createServer(
         createDesktopHttpRequestHandler({
@@ -150,6 +164,8 @@ export function createDesktopHttpHost(options: DesktopHttpHostOptions): DesktopH
         logger.log(`${product.name} desktop web host listening on ${state.url}`);
         return { ...state };
       } catch (error) {
+        unsubscribeDeviceRevoked?.();
+        unsubscribeDeviceRevoked = undefined;
         await Promise.allSettled([closeServer(nextSandboxServer), closeServer(nextServer)]);
         const message = error instanceof Error ? error.message : String(error);
         state = {
@@ -166,6 +182,8 @@ export function createDesktopHttpHost(options: DesktopHttpHostOptions): DesktopH
       }
     },
     async stop() {
+      unsubscribeDeviceRevoked?.();
+      unsubscribeDeviceRevoked = undefined;
       const current = server;
       const currentSandbox = sandboxServer;
       if (!current && !currentSandbox) {
@@ -272,8 +290,17 @@ export function createDesktopHttpRequestHandler({
 
       writeJson(request, response, 404, { error: `Unknown route: ${request.method} ${pathname}` });
     } catch (error) {
+      const statusCode =
+        typeof error === "object" &&
+        error !== null &&
+        "statusCode" in error &&
+        typeof (error as { statusCode?: unknown }).statusCode === "number" &&
+        (error as { statusCode: number }).statusCode >= 400 &&
+        (error as { statusCode: number }).statusCode < 600
+          ? (error as { statusCode: number }).statusCode
+          : 500;
       const message = error instanceof Error ? error.message : String(error);
-      writeJson(request, response, 500, { error: message });
+      writeJson(request, response, statusCode, { error: message });
     }
   };
 }
@@ -321,34 +348,83 @@ async function handleApiRequest({
       writeJson(request, response, 404, { error: "Host updates are unavailable." });
       return;
     }
+    const connectionId = randomUUID();
+    let closed = false;
+    let unregisterConnection = () => {};
+    let unsubscribe = () => {};
+    let reportedConnected = false;
+
+    const closeStream = () => {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      unregisterConnection();
+      unsubscribe();
+      if (reportedConnected) {
+        reportedConnected = false;
+        void auth
+          .onConnectionChanged?.({ deviceId: device.id, connectionId, connected: false })
+          .catch(() => undefined);
+      }
+    };
+
+    const forceCloseResponse = () => {
+      closeStream();
+      if (!response.writableEnded) {
+        response.end();
+      }
+      if (!response.destroyed) {
+        response.destroy();
+      }
+    };
+
+    unregisterConnection = registerDesktopWebHostDeviceConnection(device.id, forceCloseResponse);
+    if (closed) {
+      return;
+    }
+
+    if (auth.onConnectionChanged) {
+      const status = await auth
+        .onConnectionChanged({ deviceId: device.id, connectionId, connected: true })
+        .catch(() => undefined);
+      if (closed) {
+        if (status?.active === true) {
+          void auth
+            .onConnectionChanged({ deviceId: device.id, connectionId, connected: false })
+            .catch(() => undefined);
+        }
+        return;
+      }
+      if (status?.active === false) {
+        forceCloseResponse();
+        return;
+      }
+      reportedConnected = true;
+    }
+
     response.writeHead(200, {
       "Content-Type": "application/x-ndjson; charset=utf-8",
       "Cache-Control": "no-cache, no-transform",
       Connection: "keep-alive",
     });
     response.write("\n");
-    let unregisterConnection = () => {};
-    const unsubscribe = subscribeHostUpdates((snapshot) => {
-      if (!response.destroyed) {
+    unsubscribe = subscribeHostUpdates((snapshot) => {
+      if (!closed && !response.destroyed && !response.writableEnded) {
         response.write(`${JSON.stringify(withHttpSandboxUrl(snapshot, sandboxUrl))}\n`);
       }
     });
     await new Promise<void>((resolve) => {
-      let closed = false;
-      const close = () => {
-        if (closed) {
-          return;
-        }
-        closed = true;
-        unregisterConnection();
-        unsubscribe();
+      const finish = () => {
+        closeStream();
         resolve();
       };
-      response.once("close", close);
-      request.once("aborted", close);
-      unregisterConnection = registerDesktopWebHostDeviceConnection(device.id, () => {
-        response.end();
-      });
+      if (closed || response.destroyed || response.writableEnded) {
+        finish();
+        return;
+      }
+      response.once("close", finish);
+      request.once("aborted", finish);
     });
     return;
   }

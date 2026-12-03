@@ -5,9 +5,12 @@ import path from "node:path";
 import { expect, test } from "vitest";
 import { createHostMcpService, createMcpConfigSource } from "./mcp-config-source.js";
 import { McpRegistry } from "./registry.js";
+import { applyWorkspaceMcpTrustDecision, computeWorkspaceMcpContentHash } from "./trust.js";
 import { mcpUserConfigPath, mcpWorkspaceConfigPath } from "@spiritagent/config/data-paths";
+import { clearWorkspaceCapabilityTrustSessionForTests } from "@spiritagent/config/workspace-trust";
 
-test("MCP reads the injected daemon root and workspace configuration without ambient discovery", async () => {
+test("MCP reads the injected daemon root and gates workspace configuration behind trust", async () => {
+  clearWorkspaceCapabilityTrustSessionForTests();
   const root = await mkdtemp(path.join(tmpdir(), "product-mcp-"));
   try {
     const userRoot = path.join(root, "daemon-user");
@@ -22,15 +25,28 @@ test("MCP reads the injected daemon root and workspace configuration without amb
         servers: { shared: { transport: { type: "stdio", command: "user-command" } } },
       }),
     );
-    await writeFile(
-      workspaceFile,
-      JSON.stringify({
-        servers: { shared: { transport: { type: "stdio", command: "workspace-command" } } },
-      }),
-    );
+    const workspaceRaw = JSON.stringify({
+      servers: { shared: { transport: { type: "stdio", command: "workspace-command" } } },
+    });
+    await writeFile(workspaceFile, workspaceRaw);
     const source = createMcpConfigSource(userRoot, workspaceRoot);
     assert.notEqual(source.scopeKey, createMcpConfigSource(secondRoot, workspaceRoot).scopeKey);
     assert.deepEqual(source.read(false).workspace, { servers: {} });
+
+    // Before workspace trust is granted, workspace MCP servers stay excluded (fail-closed).
+    assert.deepEqual(source.read(true).workspace, { servers: {} });
+    const untrustedService = createHostMcpService(workspaceRoot, userRoot);
+    expect(await untrustedService.listServers()).toMatchObject([
+      { scope: "user", transport: { command: "user-command" } },
+    ]);
+
+    // Once workspace trust is granted for the exact content hash, workspace servers load.
+    await applyWorkspaceMcpTrustDecision({
+      spiritDataDir: userRoot,
+      workspaceRoot,
+      contentHash: computeWorkspaceMcpContentHash(workspaceRaw),
+      decision: "alwaysTrust",
+    });
     const service = createHostMcpService(workspaceRoot, userRoot);
     const servers = await service.listServers();
     assert.equal(servers.length, 1);
@@ -48,6 +64,7 @@ test("MCP reads the injected daemon root and workspace configuration without amb
       workspace: { servers: {} },
     });
   } finally {
+    clearWorkspaceCapabilityTrustSessionForTests();
     await rm(root, { recursive: true, force: true });
   }
 });

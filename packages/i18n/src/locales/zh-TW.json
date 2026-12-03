@@ -1528,7 +1528,13 @@
     "tasksChanged": "工作區任務自你上次信任後已變更。繼續前請檢閱清單。",
     "bothChanged": "工作區掛鉤與任務自你上次信任後已變更。繼續前請檢閱清單。",
     "tasksSection": "將可用的任務",
-    "openTaskFile": "在預設編輯器中開啟任務檔案"
+    "openTaskFile": "在預設編輯器中開啟任務檔案",
+    "riskMcp": "此工作區定義了將執行專案內命令或連線端點的 MCP 伺服器。僅在你信任該程式碼庫時繼續。",
+    "riskMultiple": "此工作區定義了將執行專案內腳本、命令或 MCP 伺服器的工作區能力。僅在你信任該程式碼庫時繼續。",
+    "mcpChanged": "自上次信任以來，工作區 MCP 伺服器已變更。請在繼續前複查清單。",
+    "multipleChanged": "自上次信任以來，工作區能力已變更。請在繼續前複查清單。",
+    "mcpSection": "將可用的 MCP 伺服器",
+    "openMcpFile": "在預設編輯器中開啟 MCP 設定檔"
   },
   "webHost": {
     "error": {

@@ -1537,7 +1537,13 @@
     "tasksChanged": "自上次信任以来，工作区任务已变更。请在继续前复查列表。",
     "bothChanged": "自上次信任以来，工作区挂钩与任务已变更。请在继续前复查列表。",
     "tasksSection": "将可用的任务",
-    "openTaskFile": "在默认编辑器中打开任务文件"
+    "openTaskFile": "在默认编辑器中打开任务文件",
+    "riskMcp": "此工作区定义了将执行项目内命令或连接端点的 MCP 服务器。仅在你信任该代码库时继续。",
+    "riskMultiple": "此工作区定义了将执行项目内脚本、命令或 MCP 服务器的工作区能力。仅在你信任该代码库时继续。",
+    "mcpChanged": "自上次信任以来，工作区 MCP 服务器已变更。请在继续前复查列表。",
+    "multipleChanged": "自上次信任以来，工作区能力已变更。请在继续前复查列表。",
+    "mcpSection": "将可用的 MCP 服务器",
+    "openMcpFile": "在默认编辑器中打开 MCP 配置文件"
   },
   "webHost": {
     "error": {
