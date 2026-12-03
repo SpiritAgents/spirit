@@ -28,6 +28,8 @@ export type RipgrepSearchOptions = {
   fileType?: string;
   includeIgnored?: boolean;
   multiline?: boolean;
+  /** Optional predicate to exclude matched paths (e.g., permission.read_file deny rules) before capping. */
+  isPathExcluded?: (relativePath: string) => boolean;
 };
 
 export type RipgrepSearchResult = {
@@ -235,8 +237,9 @@ function consumeRipgrepStdoutLines(params: {
   workspaceRoot: string;
   matches: RipgrepMatch[];
   maxMatches: number | undefined;
+  isPathExcluded?: (relativePath: string) => boolean;
 }): { stdoutBuffer: string; limitReached: boolean } {
-  let { stdoutBuffer, workspaceRoot, matches, maxMatches } = params;
+  let { stdoutBuffer, workspaceRoot, matches, maxMatches, isPathExcluded } = params;
   let limitReached = false;
   let newlineIndex = stdoutBuffer.indexOf("\n");
 
@@ -244,7 +247,11 @@ function consumeRipgrepStdoutLines(params: {
     const line = stdoutBuffer.slice(0, newlineIndex);
     stdoutBuffer = stdoutBuffer.slice(newlineIndex + 1);
     const parsed = parseRipgrepJsonMatchLine(line, workspaceRoot);
-    if (parsed && appendMatchWithinLimit(matches, parsed, maxMatches)) {
+    if (
+      parsed &&
+      !isPathExcluded?.(parsed.relativePath) &&
+      appendMatchWithinLimit(matches, parsed, maxMatches)
+    ) {
       limitReached = true;
       break;
     }
@@ -284,6 +291,7 @@ export async function runRipgrepSearch(
       workspaceRoot: options.workspaceRoot,
       matches,
       maxMatches,
+      ...(options.isPathExcluded ? { isPathExcluded: options.isPathExcluded } : {}),
     });
     stdoutBuffer = consumed.stdoutBuffer;
     if (consumed.limitReached) {
@@ -300,7 +308,11 @@ export async function runRipgrepSearch(
 
   if (!limitReached) {
     const trailing = parseRipgrepJsonMatchLine(stdoutBuffer, options.workspaceRoot);
-    if (trailing && appendMatchWithinLimit(matches, trailing, maxMatches)) {
+    if (
+      trailing &&
+      !options.isPathExcluded?.(trailing.relativePath) &&
+      appendMatchWithinLimit(matches, trailing, maxMatches)
+    ) {
       limitReached = true;
     }
   }

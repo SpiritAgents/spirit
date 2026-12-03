@@ -209,6 +209,33 @@ test("read_file: relative patterns match workspace-internal paths only", () => {
   assert.equal(outside.matched, undefined);
 });
 
+test("read_file: relative patterns match workspace entries starting with .. without matching parent escapes", () => {
+  const workspaceRoot = abs("tmp", "perm-test-workspace");
+  const rules: PermissionDomainRules = { "..secret": "deny", "..dir/*": "deny" };
+
+  const insideFile = evaluateReadFilePermission(path.join(workspaceRoot, "..secret"), rules, {
+    workspaceRoot,
+  });
+  assert.equal(insideFile.verdict, "deny");
+  assert.deepEqual(insideFile.matched, { pattern: "..secret", action: "deny" });
+
+  const insideNested = evaluateReadFilePermission(
+    path.join(workspaceRoot, "..dir", "key.pem"),
+    rules,
+    { workspaceRoot },
+  );
+  assert.equal(insideNested.verdict, "deny");
+  assert.deepEqual(insideNested.matched, { pattern: "..dir/*", action: "deny" });
+
+  const parentEscape = evaluateReadFilePermission(
+    path.resolve(workspaceRoot, "..", "..secret"),
+    rules,
+    { workspaceRoot },
+  );
+  assert.equal(parentEscape.verdict, "ask");
+  assert.equal(parentEscape.matched, undefined);
+});
+
 test("read_file: leading-wildcard patterns match canonical paths anywhere", () => {
   const workspaceRoot = abs("tmp", "perm-test-workspace");
   const rules: PermissionDomainRules = { "*/.env*": "deny" };

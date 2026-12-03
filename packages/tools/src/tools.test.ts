@@ -3,7 +3,7 @@ import { test } from "vitest";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -2181,6 +2181,103 @@ test("edit_file writes $ replacement patterns verbatim without String.prototype.
     );
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
+  }
+});
+
+test("grep and glob enforce permission.read_file deny rules and handle symlinked workspace roots and ..-prefixed names", async () => {
+  const base = await createCanonicalTempDir("spirit-host-tools-grep-deny-");
+  const realWorkspace = join(base, "real-ws");
+  const linkWorkspace = join(base, "link-ws");
+  const spiritDataDir = join(base, ".spirit-data");
+
+  try {
+    await mkdir(realWorkspace, { recursive: true });
+    await mkdir(spiritDataDir, { recursive: true });
+    await symlink(realWorkspace, linkWorkspace, process.platform === "win32" ? "junction" : "dir");
+
+    await writeFile(join(realWorkspace, ".env"), "API_KEY=secret-env-value\n", "utf8");
+    await writeFile(join(realWorkspace, ".gitignore"), ".env\n", "utf8");
+    await writeFile(join(realWorkspace, "..secret"), "API_KEY=secret-doubledot-value\n", "utf8");
+    await writeFile(join(realWorkspace, "ask.txt"), "API_KEY=ask-only-value\n", "utf8");
+    await writeFile(join(realWorkspace, "public.txt"), "API_KEY=public-value\n", "utf8");
+
+    await writePermissionConfig(spiritDataDir, {
+      read_file: {
+        ".env": "deny",
+        "..secret": "deny",
+        "ask.txt": "ask",
+      },
+    });
+
+    const service = new NodeHostToolService({
+      workspaceRoot: linkWorkspace,
+      spiritDataDir,
+    });
+
+    // Relative deny rules must still apply when workspaceRoot is a symlink (e.g. macOS /var -> /private/var).
+    const readEnv = await service.authorize({
+      name: "read_file",
+      path: join(linkWorkspace, ".env"),
+    });
+    assert.equal(readEnv.kind, "denied");
+
+    // Workspace entries starting with `..` (like `..secret`) are inside the workspace, not parent escapes.
+    const readDoubleDot = await service.authorize({
+      name: "read_file",
+      path: join(linkWorkspace, "..secret"),
+    });
+    assert.equal(readDoubleDot.kind, "denied");
+
+    // grep must exclude denied files (even with includeIgnored) and unapproved explicit ask files.
+    const grepOutput = await service.execute({
+      name: "grep",
+      pattern: "API_KEY",
+      includeIgnored: true,
+    });
+    assertTextToolOutput(grepOutput);
+    const parsedGrep = JSON.parse(grepOutput) as {
+      matches: Array<{ file: string; text: string }>;
+    };
+    assert.deepEqual(
+      parsedGrep.matches.map((entry) => entry.file),
+      ["public.txt"],
+    );
+
+    // glob must exclude denied files while keeping non-denied files visible.
+    const globOutput = await service.execute({ name: "glob", pattern: "*" });
+    assertTextToolOutput(globOutput);
+    const parsedGlob = JSON.parse(globOutput) as { matches: string[]; count: number };
+    assert.equal(parsedGlob.matches.includes(".env"), false);
+    assert.equal(parsedGlob.matches.includes("..secret"), false);
+    assert.equal(parsedGlob.matches.includes("public.txt"), true);
+    assert.equal(parsedGlob.matches.includes("ask.txt"), true);
+    assert.equal(parsedGlob.count, parsedGlob.matches.length);
+
+    // Under bypass-approval, explicit ask rules fold to allow, but deny rules remain enforced.
+    const bypassService = new NodeHostToolService(
+      { workspaceRoot: linkWorkspace, spiritDataDir },
+      { getApprovalLevel: () => "bypass-approval" },
+    );
+    assert.equal(
+      (await bypassService.authorize({ name: "read_file", path: join(linkWorkspace, ".env") }))
+        .kind,
+      "denied",
+    );
+    const bypassGrep = await bypassService.execute({
+      name: "grep",
+      pattern: "API_KEY",
+      includeIgnored: true,
+    });
+    assertTextToolOutput(bypassGrep);
+    const parsedBypassGrep = JSON.parse(bypassGrep) as {
+      matches: Array<{ file: string }>;
+    };
+    assert.deepEqual(parsedBypassGrep.matches.map((entry) => entry.file).sort(), [
+      "ask.txt",
+      "public.txt",
+    ]);
+  } finally {
+    await rm(base, { recursive: true, force: true });
   }
 });
 

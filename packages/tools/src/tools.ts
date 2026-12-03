@@ -1308,6 +1308,14 @@ export class NodeHostToolService<
    * built-in location fallback when NO rule matched. `foldAskToAllow` folds
    * every ask (rule or fallback) to allow under bypass-approval / userInitiated.
    */
+  private canonicalWorkspaceRoot(): string {
+    try {
+      return realpathSync(this.workspaceRoot);
+    } catch {
+      return path.resolve(this.workspaceRoot);
+    }
+  }
+
   private async authorizeExternalReadPath(
     canonical: string,
     operation: "read_file" | "ls",
@@ -1316,7 +1324,7 @@ export class NodeHostToolService<
     const evaluation = evaluateReadFilePermission(
       canonical,
       this.loadPermissionRules().read_file ?? {},
-      { workspaceRoot: this.workspaceRoot },
+      { workspaceRoot: this.canonicalWorkspaceRoot() },
     );
     if (evaluation.verdict === "deny") {
       return {
@@ -1342,6 +1350,55 @@ export class NodeHostToolService<
     return this.needReadPathApproval(canonical, operation);
   }
 
+  private createReadFileExclusionPredicate(options: {
+    excludeExplicitAsk: boolean;
+  }): ((relativePath: string) => boolean) | undefined {
+    const rules = this.loadPermissionRules().read_file ?? {};
+    const bypass = this.getApprovalLevel?.() === "bypass-approval";
+    const hasRelevantRule = Object.values(rules).some(
+      (action) => action === "deny" || (options.excludeExplicitAsk && !bypass && action === "ask"),
+    );
+    if (!hasRelevantRule) {
+      return undefined;
+    }
+
+    const workspaceRoot = this.canonicalWorkspaceRoot();
+    const cache = new Map<string, boolean>();
+    return (relativePath: string): boolean => {
+      const cached = cache.get(relativePath);
+      if (cached !== undefined) {
+        return cached;
+      }
+
+      const absolute = path.resolve(workspaceRoot, relativePath);
+      let canonical = absolute;
+      try {
+        canonical = realpathSync(absolute);
+      } catch {
+        // Keep unresolved absolute path when the entry disappeared or is unreadable.
+      }
+
+      const isDisallowed = (candidate: string): boolean => {
+        const evaluation = evaluateReadFilePermission(candidate, rules, { workspaceRoot });
+        if (evaluation.verdict === "deny") {
+          return true;
+        }
+        return (
+          options.excludeExplicitAsk &&
+          !bypass &&
+          evaluation.matched !== undefined &&
+          evaluation.verdict === "ask" &&
+          !this.sessionApprovals.has(sessionApprovalKey({ kind: "read_file", path: canonical }))
+        );
+      };
+
+      const excluded =
+        isDisallowed(canonical) || (canonical !== absolute && isDisallowed(absolute));
+      cache.set(relativePath, excluded);
+      return excluded;
+    };
+  }
+
   private async needReadPathApproval(
     canonical: string,
     operation: "read_file" | "ls",
@@ -1360,7 +1417,7 @@ export class NodeHostToolService<
    */
   private isAllowedReadLocation(canonical: string): boolean {
     return (
-      isWithinRoot(canonical, this.workspaceRoot) ||
+      isWithinRoot(canonical, this.canonicalWorkspaceRoot()) ||
       isInsideSpiritManagedUserArea(canonical, this.context) ||
       isSpiritDataInternalReadPath(canonical, this.context.spiritDataDir)
     );
@@ -1656,7 +1713,14 @@ export class NodeHostToolService<
     )
       .map((value) => value.replace(/\\/gu, "/"))
       .sort((left, right) => left.localeCompare(right));
-    const matches = await filterWorkspaceFilePathsByIgnore(this.workspaceRoot, rawMatches);
+    const nonIgnoredMatches = await filterWorkspaceFilePathsByIgnore(
+      this.workspaceRoot,
+      rawMatches,
+    );
+    const isExcluded = this.createReadFileExclusionPredicate({ excludeExplicitAsk: false });
+    const matches = isExcluded
+      ? nonIgnoredMatches.filter((relativePath) => !isExcluded(relativePath))
+      : nonIgnoredMatches;
 
     return JSON.stringify({
       pattern,
@@ -1691,6 +1755,7 @@ export class NodeHostToolService<
       options.glob !== undefined && options.glob.trim() !== ""
         ? normalizeWorkspaceGlobPattern(options.glob)
         : null;
+    const isPathExcluded = this.createReadFileExclusionPredicate({ excludeExplicitAsk: true });
 
     const { matches, truncated } = await runRipgrepSearch({
       workspaceRoot: this.workspaceRoot,
@@ -1705,6 +1770,7 @@ export class NodeHostToolService<
       ...(options.fileType ? { fileType: options.fileType } : {}),
       ...(options.includeIgnored !== undefined ? { includeIgnored: options.includeIgnored } : {}),
       ...(options.multiline !== undefined ? { multiline: options.multiline } : {}),
+      ...(isPathExcluded ? { isPathExcluded } : {}),
     });
 
     const hasContext =
@@ -2854,9 +2920,18 @@ function isJsonObject(value: HostJsonValue): value is HostJsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isRelativePathEscape(relative: string): boolean {
+  return (
+    relative === ".." ||
+    relative.startsWith("../") ||
+    relative.startsWith("..\\") ||
+    path.isAbsolute(relative)
+  );
+}
+
 function isWithinRoot(candidate: string, root: string): boolean {
   const relative = path.relative(root, candidate);
-  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+  return relative === "" || !isRelativePathEscape(relative);
 }
 
 function canonicalWritePath(target: string): string {
@@ -2870,11 +2945,20 @@ function canonicalWritePath(target: string): string {
   }
 }
 
+function canonicalPathOrResolved(inputPath: string): string {
+  const resolved = path.resolve(inputPath);
+  try {
+    return canonicalWritePath(resolved);
+  } catch {
+    return resolved;
+  }
+}
+
 function isSpiritDataInternalReadPath(resolvedPath: string, spiritDataDir: string): boolean {
   // Part of the built-in no-rule read fallback (see isAllowedReadLocation): a session's
   // transcripts, task output and tool output archives, and files downloaded while Spirit drives
   // a Desktop web view, stay readable without a rule.
-  const root = path.resolve(spiritDataDir);
+  const root = canonicalPathOrResolved(spiritDataDir);
   return (
     pathHasPrefix(resolvedPath, sessionFilesRoot(root)) ||
     pathHasPrefix(resolvedPath, webViewDownloadsRoot(root))
@@ -2898,7 +2982,7 @@ function isInsideSpiritManagedUserArea(
     paths.userSkillsDir,
     paths.userAgentsSkillsDir,
   ]
-    .map((allowed) => path.resolve(allowed))
+    .map((allowed) => canonicalPathOrResolved(allowed))
     .some((allowed) => pathHasPrefix(resolvedPath, allowed));
 }
 
