@@ -112,52 +112,27 @@ enum Commands {
 }
 
 #[derive(Subcommand)]
-// clap derive cannot Box-allocate the Add subcommand fields without breaking the Subcommand derive
-#[allow(clippy::large_enum_variant)]
 enum ModelAction {
     List,
     Add {
         #[arg(value_name = "name")]
         name: String,
-        #[arg(long, value_name = "api_base")]
-        api_base: Option<String>,
-        /// Preset id from the built-in provider presets manifest, or `custom`.
+        /// Provider contribution ID, extensionId::providerId, or existing instance ID.
         #[arg(long, value_name = "provider")]
         provider: Option<String>,
-        #[arg(long, value_name = "transport_kind", value_parser = ["openai-compatible", "open-responses", "anthropic", "bedrock"])]
-        transport_kind: Option<String>,
-        #[arg(long, value_name = "reasoning_effort")]
-        reasoning_effort: Option<String>,
-        #[arg(long, value_name = "effort")]
+        /// Provider connectForm option as key=value (repeatable; do not pass secrets here).
+        #[arg(long = "option", value_name = "key=value")]
+        options: Vec<String>,
+        /// Bind a credential slot to an environment variable as slot=ENV_VAR (repeatable).
+        #[arg(long = "credential-env", value_name = "slot=ENV_VAR")]
+        credential_envs: Vec<String>,
+        /// Unified effort token: default, none, minimal, low, medium, high, xhigh, max.
+        #[arg(long, value_name = "token")]
         effort: Option<String>,
-        #[arg(long = "capability", value_name = "capability", value_parser = ["languageModel", "image", "imageGeneration", "video", "videoGeneration"])]
+        #[arg(long = "capability", value_name = "capability", value_parser = ["languageModel", "image", "audio", "video", "imageGeneration", "videoGeneration"])]
         capabilities: Vec<String>,
         #[arg(long, value_name = "context_length")]
         context_length: Option<u64>,
-        #[arg(long, value_name = "key")]
-        key: Option<String>,
-        #[arg(long, value_name = "azure_resource_name")]
-        azure_resource_name: Option<String>,
-        #[arg(long, value_name = "provider_site")]
-        provider_site: Option<String>,
-        #[arg(long, value_name = "billing_plan")]
-        billing_plan: Option<String>,
-        #[arg(long, value_name = "workspace_id")]
-        workspace_id: Option<String>,
-        #[arg(long, value_name = "vertex_project")]
-        vertex_project: Option<String>,
-        #[arg(long, value_name = "vertex_location")]
-        vertex_location: Option<String>,
-        #[arg(long, value_name = "vertex_client_email")]
-        vertex_client_email: Option<String>,
-        #[arg(long, value_name = "vertex_private_key")]
-        vertex_private_key: Option<String>,
-        #[arg(long, value_name = "aws_region")]
-        aws_region: Option<String>,
-        #[arg(long, value_name = "aws_access_key_id")]
-        aws_access_key_id: Option<String>,
-        #[arg(long, value_name = "aws_secret_access_key")]
-        aws_secret_access_key: Option<String>,
     },
     Remove {
         #[arg(value_name = "name")]
@@ -453,46 +428,20 @@ fn into_model_command(action: ModelAction) -> ModelCommand {
         ModelAction::List => ModelCommand::List,
         ModelAction::Add {
             name,
-            api_base,
             provider,
-            transport_kind,
-            reasoning_effort,
+            options,
+            credential_envs,
             effort,
             capabilities,
             context_length,
-            key,
-            azure_resource_name,
-            provider_site,
-            billing_plan,
-            workspace_id,
-            vertex_project,
-            vertex_location,
-            vertex_client_email,
-            vertex_private_key,
-            aws_region,
-            aws_access_key_id,
-            aws_secret_access_key,
         } => ModelCommand::Add(Box::new(ModelAddCommand {
             name,
-            api_base,
             provider,
-            transport_kind,
-            reasoning_effort,
+            options,
+            credential_envs,
             effort,
             capabilities,
             context_length,
-            key,
-            azure_resource_name,
-            provider_site,
-            billing_plan,
-            workspace_id,
-            vertex_project,
-            vertex_location,
-            vertex_client_email,
-            vertex_private_key,
-            aws_region,
-            aws_access_key_id,
-            aws_secret_access_key,
         })),
         ModelAction::Remove { name } => ModelCommand::Remove { name },
         ModelAction::Use { name } => ModelCommand::Use { name },
@@ -976,6 +925,17 @@ fn process_key_event(
             KeyCode::Esc => shell.cancel_model_picker(),
             KeyCode::Up => shell.select_prev_model(),
             KeyCode::Down => shell.select_next_model(),
+            KeyCode::Left => shell.cycle_selected_model_effort(false),
+            KeyCode::Right => shell.cycle_selected_model_effort(true),
+            KeyCode::Char('t') if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                shell.toggle_selected_model_thinking();
+            }
+            KeyCode::Char('s') if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                shell.cycle_selected_model_service_tier();
+            }
+            KeyCode::Char('m') if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                shell.cycle_selected_model_mode();
+            }
             KeyCode::Enter => shell.confirm_model_picker(),
             KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 shell.request_quit();
@@ -1886,6 +1846,74 @@ fn shift_pressed_fallback() -> bool {
 mod tests {
     use super::*;
     use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
+
+    #[test]
+    fn model_add_accepts_generic_options_and_rejects_removed_vendor_flags() {
+        let parsed = Cli::try_parse_from([
+            "spirit",
+            "--model",
+            "acme::model-1",
+            "model",
+            "add",
+            "model-1",
+            "--provider",
+            "acme",
+            "--option",
+            "region=eu",
+            "--option",
+            "maxRetries=3",
+            "--credential-env",
+            "apiKey=ACME_API_KEY",
+            "--effort",
+            "high",
+            "--capability",
+            "languageModel",
+            "--capability",
+            "audio",
+        ])
+        .expect("parse generic model add");
+
+        assert_eq!(parsed.model.as_deref(), Some("acme::model-1"));
+        match parsed.command {
+            Some(Commands::Model { action }) => match *action {
+                ModelAction::Add {
+                    name,
+                    provider,
+                    options,
+                    credential_envs,
+                    effort,
+                    capabilities,
+                    ..
+                } => {
+                    assert_eq!(name, "model-1");
+                    assert_eq!(provider.as_deref(), Some("acme"));
+                    assert_eq!(options, vec!["region=eu", "maxRetries=3"]);
+                    assert_eq!(credential_envs, vec!["apiKey=ACME_API_KEY"]);
+                    assert_eq!(effort.as_deref(), Some("high"));
+                    assert_eq!(capabilities, vec!["languageModel", "audio"]);
+                }
+                _ => panic!("expected ModelAction::Add"),
+            },
+            _ => panic!("expected Commands::Model"),
+        }
+
+        for removed in [
+            "--transport-kind",
+            "--reasoning-effort",
+            "--azure-resource-name",
+            "--provider-site",
+            "--billing-plan",
+            "--workspace-id",
+            "--vertex-project",
+            "--aws-region",
+            "--key",
+        ] {
+            assert!(
+                Cli::try_parse_from(["spirit", "model", "add", "m1", removed, "val"]).is_err(),
+                "removed flag {removed} must be rejected"
+            );
+        }
+    }
 
     #[test]
     fn remote_management_subcommands_parse() {

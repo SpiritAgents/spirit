@@ -1,6 +1,107 @@
 use super::image_paths::list_local_image_files;
 use super::*;
+use crate::host_protocol::{
+    ProviderInspectedInstance, ProviderModelIntent, ProviderModelsUpdateRequest,
+};
 use crate::model_registry::ModelRef;
+use crate::view::ModelPickerItemView;
+
+pub(crate) fn model_picker_items_from_instances(
+    instances: &[ProviderInspectedInstance],
+) -> Vec<ModelPickerItemView> {
+    let mut items = Vec::new();
+    for instance in instances {
+        let provider_label = instance
+            .label
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                instance
+                    .contribution
+                    .as_ref()
+                    .map(|c| c.display_name.as_str())
+            })
+            .unwrap_or(instance.id.as_str())
+            .to_string();
+
+        for model in &instance.models {
+            let display_title = model
+                .profile
+                .as_ref()
+                .and_then(|p| p.display_name.as_deref())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(model.name.as_str())
+                .to_string();
+            let supported_efforts = model
+                .profile
+                .as_ref()
+                .and_then(|p| p.effort.as_ref())
+                .map(|e| e.values.clone())
+                .unwrap_or_default();
+            let thinking_switchable = model
+                .profile
+                .as_ref()
+                .and_then(|p| p.thinking.as_ref())
+                .is_some_and(|t| t.switchable);
+            let thinking_default_on = model
+                .profile
+                .as_ref()
+                .and_then(|p| p.thinking.as_ref())
+                .is_some_and(|t| t.always || t.default_state.as_deref().unwrap_or("on") == "on");
+            let supported_service_tiers = model
+                .profile
+                .as_ref()
+                .and_then(|p| p.service_tiers.as_ref())
+                .map(|tiers| tiers.iter().map(|t| t.id.clone()).collect())
+                .unwrap_or_default();
+            let supported_modes = model
+                .profile
+                .as_ref()
+                .and_then(|p| p.modes.clone())
+                .unwrap_or_default();
+
+            items.push(ModelPickerItemView {
+                provider_id: instance.id.clone(),
+                provider_label: provider_label.clone(),
+                name: model.name.clone(),
+                display_title,
+                instance_status: instance.status.clone(),
+                unavailable_reason: instance.unavailable_reason.clone(),
+                profile_source: model.profile_source.clone(),
+                delisted: model.delisted,
+                effort: model.selection.effort.clone(),
+                supported_efforts,
+                thinking_enabled: model.selection.thinking_enabled,
+                thinking_switchable,
+                thinking_default_on,
+                service_tier: model.selection.service_tier.clone(),
+                supported_service_tiers,
+                mode: model.selection.mode.clone(),
+                supported_modes,
+                knobs_error: model.knobs_error.clone(),
+            });
+        }
+    }
+    items
+}
+
+pub(crate) fn next_optional_cycle_value(
+    current: Option<&str>,
+    supported: &[String],
+) -> Option<String> {
+    if supported.is_empty() {
+        return None;
+    }
+    match current {
+        None => Some(supported[0].clone()),
+        Some(cur) => match supported.iter().position(|candidate| candidate == cur) {
+            Some(idx) if idx + 1 < supported.len() => Some(supported[idx + 1].clone()),
+            _ => None,
+        },
+    }
+}
 
 pub(crate) const APPROVAL_LEVEL_OPTIONS: [&str; 3] =
     ["default", "auto-approval", "bypass-approval"];
@@ -43,7 +144,7 @@ impl TuiShell {
     }
 
     pub fn select_next_model(&mut self) {
-        let total = self.runtime.config().flatten_models().len();
+        let total = self.model_picker_items.len();
         if total == 0 {
             return;
         }
@@ -68,7 +169,7 @@ impl TuiShell {
     }
 
     pub fn select_prev_model(&mut self) {
-        let total = self.runtime.config().flatten_models().len();
+        let total = self.model_picker_items.len();
         if total == 0 {
             return;
         }
@@ -107,33 +208,181 @@ impl TuiShell {
         }
     }
 
-    pub fn confirm_model_picker(&mut self) {
-        let Some(profile) = self
+    pub fn cycle_selected_model_effort(&mut self, forward: bool) {
+        let Some(item) = self
+            .model_picker_items
+            .get(self.model_picker_index)
+            .cloned()
+        else {
+            return;
+        };
+        if item.supported_efforts.is_empty() {
+            return;
+        }
+        let mut options = vec!["default".to_string()];
+        for token in &item.supported_efforts {
+            if token != "default" && !options.contains(token) {
+                options.push(token.clone());
+            }
+        }
+        let current = item.effort.as_deref().unwrap_or("default");
+        let cur_idx = options.iter().position(|v| v == current).unwrap_or(0);
+        let next_idx = if forward {
+            (cur_idx + 1) % options.len()
+        } else if cur_idx == 0 {
+            options.len() - 1
+        } else {
+            cur_idx - 1
+        };
+        let next_effort = options[next_idx].clone();
+        self.update_model_picker_item_knob(&item, "effort", |intent| {
+            intent.effort = (next_effort != "default").then(|| next_effort.clone());
+            next_effort.clone()
+        });
+    }
+
+    pub fn toggle_selected_model_thinking(&mut self) {
+        let Some(item) = self
+            .model_picker_items
+            .get(self.model_picker_index)
+            .cloned()
+        else {
+            return;
+        };
+        if !item.thinking_switchable {
+            return;
+        }
+        let next = !item.thinking_enabled.unwrap_or(item.thinking_default_on);
+        self.update_model_picker_item_knob(&item, "thinking", |intent| {
+            intent.thinking_enabled = Some(next);
+            if next { "on" } else { "off" }.to_string()
+        });
+    }
+
+    pub fn cycle_selected_model_service_tier(&mut self) {
+        let Some(item) = self
+            .model_picker_items
+            .get(self.model_picker_index)
+            .cloned()
+        else {
+            return;
+        };
+        if item.supported_service_tiers.is_empty() {
+            return;
+        }
+        let next =
+            next_optional_cycle_value(item.service_tier.as_deref(), &item.supported_service_tiers);
+        let display = next.clone().unwrap_or_else(|| "default".to_string());
+        self.update_model_picker_item_knob(&item, "serviceTier", |intent| {
+            intent.service_tier = next;
+            display
+        });
+    }
+
+    pub fn cycle_selected_model_mode(&mut self) {
+        let Some(item) = self
+            .model_picker_items
+            .get(self.model_picker_index)
+            .cloned()
+        else {
+            return;
+        };
+        if item.supported_modes.is_empty() {
+            return;
+        }
+        let next = next_optional_cycle_value(item.mode.as_deref(), &item.supported_modes);
+        let display = next.clone().unwrap_or_else(|| "default".to_string());
+        self.update_model_picker_item_knob(&item, "mode", |intent| {
+            intent.mode = next;
+            display
+        });
+    }
+
+    fn update_model_picker_item_knob<F>(
+        &mut self,
+        item: &ModelPickerItemView,
+        knob_name: &str,
+        mutate: F,
+    ) where
+        F: FnOnce(&mut ProviderModelIntent) -> String,
+    {
+        let existing_profile = self
             .runtime
             .config()
-            .flatten_models()
+            .find_provider_entry(&item.provider_id)
+            .and_then(|p| {
+                crate::model_registry::AppConfig::find_model_entry_in_provider(p, &item.name)
+            })
+            .and_then(|m| m.profile.clone());
+
+        let mut intent = ProviderModelIntent {
+            name: item.name.clone(),
+            effort: item.effort.clone(),
+            thinking_enabled: item.thinking_enabled,
+            service_tier: item.service_tier.clone(),
+            mode: item.mode.clone(),
+            profile: existing_profile,
+        };
+        let display_value = mutate(&mut intent);
+
+        let request = ProviderModelsUpdateRequest {
+            instance_id: item.provider_id.clone(),
+            model: intent,
+        };
+        match self.runtime.provider_models_update(&request) {
+            Ok(_) => {
+                if let Ok(updated) = self.runtime.reload_config_from_daemon() {
+                    self.runtime.replace_config(updated);
+                    self.apply_runtime_events();
+                }
+                if let Ok(resp) = self.runtime.provider_list_instances(None) {
+                    self.model_picker_items = model_picker_items_from_instances(&resp.instances);
+                }
+                self.push_agent_message(
+                    t!(
+                        "tui.model_picker.knob_updated",
+                        knob = knob_name,
+                        model = item.name,
+                        value = display_value
+                    )
+                    .into_owned(),
+                );
+            }
+            Err(err) => {
+                self.push_agent_message(t!("tui.model_picker.knob_failed", err = err).into_owned());
+            }
+        }
+    }
+
+    pub fn confirm_model_picker(&mut self) {
+        let Some(item) = self
+            .model_picker_items
             .get(self.model_picker_index)
             .cloned()
         else {
             self.model_picker_active = false;
             return;
         };
+        if item.instance_status == "unavailable" {
+            let reason = item.unavailable_reason.as_deref().unwrap_or("unavailable");
+            self.push_agent_message(
+                t!(
+                    "tui.model_picker.unavailable_selected",
+                    provider = item.provider_id,
+                    reason = reason
+                )
+                .into_owned(),
+            );
+            self.model_picker_active = false;
+            return;
+        }
         let selected = ModelRef {
-            provider_id: profile.provider_id.clone(),
-            name: profile.name.clone(),
+            provider_id: item.provider_id.clone(),
+            name: item.name.clone(),
         };
 
         let mut config = self.runtime.config().clone();
         config.active_model = selected.clone();
-        if let Err(err) = self.runtime.validate_config_change(&config) {
-            self.messages.push(ThreadMessage {
-                role: MessageRole::Agent,
-                content: err.to_string(),
-                tool_block: None,
-            });
-            self.model_picker_active = false;
-            return;
-        }
         if let Err(err) = self.config_store.save(&config) {
             self.messages.push(ThreadMessage {
                 role: MessageRole::Agent,
@@ -141,7 +390,8 @@ impl TuiShell {
                 tool_block: None,
             });
         } else {
-            self.runtime.replace_config(config);
+            let refreshed = self.runtime.reload_config_from_daemon().unwrap_or(config);
+            self.runtime.replace_config(refreshed);
             self.apply_runtime_events();
             self.messages.push(ThreadMessage {
                 role: MessageRole::Agent,
@@ -344,6 +594,7 @@ impl TuiShell {
     }
 
     pub(super) fn reset_primary_picker_overlay(&mut self) {
+        self.cancel_pending_provider_auth();
         self.exit_rewind_picker_mode();
         self.exit_fork_picker_mode();
         self.model_picker_active = false;
@@ -358,7 +609,14 @@ impl TuiShell {
     }
 
     pub(super) fn open_model_picker(&mut self) {
-        if self.runtime.config().flatten_models().is_empty() {
+        let items = match self.runtime.provider_list_instances(None) {
+            Ok(resp) => model_picker_items_from_instances(&resp.instances),
+            Err(err) => {
+                self.push_agent_message(err.to_string());
+                return;
+            }
+        };
+        if items.is_empty() {
             self.messages.push(ThreadMessage {
                 role: MessageRole::Agent,
                 content: t!("tui.model_picker.empty").into_owned(),
@@ -367,20 +625,14 @@ impl TuiShell {
             return;
         }
 
-        self.model_picker_index = self
-            .runtime
-            .config()
-            .flatten_models()
+        self.model_picker_index = items
             .iter()
-            .position(|profile| {
-                profile.provider_id == self.runtime.config().active_model.provider_id
-                    && profile.name == self.runtime.config().active_model.name
+            .position(|item| {
+                item.provider_id == self.runtime.config().active_model.provider_id
+                    && item.name == self.runtime.config().active_model.name
             })
             .unwrap_or(0);
-        self.model_display_titles = self
-            .runtime
-            .build_model_display_titles(&self.runtime.config().flatten_models())
-            .unwrap_or_default();
+        self.model_picker_items = items;
         self.reset_primary_picker_overlay();
         self.model_picker_active = true;
     }
@@ -481,5 +733,121 @@ impl TuiShell {
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{model_picker_items_from_instances, next_optional_cycle_value};
+    use crate::host_protocol::{
+        ModelThinkingProfile, ProviderInspectedInstance, ProviderInspectedModel,
+        ProviderModelIntent, ResolvedModelProfile,
+    };
+
+    #[test]
+    fn model_picker_tracks_thinking_default_on_from_profile_default_state() {
+        let instance = ProviderInspectedInstance {
+            id: "sample".to_string(),
+            extension_id: "built-in/sample".to_string(),
+            provider: "sample".to_string(),
+            label: Some("Sample".to_string()),
+            enabled: true,
+            status: "ready".to_string(),
+            unavailable_reason: None,
+            unavailable_detail: None,
+            contribution: None,
+            config_errors: Vec::new(),
+            models: vec![
+                ProviderInspectedModel {
+                    name: "default-off-model".to_string(),
+                    selection: ProviderModelIntent {
+                        name: "default-off-model".to_string(),
+                        ..ProviderModelIntent::default()
+                    },
+                    profile: Some(ResolvedModelProfile {
+                        name: "default-off-model".to_string(),
+                        thinking: Some(ModelThinkingProfile {
+                            switchable: true,
+                            default_state: Some("off".to_string()),
+                            blocked_efforts: Vec::new(),
+                            always: false,
+                        }),
+                        ..ResolvedModelProfile::default()
+                    }),
+                    profile_source: "catalog".to_string(),
+                    delisted: false,
+                    knobs_error: None,
+                    knobs_error_field: None,
+                },
+                ProviderInspectedModel {
+                    name: "default-on-model".to_string(),
+                    selection: ProviderModelIntent {
+                        name: "default-on-model".to_string(),
+                        ..ProviderModelIntent::default()
+                    },
+                    profile: Some(ResolvedModelProfile {
+                        name: "default-on-model".to_string(),
+                        thinking: Some(ModelThinkingProfile {
+                            switchable: true,
+                            default_state: Some("on".to_string()),
+                            blocked_efforts: Vec::new(),
+                            always: false,
+                        }),
+                        ..ResolvedModelProfile::default()
+                    }),
+                    profile_source: "catalog".to_string(),
+                    delisted: false,
+                    knobs_error: None,
+                    knobs_error_field: None,
+                },
+            ],
+        };
+
+        let items = model_picker_items_from_instances(&[instance]);
+        assert_eq!(items.len(), 2);
+        assert!(items[0].thinking_switchable);
+        assert!(!items[0].thinking_default_on);
+        assert!(
+            !items[0]
+                .thinking_enabled
+                .unwrap_or(items[0].thinking_default_on)
+        );
+        assert!(items[1].thinking_switchable);
+        assert!(items[1].thinking_default_on);
+        assert!(
+            items[1]
+                .thinking_enabled
+                .unwrap_or(items[1].thinking_default_on)
+        );
+    }
+
+    #[test]
+    fn next_optional_cycle_value_includes_unset_step_for_single_and_multi_values() {
+        let single = vec!["fast".to_string()];
+        assert_eq!(
+            next_optional_cycle_value(None, &single),
+            Some("fast".to_string())
+        );
+        assert_eq!(next_optional_cycle_value(Some("fast"), &single), None);
+
+        let multi = vec![
+            "default".to_string(),
+            "flex".to_string(),
+            "priority".to_string(),
+        ];
+        assert_eq!(
+            next_optional_cycle_value(None, &multi),
+            Some("default".to_string())
+        );
+        assert_eq!(
+            next_optional_cycle_value(Some("default"), &multi),
+            Some("flex".to_string())
+        );
+        assert_eq!(
+            next_optional_cycle_value(Some("flex"), &multi),
+            Some("priority".to_string())
+        );
+        assert_eq!(next_optional_cycle_value(Some("priority"), &multi), None);
+        assert_eq!(next_optional_cycle_value(Some("stale"), &multi), None);
     }
 }

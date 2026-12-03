@@ -24,7 +24,7 @@ pub struct GlobalCliOptions {
 
 pub fn list_model_ids(config: &AppConfig) -> Vec<String> {
     config
-        .flatten_models()
+        .list_all_model_refs()
         .into_iter()
         .map(|model| model.name)
         .collect()
@@ -202,39 +202,10 @@ mod tests {
             },
             providers: vec![ProviderEntry {
                 id: "g".to_string(),
-                label: None,
-                api_base: "https://example.com/v1".to_string(),
-                transport_kind: Some("openai-compatible".to_string()),
-                sdk: None,
-                headers: None,
-                body: None,
-                provider_tools: None,
-                file_upload: None,
-                image_api: None,
-                video_api: None,
-                api_key: None,
-                api_key_env: None,
-                api_key_keyring: None,
-                credentials: None,
-                options: None,
-                capabilities: None,
-                context_length: None,
-                output_limit: None,
-                reasoning_effort: None,
-                supported_reasoning_efforts: None,
-                effort_semantics: None,
-                effort: None,
-                supported_efforts: None,
-                default_effort: None,
-                thinking_capabilities: None,
-                reasoning_mode: None,
-                supported_reasoning_modes: None,
-                supports_thinking_type: None,
-                supports_thinking_switch: None,
-                thinking_switch: None,
-                service_tiers: None,
-                service_tier: None,
+                extension_id: Some("built-in/g".to_string()),
+                provider: Some("g".to_string()),
                 models,
+                ..ProviderEntry::default()
             }],
             ..AppConfig::default()
         }

@@ -2,7 +2,7 @@ use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
 use std::{path::Path, time::Duration};
 
-use crate::model_registry::{AppConfig, ModelProfile, ModelRef};
+use crate::model_registry::{AppConfig, ModelRef};
 
 use super::{
     client::{DaemonClient, validate_product_build},
@@ -39,23 +39,63 @@ pub(crate) fn call_config_rpc(workspace_root: &Path, method: &str, params: Value
     result
 }
 
-fn profile_signature(profile: &ModelProfile) -> Value {
-    serde_json::to_value(profile).unwrap_or(Value::Null)
+/// Best-effort local browser open for `open-url` headless authorization steps.
+pub(crate) fn open_url_in_os(url: &str) -> Result<()> {
+    let trimmed = url.trim();
+    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
+        return Err(anyhow!("unsupported authorization URL scheme"));
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", trimmed])
+            .spawn()?;
+        return Ok(());
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open").arg(trimmed).spawn()?;
+        return Ok(());
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(trimmed)
+            .spawn()?;
+        return Ok(());
+    }
+
+    #[allow(unreachable_code)]
+    Err(anyhow!("opening URLs is not supported on this platform"))
 }
 
-fn resolved_profile_signature(config: &AppConfig, model_ref: Option<&ModelRef>) -> Option<Value> {
-    config
-        .resolve_model_profile(model_ref?)
-        .as_ref()
-        .map(profile_signature)
+fn resolved_entry_signature(config: &AppConfig, model_ref: Option<&ModelRef>) -> Option<Value> {
+    let model_ref = model_ref?;
+    if model_ref.is_empty() {
+        return None;
+    }
+    let provider = config.find_provider_entry(&model_ref.provider_id)?;
+    let model = AppConfig::find_model_entry_in_provider(provider, &model_ref.name)?;
+    Some(json!({
+        "id": provider.id,
+        "extensionId": provider.extension_id,
+        "provider": provider.provider,
+        "enabled": provider.enabled,
+        "config": provider.config,
+        "credentials": provider.credentials,
+        "model": model,
+    }))
 }
 
 pub(crate) fn transport_config_will_change(stored_config: &AppConfig, config: &AppConfig) -> bool {
     if stored_config.active_model != config.active_model {
         return true;
     }
-    if resolved_profile_signature(stored_config, Some(&stored_config.active_model))
-        != resolved_profile_signature(config, Some(&config.active_model))
+    if resolved_entry_signature(stored_config, Some(&stored_config.active_model))
+        != resolved_entry_signature(config, Some(&config.active_model))
     {
         return true;
     }
@@ -63,8 +103,8 @@ pub(crate) fn transport_config_will_change(stored_config: &AppConfig, config: &A
     if stored_config.image_generation_model != config.image_generation_model {
         return true;
     }
-    if resolved_profile_signature(stored_config, stored_config.image_generation_model.as_ref())
-        != resolved_profile_signature(config, config.image_generation_model.as_ref())
+    if resolved_entry_signature(stored_config, stored_config.image_generation_model.as_ref())
+        != resolved_entry_signature(config, config.image_generation_model.as_ref())
     {
         return true;
     }
@@ -72,8 +112,19 @@ pub(crate) fn transport_config_will_change(stored_config: &AppConfig, config: &A
     if stored_config.video_generation_model != config.video_generation_model {
         return true;
     }
-    resolved_profile_signature(stored_config, stored_config.video_generation_model.as_ref())
-        != resolved_profile_signature(config, config.video_generation_model.as_ref())
+    if resolved_entry_signature(stored_config, stored_config.video_generation_model.as_ref())
+        != resolved_entry_signature(config, config.video_generation_model.as_ref())
+    {
+        return true;
+    }
+
+    if stored_config.secondary_language_model != config.secondary_language_model {
+        return true;
+    }
+    resolved_entry_signature(
+        stored_config,
+        stored_config.secondary_language_model.as_ref(),
+    ) != resolved_entry_signature(config, config.secondary_language_model.as_ref())
 }
 
 #[cfg(test)]
@@ -83,12 +134,7 @@ mod tests {
     use serde_json::{Map, json};
 
     fn base_config() -> crate::model_registry::AppConfig {
-        make_test_app_config_with_models(
-            "acme",
-            "https://api.acme.invalid/v1",
-            &["acme-1", "acme-2"],
-            "acme-1",
-        )
+        make_test_app_config_with_models("acme", &["acme-1", "acme-2"], "acme-1")
     }
 
     #[test]
@@ -117,13 +163,13 @@ mod tests {
         next.find_provider_entry_mut("acme")
             .expect("provider")
             .models[0]
-            .reasoning_effort = Some("low".to_string());
+            .effort = Some("low".to_string());
         assert!(transport_config_will_change(&stored, &next));
 
         let mut next = stored.clone();
         next.find_provider_entry_mut("acme")
             .expect("provider")
-            .options = Some(Map::from_iter([("storedState".to_string(), json!(true))]));
+            .config = Some(Map::from_iter([("storedState".to_string(), json!(true))]));
         assert!(transport_config_will_change(&stored, &next));
 
         assert!(!transport_config_will_change(&stored, &stored.clone()));

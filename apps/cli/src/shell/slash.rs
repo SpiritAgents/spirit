@@ -407,7 +407,7 @@ pub(crate) fn help_text(has_active_plan: bool, can_continue_last_turn: bool) -> 
     lines.push("- /loop [on|off|status]".to_string());
 
     lines.extend([
-        "- /model [list|use <name>|add|add <name> <api_base> <api_key>|remove <name>]".to_string(),
+        "- /model [list|use <name>|add|remove <name>|effort <token>|thinking <on|off>|tier <id|default|off>|mode <id|default|off>]".to_string(),
         "- /compact".to_string(),
         "- /session".to_string(),
         "- /session load [id|title]".to_string(),
@@ -609,5 +609,16 @@ mod tests {
 
         assert_eq!(suggestion.label, "/extension");
         assert_eq!(suggestion.replacement, "/extension ");
+    }
+
+    #[test]
+    fn help_text_documents_current_model_slash_subcommands() {
+        let help = help_text(false, false);
+        assert!(!help.contains("<api_base>"));
+        assert!(!help.contains("<api_key>"));
+        assert!(help.contains("effort <token>"));
+        assert!(help.contains("thinking <on|off>"));
+        assert!(help.contains("tier <id|default|off>"));
+        assert!(help.contains("mode <id|default|off>"));
     }
 }

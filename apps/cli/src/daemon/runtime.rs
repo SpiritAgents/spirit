@@ -954,16 +954,32 @@ impl DaemonRuntime {
         if self.daemon_failed {
             return Err(anyhow!("daemon is already in a failed state."));
         }
-        let (web_search_enabled, web_fetch_enabled) =
-            crate::model_registry::resolve_cli_web_tool_exposure(&self.config);
+        let web_fetch_enabled = crate::model_registry::resolve_cli_web_fetch_enabled(&self.config);
         self.call_daemon(
             "session.setWebToolExposure",
             Some(json!({
-                "webSearchEnabled": web_search_enabled,
                 "webFetchEnabled": web_fetch_enabled,
             })),
         )?;
         Ok(())
+    }
+
+    pub(crate) fn current_locale(&self) -> Option<String> {
+        #[cfg(feature = "tui")]
+        {
+            Some(crate::locale::normalize_ui_locale(
+                rust_i18n::locale().as_ref(),
+            ))
+        }
+        #[cfg(not(feature = "tui"))]
+        {
+            self.config.ui_locale.clone()
+        }
+    }
+
+    pub fn reload_config_from_daemon(&mut self) -> Result<AppConfig> {
+        let value = self.client.call("host.getConfig", json!({}))?;
+        Ok(serde_json::from_value(value)?)
     }
 
     pub fn set_llm_client_version(&mut self, client_version: &str) -> Result<()> {
@@ -1040,7 +1056,6 @@ impl DaemonRuntime {
             "host.loadCliMetadata",
             json!({
                 "workspaceRoot": self.workspace_root.to_string_lossy(),
-                "hostKind": "cli",
                 "agentMode": agent_mode,
                 "activePlanPath": self.active_plan_path.as_ref().map(|path| path.display().to_string()),
             }),
@@ -1206,9 +1221,10 @@ impl DaemonRuntime {
     // --------------------------------------------------------- extensions
 
     pub fn list_extensions(&mut self) -> Result<Vec<CliExtensionEntry>> {
-        let value = self
-            .client
-            .call("host.listExtensions", json!({ "hostKind": "cli" }))?;
+        let params = crate::daemon::params::compact_json(json!({
+            "locale": self.current_locale(),
+        }));
+        let value = self.client.call("host.listExtensions", params)?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -1220,35 +1236,33 @@ impl DaemonRuntime {
         use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
         let value = self.client.call(
             "host.importExtension",
-            json!({
-                "hostKind": "cli",
+            crate::daemon::params::compact_json(json!({
                 "archiveBase64": BASE64_STANDARD.encode(archive_bytes),
                 "fileName": file_name,
-            }),
+            })),
         )?;
         Ok(serde_json::from_value(value)?)
     }
 
     pub fn delete_extension(&mut self, id: &str) -> Result<()> {
-        self.client.call(
-            "host.deleteExtension",
-            json!({ "hostKind": "cli", "id": id }),
-        )?;
+        self.client
+            .call("host.deleteExtension", json!({ "id": id }))?;
         Ok(())
     }
 
     pub fn set_extension_enabled(&mut self, id: &str, enabled: bool) -> Result<()> {
         self.client.call(
             "host.setExtensionEnabled",
-            json!({ "hostKind": "cli", "id": id, "enabled": enabled }),
+            json!({ "id": id, "enabled": enabled }),
         )?;
         Ok(())
     }
 
     pub fn list_marketplace_sources(&mut self) -> Result<Vec<CliMarketplaceSource>> {
-        let value = self
-            .client
-            .call("host.listMarketplaceSources", json!({ "hostKind": "cli" }))?;
+        let params = crate::daemon::params::compact_json(json!({
+            "locale": self.current_locale(),
+        }));
+        let value = self.client.call("host.listMarketplaceSources", params)?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -1275,10 +1289,11 @@ impl DaemonRuntime {
         &mut self,
         source_id: &str,
     ) -> Result<CliMarketplaceCatalogResponse> {
-        let value = self.client.call(
-            "host.listMarketplaceCatalog",
-            json!({ "hostKind": "cli", "sourceId": source_id }),
-        )?;
+        let params = crate::daemon::params::compact_json(json!({
+            "sourceId": source_id,
+            "locale": self.current_locale(),
+        }));
+        let value = self.client.call("host.listMarketplaceCatalog", params)?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -1287,10 +1302,14 @@ impl DaemonRuntime {
         source_id: &str,
         name: &str,
     ) -> Result<CliMarketplaceCatalogEntry> {
-        let value = self.client.call(
-            "host.getMarketplaceExtensionDetail",
-            json!({ "hostKind": "cli", "sourceId": source_id, "name": name }),
-        )?;
+        let params = crate::daemon::params::compact_json(json!({
+            "sourceId": source_id,
+            "name": name,
+            "locale": self.current_locale(),
+        }));
+        let value = self
+            .client
+            .call("host.getMarketplaceExtensionDetail", params)?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -1300,15 +1319,15 @@ impl DaemonRuntime {
         marketplace: Option<&str>,
         review_acknowledged: bool,
     ) -> Result<CliMarketplaceActionResult> {
-        let value = self.client.call(
-            "host.installMarketplaceExtension",
-            json!({
-                "hostKind": "cli",
-                "name": name,
-                "marketplace": marketplace,
-                "reviewAcknowledged": review_acknowledged,
-            }),
-        )?;
+        let params = crate::daemon::params::compact_json(json!({
+            "name": name,
+            "marketplace": marketplace,
+            "reviewAcknowledged": review_acknowledged,
+            "locale": self.current_locale(),
+        }));
+        let value = self
+            .client
+            .call("host.installMarketplaceExtension", params)?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -1317,10 +1336,12 @@ impl DaemonRuntime {
         id: &str,
         review_acknowledged: bool,
     ) -> Result<CliMarketplaceActionResult> {
-        let value = self.client.call(
-            "host.updateExtension",
-            json!({ "hostKind": "cli", "id": id, "reviewAcknowledged": review_acknowledged }),
-        )?;
+        let params = crate::daemon::params::compact_json(json!({
+            "id": id,
+            "reviewAcknowledged": review_acknowledged,
+            "locale": self.current_locale(),
+        }));
+        let value = self.client.call("host.updateExtension", params)?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -1825,66 +1846,150 @@ impl DaemonRuntime {
             .ok_or_else(|| anyhow!("setMcpServerEnabled did not return a path"))
     }
 
-    pub fn preview_models(&mut self, request: Value) -> Result<Value> {
-        self.client
-            .call("host.previewModels", json!({ "request": request }))
-    }
+    // --------------------------------------------------------- provider.*
 
-    pub fn build_model_display_titles(
+    pub fn provider_list_catalog(
         &mut self,
-        profiles: &[crate::model_registry::ModelProfile],
-    ) -> Result<std::collections::HashMap<String, String>> {
-        let value = self.client.call(
-            "host.buildModelDisplayTitles",
-            json!({ "profiles": profiles }),
-        )?;
+        locale: Option<&str>,
+    ) -> Result<crate::host_protocol::ProviderListCatalogResponse> {
+        let effective_locale = locale.map(str::to_string).or_else(|| self.current_locale());
+        let params = crate::daemon::params::compact_json(json!({ "locale": effective_locale }));
+        let value = self.client.call("provider.listCatalog", params)?;
         Ok(serde_json::from_value(value)?)
     }
 
-    pub fn add_model(&mut self, request: Value) -> Result<AppConfig> {
-        let value = self.client.call(
-            "host.addModel",
-            json!({
-                "workspaceRoot": self.workspace_root.to_string_lossy(),
-                "request": request,
-            }),
-        )?;
-        Ok(serde_json::from_value(value)?)
-    }
-
-    pub fn update_config(&mut self, request: Value) -> Result<AppConfig> {
-        let value = self.client.call(
-            "host.updateConfig",
-            json!({
-                "workspaceRoot": self.workspace_root.to_string_lossy(),
-                "request": request,
-            }),
-        )?;
-        Ok(serde_json::from_value(value)?)
-    }
-
-    pub fn add_provider_models(&mut self, request: Value) -> Result<AppConfig> {
-        let value = self.client.call(
-            "host.addProviderModels",
-            json!({
-                "workspaceRoot": self.workspace_root.to_string_lossy(),
-                "request": request,
-            }),
-        )?;
-        Ok(serde_json::from_value(value)?)
-    }
-
-    pub fn remove_model(
+    pub fn provider_list_instances(
         &mut self,
-        model_ref: &crate::model_registry::ModelRef,
-    ) -> Result<AppConfig> {
+        locale: Option<&str>,
+    ) -> Result<crate::host_protocol::ProviderListInstancesResponse> {
+        let effective_locale = locale.map(str::to_string).or_else(|| self.current_locale());
+        let params = crate::daemon::params::compact_json(json!({ "locale": effective_locale }));
+        let value = self.client.call("provider.listInstances", params)?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn provider_connect(
+        &mut self,
+        request: &crate::host_protocol::ProviderConnectRequest,
+    ) -> Result<crate::host_protocol::ProviderConnectResponse> {
+        let value = self
+            .client
+            .call("provider.connect", serde_json::to_value(request)?)?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn provider_update_instance(
+        &mut self,
+        request: &crate::host_protocol::ProviderUpdateInstanceRequest,
+    ) -> Result<crate::host_protocol::ProviderUpdateInstanceResponse> {
+        let value = self
+            .client
+            .call("provider.updateInstance", serde_json::to_value(request)?)?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn provider_disconnect(
+        &mut self,
+        request: &crate::host_protocol::ProviderDisconnectRequest,
+    ) -> Result<crate::host_protocol::ProviderDisconnectResponse> {
+        let value = self
+            .client
+            .call("provider.disconnect", serde_json::to_value(request)?)?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn provider_test_connection(
+        &mut self,
+        instance_id: &str,
+    ) -> Result<crate::host_protocol::ProviderTestConnectionResponse> {
         let value = self.client.call(
-            "host.removeModel",
-            json!({
-                "workspaceRoot": self.workspace_root.to_string_lossy(),
-                "request": { "ref": model_ref },
-            }),
+            "provider.testConnection",
+            json!({ "instanceId": instance_id }),
         )?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn provider_models_list(
+        &mut self,
+        instance_id: &str,
+    ) -> Result<crate::host_protocol::ProviderModelsListResponse> {
+        let value = self
+            .client
+            .call("provider.models.list", json!({ "instanceId": instance_id }))?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn provider_models_refresh(
+        &mut self,
+        instance_id: &str,
+        force: bool,
+    ) -> Result<crate::host_protocol::ProviderModelsRefreshResponse> {
+        let value = self.client.call(
+            "provider.models.refresh",
+            json!({ "instanceId": instance_id, "force": force }),
+        )?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn provider_models_add(
+        &mut self,
+        request: &crate::host_protocol::ProviderModelsAddRequest,
+    ) -> Result<crate::host_protocol::ProviderModelsAddResponse> {
+        let value = self
+            .client
+            .call("provider.models.add", serde_json::to_value(request)?)?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn provider_models_remove(
+        &mut self,
+        instance_id: &str,
+        model_name: &str,
+    ) -> Result<crate::host_protocol::ProviderModelsRemoveResponse> {
+        let value = self.client.call(
+            "provider.models.remove",
+            json!({ "instanceId": instance_id, "modelName": model_name }),
+        )?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn provider_models_update(
+        &mut self,
+        request: &crate::host_protocol::ProviderModelsUpdateRequest,
+    ) -> Result<crate::host_protocol::ProviderModelsUpdateResponse> {
+        let value = self
+            .client
+            .call("provider.models.update", serde_json::to_value(request)?)?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn provider_auth_begin(
+        &mut self,
+        request: &crate::host_protocol::ProviderAuthBeginRequest,
+    ) -> Result<crate::host_protocol::ProviderAuthBeginResponse> {
+        let value = self
+            .client
+            .call("provider.auth.begin", serde_json::to_value(request)?)?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn provider_auth_poll(
+        &mut self,
+        request: &crate::host_protocol::ProviderAuthPollRequest,
+    ) -> Result<crate::host_protocol::ProviderAuthPollResponse> {
+        let value = self
+            .client
+            .call("provider.auth.poll", serde_json::to_value(request)?)?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn provider_auth_cancel(
+        &mut self,
+        session_id: &str,
+    ) -> Result<crate::host_protocol::ProviderAuthCancelResponse> {
+        let value = self
+            .client
+            .call("provider.auth.cancel", json!({ "sessionId": session_id }))?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -2581,6 +2686,80 @@ mod tests {
         );
         runtime.client.close();
         server.join().unwrap();
+    }
+
+    #[test]
+    fn extension_and_provider_rpcs_omit_host_kind_and_web_search_enabled() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+
+            let mut recorded = Vec::new();
+            loop {
+                let frame = read_client_frame(&mut socket).unwrap();
+                if frame.opcode == SERVER_OPCODE_CLOSE {
+                    break;
+                }
+                let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+                let id = req["id"].as_u64().unwrap();
+                let method = req["method"].as_str().unwrap_or("").to_string();
+                let params = req["params"].clone();
+                recorded.push((method.clone(), params));
+
+                let result = match method.as_str() {
+                    "host.listExtensions" => json!([]),
+                    "provider.listCatalog" => json!({ "items": [] }),
+                    "provider.listInstances" => json!({ "instances": [] }),
+                    "session.setWebToolExposure" => json!({ "ok": true }),
+                    other => panic!("unexpected RPC method: {other}"),
+                };
+                let resp = json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string();
+                write_server_frame(&mut socket, SERVER_OPCODE_TEXT, resp.as_bytes(), true).unwrap();
+            }
+            recorded
+        });
+
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let mut runtime = test_runtime_over_client(client, "sess-provider");
+
+        assert!(runtime.list_extensions().unwrap().is_empty());
+        assert!(
+            runtime
+                .provider_list_catalog(Some("zh-CN"))
+                .unwrap()
+                .items
+                .is_empty()
+        );
+        assert!(
+            runtime
+                .provider_list_instances(Some("ja"))
+                .unwrap()
+                .instances
+                .is_empty()
+        );
+        runtime.apply_web_tool_exposure_to_daemon().unwrap();
+        runtime.client.close();
+
+        let recorded = server.join().unwrap();
+        assert_eq!(recorded.len(), 4);
+        for (method, params) in &recorded {
+            assert!(
+                params.get("hostKind").is_none(),
+                "{method} must not send hostKind: {params}"
+            );
+        }
+        assert!(
+            recorded[0].1["locale"]
+                .as_str()
+                .is_some_and(|locale| !locale.is_empty())
+        );
+        assert_eq!(recorded[1].1["locale"], "zh-CN");
+        assert_eq!(recorded[2].1["locale"], "ja");
+        assert!(recorded[3].1.get("webSearchEnabled").is_none());
+        assert_eq!(recorded[3].1["webFetchEnabled"], true);
     }
 
     #[test]

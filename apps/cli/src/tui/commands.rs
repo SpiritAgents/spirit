@@ -4,30 +4,64 @@ use super::image_paths::{
 use super::mcp_actions::{PromptTail, classify_prompt_tail, non_empty_opt};
 use super::*;
 
+pub(crate) fn parse_optional_knob_clear_or_value(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("default")
+        || trimmed.eq_ignore_ascii_case("off")
+    {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
 impl TuiShell {
     pub(crate) fn handle_model_slash(&mut self, args: &[&str]) {
         match args {
             [] => self.open_model_picker(),
-            ["list"] => {
-                let list = self
-                    .runtime
-                    .config()
-                    .flatten_models()
-                    .into_iter()
-                    .map(|m| format!("{} ({})", m.name, m.api_base))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                self.messages.push(ThreadMessage {
-                    role: MessageRole::Agent,
-                    content: t!(
-                        "tui.model.list",
-                        current = self.runtime.config().active_model_name(),
-                        list = list
-                    )
-                    .into_owned(),
-                    tool_block: None,
-                });
-            }
+            ["list"] => match self.runtime.provider_list_instances(None) {
+                Ok(resp) => {
+                    let list = resp
+                        .instances
+                        .iter()
+                        .flat_map(|instance| {
+                            let unavailable = instance.status == "unavailable";
+                            instance.models.iter().map(move |model| {
+                                let mut flags = Vec::new();
+                                if unavailable {
+                                    flags.push(
+                                        t!("tui.model_picker.status.unavailable").into_owned(),
+                                    );
+                                }
+                                if model.delisted {
+                                    flags.push(t!("tui.model_picker.status.delisted").into_owned());
+                                }
+                                if model.profile_source == "unknown" {
+                                    flags.push(t!("tui.model_picker.status.unknown").into_owned());
+                                }
+                                if flags.is_empty() {
+                                    format!("{}::{}", instance.id, model.name)
+                                } else {
+                                    format!("{}::{} {}", instance.id, model.name, flags.join(" "))
+                                }
+                            })
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    self.messages.push(ThreadMessage {
+                        role: MessageRole::Agent,
+                        content: t!(
+                            "tui.model.list",
+                            current = self.runtime.config().active_model_name(),
+                            list = list
+                        )
+                        .into_owned(),
+                        tool_block: None,
+                    });
+                }
+                Err(err) => self.push_agent_message(err.to_string()),
+            },
             ["use"] => {
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
@@ -36,7 +70,7 @@ impl TuiShell {
                 });
             }
             ["use", model] => {
-                let config = self.runtime.config().clone();
+                let mut config = self.runtime.config().clone();
                 let model_ref = match config.parse_model_ref_selector(model) {
                     Ok(model_ref) => model_ref,
                     Err(message) => {
@@ -48,20 +82,19 @@ impl TuiShell {
                         return;
                     }
                 };
-                let Some(profile) = config.resolve_model_profile(&model_ref) else {
+                if !config.model_ref_exists(&model_ref) {
                     self.messages.push(ThreadMessage {
                         role: MessageRole::Agent,
                         content: t!("tui.model.not_found", model = model).into_owned(),
                         tool_block: None,
                     });
                     return;
-                };
-                match self.runtime.update_config(serde_json::json!({
-                    "activeModel": model_ref,
-                    "apiBase": profile.api_base,
-                })) {
-                    Ok(updated) => {
-                        self.runtime.replace_config(updated);
+                }
+                config.active_model = model_ref;
+                match self.config_store.save(&config) {
+                    Ok(()) => {
+                        let refreshed = self.runtime.reload_config_from_daemon().unwrap_or(config);
+                        self.runtime.replace_config(refreshed);
                         self.apply_runtime_events();
                         self.messages.push(ThreadMessage {
                             role: MessageRole::Agent,
@@ -80,38 +113,60 @@ impl TuiShell {
                 }
             }
             ["add"] => {
-                self.open_model_add_form();
-                self.messages.push(ThreadMessage {
-                    role: MessageRole::Agent,
-                    content: t!("tui.model_add.opened").into_owned(),
-                    tool_block: None,
+                if self.open_model_add_form() {
+                    self.messages.push(ThreadMessage {
+                        role: MessageRole::Agent,
+                        content: t!("tui.model_add.opened").into_owned(),
+                        tool_block: None,
+                    });
+                }
+            }
+            ["effort", token] => {
+                let Some(normalized) = crate::host_protocol::normalize_effort_token(token) else {
+                    self.push_agent_message(
+                        t!(
+                            "cli.model.error.effort_invalid",
+                            expected = crate::host_protocol::EFFORT_TOKENS.join(", "),
+                            received = *token
+                        )
+                        .into_owned(),
+                    );
+                    return;
+                };
+                self.update_active_model_knob("effort", |intent| {
+                    intent.effort = (normalized != "default").then(|| normalized.to_string());
+                    normalized.to_string()
                 });
             }
-            ["add", model, api_base, api_key] => {
-                match self.runtime.add_model(serde_json::json!({
-                    "name": model,
-                    "apiBase": api_base,
-                    "apiKey": api_key,
-                    "provider": "custom",
-                    "transportKind": "openai-compatible",
-                })) {
-                    Ok(updated) => {
-                        self.runtime.replace_config(updated);
-                        self.apply_runtime_events();
-                        self.messages.push(ThreadMessage {
-                            role: MessageRole::Agent,
-                            content: t!("tui.model_add.saved", name = model).into_owned(),
-                            tool_block: None,
-                        });
+            ["thinking", raw] => {
+                let enabled = match raw.to_ascii_lowercase().as_str() {
+                    "on" | "true" | "1" => true,
+                    "off" | "false" | "0" => false,
+                    _ => {
+                        self.push_agent_message(t!("tui.model.usage").into_owned());
+                        return;
                     }
-                    Err(err) => {
-                        self.messages.push(ThreadMessage {
-                            role: MessageRole::Agent,
-                            content: err.to_string(),
-                            tool_block: None,
-                        });
-                    }
-                }
+                };
+                self.update_active_model_knob("thinking", |intent| {
+                    intent.thinking_enabled = Some(enabled);
+                    if enabled { "on" } else { "off" }.to_string()
+                });
+            }
+            ["tier", tier_id] => {
+                let next = parse_optional_knob_clear_or_value(tier_id);
+                let display = next.clone().unwrap_or_else(|| "default".to_string());
+                self.update_active_model_knob("serviceTier", |intent| {
+                    intent.service_tier = next;
+                    display
+                });
+            }
+            ["mode", mode_id] => {
+                let next = parse_optional_knob_clear_or_value(mode_id);
+                let display = next.clone().unwrap_or_else(|| "default".to_string());
+                self.update_active_model_knob("mode", |intent| {
+                    intent.mode = next;
+                    display
+                });
             }
             ["remove"] => {
                 self.messages.push(ThreadMessage {
@@ -133,7 +188,7 @@ impl TuiShell {
                         return;
                     }
                 };
-                if config.resolve_model_profile(&model_ref).is_none() {
+                if !config.model_ref_exists(&model_ref) {
                     self.messages.push(ThreadMessage {
                         role: MessageRole::Agent,
                         content: t!("tui.model.not_found", model = model).into_owned(),
@@ -141,9 +196,15 @@ impl TuiShell {
                     });
                     return;
                 }
-                match self.runtime.remove_model(&model_ref) {
-                    Ok(updated) => {
-                        self.runtime.replace_config(updated);
+                match self
+                    .runtime
+                    .provider_models_remove(&model_ref.provider_id, &model_ref.name)
+                {
+                    Ok(_) => {
+                        if let Ok(updated) = self.runtime.reload_config_from_daemon() {
+                            self.runtime.replace_config(updated);
+                            self.apply_runtime_events();
+                        }
                         self.messages.push(ThreadMessage {
                             role: MessageRole::Agent,
                             content: t!("tui.model.removed", model = model).into_owned(),
@@ -165,6 +226,63 @@ impl TuiShell {
                     content: t!("tui.model.usage").into_owned(),
                     tool_block: None,
                 });
+            }
+        }
+    }
+
+    fn update_active_model_knob<F>(&mut self, knob_name: &str, mutate: F)
+    where
+        F: FnOnce(&mut crate::host_protocol::ProviderModelIntent) -> String,
+    {
+        let active = self.runtime.config().active_model.clone();
+        if active.is_empty() {
+            self.push_agent_message(t!("tui.send.no_active_model").into_owned());
+            return;
+        }
+        let Some(existing) = self
+            .runtime
+            .config()
+            .find_provider_entry(&active.provider_id)
+            .and_then(|p| {
+                crate::model_registry::AppConfig::find_model_entry_in_provider(p, &active.name)
+            })
+            .cloned()
+        else {
+            self.push_agent_message(t!("tui.model.not_found", model = active.name).into_owned());
+            return;
+        };
+
+        let mut intent = crate::host_protocol::ProviderModelIntent {
+            name: existing.name.clone(),
+            effort: existing.effort,
+            thinking_enabled: existing.thinking_enabled,
+            service_tier: existing.service_tier,
+            mode: existing.mode,
+            profile: existing.profile,
+        };
+        let display_value = mutate(&mut intent);
+        let request = crate::host_protocol::ProviderModelsUpdateRequest {
+            instance_id: active.provider_id,
+            model: intent,
+        };
+        match self.runtime.provider_models_update(&request) {
+            Ok(_) => {
+                if let Ok(updated) = self.runtime.reload_config_from_daemon() {
+                    self.runtime.replace_config(updated);
+                    self.apply_runtime_events();
+                }
+                self.push_agent_message(
+                    t!(
+                        "tui.model_picker.knob_updated",
+                        knob = knob_name,
+                        model = active.name,
+                        value = display_value
+                    )
+                    .into_owned(),
+                );
+            }
+            Err(err) => {
+                self.push_agent_message(t!("tui.model_picker.knob_failed", err = err).into_owned());
             }
         }
     }
@@ -1623,5 +1741,24 @@ mod tests {
 
         let blank = format_extension_list_message(&[extension_entry(Some("   "))]);
         assert!(!blank.contains("  email:"));
+    }
+
+    #[test]
+    fn parse_optional_knob_clear_or_value_clears_on_default_and_off() {
+        use super::parse_optional_knob_clear_or_value;
+
+        assert_eq!(parse_optional_knob_clear_or_value("default"), None);
+        assert_eq!(parse_optional_knob_clear_or_value("DEFAULT"), None);
+        assert_eq!(parse_optional_knob_clear_or_value("off"), None);
+        assert_eq!(parse_optional_knob_clear_or_value("OFF"), None);
+        assert_eq!(parse_optional_knob_clear_or_value("   "), None);
+        assert_eq!(
+            parse_optional_knob_clear_or_value("fast"),
+            Some("fast".to_string())
+        );
+        assert_eq!(
+            parse_optional_knob_clear_or_value("pro"),
+            Some("pro".to_string())
+        );
     }
 }
