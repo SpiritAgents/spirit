@@ -1,6 +1,7 @@
 import { generateObject, generateText, jsonSchema, streamObject, streamText } from "ai";
 
 import { readAiSdkUsage } from "../ai-sdk-usage.js";
+import { isContextOverflowErrorMessage } from "../context-overflow.js";
 import { extractAiSdkProviderErrorDetail } from "../openai/ai-sdk-provider-error.js";
 import { isStatelessStreamingResponsesConfig } from "./responses-stateless-streaming-fetch.js";
 
@@ -564,13 +565,7 @@ export class AiSdkOpenResponsesTransport
   }
 
   isContextOverflowError(error: string): boolean {
-    const normalized = error.toLowerCase();
-    return (
-      normalized.includes("context length") ||
-      normalized.includes("maximum context length") ||
-      normalized.includes("too many tokens") ||
-      normalized.includes("context_window_exceeded")
-    );
+    return isContextOverflowErrorMessage(error);
   }
 
   llmHistoryAsApiMessages(history: LlmMessage[]): JsonValue[] {

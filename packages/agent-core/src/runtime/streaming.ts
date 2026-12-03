@@ -126,11 +126,11 @@ export function handleStreamStallTimeout<Config, State, ToolRequest>(
   stallTimeoutMs = STREAM_STALL_TIMEOUT_MS,
 ): void {
   const pending = runtime.pendingStreamingRound;
-  if (!pending) {
+  if (!pending || pending.streamEnded || !pending.receivedStreamEvent) {
     return;
   }
 
-  if (!pending.completionHandled) {
+  if (pending.rawEvents.length > 0) {
     return;
   }
 
@@ -139,10 +139,11 @@ export function handleStreamStallTimeout<Config, State, ToolRequest>(
     return;
   }
 
+  const timeoutMessage = "Streaming response timed out; the connection was interrupted.";
   if (!runtime.pendingAssistantTextStore.trim()) {
     runtime.emitEvent({
       kind: "replace-pending-assistant",
-      text: "Streaming response timed out; the connection was interrupted.",
+      text: timeoutMessage,
     });
   } else {
     const suffix = "\n\n[stream timeout] No data for a long time; stopped waiting automatically.";
@@ -155,6 +156,13 @@ export function handleStreamStallTimeout<Config, State, ToolRequest>(
 
   runtime.pendingUserTurnStore = undefined;
   clearPendingStreamingState(runtime);
+  runtime.storeCompletedTurnResult({
+    kind: "failed",
+    error: timeoutMessage,
+    requestTrace: [...pending.turn.requestTrace],
+    toolExecutions: [...pending.turn.toolExecutions],
+    compactions: [...pending.turn.compactions],
+  });
   runtime.emitEvent({ kind: "assistant-response-completed" });
 }
 
@@ -164,6 +172,7 @@ export async function startStreamingRound<Config, State, ToolRequest>(
   pendingUserInput: string,
   turn: RuntimeTurnContext<ToolRequest>,
   emitBeginResponse: boolean,
+  emptyAssistantRetries = 0,
 ): Promise<void> {
   ({ state, pendingUserInput } = applyDeferredUserGuidance(runtime, state, pendingUserInput, turn));
   clearPendingStreamingState(runtime);
@@ -179,8 +188,10 @@ export async function startStreamingRound<Config, State, ToolRequest>(
     autoReviewArgFingerprints: new Map(),
     completion: undefined,
     completionHandled: false,
+    receivedStreamEvent: false,
     streamEnded: false,
     streamConsumerFinished: false,
+    emptyAssistantRetries,
     cancel: undefined,
   };
   runtime.pendingStreamingRound = pending;
@@ -459,6 +470,7 @@ export async function handlePendingStreamEvent<Config, State, ToolRequest>(
   pending: PendingStreamingRound<State, ToolRequest>,
   event: LlmStreamEvent,
 ): Promise<boolean> {
+  pending.receivedStreamEvent = true;
   runtime.pendingLastEventAtStore = Date.now();
 
   if (event.kind === "thinking-chunk") {
@@ -778,7 +790,30 @@ export async function handlePendingStreamingCompletion<Config, State, ToolReques
 
   const assistantText = runtime.options.extractAssistantText(round.state)?.trim();
   if (!assistantText) {
-    await startStreamingRound(runtime, round.state, pending.pendingUserInput, pending.turn, false);
+    if (pending.emptyAssistantRetries >= 1) {
+      discardPendingAssistantBubbleOnTurnFailure(runtime);
+      runtime.pendingUserTurnStore = undefined;
+      clearPendingStreamingState(runtime);
+      runtime.storeCompletedTurnResult({
+        kind: "failed",
+        error: "The model returned final-response-ready, but there is no usable assistant text.",
+        state: round.state,
+        requestTrace: [...pending.turn.requestTrace],
+        toolExecutions: [...pending.turn.toolExecutions],
+        compactions: [...pending.turn.compactions],
+      });
+      runtime.emitEvent({ kind: "assistant-response-completed" });
+      return;
+    }
+
+    await startStreamingRound(
+      runtime,
+      round.state,
+      pending.pendingUserInput,
+      pending.turn,
+      pending.streamEnded,
+      pending.emptyAssistantRetries + 1,
+    );
     return;
   }
 
