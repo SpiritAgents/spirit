@@ -62,9 +62,11 @@ mod pickers;
 mod projection;
 mod runtime_events;
 mod subagent;
+mod terminal_guard;
 mod workspace_trust;
 
 pub use inline::{INLINE_BOOTSTRAP_HEIGHT, InlineBackend, InlineRecreate, leave_inline_prompt};
+pub use terminal_guard::TerminalGuard;
 
 use conversation::ConversationUiState;
 use forms::BottomFormUiState;

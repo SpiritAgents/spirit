@@ -1,25 +1,15 @@
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use clap::{ArgAction, CommandFactory, Parser, Subcommand};
-use crossterm::{
-    cursor::MoveTo,
-    event::{
-        self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
-        Event, KeyCode, KeyEventKind, KeyModifiers, KeyboardEnhancementFlags, MouseButton,
-        MouseEventKind, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
-    },
-    execute,
-    terminal::{
-        Clear, ClearType, DisableLineWrap, EnableLineWrap, EnterAlternateScreen,
-        LeaveAlternateScreen, disable_raw_mode, enable_raw_mode, supports_keyboard_enhancement,
-    },
+use crossterm::event::{
+    self, Event, KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
 };
-use ratatui::{Terminal, TerminalOptions, Viewport};
+use ratatui::Terminal;
 use std::{
     io,
     time::{Duration, Instant},
 };
 
-use spirit::tui::InlineRecreate;
+use spirit::tui::{InlineRecreate, TerminalGuard};
 use spirit::{
     ConfigCommand, ExtensionCommand, ExtensionMarketplaceCommand, GlobalCliOptions, HookCommand,
     McpCommand, ModelAddCommand, ModelCommand, PermissionCommand, SessionCommand, TuiShell,
@@ -618,80 +608,54 @@ fn is_inline_tui(mode: &str) -> bool {
     mode == spirit::ports::TUI_MODE_INLINE
 }
 
-fn create_tui_terminal(inline: bool) -> Result<Terminal<tui::InlineBackend>> {
-    if inline {
-        execute!(io::stdout(), DisableLineWrap)?;
-        // Inline(1) → append_lines(0). No layout height is reserved at load time; the first frame grows to fit the actual content.
-        Terminal::with_options(
-            tui::InlineBackend::new(),
-            TerminalOptions {
-                viewport: Viewport::Inline(tui::INLINE_BOOTSTRAP_HEIGHT),
-            },
-        )
-        .map_err(|err| anyhow!("{err}"))
-    } else {
-        execute!(io::stdout(), EnterAlternateScreen)?;
-        Terminal::new(tui::InlineBackend::new()).map_err(|err| anyhow!("{err}"))
-    }
+struct InlineViewportState {
+    inline: bool,
+    last_viewport: ratatui::layout::Rect,
+    last_content_bottom: u16,
+    height: u16,
 }
 
-fn teardown_tui_viewport(
-    terminal: &mut Terminal<tui::InlineBackend>,
-    inline: bool,
-    last_inline_viewport: ratatui::layout::Rect,
-) -> Result<()> {
-    if inline {
-        // When leaving fullscreen, we cannot leave_inline_prompt: that only moves the cursor below the box, while the live chrome stays on the main screen.
-        // EnterAlternateScreen saves that main screen; on return, the input box and picker would overlap the newly created inline UI.
-        let origin_y = if last_inline_viewport.height > 0 {
-            last_inline_viewport.y
-        } else {
-            crossterm::cursor::position().map(|(_, y)| y).unwrap_or(0)
-        };
-        execute!(
-            io::stdout(),
-            MoveTo(0, origin_y),
-            Clear(ClearType::FromCursorDown),
-            EnableLineWrap
-        )?;
-    } else {
-        execute!(
-            terminal.backend_mut(),
-            DisableMouseCapture,
-            LeaveAlternateScreen
-        )?;
+impl InlineViewportState {
+    fn new(inline: bool) -> Self {
+        Self {
+            inline,
+            last_viewport: ratatui::layout::Rect::default(),
+            last_content_bottom: 0,
+            height: tui::INLINE_BOOTSTRAP_HEIGHT,
+        }
     }
-    Ok(())
+
+    fn reset(&mut self, inline: bool) {
+        self.inline = inline;
+        self.last_viewport = ratatui::layout::Rect::default();
+        self.last_content_bottom = 0;
+        self.height = tui::INLINE_BOOTSTRAP_HEIGHT;
+    }
 }
 
 fn apply_session_tui_switch(
     terminal: &mut Terminal<tui::InlineBackend>,
+    guard: &mut TerminalGuard,
     shell: &mut TuiShell,
-    inline: &mut bool,
-    last_inline_viewport: &mut ratatui::layout::Rect,
-    last_inline_content_bottom: &mut u16,
-    inline_h: &mut u16,
+    viewport: &mut InlineViewportState,
     next: &str,
 ) -> Result<()> {
     let next_inline = is_inline_tui(next);
-    if next_inline == *inline {
+    if next_inline == viewport.inline {
         return Ok(());
     }
-    if *inline {
+    if viewport.inline {
         // Push uncommitted live lines into the system scrollback before erasing the chrome, so the conversation does not live only in the viewport about to be cleared.
         shell.sync_inline_scrollback(terminal)?;
     }
-    teardown_tui_viewport(terminal, *inline, *last_inline_viewport)?;
-    *terminal = create_tui_terminal(next_inline)?;
+    guard.teardown_viewport(terminal, viewport.inline, viewport.last_viewport)?;
+    *terminal = guard.create_viewport_terminal(next_inline)?;
     if !next_inline {
-        execute!(terminal.backend_mut(), EnableMouseCapture)?;
+        guard.enable_mouse_capture(terminal.backend_mut())?;
     }
     let _ = terminal.hide_cursor();
     shell.apply_tui_mode(next_inline);
-    *inline = next_inline;
-    *last_inline_viewport = ratatui::layout::Rect::default();
-    *last_inline_content_bottom = 0;
-    *inline_h = tui::INLINE_BOOTSTRAP_HEIGHT;
+    viewport.reset(next_inline);
     Ok(())
 }
 
@@ -699,69 +663,31 @@ fn run_interactive(
     options: &GlobalCliOptions,
     config: &spirit::model_registry::AppConfig,
 ) -> Result<()> {
-    let mut inline = is_inline_tui(&resolve_session_tui_mode(options, config));
-    enable_raw_mode()?;
-    let mut terminal = create_tui_terminal(inline)?;
-    let supports_keyboard_enhancement = matches!(supports_keyboard_enhancement(), Ok(true));
-    logging::log_event(&format!(
-        "[tui] mode={} supports_keyboard_enhancement={supports_keyboard_enhancement}",
-        if inline { "inline" } else { "fullscreen" }
-    ));
-
-    if supports_keyboard_enhancement {
-        execute!(
-            terminal.backend_mut(),
-            PushKeyboardEnhancementFlags(
-                KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
-                    | KeyboardEnhancementFlags::REPORT_ALL_KEYS_AS_ESCAPE_CODES
-                    | KeyboardEnhancementFlags::REPORT_ALTERNATE_KEYS
-                    | KeyboardEnhancementFlags::REPORT_EVENT_TYPES
-            )
-        )?;
-    }
-
-    execute!(terminal.backend_mut(), EnableBracketedPaste)?;
-
-    let run_result = run_app(&mut terminal, options, &mut inline);
-
-    let _ = disable_raw_mode();
-    if supports_keyboard_enhancement {
-        let _ = execute!(
-            terminal.backend_mut(),
-            PopKeyboardEnhancementFlags,
-            DisableBracketedPaste
-        );
-    } else {
-        let _ = execute!(terminal.backend_mut(), DisableBracketedPaste);
-    }
-    if inline {
-        let _ = execute!(io::stdout(), EnableLineWrap);
-    } else {
-        let _ = execute!(
-            terminal.backend_mut(),
-            LeaveAlternateScreen,
-            DisableMouseCapture
-        );
-    }
-    let _ = terminal.show_cursor();
+    let inline = is_inline_tui(&resolve_session_tui_mode(options, config));
+    let (mut guard, mut terminal) = TerminalGuard::enter(inline)?;
+    let run_result = run_app(&mut terminal, &mut guard, options, inline);
+    drop(terminal);
+    drop(guard);
     run_result
 }
 
 fn run_app(
     terminal: &mut Terminal<tui::InlineBackend>,
+    guard: &mut TerminalGuard,
     options: &GlobalCliOptions,
-    inline: &mut bool,
+    inline: bool,
 ) -> Result<()> {
-    let mut shell = TuiShell::new_with_mode(*inline)?;
-    let result = run_shell(terminal, options, inline, &mut shell);
+    let mut shell = TuiShell::new_with_mode(inline)?;
+    let result = run_shell(terminal, guard, options, inline, &mut shell);
     shell.shutdown();
     result
 }
 
 fn run_shell(
     terminal: &mut Terminal<tui::InlineBackend>,
+    guard: &mut TerminalGuard,
     options: &GlobalCliOptions,
-    inline: &mut bool,
+    inline: bool,
     shell: &mut TuiShell,
 ) -> Result<()> {
     if let Some(approval) = options.approval.as_deref() {
@@ -770,44 +696,34 @@ fn run_shell(
     shell.run_deferred_session_start()?;
     let mut paste_tracker = PasteReplayTracker::default();
     shell.refresh_suggestions();
-    if !*inline {
-        execute!(terminal.backend_mut(), EnableMouseCapture)?;
+    let mut viewport = InlineViewportState::new(inline);
+    if !viewport.inline {
+        guard.enable_mouse_capture(terminal.backend_mut())?;
     }
-    let mut last_inline_viewport = ratatui::layout::Rect::default();
-    let mut last_inline_content_bottom = 0u16;
-    let mut inline_h = tui::INLINE_BOOTSTRAP_HEIGHT;
 
-    while !shell.should_quit() {
+    while !shell.should_quit() && !guard.termination_requested() {
         if let Some(next) = shell.take_pending_tui_mode() {
-            apply_session_tui_switch(
-                terminal,
-                shell,
-                inline,
-                &mut last_inline_viewport,
-                &mut last_inline_content_bottom,
-                &mut inline_h,
-                &next,
-            )?;
+            apply_session_tui_switch(terminal, guard, shell, &mut viewport, &next)?;
         }
         shell.poll_runtime();
         shell.handle_stream_stall_timeout();
         shell.tick();
-        if *inline {
+        if viewport.inline {
             if let Ok(size) = terminal.size() {
                 let needed = shell.inline_needed_viewport_height(size.width, size.height);
-                let origin_y = if last_inline_viewport.height > 0 {
-                    last_inline_viewport.y
+                let origin_y = if viewport.last_viewport.height > 0 {
+                    viewport.last_viewport.y
                 } else {
                     crossterm::cursor::position().map(|(_, y)| y).unwrap_or(0)
                 };
                 let width_shrunk =
-                    last_inline_viewport.width > 0 && size.width < last_inline_viewport.width;
+                    viewport.last_viewport.width > 0 && size.width < viewport.last_viewport.width;
                 if width_shrunk {
                     terminal.recreate_inline_at_row(origin_y, needed)?;
-                    inline_h = needed;
-                } else if needed != inline_h {
-                    terminal.set_inline_height(origin_y, inline_h, needed)?;
-                    inline_h = needed;
+                    viewport.height = needed;
+                } else if needed != viewport.height {
+                    terminal.set_inline_height(origin_y, viewport.height, needed)?;
+                    viewport.height = needed;
                 }
             }
         }
@@ -817,28 +733,61 @@ fn run_shell(
             let app = shell.view_model();
             let feedback = ui::draw_ui(frame, &app, shell.ui_runtime_state_mut());
             if let Some(bottom) = feedback.inline_content_bottom {
-                last_inline_content_bottom = bottom;
+                viewport.last_content_bottom = bottom;
             }
             shell.apply_render_feedback(feedback);
         })?;
-        if *inline {
-            last_inline_viewport = completed.buffer.area;
+        if viewport.inline {
+            viewport.last_viewport = completed.buffer.area;
         }
 
-        if !event::poll(Duration::from_millis(100))? {
+        if guard.termination_requested() {
+            break;
+        }
+
+        let has_event = match event::poll(Duration::from_millis(100)) {
+            Ok(ready) => ready,
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => {
+                if guard.termination_requested() {
+                    break;
+                }
+                continue;
+            }
+            Err(err) => return Err(err.into()),
+        };
+        if !has_event {
             continue;
         }
 
-        let mut events = vec![event::read()?];
-        while events.len() < MAX_EVENT_BATCH_PER_TICK && event::poll(Duration::from_millis(0))? {
-            events.push(event::read()?);
+        let first = match event::read() {
+            Ok(evt) => evt,
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => {
+                if guard.termination_requested() {
+                    break;
+                }
+                continue;
+            }
+            Err(err) => return Err(err.into()),
+        };
+        let mut events = vec![first];
+        while events.len() < MAX_EVENT_BATCH_PER_TICK {
+            match event::poll(Duration::from_millis(0)) {
+                Ok(true) => match event::read() {
+                    Ok(evt) => events.push(evt),
+                    Err(err) if err.kind() == io::ErrorKind::Interrupted => break,
+                    Err(err) => return Err(err.into()),
+                },
+                Ok(false) => break,
+                Err(err) if err.kind() == io::ErrorKind::Interrupted => break,
+                Err(err) => return Err(err.into()),
+            }
         }
 
         process_event_batch(shell, events, &mut paste_tracker);
     }
 
-    if *inline {
-        tui::leave_inline_prompt(terminal, last_inline_content_bottom)?;
+    if viewport.inline {
+        tui::leave_inline_prompt(terminal, viewport.last_content_bottom)?;
     }
 
     Ok(())
