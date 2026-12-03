@@ -13,6 +13,15 @@ vi.mock("@/hooks/useTheme", () => ({
   useTheme: () => ({ resolvedDark: false }),
 }));
 
+let reducedMotionReads = 0;
+
+vi.mock("@/hooks/use-prefers-reduced-motion", () => ({
+  usePrefersReducedMotion: () => {
+    reducedMotionReads += 1;
+    return false;
+  },
+}));
+
 function animatedSpans(block: Element) {
   const spans: { element: Element; offset: number; duration: string }[] = [];
   const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
@@ -134,4 +143,30 @@ test("streaming defers link preview requests until the final URL", async () => {
   );
   await waitFor(() => expect(fetchDocument).toHaveBeenCalledTimes(1));
   expect(fetchDocument).toHaveBeenCalledWith({ url: "https://docs.example.com/api/v2" });
+});
+
+test("streaming deltas execute AgentMarkdownMessage once per update without render-time setState", () => {
+  reducedMotionReads = 0;
+  const { rerender } = render(
+    <TooltipProvider>
+      <AgentMarkdownMessage content="Hello" streaming />
+    </TooltipProvider>,
+  );
+  expect(reducedMotionReads).toBe(1);
+
+  for (let i = 1; i <= 5; i += 1) {
+    rerender(
+      <TooltipProvider>
+        <AgentMarkdownMessage content={`Hello${" token".repeat(i)}`} streaming />
+      </TooltipProvider>,
+    );
+  }
+  expect(reducedMotionReads).toBe(6);
+
+  rerender(
+    <TooltipProvider>
+      <AgentMarkdownMessage content={`Hello${" token".repeat(5)}`} streaming={false} />
+    </TooltipProvider>,
+  );
+  expect(reducedMotionReads).toBe(7);
 });

@@ -24,6 +24,18 @@ function isAnimateRehypePlugin(entry: Pluggable): boolean {
   return typeof fn === "function" && (fn.name ?? "").startsWith("rehypeAnimate");
 }
 
+function createStreamBlockCacheHolder() {
+  let committed: StreamBlockCache | null = null;
+  return {
+    parse(content: string): StreamBlockCache {
+      return parseStreamBlocksIncrementally(committed, content);
+    },
+    commit(next: StreamBlockCache | null) {
+      committed = next;
+    },
+  };
+}
+
 type StreamBlockAnimateContextValue = {
   lastBlockIndex: number;
 };
@@ -89,17 +101,17 @@ function StreamingAnimateBlock(props: BlockProps) {
   const isTailBlock = index === lastBlockIndex;
   const committedCharCountRef = useRef(0);
   useLayoutEffect(() => {
-    if (isTailBlock) {
+    if (animatePlugin && isTailBlock) {
       // Streamdown may render its previous block array for one commit after the outer children
       // change. Commit only what this Block actually rendered, or the next delta is marked old.
       committedCharCountRef.current = content.length;
     }
-  }, [content, isTailBlock]);
+  }, [animatePlugin, content, isTailBlock]);
 
   const blockRehypePlugins = useMemo(() => {
-    if (isTailBlock || !rehypePlugins) return rehypePlugins;
+    if (!animatePlugin || isTailBlock || !rehypePlugins) return rehypePlugins;
     return rehypePlugins.filter((entry) => !isAnimateRehypePlugin(entry));
-  }, [isTailBlock, rehypePlugins]);
+  }, [animatePlugin, isTailBlock, rehypePlugins]);
 
   const blockPlugin = useMemo(() => {
     if (!isTailBlock || !animatePlugin) return null;
@@ -160,15 +172,15 @@ function AgentMarkdownMessageImpl({
   const prefersReducedMotion = usePrefersReducedMotion();
   const motionActive = streaming && !prefersReducedMotion;
 
-  const [streamBlocksCache, setStreamBlocksCache] = useState<StreamBlockCache | null>(null);
-  const nextStreamBlocksCache = useMemo(
-    () => (motionActive ? parseStreamBlocksIncrementally(streamBlocksCache, content) : null),
-    [content, motionActive, streamBlocksCache],
+  const [streamBlocksCacheHolder] = useState(createStreamBlockCacheHolder);
+  const streamBlocksCache = useMemo(
+    () => (motionActive ? streamBlocksCacheHolder.parse(content) : null),
+    [content, motionActive, streamBlocksCacheHolder],
   );
-  if (nextStreamBlocksCache !== streamBlocksCache) {
-    setStreamBlocksCache(nextStreamBlocksCache);
-  }
-  const streamBlocks = nextStreamBlocksCache?.blocks ?? [];
+  useLayoutEffect(() => {
+    streamBlocksCacheHolder.commit(streamBlocksCache);
+  }, [streamBlocksCache, streamBlocksCacheHolder]);
+  const streamBlocks = streamBlocksCache?.blocks ?? [];
 
   const lastBlockIndex = Math.max(0, streamBlocks.length - 1);
 
@@ -189,7 +201,7 @@ function AgentMarkdownMessageImpl({
         readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
         localImageBaseDir={localImageBaseDir}
         localImageAllowedRootDir={localImageAllowedRootDir}
-        BlockComponent={motionActive ? StreamingAnimateBlock : undefined}
+        BlockComponent={StreamingAnimateBlock}
         isAnimating={motionActive}
         animated={motionActive ? streamingAnimateOptions : false}
         linkComponent={AgentInlineLink}

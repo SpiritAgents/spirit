@@ -4,11 +4,14 @@ import { ProcessCardCollapsible } from "@/components/process-card-collapsible";
 import { ToolCallDiffHostProvider } from "@/components/tool-call-diff-host-context";
 import { ExecuteChildToolsProvider } from "@/components/tool-call/execute-child-tools-context";
 import { ToolCallCollapsible } from "@/components/tool-call/tool-call-collapsible";
-import type { ComposerLocalFileAttachmentView } from "@spiritagent/ui/composer";
-import type { ComposerRichInputHandle } from "@spiritagent/ui/composer";
+import type {
+  ComposerLocalFileAttachmentView,
+  ComposerRichInputHandle,
+  DesktopAgentMode,
+  RichSegment,
+} from "@spiritagent/ui/composer";
 import { MessageCard } from "@/components/conversation/message-card";
 import { MessageTurnActions } from "@/components/conversation/message-turn-actions";
-import type { DesktopAgentMode } from "@spiritagent/ui/composer";
 import { segmentsToAttachments, segmentsToPlainText } from "@spiritagent/ui/composer";
 import { conversationMessageStableId } from "@/lib/conversation-list-scope";
 import {
@@ -69,9 +72,11 @@ import type { useDesktopRuntime } from "@/hooks/useDesktopRuntime";
 
 type DesktopRuntime = ReturnType<typeof useDesktopRuntime>;
 
-// Memoized row props must be reference-stable; use module-level constants for empty arrays instead of inline literals
+// Memoized row props must be reference-stable; use module-level constants for empty fallbacks instead of inline literals
 const EMPTY_MODELS: DesktopSnapshot["config"]["models"] = [];
+const EMPTY_REWIND_SEGMENTS: readonly RichSegment[] = [];
 const EMPTY_REWIND_LOCAL_FILE_ATTACHMENTS: readonly ComposerLocalFileAttachmentView[] = [];
+const EMPTY_ACTIVE_MODEL: ModelRef = { providerId: "", name: "" };
 const sharedAsyncBlockHeightCache = createAsyncBlockHeightCache(400);
 const ASYNC_BLOCK_RESIZE_COMPENSATION_WINDOW_MS = 350;
 
@@ -211,6 +216,7 @@ export function ConversationList({
   const {
     continueAssistantCompletion,
     abortShell,
+    moveToBackground,
     reorderQueuedUserTurn,
     sendQueuedUserTurnNow,
     removeQueuedUserTurn,
@@ -230,9 +236,9 @@ export function ConversationList({
   );
   const handleMoveToBackground = useCallback(
     (toolCallId: string) => {
-      void runtime.moveToBackground(toolCallId);
+      void moveToBackground(toolCallId);
     },
-    [runtime.moveToBackground],
+    [moveToBackground],
   );
   const handleQueueMoveUp = useCallback(
     (queueId: string) => {
@@ -253,7 +259,7 @@ export function ConversationList({
     [removeQueuedUserTurn],
   );
   const handleRewindSegmentsChange = useCallback(
-    (segments: import("@spiritagent/ui/composer").RichSegment[]) => {
+    (segments: RichSegment[]) => {
       onRewindDraftChange((current) => (current ? { ...current, segments } : current));
     },
     [onRewindDraftChange],
@@ -667,6 +673,10 @@ export function ConversationList({
     const queuedCanMoveUp = message.queued === true && (queuedBeforeCounts[index] ?? 0) > 0;
     const hiddenByProcessGroup = isMessageHiddenByProcessGroup(conversationRenderItems, index);
     const rewindSelected = rewindDraft?.listIndex === index;
+    const showContinueButton =
+      turnContinue?.showContinueAtIndex === index &&
+      !activeSessionReadOnly &&
+      conversationIsBusy !== true;
     // Derived booleans are computed with the full aux (shouldShow… inspects adjacent rows' live
     // state); only MessageCard's pendingAuxState prop is gated by message.pending — live aux only
     // concerns the pending row itself, so non-pending rows get undefined to keep memo from being
@@ -704,15 +714,11 @@ export function ConversationList({
         )}
         canCopyTurn={canCopyAssistantTurn(messages, index)}
         onCopyTurn={handleCopyTurn}
-        showContinueButton={
-          turnContinue?.showContinueAtIndex === index &&
-          !activeSessionReadOnly &&
-          conversationIsBusy !== true
-        }
-        continueTarget={turnContinue?.continuableMessage}
+        showContinueButton={showContinueButton}
+        continueTarget={showContinueButton ? turnContinue?.continuableMessage : undefined}
         continueBusy={continueBusy}
         rewindSelected={rewindSelected}
-        rewindSegments={rewindSelected ? rewindDraft.segments : []}
+        rewindSegments={rewindSelected ? rewindDraft.segments : EMPTY_REWIND_SEGMENTS}
         rewindLocalFileAttachments={
           rewindSelected ? rewindDraft.localFileAttachments : EMPTY_REWIND_LOCAL_FILE_ATTACHMENTS
         }
@@ -728,8 +734,8 @@ export function ConversationList({
         rewindBusy={runtime.busyAction === "rewind"}
         models={rewindSelected ? models : EMPTY_MODELS}
         catalogHints={rewindSelected ? catalogHints : undefined}
-        providerPresets={providerPresets}
-        activeModel={activeModel}
+        providerPresets={rewindSelected ? providerPresets : undefined}
+        activeModel={rewindSelected ? activeModel : EMPTY_ACTIVE_MODEL}
         agentMode={agentMode}
         onContinue={handleContinueMessage}
         onRewindStart={onStartMessageRewind}

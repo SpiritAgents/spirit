@@ -1,0 +1,191 @@
+/** @vitest-environment jsdom */
+
+import "../components/setup";
+
+import { render } from "@testing-library/react";
+import { StrictMode, useLayoutEffect } from "react";
+import { expect, test, vi } from "vitest";
+
+import { useConversationViewState } from "@/hooks/useConversationViewState";
+import type { ConversationMessageSnapshot, DesktopSnapshot, PendingAssistantAux } from "@/types";
+
+function createHarness() {
+  const noopDemo = {
+    active: false,
+    messages: [],
+    pendingAuxState: undefined,
+    stop: vi.fn(),
+  };
+  const subagentViewer = {
+    active: false,
+    toolCallId: null,
+    open: vi.fn(),
+    close: vi.fn(),
+  };
+  const runtime = {
+    navigationDoodleVariant: null,
+    busyAction: "",
+    paneSendBusySessionId: null,
+    summary: { canInterrupt: false },
+    pendingQuestions: null,
+  } as unknown as Parameters<typeof useConversationViewState>[0]["runtime"];
+  const t = ((key: string) => key) as unknown as Parameters<
+    typeof useConversationViewState
+  >[0]["t"];
+
+  return { noopDemo, subagentViewer, runtime, t };
+}
+
+function makeSnapshot(
+  messages: ConversationMessageSnapshot[],
+  pendingAuxState?: PendingAssistantAux,
+): DesktopSnapshot {
+  return {
+    runtimeReady: true,
+    workspaceRoot: "/repo",
+    workspaceBinding: "project",
+    availableWorkspaces: [],
+    activeSession: { sessionId: "session-1", readOnly: false },
+    config: { models: [] },
+    conversation: {
+      isBusy: true,
+      messages,
+      pendingAuxState,
+      rewindWarnings: [],
+      pendingToolApproval: null,
+      pendingQuestions: null,
+    },
+  } as unknown as DesktopSnapshot;
+}
+
+test("useConversationViewState renders once per streaming snapshot while preserving structural sharing", () => {
+  const { noopDemo, subagentViewer, runtime, t } = createHarness();
+  let renderExecutions = 0;
+  let latestState: ReturnType<typeof useConversationViewState> | null = null;
+
+  function Host({ snapshot }: { snapshot: DesktopSnapshot }) {
+    renderExecutions += 1;
+    latestState = useConversationViewState({
+      runtime,
+      snapshot,
+      subagentViewActive: false,
+      subagentViewer: subagentViewer as never,
+      compactionDemo: noopDemo as never,
+      longConversationListDemo: noopDemo as never,
+      approvalPreviewDemo: noopDemo as never,
+      toolCardPreviewDemo: noopDemo as never,
+      t,
+      language: "en",
+    });
+    return <div data-epoch={latestState.conversationListRemountEpoch} />;
+  }
+
+  const initialSnapshot = makeSnapshot(
+    [
+      { id: 1, role: "user", content: "Hello", pending: false },
+      { id: 2, role: "assistant", content: "Stream 0", pending: true },
+    ],
+    { reasoning: "thinking", reasoningActive: true } as PendingAssistantAux,
+  );
+
+  const { rerender } = render(<Host snapshot={initialSnapshot} />);
+  expect(renderExecutions).toBe(1);
+  const firstUserMsgRef = latestState!.messages[0];
+  const initialAuxRef = latestState!.conversationPendingAuxState;
+
+  // 5 streaming deltas with freshly cloned JSON-like snapshot objects and unchanged aux
+  for (let i = 1; i <= 5; i += 1) {
+    rerender(
+      <Host
+        snapshot={makeSnapshot(
+          [
+            { id: 1, role: "user", content: "Hello", pending: false },
+            { id: 2, role: "assistant", content: `Stream ${i}`, pending: true },
+          ],
+          { reasoning: "thinking", reasoningActive: true } as PendingAssistantAux,
+        )}
+      />,
+    );
+  }
+  expect(renderExecutions).toBe(6);
+  expect(latestState!.messages[0]).toBe(firstUserMsgRef);
+  expect(latestState!.conversationPendingAuxState).toBe(initialAuxRef);
+  expect(latestState!.conversationListRemountEpoch).toBe(0);
+
+  // Growing message count + changing aux still renders once and does not bump remountEpoch
+  rerender(
+    <Host
+      snapshot={makeSnapshot(
+        [
+          { id: 1, role: "user", content: "Hello", pending: false },
+          { id: 2, role: "assistant", content: "Stream 5", pending: false },
+          { id: 3, role: "user", content: "Follow-up", pending: false },
+        ],
+        { reasoning: "more thinking", reasoningActive: true } as PendingAssistantAux,
+      )}
+    />,
+  );
+  expect(renderExecutions).toBe(7);
+  expect(latestState!.conversationListRemountEpoch).toBe(0);
+
+  // Shrinking message count (rewind) bumps remountEpoch by 1 (useProcessSealAnimationPlan resets its
+  // state once when planResetKey changes, which is unrelated to streaming deltas).
+  rerender(
+    <Host snapshot={makeSnapshot([{ id: 1, role: "user", content: "Hello", pending: false }])} />,
+  );
+  expect(latestState!.conversationListRemountEpoch).toBe(1);
+});
+
+test("conversationListRemountEpoch increments synchronously on the rewind commit under StrictMode", () => {
+  const { noopDemo, subagentViewer, runtime, t } = createHarness();
+  let latestEpoch = -1;
+  const childObservations: Array<{ count: number; epoch: number }> = [];
+
+  function Child({ count, epoch }: { count: number; epoch: number }) {
+    useLayoutEffect(() => {
+      childObservations.push({ count, epoch });
+    }, [count, epoch]);
+    return <div data-epoch={epoch} />;
+  }
+
+  function Host({ snapshot }: { snapshot: DesktopSnapshot }) {
+    const state = useConversationViewState({
+      runtime,
+      snapshot,
+      subagentViewActive: false,
+      subagentViewer: subagentViewer as never,
+      compactionDemo: noopDemo as never,
+      longConversationListDemo: noopDemo as never,
+      approvalPreviewDemo: noopDemo as never,
+      toolCardPreviewDemo: noopDemo as never,
+      t,
+      language: "en",
+    });
+    latestEpoch = state.conversationListRemountEpoch;
+    return (
+      <Child count={state.sessionMessages.length} epoch={state.conversationListRemountEpoch} />
+    );
+  }
+
+  const { rerender } = render(
+    <StrictMode>
+      <Host
+        snapshot={makeSnapshot([
+          { id: 1, role: "user", content: "One", pending: false },
+          { id: 2, role: "assistant", content: "Two", pending: false },
+        ])}
+      />
+    </StrictMode>,
+  );
+  expect(latestEpoch).toBe(0);
+  childObservations.length = 0;
+
+  rerender(
+    <StrictMode>
+      <Host snapshot={makeSnapshot([{ id: 1, role: "user", content: "One", pending: false }])} />
+    </StrictMode>,
+  );
+  expect(latestEpoch).toBe(1);
+  // Child layout effects must never see the shrunk message list paired with the stale epoch 0.
+  expect(childObservations).toEqual([{ count: 1, epoch: 1 }]);
+});

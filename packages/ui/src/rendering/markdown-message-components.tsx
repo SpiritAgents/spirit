@@ -1,11 +1,13 @@
-import type {
-  AnchorHTMLAttributes,
-  ComponentPropsWithoutRef,
-  ComponentType,
-  HTMLAttributes,
-  ImgHTMLAttributes,
-  InputHTMLAttributes,
-  MouseEvent,
+import {
+  createContext,
+  useContext,
+  type AnchorHTMLAttributes,
+  type ComponentPropsWithoutRef,
+  type ComponentType,
+  type HTMLAttributes,
+  type ImgHTMLAttributes,
+  type InputHTMLAttributes,
+  type MouseEvent,
 } from "react";
 
 import {
@@ -33,6 +35,13 @@ export type MarkdownLinkComponentProps = ComponentPropsWithoutRef<"a"> & {
   streaming?: boolean;
 };
 export type MarkdownLinkComponent = ComponentType<MarkdownLinkComponentProps>;
+
+/**
+ * Propagates streaming state to markdown links without putting `streaming` in
+ * the Streamdown `components` memo, keeping element component identities stable
+ * across `streaming: true -> false` transitions.
+ */
+export const MarkdownStreamingContext = createContext<boolean | undefined>(undefined);
 
 /** Shared element overrides for Streamdown message rendering. */
 export function createMarkdownMessageComponents(
@@ -75,6 +84,43 @@ export function createMarkdownMessageComponents(
       ? "text-foreground/80"
       : "text-muted-foreground"
     : defaultText;
+  function MarkdownAnchor({
+    className,
+    href,
+    children,
+    onClick,
+    ...props
+  }: AnchorHTMLAttributes<HTMLAnchorElement>) {
+    const contextStreaming = useContext(MarkdownStreamingContext);
+    const effectiveStreaming = contextStreaming ?? linkStreaming;
+    const hrefValue = href?.trim() ?? "";
+    const isFragmentLink = isMarkdownFragmentHref(hrefValue);
+    const LinkComponent = linkComponent ?? TextLink;
+    return (
+      <LinkComponent
+        className={cn("break-words", className)}
+        muted={muted}
+        streaming={effectiveStreaming}
+        href={href}
+        target={isFragmentLink ? undefined : "_blank"}
+        rel={isFragmentLink ? undefined : "noopener noreferrer"}
+        onClick={(event: MouseEvent<HTMLAnchorElement>) => {
+          onClick?.(event);
+          if (isFragmentLink) {
+            event.preventDefault();
+            scrollMarkdownFragmentIntoView(hrefValue, event.currentTarget);
+            return;
+          }
+          if (hrefValue && onLinkClick?.(hrefValue, event)) {
+            event.preventDefault();
+          }
+        }}
+        {...props}
+      >
+        {children}
+      </LinkComponent>
+    );
+  }
   return {
     h1: ({ className, children, ...props }: HTMLAttributes<HTMLHeadingElement>) => (
       <h1
@@ -174,41 +220,7 @@ export function createMarkdownMessageComponents(
     hr: ({ className, ...props }: HTMLAttributes<HTMLHRElement>) => (
       <hr className={cn("my-4 border-border/60", className)} {...props} />
     ),
-    a: ({
-      className,
-      href,
-      children,
-      onClick,
-      ...props
-    }: AnchorHTMLAttributes<HTMLAnchorElement>) => {
-      const hrefValue = href?.trim() ?? "";
-      const isFragmentLink = isMarkdownFragmentHref(hrefValue);
-      const LinkComponent = linkComponent ?? TextLink;
-      return (
-        <LinkComponent
-          className={cn("break-words", className)}
-          muted={muted}
-          streaming={linkStreaming}
-          href={href}
-          target={isFragmentLink ? undefined : "_blank"}
-          rel={isFragmentLink ? undefined : "noopener noreferrer"}
-          onClick={(event: MouseEvent<HTMLAnchorElement>) => {
-            onClick?.(event);
-            if (isFragmentLink) {
-              event.preventDefault();
-              scrollMarkdownFragmentIntoView(hrefValue, event.currentTarget);
-              return;
-            }
-            if (hrefValue && onLinkClick?.(hrefValue, event)) {
-              event.preventDefault();
-            }
-          }}
-          {...props}
-        >
-          {children}
-        </LinkComponent>
-      );
-    },
+    a: MarkdownAnchor,
     strong: ({ className, ...props }: HTMLAttributes<HTMLElement>) => (
       <strong
         className={cn(FONT_WEIGHT_MEDIUM, muted ? "text-muted-foreground" : defaultText, className)}
