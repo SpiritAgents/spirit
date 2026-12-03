@@ -1136,6 +1136,60 @@ export interface ResolveExtensionUiRequest {
   result: unknown;
 }
 
+export type ResolveExtensionUiAssetRequest =
+  | { kind: "view"; extensionId: string; id: string }
+  | { kind: "tab"; extensionId: string; id: string }
+  | { kind: "icon"; extensionId: string; path: string };
+
+export interface ResolvedExtensionUiAsset {
+  filePath: string;
+  extensionRoot: string;
+}
+
+export type RequestExtensionUiGrantRequest =
+  | {
+      kind: "view" | "tab";
+      extensionId: string;
+      contributionId: string;
+      instanceId: string;
+      channelId?: string;
+    }
+  | {
+      kind: "tab-icon";
+      extensionId: string;
+      iconPath: string;
+    };
+
+export interface RequestExtensionUiGrantResponse {
+  url: string;
+}
+
+export interface DesktopExtensionMessageBoxPayload {
+  title: string;
+  message: string;
+  detail?: string;
+  buttons?: string[];
+  cancelId?: number;
+  defaultId?: number;
+  noLink?: boolean;
+  type?: "none" | "info" | "error" | "question" | "warning";
+}
+
+export interface DesktopPendingExtensionHostRequest {
+  requestId: string;
+  kind: "showMessageBox" | "openExternal";
+  extensionId?: string;
+  messageBox?: DesktopExtensionMessageBoxPayload;
+  url?: string;
+}
+
+export interface ReplyExtensionHostRequest {
+  requestId: string;
+  ok?: boolean;
+  result?: unknown;
+  error?: string;
+}
+
 export interface BeginSplitPaneSessionRequest {
   paneId: string;
   /** When true, only create the in-memory bundle; caller batches snapshot via syncSplitPaneSessions. */
@@ -1495,6 +1549,7 @@ export interface DesktopSnapshot {
   /** Workspace hooks trust gate; blocks sessionStart workspace hooks until the user decides. */
   pendingWorkspaceCapabilityTrust?: WorkspaceCapabilityTrustRequest;
   pendingExtensionUi?: DesktopPendingExtensionUi;
+  pendingExtensionHostRequests?: DesktopPendingExtensionHostRequest[];
 }
 
 /** Tail-replacement delta for one conversation message list (foreground or a split-pane projection). */

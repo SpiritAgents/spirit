@@ -144,6 +144,8 @@ export type CommandPayloads = {
   replyPendingQuestions: { request: ReplyPendingQuestionsRequest };
   replyWorkspaceCapabilityTrust: { request: ReplyWorkspaceCapabilityTrustRequest };
   resolveExtensionUi: { request: import("./types.js").ResolveExtensionUiRequest };
+  resolveExtensionUiAsset: { request: import("./types.js").ResolveExtensionUiAssetRequest };
+  replyExtensionHostRequest: { request: import("./types.js").ReplyExtensionHostRequest };
   getWorkspaceToolTabs: { windowId: string };
   syncWorkspaceToolTabs: {
     windowId: string;

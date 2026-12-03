@@ -73,6 +73,7 @@ export interface BuildDesktopSnapshotInput {
   paneSessions?: DesktopSnapshot["paneSessions"];
   pendingWorkspaceCapabilityTrust?: DesktopSnapshot["pendingWorkspaceCapabilityTrust"];
   pendingExtensionUi?: DesktopSnapshot["pendingExtensionUi"];
+  pendingExtensionHostRequests?: DesktopSnapshot["pendingExtensionHostRequests"];
 }
 
 /** Renderer-facing provider entries: credential channels never cross the IPC boundary. */
@@ -229,6 +230,9 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
       ? { pendingWorkspaceCapabilityTrust: input.pendingWorkspaceCapabilityTrust }
       : {}),
     ...(input.pendingExtensionUi ? { pendingExtensionUi: input.pendingExtensionUi } : {}),
+    ...(input.pendingExtensionHostRequests?.length
+      ? { pendingExtensionHostRequests: input.pendingExtensionHostRequests }
+      : {}),
   };
 }
 

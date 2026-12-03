@@ -80,6 +80,8 @@ export type HostCommandName =
   | "replyPendingQuestions"
   | "replyWorkspaceCapabilityTrust"
   | "resolveExtensionUi"
+  | "resolveExtensionUiAsset"
+  | "replyExtensionHostRequest"
   | "getWorkspaceToolTabs"
   | "syncWorkspaceToolTabs"
   | "invokeExtensionViewRequest"

@@ -1528,6 +1528,9 @@ importers:
       '@spiritagent/api':
         specifier: workspace:*
         version: link:../api
+      '@spiritagent/extensions':
+        specifier: workspace:*
+        version: link:../extensions
       '@spiritagent/i18n':
         specifier: workspace:*
         version: link:../i18n

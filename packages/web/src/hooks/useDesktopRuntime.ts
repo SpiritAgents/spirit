@@ -3440,6 +3440,29 @@ export function useDesktopRuntime() {
     [api, applySnapshot],
   );
 
+  const requestExtensionUiGrant = useMemo(() => {
+    const fn = api?.requestExtensionUiGrant;
+    if (!fn) {
+      return undefined;
+    }
+    return (request: import("../types").RequestExtensionUiGrantRequest) => fn(request);
+  }, [api]);
+
+  const replyExtensionHostRequest = useCallback(
+    async (request: import("../types").ReplyExtensionHostRequest) => {
+      if (!api?.replyExtensionHostRequest) {
+        return;
+      }
+      try {
+        const next = await api.replyExtensionHostRequest(request);
+        applySnapshot(next);
+      } catch (error) {
+        setRuntimeError(describeError(error));
+      }
+    },
+    [api, applySnapshot],
+  );
+
   const getWorkspaceToolTabs = useCallback(async () => {
     if (!api) {
       throw new Error("Desktop host is unavailable.");
@@ -4258,6 +4281,8 @@ export function useDesktopRuntime() {
     submitApproval,
     replyWorkspaceCapabilityTrust,
     resolveExtensionUi,
+    requestExtensionUiGrant,
+    replyExtensionHostRequest,
     getWorkspaceToolTabs,
     syncWorkspaceToolTabs,
     subscribeWorkspaceToolTabsUpdates,

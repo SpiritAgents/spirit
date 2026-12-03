@@ -1,6 +1,8 @@
+import { createElement } from "react";
 import { getSpiritIconComponent } from "@spiritagent/icons";
 import { Globe } from "@spiritagent/icons/globe";
 
+import { useResolvedExtensionIconUrl } from "@/contexts/extension-ui-grant-context";
 import { extensionTabPackagedIconUrl } from "@/lib/extension-tab-frame";
 import { cn } from "@/lib/utils";
 import type { DesktopExtensionDesktopTabRuntimeIcon } from "@/types";
@@ -14,30 +16,39 @@ export function ExtensionTabIcon({
   icon: DesktopExtensionDesktopTabRuntimeIcon;
   className?: string;
 }) {
+  const filePath = icon.type === "file" ? icon.path : undefined;
+  const packagedUrl = useResolvedExtensionIconUrl(
+    extensionId,
+    filePath,
+    filePath ? extensionTabPackagedIconUrl(extensionId, filePath) : undefined,
+  );
+
   if (icon.type !== "spirit" && icon.monochrome) {
-    const url =
-      icon.type === "file" ? extensionTabPackagedIconUrl(extensionId, icon.path) : icon.dataUrl;
+    const url = icon.type === "file" ? packagedUrl : icon.dataUrl;
     return (
       <span
         aria-hidden
         className={cn("inline-block shrink-0", className)}
         style={{
           backgroundColor: "currentColor",
-          maskImage: `url(${JSON.stringify(url)})`,
-          maskSize: "contain",
-          maskRepeat: "no-repeat",
-          maskPosition: "center",
+          ...(url
+            ? {
+                maskImage: `url(${JSON.stringify(url)})`,
+                maskSize: "contain",
+                maskRepeat: "no-repeat",
+                maskPosition: "center",
+              }
+            : {}),
         }}
       />
     );
   }
   if (icon.type === "file") {
+    if (!packagedUrl) {
+      return <span aria-hidden className={cn("inline-block shrink-0", className)} />;
+    }
     return (
-      <img
-        aria-hidden
-        src={extensionTabPackagedIconUrl(extensionId, icon.path)}
-        className={cn("shrink-0 object-contain", className)}
-      />
+      <img aria-hidden src={packagedUrl} className={cn("shrink-0 object-contain", className)} />
     );
   }
   if (icon.type === "image") {
@@ -51,4 +62,3 @@ export function ExtensionTabIcon({
     strokeWidth: 1.75,
   });
 }
-import { createElement } from "react";

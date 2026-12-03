@@ -4,8 +4,17 @@ import { readFile, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { isIP, type AddressInfo } from "node:net";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import type { HostCommandName } from "@spiritagent/api/commands";
+import type { ResolvedExtensionUiAsset } from "@spiritagent/api/types";
+import {
+  assertResolvedViewFilePathReal,
+  buildExtensionPageCsp,
+  extensionAssetMimeType,
+  injectExtensionPageRuntime,
+  parseExtensionUiUrl,
+} from "@spiritagent/extensions/ui-protocol";
 import {
   buildMcpAppSandboxOuterCsp,
   buildMcpAppSandboxProxyHtml,
@@ -13,9 +22,16 @@ import {
 } from "@spiritagent/mcp";
 import type { RemoteControlAccessResult } from "@spiritagent/remote-control";
 import {
+  EXTENSION_UI_SCOPED_PREFIX,
+  ExtensionUiGrantRegistry,
+  matchesExtensionUiGrantScope,
+  type ExtensionUiGrantScope,
+} from "./extension-ui-grants.js";
+import {
   closeAllDesktopWebHostDeviceConnections,
   closeDesktopWebHostDeviceConnections,
   registerDesktopWebHostDeviceConnection,
+  subscribeDesktopWebHostDeviceRevocation,
 } from "./web-host-state.js";
 
 import i18nHost from "@spiritagent/i18n/host";
@@ -36,6 +52,12 @@ export type DesktopHostCommandResultHandler = (
 ) => void | Promise<void>;
 
 export type DesktopHostUpdateSubscriber = (listener: (snapshot: unknown) => void) => () => void;
+
+export type DesktopWorkspaceToolTabsUpdateSubscriber = (
+  listener: (windowId: string, snapshot: unknown) => void,
+) => () => void;
+
+export type DesktopExtensionTabEventSubscriber = (listener: (event: unknown) => void) => () => void;
 
 export interface DesktopHttpHostState {
   host: string;
@@ -70,6 +92,10 @@ export interface DesktopHttpHostOptions {
   invokeHostCommand: DesktopHostCommandInvoker;
   onHostCommandResult?: DesktopHostCommandResultHandler;
   subscribeHostUpdates?: DesktopHostUpdateSubscriber;
+  subscribeWorkspaceToolTabsUpdates?: DesktopWorkspaceToolTabsUpdateSubscriber;
+  subscribeExtensionTabEvents?: DesktopExtensionTabEventSubscriber;
+  extensionUiPageRuntimePath?: string;
+  extensionUiGrantTtlMs?: number;
   auth: DesktopHttpAuthOptions;
   static?: DesktopHttpStaticOptions;
   logger?: Pick<Console, "error" | "log">;
@@ -87,6 +113,8 @@ export function createDesktopHttpHost(options: DesktopHttpHostOptions): DesktopH
   let server: Server | undefined;
   let sandboxServer: Server | undefined;
   let unsubscribeDeviceRevoked: (() => void) | undefined;
+  let unsubscribeWebHostRevocation: (() => void) | undefined;
+  let activeGrantRegistry: ExtensionUiGrantRegistry | undefined;
   let activeSandboxPort: number | undefined;
   let activeMainPort: number | undefined;
   let state: DesktopHttpHostState = {
@@ -107,9 +135,24 @@ export function createDesktopHttpHost(options: DesktopHttpHostOptions): DesktopH
         return { ...state };
       }
 
+      const grantRegistry = new ExtensionUiGrantRegistry(options.extensionUiGrantTtlMs);
+      activeGrantRegistry = grantRegistry;
+
+      unsubscribeWebHostRevocation?.();
+      unsubscribeWebHostRevocation = subscribeDesktopWebHostDeviceRevocation((event) => {
+        if (event.kind === "device") {
+          grantRegistry.revokeDevice(event.deviceId);
+        } else if (event.kind === "unlisted") {
+          grantRegistry.revokeUnlisted(event.allowedDeviceIds);
+        } else {
+          grantRegistry.revokeAll();
+        }
+      });
+
       unsubscribeDeviceRevoked?.();
       unsubscribeDeviceRevoked = options.auth.onDeviceRevoked?.((deviceId) => {
         closeDesktopWebHostDeviceConnections(deviceId);
+        grantRegistry.revokeDevice(deviceId);
       });
 
       const nextServer = createServer(
@@ -118,6 +161,11 @@ export function createDesktopHttpHost(options: DesktopHttpHostOptions): DesktopH
           invokeHostCommand: options.invokeHostCommand,
           onHostCommandResult: options.onHostCommandResult,
           subscribeHostUpdates: options.subscribeHostUpdates,
+          subscribeWorkspaceToolTabsUpdates: options.subscribeWorkspaceToolTabsUpdates,
+          subscribeExtensionTabEvents: options.subscribeExtensionTabEvents,
+          extensionUiPageRuntimePath: options.extensionUiPageRuntimePath,
+          extensionUiGrantTtlMs: options.extensionUiGrantTtlMs,
+          grantRegistry,
           auth: options.auth,
           static: options.static,
           resolveSandboxUrl: (request) =>
@@ -166,6 +214,10 @@ export function createDesktopHttpHost(options: DesktopHttpHostOptions): DesktopH
       } catch (error) {
         unsubscribeDeviceRevoked?.();
         unsubscribeDeviceRevoked = undefined;
+        unsubscribeWebHostRevocation?.();
+        unsubscribeWebHostRevocation = undefined;
+        activeGrantRegistry?.revokeAll();
+        activeGrantRegistry = undefined;
         await Promise.allSettled([closeServer(nextSandboxServer), closeServer(nextServer)]);
         const message = error instanceof Error ? error.message : String(error);
         state = {
@@ -184,6 +236,10 @@ export function createDesktopHttpHost(options: DesktopHttpHostOptions): DesktopH
     async stop() {
       unsubscribeDeviceRevoked?.();
       unsubscribeDeviceRevoked = undefined;
+      unsubscribeWebHostRevocation?.();
+      unsubscribeWebHostRevocation = undefined;
+      activeGrantRegistry?.revokeAll();
+      activeGrantRegistry = undefined;
       const current = server;
       const currentSandbox = sandboxServer;
       if (!current && !currentSandbox) {
@@ -222,6 +278,11 @@ export function createDesktopHttpRequestHandler({
   invokeHostCommand,
   onHostCommandResult,
   subscribeHostUpdates,
+  subscribeWorkspaceToolTabsUpdates,
+  subscribeExtensionTabEvents,
+  extensionUiPageRuntimePath,
+  extensionUiGrantTtlMs,
+  grantRegistry: providedGrantRegistry,
   auth,
   static: staticOptions,
   resolveSandboxUrl,
@@ -231,10 +292,32 @@ export function createDesktopHttpRequestHandler({
   invokeHostCommand: DesktopHostCommandInvoker;
   onHostCommandResult?: DesktopHostCommandResultHandler;
   subscribeHostUpdates?: DesktopHostUpdateSubscriber;
+  subscribeWorkspaceToolTabsUpdates?: DesktopWorkspaceToolTabsUpdateSubscriber;
+  subscribeExtensionTabEvents?: DesktopExtensionTabEventSubscriber;
+  extensionUiPageRuntimePath?: string;
+  extensionUiGrantTtlMs?: number;
+  grantRegistry?: ExtensionUiGrantRegistry;
   auth: DesktopHttpAuthOptions;
   static?: DesktopHttpStaticOptions;
   resolveSandboxUrl?: (request: IncomingMessage) => string | undefined;
 }) {
+  const grantRegistry =
+    providedGrantRegistry ?? new ExtensionUiGrantRegistry(extensionUiGrantTtlMs);
+  if (!providedGrantRegistry) {
+    subscribeDesktopWebHostDeviceRevocation((event) => {
+      if (event.kind === "device") {
+        grantRegistry.revokeDevice(event.deviceId);
+      } else if (event.kind === "unlisted") {
+        grantRegistry.revokeUnlisted(event.allowedDeviceIds);
+      } else {
+        grantRegistry.revokeAll();
+      }
+    });
+    auth.onDeviceRevoked?.((deviceId) => {
+      grantRegistry.revokeDevice(deviceId);
+    });
+  }
+
   return async (request: IncomingMessage, response: ServerResponse) => {
     const sandboxUrl = resolveSandboxUrl?.(request);
     const runHostCommand = async (command: HostCommandName, payload?: unknown) => {
@@ -253,7 +336,8 @@ export function createDesktopHttpRequestHandler({
         return;
       }
 
-      const { pathname } = new URL(request.url, "http://localhost");
+      const parsedUrl = new URL(request.url, "http://localhost");
+      const { pathname, searchParams } = parsedUrl;
 
       if (pathname.startsWith("/api/") && !isAllowedRequestHostHeader(request.headers.host, host)) {
         writeJson(request, response, 403, { error: "Host header is not allowed." });
@@ -270,14 +354,35 @@ export function createDesktopHttpRequestHandler({
         return;
       }
 
+      const rawPathname = request.url.split(/[?#]/u, 1)[0] ?? "";
+      if (
+        rawPathname.startsWith(EXTENSION_UI_SCOPED_PREFIX) ||
+        pathname.startsWith(EXTENSION_UI_SCOPED_PREFIX)
+      ) {
+        await handleScopedExtensionUiRequest({
+          request,
+          response,
+          rawPathname,
+          grantRegistry,
+          runHostCommand,
+          extensionUiPageRuntimePath,
+          staticOptions,
+        });
+        return;
+      }
+
       if (pathname.startsWith("/api/")) {
         await handleApiRequest({
           request,
           response,
           pathname,
+          searchParams,
           runHostCommand,
           auth,
+          grantRegistry,
           subscribeHostUpdates,
+          subscribeWorkspaceToolTabsUpdates,
+          subscribeExtensionTabEvents,
           sandboxUrl,
         });
         return;
@@ -316,17 +421,25 @@ async function handleApiRequest({
   request,
   response,
   pathname,
+  searchParams,
   runHostCommand,
   auth,
+  grantRegistry,
   subscribeHostUpdates,
+  subscribeWorkspaceToolTabsUpdates,
+  subscribeExtensionTabEvents,
   sandboxUrl,
 }: {
   request: IncomingMessage;
   response: ServerResponse;
   pathname: string;
+  searchParams: URLSearchParams;
   runHostCommand: (command: HostCommandName, payload?: unknown) => Promise<unknown>;
   auth: DesktopHttpAuthOptions;
+  grantRegistry: ExtensionUiGrantRegistry;
   subscribeHostUpdates?: DesktopHostUpdateSubscriber;
+  subscribeWorkspaceToolTabsUpdates?: DesktopWorkspaceToolTabsUpdateSubscriber;
+  subscribeExtensionTabEvents?: DesktopExtensionTabEventSubscriber;
   sandboxUrl?: string;
 }): Promise<void> {
   const access = await authorizeDeviceRequest(request, auth);
@@ -352,6 +465,8 @@ async function handleApiRequest({
     let closed = false;
     let unregisterConnection = () => {};
     let unsubscribe = () => {};
+    let unsubscribeToolTabs = () => {};
+    let unsubscribeTabEvents = () => {};
     let reportedConnected = false;
 
     const closeStream = () => {
@@ -361,6 +476,8 @@ async function handleApiRequest({
       closed = true;
       unregisterConnection();
       unsubscribe();
+      unsubscribeToolTabs();
+      unsubscribeTabEvents();
       if (reportedConnected) {
         reportedConnected = false;
         void auth
@@ -409,11 +526,24 @@ async function handleApiRequest({
       Connection: "keep-alive",
     });
     response.write("\n");
-    unsubscribe = subscribeHostUpdates((snapshot) => {
+    const writeStreamEvent = (payload: unknown) => {
       if (!closed && !response.destroyed && !response.writableEnded) {
-        response.write(`${JSON.stringify(withHttpSandboxUrl(snapshot, sandboxUrl))}\n`);
+        response.write(`${JSON.stringify(payload)}\n`);
       }
+    };
+    unsubscribe = subscribeHostUpdates((snapshot) => {
+      writeStreamEvent(withHttpSandboxUrl(snapshot, sandboxUrl));
     });
+    if (subscribeWorkspaceToolTabsUpdates) {
+      unsubscribeToolTabs = subscribeWorkspaceToolTabsUpdates((windowId, snapshot) => {
+        writeStreamEvent({ kind: "workspace-tool-tabs", windowId, snapshot });
+      });
+    }
+    if (subscribeExtensionTabEvents) {
+      unsubscribeTabEvents = subscribeExtensionTabEvents((event) => {
+        writeStreamEvent({ kind: "extension-tab-event", event });
+      });
+    }
     await new Promise<void>((resolve) => {
       const finish = () => {
         closeStream();
@@ -892,6 +1022,154 @@ async function handleApiRequest({
         request: {
           id: typeof jsonBody?.id === "string" ? jsonBody.id : "",
         },
+      }),
+    );
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/extensions/ui-grant") {
+    const parsedGrant = parseExtensionUiGrantRequest(jsonBody);
+    if (!parsedGrant) {
+      writeJson(request, response, 400, { error: "Invalid extension UI grant request." });
+      return;
+    }
+    const minted = grantRegistry.mint(
+      device.id,
+      parsedGrant.scope,
+      parsedGrant.channelId ? { channelId: parsedGrant.channelId } : undefined,
+    );
+    response.setHeader("Cache-Control", "no-store");
+    writeJson(request, response, 200, { url: minted.url });
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/extensions/action") {
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("invokeExtensionAction", {
+        request: {
+          id: typeof jsonBody?.id === "string" ? jsonBody.id : "",
+          actionId: typeof jsonBody?.actionId === "string" ? jsonBody.actionId : "",
+          ...(jsonBody?.params !== undefined ? { params: jsonBody.params } : {}),
+        },
+      }),
+    );
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/extensions/view-request") {
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("invokeExtensionViewRequest", {
+        windowId: resolveWebWindowId(jsonBody?.windowId),
+        extensionId: typeof jsonBody?.extensionId === "string" ? jsonBody.extensionId : "",
+        viewId: typeof jsonBody?.viewId === "string" ? jsonBody.viewId : "",
+        requestId: typeof jsonBody?.requestId === "string" ? jsonBody.requestId : "",
+        method: typeof jsonBody?.method === "string" ? jsonBody.method : "",
+        ...(jsonBody?.params !== undefined ? { params: jsonBody.params } : {}),
+      }),
+    );
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/extensions/tab-request") {
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("invokeExtensionTabRequest", {
+        windowId: resolveWebWindowId(jsonBody?.windowId),
+        extensionId: typeof jsonBody?.extensionId === "string" ? jsonBody.extensionId : "",
+        contributionId: typeof jsonBody?.contributionId === "string" ? jsonBody.contributionId : "",
+        instanceId: typeof jsonBody?.instanceId === "string" ? jsonBody.instanceId : "",
+        method: typeof jsonBody?.method === "string" ? jsonBody.method : "",
+        ...(jsonBody?.params !== undefined ? { params: jsonBody.params } : {}),
+      }),
+    );
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/extensions/tab-chrome") {
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("setExtensionTabChrome", {
+        windowId: resolveWebWindowId(jsonBody?.windowId),
+        extensionId: typeof jsonBody?.extensionId === "string" ? jsonBody.extensionId : "",
+        instanceId: typeof jsonBody?.instanceId === "string" ? jsonBody.instanceId : "",
+        patch: isJsonObject(jsonBody?.patch) ? jsonBody.patch : {},
+      }),
+    );
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/extensions/open-link") {
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("openExtensionLink", {
+        windowId: resolveWebWindowId(jsonBody?.windowId),
+        url: typeof jsonBody?.url === "string" ? jsonBody.url : "",
+        ...(typeof jsonBody?.sourceTabId === "string" ? { sourceTabId: jsonBody.sourceTabId } : {}),
+      }),
+    );
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/extensions/host-reply") {
+    const requestId = typeof jsonBody?.requestId === "string" ? jsonBody.requestId.trim() : "";
+    if (!requestId) {
+      writeJson(request, response, 400, { error: "missing requestId" });
+      return;
+    }
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("replyExtensionHostRequest", {
+        request: {
+          requestId,
+          ...(typeof jsonBody?.ok === "boolean" ? { ok: jsonBody.ok } : {}),
+          ...(jsonBody?.result !== undefined ? { result: jsonBody.result } : {}),
+          ...(typeof jsonBody?.error === "string" ? { error: jsonBody.error } : {}),
+        },
+      }),
+    );
+    return;
+  }
+
+  if (request.method === "GET" && pathname === "/api/workspace/tool-tabs") {
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("getWorkspaceToolTabs", {
+        windowId: resolveWebWindowId(searchParams.get("windowId")),
+      }),
+    );
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/api/workspace/tool-tabs") {
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("syncWorkspaceToolTabs", {
+        windowId: resolveWebWindowId(jsonBody?.windowId),
+        expectedRevision:
+          typeof jsonBody?.expectedRevision === "number" &&
+          Number.isFinite(jsonBody.expectedRevision)
+            ? jsonBody.expectedRevision
+            : 0,
+        tabs: Array.isArray(jsonBody?.tabs) ? jsonBody.tabs : [],
+        activeTabId: typeof jsonBody?.activeTabId === "string" ? jsonBody.activeTabId : "",
       }),
     );
     return;
@@ -2013,7 +2291,359 @@ function writeJson(
   response.writeHead(statusCode, {
     "Content-Type": "application/json; charset=utf-8",
   });
-  response.end(JSON.stringify(payload));
+  response.end(JSON.stringify(payload === undefined ? null : payload));
+}
+
+function resolveWebWindowId(value: unknown): string {
+  return typeof value === "string" && value.trim() ? value.trim() : "web";
+}
+
+function parseExtensionUiGrantRequest(
+  body: Record<string, unknown> | undefined,
+): { scope: ExtensionUiGrantScope; channelId?: string } | null {
+  if (!body) {
+    return null;
+  }
+  const kind = body.kind;
+  const extensionId = typeof body.extensionId === "string" ? body.extensionId : "";
+  if (kind === "view" || kind === "tab") {
+    const contributionId = typeof body.contributionId === "string" ? body.contributionId : "";
+    const instanceId = typeof body.instanceId === "string" ? body.instanceId : "";
+    const channelId =
+      typeof body.channelId === "string" && body.channelId.trim()
+        ? body.channelId.trim()
+        : undefined;
+    const probe = parseExtensionUiUrl(
+      new URL(
+        `spirit://extension-ui/${kind}/${encodeURIComponent(extensionId)}/${encodeURIComponent(contributionId)}/${encodeURIComponent(instanceId)}/index.html`,
+      ),
+    );
+    if (probe.kind !== kind) {
+      return null;
+    }
+    return {
+      scope: {
+        kind,
+        extensionId: probe.extensionId,
+        contributionId: probe.contributionId,
+        instanceId: probe.instanceId,
+      },
+      ...(channelId ? { channelId } : {}),
+    };
+  }
+  if (kind === "tab-icon") {
+    const iconPath = typeof body.iconPath === "string" ? body.iconPath : "";
+    if (!iconPath) {
+      return null;
+    }
+    const encodedIconPath = iconPath.split("/").map(encodeURIComponent).join("/");
+    const probe = parseExtensionUiUrl(
+      new URL(
+        `spirit://extension-ui/tab-icon/${encodeURIComponent(extensionId)}/${encodedIconPath}`,
+      ),
+    );
+    if (probe.kind !== "tab-icon") {
+      return null;
+    }
+    return {
+      scope: {
+        kind: "tab-icon",
+        extensionId: probe.extensionId,
+        iconPath: probe.iconPath,
+      },
+    };
+  }
+  return null;
+}
+
+function resolveExtensionUiPageRuntimePath(
+  explicitPath: string | undefined,
+  staticOptions: DesktopHttpStaticOptions | undefined,
+): string {
+  if (explicitPath) {
+    return path.resolve(explicitPath);
+  }
+  if (staticOptions?.root) {
+    return path.join(path.resolve(staticOptions.root), "extension-ui", "page-runtime.js");
+  }
+  return path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "..",
+    "..",
+    "web",
+    "dist",
+    "extension-ui",
+    "page-runtime.js",
+  );
+}
+
+function hasUnsafeRawPathSegment(segments: readonly string[]): boolean {
+  if (segments.length === 0) {
+    return true;
+  }
+  for (const segment of segments) {
+    if (!segment || segment === "." || segment === "..") {
+      return true;
+    }
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch {
+      return true;
+    }
+    if (decoded === "." || decoded === ".." || decoded.includes("\\") || decoded.includes("\0")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function resolveRequestOrigin(request: IncomingMessage): string {
+  const protocol =
+    "encrypted" in request.socket && (request.socket as { encrypted?: boolean }).encrypted
+      ? "https"
+      : "http";
+  const hostHeader = Array.isArray(request.headers.host)
+    ? request.headers.host[0]
+    : request.headers.host;
+  return `${protocol}://${hostHeader?.trim() || "localhost"}`;
+}
+
+async function handleScopedExtensionUiRequest({
+  request,
+  response,
+  rawPathname,
+  grantRegistry,
+  runHostCommand,
+  extensionUiPageRuntimePath,
+  staticOptions,
+}: {
+  request: IncomingMessage;
+  response: ServerResponse;
+  rawPathname: string;
+  grantRegistry: ExtensionUiGrantRegistry;
+  runHostCommand: (command: HostCommandName, payload?: unknown) => Promise<unknown>;
+  extensionUiPageRuntimePath?: string;
+  staticOptions?: DesktopHttpStaticOptions;
+}): Promise<void> {
+  const baseHeaders: Record<string, string> = {
+    "Access-Control-Allow-Origin": "*",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  };
+  const sendError = (statusCode: number, message: string) => {
+    response.writeHead(statusCode, {
+      ...baseHeaders,
+      "Content-Type": "text/plain; charset=utf-8",
+    });
+    response.end(request.method === "HEAD" ? undefined : message);
+  };
+
+  const method = request.method?.toUpperCase() ?? "";
+  if (method !== "GET" && method !== "HEAD") {
+    sendError(405, "Method Not Allowed");
+    return;
+  }
+
+  if (!rawPathname.startsWith(EXTENSION_UI_SCOPED_PREFIX)) {
+    sendError(401, "Unauthorized");
+    return;
+  }
+
+  const remainder = rawPathname.slice(EXTENSION_UI_SCOPED_PREFIX.length);
+  const slashIndex = remainder.indexOf("/");
+  if (slashIndex <= 0) {
+    sendError(401, "Unauthorized");
+    return;
+  }
+
+  const grantToken = remainder.slice(0, slashIndex);
+  const grant = grantRegistry.getValid(grantToken);
+  if (!grant) {
+    sendError(401, "Unauthorized");
+    return;
+  }
+
+  const rawRest = remainder.slice(slashIndex + 1);
+  const rawSegments = rawRest.split("/");
+  if (hasUnsafeRawPathSegment(rawSegments)) {
+    sendError(400, "Illegal extension UI path");
+    return;
+  }
+
+  let syntheticUrl: URL;
+  try {
+    syntheticUrl = new URL(`spirit://extension-ui/${rawSegments.join("/")}`);
+  } catch {
+    sendError(400, "Illegal extension UI path");
+    return;
+  }
+
+  const parsed = parseExtensionUiUrl(syntheticUrl);
+  if (parsed.kind === "invalid") {
+    sendError(400, parsed.reason);
+    return;
+  }
+
+  if (!matchesExtensionUiGrantScope(grant, parsed)) {
+    sendError(403, "Forbidden");
+    return;
+  }
+
+  if (parsed.kind === "page-runtime") {
+    try {
+      const runtimePath = resolveExtensionUiPageRuntimePath(
+        extensionUiPageRuntimePath,
+        staticOptions,
+      );
+      const info = await stat(runtimePath);
+      if (!info.isFile()) {
+        sendError(404, "Not Found");
+        return;
+      }
+      const body = await readFile(runtimePath);
+      response.writeHead(200, {
+        ...baseHeaders,
+        "Content-Type": "text/javascript; charset=utf-8",
+      });
+      response.end(method === "HEAD" ? undefined : body);
+    } catch {
+      sendError(404, "Not Found");
+    }
+    return;
+  }
+
+  if (parsed.kind === "view" || parsed.kind === "tab") {
+    const resolved = (await runHostCommand("resolveExtensionUiAsset", {
+      request: {
+        kind: parsed.kind,
+        extensionId: parsed.extensionId,
+        id: parsed.contributionId,
+      },
+    })) as ResolvedExtensionUiAsset | null;
+    if (
+      !resolved ||
+      typeof resolved.filePath !== "string" ||
+      typeof resolved.extensionRoot !== "string"
+    ) {
+      sendError(404, "Not Found");
+      return;
+    }
+
+    const candidatePath =
+      parsed.assetPath === "index.html"
+        ? resolved.filePath
+        : path.join(path.dirname(resolved.filePath), ...parsed.assetPath.split("/"));
+
+    let realFilePath: string;
+    try {
+      realFilePath = await assertResolvedViewFilePathReal(candidatePath, resolved.extensionRoot);
+    } catch (error) {
+      const code =
+        typeof error === "object" && error !== null && "code" in error
+          ? (error as { code?: unknown }).code
+          : undefined;
+      if (code === "ENOENT" || code === "ENOTDIR") {
+        sendError(404, "Not Found");
+        return;
+      }
+      sendError(403, "Forbidden");
+      return;
+    }
+
+    try {
+      const info = await stat(realFilePath);
+      if (!info.isFile()) {
+        sendError(404, "Not Found");
+        return;
+      }
+      if (parsed.assetPath === "index.html") {
+        const html = await readFile(realFilePath, "utf8");
+        const scopedRuntimeUrl = `${EXTENSION_UI_SCOPED_PREFIX}${grant.token}/page-runtime.js`;
+        const assetOriginPrefix = `${resolveRequestOrigin(request)}${EXTENSION_UI_SCOPED_PREFIX}${grant.token}/`;
+        const body = injectExtensionPageRuntime(html, scopedRuntimeUrl);
+        response.writeHead(200, {
+          ...baseHeaders,
+          "Content-Type": "text/html; charset=utf-8",
+          "Content-Security-Policy": buildExtensionPageCsp({ assetOriginPrefix }),
+        });
+        response.end(method === "HEAD" ? undefined : body);
+        return;
+      }
+
+      const body = await readFile(realFilePath);
+      response.writeHead(200, {
+        ...baseHeaders,
+        "Content-Type": extensionAssetMimeType(realFilePath),
+        ...(realFilePath.toLowerCase().endsWith(".svg")
+          ? { "Content-Security-Policy": "default-src 'none'; script-src 'none'" }
+          : {}),
+      });
+      response.end(method === "HEAD" ? undefined : body);
+    } catch {
+      sendError(404, "Not Found");
+    }
+    return;
+  }
+
+  if (parsed.kind === "tab-icon") {
+    const resolved = (await runHostCommand("resolveExtensionUiAsset", {
+      request: {
+        kind: "icon",
+        extensionId: parsed.extensionId,
+        path: parsed.iconPath,
+      },
+    })) as ResolvedExtensionUiAsset | null;
+    if (
+      !resolved ||
+      typeof resolved.filePath !== "string" ||
+      typeof resolved.extensionRoot !== "string"
+    ) {
+      sendError(404, "Not Found");
+      return;
+    }
+
+    let realFilePath: string;
+    try {
+      realFilePath = await assertResolvedViewFilePathReal(
+        resolved.filePath,
+        resolved.extensionRoot,
+      );
+    } catch (error) {
+      const code =
+        typeof error === "object" && error !== null && "code" in error
+          ? (error as { code?: unknown }).code
+          : undefined;
+      if (code === "ENOENT" || code === "ENOTDIR") {
+        sendError(404, "Not Found");
+        return;
+      }
+      sendError(403, "Forbidden");
+      return;
+    }
+
+    try {
+      const info = await stat(realFilePath);
+      if (!info.isFile()) {
+        sendError(404, "Not Found");
+        return;
+      }
+      const body = await readFile(realFilePath);
+      response.writeHead(200, {
+        ...baseHeaders,
+        "Content-Type": extensionAssetMimeType(realFilePath),
+        ...(realFilePath.toLowerCase().endsWith(".svg")
+          ? { "Content-Security-Policy": "default-src 'none'; script-src 'none'" }
+          : {}),
+      });
+      response.end(method === "HEAD" ? undefined : body);
+    } catch {
+      sendError(404, "Not Found");
+    }
+    return;
+  }
+
+  sendError(404, "Not Found");
 }
 
 function writeCors(request: IncomingMessage, response: ServerResponse): boolean {

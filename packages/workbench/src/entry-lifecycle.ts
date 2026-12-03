@@ -20,10 +20,13 @@ export async function runWorkbench({
 
   const [
     {
+      installDesktopWebExtensionHostAdapter,
       invokeDesktopHostCommand,
       setDesktopMcpAppSandboxUrlProvider,
       shutdownDesktopHostService,
       subscribeDesktopDreamUpdates,
+      subscribeDesktopExtensionTabEvents,
+      subscribeDesktopWorkspaceToolTabsUpdates,
       refreshDesktopRemoteControlConfig,
     },
     {
@@ -40,11 +43,14 @@ export async function runWorkbench({
     { createDesktopHttpHost, resolveDesktopWebHostFromEnv },
   ] = await Promise.all([
     import("./host/service.js"),
-    import("@spiritagent/sessions/host/web-host-state"),
+    import("@spiritagent/http/web-host-state"),
     import("@spiritagent/sessions/host/remote-control-client"),
     import("@spiritagent/http/http-host"),
   ]);
 
+  installDesktopWebExtensionHostAdapter();
+
+  const deviceRevokedListeners = new Set<(deviceId: string) => void>();
   const instanceId = `workbench-${process.pid}-${randomUUID()}`;
   const initialEndpoint = resolveDesktopWebHostFromEnv();
   let webHost: DesktopHttpHost | undefined;
@@ -77,6 +83,8 @@ export async function runWorkbench({
       port,
       invokeHostCommand: invokeDesktopHostCommand,
       subscribeHostUpdates: subscribeDesktopDreamUpdates,
+      subscribeWorkspaceToolTabsUpdates: subscribeDesktopWorkspaceToolTabsUpdates,
+      subscribeExtensionTabEvents: subscribeDesktopExtensionTabEvents,
       auth: {
         requestAccess: (token, metadata) =>
           requestDesktopRemoteControlAccess(spiritDataDir(), token, metadata),
@@ -87,6 +95,12 @@ export async function runWorkbench({
             connectionId,
             connected,
           }),
+        onDeviceRevoked: (listener) => {
+          deviceRevokedListeners.add(listener);
+          return () => {
+            deviceRevokedListeners.delete(listener);
+          };
+        },
       },
       static: { root: webDistPath(), spaFallback: true },
     });
@@ -118,7 +132,11 @@ export async function runWorkbench({
   async function shutdown(): Promise<void> {
     if (stopping) return;
     stopping = true;
-    await Promise.all([stop(), shutdownDesktopHostService()]);
+    try {
+      await stop();
+    } finally {
+      await shutdownDesktopHostService();
+    }
   }
 
   await start(initialEndpoint.host, initialEndpoint.port);
@@ -138,6 +156,9 @@ export async function runWorkbench({
   await subscribeDesktopRemoteControl(spiritDataDir(), {
     onDeviceRevoked: (deviceId) => {
       closeDesktopWebHostDeviceConnections(deviceId);
+      for (const listener of deviceRevokedListeners) {
+        listener(deviceId);
+      }
     },
     onUpdated: (remoteState) => {
       if (remoteState?.devices) {

@@ -1,4 +1,5 @@
 import { product } from "@spiritagent/product";
+import type { RequestExtensionUiGrantRequest, RequestExtensionUiGrantResponse } from "@/types";
 
 export const SPIRIT_EXTENSION_UI_ORIGIN = `${product.urlProtocol}://extension-ui`;
 export const EXTENSION_PAGE_READY_REQUEST = "spirit-extension-page-ready-request";
@@ -22,6 +23,30 @@ export interface ExtensionPageIdentity {
 export function extensionPageUrl(kind: "tab" | "view", identity: ExtensionPageIdentity): string {
   const { extensionId, contributionId, instanceId, channelId } = identity;
   return `${SPIRIT_EXTENSION_UI_ORIGIN}/${kind}/${encodeURIComponent(extensionId)}/${encodeURIComponent(contributionId)}/${encodeURIComponent(instanceId)}/index.html?channelId=${encodeURIComponent(channelId)}`;
+}
+
+export async function resolveExtensionPageUrl(
+  kind: "tab" | "view",
+  identity: ExtensionPageIdentity,
+  requestGrant?: (
+    request: RequestExtensionUiGrantRequest,
+  ) => Promise<RequestExtensionUiGrantResponse>,
+): Promise<string> {
+  if (!requestGrant) {
+    return extensionPageUrl(kind, identity);
+  }
+  const { url } = await requestGrant({
+    kind,
+    extensionId: identity.extensionId,
+    contributionId: identity.contributionId,
+    instanceId: identity.instanceId,
+    channelId: identity.channelId,
+  });
+  if (!identity.channelId || url.includes("channelId=")) {
+    return url;
+  }
+  const separator = url.includes("?") ? "&" : "?";
+  return `${url}${separator}channelId=${encodeURIComponent(identity.channelId)}`;
 }
 
 export function matchesExtensionPageIdentity(

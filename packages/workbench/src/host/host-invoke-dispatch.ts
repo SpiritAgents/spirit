@@ -113,6 +113,12 @@ export interface HostCommandDelegate {
     request: CommandPayloads["replyWorkspaceCapabilityTrust"]["request"],
   ): Promise<unknown>;
   resolveExtensionUi(request: CommandPayloads["resolveExtensionUi"]["request"]): Promise<unknown>;
+  resolveExtensionUiAsset(
+    request: CommandPayloads["resolveExtensionUiAsset"]["request"],
+  ): Promise<unknown>;
+  replyExtensionHostRequest(
+    request: CommandPayloads["replyExtensionHostRequest"]["request"],
+  ): Promise<unknown>;
   getWorkspaceToolTabs(windowId: string): Promise<unknown>;
   syncWorkspaceToolTabs(request: CommandPayloads["syncWorkspaceToolTabs"]): Promise<unknown>;
   invokeExtensionViewRequest(
@@ -310,6 +316,8 @@ const hostCommandDispatch = {
   replyWorkspaceCapabilityTrust: (host, payload) =>
     host.replyWorkspaceCapabilityTrust(payload.request),
   resolveExtensionUi: (host, payload) => host.resolveExtensionUi(payload.request),
+  resolveExtensionUiAsset: (host, payload) => host.resolveExtensionUiAsset(payload.request),
+  replyExtensionHostRequest: (host, payload) => host.replyExtensionHostRequest(payload.request),
   getWorkspaceToolTabs: (host, payload) => host.getWorkspaceToolTabs(payload.windowId),
   syncWorkspaceToolTabs: (host, payload) => host.syncWorkspaceToolTabs(payload),
   invokeExtensionViewRequest: (host, payload) => host.invokeExtensionViewRequest(payload),

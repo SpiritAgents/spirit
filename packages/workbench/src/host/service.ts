@@ -77,8 +77,12 @@ import {
 } from "@spiritagent/extensions";
 import {
   ALL_EXTENSION_HOST_CAPABILITIES,
+  WEB_EXTENSION_HOST_CAPABILITIES,
   ExtensionHostBridgeClient,
+  type ExtensionHostCapability,
 } from "@spiritagent/sessions/host/extension-host-bridge-client";
+import { assertExtensionExternalUrl } from "@spiritagent/extensions/ui-protocol";
+import { DomainError } from "@spiritagent/api/errors";
 import type { ServerRpcClient } from "@spiritagent/sessions/host/server-connector";
 import {
   computeWorkspaceTasksContentHash,
@@ -139,7 +143,11 @@ import type {
   ReplyPendingQuestionsRequest,
   ReplyWorkspaceCapabilityTrustRequest,
   DesktopPendingExtensionUi,
+  DesktopPendingExtensionHostRequest,
   ResolveExtensionUiRequest,
+  ResolveExtensionUiAssetRequest,
+  ResolvedExtensionUiAsset,
+  ReplyExtensionHostRequest,
   ForkSessionRequest,
   RememberWorkspaceRequest,
   ForgetWorkspaceRequest,
@@ -705,9 +713,11 @@ export class DesktopHostService {
     this.secretRefreshTimer.unref?.();
   }
   private readonly extensionWarmup = new ExtensionWarmupCoordinator();
-  /** Attaches Electron main's UI/WebView host adapter to Daemon's reverse Host RPC bridge. */
+  private extensionHostCapabilities: readonly ExtensionHostCapability[] =
+    ALL_EXTENSION_HOST_CAPABILITIES;
+  /** Attaches Electron main's or Web Host's capability adapter to Daemon's reverse Host RPC bridge. */
   private readonly extensionHostBridgeClient = new ExtensionHostBridgeClient({
-    capabilities: ALL_EXTENSION_HOST_CAPABILITIES,
+    capabilities: () => this.extensionHostCapabilities,
     resolveAdapter: () => getDesktopExtensionHostAdapter(),
     log: (message) => console.error(message),
   });
@@ -981,6 +991,11 @@ export class DesktopHostService {
   private pendingExtensionUiWaiter:
     | { requestId: string; resolve: (result: unknown) => void }
     | undefined;
+  private pendingExtensionHostRequests: DesktopPendingExtensionHostRequest[] = [];
+  private readonly pendingExtensionHostWaiters = new Map<
+    string,
+    { resolve: (result: unknown) => void; reject: (error: Error) => void }
+  >();
   private pendingRemoteExtensionUi:
     | {
         requestId: string;
@@ -2912,6 +2927,200 @@ export class DesktopHostService {
     }
     this.emitLiveSnapshotUpdate();
     return this.buildSnapshot();
+  }
+
+  private enqueueExtensionHostRequest(
+    request: Omit<DesktopPendingExtensionHostRequest, "requestId">,
+  ): Promise<unknown> {
+    const requestId = crypto.randomUUID();
+    const pending: DesktopPendingExtensionHostRequest = {
+      requestId,
+      ...request,
+    };
+    const promise = new Promise<unknown>((resolve, reject) => {
+      this.pendingExtensionHostWaiters.set(requestId, { resolve, reject });
+    });
+    this.pendingExtensionHostRequests = [...this.pendingExtensionHostRequests, pending];
+    this.emitLiveSnapshotUpdate();
+    return promise;
+  }
+
+  async replyExtensionHostRequest(request: ReplyExtensionHostRequest): Promise<DesktopSnapshot> {
+    const requestId = request.requestId.trim();
+    if (!requestId) {
+      return this.buildSnapshot();
+    }
+    const waiter = this.pendingExtensionHostWaiters.get(requestId);
+    if (waiter) {
+      this.pendingExtensionHostWaiters.delete(requestId);
+      this.pendingExtensionHostRequests = this.pendingExtensionHostRequests.filter(
+        (item) => item.requestId !== requestId,
+      );
+      if (request.ok === false) {
+        waiter.reject(new Error(request.error || "Extension host request failed."));
+      } else {
+        waiter.resolve(request.result);
+      }
+      this.emitLiveSnapshotUpdate();
+      return this.buildSnapshot();
+    }
+    if (this.pendingExtensionUi?.requestId === requestId) {
+      return this.resolveExtensionUi({ requestId, result: request.result });
+    }
+    return this.buildSnapshot();
+  }
+
+  installWebExtensionHostAdapter(): void {
+    this.extensionHostCapabilities = WEB_EXTENSION_HOST_CAPABILITIES;
+    const unsupportedWebViews = () => {
+      const error = new DomainError(
+        "HOST_CAPABILITY_UNAVAILABLE",
+        'HostCapabilityUnavailable: Native <webview> ("webViews") is physically unavailable in browsers.',
+        { capability: "webViews" },
+      );
+      error.name = "HostCapabilityUnavailableError";
+      return error;
+    };
+    const webViewsStub: DesktopExtensionHostAdapter["webViews"] = {
+      list: () => Promise.reject(unsupportedWebViews()),
+      onChange: () => {
+        throw unsupportedWebViews();
+      },
+      attachDebugger: () => Promise.reject(unsupportedWebViews()),
+      navigate: () => Promise.reject(unsupportedWebViews()),
+      goBack: () => Promise.reject(unsupportedWebViews()),
+      goForward: () => Promise.reject(unsupportedWebViews()),
+      reload: () => Promise.reject(unsupportedWebViews()),
+      getState: () => Promise.reject(unsupportedWebViews()),
+      capture: () => Promise.reject(unsupportedWebViews()),
+      executeScript: () => Promise.reject(unsupportedWebViews()),
+      insertCss: () => Promise.reject(unsupportedWebViews()),
+      removeCss: () => Promise.reject(unsupportedWebViews()),
+    };
+
+    const createAdapter = (
+      boundExtensionId?: string,
+      boundWindowId?: string,
+    ): DesktopExtensionHostAdapter => {
+      const targetWindowId = (requested?: string) => requested?.trim() || boundWindowId || "web";
+      return {
+        ...(boundExtensionId ? { boundExtensionId } : {}),
+        showMessageBox: async (request) => {
+          await this.enqueueExtensionHostRequest({
+            kind: "showMessageBox",
+            ...(boundExtensionId ? { extensionId: boundExtensionId } : {}),
+            messageBox: request,
+          });
+        },
+        openExternal: async (url) => {
+          const validated = assertExtensionExternalUrl(url).toString();
+          await this.enqueueExtensionHostRequest({
+            kind: "openExternal",
+            ...(boundExtensionId ? { extensionId: boundExtensionId } : {}),
+            url: validated,
+          });
+        },
+        ui: {
+          open: async (viewId, params) => {
+            if (!boundExtensionId) {
+              throw new Error("Extension identity is not bound to the view API.");
+            }
+            const view = await this.resolveExtensionViewFile(boundExtensionId, viewId);
+            if (!view) {
+              throw new Error(`Unknown extension view: ${boundExtensionId}/${viewId}`);
+            }
+            return this.openLocalExtensionUiSession({
+              extensionId: boundExtensionId,
+              viewId,
+              params,
+            });
+          },
+        },
+        automationTriggers: {
+          update: async (contributionId, patch) => {
+            if (!boundExtensionId) {
+              throw new Error("Extension identity is not bound to the Automation trigger API.");
+            }
+            await this.updateAutomationTriggerContribution({
+              extensionId: boundExtensionId,
+              contributionId,
+              patch,
+            });
+          },
+        },
+        tabs: {
+          list: async () => {
+            if (!boundExtensionId) {
+              throw new Error("Extension identity is not bound to the tab API.");
+            }
+            return this.listExtensionTabs(boundExtensionId, [targetWindowId()]);
+          },
+          open: async (request) => {
+            if (!boundExtensionId) {
+              throw new Error("Extension identity is not bound to the tab API.");
+            }
+            return this.openExtensionTab({
+              ...request,
+              extensionId: boundExtensionId,
+              windowId: targetWindowId(request.windowId),
+            });
+          },
+          focus: async (instanceId) => {
+            if (!boundExtensionId) {
+              throw new Error("Extension identity is not bound to the tab API.");
+            }
+            await this.focusExtensionTab({
+              extensionId: boundExtensionId,
+              windowId: targetWindowId(),
+              instanceId,
+            });
+          },
+          close: async (instanceId) => {
+            if (!boundExtensionId) {
+              throw new Error("Extension identity is not bound to the tab API.");
+            }
+            await this.closeExtensionTab({
+              extensionId: boundExtensionId,
+              windowId: targetWindowId(),
+              instanceId,
+            });
+          },
+          update: async (instanceId, patch) => {
+            if (!boundExtensionId) {
+              throw new Error("Extension identity is not bound to the tab API.");
+            }
+            await this.updateExtensionTab({
+              extensionId: boundExtensionId,
+              windowId: targetWindowId(),
+              instanceId,
+              patch,
+            });
+          },
+          emit: (instanceId, event, params) => {
+            if (!boundExtensionId) {
+              throw new Error("Extension identity is not bound to the tab API.");
+            }
+            this.emitExtensionTabEvent({
+              extensionId: boundExtensionId,
+              windowId: targetWindowId(),
+              instanceId,
+              event,
+              ...(params === undefined ? {} : { params }),
+            });
+          },
+        },
+        webViews: webViewsStub,
+        forExtension: (nextExtensionId, nextWindowId) =>
+          createAdapter(boundExtensionId ?? nextExtensionId, nextWindowId ?? boundWindowId),
+      };
+    };
+
+    setDesktopExtensionHostAdapter(createAdapter());
+    void sharedDesktopServerClient(spiritDataDir())
+      .then((client) => this.ensureExtensionHostAttached(client))
+      .catch((error: unknown) => {
+        console.error("[extensions] failed to attach Web Host to extension host bridge", error);
+      });
   }
 
   async resetSession(options?: {
@@ -5125,6 +5334,9 @@ export class DesktopHostService {
         ? { pendingWorkspaceCapabilityTrust: this.pendingWorkspaceCapabilityTrust }
         : {}),
       ...(this.pendingExtensionUi ? { pendingExtensionUi: this.pendingExtensionUi } : {}),
+      ...(this.pendingExtensionHostRequests.length > 0
+        ? { pendingExtensionHostRequests: this.pendingExtensionHostRequests }
+        : {}),
     });
   }
 
@@ -5495,6 +5707,18 @@ export class DesktopHostService {
       "host.resolveExtensionUiAsset",
       { kind: "icon", extensionId, path: iconPath },
     );
+  }
+
+  async resolveExtensionUiAsset(
+    request: ResolveExtensionUiAssetRequest,
+  ): Promise<ResolvedExtensionUiAsset | null> {
+    if (request.kind === "view") {
+      return this.resolveExtensionViewFile(request.extensionId, request.id);
+    }
+    if (request.kind === "tab") {
+      return this.resolveExtensionTabFile(request.extensionId, request.id);
+    }
+    return this.resolveExtensionIconFile(request.extensionId, request.path);
   }
 
   private async refreshExtensionAuthorizationState(extensionId: string): Promise<void> {
@@ -6152,6 +6376,11 @@ export class DesktopHostService {
     );
     await disposeAllMcpServices(this.mcpServiceByWorkspaceRoot);
     // After sessions close, detach the reverse extension host and drop the shared WS so daemon can idle-exit.
+    for (const waiter of this.pendingExtensionHostWaiters.values()) {
+      waiter.reject(new Error("Host service is shutting down."));
+    }
+    this.pendingExtensionHostWaiters.clear();
+    this.pendingExtensionHostRequests = [];
     this.stopExtensionHostBridge();
     await this.extensionHostBridgeClient.detach();
     this.extensionHostAttachedClient = undefined;
@@ -6213,6 +6442,10 @@ export function openDesktopHostExtensionUiSession(
   request: McpUiOpenRequest,
 ): DesktopExtensionViewSession {
   return getDesktopHostService().openLocalExtensionUiSession(request);
+}
+
+export function installDesktopWebExtensionHostAdapter(): void {
+  getDesktopHostService().installWebExtensionHostAdapter();
 }
 
 export async function updateDesktopAutomationTriggerContribution(request: {

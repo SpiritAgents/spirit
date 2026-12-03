@@ -222,6 +222,12 @@ export interface HostApi {
   resolveExtensionUi(
     request: import("./types.js").ResolveExtensionUiRequest,
   ): Promise<DesktopSnapshot>;
+  requestExtensionUiGrant?(
+    request: import("./types.js").RequestExtensionUiGrantRequest,
+  ): Promise<import("./types.js").RequestExtensionUiGrantResponse>;
+  replyExtensionHostRequest?(
+    request: import("./types.js").ReplyExtensionHostRequest,
+  ): Promise<DesktopSnapshot>;
   getWorkspaceToolTabs(): Promise<import("./types.js").DesktopWorkspaceToolsSnapshot>;
   syncWorkspaceToolTabs(request: {
     expectedRevision: number;

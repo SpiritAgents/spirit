@@ -42,18 +42,43 @@ export function registerDesktopWebHostDeviceConnection(
   return registerRemoteControlConnection(deviceId, close);
 }
 
+export type DesktopWebHostRevocationEvent =
+  | { kind: "device"; deviceId: string }
+  | { kind: "unlisted"; allowedDeviceIds: ReadonlySet<string> }
+  | { kind: "all" };
+
+const revocationListeners = new Set<(event: DesktopWebHostRevocationEvent) => void>();
+
+export function subscribeDesktopWebHostDeviceRevocation(
+  listener: (event: DesktopWebHostRevocationEvent) => void,
+): () => void {
+  revocationListeners.add(listener);
+  return () => {
+    revocationListeners.delete(listener);
+  };
+}
+
+function notifyRevocationListeners(event: DesktopWebHostRevocationEvent): void {
+  for (const listener of revocationListeners) {
+    listener(event);
+  }
+}
+
 export function closeDesktopWebHostDeviceConnections(deviceId: string): void {
   closeRemoteControlConnections(deviceId);
+  notifyRevocationListeners({ kind: "device", deviceId });
 }
 
 export function closeDesktopWebHostUnlistedDeviceConnections(
   allowedDeviceIds: ReadonlySet<string>,
 ): void {
   closeUnlistedRemoteControlConnections(allowedDeviceIds);
+  notifyRevocationListeners({ kind: "unlisted", allowedDeviceIds });
 }
 
 export function closeAllDesktopWebHostDeviceConnections(): void {
   closeAllRemoteControlConnections();
+  notifyRevocationListeners({ kind: "all" });
 }
 
 export function isDesktopWebHostDeviceOnline(deviceId: string): boolean {

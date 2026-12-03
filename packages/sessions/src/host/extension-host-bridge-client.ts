@@ -35,6 +35,15 @@ export const ALL_EXTENSION_HOST_CAPABILITIES = [
 
 export type ExtensionHostCapability = (typeof ALL_EXTENSION_HOST_CAPABILITIES)[number];
 
+/** Capabilities supported by Web Host (browser clients have no native Electron `<webview>`). */
+export const WEB_EXTENSION_HOST_CAPABILITIES = [
+  "ui",
+  "tabs",
+  "showMessageBox",
+  "openExternal",
+  "automationTriggers",
+] as const satisfies readonly ExtensionHostCapability[];
+
 export type ExtensionHostCapabilityAdapter = Partial<
   Pick<
     DesktopExtensionHostAdapter,
@@ -52,7 +61,7 @@ export interface ExtensionHostBridgeClientOptions {
   /** Optional explicit clientId; defaults to the daemon connection's initialized clientId. */
   clientId?: string;
   /** Capabilities this client implements and exposes to Daemon-hosted extensions. */
-  capabilities: readonly ExtensionHostCapability[];
+  capabilities: readonly ExtensionHostCapability[] | (() => readonly ExtensionHostCapability[]);
   /** Resolves the local capability adapter for each incoming reverse-RPC call. */
   resolveAdapter: () => ExtensionHostCapabilityAdapter | undefined;
   log?: (message: string) => void;
@@ -75,13 +84,19 @@ const DEBUGGER_DOWNLOADS_SYNC_INTERVAL_MS = 250;
 export class ExtensionHostBridgeClient {
   private client: ServerRpcClient | undefined;
   private unsubscribe: (() => void) | undefined;
-  private readonly capabilities: ReadonlySet<ExtensionHostCapability>;
+  private capabilities: ReadonlySet<ExtensionHostCapability>;
   private readonly viewSessions = new Map<string, DesktopExtensionViewSession>();
   private readonly webViewUnsubscribes = new Map<string, () => void>();
   private readonly debuggers = new Map<string, ActiveDebuggerEntry>();
 
   constructor(private readonly options: ExtensionHostBridgeClientOptions) {
-    this.capabilities = new Set(options.capabilities);
+    this.capabilities = new Set(this.resolveDeclaredCapabilities());
+  }
+
+  private resolveDeclaredCapabilities(): readonly ExtensionHostCapability[] {
+    return typeof this.options.capabilities === "function"
+      ? this.options.capabilities()
+      : this.options.capabilities;
   }
 
   get attachedClient(): ServerRpcClient | undefined {
@@ -94,6 +109,7 @@ export class ExtensionHostBridgeClient {
       return;
     }
     this.cleanupLocalState();
+    this.capabilities = new Set(this.resolveDeclaredCapabilities());
     this.client = client;
     const stopNotifications = client.onNotification((notification) => {
       if (notification.method === EXTENSION_HOST_CALL) {

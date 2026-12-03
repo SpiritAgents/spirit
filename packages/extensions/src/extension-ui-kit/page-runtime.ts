@@ -20,7 +20,16 @@ type ExtensionPageContext = ExtensionPageIdentity & {
   };
 };
 
-const pathSegments = location.pathname.split("/").filter(Boolean);
+const rawPathSegments = location.pathname.split("/").filter(Boolean);
+// Web Host serves extension pages under `/api/extension-ui/s/<grantToken>/{view|tab}/...`,
+// whereas Electron serves them under `spirit://extension-ui/{view|tab}/...`.
+const pathSegments =
+  rawPathSegments[0] === "api" &&
+  rawPathSegments[1] === "extension-ui" &&
+  rawPathSegments[2] === "s" &&
+  rawPathSegments.length >= 4
+    ? rawPathSegments.slice(4)
+    : rawPathSegments;
 const surface = pathSegments[0];
 let closed = false;
 let mounted = false;
