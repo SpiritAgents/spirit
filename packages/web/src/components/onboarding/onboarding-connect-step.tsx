@@ -2,49 +2,47 @@ import { Search } from "@spiritagent/icons/search";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import {
-  ChatGptAuthDialog,
-  isChatGptOAuthProvider,
-  useChatGptOAuthDialog,
-} from "@/components/settings/models/chatgpt-auth-dialog";
 import { ProviderConnectDialog } from "@/components/settings/models/provider-connect-dialog";
 import { ProviderFeaturedSection } from "@/components/settings/models/provider-featured-section";
 import {
   ProviderPickerRowButton,
   filterProviderRows,
-  localizedProviderRows,
+  providerRowsFromCatalog,
 } from "@/components/settings/models/provider-picker-rows";
 import { Input } from "@/components/ui/input";
 import {
   DESKTOP_OVERLAY_LIST_FILTER_INPUT,
   DESKTOP_OVERLAY_LIST_FILTER_INPUT_SHELL,
 } from "@/lib/desktop-chrome";
+import { contributionSelectionKey } from "@/lib/provider-model-profiles";
 import { cn } from "@/lib/utils";
 import type {
-  AddModelRequest,
-  AddProviderModelsRequest,
-  DesktopProviderPickerPreset,
-  PreviewModelsRequest,
-  PreviewModelsResponse,
+  ProviderAuthBeginRequest,
+  ProviderAuthBeginResponse,
+  ProviderAuthCancelRequest,
+  ProviderAuthPollRequest,
+  ProviderAuthPollResponse,
+  ProviderConnectRequest,
+  ProviderConnectResponse,
+  ProviderContributionSummaryDto,
+  ProviderModelsAddRequest,
+  ProviderModelsAddResponse,
+  ProviderModelsRefreshRequest,
+  ProviderModelsRefreshResponse,
 } from "@/types";
 
 type OnboardingConnectControlsProps = {
   modelsBusy: boolean;
-  modelsPreviewBusy: boolean;
-  /** Preset picker rows from the host snapshot (list order + fallback labels). */
-  providerPickerPresets: readonly DesktopProviderPickerPreset[];
-  onAddModel: (request: AddModelRequest) => Promise<void>;
-  onAddProviderModels: (request: AddProviderModelsRequest) => Promise<void>;
-  onPreviewModels: (request: PreviewModelsRequest) => Promise<PreviewModelsResponse>;
-  onBeginChatGptOAuth?: (
-    request?: import("@spiritagent/api/types").BeginChatGptOAuthRequest,
-  ) => Promise<import("@spiritagent/api/types").BeginChatGptOAuthResponse>;
-  onCompleteChatGptOAuth?: (
-    request: import("@spiritagent/api/types").CompleteChatGptOAuthRequest,
-  ) => Promise<import("@spiritagent/api/types").CompleteChatGptOAuthResponse>;
-  onCancelChatGptOAuth?: (
-    request: import("@spiritagent/api/types").CancelChatGptOAuthRequest,
-  ) => Promise<{ ok: true }>;
+  /** Provider contributions from Daemon `provider.listCatalog` (localized + inline SVG icons). */
+  providerCatalog: readonly ProviderContributionSummaryDto[];
+  onProviderConnect: (request: ProviderConnectRequest) => Promise<ProviderConnectResponse>;
+  onProviderModelsRefresh: (
+    request: ProviderModelsRefreshRequest,
+  ) => Promise<ProviderModelsRefreshResponse>;
+  onProviderModelsAdd: (request: ProviderModelsAddRequest) => Promise<ProviderModelsAddResponse>;
+  onProviderAuthBegin: (request: ProviderAuthBeginRequest) => Promise<ProviderAuthBeginResponse>;
+  onProviderAuthPoll: (request: ProviderAuthPollRequest) => Promise<ProviderAuthPollResponse>;
+  onProviderAuthCancel: (request: ProviderAuthCancelRequest) => Promise<{ ok: true }>;
   onOpenExternalUrl?: (url: string) => Promise<void>;
   onBottomFadeChange?: (hasMoreBelow: boolean) => void;
   pinnedBottomFade?: boolean;
@@ -58,14 +56,13 @@ type OnboardingConnectControlsProps = {
  */
 export function OnboardingConnectControls({
   modelsBusy,
-  modelsPreviewBusy,
-  providerPickerPresets,
-  onAddModel,
-  onAddProviderModels,
-  onPreviewModels,
-  onBeginChatGptOAuth,
-  onCompleteChatGptOAuth,
-  onCancelChatGptOAuth,
+  providerCatalog,
+  onProviderConnect,
+  onProviderModelsRefresh,
+  onProviderModelsAdd,
+  onProviderAuthBegin,
+  onProviderAuthPoll,
+  onProviderAuthCancel,
   onOpenExternalUrl,
   onBottomFadeChange,
   pinnedBottomFade,
@@ -76,35 +73,23 @@ export function OnboardingConnectControls({
   const [connectDialogOpen, setConnectDialogOpen] = useState(false);
   /** Increments on each connection attempt in this session; used as ProviderConnectDialog's key to remount and reset the form. */
   const [connectTarget, setConnectTarget] = useState<{
-    provider: string;
+    contribution: ProviderContributionSummaryDto;
     session: number;
   } | null>(null);
-  const chatGptAuth = useChatGptOAuthDialog({
-    onBeginChatGptOAuth,
-    onCompleteChatGptOAuth,
-    onCancelChatGptOAuth,
-  });
   const searchInputRef = useRef<HTMLInputElement>(null);
   const providerListRef = useRef<HTMLDivElement>(null);
   const [hasMoreBelow, setHasMoreBelow] = useState(() => pinnedBottomFade ?? false);
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
 
-  const filteredProviders = filterProviderRows(
-    localizedProviderRows((key, options) => String(t(key, options)), providerPickerPresets),
-    query,
-  );
+  const filteredProviders = filterProviderRows(providerRowsFromCatalog(providerCatalog), query);
   const isProviderFiltering = query.trim().length > 0;
   const featuredProviders = filteredProviders.filter((row) => row.featured);
   const restProviders = filteredProviders.filter((row) => !row.featured);
   const showFeaturedProviders = !isProviderFiltering && featuredProviders.length > 0;
   const visibleProviders = isProviderFiltering ? filteredProviders : restProviders;
 
-  const startConnect = (id: string) => {
-    if (isChatGptOAuthProvider(id)) {
-      chatGptAuth.start(id);
-      return;
-    }
-    setConnectTarget((prev) => ({ provider: id, session: (prev?.session ?? 0) + 1 }));
+  const startConnect = (contribution: ProviderContributionSummaryDto) => {
+    setConnectTarget((prev) => ({ contribution, session: (prev?.session ?? 0) + 1 }));
     setConnectDialogOpen(true);
   };
 
@@ -202,26 +187,20 @@ export function OnboardingConnectControls({
 
       {connectTarget !== null ? (
         <ProviderConnectDialog
-          key={`${connectTarget.provider}-${connectTarget.session}`}
-          provider={connectTarget.provider}
-          providerPresets={providerPickerPresets}
+          key={`${contributionSelectionKey(connectTarget.contribution)}-${connectTarget.session}`}
+          contribution={connectTarget.contribution}
           open={connectDialogOpen}
           onOpenChange={setConnectDialogOpen}
           busy={modelsBusy}
-          previewBusy={modelsPreviewBusy}
-          onAddModel={onAddModel}
-          onAddProviderModels={onAddProviderModels}
-          onPreviewModels={onPreviewModels}
+          onProviderConnect={onProviderConnect}
+          onProviderModelsRefresh={onProviderModelsRefresh}
+          onProviderModelsAdd={onProviderModelsAdd}
+          onProviderAuthBegin={onProviderAuthBegin}
+          onProviderAuthPoll={onProviderAuthPoll}
+          onProviderAuthCancel={onProviderAuthCancel}
+          onOpenExternalUrl={onOpenExternalUrl}
         />
       ) : null}
-
-      <ChatGptAuthDialog
-        open={chatGptAuth.open}
-        state={chatGptAuth.state}
-        onClose={chatGptAuth.close}
-        onRetry={chatGptAuth.retry}
-        onOpenExternalUrl={onOpenExternalUrl}
-      />
     </div>
   );
 }

@@ -76,6 +76,63 @@ export async function createElectronHostApi(): Promise<HostApi> {
     cancelChatGptOAuth(request) {
       return bridge.cancelChatGptOAuth(request);
     },
+    providerListCatalog(request) {
+      return bridge.providerListCatalog(request);
+    },
+    providerListInstances(request) {
+      return bridge.providerListInstances(request);
+    },
+    providerConnect(request) {
+      return bridge.providerConnect(request);
+    },
+    providerUpdateInstance(request) {
+      return bridge.providerUpdateInstance(request);
+    },
+    providerDisconnect(request) {
+      return bridge.providerDisconnect(request);
+    },
+    providerTestConnection(request) {
+      return bridge.providerTestConnection(request);
+    },
+    providerModelsList(request) {
+      return bridge.providerModelsList(request);
+    },
+    providerModelsRefresh(request) {
+      return bridge.providerModelsRefresh(request);
+    },
+    providerModelsAdd(request) {
+      return bridge.providerModelsAdd(request);
+    },
+    providerModelsRemove(request) {
+      return bridge.providerModelsRemove(request);
+    },
+    providerModelsUpdate(request) {
+      return bridge.providerModelsUpdate(request);
+    },
+    providerAuthBegin(request) {
+      return bridge.providerAuthBegin(request);
+    },
+    providerAuthPoll(request) {
+      return bridge.providerAuthPoll(request);
+    },
+    providerAuthCancel(request) {
+      return bridge.providerAuthCancel(request);
+    },
+    providerMediaGenerateImage(request) {
+      return bridge.providerMediaGenerateImage(request);
+    },
+    providerMediaGenerateVideo(request) {
+      return bridge.providerMediaGenerateVideo(request);
+    },
+    providerCodeCompletionRequest(request) {
+      return bridge.providerCodeCompletionRequest(request);
+    },
+    providerWorktreeGenerateNames(request) {
+      return bridge.providerWorktreeGenerateNames(request);
+    },
+    providerMigrate(request) {
+      return bridge.providerMigrate(request);
+    },
     openExternalUrl(request) {
       return bridge.openExternalUrl(request);
     },

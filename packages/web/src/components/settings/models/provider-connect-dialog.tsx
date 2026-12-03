@@ -1,24 +1,18 @@
 import { LoaderCircle } from "@spiritagent/icons/loader-circle";
-import { useState } from "react";
+import { Search } from "@spiritagent/icons/search";
+import { Check, Copy, ExternalLink, RotateCw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import {
-  connectTransportOptionSummary,
-  connectTransportOptionsForProvider,
-  defaultConnectTransportKind,
-  providerShowsConnectTransportPicker,
-  resolveConnectTransportKindForProvider,
-} from "@/components/settings/models/connect-transport";
 import { ModelCapabilitiesCombobox } from "@/components/settings/models/model-capabilities-combobox";
 import {
   defaultCustomModelCapabilities,
   normalizeModelCapabilitySelection,
+  type ManualModelCapability,
 } from "@/components/settings/models/model-defaults";
-import { providerPickerLabel } from "@/components/settings/models/provider-picker-rows";
-import { providerLabelKey } from "@spiritagent/ui/model-picker";
-import { joinWithCjkSpacing } from "@/lib/cjk";
 import { Button } from "@/components/ui/button";
-import { RovingFocusGroup, RovingFocusItem } from "@/components/ui/roving-focus-group";
+import { Checkbox } from "@/components/ui/checkbox";
+import { DesktopFormInput } from "@/components/ui/desktop-form-field";
 import {
   Dialog,
   DialogContent,
@@ -27,8 +21,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { DesktopFormInput } from "@/components/ui/desktop-form-field";
 import { Label } from "@/components/ui/label";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Select,
   SelectContent,
@@ -36,1425 +30,1357 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  hasBedrockIamCredentials,
-  hasGoogleVertexServiceAccountCredentials,
-} from "@/lib/provider-runtime-credentials";
-import {
-  CUSTOM_PROVIDER_PRESET_ID,
-  findProviderPreset,
-  type ProviderPresetCredentialKind,
-} from "@spiritagent/agent-core/provider-presets";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { DESKTOP_FORM_FIELD_TRIGGER_INNER, DESKTOP_FORM_INPUT_SHELL } from "@/lib/desktop-chrome";
-import { DESKTOP_EDITOR_TAB_CLASS } from "@/lib/desktop-typography";
-import { parseModelContextLength } from "@spiritagent/ui/model-picker";
+import { joinWithCjkSpacing } from "@/lib/cjk";
+import { openExtensionView } from "@/lib/extension-view-runtime";
+import {
+  buildInitialConnectFormValues,
+  hasRequiredPreConnectFields,
+  isConnectFormFieldVisible,
+  isLocalLoopbackHost,
+  resolveConnectFormText,
+  type ConnectFormFieldDto,
+} from "@/lib/provider-model-profiles";
 import { cn } from "@/lib/utils";
 import type {
-  AddModelRequest,
-  AddProviderModelsRequest,
-  DesktopModelCapability,
-  DesktopProviderPickerPreset,
-  DesktopTransportKind,
-  PreviewModelsRequest,
-  PreviewModelsResponse,
+  ProviderAuthBeginRequest,
+  ProviderAuthBeginResponse,
+  ProviderAuthCancelRequest,
+  ProviderAuthPollRequest,
+  ProviderAuthPollResponse,
+  ProviderAuthorizationStepDto,
+  ProviderConnectRequest,
+  ProviderConnectResponse,
+  ProviderContributionSummaryDto,
+  ProviderModelsAddRequest,
+  ProviderModelsAddResponse,
+  ProviderModelsRefreshRequest,
+  ProviderModelsRefreshResponse,
 } from "@/types";
-import { isValidAzureResourceName } from "@spiritagent/agent-core/azure-resource";
-import {
-  isValidCloudflareAccountId,
-  isValidCloudflareGatewayId,
-} from "@spiritagent/agent-core/cloudflare-ai-gateway-resource";
 
-export type ProviderConnectDialogProps = {
-  /** Provider preset id (or `custom`) to connect; the parent remounts this component with a new key on each connection attempt to reset the form. */
-  provider: string;
-  /** Preset picker rows from the host snapshot (fallback label for the dialog title). */
-  providerPresets: readonly DesktopProviderPickerPreset[];
-  /** True when the config already has this provider's entry: reconnecting re-materializes the wizard-owned keys (the helper line says so). */
-  reconnect?: boolean;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  busy: boolean;
-  previewBusy: boolean;
-  onAddModel: (request: AddModelRequest) => Promise<void>;
-  onAddProviderModels: (request: AddProviderModelsRequest) => Promise<void>;
-  onPreviewModels: (request: PreviewModelsRequest) => Promise<PreviewModelsResponse>;
+type CatalogModelProfile = ProviderModelsRefreshResponse["models"][number];
+
+type SetupViewResult = {
+  dismissed?: boolean;
+  config?: Record<string, unknown>;
+  credentials?: Record<string, string>;
+  label?: string;
+  models?: ProviderConnectRequest["models"];
+  skipTestConnection?: boolean;
 };
 
+type ConnectPhase = "form" | "setup-view" | "auth" | "models";
+
+export type ProviderConnectDialogProps = {
+  /** Provider contribution summary from Daemon `provider.listCatalog` (zero vendor branches). */
+  contribution: ProviderContributionSummaryDto;
+  /** Optional existing instance ID when reconnecting an existing instance. */
+  existingInstanceId?: string;
+  /** Optional existing instance config values to pre-fill the form. */
+  existingConfig?: Record<string, unknown>;
+  /** Optional existing display label for the instance. */
+  existingLabel?: string;
+  /** Optional initial phase (e.g. `"models"` to add models directly on an existing instance). */
+  initialPhase?: "models";
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  busy?: boolean;
+  onProviderConnect: (request: ProviderConnectRequest) => Promise<ProviderConnectResponse>;
+  onProviderModelsRefresh: (
+    request: ProviderModelsRefreshRequest,
+  ) => Promise<ProviderModelsRefreshResponse>;
+  onProviderModelsAdd: (request: ProviderModelsAddRequest) => Promise<ProviderModelsAddResponse>;
+  onProviderAuthBegin: (request: ProviderAuthBeginRequest) => Promise<ProviderAuthBeginResponse>;
+  onProviderAuthPoll: (request: ProviderAuthPollRequest) => Promise<ProviderAuthPollResponse>;
+  onProviderAuthCancel: (request: ProviderAuthCancelRequest) => Promise<{ ok: true }>;
+  onOpenExternalUrl?: (url: string) => Promise<void>;
+  onConnected?: (instanceId: string) => void;
+};
+
+function parseOptionalPositiveInt(raw: string): number | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  const value = Number(trimmed);
+  if (!Number.isInteger(value) || value <= 0) {
+    return Number.NaN;
+  }
+  return value;
+}
+
+function isJsonRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 /**
- * Provider connection dialog: shared by the settings page and the OOBE wizard.
- * Form state is owned by this component; the parent resets it by changing the key (on close, state
- * is kept until the exit animation finishes).
+ * Pure declarative provider connection dialog shared by Settings and Onboarding.
+ * Driven strictly by `ProviderContributionSummaryDto`:
+ * - `setupView` → opens extension iframe view via `ExtensionViewHost` (Desktop & Web Host)
+ * - `authorization` (`provider-instance`) without required pre-fields → launches headless auth immediately
+ * - `connectForm` → renders all 7 declarative field kinds with `visibleWhen`
+ * - After connect / auth → loads catalog models (`provider.models.refresh`) and/or allows manual model entry
  */
 export function ProviderConnectDialog({
-  provider,
-  providerPresets,
-  reconnect = false,
+  contribution,
+  existingInstanceId,
+  existingConfig,
+  existingLabel,
+  initialPhase: initialPhaseProp,
   open,
   onOpenChange,
-  busy,
-  previewBusy,
-  onAddModel,
-  onAddProviderModels,
-  onPreviewModels,
+  busy = false,
+  onProviderConnect,
+  onProviderModelsRefresh,
+  onProviderModelsAdd,
+  onProviderAuthBegin,
+  onProviderAuthPoll,
+  onProviderAuthCancel,
+  onOpenExternalUrl,
+  onConnected,
 }: ProviderConnectDialogProps) {
   const { t } = useTranslation();
-  const [connectApiKey, setConnectApiKey] = useState("");
-  const [connectAwsRegion, setConnectAwsRegion] = useState("");
-  const [connectAzureResourceName, setConnectAzureResourceName] = useState("");
-  const [connectCloudflareAccountId, setConnectCloudflareAccountId] = useState("");
-  const [connectCloudflareGatewayId, setConnectCloudflareGatewayId] = useState("");
-  const [connectAccessKeyId, setConnectAccessKeyId] = useState("");
-  const [connectSecretAccessKey, setConnectSecretAccessKey] = useState("");
-  const [connectVertexProject, setConnectVertexProject] = useState("");
-  const [connectVertexLocation, setConnectVertexLocation] = useState("");
-  const [connectVertexClientEmail, setConnectVertexClientEmail] = useState("");
-  const [connectVertexPrivateKey, setConnectVertexPrivateKey] = useState("");
-  const [connectName, setConnectName] = useState("");
-  const [connectApiBase, setConnectApiBase] = useState("");
-  const [connectCapabilities, setConnectCapabilities] = useState<DesktopModelCapability[]>(
+
+  const initialValues = useMemo(
+    () => buildInitialConnectFormValues(contribution, existingConfig),
+    [contribution, existingConfig],
+  );
+  const autoStartAuth = Boolean(
+    initialPhaseProp !== "models" &&
+    contribution.authorization &&
+    !contribution.setupView &&
+    !hasRequiredPreConnectFields(contribution, initialValues),
+  );
+  const initialPhase: ConnectPhase =
+    initialPhaseProp === "models" && existingInstanceId
+      ? "models"
+      : contribution.setupView
+        ? "setup-view"
+        : autoStartAuth
+          ? "auth"
+          : "form";
+
+  const [phase, setPhase] = useState<ConnectPhase>(initialPhase);
+  const [formValues, setFormValues] = useState<Record<string, string | boolean>>(initialValues);
+  const [connectedInstanceId, setConnectedInstanceId] = useState<string | null>(
+    existingInstanceId ?? null,
+  );
+  const [errorMessage, setErrorMessage] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  // Headless auth state
+  const [authStep, setAuthStep] = useState<ProviderAuthorizationStepDto | null>(null);
+  const [authRunning, setAuthRunning] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const authSessionIdRef = useRef<string | null>(null);
+  const authAttemptRef = useRef(0);
+  const openedAuthUrlsRef = useRef(new Set<string>());
+  const setupViewStartedRef = useRef(false);
+  const setupViewSignalRef = useRef<{ cancelled: boolean } | null>(null);
+  const autoAuthLaunchedRef = useRef(false);
+
+  // Model selection state
+  const [catalogModels, setCatalogModels] = useState<CatalogModelProfile[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(
+    initialPhase === "models" && !contribution.models.manual && contribution.models.catalog,
+  );
+  const [catalogLoadFailed, setCatalogLoadFailed] = useState(false);
+  const [catalogSearch, setCatalogSearch] = useState("");
+  const [selectedModelNames, setSelectedModelNames] = useState<Set<string>>(() => new Set());
+  const [manualMode, setManualMode] = useState(
+    initialPhase === "models"
+      ? contribution.models.manual
+      : !contribution.models.catalog && contribution.models.manual,
+  );
+  const [manualModelName, setManualModelName] = useState("");
+  const [manualCapabilities, setManualCapabilities] = useState<ManualModelCapability[]>(
     defaultCustomModelCapabilities,
   );
-  const [connectContextLength, setConnectContextLength] = useState("");
-  const [connectTransportKind, setConnectTransportKind] = useState<DesktopTransportKind>(() =>
-    defaultConnectTransportKind(provider),
-  );
-  const [connectProviderSite, setConnectProviderSite] = useState(() => {
-    const preset =
-      provider === CUSTOM_PROVIDER_PRESET_ID ? undefined : findProviderPreset(provider);
-    return preset?.sites?.default ?? "";
-  });
-  const [connectAlibabaBillingMode, setConnectAlibabaBillingMode] = useState<
-    "standard" | "token-plan"
-  >("standard");
-  const [connectStepfunBillingMode, setConnectStepfunBillingMode] = useState<
-    "standard" | "step-plan"
-  >("standard");
-  const [connectGlmCodingPlanBillingMode, setConnectGlmCodingPlanBillingMode] = useState<
-    "standard" | "glm-coding-plan"
-  >("standard");
-  const [connectAlibabaWorkspaceId, setConnectAlibabaWorkspaceId] = useState("");
-  const [customConnectMode, setCustomConnectMode] = useState<"single" | "bulk">("single");
-  const [bedrockConnectMode, setBedrockConnectMode] = useState<"bearer" | "iam">("bearer");
-  const [vertexConnectMode, setVertexConnectMode] = useState<"adc" | "service-account" | "express">(
-    "adc",
-  );
-  const [connectCustomGroupLabel, setConnectCustomGroupLabel] = useState("");
+  const [manualContextLength, setManualContextLength] = useState("");
+  const [manualOutputLimit, setManualOutputLimit] = useState("");
 
-  const connectPreset =
-    provider === CUSTOM_PROVIDER_PRESET_ID ? undefined : findProviderPreset(provider);
-  /** The preset's declared credential shape drives which credential form the wizard collects. */
-  const connectCredentialKind: ProviderPresetCredentialKind =
-    connectPreset?.credentials.kind ?? "apiKey";
-  /**
-   * The credential form currently in view, as a materialization input: the plain apiKey form on a
-   * non-apiKey preset (Vertex Express) selects the preset's `expressApiBase`.
-   */
-  const credentialKindForRequest: ProviderPresetCredentialKind =
-    connectCredentialKind === "bedrock"
-      ? bedrockConnectMode === "iam"
-        ? "bedrock"
-        : "apiKey"
-      : connectCredentialKind === "vertex"
-        ? vertexConnectMode === "express"
-          ? "apiKey"
-          : "vertex"
-        : "apiKey";
-  const connectSiteOptions = connectPreset?.sites?.items ?? [];
-  const connectSiteRequiresWorkspaceId = (siteId: string): boolean =>
-    connectSiteOptions.find((item) => item.id === siteId)?.requiresWorkspaceId === true;
-
-  const selectedProviderLabel = providerPickerLabel(
-    (key, options) => String(t(key, options)),
-    provider,
-    providerPresets,
-  );
-  const [connectionTitlePrefix = "", connectionTitleSuffix = ""] = t(
-    "settings.connectNamedProviderTitle",
-  ).split("{{provider}}");
-  const connectionTitle =
-    provider === CUSTOM_PROVIDER_PRESET_ID
-      ? t("settings.customConnection")
-      : joinWithCjkSpacing(connectionTitlePrefix, selectedProviderLabel, connectionTitleSuffix);
-
-  const connectTransportKindForRequest = resolveConnectTransportKindForProvider(
-    provider,
-    connectTransportKind,
+  const openExternal = useCallback(
+    (url: string) => {
+      if (onOpenExternalUrl) {
+        void onOpenExternalUrl(url).catch(() => undefined);
+      } else if (typeof window !== "undefined") {
+        window.open(url, "_blank", "noopener,noreferrer");
+      }
+    },
+    [onOpenExternalUrl],
   );
 
-  const connectAlibabaIsTokenPlan =
-    provider === "alibaba" && connectAlibabaBillingMode === "token-plan";
-  const connectBillingPlanIdForRequest =
-    provider === "alibaba" && connectAlibabaIsTokenPlan
-      ? "token-plan"
-      : provider === "stepfun" && connectStepfunBillingMode === "step-plan"
-        ? "step-plan"
-        : (provider === "z-ai" || provider === "zhipu-ai") &&
-            connectGlmCodingPlanBillingMode === "glm-coding-plan"
-          ? "glm-coding-plan"
-          : undefined;
-  const connectProviderSiteForRequest = connectAlibabaIsTokenPlan
-    ? undefined
-    : connectProviderSite.trim() || undefined;
-  const connectAlibabaWorkspaceIdForRequest = connectAlibabaIsTokenPlan
-    ? undefined
-    : connectAlibabaWorkspaceId.trim() || undefined;
-  const connectAlibabaWorkspaceRequired =
-    provider === "alibaba" &&
-    !connectAlibabaIsTokenPlan &&
-    connectProviderSiteForRequest !== undefined &&
-    connectSiteRequiresWorkspaceId(connectProviderSiteForRequest);
-
-  const hasBedrockCatalogCredentials = hasBedrockIamCredentials({
-    accessKeyId: connectAccessKeyId,
-    secretAccessKey: connectSecretAccessKey,
-  });
-  const hasVertexCatalogCredentials = hasGoogleVertexServiceAccountCredentials({
-    clientEmail: connectVertexClientEmail,
-    privateKey: connectVertexPrivateKey,
-  });
-  const vertexConnectFields = {
-    ...(connectVertexProject.trim() ? { vertexProject: connectVertexProject.trim() } : {}),
-    ...(connectVertexLocation.trim() ? { vertexLocation: connectVertexLocation.trim() } : {}),
-    // ADC writes no credential slots: service-account secrets only leave the form in its own mode.
-    ...(vertexConnectMode === "service-account" && connectVertexClientEmail.trim()
-      ? { vertexClientEmail: connectVertexClientEmail.trim() }
-      : {}),
-    ...(vertexConnectMode === "service-account" && connectVertexPrivateKey.trim()
-      ? { vertexPrivateKey: connectVertexPrivateKey.trim() }
-      : {}),
-  };
-
-  const syncCatalogFromUpstream = async (forceRefresh: boolean) => {
-    if (provider === "amazon-bedrock") {
-      if (!connectAwsRegion.trim()) {
-        throw new Error(t("settings.bedrockRegionRequired"));
-      }
-      if (!hasBedrockCatalogCredentials) {
-        throw new Error(t("settings.bedrockCatalogIamRequired"));
-      }
-    } else if (provider === "google-vertex-ai") {
-      if (!connectVertexProject.trim() || !connectVertexLocation.trim()) {
-        throw new Error(t("settings.vertexProjectLocationRequired"));
-      }
-      if (vertexConnectMode === "service-account" && !hasVertexCatalogCredentials) {
-        throw new Error(t("settings.vertexCatalogServiceAccountRequired"));
-      }
-    } else if (provider === "custom") {
-      if (!connectApiBase.trim()) {
-        throw new Error(t("settings.endpointRequired"));
-      }
-    } else if (!connectApiKey.trim()) {
-      throw new Error(t("settings.apiKeyRequired"));
+  const cancelRunningAuth = useCallback(() => {
+    authAttemptRef.current += 1;
+    const sessionId = authSessionIdRef.current;
+    authSessionIdRef.current = null;
+    setAuthRunning(false);
+    if (sessionId) {
+      void onProviderAuthCancel({ sessionId }).catch(() => undefined);
     }
-    if (connectAlibabaWorkspaceRequired && !connectAlibabaWorkspaceIdForRequest) {
-      throw new Error(t("settings.alibabaWorkspaceIdRequired"));
+  }, [onProviderAuthCancel]);
+
+  const loadModelsForInstance = useCallback(
+    async (instanceId: string) => {
+      setConnectedInstanceId(instanceId);
+      setPhase("models");
+      setErrorMessage("");
+      setCatalogLoadFailed(false);
+      if (!contribution.models.catalog) {
+        setManualMode(true);
+        return;
+      }
+      setManualMode(false);
+      setCatalogLoading(true);
+      try {
+        const refreshed = await onProviderModelsRefresh({ instanceId, force: true });
+        setCatalogModels(refreshed.models);
+        setSelectedModelNames(new Set(refreshed.models.map((model) => model.name)));
+      } catch (error) {
+        setCatalogModels([]);
+        setCatalogLoadFailed(true);
+        setErrorMessage(error instanceof Error ? error.message : String(error));
+        if (contribution.models.manual) {
+          setManualMode(true);
+        }
+      } finally {
+        setCatalogLoading(false);
+      }
+    },
+    [contribution.models.catalog, contribution.models.manual, onProviderModelsRefresh],
+  );
+
+  const buildPayloadFromForm = useCallback((): {
+    config: Record<string, unknown>;
+    credentials: Record<string, string>;
+    validationError?: string;
+  } => {
+    const config: Record<string, unknown> = {};
+    const credentials: Record<string, string> = {};
+
+    for (const field of contribution.connectForm.fields) {
+      if (!isConnectFormFieldVisible(field, formValues)) {
+        continue;
+      }
+      const label = resolveConnectFormText(field.label) || field.key;
+      const raw = formValues[field.key];
+
+      if (field.kind === "boolean") {
+        const boolVal = raw === true;
+        if (field.target === "config") {
+          config[field.key] = boolVal;
+        }
+        continue;
+      }
+
+      const strVal = typeof raw === "string" ? raw.trim() : "";
+      if (field.required && !strVal) {
+        return {
+          config,
+          credentials,
+          validationError: t("settings.providerFieldRequired", { field: label }),
+        };
+      }
+      if (!strVal) {
+        continue;
+      }
+
+      if (field.kind === "number") {
+        const num = Number(strVal);
+        if (!Number.isFinite(num)) {
+          return {
+            config,
+            credentials,
+            validationError: t("settings.providerFieldRequired", { field: label }),
+          };
+        }
+        if (field.target === "config") {
+          config[field.key] = num;
+        }
+        continue;
+      }
+
+      if (field.kind === "url") {
+        try {
+          const parsed = new URL(strVal);
+          if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+            return {
+              config,
+              credentials,
+              validationError: t("settings.endpointRequired"),
+            };
+          }
+        } catch {
+          return {
+            config,
+            credentials,
+            validationError: t("settings.endpointRequired"),
+          };
+        }
+      }
+
+      if (field.target === "credential") {
+        credentials[field.key] = strVal;
+      } else {
+        config[field.key] = strVal;
+      }
     }
-    const res = await onPreviewModels({
-      apiBase: provider === CUSTOM_PROVIDER_PRESET_ID ? connectApiBase.trim() : "",
-      apiKey: connectApiKey,
-      provider,
-      credentialKind: credentialKindForRequest,
-      ...(provider === "amazon-bedrock"
-        ? {
-            awsRegion: connectAwsRegion.trim(),
-            accessKeyId: connectAccessKeyId.trim(),
-            secretAccessKey: connectSecretAccessKey.trim(),
+
+    return { config, credentials };
+  }, [contribution.connectForm.fields, formValues, t]);
+
+  const startHeadlessAuth = useCallback(
+    async (baseConfig: Record<string, unknown>) => {
+      cancelRunningAuth();
+      const attempt = authAttemptRef.current;
+      openedAuthUrlsRef.current.clear();
+      setPhase("auth");
+      setErrorMessage("");
+      setAuthStep(null);
+      setAuthRunning(true);
+
+      const loopbackAvailable = isLocalLoopbackHost();
+
+      try {
+        let current: ProviderAuthBeginResponse | ProviderAuthPollResponse =
+          await onProviderAuthBegin({
+            extensionId: contribution.extensionId,
+            providerId: contribution.providerId,
+            ...(existingInstanceId ? { instanceId: existingInstanceId } : {}),
+            ...(Object.keys(baseConfig).length > 0
+              ? { config: baseConfig as ProviderConnectRequest["config"] }
+              : {}),
+            loopbackAvailable,
+          });
+
+        if (authAttemptRef.current !== attempt) {
+          void onProviderAuthCancel({ sessionId: current.sessionId }).catch(() => undefined);
+          return;
+        }
+
+        authSessionIdRef.current = current.sessionId;
+        const resolvedInstanceId = current.instanceId;
+        let mergedConfig: Record<string, unknown> = {
+          ...baseConfig,
+          ...current.configPatch,
+        };
+
+        while (authAttemptRef.current === attempt) {
+          if (current.step) {
+            setAuthStep(current.step);
+            if (current.step.type === "open-url") {
+              if (current.step.requiresLoopback && !loopbackAvailable) {
+                setAuthRunning(false);
+                setErrorMessage(t("settings.providerAuthLoopbackUnavailable"));
+                return;
+              }
+              if (!openedAuthUrlsRef.current.has(current.step.url)) {
+                openedAuthUrlsRef.current.add(current.step.url);
+                openExternal(current.step.url);
+              }
+            }
           }
-        : {}),
-      ...(provider === "google-vertex-ai" ? vertexConnectFields : {}),
-      ...(provider === "azure" && connectAzureResourceName.trim()
-        ? { azureResourceName: connectAzureResourceName.trim() }
-        : {}),
-      ...(provider === "cloudflare-ai-gateway"
-        ? {
-            cloudflareAccountId: connectCloudflareAccountId.trim(),
-            cloudflareGatewayId: connectCloudflareGatewayId.trim(),
+
+          if (current.status === "completed" || current.step?.type === "completed") {
+            authSessionIdRef.current = null;
+            setAuthRunning(false);
+            mergedConfig = {
+              ...mergedConfig,
+              ...current.configPatch,
+              ...(current.step?.type === "completed" ? current.step.configPatch : undefined),
+            };
+            const connected = await onProviderConnect({
+              extensionId: contribution.extensionId,
+              providerId: contribution.providerId,
+              instanceId: resolvedInstanceId,
+              ...(existingLabel?.trim() ? { label: existingLabel.trim() } : {}),
+              ...(Object.keys(mergedConfig).length > 0
+                ? { config: mergedConfig as ProviderConnectRequest["config"] }
+                : {}),
+              skipTestConnection: true,
+              primeCatalog: false,
+            });
+            if (authAttemptRef.current !== attempt) {
+              return;
+            }
+            onConnected?.(connected.instance.id);
+            if (contribution.models.catalog || contribution.models.manual) {
+              await loadModelsForInstance(connected.instance.id);
+            } else {
+              onOpenChange(false);
+            }
+            return;
           }
-        : {}),
-      ...(connectTransportKindForRequest !== undefined
-        ? { transportKind: connectTransportKindForRequest }
-        : {}),
-      ...(connectProviderSiteForRequest ? { siteId: connectProviderSiteForRequest } : {}),
-      ...(connectAlibabaWorkspaceIdForRequest
-        ? { workspaceId: connectAlibabaWorkspaceIdForRequest }
-        : {}),
-      ...(connectBillingPlanIdForRequest ? { billingPlanId: connectBillingPlanIdForRequest } : {}),
-      // Reconnect is the manual refresh path for deployment-driven catalogs: ignore a previously
-      // cached empty list so newly deployed endpoints appear immediately.
-      forceRefresh: forceRefresh || reconnect,
-    });
-    const bulk: AddProviderModelsRequest = {
-      apiBase: provider === CUSTOM_PROVIDER_PRESET_ID ? connectApiBase.trim() : "",
-      apiKey: connectApiKey,
-      modelIds: res.modelIds,
-      ...(res.models ? { modelCatalog: res.models } : {}),
-      provider,
-      credentialKind: credentialKindForRequest,
-      ...(provider === "amazon-bedrock"
-        ? {
-            awsRegion: connectAwsRegion.trim(),
-            accessKeyId: connectAccessKeyId.trim(),
-            secretAccessKey: connectSecretAccessKey.trim(),
+
+          if (
+            current.status === "failed" ||
+            current.status === "cancelled" ||
+            current.step?.type === "failed"
+          ) {
+            authSessionIdRef.current = null;
+            setAuthRunning(false);
+            const failureMessage =
+              current.step?.type === "failed"
+                ? current.step.message
+                : t("settings.providerAuthFailed");
+            setAuthStep({ type: "failed", message: failureMessage });
+            return;
           }
-        : {}),
-      ...(provider === "google-vertex-ai" ? vertexConnectFields : {}),
-      ...(provider === "azure" && connectAzureResourceName.trim()
-        ? { azureResourceName: connectAzureResourceName.trim() }
-        : {}),
-      ...(provider === "cloudflare-ai-gateway"
-        ? {
-            cloudflareAccountId: connectCloudflareAccountId.trim(),
-            cloudflareGatewayId: connectCloudflareGatewayId.trim(),
+
+          current = await onProviderAuthPoll({
+            sessionId: current.sessionId,
+            advance: true,
+          });
+          if (current.configPatch) {
+            mergedConfig = { ...mergedConfig, ...current.configPatch };
           }
-        : {}),
-      ...(connectTransportKindForRequest !== undefined
-        ? { transportKind: connectTransportKindForRequest }
-        : {}),
-      ...(connectProviderSiteForRequest ? { siteId: connectProviderSiteForRequest } : {}),
-      ...(connectAlibabaWorkspaceIdForRequest
-        ? { workspaceId: connectAlibabaWorkspaceIdForRequest }
-        : {}),
-      ...(connectBillingPlanIdForRequest ? { billingPlanId: connectBillingPlanIdForRequest } : {}),
-      ...(provider === CUSTOM_PROVIDER_PRESET_ID && connectCustomGroupLabel.trim()
-        ? { customProviderLabel: connectCustomGroupLabel.trim() }
-        : {}),
+        }
+      } catch (error) {
+        if (authAttemptRef.current !== attempt) {
+          return;
+        }
+        authSessionIdRef.current = null;
+        setAuthRunning(false);
+        const message = error instanceof Error ? error.message : String(error);
+        const isLoopbackError = /loopback/i.test(message);
+        setAuthStep({
+          type: "failed",
+          message: isLoopbackError ? t("settings.providerAuthLoopbackUnavailable") : message,
+        });
+      }
+    },
+    [
+      cancelRunningAuth,
+      contribution.extensionId,
+      contribution.models.catalog,
+      contribution.models.manual,
+      contribution.providerId,
+      existingInstanceId,
+      existingLabel,
+      loadModelsForInstance,
+      onConnected,
+      onOpenChange,
+      onProviderAuthBegin,
+      onProviderAuthCancel,
+      onProviderAuthPoll,
+      onProviderConnect,
+      openExternal,
+      t,
+    ],
+  );
+
+  const runSetupView = useCallback(
+    async (signal: { cancelled: boolean }) => {
+      if (!contribution.setupView) {
+        return;
+      }
+      setupViewSignalRef.current = signal;
+      try {
+        const rawResult = await openExtensionView({
+          extensionId: contribution.extensionId,
+          viewId: contribution.setupView,
+          title: contribution.displayName,
+          params: {
+            providerId: contribution.providerId,
+            ...(existingInstanceId ? { instanceId: existingInstanceId } : {}),
+            ...(existingConfig ? { config: existingConfig } : {}),
+          },
+        });
+        if (signal.cancelled) {
+          return;
+        }
+        const result = isJsonRecord(rawResult) ? (rawResult as SetupViewResult) : null;
+        if (!result || result.dismissed === true) {
+          onOpenChange(false);
+          return;
+        }
+        setSubmitting(true);
+        const connected = await onProviderConnect({
+          extensionId: contribution.extensionId,
+          providerId: contribution.providerId,
+          ...(existingInstanceId ? { instanceId: existingInstanceId } : {}),
+          ...(result.label?.trim() ? { label: result.label.trim() } : {}),
+          ...(result.config ? { config: result.config as ProviderConnectRequest["config"] } : {}),
+          ...(result.credentials ? { credentials: result.credentials } : {}),
+          ...(result.models?.length ? { models: result.models, setActiveModel: true } : {}),
+          ...(result.skipTestConnection ? { skipTestConnection: true } : {}),
+          primeCatalog: false,
+        });
+        if (signal.cancelled) {
+          return;
+        }
+        onConnected?.(connected.instance.id);
+        if (!result.models?.length && (contribution.models.catalog || contribution.models.manual)) {
+          await loadModelsForInstance(connected.instance.id);
+        } else {
+          onOpenChange(false);
+        }
+      } catch (error) {
+        if (!signal.cancelled) {
+          setErrorMessage(error instanceof Error ? error.message : String(error));
+        }
+      } finally {
+        if (!signal.cancelled) {
+          setSubmitting(false);
+        }
+      }
+    },
+    [
+      contribution.displayName,
+      contribution.extensionId,
+      contribution.models.catalog,
+      contribution.models.manual,
+      contribution.providerId,
+      contribution.setupView,
+      existingConfig,
+      existingInstanceId,
+      loadModelsForInstance,
+      onConnected,
+      onOpenChange,
+      onProviderConnect,
+    ],
+  );
+
+  // Auto-launch setupView when contribution declares one (StrictMode-safe cleanup resets guard)
+  useEffect(() => {
+    if (
+      !open ||
+      !contribution.setupView ||
+      initialPhaseProp === "models" ||
+      phase !== "setup-view" ||
+      setupViewStartedRef.current
+    ) {
+      return;
+    }
+    setupViewStartedRef.current = true;
+    const signal = { cancelled: false };
+    void runSetupView(signal);
+    return () => {
+      signal.cancelled = true;
+      setupViewStartedRef.current = false;
     };
-    await onAddProviderModels(bulk);
-    onOpenChange(false);
-  };
+  }, [contribution.setupView, initialPhaseProp, open, phase, runSetupView]);
 
-  const saveCustomSingle = async () => {
-    if (provider !== CUSTOM_PROVIDER_PRESET_ID) {
+  // Auto-launch headless authorization immediately when no required pre-fields exist
+  useEffect(() => {
+    if (!open || !autoStartAuth || phase !== "auth" || autoAuthLaunchedRef.current) {
       return;
     }
-    const name = connectName.trim();
-    const apiBase = connectApiBase.trim();
-    if (!name) {
-      throw new Error(t("settings.modelNameRequired"));
-    }
-    if (!apiBase) {
-      throw new Error(t("settings.endpointRequired"));
-    }
-    const contextLengthRaw = connectContextLength.trim();
-    let contextLength: number | undefined;
-    if (contextLengthRaw) {
-      const parsed = parseModelContextLength(Number(contextLengthRaw));
-      if (parsed === undefined) {
-        throw new Error(t("settings.contextLengthInvalid"));
-      }
-      contextLength = parsed;
-    }
-    await onAddModel({
-      name,
-      apiBase,
-      apiKey: connectApiKey,
-      provider: CUSTOM_PROVIDER_PRESET_ID,
-      transportKind: connectTransportKind,
-      capabilities: normalizeModelCapabilitySelection(connectCapabilities),
-      ...(connectCustomGroupLabel.trim()
-        ? { customProviderLabel: connectCustomGroupLabel.trim() }
-        : {}),
-      ...(contextLength !== undefined ? { contextLength } : {}),
-    });
-    onOpenChange(false);
-  };
+    autoAuthLaunchedRef.current = true;
+    const { config } = buildPayloadFromForm();
+    void startHeadlessAuth(config);
+    return () => {
+      autoAuthLaunchedRef.current = false;
+    };
+  }, [autoStartAuth, buildPayloadFromForm, open, phase, startHeadlessAuth]);
 
-  /**
-   * Vertex Express: the plain apiKey credential form on the vertex preset. The express endpoint
-   * cannot list models, so this path adds one manually entered model instead of syncing the catalog.
-   */
-  const saveVertexExpressSingle = async () => {
-    if (provider !== "google-vertex-ai" || vertexConnectMode !== "express") {
+  // Load catalog automatically if opened directly in `"models"` phase for a catalog-only provider
+  useEffect(() => {
+    if (
+      !open ||
+      initialPhaseProp !== "models" ||
+      !existingInstanceId ||
+      contribution.models.manual ||
+      !contribution.models.catalog
+    ) {
       return;
     }
-    const name = connectName.trim();
-    if (!name) {
-      throw new Error(t("settings.modelNameRequired"));
-    }
-    if (!connectApiKey.trim()) {
-      throw new Error(t("settings.apiKeyRequired"));
-    }
-    const contextLengthRaw = connectContextLength.trim();
-    let contextLength: number | undefined;
-    if (contextLengthRaw) {
-      const parsed = parseModelContextLength(Number(contextLengthRaw));
-      if (parsed === undefined) {
-        throw new Error(t("settings.contextLengthInvalid"));
-      }
-      contextLength = parsed;
-    }
-    await onAddModel({
-      name,
-      apiBase: "",
-      apiKey: connectApiKey,
-      provider: "google-vertex-ai",
-      credentialKind: "apiKey",
-      ...(contextLength !== undefined ? { contextLength } : {}),
-    });
-    onOpenChange(false);
-  };
+    let cancelled = false;
+    void onProviderModelsRefresh({ instanceId: existingInstanceId, force: true })
+      .then((refreshed) => {
+        if (cancelled) {
+          return;
+        }
+        setCatalogModels(refreshed.models);
+        setSelectedModelNames(new Set(refreshed.models.map((model) => model.name)));
+        setCatalogLoadFailed(false);
+        setErrorMessage("");
+      })
+      .catch((error) => {
+        if (cancelled) {
+          return;
+        }
+        setCatalogModels([]);
+        setCatalogLoadFailed(true);
+        setErrorMessage(error instanceof Error ? error.message : String(error));
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setCatalogLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    contribution.models.catalog,
+    contribution.models.manual,
+    existingInstanceId,
+    initialPhaseProp,
+    onProviderModelsRefresh,
+    open,
+  ]);
 
-  const saveBedrockBearerSingle = async () => {
-    if (provider !== "amazon-bedrock") {
+  // Cancel any in-flight auth session when dialog closes or unmounts
+  useEffect(() => {
+    if (!open) {
+      if (setupViewSignalRef.current) {
+        setupViewSignalRef.current.cancelled = true;
+      }
+      authAttemptRef.current += 1;
+      const sessionId = authSessionIdRef.current;
+      authSessionIdRef.current = null;
+      if (sessionId) {
+        void onProviderAuthCancel({ sessionId }).catch(() => undefined);
+      }
+    }
+  }, [onProviderAuthCancel, open]);
+
+  useEffect(
+    () => () => {
+      if (setupViewSignalRef.current) {
+        setupViewSignalRef.current.cancelled = true;
+      }
+      authAttemptRef.current += 1;
+      const sessionId = authSessionIdRef.current;
+      authSessionIdRef.current = null;
+      if (sessionId) {
+        void onProviderAuthCancel({ sessionId }).catch(() => undefined);
+      }
+    },
+    [onProviderAuthCancel],
+  );
+
+  const handleSubmitForm = async () => {
+    setErrorMessage("");
+    const { config, credentials, validationError } = buildPayloadFromForm();
+    if (validationError) {
+      setErrorMessage(validationError);
       return;
     }
-    const awsRegion = connectAwsRegion.trim();
-    const name = connectName.trim();
-    if (!awsRegion) {
-      throw new Error(t("settings.bedrockRegionRequired"));
-    }
-    if (!name) {
-      throw new Error(t("settings.modelNameRequired"));
-    }
-    if (!connectApiKey.trim()) {
-      throw new Error(t("settings.apiKeyRequired"));
-    }
-    const contextLengthRaw = connectContextLength.trim();
-    let contextLength: number | undefined;
-    if (contextLengthRaw) {
-      const parsed = parseModelContextLength(Number(contextLengthRaw));
-      if (parsed === undefined) {
-        throw new Error(t("settings.contextLengthInvalid"));
-      }
-      contextLength = parsed;
-    }
-    await onAddModel({
-      name,
-      apiBase: "",
-      apiKey: connectApiKey,
-      provider: "amazon-bedrock",
-      transportKind: "bedrock",
-      credentialKind: "apiKey",
-      awsRegion,
-      ...(contextLength !== undefined ? { contextLength } : {}),
-    });
-    onOpenChange(false);
-  };
 
-  const saveAzureSingle = async () => {
-    if (provider !== "azure") {
+    if (contribution.authorization) {
+      await startHeadlessAuth(config);
       return;
     }
-    const azureResourceName = connectAzureResourceName.trim();
-    const name = connectName.trim();
-    if (!azureResourceName) {
-      throw new Error(t("settings.azureResourceNameRequired"));
-    }
-    if (!isValidAzureResourceName(azureResourceName)) {
-      throw new Error(t("settings.azureResourceNameInvalid"));
-    }
-    if (!name) {
-      throw new Error(t("settings.azureDeploymentNameRequired"));
-    }
-    if (/\s/u.test(name)) {
-      throw new Error(t("settings.azureDeploymentNameWhitespace"));
-    }
-    if (!connectApiKey.trim()) {
-      throw new Error(t("settings.apiKeyRequired"));
-    }
-    const contextLengthRaw = connectContextLength.trim();
-    let contextLength: number | undefined;
-    if (contextLengthRaw) {
-      const parsed = parseModelContextLength(Number(contextLengthRaw));
-      if (parsed === undefined) {
-        throw new Error(t("settings.contextLengthInvalid"));
+
+    setSubmitting(true);
+    try {
+      const connected = await onProviderConnect({
+        extensionId: contribution.extensionId,
+        providerId: contribution.providerId,
+        ...(existingInstanceId ? { instanceId: existingInstanceId } : {}),
+        ...(existingLabel?.trim() ? { label: existingLabel.trim() } : {}),
+        ...(Object.keys(config).length > 0
+          ? { config: config as ProviderConnectRequest["config"] }
+          : {}),
+        ...(Object.keys(credentials).length > 0 ? { credentials } : {}),
+        primeCatalog: false,
+      });
+      onConnected?.(connected.instance.id);
+      if (contribution.models.catalog || contribution.models.manual) {
+        await loadModelsForInstance(connected.instance.id);
+      } else {
+        onOpenChange(false);
       }
-      contextLength = parsed;
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSubmitting(false);
     }
-    await onAddModel({
-      name,
-      apiBase: "",
-      apiKey: connectApiKey,
-      provider: "azure",
-      transportKind: "open-responses",
-      credentialKind: "apiKey",
-      azureResourceName,
-      ...(contextLength !== undefined ? { contextLength } : {}),
-    });
-    onOpenChange(false);
   };
 
-  const saveCloudflareSingle = async () => {
-    if (provider !== "cloudflare-ai-gateway") {
+  const handleSaveCatalogModels = async () => {
+    if (!connectedInstanceId) {
       return;
     }
-    const accountId = connectCloudflareAccountId.trim();
-    const gatewayId = connectCloudflareGatewayId.trim();
-    const name = connectName.trim();
-    if (!accountId) {
-      throw new Error(t("settings.cloudflareAccountIdRequired"));
-    }
-    if (!isValidCloudflareAccountId(accountId)) {
-      throw new Error(t("settings.cloudflareAccountIdInvalid"));
-    }
-    if (!gatewayId) {
-      throw new Error(t("settings.cloudflareGatewayIdRequired"));
-    }
-    if (!isValidCloudflareGatewayId(gatewayId)) {
-      throw new Error(t("settings.cloudflareGatewayIdInvalid"));
-    }
-    if (!name) {
-      throw new Error(t("settings.modelNameRequired"));
-    }
-    if (!connectApiKey.trim()) {
-      throw new Error(t("settings.cloudflareAiGatewayApiTokenRequired"));
-    }
-    const contextLengthRaw = connectContextLength.trim();
-    let contextLength: number | undefined;
-    if (contextLengthRaw) {
-      const parsed = parseModelContextLength(Number(contextLengthRaw));
-      if (parsed === undefined) {
-        throw new Error(t("settings.contextLengthInvalid"));
+    const chosen = catalogModels.filter((model) => selectedModelNames.has(model.name));
+    if (chosen.length === 0) {
+      if (catalogModels.length === 0) {
+        onOpenChange(false);
+        return;
       }
-      contextLength = parsed;
+      setErrorMessage(t("settings.providerNoModelsSelected"));
+      return;
     }
-    await onAddModel({
-      name,
-      apiBase: "",
-      apiKey: connectApiKey,
-      provider: "cloudflare-ai-gateway",
-      transportKind:
-        connectTransportKindForRequest ?? defaultConnectTransportKind("cloudflare-ai-gateway"),
-      credentialKind: "apiKey",
-      cloudflareAccountId: accountId,
-      cloudflareGatewayId: gatewayId,
-      ...(contextLength !== undefined ? { contextLength } : {}),
-    });
-    onOpenChange(false);
+    setSubmitting(true);
+    setErrorMessage("");
+    try {
+      await onProviderModelsAdd({
+        instanceId: connectedInstanceId,
+        models: chosen.map((model) => ({ name: model.name })),
+        setActiveModel: true,
+      });
+      onConnected?.(connectedInstanceId);
+      onOpenChange(false);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSubmitting(false);
+    }
   };
+
+  const handleSaveManualModel = async () => {
+    if (!connectedInstanceId) {
+      return;
+    }
+    const name = manualModelName.trim();
+    if (!name) {
+      setErrorMessage(t("settings.modelNameRequired"));
+      return;
+    }
+    const contextLength = parseOptionalPositiveInt(manualContextLength);
+    if (Number.isNaN(contextLength)) {
+      setErrorMessage(t("settings.contextLengthInvalid"));
+      return;
+    }
+    const outputLimit = parseOptionalPositiveInt(manualOutputLimit);
+    if (Number.isNaN(outputLimit)) {
+      setErrorMessage(t("settings.outputLimitInvalid"));
+      return;
+    }
+
+    const capabilities = normalizeModelCapabilitySelection(manualCapabilities);
+
+    setSubmitting(true);
+    setErrorMessage("");
+    try {
+      await onProviderModelsAdd({
+        instanceId: connectedInstanceId,
+        models: [
+          {
+            name,
+            profile: {
+              capabilities: capabilities.length > 0 ? capabilities : ["languageModel"],
+              ...(contextLength !== undefined ? { contextLength } : {}),
+              ...(outputLimit !== undefined ? { outputLimit } : {}),
+            },
+          },
+        ],
+        setActiveModel: true,
+      });
+      onConnected?.(connectedInstanceId);
+      onOpenChange(false);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const visibleFields = useMemo(
+    () =>
+      contribution.connectForm.fields.filter((field) =>
+        isConnectFormFieldVisible(field, formValues),
+      ),
+    [contribution.connectForm.fields, formValues],
+  );
+
+  const filteredCatalogModels = useMemo(() => {
+    const query = catalogSearch.trim().toLowerCase();
+    if (!query) {
+      return catalogModels;
+    }
+    return catalogModels.filter((model) => {
+      const display = (model.displayName ?? model.name).toLowerCase();
+      return display.includes(query) || model.name.toLowerCase().includes(query);
+    });
+  }, [catalogModels, catalogSearch]);
+
+  const isBusy = busy || submitting;
+  const canSubmitForm = useMemo(
+    () => buildPayloadFromForm().validationError === undefined,
+    [buildPayloadFromForm],
+  );
+
+  const renderField = (field: ConnectFormFieldDto) => {
+    const fieldId = `connect-field-${contribution.providerId}-${field.key}`;
+    const label = resolveConnectFormText(field.label) || field.key;
+    const placeholder = resolveConnectFormText(field.placeholder);
+    const value = formValues[field.key];
+
+    const header = (
+      <div className="flex items-center gap-0.5">
+        <Label htmlFor={fieldId}>{label}</Label>
+        {field.required ? (
+          <span aria-hidden="true" className="text-xs text-muted-foreground">
+            *
+          </span>
+        ) : null}
+      </div>
+    );
+
+    if (field.kind === "boolean") {
+      return (
+        <div
+          key={field.key}
+          className="flex items-center justify-between gap-4 rounded-lg border border-dialog-panel-border px-3 py-2.5"
+        >
+          <div className="min-w-0">{header}</div>
+          <Switch
+            id={fieldId}
+            checked={value === true}
+            disabled={isBusy}
+            onCheckedChange={(checked) =>
+              setFormValues((prev) => ({ ...prev, [field.key]: checked === true }))
+            }
+          />
+        </div>
+      );
+    }
+
+    if (field.kind === "select") {
+      const options = field.options ?? [];
+      const stringValue = typeof value === "string" ? value : (options[0]?.value ?? "");
+      const selectedOption = options.find((opt) => opt.value === stringValue);
+      return (
+        <div key={field.key} className="grid gap-1.5">
+          {header}
+          <div className={DESKTOP_FORM_INPUT_SHELL}>
+            <Select
+              value={stringValue}
+              disabled={isBusy}
+              onValueChange={(next) => setFormValues((prev) => ({ ...prev, [field.key]: next }))}
+            >
+              <SelectTrigger id={fieldId} className={DESKTOP_FORM_FIELD_TRIGGER_INNER}>
+                <SelectValue>
+                  {selectedOption ? resolveConnectFormText(selectedOption.label) : stringValue}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {options.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {resolveConnectFormText(option.label) || option.value}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+      );
+    }
+
+    if (field.kind === "text") {
+      return (
+        <div key={field.key} className="grid gap-1.5">
+          {header}
+          <Textarea
+            id={fieldId}
+            rows={4}
+            value={typeof value === "string" ? value : ""}
+            disabled={isBusy}
+            placeholder={placeholder || undefined}
+            onChange={(event) =>
+              setFormValues((prev) => ({ ...prev, [field.key]: event.target.value }))
+            }
+          />
+        </div>
+      );
+    }
+
+    const inputType =
+      field.kind === "secret"
+        ? "password"
+        : field.kind === "number"
+          ? "number"
+          : field.kind === "url"
+            ? "url"
+            : "text";
+
+    return (
+      <div key={field.key} className="grid gap-1.5">
+        {header}
+        <DesktopFormInput
+          id={fieldId}
+          type={inputType}
+          value={typeof value === "string" ? value : ""}
+          disabled={isBusy}
+          placeholder={placeholder || undefined}
+          autoComplete="off"
+          onChange={(event) =>
+            setFormValues((prev) => ({ ...prev, [field.key]: event.target.value }))
+          }
+        />
+      </div>
+    );
+  };
+
+  const [connectTitlePrefix = "", connectTitleSuffix = ""] = t(
+    "settings.connectNamedProviderTitle",
+    { provider: "{{provider}}" },
+  ).split("{{provider}}");
+  const dialogTitle = joinWithCjkSpacing(
+    connectTitlePrefix,
+    contribution.displayName,
+    connectTitleSuffix,
+  );
+
+  // While the extension's custom setupView dialog is open in ExtensionViewHost, avoid stacking an
+  // empty modal underneath it. Once setupView returns and connect is submitting or fails, show this
+  // dialog for progress and error recovery.
+  if (phase === "setup-view" && contribution.setupView && !submitting && !errorMessage) {
+    return null;
+  }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg" showCloseButton>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) {
+          cancelRunningAuth();
+        }
+        onOpenChange(nextOpen);
+      }}
+    >
+      <DialogContent className="sm:max-w-lg" showCloseButton aria-describedby={undefined}>
         <DialogHeader>
-          <DialogTitle>{connectionTitle}</DialogTitle>
+          <DialogTitle>{dialogTitle}</DialogTitle>
         </DialogHeader>
 
-        {reconnect ? (
-          <p className="rounded-md border border-border/40 bg-muted/30 px-3 py-2 text-xs leading-5 text-muted-foreground">
-            {t("settings.providerReconnectHint")}
-          </p>
-        ) : null}
-
-        <div className="grid gap-3 py-1">
-          {provider === "alibaba" ? (
-            <div className="grid gap-2">
-              <Label htmlFor="connect-alibaba-billing-mode">
-                {t("settings.alibabaBillingMode")}
-              </Label>
-              <div className={DESKTOP_FORM_INPUT_SHELL}>
-                <Select
-                  value={connectAlibabaBillingMode}
-                  onValueChange={(value) =>
-                    setConnectAlibabaBillingMode(value as "standard" | "token-plan")
-                  }
-                >
-                  <SelectTrigger
-                    id="connect-alibaba-billing-mode"
-                    className={DESKTOP_FORM_FIELD_TRIGGER_INNER}
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="standard">
-                      {t("settings.alibabaBillingModeStandard")}
-                    </SelectItem>
-                    <SelectItem value="token-plan">
-                      {t("settings.alibabaBillingModeTokenPlan")}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-          ) : null}
-          {provider === "stepfun" ? (
-            <div className="grid gap-2">
-              <Label htmlFor="connect-stepfun-billing-mode">
-                {t("settings.stepfunBillingMode")}
-              </Label>
-              <div className={DESKTOP_FORM_INPUT_SHELL}>
-                <Select
-                  value={connectStepfunBillingMode}
-                  onValueChange={(value) =>
-                    setConnectStepfunBillingMode(value as "standard" | "step-plan")
-                  }
-                >
-                  <SelectTrigger
-                    id="connect-stepfun-billing-mode"
-                    className={DESKTOP_FORM_FIELD_TRIGGER_INNER}
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="standard">
-                      {t("settings.stepfunBillingModeStandard")}
-                    </SelectItem>
-                    <SelectItem value="step-plan">
-                      {t("settings.stepfunBillingModeStepPlan")}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-          ) : null}
-          {provider === "z-ai" || provider === "zhipu-ai" ? (
-            <div className="grid gap-2">
-              <Label htmlFor="connect-glm-coding-plan-billing-mode">
-                {t("settings.glmCodingPlanBillingMode")}
-              </Label>
-              <div className={DESKTOP_FORM_INPUT_SHELL}>
-                <Select
-                  value={connectGlmCodingPlanBillingMode}
-                  onValueChange={(value) =>
-                    setConnectGlmCodingPlanBillingMode(value as "standard" | "glm-coding-plan")
-                  }
-                >
-                  <SelectTrigger
-                    id="connect-glm-coding-plan-billing-mode"
-                    className={DESKTOP_FORM_FIELD_TRIGGER_INNER}
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="standard">
-                      {t("settings.glmCodingPlanBillingModeStandard")}
-                    </SelectItem>
-                    <SelectItem value="glm-coding-plan">
-                      {t("settings.glmCodingPlanBillingModeGlmCodingPlan")}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-          ) : null}
-          {connectSiteOptions.length > 0 && !connectAlibabaIsTokenPlan ? (
-            <div className="grid gap-2">
-              <Label htmlFor="connect-provider-site">{t("settings.site")}</Label>
-              <div className={DESKTOP_FORM_INPUT_SHELL}>
-                <Select value={connectProviderSite} onValueChange={setConnectProviderSite}>
-                  <SelectTrigger
-                    id="connect-provider-site"
-                    className={DESKTOP_FORM_FIELD_TRIGGER_INNER}
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {connectSiteOptions.map((option) => (
-                      <SelectItem key={option.id} value={option.id}>
-                        {t(`${providerLabelKey(provider)}Site.${option.id}`, {
-                          defaultValue: option.label,
-                        })}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-          ) : null}
-          {connectAlibabaWorkspaceRequired ? (
-            <div className="grid gap-2">
-              <Label htmlFor="connect-alibaba-workspace-id">
-                {t("settings.alibabaWorkspaceId")}
-              </Label>
-              <DesktopFormInput
-                id="connect-alibaba-workspace-id"
-                value={connectAlibabaWorkspaceId}
-                onChange={(e) => setConnectAlibabaWorkspaceId(e.target.value)}
-                placeholder={t("settings.alibabaWorkspaceIdPlaceholder")}
-                autoComplete="off"
-              />
-            </div>
-          ) : null}
-          {providerShowsConnectTransportPicker(provider) ? (
-            <div className="grid gap-2">
-              <Label htmlFor="connect-api-transport">{t("settings.apiType")}</Label>
-              <div className={DESKTOP_FORM_INPUT_SHELL}>
-                <Select
-                  value={connectTransportKind}
-                  onValueChange={(value) => setConnectTransportKind(value as DesktopTransportKind)}
-                >
-                  <SelectTrigger
-                    id="connect-api-transport"
-                    className={DESKTOP_FORM_FIELD_TRIGGER_INNER}
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {connectTransportOptionsForProvider(provider).map((option) => (
-                      <SelectItem key={`${option.value}-${option.label}`} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              {(() => {
-                const transportSummary = connectTransportOptionsForProvider(provider)
-                  .filter((option) => option.value === connectTransportKind)
-                  .map((option) => connectTransportOptionSummary(option, provider))
-                  .find(Boolean);
-                return transportSummary ? (
-                  <p className="text-xs leading-5 text-muted-foreground">{transportSummary}</p>
-                ) : null;
-              })()}
-            </div>
-          ) : null}
-          {provider === "custom" ? (
-            <div className="grid gap-2">
-              <Label htmlFor="connect-custom-group-label">{t("settings.customGroupLabel")}</Label>
-              <DesktopFormInput
-                id="connect-custom-group-label"
-                value={connectCustomGroupLabel}
-                onChange={(e) => setConnectCustomGroupLabel(e.target.value)}
-                placeholder={t("settings.customGroupLabelPlaceholder")}
-                autoComplete="off"
-              />
-            </div>
-          ) : null}
-          {provider === "custom" ? (
-            <div className="grid gap-2">
-              <Label>{t("settings.modelAddMode")}</Label>
-              <RovingFocusGroup
-                asChild
-                orientation="horizontal"
-                loop
-                defaultCurrentTabStopId={customConnectMode}
-              >
-                <div
-                  role="tablist"
-                  aria-label={t("settings.modelAddMode")}
-                  className="inline-flex h-9 shrink-0 rounded-lg border border-border/40 bg-muted/30 p-0.5"
-                >
-                  {(["single", "bulk"] as const).map((value) => (
-                    <RovingFocusItem
-                      asChild
-                      key={value}
-                      tabStopId={value}
-                      active={customConnectMode === value}
-                      focusable={!busy && !previewBusy}
-                    >
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={customConnectMode === value}
-                        className={cn(
-                          DESKTOP_EDITOR_TAB_CLASS,
-                          customConnectMode === value
-                            ? "bg-background text-foreground shadow-sm"
-                            : "text-muted-foreground hover:text-chrome-emphasis",
-                        )}
-                        disabled={busy || previewBusy}
-                        onClick={() => setCustomConnectMode(value)}
-                      >
-                        {value === "single" ? t("settings.addSingle") : t("settings.addAll")}
-                      </button>
-                    </RovingFocusItem>
-                  ))}
+        {phase === "setup-view" ? (
+          <>
+            <div className="space-y-4 py-2 text-sm">
+              {submitting ? (
+                <div className="flex items-center gap-2 text-muted-foreground">
+                  <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} />
+                  <span>{`${t("common.loading")}…`}</span>
                 </div>
-              </RovingFocusGroup>
-            </div>
-          ) : null}
-          {provider === "custom" && customConnectMode === "single" ? (
-            <div className="grid gap-2">
-              <Label htmlFor="connect-model-name">{t("settings.modelName")}</Label>
-              <DesktopFormInput
-                id="connect-model-name"
-                value={connectName}
-                onChange={(e) => setConnectName(e.target.value)}
-                placeholder={t("settings.modelNameExample")}
-                autoComplete="off"
-              />
-            </div>
-          ) : null}
-          {provider === "custom" && customConnectMode === "single" ? (
-            <div className="grid gap-2">
-              <Label>{t("settings.modelCapabilities")}</Label>
-              <ModelCapabilitiesCombobox
-                value={connectCapabilities}
-                disabled={busy || previewBusy}
-                onChange={setConnectCapabilities}
-              />
-            </div>
-          ) : null}
-          {provider === "custom" && customConnectMode === "single" ? (
-            <div className="grid gap-2">
-              <Label htmlFor="connect-context-length">{t("settings.contextLength")}</Label>
-              <DesktopFormInput
-                id="connect-context-length"
-                type="number"
-                min={1}
-                step={1}
-                value={connectContextLength}
-                onChange={(e) => setConnectContextLength(e.target.value)}
-                placeholder={t("settings.optional")}
-                autoComplete="off"
-              />
-            </div>
-          ) : null}
-          {provider === "custom" ? (
-            <div className="grid gap-2">
-              <Label htmlFor="connect-api-base">{t("settings.endpoint")}</Label>
-              <DesktopFormInput
-                id="connect-api-base"
-                value={connectApiBase}
-                onChange={(e) => setConnectApiBase(e.target.value)}
-                placeholder={t("settings.endpointPlaceholder")}
-                autoComplete="off"
-                required
-              />
-            </div>
-          ) : null}
-          {connectCredentialKind === "bedrock" ? (
-            <div className="grid gap-2">
-              <Label htmlFor="connect-aws-region">{t("settings.bedrockRegion")}</Label>
-              <DesktopFormInput
-                id="connect-aws-region"
-                value={connectAwsRegion}
-                onChange={(e) => setConnectAwsRegion(e.target.value)}
-                placeholder={t("settings.bedrockRegionPlaceholder")}
-                autoComplete="off"
-              />
-            </div>
-          ) : null}
-          {connectCredentialKind === "bedrock" ? (
-            <div className="grid gap-2">
-              <Label>{t("settings.bedrockAuthMode")}</Label>
-              <RovingFocusGroup
-                asChild
-                orientation="horizontal"
-                loop
-                defaultCurrentTabStopId={bedrockConnectMode}
-              >
-                <div
-                  role="tablist"
-                  aria-label={t("settings.bedrockAuthMode")}
-                  className="inline-flex h-9 shrink-0 rounded-lg border border-border/40 bg-muted/30 p-0.5"
-                >
-                  {(["bearer", "iam"] as const).map((value) => (
-                    <RovingFocusItem
-                      asChild
-                      key={value}
-                      tabStopId={value}
-                      active={bedrockConnectMode === value}
-                      focusable={!busy && !previewBusy}
-                    >
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={bedrockConnectMode === value}
-                        className={cn(
-                          DESKTOP_EDITOR_TAB_CLASS,
-                          bedrockConnectMode === value
-                            ? "bg-background text-foreground shadow-sm"
-                            : "text-muted-foreground hover:text-chrome-emphasis",
-                        )}
-                        disabled={busy || previewBusy}
-                        onClick={() => setBedrockConnectMode(value)}
-                      >
-                        {value === "bearer"
-                          ? t("settings.bedrockAuthBearer")
-                          : t("settings.bedrockAuthIam")}
-                      </button>
-                    </RovingFocusItem>
-                  ))}
-                </div>
-              </RovingFocusGroup>
-            </div>
-          ) : null}
-          {connectCredentialKind === "bedrock" && bedrockConnectMode === "bearer" ? (
-            <div className="grid gap-2">
-              <Label htmlFor="connect-bedrock-model-name">{t("settings.modelName")}</Label>
-              <DesktopFormInput
-                id="connect-bedrock-model-name"
-                value={connectName}
-                onChange={(e) => setConnectName(e.target.value)}
-                placeholder={t("settings.bedrockModelNamePlaceholder")}
-                autoComplete="off"
-              />
-            </div>
-          ) : null}
-          {connectCredentialKind === "bedrock" && bedrockConnectMode === "bearer" ? (
-            <div className="grid gap-2">
-              <Label htmlFor="connect-context-length-bedrock">{t("settings.contextLength")}</Label>
-              <DesktopFormInput
-                id="connect-context-length-bedrock"
-                type="number"
-                min={1}
-                step={1}
-                value={connectContextLength}
-                onChange={(e) => setConnectContextLength(e.target.value)}
-                placeholder={t("settings.optional")}
-                autoComplete="off"
-              />
-            </div>
-          ) : null}
-          {provider === "azure" ? (
-            <div className="grid gap-2">
-              <Label htmlFor="connect-azure-resource-name">{t("settings.azureResourceName")}</Label>
-              <DesktopFormInput
-                id="connect-azure-resource-name"
-                value={connectAzureResourceName}
-                onChange={(e) => setConnectAzureResourceName(e.target.value)}
-                placeholder={t("settings.azureResourceNamePlaceholder")}
-                autoComplete="off"
-              />
-            </div>
-          ) : null}
-          {provider === "azure" ? (
-            <div className="grid gap-2">
-              <Label htmlFor="connect-azure-deployment-name">
-                {t("settings.azureDeploymentName")}
-              </Label>
-              <DesktopFormInput
-                id="connect-azure-deployment-name"
-                value={connectName}
-                onChange={(e) => setConnectName(e.target.value)}
-                placeholder={t("settings.azureDeploymentNamePlaceholder")}
-                autoComplete="off"
-              />
-              <p className="text-xs leading-5 text-muted-foreground">
-                {t("settings.azureSingleHint")}
-              </p>
-            </div>
-          ) : null}
-          {provider === "azure" ? (
-            <div className="grid gap-2">
-              <Label htmlFor="connect-context-length-azure">{t("settings.contextLength")}</Label>
-              <DesktopFormInput
-                id="connect-context-length-azure"
-                type="number"
-                min={1}
-                step={1}
-                value={connectContextLength}
-                onChange={(e) => setConnectContextLength(e.target.value)}
-                placeholder={t("settings.optional")}
-                autoComplete="off"
-              />
-            </div>
-          ) : null}
-          {provider === "cloudflare-ai-gateway" ? (
-            <>
-              <div className="grid gap-2">
-                <Label htmlFor="connect-cloudflare-account-id">
-                  {t("settings.cloudflareAccountId")}
-                </Label>
-                <DesktopFormInput
-                  id="connect-cloudflare-account-id"
-                  value={connectCloudflareAccountId}
-                  onChange={(e) => setConnectCloudflareAccountId(e.target.value)}
-                  placeholder={t("settings.cloudflareAccountIdPlaceholder")}
-                  autoComplete="off"
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="connect-cloudflare-gateway-id">
-                  {t("settings.cloudflareGatewayId")}
-                </Label>
-                <DesktopFormInput
-                  id="connect-cloudflare-gateway-id"
-                  value={connectCloudflareGatewayId}
-                  onChange={(e) => setConnectCloudflareGatewayId(e.target.value)}
-                  placeholder={t("settings.cloudflareGatewayIdPlaceholder")}
-                  autoComplete="off"
-                />
-              </div>
-            </>
-          ) : null}
-          {provider === "cloudflare-ai-gateway" ? (
-            <div className="grid gap-2">
-              <Label htmlFor="connect-cloudflare-model-name">{t("settings.modelName")}</Label>
-              <DesktopFormInput
-                id="connect-cloudflare-model-name"
-                value={connectName}
-                onChange={(e) => setConnectName(e.target.value)}
-                placeholder={t("settings.cloudflareModelNamePlaceholder")}
-                autoComplete="off"
-              />
-            </div>
-          ) : null}
-          {provider === "cloudflare-ai-gateway" ? (
-            <div className="grid gap-2">
-              <Label htmlFor="connect-context-length-cloudflare">
-                {t("settings.contextLength")}
-              </Label>
-              <DesktopFormInput
-                id="connect-context-length-cloudflare"
-                type="number"
-                min={1}
-                step={1}
-                value={connectContextLength}
-                onChange={(e) => setConnectContextLength(e.target.value)}
-                placeholder={t("settings.optional")}
-                autoComplete="off"
-              />
-            </div>
-          ) : null}
-          {connectCredentialKind === "apiKey" ||
-          (connectCredentialKind === "bedrock" && bedrockConnectMode === "bearer") ? (
-            <div className="grid gap-2">
-              <Label htmlFor="connect-api-key">
-                {connectCredentialKind === "bedrock"
-                  ? t("settings.bedrockApiKeyLabel")
-                  : provider === "modal"
-                    ? t("settings.modalProxyTokenLabel")
-                    : provider === "cloudflare-ai-gateway"
-                      ? t("settings.cloudflareAiGatewayApiToken")
-                      : "API Key"}
-              </Label>
-              <DesktopFormInput
-                id="connect-api-key"
-                type="password"
-                value={connectApiKey}
-                onChange={(e) => setConnectApiKey(e.target.value)}
-                placeholder={
-                  provider === "modal"
-                    ? t("settings.modalProxyTokenPlaceholder")
-                    : provider === "cloudflare-ai-gateway"
-                      ? t("settings.cloudflareAiGatewayApiTokenPlaceholder")
-                      : t("settings.enterApiKey")
-                }
-                autoComplete="off"
-              />
-              {connectCredentialKind === "bedrock" ? (
-                <p className="text-xs leading-5 text-muted-foreground">
-                  {t("settings.bedrockBearerHint")}
+              ) : null}
+              {errorMessage ? (
+                <p role="alert" className="text-xs leading-5 text-destructive">
+                  {errorMessage}
                 </p>
               ) : null}
-              {provider === "modal" ? (
-                <>
-                  <p className="text-xs leading-5 text-muted-foreground">
-                    {t("settings.modalProxyTokenHint")}
+            </div>
+            <DialogFooter>
+              <DialogFooterActions>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={submitting}
+                  onClick={() => onOpenChange(false)}
+                >
+                  {t("common.cancel")}
+                </Button>
+                {errorMessage && !submitting ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      setErrorMessage("");
+                      if (setupViewSignalRef.current) {
+                        setupViewSignalRef.current.cancelled = true;
+                      }
+                      void runSetupView({ cancelled: false });
+                    }}
+                  >
+                    <RotateCw className="size-3.5" aria-hidden strokeWidth={1.75} />
+                    {t("settings.providerAuthRetry")}
+                  </Button>
+                ) : null}
+              </DialogFooterActions>
+            </DialogFooter>
+          </>
+        ) : null}
+
+        {phase === "form" ? (
+          <>
+            <ScrollArea className="max-h-[min(28rem,calc(100dvh-14rem))]" type="hover">
+              <div className="grid gap-4 py-1 pr-1">
+                {visibleFields.map(renderField)}
+                {errorMessage ? (
+                  <p role="alert" className="text-xs leading-5 text-destructive">
+                    {errorMessage}
                   </p>
+                ) : null}
+              </div>
+            </ScrollArea>
+            <DialogFooter>
+              <DialogFooterActions>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isBusy}
+                  onClick={() => onOpenChange(false)}
+                >
+                  {t("common.cancel")}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={isBusy || !canSubmitForm}
+                  onClick={() => {
+                    void handleSubmitForm();
+                  }}
+                >
+                  {isBusy ? (
+                    <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} />
+                  ) : null}
+                  {contribution.authorization ? t("common.next") : t("settings.connectProvider")}
+                </Button>
+              </DialogFooterActions>
+            </DialogFooter>
+          </>
+        ) : null}
+
+        {phase === "auth" ? (
+          <>
+            <div className="space-y-4 py-2 text-sm">
+              {authStep?.type === "open-url" ? (
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2 text-muted-foreground">
+                    <LoaderCircle className="size-4 shrink-0 animate-spin" strokeWidth={1.75} />
+                    <span>{authStep.message || t("settings.providerAuthWaiting")}</span>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => openExternal(authStep.url)}
+                  >
+                    <ExternalLink className="size-3.5" aria-hidden strokeWidth={1.75} />
+                    {t("settings.providerAuthOpenPage")}
+                  </Button>
+                </div>
+              ) : authStep?.type === "device-code" ? (
+                <div className="space-y-3">
                   <p className="text-xs leading-5 text-muted-foreground">
-                    {t("settings.modalSharedEndpointHint")}
+                    {authStep.message || t("settings.providerAuthDeviceCodeInstructions")}
                   </p>
-                </>
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-dialog-panel-border bg-muted/40 px-3 py-2.5">
+                    <code className="font-mono text-base font-medium tracking-wider text-foreground">
+                      {authStep.userCode}
+                    </code>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(authStep.userCode);
+                        setCopiedCode(true);
+                        window.setTimeout(() => setCopiedCode(false), 1800);
+                      }}
+                    >
+                      {copiedCode ? (
+                        <Check className="size-3.5" aria-hidden strokeWidth={1.75} />
+                      ) : (
+                        <Copy className="size-3.5" aria-hidden strokeWidth={1.75} />
+                      )}
+                      {copiedCode ? t("settings.copied") : t("settings.providerAuthCopyCode")}
+                    </Button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs text-muted-foreground">
+                      {authStep.verificationUrl}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="shrink-0"
+                      onClick={() => openExternal(authStep.verificationUrl)}
+                    >
+                      <ExternalLink className="size-3.5" aria-hidden strokeWidth={1.75} />
+                      {t("settings.providerAuthOpenPage")}
+                    </Button>
+                  </div>
+                  {authRunning ? (
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <LoaderCircle className="size-3.5 animate-spin" strokeWidth={1.75} />
+                      <span>{t("settings.providerAuthWaiting")}</span>
+                    </div>
+                  ) : null}
+                </div>
+              ) : authStep?.type === "completed" ? (
+                <div className="flex items-center gap-2 text-foreground">
+                  <Check className="size-4 text-emerald-500" aria-hidden strokeWidth={1.75} />
+                  <span>
+                    {authStep.accountLabel
+                      ? t("settings.providerAuthCompletedAs", { account: authStep.accountLabel })
+                      : t("settings.providerAuthCompleted")}
+                  </span>
+                </div>
+              ) : authStep?.type === "failed" ? (
+                <p role="alert" className="text-xs leading-5 text-destructive">
+                  {authStep.message}
+                </p>
+              ) : (
+                <div className="flex items-center gap-2 text-muted-foreground">
+                  <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} />
+                  <span>{t("settings.providerAuthWaiting")}</span>
+                </div>
+              )}
+
+              {errorMessage ? (
+                <p role="alert" className="text-xs leading-5 text-destructive">
+                  {errorMessage}
+                </p>
               ) : null}
             </div>
-          ) : null}
-          {connectCredentialKind === "bedrock" && bedrockConnectMode === "iam" ? (
-            <>
-              <div className="grid gap-2">
-                <Label htmlFor="connect-access-key-id">{t("settings.bedrockAccessKeyId")}</Label>
-                <DesktopFormInput
-                  id="connect-access-key-id"
-                  value={connectAccessKeyId}
-                  onChange={(e) => setConnectAccessKeyId(e.target.value)}
-                  placeholder={t("settings.enterApiKey")}
-                  autoComplete="off"
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="connect-secret-access-key">
-                  {t("settings.bedrockSecretAccessKey")}
-                </Label>
-                <DesktopFormInput
-                  id="connect-secret-access-key"
-                  type="password"
-                  value={connectSecretAccessKey}
-                  onChange={(e) => setConnectSecretAccessKey(e.target.value)}
-                  placeholder={t("settings.enterApiKey")}
-                  autoComplete="off"
-                />
-              </div>
-              <p className="text-xs leading-5 text-muted-foreground">
-                {t("settings.bedrockIamHint")}
-              </p>
-            </>
-          ) : null}
-          {connectCredentialKind === "vertex" ? (
-            <div className="grid gap-2">
-              <Label>{t("settings.vertexAuthMode")}</Label>
-              <RovingFocusGroup
-                asChild
-                orientation="horizontal"
-                loop
-                defaultCurrentTabStopId={vertexConnectMode}
-              >
-                <div
-                  role="tablist"
-                  aria-label={t("settings.vertexAuthMode")}
-                  className="inline-flex h-9 shrink-0 rounded-lg border border-border/40 bg-muted/30 p-0.5"
+            <DialogFooter>
+              <DialogFooterActions>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    cancelRunningAuth();
+                    onOpenChange(false);
+                  }}
                 >
-                  {(["adc", "service-account", "express"] as const).map((value) => (
-                    <RovingFocusItem
-                      asChild
-                      key={value}
-                      tabStopId={value}
-                      active={vertexConnectMode === value}
-                      focusable={!busy && !previewBusy}
-                    >
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={vertexConnectMode === value}
-                        className={cn(
-                          DESKTOP_EDITOR_TAB_CLASS,
-                          vertexConnectMode === value
-                            ? "bg-background text-foreground shadow-sm"
-                            : "text-muted-foreground hover:text-chrome-emphasis",
-                        )}
-                        disabled={busy || previewBusy}
-                        onClick={() => setVertexConnectMode(value)}
-                      >
-                        {value === "adc"
-                          ? t("settings.vertexAuthAdc")
-                          : value === "service-account"
-                            ? t("settings.vertexAuthServiceAccount")
-                            : t("settings.vertexAuthExpress")}
-                      </button>
-                    </RovingFocusItem>
-                  ))}
+                  {t("common.cancel")}
+                </Button>
+                {authStep?.type === "failed" || errorMessage ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      const { config } = buildPayloadFromForm();
+                      void startHeadlessAuth(config);
+                    }}
+                  >
+                    <RotateCw className="size-3.5" aria-hidden strokeWidth={1.75} />
+                    {t("settings.providerAuthRetry")}
+                  </Button>
+                ) : null}
+              </DialogFooterActions>
+            </DialogFooter>
+          </>
+        ) : null}
+
+        {phase === "models" ? (
+          <>
+            <div className="grid gap-3 py-1">
+              {contribution.models.catalog && contribution.models.manual ? (
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={!manualMode ? "secondary" : "ghost"}
+                    onClick={() => setManualMode(false)}
+                  >
+                    {t("settings.providerSelectModels")}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={manualMode ? "secondary" : "ghost"}
+                    onClick={() => setManualMode(true)}
+                  >
+                    {t("settings.providerAddManualModel")}
+                  </Button>
                 </div>
-              </RovingFocusGroup>
+              ) : null}
+
+              {!manualMode && contribution.models.catalog ? (
+                catalogLoading ? (
+                  <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
+                    <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} />
+                    <span>{t("settings.providerLoadingModels")}</span>
+                  </div>
+                ) : catalogLoadFailed ? null : catalogModels.length === 0 ? (
+                  <p className="py-4 text-xs leading-5 text-muted-foreground">
+                    {t("settings.providerCatalogEmpty")}
+                  </p>
+                ) : (
+                  <>
+                    <div className="relative">
+                      <Search
+                        className="pointer-events-none absolute left-3 top-1/2 z-10 size-3.5 -translate-y-1/2 text-muted-foreground"
+                        aria-hidden
+                        strokeWidth={1.75}
+                      />
+                      <DesktopFormInput
+                        value={catalogSearch}
+                        onChange={(event) => setCatalogSearch(event.target.value)}
+                        placeholder={t("app.searchModels")}
+                        autoComplete="off"
+                        className="pl-9 pr-3.5"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                      <span>
+                        {t("settings.providerModelsSelectedCount", {
+                          count: selectedModelNames.size,
+                        })}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          className="hover:text-foreground"
+                          onClick={() =>
+                            setSelectedModelNames(new Set(catalogModels.map((m) => m.name)))
+                          }
+                        >
+                          {t("settings.providerSelectAllModels")}
+                        </button>
+                        <button
+                          type="button"
+                          className="hover:text-foreground"
+                          onClick={() => setSelectedModelNames(new Set())}
+                        >
+                          {t("settings.providerClearModels")}
+                        </button>
+                      </div>
+                    </div>
+                    <ScrollArea className="h-[min(18rem,calc(100dvh-20rem))]" type="hover">
+                      <div className="space-y-1 pr-2">
+                        {filteredCatalogModels.map((model) => {
+                          const checked = selectedModelNames.has(model.name);
+                          const id = `connect-model-${model.name}`;
+                          return (
+                            <label
+                              key={model.name}
+                              htmlFor={id}
+                              className={cn(
+                                "flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-sm hover:bg-overlay-hover",
+                                checked && "bg-muted/40",
+                              )}
+                            >
+                              <Checkbox
+                                id={id}
+                                checked={checked}
+                                onCheckedChange={(nextChecked) => {
+                                  setSelectedModelNames((prev) => {
+                                    const next = new Set(prev);
+                                    if (nextChecked === true) {
+                                      next.add(model.name);
+                                    } else {
+                                      next.delete(model.name);
+                                    }
+                                    return next;
+                                  });
+                                }}
+                              />
+                              <span className="min-w-0 flex-1 truncate">
+                                <span className="block truncate text-foreground">
+                                  {model.displayName || model.name}
+                                </span>
+                                {model.displayName && model.displayName !== model.name ? (
+                                  <span className="block truncate text-xs text-muted-foreground">
+                                    {model.name}
+                                  </span>
+                                ) : null}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </ScrollArea>
+                  </>
+                )
+              ) : (
+                <div className="grid gap-3">
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="connect-manual-model-name">{t("settings.modelName")}</Label>
+                    <DesktopFormInput
+                      id="connect-manual-model-name"
+                      value={manualModelName}
+                      disabled={isBusy}
+                      placeholder={t("settings.modelNameExample")}
+                      autoComplete="off"
+                      onChange={(event) => setManualModelName(event.target.value)}
+                    />
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label>{t("settings.modelCapabilities")}</Label>
+                    <ModelCapabilitiesCombobox
+                      value={manualCapabilities}
+                      disabled={isBusy}
+                      onChange={setManualCapabilities}
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="connect-manual-context-length">
+                        {t("settings.contextLength")}
+                      </Label>
+                      <DesktopFormInput
+                        id="connect-manual-context-length"
+                        type="number"
+                        min={1}
+                        step={1}
+                        value={manualContextLength}
+                        disabled={isBusy}
+                        placeholder={t("settings.optional")}
+                        autoComplete="off"
+                        onChange={(event) => setManualContextLength(event.target.value)}
+                      />
+                    </div>
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="connect-manual-output-limit">
+                        {t("settings.providerOutputLimit")}
+                      </Label>
+                      <DesktopFormInput
+                        id="connect-manual-output-limit"
+                        type="number"
+                        min={1}
+                        step={1}
+                        value={manualOutputLimit}
+                        disabled={isBusy}
+                        placeholder={t("settings.optional")}
+                        autoComplete="off"
+                        onChange={(event) => setManualOutputLimit(event.target.value)}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {errorMessage ? (
+                <p role="alert" className="text-xs leading-5 text-destructive">
+                  {errorMessage}
+                </p>
+              ) : null}
             </div>
-          ) : null}
-          {connectCredentialKind === "vertex" && vertexConnectMode === "express" ? (
-            <div className="grid gap-2">
-              <Label htmlFor="connect-vertex-api-key">API Key</Label>
-              <DesktopFormInput
-                id="connect-vertex-api-key"
-                type="password"
-                value={connectApiKey}
-                onChange={(e) => setConnectApiKey(e.target.value)}
-                placeholder={t("settings.enterApiKey")}
-                autoComplete="off"
-              />
-            </div>
-          ) : null}
-          {connectCredentialKind === "vertex" && vertexConnectMode !== "express" ? (
-            <>
-              <div className="grid gap-2">
-                <Label htmlFor="connect-vertex-project">{t("settings.vertexProject")}</Label>
-                <DesktopFormInput
-                  id="connect-vertex-project"
-                  value={connectVertexProject}
-                  onChange={(e) => setConnectVertexProject(e.target.value)}
-                  placeholder={t("settings.vertexProjectPlaceholder")}
-                  autoComplete="off"
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="connect-vertex-location">{t("settings.vertexLocation")}</Label>
-                <DesktopFormInput
-                  id="connect-vertex-location"
-                  value={connectVertexLocation}
-                  onChange={(e) => setConnectVertexLocation(e.target.value)}
-                  placeholder={t("settings.vertexLocationPlaceholder")}
-                  autoComplete="off"
-                />
-              </div>
-            </>
-          ) : null}
-          {connectCredentialKind === "vertex" && vertexConnectMode === "adc" ? (
-            <p className="text-xs leading-5 text-muted-foreground">{t("settings.vertexAdcHint")}</p>
-          ) : null}
-          {connectCredentialKind === "vertex" && vertexConnectMode === "express" ? (
-            <div className="grid gap-2">
-              <Label htmlFor="connect-vertex-model-name">{t("settings.modelName")}</Label>
-              <DesktopFormInput
-                id="connect-vertex-model-name"
-                value={connectName}
-                onChange={(e) => setConnectName(e.target.value)}
-                placeholder={t("settings.vertexModelNamePlaceholder")}
-                autoComplete="off"
-              />
-            </div>
-          ) : null}
-          {connectCredentialKind === "vertex" && vertexConnectMode === "express" ? (
-            <div className="grid gap-2">
-              <Label htmlFor="connect-context-length-vertex">{t("settings.contextLength")}</Label>
-              <DesktopFormInput
-                id="connect-context-length-vertex"
-                type="number"
-                min={1}
-                step={1}
-                value={connectContextLength}
-                onChange={(e) => setConnectContextLength(e.target.value)}
-                placeholder={t("settings.optional")}
-                autoComplete="off"
-              />
-            </div>
-          ) : null}
-          {connectCredentialKind === "vertex" && vertexConnectMode === "service-account" ? (
-            <>
-              <div className="grid gap-2">
-                <Label htmlFor="connect-vertex-client-email">
-                  {t("settings.vertexClientEmail")}
-                </Label>
-                <DesktopFormInput
-                  id="connect-vertex-client-email"
-                  value={connectVertexClientEmail}
-                  onChange={(e) => setConnectVertexClientEmail(e.target.value)}
-                  placeholder={t("settings.vertexClientEmailPlaceholder")}
-                  autoComplete="off"
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="connect-vertex-private-key">{t("settings.vertexPrivateKey")}</Label>
-                <DesktopFormInput
-                  id="connect-vertex-private-key"
-                  type="password"
-                  value={connectVertexPrivateKey}
-                  onChange={(e) => setConnectVertexPrivateKey(e.target.value)}
-                  placeholder={t("settings.enterApiKey")}
-                  autoComplete="off"
-                />
-              </div>
-              <p className="text-xs leading-5 text-muted-foreground">
-                {t("settings.vertexServiceAccountHint")}
-              </p>
-            </>
-          ) : null}
-        </div>
-        <DialogFooter>
-          <DialogFooterActions>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => onOpenChange(false)}
-              disabled={busy || previewBusy}
-            >
-              {t("common.cancel")}
-            </Button>
-            {provider === "custom" && customConnectMode === "single" ? (
-              <Button
-                type="button"
-                size="sm"
-                disabled={busy || previewBusy || !connectName.trim() || !connectApiBase.trim()}
-                onClick={() => {
-                  void (async () => {
-                    try {
-                      await saveCustomSingle();
-                    } catch {
-                      /* runtimeError */
-                    }
-                  })();
-                }}
-              >
-                {busy ? <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} /> : null}
-                {t("settings.connectProvider")}
-              </Button>
-            ) : null}
-            {provider === "custom" && customConnectMode === "bulk" ? (
-              <Button
-                type="button"
-                size="sm"
-                disabled={busy || previewBusy || !connectApiBase.trim()}
-                onClick={() => {
-                  void (async () => {
-                    try {
-                      await syncCatalogFromUpstream(true);
-                    } catch {
-                      /* runtimeError */
-                    }
-                  })();
-                }}
-              >
-                {busy || previewBusy ? (
-                  <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} />
-                ) : null}
-                {t("settings.connectProvider")}
-              </Button>
-            ) : null}
-            {connectCredentialKind === "bedrock" && bedrockConnectMode === "bearer" ? (
-              <Button
-                type="button"
-                size="sm"
-                disabled={
-                  busy ||
-                  previewBusy ||
-                  !connectAwsRegion.trim() ||
-                  !connectName.trim() ||
-                  !connectApiKey.trim()
-                }
-                onClick={() => {
-                  void (async () => {
-                    try {
-                      await saveBedrockBearerSingle();
-                    } catch {
-                      /* runtimeError */
-                    }
-                  })();
-                }}
-              >
-                {busy ? <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} /> : null}
-                {t("settings.connectProvider")}
-              </Button>
-            ) : null}
-            {connectCredentialKind === "bedrock" && bedrockConnectMode === "iam" ? (
-              <Button
-                type="button"
-                size="sm"
-                disabled={
-                  busy || previewBusy || !connectAwsRegion.trim() || !hasBedrockCatalogCredentials
-                }
-                onClick={() => {
-                  void (async () => {
-                    try {
-                      await syncCatalogFromUpstream(false);
-                    } catch {
-                      /* runtimeError */
-                    }
-                  })();
-                }}
-              >
-                {busy || previewBusy ? (
-                  <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} />
-                ) : null}
-                {t("settings.connectProvider")}
-              </Button>
-            ) : null}
-            {connectCredentialKind === "vertex" && vertexConnectMode === "adc" ? (
-              <Button
-                type="button"
-                size="sm"
-                disabled={
-                  busy ||
-                  previewBusy ||
-                  !connectVertexProject.trim() ||
-                  !connectVertexLocation.trim()
-                }
-                onClick={() => {
-                  void (async () => {
-                    try {
-                      await syncCatalogFromUpstream(false);
-                    } catch {
-                      /* runtimeError */
-                    }
-                  })();
-                }}
-              >
-                {busy || previewBusy ? (
-                  <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} />
-                ) : null}
-                {t("settings.connectProvider")}
-              </Button>
-            ) : null}
-            {connectCredentialKind === "vertex" && vertexConnectMode === "service-account" ? (
-              <Button
-                type="button"
-                size="sm"
-                disabled={
-                  busy ||
-                  previewBusy ||
-                  !connectVertexProject.trim() ||
-                  !connectVertexLocation.trim() ||
-                  !hasVertexCatalogCredentials
-                }
-                onClick={() => {
-                  void (async () => {
-                    try {
-                      await syncCatalogFromUpstream(false);
-                    } catch {
-                      /* runtimeError */
-                    }
-                  })();
-                }}
-              >
-                {busy || previewBusy ? (
-                  <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} />
-                ) : null}
-                {t("settings.connectProvider")}
-              </Button>
-            ) : null}
-            {connectCredentialKind === "vertex" && vertexConnectMode === "express" ? (
-              <Button
-                type="button"
-                size="sm"
-                disabled={busy || previewBusy || !connectName.trim() || !connectApiKey.trim()}
-                onClick={() => {
-                  void (async () => {
-                    try {
-                      await saveVertexExpressSingle();
-                    } catch {
-                      /* runtimeError */
-                    }
-                  })();
-                }}
-              >
-                {busy ? <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} /> : null}
-                {t("settings.connectProvider")}
-              </Button>
-            ) : null}
-            {provider === "azure" ? (
-              <Button
-                type="button"
-                size="sm"
-                disabled={
-                  busy ||
-                  previewBusy ||
-                  !connectAzureResourceName.trim() ||
-                  !connectName.trim() ||
-                  !connectApiKey.trim()
-                }
-                onClick={() => {
-                  void (async () => {
-                    try {
-                      await saveAzureSingle();
-                    } catch {
-                      /* runtimeError */
-                    }
-                  })();
-                }}
-              >
-                {busy ? <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} /> : null}
-                {t("settings.connectProvider")}
-              </Button>
-            ) : null}
-            {provider === "cloudflare-ai-gateway" ? (
-              <Button
-                type="button"
-                size="sm"
-                disabled={
-                  busy ||
-                  previewBusy ||
-                  !connectCloudflareAccountId.trim() ||
-                  !connectCloudflareGatewayId.trim() ||
-                  !connectName.trim() ||
-                  !connectApiKey.trim()
-                }
-                onClick={() => {
-                  void (async () => {
-                    try {
-                      await saveCloudflareSingle();
-                    } catch {
-                      /* runtimeError */
-                    }
-                  })();
-                }}
-              >
-                {busy ? <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} /> : null}
-                {t("settings.connectProvider")}
-              </Button>
-            ) : null}
-            {provider !== "custom" &&
-            connectCredentialKind === "apiKey" &&
-            provider !== "azure" &&
-            provider !== "cloudflare-ai-gateway" ? (
-              <Button
-                type="button"
-                size="sm"
-                disabled={busy || previewBusy || !connectApiKey.trim()}
-                onClick={() => {
-                  void (async () => {
-                    try {
-                      await syncCatalogFromUpstream(false);
-                    } catch {
-                      /* runtimeError */
-                    }
-                  })();
-                }}
-              >
-                {busy || previewBusy ? (
-                  <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} />
-                ) : null}
-                {t("settings.connectProvider")}
-              </Button>
-            ) : null}
-          </DialogFooterActions>
-        </DialogFooter>
+            <DialogFooter>
+              <DialogFooterActions>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isBusy}
+                  onClick={() => onOpenChange(false)}
+                >
+                  {t("common.cancel")}
+                </Button>
+                {!manualMode && catalogLoadFailed && errorMessage && connectedInstanceId ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={isBusy || catalogLoading}
+                    onClick={() => {
+                      void loadModelsForInstance(connectedInstanceId);
+                    }}
+                  >
+                    <RotateCw className="size-3.5" aria-hidden strokeWidth={1.75} />
+                    {t("common.retry")}
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={isBusy || catalogLoading}
+                    onClick={() => {
+                      void (manualMode ? handleSaveManualModel() : handleSaveCatalogModels());
+                    }}
+                  >
+                    {isBusy ? (
+                      <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} />
+                    ) : null}
+                    {!manualMode && catalogModels.length === 0
+                      ? t("common.done")
+                      : t("common.save")}
+                  </Button>
+                )}
+              </DialogFooterActions>
+            </DialogFooter>
+          </>
+        ) : null}
       </DialogContent>
     </Dialog>
   );

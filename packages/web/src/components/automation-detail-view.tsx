@@ -6,6 +6,12 @@ import { AutomationHistoryTable } from "@/components/automation-history-table";
 import { AutomationSettingsPanel } from "@/components/automation-settings-panel";
 import type { AutomationTriggerRuntime } from "@/components/automation-trigger-menu";
 import type {
+  ModelCatalogHint,
+  ModelPickerModelProfile,
+  ProviderEntryMeta,
+  ProviderPickerCatalogRow,
+} from "@spiritagent/ui/model-picker";
+import type {
   DesktopAutomationDetail,
   DesktopSnapshot,
   DesktopUpdateAutomationRequest,
@@ -21,6 +27,10 @@ import { RovingFocusGroup, RovingFocusItem } from "@/components/ui/roving-focus-
 type AutomationDetailViewProps = {
   automationId: string;
   snapshot: DesktopSnapshot | null;
+  pickerModels?: readonly ModelPickerModelProfile[];
+  pickerProviders?: readonly ProviderEntryMeta[];
+  pickerProviderCatalog?: readonly ProviderPickerCatalogRow[];
+  pickerCatalogHints?: readonly ModelCatalogHint[];
   onBack(): void;
   onOpenSession(sessionId: string): void;
   getAutomation(automationId: string): Promise<DesktopAutomationDetail | undefined>;
@@ -91,6 +101,10 @@ function AutomationDetailTabs({
 export function AutomationDetailView({
   automationId,
   snapshot,
+  pickerModels,
+  pickerProviders,
+  pickerProviderCatalog,
+  pickerCatalogHints,
   onBack,
   onOpenSession,
   getAutomation,
@@ -188,6 +202,10 @@ export function AutomationDetailView({
                 automationId={automationId}
                 definition={definition}
                 snapshot={snapshot}
+                pickerModels={pickerModels}
+                pickerProviders={pickerProviders}
+                pickerProviderCatalog={pickerProviderCatalog}
+                pickerCatalogHints={pickerCatalogHints}
                 disabled={settingsDisabled}
 
                 onAddWorkspace={onAddWorkspace}

@@ -5,13 +5,16 @@ import "./setup";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import type { ModelServiceTier } from "@spiritagent/agent-core/model-service-tier";
 import {
   ModelPickerInspectorPanel,
   modelPickerInspectorNeedsWideLayout,
+  type ModelCatalogEntry,
+  type ModelPickerModelProfile,
+  type ModelRef,
+  type ModelServiceTier,
+  type ModelServiceTierProfile,
 } from "@spiritagent/ui/model-picker";
 import { UiTestProviders } from "./ui-test-providers";
-import type { ModelProfileSnapshot, ModelRef, PreviewModelCatalogEntry } from "@/types";
 
 const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
 
@@ -37,30 +40,45 @@ type ServiceTierChange = (
   tier: ModelServiceTier | undefined,
 ) => void | Promise<boolean>;
 
-const OPENAI_TIERS = ["auto", "default", "flex", "fast"] as const;
-const LIMITED_OPENAI_TIERS = {
-  auto: { body: { service_tier: "auto" } },
-  default: { body: { service_tier: "default" } },
-  flex: { body: { service_tier: "flex" } },
-  fast: { body: { service_tier: "fast" }, maxInputTokens: 278528 },
-};
+const STANDARD_TIERS: readonly ModelServiceTierProfile[] = [
+  { id: "auto" },
+  { id: "default" },
+  { id: "flex" },
+  { id: "fast" },
+];
+const LIMITED_FAST_TIERS: readonly ModelServiceTierProfile[] = [
+  { id: "auto" },
+  { id: "default" },
+  { id: "flex" },
+  { id: "fast", maxInputTokens: 278528 },
+];
 
-function tierModel(overrides: Partial<ModelProfileSnapshot> = {}): ModelProfileSnapshot {
+function tierModel(
+  overrides: Partial<ModelPickerModelProfile> & {
+    serviceTiers?: readonly ModelServiceTierProfile[] | undefined;
+  } = {},
+): ModelPickerModelProfile {
+  const { serviceTiers, ...rest } = overrides;
+  const name = rest.name ?? "model-5";
+  const providerId = rest.providerId ?? "provider-a";
+  const tiers = "serviceTiers" in overrides ? serviceTiers : STANDARD_TIERS;
   return {
-    name: "gpt-5",
-    apiBase: "https://api.openai.com/v1",
-    providerId: "openai",
-    ref: { providerId: "openai", name: overrides.name ?? "gpt-5" },
-    serviceTiers: [...OPENAI_TIERS],
-    transportKind: "openai-compatible",
-    ...overrides,
+    name,
+    apiBase: "https://provider.example/v1",
+    providerId,
+    ref: rest.ref ?? { providerId, name },
+    profile: {
+      capabilities: ["languageModel"],
+      ...(tiers ? { serviceTiers: tiers } : {}),
+    },
+    ...rest,
   };
 }
 
 function renderInspector(
-  model: ModelProfileSnapshot,
+  model: ModelPickerModelProfile,
   options: {
-    catalogEntry?: PreviewModelCatalogEntry;
+    catalogEntry?: ModelCatalogEntry;
     lastInputTokens?: number;
     onServiceTierChange?: ServiceTierChange;
   } = {},
@@ -109,7 +127,7 @@ test("a model with declared tiers shows the select and resolves Default when uns
 });
 
 test("an Ultrafast declaration adds the option to the select", async () => {
-  renderInspector(tierModel({ serviceTiers: [...OPENAI_TIERS, "ultrafast"] }), {
+  renderInspector(tierModel({ serviceTiers: [...STANDARD_TIERS, { id: "ultrafast" }] }), {
     onServiceTierChange: vi.fn(),
   });
 
@@ -127,10 +145,9 @@ test("an Ultrafast declaration adds the option to the select", async () => {
 test("a Default/Priority declaration renders the Priority switch instead of the dropdown", () => {
   const onServiceTierChange = vi.fn<ServiceTierChange>().mockResolvedValue(true);
   const model = tierModel({
-    name: "grok-4",
-    providerId: "xai",
-    ref: { providerId: "xai", name: "grok-4" },
-    serviceTiers: ["default", "priority"],
+    name: "priority-model",
+    providerId: "provider-b",
+    serviceTiers: [{ id: "default" }, { id: "priority" }],
   });
   renderInspector(model, { onServiceTierChange });
 
@@ -140,7 +157,7 @@ test("a Default/Priority declaration renders the Priority switch instead of the 
 
   fireEvent.click(toggle);
   expect(onServiceTierChange).toHaveBeenCalledWith(
-    { providerId: "xai", name: "grok-4" },
+    { providerId: "provider-b", name: "priority-model" },
     "priority",
   );
 });
@@ -148,10 +165,9 @@ test("a Default/Priority declaration renders the Priority switch instead of the 
 test("the Priority switch toggles off by clearing the stored preference", () => {
   const onServiceTierChange = vi.fn<ServiceTierChange>().mockResolvedValue(true);
   const model = tierModel({
-    name: "x-ai/grok-4",
-    providerId: "openrouter",
-    ref: { providerId: "openrouter", name: "x-ai/grok-4" },
-    serviceTiers: ["default", "priority"],
+    name: "gateway/priority-model",
+    providerId: "gateway",
+    serviceTiers: [{ id: "default" }, { id: "priority" }],
     serviceTier: "priority",
   });
   renderInspector(model, { onServiceTierChange });
@@ -160,20 +176,18 @@ test("the Priority switch toggles off by clearing the stored preference", () => 
   expect(toggle.getAttribute("aria-checked")).toBe("true");
   fireEvent.click(toggle);
   expect(onServiceTierChange).toHaveBeenCalledWith(
-    { providerId: "openrouter", name: "x-ai/grok-4" },
+    { providerId: "gateway", name: "gateway/priority-model" },
     undefined,
   );
 });
 
-test("a literal tier map with a single fast tier renders the Fast switch", () => {
+test("a single fast tier declaration renders the Fast switch", () => {
   const onServiceTierChange = vi.fn<ServiceTierChange>().mockResolvedValue(true);
   renderInspector(
     tierModel({
-      name: "claude-opus-4-8",
-      providerId: "anthropic",
-      ref: { providerId: "anthropic", name: "claude-opus-4-8" },
-      transportKind: "anthropic",
-      serviceTiers: { fast: { headers: { "anthropic-beta": "fast-mode-2026-02-01" } } },
+      name: "fast-switch-model",
+      providerId: "provider-c",
+      serviceTiers: [{ id: "fast" }],
     }),
     { onServiceTierChange },
   );
@@ -185,7 +199,7 @@ test("a literal tier map with a single fast tier renders the Fast switch", () =>
 
   fireEvent.click(toggle);
   expect(onServiceTierChange).toHaveBeenCalledWith(
-    { providerId: "anthropic", name: "claude-opus-4-8" },
+    { providerId: "provider-c", name: "fast-switch-model" },
     "fast",
   );
 });
@@ -194,11 +208,9 @@ test("the Fast switch toggling off clears the preference with undefined", () => 
   const onServiceTierChange = vi.fn<ServiceTierChange>().mockResolvedValue(true);
   renderInspector(
     tierModel({
-      name: "claude-opus-4-8",
-      providerId: "anthropic",
-      ref: { providerId: "anthropic", name: "claude-opus-4-8" },
-      transportKind: "anthropic",
-      serviceTiers: { fast: { headers: { "anthropic-beta": "fast-mode-2026-02-01" } } },
+      name: "fast-switch-model",
+      providerId: "provider-c",
+      serviceTiers: [{ id: "fast" }],
       serviceTier: "fast",
     }),
     { onServiceTierChange },
@@ -209,14 +221,14 @@ test("the Fast switch toggling off clears the preference with undefined", () => 
 
   fireEvent.click(toggle);
   expect(onServiceTierChange).toHaveBeenCalledWith(
-    { providerId: "anthropic", name: "claude-opus-4-8" },
+    { providerId: "provider-c", name: "fast-switch-model" },
     undefined,
   );
 });
 
 test("a model without declared tiers renders no Service Tier control", () => {
   renderInspector(
-    tierModel({ name: "deepseek-chat", providerId: "deepseek", serviceTiers: undefined }),
+    tierModel({ name: "plain-model", providerId: "provider-d", serviceTiers: undefined }),
     { onServiceTierChange: vi.fn() },
   );
   expect(screen.queryByText("Service Tier")).toBeNull();
@@ -227,8 +239,7 @@ test("the catalog entry's tiers enable the control when the model declares none"
   const gatewayModel = tierModel({
     name: "my-gateway-model",
     apiBase: "https://gateway.example/v1",
-    providerId: "vercel-ai-gateway",
-    ref: { providerId: "vercel-ai-gateway", name: "my-gateway-model" },
+    providerId: "gateway",
     serviceTiers: undefined,
   });
 
@@ -237,7 +248,10 @@ test("the catalog entry's tiers enable the control when the model declares none"
   unmount();
 
   renderInspector(gatewayModel, {
-    catalogEntry: { id: "my-gateway-model", serviceTiers: ["default", "flex", "fast"] },
+    catalogEntry: {
+      id: "my-gateway-model",
+      serviceTiers: [{ id: "default" }, { id: "flex" }, { id: "fast" }],
+    },
     onServiceTierChange: vi.fn(),
   });
   const trigger = serviceTierTrigger();
@@ -281,7 +295,7 @@ test("the displayed tier follows the stored preference", () => {
 });
 
 test("input-limited fast displays Default and is disabled above the limit", async () => {
-  renderInspector(tierModel({ serviceTiers: LIMITED_OPENAI_TIERS, serviceTier: "fast" }), {
+  renderInspector(tierModel({ serviceTiers: LIMITED_FAST_TIERS, serviceTier: "fast" }), {
     onServiceTierChange: vi.fn(),
     lastInputTokens: 278529,
   });
@@ -296,7 +310,7 @@ test("input-limited fast displays Default and is disabled above the limit", asyn
 test("input-limited fast stays available with unknown usage and at the exact boundary", async () => {
   for (const lastInputTokens of [undefined, 278528]) {
     const { unmount } = renderInspector(
-      tierModel({ serviceTiers: LIMITED_OPENAI_TIERS, serviceTier: "fast" }),
+      tierModel({ serviceTiers: LIMITED_FAST_TIERS, serviceTier: "fast" }),
       {
         onServiceTierChange: vi.fn(),
         ...(lastInputTokens !== undefined ? { lastInputTokens } : {}),
@@ -312,16 +326,28 @@ test("input-limited fast stays available with unknown usage and at the exact bou
   }
 });
 
+test("out-of-range stored service tier highlights the select control", () => {
+  renderInspector(
+    tierModel({
+      serviceTiers: [{ id: "default" }, { id: "flex" }],
+      serviceTier: "ultrafast",
+    }),
+    { onServiceTierChange: vi.fn() },
+  );
+
+  expect(serviceTierTrigger().getAttribute("data-out-of-range")).toBe("true");
+  expect(screen.getByRole("alert").textContent).toContain("not supported");
+});
+
 test("without the callback the tier controls do not render", () => {
   renderInspector(tierModel());
   expect(screen.queryByText("Service Tier")).toBeNull();
 
   renderInspector(
     tierModel({
-      name: "claude-opus-4-8",
-      providerId: "anthropic",
-      transportKind: "anthropic",
-      serviceTiers: { fast: { headers: { "anthropic-beta": "fast-mode-2026-02-01" } } },
+      name: "fast-switch-model",
+      providerId: "provider-c",
+      serviceTiers: [{ id: "fast" }],
     }),
   );
   expect(screen.queryByText("Fast")).toBeNull();
@@ -331,33 +357,28 @@ test("modelPickerInspectorNeedsWideLayout includes models with a tier control", 
   const gatewayModel = tierModel({
     name: "my-gateway-model",
     apiBase: "https://gateway.example/v1",
-    providerId: "vercel-ai-gateway",
+    providerId: "gateway",
     serviceTiers: undefined,
   });
-  // Without declared tiers anywhere the row stays narrow.
   expect(modelPickerInspectorNeedsWideLayout(gatewayModel)).toBe(false);
-  // The catalog entry's declared tiers enable the tier control and the wide layout.
   expect(
     modelPickerInspectorNeedsWideLayout(gatewayModel, {
       id: "my-gateway-model",
-      serviceTiers: ["default", "flex", "fast"],
+      serviceTiers: [{ id: "default" }, { id: "flex" }, { id: "fast" }],
     }),
   ).toBe(true);
-  // A literal fast declaration (Anthropic native Fast) also participates.
   expect(
     modelPickerInspectorNeedsWideLayout(
       tierModel({
-        name: "claude-opus-4-8",
-        providerId: "anthropic",
-        transportKind: "anthropic",
-        serviceTiers: { fast: { headers: { "anthropic-beta": "fast-mode-2026-02-01" } } },
+        name: "fast-switch-model",
+        providerId: "provider-c",
+        serviceTiers: [{ id: "fast" }],
       }),
     ),
   ).toBe(true);
-  // A model with no declarations and no other detail body stays narrow.
   expect(
     modelPickerInspectorNeedsWideLayout(
-      tierModel({ name: "my-local-model", providerId: "custom", serviceTiers: undefined }),
+      tierModel({ name: "my-local-model", providerId: "local", serviceTiers: undefined }),
     ),
   ).toBe(false);
 });

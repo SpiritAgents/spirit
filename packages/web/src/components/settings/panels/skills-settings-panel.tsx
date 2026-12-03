@@ -2,8 +2,8 @@ import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Sparkles } from "lucide-react";
-import { formatTitleFromId } from "@spiritagent/agent-core/model-catalog/id-display-title";
-import { WELL_KNOWN_CASING_OVERRIDES } from "@spiritagent/agent-core/model-catalog/well-known-casing";
+import { formatTitleFromId } from "@spiritagent/api/display-title";
+import { WELL_KNOWN_CASING_OVERRIDES } from "@spiritagent/api/well-known-casing";
 
 import { InstructionLocationFields } from "@/components/settings/instruction-location-fields";
 import { skillRootKindLabel } from "@/components/settings/skill-rule-labels";

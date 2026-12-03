@@ -81,8 +81,8 @@ function createStableHarness() {
     sendQueuedUserTurnNow: vi.fn(),
     removeQueuedUserTurn: vi.fn(),
     setActiveModel: vi.fn(),
-    setModelReasoningEffort: vi.fn(),
-    setModelReasoningMode: vi.fn(),
+    setModelEffort: vi.fn(),
+    setModelMode: vi.fn(),
     setModelThinkingEnabled: vi.fn(),
     setModelServiceTier: vi.fn(),
     readManagedImagePreviewDataUrl: vi.fn(),
@@ -145,7 +145,7 @@ function createStableHarness() {
       rewindRichInputRef,
       models: [],
       catalogHints: undefined,
-      providerPresets: [],
+      providerCatalog: [],
       activeModel: { providerId: "test", name: "model-a" } satisfies ModelRef,
       agentMode: "agent",
       onOpenSubagentViewer: undefined,
@@ -189,15 +189,15 @@ test("streaming deltas do not invalidate memo(MessageCard) on unchanged historic
   const baseline = new Map(renderCounts);
 
   for (let delta = 1; delta <= 5; delta += 1) {
-    // Pass fresh JSON-parsed config objects on every poll snapshot (models, providerPresets,
+    // Pass fresh JSON-parsed config objects on every poll snapshot (models, providerCatalog,
     // catalogHints, activeModel) to mirror real IPC polling.
     rerender(
       <ScrollArea>
         <ConversationList
           {...buildProps([...history, { ...initialTail, content: `Streaming ${delta}` }], {
             models: [],
-            catalogHints: {},
-            providerPresets: [],
+            catalogHints: [],
+            providerCatalog: [],
             activeModel: { providerId: "test", name: "model-a" },
           })}
         />
@@ -211,7 +211,7 @@ test("streaming deltas do not invalidate memo(MessageCard) on unchanged historic
   expect((renderCounts.get(4) ?? 0) - (baseline.get(4) ?? 0)).toBe(5);
 });
 
-test("rewind-selected row receives live rewind segments, provider presets, and active model", () => {
+test("rewind-selected row receives live rewind segments, provider catalog, and active model", () => {
   const buildProps = createStableHarness();
   const messages: ConversationMessageSnapshot[] = [
     { id: 1, role: "user", content: "Editable question", pending: false, canRewind: true },
@@ -219,7 +219,7 @@ test("rewind-selected row receives live rewind segments, provider presets, and a
   ];
   const rewindSegments = [{ kind: "text" as const, text: "Edited prompt" }];
   const activeModel: ModelRef = { providerId: "p1", name: "m1" };
-  const providerPresets: ConversationListProps["providerPresets"] = [];
+  const providerCatalog: NonNullable<ConversationListProps["providerCatalog"]> = [];
 
   render(
     <ScrollArea>
@@ -228,7 +228,7 @@ test("rewind-selected row receives live rewind segments, provider presets, and a
           conversationIsBusy: false,
           continueBusy: false,
           activeModel,
-          providerPresets,
+          providerCatalog,
           rewindDraft: {
             messageId: 1,
             listIndex: 0,
@@ -243,9 +243,9 @@ test("rewind-selected row receives live rewind segments, provider presets, and a
   expect(latestPropsByRow.get(0)?.rewindSelected).toBe(true);
   expect(latestPropsByRow.get(0)?.rewindSegments).toBe(rewindSegments);
   expect(latestPropsByRow.get(0)?.activeModel).toBe(activeModel);
-  expect(latestPropsByRow.get(0)?.providerPresets).toBe(providerPresets);
+  expect(latestPropsByRow.get(0)?.providerCatalog).toBe(providerCatalog);
 
   expect(latestPropsByRow.get(1)?.rewindSelected).toBe(false);
   expect(latestPropsByRow.get(1)?.rewindSegments).toEqual([]);
-  expect(latestPropsByRow.get(1)?.providerPresets).toBeUndefined();
+  expect(latestPropsByRow.get(1)?.providerCatalog).toBeUndefined();
 });

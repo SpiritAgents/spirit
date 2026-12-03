@@ -510,15 +510,14 @@ export default function App() {
                         useTranslucency={useTranslucency}
                         settings={runtime.settings}
                         onSavePatch={runtime.saveSettingsPatch}
-                        providerPickerPresets={snapshot?.config.providerPickerPresets ?? []}
+                        providerCatalog={runtime.providerCatalog}
                         modelsBusy={runtime.busyAction === "models"}
-                        modelsPreviewBusy={runtime.busyAction === "modelsPreview"}
-                        onAddModel={runtime.addModel}
-                        onAddProviderModels={runtime.addProviderModels}
-                        onPreviewModels={runtime.previewModels}
-                        onBeginChatGptOAuth={runtime.beginChatGptOAuth}
-                        onCompleteChatGptOAuth={runtime.completeChatGptOAuth}
-                        onCancelChatGptOAuth={runtime.cancelChatGptOAuth}
+                        onProviderConnect={runtime.providerConnect}
+                        onProviderModelsRefresh={runtime.providerModelsRefresh}
+                        onProviderModelsAdd={runtime.providerModelsAdd}
+                        onProviderAuthBegin={runtime.providerAuthBegin}
+                        onProviderAuthPoll={runtime.providerAuthPoll}
+                        onProviderAuthCancel={runtime.providerAuthCancel}
                         onOpenExternalUrl={runtime.openExternalUrl}
                         onDone={handleOnboardingDone}
                         onPhaseChange={setOnboardingPhase}
@@ -666,6 +665,8 @@ export default function App() {
                                       onFontSmoothingChange={setFontSmoothing}
                                       settings={runtime.settings}
                                       snapshot={snapshot}
+                                      providerCatalog={runtime.providerCatalog}
+                                      providerInstances={runtime.providerInstances}
                                       apiReady={runtime.apiReady}
                                       busyAction={runtime.busyAction}
                                       modelsBusy={runtime.busyAction === "models"}
@@ -693,14 +694,13 @@ export default function App() {
                                       onRevokeRemoteControlDevice={
                                         runtime.revokeRemoteControlDevice
                                       }
-                                      onAddModel={runtime.addModel}
-                                      onAddProviderModels={runtime.addProviderModels}
-                                      onPreviewModels={runtime.previewModels}
-                                      onRemoveModel={runtime.removeModel}
-                                      onDisconnectProvider={runtime.disconnectProvider}
-                                      onBeginChatGptOAuth={runtime.beginChatGptOAuth}
-                                      onCompleteChatGptOAuth={runtime.completeChatGptOAuth}
-                                      onCancelChatGptOAuth={runtime.cancelChatGptOAuth}
+                                      onProviderConnect={runtime.providerConnect}
+                                      onProviderDisconnect={runtime.providerDisconnect}
+                                      onProviderModelsRefresh={runtime.providerModelsRefresh}
+                                      onProviderModelsAdd={runtime.providerModelsAdd}
+                                      onProviderAuthBegin={runtime.providerAuthBegin}
+                                      onProviderAuthPoll={runtime.providerAuthPoll}
+                                      onProviderAuthCancel={runtime.providerAuthCancel}
                                       onOpenExternalUrl={runtime.openExternalUrl}
                                       onAddMcpServer={runtime.addMcpServer}
                                       onUpdateExtensionSettings={runtime.updateExtensionSettings}
@@ -770,6 +770,10 @@ export default function App() {
                                         <AutomationDetailView
                                           automationId={surfaceNav.selectedAutomationId}
                                           snapshot={snapshot}
+                                          pickerModels={runtime.pickerModels}
+                                          pickerProviders={runtime.pickerProviders}
+                                          pickerProviderCatalog={runtime.pickerProviderCatalog}
+                                          pickerCatalogHints={runtime.pickerCatalogHints}
                                           onBack={() => {
                                             surfaceNav.setSelectedAutomationId(null);
                                             surfaceNav.setActiveSurface("automations");
@@ -823,6 +827,10 @@ export default function App() {
                                         open={surfaceNav.createAutomationDialogOpen}
                                         onOpenChange={surfaceNav.setCreateAutomationDialogOpen}
                                         snapshot={snapshot}
+                                        pickerModels={runtime.pickerModels}
+                                        pickerProviders={runtime.pickerProviders}
+                                        pickerProviderCatalog={runtime.pickerProviderCatalog}
+                                        pickerCatalogHints={runtime.pickerCatalogHints}
                                         disabled={
                                           !runtime.apiReady || runtime.busyAction === "automation"
                                         }
@@ -857,6 +865,7 @@ export default function App() {
                                       revealRequest={surfaceNav.marketplaceReveal}
                                       useTranslucency={useContentTranslucency}
                                       snapshot={snapshot}
+                                      providerCatalog={runtime.providerCatalog}
                                       extensionsBusy={
                                         runtime.busyAction === "extensions" ||
                                         runtime.busyAction === "extensionsImport"

@@ -30,6 +30,8 @@ const SAFE_SUBPATHS = new Map([
       "tasks",
       "automations",
       "remote-control",
+      "display-title",
+      "well-known-casing",
     ]),
   ],
   ["@spiritagent/instructions", new Set(["skill-paths"])],

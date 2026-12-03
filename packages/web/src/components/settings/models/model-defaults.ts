@@ -1,15 +1,22 @@
 import i18n from "@/lib/i18n";
-import type { DesktopModelCapability, DesktopSnapshot, ModelRef } from "@/types";
+import type { DesktopModelCapability, ModelRef } from "@/types";
+import type { ModelPickerModelProfile } from "@spiritagent/ui/model-picker";
 import {
   emptyModelRef,
   isEmptyModelRef,
+  isModelProfileUnknown,
   modelRefKey,
   modelRefsEqual,
+  resolveNeutralModelProfile,
 } from "@spiritagent/ui/model-picker";
 
-export const defaultCustomModelCapabilities: DesktopModelCapability[] = ["languageModel", "image"];
+export type ManualModelCapability = Exclude<DesktopModelCapability, "document">;
 
-export type SettingsModelProfile = DesktopSnapshot["config"]["models"][number];
+export const defaultCustomModelCapabilities: ManualModelCapability[] = ["languageModel", "image"];
+
+export type SettingsModelProfile = ModelPickerModelProfile & {
+  keyConfigured?: boolean;
+};
 
 export type ModelDefaultAssignments = {
   activeModel: boolean;
@@ -38,7 +45,7 @@ export function resolveEffectiveModelRef(
 }
 
 export const modelCapabilityOptions: Array<{
-  value: DesktopModelCapability;
+  value: ManualModelCapability;
   label: string;
   labelKey: string;
   summaryKey: string;
@@ -62,12 +69,6 @@ export const modelCapabilityOptions: Array<{
     summaryKey: "settings.capabilityAudio",
   },
   {
-    value: "document",
-    label: "Document",
-    labelKey: "settings.capabilityDocumentLabel",
-    summaryKey: "settings.capabilityDocument",
-  },
-  {
     value: "video",
     label: "Video",
     labelKey: "settings.capabilityVideoLabel",
@@ -89,16 +90,22 @@ export const modelCapabilityOptions: Array<{
 
 export function normalizeModelCapabilitySelection(
   values: readonly DesktopModelCapability[],
-): DesktopModelCapability[] {
-  const allowed = new Set(modelCapabilityOptions.map((option) => option.value));
-  const seen = new Set<DesktopModelCapability>();
-  const normalized: DesktopModelCapability[] = [];
+): ManualModelCapability[] {
+  const allowed = new Set<DesktopModelCapability>(
+    modelCapabilityOptions.map((option) => option.value),
+  );
+  const seen = new Set<ManualModelCapability>();
+  const normalized: ManualModelCapability[] = [];
   for (const value of values) {
-    if (!allowed.has(value) || seen.has(value)) {
+    if (!allowed.has(value)) {
       continue;
     }
-    seen.add(value);
-    normalized.push(value);
+    const capability = value as ManualModelCapability;
+    if (seen.has(capability)) {
+      continue;
+    }
+    seen.add(capability);
+    normalized.push(capability);
   }
   return normalized.length > 0 ? normalized : [...defaultCustomModelCapabilities];
 }
@@ -107,25 +114,40 @@ export function canAssignAsActiveModel(
   model: SettingsModelProfile,
   isCurrentActiveModel: boolean,
 ): boolean {
-  return (
-    isCurrentActiveModel ||
-    model.capabilities === undefined ||
-    model.capabilities.includes("languageModel")
-  );
+  if (isCurrentActiveModel) {
+    return true;
+  }
+  if (isModelProfileUnknown(model)) {
+    return false;
+  }
+  const capabilities = resolveNeutralModelProfile(model)?.capabilities;
+  return capabilities === undefined || capabilities.includes("languageModel");
 }
 
 export function canAssignAsImageGenerationModel(
   model: SettingsModelProfile,
   isCurrentImageGenerationModel: boolean,
 ): boolean {
-  return isCurrentImageGenerationModel || model.capabilities?.includes("imageGeneration") === true;
+  if (isCurrentImageGenerationModel) {
+    return true;
+  }
+  if (isModelProfileUnknown(model)) {
+    return false;
+  }
+  return resolveNeutralModelProfile(model)?.capabilities?.includes("imageGeneration") === true;
 }
 
 export function canAssignAsVideoGenerationModel(
   model: SettingsModelProfile,
   isCurrentVideoGenerationModel: boolean,
 ): boolean {
-  return isCurrentVideoGenerationModel || model.capabilities?.includes("videoGeneration") === true;
+  if (isCurrentVideoGenerationModel) {
+    return true;
+  }
+  if (isModelProfileUnknown(model)) {
+    return false;
+  }
+  return resolveNeutralModelProfile(model)?.capabilities?.includes("videoGeneration") === true;
 }
 
 export function canAssignAsSecondaryLanguageModel(

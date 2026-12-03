@@ -23,41 +23,119 @@ import { expect, test, vi } from "vitest";
 
 import { ModelsSettingsPanel } from "@/components/settings/models/models-settings-panel";
 import { ProviderFeaturedSection } from "@/components/settings/models/provider-featured-section";
-import { ProviderPickerRowButton } from "@/components/settings/models/provider-picker-rows";
+import {
+  ProviderPickerRowButton,
+  type ProviderPickerRow,
+} from "@/components/settings/models/provider-picker-rows";
 import type { SettingsFormState } from "@/components/settings/types";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import type { ProviderContributionSummaryDto, ProviderInspectedInstanceDto } from "@/types";
 import { emptyModelRef } from "@spiritagent/ui/model-picker";
 
-test("provider picker rows use a fixed sparkle icon for every provider", () => {
+const SAMPLE_SVG_DATA_URL =
+  "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PGNpcmNsZSBjeD0iMTIiIGN5PSIxMiIgcj0iMTAiLz48L3N2Zz4=";
+
+function catalogEntry(
+  overrides: Partial<ProviderContributionSummaryDto> & { providerId: string; displayName: string },
+): ProviderContributionSummaryDto {
+  return {
+    extensionId: `builtin/${overrides.providerId}`,
+    featured: false,
+    connectForm: { fields: [] },
+    models: { catalog: true, manual: false },
+    ...overrides,
+  };
+}
+
+function pickerRow(
+  overrides: Partial<ProviderPickerRow> & { id: string; label: string },
+): ProviderPickerRow {
+  const contribution =
+    overrides.contribution ??
+    catalogEntry({
+      providerId: overrides.id,
+      displayName: overrides.label,
+      featured: overrides.featured ?? false,
+      ...(overrides.iconDataUrl ? { iconDataUrl: overrides.iconDataUrl } : {}),
+      ...(overrides.iconMonochrome ? { iconMonochrome: overrides.iconMonochrome } : {}),
+    });
+  return {
+    ...overrides,
+    contribution,
+  };
+}
+
+function basePanelProps(
+  overrides: {
+    providerCatalog?: ProviderContributionSummaryDto[];
+    providerInstances?: ProviderInspectedInstanceDto[];
+    snapshot?: unknown;
+  } = {},
+) {
+  return {
+    settings: { activeModel: emptyModelRef() } as SettingsFormState,
+    snapshot: (overrides.snapshot ?? null) as never,
+    providerCatalog: overrides.providerCatalog ?? [],
+    providerInstances: overrides.providerInstances ?? [],
+    modelsBusy: false,
+    modelsPreviewBusy: false,
+    onSavePatch: vi.fn(),
+    onProviderConnect: vi.fn().mockResolvedValue({ instance: { id: "inst-1" } }),
+    onProviderDisconnect: vi.fn().mockResolvedValue({ ok: true }),
+    onProviderModelsRefresh: vi.fn().mockResolvedValue({ models: [], refreshedAtUnixMs: 0 }),
+    onProviderModelsAdd: vi.fn().mockResolvedValue({ added: [] }),
+    onProviderAuthBegin: vi.fn(),
+    onProviderAuthPoll: vi.fn(),
+    onProviderAuthCancel: vi.fn().mockResolvedValue({ ok: true }),
+    onRemoveModel: vi.fn(),
+  };
+}
+
+test("provider picker rows render SVG data URLs, monochrome masks, and sparkle fallback", () => {
   const { container } = render(
     <>
-      <ProviderPickerRowButton row={{ id: "provider-a", label: "Provider A" }} onSelect={vi.fn()} />
-      <ProviderPickerRowButton row={{ id: "provider-b", label: "Provider B" }} onSelect={vi.fn()} />
+      <ProviderPickerRowButton
+        row={pickerRow({ id: "provider-fallback", label: "Provider Fallback" })}
+        onSelect={vi.fn()}
+      />
+      <ProviderPickerRowButton
+        row={pickerRow({
+          id: "provider-color",
+          label: "Provider Color",
+          iconDataUrl: SAMPLE_SVG_DATA_URL,
+        })}
+        onSelect={vi.fn()}
+      />
+      <ProviderPickerRowButton
+        row={pickerRow({
+          id: "provider-mono",
+          label: "Provider Mono",
+          iconDataUrl: SAMPLE_SVG_DATA_URL,
+          iconMonochrome: true,
+        })}
+        onSelect={vi.fn()}
+      />
     </>,
   );
 
-  const icons = container.querySelectorAll("button svg.lucide-sparkles");
-  expect(icons).toHaveLength(2);
-  for (const icon of icons) {
-    expect(icon.getAttribute("class")).toContain("size-4");
-    expect(icon.getAttribute("class")).toContain("shrink-0");
-  }
+  // Fallback uses Sparkles
+  const sparkles = container.querySelectorAll("button svg.lucide-sparkles");
+  expect(sparkles).toHaveLength(1);
+  expect(sparkles[0]?.getAttribute("class")).toContain("size-4");
+  expect(sparkles[0]?.getAttribute("class")).toContain("shrink-0");
+
+  // Color SVG uses <img>
+  const img = container.querySelector("button img");
+  expect(img?.getAttribute("src")).toBe(SAMPLE_SVG_DATA_URL);
+
+  // Monochrome SVG uses CSS mask-image with currentcolor
+  const monoMask = container.querySelector<HTMLElement>('button span[style*="mask-image"]');
+  expect(monoMask).not.toBeNull();
+  expect(monoMask?.style.backgroundColor).toBe("currentcolor");
 });
 
 test("provider picker keeps a selection-specific accessible name", () => {
-  render(
-    <ModelsSettingsPanel
-      settings={{ activeModel: emptyModelRef() } as SettingsFormState}
-      snapshot={null}
-      modelsBusy={false}
-      modelsPreviewBusy={false}
-      onSavePatch={vi.fn()}
-      onAddModel={vi.fn()}
-      onAddProviderModels={vi.fn()}
-      onPreviewModels={vi.fn()}
-      onRemoveModel={vi.fn()}
-      onDisconnectProvider={vi.fn()}
-    />,
-  );
+  render(<ModelsSettingsPanel {...basePanelProps()} />);
 
   fireEvent.click(screen.getByRole("button", { name: "Connect Provider" }));
   expect(screen.getByRole("dialog", { name: "Select Provider" })).toBeTruthy();
@@ -69,29 +147,12 @@ test("provider picker keeps a selection-specific accessible name", () => {
 test("provider picker shows one featured heading immediately when opened", () => {
   render(
     <ModelsSettingsPanel
-      settings={{ activeModel: emptyModelRef() } as SettingsFormState}
-      snapshot={
-        {
-          config: {
-            providers: [],
-            providerPickerPresets: [
-              { id: "openai", label: "OpenAI", featured: true },
-              { id: "mistral", label: "Mistral" },
-            ],
-            models: [],
-            activeModel: emptyModelRef(),
-            modelCatalogHints: [],
-          },
-        } as never
-      }
-      modelsBusy={false}
-      modelsPreviewBusy={false}
-      onSavePatch={vi.fn()}
-      onAddModel={vi.fn()}
-      onAddProviderModels={vi.fn()}
-      onPreviewModels={vi.fn()}
-      onRemoveModel={vi.fn()}
-      onDisconnectProvider={vi.fn()}
+      {...basePanelProps({
+        providerCatalog: [
+          catalogEntry({ providerId: "alpha", displayName: "Alpha Provider", featured: true }),
+          catalogEntry({ providerId: "beta", displayName: "Beta Provider" }),
+        ],
+      })}
     />,
   );
 
@@ -138,10 +199,13 @@ test("featured heading stays in the scroll content and pin state only drives the
     const { container } = render(
       <ProviderFeaturedSection
         label="Featured"
-        rows={[{ id: "openai", label: "OpenAI", featured: true }]}
+        rows={[pickerRow({ id: "alpha", label: "Alpha Provider", featured: true })]}
         onSelect={vi.fn()}
       >
-        <ProviderPickerRowButton row={{ id: "mistral", label: "Mistral" }} onSelect={vi.fn()} />
+        <ProviderPickerRowButton
+          row={pickerRow({ id: "beta", label: "Beta Provider" })}
+          onSelect={vi.fn()}
+        />
       </ProviderFeaturedSection>,
     );
     const heading = screen.getByRole("heading", { name: "Featured" });
@@ -153,8 +217,10 @@ test("featured heading stays in the scroll content and pin state only drives the
     expect(sentinel).not.toBeNull();
     expect(heading.closest("[data-radix-scroll-area-viewport]")).not.toBeNull();
     expect(heading.nextElementSibling).toBe(rowsClip);
-    expect(within(rowsClip as HTMLElement).getByRole("button", { name: "OpenAI" })).toBeTruthy();
-    expect(rowsClip?.contains(screen.getByRole("button", { name: "Mistral" }))).toBe(false);
+    expect(
+      within(rowsClip as HTMLElement).getByRole("button", { name: "Alpha Provider" }),
+    ).toBeTruthy();
+    expect(rowsClip?.contains(screen.getByRole("button", { name: "Beta Provider" }))).toBe(false);
 
     const fadeAlpha = () => rowsClip?.style.getPropertyValue("--list-mask-top-alpha");
     const geometry = () => ({
@@ -186,41 +252,36 @@ test("featured heading stays in the scroll content and pin state only drives the
 test("settings keeps a connected provider visible when its catalog is empty", () => {
   render(
     <ModelsSettingsPanel
-      settings={{ activeModel: emptyModelRef() } as SettingsFormState}
-      snapshot={
-        {
+      {...basePanelProps({
+        providerCatalog: [catalogEntry({ providerId: "beta", displayName: "Beta Provider" })],
+        providerInstances: [
+          {
+            id: "beta",
+            extensionId: "builtin/beta",
+            provider: "beta",
+            label: "Beta Provider",
+            status: "ready",
+            models: [],
+          } as ProviderInspectedInstanceDto,
+        ],
+        snapshot: {
           config: {
-            providers: [
-              {
-                id: "mistral",
-                apiBase: "https://api.mistral.ai/v1",
-                models: [],
-              },
-            ],
-            providerPickerPresets: [{ id: "mistral", label: "Mistral" }],
+            providers: [{ id: "beta", apiBase: "https://beta.example/v1", models: [] }],
             models: [],
             activeModel: emptyModelRef(),
             modelCatalogHints: [],
           },
-        } as never
-      }
-      modelsBusy={false}
-      modelsPreviewBusy={false}
-      onSavePatch={vi.fn()}
-      onAddModel={vi.fn()}
-      onAddProviderModels={vi.fn()}
-      onPreviewModels={vi.fn()}
-      onRemoveModel={vi.fn()}
-      onDisconnectProvider={vi.fn()}
+        },
+      })}
     />,
   );
 
-  expect(screen.getByText("Mistral")).toBeTruthy();
+  expect(screen.getByText("Beta Provider")).toBeTruthy();
   expect(screen.queryByText("0 models")).toBeNull();
   const disconnectButton = screen.getByRole("button", { name: "Disconnect" });
   expect(disconnectButton.getAttribute("data-variant")).toBe("secondary");
   fireEvent.click(disconnectButton);
-  const dialog = screen.getByRole("alertdialog", { name: 'Disconnect "Mistral"?' });
+  const dialog = screen.getByRole("alertdialog", { name: 'Disconnect "Beta Provider"?' });
   expect(
     within(dialog).getByText("Its models, configuration, and key will be removed from Spirit."),
   ).toBeTruthy();
@@ -228,40 +289,64 @@ test("settings keeps a connected provider visible when its catalog is empty", ()
   expect(screen.queryByText("No saved models yet")).toBeNull();
 });
 
-test("modal empty state explains deployment and offers reconnect", () => {
+test("settings surfaces unavailable provider recovery hints and delisted or unknown model badges", () => {
   render(
-    <ModelsSettingsPanel
-      settings={{ activeModel: emptyModelRef() } as SettingsFormState}
-      snapshot={
-        {
-          config: {
-            providers: [
-              {
-                id: "modal",
-                apiBase: "https://inference.us-west.modal.direct/v1",
-                models: [],
-              },
-            ],
-            providerPickerPresets: [{ id: "modal", label: "Modal" }],
-            models: [],
-            activeModel: emptyModelRef(),
-            modelCatalogHints: [],
+    <TooltipProvider>
+      <ModelsSettingsPanel
+        {...basePanelProps({
+          providerCatalog: [catalogEntry({ providerId: "delta", displayName: "Delta Cloud" })],
+          providerInstances: [
+            {
+              id: "gamma-1",
+              extensionId: "community/gamma",
+              provider: "gamma",
+              label: "Gamma Cloud",
+              status: "unavailable",
+              unavailableReason: "extension-disabled",
+              models: [],
+            } as ProviderInspectedInstanceDto,
+            {
+              id: "delta-1",
+              extensionId: "builtin/delta",
+              provider: "delta",
+              label: "Delta Cloud",
+              status: "ready",
+              models: [
+                {
+                  name: "legacy-model",
+                  profileSource: "catalog",
+                  profile: { name: "legacy-model", capabilities: ["languageModel"] },
+                  delisted: true,
+                  selection: {},
+                },
+                {
+                  name: "mystery-model",
+                  profileSource: "unknown",
+                  delisted: false,
+                  selection: {},
+                },
+              ],
+            } as ProviderInspectedInstanceDto,
+          ],
+          snapshot: {
+            config: {
+              providers: [],
+              models: [],
+              activeModel: emptyModelRef(),
+              modelCatalogHints: [],
+            },
           },
-        } as never
-      }
-      modelsBusy={false}
-      modelsPreviewBusy={false}
-      onSavePatch={vi.fn()}
-      onAddModel={vi.fn()}
-      onAddProviderModels={vi.fn()}
-      onPreviewModels={vi.fn()}
-      onRemoveModel={vi.fn()}
-      onDisconnectProvider={vi.fn()}
-    />,
+        })}
+      />
+    </TooltipProvider>,
   );
 
-  expect(screen.getByText(/No Shared Endpoints are deployed/)).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
-  expect(screen.getByRole("dialog", { name: "Connect Modal" })).toBeTruthy();
-  expect(screen.getByLabelText("Proxy Token")).toBeTruthy();
+  expect(screen.getByText("Unavailable")).toBeTruthy();
+  expect(
+    screen.getByText(
+      "The provider extension is disabled. Enable it in Extensions to restore this connection.",
+    ),
+  ).toBeTruthy();
+  expect(screen.getByText("Delisted")).toBeTruthy();
+  expect(screen.getByText("Unknown Capabilities")).toBeTruthy();
 });

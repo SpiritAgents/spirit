@@ -33,3 +33,35 @@ test("renders additional role badges alongside model capabilities", () => {
   expect(screen.getByText("Language Model")).toBeTruthy();
   expect(screen.getByText("Image")).toBeTruthy();
 });
+
+test("renders description and normalized pricing from resolved model profile without catalogEntry", () => {
+  render(
+    <UiTestProviders>
+      <ModelCatalogDetailPanel
+        model={{
+          name: "fixture-pro",
+          providerId: "test-provider",
+          ref: { providerId: "test-provider", name: "fixture-pro" },
+          profile: {
+            name: "fixture-pro",
+            displayName: "Fixture Pro",
+            description: "General-purpose reasoning and coding model.",
+            capabilities: ["languageModel", "image"],
+            contextLength: 200_000,
+            pricing: {
+              inputPerTokenUsd: "0.000005",
+              outputPerTokenUsd: "0.000025",
+              cachedInputPerTokenUsd: "0.0000005",
+            },
+          },
+        }}
+        providerLabel="Test Provider"
+      />
+    </UiTestProviders>,
+  );
+
+  expect(screen.getByText("General-purpose reasoning and coding model.")).toBeTruthy();
+  expect(screen.getByText("$5.00 / M tokens")).toBeTruthy();
+  expect(screen.getByText("$25.00 / M tokens")).toBeTruthy();
+  expect(screen.getByText("$0.50 / M tokens")).toBeTruthy();
+});

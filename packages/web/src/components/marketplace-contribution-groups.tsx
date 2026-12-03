@@ -4,13 +4,30 @@
 
 import { useTranslation } from "react-i18next";
 
-import { Monitor, Plug, ScrollText, ShieldCheck, Wand2, Webhook } from "lucide-react";
+import { Monitor, Plug, ScrollText, ShieldCheck, Sparkles, Wand2, Webhook } from "lucide-react";
 import type { ElementType, ReactNode } from "react";
 
 import { DESKTOP_LIST_ITEM_PRIMARY_CLASS } from "@/lib/desktop-typography";
 import { cn } from "@/lib/utils";
 import { ExtensionTabIcon } from "@/components/extension-tab-icon";
-import type { DesktopExtensionListItem, DesktopMarketplaceCatalogEntry } from "@/types";
+import { ProviderIcon } from "@/components/settings/models/provider-icon";
+import type {
+  DesktopExtensionAuthorization,
+  DesktopExtensionListItem,
+  DesktopMarketplaceCatalogEntry,
+  ProviderContributionSummaryDto,
+} from "@/types";
+
+type ScopedAuthorization = DesktopExtensionAuthorization & {
+  scope?: "extension" | "provider-instance";
+};
+
+type DeclaredProviderSummary = {
+  id: string;
+  displayName: string;
+  iconDataUrl?: string;
+  iconMonochrome?: boolean;
+};
 
 /** Structural subset shared by installed list items and marketplace catalog entries. */
 type ContributionItem = Pick<
@@ -24,7 +41,9 @@ type ContributionItem = Pick<
   | "authorizations"
   | "automationTriggers"
   | "requestedCapabilities"
->;
+> & {
+  providers?: readonly DeclaredProviderSummary[];
+};
 
 type ContributionEntry = {
   key: string;
@@ -50,8 +69,10 @@ type ContributionGroup = {
 
 export function MarketplaceContributionGroups({
   item,
+  providerContributions,
 }: {
   item: ContributionItem | DesktopMarketplaceCatalogEntry;
+  providerContributions?: readonly ProviderContributionSummaryDto[];
 }) {
   const { t } = useTranslation();
 
@@ -64,6 +85,47 @@ export function MarketplaceContributionGroups({
     title: t("marketplace.declaredContribution"),
     declared: true,
   });
+
+  const matchingProviders: DeclaredProviderSummary[] =
+    providerContributions && providerContributions.length > 0
+      ? providerContributions.map((provider) => ({
+          id: provider.providerId,
+          displayName: provider.displayName,
+          ...(provider.iconDataUrl ? { iconDataUrl: provider.iconDataUrl } : {}),
+          iconMonochrome: provider.iconMonochrome,
+        }))
+      : [...(((item as ContributionItem).providers ?? []) as readonly DeclaredProviderSummary[])];
+
+  const providerAuthIds = new Set(
+    (providerContributions ?? [])
+      .map((provider) => provider.authorization)
+      .filter((id): id is string => Boolean(id)),
+  );
+
+  if (matchingProviders.length > 0) {
+    groups.push({
+      key: "providers",
+      label: t("marketplace.contributionGroupProviders"),
+      items: matchingProviders.map((provider) => ({
+        key: `provider:${provider.id}`,
+        icon: Sparkles,
+        iconNode: (
+          <ProviderIcon
+            iconDataUrl={provider.iconDataUrl}
+            monochrome={provider.iconMonochrome}
+            className="size-4 text-foreground"
+          />
+        ),
+        title: provider.displayName,
+      })),
+    });
+  } else if (declaredCapabilities.has("provider")) {
+    groups.push({
+      key: "providers",
+      label: t("marketplace.contributionGroupProviders"),
+      items: [declaredEntry("provider", Sparkles)],
+    });
+  }
 
   const mcpItems: ContributionEntry[] = (contributions?.mcp ?? []).map((server) => ({
     key: `mcp:${server.name}`,
@@ -129,11 +191,17 @@ export function MarketplaceContributionGroups({
     });
   }
 
-  if (item.authorizations?.length) {
+  const extensionAuthorizations = (
+    (item.authorizations ?? []) as readonly ScopedAuthorization[]
+  ).filter(
+    (authorization) =>
+      authorization.scope !== "provider-instance" && !providerAuthIds.has(authorization.id),
+  );
+  if (extensionAuthorizations.length > 0) {
     groups.push({
       key: "authorizations",
       label: t("marketplace.contributionGroupAuthorization"),
-      items: item.authorizations.map((authorization) => ({
+      items: extensionAuthorizations.map((authorization) => ({
         key: `authorization:${authorization.id}`,
         icon: ShieldCheck,
         title: authorization.displayName,

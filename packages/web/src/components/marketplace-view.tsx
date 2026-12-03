@@ -71,6 +71,7 @@ import type {
   DesktopMarketplaceSource,
   DesktopMarketplaceUpdateResult,
   ImportExtensionRequest,
+  ProviderContributionSummaryDto,
   RemoveMarketplaceSourceRequest,
   SetExtensionEnabledRequest,
   UpdateExtensionRequest,
@@ -121,6 +122,8 @@ type MarketplaceViewProps = {
     marketplaceWarnings?: string[];
     extensionsLoading?: boolean;
   } | null;
+  /** Provider contributions from Daemon `provider.listCatalog`, used for provider contribution groups and hiding provider-instance auth actions. */
+  providerCatalog?: readonly ProviderContributionSummaryDto[];
   extensionsBusy: boolean;
   onImportExtension: (request: ImportExtensionRequest) => Promise<void>;
   onInstallMarketplaceExtension: (request: {
@@ -146,6 +149,7 @@ type MarketplaceViewProps = {
 export function MarketplaceView({
   revealRequest,
   snapshot,
+  providerCatalog,
   extensionsBusy,
   onImportExtension,
   onInstallMarketplaceExtension,
@@ -525,6 +529,36 @@ export function MarketplaceView({
         }
       : undefined;
 
+  const providerContributionsByExtensionId = useMemo(() => {
+    const map = new Map<string, ProviderContributionSummaryDto[]>();
+    for (const entry of providerCatalog ?? []) {
+      const list = map.get(entry.extensionId);
+      if (list) {
+        list.push(entry);
+      } else {
+        map.set(entry.extensionId, [entry]);
+      }
+    }
+    return map;
+  }, [providerCatalog]);
+
+  const providerAuthIdsForExtension = useCallback(
+    (extensionId: string): ReadonlySet<string> | undefined => {
+      const providers = providerContributionsByExtensionId.get(extensionId);
+      if (!providers?.length) {
+        return undefined;
+      }
+      const ids = new Set<string>();
+      for (const provider of providers) {
+        if (provider.authorization) {
+          ids.add(provider.authorization);
+        }
+      }
+      return ids.size > 0 ? ids : undefined;
+    },
+    [providerContributionsByExtensionId],
+  );
+
   // One row renderer for every list context: featured-section rows and
   // flat-list rows are identical, only their grouping differs.
   const renderExtensionRow = (item: DesktopMarketplaceCatalogEntry) => (
@@ -586,6 +620,7 @@ export function MarketplaceView({
               onToggleEnabled={() => handleToggleEnabled(item)}
               onRequestUninstall={() => openUninstallDialog(item)}
               onAuthorize={handleAuthorize}
+              providerInstanceAuthorizationIds={providerAuthIdsForExtension(item.id)}
             />
           </>
         ) : isInstallUnsupported(item) ? (
@@ -947,6 +982,7 @@ export function MarketplaceView({
       ) : (
         <MarketplaceDetailView
           item={detailItem}
+          providerContributions={providerContributionsByExtensionId.get(detailItem.id)}
           onBack={closeDetail}
           itemActionBusy={installBusyIds.has(detailItem.id)}
           installUnsupported={isInstallUnsupported(detailItem)}

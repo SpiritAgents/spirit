@@ -1,9 +1,20 @@
 import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import { Search } from "@spiritagent/icons/search";
+import { AlertTriangle, Layers } from "lucide-react";
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ModelCatalogDetailPanel } from "@spiritagent/ui/model-picker";
+import {
+  ModelCatalogDetailPanel,
+  buildModelCatalogDetailMap,
+  buildModelCatalogDisplayTitleMap,
+  isModelProfileUnknown,
+  modelCatalogHasDetailBody,
+  modelCatalogScopeEntryKey,
+  modelDisplayTitleFromMap,
+  modelRefsEqual,
+  type ModelCatalogEntry,
+} from "@spiritagent/ui/model-picker";
 import {
   type ModelDefaultAssignments,
   type ModelDefaultRole,
@@ -22,26 +33,20 @@ import {
   ModelSettingsRowButton,
   ModelSettingsRowWithHover,
 } from "@/components/settings/models/model-settings-row";
-import {
-  ChatGptAuthDialog,
-  isChatGptOAuthProvider,
-  useChatGptOAuthDialog,
-} from "@/components/settings/models/chatgpt-auth-dialog";
 import { ProviderConnectDialog } from "@/components/settings/models/provider-connect-dialog";
 import { ProviderFeaturedSection } from "@/components/settings/models/provider-featured-section";
+import { ProviderIcon } from "@/components/settings/models/provider-icon";
 import {
   ProviderPickerRowButton,
   filterProviderRows,
-  localizedProviderRows,
-  providerPickerLabel,
+  providerRowsFromCatalog,
 } from "@/components/settings/models/provider-picker-rows";
 import type { SettingsFormState, SettingsViewProps } from "@/components/settings/types";
-import { Layers } from "lucide-react";
+import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
-import { EmptyCard } from "@/components/ui/empty";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { AlertDialog } from "@/components/ui/alert-dialog";
+import { DesktopFormInput } from "@/components/ui/desktop-form-field";
 import {
   Dialog,
   DialogContent,
@@ -51,20 +56,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { DesktopFormInput } from "@/components/ui/desktop-form-field";
+import { EmptyCard } from "@/components/ui/empty";
 import { Label } from "@/components/ui/label";
-import { Tooltip, TooltipContent } from "@/components/ui/tooltip";
 import { RovingFocusGroup } from "@/components/ui/roving-focus-group";
-import {
-  buildModelCatalogDetailMap,
-  buildModelCatalogDisplayTitleMap,
-  modelCatalogScopeEntryKey,
-  modelDisplayTitleFromMap,
-} from "@spiritagent/ui/model-picker";
-import { desktopModelPickerRuntime } from "@/lib/model-picker-runtime";
-import { runAfterRadixOverlayClose } from "@/lib/overlay-motion";
-import type { DesktopProviderConfigEntry } from "@/types";
-import { modelRefsEqual } from "@spiritagent/ui/model-picker";
+import { Tooltip, TooltipContent } from "@/components/ui/tooltip";
 import {
   DESKTOP_SETTINGS_CARD_SURFACE,
   DESKTOP_SETTINGS_INSET_DIVIDER,
@@ -74,42 +69,99 @@ import {
   DESKTOP_LIST_ITEM_PRIMARY_CLASS,
   DESKTOP_PAGE_TITLE_CLASS,
 } from "@/lib/desktop-typography";
+import { desktopModelPickerRuntime } from "@/lib/model-picker-runtime";
+import { runAfterRadixOverlayClose } from "@/lib/overlay-motion";
+import {
+  buildNeutralPickerModels,
+  contributionSelectionKey,
+  toNeutralCatalogHints,
+} from "@/lib/provider-model-profiles";
 import { cn } from "@/lib/utils";
+import type {
+  ProviderContributionSummaryDto,
+  ProviderInspectedInstanceDto,
+  ProviderUnavailableReasonDto,
+} from "@/types";
+
+function unavailableHintKey(reason: ProviderUnavailableReasonDto | undefined): string {
+  switch (reason) {
+    case "extension-missing":
+      return "settings.providerUnavailableExtensionMissing";
+    case "extension-disabled":
+      return "settings.providerUnavailableExtensionDisabled";
+    case "contribution-missing":
+      return "settings.providerUnavailableContributionMissing";
+    case "activation-failed":
+      return "settings.providerUnavailableActivationFailed";
+    case "capability-mismatch":
+      return "settings.providerUnavailableCapabilityMismatch";
+    case "instance-disabled":
+      return "settings.providerUnavailableInstanceDisabled";
+    default:
+      return "settings.providerUnavailableActivationFailed";
+  }
+}
+
+type ProviderCardItem = {
+  id: string;
+  displayLabel: string;
+  iconDataUrl?: string;
+  iconMonochrome: boolean;
+  status: "ready" | "unavailable";
+  unavailableReason?: ProviderUnavailableReasonDto;
+  unavailableDetail?: string;
+  contribution?: ProviderContributionSummaryDto;
+  models: SettingsModelProfile[];
+  hasKey: boolean;
+};
+
+function modelHasSettingsHoverDetail(
+  model: SettingsModelProfile,
+  catalogEntry: ModelCatalogEntry | undefined,
+): boolean {
+  return (
+    catalogEntry !== undefined ||
+    model.profile !== undefined ||
+    modelCatalogHasDetailBody({ model, catalogEntry })
+  );
+}
 
 /**
  * Settings catalog-info tooltip is read-only. The model picker list tooltip hosts
- * Thinking / Reasoning effort controls and must stay hoverable.
+ * semantic knob controls and stays hoverable.
  */
 export function ModelsSettingsPanel({
   settings,
   snapshot,
+  providerCatalog,
+  providerInstances,
   modelsBusy,
   modelsPreviewBusy,
   onSavePatch,
-  onAddModel,
-  onAddProviderModels,
-  onPreviewModels,
-  onRemoveModel,
-  onDisconnectProvider,
-  onBeginChatGptOAuth,
-  onCompleteChatGptOAuth,
-  onCancelChatGptOAuth,
+  onProviderConnect,
+  onProviderDisconnect,
+  onProviderModelsRefresh,
+  onProviderModelsAdd,
+  onProviderAuthBegin,
+  onProviderAuthPoll,
+  onProviderAuthCancel,
   onOpenExternalUrl,
 }: Pick<
   SettingsViewProps,
   | "settings"
   | "snapshot"
+  | "providerCatalog"
+  | "providerInstances"
   | "modelsBusy"
   | "modelsPreviewBusy"
   | "onSavePatch"
-  | "onAddModel"
-  | "onAddProviderModels"
-  | "onPreviewModels"
-  | "onRemoveModel"
-  | "onDisconnectProvider"
-  | "onBeginChatGptOAuth"
-  | "onCompleteChatGptOAuth"
-  | "onCancelChatGptOAuth"
+  | "onProviderConnect"
+  | "onProviderDisconnect"
+  | "onProviderModelsRefresh"
+  | "onProviderModelsAdd"
+  | "onProviderAuthBegin"
+  | "onProviderAuthPoll"
+  | "onProviderAuthCancel"
   | "onOpenExternalUrl"
 >) {
   const { t } = useTranslation();
@@ -120,7 +172,11 @@ export function ModelsSettingsPanel({
   const [connectDialogOpen, setConnectDialogOpen] = useState(false);
   /** Increments on each connection attempt in this session; used as ProviderConnectDialog's key to remount and reset the form. */
   const [connectTarget, setConnectTarget] = useState<{
-    provider: string;
+    contribution: ProviderContributionSummaryDto;
+    existingInstanceId?: string;
+    existingConfig?: Record<string, unknown>;
+    existingLabel?: string;
+    initialPhase?: "models";
     session: number;
   } | null>(null);
   const [modelDefaultsDialogTarget, setModelDefaultsDialogTarget] = useState<string | null>(null);
@@ -131,16 +187,92 @@ export function ModelsSettingsPanel({
     videoGenerationModel: false,
     secondaryLanguageModel: false,
   });
-  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [disconnectProviderTarget, setDisconnectProviderTarget] = useState<string | null>(null);
-  const chatGptAuth = useChatGptOAuthDialog({
-    onBeginChatGptOAuth,
-    onCompleteChatGptOAuth,
-    onCancelChatGptOAuth,
-  });
 
-  const models = snapshot?.config.models ?? [];
-  const configProviders = snapshot?.config.providers ?? [];
+  const providerConfigById = useMemo(
+    () =>
+      new Map(
+        (snapshot?.config.providers ?? []).map((entry) => [
+          entry.id,
+          entry.config as Record<string, unknown> | undefined,
+        ]),
+      ),
+    [snapshot?.config.providers],
+  );
+
+  const catalogByProviderId = useMemo(
+    () => new Map(providerCatalog.map((item) => [item.providerId, item] as const)),
+    [providerCatalog],
+  );
+  const catalogByExtensionAndProvider = useMemo(
+    () => new Map(providerCatalog.map((item) => [contributionSelectionKey(item), item] as const)),
+    [providerCatalog],
+  );
+
+  const allModels = useMemo<SettingsModelProfile[]>(() => {
+    const keyPresence = new Map(
+      (snapshot?.config.models ?? []).map((model) => [
+        modelRefKey(model.ref),
+        Boolean(model.keyConfigured),
+      ]),
+    );
+    return buildNeutralPickerModels(providerInstances, snapshot?.config.models, {
+      includeUnavailable: true,
+    }).map((model) => ({
+      ...model,
+      keyConfigured: keyPresence.get(modelRefKey(model.ref)) ?? false,
+    }));
+  }, [providerInstances, snapshot?.config.models]);
+
+  const providerCards = useMemo<ProviderCardItem[]>(() => {
+    if (providerInstances.length > 0) {
+      return providerInstances.map((instance: ProviderInspectedInstanceDto) => {
+        const contribution =
+          instance.contribution ??
+          catalogByExtensionAndProvider.get(`${instance.extensionId}::${instance.provider}`) ??
+          catalogByProviderId.get(instance.provider);
+        const displayLabel =
+          instance.label?.trim() || contribution?.displayName || instance.provider || instance.id;
+        const instanceModels = allModels.filter((model) => model.providerId === instance.id);
+        return {
+          id: instance.id,
+          displayLabel,
+          ...(contribution?.iconDataUrl ? { iconDataUrl: contribution.iconDataUrl } : {}),
+          iconMonochrome: contribution?.iconMonochrome ?? false,
+          status: instance.status,
+          ...(instance.unavailableReason ? { unavailableReason: instance.unavailableReason } : {}),
+          ...(instance.unavailableDetail ? { unavailableDetail: instance.unavailableDetail } : {}),
+          ...(contribution ? { contribution } : {}),
+          models: instanceModels,
+          hasKey: instanceModels.some((model) => model.keyConfigured),
+        };
+      });
+    }
+
+    const legacyProviders = snapshot?.config.providers ?? [];
+    return legacyProviders.map((entry) => {
+      const contribution = catalogByProviderId.get(entry.id);
+      const displayLabel = entry.label?.trim() || contribution?.displayName || entry.id;
+      const entryModels = allModels.filter((model) => model.providerId === entry.id);
+      return {
+        id: entry.id,
+        displayLabel,
+        ...(contribution?.iconDataUrl ? { iconDataUrl: contribution.iconDataUrl } : {}),
+        iconMonochrome: contribution?.iconMonochrome ?? false,
+        status: "ready",
+        ...(contribution ? { contribution } : {}),
+        models: entryModels,
+        hasKey: entryModels.some((model) => model.keyConfigured),
+      };
+    });
+  }, [
+    allModels,
+    catalogByExtensionAndProvider,
+    catalogByProviderId,
+    providerInstances,
+    snapshot?.config.providers,
+  ]);
+
   const activeModel = resolveEffectiveModelRef(settings.activeModel, snapshot?.config.activeModel);
   const imageGenerationModel =
     settings.imageGenerationModel ?? snapshot?.config.imageGenerationModel;
@@ -148,10 +280,11 @@ export function ModelsSettingsPanel({
     settings.videoGenerationModel ?? snapshot?.config.videoGenerationModel;
   const secondaryLanguageModel =
     settings.secondaryLanguageModel ?? snapshot?.config.secondaryLanguageModel;
+
   const modelDefaultsDialogModel =
     modelDefaultsDialogTarget === null
       ? null
-      : (models.find(
+      : (allModels.find(
           (model) => modelRefKey(settingsModelRef(model)) === modelDefaultsDialogTarget,
         ) ?? null);
   const modelDefaultsDialogRef =
@@ -205,64 +338,78 @@ export function ModelsSettingsPanel({
           modelRefsEqual(modelDefaultsDialogRef, videoGenerationModel)) ||
       modelDefaultAssignments.secondaryLanguageModel !== isModelDefaultsDialogModelSecondary);
 
+  const neutralCatalogHints = useMemo(
+    () => toNeutralCatalogHints(snapshot?.config.modelCatalogHints),
+    [snapshot?.config.modelCatalogHints],
+  );
   const catalogDetailByModelName = useMemo(
-    () => buildModelCatalogDetailMap(models, snapshot?.config.modelCatalogHints),
-    [models, snapshot?.config.modelCatalogHints],
+    () => buildModelCatalogDetailMap(allModels, neutralCatalogHints),
+    [allModels, neutralCatalogHints],
   );
   const displayTitleByModelName = useMemo(
     () =>
-      buildModelCatalogDisplayTitleMap(
-        desktopModelPickerRuntime,
-        models,
-        snapshot?.config.modelCatalogHints,
-      ),
-    [models, snapshot?.config.modelCatalogHints],
+      buildModelCatalogDisplayTitleMap(desktopModelPickerRuntime, allModels, neutralCatalogHints),
+    [allModels, neutralCatalogHints],
   );
-
-  function groupDisplayLabel(entry: DesktopProviderConfigEntry): string {
-    const custom = entry.label?.trim();
-    if (custom) {
-      return custom;
-    }
-    return providerLabel(entry.id);
-  }
-
-  function modelsForProvider(entry: DesktopProviderConfigEntry): SettingsModelProfile[] {
-    return entry.models
-      .map((modelEntry) =>
-        models.find((model) => model.providerId === entry.id && model.name === modelEntry.name),
-      )
-      .filter((model): model is SettingsModelProfile => model !== undefined);
-  }
-
-  function providerLabel(providerId: string): string {
-    return providerPickerLabel(
-      (key, options) => String(t(key, options)),
-      providerId,
-      snapshot?.config.providerPickerPresets ?? [],
-    );
-  }
 
   const openProviderPicker = () => {
     setProviderQuery("");
     setProviderDialogOpen(true);
   };
 
-  const startConnect = (id: string) => {
+  const startConnect = (
+    contribution: ProviderContributionSummaryDto,
+    existing?: {
+      instanceId?: string;
+      config?: Record<string, unknown>;
+      label?: string;
+      initialPhase?: "models";
+    },
+  ) => {
     setProviderDialogOpen(false);
-    if (isChatGptOAuthProvider(id)) {
-      chatGptAuth.start(id);
-      return;
-    }
-    setConnectTarget((prev) => ({ provider: id, session: (prev?.session ?? 0) + 1 }));
+    setConnectTarget((prev) => ({
+      contribution,
+      ...(existing?.instanceId ? { existingInstanceId: existing.instanceId } : {}),
+      ...(existing?.config ? { existingConfig: existing.config } : {}),
+      ...(existing?.label ? { existingLabel: existing.label } : {}),
+      ...(existing?.initialPhase ? { initialPhase: existing.initialPhase } : {}),
+      session: (prev?.session ?? 0) + 1,
+    }));
     setConnectDialogOpen(true);
   };
 
+  const handleSelectProviderFromPicker = (contribution: ProviderContributionSummaryDto) => {
+    const existingInstance = providerInstances.find(
+      (instance) =>
+        instance.extensionId === contribution.extensionId &&
+        instance.provider === contribution.providerId,
+    );
+    if (existingInstance) {
+      startConnect(contribution, {
+        instanceId: existingInstance.id,
+        config: providerConfigById.get(existingInstance.id),
+        ...(existingInstance.label ? { label: existingInstance.label } : {}),
+      });
+      return;
+    }
+    const existingCard = providerCards.find(
+      (card) =>
+        card.contribution &&
+        contributionSelectionKey(card.contribution) === contributionSelectionKey(contribution),
+    );
+    if (existingCard) {
+      startConnect(contribution, {
+        instanceId: existingCard.id,
+        config: providerConfigById.get(existingCard.id),
+        label: existingCard.displayLabel,
+      });
+      return;
+    }
+    startConnect(contribution);
+  };
+
   const filteredProviders = filterProviderRows(
-    localizedProviderRows(
-      (key, options) => String(t(key, options)),
-      snapshot?.config.providerPickerPresets ?? [],
-    ),
+    providerRowsFromCatalog(providerCatalog),
     providerQuery,
   );
   const isProviderFiltering = providerQuery.trim().length > 0;
@@ -417,7 +564,6 @@ export function ModelsSettingsPanel({
     role: ModelDefaultRole,
   ) => {
     const patch: Partial<SettingsFormState> = {};
-
     const modelRef = settingsModelRef(model);
 
     if (role === "activeModel") {
@@ -474,6 +620,30 @@ export function ModelsSettingsPanel({
     openModelDefaultsDialog(model);
   };
 
+  const renderModelStatusBadges = (model: SettingsModelProfile) => {
+    const unknown = isModelProfileUnknown(model);
+    if (!model.delisted && !unknown) {
+      return undefined;
+    }
+    return (
+      <>
+        {model.delisted ? (
+          <Badge
+            variant="outline"
+            className="border-amber-500/40 text-[10px] text-amber-600 dark:text-amber-400"
+          >
+            {t("settings.modelDelisted")}
+          </Badge>
+        ) : null}
+        {unknown ? (
+          <Badge variant="outline" className="text-[10px] text-muted-foreground">
+            {t("settings.unknownCapabilities")}
+          </Badge>
+        ) : null}
+      </>
+    );
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -481,9 +651,7 @@ export function ModelsSettingsPanel({
         <Button
           type="button"
           size="sm"
-          onClick={() => {
-            openProviderPicker();
-          }}
+          onClick={openProviderPicker}
           disabled={modelsBusy || modelsPreviewBusy}
         >
           {t("settings.connectProvider")}
@@ -491,7 +659,7 @@ export function ModelsSettingsPanel({
       </div>
 
       <div className="space-y-3">
-        {configProviders.length === 0 ? (
+        {providerCards.length === 0 ? (
           <EmptyCard
             className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center"
             icon={<Layers strokeWidth={1.75} />}
@@ -500,157 +668,116 @@ export function ModelsSettingsPanel({
           />
         ) : (
           <>
-            {configProviders.map((providerEntry) => {
-              const groupModels = modelsForProvider(providerEntry);
-              const groupHasKey = groupModels.some((m) => m.keyConfigured);
-              const groupLabel = groupDisplayLabel(providerEntry);
-              return (
+            {providerCards.map((card) => (
+              <div key={card.id} className={cn(DESKTOP_SETTINGS_CARD_SURFACE, "overflow-hidden")}>
                 <div
-                  key={providerEntry.id}
-                  className={cn(DESKTOP_SETTINGS_CARD_SURFACE, "overflow-hidden")}
+                  className={cn(
+                    DESKTOP_SETTINGS_INSET_DIVIDER,
+                    "flex items-center justify-between gap-3 px-4 py-3 sm:px-5",
+                  )}
                 >
-                  <div
-                    className={cn(
-                      DESKTOP_SETTINGS_INSET_DIVIDER,
-                      "flex items-center justify-between gap-3 px-4 py-3 sm:px-5",
-                    )}
-                  >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span className={DESKTOP_LIST_ITEM_PRIMARY_CLASS}>{groupLabel}</span>
-                      {groupHasKey ? (
-                        <Badge variant="secondary" className="text-muted-foreground shrink-0">
-                          {t("settings.keySaved")}
-                        </Badge>
-                      ) : null}
-                    </div>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <ProviderIcon
+                      iconDataUrl={card.iconDataUrl}
+                      monochrome={card.iconMonochrome}
+                      className="size-4 text-foreground"
+                    />
+                    <span className={DESKTOP_LIST_ITEM_PRIMARY_CLASS}>{card.displayLabel}</span>
+                    {card.status === "unavailable" ? (
+                      <Badge
+                        variant="outline"
+                        className="shrink-0 gap-1 border-amber-500/40 text-amber-600 dark:text-amber-400"
+                      >
+                        <AlertTriangle className="size-3" aria-hidden strokeWidth={1.75} />
+                        {t("settings.providerUnavailable")}
+                      </Badge>
+                    ) : card.hasKey ? (
+                      <Badge variant="secondary" className="text-muted-foreground shrink-0">
+                        {t("settings.keySaved")}
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {card.status === "ready" && card.contribution?.models.manual ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        className="shrink-0"
+                        disabled={modelsBusy || modelsPreviewBusy}
+                        onClick={() =>
+                          startConnect(card.contribution!, {
+                            instanceId: card.id,
+                            config: providerConfigById.get(card.id),
+                            label: card.displayLabel,
+                            initialPhase: "models",
+                          })
+                        }
+                      >
+                        {t("settings.providerAddManualModel")}
+                      </Button>
+                    ) : null}
                     <Button
                       type="button"
                       variant="secondary"
                       size="sm"
                       className="shrink-0"
                       disabled={modelsBusy || modelsPreviewBusy}
-                      onClick={() => setDisconnectProviderTarget(providerEntry.id)}
+                      onClick={() => setDisconnectProviderTarget(card.id)}
                     >
                       {t("settings.disconnectProvider")}
                     </Button>
                   </div>
-                  {groupModels.length === 0 ? (
-                    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
-                      <p className="text-xs leading-5 text-muted-foreground">
-                        {providerEntry.id === "modal"
-                          ? t("settings.modalProviderCatalogEmpty")
-                          : t("settings.providerCatalogEmpty")}
+                </div>
+
+                {card.status === "unavailable" ? (
+                  <div className="space-y-1 px-4 py-4 sm:px-5">
+                    <p className="text-xs leading-5 text-muted-foreground">
+                      {t(unavailableHintKey(card.unavailableReason))}
+                    </p>
+                    {card.unavailableDetail ? (
+                      <p className="font-mono text-[11px] text-muted-foreground/80">
+                        {card.unavailableDetail}
                       </p>
+                    ) : null}
+                  </div>
+                ) : card.models.length === 0 ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
+                    <p className="text-xs leading-5 text-muted-foreground">
+                      {t("settings.providerCatalogEmpty")}
+                    </p>
+                    {card.contribution ? (
                       <Button
                         type="button"
                         variant="secondary"
                         size="sm"
                         disabled={modelsBusy || modelsPreviewBusy}
-                        onClick={() => startConnect(providerEntry.id)}
+                        onClick={() =>
+                          startConnect(card.contribution!, {
+                            instanceId: card.id,
+                            config: providerConfigById.get(card.id),
+                            label: card.displayLabel,
+                          })
+                        }
                       >
                         {t("settings.reconnectProvider")}
                       </Button>
-                    </div>
-                  ) : groupModels.some((model) =>
-                      catalogDetailByModelName.has(modelCatalogScopeEntryKey(model)),
-                    ) ? (
-                    <Tooltip<SettingsModelProfile>
-                      getItemId={(model) => modelRefKey(settingsModelRef(model))}
-                      delayDuration={300}
-                      disableHoverableContent
-                    >
-                      <RovingFocusGroup asChild orientation="vertical">
-                        <Tooltip.Zone className={DESKTOP_SETTINGS_INSET_DIVIDERS}>
-                          {groupModels.map((model) => {
-                            const modelRef = settingsModelRef(model);
-                            const supportedDefaultRoles = getSupportedModelDefaultRoles(
-                              model,
-                              activeModel,
-                              imageGenerationModel,
-                              videoGenerationModel,
-                              secondaryLanguageModel,
-                            );
-                            const defaultActionLabel =
-                              modelDefaultActionLabel(supportedDefaultRoles);
-                            const rowDisabled = modelsBusy || modelsPreviewBusy;
-                            const hasDetail = catalogDetailByModelName.has(
-                              modelCatalogScopeEntryKey(model),
-                            );
-                            const displayTitle = modelDisplayTitleFromMap(
-                              model,
-                              displayTitleByModelName,
-                            );
-
-                            if (!hasDetail) {
-                              return (
-                                <ModelSettingsRowButton
-                                  key={modelRefKey(modelRef)}
-                                  model={model}
-                                  displayTitle={displayTitle}
-                                  defaultActionLabel={defaultActionLabel}
-                                  disabled={rowDisabled}
-                                  onDefaultAction={() => handleModelDefaultAction(model)}
-                                />
-                              );
-                            }
-
-                            return (
-                              <ModelSettingsRowWithHover
-                                key={model.name}
-                                model={model}
-                                displayTitle={displayTitle}
-                                defaultActionLabel={defaultActionLabel}
-                                disabled={rowDisabled}
-                                onDefaultAction={() => handleModelDefaultAction(model)}
-                              />
-                            );
-                          })}
-                        </Tooltip.Zone>
-                      </RovingFocusGroup>
-                      <TooltipContent
-                        appearance="detail"
-                        side="right"
-                        align="start"
-                        sideOffset={8}
-                        collisionPadding={16}
-                        className="z-[100] w-80 max-w-[min(20rem,calc(100vw-2rem))] p-3"
-                      >
-                        {(activeRow) => {
-                          const row = activeRow as SettingsModelProfile | null;
-                          if (!row) {
-                            return null;
-                          }
-                          const catalogEntry = catalogDetailByModelName.get(
-                            modelCatalogScopeEntryKey(row),
-                          );
-                          if (!catalogEntry) {
-                            return null;
-                          }
-                          return (
-                            <ModelCatalogDetailPanel
-                              model={row}
-                              catalogEntry={catalogEntry}
-                              providerLabel={groupLabel}
-                              additionalBadges={
-                                secondaryLanguageModel !== undefined &&
-                                modelRefsEqual(settingsModelRef(row), secondaryLanguageModel) ? (
-                                  <Badge
-                                    variant="secondary"
-                                    className="text-[10px] text-secondary-foreground"
-                                  >
-                                    {t("settings.secondary")}
-                                  </Badge>
-                                ) : undefined
-                              }
-                            />
-                          );
-                        }}
-                      </TooltipContent>
-                    </Tooltip>
-                  ) : (
+                    ) : null}
+                  </div>
+                ) : card.models.some((model) =>
+                    modelHasSettingsHoverDetail(
+                      model,
+                      catalogDetailByModelName.get(modelCatalogScopeEntryKey(model)),
+                    ),
+                  ) ? (
+                  <Tooltip<SettingsModelProfile>
+                    getItemId={(model) => modelRefKey(settingsModelRef(model))}
+                    delayDuration={300}
+                    disableHoverableContent
+                  >
                     <RovingFocusGroup asChild orientation="vertical">
-                      <div className={DESKTOP_SETTINGS_INSET_DIVIDERS}>
-                        {groupModels.map((model) => {
+                      <Tooltip.Zone className={DESKTOP_SETTINGS_INSET_DIVIDERS}>
+                        {card.models.map((model) => {
                           const modelRef = settingsModelRef(model);
                           const supportedDefaultRoles = getSupportedModelDefaultRoles(
                             model,
@@ -660,27 +787,117 @@ export function ModelsSettingsPanel({
                             secondaryLanguageModel,
                           );
                           const defaultActionLabel = modelDefaultActionLabel(supportedDefaultRoles);
+                          const rowDisabled = modelsBusy || modelsPreviewBusy;
                           const displayTitle = modelDisplayTitleFromMap(
                             model,
                             displayTitleByModelName,
                           );
+                          const badges = renderModelStatusBadges(model);
+                          const hasHoverDetail = modelHasSettingsHoverDetail(
+                            model,
+                            catalogDetailByModelName.get(modelCatalogScopeEntryKey(model)),
+                          );
+                          if (!hasHoverDetail) {
+                            return (
+                              <ModelSettingsRowButton
+                                key={modelRefKey(modelRef)}
+                                model={model}
+                                displayTitle={displayTitle}
+                                defaultActionLabel={defaultActionLabel}
+                                badges={badges}
+                                disabled={rowDisabled}
+                                onDefaultAction={() => handleModelDefaultAction(model)}
+                              />
+                            );
+                          }
                           return (
-                            <ModelSettingsRowButton
+                            <ModelSettingsRowWithHover
                               key={modelRefKey(modelRef)}
                               model={model}
                               displayTitle={displayTitle}
                               defaultActionLabel={defaultActionLabel}
-                              disabled={modelsBusy || modelsPreviewBusy}
+                              badges={badges}
+                              disabled={rowDisabled}
                               onDefaultAction={() => handleModelDefaultAction(model)}
                             />
                           );
                         })}
-                      </div>
+                      </Tooltip.Zone>
                     </RovingFocusGroup>
-                  )}
-                </div>
-              );
-            })}
+                    <TooltipContent
+                      appearance="detail"
+                      side="right"
+                      align="start"
+                      sideOffset={8}
+                      collisionPadding={16}
+                      className="z-[100] w-80 max-w-[min(20rem,calc(100vw-2rem))] p-3"
+                    >
+                      {(activeRow) => {
+                        const row = activeRow as SettingsModelProfile | null;
+                        if (!row) {
+                          return null;
+                        }
+                        const catalogEntry = catalogDetailByModelName.get(
+                          modelCatalogScopeEntryKey(row),
+                        );
+                        if (!modelHasSettingsHoverDetail(row, catalogEntry)) {
+                          return null;
+                        }
+                        return (
+                          <ModelCatalogDetailPanel
+                            model={row}
+                            catalogEntry={catalogEntry}
+                            providerLabel={card.displayLabel}
+                            additionalBadges={
+                              secondaryLanguageModel !== undefined &&
+                              modelRefsEqual(settingsModelRef(row), secondaryLanguageModel) ? (
+                                <Badge
+                                  variant="secondary"
+                                  className="text-[10px] text-secondary-foreground"
+                                >
+                                  {t("settings.secondary")}
+                                </Badge>
+                              ) : undefined
+                            }
+                          />
+                        );
+                      }}
+                    </TooltipContent>
+                  </Tooltip>
+                ) : (
+                  <RovingFocusGroup asChild orientation="vertical">
+                    <div className={DESKTOP_SETTINGS_INSET_DIVIDERS}>
+                      {card.models.map((model) => {
+                        const modelRef = settingsModelRef(model);
+                        const supportedDefaultRoles = getSupportedModelDefaultRoles(
+                          model,
+                          activeModel,
+                          imageGenerationModel,
+                          videoGenerationModel,
+                          secondaryLanguageModel,
+                        );
+                        const defaultActionLabel = modelDefaultActionLabel(supportedDefaultRoles);
+                        const displayTitle = modelDisplayTitleFromMap(
+                          model,
+                          displayTitleByModelName,
+                        );
+                        return (
+                          <ModelSettingsRowButton
+                            key={modelRefKey(modelRef)}
+                            model={model}
+                            displayTitle={displayTitle}
+                            defaultActionLabel={defaultActionLabel}
+                            badges={renderModelStatusBadges(model)}
+                            disabled={modelsBusy || modelsPreviewBusy}
+                            onDefaultAction={() => handleModelDefaultAction(model)}
+                          />
+                        );
+                      })}
+                    </div>
+                  </RovingFocusGroup>
+                )}
+              </div>
+            ))}
           </>
         )}
       </div>
@@ -869,32 +1086,6 @@ export function ModelsSettingsPanel({
       </Dialog>
 
       <AlertDialog
-        open={deleteTarget !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            setDeleteTarget(null);
-          }
-        }}
-        title={t("settings.deleteModelConfirmTitle", { name: deleteTarget ?? "" })}
-        description={t("settings.deleteModelConfirmDescription")}
-        confirmLabel={t("common.delete")}
-        cancelLabel={t("common.cancel")}
-        busy={modelsBusy}
-        onConfirm={async () => {
-          const name = deleteTarget;
-          if (!name) {
-            return;
-          }
-          try {
-            await onRemoveModel(name);
-            setDeleteTarget(null);
-          } catch {
-            /* runtimeError */
-          }
-        }}
-      />
-
-      <AlertDialog
         open={disconnectProviderTarget !== null}
         onOpenChange={(open) => {
           if (!open) {
@@ -903,12 +1094,8 @@ export function ModelsSettingsPanel({
         }}
         title={t("settings.disconnectProviderConfirmTitle", {
           provider: disconnectProviderTarget
-            ? (() => {
-                const target = configProviders.find(
-                  (entry) => entry.id === disconnectProviderTarget,
-                );
-                return target ? groupDisplayLabel(target) : disconnectProviderTarget;
-              })()
+            ? (providerCards.find((entry) => entry.id === disconnectProviderTarget)?.displayLabel ??
+              disconnectProviderTarget)
             : "",
         })}
         description={t("settings.disconnectProviderConfirmDescription")}
@@ -916,12 +1103,12 @@ export function ModelsSettingsPanel({
         cancelLabel={t("common.cancel")}
         busy={modelsBusy}
         onConfirm={async () => {
-          const providerId = disconnectProviderTarget;
-          if (!providerId) {
+          const instanceId = disconnectProviderTarget;
+          if (!instanceId) {
             return;
           }
           try {
-            await onDisconnectProvider(providerId);
+            await onProviderDisconnect({ instanceId });
             setDisconnectProviderTarget(null);
           } catch {
             /* runtimeError */
@@ -961,7 +1148,6 @@ export function ModelsSettingsPanel({
                 className="pl-9 pr-3.5"
               />
             </div>
-            {/* Bleed into the dialog's p-4 so the rows keep their px-3 hover cushion while their icons align with the title. */}
             <ProviderFeaturedSection
               label={t("marketplace.featured")}
               rows={showFeaturedProviders ? featuredProviders : []}
@@ -971,7 +1157,7 @@ export function ModelsSettingsPanel({
               onListKeyDownCapture={handleProviderListKeyDownCapture}
               type="hover"
               hideScrollbar
-              onSelect={startConnect}
+              onSelect={handleSelectProviderFromPicker}
             >
               {filteredProviders.length === 0 ? (
                 <p className="px-2 py-6 text-center text-sm text-muted-foreground">
@@ -979,7 +1165,11 @@ export function ModelsSettingsPanel({
                 </p>
               ) : (
                 visibleProviders.map((row) => (
-                  <ProviderPickerRowButton key={row.id} row={row} onSelect={startConnect} />
+                  <ProviderPickerRowButton
+                    key={row.id}
+                    row={row}
+                    onSelect={handleSelectProviderFromPicker}
+                  />
                 ))
               )}
             </ProviderFeaturedSection>
@@ -989,27 +1179,24 @@ export function ModelsSettingsPanel({
 
       {connectTarget !== null ? (
         <ProviderConnectDialog
-          key={`${connectTarget.provider}-${connectTarget.session}`}
-          provider={connectTarget.provider}
-          providerPresets={snapshot?.config.providerPickerPresets ?? []}
-          reconnect={configProviders.some((entry) => entry.id === connectTarget.provider)}
+          key={`${contributionSelectionKey(connectTarget.contribution)}-${connectTarget.session}`}
+          contribution={connectTarget.contribution}
+          existingInstanceId={connectTarget.existingInstanceId}
+          existingConfig={connectTarget.existingConfig}
+          existingLabel={connectTarget.existingLabel}
+          initialPhase={connectTarget.initialPhase}
           open={connectDialogOpen}
           onOpenChange={setConnectDialogOpen}
           busy={modelsBusy}
-          previewBusy={modelsPreviewBusy}
-          onAddModel={onAddModel}
-          onAddProviderModels={onAddProviderModels}
-          onPreviewModels={onPreviewModels}
+          onProviderConnect={onProviderConnect}
+          onProviderModelsRefresh={onProviderModelsRefresh}
+          onProviderModelsAdd={onProviderModelsAdd}
+          onProviderAuthBegin={onProviderAuthBegin}
+          onProviderAuthPoll={onProviderAuthPoll}
+          onProviderAuthCancel={onProviderAuthCancel}
+          onOpenExternalUrl={onOpenExternalUrl}
         />
       ) : null}
-
-      <ChatGptAuthDialog
-        open={chatGptAuth.open}
-        state={chatGptAuth.state}
-        onClose={chatGptAuth.close}
-        onRetry={chatGptAuth.retry}
-        onOpenExternalUrl={onOpenExternalUrl}
-      />
     </div>
   );
 }

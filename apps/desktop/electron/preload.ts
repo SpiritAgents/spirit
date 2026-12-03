@@ -170,6 +170,63 @@ contextBridge.exposeInMainWorld("spiritDesktop", {
   cancelChatGptOAuth(request: unknown) {
     return ipcRenderer.invoke("desktop:invoke", "cancelChatGptOAuth", { request });
   },
+  providerListCatalog(request?: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerListCatalog", { request });
+  },
+  providerListInstances(request?: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerListInstances", { request });
+  },
+  providerConnect(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerConnect", { request });
+  },
+  providerUpdateInstance(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerUpdateInstance", { request });
+  },
+  providerDisconnect(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerDisconnect", { request });
+  },
+  providerTestConnection(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerTestConnection", { request });
+  },
+  providerModelsList(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerModelsList", { request });
+  },
+  providerModelsRefresh(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerModelsRefresh", { request });
+  },
+  providerModelsAdd(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerModelsAdd", { request });
+  },
+  providerModelsRemove(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerModelsRemove", { request });
+  },
+  providerModelsUpdate(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerModelsUpdate", { request });
+  },
+  providerAuthBegin(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerAuthBegin", { request });
+  },
+  providerAuthPoll(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerAuthPoll", { request });
+  },
+  providerAuthCancel(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerAuthCancel", { request });
+  },
+  providerMediaGenerateImage(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerMediaGenerateImage", { request });
+  },
+  providerMediaGenerateVideo(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerMediaGenerateVideo", { request });
+  },
+  providerCodeCompletionRequest(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerCodeCompletionRequest", { request });
+  },
+  providerWorktreeGenerateNames(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerWorktreeGenerateNames", { request });
+  },
+  providerMigrate(request?: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerMigrate", { request });
+  },
   openExternalUrl(request: unknown) {
     return ipcRenderer.invoke("desktop:invoke", "openExternalUrl", { request });
   },

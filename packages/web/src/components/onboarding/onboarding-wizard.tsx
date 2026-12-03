@@ -27,11 +27,18 @@ import { prefersReducedMotion } from "@/lib/reduce-motion";
 import { useTheme } from "@/hooks/useTheme";
 import { cn } from "@/lib/utils";
 import type {
-  AddModelRequest,
-  AddProviderModelsRequest,
-  DesktopProviderPickerPreset,
-  PreviewModelsRequest,
-  PreviewModelsResponse,
+  ProviderAuthBeginRequest,
+  ProviderAuthBeginResponse,
+  ProviderAuthCancelRequest,
+  ProviderAuthPollRequest,
+  ProviderAuthPollResponse,
+  ProviderConnectRequest,
+  ProviderConnectResponse,
+  ProviderContributionSummaryDto,
+  ProviderModelsAddRequest,
+  ProviderModelsAddResponse,
+  ProviderModelsRefreshRequest,
+  ProviderModelsRefreshResponse,
 } from "@/types";
 
 const ONBOARDING_LOGO_WIDTH_PX = 104;
@@ -83,22 +90,17 @@ type OnboardingWizardProps = {
   useTranslucency?: boolean;
   settings: SettingsFormState;
   onSavePatch: (patch: Partial<SettingsFormState>) => Promise<void>;
-  /** Preset picker rows from the host snapshot (provider list order + fallback labels). */
-  providerPickerPresets: readonly DesktopProviderPickerPreset[];
+  /** Provider catalog contributions from Daemon `provider.listCatalog`. */
+  providerCatalog: readonly ProviderContributionSummaryDto[];
   modelsBusy: boolean;
-  modelsPreviewBusy: boolean;
-  onAddModel: (request: AddModelRequest) => Promise<void>;
-  onAddProviderModels: (request: AddProviderModelsRequest) => Promise<void>;
-  onPreviewModels: (request: PreviewModelsRequest) => Promise<PreviewModelsResponse>;
-  onBeginChatGptOAuth?: (
-    request?: import("@spiritagent/api/types").BeginChatGptOAuthRequest,
-  ) => Promise<import("@spiritagent/api/types").BeginChatGptOAuthResponse>;
-  onCompleteChatGptOAuth?: (
-    request: import("@spiritagent/api/types").CompleteChatGptOAuthRequest,
-  ) => Promise<import("@spiritagent/api/types").CompleteChatGptOAuthResponse>;
-  onCancelChatGptOAuth?: (
-    request: import("@spiritagent/api/types").CancelChatGptOAuthRequest,
-  ) => Promise<{ ok: true }>;
+  onProviderConnect: (request: ProviderConnectRequest) => Promise<ProviderConnectResponse>;
+  onProviderModelsRefresh: (
+    request: ProviderModelsRefreshRequest,
+  ) => Promise<ProviderModelsRefreshResponse>;
+  onProviderModelsAdd: (request: ProviderModelsAddRequest) => Promise<ProviderModelsAddResponse>;
+  onProviderAuthBegin: (request: ProviderAuthBeginRequest) => Promise<ProviderAuthBeginResponse>;
+  onProviderAuthPoll: (request: ProviderAuthPollRequest) => Promise<ProviderAuthPollResponse>;
+  onProviderAuthCancel: (request: ProviderAuthCancelRequest) => Promise<{ ok: true }>;
   onOpenExternalUrl?: (url: string) => Promise<void>;
   /** Clicking Done: the host persists onboardingCompleted and closes the wizard. */
   onDone: () => void;
@@ -126,15 +128,14 @@ export function OnboardingWizard({
   useTranslucency = false,
   settings,
   onSavePatch,
-  providerPickerPresets,
+  providerCatalog,
   modelsBusy,
-  modelsPreviewBusy,
-  onAddModel,
-  onAddProviderModels,
-  onPreviewModels,
-  onBeginChatGptOAuth,
-  onCompleteChatGptOAuth,
-  onCancelChatGptOAuth,
+  onProviderConnect,
+  onProviderModelsRefresh,
+  onProviderModelsAdd,
+  onProviderAuthBegin,
+  onProviderAuthPoll,
+  onProviderAuthCancel,
   onOpenExternalUrl,
   onDone,
   onPhaseChange,
@@ -290,14 +291,13 @@ export function OnboardingWizard({
         return (
           <OnboardingConnectStep
             modelsBusy={modelsBusy}
-            modelsPreviewBusy={modelsPreviewBusy}
-            providerPickerPresets={providerPickerPresets}
-            onAddModel={onAddModel}
-            onAddProviderModels={onAddProviderModels}
-            onPreviewModels={onPreviewModels}
-            onBeginChatGptOAuth={onBeginChatGptOAuth}
-            onCompleteChatGptOAuth={onCompleteChatGptOAuth}
-            onCancelChatGptOAuth={onCancelChatGptOAuth}
+            providerCatalog={providerCatalog}
+            onProviderConnect={onProviderConnect}
+            onProviderModelsRefresh={onProviderModelsRefresh}
+            onProviderModelsAdd={onProviderModelsAdd}
+            onProviderAuthBegin={onProviderAuthBegin}
+            onProviderAuthPoll={onProviderAuthPoll}
+            onProviderAuthCancel={onProviderAuthCancel}
             onOpenExternalUrl={onOpenExternalUrl}
             onBack={() => goToStep(2)}
             onContinue={() => goToStep(4)}
@@ -547,14 +547,13 @@ function OnboardingAppearanceStep({
 /** Step 3: connect providers (skippable). */
 function OnboardingConnectStep({
   modelsBusy,
-  modelsPreviewBusy,
-  providerPickerPresets,
-  onAddModel,
-  onAddProviderModels,
-  onPreviewModels,
-  onBeginChatGptOAuth,
-  onCompleteChatGptOAuth,
-  onCancelChatGptOAuth,
+  providerCatalog,
+  onProviderConnect,
+  onProviderModelsRefresh,
+  onProviderModelsAdd,
+  onProviderAuthBegin,
+  onProviderAuthPoll,
+  onProviderAuthCancel,
   onOpenExternalUrl,
   onBack,
   onContinue,
@@ -563,20 +562,15 @@ function OnboardingConnectStep({
   freezeBottomFade = false,
 }: {
   modelsBusy: boolean;
-  modelsPreviewBusy: boolean;
-  providerPickerPresets: readonly DesktopProviderPickerPreset[];
-  onAddModel: (request: AddModelRequest) => Promise<void>;
-  onAddProviderModels: (request: AddProviderModelsRequest) => Promise<void>;
-  onPreviewModels: (request: PreviewModelsRequest) => Promise<PreviewModelsResponse>;
-  onBeginChatGptOAuth?: (
-    request?: import("@spiritagent/api/types").BeginChatGptOAuthRequest,
-  ) => Promise<import("@spiritagent/api/types").BeginChatGptOAuthResponse>;
-  onCompleteChatGptOAuth?: (
-    request: import("@spiritagent/api/types").CompleteChatGptOAuthRequest,
-  ) => Promise<import("@spiritagent/api/types").CompleteChatGptOAuthResponse>;
-  onCancelChatGptOAuth?: (
-    request: import("@spiritagent/api/types").CancelChatGptOAuthRequest,
-  ) => Promise<{ ok: true }>;
+  providerCatalog: readonly ProviderContributionSummaryDto[];
+  onProviderConnect: (request: ProviderConnectRequest) => Promise<ProviderConnectResponse>;
+  onProviderModelsRefresh: (
+    request: ProviderModelsRefreshRequest,
+  ) => Promise<ProviderModelsRefreshResponse>;
+  onProviderModelsAdd: (request: ProviderModelsAddRequest) => Promise<ProviderModelsAddResponse>;
+  onProviderAuthBegin: (request: ProviderAuthBeginRequest) => Promise<ProviderAuthBeginResponse>;
+  onProviderAuthPoll: (request: ProviderAuthPollRequest) => Promise<ProviderAuthPollResponse>;
+  onProviderAuthCancel: (request: ProviderAuthCancelRequest) => Promise<{ ok: true }>;
   onOpenExternalUrl?: (url: string) => Promise<void>;
   onBack: () => void;
   onContinue: () => void;
@@ -603,14 +597,13 @@ function OnboardingConnectStep({
     >
       <OnboardingConnectControls
         modelsBusy={modelsBusy}
-        modelsPreviewBusy={modelsPreviewBusy}
-        providerPickerPresets={providerPickerPresets}
-        onAddModel={onAddModel}
-        onAddProviderModels={onAddProviderModels}
-        onPreviewModels={onPreviewModels}
-        onBeginChatGptOAuth={onBeginChatGptOAuth}
-        onCompleteChatGptOAuth={onCompleteChatGptOAuth}
-        onCancelChatGptOAuth={onCancelChatGptOAuth}
+        providerCatalog={providerCatalog}
+        onProviderConnect={onProviderConnect}
+        onProviderModelsRefresh={onProviderModelsRefresh}
+        onProviderModelsAdd={onProviderModelsAdd}
+        onProviderAuthBegin={onProviderAuthBegin}
+        onProviderAuthPoll={onProviderAuthPoll}
+        onProviderAuthCancel={onProviderAuthCancel}
         onOpenExternalUrl={onOpenExternalUrl}
         onBottomFadeChange={onBottomFadeChange}
         pinnedBottomFade={pinnedBottomFade}

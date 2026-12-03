@@ -190,3 +190,39 @@ test("monochrome file contributions use the shared theme-aware icon renderer", (
   expect(icon?.style.backgroundColor).toBe("currentcolor");
   expect(container.querySelector("img")).toBeNull();
 });
+
+test("provider contributions render in the Providers group and hide provider-instance authorizations", () => {
+  const { getByText, queryByText } = render(
+    <MarketplaceContributionGroups
+      item={
+        {
+          id: "builtin/alpha-provider",
+          authorizations: [
+            {
+              id: "alpha-oauth",
+              displayName: "Alpha OAuth",
+              action: "authorize",
+              configured: false,
+              scope: "provider-instance",
+            },
+          ],
+        } as never
+      }
+      providerContributions={[
+        {
+          extensionId: "builtin/alpha-provider",
+          providerId: "alpha",
+          displayName: "Alpha Cloud",
+          featured: true,
+          connectForm: { fields: [] },
+          models: { catalog: true, manual: false },
+        },
+      ]}
+    />,
+  );
+
+  expect(getByText("Providers")).toBeTruthy();
+  expect(getByText("Alpha Cloud")).toBeTruthy();
+  expect(queryByText("Authorization")).toBeNull();
+  expect(queryByText("Alpha OAuth")).toBeNull();
+});

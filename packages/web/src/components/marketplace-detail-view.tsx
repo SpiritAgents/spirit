@@ -20,10 +20,15 @@ import {
   CONVERSATION_GUTTER_X,
   CONVERSATION_MESSAGE_LIST_MAX_W,
 } from "@/lib/conversation-layout-constants";
-import type { DesktopExtensionAuthorization, DesktopMarketplaceCatalogEntry } from "@/types";
+import type {
+  DesktopExtensionAuthorization,
+  DesktopMarketplaceCatalogEntry,
+  ProviderContributionSummaryDto,
+} from "@/types";
 
 type MarketplaceDetailViewProps = {
   item: DesktopMarketplaceCatalogEntry;
+  providerContributions?: readonly ProviderContributionSummaryDto[];
   onBack: () => void;
   /** True while this item's install or update is in flight. */
   itemActionBusy?: boolean;
@@ -43,6 +48,7 @@ type MarketplaceDetailViewProps = {
 
 export function MarketplaceDetailView({
   item,
+  providerContributions,
   onBack,
   itemActionBusy = false,
   installUnsupported = false,
@@ -54,6 +60,11 @@ export function MarketplaceDetailView({
   useTranslucency = false,
 }: MarketplaceDetailViewProps) {
   const { t } = useTranslation();
+  const providerInstanceAuthorizationIds = new Set(
+    (providerContributions ?? [])
+      .map((provider) => provider.authorization)
+      .filter((id): id is string => Boolean(id)),
+  );
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -151,6 +162,7 @@ export function MarketplaceDetailView({
                     onToggleEnabled={onToggleEnabled}
                     onRequestUninstall={onRequestUninstall}
                     onAuthorize={onAuthorize}
+                    providerInstanceAuthorizationIds={providerInstanceAuthorizationIds}
                   />
                 </>
               ) : installUnsupported ? (
@@ -183,7 +195,10 @@ export function MarketplaceDetailView({
             </div>
           </div>
 
-          <MarketplaceContributionGroups item={item} />
+          <MarketplaceContributionGroups
+            item={item}
+            providerContributions={providerContributions}
+          />
           <MarketplaceInformationSection item={item} />
         </div>
       </ScrollArea>

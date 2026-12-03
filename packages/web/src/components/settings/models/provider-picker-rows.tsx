@@ -1,61 +1,52 @@
-import { Sparkles } from "lucide-react";
-import { CUSTOM_PROVIDER_PRESET_ID } from "@spiritagent/agent-core/provider-presets";
-
-import {
-  providerLabelKey,
-  providerLabelMetadata,
-  type ProviderPickerPresetRow,
-} from "@spiritagent/ui/model-picker";
 import { RovingFocusItem } from "@/components/ui/roving-focus-group";
+import { ProviderIcon } from "@/components/settings/models/provider-icon";
+import { contributionSelectionKey } from "@/lib/provider-model-profiles";
+import type { ProviderContributionSummaryDto } from "@/types";
 
-/** Minimal signature compatible with react-i18next `t`, avoiding a direct dependency on the TFunction generic. */
-export type ProviderLabelTranslate = (key: string, options?: { defaultValue?: string }) => string;
-
-export type LocalizedProviderRow = {
+export type ProviderPickerRow = {
+  /** Stable selection key (`<extensionId>::<providerId>`). */
   id: string;
+  extensionId: string;
+  providerId: string;
   label: string;
   featured?: boolean;
+  iconDataUrl?: string;
+  iconMonochrome?: boolean;
+  contribution: ProviderContributionSummaryDto;
 };
 
-export function providerPickerLabel(
-  t: ProviderLabelTranslate,
-  providerId: string,
-  presets: readonly ProviderPickerPresetRow[],
-): string {
-  const { labelKey, fallbackLabel } = providerLabelMetadata(providerId, presets);
-  return String(t(labelKey, { defaultValue: fallbackLabel }));
+/** Maps Daemon-localized provider contributions into sorted picker rows. */
+export function providerRowsFromCatalog(
+  catalog: readonly ProviderContributionSummaryDto[],
+): ProviderPickerRow[] {
+  return catalog
+    .map((contribution) => ({
+      id: contributionSelectionKey(contribution),
+      extensionId: contribution.extensionId,
+      providerId: contribution.providerId,
+      label: contribution.displayName,
+      ...(contribution.featured ? { featured: true } : {}),
+      ...(contribution.iconDataUrl ? { iconDataUrl: contribution.iconDataUrl } : {}),
+      iconMonochrome: contribution.iconMonochrome,
+      contribution,
+    }))
+    .sort((left, right) => left.label.localeCompare(right.label));
 }
 
-/** Picker rows sorted by localized display name, independently of manifest order; custom stays last. */
-export function localizedProviderRows(
-  t: ProviderLabelTranslate,
-  presets: readonly ProviderPickerPresetRow[],
-): LocalizedProviderRow[] {
-  return [
-    ...presets
-      .map((preset) => ({
-        id: preset.id,
-        label: providerPickerLabel(t, preset.id, presets),
-        ...(preset.featured === true ? { featured: true } : {}),
-      }))
-      .sort((left, right) => left.label.localeCompare(right.label)),
-    {
-      id: CUSTOM_PROVIDER_PRESET_ID,
-      label: String(t(providerLabelKey(CUSTOM_PROVIDER_PRESET_ID), { defaultValue: "Custom" })),
-    },
-  ];
-}
-
-/** Live-filters by localized display name (case-insensitive); an empty query returns everything. */
+/** Live-filters by localized display name or provider ID (case-insensitive). */
 export function filterProviderRows(
-  rows: LocalizedProviderRow[],
+  rows: readonly ProviderPickerRow[],
   query: string,
-): LocalizedProviderRow[] {
+): ProviderPickerRow[] {
   const normalized = query.trim().toLowerCase();
   if (!normalized) {
-    return rows;
+    return [...rows];
   }
-  return rows.filter((row) => row.label.toLowerCase().includes(normalized));
+  return rows.filter(
+    (row) =>
+      row.label.toLowerCase().includes(normalized) ||
+      row.providerId.toLowerCase().includes(normalized),
+  );
 }
 
 /** Provider row button shared by the settings-page picker and the OOBE list. */
@@ -63,20 +54,20 @@ export function ProviderPickerRowButton({
   row,
   onSelect,
 }: {
-  row: LocalizedProviderRow;
-  onSelect: (id: string) => void;
+  row: ProviderPickerRow;
+  onSelect: (contribution: ProviderContributionSummaryDto) => void;
 }) {
   return (
     <RovingFocusItem asChild tabStopId={row.id}>
       <button
         type="button"
         className="flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-sm outline-none hover:bg-overlay-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50"
-        onClick={() => onSelect(row.id)}
+        onClick={() => onSelect(row.contribution)}
       >
-        <Sparkles
-          aria-hidden
-          className="size-4 shrink-0 text-muted-foreground"
-          strokeWidth={1.75}
+        <ProviderIcon
+          iconDataUrl={row.iconDataUrl}
+          monochrome={row.iconMonochrome}
+          className="size-4 text-foreground"
         />
         <span className="min-w-0 flex-1 truncate">{row.label}</span>
       </button>

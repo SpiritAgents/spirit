@@ -1,70 +1,98 @@
-import type { ModelPickerRuntime } from "./runtime.js";
 import type {
-  ModelEffortSelection,
-  ModelReasoningMode,
-  ModelServiceTier,
-  ModelPickerModelProfile,
+  EffortToken,
   ModelCatalogEntry,
+  ModelEffortSelection,
+  ModelPickerModelProfile,
+  ModelPickerProfile,
+  ModelServiceTier,
+  ModelServiceTierProfile,
 } from "./types.js";
 
-/** Catalog metadata fallback for a model whose entry has not been refreshed with tiers yet. */
-type ServiceTierCatalogEntry = Pick<ModelCatalogEntry, "serviceTiers"> | undefined;
-
-/** Picker controls come only from effective model declarations, never provider or model-name inference. */
+/** Picker controls derive exclusively from resolved neutral ModelProfile declarations. */
 type DeclaredControlModel = Pick<
   ModelPickerModelProfile,
-  | "supportedReasoningEfforts"
-  | "supportedReasoningModes"
-  | "serviceTiers"
-  | "serviceTier"
-  | "reasoningEffort"
-  | "reasoningMode"
-  | "effortSemantics"
+  | "profile"
+  | "profileSource"
   | "effort"
-  | "supportedEfforts"
-  | "supportsThinkingSwitch"
-  | "supportsThinkingType"
   | "thinkingEnabled"
-  | "thinkingSwitch"
+  | "serviceTier"
+  | "mode"
+  | "knobsError"
+  | "knobsErrorField"
+  | "capabilities"
+  | "contextLength"
+  | "outputLimit"
 >;
 
-/** The thinking toggle shows only when the model declares the switch; `only` means always-on (hidden). */
-export function showsThinkingSwitchControl(model: DeclaredControlModel): boolean {
-  return model.supportsThinkingSwitch === true && model.supportsThinkingType !== "only";
+type NeutralCatalogProfile =
+  | Pick<
+      ModelCatalogEntry,
+      | "capabilities"
+      | "effort"
+      | "thinking"
+      | "serviceTiers"
+      | "modes"
+      | "contextLength"
+      | "outputLimit"
+    >
+  | undefined;
+
+/**
+ * Resolves the neutral ModelProfile for a model.
+ * Returns `undefined` when capabilities are explicitly unknown — in that state, all knob controls
+ * stay hidden and no knob values are transmitted.
+ */
+export function resolveNeutralModelProfile(
+  model: DeclaredControlModel,
+  catalogEntry?: NeutralCatalogProfile,
+): ModelPickerProfile | undefined {
+  if (model.profileSource === "unknown") {
+    return undefined;
+  }
+  const base = model.profile;
+  const capabilities = base?.capabilities ?? model.capabilities ?? catalogEntry?.capabilities;
+  const effort = base?.effort ?? catalogEntry?.effort;
+  const thinking = base?.thinking ?? catalogEntry?.thinking;
+  const serviceTiers = base?.serviceTiers ?? catalogEntry?.serviceTiers;
+  const modes = base?.modes ?? catalogEntry?.modes;
+  const contextLength = base?.contextLength ?? model.contextLength ?? catalogEntry?.contextLength;
+  const outputLimit = base?.outputLimit ?? model.outputLimit ?? catalogEntry?.outputLimit;
+
+  if (
+    base === undefined &&
+    capabilities === undefined &&
+    effort === undefined &&
+    thinking === undefined &&
+    serviceTiers === undefined &&
+    modes === undefined &&
+    contextLength === undefined &&
+    outputLimit === undefined
+  ) {
+    return undefined;
+  }
+
+  return {
+    ...base,
+    ...(capabilities !== undefined ? { capabilities } : {}),
+    ...(effort !== undefined ? { effort } : {}),
+    ...(thinking !== undefined ? { thinking } : {}),
+    ...(serviceTiers !== undefined ? { serviceTiers } : {}),
+    ...(modes !== undefined ? { modes } : {}),
+    ...(contextLength !== undefined ? { contextLength } : {}),
+    ...(outputLimit !== undefined ? { outputLimit } : {}),
+  };
 }
 
-export function effectiveThinkingEnabled(
-  runtime: ModelPickerRuntime,
+export function isModelProfileUnknown(
   model: DeclaredControlModel,
+  catalogEntry?: NeutralCatalogProfile,
 ): boolean {
-  return (
-    runtime.resolveThinkingSwitchState({
-      ...(model.thinkingEnabled !== undefined
-        ? { vendorExtendedThinking: model.thinkingEnabled }
-        : {}),
-      ...(model.thinkingSwitch !== undefined ? { thinkingSwitch: model.thinkingSwitch } : {}),
-      ...(model.effortSemantics === "output" && model.effort !== undefined
-        ? { effort: model.effort }
-        : {}),
-    }) === "on"
-  );
-}
-
-export function thinkingSwitchForcedOn(
-  runtime: ModelPickerRuntime,
-  model: DeclaredControlModel,
-): boolean {
-  const preferredOff =
-    model.thinkingEnabled === false ||
-    (model.thinkingEnabled === undefined && model.thinkingSwitch?.defaultState === "off");
-  return (
-    model.effortSemantics === "output" && preferredOff && effectiveThinkingEnabled(runtime, model)
-  );
+  return resolveNeutralModelProfile(model, catalogEntry) === undefined;
 }
 
 export type ModelEffortOption = { value: ModelEffortSelection; label: string };
 
-const EFFORT_OPTION_LABELS: Record<string, string> = {
+const EFFORT_OPTION_LABELS: Record<EffortToken, string> = {
   default: "Default",
   none: "None",
   minimal: "Minimal",
@@ -76,107 +104,269 @@ const EFFORT_OPTION_LABELS: Record<string, string> = {
 };
 
 export function modelEffortOptionLabel(value: string): string {
-  return EFFORT_OPTION_LABELS[value] ?? value;
-}
-
-export function modelEffortControlLabelKind(
-  model: Pick<DeclaredControlModel, "effortSemantics">,
-): "effort" | "reasoningEffort" {
-  return model.effortSemantics === "output" ? "effort" : "reasoningEffort";
+  return EFFORT_OPTION_LABELS[value as EffortToken] ?? value;
 }
 
 export function configuredModelEffort(
   model: DeclaredControlModel,
 ): ModelEffortSelection | undefined {
-  return model.effortSemantics === "output" ? model.effort : model.reasoningEffort;
+  return model.effort;
 }
 
 export function selectedModelEffort(model: DeclaredControlModel): ModelEffortSelection {
-  return configuredModelEffort(model) ?? "default";
+  return model.effort ?? "default";
 }
 
-export function modelEffortPreference(
-  model: Pick<DeclaredControlModel, "effortSemantics">,
-  effort: ModelEffortSelection | undefined,
-): Pick<ModelPickerModelProfile, "effort" | "reasoningEffort"> {
-  if (effort === undefined) {
-    return {};
+/** Declared unified effort options for the picker, with the neutral Default row first. */
+export function declaredEffortOptions(
+  model: DeclaredControlModel,
+  catalogEntry?: NeutralCatalogProfile,
+): ModelEffortOption[] {
+  const profile = resolveNeutralModelProfile(model, catalogEntry);
+  if (!profile) {
+    return [];
   }
-  return model.effortSemantics === "output"
-    ? { effort: effort as NonNullable<ModelPickerModelProfile["effort"]> }
-    : { reasoningEffort: effort as NonNullable<ModelPickerModelProfile["reasoningEffort"]> };
-}
-
-/** Declared effort options for the picker, with the wire-neutral Default row first. */
-export function declaredEffortOptions(model: DeclaredControlModel): ModelEffortOption[] {
-  const output = model.effortSemantics === "output";
-  const declared: readonly ModelEffortSelection[] = output
-    ? (model.supportedEfforts ?? [])
-    : (model.supportedReasoningEfforts ?? []);
+  const declared = (profile.effort?.values ?? []).filter((value) => value !== "default");
   if (declared.length === 0) {
     return [];
   }
-  const defaultLabel = EFFORT_OPTION_LABELS["default"]!;
+  const seen = new Set<EffortToken>();
+  const unique: EffortToken[] = [];
+  for (const value of declared) {
+    if (!seen.has(value)) {
+      seen.add(value);
+      unique.push(value);
+    }
+  }
   return [
-    { value: "default", label: defaultLabel },
-    ...declared.map((value) => ({ value, label: modelEffortOptionLabel(value) })),
+    { value: "default", label: EFFORT_OPTION_LABELS.default },
+    ...unique.map((value) => ({ value, label: modelEffortOptionLabel(value) })),
   ];
 }
 
-export function showsEffortControl(model: DeclaredControlModel): boolean {
-  return declaredEffortOptions(model).length > 1;
+export function isEffortOutOfRange(
+  model: DeclaredControlModel,
+  catalogEntry?: NeutralCatalogProfile,
+): boolean {
+  const profile = resolveNeutralModelProfile(model, catalogEntry);
+  if (!profile) {
+    return false;
+  }
+  if (model.knobsErrorField === "effort") {
+    return true;
+  }
+  if (model.effort === undefined || model.effort === "default") {
+    return false;
+  }
+  const allowed = profile.effort?.values ?? [];
+  return allowed.length === 0 || !allowed.includes(model.effort);
+}
+
+export function showsEffortControl(
+  model: DeclaredControlModel,
+  catalogEntry?: NeutralCatalogProfile,
+): boolean {
+  if (isModelProfileUnknown(model, catalogEntry)) {
+    return false;
+  }
+  return (
+    declaredEffortOptions(model, catalogEntry).length > 1 || isEffortOutOfRange(model, catalogEntry)
+  );
 }
 
 export function modelEffortTriggerLabel(
   model: DeclaredControlModel,
   selection?: ModelEffortSelection,
+  catalogEntry?: NeutralCatalogProfile,
 ): string | undefined {
-  if (!showsEffortControl(model)) {
+  if (!showsEffortControl(model, catalogEntry)) {
     return undefined;
   }
   const selected = selection ?? selectedModelEffort(model);
-  if (model.effortSemantics === "output") {
-    return declaredEffortOptions(model).find((option) => option.value === selected)?.label;
-  }
-  return selected !== "default" ? modelEffortOptionLabel(selected) : undefined;
+  return modelEffortOptionLabel(selected);
 }
 
-/** `standard` or absent sends nothing on the wire; the control needs a declared `pro` option. */
-export function showsReasoningModeControl(model: DeclaredControlModel): boolean {
-  return (model.supportedReasoningModes ?? []).includes("pro");
-}
-
-export function effectiveReasoningMode(model: DeclaredControlModel): ModelReasoningMode {
-  return model.reasoningMode === "pro" && showsReasoningModeControl(model) ? "pro" : "standard";
-}
-
-/** Declared service tier options: the simple list form, or the literal map's keys. */
-export function declaredServiceTierOptions(
+/** Thinking toggle shows only when the neutral profile declares `{ switchable: true }`; `{ always: true }` stays hidden. */
+export function showsThinkingSwitchControl(
   model: DeclaredControlModel,
-  catalogEntry?: ServiceTierCatalogEntry,
-): ModelServiceTier[] {
-  const tiers = model.serviceTiers ?? catalogEntry?.serviceTiers;
-  if (!tiers) {
+  catalogEntry?: NeutralCatalogProfile,
+): boolean {
+  const profile = resolveNeutralModelProfile(model, catalogEntry);
+  if (!profile?.thinking) {
+    return false;
+  }
+  return "switchable" in profile.thinking && profile.thinking.switchable === true;
+}
+
+export function isThinkingOutOfRange(
+  model: DeclaredControlModel,
+  catalogEntry?: NeutralCatalogProfile,
+): boolean {
+  const profile = resolveNeutralModelProfile(model, catalogEntry);
+  if (!profile) {
+    return false;
+  }
+  if (model.knobsErrorField === "thinkingEnabled") {
+    return true;
+  }
+  return !profile.thinking && model.thinkingEnabled !== undefined;
+}
+
+export function effectiveThinkingEnabled(
+  model: DeclaredControlModel,
+  catalogEntry?: NeutralCatalogProfile,
+): boolean {
+  const profile = resolveNeutralModelProfile(model, catalogEntry);
+  if (!profile?.thinking) {
+    return false;
+  }
+  if ("always" in profile.thinking && profile.thinking.always) {
+    return true;
+  }
+  if ("switchable" in profile.thinking && profile.thinking.switchable) {
+    const effort =
+      model.effort !== undefined && model.effort !== "default" ? model.effort : undefined;
+    if (effort !== undefined && profile.thinking.blockedEfforts?.includes(effort) === true) {
+      return true;
+    }
+    if (model.thinkingEnabled !== undefined) {
+      return model.thinkingEnabled;
+    }
+    return (profile.thinking.defaultState ?? "on") === "on";
+  }
+  return false;
+}
+
+export function thinkingSwitchForcedOn(
+  model: DeclaredControlModel,
+  catalogEntry?: NeutralCatalogProfile,
+): boolean {
+  const profile = resolveNeutralModelProfile(model, catalogEntry);
+  if (!profile?.thinking || !("switchable" in profile.thinking) || !profile.thinking.switchable) {
+    return false;
+  }
+  const effort =
+    model.effort !== undefined && model.effort !== "default" ? model.effort : undefined;
+  const blockedByEffort =
+    effort !== undefined && profile.thinking.blockedEfforts?.includes(effort) === true;
+  if (!blockedByEffort) {
+    return false;
+  }
+  const preferredOff =
+    model.thinkingEnabled === false ||
+    (model.thinkingEnabled === undefined && profile.thinking.defaultState === "off");
+  return preferredOff && effectiveThinkingEnabled(model, catalogEntry);
+}
+
+/** Declared profile modes (generic replacement for reasoningMode). */
+export function declaredModeOptions(
+  model: DeclaredControlModel,
+  catalogEntry?: NeutralCatalogProfile,
+): string[] {
+  const profile = resolveNeutralModelProfile(model, catalogEntry);
+  if (!profile?.modes?.length) {
     return [];
   }
-  return Array.isArray(tiers) ? [...tiers] : (Object.keys(tiers) as ModelServiceTier[]);
+  return [...profile.modes];
+}
+
+export function isModeOutOfRange(
+  model: DeclaredControlModel,
+  catalogEntry?: NeutralCatalogProfile,
+): boolean {
+  const profile = resolveNeutralModelProfile(model, catalogEntry);
+  if (!profile) {
+    return false;
+  }
+  if (model.knobsErrorField === "mode") {
+    return true;
+  }
+  if (model.mode === undefined) {
+    return false;
+  }
+  const allowed = profile.modes ?? [];
+  return allowed.length === 0 || !allowed.includes(model.mode);
+}
+
+export function showsModeControl(
+  model: DeclaredControlModel,
+  catalogEntry?: NeutralCatalogProfile,
+): boolean {
+  if (isModelProfileUnknown(model, catalogEntry)) {
+    return false;
+  }
+  return (
+    declaredModeOptions(model, catalogEntry).length > 1 || isModeOutOfRange(model, catalogEntry)
+  );
+}
+
+export function selectedModelMode(
+  model: DeclaredControlModel,
+  catalogEntry?: NeutralCatalogProfile,
+): string | undefined {
+  if (model.mode !== undefined) {
+    return model.mode;
+  }
+  return declaredModeOptions(model, catalogEntry)[0];
+}
+
+/** Neutral declared service tier entries (`ModelServiceTierProfile[]`). */
+export function declaredServiceTierProfiles(
+  model: DeclaredControlModel,
+  catalogEntry?: NeutralCatalogProfile,
+): ModelServiceTierProfile[] {
+  const profile = resolveNeutralModelProfile(model, catalogEntry);
+  if (!profile?.serviceTiers?.length) {
+    return [];
+  }
+  return [...profile.serviceTiers];
+}
+
+export function declaredServiceTierOptions(
+  model: DeclaredControlModel,
+  catalogEntry?: NeutralCatalogProfile,
+): ModelServiceTier[] {
+  return declaredServiceTierProfiles(model, catalogEntry).map((entry) => entry.id);
+}
+
+export function isServiceTierOutOfRange(
+  model: DeclaredControlModel,
+  catalogEntry?: NeutralCatalogProfile,
+): boolean {
+  const profile = resolveNeutralModelProfile(model, catalogEntry);
+  if (!profile) {
+    return false;
+  }
+  if (model.knobsErrorField === "serviceTier") {
+    return true;
+  }
+  if (model.serviceTier === undefined) {
+    return false;
+  }
+  const options = declaredServiceTierOptions(model, catalogEntry);
+  return options.length === 0 || !options.includes(model.serviceTier);
 }
 
 export type DeclaredServiceTierControlKind = "select" | "fast-switch" | "priority-switch" | "none";
 
 /**
  * A binary Default-plus-one-tier choice renders as a switch named by the non-default tier;
- * anything with three or more options (or a single non-default tier) keeps the dropdown.
+ * three or more options (or an out-of-range stored tier) keep the dropdown.
  */
 export function declaredServiceTierControlKind(
   model: DeclaredControlModel,
-  catalogEntry?: ServiceTierCatalogEntry,
+  catalogEntry?: NeutralCatalogProfile,
 ): DeclaredServiceTierControlKind {
-  const options = declaredServiceTierOptions(model, catalogEntry);
-  if (options.length === 0) {
+  if (isModelProfileUnknown(model, catalogEntry)) {
     return "none";
   }
-  // A lone non-default tier (literal map form, e.g. Anthropic native Fast) renders as a switch.
+  const options = declaredServiceTierOptions(model, catalogEntry);
+  if (options.length === 0) {
+    return isServiceTierOutOfRange(model, catalogEntry) ? "select" : "none";
+  }
+  if (isServiceTierOutOfRange(model, catalogEntry)) {
+    return "select";
+  }
   if (options.length === 1 && (options[0] === "fast" || options[0] === "priority")) {
     return options[0] === "fast" ? "fast-switch" : "priority-switch";
   }
@@ -193,45 +383,45 @@ export function declaredServiceTierControlKind(
 
 export function showsServiceTierControl(
   model: DeclaredControlModel,
-  catalogEntry?: ServiceTierCatalogEntry,
+  catalogEntry?: NeutralCatalogProfile,
 ): boolean {
   return declaredServiceTierControlKind(model, catalogEntry) !== "none";
 }
 
 export function declaredServiceTierMaxInputTokens(
-  runtime: ModelPickerRuntime,
   model: DeclaredControlModel,
   tier: ModelServiceTier,
-  catalogEntry?: ServiceTierCatalogEntry,
+  catalogEntry?: NeutralCatalogProfile,
 ): number | undefined {
-  return runtime.serviceTierMaxInputTokens(model.serviceTiers ?? catalogEntry?.serviceTiers, tier);
+  return declaredServiceTierProfiles(model, catalogEntry).find((entry) => entry.id === tier)
+    ?.maxInputTokens;
 }
 
 export function isDeclaredServiceTierAvailable(
-  runtime: ModelPickerRuntime,
   model: DeclaredControlModel,
   tier: ModelServiceTier,
-  catalogEntry?: ServiceTierCatalogEntry,
+  catalogEntry?: NeutralCatalogProfile,
   lastInputTokens?: number,
 ): boolean {
-  return runtime.isServiceTierAvailableForInputTokens(
-    model.serviceTiers ?? catalogEntry?.serviceTiers,
-    tier,
-    lastInputTokens,
+  const maxInputTokens = declaredServiceTierMaxInputTokens(model, tier, catalogEntry);
+  return (
+    maxInputTokens === undefined ||
+    lastInputTokens === undefined ||
+    lastInputTokens <= maxInputTokens
   );
 }
 
-/** Displayed effective tier: the declared preference, or `default` when a limit makes it unavailable. */
+/** Displayed effective tier: the declared preference, or `default` when a token limit excludes it. */
 export function effectiveDeclaredServiceTier(
-  runtime: ModelPickerRuntime,
   model: DeclaredControlModel,
-  catalogEntry?: ServiceTierCatalogEntry,
+  catalogEntry?: NeutralCatalogProfile,
   lastInputTokens?: number,
 ): ModelServiceTier | undefined {
-  const options = declaredServiceTierOptions(model, catalogEntry);
-  if (options.length === 0) {
+  const tiers = declaredServiceTierProfiles(model, catalogEntry);
+  if (tiers.length === 0) {
     return undefined;
   }
+  const options = tiers.map((entry) => entry.id);
   const preferred =
     model.serviceTier !== undefined && options.includes(model.serviceTier)
       ? model.serviceTier
@@ -241,24 +431,41 @@ export function effectiveDeclaredServiceTier(
   if (preferred === undefined) {
     return undefined;
   }
-  return runtime.resolveEffectiveServiceTier({
-    serviceTier: preferred,
-    serviceTiers: model.serviceTiers ?? catalogEntry?.serviceTiers,
-    ...(lastInputTokens !== undefined ? { lastInputTokens } : {}),
-  });
+  if (isDeclaredServiceTierAvailable(model, preferred, catalogEntry, lastInputTokens)) {
+    return preferred;
+  }
+  if (
+    options.includes("default") &&
+    isDeclaredServiceTierAvailable(model, "default", catalogEntry, lastInputTokens)
+  ) {
+    return "default";
+  }
+  return undefined;
 }
 
 /** Tiers that get a gray trigger suffix on the picker button; `auto`/`default` add nothing. */
 export function serviceTierTriggerSuffixTier(
   tier: ModelServiceTier | undefined,
 ): ModelServiceTier | undefined {
-  switch (tier) {
-    case "fast":
-    case "flex":
-    case "priority":
-    case "ultrafast":
-      return tier;
-    default:
-      return undefined;
+  if (!tier || tier === "auto" || tier === "default") {
+    return undefined;
   }
+  return tier;
+}
+
+/** True when any stored knob selection violates the model's resolved profile. */
+export function hasOutOfRangeKnobSelection(
+  model: DeclaredControlModel,
+  catalogEntry?: NeutralCatalogProfile,
+): boolean {
+  if (isModelProfileUnknown(model, catalogEntry)) {
+    return false;
+  }
+  return (
+    isEffortOutOfRange(model, catalogEntry) ||
+    isThinkingOutOfRange(model, catalogEntry) ||
+    isModeOutOfRange(model, catalogEntry) ||
+    isServiceTierOutOfRange(model, catalogEntry) ||
+    Boolean(model.knobsError)
+  );
 }

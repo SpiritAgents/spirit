@@ -5,10 +5,14 @@ import "./setup";
 import { render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { ModelPickerMenu } from "@spiritagent/ui/model-picker";
+import {
+  ModelPickerMenu,
+  type ModelCatalogHint,
+  type ModelPickerModelProfile,
+  type ModelServiceTierProfile,
+} from "@spiritagent/ui/model-picker";
 import { UiTestProviders } from "./ui-test-providers";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import type { DesktopModelCatalogHint, ModelProfileSnapshot, ModelRef } from "@/types";
 
 const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
 
@@ -29,31 +33,41 @@ afterEach(() => {
   HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
 });
 
-const OPENAI_TIERS = ["auto", "default", "flex", "fast"] as const;
+const STANDARD_TIERS: readonly ModelServiceTierProfile[] = [
+  { id: "auto" },
+  { id: "default" },
+  { id: "flex" },
+  { id: "fast" },
+];
 
-function triggerModel(overrides: Partial<ModelProfileSnapshot> = {}): ModelProfileSnapshot {
-  const name = overrides.name ?? "gpt-5";
-  const providerId = overrides.providerId ?? "openai";
+function triggerModel(
+  overrides: Partial<ModelPickerModelProfile> & {
+    serviceTiers?: readonly ModelServiceTierProfile[] | undefined;
+  } = {},
+): ModelPickerModelProfile {
+  const { serviceTiers, profile, ...rest } = overrides;
+  const name = rest.name ?? "model-5";
+  const providerId = rest.providerId ?? "provider-a";
+  const tiers = "serviceTiers" in overrides ? serviceTiers : STANDARD_TIERS;
   return {
     name,
-    apiBase: "https://api.openai.com/v1",
-    reasoningEffort: "medium",
+    apiBase: "https://provider.example/v1",
+    effort: "medium",
     providerId,
     ref: { providerId, name },
-    supportedReasoningEfforts: ["minimal", "low", "medium", "high"],
-    serviceTiers: [...OPENAI_TIERS],
-    transportKind: "openai-compatible",
-    ...overrides,
+    profile: {
+      capabilities: ["languageModel"],
+      effort: { values: ["minimal", "low", "medium", "high"] },
+      ...(tiers ? { serviceTiers: tiers } : {}),
+      ...profile,
+    },
+    ...rest,
   };
 }
 
-function modelRefOf(model: ModelProfileSnapshot): ModelRef {
-  return model.ref;
-}
-
 function renderPickerTrigger(
-  model: ModelProfileSnapshot,
-  catalogHints?: DesktopModelCatalogHint[],
+  model: ModelPickerModelProfile,
+  catalogHints?: ModelCatalogHint[],
 ): HTMLElement {
   render(
     <UiTestProviders>
@@ -61,7 +75,7 @@ function renderPickerTrigger(
         <ModelPickerMenu
           models={[model]}
           {...(catalogHints ? { catalogHints } : {})}
-          activeModelRef={modelRefOf(model)}
+          activeModelRef={model.ref}
           onModelSelect={() => {}}
         />
       </TooltipProvider>
@@ -70,33 +84,34 @@ function renderPickerTrigger(
   return screen.getByRole("button", { name: "Select Model" });
 }
 
-test("Claude output effort shows Default without sending a selection", () => {
+test("unset effort shows Default without sending a selection", () => {
   const trigger = renderPickerTrigger(
     triggerModel({
-      name: "claude-opus-4.8",
-      providerId: "anthropic",
-      reasoningEffort: undefined,
-      supportedReasoningEfforts: undefined,
-      effortSemantics: "output",
-      supportedEfforts: ["low", "medium", "high", "xhigh", "max"],
-      defaultEffort: "high",
+      name: "alpha-pro",
+      providerId: "provider-b",
+      effort: undefined,
+      profile: {
+        capabilities: ["languageModel"],
+        effort: { values: ["low", "medium", "high", "xhigh", "max"], default: "high" },
+        serviceTiers: STANDARD_TIERS,
+      },
     }),
   );
   expect(trigger.textContent).toContain("Default");
   expect(trigger.textContent).not.toContain("Default (");
 });
 
-test("a selected Claude output effort replaces the default trigger label", () => {
+test("a selected effort replaces the default trigger label", () => {
   const trigger = renderPickerTrigger(
     triggerModel({
-      name: "claude-opus-4.8",
-      providerId: "anthropic",
-      reasoningEffort: undefined,
-      supportedReasoningEfforts: undefined,
-      effortSemantics: "output",
+      name: "alpha-pro",
+      providerId: "provider-b",
       effort: "xhigh",
-      supportedEfforts: ["low", "medium", "high", "xhigh", "max"],
-      defaultEffort: "high",
+      profile: {
+        capabilities: ["languageModel"],
+        effort: { values: ["low", "medium", "high", "xhigh", "max"], default: "high" },
+        serviceTiers: STANDARD_TIERS,
+      },
     }),
   );
   expect(trigger.textContent).toContain("Extra High");
@@ -116,9 +131,9 @@ test("a Flex tier appends the Flex suffix to the trigger label", () => {
 test("an Ultrafast tier appends the Ultrafast suffix after the effort label", () => {
   const trigger = renderPickerTrigger(
     triggerModel({
-      name: "gpt-6-astra",
+      name: "model-6",
       serviceTier: "ultrafast",
-      serviceTiers: [...OPENAI_TIERS, "ultrafast"],
+      serviceTiers: [...STANDARD_TIERS, { id: "ultrafast" }],
     }),
   );
   const text = trigger.textContent ?? "";
@@ -133,7 +148,7 @@ test("Auto, Default, and unset tiers add no trigger suffix", () => {
         <TooltipProvider>
           <ModelPickerMenu
             models={[triggerModel(serviceTier === undefined ? {} : { serviceTier })]}
-            activeModelRef={{ providerId: "openai", name: "gpt-5" }}
+            activeModelRef={{ providerId: "provider-a", name: "model-5" }}
             onModelSelect={() => {}}
           />
         </TooltipProvider>
@@ -150,10 +165,10 @@ test("Auto, Default, and unset tiers add no trigger suffix", () => {
 test("a Priority tier appends the Priority suffix", () => {
   const trigger = renderPickerTrigger(
     triggerModel({
-      name: "grok-4",
-      providerId: "xai",
+      name: "priority-model",
+      providerId: "provider-c",
       serviceTier: "priority",
-      serviceTiers: ["default", "priority"],
+      serviceTiers: [{ id: "default" }, { id: "priority" }],
     }),
   );
   expect(trigger.textContent).toContain("Priority");
@@ -163,16 +178,21 @@ test("the suffix resolves declared tiers from the catalog hint when the model la
   const model = triggerModel({
     name: "my-gateway-model",
     apiBase: "https://gateway.example/v1",
-    providerId: "openrouter",
+    providerId: "gateway",
     serviceTier: "fast",
     serviceTiers: undefined,
   });
-  const catalogHints: DesktopModelCatalogHint[] = [
+  const catalogHints: ModelCatalogHint[] = [
     {
-      providerId: "openrouter",
+      providerId: "gateway",
       apiBase: "https://gateway.example/v1",
       modelIds: ["my-gateway-model"],
-      modelCatalog: [{ id: "my-gateway-model", serviceTiers: ["default", "flex", "fast"] }],
+      modelCatalog: [
+        {
+          id: "my-gateway-model",
+          serviceTiers: [{ id: "default" }, { id: "flex" }, { id: "fast" }],
+        },
+      ],
       fetchedAtUnixMs: 1,
     },
   ];
@@ -186,7 +206,7 @@ test("a model without declared tiers anywhere hides the suffix", () => {
     triggerModel({
       name: "my-gateway-model",
       apiBase: "https://gateway.example/v1",
-      providerId: "openrouter",
+      providerId: "gateway",
       serviceTier: "fast",
       serviceTiers: undefined,
     }),
@@ -194,14 +214,13 @@ test("a model without declared tiers anywhere hides the suffix", () => {
   expect(trigger.textContent).not.toContain("Fast");
 });
 
-test("an Anthropic model with the stored fast tier shows the Fast suffix", () => {
+test("a single fast-tier switch model with stored fast tier shows the Fast suffix", () => {
   const trigger = renderPickerTrigger(
     triggerModel({
-      name: "claude-opus-4-8",
-      providerId: "anthropic",
-      transportKind: "anthropic",
+      name: "fast-switch-model",
+      providerId: "provider-b",
       serviceTier: "fast",
-      serviceTiers: { fast: { headers: { "anthropic-beta": "fast-mode-2026-02-01" } } },
+      serviceTiers: [{ id: "fast" }],
     }),
   );
   expect(trigger.textContent).toContain("Fast");

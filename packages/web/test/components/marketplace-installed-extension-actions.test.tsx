@@ -91,4 +91,68 @@ describe("MarketplaceInstalledExtensionActions", () => {
     expect(getByRole("menuitem", { name: "OAuth Authorization Options" })).toBeTruthy();
     expect(getByRole("menuitem", { name: "DevOps Authorization Options" })).toBeTruthy();
   });
+
+  test("provider-instance scoped authorizations are hidden from extension details actions", () => {
+    const item = {
+      id: "builtin/provider-oauth",
+      enabled: true,
+      installed: true,
+      authorizations: [
+        {
+          id: "provider-oauth",
+          displayName: "Provider OAuth",
+          action: "authorize",
+          configured: false,
+          scope: "provider-instance",
+        },
+        {
+          id: "workspace-auth",
+          displayName: "Workspace Auth",
+          action: "authorize",
+          configured: false,
+        },
+      ],
+    } as unknown as DesktopMarketplaceCatalogEntry;
+    const { getByRole, queryByRole } = render(
+      <MarketplaceInstalledExtensionActions
+        item={item}
+        authorizationVariant="outline"
+        onAuthorize={vi.fn()}
+        onToggleEnabled={vi.fn()}
+        onRequestUninstall={vi.fn()}
+      />,
+    );
+
+    // Only the non-provider-instance authorization is exposed as primary action
+    expect(getByRole("button", { name: "Authorize" })).toBeTruthy();
+    expect(queryByRole("button", { name: "Authorize Provider OAuth" })).toBeNull();
+  });
+
+  test("authorizations listed in providerInstanceAuthorizationIds are hidden", () => {
+    const item = {
+      id: "builtin/provider-oauth",
+      enabled: true,
+      installed: true,
+      authorizations: [
+        {
+          id: "instance-oauth",
+          displayName: "Instance OAuth",
+          action: "authorize",
+          configured: false,
+        },
+      ],
+    } as DesktopMarketplaceCatalogEntry;
+    const { queryByRole } = render(
+      <MarketplaceInstalledExtensionActions
+        item={item}
+        providerInstanceAuthorizationIds={new Set(["instance-oauth"])}
+        authorizationVariant="outline"
+        onAuthorize={vi.fn()}
+        onToggleEnabled={vi.fn()}
+        onRequestUninstall={vi.fn()}
+      />,
+    );
+
+    expect(queryByRole("button", { name: "Authorize" })).toBeNull();
+  });
 });
