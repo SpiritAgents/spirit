@@ -1,10 +1,13 @@
 import { Fragment, type CSSProperties } from "react";
 import type { TokensResult } from "shiki";
 
-import { cn } from "../cn.js";
-
 type HighlightResult = TokensResult;
 type HighlightToken = TokensResult["tokens"][number][number];
+
+const HIGHLIGHT_TOKEN_CLASS =
+  "text-[var(--sdm-c,inherit)] dark:text-[var(--shiki-dark,var(--sdm-c,inherit))]";
+const HIGHLIGHT_TOKEN_BG_CLASS =
+  "text-[var(--sdm-c,inherit)] dark:text-[var(--shiki-dark,var(--sdm-c,inherit))] bg-[var(--sdm-tbg)] dark:bg-[var(--shiki-dark-bg,var(--sdm-tbg))]";
 
 /** Same as the Streamdown default CodeBlock: strips trailing newlines to avoid an extra blank token line */
 export function trimTrailingNewlines(code: string): string {
@@ -38,6 +41,58 @@ export function plainHighlightResult(code: string): HighlightResult {
         offset: 0,
       },
     ]),
+  };
+}
+
+/**
+ * When streaming appends characters to already-highlighted code, keep the highlighted prefix
+ * tokens intact and append the new tail as plain tokens so existing lines never flash unstyled
+ * while the next async Shiki pass is throttled or in flight.
+ */
+export function mergeStreamingHighlightResult(
+  previous: HighlightResult,
+  previousCode: string,
+  nextCode: string,
+): HighlightResult | null {
+  if (
+    !previousCode ||
+    nextCode.length <= previousCode.length ||
+    !nextCode.startsWith(previousCode)
+  ) {
+    return null;
+  }
+  const prefixLines = dropTrailingEmptyTokenLines(previous.tokens);
+  if (prefixLines.length === 0) {
+    return null;
+  }
+  const suffixLines = nextCode.slice(previousCode.length).split("\n");
+  const merged = prefixLines.slice();
+  const firstSuffix = suffixLines[0] ?? "";
+  if (firstSuffix.length > 0) {
+    const lastPrefixLine = merged[merged.length - 1]!;
+    merged[merged.length - 1] = [
+      ...lastPrefixLine,
+      {
+        content: firstSuffix,
+        color: "inherit",
+        htmlStyle: {},
+        offset: 0,
+      },
+    ];
+  }
+  for (let i = 1; i < suffixLines.length; i += 1) {
+    merged.push([
+      {
+        content: suffixLines[i]!,
+        color: "inherit",
+        htmlStyle: {},
+        offset: 0,
+      },
+    ]);
+  }
+  return {
+    ...previous,
+    tokens: merged,
   };
 }
 
@@ -76,10 +131,7 @@ export function renderHighlightToken(token: HighlightToken, key: string | number
   return (
     <span
       key={key}
-      className={cn(
-        "text-[var(--sdm-c,inherit)] dark:text-[var(--shiki-dark,var(--sdm-c,inherit))]",
-        hasBg && "bg-[var(--sdm-tbg)] dark:bg-[var(--shiki-dark-bg,var(--sdm-tbg))]",
-      )}
+      className={hasBg ? HIGHLIGHT_TOKEN_BG_CLASS : HIGHLIGHT_TOKEN_CLASS}
       style={style}
       {...token.htmlAttrs}
     >

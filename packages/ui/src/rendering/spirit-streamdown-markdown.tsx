@@ -1,4 +1,12 @@
-import { useMemo, type ComponentProps, type ComponentType } from "react";
+import {
+  startTransition,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type ComponentProps,
+  type ComponentType,
+} from "react";
 import { math } from "@streamdown/math";
 import { Streamdown, type BlockProps } from "streamdown";
 
@@ -8,6 +16,7 @@ import type { ReadLocalImagePreview, ReadLocalVideoPreview } from "./media-types
 import { useWorkspaceMarkdownLinkClick } from "./workspace-markdown-link-context.js";
 import {
   createMarkdownMessageComponents,
+  MarkdownStreamingContext,
   markdownMessageRootClassName,
   type MarkdownLinkComponentProps,
   type MarkdownSize,
@@ -52,6 +61,32 @@ export type SpiritStreamdownMarkdownProps = {
   linkComponent?: ComponentType<MarkdownLinkComponentProps>;
 };
 
+function createStreamingLatch(initialStreaming: boolean) {
+  let latched = initialStreaming;
+  return {
+    isActive(streaming: boolean): boolean {
+      return streaming || latched;
+    },
+    commit(streaming: boolean) {
+      if (streaming) {
+        latched = true;
+      }
+    },
+  };
+}
+
+function createCommittedContentTracker(initialContent: string) {
+  let committed = initialContent;
+  return {
+    matches(next: string): boolean {
+      return committed === next;
+    },
+    commit(next: string) {
+      committed = next;
+    },
+  };
+}
+
 export function SpiritStreamdownMarkdown({
   resolvedDark,
   content,
@@ -73,6 +108,43 @@ export function SpiritStreamdownMarkdown({
   linkComponent,
 }: SpiritStreamdownMarkdownProps) {
   const onMarkdownLinkClick = useWorkspaceMarkdownLinkClick();
+
+  // Keep Streamdown in per-block mode once an instance has streamed so finishing a stream
+  // (`streaming: true -> false`) does not switch Streamdown from block list to monolithic static
+  // rendering and unmount/remount code blocks and Mermaid diagrams.
+  const [streamingLatch] = useState(() => createStreamingLatch(streaming));
+  const streamdownMode = streamingLatch.isActive(streaming) ? "streaming" : "static";
+  useLayoutEffect(() => {
+    streamingLatch.commit(streaming);
+  }, [streaming, streamingLatch]);
+
+  // In Streamdown's block mode, block state updates inside an effect/transition when `content`
+  // changes. If `content` also changed on the same render that `streaming` flipped `true -> false`,
+  // defer flipping link streaming context to the same transition so link previews fetch the final
+  // URL rather than the previous commit's partial URL.
+  const [committedContentTracker] = useState(() => createCommittedContentTracker(content));
+  const [settledFinalContent, setSettledFinalContent] = useState<string | null>(null);
+  const deferLinkStreamingEnd =
+    streamdownMode === "streaming" &&
+    !streaming &&
+    !committedContentTracker.matches(content) &&
+    settledFinalContent !== content;
+
+  useLayoutEffect(() => {
+    committedContentTracker.commit(content);
+  }, [committedContentTracker, content]);
+
+  useEffect(() => {
+    if (!deferLinkStreamingEnd) {
+      return;
+    }
+    startTransition(() => {
+      setSettledFinalContent(content);
+    });
+  }, [content, deferLinkStreamingEnd]);
+
+  const linkStreaming = streaming || deferLinkStreamingEnd;
+
   const streamdownPlugins = useMemo(
     () => ({
       code: spiritStreamdownCodePlugin,
@@ -104,7 +176,6 @@ export function SpiritStreamdownMarkdown({
       localImageAllowedRootDir,
       readLocalVideoPreviewUrl,
       linkComponent,
-      streaming,
     );
     return {
       ...rest,
@@ -127,28 +198,29 @@ export function SpiritStreamdownMarkdown({
     size,
     tone,
     linkComponent,
-    streaming,
   ]);
 
   return (
     <div data-spirit-markdown-root data-spirit-selectable="text" className="min-w-0">
-      <Streamdown
-        className={markdownMessageRootClassName(tone, className, size)}
-        mode={streaming ? "streaming" : "static"}
-        plugins={streamdownPlugins}
-        remarkPlugins={remarkPlugins}
-        components={components}
-        urlTransform={streamdownUrlTransform}
-        rehypePlugins={streamdownRehypePlugins}
-        controls={spiritStreamdownControls}
-        lineNumbers={false}
-        parseIncompleteMarkdown={streaming}
-        isAnimating={isAnimating}
-        animated={animated}
-        BlockComponent={BlockComponent}
-      >
-        {content}
-      </Streamdown>
+      <MarkdownStreamingContext.Provider value={linkStreaming}>
+        <Streamdown
+          className={markdownMessageRootClassName(tone, className, size)}
+          mode={streamdownMode}
+          plugins={streamdownPlugins}
+          remarkPlugins={remarkPlugins}
+          components={components}
+          urlTransform={streamdownUrlTransform}
+          rehypePlugins={streamdownRehypePlugins}
+          controls={spiritStreamdownControls}
+          lineNumbers={false}
+          parseIncompleteMarkdown={streaming}
+          isAnimating={isAnimating}
+          animated={animated}
+          BlockComponent={BlockComponent}
+        >
+          {content}
+        </Streamdown>
+      </MarkdownStreamingContext.Provider>
     </div>
   );
 }

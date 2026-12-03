@@ -101,17 +101,17 @@ function StreamingAnimateBlock(props: BlockProps) {
   const isTailBlock = index === lastBlockIndex;
   const committedCharCountRef = useRef(0);
   useLayoutEffect(() => {
-    if (isTailBlock) {
+    if (animatePlugin && isTailBlock) {
       // Streamdown may render its previous block array for one commit after the outer children
       // change. Commit only what this Block actually rendered, or the next delta is marked old.
       committedCharCountRef.current = content.length;
     }
-  }, [content, isTailBlock]);
+  }, [animatePlugin, content, isTailBlock]);
 
   const blockRehypePlugins = useMemo(() => {
-    if (isTailBlock || !rehypePlugins) return rehypePlugins;
+    if (!animatePlugin || isTailBlock || !rehypePlugins) return rehypePlugins;
     return rehypePlugins.filter((entry) => !isAnimateRehypePlugin(entry));
-  }, [isTailBlock, rehypePlugins]);
+  }, [animatePlugin, isTailBlock, rehypePlugins]);
 
   const blockPlugin = useMemo(() => {
     if (!isTailBlock || !animatePlugin) return null;
@@ -201,7 +201,7 @@ function AgentMarkdownMessageImpl({
         readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
         localImageBaseDir={localImageBaseDir}
         localImageAllowedRootDir={localImageAllowedRootDir}
-        BlockComponent={motionActive ? StreamingAnimateBlock : undefined}
+        BlockComponent={StreamingAnimateBlock}
         isAnimating={motionActive}
         animated={motionActive ? streamingAnimateOptions : false}
         linkComponent={AgentInlineLink}
