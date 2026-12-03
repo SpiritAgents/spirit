@@ -100,7 +100,10 @@ export interface CodeModeExecuteOptions {
   code: string;
   tools: readonly CodeModeToolDescriptor[];
   invokeTool: (context: CodeModeToolInvocationContext) => Promise<CodeModeHostToolResult>;
-  /** Active execution timeout in milliseconds (paused while waiting for user approval). Default: 120_000. */
+  /**
+   * Active execution timeout in milliseconds, paused while waiting for user approval. Unset runs
+   * without a deadline, and the caller ends a long execution through `signal`.
+   */
   timeoutMs?: number;
   /** Maximum QuickJS WASM linear heap allocation in bytes. Default: 64 MiB. */
   memoryLimitBytes?: number;
