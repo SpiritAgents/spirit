@@ -14,9 +14,10 @@ import {
   type ServerInstanceRecord,
 } from "./instance-registry.js";
 import {
-  EXTENSION_MCP_HOST_ATTACH,
-  EXTENSION_MCP_HOST_CLOSED,
-  EXTENSION_MCP_HOST_SEND,
+  EXTENSION_HOST_ATTACH,
+  EXTENSION_HOST_DETACH,
+  EXTENSION_HOST_EVENT,
+  EXTENSION_HOST_REPLY,
   JSON_RPC_INTERNAL_ERROR,
   JSON_RPC_INVALID_REQUEST,
   JSON_RPC_METHOD_NOT_FOUND,
@@ -89,6 +90,8 @@ import {
   notification,
   successResponse,
   type ClientKind,
+  type ExtensionHostCapability,
+  type ExtensionHostReplyParams,
   type ServerHealthResult,
   type ServerInitializeResult,
 } from "./protocol/index.js";
@@ -97,7 +100,12 @@ import type { StoredSessionOrigin } from "@spiritagent/api/stored-sessions";
 import type { ServerSessionKind } from "./runtime-factory.js";
 import { SessionManager, type TurnRewindTarget } from "./session-manager.js";
 import { HostService, HOST_METHODS } from "./host-service.js";
-import type { ExtensionMcpRemoteHost } from "./extension-mcp-hub.js";
+import {
+  ExtensionHostBridge,
+  isExtensionHostCapability,
+  type ExtensionHostClientEvent,
+} from "./extension-host-bridge.js";
+import { DaemonExtensionRuntime } from "./extension-runtime.js";
 import {
   normalizeHostToolDescriptionHints,
   normalizeHostUiPromptSection,
@@ -189,6 +197,8 @@ export interface DaemonOptions {
   idleExitGraceMs?: number | null;
   /** Called after an idle-exit `close()` finishes (e.g. `process.exit(0)` in the serve entry). */
   onIdleExit?: () => void;
+  /** Optional override for the persistent DaemonExtensionRuntime (primarily for tests). */
+  extensionRuntime?: DaemonExtensionRuntime;
 }
 
 export interface RunningDaemon {
@@ -204,6 +214,7 @@ export interface RunningDaemon {
 interface ClientState {
   clientKind?: ClientKind;
   clientId?: string;
+  extensionHostClientId?: string;
   workspaceRoot?: string;
   attachedSessionIds?: Set<string>;
 }
@@ -273,16 +284,19 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     idleExitTimer.unref?.();
   };
 
+  const extensionRuntime =
+    options.extensionRuntime ?? new DaemonExtensionRuntime({ spiritDataDir: dataDir });
+  const extensionHostBridge = new ExtensionHostBridge(log);
+
   const onClientGone = (conn: WebSocketConnection): void => {
     if (closed) {
       return;
     }
-    const extensionMcpHost = extensionMcpHosts.get(conn);
-    if (extensionMcpHost) {
-      extensionMcpHosts.delete(conn);
-      sessionManager.extensionMcpHub.detachRemoteHost(extensionMcpHost);
-    }
     const state = clientStates.get(conn);
+    if (state?.extensionHostClientId) {
+      extensionHostBridge.detachClient(state.extensionHostClientId);
+      delete state.extensionHostClientId;
+    }
     const attached = state?.attachedSessionIds;
     if (attached && attached.size > 0) {
       for (const sessionId of attached) {
@@ -303,48 +317,74 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     scheduleIdleExit();
   };
 
-  const extensionMcpHosts = new Map<WebSocketConnection, ExtensionMcpRemoteHost>();
-
-  const handleExtensionMcpHostRpc = (
+  const handleExtensionHostRpc = (
     conn: WebSocketConnection,
     method: string,
     rawParams: unknown,
-  ): void => {
-    if (clientStates.get(conn)?.clientKind !== "desktop") {
-      throw new Error("only Desktop clients host extension MCP servers");
-    }
+  ): unknown => {
     const params = (rawParams ?? {}) as Record<string, unknown>;
-    let host = extensionMcpHosts.get(conn);
-    if (!host) {
-      host = {
-        notify: (notificationMethod, notificationParams) =>
-          conn.send(JSON.stringify(notification(notificationMethod, notificationParams))),
-      };
-      extensionMcpHosts.set(conn, host);
+    let state = clientStates.get(conn);
+    if (!state) {
+      state = {};
+      clientStates.set(conn, state);
     }
-    const hub = sessionManager.extensionMcpHub;
-    if (method === EXTENSION_MCP_HOST_ATTACH) {
-      const servers = Array.isArray(params["servers"]) ? params["servers"] : [];
-      hub.attachRemoteHost(
-        host,
-        servers.flatMap((entry) => {
-          const record = (entry ?? {}) as Record<string, unknown>;
-          return typeof record["extensionId"] === "string" && typeof record["server"] === "string"
-            ? [{ extensionId: record["extensionId"], server: record["server"] }]
-            : [];
-        }),
+    if (method === EXTENSION_HOST_ATTACH) {
+      const requestedClientId =
+        typeof params["clientId"] === "string" && params["clientId"].trim()
+          ? params["clientId"].trim()
+          : undefined;
+      const clientId = requestedClientId ?? resolveClientId(state);
+      if (state.extensionHostClientId && state.extensionHostClientId !== clientId) {
+        extensionHostBridge.detachClient(state.extensionHostClientId);
+      }
+      state.extensionHostClientId = clientId;
+      const rawCapabilities = Array.isArray(params["capabilities"]) ? params["capabilities"] : [];
+      const capabilities: ExtensionHostCapability[] = [];
+      for (const entry of rawCapabilities) {
+        if (isExtensionHostCapability(entry) && !capabilities.includes(entry)) {
+          capabilities.push(entry);
+        }
+      }
+      extensionHostBridge.attachClient(
+        {
+          clientId,
+          notify: (notificationMethod, notificationParams) =>
+            conn.send(JSON.stringify(notification(notificationMethod, notificationParams))),
+        },
+        capabilities,
       );
-      return;
+      return { clientId, capabilities };
     }
-    const channelId = params["channelId"];
-    if (typeof channelId !== "string") {
-      throw new Error("invalid channelId");
+    if (method === EXTENSION_HOST_DETACH) {
+      if (state.extensionHostClientId) {
+        extensionHostBridge.detachClient(state.extensionHostClientId);
+        delete state.extensionHostClientId;
+      }
+      return { ok: true };
     }
-    if (method === EXTENSION_MCP_HOST_SEND) {
-      hub.deliverFromHost(host, channelId, params["message"]);
-      return;
+    const clientId = state.extensionHostClientId ?? resolveClientId(state);
+    if (method === EXTENSION_HOST_REPLY) {
+      const callId = params["callId"];
+      if (typeof callId !== "string" || !callId.trim()) {
+        throw new Error("missing callId");
+      }
+      if (typeof params["ok"] !== "boolean") {
+        throw new Error("missing ok");
+      }
+      extensionHostBridge.handleReply(clientId, params as unknown as ExtensionHostReplyParams);
+      return null;
     }
-    hub.closedByHost(host, channelId);
+    if (method === EXTENSION_HOST_EVENT) {
+      if (typeof params["kind"] !== "string" || !params["kind"].trim()) {
+        throw new Error("missing event kind");
+      }
+      extensionHostBridge.handleClientEvent(
+        clientId,
+        params as unknown as ExtensionHostClientEvent,
+      );
+      return null;
+    }
+    throw new Error(`unknown extensionHost method: ${method}`);
   };
 
   const resolveClientId = (state: ClientState | undefined): string => {
@@ -433,6 +473,8 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     broadcastTitleUpdated: (sessionId, title) => {
       broadcast(SESSION_TITLE_UPDATED, { sessionId, title });
     },
+    extensionRuntime,
+    extensionHostBridge,
     log,
   });
 
@@ -447,13 +489,20 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     },
   );
 
-  void sessionManager.refreshHostedMcpServers().catch((error: unknown) => {
-    log(
-      `[spirit-server] hosted MCP servers unavailable: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  });
-  const hostService = new HostService(dataDir, sessionManager, (method, params) =>
-    broadcast(method, params),
+  const startupExtensionsPromise = sessionManager
+    .ensureExtensionsReady()
+    .catch((error: unknown) => {
+      if (!closed) {
+        log(
+          `[spirit-server] hosted MCP servers unavailable: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    });
+  const hostService = new HostService(
+    dataDir,
+    sessionManager,
+    (method, params) => broadcast(method, params),
+    { extensionRuntime, extensionHostBridge },
   );
   await hostService.initializeRemoteControl();
 
@@ -1027,7 +1076,15 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
         }
         case SERVER_INITIALIZE: {
           const params = (parsed.params ?? {}) as Record<string, unknown>;
-          const state: ClientState = {};
+          const existing = clientStates.get(conn);
+          const state: ClientState = {
+            ...(existing?.extensionHostClientId
+              ? { extensionHostClientId: existing.extensionHostClientId }
+              : {}),
+            ...(existing?.attachedSessionIds
+              ? { attachedSessionIds: existing.attachedSessionIds }
+              : {}),
+          };
           if (
             params["clientKind"] === "cli" ||
             params["clientKind"] === "desktop" ||
@@ -1052,11 +1109,12 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
           conn.send(JSON.stringify(successResponse(parsed.id, result)));
           return;
         }
-        case EXTENSION_MCP_HOST_ATTACH:
-        case EXTENSION_MCP_HOST_SEND:
-        case EXTENSION_MCP_HOST_CLOSED: {
-          handleExtensionMcpHostRpc(conn, parsed.method, parsed.params);
-          conn.send(JSON.stringify(successResponse(parsed.id, null)));
+        case EXTENSION_HOST_ATTACH:
+        case EXTENSION_HOST_DETACH:
+        case EXTENSION_HOST_REPLY:
+        case EXTENSION_HOST_EVENT: {
+          const result = handleExtensionHostRpc(conn, parsed.method, parsed.params);
+          conn.send(JSON.stringify(successResponse(parsed.id, result ?? null)));
           return;
         }
         default:
@@ -1074,7 +1132,9 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
             return;
           }
           if (HOST_METHODS.has(parsed.method)) {
-            const result = await hostService.handle(parsed.method, parsed.params);
+            const state = clientStates.get(conn);
+            const clientId = state?.extensionHostClientId ?? resolveClientId(state);
+            const result = await hostService.handle(parsed.method, parsed.params, { clientId });
             conn.send(JSON.stringify(successResponse(parsed.id, result ?? null)));
             return;
           }
@@ -1181,6 +1241,9 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     closed = true;
     cancelIdleExit();
     await sessionManager.shutdown();
+    await extensionRuntime.dispose();
+    await startupExtensionsPromise;
+    extensionHostBridge.dispose();
     for (const conn of connections) {
       conn.close(1001, "server shutting down");
     }

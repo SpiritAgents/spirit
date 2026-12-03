@@ -116,16 +116,12 @@ import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/aut
 import {
   collectEnabledExtensionInstructionContributions,
   extensionExposesModelContext,
-  createHostExtensionManager,
-  ensureBuiltInExtensions,
-  ensureBuiltInSkills,
-  ensurePersonalMarketplace,
+  type HostExtensionManager,
 } from "@spiritagent/extensions";
-import {
-  createKeyringExtensionStateStore,
-  type ExtensionStateStore,
-} from "@spiritagent/extensions/storage";
+import type { ExtensionStateStore } from "@spiritagent/extensions/storage";
 
+import { ExtensionHostBridge } from "./extension-host-bridge.js";
+import { DaemonExtensionRuntime } from "./extension-runtime.js";
 import { normalizeHostUiPromptSection } from "./host-ui-prompt.js";
 import { createExtensionMcpExtraConfigs } from "./mcp-registry.js";
 import { createNoopPeer } from "./noop-peer.js";
@@ -148,6 +144,10 @@ export interface ServerRuntimeOptions {
   modelRef?: ModelRef;
   /** Shared per-workspace MCP service (daemon registry); defaults to a fresh one. */
   mcpService?: McpService;
+  /** Shared persistent Daemon extension runtime; falls back to a session-owned instance in standalone tests. */
+  extensionRuntime?: DaemonExtensionRuntime;
+  /** Capability-routed reverse Host RPC bridge for Daemon-hosted extensions. */
+  extensionHostBridge?: ExtensionHostBridge;
   /** Extensions/todo surfaces differ per host; a session inherits its creator's kind. */
   hostKind: "cli" | "desktop";
   approvalLevel: ApprovalLevel;
@@ -271,14 +271,6 @@ export interface ServerRuntimeResult extends ServerRuntimeBindings {
  * real per-session McpService, LSP bindings, extensions, todos, hooks, and
  * transcript persistence.
  */
-/**
- * Install trees this daemon process has already seeded, keyed by host kind +
- * data dir. Built-in extensions only change with app updates (which restart
- * the daemon), so recopy once per process per tree instead of on every
- * session create / replaceConfig.
- */
-const builtInSeededTrees = new Set<string>();
-
 export async function createServerRuntime(
   options: ServerRuntimeOptions,
 ): Promise<ServerRuntimeResult> {
@@ -523,18 +515,31 @@ async function prepareServerRuntime(
   }
   const transcriptWriter = createSessionTranscriptWriter(spiritDataDir);
 
+  const ownsExtensionRuntime = !isDreamCollector && !options.extensionRuntime;
+  const extensionRuntime = isDreamCollector
+    ? undefined
+    : (options.extensionRuntime ?? new DaemonExtensionRuntime({ spiritDataDir }));
+  const extensionHostBridge = options.extensionHostBridge ?? new ExtensionHostBridge(log);
+
   // 1. Tool executor: noop peer (no stdio peer in the daemon) + per-session MCP.
   const ownsMcpService = isDreamCollector || !options.mcpService;
   const mcpService = isDreamCollector
     ? createHostMcpService(workspaceRoot, spiritDataDir, true)
     : (options.mcpService ??
       createHostMcpService(workspaceRoot, spiritDataDir, true, {
-        extraConfigs: createExtensionMcpExtraConfigs(spiritDataDir, hostKind),
+        extraConfigs: createExtensionMcpExtraConfigs(extensionRuntime!),
         enableMcpApps: hostKind === "desktop",
       }));
   const disposeOwnedResources = async (): Promise<void> => {
+    const cleanups: Promise<void>[] = [];
     if (ownsMcpService) {
-      await mcpService.dispose();
+      cleanups.push(mcpService.dispose());
+    }
+    if (ownsExtensionRuntime && extensionRuntime) {
+      cleanups.push(extensionRuntime.dispose());
+    }
+    if (cleanups.length > 0) {
+      await Promise.all(cleanups);
     }
   };
   const toolExecutor = new HostToolExecutorProxy(createNoopPeer(), mcpService);
@@ -548,27 +553,13 @@ async function prepareServerRuntime(
     // 2. Local tool service: real shell/file/web execution, noop management MCP
     //    adapter (MCP tool execution lives on the executor's McpService, same
     //    split as Desktop), extensions, todos, approval level.
-    let extensionManager: ReturnType<typeof createHostExtensionManager> | undefined;
+    let extensionManager: HostExtensionManager | undefined;
     let extensionStateStore: ExtensionStateStore | undefined;
     const extensionSystemPrompts: LlmExtensionSystemPrompt[] = [];
-    if (!isDreamCollector) {
-      await ensureBuiltInSkills(spiritDataDir);
-      await ensurePersonalMarketplace(spiritDataDir);
-      extensionStateStore = createKeyringExtensionStateStore({ spiritDataDir, hostKind });
-      extensionManager = createHostExtensionManager({
-        spiritDataDir,
-        hostKind,
-        stateStore: extensionStateStore,
-      });
-      const builtInTreeKey = `${hostKind}\n${spiritDataDir}`;
-      if (!builtInSeededTrees.has(builtInTreeKey)) {
-        await ensureBuiltInExtensions({
-          spiritDataDir,
-          hostKind,
-          manager: extensionManager,
-        });
-        builtInSeededTrees.add(builtInTreeKey);
-      }
+    if (!isDreamCollector && extensionRuntime) {
+      extensionManager = extensionRuntime.manager;
+      extensionStateStore = extensionRuntime.stateStore;
+      await extensionRuntime.ensureSeeded();
       // After the recopy (first session on this tree) so extension stdio cwd
       // still exists when `node server.mjs` starts. Wait (bounded) for initial MCP
       // discovery so LaunchSplash finishes with MCP catalogs already populated,
@@ -638,7 +629,7 @@ async function prepareServerRuntime(
       } as unknown as LspHostBindings);
       await toolExecutor.setLspWorkspaceRoot(workspaceRoot);
 
-      // Extension system prompts (host-scoped).
+      // Extension system prompts (unified extension tree).
       const installedExtensions = await extensionManager!.list();
       extensionSystemPrompts.push(
         ...mergeEnabledExtensionSystemPrompts(
@@ -650,7 +641,10 @@ async function prepareServerRuntime(
               enabled: item.enabled,
             })),
           (
-            await extensionManager!.collectSystemPromptContributions({ host: {}, logger: console })
+            await extensionManager!.collectSystemPromptContributions({
+              host: extensionHostBridge.createUnboundHostProxy(),
+              logger: console,
+            })
           ).map((entry) => ({
             extensionId: entry.extensionId,
             extensionName: entry.extensionName,
@@ -937,6 +931,8 @@ async function prepareServerRuntime(
           const child = await prepareServerRuntime(
             {
               ...childOptions,
+              ...(extensionRuntime ? { extensionRuntime } : {}),
+              extensionHostBridge,
               workspaceRoot: scopedRoot,
               activePlanPath: "",
               approvalLevel: currentApprovalLevel,
@@ -1014,7 +1010,7 @@ async function prepareServerRuntime(
           }
           const installed = await extensionManager.list();
           const collected = await extensionManager.collectSystemPromptContributions({
-            host: {},
+            host: extensionHostBridge.createUnboundHostProxy(),
             logger: console,
           });
           extensionSystemPrompts.length = 0;

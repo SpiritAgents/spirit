@@ -112,16 +112,59 @@ export const SESSION_SET_ATTRIBUTION = "session.setAttribution";
 export const SESSION_SET_WEB_TOOL_EXPOSURE = "session.setWebToolExposure";
 
 /**
- * RPC: a Desktop client declares the extension-hosted MCP servers it serves
- * (`{ servers: [{ extensionId, server }] }`, replacing its previous set). The daemon then opens
- * one channel per MCP client connection with `mcp.extensionHost.open` notifications, forwards
- * messages with `mcp.extensionHost.message`, and ends channels with `mcp.extensionHost.close`.
+ * Reverse Host RPC capabilities an attached UI client can provide to Daemon-hosted extensions.
+ * Daemon routes strictly by declared capabilities, never by client kind.
  */
-export const EXTENSION_MCP_HOST_ATTACH = "mcp.extensionHost.attach";
-/** RPC: one MCP message from the hosted server for a channel. */
-export const EXTENSION_MCP_HOST_SEND = "mcp.extensionHost.send";
-/** RPC: the hosted server of a channel closed. */
-export const EXTENSION_MCP_HOST_CLOSED = "mcp.extensionHost.closed";
+export const EXTENSION_HOST_CAPABILITIES = [
+  "ui",
+  "tabs",
+  "showMessageBox",
+  "openExternal",
+  "automationTriggers",
+  "webViews",
+] as const;
+
+export type ExtensionHostCapability = (typeof EXTENSION_HOST_CAPABILITIES)[number];
+
+/** RPC: client -> daemon: register capabilities this connection serves for extensions. */
+export const EXTENSION_HOST_ATTACH = "extensionHost.attach";
+/** RPC: client -> daemon: unregister this connection as an extension host. */
+export const EXTENSION_HOST_DETACH = "extensionHost.detach";
+/** RPC: client -> daemon: reply to a daemon-initiated `extensionHost.call`. */
+export const EXTENSION_HOST_REPLY = "extensionHost.reply";
+/** Notification: daemon -> client: invoke a host capability API on an attached client. */
+export const EXTENSION_HOST_CALL = "extensionHost.call";
+/**
+ * Bidirectional extension-host event channel:
+ * - client -> daemon RPC: view.result, webViews.change, webViews.debugger.{event,detach,downloads}
+ * - daemon -> client notification: view.update, view.close, webViews.unsubscribe
+ */
+export const EXTENSION_HOST_EVENT = "extensionHost.event";
+
+export interface ExtensionHostAttachParams {
+  clientId?: string;
+  capabilities: ExtensionHostCapability[];
+}
+
+export interface ExtensionHostCallParams {
+  callId: string;
+  extensionId: string;
+  capability: ExtensionHostCapability;
+  method: string;
+  params?: unknown;
+  windowId?: string;
+}
+
+export interface ExtensionHostReplyParams {
+  callId: string;
+  ok: boolean;
+  result?: unknown;
+  error?: {
+    message: string;
+    code?: string;
+    domainError?: import("@spiritagent/api/errors").DomainErrorPayload;
+  };
+}
 
 /** RPC: offline permission rule check for a shell command or read_file path. */
 export const HOST_CHECK_PERMISSION = "host.checkPermission";

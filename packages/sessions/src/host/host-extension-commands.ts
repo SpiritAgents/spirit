@@ -11,7 +11,6 @@ import {
   inspectDesktopMcpServer,
 } from "./service-mcp.js";
 import { deleteDesktopHookEntry, saveDesktopHookEntry } from "./hooks.js";
-import { spiritDataDir } from "./storage.js";
 import { invalidateSharedUserMcpToolingCache } from "@spiritagent/agent-core";
 import i18n from "../lib/i18n-host.js";
 import type {
@@ -25,6 +24,7 @@ import type {
   DeleteRuleRequest,
   DeleteSkillRequest,
   DesktopMcpServerInspection,
+  DesktopMarketplaceReviewRequired,
   DesktopSnapshot,
   MarketplaceInstallCommandResult,
   MarketplaceSourceCommandResult,
@@ -41,16 +41,7 @@ import type {
   UpdateExtensionSettingsRequest,
 } from "../types.js";
 import type { HostExtensionEvent } from "@spiritagent/extensions";
-import {
-  addMarketplaceSource,
-  installBuiltInExtension,
-  installMarketplaceExtensionByName,
-  MarketplaceReviewAcknowledgementRequiredError,
-  removeMarketplaceSource,
-  updateExtensionById,
-} from "@spiritagent/extensions";
 import type { LlmActiveSkill } from "@spiritagent/agent-core";
-import type { DesktopExtensionHostAdapter } from "./extension-host-adapter.js";
 import type { DesktopConfigFile, DesktopWorkspaceBinding, HostMetadataSummary } from "./storage.js";
 import type { DesktopGitSnapshot } from "../types.js";
 
@@ -62,19 +53,36 @@ interface HostExtensionState {
   metadata: HostMetadataSummary;
 }
 
+type InstalledExtensionSummary = {
+  id: string;
+  manifest: { name: string; version: string };
+};
+
 type HostExtensionManager = {
-  importArchive(input: { archiveBase64: string; fileName?: string }): Promise<{
+  importArchive(input: {
+    archiveBase64: string;
+    fileName?: string;
+  }): Promise<InstalledExtensionSummary>;
+  installBuiltIn(id: string): Promise<InstalledExtensionSummary>;
+  addMarketplaceSource(input: { locator: string; ref?: string }): Promise<{ id: string }>;
+  removeMarketplaceSource(name: string): Promise<void>;
+  installMarketplaceExtension(input: {
+    name: string;
+    marketplace?: string;
+    reviewAcknowledged?: boolean;
+  }): Promise<
+    { status: "installed"; extension: InstalledExtensionSummary } | DesktopMarketplaceReviewRequired
+  >;
+  updateExtension(input: {
     id: string;
-    manifest: { name: string; version: string };
-  }>;
+    reviewAcknowledged?: boolean;
+  }): Promise<{ status: "up-to-date" } | { status: "updated" } | DesktopMarketplaceReviewRequired>;
   remove(id: string): Promise<void>;
   setEnabled(id: string, enabled: boolean): Promise<void>;
   invokeAction(input: {
     extensionId: string;
     actionId: string;
     params?: unknown;
-    host: DesktopExtensionHostAdapter;
-    logger: Console;
   }): Promise<unknown>;
   setSettingsValues(input: {
     id: string;
@@ -111,7 +119,6 @@ export interface HostExtensionCommandContext {
     workspaceBinding: DesktopWorkspaceBinding,
   ): McpRefreshable;
   extensionManager(): HostExtensionManager;
-  requireExtensionHostAdapter(): DesktopExtensionHostAdapter;
   refreshExtensionsList(): Promise<void>;
   refreshRuntime(): Promise<void>;
   refreshRuntimeAfterExtensionMutation(): Promise<void>;
@@ -325,11 +332,7 @@ export async function installBuiltInExtensionCommand(
       throw new Error(i18n.t("error.extensionIdRequired"));
     }
 
-    const installed = await installBuiltInExtension({
-      spiritDataDir: spiritDataDir(),
-      hostKind: "desktop",
-      extensionId: id,
-    });
+    const installed = await ctx.extensionManager().installBuiltIn(id);
     await ctx.refreshRuntimeAfterExtensionMutation();
     await ctx.dispatchExtensionEvent(
       {
@@ -356,11 +359,10 @@ export async function addMarketplaceSourceCommand(
     if (!locator) {
       throw new Error(i18n.t("error.marketplaceSourceRequired"));
     }
-    const record = await addMarketplaceSource(
-      { spiritDataDir: spiritDataDir() },
+    const record = await ctx.extensionManager().addMarketplaceSource({
       locator,
-      request.ref?.trim() ? { ref: request.ref.trim() } : undefined,
-    );
+      ...(request.ref?.trim() ? { ref: request.ref.trim() } : {}),
+    });
     await ctx.refreshExtensionsList();
     return { snapshot: ctx.buildSnapshot(), sourceId: record.id };
   });
@@ -376,7 +378,7 @@ export async function removeMarketplaceSourceCommand(
     if (!name) {
       throw new Error(i18n.t("error.marketplaceSourceRequired"));
     }
-    await removeMarketplaceSource({ spiritDataDir: spiritDataDir() }, name);
+    await ctx.extensionManager().removeMarketplaceSource(name);
     await ctx.refreshExtensionsList();
     return ctx.buildSnapshot();
   });
@@ -392,38 +394,28 @@ export async function installMarketplaceExtensionCommand(
     if (!name) {
       throw new Error(i18n.t("error.extensionIdRequired"));
     }
-    try {
-      const installed = await installMarketplaceExtensionByName(
-        { spiritDataDir: spiritDataDir(), hostKind: "desktop" },
-        name,
-        {
-          ...(request.marketplace?.trim() ? { marketplace: request.marketplace.trim() } : {}),
-          reviewAcknowledged: request.reviewAcknowledged === true,
-        },
-      );
-      await ctx.refreshRuntimeAfterExtensionMutation();
-      await ctx.dispatchExtensionEvent(
-        {
-          type: "onExtensionInstalled",
-          detail: {
-            extensionId: installed.id,
-            name: installed.manifest.name,
-            version: installed.manifest.version,
-          },
-        },
-        { targetExtensionIds: [installed.id] },
-      );
-      return { status: "installed", snapshot: ctx.buildSnapshot() };
-    } catch (error) {
-      if (error instanceof MarketplaceReviewAcknowledgementRequiredError) {
-        return {
-          status: "review-required",
-          extensionId: error.extensionId,
-          reviewStatus: error.reviewStatus,
-        };
-      }
-      throw error;
+    const outcome = await ctx.extensionManager().installMarketplaceExtension({
+      name,
+      ...(request.marketplace?.trim() ? { marketplace: request.marketplace.trim() } : {}),
+      reviewAcknowledged: request.reviewAcknowledged === true,
+    });
+    if (outcome.status === "review-required") {
+      return outcome;
     }
+    const installed = outcome.extension;
+    await ctx.refreshRuntimeAfterExtensionMutation();
+    await ctx.dispatchExtensionEvent(
+      {
+        type: "onExtensionInstalled",
+        detail: {
+          extensionId: installed.id,
+          name: installed.manifest.name,
+          version: installed.manifest.version,
+        },
+      },
+      { targetExtensionIds: [installed.id] },
+    );
+    return { status: "installed", snapshot: ctx.buildSnapshot() };
   });
 }
 
@@ -437,27 +429,15 @@ export async function updateExtensionCommand(
     if (!id) {
       throw new Error(i18n.t("error.extensionIdRequired"));
     }
-    try {
-      const updated = await updateExtensionById(
-        { spiritDataDir: spiritDataDir(), hostKind: "desktop" },
-        id,
-        { reviewAcknowledged: request.reviewAcknowledged === true },
-      );
-      if (!updated) {
-        return { status: "up-to-date" };
-      }
-      await ctx.refreshRuntimeAfterExtensionMutation();
-      return { status: "updated", snapshot: ctx.buildSnapshot() };
-    } catch (error) {
-      if (error instanceof MarketplaceReviewAcknowledgementRequiredError) {
-        return {
-          status: "review-required",
-          extensionId: error.extensionId,
-          reviewStatus: error.reviewStatus,
-        };
-      }
-      throw error;
+    const outcome = await ctx.extensionManager().updateExtension({
+      id,
+      reviewAcknowledged: request.reviewAcknowledged === true,
+    });
+    if (outcome.status === "up-to-date" || outcome.status === "review-required") {
+      return outcome;
     }
+    await ctx.refreshRuntimeAfterExtensionMutation();
+    return { status: "updated", snapshot: ctx.buildSnapshot() };
   });
 }
 
@@ -514,8 +494,6 @@ export async function invokeExtensionActionCommand(
       extensionId,
       actionId,
       ...(request.params === undefined ? {} : { params: request.params }),
-      host: ctx.requireExtensionHostAdapter(),
-      logger: console,
     });
     return result;
   } finally {

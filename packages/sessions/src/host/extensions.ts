@@ -84,7 +84,7 @@ function mapDesktopAutomationTriggers(
 }
 
 export async function buildDesktopExtensionListItems(
-  manager: HostExtensionManager,
+  manager: Pick<HostExtensionManager, "getAuthorizationConfigurations" | "getSettingsValues">,
   extensions: readonly HostInstalledExtension[],
   options?: { metadataOnly?: boolean },
 ): Promise<DesktopExtensionListItem[]> {

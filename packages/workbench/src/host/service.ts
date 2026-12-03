@@ -64,21 +64,22 @@ import {
   type WorkspaceCapabilityTrustRequest,
 } from "@spiritagent/api/workspace-trust";
 import {
-  createHostExtensionManager,
   collectAutomationTriggerContributions,
   collectEnabledExtensionInstructionContributions,
-  ensureBuiltInExtensions,
   listAllMarketplaceSources,
-  matchLinkHandlerOrigin,
+  listInstalledExtensions,
   compareMarketplaceDisplayOrder,
   readMarketplaceCatalogForSource,
   type HostExtensionEvent,
   type HostExtensionInstructionContributions,
   assertHostExtensionJsonValue,
   parseHostExtensionTabRuntimeIcon,
-  collectHostedMcpServerTargets,
 } from "@spiritagent/extensions";
-import { DesktopExtensionMcpHost } from "@spiritagent/sessions/host/extension-mcp-host";
+import {
+  ALL_EXTENSION_HOST_CAPABILITIES,
+  ExtensionHostBridgeClient,
+} from "@spiritagent/sessions/host/extension-host-bridge-client";
+import type { ServerRpcClient } from "@spiritagent/sessions/host/server-connector";
 import {
   computeWorkspaceTasksContentHash,
   loadTaskFiles,
@@ -497,6 +498,7 @@ import {
   runRemoteDesktopSessionEnd,
   runRemoteDesktopSessionStart,
   setRemoteDesktopApprovalLevel,
+  sharedDesktopServerClient,
 } from "@spiritagent/sessions/host/remote-runtime";
 import { buildDesktopUiMarkdownPromptSection } from "@spiritagent/sessions/host/desktop-ui-markdown-prompt";
 import { buildActiveSkillPayload } from "@spiritagent/sessions/host/skills";
@@ -506,10 +508,6 @@ import {
   buildDesktopExtensionListItems,
   buildDesktopMarketplaceCatalogEntries,
   collectDesktopExtensionCssLayers,
-  collectExtensionSystemPrompts,
-  resolveEnabledExtensionViewFile,
-  resolveEnabledExtensionTabFile,
-  resolveEnabledExtensionIconFile,
 } from "@spiritagent/sessions/host/extensions";
 import { ChatGptOAuthConnectManager } from "@spiritagent/sessions/host/chatgpt-oauth-connect";
 import {
@@ -706,32 +704,153 @@ export class DesktopHostService {
     }, 50);
     this.secretRefreshTimer.unref?.();
   }
-  private readonly hostExtensionManager = createHostExtensionManager({
-    spiritDataDir: spiritDataDir(),
-    hostKind: "desktop",
-    stateStore: this.extensionStateStore,
-    locale: () => i18n.language,
-  });
   private readonly extensionWarmup = new ExtensionWarmupCoordinator();
-  /** Serves extension-hosted MCP servers (such as Browser Use) to the daemon; Desktop only. */
-  private readonly extensionMcpHost = new DesktopExtensionMcpHost({
-    listTargets: async () => collectHostedMcpServerTargets(await this.extensionManager().list()),
-    createServer: (target) =>
-      this.extensionManager().createMcpServer({
-        extensionId: target.extensionId,
-        server: target.server,
-        host: this.requireExtensionHostAdapter().forExtension(target.extensionId),
-        logger: console,
-      }),
+  /** Attaches Electron main's UI/WebView host adapter to Daemon's reverse Host RPC bridge. */
+  private readonly extensionHostBridgeClient = new ExtensionHostBridgeClient({
+    capabilities: ALL_EXTENSION_HOST_CAPABILITIES,
+    resolveAdapter: () => getDesktopExtensionHostAdapter(),
     log: (message) => console.error(message),
   });
-  private readonly stopExtensionMcpHosting = onSharedDesktopServerClientConnected((client) => {
-    // Only the Electron process owns native web views; the standalone web host serves nothing.
+  private extensionHostAttachedClient: ServerRpcClient | undefined;
+  private extensionHostAttachPromise: Promise<void> | undefined;
+  private readonly stopExtensionHostBridge = onSharedDesktopServerClientConnected((client) => {
     if (!getDesktopExtensionHostAdapter()) return;
-    void this.extensionMcpHost.attach(client).catch((error: unknown) => {
-      console.error("[extensions] failed to attach hosted MCP servers", error);
+    void this.ensureExtensionHostAttached(client).catch((error: unknown) => {
+      console.error("[extensions] failed to attach reverse extension host", error);
     });
   });
+
+  private async ensureExtensionHostAttached(client: ServerRpcClient): Promise<void> {
+    if (!getDesktopExtensionHostAdapter()) {
+      return;
+    }
+    if (this.extensionHostBridgeClient.attachedClient === client) {
+      return;
+    }
+    if (this.extensionHostAttachedClient === client && this.extensionHostAttachPromise) {
+      await this.extensionHostAttachPromise;
+      return;
+    }
+    this.extensionHostAttachedClient = client;
+    const attachTask = this.extensionHostBridgeClient.attach(client).catch((error: unknown) => {
+      if (this.extensionHostAttachedClient === client) {
+        this.extensionHostAttachedClient = undefined;
+        this.extensionHostAttachPromise = undefined;
+      }
+      throw error;
+    });
+    this.extensionHostAttachPromise = attachTask;
+    await attachTask;
+  }
+
+  private async callDaemonExtensionRpc<Result = unknown>(
+    method: string,
+    params?: unknown,
+  ): Promise<Result> {
+    const client = await sharedDesktopServerClient(spiritDataDir());
+    await this.ensureExtensionHostAttached(client);
+    return client.call<Result>(method, params ?? {});
+  }
+
+  private async listInstalledExtensionsMetadata() {
+    return listInstalledExtensions({
+      spiritDataDir: spiritDataDir(),
+      locale: i18n.language,
+    });
+  }
+
+  private daemonExtensionCommandClient(): ReturnType<
+    HostExtensionCommandContext["extensionManager"]
+  > {
+    const toInstalledSummary = (serialized: Record<string, unknown>) => {
+      const id = String(serialized["id"] ?? "");
+      const nameFromId = id.includes("/") ? id.slice(id.indexOf("/") + 1) : id;
+      return {
+        id,
+        manifest: {
+          name:
+            typeof serialized["name"] === "string" && serialized["name"]
+              ? serialized["name"]
+              : nameFromId,
+          version: typeof serialized["version"] === "string" ? serialized["version"] : "0.0.0",
+        },
+      };
+    };
+    return {
+      importArchive: async ({ archiveBase64, fileName }) => {
+        const result = await this.callDaemonExtensionRpc<Record<string, unknown>>(
+          "host.importExtension",
+          {
+            archiveBase64,
+            ...(fileName ? { fileName } : {}),
+          },
+        );
+        return toInstalledSummary(result);
+      },
+      installBuiltIn: async (id) => {
+        const result = await this.callDaemonExtensionRpc<Record<string, unknown>>(
+          "host.installBuiltInExtension",
+          { id },
+        );
+        return toInstalledSummary(result);
+      },
+      addMarketplaceSource: async ({ locator, ref }) => {
+        const result = await this.callDaemonExtensionRpc<{ id: string }>(
+          "host.addMarketplaceSource",
+          {
+            locator,
+            ...(ref ? { ref } : {}),
+          },
+        );
+        return { id: result.id };
+      },
+      removeMarketplaceSource: async (name) => {
+        await this.callDaemonExtensionRpc("host.removeMarketplaceSource", { name });
+      },
+      installMarketplaceExtension: async ({ name, marketplace, reviewAcknowledged }) => {
+        const result = await this.callDaemonExtensionRpc<
+          | { status: "installed"; extension: Record<string, unknown> }
+          | import("@spiritagent/api/types").DesktopMarketplaceReviewRequired
+        >("host.installMarketplaceExtension", {
+          name,
+          ...(marketplace ? { marketplace } : {}),
+          ...(reviewAcknowledged ? { reviewAcknowledged: true } : {}),
+        });
+        if (result.status === "review-required") {
+          return result;
+        }
+        return { status: "installed", extension: toInstalledSummary(result.extension) };
+      },
+      updateExtension: async ({ id, reviewAcknowledged }) => {
+        const result = await this.callDaemonExtensionRpc<
+          | { status: "up-to-date" }
+          | { status: "updated" }
+          | import("@spiritagent/api/types").DesktopMarketplaceReviewRequired
+        >("host.updateExtension", {
+          id,
+          ...(reviewAcknowledged ? { reviewAcknowledged: true } : {}),
+        });
+        if (result.status === "review-required" || result.status === "up-to-date") {
+          return result;
+        }
+        return { status: "updated" };
+      },
+      remove: async (id) => {
+        await this.callDaemonExtensionRpc("host.deleteExtension", { id });
+      },
+      setEnabled: async (id, enabled) => {
+        await this.callDaemonExtensionRpc("host.setExtensionEnabled", { id, enabled });
+      },
+      invokeAction: async ({ extensionId, actionId, params }) =>
+        this.callDaemonExtensionRpc("host.invokeExtensionAction", {
+          extensionId,
+          actionId,
+          ...(params !== undefined ? { params } : {}),
+        }),
+      setSettingsValues: async ({ id, values }) =>
+        this.callDaemonExtensionRpc("host.updateExtensionSettings", { id, values }),
+    };
+  }
   private readonly extensionWebViewEventListeners = new Set<
     (event: import("@spiritagent/api/types").DesktopExtensionWebViewEvent) => void
   >();
@@ -1013,8 +1132,7 @@ export class DesktopHostService {
       toolExecutor: () => this.toolExecutor,
       sharedMcpServiceForWorkspace: (workspaceRoot, workspaceBinding) =>
         this.sharedMcpServiceForWorkspace(workspaceRoot, workspaceBinding),
-      extensionManager: () => this.extensionManager(),
-      requireExtensionHostAdapter: () => this.requireExtensionHostAdapter(),
+      extensionManager: () => this.daemonExtensionCommandClient(),
       refreshExtensionsList: () => this.refreshExtensionsList(),
       refreshRuntime: () => this.refreshRuntime(),
       refreshRuntimeAfterExtensionMutation: () => this.refreshRuntimeAfterExtensionMutation(),
@@ -1513,15 +1631,11 @@ export class DesktopHostService {
       resetStreamingPlacementState: (full) => this.resetStreamingPlacementState(full),
       refreshExtensionsList: (options) => this.refreshExtensionsList(options),
       seedBuiltInExtensions: async () => {
-        await ensureBuiltInExtensions({
-          spiritDataDir: spiritDataDir(),
-          hostKind: "desktop",
-          manager: this.extensionManager(),
-        });
+        await this.callDaemonExtensionRpc("host.ensureBuiltInExtensions", {});
       },
       refreshRuntime: () => this.refreshRuntime(),
       refreshLspSnapshot: () => this.refreshLspSnapshot(),
-      deactivateExtensions: () => this.extensionManager().deactivateAll(),
+      deactivateExtensions: async () => {},
       invalidateExtensionWarmup: () => this.invalidateExtensionWarmup(),
       scheduleExtensionWarmup: (trigger) => this.scheduleExtensionWarmup(trigger),
       loadDesktopPlanSnapshot,
@@ -3005,17 +3119,15 @@ export class DesktopHostService {
       if (typeof url !== "string") throw new Error("A URL is required.");
       return host.openExternal(url);
     }
-    return this.runExtensionPageRequest(request.windowId, request.instanceId, (signal) =>
-      this.extensionManager().invokeTabRequest({
-        ...request,
-        signal,
-        context: this.extensionPageContext(tab.scope),
+    return this.runExtensionPageRequest(request.windowId, request.instanceId, () =>
+      this.callDaemonExtensionRpc("host.invokeExtensionTabRequest", {
+        windowId: request.windowId,
+        extensionId: request.extensionId,
+        contributionId: request.contributionId,
+        instanceId: request.instanceId,
         method,
-        host: this.requireExtensionHostAdapter().forExtension(
-          request.extensionId,
-          request.windowId,
-        ),
-        logger: console,
+        ...(request.params !== undefined ? { params: request.params } : {}),
+        context: this.extensionPageContext(tab.scope),
       }),
     );
   }
@@ -3079,17 +3191,15 @@ export class DesktopHostService {
       if (typeof url !== "string") throw new Error("A URL is required.");
       return host.openExternal(url);
     }
-    return this.runExtensionPageRequest(request.windowId, request.requestId, (signal) =>
-      this.extensionManager().invokeViewRequest({
-        signal,
+    return this.runExtensionPageRequest(request.windowId, request.requestId, () =>
+      this.callDaemonExtensionRpc("host.invokeExtensionViewRequest", {
+        windowId: request.windowId,
         extensionId: request.extensionId,
-        contributionId: request.viewId,
-        instanceId: request.requestId,
+        viewId: request.viewId,
+        requestId: request.requestId,
         method: request.method,
-        params: request.params,
+        ...(request.params !== undefined ? { params: request.params } : {}),
         context: this.extensionPageContext(),
-        host,
-        logger: console,
       }),
     );
   }
@@ -3101,52 +3211,11 @@ export class DesktopHostService {
   ): Promise<boolean> {
     await this.ensureInitialized(undefined, { fastPath: true });
     if (!URL.canParse(request.url)) return false;
-    const url = new URL(request.url);
-    const extensions = (await this.extensionManager().list()).filter((item) => item.enabled);
-    const candidates: Array<{
-      extension: (typeof extensions)[number];
-      handler: NonNullable<
-        NonNullable<(typeof extensions)[number]["manifest"]["contributes"]>["ui"]
-      >["linkHandlers"] extends Array<infer T> | undefined
-        ? T
-        : never;
-      specificity: "exact" | "wildcard";
-    }> = [];
-    for (const extension of extensions) {
-      for (const handler of extension.manifest.contributes?.ui?.linkHandlers ?? []) {
-        const specificity = matchLinkHandlerOrigin(handler.origins, url);
-        if (specificity) {
-          candidates.push({ extension, handler, specificity });
-        }
-      }
-    }
-    candidates.sort((left, right) => {
-      if (left.specificity !== right.specificity) {
-        return left.specificity === "exact" ? -1 : 1;
-      }
-      return left.extension.id.localeCompare(right.extension.id);
+    return this.callDaemonExtensionRpc<boolean>("host.openExtensionLink", {
+      url: request.url,
+      ...(request.sourceTabId ? { sourceTabId: request.sourceTabId } : {}),
+      windowId: request.windowId,
     });
-    for (const { extension, handler } of candidates) {
-      const tab = extension.manifest.contributes?.ui?.tabs?.find((item) => item.id === handler.tab);
-      if (tab?.authorization) {
-        const configured = await this.extensionManager().getAuthorizationConfigurations(
-          extension.id,
-        );
-        if (!configured[tab.authorization]) continue;
-      }
-      if (
-        await this.extensionManager().openLink({
-          extensionId: extension.id,
-          actionId: handler.id,
-          url: url.href,
-          sourceTabId: request.sourceTabId,
-          host: this.requireExtensionHostAdapter().forExtension(extension.id, request.windowId),
-          logger: console,
-        })
-      )
-        return true;
-    }
-    return false;
   }
 
   emitExtensionTabEvent(request: {
@@ -3242,15 +3311,12 @@ export class DesktopHostService {
       instanceId: event.instanceId,
       state: event.state,
     };
-    void this.extensionManager()
-      .dispatchWebViewEvent({
-        event: backendEvent,
-        host: this.requireExtensionHostAdapter().forExtension(event.extensionId, event.windowId),
-        logger: console,
-      })
-      .catch((error: unknown) => {
-        console.error("[extensions] WebView backend event failed", error);
-      });
+    void this.callDaemonExtensionRpc("host.dispatchExtensionWebViewEvent", {
+      event: backendEvent,
+      windowId: event.windowId,
+    }).catch((error: unknown) => {
+      console.error("[extensions] WebView backend event failed", error);
+    });
   }
 
   subscribeExtensionWebViewEvents(
@@ -3261,7 +3327,7 @@ export class DesktopHostService {
   }
 
   private async requireExtensionTabContribution(extensionId: string, contributionId: string) {
-    const installed = await this.extensionManager().list();
+    const installed = await this.listInstalledExtensionsMetadata();
     const extension = installed.find((item) => item.id === extensionId && item.enabled);
     const contribution = extension?.manifest.contributes?.ui?.tabs?.find(
       (tab) => tab.id === contributionId,
@@ -3976,7 +4042,7 @@ export class DesktopHostService {
       workspaceBinding,
       async () => {
         const contributions = await collectEnabledExtensionInstructionContributions(
-          await this.extensionManager().list(),
+          await this.listInstalledExtensionsMetadata(),
           undefined,
           {
             loadSecret: (extensionId, key) =>
@@ -4229,7 +4295,7 @@ export class DesktopHostService {
     signal: AbortSignal,
   ) {
     const contribution = collectAutomationTriggerContributions(
-      await this.extensionManager().list(),
+      await this.listInstalledExtensionsMetadata(),
     ).find((entry) => entry.kind === kind);
     if (!contribution) {
       throw new Error(`Unknown Automation trigger contribution: ${kind}`);
@@ -4237,16 +4303,18 @@ export class DesktopHostService {
     if (contribution.configuration !== "menu") {
       throw new Error(`Automation trigger does not have a configuration menu: ${kind}`);
     }
-    const page = await this.extensionManager().invokeAutomationTriggerMenu({
+    if (signal.aborted) {
+      throw new Error("Automation trigger menu request was cancelled.");
+    }
+    const page = await this.callDaemonExtensionRpc<
+      import("@spiritagent/automations/trigger-provider").AutomationTriggerMenuPage
+    >("host.invokeExtensionAutomationTriggerMenu", {
       locale: i18n.language,
       extensionId: contribution.extensionId,
       contributionId: contribution.contributionId,
       path: request.path,
       ...(request.query === undefined ? {} : { query: request.query }),
       page: request.page,
-      signal,
-      host: this.requireExtensionHostAdapter(),
-      logger: console,
     });
     return {
       items: page.items.map((item) => ({
@@ -4278,18 +4346,18 @@ export class DesktopHostService {
     assertHostExtensionJsonValue(request.config, "Automation trigger config");
 
     const contribution = collectAutomationTriggerContributions(
-      await this.extensionManager().list(),
+      await this.listInstalledExtensionsMetadata(),
     ).find((entry) => entry.kind === request.kind);
     if (!contribution) {
       throw new Error(`Unknown Automation trigger contribution: ${request.kind}`);
     }
-    const validation = await this.extensionManager().validateAutomationTrigger({
+    const validation = await this.callDaemonExtensionRpc<
+      import("@spiritagent/automations/trigger-provider").AutomationTriggerValidation
+    >("host.validateExtensionAutomationTrigger", {
       locale: i18n.language,
       extensionId: contribution.extensionId,
       contributionId: contribution.contributionId,
       config: request.config,
-      host: this.requireExtensionHostAdapter(),
-      logger: console,
     });
     return {
       kind: contribution.kind as `extension:${string}`,
@@ -4307,7 +4375,7 @@ export class DesktopHostService {
     };
   }): Promise<void> {
     const contribution = collectAutomationTriggerContributions(
-      await this.extensionManager().list(),
+      await this.listInstalledExtensionsMetadata(),
     ).find(
       (entry) =>
         entry.extensionId === request.extensionId &&
@@ -4356,13 +4424,16 @@ export class DesktopHostService {
         if (!getDesktopExtensionHostAdapter()) {
           return [];
         }
-        return collectAutomationTriggerContributions(await this.extensionManager().list());
+        return collectAutomationTriggerContributions(await this.listInstalledExtensionsMetadata());
       },
       pollAutomationTrigger: (request) =>
-        this.extensionManager().invokeAutomationTriggerPoll({
-          ...request,
-          host: this.requireExtensionHostAdapter(),
-          logger: console,
+        this.callDaemonExtensionRpc<
+          import("@spiritagent/automations/trigger-provider").AutomationTriggerPollOutput
+        >("host.invokeExtensionAutomationTriggerPoll", {
+          extensionId: request.extensionId,
+          contributionId: request.contributionId,
+          triggers: request.triggers,
+          locale: i18n.language,
         }),
       trackAutomationTriggerPoll: (ownerId, controller) =>
         this.trackAutomationTriggerPoll(ownerId, controller),
@@ -5227,7 +5298,6 @@ export class DesktopHostService {
     }
 
     if (switchingWorkspace) {
-      await this.extensionManager().deactivateAll();
       this.invalidateExtensionWarmup();
       this.lastRuntimeError = "";
       this.toolExecutor = undefined;
@@ -5287,7 +5357,6 @@ export class DesktopHostService {
     }
 
     if (switchingWorkspace) {
-      await this.extensionManager().deactivateAll();
       this.invalidateExtensionWarmup();
       this.lastRuntimeError = "";
       this.toolExecutor = undefined;
@@ -5384,37 +5453,59 @@ export class DesktopHostService {
     });
   }
 
-  private extensionManager() {
-    return this.hostExtensionManager;
+  private daemonExtensionStateReader() {
+    return {
+      getAuthorizationConfigurations: (id: string) =>
+        this.callDaemonExtensionRpc<Record<string, boolean>>("host.getExtensionAuthorizations", {
+          id,
+        }),
+      getSettingsValues: (id: string) =>
+        this.callDaemonExtensionRpc<import("@spiritagent/extensions").HostExtensionSettingsValues>(
+          "host.getExtensionSettings",
+          { id },
+        ),
+    };
   }
 
   async resolveExtensionViewFile(
     extensionId: string,
     viewId: string,
   ): Promise<{ filePath: string; extensionRoot: string } | null> {
-    return resolveEnabledExtensionViewFile(this.extensionManager(), extensionId, viewId);
+    return this.callDaemonExtensionRpc<{ filePath: string; extensionRoot: string } | null>(
+      "host.resolveExtensionUiAsset",
+      { kind: "view", extensionId, id: viewId },
+    );
   }
 
   async resolveExtensionTabFile(
     extensionId: string,
     contributionId: string,
   ): Promise<{ filePath: string; extensionRoot: string } | null> {
-    return resolveEnabledExtensionTabFile(this.extensionManager(), extensionId, contributionId);
+    return this.callDaemonExtensionRpc<{ filePath: string; extensionRoot: string } | null>(
+      "host.resolveExtensionUiAsset",
+      { kind: "tab", extensionId, id: contributionId },
+    );
   }
 
   async resolveExtensionIconFile(
     extensionId: string,
     iconPath: string,
   ): Promise<{ filePath: string; extensionRoot: string } | null> {
-    return resolveEnabledExtensionIconFile(this.extensionManager(), extensionId, iconPath);
+    return this.callDaemonExtensionRpc<{ filePath: string; extensionRoot: string } | null>(
+      "host.resolveExtensionUiAsset",
+      { kind: "icon", extensionId, path: iconPath },
+    );
   }
 
   private async refreshExtensionAuthorizationState(extensionId: string): Promise<void> {
     const state = this.requireState();
-    const manager = this.extensionManager();
-    const installed = (await manager.list()).find((item) => item.id === extensionId);
+    const installed = (await this.listInstalledExtensionsMetadata()).find(
+      (item) => item.id === extensionId,
+    );
     if (!installed) return;
-    const [updated] = await buildDesktopExtensionListItems(manager, [installed]);
+    const [updated] = await buildDesktopExtensionListItems(this.daemonExtensionStateReader(), [
+      installed,
+    ]);
     if (!updated) return;
     state.extensionsList = state.extensionsList.map((item) =>
       item.id === extensionId ? updated : item,
@@ -5438,20 +5529,18 @@ export class DesktopHostService {
 
   private async refreshExtensionsList(options?: { metadataOnly?: boolean }): Promise<void> {
     const state = this.requireState();
-    const manager = this.extensionManager();
-    const extensions = await manager.list();
-    state.extensionsList = await buildDesktopExtensionListItems(manager, extensions, options);
-    // Built-in seeding and every install, enable, or removal pass through here.
-    void this.extensionMcpHost.refresh().catch((error: unknown) => {
-      console.error("[extensions] failed to refresh hosted MCP servers", error);
-    });
+    const extensions = await this.listInstalledExtensionsMetadata();
+    state.extensionsList = await buildDesktopExtensionListItems(
+      this.daemonExtensionStateReader(),
+      extensions,
+      options,
+    );
     this.applyAutomationTriggerOverrides();
     await this.workspaceToolTabs.reconcileExtensions(state.extensionsList);
 
     // Multi-source marketplace: refresh every source, then read its catalog.
     const marketplaceContext = {
       spiritDataDir: spiritDataDir(),
-      hostKind: "desktop" as const,
       locale: () => i18n.language,
     };
     const sources = await listAllMarketplaceSources(marketplaceContext);
@@ -5504,12 +5593,10 @@ export class DesktopHostService {
   }
 
   private async collectExtensionSystemPrompts(): Promise<LlmExtensionSystemPrompt[]> {
-    const adapter = getDesktopExtensionHostAdapter();
-    if (!adapter) {
-      return [];
-    }
-
-    return collectExtensionSystemPrompts(this.extensionManager(), adapter);
+    return this.callDaemonExtensionRpc<LlmExtensionSystemPrompt[]>(
+      "host.collectExtensionSystemPrompts",
+      {},
+    );
   }
 
   private async refreshRuntimeAfterExtensionMutation(): Promise<void> {
@@ -5576,16 +5663,9 @@ export class DesktopHostService {
       targetExtensionIds?: readonly string[];
     } = {},
   ): Promise<void> {
-    const adapter = getDesktopExtensionHostAdapter();
-    if (!adapter) {
-      return;
-    }
-
     try {
-      await this.extensionManager().dispatchEvent({
+      await this.callDaemonExtensionRpc("host.dispatchExtensionEvent", {
         event,
-        host: adapter,
-        logger: console,
         ...(options.targetExtensionIds ? { targetExtensionIds: options.targetExtensionIds } : {}),
       });
     } catch (error) {
@@ -6071,8 +6151,11 @@ export class DesktopHostService {
       [...this.sessionRegistry.all()].map((bundle) => releaseSessionBundle(bundle)),
     );
     await disposeAllMcpServices(this.mcpServiceByWorkspaceRoot);
-    // After sessions close, drop the shared WS so daemon can idle-exit when we are the last host.
-    this.stopExtensionMcpHosting();
+    // After sessions close, detach the reverse extension host and drop the shared WS so daemon can idle-exit.
+    this.stopExtensionHostBridge();
+    await this.extensionHostBridgeClient.detach();
+    this.extensionHostAttachedClient = undefined;
+    this.extensionHostAttachPromise = undefined;
     await closeSharedDesktopServerClient();
   }
 }

@@ -62,9 +62,10 @@ import {
   type ServerRuntimeResult,
   type ServerSessionKind,
 } from "./runtime-factory.js";
-import { collectHostedMcpServerTargets, createHostExtensionManager } from "@spiritagent/extensions";
-import { createKeyringExtensionStateStore } from "@spiritagent/extensions/storage";
+import { collectHostedMcpServerTargets } from "@spiritagent/extensions";
+import { ExtensionHostBridge } from "./extension-host-bridge.js";
 import { ExtensionMcpHub } from "./extension-mcp-hub.js";
+import { DaemonExtensionRuntime } from "./extension-runtime.js";
 import { McpRegistry, createExtensionMcpExtraConfigs } from "./mcp-registry.js";
 import { buildServerSnapshot } from "./snapshot-projector.js";
 import {
@@ -230,6 +231,10 @@ export interface SessionManagerCallbacks {
   broadcastDesktopTimelineUpdated?: (sessionId: string, revision: number) => void;
   /** LLM session title for the first user turn. */
   broadcastTitleUpdated?: (sessionId: string, title: string) => void;
+  /** Shared persistent Daemon extension runtime; if omitted, SessionManager creates and owns one. */
+  extensionRuntime?: DaemonExtensionRuntime;
+  /** Shared capability-routed reverse Host RPC bridge; if omitted, SessionManager creates one. */
+  extensionHostBridge?: ExtensionHostBridge;
   log?: (message: string) => void;
 }
 
@@ -377,44 +382,60 @@ export class SessionManager {
     Map<string, RuntimeSubagentSessionSummary>
   >();
 
+  /** Shared persistent extension runtime (injected by Daemon or owned by this SessionManager). */
+  readonly extensionRuntime: DaemonExtensionRuntime;
+  /** Capability-routed reverse Host RPC bridge (injected by Daemon or owned by this SessionManager). */
+  readonly extensionHostBridge: ExtensionHostBridge;
+  private readonly ownsExtensionRuntime: boolean;
+  private readonly ownsExtensionHostBridge: boolean;
+
   constructor(
     spiritDataDir: string,
     private readonly callbacks: SessionManagerCallbacks,
   ) {
     this.spiritDataDir = spiritDataDir;
     this.store = openSessionStore(spiritDataDir);
+    this.ownsExtensionRuntime = !callbacks.extensionRuntime;
+    this.ownsExtensionHostBridge = !callbacks.extensionHostBridge;
+    this.extensionRuntime =
+      callbacks.extensionRuntime ?? new DaemonExtensionRuntime({ spiritDataDir });
+    this.extensionHostBridge =
+      callbacks.extensionHostBridge ?? new ExtensionHostBridge(callbacks.log);
     this.mcpRegistry = new McpRegistry(
       spiritDataDir,
-      createExtensionMcpExtraConfigs(spiritDataDir, ["cli", "desktop"]),
+      createExtensionMcpExtraConfigs(this.extensionRuntime),
       this.extensionMcpHub,
     );
   }
 
-  /** Extension-hosted MCP servers: attached Desktop hosts and in-process headless hosting. */
+  /** Extension-hosted MCP servers running directly in Daemon's single HostExtensionManager. */
   readonly extensionMcpHub = new ExtensionMcpHub();
   private readonly mcpAccessGrantsBySession = new Map<string, McpAccessGrants>();
-  private hostedMcpExtensionManager: ReturnType<typeof createHostExtensionManager> | undefined;
+  private extensionsReadyPromise: Promise<void> | undefined;
 
-  private get hostedMcpExtensions(): ReturnType<typeof createHostExtensionManager> {
-    this.hostedMcpExtensionManager ??= createHostExtensionManager({
-      spiritDataDir: this.spiritDataDir,
-      hostKind: "cli",
-      stateStore: createKeyringExtensionStateStore({
-        spiritDataDir: this.spiritDataDir,
-        hostKind: "cli",
-      }),
-    });
-    return this.hostedMcpExtensionManager;
+  /** Seeds built-ins and registers extension-hosted MCP targets once; coalesces concurrent callers. */
+  ensureExtensionsReady(): Promise<void> {
+    if (!this.extensionsReadyPromise) {
+      const pending = this.refreshHostedMcpServers();
+      this.extensionsReadyPromise = pending;
+      pending.catch(() => {
+        if (this.extensionsReadyPromise === pending) {
+          this.extensionsReadyPromise = undefined;
+        }
+      });
+    }
+    return this.extensionsReadyPromise;
   }
 
-  /** Serves the headless (`cli`) extension-hosted MCP servers in this process. */
+  /** Serves all enabled `extension`-transport MCP servers directly in Daemon with reverse-RPC host proxies. */
   async refreshHostedMcpServers(): Promise<void> {
-    const targets = collectHostedMcpServerTargets(await this.hostedMcpExtensions.list());
+    await this.extensionRuntime.ensureSeeded();
+    const targets = collectHostedMcpServerTargets(await this.extensionRuntime.manager.list());
     this.extensionMcpHub.setLocalTargets(targets, async (target) => {
-      const server = await this.hostedMcpExtensions.createMcpServer({
+      const server = await this.extensionRuntime.manager.createMcpServer({
         extensionId: target.extensionId,
         server: target.server,
-        host: {},
+        host: this.extensionHostBridge.createHostProxy(target.extensionId),
         logger: console,
       });
       return {
@@ -467,6 +488,9 @@ export class SessionManager {
     requireExisting = false,
   ): Promise<ServerSessionInfo> {
     const sessionId = params.sessionId?.trim() || createSessionId();
+    if (params.sessionKind !== "dream-collector") {
+      await this.ensureExtensionsReady();
+    }
     const runtimeResult = await createServerRuntime({
       workspaceRoot: params.workspaceRoot,
       spiritDataDir: this.spiritDataDir,
@@ -489,6 +513,8 @@ export class SessionManager {
             mcpService: this.mcpRegistry.forWorkspace(params.workspaceRoot, {
               enableMcpApps: supportsMcpAppsForHostKind(params.hostKind),
             }),
+            extensionRuntime: this.extensionRuntime,
+            extensionHostBridge: this.extensionHostBridge,
           }),
       hostKind: params.hostKind === "web" ? "cli" : params.hostKind,
       approvalLevel: params.approvalLevel ?? "default",
@@ -2589,12 +2615,18 @@ export class SessionManager {
     }
     const settled = await Promise.allSettled(disposals);
     const mcpDisposed = await Promise.allSettled([this.mcpRegistry.disposeAll()]);
+    const extensionsDisposed = await Promise.allSettled(
+      this.ownsExtensionRuntime ? [this.extensionRuntime.dispose()] : [],
+    );
+    if (this.ownsExtensionHostBridge) {
+      this.extensionHostBridge.dispose();
+    }
     const owner = await Promise.allSettled(
       this.taskOwner ? [this.taskOwner.then((value) => value.close())] : [],
     );
     this.taskOwner = undefined;
-    const failures = [...settled, ...mcpDisposed, ...owner].flatMap((entry) =>
-      entry.status === "rejected" ? [entry.reason] : [],
+    const failures = [...settled, ...mcpDisposed, ...extensionsDisposed, ...owner].flatMap(
+      (entry) => (entry.status === "rejected" ? [entry.reason] : []),
     );
     if (failures.length) throw new AggregateError(failures, "Daemon session shutdown failed.");
   }
