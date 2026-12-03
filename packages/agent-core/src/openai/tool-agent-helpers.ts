@@ -276,6 +276,11 @@ export function rebuildOpenAiToolAgentStateAfterCompaction(
     webFetchEnabled,
   );
   if (preservedSpiritSystemMessage !== undefined) {
+    const trimmedHostUi = hostUiPromptSection?.trim();
+    const preservedHostUi =
+      trimmedHostUi !== undefined &&
+      trimmedHostUi.length > 0 &&
+      preservedSpiritSystemMessage.includes(trimmedHostUi);
     const preservedDreams = hasDreamsSystemMessage(preservedSpiritSystemMessage);
     const preservedBasicInfo = hasBasicInfoSystemMessage(preservedSpiritSystemMessage);
     const preservedLoop = hasLoopModeSystemMessage(preservedSpiritSystemMessage);
@@ -286,11 +291,12 @@ export function rebuildOpenAiToolAgentStateAfterCompaction(
         model,
         providerId,
         { webFetchEnabled },
+        preservedHostUi ? undefined : hostUiPromptSection,
         preservedSpiritSystemMessage,
-        preservedDreams ? undefined : buildDreamsSystemMessage(dreamsContextText),
-        preservedLoop ? undefined : buildLoopModeSystemMessage(loopEnabled),
         preservedAttribution ? undefined : buildAttributionSystemMessage(attribution),
+        preservedLoop ? undefined : buildLoopModeSystemMessage(loopEnabled),
         preservedBasicInfo ? undefined : buildBasicInfoSystemMessage(basicInfo),
+        preservedDreams ? undefined : buildDreamsSystemMessage(dreamsContextText),
       ),
     };
   }
