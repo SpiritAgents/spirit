@@ -68,8 +68,6 @@ const MESSAGE_PATHS: Record<string, string> = {
   "app.modelPickerReasoningEffort": "desktop.models.heading",
   "app.modelPickerEffort": "desktop.models.heading",
   "composer.removeAttachment": "desktop.models.deleteAction",
-  "composer.openInsertPanel": "desktop.models.connectProvider",
-  "composer.insert": "desktop.models.connectProvider",
   "workspace.files": "desktop.tools.filesTab",
   "workspace.terminal": "desktop.tools.terminalTab",
   "workspace.gitTab": "desktop.tools.gitTab",

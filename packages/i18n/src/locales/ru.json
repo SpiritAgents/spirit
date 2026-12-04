@@ -952,11 +952,10 @@
     "back": "Назад"
   },
   "composer": {
-    "insertWorkspaceFile": "Ссылка на файл рабочего пространства",
+    "referenceWorkspaceFile": "Ссылка на файл рабочего пространства",
     "selectLocalFile": "Выбрать локальный файл",
     "slashCommand": "Слэш-команда",
-    "openInsertPanel": "Открыть панель вставки",
-    "insert": "Вставить",
+    "addContext": "Добавить контекст",
     "approvalDefault": "Обычное подтверждение",
     "approvalAuto": "Автоподтверждение",
     "approvalBypass": "Без подтверждения",

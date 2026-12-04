@@ -400,7 +400,7 @@ html.spirit-theme-switching *::after {
  * user-select inherits, so Radix portals in #spirit-ui-scale-root are covered.
  * Existing select-none utilities (Button, menu items, diff gutter, chips must stay off
  * select-none) still win on the element that sets them.
- * Composer chrome (model picker, insert, send) must inherit none: restoring the whole
+ * Composer chrome (model picker, add context, send) must inherit none: restoring the whole
  * [data-spirit-surface="composer-surface"] made those triggers selectable. The Lexical
  * field is already covered by [contenteditable="true"].
  * The pending-approval card is chrome (title, details, buttons): it is deliberately not in

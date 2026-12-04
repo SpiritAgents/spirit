@@ -17,7 +17,7 @@ import {
   ComposerLocalFileStrip,
   type ComposerLocalFileAttachmentView,
 } from "./composer-local-file-strip.js";
-import { ComposerInsertMenu } from "./composer-insert-menu.js";
+import { ComposerAddContextMenu } from "./composer-add-context-menu.js";
 import {
   ComposerRichInput,
   type ComposerRichInputHandle,
@@ -108,7 +108,7 @@ export type ComposerSurfaceProps = {
   extraPlugins?: ReactNode;
   onKeyDown?(event: ReactKeyboardEvent<HTMLTextAreaElement>): void;
   onSelectionChange?(selectionStart: number | null): void;
-  showInsertButton?: boolean;
+  showAddContextButton?: boolean;
   canPickLocalFile?: boolean;
   onInsertWorkspaceFileReferenceTrigger?(): void;
   onPickLocalFile?(): void | Promise<void>;
@@ -160,7 +160,7 @@ export function ComposerSurface({
   extraPlugins,
   onKeyDown,
   onSelectionChange,
-  showInsertButton = false,
+  showAddContextButton = false,
   canPickLocalFile = false,
   onInsertWorkspaceFileReferenceTrigger,
   onPickLocalFile,
@@ -284,7 +284,7 @@ export function ComposerSurface({
         }}
         onSelectionChange={onSelectionChange}
       />
-      {/* Optical insets: pl-1.5 + the 28px insert button's 7px internal icon inset lands the
+      {/* Optical insets: pl-1.5 + the 28px add-context button's 7px internal icon inset lands the
           + glyph exactly on the input text edge (px-3); pr-2 evens the send circle's right
           gap with the bar's bottom gap (pb-2). */}
       <div
@@ -297,9 +297,9 @@ export function ComposerSurface({
               content-sized, so a negative margin shrinks every ancestor's max-content and
               the model name ends up truncated by exactly the margin amount. */}
           <div className="flex min-w-0 flex-1 items-center gap-0.5">
-            {showInsertButton ? (
+            {showAddContextButton ? (
               <div className="shrink-0">
-                <ComposerInsertMenu
+                <ComposerAddContextMenu
                   disabled={readOnly}
                   canPickLocalFile={canPickLocalFile}
                   onInsertWorkspaceReference={() => onInsertWorkspaceFileReferenceTrigger?.()}

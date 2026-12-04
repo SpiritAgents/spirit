@@ -1,6 +1,6 @@
 export * from "./composer-surface.js";
 export * from "./composer-rich-input.js";
-export * from "./composer-insert-menu.js";
+export * from "./composer-add-context-menu.js";
 export * from "./composer-local-file-strip.js";
 export * from "./composer-shortcut-kbds.js";
 export * from "./doodle.js";

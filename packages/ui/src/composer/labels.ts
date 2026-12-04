@@ -18,9 +18,8 @@ export type ComposerLabels = {
   loopChip: string;
   planChip: string;
   askChip: string;
-  openInsertPanel: string;
-  insert: string;
-  insertWorkspaceFile: string;
+  addContext: string;
+  referenceWorkspaceFile: string;
   selectLocalFile: string;
   slashCommand: string;
   /** aria-label of the image attachment card when it can be previewed */
@@ -54,9 +53,8 @@ export function buildComposerLabels(t: LabelTranslator): ComposerLabels {
     loopChip: t("composer.loopChipLabel"),
     planChip: t("composer.planChipLabel"),
     askChip: t("composer.askChipLabel"),
-    openInsertPanel: t("composer.openInsertPanel"),
-    insert: t("composer.insert"),
-    insertWorkspaceFile: t("composer.insertWorkspaceFile"),
+    addContext: t("composer.addContext"),
+    referenceWorkspaceFile: t("composer.referenceWorkspaceFile"),
     selectLocalFile: t("composer.selectLocalFile"),
     slashCommand: t("composer.slashCommand"),
     viewLargeImage: t("app.viewLargeImage"),

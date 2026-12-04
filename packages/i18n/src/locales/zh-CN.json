@@ -945,11 +945,10 @@
     "back": "返回"
   },
   "composer": {
-    "insertWorkspaceFile": "引用工作区文件",
+    "referenceWorkspaceFile": "引用工作区文件",
     "selectLocalFile": "选择本地文件",
     "slashCommand": "斜杠命令",
-    "openInsertPanel": "打开插入面板",
-    "insert": "插入",
+    "addContext": "附加上下文",
     "approvalDefault": "默认审批",
     "approvalAuto": "自动审批",
     "approvalBypass": "绕过审批",

@@ -942,11 +942,10 @@
     "back": "Volver"
   },
   "composer": {
-    "insertWorkspaceFile": "Referenciar archivo del espacio de trabajo",
+    "referenceWorkspaceFile": "Referenciar archivo del espacio de trabajo",
     "selectLocalFile": "Seleccionar archivo local",
     "slashCommand": "Comando slash",
-    "openInsertPanel": "Abrir panel de inserción",
-    "insert": "Insertar",
+    "addContext": "Añadir contexto",
     "approvalDefault": "Aprobación por defecto",
     "approvalAuto": "Aprobación automática",
     "approvalBypass": "Omitir aprobación",

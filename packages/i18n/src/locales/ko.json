@@ -942,11 +942,10 @@
     "back": "뒤로"
   },
   "composer": {
-    "insertWorkspaceFile": "워크스페이스 파일 참조",
+    "referenceWorkspaceFile": "워크스페이스 파일 참조",
     "selectLocalFile": "로컬 파일 선택",
     "slashCommand": "슬래시 명령",
-    "openInsertPanel": "삽입 패널 열기",
-    "insert": "삽입",
+    "addContext": "컨텍스트 추가",
     "approvalDefault": "기본 승인",
     "approvalAuto": "자동 승인",
     "approvalBypass": "승인 우회",
