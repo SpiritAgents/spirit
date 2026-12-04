@@ -3,19 +3,7 @@ import path from "node:path";
 import type { ToolApprovalPrompt, ToolApprovalRequest } from "@spiritagent/agent-core";
 import { formatTitleFromId } from "@spiritagent/api/display-title";
 import { WELL_KNOWN_CASING_OVERRIDES } from "@spiritagent/api/well-known-casing";
-import { product } from "@spiritagent/product";
 import i18n from "@spiritagent/sessions/lib/i18n-host";
-import { translateWithCjkSpacing } from "@spiritagent/ui/cjk";
-
-/**
- * Translates a template and splices the values in with CJK-aware spacing: one ASCII space is
- * added only where a CJK run meets a Latin/digit run, so "是否允许{{product.name}}创建{{name}}？"
- * reads "是否允许 Spirit 创建 README.md？" and "…创建配置.md？" while English templates keep their
- * own spaces. Values never pass through i18next, so paths and commands stay verbatim.
- */
-function formatWithCjkSpacing(key: string, values: Record<string, string>): string {
-  return translateWithCjkSpacing((name, options) => i18n.t(name, options), key, values, product);
-}
 
 /** Languages whose sentences lowercase a leading common word; German capitalizes nouns and CJK has no case. */
 const LOWERCASE_EMBEDDED_PHRASE_LANGUAGES = new Set(["en", "es", "fr", "pt", "ru"]);
@@ -78,13 +66,13 @@ function fileOperationBody(
   const target = approvalTargetPath(toolPath, workspaceRoot);
   if (operation === "create") {
     return target.directory === undefined
-      ? formatWithCjkSpacing("notification.approval.body.createFile", { name: target.name })
-      : formatWithCjkSpacing("notification.approval.body.createFileIn", {
+      ? i18n.t("notification.approval.body.createFile", { name: target.name })
+      : i18n.t("notification.approval.body.createFileIn", {
           name: target.name,
           directory: target.directory,
         });
   }
-  return formatWithCjkSpacing(
+  return i18n.t(
     operation === "edit"
       ? "notification.approval.body.editFile"
       : "notification.approval.body.deleteFile",
@@ -100,8 +88,8 @@ function requestBody(
     case "shell": {
       const reason = request.reason?.trim();
       return reason
-        ? formatWithCjkSpacing("notification.approval.body.shell", { reason: embedPhrase(reason) })
-        : formatWithCjkSpacing("notification.approval.body.shellCommand", {
+        ? i18n.t("notification.approval.body.shell", { reason: embedPhrase(reason) })
+        : i18n.t("notification.approval.body.shellCommand", {
             command: request.command.trim(),
           });
     }
@@ -122,36 +110,36 @@ function requestBody(
         input.workspaceRoot,
       );
     case "create_plan":
-      return formatWithCjkSpacing("notification.approval.body.createPlan", {
+      return i18n.t("notification.approval.body.createPlan", {
         name: request.planName.trim(),
       });
     case "create_automation":
-      return formatWithCjkSpacing("notification.approval.body.createAutomation", {
+      return i18n.t("notification.approval.body.createAutomation", {
         title: request.title.trim(),
       });
     case "web_fetch":
-      return formatWithCjkSpacing("notification.approval.body.webFetch", { url: request.url });
+      return i18n.t("notification.approval.body.webFetch", { url: request.url });
     case "read_path":
       // The read descriptor path is already workspace-relative inside the workspace.
-      return formatWithCjkSpacing(
+      return i18n.t(
         request.operation === "ls"
           ? "notification.approval.body.listDirectory"
           : "notification.approval.body.readFile",
         { path: request.path },
       );
     case "mcp_access":
-      return formatWithCjkSpacing("notification.approval.body.useResource", {
+      return i18n.t("notification.approval.body.useResource", {
         subject: request.subject,
       });
     case "lazy_tool_call": {
       if (request.provider === "mcp") {
         // Spec display names (`serverInfo.title`, tool `title`) ride on the approval request.
-        return formatWithCjkSpacing("notification.approval.body.mcpTool", {
+        return i18n.t("notification.approval.body.mcpTool", {
           server: request.serverTitle || readableId(request.server),
           tool: request.toolTitle || readableId(request.tool),
         });
       }
-      return formatWithCjkSpacing("notification.approval.body.tool", {
+      return i18n.t("notification.approval.body.tool", {
         tool: readableId(request.tool),
       });
     }
@@ -171,6 +159,6 @@ export function approvalNotificationBody(input: ApprovalNotificationInput): stri
   }
   return (
     prompt.message?.trim() ||
-    formatWithCjkSpacing("notification.approval.body.tool", { tool: readableId(input.toolName) })
+    i18n.t("notification.approval.body.tool", { tool: readableId(input.toolName) })
   );
 }

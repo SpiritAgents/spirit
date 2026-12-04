@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import i18next from "i18next";
 import { test } from "vitest";
 
 import { flattenMessageCatalog } from "@spiritagent/extension-toolkit";
-import { VALID_LANGUAGES } from "@spiritagent/i18n";
+import { cjkSpacingPlugin, VALID_LANGUAGES } from "@spiritagent/i18n";
 
 import { resources } from "./locales.js";
 
@@ -101,9 +102,9 @@ test("Pull Request open statuses use canonical localized terminology", () => {
 test("Pull Request list tabs are localized in every catalog", () => {
   const expected = {
     en: ["{{count}} Open", "{{count}} Closed"],
-    "zh-CN": ["{{count}} 开放", "{{count}} 已关闭"],
-    "zh-TW": ["{{count}} 開放", "{{count}} 已關閉"],
-    ja: ["{{count}} 件オープン", "{{count}} 件クローズ"],
+    "zh-CN": ["{{count}}开放", "{{count}}已关闭"],
+    "zh-TW": ["{{count}}開放", "{{count}}已關閉"],
+    ja: ["{{count}}件オープン", "{{count}}件クローズ"],
     ko: ["열림 {{count}}", "닫힘 {{count}}"],
     de: ["{{count}} Offen", "{{count}} Geschlossen"],
     fr: ["{{count}} Ouvertes", "{{count}} Fermées"],
@@ -115,6 +116,53 @@ test("Pull Request list tabs are localized in every catalog", () => {
     const { workspace } = resources[locale as keyof typeof resources].translation;
     assert.deepEqual([workspace.prListTabOpen, workspace.prListTabClosed], labels, locale);
   }
+});
+
+test("GitHub CJK catalogs omit unconditional placeholder spaces and render script-aware spacing", () => {
+  const forbidden =
+    /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}] \{\{|\}\} [\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+  for (const locale of ["zh-CN", "zh-TW", "ja"] as const) {
+    for (const [key, message] of Object.entries(
+      flattenMessageCatalog(resources[locale].translation),
+    )) {
+      assert.doesNotMatch(message, forbidden, `${locale}:${key} = ${JSON.stringify(message)}`);
+    }
+  }
+
+  const i18n = i18next.createInstance();
+  void i18n.use(cjkSpacingPlugin).init({
+    resources,
+    lng: "zh-CN",
+    fallbackLng: "en",
+    interpolation: { escapeValue: false },
+  });
+
+  assert.equal(i18n.t("workspace.prListTabOpen", { count: 3 }), "3 开放");
+  assert.equal(
+    i18n.t("workspace.prNoOpenPullRequest", { branch: "main" }),
+    "分支 main 没有开放的拉取请求。",
+  );
+  assert.equal(
+    i18n.t("workspace.prNoOpenPullRequest", { branch: "主分支" }),
+    "分支主分支没有开放的拉取请求。",
+  );
+  assert.equal(
+    i18n.t("workspace.prReviewThreadOnFile", { path: "src/index.ts" }),
+    "评论于 src/index.ts",
+  );
+  assert.equal(i18n.t("workspace.prReviewThreadOnFile", { path: "说明.md" }), "评论于说明.md");
+  assert.equal(
+    i18n.t("github.connectedAs", { lng: "zh-TW", login: "octocat" }),
+    "以 @octocat 身份連接",
+  );
+  assert.equal(
+    i18n.t("github.connectedAs", { lng: "ja", login: "octocat" }),
+    "@octocat として接続済み",
+  );
+  assert.equal(
+    i18n.t("workspace.prNoOpenPullRequest", { lng: "ko", branch: "main" }),
+    "브랜치 main에 열린 끌어오기 요청이 없습니다.",
+  );
 });
 
 function placeholders(catalog: Parameters<typeof flattenMessageCatalog>[0]) {

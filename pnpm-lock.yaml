@@ -2677,6 +2677,9 @@ importers:
       '@spiritagent/product':
         specifier: workspace:*
         version: link:../product
+      '@spiritagent/ui':
+        specifier: workspace:*
+        version: link:../ui
       i18next:
         specifier: 26.7.2
         version: 26.7.2(typescript@7.0.2)

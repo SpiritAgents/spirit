@@ -6,7 +6,7 @@ import { fireEvent, render, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import i18next from "i18next";
 import { I18nextProvider } from "react-i18next";
-import { resources } from "@spiritagent/i18n";
+import { cjkSpacingPlugin, resources } from "@spiritagent/i18n";
 
 import { AutomationTriggerMenu } from "@/components/automation-trigger-menu";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -102,28 +102,51 @@ test("Desktop-only trigger contributions are hidden when the runtime is unavaila
 test.each([
   {
     locale: "en",
+    name: "Repository Activity",
     link: "Authorize Repository Activity",
     message: "Authorize Repository Activity to create automations",
   },
   {
     locale: "zh-CN",
+    name: "Repository Activity",
     link: "授权 Repository Activity",
     message: "授权 Repository Activity 以创建自动化",
   },
+  {
+    locale: "zh-CN",
+    name: "仓库动态",
+    link: "授权仓库动态",
+    message: "授权仓库动态以创建自动化",
+  },
+  {
+    locale: "zh-TW",
+    name: "Repository Activity",
+    link: "授權 Repository Activity",
+    message: "授權 Repository Activity 以建立自動化",
+  },
+  {
+    locale: "zh-TW",
+    name: "儲存庫動態",
+    link: "授權儲存庫動態",
+    message: "授權儲存庫動態以建立自動化",
+  },
 ])(
-  "an unauthorized trigger explains its navigation in $locale",
-  async ({ locale, link, message }) => {
+  "an unauthorized trigger explains its navigation in $locale ($name)",
+  async ({ locale, name, link, message }) => {
     const localized = i18next.createInstance();
-    await localized.init({
+    await localized.use(cjkSpacingPlugin).init({
       resources,
       lng: locale,
       fallbackLng: "en",
       interpolation: { escapeValue: false },
     });
+    const localizedContribution = {
+      ...contribution,
+      name,
+      authorization: { id: "oauth", action: "authorize", configured: false },
+    };
     const triggerRuntime = runtime({
-      contributions: [
-        { ...contribution, authorization: { id: "oauth", action: "authorize", configured: false } },
-      ],
+      contributions: [localizedContribution],
       invokeExtensionAction: vi.fn(),
     });
     const onTriggerChange = vi.fn();
@@ -143,7 +166,7 @@ test.each([
         </I18nextProvider>,
       );
       fireEvent.pointerDown(getByRole("button"), { button: 0 });
-      const row = getByRole("menuitem", { name: contribution.name });
+      const row = getByRole("menuitem", { name });
       expect(row.getAttribute("aria-disabled")).toBe("true");
       document.elementFromPoint = vi.fn(() => row);
       fireEvent.pointerMove(row.parentElement!, { pointerType: "mouse", clientX: 20, clientY: 20 });

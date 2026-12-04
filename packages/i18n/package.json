@@ -28,6 +28,10 @@
       "types": "./dist/cli-resources.d.ts",
       "default": "./dist/cli-resources.js"
     },
+    "./cjk-interpolation": {
+      "types": "./dist/cjk-interpolation.d.ts",
+      "default": "./dist/cjk-interpolation.js"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -38,10 +42,12 @@
   },
   "dependencies": {
     "@spiritagent/product": "workspace:*",
+    "@spiritagent/ui": "workspace:*",
     "i18next": "26.7.2"
   },
   "devDependencies": {
     "@spiritagent/product": "workspace:*",
+    "@spiritagent/ui": "workspace:*",
     "@types/node": "26.6.6",
     "typescript": "7.0.2",
     "vitest": "^5.1.0",

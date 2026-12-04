@@ -3,8 +3,6 @@ import { formatDesktopAutomationTimeOfDay } from "./automation-schedule.js";
 import type { DesktopAutomationTrigger } from "./automation-trigger.js";
 import { isValidDesktopAutomationTrigger } from "./automation-trigger.js";
 import { formatLazyToolCallDetail } from "./lazy-tool-call-display.js";
-import { product } from "@spiritagent/product";
-import { translateWithCjkSpacing } from "@spiritagent/ui/cjk";
 
 export type ApprovalPromptTranslate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -85,12 +83,7 @@ function approvalViewTitle(
     case "create_automation":
       return automationStructuredTitle(request, t);
     case "mcp_access":
-      return translateWithCjkSpacing(
-        t,
-        "approval.title.useResource",
-        { subject: request.subject },
-        product,
-      );
+      return t("approval.title.useResource", { subject: request.subject });
     case "lazy_tool_call":
       // MCP titles read "{Server} {Tool}" from the advertised titles, else the ids in UI casing
       // (well-known overrides keep `ai` → `AI`); unknown providers keep the generic title.

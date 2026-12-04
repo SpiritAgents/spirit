@@ -1,4 +1,5 @@
 import type { ToolBlockSnapshot } from "@/types";
+import { joinWithCjkSpacing } from "@/lib/cjk";
 
 export type AskQuestionsAnswerGroup = {
   question: string;
@@ -92,5 +93,9 @@ export function resolveAskQuestionsAnswerGroups(
 
 /** Joins multi-select answers with the locale's official list conjunction (CLDR via Intl). */
 export function joinAnswersForLocale(answers: readonly string[], locale: string): string {
-  return new Intl.ListFormat(locale, { type: "conjunction", style: "long" }).format(answers);
+  return joinWithCjkSpacing(
+    ...new Intl.ListFormat(locale, { type: "conjunction", style: "long" })
+      .formatToParts(answers)
+      .map((part) => part.value),
+  );
 }

@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import i18next from "i18next";
 import { I18nextProvider } from "react-i18next";
+import { cjkSpacingPlugin } from "@spiritagent/i18n";
 
 import { resources } from "../locales.js";
 import { WorkspacePrChangesView } from "./components/workspace-pr-changes-view.js";
@@ -57,7 +58,7 @@ afterEach(() => {
 });
 
 const i18n = i18next.createInstance();
-void i18n.init({
+void i18n.use(cjkSpacingPlugin).init({
   resources,
   lng: "en",
   fallbackLng: "en",

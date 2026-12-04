@@ -1,3 +1,4 @@
+import { interpolateWithCjkSpacing } from "@spiritagent/ui/cjk";
 import type { AppLocale } from "@/i18n/config";
 import { interpolateProductCopy } from "@/i18n/product-copy";
 import { getDesktopPack } from "@/i18n/desktop-packs";
@@ -118,6 +119,8 @@ function getByPath(object: unknown, path: string): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
+const TRANSLATION_PLACEHOLDER_PATTERN = /\{\{([^{}]+)\}\}|\{([^{}]+)\}/gu;
+
 function formatTranslation(template: string, params?: TranslationParams): string {
   const productTemplate = interpolateProductCopy(template);
   if (!params) {
@@ -126,13 +129,17 @@ function formatTranslation(template: string, params?: TranslationParams): string
   if (params.defaultValue && template === params.defaultValue) {
     return productTemplate;
   }
-  return Object.entries(params).reduce((result, [name, value]) => {
-    if (name === "defaultValue") {
-      return result;
-    }
-    const text = value == null ? "" : String(value);
-    return result.replaceAll(`{{${name}}}`, text).replaceAll(`{${name}}`, text);
-  }, productTemplate);
+  return interpolateWithCjkSpacing(
+    productTemplate,
+    (name) => {
+      if (name === "defaultValue" || !Object.hasOwn(params, name)) {
+        return undefined;
+      }
+      const value = params[name];
+      return value == null ? "" : String(value);
+    },
+    TRANSLATION_PLACEHOLDER_PATTERN,
+  );
 }
 
 function resolvePluralSuffix(

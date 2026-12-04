@@ -189,7 +189,9 @@ export {
 } from "./link.js";
 export {
   endsWithFullWidthCjkPunctuation,
+  interpolateWithCjkSpacing,
   joinWithCjkSpacing,
+  needsCjkSpaceBetween,
   needsSpaceBeforeInlineContent,
 } from "./cjk.js";
 export { DesktopFormInput, DesktopFormTextarea } from "./desktop-form-field.js";

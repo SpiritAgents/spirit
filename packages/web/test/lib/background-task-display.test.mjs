@@ -76,24 +76,24 @@ test("execute task notices retranslate statuses and flatten script code as detai
 
   const tool = makeExecuteTaskNotice();
   await i18n.changeLanguage("zh-CN");
-  assert.equal(getToolCallSummaryParts(tool).headline, "执行 完成");
+  assert.equal(getToolCallSummaryParts(tool).headline, "执行完成");
   assert.equal(
     getToolCallSummaryParts(makeExecuteTaskNotice({ status: "stopped" })).headline,
-    "执行 停止",
+    "执行停止",
   );
   assert.equal(
     getToolCallSummaryParts(makeExecuteTaskNotice({ status: "interrupted" })).headline,
-    "执行 中断",
+    "执行中断",
   );
   await i18n.changeLanguage("zh-TW");
-  assert.equal(getToolCallSummaryParts(tool).headline, "執行 完成");
+  assert.equal(getToolCallSummaryParts(tool).headline, "執行完成");
   assert.equal(
     getToolCallSummaryParts(makeExecuteTaskNotice({ status: "stopped" })).headline,
-    "執行 停止",
+    "執行停止",
   );
   assert.equal(
     getToolCallSummaryParts(makeExecuteTaskNotice({ status: "interrupted" })).headline,
-    "執行 中斷",
+    "執行中斷",
   );
 });
 

@@ -33,7 +33,6 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { DESKTOP_FORM_FIELD_TRIGGER_INNER, DESKTOP_FORM_INPUT_SHELL } from "@/lib/desktop-chrome";
-import { joinWithCjkSpacing } from "@/lib/cjk";
 import { openExtensionView } from "@/lib/extension-view-runtime";
 import {
   buildInitialConnectFormValues,
@@ -907,15 +906,9 @@ export function ProviderConnectDialog({
     );
   };
 
-  const [connectTitlePrefix = "", connectTitleSuffix = ""] = t(
-    "settings.connectNamedProviderTitle",
-    { provider: "{{provider}}" },
-  ).split("{{provider}}");
-  const dialogTitle = joinWithCjkSpacing(
-    connectTitlePrefix,
-    contribution.displayName,
-    connectTitleSuffix,
-  );
+  const dialogTitle = t("settings.connectNamedProviderTitle", {
+    provider: contribution.displayName,
+  });
 
   // While the extension's custom setupView dialog is open in ExtensionViewHost, avoid stacking an
   // empty modal underneath it. Once setupView returns and connect is submitting or fails, show this

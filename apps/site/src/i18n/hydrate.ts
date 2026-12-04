@@ -1,3 +1,4 @@
+import { interpolateWithCjkSpacing } from "@spiritagent/ui/cjk";
 import type { Messages } from "@/i18n/messages";
 import { hydrateProductCopy } from "@/i18n/product-copy";
 
@@ -39,9 +40,8 @@ type JsonMessages = Omit<Messages, "common" | "footer" | "desktop"> & {
 };
 
 function fill(template: string, params: Record<string, string | number>): string {
-  return Object.entries(params).reduce(
-    (result, [name, value]) => result.replaceAll(`{{${name}}}`, String(value)),
-    template,
+  return interpolateWithCjkSpacing(template, (name) =>
+    Object.hasOwn(params, name) ? String(params[name]) : undefined,
   );
 }
 

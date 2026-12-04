@@ -34,11 +34,8 @@ for (const lng of ["en", "de", "es", "fr", "ja", "ko", "pt-BR", "ru", "zh-CN", "
       !NO_SPACE_BEFORE_LINK_LANGUAGES.has(lng),
       `inline separator must match script typography in ${lng}`,
     );
-    const [connectionTitlePrefix = "", connectionTitleSuffix = ""] = i18n
-      .t("settings.connectNamedProviderTitle", { lng })
-      .split("{{provider}}");
     assert.equal(
-      joinWithCjkSpacing(connectionTitlePrefix, "OpenAI", connectionTitleSuffix),
+      i18n.t("settings.connectNamedProviderTitle", { lng, provider: "OpenAI" }),
       CONNECT_OPENAI_TITLES[lng],
     );
     assert.ok(
@@ -64,11 +61,13 @@ test("CJK-aware joins preserve existing whitespace and same-script text", () => 
   assert.equal(joinWithCjkSpacing("连接", "Énergie"), "连接 Énergie");
 });
 
-test("CJK-aware joins treat path-like runs as words", () => {
+test("CJK-aware joins treat path-like and glob-like runs as words", () => {
   assert.equal(joinWithCjkSpacing("是否允许删除", "/etc/hosts", "？"), "是否允许删除 /etc/hosts？");
   assert.equal(joinWithCjkSpacing("创建", ".env"), "创建 .env");
   assert.equal(joinWithCjkSpacing("打开", "~/notes"), "打开 ~/notes");
   assert.equal(joinWithCjkSpacing("安装", "@scope/pkg"), "安装 @scope/pkg");
+  assert.equal(joinWithCjkSpacing("foo", "于", "*.ts"), "foo 于 *.ts");
+  assert.equal(joinWithCjkSpacing("foo", "在", "**/*", "中"), "foo 在 **/* 中");
   // Sentence punctuation is not a path start: no space before an ASCII `?`.
   assert.equal(joinWithCjkSpacing("继续", "?"), "继续?");
 });

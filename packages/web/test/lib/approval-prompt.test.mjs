@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "vitest";
 
+import { product } from "@spiritagent/product";
+import { interpolateWithCjkSpacing } from "../../src/lib/cjk.ts";
 import { buildApprovalPromptView } from "../../src/lib/approval-prompt.ts";
 
 const en = JSON.parse(
@@ -15,14 +17,16 @@ const zhCN = JSON.parse(
   ),
 );
 
-/** Resolves dotted keys against a locale and interpolates {{var}} / {{a.b}} like i18next. */
+/** Resolves dotted keys against a locale with the same CJK-aware interpolation as i18next. */
 function translatorFor(locale) {
   return (key, options = {}) => {
     const value = key.split(".").reduce((node, part) => node?.[part], locale);
     assert.equal(typeof value, "string", `missing locale key: ${key}`);
-    return value.replace(/\{\{([\w.]+)\}\}/g, (_, name) =>
-      String(name.split(".").reduce((node, part) => node?.[part], options) ?? ""),
-    );
+    const scope = { product, ...options };
+    return interpolateWithCjkSpacing(value, (name) => {
+      const resolved = name.split(".").reduce((node, part) => node?.[part], scope);
+      return resolved === undefined ? undefined : String(resolved);
+    });
   };
 }
 
