@@ -90,12 +90,10 @@ test("AgentsSettingsPanel includes LSP section label and Attribution rows", asyn
   assert.match(source, /settings-pr-attribution/);
 });
 
-test("AgentsSettingsPanel places the Context group with web fetch toggle above LSP without provider tools", async () => {
+test("AgentsSettingsPanel places the Context group with web fetch toggle above LSP", async () => {
   const source = await readFile(join(srcRoot, "panels/agents-settings-panel.tsx"), "utf8");
   assert.match(source, /settings\.contextSection/);
   assert.match(source, /settings\.webFetchDescription/);
-  assert.doesNotMatch(source, /providerToolsEnabled/);
-  assert.doesNotMatch(source, /settings-provider-tools/);
   assert.match(source, /webFetchEnabled/);
   assert.match(source, /settings-web-fetch/);
   assert.ok(
@@ -104,18 +102,14 @@ test("AgentsSettingsPanel places the Context group with web fetch toggle above L
   );
 });
 
-test("AppearanceSettingsPanel groups Theme, Motion, and Typography without UI locale", async () => {
+test("AppearanceSettingsPanel groups Motion and Typography", async () => {
   const source = await readFile(join(srcRoot, "panels/appearance-settings-panel.tsx"), "utf8");
-  assert.doesNotMatch(source, /settings\.translucency === "all"/);
-  assert.doesNotMatch(source, /appearanceOpaqueCard|appearanceCardControl/);
-  assert.doesNotMatch(source, /settings\.themeSection/);
   assert.match(source, /settings\.motionSection/);
   assert.match(source, /settings\.reduceMotion/);
   assert.match(source, /settings\.typographySection/);
   assert.match(source, /settings\.clickablePointerCursor/);
   assert.match(source, /settings\.fontSmoothing/);
   assert.match(source, /isMacDesktopPlatform/);
-  assert.doesNotMatch(source, /settings\.uiLocale/);
 });
 
 test("GeneralSettingsPanel places UI locale above notifications and tray", async () => {

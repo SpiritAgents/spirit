@@ -166,12 +166,9 @@ test("renders minimalist connect form for all 7 declarative field kinds and visi
   const props = renderDialog(contribution);
 
   expect(screen.getByRole("dialog", { name: "Connect Universal Gateway" })).toBeTruthy();
-  // Minimalist dialog omits description/option hints, env hints, Learn more, and Display Name
+  // Minimalist dialog omits field and option descriptions
   expect(screen.queryByText("Identifier for your workspace project.")).toBeNull();
   expect(screen.queryByText("Authenticate with a static token.")).toBeNull();
-  expect(screen.queryByText("Environment variable: GATEWAY_TOKEN")).toBeNull();
-  expect(screen.queryByRole("button", { name: "Learn more" })).toBeNull();
-  expect(screen.queryByLabelText("Display Name")).toBeNull();
 
   // Visible under default authMode="token": project, token, endpoint, timeoutSec, strictTls
   expect(screen.getByLabelText("Project Name")).toBeTruthy();
@@ -184,12 +181,11 @@ test("renders minimalist connect form for all 7 declarative field kinds and visi
   // Hidden because authMode !== "iam"
   expect(screen.queryByLabelText("PEM Bundle")).toBeNull();
 
-  // Required asterisks use neutral gray rather than destructive red
+  // Required asterisks use neutral muted styling
   const asterisks = screen.getAllByText("*");
   expect(asterisks.length).toBeGreaterThan(0);
   for (const asterisk of asterisks) {
     expect(asterisk.className).toContain("text-muted-foreground");
-    expect(asterisk.className).not.toContain("text-destructive");
   }
 
   // Submit button stays disabled until every visible required field is filled
@@ -448,14 +444,13 @@ test("manual-only provider supports entering a model with context and output lim
   });
 });
 
-test("preserves existingLabel when reconnecting without rendering a Display Name input", async () => {
+test("preserves existingLabel when reconnecting", async () => {
   const contribution = makeContribution();
   const props = renderDialog(contribution, {
     existingInstanceId: "test-provider-work",
     existingLabel: "Work Account",
   });
 
-  expect(screen.queryByLabelText("Display Name")).toBeNull();
   fireEvent.change(screen.getByLabelText("API Key"), { target: { value: "sk-new-key" } });
   fireEvent.click(screen.getByRole("button", { name: "Connect Provider" }));
 

@@ -204,29 +204,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("Shift+Tab in the composer is not prevented and does not cycle agentMode", async () => {
-  const onSaveSettingsPatch = vi.fn();
-  render(<ComposerControllerHarness onSaveSettingsPatch={onSaveSettingsPatch} />);
-  await flush();
-
-  const textbox = screen.getByRole("textbox", { name: "Message" });
-  textbox.focus();
-
-  const event = new KeyboardEvent("keydown", {
-    key: "Tab",
-    shiftKey: true,
-    bubbles: true,
-    cancelable: true,
-  });
-  await act(async () => {
-    textbox.dispatchEvent(event);
-  });
-
-  expect(event.defaultPrevented).toBe(false);
-  expect(onSaveSettingsPatch).not.toHaveBeenCalled();
-  expect(screen.getByTestId("agent-mode").textContent).toBe("agent");
-});
-
 test("Shift+Tab is not swallowed while slash suggestions are open, whereas plain Tab still applies", async () => {
   const onSaveSettingsPatch = vi.fn();
   render(

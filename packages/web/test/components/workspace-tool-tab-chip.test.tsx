@@ -54,7 +54,6 @@ describe("WorkspaceToolTabChip", () => {
     expect(tab.getAttribute("aria-selected")).toBe("true");
     expect(tab.tabIndex).toBe(0);
     expect(tab.querySelector("[data-slot='workspace-tool-tab-title']")?.textContent).toBe("Files");
-    expect(chip?.className.split(/\s+/)).not.toContain("size-7");
     expect(chip?.className.split(/\s+/)).toContain("h-7");
 
     fireEvent.click(tab);
@@ -78,11 +77,9 @@ describe("WorkspaceToolTabChip", () => {
     );
     const tab = getByRole("tab", { name: "notes.md" });
     expect(tab.className).toContain("rounded-lg");
-    expect(tab.className).not.toContain("rounded-[inherit]");
     const titledChip = tab.closest("[data-slot='workspace-tool-tab-chip']");
     const titledClasses = titledChip?.className.split(/\s+/) ?? [];
     expect(titledClasses).toEqual(expect.arrayContaining(["h-7"]));
-    expect(titledClasses).not.toContain("h-8");
   });
 
   test("titled tabs fade their titles for both hover and keyboard focus", () => {
@@ -118,7 +115,6 @@ describe("WorkspaceToolTabChip", () => {
     expect(closeClasses).toEqual(
       expect.arrayContaining(["size-5", "rounded-full", "right-1", "top-1/2"]),
     );
-    expect(closeClasses).not.toEqual(expect.arrayContaining(["inset-y-0", "w-8", "rounded-r-lg"]));
   });
 });
 

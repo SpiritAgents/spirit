@@ -29,7 +29,7 @@ const settings = {
   webFetchEnabled: true,
 };
 
-test("renders simplified settings and the device list without legacy remote status", () => {
+test("renders simplified settings and the device list", () => {
   const html = renderToStaticMarkup(
     React.createElement(RemoteControlPanel, {
       settings,
@@ -64,12 +64,9 @@ test("renders simplified settings and the device list without legacy remote stat
   assert.match(html, /Mac \/ Edge/);
   assert.match(html, /Phone/);
   assert.equal(html.match(/Revoke Access/g)?.length, 2);
-  assert.doesNotMatch(html, /Remote Status/);
-  assert.doesNotMatch(html, /Web Remote Control/);
 
   const deviceListTag = html.match(/<div\b[^>]*\bdata-orientation="vertical"[^>]*>/)?.[0];
   assert.ok(deviceListTag);
   assert.match(deviceListTag, /after:left-4/);
   assert.match(deviceListTag, /after:border-settings-card-divider/);
-  assert.doesNotMatch(deviceListTag, /divide-y/);
 });

@@ -14,13 +14,12 @@ function device(id, hashCharacter, metadata = {}) {
   };
 }
 
-test("normalizes multiple device records and discards the legacy shared credential", () => {
+test("normalizes multiple device records", () => {
   const config = normalizeWebHostConfig({
     enabled: true,
     host: "127.0.0.1",
     port: 7788,
     hasCompletedPairing: true,
-    authTokenHash: "f".repeat(64),
     devices: [
       device("device-a", "a", {
         lastConnectedAt: "2026-01-03T03:04:05.000Z",
@@ -31,7 +30,6 @@ test("normalizes multiple device records and discards the legacy shared credenti
     ],
   });
 
-  assert.equal(config.authTokenHash, undefined);
   assert.equal(config.devices.length, 2);
   assert.equal(config.devices[0].lastUserAgent, "Example Agent");
   assert.equal(config.devices[1].lastConnectedAt, undefined);

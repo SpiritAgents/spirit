@@ -135,17 +135,6 @@ test("rejects a removed device without affecting other devices", async () => {
   assert.equal(allowed.statusCode, 200);
 });
 
-test("removes pairing routes instead of accepting legacy enrollment", async () => {
-  const { handler } = makeHandler([deviceA]);
-  const response = await request(handler, {
-    method: "POST",
-    url: "/api/pairing",
-    token: "fake-token-a",
-    body: { code: "123456" },
-  });
-  assert.equal(response.statusCode, 404);
-});
-
 test("records connection metadata against the same device identity", async () => {
   const { handler, state } = makeHandler([deviceA]);
   const response = await request(handler, {

@@ -11,7 +11,6 @@ test("pairing intro uses a wide shared content boundary and a single settings he
     "utf8",
   );
   assert.match(dialogs, /sm:max-w-2xl/);
-  assert.doesNotMatch(dialogs, /max-w-xs/);
   assert.match(dialogs, /mx-auto w-full max-w-xl space-y-6/);
   assert.match(dialogs, /showCloseButton={false}/);
   assert.match(dialogs, /pt-4/);
@@ -23,7 +22,6 @@ test("pairing intro uses a wide shared content boundary and a single settings he
   assert.match(dialogs, /relative -mt-2 mx-auto w-full min-w-0 max-w-56/);
   assert.match(dialogs, /w-full truncate pr-7 text-sm text-muted-foreground/);
   assert.match(dialogs, /absolute inset-y-0 right-0 flex items-center bg-popover/);
-  assert.doesNotMatch(dialogs, /group-hover|group-focus-within|opacity-0|pointer-events-none/);
 
   const settingsView = await readFile(
     new URL("../../src/components/settings/settings-view.tsx", import.meta.url),

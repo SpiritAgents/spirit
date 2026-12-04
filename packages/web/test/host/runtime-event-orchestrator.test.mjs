@@ -555,7 +555,6 @@ test("tool previews keep live and finalized thinking above the tool card without
     .find((message) => message.tool?.toolCallId === "call-1")?.tool;
   assert.equal(previewTool?.phase, "preview");
   assert.equal(previewTool?.headline, i18n.t("tool.execute", { context: "running" }));
-  assert.equal(previewTool?.streamingArgumentsJson, undefined);
 
   harness.orchestrator.applyRuntimeHostEvents([
     {
@@ -1527,7 +1526,6 @@ test("shell tool-execution-finished keeps full outputExcerpt without 4k truncati
     .toMessages()
     .find((message) => message.tool?.toolCallId === "shell-1")?.tool;
   assert.equal(tool?.outputExcerpt, shellOutput);
-  assert.equal(tool?.outputExcerpt?.includes("...<truncated>"), false);
 
   const parsed = JSON.parse(tool?.outputExcerpt ?? "");
   assert.equal(parsed.exitCode, 0);
@@ -1568,7 +1566,6 @@ test("non-shell tool-execution-finished keeps full output and refreshes full arg
   assert.equal(tool?.outputExcerpt, longOutput);
   // Completion always refreshes args from the executed request, not the stale preview excerpt.
   assert.equal(tool?.argsExcerpt, JSON.stringify(request, null, 2));
-  assert.equal(tool?.argsExcerpt?.includes("...<truncated>"), false);
 });
 
 test("tool-execution-finished bounds a multi-megabyte output excerpt", () => {

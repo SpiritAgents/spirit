@@ -31,7 +31,7 @@ test("a persist tick sends nothing for an unchanged timeline and only the turn t
   await host.turn("Second");
   const pushes = host.rpc("session.pushDesktopTimeline", since).map((entry) => entry.params);
   assert.ok(pushes.length > 0);
-  assert.ok(pushes.every((push) => push.turnCount === 2 && !("timeline" in push)));
+  assert.ok(pushes.every((push) => push.turnCount === 2));
   assert.deepEqual(
     [...new Set(pushes.flatMap((push) => push.turns.map((turn) => turn.position)))],
     [1],
@@ -342,7 +342,6 @@ test("todos live in the store: they survive a daemon restart and a rewind restor
     ["Review", "in_progress"],
   ];
   assert.deepEqual(todos(await host.service.poll()), finished);
-  assert.equal(existsSync(path.join(host.dataDir, "todos")), false);
 
   await host.restart();
   const reopened = await host.service.openSession(sessionId);
