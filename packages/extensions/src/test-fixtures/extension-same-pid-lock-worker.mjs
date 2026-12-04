@@ -5,7 +5,7 @@ import { withExtensionSecretLock } from "../../dist/storage.js";
 
 const [spiritDataDir] = process.argv.slice(2);
 const context = { spiritDataDir, hostKind: "desktop" };
-const directory = join(spiritDataDir, "extensions", "desktop", "extension-state");
+const directory = join(spiritDataDir, "extensions", "extension-state");
 const lockPath = join(directory, "ext-cGVyc29uYWwvZGVtbw-Y3JlZGVudGlhbHM.lock");
 await mkdir(directory, { recursive: true });
 await writeFile(

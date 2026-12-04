@@ -1,6 +1,7 @@
 packages:
   - "packages/*"
   - "extensions/*"
+  - "extensions/providers/*"
   - "apps/desktop"
   - "apps/site"
 

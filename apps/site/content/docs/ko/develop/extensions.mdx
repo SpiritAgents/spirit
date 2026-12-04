@@ -3,12 +3,13 @@ title: 확장
 description: npm create 마법사 또는 수동으로 확장을 만들고, 나만의 원격 확장 마켓플레이스를 운영하세요.
 ---
 
-확장은 `{{product.workspaceDataFolderName}}/extension.json`({{product.name|mdx}} 매니페스트 덤프)과 순수한 npm `package.json`이 있는 폴더입니다. {{product.name|mdx}}은 확장을 사용자별, 호스트별로 설치하며 워크스페이스 `{{product.workspaceDataFolderName}}/` 아래에는 두지 않고, 각 설치를 가져온 마켓플레이스로 범위를 나눕니다: 설치 ID는 `(소스 id, name)`입니다.
+확장은 `{{product.workspaceDataFolderName}}/extension.json`({{product.name|mdx}} 매니페스트 덤프)과 순수한 npm `package.json`이 있는 폴더입니다. {{product.name|mdx}}은 확장을 워크스페이스 `{{product.workspaceDataFolderName}}/` 아래가 아닌 데몬이 관리하는 사용자별 단일 통합 디렉터리 트리에 설치하며, 각 설치를 가져온 마켓플레이스로 범위를 나눕니다: 설치 ID는 `(소스 id, name)`입니다.
 
-| 호스트  | 경로                                                    |
-| ------- | ------------------------------------------------------- |
-| Desktop | `{spiritDataDir}/extensions/desktop/<sourceId>/<name>/` |
-| CLI     | `{spiritDataDir}/extensions/cli/<sourceId>/<name>/`     |
+```text
+{spiritDataDir}/extensions/<sourceId>/<name>/
+```
+
+`supportedHosts`는 어떤 클라이언트가 확장의 UI 기여를 렌더링할 수 있는지 선언하며, 설치 제한 게이트가 아닙니다.
 
 이는 [스킬](../customize/skills.mdx)(`SKILL.md` 폴더), [MCP](../customize/mcp.mdx)(외부 서버), [훅](../customize/hooks.mdx)(`hooks.json` 스크립트)와는 다릅니다. `contributes.cli.hooks`는 CLI TUI 슬롯에 스타일을 지정하는 것으로 `hooks.json`이 아닙니다. 확장은 `mcp`, `hooks`, `skills` 또는 `rules`를 선언하면 같은 파일들을 *번들*로 포함할 수 있습니다.
 
@@ -121,47 +122,48 @@ my-extension/
 
 ### 역량
 
-| 값                    | 런타임                                                                      |
-| --------------------- | --------------------------------------------------------------------------- |
-| `system-prompt`       | 시스템 프롬프트 조각을 기여하려면 `main`과 함께 필요                        |
-| `desktop-ui`                   | `contributes.desktop`와 함께 사용해야 합니다.                                       |
-| `desktop-composer-attachments` | Desktop 작업 공간 탭이 활성 컴포저에 스니펫이나 diff를 첨부할 수 있도록 허용합니다. |
-| `cli-ui`                       | `contributes.cli`와 함께 사용해야 합니다.                                           |
-| `desktop-webview-debugger`     | `desktop-webview-control`과 함께 사용하면 백엔드가 자체 탭의 웹 뷰에서 페이지 범위 CDP 세션을 열 수 있습니다. |
-| `mcp`                 | `contributes.mcp`와 함께 사용하며 패키지 루트 `mcp.json`을 로드합니다.      |
-| `hooks`               | `contributes.hooks`와 함께 사용하며 패키지 루트 `hooks.json`을 로드합니다.  |
-| `skills`              | `contributes.skills`와 함께 사용하며 `skills/<name>/SKILL.md`를 로드합니다. |
-| `rules`               | `contributes.rules`와 함께 사용하며 패키지 루트 `AGENTS.md`를 로드합니다.     |
-| `settings`            | 선언만 가능합니다. 설정은 `settingsSchema`에서 가져옵니다.                  |
-| `secret-storage`      | `secretSlots`와 함께 사용됩니다.                                            |
-| `automation-triggers` | Used with `contributes.automationTriggers`                                  |
+| 값                         | 런타임                                                                                                   |
+| -------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `system-prompt`            | 시스템 프롬프트 조각을 기여하려면 `main`과 함께 필요                                                     |
+| `ui`                       | `contributes.ui`와 함께 사용해야 합니다(Desktop 및 Web Host 모두에서 렌더링)                             |
+| `composer-attachments`     | Desktop 및 Web Host 작업 공간 탭이 활성 컴포저에 스니펫이나 diff를 첨부할 수 있도록 허용합니다           |
+| `cli-ui`                   | `contributes.cli`와 함께 사용해야 합니다                                                                 |
+| `provider`                 | `contributes.providers`와 함께 사용해야 하며 `@spiritagent/provider` 런타임 계약을 구현합니다            |
+| `desktop-webview-debugger` | `desktop-webview-control`과 함께 사용하면 백엔드가 자체 탭의 웹 뷰에서 페이지 범위 CDP 세션을 열 수 있습니다(Desktop/Electron 전용) |
+| `mcp`                      | `contributes.mcp`와 함께 사용하며 패키지 루트 `mcp.json`을 로드합니다                                    |
+| `hooks`                    | `contributes.hooks`와 함께 사용하며 패키지 루트 `hooks.json`을 로드합니다                                |
+| `skills`                   | `contributes.skills`와 함께 사용하며 `skills/<name>/SKILL.md`를 로드합니다                               |
+| `rules`                    | `contributes.rules`와 함께 사용하며 패키지 루트 `AGENTS.md`를 로드합니다                                 |
+| `settings`                 | 선언만 가능합니다. 설정은 `settingsSchema`에서 가져옵니다                                                |
+| `secret-storage`           | `secretSlots`와 함께 사용됩니다                                                                          |
+| `automation-triggers`      | `contributes.automationTriggers`와 함께 사용됩니다                                                       |
 
-`desktop-ui` / `cli-ui` / `mcp` / `hooks` / `skills` / `rules`와 해당 `contributes` 항목은 모두 있거나 모두 없어야 합니다.
+`ui` / `cli-ui` / `provider` / `mcp` / `hooks` / `skills` / `rules`와 해당 `contributes` 항목은 모두 있거나 모두 없어야 합니다.
 
 ### 활성화 이벤트
 
-| 이벤트                 | 발생 시점                     |
-| ---------------------- | ----------------------------- |
-| `onStartup`            | 호스트 준비                   |
-| `onExtensionInstalled` | 설치 완료 후                  |
-| `onSessionOpened`      | 세션이 활성 상태가 됨         |
-| `onSessionReset`       | 세션 재설정                   |
-| `onUserMessage`        | 사용자가 메시지를 제출함      |
-| `onToolCall`           | 도구가 실행되기 직전          |
-| `onToolResult`         | 도구 결과를 사용할 수 있게 됨 |
-| `onApprovalResolved`   | 승인 결정이 해결됨            |
+| 이벤트                 | 발생 시점                                   |
+| ---------------------- | ------------------------------------------- |
+| `onStartup`            | 호스트 준비(프로바이더 확장에서는 금지)     |
+| `onExtensionInstalled` | 설치 완료 후                                |
+| `onSessionOpened`      | 세션이 활성 상태가 됨                       |
+| `onSessionReset`       | 세션 재설정                                 |
+| `onUserMessage`        | 사용자가 메시지를 제출함                    |
+| `onToolCall`           | 도구가 실행되기 직전                        |
+| `onToolResult`         | 도구 결과를 사용할 수 있게 됨               |
+| `onApprovalResolved`   | 승인 결정이 해결됨                          |
 
-호스트는 확장 프로그램이 이벤트를 나열하고 읽을 수 있는 `main`이 있을 때 `activate`를 호출합니다.
+호스트는 확장 프로그램이 이벤트를 나열하고 읽을 수 있는 `main`이 있을 때 `activate`를 호출합니다. 프로바이더 확장(`provider`)은 **`onStartup`을 선언할 수 없으며**, 요청 실행·카탈로그 새로고침·연결 테스트·인증·게이트된 MCP 시작 시에만 필요에 따라 지연 활성화됩니다.
 
-### `contributes.desktop`
+### `contributes.ui`
 
-`desktop-ui`가 필요합니다.
+`ui`가 필요합니다.
 
 | 필드                     | 설명                                                                                                              |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------- |
 | `css[].path`             | 필수. 패키지 루트 기준 CSS 파일                                                                                   |
 | `css[].media`            | 선택 사항. CSS 미디어 쿼리                                                                                        |
-| `settingsPage`           | 선택 사항. `true`, `{}` 또는 `{ title }` — Desktop 설정 항목을 추가합니다.                                        |
+| `settingsPage`           | 선택 사항. `true`, `{}` 또는 `{ title }` — Desktop 및 Web Host 설정 항목을 추가합니다                             |
 | `views[].id`             | 필수. kebab-case id, 확장 내에서 고유                                                                             |
 | `views[].path`           | 필수. 패키지 루트 기준 HTML 페이지(`.html`)                                                                       |
 | `views[].title`          | 선택 사항. Dialog 제목                                                                                            |
@@ -178,9 +180,11 @@ my-extension/
 | `linkHandlers[].origins` | 필수. 정확한 `http:` 또는 `https:` 출처의 비어 있지 않은 배열(예: `["https://github.com"]`)                       |
 | `linkHandlers[].tab`     | 필수. 일치하는 링크를 열 같은 확장에 선언된 `tabs[].id`                                                           |
 
-View와 Tab은 JavaScript, CSS, 의존성을 포함하는 HTML 페이지입니다. 호스트는 `window.spirit.page`를 제공합니다. View는 `window.spirit.view.close(result)`로 닫습니다. `ready()`를 기다린 뒤 렌더링하고 `mounted()`를 호출하세요. `onContextChange()`로 매개변수, 언어, 테마 변경을 받습니다. 호스트의 React import map은 제공되지 않습니다. `desktop-composer-attachments`도 요청하는 Tab은 diff나 스니펫을 활성 스레드의 컴포저에 직접 삽입할 수 있습니다.
+View와 Tab은 JavaScript, CSS, 의존성을 포함하는 HTML 페이지입니다. 호스트는 `window.spirit.page`를 제공합니다. View는 `window.spirit.view.close(result)`로 닫습니다. `ready()`를 기다린 뒤 렌더링하고 `mounted()`를 호출하세요. `onContextChange()`로 매개변수, 언어, 테마 변경을 받습니다. 호스트의 React import map은 제공되지 않습니다. `composer-attachments`도 요청하는 Tab은 diff나 스니펫을 활성 스레드의 컴포저에 직접 삽입할 수 있습니다.
 
-확장이 소유한 Desktop 모달 뷰(`contributes.desktop.views`, `host.ui.open` 또는 `spirit/ui/open`으로 열림)는 표준 **MCP Apps**와 별개입니다: MCP Apps는 모든 MCP 서버가 제공하는 `ui://` HTML 리소스로, 확장 UI 뷰를 선언하지 않고도 샌드박스 도구 카드, PiP 창, 전체 화면 또는 작업 공간 **MCP App** 탭 안에 렌더링됩니다. [MCP Apps](../customize/mcp.mdx#mcp-apps)를 참조하세요.
+**Desktop과 Web Host 동등 지원:** **Desktop**과 **Web Host** 모두 일급 확장 UI 클라이언트입니다. Web Host에서 `packages/http`는 `{spiritDataDir}/extensions/`의 뷰·탭·탭 아이콘 자산을 불투명 출처의 `sandbox="allow-scripts"` iframe(`allow-same-origin` 없음, 인증된 범위 권한 아래 CSP 및 경로 탈출 검사 적용)으로 제공하고 뷰·탭·액션 트래픽을 데몬으로 전달합니다. 데몬은 호스트 API(`ui.open`, `tabs.*`, `showMessageBox`, `openExternal`, `automationTriggers.*`)를 역량 기반 역방향 RPC로 요청 UI 클라이언트에 라우팅합니다. 브라우저에 `<webview>`가 없는 물리적 제약 때문에 `webViews.*`만 Electron 전용이며, Web Host에서는 명시적 오류로 실패하고 나머지 확장 기능은 정상 작동합니다.
+
+확장이 소유한 모달 뷰(`contributes.ui.views`, `host.ui.open` 또는 `spirit/ui/open`으로 열림)는 표준 **MCP Apps**와 별개입니다: MCP Apps는 모든 MCP 서버가 제공하는 `ui://` HTML 리소스로, 확장 UI 뷰를 선언하지 않고도 샌드박스 도구 카드, PiP 창, 전체 화면 또는 작업 공간 **MCP App** 탭 안에 렌더링됩니다. [MCP Apps](../customize/mcp.mdx#mcp-apps)를 참조하세요.
 
 ### `contributes.cli`
 
@@ -239,11 +243,11 @@ View와 Tab은 JavaScript, CSS, 의존성을 포함하는 HTML 페이지입니�
 
 확장 프로그램이 켜져 있을 때만 세션에 overlay되며 **설정 → MCP | 훅 | 스킬 | Rules** 목록에는 나타나지 않습니다. 이름 충돌은 workspace > user > extension입니다.
 
-`tools/call` 중에 클라이언트가 `experimental["spirit/ui"]`를 선언했다면 번들 MCP는 JSON-RPC `spirit/ui/open`(`{ viewId, params }`)을 보낼 수 있습니다. {{product.name|mdx}}는 같은 확장의 `contributes.desktop.views`만 엽니다. 사용자/워크스페이스 MCP는 거부됩니다. Dialog는 해당 `tools/call`을 막고 `close(result)`는 같은 요청으로 돌아갑니다. 창이 없는 호스트는 `{ "kind": "unavailable", "reason": "host-has-no-ui" }`를 반환하므로 도구가 직접 폴백해야 합니다. 확장이 소유한 Desktop 모달 뷰가 아니라 MCP 서버가 직접 제공하는 대화형 도구 UI에는 표준 [MCP Apps](../customize/mcp.mdx#mcp-apps)(`ui://` 리소스)를 사용하세요.
+`tools/call` 중에 클라이언트가 `experimental["spirit/ui"]`를 선언했다면 번들 MCP는 JSON-RPC `spirit/ui/open`(`{ viewId, params }`)을 보낼 수 있습니다. {{product.name|mdx}}는 같은 확장의 `contributes.ui.views`만 엽니다. 사용자/워크스페이스 MCP는 거부됩니다. Dialog는 해당 `tools/call`을 막고 `close(result)`는 같은 요청으로 돌아갑니다. UI가 없는 호스트는 `{ "kind": "unavailable", "reason": "host-has-no-ui" }`를 반환하므로 도구가 직접 폴백해야 합니다. 확장이 소유한 모달 뷰가 아니라 MCP 서버가 직접 제공하는 대화형 도구 UI에는 표준 [MCP Apps](../customize/mcp.mdx#mcp-apps)(`ui://` 리소스)를 사용하세요.
 
 ### 확장에서 호스팅하는 MCP 서버
 
-`mcp.json`에서 `"transport": { "type": "extension" }`인 서버는 프로세스나 URL이 아니라 확장 내부에서 실행됩니다. `mcpServers`에서 서버 이름으로 팩토리를 내보내세요. {{product.name|mdx}}는 MCP 클라이언트 연결마다 한 번씩 이를 호출하고, 반환된 서버를 MCP SDK `Transport`와 같은 형태의 전송에 연결하므로 SDK `McpServer`를 그대로 사용할 수 있습니다.
+`mcp.json`에서 `"transport": { "type": "extension" }`인 서버는 별도 프로세스나 URL이 아니라 데몬 안의 확장 백엔드에서 실행됩니다. `mcpServers`에서 서버 이름으로 팩토리를 내보내세요. {{product.name|mdx}}는 MCP 클라이언트 연결마다 한 번씩 이를 호출하고, 반환된 서버를 MCP SDK `Transport`와 같은 형태의 전송에 연결하므로 SDK `McpServer`를 그대로 사용할 수 있습니다.
 
 ```json
 {
@@ -265,7 +269,9 @@ export const mcpServers = {
 };
 ```
 
-Desktop에서 `host`는 Desktop 액션 호스트(`tabs`, `webViews`, `ui`, `openExternal`)입니다. 창에 묶여 있지 않으므로 탭 API는 기본적으로 포커스된 창을 대상으로 합니다. Desktop은 데몬 연결을 통해 같은 데몬의 CLI 세션을 포함한 모든 세션에 이 도구를 제공하며, Desktop이 실행 중이 아닐 때는 도구가 사라집니다. Desktop이 제공하지 않으면 `cli` 호스트를 지원하는 확장의 서버가 데몬 자체에서 실행되며, 이때 `host`는 `{}`입니다.
+확장 백엔드는 단일 상주 데몬에서 실행되며, 역량 기반 역방향 RPC를 통해 요청을 시작한 UI 클라이언트(Desktop 또는 Web Host)의 호스트 API(`ui.open`, `tabs.*`, `showMessageBox`, `openExternal`)를 호출합니다. `webViews.*`는 Electron(Desktop) 전용이며, 요청 클라이언트가 지원하지 않는 API(순수 CLI 또는 ACP 세션 등) 호출은 명시적 오류로 실패합니다.
+
+**프로바이더 인스턴스 게이트(`requiresProviderInstance`):** 프로바이더 확장은 `contributes.mcp[]`의 `extension` 전송 항목에 `"requiresProviderInstance": "<providerId>"`를 선언할 수 있습니다. 해당 프로바이더에 자격 증명이 설정된 인스턴스가 하나 이상 있으면 호스트가 확장 ID로 분기하지 않고 작업 공간 전역에서 해당 MCP 서버를 지연 활성화합니다.
 
 ### 리소스별 승인(`spirit/access`)
 
@@ -300,11 +306,20 @@ Desktop에서 `host`는 Desktop 액션 호스트(`tabs`, `webViews`, `ui`, `open
 
 ### `secretSlots`
 
-`secretSlots` is a string array of extension-private credential keys; it does not create a generic Settings editor. Only the extension backend can use `secrets.get/has/set/delete`. Empty values are rejected and all other values are preserved exactly. Removed slots are deleted on update, declared credentials are deleted before uninstall, and disabling preserves them.
+`secretSlots`는 확장 전용 자격 증명 키의 문자열 배열이며 설정에 일반 편집기를 만들지 않습니다. 확장 백엔드만 `secrets.get/has/set/update/delete`로 접근할 수 있습니다. 빈 문자열은 거부되고 나머지 값은 그대로 보존됩니다. 업데이트 시 제거된 슬롯은 삭제되고, 제거 전 선언된 모든 자격 증명이 삭제되며, 비활성화 시에는 유지됩니다.
 
-### `authorizations` and `automationTriggers`
+### `authorizations` 및 `automationTriggers`
 
-See the English guide for the Authorization action/view-session contract and the Automation Trigger `validate/menu/poll` provider contract, including Native menu nodes, namespaced trigger kinds, baselines, and atomic event checkpoints.
+`contributes.authorizations[]`는 `scope: "extension"`(기본값 — 확장 상세 페이지의 인증 버튼)과 `scope: "provider-instance"`(상세 페이지에 표시되지 않고 `contributes.providers[].authorization`에서 참조되어 프로바이더 연결 흐름에서 직접 실행; `ProviderImplementation.authorize(ctx)`가 `open-url` / `device-code` 헤드리스 단계를 생성하여 Desktop·Web Host·Rust CLI·ACP `--setup` 모두에서 인스턴스별 자격 증명을 저장)를 지원합니다. 자동화 트리거의 `validate/menu/poll` 계약은 영문 가이드를 참조하세요.
+
+### `contributes.providers`
+
+`provider` 역량이 필요합니다. {{product.name|mdx}}의 모든 모델 프로바이더(내장 `built-in/<id>` 및 서드파티)는 호스트 특권이 없는 표준 확장입니다:
+
+- **정적 메타데이터 및 크로스 클라이언트 폼:** `capabilities`(`chat`, `jsonSchema`, `imageGeneration`, `videoGeneration`, `catalog`), `models`(`{ catalog, manual }`), `credentialSlots`, 정적 `configSchema`, 선언적 `connectForm`(`string`, `secret`, `select`, `boolean`, `number`, `url`, `text`, 선택적 `visibleWhen`)을 선언합니다. 연결 선택기를 열 때는 확장 JS를 실행하지 않습니다. 선택적 `setupView`(`contributes.ui.views[].id`)는 Desktop과 Web Host에서 모두 동작하지만 Rust CLI와 ACP `--setup`을 위해 `connectForm`은 항상 필수입니다.
+- **런타임 계약(`@spiritagent/provider`):** `activate()`에서 `providers: { [providerId]: ProviderImplementation }`을 반환합니다. 런타임 의존성이 없는 루트 `@spiritagent/provider`에서 계약 타입을 가져오고 필요 시 `@spiritagent/provider/presets/*`(`chat-completions`, `responses`, `messages`, `openai-images`) 또는 `@spiritagent/provider/model-knowledge`를 번들합니다. HTTP 클라이언트/SDK에는 반드시 `ctx.fetch`를 전달하고, 작업 공간 경로를 직접 읽지 말고 `ctx.assets`를 사용하세요.
+- **`onStartup` 금지:** 프로바이더 확장은 `onStartup`을 선언할 수 없으며(빌드/설치 검증에서 거부), 필요할 때만 지연 활성화됩니다.
+- **네이티브 `.node` 애드온 금지 및 자립형 번들:** 데몬의 Node/V8 ABI는 실행 주체에 따라 달라지므로 네이티브 `.node` 바이너리는 금지됩니다. 각 프로바이더 확장은 `node:*`만 external로 둔 축소된 자립형 ESM 번들로 빌드하세요.
 
 ## `activate`
 
@@ -319,7 +334,7 @@ See the English guide for the Authorization action/view-session contract and the
 | 필드              | 설명                                                                                                                                        |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | `extension`       | `{ id, name, version, directoryPath, manifestPath, main }`                                                                                  |
-| `host`            | 호스트 API. Desktop은 `showMessageBox`와 `ui.open` sessions (`result` / `close(result)`) and `openExternal`를 구현합니다. CLI는 `{}`입니다. |
+| `host`            | 역량 라우팅 역방향 RPC 호스트 API(Desktop과 Web Host에서 `ui.open`, `tabs.*`, `showMessageBox`, `openExternal`, `automationTriggers.*` 구현; `webViews.*`는 Desktop/Electron 전용; 미지원 시 명시적 오류) |
 | `log`             | `(message: string) => void`                                                                                                                 |
 | `settings`        | `get(key)`, `getAll()`, `set(key, value)`, `setAll(values)`                                                                                 |
 | `secrets`         | `get(key)`, `has(key)`, `set(key, value)`, `update(key, updater)`, `delete(key)` — 키는 `secretSlots`에서 선언해야 합니다. |
@@ -335,9 +350,10 @@ See the English guide for the Authorization action/view-session contract and the
 | `getSystemPrompt` | `() => string \| Promise<string>`. `systemPrompt` 대신 사용됩니다.   |
 | `onEvent`         | `(event) => void`                                                    |
 | `mcpServers`      | `extension` 전송 MCP 서버용 팩토리로, 서버 이름을 키로 사용합니다.   |
+| `providers`       | `contributes.providers[].id`를 키로 하는 `ProviderImplementation` 맵 |
 | `dispose`         | `() => void`. 제거 또는 재로드 시 호출됩니다.                        |
 
-### 데스크톱 `host.showMessageBox`
+### `host.showMessageBox`
 
 | 필드        | 설명                                                      |
 | ----------- | --------------------------------------------------------- |

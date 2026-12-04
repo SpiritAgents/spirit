@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "displayName": "Moonshot AI",
+    "description": "通过 Moonshot AI API 使用 Kimi 模型。",
+    "keywords": {
+      "moonshot": "moonshot",
+      "kimi": "kimi",
+      "provider": "提供商"
+    }
+  },
+  "provider": {
+    "displayName": "Moonshot AI",
+    "fields": {
+      "site": {
+        "label": "API 区域",
+        "description": "选择 Moonshot AI 的区域接口端点。",
+        "options": {
+          "intl": "国际站（api.moonshot.ai）",
+          "cn": "中国站（api.moonshot.cn）"
+        }
+      },
+      "apiKey": {
+        "label": "API 密钥",
+        "description": "你的 Moonshot AI API 密钥。",
+        "placeholder": "sk-"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "Moonshot 搜索"
+    }
+  }
+}

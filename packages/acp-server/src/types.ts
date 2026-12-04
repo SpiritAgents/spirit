@@ -2,7 +2,7 @@ import type {
   AgentRuntime,
   LlmActiveSkill,
   LlmEnabledSkillCatalogEntry,
-  LlmTransportConfig,
+  ProviderRuntimeConfig,
   LlmToolAgentState,
   AgentMode,
 } from "@spiritagent/agent-core";
@@ -24,7 +24,7 @@ export interface AcpServerConfig {
  */
 export interface AcpSessionState {
   readonly sessionId: string;
-  readonly runtime: AgentRuntime<LlmTransportConfig, LlmToolAgentState, JsonValue>;
+  readonly runtime: AgentRuntime<ProviderRuntimeConfig, LlmToolAgentState, JsonValue>;
   toolExecutor: HostToolExecutorProxy;
   workspaceRoot: string;
   workLocation: import("@spiritagent/api/work-location").WorkLocationKind;

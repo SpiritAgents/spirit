@@ -1,0 +1,30 @@
+{
+  "metadata": {
+    "displayName": "Fireworks AI",
+    "description": "通过 Fireworks AI API 使用任意模型。",
+    "keywords": {
+      "fireworks": "fireworks",
+      "inference": "推理",
+      "provider": "提供商"
+    }
+  },
+  "provider": {
+    "displayName": "Fireworks AI",
+    "fields": {
+      "protocol": {
+        "label": "协议",
+        "description": "选择请求 Fireworks AI 时使用的接口协议。",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses",
+          "messages": "Messages"
+        }
+      },
+      "apiKey": {
+        "label": "API 密钥",
+        "description": "你的 Fireworks AI API 密钥。",
+        "placeholder": "fw_"
+      }
+    }
+  }
+}

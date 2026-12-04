@@ -5,11 +5,19 @@ import { defineConfig, type TestProjectConfiguration } from "vitest/config";
 
 const repoRoot = path.dirname(fileURLToPath(import.meta.url));
 
+function discoverCollectionDirs(): string[] {
+  const dirs = [path.join(repoRoot, "packages"), path.join(repoRoot, "extensions")];
+  const providerExtsDir = path.join(repoRoot, "extensions", "providers");
+  if (fs.existsSync(providerExtsDir)) {
+    dirs.push(providerExtsDir);
+  }
+  return dirs;
+}
+
 function discoverVitestProjects(): TestProjectConfiguration[] {
   const projects: TestProjectConfiguration[] = [];
 
-  for (const collection of ["packages", "extensions"]) {
-    const collectionDir = path.join(repoRoot, collection);
+  for (const collectionDir of discoverCollectionDirs()) {
     for (const entry of fs.readdirSync(collectionDir, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
       const pkgRoot = path.join(collectionDir, entry.name);

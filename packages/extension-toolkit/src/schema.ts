@@ -34,7 +34,12 @@ export type MarketplaceReviewStatus = (typeof MARKETPLACE_REVIEW_STATUSES)[numbe
 export const MARKETPLACE_HOST_KINDS = ["cli", "desktop"] as const;
 export type MarketplaceHostKind = (typeof MARKETPLACE_HOST_KINDS)[number];
 
-export const MARKETPLACE_CATEGORIES = ["development", "productivity", "research"] as const;
+export const MARKETPLACE_CATEGORIES = [
+  "development",
+  "productivity",
+  "research",
+  "providers",
+] as const;
 export type MarketplaceCategory = (typeof MARKETPLACE_CATEGORIES)[number];
 
 /** Instruction contributions whose declared files must exist in the package. */
@@ -66,7 +71,7 @@ export type MarketplaceExtensionSource = string | MarketplaceNpmSource;
 
 /**
  * Registry-entry manifest (the runtime declaration). Deep per-field parsing
- * of desktop (css, settingsPage, views) / cli / settingsSchema / secretSlots runs at install
+ * of ui (css, settingsPage, views, tabs) / cli / providers / settingsSchema / secretSlots runs at install
  * time in the host; the toolkit validates structure and declaration
  * consistency so registry CI can gate obviously broken entries.
  */
@@ -84,7 +89,7 @@ export interface MarketplaceManifestContributes {
   hooks?: MarketplaceHookContributionPresentation[];
   skills?: MarketplaceSkillContributionPresentation[];
   rules?: MarketplaceRuleContributionPresentation;
-  /** Deeper contribution shapes (desktop / cli) validated at install. */
+  /** Deeper contribution shapes (ui / cli / providers) validated at install. */
   [key: string]: unknown;
 }
 
@@ -93,6 +98,8 @@ export interface MarketplaceMcpContributionPresentation {
   displayName: LocalizableText;
   /** `extension`: served in-process by the extension's `mcpServers` export. */
   transport: "stdio" | "http" | "extension";
+  /** Optional provider id; MCP server is only exposed when an instance of that provider is configured. */
+  requiresProviderInstance?: string;
 }
 
 export interface MarketplaceHookContributionPresentation {
@@ -357,7 +364,7 @@ function parseManifest(value: unknown, fieldName: string): MarketplaceExtensionM
     throw new Error(`${fieldName}.secretSlots must be an array of strings.`);
   }
 
-  assertDeclarationConsistency(requestedCapabilities, contributes, fieldName);
+  assertDeclarationConsistency(requestedCapabilities, contributes, activationEvents, fieldName);
 
   return {
     supportedHosts,
@@ -373,6 +380,7 @@ function parseManifest(value: unknown, fieldName: string): MarketplaceExtensionM
 function assertDeclarationConsistency(
   requestedCapabilities: readonly string[] | undefined,
   contributes: MarketplaceManifestContributes | undefined,
+  activationEvents: readonly string[] | undefined,
   fieldName: string,
 ): void {
   const capabilities = new Set(requestedCapabilities ?? []);
@@ -388,13 +396,14 @@ function assertDeclarationConsistency(
         : `The entry declares the ${key} capability but is missing ${fieldName}.contributes.${key}.`,
     );
   }
-  const hasDesktopContribution = contributes?.["desktop"] !== undefined;
+  const hasUiContribution = contributes?.["ui"] !== undefined;
   const hasCliContribution = contributes?.["cli"] !== undefined;
-  if (hasDesktopContribution !== capabilities.has("desktop-ui")) {
+  const hasProviderContribution = contributes?.["providers"] !== undefined;
+  if (hasUiContribution !== capabilities.has("ui")) {
     throw new Error(
-      hasDesktopContribution
-        ? `The entry declares ${fieldName}.contributes.desktop but is missing desktop-ui in ${fieldName}.requestedCapabilities.`
-        : `The entry declares the desktop-ui capability but is missing ${fieldName}.contributes.desktop.`,
+      hasUiContribution
+        ? `The entry declares ${fieldName}.contributes.ui but is missing ui in ${fieldName}.requestedCapabilities.`
+        : `The entry declares the ui capability but is missing ${fieldName}.contributes.ui.`,
     );
   }
   if (hasCliContribution !== capabilities.has("cli-ui")) {
@@ -402,6 +411,21 @@ function assertDeclarationConsistency(
       hasCliContribution
         ? `The entry declares ${fieldName}.contributes.cli but is missing cli-ui in ${fieldName}.requestedCapabilities.`
         : `The entry declares the cli-ui capability but is missing ${fieldName}.contributes.cli.`,
+    );
+  }
+  if (hasProviderContribution !== capabilities.has("provider")) {
+    throw new Error(
+      hasProviderContribution
+        ? `The entry declares ${fieldName}.contributes.providers but is missing provider in ${fieldName}.requestedCapabilities.`
+        : `The entry declares the provider capability but is missing ${fieldName}.contributes.providers.`,
+    );
+  }
+  if (
+    (hasProviderContribution || capabilities.has("provider")) &&
+    activationEvents?.includes("onStartup")
+  ) {
+    throw new Error(
+      `Provider extensions must not declare "onStartup" in ${fieldName}.activationEvents.`,
     );
   }
 }
@@ -422,10 +446,15 @@ function parseMcpPresentations(
     if (transport !== "stdio" && transport !== "http" && transport !== "extension") {
       throw new Error(`${field}.transport must be "stdio", "http", or "extension".`);
     }
+    const requiresProviderInstance = optionalString(
+      entry.requiresProviderInstance,
+      `${field}.requiresProviderInstance`,
+    );
     return {
       name: requiredString(entry.name, `${field}.name`),
       displayName: parseLocalizableText(entry.displayName, `${field}.displayName`),
       transport,
+      ...(requiresProviderInstance ? { requiresProviderInstance } : {}),
     };
   });
 }
@@ -569,16 +598,23 @@ function assertManifestPresentationFields(value: unknown, fieldName: string): vo
       `${fieldName}.contributes.authorizations`,
       (entry, field) => {
         parseLocalizableText(entry.displayName, `${field}.displayName`);
+        if (
+          entry.scope !== undefined &&
+          entry.scope !== "extension" &&
+          entry.scope !== "provider-instance"
+        ) {
+          throw new Error(`${field}.scope must be "extension" or "provider-instance".`);
+        }
       },
     );
-    if (isRecord(contributes.desktop)) {
-      const desktop = contributes.desktop;
-      forEachRecord(desktop.views, `${fieldName}.contributes.desktop.views`, (entry, field) => {
+    if (isRecord(contributes.ui)) {
+      const ui = contributes.ui;
+      forEachRecord(ui.views, `${fieldName}.contributes.ui.views`, (entry, field) => {
         if (entry.title !== undefined) {
           parseLocalizableText(entry.title, `${field}.title`);
         }
       });
-      forEachRecord(desktop.tabs, `${fieldName}.contributes.desktop.tabs`, (entry, field) => {
+      forEachRecord(ui.tabs, `${fieldName}.contributes.ui.tabs`, (entry, field) => {
         parseLocalizableText(entry.name, `${field}.name`);
         if ("nameKey" in entry) {
           throw new Error(
@@ -586,13 +622,37 @@ function assertManifestPresentationFields(value: unknown, fieldName: string): vo
           );
         }
       });
-      if (isRecord(desktop.settingsPage) && desktop.settingsPage.title !== undefined) {
+      if (isRecord(ui.settingsPage) && ui.settingsPage.title !== undefined) {
         parseLocalizableText(
-          desktop.settingsPage.title,
-          `${fieldName}.contributes.desktop.settingsPage.title`,
+          ui.settingsPage.title,
+          `${fieldName}.contributes.ui.settingsPage.title`,
         );
       }
     }
+    forEachRecord(contributes.providers, `${fieldName}.contributes.providers`, (entry, field) => {
+      parseLocalizableText(entry.displayName, `${field}.displayName`);
+      if (isRecord(entry.connectForm)) {
+        forEachRecord(
+          entry.connectForm.fields,
+          `${field}.connectForm.fields`,
+          (fieldEntry, fieldPath) => {
+            parseLocalizableText(fieldEntry.label, `${fieldPath}.label`);
+            if (fieldEntry.description !== undefined) {
+              parseLocalizableText(fieldEntry.description, `${fieldPath}.description`);
+            }
+            if (fieldEntry.placeholder !== undefined) {
+              parseLocalizableText(fieldEntry.placeholder, `${fieldPath}.placeholder`);
+            }
+            forEachRecord(fieldEntry.options, `${fieldPath}.options`, (option, optionPath) => {
+              parseLocalizableText(option.label, `${optionPath}.label`);
+              if (option.description !== undefined) {
+                parseLocalizableText(option.description, `${optionPath}.description`);
+              }
+            });
+          },
+        );
+      }
+    });
   }
   if (Array.isArray(value.settingsSchema)) {
     for (const [index, entry] of value.settingsSchema.entries()) {

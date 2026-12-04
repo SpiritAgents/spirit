@@ -7,14 +7,12 @@ description: キーリング、承認、ワークスペース信頼、リモー�
 
 オペレーティングシステムのキーリングは、プロバイダーの API キー、Bedrock / Vertex の認証情報、**ChatGPT OAuth** バンドル、および拡張機能のシークレット（GitHub、Exa、Linear、Notion、Vercel などの組み込みコネクタの OAuth トークンを含む）のデフォルトのシークレットストアです。サービス名は `{{product.name}}` です。
 
-- 接続ウィザードが書き込むプロバイダーキーは、`config.json` のプロバイダーエントリごとに `provider::{id}` を使用します。
-- 複合認証情報のスロット（Bedrock IAM や Vertex サービスアカウントなど）は `provider::{id}::{slot}` を使用します。
-- **ChatGPT OAuth** は更新可能な OAuth バンドルを `provider::{id}::oauth` に保存します。
+- 接続または認可フローが書き込むプロバイダー認証情報は `provider::{id}::{slot}` を使用します（例: API キーは `provider::{id}::apiKey`、**ChatGPT OAuth** は `provider::{id}::oauth`、Bedrock IAM や Vertex サービスアカウントなどの複合認証情報は各スロットのエントリ）。
 - 拡張機能のシークレットは `extension::{extensionId}::secret::{slot}` を使用します。
 
 大きなシークレットはキーリングでシャーディングされる場合があります。
 
-`config.json` に含まれるのはデフォルトではプロバイダーエントリとモデル参照のみであり、シークレット自体は含まれません。ただし、意図的に設定した場合は明示的な認証情報チャネルがサポートされます: 環境変数参照（`apiKeyEnv` / `env`）、外部キーリング参照（`apiKeyKeyring` / `keyring`）、または平文のエスケープハッチ（`apiKey` / `value`、非推奨）。詳しくは [設定](./config.mdx) を参照してください。
+`config.json` に含まれるのはデフォルトではプロバイダーエントリとモデル参照のみであり、シークレット自体は含まれません。ただし、意図的に設定した場合は `credentials.<slot>` 配下で明示的な認証情報チャネルがサポートされます: 環境変数参照（`credentials.<slot>.env`）、外部キーリング参照（`credentials.<slot>.keyring`）、または平文のエスケープハッチ（`credentials.<slot>.value`、非推奨）。詳しくは [設定](./config.mdx) を参照してください。
 
 シークレットはスナップショット、ブロードキャスト、ログ、ドメインエラーペイロードに書き込まれることはありません。
 

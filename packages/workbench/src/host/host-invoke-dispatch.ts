@@ -9,16 +9,46 @@ export interface HostCommandDelegate {
   forgetWorkspace(request: CommandPayloads["forgetWorkspace"]["request"]): Promise<unknown>;
   commitChanges(request: CommandPayloads["commitChanges"]["request"]): Promise<unknown>;
   updateConfig(request: CommandPayloads["updateConfig"]["request"]): Promise<unknown>;
-  addModel(request: CommandPayloads["addModel"]["request"]): Promise<unknown>;
-  addProviderModels(request: CommandPayloads["addProviderModels"]["request"]): Promise<unknown>;
-  previewModels(request: CommandPayloads["previewModels"]["request"]): Promise<unknown>;
-  removeModel(request: CommandPayloads["removeModel"]["request"]): Promise<unknown>;
-  disconnectProvider(request: CommandPayloads["disconnectProvider"]["request"]): Promise<unknown>;
-  beginChatGptOAuth(request?: CommandPayloads["beginChatGptOAuth"]["request"]): Promise<unknown>;
-  completeChatGptOAuth(
-    request: CommandPayloads["completeChatGptOAuth"]["request"],
+  providerListCatalog(
+    request?: CommandPayloads["providerListCatalog"]["request"],
   ): Promise<unknown>;
-  cancelChatGptOAuth(request: CommandPayloads["cancelChatGptOAuth"]["request"]): Promise<unknown>;
+  providerListInstances(
+    request?: CommandPayloads["providerListInstances"]["request"],
+  ): Promise<unknown>;
+  providerConnect(request: CommandPayloads["providerConnect"]["request"]): Promise<unknown>;
+  providerUpdateInstance(
+    request: CommandPayloads["providerUpdateInstance"]["request"],
+  ): Promise<unknown>;
+  providerDisconnect(request: CommandPayloads["providerDisconnect"]["request"]): Promise<unknown>;
+  providerTestConnection(
+    request: CommandPayloads["providerTestConnection"]["request"],
+  ): Promise<unknown>;
+  providerModelsList(request: CommandPayloads["providerModelsList"]["request"]): Promise<unknown>;
+  providerModelsRefresh(
+    request: CommandPayloads["providerModelsRefresh"]["request"],
+  ): Promise<unknown>;
+  providerModelsAdd(request: CommandPayloads["providerModelsAdd"]["request"]): Promise<unknown>;
+  providerModelsRemove(
+    request: CommandPayloads["providerModelsRemove"]["request"],
+  ): Promise<unknown>;
+  providerModelsUpdate(
+    request: CommandPayloads["providerModelsUpdate"]["request"],
+  ): Promise<unknown>;
+  providerAuthBegin(request: CommandPayloads["providerAuthBegin"]["request"]): Promise<unknown>;
+  providerAuthPoll(request: CommandPayloads["providerAuthPoll"]["request"]): Promise<unknown>;
+  providerAuthCancel(request: CommandPayloads["providerAuthCancel"]["request"]): Promise<unknown>;
+  providerMediaGenerateImage(
+    request: CommandPayloads["providerMediaGenerateImage"]["request"],
+  ): Promise<unknown>;
+  providerMediaGenerateVideo(
+    request: CommandPayloads["providerMediaGenerateVideo"]["request"],
+  ): Promise<unknown>;
+  providerCodeCompletionRequest(
+    request: CommandPayloads["providerCodeCompletionRequest"]["request"],
+  ): Promise<unknown>;
+  providerWorktreeGenerateNames(
+    request: CommandPayloads["providerWorktreeGenerateNames"]["request"],
+  ): Promise<unknown>;
   openExternalUrl(request: CommandPayloads["openExternalUrl"]["request"]): Promise<unknown>;
   fetchLinkPreview(request: CommandPayloads["fetchLinkPreview"]["request"]): Promise<unknown>;
   addMcpServer(request: CommandPayloads["addMcpServer"]["request"]): Promise<unknown>;
@@ -113,6 +143,12 @@ export interface HostCommandDelegate {
     request: CommandPayloads["replyWorkspaceCapabilityTrust"]["request"],
   ): Promise<unknown>;
   resolveExtensionUi(request: CommandPayloads["resolveExtensionUi"]["request"]): Promise<unknown>;
+  resolveExtensionUiAsset(
+    request: CommandPayloads["resolveExtensionUiAsset"]["request"],
+  ): Promise<unknown>;
+  replyExtensionHostRequest(
+    request: CommandPayloads["replyExtensionHostRequest"]["request"],
+  ): Promise<unknown>;
   getWorkspaceToolTabs(windowId: string): Promise<unknown>;
   syncWorkspaceToolTabs(request: CommandPayloads["syncWorkspaceToolTabs"]): Promise<unknown>;
   invokeExtensionViewRequest(
@@ -237,14 +273,26 @@ const hostCommandDispatch = {
   forgetWorkspace: (host, payload) => host.forgetWorkspace(payload.request),
   commitChanges: (host, payload) => host.commitChanges(payload.request),
   updateConfig: (host, payload) => host.updateConfig(payload.request),
-  addModel: (host, payload) => host.addModel(payload.request),
-  addProviderModels: (host, payload) => host.addProviderModels(payload.request),
-  previewModels: (host, payload) => host.previewModels(payload.request),
-  removeModel: (host, payload) => host.removeModel(payload.request),
-  disconnectProvider: (host, payload) => host.disconnectProvider(payload.request),
-  beginChatGptOAuth: (host, payload) => host.beginChatGptOAuth(payload?.request),
-  completeChatGptOAuth: (host, payload) => host.completeChatGptOAuth(payload.request),
-  cancelChatGptOAuth: (host, payload) => host.cancelChatGptOAuth(payload.request),
+  providerListCatalog: (host, payload) => host.providerListCatalog(payload?.request),
+  providerListInstances: (host, payload) => host.providerListInstances(payload?.request),
+  providerConnect: (host, payload) => host.providerConnect(payload.request),
+  providerUpdateInstance: (host, payload) => host.providerUpdateInstance(payload.request),
+  providerDisconnect: (host, payload) => host.providerDisconnect(payload.request),
+  providerTestConnection: (host, payload) => host.providerTestConnection(payload.request),
+  providerModelsList: (host, payload) => host.providerModelsList(payload.request),
+  providerModelsRefresh: (host, payload) => host.providerModelsRefresh(payload.request),
+  providerModelsAdd: (host, payload) => host.providerModelsAdd(payload.request),
+  providerModelsRemove: (host, payload) => host.providerModelsRemove(payload.request),
+  providerModelsUpdate: (host, payload) => host.providerModelsUpdate(payload.request),
+  providerAuthBegin: (host, payload) => host.providerAuthBegin(payload.request),
+  providerAuthPoll: (host, payload) => host.providerAuthPoll(payload.request),
+  providerAuthCancel: (host, payload) => host.providerAuthCancel(payload.request),
+  providerMediaGenerateImage: (host, payload) => host.providerMediaGenerateImage(payload.request),
+  providerMediaGenerateVideo: (host, payload) => host.providerMediaGenerateVideo(payload.request),
+  providerCodeCompletionRequest: (host, payload) =>
+    host.providerCodeCompletionRequest(payload.request),
+  providerWorktreeGenerateNames: (host, payload) =>
+    host.providerWorktreeGenerateNames(payload.request),
   openExternalUrl: (host, payload) => host.openExternalUrl(payload.request),
   fetchLinkPreview: (host, payload) => host.fetchLinkPreview(payload.request),
   addMcpServer: (host, payload) => host.addMcpServer(payload.request),
@@ -310,6 +358,8 @@ const hostCommandDispatch = {
   replyWorkspaceCapabilityTrust: (host, payload) =>
     host.replyWorkspaceCapabilityTrust(payload.request),
   resolveExtensionUi: (host, payload) => host.resolveExtensionUi(payload.request),
+  resolveExtensionUiAsset: (host, payload) => host.resolveExtensionUiAsset(payload.request),
+  replyExtensionHostRequest: (host, payload) => host.replyExtensionHostRequest(payload.request),
   getWorkspaceToolTabs: (host, payload) => host.getWorkspaceToolTabs(payload.windowId),
   syncWorkspaceToolTabs: (host, payload) => host.syncWorkspaceToolTabs(payload),
   invokeExtensionViewRequest: (host, payload) => host.invokeExtensionViewRequest(payload),

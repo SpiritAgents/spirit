@@ -1,0 +1,40 @@
+{
+  "metadata": {
+    "displayName": "カスタム",
+    "description": "任意のモデルを使用します。",
+    "keywords": {
+      "custom": "カスタム",
+      "endpoint": "エンドポイント",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "カスタム",
+    "fields": {
+      "protocol": {
+        "label": "プロトコル",
+        "description": "エンドポイントが対応するプロトコルを選択します。",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses",
+          "messages": "Messages"
+        }
+      },
+      "baseUrl": {
+        "label": "ベース URL",
+        "description": "HTTP または HTTPS のエンドポイントルート URL。",
+        "placeholder": "https://api.example.com/v1"
+      },
+      "apiKey": {
+        "label": "API キー",
+        "description": "リクエストに添付する任意のシークレットトークン。",
+        "placeholder": "API キーを入力"
+      },
+      "headersJson": {
+        "label": "カスタムヘッダー（JSON）",
+        "description": "追加の HTTP ヘッダーを指定する任意の JSON オブジェクト。",
+        "placeholder": "{\"X-Custom-Header\": \"value\"}"
+      }
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Google",
+    "description": "Используйте модели Gemini через API Google.",
+    "keywords": {
+      "google": "google",
+      "gemini": "gemini",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "Google",
+    "fields": {
+      "apiKey": {
+        "label": "API-ключ",
+        "description": "Ваш API-ключ Google AI Studio (Gemini).",
+        "placeholder": "AIza"
+      }
+    }
+  }
+}

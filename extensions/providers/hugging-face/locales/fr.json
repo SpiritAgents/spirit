@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Hugging Face",
+    "description": "Utilisez n'importe quel modèle via Hugging Face.",
+    "keywords": {
+      "huggingface": "huggingface",
+      "inference": "inférence",
+      "provider": "fournisseur"
+    }
+  },
+  "provider": {
+    "displayName": "Hugging Face",
+    "fields": {
+      "apiKey": {
+        "label": "Jeton d'Accès",
+        "description": "Votre jeton d'accès Hugging Face doté de l'autorisation Inference Providers.",
+        "placeholder": "hf_"
+      }
+    }
+  }
+}

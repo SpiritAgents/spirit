@@ -1,53 +1,19 @@
 use crate::mcp::spirit_data_dir;
-use anyhow::Result;
+use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::{
     collections::{BTreeMap, HashMap},
     path::PathBuf,
-    str::FromStr,
 };
 
-pub const DEFAULT_API_BASE: &str = "https://api.openai.com/v1";
 pub const SPIRIT_CONFIG_SCHEMA_VERSION: u64 = 1;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ModelTransportKind {
-    OpenAiCompatible,
-    OpenResponses,
-    Anthropic,
-    Bedrock,
-}
-
-impl ModelTransportKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::OpenAiCompatible => "openai-compatible",
-            Self::OpenResponses => "open-responses",
-            Self::Anthropic => "anthropic",
-            Self::Bedrock => "bedrock",
-        }
-    }
-}
-
-impl FromStr for ModelTransportKind {
-    type Err = String;
-
-    fn from_str(value: &str) -> std::result::Result<Self, Self::Err> {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "openai-compatible" => Ok(Self::OpenAiCompatible),
-            "open-responses" => Ok(Self::OpenResponses),
-            "anthropic" => Ok(Self::Anthropic),
-            "bedrock" => Ok(Self::Bedrock),
-            other => Err(format!("Unsupported transport kind: {other}")),
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelRef {
-    #[serde(rename = "providerId")]
+    #[serde(rename = "providerId", default)]
     pub provider_id: String,
+    #[serde(default)]
     pub name: String,
 }
 
@@ -72,16 +38,16 @@ pub fn model_ref_key(model_ref: &ModelRef) -> String {
     format!("{}::{}", model_ref.provider_id, model_ref.name)
 }
 
-/// `apiKeyKeyring` channel / `credentials` slot keyring source: an external keyring entry.
+/// External keyring reference inside a `credentials` slot channel.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeyringReference {
     pub service: String,
     pub account: String,
 }
 
-/// One `credentials` slot declaration; resolution order is `value` → `env` → `keyring`, then
-/// the internal keyring account `provider::{id}::{slot}`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// One `credentials` slot declaration; resolution order is `value` -> `env` -> `keyring`, then
+/// the internal keyring account `provider::{instanceId}::{slot}`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CredentialSlot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
@@ -89,519 +55,64 @@ pub struct CredentialSlot {
     pub env: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keyring: Option<KeyringReference>,
+    #[serde(flatten, default, skip_serializing_if = "Map::is_empty")]
+    pub extra: Map<String, Value>,
 }
 
-/// schemaVersion 1 model entry: only `name` is required. Flat capability fields inherit from the
-/// provider; transportKind/sdk are explicit per-model overrides and must appear together.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+/// Slim, forward-compatible user-intent model entry stored under `providers[].models[]`.
+/// Objective model capabilities live in the Daemon model profile archive and are read via
+/// `provider.listInstances`, never mirrored here.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ModelEntry {
     pub name: String,
-    #[serde(
-        rename = "transportKind",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub transport_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sdk: Option<String>,
-    /// User thinking on/off state; model-level only and never inherited (absent = on).
+    pub effort: Option<String>,
     #[serde(
         rename = "thinkingEnabled",
         default,
         skip_serializing_if = "Option::is_none"
     )]
     pub thinking_enabled: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capabilities: Option<Vec<String>>,
-    #[serde(
-        rename = "contextLength",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub context_length: Option<u64>,
-    #[serde(
-        rename = "outputLimit",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub output_limit: Option<u64>,
-    #[serde(
-        rename = "reasoningEffort",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub reasoning_effort: Option<String>,
-    #[serde(
-        rename = "supportedReasoningEfforts",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub supported_reasoning_efforts: Option<Vec<String>>,
-    #[serde(
-        rename = "effortSemantics",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub effort_semantics: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub effort: Option<String>,
-    #[serde(
-        rename = "supportedEfforts",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub supported_efforts: Option<Vec<String>>,
-    #[serde(
-        rename = "defaultEffort",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub default_effort: Option<String>,
-    #[serde(
-        rename = "thinkingCapabilities",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub thinking_capabilities: Option<Value>,
-    #[serde(
-        rename = "reasoningMode",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub reasoning_mode: Option<String>,
-    #[serde(
-        rename = "supportedReasoningModes",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub supported_reasoning_modes: Option<Vec<String>>,
-    #[serde(
-        rename = "supportsThinkingType",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub supports_thinking_type: Option<String>,
-    #[serde(
-        rename = "supportsThinkingSwitch",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub supports_thinking_switch: Option<bool>,
-    /// Opaque thinking on/off wire patches (`{ on, off }`); the CLI passes them through.
-    #[serde(
-        rename = "thinkingSwitch",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub thinking_switch: Option<Value>,
-    /// Opaque dual form (tier name list or tier → wire patch map); the CLI passes it through.
-    #[serde(
-        rename = "serviceTiers",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub service_tiers: Option<Value>,
-    /// Selected service tier; validation against `serviceTiers` is owned by the TS host.
     #[serde(
         rename = "serviceTier",
         default,
         skip_serializing_if = "Option::is_none"
     )]
     pub service_tier: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<Value>,
+    #[serde(flatten, default, skip_serializing_if = "Map::is_empty")]
+    pub extra: Map<String, Value>,
 }
 
-/// schemaVersion 1 provider entry: connection fields plus flat model-level defaults that its
-/// models inherit (a model-level explicit declaration wins). There is deliberately no vendor
-/// field; unknown keys are ignored by the CLI (the TS host fail-fast validates the file).
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+/// Slim, forward-compatible read-only shell of a provider instance in `config.json`.
+/// All mutations to `providers[]` MUST go through Daemon `provider.*` RPCs — never via
+/// `host.replaceConfig`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProviderEntry {
     pub id: String,
+    #[serde(
+        rename = "extensionId",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub extension_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
-    #[serde(rename = "apiBase")]
-    pub api_base: String,
-    #[serde(
-        rename = "transportKind",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub transport_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sdk: Option<String>,
+    pub enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub headers: Option<BTreeMap<String, String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub body: Option<Map<String, Value>>,
-    /// Opaque provider tool declarations; the CLI forwards them to the daemon untouched.
-    #[serde(
-        rename = "providerTools",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub provider_tools: Option<Vec<Value>>,
-    /// Opaque upload declaration; the CLI forwards it to the daemon untouched.
-    #[serde(
-        rename = "fileUpload",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub file_upload: Option<Value>,
-    #[serde(rename = "imageApi", default, skip_serializing_if = "Option::is_none")]
-    pub image_api: Option<String>,
-    #[serde(rename = "videoApi", default, skip_serializing_if = "Option::is_none")]
-    pub video_api: Option<String>,
-    #[serde(rename = "apiKey", default, skip_serializing_if = "Option::is_none")]
-    pub api_key: Option<String>,
-    #[serde(rename = "apiKeyEnv", default, skip_serializing_if = "Option::is_none")]
-    pub api_key_env: Option<String>,
-    #[serde(
-        rename = "apiKeyKeyring",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub api_key_keyring: Option<KeyringReference>,
+    pub config: Option<Map<String, Value>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credentials: Option<BTreeMap<String, CredentialSlot>>,
-    /// Transport-level parameter namespace (`awsRegion`, `project` / `location`, `auth`, …).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub options: Option<Map<String, Value>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capabilities: Option<Vec<String>>,
-    #[serde(
-        rename = "contextLength",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub context_length: Option<u64>,
-    #[serde(
-        rename = "outputLimit",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub output_limit: Option<u64>,
-    #[serde(
-        rename = "reasoningEffort",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub reasoning_effort: Option<String>,
-    #[serde(
-        rename = "supportedReasoningEfforts",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub supported_reasoning_efforts: Option<Vec<String>>,
-    #[serde(
-        rename = "effortSemantics",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub effort_semantics: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub effort: Option<String>,
-    #[serde(
-        rename = "supportedEfforts",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub supported_efforts: Option<Vec<String>>,
-    #[serde(
-        rename = "defaultEffort",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub default_effort: Option<String>,
-    #[serde(
-        rename = "thinkingCapabilities",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub thinking_capabilities: Option<Value>,
-    #[serde(
-        rename = "reasoningMode",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub reasoning_mode: Option<String>,
-    #[serde(
-        rename = "supportedReasoningModes",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub supported_reasoning_modes: Option<Vec<String>>,
-    #[serde(
-        rename = "supportsThinkingType",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub supports_thinking_type: Option<String>,
-    #[serde(
-        rename = "supportsThinkingSwitch",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub supports_thinking_switch: Option<bool>,
-    #[serde(
-        rename = "thinkingSwitch",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub thinking_switch: Option<Value>,
-    #[serde(
-        rename = "serviceTiers",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub service_tiers: Option<Value>,
-    #[serde(
-        rename = "serviceTier",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub service_tier: Option<String>,
+    #[serde(default)]
     pub models: Vec<ModelEntry>,
-}
-
-impl ProviderEntry {
-    /// The credential channel declarations of this entry, fed to the key resolvers.
-    pub fn key_channels(&self) -> ProviderKeyChannels<'_> {
-        ProviderKeyChannels {
-            provider_id: &self.id,
-            api_key: self.api_key.as_deref(),
-            api_key_env: self.api_key_env.as_deref(),
-            api_key_keyring: self.api_key_keyring.as_ref(),
-            credentials: self.credentials.as_ref(),
-        }
-    }
-}
-
-/// Resolved model profile: the provider entry's connection fields plus the effective
-/// (post-inheritance) model fields. Vendor-free mirror of config `SpiritModelProfile`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ModelProfile {
-    #[serde(rename = "providerId")]
-    pub provider_id: String,
-    pub name: String,
-    #[serde(rename = "apiBase")]
-    pub api_base: String,
-    #[serde(
-        rename = "transportKind",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub transport_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sdk: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub headers: Option<BTreeMap<String, String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub body: Option<Map<String, Value>>,
-    #[serde(
-        rename = "providerTools",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub provider_tools: Option<Vec<Value>>,
-    #[serde(
-        rename = "fileUpload",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub file_upload: Option<Value>,
-    #[serde(rename = "imageApi", default, skip_serializing_if = "Option::is_none")]
-    pub image_api: Option<String>,
-    #[serde(rename = "videoApi", default, skip_serializing_if = "Option::is_none")]
-    pub video_api: Option<String>,
-    #[serde(rename = "apiKey", default, skip_serializing_if = "Option::is_none")]
-    pub api_key: Option<String>,
-    #[serde(rename = "apiKeyEnv", default, skip_serializing_if = "Option::is_none")]
-    pub api_key_env: Option<String>,
-    #[serde(
-        rename = "apiKeyKeyring",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub api_key_keyring: Option<KeyringReference>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub credentials: Option<BTreeMap<String, CredentialSlot>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub options: Option<Map<String, Value>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capabilities: Option<Vec<String>>,
-    #[serde(
-        rename = "contextLength",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub context_length: Option<u64>,
-    #[serde(
-        rename = "outputLimit",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub output_limit: Option<u64>,
-    #[serde(
-        rename = "reasoningEffort",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub reasoning_effort: Option<String>,
-    #[serde(
-        rename = "supportedReasoningEfforts",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub supported_reasoning_efforts: Option<Vec<String>>,
-    #[serde(
-        rename = "effortSemantics",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub effort_semantics: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub effort: Option<String>,
-    #[serde(
-        rename = "supportedEfforts",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub supported_efforts: Option<Vec<String>>,
-    #[serde(
-        rename = "defaultEffort",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub default_effort: Option<String>,
-    #[serde(
-        rename = "thinkingCapabilities",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub thinking_capabilities: Option<Value>,
-    #[serde(
-        rename = "reasoningMode",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub reasoning_mode: Option<String>,
-    #[serde(
-        rename = "supportedReasoningModes",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub supported_reasoning_modes: Option<Vec<String>>,
-    #[serde(
-        rename = "supportsThinkingType",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub supports_thinking_type: Option<String>,
-    #[serde(
-        rename = "supportsThinkingSwitch",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub supports_thinking_switch: Option<bool>,
-    #[serde(
-        rename = "thinkingSwitch",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub thinking_switch: Option<Value>,
-    #[serde(
-        rename = "thinkingEnabled",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub thinking_enabled: Option<bool>,
-    #[serde(
-        rename = "serviceTiers",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub service_tiers: Option<Value>,
-    #[serde(
-        rename = "serviceTier",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub service_tier: Option<String>,
-}
-
-impl ModelProfile {
-    /// The declared transport; absent / unknown values resolve to `openai-compatible`.
-    pub fn transport_kind(&self) -> ModelTransportKind {
-        self.transport_kind
-            .as_deref()
-            .and_then(|value| value.parse().ok())
-            .unwrap_or(ModelTransportKind::OpenAiCompatible)
-    }
-
-    /// `sdk` declaration, or the generic adapter for the transport kind when omitted
-    /// (bedrock is a self-held implementation with no adapter).
-    pub fn resolved_sdk_package_name(&self) -> Option<String> {
-        if let Some(sdk) = self.sdk.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
-            return Some(sdk.to_string());
-        }
-        match self.transport_kind() {
-            ModelTransportKind::OpenAiCompatible => Some("@ai-sdk/openai-compatible".to_string()),
-            ModelTransportKind::OpenResponses => Some("@ai-sdk/open-responses".to_string()),
-            ModelTransportKind::Anthropic => Some("@ai-sdk/anthropic".to_string()),
-            ModelTransportKind::Bedrock => None,
-        }
-    }
-
-    fn has_declared_capability(&self, capability: &str) -> bool {
-        self.capabilities
-            .as_ref()
-            .is_some_and(|capabilities| capabilities.iter().any(|value| value == capability))
-    }
-
-    /// Undeclared `capabilities` keeps the model eligible (safe default for listing).
-    pub fn supports_language_model(&self) -> bool {
-        self.capabilities
-            .as_ref()
-            .is_none_or(|capabilities| capabilities.iter().any(|value| value == "languageModel"))
-    }
-
-    pub fn supports_image_generation(&self) -> bool {
-        self.has_declared_capability("imageGeneration")
-    }
-
-    pub fn supports_video_generation(&self) -> bool {
-        self.has_declared_capability("videoGeneration")
-    }
-
-    /// A trimmed, non-empty `options` string value.
-    pub fn option_str(&self, key: &str) -> Option<String> {
-        self.options
-            .as_ref()?
-            .get(key)?
-            .as_str()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(ToOwned::to_owned)
-    }
-
-    /// `options.auth: "aws-sigv4"` — SigV4-signed requests from IAM credential slots.
-    pub fn options_auth_aws_sigv4(&self) -> bool {
-        self.options
-            .as_ref()
-            .and_then(|options| options.get("auth"))
-            .and_then(Value::as_str)
-            == Some("aws-sigv4")
-    }
-
-    /// The credential channel declarations carried by this profile, fed to the key resolvers.
-    pub fn key_channels(&self) -> ProviderKeyChannels<'_> {
-        ProviderKeyChannels {
-            provider_id: &self.provider_id,
-            api_key: self.api_key.as_deref(),
-            api_key_env: self.api_key_env.as_deref(),
-            api_key_keyring: self.api_key_keyring.as_ref(),
-            credentials: self.credentials.as_ref(),
-        }
-    }
+    #[serde(flatten, default, skip_serializing_if = "Map::is_empty")]
+    pub extra: Map<String, Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -638,13 +149,6 @@ pub struct AgentsConfig {
     pub code_completion: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attribution: Option<AgentsAttributionConfig>,
-    /// Provider tools opt-out (`agents.providerTools.enabled`; renamed from `agents.webSearch`).
-    #[serde(
-        rename = "providerTools",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub provider_tools: Option<AgentsWebToolToggleConfig>,
     #[serde(rename = "webFetch", default, skip_serializing_if = "Option::is_none")]
     pub web_fetch: Option<AgentsWebToolToggleConfig>,
     #[serde(flatten, default, skip_serializing_if = "Map::is_empty")]
@@ -683,27 +187,16 @@ pub fn resolve_cli_attribution(config: &AppConfig) -> (bool, bool) {
     (attribution.commit.enabled, attribution.pr.enabled)
 }
 
-/// CLI-side parsing of the Provider Tools / Web Fetch switches.
+/// CLI-side parsing of the Web Fetch toggle (`agents.webFetch.enabled`).
 ///
-/// Both are true (on) when the fields are missing: unlike attribution, the web
-/// tools ship in the default tool surface, so the toggles are opt-out and only
-/// an explicit `"enabled": false` in config.json hides them from the model.
-/// The first return value reads `agents.providerTools` (renamed from `agents.webSearch`);
-/// it is still sent on the wire as `webSearchEnabled` until the protocol rename lands.
-pub fn resolve_cli_web_tool_exposure(config: &AppConfig) -> (bool, bool) {
-    let provider_tools_enabled = config
-        .agents
-        .provider_tools
-        .as_ref()
-        .and_then(|toggle| toggle.enabled)
-        != Some(false);
-    let web_fetch_enabled = config
+/// True (on) when missing; only an explicit `"enabled": false` hides `web_fetch`.
+pub fn resolve_cli_web_fetch_enabled(config: &AppConfig) -> bool {
+    config
         .agents
         .web_fetch
         .as_ref()
         .and_then(|toggle| toggle.enabled)
-        != Some(false);
-    (provider_tools_enabled, web_fetch_enabled)
+        != Some(false)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -712,7 +205,11 @@ pub struct AppConfig {
     pub schema_version: u64,
     #[serde(rename = "providers", default)]
     pub providers: Vec<ProviderEntry>,
-    #[serde(rename = "activeModel")]
+    #[serde(
+        rename = "activeModel",
+        default = "ModelRef::empty",
+        skip_serializing_if = "ModelRef::is_empty"
+    )]
     pub active_model: ModelRef,
     #[serde(
         rename = "imageGenerationModel",
@@ -770,102 +267,20 @@ impl Default for AppConfig {
     }
 }
 
-/// Resolved profile: connection fields come from the provider entry; the model-level fields
-/// apply the shared inheritance rule (provider flat declarations are the defaults, the model's
-/// explicit declaration wins). Mirrors config `resolveModelEntry` + profile build.
-pub fn resolve_model_profile_from_parts(
-    provider: &ProviderEntry,
-    model: &ModelEntry,
-) -> Option<ModelProfile> {
-    if provider.id.trim().is_empty() || model.name.trim().is_empty() {
-        return None;
-    }
-
-    Some(ModelProfile {
-        provider_id: provider.id.clone(),
-        name: model.name.clone(),
-        api_base: provider.api_base.clone(),
-        transport_kind: model
-            .transport_kind
-            .clone()
-            .or_else(|| provider.transport_kind.clone()),
-        sdk: model.sdk.clone().or_else(|| provider.sdk.clone()),
-        headers: provider.headers.clone(),
-        body: provider.body.clone(),
-        provider_tools: provider.provider_tools.clone(),
-        file_upload: provider.file_upload.clone(),
-        image_api: provider.image_api.clone(),
-        video_api: provider.video_api.clone(),
-        api_key: provider.api_key.clone(),
-        api_key_env: provider.api_key_env.clone(),
-        api_key_keyring: provider.api_key_keyring.clone(),
-        credentials: provider.credentials.clone(),
-        options: provider.options.clone(),
-        capabilities: model
-            .capabilities
-            .clone()
-            .or_else(|| provider.capabilities.clone()),
-        context_length: model.context_length.or(provider.context_length),
-        output_limit: model.output_limit.or(provider.output_limit),
-        reasoning_effort: model
-            .reasoning_effort
-            .clone()
-            .or_else(|| provider.reasoning_effort.clone()),
-        supported_reasoning_efforts: model
-            .supported_reasoning_efforts
-            .clone()
-            .or_else(|| provider.supported_reasoning_efforts.clone()),
-        effort_semantics: model
-            .effort_semantics
-            .clone()
-            .or_else(|| provider.effort_semantics.clone()),
-        effort: model.effort.clone().or_else(|| provider.effort.clone()),
-        supported_efforts: model
-            .supported_efforts
-            .clone()
-            .or_else(|| provider.supported_efforts.clone()),
-        default_effort: model
-            .default_effort
-            .clone()
-            .or_else(|| provider.default_effort.clone()),
-        thinking_capabilities: model
-            .thinking_capabilities
-            .clone()
-            .or_else(|| provider.thinking_capabilities.clone()),
-        reasoning_mode: model
-            .reasoning_mode
-            .clone()
-            .or_else(|| provider.reasoning_mode.clone()),
-        supported_reasoning_modes: model
-            .supported_reasoning_modes
-            .clone()
-            .or_else(|| provider.supported_reasoning_modes.clone()),
-        supports_thinking_type: model
-            .supports_thinking_type
-            .clone()
-            .or_else(|| provider.supports_thinking_type.clone()),
-        supports_thinking_switch: model
-            .supports_thinking_switch
-            .or(provider.supports_thinking_switch),
-        thinking_switch: model
-            .thinking_switch
-            .clone()
-            .or_else(|| provider.thinking_switch.clone()),
-        thinking_enabled: model.thinking_enabled,
-        service_tiers: model
-            .service_tiers
-            .clone()
-            .or_else(|| provider.service_tiers.clone()),
-        service_tier: model
-            .service_tier
-            .clone()
-            .or_else(|| provider.service_tier.clone()),
-    })
-}
-
 impl AppConfig {
     pub fn active_model_name(&self) -> &str {
         self.active_model.name.as_str()
+    }
+
+    /// Serializes non-provider config fields for `host.replaceConfig`, stripping `providers`
+    /// so the CLI never overwrites or mutates `providers[]` outside `provider.*` RPCs.
+    pub fn serialize_non_provider_config(&self) -> Result<Value> {
+        let mut value = serde_json::to_value(self)?;
+        let Some(object) = value.as_object_mut() else {
+            return Err(anyhow!("AppConfig did not serialize to a JSON object"));
+        };
+        object.remove("providers");
+        Ok(value)
     }
 
     pub fn find_provider_entry(&self, provider_id: &str) -> Option<&ProviderEntry> {
@@ -900,41 +315,6 @@ impl AppConfig {
             .find(|model| model.name == normalized)
     }
 
-    pub fn find_model_entry_in_provider_mut<'a>(
-        provider: &'a mut ProviderEntry,
-        name: &str,
-    ) -> Option<&'a mut ModelEntry> {
-        let normalized = name.trim();
-        if normalized.is_empty() {
-            return None;
-        }
-        provider
-            .models
-            .iter_mut()
-            .find(|model| model.name == normalized)
-    }
-
-    pub fn resolve_model_profile(&self, model_ref: &ModelRef) -> Option<ModelProfile> {
-        if model_ref.is_empty() {
-            return None;
-        }
-        let provider = self.find_provider_entry(&model_ref.provider_id)?;
-        let model = Self::find_model_entry_in_provider(provider, &model_ref.name)?;
-        resolve_model_profile_from_parts(provider, model)
-    }
-
-    pub fn flatten_models(&self) -> Vec<ModelProfile> {
-        let mut resolved = Vec::new();
-        for provider in &self.providers {
-            for model in &provider.models {
-                if let Some(profile) = resolve_model_profile_from_parts(provider, model) {
-                    resolved.push(profile);
-                }
-            }
-        }
-        resolved
-    }
-
     pub fn list_all_model_refs(&self) -> Vec<ModelRef> {
         let mut refs = Vec::new();
         for provider in &self.providers {
@@ -949,16 +329,15 @@ impl AppConfig {
     }
 
     pub fn first_model_ref(&self) -> ModelRef {
-        let Some(provider) = self.providers.first() else {
-            return ModelRef::empty();
-        };
-        let Some(model) = provider.models.first() else {
-            return ModelRef::empty();
-        };
-        ModelRef {
-            provider_id: provider.id.clone(),
-            name: model.name.clone(),
+        for provider in &self.providers {
+            if let Some(model) = provider.models.first() {
+                return ModelRef {
+                    provider_id: provider.id.clone(),
+                    name: model.name.clone(),
+                };
+            }
         }
+        ModelRef::empty()
     }
 
     pub fn find_model_refs_by_name(&self, name: &str) -> Vec<ModelRef> {
@@ -1040,29 +419,28 @@ impl AppConfig {
     }
 
     pub fn model_ref_exists(&self, model_ref: &ModelRef) -> bool {
-        self.resolve_model_profile(model_ref).is_some()
-    }
-
-    pub fn active_model_profile(&self) -> Option<ModelProfile> {
-        self.resolve_model_profile(&self.active_model)
+        if model_ref.is_empty() {
+            return false;
+        }
+        self.has_model_in_provider(&model_ref.provider_id, &model_ref.name)
     }
 
     pub fn has_sendable_active_model(&self) -> bool {
-        self.active_model_profile()
-            .is_some_and(|profile| !profile.name.trim().is_empty())
+        self.model_ref_exists(&self.active_model)
     }
 }
 
 pub fn make_test_app_config_with_models(
     provider_id: &str,
-    api_base: &str,
     model_names: &[&str],
     active_name: &str,
 ) -> AppConfig {
     AppConfig {
         providers: vec![ProviderEntry {
             id: provider_id.to_string(),
-            api_base: api_base.to_string(),
+            extension_id: Some(format!("built-in/{provider_id}")),
+            provider: Some(provider_id.to_string()),
+            config: Some(Map::new()),
             models: model_names
                 .iter()
                 .map(|name| ModelEntry {
@@ -1084,12 +462,100 @@ pub fn config_file_path() -> PathBuf {
     spirit_data_dir().join("config.json")
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderKeyChannels<'a> {
-    pub provider_id: &'a str,
-    pub api_key: Option<&'a str>,
-    pub api_key_env: Option<&'a str>,
-    pub api_key_keyring: Option<&'a KeyringReference>,
-    pub credentials: Option<&'a BTreeMap<String, CredentialSlot>>,
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn app_config_round_trips_unknown_fields_and_strips_providers_on_replace() {
+        let raw = json!({
+            "schemaVersion": 1,
+            "providers": [
+                {
+                    "id": "alpha",
+                    "extensionId": "built-in/alpha",
+                    "provider": "alpha",
+                    "config": { "customFlag": true, "endpoint": "https://alpha.invalid/v1" },
+                    "futureField": "keep-me",
+                    "models": [
+                        {
+                            "name": "m1",
+                            "effort": "high",
+                            "thinkingEnabled": true,
+                            "serviceTier": "priority",
+                            "mode": "pro",
+                            "futureKnob": 42
+                        }
+                    ]
+                }
+            ],
+            "activeModel": { "providerId": "alpha", "name": "m1" },
+            "unknownTopLevel": { "nested": 1 }
+        });
+
+        let cfg: AppConfig = serde_json::from_value(raw).expect("parse AppConfig");
+        assert_eq!(cfg.providers.len(), 1);
+        assert_eq!(
+            cfg.providers[0].extra.get("futureField"),
+            Some(&json!("keep-me"))
+        );
+        assert_eq!(
+            cfg.providers[0].models[0].extra.get("futureKnob"),
+            Some(&json!(42))
+        );
+        assert_eq!(
+            cfg.extra.get("unknownTopLevel"),
+            Some(&json!({ "nested": 1 }))
+        );
+
+        let patch = cfg
+            .serialize_non_provider_config()
+            .expect("serialize non-provider config");
+        assert!(patch.get("providers").is_none());
+        assert_eq!(patch["activeModel"]["providerId"], "alpha");
+        assert_eq!(patch["activeModel"]["name"], "m1");
+        assert_eq!(patch["unknownTopLevel"]["nested"], 1);
+    }
+
+    #[test]
+    fn parse_model_ref_selector_supports_instance_id_prefix_and_detects_ambiguity() {
+        let cfg = AppConfig {
+            providers: vec![
+                ProviderEntry {
+                    id: "alpha".to_string(),
+                    models: vec![ModelEntry {
+                        name: "shared".to_string(),
+                        ..ModelEntry::default()
+                    }],
+                    ..ProviderEntry::default()
+                },
+                ProviderEntry {
+                    id: "alpha-2".to_string(),
+                    models: vec![ModelEntry {
+                        name: "shared".to_string(),
+                        ..ModelEntry::default()
+                    }],
+                    ..ProviderEntry::default()
+                },
+            ],
+            ..AppConfig::default()
+        };
+
+        let exact = cfg
+            .parse_model_ref_selector("alpha-2::shared")
+            .expect("qualified selector resolves");
+        assert_eq!(
+            exact,
+            ModelRef {
+                provider_id: "alpha-2".to_string(),
+                name: "shared".to_string(),
+            }
+        );
+
+        let err = cfg
+            .parse_model_ref_selector("shared")
+            .expect_err("unqualified duplicate is ambiguous");
+        assert!(err.contains("providerId::name"), "unexpected error: {err}");
+    }
 }

@@ -17,14 +17,15 @@ import { bottomScrollFadeMaskStyle, topScrollFadeMaskStyle } from "@/lib/mask-st
 import { cn } from "@/lib/utils";
 import {
   ProviderPickerRowButton,
-  type LocalizedProviderRow,
+  type ProviderPickerRow,
 } from "@/components/settings/models/provider-picker-rows";
+import type { ProviderContributionSummaryDto } from "@/types";
 
 type ProviderFeaturedSectionProps = {
   label: string;
-  rows: readonly LocalizedProviderRow[];
+  rows: readonly ProviderPickerRow[];
   children: ReactNode;
-  onSelect: (id: string) => void;
+  onSelect: (contribution: ProviderContributionSummaryDto) => void;
   className?: string;
   listClassName?: string;
   listRef?: Ref<HTMLDivElement>;

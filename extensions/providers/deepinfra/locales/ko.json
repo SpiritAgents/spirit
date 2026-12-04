@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "DeepInfra",
+    "description": "DeepInfra API로 모든 모델을 사용합니다.",
+    "keywords": {
+      "deepinfra": "deepinfra",
+      "inference": "추론",
+      "provider": "공급자"
+    }
+  },
+  "provider": {
+    "displayName": "DeepInfra",
+    "fields": {
+      "apiKey": {
+        "label": "API 키",
+        "description": "DeepInfra API 키를 입력하세요.",
+        "placeholder": "DeepInfra API 키 입력"
+      }
+    }
+  }
+}

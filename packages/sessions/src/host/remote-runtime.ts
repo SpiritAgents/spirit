@@ -30,7 +30,6 @@ import type { ModelRef } from "@spiritagent/config";
 import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
 import type { StoredSessionOrigin, TimelineTurnsUpdate } from "@spiritagent/api/stored-sessions";
 import { isSessionId } from "../session-id.js";
-import { loadModelProfile } from "@spiritagent/config/credentials";
 import {
   requireServerConnector,
   type ServerNotificationListener,
@@ -74,7 +73,7 @@ interface RemoteDesktopRuntimeInput {
   archive: ChatArchive;
   approvalLevel: "default" | "auto-approval" | "bypass-approval";
   /** Current web tool toggles; pushed on attach so reused daemon sessions re-sync with config.json. */
-  webToolExposure?: { providerToolsEnabled: boolean; webFetchEnabled: boolean };
+  webToolExposure?: { webFetchEnabled: boolean };
   /** Title of a session the daemon creates; an existing session keeps its own. */
   title?: string;
   workLocation?: import("@spiritagent/api/work-location").WorkLocationKind;
@@ -133,7 +132,7 @@ function childSummaryIdentity(summary: RuntimeSubagentSessionSummary): string {
 }
 
 interface SessionAttachResult {
-  session: { sessionId: string; workspaceRoot: string; model: string };
+  session: { sessionId: string; workspaceRoot: string; model: string; providerId?: string };
   snapshot: BridgeRuntimeSnapshot;
 }
 
@@ -149,7 +148,7 @@ interface SessionTurnFinishedNotification {
     | {
         kind: "failed";
         error: string;
-        providerError?: import("@spiritagent/agent-core").ProviderErrorDetail;
+        providerError?: import("@spiritagent/provider").ProviderErrorDetail;
         toolExecutions: unknown[];
       };
 }
@@ -275,10 +274,7 @@ async function applyRemoteSessionPreferences(
   // Same re-sync rationale as setMode: the daemon session resolves the toggles at creation,
   // so a reused session can lag behind a config.json edit made while it was running.
   if (input.webToolExposure) {
-    // The daemon wire field keeps the legacy `webSearchEnabled` name until the CLI's daemon
-    // runtime flips with it (P8); agent-core reads it as the providerTools bridge.
     await runtime.clientCall("session.setWebToolExposure", {
-      webSearchEnabled: input.webToolExposure.providerToolsEnabled,
       webFetchEnabled: input.webToolExposure.webFetchEnabled,
     });
   }
@@ -287,16 +283,23 @@ async function applyRemoteSessionPreferences(
   }
 }
 
-function daemonSessionModelDiffersFromRef(
-  spiritDataDir: string,
+export function daemonSessionModelDiffersFromRef(
   requested: ModelRef,
   daemonModel: string,
+  daemonProviderId?: string,
 ): boolean {
-  const profile = loadModelProfile(spiritDataDir, requested);
-  if (!profile) {
-    return daemonModel.trim() !== "";
+  const expectedName = requested.name.trim();
+  const expectedProviderId = requested.providerId.trim();
+  if (!expectedName) {
+    return daemonModel.trim() !== "" || (daemonProviderId?.trim() ?? "") !== "";
   }
-  return profile.name !== daemonModel;
+  if (expectedName !== daemonModel) {
+    return true;
+  }
+  if (expectedProviderId && daemonProviderId !== undefined) {
+    return expectedProviderId !== daemonProviderId.trim();
+  }
+  return false;
 }
 
 async function syncDaemonSessionModelIfNeeded(
@@ -306,7 +309,11 @@ async function syncDaemonSessionModelIfNeeded(
 ): Promise<SessionAttachResult> {
   if (
     input.refreshDaemonConfig !== true &&
-    !daemonSessionModelDiffersFromRef(input.dataDir, input.modelRef, attached.session.model)
+    !daemonSessionModelDiffersFromRef(
+      input.modelRef,
+      attached.session.model,
+      attached.session.providerId,
+    )
   ) {
     return attached;
   }
@@ -317,11 +324,11 @@ async function syncDaemonSessionModelIfNeeded(
   const polled = await client.call<SessionPollResult>("session.poll", {
     sessionId: attached.session.sessionId,
   });
-  const profile = loadModelProfile(input.dataDir, input.modelRef);
   return {
     session: {
       ...attached.session,
-      model: profile?.name ?? attached.session.model,
+      model: input.modelRef.name.trim() || attached.session.model,
+      ...(input.modelRef.providerId.trim() ? { providerId: input.modelRef.providerId.trim() } : {}),
     },
     snapshot: polled.snapshot,
   };

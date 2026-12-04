@@ -4,12 +4,13 @@ description: Erstelle Erweiterungen mit dem npm-create-Assistenten oder von
   Hand, und betreibe deinen eigenen entfernten Erweiterungsmarktplatz.
 ---
 
-Eine Erweiterung ist ein Ordner mit einer `{{product.workspaceDataFolderName}}/extension.json` — dem {{product.name|mdx}}-Manifest-Dump — neben einem reinen npm-`package.json`. {{product.name|mdx}} installiert Erweiterungen pro Benutzer und pro Host, nicht unter dem `{{product.workspaceDataFolderName}}/`-Verzeichnis des Workspaces, und begrenzt jede Installation auf den Marktplatz, aus dem sie stammt: Die Installationsidentität ist `(Quellen-ID, Name)`.
+Eine Erweiterung ist ein Ordner mit einer `{{product.workspaceDataFolderName}}/extension.json` — dem {{product.name|mdx}}-Manifest-Dump — neben einem reinen npm-`package.json`. {{product.name|mdx}} installiert Erweiterungen pro Benutzer in einem einzigen, vom Daemon verwalteten Verzeichnisbaum (nicht unter `{{product.workspaceDataFolderName}}/` des Workspaces) und begrenzt jede Installation auf den Marktplatz, aus dem sie stammt: Die Installationsidentität ist `(Quellen-ID, Name)`.
 
-| Host    | Pfad                                                    |
-| ------- | ------------------------------------------------------- |
-| Desktop | `{spiritDataDir}/extensions/desktop/<sourceId>/<name>/` |
-| CLI     | `{spiritDataDir}/extensions/cli/<sourceId>/<name>/`     |
+```text
+{spiritDataDir}/extensions/<sourceId>/<name>/
+```
+
+`supportedHosts` deklariert, welche Clients die UI-Beiträge der Erweiterung rendern können — es ist keine Installationsschranke.
 
 Das unterscheidet sich von [Skills](../customize/skills.mdx) (`SKILL.md`-Ordner), [MCP](../customize/mcp.mdx) (externe Server) und [Hooks](../customize/hooks.mdx) (`hooks.json`-Skripte). `contributes.cli.hooks` gestaltet CLI-TUI-Slots. Es ist nicht `hooks.json`. Eine Erweiterung kann dieselben Dateien dennoch _bündeln_, wenn sie `mcp`, `hooks`, `skills` oder `rules` deklariert.
 
@@ -122,47 +123,48 @@ Das `manifest`-Objekt ist die Laufzeitdeklaration der Erweiterung: welche Hosts 
 
 ### Fähigkeiten
 
-| Wert                  | Laufzeit                                                                                 |
-| --------------------- | ---------------------------------------------------------------------------------------- |
-| `system-prompt`       | Erforderlich mit `main`, um einen Systemprompt-Fragment beizutragen                      |
-| `desktop-ui`                   | Muss mit `contributes.desktop` gepaart sein                                                                    |
-| `desktop-composer-attachments` | Erlaubt Desktop-Workspace-Tabs, Ausschnitte oder Diffs an den aktiven Composer anzuhängen                      |
-| `cli-ui`                       | Muss mit `contributes.cli` gepaart sein                                                                        |
-| `desktop-webview-debugger`     | Erlaubt dem Backend zusammen mit `desktop-webview-control`, eine seitenbezogene CDP-Sitzung auf den Web-Views seiner Tabs zu öffnen |
-| `mcp`                 | Muss mit `contributes.mcp` gepaart sein; lädt `mcp.json` im Paketstamm                   |
-| `hooks`               | Muss mit `contributes.hooks` gepaart sein; lädt `hooks.json` im Paketstamm               |
-| `skills`              | Muss mit `contributes.skills` gepaart sein; lädt `skills/<name>/SKILL.md`                |
-| `rules`               | Muss mit `contributes.rules` gepaart sein; lädt `AGENTS.md` im Paketstamm                  |
-| `settings`            | Nur deklariert. Einstellungen kommen aus `settingsSchema`                                |
-| `secret-storage`      | Wird mit `secretSlots` verwendet                                                         |
-| `automation-triggers` | Used with `contributes.automationTriggers`                                               |
+| Wert                       | Laufzeit                                                                                                                 |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `system-prompt`            | Erforderlich mit `main`, um ein Systemprompt-Fragment beizutragen                                                        |
+| `ui`                       | Muss mit `contributes.ui` gepaart sein (wird auf Desktop und Web Host gerendert)                                         |
+| `composer-attachments`     | Erlaubt Desktop- und Web-Host-Workspace-Tabs, Ausschnitte oder Diffs an den aktiven Composer anzuhängen                  |
+| `cli-ui`                   | Muss mit `contributes.cli` gepaart sein                                                                                  |
+| `provider`                 | Muss mit `contributes.providers` gepaart sein; implementiert den `@spiritagent/provider`-Laufzeitvertrag                 |
+| `desktop-webview-debugger` | Erlaubt dem Backend zusammen mit `desktop-webview-control`, eine seitenbezogene CDP-Sitzung auf den Web-Views seiner Tabs zu öffnen (nur Desktop/Electron) |
+| `mcp`                      | Muss mit `contributes.mcp` gepaart sein; lädt `mcp.json` im Paketstamm                                                   |
+| `hooks`                    | Muss mit `contributes.hooks` gepaart sein; lädt `hooks.json` im Paketstamm                                               |
+| `skills`                   | Muss mit `contributes.skills` gepaart sein; lädt `skills/<name>/SKILL.md`                                                |
+| `rules`                    | Muss mit `contributes.rules` gepaart sein; lädt `AGENTS.md` im Paketstamm                                                |
+| `settings`                 | Nur deklariert. Einstellungen kommen aus `settingsSchema`                                                                |
+| `secret-storage`           | Wird mit `secretSlots` verwendet                                                                                         |
+| `automation-triggers`      | Wird mit `contributes.automationTriggers` verwendet                                                                      |
 
-`desktop-ui` / `cli-ui` / `mcp` / `hooks` / `skills` / `rules` und der passende `contributes`-Eintrag müssen entweder beide vorhanden oder beide nicht vorhanden sein.
+`ui` / `cli-ui` / `provider` / `mcp` / `hooks` / `skills` / `rules` und der passende `contributes`-Eintrag müssen entweder beide vorhanden oder beide nicht vorhanden sein.
 
 ### Aktivierungsereignisse
 
-| Ereignis               | Wann es ausgelöst wird                      |
-| ---------------------- | ------------------------------------------- |
-| `onStartup`            | Host-Aufwärmphase                           |
-| `onExtensionInstalled` | Nach abgeschlossener Installation           |
-| `onSessionOpened`      | Sitzung wird aktiv                          |
-| `onSessionReset`       | Sitzung wird zurückgesetzt                  |
-| `onUserMessage`        | Benutzer sendet eine Nachricht              |
-| `onToolCall`           | Ein Tool wird gleich ausgeführt             |
-| `onToolResult`         | Ein Tool-Ergebnis ist verfügbar             |
-| `onApprovalResolved`   | Eine Genehmigungsentscheidung ist aufgelöst |
+| Ereignis               | Wann es ausgelöst wird                                |
+| ---------------------- | ----------------------------------------------------- |
+| `onStartup`            | Host-Aufwärmphase (für Anbieter-Erweiterungen verboten) |
+| `onExtensionInstalled` | Nach abgeschlossener Installation                     |
+| `onSessionOpened`      | Sitzung wird aktiv                                    |
+| `onSessionReset`       | Sitzung wird zurückgesetzt                            |
+| `onUserMessage`        | Benutzer sendet eine Nachricht                        |
+| `onToolCall`           | Ein Tool wird gleich ausgeführt                       |
+| `onToolResult`         | Ein Tool-Ergebnis ist verfügbar                       |
+| `onApprovalResolved`   | Eine Genehmigungsentscheidung ist aufgelöst           |
 
-Der Host ruft `activate` auf, wenn die Erweiterung das Ereignis auflistet und eine lesbare `main` hat.
+Der Host ruft `activate` auf, wenn die Erweiterung das Ereignis auflistet und eine lesbare `main` hat. Anbieter-Erweiterungen (`provider`) **dürfen `onStartup` nicht deklarieren** — sie werden ausschließlich bedarfsgesteuert (lazy) aktiviert (Turn-Ausführung, Katalogaktualisierung, Verbindungstest, Autorisierung oder gegateter MCP-Start).
 
-### `contributes.desktop`
+### `contributes.ui`
 
-Erfordert `desktop-ui`.
+Erfordert `ui`.
 
 | Feld                     | Beschreibung                                                                                                                                                                 |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `css[].path`             | Erforderlich. CSS-Datei relativ zum Paketstamm                                                                                                                               |
 | `css[].media`            | Optional. CSS-Medienabfrage                                                                                                                                                  |
-| `settingsPage`           | Optional. `true`, `{}` oder `{ title }` – fügt einen Desktop-Einstellungseintrag hinzu                                                                                       |
+| `settingsPage`           | Optional. `true`, `{}` oder `{ title }` – fügt einen Einstellungseintrag in Desktop und Web Host hinzu                                                                       |
 | `views[].id`             | Erforderlich. Kebab-case, innerhalb der Erweiterung eindeutig                                                                                                                |
 | `views[].path`           | Erforderlich. HTML-Seite (`.html`) relativ zum Paketstamm                                                                                                                    |
 | `views[].title`          | Optional. Dialogtitel                                                                                                                                                        |
@@ -179,9 +181,11 @@ Erfordert `desktop-ui`.
 | `linkHandlers[].origins` | Erforderlich. Nicht-leeres Array exakter `http:`- oder `https:`-Origins (zum Beispiel `["https://github.com"]`)                                                              |
 | `linkHandlers[].tab`     | Erforderlich. Deklarierte `tabs[].id` derselben Erweiterung zum Öffnen passender Links                                                                                       |
 
-Views und Tabs sind paketierte HTML-Seiten mit eigenem JavaScript, CSS und Abhängigkeiten. Der Host stellt `window.spirit.page` bereit; Views schließen über `window.spirit.view.close(result)`. Auf `ready()` warten, rendern und `mounted()` aufrufen. `onContextChange()` liefert Parameter-, Sprach- und Theme-Updates. Der Host stellt keine React-Import-Map bereit. Tabs, die zusätzlich `desktop-composer-attachments` anfordern, können Diffs oder Ausschnitte direkt in den Composer des aktiven Threads einfügen.
+Views und Tabs sind paketierte HTML-Seiten mit eigenem JavaScript, CSS und Abhängigkeiten. Der Host stellt `window.spirit.page` bereit; Views schließen über `window.spirit.view.close(result)`. Auf `ready()` warten, rendern und `mounted()` aufrufen. `onContextChange()` liefert Parameter-, Sprach- und Theme-Updates. Der Host stellt keine React-Import-Map bereit. Tabs, die zusätzlich `composer-attachments` anfordern, können Diffs oder Ausschnitte direkt in den Composer des aktiven Threads einfügen.
 
-Von Erweiterungen bereitgestellte modale Desktop-Views (`contributes.desktop.views`, geöffnet über `host.ui.open` oder `spirit/ui/open`) sind von regulären **MCP Apps** getrennt: MCP Apps sind `ui://`-HTML-Ressourcen, die von einem beliebigen MCP-Server ausgeliefert und innerhalb isolierter Tool-Karten, PiP-Fenster, im Vollbildmodus oder in Workspace-**MCP-App**-Tabs gerendert werden, ohne eine Erweiterungs-UI-View zu deklarieren. Siehe [MCP Apps](../customize/mcp.mdx#mcp-apps).
+**Desktop- und Web-Host-Parität:** Sowohl **Desktop** als auch **Web Host** sind vollwertige Erweiterungs-UI-Clients. Im Web Host liefert `packages/http` View-, Tab- und Tab-Icon-Assets direkt aus `{spiritDataDir}/extensions/` in opaken `sandbox="allow-scripts"`-iframes (ohne `allow-same-origin`, mit CSP, Schutz vor Pfadausbruch und authentifizierten, begrenzten Freigaben) aus und leitet View-, Tab- und Action-Anfragen an den Daemon weiter. Der Daemon routet Host-APIs (`ui.open`, `tabs.*`, `showMessageBox`, `openExternal`, `automationTriggers.*`) per fähigkeitsbasiertem Reverse-RPC an den auslösenden UI-Client. Nur `webViews.*` ist physisch auf Electron beschränkt (Browser kennen kein `<webview>`-Äquivalent) und schlägt im Web Host mit einer klaren Fehlermeldung fehl, während der Rest der Erweiterung normal weiterläuft.
+
+Von Erweiterungen bereitgestellte modale Views (`contributes.ui.views`, geöffnet über `host.ui.open` oder `spirit/ui/open`) sind von regulären **MCP Apps** getrennt: MCP Apps sind `ui://`-HTML-Ressourcen, die von einem beliebigen MCP-Server ausgeliefert und innerhalb isolierter Tool-Karten, PiP-Fenster, im Vollbildmodus oder in Workspace-**MCP-App**-Tabs gerendert werden, ohne eine Erweiterungs-UI-View zu deklarieren. Siehe [MCP Apps](../customize/mcp.mdx#mcp-apps).
 
 ### `contributes.cli`
 
@@ -240,11 +244,11 @@ Gebündelte HTTP-MCP-Header können `${extension-secret:SLOT}` und `${extension-
 
 Diese Beiträge werden zur Laufzeit in die Sitzung gelegt, wenn die Erweiterung aktiviert ist. Sie erscheinen nicht unter **Einstellungen → MCPs | Hooks | Skills | Rules**. Bei Namenskonflikten gilt Workspace vor Benutzer vor Erweiterung.
 
-Während `tools/call` kann ein gebündelter MCP-Server `spirit/ui/open` (`{ viewId, params }`) senden, wenn der Client `experimental["spirit/ui"]` anbietet. {{product.name|mdx}} öffnet nur Views derselben Erweiterung aus `contributes.desktop.views`. Benutzer- und Workspace-MCP werden abgelehnt. Der Dialog blockiert diesen `tools/call`; `close(result)` kehrt auf derselben Anfrage zurück. Hosts ohne Fenster antworten `{ "kind": "unavailable", "reason": "host-has-no-ui" }` — das Tool sollte degradieren. Für interaktive Tool-Oberflächen, die direkt von einem MCP-Server ausgeliefert werden (statt erweiterungseigener modaler Desktop-Views), verwenden Sie standardisierte [MCP Apps](../customize/mcp.mdx#mcp-apps) (`ui://`-Ressourcen).
+Während `tools/call` kann ein gebündelter MCP-Server `spirit/ui/open` (`{ viewId, params }`) senden, wenn der Client `experimental["spirit/ui"]` anbietet. {{product.name|mdx}} öffnet nur Views derselben Erweiterung aus `contributes.ui.views`. Benutzer- und Workspace-MCP werden abgelehnt. Der Dialog blockiert diesen `tools/call`; `close(result)` kehrt auf derselben Anfrage zurück. Hosts ohne UI antworten `{ "kind": "unavailable", "reason": "host-has-no-ui" }` — das Tool sollte degradieren. Für interaktive Tool-Oberflächen, die direkt von einem MCP-Server ausgeliefert werden (statt erweiterungseigener modaler Views), verwenden Sie standardisierte [MCP Apps](../customize/mcp.mdx#mcp-apps) (`ui://`-Ressourcen).
 
 ### Von Erweiterungen gehostete MCP-Server
 
-Ein Server in `mcp.json` mit `"transport": { "type": "extension" }` läuft innerhalb der Erweiterung statt als Prozess oder URL. Exportieren Sie aus `mcpServers` eine Factory unter dem Servernamen; {{product.name|mdx}} ruft sie einmal pro MCP-Client-Verbindung auf und verbindet den zurückgegebenen Server mit einem Transport in der Form des MCP-SDK-`Transport`, sodass ein SDK-`McpServer` unverändert funktioniert.
+Ein Server in `mcp.json` mit `"transport": { "type": "extension" }` läuft im Erweiterungs-Backend innerhalb des Daemons statt als eigener Prozess oder URL. Exportieren Sie aus `mcpServers` eine Factory unter dem Servernamen; {{product.name|mdx}} ruft sie einmal pro MCP-Client-Verbindung auf und verbindet den zurückgegebenen Server mit einem Transport in der Form des MCP-SDK-`Transport`, sodass ein SDK-`McpServer` unverändert funktioniert.
 
 ```json
 {
@@ -266,7 +270,9 @@ export const mcpServers = {
 };
 ```
 
-Auf Desktop ist `host` der Desktop-Aktionshost (`tabs`, `webViews`, `ui`, `openExternal`). Er ist an kein Fenster gebunden, daher wirken Tab-APIs standardmäßig auf das fokussierte Fenster. Desktop stellt die Tools über seine Daemon-Verbindung allen Sitzungen bereit, einschließlich CLI-Sitzungen am selben Daemon; solange Desktop nicht läuft, verschwinden sie. Stellt Desktop sie nicht bereit, laufen die Server von Erweiterungen, die den `cli`-Host unterstützen, im Daemon selbst, mit `host` als `{}`.
+Erweiterungs-Backends laufen im einzigen dauerhaften Daemon und rufen UI-Host-APIs (`ui.open`, `tabs.*`, `showMessageBox`, `openExternal`) per fähigkeitsbasiertem Reverse-RPC auf dem auslösenden UI-Client (Desktop oder Web Host) auf. `webViews.*` ist ausschließlich auf Electron (Desktop) verfügbar; Aufrufe nicht unterstützter APIs (z. B. reine CLI- oder ACP-Sitzungen) schlagen mit einer klaren Fehlermeldung fehl.
+
+**Anbieterinstanz-Gate (`requiresProviderInstance`):** Eine Anbieter-Erweiterung kann bei einem `extension`-Transport-MCP-Eintrag in `contributes.mcp[]` `"requiresProviderInstance": "<providerId>"` deklarieren. Der Host stellt den Server arbeitsbereichsweit und bedarfsgesteuert bereit, sobald mindestens eine Instanz dieses Anbieters Zugangsdaten konfiguriert hat — ohne hostseitige Verzweigung nach Erweiterungs-ID.
 
 ### Genehmigungen pro Ressource (`spirit/access`)
 
@@ -301,11 +307,20 @@ Werte sind `string`, `number`, `boolean` oder `null`. `null` löscht eine nicht 
 
 ### `secretSlots`
 
-`secretSlots` is a string array of extension-private credential keys; it does not create a generic Settings editor. Only the extension backend can use `secrets.get/has/set/delete`. Empty values are rejected and all other values are preserved exactly. Removed slots are deleted on update, declared credentials are deleted before uninstall, and disabling preserves them.
+`secretSlots` ist ein String-Array erweiterungsprivater Zugangsdaten-Schlüssel; es erzeugt keinen generischen Einstellungseditor. Nur das Erweiterungs-Backend darf über `secrets.get/has/set/update/delete` darauf zugreifen. Leere Werte werden abgelehnt, alle anderen exakt bewahrt. Entfernte Slots werden bei Updates gelöscht, deklarierte Zugangsdaten vor der Deinstallation entfernt und beim Deaktivieren erhalten.
 
-### `authorizations` and `automationTriggers`
+### `authorizations` und `automationTriggers`
 
-See the English guide for the Authorization action/view-session contract and the Automation Trigger `validate/menu/poll` provider contract, including Native menu nodes, namespaced trigger kinds, baselines, and atomic event checkpoints.
+`contributes.authorizations[]` unterstützt `scope: "extension"` (Standard — Schaltfläche auf der Erweiterungsdetailseite) sowie `scope: "provider-instance"` (nicht auf der Detailseite angezeigt, sondern über `contributes.providers[].authorization` direkt im Anbieter-Verbindungsablauf gestartet; `ProviderImplementation.authorize(ctx)` liefert kopflose Schritte wie `open-url` / `device-code` für Desktop, Web Host, Rust CLI und ACP `--setup` und speichert Zugangsdaten pro Instanz). Weitere Details zu Aktionen und dem `validate/menu/poll`-Vertrag von Automation-Triggern finden Sie in der englischen Anleitung.
+
+### `contributes.providers`
+
+Erfordert die Fähigkeit `provider`. Jeder Modellanbieter in {{product.name|mdx}} — ob eingebaut (`built-in/<id>`) oder von Drittanbietern — ist eine reguläre Erweiterung ohne Host-Privilegien:
+
+- **Statische Metadaten & plattformübergreifendes Formular:** Deklarieren Sie `capabilities` (`chat`, `jsonSchema`, `imageGeneration`, `videoGeneration`, `catalog`), `models` (`{ catalog, manual }`), `credentialSlots`, ein statisches `configSchema` sowie das deklarative `connectForm` (`string`, `secret`, `select`, `boolean`, `number`, `url`, `text` mit optionalem `visibleWhen`). Beim Öffnen der Anbieterauswahl wird keinerlei Erweiterungs-JS ausgeführt. Eine optionale `setupView` (`contributes.ui.views[].id`) funktioniert auf Desktop und Web Host, doch `connectForm` ist für Rust CLI und ACP `--setup` immer verpflichtend.
+- **Laufzeitvertrag (`@spiritagent/provider`):** Exportieren Sie `providers: { [providerId]: ProviderImplementation }` aus `activate()`. Verwenden Sie den abhängigkeitsfreien Stamm `@spiritagent/provider` für Vertragstypen sowie optional `@spiritagent/provider/presets/*` (`chat-completions`, `responses`, `messages`, `openai-images`) oder `@spiritagent/provider/model-knowledge`. Übergeben Sie `ctx.fetch` an HTTP-Clients/SDKs und lesen bzw. speichern Sie Anhänge ausschließlich über `ctx.assets`.
+- **Kein `onStartup`:** Anbieter-Erweiterungen dürfen `onStartup` nicht deklarieren (bei Build und Installation abgelehnt) und werden stets bedarfsgesteuert aktiviert.
+- **Keine nativen `.node`-Addons & eigenständiges Bundle:** Da die Node/V8-ABI des Daemons vom Starter abhängt, sind native `.node`-Dateien verboten. Bündeln Sie jede Anbieter-Erweiterung als minifiziertes, eigenständiges ESM-Bundle, das nur `node:*` externalisiert.
 
 ## `activate`
 
@@ -320,7 +335,7 @@ See the English guide for the Authorization action/view-session contract and the
 | Feld              | Beschreibung                                                                                                                          |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `extension`       | `{ id, name, version, directoryPath, manifestPath, main }`                                                                            |
-| `host`            | Host-API. Desktop implementiert `showMessageBox` und `ui.open` sessions (`result` / `close(result)`) and `openExternal`. CLI ist `{}` |
+| `host`            | Fähigkeitsbasierte Reverse-RPC-Host-API (`ui.open`, `tabs.*`, `showMessageBox`, `openExternal`, `automationTriggers.*` auf Desktop und Web Host; `webViews.*` nur Desktop/Electron; expliziter Fehler bei Nichtverfügbarkeit) |
 | `log`             | `(message: string) => void`                                                                                                           |
 | `settings`        | `get(key)`, `getAll()`, `set(key, value)`, `setAll(values)`                                                                           |
 | `secrets`         | `get(key)`, `has(key)`, `set(key, value)`, `update(key, updater)`, `delete(key)` — Schlüssel müssen in `secretSlots` deklariert sein  |
@@ -336,9 +351,10 @@ Geben Sie ein Objekt zurück oder exportieren Sie dieselben Felder aus dem Modul
 | `getSystemPrompt` | `() => string \| Promise<string>`. Wird anstelle von `systemPrompt` verwendet, wenn vorhanden |
 | `onEvent`         | `(event) => void`                                                                             |
 | `mcpServers`      | Factories für MCP-Server mit `extension`-Transport, mit dem Servernamen als Schlüssel          |
+| `providers`       | `ProviderImplementation`-Map mit `contributes.providers[].id` als Schlüssel                   |
 | `dispose`         | `() => void`. Wird beim Entfernen oder Neuladen aufgerufen                                    |
 
-### Desktop `host.showMessageBox`
+### `host.showMessageBox`
 
 | Feld        | Beschreibung                                             |
 | ----------- | -------------------------------------------------------- |

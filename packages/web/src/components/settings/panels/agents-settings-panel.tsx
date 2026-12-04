@@ -5,7 +5,6 @@ import { useTranslation } from "react-i18next";
 import type { SettingsFormState } from "@/components/settings/types";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
-import { TextLink } from "@/components/ui/link";
 import { Switch } from "@/components/ui/switch";
 import { DESKTOP_SETTINGS_CARD_SURFACE } from "@/lib/desktop-chrome";
 import {
@@ -13,8 +12,6 @@ import {
   DESKTOP_SETTINGS_LABEL_CLASS,
   DESKTOP_PAGE_TITLE_CLASS,
 } from "@/lib/desktop-typography";
-import { siteDocsUrl } from "@/lib/docs-links";
-import { needsSpaceBeforeInlineContent } from "@/lib/cjk";
 import { cn } from "@/lib/utils";
 import type { DesktopLspProviderSnapshot, DesktopSnapshot } from "@/types";
 
@@ -64,11 +61,9 @@ export function AgentsSettingsPanel({
   snapshot: DesktopSnapshot | null;
   onSavePatch: (patch: Partial<SettingsFormState>) => Promise<void>;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const lsp = snapshot?.lsp;
   const listDisabled = !settings.lspEnabled;
-  const providerToolsDocsUrl = siteDocsUrl(i18n.language, "/agent/tools#provider-tools");
-  const providerToolsDescription = t("settings.providerToolsDescription");
 
   return (
     <div className="space-y-6">
@@ -82,41 +77,6 @@ export function AgentsSettingsPanel({
             "divide-y divide-settings-card-divider px-4 sm:px-5",
           )}
         >
-          <AgentsSettingsRow
-            label={t("settings.providerTools")}
-            description={
-              <>
-                {providerToolsDescription}
-                {needsSpaceBeforeInlineContent(providerToolsDescription) ? " " : null}
-                <TextLink
-                  href={providerToolsDocsUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  underline={false}
-                  aria-label={t("settings.providerToolsLearnMoreAria")}
-                  onClick={(event) => {
-                    if (window.spiritDesktop?.openUrl) {
-                      event.preventDefault();
-                      void window.spiritDesktop.openUrl(providerToolsDocsUrl);
-                    }
-                  }}
-                >
-                  {t("settings.providerToolsLearnMore")}
-                </TextLink>
-              </>
-            }
-            htmlFor="settings-provider-tools"
-          >
-            <div className="flex justify-end">
-              <Switch
-                id="settings-provider-tools"
-                checked={settings.providerToolsEnabled}
-                onCheckedChange={(value) =>
-                  void onSavePatch({ providerToolsEnabled: value === true })
-                }
-              />
-            </div>
-          </AgentsSettingsRow>
           <AgentsSettingsRow
             label={t("settings.webFetch")}
             description={t("settings.webFetchDescription")}

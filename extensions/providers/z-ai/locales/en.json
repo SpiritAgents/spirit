@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "displayName": "Z.ai",
+    "description": "Use GLM models through the Z.ai API.",
+    "keywords": {
+      "zai": "z.ai",
+      "glm": "glm",
+      "provider": "provider"
+    }
+  },
+  "provider": {
+    "displayName": "Z.ai",
+    "fields": {
+      "billingPlan": {
+        "label": "Billing Plan",
+        "description": "Choose between standard pay-as-you-go endpoints and GLM Coding Plan.",
+        "options": {
+          "standard": "Standard (api.z.ai/api/paas/v4)",
+          "glmCodingPlan": "GLM Coding Plan (api.z.ai/api/coding/paas/v4)"
+        }
+      },
+      "apiKey": {
+        "label": "API Key",
+        "description": "Your Z.ai API key.",
+        "placeholder": "Enter your Z.ai API key"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "Z.ai Search"
+    }
+  }
+}

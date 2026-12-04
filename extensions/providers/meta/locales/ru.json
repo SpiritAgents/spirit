@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Meta",
+    "description": "Используйте модели Llama через API Meta.",
+    "keywords": {
+      "meta": "meta",
+      "muse": "muse",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "Meta",
+    "fields": {
+      "apiKey": {
+        "label": "API-ключ",
+        "description": "Ваш API-ключ Meta AI.",
+        "placeholder": "Введите API-ключ Meta AI"
+      }
+    }
+  }
+}

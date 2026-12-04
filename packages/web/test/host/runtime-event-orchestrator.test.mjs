@@ -5,8 +5,6 @@ import { DesktopMessageTimeline } from "../../../../packages/sessions/dist/host/
 import { buildVisibleMessageSnapshots } from "../../../../packages/sessions/dist/host/message-snapshots.js";
 import {
   DesktopRuntimeEventOrchestrator,
-  splitRuntimeEventsForIncrementalResponsesBuiltInToolPreview,
-  runtimeEventsIncludeAppliedResponsesBuiltInToolStreamingUpdate,
   runtimeEventsIncludeAppliedHostToolStreamingUpdate,
 } from "../../../../packages/sessions/dist/host/runtime-event-orchestrator.js";
 import { shouldShowAssistantThinkingCollapsible } from "../../../../packages/sessions/dist/lib/conversation-thinking-ui.js";
@@ -778,10 +776,11 @@ test("inter-tool thinking finalizes before the next provider builtin tool card",
       placement: undefined,
     },
     {
-      kind: "streaming-tool-preview",
-      toolCallId: "ws_1",
-      toolName: "web_search",
-      argumentsJson: JSON.stringify({ query: "DeepSeek", status: "completed" }),
+      kind: "provider-tool",
+      id: "ws_1",
+      name: "web_search",
+      phase: "done",
+      input: { query: "Spirit architecture" },
     },
     { kind: "update-pending-assistant-thinking", text: "Need to run a quick computation next." },
     {
@@ -790,10 +789,11 @@ test("inter-tool thinking finalizes before the next provider builtin tool card",
       placement: "before-next-tool",
     },
     {
-      kind: "streaming-tool-preview",
-      toolCallId: "ci_1",
-      toolName: "code_interpreter",
-      argumentsJson: JSON.stringify({ code: "print(1+1)", status: "completed" }),
+      kind: "provider-tool",
+      id: "ci_1",
+      name: "code_interpreter",
+      phase: "done",
+      input: { code: "print(1+1)" },
     },
   ]);
 
@@ -820,72 +820,34 @@ test("inter-tool thinking finalizes before the next provider builtin tool card",
   );
 });
 
-test("provider builtin tool card maps _spiritUi to headline detail and output excerpt", () => {
+test("typed provider-tool events transition from start to done or error", () => {
   const harness = createHarness();
-  harness.pushUser("search DeepSeek");
-
-  const argumentsJson = JSON.stringify({
-    query: "DeepSeek V4",
-    status: "completed",
-    action: {
-      type: "search",
-      query: "DeepSeek V4",
-      sources: [{ type: "url", url: "https://www.deepseek.com/" }],
-    },
-    _spiritUi: {
-      sourceCount: 1,
-      inputExcerpt:
-        '{\n  "query": "DeepSeek V4",\n  "status": "completed",\n  "action": {\n    "type": "search",\n    "query": "DeepSeek V4"\n  }\n}',
-      outputExcerpt: "1. https://www.deepseek.com/",
-    },
-  });
+  harness.pushUser("search docs");
 
   harness.orchestrator.applyRuntimeHostEvents([
     { kind: "begin-assistant-response" },
     {
-      kind: "streaming-tool-preview",
-      toolCallId: "ws_1",
-      toolName: "web_search",
-      argumentsJson,
+      kind: "provider-tool",
+      id: "ws_1",
+      name: "web_search",
+      phase: "start",
+      input: { query: "spirit docs" },
     },
   ]);
 
-  const tool = harness.timeline
+  const inProgressTool = harness.timeline
     .toMessages()
     .find((message) => message.tool?.toolCallId === "ws_1")?.tool;
-  assert.equal(tool?.phase, "succeeded");
-  assert.equal(tool?.headlineDetail, "DeepSeek V4");
-  assert.equal(tool?.outputExcerpt, "1. https://www.deepseek.com/");
-  assert.match(tool?.argsExcerpt ?? "", /DeepSeek V4/);
-  assert.ok(tool?.outputExcerpt?.trim() && tool?.argsExcerpt?.trim());
-});
-
-test("web_search provider builtin preview completes when output_item.done reports completed", () => {
-  const harness = createHarness();
-  harness.pushUser("search DeepSeek generation");
-
-  harness.orchestrator.applyRuntimeHostEvents([
-    { kind: "begin-assistant-response" },
-    {
-      kind: "streaming-tool-preview",
-      toolCallId: "ws_1",
-      toolName: "web_search",
-      argumentsJson: JSON.stringify({ query: "DeepSeek generation", status: "in_progress" }),
-    },
-  ]);
-
-  const previewTool = harness.timeline
-    .toMessages()
-    .find((message) => message.tool?.toolCallId === "ws_1")?.tool;
-  assert.equal(previewTool?.phase, "preview");
-  assert.equal(previewTool?.headlineDetail, "DeepSeek generation");
+  assert.equal(inProgressTool?.phase, "running");
 
   harness.orchestrator.applyRuntimeHostEvents([
     {
-      kind: "streaming-tool-preview",
-      toolCallId: "ws_1",
-      toolName: "web_search",
-      argumentsJson: JSON.stringify({ query: "DeepSeek generation", status: "completed" }),
+      kind: "provider-tool",
+      id: "ws_1",
+      name: "web_search",
+      phase: "done",
+      input: { query: "spirit docs" },
+      output: "1. https://spirit.dev/",
     },
   ]);
 
@@ -893,105 +855,21 @@ test("web_search provider builtin preview completes when output_item.done report
     .toMessages()
     .find((message) => message.tool?.toolCallId === "ws_1")?.tool;
   assert.equal(completedTool?.phase, "succeeded");
-});
-
-test("remove-pending after terminal web_search seeds after-tools Thinking placeholder while busy", () => {
-  const harness = createHarness();
-  harness.pushUser("search DeepSeek generation");
+  assert.equal(completedTool?.outputExcerpt, "1. https://spirit.dev/");
 
   harness.orchestrator.applyRuntimeHostEvents([
-    { kind: "begin-assistant-response" },
     {
-      kind: "assistant-thinking-segment-finalized",
-      text: "Need web search for current DeepSeek versions.",
+      kind: "provider-tool",
+      id: "ws_2",
+      name: "web_search",
+      phase: "error",
+      output: "Search quota exceeded",
     },
-    {
-      kind: "streaming-tool-preview",
-      toolCallId: "ws_1",
-      toolName: "web_search",
-      argumentsJson: JSON.stringify({ query: "DeepSeek generation", status: "completed" }),
-    },
-    { kind: "remove-pending-assistant" },
   ]);
-
-  const timelineMessages = harness.timeline.toMessages();
-  const pendingAfterTool = timelineMessages.find(
-    (message, index) =>
-      index > timelineMessages.findIndex((candidate) => candidate.tool?.toolCallId === "ws_1") &&
-      message.role === "assistant" &&
-      message.pending &&
-      !message.tool,
-  );
-  assert.ok(pendingAfterTool, "expected after-tools pending row after remove-pending");
-
-  assert.deepEqual(
-    buildVisibleMessageSnapshots({
-      messages: timelineMessages,
-      livePendingAux: { kind: "thinking", statusText: "| Thinking…" },
-      rewindableMessageIds: new Set(),
-    }).map(rowToken),
-    [
-      "user",
-      "thinking:Need web search for current DeepSeek versions.",
-      "tool:ws_1",
-      "pending-assistant",
-    ],
-  );
-});
-
-test("splitRuntimeEventsForIncrementalResponsesBuiltInToolPreview defers terminal preview after in-progress", () => {
-  const events = [
-    {
-      kind: "streaming-tool-preview",
-      toolCallId: "ws_1",
-      toolName: "web_search",
-      argumentsJson: JSON.stringify({ status: "in_progress" }),
-    },
-    {
-      kind: "streaming-tool-preview",
-      toolCallId: "ws_1",
-      toolName: "web_search",
-      argumentsJson: JSON.stringify({ status: "completed" }),
-    },
-    { kind: "assistant-chunk", text: "done" },
-  ];
-  const split = splitRuntimeEventsForIncrementalResponsesBuiltInToolPreview(events);
-  assert.equal(split.toApply.length, 2);
-  assert.equal(split.deferred.length, 1);
-  assert.equal(split.toApply[0]?.toolCallId, "ws_1");
-  assert.equal(split.deferred[0]?.argumentsJson, JSON.stringify({ status: "completed" }));
-});
-
-test("splitRuntimeEventsForIncrementalResponsesBuiltInToolPreview defers terminal until preview seen in prior drain", () => {
-  const events = [
-    {
-      kind: "streaming-tool-preview",
-      toolCallId: "ws_1",
-      toolName: "web_search",
-      argumentsJson: JSON.stringify({ status: "completed" }),
-    },
-  ];
-  const split = splitRuntimeEventsForIncrementalResponsesBuiltInToolPreview(events, new Set());
-  assert.equal(split.toApply.length, 0);
-  assert.equal(split.deferred.length, 1);
-});
-
-test("splitRuntimeEventsForIncrementalResponsesBuiltInToolPreview applies deferred terminal after preview seen", () => {
-  const events = [
-    {
-      kind: "streaming-tool-preview",
-      toolCallId: "ws_1",
-      toolName: "web_search",
-      argumentsJson: JSON.stringify({ status: "completed", _spiritUi: { sourceCount: 3 } }),
-    },
-  ];
-  const split = splitRuntimeEventsForIncrementalResponsesBuiltInToolPreview(
-    events,
-    new Set(["ws_1"]),
-  );
-  assert.equal(split.toApply.length, 1);
-  assert.equal(split.deferred.length, 0);
-  assert.ok(runtimeEventsIncludeAppliedResponsesBuiltInToolStreamingUpdate(split.toApply));
+  const failedTool = harness.timeline
+    .toMessages()
+    .find((message) => message.tool?.toolCallId === "ws_2")?.tool;
+  assert.equal(failedTool?.phase, "failed");
 });
 
 test("runtimeEventsIncludeAppliedHostToolStreamingUpdate matches host tool preview and started events", () => {
@@ -1014,17 +892,6 @@ test("runtimeEventsIncludeAppliedHostToolStreamingUpdate matches host tool previ
         request: { name: "glob", pattern: "**/*.md" },
       },
     ]),
-  );
-  assert.equal(
-    runtimeEventsIncludeAppliedHostToolStreamingUpdate([
-      {
-        kind: "streaming-tool-preview",
-        toolCallId: "ws_1",
-        toolName: "web_search",
-        argumentsJson: "{}",
-      },
-    ]),
-    false,
   );
   assert.equal(
     runtimeEventsIncludeAppliedHostToolStreamingUpdate([
@@ -1626,160 +1493,6 @@ test("Code Mode inner calls of a backgrounded execute stay next to it after late
     "call-exec-bg#cm2",
     "user:what else?",
   ]);
-});
-
-test("interleaved built-in web_search shows Thinking placeholder after last terminal tool", () => {
-  const harness = createHarness();
-  harness.pushUser("find in page");
-
-  harness.orchestrator.applyRuntimeHostEvents([
-    { kind: "begin-assistant-response" },
-    { kind: "assistant-chunk", text: "Fine, let's give it a try!" },
-    {
-      kind: "streaming-tool-preview",
-      toolCallId: "find-1",
-      toolName: "web_search",
-      argumentsJson: JSON.stringify({
-        status: "failed",
-        _spiritUi: { inputExcerpt: "spirit.dev", internalActionType: "find_in_page" },
-      }),
-    },
-    { kind: "assistant-chunk", text: "It failed, trying again:" },
-    {
-      kind: "streaming-tool-preview",
-      toolCallId: "find-2",
-      toolName: "web_search",
-      argumentsJson: JSON.stringify({
-        status: "completed",
-        _spiritUi: { inputExcerpt: "https://spirit.dev", internalActionType: "find_in_page" },
-      }),
-    },
-  ]);
-
-  const timelineMessages = harness.timeline.toMessages();
-  const lastToolIndex = timelineMessages.findLastIndex((message) => message.tool);
-  const pendingAfterAllTools = timelineMessages.find(
-    (message, index) =>
-      index > lastToolIndex &&
-      message.role === "assistant" &&
-      message.pending &&
-      !message.tool &&
-      !message.content.trim(),
-  );
-  const showThinking = pendingAfterAllTools
-    ? shouldShowAssistantThinkingCollapsible(
-        pendingAfterAllTools,
-        { kind: "thinking", statusText: "| Thinking…" },
-        timelineMessages,
-        timelineMessages.indexOf(pendingAfterAllTools),
-      )
-    : false;
-
-  assert.ok(lastToolIndex >= 0);
-  assert.ok(pendingAfterAllTools, "expected empty pending row after last built-in tool");
-  assert.equal(showThinking, true);
-});
-
-test("sequential web_search clears Thinking placeholder during next preview and restores it after terminal", () => {
-  const harness = createHarness();
-  harness.pushUser("search twice");
-
-  harness.orchestrator.applyRuntimeHostEvents([
-    { kind: "begin-assistant-response" },
-    {
-      kind: "streaming-tool-preview",
-      toolCallId: "ws_1",
-      toolName: "web_search",
-      argumentsJson: JSON.stringify({ query: "DeepSeek V4 Pro", status: "in_progress" }),
-    },
-    {
-      kind: "streaming-tool-preview",
-      toolCallId: "ws_1",
-      toolName: "web_search",
-      argumentsJson: JSON.stringify({ query: "DeepSeek V4 Pro", status: "completed" }),
-    },
-    {
-      kind: "streaming-tool-preview",
-      toolCallId: "ws_2",
-      toolName: "web_search",
-      argumentsJson: JSON.stringify({
-        query: "DeepSeek V4 Pro architecture",
-        status: "in_progress",
-      }),
-    },
-  ]);
-
-  const timelineMessages = harness.timeline.toMessages();
-  const ws2Index = timelineMessages.findIndex((message) => message.tool?.toolCallId === "ws_2");
-  const pendingAfterWs2 = timelineMessages.find(
-    (message, index) =>
-      index > ws2Index &&
-      ws2Index >= 0 &&
-      message.role === "assistant" &&
-      message.pending &&
-      !message.tool,
-  );
-
-  const showThinking = pendingAfterWs2
-    ? shouldShowAssistantThinkingCollapsible(
-        pendingAfterWs2,
-        { kind: "thinking", statusText: "| Thinking…" },
-        timelineMessages,
-        timelineMessages.indexOf(pendingAfterWs2),
-      )
-    : false;
-
-  assert.ok(ws2Index >= 0, "expected second web_search tool row");
-  assert.equal(
-    pendingAfterWs2,
-    undefined,
-    "premature after-tools placeholder should be cleared once the next search preview arrives",
-  );
-  assert.equal(
-    timelineMessages[ws2Index]?.tool?.phase,
-    "preview",
-    "second search should still be in preview",
-  );
-  assert.equal(
-    showThinking,
-    false,
-    "Thinking placeholder must not show while a search tool is shimmering",
-  );
-
-  harness.orchestrator.applyRuntimeHostEvents([
-    {
-      kind: "streaming-tool-preview",
-      toolCallId: "ws_2",
-      toolName: "web_search",
-      argumentsJson: JSON.stringify({ query: "DeepSeek V4 Pro architecture", status: "completed" }),
-    },
-  ]);
-
-  const afterTerminalMessages = harness.timeline.toMessages();
-  const lastToolIndex = afterTerminalMessages.findLastIndex((message) => message.tool);
-  const pendingAfterAllTools = afterTerminalMessages.find(
-    (message, index) =>
-      index > lastToolIndex &&
-      message.role === "assistant" &&
-      message.pending &&
-      !message.tool &&
-      !message.aux?.thinking?.trim(),
-  );
-  const showThinkingAfterTerminal = pendingAfterAllTools
-    ? shouldShowAssistantThinkingCollapsible(
-        pendingAfterAllTools,
-        { kind: "thinking", statusText: "| Thinking…" },
-        afterTerminalMessages,
-        afterTerminalMessages.indexOf(pendingAfterAllTools),
-      )
-    : false;
-
-  assert.ok(pendingAfterAllTools, "expected after-tools placeholder once all searches complete");
-  assert.equal(
-    showThinkingAfterTerminal,
-    true,
-    "Thinking placeholder should show after the last search completes",
-  );
 });
 
 test("shell tool-execution-finished keeps full outputExcerpt without 4k truncation", () => {

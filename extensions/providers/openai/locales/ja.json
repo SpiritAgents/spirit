@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "OpenAI",
+    "description": "OpenAI API で GPT モデルを使用します。",
+    "keywords": {
+      "openai": "openai",
+      "responses": "responses",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "OpenAI",
+    "fields": {
+      "apiKey": {
+        "label": "API キー",
+        "description": "OpenAI API キーを入力します。",
+        "placeholder": "sk-proj-"
+      }
+    }
+  }
+}

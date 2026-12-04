@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "sourceId": "built-in",
+  "name": "anthropic",
+  "version": "1.0.0",
+  "defaultLocale": "en",
+  "displayName": {
+    "message": "metadata.displayName"
+  },
+  "description": {
+    "message": "metadata.description"
+  },
+  "icon": "icon.svg",
+  "author": {
+    "name": "Spirit",
+    "email": "hi@spirit.dev",
+    "url": "https://spirit.dev"
+  },
+  "homepage": "https://spirit.dev",
+  "category": "providers",
+  "keywords": [
+    {
+      "message": "metadata.keywords.anthropic"
+    },
+    {
+      "message": "metadata.keywords.claude"
+    },
+    {
+      "message": "metadata.keywords.provider"
+    }
+  ],
+  "manifest": {
+    "supportedHosts": ["desktop", "cli"],
+    "activationEvents": [],
+    "requestedCapabilities": ["provider"],
+    "contributes": {
+      "providers": [
+        {
+          "id": "anthropic",
+          "displayName": {
+            "message": "provider.displayName"
+          },
+          "icon": {
+            "type": "file",
+            "path": "provider-icon.svg",
+            "monochrome": false
+          },
+          "featured": true,
+          "capabilities": ["chat", "jsonSchema", "catalog"],
+          "models": {
+            "catalog": true,
+            "manual": false
+          },
+          "credentialSlots": [
+            {
+              "key": "apiKey",
+              "envHint": "ANTHROPIC_API_KEY",
+              "required": true
+            }
+          ],
+          "configSchema": {
+            "type": "object",
+            "properties": {
+              "baseUrl": {
+                "type": "string",
+                "format": "url",
+                "default": "https://api.anthropic.com/v1"
+              },
+              "webSearchEnabled": {
+                "type": "boolean",
+                "default": true
+              }
+            },
+            "additionalProperties": false
+          },
+          "connectForm": {
+            "fields": [
+              {
+                "key": "apiKey",
+                "kind": "secret",
+                "target": "credential",
+                "label": {
+                  "message": "provider.fields.apiKey.label"
+                },
+                "description": {
+                  "message": "provider.fields.apiKey.description"
+                },
+                "placeholder": {
+                  "message": "provider.fields.apiKey.placeholder"
+                },
+                "required": true,
+                "envHint": "ANTHROPIC_API_KEY",
+                "helpUrl": "https://console.anthropic.com/settings/keys"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

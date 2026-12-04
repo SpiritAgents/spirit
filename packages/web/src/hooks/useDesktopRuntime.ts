@@ -7,10 +7,30 @@ import { DEFAULT_TRANSLUCENCY, parseTranslucencyPreference } from "@/lib/translu
 
 import type { SettingsFormState } from "@/components/settings/types";
 import { useHostApi } from "@/hooks/useHostApi";
-import { emptyModelRef, modelRefsEqual } from "@spiritagent/ui/model-picker";
-import { modelEffortPreference } from "@spiritagent/ui/model-picker";
-import type { ModelServiceTier } from "@spiritagent/agent-core/model-service-tier";
-import type { ModelRef } from "@/types";
+import {
+  emptyModelRef,
+  modelRefsEqual,
+  type ModelEffortSelection,
+  type ModelServiceTier,
+} from "@spiritagent/ui/model-picker";
+import {
+  buildNeutralPickerModels,
+  toNeutralCatalogHints,
+  toProviderEntryMetas,
+  toProviderPickerCatalogRows,
+} from "@/lib/provider-model-profiles";
+import type {
+  ModelRef,
+  ProviderAuthBeginRequest,
+  ProviderAuthCancelRequest,
+  ProviderAuthPollRequest,
+  ProviderConnectRequest,
+  ProviderContributionSummaryDto,
+  ProviderDisconnectRequest,
+  ProviderInspectedInstanceDto,
+  ProviderModelsAddRequest,
+  ProviderModelsRefreshRequest,
+} from "@/types";
 import {
   buildPaneComposerDraftKey,
   readComposerDraft,
@@ -43,9 +63,7 @@ import { resolvePaneDesktopSnapshot } from "@/lib/pane-desktop-snapshot";
 import { getWebClientViewingSessionId, setWebClientViewingSessionId } from "@/adapters/web";
 import { useDesktopNotifyRefresh } from "@/hooks/useDesktopNotifyRefresh";
 import type {
-  AddModelRequest,
   AddMcpServerRequest,
-  AddProviderModelsRequest,
   AskQuestionsAnswer,
   AskQuestionsQuestionSpec,
   AskQuestionsRequest,
@@ -60,8 +78,6 @@ import type {
   DeleteHookEntryRequest,
   DeleteSkillRequest,
   DesktopApprovalDecision,
-  DesktopModelEffortSelection,
-  DesktopModelReasoningMode,
   DesktopAutomationDetail,
   DesktopAutomationListItem,
   DesktopCreateAutomationRequest,
@@ -86,8 +102,6 @@ import type {
   SaveHookEntryRequest,
   SetExtensionEnabledRequest,
   UpdateExtensionSettingsRequest,
-  PreviewModelsRequest,
-  PreviewModelsResponse,
   QueryWorkspaceFileReferenceSuggestionsRequest,
   RewindAndSubmitMessageRequest,
   ForkSessionRequest,
@@ -259,9 +273,6 @@ function updateConfigFromSettingsForm(
           enabled: s.prAttributionEnabled,
         },
       },
-      providerTools: {
-        enabled: s.providerToolsEnabled,
-      },
       webFetch: {
         enabled: s.webFetchEnabled,
       },
@@ -395,9 +406,10 @@ export function useDesktopRuntime() {
     codeCompletionEnabled: true,
     commitAttributionEnabled: true,
     prAttributionEnabled: true,
-    providerToolsEnabled: true,
     webFetchEnabled: true,
   });
+  const [providerCatalog, setProviderCatalog] = useState<ProviderContributionSummaryDto[]>([]);
+  const [providerInstances, setProviderInstances] = useState<ProviderInspectedInstanceDto[]>([]);
   const [busyAction, setBusyAction] = useState<BusyAction>("");
   const [paneWorkspaceBusySessionId, setPaneWorkspaceBusySessionId] = useState<string | null>(null);
   const [paneSendBusySessionId, setPaneSendBusySessionId] = useState<string | null>(null);
@@ -781,7 +793,6 @@ export function useDesktopRuntime() {
           codeCompletionEnabled: next.codeCompletion.userEnabled,
           commitAttributionEnabled: next.attribution.commitEnabled,
           prAttributionEnabled: next.attribution.prEnabled,
-          providerToolsEnabled: next.webToolExposure.providerToolsEnabled,
           webFetchEnabled: next.webToolExposure.webFetchEnabled,
         };
       });
@@ -1780,18 +1791,101 @@ export function useDesktopRuntime() {
     [api, applySnapshot, snapshot],
   );
 
-  const addModel = useCallback(
-    async (request: AddModelRequest) => {
+  const refreshProviders = useCallback(
+    async (localeOverride?: string) => {
       if (!api) {
         return;
       }
+      const locale = localeOverride ?? i18n.resolvedLanguage ?? i18n.language;
+      const [catalogResult, instancesResult] = await Promise.all([
+        api.providerListCatalog?.({ locale }).catch(() => null),
+        api.providerListInstances?.({ locale }).catch(() => null),
+      ]);
+      if (catalogResult?.items) {
+        setProviderCatalog(catalogResult.items);
+      }
+      if (instancesResult?.instances) {
+        setProviderInstances(instancesResult.instances);
+      }
+    },
+    [api],
+  );
 
+  const extensionSignature = useMemo(
+    () =>
+      (snapshot?.extensionsList ?? [])
+        .map((ext) => `${ext.id}:${ext.enabled ? 1 : 0}:${ext.version}`)
+        .join("|"),
+    [snapshot?.extensionsList],
+  );
+  const providerConfigSignature = useMemo(() => {
+    const providers = (snapshot?.config.providers ?? [])
+      .map(
+        (entry) =>
+          `${entry.id}:${entry.label ?? ""}:${entry.enabled === false ? 0 : 1}:${JSON.stringify(entry.config ?? {})}`,
+      )
+      .join("|");
+    const models = (snapshot?.config.models ?? [])
+      .map(
+        (model) =>
+          `${model.providerId}/${model.name}:${model.effort ?? model.reasoningEffort ?? ""}:${model.reasoningMode ?? ""}:${model.thinkingEnabled ?? ""}:${model.serviceTier ?? ""}`,
+      )
+      .join("|");
+    return `${providers}#${models}`;
+  }, [snapshot?.config.models, snapshot?.config.providers]);
+  const providerRefreshKey = `${snapshot ? "1" : "0"}:${extensionSignature}:${providerConfigSignature}`;
+
+  useEffect(() => {
+    if (!api) {
+      return;
+    }
+    let cancelled = false;
+    const syncKey = providerRefreshKey;
+    const loadProviders = async (localeOverride?: string) => {
+      if (!syncKey) {
+        return;
+      }
+      const locale = localeOverride ?? i18n.resolvedLanguage ?? i18n.language;
+      const [catalogResult, instancesResult] = await Promise.all([
+        api.providerListCatalog?.({ locale }).catch(() => null),
+        api.providerListInstances?.({ locale }).catch(() => null),
+      ]);
+      if (cancelled) {
+        return;
+      }
+      if (catalogResult?.items) {
+        setProviderCatalog(catalogResult.items);
+      }
+      if (instancesResult?.instances) {
+        setProviderInstances(instancesResult.instances);
+      }
+    };
+    void loadProviders();
+    const handleLanguageChanged = (lng: string) => {
+      void loadProviders(lng);
+    };
+    i18n.on("languageChanged", handleLanguageChanged);
+    return () => {
+      cancelled = true;
+      i18n.off("languageChanged", handleLanguageChanged);
+    };
+  }, [api, providerRefreshKey]);
+
+  const providerConnect = useCallback(
+    async (request: ProviderConnectRequest) => {
+      if (!api?.providerConnect) {
+        throw new Error(i18n.t("error.hostNotReady"));
+      }
       setBusyAction("models");
       try {
-        const next = await api.addModel(request);
-        applySnapshot(next);
+        const res = await api.providerConnect(request);
+        await refreshProviders();
+        const nextSnap = await api.poll().catch(() => null);
+        if (nextSnap) {
+          applySnapshot(nextSnap);
+        }
         setRuntimeError("");
-        setSettings((current) => ({ ...current, apiKey: "" }));
+        return res;
       } catch (error) {
         const message = describeError(error);
         setRuntimeError(message);
@@ -1800,20 +1894,24 @@ export function useDesktopRuntime() {
         setBusyAction("");
       }
     },
-    [api, applySnapshot],
+    [api, applySnapshot, refreshProviders],
   );
 
-  const addProviderModels = useCallback(
-    async (request: AddProviderModelsRequest) => {
-      if (!api) {
-        return;
+  const providerDisconnect = useCallback(
+    async (request: ProviderDisconnectRequest) => {
+      if (!api?.providerDisconnect) {
+        throw new Error(i18n.t("error.hostNotReady"));
       }
       setBusyAction("models");
       try {
-        const next = await api.addProviderModels(request);
-        applySnapshot(next);
+        const res = await api.providerDisconnect(request);
+        await refreshProviders();
+        const nextSnap = await api.poll().catch(() => null);
+        if (nextSnap) {
+          applySnapshot(nextSnap);
+        }
         setRuntimeError("");
-        setSettings((current) => ({ ...current, apiKey: "" }));
+        return res;
       } catch (error) {
         const message = describeError(error);
         setRuntimeError(message);
@@ -1822,18 +1920,20 @@ export function useDesktopRuntime() {
         setBusyAction("");
       }
     },
-    [api, applySnapshot],
+    [api, applySnapshot, refreshProviders],
   );
 
-  const previewModels = useCallback(
-    async (request: PreviewModelsRequest): Promise<PreviewModelsResponse> => {
-      if (!api) {
+  const providerModelsRefresh = useCallback(
+    async (request: ProviderModelsRefreshRequest) => {
+      if (!api?.providerModelsRefresh) {
         throw new Error(i18n.t("error.hostNotReady"));
       }
       setBusyAction("modelsPreview");
       try {
+        const res = await api.providerModelsRefresh(request);
+        await refreshProviders();
         setRuntimeError("");
-        return await api.previewModels(request);
+        return res;
       } catch (error) {
         const message = describeError(error);
         setRuntimeError(message);
@@ -1842,20 +1942,24 @@ export function useDesktopRuntime() {
         setBusyAction("");
       }
     },
-    [api],
+    [api, refreshProviders],
   );
 
-  const removeModel = useCallback(
-    async (name: string) => {
-      if (!api) {
-        return;
+  const providerModelsAdd = useCallback(
+    async (request: ProviderModelsAddRequest) => {
+      if (!api?.providerModelsAdd) {
+        throw new Error(i18n.t("error.hostNotReady"));
       }
-
       setBusyAction("models");
       try {
-        const next = await api.removeModel(name);
-        applySnapshot(next);
+        const res = await api.providerModelsAdd(request);
+        await refreshProviders();
+        const nextSnap = await api.poll().catch(() => null);
+        if (nextSnap) {
+          applySnapshot(nextSnap);
+        }
         setRuntimeError("");
+        return res;
       } catch (error) {
         const message = describeError(error);
         setRuntimeError(message);
@@ -1864,40 +1968,35 @@ export function useDesktopRuntime() {
         setBusyAction("");
       }
     },
-    [api, applySnapshot],
+    [api, applySnapshot, refreshProviders],
   );
 
-  const beginChatGptOAuth = useCallback(
-    async (request?: import("@spiritagent/api/types").BeginChatGptOAuthRequest) => {
-      if (!api) {
+  const providerAuthBegin = useCallback(
+    async (request: ProviderAuthBeginRequest) => {
+      if (!api?.providerAuthBegin) {
         throw new Error(i18n.t("error.hostNotReady"));
       }
-      return api.beginChatGptOAuth(request);
+      return api.providerAuthBegin(request);
     },
     [api],
   );
 
-  const completeChatGptOAuth = useCallback(
-    async (request: import("@spiritagent/api/types").CompleteChatGptOAuthRequest) => {
-      if (!api) {
+  const providerAuthPoll = useCallback(
+    async (request: ProviderAuthPollRequest) => {
+      if (!api?.providerAuthPoll) {
         throw new Error(i18n.t("error.hostNotReady"));
       }
-      const response = await api.completeChatGptOAuth(request);
-      if (response.phase === "connected") {
-        applySnapshot(response.snapshot);
-        setRuntimeError("");
-      }
-      return response;
+      return api.providerAuthPoll(request);
     },
-    [api, applySnapshot],
+    [api],
   );
 
-  const cancelChatGptOAuth = useCallback(
-    async (request: import("@spiritagent/api/types").CancelChatGptOAuthRequest) => {
-      if (!api) {
+  const providerAuthCancel = useCallback(
+    async (request: ProviderAuthCancelRequest) => {
+      if (!api?.providerAuthCancel) {
         return { ok: true as const };
       }
-      return api.cancelChatGptOAuth(request);
+      return api.providerAuthCancel(request);
     },
     [api],
   );
@@ -1923,28 +2022,6 @@ export function useDesktopRuntime() {
       return api.fetchLinkPreview(request);
     },
     [api],
-  );
-
-  const disconnectProvider = useCallback(
-    async (providerId: string) => {
-      if (!api) {
-        return;
-      }
-
-      setBusyAction("models");
-      try {
-        const next = await api.disconnectProvider({ providerId });
-        applySnapshot(next);
-        setRuntimeError("");
-      } catch (error) {
-        const message = describeError(error);
-        setRuntimeError(message);
-        throw new Error(message, { cause: error });
-      } finally {
-        setBusyAction("");
-      }
-    },
-    [api, applySnapshot],
   );
 
   const createSkill = useCallback(
@@ -2492,86 +2569,85 @@ export function useDesktopRuntime() {
     })();
   }, [api, bootstrap, saveSettingsPatch, snapshot]);
 
-  const setModelReasoningEffort = useCallback(
-    async (modelRef: ModelRef, effort: DesktopModelEffortSelection) => {
-      if (!api || !snapshot) {
-        return;
-      }
-
-      const model = snapshot.config.models.find((item) => modelRefsEqual(item.ref, modelRef));
-      if (!model) {
-        return;
-      }
-
-      const next = {
-        ...settingsRef.current,
-        activeModel: modelRef,
-        apiBase: model.apiBase,
-      };
-      settingsRef.current = next;
-      setSettings(next);
-
-      try {
-        const res = await api.updateConfig({
-          ...updateConfigFromSettingsForm(next, {
-            enabled: next.webHostEnabled,
-            host: next.webHostHost,
-            port: next.webHostPort,
-          }),
-          ...modelEffortPreference(model, effort),
-        });
-        applySnapshot(res);
-        setRuntimeError("");
-        setSettings((current) => ({ ...current, apiKey: "" }));
-      } catch (error) {
-        setRuntimeError(describeError(error));
-      }
-    },
-    [api, applySnapshot, snapshot],
+  const pickerModels = useMemo(
+    () => buildNeutralPickerModels(providerInstances, snapshot?.config.models),
+    [providerInstances, snapshot?.config.models],
+  );
+  const pickerProviders = useMemo(
+    () => toProviderEntryMetas(providerInstances, snapshot?.config.providers, providerCatalog),
+    [providerCatalog, providerInstances, snapshot?.config.providers],
+  );
+  const pickerProviderCatalog = useMemo(
+    () => toProviderPickerCatalogRows(providerCatalog),
+    [providerCatalog],
+  );
+  const pickerCatalogHints = useMemo(
+    () => toNeutralCatalogHints(snapshot?.config.modelCatalogHints),
+    [snapshot?.config.modelCatalogHints],
   );
 
-  const setModelReasoningMode = useCallback(
-    async (modelRef: ModelRef, reasoningMode: DesktopModelReasoningMode) => {
-      if (!api || !snapshot) {
-        return;
-      }
-
-      const model = snapshot.config.models.find((item) => modelRefsEqual(item.ref, modelRef));
-      if (!model) {
-        return;
-      }
-
-      const next = {
-        ...settingsRef.current,
-        activeModel: modelRef,
-        apiBase: model.apiBase,
-      };
-      settingsRef.current = next;
-      setSettings(next);
-
-      try {
-        const res = await api.updateConfig({
-          ...updateConfigFromSettingsForm(next, {
-            enabled: next.webHostEnabled,
-            host: next.webHostHost,
-            port: next.webHostPort,
-          }),
-          reasoningMode,
-        });
-        applySnapshot(res);
-        setRuntimeError("");
-        setSettings((current) => ({ ...current, apiKey: "" }));
-      } catch (error) {
-        setRuntimeError(describeError(error));
-      }
-    },
-    [api, applySnapshot, snapshot],
-  );
-
-  const setModelThinkingEnabled = useCallback(
-    async (modelRef: ModelRef, enabled: boolean): Promise<boolean> => {
+  const updateModelKnob = useCallback(
+    async (
+      modelRef: ModelRef,
+      patch: {
+        effort?: ModelEffortSelection;
+        mode?: string;
+        thinkingEnabled?: boolean;
+        serviceTier?: ModelServiceTier | null;
+      },
+    ): Promise<boolean> => {
       if (!api || !snapshot) {
         return false;
+      }
+
+      const inspectedInstance = providerInstances.find((inst) => inst.id === modelRef.providerId);
+      const inspectedModel = inspectedInstance?.models.find((m) => m.name === modelRef.name);
+      if (inspectedInstance && inspectedModel && api.providerModelsUpdate) {
+        try {
+          const nextSelection = { ...inspectedModel.selection };
+          if ("effort" in patch) {
+            if (patch.effort === undefined || patch.effort === "default") {
+              delete nextSelection.effort;
+            } else {
+              nextSelection.effort = patch.effort;
+            }
+          }
+          if ("mode" in patch) {
+            if (patch.mode === undefined) {
+              delete nextSelection.mode;
+            } else {
+              nextSelection.mode = patch.mode;
+            }
+          }
+          if ("thinkingEnabled" in patch) {
+            if (patch.thinkingEnabled === undefined) {
+              delete nextSelection.thinkingEnabled;
+            } else {
+              nextSelection.thinkingEnabled = patch.thinkingEnabled;
+            }
+          }
+          if ("serviceTier" in patch) {
+            if (patch.serviceTier === null || patch.serviceTier === undefined) {
+              delete nextSelection.serviceTier;
+            } else {
+              nextSelection.serviceTier = patch.serviceTier;
+            }
+          }
+          await api.providerModelsUpdate({
+            instanceId: inspectedInstance.id,
+            model: nextSelection,
+          });
+          await refreshProviders();
+          const nextSnap = await api.poll().catch(() => null);
+          if (nextSnap) {
+            applySnapshot(nextSnap);
+          }
+          setRuntimeError("");
+          return true;
+        } catch (error) {
+          setRuntimeError(describeError(error));
+          return false;
+        }
       }
 
       const model = snapshot.config.models.find((item) => modelRefsEqual(item.ref, modelRef));
@@ -2595,7 +2671,21 @@ export function useDesktopRuntime() {
             host: next.webHostHost,
             port: next.webHostPort,
           }),
-          thinkingEnabled: enabled,
+          ...(patch.effort !== undefined
+            ? {
+                effort: patch.effort as UpdateConfigRequest["effort"],
+                reasoningEffort: patch.effort,
+              }
+            : {}),
+          ...(patch.mode !== undefined
+            ? { reasoningMode: patch.mode as UpdateConfigRequest["reasoningMode"] }
+            : {}),
+          ...(patch.thinkingEnabled !== undefined
+            ? { thinkingEnabled: patch.thinkingEnabled }
+            : {}),
+          ...(patch.serviceTier !== undefined
+            ? { serviceTier: patch.serviceTier as UpdateConfigRequest["serviceTier"] }
+            : {}),
         });
         applySnapshot(res);
         setRuntimeError("");
@@ -2608,51 +2698,35 @@ export function useDesktopRuntime() {
         return false;
       }
     },
-    [api, applySnapshot, snapshot],
+    [api, applySnapshot, providerInstances, refreshProviders, snapshot],
+  );
+
+  const setModelEffort = useCallback(
+    async (modelRef: ModelRef, effort: ModelEffortSelection): Promise<boolean> => {
+      return updateModelKnob(modelRef, { effort });
+    },
+    [updateModelKnob],
+  );
+
+  const setModelMode = useCallback(
+    async (modelRef: ModelRef, mode: string | undefined): Promise<boolean> => {
+      return updateModelKnob(modelRef, { mode });
+    },
+    [updateModelKnob],
+  );
+
+  const setModelThinkingEnabled = useCallback(
+    async (modelRef: ModelRef, enabled: boolean | undefined): Promise<boolean> => {
+      return updateModelKnob(modelRef, { thinkingEnabled: enabled });
+    },
+    [updateModelKnob],
   );
 
   const setModelServiceTier = useCallback(
     async (modelRef: ModelRef, serviceTier: ModelServiceTier | undefined): Promise<boolean> => {
-      if (!api || !snapshot) {
-        return false;
-      }
-
-      const model = snapshot.config.models.find((item) => modelRefsEqual(item.ref, modelRef));
-      if (!model) {
-        return false;
-      }
-
-      const previousSettings = settingsRef.current;
-      const next = {
-        ...previousSettings,
-        activeModel: modelRef,
-        apiBase: model.apiBase,
-      };
-      settingsRef.current = next;
-      setSettings(next);
-
-      try {
-        const res = await api.updateConfig({
-          ...updateConfigFromSettingsForm(next, {
-            enabled: next.webHostEnabled,
-            host: next.webHostHost,
-            port: next.webHostPort,
-          }),
-          // `undefined` clears the stored preference (e.g. Anthropic Fast toggled off).
-          serviceTier: serviceTier ?? null,
-        });
-        applySnapshot(res);
-        setRuntimeError("");
-        setSettings((current) => ({ ...current, apiKey: "" }));
-        return true;
-      } catch (error) {
-        settingsRef.current = previousSettings;
-        setSettings(previousSettings);
-        setRuntimeError(describeError(error));
-        return false;
-      }
+      return updateModelKnob(modelRef, { serviceTier: serviceTier ?? null });
     },
-    [api, applySnapshot, snapshot],
+    [updateModelKnob],
   );
 
   const revokeRemoteControlDevice = useCallback(
@@ -3440,6 +3514,29 @@ export function useDesktopRuntime() {
     [api, applySnapshot],
   );
 
+  const requestExtensionUiGrant = useMemo(() => {
+    const fn = api?.requestExtensionUiGrant;
+    if (!fn) {
+      return undefined;
+    }
+    return (request: import("../types").RequestExtensionUiGrantRequest) => fn(request);
+  }, [api]);
+
+  const replyExtensionHostRequest = useCallback(
+    async (request: import("../types").ReplyExtensionHostRequest) => {
+      if (!api?.replyExtensionHostRequest) {
+        return;
+      }
+      try {
+        const next = await api.replyExtensionHostRequest(request);
+        applySnapshot(next);
+      } catch (error) {
+        setRuntimeError(describeError(error));
+      }
+    },
+    [api, applySnapshot],
+  );
+
   const getWorkspaceToolTabs = useCallback(async () => {
     if (!api) {
       throw new Error("Desktop host is unavailable.");
@@ -4132,12 +4229,18 @@ export function useDesktopRuntime() {
     unseenCompletedSessionIds,
     settings,
     snapshot,
+    providerCatalog,
+    providerInstances,
+    pickerModels,
+    pickerProviders,
+    pickerProviderCatalog,
+    pickerCatalogHints,
     summary,
     webHostPairingRequired,
     approvalGuidance,
     setActiveModel,
-    setModelReasoningEffort,
-    setModelReasoningMode,
+    setModelEffort,
+    setModelMode,
     setModelThinkingEnabled,
     setModelServiceTier,
     setApprovalGuidance,
@@ -4167,14 +4270,14 @@ export function useDesktopRuntime() {
     saveLocalImageAs,
     commitChanges,
     submitGitChip,
-    addModel,
-    addProviderModels,
-    previewModels,
-    removeModel,
-    disconnectProvider,
-    beginChatGptOAuth,
-    completeChatGptOAuth,
-    cancelChatGptOAuth,
+    refreshProviders,
+    providerConnect,
+    providerDisconnect,
+    providerModelsRefresh,
+    providerModelsAdd,
+    providerAuthBegin,
+    providerAuthPoll,
+    providerAuthCancel,
     openExternalUrl,
     fetchLinkPreview,
     addMcpServer,
@@ -4258,6 +4361,8 @@ export function useDesktopRuntime() {
     submitApproval,
     replyWorkspaceCapabilityTrust,
     resolveExtensionUi,
+    requestExtensionUiGrant,
+    replyExtensionHostRequest,
     getWorkspaceToolTabs,
     syncWorkspaceToolTabs,
     subscribeWorkspaceToolTabsUpdates,

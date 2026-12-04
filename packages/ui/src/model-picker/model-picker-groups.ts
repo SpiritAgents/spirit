@@ -2,49 +2,36 @@ import type {
   ModelCatalogHint,
   ProviderEntryMeta,
   ModelPickerModelProfile,
-  ProviderPickerPresetRow,
+  ProviderPickerCatalogRow,
 } from "./types.js";
 
-export type { ProviderPickerPresetRow };
-
-/** The i18n key for a preset id (`providers.<camelCaseId>`), e.g. `kimi-code` → `providers.kimiCode`. */
-export function providerLabelKey(providerId: string): string {
-  return `providers.${providerId.replace(/-([a-z])/g, (_match, char: string) => char.toUpperCase())}`;
-}
-
-export function providerLabelMetadata(
-  providerId: string,
-  presets: readonly ProviderPickerPresetRow[],
-): {
-  labelKey: string;
-  fallbackLabel: string;
-} {
-  const preset = presets.find((item) => item.id === providerId);
-  return { labelKey: providerLabelKey(providerId), fallbackLabel: preset?.label ?? providerId };
-}
+export type { ProviderPickerCatalogRow };
 
 export type ModelPickerGroup = {
   providerId: string;
-  labelKey: string;
-  fallbackLabel: string;
-  customLabel?: string;
+  label: string;
+  iconDataUrl?: string;
+  iconMonochrome?: boolean;
+  status?: "ready" | "unavailable";
   items: ModelPickerModelProfile[];
 };
 
 /**
- * Main UI model dropdown: group by provider entry (`providers[].id`); within a group, the order
- * preferentially follows the upstream list order from `modelCatalogHints`.
- * Group order follows the snapshot's preset picker rows (manifest order); unknown (custom) ids sort last.
+ * Main UI model dropdown: group by provider instance (`providers[].id`); within a group, the order
+ * follows the upstream catalog list order from `modelCatalogHints` when present.
+ * Group labels come directly from instance metadata or catalog display names (zero ID-keyed i18n).
  */
 export function groupModelsForPicker(
   models: readonly ModelPickerModelProfile[],
   catalogHints: readonly ModelCatalogHint[] | undefined,
   providers?: readonly ProviderEntryMeta[],
-  presets: readonly ProviderPickerPresetRow[] = [],
+  catalogItems: readonly ProviderPickerCatalogRow[] = [],
 ): ModelPickerGroup[] {
   const providerMeta = new Map((providers ?? []).map((entry) => [entry.id, entry] as const));
-  const presetOrder = new Map(presets.map((preset, index) => [preset.id, index] as const));
+  const catalogById = new Map(catalogItems.map((entry) => [entry.id, entry] as const));
+  const catalogOrder = new Map(catalogItems.map((entry, index) => [entry.id, index] as const));
   const buckets = new Map<string, ModelPickerModelProfile[]>();
+
   for (const model of models) {
     const providerId = model.providerId || model.ref.providerId;
     const list = buckets.get(providerId) ?? [];
@@ -52,22 +39,27 @@ export function groupModelsForPicker(
     buckets.set(providerId, list);
   }
 
+  const resolveLabel = (providerId: string): string => {
+    const meta = providerMeta.get(providerId);
+    const catalog = catalogById.get(providerId);
+    return meta?.label?.trim() || meta?.displayName?.trim() || catalog?.label?.trim() || providerId;
+  };
+
   const keys = [...buckets.keys()].sort((leftId, rightId) => {
-    const leftIndex = presetOrder.get(leftId);
-    const rightIndex = presetOrder.get(rightId);
+    const leftIndex = catalogOrder.get(leftId);
+    const rightIndex = catalogOrder.get(rightId);
     if (leftIndex !== rightIndex) {
       return (
-        (leftIndex === undefined ? presets.length : leftIndex) -
-        (rightIndex === undefined ? presets.length : rightIndex)
+        (leftIndex === undefined ? catalogItems.length : leftIndex) -
+        (rightIndex === undefined ? catalogItems.length : rightIndex)
       );
     }
-    const leftLabel = providerMeta.get(leftId)?.label?.trim() ?? leftId;
-    const rightLabel = providerMeta.get(rightId)?.label?.trim() ?? rightId;
-    return leftLabel.localeCompare(rightLabel);
+    return resolveLabel(leftId).localeCompare(resolveLabel(rightId));
   });
 
   return keys.map((providerId) => {
     const meta = providerMeta.get(providerId);
+    const catalog = catalogById.get(providerId);
     const items = (buckets.get(providerId) ?? []).slice().sort((a, b) => {
       const orderA = catalogOrderIndex(a.name, providerId, catalogHints);
       const orderB = catalogOrderIndex(b.name, providerId, catalogHints);
@@ -76,10 +68,14 @@ export function groupModelsForPicker(
       }
       return a.name.localeCompare(b.name);
     });
+    const iconDataUrl = meta?.iconDataUrl ?? catalog?.iconDataUrl;
+    const iconMonochrome = meta?.iconMonochrome ?? catalog?.iconMonochrome;
     return {
       providerId,
-      customLabel: meta?.label?.trim() || undefined,
-      ...providerLabelMetadata(providerId, presets),
+      label: resolveLabel(providerId),
+      ...(iconDataUrl !== undefined ? { iconDataUrl } : {}),
+      ...(iconMonochrome !== undefined ? { iconMonochrome } : {}),
+      ...(meta?.status !== undefined ? { status: meta.status } : {}),
       items,
     };
   });

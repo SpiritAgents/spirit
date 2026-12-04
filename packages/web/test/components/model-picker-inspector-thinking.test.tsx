@@ -8,9 +8,11 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   ModelPickerInspectorPanel,
   modelPickerInspectorNeedsWideLayout,
+  type ModelPickerModelProfile,
+  type ModelRef,
+  type ModelThinkingProfile,
 } from "@spiritagent/ui/model-picker";
 import { UiTestProviders } from "./ui-test-providers";
-import type { ModelProfileSnapshot, ModelRef } from "@/types";
 
 const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
 
@@ -31,21 +33,37 @@ afterEach(() => {
   HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
 });
 
-type ThinkingEnabledChange = (ref: ModelRef, enabled: boolean) => void | Promise<boolean>;
+type ThinkingEnabledChange = (
+  ref: ModelRef,
+  enabled: boolean | undefined,
+) => void | Promise<boolean>;
 
-function thinkingModel(overrides: Partial<ModelProfileSnapshot> = {}): ModelProfileSnapshot {
+function thinkingModel(
+  overrides: Partial<ModelPickerModelProfile> & {
+    thinking?: ModelThinkingProfile | undefined;
+  } = {},
+): ModelPickerModelProfile {
+  const { thinking, profile, ...rest } = overrides;
+  const name = rest.name ?? "reasoner-2.6";
+  const providerId = rest.providerId ?? "provider-a";
+  const resolvedThinking =
+    "thinking" in overrides ? thinking : { switchable: true as const, defaultState: "on" as const };
   return {
-    name: "kimi-k2.6",
-    apiBase: "https://api.moonshot.cn/v1",
-    providerId: "moonshot-ai",
-    ref: { providerId: "moonshot-ai", name: overrides.name ?? "kimi-k2.6" },
-    supportsThinkingSwitch: true,
-    ...overrides,
+    name,
+    apiBase: "https://provider.example/v1",
+    providerId,
+    ref: rest.ref ?? { providerId, name },
+    profile: {
+      capabilities: ["languageModel"],
+      ...profile,
+      ...(resolvedThinking ? { thinking: resolvedThinking } : {}),
+    },
+    ...rest,
   };
 }
 
 function renderInspector(
-  model: ModelProfileSnapshot,
+  model: ModelPickerModelProfile,
   options: { onThinkingEnabledChange?: ThinkingEnabledChange } = {},
 ) {
   return render(
@@ -61,7 +79,7 @@ function renderInspector(
   );
 }
 
-test("a model declaring supportsThinkingSwitch shows the Thinking toggle, on by default", () => {
+test("a model declaring a switchable thinking profile shows the Thinking toggle, on by default", () => {
   renderInspector(thinkingModel(), { onThinkingEnabledChange: vi.fn() });
 
   const toggle = screen.getByRole("switch", { name: "Thinking" });
@@ -106,25 +124,26 @@ test("a failed save rolls the displayed state back", async () => {
   expect(toggle.getAttribute("aria-checked")).toBe("true");
 });
 
-test("supportsThinkingType only hides the toggle (thinking is always on)", () => {
-  renderInspector(thinkingModel({ supportsThinkingType: "only" }), {
+test("always-on thinking profile hides the toggle without an always-on hint", () => {
+  renderInspector(thinkingModel({ thinking: { always: true } }), {
     onThinkingEnabledChange: vi.fn(),
   });
   expect(screen.queryByRole("switch", { name: "Thinking" })).toBeNull();
+  expect(screen.queryByText("Thinking is always on for this model.")).toBeNull();
 });
 
 test("without the callback or the declaration the toggle does not render", () => {
   renderInspector(thinkingModel());
   expect(screen.queryByRole("switch", { name: "Thinking" })).toBeNull();
 
-  renderInspector(thinkingModel({ supportsThinkingSwitch: undefined }), {
+  renderInspector(thinkingModel({ thinking: undefined }), {
     onThinkingEnabledChange: vi.fn(),
   });
   expect(screen.queryByRole("switch", { name: "Thinking" })).toBeNull();
 });
 
 test("defaultState off drives the initial toggle without a stored preference", () => {
-  renderInspector(thinkingModel({ thinkingSwitch: { defaultState: "off", off: "omit" } }), {
+  renderInspector(thinkingModel({ thinking: { switchable: true, defaultState: "off" } }), {
     onThinkingEnabledChange: vi.fn(),
   });
   expect(screen.getByRole("switch", { name: "Thinking" }).getAttribute("aria-checked")).toBe(
@@ -135,16 +154,22 @@ test("defaultState off drives the initial toggle without a stored preference", (
 test("blocked effort temporarily forces thinking on and restores the saved off preference", () => {
   const onThinkingEnabledChange = vi.fn<ThinkingEnabledChange>();
   const model = thinkingModel({
-    name: "claude-opus-5",
-    effortSemantics: "output",
-    supportedEfforts: ["low", "high", "max"],
+    name: "adaptive-model",
     effort: "max",
     thinkingEnabled: false,
-    thinkingSwitch: {
+    profile: {
+      capabilities: ["languageModel"],
+      effort: { values: ["low", "high", "max"] },
+      thinking: {
+        switchable: true,
+        defaultState: "on",
+        blockedEfforts: ["max"],
+      },
+    },
+    thinking: {
+      switchable: true,
       defaultState: "on",
-      offBlockedEfforts: ["max"],
-      on: { body: { thinking: { type: "adaptive" } } },
-      off: { body: { thinking: { type: "disabled" } } },
+      blockedEfforts: ["max"],
     },
   });
   const view = renderInspector(model, { onThinkingEnabledChange });
@@ -168,25 +193,64 @@ test("blocked effort temporarily forces thinking on and restores the saved off p
   expect(screen.queryByText("Thinking stays on at the selected effort.")).toBeNull();
 });
 
-test("always-on output-effort models hide the switch without an always-on hint", () => {
-  renderInspector(
-    thinkingModel({
-      name: "minimax-m3.1-flash",
-      effortSemantics: "output",
-      supportsThinkingType: "only",
-      supportsThinkingSwitch: false,
-    }),
-    { onThinkingEnabledChange: vi.fn() },
-  );
-  expect(screen.queryByRole("switch", { name: "Thinking" })).toBeNull();
-  expect(screen.queryByText("Thinking is always on for this model.")).toBeNull();
-});
-
-test("modelPickerInspectorNeedsWideLayout includes models with a thinking switch", () => {
+test("modelPickerInspectorNeedsWideLayout includes models with a switchable thinking profile", () => {
   expect(modelPickerInspectorNeedsWideLayout(thinkingModel())).toBe(true);
   expect(
     modelPickerInspectorNeedsWideLayout(
-      thinkingModel({ name: "kimi-k3", supportsThinkingType: "only" }),
+      thinkingModel({ name: "always-on-model", thinking: { always: true } }),
     ),
   ).toBe(false);
+});
+
+test("out-of-range stored thinkingEnabled renders a reset control to clear to undefined", async () => {
+  const onThinkingEnabledChange = vi.fn<ThinkingEnabledChange>().mockResolvedValue(true);
+  const model = thinkingModel({
+    name: "no-thinking-model",
+    thinking: undefined,
+    thinkingEnabled: true,
+  });
+  renderInspector(model, { onThinkingEnabledChange });
+
+  expect(screen.getByRole("alert").textContent).toContain("not supported");
+  const trigger = screen.getByRole("combobox");
+  expect(trigger.getAttribute("data-out-of-range")).toBe("true");
+
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
+  const defaultOption = await screen.findByRole("option", { name: "Default" });
+  act(() => defaultOption.focus());
+  fireEvent.keyDown(defaultOption, { key: "Enter" });
+
+  expect(onThinkingEnabledChange).toHaveBeenCalledWith(model.ref, undefined);
+});
+
+test("pending thinking toggle state does not bleed across providers sharing the same model name", () => {
+  const onThinkingEnabledChange = vi.fn<ThinkingEnabledChange>(
+    () => new Promise<boolean>(() => {}),
+  );
+  const modelA = thinkingModel({
+    name: "shared-model",
+    providerId: "provider-a",
+  });
+  const modelB = thinkingModel({
+    name: "shared-model",
+    providerId: "provider-b",
+  });
+
+  const view = renderInspector(modelA, { onThinkingEnabledChange });
+  const toggleA = screen.getByRole("switch", { name: "Thinking" });
+  expect(toggleA.getAttribute("id")).toContain("provider-a");
+  fireEvent.click(toggleA);
+  expect(toggleA.getAttribute("aria-checked")).toBe("false");
+
+  view.rerender(
+    <ModelPickerInspectorPanel
+      model={modelB}
+      providerLabel="Provider B"
+      onEffortChange={() => {}}
+      onThinkingEnabledChange={onThinkingEnabledChange}
+    />,
+  );
+  const toggleB = screen.getByRole("switch", { name: "Thinking" });
+  expect(toggleB.getAttribute("id")).toContain("provider-b");
+  expect(toggleB.getAttribute("aria-checked")).toBe("true");
 });

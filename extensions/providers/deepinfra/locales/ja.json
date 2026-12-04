@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "DeepInfra",
+    "description": "DeepInfra API で任意のモデルを使用します。",
+    "keywords": {
+      "deepinfra": "deepinfra",
+      "inference": "推論",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "DeepInfra",
+    "fields": {
+      "apiKey": {
+        "label": "API キー",
+        "description": "DeepInfra API キーを入力します。",
+        "placeholder": "DeepInfra API キーを入力"
+      }
+    }
+  }
+}

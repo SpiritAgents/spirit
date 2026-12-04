@@ -39,6 +39,8 @@
     "@spiritagent/instructions": "workspace:*",
     "@spiritagent/mcp": "workspace:*",
     "@spiritagent/product": "workspace:*",
+    "@spiritagent/provider": "workspace:*",
+    "@spiritagent/provider-host": "workspace:*",
     "@spiritagent/sessions": "workspace:*",
     "@spiritagent/tools": "workspace:*",
     "@spiritagent/workspace": "workspace:*"
@@ -51,6 +53,8 @@
     "@spiritagent/instructions": "workspace:*",
     "@spiritagent/mcp": "workspace:*",
     "@spiritagent/product": "workspace:*",
+    "@spiritagent/provider": "workspace:*",
+    "@spiritagent/provider-host": "workspace:*",
     "@spiritagent/sessions": "workspace:*",
     "@spiritagent/tools": "workspace:*",
     "@spiritagent/workspace": "workspace:*",

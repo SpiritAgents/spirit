@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { groupModelsForPicker, providerLabelMetadata } from "@spiritagent/ui/model-picker";
+import { groupModelsForPicker } from "@spiritagent/ui/model-picker";
 
-const PRESET_ROWS = [
-  { id: "openai", label: "OpenAI" },
-  { id: "kimi-code", label: "Kimi Code" },
-  { id: "anthropic", label: "Anthropic" },
+const CATALOG_ROWS = [
+  { id: "provider-a", label: "Provider Alpha" },
+  { id: "provider-b", label: "Provider Beta" },
+  { id: "provider-c", label: "Provider Gamma" },
 ];
 
 function model(providerId, name) {
@@ -18,43 +18,38 @@ function model(providerId, name) {
   };
 }
 
-test("groupModelsForPicker orders groups by the snapshot's preset rows and labels them", () => {
+test("groupModelsForPicker orders groups by the catalog rows and labels them", () => {
   const groups = groupModelsForPicker(
-    [model("anthropic", "claude-opus-5.5"), model("openai", "gpt-5.5"), model("kimi-code", "k3")],
+    [model("provider-c", "gamma-1"), model("provider-a", "alpha-1"), model("provider-b", "beta-1")],
     undefined,
     undefined,
-    PRESET_ROWS,
+    CATALOG_ROWS,
   );
 
   assert.deepEqual(
-    groups.map((group) => `${group.providerId}:${group.fallbackLabel}`),
-    ["openai:OpenAI", "kimi-code:Kimi Code", "anthropic:Anthropic"],
+    groups.map((group) => `${group.providerId}:${group.label}`),
+    ["provider-a:Provider Alpha", "provider-b:Provider Beta", "provider-c:Provider Gamma"],
   );
 });
 
-test("groupModelsForPicker sorts unknown providers last and keeps custom entry labels", () => {
+test("groupModelsForPicker sorts unknown providers last and prefers instance labels", () => {
   const groups = groupModelsForPicker(
-    [model("my-lab", "local-model"), model("openai", "gpt-5.5")],
+    [model("my-lab", "local-model"), model("provider-a", "alpha-1")],
     undefined,
-    [{ id: "my-lab", label: "Lab LLM", apiBase: "http://192.168.1.10:8000/v1", models: [] }],
-    PRESET_ROWS,
+    [{ id: "my-lab", label: "Lab LLM", apiBase: "http://192.168.1.10:8000/v1" }],
+    CATALOG_ROWS,
   );
 
   assert.deepEqual(
     groups.map((group) => group.providerId),
-    ["openai", "my-lab"],
+    ["provider-a", "my-lab"],
   );
-  assert.equal(groups[1]?.customLabel, "Lab LLM");
-  assert.equal(groups[1]?.fallbackLabel, "my-lab");
+  assert.equal(groups[1]?.label, "Lab LLM");
 });
 
-test("providerLabelMetadata reads the fallback label from the snapshot rows", () => {
-  assert.deepEqual(providerLabelMetadata("kimi-code", PRESET_ROWS), {
-    labelKey: "providers.kimiCode",
-    fallbackLabel: "Kimi Code",
-  });
-  assert.deepEqual(providerLabelMetadata("my-lab", PRESET_ROWS), {
-    labelKey: "providers.myLab",
-    fallbackLabel: "my-lab",
-  });
+test("groupModelsForPicker falls back to providerId when neither instance nor catalog provides a label", () => {
+  const groups = groupModelsForPicker([model("unlisted-provider", "m1")], undefined, undefined, []);
+
+  assert.equal(groups[0]?.providerId, "unlisted-provider");
+  assert.equal(groups[0]?.label, "unlisted-provider");
 });

@@ -19,9 +19,41 @@ const EXTENSION_BUILD_PACKAGES = [
 ];
 const EXTENSION_BUILD_PACKAGE_NAMES = new Set(EXTENSION_BUILD_PACKAGES);
 
+function discoverProviderExtensionPackages(repoRoot) {
+  const providersDir = path.join(repoRoot, "extensions", "providers");
+  if (!fs.existsSync(providersDir)) return [];
+  const names = [];
+  for (const entry of fs.readdirSync(providersDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const manifestPath = path.join(providersDir, entry.name, "package.json");
+    if (!fs.existsSync(manifestPath)) continue;
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+    if (typeof manifest.name === "string") names.push(manifest.name);
+  }
+  return names.sort();
+}
+
+function allExtensionBuildPackages(repoRoot) {
+  return [...EXTENSION_BUILD_PACKAGES, ...discoverProviderExtensionPackages(repoRoot)];
+}
+
 export function workspacePackageDir(repoRoot, name) {
-  const collection = EXTENSION_BUILD_PACKAGE_NAMES.has(name) ? "extensions" : "packages";
-  return path.join(repoRoot, collection, name.slice(SPIRIT_SCOPE.length));
+  const unscoped = name.slice(SPIRIT_SCOPE.length);
+  if (EXTENSION_BUILD_PACKAGE_NAMES.has(name)) {
+    return path.join(repoRoot, "extensions", unscoped);
+  }
+  if (unscoped.startsWith("provider-") && unscoped !== "provider-host") {
+    const providerDir = path.join(
+      repoRoot,
+      "extensions",
+      "providers",
+      unscoped.slice("provider-".length),
+    );
+    if (fs.existsSync(path.join(providerDir, "package.json"))) {
+      return providerDir;
+    }
+  }
+  return path.join(repoRoot, "packages", unscoped);
 }
 
 function workspacePackageDependencyNames(repoRoot, name) {
@@ -80,7 +112,7 @@ export function developmentWatchPackageNames(repoRoot) {
   return [
     ...new Set([
       ...workbenchRuntimePackageNames(repoRoot),
-      ...workspaceDependencyClosure(repoRoot, EXTENSION_BUILD_PACKAGES),
+      ...workspaceDependencyClosure(repoRoot, allExtensionBuildPackages(repoRoot)),
     ]),
   ].sort();
 }
@@ -101,7 +133,7 @@ export function developmentPackageBuildOrder(repoRoot) {
     if (visited.has(name) || visiting.has(name)) return;
     visiting.add(name);
     if (name === "@spiritagent/extensions") {
-      for (const dependency of EXTENSION_BUILD_PACKAGES) visit(dependency);
+      for (const dependency of allExtensionBuildPackages(repoRoot)) visit(dependency);
     }
     for (const dependency of workspacePackageDependencyNames(repoRoot, name)) {
       if (names.has(dependency)) visit(dependency);
@@ -122,11 +154,12 @@ export function developmentPackageBuildOrder(repoRoot) {
  */
 export function developmentBuildClosure(changedPackages, repoRoot) {
   const changed = new Set(changedPackages);
-  for (const name of EXTENSION_BUILD_PACKAGES) {
+  const extPackages = allExtensionBuildPackages(repoRoot);
+  for (const name of extPackages) {
     const dependencies = workspaceDependencyClosure(repoRoot, [name]);
     if ([...changed].some((changedName) => dependencies.has(changedName))) changed.add(name);
   }
-  if (EXTENSION_BUILD_PACKAGES.some((name) => changed.has(name))) {
+  if (extPackages.some((name) => changed.has(name))) {
     changed.add("@spiritagent/extensions");
   }
   return changed;

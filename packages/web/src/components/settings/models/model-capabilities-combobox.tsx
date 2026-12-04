@@ -10,17 +10,20 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { DESKTOP_FORM_FIELD_TRIGGER_INNER, DESKTOP_FORM_INPUT_SHELL } from "@/lib/desktop-chrome";
 import { cn } from "@/lib/utils";
-import type { DesktopModelCapability } from "@/types";
-import { modelCapabilityOptions, normalizeModelCapabilitySelection } from "./model-defaults";
+import {
+  modelCapabilityOptions,
+  normalizeModelCapabilitySelection,
+  type ManualModelCapability,
+} from "./model-defaults";
 
 export function ModelCapabilitiesCombobox({
   value,
   disabled,
   onChange,
 }: {
-  value: DesktopModelCapability[];
+  value: ManualModelCapability[];
   disabled?: boolean;
-  onChange: (value: DesktopModelCapability[]) => void;
+  onChange: (value: ManualModelCapability[]) => void;
 }) {
   const { t } = useTranslation();
   const selected = normalizeModelCapabilitySelection(value);
@@ -29,7 +32,7 @@ export function ModelCapabilitiesCombobox({
   );
   const selectedSet = new Set(selected);
 
-  const toggleCapability = (capability: DesktopModelCapability, checked: boolean) => {
+  const toggleCapability = (capability: ManualModelCapability, checked: boolean) => {
     const next = checked
       ? [...selected, capability]
       : selected.filter((item) => item !== capability);

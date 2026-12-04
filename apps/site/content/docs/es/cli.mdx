@@ -1,7 +1,6 @@
 ---
 title: CLI
-description: TUI, no interactivo -p, SPIRIT_API_KEY / SPIRIT_API_BASE, y el
-  daemon compartido.
+description: TUI, no interactivo -p, variables de entorno y el daemon compartido.
 ---
 
 El CLI es un host de terminal. Instálalo con el [script de instalación](./install/cli.mdx). Habla con el mismo daemon que [Desktop](./desktop.mdx).
@@ -31,10 +30,10 @@ Solo el texto final del asistente va a stdout. Pon `-m`, `-a` y `-l` **antes** d
 
 | Variable          | Rol                                                                                   |
 | ----------------- | ------------------------------------------------------------------------------------- |
-| `SPIRIT_API_KEY`  | Clave API para este proceso. Orden: env → llavero del modelo → llavero global         |
-| `SPIRIT_API_BASE` | Anulación de la URL base de la API                                                    |
 | `SPIRIT_DATA_DIR` | Directorio de datos (mismo almacén que Desktop)                                       |
 | `SPIRIT_HOME`     | Raíz de binarios CLI (bin/ y cli/), independiente de los ajustes de datos compartidos |
+
+Las anulaciones heredadas `SPIRIT_API_KEY` y `SPIRIT_API_BASE` se han eliminado — vincula las credenciales de proveedor por instancia con `--credential-env <slot>=<ENV_VAR>` o `credentials.<slot>.env` en `config.json`. Ver [Config](./config.mdx).
 
 ## Daemon compartido
 

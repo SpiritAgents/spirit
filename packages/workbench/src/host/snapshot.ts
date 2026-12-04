@@ -15,10 +15,8 @@ import type {
   DesktopSnapshot,
   McpStatusSnapshot,
 } from "@spiritagent/api/types";
-import type { ProviderEntry } from "@spiritagent/config";
-import { listProviderPresets } from "@spiritagent/agent-core/provider-presets";
+import { modelRefKey, type ProviderEntry } from "@spiritagent/config";
 
-import { buildModelCatalogHints } from "@spiritagent/sessions/host/model-config";
 import { flattenProviders } from "@spiritagent/sessions/host/model-config-access";
 import {
   normalizeAgentsConfig,
@@ -73,6 +71,7 @@ export interface BuildDesktopSnapshotInput {
   paneSessions?: DesktopSnapshot["paneSessions"];
   pendingWorkspaceCapabilityTrust?: DesktopSnapshot["pendingWorkspaceCapabilityTrust"];
   pendingExtensionUi?: DesktopSnapshot["pendingExtensionUi"];
+  pendingExtensionHostRequests?: DesktopSnapshot["pendingExtensionHostRequests"];
 }
 
 /** Renderer-facing provider entries: credential channels never cross the IPC boundary. */
@@ -82,9 +81,6 @@ function snapshotProviders(config: DesktopConfigFile): DesktopSnapshot["config"]
       ...provider,
       models: provider.models.map((model) => ({ ...model })),
     };
-    delete entry.apiKey;
-    delete entry.apiKeyEnv;
-    delete entry.apiKeyKeyring;
     delete entry.credentials;
     return entry as DesktopSnapshot["config"]["providers"][number];
   });
@@ -120,15 +116,9 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
     ...(input.runtimeError ? { runtimeError: input.runtimeError } : {}),
     config: {
       providers: snapshotProviders(input.config),
-      // Picker row data rides the snapshot so the renderer never imports the preset manifest.
-      providerPickerPresets: listProviderPresets().map((preset) => ({
-        id: preset.id,
-        label: preset.label,
-        ...(preset.featured === true ? { featured: true } : {}),
-      })),
       models: flattenedModels.map((model) => ({
         ...model,
-        keyConfigured: input.modelKeyPresence[model.name] ?? false,
+        keyConfigured: input.modelKeyPresence[modelRefKey(model.ref)] ?? false,
       })),
       activeModel: input.config.activeModel,
       ...(input.config.imageGenerationModel
@@ -147,7 +137,6 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
       trayIcon: input.config.trayIcon !== false,
       onboardingCompleted: input.config.onboardingCompleted === true,
       agentMode: input.config.agentMode ?? "agent",
-      modelCatalogHints: buildModelCatalogHints(input.config),
     },
     remoteControl: buildWebHostSnapshot(input.config.webHost),
     rules: {
@@ -229,7 +218,8 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
       ? { pendingWorkspaceCapabilityTrust: input.pendingWorkspaceCapabilityTrust }
       : {}),
     ...(input.pendingExtensionUi ? { pendingExtensionUi: input.pendingExtensionUi } : {}),
+    ...(input.pendingExtensionHostRequests?.length
+      ? { pendingExtensionHostRequests: input.pendingExtensionHostRequests }
+      : {}),
   };
 }
-
-export { buildModelCatalogHints };

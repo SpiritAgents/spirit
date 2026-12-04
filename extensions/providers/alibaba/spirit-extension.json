@@ -1,0 +1,205 @@
+{
+  "schemaVersion": 1,
+  "sourceId": "built-in",
+  "name": "alibaba",
+  "version": "1.0.0",
+  "defaultLocale": "en",
+  "displayName": {
+    "message": "metadata.displayName"
+  },
+  "description": {
+    "message": "metadata.description"
+  },
+  "icon": "icon.svg",
+  "author": {
+    "name": "Spirit",
+    "email": "hi@spirit.dev",
+    "url": "https://spirit.dev"
+  },
+  "homepage": "https://spirit.dev",
+  "category": "providers",
+  "keywords": [
+    {
+      "message": "metadata.keywords.alibaba"
+    },
+    {
+      "message": "metadata.keywords.qwen"
+    },
+    {
+      "message": "metadata.keywords.provider"
+    }
+  ],
+  "manifest": {
+    "supportedHosts": ["desktop", "cli"],
+    "activationEvents": [],
+    "requestedCapabilities": ["provider"],
+    "contributes": {
+      "providers": [
+        {
+          "id": "alibaba",
+          "displayName": {
+            "message": "provider.displayName"
+          },
+          "icon": {
+            "type": "file",
+            "path": "provider-icon.svg",
+            "monochrome": false
+          },
+          "capabilities": ["chat", "jsonSchema", "catalog"],
+          "models": {
+            "catalog": true,
+            "manual": false
+          },
+          "credentialSlots": [
+            {
+              "key": "apiKey",
+              "envHint": "DASHSCOPE_API_KEY",
+              "required": true
+            }
+          ],
+          "configSchema": {
+            "type": "object",
+            "properties": {
+              "billingPlan": {
+                "type": "string",
+                "enum": ["standard", "token-plan"],
+                "default": "standard"
+              },
+              "site": {
+                "type": "string",
+                "enum": ["cn-beijing", "ap-southeast-1", "us-virginia", "eu-central-1"],
+                "default": "cn-beijing"
+              },
+              "workspaceId": {
+                "type": "string"
+              },
+              "webSearchEnabled": {
+                "type": "boolean",
+                "default": true
+              },
+              "codeInterpreterEnabled": {
+                "type": "boolean",
+                "default": false
+              },
+              "baseUrl": {
+                "type": "string",
+                "format": "url"
+              }
+            },
+            "additionalProperties": false
+          },
+          "connectForm": {
+            "fields": [
+              {
+                "key": "billingPlan",
+                "kind": "select",
+                "target": "config",
+                "label": {
+                  "message": "provider.fields.billingPlan.label"
+                },
+                "description": {
+                  "message": "provider.fields.billingPlan.description"
+                },
+                "required": true,
+                "default": "standard",
+                "options": [
+                  {
+                    "value": "standard",
+                    "label": {
+                      "message": "provider.fields.billingPlan.options.standard"
+                    }
+                  },
+                  {
+                    "value": "token-plan",
+                    "label": {
+                      "message": "provider.fields.billingPlan.options.tokenPlan"
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "site",
+                "kind": "select",
+                "target": "config",
+                "label": {
+                  "message": "provider.fields.site.label"
+                },
+                "description": {
+                  "message": "provider.fields.site.description"
+                },
+                "required": true,
+                "default": "cn-beijing",
+                "visibleWhen": {
+                  "field": "billingPlan",
+                  "equals": "standard"
+                },
+                "options": [
+                  {
+                    "value": "cn-beijing",
+                    "label": {
+                      "message": "provider.fields.site.options.cnBeijing"
+                    }
+                  },
+                  {
+                    "value": "ap-southeast-1",
+                    "label": {
+                      "message": "provider.fields.site.options.apSoutheast1"
+                    }
+                  },
+                  {
+                    "value": "us-virginia",
+                    "label": {
+                      "message": "provider.fields.site.options.usVirginia"
+                    }
+                  },
+                  {
+                    "value": "eu-central-1",
+                    "label": {
+                      "message": "provider.fields.site.options.euCentral1"
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "workspaceId",
+                "kind": "string",
+                "target": "config",
+                "label": {
+                  "message": "provider.fields.workspaceId.label"
+                },
+                "description": {
+                  "message": "provider.fields.workspaceId.description"
+                },
+                "placeholder": {
+                  "message": "provider.fields.workspaceId.placeholder"
+                },
+                "required": false,
+                "visibleWhen": {
+                  "field": "site",
+                  "in": ["cn-beijing", "ap-southeast-1", "eu-central-1"]
+                }
+              },
+              {
+                "key": "apiKey",
+                "kind": "secret",
+                "target": "credential",
+                "label": {
+                  "message": "provider.fields.apiKey.label"
+                },
+                "description": {
+                  "message": "provider.fields.apiKey.description"
+                },
+                "placeholder": {
+                  "message": "provider.fields.apiKey.placeholder"
+                },
+                "required": true,
+                "envHint": "DASHSCOPE_API_KEY",
+                "helpUrl": "https://bailian.console.aliyun.com/cn-beijing?tab=doc#/doc/?type=model&url=3029020"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

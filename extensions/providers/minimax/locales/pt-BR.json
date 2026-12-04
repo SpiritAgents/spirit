@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "MiniMax",
+    "description": "Use modelos MiniMax pela API da MiniMax.",
+    "keywords": {
+      "minimax": "minimax",
+      "multimodal": "multimodal",
+      "provider": "provedor"
+    }
+  },
+  "provider": {
+    "displayName": "MiniMax",
+    "fields": {
+      "site": {
+        "label": "Região da API",
+        "description": "Escolha o endpoint regional da API da MiniMax.",
+        "options": {
+          "intl": "Internacional (api.minimax.io)",
+          "cn": "China (api.minimax.cn)"
+        }
+      },
+      "apiKey": {
+        "label": "Chave de API",
+        "description": "Sua chave de API da MiniMax.",
+        "placeholder": "Digite sua chave de API da MiniMax"
+      }
+    }
+  }
+}

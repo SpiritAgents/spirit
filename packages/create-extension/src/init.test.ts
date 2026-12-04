@@ -64,13 +64,13 @@ test("skills + rules scaffold valid files and a consistent dump", async () => {
   });
 });
 
-test("desktop css and settings page merge into one desktop contribution", async () => {
+test("desktop css and settings page merge into one ui contribution", async () => {
   const { files } = await scaffold({ capabilities: ["desktop-css", "desktop-settings-page"] });
 
   const dump = parseExtensionDumpText(files[".spirit/extension.json"] ?? "");
-  assert.deepEqual(dump.manifest.requestedCapabilities, ["desktop-ui"]);
+  assert.deepEqual(dump.manifest.requestedCapabilities, ["ui"]);
   assert.deepEqual(dump.manifest.contributes, {
-    desktop: {
+    ui: {
       css: [{ path: "styles.css" }],
       settingsPage: { title: { message: "desktop.settingsPage.title" } },
     },
@@ -82,9 +82,9 @@ test("desktop views scaffold a single-file default export", async () => {
   const { files } = await scaffold({ capabilities: ["desktop-views"] });
 
   const dump = parseExtensionDumpText(files[".spirit/extension.json"] ?? "");
-  assert.deepEqual(dump.manifest.requestedCapabilities, ["desktop-ui"]);
+  assert.deepEqual(dump.manifest.requestedCapabilities, ["ui"]);
   assert.deepEqual(dump.manifest.contributes, {
-    desktop: {
+    ui: {
       views: [{ id: "main", path: "ui/view.html", title: { message: "desktop.views.main.title" } }],
     },
   });
@@ -96,9 +96,9 @@ test("desktop tabs scaffold a plain page and its backend channel", async () => {
   const { files } = await scaffold({ capabilities: ["desktop-tabs"] });
 
   const dump = parseExtensionDumpText(files[".spirit/extension.json"] ?? "");
-  assert.deepEqual(dump.manifest.requestedCapabilities, ["desktop-ui"]);
+  assert.deepEqual(dump.manifest.requestedCapabilities, ["ui"]);
   assert.deepEqual(dump.manifest.contributes, {
-    desktop: {
+    ui: {
       tabs: [
         {
           id: "main",
@@ -211,7 +211,7 @@ test("authorization scaffolds private secrets, an action, and a view session", a
   const { files } = await scaffold({ capabilities: ["authorization"] });
   const dump = parseExtensionDumpText(files[".spirit/extension.json"] ?? "");
   assert.deepEqual(dump.manifest.secretSlots, ["oauthAccessToken"]);
-  assert.deepEqual(dump.manifest.requestedCapabilities, ["secret-storage", "desktop-ui"]);
+  assert.deepEqual(dump.manifest.requestedCapabilities, ["secret-storage", "ui"]);
   assert.deepEqual(dump.manifest.contributes?.authorizations, [
     {
       id: "oauth",

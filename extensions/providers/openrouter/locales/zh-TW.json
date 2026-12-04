@@ -1,0 +1,30 @@
+{
+  "metadata": {
+    "displayName": "OpenRouter",
+    "description": "透過 OpenRouter 使用任意模型。",
+    "keywords": {
+      "openrouter": "openrouter",
+      "router": "路由",
+      "provider": "供應商"
+    }
+  },
+  "provider": {
+    "displayName": "OpenRouter",
+    "fields": {
+      "protocol": {
+        "label": "通訊協定",
+        "description": "選擇呼叫 OpenRouter 所使用的介面協定。",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses",
+          "messages": "Messages"
+        }
+      },
+      "apiKey": {
+        "label": "API 金鑰",
+        "description": "您的 OpenRouter API 金鑰。",
+        "placeholder": "sk-or-"
+      }
+    }
+  }
+}

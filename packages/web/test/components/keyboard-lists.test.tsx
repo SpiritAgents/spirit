@@ -59,7 +59,6 @@ const modelSnapshot = {
         ],
       },
     ],
-    providerPickerPresets: [{ id: "provider-a", label: "Provider A" }],
     models: [
       {
         providerId: "provider-a",
@@ -81,24 +80,68 @@ const modelSnapshot = {
   },
 };
 
+const providerTestHandlers = {
+  providerCatalog: [
+    {
+      extensionId: "builtin/provider-a",
+      providerId: "provider-a",
+      displayName: "Provider A",
+      featured: false,
+      connectForm: { fields: [] },
+      models: { catalog: true, manual: false },
+    },
+  ],
+  providerInstances: [
+    {
+      id: "provider-a",
+      extensionId: "builtin/provider-a",
+      provider: "provider-a",
+      label: "Provider A",
+      status: "ready" as const,
+      models: [
+        {
+          name: "model-a",
+          profileSource: "catalog" as const,
+          profile: { name: "model-a", capabilities: ["languageModel"] },
+          delisted: false,
+          selection: {},
+        },
+        {
+          name: "model-b",
+          profileSource: "catalog" as const,
+          profile: { name: "model-b", capabilities: ["languageModel"] },
+          delisted: false,
+          selection: {},
+        },
+      ],
+    },
+  ],
+  onProviderConnect: vi.fn(),
+  onProviderDisconnect: vi.fn(),
+  onProviderModelsRefresh: vi.fn(),
+  onProviderModelsAdd: vi.fn(),
+  onProviderAuthBegin: vi.fn(),
+  onProviderAuthPoll: vi.fn(),
+  onProviderAuthCancel: vi.fn(),
+};
+
 test("model rows form one vertical keyboard list per provider", async () => {
   render(
-    <ModelsSettingsPanel
-      settings={modelSettings}
-      snapshot={modelSnapshot as never}
-      modelsBusy={false}
-      modelsPreviewBusy={false}
-      onSavePatch={vi.fn()}
-      onAddModel={vi.fn()}
-      onAddProviderModels={vi.fn()}
-      onPreviewModels={vi.fn()}
-      onRemoveModel={vi.fn()}
-      onDisconnectProvider={vi.fn()}
-    />,
+    <TooltipProvider>
+      <ModelsSettingsPanel
+        settings={modelSettings}
+        snapshot={modelSnapshot as never}
+        {...providerTestHandlers}
+        modelsBusy={false}
+        modelsPreviewBusy={false}
+        onSavePatch={vi.fn()}
+        onRemoveModel={vi.fn()}
+      />
+    </TooltipProvider>,
   );
   const modelA = screen.getByRole("button", { name: /Model A/ });
   const modelB = screen.getByRole("button", { name: /Model B/ });
-  const group = modelA.parentElement as HTMLElement;
+  const group = modelA.parentElement?.closest('[data-orientation="vertical"]') as HTMLElement;
 
   expect(group.dataset.orientation).toBe("vertical");
   expect(modelA.tabIndex).toBe(-1);
@@ -119,18 +162,17 @@ test("model rows form one vertical keyboard list per provider", async () => {
 
 test("provider and model rows use content-inset dividers", () => {
   render(
-    <ModelsSettingsPanel
-      settings={modelSettings}
-      snapshot={modelSnapshot as never}
-      modelsBusy={false}
-      modelsPreviewBusy={false}
-      onSavePatch={vi.fn()}
-      onAddModel={vi.fn()}
-      onAddProviderModels={vi.fn()}
-      onPreviewModels={vi.fn()}
-      onRemoveModel={vi.fn()}
-      onDisconnectProvider={vi.fn()}
-    />,
+    <TooltipProvider>
+      <ModelsSettingsPanel
+        settings={modelSettings}
+        snapshot={modelSnapshot as never}
+        {...providerTestHandlers}
+        modelsBusy={false}
+        modelsPreviewBusy={false}
+        onSavePatch={vi.fn()}
+        onRemoveModel={vi.fn()}
+      />
+    </TooltipProvider>,
   );
 
   const providerLabel = screen.getByText("Provider A");
@@ -139,7 +181,9 @@ test("provider and model rows use content-inset dividers", () => {
   expect(providerHeader.className).toContain("sm:after:left-5");
   expect(providerHeader.className).not.toContain("border-b border-border/35");
 
-  const modelList = screen.getByRole("button", { name: /Model A/ }).parentElement as HTMLElement;
+  const modelList = screen
+    .getByRole("button", { name: /Model A/ })
+    .parentElement?.closest('[data-orientation="vertical"]') as HTMLElement;
   expect(modelList.className).toContain("[&>*:not(:last-child)]:after:left-4");
   expect(modelList.className).toContain("sm:[&>*:not(:last-child)]:after:left-5");
   expect(modelList.className).not.toContain("divide-y");

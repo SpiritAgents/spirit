@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Groq",
+    "description": "Используйте любую модель через API Groq.",
+    "keywords": {
+      "groq": "groq",
+      "inference": "инференс",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "Groq",
+    "fields": {
+      "apiKey": {
+        "label": "API-ключ",
+        "description": "Ваш API-ключ Groq.",
+        "placeholder": "gsk_"
+      }
+    }
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "metadata": {
+    "displayName": "Amazon Bedrock",
+    "description": "Используйте любую модель через Amazon Bedrock.",
+    "keywords": {
+      "bedrock": "bedrock",
+      "aws": "aws",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "Amazon Bedrock",
+    "fields": {
+      "authMode": {
+        "label": "Режим Аутентификации",
+        "description": "Выберите способ аутентификации запросов к Amazon Bedrock.",
+        "options": {
+          "iam": "Ключи Доступа IAM",
+          "bearer": "API-токен Bearer"
+        }
+      },
+      "awsRegion": {
+        "label": "Регион AWS",
+        "description": "Регион AWS, в котором размещены конечные точки Bedrock.",
+        "placeholder": "us-east-1"
+      },
+      "accessKeyId": {
+        "label": "ID Ключа Доступа",
+        "description": "IAM Access Key ID для подписи SigV4.",
+        "placeholder": "AKIA"
+      },
+      "secretAccessKey": {
+        "label": "Секретный Ключ Доступа",
+        "description": "IAM Secret Access Key для подписи SigV4.",
+        "placeholder": "Введите секретный ключ доступа"
+      },
+      "bearerToken": {
+        "label": "Bearer-токен",
+        "description": "API-ключ Amazon Bedrock для Bearer-аутентификации.",
+        "placeholder": "Введите Bearer-токен"
+      }
+    }
+  }
+}

@@ -23,7 +23,7 @@ Declare only what the extension uses; every declared file must exist and parse.
 | `mcp`                          | package-root `mcp.json`                                                  |
 | `hooks`                        | package-root `hooks.json` (agent hooks)                                  |
 | `system-prompt`                | system prompt fragment from `activate`                                   |
-| `desktop-ui`                   | Desktop CSS, a settings page, and packaged HTML pages for Views and Tabs |
+| `ui`                           | Desktop CSS, a settings page, and packaged HTML pages for Views and Tabs |
 | `desktop-composer-attachments` | Insert attachments from a live Desktop tab without sending a message     |
 | `cli-ui`                       | CLI TUI slot styling from a declarative hooks file                       |
 

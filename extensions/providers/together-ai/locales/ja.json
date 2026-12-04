@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Together AI",
+    "description": "Together AI API で任意のモデルを使用します。",
+    "keywords": {
+      "together": "together",
+      "inference": "推論",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "Together AI",
+    "fields": {
+      "apiKey": {
+        "label": "API キー",
+        "description": "Together AI API キーを入力します。",
+        "placeholder": "tgp_v1_"
+      }
+    }
+  }
+}

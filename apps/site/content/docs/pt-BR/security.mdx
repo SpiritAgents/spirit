@@ -8,14 +8,12 @@ description: Keyring, aprovações, confiança de workspace, Controle Remoto, MC
 
 O keyring do sistema operacional é o armazenamento padrão de segredos para chaves de API de provedores, credenciais do Bedrock / Vertex, pacotes **ChatGPT OAuth** e segredos de extensões (incluindo tokens OAuth para conectores integrados como GitHub, Exa, Linear, Notion e Vercel). O nome do serviço é `{{product.name}}`.
 
-- Chaves de provedores gravadas pelo assistente de conexão usam `provider::{id}` — uma por entrada de provedor no `config.json`.
-- Slots de credenciais compostas (como IAM do Bedrock ou uma conta de serviço do Vertex) usam `provider::{id}::{slot}`.
-- O **ChatGPT OAuth** armazena seu pacote OAuth atualizável em `provider::{id}::oauth`.
+- Credenciais de provedores gravadas pelo fluxo de conexão ou autorização usam `provider::{id}::{slot}` (por exemplo `provider::{id}::apiKey` para chaves de API, `provider::{id}::oauth` para **ChatGPT OAuth** e entradas por slot para credenciais compostas como IAM do Bedrock ou uma conta de serviço do Vertex).
 - Segredos de extensões usam `extension::{extensionId}::secret::{slot}`.
 
 Segredos grandes podem ser fragmentados no keyring.
 
-`config.json` contém entradas de provedor e referências de modelo, não segredos por padrão — embora canais de credenciais explícitos sejam suportados quando configurados intencionalmente: uma referência de variável de ambiente (`apiKeyEnv` / `env`), uma referência de keyring externo (`apiKeyKeyring` / `keyring`) ou uma saída de escape em texto simples (`apiKey` / `value`, não recomendada). Consulte [Configuração](./config.mdx).
+`config.json` contém entradas de provedor e referências de modelo, não segredos por padrão — embora canais de credenciais explícitos em `credentials.<slot>` sejam suportados quando configurados intencionalmente: uma referência de variável de ambiente (`credentials.<slot>.env`), uma referência de keyring externo (`credentials.<slot>.keyring`) ou uma saída de escape em texto simples (`credentials.<slot>.value`, não recomendada). Consulte [Configuração](./config.mdx).
 
 Segredos nunca são gravados em snapshots, broadcasts, logs ou payloads de erro de domínio.
 

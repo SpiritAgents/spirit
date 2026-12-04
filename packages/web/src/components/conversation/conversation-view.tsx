@@ -176,7 +176,6 @@ export type ComposerDockSectionProps = {
   onComposerPaste: (event: ReactClipboardEvent<HTMLTextAreaElement>) => void;
   onComposerDragOver: (event: ReactDragEvent<HTMLElement>) => void;
   onComposerDrop: (event: ReactDragEvent<HTMLElement>) => void;
-  models: DesktopSnapshot["config"]["models"];
   onOpenGitTab: () => void;
   onScrollOccludeMaskStyleChange?: (style: CSSProperties | undefined) => void;
 };
@@ -939,9 +938,10 @@ export function ConversationView({
                           onRewindDraftChange={list.onRewindDraftChange}
                           messageRewindComposerEnabled={list.messageRewindComposerEnabled}
                           rewindRichInputRef={list.rewindRichInputRef}
-                          models={list.models}
-                          catalogHints={snapshot?.config.modelCatalogHints}
-                          providerPresets={snapshot?.config.providerPickerPresets}
+                          models={list.runtime.pickerModels}
+                          catalogHints={list.runtime.pickerCatalogHints}
+                          providers={list.runtime.pickerProviders}
+                          providerCatalog={list.runtime.pickerProviderCatalog}
                           activeModel={
                             snapshot?.config.activeModel ?? list.runtime.settings.activeModel
                           }
@@ -1051,7 +1051,6 @@ export function ConversationView({
                   onComposerPaste={composerDock.onComposerPaste}
                   onComposerDragOver={composerDock.onComposerDragOver}
                   onComposerDrop={composerDock.onComposerDrop}
-                  models={composerDock.models}
                   useTranslucency={useTranslucency}
                   onOpenGitTab={composerDock.onOpenGitTab}
                   showScrollToBottom={

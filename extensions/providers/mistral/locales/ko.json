@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Mistral",
+    "description": "Mistral API로 Mistral 등의 모델을 사용합니다.",
+    "keywords": {
+      "mistral": "mistral",
+      "chat": "채팅",
+      "provider": "공급자"
+    }
+  },
+  "provider": {
+    "displayName": "Mistral",
+    "fields": {
+      "apiKey": {
+        "label": "API 키",
+        "description": "Mistral API 키를 입력하세요.",
+        "placeholder": "API 키 입력"
+      }
+    }
+  }
+}

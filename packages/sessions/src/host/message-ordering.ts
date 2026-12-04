@@ -6,10 +6,8 @@ import type {
 } from "@spiritagent/agent-core";
 import {
   finishTaskNoticeFromSummary,
-  isGenericProviderWebSearchQuery,
   llmMessageTextContent,
   previewRequestFromStreamingArguments,
-  RESPONSES_BUILT_IN_SPIRIT_UI_KEY,
 } from "@spiritagent/agent-core";
 
 import { flattenExecuteCodeLine } from "../lib/background-task-display.js";
@@ -358,9 +356,7 @@ export function toolCallSummaryCopyForRequest(
       const query = webSearchQueryFromArguments(record);
       return {
         headline: i18n.t("tool.webSearch", tOpts),
-        ...(query && !isGenericProviderWebSearchQuery(query)
-          ? { headlineDetail: truncateSummaryDetail(query) }
-          : {}),
+        ...(query ? { headlineDetail: truncateSummaryDetail(query) } : {}),
       };
     }
     case "code_interpreter": {
@@ -1128,7 +1124,7 @@ export function toolCallSummaryCopyForResponsesBuiltInTool(
   toolName: string,
   phase: ToolBlockSnapshot["phase"],
   previewSummary: ToolCallSummaryCopy,
-  providerUi?: {
+  toolSummaryMeta?: {
     headlineDetail?: string;
     sourceCount?: number;
     internalActionType?: "search" | "open_page" | "find_in_page";
@@ -1137,19 +1133,19 @@ export function toolCallSummaryCopyForResponsesBuiltInTool(
   if (toolName === "web_search") {
     const ctx = phaseToVerbContext(phase);
     const tOpts = ctx ? { context: ctx } : {};
-    const headlineKey = internalWebSearchActionHeadlineKey(providerUi?.internalActionType);
+    const headlineKey = internalWebSearchActionHeadlineKey(toolSummaryMeta?.internalActionType);
     const headline = i18n.t(headlineKey, tOpts);
     const headlineDetail =
-      previewSummary.headlineDetail?.trim() || providerUi?.headlineDetail?.trim();
+      previewSummary.headlineDetail?.trim() || toolSummaryMeta?.headlineDetail?.trim();
     if (
       !headlineDetail &&
       phase === "succeeded" &&
-      providerUi?.sourceCount &&
-      providerUi.sourceCount > 0
+      toolSummaryMeta?.sourceCount &&
+      toolSummaryMeta.sourceCount > 0
     ) {
       return {
         headline,
-        headlineDetail: i18n.t("tool.webSearchSourceCount", { count: providerUi.sourceCount }),
+        headlineDetail: i18n.t("tool.webSearchSourceCount", { count: toolSummaryMeta.sourceCount }),
       };
     }
     return {
@@ -1157,10 +1153,10 @@ export function toolCallSummaryCopyForResponsesBuiltInTool(
       ...(headlineDetail ? { headlineDetail } : {}),
     };
   }
-  if (providerUi?.headlineDetail) {
+  if (toolSummaryMeta?.headlineDetail) {
     return {
       headline: previewSummary.headline,
-      headlineDetail: providerUi.headlineDetail,
+      headlineDetail: toolSummaryMeta.headlineDetail,
     };
   }
   return previewSummary;
@@ -1233,16 +1229,11 @@ function readFileSummaryCopy(
 function webSearchQueryFromArguments(record: Record<string, unknown>): string {
   for (const key of ["query", "search_query", "q", "keywords"]) {
     const value = record[key];
-    if (typeof value === "string" && value.trim().length > 0) {
-      return value.trim();
-    }
-  }
-
-  const spiritUi = record[RESPONSES_BUILT_IN_SPIRIT_UI_KEY];
-  if (spiritUi && typeof spiritUi === "object" && !Array.isArray(spiritUi)) {
-    const headlineDetail = (spiritUi as Record<string, unknown>).headlineDetail;
-    if (typeof headlineDetail === "string" && headlineDetail.trim()) {
-      return headlineDetail.trim();
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (trimmed.length > 0 && trimmed.toLowerCase() !== "web search") {
+        return trimmed;
+      }
     }
   }
 

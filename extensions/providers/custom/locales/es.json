@@ -1,0 +1,40 @@
+{
+  "metadata": {
+    "displayName": "Personalizado",
+    "description": "Usa cualquier modelo.",
+    "keywords": {
+      "custom": "personalizado",
+      "endpoint": "punto de enlace",
+      "provider": "proveedor"
+    }
+  },
+  "provider": {
+    "displayName": "Personalizado",
+    "fields": {
+      "protocol": {
+        "label": "Protocolo",
+        "description": "Elige el protocolo utilizado por tu punto de enlace.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses",
+          "messages": "Messages"
+        }
+      },
+      "baseUrl": {
+        "label": "URL Base",
+        "description": "URL raíz HTTP o HTTPS del punto de enlace.",
+        "placeholder": "https://api.example.com/v1"
+      },
+      "apiKey": {
+        "label": "Clave API",
+        "description": "Token secreto opcional enviado con las solicitudes.",
+        "placeholder": "Introduce la clave API"
+      },
+      "headersJson": {
+        "label": "Encabezados Personalizados (JSON)",
+        "description": "Objeto JSON opcional con encabezados HTTP adicionales.",
+        "placeholder": "{\"X-Custom-Header\": \"value\"}"
+      }
+    }
+  }
+}

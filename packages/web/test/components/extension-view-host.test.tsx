@@ -8,7 +8,9 @@ import {
   EXTENSION_PAGE_SIZE,
   EXTENSION_PAGE_ERROR,
   EXTENSION_PAGE_CLOSE,
+  EXTENSION_PAGE_CLOSED,
 } from "@/lib/extension-page-frame";
+import { ExtensionUiGrantProvider } from "@/contexts/extension-ui-grant-context";
 import {
   closeAllOpenExtensionViews,
   openExtensionView,
@@ -118,4 +120,50 @@ test("timeout is failure, never a blank successful view", () => {
   act(() => vi.advanceTimersByTime(10_000));
   expect(frame.dataset.extensionPageState).toBe("error");
   expect(screen.getByRole("alert")).toBeTruthy();
+});
+test("Web Host async UI grant posts EXTENSION_PAGE_CLOSED when closed after frameSrc resolves", async () => {
+  let resolveGrant: (value: { url: string; expiresAt: number }) => void = () => {};
+  const requestGrant = vi.fn(
+    () =>
+      new Promise<{ url: string; expiresAt: number }>((resolve) => {
+        resolveGrant = resolve;
+      }),
+  );
+
+  act(() => {
+    void openExtensionView({
+      requestId: identity.instanceId,
+      channelId: identity.channelId,
+      extensionId: identity.extensionId,
+      viewId: identity.contributionId,
+      title: "Demo",
+    });
+  });
+
+  render(
+    <ExtensionUiGrantProvider requestGrant={requestGrant}>
+      <ExtensionViewHost />
+    </ExtensionUiGrantProvider>,
+  );
+
+  expect(document.querySelector("iframe")).toBeNull();
+  await act(async () => {
+    resolveGrant({
+      url: "/api/extension-ui/s/tok-123/index.html",
+      expiresAt: Date.now() + 60_000,
+    });
+  });
+
+  const frame = document.querySelector("iframe")!;
+  expect(frame).toBeTruthy();
+  const postMessage = vi.spyOn(frame.contentWindow!, "postMessage");
+  act(() => closeAllOpenExtensionViews());
+
+  await vi.waitFor(() =>
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: EXTENSION_PAGE_CLOSED, ...identity }),
+      "*",
+    ),
+  );
+  postMessage.mockRestore();
 });

@@ -5,7 +5,12 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
+  useExtensionUiGrant,
+  type ExtensionUiGrantRequester,
+} from "@/contexts/extension-ui-grant-context";
+import {
   extensionPageUrl,
+  resolveExtensionPageUrl,
   matchesExtensionPageIdentity,
   EXTENSION_PAGE_READY_REQUEST,
   EXTENSION_PAGE_READY,
@@ -37,6 +42,7 @@ export function ExtensionViewHost({
   hostRequest,
   onHostResult,
   onRequest,
+  onRequestUiGrant,
 }: {
   extensionsList?: readonly DesktopExtensionListItem[];
   sessionKey?: string | null;
@@ -49,12 +55,16 @@ export function ExtensionViewHost({
     method: string;
     params?: unknown;
   }) => Promise<unknown>;
+  onRequestUiGrant?: ExtensionUiGrantRequester;
 }) {
   const { t, i18n } = useTranslation();
+  const contextUiGrant = useExtensionUiGrant();
+  const requestUiGrant = onRequestUiGrant ?? contextUiGrant;
   const [openRequest, setOpenRequest] = useState(getOpenExtensionView);
   const [dialogOpen, setDialogOpen] = useState(Boolean(openRequest));
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [frameHeight, setFrameHeight] = useState<number>();
+  const [grantedUrlState, setGrantedUrlState] = useState<{ key: string; url: string } | null>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const previousSessionKey = useRef(sessionKey ?? null);
   const hostOpenedRequestId = useRef<string | null>(null);
@@ -245,12 +255,49 @@ export function ExtensionViewHost({
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, [identity, onRequest, sendContext]);
+
+  const identityKey = identity
+    ? `${identity.extensionId}\u0000${identity.contributionId}\u0000${identity.instanceId}\u0000${identity.channelId}`
+    : "";
   useEffect(() => {
+    if (!identity || !requestUiGrant) {
+      return;
+    }
+    let cancelled = false;
+    void resolveExtensionPageUrl("view", identity, requestUiGrant).then(
+      (url) => {
+        if (!cancelled) {
+          setGrantedUrlState({ key: identityKey, url });
+        }
+      },
+      () => {
+        if (!cancelled) {
+          setStatus("error");
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [identity, identityKey, requestUiGrant]);
+
+  const frameSrc = identity
+    ? requestUiGrant
+      ? grantedUrlState?.key === identityKey
+        ? grantedUrlState.url
+        : undefined
+      : extensionPageUrl("view", identity)
+    : undefined;
+
+  useEffect(() => {
+    if (!identity || !frameSrc) {
+      return;
+    }
     const frame = iframeRef.current?.contentWindow;
     return () => {
-      if (identity) frame?.postMessage({ type: EXTENSION_PAGE_CLOSED, ...identity }, "*");
+      frame?.postMessage({ type: EXTENSION_PAGE_CLOSED, ...identity }, "*");
     };
-  }, [identity]);
+  }, [frameSrc, identity]);
 
   const chrome = openRequest?.chrome ?? "default";
   return (
@@ -287,13 +334,13 @@ export function ExtensionViewHost({
             </Button>
           </div>
         ) : null}
-        {identity ? (
+        {identity && frameSrc ? (
           <iframe
             key={identity.instanceId}
             ref={iframeRef}
             title={openRequest?.title ?? identity.contributionId}
             sandbox="allow-scripts"
-            src={extensionPageUrl("view", identity)}
+            src={frameSrc}
             className="w-full border-0 bg-transparent"
             data-extension-page-state={status}
             style={{

@@ -17,7 +17,7 @@
 
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
-import { createInitialAuthState } from "./auth/session-auth.js";
+import { createInitialAuthStateAsync } from "./auth/session-auth.js";
 import { SpiritAcpAgent } from "./acp-agent.js";
 import { loadBaseConfig } from "./config.js";
 
@@ -42,7 +42,7 @@ async function main(): Promise<void> {
   }
 
   const config = loadBaseConfig();
-  const authState = createInitialAuthState(config);
+  const authState = await createInitialAuthStateAsync(config);
 
   const output = Writable.toWeb(process.stdout);
   const input = Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>;

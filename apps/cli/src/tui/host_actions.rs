@@ -1,5 +1,4 @@
 use super::*;
-use crate::model_registry::DEFAULT_API_BASE;
 
 impl TuiShell {
     pub(super) fn open_cli_log_file(&self) -> Result<std::path::PathBuf> {
@@ -50,13 +49,6 @@ impl TuiShell {
     pub(super) fn export_llm_history_json_to_temp(&mut self) -> Result<std::path::PathBuf> {
         let export_state = self.runtime.export_llm_state()?;
         let active_model = self.runtime.config().active_model.clone();
-        let api_base = env::var("SPIRIT_API_BASE").unwrap_or_else(|_| {
-            self.runtime
-                .config()
-                .active_model_profile()
-                .map(|m| m.api_base.clone())
-                .unwrap_or_else(|| DEFAULT_API_BASE.to_string())
-        });
         let working_directory = self.app_paths.workspace_root().display().to_string();
         let exported_at_unix_secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -66,10 +58,9 @@ impl TuiShell {
             "export_version": 2,
             "exported_at_unix_secs": exported_at_unix_secs,
             "active_model": active_model,
-            "api_base": api_base,
             "working_directory": working_directory,
             "system_prompts": export_state.system_prompts,
-            "note": "messages: API shape of the in-memory llm_history. api_request_trace: each model inference step is one tool_agent_chat_completions call with stream=true, including tools; multi-round tool use yields multiple traces (one HTTP request per round), and failed rounds still keep the last request body. system_prompts holds the transport-exported system copy (e.g. tool_agent) for debugging and export.",
+            "note": "messages: API shape of the in-memory llm_history. api_request_trace: each model inference step is one model turn with stream=true, including tools; multi-round tool use yields multiple traces (one request per round), and failed rounds still keep the last request body. system_prompts holds the exported system copy for debugging and export.",
             "message_count": export_state.api_messages.len(),
             "messages": export_state.api_messages,
             "api_request_trace_count": export_state.api_request_trace.len(),

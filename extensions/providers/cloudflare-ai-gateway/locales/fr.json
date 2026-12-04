@@ -1,0 +1,45 @@
+{
+  "metadata": {
+    "displayName": "Cloudflare AI Gateway",
+    "description": "Utilisez n'importe quel modèle via Cloudflare AI Gateway.",
+    "keywords": {
+      "cloudflare": "cloudflare",
+      "gateway": "gateway",
+      "provider": "fournisseur"
+    }
+  },
+  "provider": {
+    "displayName": "Cloudflare AI Gateway",
+    "fields": {
+      "accountId": {
+        "label": "ID de Compte",
+        "description": "Votre identifiant de compte Cloudflare hexadécimal de 32 caractères.",
+        "placeholder": "0123456789abcdef0123456789abcdef"
+      },
+      "gatewayId": {
+        "label": "ID de Passerelle",
+        "description": "Nom facultatif de l'AI Gateway transmis via l'en-tête cf-aig-gateway-id.",
+        "placeholder": "ma-passerelle-ia"
+      },
+      "protocol": {
+        "label": "Protocole",
+        "description": "Protocole réseau utilisé pour communiquer avec Cloudflare AI Gateway.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses",
+          "messages": "Messages"
+        }
+      },
+      "apiKey": {
+        "label": "Jeton API Cloudflare",
+        "description": "Jeton API Cloudflare facultatif pour la facturation unifiée ou les passerelles authentifiées.",
+        "placeholder": "Saisissez le jeton API Cloudflare"
+      },
+      "providerToken": {
+        "label": "Jeton du Fournisseur Amont",
+        "description": "Clé API facultative du fournisseur amont sans facturation unifiée Cloudflare.",
+        "placeholder": "Saisissez la clé du fournisseur amont"
+      }
+    }
+  }
+}

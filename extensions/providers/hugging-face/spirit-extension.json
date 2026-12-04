@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "sourceId": "built-in",
+  "name": "hugging-face",
+  "version": "1.0.0",
+  "defaultLocale": "en",
+  "displayName": {
+    "message": "metadata.displayName"
+  },
+  "description": {
+    "message": "metadata.description"
+  },
+  "icon": "icon.svg",
+  "author": {
+    "name": "Spirit",
+    "email": "hi@spirit.dev",
+    "url": "https://spirit.dev"
+  },
+  "homepage": "https://spirit.dev",
+  "category": "providers",
+  "keywords": [
+    {
+      "message": "metadata.keywords.huggingface"
+    },
+    {
+      "message": "metadata.keywords.inference"
+    },
+    {
+      "message": "metadata.keywords.provider"
+    }
+  ],
+  "manifest": {
+    "supportedHosts": ["desktop", "cli"],
+    "activationEvents": [],
+    "requestedCapabilities": ["provider"],
+    "contributes": {
+      "providers": [
+        {
+          "id": "hugging-face",
+          "displayName": {
+            "message": "provider.displayName"
+          },
+          "icon": {
+            "type": "file",
+            "path": "provider-icon.svg",
+            "monochrome": false
+          },
+          "capabilities": ["chat", "jsonSchema", "imageGeneration", "videoGeneration", "catalog"],
+          "models": {
+            "catalog": true,
+            "manual": false
+          },
+          "catalogTtl": "15m",
+          "credentialSlots": [
+            {
+              "key": "apiKey",
+              "envHint": "HF_TOKEN",
+              "required": true
+            }
+          ],
+          "configSchema": {
+            "type": "object",
+            "properties": {
+              "baseUrl": {
+                "type": "string",
+                "format": "url",
+                "default": "https://router.huggingface.co/v1"
+              },
+              "hubBaseUrl": {
+                "type": "string",
+                "format": "url"
+              },
+              "inferenceProvider": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "connectForm": {
+            "fields": [
+              {
+                "key": "apiKey",
+                "kind": "secret",
+                "target": "credential",
+                "label": {
+                  "message": "provider.fields.apiKey.label"
+                },
+                "description": {
+                  "message": "provider.fields.apiKey.description"
+                },
+                "placeholder": {
+                  "message": "provider.fields.apiKey.placeholder"
+                },
+                "required": true,
+                "envHint": "HF_TOKEN",
+                "helpUrl": "https://huggingface.co/settings/tokens"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

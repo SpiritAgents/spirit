@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -79,7 +81,7 @@ function builtInEntryContentDir(entry: MarketplaceExtensionEntry, registryRoot?:
 
 export interface EnsureBuiltInExtensionsRequest {
   spiritDataDir: string;
-  hostKind: ExtensionHostKind;
+  hostKind?: ExtensionHostKind;
   manager: Pick<HostExtensionManager, "list">;
   /** Test-only override for the built-in registry root. */
   registryRoot?: string;
@@ -87,7 +89,7 @@ export interface EnsureBuiltInExtensionsRequest {
 
 export interface ListMarketplaceCatalogRequest {
   spiritDataDir: string;
-  hostKind: ExtensionHostKind;
+  hostKind?: ExtensionHostKind;
   locale?: string;
   /** Test-only override for the built-in registry root. */
   registryRoot?: string;
@@ -95,7 +97,7 @@ export interface ListMarketplaceCatalogRequest {
 
 export interface InstallBuiltInExtensionRequest {
   spiritDataDir: string;
-  hostKind: ExtensionHostKind;
+  hostKind?: ExtensionHostKind;
   extensionId: string;
   /** Test-only override for the built-in registry root. */
   registryRoot?: string;
@@ -108,12 +110,12 @@ export interface InstallBuiltInExtensionRequest {
  *   with ENOENT/ENOTEMPTY (observed: three overlapping ensures in one Desktop
  *   main process). The queue also lets each ensure re-list installed state,
  *   so two racing ensures over a not-yet-installed entry take fresh-install
- *   then recopy, rather than the second one failing on "already exists".
- * - Cross-process (mkdir lock): the Desktop host and the daemon share
- *   `<dataDir>/extensions/<host>/` and both seed at startup. mkdir is atomic
- *   across processes; the pid file lets a waiter break the lock when the
- *   holder crashed mid-ensure. On timeout the ensure proceeds anyway: the
- *   recopy is idempotent and a wedged lock must not block host startup.
+ *   then skip/recopy, rather than the second one failing on "already exists".
+ * - Cross-process (mkdir lock): all hosts share `<dataDir>/extensions/` and
+ *   both seed at startup. mkdir is atomic across processes; the pid file lets
+ *   a waiter break the lock when the holder crashed mid-ensure. On timeout the
+ *   ensure proceeds anyway: the recopy is idempotent and a wedged lock must
+ *   not block host startup.
  */
 let ensureBuiltInQueue: Promise<unknown> = Promise.resolve();
 
@@ -121,9 +123,7 @@ export async function ensureBuiltInExtensions(
   request: EnsureBuiltInExtensionsRequest,
 ): Promise<readonly HostInstalledExtension[]> {
   const run = ensureBuiltInQueue.then(async () => {
-    const release = await acquireBuiltInEnsureLock(
-      builtInEnsureLockDir(request.spiritDataDir, request.hostKind),
-    );
+    const release = await acquireBuiltInEnsureLock(builtInEnsureLockDir(request.spiritDataDir));
     try {
       return await ensureBuiltInExtensionsInner(request);
     } finally {
@@ -137,10 +137,10 @@ export async function ensureBuiltInExtensions(
 const BUILT_IN_ENSURE_LOCK_RETRY_MS = 25;
 const BUILT_IN_ENSURE_LOCK_TIMEOUT_MS = 10_000;
 
-function builtInEnsureLockDir(spiritDataDir: string, hostKind: ExtensionHostKind): string {
+function builtInEnsureLockDir(spiritDataDir: string): string {
   // Outside extensions/: a lock dir inside the install tree would be scanned
   // as a source directory when listing installed extensions.
-  return path.join(spiritDataDir, ".locks", `built-in-ensure-${hostKind}`);
+  return path.join(spiritDataDir, ".locks", "built-in-ensure");
 }
 
 async function acquireBuiltInEnsureLock(lockDir: string): Promise<() => Promise<void>> {
@@ -194,21 +194,71 @@ function isProcessAlive(pid: number): boolean {
   }
 }
 
+/** Deterministic SHA-256 fingerprint over bundled directory files + entry metadata/icon. */
+export async function computeBuiltInEntryContentHash(
+  entry: MarketplaceExtensionEntry,
+  registryRoot?: string,
+): Promise<string> {
+  const root = registryRoot ?? resolveBuiltInRegistryRoot();
+  const contentDir = builtInEntryContentDir(entry, root);
+  const hash = createHash("sha256");
+  hash.update("entry\0");
+  hash.update(JSON.stringify(entry));
+  hash.update("\0");
+  if (entry.icon) {
+    const iconPath = path.join(root, ...entry.icon.split("/"));
+    if (existsSync(iconPath)) {
+      hash.update("icon\0");
+      hash.update(await readFile(iconPath));
+      hash.update("\0");
+    }
+  }
+  const files = await collectRelativeFilePaths(contentDir);
+  for (const relativePath of files) {
+    hash.update("file\0");
+    hash.update(relativePath);
+    hash.update("\0");
+    hash.update(await readFile(path.join(contentDir, ...relativePath.split("/"))));
+    hash.update("\0");
+  }
+  return hash.digest("hex");
+}
+
+async function collectRelativeFilePaths(rootDir: string, prefix = ""): Promise<string[]> {
+  if (!existsSync(rootDir)) {
+    return [];
+  }
+  const dirPath = prefix ? path.join(rootDir, ...prefix.split("/")) : rootDir;
+  const entries = await readdir(dirPath, { withFileTypes: true });
+  entries.sort((left, right) => left.name.localeCompare(right.name, "en"));
+  const files: string[] = [];
+  for (const entry of entries) {
+    const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) {
+      files.push(...(await collectRelativeFilePaths(rootDir, relative)));
+    } else if (entry.isFile()) {
+      files.push(relative);
+    }
+  }
+  return files;
+}
+
 /**
  * Install every `defaultInstalled` entry of the built-in registry, and
- * reinstall already-installed built-ins from the bundled registry on every
- * ensure (no version gate: built-in edits often keep the same version).
- * Removal tombstones are honored for seeding.
+ * refresh already-installed built-ins only when version or contentHash
+ * changed so unchanged ESM modules keep their `installedAtUnixMs` and avoid
+ * unnecessary dispose/re-import cycles. Removal tombstones are honored for
+ * seeding.
  */
 async function ensureBuiltInExtensionsInner(
   request: EnsureBuiltInExtensionsRequest,
 ): Promise<readonly HostInstalledExtension[]> {
-  const { spiritDataDir, hostKind } = request;
+  const { spiritDataDir } = request;
   const state = await loadBuiltInState(spiritDataDir);
   const removed = new Set(state.removedExtensionIds.map((id) => id.toLowerCase()));
   const installed = await request.manager.list();
   const installedById = new Map(installed.map((item) => [item.id, item]));
-  const installedDirectoryNames = await listInstalledBuiltInDirectoryNames(spiritDataDir, hostKind);
+  const installedDirectoryNames = await listInstalledBuiltInDirectoryNames(spiritDataDir);
 
   const index = await readBuiltInMarketplaceIndex(request.registryRoot);
   const source = builtInMarketplaceSourceRecord(index, request.registryRoot);
@@ -216,19 +266,21 @@ async function ensureBuiltInExtensionsInner(
   const seeded: HostInstalledExtension[] = [];
 
   for (const entry of index.extensions) {
-    if (!entry.manifest.supportedHosts.includes(hostKind)) {
-      continue;
-    }
     const id = composeExtensionId(source.id, entry.name);
     const installedItem = installedById.get(id);
     if (installedItem || installedDirectoryNames.has(entry.name)) {
-      // Recopy even when the marketplace version is unchanged. Built-in
-      // edits (MCP server stubs, hints, assets) usually keep the same
-      // version, so a version gate would leave the installed tree stale.
+      const contentHash = await computeBuiltInEntryContentHash(entry, request.registryRoot);
+      if (
+        installedItem &&
+        installedItem.manifest.version === entry.version &&
+        installedItem.contentHash === contentHash
+      ) {
+        continue;
+      }
       seeded.push(
         await installMarketplaceExtensionEntry(
-          { spiritDataDir, hostKind },
-          { source, registryRoot, entry, replaceExisting: true },
+          { spiritDataDir, ...(request.hostKind ? { hostKind: request.hostKind } : {}) },
+          { source, registryRoot, entry, replaceExisting: true, contentHash },
         ),
       );
       continue;
@@ -236,10 +288,11 @@ async function ensureBuiltInExtensionsInner(
     if (entry.defaultInstalled === false || removed.has(id.toLowerCase())) {
       continue;
     }
+    const contentHash = await computeBuiltInEntryContentHash(entry, request.registryRoot);
     seeded.push(
       await installMarketplaceExtensionEntry(
-        { spiritDataDir, hostKind },
-        { source, registryRoot, entry },
+        { spiritDataDir, ...(request.hostKind ? { hostKind: request.hostKind } : {}) },
+        { source, registryRoot, entry, contentHash },
       ),
     );
   }
@@ -247,11 +300,8 @@ async function ensureBuiltInExtensionsInner(
   return seeded;
 }
 
-async function listInstalledBuiltInDirectoryNames(
-  spiritDataDir: string,
-  hostKind: ExtensionHostKind,
-): Promise<Set<string>> {
-  const paths = resolveExtensionPaths({ spiritDataDir, hostKind });
+async function listInstalledBuiltInDirectoryNames(spiritDataDir: string): Promise<Set<string>> {
+  const paths = resolveExtensionPaths({ spiritDataDir });
   try {
     const entries = await readdir(path.join(paths.extensionsDir, BUILT_IN_MARKETPLACE_SOURCE_ID), {
       withFileTypes: true,
@@ -265,10 +315,10 @@ async function listInstalledBuiltInDirectoryNames(
 export async function listMarketplaceCatalog(
   request: ListMarketplaceCatalogRequest,
 ): Promise<readonly HostMarketplaceCatalogItem[]> {
-  const { spiritDataDir, hostKind } = request;
+  const { spiritDataDir } = request;
   const installed = await listInstalledExtensions({
     spiritDataDir,
-    hostKind,
+    ...(request.hostKind ? { hostKind: request.hostKind } : {}),
     ...(request.locale ? { locale: request.locale } : {}),
   });
   const installedById = new Map(installed.map((item) => [item.id, item]));
@@ -279,9 +329,6 @@ export async function listMarketplaceCatalog(
   const source = builtInMarketplaceSourceRecord(index, request.registryRoot);
 
   for (const entry of index.extensions) {
-    if (!entry.manifest.supportedHosts.includes(hostKind)) {
-      continue;
-    }
     const id = composeExtensionId(source.id, entry.name);
     const installedItem = installedById.get(id);
     if (installedItem) {
@@ -339,14 +386,13 @@ export async function installBuiltInExtension(
   if (!entry) {
     throw new Error(`Unknown built-in extension: ${extensionId}`);
   }
-  if (!entry.manifest.supportedHosts.includes(request.hostKind)) {
-    throw new Error(
-      `Built-in extension ${entry.name} does not support the ${request.hostKind} host.`,
-    );
-  }
 
+  const contentHash = await computeBuiltInEntryContentHash(entry, request.registryRoot);
   return installMarketplaceExtensionEntry(
-    { spiritDataDir: request.spiritDataDir, hostKind: request.hostKind },
-    { source, registryRoot: builtInRegistryRoot(request.registryRoot), entry },
+    {
+      spiritDataDir: request.spiritDataDir,
+      ...(request.hostKind ? { hostKind: request.hostKind } : {}),
+    },
+    { source, registryRoot: builtInRegistryRoot(request.registryRoot), entry, contentHash },
   );
 }

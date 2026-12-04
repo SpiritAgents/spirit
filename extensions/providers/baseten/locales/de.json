@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Baseten",
+    "description": "Beliebige Modelle über die Baseten-API verwenden.",
+    "keywords": {
+      "baseten": "baseten",
+      "inference": "inferenz",
+      "provider": "anbieter"
+    }
+  },
+  "provider": {
+    "displayName": "Baseten",
+    "fields": {
+      "apiKey": {
+        "label": "API-Schlüssel",
+        "description": "Ihr Baseten-API-Schlüssel.",
+        "placeholder": "API-Schlüssel eingeben"
+      }
+    }
+  }
+}

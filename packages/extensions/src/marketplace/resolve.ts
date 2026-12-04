@@ -24,7 +24,7 @@ import {
 /** Host-side context for marketplace reads and installs. */
 export interface MarketplaceHostContext {
   spiritDataDir: string;
-  hostKind: ExtensionHostKind;
+  hostKind?: ExtensionHostKind;
   locale?: string | (() => string);
   fetchImpl?: MarketplaceIndexFetch;
   gitRunner?: MarketplaceGitRunner;

@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Groq",
+    "description": "Groq API で任意のモデルを使用します。",
+    "keywords": {
+      "groq": "groq",
+      "inference": "推論",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "Groq",
+    "fields": {
+      "apiKey": {
+        "label": "API キー",
+        "description": "Groq の API キーを入力します。",
+        "placeholder": "gsk_"
+      }
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "腾讯 TokenHub",
+    "description": "通过腾讯 TokenHub 使用混元等模型。",
+    "keywords": {
+      "tencent": "tencent",
+      "tokenhub": "tokenhub",
+      "provider": "提供商"
+    }
+  },
+  "provider": {
+    "displayName": "腾讯 TokenHub",
+    "fields": {
+      "site": {
+        "label": "API 区域",
+        "description": "选择 Tencent TokenHub 的区域接口端点。",
+        "options": {
+          "cn": "广州（tokenhub.tencentmaas.com）",
+          "intl": "新加坡（tokenhub-intl.tencentmaas.com）"
+        }
+      },
+      "apiKey": {
+        "label": "API 密钥",
+        "description": "你的 Tencent TokenHub API 密钥。",
+        "placeholder": "输入 API 密钥"
+      }
+    }
+  }
+}

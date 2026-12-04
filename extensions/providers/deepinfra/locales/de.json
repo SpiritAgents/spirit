@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "DeepInfra",
+    "description": "Beliebige Modelle über die DeepInfra-API verwenden.",
+    "keywords": {
+      "deepinfra": "deepinfra",
+      "inference": "inferenz",
+      "provider": "anbieter"
+    }
+  },
+  "provider": {
+    "displayName": "DeepInfra",
+    "fields": {
+      "apiKey": {
+        "label": "API-Schlüssel",
+        "description": "Ihr DeepInfra-API-Schlüssel.",
+        "placeholder": "DeepInfra-API-Schlüssel eingeben"
+      }
+    }
+  }
+}

@@ -95,34 +95,108 @@ impl RuntimeHandle {
         self.backend.resolve_active_skill(skill)
     }
 
-    pub fn preview_models(&mut self, request: Value) -> Result<Value> {
-        self.backend.preview_models(request)
+    pub fn reload_config_from_daemon(&mut self) -> Result<AppConfig> {
+        self.backend.reload_config_from_daemon()
     }
 
-    pub fn build_model_display_titles(
+    pub fn provider_list_catalog(
         &mut self,
-        profiles: &[crate::model_registry::ModelProfile],
-    ) -> Result<std::collections::HashMap<String, String>> {
-        self.backend.build_model_display_titles(profiles)
+        locale: Option<&str>,
+    ) -> Result<crate::host_protocol::ProviderListCatalogResponse> {
+        self.backend.provider_list_catalog(locale)
     }
 
-    pub fn add_model(&mut self, request: Value) -> Result<AppConfig> {
-        self.backend.add_model(request)
-    }
-
-    pub fn update_config(&mut self, request: Value) -> Result<AppConfig> {
-        self.backend.update_config(request)
-    }
-
-    pub fn add_provider_models(&mut self, request: Value) -> Result<AppConfig> {
-        self.backend.add_provider_models(request)
-    }
-
-    pub fn remove_model(
+    pub fn provider_list_instances(
         &mut self,
-        model_ref: &crate::model_registry::ModelRef,
-    ) -> Result<AppConfig> {
-        self.backend.remove_model(model_ref)
+        locale: Option<&str>,
+    ) -> Result<crate::host_protocol::ProviderListInstancesResponse> {
+        self.backend.provider_list_instances(locale)
+    }
+
+    pub fn provider_connect(
+        &mut self,
+        request: &crate::host_protocol::ProviderConnectRequest,
+    ) -> Result<crate::host_protocol::ProviderConnectResponse> {
+        self.backend.provider_connect(request)
+    }
+
+    pub fn provider_update_instance(
+        &mut self,
+        request: &crate::host_protocol::ProviderUpdateInstanceRequest,
+    ) -> Result<crate::host_protocol::ProviderUpdateInstanceResponse> {
+        self.backend.provider_update_instance(request)
+    }
+
+    pub fn provider_disconnect(
+        &mut self,
+        request: &crate::host_protocol::ProviderDisconnectRequest,
+    ) -> Result<crate::host_protocol::ProviderDisconnectResponse> {
+        self.backend.provider_disconnect(request)
+    }
+
+    pub fn provider_test_connection(
+        &mut self,
+        instance_id: &str,
+    ) -> Result<crate::host_protocol::ProviderTestConnectionResponse> {
+        self.backend.provider_test_connection(instance_id)
+    }
+
+    pub fn provider_models_list(
+        &mut self,
+        instance_id: &str,
+    ) -> Result<crate::host_protocol::ProviderModelsListResponse> {
+        self.backend.provider_models_list(instance_id)
+    }
+
+    pub fn provider_models_refresh(
+        &mut self,
+        instance_id: &str,
+        force: bool,
+    ) -> Result<crate::host_protocol::ProviderModelsRefreshResponse> {
+        self.backend.provider_models_refresh(instance_id, force)
+    }
+
+    pub fn provider_models_add(
+        &mut self,
+        request: &crate::host_protocol::ProviderModelsAddRequest,
+    ) -> Result<crate::host_protocol::ProviderModelsAddResponse> {
+        self.backend.provider_models_add(request)
+    }
+
+    pub fn provider_models_remove(
+        &mut self,
+        instance_id: &str,
+        model_name: &str,
+    ) -> Result<crate::host_protocol::ProviderModelsRemoveResponse> {
+        self.backend.provider_models_remove(instance_id, model_name)
+    }
+
+    pub fn provider_models_update(
+        &mut self,
+        request: &crate::host_protocol::ProviderModelsUpdateRequest,
+    ) -> Result<crate::host_protocol::ProviderModelsUpdateResponse> {
+        self.backend.provider_models_update(request)
+    }
+
+    pub fn provider_auth_begin(
+        &mut self,
+        request: &crate::host_protocol::ProviderAuthBeginRequest,
+    ) -> Result<crate::host_protocol::ProviderAuthBeginResponse> {
+        self.backend.provider_auth_begin(request)
+    }
+
+    pub fn provider_auth_poll(
+        &mut self,
+        request: &crate::host_protocol::ProviderAuthPollRequest,
+    ) -> Result<crate::host_protocol::ProviderAuthPollResponse> {
+        self.backend.provider_auth_poll(request)
+    }
+
+    pub fn provider_auth_cancel(
+        &mut self,
+        session_id: &str,
+    ) -> Result<crate::host_protocol::ProviderAuthCancelResponse> {
+        self.backend.provider_auth_cancel(session_id)
     }
 
     pub fn fork_archive(

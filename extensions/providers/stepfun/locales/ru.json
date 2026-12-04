@@ -1,0 +1,42 @@
+{
+  "metadata": {
+    "displayName": "StepFun",
+    "description": "Используйте модели Step через API StepFun.",
+    "keywords": {
+      "stepfun": "stepfun",
+      "multimodal": "мультимодальный",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "StepFun",
+    "fields": {
+      "billingPlan": {
+        "label": "Тарифный План",
+        "description": "Выберите стандартные конечные точки или Step Plan.",
+        "options": {
+          "standard": "Стандартный",
+          "stepPlan": "Step Plan"
+        }
+      },
+      "site": {
+        "label": "Регион API",
+        "description": "Выберите региональную конечную точку API StepFun.",
+        "options": {
+          "intl": "Международный (api.stepfun.ai)",
+          "cn": "Китай (api.stepfun.com)"
+        }
+      },
+      "apiKey": {
+        "label": "API-ключ",
+        "description": "Ваш API-ключ StepFun.",
+        "placeholder": "sk-"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "Поиск StepFun"
+    }
+  }
+}

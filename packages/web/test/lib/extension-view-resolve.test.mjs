@@ -14,7 +14,7 @@ const enabled = {
   directoryPath: "/tmp/ext",
   manifest: {
     contributes: {
-      desktop: {
+      ui: {
         views: [{ id: "main", path: "ui/view.html" }],
       },
     },

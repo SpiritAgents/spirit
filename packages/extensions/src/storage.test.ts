@@ -103,7 +103,7 @@ test("the Secret lock serializes independent processes", async () => {
   );
   try {
     await writeFile(counterPath, "0", "utf8");
-    const lockDirectory = join(spiritDataDir, "extensions", "desktop", "extension-state");
+    const lockDirectory = join(spiritDataDir, "extensions", "extension-state");
     await mkdir(lockDirectory, { recursive: true });
     await writeFile(
       join(lockDirectory, "ext-cGVyc29uYWwvZGVtbw-credentials.lock"),
@@ -137,9 +137,8 @@ test("releasing a Secret lock cannot remove another owner's replacement", async 
     const lockPath = join(
       spiritDataDir,
       "extensions",
-      "desktop",
       "extension-state",
-      "ext-cGVyc29uYWwvZGVtbw-credentials.lock",
+      "ext-cGVyc29uYWwvZGVtbw-Y3JlZGVudGlhbHM.lock",
     );
     let release!: () => void;
     const entered = withExtensionSecretLock(context, "personal/demo", "credentials", async () => {
@@ -194,7 +193,6 @@ test("a revision publish failure still runs the local Secret notification", asyn
     const revisionDirectory = join(
       spiritDataDir,
       "extensions",
-      "desktop",
       "extension-state",
       "ext-cGVyc29uYWwvZGVtbw.secrets-revision.json",
     );

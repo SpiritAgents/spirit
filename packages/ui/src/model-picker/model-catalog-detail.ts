@@ -69,17 +69,8 @@ export function modelHasCatalogDetail(entry: ModelCatalogEntry | undefined): boo
   if (entry.displayName?.trim()) {
     return true;
   }
-  // The upstream identity fact is display metadata for aggregator routes.
-  if (entry.upstreamProvider?.trim()) {
-    return true;
-  }
   // Declared service tiers feed the picker's tier control even without other display detail.
-  if (
-    entry.serviceTiers &&
-    (Array.isArray(entry.serviceTiers)
-      ? entry.serviceTiers.length > 0
-      : Object.keys(entry.serviceTiers).length > 0)
-  ) {
+  if (entry.serviceTiers && entry.serviceTiers.length > 0) {
     return true;
   }
   if (entry.description?.trim()) {
@@ -186,7 +177,8 @@ export function modelCatalogDisplayTitle(
 ): string {
   return runtime.resolveModelDisplayTitle({
     modelId: model.name,
-    catalogDisplayName: catalogEntry?.displayName,
+    catalogDisplayName:
+      model.displayName ?? model.profile?.displayName ?? catalogEntry?.displayName,
     preserveRawIdWithoutCatalogDisplayName: modelIdPreservesRawDisplayTitle(model.name),
   });
 }
@@ -212,7 +204,13 @@ export function modelCatalogHasDetailBody(input: {
   model: ModelPickerModelProfile;
   catalogEntry?: ModelCatalogEntry;
 }): boolean {
-  if (input.catalogEntry?.description?.trim()) {
+  if ((input.model.profile?.description ?? input.catalogEntry?.description)?.trim()) {
+    return true;
+  }
+  if (
+    input.model.profile?.dataPolicy !== undefined ||
+    input.model.profile?.audioInputSupport !== undefined
+  ) {
     return true;
   }
   if (
@@ -225,14 +223,17 @@ export function modelCatalogHasDetailBody(input: {
     return true;
   }
   const contextLength =
+    parseModelContextLength(input.model.profile?.contextLength) ??
     parseModelContextLength(input.model.contextLength) ??
     parseModelContextLength(input.catalogEntry?.contextLength);
   const maxCompletionTokens =
-    input.catalogEntry?.outputLimit ?? input.catalogEntry?.maxCompletionTokens;
+    input.model.profile?.outputLimit ??
+    input.model.outputLimit ??
+    input.catalogEntry?.outputLimit ??
+    input.catalogEntry?.maxCompletionTokens;
+  const pricing = input.model.profile?.pricing ?? input.catalogEntry?.pricing;
   return (
-    contextLength !== undefined ||
-    maxCompletionTokens !== undefined ||
-    pricingHasAnyValue(input.catalogEntry?.pricing)
+    contextLength !== undefined || maxCompletionTokens !== undefined || pricingHasAnyValue(pricing)
   );
 }
 

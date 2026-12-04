@@ -1,0 +1,42 @@
+{
+  "metadata": {
+    "displayName": "StepFun",
+    "description": "Usa modelos Step a través de la API de StepFun.",
+    "keywords": {
+      "stepfun": "stepfun",
+      "multimodal": "multimodal",
+      "provider": "proveedor"
+    }
+  },
+  "provider": {
+    "displayName": "StepFun",
+    "fields": {
+      "billingPlan": {
+        "label": "Plan de Facturación",
+        "description": "Elige entre los puntos de enlace estándar y Step Plan.",
+        "options": {
+          "standard": "Estándar",
+          "stepPlan": "Step Plan"
+        }
+      },
+      "site": {
+        "label": "Región de la API",
+        "description": "Elige el punto de enlace regional de la API de StepFun.",
+        "options": {
+          "intl": "Internacional (api.stepfun.ai)",
+          "cn": "China (api.stepfun.com)"
+        }
+      },
+      "apiKey": {
+        "label": "Clave API",
+        "description": "Tu clave API de StepFun.",
+        "placeholder": "sk-"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "Búsqueda de StepFun"
+    }
+  }
+}

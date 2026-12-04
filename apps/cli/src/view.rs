@@ -3,6 +3,9 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::ask_questions::AskQuestionsRequest;
+use crate::host_protocol::{
+    ConnectFormFieldKind, ConnectFormFieldTarget, ProviderContributionSummary,
+};
 use crate::model_registry::AppConfig;
 use crate::ports::SubagentSessionStatus;
 use crate::session::PendingMcpResource;
@@ -101,10 +104,36 @@ pub struct WorkspaceCapabilityTrustHookView {
     pub resolved_path: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ModelAddFieldBinding {
+    ProviderSelect,
+    AddMode,
+    ConnectField {
+        key: String,
+        kind: ConnectFormFieldKind,
+        target: ConnectFormFieldTarget,
+    },
+    ManualModelName,
+    ManualContextLength,
+    AuthNotice,
+}
+
 #[derive(Clone, Debug)]
 pub enum BottomFormKind {
     McpAdd,
-    ModelAdd,
+    ModelAdd {
+        catalog: Vec<ProviderContributionSummary>,
+        provider_index: usize,
+        values: HashMap<String, serde_json::Value>,
+        add_mode_bulk: bool,
+        manual_model_name: String,
+        manual_context_length: String,
+        bindings: Vec<ModelAddFieldBinding>,
+    },
+    ProviderAuth {
+        session_id: String,
+        provider_display_name: String,
+    },
     AskQuestions {
         request_id: Option<String>,
         tool_call_id: String,
@@ -386,6 +415,28 @@ pub struct TodoStripView {
     pub completed_count: usize,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ModelPickerItemView {
+    pub provider_id: String,
+    pub provider_label: String,
+    pub name: String,
+    pub display_title: String,
+    pub instance_status: String,
+    pub unavailable_reason: Option<String>,
+    pub profile_source: String,
+    pub delisted: bool,
+    pub effort: Option<String>,
+    pub supported_efforts: Vec<String>,
+    pub thinking_enabled: Option<bool>,
+    pub thinking_switchable: bool,
+    pub thinking_default_on: bool,
+    pub service_tier: Option<String>,
+    pub supported_service_tiers: Vec<String>,
+    pub mode: Option<String>,
+    pub supported_modes: Vec<String>,
+    pub knobs_error: Option<String>,
+}
+
 #[derive(Clone, Debug)]
 pub struct TuiViewModel {
     pub input: String,
@@ -409,7 +460,7 @@ pub struct TuiViewModel {
     pub fork_picker: Option<ForkPickerView>,
     pub model_picker_active: bool,
     pub model_picker_index: usize,
-    pub model_display_titles: std::collections::HashMap<String, String>,
+    pub model_picker_items: Vec<ModelPickerItemView>,
     pub language_picker_active: bool,
     pub language_picker_index: usize,
     pub approval_picker_active: bool,

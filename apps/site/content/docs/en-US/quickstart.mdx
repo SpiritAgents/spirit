@@ -73,13 +73,13 @@ You need an API key from a provider you already use (or sign in with ChatGPT OAu
   </Tab>
   <Tab value="CLI">
 
-In the TUI, run `/model add` to open the interactive connect wizard. To add a model non-interactively from the shell, pass `<name>` and provider flags:
+In the TUI, run `/model add` to open the interactive connect wizard. To add a model from the shell, pass `<name>` and `--provider <id>` (secrets are prompted interactively or bound to an environment variable — never passed as CLI arguments):
 
 ```bash
-spirit model add <name> --provider <id> --key <key>
+spirit model add <name> --provider <id> --credential-env apiKey=<ENV_VAR>
 ```
 
-`SPIRIT_API_KEY` and `SPIRIT_API_BASE` override the stored key and base URL for that process when you need a one-off.
+Pass `--option key=value` for provider-specific fields (such as site, region, or base URL), or omit `--credential-env` to enter the credential interactively and store it in the keyring.
 
   </Tab>
 </Tabs>

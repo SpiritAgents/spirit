@@ -1,0 +1,42 @@
+{
+  "metadata": {
+    "displayName": "StepFun",
+    "description": "Use Step models through the StepFun API.",
+    "keywords": {
+      "stepfun": "stepfun",
+      "multimodal": "multimodal",
+      "provider": "provider"
+    }
+  },
+  "provider": {
+    "displayName": "StepFun",
+    "fields": {
+      "billingPlan": {
+        "label": "Billing Plan",
+        "description": "Choose between standard pay-as-you-go endpoints and Step Plan.",
+        "options": {
+          "standard": "Standard",
+          "stepPlan": "Step Plan"
+        }
+      },
+      "site": {
+        "label": "API Region",
+        "description": "Choose the StepFun regional API endpoint.",
+        "options": {
+          "intl": "International (api.stepfun.ai)",
+          "cn": "China (api.stepfun.com)"
+        }
+      },
+      "apiKey": {
+        "label": "API Key",
+        "description": "Your StepFun API key.",
+        "placeholder": "sk-"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "StepFun Search"
+    }
+  }
+}

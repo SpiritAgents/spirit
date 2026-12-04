@@ -100,7 +100,7 @@ pub struct TuiShell {
     session_title_source: Option<String>,
     model_picker_active: bool,
     model_picker_index: usize,
-    model_display_titles: HashMap<String, String>,
+    model_picker_items: Vec<crate::view::ModelPickerItemView>,
     language_picker_active: bool,
     language_picker_index: usize,
     approval_picker_active: bool,
@@ -211,7 +211,7 @@ impl TuiShell {
             session_title_source: None,
             model_picker_active: false,
             model_picker_index: 0,
-            model_display_titles: HashMap::new(),
+            model_picker_items: Vec::new(),
             language_picker_active: false,
             language_picker_index: 0,
             approval_picker_active: false,
@@ -409,6 +409,7 @@ impl TuiShell {
     pub fn poll_runtime(&mut self) {
         self.runtime.poll();
         self.apply_runtime_events();
+        self.poll_pending_provider_auth();
         self.sync_workspace_capability_trust_prompt();
         self.sync_mcp_status();
         self.refresh_active_subagent_view();
@@ -452,6 +453,7 @@ impl TuiShell {
     /// Leaves the daemon session when the TUI exits, so a session that never
     /// received a turn does not stay behind in the session store.
     pub fn shutdown(&mut self) {
+        self.cancel_pending_provider_auth();
         self.deny_pending_workspace_trust_on_shutdown();
         self.push_pending_timeline();
         self.runtime.close_session();
@@ -604,42 +606,14 @@ impl TuiShell {
         slash::handle_command(self, message);
     }
 
-    fn apply_model_add_and_switch(
-        &mut self,
-        name: &str,
-        parsed: &bottom_form::ParsedModelAddForm,
-    ) -> Result<(), String> {
-        if self.runtime.config().has_model_name(name) {
-            return Err(t!("tui.model_add.duplicate", name = name).into_owned());
-        }
-        let mut request = forms::provider_request(parsed);
-        request["name"] = serde_json::Value::String(name.to_string());
-        if let Some(context_length) = parsed.context_length {
-            request["contextLength"] = serde_json::Value::from(context_length);
-        }
-        let updated = self
-            .runtime
-            .add_model(request)
-            .map_err(|err| err.to_string())?;
-        self.runtime.replace_config(updated);
-        self.apply_runtime_events();
-        Ok(())
-    }
-
     fn switch_ui_locale(&mut self, locale_code: &str) {
         let normalized = locale::normalize_ui_locale(locale_code);
         let locale_name = locale::language_display_name(&normalized);
-        let current = self.runtime.config().clone();
-        let request = serde_json::json!({
-            "activeModel": current.active_model,
-            "apiBase": current
-                .active_model_profile()
-                .map(|profile| profile.api_base)
-                .unwrap_or_default(),
-            "uiLocale": normalized,
-        });
-        match self.runtime.update_config(request) {
-            Ok(updated) => {
+        let mut config = self.runtime.config().clone();
+        config.ui_locale = Some(normalized);
+        match self.config_store.save(&config) {
+            Ok(()) => {
+                let updated = self.runtime.reload_config_from_daemon().unwrap_or(config);
                 locale::apply_ui_locale(&updated);
                 self.runtime.replace_config(updated);
                 self.messages.push(ThreadMessage {

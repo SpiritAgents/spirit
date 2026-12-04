@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Mistral",
+    "description": "通过 Mistral API 使用 Mistral 等模型。",
+    "keywords": {
+      "mistral": "mistral",
+      "chat": "对话",
+      "provider": "提供商"
+    }
+  },
+  "provider": {
+    "displayName": "Mistral",
+    "fields": {
+      "apiKey": {
+        "label": "API 密钥",
+        "description": "你的 Mistral API 密钥。",
+        "placeholder": "输入 API 密钥"
+      }
+    }
+  }
+}

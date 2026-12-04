@@ -55,7 +55,7 @@ import {
   type HostAutomationDefinition,
   type HostAutomationTrigger,
 } from "@spiritagent/automations";
-import type { ModelReasoningEffort } from "@spiritagent/agent-core/reasoning-effort";
+import type { EffortToken } from "@spiritagent/provider";
 import type { ModelRef } from "@spiritagent/config";
 import {
   resolveInstructionPaths,
@@ -196,7 +196,7 @@ export { normalizeApprovalLevel, type ApprovalLevel };
 export interface HostAutomationCreateDefaults {
   workspaceRoot: string;
   modelRef: ModelRef;
-  reasoningEffort?: ModelReasoningEffort;
+  reasoningEffort?: EffortToken;
 }
 
 export interface NodeHostToolServiceOptions {

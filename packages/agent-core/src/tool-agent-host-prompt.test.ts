@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { buildToolAgentHostPrompt, buildToolAgentMessages } from "./tool-agent.js";
-import { rebuildOpenAiToolAgentStateAfterCompaction } from "./openai/tool-agent-helpers.js";
+import { rebuildLlmToolAgentStateAfterCompaction } from "./tool-agent-helpers.js";
 
 test("buildToolAgentHostPrompt points product questions at the official site", () => {
   const prompt = buildToolAgentHostPrompt("test-model", "test-provider");
@@ -121,7 +121,7 @@ test("buildToolAgentMessages orders static sections before session-toggleable an
   }
 });
 
-test("rebuildOpenAiToolAgentStateAfterCompaction preserves host UI guidance before dynamic blocks", () => {
+test("rebuildLlmToolAgentStateAfterCompaction preserves host UI guidance before dynamic blocks", () => {
   const initialMessages = buildToolAgentMessages({
     historyMessages: [],
     model: "test-model",
@@ -133,7 +133,7 @@ test("rebuildOpenAiToolAgentStateAfterCompaction preserves host UI guidance befo
     steps: 2,
   };
 
-  const rebuilt = rebuildOpenAiToolAgentStateAfterCompaction(
+  const rebuilt = rebuildLlmToolAgentStateAfterCompaction(
     [
       {
         role: "system",

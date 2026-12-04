@@ -13,6 +13,7 @@ import type {
 import { MessageCard } from "@/components/conversation/message-card";
 import { MessageTurnActions } from "@/components/conversation/message-turn-actions";
 import { segmentsToAttachments, segmentsToPlainText } from "@spiritagent/ui/composer";
+import { modelRefsEqual, type ModelEffortSelection } from "@spiritagent/ui/model-picker";
 import { conversationMessageStableId } from "@/lib/conversation-list-scope";
 import {
   shouldShowContinueToolbarOnProcessGroup,
@@ -113,9 +114,10 @@ export type ConversationListProps = {
   ) => void;
   messageRewindComposerEnabled: boolean;
   rewindRichInputRef: RefObject<ComposerRichInputHandle | null>;
-  models: DesktopSnapshot["config"]["models"];
-  catalogHints: DesktopSnapshot["config"]["modelCatalogHints"] | undefined;
-  providerPresets?: DesktopSnapshot["config"]["providerPickerPresets"];
+  models: readonly import("@spiritagent/ui/model-picker").ModelPickerModelProfile[];
+  catalogHints: readonly import("@spiritagent/ui/model-picker").ModelCatalogHint[] | undefined;
+  providers?: readonly import("@spiritagent/ui/model-picker").ProviderEntryMeta[];
+  providerCatalog?: readonly import("@spiritagent/ui/model-picker").ProviderPickerCatalogRow[];
   activeModel: ModelRef;
   agentMode: DesktopAgentMode;
   onOpenSubagentViewer: ((toolCallId: string) => void) | undefined;
@@ -165,7 +167,8 @@ export function ConversationList({
   rewindRichInputRef,
   models,
   catalogHints,
-  providerPresets,
+  providers,
+  providerCatalog,
   activeModel,
   agentMode,
   onOpenSubagentViewer,
@@ -212,6 +215,8 @@ export function ConversationList({
   // useCallback-wrapped methods before using them as dependencies.
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
+  const activeModelRef = useRef(activeModel);
+  activeModelRef.current = activeModel;
 
   const {
     continueAssistantCompletion,
@@ -220,6 +225,9 @@ export function ConversationList({
     reorderQueuedUserTurn,
     sendQueuedUserTurnNow,
     removeQueuedUserTurn,
+    setActiveModel,
+    setModelEffort,
+    setModelMode,
   } = runtime;
 
   const handleContinueMessage = useCallback(
@@ -271,6 +279,26 @@ export function ConversationList({
     }
     void navigator.clipboard.writeText(text);
   }, []);
+  const handleModelEffortSelect = useCallback(
+    (ref: ModelRef, effort: ModelEffortSelection) => {
+      void setModelEffort(ref, effort).then((ok) => {
+        if (ok && !modelRefsEqual(activeModelRef.current, ref)) {
+          setActiveModel(ref);
+        }
+      });
+    },
+    [setActiveModel, setModelEffort],
+  );
+  const handleModelModeSelect = useCallback(
+    (ref: ModelRef, mode: string | undefined) => {
+      void setModelMode(ref, mode).then((ok) => {
+        if (ok && !modelRefsEqual(activeModelRef.current, ref)) {
+          setActiveModel(ref);
+        }
+      });
+    },
+    [setActiveModel, setModelMode],
+  );
 
   // Compute queued prefix counts once, avoiding O(index) slice/filter per row in renderRow
   const queuedBeforeCounts = useMemo(() => {
@@ -734,7 +762,8 @@ export function ConversationList({
         rewindBusy={runtime.busyAction === "rewind"}
         models={rewindSelected ? models : EMPTY_MODELS}
         catalogHints={rewindSelected ? catalogHints : undefined}
-        providerPresets={rewindSelected ? providerPresets : undefined}
+        providers={rewindSelected ? providers : undefined}
+        providerCatalog={rewindSelected ? providerCatalog : undefined}
         activeModel={rewindSelected ? activeModel : EMPTY_ACTIVE_MODEL}
         agentMode={agentMode}
         onContinue={handleContinueMessage}
@@ -746,9 +775,9 @@ export function ConversationList({
         onRewindPaste={onRewindPaste}
         onRewindDragOver={onRewindDragOver}
         onRewindDrop={onRewindDrop}
-        onModelSelect={runtime.setActiveModel}
-        onModelReasoningEffortSelect={runtime.setModelReasoningEffort}
-        onModelReasoningModeSelect={runtime.setModelReasoningMode}
+        onModelSelect={setActiveModel}
+        onModelEffortSelect={handleModelEffortSelect}
+        onModelModeSelect={handleModelModeSelect}
         onModelThinkingEnabledSelect={runtime.setModelThinkingEnabled}
         onModelServiceTierSelect={runtime.setModelServiceTier}
         onAgentModeChange={onComposerAgentModeChange}

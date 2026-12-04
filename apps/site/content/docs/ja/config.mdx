@@ -31,6 +31,7 @@ Breaking Change：旧プラットフォームディレクトリの読み込み�
   sessions/
   plans/
   extensions/
+  provider-models/
   automations/
   dreams/
   dream-logs/
@@ -38,76 +39,89 @@ Breaking Change：旧プラットフォームディレクトリの読み込み�
   server/instances/
 ```
 
-セッションは `sessions.db`（SQLite データベース）と `sessions/`（セッションごとのファイル）に保存されます。[セッション](./agent/sessions.mdx) を参照してください。
+セッションは `sessions.db`（SQLite データベース）と `sessions/`（セッションごとのファイル）に保存されます。[セッション](./agent/sessions.mdx) を参照してください。インストール済み拡張機能は単一の統合ツリー `extensions/` に保存され、キャッシュされたモデルプロファイルは `provider-models/` に保存されます。
 
 CLI バイナリには `SPIRIT_HOME` を使用します。Unix では Stable のインストールと共有データが同じ親ディレクトリを使用できますが、`bin/` と `cli/` はインストールファイルです。インストール設定で共有データディレクトリは変わりません。
 
 ## config.json v1
 
-`schemaVersion` は `1` である必要があります。それ以外の値はすべて拒否されます。古いファイルを削除して、[プロバイダーを再接続](./providers.mdx) してください。古い形状からの移行はありません。
+`schemaVersion` は 1.0.0 未満では常に `1` です。それ以外の値は拒否されます。
 
 主要なトップレベルフィールド:
 
-- `providers` — 接続済みのプロバイダー：エンドポイント、トランスポート、認証情報、モデル
+- `providers` — 接続済みプロバイダーインスタンス（ユーザー意図のみ: 拡張機能の紐づけ、接続設定、認証情報チャネル、選択モデル、セマンティックノブ、任意の手動プロファイル上書き）
 - `activeModel`
 - `imageGenerationModel` / `videoGenerationModel` / `secondaryLanguageModel`
-- `agents` — エージェントのトグル（`agents.providerTools.enabled` など）
 - `permission` — 許可リストのルール
 - `webHost` — [リモートコントロール](./customize/remote-control.mdx) ホスト設定とペアリング済みデバイス記録
 
-`activeModel` などのモデルスロットはモデル参照です：`{ "providerId": "…", "name": "…" }`。`providerId` は `providers[].id`、`name` はその `models[].name` のいずれかを指します。
+`activeModel` などのモデルスロットはモデル参照です：`{ "providerId": "…", "name": "…" }`。`providerId` は `providers[].id`（インスタンス ID）、`name` はその `models[].name` のいずれかを指します。
 
 `config.json` 内の未知のトップレベルキーはセクションのマージや書き込みを通じて保持（パススルー）されるため、無関係なツール設定や将来の設定も更新後も維持されます。
 
 ### プロバイダーエントリ
 
-各 `providers[]` エントリは完全な宣言型の接続です。接続ウィザードが書き込んだ内容が、そのままランタイムの読む内容になります。ランタイムがプロバイダーの素性から `apiBase` を再導出することはありません。サイト、プラン、クラウドの選択は接続時に最終 URL へ物化されます。
+`config.json` にはプロバイダーに関する**ユーザー意図**のみを保存し、カタログから物化された能力データやワイヤープロトコルアダプターは保存しません。モデルの客観的なメタデータは `{spiritDataDir}/provider-models/` に保管されます。
 
-接続レベルのフィールド:
+```json
+{
+  "schemaVersion": 1,
+  "providers": [
+    {
+      "id": "openai",
+      "extensionId": "built-in/openai",
+      "provider": "openai",
+      "label": "OpenAI (Work)",
+      "enabled": true,
+      "config": {
+        "baseUrl": "https://api.openai.com/v1",
+        "webSearchEnabled": true
+      },
+      "credentials": {
+        "apiKey": { "env": "OPENAI_API_KEY" }
+      },
+      "models": [
+        {
+          "name": "gpt-x",
+          "effort": "high",
+          "thinkingEnabled": true,
+          "serviceTier": "priority",
+          "mode": "pro"
+        }
+      ]
+    }
+  ],
+  "activeModel": { "providerId": "openai", "name": "gpt-x" }
+}
+```
 
-- `id`（必須）— エントリの一意の ID。モデル参照と内部キーリングのアカウントがこれを指します
-- `label` — 任意の表示名
-- `apiBase`（必須）— エンドポイント。唯一の真実のソース
-- `transportKind` — ワイヤープロトコル：`openai-compatible`（デフォルト）/ `open-responses` / `anthropic` / `bedrock`
-- `sdk` — バンドルされた SDK アダプターの完全な npm パッケージ名（例：`@ai-sdk/openai-compatible`）。省略時はトランスポートのデフォルト。未知のパッケージ名は読み込み時に拒否されます
-- `headers` — すべての送信リクエストにマージされるリテラルの追加リクエストヘッダー
-- `body` — すべてのリクエストボディにマージされるリテラルのフィールド。ワイヤー上の癖を吸収するためのエスケープハッチです。構造化された宣言がある場合はそちらを優先してください
-- `providerTools` — プロバイダーが公開するツール（ウェブ検索、コードインタープリター）。[プロバイダーツール](./agent/tools.mdx#provider-tools) を参照してください
-- `fileUpload` — インラインに適さないローカルファイルのアップロードチャネル（`path` / `url`、`purpose`、`idPath`、`refTemplate`、`maxBytes`）。省略時はメディアはインラインで送られます
-- `imageApi` / `videoApi` — 画像 / 動画生成の API 形状名。省略時はその生成能力なし
-- `options` — トランスポートパラメータ。有効なキーは `transportKind` × `sdk` で決まり、未知のキーは拒否されます:
-  - `bedrock`: `awsRegion`
-  - `@ai-sdk/google-vertex`: `project`、`location`
-  - `open-responses`: `auth`（`"aws-sigv4"` / `"chatgpt-oauth"`）、`storedState`、`statelessStreamingResponses`、`responsesFileUpload`、`applyPatch`、`reasoningSummary`、`defaultInputItemStatus`、`openRouterAnthropicReasoning`
-  - `openai-compatible`: `toolsRejectReasoningEffort`、`maxInlineMediaBytes`、`inlineImageInput`、`applyPatch`、`chatMediaValidation`、`openRouterAnthropicReasoning`
-- `models`（必須の配列。空でも可）
+インスタンスレベルのフィールド:
 
-継承可能なモデルレベルのフィールド — `capabilities`、`contextLength`、`outputLimit`、`reasoningEffort`、`supportedReasoningEfforts`、`effortSemantics`、`effort`、`supportedEfforts`、`defaultEffort`、`thinkingCapabilities`、`reasoningMode`、`supportedReasoningModes`、`supportsThinkingType`、`supportsThinkingSwitch`、`thinkingSwitch`、`serviceTiers`、`serviceTier` — はプロバイダーエントリにフラットに宣言でき、すべてのモデルに継承されるデフォルトになります。モデル側の明示的な宣言が優先されます。`models[]` では `name` 以外はすべて任意で、省略は「デフォルト値」ではなく「未宣言」を意味します。
+- `id`（必須）— 一意のインスタンス ID。モデル参照と内部キーリングアカウントがこれを指します。プロバイダーの最初のインスタンスはデフォルトで `provider` ID（例: `openai`）になり、2 つ目以降は連番（`openai-2`）または任意の kebab-case スラッグになります
+- `extensionId`（必須）— 所有する拡張機能 ID（`<sourceId>/<name>`、例: `built-in/openai`）
+- `provider`（必須）— その拡張機能が宣言するプロバイダーコントリビューション ID
+- `label` — 任意のユーザー表示名
+- `enabled` — 任意の真偽値（デフォルトは `true`）
+- `config` — 不透明な JSON オブジェクト。拡張機能を有効化せずに静的 `configSchema` で検証されます（サイト、料金プラン、プロトコル、ベース URL、インスタンス単位のインバンドツールスイッチなど拡張機能固有のオプションを保持）
+- `credentials` — スロットごとの認証情報チャネルマップ（[認証情報チャネル](#認証情報チャネル) を参照）
+- `models`（必須の配列、空でも可 — 最後のモデルを削除してもインスタンスは残ります。インスタンスを削除すると、その内部キーリング認証情報もすべて削除されます）
 
-モデル専用フィールド（`models[]` 内でのみ有効で、プロバイダーエントリから継承されません）:
+インスタンスが参照する拡張機能が未インストール、無効、または有効化に失敗した場合でも、`config.json` の読み込みは失敗せず設定は保持されます。該当インスタンスは復旧案内付きで `unavailable` とマークされます。
 
-- `thinkingEnabled` — ユーザーの thinking オン/オフ状態（能力宣言ではありません）。`supportsThinkingSwitch: true` が必要です
-- `applyPatch` — 単一モデルで `apply_patch` をオプトインします（`openai-compatible` または `open-responses` で `true`）
-- `transportKind` と `sdk` — モデル単位の接続上書き。両方を同時に宣言する必要があります
+`models[]` 内のモデルフィールド（`name` 以外はすべて任意）:
 
-主なモデルフィールドのルール:
+- `name`（必須）— モデル識別子
+- `effort` — 統合されたエフォートレベル: `default`、`none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`（旧来の推論エフォートと出力エフォートを統合。`default` または省略時は何も送信しません）
+- `thinkingEnabled` — モデルプロファイルが切り替え可能な thinking を宣言している場合のオン/オフ設定
+- `serviceTier` — モデルプロファイルが宣言するサービスティア ID（`maxInputTokens` 条件付きのティアは `config.json` を書き換えずリクエストごとにホストが解決します）
+- `mode` — モデルプロファイルが宣言するモード ID（例: `standard`、`pro`。旧 `reasoningMode` を置き換え）
+- `profile` — 任意のユーザー宣言による部分的なプロファイル上書き（`capabilities`、`contextLength`、`outputLimit`、`effort`、`thinking`、`serviceTiers`、`modes`、`applyPatch`）。カタログ非対応プロバイダーの手動モデルや明示的な上書きに使用します
 
-- `capabilities` のトークン：`languageModel`、`image`、`audio`、`document`、`video`、`imageGeneration`、`videoGeneration`
-- `outputLimit` は出力トークン上限で、`contextLength` とは別です
-- `supportedReasoningEfforts` / `supportedReasoningModes` / `serviceTiers` はピッカーと検証の唯一のソースです。リストにない値を選ぶと読み込み時のエラーになり、暗黙に丸められることはありません
-- 出力エフォートモデルでは `effortSemantics: "output"` に加えて `supportedEfforts`、任意の `defaultEffort`、`effort`（`"default"` または宣言済みのエフォート値）を設定します。これらは `reasoningEffort` / `supportedReasoningEfforts` と混在できません
-- `thinkingCapabilities` は `{ supported?: boolean, types?: { adaptive?, betweenTools?, disabled?, enabled? } }` を宣言します
+解決済みプロファイルの範囲外のノブ値を選択している場合、リクエスト時にピッカーを案内して即座に失敗します。{{product.name|mdx}} が保存済みの選択を暗黙に書き換えることはありません。旧プロバイダーフィールド（`apiBase`、`transportKind`、`sdk`、`headers`、`body`、`providerTools`、`fileUpload`、`imageApi`、`videoApi`、`options`、フラットな `apiKey` / `apiKeyEnv` / `apiKeyKeyring`、継承可能な能力フィールド、`agents.providerTools`）は削除されました。
 
-### キーチャネル
+### 認証情報チャネル
 
-キーはこのファイルに置く必要はありません。接続ウィザードはデフォルトで [キーリング](./security.mdx) に直接書き込みます。config でチャネルを宣言することもでき、その場合は次の順序で解決されます：
-
-1. `apiKey` — 平文。非推奨。エスケープハッチ専用です
-2. `apiKeyEnv` — キーを読み取る環境変数名
-3. `apiKeyKeyring` — `{ "service": "…", "account": "…" }`。外部キーリングのエントリ
-4. 内部キーリング — ウィザードが書き込む暗黙のフォールバック（アカウント `provider::{id}`）
-
-複合認証情報（Bedrock IAM、Vertex サービスアカウント）は、フラットなキーの代わりに `credentials` スロットマップを使います：
+認証情報を `config.json` に直接書く必要はありません。接続フローはデフォルトで OS の [キーリング](./security.mdx) にシークレットを保存します。各プロバイダー拡張機能は有効な `credentialSlots` を宣言します（認証不要のエンドポイントや Vertex ADC のような環境認証を使うプロバイダーは必須スロット 0 個でも有効です）。
 
 ```json
 {
@@ -118,13 +132,23 @@ CLI バイナリには `SPIRIT_HOME` を使用します。Unix では Stable の
 }
 ```
 
-スロット名はプロトコルのフィールドです — `apiKey`、`accessKeyId` / `secretAccessKey`（Bedrock IAM / SigV4）、`clientEmail` / `privateKey`（Vertex）。未知のスロットは拒否されます。各スロットは `value` → `env` → `keyring` → 内部キーリングの順に解決されます（`provider::{id}::{slot}`。`apiKey` スロットは単なる `provider::{id}`）。フラットなキーと `credentials.apiKey` は同一エントリに共存できません。
+各スロットは次の順序で解決されます:
 
-**ChatGPT OAuth** エントリ（`options.auth: "chatgpt-oauth"`）は、API キースロットではなく内部キーリングの `provider::{id}::oauth` に更新可能な OAuth バンドルを保存します。
+1. `value` — 平文文字列（非推奨、エスケープハッチ専用）
+2. `env` — シークレットを読み取る環境変数名
+3. `keyring` — `{ "service": "…", "account": "…" }`、外部キーリングのエントリ
+4. 内部キーリング — 接続・認可フローが書き込む暗黙のフォールバック。アカウント名は `provider::{instanceId}::{slot}`（サービス名 `Spirit`、大きな値は `::shard::N` で分割保存、OAuth の並列更新はプロセス間ロックで保護）
 
-### agents.providerTools
+フラットな `apiKey`、`apiKeyEnv`、`apiKeyKeyring` は廃止されました。代わりに `credentials.apiKey` を使用してください。
 
-`agents.providerTools.enabled` は、プロバイダーが宣言するすべてのツールを一括で制御します（`agents.webSearch.enabled` から改名。セマンティクスは変わりません：オプトアウト式で、デフォルトはオン）。`false` に設定すると、プロバイダーのツールエントリもボディスイッチもリクエストに含まれなくなります。
+### モデルプロファイルアーカイブ
+
+モデルの客観的な事実（`capabilities`、`contextLength`、`outputLimit`、`effort`、`thinking`、`serviceTiers`、`modes`、`applyPatch`、表示専用の `pricing`）はインスタンスごとに `{spiritDataDir}/provider-models/<instanceId>.json` にキャッシュされます（デフォルト TTL 24 時間、認証情報フィンガープリントの変化で無効化）。
+
+- **カタログ更新が `config.json` を書き換えることは一切ありません。** 選択済みモデル、ノブ設定、手動追加エントリがバックグラウンド更新で上書き・削除されることはありません。
+- **解決順序:** `config.models[].profile`（フィールド単位の上書き）→ アーカイブ内のカタログ記録 → 拡張機能の `describeModel(name)` → 明示的な `unknown` 状態。
+- **カタログから削除されたモデル** は削除されず、`delisted` バッジ付きで `config.json` に残ります。
+- **能力不明（`unknown`）** は明示的な状態です。UI にバッジが表示され、セマンティックノブは送信されず、メディアの除去も行われず、サブエージェントの選択可能モデル一覧からも除外されます。
 
 ### リモートコントロール（`webHost`）
 
@@ -135,10 +159,6 @@ CLI バイナリには `SPIRIT_HOME` を使用します。Unix では Stable の
 - `port` — リスンポート（デフォルトは `7788`）
 - `hasCompletedPairing` — 1台以上のリモートデバイスがペアリングを完了しているかどうか
 - `devices` — 承認済みのリモートデバイス（`id`、`name`、SHA-256 の `tokenHash`、接続メタデータ。生のベアラートークンは保存されません）
-
-### カタログの更新と再接続
-
-定期的なカタログ更新は、カタログが所有するモデル宣言フィールド（`capabilities`、`supportedReasoningEfforts`、`supportedReasoningModes`、`serviceTiers` など）を書き換えます。モデルの事実はカタログが唯一の真実のソースなので、これらのフィールドへの手動編集は次回の更新で上書きされます。プロバイダーレベルの物化（`apiBase`、`sdk`、`providerTools`、`fileUpload`、`options`、`imageApi` / `videoApi`）は、プロバイダーを再接続したときだけ変わります。再接続はウィザードが所有するキーをリセットし（それらへの編集は上書きされます）、それ以外はすべて保持します：`label`、認証チャネル、`headers` / `body`、フラットなモデルデフォルト、手動で追加したモデル。
 
 ### permission
 
@@ -173,13 +193,14 @@ CLI バイナリには `SPIRIT_HOME` を使用します。Unix では Stable の
 
 ## 環境変数
 
-| 変数                                                              | 役割                                                               |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `SPIRIT_DATA_DIR`                                                 | データディレクトリ                                                 |
-| `SPIRIT_SERVER_DATA_DIR`                                          | サーバーデータディレクトリ（優先）                                 |
-| `SPIRIT_PRODUCT_QUALITY`                                          | ビルドの quality（`stable` または `dev`）                          |
-| `SPIRIT_ACP_DATA_DIR` / `SPIRIT_ACP_WORKSPACE`                    | [ACP](./acp.mdx)                                                   |
-| `SPIRIT_HOME` / `SPIRIT_VERSION` / `SPIRIT_DOWNLOAD_HOST`         | CLI インストーラー                                                 |
-| `SPIRIT_API_KEY` / `SPIRIT_API_BASE`                              | [CLI](./cli.mdx) プロセスの上書き                                  |
-| `SPIRIT_WEB_HOST` / `SPIRIT_WEB_PORT` / `SPIRIT_DESKTOP_WEB_HOST` | [リモートコントロール](./customize/remote-control.mdx) ホスト      |
-| `SPIRIT_TERMINAL_SHELL`                                           | デスクトップ PTY シェル                                            |
+| 変数                                                              | 役割                                                          |
+| ----------------------------------------------------------------- | ------------------------------------------------------------- |
+| `SPIRIT_DATA_DIR`                                                 | データディレクトリ                                            |
+| `SPIRIT_SERVER_DATA_DIR`                                          | サーバーデータディレクトリ（優先）                            |
+| `SPIRIT_PRODUCT_QUALITY`                                          | ビルドの quality（`stable` または `dev`）                     |
+| `SPIRIT_ACP_DATA_DIR` / `SPIRIT_ACP_WORKSPACE`                    | [ACP](./acp.mdx)                                              |
+| `SPIRIT_HOME` / `SPIRIT_VERSION` / `SPIRIT_DOWNLOAD_HOST`         | CLI インストーラー                                            |
+| `SPIRIT_WEB_HOST` / `SPIRIT_WEB_PORT` / `SPIRIT_DESKTOP_WEB_HOST` | [リモートコントロール](./customize/remote-control.mdx) ホスト |
+| `SPIRIT_TERMINAL_SHELL`                                           | デスクトップ PTY シェル                                       |
+
+旧来のプロセスレベル上書き環境変数 `SPIRIT_API_KEY` および `SPIRIT_API_BASE` は削除されました。環境変数からシークレットを読み込む場合は、各プロバイダーインスタンスの `credentials.<slot>.env` を使用してください。

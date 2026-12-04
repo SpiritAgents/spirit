@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "Tencent TokenHub",
+    "description": "Hy und andere Modelle über Tencent TokenHub verwenden.",
+    "keywords": {
+      "tencent": "tencent",
+      "tokenhub": "tokenhub",
+      "provider": "anbieter"
+    }
+  },
+  "provider": {
+    "displayName": "Tencent TokenHub",
+    "fields": {
+      "site": {
+        "label": "API-Region",
+        "description": "Wählen Sie den regionalen API-Endpunkt für Tencent TokenHub.",
+        "options": {
+          "cn": "Guangzhou (tokenhub.tencentmaas.com)",
+          "intl": "Singapur (tokenhub-intl.tencentmaas.com)"
+        }
+      },
+      "apiKey": {
+        "label": "API-Schlüssel",
+        "description": "Ihr Tencent TokenHub-API-Schlüssel.",
+        "placeholder": "API-Schlüssel eingeben"
+      }
+    }
+  }
+}

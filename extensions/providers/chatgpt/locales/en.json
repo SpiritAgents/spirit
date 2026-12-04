@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "displayName": "ChatGPT",
+    "description": "Use GPT models with your ChatGPT subscription.",
+    "keywords": {
+      "chatgpt": "chatgpt",
+      "oauth": "oauth",
+      "provider": "provider"
+    }
+  },
+  "auth": {
+    "oauth": {
+      "displayName": "Sign in with ChatGPT"
+    }
+  },
+  "provider": {
+    "displayName": "ChatGPT"
+  }
+}

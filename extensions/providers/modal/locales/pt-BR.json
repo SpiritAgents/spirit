@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Modal",
+    "description": "Use qualquer modelo pela API da Modal.",
+    "keywords": {
+      "modal": "modal",
+      "inference": "inferência",
+      "provider": "provedor"
+    }
+  },
+  "provider": {
+    "displayName": "Modal",
+    "fields": {
+      "apiKey": {
+        "label": "Chave de API",
+        "description": "Sua chave de API da Modal.",
+        "placeholder": "Digite a chave de API"
+      }
+    }
+  }
+}

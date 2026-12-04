@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "Volcengine",
+    "description": "Volcengine API で Doubao などのモデルを使用します。",
+    "keywords": {
+      "volcengine": "volcengine",
+      "ark": "ark",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "Volcengine",
+    "fields": {
+      "protocol": {
+        "label": "プロトコル",
+        "description": "Volcengine Ark との通信に使用するプロトコル。",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses"
+        }
+      },
+      "apiKey": {
+        "label": "API キー",
+        "description": "Volcengine Ark の API キー。",
+        "placeholder": "Volcengine Ark API キーを入力"
+      }
+    }
+  }
+}

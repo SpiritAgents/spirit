@@ -9,7 +9,12 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 import {
+  useExtensionUiGrant,
+  type ExtensionUiGrantRequester,
+} from "@/contexts/extension-ui-grant-context";
+import {
   extensionTabPageUrl,
+  resolveExtensionTabPageUrl,
   SPIRIT_EXTENSION_TAB_CONTEXT,
   SPIRIT_EXTENSION_TAB_REQUEST,
   SPIRIT_EXTENSION_TAB_RESULT,
@@ -48,6 +53,7 @@ export function ExtensionTabHost({
   subscribeEvents,
   onWebView,
   subscribeWebViewEvents,
+  onRequestUiGrant,
 }: {
   tab: WorkspaceExtensionToolTab;
   contribution: DesktopExtensionDesktopTab;
@@ -74,11 +80,15 @@ export function ExtensionTabHost({
   subscribeEvents?: (callback: (event: DesktopExtensionTabEvent) => void) => () => void;
   onWebView?: (request: DesktopExtensionWebViewRequest) => Promise<unknown>;
   subscribeWebViewEvents?: (callback: (event: DesktopExtensionWebViewEvent) => void) => () => void;
+  onRequestUiGrant?: ExtensionUiGrantRequester;
 }) {
   const { t, i18n } = useTranslation();
+  const contextUiGrant = useExtensionUiGrant();
+  const requestUiGrant = onRequestUiGrant ?? contextUiGrant;
   const [attempt, setAttempt] = useState(0);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const tabInstanceKey = `${tab.instanceId}\u0000${attempt}`;
+  const [grantedUrlState, setGrantedUrlState] = useState<{ key: string; url: string } | null>(null);
   const [statusResult, setStatusResult] = useState<{
     key: string;
     status: "loading" | "ready" | "error";
@@ -150,12 +160,9 @@ export function ExtensionTabHost({
   });
 
   useEffect(() => {
-    const iframe = iframeRef.current;
-    if (!iframe) {
-      return;
-    }
     const onMessage = (event: MessageEvent) => {
-      if (event.source !== iframe.contentWindow) {
+      const iframe = iframeRef.current;
+      if (!iframe || event.source !== iframe.contentWindow) {
         return;
       }
       if (
@@ -303,9 +310,57 @@ export function ExtensionTabHost({
     });
   }, [subscribeEvents, tab]);
 
+  const tabGrantKey = `${tab.extensionId}\u0000${tab.contributionId}\u0000${tab.instanceId}\u0000${tab.channelId}\u0000${attempt}`;
+  useEffect(() => {
+    if (!requestUiGrant) {
+      return;
+    }
+    let cancelled = false;
+    void resolveExtensionTabPageUrl(
+      {
+        extensionId: tab.extensionId,
+        contributionId: tab.contributionId,
+        instanceId: tab.instanceId,
+        channelId: tab.channelId,
+      },
+      requestUiGrant,
+    ).then(
+      (url) => {
+        if (!cancelled) {
+          setGrantedUrlState({ key: tabGrantKey, url });
+        }
+      },
+      () => {
+        if (!cancelled) {
+          setStatus("error");
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    tab.extensionId,
+    tab.contributionId,
+    tab.instanceId,
+    tab.channelId,
+    tabGrantKey,
+    requestUiGrant,
+    setStatus,
+  ]);
+
+  const frameSrc = requestUiGrant
+    ? grantedUrlState?.key === tabGrantKey
+      ? grantedUrlState.url
+      : undefined
+    : extensionTabPageUrl(tab);
+
   // Value-based deps: the daemon echoes the tab snapshot back with fresh object identities on
   // every sync; depending on `tab` would post a spurious close into the live iframe.
   useEffect(() => {
+    if (!frameSrc) {
+      return;
+    }
     const iframe = iframeRef.current;
     const identity = {
       extensionId: tab.extensionId,
@@ -321,7 +376,7 @@ export function ExtensionTabHost({
       closedAttemptRef.current = closedKey;
       iframe?.contentWindow?.postMessage({ type: SPIRIT_EXTENSION_TAB_CLOSED, ...identity }, "*");
     };
-  }, [attempt, tab.extensionId, tab.contributionId, tab.instanceId, tab.channelId]);
+  }, [attempt, frameSrc, tab.extensionId, tab.contributionId, tab.instanceId, tab.channelId]);
 
   return (
     <div
@@ -346,16 +401,18 @@ export function ExtensionTabHost({
           </Button>
         </div>
       ) : null}
-      <iframe
-        ref={iframeRef}
-        key={attempt}
-        title={tab.tabTitle ?? extensionTabDisplayName(contribution)}
-        sandbox="allow-scripts"
-        src={extensionTabPageUrl(tab)}
-        className={cn("size-full border-0 bg-transparent", status === "error" && "invisible")}
-        data-extension-tab-active={active}
-        onError={() => setStatus("error")}
-      />
+      {frameSrc ? (
+        <iframe
+          ref={iframeRef}
+          key={attempt}
+          title={tab.tabTitle ?? extensionTabDisplayName(contribution)}
+          sandbox="allow-scripts"
+          src={frameSrc}
+          className={cn("size-full border-0 bg-transparent", status === "error" && "invisible")}
+          data-extension-tab-active={active}
+          onError={() => setStatus("error")}
+        />
+      ) : null}
     </div>
   );
 }

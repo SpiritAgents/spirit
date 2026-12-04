@@ -1,8 +1,8 @@
 import path from "node:path";
 
 import type { ToolApprovalPrompt, ToolApprovalRequest } from "@spiritagent/agent-core";
-import { formatTitleFromId } from "@spiritagent/agent-core/model-catalog/id-display-title";
-import { WELL_KNOWN_CASING_OVERRIDES } from "@spiritagent/agent-core/model-catalog/well-known-casing";
+import { formatTitleFromId } from "@spiritagent/api/display-title";
+import { WELL_KNOWN_CASING_OVERRIDES } from "@spiritagent/api/well-known-casing";
 import { product } from "@spiritagent/product";
 import i18n from "@spiritagent/sessions/lib/i18n-host";
 import { translateWithCjkSpacing } from "@spiritagent/ui/cjk";

@@ -73,13 +73,13 @@ TUI 會將目前目錄作為工作區。
 </Tab>
   <Tab value="CLI">
 
-在 TUI 中，執行 `/model add` 以開啟互動式連接精靈。若要從 shell 以非互動方式新增模型，請傳入 `<name>` 與供應商參數：
+在 TUI 中，執行 `/model add` 以開啟互動式連接精靈。若要從 shell 新增模型，請傳入 `<name>` 與 `--provider <id>`（機密透過互動輸入或繫結環境變數提供，絕不透過命令列參數傳遞）：
 
 ```bash
-spirit model add <name> --provider <id> --key <key>
+spirit model add <name> --provider <id> --credential-env apiKey=<ENV_VAR>
 ```
 
-當您需要一次性使用時，`SPIRIT_API_KEY` 和 `SPIRIT_API_BASE` 會覆寫該程序儲存的金鑰和基礎 URL。
+供應商專屬欄位（例如站點、區域或基礎 URL）可透過 `--option key=value` 傳入；若省略 `--credential-env`，則會互動提示輸入憑證並儲存至鑰匙圈。
 
 </Tab>
 </Tabs>

@@ -69,10 +69,8 @@ describe("workbench host service lazy construction", () => {
       expect(createDesktopExtensionStateStoreSpy.mock.calls[0]?.[0]).toMatchObject({
         spiritDataDir: tempDir,
       });
-      expect(createHostExtensionManagerSpy).toHaveBeenCalledTimes(1);
-      expect(createHostExtensionManagerSpy.mock.calls[0]?.[0]).toMatchObject({
-        spiritDataDir: tempDir,
-      });
+      // DesktopHostService delegates extension hosting to Daemon rather than instantiating its own HostExtensionManager.
+      expect(createHostExtensionManagerSpy).not.toHaveBeenCalled();
     } finally {
       unsubscribe();
       await serviceModule.shutdownDesktopHostService();

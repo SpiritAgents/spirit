@@ -7,14 +7,12 @@ description: 钥匙串、审批、工作区信任、远程控制、沙箱化 MCP
 
 操作系统钥匙串是提供商 API Key、Bedrock / Vertex 凭证、**ChatGPT OAuth** 凭证包以及扩展密钥（包括 GitHub、Exa、Linear、Notion、Vercel 等内置连接器的 OAuth 令牌）的默认密钥存储位置。服务名是 `{{product.name}}`。
 
-- 连接向导写入的提供商 Key 使用 `provider::{id}`——每个 `config.json` 提供商条目一个。
-- Bedrock IAM、Vertex 服务账号这类复合凭证槽位使用 `provider::{id}::{slot}`。
-- **ChatGPT OAuth** 将可刷新的 OAuth 凭证包存储在 `provider::{id}::oauth` 下。
+- 连接或授权流程写入的提供商凭证使用 `provider::{id}::{slot}`（例如 API Key 使用 `provider::{id}::apiKey`，**ChatGPT OAuth** 使用 `provider::{id}::oauth`，Bedrock IAM、Vertex 服务账号这类复合凭证按槽位分别存储）。
 - 扩展密钥使用 `extension::{extensionId}::secret::{slot}`。
 
 过大的密钥可能在钥匙串里分片。
 
-默认情况下，`config.json` 中只保存提供商条目和模型引用，而不保存密钥本身——但在显式配置时也支持声明式凭证通道：环境变量引用（`apiKeyEnv` / `env`）、外部钥匙串引用（`apiKeyKeyring` / `keyring`）或明文逃生口（`apiKey` / `value`，不推荐）。见[配置](./config.mdx)。
+默认情况下，`config.json` 中只保存提供商条目和模型引用，而不保存密钥本身——但在显式配置时也支持 `credentials.<slot>` 下的声明式凭证通道：环境变量引用（`credentials.<slot>.env`）、外部钥匙串引用（`credentials.<slot>.keyring`）或明文逃生口（`credentials.<slot>.value`，不推荐）。见[配置](./config.mdx)。
 
 密钥绝不会写入快照、广播、日志或领域错误载荷中。
 

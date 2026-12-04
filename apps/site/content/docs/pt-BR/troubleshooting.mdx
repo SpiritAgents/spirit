@@ -5,7 +5,7 @@ description: Config antiga, bloqueios headless, pareamento do Controle Remoto, c
 
 ## config.json é rejeitado
 
-O arquivo deve ser `schemaVersion: 1`. Qualquer outra versão é rejeitada — exclua o arquivo antigo e [reconecte um provedor](./providers.mdx). A menos que você tenha declarado um `apiKey` em texto simples, as chaves não estão nesse arquivo — elas estão no [chaveiro](./security.mdx).
+O arquivo deve ser `schemaVersion: 1`. Qualquer outra versão é rejeitada — exclua o arquivo antigo e [reconecte um provedor](./providers.mdx). A menos que você tenha declarado um `credentials.<slot>.value` em texto simples, as chaves não estão nesse arquivo — elas estão no [chaveiro](./security.mdx).
 
 ## CLI instalado, configurações vazias
 
@@ -23,7 +23,7 @@ Abra a [página do provedor](./providers.mdx) para essa casa. Verifique o site, 
 
 ## Chave não está no chaveiro ou OAuth expirado
 
-Reconecte em **Configurações → Modelos**, execute `/model add` na TUI ou execute `spirit model add <name> --provider <id> --key <key>` no shell. O assistente grava o chaveiro **antes** do `config.json`. Não cole chaves no repositório.
+Reconecte em **Configurações → Modelos**, execute `/model add` na TUI ou execute `spirit model add <name> --provider <id>` no shell (passe `--credential-env apiKey=<ENV_VAR>` para vincular uma variável de ambiente em vez de informar o segredo interativamente). O assistente grava o chaveiro **antes** do `config.json`. Não cole chaves no repositório.
 
 Se uma sessão OAuth do **ChatGPT** expirar ou retornar um erro de autorização, reconecte o ChatGPT em **Configurações → Modelos** para atualizar o token.
 

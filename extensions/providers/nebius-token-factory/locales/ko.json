@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "Nebius Token Factory",
+    "description": "Nebius Token Factory로 모든 모델을 사용합니다.",
+    "keywords": {
+      "nebius": "nebius",
+      "tokenFactory": "token factory",
+      "provider": "공급자"
+    }
+  },
+  "provider": {
+    "displayName": "Nebius Token Factory",
+    "fields": {
+      "protocol": {
+        "label": "프로토콜",
+        "description": "Nebius Token Factory 요청에 사용할 통신 프로토콜을 선택하세요.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses"
+        }
+      },
+      "apiKey": {
+        "label": "API 키",
+        "description": "Nebius Token Factory API 키를 입력하세요.",
+        "placeholder": "API 키 입력"
+      }
+    }
+  }
+}

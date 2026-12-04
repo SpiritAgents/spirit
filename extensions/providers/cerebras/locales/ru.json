@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Cerebras",
+    "description": "Используйте любую модель через API Cerebras.",
+    "keywords": {
+      "cerebras": "cerebras",
+      "inference": "инференс",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "Cerebras",
+    "fields": {
+      "apiKey": {
+        "label": "API-ключ",
+        "description": "Ваш API-ключ Cerebras.",
+        "placeholder": "csk-"
+      }
+    }
+  }
+}

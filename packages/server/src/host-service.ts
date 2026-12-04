@@ -2,24 +2,34 @@ import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
-import type { JsonValue } from "@spiritagent/agent-core";
-import type { AgentMode } from "@spiritagent/agent-core";
+import {
+  mergeEnabledExtensionSystemPrompts,
+  type AgentMode,
+  type JsonObject,
+  type JsonValue,
+} from "@spiritagent/agent-core";
 import {
   addMarketplaceSource,
   ALL_MARKETPLACE_SOURCE_ID,
   checkExtensionUpdate,
-  createHostExtensionManager,
+  collectAutomationTriggerContributions,
+  collectEnabledExtensionInstructionContributions,
+  extensionExposesModelContext,
   getMarketplaceExtensionDetail,
+  installBuiltInExtension,
   installMarketplaceExtensionByName,
   listAllMarketplaceSources,
   listMarketplaceCatalog,
   MarketplaceReviewAcknowledgementRequiredError,
+  matchLinkHandlerOrigin,
   readMarketplaceCatalog,
   readMarketplaceCatalogForSource,
   removeMarketplaceSource,
   updateExtensionById,
-  collectEnabledExtensionInstructionContributions,
-  installBuiltInExtension,
+  type HostExtensionEvent,
+  type HostExtensionPageContext,
+  type HostExtensionSettingsValues,
+  type HostExtensionWebViewEvent,
   type MarketplaceHostContext,
 } from "@spiritagent/extensions";
 import { createSessionTodoStore } from "@spiritagent/sessions/store/todo-store";
@@ -63,6 +73,8 @@ import {
 import { executeHostModelCommand } from "./model-commands.js";
 import { executeStoredSessionCommand } from "./stored-session-service.js";
 
+import { ExtensionHostBridge } from "./extension-host-bridge.js";
+import { DaemonExtensionRuntime } from "./extension-runtime.js";
 import {
   serializeListedHostExtension,
   serializeListedMarketplaceCatalogItem,
@@ -72,6 +84,15 @@ import {
 import type { SessionManager } from "./session-manager.js";
 import { RemoteControlManager } from "@spiritagent/remote-control";
 
+export interface HostServiceOptions {
+  extensionRuntime?: DaemonExtensionRuntime;
+  extensionHostBridge?: ExtensionHostBridge;
+}
+
+export interface HostRpcCallerContext {
+  clientId?: string;
+}
+
 /**
  * Workspace/config management RPC surface (`host.*`) — the daemon-side home
  * of what the legacy CLI bridge exposed as `hostInternal.*`. These operate
@@ -80,12 +101,19 @@ import { RemoteControlManager } from "@spiritagent/remote-control";
  */
 export class HostService {
   private readonly remoteControl: RemoteControlManager;
+  private readonly providedExtensionRuntime: DaemonExtensionRuntime | undefined;
+  private readonly providedExtensionHostBridge: ExtensionHostBridge | undefined;
+  private fallbackExtensionRuntime: DaemonExtensionRuntime | undefined;
+  private fallbackExtensionHostBridge: ExtensionHostBridge | undefined;
 
   constructor(
     private readonly spiritDataDir: string,
     private readonly sessions: SessionManager,
     private readonly remoteEvent?: (method: string, params: unknown) => void,
+    options?: HostServiceOptions,
   ) {
+    this.providedExtensionRuntime = options?.extensionRuntime;
+    this.providedExtensionHostBridge = options?.extensionHostBridge;
     this.remoteControl = new RemoteControlManager({
       dataDir: spiritDataDir,
       onStateChanged: (state) => this.remoteEvent?.("remote.updated", state),
@@ -103,20 +131,42 @@ export class HostService {
     await this.remoteControl.cancelOwnerPairing(ownerClientId);
   }
 
-  private extensionManager(hostKind: "cli" | "desktop") {
-    return createHostExtensionManager({ spiritDataDir: this.spiritDataDir, hostKind });
+  private get extensionRuntime(): DaemonExtensionRuntime {
+    if (this.providedExtensionRuntime) {
+      return this.providedExtensionRuntime;
+    }
+    if (this.sessions?.extensionRuntime) {
+      return this.sessions.extensionRuntime;
+    }
+    this.fallbackExtensionRuntime ??= new DaemonExtensionRuntime({
+      spiritDataDir: this.spiritDataDir,
+    });
+    return this.fallbackExtensionRuntime;
   }
 
-  private marketplaceHostContext(hostKind: "cli" | "desktop"): MarketplaceHostContext {
-    return { spiritDataDir: this.spiritDataDir, hostKind };
+  private get extensionHostBridge(): ExtensionHostBridge {
+    if (this.providedExtensionHostBridge) {
+      return this.providedExtensionHostBridge;
+    }
+    if (this.sessions?.extensionHostBridge) {
+      return this.sessions.extensionHostBridge;
+    }
+    this.fallbackExtensionHostBridge ??= new ExtensionHostBridge();
+    return this.fallbackExtensionHostBridge;
+  }
+
+  private marketplaceHostContext(locale?: string): MarketplaceHostContext {
+    return {
+      spiritDataDir: this.spiritDataDir,
+      ...(locale ? { locale } : {}),
+    };
   }
 
   private async cliSkillState(params: Record<string, unknown>) {
     const context = this.context(params);
-    const hostKind = HostService.readHostKind(params);
     const [discovered, contributions] = await Promise.all([
       discoverSkillEntries(context),
-      this.extensionManager(hostKind)
+      this.extensionRuntime.manager
         .list()
         .then((extensions) => collectEnabledExtensionInstructionContributions(extensions)),
     ]);
@@ -154,8 +204,9 @@ export class HostService {
     return workspaceRoot;
   }
 
-  private static readHostKind(params: Record<string, unknown>): "cli" | "desktop" {
-    return params["hostKind"] === "desktop" ? "desktop" : "cli";
+  private static readLocale(params: Record<string, unknown>): string | undefined {
+    const locale = params["locale"];
+    return typeof locale === "string" && locale.trim() ? locale.trim() : undefined;
   }
 
   private context(params: Record<string, unknown>) {
@@ -165,7 +216,11 @@ export class HostService {
     };
   }
 
-  async handle(method: string, rawParams: unknown): Promise<unknown> {
+  async handle(
+    method: string,
+    rawParams: unknown,
+    caller?: HostRpcCallerContext,
+  ): Promise<unknown> {
     const params = (rawParams ?? {}) as Record<string, unknown>;
     if (method.startsWith("session.")) {
       return executeStoredSessionCommand(method, params, {
@@ -177,15 +232,8 @@ export class HostService {
       method === "host.getConfig" ||
       method === "host.validateConfig" ||
       method === "host.replaceConfig" ||
-      method === "host.listProviderPresets" ||
       method === "host.buildModelDisplayTitles" ||
-      method === "host.hasProviderCredential" ||
-      method === "host.previewModels" ||
-      method === "host.updateConfig" ||
-      method === "host.addModel" ||
-      method === "host.addProviderModels" ||
-      method === "host.removeModel" ||
-      method === "host.disconnectProvider"
+      method === "host.updateConfig"
     ) {
       return executeHostModelCommand(method, params, this.spiritDataDir);
     }
@@ -412,7 +460,8 @@ export class HostService {
 
       // --------------------------------------------------------- extensions
       case "host.listExtensions": {
-        const items = await this.extensionManager(HostService.readHostKind(params)).list();
+        const locale = HostService.readLocale(params);
+        const items = await this.extensionRuntime.manager.list(locale ? { locale } : undefined);
         return Promise.all(items.map((item) => serializeListedHostExtension(item)));
       }
       case "host.importExtension": {
@@ -421,14 +470,13 @@ export class HostService {
         if (!archiveBase64) {
           throw new Error("extension archive is empty");
         }
-        const manager = this.extensionManager(HostService.readHostKind(params));
-        const item = await manager.importArchive({
+        const item = await this.extensionRuntime.manager.importArchive({
           archiveBase64,
           ...(typeof params["fileName"] === "string" && params["fileName"].trim()
             ? { fileName: params["fileName"].trim() }
             : {}),
         });
-        await this.sessions.refreshExtensions();
+        await this.sessions?.refreshExtensions?.();
         return serializeListedHostExtension(item);
       }
       case "host.deleteExtension": {
@@ -436,8 +484,8 @@ export class HostService {
         if (!id) {
           throw new Error("missing extension id");
         }
-        await this.extensionManager(HostService.readHostKind(params)).remove(id);
-        await this.sessions.refreshExtensions();
+        await this.extensionRuntime.manager.remove(id);
+        await this.sessions?.refreshExtensions?.();
         return { id };
       }
       case "host.setExtensionEnabled": {
@@ -449,25 +497,25 @@ export class HostService {
           throw new Error("missing enabled");
         }
         const enabled = params["enabled"];
-        await this.extensionManager(HostService.readHostKind(params)).setEnabled(id, enabled);
-        await this.sessions.refreshExtensions();
+        await this.extensionRuntime.manager.setEnabled(id, enabled);
+        await this.sessions?.refreshExtensions?.();
         return { id, enabled };
       }
       case "host.listMarketplaceCatalog": {
-        const hostKind = HostService.readHostKind(params);
+        const locale = HostService.readLocale(params);
         const sourceId = typeof params["sourceId"] === "string" ? params["sourceId"].trim() : "";
         if (sourceId === ALL_MARKETPLACE_SOURCE_ID) {
           // UI-level pseudo source: the merged catalog over every added source.
-          const context = this.marketplaceHostContext(hostKind);
+          const context = this.marketplaceHostContext(locale);
           const read = await readMarketplaceCatalog(context);
           return {
-            items: read.items.map((item) => serializeMarketplaceCatalogItem(item)),
+            items: read.items.map((item) => serializeMarketplaceCatalogItem(item, locale)),
             ...(read.warnings.length > 0 ? { warning: read.warnings.join("\n") } : {}),
           };
         }
         if (sourceId) {
           // Multi-source per-source catalog (new shape).
-          const context = this.marketplaceHostContext(hostKind);
+          const context = this.marketplaceHostContext(locale);
           const sources = await listAllMarketplaceSources(context);
           const source = sources.find((candidate) => candidate.id === sourceId);
           if (!source) {
@@ -475,20 +523,25 @@ export class HostService {
           }
           const read = await readMarketplaceCatalogForSource(context, source);
           return {
-            items: read.items.map((item) => serializeMarketplaceCatalogItem(item)),
+            items: read.items.map((item) => serializeMarketplaceCatalogItem(item, locale)),
             ...(read.warning ? { warning: read.warning } : {}),
           };
         }
         // Legacy shape: built-in registry catalog merged with installed state.
         const items = await listMarketplaceCatalog({
           spiritDataDir: this.spiritDataDir,
-          hostKind,
+          ...(locale ? { locale } : {}),
         });
         return Promise.all(items.map((item) => serializeListedMarketplaceCatalogItem(item)));
       }
       case "host.refreshExtensions": {
-        await this.sessions.refreshExtensions();
+        await this.sessions?.refreshExtensions?.();
         return {};
+      }
+      case "host.ensureBuiltInExtensions": {
+        await this.extensionRuntime.ensureSeeded();
+        await this.sessions?.refreshHostedMcpServers?.();
+        return { ok: true };
       }
       case "host.installBuiltInExtension": {
         const id = typeof params["id"] === "string" ? params["id"].trim() : "";
@@ -497,16 +550,15 @@ export class HostService {
         }
         const item = await installBuiltInExtension({
           spiritDataDir: this.spiritDataDir,
-          hostKind: HostService.readHostKind(params),
           extensionId: id,
         });
-        await this.sessions.refreshExtensions();
+        await this.sessions?.refreshExtensions?.();
         return serializeListedHostExtension(item);
       }
 
       // ------------------------------------------- marketplace sources (multi-source)
       case "host.listMarketplaceSources": {
-        const context = this.marketplaceHostContext(HostService.readHostKind(params));
+        const context = this.marketplaceHostContext(HostService.readLocale(params));
         const sources = await listAllMarketplaceSources(context);
         return sources.map((record) => serializeMarketplaceSource(record));
       }
@@ -540,12 +592,13 @@ export class HostService {
         if (!sourceId || !name) {
           throw new Error("missing sourceId or name");
         }
+        const locale = HostService.readLocale(params);
         const item = await getMarketplaceExtensionDetail(
-          this.marketplaceHostContext(HostService.readHostKind(params)),
+          this.marketplaceHostContext(locale),
           sourceId,
           name,
         );
-        return serializeMarketplaceCatalogItem(item);
+        return serializeMarketplaceCatalogItem(item, locale);
       }
       case "host.installMarketplaceExtension": {
         const name = typeof params["name"] === "string" ? params["name"].trim() : "";
@@ -559,11 +612,11 @@ export class HostService {
         const reviewAcknowledged = params["reviewAcknowledged"] === true;
         try {
           const item = await installMarketplaceExtensionByName(
-            this.marketplaceHostContext(HostService.readHostKind(params)),
+            this.marketplaceHostContext(HostService.readLocale(params)),
             name,
             { ...(marketplace ? { marketplace } : {}), reviewAcknowledged },
           );
-          await this.sessions.refreshExtensions();
+          await this.sessions?.refreshExtensions?.();
           return { status: "installed", extension: await serializeListedHostExtension(item) };
         } catch (error) {
           if (error instanceof MarketplaceReviewAcknowledgementRequiredError) {
@@ -584,14 +637,14 @@ export class HostService {
         const reviewAcknowledged = params["reviewAcknowledged"] === true;
         try {
           const updated = await updateExtensionById(
-            this.marketplaceHostContext(HostService.readHostKind(params)),
+            this.marketplaceHostContext(HostService.readLocale(params)),
             id,
             { reviewAcknowledged },
           );
           if (!updated) {
             return { status: "up-to-date", id };
           }
-          await this.sessions.refreshExtensions();
+          await this.sessions?.refreshExtensions?.();
           return { status: "updated", extension: await serializeListedHostExtension(updated) };
         } catch (error) {
           if (error instanceof MarketplaceReviewAcknowledgementRequiredError) {
@@ -610,7 +663,7 @@ export class HostService {
           throw new Error("missing extension id");
         }
         const update = await checkExtensionUpdate(
-          this.marketplaceHostContext(HostService.readHostKind(params)),
+          this.marketplaceHostContext(HostService.readLocale(params)),
           id,
         );
         if (!update) {
@@ -624,6 +677,298 @@ export class HostService {
           reviewStatus: update.entry.reviewStatus,
           ...(update.warning ? { warning: update.warning } : {}),
         };
+      }
+      case "host.invokeExtensionAction": {
+        const extensionId = optionalString(params, "extensionId") ?? requiredString(params, "id");
+        const actionId = requiredString(params, "actionId");
+        const windowId = optionalString(params, "windowId");
+        const result = await this.extensionRuntime.manager.invokeAction({
+          extensionId,
+          actionId,
+          ...(params["params"] !== undefined ? { params: params["params"] } : {}),
+          host: this.extensionHostBridge.createHostProxy(extensionId, caller?.clientId, windowId),
+          logger: console,
+        });
+        await this.sessions?.refreshExtensions?.();
+        return result;
+      }
+      case "host.invokeExtensionViewRequest": {
+        const extensionId = requiredString(params, "extensionId");
+        const contributionId =
+          optionalString(params, "contributionId") ?? requiredString(params, "viewId");
+        const instanceId =
+          optionalString(params, "instanceId") ?? requiredString(params, "requestId");
+        const requestMethod = requiredString(params, "method");
+        const windowId = optionalString(params, "windowId");
+        return this.extensionRuntime.manager.invokeViewRequest({
+          extensionId,
+          contributionId,
+          instanceId,
+          method: requestMethod,
+          ...(params["params"] !== undefined ? { params: params["params"] } : {}),
+          context: readExtensionPageContext(params["context"]),
+          host: this.extensionHostBridge.createHostProxy(extensionId, caller?.clientId, windowId),
+          logger: console,
+        });
+      }
+      case "host.invokeExtensionTabRequest": {
+        const extensionId = requiredString(params, "extensionId");
+        const contributionId = requiredString(params, "contributionId");
+        const instanceId = requiredString(params, "instanceId");
+        const requestMethod = requiredString(params, "method");
+        const windowId = optionalString(params, "windowId");
+        return this.extensionRuntime.manager.invokeTabRequest({
+          extensionId,
+          contributionId,
+          instanceId,
+          method: requestMethod,
+          ...(params["params"] !== undefined ? { params: params["params"] } : {}),
+          context: readExtensionPageContext(params["context"]),
+          host: this.extensionHostBridge.createHostProxy(extensionId, caller?.clientId, windowId),
+          logger: console,
+        });
+      }
+      case "host.openExtensionLink": {
+        const urlString = requiredString(params, "url");
+        if (!URL.canParse(urlString)) {
+          return false;
+        }
+        const url = new URL(urlString);
+        const sourceTabId = optionalString(params, "sourceTabId");
+        const windowId = optionalString(params, "windowId");
+        const extensions = (await this.extensionRuntime.manager.list()).filter(
+          (item) => item.enabled,
+        );
+        const candidates: Array<{
+          extension: (typeof extensions)[number];
+          handler: NonNullable<
+            NonNullable<(typeof extensions)[number]["manifest"]["contributes"]>["ui"]
+          >["linkHandlers"] extends Array<infer T> | undefined
+            ? T
+            : never;
+          specificity: "exact" | "wildcard";
+        }> = [];
+        for (const extension of extensions) {
+          for (const handler of extension.manifest.contributes?.ui?.linkHandlers ?? []) {
+            const specificity = matchLinkHandlerOrigin(handler.origins, url);
+            if (specificity) {
+              candidates.push({ extension, handler, specificity });
+            }
+          }
+        }
+        candidates.sort((left, right) => {
+          if (left.specificity !== right.specificity) {
+            return left.specificity === "exact" ? -1 : 1;
+          }
+          return left.extension.id.localeCompare(right.extension.id);
+        });
+        for (const { extension, handler } of candidates) {
+          const tab = extension.manifest.contributes?.ui?.tabs?.find(
+            (item) => item.id === handler.tab,
+          );
+          if (tab?.authorization) {
+            const configured = await this.extensionRuntime.manager.getAuthorizationConfigurations(
+              extension.id,
+            );
+            if (!configured[tab.authorization]) {
+              continue;
+            }
+          }
+          const handled = await this.extensionRuntime.manager.openLink({
+            extensionId: extension.id,
+            actionId: handler.id,
+            url: url.href,
+            ...(sourceTabId ? { sourceTabId } : {}),
+            host: this.extensionHostBridge.createHostProxy(
+              extension.id,
+              caller?.clientId,
+              windowId,
+            ),
+            logger: console,
+          });
+          if (handled) {
+            return true;
+          }
+        }
+        return false;
+      }
+      case "host.updateExtensionSettings": {
+        const id = optionalString(params, "id") ?? requiredString(params, "extensionId");
+        const rawValues = params["values"];
+        if (typeof rawValues !== "object" || rawValues === null || Array.isArray(rawValues)) {
+          throw new Error("missing values");
+        }
+        const updated = await this.extensionRuntime.manager.setSettingsValues({
+          id,
+          values: rawValues as HostExtensionSettingsValues,
+        });
+        await this.sessions?.refreshExtensions?.();
+        return updated;
+      }
+      case "host.dispatchExtensionWebViewEvent": {
+        const rawEvent = params["event"];
+        if (typeof rawEvent !== "object" || rawEvent === null || Array.isArray(rawEvent)) {
+          throw new Error("missing event");
+        }
+        const event = rawEvent as HostExtensionWebViewEvent;
+        if (typeof event.extensionId !== "string" || !event.extensionId.trim()) {
+          throw new Error("missing event.extensionId");
+        }
+        const windowId = optionalString(params, "windowId");
+        await this.extensionRuntime.manager.dispatchWebViewEvent({
+          event,
+          host: this.extensionHostBridge.createHostProxy(
+            event.extensionId,
+            caller?.clientId,
+            windowId,
+          ),
+          logger: console,
+        });
+        return { ok: true };
+      }
+      case "host.resolveExtensionUiAsset": {
+        const kind = params["kind"];
+        if (kind !== "view" && kind !== "tab" && kind !== "icon") {
+          throw new Error('invalid kind (expected "view" | "tab" | "icon")');
+        }
+        const extensionId = requiredString(params, "extensionId");
+        const listed = await this.extensionRuntime.manager.list();
+        const item = listed.find((entry) => entry.id === extensionId && entry.enabled);
+        if (!item) {
+          return null;
+        }
+        let relativePath: string | undefined;
+        if (kind === "view") {
+          const viewId = requiredString(params, "id");
+          relativePath = item.manifest.contributes?.ui?.views?.find(
+            (entry) => entry.id === viewId,
+          )?.path;
+        } else if (kind === "tab") {
+          const tabId = requiredString(params, "id");
+          relativePath = item.manifest.contributes?.ui?.tabs?.find(
+            (entry) => entry.id === tabId,
+          )?.path;
+        } else {
+          const iconPath = requiredString(params, "path");
+          const icons = [
+            ...(item.manifest.contributes?.ui?.tabs ?? []).map((tab) => tab.icon),
+            ...(item.manifest.contributes?.automationTriggers ?? []).map((trigger) => trigger.icon),
+            ...(item.manifest.contributes?.providers ?? []).map((provider) => provider.icon),
+          ];
+          if (icons.some((icon) => icon.type === "file" && icon.path === iconPath)) {
+            relativePath = iconPath;
+          }
+        }
+        if (!relativePath) {
+          return null;
+        }
+        const filePath = path.resolve(item.directoryPath, ...relativePath.split("/"));
+        const extensionRoot = path.resolve(item.directoryPath);
+        if (filePath !== extensionRoot && !filePath.startsWith(`${extensionRoot}${path.sep}`)) {
+          return null;
+        }
+        return { filePath, extensionRoot };
+      }
+      case "host.dispatchExtensionEvent": {
+        const rawEvent = params["event"];
+        if (typeof rawEvent !== "object" || rawEvent === null || Array.isArray(rawEvent)) {
+          throw new Error("missing event");
+        }
+        const targetExtensionIds = Array.isArray(params["targetExtensionIds"])
+          ? params["targetExtensionIds"].filter((v): v is string => typeof v === "string")
+          : undefined;
+        const windowId = optionalString(params, "windowId");
+        await this.extensionRuntime.manager.dispatchEvent({
+          event: rawEvent as HostExtensionEvent,
+          host: this.extensionHostBridge.createUnboundHostProxy(caller?.clientId, windowId),
+          logger: console,
+          ...(targetExtensionIds ? { targetExtensionIds } : {}),
+        });
+        return { ok: true };
+      }
+      case "host.collectExtensionSystemPrompts": {
+        const [installed, collected] = await Promise.all([
+          this.extensionRuntime.manager.list(),
+          this.extensionRuntime.manager.collectSystemPromptContributions({
+            host: this.extensionHostBridge.createUnboundHostProxy(caller?.clientId),
+            logger: console,
+          }),
+        ]);
+        return mergeEnabledExtensionSystemPrompts(
+          installed
+            .filter((item) => extensionExposesModelContext(item))
+            .map((item) => ({
+              extensionId: item.id,
+              extensionName: item.manifest.displayName,
+              enabled: item.enabled,
+            })),
+          collected.map((entry) => ({
+            extensionId: entry.extensionId,
+            extensionName: entry.extensionName,
+            content: entry.content,
+          })),
+        );
+      }
+      case "host.getExtensionSettings": {
+        const id = optionalString(params, "id") ?? requiredString(params, "extensionId");
+        return this.extensionRuntime.manager.getSettingsValues(id);
+      }
+      case "host.getExtensionAuthorizations": {
+        const id = optionalString(params, "id") ?? requiredString(params, "extensionId");
+        return this.extensionRuntime.manager.getAuthorizationConfigurations(id);
+      }
+      case "host.validateExtensionAutomationTrigger": {
+        const locale = HostService.readLocale(params);
+        const target = await this.resolveAutomationTriggerTarget(params);
+        const config = params["config"];
+        if (typeof config !== "object" || config === null || Array.isArray(config)) {
+          throw new Error("missing config");
+        }
+        return this.extensionRuntime.manager.validateAutomationTrigger({
+          ...(locale ? { locale } : {}),
+          extensionId: target.extensionId,
+          contributionId: target.contributionId,
+          config: config as JsonObject,
+          host: this.extensionHostBridge.createHostProxy(target.extensionId, caller?.clientId),
+          logger: console,
+        });
+      }
+      case "host.invokeExtensionAutomationTriggerMenu": {
+        const locale = HostService.readLocale(params);
+        const target = await this.resolveAutomationTriggerTarget(params);
+        const menuPath = Array.isArray(params["path"])
+          ? params["path"].filter((entry): entry is string => typeof entry === "string")
+          : [];
+        const query = typeof params["query"] === "string" ? params["query"] : undefined;
+        const page = typeof params["page"] === "number" ? params["page"] : 0;
+        const controller = new AbortController();
+        return this.extensionRuntime.manager.invokeAutomationTriggerMenu({
+          ...(locale ? { locale } : {}),
+          extensionId: target.extensionId,
+          contributionId: target.contributionId,
+          path: menuPath,
+          ...(query !== undefined ? { query } : {}),
+          page,
+          signal: controller.signal,
+          host: this.extensionHostBridge.createHostProxy(target.extensionId, caller?.clientId),
+          logger: console,
+        });
+      }
+      case "host.invokeExtensionAutomationTriggerPoll": {
+        const locale = HostService.readLocale(params);
+        const extensionId = requiredString(params, "extensionId");
+        const contributionId = requiredString(params, "contributionId");
+        const triggers = Array.isArray(params["triggers"]) ? params["triggers"] : [];
+        const controller = new AbortController();
+        return this.extensionRuntime.manager.invokeAutomationTriggerPoll({
+          ...(locale ? { locale } : {}),
+          extensionId,
+          contributionId,
+          triggers: triggers as never,
+          signal: controller.signal,
+          host: this.extensionHostBridge.createHostProxy(extensionId, caller?.clientId),
+          logger: console,
+        });
       }
       // -------------------------------------------------------------- todos
       case "host.listSessionTodos": {
@@ -800,6 +1145,27 @@ export class HostService {
     }
   }
 
+  private async resolveAutomationTriggerTarget(
+    params: Record<string, unknown>,
+  ): Promise<{ extensionId: string; contributionId: string }> {
+    const extensionId = optionalString(params, "extensionId");
+    const contributionId = optionalString(params, "contributionId");
+    if (extensionId && contributionId) {
+      return { extensionId, contributionId };
+    }
+    const kind = requiredString(params, "kind");
+    const contribution = collectAutomationTriggerContributions(
+      await this.extensionRuntime.manager.list(),
+    ).find((entry) => entry.kind === kind);
+    if (!contribution) {
+      throw new Error(`Unknown Automation trigger contribution: ${kind}`);
+    }
+    return {
+      extensionId: contribution.extensionId,
+      contributionId: contribution.contributionId,
+    };
+  }
+
   private static readSessionId(params: Record<string, unknown>): string {
     const sessionId = params["sessionId"];
     if (typeof sessionId !== "string" || !sessionId.trim()) {
@@ -807,6 +1173,23 @@ export class HostService {
     }
     return sessionId;
   }
+}
+
+function optionalString(params: Record<string, unknown>, key: string): string | undefined {
+  const value = params[key];
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function readExtensionPageContext(raw: unknown): HostExtensionPageContext {
+  const record =
+    typeof raw === "object" && raw !== null && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {};
+  return {
+    workspaceRoot: typeof record["workspaceRoot"] === "string" ? record["workspaceRoot"] : "",
+    sessionKey: typeof record["sessionKey"] === "string" ? record["sessionKey"] : "",
+    branch: typeof record["branch"] === "string" ? record["branch"] : "",
+  };
 }
 
 function requiredString(params: Record<string, unknown>, key: string): string {
@@ -870,15 +1253,8 @@ export const HOST_METHODS = new Set([
   "host.getConfig",
   "host.validateConfig",
   "host.replaceConfig",
-  "host.listProviderPresets",
   "host.buildModelDisplayTitles",
-  "host.hasProviderCredential",
-  "host.previewModels",
   "host.updateConfig",
-  "host.addModel",
-  "host.addProviderModels",
-  "host.removeModel",
-  "host.disconnectProvider",
   "session.listStored",
   "session.loadStored",
   "session.exportStored",
@@ -899,6 +1275,7 @@ export const HOST_METHODS = new Set([
   "host.checkPermission",
   "host.listExtensions",
   "host.refreshExtensions",
+  "host.ensureBuiltInExtensions",
   "host.importExtension",
   "host.deleteExtension",
   "host.setExtensionEnabled",
@@ -911,6 +1288,20 @@ export const HOST_METHODS = new Set([
   "host.installMarketplaceExtension",
   "host.updateExtension",
   "host.checkExtensionUpdate",
+  "host.invokeExtensionAction",
+  "host.invokeExtensionViewRequest",
+  "host.invokeExtensionTabRequest",
+  "host.openExtensionLink",
+  "host.updateExtensionSettings",
+  "host.dispatchExtensionWebViewEvent",
+  "host.resolveExtensionUiAsset",
+  "host.dispatchExtensionEvent",
+  "host.collectExtensionSystemPrompts",
+  "host.getExtensionSettings",
+  "host.getExtensionAuthorizations",
+  "host.validateExtensionAutomationTrigger",
+  "host.invokeExtensionAutomationTriggerMenu",
+  "host.invokeExtensionAutomationTriggerPoll",
   "host.listSessionTodos",
   "host.replaceSessionTodos",
   "host.mcp",

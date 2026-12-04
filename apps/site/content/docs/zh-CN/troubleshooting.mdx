@@ -5,7 +5,7 @@ description: 旧配置、非交互卡住、远程控制配对、找不到 Key，
 
 ## config.json 被拒绝
 
-文件必须是 `schemaVersion: 1`。其他版本一律拒绝——删掉旧文件，再[重连提供商](./providers.mdx)。除非你声明了明文 `apiKey`，Key 不在这个文件里——在[钥匙串](./security.mdx)。
+文件必须是 `schemaVersion: 1`。其他版本一律拒绝——删掉旧文件，再[重连提供商](./providers.mdx)。除非你声明了明文 `credentials.<slot>.value`，Key 不在这个文件里——在[钥匙串](./security.mdx)。
 
 ## CLI 装上了，设置是空的
 
@@ -23,7 +23,7 @@ description: 旧配置、非交互卡住、远程控制配对、找不到 Key，
 
 ## Key 不在钥匙串或 OAuth 已过期
 
-到 **设置 → 模型** 重新连接，在 TUI 运行 `/model add`，或在 shell 中运行 `spirit model add <name> --provider <id> --key <key>`。向导先写钥匙串，再写 `config.json`。不要把 Key 贴进仓库。
+到 **设置 → 模型** 重新连接，在 TUI 运行 `/model add`，或在 shell 中运行 `spirit model add <name> --provider <id>`（也可传入 `--credential-env apiKey=<ENV_VAR>` 绑定环境变量，代替交互输入密钥）。向导先写钥匙串，再写 `config.json`。不要把 Key 贴进仓库。
 
 如果 **ChatGPT** OAuth 会话过期或返回授权错误，请在 **设置 → 模型** 中重新连接 ChatGPT 以刷新令牌。
 

@@ -38,6 +38,8 @@ export function SettingsView({
   onFontSmoothingChange,
   settings,
   snapshot,
+  providerCatalog,
+  providerInstances,
   apiReady,
   modelsBusy,
   modelsPreviewBusy,
@@ -53,14 +55,13 @@ export function SettingsView({
   onRejectRemoteControlPairing,
   onCancelRemoteControlPairing,
   onRevokeRemoteControlDevice,
-  onAddModel,
-  onAddProviderModels,
-  onPreviewModels,
-  onRemoveModel,
-  onDisconnectProvider,
-  onBeginChatGptOAuth,
-  onCompleteChatGptOAuth,
-  onCancelChatGptOAuth,
+  onProviderConnect,
+  onProviderDisconnect,
+  onProviderModelsRefresh,
+  onProviderModelsAdd,
+  onProviderAuthBegin,
+  onProviderAuthPoll,
+  onProviderAuthCancel,
   onOpenExternalUrl,
   onAddMcpServer,
   onUpdateExtensionSettings,
@@ -151,17 +152,18 @@ export function SettingsView({
               <ModelsSettingsPanel
                 settings={settings}
                 snapshot={snapshot}
+                providerCatalog={providerCatalog}
+                providerInstances={providerInstances}
                 modelsBusy={modelsBusy}
                 modelsPreviewBusy={modelsPreviewBusy}
                 onSavePatch={onSavePatch}
-                onAddModel={onAddModel}
-                onAddProviderModels={onAddProviderModels}
-                onPreviewModels={onPreviewModels}
-                onRemoveModel={onRemoveModel}
-                onDisconnectProvider={onDisconnectProvider}
-                onBeginChatGptOAuth={onBeginChatGptOAuth}
-                onCompleteChatGptOAuth={onCompleteChatGptOAuth}
-                onCancelChatGptOAuth={onCancelChatGptOAuth}
+                onProviderConnect={onProviderConnect}
+                onProviderDisconnect={onProviderDisconnect}
+                onProviderModelsRefresh={onProviderModelsRefresh}
+                onProviderModelsAdd={onProviderModelsAdd}
+                onProviderAuthBegin={onProviderAuthBegin}
+                onProviderAuthPoll={onProviderAuthPoll}
+                onProviderAuthCancel={onProviderAuthCancel}
                 onOpenExternalUrl={onOpenExternalUrl}
               />
             ) : tab === "skills" ? (

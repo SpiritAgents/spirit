@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "displayName": "Moonshot AI",
+    "description": "Use Kimi models through the Moonshot AI API.",
+    "keywords": {
+      "moonshot": "moonshot",
+      "kimi": "kimi",
+      "provider": "provider"
+    }
+  },
+  "provider": {
+    "displayName": "Moonshot AI",
+    "fields": {
+      "site": {
+        "label": "API Region",
+        "description": "Choose the Moonshot AI regional API endpoint.",
+        "options": {
+          "intl": "International (api.moonshot.ai)",
+          "cn": "China (api.moonshot.cn)"
+        }
+      },
+      "apiKey": {
+        "label": "API Key",
+        "description": "Your Moonshot AI API key.",
+        "placeholder": "sk-"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "Moonshot Search"
+    }
+  }
+}

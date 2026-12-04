@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import type { LlmTransportConfig } from "../provider-config.js";
 import { toolNamesFromDefinitions } from "../unknown-tool-error.js";
 import { JsonRpcPeer } from "./framing.js";
 import { HostToolExecutorProxy, type LocalHostToolService } from "./host-tool-executor.js";
@@ -23,61 +22,27 @@ function createExecutor(): HostToolExecutorProxy {
   return executor;
 }
 
-async function codeModeToolNamesFor(config?: LlmTransportConfig): Promise<string[]> {
+async function codeModeToolNamesFor(options?: { webFetchEnabled?: boolean }): Promise<string[]> {
   const executor = createExecutor();
   await executor.refreshCaches();
-  if (config) {
-    executor.setTransportConfigForToolDefinitions(config);
+  if (options?.webFetchEnabled !== undefined) {
+    executor.setWebFetchEnabled(options.webFetchEnabled);
   }
   assert.deepEqual(toolNamesFromDefinitions(executor.toolDefinitionsJson()), ["execute"]);
   return executor.codeModeToolDescriptors().map((descriptor) => descriptor.canonicalName);
 }
 
-const DECLARED_PROVIDER_TOOLS_CONFIG: LlmTransportConfig = {
-  apiKey: "k",
-  model: "step-3",
-  providerTools: [
-    {
-      label: "Web Search",
-      tools: [
-        {
-          type: "function",
-          function: {
-            name: "web_search",
-            parameters: { type: "object", properties: {} },
-          },
-        },
-      ],
-      execute: { path: "/search" },
-    },
-  ],
-};
-
 test("default exposure keeps web_fetch inside Code Mode", async () => {
-  const names = await codeModeToolNamesFor(DECLARED_PROVIDER_TOOLS_CONFIG);
+  const names = await codeModeToolNamesFor();
   assert.ok(names.includes("web_fetch"));
 });
 
 test("webFetchEnabled=false hides web_fetch from Code Mode", async () => {
-  const names = await codeModeToolNamesFor({
-    ...DECLARED_PROVIDER_TOOLS_CONFIG,
-    webFetchEnabled: false,
-  });
+  const names = await codeModeToolNamesFor({ webFetchEnabled: false });
   assert.ok(!names.includes("web_fetch"));
 });
 
-test("host-executed provider tools merge into Code Mode descriptors when enabled", async () => {
-  const names = await codeModeToolNamesFor(DECLARED_PROVIDER_TOOLS_CONFIG);
-  assert.ok(names.includes("web_search"));
-
-  const disabledNames = await codeModeToolNamesFor({
-    ...DECLARED_PROVIDER_TOOLS_CONFIG,
-    providerToolsEnabled: false,
-  });
-  assert.ok(!disabledNames.includes("web_search"));
-});
-
-test("Plan mode exposes create_plan with edit_file by default and apply_patch when options.applyPatch is set", async () => {
+test("Plan mode exposes create_plan with edit_file by default and apply_patch when profile.applyPatch is set", async () => {
   const executor = createExecutor();
   await executor.refreshCaches();
   executor.setAgentModeToolExposure("plan");
@@ -86,11 +51,11 @@ test("Plan mode exposes create_plan with edit_file by default and apply_patch wh
     .find((descriptor) => descriptor.canonicalName === "create_plan");
   assert.ok(planDescriptor);
   assert.ok(executor.codeModeToolDescriptors().some((d) => d.canonicalName === "edit_file"));
-  executor.setTransportConfigForToolDefinitions({
-    transportKind: "open-responses",
-    apiKey: "fixture",
-    model: "fixture-model",
-    options: { applyPatch: true },
+  executor.setModelProfile({
+    name: "fixture-model",
+    capabilities: ["languageModel"],
+    applyPatch: true,
+    source: "catalog",
   });
   assert.deepEqual(toolNamesFromDefinitions(executor.toolDefinitionsJson()), ["execute"]);
   assert.ok(executor.codeModeToolDescriptors().some((d) => d.canonicalName === "apply_patch"));

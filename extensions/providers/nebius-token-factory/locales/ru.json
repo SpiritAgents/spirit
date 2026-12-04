@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "Nebius Token Factory",
+    "description": "Используйте любую модель через Nebius Token Factory.",
+    "keywords": {
+      "nebius": "nebius",
+      "tokenFactory": "token factory",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "Nebius Token Factory",
+    "fields": {
+      "protocol": {
+        "label": "Протокол",
+        "description": "Выберите сетевой протокол для запросов к Nebius Token Factory.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses"
+        }
+      },
+      "apiKey": {
+        "label": "API-ключ",
+        "description": "Ваш API-ключ Nebius Token Factory.",
+        "placeholder": "Введите API-ключ"
+      }
+    }
+  }
+}

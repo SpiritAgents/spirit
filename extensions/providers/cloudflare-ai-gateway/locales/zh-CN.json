@@ -1,0 +1,45 @@
+{
+  "metadata": {
+    "displayName": "Cloudflare AI Gateway",
+    "description": "通过 Cloudflare AI Gateway 使用任意模型。",
+    "keywords": {
+      "cloudflare": "cloudflare",
+      "gateway": "网关",
+      "provider": "提供商"
+    }
+  },
+  "provider": {
+    "displayName": "Cloudflare AI Gateway",
+    "fields": {
+      "accountId": {
+        "label": "账户 ID",
+        "description": "你的 32 位十六进制 Cloudflare Account ID。",
+        "placeholder": "0123456789abcdef0123456789abcdef"
+      },
+      "gatewayId": {
+        "label": "网关 ID",
+        "description": "可选的 AI Gateway 名称，通过 cf-aig-gateway-id 请求头路由。",
+        "placeholder": "my-ai-gateway"
+      },
+      "protocol": {
+        "label": "协议",
+        "description": "与 Cloudflare AI Gateway 通信时使用的协议。",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses",
+          "messages": "Messages"
+        }
+      },
+      "apiKey": {
+        "label": "Cloudflare API 令牌",
+        "description": "可选的 Cloudflare API 令牌，用于统一计费或鉴权网关。",
+        "placeholder": "输入 Cloudflare API 令牌"
+      },
+      "providerToken": {
+        "label": "上游提供商令牌",
+        "description": "未使用 Cloudflare 统一计费时可选填写的上游提供商 API 密钥。",
+        "placeholder": "输入上游提供商密钥"
+      }
+    }
+  }
+}

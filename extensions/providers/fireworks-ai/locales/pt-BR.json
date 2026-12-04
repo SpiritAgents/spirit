@@ -1,0 +1,30 @@
+{
+  "metadata": {
+    "displayName": "Fireworks AI",
+    "description": "Use qualquer modelo pela API da Fireworks AI.",
+    "keywords": {
+      "fireworks": "fireworks",
+      "inference": "inferência",
+      "provider": "provedor"
+    }
+  },
+  "provider": {
+    "displayName": "Fireworks AI",
+    "fields": {
+      "protocol": {
+        "label": "Protocolo",
+        "description": "Escolha o protocolo usado nas requisições para Fireworks AI.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses",
+          "messages": "Messages"
+        }
+      },
+      "apiKey": {
+        "label": "Chave de API",
+        "description": "Sua chave de API da Fireworks AI.",
+        "placeholder": "fw_"
+      }
+    }
+  }
+}

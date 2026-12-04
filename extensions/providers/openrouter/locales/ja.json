@@ -1,0 +1,30 @@
+{
+  "metadata": {
+    "displayName": "OpenRouter",
+    "description": "OpenRouter で任意のモデルを使用します。",
+    "keywords": {
+      "openrouter": "openrouter",
+      "router": "ルーター",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "OpenRouter",
+    "fields": {
+      "protocol": {
+        "label": "プロトコル",
+        "description": "OpenRouter リクエストで使用する通信プロトコルを選択します。",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses",
+          "messages": "Messages"
+        }
+      },
+      "apiKey": {
+        "label": "API キー",
+        "description": "OpenRouter API キーを入力します。",
+        "placeholder": "sk-or-"
+      }
+    }
+  }
+}

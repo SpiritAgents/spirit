@@ -14,7 +14,6 @@ import {
   DEFAULT_CODE_MODE_RESERVED_ROOT_KEYS,
   createToolExecutionTextOutput,
   EXECUTE_TOOL_NAME,
-  setLlmFetchTransportOverrideForTests,
   type BackgroundTaskCreateInput,
   type BackgroundTaskRecord,
   type BackgroundTaskStore,
@@ -33,7 +32,7 @@ import { SessionTaskManager } from "./runtime/session-tasks.js";
 import { LAZY_BUILT_IN_SERVER_DESKTOP } from "./tool-gateway/types.js";
 import { FETCH_MCP_RESOURCE_TOOL_NAME } from "./tool-gateway/fetch-mcp-resource.js";
 import { buildLspHostToolDefinitions } from "./lsp/tool-definitions.js";
-import { APPLY_PATCH_HOST_TOOL_NAME } from "./open-responses/apply-patch-eligibility.js";
+import { APPLY_PATCH_HOST_TOOL_NAME } from "./apply-patch-eligibility.js";
 
 function toolNames(definitions: JsonValue): string[] {
   if (!Array.isArray(definitions)) return [];
@@ -169,10 +168,6 @@ function makeStubTransport(
     compactHistoryManual: async (_config, _history) => {
       throw new Error("not implemented");
     },
-    compactSummaryText: () => "",
-    isContextOverflowError: () => false,
-    llmHistoryAsApiMessages: (history) => history as unknown as JsonValue[],
-    llmSystemPromptsForExport: () => [],
   };
 }
 
@@ -196,12 +191,11 @@ describe("Pure Code Mode surface and runtime integration", () => {
         agentModeExposure: "agent",
       },
     ]);
-    proxy.setTransportConfigForToolDefinitions({
-      transportKind: "open-responses",
-      apiKey: "test",
-      model: "openai/gpt-6.2-astra",
-      sdk: "@ai-sdk/gateway",
-      options: { applyPatch: true },
+    proxy.setModelProfile({
+      name: "demo-apply-patch-model",
+      capabilities: ["languageModel"],
+      applyPatch: true,
+      source: "catalog",
     });
 
     await proxy.refreshCaches();
@@ -1273,26 +1267,24 @@ describe("Pure Code Mode surface and runtime integration", () => {
 
     const proxy = new HostToolExecutorProxy(makeStubPeer());
     proxy.setLocalHostService(localService);
-    proxy.setTransportConfigForToolDefinitions({
-      transportKind: "open-responses",
-      apiKey: "test",
-      model: "gpt-5.4",
-      sdk: "@ai-sdk/openai",
+    proxy.setModelProfile({
+      name: "demo-model",
+      capabilities: ["languageModel"],
+      source: "catalog",
     });
     await proxy.refreshCaches();
 
-    // Without options.applyPatch, sandbox exposes create/edit/delete and omits apply_patch.
+    // Without profile.applyPatch, sandbox exposes create/edit/delete and omits apply_patch.
     const namesWithout = proxy.codeModeToolDescriptors().map((d) => d.canonicalName);
     assert.equal(namesWithout.includes("apply_patch"), false);
     assert.equal(namesWithout.includes("edit_file"), true);
 
-    // With options.applyPatch, sandbox exposes apply_patch and hides create/edit/delete.
-    proxy.setTransportConfigForToolDefinitions({
-      transportKind: "open-responses",
-      apiKey: "test",
-      model: "gpt-5.4",
-      sdk: "@ai-sdk/openai",
-      options: { applyPatch: true },
+    // With profile.applyPatch, sandbox exposes apply_patch and hides create/edit/delete.
+    proxy.setModelProfile({
+      name: "demo-model",
+      capabilities: ["languageModel"],
+      applyPatch: true,
+      source: "catalog",
     });
     const namesWith = proxy.codeModeToolDescriptors().map((d) => d.canonicalName);
     assert.equal(namesWith.includes("apply_patch"), true);
@@ -1343,124 +1335,6 @@ describe("Pure Code Mode surface and runtime integration", () => {
       oldChars: 10,
       newChars: 12,
     });
-  });
-
-  test("host-executed provider tools run inside the sandbox with structured output and hostUi.providerTool", async () => {
-    const proxy = new HostToolExecutorProxy(makeStubPeer());
-    proxy.setLocalHostService(makeStubLocalService());
-    proxy.setTransportConfigForToolDefinitions({
-      transportKind: "openai-compatible",
-      apiKey: "test-key",
-      baseUrl: "https://provider.test/v1",
-      model: "demo-model",
-      providerTools: [
-        {
-          label: "Web Search",
-          ui: { expand: false },
-          tools: [
-            {
-              type: "function",
-              function: {
-                name: "web_search",
-                description: "Search the web.",
-                parameters: {
-                  type: "object",
-                  required: ["query"],
-                  properties: { query: { type: "string" } },
-                  additionalProperties: false,
-                },
-              },
-            },
-          ],
-          execute: {
-            path: "/search",
-            body: { text_query: "{arg.query}" },
-            resultsPath: "search_results",
-            fields: { title: "title", url: "url", snippet: "snippet" },
-          },
-        },
-      ],
-    });
-    await proxy.refreshCaches();
-
-    // Top-level stays execute only; web_search is a non-lazy descriptor with outputSchema and reserved root key.
-    assert.deepEqual(toolNames(proxy.toolDefinitionsJson()), [EXECUTE_TOOL_NAME]);
-    const webSearchDescriptor = proxy
-      .codeModeToolDescriptors()
-      .find((d) => d.canonicalName === "web_search");
-    assert.ok(webSearchDescriptor);
-    assert.equal(webSearchDescriptor.lazy, false);
-    assert.ok(webSearchDescriptor.outputSchema);
-    assert.ok(proxy.mcpToolCatalogSnapshot().reservedRootKeys?.includes("web_search"));
-
-    setLlmFetchTransportOverrideForTests(async () => {
-      return new Response(
-        JSON.stringify({
-          search_results: [{ title: "Spirit", url: "https://spirit.dev", snippet: "Agent" }],
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      );
-    });
-
-    try {
-      const request = await proxy.requestFromCodeModeInnerCall(
-        "web_search",
-        JSON.stringify({ query: "Spirit" }),
-      );
-      assert.deepEqual(await proxy.authorize(request), { kind: "allowed" });
-      assert.equal(await proxy.describeApproval(request), undefined);
-
-      const output = await proxy.execute(request);
-      assert.equal(output.execution?.failed, undefined);
-      assert.deepEqual(JSON.parse(output.summaryText), {
-        results: [{ title: "Spirit", url: "https://spirit.dev", snippet: "Agent" }],
-      });
-      assert.deepEqual(output.hostUi?.providerTool, {
-        label: "Web Search",
-        suppressExpand: true,
-      });
-
-      // Invalid arguments fail fast with hostUi preserved.
-      const invalidReq = await proxy.requestFromCodeModeInnerCall("web_search", JSON.stringify({}));
-      const invalidOut = await proxy.execute(invalidReq);
-      assert.equal(invalidOut.execution?.failed, true);
-      assert.match(invalidOut.summaryText, /missing required argument "query"/);
-      assert.deepEqual(invalidOut.hostUi?.providerTool, {
-        label: "Web Search",
-        suppressExpand: true,
-      });
-    } finally {
-      setLlmFetchTransportOverrideForTests(undefined);
-    }
-
-    // Opting out of providerTools removes web_search from the sandbox.
-    proxy.setTransportConfigForToolDefinitions({
-      transportKind: "openai-compatible",
-      apiKey: "test-key",
-      baseUrl: "https://provider.test/v1",
-      model: "demo-model",
-      providerToolsEnabled: false,
-      providerTools: [
-        {
-          label: "Web Search",
-          tools: [
-            {
-              type: "function",
-              function: {
-                name: "web_search",
-                description: "Search the web.",
-                parameters: { type: "object", properties: { query: { type: "string" } } },
-              },
-            },
-          ],
-          execute: { path: "/search" },
-        },
-      ],
-    });
-    assert.equal(
-      proxy.codeModeToolDescriptors().some((d) => d.canonicalName === "web_search"),
-      false,
-    );
   });
 
   test("dream-only tool surface exposes execute with dream-only descriptors and rejects direct dream_* calls", async () => {

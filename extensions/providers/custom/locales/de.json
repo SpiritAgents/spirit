@@ -1,0 +1,40 @@
+{
+  "metadata": {
+    "displayName": "Benutzerdefiniert",
+    "description": "Beliebige Modelle verwenden.",
+    "keywords": {
+      "custom": "benutzerdefiniert",
+      "endpoint": "endpunkt",
+      "provider": "anbieter"
+    }
+  },
+  "provider": {
+    "displayName": "Benutzerdefiniert",
+    "fields": {
+      "protocol": {
+        "label": "Protokoll",
+        "description": "Wählen Sie das Protokoll Ihres Endpunkts.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses",
+          "messages": "Messages"
+        }
+      },
+      "baseUrl": {
+        "label": "Basis-URL",
+        "description": "HTTP- oder HTTPS-Stamm-URL des Endpunkts.",
+        "placeholder": "https://api.example.com/v1"
+      },
+      "apiKey": {
+        "label": "API-Schlüssel",
+        "description": "Optionales geheimes Token für Anfragen.",
+        "placeholder": "API-Schlüssel eingeben"
+      },
+      "headersJson": {
+        "label": "Benutzerdefinierte Header (JSON)",
+        "description": "Optionales JSON-Objekt mit zusätzlichen HTTP-Headern.",
+        "placeholder": "{\"X-Custom-Header\": \"value\"}"
+      }
+    }
+  }
+}

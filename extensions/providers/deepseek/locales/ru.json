@@ -1,0 +1,26 @@
+{
+  "metadata": {
+    "displayName": "DeepSeek",
+    "description": "Используйте модели DeepSeek через API DeepSeek.",
+    "keywords": {
+      "deepseek": "deepseek",
+      "reasoning": "рассуждение",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "DeepSeek",
+    "fields": {
+      "apiKey": {
+        "label": "API-ключ",
+        "description": "Ваш API-ключ DeepSeek.",
+        "placeholder": "sk-"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "Поиск DeepSeek"
+    }
+  }
+}

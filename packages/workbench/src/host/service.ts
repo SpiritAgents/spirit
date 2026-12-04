@@ -28,7 +28,7 @@ import {
   buildSkillsCatalogSystemMessage,
   buildMcpCatalogSystemMessage,
   buildToolAgentHostPrompt,
-  createLlmTransport,
+  exportNeutralHistory,
   type AssistantAuxArchiveEntry,
   type ChatArchive,
   type LlmExtensionSystemPrompt,
@@ -36,7 +36,6 @@ import {
   type RuntimeApprovalDecision,
   type RuntimeEvent,
   type PendingWorkspaceFile,
-  type SpiritLlmTransport,
   McpAppToolApprovalRequiredError,
   type LlmActiveSkill,
   type McpUiOpenRequest,
@@ -64,21 +63,26 @@ import {
   type WorkspaceCapabilityTrustRequest,
 } from "@spiritagent/api/workspace-trust";
 import {
-  createHostExtensionManager,
   collectAutomationTriggerContributions,
   collectEnabledExtensionInstructionContributions,
-  ensureBuiltInExtensions,
   listAllMarketplaceSources,
-  matchLinkHandlerOrigin,
+  listInstalledExtensions,
   compareMarketplaceDisplayOrder,
   readMarketplaceCatalogForSource,
   type HostExtensionEvent,
   type HostExtensionInstructionContributions,
   assertHostExtensionJsonValue,
   parseHostExtensionTabRuntimeIcon,
-  collectHostedMcpServerTargets,
 } from "@spiritagent/extensions";
-import { DesktopExtensionMcpHost } from "@spiritagent/sessions/host/extension-mcp-host";
+import {
+  ALL_EXTENSION_HOST_CAPABILITIES,
+  WEB_EXTENSION_HOST_CAPABILITIES,
+  ExtensionHostBridgeClient,
+  type ExtensionHostCapability,
+} from "@spiritagent/sessions/host/extension-host-bridge-client";
+import { assertExtensionExternalUrl } from "@spiritagent/extensions/ui-protocol";
+import { DomainError } from "@spiritagent/api/errors";
+import type { ServerRpcClient } from "@spiritagent/sessions/host/server-connector";
 import {
   computeWorkspaceTasksContentHash,
   loadTaskFiles,
@@ -87,11 +91,7 @@ import {
 import { overlayExtensionRulesAndSkills } from "@spiritagent/instructions/contributions";
 
 import type {
-  AddModelRequest,
   AddMcpServerRequest,
-  AddProviderModelsRequest,
-  PreviewModelsRequest,
-  PreviewModelsResponse,
   BootstrapRequest,
   DesktopClientHost,
   CommitChangesRequest,
@@ -138,12 +138,14 @@ import type {
   ReplyPendingQuestionsRequest,
   ReplyWorkspaceCapabilityTrustRequest,
   DesktopPendingExtensionUi,
+  DesktopPendingExtensionHostRequest,
   ResolveExtensionUiRequest,
+  ResolveExtensionUiAssetRequest,
+  ResolvedExtensionUiAsset,
+  ReplyExtensionHostRequest,
   ForkSessionRequest,
   RememberWorkspaceRequest,
   ForgetWorkspaceRequest,
-  RemoveModelRequest,
-  DisconnectProviderRequest,
   QueryWorkspaceFileReferenceSuggestionsRequest,
   RecordCodeCompletionFileStateRequest,
   RequestCodeCompletionRequest,
@@ -189,11 +191,6 @@ import type {
 import type { DesktopToolRequest, HostCommandName } from "@spiritagent/sessions/host/contracts";
 import { createHostInvokeDispatch } from "./host-invoke-dispatch.js";
 import {
-  addModelCommand,
-  addProviderModelsCommand,
-  previewModelsCommand,
-  removeModelCommand,
-  disconnectProviderCommand,
   updateConfigCommand,
   type HostModelCommandContext,
 } from "@spiritagent/sessions/host/host-model-commands";
@@ -340,17 +337,12 @@ import {
   resolveEffectivePaneActiveModel,
   resolvePaneModelProjection,
 } from "@spiritagent/sessions/host/active-model-sync";
-import {
-  findModelRefByName,
-  resolveModelProfile,
-} from "@spiritagent/sessions/host/model-config-access";
+import { resolveModelProfile } from "@spiritagent/sessions/host/model-config-access";
 import {
   deleteSessionCommand,
   type SessionDeleteContext,
 } from "@spiritagent/sessions/host/session-delete";
 import { findProviderEntry, modelRefKey, modelRefsEqual } from "@spiritagent/config";
-import { tryResolveTransportConfig } from "@spiritagent/config/resolve-transport";
-import { findProviderPreset } from "@spiritagent/agent-core/provider-presets";
 import type { ModelRef } from "@spiritagent/api/types";
 import {
   renameSessionCommand,
@@ -440,24 +432,11 @@ import {
   nextMessageIdFromMessages,
   removeEphemeralSessionRecord,
 } from "@spiritagent/sessions/host/sessions";
-import {
-  abortCodeCompletionCommand,
-  clearCodeCompletionStateForWorkspace,
-  recordCodeCompletionFileStateCommand,
-  requestCodeCompletionCommand,
-  resetCodeCompletionJournalCommand,
-  type CodeCompletionCommandContext,
-} from "@spiritagent/code-completion/commands";
+import { CodeCompletionEditJournal } from "@spiritagent/code-completion";
 import {
   buildContextUsagePercent,
   type ContextUsageModelProfile,
-  resolveModelContextLength,
 } from "@spiritagent/sessions/lib/context-usage";
-import {
-  applyConfiguredModelCatalogRefreshResults,
-  fetchConfiguredModelCatalogsOnStartup,
-  forceRefreshModelCatalogForProvider,
-} from "@spiritagent/sessions/host/model-catalog-startup-refresh";
 import {
   loadHostMetadata,
   modelSecretKeyPresence,
@@ -497,6 +476,7 @@ import {
   runRemoteDesktopSessionEnd,
   runRemoteDesktopSessionStart,
   setRemoteDesktopApprovalLevel,
+  sharedDesktopServerClient,
 } from "@spiritagent/sessions/host/remote-runtime";
 import { buildDesktopUiMarkdownPromptSection } from "@spiritagent/sessions/host/desktop-ui-markdown-prompt";
 import { buildActiveSkillPayload } from "@spiritagent/sessions/host/skills";
@@ -506,12 +486,7 @@ import {
   buildDesktopExtensionListItems,
   buildDesktopMarketplaceCatalogEntries,
   collectDesktopExtensionCssLayers,
-  collectExtensionSystemPrompts,
-  resolveEnabledExtensionViewFile,
-  resolveEnabledExtensionTabFile,
-  resolveEnabledExtensionIconFile,
 } from "@spiritagent/sessions/host/extensions";
-import { ChatGptOAuthConnectManager } from "@spiritagent/sessions/host/chatgpt-oauth-connect";
 import {
   getDesktopExtensionHostAdapter,
   requireDesktopExtensionHostAdapter,
@@ -561,7 +536,7 @@ import {
   resolveEffectiveWorkspaceRoot,
 } from "@spiritagent/sessions/host/workspace-root-sync";
 import { DesktopConversationSnapshotView } from "@spiritagent/sessions/host/conversation-snapshot";
-import { buildDesktopSnapshot, buildModelCatalogHints } from "./snapshot.js";
+import { buildDesktopSnapshot } from "./snapshot.js";
 import {
   gitWorkingTreeFingerprint,
   nextWorkspaceContentInvalidation,
@@ -585,7 +560,6 @@ import {
   readPrimaryRepoRoot,
   readWorkspaceGitSnapshot,
 } from "@spiritagent/sessions/host/git";
-import { generateWorktreeNamesFromModelTask } from "./ephemeral-llm-tasks.js";
 import { buildSubagentViewerSnapshot } from "@spiritagent/sessions/host/subagent-viewer";
 import {
   markTimelinesPersisted,
@@ -660,8 +634,6 @@ export class DesktopHostService {
   }
 
   private readonly invokeDispatch = createHostInvokeDispatch(this);
-  private readonly chatGptOAuthConnect = new ChatGptOAuthConnectManager();
-  private runtimeTransport: SpiritLlmTransport = createLlmTransport();
   private readonly pendingSecretRefreshExtensionIds = new Set<string>();
   private secretRefreshTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly extensionStateStore = createDesktopExtensionStateStore(
@@ -706,33 +678,163 @@ export class DesktopHostService {
     }, 50);
     this.secretRefreshTimer.unref?.();
   }
-  private readonly hostExtensionManager = createHostExtensionManager({
-    spiritDataDir: spiritDataDir(),
-    hostKind: "desktop",
-    stateStore: this.extensionStateStore,
-    locale: () => i18n.language,
-  });
   private readonly extensionWarmup = new ExtensionWarmupCoordinator();
-  /** Serves extension-hosted MCP servers (such as Browser Use) to the daemon; Desktop only. */
-  private readonly extensionMcpHost = new DesktopExtensionMcpHost({
-    listTargets: async () =>
-      collectHostedMcpServerTargets(await this.extensionManager().list(), "desktop"),
-    createServer: (target) =>
-      this.extensionManager().createMcpServer({
-        extensionId: target.extensionId,
-        server: target.server,
-        host: this.requireExtensionHostAdapter().forExtension(target.extensionId),
-        logger: console,
-      }),
+  private extensionHostCapabilities: readonly ExtensionHostCapability[] =
+    ALL_EXTENSION_HOST_CAPABILITIES;
+  /** Attaches Electron main's or Web Host's capability adapter to Daemon's reverse Host RPC bridge. */
+  private readonly extensionHostBridgeClient = new ExtensionHostBridgeClient({
+    capabilities: () => this.extensionHostCapabilities,
+    resolveAdapter: () => getDesktopExtensionHostAdapter(),
     log: (message) => console.error(message),
   });
-  private readonly stopExtensionMcpHosting = onSharedDesktopServerClientConnected((client) => {
-    // Only the Electron process owns native web views; the standalone web host serves nothing.
+  private extensionHostAttachedClient: ServerRpcClient | undefined;
+  private extensionHostAttachPromise: Promise<void> | undefined;
+  private readonly stopExtensionHostBridge = onSharedDesktopServerClientConnected((client) => {
     if (!getDesktopExtensionHostAdapter()) return;
-    void this.extensionMcpHost.attach(client).catch((error: unknown) => {
-      console.error("[extensions] failed to attach hosted MCP servers", error);
+    void this.ensureExtensionHostAttached(client).catch((error: unknown) => {
+      console.error("[extensions] failed to attach reverse extension host", error);
     });
   });
+
+  private async ensureExtensionHostAttached(client: ServerRpcClient): Promise<void> {
+    if (!getDesktopExtensionHostAdapter()) {
+      return;
+    }
+    if (this.extensionHostBridgeClient.attachedClient === client) {
+      return;
+    }
+    if (this.extensionHostAttachedClient === client && this.extensionHostAttachPromise) {
+      await this.extensionHostAttachPromise;
+      return;
+    }
+    this.extensionHostAttachedClient = client;
+    const attachTask = this.extensionHostBridgeClient.attach(client).catch((error: unknown) => {
+      if (this.extensionHostAttachedClient === client) {
+        this.extensionHostAttachedClient = undefined;
+        this.extensionHostAttachPromise = undefined;
+      }
+      throw error;
+    });
+    this.extensionHostAttachPromise = attachTask;
+    await attachTask;
+  }
+
+  private async callDaemonExtensionRpc<Result = unknown>(
+    method: string,
+    params?: unknown,
+  ): Promise<Result> {
+    const client = await sharedDesktopServerClient(spiritDataDir());
+    await this.ensureExtensionHostAttached(client);
+    return client.call<Result>(method, params ?? {});
+  }
+
+  private async callDaemonProviderRpc<Result = unknown>(
+    method: string,
+    params?: unknown,
+  ): Promise<Result> {
+    const client = await sharedDesktopServerClient(spiritDataDir());
+    return client.call<Result>(method, params ?? {});
+  }
+
+  private async listInstalledExtensionsMetadata() {
+    return listInstalledExtensions({
+      spiritDataDir: spiritDataDir(),
+      locale: i18n.language,
+    });
+  }
+
+  private daemonExtensionCommandClient(): ReturnType<
+    HostExtensionCommandContext["extensionManager"]
+  > {
+    const toInstalledSummary = (serialized: Record<string, unknown>) => {
+      const id = String(serialized["id"] ?? "");
+      const nameFromId = id.includes("/") ? id.slice(id.indexOf("/") + 1) : id;
+      return {
+        id,
+        manifest: {
+          name:
+            typeof serialized["name"] === "string" && serialized["name"]
+              ? serialized["name"]
+              : nameFromId,
+          version: typeof serialized["version"] === "string" ? serialized["version"] : "0.0.0",
+        },
+      };
+    };
+    return {
+      importArchive: async ({ archiveBase64, fileName }) => {
+        const result = await this.callDaemonExtensionRpc<Record<string, unknown>>(
+          "host.importExtension",
+          {
+            archiveBase64,
+            ...(fileName ? { fileName } : {}),
+          },
+        );
+        return toInstalledSummary(result);
+      },
+      installBuiltIn: async (id) => {
+        const result = await this.callDaemonExtensionRpc<Record<string, unknown>>(
+          "host.installBuiltInExtension",
+          { id },
+        );
+        return toInstalledSummary(result);
+      },
+      addMarketplaceSource: async ({ locator, ref }) => {
+        const result = await this.callDaemonExtensionRpc<{ id: string }>(
+          "host.addMarketplaceSource",
+          {
+            locator,
+            ...(ref ? { ref } : {}),
+          },
+        );
+        return { id: result.id };
+      },
+      removeMarketplaceSource: async (name) => {
+        await this.callDaemonExtensionRpc("host.removeMarketplaceSource", { name });
+      },
+      installMarketplaceExtension: async ({ name, marketplace, reviewAcknowledged }) => {
+        const result = await this.callDaemonExtensionRpc<
+          | { status: "installed"; extension: Record<string, unknown> }
+          | import("@spiritagent/api/types").DesktopMarketplaceReviewRequired
+        >("host.installMarketplaceExtension", {
+          name,
+          ...(marketplace ? { marketplace } : {}),
+          ...(reviewAcknowledged ? { reviewAcknowledged: true } : {}),
+        });
+        if (result.status === "review-required") {
+          return result;
+        }
+        return { status: "installed", extension: toInstalledSummary(result.extension) };
+      },
+      updateExtension: async ({ id, reviewAcknowledged }) => {
+        const result = await this.callDaemonExtensionRpc<
+          | { status: "up-to-date" }
+          | { status: "updated" }
+          | import("@spiritagent/api/types").DesktopMarketplaceReviewRequired
+        >("host.updateExtension", {
+          id,
+          ...(reviewAcknowledged ? { reviewAcknowledged: true } : {}),
+        });
+        if (result.status === "review-required" || result.status === "up-to-date") {
+          return result;
+        }
+        return { status: "updated" };
+      },
+      remove: async (id) => {
+        await this.callDaemonExtensionRpc("host.deleteExtension", { id });
+      },
+      setEnabled: async (id, enabled) => {
+        await this.callDaemonExtensionRpc("host.setExtensionEnabled", { id, enabled });
+      },
+      invokeAction: async ({ extensionId, actionId, params }) =>
+        this.callDaemonExtensionRpc("host.invokeExtensionAction", {
+          extensionId,
+          actionId,
+          ...(params !== undefined ? { params } : {}),
+        }),
+      setSettingsValues: async ({ id, values }) =>
+        this.callDaemonExtensionRpc("host.updateExtensionSettings", { id, values }),
+    };
+  }
   private readonly extensionWebViewEventListeners = new Set<
     (event: import("@spiritagent/api/types").DesktopExtensionWebViewEvent) => void
   >();
@@ -767,6 +869,16 @@ export class DesktopHostService {
   private lastRuntimeError = "";
   private activeApiKeyConfigured = false;
   private modelKeyPresence: Record<string, boolean> = {};
+  private readonly providerModelProfilesByRef = new Map<
+    string,
+    { contextLength?: number; capabilities?: readonly string[] }
+  >();
+  private readonly contextUsageCatalogAttempted = new Set<string>();
+  private readonly codeCompletionJournalsByWorkspaceRoot = new Map<
+    string,
+    CodeCompletionEditJournal
+  >();
+  private readonly activeCodeCompletionRequestIdByWorkspaceRoot = new Map<string, string>();
   private readonly bundleOrchestrations = new WeakMap<
     SessionBundle,
     {
@@ -821,7 +933,6 @@ export class DesktopHostService {
   private workspaceContentInvalidation: WorkspaceContentInvalidation | undefined;
   private workspaceContentInvalidationWorkspaceRoot = "";
   private contextUsageCatalogRefreshInFlight: Promise<void> | null = null;
-  private modelCatalogStartupRefreshInFlight: Promise<void> | null = null;
   private pendingContextUsageCatalogRefresh:
     | {
         bundle: SessionBundle;
@@ -863,6 +974,15 @@ export class DesktopHostService {
   private pendingExtensionUiWaiter:
     | { requestId: string; resolve: (result: unknown) => void }
     | undefined;
+  private pendingExtensionHostRequests: DesktopPendingExtensionHostRequest[] = [];
+  private readonly pendingExtensionHostWaiters = new Map<
+    string,
+    {
+      resolve: (result: unknown) => void;
+      reject: (error: Error) => void;
+      timer?: ReturnType<typeof setTimeout>;
+    }
+  >();
   private pendingRemoteExtensionUi:
     | {
         requestId: string;
@@ -947,6 +1067,9 @@ export class DesktopHostService {
       invalidateToolExecutors: () => this.invalidateToolExecutors(),
       applyWebToolExposureToRuntimes: (exposure) => this.applyWebToolExposureToRuntimes(exposure),
       refreshLspSnapshot: () => this.refreshLspSnapshot(),
+      updateProviderModel: async (instanceId, model) => {
+        await this.callDaemonProviderRpc("provider.models.update", { instanceId, model });
+      },
     };
   }
 
@@ -973,7 +1096,6 @@ export class DesktopHostService {
    * session; a failed push is logged and dropped (the next attach re-syncs).
    */
   private async applyWebToolExposureToRuntimes(exposure: {
-    providerToolsEnabled: boolean;
     webFetchEnabled: boolean;
   }): Promise<void> {
     const runtimes = new Set<DesktopHostRuntime>();
@@ -988,10 +1110,7 @@ export class DesktopHostService {
     await Promise.all(
       [...runtimes].map(async (runtime) => {
         try {
-          // The daemon wire field keeps the legacy `webSearchEnabled` name until the CLI's
-          // daemon runtime flips with it (P8); agent-core reads it as the providerTools bridge.
           await runtime.clientCall("session.setWebToolExposure", {
-            webSearchEnabled: exposure.providerToolsEnabled,
             webFetchEnabled: exposure.webFetchEnabled,
           });
         } catch (error) {
@@ -1014,8 +1133,7 @@ export class DesktopHostService {
       toolExecutor: () => this.toolExecutor,
       sharedMcpServiceForWorkspace: (workspaceRoot, workspaceBinding) =>
         this.sharedMcpServiceForWorkspace(workspaceRoot, workspaceBinding),
-      extensionManager: () => this.extensionManager(),
-      requireExtensionHostAdapter: () => this.requireExtensionHostAdapter(),
+      extensionManager: () => this.daemonExtensionCommandClient(),
       refreshExtensionsList: () => this.refreshExtensionsList(),
       refreshRuntime: () => this.refreshRuntime(),
       refreshRuntimeAfterExtensionMutation: () => this.refreshRuntimeAfterExtensionMutation(),
@@ -1052,7 +1170,8 @@ export class DesktopHostService {
       runCoalescedGitRefresh: () => this.runCoalescedGitRefresh(),
       hasState: () => Boolean(this.state),
       buildSnapshot: () => this.buildSnapshot(),
-      clearCodeCompletionStateForWorkspace,
+      clearCodeCompletionStateForWorkspace: (workspaceRoot) =>
+        this.clearCodeCompletionState(workspaceRoot),
       allowedHostFileRoots: () => this.collectAllowedHostFileRoots(),
     };
   }
@@ -1078,14 +1197,24 @@ export class DesktopHostService {
     return [...roots];
   }
 
-  private codeCompletionCommandContext(): CodeCompletionCommandContext {
-    const state = this.requireState();
-    return {
-      workspaceRoot: state.workspaceRoot,
-      spiritDataDir: spiritDataDir(),
-      config: state.config,
-      resolveSecondaryLanguageModelProfile,
-    };
+  private getCodeCompletionJournal(workspaceRoot: string): CodeCompletionEditJournal {
+    let journal = this.codeCompletionJournalsByWorkspaceRoot.get(workspaceRoot);
+    if (!journal) {
+      journal = new CodeCompletionEditJournal();
+      this.codeCompletionJournalsByWorkspaceRoot.set(workspaceRoot, journal);
+    }
+    return journal;
+  }
+
+  private clearCodeCompletionState(workspaceRoot: string): void {
+    this.codeCompletionJournalsByWorkspaceRoot.delete(workspaceRoot);
+    const activeRequestId = this.activeCodeCompletionRequestIdByWorkspaceRoot.get(workspaceRoot);
+    if (activeRequestId) {
+      this.activeCodeCompletionRequestIdByWorkspaceRoot.delete(workspaceRoot);
+      void this.callDaemonProviderRpc("provider.codeCompletion.abort", {
+        requestId: activeRequestId,
+      }).catch(() => undefined);
+    }
   }
 
   private sessionTurnContext(): SessionTurnOrchestratorContext {
@@ -1098,6 +1227,8 @@ export class DesktopHostService {
       requireConfig: () => this.requireState().config,
       resolveApiKeyForConfigModel: (model) =>
         resolveApiKeyForConfigModel(this.requireState().config, model),
+      resolveModelCapabilities: (ref) =>
+        this.providerModelProfilesByRef.get(modelRefKey(ref))?.capabilities,
       activeBundle: () => this.activeBundle(),
       allBundles: () => this.sessionRegistry.all(),
       bundleNeedsRuntimeProjection: (bundle) => remoteDesktopRuntimeNeedsProjection(bundle.runtime),
@@ -1514,15 +1645,11 @@ export class DesktopHostService {
       resetStreamingPlacementState: (full) => this.resetStreamingPlacementState(full),
       refreshExtensionsList: (options) => this.refreshExtensionsList(options),
       seedBuiltInExtensions: async () => {
-        await ensureBuiltInExtensions({
-          spiritDataDir: spiritDataDir(),
-          hostKind: "desktop",
-          manager: this.extensionManager(),
-        });
+        await this.callDaemonExtensionRpc("host.ensureBuiltInExtensions", {});
       },
       refreshRuntime: () => this.refreshRuntime(),
       refreshLspSnapshot: () => this.refreshLspSnapshot(),
-      deactivateExtensions: () => this.extensionManager().deactivateAll(),
+      deactivateExtensions: async () => {},
       invalidateExtensionWarmup: () => this.invalidateExtensionWarmup(),
       scheduleExtensionWarmup: (trigger) => this.scheduleExtensionWarmup(trigger),
       loadDesktopPlanSnapshot,
@@ -1530,6 +1657,7 @@ export class DesktopHostService {
         void this.evaluateWorkspaceTasksTrust(reason);
         void this.evaluateWorkspaceMcpTrust();
       },
+      clearCodeCompletionState: (workspaceRoot) => this.clearCodeCompletionState(workspaceRoot),
     };
   }
 
@@ -1581,13 +1709,24 @@ export class DesktopHostService {
           return undefined;
         }
         const activeModelRef = resolveEffectivePaneActiveModel(bundle, state);
-        return resolveModelProfile(state.config, activeModelRef) ?? undefined;
+        const profile = resolveModelProfile(state.config, activeModelRef);
+        if (!profile) {
+          return undefined;
+        }
+        if (profile.contextLength === undefined) {
+          const cached = this.providerModelProfilesByRef.get(modelRefKey(activeModelRef));
+          if (cached?.contextLength !== undefined) {
+            return { ...profile, contextLength: cached.contextLength };
+          }
+        }
+        return profile;
       },
-      resolveCatalogHints: () => buildModelCatalogHints(this.requireState().config),
-      // Only providers whose preset declares a catalog can re-fetch a missing context length.
+      resolveCatalogHints: () => [],
       supportsCatalogRefresh: (model) =>
         model.providerId !== undefined &&
-        findProviderPreset(model.providerId)?.catalog !== undefined,
+        !this.contextUsageCatalogAttempted.has(
+          modelRefKey({ providerId: model.providerId, name: model.name }),
+        ),
       setLastInputTokens: (inputTokens) => {
         bundle.lastInputTokens = inputTokens;
       },
@@ -1636,60 +1775,7 @@ export class DesktopHostService {
     }, "bootstrap");
     await this.prepareWorkspaceToolTabsRestore();
     this.scheduleExtensionWarmup({ type: "startup", workspaceRoot: snapshot.workspaceRoot });
-    this.scheduleModelCatalogStartupRefresh();
     return snapshot;
-  }
-
-  private scheduleModelCatalogStartupRefresh(): void {
-    void this.runModelCatalogStartupRefresh();
-  }
-
-  private async runModelCatalogStartupRefresh(): Promise<void> {
-    if (this.modelCatalogStartupRefreshInFlight) {
-      return this.modelCatalogStartupRefreshInFlight;
-    }
-
-    this.modelCatalogStartupRefreshInFlight = (async () => {
-      try {
-        const state = this.state;
-        if (!state) {
-          return;
-        }
-        const fetchSummary = await fetchConfiguredModelCatalogsOnStartup(state.config, {
-          forceRefresh: false,
-        });
-        await this.runSerialized(async () => {
-          const applyState = this.state;
-          if (!applyState) {
-            return;
-          }
-          const summary = applyConfiguredModelCatalogRefreshResults(
-            applyState.config,
-            fetchSummary.fetched,
-          );
-          if (summary.merged > 0 || summary.synced > 0 || summary.pruned > 0) {
-            await saveConfig(applyState.config);
-            if (this.runtime?.isBusy() !== true) {
-              await this.refreshRuntime();
-            }
-          }
-          if (
-            summary.refreshed > 0 ||
-            summary.merged > 0 ||
-            summary.synced > 0 ||
-            summary.pruned > 0
-          ) {
-            this.emitLiveSnapshotUpdate();
-          }
-        }, "model-catalog-startup-refresh-apply");
-      } catch {
-        // best-effort: a catalog refresh failure at startup must not block Desktop
-      } finally {
-        this.modelCatalogStartupRefreshInFlight = null;
-      }
-    })();
-
-    return this.modelCatalogStartupRefreshInFlight;
   }
 
   subscribeDreamUpdates(listener: (snapshot: DesktopSnapshot) => void): () => void {
@@ -1751,47 +1837,270 @@ export class DesktopHostService {
     return updateConfigCommand(this.modelCommandContext(), request);
   }
 
-  async previewModels(request: PreviewModelsRequest): Promise<PreviewModelsResponse> {
-    return previewModelsCommand(request);
+  private cacheProfilesFromInstances(
+    instances: readonly import("@spiritagent/api/types").ProviderInspectedInstanceDto[],
+  ): void {
+    for (const instance of instances) {
+      for (const model of instance.models) {
+        if (!model.profile) {
+          continue;
+        }
+        const key = modelRefKey({ providerId: instance.id, name: model.name });
+        this.providerModelProfilesByRef.set(key, {
+          ...(model.profile.contextLength !== undefined
+            ? { contextLength: model.profile.contextLength }
+            : {}),
+          ...(model.profile.capabilities !== undefined
+            ? { capabilities: [...model.profile.capabilities] }
+            : {}),
+        });
+      }
+    }
   }
 
-  async addProviderModels(request: AddProviderModelsRequest): Promise<DesktopSnapshot> {
-    return addProviderModelsCommand(this.modelCommandContext(), request);
+  private cacheProfilesFromModelsList(
+    response: import("@spiritagent/api/types").ProviderModelsListResponse,
+  ): void {
+    for (const model of response.catalogModels) {
+      const key = modelRefKey({ providerId: response.instanceId, name: model.name });
+      this.providerModelProfilesByRef.set(key, {
+        ...(model.contextLength !== undefined ? { contextLength: model.contextLength } : {}),
+        ...(model.capabilities !== undefined ? { capabilities: [...model.capabilities] } : {}),
+      });
+    }
+    for (const model of response.models) {
+      if (!model.profile) {
+        continue;
+      }
+      const key = modelRefKey({ providerId: response.instanceId, name: model.name });
+      this.providerModelProfilesByRef.set(key, {
+        ...(model.profile.contextLength !== undefined
+          ? { contextLength: model.profile.contextLength }
+          : {}),
+        ...(model.profile.capabilities !== undefined
+          ? { capabilities: [...model.profile.capabilities] }
+          : {}),
+      });
+    }
   }
 
-  async addModel(request: AddModelRequest): Promise<DesktopSnapshot> {
-    return addModelCommand(this.modelCommandContext(), request);
+  private cacheProfilesFromModelsRefresh(
+    response: import("@spiritagent/api/types").ProviderModelsRefreshResponse,
+  ): void {
+    for (const model of response.models) {
+      const key = modelRefKey({ providerId: response.instanceId, name: model.name });
+      this.providerModelProfilesByRef.set(key, {
+        ...(model.contextLength !== undefined ? { contextLength: model.contextLength } : {}),
+        ...(model.capabilities !== undefined ? { capabilities: [...model.capabilities] } : {}),
+      });
+      this.contextUsageCatalogAttempted.delete(key);
+    }
   }
 
-  async removeModel(request: RemoveModelRequest): Promise<DesktopSnapshot> {
-    return removeModelCommand(this.modelCommandContext(), request);
+  private invalidateProviderProfileCache(): void {
+    this.providerModelProfilesByRef.clear();
+    this.contextUsageCatalogAttempted.clear();
   }
 
-  async disconnectProvider(request: DisconnectProviderRequest): Promise<DesktopSnapshot> {
-    return disconnectProviderCommand(this.modelCommandContext(), request);
+  private async syncAfterProviderMutation(options?: {
+    inferencePreferenceOnly?: boolean;
+  }): Promise<void> {
+    if (!this.state) {
+      return;
+    }
+    await this.runSerialized(async () => {
+      const state = this.state;
+      if (!state) {
+        return;
+      }
+      const prevActiveModel = state.config.activeModel;
+      const nextConfig = await loadConfig();
+      state.config = nextConfig;
+      this.invalidateProviderProfileCache();
+      await this.refreshModelKeyPresence();
+      const activeModelChanged = !modelRefsEqual(prevActiveModel, nextConfig.activeModel);
+      if (activeModelChanged) {
+        this.clearActiveBundleContextUsage();
+        this.activeBundle().activeModel = nextConfig.activeModel;
+      }
+      const inferencePreferenceOnly =
+        options?.inferencePreferenceOnly === true && !activeModelChanged;
+      if (inferencePreferenceOnly) {
+        await this.refreshActiveModelTransportConfig();
+      } else if (this.runtime?.isBusy()) {
+        this.activeBundle().deferredRuntimeRefreshWhileBusy = true;
+        const effectiveActiveModel = resolveEffectivePaneActiveModel(this.activeBundle(), state);
+        const listed = effectiveActiveModel.providerId
+          ? await this.providerListInstances().catch(() => ({ instances: [] }))
+          : { instances: [] };
+        const activeInstance = listed.instances.find(
+          (entry) => entry.id === effectiveActiveModel.providerId,
+        );
+        this.activeApiKeyConfigured = Boolean(
+          activeInstance && activeInstance.enabled && activeInstance.status === "ready",
+        );
+      } else {
+        this.activeBundle().deferredRuntimeRefreshWhileBusy = false;
+        await this.refreshRuntime({ refreshDaemonConfig: true });
+      }
+      this.emitLiveSnapshotUpdate();
+    }, "provider.sync");
   }
 
-  async beginChatGptOAuth(
-    request?: import("@spiritagent/api/types").BeginChatGptOAuthRequest,
-  ): Promise<import("@spiritagent/api/types").BeginChatGptOAuthResponse> {
-    const adapter = request?.openBrowser === false ? undefined : getDesktopExtensionHostAdapter();
-    return this.chatGptOAuthConnect.begin(
-      request,
-      adapter ? { openExternal: (url) => adapter.openExternal(url) } : undefined,
-    );
+  async providerListCatalog(
+    request?: import("@spiritagent/api/types").ProviderListCatalogRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderListCatalogResponse> {
+    return this.callDaemonProviderRpc("provider.listCatalog", request ?? {});
   }
 
-  async completeChatGptOAuth(
-    request: import("@spiritagent/api/types").CompleteChatGptOAuthRequest,
-  ): Promise<import("@spiritagent/api/types").CompleteChatGptOAuthResponse> {
-    return this.chatGptOAuthConnect.complete(request.sessionId, this.modelCommandContext());
+  async providerListInstances(
+    request?: import("@spiritagent/api/types").ProviderListInstancesRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderListInstancesResponse> {
+    const response = await this.callDaemonProviderRpc<
+      import("@spiritagent/api/types").ProviderListInstancesResponse
+    >("provider.listInstances", request ?? {});
+    this.cacheProfilesFromInstances(response.instances);
+    return response;
   }
 
-  async cancelChatGptOAuth(
-    request: import("@spiritagent/api/types").CancelChatGptOAuthRequest,
-  ): Promise<{ ok: true }> {
-    this.chatGptOAuthConnect.cancel(request.sessionId);
-    return { ok: true };
+  async providerConnect(
+    request: import("@spiritagent/api/types").ProviderConnectRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderConnectResponse> {
+    const response = await this.callDaemonProviderRpc<
+      import("@spiritagent/api/types").ProviderConnectResponse
+    >("provider.connect", request);
+    await this.syncAfterProviderMutation();
+    return response;
+  }
+
+  async providerUpdateInstance(
+    request: import("@spiritagent/api/types").ProviderUpdateInstanceRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderUpdateInstanceResponse> {
+    const response = await this.callDaemonProviderRpc<
+      import("@spiritagent/api/types").ProviderUpdateInstanceResponse
+    >("provider.updateInstance", request);
+    await this.syncAfterProviderMutation();
+    return response;
+  }
+
+  async providerDisconnect(
+    request: import("@spiritagent/api/types").ProviderDisconnectRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderDisconnectResponse> {
+    const response = await this.callDaemonProviderRpc<
+      import("@spiritagent/api/types").ProviderDisconnectResponse
+    >("provider.disconnect", request);
+    await this.syncAfterProviderMutation();
+    return response;
+  }
+
+  async providerTestConnection(
+    request: import("@spiritagent/api/types").ProviderTestConnectionRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderTestConnectionResponse> {
+    return this.callDaemonProviderRpc("provider.testConnection", request);
+  }
+
+  async providerModelsList(
+    request: import("@spiritagent/api/types").ProviderModelsListRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderModelsListResponse> {
+    const response = await this.callDaemonProviderRpc<
+      import("@spiritagent/api/types").ProviderModelsListResponse
+    >("provider.models.list", request);
+    this.cacheProfilesFromModelsList(response);
+    return response;
+  }
+
+  async providerModelsRefresh(
+    request: import("@spiritagent/api/types").ProviderModelsRefreshRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderModelsRefreshResponse> {
+    const response = await this.callDaemonProviderRpc<
+      import("@spiritagent/api/types").ProviderModelsRefreshResponse
+    >("provider.models.refresh", request);
+    this.cacheProfilesFromModelsRefresh(response);
+    return response;
+  }
+
+  async providerModelsAdd(
+    request: import("@spiritagent/api/types").ProviderModelsAddRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderModelsAddResponse> {
+    const response = await this.callDaemonProviderRpc<
+      import("@spiritagent/api/types").ProviderModelsAddResponse
+    >("provider.models.add", request);
+    await this.syncAfterProviderMutation();
+    return response;
+  }
+
+  async providerModelsRemove(
+    request: import("@spiritagent/api/types").ProviderModelsRemoveRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderModelsRemoveResponse> {
+    const response = await this.callDaemonProviderRpc<
+      import("@spiritagent/api/types").ProviderModelsRemoveResponse
+    >("provider.models.remove", request);
+    await this.syncAfterProviderMutation();
+    return response;
+  }
+
+  async providerModelsUpdate(
+    request: import("@spiritagent/api/types").ProviderModelsUpdateRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderModelsUpdateResponse> {
+    const response = await this.callDaemonProviderRpc<
+      import("@spiritagent/api/types").ProviderModelsUpdateResponse
+    >("provider.models.update", request);
+    await this.syncAfterProviderMutation({ inferencePreferenceOnly: true });
+    return response;
+  }
+
+  async providerAuthBegin(
+    request: import("@spiritagent/api/types").ProviderAuthBeginRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderAuthBeginResponse> {
+    const response = await this.callDaemonProviderRpc<
+      import("@spiritagent/api/types").ProviderAuthBeginResponse
+    >("provider.auth.begin", request);
+    if (response.status === "completed" || response.step?.type === "completed") {
+      await this.syncAfterProviderMutation();
+    }
+    return response;
+  }
+
+  async providerAuthPoll(
+    request: import("@spiritagent/api/types").ProviderAuthPollRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderAuthPollResponse> {
+    const response = await this.callDaemonProviderRpc<
+      import("@spiritagent/api/types").ProviderAuthPollResponse
+    >("provider.auth.poll", request);
+    if (response.status === "completed" || response.step?.type === "completed") {
+      await this.syncAfterProviderMutation();
+    }
+    return response;
+  }
+
+  async providerAuthCancel(
+    request: import("@spiritagent/api/types").ProviderAuthCancelRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderAuthCancelResponse> {
+    return this.callDaemonProviderRpc("provider.auth.cancel", request);
+  }
+
+  async providerMediaGenerateImage(
+    request: import("@spiritagent/api/types").ProviderMediaGenerateImageRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderMediaGenerateImageResponse> {
+    return this.callDaemonProviderRpc("provider.media.generateImage", request);
+  }
+
+  async providerMediaGenerateVideo(
+    request: import("@spiritagent/api/types").ProviderMediaGenerateVideoRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderMediaGenerateVideoResponse> {
+    return this.callDaemonProviderRpc("provider.media.generateVideo", request);
+  }
+
+  async providerCodeCompletionRequest(
+    request: import("@spiritagent/api/types").ProviderCodeCompletionRpcRequest,
+  ): Promise<CodeCompletionResponse> {
+    return this.callDaemonProviderRpc("provider.codeCompletion.request", request);
+  }
+
+  async providerWorktreeGenerateNames(
+    request: import("@spiritagent/api/types").ProviderWorktreeGenerateNamesRequest,
+  ): Promise<import("@spiritagent/api/types").ProviderWorktreeGenerateNamesResponse> {
+    return this.callDaemonProviderRpc("provider.worktree.generateNames", request);
   }
 
   async openExternalUrl(
@@ -2144,7 +2453,6 @@ export class DesktopHostService {
         api_base: currentApiBase(state.config),
         working_directory: state.workspaceRoot,
         system_prompts: remoteState?.systemPrompts ?? {
-          ...(this.runtimeTransport.llmSystemPromptsForExport() as Record<string, unknown>),
           tool_agent: buildToolAgentHostPrompt(
             state.config.activeModel.name,
             resolveModelProfile(state.config, state.config.activeModel)?.providerId,
@@ -2162,9 +2470,7 @@ export class DesktopHostService {
         },
         note: i18n.t("error.exportSessionNote"),
         message_count: remoteState?.apiMessages.length ?? runtime.history().length,
-        messages:
-          remoteState?.apiMessages ??
-          this.runtimeTransport.llmHistoryAsApiMessages([...runtime.history()]),
+        messages: remoteState?.apiMessages ?? exportNeutralHistory([...runtime.history()]),
         api_request_trace_count: remoteState?.requestTrace.length ?? runtime.requestTrace().length,
         api_request_trace: remoteState?.requestTrace ?? [...runtime.requestTrace()],
       };
@@ -2801,6 +3107,231 @@ export class DesktopHostService {
     return this.buildSnapshot();
   }
 
+  private enqueueExtensionHostRequest(
+    request: Omit<DesktopPendingExtensionHostRequest, "requestId">,
+    options?: { timeoutMs?: number },
+  ): Promise<unknown> {
+    const requestId = crypto.randomUUID();
+    const pending: DesktopPendingExtensionHostRequest = {
+      requestId,
+      ...request,
+    };
+    const promise = new Promise<unknown>((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      if (options?.timeoutMs !== undefined && options.timeoutMs > 0) {
+        timer = setTimeout(() => {
+          const waiter = this.pendingExtensionHostWaiters.get(requestId);
+          if (!waiter) {
+            return;
+          }
+          this.pendingExtensionHostWaiters.delete(requestId);
+          this.pendingExtensionHostRequests = this.pendingExtensionHostRequests.filter(
+            (item) => item.requestId !== requestId,
+          );
+          this.emitLiveSnapshotUpdate();
+          waiter.reject(
+            new Error(
+              `Extension host request "${request.kind}" timed out after ${options.timeoutMs}ms.`,
+            ),
+          );
+        }, options.timeoutMs);
+        timer.unref?.();
+      }
+      this.pendingExtensionHostWaiters.set(requestId, {
+        resolve,
+        reject,
+        ...(timer ? { timer } : {}),
+      });
+    });
+    this.pendingExtensionHostRequests = [...this.pendingExtensionHostRequests, pending];
+    this.emitLiveSnapshotUpdate();
+    return promise;
+  }
+
+  async replyExtensionHostRequest(request: ReplyExtensionHostRequest): Promise<DesktopSnapshot> {
+    const requestId = request.requestId.trim();
+    if (!requestId) {
+      return this.buildSnapshot();
+    }
+    const waiter = this.pendingExtensionHostWaiters.get(requestId);
+    if (waiter) {
+      if (waiter.timer) {
+        clearTimeout(waiter.timer);
+      }
+      this.pendingExtensionHostWaiters.delete(requestId);
+      this.pendingExtensionHostRequests = this.pendingExtensionHostRequests.filter(
+        (item) => item.requestId !== requestId,
+      );
+      if (request.ok === false) {
+        waiter.reject(new Error(request.error || "Extension host request failed."));
+      } else {
+        waiter.resolve(request.result);
+      }
+      this.emitLiveSnapshotUpdate();
+      return this.buildSnapshot();
+    }
+    if (this.pendingExtensionUi?.requestId === requestId) {
+      return this.resolveExtensionUi({ requestId, result: request.result });
+    }
+    return this.buildSnapshot();
+  }
+
+  installWebExtensionHostAdapter(): void {
+    this.extensionHostCapabilities = WEB_EXTENSION_HOST_CAPABILITIES;
+    const unsupportedWebViews = () => {
+      const error = new DomainError(
+        "HOST_CAPABILITY_UNAVAILABLE",
+        'HostCapabilityUnavailable: Native <webview> ("webViews") is physically unavailable in browsers.',
+        { capability: "webViews" },
+      );
+      error.name = "HostCapabilityUnavailableError";
+      return error;
+    };
+    const webViewsStub: DesktopExtensionHostAdapter["webViews"] = {
+      list: () => Promise.reject(unsupportedWebViews()),
+      onChange: () => {
+        throw unsupportedWebViews();
+      },
+      attachDebugger: () => Promise.reject(unsupportedWebViews()),
+      navigate: () => Promise.reject(unsupportedWebViews()),
+      goBack: () => Promise.reject(unsupportedWebViews()),
+      goForward: () => Promise.reject(unsupportedWebViews()),
+      reload: () => Promise.reject(unsupportedWebViews()),
+      getState: () => Promise.reject(unsupportedWebViews()),
+      capture: () => Promise.reject(unsupportedWebViews()),
+      executeScript: () => Promise.reject(unsupportedWebViews()),
+      insertCss: () => Promise.reject(unsupportedWebViews()),
+      removeCss: () => Promise.reject(unsupportedWebViews()),
+    };
+
+    const createAdapter = (
+      boundExtensionId?: string,
+      boundWindowId?: string,
+    ): DesktopExtensionHostAdapter => {
+      const targetWindowId = (requested?: string) => requested?.trim() || boundWindowId || "web";
+      return {
+        ...(boundExtensionId ? { boundExtensionId } : {}),
+        showMessageBox: async (request) => {
+          await this.enqueueExtensionHostRequest({
+            kind: "showMessageBox",
+            ...(boundExtensionId ? { extensionId: boundExtensionId } : {}),
+            messageBox: request,
+          });
+        },
+        openExternal: async (url) => {
+          const validated = assertExtensionExternalUrl(url).toString();
+          await this.enqueueExtensionHostRequest(
+            {
+              kind: "openExternal",
+              ...(boundExtensionId ? { extensionId: boundExtensionId } : {}),
+              url: validated,
+            },
+            { timeoutMs: 30_000 },
+          );
+        },
+        ui: {
+          open: async (viewId, params) => {
+            if (!boundExtensionId) {
+              throw new Error("Extension identity is not bound to the view API.");
+            }
+            const view = await this.resolveExtensionViewFile(boundExtensionId, viewId);
+            if (!view) {
+              throw new Error(`Unknown extension view: ${boundExtensionId}/${viewId}`);
+            }
+            return this.openLocalExtensionUiSession({
+              extensionId: boundExtensionId,
+              viewId,
+              params,
+            });
+          },
+        },
+        automationTriggers: {
+          update: async (contributionId, patch) => {
+            if (!boundExtensionId) {
+              throw new Error("Extension identity is not bound to the Automation trigger API.");
+            }
+            await this.updateAutomationTriggerContribution({
+              extensionId: boundExtensionId,
+              contributionId,
+              patch,
+            });
+          },
+        },
+        tabs: {
+          list: async () => {
+            if (!boundExtensionId) {
+              throw new Error("Extension identity is not bound to the tab API.");
+            }
+            return this.listExtensionTabs(boundExtensionId, [targetWindowId()]);
+          },
+          open: async (request) => {
+            if (!boundExtensionId) {
+              throw new Error("Extension identity is not bound to the tab API.");
+            }
+            return this.openExtensionTab({
+              ...request,
+              extensionId: boundExtensionId,
+              windowId: targetWindowId(request.windowId),
+            });
+          },
+          focus: async (instanceId) => {
+            if (!boundExtensionId) {
+              throw new Error("Extension identity is not bound to the tab API.");
+            }
+            await this.focusExtensionTab({
+              extensionId: boundExtensionId,
+              windowId: targetWindowId(),
+              instanceId,
+            });
+          },
+          close: async (instanceId) => {
+            if (!boundExtensionId) {
+              throw new Error("Extension identity is not bound to the tab API.");
+            }
+            await this.closeExtensionTab({
+              extensionId: boundExtensionId,
+              windowId: targetWindowId(),
+              instanceId,
+            });
+          },
+          update: async (instanceId, patch) => {
+            if (!boundExtensionId) {
+              throw new Error("Extension identity is not bound to the tab API.");
+            }
+            await this.updateExtensionTab({
+              extensionId: boundExtensionId,
+              windowId: targetWindowId(),
+              instanceId,
+              patch,
+            });
+          },
+          emit: (instanceId, event, params) => {
+            if (!boundExtensionId) {
+              throw new Error("Extension identity is not bound to the tab API.");
+            }
+            this.emitExtensionTabEvent({
+              extensionId: boundExtensionId,
+              windowId: targetWindowId(),
+              instanceId,
+              event,
+              ...(params === undefined ? {} : { params }),
+            });
+          },
+        },
+        webViews: webViewsStub,
+        forExtension: (nextExtensionId, nextWindowId) =>
+          createAdapter(boundExtensionId ?? nextExtensionId, nextWindowId ?? boundWindowId),
+      };
+    };
+
+    setDesktopExtensionHostAdapter(createAdapter());
+    void sharedDesktopServerClient(spiritDataDir())
+      .then((client) => this.ensureExtensionHostAttached(client))
+      .catch((error: unknown) => {
+        console.error("[extensions] failed to attach Web Host to extension host bridge", error);
+      });
+  }
+
   async resetSession(options?: {
     activate?: boolean;
     clientHost?: DesktopClientHost;
@@ -3006,17 +3537,15 @@ export class DesktopHostService {
       if (typeof url !== "string") throw new Error("A URL is required.");
       return host.openExternal(url);
     }
-    return this.runExtensionPageRequest(request.windowId, request.instanceId, (signal) =>
-      this.extensionManager().invokeTabRequest({
-        ...request,
-        signal,
-        context: this.extensionPageContext(tab.scope),
+    return this.runExtensionPageRequest(request.windowId, request.instanceId, () =>
+      this.callDaemonExtensionRpc("host.invokeExtensionTabRequest", {
+        windowId: request.windowId,
+        extensionId: request.extensionId,
+        contributionId: request.contributionId,
+        instanceId: request.instanceId,
         method,
-        host: this.requireExtensionHostAdapter().forExtension(
-          request.extensionId,
-          request.windowId,
-        ),
-        logger: console,
+        ...(request.params !== undefined ? { params: request.params } : {}),
+        context: this.extensionPageContext(tab.scope),
       }),
     );
   }
@@ -3080,17 +3609,15 @@ export class DesktopHostService {
       if (typeof url !== "string") throw new Error("A URL is required.");
       return host.openExternal(url);
     }
-    return this.runExtensionPageRequest(request.windowId, request.requestId, (signal) =>
-      this.extensionManager().invokeViewRequest({
-        signal,
+    return this.runExtensionPageRequest(request.windowId, request.requestId, () =>
+      this.callDaemonExtensionRpc("host.invokeExtensionViewRequest", {
+        windowId: request.windowId,
         extensionId: request.extensionId,
-        contributionId: request.viewId,
-        instanceId: request.requestId,
+        viewId: request.viewId,
+        requestId: request.requestId,
         method: request.method,
-        params: request.params,
+        ...(request.params !== undefined ? { params: request.params } : {}),
         context: this.extensionPageContext(),
-        host,
-        logger: console,
       }),
     );
   }
@@ -3102,54 +3629,11 @@ export class DesktopHostService {
   ): Promise<boolean> {
     await this.ensureInitialized(undefined, { fastPath: true });
     if (!URL.canParse(request.url)) return false;
-    const url = new URL(request.url);
-    const extensions = (await this.extensionManager().list()).filter((item) => item.enabled);
-    const candidates: Array<{
-      extension: (typeof extensions)[number];
-      handler: NonNullable<
-        NonNullable<(typeof extensions)[number]["manifest"]["contributes"]>["desktop"]
-      >["linkHandlers"] extends Array<infer T> | undefined
-        ? T
-        : never;
-      specificity: "exact" | "wildcard";
-    }> = [];
-    for (const extension of extensions) {
-      for (const handler of extension.manifest.contributes?.desktop?.linkHandlers ?? []) {
-        const specificity = matchLinkHandlerOrigin(handler.origins, url);
-        if (specificity) {
-          candidates.push({ extension, handler, specificity });
-        }
-      }
-    }
-    candidates.sort((left, right) => {
-      if (left.specificity !== right.specificity) {
-        return left.specificity === "exact" ? -1 : 1;
-      }
-      return left.extension.id.localeCompare(right.extension.id);
+    return this.callDaemonExtensionRpc<boolean>("host.openExtensionLink", {
+      url: request.url,
+      ...(request.sourceTabId ? { sourceTabId: request.sourceTabId } : {}),
+      windowId: request.windowId,
     });
-    for (const { extension, handler } of candidates) {
-      const tab = extension.manifest.contributes?.desktop?.tabs?.find(
-        (item) => item.id === handler.tab,
-      );
-      if (tab?.authorization) {
-        const configured = await this.extensionManager().getAuthorizationConfigurations(
-          extension.id,
-        );
-        if (!configured[tab.authorization]) continue;
-      }
-      if (
-        await this.extensionManager().openLink({
-          extensionId: extension.id,
-          actionId: handler.id,
-          url: url.href,
-          sourceTabId: request.sourceTabId,
-          host: this.requireExtensionHostAdapter().forExtension(extension.id, request.windowId),
-          logger: console,
-        })
-      )
-        return true;
-    }
-    return false;
   }
 
   emitExtensionTabEvent(request: {
@@ -3245,15 +3729,12 @@ export class DesktopHostService {
       instanceId: event.instanceId,
       state: event.state,
     };
-    void this.extensionManager()
-      .dispatchWebViewEvent({
-        event: backendEvent,
-        host: this.requireExtensionHostAdapter().forExtension(event.extensionId, event.windowId),
-        logger: console,
-      })
-      .catch((error: unknown) => {
-        console.error("[extensions] WebView backend event failed", error);
-      });
+    void this.callDaemonExtensionRpc("host.dispatchExtensionWebViewEvent", {
+      event: backendEvent,
+      windowId: event.windowId,
+    }).catch((error: unknown) => {
+      console.error("[extensions] WebView backend event failed", error);
+    });
   }
 
   subscribeExtensionWebViewEvents(
@@ -3264,9 +3745,9 @@ export class DesktopHostService {
   }
 
   private async requireExtensionTabContribution(extensionId: string, contributionId: string) {
-    const installed = await this.extensionManager().list();
+    const installed = await this.listInstalledExtensionsMetadata();
     const extension = installed.find((item) => item.id === extensionId && item.enabled);
-    const contribution = extension?.manifest.contributes?.desktop?.tabs?.find(
+    const contribution = extension?.manifest.contributes?.ui?.tabs?.find(
       (tab) => tab.id === contributionId,
     );
     if (!extension || !contribution) {
@@ -3392,21 +3873,79 @@ export class DesktopHostService {
   async requestCodeCompletion(
     request: RequestCodeCompletionRequest,
   ): Promise<CodeCompletionResponse> {
-    return requestCodeCompletionCommand(this.codeCompletionCommandContext(), request);
+    const state = this.requireState();
+    if (!state.config.agents.codeCompletion.enabled) {
+      return { operations: [] };
+    }
+    const workspaceRoot = state.workspaceRoot;
+    const previousRequestId = this.activeCodeCompletionRequestIdByWorkspaceRoot.get(workspaceRoot);
+    if (previousRequestId) {
+      void this.callDaemonProviderRpc("provider.codeCompletion.abort", {
+        requestId: previousRequestId,
+      }).catch(() => undefined);
+    }
+    const requestId = crypto.randomUUID();
+    this.activeCodeCompletionRequestIdByWorkspaceRoot.set(workspaceRoot, requestId);
+    const recentEdits = this.codeCompletionJournalsByWorkspaceRoot
+      .get(workspaceRoot)
+      ?.formatRecentEdits() ?? { text: "", truncated: false };
+    try {
+      const response = await this.providerCodeCompletionRequest({
+        workspaceRoot,
+        relativePath: request.relativePath,
+        languageId: request.languageId,
+        documentText: request.documentText,
+        cursorLine: request.cursorLine,
+        cursorColumn: request.cursorColumn,
+        recentEditsText: recentEdits.text,
+        recentEditsTruncated: recentEdits.truncated,
+        requestId,
+      });
+      if (this.activeCodeCompletionRequestIdByWorkspaceRoot.get(workspaceRoot) !== requestId) {
+        return { operations: [] };
+      }
+      return response;
+    } catch (error) {
+      if (this.activeCodeCompletionRequestIdByWorkspaceRoot.get(workspaceRoot) !== requestId) {
+        return { operations: [] };
+      }
+      throw error;
+    } finally {
+      if (this.activeCodeCompletionRequestIdByWorkspaceRoot.get(workspaceRoot) === requestId) {
+        this.activeCodeCompletionRequestIdByWorkspaceRoot.delete(workspaceRoot);
+      }
+    }
   }
 
   async abortCodeCompletion(): Promise<void> {
-    abortCodeCompletionCommand(this.requireState().workspaceRoot);
+    const workspaceRoot = this.requireState().workspaceRoot;
+    const activeRequestId = this.activeCodeCompletionRequestIdByWorkspaceRoot.get(workspaceRoot);
+    if (!activeRequestId) {
+      return;
+    }
+    this.activeCodeCompletionRequestIdByWorkspaceRoot.delete(workspaceRoot);
+    await this.callDaemonProviderRpc("provider.codeCompletion.abort", {
+      requestId: activeRequestId,
+    }).catch(() => undefined);
   }
 
   async recordCodeCompletionFileState(
     request: RecordCodeCompletionFileStateRequest,
   ): Promise<void> {
-    recordCodeCompletionFileStateCommand(this.codeCompletionCommandContext(), request);
+    const state = this.requireState();
+    if (!state.config.agents.codeCompletion.enabled) {
+      return;
+    }
+    this.getCodeCompletionJournal(state.workspaceRoot).recordFileState({
+      relativePath: request.relativePath,
+      baselineText: request.baselineText,
+      currentText: request.currentText,
+    });
   }
 
   async resetCodeCompletionJournal(): Promise<void> {
-    resetCodeCompletionJournalCommand(this.codeCompletionCommandContext());
+    const state = this.requireState();
+    this.codeCompletionJournalsByWorkspaceRoot.get(state.workspaceRoot)?.clear();
   }
 
   async primeWorkspaceFileReferenceIndex(): Promise<void> {
@@ -3662,10 +4201,10 @@ export class DesktopHostService {
     );
   }
 
-  private async refreshRuntime(): Promise<void> {
+  private async refreshRuntime(options?: { refreshDaemonConfig?: boolean }): Promise<void> {
     const bundle = this.activeBundle();
     const hadRuntime = bundle.runtime !== undefined;
-    await this.refreshRuntimeForBundle(bundle);
+    await this.refreshRuntimeForBundle(bundle, options);
     this.syncActiveRuntimePointer();
     // First runtime creation (e.g. bootstrap) must still fire sessionStart so workspace
     // hook trust can prompt; previously only re-refresh of an existing runtime did.
@@ -3718,14 +4257,14 @@ export class DesktopHostService {
 
   private async refreshRuntimeForBundle(
     bundle: SessionBundle,
-    options: { inferencePreferenceOnly?: boolean } = {},
+    options: { inferencePreferenceOnly?: boolean; refreshDaemonConfig?: boolean } = {},
   ): Promise<void> {
     return this.enqueueRuntimeRefresh(() => this.refreshRuntimeForBundleExclusive(bundle, options));
   }
 
   private async refreshRuntimeForBundleExclusive(
     bundle: SessionBundle,
-    options: { inferencePreferenceOnly?: boolean } = {},
+    options: { inferencePreferenceOnly?: boolean; refreshDaemonConfig?: boolean } = {},
   ): Promise<void> {
     const state = this.requireState();
     // In-memory debug sessions are read-only views; nothing in the daemon backs them.
@@ -3760,7 +4299,6 @@ export class DesktopHostService {
       approvalLevel: bundle.approvalLevel,
     } satisfies ChatArchive;
     const previousRuntime = bundle.runtime;
-    bundle.runtimeTransport = createLlmTransport();
     const remoteRuntimeInput = {
       restorePresentation: true,
       dataDir: spiritDataDir(),
@@ -3775,13 +4313,15 @@ export class DesktopHostService {
       ...(bundle.worktreePath ? { worktreePath: bundle.worktreePath } : {}),
       ...(bundle.worktreeBranch ? { worktreeBranch: bundle.worktreeBranch } : {}),
       webToolExposure: {
-        providerToolsEnabled: state.config.agents.providerTools.enabled,
         webFetchEnabled: state.config.agents.webFetch.enabled,
       },
       ...(bundle.basicInfoHost ? { basicInfoHost: bundle.basicInfoHost } : {}),
-      // Inference-preference-only updates (reasoning/thinking/service tier) must reach the
-      // daemon even when the model ref is unchanged; attach forces `session.replaceConfig`.
-      ...(inferencePreferenceOnly ? { refreshDaemonConfig: true } : {}),
+      // Inference-preference-only updates (reasoning/thinking/service tier) and provider config
+      // mutations must reach the daemon even when the model ref is unchanged; attach forces
+      // `session.replaceConfig`.
+      ...(inferencePreferenceOnly || options.refreshDaemonConfig === true
+        ? { refreshDaemonConfig: true }
+        : {}),
       onActivity: () => {
         this.sessionPump.ensureRunning();
         this.requestThrottledLiveSnapshotEmit();
@@ -3894,11 +4434,15 @@ export class DesktopHostService {
       if (bundle.id === this.sessionRegistry.activeSessionId()) {
         this.runtime = runtime;
       }
-      this.activeApiKeyConfigured = tryResolveTransportConfig({
-        workspaceRoot: bundle.workspaceRoot || state.workspaceRoot,
-        spiritDataDir: spiritDataDir(),
-        modelRef: effectiveActiveModel,
-      }).ok;
+      const listed = effectiveActiveModel.providerId
+        ? await this.providerListInstances().catch(() => ({ instances: [] }))
+        : { instances: [] };
+      const activeInstance = listed.instances.find(
+        (entry) => entry.id === effectiveActiveModel.providerId,
+      );
+      this.activeApiKeyConfigured = Boolean(
+        activeInstance && activeInstance.enabled && activeInstance.status === "ready",
+      );
       this.lastRuntimeError = "";
       await this.refreshTodoSnapshotForBundle(bundle);
       bundle.runtimeActivationSignature = this.runtimeActivationSignature(bundle);
@@ -3979,7 +4523,7 @@ export class DesktopHostService {
       workspaceBinding,
       async () => {
         const contributions = await collectEnabledExtensionInstructionContributions(
-          await this.extensionManager().list(),
+          await this.listInstalledExtensionsMetadata(),
           undefined,
           {
             loadSecret: (extensionId, key) =>
@@ -4232,7 +4776,7 @@ export class DesktopHostService {
     signal: AbortSignal,
   ) {
     const contribution = collectAutomationTriggerContributions(
-      await this.extensionManager().list(),
+      await this.listInstalledExtensionsMetadata(),
     ).find((entry) => entry.kind === kind);
     if (!contribution) {
       throw new Error(`Unknown Automation trigger contribution: ${kind}`);
@@ -4240,16 +4784,18 @@ export class DesktopHostService {
     if (contribution.configuration !== "menu") {
       throw new Error(`Automation trigger does not have a configuration menu: ${kind}`);
     }
-    const page = await this.extensionManager().invokeAutomationTriggerMenu({
+    if (signal.aborted) {
+      throw new Error("Automation trigger menu request was cancelled.");
+    }
+    const page = await this.callDaemonExtensionRpc<
+      import("@spiritagent/automations/trigger-provider").AutomationTriggerMenuPage
+    >("host.invokeExtensionAutomationTriggerMenu", {
       locale: i18n.language,
       extensionId: contribution.extensionId,
       contributionId: contribution.contributionId,
       path: request.path,
       ...(request.query === undefined ? {} : { query: request.query }),
       page: request.page,
-      signal,
-      host: this.requireExtensionHostAdapter(),
-      logger: console,
     });
     return {
       items: page.items.map((item) => ({
@@ -4281,18 +4827,18 @@ export class DesktopHostService {
     assertHostExtensionJsonValue(request.config, "Automation trigger config");
 
     const contribution = collectAutomationTriggerContributions(
-      await this.extensionManager().list(),
+      await this.listInstalledExtensionsMetadata(),
     ).find((entry) => entry.kind === request.kind);
     if (!contribution) {
       throw new Error(`Unknown Automation trigger contribution: ${request.kind}`);
     }
-    const validation = await this.extensionManager().validateAutomationTrigger({
+    const validation = await this.callDaemonExtensionRpc<
+      import("@spiritagent/automations/trigger-provider").AutomationTriggerValidation
+    >("host.validateExtensionAutomationTrigger", {
       locale: i18n.language,
       extensionId: contribution.extensionId,
       contributionId: contribution.contributionId,
       config: request.config,
-      host: this.requireExtensionHostAdapter(),
-      logger: console,
     });
     return {
       kind: contribution.kind as `extension:${string}`,
@@ -4310,7 +4856,7 @@ export class DesktopHostService {
     };
   }): Promise<void> {
     const contribution = collectAutomationTriggerContributions(
-      await this.extensionManager().list(),
+      await this.listInstalledExtensionsMetadata(),
     ).find(
       (entry) =>
         entry.extensionId === request.extensionId &&
@@ -4359,13 +4905,16 @@ export class DesktopHostService {
         if (!getDesktopExtensionHostAdapter()) {
           return [];
         }
-        return collectAutomationTriggerContributions(await this.extensionManager().list());
+        return collectAutomationTriggerContributions(await this.listInstalledExtensionsMetadata());
       },
       pollAutomationTrigger: (request) =>
-        this.extensionManager().invokeAutomationTriggerPoll({
-          ...request,
-          host: this.requireExtensionHostAdapter(),
-          logger: console,
+        this.callDaemonExtensionRpc<
+          import("@spiritagent/automations/trigger-provider").AutomationTriggerPollOutput
+        >("host.invokeExtensionAutomationTriggerPoll", {
+          extensionId: request.extensionId,
+          contributionId: request.contributionId,
+          triggers: request.triggers,
+          locale: i18n.language,
         }),
       trackAutomationTriggerPoll: (ownerId, controller) =>
         this.trackAutomationTriggerPoll(ownerId, controller),
@@ -4789,21 +5338,22 @@ export class DesktopHostService {
     if (!state || !activeModel.providerId) {
       return;
     }
-    const activeRef = findModelRefByName(state.config, activeModel.name);
-    const provider = activeRef
-      ? findProviderEntry(state.config.providers, activeRef.providerId)
-      : undefined;
+    const provider = findProviderEntry(state.config.providers, activeModel.providerId);
     if (!provider) {
       return;
     }
-    const refreshed = await forceRefreshModelCatalogForProvider(provider);
-    if (!refreshed) {
-      return;
+    const cacheKey = modelRefKey({ providerId: provider.id, name: activeModel.name });
+    let contextLength = this.providerModelProfilesByRef.get(cacheKey)?.contextLength;
+    if (contextLength === undefined && !this.contextUsageCatalogAttempted.has(cacheKey)) {
+      this.contextUsageCatalogAttempted.add(cacheKey);
+      const listed = await this.providerModelsList({
+        instanceId: provider.id,
+      }).catch(() => undefined);
+      contextLength =
+        this.providerModelProfilesByRef.get(cacheKey)?.contextLength ??
+        listed?.models.find((entry) => entry.name === activeModel.name)?.profile?.contextLength ??
+        listed?.catalogModels.find((entry) => entry.name === activeModel.name)?.contextLength;
     }
-    const contextLength = resolveModelContextLength(
-      activeModel,
-      buildModelCatalogHints(state.config),
-    );
     if (contextLength === undefined) {
       return;
     }
@@ -5057,6 +5607,9 @@ export class DesktopHostService {
         ? { pendingWorkspaceCapabilityTrust: this.pendingWorkspaceCapabilityTrust }
         : {}),
       ...(this.pendingExtensionUi ? { pendingExtensionUi: this.pendingExtensionUi } : {}),
+      ...(this.pendingExtensionHostRequests.length > 0
+        ? { pendingExtensionHostRequests: this.pendingExtensionHostRequests }
+        : {}),
     });
   }
 
@@ -5230,7 +5783,6 @@ export class DesktopHostService {
     }
 
     if (switchingWorkspace) {
-      await this.extensionManager().deactivateAll();
       this.invalidateExtensionWarmup();
       this.lastRuntimeError = "";
       this.toolExecutor = undefined;
@@ -5290,7 +5842,6 @@ export class DesktopHostService {
     }
 
     if (switchingWorkspace) {
-      await this.extensionManager().deactivateAll();
       this.invalidateExtensionWarmup();
       this.lastRuntimeError = "";
       this.toolExecutor = undefined;
@@ -5350,74 +5901,79 @@ export class DesktopHostService {
     repoRoot: string,
   ): Promise<{ worktreeName: string; branchName: string }> {
     const state = this.requireState();
-    const secondaryModel = resolveSecondaryLanguageModelProfile(state.config);
-    if (!secondaryModel) {
-      throw new Error(i18n.t("error.secondaryLanguageModelNotConfigured"));
-    }
-    const apiKey = await resolveApiKeyForConfigModel(state.config, secondaryModel.profile.ref);
-    if (!apiKey) {
-      throw new Error(i18n.t("error.autoWorktreeNameFailedNoKey"));
-    }
-
-    const overlay = overlayExtensionRulesAndSkills(
-      state.metadata.rules.enabledRules,
-      state.metadata.skills.enabledSkillCatalog,
-      state.extensionInstructionContributions,
-    );
-    const extensionSystemPrompts = await this.collectExtensionSystemPrompts();
-    const toolExecutor = await this.ensureToolExecutor();
-    return generateWorktreeNamesFromModelTask({
-      workspaceRoot: state.workspaceRoot,
-      gitBranch: state.git.branch,
-      taskModelRef: secondaryModel.profile.ref,
-      metadata: {
-        ...state.metadata,
-        rules: { ...state.metadata.rules, enabledRules: overlay.rules },
-        skills: { ...state.metadata.skills, enabledSkillCatalog: overlay.skills },
-      },
-      extensionSystemPrompts,
-      runtimeBasicInfo: buildDesktopRuntimeBasicInfo(
-        state.workspaceRoot,
-        toolExecutor,
-        gitBranchLabelForBasicInfo(state.git),
-      ),
-      userPrompt,
+    return this.providerWorktreeGenerateNames({
+      task: userPrompt,
       baseBranch,
       repoRoot,
+      workspaceRoot: state.workspaceRoot,
     });
   }
 
-  private extensionManager() {
-    return this.hostExtensionManager;
+  private daemonExtensionStateReader() {
+    return {
+      getAuthorizationConfigurations: (id: string) =>
+        this.callDaemonExtensionRpc<Record<string, boolean>>("host.getExtensionAuthorizations", {
+          id,
+        }),
+      getSettingsValues: (id: string) =>
+        this.callDaemonExtensionRpc<import("@spiritagent/extensions").HostExtensionSettingsValues>(
+          "host.getExtensionSettings",
+          { id },
+        ),
+    };
   }
 
   async resolveExtensionViewFile(
     extensionId: string,
     viewId: string,
   ): Promise<{ filePath: string; extensionRoot: string } | null> {
-    return resolveEnabledExtensionViewFile(this.extensionManager(), extensionId, viewId);
+    return this.callDaemonExtensionRpc<{ filePath: string; extensionRoot: string } | null>(
+      "host.resolveExtensionUiAsset",
+      { kind: "view", extensionId, id: viewId },
+    );
   }
 
   async resolveExtensionTabFile(
     extensionId: string,
     contributionId: string,
   ): Promise<{ filePath: string; extensionRoot: string } | null> {
-    return resolveEnabledExtensionTabFile(this.extensionManager(), extensionId, contributionId);
+    return this.callDaemonExtensionRpc<{ filePath: string; extensionRoot: string } | null>(
+      "host.resolveExtensionUiAsset",
+      { kind: "tab", extensionId, id: contributionId },
+    );
   }
 
   async resolveExtensionIconFile(
     extensionId: string,
     iconPath: string,
   ): Promise<{ filePath: string; extensionRoot: string } | null> {
-    return resolveEnabledExtensionIconFile(this.extensionManager(), extensionId, iconPath);
+    return this.callDaemonExtensionRpc<{ filePath: string; extensionRoot: string } | null>(
+      "host.resolveExtensionUiAsset",
+      { kind: "icon", extensionId, path: iconPath },
+    );
+  }
+
+  async resolveExtensionUiAsset(
+    request: ResolveExtensionUiAssetRequest,
+  ): Promise<ResolvedExtensionUiAsset | null> {
+    if (request.kind === "view") {
+      return this.resolveExtensionViewFile(request.extensionId, request.id);
+    }
+    if (request.kind === "tab") {
+      return this.resolveExtensionTabFile(request.extensionId, request.id);
+    }
+    return this.resolveExtensionIconFile(request.extensionId, request.path);
   }
 
   private async refreshExtensionAuthorizationState(extensionId: string): Promise<void> {
     const state = this.requireState();
-    const manager = this.extensionManager();
-    const installed = (await manager.list()).find((item) => item.id === extensionId);
+    const installed = (await this.listInstalledExtensionsMetadata()).find(
+      (item) => item.id === extensionId,
+    );
     if (!installed) return;
-    const [updated] = await buildDesktopExtensionListItems(manager, [installed]);
+    const [updated] = await buildDesktopExtensionListItems(this.daemonExtensionStateReader(), [
+      installed,
+    ]);
     if (!updated) return;
     state.extensionsList = state.extensionsList.map((item) =>
       item.id === extensionId ? updated : item,
@@ -5441,20 +5997,18 @@ export class DesktopHostService {
 
   private async refreshExtensionsList(options?: { metadataOnly?: boolean }): Promise<void> {
     const state = this.requireState();
-    const manager = this.extensionManager();
-    const extensions = await manager.list();
-    state.extensionsList = await buildDesktopExtensionListItems(manager, extensions, options);
-    // Built-in seeding and every install, enable, or removal pass through here.
-    void this.extensionMcpHost.refresh().catch((error: unknown) => {
-      console.error("[extensions] failed to refresh hosted MCP servers", error);
-    });
+    const extensions = await this.listInstalledExtensionsMetadata();
+    state.extensionsList = await buildDesktopExtensionListItems(
+      this.daemonExtensionStateReader(),
+      extensions,
+      options,
+    );
     this.applyAutomationTriggerOverrides();
     await this.workspaceToolTabs.reconcileExtensions(state.extensionsList);
 
     // Multi-source marketplace: refresh every source, then read its catalog.
     const marketplaceContext = {
       spiritDataDir: spiritDataDir(),
-      hostKind: "desktop" as const,
       locale: () => i18n.language,
     };
     const sources = await listAllMarketplaceSources(marketplaceContext);
@@ -5507,12 +6061,10 @@ export class DesktopHostService {
   }
 
   private async collectExtensionSystemPrompts(): Promise<LlmExtensionSystemPrompt[]> {
-    const adapter = getDesktopExtensionHostAdapter();
-    if (!adapter) {
-      return [];
-    }
-
-    return collectExtensionSystemPrompts(this.extensionManager(), adapter);
+    return this.callDaemonExtensionRpc<LlmExtensionSystemPrompt[]>(
+      "host.collectExtensionSystemPrompts",
+      {},
+    );
   }
 
   private async refreshRuntimeAfterExtensionMutation(): Promise<void> {
@@ -5579,16 +6131,9 @@ export class DesktopHostService {
       targetExtensionIds?: readonly string[];
     } = {},
   ): Promise<void> {
-    const adapter = getDesktopExtensionHostAdapter();
-    if (!adapter) {
-      return;
-    }
-
     try {
-      await this.extensionManager().dispatchEvent({
+      await this.callDaemonExtensionRpc("host.dispatchExtensionEvent", {
         event,
-        host: adapter,
-        logger: console,
         ...(options.targetExtensionIds ? { targetExtensionIds: options.targetExtensionIds } : {}),
       });
     } catch (error) {
@@ -6049,7 +6594,6 @@ export class DesktopHostService {
   }
 
   async shutdown(): Promise<void> {
-    this.chatGptOAuthConnect.dispose();
     if (this.secretRefreshTimer !== undefined) {
       clearTimeout(this.secretRefreshTimer);
       this.secretRefreshTimer = undefined;
@@ -6074,8 +6618,19 @@ export class DesktopHostService {
       [...this.sessionRegistry.all()].map((bundle) => releaseSessionBundle(bundle)),
     );
     await disposeAllMcpServices(this.mcpServiceByWorkspaceRoot);
-    // After sessions close, drop the shared WS so daemon can idle-exit when we are the last host.
-    this.stopExtensionMcpHosting();
+    // After sessions close, detach the reverse extension host and drop the shared WS so daemon can idle-exit.
+    for (const waiter of this.pendingExtensionHostWaiters.values()) {
+      if (waiter.timer) {
+        clearTimeout(waiter.timer);
+      }
+      waiter.reject(new Error("Host service is shutting down."));
+    }
+    this.pendingExtensionHostWaiters.clear();
+    this.pendingExtensionHostRequests = [];
+    this.stopExtensionHostBridge();
+    await this.extensionHostBridgeClient.detach();
+    this.extensionHostAttachedClient = undefined;
+    this.extensionHostAttachPromise = undefined;
     await closeSharedDesktopServerClient();
   }
 }
@@ -6133,6 +6688,10 @@ export function openDesktopHostExtensionUiSession(
   request: McpUiOpenRequest,
 ): DesktopExtensionViewSession {
   return getDesktopHostService().openLocalExtensionUiSession(request);
+}
+
+export function installDesktopWebExtensionHostAdapter(): void {
+  getDesktopHostService().installWebExtensionHostAdapter();
 }
 
 export async function updateDesktopAutomationTriggerContribution(request: {

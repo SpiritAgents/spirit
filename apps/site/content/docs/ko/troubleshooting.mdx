@@ -5,7 +5,7 @@ description: 이전 구성, 헤드리스 블록, 원격 제어 페어링, 키 �
 
 ## config.json이 거부됨
 
-파일은 `schemaVersion: 1`이어야 합니다. 다른 버전은 모두 거부됩니다 — 이전 파일을 삭제하고 [프로바이더 다시 연결](./providers.mdx)하세요. 평문 `apiKey`를 선언하지 않았다면 키는 해당 파일에 없습니다 — 키는 [키링](./security.mdx)에 있습니다.
+파일은 `schemaVersion: 1`이어야 합니다. 다른 버전은 모두 거부됩니다 — 이전 파일을 삭제하고 [프로바이더 다시 연결](./providers.mdx)하세요. 평문 `credentials.<slot>.value`를 선언하지 않았다면 키는 해당 파일에 없습니다 — 키는 [키링](./security.mdx)에 있습니다.
 
 ## CLI 설치됨, 설정 비어 있음
 
@@ -23,7 +23,7 @@ description: 이전 구성, 헤드리스 블록, 원격 제어 페어링, 키 �
 
 ## 키가 키링에 없거나 OAuth가 만료됨
 
-**설정 → 모델**에서 다시 연결하거나, TUI에서 `/model add`를 실행하거나, 셸에서 `spirit model add <name> --provider <id> --key <key>`를 실행하세요. 마법사는 `config.json` **전에** 키링을 씁니다. 키를 저장소에 붙여넣지 마세요.
+**설정 → 모델**에서 다시 연결하거나, TUI에서 `/model add`를 실행하거나, 셸에서 `spirit model add <name> --provider <id>`를 실행하세요(대화형 입력 대신 환경 변수를 바인딩하려면 `--credential-env apiKey=<ENV_VAR>`를 전달하세요). 마법사는 `config.json` **전에** 키링을 씁니다. 키를 저장소에 붙여넣지 마세요.
 
 **ChatGPT** OAuth 세션이 만료되거나 인증 오류를 반환하면 **설정 → 모델**에서 ChatGPT를 다시 연결하여 토큰을 갱신하세요.
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { unwrapCompactSummaryBlock, wrapCompactSummaryBlock } from "../llm-context-block.js";
+import { wrapCompactSummaryBlock } from "../llm-context-block.js";
 import { truncateLlmHistoryForCompaction } from "../llm-tool-agent.js";
 import {
   createLlmMessageContentFromText,
@@ -66,20 +66,6 @@ test("compactHistoryImmediate syncs transcript without post-processing compact s
         afterLength: 1,
       };
     },
-    compactSummaryText(targetHistory) {
-      const message = targetHistory.find((entry) => entry.role === "system");
-      if (!message) {
-        return undefined;
-      }
-      const text = message.content
-        .filter((part) => part.type === "text")
-        .map((part) => part.text)
-        .join("");
-      return unwrapCompactSummaryBlock(text);
-    },
-    isContextOverflowError: () => false,
-    llmHistoryAsApiMessages: () => [],
-    llmSystemPromptsForExport: () => ({}),
   };
 
   let persisted = false;
@@ -149,10 +135,6 @@ test("compactHistoryImmediate emits event when session transcript sync fails", a
       });
       return { droppedMessages: 0, beforeLength: 1, afterLength: 1 };
     },
-    compactSummaryText: () => "summary",
-    isContextOverflowError: () => false,
-    llmHistoryAsApiMessages: () => [],
-    llmSystemPromptsForExport: () => ({}),
   };
 
   const events: Array<{ kind: string; error?: string }> = [];
@@ -232,10 +214,6 @@ test("compactHistoryImmediate syncs pre-truncation history and compacts post-tru
       });
       return { droppedMessages: 2, beforeLength: 3, afterLength: 1 };
     },
-    compactSummaryText: () => "summary",
-    isContextOverflowError: () => false,
-    llmHistoryAsApiMessages: () => [],
-    llmSystemPromptsForExport: () => ({}),
   };
 
   const options: AgentRuntimeOptions<undefined, TestState, never> = {
@@ -311,10 +289,6 @@ test("compactHistoryImmediate persists tool output archive path in truncated exc
       });
       return { droppedMessages: 1, beforeLength: 2, afterLength: 1 };
     },
-    compactSummaryText: () => "summary",
-    isContextOverflowError: () => false,
-    llmHistoryAsApiMessages: () => [],
-    llmSystemPromptsForExport: () => ({}),
   };
 
   const options: AgentRuntimeOptions<undefined, TestState, never> = {
@@ -380,10 +354,6 @@ test("compactHistoryImmediate keeps transcript when compaction fails after sync"
     compactHistoryManual: async () => {
       throw new Error("llm unavailable");
     },
-    compactSummaryText: () => undefined,
-    isContextOverflowError: () => false,
-    llmHistoryAsApiMessages: () => [],
-    llmSystemPromptsForExport: () => ({}),
   };
 
   let synced = false;

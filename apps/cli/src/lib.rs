@@ -1,7 +1,6 @@
 pub mod adapters;
 pub mod ask_questions;
 mod background_task_display;
-pub mod bedrock_mantle;
 pub mod chat_archive;
 pub mod cli;
 pub mod cli_bootstrap;
@@ -30,7 +29,6 @@ pub mod permissions_types;
 pub mod plan;
 pub mod ports;
 pub mod product;
-pub mod provider_presets;
 #[cfg(feature = "tui")]
 pub mod relative_time;
 pub mod remote;

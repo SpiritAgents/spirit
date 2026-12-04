@@ -74,13 +74,13 @@ Sie benötigen einen API-Schlüssel von einem Anbieter, den Sie bereits verwende
 </Tab>
   <Tab value="CLI">
 
-Im TUI führen Sie `/model add` aus, um den interaktiven Verbindungsassistenten zu öffnen. Um ein Modell nicht-interaktiv über die Shell hinzuzufügen, übergeben Sie `<name>` und Anbieter-Flags:
+Im TUI führen Sie `/model add` aus, um den interaktiven Verbindungsassistenten zu öffnen. Um ein Modell über die Shell hinzuzufügen, übergeben Sie `<name>` und `--provider <id>` (Geheimnisse werden interaktiv abgefragt oder an eine Umgebungsvariable gebunden – niemals als CLI-Argument übergeben):
 
 ```bash
-spirit model add <name> --provider <id> --key <key>
+spirit model add <name> --provider <id> --credential-env apiKey=<ENV_VAR>
 ```
 
-`SPIRIT_API_KEY` und `SPIRIT_API_BASE` überschreiben den gespeicherten Schlüssel und die Basis-URL für diesen Prozess, wenn Sie eine einmalige Aktion benötigen.
+Übergeben Sie `--option key=value` für anbieterspezifische Felder (wie Standort, Region oder Basis-URL) oder lassen Sie `--credential-env` weg, um die Zugangsdaten interaktiv einzugeben und im Schlüsselbund zu speichern.
 
 </Tab>
 </Tabs>

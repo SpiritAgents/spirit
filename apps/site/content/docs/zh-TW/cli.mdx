@@ -1,6 +1,6 @@
 ---
 title: CLI
-description: TUI、非互動式 -p、SPIRIT_API_KEY / SPIRIT_API_BASE，以及共享的守護程式。
+description: TUI、非互動式 -p、環境變數，以及共享的守護程式。
 ---
 
 CLI 是終端機主機。使用[安裝腳本](./install/cli.mdx)進行安裝。它與[Desktop](./desktop.mdx)連接到同一個守護程式。
@@ -30,10 +30,10 @@ spirit -p "your prompt here"
 
 | 變數              | 角色                                                        |
 | ----------------- | ----------------------------------------------------------- |
-| `SPIRIT_API_KEY`  | 此程序的 API 金鑰。順序：環境變數 → 模型鑰匙圈 → 全域鑰匙圈 |
-| `SPIRIT_API_BASE` | API 基礎 URL 覆寫                                           |
 | `SPIRIT_DATA_DIR` | 資料目錄（與 Desktop 相同的儲存位置）                       |
 | `SPIRIT_HOME`     | CLI 二進位檔安裝根目錄（bin/ 和 cli/），獨立於共用資料設定  |
+
+舊版 `SPIRIT_API_KEY` 與 `SPIRIT_API_BASE` 程序覆寫已移除——請改以各供應商執行個體的 `--credential-env <slot>=<ENV_VAR>` 或 `config.json` 中的 `credentials.<slot>.env` 繫結環境變數。請參閱[設定](./config.mdx)。
 
 ## 共享的守護程式
 

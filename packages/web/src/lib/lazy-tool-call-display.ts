@@ -1,5 +1,5 @@
-import { formatTitleFromId } from "@spiritagent/agent-core/model-catalog/id-display-title";
-import { WELL_KNOWN_CASING_OVERRIDES } from "@spiritagent/agent-core/model-catalog/well-known-casing";
+import { formatTitleFromId } from "@spiritagent/api/display-title";
+import { WELL_KNOWN_CASING_OVERRIDES } from "@spiritagent/api/well-known-casing";
 
 /** Display names an MCP server advertises: `serverInfo.title` and the tool's `title`. */
 export type McpToolDisplayTitles = { serverTitle?: string; toolTitle?: string };

@@ -1,7 +1,5 @@
 import {
-  isResponsesBuiltInToolName,
   previewRequestFromStreamingArguments,
-  resolveResponsesBuiltInToolStreamPhaseFromArgumentsJson,
   type JsonObject,
   type RuntimeEvent,
   type RuntimeToolExecution,
@@ -46,10 +44,7 @@ import type {
   DesktopModelCatalogHint,
   ToolBlockSnapshot,
 } from "../types.js";
-import {
-  parseProviderToolSpiritUiPreview,
-  providerToolInputJsonFromRequest,
-} from "./provider-tool-preview.js";
+import { providerToolInputJsonFromRequest } from "./provider-tool-preview.js";
 import { boundToolOutputExcerpt } from "./tool-output-excerpt.js";
 import type { DesktopToolRequest } from "./contracts.js";
 import type { DesktopHostRuntime } from "./runtime.js";
@@ -63,7 +58,6 @@ import {
   applyToolCallSummaryCopy,
   isSubagentStatusSurfaceText,
   providerToolCallSummaryCopy,
-  toolCallSummaryCopyForResponsesBuiltInTool,
   toolCallSummaryForPhase,
   toolCallSummaryForStreamingPreview,
   type ToolCallSummaryCopy,
@@ -597,22 +591,62 @@ export class DesktopRuntimeEventOrchestrator {
         });
         continue;
       }
+      if (event.kind === "provider-tool") {
+        this.flushDeferredAfterStreamThinking("before-next-tool");
+        const toolPhase: ToolBlockSnapshot["phase"] =
+          event.phase === "start" ? "running" : event.phase === "done" ? "succeeded" : "failed";
+        const providerToolLabel = event.label?.trim() || event.name;
+        const summaryCopy = providerToolCallSummaryCopy(providerToolLabel, toolPhase);
+        const existing = timeline.findToolSnapshot(event.id);
+        const argsExcerpt =
+          event.input !== undefined
+            ? typeof event.input === "string"
+              ? event.input
+              : JSON.stringify(event.input, null, 2)
+            : (existing?.argsExcerpt ?? "");
+        const outputExcerpt =
+          event.output !== undefined
+            ? boundToolOutputExcerpt(
+                typeof event.output === "string"
+                  ? event.output
+                  : JSON.stringify(event.output, null, 2),
+              )
+            : existing?.outputExcerpt;
+        const suppressExpand = event.expandable === false || existing?.suppressExpand === true;
+        const providerToolBlock: ToolBlockSnapshot = applyToolCallSummaryCopy(
+          {
+            toolCallId: event.id,
+            toolName: event.name,
+            phase: toolPhase,
+            headline: summaryCopy.headline,
+            detailLines: existing?.detailLines ?? [],
+            argsExcerpt,
+            ...(outputExcerpt !== undefined ? { outputExcerpt } : {}),
+            ...(suppressExpand ? { suppressExpand: true } : {}),
+            providerToolLabel,
+          },
+          summaryCopy,
+        );
+        timeline.upsertToolMessage(event.id, providerToolBlock);
+        if (
+          (event.phase === "done" || event.phase === "error") &&
+          this.options.runtime()?.isBusy()
+        ) {
+          timeline.ensureAfterToolsThinkingPlaceholderRow();
+        }
+        continue;
+      }
       if (event.kind !== "streaming-tool-preview") {
         continue;
       }
       // Before the tool preview, materialize the thinking deferred on the body aux into its own row (before-tools), so inserting the tool does not strip it away.
       this.flushDeferredAfterStreamThinking("before-next-tool");
-      const isResponsesBuiltIn = isResponsesBuiltInToolName(event.toolName);
-      // Provider-executed built-in calls carry `_spiritUi` excerpts and `suppressExpand`.
-      const spiritUi = parseProviderToolSpiritUiPreview(event.argumentsJson);
-      const suppressExpand = spiritUi?.suppressExpand === true;
       const previewRequest = previewRequestFromStreamingArguments(
         event.toolName,
         event.argumentsJson,
       );
-      const argsExcerpt = spiritUi?.inputExcerpt?.trim()
-        ? spiritUi.inputExcerpt
-        : previewRequest !== undefined
+      const argsExcerpt =
+        previewRequest !== undefined
           ? JSON.stringify(previewRequest, null, 2)
           : event.argumentsJson;
       const previewSummary = toolCallSummaryForStreamingPreview(
@@ -622,42 +656,18 @@ export class DesktopRuntimeEventOrchestrator {
         previewRequest,
         this.toolSummaryOptions(),
       );
-      const streamPhase = isResponsesBuiltIn
-        ? resolveResponsesBuiltInToolStreamPhaseFromArgumentsJson(event.argumentsJson)
-        : undefined;
-      const toolPhase: ToolBlockSnapshot["phase"] =
-        streamPhase === "succeeded" ? "succeeded" : streamPhase === "failed" ? "failed" : "preview";
-      const summaryCopy = isResponsesBuiltIn
-        ? toolCallSummaryCopyForResponsesBuiltInTool(
-            event.toolName,
-            toolPhase,
-            previewSummary,
-            spiritUi,
-          )
-        : previewSummary;
       const runningTool: ToolBlockSnapshot = applyToolCallSummaryCopy(
         {
           toolCallId: event.toolCallId,
           toolName: event.toolName,
-          phase: toolPhase,
-          headline: summaryCopy.headline,
-          detailLines: spiritUi?.detailLines ?? [],
+          phase: "preview",
+          headline: previewSummary.headline,
+          detailLines: [],
           argsExcerpt,
-          ...(spiritUi?.outputExcerpt ? { outputExcerpt: spiritUi.outputExcerpt } : {}),
-          ...(suppressExpand ? { suppressExpand: true } : {}),
         },
-        summaryCopy,
+        previewSummary,
       );
       timeline.upsertToolMessage(event.toolCallId, runningTool);
-      if (
-        isResponsesBuiltIn &&
-        (toolPhase === "succeeded" || toolPhase === "failed") &&
-        this.options.runtime()?.isBusy()
-      ) {
-        // On Gateway resume with pre-tool body text, remove-pending-assistant is not emitted (body non-empty),
-        // so the placeholder row cannot hang off that event alone; seed the after-tools Thinking placeholder as soon as a built-in tool's final state lands.
-        timeline.ensureAfterToolsThinkingPlaceholderRow();
-      }
     }
     this.logMessageOrderApplyBatch(batchId, events, timeline.toMessages());
   }
@@ -907,12 +917,7 @@ export class DesktopRuntimeEventOrchestrator {
         providerToolLabel !== undefined
           ? providerToolInputJsonFromRequest(execution.request)
           : undefined;
-      const curatedExcerpt =
-        providerToolInputJson ??
-        (isResponsesBuiltInToolName(execution.toolName)
-          ? existingSnapshot?.argsExcerpt?.trim()
-          : undefined);
-      const argsExcerpt = curatedExcerpt || JSON.stringify(execution.request, null, 2);
+      const argsExcerpt = providerToolInputJson || JSON.stringify(execution.request, null, 2);
       const fileToolDiffArgumentsJson = FILE_DIFF_TOOL_NAMES.has(execution.toolName)
         ? serializeFileToolDiffArgumentsJson(execution.request)
         : undefined;
@@ -988,7 +993,7 @@ export class DesktopRuntimeEventOrchestrator {
     const timeline = this.options.messageTimeline();
     for (const message of messages) {
       const tool = message.tool;
-      if (!tool || !isResponsesBuiltInToolName(tool.toolName)) {
+      if (!tool || !tool.providerToolLabel) {
         continue;
       }
       if (!toolCallPhaseShowsShimmer(tool.phase)) {
@@ -1141,80 +1146,28 @@ function diagnosticsCheckingSummary(request: unknown): ToolCallSummaryCopy {
 
 export function splitRuntimeEventsForIncrementalResponsesBuiltInToolPreview(
   events: RuntimeEvent<DesktopToolRequest>[],
-  previewSeenCallIds: ReadonlySet<string> = new Set(),
+  _previewSeenCallIds: ReadonlySet<string> = new Set(),
 ): {
   toApply: RuntimeEvent<DesktopToolRequest>[];
   deferred: RuntimeEvent<DesktopToolRequest>[];
 } {
-  const inProgressCallIds = new Set<string>();
-  const hasTerminal = new Set<string>();
-
-  for (const event of events) {
-    if (event.kind !== "streaming-tool-preview" || !isResponsesBuiltInToolName(event.toolName)) {
-      continue;
-    }
-    const phase = resolveResponsesBuiltInToolStreamPhaseFromArgumentsJson(event.argumentsJson);
-    if (phase === "succeeded" || phase === "failed") {
-      hasTerminal.add(event.toolCallId);
-      continue;
-    }
-    inProgressCallIds.add(event.toolCallId);
-  }
-
-  if (hasTerminal.size === 0) {
-    return { toApply: events, deferred: [] };
-  }
-
-  const toApply: RuntimeEvent<DesktopToolRequest>[] = [];
-  const deferred: RuntimeEvent<DesktopToolRequest>[] = [];
-
-  for (const event of events) {
-    if (event.kind !== "streaming-tool-preview" || !isResponsesBuiltInToolName(event.toolName)) {
-      toApply.push(event);
-      continue;
-    }
-    const phase = resolveResponsesBuiltInToolStreamPhaseFromArgumentsJson(event.argumentsJson);
-    if (phase === "succeeded" || phase === "failed") {
-      const deferTerminal =
-        inProgressCallIds.has(event.toolCallId) || !previewSeenCallIds.has(event.toolCallId);
-      if (deferTerminal) {
-        deferred.push(event);
-        continue;
-      }
-    }
-    toApply.push(event);
-  }
-
-  return { toApply, deferred };
+  return { toApply: events, deferred: [] };
 }
 
 export function runtimeEventsIncludeAppliedResponsesBuiltInToolPreview(
   events: RuntimeEvent<DesktopToolRequest>[],
 ): boolean {
-  return events.some((event) => {
-    if (event.kind !== "streaming-tool-preview" || !isResponsesBuiltInToolName(event.toolName)) {
-      return false;
-    }
-    // Gateway streaming preview argumentsJson is often empty/incomplete JSON (tool-input-start/delta),
-    // so phase parses as undefined; both UI and split treat it as preview, and registering "preview seen" must stay consistent,
-    // otherwise the final-state event is deferred forever due to the missing previewSeenCallIds entry.
-    const phase = resolveResponsesBuiltInToolStreamPhaseFromArgumentsJson(event.argumentsJson);
-    return phase !== "succeeded" && phase !== "failed";
-  });
+  return events.some((event) => event.kind === "provider-tool" && event.phase === "start");
 }
 
 export function runtimeEventsIncludeAppliedResponsesBuiltInToolStreamingUpdate(
   events: RuntimeEvent<DesktopToolRequest>[],
 ): boolean {
-  return events.some(
-    (event) =>
-      event.kind === "streaming-tool-preview" && isResponsesBuiltInToolName(event.toolName),
-  );
+  return events.some((event) => event.kind === "provider-tool");
 }
 
 /**
- * Shared drain-and-split helper for main sessions, subagent projections, and automation projections.
- * Defers terminal provider-builtin previews until an in-progress preview for that callId has been seen.
+ * Shared drain-and-apply helper for main sessions, subagent projections, and automation projections.
  */
 export function applyDrainedRuntimeEvents(input: {
   drained: RuntimeEvent<DesktopToolRequest>[];
@@ -1226,22 +1179,10 @@ export function applyDrainedRuntimeEvents(input: {
   deferredEvents: RuntimeEvent<DesktopToolRequest>[];
 } {
   const queued = [...input.deferredEvents, ...input.drained];
-  const splitBuiltin = splitRuntimeEventsForIncrementalResponsesBuiltInToolPreview(
-    queued,
-    input.responsesBuiltInPreviewSeenCallIds,
-  );
-  input.applyEvents(splitBuiltin.toApply);
-  for (const event of splitBuiltin.toApply) {
-    if (
-      event.kind === "streaming-tool-preview" &&
-      runtimeEventsIncludeAppliedResponsesBuiltInToolPreview([event])
-    ) {
-      input.responsesBuiltInPreviewSeenCallIds.add(event.toolCallId);
-    }
-  }
+  input.applyEvents(queued);
   return {
-    appliedCount: splitBuiltin.toApply.length,
-    deferredEvents: splitBuiltin.deferred,
+    appliedCount: queued.length,
+    deferredEvents: [],
   };
 }
 
@@ -1252,9 +1193,6 @@ export function runtimeEventsIncludeAppliedHostToolStreamingUpdate(
     if (event.kind === "tool-call-started") {
       return !isFinishTaskToolName(event.toolName);
     }
-    if (event.kind !== "streaming-tool-preview") {
-      return false;
-    }
-    return !isResponsesBuiltInToolName(event.toolName);
+    return event.kind === "streaming-tool-preview";
   });
 }

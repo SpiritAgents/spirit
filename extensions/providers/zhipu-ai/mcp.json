@@ -1,0 +1,10 @@
+{
+  "servers": {
+    "zhipu-ai-search": {
+      "displayName": "Zhipu AI Search",
+      "transport": {
+        "type": "extension"
+      }
+    }
+  }
+}

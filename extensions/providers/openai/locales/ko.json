@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "OpenAI",
+    "description": "OpenAI API로 GPT 모델을 사용합니다.",
+    "keywords": {
+      "openai": "openai",
+      "responses": "responses",
+      "provider": "공급자"
+    }
+  },
+  "provider": {
+    "displayName": "OpenAI",
+    "fields": {
+      "apiKey": {
+        "label": "API 키",
+        "description": "OpenAI API 키를 입력하세요.",
+        "placeholder": "sk-proj-"
+      }
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "metadata": {
+    "displayName": "Azure",
+    "description": "Azure で任意のモデルを使用します。",
+    "keywords": {
+      "azure": "azure",
+      "openai": "openai",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "Azure",
+    "fields": {
+      "resourceName": {
+        "label": "リソース名",
+        "description": "Azure OpenAI リソース名（https://{resourceName}.openai.azure.com で使用）。",
+        "placeholder": "my-azure-resource"
+      },
+      "apiKey": {
+        "label": "API キー",
+        "description": "Azure OpenAI の API キー。",
+        "placeholder": "Azure API キーを入力"
+      }
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "OpenAI",
+    "description": "Use GPT models through the OpenAI API.",
+    "keywords": {
+      "openai": "openai",
+      "responses": "responses",
+      "provider": "provider"
+    }
+  },
+  "provider": {
+    "displayName": "OpenAI",
+    "fields": {
+      "apiKey": {
+        "label": "API Key",
+        "description": "Your OpenAI API key.",
+        "placeholder": "sk-proj-"
+      }
+    }
+  }
+}

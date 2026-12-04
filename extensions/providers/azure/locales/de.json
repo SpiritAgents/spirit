@@ -1,0 +1,26 @@
+{
+  "metadata": {
+    "displayName": "Azure",
+    "description": "Beliebige Modelle über Azure verwenden.",
+    "keywords": {
+      "azure": "azure",
+      "openai": "openai",
+      "provider": "anbieter"
+    }
+  },
+  "provider": {
+    "displayName": "Azure",
+    "fields": {
+      "resourceName": {
+        "label": "Ressourcenname",
+        "description": "Ihr Azure-OpenAI-Ressourcenname (verwendet in https://{resourceName}.openai.azure.com).",
+        "placeholder": "meine-azure-ressource"
+      },
+      "apiKey": {
+        "label": "API-Schlüssel",
+        "description": "Ihr Azure-OpenAI-API-Schlüssel.",
+        "placeholder": "Azure-API-Schlüssel eingeben"
+      }
+    }
+  }
+}

@@ -24,23 +24,28 @@ const originalHitTest = document.elementFromPoint;
 const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
 let hit: Element | null;
 
-const reasoningModel: ModelPickerModelProfile = {
-  name: "Reasoning Model",
+const defaultEffortModel: ModelPickerModelProfile = {
+  name: "Reasoner Model",
   providerId: "test-provider",
-  ref: { providerId: "test-provider", name: "Reasoning Model" },
-  supportedReasoningEfforts: ["low", "high", "max"],
+  ref: { providerId: "test-provider", name: "Reasoner Model" },
+  profile: {
+    capabilities: ["languageModel"],
+    effort: { values: ["low", "high", "max"] },
+  },
 };
-const outputModel: ModelPickerModelProfile = {
-  name: "Output Model",
+const selectedEffortModel: ModelPickerModelProfile = {
+  name: "Selected Effort Model",
   providerId: "test-provider",
-  ref: { providerId: "test-provider", name: "Output Model" },
-  effortSemantics: "output",
-  supportedEfforts: ["low", "medium", "high"],
+  ref: { providerId: "test-provider", name: "Selected Effort Model" },
   effort: "high",
+  profile: {
+    capabilities: ["languageModel"],
+    effort: { values: ["low", "medium", "high"], default: "high" },
+  },
 };
 
 function Fixture({
-  model = reasoningModel,
+  model = defaultEffortModel,
   labels = desktopModelPickerLabels(i18n.getFixedT("en")),
   runtime = desktopModelPickerRuntime,
   ...props
@@ -118,37 +123,43 @@ afterEach(() => {
 });
 
 test.each([
-  { model: reasoningModel, label: "Reasoning Effort", selection: "Default" },
-  { model: outputModel, label: "Effort", selection: "High" },
+  { model: defaultEffortModel, selection: "Default" },
+  { model: selectedEffortModel, selection: "High" },
 ])(
-  "hover renders $label under Desktop's outer tooltip provider",
-  async ({ model, label, selection }) => {
+  "hover renders unified Effort under Desktop's outer tooltip provider",
+  async ({ model, selection }) => {
     render(<Fixture model={model} />);
 
     const detail = await hoverModel(model.name);
 
-    expect(within(detail).getByText(label, { selector: "label" })).toBeTruthy();
+    expect(within(detail).getByText("Effort", { selector: "label" })).toBeTruthy();
     expect(within(detail).getByRole("combobox").textContent).toBe(selection);
     expect(document.querySelector("[data-model-picker-root]")).toBeTruthy();
   },
 );
 
-test("hovering an unconfigured-effort model also keeps the application mounted", async () => {
-  const model = { ...reasoningModel, supportedReasoningEfforts: undefined };
+test("hovering an unknown-profile model hides knob controls and keeps the picker mounted", async () => {
+  const model: ModelPickerModelProfile = {
+    name: "Unknown Profile Model",
+    providerId: "test-provider",
+    ref: { providerId: "test-provider", name: "Unknown Profile Model" },
+    profileSource: "unknown",
+  };
   render(<Fixture model={model} />);
 
   const detail = await hoverModel(model.name);
 
   expect(within(detail).getByText(model.name)).toBeTruthy();
   expect(within(detail).queryByRole("combobox")).toBeNull();
+  expect(within(detail).getByText("Unknown Capabilities")).toBeTruthy();
   expect(document.querySelector("[data-model-picker-root]")).toBeTruthy();
 });
 
-test("hovered effort controls send the selected value and model ref", async () => {
+test("hovered effort controls send the selected value and model ref without invoking onModelSelect", async () => {
   const onEffort = vi.fn();
   const onModel = vi.fn();
-  render(<Fixture onModelReasoningEffortSelect={onEffort} onModelSelect={onModel} />);
-  const detail = await hoverModel(reasoningModel.name);
+  render(<Fixture onModelEffortSelect={onEffort} onModelSelect={onModel} />);
+  const detail = await hoverModel(defaultEffortModel.name);
 
   fireEvent.keyDown(within(detail).getByRole("combobox"), { key: "ArrowDown" });
   await advance();
@@ -163,23 +174,44 @@ test("hovered effort controls send the selected value and model ref", async () =
   fireEvent.keyDown(high, { key: "Enter" });
   await advance();
 
-  expect(onEffort).toHaveBeenCalledWith(reasoningModel.ref, "high");
-  expect(onModel).toHaveBeenCalledWith(reasoningModel.ref);
+  expect(onEffort).toHaveBeenCalledWith(defaultEffortModel.ref, "high");
+  expect(onModel).not.toHaveBeenCalled();
+});
+
+test("omitting onModelModeSelect hides the Mode dropdown in the hovered inspector", async () => {
+  const modeModel: ModelPickerModelProfile = {
+    name: "Multi Mode Model",
+    providerId: "test-provider",
+    ref: { providerId: "test-provider", name: "Multi Mode Model" },
+    mode: "instant",
+    profile: {
+      capabilities: ["languageModel"],
+      modes: ["instant", "thinking"],
+    },
+  };
+  render(<Fixture model={modeModel} />);
+  const detail = await hoverModel(modeModel.name);
+
+  expect(within(detail).queryByText("Mode", { selector: "label" })).toBeNull();
+  expect(within(detail).queryByRole("combobox")).toBeNull();
 });
 
 test("an open inspector uses the picker's runtime and follows updated localized labels", async () => {
-  const resolveThinking = vi.fn().mockReturnValue("off");
-  const runtime = { ...desktopModelPickerRuntime, resolveThinkingSwitchState: resolveThinking };
+  const resolveModelDisplayTitle = vi.fn(
+    (args: Parameters<ModelPickerRuntime["resolveModelDisplayTitle"]>[0]) =>
+      desktopModelPickerRuntime.resolveModelDisplayTitle(args),
+  );
+  const runtime: ModelPickerRuntime = { resolveModelDisplayTitle };
   const { rerender } = render(<Fixture runtime={runtime} />);
-  await hoverModel(reasoningModel.name);
-  expect(resolveThinking).toHaveBeenCalled();
+  await hoverModel(defaultEffortModel.name);
+  expect(resolveModelDisplayTitle).toHaveBeenCalled();
 
   rerender(
     <Fixture runtime={runtime} labels={desktopModelPickerLabels(i18n.getFixedT("zh-CN"))} />,
   );
   await advance();
 
-  const label = desktopModelPickerLabels(i18n.getFixedT("zh-CN")).reasoningEffort;
+  const label = desktopModelPickerLabels(i18n.getFixedT("zh-CN")).effort;
   expect(within(screen.getByRole("tooltip")).getByText(label, { selector: "label" })).toBeTruthy();
   expect(
     document.querySelector("[data-model-picker-root] button")?.getAttribute("aria-label"),

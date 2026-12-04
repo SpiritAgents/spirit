@@ -4,6 +4,7 @@ import { isEmptyModelRef, modelRefsEqual } from "@spiritagent/ui/model-picker";
 export type DirectMediaTool = "generate_image" | "generate_video";
 
 type ModelWithCapabilities = {
+  providerId?: string;
   name: string;
   capabilities?: readonly string[];
 };
@@ -13,6 +14,22 @@ type ComposerDirectMediaConfig = {
   imageGenerationModel?: ModelRef;
   videoGenerationModel?: ModelRef;
 };
+
+function findModelForRef(
+  models: readonly ModelWithCapabilities[],
+  ref: ModelRef,
+): ModelWithCapabilities | undefined {
+  const exact = models.find(
+    (model) =>
+      model.providerId !== undefined &&
+      model.providerId === ref.providerId &&
+      model.name === ref.name,
+  );
+  if (exact) {
+    return exact;
+  }
+  return models.find((model) => model.providerId === undefined && model.name === ref.name);
+}
 
 function supportsImageGeneration(model: ModelWithCapabilities): boolean {
   return model.capabilities?.includes("imageGeneration") === true;
@@ -48,21 +65,20 @@ export function resolveComposerDirectMediaTool(
     );
   }
 
+  const profile = findModelForRef(config.models, activeModel);
+
   if (matchesVideoSlot) {
-    const profile = config.models.find((model) => model.name === activeModel.name);
-    if (profile && supportsVideoGeneration(profile)) {
+    if (profile && (profile.capabilities === undefined || supportsVideoGeneration(profile))) {
       return "generate_video";
     }
   }
 
   if (matchesImageSlot) {
-    const profile = config.models.find((model) => model.name === activeModel.name);
-    if (profile && supportsImageGeneration(profile)) {
+    if (profile && (profile.capabilities === undefined || supportsImageGeneration(profile))) {
       return "generate_image";
     }
   }
 
-  const profile = config.models.find((model) => model.name === activeModel.name);
   if (profile && !supportsLanguageModel(profile)) {
     if (supportsVideoGeneration(profile)) {
       return "generate_video";

@@ -7,7 +7,7 @@ export type DesktopModelProvider =
   | "vercel-ai-gateway"
   | "openrouter";
 
-export type DesktopTransportKind = "openai-compatible" | "anthropic" | "responses";
+export type DesktopTransportKind = "chat-completions" | "responses" | "messages";
 
 export type DesktopWorkspaceBinding = "project" | "none";
 

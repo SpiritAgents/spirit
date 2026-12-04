@@ -85,6 +85,7 @@ export interface SessionTurnOrchestratorContext {
   requireState(): { workspaceRoot: string };
   requireConfig(): import("./storage.js").DesktopConfigFile;
   resolveApiKeyForConfigModel(model: import("../types.js").ModelRef): Promise<string | undefined>;
+  resolveModelCapabilities?(ref: import("../types.js").ModelRef): readonly string[] | undefined;
   activeBundle(): SessionBundle;
   allBundles(): Iterable<SessionBundle>;
   bundleNeedsRuntimeProjection(bundle: SessionBundle): boolean;
@@ -186,6 +187,7 @@ export async function submitUserTurnAfterInitializedCommand(
     config,
     config.activeModel,
     explicitWorkspaceFiles,
+    { resolveModelCapabilities: ctx.resolveModelCapabilities },
   );
 
   if (directMediaTool && trimmed && !options.startImplementing) {

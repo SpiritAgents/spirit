@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Vercel AI Gateway",
+    "description": "Utilisez n'importe quel modèle via Vercel AI Gateway.",
+    "keywords": {
+      "vercel": "vercel",
+      "gateway": "gateway",
+      "provider": "fournisseur"
+    }
+  },
+  "provider": {
+    "displayName": "Vercel AI Gateway",
+    "fields": {
+      "apiKey": {
+        "label": "Clé API",
+        "description": "Votre clé API Vercel AI Gateway.",
+        "placeholder": "vck_"
+      }
+    }
+  }
+}

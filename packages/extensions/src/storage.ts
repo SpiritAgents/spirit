@@ -9,8 +9,9 @@ import {
   getKeyringPassword,
   setKeyringPassword,
 } from "@spiritagent/config/keyring-secret";
+import { loadToggleState, saveToggleState } from "@spiritagent/config/toggle-state";
 
-export { loadToggleState, saveToggleState } from "@spiritagent/config/toggle-state";
+export { loadToggleState, saveToggleState };
 
 export const EXTENSIONS_DIR_NAME = "extensions";
 export const EXTENSIONS_INDEX_FILE_NAME = "extensions.json";
@@ -43,7 +44,8 @@ function extensionSecretAccount(extensionId: string, key: string): string {
 
 export interface ExtensionManagementContext {
   spiritDataDir: string;
-  hostKind: ExtensionHostKind;
+  /** Optional legacy host hint; storage is unified under `<spiritDataDir>/extensions/`. */
+  hostKind?: ExtensionHostKind;
   stateStore?: ExtensionStateStore;
   /** Current UI locale; a callback keeps long-lived managers reactive to language changes. */
   locale?: string | (() => string);
@@ -56,13 +58,15 @@ export interface ExtensionPaths {
   extensionStateDir: string;
 }
 
-export function resolveExtensionPaths(context: ExtensionManagementContext): ExtensionPaths {
-  const hostRoot = path.join(context.spiritDataDir, EXTENSIONS_DIR_NAME, context.hostKind);
+export function resolveExtensionPaths(
+  context: Pick<ExtensionManagementContext, "spiritDataDir">,
+): ExtensionPaths {
+  const root = path.join(context.spiritDataDir, EXTENSIONS_DIR_NAME);
   return {
-    extensionsDir: hostRoot,
-    extensionsIndexFile: path.join(hostRoot, EXTENSIONS_INDEX_FILE_NAME),
-    extensionsStateFile: path.join(hostRoot, EXTENSIONS_STATE_FILE_NAME),
-    extensionStateDir: path.join(hostRoot, EXTENSION_STATE_DIR_NAME),
+    extensionsDir: root,
+    extensionsIndexFile: path.join(root, EXTENSIONS_INDEX_FILE_NAME),
+    extensionsStateFile: path.join(root, EXTENSIONS_STATE_FILE_NAME),
+    extensionStateDir: path.join(root, EXTENSION_STATE_DIR_NAME),
   };
 }
 

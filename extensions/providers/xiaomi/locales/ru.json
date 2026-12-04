@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Xiaomi",
+    "description": "Используйте модели MiMo через API Xiaomi.",
+    "keywords": {
+      "xiaomi": "xiaomi",
+      "mimo": "mimo",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "Xiaomi",
+    "fields": {
+      "apiKey": {
+        "label": "API-Ключ",
+        "description": "Ваш API-ключ Xiaomi MiMo.",
+        "placeholder": "Введите API-ключ Xiaomi MiMo"
+      }
+    }
+  }
+}

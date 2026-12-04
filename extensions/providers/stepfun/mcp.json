@@ -1,0 +1,10 @@
+{
+  "servers": {
+    "stepfun-search": {
+      "displayName": "StepFun Search",
+      "transport": {
+        "type": "extension"
+      }
+    }
+  }
+}

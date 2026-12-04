@@ -90,18 +90,13 @@ test("AgentsSettingsPanel includes LSP section label and Attribution rows", asyn
   assert.match(source, /settings-pr-attribution/);
 });
 
-test("AgentsSettingsPanel places the Context group with web tool toggles above LSP", async () => {
+test("AgentsSettingsPanel places the Context group with web fetch toggle above LSP without provider tools", async () => {
   const source = await readFile(join(srcRoot, "panels/agents-settings-panel.tsx"), "utf8");
   assert.match(source, /settings\.contextSection/);
-  assert.match(source, /settings\.providerToolsDescription/);
-  assert.match(source, /settings\.providerToolsLearnMoreAria/);
   assert.match(source, /settings\.webFetchDescription/);
-  // The separator helper lives in @spiritagent/ui/cjk; the panel only consumes it.
-  assert.match(source, /needsSpaceBeforeInlineContent/);
-  assert.doesNotMatch(source, /export function needsSpaceBeforeInlineContent/);
-  assert.match(source, /providerToolsEnabled/);
+  assert.doesNotMatch(source, /providerToolsEnabled/);
+  assert.doesNotMatch(source, /settings-provider-tools/);
   assert.match(source, /webFetchEnabled/);
-  assert.match(source, /settings-provider-tools/);
   assert.match(source, /settings-web-fetch/);
   assert.ok(
     source.indexOf("settings.contextSection") < source.indexOf("settings.lspSection"),

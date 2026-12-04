@@ -13,6 +13,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { DesktopExtensionAuthorization, DesktopMarketplaceCatalogEntry } from "@/types";
 
+type ScopedExtensionAuthorization = DesktopExtensionAuthorization & {
+  scope?: "extension" | "provider-instance";
+};
+
 type MarketplaceInstalledExtensionActionsProps = {
   item: DesktopMarketplaceCatalogEntry;
   authorizationVariant: "default" | "outline" | "secondary";
@@ -23,6 +27,8 @@ type MarketplaceInstalledExtensionActionsProps = {
     item: DesktopMarketplaceCatalogEntry,
     authorization: DesktopExtensionAuthorization,
   ) => void;
+  /** Authorization IDs referenced by `contributes.providers[].authorization` (hidden on extension pages). */
+  providerInstanceAuthorizationIds?: ReadonlySet<string>;
   rovingFocusId?: string;
 };
 
@@ -34,10 +40,17 @@ export function MarketplaceInstalledExtensionActions({
   onToggleEnabled,
   onRequestUninstall,
   onAuthorize,
+  providerInstanceAuthorizationIds,
   rovingFocusId,
 }: MarketplaceInstalledExtensionActionsProps) {
   const { t } = useTranslation();
-  const authorizations = onAuthorize ? (item.authorizations ?? []) : [];
+  const authorizations = (
+    onAuthorize ? ((item.authorizations ?? []) as ScopedExtensionAuthorization[]) : []
+  ).filter(
+    (authorization) =>
+      authorization.scope !== "provider-instance" &&
+      !providerInstanceAuthorizationIds?.has(authorization.id),
+  );
   const pendingAuthorizations = authorizations.filter(
     (authorization) => authorization.configured !== true,
   );

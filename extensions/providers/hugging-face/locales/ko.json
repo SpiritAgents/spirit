@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Hugging Face",
+    "description": "Hugging Face로 모든 모델을 사용합니다.",
+    "keywords": {
+      "huggingface": "huggingface",
+      "inference": "추론",
+      "provider": "공급자"
+    }
+  },
+  "provider": {
+    "displayName": "Hugging Face",
+    "fields": {
+      "apiKey": {
+        "label": "액세스 토큰",
+        "description": "Inference Providers 권한이 있는 Hugging Face 액세스 토큰입니다.",
+        "placeholder": "hf_"
+      }
+    }
+  }
+}

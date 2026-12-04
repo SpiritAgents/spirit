@@ -54,7 +54,6 @@ const BASE_SETTINGS: SettingsFormState = {
   codeCompletionEnabled: false,
   commitAttributionEnabled: true,
   prAttributionEnabled: true,
-  providerToolsEnabled: true,
   webFetchEnabled: true,
 };
 
@@ -66,12 +65,22 @@ function renderWizard(overrides?: { active?: boolean; onDone?: () => void }) {
         active={overrides?.active ?? true}
         settings={BASE_SETTINGS}
         onSavePatch={vi.fn().mockResolvedValue(undefined)}
-        providerPickerPresets={[]}
+        providerCatalog={[]}
         modelsBusy={false}
-        modelsPreviewBusy={false}
-        onAddModel={vi.fn().mockResolvedValue(undefined)}
-        onAddProviderModels={vi.fn().mockResolvedValue(undefined)}
-        onPreviewModels={vi.fn().mockResolvedValue({ models: [] })}
+        onProviderConnect={vi.fn().mockResolvedValue({ instance: { id: "inst-1" } })}
+        onProviderModelsRefresh={vi.fn().mockResolvedValue({ models: [], refreshedAtUnixMs: 0 })}
+        onProviderModelsAdd={vi.fn().mockResolvedValue({ added: [] })}
+        onProviderAuthBegin={vi.fn().mockResolvedValue({
+          sessionId: "s1",
+          instanceId: "inst-1",
+          status: "completed",
+        })}
+        onProviderAuthPoll={vi.fn().mockResolvedValue({
+          sessionId: "s1",
+          instanceId: "inst-1",
+          status: "completed",
+        })}
+        onProviderAuthCancel={vi.fn().mockResolvedValue({ ok: true })}
         onDone={onDone}
       />
     </ThemeProvider>,

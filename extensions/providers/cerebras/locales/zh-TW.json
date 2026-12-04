@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Cerebras",
+    "description": "透過 Cerebras API 使用任意模型。",
+    "keywords": {
+      "cerebras": "cerebras",
+      "inference": "推論",
+      "provider": "供應商"
+    }
+  },
+  "provider": {
+    "displayName": "Cerebras",
+    "fields": {
+      "apiKey": {
+        "label": "API 金鑰",
+        "description": "您的 Cerebras API 金鑰。",
+        "placeholder": "csk-"
+      }
+    }
+  }
+}

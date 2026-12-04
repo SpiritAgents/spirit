@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "火山引擎",
+    "description": "通过火山引擎 API 使用豆包等模型。",
+    "keywords": {
+      "volcengine": "火山引擎",
+      "ark": "方舟",
+      "provider": "提供商"
+    }
+  },
+  "provider": {
+    "displayName": "火山引擎",
+    "fields": {
+      "protocol": {
+        "label": "协议",
+        "description": "与火山方舟通信时使用的协议。",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses"
+        }
+      },
+      "apiKey": {
+        "label": "API 密钥",
+        "description": "你的火山方舟 API 密钥。",
+        "placeholder": "输入火山方舟 API 密钥"
+      }
+    }
+  }
+}

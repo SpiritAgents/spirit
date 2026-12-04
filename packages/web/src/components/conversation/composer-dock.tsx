@@ -16,6 +16,7 @@ import { ApprovalLevelMenu } from "@/components/approval-level-menu";
 import { BranchSelectMenu } from "@/components/branch-select-menu";
 import { ComposerSurface } from "@/components/composer/composer-surface";
 import { Doodle } from "@spiritagent/ui/composer";
+import { modelRefsEqual } from "@spiritagent/ui/model-picker";
 import { ComposerChangesCard } from "@/components/composer-changes-card";
 import { ComposerContextUsageRing } from "@/components/composer-context-usage-ring";
 import { ComposerScrollToBottomButton } from "@/components/composer-scroll-to-bottom-button";
@@ -126,7 +127,6 @@ export type ComposerDockProps = {
   onComposerPaste: (event: ReactClipboardEvent<HTMLTextAreaElement>) => void;
   onComposerDragOver: (event: ReactDragEvent<HTMLElement>) => void;
   onComposerDrop: (event: ReactDragEvent<HTMLElement>) => void;
-  models: DesktopSnapshot["config"]["models"];
   useTranslucency: boolean;
   onOpenGitTab: () => void;
   /** Shows "back to bottom" when the user has scrolled up away from the bottom. */
@@ -210,7 +210,6 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
     onComposerPaste,
     onComposerDragOver,
     onComposerDrop,
-    models,
     useTranslucency,
     onOpenGitTab,
     showScrollToBottom = false,
@@ -638,9 +637,10 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                 placeholder={composerPlaceholder}
                 agentModeChipPlaceholder={composerAgentModeChipPlaceholder}
                 localFileAttachments={composerLocalFileAttachments}
-                models={models}
-                catalogHints={snapshot?.config.modelCatalogHints}
-                providerPresets={snapshot?.config.providerPickerPresets}
+                models={runtime.pickerModels}
+                catalogHints={runtime.pickerCatalogHints}
+                providers={runtime.pickerProviders}
+                providerCatalog={runtime.pickerProviderCatalog}
                 activeModel={snapshot?.config.activeModel ?? runtime.settings.activeModel}
                 lastInputTokens={snapshot?.conversation.lastInputTokens}
                 agentMode={runtime.settings.agentMode}
@@ -652,8 +652,34 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                   }
                   runtime.setActiveModel(ref);
                 }}
-                onModelReasoningEffortSelect={runtime.setModelReasoningEffort}
-                onModelReasoningModeSelect={runtime.setModelReasoningMode}
+                onModelEffortSelect={(ref, effort) => {
+                  const currentActive =
+                    snapshot?.config.activeModel ?? runtime.settings.activeModel;
+                  void runtime.setModelEffort(ref, effort).then((ok) => {
+                    if (!ok || modelRefsEqual(currentActive, ref)) {
+                      return;
+                    }
+                    if (useIsolatedPaneWorkspace && paneSessionId) {
+                      void runtime.switchPaneModel(paneSessionId, ref);
+                      return;
+                    }
+                    runtime.setActiveModel(ref);
+                  });
+                }}
+                onModelModeSelect={(ref, mode) => {
+                  const currentActive =
+                    snapshot?.config.activeModel ?? runtime.settings.activeModel;
+                  void runtime.setModelMode(ref, mode).then((ok) => {
+                    if (!ok || modelRefsEqual(currentActive, ref)) {
+                      return;
+                    }
+                    if (useIsolatedPaneWorkspace && paneSessionId) {
+                      void runtime.switchPaneModel(paneSessionId, ref);
+                      return;
+                    }
+                    runtime.setActiveModel(ref);
+                  });
+                }}
                 onModelThinkingEnabledSelect={runtime.setModelThinkingEnabled}
                 onModelServiceTierSelect={runtime.setModelServiceTier}
                 onAgentModeChange={onComposerAgentModeChange}

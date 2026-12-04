@@ -436,7 +436,7 @@ pub(in crate::ui) fn build_model_picker_lines(
     app: &TuiViewModel,
     max_items: usize,
 ) -> Vec<Line<'static>> {
-    let models = app.config.flatten_models();
+    let models = &app.model_picker_items;
     if models.is_empty() {
         return vec![Line::from(t!("ui.picker.models.empty").into_owned())];
     }
@@ -450,8 +450,31 @@ pub(in crate::ui) fn build_model_picker_lines(
         let is_selected = idx == selected;
         let is_active = model.provider_id == app.config.active_model.provider_id
             && model.name == app.config.active_model.name;
-        let display_title =
-            crate::model_display::model_display_title(&model.name, &app.model_display_titles);
+
+        let mut tags = Vec::new();
+        if model.instance_status == "unavailable" {
+            tags.push(t!("tui.model_picker.status.unavailable").into_owned());
+        }
+        if model.delisted {
+            tags.push(t!("tui.model_picker.status.delisted").into_owned());
+        }
+        if model.profile_source == "unknown" {
+            tags.push(t!("tui.model_picker.status.unknown").into_owned());
+        }
+
+        let mut knobs = Vec::new();
+        if let Some(effort) = model.effort.as_deref() {
+            knobs.push(format!("effort:{effort}"));
+        }
+        if let Some(thinking) = model.thinking_enabled {
+            knobs.push(format!("thinking:{}", if thinking { "on" } else { "off" }));
+        }
+        if let Some(tier) = model.service_tier.as_deref() {
+            knobs.push(format!("tier:{tier}"));
+        }
+        if let Some(mode) = model.mode.as_deref() {
+            knobs.push(format!("mode:{mode}"));
+        }
 
         let active_suffix = if is_active {
             t!("ui.picker.models.current_suffix").into_owned()
@@ -460,15 +483,24 @@ pub(in crate::ui) fn build_model_picker_lines(
         };
         let row_style = inline_picker_text_style(is_selected);
         let meta_style = inline_picker_meta_style(is_selected);
-        let meta_suffix = if display_title != model.name {
-            format!(" ({})", model.name)
+        let mut meta_parts = Vec::new();
+        if model.display_title != model.name {
+            meta_parts.push(format!("{} · {}", model.provider_label, model.name));
         } else {
-            format!(" ({})", model.api_base)
-        };
+            meta_parts.push(model.provider_label.clone());
+        }
+        if !knobs.is_empty() {
+            meta_parts.push(knobs.join(", "));
+        }
+        let mut meta_suffix = format!(" ({})", meta_parts.join(" | "));
+        if !tags.is_empty() {
+            meta_suffix.push(' ');
+            meta_suffix.push_str(&tags.join(" "));
+        }
 
         lines.push(Line::from(vec![
             Span::styled(picker_selection_prefix(is_selected), row_style),
-            Span::styled(display_title.to_string(), row_style),
+            Span::styled(model.display_title.clone(), row_style),
             Span::styled(meta_suffix, meta_style),
             Span::styled(active_suffix, meta_style),
         ]));

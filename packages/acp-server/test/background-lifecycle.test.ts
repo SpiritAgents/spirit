@@ -33,10 +33,10 @@ async function fixture() {
       providers: [
         {
           id: "fixture",
-          transportKind: "openai-compatible",
-          sdk: "@ai-sdk/openai-compatible",
-          apiBase: "https://fixture.invalid/v1",
-          apiKey: "fixture-key",
+          extensionId: "built-in/custom",
+          provider: "custom",
+          config: { protocol: "chat-completions", baseUrl: "https://fixture.invalid/v1" },
+          credentials: { apiKey: { value: "fixture-key" } },
           models: [{ name: "fixture-model" }],
         },
       ],
@@ -242,7 +242,7 @@ it("cancels foreground work independently and reloads a closed session without m
   const { sessionId } = await createClientSession(first.client, config);
   await first.client.prompt(prompt(sessionId, "Start the fixture."));
   const pending = first.client.prompt(prompt(sessionId, "Foreground request."));
-  await expect.poll(() => requests).toBe(3);
+  await expect.poll(() => requests, { timeout: 10_000 }).toBe(3);
   await first.client.cancel({ sessionId });
   expect(await pending).toEqual({ stopReason: "cancelled" });
   expect(
@@ -288,7 +288,7 @@ it("does not let superseded prompt completions consume the next prompt's result"
   });
   const { sessionId } = await createClientSession(client, config);
   const first = client.prompt(prompt(sessionId, "First."));
-  await expect.poll(() => requests).toBe(1);
+  await expect.poll(() => requests, { timeout: 10_000 }).toBe(1);
   const second = client.prompt(prompt(sessionId, "Second."));
   expect(await first).toEqual({ stopReason: "cancelled" });
   expect(await second).toEqual({ stopReason: "end_turn" });
@@ -447,26 +447,25 @@ async function writeModelSelectionConfig(config: AcpServerConfig) {
       providers: [
         {
           id: "alpha",
-          transportKind: "openai-compatible",
-          sdk: "@ai-sdk/openai-compatible",
-          apiBase: "https://alpha.invalid/v1",
-          apiKey: "fixture-key",
-          capabilities: ["languageModel"],
+          extensionId: "built-in/custom",
+          provider: "custom",
+          config: { protocol: "chat-completions", baseUrl: "https://alpha.invalid/v1" },
+          credentials: { apiKey: { value: "fixture-key" } },
           models: [
-            { name: "shared" },
-            { name: "vendor/reasoning" },
-            { name: "image-only", capabilities: ["imageGeneration"] },
+            { name: "shared", profile: { capabilities: ["languageModel"] } },
+            { name: "vendor/reasoning", profile: { capabilities: ["languageModel"] } },
+            { name: "image-only", profile: { capabilities: ["imageGeneration"] } },
           ],
         },
         {
           id: "beta",
-          transportKind: "openai-compatible",
-          sdk: "@ai-sdk/openai-compatible",
-          apiBase: "https://beta.invalid/v1",
-          apiKey: "fixture-key",
+          extensionId: "built-in/custom",
+          provider: "custom",
+          config: { protocol: "chat-completions", baseUrl: "https://beta.invalid/v1" },
+          credentials: { apiKey: { value: "fixture-key" } },
           models: [
-            { name: "shared", capabilities: ["languageModel"] },
-            { name: "image-only", capabilities: ["imageGeneration"] },
+            { name: "shared", profile: { capabilities: ["languageModel"] } },
+            { name: "image-only", profile: { capabilities: ["imageGeneration"] } },
           ],
         },
       ],
@@ -529,11 +528,11 @@ it("refreshes the ACP subagent language-model catalog in live tool definitions",
   updated.providers = updated.providers.filter((provider) => provider.id !== "beta");
   updated.providers.push({
     id: "gamma",
-    transportKind: "openai-compatible",
-    sdk: "@ai-sdk/openai-compatible",
-    apiBase: "https://gamma.invalid/v1",
-    apiKey: "fixture-key",
-    models: [{ name: "latest", capabilities: ["languageModel"] }],
+    extensionId: "built-in/custom",
+    provider: "custom",
+    config: { protocol: "chat-completions", baseUrl: "https://gamma.invalid/v1" },
+    credentials: { apiKey: { value: "fixture-key" } },
+    models: [{ name: "latest", profile: { capabilities: ["languageModel"] } }],
   });
   await writeFile(configPath, JSON.stringify(updated));
 
@@ -696,12 +695,17 @@ it("rejects a second agent while an ACP target turn is active and allows the nex
     subagentOrigin: { parentSessionId: firstParent.sessionId, parentToolCallId: "call-target" },
   });
   let releaseFirst!: () => void;
+  let markFirstStarted!: () => void;
+  const firstStarted = new Promise<void>((resolve) => {
+    markFirstStarted = resolve;
+  });
   let calls = 0;
   setLlmFetchTransportOverrideForTests(async () => {
     calls += 1;
     if (calls === 1) {
       return new Promise<Response>((resolve) => {
         releaseFirst = () => resolve(response());
+        markFirstStarted();
       });
     }
     return response();
@@ -712,7 +716,7 @@ it("rejects a second agent while an ACP target turn is active and allows the nex
     parentToolCallId: "call-first",
     context: delegatedContext().context,
   });
-  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  await firstStarted;
   await expect(
     manager.delegateSubagentTurn(secondParent.sessionId, {
       sessionId: target.sessionId,

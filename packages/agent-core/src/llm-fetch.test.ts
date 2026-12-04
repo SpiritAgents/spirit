@@ -5,7 +5,6 @@ import { test } from "vitest";
 import {
   buildSpiritUserAgent,
   configureLlmClientVersion,
-  FLEX_SERVICE_TIER_WAIT_MS,
   getLlmClientVersion,
   getLlmDispatcherConstructionsForTests,
   getLlmFetch,
@@ -87,65 +86,10 @@ test("getLlmFetch applies Spirit User-Agent on outbound calls", async () => {
   }
 });
 
-function flexConstructions() {
-  return getLlmDispatcherConstructionsForTests().filter((entry) => entry.kind === "flex");
-}
-
-test("flex dispatcher is constructed with the extended wait window", async () => {
-  const before = flexConstructions().length;
-  setLlmFetchTransportOverrideForTests(async () => new Response("ok"));
-  try {
-    await getLlmFetch({ flexWaiting: true })("https://example.com/v1/responses", {
-      method: "POST",
-    });
-  } finally {
-    setLlmFetchTransportOverrideForTests(undefined);
-  }
-
-  const constructions = flexConstructions();
-  assert.ok(constructions.length >= before);
-  const flex = constructions.at(-1);
-  assert.ok(flex);
-  assert.equal(flex.options.headersTimeout, FLEX_SERVICE_TIER_WAIT_MS);
-  assert.equal(flex.options.bodyTimeout, FLEX_SERVICE_TIER_WAIT_MS);
-  assert.equal(FLEX_SERVICE_TIER_WAIT_MS, 1_800_000);
-  assert.equal(flex.options.allowH2, false);
-  assert.equal(flex.options.pipelining, 0);
-});
-
-test("default and explicitly non-flex fetches keep the standard dispatcher", async () => {
-  const flexBefore = flexConstructions().length;
+test("outbound fetches construct the HTTP/1.1 standard dispatcher and forward abort signals", async () => {
   const standardBefore = getLlmDispatcherConstructionsForTests().filter(
     (entry) => entry.kind === "standard",
   ).length;
-
-  setLlmFetchTransportOverrideForTests(async () => new Response("ok"));
-  try {
-    await getLlmFetch()("https://example.com/v1/chat/completions", { method: "POST" });
-    await getLlmFetch({})("https://example.com/v1/chat/completions", { method: "POST" });
-    await getLlmFetch({ flexWaiting: false })("https://example.com/v1/chat/completions", {
-      method: "POST",
-    });
-  } finally {
-    setLlmFetchTransportOverrideForTests(undefined);
-  }
-
-  assert.equal(flexConstructions().length, flexBefore);
-  const standard = getLlmDispatcherConstructionsForTests()
-    .filter((entry) => entry.kind === "standard")
-    .at(-1);
-  assert.ok(getLlmDispatcherConstructionsForTests().some((entry) => entry.kind === "standard"));
-  assert.ok(standard);
-  assert.equal(standard.options.headersTimeout, undefined);
-  assert.equal(standard.options.bodyTimeout, undefined);
-  assert.equal(standard.options.allowH2, false);
-  assert.ok(
-    getLlmDispatcherConstructionsForTests().filter((entry) => entry.kind === "standard").length >=
-      standardBefore,
-  );
-});
-
-test("flex fetch keeps UA merge and passes the abort signal through", async () => {
   configureLlmClientVersion("7.7.7");
   let capturedInit: RequestInit | undefined;
   setLlmFetchTransportOverrideForTests(async (_input, init) => {
@@ -155,7 +99,7 @@ test("flex fetch keeps UA merge and passes the abort signal through", async () =
 
   const controller = new AbortController();
   try {
-    const response = await getLlmFetch({ flexWaiting: true })("https://example.com/v1/responses", {
+    const response = await getLlmFetch()("https://example.com/v1/chat/completions", {
       method: "POST",
       signal: controller.signal,
     });
@@ -169,4 +113,15 @@ test("flex fetch keeps UA merge and passes the abort signal through", async () =
   } finally {
     setLlmFetchTransportOverrideForTests(undefined);
   }
+
+  const standard = getLlmDispatcherConstructionsForTests()
+    .filter((entry) => entry.kind === "standard")
+    .at(-1);
+  assert.ok(standard);
+  assert.equal(standard.options.allowH2, false);
+  assert.equal(standard.options.pipelining, 0);
+  assert.ok(
+    getLlmDispatcherConstructionsForTests().filter((entry) => entry.kind === "standard").length >=
+      standardBefore,
+  );
 });

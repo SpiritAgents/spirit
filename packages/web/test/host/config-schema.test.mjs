@@ -63,10 +63,11 @@ test("loadConfig drops a non-object permission value", async () => {
   });
 });
 
-const openAiProviderWithModels = (models) => ({
-  id: "openai",
-  apiBase: "https://api.openai.com/v1",
-  transportKind: "open-responses",
+const fixtureProviderWithModels = (models) => ({
+  id: "fixture",
+  extensionId: "built-in/custom",
+  provider: "custom",
+  config: { protocol: "responses", baseUrl: "https://fixture.invalid/v1" },
   models,
 });
 
@@ -74,17 +75,25 @@ test("loadConfig preserves declared serviceTier on model entries", async () => {
   await withConfigFile(
     {
       providers: [
-        openAiProviderWithModels([
+        fixtureProviderWithModels([
           {
-            name: "gpt-6-astra",
-            reasoningEffort: "medium",
-            serviceTiers: ["auto", "default", "flex", "fast", "ultrafast"],
+            name: "fixture-model-a",
+            effort: "medium",
+            profile: {
+              serviceTiers: [
+                { id: "auto" },
+                { id: "default" },
+                { id: "flex" },
+                { id: "fast" },
+                { id: "ultrafast" },
+              ],
+            },
             serviceTier: "ultrafast",
           },
-          { name: "gpt-5.4", reasoningEffort: "medium" },
+          { name: "fixture-model-b", effort: "medium" },
         ]),
       ],
-      activeModel: { providerId: "openai", name: "gpt-6-astra" },
+      activeModel: { providerId: "fixture", name: "fixture-model-a" },
     },
     (config) => {
       const [astra, plain] = config.providers[0].models;
@@ -104,14 +113,14 @@ test("loadConfig fails fast on undeclared or malformed model fields", async () =
         {
           schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
           providers: [
-            openAiProviderWithModels([
+            fixtureProviderWithModels([
               {
-                name: "gpt-5.4",
+                name: "fixture-model-b",
                 serviceTier: 7,
               },
             ]),
           ],
-          activeModel: { providerId: "openai", name: "gpt-5.4" },
+          activeModel: { providerId: "fixture", name: "fixture-model-b" },
         },
         null,
         2,
@@ -136,15 +145,15 @@ test("saveConfig after loadConfig keeps serviceTier on disk", async () => {
         {
           schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
           providers: [
-            openAiProviderWithModels([
+            fixtureProviderWithModels([
               {
-                name: "gpt-6-astra",
-                serviceTiers: ["default", "flex"],
+                name: "fixture-model-a",
+                profile: { serviceTiers: [{ id: "default" }, { id: "flex" }] },
                 serviceTier: "flex",
               },
             ]),
           ],
-          activeModel: { providerId: "openai", name: "gpt-6-astra" },
+          activeModel: { providerId: "fixture", name: "fixture-model-a" },
         },
         null,
         2,

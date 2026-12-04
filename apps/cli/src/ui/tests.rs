@@ -88,7 +88,7 @@ fn build_view_model(message: ThreadMessage) -> TuiViewModel {
         fork_picker: None,
         model_picker_active: false,
         model_picker_index: 0,
-        model_display_titles: HashMap::new(),
+        model_picker_items: vec![],
         language_picker_active: false,
         language_picker_index: 0,
         approval_picker_active: false,

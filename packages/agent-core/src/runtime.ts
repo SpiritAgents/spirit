@@ -2447,6 +2447,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     this.pendingToolCallContinuation = undefined;
     this.pendingBackgroundToolExecution = undefined;
     this.deferredBackgroundToolExecutions = [];
+    this.pendingHistoryCompaction?.abortController?.abort();
     this.pendingHistoryCompaction = undefined;
     this.pendingQuestions = undefined;
     this.completedTurnResultStore = undefined;

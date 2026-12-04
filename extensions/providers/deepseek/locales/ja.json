@@ -1,0 +1,26 @@
+{
+  "metadata": {
+    "displayName": "DeepSeek",
+    "description": "DeepSeek API で DeepSeek モデルを使用します。",
+    "keywords": {
+      "deepseek": "deepseek",
+      "reasoning": "推論",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "DeepSeek",
+    "fields": {
+      "apiKey": {
+        "label": "API キー",
+        "description": "DeepSeek の API キーを入力します。",
+        "placeholder": "sk-"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "DeepSeek 検索"
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "BytePlus",
+    "description": "通过 BytePlus API 使用 Dola 等模型。",
+    "keywords": {
+      "byteplus": "byteplus",
+      "ark": "ark",
+      "provider": "提供商"
+    }
+  },
+  "provider": {
+    "displayName": "BytePlus",
+    "fields": {
+      "protocol": {
+        "label": "协议",
+        "description": "与 BytePlus ModelArk 通信时使用的协议。",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses"
+        }
+      },
+      "apiKey": {
+        "label": "API 密钥",
+        "description": "你的 BytePlus ModelArk API 密钥。",
+        "placeholder": "输入 BytePlus API 密钥"
+      }
+    }
+  }
+}

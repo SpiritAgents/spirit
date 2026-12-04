@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Together AI",
+    "description": "Usa cualquier modelo a través de la API de Together AI.",
+    "keywords": {
+      "together": "together",
+      "inference": "inferencia",
+      "provider": "proveedor"
+    }
+  },
+  "provider": {
+    "displayName": "Together AI",
+    "fields": {
+      "apiKey": {
+        "label": "Clave API",
+        "description": "Tu clave API de Together AI.",
+        "placeholder": "tgp_v1_"
+      }
+    }
+  }
+}

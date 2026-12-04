@@ -1,0 +1,148 @@
+import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogFooterActions,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import type { DesktopPendingExtensionHostRequest, ReplyExtensionHostRequest } from "@/types";
+
+function isSafeBrowserExternalUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+export function ExtensionMessageBoxHost({
+  pendingRequests,
+  onReply,
+}: {
+  pendingRequests?: readonly DesktopPendingExtensionHostRequest[];
+  onReply?: (request: ReplyExtensionHostRequest) => Promise<unknown>;
+}) {
+  const { t } = useTranslation();
+  const handledExternalRef = useRef(new Set<string>());
+  const [submittingId, setSubmittingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!pendingRequests?.length || !onReply) {
+      return;
+    }
+    for (const entry of pendingRequests) {
+      if (entry.kind !== "openExternal" || !entry.url) {
+        continue;
+      }
+      if (handledExternalRef.current.has(entry.requestId)) {
+        continue;
+      }
+      handledExternalRef.current.add(entry.requestId);
+      if (typeof window !== "undefined" && isSafeBrowserExternalUrl(entry.url)) {
+        window.open(entry.url, "_blank", "noopener,noreferrer");
+        void onReply({ requestId: entry.requestId, ok: true }).catch(() => undefined);
+      } else {
+        void onReply({
+          requestId: entry.requestId,
+          ok: false,
+          error: "Blocked invalid external URL.",
+        }).catch(() => undefined);
+      }
+    }
+  }, [pendingRequests, onReply]);
+
+  const activeMessageBox = pendingRequests?.find(
+    (entry) => entry.kind === "showMessageBox" && entry.messageBox !== undefined,
+  );
+  const [displayed, setDisplayed] = useState(activeMessageBox);
+  const [open, setOpen] = useState(activeMessageBox !== undefined);
+
+  if (activeMessageBox !== undefined) {
+    if (displayed?.requestId !== activeMessageBox.requestId) {
+      setDisplayed(activeMessageBox);
+    }
+    if (!open) {
+      setOpen(true);
+    }
+  } else if (open) {
+    setOpen(false);
+  }
+
+  const box = displayed?.messageBox;
+  const buttons = box?.buttons?.length ? box.buttons : [t("common.ok")];
+  const defaultId =
+    box?.defaultId !== undefined && box.defaultId >= 0 && box.defaultId < buttons.length
+      ? box.defaultId
+      : 0;
+  const cancelId =
+    box?.cancelId !== undefined && box.cancelId >= 0 && box.cancelId < buttons.length
+      ? box.cancelId
+      : buttons.length > 1
+        ? buttons.length - 1
+        : 0;
+
+  const replyWithIndex = (responseIndex: number) => {
+    if (!displayed || !onReply || submittingId === displayed.requestId) {
+      return;
+    }
+    const requestId = displayed.requestId;
+    setSubmittingId(requestId);
+    void onReply({
+      requestId,
+      ok: true,
+      result: { response: responseIndex },
+    })
+      .catch(() => undefined)
+      .finally(() => {
+        setSubmittingId((current) => (current === requestId ? null : current));
+      });
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) {
+          replyWithIndex(cancelId);
+        }
+      }}
+    >
+      <DialogContent className="sm:max-w-md" aria-describedby={undefined}>
+        {box ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>{box.title}</DialogTitle>
+              <DialogDescription>{box.message}</DialogDescription>
+            </DialogHeader>
+            {box.detail ? (
+              <p className="whitespace-pre-wrap text-sm text-muted-foreground">{box.detail}</p>
+            ) : null}
+            <DialogFooter>
+              <DialogFooterActions>
+                {buttons.map((label, index) => (
+                  <Button
+                    key={`${displayed.requestId}:${index}`}
+                    type="button"
+                    size="sm"
+                    variant={index === defaultId ? "default" : "outline"}
+                    disabled={submittingId === displayed.requestId}
+                    onClick={() => replyWithIndex(index)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </DialogFooterActions>
+            </DialogFooter>
+          </>
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}

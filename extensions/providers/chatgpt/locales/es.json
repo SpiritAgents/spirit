@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "displayName": "ChatGPT",
+    "description": "Usa modelos GPT con tu suscripción de ChatGPT.",
+    "keywords": {
+      "chatgpt": "chatgpt",
+      "oauth": "oauth",
+      "provider": "proveedor"
+    }
+  },
+  "auth": {
+    "oauth": {
+      "displayName": "Iniciar Sesión con ChatGPT"
+    }
+  },
+  "provider": {
+    "displayName": "ChatGPT"
+  }
+}

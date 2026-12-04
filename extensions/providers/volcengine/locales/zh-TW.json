@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "Volcengine",
+    "description": "透過 Volcengine API 使用豆包等模型。",
+    "keywords": {
+      "volcengine": "火山引擎",
+      "ark": "方舟",
+      "provider": "供應商"
+    }
+  },
+  "provider": {
+    "displayName": "Volcengine",
+    "fields": {
+      "protocol": {
+        "label": "協定",
+        "description": "與火山方舟通訊時使用的協定。",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses"
+        }
+      },
+      "apiKey": {
+        "label": "API 金鑰",
+        "description": "你的火山方舟 API 金鑰。",
+        "placeholder": "輸入火山方舟 API 金鑰"
+      }
+    }
+  }
+}

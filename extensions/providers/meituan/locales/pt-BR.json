@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Meituan",
+    "description": "Use modelos LongCat pela API da Meituan LongCat.",
+    "keywords": {
+      "meituan": "meituan",
+      "longcat": "longcat",
+      "provider": "provedor"
+    }
+  },
+  "provider": {
+    "displayName": "Meituan",
+    "fields": {
+      "apiKey": {
+        "label": "Chave API",
+        "description": "Sua chave API do Meituan LongCat.",
+        "placeholder": "Digite a chave API do LongCat"
+      }
+    }
+  }
+}

@@ -1,0 +1,277 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  isConnectFormFieldVisible,
+  mergeModelProfileOverride,
+  ModelKnobValidationError,
+  resolveEffectiveKnobs,
+  validateProviderConfigAgainstSchema,
+  type ModelProfile,
+} from "./index.js";
+import {
+  describeModelFromKnowledge,
+  modelProfileFromKnowledgeRecord,
+} from "./model-knowledge/index.js";
+import { classifyPresetError } from "./presets/shared/error-classify.js";
+import { findScopedPreviousResponseAnchor } from "./presets/responses.js";
+
+describe("@spiritagent/provider contract helpers", () => {
+  it("resolves effective knobs and fails fast on out-of-range selections", () => {
+    const profile: ModelProfile = {
+      name: "demo-reasoner",
+      capabilities: ["languageModel", "image"],
+      effort: { values: ["low", "medium", "high"], default: "medium" },
+      thinking: { switchable: true, defaultState: "on", blockedEfforts: ["high"] },
+      serviceTiers: [{ id: "default" }, { id: "priority", maxInputTokens: 100_000 }],
+      modes: ["standard", "pro"],
+    };
+
+    // High effort forces thinking on even when user chose thinkingEnabled: false
+    expect(
+      resolveEffectiveKnobs({
+        profile,
+        selection: {
+          effort: "high",
+          thinkingEnabled: false,
+          serviceTier: "priority",
+          mode: "pro",
+        },
+        lastInputTokens: 50_000,
+      }),
+    ).toEqual({
+      effort: "high",
+      thinking: true,
+      serviceTier: "priority",
+      mode: "pro",
+    });
+
+    // Conditional service tier falls back to declared default above maxInputTokens
+    expect(
+      resolveEffectiveKnobs({
+        profile,
+        selection: {
+          effort: "default",
+          thinkingEnabled: false,
+          serviceTier: "priority",
+        },
+        lastInputTokens: 150_000,
+      }),
+    ).toEqual({
+      thinking: false,
+      serviceTier: "default",
+    });
+
+    // Unknown profile emits zero knobs
+    expect(
+      resolveEffectiveKnobs({
+        profile: undefined,
+        selection: { effort: "high", serviceTier: "priority" },
+      }),
+    ).toEqual({});
+
+    // Out-of-range effort throws ModelKnobValidationError
+    expect(() =>
+      resolveEffectiveKnobs({
+        profile,
+        selection: { effort: "max" },
+      }),
+    ).toThrow(ModelKnobValidationError);
+  });
+
+  it("validates connectForm visibility and static configSchema", () => {
+    expect(
+      isConnectFormFieldVisible(
+        { visibleWhen: { field: "authMode", equals: "iam" } },
+        { authMode: "iam" },
+      ),
+    ).toBe(true);
+    expect(
+      isConnectFormFieldVisible(
+        { visibleWhen: { field: "authMode", in: ["iam", "profile"] } },
+        { authMode: "bearer" },
+      ),
+    ).toBe(false);
+
+    const errors = validateProviderConfigAgainstSchema(
+      {
+        type: "object",
+        required: ["baseUrl"],
+        additionalProperties: false,
+        properties: {
+          baseUrl: { type: "string", format: "url" },
+          retries: { type: "integer", minimum: 0, maximum: 5 },
+        },
+      },
+      { baseUrl: "not-a-url", retries: 9, extra: true },
+    );
+    expect(errors).toHaveLength(3);
+  });
+
+  it("scopes previous_response_id strictly to same instanceId and model", () => {
+    const messages = [
+      {
+        role: "assistant" as const,
+        content: [{ type: "text" as const, text: "from instance A" }],
+        providerState: {
+          producer: { instanceId: "inst-a", model: "model-1" },
+          data: { responseId: "resp_a1" },
+        },
+      },
+      {
+        role: "assistant" as const,
+        content: [{ type: "text" as const, text: "from instance B" }],
+        providerState: {
+          producer: { instanceId: "inst-b", model: "model-1" },
+          data: { responseId: "resp_b1" },
+        },
+      },
+    ];
+
+    expect(findScopedPreviousResponseAnchor(messages, "inst-a", "model-1")).toEqual({
+      responseId: "resp_a1",
+      anchorIndex: 0,
+    });
+    expect(findScopedPreviousResponseAnchor(messages, "inst-b", "model-2")).toBeUndefined();
+    expect(findScopedPreviousResponseAnchor(messages, "inst-c", "model-1")).toBeUndefined();
+  });
+
+  it("classifies context overflow across provider phrasings and merges user overrides", () => {
+    const err = classifyPresetError({
+      message: "prompt is too long: 210000 tokens > 200000 maximum",
+      statusCode: 400,
+    });
+    expect(err.kind).toBe("context-overflow");
+    expect(err.retryable).toBe(false);
+
+    const merged = mergeModelProfileOverride(
+      { name: "m1", capabilities: ["languageModel"], contextLength: 32_000 },
+      "m1",
+      { contextLength: 64_000, capabilities: ["languageModel", "image"] },
+    );
+    expect(merged?.contextLength).toBe(64_000);
+    expect(merged?.capabilities).toEqual(["languageModel", "image"]);
+  });
+
+  it("projects bundled model-knowledge records into neutral ModelProfiles", () => {
+    const profile = describeModelFromKnowledge("claude-sonnet-4-5");
+    expect(profile).toBeDefined();
+    expect(profile?.capabilities).toContain("languageModel");
+    expect("thinkingSwitch" in (profile ?? {})).toBe(false);
+
+    // Always-on thinking models via supportsThinkingType: "only"
+    const alwaysOnProfile = modelProfileFromKnowledgeRecord("demo-always-think", {
+      supportsThinkingType: "only",
+    });
+    expect(alwaysOnProfile.thinking).toEqual({ always: true });
+
+    // Always-on thinking via thinkingCapabilities (supported: true, types.disabled: false)
+    const capAlwaysOn = modelProfileFromKnowledgeRecord("demo-cap-think", {
+      thinkingCapabilities: {
+        supported: true,
+        types: { adaptive: true, disabled: false },
+      },
+    });
+    expect(capAlwaysOn.thinking).toEqual({ always: true });
+
+    // Bundled always-on thinking models resolve to { always: true }
+    expect(describeModelFromKnowledge("deepseek-r1")?.thinking).toEqual({ always: true });
+    expect(describeModelFromKnowledge("claude-opus-5.5")?.thinking).toEqual({ always: true });
+    // Switchable models keep { switchable: true } even when types.disabled === false (between_tools)
+    expect(describeModelFromKnowledge("claude-sonnet-5.5")?.thinking).toEqual({
+      switchable: true,
+      defaultState: "on",
+      blockedEfforts: ["xhigh", "max"],
+    });
+  });
+
+  it("resolves default/always-on thinking knobs when selection is undefined", () => {
+    expect(
+      resolveEffectiveKnobs({
+        profile: {
+          name: "always-think",
+          capabilities: ["languageModel"],
+          thinking: { always: true },
+        },
+        selection: undefined,
+      }),
+    ).toEqual({ thinking: true });
+
+    expect(
+      resolveEffectiveKnobs({
+        profile: {
+          name: "default-on-think",
+          capabilities: ["languageModel"],
+          thinking: { switchable: true, defaultState: "on" },
+        },
+        selection: undefined,
+      }),
+    ).toEqual({ thinking: true });
+  });
+
+  it("validates nested object additionalProperties in validateProviderConfigAgainstSchema", () => {
+    const errors = validateProviderConfigAgainstSchema(
+      {
+        type: "object",
+        properties: {
+          headers: {
+            type: "object",
+            additionalProperties: { type: "string", minLength: 1 },
+          },
+          strictObj: {
+            type: "object",
+            additionalProperties: false,
+          },
+        },
+      },
+      {
+        headers: { "X-Good": "ok", "X-Bad": 123, "X-Empty": "" },
+        strictObj: { forbidden: true },
+      },
+    );
+    expect(errors).toContain('Config field "headers.X-Bad" must be a string.');
+    expect(errors).toContain('Config field "headers.X-Empty" must be at least 1 characters.');
+    expect(errors).toContain('Unknown config field "strictObj.forbidden".');
+  });
+
+  it("unwraps AI_RetryError.lastError when classifying exhausted retry errors", () => {
+    const retryErr = {
+      name: "AI_RetryError",
+      message: "Failed after 3 attempts. Last error: Too Many Requests",
+      lastError: {
+        name: "AI_APICallError",
+        message: "Too Many Requests",
+        statusCode: 429,
+        responseHeaders: { "x-request-id": "req-429" },
+        responseBody: JSON.stringify({
+          error: { code: "rate_limit_exceeded", message: "Slow down" },
+        }),
+      },
+    };
+    const classified = classifyPresetError(retryErr);
+    expect(classified.kind).toBe("rate-limit");
+    expect(classified.retryable).toBe(true);
+    expect(classified.detail).toEqual({
+      status: 429,
+      code: "rate_limit_exceeded",
+      requestId: "req-429",
+    });
+
+    // Respects nonRetryableCodes on unwrapped lastError
+    const nonRetry = classifyPresetError(retryErr, {
+      nonRetryableCodes: new Set(["rate_limit_exceeded"]),
+    });
+    expect(nonRetry.retryable).toBe(false);
+
+    // Unwraps context-overflow inside lastError
+    const overflowRetry = classifyPresetError({
+      name: "AI_RetryError",
+      message: "Failed after 2 attempts",
+      lastError: {
+        statusCode: 400,
+        message: "context_length_exceeded: prompt is too long",
+      },
+    });
+    expect(overflowRetry.kind).toBe("context-overflow");
+    expect(overflowRetry.retryable).toBe(false);
+  });
+});

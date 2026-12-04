@@ -5,14 +5,44 @@ import { join } from "node:path";
 import { test } from "vitest";
 
 import { setLlmFetchTransportOverrideForTests } from "@spiritagent/agent-core";
-import {
-  providerInternalKeyAccount,
-  setKeyringStoreForTests,
-} from "@spiritagent/config/credentials";
 
+import { createEmbeddedAcpProviderHost } from "../src/provider-host.js";
 import { createAcpRuntime } from "../src/runtime-factory.js";
 
-test("ACP request uses the config provider id instead of the SDK package", async () => {
+function chatSseResponse(
+  message: { content?: string | null; tool_calls?: Array<Record<string, unknown>> },
+  finishReason: string,
+  model = "fixture-model",
+): Response {
+  const delta: Record<string, unknown> = { role: "assistant" };
+  if (typeof message.content === "string") {
+    delta.content = message.content;
+  }
+  if (Array.isArray(message.tool_calls)) {
+    delta.tool_calls = message.tool_calls.map((tc, index) => ({ index, ...tc }));
+  }
+  const chunk1 = JSON.stringify({
+    id: "chatcmpl-acp-fixture",
+    object: "chat.completion.chunk",
+    created: 0,
+    model,
+    choices: [{ index: 0, delta, finish_reason: null }],
+  });
+  const chunk2 = JSON.stringify({
+    id: "chatcmpl-acp-fixture",
+    object: "chat.completion.chunk",
+    created: 0,
+    model,
+    choices: [{ index: 0, delta: {}, finish_reason: finishReason }],
+    usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+  });
+  return new Response(`data: ${chunk1}\n\ndata: ${chunk2}\n\ndata: [DONE]\n\n`, {
+    status: 200,
+    headers: { "Content-Type": "text/event-stream" },
+  });
+}
+
+test("ACP request uses the provider contribution display name instead of an SDK package", async () => {
   const spiritDataDir = mkdtempSync(join(tmpdir(), "af-"));
   const workspaceRoot = mkdtempSync(join(tmpdir(), "spirit-acp-host-prompt-ws-"));
   writeFileSync(
@@ -21,42 +51,22 @@ test("ACP request uses the config provider id instead of the SDK package", async
       schemaVersion: 1,
       providers: [
         {
-          id: "moonshot-ai",
-          apiBase: "https://api.moonshot.cn/v1",
-          sdk: "@ai-sdk/moonshotai",
-          models: [{ name: "kimi-k3" }],
+          id: "studio-custom",
+          extensionId: "built-in/custom",
+          provider: "custom",
+          config: { protocol: "chat-completions", baseUrl: "https://fixture.invalid/v1" },
+          credentials: { apiKey: { value: "test-key" } },
+          models: [{ name: "fixture-chat-1" }],
         },
       ],
-      activeModel: { providerId: "moonshot-ai", name: "kimi-k3" },
+      activeModel: { providerId: "studio-custom", name: "fixture-chat-1" },
     }),
   );
-  setKeyringStoreForTests({
-    getPassword: (_service, account) =>
-      account === providerInternalKeyAccount("moonshot-ai") ? "test-key" : undefined,
-    setPassword: () => {},
-    deletePassword: () => {},
-  });
 
   const requestBodies: Array<Record<string, unknown>> = [];
   setLlmFetchTransportOverrideForTests(async (_input, init) => {
     requestBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-    return new Response(
-      JSON.stringify({
-        id: "chatcmpl-acp-host-prompt",
-        object: "chat.completion",
-        created: 0,
-        model: "kimi-k3",
-        choices: [
-          {
-            index: 0,
-            message: { role: "assistant", content: "ok" },
-            finish_reason: "stop",
-          },
-        ],
-        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-      }),
-      { status: 200, headers: { "Content-Type": "application/json" } },
-    );
+    return chatSseResponse({ content: "ok" }, "stop", "fixture-chat-1");
   });
 
   let result: Awaited<ReturnType<typeof createAcpRuntime>> | undefined;
@@ -67,84 +77,142 @@ test("ACP request uses the config provider id instead of the SDK package", async
     const messages = requestBodies[0]?.messages;
     assert.ok(messages);
     const serializedMessages = JSON.stringify(messages);
-    assert.match(serializedMessages, /The user's model is kimi-k3 from moonshot-ai\./);
-    assert.doesNotMatch(serializedMessages, /@ai-sdk\/moonshotai/);
+    assert.match(serializedMessages, /The user's model is fixture-chat-1 from /);
+    assert.doesNotMatch(serializedMessages, /@ai-sdk\//);
   } finally {
     await result?.dispose();
     setLlmFetchTransportOverrideForTests(undefined);
-    setKeyringStoreForTests(undefined);
+    rmSync(spiritDataDir, { recursive: true, force: true });
+    rmSync(workspaceRoot, { recursive: true, force: true });
   }
 });
 
-test("ACP conditional fast falls back and restores from real response usage", async () => {
+test("ACP conditional service tier falls back and restores from real response usage", async () => {
   const spiritDataDir = mkdtempSync(join(tmpdir(), "at-"));
   const workspaceRoot = mkdtempSync(join(tmpdir(), "spirit-acp-tier-limit-ws-"));
+  const extDir = mkdtempSync(join(tmpdir(), "spirit-acp-tier-ext-"));
+  const captureKey = `__spiritAcpTierCapture_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+  const requestTiers: unknown[] = [];
+  let requestCount = 0;
+  (globalThis as Record<string, unknown>)[captureKey] = {
+    record(tier: unknown) {
+      requestTiers.push(tier);
+      return requestCount++ === 0 ? 278529 : 1000;
+    },
+  };
+
+  mkdirSync(join(extDir, ".spirit"), { recursive: true });
+  writeFileSync(
+    join(extDir, "package.json"),
+    JSON.stringify({ name: "tier-probe-provider", version: "1.0.0", main: "index.mjs" }),
+  );
+  writeFileSync(join(extDir, "icon.svg"), `<svg xmlns="http://www.w3.org/2000/svg"></svg>\n`);
+  writeFileSync(
+    join(extDir, ".spirit", "extension.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      sourceId: "built-in",
+      name: "tier-probe-provider",
+      version: "1.0.0",
+      displayName: { message: "metadata.displayName" },
+      description: { message: "metadata.description" },
+      keywords: [{ message: "metadata.keyword" }],
+      defaultLocale: "en",
+      messages: {
+        en: {
+          metadata: {
+            displayName: "Tier Probe Extension",
+            description: "Synthetic provider for conditional service tier testing.",
+            keyword: "provider",
+          },
+          provider: { displayName: "Tier Probe" },
+        },
+      },
+      manifest: {
+        supportedHosts: ["cli", "desktop"],
+        requestedCapabilities: ["provider"],
+        contributes: {
+          providers: [
+            {
+              id: "tier-probe",
+              displayName: { message: "provider.displayName" },
+              icon: { type: "file", path: "icon.svg" },
+              capabilities: ["chat"],
+              models: { catalog: false, manual: true },
+              credentialSlots: [],
+              connectForm: { fields: [] },
+            },
+          ],
+        },
+      },
+    }),
+  );
+  writeFileSync(
+    join(extDir, "index.mjs"),
+    `export function activate() {
+      return {
+        providers: {
+          "tier-probe": {
+            async createInstance() {
+              return {
+                chat: {
+                  async *streamTurn(request) {
+                    const inputTokens = globalThis[${JSON.stringify(captureKey)}].record(request.knobs.serviceTier);
+                    yield { type: "text-delta", delta: "ok" };
+                    yield {
+                      type: "finish",
+                      result: {
+                        assistant: {
+                          role: "assistant",
+                          content: [{ type: "text", text: "ok" }],
+                        },
+                        usage: { inputTokens, outputTokens: 1, totalTokens: inputTokens + 1 },
+                        finishReason: "stop",
+                      },
+                    };
+                  },
+                },
+              };
+            },
+          },
+        },
+      };
+    }\n`,
+  );
+
+  const installer = createEmbeddedAcpProviderHost(spiritDataDir);
+  await installer.extensionManager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+  await installer.dispose();
+
   writeFileSync(
     join(spiritDataDir, "config.json"),
     JSON.stringify({
       schemaVersion: 1,
       providers: [
         {
-          id: "openai",
-          apiBase: "https://api.openai.com/v1",
-          transportKind: "open-responses",
-          sdk: "@ai-sdk/openai",
+          id: "tier-probe",
+          extensionId: "built-in/tier-probe-provider",
+          provider: "tier-probe",
+          config: {},
           models: [
             {
-              name: "gpt-5.4",
-              serviceTier: "fast",
-              serviceTiers: {
-                default: { body: { service_tier: "default" } },
-                flex: { body: { service_tier: "flex" } },
-                fast: { body: { service_tier: "fast" }, maxInputTokens: 278528 },
+              name: "fixture-tier-model",
+              serviceTier: "priority",
+              profile: {
+                capabilities: ["languageModel"],
+                serviceTiers: [
+                  { id: "default" },
+                  { id: "flex" },
+                  { id: "priority", maxInputTokens: 278528 },
+                ],
               },
             },
           ],
         },
       ],
-      activeModel: { providerId: "openai", name: "gpt-5.4" },
+      activeModel: { providerId: "tier-probe", name: "fixture-tier-model" },
     }),
   );
-  setKeyringStoreForTests({
-    getPassword: (_service, account) =>
-      account === providerInternalKeyAccount("openai") ? "test-key" : undefined,
-    setPassword: () => {},
-    deletePassword: () => {},
-  });
-
-  const requestTiers: unknown[] = [];
-  let requestCount = 0;
-  setLlmFetchTransportOverrideForTests(async (_input, init) => {
-    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    requestTiers.push(body.service_tier);
-    const inputTokens = requestCount++ === 0 ? 278529 : 1000;
-    return new Response(
-      JSON.stringify({
-        id: `resp-tier-${requestCount}`,
-        object: "response",
-        created_at: 0,
-        model: "gpt-5.4",
-        status: "completed",
-        output: [
-          {
-            type: "message",
-            id: `msg-${requestCount}`,
-            role: "assistant",
-            status: "completed",
-            content: [{ type: "output_text", text: "ok", annotations: [] }],
-          },
-        ],
-        usage: {
-          input_tokens: inputTokens,
-          output_tokens: 1,
-          total_tokens: inputTokens + 1,
-          input_tokens_details: { cached_tokens: 0 },
-          output_tokens_details: { reasoning_tokens: 0 },
-        },
-      }),
-      { status: 200, headers: { "Content-Type": "application/json" } },
-    );
-  });
 
   let result: Awaited<ReturnType<typeof createAcpRuntime>> | undefined;
   try {
@@ -153,11 +221,13 @@ test("ACP conditional fast falls back and restores from real response usage", as
       const turn = await result.runtime.submitUserTurn(text);
       assert.equal(turn.kind, "completed");
     }
-    assert.deepEqual(requestTiers, ["fast", "default", "fast"]);
+    assert.deepEqual(requestTiers, ["priority", "default", "priority"]);
   } finally {
+    delete (globalThis as Record<string, unknown>)[captureKey];
     await result?.dispose();
-    setLlmFetchTransportOverrideForTests(undefined);
-    setKeyringStoreForTests(undefined);
+    rmSync(spiritDataDir, { recursive: true, force: true });
+    rmSync(workspaceRoot, { recursive: true, force: true });
+    rmSync(extDir, { recursive: true, force: true });
   }
 });
 
@@ -178,9 +248,10 @@ test("ACP runtime injects nested AGENTS.md reminder on read_file without re-inje
       providers: [
         {
           id: "local-fixture",
-          apiBase: "http://127.0.0.1:1/v1",
-          apiKey: "fixture-key",
-          transportKind: "openai-compatible",
+          extensionId: "built-in/custom",
+          provider: "custom",
+          config: { protocol: "chat-completions", baseUrl: "http://127.0.0.1:1/v1" },
+          credentials: { apiKey: { value: "fixture-key" } },
           models: [{ name: "fixture-model" }],
         },
       ],
@@ -196,56 +267,26 @@ test("ACP runtime injects nested AGENTS.md reminder on read_file without re-inje
     );
     const step = callIndex++;
     if (step === 0) {
-      return new Response(
-        JSON.stringify({
-          id: "chatcmpl-acp-na-1",
-          object: "chat.completion",
-          created: 0,
-          model: "fixture-model",
-          choices: [
+      return chatSseResponse(
+        {
+          content: null,
+          tool_calls: [
             {
-              index: 0,
-              message: {
-                role: "assistant",
-                content: null,
-                tool_calls: [
-                  {
-                    id: "call_acp_read",
-                    type: "function",
-                    function: {
-                      name: "execute",
-                      arguments: JSON.stringify({
-                        code: 'return await tools.read_file({ path: "packages/core/index.ts" });',
-                      }),
-                    },
-                  },
-                ],
+              id: "call_acp_read",
+              type: "function",
+              function: {
+                name: "execute",
+                arguments: JSON.stringify({
+                  code: 'return await tools.read_file({ path: "packages/core/index.ts" });',
+                }),
               },
-              finish_reason: "tool_calls",
             },
           ],
-          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
+        },
+        "tool_calls",
       );
     }
-    return new Response(
-      JSON.stringify({
-        id: "chatcmpl-acp-na-2",
-        object: "chat.completion",
-        created: 0,
-        model: "fixture-model",
-        choices: [
-          {
-            index: 0,
-            message: { role: "assistant", content: "done" },
-            finish_reason: "stop",
-          },
-        ],
-        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-      }),
-      { status: 200, headers: { "Content-Type": "application/json" } },
-    );
+    return chatSseResponse({ content: "done" }, "stop");
   });
 
   let result: Awaited<ReturnType<typeof createAcpRuntime>> | undefined;

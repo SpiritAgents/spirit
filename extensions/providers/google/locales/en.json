@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Google",
+    "description": "Use Gemini models through the Google API.",
+    "keywords": {
+      "google": "google",
+      "gemini": "gemini",
+      "provider": "provider"
+    }
+  },
+  "provider": {
+    "displayName": "Google",
+    "fields": {
+      "apiKey": {
+        "label": "API Key",
+        "description": "Your Google AI Studio (Gemini) API key.",
+        "placeholder": "AIza"
+      }
+    }
+  }
+}

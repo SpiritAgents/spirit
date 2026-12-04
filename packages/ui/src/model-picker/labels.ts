@@ -10,21 +10,24 @@ export type ModelPickerLabels = {
   noMatches: string;
   noModelsAvailable: string;
   thinking: string;
+  notThinking?: string;
   thinkingRequiredForEffort: string;
   effort: string;
-  reasoningEffort: string;
-  reasoningMode: string;
-  reasoningModeStandard: string;
-  reasoningModePro: string;
+  mode: string;
+  /** Label of a profile-declared mode value (dropdown options and trigger suffix). */
+  modeValue: (mode: string) => string;
   serviceTier: string;
   /** Label of a tier value (dropdown options, switch labels, trigger suffix). */
   serviceTierValue: (tier: ModelServiceTier) => string;
   /** Availability hint when a tier's maxInputTokens excludes the current conversation size. */
   serviceTierInputLimit: (input: { tierLabel: string; tokensLabel: string }) => string;
-  capabilityProviderTools: string;
+  /** Warning when a stored knob selection is outside the model's declared profile. */
+  knobOutOfRange: string;
+  /** Badge label when a model's capability profile is explicitly unknown. */
+  unknownCapabilities: string;
+  /** Badge label when a configured model was delisted from the provider catalog. */
+  delisted: string;
   capability: (capability: string) => string;
-  /** Provider group headers: host i18n key + fallback from the preset manifest. */
-  providerGroupLabel: (labelKey: string, fallback: string) => string;
   /** Catalog detail field labels. */
   detailContext: string;
   detailMaxOutput: string;
@@ -60,7 +63,6 @@ export type ModelPickerLabels = {
   detailPricingOutput: (value: string) => string;
   detailPricingImage: (value: string) => string;
   detailPricingRequest: (value: string) => string;
-  detailPricingVideo: (value: string) => string;
   detailPricingImageMegapixel: (value: string) => string;
   detailPricingExample: (value: string, description: string) => string;
   detailVideoPerSecond: (value: string) => string;
@@ -88,15 +90,27 @@ const CAPABILITY_LABEL_KEYS: Record<string, { key: string; defaultValue: string 
   document: { key: "settings.capabilityDocumentLabel", defaultValue: "Document" },
   imageGeneration: {
     key: "settings.capabilityImageGenerationLabel",
-    defaultValue: "Image generation",
+    defaultValue: "Image Generation",
   },
   videoGeneration: {
     key: "settings.capabilityVideoGenerationLabel",
-    defaultValue: "Video generation",
+    defaultValue: "Video Generation",
   },
 };
 
-/** Model picker copy mapped to the desktop i18n keys (the site resolves the same keys via the desktop packs). */
+function formatTokenFallback(token: string): string {
+  const trimmed = token.trim();
+  if (!trimmed) {
+    return token;
+  }
+  return trimmed
+    .split(/[-_\s]+/u)
+    .filter(Boolean)
+    .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
+    .join(" ");
+}
+
+/** Model picker copy mapped to the desktop i18n keys. */
 export function buildModelPickerLabels(t: LabelTranslator): ModelPickerLabels {
   return {
     selectModel: t("app.selectModel"),
@@ -104,22 +118,38 @@ export function buildModelPickerLabels(t: LabelTranslator): ModelPickerLabels {
     noMatches: t("app.noMatches"),
     noModelsAvailable: t("app.noModelsAvailable"),
     thinking: t("app.modelPickerThinking"),
+    notThinking: t("app.modelPickerNotThinking", { defaultValue: "No Thinking" }),
     thinkingRequiredForEffort: t("app.modelPickerThinkingRequiredForEffort"),
     effort: t("app.modelPickerEffort"),
-    reasoningEffort: t("app.modelPickerReasoningEffort"),
-    reasoningMode: t("app.modelPickerReasoningMode"),
-    reasoningModeStandard: t("app.modelPickerReasoningModeStandard"),
-    reasoningModePro: t("app.modelPickerReasoningModePro"),
+    mode: t("app.modelPickerMode", { defaultValue: "Mode" }),
+    modeValue: (mode) => {
+      if (mode === "default") {
+        return t("app.modelPickerServiceTierValues.default", { defaultValue: "Default" });
+      }
+      if (mode === "standard") {
+        return t("app.modelPickerReasoningModeStandard", { defaultValue: "Standard" });
+      }
+      if (mode === "pro") {
+        return t("app.modelPickerReasoningModePro", { defaultValue: "Pro" });
+      }
+      return formatTokenFallback(mode);
+    },
     serviceTier: t("app.modelPickerServiceTier"),
-    serviceTierValue: (tier) => t(`app.modelPickerServiceTierValues.${tier}`),
+    serviceTierValue: (tier) =>
+      t(`app.modelPickerServiceTierValues.${tier}`, { defaultValue: formatTokenFallback(tier) }),
     serviceTierInputLimit: ({ tierLabel, tokensLabel }) =>
       t("app.modelPickerServiceTierInputLimit", { tier: tierLabel, tokens: tokensLabel }),
-    capabilityProviderTools: t("settings.capabilityProviderToolsLabel"),
+    knobOutOfRange: t("app.modelPickerKnobOutOfRange", {
+      defaultValue: "Current selection is not supported by this model. Choose a valid option.",
+    }),
+    unknownCapabilities: t("settings.unknownCapabilities", {
+      defaultValue: "Unknown Capabilities",
+    }),
+    delisted: t("settings.modelDelisted", { defaultValue: "Delisted" }),
     capability: (capability) => {
       const entry = CAPABILITY_LABEL_KEYS[capability];
       return entry ? t(entry.key, { defaultValue: entry.defaultValue }) : capability;
     },
-    providerGroupLabel: (labelKey, fallback) => t(labelKey, { defaultValue: fallback }),
     detailContext: t("settings.modelDetailLabelContext"),
     detailMaxOutput: t("settings.modelDetailLabelMaxOutput"),
     detailBaseModel: t("settings.modelDetailLabelBaseModel"),
@@ -153,7 +183,6 @@ export function buildModelPickerLabels(t: LabelTranslator): ModelPickerLabels {
     detailPricingOutput: (value) => t("settings.modelDetailPricingOutput", { value }),
     detailPricingImage: (value) => t("settings.modelDetailPricingImage", { value }),
     detailPricingRequest: (value) => t("settings.modelDetailPricingRequest", { value }),
-    detailPricingVideo: (value) => t("settings.modelDetailPricingVideo", { value }),
     detailPricingImageMegapixel: (value) =>
       t("settings.modelDetailPricingImageMegapixel", { value }),
     detailPricingExample: (value, description) =>

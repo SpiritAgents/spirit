@@ -47,7 +47,6 @@ const labels = {
   detailPricingOutput: (value) => `${value} / M`,
   detailPricingImage: (value) => value,
   detailPricingRequest: (value) => value,
-  detailPricingVideo: (value) => value,
   detailPricingImageMegapixel: (value) => `${value} / megapixel`,
   detailPricingExample: (value, description) => `${value} (${description})`,
   detailVideoPerSecond: (value) => `${value} / sec`,

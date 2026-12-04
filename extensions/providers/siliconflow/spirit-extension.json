@@ -1,0 +1,159 @@
+{
+  "schemaVersion": 1,
+  "sourceId": "built-in",
+  "name": "siliconflow",
+  "version": "1.0.0",
+  "defaultLocale": "en",
+  "displayName": {
+    "message": "metadata.displayName"
+  },
+  "description": {
+    "message": "metadata.description"
+  },
+  "icon": "icon.svg",
+  "author": {
+    "name": "Spirit",
+    "email": "hi@spirit.dev",
+    "url": "https://spirit.dev"
+  },
+  "homepage": "https://spirit.dev",
+  "category": "providers",
+  "keywords": [
+    {
+      "message": "metadata.keywords.siliconflow"
+    },
+    {
+      "message": "metadata.keywords.inference"
+    },
+    {
+      "message": "metadata.keywords.provider"
+    }
+  ],
+  "manifest": {
+    "supportedHosts": ["desktop", "cli"],
+    "activationEvents": [],
+    "requestedCapabilities": ["provider"],
+    "contributes": {
+      "providers": [
+        {
+          "id": "siliconflow",
+          "displayName": {
+            "message": "provider.displayName"
+          },
+          "icon": {
+            "type": "file",
+            "path": "provider-icon.svg",
+            "monochrome": false
+          },
+          "capabilities": ["chat", "jsonSchema", "imageGeneration", "videoGeneration", "catalog"],
+          "models": {
+            "catalog": true,
+            "manual": false
+          },
+          "credentialSlots": [
+            {
+              "key": "apiKey",
+              "envHint": "SILICONFLOW_API_KEY",
+              "required": true
+            }
+          ],
+          "configSchema": {
+            "type": "object",
+            "properties": {
+              "site": {
+                "type": "string",
+                "enum": ["intl", "cn"],
+                "default": "intl"
+              },
+              "protocol": {
+                "type": "string",
+                "enum": ["chat-completions", "messages"],
+                "default": "chat-completions"
+              },
+              "baseUrl": {
+                "type": "string",
+                "format": "url"
+              }
+            },
+            "additionalProperties": false
+          },
+          "connectForm": {
+            "fields": [
+              {
+                "key": "site",
+                "kind": "select",
+                "target": "config",
+                "label": {
+                  "message": "provider.fields.site.label"
+                },
+                "description": {
+                  "message": "provider.fields.site.description"
+                },
+                "required": true,
+                "default": "intl",
+                "options": [
+                  {
+                    "value": "intl",
+                    "label": {
+                      "message": "provider.fields.site.options.intl"
+                    }
+                  },
+                  {
+                    "value": "cn",
+                    "label": {
+                      "message": "provider.fields.site.options.cn"
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "protocol",
+                "kind": "select",
+                "target": "config",
+                "label": {
+                  "message": "provider.fields.protocol.label"
+                },
+                "description": {
+                  "message": "provider.fields.protocol.description"
+                },
+                "required": true,
+                "default": "chat-completions",
+                "options": [
+                  {
+                    "value": "chat-completions",
+                    "label": {
+                      "message": "provider.fields.protocol.options.chatCompletions"
+                    }
+                  },
+                  {
+                    "value": "messages",
+                    "label": {
+                      "message": "provider.fields.protocol.options.messages"
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "apiKey",
+                "kind": "secret",
+                "target": "credential",
+                "label": {
+                  "message": "provider.fields.apiKey.label"
+                },
+                "description": {
+                  "message": "provider.fields.apiKey.description"
+                },
+                "placeholder": {
+                  "message": "provider.fields.apiKey.placeholder"
+                },
+                "required": true,
+                "envHint": "SILICONFLOW_API_KEY",
+                "helpUrl": "https://cloud.siliconflow.com/account/ak"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

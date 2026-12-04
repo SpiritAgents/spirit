@@ -1,9 +1,7 @@
 import type { HostApi } from "../host-api";
 import type { ApprovalLevel, LocalFileComposerRoute, WorkLocationKind } from "../types.js";
 import type {
-  AddModelRequest,
   AddMcpServerRequest,
-  AddProviderModelsRequest,
   BootstrapRequest,
   CommitChangesRequest,
   GitHistorySnapshot,
@@ -35,8 +33,6 @@ import type {
   SaveHookEntryRequest,
   SetExtensionEnabledRequest,
   UpdateExtensionSettingsRequest,
-  PreviewModelsRequest,
-  PreviewModelsResponse,
   QueryWorkspaceFileReferenceSuggestionsRequest,
   QueuedUserTurnRequest,
   RewindAndSubmitMessageRequest,
@@ -123,6 +119,71 @@ export function createWebHostApi(): HostApi {
   consumeWebHostQueryToken();
   const baseUrl = DEFAULT_HOST_URL || "";
 
+  type DreamListener = {
+    callback: (update: import("../types").DesktopLiveUpdate) => void;
+    onError?: (error: unknown) => void;
+  };
+  const dreamListeners = new Set<DreamListener>();
+  const workspaceToolTabsListeners = new Set<
+    (snapshot: import("../types").DesktopWorkspaceToolsSnapshot) => void
+  >();
+  const extensionTabEventListeners = new Set<
+    (event: import("../types").DesktopExtensionTabEvent) => void
+  >();
+  let eventStreamController: AbortController | undefined;
+
+  const ensureEventStream = () => {
+    if (eventStreamController) {
+      return;
+    }
+    const controller = new AbortController();
+    eventStreamController = controller;
+    void consumeEventStream(
+      baseUrl,
+      {
+        onSnapshot: (snapshot) => {
+          for (const entry of dreamListeners) {
+            entry.callback({ kind: "full", snapshot });
+          }
+        },
+        hasSnapshotListeners: () => dreamListeners.size > 0,
+        onWorkspaceToolTabs: (windowId, snapshot) => {
+          if (windowId && windowId !== "web") {
+            return;
+          }
+          for (const listener of workspaceToolTabsListeners) {
+            listener(snapshot);
+          }
+        },
+        onExtensionTabEvent: (event) => {
+          if (event.windowId && event.windowId !== "web") {
+            return;
+          }
+          for (const listener of extensionTabEventListeners) {
+            listener(event);
+          }
+        },
+        onError: (error) => {
+          for (const entry of dreamListeners) {
+            entry.onError?.(error);
+          }
+        },
+      },
+      controller.signal,
+    );
+  };
+
+  const stopEventStreamIfUnused = () => {
+    if (
+      dreamListeners.size === 0 &&
+      workspaceToolTabsListeners.size === 0 &&
+      extensionTabEventListeners.size === 0
+    ) {
+      eventStreamController?.abort();
+      eventStreamController = undefined;
+    }
+  };
+
   return {
     kind: "web",
     bootstrap(request?: BootstrapRequest) {
@@ -145,41 +206,143 @@ export function createWebHostApi(): HostApi {
     updateConfig(request: UpdateConfigRequest) {
       return post<DesktopSnapshot>(baseUrl, "/api/config", request);
     },
-    addModel(request: AddModelRequest) {
-      return post<DesktopSnapshot>(baseUrl, "/api/models", request);
-    },
-    addProviderModels(request: AddProviderModelsRequest) {
-      return post<DesktopSnapshot>(baseUrl, "/api/models/add-provider", request);
-    },
-    previewModels(request: PreviewModelsRequest) {
-      return post<PreviewModelsResponse>(baseUrl, "/api/models/preview", request);
-    },
-    removeModel(name: string) {
-      return post<DesktopSnapshot>(baseUrl, "/api/models/remove", { name });
-    },
-    disconnectProvider(request: import("../types").DisconnectProviderRequest) {
-      return post<DesktopSnapshot>(baseUrl, "/api/models/disconnect-provider", request);
-    },
-    async beginChatGptOAuth(request?: import("@spiritagent/api/types").BeginChatGptOAuthRequest) {
-      const response = await post<import("@spiritagent/api/types").BeginChatGptOAuthResponse>(
+    providerListCatalog(request?: import("@spiritagent/api/types").ProviderListCatalogRequest) {
+      const qs = request?.locale ? `?locale=${encodeURIComponent(request.locale)}` : "";
+      return get<import("@spiritagent/api/types").ProviderListCatalogResponse>(
         baseUrl,
-        "/api/models/chatgpt-oauth/begin",
-        request ?? {},
+        `/api/providers/catalog${qs}`,
       );
-      if (typeof window !== "undefined") {
-        window.open(response.authorizationUrl, "_blank", "noopener,noreferrer");
-      }
-      return response;
     },
-    completeChatGptOAuth(request: import("@spiritagent/api/types").CompleteChatGptOAuthRequest) {
-      return post<import("@spiritagent/api/types").CompleteChatGptOAuthResponse>(
+    providerListInstances(request?: import("@spiritagent/api/types").ProviderListInstancesRequest) {
+      const qs = request?.locale ? `?locale=${encodeURIComponent(request.locale)}` : "";
+      return get<import("@spiritagent/api/types").ProviderListInstancesResponse>(
         baseUrl,
-        "/api/models/chatgpt-oauth/complete",
+        `/api/providers/instances${qs}`,
+      );
+    },
+    providerConnect(request: import("@spiritagent/api/types").ProviderConnectRequest) {
+      return post<import("@spiritagent/api/types").ProviderConnectResponse>(
+        baseUrl,
+        "/api/providers/connect",
         request,
       );
     },
-    cancelChatGptOAuth(request: import("@spiritagent/api/types").CancelChatGptOAuthRequest) {
-      return post<{ ok: true }>(baseUrl, "/api/models/chatgpt-oauth/cancel", request);
+    providerUpdateInstance(
+      request: import("@spiritagent/api/types").ProviderUpdateInstanceRequest,
+    ) {
+      return post<import("@spiritagent/api/types").ProviderUpdateInstanceResponse>(
+        baseUrl,
+        "/api/providers/update",
+        request,
+      );
+    },
+    providerDisconnect(request: import("@spiritagent/api/types").ProviderDisconnectRequest) {
+      return post<import("@spiritagent/api/types").ProviderDisconnectResponse>(
+        baseUrl,
+        "/api/providers/disconnect",
+        request,
+      );
+    },
+    providerTestConnection(
+      request: import("@spiritagent/api/types").ProviderTestConnectionRequest,
+    ) {
+      return post<import("@spiritagent/api/types").ProviderTestConnectionResponse>(
+        baseUrl,
+        "/api/providers/test-connection",
+        request,
+      );
+    },
+    providerModelsList(request: import("@spiritagent/api/types").ProviderModelsListRequest) {
+      return post<import("@spiritagent/api/types").ProviderModelsListResponse>(
+        baseUrl,
+        "/api/providers/models/list",
+        request,
+      );
+    },
+    providerModelsRefresh(request: import("@spiritagent/api/types").ProviderModelsRefreshRequest) {
+      return post<import("@spiritagent/api/types").ProviderModelsRefreshResponse>(
+        baseUrl,
+        "/api/providers/models/refresh",
+        request,
+      );
+    },
+    providerModelsAdd(request: import("@spiritagent/api/types").ProviderModelsAddRequest) {
+      return post<import("@spiritagent/api/types").ProviderModelsAddResponse>(
+        baseUrl,
+        "/api/providers/models/add",
+        request,
+      );
+    },
+    providerModelsRemove(request: import("@spiritagent/api/types").ProviderModelsRemoveRequest) {
+      return post<import("@spiritagent/api/types").ProviderModelsRemoveResponse>(
+        baseUrl,
+        "/api/providers/models/remove",
+        request,
+      );
+    },
+    providerModelsUpdate(request: import("@spiritagent/api/types").ProviderModelsUpdateRequest) {
+      return post<import("@spiritagent/api/types").ProviderModelsUpdateResponse>(
+        baseUrl,
+        "/api/providers/models/update",
+        request,
+      );
+    },
+    providerAuthBegin(request: import("@spiritagent/api/types").ProviderAuthBeginRequest) {
+      return post<import("@spiritagent/api/types").ProviderAuthBeginResponse>(
+        baseUrl,
+        "/api/providers/auth/begin",
+        request,
+      );
+    },
+    providerAuthPoll(request: import("@spiritagent/api/types").ProviderAuthPollRequest) {
+      return post<import("@spiritagent/api/types").ProviderAuthPollResponse>(
+        baseUrl,
+        "/api/providers/auth/poll",
+        request,
+      );
+    },
+    providerAuthCancel(request: import("@spiritagent/api/types").ProviderAuthCancelRequest) {
+      return post<import("@spiritagent/api/types").ProviderAuthCancelResponse>(
+        baseUrl,
+        "/api/providers/auth/cancel",
+        request,
+      );
+    },
+    providerMediaGenerateImage(
+      request: import("@spiritagent/api/types").ProviderMediaGenerateImageRequest,
+    ) {
+      return post<import("@spiritagent/api/types").ProviderMediaGenerateImageResponse>(
+        baseUrl,
+        "/api/providers/media/generate-image",
+        request,
+      );
+    },
+    providerMediaGenerateVideo(
+      request: import("@spiritagent/api/types").ProviderMediaGenerateVideoRequest,
+    ) {
+      return post<import("@spiritagent/api/types").ProviderMediaGenerateVideoResponse>(
+        baseUrl,
+        "/api/providers/media/generate-video",
+        request,
+      );
+    },
+    providerCodeCompletionRequest(
+      request: import("@spiritagent/api/types").ProviderCodeCompletionRpcRequest,
+    ) {
+      return post<import("@spiritagent/api/types").CodeCompletionResponse>(
+        baseUrl,
+        "/api/providers/code-completion",
+        request,
+      );
+    },
+    providerWorktreeGenerateNames(
+      request: import("@spiritagent/api/types").ProviderWorktreeGenerateNamesRequest,
+    ) {
+      return post<import("@spiritagent/api/types").ProviderWorktreeGenerateNamesResponse>(
+        baseUrl,
+        "/api/providers/worktree/generate-names",
+        request,
+      );
     },
     async openExternalUrl(request: import("@spiritagent/api/types").OpenExternalUrlRequest) {
       if (typeof window !== "undefined") {
@@ -241,10 +404,8 @@ export function createWebHostApi(): HostApi {
     setExtensionEnabled(request: SetExtensionEnabledRequest) {
       return post<DesktopSnapshot>(baseUrl, "/api/extensions/enabled", request);
     },
-    invokeExtensionAction() {
-      return Promise.reject(
-        new Error("Extension actions are only available in the Electron desktop app."),
-      );
+    invokeExtensionAction(request) {
+      return post<unknown>(baseUrl, "/api/extensions/action", request);
     },
     updateExtensionSettings(request: UpdateExtensionSettingsRequest) {
       return post<DesktopSnapshot>(baseUrl, "/api/extensions/settings", request);
@@ -416,14 +577,13 @@ export function createWebHostApi(): HostApi {
       return () => {};
     },
     subscribeDreamUpdates(callback, onError) {
-      const controller = new AbortController();
-      void consumeSnapshotStream(
-        baseUrl,
-        (snapshot) => callback({ kind: "full", snapshot }),
-        controller.signal,
-        onError,
-      );
-      return () => controller.abort();
+      const entry: DreamListener = { callback, onError };
+      dreamListeners.add(entry);
+      ensureEventStream();
+      return () => {
+        dreamListeners.delete(entry);
+        stopEventStreamIfUnused();
+      };
     },
     replyPendingApproval(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/approval", request);
@@ -439,42 +599,76 @@ export function createWebHostApi(): HostApi {
     resolveExtensionUi(request: import("../types").ResolveExtensionUiRequest) {
       return post<DesktopSnapshot>(baseUrl, "/api/extension-ui", request);
     },
+    requestExtensionUiGrant(request: import("../types").RequestExtensionUiGrantRequest) {
+      return post<import("../types").RequestExtensionUiGrantResponse>(
+        baseUrl,
+        "/api/extensions/ui-grant",
+        request,
+      );
+    },
+    replyExtensionHostRequest(request: import("../types").ReplyExtensionHostRequest) {
+      return post<DesktopSnapshot>(baseUrl, "/api/extensions/host-reply", request);
+    },
     getWorkspaceToolTabs() {
-      return Promise.resolve({
-        windowId: "web",
-        tabs: [],
-        activeTabId: "",
-        restoreReady: true,
-        revision: 0,
-      });
+      return get<import("../types").DesktopWorkspaceToolsSnapshot>(
+        baseUrl,
+        "/api/workspace/tool-tabs",
+      );
     },
     syncWorkspaceToolTabs(request: {
       expectedRevision: number;
       tabs: import("../types").DesktopWorkspaceToolTab[];
       activeTabId: string;
     }) {
-      return Promise.resolve({
-        windowId: "web",
-        tabs: request.tabs,
-        activeTabId: request.activeTabId,
-        restoreReady: true,
-        revision: 0,
-      });
+      return post<import("../types").DesktopWorkspaceToolsSnapshot>(
+        baseUrl,
+        "/api/workspace/tool-tabs",
+        request,
+      );
     },
-    invokeExtensionViewRequest() {
-      return Promise.reject(new Error("Extension views are not available on web host"));
+    subscribeWorkspaceToolTabsUpdates(callback) {
+      workspaceToolTabsListeners.add(callback);
+      ensureEventStream();
+      return () => {
+        workspaceToolTabsListeners.delete(callback);
+        stopEventStreamIfUnused();
+      };
     },
-    openExtensionLink() {
-      return Promise.resolve(false);
+    invokeExtensionViewRequest(request) {
+      return post<unknown>(baseUrl, "/api/extensions/view-request", request);
     },
-    invokeExtensionTabRequest() {
-      return Promise.reject(new Error("Extension tabs are not available on web host"));
+    openExtensionLink(request) {
+      return post<boolean>(baseUrl, "/api/extensions/open-link", request);
     },
-    setExtensionTabChrome() {
-      return Promise.reject(new Error("Extension tabs are not available on web host"));
+    invokeExtensionTabRequest(request) {
+      return post<unknown>(baseUrl, "/api/extensions/tab-request", request);
+    },
+    async setExtensionTabChrome(request) {
+      await post<unknown>(baseUrl, "/api/extensions/tab-chrome", request);
+    },
+    subscribeExtensionTabEvents(callback) {
+      extensionTabEventListeners.add(callback);
+      ensureEventStream();
+      return () => {
+        extensionTabEventListeners.delete(callback);
+        stopEventStreamIfUnused();
+      };
     },
     invokeExtensionWebView() {
-      return Promise.reject(new Error("Native extension web views are not available on web host"));
+      const error = Object.assign(
+        new Error(
+          'HostCapabilityUnavailable: Native <webview> ("webViews") is physically unavailable in browsers.',
+        ),
+        {
+          name: "HostCapabilityUnavailableError",
+          code: "HOST_CAPABILITY_UNAVAILABLE",
+          domainError: {
+            code: "HOST_CAPABILITY_UNAVAILABLE",
+            params: { capability: "webViews" },
+          },
+        },
+      );
+      return Promise.reject(error);
     },
     openPathInDefaultApp() {
       return Promise.reject(new Error("openPathInDefaultApp is not available on web host"));
@@ -749,11 +943,19 @@ function consumeWebHostQueryToken(): void {
   window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
 }
 
-async function consumeSnapshotStream(
+async function consumeEventStream(
   baseUrl: string,
-  callback: (snapshot: DesktopSnapshot) => void,
+  handlers: {
+    onSnapshot: (snapshot: DesktopSnapshot) => void;
+    hasSnapshotListeners: () => boolean;
+    onWorkspaceToolTabs: (
+      windowId: string | undefined,
+      snapshot: import("../types").DesktopWorkspaceToolsSnapshot,
+    ) => void;
+    onExtensionTabEvent: (event: import("../types").DesktopExtensionTabEvent) => void;
+    onError?: (error: unknown) => void;
+  },
   signal: AbortSignal,
-  onError?: (error: unknown) => void,
 ): Promise<void> {
   let retryDelayMs = 250;
   while (!signal.aborted) {
@@ -785,14 +987,30 @@ async function consumeSnapshotStream(
             if (!trimmed) {
               continue;
             }
-            JSON.parse(trimmed);
+            const parsed = JSON.parse(trimmed) as Record<string, unknown> | null;
+            if (parsed && parsed.kind === "workspace-tool-tabs" && parsed.snapshot) {
+              handlers.onWorkspaceToolTabs(
+                typeof parsed.windowId === "string" ? parsed.windowId : undefined,
+                parsed.snapshot as import("../types").DesktopWorkspaceToolsSnapshot,
+              );
+              continue;
+            }
+            if (parsed && parsed.kind === "extension-tab-event" && parsed.event) {
+              handlers.onExtensionTabEvent(
+                parsed.event as import("../types").DesktopExtensionTabEvent,
+              );
+              continue;
+            }
+            if (!handlers.hasSnapshotListeners()) {
+              continue;
+            }
             const snapshot = await post<DesktopSnapshot>(
               baseUrl,
               "/api/poll",
               withWebViewingSessionId({}),
             );
             rememberWebViewingSession(snapshot);
-            callback(snapshot);
+            handlers.onSnapshot(snapshot);
           }
         }
       } finally {
@@ -804,7 +1022,7 @@ async function consumeSnapshotStream(
         return;
       }
       if (isResponseErrorWithStatus(error, 401)) {
-        onError?.(error);
+        handlers.onError?.(error);
         return;
       }
       if (isResponseErrorWithCode(error, "DEVICE_APPROVAL_REQUIRED")) {

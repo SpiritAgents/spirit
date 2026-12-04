@@ -49,13 +49,12 @@ import { cn } from "../cn.js";
 import { segmentsToPlainText } from "./composer-segment-model.js";
 import type {
   ModelEffortSelection,
-  ModelReasoningMode,
   ModelServiceTier,
   ModelPickerModelProfile,
   ModelRef,
   ModelCatalogHint,
   ProviderEntryMeta,
-  ProviderPickerPresetRow,
+  ProviderPickerCatalogRow,
 } from "../model-picker/types.js";
 
 function isComposerChromeInteractiveTarget(target: EventTarget | null): boolean {
@@ -78,7 +77,7 @@ export type ComposerSurfaceProps = {
   models: readonly ModelPickerModelProfile[];
   catalogHints?: readonly ModelCatalogHint[];
   providers?: readonly ProviderEntryMeta[];
-  providerPresets?: readonly ProviderPickerPresetRow[];
+  providerCatalog?: readonly ProviderPickerCatalogRow[];
   activeModel: ModelRef;
   /** Last upstream-measured conversation input tokens; absent means unknown. */
   lastInputTokens?: number;
@@ -92,9 +91,12 @@ export type ComposerSurfaceProps = {
   onSubmit(): void;
   onAbort?(): void;
   onModelSelect(ref: ModelRef): void;
-  onModelReasoningEffortSelect(ref: ModelRef, reasoningEffort: ModelEffortSelection): void;
-  onModelReasoningModeSelect?(ref: ModelRef, reasoningMode: ModelReasoningMode): void;
-  onModelThinkingEnabledSelect?(ref: ModelRef, enabled: boolean): void | Promise<boolean>;
+  onModelEffortSelect(ref: ModelRef, effort: ModelEffortSelection): void;
+  onModelModeSelect?(ref: ModelRef, mode: string | undefined): void;
+  onModelThinkingEnabledSelect?(
+    ref: ModelRef,
+    enabled: boolean | undefined,
+  ): void | Promise<boolean>;
   onModelServiceTierSelect?(
     ref: ModelRef,
     serviceTier: ModelServiceTier | undefined,
@@ -135,7 +137,7 @@ export function ComposerSurface({
   models,
   catalogHints,
   providers,
-  providerPresets,
+  providerCatalog,
   activeModel,
   lastInputTokens,
   agentMode,
@@ -148,8 +150,8 @@ export function ComposerSurface({
   onSubmit,
   onAbort,
   onModelSelect,
-  onModelReasoningEffortSelect,
-  onModelReasoningModeSelect,
+  onModelEffortSelect,
+  onModelModeSelect,
   onModelThinkingEnabledSelect,
   onModelServiceTierSelect,
   onAgentModeChange,
@@ -310,16 +312,16 @@ export function ComposerSurface({
               models={models}
               catalogHints={catalogHints}
               providers={providers}
-              providerPresets={providerPresets}
+              providerCatalog={providerCatalog}
               activeModelRef={activeModel}
-              activeReasoningEffort={
+              activeEffort={
                 activeModelProfile ? selectedModelEffort(activeModelProfile) : undefined
               }
               lastInputTokens={lastInputTokens}
               disabled={readOnly}
               onModelSelect={onModelSelect}
-              onModelReasoningEffortSelect={onModelReasoningEffortSelect}
-              onModelReasoningModeSelect={onModelReasoningModeSelect}
+              onModelEffortSelect={onModelEffortSelect}
+              onModelModeSelect={onModelModeSelect}
               onModelThinkingEnabledSelect={onModelThinkingEnabledSelect}
               onModelServiceTierSelect={onModelServiceTierSelect}
               shortcutTarget={modelPickerShortcutTarget}

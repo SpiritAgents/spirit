@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Modal",
+    "description": "通过 Modal API 使用任意模型。",
+    "keywords": {
+      "modal": "modal",
+      "inference": "推理",
+      "provider": "提供商"
+    }
+  },
+  "provider": {
+    "displayName": "Modal",
+    "fields": {
+      "apiKey": {
+        "label": "API 密钥",
+        "description": "你的 Modal API 密钥。",
+        "placeholder": "输入 API 密钥"
+      }
+    }
+  }
+}

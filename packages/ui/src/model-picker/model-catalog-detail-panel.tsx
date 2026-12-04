@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo } from "react";
+import type { ReactNode } from "react";
 
 import { Badge } from "../badge.js";
 import {
@@ -7,6 +7,7 @@ import {
   DESKTOP_OVERLAY_LIST_ITEM_SECONDARY,
 } from "../chrome.js";
 import { buildModelCatalogDetailFields, modelCatalogDisplayTitle } from "./model-catalog-detail.js";
+import { isModelProfileUnknown, resolveNeutralModelProfile } from "./model-picker-controls.js";
 import { useModelPickerLabels } from "./labels.js";
 import { useModelPickerRuntime } from "./runtime.js";
 import { parseModelContextLength } from "./model-context-length.js";
@@ -60,22 +61,31 @@ export function ModelCatalogDetailPanel({
   const runtime = useModelPickerRuntime();
   const isList = density === "list";
   const title = modelCatalogDisplayTitle(runtime, model, catalogEntry);
-  const capabilities = model.capabilities ?? catalogEntry?.capabilities;
+  const profile = resolveNeutralModelProfile(model, catalogEntry);
+  const profileUnknown = isModelProfileUnknown(model, catalogEntry);
+  const capabilities = profile?.capabilities;
   const contextLength =
+    parseModelContextLength(profile?.contextLength) ??
     parseModelContextLength(model.contextLength) ??
     parseModelContextLength(catalogEntry?.contextLength);
-  const maxCompletionTokens = catalogEntry?.outputLimit ?? catalogEntry?.maxCompletionTokens;
-  const description = catalogEntry?.description?.trim() ?? "";
-  const detailFields = useMemo(
-    () =>
-      buildModelCatalogDetailFields({
-        ...(contextLength !== undefined ? { contextLength } : {}),
-        ...(maxCompletionTokens !== undefined ? { maxCompletionTokens } : {}),
-        catalogEntry,
-        labels,
-      }),
-    [catalogEntry, contextLength, labels, maxCompletionTokens],
-  );
+  const maxCompletionTokens =
+    profile?.outputLimit ??
+    model.outputLimit ??
+    catalogEntry?.outputLimit ??
+    catalogEntry?.maxCompletionTokens;
+  const pricing = profile?.pricing ?? catalogEntry?.pricing;
+  const description = (profile?.description ?? catalogEntry?.description)?.trim() ?? "";
+  const dataPolicy = profile?.dataPolicy ?? catalogEntry?.dataPolicy;
+  const audioInputSupport = profile?.audioInputSupport ?? catalogEntry?.audioInputSupport;
+  const detailFields = buildModelCatalogDetailFields({
+    ...(contextLength !== undefined ? { contextLength } : {}),
+    ...(maxCompletionTokens !== undefined ? { maxCompletionTokens } : {}),
+    ...(pricing !== undefined ? { pricing } : {}),
+    ...(dataPolicy !== undefined ? { dataPolicy } : {}),
+    ...(audioInputSupport !== undefined ? { audioInputSupport } : {}),
+    catalogEntry,
+    labels,
+  });
   const hasDetailFields = detailFields.length > 0;
   const hasContentBelowHeader = Boolean(description || children || hasDetailFields);
   const hasFollowingSection = Boolean(children || hasDetailFields);
@@ -83,6 +93,13 @@ export function ModelCatalogDetailPanel({
   const sectionPadding = isList ? "px-2 py-1.5" : "px-3 py-2.5";
   const sectionPaddingLast = isList ? "px-2 pt-1.5" : "px-3 pt-2.5";
   const sectionDivider = "border-b border-border/40";
+
+  const hasHeaderBadges = Boolean(
+    additionalBadges ||
+    profileUnknown ||
+    model.delisted === true ||
+    (capabilities && capabilities.length > 0),
+  );
 
   return (
     <div className={cn(isList ? "flex flex-col" : "-mx-3 flex flex-col")}>
@@ -109,26 +126,32 @@ export function ModelCatalogDetailPanel({
         >
           {providerLabel}
         </p>
-        {additionalBadges ||
-        (capabilities && capabilities.length > 0) ||
-        model.hasProviderTools === true ? (
+        {hasHeaderBadges ? (
           <div className={cn("flex flex-wrap gap-1.5", isList ? "mt-1.5" : "mt-2")}>
             {additionalBadges}
-            {(capabilities ?? []).map((capability) => (
+            {model.delisted === true ? (
               <Badge
-                key={capability}
-                variant="secondary"
-                className="text-[10px] text-secondary-foreground"
+                variant="outline"
+                className="border-amber-500/40 text-[10px] text-amber-600 dark:text-amber-400"
               >
-                {labels.capability(capability)}
-              </Badge>
-            ))}
-            {/* Presence-only marker: the provider entry declares providerTools (no per-kind split). */}
-            {model.hasProviderTools === true ? (
-              <Badge variant="secondary" className="text-[10px] text-secondary-foreground">
-                {labels.capabilityProviderTools}
+                {labels.delisted}
               </Badge>
             ) : null}
+            {profileUnknown ? (
+              <Badge variant="outline" className="text-[10px] text-muted-foreground">
+                {labels.unknownCapabilities}
+              </Badge>
+            ) : (
+              (capabilities ?? []).map((capability) => (
+                <Badge
+                  key={capability}
+                  variant="secondary"
+                  className="text-[10px] text-secondary-foreground"
+                >
+                  {labels.capability(capability)}
+                </Badge>
+              ))
+            )}
           </div>
         ) : null}
       </div>

@@ -1,0 +1,50 @@
+{
+  "metadata": {
+    "displayName": "Google Vertex AI",
+    "description": "Используйте Gemini и другие модели через Google Vertex AI.",
+    "keywords": {
+      "vertex": "vertex",
+      "google": "google",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "Google Vertex AI",
+    "fields": {
+      "authMode": {
+        "label": "Режим Аутентификации",
+        "description": "Выберите способ аутентификации запросов к Google Vertex AI.",
+        "options": {
+          "serviceAccount": "Сервисный Аккаунт",
+          "adc": "Учётные Данные Приложения по Умолчанию (ADC)",
+          "express": "Ключ Express API"
+        }
+      },
+      "project": {
+        "label": "ID Проекта GCP",
+        "description": "Идентификатор проекта Google Cloud с включённым Vertex AI.",
+        "placeholder": "my-gcp-project"
+      },
+      "location": {
+        "label": "Регион",
+        "description": "Регион Vertex AI или глобальная конечная точка.",
+        "placeholder": "us-central1"
+      },
+      "clientEmail": {
+        "label": "Email Сервисного Аккаунта",
+        "description": "Адрес клиента из ключа сервисного аккаунта Google Cloud.",
+        "placeholder": "service-account@project.iam.gserviceaccount.com"
+      },
+      "privateKey": {
+        "label": "Закрытый Ключ",
+        "description": "Закрытый ключ PEM из JSON-файла сервисного аккаунта Google Cloud.",
+        "placeholder": "-----BEGIN PRIVATE KEY-----"
+      },
+      "apiKey": {
+        "label": "Ключ Express API",
+        "description": "Ключ Vertex AI Express API для доступа без указания проекта.",
+        "placeholder": "Введите API-ключ Vertex AI"
+      }
+    }
+  }
+}

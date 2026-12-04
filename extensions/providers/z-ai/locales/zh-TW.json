@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "displayName": "Z.ai",
+    "description": "透過 Z.ai API 使用 GLM 模型。",
+    "keywords": {
+      "zai": "z.ai",
+      "glm": "glm",
+      "provider": "供應商"
+    }
+  },
+  "provider": {
+    "displayName": "Z.ai",
+    "fields": {
+      "billingPlan": {
+        "label": "計費方案",
+        "description": "選擇標準隨用隨付端點或 GLM Coding Plan。",
+        "options": {
+          "standard": "標準方案（api.z.ai/api/paas/v4）",
+          "glmCodingPlan": "GLM Coding Plan（api.z.ai/api/coding/paas/v4）"
+        }
+      },
+      "apiKey": {
+        "label": "API 金鑰",
+        "description": "你的 Z.ai API 金鑰。",
+        "placeholder": "輸入你的 Z.ai API 金鑰"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "Z.ai 搜尋"
+    }
+  }
+}

@@ -11,7 +11,7 @@ const source = stripTypeScriptTypes(
   ),
 );
 
-function runtime() {
+function runtime(pathname = "/view/personal%2Fdemo/authorize/instance-1/index.html") {
   const listeners = new Map();
   const messages = [];
   const parent = { postMessage: (message) => messages.push(message) };
@@ -36,7 +36,7 @@ function runtime() {
     URLSearchParams,
     crypto: { randomUUID: () => "rpc-1" },
     location: {
-      pathname: "/view/personal%2Fdemo/authorize/instance-1/index.html",
+      pathname,
       search: "?channelId=channel-1",
     },
     ResizeObserver: class {
@@ -134,4 +134,23 @@ test("mounted pages retain their UI after resource and unhandled request errors"
     messages.filter((message) => message.type === "spirit-extension-page-error").length,
     1,
   );
+});
+
+test("scoped Web Host grant URLs resolve the same view identity and handshake", async () => {
+  const { page, send, messages } = runtime(
+    "/api/extension-ui/s/grant-token-123/view/personal%2Fdemo/authorize/instance-1/index.html",
+  );
+  send({
+    type: "spirit-extension-page-context",
+    locale: "en",
+    params: { step: 7 },
+    theme: { htmlClassName: "dark", htmlStyle: "", cssText: "" },
+  });
+  assert.equal((await page.ready()).params.step, 7);
+  page.mounted();
+  const readyMsg = messages.find((item) => item.type === "spirit-extension-page-ready");
+  assert.equal(readyMsg?.extensionId, "personal/demo");
+  assert.equal(readyMsg?.contributionId, "authorize");
+  assert.equal(readyMsg?.instanceId, "instance-1");
+  assert.equal(readyMsg?.channelId, "channel-1");
 });

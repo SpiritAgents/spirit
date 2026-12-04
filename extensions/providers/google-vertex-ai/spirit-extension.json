@@ -1,0 +1,230 @@
+{
+  "schemaVersion": 1,
+  "sourceId": "built-in",
+  "name": "google-vertex-ai",
+  "version": "1.0.0",
+  "defaultLocale": "en",
+  "displayName": {
+    "message": "metadata.displayName"
+  },
+  "description": {
+    "message": "metadata.description"
+  },
+  "icon": "icon.svg",
+  "author": {
+    "name": "Spirit",
+    "email": "hi@spirit.dev",
+    "url": "https://spirit.dev"
+  },
+  "homepage": "https://spirit.dev",
+  "category": "providers",
+  "keywords": [
+    {
+      "message": "metadata.keywords.vertex"
+    },
+    {
+      "message": "metadata.keywords.google"
+    },
+    {
+      "message": "metadata.keywords.provider"
+    }
+  ],
+  "manifest": {
+    "supportedHosts": ["desktop", "cli"],
+    "activationEvents": [],
+    "requestedCapabilities": ["provider"],
+    "contributes": {
+      "providers": [
+        {
+          "id": "google-vertex-ai",
+          "displayName": {
+            "message": "provider.displayName"
+          },
+          "icon": {
+            "type": "file",
+            "path": "provider-icon.svg",
+            "monochrome": false
+          },
+          "capabilities": ["chat", "jsonSchema", "catalog"],
+          "models": {
+            "catalog": true,
+            "manual": true
+          },
+          "credentialSlots": [
+            {
+              "key": "clientEmail",
+              "required": false
+            },
+            {
+              "key": "privateKey",
+              "required": false
+            },
+            {
+              "key": "apiKey",
+              "envHint": "GOOGLE_VERTEX_API_KEY",
+              "required": false
+            }
+          ],
+          "configSchema": {
+            "type": "object",
+            "properties": {
+              "authMode": {
+                "type": "string",
+                "enum": ["service-account", "adc", "express"],
+                "default": "service-account"
+              },
+              "project": {
+                "type": "string"
+              },
+              "location": {
+                "type": "string",
+                "default": "us-central1"
+              },
+              "baseUrl": {
+                "type": "string",
+                "format": "url"
+              }
+            },
+            "required": ["authMode"],
+            "additionalProperties": false
+          },
+          "connectForm": {
+            "fields": [
+              {
+                "key": "authMode",
+                "kind": "select",
+                "target": "config",
+                "label": {
+                  "message": "provider.fields.authMode.label"
+                },
+                "description": {
+                  "message": "provider.fields.authMode.description"
+                },
+                "required": true,
+                "default": "service-account",
+                "options": [
+                  {
+                    "value": "service-account",
+                    "label": {
+                      "message": "provider.fields.authMode.options.serviceAccount"
+                    }
+                  },
+                  {
+                    "value": "adc",
+                    "label": {
+                      "message": "provider.fields.authMode.options.adc"
+                    }
+                  },
+                  {
+                    "value": "express",
+                    "label": {
+                      "message": "provider.fields.authMode.options.express"
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "project",
+                "kind": "string",
+                "target": "config",
+                "label": {
+                  "message": "provider.fields.project.label"
+                },
+                "description": {
+                  "message": "provider.fields.project.description"
+                },
+                "placeholder": {
+                  "message": "provider.fields.project.placeholder"
+                },
+                "required": true,
+                "visibleWhen": {
+                  "field": "authMode",
+                  "in": ["service-account", "adc"]
+                }
+              },
+              {
+                "key": "location",
+                "kind": "string",
+                "target": "config",
+                "label": {
+                  "message": "provider.fields.location.label"
+                },
+                "description": {
+                  "message": "provider.fields.location.description"
+                },
+                "placeholder": {
+                  "message": "provider.fields.location.placeholder"
+                },
+                "required": true,
+                "default": "us-central1",
+                "visibleWhen": {
+                  "field": "authMode",
+                  "in": ["service-account", "adc"]
+                }
+              },
+              {
+                "key": "clientEmail",
+                "kind": "secret",
+                "target": "credential",
+                "label": {
+                  "message": "provider.fields.clientEmail.label"
+                },
+                "description": {
+                  "message": "provider.fields.clientEmail.description"
+                },
+                "placeholder": {
+                  "message": "provider.fields.clientEmail.placeholder"
+                },
+                "required": true,
+                "visibleWhen": {
+                  "field": "authMode",
+                  "equals": "service-account"
+                }
+              },
+              {
+                "key": "privateKey",
+                "kind": "secret",
+                "target": "credential",
+                "label": {
+                  "message": "provider.fields.privateKey.label"
+                },
+                "description": {
+                  "message": "provider.fields.privateKey.description"
+                },
+                "placeholder": {
+                  "message": "provider.fields.privateKey.placeholder"
+                },
+                "required": true,
+                "visibleWhen": {
+                  "field": "authMode",
+                  "equals": "service-account"
+                }
+              },
+              {
+                "key": "apiKey",
+                "kind": "secret",
+                "target": "credential",
+                "label": {
+                  "message": "provider.fields.apiKey.label"
+                },
+                "description": {
+                  "message": "provider.fields.apiKey.description"
+                },
+                "placeholder": {
+                  "message": "provider.fields.apiKey.placeholder"
+                },
+                "required": true,
+                "envHint": "GOOGLE_VERTEX_API_KEY",
+                "helpUrl": "https://console.cloud.google.com/vertex-ai/studio/settings/api-keys",
+                "visibleWhen": {
+                  "field": "authMode",
+                  "equals": "express"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

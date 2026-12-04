@@ -1,448 +1,108 @@
 ---
 title: 프로바이더
-description: 자신의 API 키나 ChatGPT OAuth로 연결하고, 연결 마법사를 실행하며, 프로바이더를 바꿔도 동일한 에이전트 워크플로를 유지하세요.
+description: 통합 폼과 헤드리스 OAuth로 내장 또는 서드파티 프로바이더 확장을
+  연결하고, 캐시된 모델 프로필을 관리하며, 프로바이더를 바꿔도 동일한 에이전트
+  워크플로를 유지하세요.
 ---
 
-{{product.name|mdx}}는 자체 키 가져오기(BYOK) API 프로바이더와 **ChatGPT OAuth**를 모두 지원합니다. API 키 프로바이더의 경우 프로바이더 콘솔에서 키를 생성해 Desktop 또는 CLI에 붙여넣으세요. **ChatGPT**의 경우 브라우저를 통해 로그인하면 {{product.name|mdx}}이 갱신 가능한 OAuth 자격 증명 번들을 운영 체제 키링의 `provider::{id}::oauth`에 저장하고 베어러 토큰을 자동으로 갱신하며, 구독 또는 자격 한도에 도달하면 현지화된 오류 복구 작업 카드(**사용량 관리** 또는 **요금제 업그레이드** 등)를 표시합니다. 프로바이더를 바꿔도 작업 공간을 열거나 편집을 승인하거나 에이전트를 실행하는 방식은 변경되지 않습니다.
-
-Desktop의 **설정 → 모델**에서 대화형 연결 마법사를 열거나 CLI TUI에서 `/model add`를 실행하세요. 스크립트 기반 또는 비대화형 설정에는 CLI에서 `spirit model add <name> …`를 사용합니다. 추가 필드는 해당 프로바이더가 필요로 할 때만 나타납니다.
-
-연결 선택기 상단에는 **추천** 그룹(**Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXSI**, **Vercel AI Gateway**)이 표시되며, 그 아래에 알파벳순으로 정렬된 전체 기본 제공 프로바이더 목록(총 37개 기본 제공 프리셋)과 하단의 **사용자 지정**이 이어집니다.
-
-{{product.name|mdx}}은 네 가지 전송 방식 중 하나로 프로바이더와 통신합니다. Desktop 마법사는 프로바이더의 기본 전송을 고정하거나 API 유형 선택기를 제공합니다(**BytePlus**, **Cloudflare AI Gateway**, **Fireworks AI**, **Nebius Token Factory**, **OpenRouter**, **SiliconFlow**, **Volcengine**, **사용자 지정**). 다른 여러 프리셋도 매니페스트에 대체 전송 엔드포인트를 선언하고 있어 `spirit model add --transport-kind` 또는 `config.json`을 통해 선택할 수 있습니다.
-
-| 전송                | 마법사 라벨                        | 일반적인 사용                                                                   |
-| ------------------- | ---------------------------------- | ------------------------------------------------------------------------------- |
-| `openai-compatible` | Chat Completions API               | 대부분의 OpenAI 호환 엔드포인트                                                 |
-| `open-responses`    | Responses API / Open Responses API | OpenAI, ChatGPT, Azure, Meta, SpaceXSI, Vercel AI Gateway, Hugging Face         |
-| `anthropic`         | Messages API                       | Anthropic, MiniMax 및 선택적 Messages 호환 엔드포인트                           |
-| `bedrock`           | Amazon Bedrock                     | Amazon Bedrock 전용                                                             |
-
-Google 및 Vertex AI 프리셋은 Chat Completions로 고정됩니다 — 마법사와 프리셋 매니페스트 모두 이들에게 다른 전송을 제공하지 않습니다.
-
-일부 프로바이더는 자격 증명 위에 두 번째 차원을 추가합니다:
-
-- **리전 사이트** — Alibaba(리전 + `workspaceId`), Kimi Code, MiniMax, Moonshot AI, SiliconFlow, StepFun(중국 / 국제), Tencent TokenHub(광저우 / 싱가포르)
-- **요금제 엔드포인트** — Alibaba 토큰 플랜, StepFun 스텝 플랜, Z.ai / Zhipu AI GLM 코딩 플랜
-- **클라우드 필드** — Bedrock 리전, Azure 리소스 이름, Cloudflare 계정(및 선택적 게이트웨이), Vertex 프로젝트 / 위치
-
-프로바이더에 이러한 항목이 없으면 마법사는 자격 증명 → 모델 가져오기 → 활성 언어 모델 선택만으로 진행됩니다.
-
-{{product.name|mdx}}은 모델 카탈로그를 가져오고 활성 언어 모델을 지정할 수 있게 하며, 카탈로그가 해당 기능을 표시할 때 이미지 / 비디오 / 보조 언어 모델 슬롯도 지정할 수 있습니다. 추론 옵션은 각 모델이 선언한 `supportedReasoningEfforts`(또는 출력 노력 모델의 경우 `supportedEfforts`)를 따릅니다.
-
-웹 검색이나 코드 인터프리터 같은 프로바이더 선언 도구는 프로바이더별로 선언되며(`providerTools`) **설정 → 에이전트**의 **프로바이더 도구** 토글로 제어됩니다 — [도구](./agent/tools.mdx#provider-tools)를 참조하세요. 기본 제공 웹 검색을 선언하지 않은 프로바이더를 사용하는 경우 **Exa** 같은 기본 제공 MCP 커넥터를 통해 독립 실행형 웹 검색을 사용할 수 있습니다([통합](./customize/integrations.mdx) 및 [MCP](./customize/mcp.mdx) 참조).
-
-마법사가 `config.json`에 쓰는 것은 완전한 선언적 항목입니다: 최종 API 베이스, 전송, SDK 어댑터, 그리고 프로바이더 도구 / 파일 업로드 / 생성 API 선언. 런타임은 이 선언을 그대로 읽으며 프로바이더의 정체에서 다시 유도하지 않습니다 — 재연결이 마법사 소유 키를 리셋하는 경우를 제외하면 편집 내용이 유지됩니다([설정](./config.mdx) 참조).
-
-## 카탈로그
-
-필터링되지 않은 연결 선택기에서는 6개의 **추천** 프로바이더(**Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXSI**, **Vercel AI Gateway**)가 먼저 표시됩니다. 아래는 선택기와 동일한 알파벳순으로 정렬된 전체 37개 기본 제공 프로바이더 카탈로그이며, 마지막에 **사용자 지정**이 이어집니다. 별도의 언급이 없으면 자격 증명 형태는 키링에 저장되는 단일 API 키입니다.
-
-### Alibaba
-
-[Alibaba Cloud Model Studio / Bailian](https://bailian.console.aliyun.com)에서 API 키를 생성하세요.
-
-기본 전송: **Chat Completions API**(`openai-compatible`). 프리셋은 CLI 또는 `config.json`용으로 **Messages API**(`anthropic`, `/apps/anthropic`)와 **Open Responses API**(`open-responses`, `/compatible-mode/v1`)도 선언합니다. 사이트 없는 기본 베이스: `https://dashscope.aliyuncs.com/compatible-mode/v1`(Messages: `https://dashscope.aliyuncs.com/apps/anthropic`).
-
-- **cn-beijing**(기본값) — `https://{workspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`(Messages: `/apps/anthropic`; Workspace ID 필수)
-- **ap-southeast-1** — `https://{workspaceId}.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1`(Messages: `/apps/anthropic`; Workspace ID 필수)
-- **us-virginia** — `https://dashscope-us.aliyuncs.com/compatible-mode/v1`(Messages: `/apps/anthropic`; Workspace ID 불필요)
-- **eu-central-1** — `https://{workspaceId}.eu-central-1.maas.aliyuncs.com/compatible-mode/v1`(Messages: `/apps/anthropic`; Workspace ID 필수)
-
-**토큰 플랜**은 `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`(Messages: `https://token-plan.cn-beijing.maas.aliyuncs.com/apps/anthropic`)로 전환되며 사이트 / Workspace ID를 무시합니다. 참고: [토큰 플랜](https://bailian.console.aliyun.com/cn-beijing?tab=doc#/doc/?type=model&url=3029020). 토큰 플랜은 다른 사이트를 선택했더라도 항상 `cn-beijing` 플랜 엔드포인트를 사용합니다.
-
-가져온 후 채팅하세요. 그 외 기능은 카탈로그를 따릅니다.
-
-선언: **웹 검색** 및 **코드 인터프리터** 프로바이더 도구(업스트림이 실행하는 요청 본문 스위치), 그리고 Open Responses의 `reasoningSummary` 및 `storedState`.
-
-### Amazon Bedrock
-
-[AWS Bedrock 콘솔](https://console.aws.amazon.com/bedrock)에서 Bedrock을 호출할 수 있는 Bearer API 키 또는 IAM 사용자를 생성합니다.
-
-고정 **Amazon Bedrock**(`bedrock`). 기본 호스트 형태: `https://bedrock.{awsRegion}.amazonaws.com`.
-
-- **AWS 리전**(필수), 예: `us-east-1`
-- **인증**: **Bearer** 또는 **IAM**
-  - Bearer — Bedrock API 키와 모델 ID를 붙여넣습니다. 모델은 자동으로 가져오지 **않습니다**.
-  - IAM — 액세스 키 ID + 비밀 액세스 키. {{product.name|mdx}}이 계정에서 기반 모델을 나열합니다.
-
-모델을 선택한 후 채팅합니다. 다른 기능은 해당 모델을 따릅니다. Bearer 키는 추론에만 작동합니다. `ListFoundationModels`는 Bearer를 허용하지 않으므로 카탈로그 가져오기에는 IAM이 필요합니다.
-
-리전은 최종 API 베이스와 `options.awsRegion`에 구체화됩니다. Bearer는 프로바이더 키로, IAM은 `accessKeyId` / `secretAccessKey` 자격 증명 슬롯으로 저장됩니다.
-
-### Anthropic
-
-_추천._ [Anthropic 콘솔](https://console.anthropic.com/settings/keys)에서 API 키를 생성하세요.
-
-고정 **Messages API**(`anthropic`). 기본 베이스: `https://api.anthropic.com/v1`.
-
-가져온 후 채팅하세요. 추론은 모델을 따릅니다. 나중에 카탈로그 항목이 표시하지 않는 한 {{product.name|mdx}} 측 이미지 또는 비디오 생성 슬롯이 없습니다.
-
-### Azure
-
-[Azure 포털](https://portal.azure.com)에서 Azure OpenAI 리소스용 키를 생성하세요.
-
-고정 **Responses API**(`open-responses`). 전송 선택기가 없습니다.
-
-- **리소스 이름**(필수) — 2–64자, 문자, 숫자 및 하이픈; 하이픈으로 시작하거나 끝날 수 없음
-
-{{product.name|mdx}}은 `https://{resourceName}.openai.azure.com/openai/v1`을 구성합니다. 가져온 후 채팅합니다. 표시된 경우 이미지 생성은 Azure 카탈로그를 따릅니다. `reasoningSummary`를 선언합니다.
-
-### Baseten
-
-[Baseten 콘솔](https://app.baseten.co/settings/api_keys)에서 API 키를 생성하세요.
-
-고정 **Chat Completions API**(`openai-compatible`). 기본 베이스: `https://inference.baseten.co/v1`.
-
-가져온 후 채팅하세요. 기타 기능은 카탈로그를 따릅니다.
-
-### BytePlus
-
-[BytePlus Ark 콘솔](https://console.byteplus.com/ark/apiKey)에서 API 키를 생성하세요.
-
-선택기: **Chat Completions**(`openai-compatible`, 기본값) 또는 **Responses API**(`open-responses`). 기본 베이스: `https://ark.ap-southeast.bytepluses.com/api/v3`.
-
-가져온 후 채팅하세요. 기타 기능은 카탈로그를 따릅니다.
-
-선언: 비디오 생성 API, 리터럴 `stream_options` 요청 본문 병합, 그리고 Open Responses의 `defaultInputItemStatus` / `storedState`.
-
-### Cerebras
-
-Cerebras 콘솔에서 API 키를 생성하세요.
-
-고정 **Chat Completions API**(`openai-compatible`). 기본 베이스: `https://api.cerebras.ai/v1`.
-
-가져온 후 채팅하세요. {{product.name|mdx}}은 인증된 Shared Inference 모델 목록을 가져와 공개 카탈로그 메타데이터가 있으면 이를 보강합니다.
-
-선언: `inlineImageInput`(이미지 입력을 base64 데이터 URL로 구체화).
-
-### ChatGPT
-
-_추천._ **ChatGPT OAuth**를 통해 브라우저로 로그인하세요 — API 키가 필요하지 않습니다.
-
-고정 **Responses API**(`open-responses`). 기본 베이스: `https://api.openai.com/v1`.
-
-{{product.name|mdx}}은 OAuth 자격 증명 번들을 OS 키링의 `provider::{id}::oauth`에 저장하고 베어러 토큰을 자동으로 갱신합니다. 계정이 사용량 한도나 요금제 자격 오류에 도달하면 대화에 바로 실행 가능한 작업(**사용량 관리** / **요금제 업그레이드**)이 포함된 현지화된 복구 카드가 표시됩니다.
-
-Sign in with ChatGPT(SIWC) 모델 카탈로그(`GET /v1/models`)를 가져옵니다. 추론 및 문서 / 이미지 입력은 카탈로그를 따릅니다.
-
-선언: **웹 검색** 프로바이더 도구(업스트림이 요청 내에서 실행), 그리고 `auth: "chatgpt-oauth"`, `statelessStreamingResponses`, `applyPatch`, `reasoningSummary`.
-
-### Cloudflare AI Gateway
-
-[Cloudflare 대시보드](https://developers.cloudflare.com/ai-gateway/)에서 API 토큰을 생성하세요. 계정 ID도 필요합니다.
-
-선택기: **Chat Completions**(기본값), **Open Responses** 또는 **Messages**. 베이스는 계정에서 빌드됩니다: `https://api.cloudflare.com/client/v4/accounts/{accountId}/ai/v1`.
-
-- **계정 ID**(필수) — 32자리 16진수
-- **게이트웨이 ID**(선택) — 리터럴 `cf-aig-gateway-id` 요청 헤더로 기록됩니다
-
-계정 ID 없이는 마법사가 API 베이스를 빌드할 수 없습니다. Cloudflare AI Gateway에는 모델 카탈로그 API가 없으므로 모델 ID를 수동으로 입력하세요.
-
-선언: Chat Completions의 `toolsRejectReasoningEffort` 및 Open Responses의 `reasoningSummary`.
-
-### Cohere
-
-[Cohere 대시보드](https://dashboard.cohere.com)에서 API 키를 생성하세요.
-
-고정 **Chat Completions API**(`openai-compatible`). 기본 베이스: `https://api.cohere.com/v2`(모델 카탈로그는 `https://api.cohere.com/v1/models`에서 가져옴).
-
-가져온 후 채팅하세요. 기타 기능은 카탈로그를 따릅니다.
-
-### DeepInfra
-
-[DeepInfra 대시보드](https://deepinfra.com/dash/keys)에서 API 키를 생성하세요.
-
-고정 **Chat Completions API**(`openai-compatible`). 기본 베이스: `https://api.deepinfra.com/v1/openai`.
-
-가져온 후 채팅하세요. 기타 기능은 카탈로그를 따릅니다.
-
-선언: 이미지 및 비디오 생성 API.
-
-### DeepSeek
-
-[DeepSeek 플랫폼](https://platform.deepseek.com/api-keys)에서 API 키를 생성하세요.
-
-기본 전송: **Chat Completions API**(`openai-compatible`), 베이스 `https://api.deepseek.com/v1`. 프리셋에 선언된 대체 전송은 **Open Responses**(`open-responses`, 베이스 `https://api.deepseek.com`)와 **Messages**(`anthropic`, 베이스 `https://api.deepseek.com/anthropic`)입니다.
-
-가져온 후 채팅하세요. 추론은 모델을 따릅니다.
-
-선언: **웹 검색** 프로바이더 도구(정적 `function` 선언으로, {{product.name|mdx}}이 `POST /v1/tools/search`를 통해 호출을 실행).
-
-### Fireworks AI
-
-[Fireworks 콘솔](https://app.fireworks.ai/settings/users/api-keys)에서 API 키를 생성하세요.
-
-선택기: **Chat Completions**(기본값), **Open Responses** 또는 **Messages**. Chat / Responses 베이스: `https://api.fireworks.ai/inference/v1`. Messages 베이스: `https://api.fireworks.ai/inference`.
-
-가져온 후 채팅하세요. 기타 기능은 Fireworks 카탈로그를 따릅니다. Open Responses에서 `reasoningSummary`를 선언합니다.
-
-### Google
-
-_추천._ [Google AI Studio](https://aistudio.google.com/apikey)에서 API 키를 생성하세요.
-
-고정 **Chat Completions API**(`openai-compatible`); 마법사에 전송 선택기가 없습니다. 기본 베이스: `https://generativelanguage.googleapis.com/v1beta`.
-
-가져온 후 채팅하세요. 이미지 생성은 카탈로그가 표시할 때만 지정됩니다. Vertex AI(GCP 프로젝트 / 위치)의 경우 [Google Vertex AI](#google-vertex-ai)를 사용하세요.
-
-### Google Vertex AI
-
-Vertex AI가 활성화된 GCP 프로젝트를 사용하세요. 인증은 ADC, 서비스 계정 또는 Express API 키입니다 — 일반 OpenAI 키가 아닙니다.
-
-고정 **Chat Completions API**(`openai-compatible`); 마법사에 전송 선택기가 없습니다. 베이스는 `https://{location}-aiplatform.googleapis.com/v1/projects/{project}/locations/{location}`이 됩니다.
-
-- **GCP 프로젝트 ID** 및 **위치**(필수), 예: `us-central1`
-- **인증**
-  - **ADC** — 이 머신의 애플리케이션 기본 자격 증명(`GOOGLE_APPLICATION_CREDENTIALS`)
-  - **서비스 계정** — 클라이언트 이메일 + 개인 키; 모델 목록을 가져오는 데 사용
-  - **Express API 키** — `https://aiplatform.googleapis.com/v1/publishers/google`을 사용하며 프로젝트 / 위치가 필요 없고 카탈로그를 가져올 수 없음; 모델 ID를 수동으로 추가
-
-모델을 선택한 후 채팅합니다. GCP 프로젝트가 없는 AI Studio 키의 경우 [Google](#google)을 사용하세요. 서비스 계정 모드는 모델을 나열하려면 이메일과 개인 키가 모두 필요하며, `options.project` / `options.location`과 함께 `clientEmail` / `privateKey` 자격 증명 슬롯에 저장합니다.
-
-### Groq
-
-[Groq 콘솔](https://console.groq.com)에서 API 키를 생성하세요.
-
-고정 **Chat Completions API**(`openai-compatible`). 기본 베이스: `https://api.groq.com/openai/v1`.
-
-가져온 후 채팅하세요. Groq가 노출할 때 추론은 모델을 따릅니다.
-
-### Hugging Face
-
-[Hugging Face 설정](https://huggingface.co/settings/tokens)에서 토큰을 생성하세요.
-
-고정 **Open Responses API**(`open-responses`). 기본 베이스: `https://router.huggingface.co/v1`.
-
-가져온 후 채팅하세요. 그 외 기능은 라우터 카탈로그를 따릅니다.
-
-선언: 이미지 및 비디오 생성 API, 그리고 `reasoningSummary`.
-
-### Kimi Code
-
-[Kimi Code 콘솔](https://www.kimi.com/code/console)에서 Kimi Code API 키를 생성하세요.
-
-기본 전송: **Chat Completions API**(`openai-compatible`); 프리셋은 CLI 또는 `config.json`용으로 **Messages API**(`anthropic`)도 선언합니다.
-
-- **국제**(기본값) — `https://api.kimi.ai/coding/v1`(Messages: `https://api.kimi.ai/coding`)
-- **중국** — `https://api.kimi.com/coding/v1`(Messages: `https://api.kimi.com/coding`)
-
-가져온 후 채팅하세요. 이 프로바이더는 [Moonshot AI](#moonshot-ai)와 별개입니다. Kimi Code 키와 Moonshot Open Platform 키는 서로 다른 연결이며, 여기의 호스팅 검색 엔드포인트는 Kimi Code 전용입니다.
-
-선언: **웹 검색** 프로바이더 도구(OpenAI 호환 루트에서 `POST /search`로 호스트 실행), 비디오 파일 업로드(`ms://` 파일 참조), 리터럴 `stream_options` 요청 본문 병합.
-
-### Meituan
-
-[LongCat 콘솔](https://longcat.chat/platform/api_keys)에서 API 키를 생성하세요.
-
-기본 전송: **Chat Completions API**(`openai-compatible`), 베이스 `https://api.longcat.chat/openai/v1`. 프리셋은 CLI 또는 `config.json`용으로 **Messages API**(`anthropic`, 베이스 `https://api.longcat.chat/anthropic/v1`)도 선언합니다.
-
-가져온 후 채팅하세요. 기타 기능은 카탈로그를 따릅니다.
-
-선언: thinking 온/오프 와이어 인코딩(`thinkingSwitch`). thinking 스위치가 있는 모델에서 토글이 동작합니다.
-
-### Meta
-
-Meta AI 개발자 콘솔에서 API 키를 생성하세요.
-
-기본 전송: **Responses API**(`open-responses`). 프리셋은 CLI 또는 `config.json`용으로 **Chat Completions API**(`openai-compatible`)와 **Messages API**(`anthropic`)도 선언합니다. 세 전송 모두 베이스 `https://api.meta.ai/v1`을 사용합니다.
-
-가져온 후 채팅하세요. 추론 및 멀티모달 기능은 카탈로그를 따릅니다.
-
-선언: Open Responses와 Messages의 **웹 검색** 프로바이더 도구(Chat Completions에는 없음), `responsesFileUpload`가 포함된 Open Responses 파일 업로드(`/files`, 용도 `user_data`, 1 GiB 상한), `reasoningSummary`, Chat Completions의 `chatMediaValidation`, 그리고 이미지 생성 API.
-
-### MiniMax
-
-사용할 사이트의 MiniMax 콘솔에서 API 키를 생성하세요: [중국](https://platform.minimax.cn/console/) 또는 [국제](https://platform.minimax.io/console/).
-
-기본 전송: **Messages API**(`anthropic`); 프리셋은 CLI 또는 `config.json`용으로 **Chat Completions API**(`openai-compatible`)도 선언합니다.
-
-- **국제**(기본값) — `https://api.minimax.io/anthropic/v1`(Messages) / `https://api.minimax.io/v1`(Chat Completions)
-- **중국** — `https://api.minimax.cn/anthropic/v1`(Messages) / `https://api.minimax.cn/v1`(Chat Completions)
-
-가져온 후 채팅하세요. 업스트림 `/models` 목록에는 멀티모달 플래그가 없습니다. M3만 이미지 / 비디오 입력을 지원하는 것으로 처리됩니다. Vercel AI Gateway를 통한 Open Responses에서 MiniMax M3는 표시 가능한 thinking 스트림을 반환하지 않습니다.
-
-선언: **웹 검색** 프로바이더 도구(업스트림이 실행하는 Messages API 서버 도구) 및 리전 고정 비디오 파일 업로드(`https://api.minimax.io/v1/files/upload` 또는 `https://api.minimax.cn/v1/files/upload`, `mm_file://` 파일 참조).
-
-### Mistral
-
-[Mistral 콘솔](https://console.mistral.ai)에서 API 키를 생성하세요.
-
-고정 **Chat Completions API**(`openai-compatible`). 기본 베이스: `https://api.mistral.ai/v1`.
-
-가져온 후 채팅하세요. 기타 기능은 카탈로그를 따릅니다.
-
-### Modal
-
-Modal 작업 공간에서 **Proxy Token**(`wk-ID.ws-SECRET`)을 생성하세요 — Member 토큰이나 API 토큰이 아니라 Proxy Token을 사용해야 합니다.
-
-기본 전송: **Chat Completions API**(`openai-compatible`); 프리셋은 CLI 또는 `config.json`용으로 **Open Responses API**(`open-responses`)와 **Messages API**(`anthropic`)도 선언합니다. 세 전송 모두 베이스 `https://inference.us-west.modal.direct/v1`을 사용합니다.
-
-카탈로그에는 작업 공간에 배포된 Shared Endpoints만 표시됩니다. 엔드포인트를 배포하기 전에 먼저 연결한 뒤 배포 후 재연결하여 모델 목록을 새로고침할 수 있습니다.
-
-### Moonshot AI
-
-사용할 사이트의 Moonshot 콘솔에서 API 키를 생성하세요: [중국](https://platform.kimi.com/console/api-keys) 또는 [국제](https://platform.kimi.ai/console/api-keys).
-
-고정 **Chat Completions API**(`openai-compatible`). 전송 선택기가 없습니다.
-
-- **국제**(기본값) — `https://api.moonshot.ai/v1`
-- **중국** — `https://api.moonshot.cn/v1`
-
-이것은 Moonshot Open Platform 공급자이며 [Kimi Code](#kimi-code)가 아닙니다. Kimi Code 키와 Moonshot Open Platform 키는 서로 다른 연결입니다.
-
-선언: **웹 검색** 프로바이더 도구(정적 `function` 도구 스키마로, {{product.name|mdx}}이 `POST /v1/tools/search_pro`를 통해 호출을 실행) 및 비디오 파일 업로드(`ms://` 파일 참조).
-
-### Nebius Token Factory
-
-Nebius Token Factory에서 API 키를 생성하세요.
-
-선택기: **Chat Completions**(`openai-compatible`, 기본값) 또는 **Open Responses**(`open-responses`). 기본 베이스: `https://api.tokenfactory.nebius.com/v1`.
-
-가져온 후 채팅하세요. `/models?verbose=true`에서 활성 텍스트 출력 언어 모델과 선언된 이미지 및 비디오 입력 모달리티를 함께 가져옵니다.
-
-### OpenAI
-
-_추천._ [OpenAI 플랫폼](https://platform.openai.com/api-keys)에서 API 키를 생성하세요. {{product.name|mdx}}은 OpenAI 사용량을 판매하지 않습니다.
-
-고정 **Responses API**(`open-responses`). 전송 선택기가 없습니다. 기본 베이스: `https://api.openai.com/v1`.
-
-가져온 후 채팅하세요. 추론은 모델을 따릅니다. 이미지 및 비디오 생성은 카탈로그가 해당 기능을 표시할 때만 나타납니다 — 이미지 / 비디오 모델 슬롯에 지정하세요.
-
-선언: **웹 검색** 프로바이더 도구(업스트림이 요청 내에서 실행), `applyPatch`, `reasoningSummary`, 그리고 이미지 생성 API.
-
-### OpenRouter
-
-[OpenRouter](https://openrouter.ai/keys)에서 키를 생성하세요.
-
-선택기: **Chat Completions**(기본값), **Open Responses** 또는 **Messages**. 기본 베이스: `https://openrouter.ai/api/v1`.
-
-채팅 및 OpenRouter가 해당 모델을 노출할 때 카탈로그에 표시된 이미지 또는 비디오 생성.
-
-선언: 비디오 생성 API, `openRouterAnthropicReasoning`, 그리고 Open Responses의 `reasoningSummary`.
-
-### SiliconFlow
-
-사용할 사이트의 SiliconFlow 콘솔에서 API 키를 생성하세요: [국제](https://cloud.siliconflow.com/me/account/ak) 또는 [중국](https://cloud.siliconflow.cn/me/account/ak).
-
-선택기: **Chat Completions**(기본값) 또는 **Messages**.
-
-- **국제**(기본값) — `https://api.siliconflow.com/v1`
-- **중국** — `https://api.siliconflow.cn/v1`
-
-가져온 후 채팅하세요. 기타 기능은 카탈로그를 따릅니다.
-
-선언: 이미지 및 비디오 생성 API.
-
-### SpaceXSI
-
-_추천._ [SpaceXSI 콘솔](https://console.x.ai/team/default/api-keys)에서 API 키를 생성하세요.
-
-고정 **Open Responses API**(`open-responses`). 기본 베이스: `https://api.x.ai/v1`.
-
-가져온 후 채팅하세요. 추론, 이미지 및 비디오는 가져온 카탈로그를 따르며, 나타날 때 슬롯을 할당합니다.
-
-선언: **웹 검색** 프로바이더 도구(업스트림이 요청 내에서 실행) 및 `reasoningSummary`.
-
-### StepFun
-
-[StepFun 중국 플랫폼](https://platform.stepfun.com) 또는 [국제 플랫폼](https://platform.stepfun.ai)에서 API 키를 생성하세요. 스텝 플랜 참고: [Step Plan](https://platform.stepfun.com/docs/zh/step-plan/integrations/reasoning-api).
-
-기본 전송: **Chat Completions API**(`openai-compatible`); 프리셋은 CLI 또는 `config.json`용으로 **Open Responses API**(`open-responses`)와 **Messages API**(`anthropic`)도 선언합니다.
-
-- **국제**(기본값) — `https://api.stepfun.ai/v1`(Chat / Responses) / `https://api.stepfun.ai`(Messages)
-- **중국** — `https://api.stepfun.com/v1`(Chat / Responses) / `https://api.stepfun.com`(Messages)
-
-**스텝 플랜**은 사이트 선택을 무시하고 `https://api.stepfun.com/step_plan/v1`(Chat / Responses) 또는 `https://api.stepfun.com/step_plan`(Messages)로 전환합니다.
-
-가져온 후 채팅하세요. 추론은 모델을 따릅니다.
-
-선언: **웹 검색** 프로바이더 도구(`POST /search`로 호스트 실행; `max_results` 1–20), 비디오 파일 업로드(`stepfile://` 파일 참조, 128 MiB 상한), 이미지 생성 API.
-
-### Tencent TokenHub
-
-[Tencent TokenHub 콘솔](https://console.cloud.tencent.com/tokenhub)에서 API 키를 생성하세요.
-
-고정 **Chat Completions API**(`openai-compatible`). 마법사는 Responses 또는 Messages를 제공하지 않습니다.
-
-- **광저우**(기본값) — `https://tokenhub.tencentmaas.com/v1`
-- **싱가포르** — `https://tokenhub-intl.tencentmaas.com/v1`
-
-가져온 후 채팅하세요. 채팅에 주입된 웹 검색에 의존하지 마세요. TokenHub는 Chat `web_search_options` 및 Responses `web_search`를 문서화하지만, 실제로 Chat 주입은 작동하지 않으며 Responses는 일부 모델에서만 사용할 수 있습니다. 따라서 {{product.name|mdx}}은 Chat Completions만 유지합니다.
-
-### Together AI
-
-[Together AI 콘솔](https://api.together.ai/settings/api-keys)에서 API 키를 생성하세요.
-
-고정 **Chat Completions API**(`openai-compatible`). 기본 베이스: `https://api.together.ai/v1`.
-
-가져온 후 채팅하세요. 카탈로그가 표시할 때만 이미지 또는 비디오 슬롯을 할당하세요.
-
-선언: 이미지 및 비디오 생성 API.
-
-### Vercel AI Gateway
-
-_추천._ [Vercel AI Gateway](https://vercel.com/docs/ai-gateway) 대시보드에서 키를 생성하세요.
-
-고정 **Open Responses API**(`open-responses`). 기본 베이스: `https://ai-gateway.vercel.sh/v1`.
-
-채팅 및 게이트웨이 카탈로그가 노출하는 모든 것. 이미지 생성은 태그가 아닌 카탈로그 `type=image`에서 가져옵니다.
-
-태그에서 비전이나 이미지 생성을 추론하지 마십시오. 이 게이트웨이를 통한 MiniMax M3는 Open Responses에서 표시 가능한 사고 스트림을 반환하지 않습니다.
-
-선언: **Perplexity Search** 프로바이더 도구(게이트웨이가 요청 내에서 실행), `reasoningSummary`, 그리고 이미지 / 비디오 생성 API.
-
-### Volcengine
-
-[Volcengine Ark 콘솔](https://console.volcengine.com/ark/apiKey)에서 API 키를 생성하세요.
-
-선택기: **Chat Completions**(`openai-compatible`, 기본값) 또는 **Responses API**(`open-responses`). 기본 베이스: `https://ark.cn-beijing.volces.com/api/v3`.
-
-가져온 후 채팅하세요. 기타 기능은 카탈로그를 따릅니다.
-
-선언: 비디오 생성 API, 리터럴 `stream_options` 요청 본문 병합, 그리고 Open Responses의 `defaultInputItemStatus` / `storedState`.
-
-### Xiaomi
-
-[Xiaomi MiMo 콘솔](https://platform.xiaomimimo.com/console/api-keys)에서 API 키를 생성하세요.
-
-기본 전송: **Chat Completions API**(`openai-compatible`), 베이스 `https://api.xiaomimimo.com/v1`. 프리셋은 CLI 또는 `config.json`용으로 **Open Responses API**(`open-responses`, 베이스 `https://api.xiaomimimo.com/v1`)와 **Messages API**(`anthropic`, 베이스 `https://api.xiaomimimo.com/anthropic`)도 선언합니다.
-
-가져온 후 채팅하세요. 기타 기능은 카탈로그를 따릅니다.
-
-선언: `maxInlineMediaBytes`(Chat Completions에서 50 MiB 인라인 미디어 상한) 및 Open Responses의 `reasoningSummary`.
-
-### Z.ai
-
-[Z.ai 콘솔](https://z.ai/manage-apikey/apikey-list)에서 API 키를 생성하세요. 코딩 플랜 참고: [GLM 코딩 플랜](https://docs.z.ai/devpack/quick-start).
-
-고정 **Chat Completions API**(`openai-compatible`). 기본 베이스: `https://api.z.ai/api/paas/v4`.
-
-마법사에서 **GLM 코딩 플랜**을 켜면 기본 PaaS 베이스 대신 `https://api.z.ai/api/coding/paas/v4`를 사용합니다.
-
-가져온 후 채팅하세요. 추론은 모델을 따릅니다.
-
-선언: **웹 검색** 프로바이더 도구(`POST /web_search`로 호스트 실행; `max_results` 1–50).
-
-### Zhipu AI
-
-[Zhipu AI 콘솔](https://bigmodel.cn/console)에서 API 키를 생성하세요. 코딩 플랜 참고: [GLM 코딩 플랜](https://docs.bigmodel.cn/cn/coding-plan/quick-start).
-
-고정 **Chat Completions API**(`openai-compatible`). 기본 베이스: `https://open.bigmodel.cn/api/paas/v4`.
-
-**GLM 코딩 플랜**을 켜면 `https://open.bigmodel.cn/api/coding/paas/v4`를 사용합니다.
-
-가져온 후 채팅하세요. 추론은 모델을 따릅니다.
-
-선언: **웹 검색** 프로바이더 도구(`POST /web_search`로 호스트 실행; `max_results` 1–50).
-
-### 사용자 지정
-
-엔드포인트가 기대하는 API 키를 사용하세요. {{product.name|mdx}} 호스팅 사용자 지정 공급자는 없습니다.
-
-선택기: **Chat Completions**, **Open Responses** 또는 **Messages**. **Base URL**을 제공해야 합니다. 비워 두면 기본값은 `https://api.openai.com/v1`입니다.
-
-공급업체가 문서화한 루트를 입력하세요. 필요한 경우 버전 접미사(`/v1`, `/v1/openai`, …)를 포함하세요. {{product.name|mdx}}은 사용자 지정 엔드포인트에 대해 경로를 추측하지 않습니다.
-
-프로바이더 항목에 표시 이름을 설정하여 여러 사용자 지정 엔드포인트를 구분할 수도 있습니다.
-
-연결 후 모델 ID를 가져오거나 입력하세요. 엔드포인트가 {{product.name|mdx}}이 이해하는 카탈로그를 게시하지 않는 경우 마법사에서 채팅 / 이미지 / 비디오 기능을 표시하세요.
+{{product.name|mdx}}의 모든 모델 프로바이더는 독립적인 **Spirit 확장**입니다 — 내장 확장(`built-in/<id>`)으로 제공되거나 서드파티 마켓플레이스에서 설치됩니다. 모델 카탈로그 탐색, LLM 턴 실행, 이미지 및 비디오 생성, 프로바이더 도구, 아이콘, 현지화, 연결 폼, 인증 흐름이 모두 각 프로바이더 확장 안에 들어 있습니다. 내장 프로바이더는 호스트 특권이 전혀 없으므로 비활성화, 제거, 또는 서드파티 확장으로 대체할 수 있으며, 프로바이더를 바꿔도 작업 공간 열기·편집 승인·에이전트 실행 방식은 변하지 않습니다. 직접 프로바이더 확장을 만들려면 [확장 개발](./develop/extensions.mdx#contributesproviders)을 참조하세요.
+
+## 프로바이더 연결하기
+
+모든 클라이언트가 프로바이더 확장이 선언한 동일한 선언적 `connectForm`을 사용합니다 — 연결 선택기를 열 때 확장 JavaScript는 전혀 실행되지 않습니다:
+
+- **Desktop 및 Web Host** — **설정 → 모델**에서 프로바이더 인스턴스를 연결·편집·테스트할 수 있습니다. 선택적 커스텀 `setupView`를 제공하는 프로바이더는 Desktop과 Web Host 모두에서 동일하게 열립니다.
+- **Rust CLI** — TUI에서 `/model add`로 대화형 마법사를 실행하거나, 스크립트에서는 `spirit model add <name> --provider <id> --option key=value --credential-env <slot>=<ENV_VAR>`를 사용하세요(비밀 값은 CLI 인자로 전달하지 않고 대화형 입력 또는 환경 변수 채널로 바인딩합니다).
+- **ACP (`spirit-acp`)** — Zed 같은 ACP 클라이언트에서 `--setup` Terminal Auth 마법사를 실행할 수 있습니다. 공유 프로바이더 레지스트리로 동일한 `connectForm`, 인증 흐름, 모델 선택기를 렌더링하므로 단독 `spirit-acp` 사용자도 Desktop이나 Rust CLI 없이 처음부터 구성할 수 있습니다.
+
+같은 프로바이더의 인스턴스를 여러 개 만들 수 있습니다(예: 개인용과 업무용 계정). 첫 번째 인스턴스는 기본적으로 프로바이더 기여 ID(`openai`)를 사용하며, 추가 인스턴스는 번호가 증가(`openai-2`)하거나 원하는 kebab-case 슬러그를 사용합니다. 인스턴스를 삭제하면 내부 키링 자격 증명도 모두 정리되며, 마지막 모델을 제거해도 인스턴스는 유지됩니다.
+
+## 헤드리스 인증
+
+**ChatGPT**(`built-in/chatgpt`)처럼 대화형 로그인을 사용하는 프로바이더는 `provider-instance` 범위 인증을 선언하여 확장 상세 페이지로 이동하지 않고 연결 흐름 안에서 바로 로그인을 시작합니다.
+
+인증은 Desktop, Web Host, Rust CLI, ACP `--setup` 모두 지원하는 헤드리스 단계(`open-url` 또는 `device-code`)로 진행됩니다. 자격 증명은 인스턴스별로 운영 체제 [키링](./security.mdx)의 `provider::{instanceId}::{slot}`에 저장되며, 프로세스 간 잠금으로 데몬과 ACP가 동시에 토큰을 갱신해도 안전합니다.
+
+> **동일 호스트 loopback 참고:** Loopback OAuth 콜백은 인증을 수행하는 프로세스(데몬 또는 ACP `--setup` 프로세스)에서 수신하므로 브라우저가 같은 머신에서 실행될 때(로컬 Desktop, 로컬 Web Host, Rust CLI, ACP `--setup`) 동작합니다. Web Host에 원격으로 접속할 때(예: `0.0.0.0` 바인딩)는 loopback 콜백을 사용할 수 없으므로 확장이 제공하는 `device-code` 또는 수동 콜백 붙여넣기 같은 비-loopback 방식을 사용하세요.
+
+## 모델 프로필과 보관소
+
+객관적인 모델 메타데이터 — `capabilities`(`languageModel`, `image`, `audio`, `video`, `imageGeneration`, `videoGeneration`), `contextLength`, `outputLimit`, 지원 시맨틱 노브, `applyPatch`, 표시 전용 `pricing` — 는 인스턴스별로 `{spiritDataDir}/provider-models/<instanceId>.json`에 캐시됩니다(기본 TTL 24시간, 자격 증명 지문 변경 시 무효화).
+
+- **카탈로그 새로고침은 `config.json`을 절대 수정하지 않습니다.** `config.json`에는 사용자 의도(인스턴스, 확장 설정, 자격 증명 채널, 선택 모델, 시맨틱 노브, 선택적 수동 `profile` 재정의)만 저장됩니다. [설정](./config.mdx)을 참조하세요.
+- **해석 순서:** `config.models[].profile` → 보관소 카탈로그 레코드 → 확장의 `describeModel(name)` → 명시적 `unknown`.
+- **목록에서 내려간 모델(`delisted`):** 업스트림 카탈로그에서 선택한 모델이 빠져도 {{product.name|mdx}}은 삭제하지 않고 `delisted` 배지를 표시한 채 `config.json`에 유지합니다.
+- **기능 알 수 없음(`unknown`):** 알려진 프로필이 없는 모델은 UI에 명시적 배지를 표시하고, 시맨틱 노브를 전송하지 않으며, 미디어 제거를 건너뛰고, 하위 에이전트 선택 가능 모델 목록에서 제외됩니다.
+
+## 통합 시맨틱 노브
+
+{{product.name|mdx}}은 모든 프로바이더에 걸쳐 일관된 모델 노브 세트를 제공하며 각 확장이 업스트림 와이어 형식으로 변환합니다:
+
+| 노브              | 값 및 동작                                                                                                                            |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `effort`          | `default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` — 기존 추론 노력과 출력 노력 통합(`default`/생략 시 전송 안 함) |
+| `thinkingEnabled` | 모델 프로필이 전환 가능한 thinking을 선언할 때 사용하는 불리언 토글                                                                   |
+| `serviceTier`     | 모델 프로필이 선언한 서비스 티어 ID(`maxInputTokens` 조건부 티어는 `config.json`을 바꾸지 않고 요청 시 호스트가 해석)                 |
+| `mode`            | 모델 프로필이 선언한 모드 ID(예: `standard` / `pro`, 기존 `reasoningMode` 대체)                                                       |
+
+해석된 모델 프로필 범위를 벗어난 값은 요청 시 선택기를 안내하며 즉시 실패합니다 — 저장된 설정을 조용히 덮어쓰지 않습니다.
+
+## 프로바이더 도구
+
+프로바이더는 두 가지 방식으로 추가 도구를 제공합니다(이전 전역 `agents.providerTools` 토글은 제거되었습니다 — [도구](./agent/tools.mdx#provider-tools) 참조):
+
+- **확장 호스팅 MCP 서버** — **DeepSeek**, **Kimi Code**, **Moonshot AI**, **StepFun**, **Z.ai**, **Zhipu AI**는 `requiresProviderInstance`로 게이트되는 `extension` 전송 MCP 검색 서버를 번들합니다. 자격 증명이 설정된 인스턴스가 있으면 현재 활성 모델과 무관하게 작업 공간 전역에서 필요 시 지연 로드됩니다.
+- **업스트림 인밴드 도구** — **Alibaba**, **Anthropic**, **ChatGPT**, **Meta**, **MiniMax**, **OpenAI**, **SpaceXSI**, **Vercel AI Gateway**는 인스턴스 연결 설정 `config`에서 업스트림 도구(웹 검색, 코드 인터프리터 등) 스위치를 제공하며 타입이 지정된 프로바이더 도구 이벤트로 표시됩니다.
+
+## 내장 프로바이더 확장
+
+연결 선택기에는 먼저 6개의 **추천** 프로바이더(**Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXSI**, **Vercel AI Gateway**)가 표시되고, 이어서 **37개의 내장 프로바이더**가 알파벳순으로, 맨 아래에 **사용자 지정**(`built-in/custom`)이 표시됩니다. 별도 표기가 없는 한 각 프로바이더는 키링에 저장되는 단일 API 키를 사용하며 모델 카탈로그를 자동으로 가져옵니다.
+
+| 프로바이더 | 확장 ID | 인증 및 연결 옵션 | 주요 기능 및 도구 |
+| --- | --- | --- | --- |
+| **Alibaba** | `built-in/alibaba` | API 키; 요금제(**Token Plan**), 리전(`cn-beijing`, `ap-southeast-1`, `us-virginia`, `eu-central-1`), Workspace ID | 인밴드 **웹 검색** & **코드 인터프리터** |
+| **Amazon Bedrock** | `built-in/amazon-bedrock` | AWS 리전 + IAM(`accessKeyId`/`secretAccessKey`, 선택적 세션 토큰), AWS 프로필 또는 Bearer 토큰 | IAM/프로필로 카탈로그 조회; Bearer는 수동 모델 입력(`models.manual`) |
+| **Anthropic** _(추천)_ | `built-in/anthropic` | API 키, 선택적 기본 URL | 인밴드 **웹 검색** |
+| **Azure** | `built-in/azure` | Azure 리소스 이름 + API 키 | 수동 배포/모델 ID 입력(`models.manual`) |
+| **Baseten** | `built-in/baseten` | API 키, 선택적 기본 URL | 카탈로그 가져오기 |
+| **BytePlus** | `built-in/byteplus` | API 키, 프로토콜 선택, 선택적 기본 URL | 비디오 생성 |
+| **Cerebras** | `built-in/cerebras` | API 키, 선택적 기본 URL | Shared Inference 카탈로그 |
+| **ChatGPT** _(추천)_ | `built-in/chatgpt` | 헤드리스 **ChatGPT OAuth**(`provider::{id}::oauth`), 자동 토큰 갱신 | 인밴드 **웹 검색**, `applyPatch`, 구독 복구 카드 |
+| **Cloudflare AI Gateway** | `built-in/cloudflare-ai-gateway` | 32자 계정 ID, 선택적 Gateway ID, 프로토콜 선택, API 키 / 프로바이더 토큰 | 수동 모델 ID(`models.manual`) |
+| **Cohere** | `built-in/cohere` | API 키, 선택적 기본 URL | 카탈로그 가져오기 |
+| **DeepInfra** | `built-in/deepinfra` | API 키, 선택적 기본 URL | 이미지 및 비디오 생성 |
+| **DeepSeek** | `built-in/deepseek` | API 키 | 확장 MCP **DeepSeek Search**(`deepseek-search`) |
+| **Fireworks AI** | `built-in/fireworks-ai` | API 키, 프로토콜 선택, 선택적 기본 URL | 카탈로그 가져오기 |
+| **Google** _(추천)_ | `built-in/google` | Google AI Studio API 키, 선택적 기본 URL | 카탈로그 가져오기(GCP 프로젝트는 Google Vertex AI 사용) |
+| **Google Vertex AI** | `built-in/google-vertex-ai` | 인증 모드: **ADC**, **서비스 계정**(`clientEmail`/`privateKey` + GCP 프로젝트/위치) 또는 **Express API Key** | ADC/서비스 계정으로 카탈로그 조회; Express는 수동 모델 ID |
+| **Groq** | `built-in/groq` | API 키, 선택적 기본 URL | 카탈로그 가져오기 |
+| **Hugging Face** | `built-in/hugging-face` | Hugging Face 토큰, 선택적 기본 URL | 이미지 및 비디오 생성 |
+| **Kimi Code** | `built-in/kimi-code` | Kimi Code API 키(Moonshot AI와 별개), 사이트(국제 / 중국) | 확장 MCP **Kimi Code Search**(`kimi-code-search`) |
+| **Meituan** | `built-in/meituan` | LongCat API 키, 선택적 기본 URL | 카탈로그 가져오기 및 전환 가능 thinking |
+| **Meta** | `built-in/meta` | API 키 | 인밴드 **웹 검색**, 이미지 생성 |
+| **MiniMax** | `built-in/minimax` | API 키, 사이트(국제 / 중국) | 인밴드 **웹 검색** |
+| **Mistral** | `built-in/mistral` | API 키, 선택적 기본 URL | 카탈로그 가져오기 |
+| **Modal** | `built-in/modal` | 워크스페이스 **Proxy Token**(`wk-ID.ws-SECRET`), 선택적 기본 URL | 배포된 Shared Endpoints 목록 조회 |
+| **Moonshot AI** | `built-in/moonshot-ai` | Moonshot Open Platform API 키(Kimi Code와 별개), 사이트(국제 / 중국) | 확장 MCP **Moonshot Search**(`moonshot-search`) |
+| **Nebius Token Factory** | `built-in/nebius-token-factory` | API 키, 프로토콜 선택, 선택적 기본 URL | 이미지/비디오 입력 모달리티 포함 카탈로그 |
+| **OpenAI** _(추천)_ | `built-in/openai` | API 키, 선택적 기본 URL | 인밴드 **웹 검색**, `applyPatch`, 이미지 생성 |
+| **OpenRouter** | `built-in/openrouter` | API 키, 프로토콜 선택, 선택적 기본 URL | 비디오 생성 |
+| **SiliconFlow** | `built-in/siliconflow` | API 키, 사이트(국제 / 중국), 프로토콜 선택, 선택적 기본 URL | 이미지 및 비디오 생성 |
+| **SpaceXSI** _(추천)_ | `built-in/xai` | API 키, 선택적 기본 URL | 인밴드 **웹 검색** |
+| **StepFun** | `built-in/stepfun` | API 키, 요금제(**Step Plan**), 사이트(국제 / 중국) | 확장 MCP **StepFun Search**(`stepfun-search`), 이미지 생성 |
+| **Tencent TokenHub** | `built-in/tencent-tokenhub` | API 키, 사이트(광저우 / 싱가포르), 선택적 기본 URL | 카탈로그 가져오기 |
+| **Together AI** | `built-in/together-ai` | API 키, 선택적 기본 URL | 이미지 및 비디오 생성 |
+| **Vercel AI Gateway** _(추천)_ | `built-in/vercel-ai-gateway` | API 키, 선택적 기본 URL | 인밴드 **Perplexity Search**, 이미지 및 비디오 생성 |
+| **Volcengine** | `built-in/volcengine` | API 키, 프로토콜 선택, 선택적 기본 URL | 비디오 생성 |
+| **Xiaomi** | `built-in/xiaomi` | API 키, 선택적 기본 URL | 카탈로그 가져오기 |
+| **Z.ai** | `built-in/z-ai` | API 키, 요금제(**GLM Coding Plan**) | 확장 MCP **Z.ai Search**(`z-ai-search`) |
+| **Zhipu AI** | `built-in/zhipu-ai` | API 키, 요금제(**GLM Coding Plan**) | 확장 MCP **Zhipu AI Search**(`zhipu-ai-search`) |
+
+## 사용자 지정 (`built-in/custom`)
+
+**사용자 지정**은 셀프 호스팅, 게이트웨이, 또는 서드파티 호환 엔드포인트를 위한 단일 내장 멀티 인스턴스 확장입니다. 원하는 레이블로 필요한 만큼 인스턴스를 만들 수 있습니다:
+
+- **프로토콜** — **Chat Completions**(`chat-completions`), **Responses**(`responses`), **Messages**(`messages`) 중 선택합니다.
+- **Base URL** — 필수. 엔드포인트가 요구하는 버전 접미사(`/v1`, `/v1/openai` 등)를 포함한 전체 API 루트를 입력하세요.
+- **자격 증명 및 헤더** — 선택적 API 키(키링 저장 또는 `credentials.apiKey.env`)와 선택적 추가 JSON 헤더(`headersJson`).
+- **수동 모델** — 모델 ID를 수동 추가하고(`models.manual: true`) `models[].profile`에 기능을 선언합니다. 알려진 모델명이 인식되면 `@spiritagent/provider/model-knowledge`에서 권장 기본값을 미리 채울 수 있습니다.

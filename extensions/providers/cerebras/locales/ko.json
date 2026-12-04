@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Cerebras",
+    "description": "Cerebras API로 모든 모델을 사용합니다.",
+    "keywords": {
+      "cerebras": "cerebras",
+      "inference": "추론",
+      "provider": "공급자"
+    }
+  },
+  "provider": {
+    "displayName": "Cerebras",
+    "fields": {
+      "apiKey": {
+        "label": "API 키",
+        "description": "Cerebras API 키를 입력하세요.",
+        "placeholder": "csk-"
+      }
+    }
+  }
+}

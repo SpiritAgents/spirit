@@ -24,13 +24,15 @@ for (const lng of ["en", "de", "es", "fr", "ja", "ko", "pt-BR", "ru", "zh-CN", "
     assert.equal(i18n.t("tray.tooltip", { lng }), product.name);
     assert.equal(i18n.t("onboarding.welcomeTitle", { lng }), product.name);
     assert.ok(
-      i18n.t("settings.providerToolsDescription", { lng }).includes(product.name),
-      `settings.providerToolsDescription must interpolate product.name in ${lng}`,
+      i18n.t("settings.disconnectProviderConfirmDescription", { lng }).includes(product.name),
+      `settings.disconnectProviderConfirmDescription must interpolate product.name in ${lng}`,
     );
     assert.equal(
-      needsSpaceBeforeInlineContent(i18n.t("settings.providerToolsDescription", { lng })),
+      needsSpaceBeforeInlineContent(
+        i18n.t("settings.disconnectProviderConfirmDescription", { lng }),
+      ),
       !NO_SPACE_BEFORE_LINK_LANGUAGES.has(lng),
-      `learn-more link separator must match script typography in ${lng}`,
+      `inline separator must match script typography in ${lng}`,
     );
     const [connectionTitlePrefix = "", connectionTitleSuffix = ""] = i18n
       .t("settings.connectNamedProviderTitle", { lng })

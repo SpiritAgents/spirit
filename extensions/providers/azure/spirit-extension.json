@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 1,
+  "sourceId": "built-in",
+  "name": "azure",
+  "version": "1.0.0",
+  "defaultLocale": "en",
+  "displayName": {
+    "message": "metadata.displayName"
+  },
+  "description": {
+    "message": "metadata.description"
+  },
+  "icon": "icon.svg",
+  "author": {
+    "name": "Spirit",
+    "email": "hi@spirit.dev",
+    "url": "https://spirit.dev"
+  },
+  "homepage": "https://spirit.dev",
+  "category": "providers",
+  "keywords": [
+    {
+      "message": "metadata.keywords.azure"
+    },
+    {
+      "message": "metadata.keywords.openai"
+    },
+    {
+      "message": "metadata.keywords.provider"
+    }
+  ],
+  "manifest": {
+    "supportedHosts": ["desktop", "cli"],
+    "activationEvents": [],
+    "requestedCapabilities": ["provider"],
+    "contributes": {
+      "providers": [
+        {
+          "id": "azure",
+          "displayName": {
+            "message": "provider.displayName"
+          },
+          "icon": {
+            "type": "file",
+            "path": "provider-icon.svg",
+            "monochrome": false
+          },
+          "capabilities": ["chat", "jsonSchema"],
+          "models": {
+            "catalog": false,
+            "manual": true
+          },
+          "credentialSlots": [
+            {
+              "key": "apiKey",
+              "envHint": "AZURE_API_KEY",
+              "required": true
+            }
+          ],
+          "configSchema": {
+            "type": "object",
+            "properties": {
+              "resourceName": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 64,
+                "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,62}[a-zA-Z0-9])?$"
+              },
+              "baseUrl": {
+                "type": "string",
+                "format": "url"
+              }
+            },
+            "required": ["resourceName"],
+            "additionalProperties": false
+          },
+          "connectForm": {
+            "fields": [
+              {
+                "key": "resourceName",
+                "kind": "string",
+                "target": "config",
+                "label": {
+                  "message": "provider.fields.resourceName.label"
+                },
+                "description": {
+                  "message": "provider.fields.resourceName.description"
+                },
+                "placeholder": {
+                  "message": "provider.fields.resourceName.placeholder"
+                },
+                "required": true
+              },
+              {
+                "key": "apiKey",
+                "kind": "secret",
+                "target": "credential",
+                "label": {
+                  "message": "provider.fields.apiKey.label"
+                },
+                "description": {
+                  "message": "provider.fields.apiKey.description"
+                },
+                "placeholder": {
+                  "message": "provider.fields.apiKey.placeholder"
+                },
+                "required": true,
+                "envHint": "AZURE_API_KEY",
+                "helpUrl": "https://portal.azure.com"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

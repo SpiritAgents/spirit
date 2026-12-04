@@ -44,6 +44,18 @@ import type {
   AutomationTriggerValidation,
 } from "@spiritagent/automations/trigger-provider";
 
+import {
+  CONNECT_FORM_FIELD_KINDS,
+  PROVIDER_MANIFEST_CAPABILITIES,
+  type ConnectFormFieldKind,
+  type ConnectFormVisibleWhen,
+  type JsonPrimitive,
+  type ProviderConfigSchema,
+  type ProviderCredentialSlotDeclaration,
+  type ProviderImplementation,
+  type ProviderManifestCapability,
+} from "@spiritagent/provider";
+
 import { assertHostExtensionJsonValue } from "./extension-tab-values.js";
 import { clearBuiltInExtensionRemoved, noteBuiltInExtensionRemoved } from "./built-in/state.js";
 import { removePersonalRegistryEntry } from "./marketplace/personal.js";
@@ -87,13 +99,14 @@ export const SUPPORTED_HOST_EXTENSION_REQUESTED_CAPABILITIES = [
   "settings",
   "secret-storage",
   "automation-triggers",
-  "desktop-ui",
-  "desktop-composer-attachments",
+  "ui",
+  "composer-attachments",
   "desktop-webview-display",
   "desktop-webview-control",
   "desktop-webview-script",
   "desktop-webview-debugger",
   "cli-ui",
+  "provider",
   "mcp",
   "hooks",
   "skills",
@@ -130,12 +143,62 @@ export interface HostExtensionEvent {
   detail?: Record<string, unknown>;
 }
 
+export const SUPPORTED_HOST_EXTENSION_AUTHORIZATION_SCOPES = [
+  "extension",
+  "provider-instance",
+] as const;
+
+export type HostExtensionAuthorizationScope =
+  (typeof SUPPORTED_HOST_EXTENSION_AUTHORIZATION_SCOPES)[number];
+
 export interface HostExtensionAuthorizationDefinition {
   id: string;
   displayName: string;
   /** Handles initial authorization and subsequent credential management for this contribution. */
   action: string;
   secretSlots: string[];
+  /** Ownership scope: extension-wide (default) or per provider instance. */
+  scope?: HostExtensionAuthorizationScope;
+}
+
+export interface HostExtensionConnectFormSelectOption {
+  value: string;
+  label: string;
+  description?: string;
+}
+
+export interface HostExtensionConnectFormField {
+  key: string;
+  kind: ConnectFormFieldKind;
+  target: "config" | "credential";
+  label: string;
+  description?: string;
+  placeholder?: string;
+  required?: boolean;
+  default?: JsonPrimitive;
+  options?: HostExtensionConnectFormSelectOption[];
+  helpUrl?: string;
+  visibleWhen?: ConnectFormVisibleWhen;
+  envHint?: string;
+}
+
+export interface HostExtensionConnectForm {
+  fields: HostExtensionConnectFormField[];
+}
+
+export interface HostExtensionProviderContribution {
+  id: string;
+  displayName: string;
+  icon: { type: "file"; path: string; monochrome?: boolean };
+  featured?: boolean;
+  capabilities: ProviderManifestCapability[];
+  models: { catalog: boolean; manual: boolean };
+  credentialSlots: ProviderCredentialSlotDeclaration[];
+  configSchema?: ProviderConfigSchema;
+  connectForm: HostExtensionConnectForm;
+  authorization?: string;
+  setupView?: string;
+  catalogTtl?: string | number;
 }
 
 export interface HostExtensionAutomationTriggerDefinition extends AutomationTriggerContributionDefinition {
@@ -145,10 +208,16 @@ export interface HostExtensionAutomationTriggerDefinition extends AutomationTrig
 export interface HostExtensionContributionSet {
   automationTriggers?: HostExtensionAutomationTriggerDefinition[];
   authorizations?: HostExtensionAuthorizationDefinition[];
-  desktop?: HostExtensionDesktopContributionSet;
+  ui?: HostExtensionUiContributionSet;
   cli?: HostExtensionCliContributionSet;
+  providers?: HostExtensionProviderContribution[];
   /** Declared agent MCP contribution; files live at the package-root mcp.json. */
-  mcp?: Array<{ name: string; displayName: string; transport: "stdio" | "http" | "extension" }>;
+  mcp?: Array<{
+    name: string;
+    displayName: string;
+    transport: "stdio" | "http" | "extension";
+    requiresProviderInstance?: string;
+  }>;
   /** Declared agent hooks contribution; files live at the package-root hooks.json. */
   hooks?: Array<{ event: string; displayName: string }>;
   /** Declared skills contribution; files live under package-root skills/<name>/SKILL.md. */
@@ -237,13 +306,15 @@ export interface HostExtensionDesktopTabDefinition {
   authorization?: string;
 }
 
-export interface HostExtensionDesktopContributionSet {
+export interface HostExtensionUiContributionSet {
   css?: HostExtensionDesktopCssDefinition[];
   settingsPage?: HostExtensionDesktopSettingsPageDefinition;
   views?: HostExtensionDesktopViewDefinition[];
   tabs?: HostExtensionDesktopTabDefinition[];
   linkHandlers?: HostExtensionDesktopLinkHandlerDefinition[];
 }
+
+export type HostExtensionDesktopContributionSet = HostExtensionUiContributionSet;
 
 export const SUPPORTED_HOST_EXTENSION_CLI_UI_SLOTS = [
   "message.user",
@@ -393,10 +464,12 @@ export function composeExtensionId(sourceId: string, name: string): string {
 export interface HostExtensionRegistryEntry {
   /** Composite identity: `<sourceId>/<name>`. */
   id: string;
-  /** Install path relative to the host extensions directory: `<sourceId>/<name>`. */
+  /** Install path relative to the extensions directory: `<sourceId>/<name>`. */
   relativePath: string;
   installedAtUnixMs: number;
   archiveFileName?: string;
+  /** Deterministic SHA-256 content hash persisted for built-in unchanged skip gating. */
+  contentHash?: string;
 }
 
 export interface HostInstalledExtension {
@@ -404,16 +477,18 @@ export interface HostInstalledExtension {
   id: string;
   /** Owning marketplace source id. */
   sourceId: string;
-  /** Install path relative to the host extensions directory: `<sourceId>/<name>`. */
+  /** Install path relative to the extensions directory: `<sourceId>/<name>`. */
   relativePath: string;
   manifest: HostExtensionManifest;
   directoryPath: string;
   /** Path of the installed `.spirit/extension.json` dump. */
   manifestPath: string;
   installedAtUnixMs: number;
-  /** Enabled unless the per-host toggle state file disables this id; disabled extensions contribute nothing. */
+  /** Enabled unless the toggle state file disables this id; disabled extensions contribute nothing. */
   enabled: boolean;
   archiveFileName?: string;
+  /** Deterministic SHA-256 content hash recorded when installed (e.g. built-in extensions). */
+  contentHash?: string;
   installSource: HostExtensionInstallSource;
 }
 
@@ -426,6 +501,7 @@ export interface InstallPreparedExtensionDirectoryRequest {
   preparedDirectoryPath: string;
   fileName?: string;
   replaceExisting?: boolean;
+  contentHash?: string;
 }
 
 export interface RunExtensionRequest<THostApi> {
@@ -613,6 +689,8 @@ export interface HostActivatedExtension {
   onEvent?(event: HostExtensionEvent): Promise<void> | void;
   /** Factories for `contributes.mcp` entries with `transport: "extension"`. */
   mcpServers?: Record<string, HostExtensionMcpServerFactory>;
+  /** Provider implementations keyed by `contributes.providers[].id`. */
+  providers?: Record<string, ProviderImplementation>;
   dispose?(): Promise<void> | void;
 }
 
@@ -622,14 +700,31 @@ export interface HostExtensionMcpServer {
   close(): Promise<void>;
 }
 
-/** Called once per MCP client connection with an unbound host API. */
-export type HostExtensionMcpServerFactory = (context: { host: unknown }) => HostExtensionMcpServer;
+/** Called once per MCP client connection with an unbound host API and optional provider instances accessor. */
+export type HostExtensionMcpServerFactory = (context: {
+  host: unknown;
+  providerInstances?: unknown;
+}) => HostExtensionMcpServer;
 
 export interface CreateExtensionMcpServerRequest<THostApi> {
   extensionId: string;
   server: string;
   host: THostApi;
+  providerInstances?: unknown;
   logger?: Pick<Console, "error" | "log">;
+}
+
+export interface ActivateExtensionProviderRequest<THostApi = unknown> {
+  extensionId: string;
+  providerId: string;
+  host?: THostApi;
+  logger?: Pick<Console, "error" | "log">;
+}
+
+export interface ActivatedExtensionProvider {
+  extension: HostInstalledExtension;
+  implementation: ProviderImplementation;
+  lifecycleSignal: AbortSignal;
 }
 
 /** An `extension`-transport MCP server declared by an enabled extension. */
@@ -652,7 +747,8 @@ export interface DispatchExtensionEventRequest<THostApi> {
 
 export interface HostExtensionManager {
   getPaths(): ExtensionPaths;
-  list(): Promise<readonly HostInstalledExtension[]>;
+  list(options?: { locale?: string }): Promise<readonly HostInstalledExtension[]>;
+  get(id: string, options?: { locale?: string }): Promise<HostInstalledExtension | undefined>;
   importArchive(request: ImportExtensionArchiveRequest): Promise<HostInstalledExtension>;
   installPreparedDirectory(
     request: InstallPreparedExtensionDirectoryRequest,
@@ -666,6 +762,10 @@ export interface HostExtensionManager {
   createMcpServer<THostApi>(
     request: CreateExtensionMcpServerRequest<THostApi>,
   ): Promise<HostExtensionMcpServer>;
+  /** Activates the extension and returns one declared provider implementation. */
+  activateProvider<THostApi = unknown>(
+    request: ActivateExtensionProviderRequest<THostApi>,
+  ): Promise<ActivatedExtensionProvider>;
   openLink<THostApi>(
     request: InvokeExtensionActionRequest<THostApi> & { url: string; sourceTabId?: string },
   ): Promise<boolean>;
@@ -706,8 +806,20 @@ export function createHostExtensionManager(
     getPaths() {
       return resolveExtensionPaths(context);
     },
-    async list() {
-      return listInstalledExtensions(context);
+    async list(options) {
+      return listInstalledExtensions(
+        options?.locale ? { ...context, locale: options.locale } : context,
+      );
+    },
+    async get(id, options) {
+      const normalizedId = id.trim();
+      if (!normalizedId) {
+        return undefined;
+      }
+      const installed = await listInstalledExtensions(
+        options?.locale ? { ...context, locale: options.locale } : context,
+      );
+      return installed.find((item) => item.id === normalizedId);
     },
     async importArchive(request) {
       return importExtensionArchive(context, request);
@@ -755,12 +867,45 @@ export function createHostExtensionManager(
       if (!factory) {
         throw new Error(`The extension does not export mcpServers.${request.server}: ${target.id}`);
       }
-      return factory({ host: bindHostForExtension(request.host, target.id) });
+      return factory({
+        host: bindHostForExtension(request.host, target.id),
+        ...(request.providerInstances !== undefined
+          ? { providerInstances: request.providerInstances }
+          : {}),
+      });
+    },
+    async activateProvider(request) {
+      const target = await requireInstalledExtension(context, request.extensionId);
+      if (!target.enabled) {
+        throw new Error(`The extension is disabled: ${target.id}`);
+      }
+      const declared = target.manifest.contributes?.providers?.some(
+        (entry) => entry.id === request.providerId,
+      );
+      if (!declared) {
+        throw new Error(`The extension does not contribute provider: ${request.providerId}`);
+      }
+      const entry = await ensureActivatedExtension(target, activatedExtensions, stateStore, {
+        host: request.host ?? {},
+        ...(request.logger ? { logger: request.logger } : {}),
+        log: (message) => request.logger?.log(`[extension:${target.id}] ${message}`),
+      });
+      const implementation = entry.activatedExtension?.providers?.[request.providerId];
+      if (!implementation) {
+        throw new Error(
+          `The extension does not export providers.${request.providerId}: ${target.id}`,
+        );
+      }
+      return {
+        extension: target,
+        implementation,
+        lifecycleSignal: entry.lifecycle.signal,
+      };
     },
     async openLink(request) {
       const target = await requireInstalledExtension(context, request.extensionId);
       if (!target.enabled) return false;
-      const contribution = target.manifest.contributes?.desktop?.linkHandlers?.find(
+      const contribution = target.manifest.contributes?.ui?.linkHandlers?.find(
         (item) => item.id === request.actionId,
       );
       if (!contribution || !matchLinkHandlerOrigin(contribution.origins, new URL(request.url)))
@@ -846,18 +991,85 @@ interface ActivatedExtensionCacheEntry {
   dispose?: HostActivatedExtension["dispose"];
 }
 
+interface ExtensionManifestIndexCacheEntry {
+  cacheKey: string;
+  extensions: readonly HostInstalledExtension[];
+}
+
+const extensionManifestIndexCache = new Map<string, ExtensionManifestIndexCacheEntry>();
+
+/** Clear cached installed-extension listings for a specific extensionsDir (or all dirs when omitted). */
+export function invalidateExtensionManifestCache(extensionsDir?: string): void {
+  if (!extensionsDir) {
+    extensionManifestIndexCache.clear();
+    return;
+  }
+  const normalized = path.resolve(extensionsDir);
+  for (const key of extensionManifestIndexCache.keys()) {
+    if (key.startsWith(`${normalized}\0`)) {
+      extensionManifestIndexCache.delete(key);
+    }
+  }
+}
+
+async function readPathMtimeSignature(filePath: string): Promise<string> {
+  try {
+    const info = await stat(filePath);
+    return `${info.mtimeMs}:${info.size}`;
+  } catch {
+    return "-1";
+  }
+}
+
+async function buildExtensionListCacheKey(
+  paths: ExtensionPaths,
+  locale: string | undefined,
+): Promise<{ bucketKey: string; cacheKey: string }> {
+  const normalizedDir = path.resolve(paths.extensionsDir);
+  const [registrySig, stateSig, dirSig] = await Promise.all([
+    readPathMtimeSignature(paths.extensionsIndexFile),
+    readPathMtimeSignature(paths.extensionsStateFile),
+    readPathMtimeSignature(paths.extensionsDir),
+  ]);
+  const sourceEntries = await readdir(paths.extensionsDir, { withFileTypes: true }).catch(
+    () => [] as Dirent[],
+  );
+  const sourceDirs = sourceEntries
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+    .map((entry) => entry.name)
+    .sort((left, right) => left.localeCompare(right, "en"));
+  const sourceSigs = await Promise.all(
+    sourceDirs.map(
+      async (name) =>
+        `${name}=${await readPathMtimeSignature(path.join(paths.extensionsDir, name))}`,
+    ),
+  );
+  const normalizedLocale = locale ?? "";
+  return {
+    bucketKey: `${normalizedDir}\0${normalizedLocale}`,
+    cacheKey: `${normalizedDir}\0${normalizedLocale}\0${registrySig}\0${stateSig}\0${dirSig}\0${sourceSigs.join(",")}`,
+  };
+}
+
 export async function listInstalledExtensions(
   context: ExtensionManagementContext,
 ): Promise<readonly HostInstalledExtension[]> {
   const paths = resolveExtensionPaths(context);
   await ensureExtensionDirectories(paths);
 
+  const locale = resolveExtensionContextLocale(context.locale);
+  const { bucketKey, cacheKey } = await buildExtensionListCacheKey(paths, locale);
+  const cached = extensionManifestIndexCache.get(bucketKey);
+  if (cached && cached.cacheKey === cacheKey) {
+    return cached.extensions;
+  }
+
   const registryEntries = await loadExtensionRegistry(paths.extensionsIndexFile);
   const toggleState = await loadToggleState(paths.extensionsStateFile);
   const enabledOverrides = toggleState.enabledOverrides ?? {};
   const installed: HostInstalledExtension[] = [];
 
-  // Install layout: extensions/<host>/<sourceId>/<name>/ — same-name
+  // Install layout: extensions/<sourceId>/<name>/ — same-name
   // extensions from different sources coexist without overwriting each other.
   const sourceEntries = await readdir(paths.extensionsDir, { withFileTypes: true });
   for (const sourceEntry of sourceEntries) {
@@ -881,11 +1093,7 @@ export async function listInstalledExtensions(
       }
 
       try {
-        const manifest = await readInstalledExtensionDump(
-          dumpPath,
-          directoryPath,
-          resolveExtensionContextLocale(context.locale),
-        );
+        const manifest = await readInstalledExtensionDump(dumpPath, directoryPath, locale);
         const registryEntry = registryEntries.get(manifest.id);
         const installedAtUnixMs =
           registryEntry?.installedAtUnixMs ?? Math.trunc((await stat(directoryPath)).mtimeMs);
@@ -902,6 +1110,7 @@ export async function listInstalledExtensions(
           ...(registryEntry?.archiveFileName
             ? { archiveFileName: registryEntry.archiveFileName }
             : {}),
+          ...(registryEntry?.contentHash ? { contentHash: registryEntry.contentHash } : {}),
           installSource: installSourceForSourceId(manifest.sourceId),
         });
       } catch {
@@ -913,7 +1122,7 @@ export async function listInstalledExtensions(
   installed.sort((left, right) => {
     const byName = left.manifest.displayName.localeCompare(
       right.manifest.displayName,
-      resolveExtensionContextLocale(context.locale) ?? "en",
+      locale ?? "en",
     );
     if (byName !== 0) {
       return byName;
@@ -921,33 +1130,8 @@ export async function listInstalledExtensions(
     return left.id.localeCompare(right.id, "en");
   });
 
-  const nextRegistryEntries = installed.map((item) => toExtensionRegistryEntry(item));
-
-  await saveExtensionRegistryIfChanged(
-    paths.extensionsIndexFile,
-    registryEntries,
-    nextRegistryEntries,
-  );
-
+  extensionManifestIndexCache.set(bucketKey, { cacheKey, extensions: installed });
   return installed;
-}
-
-function assertExtensionImportAllowedForHost(
-  manifest: HostExtensionManifest,
-  hostKind: ExtensionHostKind,
-): void {
-  const allowed = manifest.supportedHosts;
-  if (allowed.includes(hostKind)) {
-    return;
-  }
-  const hostLabel: Record<ExtensionHostKind, string> = {
-    cli: "CLI",
-    desktop: "Desktop",
-  };
-  const listed = allowed.map((entry) => hostLabel[entry] ?? entry).join(", ");
-  throw new Error(
-    `This extension cannot be installed on the current host: current host is ${hostLabel[hostKind]}, but the extension only supports ${listed}.`,
-  );
 }
 
 export async function importExtensionArchive(
@@ -1031,7 +1215,6 @@ export async function installPreparedExtensionDirectory(
   await ensureExtensionDirectories(paths);
 
   const manifest = await readPreparedExtensionManifestDirectory(preparedDirectoryPath);
-  assertExtensionImportAllowedForHost(manifest, context.hostKind);
   const relativePath = `${manifest.sourceId}/${manifest.name}`;
   const sourceDirectory = path.join(paths.extensionsDir, manifest.sourceId);
   const targetDirectory = path.join(paths.extensionsDir, relativePath);
@@ -1120,6 +1303,7 @@ export async function installPreparedExtensionDirectory(
   }
 
   const installedAtUnixMs = Date.now();
+  const contentHash = request.contentHash?.trim() || undefined;
   const nextRegistryEntries = [
     ...Array.from(registryEntries.values()).filter((entry) => entry.id !== manifest.id),
     {
@@ -1127,9 +1311,11 @@ export async function installPreparedExtensionDirectory(
       relativePath,
       installedAtUnixMs,
       ...(request.fileName?.trim() ? { archiveFileName: request.fileName.trim() } : {}),
+      ...(contentHash ? { contentHash } : {}),
     },
   ];
   await writeExtensionRegistry(paths.extensionsIndexFile, nextRegistryEntries);
+  invalidateExtensionManifestCache(paths.extensionsDir);
 
   const toggleState = await loadToggleState(paths.extensionsStateFile);
   if (manifest.sourceId === BUILT_IN_MARKETPLACE_SOURCE_ID) {
@@ -1145,6 +1331,7 @@ export async function installPreparedExtensionDirectory(
     installedAtUnixMs,
     enabled: toggleState.enabledOverrides?.[manifest.id] ?? true,
     ...(request.fileName?.trim() ? { archiveFileName: request.fileName.trim() } : {}),
+    ...(contentHash ? { contentHash } : {}),
     installSource: installSourceForSourceId(manifest.sourceId),
   };
 }
@@ -1211,6 +1398,7 @@ export async function removeInstalledExtension(
   if (target.sourceId === PERSONAL_MARKETPLACE_SOURCE_ID) {
     await removePersonalRegistryEntry(context.spiritDataDir, target.manifest.name);
   }
+  invalidateExtensionManifestCache(paths.extensionsDir);
 }
 
 export async function setExtensionEnabled(
@@ -1238,6 +1426,7 @@ export async function setExtensionEnabled(
     enabledOverrides[normalizedId] = false;
   }
   await saveToggleState(paths.extensionsStateFile, { enabledOverrides });
+  invalidateExtensionManifestCache(paths.extensionsDir);
 }
 
 export async function runInstalledExtension<THostApi>(
@@ -1470,9 +1659,7 @@ async function invokeExtensionPageRequest<THostApi>(
     throw new Error(`The extension is disabled: ${target.id}`);
   }
   const contribution = (
-    kind === "tab"
-      ? target.manifest.contributes?.desktop?.tabs
-      : target.manifest.contributes?.desktop?.views
+    kind === "tab" ? target.manifest.contributes?.ui?.tabs : target.manifest.contributes?.ui?.views
   )?.find((entry) => entry.id === request.contributionId);
   if (!contribution) {
     throw new Error(`The extension does not declare the ${kind}: ${request.contributionId}`);
@@ -1536,6 +1723,10 @@ export async function loadExtensionAuthorizationConfigurations(
   const extension = await requireInstalledExtension(context, id);
   const result: Record<string, boolean> = {};
   for (const authorization of extension.manifest.contributes?.authorizations ?? []) {
+    if (authorization.secretSlots.length === 0) {
+      result[authorization.id] = false;
+      continue;
+    }
     const configured = await Promise.all(
       authorization.secretSlots.map((key) => hasExtensionSecret(stateStore, extension.id, key)),
     );
@@ -1585,10 +1776,6 @@ export async function dispatchExtensionEvent<THostApi>(
       await activated.onEvent?.(request.event);
     } catch (error) {
       request.logger?.error(`[extension:${extension.id}] event failed`, error);
-      throw new Error(
-        `Extension event execution failed: ${extension.manifest.displayName} (${error instanceof Error ? error.message : String(error)})`,
-        { cause: error },
-      );
     }
   }
 }
@@ -2154,10 +2341,10 @@ async function parseExtensionManifestFields(
     dump.manifest.supportedHosts,
     "manifest.supportedHosts",
   );
-  if (
-    (contributes?.authorizations?.length ?? 0) > 0 &&
-    !requestedCapabilities.includes("secret-storage")
-  ) {
+  const requiresExtensionSecretStorage = (contributes?.authorizations ?? []).some(
+    (auth) => (auth.scope ?? "extension") !== "provider-instance" || auth.secretSlots.length > 0,
+  );
+  if (requiresExtensionSecretStorage && !requestedCapabilities.includes("secret-storage")) {
     throw new Error("Authorization contributions require the secret-storage capability.");
   }
   if (
@@ -2165,6 +2352,20 @@ async function parseExtensionManifestFields(
     !requestedCapabilities.includes("automation-triggers")
   ) {
     throw new Error("Automation trigger contributions require the automation-triggers capability.");
+  }
+  const hasProviderContribution = (contributes?.providers?.length ?? 0) > 0;
+  const hasProviderCapability = requestedCapabilities.includes("provider");
+  if (hasProviderContribution && !hasProviderCapability) {
+    throw new Error("Provider contributions require the provider capability.");
+  }
+  if (hasProviderCapability && !hasProviderContribution) {
+    throw new Error("The provider capability requires contributes.providers.");
+  }
+  if (
+    (hasProviderContribution || hasProviderCapability) &&
+    activationEvents.includes("onStartup")
+  ) {
+    throw new Error('Provider extensions must not declare "onStartup" in activationEvents.');
   }
   for (const authorization of contributes?.authorizations ?? []) {
     for (const key of authorization.secretSlots) {
@@ -2176,7 +2377,7 @@ async function parseExtensionManifestFields(
     }
   }
 
-  for (const tab of contributes?.desktop?.tabs ?? []) {
+  for (const tab of contributes?.ui?.tabs ?? []) {
     if (
       tab.authorization &&
       !contributes?.authorizations?.some((item) => item.id === tab.authorization)
@@ -2191,6 +2392,33 @@ async function parseExtensionManifestFields(
       throw new Error(
         `Automation trigger ${trigger.id} references an unknown authorization: ${trigger.authorization}`,
       );
+    }
+  }
+  for (const provider of contributes?.providers ?? []) {
+    if (provider.setupView) {
+      if (!provider.connectForm) {
+        throw new Error(`Provider ${provider.id} setupView requires connectForm to be declared.`);
+      }
+      if (!contributes?.ui?.views?.some((view) => view.id === provider.setupView)) {
+        throw new Error(
+          `Provider ${provider.id} setupView references an undeclared view: ${provider.setupView}`,
+        );
+      }
+    }
+    if (provider.authorization) {
+      const auth = contributes?.authorizations?.find(
+        (entry) => entry.id === provider.authorization,
+      );
+      if (!auth) {
+        throw new Error(
+          `Provider ${provider.id} references an undeclared authorization: ${provider.authorization}`,
+        );
+      }
+      if ((auth.scope ?? "extension") !== "provider-instance") {
+        throw new Error(
+          `Provider ${provider.id} authorization "${provider.authorization}" must declare scope "provider-instance".`,
+        );
+      }
     }
   }
 
@@ -2250,20 +2478,6 @@ async function loadExtensionRegistry(
   }
 }
 
-async function saveExtensionRegistryIfChanged(
-  filePath: string,
-  currentEntries: ReadonlyMap<string, HostExtensionRegistryEntry>,
-  nextEntries: readonly HostExtensionRegistryEntry[],
-): Promise<void> {
-  const currentJson = serializeRegistry(Array.from(currentEntries.values()));
-  const nextJson = serializeRegistry(nextEntries);
-  if (currentJson === nextJson) {
-    return;
-  }
-
-  await writeFileAtomic(filePath, nextJson);
-}
-
 async function writeExtensionRegistry(
   filePath: string,
   entries: readonly HostExtensionRegistryEntry[],
@@ -2279,7 +2493,7 @@ function serializeRegistry(entries: readonly HostExtensionRegistryEntry[]): stri
 function toExtensionRegistryEntry(
   item: Pick<
     HostInstalledExtension,
-    "id" | "relativePath" | "installedAtUnixMs" | "archiveFileName"
+    "id" | "relativePath" | "installedAtUnixMs" | "archiveFileName" | "contentHash"
   >,
 ): HostExtensionRegistryEntry {
   return {
@@ -2287,6 +2501,7 @@ function toExtensionRegistryEntry(
     relativePath: item.relativePath,
     installedAtUnixMs: item.installedAtUnixMs,
     ...(item.archiveFileName ? { archiveFileName: item.archiveFileName } : {}),
+    ...(item.contentHash ? { contentHash: item.contentHash } : {}),
   };
 }
 
@@ -2440,8 +2655,10 @@ function resolveActivatedExtension(value: unknown): HostActivatedExtension | und
     typeof value.onWebViewEvent === "function" ? value.onWebViewEvent : undefined;
   const dispose = typeof value.dispose === "function" ? value.dispose : undefined;
   const mcpServers = resolveActivatedMcpServers(value.mcpServers);
+  const providers = resolveActivatedProviders(value.providers);
   if (
     !mcpServers &&
+    !providers &&
     !actions &&
     !automationTriggers &&
     !systemPrompt &&
@@ -2473,7 +2690,21 @@ function resolveActivatedExtension(value: unknown): HostActivatedExtension | und
       : {},
     dispose ? { dispose: dispose as HostActivatedExtension["dispose"] } : {},
     mcpServers ? { mcpServers } : {},
+    providers ? { providers } : {},
   ) as HostActivatedExtension;
+}
+
+function resolveActivatedProviders(value: unknown): HostActivatedExtension["providers"] {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const entries = Object.entries(value).filter(
+    ([, implementation]) =>
+      isRecord(implementation) && typeof implementation.createInstance === "function",
+  );
+  return entries.length > 0
+    ? (Object.fromEntries(entries) as HostActivatedExtension["providers"])
+    : undefined;
 }
 
 function resolveActivatedMcpServers(value: unknown): HostActivatedExtension["mcpServers"] {
@@ -2486,18 +2717,38 @@ function resolveActivatedMcpServers(value: unknown): HostActivatedExtension["mcp
     : undefined;
 }
 
-/** Extension-hosted MCP servers of the enabled extensions that support `hostKind`. */
+export interface CollectHostedMcpServerTargetsOptions {
+  /**
+   * Optional predicate checked for `contributes.mcp[]` entries that declare
+   * `requiresProviderInstance`; when omitted or returning false, those MCP
+   * servers are not exposed.
+   */
+  isProviderInstanceConfigured?: (extensionId: string, providerId: string) => boolean;
+}
+
+/** Extension-hosted MCP servers of enabled extensions, gated on provider-instance requirements. */
 export function collectHostedMcpServerTargets(
   extensions: readonly Pick<HostInstalledExtension, "id" | "enabled" | "manifest">[],
-  hostKind: ExtensionHostKind,
+  options?: CollectHostedMcpServerTargetsOptions,
 ): HostExtensionMcpServerTarget[] {
   return extensions
-    .filter(
-      (extension) => extension.enabled && extension.manifest.supportedHosts.includes(hostKind),
-    )
+    .filter((extension) => extension.enabled)
     .flatMap((extension) =>
       (extension.manifest.contributes?.mcp ?? [])
-        .filter((entry) => entry.transport === "extension")
+        .filter((entry) => {
+          if (entry.transport !== "extension") {
+            return false;
+          }
+          if (entry.requiresProviderInstance) {
+            return (
+              options?.isProviderInstanceConfigured?.(
+                extension.id,
+                entry.requiresProviderInstance,
+              ) === true
+            );
+          }
+          return true;
+        })
         .map((entry) => ({ extensionId: extension.id, server: entry.name })),
     );
 }
@@ -2687,12 +2938,9 @@ async function optionalContributionSetField(
     `${fieldPrefix}.automationTriggers`,
     text,
   );
-  const desktop = optionalDesktopContributionSetField(
-    value.desktop,
-    `${fieldPrefix}.desktop`,
-    text,
-  );
+  const ui = optionalDesktopContributionSetField(value.ui, `${fieldPrefix}.ui`, text);
   const cli = await optionalCliContributionSetField(value.cli, options, `${fieldPrefix}.cli`);
+  const providers = optionalProvidersField(value.providers, `${fieldPrefix}.providers`, text);
   const mcp = optionalMcpPresentationField(value.mcp, `${fieldPrefix}.mcp`, text);
   const hooks = optionalHookPresentationField(value.hooks, `${fieldPrefix}.hooks`, text);
   const skills = optionalSkillPresentationField(value.skills, `${fieldPrefix}.skills`, text);
@@ -2700,8 +2948,9 @@ async function optionalContributionSetField(
   if (
     authorizations.length === 0 &&
     automationTriggers.length === 0 &&
-    !desktop &&
+    !ui &&
     !cli &&
+    providers.length === 0 &&
     mcp.length === 0 &&
     hooks.length === 0 &&
     skills.length === 0 &&
@@ -2713,8 +2962,9 @@ async function optionalContributionSetField(
   return {
     ...(authorizations.length > 0 ? { authorizations } : {}),
     ...(automationTriggers.length > 0 ? { automationTriggers } : {}),
-    ...(desktop ? { desktop } : {}),
+    ...(ui ? { ui } : {}),
     ...(cli ? { cli } : {}),
+    ...(providers.length > 0 ? { providers } : {}),
     ...(mcp.length > 0 ? { mcp } : {}),
     ...(hooks.length > 0 ? { hooks } : {}),
     ...(skills.length > 0 ? { skills } : {}),
@@ -2802,8 +3052,13 @@ function optionalAuthorizationsField(
     if (!EXTENSION_FIELD_KEY_PATTERN.test(id) || !EXTENSION_FIELD_KEY_PATTERN.test(action)) {
       throw new Error(`Extension field ${field} has an invalid id or action.`);
     }
+    const scope = optionalEnumField(
+      entry.scope,
+      `${field}.scope`,
+      SUPPORTED_HOST_EXTENSION_AUTHORIZATION_SCOPES,
+    );
     const secretSlots = optionalSecretSlotsField(entry.secretSlots, `${field}.secretSlots`);
-    if (secretSlots.length === 0) {
+    if (scope !== "provider-instance" && secretSlots.length === 0) {
       throw new Error(`Extension field ${field}.secretSlots must not be empty.`);
     }
     return {
@@ -2811,12 +3066,285 @@ function optionalAuthorizationsField(
       displayName: text(entry.displayName, `${field}.displayName`),
       action,
       secretSlots,
+      ...(scope ? { scope } : {}),
     };
   });
   if (new Set(authorizations.map((entry) => entry.id)).size !== authorizations.length) {
     throw new Error(`Extension field ${fieldPrefix} must not contain duplicate ids.`);
   }
   return authorizations;
+}
+
+function optionalProvidersField(
+  value: unknown,
+  fieldPrefix: string,
+  text: ExtensionLocalizedField,
+): HostExtensionProviderContribution[] {
+  if (value === undefined || value === null) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    throw new Error(`Extension field ${fieldPrefix} must be an array.`);
+  }
+  const providers = value.map((entry, index) =>
+    parseProviderContribution(entry, `${fieldPrefix}[${index}]`, text),
+  );
+  if (new Set(providers.map((entry) => entry.id)).size !== providers.length) {
+    throw new Error(`Extension field ${fieldPrefix} must not contain duplicate ids.`);
+  }
+  return providers;
+}
+
+function parseProviderContribution(
+  value: unknown,
+  field: string,
+  text: ExtensionLocalizedField,
+): HostExtensionProviderContribution {
+  if (!isRecord(value)) {
+    throw new Error(`Extension field ${field} must be an object.`);
+  }
+  const id = stringField(value.id, `${field}.id`);
+  if (!EXTENSION_FIELD_KEY_PATTERN.test(id)) {
+    throw new Error(`Extension field ${field}.id is invalid: ${id}`);
+  }
+  const displayName = text(value.displayName, `${field}.displayName`);
+  const icon = parseProviderFileIcon(value.icon, `${field}.icon`);
+  if (value.featured !== undefined && typeof value.featured !== "boolean") {
+    throw new Error(`Extension field ${field}.featured must be a boolean.`);
+  }
+  const featured = value.featured;
+
+  if (!Array.isArray(value.capabilities) || value.capabilities.length === 0) {
+    throw new Error(`Extension field ${field}.capabilities must be a non-empty array.`);
+  }
+  const capabilities: ProviderManifestCapability[] = [];
+  for (const [capIndex, rawCap] of value.capabilities.entries()) {
+    const cap = enumField(
+      rawCap,
+      `${field}.capabilities[${capIndex}]`,
+      PROVIDER_MANIFEST_CAPABILITIES,
+    );
+    if (!capabilities.includes(cap)) {
+      capabilities.push(cap);
+    }
+  }
+
+  if (!isRecord(value.models)) {
+    throw new Error(`Extension field ${field}.models must be an object.`);
+  }
+  if (typeof value.models.catalog !== "boolean") {
+    throw new Error(`Extension field ${field}.models.catalog must be a boolean.`);
+  }
+  if (typeof value.models.manual !== "boolean") {
+    throw new Error(`Extension field ${field}.models.manual must be a boolean.`);
+  }
+  const models = { catalog: value.models.catalog, manual: value.models.manual };
+
+  const credentialSlots = parseProviderCredentialSlots(
+    value.credentialSlots,
+    `${field}.credentialSlots`,
+  );
+
+  let configSchema: ProviderConfigSchema | undefined;
+  if (value.configSchema !== undefined) {
+    const rawSchema = schemaField(value.configSchema, `${field}.configSchema`);
+    if (rawSchema.type !== "object") {
+      throw new Error(`Extension field ${field}.configSchema.type must be "object".`);
+    }
+    assertNoSchemaReferences(rawSchema, `${field}.configSchema`);
+    configSchema = rawSchema as unknown as ProviderConfigSchema;
+  }
+
+  const connectForm = parseProviderConnectForm(value.connectForm, `${field}.connectForm`, text);
+  const authorization = optionalStringField(value.authorization);
+  const setupView = optionalStringField(value.setupView);
+  const catalogTtl = parseCatalogTtlField(value.catalogTtl, `${field}.catalogTtl`);
+
+  return {
+    id,
+    displayName,
+    icon,
+    ...(featured !== undefined ? { featured } : {}),
+    capabilities,
+    models,
+    credentialSlots,
+    ...(configSchema ? { configSchema } : {}),
+    connectForm,
+    ...(authorization ? { authorization } : {}),
+    ...(setupView ? { setupView } : {}),
+    ...(catalogTtl !== undefined ? { catalogTtl } : {}),
+  };
+}
+
+function parseCatalogTtlField(value: unknown, field: string): string | number | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (typeof value === "number") {
+    return optionalPositiveNumberField(value, field);
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    const match = /^(\d+(?:\.\d+)?)\s*(ms|s|m|h|d)$/iu.exec(trimmed);
+    if (match && Number(match[1]) > 0) {
+      return trimmed;
+    }
+    throw new Error(
+      `Extension field ${field} must be a positive duration string (e.g. "24h") or number.`,
+    );
+  }
+  throw new Error(
+    `Extension field ${field} must be a positive duration string (e.g. "24h") or number.`,
+  );
+}
+
+function parseProviderFileIcon(
+  value: unknown,
+  fieldPrefix: string,
+): { type: "file"; path: string; monochrome?: boolean } {
+  const icon = parseDesktopTabIcon(value, fieldPrefix);
+  if (icon.type !== "file") {
+    throw new Error(`Extension field ${fieldPrefix}.type must be "file".`);
+  }
+  return icon;
+}
+
+function parseProviderCredentialSlots(
+  value: unknown,
+  fieldPrefix: string,
+): ProviderCredentialSlotDeclaration[] {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    throw new Error(`Extension field ${fieldPrefix} must be an array.`);
+  }
+  const slots = value.map((entry, index) => {
+    const field = `${fieldPrefix}[${index}]`;
+    if (!isRecord(entry)) {
+      throw new Error(`Extension field ${field} must be an object.`);
+    }
+    const key = stringField(entry.key, `${field}.key`);
+    if (!EXTENSION_SECRET_SLOT_KEY_PATTERN.test(key)) {
+      throw new Error(`Invalid provider credential slot key: ${key}`);
+    }
+    const envHint = optionalStringField(entry.envHint);
+    if (entry.required !== undefined && typeof entry.required !== "boolean") {
+      throw new Error(`Extension field ${field}.required must be a boolean.`);
+    }
+    return {
+      key,
+      ...(envHint ? { envHint } : {}),
+      ...(entry.required !== undefined ? { required: entry.required } : {}),
+    };
+  });
+  if (new Set(slots.map((slot) => slot.key)).size !== slots.length) {
+    throw new Error(`Extension field ${fieldPrefix} must not contain duplicate slot keys.`);
+  }
+  return slots;
+}
+
+function isJsonPrimitive(value: unknown): value is JsonPrimitive {
+  return (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "boolean" ||
+    (typeof value === "number" && Number.isFinite(value))
+  );
+}
+
+function parseProviderConnectForm(
+  value: unknown,
+  fieldPrefix: string,
+  text: ExtensionLocalizedField,
+): HostExtensionConnectForm {
+  if (!isRecord(value) || !Array.isArray(value.fields)) {
+    throw new Error(`Extension field ${fieldPrefix} must be an object with a fields array.`);
+  }
+  const fields: HostExtensionConnectFormField[] = value.fields.map((entry, index) => {
+    const field = `${fieldPrefix}.fields[${index}]`;
+    if (!isRecord(entry)) {
+      throw new Error(`Extension field ${field} must be an object.`);
+    }
+    const key = stringField(entry.key, `${field}.key`);
+    if (!EXTENSION_SECRET_SLOT_KEY_PATTERN.test(key)) {
+      throw new Error(`Invalid connectForm field key: ${key}`);
+    }
+    const kind = enumField(entry.kind, `${field}.kind`, CONNECT_FORM_FIELD_KINDS);
+    const target = enumField(entry.target, `${field}.target`, ["config", "credential"] as const);
+    const label = text(entry.label, `${field}.label`);
+    const description =
+      entry.description === undefined ? undefined : text(entry.description, `${field}.description`);
+    const placeholder =
+      entry.placeholder === undefined ? undefined : text(entry.placeholder, `${field}.placeholder`);
+    if (entry.required !== undefined && typeof entry.required !== "boolean") {
+      throw new Error(`Extension field ${field}.required must be a boolean.`);
+    }
+    if (entry.default !== undefined && !isJsonPrimitive(entry.default)) {
+      throw new Error(`Extension field ${field}.default must be a JSON primitive.`);
+    }
+    let options: HostExtensionConnectFormSelectOption[] | undefined;
+    if (entry.options !== undefined) {
+      if (!Array.isArray(entry.options)) {
+        throw new Error(`Extension field ${field}.options must be an array.`);
+      }
+      options = entry.options.map((opt, optIndex) => {
+        const optField = `${field}.options[${optIndex}]`;
+        if (!isRecord(opt)) {
+          throw new Error(`Extension field ${optField} must be an object.`);
+        }
+        return {
+          value: stringField(opt.value, `${optField}.value`),
+          label: text(opt.label, `${optField}.label`),
+          ...(opt.description === undefined
+            ? {}
+            : { description: text(opt.description, `${optField}.description`) }),
+        };
+      });
+    }
+    const helpUrl = optionalStringField(entry.helpUrl);
+    const envHint = optionalStringField(entry.envHint);
+    let visibleWhen: ConnectFormVisibleWhen | undefined;
+    if (entry.visibleWhen !== undefined) {
+      if (!isRecord(entry.visibleWhen)) {
+        throw new Error(`Extension field ${field}.visibleWhen must be an object.`);
+      }
+      const refField = stringField(entry.visibleWhen.field, `${field}.visibleWhen.field`);
+      if (entry.visibleWhen.equals !== undefined && !isJsonPrimitive(entry.visibleWhen.equals)) {
+        throw new Error(`Extension field ${field}.visibleWhen.equals must be a JSON primitive.`);
+      }
+      if (
+        entry.visibleWhen.in !== undefined &&
+        (!Array.isArray(entry.visibleWhen.in) || !entry.visibleWhen.in.every(isJsonPrimitive))
+      ) {
+        throw new Error(
+          `Extension field ${field}.visibleWhen.in must be an array of JSON primitives.`,
+        );
+      }
+      visibleWhen = {
+        field: refField,
+        ...(entry.visibleWhen.equals !== undefined ? { equals: entry.visibleWhen.equals } : {}),
+        ...(entry.visibleWhen.in !== undefined
+          ? { in: entry.visibleWhen.in as JsonPrimitive[] }
+          : {}),
+      };
+    }
+    return {
+      key,
+      kind,
+      target,
+      label,
+      ...(description ? { description } : {}),
+      ...(placeholder ? { placeholder } : {}),
+      ...(entry.required !== undefined ? { required: entry.required } : {}),
+      ...(entry.default !== undefined ? { default: entry.default } : {}),
+      ...(options ? { options } : {}),
+      ...(helpUrl ? { helpUrl } : {}),
+      ...(visibleWhen ? { visibleWhen } : {}),
+      ...(envHint ? { envHint } : {}),
+    };
+  });
+  return { fields };
 }
 
 function optionalMcpPresentationField(
@@ -2833,10 +3361,12 @@ function optionalMcpPresentationField(
       "http",
       "extension",
     ] as const);
+    const requiresProviderInstance = optionalStringField(entry.requiresProviderInstance);
     return {
       name: stringField(entry.name, `${field}.name`),
       displayName: text(entry.displayName, `${field}.displayName`),
       transport,
+      ...(requiresProviderInstance ? { requiresProviderInstance } : {}),
     };
   });
 }

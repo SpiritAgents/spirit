@@ -1,0 +1,44 @@
+{
+  "metadata": {
+    "displayName": "Amazon Bedrock",
+    "description": "Use qualquer modelo pelo Amazon Bedrock.",
+    "keywords": {
+      "bedrock": "bedrock",
+      "aws": "aws",
+      "provider": "provedor"
+    }
+  },
+  "provider": {
+    "displayName": "Amazon Bedrock",
+    "fields": {
+      "authMode": {
+        "label": "Modo de Autenticação",
+        "description": "Escolha como autenticar requisições ao Amazon Bedrock.",
+        "options": {
+          "iam": "Chaves de Acesso IAM",
+          "bearer": "Token de API Bearer"
+        }
+      },
+      "awsRegion": {
+        "label": "Região AWS",
+        "description": "Região da AWS que hospeda seus endpoints do Bedrock.",
+        "placeholder": "us-east-1"
+      },
+      "accessKeyId": {
+        "label": "ID da Chave de Acesso",
+        "description": "ID da chave de acesso IAM para assinatura SigV4.",
+        "placeholder": "AKIA"
+      },
+      "secretAccessKey": {
+        "label": "Chave de Acesso Secreta",
+        "description": "Chave de acesso secreta IAM para assinatura SigV4.",
+        "placeholder": "Digite a chave secreta"
+      },
+      "bearerToken": {
+        "label": "Token Bearer",
+        "description": "Chave de API do Amazon Bedrock para autenticação Bearer.",
+        "placeholder": "Digite o token Bearer"
+      }
+    }
+  }
+}

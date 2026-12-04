@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Modal",
+    "description": "Beliebige Modelle über die Modal-API verwenden.",
+    "keywords": {
+      "modal": "modal",
+      "inference": "inferenz",
+      "provider": "anbieter"
+    }
+  },
+  "provider": {
+    "displayName": "Modal",
+    "fields": {
+      "apiKey": {
+        "label": "API-Schlüssel",
+        "description": "Ihr Modal-API-Schlüssel.",
+        "placeholder": "API-Schlüssel eingeben"
+      }
+    }
+  }
+}

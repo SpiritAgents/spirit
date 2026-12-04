@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "displayName": "Kimi Code",
+    "description": "Kimi 구독으로 Kimi 모델을 사용합니다.",
+    "keywords": {
+      "kimi": "kimi",
+      "coding": "코딩",
+      "provider": "공급자"
+    }
+  },
+  "provider": {
+    "displayName": "Kimi Code",
+    "fields": {
+      "site": {
+        "label": "API 리전",
+        "description": "Kimi Code의 리전별 API 엔드포인트를 선택합니다.",
+        "options": {
+          "intl": "국제 (api.kimi.ai)",
+          "cn": "중국 (api.kimi.com)"
+        }
+      },
+      "apiKey": {
+        "label": "API 키",
+        "description": "Kimi Code API 키를 입력하세요.",
+        "placeholder": "sk-kimi-"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "Kimi Code 검색"
+    }
+  }
+}

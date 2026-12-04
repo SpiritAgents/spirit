@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "sourceId": "built-in",
+  "name": "chatgpt",
+  "version": "1.0.0",
+  "defaultLocale": "en",
+  "displayName": {
+    "message": "metadata.displayName"
+  },
+  "description": {
+    "message": "metadata.description"
+  },
+  "icon": "icon.svg",
+  "author": {
+    "name": "Spirit",
+    "email": "hi@spirit.dev",
+    "url": "https://spirit.dev"
+  },
+  "homepage": "https://spirit.dev",
+  "category": "providers",
+  "keywords": [
+    {
+      "message": "metadata.keywords.chatgpt"
+    },
+    {
+      "message": "metadata.keywords.oauth"
+    },
+    {
+      "message": "metadata.keywords.provider"
+    }
+  ],
+  "manifest": {
+    "supportedHosts": ["desktop", "cli"],
+    "activationEvents": [],
+    "requestedCapabilities": ["provider"],
+    "contributes": {
+      "authorizations": [
+        {
+          "id": "oauth",
+          "displayName": {
+            "message": "auth.oauth.displayName"
+          },
+          "action": "authorize",
+          "scope": "provider-instance",
+          "secretSlots": []
+        }
+      ],
+      "providers": [
+        {
+          "id": "chatgpt",
+          "displayName": {
+            "message": "provider.displayName"
+          },
+          "icon": {
+            "type": "file",
+            "path": "provider-icon.svg",
+            "monochrome": true
+          },
+          "featured": true,
+          "capabilities": ["chat", "jsonSchema", "catalog"],
+          "models": {
+            "catalog": true,
+            "manual": false
+          },
+          "authorization": "oauth",
+          "credentialSlots": [
+            {
+              "key": "oauth",
+              "required": true
+            }
+          ],
+          "configSchema": {
+            "type": "object",
+            "properties": {
+              "webSearchEnabled": {
+                "type": "boolean",
+                "default": true
+              }
+            },
+            "additionalProperties": false
+          },
+          "connectForm": {
+            "fields": []
+          }
+        }
+      ]
+    }
+  }
+}

@@ -10,15 +10,7 @@ export const SPIRIT_UA_PRODUCT = encodeURIComponent(product.name);
 const require = createRequire(import.meta.url);
 const defaultClientVersion = (require("../package.json") as { version: string }).version;
 
-/**
- * Extended headers/body idle wait for Flex service tier requests (30 minutes). Standard-tier
- * requests keep the undici defaults; only requests whose resolved plan carries `flexWaiting`
- * use the flex dispatcher.
- */
-export const FLEX_SERVICE_TIER_WAIT_MS = 1_800_000;
-
 let llmDispatcher: Agent | undefined;
-let flexLlmDispatcher: Agent | undefined;
 let configuredClientVersion: string = defaultClientVersion;
 let llmFetchTransportOverride: typeof fetch | undefined;
 
@@ -26,12 +18,10 @@ interface LlmDispatcherOptions {
   /** H2 adds little value for LLM requests and shares session-level failures across streams. */
   allowH2: false;
   pipelining: number;
-  headersTimeout?: number;
-  bodyTimeout?: number;
 }
 
 export interface LlmDispatcherConstruction {
-  kind: "standard" | "flex";
+  kind: "standard";
   options: LlmDispatcherOptions;
 }
 
@@ -104,25 +94,9 @@ function llmDispatcherInstance(): Agent {
   return llmDispatcher;
 }
 
-/** Flex tier requests get an extended header/body idle wait; cancellation via AbortSignal is unchanged. */
-function flexLlmDispatcherInstance(): Agent {
-  if (flexLlmDispatcher === undefined) {
-    const options: LlmDispatcherOptions = {
-      allowH2: false,
-      pipelining: 0,
-      headersTimeout: FLEX_SERVICE_TIER_WAIT_MS,
-      bodyTimeout: FLEX_SERVICE_TIER_WAIT_MS,
-    };
-    llmDispatcherConstructions.push({ kind: "flex", options });
-    flexLlmDispatcher = new Agent(options);
-  }
-  return flexLlmDispatcher;
-}
-
 /** LLM outbound requests use HTTP/1.1-only dispatchers. */
-export function getLlmFetch(options?: { flexWaiting?: boolean | undefined }): typeof fetch {
-  const dispatcher =
-    options?.flexWaiting === true ? flexLlmDispatcherInstance() : llmDispatcherInstance();
+export function getLlmFetch(): typeof fetch {
+  const dispatcher = llmDispatcherInstance();
   const fetchWithDispatcher = async (input: RequestInfo | URL, init?: RequestInit) => {
     const mergedInit = mergeLlmFetchInit(init);
     if (llmFetchTransportOverride) {

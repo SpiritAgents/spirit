@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "displayName": "Z.ai",
+    "description": "Utilisez les modèles GLM via l'API Z.ai.",
+    "keywords": {
+      "zai": "z.ai",
+      "glm": "glm",
+      "provider": "fournisseur"
+    }
+  },
+  "provider": {
+    "displayName": "Z.ai",
+    "fields": {
+      "billingPlan": {
+        "label": "Offre de Facturation",
+        "description": "Choisissez entre les points de terminaison standard et GLM Coding Plan.",
+        "options": {
+          "standard": "Standard (api.z.ai/api/paas/v4)",
+          "glmCodingPlan": "GLM Coding Plan (api.z.ai/api/coding/paas/v4)"
+        }
+      },
+      "apiKey": {
+        "label": "Clé API",
+        "description": "Votre clé API Z.ai.",
+        "placeholder": "Saisissez votre clé API Z.ai"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "Recherche Z.ai"
+    }
+  }
+}

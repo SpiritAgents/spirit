@@ -1,6 +1,6 @@
 ---
 title: CLI
-description: TUI, non-interactif -p, SPIRIT_API_KEY / SPIRIT_API_BASE, et le démon partagé.
+description: TUI, non-interactif -p, variables d'environnement et le démon partagé.
 ---
 
 Le CLI est un hôte de terminal. Installez-le avec le [script d'installation](./install/cli.mdx). Il parle au même démon que [Desktop](./desktop.mdx).
@@ -30,10 +30,10 @@ Seul le texte final de l'assistant va sur stdout. Mettez `-m`, `-a`, et `-l` **a
 
 | Variable          | Rôle                                                                                    |
 | ----------------- | --------------------------------------------------------------------------------------- |
-| `SPIRIT_API_KEY`  | Clé API pour ce processus. Ordre : env → keyring du modèle → keyring global             |
-| `SPIRIT_API_BASE` | Remplacement de l'URL de base de l'API                                                  |
 | `SPIRIT_DATA_DIR` | Répertoire de données (même stockage que Desktop)                                       |
 | `SPIRIT_HOME`     | Racine des binaires CLI (bin/ et cli/), indépendante des réglages des données partagées |
+
+Les remplacements hérités `SPIRIT_API_KEY` et `SPIRIT_API_BASE` ont été supprimés — liez les identifiants de fournisseur par instance avec `--credential-env <slot>=<ENV_VAR>` ou `credentials.<slot>.env` dans `config.json`. Voir [Configuration](./config.mdx).
 
 ## Démon partagé
 

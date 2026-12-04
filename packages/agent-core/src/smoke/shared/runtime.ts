@@ -1,38 +1,48 @@
 import { setTimeout as waitForDelay } from "node:timers/promises";
 
-import { AiSdkOpenAiCompatibleTransport } from "../../openai/ai-sdk-transport.js";
-import {
-  appendOpenAiToolResultMessage,
-  extractLastOpenAiAssistantText,
-  startOpenAiToolAgentState,
-} from "../../openai/tool-agent-helpers.js";
+import type { ProviderChatCapability } from "@spiritagent/provider";
+
 import type { LlmMessage } from "../../ports.js";
 import { createLlmMessageContentFromText } from "../../ports.js";
+import {
+  ProviderContractLlmTransport,
+  type ProviderRuntimeConfig,
+} from "../../provider-transport.js";
 import { AgentRuntime, type RuntimeEvent } from "../../runtime.js";
+import {
+  appendLlmToolResultMessage,
+  extractLastLlmAssistantText,
+  startLlmToolAgentState,
+} from "../../tool-agent-helpers.js";
 
 import { DemoToolExecutor, type DemoToolRequest } from "./demo-tool.js";
 
-export function createAiSdkOpenAiSmokeTransport(): AiSdkOpenAiCompatibleTransport {
-  return new AiSdkOpenAiCompatibleTransport();
-}
-
-export function createAiSdkOpenAiDemoRuntime(options: {
-  config: {
-    apiKey: string;
-    model: string;
-    baseUrl?: string;
-  };
+export function createProviderDemoRuntime(options: {
+  model?: string;
+  chat: ProviderChatCapability;
   onEvent?: (event: RuntimeEvent<DemoToolRequest>) => void;
 }) {
-  const smokeConfig = options.config;
+  const model = options.model ?? "demo-model";
+  const config: ProviderRuntimeConfig = {
+    instanceId: "demo-provider",
+    model,
+    providerDisplayName: "Demo Provider",
+    profile: {
+      name: model,
+      capabilities: ["languageModel"],
+      source: "described",
+    },
+    resolveKnobs: () => ({}),
+    chat: options.chat,
+  };
   return new AgentRuntime({
-    config: smokeConfig,
-    llmTransport: createAiSdkOpenAiSmokeTransport(),
+    config,
+    llmTransport: new ProviderContractLlmTransport(),
     toolExecutor: new DemoToolExecutor(),
     createToolAgentState: (messages, userInput) =>
-      startOpenAiToolAgentState(messages, userInput, process.cwd(), [], [], smokeConfig.model),
-    appendToolResultMessage: appendOpenAiToolResultMessage,
-    extractAssistantText: extractLastOpenAiAssistantText,
+      startLlmToolAgentState(messages, userInput, process.cwd(), [], [], model),
+    appendToolResultMessage: appendLlmToolResultMessage,
+    extractAssistantText: extractLastLlmAssistantText,
     ...(options.onEvent ? { onEvent: options.onEvent } : {}),
   });
 }
@@ -67,62 +77,30 @@ export function buildCompactSmokeHistory(): LlmMessage[] {
     {
       role: "tool",
       toolCallId: "call-list-agent-core",
-      content: createLlmMessageContentFromText("package.json\nsrc/openai/ai-sdk-transport.ts"),
+      content: createLlmMessageContentFromText("package.json\nsrc/provider-transport.ts"),
     },
     {
       role: "user",
       content: createLlmMessageContentFromText(
-        "Migrate this Rust agent to TypeScript, but don't touch the UI yet.",
+        "Migrate the agent runtime to provider contracts without changing the UI yet.",
       ),
     },
     {
       role: "assistant",
       content: createLlmMessageContentFromText(
-        "OK, migrate the low-level provider and tool runtime first; the Rust TUI acts as host for now.",
-      ),
-    },
-    {
-      role: "user",
-      content: createLlmMessageContentFromText(
-        "First step: integrate the OpenAI SDK and add a real smoke.",
-      ),
-    },
-    {
-      role: "assistant",
-      content: createLlmMessageContentFromText(
-        "OpenAI SDK integrated; basic chat and tool call smokes pass; next add round-trip and compact smokes.",
-      ),
-    },
-    {
-      role: "assistant",
-      content: createLlmMessageContentFromText(
-        "Let me re-read the openai transport implementation.",
-      ),
-      toolCalls: [
-        {
-          id: "call-read-openai-transport",
-          name: "read_file",
-          argumentsJson: '{"filePath":"packages/agent-core/src/openai/ai-sdk-transport.ts"}',
-        },
-      ],
-    },
-    {
-      role: "tool",
-      toolCallId: "call-read-openai-transport",
-      content: createLlmMessageContentFromText(
-        "contains AiSdkOpenAiCompatibleTransport and compactHistoryManual",
+        "OK, migrate the low-level provider and tool runtime first.",
       ),
     },
     {
       role: "user",
       content: createLlmMessageContentFromText(
-        "When compacting, keep the migration goal, the SDK integration status, and the remaining host bridge work.",
+        "When compacting, keep the migration goal, the contract status, and the remaining work.",
       ),
     },
     {
       role: "assistant",
       content: createLlmMessageContentFromText(
-        "Got it; the summary will keep the goal, the verified pipeline, and the pending host/core bridge.",
+        "Got it; the summary will keep the goal, the verified pipeline, and the pending host work.",
       ),
     },
   ];

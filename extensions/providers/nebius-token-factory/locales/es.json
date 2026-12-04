@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "Nebius Token Factory",
+    "description": "Usa cualquier modelo a través de Nebius Token Factory.",
+    "keywords": {
+      "nebius": "nebius",
+      "tokenFactory": "token factory",
+      "provider": "proveedor"
+    }
+  },
+  "provider": {
+    "displayName": "Nebius Token Factory",
+    "fields": {
+      "protocol": {
+        "label": "Protocolo",
+        "description": "Elige el protocolo de red utilizado para las solicitudes a Nebius Token Factory.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses"
+        }
+      },
+      "apiKey": {
+        "label": "Clave API",
+        "description": "Tu clave API de Nebius Token Factory.",
+        "placeholder": "Introduce tu clave API"
+      }
+    }
+  }
+}

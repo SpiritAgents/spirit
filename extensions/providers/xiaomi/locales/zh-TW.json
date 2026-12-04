@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "小米",
+    "description": "透過小米 API 使用 MiMo 模型。",
+    "keywords": {
+      "xiaomi": "小米",
+      "mimo": "mimo",
+      "provider": "供應商"
+    }
+  },
+  "provider": {
+    "displayName": "小米",
+    "fields": {
+      "apiKey": {
+        "label": "API 金鑰",
+        "description": "你的小米 MiMo API 金鑰。",
+        "placeholder": "輸入小米 MiMo API 金鑰"
+      }
+    }
+  }
+}

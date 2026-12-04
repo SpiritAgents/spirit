@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Mistral",
+    "description": "Используйте Mistral и другие модели через API Mistral.",
+    "keywords": {
+      "mistral": "mistral",
+      "chat": "чат",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "Mistral",
+    "fields": {
+      "apiKey": {
+        "label": "API-ключ",
+        "description": "Ваш API-ключ Mistral.",
+        "placeholder": "Введите API-ключ"
+      }
+    }
+  }
+}

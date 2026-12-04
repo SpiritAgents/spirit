@@ -1,0 +1,44 @@
+{
+  "metadata": {
+    "displayName": "阿里巴巴",
+    "description": "透過阿里巴巴 API 使用千問等模型。",
+    "keywords": {
+      "alibaba": "阿里雲",
+      "qwen": "通義千問",
+      "provider": "供應商"
+    }
+  },
+  "provider": {
+    "displayName": "阿里巴巴",
+    "fields": {
+      "billingPlan": {
+        "label": "計費方案",
+        "description": "選擇標準區域端點或 Token Plan。",
+        "options": {
+          "standard": "標準方案",
+          "tokenPlan": "Token Plan"
+        }
+      },
+      "site": {
+        "label": "API 區域",
+        "description": "選擇阿里雲百煉 MaaS 區域。",
+        "options": {
+          "cnBeijing": "華北2（北京 — cn-beijing）",
+          "apSoutheast1": "新加坡（ap-southeast-1）",
+          "usVirginia": "美國東部（維吉尼亞 — us-virginia）",
+          "euCentral1": "德國（法蘭克福 — eu-central-1）"
+        }
+      },
+      "workspaceId": {
+        "label": "工作空間 ID",
+        "description": "區域 MaaS 端點所需的百煉工作空間子網域。ap-southeast-1 和 eu-central-1 區域必填。",
+        "placeholder": "llm-xxxxxxxx"
+      },
+      "apiKey": {
+        "label": "API 金鑰",
+        "description": "你的阿里雲百煉 DashScope API 金鑰。",
+        "placeholder": "sk-"
+      }
+    }
+  }
+}

@@ -4,9 +4,7 @@ import type { FontPreference } from "@/lib/font";
 import type { TranslucencyPreference } from "@/lib/translucency";
 import type { RemoteControlEnrollment, RemoteControlState } from "@spiritagent/remote-control";
 import type {
-  AddModelRequest,
   AddMcpServerRequest,
-  AddProviderModelsRequest,
   CreateRuleRequest,
   CreateSkillRequest,
   DeleteHookEntryRequest,
@@ -17,8 +15,21 @@ import type {
   DesktopMcpServerInspection,
   DesktopSnapshot,
   ModelRef,
-  PreviewModelsRequest,
-  PreviewModelsResponse,
+  ProviderAuthBeginRequest,
+  ProviderAuthBeginResponse,
+  ProviderAuthCancelRequest,
+  ProviderAuthPollRequest,
+  ProviderAuthPollResponse,
+  ProviderConnectRequest,
+  ProviderConnectResponse,
+  ProviderContributionSummaryDto,
+  ProviderDisconnectRequest,
+  ProviderDisconnectResponse,
+  ProviderInspectedInstanceDto,
+  ProviderModelsAddRequest,
+  ProviderModelsAddResponse,
+  ProviderModelsRefreshRequest,
+  ProviderModelsRefreshResponse,
   SaveHookEntryRequest,
   UpdateExtensionSettingsRequest,
 } from "@/types";
@@ -46,7 +57,6 @@ export type SettingsFormState = {
   codeCompletionEnabled: boolean;
   commitAttributionEnabled: boolean;
   prAttributionEnabled: boolean;
-  providerToolsEnabled: boolean;
   webFetchEnabled: boolean;
 };
 
@@ -61,6 +71,8 @@ export type SettingsViewProps = {
   onFontSmoothingChange: (enabled: boolean) => void;
   settings: SettingsFormState;
   snapshot: DesktopSnapshot | null;
+  providerCatalog: readonly ProviderContributionSummaryDto[];
+  providerInstances: readonly ProviderInspectedInstanceDto[];
   apiReady: boolean;
   busyAction: string;
   modelsBusy: boolean;
@@ -81,20 +93,15 @@ export type SettingsViewProps = {
   onRejectRemoteControlPairing?: (pairingId: string) => Promise<RemoteControlEnrollment>;
   onCancelRemoteControlPairing?: (pairingId: string) => Promise<void>;
   onRevokeRemoteControlDevice?: (deviceId: string) => Promise<void>;
-  onAddModel: (request: AddModelRequest) => Promise<void>;
-  onAddProviderModels: (request: AddProviderModelsRequest) => Promise<void>;
-  onPreviewModels: (request: PreviewModelsRequest) => Promise<PreviewModelsResponse>;
-  onRemoveModel: (name: string) => Promise<void>;
-  onDisconnectProvider: (providerId: string) => Promise<void>;
-  onBeginChatGptOAuth?: (
-    request?: import("@spiritagent/api/types").BeginChatGptOAuthRequest,
-  ) => Promise<import("@spiritagent/api/types").BeginChatGptOAuthResponse>;
-  onCompleteChatGptOAuth?: (
-    request: import("@spiritagent/api/types").CompleteChatGptOAuthRequest,
-  ) => Promise<import("@spiritagent/api/types").CompleteChatGptOAuthResponse>;
-  onCancelChatGptOAuth?: (
-    request: import("@spiritagent/api/types").CancelChatGptOAuthRequest,
-  ) => Promise<{ ok: true }>;
+  onProviderConnect: (request: ProviderConnectRequest) => Promise<ProviderConnectResponse>;
+  onProviderDisconnect: (request: ProviderDisconnectRequest) => Promise<ProviderDisconnectResponse>;
+  onProviderModelsRefresh: (
+    request: ProviderModelsRefreshRequest,
+  ) => Promise<ProviderModelsRefreshResponse>;
+  onProviderModelsAdd: (request: ProviderModelsAddRequest) => Promise<ProviderModelsAddResponse>;
+  onProviderAuthBegin: (request: ProviderAuthBeginRequest) => Promise<ProviderAuthBeginResponse>;
+  onProviderAuthPoll: (request: ProviderAuthPollRequest) => Promise<ProviderAuthPollResponse>;
+  onProviderAuthCancel: (request: ProviderAuthCancelRequest) => Promise<{ ok: true }>;
   onOpenExternalUrl?: (url: string) => Promise<void>;
   onAddMcpServer: (request: AddMcpServerRequest) => Promise<void>;
   onUpdateExtensionSettings: (request: UpdateExtensionSettingsRequest) => Promise<void>;

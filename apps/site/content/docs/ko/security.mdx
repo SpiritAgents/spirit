@@ -7,14 +7,12 @@ description: 키링, 승인, 작업 공간 신뢰, 원격 제어, 샌드박스 M
 
 운영 체제 키링은 프로바이더 API 키, Bedrock / Vertex 자격 증명, **ChatGPT OAuth** 번들, 확장 프로그램 비밀(GitHub, Exa, Linear, Notion, Vercel 등 기본 제공 커넥터의 OAuth 토큰 포함)을 위한 기본 비밀 저장소입니다. 서비스 이름은 `{{product.name}}`입니다.
 
-- 연결 마법사가 쓰는 프로바이더 키는 `config.json`의 프로바이더 항목마다 `provider::{id}`를 사용합니다.
-- Bedrock IAM이나 Vertex 서비스 계정 같은 복합 자격 증명 슬롯은 `provider::{id}::{slot}`을 사용합니다.
-- **ChatGPT OAuth**는 갱신 가능한 OAuth 번들을 `provider::{id}::oauth`에 저장합니다.
+- 연결 또는 인증 흐름에서 저장하는 프로바이더 자격 증명은 `provider::{id}::{slot}`을 사용합니다(예: API 키는 `provider::{id}::apiKey`, **ChatGPT OAuth**는 `provider::{id}::oauth`, Bedrock IAM이나 Vertex 서비스 계정 같은 복합 자격 증명은 슬롯별 항목).
 - 확장 프로그램 비밀은 `extension::{extensionId}::secret::{slot}`을 사용합니다.
 
 큰 비밀은 키링에서 분할될 수 있습니다.
 
-`config.json`에는 프로바이더 항목과 모델 참조가 들어 있으며 기본적으로 비밀 자체는 포함되지 않습니다 — 다만 의도적으로 구성한 경우 명시적인 자격 증명 채널을 지원합니다: 환경 변수 참조(`apiKeyEnv` / `env`), 외부 키링 참조(`apiKeyKeyring` / `keyring`), 또는 평문 이스케이프 해치(`apiKey` / `value`, 권장하지 않음). [설정](./config.mdx)을 참조하세요.
+`config.json`에는 프로바이더 항목과 모델 참조가 들어 있으며 기본적으로 비밀 자체는 포함되지 않습니다 — 다만 의도적으로 구성한 경우 `credentials.<slot>` 아래의 명시적인 자격 증명 채널을 지원합니다: 환경 변수 참조(`credentials.<slot>.env`), 외부 키링 참조(`credentials.<slot>.keyring`), 또는 평문 이스케이프 해치(`credentials.<slot>.value`, 권장하지 않음). [설정](./config.mdx)을 참조하세요.
 
 비밀은 스냅샷, 브로드캐스트, 로그 또는 도메인 오류 페이로드에 절대 기록되지 않습니다.
 

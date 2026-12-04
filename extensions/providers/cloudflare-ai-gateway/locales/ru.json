@@ -1,0 +1,45 @@
+{
+  "metadata": {
+    "displayName": "Cloudflare AI Gateway",
+    "description": "Используйте любую модель через Cloudflare AI Gateway.",
+    "keywords": {
+      "cloudflare": "cloudflare",
+      "gateway": "шлюз",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "Cloudflare AI Gateway",
+    "fields": {
+      "accountId": {
+        "label": "ID Аккаунта",
+        "description": "Ваш 32-символьный шестнадцатеричный ID аккаунта Cloudflare.",
+        "placeholder": "0123456789abcdef0123456789abcdef"
+      },
+      "gatewayId": {
+        "label": "ID Шлюза",
+        "description": "Необязательное имя AI Gateway, передаваемое через заголовок cf-aig-gateway-id.",
+        "placeholder": "my-ai-gateway"
+      },
+      "protocol": {
+        "label": "Протокол",
+        "description": "Протокол взаимодействия с Cloudflare AI Gateway.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses",
+          "messages": "Messages"
+        }
+      },
+      "apiKey": {
+        "label": "API-Токен Cloudflare",
+        "description": "Необязательный API-токен Cloudflare для единого биллинга или аутентифицированных шлюзов.",
+        "placeholder": "Введите API-токен Cloudflare"
+      },
+      "providerToken": {
+        "label": "Токен Вышестоящего Провайдера",
+        "description": "Необязательный API-ключ вышестоящего провайдера при работе без единого биллинга Cloudflare.",
+        "placeholder": "Введите ключ вышестоящего провайдера"
+      }
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Together AI",
+    "description": "透過 Together AI API 使用任意模型。",
+    "keywords": {
+      "together": "together",
+      "inference": "推論",
+      "provider": "供應商"
+    }
+  },
+  "provider": {
+    "displayName": "Together AI",
+    "fields": {
+      "apiKey": {
+        "label": "API 金鑰",
+        "description": "您的 Together AI API 金鑰。",
+        "placeholder": "tgp_v1_"
+      }
+    }
+  }
+}

@@ -1349,7 +1349,7 @@ export function DesktopConversationPreview({
                 }
                 busy={busy}
                 onModelSelect={(ref) => handleModelSelect(ref.name)}
-                onModelReasoningEffortSelect={() => {}}
+                onModelEffortSelect={() => {}}
                 onAgentModeChange={(mode) => handlePlanModeSelect(mode === "plan")}
                 browserElementAttachments={browserElementAttachments}
                 onElementAttachmentsChange={setBrowserElementAttachments}

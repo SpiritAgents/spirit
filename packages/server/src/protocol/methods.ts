@@ -112,22 +112,104 @@ export const SESSION_SET_ATTRIBUTION = "session.setAttribution";
 export const SESSION_SET_WEB_TOOL_EXPOSURE = "session.setWebToolExposure";
 
 /**
- * RPC: a Desktop client declares the extension-hosted MCP servers it serves
- * (`{ servers: [{ extensionId, server }] }`, replacing its previous set). The daemon then opens
- * one channel per MCP client connection with `mcp.extensionHost.open` notifications, forwards
- * messages with `mcp.extensionHost.message`, and ends channels with `mcp.extensionHost.close`.
+ * Reverse Host RPC capabilities an attached UI client can provide to Daemon-hosted extensions.
+ * Daemon routes strictly by declared capabilities, never by client kind.
  */
-export const EXTENSION_MCP_HOST_ATTACH = "mcp.extensionHost.attach";
-/** RPC: one MCP message from the hosted server for a channel. */
-export const EXTENSION_MCP_HOST_SEND = "mcp.extensionHost.send";
-/** RPC: the hosted server of a channel closed. */
-export const EXTENSION_MCP_HOST_CLOSED = "mcp.extensionHost.closed";
+export const EXTENSION_HOST_CAPABILITIES = [
+  "ui",
+  "tabs",
+  "showMessageBox",
+  "openExternal",
+  "automationTriggers",
+  "webViews",
+] as const;
+
+export type ExtensionHostCapability = (typeof EXTENSION_HOST_CAPABILITIES)[number];
+
+/** RPC: client -> daemon: register capabilities this connection serves for extensions. */
+export const EXTENSION_HOST_ATTACH = "extensionHost.attach";
+/** RPC: client -> daemon: unregister this connection as an extension host. */
+export const EXTENSION_HOST_DETACH = "extensionHost.detach";
+/** RPC: client -> daemon: reply to a daemon-initiated `extensionHost.call`. */
+export const EXTENSION_HOST_REPLY = "extensionHost.reply";
+/** Notification: daemon -> client: invoke a host capability API on an attached client. */
+export const EXTENSION_HOST_CALL = "extensionHost.call";
+/**
+ * Bidirectional extension-host event channel:
+ * - client -> daemon RPC: view.result, webViews.change, webViews.debugger.{event,detach,downloads}
+ * - daemon -> client notification: view.update, view.close, webViews.unsubscribe
+ */
+export const EXTENSION_HOST_EVENT = "extensionHost.event";
+
+export interface ExtensionHostAttachParams {
+  clientId?: string;
+  capabilities: ExtensionHostCapability[];
+}
+
+export interface ExtensionHostCallParams {
+  callId: string;
+  extensionId: string;
+  capability: ExtensionHostCapability;
+  method: string;
+  params?: unknown;
+  windowId?: string;
+}
+
+export interface ExtensionHostReplyParams {
+  callId: string;
+  ok: boolean;
+  result?: unknown;
+  error?: {
+    message: string;
+    code?: string;
+    domainError?: import("@spiritagent/api/errors").DomainErrorPayload;
+  };
+}
 
 /** RPC: offline permission rule check for a shell command or read_file path. */
 export const HOST_CHECK_PERMISSION = "host.checkPermission";
 
 /** RPC: process-global LLM client version (matches the legacy bridge semantics). */
 export const SERVER_SET_LLM_CLIENT_VERSION = "server.setLlmClientVersion";
+
+/** RPC: list static provider contributions from installed extensions (0 activation). */
+export const PROVIDER_LIST_CATALOG = "provider.listCatalog";
+/** RPC: inspect configured provider instances statically (0 activation). */
+export const PROVIDER_LIST_INSTANCES = "provider.listInstances";
+/** RPC: connect or reconnect a provider instance. */
+export const PROVIDER_CONNECT = "provider.connect";
+/** RPC: update an existing provider instance's config, credentials, or models. */
+export const PROVIDER_UPDATE_INSTANCE = "provider.updateInstance";
+/** RPC: disconnect a provider instance and wipe its credentials + model archive. */
+export const PROVIDER_DISCONNECT = "provider.disconnect";
+/** RPC: test connectivity for a configured provider instance. */
+export const PROVIDER_TEST_CONNECTION = "provider.testConnection";
+/** RPC: list configured and catalog models for a provider instance. */
+export const PROVIDER_MODELS_LIST = "provider.models.list";
+/** RPC: refresh a provider instance's model profile archive without writing config.json. */
+export const PROVIDER_MODELS_REFRESH = "provider.models.refresh";
+/** RPC: add models to a provider instance. */
+export const PROVIDER_MODELS_ADD = "provider.models.add";
+/** RPC: remove a model from a provider instance (preserving 0-model instances). */
+export const PROVIDER_MODELS_REMOVE = "provider.models.remove";
+/** RPC: update one model's knobs or profile override on a provider instance. */
+export const PROVIDER_MODELS_UPDATE = "provider.models.update";
+/** RPC: start a headless provider authorization session. */
+export const PROVIDER_AUTH_BEGIN = "provider.auth.begin";
+/** RPC: advance or inspect an active provider authorization session. */
+export const PROVIDER_AUTH_POLL = "provider.auth.poll";
+/** RPC: cancel an active provider authorization session. */
+export const PROVIDER_AUTH_CANCEL = "provider.auth.cancel";
+/** RPC: generate image(s) through a configured provider instance. */
+export const PROVIDER_MEDIA_GENERATE_IMAGE = "provider.media.generateImage";
+/** RPC: generate video(s) through a configured provider instance. */
+export const PROVIDER_MEDIA_GENERATE_VIDEO = "provider.media.generateVideo";
+/** RPC: run code completion via Daemon provider host. */
+export const PROVIDER_CODE_COMPLETION_REQUEST = "provider.codeCompletion.request";
+/** RPC: abort an in-flight code completion request on the Daemon provider host. */
+export const PROVIDER_CODE_COMPLETION_ABORT = "provider.codeCompletion.abort";
+/** RPC: generate git worktree and branch names via Daemon provider host. */
+export const PROVIDER_WORKTREE_GENERATE_NAMES = "provider.worktree.generateNames";
 
 /** Notification: one agent-core RuntimeEvent for a session. */
 export const RUNTIME_EVENT = "runtime.event";
@@ -201,7 +283,7 @@ export interface SessionCreateParams {
   sessionId?: string;
   title?: string;
   approvalLevel?: SessionApprovalLevel;
-  modelRef?: { groupId: string; name: string };
+  modelRef?: { providerId: string; name: string };
   agentMode?: "agent" | "plan" | "ask" | "debug";
   /** Stored on the session when it is created; an existing session keeps its kind. */
   kind?: StoredSessionKind;
@@ -251,6 +333,7 @@ export interface SessionInfo {
   createdAt: string;
   isBusy: boolean;
   approvalLevel: SessionApprovalLevel;
+  providerId?: string;
   model: string;
   sessionKind: StoredSessionKind;
   subagentOrigin?: import("@spiritagent/agent-core").SubagentSessionOrigin;
@@ -297,7 +380,7 @@ export interface SessionTurnFinishedParams {
     | {
         kind: "failed";
         error: string;
-        providerError?: import("@spiritagent/agent-core").ProviderErrorDetail;
+        providerError?: import("@spiritagent/provider").ProviderErrorDetail;
         toolExecutions: unknown[];
       };
 }

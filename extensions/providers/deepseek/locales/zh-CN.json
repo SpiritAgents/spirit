@@ -1,0 +1,26 @@
+{
+  "metadata": {
+    "displayName": "DeepSeek",
+    "description": "通过 DeepSeek API 使用 DeepSeek 模型。",
+    "keywords": {
+      "deepseek": "deepseek",
+      "reasoning": "推理",
+      "provider": "提供商"
+    }
+  },
+  "provider": {
+    "displayName": "DeepSeek",
+    "fields": {
+      "apiKey": {
+        "label": "API 密钥",
+        "description": "你的 DeepSeek API 密钥。",
+        "placeholder": "sk-"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "DeepSeek 搜索"
+    }
+  }
+}

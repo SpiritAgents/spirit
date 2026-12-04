@@ -15,7 +15,7 @@ import { closeSessionStore } from "@spiritagent/sessions/store/session-store";
 import { createMcpConfigSource } from "@spiritagent/mcp/mcp-config-source";
 import { discoverSkillEntries } from "@spiritagent/instructions";
 import { loadHooksConfig, summarizeHooksConfig } from "@spiritagent/hooks";
-import { resolveProviderApiKeyResolution } from "@spiritagent/config/credentials";
+import { resolveProviderCredentialSlot } from "@spiritagent/config/provider-credentials";
 import { splitShellCommandLine } from "@spiritagent/permissions/shell-split";
 
 async function withTempDir(run: (root: string) => Promise<void>): Promise<void> {
@@ -125,29 +125,25 @@ test("TypeScript hooks loading counts user and workspace definitions", async () 
 });
 
 test("TypeScript provider credential resolution keeps value env and keyring precedence", () => {
-  const profile = {
-    id: "fixture",
-    apiKey: "inline",
-    apiKeyEnv: "SPIRIT_FIXTURE_KEY",
-    apiKeyKeyring: { service: "fixture", account: "secondary" },
-  };
-  assert.equal(
-    resolveProviderApiKeyResolution(profile, {
-      env: { SPIRIT_FIXTURE_KEY: "environment" },
-    }).source,
-    "value",
+  const inline = resolveProviderCredentialSlot(
+    "fixture",
+    "apiKey",
+    {
+      value: "inline",
+      env: "SPIRIT_FIXTURE_KEY",
+      keyring: { service: "fixture", account: "secondary" },
+    },
+    { env: { SPIRIT_FIXTURE_KEY: "environment" } },
   );
-  assert.equal(
-    resolveProviderApiKeyResolution(
-      {
-        id: profile.id,
-        apiKeyEnv: profile.apiKeyEnv,
-        apiKeyKeyring: profile.apiKeyKeyring,
-      },
-      { env: { SPIRIT_FIXTURE_KEY: "environment" } },
-    ).source,
-    "env",
+  assert.equal(inline, "inline");
+
+  const fromEnv = resolveProviderCredentialSlot(
+    "fixture",
+    "apiKey",
+    { env: "SPIRIT_FIXTURE_KEY", keyring: { service: "fixture", account: "secondary" } },
+    { env: { SPIRIT_FIXTURE_KEY: "environment" } },
   );
+  assert.equal(fromEnv, "environment");
 });
 
 test("TypeScript permission splitting includes command substitutions", () => {

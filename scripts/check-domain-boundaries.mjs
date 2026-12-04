@@ -9,19 +9,44 @@ const retiredPackage = `@spiritagent/${retiredDirectory}`;
 const packages = new Map();
 const errors = [];
 
-for (const collection of ["packages", "extensions"]) {
-  for (const directory of fs.readdirSync(path.join(root, collection))) {
-    const manifestPath = path.join(root, collection, directory, "package.json");
-    if (!fs.existsSync(manifestPath)) continue;
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-    packages.set(manifest.name, {
-      collection,
-      directory,
-      dependencies: new Set(
-        Object.keys(manifest.dependencies ?? {}).concat(Object.keys(manifest.devDependencies ?? {})),
-      ),
-    });
+const BROWSER_ONLY_PACKAGES = new Set([
+  "@spiritagent/brand",
+  "@spiritagent/icons",
+  "@spiritagent/ui",
+  "@spiritagent/web",
+  "@spiritagent/site",
+]);
+
+function discoverPackageRoots() {
+  const roots = [];
+  for (const collection of ["packages", "extensions", "extensions/providers"]) {
+    const collectionDir = path.join(root, collection);
+    if (!fs.existsSync(collectionDir)) continue;
+    for (const entry of fs.readdirSync(collectionDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const pkgRoot = path.join(collectionDir, entry.name);
+      const manifestPath = path.join(pkgRoot, "package.json");
+      if (!fs.existsSync(manifestPath)) continue;
+      roots.push({
+        collection,
+        directory: entry.name,
+        relativeDir: path.posix.join(collection, entry.name),
+        pkgRoot,
+        manifestPath,
+      });
+    }
   }
+  return roots;
+}
+
+for (const info of discoverPackageRoots()) {
+  const manifest = JSON.parse(fs.readFileSync(info.manifestPath, "utf8"));
+  packages.set(manifest.name, {
+    ...info,
+    dependencies: new Set(
+      Object.keys(manifest.dependencies ?? {}).concat(Object.keys(manifest.devDependencies ?? {})),
+    ),
+  });
 }
 
 for (const { dependencies } of packages.values()) {
@@ -30,7 +55,7 @@ for (const { dependencies } of packages.values()) {
   }
 }
 
-for (const [name, { dependencies }] of packages) {
+for (const [name, { collection, dependencies }] of packages) {
   for (const dependency of dependencies) {
     if (dependency === retiredPackage) {
       errors.push(`${name} still depends on the retired host package`);
@@ -40,6 +65,14 @@ for (const [name, { dependencies }] of packages) {
       ["@spiritagent/workbench", "@spiritagent/http", "@spiritagent/web"].includes(dependency)
     ) {
       errors.push(`${name} must not depend on ${dependency}`);
+    }
+    if (
+      collection === "packages" &&
+      name !== "@spiritagent/extensions" &&
+      dependency.startsWith("@spiritagent/provider-") &&
+      dependency !== "@spiritagent/provider-host"
+    ) {
+      errors.push(`${name} must not depend on provider extension ${dependency}`);
     }
   }
 }
@@ -68,41 +101,12 @@ function visit(name, trail) {
 
 for (const name of packages.keys()) visit(name, [name]);
 
-const nodeDomains = new Set([
-  "api",
-  "automations",
-  "browser",
-  "code-completion",
-  "code-mode",
-  "config",
-  "exa",
-  "extensions",
-  "github",
-  "hooks",
-  "http",
-  "instructions",
-  "linear",
-  "lsp",
-  "mcp",
-  "notion",
-  "permissions",
-  "process",
-  "remote-control",
-  "server",
-  "sessions",
-  "tasks",
-  "tools",
-  "vercel",
-  "workbench",
-  "workspace",
-]);
+// Auto-discover all Node domain packages (everything outside explicit browser-only UI packages).
+const nodeDomainPackages = new Set(
+  [...packages.keys()].filter((pkgName) => !BROWSER_ONLY_PACKAGES.has(pkgName)),
+);
 const reactPresentationPaths = [
-  /^extensions\/browser\/src\/ui\//u,
-  /^extensions\/exa\/src\/ui\//u,
-  /^extensions\/github\/src\/ui\//u,
-  /^extensions\/linear\/src\/ui\//u,
-  /^extensions\/notion\/src\/ui\//u,
-  /^extensions\/vercel\/src\/ui\//u,
+  /^extensions\/(?:providers\/)?[^/]+\/src\/ui\//u,
   /^packages\/extensions\/src\/extension-ui-kit\//u,
   /^packages\/sessions\/src\/lib\//u,
 ];
@@ -149,9 +153,9 @@ function importsOf(source) {
   return imports;
 }
 
-for (const [name, { collection, directory }] of packages) {
+for (const [name, { directory, pkgRoot }] of packages) {
   const domain = directory;
-  for (const file of sourceFiles(path.join(root, collection, directory, "src"))) {
+  for (const file of sourceFiles(path.join(pkgRoot, "src"))) {
     const relative = path.relative(root, file).replaceAll(path.sep, "/");
     const source = fs.readFileSync(file, "utf8");
     for (const { specifier, typeOnly } of importsOf(source)) {
@@ -192,20 +196,27 @@ for (const [name, { collection, directory }] of packages) {
       ) {
         errors.push(`${relative}: only the daemon and the ACP server may use the session store`);
       }
-      if (!nodeDomains.has(domain) || typeOnly) continue;
+      if (!nodeDomainPackages.has(name) || typeOnly) continue;
       if (specifier === "electron" || specifier.startsWith("electron/")) {
         errors.push(`${relative}: Node domain must not import Electron`);
       }
       if (
-        (specifier === "react" || specifier.startsWith("react/") || specifier === "react-dom" || specifier.startsWith("react-dom/")) &&
+        (specifier === "react" ||
+          specifier.startsWith("react/") ||
+          specifier === "react-dom" ||
+          specifier.startsWith("react-dom/")) &&
         !reactPresentationPaths.some((pattern) => pattern.test(relative))
       ) {
         errors.push(`${relative}: React is limited to declared browser presentation entry points`);
       }
-      if (domain === "api") {
-        const builtin = specifier.startsWith("node:") ? specifier.slice(5) : specifier;
-        if (nodeBuiltins.has(builtin)) {
-          errors.push(`${relative}: runtime-neutral API contracts must not import ${specifier}`);
+      if ((domain === "api" || domain === "provider") && !/\.test\.[cm]?[jt]sx?$/u.test(file)) {
+        // Note: @spiritagent/provider/presets/* may use node:crypto; root contract stays Node-free.
+        const isProviderPreset = relative.startsWith("packages/provider/src/presets/");
+        if (!isProviderPreset) {
+          const builtin = specifier.startsWith("node:") ? specifier.slice(5) : specifier;
+          if (nodeBuiltins.has(builtin)) {
+            errors.push(`${relative}: runtime-neutral contract must not import ${specifier}`);
+          }
         }
       }
     }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
@@ -7,19 +7,14 @@ import { test } from "vitest";
 import { AuthState, createAuthState } from "../src/auth/auth-state.js";
 import { buildAuthMethods, buildTerminalAuthMethod } from "../src/auth/build-auth-methods.js";
 import { TERMINAL_AUTH_ARGS, TERMINAL_AUTH_METHOD_ID } from "../src/auth/constants.js";
-import { canCreateSession, createInitialAuthState } from "../src/auth/session-auth.js";
-import { loadBaseConfig } from "../src/config.js";
-import { hasResolvableCredentials, setKeyringStoreForTests } from "@spiritagent/config/credentials";
-import { providerInternalKeyAccount } from "@spiritagent/config/credentials";
-import { resolveTransportConfig } from "@spiritagent/config/resolve-transport";
 import {
-  validateAzureSetup,
-  validateBedrockCredentials,
-  validateCustomSetup,
-  validateModelName,
-  buildProviderSetupResult,
-} from "../src/setup/provider-wizard.js";
-import { openAiProvider, v1ConfigFixture } from "./fixtures/v1-config.js";
+  canCreateSessionAsync,
+  createInitialAuthStateAsync,
+  hasResolvableCredentialsAsync,
+} from "../src/auth/session-auth.js";
+import { loadBaseConfig } from "../src/config.js";
+import { validateConnectFormField, validateModelName } from "../src/setup/provider-wizard.js";
+import { customFixtureProvider, v1ConfigFixture } from "./fixtures/v1-config.js";
 
 test("buildTerminalAuthMethod declares terminal setup args", () => {
   const method = buildTerminalAuthMethod();
@@ -43,149 +38,116 @@ test("AuthState pre-authenticates when constructed with true", () => {
 
 test("buildAuthMethods returns terminal auth even when shared credentials exist", () => {
   const dir = mkdtempSync(join(tmpdir(), "spirit-acp-auth-"));
-  writeFileSync(
-    join(dir, "config.json"),
-    JSON.stringify(
-      v1ConfigFixture({
-        providers: [openAiProvider([{ name: "gpt-4o-mini", capabilities: ["languageModel"] }])],
-        activeModel: { providerId: "openai", name: "gpt-4o-mini" },
-      }),
-    ),
-    "utf8",
-  );
-
-  const passwords = new Map<string, string>();
-  setKeyringStoreForTests({
-    getPassword: (_service, account) => passwords.get(account),
-    setPassword: (_service, account, password) => {
-      passwords.set(account, password);
-    },
-    deletePassword: (_service, account) => {
-      passwords.delete(account);
-    },
-  });
-  passwords.set(providerInternalKeyAccount("openai"), "stored-key");
-
   try {
+    writeFileSync(
+      join(dir, "config.json"),
+      JSON.stringify(
+        v1ConfigFixture({
+          providers: [
+            customFixtureProvider([
+              { name: "fixture-model", profile: { capabilities: ["languageModel"] } },
+            ]),
+          ],
+          activeModel: { providerId: "fixture", name: "fixture-model" },
+        }),
+      ),
+      "utf8",
+    );
     assert.equal(buildAuthMethods().length, 1);
   } finally {
-    setKeyringStoreForTests(undefined);
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("logout allows authenticate to restore session creation", () => {
+test("logout allows authenticate to restore session creation", async () => {
   const dir = mkdtempSync(join(tmpdir(), "spirit-acp-auth-"));
-  writeFileSync(
-    join(dir, "config.json"),
-    JSON.stringify(
-      v1ConfigFixture({
-        providers: [openAiProvider([{ name: "gpt-4o-mini", capabilities: ["languageModel"] }])],
-        activeModel: { providerId: "openai", name: "gpt-4o-mini" },
-      }),
-    ),
-    "utf8",
-  );
-
-  const passwords = new Map<string, string>();
-  setKeyringStoreForTests({
-    getPassword: (_service, account) => passwords.get(account),
-    setPassword: (_service, account, password) => {
-      passwords.set(account, password);
-    },
-    deletePassword: (_service, account) => {
-      passwords.delete(account);
-    },
-  });
-  passwords.set(providerInternalKeyAccount("openai"), "stored-key");
-
   try {
+    writeFileSync(
+      join(dir, "config.json"),
+      JSON.stringify(
+        v1ConfigFixture({
+          providers: [
+            customFixtureProvider([
+              { name: "fixture-model", profile: { capabilities: ["languageModel"] } },
+            ]),
+          ],
+          activeModel: { providerId: "fixture", name: "fixture-model" },
+        }),
+      ),
+      "utf8",
+    );
+
     const config = loadBaseConfig();
     config.spiritDataDir = dir;
-    const authState = createInitialAuthState(config);
-    assert.equal(canCreateSession(config, authState), true);
+    const authState = await createInitialAuthStateAsync(config);
+    assert.equal(await canCreateSessionAsync(config, authState), true);
 
     authState.logout();
-    assert.equal(canCreateSession(config, authState), false);
+    assert.equal(await canCreateSessionAsync(config, authState), false);
 
     authState.markAuthenticated();
-    assert.equal(canCreateSession(config, authState), true);
+    assert.equal(await canCreateSessionAsync(config, authState), true);
   } finally {
-    setKeyringStoreForTests(undefined);
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("createInitialAuthState pre-authenticates when shared credentials exist", () => {
+test("createInitialAuthStateAsync pre-authenticates when shared credentials exist", async () => {
   const dir = mkdtempSync(join(tmpdir(), "spirit-acp-auth-"));
-  writeFileSync(
-    join(dir, "config.json"),
-    JSON.stringify(
-      v1ConfigFixture({
-        providers: [openAiProvider([{ name: "gpt-4o-mini", capabilities: ["languageModel"] }])],
-        activeModel: { providerId: "openai", name: "gpt-4o-mini" },
-      }),
-    ),
-    "utf8",
-  );
-
-  const passwords = new Map<string, string>();
-  setKeyringStoreForTests({
-    getPassword: (_service, account) => passwords.get(account),
-    setPassword: (_service, account, password) => {
-      passwords.set(account, password);
-    },
-    deletePassword: (_service, account) => {
-      passwords.delete(account);
-    },
-  });
-  passwords.set(providerInternalKeyAccount("openai"), "stored-key");
-
   try {
+    writeFileSync(
+      join(dir, "config.json"),
+      JSON.stringify(
+        v1ConfigFixture({
+          providers: [
+            customFixtureProvider([
+              { name: "fixture-model", profile: { capabilities: ["languageModel"] } },
+            ]),
+          ],
+          activeModel: { providerId: "fixture", name: "fixture-model" },
+        }),
+      ),
+      "utf8",
+    );
+
     const config = loadBaseConfig();
     config.spiritDataDir = dir;
-    const authState = createInitialAuthState(config);
+    const authState = await createInitialAuthStateAsync(config);
     assert.equal(authState.isAuthenticated(), true);
-    assert.equal(canCreateSession(config, authState), true);
+    assert.equal(await canCreateSessionAsync(config, authState), true);
   } finally {
-    setKeyringStoreForTests(undefined);
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("canCreateSession requires authenticate when using shared credentials without pre-auth", () => {
+test("canCreateSessionAsync requires authenticate when using shared credentials without pre-auth", async () => {
   const dir = mkdtempSync(join(tmpdir(), "spirit-acp-auth-"));
-  writeFileSync(
-    join(dir, "config.json"),
-    JSON.stringify(
-      v1ConfigFixture({
-        providers: [openAiProvider([{ name: "gpt-4o-mini", capabilities: ["languageModel"] }])],
-        activeModel: { providerId: "openai", name: "gpt-4o-mini" },
-      }),
-    ),
-    "utf8",
-  );
-
-  const passwords = new Map<string, string>();
-  setKeyringStoreForTests({
-    getPassword: (_service, account) => passwords.get(account),
-    setPassword: (_service, account, password) => {
-      passwords.set(account, password);
-    },
-    deletePassword: (_service, account) => {
-      passwords.delete(account);
-    },
-  });
-  passwords.set(providerInternalKeyAccount("openai"), "stored-key");
-
   try {
+    writeFileSync(
+      join(dir, "config.json"),
+      JSON.stringify(
+        v1ConfigFixture({
+          providers: [
+            customFixtureProvider([
+              { name: "fixture-model", profile: { capabilities: ["languageModel"] } },
+            ]),
+          ],
+          activeModel: { providerId: "fixture", name: "fixture-model" },
+        }),
+      ),
+      "utf8",
+    );
+
     const config = loadBaseConfig();
     config.spiritDataDir = dir;
     const unauthenticated = new AuthState(false);
-    assert.equal(hasResolvableCredentials(dir), true);
-    assert.equal(canCreateSession(config, unauthenticated), false);
+    assert.equal(await hasResolvableCredentialsAsync(dir), true);
+    assert.equal(await canCreateSessionAsync(config, unauthenticated), false);
 
     unauthenticated.markAuthenticated();
-    assert.equal(canCreateSession(config, unauthenticated), true);
+    assert.equal(await canCreateSessionAsync(config, unauthenticated), true);
   } finally {
-    setKeyringStoreForTests(undefined);
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -196,61 +158,20 @@ test("loadBaseConfig only resolves runtime paths", () => {
   assert.equal(Object.keys(config).sort().join(","), "spiritDataDir,workspaceRoot");
 });
 
-test("resolveTransportConfig reads shared config and keyring", () => {
-  const dir = mkdtempSync(join(tmpdir(), "spirit-acp-transport-"));
-  writeFileSync(
-    join(dir, "config.json"),
-    JSON.stringify(
-      v1ConfigFixture({
-        providers: [openAiProvider([{ name: "gpt-4o-mini", capabilities: ["languageModel"] }])],
-        activeModel: { providerId: "openai", name: "gpt-4o-mini" },
-      }),
+test("connectForm field and model validators reject invalid inputs", () => {
+  assert.ok(
+    validateConnectFormField(
+      { key: "baseUrl", kind: "url", target: "config", label: "URL", required: true },
+      "not-a-url",
     ),
-    "utf8",
   );
-
-  const passwords = new Map<string, string>();
-  setKeyringStoreForTests({
-    getPassword: (_service, account) => passwords.get(account),
-    setPassword: (_service, account, password) => {
-      passwords.set(account, password);
-    },
-    deletePassword: (_service, account) => {
-      passwords.delete(account);
-    },
-  });
-  passwords.set(providerInternalKeyAccount("openai"), "stored-key");
-
-  try {
-    const config = loadBaseConfig();
-    config.spiritDataDir = dir;
-    const transport = resolveTransportConfig(config);
-    assert.equal(transport.transportKind, "open-responses");
-    if (transport.transportKind === "open-responses") {
-      assert.equal(transport.apiKey, "stored-key");
-      assert.equal(transport.model, "gpt-4o-mini");
-    }
-  } finally {
-    setKeyringStoreForTests(undefined);
-  }
-});
-
-test("setup validation helpers catch missing fields", () => {
-  assert.ok(validateModelName(""));
-  assert.ok(validateBedrockCredentials({ awsRegion: "us-east-1" }));
-  assert.ok(validateAzureSetup({ azureResourceName: "my-resource", apiKey: "k", modelName: "" }));
   assert.equal(
-    validateCustomSetup({ apiBase: "https://example.com/v1", apiKey: "k", modelName: "m" }),
+    validateConnectFormField(
+      { key: "baseUrl", kind: "url", target: "config", label: "URL", required: true },
+      "https://api.example.com/v1",
+    ),
     undefined,
   );
-});
-
-test("buildProviderSetupResult materializes the preset entry", () => {
-  const setup = buildProviderSetupResult({
-    provider: "openai",
-    modelName: "gpt-4o-mini",
-  });
-  assert.equal(setup.materialize.presetId, "openai");
-  assert.deepEqual(setup.activeModel, { providerId: "openai", name: "gpt-4o-mini" });
-  assert.equal(setup.models?.[0]?.name, "gpt-4o-mini");
+  assert.ok(validateModelName(""));
+  assert.equal(validateModelName("fixture-model"), undefined);
 });

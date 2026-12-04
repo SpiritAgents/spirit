@@ -1,0 +1,26 @@
+{
+  "metadata": {
+    "displayName": "DeepSeek",
+    "description": "DeepSeek API로 DeepSeek 모델을 사용합니다.",
+    "keywords": {
+      "deepseek": "deepseek",
+      "reasoning": "추론",
+      "provider": "공급자"
+    }
+  },
+  "provider": {
+    "displayName": "DeepSeek",
+    "fields": {
+      "apiKey": {
+        "label": "API 키",
+        "description": "DeepSeek API 키를 입력하세요.",
+        "placeholder": "sk-"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "DeepSeek 검색"
+    }
+  }
+}

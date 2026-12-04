@@ -9,7 +9,6 @@ import {
   registerModelPicker,
   unregisterModelPicker,
 } from "@/lib/model-picker-shortcut-bridge";
-import type { DesktopSnapshot } from "@/types";
 
 const modelPickerShortcutTarget: ModelPickerShortcutTarget = {
   register: registerModelPicker,
@@ -18,19 +17,14 @@ const modelPickerShortcutTarget: ModelPickerShortcutTarget = {
 };
 
 /**
- * Desktop adapter of the shared composer surface: snapshot-typed props and the
+ * Desktop adapter of the shared composer surface: neutral model-picker props and the
  * Cmd+/ picker shortcut bridge. Labels/localization and model semantics come from
  * the app-root providers (App.tsx).
  */
 export type ComposerSurfaceProps = Omit<
   UiComposerSurfaceProps,
-  "models" | "catalogHints" | "providers" | "providerPresets"
-> & {
-  models: DesktopSnapshot["config"]["models"];
-  catalogHints?: DesktopSnapshot["config"]["modelCatalogHints"];
-  providers?: DesktopSnapshot["config"]["providers"];
-  providerPresets?: DesktopSnapshot["config"]["providerPickerPresets"];
-};
+  "modelPickerShortcutTarget" | "extraPlugins"
+>;
 
 export function ComposerSurface(props: ComposerSurfaceProps) {
   return (

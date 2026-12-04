@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Hugging Face",
+    "description": "Используйте любую модель через Hugging Face.",
+    "keywords": {
+      "huggingface": "huggingface",
+      "inference": "инференс",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "Hugging Face",
+    "fields": {
+      "apiKey": {
+        "label": "Токен Доступа",
+        "description": "Ваш токен доступа Hugging Face с правами Inference Providers.",
+        "placeholder": "hf_"
+      }
+    }
+  }
+}

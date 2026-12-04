@@ -3,8 +3,6 @@ import type { WorkLocationKind } from "./work-location.js";
 
 import type {
   AddMcpServerRequest,
-  AddModelRequest,
-  AddProviderModelsRequest,
   BootstrapRequest,
   CheckoutGitBranchRequest,
   CommitChangesRequest,
@@ -23,8 +21,6 @@ import type {
   InstallMarketplaceExtensionRequest,
   RemoveMarketplaceSourceRequest,
   UpdateExtensionRequest,
-  PreviewModelsRequest,
-  DisconnectProviderRequest,
   QueryWorkspaceFileReferenceSuggestionsRequest,
   RecordCodeCompletionFileStateRequest,
   RequestCodeCompletionRequest,
@@ -32,7 +28,6 @@ import type {
   ReadGitCommitMessageRequest,
   RememberWorkspaceRequest,
   ForgetWorkspaceRequest,
-  RemoveModelRequest,
   QueuedUserTurnRequest,
   RewindAndSubmitMessageRequest,
   ReplyPendingApprovalRequest,
@@ -81,14 +76,32 @@ export type CommandPayloads = {
   readGitHistory: { request?: ReadGitHistoryRequest };
   readGitCommitMessage: { request: ReadGitCommitMessageRequest };
 
-  addModel: { request: AddModelRequest };
-  addProviderModels: { request: AddProviderModelsRequest };
-  previewModels: { request: PreviewModelsRequest };
-  removeModel: { request: RemoveModelRequest };
-  disconnectProvider: { request: DisconnectProviderRequest };
-  beginChatGptOAuth: { request?: import("./types.js").BeginChatGptOAuthRequest };
-  completeChatGptOAuth: { request: import("./types.js").CompleteChatGptOAuthRequest };
-  cancelChatGptOAuth: { request: import("./types.js").CancelChatGptOAuthRequest };
+  providerListCatalog: { request?: import("./provider-types.js").ProviderListCatalogRequest };
+  providerListInstances: { request?: import("./provider-types.js").ProviderListInstancesRequest };
+  providerConnect: { request: import("./provider-types.js").ProviderConnectRequest };
+  providerUpdateInstance: { request: import("./provider-types.js").ProviderUpdateInstanceRequest };
+  providerDisconnect: { request: import("./provider-types.js").ProviderDisconnectRequest };
+  providerTestConnection: { request: import("./provider-types.js").ProviderTestConnectionRequest };
+  providerModelsList: { request: import("./provider-types.js").ProviderModelsListRequest };
+  providerModelsRefresh: { request: import("./provider-types.js").ProviderModelsRefreshRequest };
+  providerModelsAdd: { request: import("./provider-types.js").ProviderModelsAddRequest };
+  providerModelsRemove: { request: import("./provider-types.js").ProviderModelsRemoveRequest };
+  providerModelsUpdate: { request: import("./provider-types.js").ProviderModelsUpdateRequest };
+  providerAuthBegin: { request: import("./provider-types.js").ProviderAuthBeginRequest };
+  providerAuthPoll: { request: import("./provider-types.js").ProviderAuthPollRequest };
+  providerAuthCancel: { request: import("./provider-types.js").ProviderAuthCancelRequest };
+  providerMediaGenerateImage: {
+    request: import("./provider-types.js").ProviderMediaGenerateImageRequest;
+  };
+  providerMediaGenerateVideo: {
+    request: import("./provider-types.js").ProviderMediaGenerateVideoRequest;
+  };
+  providerCodeCompletionRequest: {
+    request: import("./provider-types.js").ProviderCodeCompletionRpcRequest;
+  };
+  providerWorktreeGenerateNames: {
+    request: import("./provider-types.js").ProviderWorktreeGenerateNamesRequest;
+  };
   openExternalUrl: { request: import("./types.js").OpenExternalUrlRequest };
   fetchLinkPreview: { request: import("./types.js").LinkPreviewRequest };
   addMcpServer: { request: AddMcpServerRequest };
@@ -144,6 +157,8 @@ export type CommandPayloads = {
   replyPendingQuestions: { request: ReplyPendingQuestionsRequest };
   replyWorkspaceCapabilityTrust: { request: ReplyWorkspaceCapabilityTrustRequest };
   resolveExtensionUi: { request: import("./types.js").ResolveExtensionUiRequest };
+  resolveExtensionUiAsset: { request: import("./types.js").ResolveExtensionUiAssetRequest };
+  replyExtensionHostRequest: { request: import("./types.js").ReplyExtensionHostRequest };
   getWorkspaceToolTabs: { windowId: string };
   syncWorkspaceToolTabs: {
     windowId: string;

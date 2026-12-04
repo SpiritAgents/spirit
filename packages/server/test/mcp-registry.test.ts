@@ -6,7 +6,10 @@ import { join } from "node:path";
 import { test } from "vitest";
 
 import { McpService } from "@spiritagent/agent-core";
-import { installPreparedExtensionDirectory } from "@spiritagent/extensions";
+import {
+  createHostExtensionManager,
+  installPreparedExtensionDirectory,
+} from "@spiritagent/extensions";
 import type { ExtensionStateStore } from "@spiritagent/extensions/storage";
 import { createExtensionMcpExtraConfigs } from "../src/mcp-registry.js";
 
@@ -168,9 +171,9 @@ test("daemon MCP contributions resolve fresh secrets and call HTTP tools without
       { preparedDirectoryPath: packageDir },
     );
     secrets.set(`${installed.id}::credentials`, JSON.stringify({ accessToken: privateToken }));
-    const extraConfigs = createExtensionMcpExtraConfigs(spiritDataDir, "desktop", () =>
-      secretStore(secrets),
-    );
+    const stateStore = secretStore(secrets);
+    const manager = createHostExtensionManager({ spiritDataDir, stateStore });
+    const extraConfigs = createExtensionMcpExtraConfigs({ manager, stateStore });
     const service = new McpService(workspaceRoot, true, {
       configSource: {
         scopeKey: spiritDataDir,

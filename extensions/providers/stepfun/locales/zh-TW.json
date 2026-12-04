@@ -1,0 +1,42 @@
+{
+  "metadata": {
+    "displayName": "StepFun",
+    "description": "透過 StepFun API 使用 Step 模型。",
+    "keywords": {
+      "stepfun": "stepfun",
+      "multimodal": "多模態",
+      "provider": "供應商"
+    }
+  },
+  "provider": {
+    "displayName": "StepFun",
+    "fields": {
+      "billingPlan": {
+        "label": "計費方案",
+        "description": "選擇標準隨用隨付端點或 Step Plan。",
+        "options": {
+          "standard": "標準方案",
+          "stepPlan": "Step Plan"
+        }
+      },
+      "site": {
+        "label": "API 區域",
+        "description": "選擇 StepFun 的區域介面端點。",
+        "options": {
+          "intl": "國際站（api.stepfun.ai）",
+          "cn": "中國站（api.stepfun.com）"
+        }
+      },
+      "apiKey": {
+        "label": "API 金鑰",
+        "description": "你的 StepFun API 金鑰。",
+        "placeholder": "sk-"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "StepFun 搜尋"
+    }
+  }
+}

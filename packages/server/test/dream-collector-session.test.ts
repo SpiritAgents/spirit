@@ -9,7 +9,7 @@ import { toolNamesFromDefinitions } from "@spiritagent/agent-core";
 import { isSessionId } from "@spiritagent/sessions";
 import {
   setKeyringStoreForTests,
-  providerInternalKeyAccount,
+  providerInternalSlotAccount,
 } from "@spiritagent/config/credentials";
 
 import { createServerRuntime } from "../src/runtime-factory.js";
@@ -26,8 +26,10 @@ function freshDataDir(): string {
       providers: [
         {
           id: "openai",
-          apiBase: "https://api.openai.com/v1",
-          transportKind: "open-responses",
+          extensionId: "built-in/custom",
+          provider: "custom",
+          config: { protocol: "chat-completions", baseUrl: "https://fixture.invalid/v1" },
+          credentials: { apiKey: { value: "test-key" } },
           models: [{ name: "gpt-4o-mini" }],
         },
       ],
@@ -48,7 +50,7 @@ function withMockKeyring(run: () => Promise<void>): Promise<void> {
       store.delete(`${service}/${account}`);
     },
   });
-  store.set(`Spirit/${providerInternalKeyAccount("openai")}`, "test-key");
+  store.set(`Spirit/${providerInternalSlotAccount("openai", "apiKey")}`, "test-key");
   return run().finally(() => setKeyringStoreForTests(undefined));
 }
 
@@ -83,7 +85,6 @@ describe("dream-collector session", () => {
           .sort(),
         ["dream_delete", "dream_list", "dream_read", "dream_record", "dream_update"],
       );
-      assert.equal(result.transportConfig.providerToolsEnabled, false);
       assert.equal(result.enabledRules.length, 0);
       assert.equal(result.enabledSkillCatalog.length, 0);
 

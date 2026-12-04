@@ -1,6 +1,21 @@
 use super::*;
+use crate::host_protocol::{
+    ProviderAuthBeginRequest, ProviderAuthorizationStep, ProviderConnectRequest,
+    ProviderModelIntent, ProviderModelsAddRequest, ResolvedModelProfile, SetActiveModelOption,
+};
 use crate::view::BottomFormView;
 use std::path::Path;
+use std::sync::mpsc;
+
+pub(crate) fn pick_bulk_active_model_name(
+    catalog_models: &[ResolvedModelProfile],
+) -> Option<String> {
+    catalog_models
+        .iter()
+        .find(|model| model.capabilities.iter().any(|cap| cap == "languageModel"))
+        .or_else(|| catalog_models.first())
+        .map(|model| model.name.clone())
+}
 
 fn workspace_hooks_scope_available(workspace_root: &Path, workspace_binding: &str) -> bool {
     if workspace_binding == "none" {
@@ -12,34 +27,10 @@ fn workspace_hooks_scope_available(workspace_root: &Path, workspace_binding: &st
         || workspace_root.join(".git").exists()
 }
 
-pub(super) fn provider_request(parsed: &bottom_form::ParsedModelAddForm) -> serde_json::Value {
-    let credential = |slot: &str| {
-        parsed
-            .credential_slots
-            .iter()
-            .find(|(name, _)| name == slot)
-            .map(|(_, value)| value.clone())
-    };
-    crate::daemon::params::compact_json(serde_json::json!({
-        "provider": parsed.provider_id,
-        "transportKind": parsed.transport_kind.as_str(),
-        "credentialKind": parsed.credential_kind,
-        "apiBase": parsed.api_base,
-        "apiKey": parsed.api_key,
-        "siteId": parsed.site_id,
-        "billingPlanId": parsed.billing_plan_id,
-        "workspaceId": parsed.workspace_id,
-        "cloudflareAccountId": parsed.cloudflare_account_id,
-        "cloudflareGatewayId": parsed.cloudflare_gateway_id,
-        "azureResourceName": parsed.azure_resource_name,
-        "awsRegion": parsed.options.get("awsRegion"),
-        "vertexProject": parsed.options.get("project"),
-        "vertexLocation": parsed.options.get("location"),
-        "accessKeyId": credential("accessKeyId"),
-        "secretAccessKey": credential("secretAccessKey"),
-        "vertexClientEmail": credential("clientEmail"),
-        "vertexPrivateKey": credential("privateKey"),
-    }))
+pub(crate) struct PendingProviderAuthState {
+    pub(crate) session_id: String,
+    pub(crate) parsed: bottom_form::ParsedModelAddForm,
+    pub(crate) rx: mpsc::Receiver<Result<crate::host_protocol::ProviderAuthPollResponse, String>>,
 }
 
 #[derive(Default)]
@@ -47,6 +38,23 @@ pub(crate) struct BottomFormUiState {
     pub(crate) active: Option<BottomFormView>,
     /// Previous bottom form temporarily hidden while a workspace trust prompt is active.
     pub(crate) suspended: Option<BottomFormView>,
+    pub(crate) pending_provider_auth: Option<PendingProviderAuthState>,
+}
+
+impl BottomFormUiState {
+    pub(crate) fn take_pending_provider_auth_session_id(&mut self) -> Option<String> {
+        if let Some(pending) = self.pending_provider_auth.take() {
+            return Some(pending.session_id);
+        }
+        if let Some(BottomFormView {
+            kind: BottomFormKind::ProviderAuth { session_id, .. },
+            ..
+        }) = self.active.as_ref()
+        {
+            return Some(session_id.clone());
+        }
+        None
+    }
 }
 
 impl TuiShell {
@@ -55,10 +63,10 @@ impl TuiShell {
     }
 
     pub fn bottom_form_preserves_newline(&self) -> bool {
-        self.forms
-            .active
-            .as_ref()
-            .is_some_and(|form| matches!(form.kind, BottomFormKind::McpPrompt { .. }))
+        self.forms.active.as_ref().is_some_and(|form| {
+            matches!(form.kind, BottomFormKind::McpPrompt { .. })
+                || bottom_form::model_add_selected_field_preserves_newline(form)
+        })
     }
 
     pub fn sync_active_bottom_form_scroll(&mut self, scroll_offset: usize) {
@@ -128,9 +136,10 @@ impl TuiShell {
                 );
             }
             BottomFormKind::McpAdd
-            | BottomFormKind::ModelAdd
+            | BottomFormKind::ModelAdd { .. }
             | BottomFormKind::HookAdd
             | BottomFormKind::McpPrompt { .. } => self.cancel_bottom_form(),
+            BottomFormKind::ProviderAuth { .. } => self.dismiss_provider_auth_form(),
             BottomFormKind::Extensions => self.save_extensions_bottom_form(),
             BottomFormKind::Rules => self.save_rules_bottom_form(),
             BottomFormKind::Skills => self.save_skills_bottom_form(),
@@ -334,7 +343,22 @@ impl TuiShell {
                     self.complete_workspace_trust_form(decision);
                 }
             }
-            BottomFormKind::McpAdd | BottomFormKind::ModelAdd => self.save_bottom_form(),
+            BottomFormKind::McpAdd => self.save_bottom_form(),
+            BottomFormKind::ModelAdd { .. } => {
+                let should_toggle = self
+                    .forms
+                    .active
+                    .as_ref()
+                    .is_some_and(bottom_form::model_add_form_enter_toggles_checkbox);
+                if should_toggle {
+                    if let Some(form) = self.forms.active.as_mut() {
+                        bottom_form::activate(form);
+                    }
+                } else {
+                    self.save_bottom_form();
+                }
+            }
+            BottomFormKind::ProviderAuth { .. } => {}
             BottomFormKind::HookAdd => {
                 let should_toggle = self
                     .forms
@@ -494,7 +518,7 @@ impl TuiShell {
             return;
         }
 
-        if matches!(form.kind, BottomFormKind::ModelAdd) {
+        if matches!(form.kind, BottomFormKind::ModelAdd { .. }) {
             let parsed = match bottom_form::parse_model_add_connection(form) {
                 Ok(v) => v,
                 Err(err) => {
@@ -508,54 +532,10 @@ impl TuiShell {
             };
             self.forms.active = None;
 
-            if parsed.bulk {
-                let list_result = self.runtime.preview_models(provider_request(&parsed));
-                match list_result {
-                    Ok(preview) => match self.apply_model_add_bulk(&preview, &parsed) {
-                        Ok(msg) => {
-                            self.messages.push(ThreadMessage {
-                                role: MessageRole::Agent,
-                                content: msg,
-                                tool_block: None,
-                            });
-                        }
-                        Err(err) => {
-                            self.messages.push(ThreadMessage {
-                                role: MessageRole::Agent,
-                                content: err,
-                                tool_block: None,
-                            });
-                        }
-                    },
-                    Err(err) => {
-                        self.messages.push(ThreadMessage {
-                            role: MessageRole::Agent,
-                            content: t!("tui.model_add.fetch_failed", err = err).into_owned(),
-                            tool_block: None,
-                        });
-                    }
-                }
+            if parsed.has_authorization && parsed.credentials.is_empty() {
+                self.begin_provider_authorization(parsed);
             } else {
-                let name = parsed
-                    .model_name
-                    .as_ref()
-                    .expect("parse_model_add_connection sets name when not bulk");
-                match self.apply_model_add_and_switch(name, &parsed) {
-                    Ok(()) => {
-                        self.messages.push(ThreadMessage {
-                            role: MessageRole::Agent,
-                            content: t!("tui.model_add.saved", name = name).into_owned(),
-                            tool_block: None,
-                        });
-                    }
-                    Err(err) => {
-                        self.messages.push(ThreadMessage {
-                            role: MessageRole::Agent,
-                            content: err,
-                            tool_block: None,
-                        });
-                    }
-                }
+                self.finish_provider_connect(parsed, None, None);
             }
             return;
         }
@@ -713,44 +693,302 @@ impl TuiShell {
         }
     }
 
-    fn apply_model_add_bulk(
+    fn spawn_provider_auth_poll(
+        workspace_root: std::path::PathBuf,
+        session_id: String,
+    ) -> mpsc::Receiver<Result<crate::host_protocol::ProviderAuthPollResponse, String>> {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let result = crate::daemon::config::call_config_rpc(
+                &workspace_root,
+                "provider.auth.poll",
+                serde_json::json!({ "sessionId": session_id, "advance": true }),
+            )
+            .and_then(|value| Ok(serde_json::from_value(value)?))
+            .map_err(|err| err.to_string());
+            let _ = tx.send(result);
+        });
+        rx
+    }
+
+    fn handle_provider_auth_step_side_effects(&self, step: &ProviderAuthorizationStep) {
+        if let ProviderAuthorizationStep::OpenUrl { url, .. } = step {
+            let _ = crate::daemon::config::open_url_in_os(url);
+        }
+    }
+
+    fn begin_provider_authorization(&mut self, parsed: bottom_form::ParsedModelAddForm) {
+        let request = ProviderAuthBeginRequest {
+            extension_id: parsed.extension_id.clone(),
+            provider_id: parsed.provider_id.clone(),
+            config: (!parsed.config.is_empty()).then(|| parsed.config.clone()),
+            loopback_available: Some(true),
+            ..ProviderAuthBeginRequest::default()
+        };
+        let begun = match self.runtime.provider_auth_begin(&request) {
+            Ok(resp) => resp,
+            Err(err) => {
+                self.push_agent_message(t!("tui.model_add.auth_failed", err = err).into_owned());
+                return;
+            }
+        };
+
+        if let Some(step) = begun.step.as_ref() {
+            self.handle_provider_auth_step_side_effects(step);
+        }
+
+        match begun.status.as_str() {
+            "completed" => {
+                self.finish_provider_connect(parsed, Some(begun.instance_id), begun.config_patch);
+            }
+            "failed" => {
+                let reason = match begun.step {
+                    Some(ProviderAuthorizationStep::Failed { message, .. }) => message,
+                    _ => "authorization failed".to_string(),
+                };
+                self.push_agent_message(t!("tui.model_add.auth_failed", err = reason).into_owned());
+            }
+            "cancelled" => {
+                self.push_agent_message(t!("tui.model_add.auth_cancelled").into_owned());
+            }
+            _ => {
+                self.forms.active = Some(bottom_form::new_provider_auth_form(
+                    begun.session_id.clone(),
+                    parsed.display_name.clone(),
+                    begun.step.as_ref(),
+                ));
+                let rx = Self::spawn_provider_auth_poll(
+                    self.app_paths.workspace_root(),
+                    begun.session_id.clone(),
+                );
+                self.forms.pending_provider_auth = Some(PendingProviderAuthState {
+                    session_id: begun.session_id,
+                    parsed,
+                    rx,
+                });
+            }
+        }
+    }
+
+    pub(crate) fn poll_pending_provider_auth(&mut self) {
+        let result = match self.forms.pending_provider_auth.as_ref() {
+            Some(pending) => match pending.rx.try_recv() {
+                Ok(res) => res,
+                Err(mpsc::TryRecvError::Empty) => return,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    Err("authorization poll ended unexpectedly".to_string())
+                }
+            },
+            None => return,
+        };
+
+        let Some(mut pending) = self.forms.pending_provider_auth.take() else {
+            return;
+        };
+
+        match result {
+            Ok(polled) => {
+                if let Some(step) = polled.step.as_ref() {
+                    self.handle_provider_auth_step_side_effects(step);
+                }
+                match polled.status.as_str() {
+                    "completed" => {
+                        self.forms.active = None;
+                        self.finish_provider_connect(
+                            pending.parsed,
+                            Some(polled.instance_id),
+                            polled.config_patch,
+                        );
+                    }
+                    "failed" => {
+                        self.forms.active = None;
+                        let reason = match polled.step {
+                            Some(ProviderAuthorizationStep::Failed { message, .. }) => message,
+                            _ => "authorization failed".to_string(),
+                        };
+                        self.push_agent_message(
+                            t!("tui.model_add.auth_failed", err = reason).into_owned(),
+                        );
+                    }
+                    "cancelled" => {
+                        self.forms.active = None;
+                        self.push_agent_message(t!("tui.model_add.auth_cancelled").into_owned());
+                    }
+                    _ => {
+                        if let (Some(form), Some(step)) =
+                            (self.forms.active.as_mut(), polled.step.as_ref())
+                        {
+                            bottom_form::provider_auth_form_apply_step(form, step);
+                        }
+                        pending.rx = Self::spawn_provider_auth_poll(
+                            self.app_paths.workspace_root(),
+                            pending.session_id.clone(),
+                        );
+                        self.forms.pending_provider_auth = Some(pending);
+                    }
+                }
+            }
+            Err(err) => {
+                self.forms.active = None;
+                self.push_agent_message(t!("tui.model_add.auth_failed", err = err).into_owned());
+            }
+        }
+    }
+
+    pub(crate) fn cancel_pending_provider_auth(&mut self) {
+        if let Some(session_id) = self.forms.take_pending_provider_auth_session_id() {
+            let _ = self.runtime.provider_auth_cancel(&session_id);
+        }
+    }
+
+    fn dismiss_provider_auth_form(&mut self) {
+        self.cancel_pending_provider_auth();
+        self.forms.active = None;
+        self.push_agent_message(t!("tui.model_add.auth_cancelled").into_owned());
+    }
+
+    fn finish_provider_connect(
         &mut self,
-        preview: &serde_json::Value,
-        parsed: &bottom_form::ParsedModelAddForm,
-    ) -> Result<String, String> {
-        let current = self.runtime.config().clone();
-        let ids = preview["modelIds"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(serde_json::Value::as_str)
-            .filter(|id| !current.has_model_name(id))
-            .map(ToOwned::to_owned)
-            .collect::<Vec<_>>();
-        if ids.is_empty() {
-            return Err(t!("tui.model_add.all_duplicates").into_owned());
+        mut parsed: bottom_form::ParsedModelAddForm,
+        auth_instance_id: Option<String>,
+        config_patch: Option<serde_json::Map<String, serde_json::Value>>,
+    ) {
+        if let Some(patch) = config_patch {
+            parsed.config.extend(patch);
         }
-        let active = ids[0].clone();
-        let mut request = provider_request(parsed);
-        request["modelIds"] = serde_json::to_value(&ids).map_err(|err| err.to_string())?;
-        if !preview["models"].is_null() {
-            request["modelCatalog"] = preview["models"].clone();
+
+        let manual_models = parsed.model_name.as_ref().map(|name| {
+            let profile = parsed.context_length.map(|ctx| {
+                serde_json::json!({
+                    "capabilities": ["languageModel"],
+                    "contextLength": ctx,
+                })
+            });
+            vec![ProviderModelIntent {
+                name: name.clone(),
+                profile,
+                ..ProviderModelIntent::default()
+            }]
+        });
+
+        let connect_req = ProviderConnectRequest {
+            extension_id: parsed.extension_id.clone(),
+            provider_id: parsed.provider_id.clone(),
+            instance_id: auth_instance_id,
+            config: Some(parsed.config.clone()),
+            credentials: (!parsed.credentials.is_empty()).then(|| parsed.credentials.clone()),
+            models: manual_models,
+            set_active_model: (!parsed.bulk).then_some(SetActiveModelOption::Bool(true)),
+            prime_catalog: Some(parsed.bulk && parsed.supports_catalog),
+            ..ProviderConnectRequest::default()
+        };
+
+        let connected = match self.runtime.provider_connect(&connect_req) {
+            Ok(resp) => resp,
+            Err(err) => {
+                self.push_agent_message(t!("tui.model_add.connect_failed", err = err).into_owned());
+                return;
+            }
+        };
+
+        if parsed.bulk {
+            let catalog_models = match self
+                .runtime
+                .provider_models_list(&connected.instance.id)
+                .and_then(|listed| {
+                    if !listed.catalog_models.is_empty() {
+                        Ok(listed.catalog_models)
+                    } else {
+                        self.runtime
+                            .provider_models_refresh(&connected.instance.id, true)
+                            .map(|refreshed| refreshed.models)
+                    }
+                }) {
+                Ok(models) => models,
+                Err(err) => {
+                    self.push_agent_message(
+                        t!("tui.model_add.fetch_failed", err = err).into_owned(),
+                    );
+                    return;
+                }
+            };
+            if catalog_models.is_empty() {
+                self.push_agent_message(t!("tui.model_add.list_empty").into_owned());
+                return;
+            }
+            let intents = catalog_models
+                .iter()
+                .map(|m| ProviderModelIntent {
+                    name: m.name.clone(),
+                    ..ProviderModelIntent::default()
+                })
+                .collect::<Vec<_>>();
+            let active_name = pick_bulk_active_model_name(&catalog_models)
+                .unwrap_or_else(|| intents[0].name.clone());
+            let add_resp = match self.runtime.provider_models_add(&ProviderModelsAddRequest {
+                instance_id: connected.instance.id.clone(),
+                models: intents,
+                set_active_model: Some(SetActiveModelOption::Ref(
+                    crate::model_registry::ModelRef {
+                        provider_id: connected.instance.id.clone(),
+                        name: active_name.clone(),
+                    },
+                )),
+            }) {
+                Ok(resp) => resp,
+                Err(err) => {
+                    self.push_agent_message(
+                        t!("tui.model_add.connect_failed", err = err).into_owned(),
+                    );
+                    return;
+                }
+            };
+            if let Ok(updated) = self.runtime.reload_config_from_daemon() {
+                self.runtime.replace_config(updated);
+                self.apply_runtime_events();
+            }
+            if add_resp.added.is_empty() {
+                self.push_agent_message(t!("tui.model_add.all_duplicates").into_owned());
+            } else {
+                self.push_agent_message(
+                    t!(
+                        "tui.model_add.bulk_saved",
+                        count = add_resp.added.len(),
+                        name = active_name.as_str()
+                    )
+                    .into_owned(),
+                );
+            }
+        } else {
+            let name = parsed.model_name.as_deref().unwrap_or("");
+            let mut updated = self
+                .runtime
+                .reload_config_from_daemon()
+                .unwrap_or_else(|_| self.runtime.config().clone());
+            if !name.is_empty() {
+                let target = crate::model_registry::ModelRef {
+                    provider_id: connected.instance.id.clone(),
+                    name: name.to_string(),
+                };
+                if updated.active_model != target {
+                    updated.active_model = target;
+                    if let Err(err) = self.config_store.save(&updated) {
+                        self.push_agent_message(
+                            t!("tui.model_picker.switch_saved_fail", err = err).into_owned(),
+                        );
+                        return;
+                    }
+                    updated = self.runtime.reload_config_from_daemon().unwrap_or(updated);
+                }
+            }
+            self.runtime.replace_config(updated);
+            self.apply_runtime_events();
+            self.push_agent_message(t!("tui.model_add.saved", name = name).into_owned());
         }
-        let updated = self
-            .runtime
-            .add_provider_models(request)
-            .map_err(|err| err.to_string())?;
-        self.runtime.replace_config(updated);
-        self.apply_runtime_events();
-        Ok(t!(
-            "tui.model_add.bulk_saved",
-            count = ids.len(),
-            name = active.as_str()
-        )
-        .into_owned())
     }
 
     pub(super) fn open_hook_add_form(&mut self) {
+        self.cancel_pending_provider_auth();
         let workspace_root = self.app_paths.workspace_root();
         let workspace_scope_available =
             workspace_hooks_scope_available(&workspace_root, self.workspace_binding.as_str());
@@ -771,6 +1009,7 @@ impl TuiShell {
     }
 
     pub(super) fn open_mcp_add_form(&mut self) {
+        self.cancel_pending_provider_auth();
         self.forms.active = Some(bottom_form::new_mcp_add_form());
         self.model_picker_active = false;
         self.language_picker_active = false;
@@ -782,8 +1021,20 @@ impl TuiShell {
         self.refresh_suggestions();
     }
 
-    pub(super) fn open_model_add_form(&mut self) {
-        self.forms.active = Some(bottom_form::new_model_add_form());
+    pub(super) fn open_model_add_form(&mut self) -> bool {
+        let catalog = match self.runtime.provider_list_catalog(None) {
+            Ok(resp) => resp.items,
+            Err(err) => {
+                self.push_agent_message(t!("tui.model_add.catalog_failed", err = err).into_owned());
+                return false;
+            }
+        };
+        if catalog.is_empty() {
+            self.push_agent_message(t!("form.model.no_providers").into_owned());
+            return false;
+        }
+        self.cancel_pending_provider_auth();
+        self.forms.active = Some(bottom_form::new_model_add_form(catalog));
         self.model_picker_active = false;
         self.language_picker_active = false;
         self.approval_picker_active = false;
@@ -792,6 +1043,7 @@ impl TuiShell {
         self.image_picker_active = false;
         self.set_input(String::new());
         self.refresh_suggestions();
+        true
     }
 
     pub(super) fn open_ask_questions_form(
@@ -983,5 +1235,89 @@ mod hook_scope_tests {
         fs::create_dir_all(root.join(".spirit")).expect("create .spirit");
         assert!(workspace_hooks_scope_available(&root, "project"));
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn pick_bulk_active_model_name_prefers_first_language_model_with_fallback() {
+        use super::pick_bulk_active_model_name;
+        use crate::host_protocol::ResolvedModelProfile;
+
+        let mixed = vec![
+            ResolvedModelProfile {
+                name: "img-gen-1".to_string(),
+                capabilities: vec!["imageGeneration".to_string()],
+                ..ResolvedModelProfile::default()
+            },
+            ResolvedModelProfile {
+                name: "vid-gen-1".to_string(),
+                capabilities: vec!["videoGeneration".to_string()],
+                ..ResolvedModelProfile::default()
+            },
+            ResolvedModelProfile {
+                name: "chat-model-1".to_string(),
+                capabilities: vec!["languageModel".to_string(), "vision".to_string()],
+                ..ResolvedModelProfile::default()
+            },
+            ResolvedModelProfile {
+                name: "chat-model-2".to_string(),
+                capabilities: vec!["languageModel".to_string()],
+                ..ResolvedModelProfile::default()
+            },
+        ];
+        assert_eq!(
+            pick_bulk_active_model_name(&mixed).as_deref(),
+            Some("chat-model-1")
+        );
+
+        let media_only = vec![
+            ResolvedModelProfile {
+                name: "img-gen-only".to_string(),
+                capabilities: vec!["imageGeneration".to_string()],
+                ..ResolvedModelProfile::default()
+            },
+            ResolvedModelProfile {
+                name: "vid-gen-only".to_string(),
+                capabilities: vec!["videoGeneration".to_string()],
+                ..ResolvedModelProfile::default()
+            },
+        ];
+        assert_eq!(
+            pick_bulk_active_model_name(&media_only).as_deref(),
+            Some("img-gen-only")
+        );
+    }
+
+    #[test]
+    fn take_pending_provider_auth_session_id_consumes_pending_state() {
+        use super::{BottomFormUiState, PendingProviderAuthState, bottom_form};
+        use std::sync::mpsc;
+
+        let (_tx, rx) = mpsc::channel();
+        let mut forms = BottomFormUiState {
+            pending_provider_auth: Some(PendingProviderAuthState {
+                session_id: "auth-sess-1".to_string(),
+                parsed: bottom_form::ParsedModelAddForm {
+                    extension_id: "built-in/sample".to_string(),
+                    provider_id: "sample".to_string(),
+                    display_name: "Sample".to_string(),
+                    has_authorization: true,
+                    supports_catalog: true,
+                    bulk: true,
+                    config: serde_json::Map::new(),
+                    credentials: std::collections::BTreeMap::new(),
+                    model_name: None,
+                    context_length: None,
+                },
+                rx,
+            }),
+            ..BottomFormUiState::default()
+        };
+
+        assert_eq!(
+            forms.take_pending_provider_auth_session_id().as_deref(),
+            Some("auth-sess-1")
+        );
+        assert!(forms.pending_provider_auth.is_none());
+        assert_eq!(forms.take_pending_provider_auth_session_id(), None);
     }
 }

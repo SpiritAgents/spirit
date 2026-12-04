@@ -31,34 +31,18 @@ import type {
 import type { ToolExecutionResult } from "./tool-execution.js";
 import type { TurnMachineRuntime } from "./turn-machine.js";
 import { prepareStateForContextRetryAsync } from "./compaction.js";
-import {
-  isResponsesBuiltInToolName,
-  resolveResponsesBuiltInToolStreamPhaseFromArgumentsJson,
-} from "../open-responses/responses-built-in-tools.js";
-import { findLatestProviderBuiltinToolRoundInState } from "../open-responses/provider-builtin-tool-round.js";
-import type { ToolAgentState } from "../tool-agent.js";
+import { findCompactSummaryTextInHistory } from "../provider-transport.js";
 import { prefetchAutoReviewForToolCallIfNeeded } from "./auto-approval-integration.js";
 import {
   canonicalizeToolArguments,
   resolveEarlyToolCallArguments,
   startEarlyToolExecution,
-  persistProviderBuiltinToolRoundToHistoryStore,
 } from "./turn-machine.js";
 
 function streamingRoundWillContinueWithToolCalls<State>(
   completion: ToolAgentRoundCompletion<State> | undefined,
 ): boolean {
   return completion?.kind === "success" && completion.result.step.kind === "tool-calls";
-}
-
-function syncProviderBuiltinSearchRoundToHistory<Config, State, ToolRequest>(
-  runtime: StreamingRuntime<Config, State, ToolRequest>,
-  state: State,
-): void {
-  const toolRound = findLatestProviderBuiltinToolRoundInState(state as ToolAgentState);
-  if (toolRound) {
-    persistProviderBuiltinToolRoundToHistoryStore(runtime, state, toolRound);
-  }
 }
 
 export interface StreamingRuntime<Config, State, ToolRequest> {
@@ -485,14 +469,6 @@ export async function handlePendingStreamEvent<Config, State, ToolRequest>(
 
   if (event.kind === "streaming-tool-preview") {
     runtime.toolPreviewSeenInStreamRoundStore = true;
-    if (isResponsesBuiltInToolName(event.toolName)) {
-      const phase = resolveResponsesBuiltInToolStreamPhaseFromArgumentsJson(event.argumentsJson);
-      const isTerminal = phase === "succeeded" || phase === "failed";
-      if (isTerminal) {
-        runtime.providerBuiltinToolTerminalSeenInStreamRoundStore = true;
-      }
-      runtime.awaitingPostBuiltInToolStreamDeltaStore = isTerminal;
-    }
     if (runtime.thinkingTextStore.trim()) {
       finalizeInFlightStreamThinking(runtime);
     }
@@ -524,7 +500,7 @@ export async function handlePendingStreamEvent<Config, State, ToolRequest>(
     // Early execution starts once the streamed tool call JSON is complete.
     const earlyExecutable =
       resolveEarlyToolCallArguments(event.toolName, event.argumentsJson) !== undefined;
-    if (!isResponsesBuiltInToolName(event.toolName) && earlyExecutable) {
+    if (earlyExecutable) {
       startEarlyToolExecution(
         runtime as unknown as TurnMachineRuntime<Config, State, ToolRequest>,
         {
@@ -545,6 +521,36 @@ export async function handlePendingStreamEvent<Config, State, ToolRequest>(
     return false;
   }
 
+  if (event.kind === "provider-tool") {
+    const isTerminal = event.phase === "done" || event.phase === "error";
+    if (isTerminal) {
+      runtime.providerBuiltinToolTerminalSeenInStreamRoundStore = true;
+    }
+    runtime.awaitingPostBuiltInToolStreamDeltaStore = isTerminal;
+    if (runtime.thinkingTextStore.trim()) {
+      finalizeInFlightStreamThinking(runtime);
+    }
+    runtime.emitEvent({
+      kind: "provider-tool",
+      id: event.id,
+      name: event.name,
+      ...(event.label !== undefined ? { label: event.label } : {}),
+      phase: event.phase,
+      ...(event.input !== undefined ? { input: event.input } : {}),
+      ...(event.output !== undefined ? { output: event.output } : {}),
+      ...(event.expandable !== undefined ? { expandable: event.expandable } : {}),
+    });
+    return false;
+  }
+
+  if (event.kind === "usage") {
+    runtime.emitEvent({
+      kind: "context-usage-updated",
+      usage: event.usage,
+    });
+    return false;
+  }
+
   if (event.kind === "assistant-chunk") {
     runtime.awaitingPostBuiltInToolStreamDeltaStore = false;
     if (runtime.thinkingTextStore.trim()) {
@@ -561,7 +567,7 @@ export async function handlePendingStreamEvent<Config, State, ToolRequest>(
 
   if (event.kind === "history-compacted") {
     runtime.historyStore = cloneHistory(event.newHistory);
-    const summaryPreview = runtime.options.llmTransport.compactSummaryText(runtime.historyStore);
+    const summaryPreview = findCompactSummaryTextInHistory(runtime.historyStore);
     runtime.emitEvent({
       kind: "history-compacted",
       droppedMessages: event.droppedMessages,
@@ -572,50 +578,31 @@ export async function handlePendingStreamEvent<Config, State, ToolRequest>(
 
   if (event.kind === "done") {
     pending.streamEnded = true;
-    const resumeAfterProviderSearch =
-      pending.completion?.kind === "success" &&
-      pending.completion.result.resumeStreamingAfterProviderSearch === true;
-    if (pending.completion?.kind === "success") {
-      syncProviderBuiltinSearchRoundToHistory(runtime, pending.completion.result.state);
-    }
     if (!runtime.pendingAssistantTextStore.trim()) {
       runtime.emitEvent({ kind: "remove-pending-assistant" });
-    } else if (!resumeAfterProviderSearch) {
-      if (!streamingRoundWillContinueWithToolCalls(pending.completion)) {
-        const finalState =
-          pending.completion?.kind === "success" ? pending.completion.result.state : undefined;
-        runtime.historyStore.push(
-          finalState !== undefined
-            ? resolveFinalAssistantHistoryMessage(
-                runtime.options,
-                finalState,
-                runtime.pendingAssistantTextStore,
-              )
-            : {
-                role: "assistant",
-                content: createLlmMessageContentFromText(runtime.pendingAssistantTextStore),
-              },
-        );
-        runtime.pendingUserTurnStore = undefined;
-        runtime.emitEvent({ kind: "assistant-response-completed" });
-      }
+    } else if (!streamingRoundWillContinueWithToolCalls(pending.completion)) {
+      const finalState =
+        pending.completion?.kind === "success" ? pending.completion.result.state : undefined;
+      runtime.historyStore.push(
+        finalState !== undefined
+          ? resolveFinalAssistantHistoryMessage(
+              runtime.options,
+              finalState,
+              runtime.pendingAssistantTextStore,
+            )
+          : {
+              role: "assistant",
+              content: createLlmMessageContentFromText(runtime.pendingAssistantTextStore),
+            },
+      );
+      runtime.pendingUserTurnStore = undefined;
+      runtime.emitEvent({ kind: "assistant-response-completed" });
     }
 
     clearStreamingUiState(runtime);
 
     if (pending.completionHandled && pending.completion?.kind === "success") {
       const round = pending.completion.result;
-      if (round.resumeStreamingAfterProviderSearch) {
-        clearPendingStreamingState(runtime);
-        await startStreamingRound(
-          runtime,
-          round.state,
-          pending.pendingUserInput,
-          pending.turn,
-          false,
-        );
-        return true;
-      }
       if (round.step.kind === "tool-calls") {
         const earlyToolExecutions = pending.earlyToolExecutions;
         clearPendingStreamingState(runtime);
@@ -665,7 +652,7 @@ export async function handlePendingStreamEvent<Config, State, ToolRequest>(
   }
 
   if (
-    runtime.options.llmTransport.isContextOverflowError(event.error) &&
+    event.errorKind === "context-overflow" &&
     pending.turn.autoCompactAttempts < (runtime.options.maxAutoCompactRetries ?? 1)
   ) {
     pending.turn.autoCompactAttempts += 1;
@@ -715,7 +702,7 @@ export async function handlePendingStreamingCompletion<Config, State, ToolReques
     runtime.appendTrace(completion.requestTrace, pending.turn);
 
     if (
-      runtime.options.llmTransport.isContextOverflowError(completion.error) &&
+      completion.errorKind === "context-overflow" &&
       pending.turn.autoCompactAttempts < (runtime.options.maxAutoCompactRetries ?? 1)
     ) {
       pending.turn.autoCompactAttempts += 1;
@@ -758,17 +745,6 @@ export async function handlePendingStreamingCompletion<Config, State, ToolReques
   const round = completion.result;
   runtime.appendTrace(round.requestTrace, pending.turn);
   emitContextUsageUpdated(runtime.emitEvent.bind(runtime), round.usage);
-  syncProviderBuiltinSearchRoundToHistory(runtime, round.state);
-
-  if (round.resumeStreamingAfterProviderSearch) {
-    const lastHistoryMessage = runtime.historyStore.at(-1);
-    if (lastHistoryMessage?.role === "assistant") {
-      runtime.historyStore.pop();
-    }
-    clearPendingStreamingState(runtime);
-    await startStreamingRound(runtime, round.state, pending.pendingUserInput, pending.turn, false);
-    return;
-  }
 
   if (round.step.kind === "tool-calls") {
     if (!pending.streamEnded && !runtime.pendingAssistantTextStore.trim()) {

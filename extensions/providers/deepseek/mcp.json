@@ -1,0 +1,10 @@
+{
+  "servers": {
+    "deepseek-search": {
+      "displayName": "DeepSeek Search",
+      "transport": {
+        "type": "extension"
+      }
+    }
+  }
+}

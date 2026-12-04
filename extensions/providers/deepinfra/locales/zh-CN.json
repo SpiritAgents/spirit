@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "DeepInfra",
+    "description": "通过 DeepInfra API 使用任意模型。",
+    "keywords": {
+      "deepinfra": "deepinfra",
+      "inference": "推理",
+      "provider": "提供商"
+    }
+  },
+  "provider": {
+    "displayName": "DeepInfra",
+    "fields": {
+      "apiKey": {
+        "label": "API 密钥",
+        "description": "你的 DeepInfra API 密钥。",
+        "placeholder": "输入 DeepInfra API 密钥"
+      }
+    }
+  }
+}

@@ -37,15 +37,15 @@ import { isSubagentStatusSurfaceMessage } from "@/lib/subagent-display";
 import { cn } from "@/lib/utils";
 import type { EditorFileTarget } from "@/lib/workspace-editor-navigation";
 import { canForkMessage, canShowForkMessage } from "@/lib/fork-eligibility";
+import type { ConversationMessageSnapshot, ModelRef, PendingAssistantAux } from "@/types";
 import type {
-  ConversationMessageSnapshot,
-  DesktopModelEffortSelection,
-  DesktopModelReasoningMode,
-  DesktopSnapshot,
-  ModelRef,
-  PendingAssistantAux,
-} from "@/types";
-import type { ModelServiceTier } from "@spiritagent/agent-core/model-service-tier";
+  ModelCatalogHint,
+  ModelEffortSelection,
+  ModelPickerModelProfile,
+  ModelServiceTier,
+  ProviderEntryMeta,
+  ProviderPickerCatalogRow,
+} from "@spiritagent/ui/model-picker";
 
 function MessageCardImpl({
   sessionId,
@@ -66,7 +66,8 @@ function MessageCardImpl({
   canPickLocalFile,
   models,
   catalogHints,
-  providerPresets,
+  providers,
+  providerCatalog,
   activeModel,
   agentMode,
   onContinue,
@@ -79,8 +80,8 @@ function MessageCardImpl({
   onRewindDragOver,
   onRewindDrop,
   onModelSelect,
-  onModelReasoningEffortSelect,
-  onModelReasoningModeSelect,
+  onModelEffortSelect,
+  onModelModeSelect,
   onModelThinkingEnabledSelect,
   onModelServiceTierSelect,
   onAgentModeChange,
@@ -150,9 +151,10 @@ function MessageCardImpl({
   rewindBusy: boolean;
   rewindRichInputRef: RefObject<ComposerRichInputHandle | null>;
   canPickLocalFile: boolean;
-  models: DesktopSnapshot["config"]["models"];
-  catalogHints?: DesktopSnapshot["config"]["modelCatalogHints"];
-  providerPresets?: DesktopSnapshot["config"]["providerPickerPresets"];
+  models: readonly ModelPickerModelProfile[];
+  catalogHints?: readonly ModelCatalogHint[];
+  providers?: readonly ProviderEntryMeta[];
+  providerCatalog?: readonly ProviderPickerCatalogRow[];
   activeModel: ModelRef;
   agentMode: DesktopAgentMode;
   onContinue(message: ConversationMessageSnapshot): void;
@@ -165,9 +167,12 @@ function MessageCardImpl({
   onRewindDragOver(event: ReactDragEvent<HTMLElement>): void;
   onRewindDrop(event: ReactDragEvent<HTMLElement>): void;
   onModelSelect(ref: ModelRef): void;
-  onModelReasoningEffortSelect(ref: ModelRef, reasoningEffort: DesktopModelEffortSelection): void;
-  onModelReasoningModeSelect?(ref: ModelRef, reasoningMode: DesktopModelReasoningMode): void;
-  onModelThinkingEnabledSelect?(ref: ModelRef, enabled: boolean): void | Promise<boolean>;
+  onModelEffortSelect(ref: ModelRef, effort: ModelEffortSelection): void;
+  onModelModeSelect?(ref: ModelRef, mode: string | undefined): void;
+  onModelThinkingEnabledSelect?(
+    ref: ModelRef,
+    enabled: boolean | undefined,
+  ): void | Promise<boolean>;
   onModelServiceTierSelect?(
     ref: ModelRef,
     serviceTier: ModelServiceTier | undefined,
@@ -289,13 +294,14 @@ function MessageCardImpl({
             placeholder={t("app.typeMessage")}
             models={models}
             catalogHints={catalogHints}
-            providerPresets={providerPresets}
+            providers={providers}
+            providerCatalog={providerCatalog}
             activeModel={activeModel}
             agentMode={agentMode}
             loopEnabled={false}
             onModelSelect={onModelSelect}
-            onModelReasoningEffortSelect={onModelReasoningEffortSelect}
-            onModelReasoningModeSelect={onModelReasoningModeSelect}
+            onModelEffortSelect={onModelEffortSelect}
+            onModelModeSelect={onModelModeSelect}
             onModelThinkingEnabledSelect={onModelThinkingEnabledSelect}
             onModelServiceTierSelect={onModelServiceTierSelect}
             onAgentModeChange={onAgentModeChange}

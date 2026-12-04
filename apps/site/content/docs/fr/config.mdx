@@ -32,6 +32,7 @@ Fichiers typiques :
   sessions/
   plans/
   extensions/
+  provider-models/
   automations/
   dreams/
   dream-logs/
@@ -39,76 +40,89 @@ Fichiers typiques :
   server/instances/
 ```
 
-Les sessions se trouvent dans `sessions.db` (une base de données SQLite) et `sessions/` (fichiers par session). Voir [Sessions](./agent/sessions.mdx).
+Les sessions se trouvent dans `sessions.db` (une base de données SQLite) et `sessions/` (fichiers par session). Voir [Sessions](./agent/sessions.mdx). Les extensions installées partagent une arborescence unifiée `extensions/`, et les profils de modèles mis en cache résident dans `provider-models/`.
 
 Les binaires CLI utilisent `SPIRIT_HOME`. Sous Unix, l'installation Stable et les données partagées peuvent avoir le même répertoire parent ; `bin/` et `cli/` restent des fichiers d'installation. Ce réglage ne choisit pas le répertoire des données partagées.
 
 ## config.json v1
 
-`schemaVersion` doit être `1`. Toute autre valeur est rejetée — supprimez l'ancien fichier et [reconnectez un fournisseur](./providers.mdx). Il n'y a pas de migration depuis les formes plus anciennes.
+`schemaVersion` vaut toujours `1` (avant la 1.0.0). Toute autre valeur est rejetée.
 
 Champs principaux de premier niveau :
 
-- `providers` — fournisseurs connectés : point de terminaison, transport, identifiants, modèles
+- `providers` — instances de fournisseurs connectées (uniquement l'intention utilisateur : liaison d'extension, configuration de connexion, canaux d'identifiants, modèles sélectionnés, réglages sémantiques et surcharges manuelles facultatives de profil)
 - `activeModel`
 - `imageGenerationModel` / `videoGenerationModel` / `secondaryLanguageModel`
-- `agents` — interrupteurs de l'agent comme `agents.providerTools.enabled`
 - `permission` — règles de la liste d'autorisations des permissions
 - `webHost` — paramètres d'hôte de [Contrôle à distance](./customize/remote-control.mdx) et enregistrements d'appareils appairés
 
-`activeModel` et les autres emplacements de modèle sont des références de modèle : `{ "providerId": "…", "name": "…" }`, où `providerId` est un `providers[].id` et `name` est l'un de ses `models[].name`.
+`activeModel` et les autres emplacements de modèle sont des références de modèle : `{ "providerId": "…", "name": "…" }`, où `providerId` est un `providers[].id` (l'identifiant d'instance) et `name` est l'un de ses `models[].name`.
 
 Les clés de premier niveau inconnues dans `config.json` sont préservées (pass-through) à travers les fusions et écritures de sections, afin que les réglages d'autres outils ou futurs survivent aux mises à jour.
 
 ### Entrées de fournisseur
 
-Chaque entrée de `providers[]` est une connexion entièrement déclarative — ce que l'assistant de connexion écrit est exactement ce que le runtime lit. Le runtime ne redérive jamais `apiBase` de l'identité du fournisseur ; les choix de site, de plan et de cloud sont matérialisés dans l'URL finale au moment de la connexion.
+`config.json` ne stocke que **l'intention utilisateur** pour les fournisseurs — jamais les capacités matérialisées depuis un catalogue ni les adaptateurs de protocole wire. Les métadonnées objectives des modèles sont stockées dans `{spiritDataDir}/provider-models/`.
 
-Champs de niveau connexion :
+```json
+{
+  "schemaVersion": 1,
+  "providers": [
+    {
+      "id": "openai",
+      "extensionId": "built-in/openai",
+      "provider": "openai",
+      "label": "OpenAI (Work)",
+      "enabled": true,
+      "config": {
+        "baseUrl": "https://api.openai.com/v1",
+        "webSearchEnabled": true
+      },
+      "credentials": {
+        "apiKey": { "env": "OPENAI_API_KEY" }
+      },
+      "models": [
+        {
+          "name": "gpt-x",
+          "effort": "high",
+          "thinkingEnabled": true,
+          "serviceTier": "priority",
+          "mode": "pro"
+        }
+      ]
+    }
+  ],
+  "activeModel": { "providerId": "openai", "name": "gpt-x" }
+}
+```
 
-- `id` (requis) — identifiant unique de l'entrée. Les références de modèle et le compte du trousseau interne y pointent
+Champs au niveau de l'instance :
+
+- `id` (requis) — identifiant d'instance unique. Les références de modèle et les comptes du trousseau interne y pointent. La première instance d'un fournisseur prend par défaut son identifiant `provider` (par exemple `openai`) ; les suivantes s'incrémentent (`openai-2`) ou utilisent un slug kebab-case choisi
+- `extensionId` (requis) — identifiant de l'extension propriétaire (`<sourceId>/<name>`, par exemple `built-in/openai`)
+- `provider` (requis) — identifiant de la contribution fournisseur déclarée par cette extension
 - `label` — nom d'affichage facultatif
-- `apiBase` (requis) — le point de terminaison, seule source de vérité
-- `transportKind` — protocole wire : `openai-compatible` (par défaut) / `open-responses` / `anthropic` / `bedrock`
-- `sdk` — nom complet du paquet npm de l'adaptateur SDK embarqué (par exemple `@ai-sdk/openai-compatible`). Absent = la valeur par défaut du transport ; un nom de paquet inconnu est rejeté au chargement
-- `headers` — en-têtes de requête littéraux supplémentaires fusionnés dans chaque requête sortante
-- `body` — champs littéraux fusionnés au niveau racine de chaque corps de requête. Une trappe de secours pour les bizarreries du wire — préférez une déclaration structurée quand il en existe une
-- `providerTools` — outils que le fournisseur expose (recherche web, interpréteur de code). Voir [Outils du fournisseur](./agent/tools.mdx#provider-tools)
-- `fileUpload` — le canal de téléversement pour les fichiers locaux qui ne doivent pas passer en ligne (`path` / `url`, `purpose`, `idPath`, `refTemplate`, `maxBytes`). Absent = les médias passent en ligne
-- `imageApi` / `videoApi` — noms de forme d'API pour la génération d'images / vidéos ; absent = pas de génération correspondante
-- `options` — paramètres de transport ; l'ensemble de clés valides dépend de `transportKind` × `sdk`, et les clés inconnues sont rejetées :
-  - `bedrock` : `awsRegion`
-  - `@ai-sdk/google-vertex` : `project`, `location`
-  - `open-responses` : `auth` (`"aws-sigv4"` / `"chatgpt-oauth"`), `storedState`, `statelessStreamingResponses`, `responsesFileUpload`, `applyPatch`, `reasoningSummary`, `defaultInputItemStatus`, `openRouterAnthropicReasoning`
-  - `openai-compatible` : `toolsRejectReasoningEffort`, `maxInlineMediaBytes`, `inlineImageInput`, `applyPatch`, `chatMediaValidation`, `openRouterAnthropicReasoning`
-- `models` (tableau requis, peut être vide)
+- `enabled` — booléen facultatif (`true` par défaut)
+- `config` — objet JSON opaque validé contre le `configSchema` statique de la contribution sans activer l'extension (contient les options propres à l'extension : site, offre, protocole, URL de base ou interrupteurs d'outils intégrés par instance)
+- `credentials` — carte de canaux par emplacement (voir [Canaux d'identifiants](#canaux-didentifiants))
+- `models` (tableau requis, peut être vide — supprimer le dernier modèle conserve l'instance ; supprimer une instance efface tous ses identifiants du trousseau interne)
 
-Les champs héritables de niveau modèle — `capabilities`, `contextLength`, `outputLimit`, `reasoningEffort`, `supportedReasoningEfforts`, `effortSemantics`, `effort`, `supportedEfforts`, `defaultEffort`, `thinkingCapabilities`, `reasoningMode`, `supportedReasoningModes`, `supportsThinkingType`, `supportsThinkingSwitch`, `thinkingSwitch`, `serviceTiers`, `serviceTier` — peuvent aussi être déclarés à plat sur l'entrée du fournisseur comme valeurs par défaut héritées par tous ses modèles ; la déclaration propre au modèle l'emporte. Dans `models[]`, tout sauf `name` est facultatif, et absent signifie non déclaré, pas une valeur par défaut.
+Si une instance référence une extension absente, désactivée ou qui échoue à s'activer, `config.json` continue de se charger et conserve l'entrée ; l'instance est marquée `unavailable` avec des indications de récupération au lieu de faire échouer toute la configuration.
 
-Champs réservés au modèle (valides dans `models[]`, jamais hérités depuis l'entrée du fournisseur) :
+Champs de modèle dans `models[]` (tout sauf `name` est facultatif) :
 
-- `thinkingEnabled` — état thinking activé/désactivé de l'utilisateur (pas une capacité) ; exige `supportsThinkingSwitch: true`
-- `applyPatch` — activer `apply_patch` pour un seul modèle (`true`, sur `openai-compatible` ou `open-responses`)
-- `transportKind` et `sdk` — remplacement de connexion par modèle ; les deux doivent être déclarés ensemble
+- `name` (requis) — identifiant du modèle
+- `effort` — niveau d'effort unifié : `default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh` ou `max` (fusionne les anciens efforts de raisonnement et de sortie ; `default` ou omis n'envoie rien)
+- `thinkingEnabled` — préférence booléenne d'activation/désactivation lorsque le profil du modèle déclare une réflexion commutable
+- `serviceTier` — identifiant du niveau de service déclaré par le profil du modèle (les niveaux conditionnés par `maxInputTokens` sont résolus par l'hôte à chaque requête sans modifier `config.json`)
+- `mode` — identifiant du mode déclaré par le profil du modèle (par exemple `standard` ou `pro`, remplaçant `reasoningMode`)
+- `profile` — surcharge partielle facultative du profil déclarée par l'utilisateur (`capabilities`, `contextLength`, `outputLimit`, `effort`, `thinking`, `serviceTiers`, `modes`, `applyPatch`), utilisée pour les modèles manuels des fournisseurs sans catalogue ou les surcharges explicites
 
-Règles principales des champs de modèle :
+Sélectionner une valeur de réglage hors du profil résolu échoue immédiatement lors de la requête en renvoyant vers le sélecteur — {{product.name|mdx}} ne réécrit jamais silencieusement votre préférence enregistrée. Les anciens champs fournisseur (`apiBase`, `transportKind`, `sdk`, `headers`, `body`, `providerTools`, `fileUpload`, `imageApi`, `videoApi`, `options`, champs plats `apiKey` / `apiKeyEnv` / `apiKeyKeyring`, champs de capacité héritables et `agents.providerTools`) ont été supprimés.
 
-- Jetons de `capabilities` : `languageModel`, `image`, `audio`, `document`, `video`, `imageGeneration`, `videoGeneration`
-- `outputLimit` est le plafond de tokens de sortie, distinct de `contextLength`
-- `supportedReasoningEfforts` / `supportedReasoningModes` / `serviceTiers` sont la seule source du sélecteur et de la validation — une sélection hors de la liste est une erreur au chargement, jamais silencieusement bornée
-- Les modèles à effort de sortie définissent `effortSemantics: "output"` avec `supportedEfforts`, `defaultEffort` facultatif et `effort` (`"default"` ou un effort déclaré) ; ceux-ci ne peuvent pas être mélangés avec `reasoningEffort` / `supportedReasoningEfforts`
-- `thinkingCapabilities` déclare `{ supported?: boolean, types?: { adaptive?, betweenTools?, disabled?, enabled? } }`
+### Canaux d'identifiants
 
-### Canaux de clés
-
-Les clés n'ont pas à vivre dans ce fichier — l'assistant de connexion les écrit par défaut dans le [trousseau](./security.mdx). La config peut déclarer un canal à la place, résolu dans cet ordre :
-
-1. `apiKey` — texte en clair. Non recommandé ; trappe de secours uniquement
-2. `apiKeyEnv` — le nom d'une variable d'environnement où lire la clé
-3. `apiKeyKeyring` — `{ "service": "…", "account": "…" }`, une entrée dans un trousseau externe
-4. Trousseau interne — le repli implicite écrit par l'assistant (compte `provider::{id}`)
-
-Les identifiants composites (IAM Bedrock, comptes de service Vertex) utilisent une carte de slots `credentials` à la place des clés plates :
+Les identifiants n'ont pas à résider dans `config.json` — le flux de connexion enregistre les secrets dans le [trousseau](./security.mdx) du système par défaut. Chaque extension fournisseur déclare ses `credentialSlots` valides (les fournisseurs utilisant des points de terminaison sans clé ou des identifiants ambiants comme Vertex ADC peuvent déclarer zéro emplacement obligatoire).
 
 ```json
 {
@@ -119,13 +133,23 @@ Les identifiants composites (IAM Bedrock, comptes de service Vertex) utilisent u
 }
 ```
 
-Les noms de slots sont des champs du protocole — `apiKey`, `accessKeyId` / `secretAccessKey` (IAM Bedrock / SigV4), `clientEmail` / `privateKey` (Vertex) — et les slots inconnus sont rejetés. Chaque slot se résout en `value` → `env` → `keyring` → trousseau interne (`provider::{id}::{slot}` ; le slot `apiKey` est simplement `provider::{id}`). Les clés plates et `credentials.apiKey` ne peuvent pas coexister dans une même entrée.
+Chaque emplacement est résolu dans cet ordre :
 
-Les entrées **ChatGPT OAuth** (`options.auth: "chatgpt-oauth"`) stockent un ensemble OAuth actualisable dans le trousseau interne sous `provider::{id}::oauth` plutôt que dans un emplacement de clé API.
+1. `value` — chaîne en clair (non recommandé ; trappe de secours uniquement)
+2. `env` — nom d'une variable d'environnement où lire le secret
+3. `keyring` — `{ "service": "…", "account": "…" }`, une entrée dans un trousseau externe
+4. Trousseau interne — repli implicite écrit par le flux de connexion ou d'autorisation sous le compte `provider::{instanceId}::{slot}` (service `Spirit`, avec découpage `::shard::N` pour les valeurs volumineuses et verrou inter-processus pour les rafraîchissements OAuth concurrents)
 
-### agents.providerTools
+Les champs plats `apiKey`, `apiKeyEnv` et `apiKeyKeyring` ne sont plus pris en charge ; utilisez `credentials.apiKey`.
 
-`agents.providerTools.enabled` contrôle d'un coup tous les outils déclarés par les fournisseurs (renommé depuis `agents.webSearch.enabled` ; la sémantique n'a pas changé : opt-out, activé par défaut). Mis à `false`, aucune entrée d'outil de fournisseur ni interrupteur de body n'atteint les requêtes.
+### Archive des profils de modèles
+
+Les faits objectifs sur les modèles (`capabilities`, `contextLength`, `outputLimit`, `effort`, `thinking`, `serviceTiers`, `modes`, `applyPatch` et `pricing` à titre purement informatif) sont mis en cache par instance dans `{spiritDataDir}/provider-models/<instanceId>.json` (TTL par défaut de 24 h, invalidé lorsque l'empreinte des identifiants change).
+
+- **L'actualisation du catalogue ne modifie jamais `config.json`.** Vos modèles sélectionnés, réglages et entrées manuelles ne sont ni écrasés ni supprimés par les actualisations en arrière-plan.
+- **Ordre de résolution :** `config.models[].profile` (surcharge champ par champ) → entrée archivée du catalogue → `describeModel(name)` de l'extension → état explicite `unknown`.
+- **Les modèles retirés du catalogue** restent dans `config.json` avec un badge `delisted` au lieu d'être supprimés.
+- **Capacités inconnues (`unknown`)** constitue un état explicite : l'interface affiche un badge, aucun réglage sémantique n'est envoyé, le filtrage média est ignoré et le modèle est exclu des listes de modèles sélectionnables pour les sous-agents.
 
 ### Contrôle à distance (`webHost`)
 
@@ -136,10 +160,6 @@ Les entrées **ChatGPT OAuth** (`options.auth: "chatgpt-oauth"`) stockent un ens
 - `port` — port d'écoute (`7788` par défaut)
 - `hasCompletedPairing` — indique si au moins un appareil distant a terminé l'appairage
 - `devices` — appareils distants approuvés (`id`, `name`, `tokenHash` SHA-256 et métadonnées de connexion ; les jetons porteurs bruts ne sont jamais stockés)
-
-### Actualisation du catalogue et reconnexion
-
-Les actualisations de routine du catalogue réécrivent les champs de déclaration de modèle que le catalogue possède (`capabilities`, `supportedReasoningEfforts`, `supportedReasoningModes`, `serviceTiers`, …) — les faits sur les modèles viennent du catalogue comme seule source de vérité, donc vos modifications manuelles de ces champs sont écrasées à la prochaine actualisation. Les matérialisations de niveau fournisseur (`apiBase`, `sdk`, `providerTools`, `fileUpload`, `options`, `imageApi` / `videoApi`) ne changent que lorsque vous reconnectez le fournisseur. La reconnexion réinitialise les clés que possède l'assistant (vos modifications y sont écrasées) et conserve tout le reste : `label`, canaux d'identifiants, `headers` / `body`, valeurs de modèle par défaut à plat, et les modèles ajoutés à la main.
 
 ### permission
 
@@ -174,13 +194,14 @@ L'ancien `tool-permissions.json` (écrit par le bouton « Always Trust ») est d
 
 ## Variables d'environnement
 
-| Variable                                                          | Rôle                                                          |
-| ----------------------------------------------------------------- | ------------------------------------------------------------- |
-| `SPIRIT_DATA_DIR`                                                 | Répertoire de données                                         |
-| `SPIRIT_SERVER_DATA_DIR`                                          | Répertoire de données du serveur (prioritaire)                |
-| `SPIRIT_PRODUCT_QUALITY`                                          | Qualité de build (`stable` ou `dev`)                          |
-| `SPIRIT_ACP_DATA_DIR` / `SPIRIT_ACP_WORKSPACE`                    | [ACP](./acp.mdx)                                              |
-| `SPIRIT_HOME` / `SPIRIT_VERSION` / `SPIRIT_DOWNLOAD_HOST`         | Programme d'installation CLI                                  |
-| `SPIRIT_API_KEY` / `SPIRIT_API_BASE`                              | Remplacements de processus [CLI](./cli.mdx)                   |
-| `SPIRIT_WEB_HOST` / `SPIRIT_WEB_PORT` / `SPIRIT_DESKTOP_WEB_HOST` | Hôte [Contrôle à distance](./customize/remote-control.mdx)    |
-| `SPIRIT_TERMINAL_SHELL`                                           | Shell PTY du Bureau                                           |
+| Variable                                                          | Rôle                                                       |
+| ----------------------------------------------------------------- | ---------------------------------------------------------- |
+| `SPIRIT_DATA_DIR`                                                 | Répertoire de données                                      |
+| `SPIRIT_SERVER_DATA_DIR`                                          | Répertoire de données du serveur (prioritaire)             |
+| `SPIRIT_PRODUCT_QUALITY`                                          | Qualité de build (`stable` ou `dev`)                       |
+| `SPIRIT_ACP_DATA_DIR` / `SPIRIT_ACP_WORKSPACE`                    | [ACP](./acp.mdx)                                           |
+| `SPIRIT_HOME` / `SPIRIT_VERSION` / `SPIRIT_DOWNLOAD_HOST`         | Programme d'installation CLI                               |
+| `SPIRIT_WEB_HOST` / `SPIRIT_WEB_PORT` / `SPIRIT_DESKTOP_WEB_HOST` | Hôte [Contrôle à distance](./customize/remote-control.mdx) |
+| `SPIRIT_TERMINAL_SHELL`                                           | Shell PTY du Bureau                                        |
+
+Les anciennes surcharges de processus `SPIRIT_API_KEY` et `SPIRIT_API_BASE` ont été supprimées — liez plutôt des variables d'environnement par instance de fournisseur via `credentials.<slot>.env`.

@@ -1,0 +1,40 @@
+{
+  "metadata": {
+    "displayName": "Пользовательский",
+    "description": "Используйте любую модель.",
+    "keywords": {
+      "custom": "пользовательский",
+      "endpoint": "конечная точка",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "Пользовательский",
+    "fields": {
+      "protocol": {
+        "label": "Протокол",
+        "description": "Выберите протокол вашей конечной точки.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses",
+          "messages": "Messages"
+        }
+      },
+      "baseUrl": {
+        "label": "Базовый URL",
+        "description": "Корневой HTTP или HTTPS URL конечной точки.",
+        "placeholder": "https://api.example.com/v1"
+      },
+      "apiKey": {
+        "label": "API-ключ",
+        "description": "Необязательный секретный токен для запросов.",
+        "placeholder": "Введите API-ключ"
+      },
+      "headersJson": {
+        "label": "Пользовательские Заголовки (JSON)",
+        "description": "Необязательный JSON-объект с дополнительными HTTP-заголовками.",
+        "placeholder": "{\"X-Custom-Header\": \"value\"}"
+      }
+    }
+  }
+}

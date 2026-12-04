@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "displayName": "ChatGPT",
+    "description": "通过 ChatGPT 订阅使用 GPT 模型。",
+    "keywords": {
+      "chatgpt": "chatgpt",
+      "oauth": "oauth",
+      "provider": "提供商"
+    }
+  },
+  "auth": {
+    "oauth": {
+      "displayName": "使用 ChatGPT 登录"
+    }
+  },
+  "provider": {
+    "displayName": "ChatGPT"
+  }
+}

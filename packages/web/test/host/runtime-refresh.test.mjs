@@ -2,11 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, test, vi } from "vitest";
 
 import { createEmptySessionBundle } from "../../../../packages/sessions/dist/host/session-bundle.js";
-import {
-  loadConfig,
-  saveConfig,
-  spiritDataDir,
-} from "../../../../packages/sessions/dist/host/storage.js";
+import { loadConfig, spiritDataDir } from "../../../../packages/sessions/dist/host/storage.js";
 import { closeSharedDesktopServerClient } from "../../../../packages/sessions/dist/host/remote-runtime.js";
 import { DesktopHostService } from "../../../../packages/workbench/dist/host/service.js";
 import { createConfigStore } from "@spiritagent/config";
@@ -74,6 +70,19 @@ vi.mock("@spiritagent/server/client", () => ({
             return { snapshot: idleSnapshot() };
           case "session.exportArchive":
             return structuredClone(daemon.archive);
+          case "provider.listInstances":
+            return {
+              instances: [
+                {
+                  id: "test-provider",
+                  extensionId: "built-in/custom",
+                  provider: "custom",
+                  enabled: true,
+                  status: "ready",
+                  models: [{ name: "test-model" }],
+                },
+              ],
+            };
           default:
             throw new Error(`Unexpected RPC: ${method}`);
         }
@@ -101,19 +110,23 @@ async function withHostService(run) {
   config.providers = [
     {
       id: "test-provider",
-      apiBase: "https://models.example.invalid/v1",
-      apiKey: "test-only-key",
+      extensionId: "built-in/custom",
+      provider: "custom",
+      config: { protocol: "chat-completions", baseUrl: "https://models.example.invalid/v1" },
+      credentials: { apiKey: { value: "test-only-key" } },
       models: [
         {
           name: "test-model",
-          supportedReasoningEfforts: ["low", "high"],
-          reasoningEffort: "high",
+          effort: "high",
+          profile: {
+            effort: { values: ["low", "high"] },
+          },
         },
       ],
     },
   ];
   config.activeModel = { providerId: "test-provider", name: "test-model" };
-  await saveConfig(config);
+  await createConfigStore({ dataDir: spiritDataDir() }).write(config);
   const service = new DesktopHostService();
   const bundle = createEmptySessionBundle(spiritDataDir());
   service["state"] = {
@@ -176,7 +189,7 @@ test("remote control snapshots refresh the shared config before publishing", asy
 });
 
 test("runtime refresh failures log the original error and context while preserving the UI error", async () => {
-  await withHostService(async ({ service, bundle, config }) => {
+  await withHostService(async ({ service, bundle }) => {
     const error = new Error("Runtime initialization failed.");
     daemon.failure = error;
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -191,7 +204,7 @@ test("runtime refresh failures log the original error and context while preservi
     assert.equal(details.inferencePreferenceOnly, false);
     assert.equal(details.error, error);
     assert.ok(details.error.stack.includes(error.message));
-    assert.equal(JSON.stringify(details).includes(config.providers[0].apiKey), false);
+    assert.equal(JSON.stringify(details).includes("test-only-key"), false);
     assert.equal(service["lastRuntimeError"], error.message);
     assert.equal(service["activeApiKeyConfigured"], false);
     assert.equal(service["runtime"], undefined);
@@ -235,7 +248,7 @@ test("a fresh empty daemon timeline initializes the runtime and permits the firs
     assert.ok(bundle.runtime);
     assert.equal(service["requireRuntime"](), bundle.runtime);
     assert.equal(service["activeApiKeyConfigured"], true);
-    assert.equal(config.providers[0].models[0].reasoningEffort, "high");
+    assert.equal(config.providers[0].models[0].effort, "high");
     assert.deepEqual(bundle.messageTimeline.toMessages(), []);
     await bundle.runtime.startUserTurnStreaming("First request.");
     const submitted = daemon.calls.find((call) => call.method === "session.submitUserTurn");

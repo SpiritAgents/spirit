@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "vitest";
 
-import { startOpenAiToolAgentState } from "@spiritagent/agent-core";
+import { startLlmToolAgentState } from "@spiritagent/agent-core";
 import { createHostDreamStore } from "@spiritagent/automations";
 
 import {
@@ -50,7 +50,7 @@ test("desktop dreams context is injected into the main agent system message", as
       /details: Keep the summaries as background continuity rather than authoritative state\./,
     );
 
-    const state = startOpenAiToolAgentState(
+    const state = startLlmToolAgentState(
       [],
       "Continue the desktop work.",
       process.cwd(),

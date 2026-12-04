@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "BytePlus",
+    "description": "Используйте Dola и другие модели через API BytePlus.",
+    "keywords": {
+      "byteplus": "byteplus",
+      "ark": "ark",
+      "provider": "провайдер"
+    }
+  },
+  "provider": {
+    "displayName": "BytePlus",
+    "fields": {
+      "protocol": {
+        "label": "Протокол",
+        "description": "Протокол взаимодействия с BytePlus ModelArk.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses"
+        }
+      },
+      "apiKey": {
+        "label": "API-Ключ",
+        "description": "Ваш API-ключ BytePlus ModelArk.",
+        "placeholder": "Введите API-ключ BytePlus"
+      }
+    }
+  }
+}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ApprovalLevelMenu } from "@/components/approval-level-menu";
@@ -7,7 +7,18 @@ import {
   defaultDesktopTimeTrigger,
   type AutomationTriggerRuntime,
 } from "@/components/automation-trigger-menu";
-import { ModelPickerMenu } from "@spiritagent/ui/model-picker";
+import {
+  ModelPickerMenu,
+  configuredModelEffort,
+  emptyModelRef,
+  isEmptyModelRef,
+  modelRefsEqual,
+  type ModelCatalogHint,
+  type ModelEffortSelection,
+  type ModelPickerModelProfile,
+  type ProviderEntryMeta,
+  type ProviderPickerCatalogRow,
+} from "@spiritagent/ui/model-picker";
 import { WorkspaceSelectorMenu } from "@/components/workspace-selector-menu";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,23 +33,29 @@ import {
   isValidDesktopAutomationTrigger,
   type DesktopAutomationTrigger,
 } from "@/lib/automation-trigger";
+import {
+  buildNeutralPickerModels,
+  toNeutralCatalogHints,
+  toProviderEntryMetas,
+} from "@/lib/provider-model-profiles";
 import type {
   ApprovalLevel,
   DesktopCreateAutomationRequest,
-  DesktopModelEffortSelection,
   DesktopSnapshot,
   DesktopWorkspaceBinding,
   ModelRef,
 } from "@/types";
 import { FONT_WEIGHT_MEDIUM } from "@/lib/desktop-typography";
-import { emptyModelRef, isEmptyModelRef, modelRefsEqual } from "@spiritagent/ui/model-picker";
-import { configuredModelEffort, modelEffortPreference } from "@spiritagent/ui/model-picker";
 import { cn } from "@/lib/utils";
 
 type CreateAutomationDialogProps = {
   open: boolean;
   onOpenChange(open: boolean): void;
   snapshot: DesktopSnapshot | null;
+  pickerModels?: readonly ModelPickerModelProfile[];
+  pickerProviders?: readonly ProviderEntryMeta[];
+  pickerProviderCatalog?: readonly ProviderPickerCatalogRow[];
+  pickerCatalogHints?: readonly ModelCatalogHint[];
   disabled?: boolean;
 
   onSubmit(request: DesktopCreateAutomationRequest): void | Promise<void>;
@@ -50,6 +67,10 @@ export function CreateAutomationDialog({
   open,
   onOpenChange,
   snapshot,
+  pickerModels: pickerModelsProp,
+  pickerProviders: pickerProvidersProp,
+  pickerProviderCatalog,
+  pickerCatalogHints: pickerCatalogHintsProp,
   disabled,
 
   onSubmit,
@@ -63,8 +84,29 @@ export function CreateAutomationDialog({
   const [workspaceRoot, setWorkspaceRoot] = useState("");
   const [workspaceBinding, setWorkspaceBinding] = useState<DesktopWorkspaceBinding>("project");
   const [modelRef, setModelRef] = useState<ModelRef>(emptyModelRef());
-  const [reasoningEffort, setReasoningEffort] = useState<DesktopModelEffortSelection | undefined>();
+  const [effort, setEffort] = useState<ModelEffortSelection | undefined>();
   const [approvalLevel, setApprovalLevel] = useState<ApprovalLevel>("default");
+
+  const snapshotModels = snapshot?.config.models;
+  const snapshotProviders = snapshot?.config.providers;
+  const snapshotModelCatalogHints = snapshot?.config.modelCatalogHints;
+
+  const fallbackPickerModels = useMemo(
+    () => (pickerModelsProp ? [] : buildNeutralPickerModels(undefined, snapshotModels)),
+    [pickerModelsProp, snapshotModels],
+  );
+  const fallbackPickerProviders = useMemo(
+    () =>
+      pickerProvidersProp ? [] : toProviderEntryMetas(undefined, snapshotProviders, undefined),
+    [pickerProvidersProp, snapshotProviders],
+  );
+  const fallbackPickerCatalogHints = useMemo(
+    () => (pickerCatalogHintsProp ? [] : toNeutralCatalogHints(snapshotModelCatalogHints)),
+    [pickerCatalogHintsProp, snapshotModelCatalogHints],
+  );
+  const pickerModels = pickerModelsProp ?? fallbackPickerModels;
+  const pickerProviders = pickerProvidersProp ?? fallbackPickerProviders;
+  const pickerCatalogHints = pickerCatalogHintsProp ?? fallbackPickerCatalogHints;
 
   const initializedForOpenRef = useRef(false);
 
@@ -86,12 +128,12 @@ export function CreateAutomationDialog({
       snapshot.workspaceBinding === "none" ? snapshot.userHomeDirectory : snapshot.workspaceRoot,
     );
     setModelRef(snapshot.config.activeModel);
-    const activeModel = snapshot.config.models.find((model) =>
+    const activeModel = pickerModels.find((model) =>
       modelRefsEqual(model.ref, snapshot.config.activeModel),
     );
-    setReasoningEffort(activeModel ? configuredModelEffort(activeModel) : undefined);
+    setEffort(activeModel ? configuredModelEffort(activeModel) : undefined);
     setApprovalLevel(snapshot.conversation.approvalLevel);
-  }, [open, snapshot]);
+  }, [open, pickerModels, snapshot]);
 
   const resolvedWorkspaceRoot =
     workspaceBinding === "none" ? (snapshot?.userHomeDirectory ?? "") : workspaceRoot;
@@ -162,23 +204,21 @@ export function CreateAutomationDialog({
                   onAddWorkspace={onAddWorkspace}
                 />
                 <ModelPickerMenu
-                  models={snapshot.config.models}
-                  catalogHints={snapshot.config.modelCatalogHints}
-                  providers={snapshot.config.providers}
-                  providerPresets={snapshot.config.providerPickerPresets}
+                  models={pickerModels}
+                  catalogHints={pickerCatalogHints}
+                  providers={pickerProviders}
+                  providerCatalog={pickerProviderCatalog}
                   activeModelRef={modelRef}
-                  activeReasoningEffort={reasoningEffort}
+                  activeEffort={effort}
                   disabled={disabled}
                   onModelSelect={(ref) => {
                     setModelRef(ref);
-                    const profile = snapshot.config.models.find((model) =>
-                      modelRefsEqual(model.ref, ref),
-                    );
-                    setReasoningEffort(profile ? configuredModelEffort(profile) : undefined);
+                    const profile = pickerModels.find((model) => modelRefsEqual(model.ref, ref));
+                    setEffort(profile ? configuredModelEffort(profile) : undefined);
                   }}
-                  onModelReasoningEffortSelect={(ref, effort) => {
+                  onModelEffortSelect={(ref, nextEffort) => {
                     setModelRef(ref);
-                    setReasoningEffort(effort);
+                    setEffort(nextEffort);
                   }}
                 />
                 <ApprovalLevelMenu
@@ -202,7 +242,7 @@ export function CreateAutomationDialog({
               type="button"
               disabled={disabled || !canSubmit}
               onClick={() => {
-                const selectedModel = snapshot?.config.models.find((model) =>
+                const selectedModel = pickerModels.find((model) =>
                   modelRefsEqual(model.ref, modelRef),
                 );
                 if (!selectedModel) {
@@ -214,7 +254,12 @@ export function CreateAutomationDialog({
                   trigger,
                   workspaceRoot: resolvedWorkspaceRoot,
                   modelRef,
-                  ...modelEffortPreference(selectedModel, reasoningEffort),
+                  ...(effort !== undefined
+                    ? {
+                        effort: effort as DesktopCreateAutomationRequest["effort"],
+                        reasoningEffort: effort,
+                      }
+                    : {}),
                   approvalLevel,
                 });
                 onOpenChange(false);

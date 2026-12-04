@@ -21,12 +21,8 @@ import type {
   ModelRef,
   SessionListItem,
 } from "@spiritagent/api/types";
-import { resolveModelProfile } from "@spiritagent/sessions/host/model-config-access";
-import {
-  resolveApiKeyForConfigModel,
-  spiritDataDir,
-  type DesktopConfigFile,
-} from "@spiritagent/sessions/host/storage";
+import { spiritDataDir, type DesktopConfigFile } from "@spiritagent/sessions/host/storage";
+import { assertBackgroundModelReady } from "./provider-readiness.js";
 import {
   deleteDaemonSession,
   listDaemonSessions,
@@ -200,14 +196,12 @@ export async function runDesktopDreamCollectorOnce(
       }),
     );
 
-    const activeProfile = resolveModelProfile(input.config, input.collectorModel);
-    if (!activeProfile) {
-      throw new Error(i18n.t("error.dreamCollectorApiKeyMissing"));
-    }
-    const apiKey = await resolveApiKeyForConfigModel(input.config, input.collectorModel);
-    if (!apiKey) {
-      throw new Error(i18n.t("error.dreamCollectorApiKeyMissing"));
-    }
+    await assertBackgroundModelReady({
+      config: input.config,
+      modelRef: input.collectorModel,
+      missingModelMessage: i18n.t("error.dreamCollectorApiKeyMissing"),
+      missingCredentialMessage: i18n.t("error.dreamCollectorApiKeyMissing"),
+    });
     const archive = await loadDaemonSession(sourceSession.sessionId);
     const sessionProgress = sessionProgressMap.get(sourceSession.sessionId);
     const sourceContext = buildDreamCollectorSourceContext(archive, sessionProgress);

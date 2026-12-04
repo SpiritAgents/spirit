@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "Tencent TokenHub",
+    "description": "Tencent TokenHub로 Hy 등의 모델을 사용합니다.",
+    "keywords": {
+      "tencent": "tencent",
+      "tokenhub": "tokenhub",
+      "provider": "공급자"
+    }
+  },
+  "provider": {
+    "displayName": "Tencent TokenHub",
+    "fields": {
+      "site": {
+        "label": "API 리전",
+        "description": "Tencent TokenHub의 리전별 API 엔드포인트를 선택하세요.",
+        "options": {
+          "cn": "광저우 (tokenhub.tencentmaas.com)",
+          "intl": "싱가포르 (tokenhub-intl.tencentmaas.com)"
+        }
+      },
+      "apiKey": {
+        "label": "API 키",
+        "description": "Tencent TokenHub API 키를 입력하세요.",
+        "placeholder": "API 키 입력"
+      }
+    }
+  }
+}

@@ -146,29 +146,59 @@ contextBridge.exposeInMainWorld("spiritDesktop", {
   remoteControlInvoke(method: string, params: unknown) {
     return ipcRenderer.invoke("desktop:remote-control", method, params);
   },
-  addModel(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "addModel", { request });
+  providerListCatalog(request?: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerListCatalog", { request });
   },
-  addProviderModels(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "addProviderModels", { request });
+  providerListInstances(request?: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerListInstances", { request });
   },
-  previewModels(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "previewModels", { request });
+  providerConnect(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerConnect", { request });
   },
-  removeModel(name: string) {
-    return ipcRenderer.invoke("desktop:invoke", "removeModel", { request: { name } });
+  providerUpdateInstance(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerUpdateInstance", { request });
   },
-  disconnectProvider(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "disconnectProvider", { request });
+  providerDisconnect(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerDisconnect", { request });
   },
-  beginChatGptOAuth(request?: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "beginChatGptOAuth", { request });
+  providerTestConnection(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerTestConnection", { request });
   },
-  completeChatGptOAuth(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "completeChatGptOAuth", { request });
+  providerModelsList(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerModelsList", { request });
   },
-  cancelChatGptOAuth(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "cancelChatGptOAuth", { request });
+  providerModelsRefresh(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerModelsRefresh", { request });
+  },
+  providerModelsAdd(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerModelsAdd", { request });
+  },
+  providerModelsRemove(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerModelsRemove", { request });
+  },
+  providerModelsUpdate(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerModelsUpdate", { request });
+  },
+  providerAuthBegin(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerAuthBegin", { request });
+  },
+  providerAuthPoll(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerAuthPoll", { request });
+  },
+  providerAuthCancel(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerAuthCancel", { request });
+  },
+  providerMediaGenerateImage(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerMediaGenerateImage", { request });
+  },
+  providerMediaGenerateVideo(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerMediaGenerateVideo", { request });
+  },
+  providerCodeCompletionRequest(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerCodeCompletionRequest", { request });
+  },
+  providerWorktreeGenerateNames(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "providerWorktreeGenerateNames", { request });
   },
   openExternalUrl(request: unknown) {
     return ipcRenderer.invoke("desktop:invoke", "openExternalUrl", { request });

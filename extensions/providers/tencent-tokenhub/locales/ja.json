@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "Tencent TokenHub",
+    "description": "Tencent TokenHub で Hy などのモデルを使用します。",
+    "keywords": {
+      "tencent": "tencent",
+      "tokenhub": "tokenhub",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "Tencent TokenHub",
+    "fields": {
+      "site": {
+        "label": "API リージョン",
+        "description": "Tencent TokenHub のリージョン別 API エンドポイントを選択します。",
+        "options": {
+          "cn": "広州（tokenhub.tencentmaas.com）",
+          "intl": "シンガポール（tokenhub-intl.tencentmaas.com）"
+        }
+      },
+      "apiKey": {
+        "label": "API キー",
+        "description": "Tencent TokenHub の API キーを入力します。",
+        "placeholder": "API キーを入力"
+      }
+    }
+  }
+}

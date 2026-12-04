@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Xiaomi",
+    "description": "Xiaomi API で MiMo モデルを使用します。",
+    "keywords": {
+      "xiaomi": "xiaomi",
+      "mimo": "mimo",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "Xiaomi",
+    "fields": {
+      "apiKey": {
+        "label": "API キー",
+        "description": "Xiaomi MiMo の API キー。",
+        "placeholder": "Xiaomi MiMo API キーを入力"
+      }
+    }
+  }
+}

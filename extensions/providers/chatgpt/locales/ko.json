@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "displayName": "ChatGPT",
+    "description": "ChatGPT 구독으로 GPT 모델을 사용합니다.",
+    "keywords": {
+      "chatgpt": "chatgpt",
+      "oauth": "oauth",
+      "provider": "공급자"
+    }
+  },
+  "auth": {
+    "oauth": {
+      "displayName": "ChatGPT로 로그인"
+    }
+  },
+  "provider": {
+    "displayName": "ChatGPT"
+  }
+}

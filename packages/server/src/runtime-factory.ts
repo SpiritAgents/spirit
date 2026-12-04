@@ -5,10 +5,17 @@ import { PresentationJournal } from "./presentation-journal.js";
 import {
   AgentRuntime,
   LAZY_BUILT_IN_SERVER_DESKTOP,
+  ProviderContractLlmTransport,
   SessionTaskManager,
+  createLlmImageContentPart,
+  createLlmTextContentPart,
+  createLlmVideoContentPart,
+  exportNeutralHistory,
   isBackgroundTaskTerminal,
   type AgentRuntimeOptions,
   type McpService,
+  type ProviderRuntimeConfig,
+  type ToolExecutionOutput,
   buildAgentModeSystemMessage,
   buildBasicInfoSystemMessage,
   buildDreamCollectorSystemMessage,
@@ -21,18 +28,13 @@ import {
   buildSkillsCatalogSystemMessage,
   buildTodoHostToolDefinitions,
   buildToolAgentHostPrompt,
-  createLlmTransport,
   deriveSessionPromptCacheKey,
-  setTransportConfigLastInputTokens,
-  setTransportConfigPromptCacheKey,
   pendingWorkspaceFilesFromInput,
   runSessionEndHook,
   runSessionStartHookAndApply,
-  type GeneratedImageSaveRequest,
   type HostToolDescriptionHint,
   type JsonValue,
   type LlmMessage,
-  type LlmTransportConfig,
   type RuntimeEvent,
   type AgentMode,
 } from "@spiritagent/agent-core";
@@ -58,7 +60,7 @@ import {
 } from "@spiritagent/agent-core";
 import {
   HostToolExecutorProxy,
-  createCliAutoApprovalReviewer,
+  createProviderAutoApprovalReviewer,
   type LocalHostToolService,
   type LspHostBindings,
 } from "@spiritagent/agent-core/host-bridge";
@@ -74,6 +76,9 @@ import { createHostMcpService } from "@spiritagent/mcp";
 import { createHookRunner } from "@spiritagent/hooks";
 import {
   createSubagentWorkspaceBootstrap,
+  generatedImageMarkdownRef,
+  generatedVideoMarkdownRef,
+  parseManagedGeneratedAssetReference,
   readGitBranchLabelForBasicInfo,
 } from "@spiritagent/workspace";
 import {
@@ -104,33 +109,47 @@ import {
   planMetadataSnapshot,
   overlayExtensionRulesAndSkills,
 } from "@spiritagent/instructions";
+import { isEmptyModelRef, type ModelRef } from "@spiritagent/config";
+import { resolveAgentsWebFetchExposure } from "@spiritagent/config/credentials";
+import type {
+  ExtensionSpiritConfigFile,
+  ProviderModelIntentEntry,
+} from "@spiritagent/config/provider-config";
 import {
-  listSubagentLanguageModelSelectors,
-  loadSpiritConfig,
-  tryResolveTransportConfig,
-  unconfiguredTransportConfig,
-  type ModelRef,
-} from "@spiritagent/config";
+  resolveEffectiveKnobs,
+  type ProviderAssetRef,
+  type ProviderChatCapability,
+  type ProviderMessage,
+  type ProviderUserContentPart,
+  type ResolvedModelProfile,
+} from "@spiritagent/provider";
+import {
+  listResolvedSubagentModelSelectors,
+  ProviderInstanceUnavailableError,
+  ProviderModelNotFoundError,
+} from "@spiritagent/provider-host";
 import type { ApprovalLevel } from "@spiritagent/api/approval-level";
 import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
 import {
   collectEnabledExtensionInstructionContributions,
   extensionExposesModelContext,
-  createHostExtensionManager,
-  ensureBuiltInExtensions,
-  ensureBuiltInSkills,
-  ensurePersonalMarketplace,
+  type HostExtensionManager,
 } from "@spiritagent/extensions";
-import {
-  createKeyringExtensionStateStore,
-  type ExtensionStateStore,
-} from "@spiritagent/extensions/storage";
+import type { ExtensionStateStore } from "@spiritagent/extensions/storage";
 
+import { ExtensionHostBridge } from "./extension-host-bridge.js";
+import { DaemonExtensionRuntime } from "./extension-runtime.js";
 import { normalizeHostUiPromptSection } from "./host-ui-prompt.js";
 import { createExtensionMcpExtraConfigs } from "./mcp-registry.js";
 import { createNoopPeer } from "./noop-peer.js";
+import { DaemonProviderRuntime } from "./provider-runtime.js";
 
-export type ServerHostRuntime = AgentRuntime<LlmTransportConfig, LlmToolAgentState, JsonValue>;
+export type ServerRuntimeTransportConfig = ProviderRuntimeConfig;
+export type ServerHostRuntime = AgentRuntime<
+  ServerRuntimeTransportConfig,
+  LlmToolAgentState,
+  JsonValue
+>;
 
 export type ServerClientKind = "cli" | "desktop" | "web";
 
@@ -148,6 +167,12 @@ export interface ServerRuntimeOptions {
   modelRef?: ModelRef;
   /** Shared per-workspace MCP service (daemon registry); defaults to a fresh one. */
   mcpService?: McpService;
+  /** Shared persistent Daemon extension runtime; falls back to a session-owned instance in standalone tests. */
+  extensionRuntime?: DaemonExtensionRuntime;
+  /** Shared persistent Daemon provider runtime; falls back to a session-owned instance in standalone tests. */
+  providerRuntime?: DaemonProviderRuntime;
+  /** Capability-routed reverse Host RPC bridge for Daemon-hosted extensions. */
+  extensionHostBridge?: ExtensionHostBridge;
   /** Extensions/todo surfaces differ per host; a session inherits its creator's kind. */
   hostKind: "cli" | "desktop";
   approvalLevel: ApprovalLevel;
@@ -202,12 +227,15 @@ interface ServerRuntimeBindings {
   runtime: ServerHostRuntime;
   toolExecutor: HostToolExecutorProxy;
   mcpService: McpService;
-  transportConfig: LlmTransportConfig;
+  transportConfig: ProviderRuntimeConfig;
+  lastInputTokens: () => number | undefined;
   /**
    * Present when the session booted without a resolvable model/credentials.
    * CLI/Desktop can still open; turns fail with this reason instead of calling the LLM.
    */
   unconfiguredReason?: string;
+  /** Structured error (e.g. `ProviderInstanceUnavailableError`) preserved for turn submission. */
+  unconfiguredError?: Error;
   enabledRules: LlmEnabledRule[];
   enabledSkillCatalog: LlmEnabledSkillCatalogEntry[];
   /** Mutable array reference — turn handlers read it, slash activation mutates it. */
@@ -221,6 +249,8 @@ interface ServerRuntimeBindings {
   setLoopEnabled: (enabled: boolean) => void;
   /** Re-read installed extensions and refresh system prompts, instructions, and MCP. */
   refreshExtensions: () => Promise<void>;
+  /** Re-read config.json and refresh subagent language-model selectors for live tool definitions. */
+  refreshSubagentSelectors: () => Promise<void>;
   /** sessionStart hook (startup/resume/open), applying context messages. */
   runSessionStart: (source: "startup" | "resume" | "open") => Promise<void>;
   /** sessionEnd hook (switch/close). */
@@ -237,7 +267,7 @@ interface ServerRuntimeBindings {
    * Web tool exposure toggles applied live: mutates the shared transport config
    * (read lazily by state factories and transports) and refreshes tool definitions.
    */
-  setWebToolExposure: (exposure: { webSearchEnabled?: boolean; webFetchEnabled?: boolean }) => void;
+  setWebToolExposure: (exposure: { webFetchEnabled?: boolean }) => void;
   /** Abort a running shell process owned by this session. */
   abortShell: (toolCallId: string) => boolean;
 }
@@ -271,14 +301,6 @@ export interface ServerRuntimeResult extends ServerRuntimeBindings {
  * real per-session McpService, LSP bindings, extensions, todos, hooks, and
  * transcript persistence.
  */
-/**
- * Install trees this daemon process has already seeded, keyed by host kind +
- * data dir. Built-in extensions only change with app updates (which restart
- * the daemon), so recopy once per process per tree instead of on every
- * session create / replaceConfig.
- */
-const builtInSeededTrees = new Set<string>();
-
 export async function createServerRuntime(
   options: ServerRuntimeOptions,
 ): Promise<ServerRuntimeResult> {
@@ -414,7 +436,7 @@ export async function createServerRuntime(
         ...(worktreeBranch ? { worktreeBranch } : {}),
         sessionId,
         ...(title ? { title } : {}),
-        ...(prepared.providerId ? { providerId: prepared.providerId } : {}),
+        ...(environment.providerId ? { providerId: environment.providerId } : {}),
         restoredFromDisk: saved?.initialized === true,
         isInitialized: () => initialized || runtime.history().length > 0,
         tasks,
@@ -484,16 +506,23 @@ export async function createServerRuntime(
 
 interface PreparedServerRuntime {
   toolExecutor: HostToolExecutorProxy;
-  runtimeOptions: AgentRuntimeOptions<LlmTransportConfig, LlmToolAgentState, JsonValue>;
+  runtimeOptions: AgentRuntimeOptions<ServerRuntimeTransportConfig, LlmToolAgentState, JsonValue>;
   disposeOwnedResources: () => Promise<void>;
   providerId?: string;
   bind(runtime: ServerHostRuntime): ServerRuntimeBindings;
 }
 
-async function prepareServerRuntime(
-  options: ServerRuntimeOptions,
-  inheritedTransport?: { config: LlmTransportConfig; providerId?: string },
-): Promise<PreparedServerRuntime> {
+interface ExtensionProviderSessionBinding {
+  config: ExtensionSpiritConfigFile;
+  instanceId: string;
+  modelName: string;
+  defaultDisplayName: string;
+  profile: ResolvedModelProfile | undefined;
+  selection: ProviderModelIntentEntry;
+  webFetchEnabled: boolean;
+}
+
+async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<PreparedServerRuntime> {
   const { workspaceRoot, spiritDataDir, sessionId, hostKind, onEvent } = options;
   const log = options.log ?? (() => {});
   const approvalLevel = options.approvalLevel;
@@ -502,26 +531,22 @@ async function prepareServerRuntime(
     throw new Error("dream-collector session requires dreamScope");
   }
 
-  const resolvedTransport = inheritedTransport
-    ? { ok: true as const, ...inheritedTransport }
-    : tryResolveTransportConfig({
-        workspaceRoot,
-        spiritDataDir,
-        ...(options.modelRef ? { modelRef: options.modelRef } : {}),
-      });
-  const unconfiguredReason = resolvedTransport.ok ? undefined : resolvedTransport.error;
-  const baseTransportConfig = resolvedTransport.ok
-    ? resolvedTransport.config
-    : unconfiguredTransportConfig(workspaceRoot);
-  const transportConfig: LlmTransportConfig = isDreamCollector
-    ? { ...baseTransportConfig, providerToolsEnabled: false }
-    : baseTransportConfig;
-  const hostPromptProviderId = resolvedTransport.ok ? resolvedTransport.providerId : undefined;
-  setTransportConfigPromptCacheKey(transportConfig, deriveSessionPromptCacheKey(sessionId));
-  if (options.initialLastInputTokens !== undefined) {
-    setTransportConfigLastInputTokens(transportConfig, options.initialLastInputTokens);
-  }
   const transcriptWriter = createSessionTranscriptWriter(spiritDataDir);
+
+  const ownsExtensionRuntime = !options.extensionRuntime && !options.providerRuntime;
+  const extensionRuntime =
+    options.extensionRuntime ??
+    options.providerRuntime?.extensionRuntime ??
+    new DaemonExtensionRuntime({ spiritDataDir });
+  const ownsProviderRuntime = !options.providerRuntime;
+  const providerRuntime =
+    options.providerRuntime ??
+    new DaemonProviderRuntime({
+      spiritDataDir,
+      extensionRuntime,
+      log,
+    });
+  const extensionHostBridge = options.extensionHostBridge ?? new ExtensionHostBridge(log);
 
   // 1. Tool executor: noop peer (no stdio peer in the daemon) + per-session MCP.
   const ownsMcpService = isDreamCollector || !options.mcpService;
@@ -529,46 +554,267 @@ async function prepareServerRuntime(
     ? createHostMcpService(workspaceRoot, spiritDataDir, true)
     : (options.mcpService ??
       createHostMcpService(workspaceRoot, spiritDataDir, true, {
-        extraConfigs: createExtensionMcpExtraConfigs(spiritDataDir, hostKind),
+        extraConfigs: createExtensionMcpExtraConfigs({
+          manager: extensionRuntime.manager,
+          stateStore: extensionRuntime.stateStore,
+          providerRuntime,
+        }),
         enableMcpApps: hostKind === "desktop",
       }));
   const disposeOwnedResources = async (): Promise<void> => {
+    const cleanups: Promise<void>[] = [];
     if (ownsMcpService) {
-      await mcpService.dispose();
+      cleanups.push(mcpService.dispose());
+    }
+    if (ownsProviderRuntime) {
+      cleanups.push(providerRuntime.dispose());
+    }
+    if (ownsExtensionRuntime) {
+      cleanups.push(extensionRuntime.dispose());
+    }
+    if (cleanups.length > 0) {
+      await Promise.all(cleanups);
     }
   };
   const toolExecutor = new HostToolExecutorProxy(createNoopPeer(), mcpService);
   try {
-    toolExecutor.setSubagentLanguageModelSelectorResolver(() =>
-      listSubagentLanguageModelSelectors(loadSpiritConfig(spiritDataDir)?.providers ?? []),
+    // Seed built-in extensions before inspecting provider contributions or starting extension MCP.
+    if (!isDreamCollector) {
+      await extensionRuntime.ensureSeeded();
+    }
+
+    let configRead: Awaited<ReturnType<DaemonProviderRuntime["readConfig"]>> | undefined;
+    let configReadError: string | undefined;
+    try {
+      configRead = await providerRuntime.readConfig();
+    } catch (error) {
+      configReadError = error instanceof Error ? error.message : String(error);
+    }
+    const extConfig: ExtensionSpiritConfigFile =
+      configRead?.kind === "extension" ? configRead.config : { schemaVersion: 1, providers: [] };
+    const webFetchEnabled = resolveAgentsWebFetchExposure(extConfig as never).webFetchEnabled;
+
+    let unconfiguredReason: string | undefined;
+    let unconfiguredError: Error | undefined;
+    let hostPromptProviderId: string | undefined;
+    let extensionBinding: ExtensionProviderSessionBinding | undefined;
+    let cachedSubagentSelectors: string[] = [];
+    let latestInputTokens = options.initialLastInputTokens;
+
+    const refreshExtensionSubagentSelectors = async (
+      config: ExtensionSpiritConfigFile,
+    ): Promise<void> => {
+      const inspected = await providerRuntime.registry.inspectInstances(config);
+      cachedSubagentSelectors = await listResolvedSubagentModelSelectors(
+        inspected.map((inst) => ({
+          id: inst.id,
+          enabled: inst.enabled,
+          status: inst.status,
+          models: inst.models.map((m) => m.selection),
+        })),
+        providerRuntime.registry.archive,
+      );
+    };
+
+    const inspectedInstances = await providerRuntime.registry.inspectInstances(extConfig, "en");
+    cachedSubagentSelectors = await listResolvedSubagentModelSelectors(
+      inspectedInstances.map((inst) => ({
+        id: inst.id,
+        enabled: inst.enabled,
+        status: inst.status,
+        models: inst.models.map((m) => m.selection),
+      })),
+      providerRuntime.registry.archive,
     );
+
+    const targetRef = configReadError ? undefined : (options.modelRef ?? extConfig.activeModel);
+    if (configReadError) {
+      unconfiguredReason = `Invalid configuration: ${configReadError}`;
+    } else if (!targetRef || isEmptyModelRef(targetRef)) {
+      unconfiguredReason = "No active model configured.";
+    } else {
+      const inspected = inspectedInstances.find((inst) => inst.id === targetRef.providerId);
+      if (!inspected) {
+        unconfiguredError = new ProviderInstanceUnavailableError(
+          targetRef.providerId,
+          "contribution-missing",
+          `Provider instance "${targetRef.providerId}" is not configured.`,
+        );
+        unconfiguredReason = unconfiguredError.message;
+      } else if (inspected.status === "unavailable") {
+        unconfiguredError = new ProviderInstanceUnavailableError(
+          targetRef.providerId,
+          inspected.unavailableReason ?? "activation-failed",
+          inspected.unavailableDetail,
+        );
+        unconfiguredReason = unconfiguredError.message;
+      } else {
+        const inspectedModel = inspected.models.find((m) => m.name === targetRef.name);
+        if (!inspectedModel) {
+          unconfiguredError = new ProviderModelNotFoundError(targetRef.providerId, targetRef.name);
+          unconfiguredReason = unconfiguredError.message;
+        } else {
+          const defaultDisplayName = inspected.contribution?.defaultDisplayName ?? inspected.id;
+          extensionBinding = {
+            config: extConfig,
+            instanceId: inspected.id,
+            modelName: inspectedModel.name,
+            defaultDisplayName,
+            profile: inspectedModel.profile,
+            selection: inspectedModel.selection,
+            webFetchEnabled,
+          };
+          hostPromptProviderId = defaultDisplayName;
+        }
+      }
+    }
+
+    const allowAssetPart = (
+      part: ProviderUserContentPart,
+      releases: Array<() => void>,
+    ): ProviderUserContentPart => {
+      if (part.type === "text" || !part.asset) {
+        return part;
+      }
+      const asset = part.asset;
+      const targetId = asset.id.trim();
+      if (
+        !targetId ||
+        parseManagedGeneratedAssetReference(targetId) ||
+        !path.isAbsolute(targetId)
+      ) {
+        return part;
+      }
+      const handle = providerRuntime.assets.allowRequestAsset({
+        filePath: targetId,
+        ...(asset.mimeType ? { mimeType: asset.mimeType } : {}),
+        ...(asset.filename ? { filename: asset.filename } : {}),
+      });
+      releases.push(handle.release);
+      return {
+        ...part,
+        asset: {
+          ...asset,
+          id: handle.id,
+        },
+      };
+    };
+
+    const allowMessageAssets = (
+      messages: readonly ProviderMessage[],
+    ): { messages: ProviderMessage[]; release: () => void } => {
+      const releases: Array<() => void> = [];
+      const rewritten = messages.map((message): ProviderMessage => {
+        if (message.role === "user") {
+          return {
+            ...message,
+            content: message.content.map((part) => allowAssetPart(part, releases)),
+          };
+        }
+        if (message.role === "tool") {
+          return {
+            ...message,
+            content: message.content.map((toolResult) =>
+              Array.isArray(toolResult.output)
+                ? {
+                    ...toolResult,
+                    output: toolResult.output.map((part) => allowAssetPart(part, releases)),
+                  }
+                : toolResult,
+            ),
+          };
+        }
+        return message;
+      });
+      return {
+        messages: rewritten,
+        release: () => {
+          for (const release of releases) {
+            release();
+          }
+        },
+      };
+    };
+
+    const promptCacheKey = deriveSessionPromptCacheKey(sessionId);
+    const chat: ProviderChatCapability = extensionBinding
+      ? {
+          streamTurn(req) {
+            const bound = allowMessageAssets(req.messages);
+            const stream = providerRuntime.registry.streamChatTurn(extensionBinding.config, {
+              instanceId: extensionBinding.instanceId,
+              modelName: req.model.name,
+              purpose: req.purpose,
+              system: req.system,
+              messages: bound.messages,
+              tools: req.tools,
+              ...(req.maxOutputTokens !== undefined
+                ? { maxOutputTokens: req.maxOutputTokens }
+                : {}),
+              ...(req.promptCacheKey !== undefined ? { promptCacheKey: req.promptCacheKey } : {}),
+              ...(latestInputTokens !== undefined ? { lastInputTokens: latestInputTokens } : {}),
+              ...(req.purpose === "utility" ? { knobsOverride: {} } : {}),
+              signal: req.signal,
+            });
+            return (async function* () {
+              try {
+                for await (const chunk of stream) {
+                  yield chunk;
+                }
+              } finally {
+                bound.release();
+              }
+            })();
+          },
+        }
+      : {
+          streamTurn(): AsyncIterable<never> {
+            return {
+              [Symbol.asyncIterator]() {
+                return {
+                  next() {
+                    return Promise.reject(
+                      unconfiguredError ??
+                        new Error(unconfiguredReason ?? "No active model configured."),
+                    );
+                  },
+                };
+              },
+            };
+          },
+        };
+
+    const transportConfig: ProviderRuntimeConfig = {
+      instanceId: extensionBinding?.instanceId ?? targetRef?.providerId ?? "",
+      model: extensionBinding?.modelName ?? targetRef?.name ?? "",
+      providerDisplayName: extensionBinding?.defaultDisplayName ?? targetRef?.providerId ?? "",
+      profile: extensionBinding?.profile,
+      resolveKnobs: extensionBinding
+        ? (inputTokens) =>
+            resolveEffectiveKnobs({
+              profile: extensionBinding.profile,
+              selection: extensionBinding.selection,
+              ...(inputTokens !== undefined ? { lastInputTokens: inputTokens } : {}),
+            })
+        : () => ({}),
+      chat,
+      ...(promptCacheKey !== undefined ? { promptCacheKey } : {}),
+      webFetchEnabled,
+    };
+
+    toolExecutor.setSubagentLanguageModelSelectorResolver(() => cachedSubagentSelectors);
     toolExecutor.setBackgroundTaskExposure(!isDreamCollector);
     toolExecutor.setSubagentExposure(options.sessionKind !== "subagent");
 
     // 2. Local tool service: real shell/file/web execution, noop management MCP
     //    adapter (MCP tool execution lives on the executor's McpService, same
     //    split as Desktop), extensions, todos, approval level.
-    let extensionManager: ReturnType<typeof createHostExtensionManager> | undefined;
+    let extensionManager: HostExtensionManager | undefined;
     let extensionStateStore: ExtensionStateStore | undefined;
     const extensionSystemPrompts: LlmExtensionSystemPrompt[] = [];
     if (!isDreamCollector) {
-      await ensureBuiltInSkills(spiritDataDir);
-      await ensurePersonalMarketplace(spiritDataDir);
-      extensionStateStore = createKeyringExtensionStateStore({ spiritDataDir, hostKind });
-      extensionManager = createHostExtensionManager({
-        spiritDataDir,
-        hostKind,
-        stateStore: extensionStateStore,
-      });
-      const builtInTreeKey = `${hostKind}\n${spiritDataDir}`;
-      if (!builtInSeededTrees.has(builtInTreeKey)) {
-        await ensureBuiltInExtensions({
-          spiritDataDir,
-          hostKind,
-          manager: extensionManager,
-        });
-        builtInSeededTrees.add(builtInTreeKey);
-      }
+      extensionManager = extensionRuntime.manager;
+      extensionStateStore = extensionRuntime.stateStore;
       // After the recopy (first session on this tree) so extension stdio cwd
       // still exists when `node server.mjs` starts. Wait (bounded) for initial MCP
       // discovery so LaunchSplash finishes with MCP catalogs already populated,
@@ -613,7 +859,8 @@ async function prepareServerRuntime(
       },
     );
     toolExecutor.setLocalHostService(service as unknown as LocalHostToolService);
-    toolExecutor.setTransportConfigForToolDefinitions(transportConfig);
+    toolExecutor.setModelProfile(extensionBinding?.profile);
+    toolExecutor.setWebFetchEnabled(transportConfig.webFetchEnabled !== false);
     if (options.hostToolDescriptionHints) {
       toolExecutor.setHostToolDescriptionHints(options.hostToolDescriptionHints);
     }
@@ -638,7 +885,7 @@ async function prepareServerRuntime(
       } as unknown as LspHostBindings);
       await toolExecutor.setLspWorkspaceRoot(workspaceRoot);
 
-      // Extension system prompts (host-scoped).
+      // Extension system prompts (unified extension tree).
       const installedExtensions = await extensionManager!.list();
       extensionSystemPrompts.push(
         ...mergeEnabledExtensionSystemPrompts(
@@ -650,7 +897,10 @@ async function prepareServerRuntime(
               enabled: item.enabled,
             })),
           (
-            await extensionManager!.collectSystemPromptContributions({ host: {}, logger: console })
+            await extensionManager!.collectSystemPromptContributions({
+              host: extensionHostBridge.createUnboundHostProxy(),
+              logger: console,
+            })
           ).map((entry) => ({
             extensionId: entry.extensionId,
             extensionName: entry.extensionName,
@@ -694,17 +944,17 @@ async function prepareServerRuntime(
         enabledSkillCatalog.push(...baseEnabledSkillCatalog);
         return;
       }
+      const installed = await extensionManager.list();
+      const isProviderInstanceConfigured =
+        await providerRuntime.buildProviderInstanceConfiguredPredicate(installed);
       const overlay = overlayExtensionRulesAndSkills(
         baseEnabledRules,
         baseEnabledSkillCatalog,
-        await collectEnabledExtensionInstructionContributions(
-          await extensionManager.list(),
-          undefined,
-          {
-            loadSecret: (extensionId, key) =>
-              extensionStateStore?.loadSecret?.(extensionId, key) ?? Promise.resolve(undefined),
-          },
-        ),
+        await collectEnabledExtensionInstructionContributions(installed, undefined, {
+          loadSecret: (extensionId, key) =>
+            extensionStateStore?.loadSecret?.(extensionId, key) ?? Promise.resolve(undefined),
+          isProviderInstanceConfigured,
+        }),
         (message: string) => log(message),
       );
       enabledRules.length = 0;
@@ -823,8 +1073,6 @@ async function prepareServerRuntime(
         transportConfig.webFetchEnabled,
       );
 
-    const llmTransport = createLlmTransport(transportConfig);
-
     // 6. Hooks: workspace capability trust routes to clients when available.
     const hookRunner = createHookRunner({
       spiritDataDir,
@@ -840,21 +1088,31 @@ async function prepareServerRuntime(
         if (!extensionManager) {
           return [];
         }
+        const installed = await extensionManager.list();
+        const isProviderInstanceConfigured =
+          await providerRuntime.buildProviderInstanceConfiguredPredicate(installed);
         const contributions = await collectEnabledExtensionInstructionContributions(
-          await extensionManager.list(),
+          installed,
           (message: string) => log(message),
           {
             loadSecret: (extensionId, key) =>
               extensionStateStore?.loadSecret?.(extensionId, key) ?? Promise.resolve(undefined),
+            isProviderInstanceConfigured,
           },
         );
         return contributions.hooks.filter((hook) => hook.event === event);
       },
     });
 
-    const runtimeOptions: AgentRuntimeOptions<LlmTransportConfig, LlmToolAgentState, JsonValue> = {
-      config: transportConfig,
-      llmTransport,
+    const sharedBaseOptions: Omit<
+      AgentRuntimeOptions<ProviderRuntimeConfig, LlmToolAgentState, JsonValue>,
+      | "config"
+      | "llmTransport"
+      | "generateImage"
+      | "generateVideo"
+      | "reviewToolApproval"
+      | "onEvent"
+    > = {
       toolExecutor,
       createToolAgentState,
       createContinuationState,
@@ -887,26 +1145,6 @@ async function prepareServerRuntime(
           hostPromptProviderId,
           transportConfig.webFetchEnabled,
         ),
-      generateImage: (request) =>
-        llmTransport.generateImage(
-          transportConfig,
-          request,
-          async (saveRequest: GeneratedImageSaveRequest) => {
-            const saveGeneratedImage = service.saveGeneratedImage;
-            if (!saveGeneratedImage) {
-              throw new Error("server host: image generation not supported");
-            }
-            return saveGeneratedImage.call(service, saveRequest);
-          },
-        ),
-      generateVideo: (request) =>
-        llmTransport.generateVideo(transportConfig, request, async (saveRequest) => {
-          const saveGeneratedVideo = service.saveGeneratedVideo;
-          if (!saveGeneratedVideo) {
-            throw new Error("server host: video generation not supported");
-          }
-          return saveGeneratedVideo.call(service, saveRequest);
-        }),
       resolveWorkspaceFilesFromInput: (text) => pendingWorkspaceFilesFromInput(workspaceRoot, text),
       ...(isDreamCollector
         ? {}
@@ -934,19 +1172,16 @@ async function prepareServerRuntime(
         parentWorkspaceRoot: workspaceRoot,
         buildScopedRuntime: async (scopedRoot) => {
           const { mcpService: _parentMcpService, ...childOptions } = options;
-          const child = await prepareServerRuntime(
-            {
-              ...childOptions,
-              workspaceRoot: scopedRoot,
-              activePlanPath: "",
-              approvalLevel: currentApprovalLevel,
-              agentMode: currentPlanMetadata?.agentMode ?? "agent",
-            },
-            {
-              config: { ...transportConfig, workspaceRoot: scopedRoot },
-              ...(hostPromptProviderId ? { providerId: hostPromptProviderId } : {}),
-            },
-          );
+          const child = await prepareServerRuntime({
+            ...childOptions,
+            extensionRuntime,
+            providerRuntime,
+            extensionHostBridge,
+            workspaceRoot: scopedRoot,
+            activePlanPath: "",
+            approvalLevel: currentApprovalLevel,
+            agentMode: currentPlanMetadata?.agentMode ?? "agent",
+          });
           return {
             runtimeOptions: child.runtimeOptions,
             toolExecutor: child.runtimeOptions.toolExecutor,
@@ -958,22 +1193,190 @@ async function prepareServerRuntime(
           };
         },
       }),
-      reviewToolApproval: createCliAutoApprovalReviewer(transportConfig, hostPromptProviderId),
-      onEvent: (event) => {
-        if (
-          event.kind === "tool-execution-finished" &&
-          event.execution.toolName === "create_plan" &&
-          !event.execution.failed
-        ) {
-          const path = parseCreatePlanPathFromToolOutput(event.execution.output);
-          if (path) setActivePlanPath(path);
-        }
-        if (event.kind === "context-usage-updated") {
-          setTransportConfigLastInputTokens(transportConfig, event.usage.inputTokens);
-        }
-        onEvent(event);
-      },
     };
+
+    const providerTransport = new ProviderContractLlmTransport();
+    const runtimeOptions: AgentRuntimeOptions<ProviderRuntimeConfig, LlmToolAgentState, JsonValue> =
+      {
+        ...sharedBaseOptions,
+        config: transportConfig,
+        llmTransport: providerTransport,
+        generateImage: async (request): Promise<ToolExecutionOutput> => {
+          const freshConfig = await providerRuntime.readExtensionConfigOrEmpty();
+          const target = freshConfig.imageGenerationModel;
+          if (!target || isEmptyModelRef(target)) {
+            throw new Error("No image generation model configured.");
+          }
+          const releases: Array<() => void> = [];
+          try {
+            const referenceImages: ProviderAssetRef[] = [];
+            for (const ref of request.referenceImages ?? []) {
+              if (ref.path) {
+                if (parseManagedGeneratedAssetReference(ref.path)) {
+                  referenceImages.push({
+                    id: ref.path,
+                    ...(ref.mediaType ? { mimeType: ref.mediaType } : {}),
+                    ...(ref.filename ? { filename: ref.filename } : {}),
+                  });
+                } else {
+                  const handle = providerRuntime.assets.allowRequestAsset({
+                    filePath: ref.path,
+                    ...(ref.mediaType ? { mimeType: ref.mediaType } : {}),
+                    ...(ref.filename ? { filename: ref.filename } : {}),
+                  });
+                  releases.push(handle.release);
+                  referenceImages.push({
+                    id: handle.id,
+                    ...(ref.mediaType ? { mimeType: ref.mediaType } : {}),
+                    ...(ref.filename ? { filename: ref.filename } : {}),
+                  });
+                }
+              } else if (ref.data) {
+                const handle = providerRuntime.assets.allowRequestAsset({
+                  bytes: ref.data,
+                  ...(ref.mediaType ? { mimeType: ref.mediaType } : {}),
+                  ...(ref.filename ? { filename: ref.filename } : {}),
+                });
+                releases.push(handle.release);
+                referenceImages.push({
+                  id: handle.id,
+                  ...(ref.mediaType ? { mimeType: ref.mediaType } : {}),
+                  ...(ref.filename ? { filename: ref.filename } : {}),
+                });
+              }
+            }
+            const generated = await providerRuntime.registry.generateImage(freshConfig, {
+              instanceId: target.providerId,
+              model: target.name,
+              prompt: request.prompt,
+              size: request.size,
+              ...(request.count !== undefined ? { count: request.count } : {}),
+              ...(request.outputFormat !== undefined ? { outputFormat: request.outputFormat } : {}),
+              ...(referenceImages.length > 0 ? { referenceImages } : {}),
+            });
+            if (generated.images.length === 0) {
+              return {
+                content: [createLlmTextContentPart("No images were generated.")],
+                summaryText: "No images were generated.",
+              };
+            }
+            const blocks = generated.images.map((item) => {
+              const markdownRef = generatedImageMarkdownRef(item.asset.id);
+              const lines = [
+                "[generated image]",
+                `image_ref: ${markdownRef}`,
+                `read_file_path: ${markdownRef}`,
+                `embed_markdown: ![Generated image](${markdownRef})`,
+                ...(item.asset.mimeType ? [`mime_type: ${item.asset.mimeType}`] : []),
+                `model: ${target.name}`,
+              ];
+              return {
+                summary: lines.join("\n"),
+                path: item.asset.id,
+              };
+            });
+            const summary = blocks.map((block) => block.summary).join("\n\n");
+            return {
+              content: blocks.flatMap((block) => [
+                createLlmTextContentPart(block.summary),
+                createLlmImageContentPart(block.path),
+              ]),
+              summaryText: summary,
+            };
+          } finally {
+            for (const release of releases) {
+              release();
+            }
+          }
+        },
+        generateVideo: async (request): Promise<ToolExecutionOutput> => {
+          const freshConfig = await providerRuntime.readExtensionConfigOrEmpty();
+          const target = freshConfig.videoGenerationModel;
+          if (!target || isEmptyModelRef(target)) {
+            throw new Error("No video generation model configured.");
+          }
+          const generated = await providerRuntime.registry.generateVideo(freshConfig, {
+            instanceId: target.providerId,
+            model: target.name,
+            prompt: request.prompt,
+            ...(request.duration !== undefined ? { durationSeconds: request.duration } : {}),
+            ...(request.aspectRatio !== undefined ? { aspectRatio: request.aspectRatio } : {}),
+            ...(request.resolution !== undefined ? { resolution: request.resolution } : {}),
+          });
+          if (generated.videos.length === 0) {
+            return {
+              content: [createLlmTextContentPart("No videos were generated.")],
+              summaryText: "No videos were generated.",
+            };
+          }
+          const blocks = generated.videos.map((item) => {
+            const markdownRef = generatedVideoMarkdownRef(item.asset.id);
+            const lines = [
+              "[generated video]",
+              `video_ref: ${markdownRef}`,
+              `read_file_path: ${markdownRef}`,
+              `embed_markdown: <video src="${markdownRef}" controls></video>`,
+              ...(item.asset.mimeType ? [`mime_type: ${item.asset.mimeType}`] : []),
+              `model: ${target.name}`,
+              ...(request.duration !== undefined ? [`duration: ${request.duration}`] : []),
+              ...(request.aspectRatio ? [`aspect_ratio: ${request.aspectRatio}`] : []),
+              ...(request.resolution ? [`resolution: ${request.resolution}`] : []),
+            ];
+            return {
+              summary: lines.join("\n"),
+              path: item.asset.id,
+            };
+          });
+          const summary = blocks.map((block) => block.summary).join("\n\n");
+          return {
+            content: blocks.flatMap((block) => [
+              createLlmTextContentPart(block.summary),
+              createLlmVideoContentPart(block.path),
+            ]),
+            summaryText: summary,
+          };
+        },
+        ...(extensionBinding
+          ? {
+              reviewToolApproval: createProviderAutoApprovalReviewer({
+                jsonSchema: {
+                  generate: (req) =>
+                    providerRuntime.registry.generateJsonSchema(extensionBinding.config, {
+                      instanceId: extensionBinding.instanceId,
+                      modelName: req.model.name,
+                      purpose: req.purpose,
+                      ...(req.system ? { system: req.system } : {}),
+                      messages: req.messages,
+                      schemaName: req.schemaName,
+                      schema: req.schema,
+                      ...(req.maxOutputTokens !== undefined
+                        ? { maxOutputTokens: req.maxOutputTokens }
+                        : {}),
+                      knobsOverride: {},
+                      signal: req.signal,
+                    }),
+                },
+                modelName: extensionBinding.modelName,
+                providerDisplayName: extensionBinding.defaultDisplayName,
+                profile: extensionBinding.profile,
+              }),
+            }
+          : {}),
+        onEvent: (event) => {
+          if (
+            event.kind === "tool-execution-finished" &&
+            event.execution.toolName === "create_plan" &&
+            !event.execution.failed
+          ) {
+            const planPath = parseCreatePlanPathFromToolOutput(event.execution.output);
+            if (planPath) setActivePlanPath(planPath);
+          }
+          if (event.kind === "context-usage-updated") {
+            latestInputTokens = event.usage.inputTokens;
+          }
+          onEvent(event);
+        },
+      };
 
     return {
       toolExecutor,
@@ -1014,7 +1417,7 @@ async function prepareServerRuntime(
           }
           const installed = await extensionManager.list();
           const collected = await extensionManager.collectSystemPromptContributions({
-            host: {},
+            host: extensionHostBridge.createUnboundHostProxy(),
             logger: console,
           });
           extensionSystemPrompts.length = 0;
@@ -1035,6 +1438,8 @@ async function prepareServerRuntime(
             ),
           );
           await applyExtensionInstructionOverlay();
+          const latestConfig = await providerRuntime.readExtensionConfigOrEmpty();
+          await refreshExtensionSubagentSelectors(latestConfig);
           await mcpService.refreshConfig();
           mcpService.startBackgroundRefreshInBackground(true);
         };
@@ -1044,7 +1449,9 @@ async function prepareServerRuntime(
           toolExecutor,
           mcpService,
           transportConfig,
+          lastInputTokens: () => latestInputTokens,
           ...(unconfiguredReason ? { unconfiguredReason } : {}),
+          ...(unconfiguredError ? { unconfiguredError } : {}),
           enabledRules,
           enabledSkillCatalog,
           activeSkills,
@@ -1058,6 +1465,14 @@ async function prepareServerRuntime(
           setActivePlanPath,
           setLoopEnabled,
           refreshExtensions,
+          refreshSubagentSelectors: async () => {
+            try {
+              const latestConfig = await providerRuntime.readExtensionConfigOrEmpty();
+              await refreshExtensionSubagentSelectors(latestConfig);
+            } catch {
+              // Keep existing selectors when config.json is temporarily invalid.
+            }
+          },
           runSessionStart: async (source) => {
             await runSessionStartHookAndApply(
               hookRunner,
@@ -1090,11 +1505,7 @@ async function prepareServerRuntime(
             currentPlanMetadata = refreshed.planMetadata;
           },
           exportState: async () => {
-            const exportTransport = createLlmTransport(transportConfig);
-            const baseSystemPrompts = exportTransport.llmSystemPromptsForExport() as Record<
-              string,
-              JsonValue
-            >;
+            const apiMessages = exportNeutralHistory([...runtime.history()]);
             const rulesSystemPrompt = buildRulesSystemMessage(enabledRules);
             const skillsCatalogSystemPrompt = buildSkillsCatalogSystemMessage(enabledSkillCatalog);
             const mcpCatalogSystemPrompt = buildMcpCatalogSystemMessage(
@@ -1105,10 +1516,9 @@ async function prepareServerRuntime(
             const extensionsSystemPrompt = buildExtensionsSystemMessage(extensionSystemPrompts);
             const basicInfoSystemPrompt = buildBasicInfoSystemMessage(basicInfo);
             return {
-              apiMessages: exportTransport.llmHistoryAsApiMessages([...runtime.history()]),
+              apiMessages,
               requestTrace: [...runtime.requestTrace()],
               systemPrompts: {
-                ...baseSystemPrompts,
                 tool_agent: buildToolAgentHostPrompt(transportConfig.model, hostPromptProviderId, {
                   webFetchEnabled: transportConfig.webFetchEnabled,
                 }),
@@ -1135,15 +1545,10 @@ async function prepareServerRuntime(
             attribution = next;
           },
           setWebToolExposure: (next) => {
-            // The daemon wire field keeps the legacy `webSearchEnabled` name until the CLI end flips;
-            // it maps onto the providerTools exposure gate.
-            if (next.webSearchEnabled !== undefined) {
-              transportConfig.providerToolsEnabled = next.webSearchEnabled;
-            }
             if (next.webFetchEnabled !== undefined) {
               transportConfig.webFetchEnabled = next.webFetchEnabled;
+              toolExecutor.setWebFetchEnabled(next.webFetchEnabled);
             }
-            toolExecutor.setTransportConfigForToolDefinitions(transportConfig);
           },
           abortShell: (toolCallId) => service.abortShell(toolCallId),
         };

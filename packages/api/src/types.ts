@@ -3,25 +3,16 @@ import type {
   ModelRef,
   ProviderEntry,
   SpiritConfigSchemaVersion,
-  SpiritModelCapability,
-  SpiritModelReasoningMode,
-  SpiritServiceTiersDeclaration,
-  SpiritTransportKind,
-  ThinkingSwitchDeclaration,
 } from "@spiritagent/config";
 import type { JsonObject } from "@spiritagent/agent-core";
-import type { ModelReasoningEffort } from "@spiritagent/agent-core/reasoning-effort";
+import type {
+  EffortToken,
+  ModelCapability,
+  ModelServiceTierProfile,
+  ModelThinkingProfile,
+} from "@spiritagent/provider";
 import type { RemoteControlPendingPairing } from "@spiritagent/remote-control";
-import type {
-  EffortSemantics,
-  ModelEffort,
-  ModelEffortSelection,
-} from "@spiritagent/agent-core/model-effort";
-import type {
-  ProviderListedCatalogCapabilities,
-  ProviderListedModelCatalogMetadata,
-} from "@spiritagent/agent-core/model-catalog";
-import type { ModelServiceTier } from "@spiritagent/agent-core/model-service-tier";
+export * from "./provider-types.js";
 import type {
   BackgroundTaskRecord,
   BackgroundTaskOutputPreview,
@@ -30,7 +21,6 @@ import type {
   ToolExecutionMcpAppUi,
   LspWriteDiagnosticsUi,
   PermissionMemoryTarget,
-  ThinkingCapabilities,
 } from "@spiritagent/agent-core";
 import type { ToolExecutionFileChangeDiff } from "@spiritagent/agent-core";
 
@@ -106,18 +96,18 @@ export interface UpdateConfigRequest {
   secondaryLanguageModel?: ModelRef;
   apiBase: string;
   reasoningEffort?: DesktopModelReasoningEffort;
-  effort?: ModelEffortSelection;
+  effort?: EffortToken;
   reasoningMode?: DesktopModelReasoningMode;
   /**
    * User thinking on/off state for the active model (model-level; absent = on). Only meaningful
-   * when the model declares `supportsThinkingSwitch`; the host rejects the write otherwise.
+   * when the model declares switchable thinking; the host rejects the write otherwise.
    */
   thinkingEnabled?: boolean;
   /**
    * Per-model service tier preference for the active model. Absent means no change;
    * `null` clears the stored preference (provider default behavior).
    */
-  serviceTier?: ModelServiceTier | null;
+  serviceTier?: string | null;
   uiLocale?: string;
   apiKey?: string;
   /** Desktop window-level translucent material (Off / Sidebar / All); absent means no change to the saved value. */
@@ -206,21 +196,26 @@ export interface DesktopDreamConfigUpdate {
   debugMode?: boolean;
 }
 
-export type DesktopTransportKind = SpiritTransportKind;
+export type DesktopTransportKind =
+  | "openai-compatible"
+  | "open-responses"
+  | "anthropic"
+  | "bedrock"
+  | string;
 
-/** The wizard's credential form, forwarded to preset materialization (`apiKey` on a non-apiKey preset selects `expressApiBase`). */
-export type DesktopProviderCredentialKind = "apiKey" | "bedrock" | "vertex" | "chatgpt-oauth";
+/** Credential form kind. */
+export type DesktopProviderCredentialKind = string;
 
-/** Model reasoning effort string; declared per model in config (`supportedReasoningEfforts`). */
-export type DesktopModelReasoningEffort = ModelReasoningEffort;
+/** Unified model effort token. */
+export type DesktopModelReasoningEffort = EffortToken;
 
-/** Shared picker selection: output-effort models and reasoning-effort models use distinct config fields. */
-export type DesktopModelEffortSelection = DesktopModelReasoningEffort | ModelEffortSelection;
+/** Shared picker effort selection. */
+export type DesktopModelEffortSelection = EffortToken;
 
-/** reasoning.mode (standard / pro); `standard` or absent means no mode is sent on the wire. */
-export type DesktopModelReasoningMode = SpiritModelReasoningMode;
+/** Model mode selection (e.g. standard / pro). */
+export type DesktopModelReasoningMode = string;
 
-export type DesktopModelCapability = SpiritModelCapability;
+export type DesktopModelCapability = ModelCapability | "document";
 
 export interface PreviewModelCatalogVideoDurationPricing {
   resolution: string;
@@ -250,7 +245,6 @@ export interface PreviewModelCatalogEntry {
   id: string;
   /** Spirit's apply_patch editing function, declared for this specific model. */
   applyPatch?: true;
-  transportOverride?: { transportKind: "anthropic"; sdk: "@ai-sdk/anthropic" };
   /** Library model id used only for catalog knowledge lookup; inference keeps `id`. */
   baseModelId?: string;
   displayName?: string;
@@ -258,19 +252,18 @@ export interface PreviewModelCatalogEntry {
   pricing?: PreviewModelCatalogPricing;
   capabilities?: DesktopModelCapability[];
   supportedReasoningEfforts?: DesktopModelReasoningEffort[];
-  effortSemantics?: EffortSemantics;
-  supportedEfforts?: ModelEffort[];
-  defaultEffort?: ModelEffort;
-  thinkingCapabilities?: ThinkingCapabilities;
-  catalogCapabilities?: ProviderListedCatalogCapabilities;
+  effortSemantics?: string;
+  supportedEfforts?: EffortToken[];
+  defaultEffort?: EffortToken;
+  thinkingCapabilities?: ModelThinkingProfile;
+  catalogCapabilities?: Record<string, unknown>;
   /** Additional API-sourced catalog facts retained by preview/cache refresh. */
-  catalogMetadata?: ProviderListedModelCatalogMetadata;
+  catalogMetadata?: Record<string, unknown>;
   inputModalities?: string[];
   outputModalities?: string[];
   supportedFeatures?: string[];
   supportedSamplingParameters?: string[];
   reasoningField?: string;
-  /** Kimi Code `think_efforts.default_effort` when present. */
   defaultReasoningEffort?: DesktopModelReasoningEffort;
   supportedReasoningModes?: DesktopModelReasoningMode[];
   contextLength?: number;
@@ -279,15 +272,9 @@ export interface PreviewModelCatalogEntry {
   maxCompletionTokens?: number;
   supportsThinkingType?: "only";
   supportsThinkingSwitch?: boolean;
-  /** Thinking on/off wire encoding folded from model knowledge (companion of `supportsThinkingSwitch`). */
-  thinkingSwitch?: ThinkingSwitchDeclaration;
-  /** Declared service tier options (simple list or literal wire map) folded from the listing and model knowledge. */
-  serviceTiers?: SpiritServiceTiersDeclaration;
-  /** Hugging Face Hub media models: Inference Providers routing hint. */
+  thinkingSwitch?: Record<string, unknown>;
+  serviceTiers?: ModelServiceTierProfile[] | Record<string, unknown>;
   inferenceProvider?: string;
-  /** Aggregator upstream identity fact (Vercel `owned_by` raw, OpenRouter `canonical_slug` author prefix); display metadata only, never persisted onto config models. */
-  upstreamProvider?: string;
-  /** DeepInfra `is_partner`: partner model (data forwarded to a third party); first version keeps it as catalog metadata only, no filtering. */
   isPartner?: boolean;
   architecture?: {
     modality?: string;
@@ -396,7 +383,7 @@ export interface AddModelRequest {
   /** Absent means the entry's materialized default transport. */
   provider?: string;
   transportKind?: DesktopTransportKind;
-  reasoningEffort?: ModelEntry["reasoningEffort"];
+  reasoningEffort?: EffortToken;
   effort?: ModelEntry["effort"];
   /** The wizard credential form; `apiKey` on a non-apiKey preset materializes the express base. */
   credentialKind?: DesktopProviderCredentialKind;
@@ -431,39 +418,6 @@ export interface RemoveModelRequest {
 
 export interface DisconnectProviderRequest {
   providerId: string;
-}
-
-export interface BeginChatGptOAuthRequest {
-  providerId?: string;
-  promptConsent?: boolean;
-  /** Whether the host should open the authorization URL in the local OS browser (defaults to true; HTTP Web Host clients set false and open it client-side). */
-  openBrowser?: boolean;
-}
-
-export interface BeginChatGptOAuthResponse {
-  sessionId: string;
-  authorizationUrl: string;
-}
-
-export interface CompleteChatGptOAuthRequest {
-  sessionId: string;
-}
-
-export type CompleteChatGptOAuthResponse =
-  | {
-      phase: "connected";
-      email?: string;
-      modelCount: number;
-      snapshot: DesktopSnapshot;
-    }
-  | {
-      phase: "error";
-      message: string;
-      code?: string;
-    };
-
-export interface CancelChatGptOAuthRequest {
-  sessionId: string;
 }
 
 export interface OpenExternalUrlRequest {
@@ -1136,6 +1090,60 @@ export interface ResolveExtensionUiRequest {
   result: unknown;
 }
 
+export type ResolveExtensionUiAssetRequest =
+  | { kind: "view"; extensionId: string; id: string }
+  | { kind: "tab"; extensionId: string; id: string }
+  | { kind: "icon"; extensionId: string; path: string };
+
+export interface ResolvedExtensionUiAsset {
+  filePath: string;
+  extensionRoot: string;
+}
+
+export type RequestExtensionUiGrantRequest =
+  | {
+      kind: "view" | "tab";
+      extensionId: string;
+      contributionId: string;
+      instanceId: string;
+      channelId?: string;
+    }
+  | {
+      kind: "tab-icon";
+      extensionId: string;
+      iconPath: string;
+    };
+
+export interface RequestExtensionUiGrantResponse {
+  url: string;
+}
+
+export interface DesktopExtensionMessageBoxPayload {
+  title: string;
+  message: string;
+  detail?: string;
+  buttons?: string[];
+  cancelId?: number;
+  defaultId?: number;
+  noLink?: boolean;
+  type?: "none" | "info" | "error" | "question" | "warning";
+}
+
+export interface DesktopPendingExtensionHostRequest {
+  requestId: string;
+  kind: "showMessageBox" | "openExternal";
+  extensionId?: string;
+  messageBox?: DesktopExtensionMessageBoxPayload;
+  url?: string;
+}
+
+export interface ReplyExtensionHostRequest {
+  requestId: string;
+  ok?: boolean;
+  result?: unknown;
+  error?: string;
+}
+
 export interface BeginSplitPaneSessionRequest {
   paneId: string;
   /** When true, only create the in-memory bundle; caller batches snapshot via syncSplitPaneSessions. */
@@ -1495,6 +1503,7 @@ export interface DesktopSnapshot {
   /** Workspace hooks trust gate; blocks sessionStart workspace hooks until the user decides. */
   pendingWorkspaceCapabilityTrust?: WorkspaceCapabilityTrustRequest;
   pendingExtensionUi?: DesktopPendingExtensionUi;
+  pendingExtensionHostRequests?: DesktopPendingExtensionHostRequest[];
 }
 
 /** Tail-replacement delta for one conversation message list (foreground or a split-pane projection). */
@@ -1578,21 +1587,9 @@ export type DesktopProviderConfigEntry = Omit<
   "apiKey" | "apiKeyEnv" | "apiKeyKeyring" | "credentials"
 >;
 
-/**
- * Picker row data for one built-in provider preset (id + fallback display label), delivered by the
- * host snapshot in manifest order so the renderer never value-imports the preset manifest.
- */
-export interface DesktopProviderPickerPreset {
-  id: string;
-  label: string;
-  featured?: boolean;
-}
-
 export interface DesktopConfigSnapshot {
   /** Provider entries with credential material stripped (never send secrets to the renderer). */
   providers: DesktopProviderConfigEntry[];
-  /** Built-in provider preset picker rows (manifest order; the custom connection stays renderer-side). */
-  providerPickerPresets: DesktopProviderPickerPreset[];
   models: ModelProfileSnapshot[];
   activeModel: ModelRef;
   imageGenerationModel?: ModelRef;
@@ -1741,7 +1738,7 @@ export interface DesktopAutomationDefinition {
   workspaceRoot: string;
   modelRef: ModelRef;
   reasoningEffort?: DesktopModelReasoningEffort;
-  effort?: ModelEffortSelection;
+  effort?: EffortToken;
   approvalLevel: ApprovalLevel;
   enabled: boolean;
   createdAtUnixMs: number;
@@ -1762,7 +1759,7 @@ export interface DesktopCreateAutomationRequest {
   workspaceRoot: string;
   modelRef: ModelRef;
   reasoningEffort?: DesktopModelReasoningEffort;
-  effort?: ModelEffortSelection;
+  effort?: EffortToken;
   approvalLevel: ApprovalLevel;
   enabled?: boolean;
 }
@@ -1774,7 +1771,7 @@ export interface DesktopUpdateAutomationRequest {
   workspaceRoot?: string;
   modelRef?: ModelRef;
   reasoningEffort?: DesktopModelReasoningEffort;
-  effort?: ModelEffortSelection;
+  effort?: EffortToken;
   approvalLevel?: ApprovalLevel;
   enabled?: boolean;
 }
@@ -1858,18 +1855,17 @@ export interface ModelProfileSnapshot {
   reasoningEffort?: DesktopModelReasoningEffort;
   reasoningMode?: DesktopModelReasoningMode;
   /** Per-model service tier preference; absent means the declared default behavior. */
-  serviceTier?: ModelServiceTier;
-  /** Declared service tier options (simple list or literal wire map) after inheritance. */
-  serviceTiers?: SpiritServiceTiersDeclaration;
+  serviceTier?: string;
+  /** Declared service tier options. */
+  serviceTiers?: ModelServiceTierProfile[] | Record<string, unknown>;
   supportedReasoningEfforts?: DesktopModelReasoningEffort[];
-  effortSemantics?: EffortSemantics;
-  effort?: ModelEffortSelection;
-  supportedEfforts?: ModelEffort[];
-  defaultEffort?: ModelEffort;
-  thinkingCapabilities?: ThinkingCapabilities;
+  effortSemantics?: string;
+  effort?: EffortToken;
+  supportedEfforts?: EffortToken[];
+  defaultEffort?: EffortToken;
+  thinkingCapabilities?: ModelThinkingProfile;
   supportedReasoningModes?: DesktopModelReasoningMode[];
   capabilities?: DesktopModelCapability[];
-  /** Transport family; absent means `openai-compatible`. */
   transportKind?: DesktopTransportKind;
   /** User-configured model context length (tokens); takes precedence over catalog resolution. */
   contextLength?: number;
@@ -1877,9 +1873,8 @@ export interface ModelProfileSnapshot {
   outputLimit?: number;
   /** `only` means thinking is always on (no toggle UI). */
   supportsThinkingType?: "only";
-  /** The model supports a thinking on/off switch (wire encoding declared by `thinkingSwitch` or the transport default). */
   supportsThinkingSwitch?: boolean;
-  thinkingSwitch?: ThinkingSwitchDeclaration;
+  thinkingSwitch?: Record<string, unknown>;
   /** User thinking on/off state (model-level user state; absent = on). */
   thinkingEnabled?: boolean;
   /** Presence-only capability marker: the model's provider entry declares `providerTools`. */

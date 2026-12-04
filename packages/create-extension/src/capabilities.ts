@@ -229,28 +229,28 @@ echo "session started with ${input.name}"
   },
   {
     id: "desktop-css",
-    label: "Desktop styles (contributes.desktop.css)",
-    requestedCapabilities: ["desktop-ui"],
-    contributes: () => ({ desktop: { css: [{ path: "styles.css" }] } }),
+    label: "Desktop styles (contributes.ui.css)",
+    requestedCapabilities: ["ui"],
+    contributes: () => ({ ui: { css: [{ path: "styles.css" }] } }),
     files: (input) => ({
       "styles.css": `/* ${input.title} desktop styles, injected while the extension is enabled. */\n`,
     }),
   },
   {
     id: "desktop-settings-page",
-    label: "Desktop settings page (contributes.desktop.settingsPage)",
-    requestedCapabilities: ["desktop-ui"],
+    label: "Desktop settings page (contributes.ui.settingsPage)",
+    requestedCapabilities: ["ui"],
     contributes: () => ({
-      desktop: { settingsPage: { title: { message: "desktop.settingsPage.title" } } },
+      ui: { settingsPage: { title: { message: "desktop.settingsPage.title" } } },
     }),
     files: () => ({}),
   },
   {
     id: "desktop-views",
-    label: "Desktop views (contributes.desktop.views)",
-    requestedCapabilities: ["desktop-ui"],
+    label: "Desktop views (contributes.ui.views)",
+    requestedCapabilities: ["ui"],
     contributes: () => ({
-      desktop: {
+      ui: {
         views: [
           { id: "main", path: "ui/view.html", title: { message: "desktop.views.main.title" } },
         ],
@@ -275,16 +275,16 @@ view.mounted();
   {
     id: "desktop-composer-attachments",
     label: "Composer attachments from Desktop tabs",
-    requestedCapabilities: ["desktop-ui", "desktop-composer-attachments"],
+    requestedCapabilities: ["ui", "composer-attachments"],
     contributes: () => ({}),
     files: () => ({}),
   },
   {
     id: "desktop-tabs",
-    label: "Desktop tabs (contributes.desktop.tabs + page channel)",
-    requestedCapabilities: ["desktop-ui"],
+    label: "Desktop tabs (contributes.ui.tabs + page channel)",
+    requestedCapabilities: ["ui"],
     contributes: () => ({
-      desktop: {
+      ui: {
         tabs: [
           {
             id: "main",
@@ -336,8 +336,8 @@ button { width: fit-content; }
   },
   {
     id: "authorization",
-    label: "Authorization (private secrets + action + Desktop view)",
-    requestedCapabilities: ["secret-storage", "desktop-ui"],
+    label: "Authorization (private secrets + action + UI view)",
+    requestedCapabilities: ["secret-storage", "ui"],
     manifest: () => ({ secretSlots: ["oauthAccessToken"] }),
     contributes: () => ({
       authorizations: [
@@ -348,7 +348,7 @@ button { width: fit-content; }
           secretSlots: ["oauthAccessToken"],
         },
       ],
-      desktop: {
+      ui: {
         views: [
           {
             id: "authorize",
@@ -515,8 +515,8 @@ export function buildMainModule(
 }
 
 /**
- * Merge contributes fragments from all selected capabilities. The desktop
- * contributions (css / settingsPage / views / tabs) share one `desktop` object.
+ * Merge contributes fragments from all selected capabilities. The UI
+ * contributions (css / settingsPage / views / tabs) share one `ui` object.
  */
 export function mergeContributes(
   capabilities: readonly InitCapabilityId[],
@@ -526,9 +526,9 @@ export function mergeContributes(
   for (const id of capabilities) {
     const fragment = capabilityDefinition(id).contributes(input);
     for (const [key, value] of Object.entries(fragment)) {
-      if (key === "desktop") {
-        const current = (merged["desktop"] ?? {}) as Record<string, unknown>;
-        merged["desktop"] = { ...current, ...(value as Record<string, unknown>) };
+      if (key === "ui") {
+        const current = (merged["ui"] ?? {}) as Record<string, unknown>;
+        merged["ui"] = { ...current, ...(value as Record<string, unknown>) };
       } else {
         merged[key] = value;
       }

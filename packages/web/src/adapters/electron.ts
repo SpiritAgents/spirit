@@ -52,29 +52,59 @@ export async function createElectronHostApi(): Promise<HostApi> {
     revokeRemoteControlDevice(deviceId) {
       return bridge.remoteControlInvoke<RemoteControlState>("remote.revokeDevice", { deviceId });
     },
-    addModel(request) {
-      return bridge.addModel(request);
+    providerListCatalog(request) {
+      return bridge.providerListCatalog(request);
     },
-    addProviderModels(request) {
-      return bridge.addProviderModels(request);
+    providerListInstances(request) {
+      return bridge.providerListInstances(request);
     },
-    previewModels(request) {
-      return bridge.previewModels(request);
+    providerConnect(request) {
+      return bridge.providerConnect(request);
     },
-    removeModel(name) {
-      return bridge.removeModel(name);
+    providerUpdateInstance(request) {
+      return bridge.providerUpdateInstance(request);
     },
-    disconnectProvider(request) {
-      return bridge.disconnectProvider(request);
+    providerDisconnect(request) {
+      return bridge.providerDisconnect(request);
     },
-    beginChatGptOAuth(request) {
-      return bridge.beginChatGptOAuth(request);
+    providerTestConnection(request) {
+      return bridge.providerTestConnection(request);
     },
-    completeChatGptOAuth(request) {
-      return bridge.completeChatGptOAuth(request);
+    providerModelsList(request) {
+      return bridge.providerModelsList(request);
     },
-    cancelChatGptOAuth(request) {
-      return bridge.cancelChatGptOAuth(request);
+    providerModelsRefresh(request) {
+      return bridge.providerModelsRefresh(request);
+    },
+    providerModelsAdd(request) {
+      return bridge.providerModelsAdd(request);
+    },
+    providerModelsRemove(request) {
+      return bridge.providerModelsRemove(request);
+    },
+    providerModelsUpdate(request) {
+      return bridge.providerModelsUpdate(request);
+    },
+    providerAuthBegin(request) {
+      return bridge.providerAuthBegin(request);
+    },
+    providerAuthPoll(request) {
+      return bridge.providerAuthPoll(request);
+    },
+    providerAuthCancel(request) {
+      return bridge.providerAuthCancel(request);
+    },
+    providerMediaGenerateImage(request) {
+      return bridge.providerMediaGenerateImage(request);
+    },
+    providerMediaGenerateVideo(request) {
+      return bridge.providerMediaGenerateVideo(request);
+    },
+    providerCodeCompletionRequest(request) {
+      return bridge.providerCodeCompletionRequest(request);
+    },
+    providerWorktreeGenerateNames(request) {
+      return bridge.providerWorktreeGenerateNames(request);
     },
     openExternalUrl(request) {
       return bridge.openExternalUrl(request);

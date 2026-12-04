@@ -80,6 +80,14 @@
     "./git": {
       "types": "./dist/git.d.ts",
       "default": "./dist/git.js"
+    },
+    "./display-title": {
+      "types": "./dist/display-title.d.ts",
+      "default": "./dist/display-title.js"
+    },
+    "./well-known-casing": {
+      "types": "./dist/well-known-casing.d.ts",
+      "default": "./dist/well-known-casing.js"
     }
   },
   "scripts": {
@@ -91,6 +99,7 @@
     "@spiritagent/agent-core": "workspace:*",
     "@spiritagent/automations": "workspace:*",
     "@spiritagent/config": "workspace:*",
+    "@spiritagent/provider": "workspace:*",
     "@spiritagent/remote-control": "workspace:*",
     "@spiritagent/ui": "workspace:*"
   },
@@ -98,6 +107,7 @@
     "@spiritagent/agent-core": "workspace:*",
     "@spiritagent/automations": "workspace:*",
     "@spiritagent/config": "workspace:*",
+    "@spiritagent/provider": "workspace:*",
     "@spiritagent/remote-control": "workspace:*",
     "@spiritagent/ui": "workspace:*",
     "@types/node": "26.6.6",

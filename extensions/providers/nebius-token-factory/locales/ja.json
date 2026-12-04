@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "Nebius Token Factory",
+    "description": "Nebius Token Factory で任意のモデルを使用します。",
+    "keywords": {
+      "nebius": "nebius",
+      "tokenFactory": "token factory",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "Nebius Token Factory",
+    "fields": {
+      "protocol": {
+        "label": "プロトコル",
+        "description": "Nebius Token Factory へのリクエストに使用する通信プロトコルを選択します。",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses"
+        }
+      },
+      "apiKey": {
+        "label": "API キー",
+        "description": "Nebius Token Factory の API キーを入力します。",
+        "placeholder": "API キーを入力"
+      }
+    }
+  }
+}

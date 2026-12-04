@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Cohere",
+    "description": "Cohere API で Command などのモデルを使用します。",
+    "keywords": {
+      "cohere": "cohere",
+      "command": "command",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "Cohere",
+    "fields": {
+      "apiKey": {
+        "label": "API キー",
+        "description": "Cohere の API キーを入力します。",
+        "placeholder": "API キーを入力"
+      }
+    }
+  }
+}

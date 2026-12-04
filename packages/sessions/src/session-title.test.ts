@@ -13,33 +13,41 @@ import {
 } from "./session-title.js";
 
 const mainProviderId = "main";
-const exampleProviderId = "example";
+const helperProviderId = "helper";
 
 const config: SessionTitleModelConfig = {
   providers: [
     {
       id: mainProviderId,
-      apiBase: "https://api.main.test/v1",
+      extensionId: "built-in/demo-main",
+      provider: "demo-main",
+      config: {},
       models: [
         {
-          name: "gpt-4o-mini",
-          capabilities: ["languageModel", "image"],
+          name: "vision-model",
+          profile: { capabilities: ["languageModel", "image"] },
         },
-        { name: "dall-e-3", capabilities: ["imageGeneration"] },
+        {
+          name: "image-gen-model",
+          profile: { capabilities: ["imageGeneration"] },
+        },
       ],
     },
     {
-      id: exampleProviderId,
-      apiBase: "https://api.example.com/v1",
+      id: helperProviderId,
+      extensionId: "built-in/demo-helper",
+      provider: "demo-helper",
+      config: {},
       models: [
         {
-          name: "deepseek/deepseek-v4-flash",
-          capabilities: ["languageModel"],
+          name: "fast-text-model",
+          profile: { capabilities: ["languageModel"] },
         },
       ],
     },
   ],
-  activeModel: { providerId: mainProviderId, name: "gpt-4o-mini" },
+  activeModel: { providerId: mainProviderId, name: "vision-model" },
+  secondaryLanguageModel: { providerId: helperProviderId, name: "fast-text-model" },
 };
 
 test("buildSessionTitlePrompt includes user message and language rule", () => {
@@ -75,11 +83,11 @@ test("deriveSessionTitleFallbackSeed truncates empty and long text", () => {
 
 test("resolveSessionTitleModelRef prefers vision-capable active model when secondary lacks image", () => {
   const ref = resolveSessionTitleModelRef(config, { needsImage: true });
-  assert.deepEqual(ref, { providerId: mainProviderId, name: "gpt-4o-mini" });
+  assert.deepEqual(ref, { providerId: mainProviderId, name: "vision-model" });
 });
 
 test("resolveSessionTitleModelRef keeps secondary when no media is required", () => {
   const ref = resolveSecondaryLanguageModelRef(config);
-  assert.deepEqual(ref, { providerId: exampleProviderId, name: "deepseek/deepseek-v4-flash" });
+  assert.deepEqual(ref, { providerId: helperProviderId, name: "fast-text-model" });
   assert.deepEqual(resolveSessionTitleModelRef(config), ref);
 });

@@ -1,9 +1,7 @@
 /// <reference types="vite/client" />
 
 import type {
-  AddModelRequest,
   AddMcpServerRequest,
-  AddProviderModelsRequest,
   AskQuestionsResult,
   BootstrapRequest,
   CommitChangesRequest,
@@ -27,8 +25,6 @@ import type {
   SaveHookEntryRequest,
   SetExtensionEnabledRequest,
   UpdateExtensionSettingsRequest,
-  PreviewModelsRequest,
-  PreviewModelsResponse,
   QueryWorkspaceFileReferenceSuggestionsRequest,
   RememberWorkspaceRequest,
   ForgetWorkspaceRequest,
@@ -74,22 +70,60 @@ declare global {
     commitChanges(request: CommitChangesRequest): Promise<DesktopSnapshot>;
     updateConfig(request: UpdateConfigRequest): Promise<DesktopSnapshot>;
     remoteControlInvoke<T = unknown>(method: string, params: unknown): Promise<T>;
-    addModel(request: AddModelRequest): Promise<DesktopSnapshot>;
-    addProviderModels(request: AddProviderModelsRequest): Promise<DesktopSnapshot>;
-    previewModels(request: PreviewModelsRequest): Promise<PreviewModelsResponse>;
-    removeModel(name: string): Promise<DesktopSnapshot>;
-    disconnectProvider(
-      request: import("./types").DisconnectProviderRequest,
-    ): Promise<DesktopSnapshot>;
-    beginChatGptOAuth(
-      request?: import("@spiritagent/api/types").BeginChatGptOAuthRequest,
-    ): Promise<import("@spiritagent/api/types").BeginChatGptOAuthResponse>;
-    completeChatGptOAuth(
-      request: import("@spiritagent/api/types").CompleteChatGptOAuthRequest,
-    ): Promise<import("@spiritagent/api/types").CompleteChatGptOAuthResponse>;
-    cancelChatGptOAuth(
-      request: import("@spiritagent/api/types").CancelChatGptOAuthRequest,
-    ): Promise<{ ok: true }>;
+    providerListCatalog(
+      request?: import("@spiritagent/api/types").ProviderListCatalogRequest,
+    ): Promise<import("@spiritagent/api/types").ProviderListCatalogResponse>;
+    providerListInstances(
+      request?: import("@spiritagent/api/types").ProviderListInstancesRequest,
+    ): Promise<import("@spiritagent/api/types").ProviderListInstancesResponse>;
+    providerConnect(
+      request: import("@spiritagent/api/types").ProviderConnectRequest,
+    ): Promise<import("@spiritagent/api/types").ProviderConnectResponse>;
+    providerUpdateInstance(
+      request: import("@spiritagent/api/types").ProviderUpdateInstanceRequest,
+    ): Promise<import("@spiritagent/api/types").ProviderUpdateInstanceResponse>;
+    providerDisconnect(
+      request: import("@spiritagent/api/types").ProviderDisconnectRequest,
+    ): Promise<import("@spiritagent/api/types").ProviderDisconnectResponse>;
+    providerTestConnection(
+      request: import("@spiritagent/api/types").ProviderTestConnectionRequest,
+    ): Promise<import("@spiritagent/api/types").ProviderTestConnectionResponse>;
+    providerModelsList(
+      request: import("@spiritagent/api/types").ProviderModelsListRequest,
+    ): Promise<import("@spiritagent/api/types").ProviderModelsListResponse>;
+    providerModelsRefresh(
+      request: import("@spiritagent/api/types").ProviderModelsRefreshRequest,
+    ): Promise<import("@spiritagent/api/types").ProviderModelsRefreshResponse>;
+    providerModelsAdd(
+      request: import("@spiritagent/api/types").ProviderModelsAddRequest,
+    ): Promise<import("@spiritagent/api/types").ProviderModelsAddResponse>;
+    providerModelsRemove(
+      request: import("@spiritagent/api/types").ProviderModelsRemoveRequest,
+    ): Promise<import("@spiritagent/api/types").ProviderModelsRemoveResponse>;
+    providerModelsUpdate(
+      request: import("@spiritagent/api/types").ProviderModelsUpdateRequest,
+    ): Promise<import("@spiritagent/api/types").ProviderModelsUpdateResponse>;
+    providerAuthBegin(
+      request: import("@spiritagent/api/types").ProviderAuthBeginRequest,
+    ): Promise<import("@spiritagent/api/types").ProviderAuthBeginResponse>;
+    providerAuthPoll(
+      request: import("@spiritagent/api/types").ProviderAuthPollRequest,
+    ): Promise<import("@spiritagent/api/types").ProviderAuthPollResponse>;
+    providerAuthCancel(
+      request: import("@spiritagent/api/types").ProviderAuthCancelRequest,
+    ): Promise<import("@spiritagent/api/types").ProviderAuthCancelResponse>;
+    providerMediaGenerateImage(
+      request: import("@spiritagent/api/types").ProviderMediaGenerateImageRequest,
+    ): Promise<import("@spiritagent/api/types").ProviderMediaGenerateImageResponse>;
+    providerMediaGenerateVideo(
+      request: import("@spiritagent/api/types").ProviderMediaGenerateVideoRequest,
+    ): Promise<import("@spiritagent/api/types").ProviderMediaGenerateVideoResponse>;
+    providerCodeCompletionRequest(
+      request: import("@spiritagent/api/types").ProviderCodeCompletionRpcRequest,
+    ): Promise<import("@spiritagent/api/types").CodeCompletionResponse>;
+    providerWorktreeGenerateNames(
+      request: import("@spiritagent/api/types").ProviderWorktreeGenerateNamesRequest,
+    ): Promise<import("@spiritagent/api/types").ProviderWorktreeGenerateNamesResponse>;
     openExternalUrl(
       request: import("@spiritagent/api/types").OpenExternalUrlRequest,
     ): Promise<void>;

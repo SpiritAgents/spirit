@@ -1,4 +1,5 @@
 import { ChevronDown } from "@spiritagent/icons/chevron-down";
+import { AlertTriangle } from "lucide-react";
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
@@ -32,27 +33,27 @@ import {
 import { ModelPickerLabelsProvider, useModelPickerLabels } from "./labels.js";
 import { ModelPickerRuntimeProvider, useModelPickerRuntime } from "./runtime.js";
 import {
+  declaredModeOptions,
   effectiveDeclaredServiceTier,
+  hasOutOfRangeKnobSelection,
   modelEffortTriggerLabel,
   selectedModelEffort,
+  selectedModelMode,
   serviceTierTriggerSuffixTier,
-  showsReasoningModeControl,
-  effectiveReasoningMode,
+  showsModeControl,
 } from "./model-picker-controls.js";
 import { groupModelsForPicker } from "./model-picker-groups.js";
 import { DESKTOP_MENU_TRIGGER_TEXT_CLASS } from "../typography.js";
 import type {
   ModelEffortSelection,
-  ModelReasoningMode,
   ModelServiceTier,
   ModelPickerModelProfile,
   ModelRef,
   ModelCatalogEntry,
   ModelCatalogHint,
   ProviderEntryMeta,
-  ProviderPickerPresetRow,
+  ProviderPickerCatalogRow,
 } from "./types.js";
-import type { ModelPickerRuntime } from "./runtime.js";
 import { modelRefKey, modelRefsEqual } from "./model-ref.js";
 import { cn } from "../cn.js";
 
@@ -103,18 +104,26 @@ const ModelPickerRow = memo(function ModelPickerRow({
   model,
   displayTitle,
   isActive,
+  outOfRange,
+  delistedLabel,
   onSelectModel,
 }: {
   model: ModelPickerItem;
   displayTitle: string;
   isActive: boolean;
+  outOfRange: boolean;
+  delistedLabel: string;
   onSelectModel: (ref: ModelRef) => void;
 }) {
   const modelRef = modelPickerItemRef(model);
   return (
     <TooltipItem item={model}>
       <DropdownMenuItem
-        className={cn(isActive && DESKTOP_OVERLAY_LIST_ITEM_SELECTED)}
+        className={cn(
+          "justify-between gap-2",
+          isActive && DESKTOP_OVERLAY_LIST_ITEM_SELECTED,
+          outOfRange && "text-destructive",
+        )}
         onSelect={() => {
           onSelectModel(modelRef);
         }}
@@ -122,6 +131,17 @@ const ModelPickerRow = memo(function ModelPickerRow({
         <span className={cn(DESKTOP_OVERLAY_LIST_ITEM_PRIMARY, "min-w-0 truncate")}>
           {displayTitle}
         </span>
+        {outOfRange ? (
+          <AlertTriangle
+            className="size-3.5 shrink-0 text-destructive"
+            aria-hidden
+            strokeWidth={1.75}
+          />
+        ) : model.delisted ? (
+          <span className="shrink-0 text-[10px] text-amber-600 dark:text-amber-400">
+            {delistedLabel}
+          </span>
+        ) : null}
       </DropdownMenuItem>
     </TooltipItem>
   );
@@ -138,19 +158,22 @@ export type ModelPickerMenuProps = {
   models: readonly ModelPickerModelProfile[];
   catalogHints?: readonly ModelCatalogHint[];
   providers?: readonly ProviderEntryMeta[];
-  /** Preset picker rows from the host snapshot: group order + fallback labels in the menu. */
-  providerPresets?: readonly ProviderPickerPresetRow[];
+  /** Catalog rows from the host: group order + display names in the menu. */
+  providerCatalog?: readonly ProviderPickerCatalogRow[];
   activeModelRef: ModelRef;
-  activeReasoningEffort?: ModelEffortSelection;
+  activeEffort?: ModelEffortSelection;
   /** Last upstream-measured conversation input tokens; absent means unknown. */
   lastInputTokens?: number;
   disabled?: boolean;
   open?: boolean;
   onOpenChange?(open: boolean): void;
   onModelSelect(ref: ModelRef): void;
-  onModelReasoningEffortSelect?(ref: ModelRef, reasoningEffort: ModelEffortSelection): void;
-  onModelReasoningModeSelect?(ref: ModelRef, reasoningMode: ModelReasoningMode): void;
-  onModelThinkingEnabledSelect?(ref: ModelRef, enabled: boolean): void | Promise<boolean>;
+  onModelEffortSelect?(ref: ModelRef, effort: ModelEffortSelection): void;
+  onModelModeSelect?(ref: ModelRef, mode: string | undefined): void;
+  onModelThinkingEnabledSelect?(
+    ref: ModelRef,
+    enabled: boolean | undefined,
+  ): void | Promise<boolean>;
   onModelServiceTierSelect?(
     ref: ModelRef,
     serviceTier: ModelServiceTier | undefined,
@@ -164,16 +187,16 @@ export function ModelPickerMenu({
   models,
   catalogHints,
   providers,
-  providerPresets,
+  providerCatalog,
   activeModelRef,
-  activeReasoningEffort,
+  activeEffort,
   lastInputTokens,
   disabled,
   open: openProp,
   onOpenChange,
   onModelSelect,
-  onModelReasoningEffortSelect,
-  onModelReasoningModeSelect,
+  onModelEffortSelect,
+  onModelModeSelect,
   onModelThinkingEnabledSelect,
   onModelServiceTierSelect,
   shortcutTarget,
@@ -214,8 +237,8 @@ export function ModelPickerMenu({
     [catalogHints, models],
   );
   const modelGroups = useMemo(
-    () => groupModelsForPicker(models, catalogHints, providers, providerPresets),
-    [catalogHints, models, providers, providerPresets],
+    () => groupModelsForPicker(models, catalogHints, providers, providerCatalog),
+    [catalogHints, models, providers, providerCatalog],
   );
   const filteredModelGroups = useMemo(() => {
     const query = modelFilter.trim().toLowerCase();
@@ -294,6 +317,13 @@ export function ModelPickerMenu({
     );
   }
 
+  const activeCatalogEntry = activeModelProfile
+    ? catalogDetailByModelName.get(modelCatalogScopeEntryKey(activeModelProfile))
+    : undefined;
+  const activeOutOfRange = activeModelProfile
+    ? hasOutOfRangeKnobSelection(activeModelProfile, activeCatalogEntry)
+    : false;
+
   return (
     <div ref={rootRef} data-model-picker-root data-model-picker-id={reactId} className="min-w-0">
       <FilteredOverlayMenu
@@ -327,22 +357,24 @@ export function ModelPickerMenu({
                   className={cn(
                     DESKTOP_GHOST_MENU_TRIGGER,
                     DESKTOP_MENU_TRIGGER_TEXT_CLASS,
-                    "text-muted-foreground",
+                    activeOutOfRange ? "text-destructive" : "text-muted-foreground",
                     triggerClassName,
                   )}
                 >
+                  {activeOutOfRange ? (
+                    <AlertTriangle
+                      className="size-3 shrink-0 text-destructive"
+                      aria-hidden
+                      strokeWidth={1.75}
+                    />
+                  ) : null}
                   {activeModelProfile ? (
                     <ModelPickerTriggerLabel
                       name={modelDisplayTitleFromMap(activeModelProfile, displayTitleByModelName)}
-                      reasoningEffort={
-                        activeReasoningEffort ?? selectedModelEffort(activeModelProfile)
-                      }
+                      effort={activeEffort ?? selectedModelEffort(activeModelProfile)}
                       model={activeModelProfile}
                       lastInputTokens={lastInputTokens}
-                      catalogEntry={catalogDetailByModelName.get(
-                        modelCatalogScopeEntryKey(activeModelProfile),
-                      )}
-                      runtime={runtime}
+                      catalogEntry={activeCatalogEntry}
                     />
                   ) : (
                     <span className="min-w-0 truncate">{modelRefKey(activeModelRef)}</span>
@@ -373,13 +405,13 @@ export function ModelPickerMenu({
               ? null
               : filteredModelGroups.map((group) => (
                   <div key={group.providerId} className="mb-2 last:mb-0">
-                    <div className={DESKTOP_OVERLAY_LIST_GROUP_LABEL}>
-                      {group.customLabel ??
-                        labels.providerGroupLabel(group.labelKey, group.fallbackLabel)}
-                    </div>
+                    <div className={DESKTOP_OVERLAY_LIST_GROUP_LABEL}>{group.label}</div>
                     {group.items.map((model) => {
                       const displayTitle = modelDisplayTitleFromMap(model, displayTitleByModelName);
                       const modelRef = modelPickerItemRef(model);
+                      const catalogEntry = catalogDetailByModelName.get(
+                        modelCatalogScopeEntryKey(model),
+                      );
                       return (
                         <ModelPickerRow
                           key={`${group.providerId}:${modelRefKey(modelRef)}`}
@@ -389,6 +421,8 @@ export function ModelPickerMenu({
                             activeModelProfile ? modelPickerItemRef(activeModelProfile) : undefined,
                             modelRef,
                           )}
+                          outOfRange={hasOutOfRangeKnobSelection(model, catalogEntry)}
+                          delistedLabel={labels.delisted}
                           onSelectModel={handleSelectModel}
                         />
                       );
@@ -425,11 +459,7 @@ export function ModelPickerMenu({
                   modelRefsEqual(modelPickerItemRef(item), modelPickerItemRef(model)),
                 ),
               );
-              const providerLabel =
-                group?.customLabel ??
-                (group
-                  ? labels.providerGroupLabel(group.labelKey, group.fallbackLabel)
-                  : model.providerId);
+              const providerLabel = group?.label ?? model.providerId;
               const catalogEntry = catalogDetailByModelName.get(modelCatalogScopeEntryKey(model));
 
               // The shared tooltip host renders outside this picker's provider subtree.
@@ -442,13 +472,9 @@ export function ModelPickerMenu({
                       lastInputTokens={lastInputTokens}
                       providerLabel={providerLabel}
                       onEffortChange={(modelRef, effort) => {
-                        onModelReasoningEffortSelect?.(modelRef, effort);
-                        onModelSelect(modelRef);
+                        onModelEffortSelect?.(modelRef, effort);
                       }}
-                      onReasoningModeChange={(modelRef, mode) => {
-                        onModelReasoningModeSelect?.(modelRef, mode);
-                        onModelSelect(modelRef);
-                      }}
+                      {...(onModelModeSelect ? { onModeChange: onModelModeSelect } : {})}
                       onThinkingEnabledChange={onModelThinkingEnabledSelect}
                       onServiceTierChange={onModelServiceTierSelect}
                     />
@@ -465,30 +491,32 @@ export function ModelPickerMenu({
 
 function ModelPickerTriggerLabel({
   name,
-  reasoningEffort,
+  effort,
   model,
   catalogEntry,
   lastInputTokens,
-  runtime,
 }: {
   name: string;
-  reasoningEffort?: ModelEffortSelection;
+  effort?: ModelEffortSelection;
   model: ModelPickerModelProfile;
   catalogEntry?: ModelCatalogEntry;
   lastInputTokens?: number;
-  runtime: ModelPickerRuntime;
 }) {
   const labels = useModelPickerLabels();
   const suffixTier = serviceTierTriggerSuffixTier(
-    effectiveDeclaredServiceTier(runtime, model, catalogEntry, lastInputTokens),
+    effectiveDeclaredServiceTier(model, catalogEntry, lastInputTokens),
   );
 
   const secondaryLabels: string[] = [];
-  if (showsReasoningModeControl(model) && effectiveReasoningMode(model) === "pro") {
-    secondaryLabels.push(labels.reasoningModePro);
+  if (showsModeControl(model, catalogEntry)) {
+    const mode = selectedModelMode(model, catalogEntry);
+    const defaultMode = declaredModeOptions(model, catalogEntry)[0];
+    if (mode && mode !== defaultMode) {
+      secondaryLabels.push(labels.modeValue(mode));
+    }
   }
 
-  const effortLabel = modelEffortTriggerLabel(model, reasoningEffort);
+  const effortLabel = modelEffortTriggerLabel(model, effort, catalogEntry);
   if (effortLabel !== undefined) {
     secondaryLabels.push(effortLabel);
   }

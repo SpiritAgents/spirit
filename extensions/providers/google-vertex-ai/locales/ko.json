@@ -1,0 +1,50 @@
+{
+  "metadata": {
+    "displayName": "Google Vertex AI",
+    "description": "Google Vertex AI로 Gemini 등의 모델을 사용합니다.",
+    "keywords": {
+      "vertex": "vertex",
+      "google": "google",
+      "provider": "공급자"
+    }
+  },
+  "provider": {
+    "displayName": "Google Vertex AI",
+    "fields": {
+      "authMode": {
+        "label": "인증 모드",
+        "description": "Google Vertex AI 요청 인증 방식을 선택하세요.",
+        "options": {
+          "serviceAccount": "서비스 계정",
+          "adc": "애플리케이션 기본 자격 증명 (ADC)",
+          "express": "Express API 키"
+        }
+      },
+      "project": {
+        "label": "GCP 프로젝트 ID",
+        "description": "Vertex AI가 활성화된 Google Cloud 프로젝트 ID입니다.",
+        "placeholder": "my-gcp-project"
+      },
+      "location": {
+        "label": "위치",
+        "description": "Vertex AI 리전 또는 글로벌 엔드포인트입니다.",
+        "placeholder": "us-central1"
+      },
+      "clientEmail": {
+        "label": "서비스 계정 이메일",
+        "description": "Google Cloud 서비스 계정 키의 클라이언트 이메일입니다.",
+        "placeholder": "service-account@project.iam.gserviceaccount.com"
+      },
+      "privateKey": {
+        "label": "비공개 키",
+        "description": "Google Cloud 서비스 계정 JSON의 PEM 비공개 키입니다.",
+        "placeholder": "-----BEGIN PRIVATE KEY-----"
+      },
+      "apiKey": {
+        "label": "Express API 키",
+        "description": "프로젝트 설정 없이 사용하는 Vertex AI Express API 키입니다.",
+        "placeholder": "Vertex AI API 키 입력"
+      }
+    }
+  }
+}

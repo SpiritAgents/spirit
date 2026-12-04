@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "displayName": "ChatGPT",
+    "description": "ChatGPT サブスクリプションで GPT モデルを使用します。",
+    "keywords": {
+      "chatgpt": "chatgpt",
+      "oauth": "oauth",
+      "provider": "プロバイダー"
+    }
+  },
+  "auth": {
+    "oauth": {
+      "displayName": "ChatGPT でサインイン"
+    }
+  },
+  "provider": {
+    "displayName": "ChatGPT"
+  }
+}

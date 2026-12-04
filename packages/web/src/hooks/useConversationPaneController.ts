@@ -335,7 +335,6 @@ export function useConversationPaneController({
     onComposerPaste: composer.handleComposerPaste,
     onComposerDragOver: composer.handleComposerDragOver,
     onComposerDrop: composer.handleComposerDrop,
-    models: conversation.models,
     onOpenGitTab: workspaceTools.openGitTab,
     onScrollOccludeMaskStyleChange: conversation.onConversationScrollOccludeMaskStyleChange,
   };

@@ -7,14 +7,12 @@ description: 鑰匙圈、核准、工作區信任、遠端控制、沙箱化 MCP
 
 作業系統的鑰匙圈是供應商 API 金鑰、Bedrock / Vertex 憑證、**ChatGPT OAuth** 套件以及擴充功能機密（包括 GitHub、Exa、Linear、Notion 與 Vercel 等內建連接器的 OAuth 權杖）的預設機密儲存空間。服務名稱為 `{{product.name}}`。
 
-- 連線精靈寫入的供應商金鑰使用 `provider::{id}`——每個 `config.json` 供應商條目一個。
-- 複合憑證槽位（例如 Bedrock IAM 或 Vertex 服務帳戶）使用 `provider::{id}::{slot}`。
-- **ChatGPT OAuth** 會將其可重新整理的 OAuth 套件儲存在 `provider::{id}::oauth` 之下。
+- 連線或授權流程寫入的供應商憑證使用 `provider::{id}::{slot}`（例如 API 金鑰使用 `provider::{id}::apiKey`、**ChatGPT OAuth** 使用 `provider::{id}::oauth`，Bedrock IAM 或 Vertex 服務帳戶等複合憑證則依槽位分別儲存）。
 - 擴充功能機密使用 `extension::{extensionId}::secret::{slot}`。
 
 大型機密可能會在鑰匙圈中分片儲存。
 
-`config.json` 預設存放供應商條目與模型參照，而非機密本身——但在明確設定時仍支援宣告憑證通道：環境變數參照（`apiKeyEnv` / `env`）、外部鑰匙圈參照（`apiKeyKeyring` / `keyring`），或明文逃生口（`apiKey` / `value`，不建議）。請參閱[設定](./config.mdx)。
+`config.json` 預設存放供應商條目與模型參照，而非機密本身——但在明確設定時仍支援 `credentials.<slot>` 下的宣告式憑證通道：環境變數參照（`credentials.<slot>.env`）、外部鑰匙圈參照（`credentials.<slot>.keyring`），或明文逃生口（`credentials.<slot>.value`，不建議）。請參閱[設定](./config.mdx)。
 
 機密絕不會被寫入快照、廣播、記錄檔或網域錯誤負載中。
 

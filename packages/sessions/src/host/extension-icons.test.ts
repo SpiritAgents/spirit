@@ -11,7 +11,7 @@ test("only declared Tab and Automation icons from enabled extensions are served"
     directoryPath: path.resolve("fixture"),
     manifest: {
       contributes: {
-        desktop: { tabs: [{ icon: { type: "file", path: "icons/tab.svg" } }] },
+        ui: { tabs: [{ icon: { type: "file", path: "icons/tab.svg" } }] },
         automationTriggers: [{ icon: { type: "file", path: "icons/activity.svg" } }],
       },
     },

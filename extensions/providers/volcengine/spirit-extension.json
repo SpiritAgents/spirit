@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 1,
+  "sourceId": "built-in",
+  "name": "volcengine",
+  "version": "1.0.0",
+  "defaultLocale": "en",
+  "displayName": {
+    "message": "metadata.displayName"
+  },
+  "description": {
+    "message": "metadata.description"
+  },
+  "icon": "icon.svg",
+  "author": {
+    "name": "Spirit",
+    "email": "hi@spirit.dev",
+    "url": "https://spirit.dev"
+  },
+  "homepage": "https://spirit.dev",
+  "category": "providers",
+  "keywords": [
+    {
+      "message": "metadata.keywords.volcengine"
+    },
+    {
+      "message": "metadata.keywords.ark"
+    },
+    {
+      "message": "metadata.keywords.provider"
+    }
+  ],
+  "manifest": {
+    "supportedHosts": ["desktop", "cli"],
+    "activationEvents": [],
+    "requestedCapabilities": ["provider"],
+    "contributes": {
+      "providers": [
+        {
+          "id": "volcengine",
+          "displayName": {
+            "message": "provider.displayName"
+          },
+          "icon": {
+            "type": "file",
+            "path": "provider-icon.svg",
+            "monochrome": false
+          },
+          "capabilities": ["chat", "jsonSchema", "imageGeneration", "videoGeneration", "catalog"],
+          "models": {
+            "catalog": true,
+            "manual": false
+          },
+          "credentialSlots": [
+            {
+              "key": "apiKey",
+              "envHint": "ARK_API_KEY",
+              "required": true
+            }
+          ],
+          "configSchema": {
+            "type": "object",
+            "properties": {
+              "protocol": {
+                "type": "string",
+                "enum": ["chat-completions", "responses"],
+                "default": "chat-completions"
+              },
+              "baseUrl": {
+                "type": "string",
+                "format": "url",
+                "default": "https://ark.cn-beijing.volces.com/api/v3"
+              }
+            },
+            "required": ["protocol"],
+            "additionalProperties": false
+          },
+          "connectForm": {
+            "fields": [
+              {
+                "key": "protocol",
+                "kind": "select",
+                "target": "config",
+                "label": {
+                  "message": "provider.fields.protocol.label"
+                },
+                "description": {
+                  "message": "provider.fields.protocol.description"
+                },
+                "required": true,
+                "default": "chat-completions",
+                "options": [
+                  {
+                    "value": "chat-completions",
+                    "label": {
+                      "message": "provider.fields.protocol.options.chatCompletions"
+                    }
+                  },
+                  {
+                    "value": "responses",
+                    "label": {
+                      "message": "provider.fields.protocol.options.responses"
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "apiKey",
+                "kind": "secret",
+                "target": "credential",
+                "label": {
+                  "message": "provider.fields.apiKey.label"
+                },
+                "description": {
+                  "message": "provider.fields.apiKey.description"
+                },
+                "placeholder": {
+                  "message": "provider.fields.apiKey.placeholder"
+                },
+                "required": true,
+                "envHint": "ARK_API_KEY",
+                "helpUrl": "https://console.volcengine.com/ark/apiKey"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

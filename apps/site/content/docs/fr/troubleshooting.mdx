@@ -5,7 +5,7 @@ description: Ancienne configuration, blocs headless, appairage du Contrôle à d
 
 ## config.json est rejeté
 
-Le fichier doit être `schemaVersion: 1`. Toute autre version est rejetée — supprimez l'ancien fichier et [reconnectez un fournisseur](./providers.mdx). Sauf si vous avez déclaré un `apiKey` en clair, les clés ne sont pas dans ce fichier — elles se trouvent dans le [trousseau](./security.mdx).
+Le fichier doit être `schemaVersion: 1`. Toute autre version est rejetée — supprimez l'ancien fichier et [reconnectez un fournisseur](./providers.mdx). Sauf si vous avez déclaré un `credentials.<slot>.value` en clair, les clés ne sont pas dans ce fichier — elles se trouvent dans le [trousseau](./security.mdx).
 
 ## CLI installé, paramètres vides
 
@@ -23,7 +23,7 @@ Ouvrez la [page du fournisseur](./providers.mdx) pour cette maison. Vérifiez le
 
 ## Clé absente du trousseau ou session OAuth expirée
 
-Reconnectez-vous dans **Paramètres → Modèles**, exécutez `/model add` dans la TUI ou lancez `spirit model add <name> --provider <id> --key <key>` depuis le shell. L'assistant écrit le trousseau **avant** `config.json`. Ne collez pas les clés dans le dépôt.
+Reconnectez-vous dans **Paramètres → Modèles**, exécutez `/model add` dans la TUI ou lancez `spirit model add <name> --provider <id>` depuis le shell (passez `--credential-env apiKey=<ENV_VAR>` pour lier une variable d'environnement au lieu de saisir le secret interactivement). L'assistant écrit le trousseau **avant** `config.json`. Ne collez pas les clés dans le dépôt.
 
 Si une session OAuth **ChatGPT** expire ou renvoie une erreur d'autorisation, reconnectez ChatGPT dans **Paramètres → Modèles** pour actualiser le jeton.
 

@@ -1,449 +1,108 @@
 ---
 title: Провайдеры
-description: Подключайтесь с собственным API-ключом или через ChatGPT OAuth,
-  запускайте мастер подключения и сохраняйте тот же рабочий процесс агента при смене провайдеров.
+description: Подключайте встроенные или сторонние расширения провайдеров через
+  единые формы и безголовый OAuth, управляйте кэшированными профилями моделей и
+  сохраняйте единый рабочий процесс агента.
 ---
 
-{{product.name|mdx}} поддерживает API-провайдеров по модели BYOK (собственный ключ), а также **ChatGPT OAuth**. Для провайдеров с API-ключом создайте ключ в консоли провайдера и вставьте его в Desktop или CLI. Для **ChatGPT** войдите через браузер; {{product.name|mdx}} сохраняет обновляемый пакет учётных данных OAuth в системной связке ключей под `provider::{id}::oauth`, автоматически обновляет bearer-токены и показывает локализованные карточки восстановления после ошибок (например, **Управление лимитами** или **Обновить тариф**) при достижении лимитов подписки или ограничений доступа. Смена провайдеров не меняет способ открытия рабочей области, одобрения правок или запуска агента.
-
-Откройте интерактивный мастер подключения в **Настройки → Модели** на Desktop или выполните `/model add` в CLI TUI. Для скриптов и неинтерактивной настройки используйте `spirit model add <name> …` в CLI. Дополнительные поля появляются только тогда, когда они нужны конкретному провайдеру.
-
-В списке подключения сверху отображается группа **Рекомендуемые** — **Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXSI** и **Vercel AI Gateway** — за которой следует полный алфавитный список встроенных провайдеров (всего 37 встроенных пресетов) и **Пользовательский** внизу.
-
-{{product.name|mdx}} общается с провайдерами по одному из четырёх транспортов. Мастер на Desktop либо фиксирует транспорт провайдера по умолчанию, либо предлагает выбор типа API (для **BytePlus**, **Cloudflare AI Gateway**, **Fireworks AI**, **Nebius Token Factory**, **OpenRouter**, **SiliconFlow**, **Volcengine** и **Пользовательский**). Несколько других пресетов также объявляют альтернативные конечные точки транспорта в манифесте, которые можно выбрать через `spirit model add --transport-kind` или `config.json`.
-
-| Транспорт           | Метка в мастере                    | Типичное использование                                                |
-| ------------------- | ---------------------------------- | --------------------------------------------------------------------- |
-| `openai-compatible` | Chat Completions API               | Большинство OpenAI-совместимых конечных точек                         |
-| `open-responses`    | Responses API / Open Responses API | OpenAI, ChatGPT, Azure, Meta, SpaceXSI, Vercel AI Gateway, Hugging Face |
-| `anthropic`         | Messages API                       | Anthropic, MiniMax и необязательные Messages-совместимые конечные точки |
-| `bedrock`           | Amazon Bedrock                     | Только Amazon Bedrock                                                 |
-
-Пресеты Google и Vertex AI фиксируют Chat Completions — ни мастер, ни манифест пресета не предлагают для них другой транспорт.
-
-Некоторые провайдеры добавляют второе измерение поверх учётных данных:
-
-- **Региональные сайты** — Alibaba (регион + `workspaceId`), Kimi Code, MiniMax, Moonshot AI, SiliconFlow, StepFun (Китай / Международный), Tencent TokenHub (Гуанчжоу / Сингапур)
-- **Тарифные конечные точки** — Alibaba Token Plan, StepFun Step Plan, Z.ai / Zhipu AI GLM Coding Plan
-- **Облачные поля** — регион Bedrock, имя ресурса Azure, аккаунт Cloudflare (и необязательный шлюз), проект / расположение Vertex
-
-Если у провайдера нет ни одного из этих полей, мастер — это просто учётные данные → импорт моделей → выбор активной языковой модели.
-
-{{product.name|mdx}} импортирует каталог моделей и позволяет назначить активную языковую модель, а также слоты для изображений, видео и вспомогательной языковой модели, если каталог помечает эти возможности. Варианты рассуждений следуют объявленным `supportedReasoningEfforts` каждой модели (или `supportedEfforts` для моделей с усилием вывода).
-
-Инструменты, объявляемые провайдерами (например, веб-поиск или интерпретатор кода), задаются для каждого провайдера (`providerTools`) и управляются переключателем **Инструменты провайдера** в **Настройки → Агенты** — см. [Инструменты](./agent/tools.mdx#provider-tools). Если вы используете провайдера без встроенного веб-поиска, автономный веб-поиск доступен через встроенные коннекторы MCP, такие как **Exa** (см. [Интеграции](./customize/integrations.mdx) и [MCP](./customize/mcp.mdx)).
-
-То, что мастер записывает в `config.json`, — полностью декларативная запись: итоговый базовый URL API, транспорт, SDK-адаптер и декларации инструментов провайдера / загрузки файлов / API генерации. Рантайм читает эти декларации как есть и никогда не вычисляет их заново из идентичности провайдера — ваши правки сохраняются, за исключением ключей, принадлежащих мастеру, которые переподключение сбрасывает (см. [Конфигурация](./config.mdx)).
-
-## Каталог
-
-6 провайдеров из группы **Рекомендуемые** (**Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXSI**, **Vercel AI Gateway**) отображаются первыми в неотфильтрованном списке подключения. Ниже приведён полный каталог всех 37 встроенных провайдеров в алфавитном порядке, соответствующем списку выбора, а затем **Пользовательский**. Если в разделе не указано иное, форма учётных данных представляет собой один API-ключ, сохраняемый в связке ключей.
-
-### Alibaba
-
-Создайте API-ключ в [Alibaba Cloud Model Studio / Bailian](https://bailian.console.aliyun.com).
-
-Транспорт по умолчанию: **Chat Completions API** (`openai-compatible`). Пресет также объявляет **Messages API** (`anthropic`, `/apps/anthropic`) и **Open Responses API** (`open-responses`, `/compatible-mode/v1`) для CLI или `config.json`. Базовый URL без выбора сайта: `https://dashscope.aliyuncs.com/compatible-mode/v1` (Messages: `https://dashscope.aliyuncs.com/apps/anthropic`).
-
-- **cn-beijing** (по умолчанию) — `https://{workspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` (Messages: `/apps/anthropic`; требуется Workspace ID)
-- **ap-southeast-1** — `https://{workspaceId}.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1` (Messages: `/apps/anthropic`; требуется Workspace ID)
-- **us-virginia** — `https://dashscope-us.aliyuncs.com/compatible-mode/v1` (Messages: `/apps/anthropic`; без Workspace ID)
-- **eu-central-1** — `https://{workspaceId}.eu-central-1.maas.aliyuncs.com/compatible-mode/v1` (Messages: `/apps/anthropic`; требуется Workspace ID)
-
-**Token Plan** переключается на `https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` (Messages: `https://token-plan.cn-beijing.maas.aliyuncs.com/apps/anthropic`) и игнорирует сайт / Workspace ID. Примечания: [Token Plan](https://bailian.console.aliyun.com/cn-beijing?tab=doc#/doc/?type=model&url=3029020). Token Plan всегда использует конечную точку плана `cn-beijing`, даже если вы выбрали другой сайт.
-
-Чат после импорта. Остальные возможности следуют каталогу.
-
-Объявляет: инструменты провайдера **Веб-поиск** и **Интерпретатор кода** (переключатели тела запроса, выполняемые вышестоящей системой), а также `reasoningSummary` и `storedState` в Open Responses.
-
-### Amazon Bedrock
-
-В [консоли AWS Bedrock](https://console.aws.amazon.com/bedrock) создайте Bearer API-ключ или пользователя IAM, который может вызывать Bedrock.
-
-Фиксированный **Amazon Bedrock** (`bedrock`). Форма хоста по умолчанию: `https://bedrock.{awsRegion}.amazonaws.com`.
-
-- **Регион AWS** (обязательно), например `us-east-1`
-- **Аутентификация**: **Bearer** или **IAM**
-  - Bearer — вставьте API-ключ Bedrock и идентификатор модели. Модели **не** загружаются автоматически.
-  - IAM — Access Key ID + Secret Access Key. {{product.name|mdx}} получает список базовых моделей аккаунта.
-
-Чат после выбора модели. Остальные возможности следуют этой модели. Ключи Bearer работают только для инференса. `ListFoundationModels` не принимает Bearer, поэтому импорт каталога требует IAM.
-
-Регион материализуется в итоговый базовый URL API и в `options.awsRegion`. Bearer сохраняется как ключ провайдера; IAM сохраняется в слотах учётных данных `accessKeyId` / `secretAccessKey`.
-
-### Anthropic
-
-_Рекомендуемый._ Создайте API-ключ в [консоли Anthropic](https://console.anthropic.com/settings/keys).
-
-Фиксированный **Messages API** (`anthropic`). Базовый URL по умолчанию: `https://api.anthropic.com/v1`.
-
-Чат после импорта. Рассуждения следуют модели. Слот генерации изображений или видео на стороне {{product.name|mdx}} отсутствует, если более поздняя запись каталога не отметит его.
-
-### Azure
-
-Создайте ключ для ресурса Azure OpenAI на [портале Azure](https://portal.azure.com).
-
-Фиксированный **Responses API** (`open-responses`). Выбора транспорта нет.
-
-- **Имя ресурса** (обязательно) — 2–64 символа, буквы, цифры и дефисы; не может начинаться или заканчиваться дефисом
-
-{{product.name|mdx}} формирует `https://{resourceName}.openai.azure.com/openai/v1`. Чат после импорта. Генерация изображений следует каталогу Azure, если отмечена. Объявляет `reasoningSummary`.
-
-### Baseten
-
-Создайте API-ключ в [консоли Baseten](https://app.baseten.co/settings/api_keys).
-
-Фиксированный **Chat Completions API** (`openai-compatible`). Базовый URL по умолчанию: `https://inference.baseten.co/v1`.
-
-Чат после импорта. Остальные возможности следуют каталогу.
-
-### BytePlus
-
-Создайте API-ключ в [консоли BytePlus Ark](https://console.byteplus.com/ark/apiKey).
-
-Выбор: **Chat Completions** (`openai-compatible`, по умолчанию) или **Responses API** (`open-responses`). Базовый URL по умолчанию: `https://ark.ap-southeast.bytepluses.com/api/v3`.
-
-Чат после импорта. Остальные возможности следуют каталогу.
-
-Объявляет: API генерации видео, литеральное слияние `stream_options` в тело запроса и `defaultInputItemStatus` / `storedState` в Open Responses.
-
-### Cerebras
-
-Создайте API-ключ в консоли Cerebras.
-
-Фиксированный **Chat Completions API** (`openai-compatible`). Базовый URL по умолчанию: `https://api.cerebras.ai/v1`.
-
-Чат после импорта. {{product.name|mdx}} загружает ваш аутентифицированный список моделей Shared Inference и дополняет его публичными метаданными каталога, когда они доступны.
-
-Объявляет: `inlineImageInput` (материализует входные изображения в виде data URL в base64).
-
-### ChatGPT
-
-_Рекомендуемый._ Войдите через браузер с помощью **ChatGPT OAuth** — API-ключ не требуется.
-
-Фиксированный **Responses API** (`open-responses`). Базовый URL по умолчанию: `https://api.openai.com/v1`.
-
-{{product.name|mdx}} хранит пакет учётных данных OAuth в системной связке ключей под `provider::{id}::oauth` и автоматически обновляет bearer-токены. Если ваша учётная запись достигает лимита использования или ошибки доступности тарифа, в разговоре отображается локализованная карточка восстановления с прямыми действиями (**Управление лимитами** / **Обновить тариф**).
-
-Импортирует каталог моделей Sign in with ChatGPT (SIWC) (`GET /v1/models`). Рассуждения и ввод документов / изображений следуют каталогу.
-
-Объявляет: инструмент провайдера **Веб-поиск** (выполняется вышестоящей системой внутри запроса), а также `auth: "chatgpt-oauth"`, `statelessStreamingResponses`, `applyPatch` и `reasoningSummary`.
-
-### Cloudflare AI Gateway
-
-Создайте API-токен в [панели управления Cloudflare](https://developers.cloudflare.com/ai-gateway/). Также понадобится идентификатор аккаунта.
-
-Выбор: **Chat Completions** (по умолчанию), **Open Responses** или **Messages**. Базовый URL строится из аккаунта: `https://api.cloudflare.com/client/v4/accounts/{accountId}/ai/v1`.
-
-- **ID аккаунта** (обязательно) — 32-символьный шестнадцатеричный
-- **ID шлюза** (необязательно) — записывается как литеральный заголовок запроса `cf-aig-gateway-id`
-
-Без ID аккаунта мастер не сможет построить базовый URL API. У Cloudflare AI Gateway нет API каталога моделей — вводите идентификаторы моделей вручную.
-
-Объявляет: `toolsRejectReasoningEffort` в Chat Completions и `reasoningSummary` в Open Responses.
-
-### Cohere
-
-Создайте API-ключ в [панели управления Cohere](https://dashboard.cohere.com).
-
-Фиксированный **Chat Completions API** (`openai-compatible`). Базовый URL по умолчанию: `https://api.cohere.com/v2` (каталог моделей загружается с `https://api.cohere.com/v1/models`).
-
-Чат после импорта. Остальные возможности следуют каталогу.
-
-### DeepInfra
-
-Создайте API-ключ в [панели управления DeepInfra](https://deepinfra.com/dash/keys).
-
-Фиксированный **Chat Completions API** (`openai-compatible`). Базовый URL по умолчанию: `https://api.deepinfra.com/v1/openai`.
-
-Чат после импорта. Остальные возможности следуют каталогу.
-
-Объявляет: API генерации изображений и видео.
-
-### DeepSeek
-
-Создайте API-ключ на [платформе DeepSeek](https://platform.deepseek.com/api-keys).
-
-Транспорт по умолчанию: **Chat Completions API** (`openai-compatible`), базовый URL `https://api.deepseek.com/v1`. Альтернативные транспорты, объявленные в пресете: **Open Responses** (`open-responses`, базовый URL `https://api.deepseek.com`) и **Messages** (`anthropic`, базовый URL `https://api.deepseek.com/anthropic`).
-
-Чат после импорта. Рассуждения следуют модели.
-
-Объявляет: инструмент провайдера **Веб-поиск** (статическое объявление `function`; {{product.name|mdx}} выполняет вызовы через `POST /v1/tools/search`).
-
-### Fireworks AI
-
-Создайте API-ключ в [консоли Fireworks](https://app.fireworks.ai/settings/users/api-keys).
-
-Выбор: **Chat Completions** (по умолчанию), **Open Responses** или **Messages**. Базовый URL для Chat / Responses: `https://api.fireworks.ai/inference/v1`. Базовый URL для Messages: `https://api.fireworks.ai/inference`.
-
-Чат после импорта. Остальные возможности следуют каталогу Fireworks. Объявляет `reasoningSummary` в Open Responses.
-
-### Google
-
-_Рекомендуемый._ Создайте API-ключ в [Google AI Studio](https://aistudio.google.com/apikey).
-
-Фиксированный **Chat Completions API** (`openai-compatible`); мастер не предлагает выбор транспорта. Базовый URL по умолчанию: `https://generativelanguage.googleapis.com/v1beta`.
-
-Чат после импорта. Генерация изображений назначается только тогда, когда она отмечена в каталоге. Для Vertex AI (проект / расположение GCP) используйте [Google Vertex AI](#google-vertex-ai).
-
-### Google Vertex AI
-
-Используйте проект GCP с включённым Vertex AI. Аутентификация — ADC, сервисный аккаунт или ключ Express API, а не общий ключ OpenAI.
-
-Фиксированный **Chat Completions API** (`openai-compatible`); мастер не предлагает выбор транспорта. Базовый URL становится `https://{location}-aiplatform.googleapis.com/v1/projects/{project}/locations/{location}`.
-
-- **Идентификатор проекта GCP** и **Расположение** (обязательно), например `us-central1`
-- **Аутентификация**
-  - **ADC** — Application Default Credentials на этом компьютере (`GOOGLE_APPLICATION_CREDENTIALS`)
-  - **Сервисный аккаунт** — email клиента + закрытый ключ; используется для получения списка моделей
-  - **Ключ Express API** — использует `https://aiplatform.googleapis.com/v1/publishers/google`, не требует проекта / расположения и не может загружать каталог; добавьте идентификатор модели вручную
-
-Чат после выбора модели. Для ключей AI Studio без проекта GCP используйте [Google](#google). Режим сервисного аккаунта требует и email, и закрытый ключ для вывода списка моделей и сохраняет их в слотах учётных данных `clientEmail` / `privateKey` вместе с `options.project` / `options.location`.
-
-### Groq
-
-Создайте API-ключ в [консоли Groq](https://console.groq.com).
-
-Фиксированный **Chat Completions API** (`openai-compatible`). Базовый URL по умолчанию: `https://api.groq.com/openai/v1`.
-
-Чат после импорта. Рассуждения следуют модели, когда Groq их предоставляет.
-
-### Hugging Face
-
-Создайте токен в [настройках Hugging Face](https://huggingface.co/settings/tokens).
-
-Фиксированный **Open Responses API** (`open-responses`). Базовый URL по умолчанию: `https://router.huggingface.co/v1`.
-
-Чат после импорта. Остальные возможности следуют каталогу маршрутизатора.
-
-Объявляет: API генерации изображений и видео, а также `reasoningSummary`.
-
-### Kimi Code
-
-Создайте API-ключ Kimi Code в [консоли Kimi Code](https://www.kimi.com/code/console).
-
-Транспорт по умолчанию: **Chat Completions API** (`openai-compatible`); пресет также объявляет **Messages API** (`anthropic`) для CLI или `config.json`.
-
-- **Международный** (по умолчанию) — `https://api.kimi.ai/coding/v1` (Messages: `https://api.kimi.ai/coding`)
-- **Китай** — `https://api.kimi.com/coding/v1` (Messages: `https://api.kimi.com/coding`)
-
-Чат после импорта. Это отдельный провайдер от [Moonshot AI](#moonshot-ai); ключ Kimi Code и ключ Moonshot Open Platform — разные подключения, и размещённая конечная точка поиска здесь специфична для Kimi Code.
-
-Объявляет: инструмент провайдера **Веб-поиск** (выполняется хостом через `POST /search` на OpenAI-совместимом корне), загрузку видеофайлов (ссылки `ms://`) и литеральное слияние `stream_options` в тело запроса.
-
-### Meituan
-
-Создайте API-ключ в [консоли LongCat](https://longcat.chat/platform/api_keys).
-
-Транспорт по умолчанию: **Chat Completions API** (`openai-compatible`), базовый URL `https://api.longcat.chat/openai/v1`. Пресет также объявляет **Messages API** (`anthropic`, базовый URL `https://api.longcat.chat/anthropic/v1`) для CLI или `config.json`.
-
-Чат после импорта. Остальные возможности следуют каталогу.
-
-Объявляет: wire-кодировку переключателя thinking (`thinkingSwitch`), чтобы у моделей с переключателем thinking был рабочий тумблер.
-
-### Meta
-
-Создайте API-ключ в консоли разработчика Meta AI.
-
-Транспорт по умолчанию: **Responses API** (`open-responses`). Пресет также объявляет **Chat Completions API** (`openai-compatible`) и **Messages API** (`anthropic`) для CLI или `config.json`. Все три транспорта используют базовый URL `https://api.meta.ai/v1`.
-
-Чат после импорта. Рассуждения и мультимодальные возможности следуют каталогу.
-
-Объявляет: инструмент провайдера **Веб-поиск** в Open Responses и Messages (отсутствует в Chat Completions), загрузку файлов Open Responses (`/files`, назначение `user_data`, предел 1 ГиБ) с `responsesFileUpload`, `reasoningSummary`, `chatMediaValidation` в Chat Completions и API генерации изображений.
-
-### MiniMax
-
-Создайте API-ключ в консоли MiniMax для используемого сайта: [Китай](https://platform.minimax.cn/console/) или [Международный](https://platform.minimax.io/console/).
-
-Транспорт по умолчанию: **Messages API** (`anthropic`); пресет также объявляет **Chat Completions API** (`openai-compatible`) для CLI или `config.json`.
-
-- **Международный** (по умолчанию) — `https://api.minimax.io/anthropic/v1` (Messages) / `https://api.minimax.io/v1` (Chat Completions)
-- **Китай** — `https://api.minimax.cn/anthropic/v1` (Messages) / `https://api.minimax.cn/v1` (Chat Completions)
-
-Чат после импорта. В списке `/models` вышестоящей системы нет мультимодальных флагов; только M3 считается поддерживающим ввод изображений / видео. Через Vercel AI Gateway на Open Responses MiniMax M3 не возвращает отображаемый поток рассуждений.
-
-Объявляет: инструмент провайдера **Веб-поиск** (серверный инструмент Messages API, выполняемый вышестоящей системой) и привязанную к региону загрузку видеофайлов (`https://api.minimax.io/v1/files/upload` или `https://api.minimax.cn/v1/files/upload`, ссылки `mm_file://`).
-
-### Mistral
-
-Создайте API-ключ в [консоли Mistral](https://console.mistral.ai).
-
-Фиксированный **Chat Completions API** (`openai-compatible`). Базовый URL по умолчанию: `https://api.mistral.ai/v1`.
-
-Чат после импорта. Остальные возможности следуют каталогу.
-
-### Modal
-
-Создайте **Proxy Token** (`wk-ID.ws-SECRET`) в своей рабочей области Modal — используйте именно Proxy Token, а не Member или API Token.
-
-Транспорт по умолчанию: **Chat Completions API** (`openai-compatible`); пресет также объявляет **Open Responses API** (`open-responses`) и **Messages API** (`anthropic`) для CLI или `config.json`. Все три транспорта используют базовый URL `https://inference.us-west.modal.direct/v1`.
-
-В каталоге отображаются только Shared Endpoints, развёрнутые в вашей рабочей области. Вы можете подключиться до развёртывания конечных точек, а затем переподключиться для обновления списка моделей после развёртывания.
-
-### Moonshot AI
-
-Создайте API-ключ в консоли Moonshot для используемого сайта: [Китай](https://platform.kimi.com/console/api-keys) или [Международный](https://platform.kimi.ai/console/api-keys).
-
-Фиксированный **Chat Completions API** (`openai-compatible`). Выбора транспорта нет.
-
-- **Международный** (по умолчанию) — `https://api.moonshot.ai/v1`
-- **Китай** — `https://api.moonshot.cn/v1`
-
-Это провайдер Moonshot Open Platform, а не [Kimi Code](#kimi-code). Ключ Kimi Code и ключ Moonshot Open Platform — разные подключения.
-
-Объявляет: инструмент провайдера **Веб-поиск** (статическая схема инструмента `function`; {{product.name|mdx}} выполняет вызовы через `POST /v1/tools/search_pro`) и загрузку видеофайлов (ссылки `ms://`).
-
-### Nebius Token Factory
-
-Создайте API-ключ в Nebius Token Factory.
-
-Выбор: **Chat Completions** (`openai-compatible`, по умолчанию) или **Open Responses** (`open-responses`). Базовый URL по умолчанию: `https://api.tokenfactory.nebius.com/v1`.
-
-Чат после импорта. Импортирует активные языковые модели с текстовым выводом из `/models?verbose=true` вместе с объявленными модальностями ввода изображений и видео.
-
-### OpenAI
-
-_Рекомендуемый._ Создайте API-ключ на [платформе OpenAI](https://platform.openai.com/api-keys). {{product.name|mdx}} не продаёт использование OpenAI.
-
-Фиксированный **Responses API** (`open-responses`). Выбора транспорта нет. Базовый URL по умолчанию: `https://api.openai.com/v1`.
-
-Чат после импорта. Рассуждения следуют модели. Генерация изображений и видео появляется только тогда, когда каталог отмечает эти возможности — назначьте их в слотах моделей изображений / видео.
-
-Объявляет: инструмент провайдера **Веб-поиск** (выполняется вышестоящей системой внутри запроса), `applyPatch`, `reasoningSummary` и API генерации изображений.
-
-### OpenRouter
-
-Создайте ключ на [OpenRouter](https://openrouter.ai/keys).
-
-Выбор: **Chat Completions** (по умолчанию), **Open Responses** или **Messages**. Базовый URL по умолчанию: `https://openrouter.ai/api/v1`.
-
-Чат плюс отмеченные в каталоге генерация изображений или видео, когда OpenRouter предоставляет такие модели.
-
-Объявляет: API генерации видео, `openRouterAnthropicReasoning` и `reasoningSummary` в Open Responses.
-
-### SiliconFlow
-
-Создайте API-ключ в консоли SiliconFlow для используемого сайта: [Международный](https://cloud.siliconflow.com/me/account/ak) или [Китай](https://cloud.siliconflow.cn/me/account/ak).
-
-Выбор: **Chat Completions** (по умолчанию) или **Messages**.
-
-- **Международный** (по умолчанию) — `https://api.siliconflow.com/v1`
-- **Китай** — `https://api.siliconflow.cn/v1`
-
-Чат после импорта. Остальные возможности следуют каталогу.
-
-Объявляет: API генерации изображений и видео.
-
-### SpaceXSI
-
-_Рекомендуемый._ Создайте API-ключ в [консоли SpaceXSI](https://console.x.ai/team/default/api-keys).
-
-Фиксированный **Open Responses API** (`open-responses`). Базовый URL по умолчанию: `https://api.x.ai/v1`.
-
-Чат после импорта. Рассуждения, изображения и видео следуют импортированному каталогу — назначайте слоты, когда они появляются.
-
-Объявляет: инструмент провайдера **Веб-поиск** (выполняется вышестоящей системой внутри запроса) и `reasoningSummary`.
-
-### StepFun
-
-Создайте API-ключ на [китайской платформе StepFun](https://platform.stepfun.com) или на [международной платформе](https://platform.stepfun.ai). Примечания по Step Plan: [Step Plan](https://platform.stepfun.com/docs/zh/step-plan/integrations/reasoning-api).
-
-Транспорт по умолчанию: **Chat Completions API** (`openai-compatible`); пресет также объявляет **Open Responses API** (`open-responses`) и **Messages API** (`anthropic`) для CLI или `config.json`.
-
-- **Международный** (по умолчанию) — `https://api.stepfun.ai/v1` (Chat / Responses) / `https://api.stepfun.ai` (Messages)
-- **Китай** — `https://api.stepfun.com/v1` (Chat / Responses) / `https://api.stepfun.com` (Messages)
-
-**Step Plan** переключается на `https://api.stepfun.com/step_plan/v1` (Chat / Responses) или `https://api.stepfun.com/step_plan` (Messages), перекрывая выбор сайта.
-
-Чат после импорта. Рассуждения следуют модели.
-
-Объявляет: инструмент провайдера **Веб-поиск** (выполняется хостом через `POST /search`; `max_results` 1–20), загрузку видеофайлов (ссылки `stepfile://`, предел 128 МиБ) и API генерации изображений.
-
-### Tencent TokenHub
-
-Создайте API-ключ в [консоли Tencent TokenHub](https://console.cloud.tencent.com/tokenhub).
-
-Фиксированный **Chat Completions API** (`openai-compatible`). Мастер не предлагает Responses или Messages.
-
-- **Гуанчжоу** (по умолчанию) — `https://tokenhub.tencentmaas.com/v1`
-- **Сингапур** — `https://tokenhub-intl.tencentmaas.com/v1`
-
-Чат после импорта. Не полагайтесь на веб-поиск, встроенный в Chat. В документации TokenHub указаны `web_search_options` для Chat и `web_search` для Responses, но встроенный в Chat поиск на практике не работает, а Responses поддерживается только на нескольких моделях. Поэтому {{product.name|mdx}} сохраняет только Chat Completions.
-
-### Together AI
-
-Создайте API-ключ в [консоли Together AI](https://api.together.ai/settings/api-keys).
-
-Фиксированный **Chat Completions API** (`openai-compatible`). Базовый URL по умолчанию: `https://api.together.ai/v1`.
-
-Чат после импорта. Назначайте слоты изображений или видео только если они отмечены в каталоге.
-
-Объявляет: API генерации изображений и видео.
-
-### Vercel AI Gateway
-
-_Рекомендуемый._ Создайте ключ в панели управления [Vercel AI Gateway](https://vercel.com/docs/ai-gateway).
-
-Фиксированный **Open Responses API** (`open-responses`). Базовый URL по умолчанию: `https://ai-gateway.vercel.sh/v1`.
-
-Чат плюс всё, что предоставляет каталог шлюза. Генерация изображений берётся из каталога `type=image`, а не из тегов.
-
-Не определяйте наличие зрения или генерации изображений по тегам. MiniMax M3 через этот шлюз не возвращает отображаемый поток рассуждений в Open Responses.
-
-Объявляет: инструмент провайдера **Perplexity Search** (выполняется шлюзом внутри запроса), `reasoningSummary` и API генерации изображений / видео.
-
-### Volcengine
-
-Создайте API-ключ в [консоли Volcengine Ark](https://console.volcengine.com/ark/apiKey).
-
-Выбор: **Chat Completions** (`openai-compatible`, по умолчанию) или **Responses API** (`open-responses`). Базовый URL по умолчанию: `https://ark.cn-beijing.volces.com/api/v3`.
-
-Чат после импорта. Остальные возможности следуют каталогу.
-
-Объявляет: API генерации видео, литеральное слияние `stream_options` в тело запроса и `defaultInputItemStatus` / `storedState` в Open Responses.
-
-### Xiaomi
-
-Создайте API-ключ в [консоли Xiaomi MiMo](https://platform.xiaomimimo.com/console/api-keys).
-
-Транспорт по умолчанию: **Chat Completions API** (`openai-compatible`), базовый URL `https://api.xiaomimimo.com/v1`. Пресет также объявляет **Open Responses API** (`open-responses`, базовый URL `https://api.xiaomimimo.com/v1`) и **Messages API** (`anthropic`, базовый URL `https://api.xiaomimimo.com/anthropic`) для CLI или `config.json`.
-
-Чат после импорта. Остальные возможности следуют каталогу.
-
-Объявляет: `maxInlineMediaBytes` (предел встроенных медиа 50 МиБ в Chat Completions) и `reasoningSummary` в Open Responses.
-
-### Z.ai
-
-Создайте API-ключ в [консоли Z.ai](https://z.ai/manage-apikey/apikey-list). Примечания по Coding Plan: [GLM Coding Plan](https://docs.z.ai/devpack/quick-start).
-
-Фиксированный **Chat Completions API** (`openai-compatible`). Базовый URL по умолчанию: `https://api.z.ai/api/paas/v4`.
-
-Включите **GLM Coding Plan** в мастере, чтобы использовать `https://api.z.ai/api/coding/paas/v4` вместо базового URL PaaS по умолчанию.
-
-Чат после импорта. Рассуждения следуют модели.
-
-Объявляет: инструмент провайдера **Веб-поиск** (выполняется хостом через `POST /web_search`; `max_results` 1–50).
-
-### Zhipu AI
-
-Создайте API-ключ в [консоли Zhipu AI](https://bigmodel.cn/console). Примечания по Coding Plan: [GLM Coding Plan](https://docs.bigmodel.cn/cn/coding-plan/quick-start).
-
-Фиксированный **Chat Completions API** (`openai-compatible`). Базовый URL по умолчанию: `https://open.bigmodel.cn/api/paas/v4`.
-
-Включите **GLM Coding Plan**, чтобы использовать `https://open.bigmodel.cn/api/coding/paas/v4`.
-
-Чат после импорта. Рассуждения следуют модели.
-
-Объявляет: инструмент провайдера **Веб-поиск** (выполняется хостом через `POST /web_search`; `max_results` 1–50).
-
-### Пользовательский
-
-Используйте API-ключ, ожидаемый вашей конечной точкой. У {{product.name|mdx}} нет размещённого на его серверах пользовательского провайдера.
-
-Выбор: **Chat Completions**, **Open Responses** или **Messages**. Вы должны указать **Базовый URL**. Если оставить поле пустым, по умолчанию используется `https://api.openai.com/v1`.
-
-Введите корень, документированный поставщиком, включая суффикс версии, если он требуется (`/v1`, `/v1/openai`, …). {{product.name|mdx}} не угадывает путь для пользовательских конечных точек.
-
-Вы также можете задать отображаемое имя для записи провайдера, чтобы несколько пользовательских конечных точек оставались различимыми.
-
-После подключения импортируйте или введите идентификаторы моделей. Отметьте возможности чата / изображений / видео в мастере, если конечная точка не публикует каталог, который понимает {{product.name|mdx}}.
+Каждый провайдер моделей в {{product.name|mdx}} — это независимое **расширение Spirit**, поставляемое как встроенное (`built-in/<id>`) или устанавливаемое из стороннего маркетплейса. Загрузка каталога моделей, выполнение ходов LLM, генерация изображений и видео, инструменты провайдера, иконки, локализация, формы подключения и потоки авторизации полностью живут внутри расширения. Встроенные провайдеры не имеют никаких привилегий хоста: их можно отключать, удалять или заменять сторонними расширениями, а смена провайдера не меняет работу с рабочей областью, одобрениями и агентом. О создании собственного расширения провайдера см. [Разработка расширений](./develop/extensions.mdx#contributesproviders).
+
+## Подключение провайдера
+
+Все клиенты используют единую декларативную форму `connectForm`, объявленную расширением провайдера — при открытии списка подключения не выполняется ни строчки JS расширений:
+
+- **Desktop и Web Host** — Откройте **Настройки → Модели**, чтобы подключать, редактировать и проверять экземпляры провайдеров. Провайдеры с необязательным пользовательским `setupView` открывают его одинаково в Desktop и Web Host.
+- **Rust CLI** — Запустите `/model add` в TUI для интерактивного мастера или настройте из скрипта через `spirit model add <name> --provider <id> --option key=value --credential-env <slot>=<ENV_VAR>` (секреты вводятся интерактивно или привязываются через переменные окружения, никогда не передаваясь флагами CLI).
+- **ACP (`spirit-acp`)** — Запустите мастер Terminal Auth `--setup` из вашего ACP-клиента (например, Zed). Он отображает ту же самую форму `connectForm`, поток авторизации и выбор моделей через общий реестр провайдеров, поэтому пользователям автономного `spirit-acp` не нужно устанавливать Desktop или Rust CLI.
+
+Для одного провайдера можно создать несколько экземпляров (например, личный и рабочий аккаунты). Первый экземпляр по умолчанию получает идентификатор вклада (`openai`), следующие — суффикс (`openai-2`) или выбранный kebab-case slug. Удаление экземпляра очищает все его учётные записи во внутренней связке ключей; удаление последней модели сохраняет сам экземпляр.
+
+## Безголовая авторизация (headless)
+
+Провайдеры с интерактивным входом — такие как **ChatGPT** (`built-in/chatgpt`) — объявляют авторизацию с областью `provider-instance`, которая запускается прямо внутри мастера подключения без перехода на страницу сведений расширения.
+
+Авторизация выполняется через безголовые шаги (`open-url` или `device-code`), поддерживаемые в Desktop, Web Host, Rust CLI и ACP `--setup`. Учётные данные сохраняются по экземплярам в системной [связке ключей](./security.mdx) под `provider::{instanceId}::{slot}` и обновляются под межпроцессной блокировкой, обеспечивая безопасную параллельную работу демона и ACP.
+
+> **Примечание о loopback на одном хосте:** Loopback-обработчик OAuth слушает на процессе, выполняющем авторизацию (демон или процесс ACP `--setup`), поэтому работает всегда, когда браузер запущен на той же машине (локальный Desktop, локальный Web Host, Rust CLI, ACP `--setup`). При удалённом доступе к Web Host (например, привязанного к `0.0.0.0`) loopback-колбэки недоступны — используйте не-loopback методы, такие как `device-code` или ручная вставка URL, если расширение их поддерживает.
+
+## Профили моделей и архив
+
+Объективные метаданные моделей — `capabilities` (`languageModel`, `image`, `audio`, `video`, `imageGeneration`, `videoGeneration`), `contextLength`, `outputLimit`, поддерживаемые семантические регуляторы, `applyPatch` и справочный `pricing` — кэшируются для каждого экземпляра в `{spiritDataDir}/provider-models/<instanceId>.json` (TTL по умолчанию 24 ч, сброс при изменении отпечатка учётных данных).
+
+- **Обновление каталога никогда не изменяет `config.json`.** В `config.json` хранятся только намерения пользователя (экземпляры, непрозрачная конфигурация расширения, каналы учётных данных, выбранные модели, регуляторы и необязательные ручные переопределения `profile`). См. [Конфигурация](./config.mdx).
+- **Порядок разрешения:** `config.models[].profile` → архивная запись каталога → `describeModel(name)` расширения → явное состояние `unknown`.
+- **Снятые модели (`delisted`):** Если каталог перестаёт возвращать выбранную вами модель, {{product.name|mdx}} сохраняет её в `config.json` с пометкой `delisted`, а не удаляет.
+- **Неизвестные возможности (`unknown`):** Модели без известного профиля отображаются со значком в интерфейсе, не отправляют семантические регуляторы, пропускают фильтрацию медиа и исключаются из списков выбора для субагентов.
+
+## Единые семантические регуляторы
+
+{{product.name|mdx}} предоставляет единый набор регуляторов моделей для всех провайдеров; каждое расширение преобразует их в свой wire-протокол:
+
+| Регулятор         | Значения и поведение                                                                                                                               |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `effort`          | `default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` — объединяет усилия рассуждения и вывода (`default`/пропуск ничего не шлёт)  |
+| `thinkingEnabled` | Логический переключатель, когда профиль модели объявляет переключаемое мышление                                                                    |
+| `serviceTier`     | Идентификатор уровня обслуживания из профиля (условные уровни с `maxInputTokens` вычисляются хостом на каждый запрос без изменения `config.json`)  |
+| `mode`            | Идентификатор режима из профиля модели (например, `standard` / `pro`, взамен `reasoningMode`)                                                      |
+
+Значение вне разрешённого профиля немедленно вызывает ошибку при запросе с указанием на выбор в интерфейсе — сохранённая конфигурация никогда не переписывается молча.
+
+## Инструменты провайдера
+
+Провайдеры предоставляют дополнительные инструменты двумя способами (устаревший глобальный переключатель `agents.providerTools` удалён — см. [Инструменты](./agent/tools.mdx#provider-tools)):
+
+- **MCP-серверы внутри расширения** — **DeepSeek**, **Kimi Code**, **Moonshot AI**, **StepFun**, **Z.ai** и **Zhipu AI** поставляют поисковый MCP-сервер с транспортом `extension`, управляемый через `requiresProviderInstance`. При наличии хотя бы одного экземпляра с настроенными учётными данными сервер загружается лениво глобально в рабочей области, независимо от активной модели.
+- **Встроенные инструменты upstream (in-band)** — **Alibaba**, **Anthropic**, **ChatGPT**, **Meta**, **MiniMax**, **OpenAI**, **SpaceXSI** и **Vercel AI Gateway** предлагают переключатели инструментов (веб-поиск, интерпретатор кода и т. д.) в `config` экземпляра и отображают их как типизированные события инструментов провайдера.
+
+## Встроенные расширения провайдеров
+
+Вверху списка подключения показаны 6 **Рекомендуемых** провайдеров — **Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXSI** и **Vercel AI Gateway** — за ними следуют все **37 встроенных провайдеров** по алфавиту и **Пользовательский** (`built-in/custom`) внизу. Если не указано иное, провайдер использует один API-ключ в связке ключей и автоматически загружает каталог моделей.
+
+| Провайдер | ID расширения | Авторизация и параметры подключения | Основные возможности и инструменты |
+| --- | --- | --- | --- |
+| **Alibaba** | `built-in/alibaba` | API-ключ; Тариф (**Token Plan**), Регион (`cn-beijing`, `ap-southeast-1`, `us-virginia`, `eu-central-1`), Workspace ID | Встроенные **Веб-поиск** и **Интерпретатор кода** |
+| **Amazon Bedrock** | `built-in/amazon-bedrock` | Регион AWS + IAM (`accessKeyId`/`secretAccessKey`, необяз. токен сессии), профиль AWS или Bearer-токен | Каталог через IAM/Профиль; ручной ввод моделей (`models.manual`) для Bearer |
+| **Anthropic** _(Рекомендуемый)_ | `built-in/anthropic` | API-ключ, необяз. Base URL | Встроенный **Веб-поиск** |
+| **Azure** | `built-in/azure` | Имя ресурса Azure + API-ключ | Ручные ID развёртываний/моделей (`models.manual`) |
+| **Baseten** | `built-in/baseten` | API-ключ, необяз. Base URL | Импорт каталога |
+| **BytePlus** | `built-in/byteplus` | API-ключ, выбор протокола, необяз. Base URL | Генерация видео |
+| **Cerebras** | `built-in/cerebras` | API-ключ, необяз. Base URL | Каталог Shared Inference |
+| **ChatGPT** _(Рекомендуемый)_ | `built-in/chatgpt` | Безголовый **ChatGPT OAuth** (`provider::{id}::oauth`), автообновление токенов | Встроенный **Веб-поиск**, `applyPatch`, карточки восстановления подписки |
+| **Cloudflare AI Gateway** | `built-in/cloudflare-ai-gateway` | 32-символьный Account ID, необяз. Gateway ID, выбор протокола, API-ключ / токен провайдера | Ручные ID моделей (`models.manual`) |
+| **Cohere** | `built-in/cohere` | API-ключ, необяз. Base URL | Импорт каталога |
+| **DeepInfra** | `built-in/deepinfra` | API-ключ, необяз. Base URL | Генерация изображений и видео |
+| **DeepSeek** | `built-in/deepseek` | API-ключ | MCP расширения **DeepSeek Search** (`deepseek-search`) |
+| **Fireworks AI** | `built-in/fireworks-ai` | API-ключ, выбор протокола, необяз. Base URL | Импорт каталога |
+| **Google** _(Рекомендуемый)_ | `built-in/google` | API-ключ Google AI Studio, необяз. Base URL | Импорт каталога (для проектов GCP используйте Google Vertex AI) |
+| **Google Vertex AI** | `built-in/google-vertex-ai` | Режим auth: **ADC**, **Сервисный аккаунт** (`clientEmail`/`privateKey` + Проект/Регион GCP) или **Express API Key** | Каталог через ADC/Сервисный аккаунт; ручные ID для Express |
+| **Groq** | `built-in/groq` | API-ключ, необяз. Base URL | Импорт каталога |
+| **Hugging Face** | `built-in/hugging-face` | Токен Hugging Face, необяз. Base URL | Генерация изображений и видео |
+| **Kimi Code** | `built-in/kimi-code` | API-ключ Kimi Code (отдельно от Moonshot AI), Сайт (Международный / Китай) | MCP расширения **Kimi Code Search** (`kimi-code-search`) |
+| **Meituan** | `built-in/meituan` | API-ключ LongCat, необяз. Base URL | Импорт каталога и переключаемое мышление |
+| **Meta** | `built-in/meta` | API-ключ | Встроенный **Веб-поиск**, генерация изображений |
+| **MiniMax** | `built-in/minimax` | API-ключ, Сайт (Международный / Китай) | Встроенный **Веб-поиск** |
+| **Mistral** | `built-in/mistral` | API-ключ, необяз. Base URL | Импорт каталога |
+| **Modal** | `built-in/modal` | **Proxy Token** рабочей области (`wk-ID.ws-SECRET`), необяз. Base URL | Список развёрнутых Shared Endpoints |
+| **Moonshot AI** | `built-in/moonshot-ai` | API-ключ Moonshot Open Platform (отдельно от Kimi Code), Сайт (Международный / Китай) | MCP расширения **Moonshot Search** (`moonshot-search`) |
+| **Nebius Token Factory** | `built-in/nebius-token-factory` | API-ключ, выбор протокола, необяз. Base URL | Каталог с модальностями ввода изображений и видео |
+| **OpenAI** _(Рекомендуемый)_ | `built-in/openai` | API-ключ, необяз. Base URL | Встроенный **Веб-поиск**, `applyPatch`, генерация изображений |
+| **OpenRouter** | `built-in/openrouter` | API-ключ, выбор протокола, необяз. Base URL | Генерация видео |
+| **SiliconFlow** | `built-in/siliconflow` | API-ключ, Сайт (Международный / Китай), выбор протокола, необяз. Base URL | Генерация изображений и видео |
+| **SpaceXSI** _(Рекомендуемый)_ | `built-in/xai` | API-ключ, необяз. Base URL | Встроенный **Веб-поиск** |
+| **StepFun** | `built-in/stepfun` | API-ключ, Тариф (**Step Plan**), Сайт (Международный / Китай) | MCP расширения **StepFun Search** (`stepfun-search`), генерация изображений |
+| **Tencent TokenHub** | `built-in/tencent-tokenhub` | API-ключ, Сайт (Гуанчжоу / Сингапур), необяз. Base URL | Импорт каталога |
+| **Together AI** | `built-in/together-ai` | API-ключ, необяз. Base URL | Генерация изображений и видео |
+| **Vercel AI Gateway** _(Рекомендуемый)_ | `built-in/vercel-ai-gateway` | API-ключ, необяз. Base URL | Встроенный **Perplexity Search**, генерация изображений и видео |
+| **Volcengine** | `built-in/volcengine` | API-ключ, выбор протокола, необяз. Base URL | Генерация видео |
+| **Xiaomi** | `built-in/xiaomi` | API-ключ, необяз. Base URL | Импорт каталога |
+| **Z.ai** | `built-in/z-ai` | API-ключ, Тариф (**GLM Coding Plan**) | MCP расширения **Z.ai Search** (`z-ai-search`) |
+| **Zhipu AI** | `built-in/zhipu-ai` | API-ключ, Тариф (**GLM Coding Plan**) | MCP расширения **Zhipu AI Search** (`zhipu-ai-search`) |
+
+## Пользовательский (`built-in/custom`)
+
+**Пользовательский** — единое встроенное многоэкземплярное расширение для собственных серверов, шлюзов и совместимых сторонних конечных точек. Создавайте сколько угодно экземпляров с собственными подписями:
+
+- **Протокол** — Выберите **Chat Completions** (`chat-completions`), **Responses** (`responses`) или **Messages** (`messages`).
+- **Base URL** — Обязательно. Укажите полный корень API, включая требуемый суффикс версии (`/v1`, `/v1/openai`, …).
+- **Учётные данные и заголовки** — Необязательный API-ключ (в связке ключей или через `credentials.apiKey.env`) и необязательные дополнительные заголовки в JSON (`headersJson`).
+- **Ручные модели** — Добавляйте идентификаторы моделей вручную (`models.manual: true`) и объявляйте их возможности в `models[].profile`; если имя модели распознано, расширение может подставить рекомендуемые значения из `@spiritagent/provider/model-knowledge`.

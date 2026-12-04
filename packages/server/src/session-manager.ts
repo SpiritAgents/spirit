@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 import {
+  buildSpiritCoreHostPrompt,
   buildStartImplementingPrompt,
   buildParentSubagentToolResultText,
   createToolExecutionTextOutput,
-  getTransportConfigLastInputTokens,
   type HostToolDescriptionHint,
   type JsonValue,
   type LlmActiveSkill,
@@ -24,10 +24,21 @@ import {
   type SessionTaskResult,
 } from "@spiritagent/agent-core";
 import type { BridgeRuntimeSnapshot } from "@spiritagent/agent-core/host-bridge";
-import { deriveSessionTitleFallbackSeed, generateSessionTitleForTurn } from "@spiritagent/sessions";
+import {
+  buildSessionTitlePrompt,
+  deriveSessionTitleFallbackSeed,
+  normalizeGeneratedSessionTitle,
+  resolveSessionTitleModelRef,
+  SESSION_TITLE_JSON_SCHEMA,
+} from "@spiritagent/sessions";
+import { isJsonObject, type ProviderUserContentPart } from "@spiritagent/provider";
+import { listResolvedSubagentModelSelectors } from "@spiritagent/provider-host";
 import type { SessionRewindResult, TimelineTurnsUpdate } from "@spiritagent/api/stored-sessions";
 import { DomainError } from "@spiritagent/api/errors";
-import { createSubagentWorkspaceBootstrap } from "@spiritagent/workspace";
+import {
+  createSubagentWorkspaceBootstrap,
+  parseManagedGeneratedAssetReference,
+} from "@spiritagent/workspace";
 import {
   restoreHostFileChanges,
   type HostRecordedFileChange,
@@ -36,14 +47,7 @@ import { readCurrentGitBranch } from "@spiritagent/workspace/git-workspace";
 import { extractActivePlanPathFromLlmHistory } from "@spiritagent/instructions";
 import type { ApprovalLevel } from "@spiritagent/api/approval-level";
 import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
-import {
-  isEmptyModelRef,
-  loadSpiritConfig,
-  modelRefKey,
-  modelRefsEqual,
-  resolveSubagentLanguageModelSelector,
-  type ModelRef,
-} from "@spiritagent/config";
+import { isEmptyModelRef, modelRefKey, modelRefsEqual, type ModelRef } from "@spiritagent/config";
 import {
   createBackgroundTaskOwner,
   createSessionId,
@@ -62,10 +66,12 @@ import {
   type ServerRuntimeResult,
   type ServerSessionKind,
 } from "./runtime-factory.js";
-import { collectHostedMcpServerTargets, createHostExtensionManager } from "@spiritagent/extensions";
-import { createKeyringExtensionStateStore } from "@spiritagent/extensions/storage";
+import { collectHostedMcpServerTargets } from "@spiritagent/extensions";
+import { ExtensionHostBridge } from "./extension-host-bridge.js";
 import { ExtensionMcpHub } from "./extension-mcp-hub.js";
+import { DaemonExtensionRuntime } from "./extension-runtime.js";
 import { McpRegistry, createExtensionMcpExtraConfigs } from "./mcp-registry.js";
+import { DaemonProviderRuntime } from "./provider-runtime.js";
 import { buildServerSnapshot } from "./snapshot-projector.js";
 import {
   isFirstUserTurnInHistory,
@@ -83,7 +89,7 @@ export type ServerTurnResult =
   | {
       kind: "failed";
       error: string;
-      providerError?: import("@spiritagent/agent-core").ProviderErrorDetail;
+      providerError?: import("@spiritagent/provider").ProviderErrorDetail;
       toolExecutions: unknown[];
     };
 
@@ -95,6 +101,7 @@ export interface ServerSessionInfo {
   title?: string;
   isBusy: boolean;
   approvalLevel: ApprovalLevel;
+  providerId?: string;
   model: string;
   queuedTurns: number;
   sessionKind: ServerSessionKind;
@@ -230,6 +237,12 @@ export interface SessionManagerCallbacks {
   broadcastDesktopTimelineUpdated?: (sessionId: string, revision: number) => void;
   /** LLM session title for the first user turn. */
   broadcastTitleUpdated?: (sessionId: string, title: string) => void;
+  /** Shared persistent Daemon extension runtime; if omitted, SessionManager creates and owns one. */
+  extensionRuntime?: DaemonExtensionRuntime;
+  /** Shared persistent Daemon provider runtime; if omitted, SessionManager creates and owns one. */
+  providerRuntime?: DaemonProviderRuntime;
+  /** Shared capability-routed reverse Host RPC bridge; if omitted, SessionManager creates one. */
+  extensionHostBridge?: ExtensionHostBridge;
   log?: (message: string) => void;
 }
 
@@ -350,6 +363,8 @@ export class SessionManager {
   private noClientsRemaining = false;
   private readonly unattendedInputs = new Set<string>();
   private readonly pendingTrustRequests = new Map<string, PendingTrustRequest>();
+  private readonly titleGenerationControllers = new Map<string, AbortController>();
+  private readonly titleGenerationTasks = new Set<Promise<void>>();
   private readonly pendingExtensionUi = new Map<
     string,
     {
@@ -377,44 +392,84 @@ export class SessionManager {
     Map<string, RuntimeSubagentSessionSummary>
   >();
 
+  /** Shared persistent extension runtime (injected by Daemon or owned by this SessionManager). */
+  readonly extensionRuntime: DaemonExtensionRuntime;
+  /** Shared persistent provider runtime (injected by Daemon or owned by this SessionManager). */
+  readonly providerRuntime: DaemonProviderRuntime;
+  /** Capability-routed reverse Host RPC bridge (injected by Daemon or owned by this SessionManager). */
+  readonly extensionHostBridge: ExtensionHostBridge;
+  private readonly ownsExtensionRuntime: boolean;
+  private readonly ownsProviderRuntime: boolean;
+  private readonly ownsExtensionHostBridge: boolean;
+
   constructor(
     spiritDataDir: string,
     private readonly callbacks: SessionManagerCallbacks,
   ) {
     this.spiritDataDir = spiritDataDir;
     this.store = openSessionStore(spiritDataDir);
+    this.ownsExtensionRuntime = !callbacks.extensionRuntime && !callbacks.providerRuntime;
+    this.ownsProviderRuntime = !callbacks.providerRuntime;
+    this.ownsExtensionHostBridge = !callbacks.extensionHostBridge;
+    this.extensionRuntime =
+      callbacks.extensionRuntime ??
+      callbacks.providerRuntime?.extensionRuntime ??
+      new DaemonExtensionRuntime({ spiritDataDir });
+    this.providerRuntime =
+      callbacks.providerRuntime ??
+      new DaemonProviderRuntime({
+        spiritDataDir,
+        extensionRuntime: this.extensionRuntime,
+        ...(callbacks.log ? { log: callbacks.log } : {}),
+      });
+    this.extensionHostBridge =
+      callbacks.extensionHostBridge ?? new ExtensionHostBridge(callbacks.log);
     this.mcpRegistry = new McpRegistry(
       spiritDataDir,
-      createExtensionMcpExtraConfigs(spiritDataDir, ["cli", "desktop"]),
+      createExtensionMcpExtraConfigs({
+        manager: this.extensionRuntime.manager,
+        stateStore: this.extensionRuntime.stateStore,
+        providerRuntime: this.providerRuntime,
+      }),
       this.extensionMcpHub,
     );
   }
 
-  /** Extension-hosted MCP servers: attached Desktop hosts and in-process headless hosting. */
+  /** Extension-hosted MCP servers running directly in Daemon's single HostExtensionManager. */
   readonly extensionMcpHub = new ExtensionMcpHub();
   private readonly mcpAccessGrantsBySession = new Map<string, McpAccessGrants>();
-  private hostedMcpExtensionManager: ReturnType<typeof createHostExtensionManager> | undefined;
+  private extensionsReadyPromise: Promise<void> | undefined;
 
-  private get hostedMcpExtensions(): ReturnType<typeof createHostExtensionManager> {
-    this.hostedMcpExtensionManager ??= createHostExtensionManager({
-      spiritDataDir: this.spiritDataDir,
-      hostKind: "cli",
-      stateStore: createKeyringExtensionStateStore({
-        spiritDataDir: this.spiritDataDir,
-        hostKind: "cli",
-      }),
-    });
-    return this.hostedMcpExtensionManager;
+  /** Seeds built-ins and registers extension-hosted MCP targets once; coalesces concurrent callers. */
+  ensureExtensionsReady(): Promise<void> {
+    if (!this.extensionsReadyPromise) {
+      const pending = this.refreshHostedMcpServers();
+      this.extensionsReadyPromise = pending;
+      pending.catch(() => {
+        if (this.extensionsReadyPromise === pending) {
+          this.extensionsReadyPromise = undefined;
+        }
+      });
+    }
+    return this.extensionsReadyPromise;
   }
 
-  /** Serves the headless (`cli`) extension-hosted MCP servers in this process. */
+  /** Serves all enabled `extension`-transport MCP servers directly in Daemon with reverse-RPC host proxies. */
   async refreshHostedMcpServers(): Promise<void> {
-    const targets = collectHostedMcpServerTargets(await this.hostedMcpExtensions.list(), "cli");
+    await this.extensionRuntime.ensureSeeded();
+    const installed = await this.extensionRuntime.manager.list();
+    const isProviderInstanceConfigured =
+      await this.providerRuntime.buildProviderInstanceConfiguredPredicate(installed);
+    const targets = collectHostedMcpServerTargets(installed, { isProviderInstanceConfigured });
     this.extensionMcpHub.setLocalTargets(targets, async (target) => {
-      const server = await this.hostedMcpExtensions.createMcpServer({
+      const server = await this.extensionRuntime.manager.createMcpServer({
         extensionId: target.extensionId,
         server: target.server,
-        host: {},
+        host: this.extensionHostBridge.createHostProxy(target.extensionId),
+        providerInstances: this.providerRuntime.registry.createExtensionProviderAccessor(
+          target.extensionId,
+          () => this.providerRuntime.readExtensionConfigOrEmpty(),
+        ),
         logger: console,
       });
       return {
@@ -467,6 +522,9 @@ export class SessionManager {
     requireExisting = false,
   ): Promise<ServerSessionInfo> {
     const sessionId = params.sessionId?.trim() || createSessionId();
+    if (params.sessionKind !== "dream-collector") {
+      await this.ensureExtensionsReady();
+    }
     const runtimeResult = await createServerRuntime({
       workspaceRoot: params.workspaceRoot,
       spiritDataDir: this.spiritDataDir,
@@ -484,11 +542,16 @@ export class SessionManager {
       taskOwner: await (this.taskOwner ??= createBackgroundTaskOwner(this.spiritDataDir)),
       ...(params.modelRef ? { modelRef: params.modelRef } : {}),
       ...(params.sessionKind === "dream-collector"
-        ? {}
+        ? {
+            providerRuntime: this.providerRuntime,
+          }
         : {
             mcpService: this.mcpRegistry.forWorkspace(params.workspaceRoot, {
               enableMcpApps: supportsMcpAppsForHostKind(params.hostKind),
             }),
+            extensionRuntime: this.extensionRuntime,
+            providerRuntime: this.providerRuntime,
+            extensionHostBridge: this.extensionHostBridge,
           }),
       hostKind: params.hostKind === "web" ? "cli" : params.hostKind,
       approvalLevel: params.approvalLevel ?? "default",
@@ -520,6 +583,9 @@ export class SessionManager {
       ...(runtimeResult.title ? { title: runtimeResult.title } : {}),
       isBusy: false,
       approvalLevel: params.approvalLevel ?? "default",
+      ...(runtimeResult.transportConfig.instanceId
+        ? { providerId: runtimeResult.transportConfig.instanceId }
+        : {}),
       model: runtimeResult.transportConfig.model,
       queuedTurns: 0,
       attachmentCount: 0,
@@ -588,18 +654,33 @@ export class SessionManager {
     if (!request.sessionId && parent.info.sessionKind === "subagent") {
       throw new Error("Nested subagents are not supported.");
     }
-    const selectedModel =
-      request.model !== undefined
-        ? resolveSubagentLanguageModelSelector(
-            loadSpiritConfig(this.spiritDataDir)?.providers ?? [],
-            request.model,
-          )
-        : undefined;
+    const extConfig = await this.providerRuntime.readExtensionConfigOrEmpty();
+    let selectedModel: ModelRef | undefined;
+    const activeModelFallback = extConfig.activeModel;
+    if (request.model !== undefined) {
+      const inspected = await this.providerRuntime.registry.inspectInstances(extConfig);
+      const allowedSelectors = await listResolvedSubagentModelSelectors(
+        inspected.map((inst) => ({
+          id: inst.id,
+          enabled: inst.enabled,
+          status: inst.status,
+          models: inst.models.map((m) => m.selection),
+        })),
+        this.providerRuntime.registry.archive,
+      );
+      const normalized = request.model.trim();
+      if (!allowedSelectors.includes(normalized)) {
+        throw new Error(`Invalid subagent model selector: ${request.model}`);
+      }
+      const sepIdx = normalized.indexOf("::");
+      selectedModel = {
+        providerId: normalized.slice(0, sepIdx),
+        name: normalized.slice(sepIdx + 2),
+      };
+    }
     const inheritedModel = request.sessionId
       ? undefined
-      : (selectedModel ??
-        parent.createParams.modelRef ??
-        loadSpiritConfig(this.spiritDataDir)?.activeModel);
+      : (selectedModel ?? parent.createParams.modelRef ?? activeModelFallback);
     const target = request.sessionId
       ? await this.resumeSession(request.sessionId, parent.info.workspaceRoot, parent.info.hostKind)
       : await this.createSession({
@@ -690,8 +771,7 @@ export class SessionManager {
           await this.replaceConfig(target.sessionId, selectedModel);
         }
       }
-      const effectiveModel =
-        targetSession.createParams.modelRef ?? loadSpiritConfig(this.spiritDataDir)?.activeModel;
+      const effectiveModel = targetSession.createParams.modelRef ?? activeModelFallback;
       await this.serializeSession(targetSession, async () => {
         if (request.worktree) {
           await this.setSessionWorktree(target.sessionId);
@@ -1318,11 +1398,15 @@ export class SessionManager {
   }
 
   private async startTurn(session: ServerSession, turn: QueuedUserTurn): Promise<void> {
+    if (session.runtimeResult.unconfiguredError) {
+      throw session.runtimeResult.unconfiguredError;
+    }
     const unconfiguredReason = session.runtimeResult.unconfiguredReason;
     if (unconfiguredReason) {
       throw new Error(unconfiguredReason);
     }
     const { runtime } = session.runtimeResult;
+    await session.runtimeResult.refreshSubagentSelectors();
     await session.runtimeResult.toolExecutor.refreshCaches();
     // Skills activated out-of-turn (slash) merge with per-turn activations.
     const pending = session.pendingActiveSkills ?? [];
@@ -1474,15 +1558,99 @@ export class SessionManager {
     const { imagePaths, videoPaths } = mediaPathsFromLatestUserMessage(history);
     const fallbackSeedTitle = deriveSessionTitleFallbackSeed(userText);
     const sessionId = session.info.sessionId;
-    void generateSessionTitleForTurn({
-      spiritDataDir: this.spiritDataDir,
-      workspaceRoot: session.info.workspaceRoot,
-      userText,
-      imagePaths,
-      videoPaths,
-      fallbackSeedTitle,
-    })
+    this.titleGenerationControllers.get(sessionId)?.abort();
+    const controller = new AbortController();
+    this.titleGenerationControllers.set(sessionId, controller);
+
+    const generateTitle = async (): Promise<{ title: string; modelName: string } | undefined> => {
+      if (controller.signal.aborted) {
+        return undefined;
+      }
+      const extConfig = await this.providerRuntime.readExtensionConfigOrEmpty();
+      if (controller.signal.aborted) {
+        return undefined;
+      }
+      if (extConfig.providers.length === 0) {
+        return { title: fallbackSeedTitle, modelName: "" };
+      }
+      const inspected = await this.providerRuntime.registry.inspectInstances(extConfig, "en");
+      if (controller.signal.aborted) {
+        return undefined;
+      }
+      const resolveProfile = (ref: ModelRef) =>
+        inspected
+          .find((item) => item.id === ref.providerId)
+          ?.models.find((entry) => entry.name === ref.name)?.profile;
+      const targetRef = resolveSessionTitleModelRef(extConfig, {
+        needsImage: imagePaths.length > 0,
+        needsVideo: videoPaths.length > 0,
+        resolveProfile,
+      });
+      if (!targetRef || isEmptyModelRef(targetRef)) {
+        return { title: fallbackSeedTitle, modelName: "" };
+      }
+      const instance = inspected.find((item) => item.id === targetRef.providerId);
+      const defaultDisplayName = instance?.contribution?.defaultDisplayName ?? targetRef.providerId;
+      const targetCapabilities = resolveProfile(targetRef)?.capabilities ?? [];
+      const includedImagePaths = targetCapabilities.includes("image") ? imagePaths : [];
+      const includedVideoPaths = targetCapabilities.includes("video") ? videoPaths : [];
+      const hasMedia = includedImagePaths.length > 0 || includedVideoPaths.length > 0;
+      const releases: Array<() => void> = [];
+      const toAssetId = (filePath: string): string => {
+        const trimmed = filePath.trim();
+        if (!trimmed || parseManagedGeneratedAssetReference(trimmed) || !path.isAbsolute(trimmed)) {
+          return trimmed;
+        }
+        const handle = this.providerRuntime.assets.allowRequestAsset({ filePath: trimmed });
+        releases.push(handle.release);
+        return handle.id;
+      };
+      try {
+        const userParts: ProviderUserContentPart[] = [
+          { type: "text", text: buildSessionTitlePrompt(userText, { hasMedia }) },
+          ...includedImagePaths.map((imgPath): ProviderUserContentPart => ({
+            type: "image",
+            asset: { id: toAssetId(imgPath) },
+          })),
+          ...includedVideoPaths.map((vidPath): ProviderUserContentPart => ({
+            type: "video",
+            asset: { id: toAssetId(vidPath) },
+          })),
+        ];
+        const generated = await this.providerRuntime.registry.generateJsonSchema(extConfig, {
+          instanceId: targetRef.providerId,
+          modelName: targetRef.name,
+          purpose: "utility",
+          system: [buildSpiritCoreHostPrompt(targetRef.name, defaultDisplayName)],
+          messages: [{ role: "user", content: userParts }],
+          schemaName: "session_title",
+          schema: SESSION_TITLE_JSON_SCHEMA,
+          knobsOverride: {},
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) {
+          return undefined;
+        }
+        const rawTitle =
+          isJsonObject(generated.value) && typeof generated.value["title"] === "string"
+            ? generated.value["title"]
+            : "";
+        return {
+          title: normalizeGeneratedSessionTitle(rawTitle, fallbackSeedTitle),
+          modelName: targetRef.name,
+        };
+      } finally {
+        for (const release of releases) {
+          release();
+        }
+      }
+    };
+
+    const task = generateTitle()
       .then((result) => {
+        if (!result || controller.signal.aborted) {
+          return;
+        }
         const live = this.sessions.get(sessionId);
         if (!live) {
           return;
@@ -1497,11 +1665,21 @@ export class SessionManager {
         this.callbacks.broadcastTitleUpdated?.(sessionId, result.title);
       })
       .catch((error) => {
+        if (controller.signal.aborted) {
+          return;
+        }
         console.warn(
           "[session-title] generation failed:",
           error instanceof Error ? error.message : String(error),
         );
+      })
+      .finally(() => {
+        if (this.titleGenerationControllers.get(sessionId) === controller) {
+          this.titleGenerationControllers.delete(sessionId);
+        }
+        this.titleGenerationTasks.delete(task);
       });
+    this.titleGenerationTasks.add(task);
   }
 
   private async finishTurn(
@@ -2251,7 +2429,7 @@ export class SessionManager {
       const mode = session.createParams.agentMode ?? old.agentModeSnapshot();
       await old.runSessionEnd("switch");
       old.runtime.abort();
-      const lastInputTokens = getTransportConfigLastInputTokens(old.transportConfig);
+      const lastInputTokens = old.lastInputTokens();
 
       const fresh = await old.reconfigure({
         workspaceRoot: session.createParams.workspaceRoot,
@@ -2262,6 +2440,9 @@ export class SessionManager {
         mcpService: this.mcpRegistry.forWorkspace(session.createParams.workspaceRoot, {
           enableMcpApps: supportsMcpAppsForHostKind(session.createParams.hostKind),
         }),
+        extensionRuntime: this.extensionRuntime,
+        providerRuntime: this.providerRuntime,
+        extensionHostBridge: this.extensionHostBridge,
         hostKind: session.createParams.hostKind === "web" ? "cli" : session.createParams.hostKind,
         approvalLevel: session.info.approvalLevel,
         ...(session.createParams.hostUiPromptSection
@@ -2284,6 +2465,11 @@ export class SessionManager {
       this.attachMcpAccessGrants(sessionId, fresh);
       session.runtimeResult = fresh;
       session.info.model = fresh.transportConfig.model;
+      if (fresh.transportConfig.instanceId) {
+        session.info.providerId = fresh.transportConfig.instanceId;
+      } else {
+        delete session.info.providerId;
+      }
       await fresh.runSessionStart("resume");
       await fresh.persist();
       session.turnActive = false;
@@ -2315,10 +2501,7 @@ export class SessionManager {
     this.requireSession(sessionId).runtimeResult.setAttribution(attribution);
   }
 
-  setWebToolExposure(
-    sessionId: string,
-    exposure: { webSearchEnabled?: boolean; webFetchEnabled?: boolean },
-  ): void {
+  setWebToolExposure(sessionId: string, exposure: { webFetchEnabled?: boolean }): void {
     this.requireSession(sessionId).runtimeResult.setWebToolExposure(exposure);
   }
 
@@ -2548,6 +2731,8 @@ export class SessionManager {
     this.failAgentTurnWaiters(sessionId, new Error("The target session was closed."));
     delete session.agentWriter;
     session.closing = true;
+    this.titleGenerationControllers.get(sessionId)?.abort();
+    this.titleGenerationControllers.delete(sessionId);
     this.attachments.delete(sessionId);
     this.mcpAccessGrantsBySession.delete(sessionId);
     for (const [requestId, pending] of this.pendingTrustRequests) {
@@ -2568,6 +2753,10 @@ export class SessionManager {
 
   /** Aborts every session; called on daemon shutdown. */
   async shutdown(): Promise<void> {
+    for (const controller of this.titleGenerationControllers.values()) {
+      controller.abort();
+    }
+    this.titleGenerationControllers.clear();
     const disposals: Promise<void>[] = [];
     for (const session of this.sessions.values()) {
       session.closing = true;
@@ -2588,14 +2777,28 @@ export class SessionManager {
       pending.resolve({ kind: "unavailable", reason: "host-has-no-ui" });
     }
     const settled = await Promise.allSettled(disposals);
+    await Promise.allSettled(this.titleGenerationTasks);
     const mcpDisposed = await Promise.allSettled([this.mcpRegistry.disposeAll()]);
+    const providerDisposed = await Promise.allSettled(
+      this.ownsProviderRuntime ? [this.providerRuntime.dispose()] : [],
+    );
+    const extensionsDisposed = await Promise.allSettled(
+      this.ownsExtensionRuntime ? [this.extensionRuntime.dispose()] : [],
+    );
+    if (this.ownsExtensionHostBridge) {
+      this.extensionHostBridge.dispose();
+    }
     const owner = await Promise.allSettled(
       this.taskOwner ? [this.taskOwner.then((value) => value.close())] : [],
     );
     this.taskOwner = undefined;
-    const failures = [...settled, ...mcpDisposed, ...owner].flatMap((entry) =>
-      entry.status === "rejected" ? [entry.reason] : [],
-    );
+    const failures = [
+      ...settled,
+      ...mcpDisposed,
+      ...providerDisposed,
+      ...extensionsDisposed,
+      ...owner,
+    ].flatMap((entry) => (entry.status === "rejected" ? [entry.reason] : []));
     if (failures.length) throw new AggregateError(failures, "Daemon session shutdown failed.");
   }
 }

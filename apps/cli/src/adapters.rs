@@ -57,10 +57,11 @@ impl ConfigStore for JsonConfigStore {
 
     fn save(&self, config: &AppConfig) -> Result<()> {
         let workspace_root = env::current_dir()?;
+        let payload = config.serialize_non_provider_config()?;
         call_config_rpc(
             &workspace_root,
             "host.replaceConfig",
-            serde_json::json!({ "config": config }),
+            serde_json::json!({ "config": payload }),
         )?;
         Ok(())
     }

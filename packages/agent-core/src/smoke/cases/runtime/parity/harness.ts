@@ -286,22 +286,6 @@ export class ApprovalTransport implements LlmTransport<undefined, ScriptedState>
       afterLength: history.length,
     };
   }
-
-  compactSummaryText(): string | undefined {
-    return undefined;
-  }
-
-  isContextOverflowError(error: string): boolean {
-    return error.includes("context");
-  }
-
-  llmHistoryAsApiMessages(history: LlmMessage[]): JsonValue[] {
-    return historyAsPlainApiMessages(history);
-  }
-
-  llmSystemPromptsForExport(): JsonValue {
-    return {};
-  }
 }
 
 export class CompactExecutor implements ToolExecutor<ScriptedToolRequest> {
@@ -442,6 +426,7 @@ export class CompactTransport implements LlmTransport<undefined, ScriptedState> 
       return {
         kind: "failure",
         error: "context overflow: too many tokens",
+        errorKind: "context-overflow",
         requestTrace: [{ round: 2 }],
       };
     }
@@ -496,22 +481,6 @@ export class CompactTransport implements LlmTransport<undefined, ScriptedState> 
       beforeLength,
       afterLength: history.length,
     };
-  }
-
-  compactSummaryText(history: LlmMessage[]): string | undefined {
-    return compactSummaryFromHistory(history);
-  }
-
-  isContextOverflowError(error: string): boolean {
-    return error.includes("context overflow");
-  }
-
-  llmHistoryAsApiMessages(history: LlmMessage[]): JsonValue[] {
-    return historyAsPlainApiMessages(history);
-  }
-
-  llmSystemPromptsForExport(): JsonValue {
-    return {};
   }
 }
 
@@ -588,22 +557,6 @@ export class ProgressManualCompactionTransport extends CompactTransport {
 
   finishCompaction(): void {
     this.resolveCompaction?.();
-  }
-
-  compactSummaryText(history: LlmMessage[]): string | undefined {
-    return compactSummaryFromHistory(history);
-  }
-
-  isContextOverflowError(error: string): boolean {
-    return error.includes("context overflow");
-  }
-
-  llmHistoryAsApiMessages(history: LlmMessage[]): JsonValue[] {
-    return history.map((message) => ({ role: message.role, content: message.content }));
-  }
-
-  llmSystemPromptsForExport(): JsonValue {
-    return {};
   }
 }
 
@@ -783,25 +736,6 @@ export class BackgroundTransport implements LlmTransport<undefined, ScriptedStat
       afterLength: history.length,
     };
   }
-
-  compactSummaryText(): string | undefined {
-    return undefined;
-  }
-
-  isContextOverflowError(error: string): boolean {
-    return error.includes("context");
-  }
-
-  llmHistoryAsApiMessages(history: LlmMessage[]): JsonValue[] {
-    return history.map((message) => ({
-      role: message.role,
-      content: message.content,
-    }));
-  }
-
-  llmSystemPromptsForExport(): JsonValue {
-    return {};
-  }
 }
 
 export class FinalTextTransport implements LlmTransport<undefined, ScriptedState> {
@@ -850,25 +784,6 @@ export class FinalTextTransport implements LlmTransport<undefined, ScriptedState
       beforeLength: history.length,
       afterLength: history.length,
     };
-  }
-
-  compactSummaryText(): string | undefined {
-    return undefined;
-  }
-
-  isContextOverflowError(error: string): boolean {
-    return error.includes("context");
-  }
-
-  llmHistoryAsApiMessages(history: LlmMessage[]): JsonValue[] {
-    return history.map((message) => ({
-      role: message.role,
-      content: message.content,
-    }));
-  }
-
-  llmSystemPromptsForExport(): JsonValue {
-    return {};
   }
 }
 
@@ -953,22 +868,6 @@ export class ToolImageProjectionTransport implements LlmTransport<undefined, Scr
       beforeLength: history.length,
       afterLength: history.length,
     };
-  }
-
-  compactSummaryText(): string | undefined {
-    return undefined;
-  }
-
-  isContextOverflowError(error: string): boolean {
-    return error.includes("context");
-  }
-
-  llmHistoryAsApiMessages(history: LlmMessage[]): JsonValue[] {
-    return historyAsPlainApiMessages(history);
-  }
-
-  llmSystemPromptsForExport(): JsonValue {
-    return {};
   }
 }
 
@@ -1097,25 +996,6 @@ export class SubagentTransport implements LlmTransport<undefined, ScriptedState>
       afterLength: history.length,
     };
   }
-
-  compactSummaryText(): string | undefined {
-    return undefined;
-  }
-
-  isContextOverflowError(error: string): boolean {
-    return error.includes("context");
-  }
-
-  llmHistoryAsApiMessages(history: LlmMessage[]): JsonValue[] {
-    return history.map((message) => ({
-      role: message.role,
-      content: message.content,
-    }));
-  }
-
-  llmSystemPromptsForExport(): JsonValue {
-    return {};
-  }
 }
 
 export class StreamingFinalTransport implements LlmTransport<undefined, ScriptedState> {
@@ -1165,22 +1045,6 @@ export class StreamingFinalTransport implements LlmTransport<undefined, Scripted
       beforeLength: history.length,
       afterLength: history.length,
     };
-  }
-
-  compactSummaryText(): string | undefined {
-    return undefined;
-  }
-
-  isContextOverflowError(error: string): boolean {
-    return error.includes("context");
-  }
-
-  llmHistoryAsApiMessages(history: LlmMessage[]): JsonValue[] {
-    return history.map((message) => ({ role: message.role, content: message.content }));
-  }
-
-  llmSystemPromptsForExport(): JsonValue {
-    return {};
   }
 }
 
@@ -1242,22 +1106,6 @@ export class WorkspaceContextTransport implements LlmTransport<undefined, Script
       afterLength: history.length,
     };
   }
-
-  compactSummaryText(): string | undefined {
-    return undefined;
-  }
-
-  isContextOverflowError(error: string): boolean {
-    return error.includes("context");
-  }
-
-  llmHistoryAsApiMessages(history: LlmMessage[]): JsonValue[] {
-    return history.map((message) => ({ role: message.role, content: message.content }));
-  }
-
-  llmSystemPromptsForExport(): JsonValue {
-    return {};
-  }
 }
 
 export class StreamingTimeoutTransport implements LlmTransport<undefined, ScriptedState> {
@@ -1300,22 +1148,6 @@ export class StreamingTimeoutTransport implements LlmTransport<undefined, Script
       afterLength: history.length,
     };
   }
-
-  compactSummaryText(): string | undefined {
-    return undefined;
-  }
-
-  isContextOverflowError(error: string): boolean {
-    return error.includes("context");
-  }
-
-  llmHistoryAsApiMessages(history: LlmMessage[]): JsonValue[] {
-    return history.map((message) => ({ role: message.role, content: message.content }));
-  }
-
-  llmSystemPromptsForExport(): JsonValue {
-    return {};
-  }
 }
 
 export class StreamingFailureTransport implements LlmTransport<undefined, ScriptedState> {
@@ -1352,22 +1184,6 @@ export class StreamingFailureTransport implements LlmTransport<undefined, Script
       afterLength: history.length,
     };
   }
-
-  compactSummaryText(): string | undefined {
-    return undefined;
-  }
-
-  isContextOverflowError(error: string): boolean {
-    return error.includes("context");
-  }
-
-  llmHistoryAsApiMessages(history: LlmMessage[]): JsonValue[] {
-    return history.map((message) => ({ role: message.role, content: message.content }));
-  }
-
-  llmSystemPromptsForExport(): JsonValue {
-    return {};
-  }
 }
 
 export class StreamingStartRejectTransport implements LlmTransport<undefined, ScriptedState> {
@@ -1396,22 +1212,6 @@ export class StreamingStartRejectTransport implements LlmTransport<undefined, Sc
       beforeLength: history.length,
       afterLength: history.length,
     };
-  }
-
-  compactSummaryText(): string | undefined {
-    return undefined;
-  }
-
-  isContextOverflowError(error: string): boolean {
-    return error.includes("context");
-  }
-
-  llmHistoryAsApiMessages(history: LlmMessage[]): JsonValue[] {
-    return history.map((message) => ({ role: message.role, content: message.content }));
-  }
-
-  llmSystemPromptsForExport(): JsonValue {
-    return {};
   }
 }
 
@@ -1487,22 +1287,6 @@ export class StreamingToolRoundTransport implements LlmTransport<undefined, Scri
       beforeLength: history.length,
       afterLength: history.length,
     };
-  }
-
-  compactSummaryText(): string | undefined {
-    return undefined;
-  }
-
-  isContextOverflowError(error: string): boolean {
-    return error.includes("context");
-  }
-
-  llmHistoryAsApiMessages(history: LlmMessage[]): JsonValue[] {
-    return history.map((message) => ({ role: message.role, content: message.content }));
-  }
-
-  llmSystemPromptsForExport(): JsonValue {
-    return {};
   }
 }
 
@@ -1608,22 +1392,6 @@ export class StreamingBackgroundRoundTransport implements LlmTransport<undefined
       beforeLength: history.length,
       afterLength: history.length,
     };
-  }
-
-  compactSummaryText(): string | undefined {
-    return undefined;
-  }
-
-  isContextOverflowError(error: string): boolean {
-    return error.includes("context overflow");
-  }
-
-  llmHistoryAsApiMessages(history: LlmMessage[]): JsonValue[] {
-    return history.map((message) => ({ role: message.role, content: message.content }));
-  }
-
-  llmSystemPromptsForExport(): JsonValue {
-    return {};
   }
 }
 
@@ -1834,22 +1602,6 @@ export class StreamingApprovalTransport implements LlmTransport<undefined, Scrip
       afterLength: history.length,
     };
   }
-
-  compactSummaryText(): string | undefined {
-    return undefined;
-  }
-
-  isContextOverflowError(error: string): boolean {
-    return error.includes("context overflow");
-  }
-
-  llmHistoryAsApiMessages(history: LlmMessage[]): JsonValue[] {
-    return history.map((message) => ({ role: message.role, content: message.content }));
-  }
-
-  llmSystemPromptsForExport(): JsonValue {
-    return {};
-  }
 }
 
 export class StreamingApprovalImageExecutor extends StreamingApprovalExecutor {
@@ -2025,22 +1777,6 @@ export class StreamingApprovalImageTransport implements LlmTransport<undefined, 
       afterLength: history.length,
     };
   }
-
-  compactSummaryText(): string | undefined {
-    return undefined;
-  }
-
-  isContextOverflowError(error: string): boolean {
-    return error.includes("context overflow");
-  }
-
-  llmHistoryAsApiMessages(history: LlmMessage[]): JsonValue[] {
-    return history.map((message) => ({ role: message.role, content: message.content }));
-  }
-
-  llmSystemPromptsForExport(): JsonValue {
-    return {};
-  }
 }
 
 export class StreamingApprovalGuidanceTransport implements LlmTransport<undefined, ScriptedState> {
@@ -2195,22 +1931,6 @@ export class StreamingApprovalGuidanceTransport implements LlmTransport<undefine
       afterLength: history.length,
     };
   }
-
-  compactSummaryText(): string | undefined {
-    return undefined;
-  }
-
-  isContextOverflowError(error: string): boolean {
-    return error.includes("context overflow");
-  }
-
-  llmHistoryAsApiMessages(history: LlmMessage[]): JsonValue[] {
-    return history.map((message) => ({ role: message.role, content: message.content }));
-  }
-
-  llmSystemPromptsForExport(): JsonValue {
-    return {};
-  }
 }
 
 export class StreamingCompactionTransport implements LlmTransport<undefined, ScriptedState> {
@@ -2249,11 +1969,16 @@ export class StreamingCompactionTransport implements LlmTransport<undefined, Scr
       return {
         eventStream: streamFromEvents([
           { kind: "assistant-chunk", text: "PARTIAL_BEFORE_COMPACT" },
-          { kind: "error", error: "context overflow: streaming too large" },
+          {
+            kind: "error",
+            error: "context overflow: streaming too large",
+            errorKind: "context-overflow",
+          },
         ]),
         completion: Promise.resolve({
           kind: "failure",
           error: "context overflow: streaming too large",
+          errorKind: "context-overflow",
           requestTrace: [{ mode: "streaming-compact-round-1" }],
         }),
       };
@@ -2309,22 +2034,6 @@ export class StreamingCompactionTransport implements LlmTransport<undefined, Scr
 
   finishCompaction(): void {
     this.resolveCompaction?.();
-  }
-
-  compactSummaryText(history: LlmMessage[]): string | undefined {
-    return compactSummaryFromHistory(history);
-  }
-
-  isContextOverflowError(error: string): boolean {
-    return error.includes("context overflow");
-  }
-
-  llmHistoryAsApiMessages(history: LlmMessage[]): JsonValue[] {
-    return history.map((message) => ({ role: message.role, content: message.content }));
-  }
-
-  llmSystemPromptsForExport(): JsonValue {
-    return {};
   }
 }
 

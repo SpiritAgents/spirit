@@ -1,0 +1,28 @@
+{
+  "name": "@spiritagent/provider-minimax",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MiniMax provider extension with multi-site routing, Anthropic Messages (@ai-sdk/minimax), in-band Web Search, and private video file upload",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node ../../../scripts/clean-package-dist.mjs && tsc -p tsconfig.build.json && vite build --config vite.backend.config.ts && node scripts/emit-extension.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@ai-sdk/anthropic": "4.0.78",
+    "@ai-sdk/minimax": "3.0.55",
+    "@spiritagent/provider": "workspace:*",
+    "ai": "7.0.137"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "typescript": "7.0.2",
+    "vite": "8.3.8",
+    "vitest": "^5.1.0"
+  },
+  "engines": {
+    "node": "26.13.0"
+  }
+}

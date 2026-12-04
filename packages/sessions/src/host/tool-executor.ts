@@ -1,8 +1,5 @@
 import {
   type DreamHostToolName,
-  type LlmTransportConfig,
-  type OpenAiModelCompatibilityProfile,
-  resolveOpenAiModelCompatibilityProfile,
   createLlmImageContentPart,
   createLlmVideoContentPart,
   createLlmTextContentPart,
@@ -91,7 +88,6 @@ export class DesktopToolExecutor {
   private readonly dreamToolMode: DesktopDreamToolMode | undefined;
   private readonly hostContributedToolsEnabled: boolean;
   private agentMode: DesktopAgentMode = "agent";
-  private activeModelCompatibilityProfile: OpenAiModelCompatibilityProfile | undefined;
   private approvalLevel: ApprovalLevel = "default";
   private readonly mcpUiOpener: McpUiOpener | undefined;
   private readonly automationTriggerContributions:
@@ -135,7 +131,6 @@ export class DesktopToolExecutor {
       },
       {
         mcp: createNoopMcpAdapter(),
-        getModelCompatibilityProfile: () => this.activeModelCompatibilityProfile,
         getApprovalLevel: () => this.approvalLevel,
         ...(options.fileChangeObserver ? { fileChangeObserver: options.fileChangeObserver } : {}),
         ...(options.dreamScope ? { dreamScope: options.dreamScope } : {}),
@@ -151,10 +146,6 @@ export class DesktopToolExecutor {
           : {}),
       },
     );
-  }
-
-  setActiveTransportConfig(config: LlmTransportConfig): void {
-    this.activeModelCompatibilityProfile = resolveOpenAiModelCompatibilityProfile(config as any);
   }
 
   setApprovalLevel(level: ApprovalLevel): void {

@@ -1,5 +1,6 @@
 import type { JsonObject, JsonValue } from "@spiritagent/agent-core";
 import {
+  localizeExtensionText,
   summarizeDeclaredExtensionContributionPoints,
   type HostInstalledExtension,
   type HostMarketplaceCatalogItem,
@@ -25,7 +26,7 @@ interface ExtensionManifestLike {
   activationEvents?: string[];
   requestedCapabilities?: string[];
   contributes?: {
-    desktop?: { css?: Array<{ path: string; media?: string }> };
+    ui?: { css?: Array<{ path: string; media?: string }> };
     cli?: {
       hooks?: Array<{
         slot: string;
@@ -55,10 +56,10 @@ function serializeExtensionContributes(
     return {};
   }
   const contributes = {
-    ...(item.desktop?.css?.length
+    ...(item.ui?.css?.length
       ? {
-          desktop: {
-            css: item.desktop.css.map((entry) => ({
+          ui: {
+            css: item.ui.css.map((entry) => ({
               path: entry.path,
               ...(entry.media ? { media: entry.media } : {}),
             })),
@@ -185,15 +186,18 @@ export function serializeMarketplaceSource(record: MarketplaceSourceRecord): Jso
 }
 
 /** Multi-source catalog row: registry entry fields plus install state. */
-export function serializeMarketplaceCatalogItem(item: MarketplaceCatalogItem): JsonObject {
+export function serializeMarketplaceCatalogItem(
+  item: MarketplaceCatalogItem,
+  locale?: string,
+): JsonObject {
   const { entry } = item;
   return {
     id: `${item.source.id}/${entry.name}`,
     sourceId: item.source.id,
     sourceName: item.source.name,
     name: entry.name,
-    displayName: entry.displayName,
-    description: entry.description,
+    displayName: localizeExtensionText(entry, entry.displayName, locale),
+    description: localizeExtensionText(entry, entry.description, locale),
     version: entry.version,
     ...(entry.author
       ? {
@@ -205,7 +209,11 @@ export function serializeMarketplaceCatalogItem(item: MarketplaceCatalogItem): J
         }
       : {}),
     ...(entry.category ? { category: entry.category } : {}),
-    ...(entry.keywords?.length ? { keywords: [...entry.keywords] } : {}),
+    ...(entry.keywords?.length
+      ? {
+          keywords: entry.keywords.map((keyword) => localizeExtensionText(entry, keyword, locale)),
+        }
+      : {}),
     ...(entry.homepage ? { homepage: entry.homepage } : {}),
     ...(entry.featured !== undefined ? { featured: entry.featured } : {}),
     reviewStatus: entry.reviewStatus,

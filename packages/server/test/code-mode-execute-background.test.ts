@@ -26,17 +26,35 @@ afterEach(async () => {
 });
 
 function chatCompletionResponse(message: Record<string, unknown>, finishReason: string): Response {
-  return new Response(
-    JSON.stringify({
-      id: "chatcmpl-cm-fixture",
-      object: "chat.completion",
-      created: 0,
-      model: "fixture-model",
-      choices: [{ index: 0, message, finish_reason: finishReason }],
-      usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 },
-    }),
-    { status: 200, headers: { "Content-Type": "application/json" } },
-  );
+  const delta: Record<string, unknown> = { role: "assistant" };
+  if (typeof message.content === "string") {
+    delta.content = message.content;
+  }
+  if (Array.isArray(message.tool_calls)) {
+    delta.tool_calls = message.tool_calls.map((tc, index) => ({
+      index,
+      ...(tc as Record<string, unknown>),
+    }));
+  }
+  const chunk1 = JSON.stringify({
+    id: "chatcmpl-cm-fixture",
+    object: "chat.completion.chunk",
+    created: 0,
+    model: "fixture-model",
+    choices: [{ index: 0, delta, finish_reason: null }],
+  });
+  const chunk2 = JSON.stringify({
+    id: "chatcmpl-cm-fixture",
+    object: "chat.completion.chunk",
+    created: 0,
+    model: "fixture-model",
+    choices: [{ index: 0, delta: {}, finish_reason: finishReason }],
+    usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 },
+  });
+  return new Response(`data: ${chunk1}\n\ndata: ${chunk2}\n\ndata: [DONE]\n\n`, {
+    status: 200,
+    headers: { "Content-Type": "text/event-stream" },
+  });
 }
 
 test("server runtime executes Code Mode scripts with lazy describe(), file reads, and unified execute background archiving", async () => {
@@ -57,9 +75,10 @@ test("server runtime executes Code Mode scripts with lazy describe(), file reads
       providers: [
         {
           id: "local-fixture",
-          apiBase: "http://127.0.0.1:1/v1",
-          apiKey: "fixture-key",
-          transportKind: "openai-compatible",
+          extensionId: "built-in/custom",
+          provider: "custom",
+          config: { protocol: "chat-completions", baseUrl: "http://127.0.0.1:1/v1" },
+          credentials: { apiKey: { value: "fixture-key" } },
           models: [{ name: "fixture-model" }],
         },
       ],

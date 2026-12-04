@@ -11,7 +11,7 @@ description: 智慧體可以呼叫的工具。有些僅在模型、插槽或模�
 | `create_file`     | 在工作區或 {{product.name|mdx}} 管理的規則／計畫／技能路徑內建立新檔案。詢問模式無法呼叫它                                                      |
 | `edit_file`       | 透過取代單一精確片段（`old_text` → `new_text`）編輯現有檔案。詢問模式無法呼叫它                                                                 |
 | `delete_file`     | 刪除現有檔案。詢問模式無法呼叫它                                                                                                                |
-| `apply_patch`     | 當模型和傳輸方式符合資格時（例如 OpenAI 提供的 GPT 模型）顯示；取代該路徑上的 `create_file` / `edit_file` / `delete_file`。詢問模式無法呼叫它 |
+| `apply_patch`     | 當模型已解析檔案宣告 `applyPatch: true` 時（例如支援的 OpenAI 模型）顯示；取代該路徑上的 `create_file` / `edit_file` / `delete_file`。詢問模式無法呼叫它 |
 | `glob`            | 透過 glob 尋找工作區路徑（遵循 `.gitignore`）                                                                                                   |
 | `grep`            | 使用 ripgrep 搜尋工作區檔案內容（預設遵循 `.gitignore`，除非設定 `include_ignored`）                                                            |
 | `ls`              | 列出單一目錄，非遞迴。路徑必須是絕對路徑                                                                                                        |
@@ -50,10 +50,9 @@ description: 智慧體可以呼叫的工具。有些僅在模型、插槽或模�
 
 ## 供應商工具 [#provider-tools]
 
-供應商可以暴露自己的工具——網路搜尋、程式碼解譯器等。有哪些工具取決於已連線供應商在 [config.json](../config.mdx) 中的宣告（由連線精靈寫入），而不是 {{product.name|mdx}} 的內建工具：沒有宣告工具的供應商就不會暴露任何工具。
+供應商擴充功能以兩種方式提供額外工具——不再有全域的 `agents.providerTools` 開關或請求範本 DSL：
 
-依宣告不同，一次呼叫要麼由上游在請求內執行，要麼由 {{product.name|mdx}} 依宣告發送 HTTP 執行並回填為工具結果。兩種形態的呈現都與 MCP 工具呼叫一致，執行階段也不會擅自改動宣告的參數。
+- **擴充功能內託管的 MCP 伺服器（主機執行型）** — 提供主機執行型搜尋 API 的供應商（如 DeepSeek、Kimi Code、Moonshot AI、階躍星辰、Z.ai、智譜 AI）會隨擴充功能內建 `extension` 傳輸的 [MCP](../customize/mcp.mdx) 伺服器，並以 `requiresProviderInstance` 控制可用性。只要該供應商至少有一個已設定憑證的執行個體，該 MCP 伺服器便會於工作區全域按需延遲載入，與目前啟用的模型無關（例如與其他供應商的模型對話時也能呼叫 Moonshot Search），並直接整合進標準 MCP 工具卡片、[核准](./approvals.mdx)與 Code Mode 體系。
+- **上游內建工具（in-band）** — 於上游模型請求內部執行的工具（例如阿里巴巴、Anthropic、ChatGPT、Meta、MiniMax、OpenAI、SpaceXSI 上的網路搜尋或程式碼解譯器，以及 Vercel AI Gateway 上的 Perplexity Search）由各供應商擴充功能在 `streamTurn` 中處理。開關依供應商執行個體儲存在連線設定（`config`）中，執行進度與結果會以具型別的供應商工具事件呈現於對話中。
 
-**設定 → Agents** 中的**供應商工具**開關（`agents.providerTools.enabled`，預設開啟）統一控制所有供應商原生工具。每家宣告了哪些工具請參閱[供應商](../providers.mdx)。
-
-獨立的搜尋連接器（例如透過 [MCP](../customize/mcp.mdx) 或內建[擴充功能](../customize/extensions.mdx)提供的 Exa）與供應商原生工具分開運作：它們作為 MCP 工具執行，不受目前啟用的模型供應商影響，也不受供應商工具開關控制。
+各內建供應商擴充功能貢獻的工具請參閱[供應商](../providers.mdx)。獨立的搜尋連接器（例如透過 [MCP](../customize/mcp.mdx) 或內建[擴充功能](../customize/extensions.mdx)提供的 Exa）維持作為標準 MCP 伺服器執行。

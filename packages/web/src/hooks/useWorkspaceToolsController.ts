@@ -400,7 +400,7 @@ export function useWorkspaceToolsController({
   useEffect(() => {
     workspaceToolsHostReadyRef.current = false;
     workspaceToolsHostRevisionRef.current = -1;
-    if (!runtimeApiReady || runtimeHostKind !== "electron") {
+    if (!runtimeApiReady || !runtimeHostKind) {
       return;
     }
     let disposed = false;
@@ -448,7 +448,7 @@ export function useWorkspaceToolsController({
   ]);
 
   useEffect(() => {
-    if (runtimeHostKind !== "electron" || !workspaceToolsHostReadyRef.current) {
+    if (!runtimeHostKind || !workspaceToolsHostReadyRef.current) {
       return;
     }
     const persistableTabs = workspaceToolTabs.filter(

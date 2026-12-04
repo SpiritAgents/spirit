@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 1,
+  "sourceId": "built-in",
+  "name": "tencent-tokenhub",
+  "version": "1.0.0",
+  "defaultLocale": "en",
+  "displayName": {
+    "message": "metadata.displayName"
+  },
+  "description": {
+    "message": "metadata.description"
+  },
+  "icon": "icon.svg",
+  "author": {
+    "name": "Spirit",
+    "email": "hi@spirit.dev",
+    "url": "https://spirit.dev"
+  },
+  "homepage": "https://spirit.dev",
+  "category": "providers",
+  "keywords": [
+    {
+      "message": "metadata.keywords.tencent"
+    },
+    {
+      "message": "metadata.keywords.tokenhub"
+    },
+    {
+      "message": "metadata.keywords.provider"
+    }
+  ],
+  "manifest": {
+    "supportedHosts": ["desktop", "cli"],
+    "activationEvents": [],
+    "requestedCapabilities": ["provider"],
+    "contributes": {
+      "providers": [
+        {
+          "id": "tencent-tokenhub",
+          "displayName": {
+            "message": "provider.displayName"
+          },
+          "icon": {
+            "type": "file",
+            "path": "provider-icon.svg",
+            "monochrome": false
+          },
+          "capabilities": ["chat", "jsonSchema", "catalog"],
+          "models": {
+            "catalog": true,
+            "manual": false
+          },
+          "credentialSlots": [
+            {
+              "key": "apiKey",
+              "envHint": "TENCENT_TOKENHUB_API_KEY",
+              "required": true
+            }
+          ],
+          "configSchema": {
+            "type": "object",
+            "properties": {
+              "site": {
+                "type": "string",
+                "enum": ["cn", "intl"],
+                "default": "cn"
+              },
+              "baseUrl": {
+                "type": "string",
+                "format": "url"
+              }
+            },
+            "additionalProperties": false
+          },
+          "connectForm": {
+            "fields": [
+              {
+                "key": "site",
+                "kind": "select",
+                "target": "config",
+                "label": {
+                  "message": "provider.fields.site.label"
+                },
+                "description": {
+                  "message": "provider.fields.site.description"
+                },
+                "required": true,
+                "default": "cn",
+                "options": [
+                  {
+                    "value": "cn",
+                    "label": {
+                      "message": "provider.fields.site.options.cn"
+                    }
+                  },
+                  {
+                    "value": "intl",
+                    "label": {
+                      "message": "provider.fields.site.options.intl"
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "apiKey",
+                "kind": "secret",
+                "target": "credential",
+                "label": {
+                  "message": "provider.fields.apiKey.label"
+                },
+                "description": {
+                  "message": "provider.fields.apiKey.description"
+                },
+                "placeholder": {
+                  "message": "provider.fields.apiKey.placeholder"
+                },
+                "required": true,
+                "envHint": "TENCENT_TOKENHUB_API_KEY",
+                "helpUrl": "https://console.cloud.tencent.com"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

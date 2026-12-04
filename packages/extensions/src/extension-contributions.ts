@@ -60,6 +60,12 @@ export interface HostExtensionInstructionContributions {
 
 export interface HostExtensionInstructionContributionOptions {
   loadSecret?: (extensionId: string, key: string) => Promise<string | undefined>;
+  /**
+   * Optional predicate checked for `contributes.mcp[]` entries that declare
+   * `requiresProviderInstance`; when omitted or returning false, those MCP
+   * servers are not exposed.
+   */
+  isProviderInstanceConfigured?: (extensionId: string, providerId: string) => boolean;
 }
 
 export async function collectEnabledExtensionInstructionContributions(
@@ -100,6 +106,7 @@ export interface HostExtensionMcpContributionSummary {
   name: string;
   displayName: string;
   transport: "stdio" | "http" | "extension";
+  requiresProviderInstance?: string;
 }
 
 export interface HostExtensionHookContributionSummary {
@@ -184,7 +191,20 @@ async function collectExtensionMcpContribution(
     return;
   }
 
+  const declaredByName = new Map(
+    (extension.manifest.contributes?.mcp ?? []).map((entry) => [entry.name, entry] as const),
+  );
+
   for (const [name, server] of Object.entries(parsed.servers)) {
+    const declared = declaredByName.get(name);
+    if (declared?.requiresProviderInstance) {
+      const configured =
+        options.isProviderInstanceConfigured?.(extension.id, declared.requiresProviderInstance) ===
+        true;
+      if (!configured) {
+        continue;
+      }
+    }
     if (name in merged.servers) {
       log?.(`[extensions] shadowed mcp server name=${name} kept=existing ignored=${extension.id}`);
       continue;
@@ -201,7 +221,7 @@ async function collectExtensionMcpContribution(
       );
       ownership[name] = {
         extensionId: extension.id,
-        viewIds: (extension.manifest.contributes?.desktop?.views ?? []).map((view) => view.id),
+        viewIds: (extension.manifest.contributes?.ui?.views ?? []).map((view) => view.id),
       };
     } catch (error) {
       log?.(

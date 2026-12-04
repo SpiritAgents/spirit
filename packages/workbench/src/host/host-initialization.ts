@@ -72,6 +72,7 @@ export interface HostInitializationContext {
   loadDesktopPlanSnapshot(planPath: string, existsHint?: boolean): Promise<PlanSnapshot>;
   /** Fires once per full (re)initialization, after the workspace root lands in state. */
   evaluateWorkspaceTasksTrust(reason: string): void;
+  clearCodeCompletionState?(workspaceRoot: string): void;
 }
 
 export async function ensureInitializedCommand(
@@ -211,7 +212,11 @@ export async function ensureInitializedCommand(
     ctx.setLastRuntimeError("");
     ctx.setToolExecutor(undefined);
     if (previousWorkspaceRoot) {
-      clearCodeCompletionStateForWorkspace(previousWorkspaceRoot);
+      if (ctx.clearCodeCompletionState) {
+        ctx.clearCodeCompletionState(previousWorkspaceRoot);
+      } else {
+        clearCodeCompletionStateForWorkspace(previousWorkspaceRoot);
+      }
     }
     ctx.sessionRegistry().clearForWorkspaceSwitch(workspaceRoot);
     ctx.resetStreamingPlacementState(true);

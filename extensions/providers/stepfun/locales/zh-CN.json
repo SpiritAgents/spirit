@@ -1,0 +1,42 @@
+{
+  "metadata": {
+    "displayName": "阶跃星辰",
+    "description": "通过阶跃星辰 API 使用 Step 模型。",
+    "keywords": {
+      "stepfun": "stepfun",
+      "multimodal": "多模态",
+      "provider": "提供商"
+    }
+  },
+  "provider": {
+    "displayName": "阶跃星辰",
+    "fields": {
+      "billingPlan": {
+        "label": "计费方案",
+        "description": "选择标准按量计费端点或 Step Plan。",
+        "options": {
+          "standard": "标准方案",
+          "stepPlan": "Step Plan"
+        }
+      },
+      "site": {
+        "label": "API 区域",
+        "description": "选择 StepFun 的区域接口端点。",
+        "options": {
+          "intl": "国际站（api.stepfun.ai）",
+          "cn": "中国站（api.stepfun.com）"
+        }
+      },
+      "apiKey": {
+        "label": "API 密钥",
+        "description": "你的 StepFun API 密钥。",
+        "placeholder": "sk-"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "StepFun 搜索"
+    }
+  }
+}

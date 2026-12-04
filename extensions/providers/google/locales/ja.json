@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Google",
+    "description": "Google API で Gemini モデルを使用します。",
+    "keywords": {
+      "google": "google",
+      "gemini": "gemini",
+      "provider": "プロバイダー"
+    }
+  },
+  "provider": {
+    "displayName": "Google",
+    "fields": {
+      "apiKey": {
+        "label": "API キー",
+        "description": "Google AI Studio (Gemini) API キーを入力します。",
+        "placeholder": "AIza"
+      }
+    }
+  }
+}

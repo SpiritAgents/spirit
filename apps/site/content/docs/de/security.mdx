@@ -8,14 +8,12 @@ description: Schlüsselbund, Genehmigungen, Workspace-Vertrauen, Remote-Steuerun
 
 Der Betriebssystem-Schlüsselbund ist der Standardspeicher für Anbieter-API-Schlüssel, Bedrock-/Vertex-Zugangsdaten, **ChatGPT-OAuth**-Bundles und Erweiterungsgeheimnisse (einschließlich OAuth-Tokens für integrierte Konnektoren wie GitHub, Exa, Linear, Notion und Vercel). Der Dienstname ist `{{product.name}}`.
 
-- Vom Verbindungsassistenten geschriebene Anbieterschlüssel verwenden `provider::{id}` – eines pro Anbietereintrag in `config.json`.
-- Zusammengesetzte Zugangsdaten-Slots (wie Bedrock IAM oder ein Vertex-Dienstkonto) verwenden `provider::{id}::{slot}`.
-- **ChatGPT OAuth** speichert sein erneuerbares OAuth-Bundle unter `provider::{id}::oauth`.
+- Vom Verbindungs- oder Autorisierungsablauf geschriebene Anbieter-Zugangsdaten verwenden `provider::{id}::{slot}` (zum Beispiel `provider::{id}::apiKey` für API-Schlüssel, `provider::{id}::oauth` für **ChatGPT OAuth** sowie einzelne Slot-Einträge für zusammengesetzte Zugangsdaten wie Bedrock IAM oder ein Vertex-Dienstkonto).
 - Erweiterungsgeheimnisse verwenden `extension::{extensionId}::secret::{slot}`.
 
 Große Geheimnisse können im Schlüsselbund aufgeteilt werden.
 
-`config.json` enthält standardmäßig Anbietereinträge und Modellreferenzen, keine Geheimnisse – explizite Zugangsdatenkanäle werden jedoch unterstützt, wenn sie bewusst konfiguriert werden: eine Umgebungsvariablenreferenz (`apiKeyEnv` / `env`), eine externe Schlüsselbund-Referenz (`apiKeyKeyring` / `keyring`) oder ein Klartext-Fluchtventil (`apiKey` / `value`, nicht empfohlen). Siehe [Konfiguration](./config.mdx).
+`config.json` enthält standardmäßig Anbietereinträge und Modellreferenzen, keine Geheimnisse – explizite Zugangsdatenkanäle unter `credentials.<slot>` werden jedoch unterstützt, wenn sie bewusst konfiguriert werden: eine Umgebungsvariablenreferenz (`credentials.<slot>.env`), eine externe Schlüsselbund-Referenz (`credentials.<slot>.keyring`) oder ein Klartext-Fluchtventil (`credentials.<slot>.value`, nicht empfohlen). Siehe [Konfiguration](./config.mdx).
 
 Geheimnisse werden niemals in Snapshots, Broadcasts, Protokolle oder Domain-Fehler-Payloads geschrieben.
 

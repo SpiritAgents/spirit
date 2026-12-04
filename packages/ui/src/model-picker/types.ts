@@ -1,37 +1,56 @@
-/* Minimal structural types for the model picker family. Hosts pass their richer snapshot
- * objects; structural typing bridges them. Enum-shaped types mirror agent-core's wire
- * vocabulary (model-service-tier, model-effort, reasoning-effort) — keep them aligned. */
+/* Neutral structural types for the model picker family. Hosts pass their resolved model
+ * profiles; no provider-specific wire shapes appear on this boundary. */
 
 export type ModelRef = { providerId: string; name: string };
 
-export type ModelServiceTier = "auto" | "default" | "flex" | "fast" | "priority" | "ultrafast";
+/** Canonical unified effort tokens (merges legacy reasoningEffort and output effort). */
+export const EFFORT_TOKENS = [
+  "default",
+  "none",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+] as const;
 
-/** Literal `serviceTiers` map form; the picker reads only `maxInputTokens` per tier. */
-export type ModelServiceTierDeclaration = {
-  maxInputTokens?: number;
-};
+export type EffortToken = (typeof EFFORT_TOKENS)[number];
 
-/** Declared `serviceTiers` block: either the simple tier-name list or the literal wire map. */
-export type ModelServiceTiersDeclaration =
-  | readonly ModelServiceTier[]
-  | Record<string, ModelServiceTierDeclaration>;
+export type ModelEffortSelection = EffortToken;
 
-/** Generic picker selection value: reasoning-effort ids are free-form strings from catalogs. */
-export type ModelEffortSelection = string;
-
-/** agent-core MODEL_OUTPUT_EFFORT_TOKENS vocabulary ("output" semantics family); keep aligned. */
-export type ModelOutputEffort = "low" | "medium" | "high" | "xhigh" | "max";
-export type ModelOutputEffortSelection = ModelOutputEffort | "default";
-
-export type ModelReasoningMode = "standard" | "pro";
+export type ModelServiceTier = string;
 
 export type ModelCapability = string;
 
-/** Thinking-switch declaration subset the picker controls read. */
-export type ThinkingSwitchControlDeclaration = {
-  defaultState?: "on" | "off";
-  offBlockedEfforts?: readonly string[];
+/** Neutral thinking control metadata declared in a model profile. */
+export type ModelThinkingProfile =
+  | {
+      switchable: true;
+      defaultState?: "on" | "off";
+      blockedEfforts?: readonly EffortToken[];
+    }
+  | {
+      always: true;
+    };
+
+/** Neutral service tier declaration (wire mapping stays private to the provider extension). */
+export type ModelServiceTierProfile = {
+  id: string;
+  /** Inclusive maximum request input tokens for which this tier is available. */
+  maxInputTokens?: number;
 };
+
+/** Neutral effort declaration in a model profile. */
+export type ModelEffortProfile = {
+  values: readonly EffortToken[];
+  /** Display hint only; `"default"` or omitted never transmits an effort value automatically. */
+  default?: EffortToken;
+};
+
+export type ModelProfileSource = "user" | "catalog" | "described" | "unknown";
+
+export type ModelKnobValidationField = "effort" | "thinkingEnabled" | "serviceTier" | "mode";
 
 export type ModelCatalogVideoDurationPricing = {
   resolution: string;
@@ -52,26 +71,39 @@ export type ModelCatalogPricing = {
   videoDurationPricing?: ModelCatalogVideoDurationPricing[];
 };
 
-/** Catalog-listing entry subset the picker reads (display + controls + detail fields). */
+/** Neutral objective capabilities and host-visible semantics produced by a provider extension. */
+export type ModelPickerProfile = {
+  name?: string;
+  displayName?: string;
+  description?: string;
+  capabilities?: readonly ModelCapability[];
+  contextLength?: number;
+  outputLimit?: number;
+  effort?: ModelEffortProfile;
+  thinking?: ModelThinkingProfile;
+  serviceTiers?: readonly ModelServiceTierProfile[];
+  modes?: readonly string[];
+  applyPatch?: boolean;
+  dataPolicy?: "standard" | "contributor";
+  audioInputSupport?: "partial";
+  pricing?: ModelCatalogPricing;
+};
+
+/** Catalog-listing entry subset the picker reads (display + neutral profile + detail fields). */
 export type ModelCatalogEntry = {
   id: string;
   baseModelId?: string;
   displayName?: string;
   description?: string;
   pricing?: ModelCatalogPricing;
-  capabilities?: ModelCapability[];
-  supportedReasoningEfforts?: string[];
-  effortSemantics?: "output";
-  supportedEfforts?: ModelOutputEffort[];
-  defaultEffort?: ModelOutputEffort;
+  capabilities?: readonly ModelCapability[];
+  effort?: ModelEffortProfile;
+  thinking?: ModelThinkingProfile;
+  serviceTiers?: readonly ModelServiceTierProfile[];
+  modes?: readonly string[];
   contextLength?: number;
   outputLimit?: number;
   maxCompletionTokens?: number;
-  supportsThinkingType?: "only";
-  supportsThinkingSwitch?: boolean;
-  thinkingSwitch?: ThinkingSwitchControlDeclaration;
-  serviceTiers?: ModelServiceTiersDeclaration;
-  upstreamProvider?: string;
   architecture?: {
     modality?: string;
     tokenizer?: string;
@@ -95,44 +127,51 @@ export type ModelCatalogEntry = {
 
 export type ModelCatalogHint = {
   providerId: string;
-  apiBase: string;
+  apiBase?: string;
   modelIds: string[];
   modelCatalog?: ModelCatalogEntry[];
   fetchedAtUnixMs?: number;
 };
 
-/** Provider entry subset the picker grouping reads. */
-export type ProviderEntryMeta = { id: string; label?: string };
+/** Provider instance metadata the picker grouping reads. */
+export type ProviderEntryMeta = {
+  id: string;
+  label?: string;
+  displayName?: string;
+  iconDataUrl?: string;
+  iconMonochrome?: boolean;
+  status?: "ready" | "unavailable";
+};
 
-/** Picker row data delivered by the host snapshot (`config.providerPickerPresets`). */
-export type ProviderPickerPresetRow = {
+/** Provider catalog row metadata (display name + icon + ordering). */
+export type ProviderPickerCatalogRow = {
   id: string;
   label: string;
   featured?: boolean;
+  iconDataUrl?: string;
+  iconMonochrome?: boolean;
 };
 
-/** Model profile subset the picker reads; host snapshot profiles satisfy this structurally. */
+/** Model profile subset the picker reads; host snapshot and inspected instances satisfy this. */
 export type ModelPickerModelProfile = {
   providerId: string;
   ref: ModelRef;
   name: string;
+  displayName?: string;
   apiBase?: string;
-  reasoningEffort?: string;
-  reasoningMode?: ModelReasoningMode;
-  serviceTier?: ModelServiceTier;
-  serviceTiers?: ModelServiceTiersDeclaration;
-  supportedReasoningEfforts?: string[];
-  effortSemantics?: "output";
-  effort?: ModelOutputEffortSelection;
-  supportedEfforts?: ModelOutputEffort[];
-  defaultEffort?: ModelOutputEffort;
-  supportedReasoningModes?: ModelReasoningMode[];
-  capabilities?: ModelCapability[];
-  supportsThinkingType?: "only";
-  supportsThinkingSwitch?: boolean;
-  thinkingSwitch?: ThinkingSwitchControlDeclaration;
+  /** Resolved neutral profile (`undefined` when capabilities are explicitly unknown). */
+  profile?: ModelPickerProfile;
+  profileSource?: ModelProfileSource;
+  delisted?: boolean;
+  knobsError?: string;
+  knobsErrorField?: ModelKnobValidationField;
+  /** User-selected unified semantic knobs. */
+  effort?: EffortToken;
   thinkingEnabled?: boolean;
-  hasProviderTools?: boolean;
+  serviceTier?: string;
+  mode?: string;
+  /** Optional flat objective fields when not nested under `profile`. */
+  capabilities?: readonly ModelCapability[];
   contextLength?: number;
   outputLimit?: number;
 };

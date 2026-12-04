@@ -7,8 +7,7 @@ import { llmMessageTextContent } from "@spiritagent/agent-core";
 import type { AuthState } from "./auth/auth-state.js";
 import { buildAuthMethods } from "./auth/build-auth-methods.js";
 import { TERMINAL_AUTH_METHOD_ID } from "./auth/constants.js";
-import { canCreateSession } from "./auth/session-auth.js";
-import { hasResolvableCredentials } from "@spiritagent/config/credentials";
+import { canCreateSessionAsync, hasResolvableCredentialsAsync } from "./auth/session-auth.js";
 import {
   mapRuntimeEventToUpdate,
   createEventMapperState,
@@ -78,7 +77,7 @@ export class SpiritAcpAgent implements acp.Agent {
   }
 
   async newSession(params: schema.NewSessionRequest): Promise<schema.NewSessionResponse> {
-    if (!canCreateSession(this.config, this.authState)) {
+    if (!(await canCreateSessionAsync(this.config, this.authState))) {
       throw RequestError.authRequired(
         undefined,
         "Authentication required before creating a session",
@@ -145,7 +144,7 @@ export class SpiritAcpAgent implements acp.Agent {
       );
     }
 
-    if (!hasResolvableCredentials(this.config.spiritDataDir)) {
+    if (!(await hasResolvableCredentialsAsync(this.config.spiritDataDir))) {
       throw RequestError.authRequired(
         { reason: "missing_credentials" },
         "Provider credentials are not configured. Run setup in the terminal first.",
@@ -156,7 +155,9 @@ export class SpiritAcpAgent implements acp.Agent {
   }
 
   async loadSession(params: schema.LoadSessionRequest): Promise<schema.LoadSessionResponse> {
-    if (!canCreateSession(this.config, this.authState)) throw RequestError.authRequired();
+    if (!(await canCreateSessionAsync(this.config, this.authState))) {
+      throw RequestError.authRequired();
+    }
     this.loadingSessions.add(params.sessionId);
     try {
       const result = await this.sessionManager.loadSession(

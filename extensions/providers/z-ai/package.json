@@ -1,0 +1,28 @@
+{
+  "name": "@spiritagent/provider-z-ai",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Z.ai provider extension with Standard and GLM Coding Plan routing, live model catalog, and Z.ai Search MCP",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node ../../../scripts/clean-package-dist.mjs && tsc -p tsconfig.build.json && vite build --config vite.backend.config.ts && node scripts/emit-extension.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@ai-sdk/openai-compatible": "3.0.67",
+    "@modelcontextprotocol/server": "2.4.0",
+    "@spiritagent/provider": "workspace:*",
+    "ai": "7.0.137"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "typescript": "7.0.2",
+    "vite": "8.3.8",
+    "vitest": "^5.1.0"
+  },
+  "engines": {
+    "node": "26.13.0"
+  }
+}

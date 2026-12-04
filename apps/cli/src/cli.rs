@@ -1,43 +1,38 @@
 use anyhow::{Context, Result, anyhow};
 use rust_i18n::t;
+use serde_json::{Map, Number, Value};
+use std::collections::BTreeMap;
 use std::fs;
+use std::io::{self, Write};
 use std::{env, path::PathBuf};
 
 use crate::{
     adapters::{DefaultAppPaths, JsonConfigStore},
-    daemon::{DaemonRuntime, config::call_config_rpc},
+    daemon::DaemonRuntime,
+    host_protocol::{
+        ConnectFormFieldKind, ConnectFormFieldTarget, EFFORT_TOKENS, ProviderAuthBeginRequest,
+        ProviderAuthPollRequest, ProviderAuthorizationStep, ProviderConnectRequest,
+        ProviderContributionSummary, ProviderInspectedInstance, ProviderInspectedModel,
+        ProviderModelIntent, ProviderModelsAddRequest, ProviderUpdateInstanceRequest,
+        SetActiveModelOption, is_connect_form_field_visible, normalize_effort_token,
+    },
     mcp::{example_github_mcp_config, user_mcp_config_path, workspace_mcp_config_path},
-    model_registry::{AppConfig, ModelProfile, ModelRef},
+    model_registry::{AppConfig, CredentialSlot, ModelRef},
     ports::{AppPaths, ConfigStore},
 };
 
-const ENV_API_KEY: &str = "SPIRIT_API_KEY";
-
-use crate::daemon::params::compact_json;
-
 pub struct ModelAddCommand {
     pub name: String,
-    pub api_base: Option<String>,
-    /// Preset id from the presets manifest (`provider_presets`), or `custom`.
+    /// Provider contribution ID, `extensionId::providerId`, or existing instance ID.
     pub provider: Option<String>,
-    pub transport_kind: Option<String>,
-    pub reasoning_effort: Option<String>,
+    /// Repeatable generic `--option key=value` settings for `connectForm`.
+    pub options: Vec<String>,
+    /// Repeatable `--credential-env slot=ENV_VAR` channel bindings (no plaintext secrets in flags).
+    pub credential_envs: Vec<String>,
+    /// Unified effort token (`default | none | minimal | low | medium | high | xhigh | max`).
     pub effort: Option<String>,
     pub capabilities: Vec<String>,
     pub context_length: Option<u64>,
-    pub key: Option<String>,
-    pub azure_resource_name: Option<String>,
-    pub provider_site: Option<String>,
-    pub billing_plan: Option<String>,
-    /// `{workspaceId}` template value (e.g. Alibaba MaaS business space id).
-    pub workspace_id: Option<String>,
-    pub vertex_project: Option<String>,
-    pub vertex_location: Option<String>,
-    pub vertex_client_email: Option<String>,
-    pub vertex_private_key: Option<String>,
-    pub aws_region: Option<String>,
-    pub aws_access_key_id: Option<String>,
-    pub aws_secret_access_key: Option<String>,
 }
 
 pub enum ModelCommand {
@@ -174,154 +169,490 @@ pub enum ExtensionMarketplaceCommand {
     },
 }
 
+pub fn parse_key_value_option(raw: &str) -> Result<(String, String)> {
+    let Some((key, value)) = raw.split_once('=') else {
+        return Err(anyhow!(
+            "{}",
+            t!("cli.model.error.option_invalid", raw = raw)
+        ));
+    };
+    let key = key.trim();
+    if key.is_empty() {
+        return Err(anyhow!(
+            "{}",
+            t!("cli.model.error.option_invalid", raw = raw)
+        ));
+    }
+    Ok((key.to_string(), value.to_string()))
+}
+
+pub fn parse_credential_env_option(raw: &str) -> Result<(String, String)> {
+    let Some((slot, env_var)) = raw.split_once('=') else {
+        return Err(anyhow!(
+            "{}",
+            t!("cli.model.error.credential_env_invalid", raw = raw)
+        ));
+    };
+    let slot = slot.trim();
+    let env_var = env_var.trim();
+    if slot.is_empty() || env_var.is_empty() {
+        return Err(anyhow!(
+            "{}",
+            t!("cli.model.error.credential_env_invalid", raw = raw)
+        ));
+    }
+    Ok((slot.to_string(), env_var.to_string()))
+}
+
+pub fn coerce_option_value(raw: &str, kind: Option<ConnectFormFieldKind>) -> Result<Value> {
+    match kind {
+        Some(ConnectFormFieldKind::Boolean) => match raw.trim().to_ascii_lowercase().as_str() {
+            "true" | "1" | "yes" | "on" => Ok(Value::Bool(true)),
+            "false" | "0" | "no" | "off" => Ok(Value::Bool(false)),
+            _ => Err(anyhow!("invalid boolean option value: {raw}")),
+        },
+        Some(ConnectFormFieldKind::Number) => {
+            let trimmed = raw.trim();
+            if let Ok(i) = trimmed.parse::<i64>() {
+                Ok(Value::Number(Number::from(i)))
+            } else {
+                let f = trimmed
+                    .parse::<f64>()
+                    .map_err(|_| anyhow!("invalid numeric option value: {raw}"))?;
+                Number::from_f64(f)
+                    .map(Value::Number)
+                    .ok_or_else(|| anyhow!("invalid numeric option value: {raw}"))
+            }
+        }
+        _ => Ok(Value::String(raw.to_string())),
+    }
+}
+
+fn format_inspected_model_status(
+    instance: &ProviderInspectedInstance,
+    model: &ProviderInspectedModel,
+) -> String {
+    let mut tags = Vec::new();
+    if instance.status == "unavailable" {
+        let reason = instance
+            .unavailable_reason
+            .as_deref()
+            .unwrap_or("unavailable");
+        tags.push(t!("cli.model.status.unavailable", reason = reason).into_owned());
+    }
+    if model.delisted {
+        tags.push(t!("cli.model.status.delisted").into_owned());
+    }
+    if model.profile_source == "unknown" {
+        tags.push(t!("cli.model.status.unknown").into_owned());
+    }
+    if tags.is_empty() {
+        String::new()
+    } else {
+        format!(" [{}]", tags.join(", "))
+    }
+}
+
+fn format_inspected_model_knobs(model: &ProviderInspectedModel) -> String {
+    let mut parts = Vec::new();
+    if let Some(effort) = model.selection.effort.as_deref() {
+        parts.push(format!("effort={effort}"));
+    }
+    if let Some(thinking) = model.selection.thinking_enabled {
+        parts.push(format!("thinking={}", if thinking { "on" } else { "off" }));
+    }
+    if let Some(tier) = model.selection.service_tier.as_deref() {
+        parts.push(format!("serviceTier={tier}"));
+    }
+    if let Some(mode) = model.selection.mode.as_deref() {
+        parts.push(format!("mode={mode}"));
+    }
+    if let Some(err) = model.knobs_error.as_deref() {
+        parts.push(format!("error={err}"));
+    }
+    if parts.is_empty() {
+        t!("cli.common.unset").into_owned()
+    } else {
+        parts.join(", ")
+    }
+}
+
+fn format_inspected_model_capabilities(model: &ProviderInspectedModel) -> String {
+    match model.profile.as_ref() {
+        Some(profile) if !profile.capabilities.is_empty() => profile.capabilities.join(", "),
+        _ => t!("cli.model.status.unknown").into_owned(),
+    }
+}
+
+fn print_inspected_instances_models(instances: &[ProviderInspectedInstance]) {
+    for instance in instances {
+        for model in &instance.models {
+            println!(
+                "{}",
+                t!(
+                    "cli.model.list_entry",
+                    name = model.name,
+                    provider_id = instance.id,
+                    status = format_inspected_model_status(instance, model),
+                    knobs = format_inspected_model_knobs(model),
+                    capabilities = format_inspected_model_capabilities(model),
+                )
+            );
+        }
+    }
+}
+
+fn prompt_secret_from_stdin(label: &str) -> Result<String> {
+    eprint!("{}", t!("cli.model.prompt_credential", label = label));
+    io::stderr().flush()?;
+    let mut input = String::new();
+    io::stdin()
+        .read_line(&mut input)
+        .context(t!("cli.model.api_key_read_failed").into_owned())?;
+    let trimmed = input.trim().to_string();
+    if trimmed.is_empty() {
+        return Err(anyhow!(
+            "{}",
+            t!("form.model.validation.field_required", label = label)
+        ));
+    }
+    Ok(trimmed)
+}
+
+fn run_cli_headless_authorization(
+    runtime: &mut DaemonRuntime,
+    contribution: &ProviderContributionSummary,
+    config: &Map<String, Value>,
+) -> Result<(String, Option<Map<String, Value>>)> {
+    let begun = runtime.provider_auth_begin(&ProviderAuthBeginRequest {
+        extension_id: contribution.extension_id.clone(),
+        provider_id: contribution.provider_id.clone(),
+        config: (!config.is_empty()).then(|| config.clone()),
+        loopback_available: Some(true),
+        ..ProviderAuthBeginRequest::default()
+    })?;
+
+    let session_id = begun.session_id.clone();
+    let instance_id = begun.instance_id.clone();
+    let mut status = begun.status;
+    let mut step = begun.step;
+    let mut config_patch = begun.config_patch;
+
+    loop {
+        if let Some(current_step) = step.as_ref() {
+            match current_step {
+                ProviderAuthorizationStep::OpenUrl { url, message, .. } => {
+                    if let Some(msg) = message.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                        println!("{msg}");
+                    }
+                    println!("{}", t!("cli.model.auth.open_url", url = url));
+                    let _ = crate::daemon::config::open_url_in_os(url);
+                }
+                ProviderAuthorizationStep::DeviceCode {
+                    verification_url,
+                    user_code,
+                    message,
+                    ..
+                } => {
+                    if let Some(msg) = message.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                        println!("{msg}");
+                    }
+                    println!(
+                        "{}",
+                        t!(
+                            "cli.model.auth.device_code",
+                            url = verification_url,
+                            code = user_code
+                        )
+                    );
+                }
+                ProviderAuthorizationStep::Completed {
+                    config_patch: step_patch,
+                    ..
+                } => {
+                    if config_patch.is_none() {
+                        config_patch = step_patch.clone();
+                    }
+                    return Ok((instance_id, config_patch));
+                }
+                ProviderAuthorizationStep::Failed { message, .. } => {
+                    return Err(anyhow!("{message}"));
+                }
+            }
+        }
+
+        match status.as_str() {
+            "completed" => return Ok((instance_id, config_patch)),
+            "failed" => return Err(anyhow!("provider authorization failed")),
+            "cancelled" => return Err(anyhow!("provider authorization cancelled")),
+            _ => {
+                println!("{}", t!("cli.model.auth.waiting"));
+                let polled = match runtime.provider_auth_poll(&ProviderAuthPollRequest {
+                    session_id: session_id.clone(),
+                    advance: Some(true),
+                }) {
+                    Ok(resp) => resp,
+                    Err(err) => {
+                        let _ = runtime.provider_auth_cancel(&session_id);
+                        return Err(err);
+                    }
+                };
+                status = polled.status;
+                step = polled.step;
+                if polled.config_patch.is_some() {
+                    config_patch = polled.config_patch;
+                }
+            }
+        }
+    }
+}
+
+fn find_catalog_contribution<'a>(
+    catalog: &'a [ProviderContributionSummary],
+    selector: &str,
+) -> Option<&'a ProviderContributionSummary> {
+    let trimmed = selector.trim();
+    if let Some((ext_id, prov_id)) = trimmed.split_once("::") {
+        return catalog
+            .iter()
+            .find(|c| c.extension_id == ext_id.trim() && c.provider_id == prov_id.trim());
+    }
+    catalog
+        .iter()
+        .find(|c| c.provider_id == trimmed || c.extension_id == trimmed)
+}
+
 pub fn handle_model_cli(action: ModelCommand) -> Result<()> {
     let config_store = JsonConfigStore;
-    let mut cfg = config_store.load()?;
+    let workspace_root = env::current_dir()?;
 
     match action {
         ModelCommand::List => {
-            println!(
-                "{}",
-                t!("cli.model.current", model = cfg.active_model_name())
-            );
+            let mut runtime = DaemonRuntime::new_host_only(workspace_root)?;
+            let listed = runtime.provider_list_instances(None)?;
+            let current_display = listed
+                .active_model
+                .as_ref()
+                .map(|m| format!("{}::{}", m.provider_id, m.name))
+                .unwrap_or_else(|| t!("cli.common.unset").into_owned());
+            println!("{}", t!("cli.model.current", model = current_display));
             println!("{}", t!("cli.model.list_header"));
-            for model in cfg.flatten_models() {
-                let key_saved = model_key_resolves(&model);
-                let (effort_label, effort) = model_effort_display(&model);
-                println!(
-                    "{}",
-                    t!(
-                        "cli.model.list_entry",
-                        name = model.name,
-                        provider_id = model.provider_id,
-                        api_base = model.api_base,
-                        effort_label = effort_label,
-                        effort = effort,
-                        capabilities = format_model_capabilities(&model),
-                        key_status = common_key_status(key_saved),
-                    )
-                );
-            }
+            print_inspected_instances_models(&listed.instances);
         }
         ModelCommand::Add(add) => {
             let ModelAddCommand {
                 name,
-                api_base,
                 provider,
-                transport_kind,
-                reasoning_effort,
+                options,
+                credential_envs,
                 effort,
                 capabilities,
                 context_length,
-                key,
-                azure_resource_name,
-                provider_site,
-                billing_plan,
-                workspace_id,
-                vertex_project,
-                vertex_location,
-                vertex_client_email,
-                vertex_private_key,
-                aws_region,
-                aws_access_key_id,
-                aws_secret_access_key,
             } = *add;
-            if cfg.has_model_name(&name) {
-                println!("{}", t!("cli.model.already_exists", name = name));
-            } else {
-                let workspace_root = env::current_dir()?;
-                let request = compact_json(serde_json::json!({
-                    "name": name,
-                    "apiBase": api_base.unwrap_or_default(),
-                    "apiKey": key.unwrap_or_default(),
-                    "provider": provider,
-                    "transportKind": transport_kind,
-                    "reasoningEffort": reasoning_effort,
-                    "effort": effort,
-                    "capabilities": capabilities,
-                    "contextLength": context_length,
-                    "azureResourceName": azure_resource_name,
-                    "siteId": provider_site,
-                    "billingPlanId": billing_plan,
-                    "workspaceId": workspace_id,
-                    "vertexProject": vertex_project,
-                    "vertexLocation": vertex_location,
-                    "vertexClientEmail": vertex_client_email,
-                    "vertexPrivateKey": vertex_private_key,
-                    "awsRegion": aws_region,
-                    "accessKeyId": aws_access_key_id,
-                    "secretAccessKey": aws_secret_access_key,
-                }));
-                let updated = call_config_rpc(
-                    &workspace_root,
-                    "host.addModel",
-                    serde_json::json!({
-                        "workspaceRoot": workspace_root.to_string_lossy(),
-                        "request": request
-                    }),
-                )?;
-                cfg = serde_json::from_value(updated)?;
-                let entry_id = cfg.active_model.provider_id.clone();
-                let model_ref = ModelRef {
-                    provider_id: entry_id.clone(),
-                    name: name.clone(),
-                };
-                let api_base = cfg
-                    .resolve_model_profile(&model_ref)
-                    .map(|profile| profile.api_base.clone())
-                    .unwrap_or_default();
-                println!("{}", t!("cli.model.added_and_active", name = name));
-                println!("api_base: {}", api_base);
-                println!("provider: {}", entry_id);
-                if effort.is_some() {
-                    println!(
-                        "effort: {}",
-                        effort
-                            .as_deref()
-                            .map(str::to_string)
-                            .unwrap_or_else(|| t!("cli.common.unset").into_owned())
-                    );
-                } else {
-                    println!(
-                        "reasoning_effort: {}",
-                        reasoning_effort
-                            .as_deref()
-                            .map(str::to_string)
-                            .unwrap_or_else(|| t!("cli.common.unset").into_owned())
-                    );
-                }
-                println!(
-                    "capabilities: {}",
-                    cfg.resolve_model_profile(&model_ref)
-                        .map(|profile| format_model_capabilities(&profile))
-                        .unwrap_or_else(|| t!("cli.common.unset").into_owned())
+
+            let normalized_effort = match effort.as_deref() {
+                Some(raw) => Some(
+                    normalize_effort_token(raw)
+                        .ok_or_else(|| {
+                            anyhow!(
+                                "{}",
+                                t!(
+                                    "cli.model.error.effort_invalid",
+                                    expected = EFFORT_TOKENS.join(", "),
+                                    received = raw
+                                )
+                            )
+                        })?
+                        .to_string(),
+                ),
+                None => None,
+            };
+
+            let mut parsed_options = Vec::with_capacity(options.len());
+            for raw in &options {
+                parsed_options.push(parse_key_value_option(raw)?);
+            }
+
+            let mut credential_channels: BTreeMap<String, CredentialSlot> = BTreeMap::new();
+            for raw in &credential_envs {
+                let (slot, env_var) = parse_credential_env_option(raw)?;
+                credential_channels.insert(
+                    slot,
+                    CredentialSlot {
+                        env: Some(env_var),
+                        ..CredentialSlot::default()
+                    },
                 );
             }
+
+            let profile_override = if !capabilities.is_empty() || context_length.is_some() {
+                let mut obj = Map::new();
+                if !capabilities.is_empty() {
+                    obj.insert(
+                        "capabilities".to_string(),
+                        Value::Array(capabilities.iter().cloned().map(Value::String).collect()),
+                    );
+                }
+                if let Some(ctx) = context_length {
+                    if ctx == 0 {
+                        return Err(anyhow!("{}", t!("cli.model.error.context_length_positive")));
+                    }
+                    obj.insert(
+                        "contextLength".to_string(),
+                        Value::Number(Number::from(ctx)),
+                    );
+                }
+                Some(Value::Object(obj))
+            } else {
+                None
+            };
+
+            let intent = ProviderModelIntent {
+                name: name.clone(),
+                effort: normalized_effort
+                    .as_deref()
+                    .filter(|token| *token != "default")
+                    .map(str::to_string),
+                profile: profile_override,
+                ..ProviderModelIntent::default()
+            };
+
+            let mut runtime = DaemonRuntime::new_host_only(workspace_root)?;
+            let instances = runtime.provider_list_instances(None)?;
+
+            // If --provider matches an already-connected instance ID (and no connection options
+            // were passed), add the model directly to that instance.
+            if let Some(provider_arg) = provider.as_deref()
+                && parsed_options.is_empty()
+                && credential_channels.is_empty()
+                && instances.instances.iter().any(|i| i.id == provider_arg)
+            {
+                let added = runtime.provider_models_add(&ProviderModelsAddRequest {
+                    instance_id: provider_arg.to_string(),
+                    models: vec![intent],
+                    set_active_model: Some(SetActiveModelOption::Ref(ModelRef {
+                        provider_id: provider_arg.to_string(),
+                        name: name.clone(),
+                    })),
+                })?;
+                if added.added.is_empty() {
+                    println!("{}", t!("cli.model.already_exists", name = name));
+                } else {
+                    println!("{}", t!("cli.model.added_and_active", name = name));
+                    println!("provider: {}", added.instance.id);
+                }
+                return Ok(());
+            }
+
+            let catalog = runtime.provider_list_catalog(None)?.items;
+            let provider_selector = provider.as_deref().unwrap_or("custom");
+            let contribution =
+                find_catalog_contribution(&catalog, provider_selector).ok_or_else(|| {
+                    anyhow!(
+                        "{}",
+                        t!(
+                            "cli.model.error.provider_not_found",
+                            provider = provider_selector
+                        )
+                    )
+                })?;
+
+            // Populate connectForm defaults, then apply --option key=value overrides.
+            let mut config = Map::new();
+            for field in &contribution.connect_form.fields {
+                if field.target == ConnectFormFieldTarget::Config
+                    && let Some(default) = field.default.as_ref()
+                {
+                    config.insert(field.key.clone(), default.clone());
+                }
+            }
+            for (key, raw_val) in &parsed_options {
+                let field = contribution
+                    .connect_form
+                    .fields
+                    .iter()
+                    .find(|f| f.key == *key);
+                let coerced = coerce_option_value(raw_val, field.map(|f| f.kind))?;
+                config.insert(key.clone(), coerced);
+            }
+
+            // Headless authorization when the contribution declares `authorization` and
+            // credentials were not supplied via `--credential-env`.
+            let mut auth_instance_id = None;
+            if contribution.authorization.is_some() && credential_channels.is_empty() {
+                let (inst_id, patch) =
+                    run_cli_headless_authorization(&mut runtime, contribution, &config)?;
+                auth_instance_id = Some(inst_id);
+                if let Some(patch) = patch {
+                    config.extend(patch);
+                }
+            }
+
+            // Interactive prompt for any visible required credential slot not bound via env
+            // and not populated by authorization (secrets are NEVER passed via CLI flags).
+            let mut credentials = BTreeMap::new();
+            if auth_instance_id.is_none() {
+                for field in &contribution.connect_form.fields {
+                    if field.target != ConnectFormFieldTarget::Credential || !field.required {
+                        continue;
+                    }
+                    if !is_connect_form_field_visible(field, &config) {
+                        continue;
+                    }
+                    if credential_channels.contains_key(&field.key) {
+                        continue;
+                    }
+                    let secret = prompt_secret_from_stdin(&field.label)?;
+                    credentials.insert(field.key.clone(), secret);
+                }
+            }
+
+            let connected = runtime.provider_connect(&ProviderConnectRequest {
+                extension_id: contribution.extension_id.clone(),
+                provider_id: contribution.provider_id.clone(),
+                instance_id: auth_instance_id,
+                config: Some(config),
+                credentials: (!credentials.is_empty()).then_some(credentials),
+                credential_channels: (!credential_channels.is_empty())
+                    .then_some(credential_channels),
+                models: Some(vec![intent]),
+                set_active_model: Some(SetActiveModelOption::Bool(true)),
+                prime_catalog: Some(contribution.models.catalog),
+                ..ProviderConnectRequest::default()
+            })?;
+
+            let _reloaded =
+                persist_connected_active_model(&config_store, &connected.instance.id, &name)?;
+
+            println!("{}", t!("cli.model.added_and_active", name = name));
+            println!("provider: {}", connected.instance.id);
+            println!(
+                "effort: {}",
+                normalized_effort
+                    .as_deref()
+                    .unwrap_or(t!("cli.common.unset").as_ref())
+            );
         }
         ModelCommand::Remove { name } => {
+            let cfg = config_store.load()?;
             let model_ref = cfg
                 .parse_model_ref_selector(&name)
                 .map_err(|err| anyhow!(err))?;
-            if cfg.resolve_model_profile(&model_ref).is_none() {
+            if !cfg.model_ref_exists(&model_ref) {
                 println!("{}", t!("cli.model.not_found_name", name = name));
             } else {
-                let workspace_root = env::current_dir()?;
-                call_config_rpc(
-                    &workspace_root,
-                    "host.removeModel",
-                    serde_json::json!({
-                        "workspaceRoot": workspace_root.to_string_lossy(),
-                        "request": { "ref": model_ref },
-                    }),
-                )?;
+                let mut runtime = DaemonRuntime::new_host_only(workspace_root)?;
+                runtime.provider_models_remove(&model_ref.provider_id, &model_ref.name)?;
                 println!("{}", t!("cli.model.removed", name = name));
             }
         }
         ModelCommand::Use { name } => {
+            let mut cfg = config_store.load()?;
             crate::cli_bootstrap::apply_active_model(&name, &mut cfg, &config_store)?;
             println!("{}", t!("cli.model.switched", name = name));
         }
         ModelCommand::Current => {
+            let cfg = config_store.load()?;
             println!(
                 "{}",
                 t!("cli.model.current", model = cfg.active_model_name())
@@ -335,10 +666,13 @@ pub fn handle_model_cli(action: ModelCommand) -> Result<()> {
 pub fn handle_config_cli(action: ConfigCommand) -> Result<()> {
     let config_store = JsonConfigStore;
     let app_paths = DefaultAppPaths::new();
-    let cfg = config_store.load()?;
+    let workspace_root = env::current_dir()?;
+    let mut cfg = config_store.load()?;
 
     match action {
         ConfigCommand::Show => {
+            let mut runtime = DaemonRuntime::new_host_only(workspace_root)?;
+            let listed = runtime.provider_list_instances(None)?;
             println!(
                 "{}",
                 t!(
@@ -373,158 +707,81 @@ pub fn handle_config_cli(action: ConfigCommand) -> Result<()> {
                 )
             );
             println!("{}", t!("cli.config.models_header"));
-            for model in cfg.flatten_models() {
-                let key_saved = model_key_resolves(&model);
-                let (effort_label, effort) = model_effort_display(&model);
-                println!(
-                    "{}",
-                    t!(
-                        "cli.model.list_entry",
-                        name = model.name,
-                        provider_id = model.provider_id,
-                        api_base = model.api_base,
-                        effort_label = effort_label,
-                        effort = effort,
-                        capabilities = format_model_capabilities(&model),
-                        key_status = common_key_status(key_saved),
-                    )
-                );
-            }
-            println!(
-                "{}",
-                t!(
-                    "cli.config.env_var",
-                    name = ENV_API_KEY,
-                    status = if env::var(ENV_API_KEY).is_ok() {
-                        t!("cli.common.set").into_owned()
-                    } else {
-                        t!("cli.common.unset_env").into_owned()
-                    }
-                )
-            );
-            println!(
-                "{}",
-                t!("cli.config.api_key_priority", env_var = ENV_API_KEY)
-            );
+            print_inspected_instances_models(&listed.instances);
         }
         ConfigCommand::SetBase { url } => {
-            update_config_cli(&cfg, serde_json::json!({ "apiBase": url }))?;
-            println!("{}", t!("cli.config.api_base_updated", url = url));
+            let trimmed = url.trim();
+            if trimmed.is_empty() {
+                return Err(anyhow!("{}", t!("cli.model.error.endpoint_empty")));
+            }
+            if cfg.active_model.is_empty() {
+                return Err(anyhow!("{}", t!("tui.send.no_active_model")));
+            }
+            let instance_id = cfg.active_model.provider_id.clone();
+            let mut runtime = DaemonRuntime::new_host_only(workspace_root)?;
+            let listed = runtime.provider_list_instances(None)?;
+            let inspected = listed
+                .instances
+                .iter()
+                .find(|inst| inst.id == instance_id)
+                .ok_or_else(|| {
+                    anyhow!(
+                        "Active provider instance \"{}\" was not found.",
+                        instance_id
+                    )
+                })?;
+            let existing_config = cfg
+                .find_provider_entry(&instance_id)
+                .and_then(|entry| entry.config.as_ref());
+            let next_config = build_set_base_config(existing_config, inspected, trimmed)?;
+            runtime.provider_update_instance(&ProviderUpdateInstanceRequest {
+                instance_id,
+                config: Some(next_config),
+                ..ProviderUpdateInstanceRequest::default()
+            })?;
+            println!("{}", t!("cli.config.api_base_updated", url = trimmed));
         }
         ConfigCommand::SetImageModel { name } => {
             let model_ref = cfg
                 .parse_model_ref_selector(&name)
                 .map_err(|err| anyhow!(err))?;
-            let Some(_profile) = cfg.resolve_model_profile(&model_ref) else {
+            if !cfg.model_ref_exists(&model_ref) {
                 return Err(anyhow!(
                     "{}",
                     crate::cli_bootstrap::model_not_found_message(&name, &cfg)
                 ));
-            };
-            update_config_cli(
-                &cfg,
-                serde_json::json!({ "imageGenerationModel": model_ref }),
-            )?;
+            }
+            cfg.image_generation_model = Some(model_ref);
+            config_store.save(&cfg)?;
             println!("{}", t!("cli.config.image_model_set", name = name));
         }
         ConfigCommand::ClearImageModel => {
-            update_config_cli(
-                &cfg,
-                serde_json::json!({ "imageGenerationModel": ModelRef::empty() }),
-            )?;
+            cfg.image_generation_model = None;
+            config_store.save(&cfg)?;
             println!("{}", t!("cli.config.image_model_cleared"));
         }
         ConfigCommand::SetVideoModel { name } => {
             let model_ref = cfg
                 .parse_model_ref_selector(&name)
                 .map_err(|err| anyhow!(err))?;
-            let Some(_profile) = cfg.resolve_model_profile(&model_ref) else {
+            if !cfg.model_ref_exists(&model_ref) {
                 return Err(anyhow!(
                     "{}",
                     crate::cli_bootstrap::model_not_found_message(&name, &cfg)
                 ));
-            };
-            update_config_cli(
-                &cfg,
-                serde_json::json!({ "videoGenerationModel": model_ref }),
-            )?;
+            }
+            cfg.video_generation_model = Some(model_ref);
+            config_store.save(&cfg)?;
             println!("{}", t!("cli.config.video_model_set", name = name));
         }
         ConfigCommand::ClearVideoModel => {
-            update_config_cli(
-                &cfg,
-                serde_json::json!({ "videoGenerationModel": ModelRef::empty() }),
-            )?;
+            cfg.video_generation_model = None;
+            config_store.save(&cfg)?;
             println!("{}", t!("cli.config.video_model_cleared"));
         }
     }
 
     Ok(())
-}
-
-fn update_config_cli(config: &AppConfig, updates: serde_json::Value) -> Result<AppConfig> {
-    let workspace_root = env::current_dir()?;
-    let mut request = serde_json::json!({
-        "activeModel": config.active_model,
-        "apiBase": config
-            .active_model_profile()
-            .map(|profile| profile.api_base)
-            .unwrap_or_default(),
-    });
-    if let (Some(request), Some(updates)) = (request.as_object_mut(), updates.as_object()) {
-        request.extend(updates.clone());
-    }
-    let value = call_config_rpc(
-        &workspace_root,
-        "host.updateConfig",
-        serde_json::json!({
-            "workspaceRoot": workspace_root.to_string_lossy(),
-            "request": request,
-        }),
-    )?;
-    Ok(serde_json::from_value(value)?)
-}
-
-/// `model add --provider` names a preset id from the presets manifest (or `custom`).
-fn model_effort_display(model: &ModelProfile) -> (&'static str, String) {
-    let output = model.effort_semantics.as_deref() == Some("output");
-    let value = if output {
-        model.effort.as_deref()
-    } else {
-        model.reasoning_effort.as_deref()
-    }
-    .map(str::to_string)
-    .unwrap_or_else(|| t!("cli.common.unset").into_owned());
-    (if output { "effort" } else { "reasoning_effort" }, value)
-}
-
-/// Whether any credential channel (flat keys, env, keyring references, or the internal
-/// `provider::{id}` account) resolves to a key for this model's provider entry.
-fn model_key_resolves(model: &ModelProfile) -> bool {
-    env::current_dir()
-        .ok()
-        .and_then(|workspace_root| {
-            let provider = serde_json::to_value(model.key_channels())
-                .map(compact_json)
-                .unwrap_or(serde_json::Value::Null);
-            call_config_rpc(
-                &workspace_root,
-                "host.hasProviderCredential",
-                serde_json::json!({ "provider": provider }),
-            )
-            .ok()
-        })
-        .and_then(|value| value.as_bool())
-        .unwrap_or(false)
-}
-
-fn format_model_capabilities(model: &ModelProfile) -> String {
-    model
-        .capabilities
-        .as_ref()
-        .filter(|capabilities| !capabilities.is_empty())
-        .map(|capabilities| capabilities.join(", "))
-        .unwrap_or_else(|| t!("cli.common.unset").into_owned())
 }
 
 pub fn handle_mcp_cli(action: McpCommand) -> Result<()> {
@@ -1064,16 +1321,265 @@ fn yes_no(flag: bool) -> &'static str {
     if flag { "yes" } else { "no" }
 }
 
-fn common_key_status(saved: bool) -> String {
-    if saved {
-        t!("cli.common.saved").into_owned()
-    } else {
-        t!("cli.common.unsaved").into_owned()
+fn persist_connected_active_model(
+    config_store: &dyn ConfigStore,
+    provider_id: &str,
+    model_name: &str,
+) -> Result<AppConfig> {
+    let mut cfg = config_store.load()?;
+    let target = ModelRef {
+        provider_id: provider_id.to_string(),
+        name: model_name.to_string(),
+    };
+    if cfg.active_model != target {
+        cfg.active_model = target;
+        config_store.save(&cfg)?;
+        return config_store.load();
     }
+    Ok(cfg)
+}
+
+fn build_set_base_config(
+    existing_config: Option<&Map<String, Value>>,
+    instance: &ProviderInspectedInstance,
+    url: &str,
+) -> Result<Map<String, Value>> {
+    let supports_base_url = instance
+        .contribution
+        .as_ref()
+        .and_then(|c| c.config_schema.as_ref())
+        .and_then(|schema| schema.get("properties"))
+        .and_then(Value::as_object)
+        .is_some_and(|props| props.contains_key("baseUrl"));
+    if !supports_base_url {
+        let label = instance
+            .label
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| {
+                instance
+                    .contribution
+                    .as_ref()
+                    .map(|c| c.display_name.as_str())
+            })
+            .unwrap_or(instance.id.as_str());
+        return Err(anyhow!(
+            "Provider \"{}\" ({}) does not support configuring a base URL (`baseUrl`).",
+            label,
+            instance.id
+        ));
+    }
+    let mut next_config = existing_config.cloned().unwrap_or_default();
+    next_config.insert("baseUrl".to_string(), Value::String(url.to_string()));
+    Ok(next_config)
 }
 
 pub fn load_or_default_config() -> AppConfig {
     JsonConfigStore
         .load()
         .unwrap_or_else(|_| AppConfig::default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn parse_key_value_option_parses_and_preserves_equals_in_value() {
+        rust_i18n::set_locale("en");
+        assert_eq!(
+            parse_key_value_option("apiBase=https://example.invalid/v1?x=1").unwrap(),
+            (
+                "apiBase".to_string(),
+                "https://example.invalid/v1?x=1".to_string()
+            )
+        );
+        assert!(parse_key_value_option("missing_equals").is_err());
+        assert!(parse_key_value_option("=empty_key").is_err());
+    }
+
+    #[test]
+    fn coerce_option_value_handles_boolean_number_and_string() {
+        assert_eq!(
+            coerce_option_value("true", Some(ConnectFormFieldKind::Boolean)).unwrap(),
+            json!(true)
+        );
+        assert_eq!(
+            coerce_option_value("off", Some(ConnectFormFieldKind::Boolean)).unwrap(),
+            json!(false)
+        );
+        assert_eq!(
+            coerce_option_value("42", Some(ConnectFormFieldKind::Number)).unwrap(),
+            json!(42)
+        );
+        assert!(coerce_option_value("abc", Some(ConnectFormFieldKind::Number)).is_err());
+        assert_eq!(
+            coerce_option_value("hello", Some(ConnectFormFieldKind::String)).unwrap(),
+            json!("hello")
+        );
+    }
+
+    #[test]
+    fn format_inspected_model_status_and_knobs_report_unavailable_delisted_unknown() {
+        rust_i18n::set_locale("en");
+        let instance = ProviderInspectedInstance {
+            id: "sample".to_string(),
+            extension_id: "built-in/sample".to_string(),
+            provider: "sample".to_string(),
+            label: None,
+            enabled: true,
+            status: "unavailable".to_string(),
+            unavailable_reason: Some("extension-disabled".to_string()),
+            unavailable_detail: None,
+            contribution: None,
+            config_errors: Vec::new(),
+            models: Vec::new(),
+        };
+        let model = ProviderInspectedModel {
+            name: "m1".to_string(),
+            selection: ProviderModelIntent {
+                name: "m1".to_string(),
+                effort: Some("high".to_string()),
+                thinking_enabled: Some(true),
+                service_tier: Some("priority".to_string()),
+                mode: Some("pro".to_string()),
+                profile: None,
+            },
+            profile: None,
+            profile_source: "unknown".to_string(),
+            delisted: true,
+            knobs_error: None,
+            knobs_error_field: None,
+        };
+        let status = format_inspected_model_status(&instance, &model);
+        assert!(status.contains("extension-disabled"));
+        assert!(status.contains("delisted"));
+        assert!(status.contains("unknown"));
+
+        let knobs = format_inspected_model_knobs(&model);
+        assert!(knobs.contains("effort=high"));
+        assert!(knobs.contains("thinking=on"));
+        assert!(knobs.contains("serviceTier=priority"));
+        assert!(knobs.contains("mode=pro"));
+    }
+
+    #[test]
+    fn build_set_base_config_writes_base_url_and_rejects_providers_without_base_url() {
+        let with_base_url = ProviderInspectedInstance {
+            id: "openai".to_string(),
+            extension_id: "built-in/openai".to_string(),
+            provider: "openai".to_string(),
+            label: Some("OpenAI".to_string()),
+            enabled: true,
+            status: "ready".to_string(),
+            unavailable_reason: None,
+            unavailable_detail: None,
+            contribution: Some(ProviderContributionSummary {
+                extension_id: "built-in/openai".to_string(),
+                provider_id: "openai".to_string(),
+                display_name: "OpenAI".to_string(),
+                default_display_name: "OpenAI".to_string(),
+                icon_data_url: None,
+                icon_monochrome: false,
+                featured: false,
+                capabilities: vec!["chat".to_string()],
+                models: Default::default(),
+                credential_slots: Vec::new(),
+                config_schema: Some(json!({
+                    "type": "object",
+                    "properties": {
+                        "baseUrl": { "type": "string", "format": "url" },
+                        "webSearchEnabled": { "type": "boolean" }
+                    },
+                    "additionalProperties": false
+                })),
+                connect_form: Default::default(),
+                authorization: None,
+                setup_view: None,
+                catalog_ttl_ms: None,
+            }),
+            config_errors: Vec::new(),
+            models: Vec::new(),
+        };
+
+        let mut existing = Map::new();
+        existing.insert("webSearchEnabled".to_string(), json!(true));
+        let updated = build_set_base_config(
+            Some(&existing),
+            &with_base_url,
+            "https://proxy.example.invalid/v1",
+        )
+        .expect("provider with baseUrl should succeed");
+        assert_eq!(
+            updated.get("baseUrl"),
+            Some(&json!("https://proxy.example.invalid/v1"))
+        );
+        assert_eq!(updated.get("apiBase"), None);
+        assert_eq!(updated.get("webSearchEnabled"), Some(&json!(true)));
+
+        let without_base_url = ProviderInspectedInstance {
+            id: "vertex".to_string(),
+            contribution: Some(ProviderContributionSummary {
+                config_schema: Some(json!({
+                    "type": "object",
+                    "properties": { "project": { "type": "string" } },
+                    "additionalProperties": false
+                })),
+                ..with_base_url.contribution.clone().unwrap()
+            }),
+            ..with_base_url
+        };
+        let err = build_set_base_config(None, &without_base_url, "https://proxy.example.invalid")
+            .expect_err("provider without baseUrl must fail");
+        assert!(err.to_string().contains("baseUrl"), "got: {err}");
+    }
+
+    #[test]
+    fn persist_connected_active_model_overwrites_existing_active_model_and_reloads() {
+        use std::sync::Mutex;
+
+        struct MemoryConfigStore {
+            state: Mutex<AppConfig>,
+            save_count: Mutex<usize>,
+            load_count: Mutex<usize>,
+        }
+
+        impl ConfigStore for MemoryConfigStore {
+            fn load(&self) -> Result<AppConfig> {
+                *self.load_count.lock().unwrap() += 1;
+                Ok(self.state.lock().unwrap().clone())
+            }
+            fn save(&self, config: &AppConfig) -> Result<()> {
+                *self.save_count.lock().unwrap() += 1;
+                *self.state.lock().unwrap() = config.clone();
+                Ok(())
+            }
+        }
+
+        let initial = AppConfig {
+            active_model: ModelRef {
+                provider_id: "old-provider".to_string(),
+                name: "old-model".to_string(),
+            },
+            ..AppConfig::default()
+        };
+        let store = MemoryConfigStore {
+            state: Mutex::new(initial),
+            save_count: Mutex::new(0),
+            load_count: Mutex::new(0),
+        };
+
+        let reloaded =
+            persist_connected_active_model(&store, "new-provider", "new-model").expect("persist");
+        assert_eq!(
+            reloaded.active_model,
+            ModelRef {
+                provider_id: "new-provider".to_string(),
+                name: "new-model".to_string(),
+            }
+        );
+        assert_eq!(*store.save_count.lock().unwrap(), 1);
+        assert_eq!(*store.load_count.lock().unwrap(), 2);
+    }
 }

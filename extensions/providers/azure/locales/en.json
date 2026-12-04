@@ -1,0 +1,26 @@
+{
+  "metadata": {
+    "displayName": "Azure",
+    "description": "Use any model through Azure.",
+    "keywords": {
+      "azure": "azure",
+      "openai": "openai",
+      "provider": "provider"
+    }
+  },
+  "provider": {
+    "displayName": "Azure",
+    "fields": {
+      "resourceName": {
+        "label": "Resource Name",
+        "description": "Your Azure OpenAI resource name (used in https://{resourceName}.openai.azure.com).",
+        "placeholder": "my-azure-resource"
+      },
+      "apiKey": {
+        "label": "API Key",
+        "description": "Your Azure OpenAI API key.",
+        "placeholder": "Enter Azure API key"
+      }
+    }
+  }
+}
