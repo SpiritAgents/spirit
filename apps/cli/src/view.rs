@@ -556,7 +556,6 @@ impl TuiViewModel {
 pub enum MarketplaceFlowStep {
     CatalogPicker,
     DetailActions,
-    UnverifiedConfirm,
 }
 
 #[derive(Clone, Debug)]
@@ -573,7 +572,6 @@ pub struct MarketplaceCatalogItemView {
     pub display_name: String,
     pub description: String,
     pub author: Option<String>,
-    pub review_status: String,
     pub version: String,
     pub installed: bool,
     pub enabled: bool,
@@ -589,7 +587,6 @@ pub struct MarketplaceDetailView {
     pub description: String,
     pub author: Option<String>,
     pub email: Option<String>,
-    pub review_status: String,
     pub version: String,
     pub installed: bool,
     pub enabled: bool,

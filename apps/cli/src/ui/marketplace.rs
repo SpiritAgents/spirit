@@ -24,26 +24,6 @@ fn wrapped_line_count(lines: &[Line<'static>], width: u16) -> usize {
     count
 }
 
-pub(in crate::ui) fn marketplace_review_label(status: &str) -> String {
-    match status.trim() {
-        "verified" => t!("tui.marketplace.status_verified").into_owned(),
-        "revoked" => t!("tui.marketplace.status_revoked").into_owned(),
-        _ => t!("tui.marketplace.status_unverified").into_owned(),
-    }
-}
-
-pub(in crate::ui) fn review_status_style(status: &str) -> Style {
-    match status.trim() {
-        "verified" => Style::default()
-            .fg(Color::Rgb(228, 228, 228))
-            .add_modifier(Modifier::BOLD),
-        "revoked" => Style::default()
-            .fg(Color::Rgb(135, 135, 135))
-            .add_modifier(Modifier::DIM),
-        _ => Style::default().fg(Color::Rgb(175, 175, 175)),
-    }
-}
-
 pub(in crate::ui) fn draw_marketplace_view(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
@@ -217,11 +197,6 @@ fn build_marketplace_overview_lines(
         Span::styled(detail.display_name.clone(), title_style),
         Span::raw("  "),
         Span::styled(format!("@{}", detail.version), subtle_style),
-        Span::raw("  "),
-        Span::styled(
-            marketplace_review_label(&detail.review_status),
-            review_status_style(&detail.review_status),
-        ),
         Span::raw("  "),
         Span::styled(
             detail

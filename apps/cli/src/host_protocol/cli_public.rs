@@ -210,7 +210,6 @@ pub struct CliMarketplaceCatalogEntry {
     pub homepage: Option<String>,
     #[serde(default)]
     pub featured: Option<bool>,
-    pub review_status: String,
     #[serde(default)]
     pub icon_url: Option<String>,
     #[serde(default)]
@@ -240,15 +239,11 @@ pub struct CliMarketplaceCatalogResponse {
     pub warning: Option<String>,
 }
 
-/// Install / update result union from host.installMarketplaceExtension / host.updateExtension.
+/// Install / update result from host.installMarketplaceExtension / host.updateExtension.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CliMarketplaceActionResult {
     pub status: String,
     #[serde(default)]
     pub extension: Option<CliExtensionEntry>,
-    #[serde(default)]
-    pub extension_id: Option<String>,
-    #[serde(default)]
-    pub review_status: Option<String>,
 }

@@ -147,11 +147,9 @@ pub enum ExtensionCommand {
     Install {
         name: String,
         marketplace: Option<String>,
-        review_acknowledged: bool,
     },
     Update {
         name: String,
-        review_acknowledged: bool,
     },
     Marketplace {
         action: ExtensionMarketplaceCommand,
@@ -1129,22 +1127,14 @@ pub fn handle_extension_cli(action: ExtensionCommand) -> Result<()> {
             runtime.delete_extension(trimmed_id)?;
             println!("{}", t!("cli.extensions.removed", id = trimmed_id));
         }
-        ExtensionCommand::Install {
-            name,
-            marketplace,
-            review_acknowledged,
-        } => {
+        ExtensionCommand::Install { name, marketplace } => {
             let trimmed = name.trim();
             if trimmed.is_empty() {
                 return Err(anyhow!("{}", t!("cli.extensions.name_empty")));
             }
 
             let mut runtime = new_extension_cli_runtime(workspace_root)?;
-            let result = runtime.install_marketplace_extension(
-                trimmed,
-                marketplace.as_deref(),
-                review_acknowledged,
-            )?;
+            let result = runtime.install_marketplace_extension(trimmed, marketplace.as_deref())?;
             match result.status.as_str() {
                 "installed" => {
                     let extension = result.extension.context("missing installed extension")?;
@@ -1155,23 +1145,10 @@ pub fn handle_extension_cli(action: ExtensionCommand) -> Result<()> {
                     println!("id: {}", extension.id);
                     println!("version: {}", extension.version);
                 }
-                "review-required" => {
-                    println!(
-                        "{}",
-                        t!(
-                            "cli.marketplace.review_required",
-                            id = result.extension_id.unwrap_or_default(),
-                            status = result.review_status.unwrap_or_default()
-                        )
-                    );
-                }
                 other => return Err(anyhow!("unexpected install status: {}", other)),
             }
         }
-        ExtensionCommand::Update {
-            name,
-            review_acknowledged,
-        } => {
+        ExtensionCommand::Update { name } => {
             let trimmed = name.trim();
             if trimmed.is_empty() {
                 return Err(anyhow!("{}", t!("cli.extensions.name_empty")));
@@ -1180,7 +1157,7 @@ pub fn handle_extension_cli(action: ExtensionCommand) -> Result<()> {
             let mut runtime = new_extension_cli_runtime(workspace_root)?;
             let extensions = runtime.list_extensions()?;
             let id = resolve_installed_extension_id(&extensions, trimmed)?;
-            let result = runtime.update_extension(&id, review_acknowledged)?;
+            let result = runtime.update_extension(&id)?;
             match result.status.as_str() {
                 "updated" => {
                     let extension = result.extension.context("missing updated extension")?;
@@ -1193,16 +1170,6 @@ pub fn handle_extension_cli(action: ExtensionCommand) -> Result<()> {
                 }
                 "up-to-date" => {
                     println!("{}", t!("cli.marketplace.up_to_date", id = id));
-                }
-                "review-required" => {
-                    println!(
-                        "{}",
-                        t!(
-                            "cli.marketplace.review_required",
-                            id = result.extension_id.unwrap_or_default(),
-                            status = result.review_status.unwrap_or_default()
-                        )
-                    );
                 }
                 other => return Err(anyhow!("unexpected update status: {}", other)),
             }

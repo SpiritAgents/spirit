@@ -1317,12 +1317,10 @@ impl DaemonRuntime {
         &mut self,
         name: &str,
         marketplace: Option<&str>,
-        review_acknowledged: bool,
     ) -> Result<CliMarketplaceActionResult> {
         let params = crate::daemon::params::compact_json(json!({
             "name": name,
             "marketplace": marketplace,
-            "reviewAcknowledged": review_acknowledged,
             "locale": self.current_locale(),
         }));
         let value = self
@@ -1331,14 +1329,9 @@ impl DaemonRuntime {
         Ok(serde_json::from_value(value)?)
     }
 
-    pub fn update_extension(
-        &mut self,
-        id: &str,
-        review_acknowledged: bool,
-    ) -> Result<CliMarketplaceActionResult> {
+    pub fn update_extension(&mut self, id: &str) -> Result<CliMarketplaceActionResult> {
         let params = crate::daemon::params::compact_json(json!({
             "id": id,
-            "reviewAcknowledged": review_acknowledged,
             "locale": self.current_locale(),
         }));
         let value = self.client.call("host.updateExtension", params)?;
