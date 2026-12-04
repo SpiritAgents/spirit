@@ -802,6 +802,7 @@ fn process_event_batch(
                     || shell.is_language_picker_active()
                     || shell.is_approval_picker_active()
                     || shell.is_tui_picker_active()
+                    || shell.is_mode_picker_active()
                     || shell.is_thread_picker_active()
                     || shell.is_rewind_picker_active()
                     || shell.is_fork_picker_active()
@@ -840,6 +841,7 @@ fn process_event_batch(
                     && !shell.is_language_picker_active()
                     && !shell.is_approval_picker_active()
                     && !shell.is_tui_picker_active()
+                    && !shell.is_mode_picker_active()
                     && !shell.is_thread_picker_active()
                     && !shell.is_rewind_picker_active()
                     && !shell.is_fork_picker_active()
@@ -862,6 +864,7 @@ fn process_event_batch(
                     && !shell.is_language_picker_active()
                     && !shell.is_approval_picker_active()
                     && !shell.is_tui_picker_active()
+                    && !shell.is_mode_picker_active()
                     && !shell.is_thread_picker_active()
                     && !shell.is_rewind_picker_active()
                     && !shell.is_fork_picker_active()
@@ -979,6 +982,20 @@ fn process_key_event(
             KeyCode::Up => shell.select_prev_tui_mode(),
             KeyCode::Down => shell.select_next_tui_mode(),
             KeyCode::Enter => shell.confirm_tui_picker(),
+            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                shell.request_quit();
+            }
+            _ => {}
+        }
+        return;
+    }
+
+    if shell.is_mode_picker_active() {
+        match key.code {
+            KeyCode::Esc => shell.cancel_mode_picker(),
+            KeyCode::Up => shell.select_prev_mode(),
+            KeyCode::Down => shell.select_next_mode(),
+            KeyCode::Enter => shell.confirm_mode_picker(),
             KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 shell.request_quit();
             }
@@ -1285,7 +1302,6 @@ fn process_key_event(
             shell.recall_next_input();
         }
         KeyCode::Tab if suggestion_mode => shell.apply_selected_suggestion(),
-        KeyCode::Tab if !shell.is_shell_mode_active() => shell.toggle_input_mode(),
         KeyCode::PageUp if !shell.is_inline_mode() => shell.scroll_history_up(8),
         KeyCode::PageDown if !shell.is_inline_mode() => shell.scroll_history_down(8),
         KeyCode::Home
@@ -1685,6 +1701,7 @@ fn paste_target(shell: &TuiShell) -> Option<PasteTarget> {
         || shell.is_language_picker_active()
         || shell.is_approval_picker_active()
         || shell.is_tui_picker_active()
+        || shell.is_mode_picker_active()
         || shell.is_thread_picker_active()
         || shell.is_rewind_picker_active()
         || shell.is_fork_picker_active()

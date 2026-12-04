@@ -75,6 +75,8 @@ impl TuiShell {
             approval_picker_index: self.approval_picker_index,
             tui_picker_active: self.tui_picker_active,
             tui_picker_index: self.tui_picker_index,
+            mode_picker_active: self.mode_picker_active,
+            mode_picker_index: self.mode_picker_index,
             thread_picker_active: self.thread_picker_active,
             thread_picker_index: self.thread_picker_index,
             thread_picker_sessions: self.thread_picker_sessions.clone(),

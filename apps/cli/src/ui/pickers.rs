@@ -283,6 +283,11 @@ pub(in crate::ui) fn suggestion_summary(suggestion: &InputSuggestion) -> String 
         "/approval" => t!("ui.suggestion.summary.approval").into_owned(),
         "/remote" => t!("ui.suggestion.summary.remote").into_owned(),
         "/tui" => t!("ui.suggestion.summary.tui").into_owned(),
+        "/mode" => t!("ui.suggestion.summary.mode").into_owned(),
+        "/agent" => t!("ui.suggestion.summary.agent").into_owned(),
+        "/plan" => t!("ui.suggestion.summary.plan").into_owned(),
+        "/ask" => t!("ui.suggestion.summary.ask").into_owned(),
+        "/debug" => t!("ui.suggestion.summary.debug").into_owned(),
         "/start-implementing" => t!("ui.suggestion.summary.start_implementing").into_owned(),
         _ => String::new(),
     }
@@ -422,6 +427,15 @@ pub(in crate::ui) fn suggestion_usage_lines(suggestion: &InputSuggestion) -> Vec
             "    /tui".to_string(),
             "    /tui inline".to_string(),
             "    /tui fullscreen".to_string(),
+        ],
+        "/mode" => vec![
+            t!("ui.suggestion.usage.heading").into_owned(),
+            "    /mode".to_string(),
+            "    /mode agent".to_string(),
+            "    /mode plan".to_string(),
+            "    /mode ask".to_string(),
+            "    /mode debug".to_string(),
+            t!("ui.suggestion.usage.mode_note").into_owned(),
         ],
         "/start-implementing" => vec![
             t!("ui.suggestion.usage.heading").into_owned(),
@@ -611,6 +625,15 @@ pub(crate) fn tui_mode_label(mode: &str) -> String {
     }
 }
 
+pub(crate) fn input_mode_label(mode: crate::view::MainInputMode) -> String {
+    match mode {
+        crate::view::MainInputMode::Agent => t!("ui.footer.mode.agent").into_owned(),
+        crate::view::MainInputMode::Plan => t!("ui.footer.mode.plan").into_owned(),
+        crate::view::MainInputMode::Ask => t!("ui.footer.mode.ask").into_owned(),
+        crate::view::MainInputMode::Debug => t!("ui.footer.mode.debug").into_owned(),
+    }
+}
+
 pub(in crate::ui) fn build_approval_picker_lines(
     app: &TuiViewModel,
     max_items: usize,
@@ -654,6 +677,35 @@ pub(in crate::ui) fn build_tui_picker_lines(
         lines.push(Line::from(vec![
             Span::styled(picker_selection_prefix(is_selected), row_style),
             Span::styled(tui_mode_label(mode), row_style),
+        ]));
+    }
+
+    lines
+}
+
+pub(in crate::ui) fn build_mode_picker_lines(
+    app: &TuiViewModel,
+    max_items: usize,
+) -> Vec<Line<'static>> {
+    let options = crate::view::MainInputMode::ALL;
+    let selected = app.mode_picker_index.min(options.len().saturating_sub(1));
+    let total = options.len();
+    let (start, end) = inline_picker_bounds(total, selected, max_items);
+
+    let mut lines = Vec::new();
+    for (idx, mode) in options.iter().copied().enumerate().take(end).skip(start) {
+        let is_selected = idx == selected;
+        let row_style = inline_picker_text_style(is_selected);
+        let meta_style = inline_picker_meta_style(is_selected);
+        let active_suffix = if mode == app.input_mode {
+            t!("ui.picker.languages.current_suffix").into_owned()
+        } else {
+            String::new()
+        };
+        lines.push(Line::from(vec![
+            Span::styled(picker_selection_prefix(is_selected), row_style),
+            Span::styled(input_mode_label(mode), row_style),
+            Span::styled(active_suffix, meta_style),
         ]));
     }
 

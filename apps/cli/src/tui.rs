@@ -107,6 +107,8 @@ pub struct TuiShell {
     approval_picker_index: usize,
     tui_picker_active: bool,
     tui_picker_index: usize,
+    mode_picker_active: bool,
+    mode_picker_index: usize,
     thread_picker_active: bool,
     thread_picker_index: usize,
     thread_picker_sessions: Vec<ThreadSessionListItem>,
@@ -218,6 +220,8 @@ impl TuiShell {
             approval_picker_index: 0,
             tui_picker_active: false,
             tui_picker_index: 0,
+            mode_picker_active: false,
+            mode_picker_index: 0,
             thread_picker_active: false,
             thread_picker_index: 0,
             thread_picker_sessions: vec![],
@@ -588,6 +592,10 @@ impl TuiShell {
 
     pub fn is_tui_picker_active(&self) -> bool {
         self.tui_picker_active
+    }
+
+    pub fn is_mode_picker_active(&self) -> bool {
+        self.mode_picker_active
     }
 
     pub fn is_thread_picker_active(&self) -> bool {

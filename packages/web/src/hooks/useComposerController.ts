@@ -26,7 +26,7 @@ import { extractChipNavigateMeta } from "@/lib/composer-chip-navigate-meta";
 import { emptySegments, syncSegmentsFromExternalValue } from "@spiritagent/ui/composer";
 import { buildPostSendComposerSegments } from "@spiritagent/ui/composer";
 import { currentAgentModeSegment, isAgentModeChipKind } from "@spiritagent/ui/composer";
-import { cycleAgentMode, type DesktopAgentMode } from "@spiritagent/ui/composer";
+import type { DesktopAgentMode } from "@spiritagent/ui/composer";
 import { currentWorkspaceFileReferenceQueryFromSegments } from "@/lib/composer-file-reference-query";
 import {
   atReferenceNeedle,
@@ -1321,7 +1321,7 @@ export function useComposerController({
             return;
           }
 
-          if (event.key === "Tab") {
+          if (event.key === "Tab" && !event.shiftKey) {
             event.preventDefault();
             const selected = slashSuggestions[slashSelectedIndex] ?? slashSuggestions[0];
             if (selected) {
@@ -1391,7 +1391,7 @@ export function useComposerController({
           return;
         }
 
-        if (event.key === "Tab") {
+        if (event.key === "Tab" && !event.shiftKey) {
           event.preventDefault();
           applyAtReferenceMenuItem(menuItems[fileReferenceSelectedIndex] ?? menuItems[0]);
           return;
@@ -1441,18 +1441,6 @@ export function useComposerController({
         return;
       }
       if (
-        event.key === "Tab" &&
-        event.shiftKey &&
-        !event.ctrlKey &&
-        !event.metaKey &&
-        !event.nativeEvent.isComposing
-      ) {
-        event.preventDefault();
-        const nextMode = cycleAgentMode(runtime.settings.agentMode);
-        handleComposerAgentModeChange(nextMode);
-        return;
-      }
-      if (
         pendingApproval &&
         event.key === "Enter" &&
         !event.shiftKey &&
@@ -1465,13 +1453,7 @@ export function useComposerController({
         submitApprovalAllowShortcut();
       }
     },
-    [
-      handleComposerAgentModeChange,
-      handleComposerSuggestionKeyDown,
-      pendingApproval,
-      runtime,
-      submitApprovalAllowShortcut,
-    ],
+    [handleComposerSuggestionKeyDown, pendingApproval, runtime, submitApprovalAllowShortcut],
   );
 
   // Pane-level Enter → Allow: fires for any focus inside this pane (blank areas focus the pane

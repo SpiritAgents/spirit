@@ -126,6 +126,13 @@ pub(crate) fn approval_level_picker_index(current: &str) -> usize {
     }
 }
 
+pub(crate) fn mode_picker_index(current: MainInputMode) -> usize {
+    MainInputMode::ALL
+        .iter()
+        .position(|mode| *mode == current)
+        .unwrap_or(0)
+}
+
 impl TuiShell {
     pub fn cancel_model_picker(&mut self) {
         self.model_picker_active = false;
@@ -141,6 +148,10 @@ impl TuiShell {
 
     pub fn cancel_tui_picker(&mut self) {
         self.tui_picker_active = false;
+    }
+
+    pub fn cancel_mode_picker(&mut self) {
+        self.mode_picker_active = false;
     }
 
     pub fn select_next_model(&mut self) {
@@ -166,6 +177,10 @@ impl TuiShell {
 
     pub fn select_next_tui_mode(&mut self) {
         self.tui_picker_index = (self.tui_picker_index + 1) % TUI_MODE_OPTIONS.len();
+    }
+
+    pub fn select_next_mode(&mut self) {
+        self.mode_picker_index = (self.mode_picker_index + 1) % MainInputMode::ALL.len();
     }
 
     pub fn select_prev_model(&mut self) {
@@ -205,6 +220,14 @@ impl TuiShell {
             self.tui_picker_index = TUI_MODE_OPTIONS.len() - 1;
         } else {
             self.tui_picker_index -= 1;
+        }
+    }
+
+    pub fn select_prev_mode(&mut self) {
+        if self.mode_picker_index == 0 {
+            self.mode_picker_index = MainInputMode::ALL.len() - 1;
+        } else {
+            self.mode_picker_index -= 1;
         }
     }
 
@@ -445,6 +468,16 @@ impl TuiShell {
         self.tui_picker_active = false;
     }
 
+    pub fn confirm_mode_picker(&mut self) {
+        let Some(selected) = MainInputMode::ALL.get(self.mode_picker_index).copied() else {
+            self.mode_picker_active = false;
+            return;
+        };
+
+        self.switch_input_mode_with_feedback(selected);
+        self.mode_picker_active = false;
+    }
+
     pub fn cancel_thread_picker(&mut self) {
         self.thread_picker_active = false;
     }
@@ -601,6 +634,7 @@ impl TuiShell {
         self.language_picker_active = false;
         self.approval_picker_active = false;
         self.tui_picker_active = false;
+        self.mode_picker_active = false;
         self.thread_picker_active = false;
         self.image_picker_active = false;
         self.forms.active = None;
@@ -657,6 +691,12 @@ impl TuiShell {
         self.tui_picker_index = tui_mode_picker_index(self.current_tui_mode());
         self.reset_primary_picker_overlay();
         self.tui_picker_active = true;
+    }
+
+    pub(super) fn open_mode_picker(&mut self) {
+        self.mode_picker_index = mode_picker_index(self.input_mode());
+        self.reset_primary_picker_overlay();
+        self.mode_picker_active = true;
     }
 
     pub(super) fn persist_tui_mode(&mut self, mode: &str) {
@@ -849,5 +889,16 @@ mod tests {
         );
         assert_eq!(next_optional_cycle_value(Some("priority"), &multi), None);
         assert_eq!(next_optional_cycle_value(Some("stale"), &multi), None);
+    }
+
+    #[test]
+    fn mode_picker_index_maps_all_agent_modes() {
+        use super::mode_picker_index;
+        use crate::view::MainInputMode;
+
+        assert_eq!(mode_picker_index(MainInputMode::Agent), 0);
+        assert_eq!(mode_picker_index(MainInputMode::Plan), 1);
+        assert_eq!(mode_picker_index(MainInputMode::Ask), 2);
+        assert_eq!(mode_picker_index(MainInputMode::Debug), 3);
     }
 }

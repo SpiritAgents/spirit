@@ -3,7 +3,7 @@ title: 模式
 description: 在 Agent、Plan、Ask 和 Debug 之間切換。相同的工作區，不同的權限。
 ---
 
-{{product.name|mdx}} 有四種 agent 模式。Desktop 和 CLI 使用 Tab 鍵循環切換：**Agent → Plan → Ask → Debug → Agent**。
+{{product.name|mdx}} 有四種 agent 模式：**Agent**、**Plan**、**Ask** 與 **Debug**。在 Desktop 中，可在 Composer 使用 `/plan`、`/ask`、`/debug`（或指令面板）切換，移除模式 Chip 即可回到 Agent；在 CLI 中，可使用 `/mode`（不帶參數開啟選擇器，或 `/mode agent|plan|ask|debug`）以及 `/agent`、`/plan`、`/ask`、`/debug` 快速切換。
 
 | 模式      | 功能                                                                                                                                                           |
 | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -14,4 +14,4 @@ description: 在 Agent、Plan、Ask 和 Debug 之間切換。相同的工作區�
 
 當變更範圍較大或目標模糊時，請使用 Plan 模式。當您只想了解儲存庫時，請使用 Ask 模式。當您可以重現失敗並希望進行系統性檢查時，請使用 Debug 模式。一般編輯則維持在 Agent 模式。
 
-編輯器中的 Tab 自動完成是不同的功能。它位於 **設定 → Tab** 下，不屬於此循環切換。
+編輯器中的 Tab 自動完成是另一項獨立功能，位於 **設定 → Tab**。
