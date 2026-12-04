@@ -969,11 +969,10 @@
     "back": "Back"
   },
   "composer": {
-    "insertWorkspaceFile": "Reference Workspace File",
+    "referenceWorkspaceFile": "Reference Workspace File",
     "selectLocalFile": "Select Local File",
     "slashCommand": "Slash Command",
-    "openInsertPanel": "Open Insert Panel",
-    "insert": "Insert",
+    "addContext": "Add Context",
     "approvalDefault": "Default Approval",
     "approvalAuto": "Auto Approval",
     "approvalBypass": "Bypass Approval",

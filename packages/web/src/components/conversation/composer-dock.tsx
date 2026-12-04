@@ -700,7 +700,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                 agentModeChipDismissed={runtime.agentModeChipDismissed}
                 onAgentModeChipDismissChange={runtime.setAgentModeChipDismissed}
                 readOnly={activeSessionReadOnly}
-                showInsertButton
+                showAddContextButton
                 canPickLocalFile={runtime.hostKind === "electron"}
                 onInsertWorkspaceFileReferenceTrigger={onInsertFileReferenceTrigger}
                 onPickLocalFile={onPickLocalFileFromPalette}

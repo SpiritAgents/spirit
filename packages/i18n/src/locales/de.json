@@ -942,11 +942,10 @@
     "back": "Zurück"
   },
   "composer": {
-    "insertWorkspaceFile": "Workspace-Datei referenzieren",
+    "referenceWorkspaceFile": "Workspace-Datei referenzieren",
     "selectLocalFile": "Lokale Datei auswählen",
     "slashCommand": "Slash-Befehl",
-    "openInsertPanel": "Einfügepanel öffnen",
-    "insert": "Einfügen",
+    "addContext": "Kontext hinzufügen",
     "approvalDefault": "Standardgenehmigung",
     "approvalAuto": "Automatische Genehmigung",
     "approvalBypass": "Genehmigung umgehen",

@@ -942,11 +942,10 @@
     "back": "戻る"
   },
   "composer": {
-    "insertWorkspaceFile": "ワークスペースファイルを参照",
+    "referenceWorkspaceFile": "ワークスペースファイルを参照",
     "selectLocalFile": "ローカルファイルを選択",
     "slashCommand": "スラッシュコマンド",
-    "openInsertPanel": "挿入パネルを開く",
-    "insert": "挿入",
+    "addContext": "コンテキストを追加",
     "approvalDefault": "デフォルト承認",
     "approvalAuto": "自動承認",
     "approvalBypass": "承認スキップ",

@@ -308,7 +308,7 @@ function MessageCardImpl({
             onLoopEnabledChange={() => {}}
             canSend={rewindCanSubmit}
             busy={rewindBusy}
-            showInsertButton
+            showAddContextButton
             canPickLocalFile={canPickLocalFile}
             onPickLocalFile={onRewindPickLocalFile}
             onRemoveLocalFileAttachment={onRewindRemoveLocalFileAttachment}

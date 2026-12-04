@@ -65,3 +65,17 @@ test("all locales define process.delegated labels and omit removed tool keys", (
     assert.ok(translation.process.delegated_other.trim().length > 0, locale);
   }
 });
+
+test("all locales define composer addContext labels and omit removed insert keys", () => {
+  for (const [locale, { translation }] of Object.entries(resources)) {
+    const composer = translation.composer as Record<string, unknown>;
+    assert.equal("openInsertPanel" in composer, false, locale);
+    assert.equal("insert" in composer, false, locale);
+    assert.equal("insertWorkspaceFile" in composer, false, locale);
+    assert.ok(translation.composer.addContext.trim().length > 0, locale);
+    assert.ok(translation.composer.referenceWorkspaceFile.trim().length > 0, locale);
+  }
+  assert.equal(resources.en.translation.composer.addContext, "Add Context");
+  assert.equal(resources["zh-CN"].translation.composer.addContext, "附加上下文");
+  assert.equal(resources["zh-TW"].translation.composer.addContext, "附加上下文");
+});

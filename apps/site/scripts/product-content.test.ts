@@ -27,6 +27,10 @@ test("all locale surfaces resolve explicit product variables", () => {
     assert.equal(messages.common.brand, product.name);
     assert.equal(resolveDesktopTranslation("tray.tooltip", locale, messages), product.name);
     assert.ok(
+      resolveDesktopTranslation("composer.addContext", locale, messages).trim().length > 0,
+      `composer.addContext must resolve in ${locale}`,
+    );
+    assert.ok(
       resolveDesktopTranslation("threadSidebar.removeWorkspaceConfirmDescription", locale, messages, {
         count: 2,
       }).includes(product.name),
@@ -41,6 +45,14 @@ test("all locale surfaces resolve explicit product variables", () => {
       assert.doesNotMatch(rendered, /\{\{product\./);
     }
   }
+  assert.equal(
+    resolveDesktopTranslation("composer.addContext", "en-US", messagesByLocale["en-US"]),
+    "Add Context",
+  );
+  assert.equal(
+    resolveDesktopTranslation("composer.addContext", "zh-CN", messagesByLocale["zh-CN"]),
+    "附加上下文",
+  );
   assert.throws(() => interpolateProductCopy("{{product.missing}}"), /Unknown product copy field/);
 });
 

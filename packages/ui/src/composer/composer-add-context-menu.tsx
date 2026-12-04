@@ -23,7 +23,7 @@ import { FONT_WEIGHT_MEDIUM } from "../typography.js";
 import { useComposerLabels } from "./labels.js";
 import { cn } from "../cn.js";
 
-type ComposerInsertMenuProps = {
+type ComposerAddContextMenuProps = {
   disabled?: boolean;
   canPickLocalFile?: boolean;
   onInsertWorkspaceReference(): void;
@@ -31,7 +31,7 @@ type ComposerInsertMenuProps = {
   onInsertSkillTrigger(): void;
 };
 
-type PendingInsertAction = "at" | "slash" | "local";
+type PendingAddContextAction = "at" | "slash" | "local";
 
 function SlashBadge() {
   return (
@@ -46,16 +46,16 @@ function SlashBadge() {
   );
 }
 
-export function ComposerInsertMenu({
+export function ComposerAddContextMenu({
   disabled = false,
   canPickLocalFile = false,
   onInsertWorkspaceReference,
   onPickLocalFile,
   onInsertSkillTrigger,
-}: ComposerInsertMenuProps) {
+}: ComposerAddContextMenuProps) {
   const labels = useComposerLabels();
   const [menuOpen, setMenuOpen] = useState(false);
-  const pendingActionRef = useRef<PendingInsertAction | null>(null);
+  const pendingActionRef = useRef<PendingAddContextAction | null>(null);
   const suppressTooltip = menuOpen || disabled;
 
   const handleMenuOpenChange = useCallback(
@@ -97,7 +97,7 @@ export function ComposerInsertMenu({
               type="button"
               variant="ghost"
               size="icon"
-              aria-label={labels.openInsertPanel}
+              aria-label={labels.addContext}
               disabled={disabled}
               className={cn(
                 DESKTOP_COMPOSER_GHOST_HOVER,
@@ -111,7 +111,7 @@ export function ComposerInsertMenu({
           </DropdownMenuTrigger>
         </TooltipTrigger>
         <TooltipContent side="top" sideOffset={4}>
-          {labels.insert}
+          {labels.addContext}
         </TooltipContent>
       </Tooltip>
       <DropdownMenuContent
@@ -139,7 +139,7 @@ export function ComposerInsertMenu({
           }}
         >
           <AtSign className="size-4 shrink-0" aria-hidden strokeWidth={1.75} />
-          <span className="min-w-0 flex-1 truncate">{labels.insertWorkspaceFile}</span>
+          <span className="min-w-0 flex-1 truncate">{labels.referenceWorkspaceFile}</span>
         </DropdownMenuItem>
         <DropdownMenuItem
           disabled={!canPickLocalFile}
