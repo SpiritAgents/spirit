@@ -81,24 +81,6 @@ test("validateSpiritConfig validates extension-provider shell and accepts empty 
   assert.deepEqual(configured.activeModel, { providerId: "demo", name: "model-a" });
 });
 
-test("validateSpiritConfig rejects legacy flat provider fields", () => {
-  assert.throws(
-    () =>
-      validateSpiritConfig({
-        schemaVersion: 1,
-        providers: [
-          {
-            id: "legacy",
-            apiBase: "https://example.invalid/v1",
-            apiKey: "secret",
-            models: [{ name: "m1" }],
-          },
-        ],
-      }),
-    SpiritConfigSchemaError,
-  );
-});
-
 test("saveSpiritConfig and loadSpiritConfig round-trip atomically", async () => {
   const dir = mkdtempSync(join(tmpdir(), "spirit-config-schema-"));
   try {

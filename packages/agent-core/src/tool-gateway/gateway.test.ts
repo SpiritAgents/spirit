@@ -41,11 +41,11 @@ test("parseLazyToolGatewayArguments parses built-in call requests", () => {
   });
 });
 
-test("parseLazyToolGatewayArguments rejects removed tool_describe and unsupported providers", () => {
+test("parseLazyToolGatewayArguments rejects unknown tool names and unsupported providers", () => {
   assert.throws(
     () =>
       parseLazyToolGatewayArguments(
-        "tool_describe",
+        "unknown_tool",
         JSON.stringify({ provider: "mcp", server: "github", tool: "create_issue" }),
       ),
     McpConfigError,

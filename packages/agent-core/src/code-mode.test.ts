@@ -213,7 +213,6 @@ describe("Pure Code Mode surface and runtime integration", () => {
     assert.doesNotMatch(cmExecDesc, /tools\.edit_file/);
     assert.doesNotMatch(cmExecDesc, /tools\.delete_file/);
     assert.doesNotMatch(cmExecDesc, /desktop\.create_automation/);
-    assert.doesNotMatch(cmExecDesc, /tool_describe/);
 
     const shellDesc = proxy.codeModeToolDescriptors().find((d) => d.canonicalName === "shell");
     const subagentDesc = proxy

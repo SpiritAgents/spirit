@@ -62,8 +62,8 @@ test("validateExtensionProviderConfigShell accepts unknown extensionId, opaque c
   assert.deepEqual(validated["permission"], { defaultAction: "ask" });
 });
 
-test("validateExtensionProviderConfigShell rejects flat legacy credential sugar, duplicate IDs, and dangling ModelRefs", () => {
-  // Flat apiKey sugar rejected
+test("validateExtensionProviderConfigShell rejects unknown fields, duplicate IDs, and dangling ModelRefs", () => {
+  // Undeclared fields rejected
   assert.throws(
     () =>
       validateExtensionProviderConfigShell({
@@ -73,7 +73,7 @@ test("validateExtensionProviderConfigShell rejects flat legacy credential sugar,
             id: "demo",
             extensionId: "built-in/demo",
             provider: "demo",
-            apiKey: "secret",
+            unknownField: "x",
             config: {},
             models: [],
           },

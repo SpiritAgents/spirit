@@ -58,8 +58,8 @@ test("serializeShellToolResult preserves full output without truncation", () => 
   assert.equal(parsed.truncated, undefined);
 });
 
-test("parseShellToolResult rejects legacy human transcript", () => {
-  assert.equal(parseShellToolResult("终端      bash\n工作目录  /tmp\n"), null);
+test("parseShellToolResult returns null for non-JSON text", () => {
+  assert.equal(parseShellToolResult("plain text output"), null);
 });
 
 test("parseShellToolResult round-trips serialized JSON", () => {

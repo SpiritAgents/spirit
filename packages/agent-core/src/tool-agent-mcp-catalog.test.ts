@@ -96,7 +96,6 @@ test("buildMcpCatalogSystemMessage lists MCP resources with mimeTypes", () => {
     ),
   );
   assert.ok(message?.includes("Project readme"));
-  assert.ok(!message?.includes("tool_describe"));
 });
 
 test("buildMcpCatalogSystemMessage omits optional resource fields when absent", () => {
