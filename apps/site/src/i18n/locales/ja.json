@@ -57,14 +57,14 @@
         "createPlanHeadlineRunning": "作成中",
         "createPlanHeadlineSucceeded": "作成しました",
         "demoAssistantResponse": "計画はワークスペースパネルにあります。\n\n- モックアップ画像は計画の先頭に埋め込まれています。\n- 進める準備ができたら、目標と実装手順を確認してください。",
-        "planMarkdown": "# ランディングヒーローリフレッシュ\n\n![ヒーローモックアップ](/demo/hero-mockup.png)\n\n## 目標\n- ヒーローと新しいエージェントセクションで生産性ストーリーを明確にします。\n- デスクトッププレビューは中断可能なまま、アプリと視覚的に一致させます。\n\n## 実装手順\n1. ヒーローの見出しとサポートコピーをエージェント生産性向けに更新します。\n2. generate_imageとcreate_planのフローを含むエージェントプランデモセクションを追加します。\n3. create_planの後、ワークスペースドックでプランプレビューを自動的に開きます。",
+        "planMarkdown": "# ランディングヒーローリフレッシュ\n\n![ヒーローモックアップ](/demo/hero-mockup.png)\n\n## 目標\n- ヒーローと新しいエージェントセクションで生産性ストーリーを明確にします。\n- デスクトッププレビューは中断可能なまま、アプリと視覚的に一致させます。\n\n## 実装手順\n1. ヒーローの見出しとサポートコピーをエージェント生産性向けに更新します。\n2. generate_image と create_plan のフローを含むエージェントプランデモセクションを追加します。\n3. create_plan の後、ワークスペースドックでプランプレビューを自動的に開きます。",
         "planPath": "plans/landing-hero-refresh.md",
         "generatingImage": "画像を生成中…"
       },
       "manualAssistantResponse": "{{product.name}}をダウンロードしてください。",
       "demoUserPrompt": "現在のランディングページをレビューして、次に改善すべき点を教えてください。",
       "demoThinkingText": "現在のヒーロー構造を確認中。\n会話サーフェスで最も目立つギャップを探しています。\n短い実装サマリーを準備中。",
-      "demoAssistantResponse": "次に取るべきステップは次のとおりです。\n\n- 空の会話エリアを実際のストリーミングデモに置き換えます。\n- ヒーローウィンドウは中断可能なままにして、訪問者がすぐに操作できるようにします。\n- Thinkingやツール呼び出しにDesktopのメッセージスタイルを再利用し、近似的なものにしないようにします。",
+      "demoAssistantResponse": "次に取るべきステップは次のとおりです。\n\n- 空の会話エリアを実際のストリーミングデモに置き換えます。\n- ヒーローウィンドウは中断可能なままにして、訪問者がすぐに操作できるようにします。\n- Thinking やツール呼び出しに Desktop のメッセージスタイルを再利用し、近似的なものにしないようにします。",
       "agent": "エージェント",
       "sendTitle": "送信 (Ctrl+Enter)",
       "compaction": "コンパクション",
@@ -73,18 +73,18 @@
       "runningToolHeadlineDetail": "ワークスペースファイル",
       "runningToolDetails": [
         "ヒーローの実装を開いています。",
-        "Desktopウィンドウのシェルを検査しています。"
+        "Desktop ウィンドウのシェルを検査しています。"
       ],
-      "runningToolOutput": "ヒーローセクションが1つ、再利用されたDesktopシェル、静的で空の会話状態が見つかりました。",
+      "runningToolOutput": "ヒーローセクションが 1 つ、再利用された Desktop シェル、静的で空の会話状態が見つかりました。",
       "designDemo": {
         "demoUserPrompt": "この見出しを改善してください — もっと鋭く、魅力的に。",
         "demoThinkingText": "選択したヒーロー見出しを確認中。\n生産性ストーリーに対するトーンと明確さをチェック中。\nメッセージ内でより強い見出しの更新を準備中。",
         "editFileRunningHeadline": "編集中",
         "editFileSucceededHeadline": "編集しました",
-        "editFileRunningDetail": "i18nメッセージ内のヒーロー見出しコピーを更新中。",
+        "editFileRunningDetail": "i18n メッセージ内のヒーロー見出しコピーを更新中。",
         "editFilePath": "src/i18n/messages.ts",
         "demoAssistantResponse": "ヒーロー見出しを更新しました。ブラウザプレビューを更新して新しいコピーを確認してください。",
-        "improvedHeadline": "あなたの生産性を倍増させる\nオープンソースのAIエージェント。",
+        "improvedHeadline": "あなたの生産性を倍増させる\nオープンソースの AI エージェント。",
         "selectedElementHtml": "<span class=\"block\">あなたの生産性を倍増させるために作られました。</span>"
       }
     },
@@ -106,12 +106,12 @@
       "providerDialogDescription": "プロバイダーを選択し、接続詳細を入力してください。",
       "addModeLabel": "モデルの追加方法",
       "addModeAria": "モデルの追加方法",
-      "addSingle": "1つ追加",
+      "addSingle": "1 つ追加",
       "addAll": "すべて追加",
       "modelNameLabel": "モデル名",
       "modelNamePlaceholder": "例: my-model",
       "endpointLabel": "エンドポイント",
-      "apiKeyLabel": "APIキー",
+      "apiKeyLabel": "API キー",
       "apiKeyPlaceholder": "キーを入力",
       "connecting": "接続中…",
       "customConnectionTitle": "カスタム接続",
@@ -197,7 +197,7 @@
       "landingSession": "ランディングシェルの仕上げ",
       "agentSession": "ヒーロー刷新プラン",
       "designSession": "ヒーローコピー刷新",
-      "desktopSession": "Electronランタイムの同等性"
+      "desktopSession": "Electron ランタイムの同等性"
     }
   },
   "meta": {
@@ -302,7 +302,7 @@
   "docs": {
     "title": "ドキュメント",
     "metaTitle": "{{product.name}}ドキュメント",
-    "metaDescription": "{{product.name}}をインストールし、独自のキーでプロバイダーを接続して、DesktopとCLIで同じエージェントを実行します。",
+    "metaDescription": "{{product.name}}をインストールし、独自のキーでプロバイダーを接続して、Desktop と CLI で同じエージェントを実行します。",
     "comingSoon": "近日公開",
     "sectionAria": "ドキュメント",
     "search": "検索",
