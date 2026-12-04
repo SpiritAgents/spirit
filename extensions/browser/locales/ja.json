@@ -26,14 +26,14 @@
   "ui": {
     "newTabTitle": "新しいタブ",
     "refreshPorts": "更新",
-    "scanningPorts": "ローカルWebページを検出中…",
-    "noLocalPorts": "応答したローカルWebページはありません。",
+    "scanningPorts": "ローカル Web ページを検出中…",
+    "noLocalPorts": "応答したローカル Web ページはありません。",
     "addressBar": "アドレス",
-    "addressBarPlaceholder": "URLを入力",
+    "addressBarPlaceholder": "URL を入力",
     "back": "戻る",
     "forward": "進む",
     "reload": "再読み込み",
     "pickerToggle": "要素選択 / 矩形選択",
-    "resizeDevtoolsWidth": "DevTools幅のリサイズ"
+    "resizeDevtoolsWidth": "DevTools 幅のリサイズ"
   }
 }

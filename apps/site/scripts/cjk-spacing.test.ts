@@ -9,6 +9,16 @@ import { resolveDesktopTranslation } from "../src/lib/desktop-i18n-map";
 const UNCONDITIONAL_CJK_PLACEHOLDER_SPACE =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}] \{\{|\}\} [\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 
+const STATIC_CJK_SPACING_VIOLATION =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}](?:[A-Za-z0-9`]|\/[A-Za-z0-9_-])|[A-Za-z0-9`][\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+
+function stripStaticExemptTokens(value: string): string {
+  return value
+    .replace(/\{\{[^{}]+\}\}/gu, " ")
+    .replace(/\\[ntr]/gu, " ")
+    .replace(/`[^`]+`/gu, "` `");
+}
+
 function flattenStrings(record: unknown, prefix = ""): Array<[string, string]> {
   if (typeof record === "string") {
     return [[prefix, record]];
@@ -28,6 +38,18 @@ test("site unspaced CJK locale catalogs omit unconditional placeholder spaces", 
     );
     const violations = flattenStrings(raw)
       .filter(([, value]) => UNCONDITIONAL_CJK_PLACEHOLDER_SPACE.test(value))
+      .map(([key, value]) => `${locale}:${key} = ${JSON.stringify(value)}`);
+    assert.deepEqual(violations, []);
+  }
+});
+
+test("site unspaced CJK locale catalogs include spaces at static CJK/Latin-or-digit boundaries", () => {
+  for (const locale of ["zh-CN", "zh-TW", "ja"] as const) {
+    const raw = JSON.parse(
+      readFileSync(new URL(`../src/i18n/locales/${locale}.json`, import.meta.url), "utf8"),
+    );
+    const violations = flattenStrings(raw)
+      .filter(([, value]) => STATIC_CJK_SPACING_VIOLATION.test(stripStaticExemptTokens(value)))
       .map(([key, value]) => `${locale}:${key} = ${JSON.stringify(value)}`);
     assert.deepEqual(violations, []);
   }

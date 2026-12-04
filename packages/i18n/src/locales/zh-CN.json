@@ -242,7 +242,7 @@
     "skillContentPlaceholder": "编写技能正文：步骤、示例、边界条件与相对路径引用",
     "settingsPage": "设置页",
     "addMcp": "添加 MCP",
-    "mcpsEmpty": "无MCP",
+    "mcpsEmpty": "无 MCP",
     "deleteMcp": "删除 MCP",
     "transportType": "传输方式",
     "mcpNamePlaceholder": "例如 filesystem",

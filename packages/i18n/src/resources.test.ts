@@ -8,6 +8,13 @@ import { resources } from "./resources.js";
 const UNCONDITIONAL_CJK_PLACEHOLDER_SPACE =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}] \{\{|\}\} [\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 
+const STATIC_CJK_SPACING_VIOLATION =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}](?:[A-Za-z0-9`]|\/[A-Za-z0-9_-])|[A-Za-z0-9`][\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+
+function stripStaticExemptTokens(value: string): string {
+  return value.replace(/\{\{[^{}]+\}\}/gu, " ").replace(/`[^`]+`/gu, "` `");
+}
+
 function flattenStrings(record: unknown, prefix = ""): Array<[string, string]> {
   if (typeof record === "string") {
     return [[prefix, record]];
@@ -92,6 +99,15 @@ test("unspaced CJK locale catalogs omit unconditional spaces around interpolatio
   for (const locale of ["zh-CN", "zh-TW", "ja"] as const) {
     const violations = flattenStrings(resources[locale].translation)
       .filter(([, value]) => UNCONDITIONAL_CJK_PLACEHOLDER_SPACE.test(value))
+      .map(([key, value]) => `${locale}:${key} = ${JSON.stringify(value)}`);
+    assert.deepEqual(violations, []);
+  }
+});
+
+test("unspaced CJK locale catalogs include spaces at static CJK/Latin-or-digit boundaries", () => {
+  for (const locale of ["zh-CN", "zh-TW", "ja"] as const) {
+    const violations = flattenStrings(resources[locale].translation)
+      .filter(([, value]) => STATIC_CJK_SPACING_VIOLATION.test(stripStaticExemptTokens(value)))
       .map(([key, value]) => `${locale}:${key} = ${JSON.stringify(value)}`);
     assert.deepEqual(violations, []);
   }

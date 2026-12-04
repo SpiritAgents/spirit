@@ -242,7 +242,7 @@
     "skillContentPlaceholder": "撰寫技能主體：步驟、範例、邊界情況與相對路徑參考",
     "settingsPage": "設定頁面",
     "addMcp": "新增 MCP",
-    "mcpsEmpty": "無MCP",
+    "mcpsEmpty": "無 MCP",
     "deleteMcp": "刪除 MCP",
     "transportType": "傳輸類型",
     "mcpNamePlaceholder": "例如：filesystem",
