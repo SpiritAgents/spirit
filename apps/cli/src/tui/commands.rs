@@ -770,6 +770,32 @@ impl TuiShell {
         }
     }
 
+    pub(crate) fn switch_input_mode_with_feedback(&mut self, mode: MainInputMode) {
+        self.set_input_mode(mode);
+        self.push_agent_message(
+            t!("tui.mode.changed", mode = crate::ui::input_mode_label(mode)).into_owned(),
+        );
+    }
+
+    pub(crate) fn handle_mode_slash(&mut self, args: &[&str]) {
+        match args {
+            [] => self.open_mode_picker(),
+            [raw] => match MainInputMode::parse(raw) {
+                Some(mode) => self.switch_input_mode_with_feedback(mode),
+                None => self.push_agent_message(t!("tui.mode.usage").into_owned()),
+            },
+            _ => self.push_agent_message(t!("tui.mode.usage").into_owned()),
+        }
+    }
+
+    pub(crate) fn handle_direct_mode_slash(&mut self, mode: MainInputMode, args: &[&str]) {
+        if args.is_empty() {
+            self.switch_input_mode_with_feedback(mode);
+        } else {
+            self.push_agent_message(t!("tui.mode.usage").into_owned());
+        }
+    }
+
     pub(crate) fn handle_remote_slash(&mut self, args: &[&str]) {
         if args.first() == Some(&"pair") {
             let name = args.get(1).map(|value| (*value).to_string());

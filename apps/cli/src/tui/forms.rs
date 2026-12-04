@@ -997,6 +997,7 @@ impl TuiShell {
         self.language_picker_active = false;
         self.approval_picker_active = false;
         self.tui_picker_active = false;
+        self.mode_picker_active = false;
         self.thread_picker_active = false;
         self.image_picker_active = false;
         self.set_input(String::new());
@@ -1015,6 +1016,7 @@ impl TuiShell {
         self.language_picker_active = false;
         self.approval_picker_active = false;
         self.tui_picker_active = false;
+        self.mode_picker_active = false;
         self.thread_picker_active = false;
         self.image_picker_active = false;
         self.set_input(String::new());
@@ -1039,6 +1041,7 @@ impl TuiShell {
         self.language_picker_active = false;
         self.approval_picker_active = false;
         self.tui_picker_active = false;
+        self.mode_picker_active = false;
         self.thread_picker_active = false;
         self.image_picker_active = false;
         self.set_input(String::new());
@@ -1063,6 +1066,7 @@ impl TuiShell {
         self.language_picker_active = false;
         self.approval_picker_active = false;
         self.tui_picker_active = false;
+        self.mode_picker_active = false;
         self.thread_picker_active = false;
         self.image_picker_active = false;
         self.set_input(String::new());
@@ -1135,6 +1139,7 @@ impl TuiShell {
         self.language_picker_active = false;
         self.approval_picker_active = false;
         self.tui_picker_active = false;
+        self.mode_picker_active = false;
         self.thread_picker_active = false;
         self.image_picker_active = false;
         self.set_input(String::new());
@@ -1147,6 +1152,7 @@ impl TuiShell {
         self.language_picker_active = false;
         self.approval_picker_active = false;
         self.tui_picker_active = false;
+        self.mode_picker_active = false;
         self.thread_picker_active = false;
         self.image_picker_active = false;
         self.set_input(String::new());
@@ -1159,6 +1165,7 @@ impl TuiShell {
         self.language_picker_active = false;
         self.approval_picker_active = false;
         self.tui_picker_active = false;
+        self.mode_picker_active = false;
         self.thread_picker_active = false;
         self.image_picker_active = false;
         self.set_input(String::new());
@@ -1171,6 +1178,7 @@ impl TuiShell {
         self.language_picker_active = false;
         self.approval_picker_active = false;
         self.tui_picker_active = false;
+        self.mode_picker_active = false;
         self.thread_picker_active = false;
         self.image_picker_active = false;
         self.set_input(String::new());

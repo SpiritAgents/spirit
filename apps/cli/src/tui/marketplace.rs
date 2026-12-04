@@ -725,6 +725,7 @@ impl TuiShell {
         self.language_picker_active = false;
         self.approval_picker_active = false;
         self.tui_picker_active = false;
+        self.mode_picker_active = false;
         self.thread_picker_active = false;
         self.subagent.picker_active = false;
         self.close_subagent_view();

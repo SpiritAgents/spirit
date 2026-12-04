@@ -37,12 +37,24 @@ pub enum MainInputMode {
 }
 
 impl MainInputMode {
+    pub const ALL: [Self; 4] = [Self::Agent, Self::Plan, Self::Ask, Self::Debug];
+
     pub fn agent_mode(self) -> &'static str {
         match self {
             Self::Agent => "agent",
             Self::Plan => "plan",
             Self::Ask => "ask",
             Self::Debug => "debug",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "agent" => Some(Self::Agent),
+            "plan" => Some(Self::Plan),
+            "ask" => Some(Self::Ask),
+            "debug" => Some(Self::Debug),
+            _ => None,
         }
     }
 }
@@ -467,6 +479,8 @@ pub struct TuiViewModel {
     pub approval_picker_index: usize,
     pub tui_picker_active: bool,
     pub tui_picker_index: usize,
+    pub mode_picker_active: bool,
+    pub mode_picker_index: usize,
     pub thread_picker_active: bool,
     pub thread_picker_index: usize,
     pub thread_picker_sessions: Vec<crate::ports::ThreadSessionListItem>,

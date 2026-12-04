@@ -61,6 +61,11 @@ const DEFAULT_SLASH_COMMANDS: &[&str] = &[
     "/approval",
     "/remote",
     "/tui",
+    "/mode",
+    "/agent",
+    "/plan",
+    "/ask",
+    "/debug",
 ];
 
 const RESERVED_SLASH_COMMANDS: &[&str] = &[
@@ -89,6 +94,11 @@ const RESERVED_SLASH_COMMANDS: &[&str] = &[
     "/approval",
     "/remote",
     "/tui",
+    "/mode",
+    "/agent",
+    "/plan",
+    "/ask",
+    "/debug",
 ];
 
 pub(crate) fn default_commands() -> Vec<String> {
@@ -149,7 +159,7 @@ fn command_suggestion(command: &str) -> InputSuggestion {
 fn command_replacement(command: &str) -> String {
     match command {
         "/model" | "/session" | "/rewind" | "/fork" | "/subagent" | "/image" | "/mcp" | "/hook"
-        | "/log" | "/language" | "/approval" | "/remote" | "/tui" | "/extension" => {
+        | "/log" | "/language" | "/approval" | "/remote" | "/tui" | "/mode" | "/extension" => {
             format!("{} ", command)
         }
         _ => command.to_string(),
@@ -244,6 +254,9 @@ fn contextual_suggestions(shell: &mut TuiShell, query: &str) -> Vec<InputSuggest
     }
     if query == "/tui" || query.starts_with("/tui ") {
         return vec![primary_help_suggestion("/tui", query)];
+    }
+    if query == "/mode" || query.starts_with("/mode ") {
+        return vec![primary_help_suggestion("/mode", query)];
     }
 
     Vec::new()
@@ -405,6 +418,11 @@ pub(crate) fn help_text(has_active_plan: bool, can_continue_last_turn: bool) -> 
         lines.push(format!("- {START_IMPLEMENTING_SLASH}"));
     }
     lines.push("- /loop [on|off|status]".to_string());
+    lines.push("- /mode [agent|plan|ask|debug]".to_string());
+    lines.push("- /agent".to_string());
+    lines.push("- /plan".to_string());
+    lines.push("- /ask".to_string());
+    lines.push("- /debug".to_string());
 
     lines.extend([
         "- /model [list|use <name>|add|remove <name>|effort <token>|thinking <on|off>|tier <id|default|off>|mode <id|default|off>]".to_string(),
@@ -460,6 +478,7 @@ pub(crate) fn help_text(has_active_plan: bool, can_continue_last_turn: bool) -> 
         t!("tui.help.approval").into_owned(),
         t!("tui.help.remote").into_owned(),
         t!("tui.tui.help").into_owned(),
+        t!("tui.mode.help").into_owned(),
         t!("tui.help.mouse").into_owned(),
         t!("tui.help.ctrl_o").into_owned(),
         "".to_string(),
@@ -509,6 +528,11 @@ pub(crate) fn handle_command(shell: &mut TuiShell, message: &str) {
         "/approval" => shell.handle_approval_slash(&parts[1..]),
         "/remote" => shell.handle_remote_slash(&parts[1..]),
         "/tui" => shell.handle_tui_slash(&parts[1..]),
+        "/mode" => shell.handle_mode_slash(&parts[1..]),
+        "/agent" => shell.handle_direct_mode_slash(MainInputMode::Agent, &parts[1..]),
+        "/plan" => shell.handle_direct_mode_slash(MainInputMode::Plan, &parts[1..]),
+        "/ask" => shell.handle_direct_mode_slash(MainInputMode::Ask, &parts[1..]),
+        "/debug" => shell.handle_direct_mode_slash(MainInputMode::Debug, &parts[1..]),
         _ => {
             if !shell.handle_skill_alias_slash(message) {
                 shell.push_agent_message(t!("tui.slash.unknown_command").into_owned());
@@ -620,5 +644,36 @@ mod tests {
         assert!(help.contains("thinking <on|off>"));
         assert!(help.contains("tier <id|default|off>"));
         assert!(help.contains("mode <id|default|off>"));
+    }
+
+    #[test]
+    fn mode_slash_commands_are_registered_and_documented() {
+        let commands = default_commands();
+        for cmd in ["/mode", "/agent", "/plan", "/ask", "/debug"] {
+            assert!(commands.contains(&cmd.to_string()), "missing {cmd}");
+            assert!(
+                RESERVED_SLASH_COMMANDS.contains(&cmd),
+                "{cmd} should be reserved"
+            );
+        }
+        assert_eq!(command_replacement("/mode"), "/mode ");
+        assert_eq!(command_replacement("/agent"), "/agent");
+        assert_eq!(command_replacement("/plan"), "/plan");
+        assert_eq!(command_replacement("/ask"), "/ask");
+        assert_eq!(command_replacement("/debug"), "/debug");
+
+        let help = help_text(false, false);
+        assert!(help.contains("/mode [agent|plan|ask|debug]"));
+        assert!(help.contains("- /agent"));
+        assert!(help.contains("- /plan"));
+        assert!(help.contains("- /ask"));
+        assert!(help.contains("- /debug"));
+        assert!(help.contains(t!("tui.mode.help").as_ref()));
+
+        assert_eq!(MainInputMode::parse("agent"), Some(MainInputMode::Agent));
+        assert_eq!(MainInputMode::parse(" PLAN "), Some(MainInputMode::Plan));
+        assert_eq!(MainInputMode::parse("Ask"), Some(MainInputMode::Ask));
+        assert_eq!(MainInputMode::parse("debug"), Some(MainInputMode::Debug));
+        assert_eq!(MainInputMode::parse("unknown"), None);
     }
 }

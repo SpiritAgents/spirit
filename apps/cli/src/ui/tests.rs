@@ -95,6 +95,8 @@ fn build_view_model(message: ThreadMessage) -> TuiViewModel {
         approval_picker_index: 0,
         tui_picker_active: false,
         tui_picker_index: 0,
+        mode_picker_active: false,
+        mode_picker_index: 0,
         thread_picker_active: false,
         thread_picker_index: 0,
         thread_picker_sessions: vec![],
@@ -935,6 +937,50 @@ fn start_implementing_slash_suggestion_shows_summary() {
         t!("ui.suggestion.summary.start_implementing").into_owned()
     );
     assert!(!summary.is_empty());
+}
+
+#[test]
+fn mode_slash_suggestions_show_summaries_and_usage() {
+    for (cmd, key) in [
+        ("/mode", "ui.suggestion.summary.mode"),
+        ("/agent", "ui.suggestion.summary.agent"),
+        ("/plan", "ui.suggestion.summary.plan"),
+        ("/ask", "ui.suggestion.summary.ask"),
+        ("/debug", "ui.suggestion.summary.debug"),
+    ] {
+        let suggestion = InputSuggestion::simple(cmd);
+        let summary = super::pickers::suggestion_summary(&suggestion);
+        assert_eq!(summary, t!(key).into_owned(), "summary mismatch for {cmd}");
+        assert!(!summary.is_empty());
+    }
+
+    let usage = super::pickers::suggestion_usage_lines(&InputSuggestion::simple("/mode"));
+    assert!(usage.iter().any(|line| line.contains("/mode plan")));
+    assert!(usage.iter().any(|line| line.contains("/mode debug")));
+}
+
+#[test]
+fn mode_picker_renders_all_modes_and_marks_current_mode() {
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "welcome"));
+    app.input_mode = MainInputMode::Plan;
+    app.mode_picker_active = true;
+    app.mode_picker_index = 2;
+
+    let lines = render_text_lines(super::pickers::build_mode_picker_lines(&app, 5));
+    assert_eq!(lines.len(), 4);
+    assert!(lines[0].contains(t!("ui.footer.mode.agent").as_ref()));
+    assert!(lines[1].contains(t!("ui.footer.mode.plan").as_ref()));
+    assert!(lines[1].contains(t!("ui.picker.languages.current_suffix").as_ref()));
+    assert!(lines[2].starts_with("❯ "));
+    assert!(lines[2].contains(t!("ui.footer.mode.ask").as_ref()));
+    assert!(lines[3].contains(t!("ui.footer.mode.debug").as_ref()));
+
+    let (rendered, _) = render_ui_snapshot(&app, 80, 20);
+    assert!(
+        rendered
+            .iter()
+            .any(|line| line.contains(t!("ui.footer.mode.debug").as_ref()))
+    );
 }
 
 #[test]

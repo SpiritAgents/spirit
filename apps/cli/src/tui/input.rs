@@ -156,16 +156,6 @@ impl TuiShell {
         self.push_plan_metadata_snapshot();
     }
 
-    pub fn toggle_input_mode(&mut self) {
-        let next = match self.input.mode {
-            MainInputMode::Agent => MainInputMode::Plan,
-            MainInputMode::Plan => MainInputMode::Ask,
-            MainInputMode::Ask => MainInputMode::Debug,
-            MainInputMode::Debug => MainInputMode::Agent,
-        };
-        self.set_input_mode(next);
-    }
-
     pub fn agent_mode(&self) -> &'static str {
         self.input.mode.agent_mode()
     }
