@@ -500,7 +500,7 @@
       "event": "事件",
       "triggerLoadFailed": "載入觸發程序選項失敗",
       "triggerEmpty": "沒有可用的觸發程序選項",
-      "authorizationRequired": "<authorize>授權{{name}}</authorize> 以建立自動化"
+      "authorizationRequired": "<authorize>授權{{name}}</authorize>以建立自動化"
     },
     "schedule": {
       "hourly": "每小時",

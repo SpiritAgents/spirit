@@ -503,7 +503,7 @@
       "event": "事件",
       "triggerLoadFailed": "加载触发器选项失败",
       "triggerEmpty": "暂无可用触发器选项",
-      "authorizationRequired": "<authorize>授权{{name}}</authorize> 以创建自动化"
+      "authorizationRequired": "<authorize>授权{{name}}</authorize>以创建自动化"
     },
     "schedule": {
       "hourly": "每小时",

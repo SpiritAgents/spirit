@@ -107,11 +107,13 @@ test("a submitted-but-unselected answer keeps its structured group with an empty
   ]);
 });
 
-test("answer joining follows the locale's official list conjunction (Intl.ListFormat)", () => {
+test("answer joining follows the locale's official list conjunction (Intl.ListFormat) with CJK-aware spacing", () => {
   const answers = ["Ship it", "Split it"];
   assert.equal(joinAnswersForLocale(answers, "en"), "Ship it and Split it");
-  assert.equal(joinAnswersForLocale(answers, "zh-CN"), "Ship it和Split it");
-  assert.equal(joinAnswersForLocale(answers, "zh-TW"), "Ship it和Split it");
+  assert.equal(joinAnswersForLocale(answers, "zh-CN"), "Ship it 和 Split it");
+  assert.equal(joinAnswersForLocale(answers, "zh-TW"), "Ship it 和 Split it");
+  assert.equal(joinAnswersForLocale(["直接发布", "分批发布"], "zh-CN"), "直接发布和分批发布");
+  assert.equal(joinAnswersForLocale(["直接发布", "Split it"], "zh-CN"), "直接发布和 Split it");
   assert.equal(joinAnswersForLocale(answers, "ja"), "Ship it、Split it");
   assert.equal(joinAnswersForLocale(answers, "de"), "Ship it und Split it");
   assert.equal(joinAnswersForLocale(answers, "fr"), "Ship it et Split it");

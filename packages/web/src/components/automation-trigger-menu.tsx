@@ -1,11 +1,12 @@
 import { openExtensionDetails } from "@/lib/extension-navigation";
 import { ChevronDown } from "@spiritagent/icons/chevron-down";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { Clock } from "lucide-react";
 import { TEXT_LINK_POPOVER_CLASS } from "@spiritagent/ui/link";
 
 import { ExtensionTabIcon } from "@/components/extension-tab-icon";
+import { needsCjkSpaceBetween } from "@/lib/cjk";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -147,6 +148,27 @@ export function AutomationTriggerMenu({
   );
 }
 
+const AUTHORIZE_TAG_PATTERN = /^([\s\S]*?)<authorize>([\s\S]*?)<\/authorize>([\s\S]*)$/u;
+
+function renderAuthorizationRequiredHint(message: string, onAuthorize: () => void): ReactNode {
+  const match = AUTHORIZE_TAG_PATTERN.exec(message);
+  if (!match) {
+    return message;
+  }
+  const [, before = "", linkText = "", after = ""] = match;
+  return (
+    <>
+      {before}
+      {needsCjkSpaceBetween(before, linkText) ? " " : null}
+      <button type="button" className={TEXT_LINK_POPOVER_CLASS} onClick={onAuthorize}>
+        {linkText}
+      </button>
+      {needsCjkSpaceBetween(linkText, after) ? " " : null}
+      {after}
+    </>
+  );
+}
+
 function ContributedTriggerItem({
   contribution,
   icon,
@@ -188,20 +210,10 @@ function ContributedTriggerItem({
         </TooltipTrigger>
         <TooltipContent side="right" sideOffset={8}>
           <span>
-            <Trans
-              t={t}
-              i18nKey="automations.trigger.authorizationRequired"
-              values={{ name: contribution.name }}
-              components={{
-                authorize: (
-                  <button
-                    type="button"
-                    className={TEXT_LINK_POPOVER_CLASS}
-                    onClick={() => openExtensionDetails(contribution.extensionId)}
-                  />
-                ),
-              }}
-            />
+            {renderAuthorizationRequiredHint(
+              t("automations.trigger.authorizationRequired", { name: contribution.name }),
+              () => openExtensionDetails(contribution.extensionId),
+            )}
           </span>
         </TooltipContent>
       </Tooltip>
