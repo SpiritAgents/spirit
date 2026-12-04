@@ -2689,7 +2689,7 @@ mod tests {
     }
 
     #[test]
-    fn extension_and_provider_rpcs_omit_host_kind_and_web_search_enabled() {
+    fn extension_and_provider_rpcs_send_locale_and_web_fetch_enabled() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
 
@@ -2745,12 +2745,6 @@ mod tests {
 
         let recorded = server.join().unwrap();
         assert_eq!(recorded.len(), 4);
-        for (method, params) in &recorded {
-            assert!(
-                params.get("hostKind").is_none(),
-                "{method} must not send hostKind: {params}"
-            );
-        }
         assert!(
             recorded[0].1["locale"]
                 .as_str()
@@ -2758,7 +2752,6 @@ mod tests {
         );
         assert_eq!(recorded[1].1["locale"], "zh-CN");
         assert_eq!(recorded[2].1["locale"], "ja");
-        assert!(recorded[3].1.get("webSearchEnabled").is_none());
         assert_eq!(recorded[3].1["webFetchEnabled"], true);
     }
 

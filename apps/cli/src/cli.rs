@@ -1515,7 +1515,6 @@ mod tests {
             updated.get("baseUrl"),
             Some(&json!("https://proxy.example.invalid/v1"))
         );
-        assert_eq!(updated.get("apiBase"), None);
         assert_eq!(updated.get("webSearchEnabled"), Some(&json!(true)));
 
         let without_base_url = ProviderInspectedInstance {

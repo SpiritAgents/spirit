@@ -1478,7 +1478,6 @@ mod tests {
         should_reanchor_persisted_subagent_status_on_begin_assistant_response,
         should_toggle_aux_details_on_enter_rewind_picker,
         should_toggle_aux_details_on_exit_rewind_picker, turn_rewind_target,
-        user_turn_text_for_mode,
     };
     use crate::rewind::{
         self, ConversationMessageRole, ConversationMessageSnapshot, MessageIds, PersistedRow,
@@ -1486,32 +1485,7 @@ mod tests {
     use crate::thread_timeline::{
         build_persisted_timeline, hydrate_desktop_messages_from_timeline,
     };
-    use crate::view::{
-        AssistantAuxKind, MainInputMode, MessageRole, PendingAssistantAux, ThreadMessage,
-    };
-    use std::path::PathBuf;
-
-    #[test]
-    fn user_turn_text_for_agent_mode_keeps_raw_input() {
-        let workspace_root = PathBuf::from("C:/workspace/demo");
-        let raw_message = "implement plan mode";
-
-        let runtime_turn =
-            user_turn_text_for_mode(&workspace_root, MainInputMode::Agent, raw_message);
-
-        assert_eq!(runtime_turn, raw_message);
-    }
-
-    #[test]
-    fn user_turn_text_for_plan_mode_keeps_only_user_text() {
-        let workspace_root = PathBuf::from("C:/workspace/demo");
-        let raw_message = "implement plan mode";
-
-        let runtime_turn =
-            user_turn_text_for_mode(&workspace_root, MainInputMode::Plan, raw_message);
-
-        assert_eq!(runtime_turn, raw_message);
-    }
+    use crate::view::{AssistantAuxKind, MessageRole, PendingAssistantAux, ThreadMessage};
 
     fn stored_message(
         id: usize,
