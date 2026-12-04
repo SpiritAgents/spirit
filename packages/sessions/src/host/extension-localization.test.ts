@@ -45,7 +45,6 @@ function remoteEntry(): MarketplaceExtensionEntry {
     displayName: { message: "metadata.displayName" },
     description: { message: "metadata.description" },
     keywords: [{ message: "metadata.keyword" }],
-    reviewStatus: "verified",
     manifest: {
       supportedHosts: ["desktop"],
       requestedCapabilities: ["mcp", "hooks", "skills", "rules"],

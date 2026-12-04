@@ -124,8 +124,8 @@ async function main(): Promise<number> {
           ? `npm ${result.entry.source.package}`
           : "local";
       const upsertLabel = result.replacedExisting
-        ? `${result.dryRun ? "replace" : "replaced"} the existing entry (reviewStatus "${result.entry.reviewStatus}")`
-        : `${result.dryRun ? "append" : "appended"} a new entry (reviewStatus "${result.entry.reviewStatus}")`;
+        ? `${result.dryRun ? "replace" : "replaced"} the existing entry`
+        : `${result.dryRun ? "append" : "appended"} a new entry`;
       const contentLabel = result.contentAlreadyInPlace
         ? `content already in place at ${result.contentDirRelative}`
         : result.copiedFiles.length > 0

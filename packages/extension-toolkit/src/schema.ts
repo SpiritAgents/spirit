@@ -28,9 +28,6 @@ export const EXTENSION_DUMP_FILE_NAME = "extension.json";
 
 export const MARKETPLACE_EXTENSION_NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 
-export const MARKETPLACE_REVIEW_STATUSES = ["unverified", "verified", "revoked"] as const;
-export type MarketplaceReviewStatus = (typeof MARKETPLACE_REVIEW_STATUSES)[number];
-
 export const MARKETPLACE_HOST_KINDS = ["cli", "desktop"] as const;
 export type MarketplaceHostKind = (typeof MARKETPLACE_HOST_KINDS)[number];
 
@@ -134,8 +131,6 @@ export interface MarketplaceExtensionEntry extends ExtensionLocalization {
   /** Project URL (npm package.json homepage convention), shown as the Website row. */
   homepage?: string;
   featured?: boolean;
-  /** Per-version review semantics; defaults to "unverified" when omitted. */
-  reviewStatus: MarketplaceReviewStatus;
   /** Built-in registry curation: seed this entry on first launch. */
   defaultInstalled?: boolean;
   manifest: MarketplaceExtensionManifest;
@@ -714,24 +709,10 @@ function parseEntry(value: unknown, index: number): MarketplaceExtensionEntry {
   const featured = optionalBoolean(value.featured, `${fieldName}.featured`);
   const defaultInstalled = optionalBoolean(value.defaultInstalled, `${fieldName}.defaultInstalled`);
 
-  let reviewStatus: MarketplaceReviewStatus = "unverified";
-  if (value.reviewStatus !== undefined) {
-    if (
-      typeof value.reviewStatus !== "string" ||
-      !(MARKETPLACE_REVIEW_STATUSES as readonly string[]).includes(value.reviewStatus)
-    ) {
-      throw new Error(
-        `${fieldName}.reviewStatus must be one of: ${MARKETPLACE_REVIEW_STATUSES.join(", ")}.`,
-      );
-    }
-    reviewStatus = value.reviewStatus as MarketplaceReviewStatus;
-  }
-
   return {
     ...core,
     source,
     ...(featured !== undefined ? { featured } : {}),
-    reviewStatus,
     ...(defaultInstalled !== undefined ? { defaultInstalled } : {}),
   };
 }

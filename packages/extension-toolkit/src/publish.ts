@@ -21,7 +21,6 @@ import {
   parseNpmPackageSpecifier,
   type MarketplaceExtensionEntry,
   type MarketplaceExtensionSource,
-  type MarketplaceReviewStatus,
 } from "./schema.js";
 
 export type PublishSourceKind = "local" | "npm";
@@ -150,14 +149,8 @@ export async function publishExtension(
 
   const existingIndex = index.extensions.findIndex((entry) => entry.name === dump.name);
   const existing = existingIndex >= 0 ? index.extensions[existingIndex] : undefined;
-  // Review discipline: a version change falls back to unverified, while
-  // republishing the same version keeps the entry's review state. Curation
-  // fields (featured / defaultInstalled) belong to the registry operator and
-  // carry over from the existing entry.
-  const reviewStatus: MarketplaceReviewStatus =
-    existing !== undefined && existing.version === dump.version
-      ? existing.reviewStatus
-      : "unverified";
+  // Curation fields (featured / defaultInstalled) belong to the registry
+  // operator and carry over from the existing entry.
 
   const source: MarketplaceExtensionSource =
     sourceKind === "npm"
@@ -165,7 +158,7 @@ export async function publishExtension(
       : `./extensions/${dump.name}`;
 
   const entry: MarketplaceExtensionEntry = {
-    ...buildMarketplaceEntryFromDump(dump, { source, reviewStatus }),
+    ...buildMarketplaceEntryFromDump(dump, { source }),
     ...(existing?.featured !== undefined ? { featured: existing.featured } : {}),
     ...(existing?.defaultInstalled !== undefined
       ? { defaultInstalled: existing.defaultInstalled }

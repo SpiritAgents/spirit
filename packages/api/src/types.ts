@@ -505,8 +505,6 @@ export interface InstallBuiltInExtensionRequest {
   id: string;
 }
 
-export type DesktopMarketplaceReviewStatus = "unverified" | "verified" | "revoked";
-
 export type DesktopMarketplaceSourceKind = "local" | "git" | "http-index";
 
 export interface DesktopMarketplaceSource {
@@ -535,7 +533,6 @@ export interface DesktopMarketplaceCatalogEntry {
   keywords?: string[];
   homepage?: string;
   featured?: boolean;
-  reviewStatus: DesktopMarketplaceReviewStatus;
   /** Artifact delivery: registry-relative local path or pinned npm package. */
   artifactKind: "local" | "npm";
   /** Renderable icon: data URL (local/git registries) or https URL (index direct-links). */
@@ -570,29 +567,15 @@ export interface RemoveMarketplaceSourceRequest {
 export interface InstallMarketplaceExtensionRequest {
   name: string;
   marketplace?: string;
-  reviewAcknowledged?: boolean;
 }
 
 export interface UpdateExtensionRequest {
   id: string;
-  reviewAcknowledged?: boolean;
 }
 
-/** Review gate for unverified / revoked entries: the UI confirms, then retries with reviewAcknowledged. */
-export interface DesktopMarketplaceReviewRequired {
-  status: "review-required";
-  extensionId: string;
-  reviewStatus: DesktopMarketplaceReviewStatus;
-}
+export type DesktopMarketplaceInstallResult = { status: "installed" };
 
-export type DesktopMarketplaceInstallResult =
-  | { status: "installed" }
-  | DesktopMarketplaceReviewRequired;
-
-export type DesktopMarketplaceUpdateResult =
-  | { status: "updated" }
-  | { status: "up-to-date" }
-  | DesktopMarketplaceReviewRequired;
+export type DesktopMarketplaceUpdateResult = { status: "updated" } | { status: "up-to-date" };
 
 /** Command results carrying the updated snapshot (host-side command layer). */
 export interface MarketplaceSourceCommandResult {
@@ -601,14 +584,11 @@ export interface MarketplaceSourceCommandResult {
   sourceId?: string;
 }
 
-export type MarketplaceInstallCommandResult =
-  | { status: "installed"; snapshot: DesktopSnapshot }
-  | DesktopMarketplaceReviewRequired;
+export type MarketplaceInstallCommandResult = { status: "installed"; snapshot: DesktopSnapshot };
 
 export type MarketplaceUpdateCommandResult =
   | { status: "updated"; snapshot: DesktopSnapshot }
-  | { status: "up-to-date" }
-  | DesktopMarketplaceReviewRequired;
+  | { status: "up-to-date" };
 
 export interface DeleteExtensionRequest {
   id: string;

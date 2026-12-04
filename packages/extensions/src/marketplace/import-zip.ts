@@ -28,9 +28,9 @@ export interface ImportPreparedDirectoryToPersonalRequest {
 /**
  * ZIP import reroute: write the self-declared content into the Personal
  * registry (`marketplaces/personal/extensions/<name>/`), append the entry to
- * its marketplace.json (reviewStatus fixed to unverified), then install from
- * the Personal source through the normal pipeline. Re-importing the same name
- * overwrites and refreshes the index entry.
+ * its marketplace.json, then install from the Personal source through the
+ * normal pipeline. Re-importing the same name overwrites and refreshes the
+ * index entry.
  */
 export async function importPreparedDirectoryToPersonal(
   context: MarketplaceHostContext,
@@ -49,8 +49,8 @@ export async function importPreparedDirectoryToPersonal(
   await rm(contentDir, { recursive: true, force: true });
   await cp(preparedDirectoryPath, contentDir, { recursive: true });
 
-  // Personal entries are self-declared imports: fixed local source into the
-  // Personal registry, always unverified.
+  // Personal entries are self-declared imports with a fixed local source in
+  // the Personal registry.
   const entry = buildMarketplaceEntryFromDump(dump, {
     source: `./extensions/${dump.name}`,
   });

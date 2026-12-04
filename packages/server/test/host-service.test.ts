@@ -488,11 +488,7 @@ async function writeRegistryFixture(
   }
 }
 
-function fixtureEntry(
-  name: string,
-  version: string,
-  reviewStatus?: string,
-): Record<string, unknown> {
+function fixtureEntry(name: string, version: string): Record<string, unknown> {
   return {
     name,
     version,
@@ -505,7 +501,6 @@ function fixtureEntry(
     },
     displayName: { message: "metadata.displayName" },
     description: { message: "metadata.description" },
-    ...(reviewStatus ? { reviewStatus } : {}),
     manifest: { supportedHosts: ["desktop", "cli"] },
   };
 }
@@ -522,7 +517,7 @@ test("marketplace source RPCs add, list, catalog, detail, install, update, remov
     const registryDir = await mkdtemp(join(tmpdir(), "spirit-host-service-registry-"));
     try {
       await writeRegistryFixture(registryDir, "fixture-registry", [
-        fixtureEntry("extension-alpha", "1.0.0", "verified"),
+        fixtureEntry("extension-alpha", "1.0.0"),
         fixtureEntry("extension-beta", "1.0.0"),
       ]);
 
@@ -551,14 +546,12 @@ test("marketplace source RPCs add, list, catalog, detail, install, update, remov
         hostKind: "desktop",
         sourceId: added.id,
       })) as {
-        items: Array<{ id: string; name: string; installed: boolean; reviewStatus: string }>;
+        items: Array<{ id: string; name: string; installed: boolean }>;
       };
       assert.deepEqual(
         catalog.items.map((item) => item.id),
         [`${added.id}/extension-alpha`, `${added.id}/extension-beta`],
       );
-      assert.equal(catalog.items[0]?.reviewStatus, "verified");
-      assert.equal(catalog.items[1]?.reviewStatus, "unverified");
 
       // detail
       const detail = (await service.handle("host.getMarketplaceExtensionDetail", {
@@ -569,7 +562,7 @@ test("marketplace source RPCs add, list, catalog, detail, install, update, remov
       assert.equal(detail.id, `${added.id}/extension-alpha`);
       assert.equal(detail.installed, false);
 
-      // install: verified entry installs straight away
+      // install
       const installed = (await service.handle("host.installMarketplaceExtension", {
         hostKind: "desktop",
         name: "extension-alpha",
@@ -577,20 +570,6 @@ test("marketplace source RPCs add, list, catalog, detail, install, update, remov
       assert.equal(installed.status, "installed");
       assert.equal(installed.extension.id, `${added.id}/extension-alpha`);
       assert.ok(refreshed > 0);
-
-      // install: unverified entry hits the review gate, then passes with acknowledgement
-      const gated = (await service.handle("host.installMarketplaceExtension", {
-        hostKind: "desktop",
-        name: "extension-beta",
-      })) as { status: string; reviewStatus: string };
-      assert.equal(gated.status, "review-required");
-      assert.equal(gated.reviewStatus, "unverified");
-      const acknowledged = (await service.handle("host.installMarketplaceExtension", {
-        hostKind: "desktop",
-        name: "extension-beta",
-        reviewAcknowledged: true,
-      })) as { status: string };
-      assert.equal(acknowledged.status, "installed");
 
       // update check: no update yet
       const noUpdate = (await service.handle("host.checkExtensionUpdate", {
@@ -601,7 +580,7 @@ test("marketplace source RPCs add, list, catalog, detail, install, update, remov
 
       // bump the registry version, then update
       await writeRegistryFixture(registryDir, "fixture-registry", [
-        fixtureEntry("extension-alpha", "1.1.0", "verified"),
+        fixtureEntry("extension-alpha", "1.1.0"),
         fixtureEntry("extension-beta", "1.0.0"),
       ]);
       const hasUpdate = (await service.handle("host.checkExtensionUpdate", {

@@ -2346,16 +2346,9 @@ export function useDesktopRuntime() {
       setBusyAction("extensions");
       try {
         const result = await api.installMarketplaceExtension(request);
-        if (result.status === "installed") {
-          applySnapshot(result.snapshot);
-          setRuntimeError("");
-          return { status: "installed" };
-        }
-        return {
-          status: "review-required",
-          extensionId: result.extensionId,
-          reviewStatus: result.reviewStatus,
-        };
+        applySnapshot(result.snapshot);
+        setRuntimeError("");
+        return { status: "installed" };
       } catch (error) {
         const message = describeError(error);
         setRuntimeError(message);
@@ -2381,14 +2374,7 @@ export function useDesktopRuntime() {
           setRuntimeError("");
           return { status: "updated" };
         }
-        if (result.status === "up-to-date") {
-          return { status: "up-to-date" };
-        }
-        return {
-          status: "review-required",
-          extensionId: result.extensionId,
-          reviewStatus: result.reviewStatus,
-        };
+        return { status: "up-to-date" };
       } catch (error) {
         const message = describeError(error);
         setRuntimeError(message);

@@ -580,15 +580,6 @@
     "addSourceGitRefLabel": "Git Ref",
     "addSourceGitRefPlaceholder": "main",
     "update": "更新",
-    "reviewRequiredTitle": "「{{name}}」をインストールしますか？",
-    "reviewRequiredUnverified": "「{{name}}」はマーケットプレイスによる検証が行われていません。",
-    "reviewRequiredRevoked": "「{{name}}」はマーケットプレイスにより取り消されています。リスクを明示的に受け入れる場合のみ続行してください。",
-    "reviewRequiredContinue": "続行",
-    "review": {
-      "verified": "検証済み",
-      "unverified": "未検証",
-      "revoked": "取り消し済み"
-    },
     "uninstallExtensionConfirmTitle": "「{{name}}」をアンインストールしますか？",
     "uninstallExtensionConfirmDescription": "ローカルのインストールディレクトリが削除されます。",
     "uninstallBuiltInConfirmTitle": "「{{name}}」をアンインストールしますか？",

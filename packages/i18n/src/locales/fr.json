@@ -580,15 +580,6 @@
     "addSourceGitRefLabel": "Réf Git",
     "addSourceGitRefPlaceholder": "main",
     "update": "Mettre à jour",
-    "reviewRequiredTitle": "Installer « {{name}} » ?",
-    "reviewRequiredUnverified": "« {{name}} » n'a pas été vérifiée par son marché.",
-    "reviewRequiredRevoked": "« {{name}} » est actuellement révoquée par son marché. Ne continuez que si vous acceptez explicitement le risque.",
-    "reviewRequiredContinue": "Continuer",
-    "review": {
-      "verified": "Vérifiée",
-      "unverified": "Non vérifiée",
-      "revoked": "Révoquée"
-    },
     "uninstallExtensionConfirmTitle": "Désinstaller « {{name}} » ?",
     "uninstallExtensionConfirmDescription": "Le répertoire d'installation local sera supprimé.",
     "uninstallBuiltInConfirmTitle": "Désinstaller « {{name}} » ?",

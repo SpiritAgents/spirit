@@ -583,15 +583,6 @@
     "addSourceGitRefLabel": "Git Ref",
     "addSourceGitRefPlaceholder": "main",
     "update": "更新",
-    "reviewRequiredTitle": "安装“{{name}}”？",
-    "reviewRequiredUnverified": "“{{name}}”尚未经过其市场验证。",
-    "reviewRequiredRevoked": "“{{name}}”已被其市场撤销。仅在明确接受风险时才继续。",
-    "reviewRequiredContinue": "继续",
-    "review": {
-      "verified": "已验证",
-      "unverified": "未验证",
-      "revoked": "已撤销"
-    },
     "uninstallExtensionConfirmTitle": "卸载“{{name}}”？",
     "uninstallExtensionConfirmDescription": "这会移除本地安装目录。",
     "uninstallBuiltInConfirmTitle": "卸载“{{name}}”？",

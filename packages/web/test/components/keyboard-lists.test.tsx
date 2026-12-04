@@ -199,7 +199,6 @@ function marketplaceItem(id: string, displayName: string): DesktopMarketplaceCat
     description: `${displayName} description`,
     category: "development",
     version: "1.0.0",
-    reviewStatus: "verified",
     artifactKind: "local",
     installed: false,
     updateAvailable: false,

@@ -47,7 +47,6 @@ const LOCAL_ENTRY = {
   source: "./extensions/demo-ext",
   icon: "extensions/demo-ext/icon.svg",
   ...localizedTestFields(),
-  reviewStatus: "verified",
   manifest: {
     supportedHosts: ["cli"],
     requestedCapabilities: ["skills"],
@@ -84,7 +83,7 @@ test("a missing marketplace index is reported", async () => {
 
 test("a schema-invalid index is reported", async () => {
   const dir = await fixture({
-    ".spirit/marketplace.json": indexWith({ ...LOCAL_ENTRY, reviewStatus: "bogus" }),
+    ".spirit/marketplace.json": indexWith({ ...LOCAL_ENTRY, category: "bogus" }),
     "extensions/demo-ext/package.json": '{"name": "demo-ext", "version": "1.0.0"}\n',
     "extensions/demo-ext/icon.svg": VALID_ICON,
     "extensions/demo-ext/skills/demo/SKILL.md": VALID_SKILL,
@@ -92,7 +91,7 @@ test("a schema-invalid index is reported", async () => {
   const findings = await checkMarketplaceRegistry(dir);
   assert.equal(findings.length, 1);
   assert.equal(findings[0]?.path, ".spirit/marketplace.json");
-  assert.match(findings[0]?.message ?? "", /reviewStatus/);
+  assert.match(findings[0]?.message ?? "", /category/);
 });
 
 test("a local entry whose content directory is missing is reported", async () => {
@@ -122,7 +121,6 @@ test("npm-sourced entries skip content checks", async () => {
       version: "1.0.0",
       source: { source: "npm", package: "demo-ext@1.0.0" },
       ...localizedTestFields("Npm Demo", "Registry entry backed by an npm artifact."),
-      reviewStatus: "unverified",
       manifest: { supportedHosts: ["cli"] },
     }),
   });

@@ -580,15 +580,6 @@
     "addSourceGitRefLabel": "Git Ref",
     "addSourceGitRefPlaceholder": "main",
     "update": "업데이트",
-    "reviewRequiredTitle": "\"{{name}}\"을(를) 설치할까요?",
-    "reviewRequiredUnverified": "\"{{name}}\"은(는) 마켓플레이스에서 검증되지 않았습니다.",
-    "reviewRequiredRevoked": "\"{{name}}\"은(는) 마켓플레이스에서 취소되었습니다. 위험을 명시적으로 수락하는 경우에만 계속하세요.",
-    "reviewRequiredContinue": "계속",
-    "review": {
-      "verified": "검증됨",
-      "unverified": "검증되지 않음",
-      "revoked": "취소됨"
-    },
     "uninstallExtensionConfirmTitle": "\"{{name}}\"을(를) 제거할까요?",
     "uninstallExtensionConfirmDescription": "로컬 설치 디렉터리가 삭제됩니다.",
     "uninstallBuiltInConfirmTitle": "\"{{name}}\"을(를) 제거할까요?",

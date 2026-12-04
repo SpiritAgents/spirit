@@ -65,7 +65,6 @@ import type {
   DeleteExtensionRequest,
   DesktopMarketplaceCatalogEntry,
   DesktopMarketplaceInstallResult,
-  DesktopMarketplaceReviewStatus,
   DesktopExtensionAuthorization,
   InvokeExtensionActionRequest,
   DesktopMarketplaceSource,
@@ -95,24 +94,6 @@ function moveHeaderPortalHost(target: Element, host: Element): void {
   target.appendChild(host);
 }
 
-export function reviewStatusBadgeVariant(status: DesktopMarketplaceReviewStatus) {
-  if (status === "verified") {
-    return "secondary" as const;
-  }
-  if (status === "revoked") {
-    return "destructive" as const;
-  }
-  return "outline" as const;
-}
-
-/** Pending review-gate confirmation for an install / update / import action. */
-type ReviewGateTarget = {
-  extensionId: string;
-  displayName: string;
-  reviewStatus: DesktopMarketplaceReviewStatus;
-  retry: (reviewAcknowledged: true) => Promise<void>;
-};
-
 type MarketplaceViewProps = {
   revealRequest?: { extensionId: string; nonce: number } | null;
   snapshot: {
@@ -129,7 +110,6 @@ type MarketplaceViewProps = {
   onInstallMarketplaceExtension: (request: {
     name: string;
     marketplace?: string;
-    reviewAcknowledged?: boolean;
   }) => Promise<DesktopMarketplaceInstallResult>;
   onUpdateExtension: (request: UpdateExtensionRequest) => Promise<DesktopMarketplaceUpdateResult>;
   onAddMarketplaceSource: (request: AddMarketplaceSourceRequest) => Promise<{ sourceId: string }>;
@@ -181,8 +161,6 @@ export function MarketplaceView({
     setDetailExtensionId(revealRequest.extensionId);
   }
   const [addSourceOpen, setAddSourceOpen] = useState(false);
-  const [reviewGate, setReviewGate] = useState<ReviewGateTarget | null>(null);
-  const [reviewGateOpen, setReviewGateOpen] = useState(false);
   const [removeSourceTarget, setRemoveSourceTarget] = useState<DesktopMarketplaceSource | null>(
     null,
   );
@@ -395,60 +373,23 @@ export function MarketplaceView({
     })();
   };
 
-  const installWithReviewGate = useCallback(
-    async (item: DesktopMarketplaceCatalogEntry) => {
-      const request = {
-        name: item.name,
-        marketplace: item.sourceName,
-      };
-      const result = await onInstallMarketplaceExtension(request);
-      if (result.status === "review-required") {
-        setReviewGate({
-          extensionId: result.extensionId,
-          displayName: item.displayName,
-          reviewStatus: result.reviewStatus,
-          retry: async () => {
-            await onInstallMarketplaceExtension({ ...request, reviewAcknowledged: true });
-          },
-        });
-        setReviewGateOpen(true);
-      }
-    },
-    [onInstallMarketplaceExtension],
-  );
-
   const handleInstall = (item: DesktopMarketplaceCatalogEntry) => {
     void runInstallAction(item.id, async () => {
       try {
-        await installWithReviewGate(item);
+        await onInstallMarketplaceExtension({
+          name: item.name,
+          marketplace: item.sourceName,
+        });
       } catch {
         /* runtimeError */
       }
     });
   };
 
-  const updateWithReviewGate = useCallback(
-    async (item: DesktopMarketplaceCatalogEntry) => {
-      const result = await onUpdateExtension({ id: item.id });
-      if (result.status === "review-required") {
-        setReviewGate({
-          extensionId: result.extensionId,
-          displayName: item.displayName,
-          reviewStatus: result.reviewStatus,
-          retry: async () => {
-            await onUpdateExtension({ id: item.id, reviewAcknowledged: true });
-          },
-        });
-        setReviewGateOpen(true);
-      }
-    },
-    [onUpdateExtension],
-  );
-
   const handleUpdate = (item: DesktopMarketplaceCatalogEntry) => {
     void runInstallAction(item.id, async () => {
       try {
-        await updateWithReviewGate(item);
+        await onUpdateExtension({ id: item.id });
       } catch {
         /* runtimeError */
       }
@@ -493,13 +434,6 @@ export function MarketplaceView({
 
   // Keep the bound extension data mounted through the close animation;
   // clearing it at openChange(false) flashes an empty name on the last frame.
-  const dismissReviewGate = useCallback(() => {
-    setReviewGateOpen(false);
-    runAfterRadixOverlayClose(() => {
-      setReviewGate(null);
-    });
-  }, []);
-
   const dismissUninstallDialog = useCallback(() => {
     setUninstallDialogOpen(false);
     runAfterRadixOverlayClose(() => {
@@ -1000,40 +934,6 @@ export function MarketplaceView({
         onOpenChange={setAddSourceOpen}
         busy={extensionsBusy}
         onSubmit={handleAddFromUrl}
-      />
-
-      <AlertDialog
-        open={reviewGateOpen}
-        onOpenChange={(open) => {
-          if (!open) {
-            dismissReviewGate();
-          }
-        }}
-        title={t("marketplace.reviewRequiredTitle", { name: reviewGate?.displayName ?? "" })}
-        description={t(
-          reviewGate?.reviewStatus === "revoked"
-            ? "marketplace.reviewRequiredRevoked"
-            : "marketplace.reviewRequiredUnverified",
-          { name: reviewGate?.displayName ?? "" },
-        )}
-        confirmLabel={t("marketplace.reviewRequiredContinue")}
-        cancelLabel={t("common.cancel")}
-        variant="default"
-        busy={extensionsBusy}
-        onConfirm={async () => {
-          const target = reviewGate;
-          if (!target) {
-            return;
-          }
-          await runInstallAction(target.extensionId, async () => {
-            try {
-              await target.retry(true);
-              dismissReviewGate();
-            } catch {
-              /* runtimeError */
-            }
-          });
-        }}
       />
 
       <AlertDialog

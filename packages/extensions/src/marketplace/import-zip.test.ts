@@ -51,11 +51,10 @@ test("ZIP import writes the Personal registry, refreshes its index, and installs
     assert.equal(installed.installSource, "archive");
     assert.equal(installed.archiveFileName, "zipped.zip");
 
-    // Personal registry was created with the entry appended (unverified).
+    // Personal registry was created with the entry appended.
     const index = await readPersonalMarketplaceIndex(spiritDataDir);
     const entry = index.extensions.find((candidate) => candidate.name === "extension-zipped");
     assert.ok(entry);
-    assert.equal(entry.reviewStatus, "unverified");
     assert.equal(entry.version, "1.0.0");
     assert.equal(entry.source, "extensions/extension-zipped");
     assert.equal(entry.icon, "extensions/extension-zipped/icon.svg");

@@ -7,7 +7,6 @@ import {
 } from "../built-in/extensions.js";
 import { listInstalledExtensions, type HostInstalledExtension } from "../extensions.js";
 import type { ExtensionHostKind } from "../storage.js";
-import { MarketplaceReviewAcknowledgementRequiredError } from "./errors.js";
 import type { MarketplaceGitRunner } from "./git-source.js";
 import type { MarketplaceIndexFetch } from "./http-index-source.js";
 import { installMarketplaceExtensionEntry } from "./install.js";
@@ -149,31 +148,13 @@ export async function resolveMarketplaceExtensionEntry(
   return matches[0]!;
 }
 
-function assertReviewAcknowledged(
-  source: MarketplaceSourceRecord,
-  entry: MarketplaceExtensionEntry,
-  reviewAcknowledged: boolean | undefined,
-): void {
-  // The built-in source is part of the app and trusted with it.
-  if (source.id === BUILT_IN_MARKETPLACE_SOURCE_ID) {
-    return;
-  }
-  if (entry.reviewStatus !== "verified" && reviewAcknowledged !== true) {
-    throw new MarketplaceReviewAcknowledgementRequiredError(
-      `${source.id}/${entry.name}`,
-      entry.reviewStatus,
-    );
-  }
-}
-
-/** Resolve + review-gate + install an extension by name from the configured sources. */
+/** Resolve and install an extension by name from the configured sources. */
 export async function installMarketplaceExtensionByName(
   context: MarketplaceHostContext,
   name: string,
-  options?: { marketplace?: string; reviewAcknowledged?: boolean },
+  options?: { marketplace?: string },
 ): Promise<HostInstalledExtension> {
   const resolved = await resolveMarketplaceExtensionEntry(context, name, options);
-  assertReviewAcknowledged(resolved.source, resolved.entry, options?.reviewAcknowledged);
   return installMarketplaceExtensionEntry(context, {
     source: resolved.source,
     registryRoot: resolved.registryRoot,
@@ -246,13 +227,11 @@ export async function checkExtensionUpdate(
 export async function updateExtensionById(
   context: MarketplaceHostContext,
   extensionId: string,
-  options?: { reviewAcknowledged?: boolean },
 ): Promise<HostInstalledExtension | undefined> {
   const update = await checkExtensionUpdate(context, extensionId);
   if (!update) {
     return undefined;
   }
-  assertReviewAcknowledged(update.source, update.entry, options?.reviewAcknowledged);
   return installMarketplaceExtensionEntry(context, {
     source: update.source,
     registryRoot: update.registryRoot,

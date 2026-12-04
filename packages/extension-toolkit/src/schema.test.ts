@@ -34,7 +34,6 @@ function validEntry(): Record<string, unknown> {
     keywords: [{ message: "metadata.keywords.example" }, { message: "metadata.keywords.smoke" }],
     homepage: "https://spirit.dev/extensions/extension-hello",
     featured: true,
-    reviewStatus: "verified",
     manifest: {
       supportedHosts: ["cli", "desktop"],
       activationEvents: ["onStartup"],
@@ -78,7 +77,6 @@ test("parseMarketplaceIndex accepts the spec example shape", () => {
     package: "@spiritagents/extension-hello@1.0.0",
   });
   assert.equal(entry.icon, "extensions/extension-hello/icon.svg");
-  assert.equal(entry.reviewStatus, "verified");
   assert.equal(entry.featured, true);
   assert.deepEqual(entry.author, { name: "Spirit", email: "support@spirit.dev" });
   assert.deepEqual(entry.keywords, [
@@ -165,15 +163,6 @@ test("duplicate entry names are rejected", () => {
   const doc = validIndex();
   (doc["extensions"] as Record<string, unknown>[]).push(validEntry());
   assert.throws(() => parseMarketplaceIndex(doc), /duplicates/);
-});
-
-test("reviewStatus defaults to unverified and rejects unknown values", () => {
-  const doc = validIndex();
-  const entry = (doc["extensions"] as Record<string, unknown>[])[0]!;
-  delete entry["reviewStatus"];
-  assert.equal(parseMarketplaceIndex(doc).extensions[0]!.reviewStatus, "unverified");
-  entry["reviewStatus"] = "approved";
-  assert.throws(() => parseMarketplaceIndex(doc), /reviewStatus must be one of/);
 });
 
 test("local source string is validated as a registry-relative path", () => {

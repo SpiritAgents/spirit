@@ -13,7 +13,6 @@ const item = {
   displayName: "Demo",
   version: "1.0.0",
   description: "Demo extension",
-  reviewStatus: "verified",
   installed: false,
 } as DesktopMarketplaceCatalogEntry;
 

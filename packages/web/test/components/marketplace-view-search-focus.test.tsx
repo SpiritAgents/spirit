@@ -150,7 +150,6 @@ describe("MarketplaceView search focus", () => {
       displayName: "Sample",
       description: "Sample description",
       version: "1.0.0",
-      reviewStatus: "verified" as const,
       artifactKind: "local" as const,
       supportedHosts: ["desktop" as const],
       installed: false,

@@ -98,7 +98,6 @@ function writeFixtureIndex(version) {
         category: "developer-tools",
         keywords: ["smoke"],
         homepage: "https://spirit.dev/extensions/i-am-a-extension",
-        reviewStatus: "verified",
         manifest: {
           supportedHosts: ["cli", "desktop"],
           activationEvents: ["onStartup"],
@@ -106,28 +105,12 @@ function writeFixtureIndex(version) {
           contributes: { skills: true },
         },
       },
-      {
-        name: "i-am-unverified",
-        version: "0.1.0",
-        source: "./extensions/i-am-unverified",
-        displayName: "I Am Unverified",
-        description: "Smoke fixture extension without review.",
-        reviewStatus: "unverified",
-        manifest: { supportedHosts: ["cli", "desktop"] },
-      },
     ],
   };
   mkdirSync(path.join(fixtureRoot, ".spirit"), { recursive: true });
   writeFileSync(
     path.join(fixtureRoot, ".spirit", "marketplace.json"),
     `${JSON.stringify(doc, null, 2)}\n`,
-    "utf8",
-  );
-  const unverifiedDir = path.join(fixtureRoot, "extensions", "i-am-unverified");
-  mkdirSync(unverifiedDir, { recursive: true });
-  writeFileSync(
-    path.join(unverifiedDir, "package.json"),
-    `${JSON.stringify({ name: "i-am-unverified", version: "0.1.0" }, null, 2)}\n`,
     "utf8",
   );
 }
@@ -206,7 +189,7 @@ async function main() {
 
     // 3. install: local copy + dump content
     result = runCli(dataDir, ["extension", "install", "i-am-a-extension"]);
-    check("install verified entry", result.ok && result.output.includes("Installed extension"), result.output);
+    check("install entry", result.ok && result.output.includes("Installed extension"), result.output);
 
     // 4. installed state + (source id, name) identity on disk
     const sourceId = Buffer.from(fixtureRoot, "utf8").toString("base64url");
@@ -291,8 +274,8 @@ async function main() {
       const personalIndex = JSON.parse(readFileSync(personalIndexPath, "utf8"));
       const entry = personalIndex.extensions.find((item) => item.name === "zip-imported");
       check(
-        "personal entry is unverified with a local source",
-        entry?.reviewStatus === "unverified" && entry?.source === "./extensions/zip-imported",
+        "personal entry uses a local source",
+        entry?.source === "./extensions/zip-imported",
         JSON.stringify(entry),
       );
     }
@@ -333,7 +316,6 @@ async function main() {
               source: "./extensions/i-am-a-extension",
               displayName: "I Am A Extension (B)",
               description: "Conflicting fixture extension from registry B.",
-              reviewStatus: "verified",
               manifest: { supportedHosts: ["cli", "desktop"] },
             },
           ],
@@ -374,16 +356,6 @@ async function main() {
       result.ok && result.output.includes("version: 2.0.0"),
       result.output,
     );
-
-    // review gate: the unverified fixture entry requires acknowledgement
-    result = runCli(dataDir, ["extension", "install", "i-am-unverified"], { expectFail: true });
-    check(
-      "unverified entry hits the review gate",
-      result.output.includes("Review required") || result.output.includes("review"),
-      result.output,
-    );
-    result = runCli(dataDir, ["extension", "install", "i-am-unverified", "--review-acknowledged"]);
-    check("review acknowledgement installs", result.ok, result.output);
 
     // 8. cleanup: remove extension + sources
     result = runCli(dataDir, ["extension", "marketplace", "remove", "smoke-registry-b"]);

@@ -42,7 +42,6 @@ const item = {
   keywords: ["拉取请求"],
   category: "development",
   version: "1.0.0",
-  reviewStatus: "verified",
   artifactKind: "local",
   installed: false,
   updateAvailable: false,
