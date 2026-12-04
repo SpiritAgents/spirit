@@ -449,7 +449,7 @@
   "tui.model_add.bulk_saved": "已匯入 %{count} 個模型項目；使用中模型：%{name}",
   "tui.model_add.fetch_failed": "取得模型清單失敗：%{err}",
   "tui.model_add.list_empty": "上游未回傳任何模型；請檢查金鑰或端點。",
-  "tui.model_add.all_duplicates": "列表中的所有ID都已存在，未添加任何項目。",
+  "tui.model_add.all_duplicates": "列表中的所有 ID 都已存在，未添加任何項目。",
   "tui.model_add.validation_failed": "無法儲存：%{err}",
   "tui.model_add.duplicate": "模型已存在：%{name}",
   "tui.model_add.key_save_failed": "模型已新增，但儲存 API 金鑰失敗：%{err}",
