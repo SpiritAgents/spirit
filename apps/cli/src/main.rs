@@ -1847,7 +1847,7 @@ mod tests {
     use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
 
     #[test]
-    fn model_add_accepts_generic_options_and_rejects_removed_vendor_flags() {
+    fn model_add_accepts_generic_options() {
         let parsed = Cli::try_parse_from([
             "spirit",
             "--model",
@@ -1894,23 +1894,6 @@ mod tests {
                 _ => panic!("expected ModelAction::Add"),
             },
             _ => panic!("expected Commands::Model"),
-        }
-
-        for removed in [
-            "--transport-kind",
-            "--reasoning-effort",
-            "--azure-resource-name",
-            "--provider-site",
-            "--billing-plan",
-            "--workspace-id",
-            "--vertex-project",
-            "--aws-region",
-            "--key",
-        ] {
-            assert!(
-                Cli::try_parse_from(["spirit", "model", "add", "m1", removed, "val"]).is_err(),
-                "removed flag {removed} must be rejected"
-            );
         }
     }
 

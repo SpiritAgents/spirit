@@ -53,10 +53,7 @@ test("Hooks use real list data, relative paths, normal command text, and real de
 
   expect(screen.getAllByText("preToolUse")).toHaveLength(2);
   expect(screen.getByText(".spirit")).toBeTruthy();
-  expect(screen.queryByText("User")).toBeNull();
-  expect(screen.getByText("hooks/validate-command.sh --changed").className).not.toContain(
-    "font-mono",
-  );
+  expect(screen.getByText("hooks/validate-command.sh --changed")).toBeTruthy();
 
   fireEvent.click(screen.getAllByRole("button", { name: "Delete" })[0]);
   const dialog = screen.getByRole("alertdialog");

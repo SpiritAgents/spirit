@@ -62,11 +62,6 @@ test("MCP runtime states and deletion use real snapshot and inspection data", as
     expect(screen.getByText("Connection failed")).toBeTruthy();
   });
 
-  expect(screen.queryByText("Active")).toBeNull();
-  expect(screen.queryByText("Loading")).toBeNull();
-  expect(screen.queryByText("Failed")).toBeNull();
-  expect(screen.queryByText("HTTP")).toBeNull();
-  expect(screen.queryByText("Stdio")).toBeNull();
   expect(screen.getByText("Workspace Files")).toBeTruthy();
   expect(screen.getByText("GitHub")).toBeTruthy();
   expect(

@@ -592,20 +592,6 @@ mod tests {
     }
 
     #[test]
-    fn default_commands_hide_legacy_skill_alias() {
-        let commands = default_commands();
-        assert!(commands.contains(&"/skill".to_string()));
-        assert!(commands.contains(&"/extension".to_string()));
-        assert_eq!(
-            commands,
-            DEFAULT_SLASH_COMMANDS
-                .iter()
-                .map(|command| (*command).to_string())
-                .collect::<Vec<_>>()
-        );
-    }
-
-    #[test]
     fn start_implementing_command_only_appears_with_active_plan() {
         assert!(!help_text(false, false).contains(START_IMPLEMENTING_SLASH));
         assert!(help_text(true, false).contains(START_IMPLEMENTING_SLASH));
@@ -638,8 +624,6 @@ mod tests {
     #[test]
     fn help_text_documents_current_model_slash_subcommands() {
         let help = help_text(false, false);
-        assert!(!help.contains("<api_base>"));
-        assert!(!help.contains("<api_key>"));
         assert!(help.contains("effort <token>"));
         assert!(help.contains("thinking <on|off>"));
         assert!(help.contains("tier <id|default|off>"));

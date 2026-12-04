@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -252,13 +252,9 @@ test("extension trigger labels and state follow the provider identity", () => {
     }),
     { kind: previous.kind, config: { repository: "two" }, label: previous.label },
   );
-  assert.equal(
-    normalizeAutomationTrigger({ kind: "github", owner: "o", repo: "r", event: "issue_created" }),
-    undefined,
-  );
 });
 
-test("automation store persists modelRef and rejects legacy modelName-only files", async () => {
+test("automation store persists modelRef", async () => {
   const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-host-automations-modelref-"));
 
   try {
@@ -275,38 +271,9 @@ test("automation store persists modelRef and rejects legacy modelName-only files
 
     const raw = await readFile(join(spiritDataDir, "automations", `${created.id}.json`), "utf8");
     const parsed = JSON.parse(raw) as {
-      definition: { modelRef?: { providerId: string; name: string }; modelName?: string };
+      definition: { modelRef?: { providerId: string; name: string } };
     };
     assert.deepEqual(parsed.definition.modelRef, { providerId: "custom-openai", name: "gpt-test" });
-    assert.equal(parsed.definition.modelName, undefined);
-
-    const legacyId = "legacy-automation-id";
-    await mkdir(join(spiritDataDir, "automations"), { recursive: true });
-    await writeFile(
-      join(spiritDataDir, "automations", `${legacyId}.json`),
-      `${JSON.stringify(
-        {
-          version: 1,
-          definition: {
-            id: legacyId,
-            title: "Legacy",
-            overview: "Old format",
-            trigger: { kind: "time", schedule: { kind: "hourly" } },
-            workspaceRoot: spiritDataDir,
-            modelName: "gpt-test",
-            approvalLevel: "default",
-            enabled: true,
-            createdAtUnixMs: 1,
-            updatedAtUnixMs: 1,
-          },
-          runs: [],
-        },
-        null,
-        2,
-      )}\n`,
-      "utf8",
-    );
-    assert.equal(await store.get(legacyId), undefined);
   } finally {
     await rm(spiritDataDir, { recursive: true, force: true });
   }

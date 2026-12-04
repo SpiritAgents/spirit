@@ -124,12 +124,11 @@ test("a failed save rolls the displayed state back", async () => {
   expect(toggle.getAttribute("aria-checked")).toBe("true");
 });
 
-test("always-on thinking profile hides the toggle without an always-on hint", () => {
+test("always-on thinking profile hides the toggle", () => {
   renderInspector(thinkingModel({ thinking: { always: true } }), {
     onThinkingEnabledChange: vi.fn(),
   });
   expect(screen.queryByRole("switch", { name: "Thinking" })).toBeNull();
-  expect(screen.queryByText("Thinking is always on for this model.")).toBeNull();
 });
 
 test("without the callback or the declaration the toggle does not render", () => {

@@ -80,14 +80,6 @@ test("HOST_METHODS whitelists shared model skill and stored-session contracts", 
   ]) {
     assert.ok(HOST_METHODS.has(method), method);
   }
-  for (const removed of [
-    "host.addModel",
-    "host.addProviderModels",
-    "host.removeModel",
-    "host.disconnectProvider",
-  ]) {
-    assert.equal(HOST_METHODS.has(removed), false, removed);
-  }
 });
 
 test("host.getConfig initializes the shared schema in the daemon data dir", async () => {

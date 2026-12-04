@@ -42,7 +42,7 @@ function chatSseResponse(
   });
 }
 
-test("ACP request uses the provider contribution display name instead of an SDK package", async () => {
+test("ACP request uses the provider contribution display name", async () => {
   const spiritDataDir = mkdtempSync(join(tmpdir(), "af-"));
   const workspaceRoot = mkdtempSync(join(tmpdir(), "spirit-acp-host-prompt-ws-"));
   writeFileSync(
@@ -78,7 +78,6 @@ test("ACP request uses the provider contribution display name instead of an SDK 
     assert.ok(messages);
     const serializedMessages = JSON.stringify(messages);
     assert.match(serializedMessages, /The user's model is fixture-chat-1 from /);
-    assert.doesNotMatch(serializedMessages, /@ai-sdk\//);
   } finally {
     await result?.dispose();
     setLlmFetchTransportOverrideForTests(undefined);

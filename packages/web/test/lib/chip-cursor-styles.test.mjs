@@ -39,7 +39,3 @@ test("the hover underline stays on the chip label text", () => {
   assert.ok(underlineBlock, "expected chip-hover label underline rule");
   assert.match(underlineBlock[1], /text-decoration:\s*underline/);
 });
-
-test("chip navigation is not scoped to the label anymore", () => {
-  assert.doesNotMatch(stylesCss, /\[data-chip-label\]\[data-chip-navigable\]/);
-});

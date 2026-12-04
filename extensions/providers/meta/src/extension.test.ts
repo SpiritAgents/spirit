@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
 import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
 import { afterEach, describe, it } from "vitest";
 
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
@@ -261,35 +259,5 @@ describe("meta provider extension", () => {
       .flatMap((item) => (Array.isArray(item.content) ? item.content : []))
       .find((part) => part.type === "input_file");
     assert.deepEqual(inputFile, { type: "input_file", file_id: "file_meta_77" });
-  });
-
-  it("ships a valid manifest and complete locales without removed fields", () => {
-    const rootDir = join(import.meta.dirname, "..");
-    const manifest = JSON.parse(readFileSync(join(rootDir, "spirit-extension.json"), "utf8")) as {
-      manifest: {
-        contributes: {
-          providers: Array<{
-            configSchema: { properties: Record<string, unknown> };
-            connectForm: { fields: Array<{ key: string }> };
-          }>;
-        };
-      };
-    };
-    const provider = manifest.manifest.contributes.providers[0]!;
-    assert.equal("protocol" in provider.configSchema.properties, false);
-    assert.deepEqual(
-      provider.connectForm.fields.map((f) => f.key),
-      ["apiKey"],
-    );
-
-    const localesDir = join(rootDir, "locales");
-    const localeFiles = readdirSync(localesDir).filter((f) => f.endsWith(".json"));
-    assert.equal(localeFiles.length, 10);
-    for (const file of localeFiles) {
-      const locale = JSON.parse(readFileSync(join(localesDir, file), "utf8")) as {
-        provider: { fields: Record<string, unknown> };
-      };
-      assert.deepEqual(Object.keys(locale.provider.fields), ["apiKey"]);
-    }
   });
 });

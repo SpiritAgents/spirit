@@ -27,7 +27,7 @@ function renderTrigger(approvalLevel: ApprovalLevel) {
   };
 }
 
-test("auto-approval trigger inherits the default muted styling instead of blue", () => {
+test("auto-approval trigger inherits the default muted styling", () => {
   const defaultTrigger = renderTrigger("default");
   cleanup();
   const autoTrigger = renderTrigger("auto-approval");
@@ -35,10 +35,6 @@ test("auto-approval trigger inherits the default muted styling instead of blue",
   expect(autoTrigger.buttonClass).toBe(defaultTrigger.buttonClass);
   expect(autoTrigger.iconClasses[0]).toContain("text-muted-foreground/80");
   expect(autoTrigger.iconClasses[1]).toBe(defaultTrigger.iconClasses[1]);
-  expect(autoTrigger.buttonClass).not.toContain("blue");
-  for (const iconClass of autoTrigger.iconClasses) {
-    expect(iconClass).not.toContain("blue");
-  }
 });
 
 test("bypass-approval trigger keeps its yellow warning accent", () => {

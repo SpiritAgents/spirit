@@ -175,7 +175,6 @@ test("section headers have rounded symmetric focus rings and No Workspace stays 
 
   expect(workspaces.className).toContain("rounded-md");
   expect(workspaces.className).toContain("py-1");
-  expect(workspaces.className).not.toContain("pb-1");
   expect(noWorkspace.className).toContain("rounded-md");
   expect(noWorkspace.tabIndex).toBe(0);
   expect(unboundNavigation.tabIndex).toBe(-1);

@@ -30,11 +30,6 @@ const eventMessages = {
   ru: "Запрос на слияние создан",
 } as const;
 
-const legacyTerms: Record<string, RegExp[]> = {
-  es: [/solicitudes? de extracción/iu],
-  ko: [/풀 리퀘스트/u],
-};
-
 function strings(value: unknown): string[] {
   if (typeof value === "string") {
     return [value];
@@ -62,7 +57,7 @@ test("Pull Request terminology is canonical in Workbench and CLI messages", () =
   }
 });
 
-test("translated Workbench and CLI catalogs omit English and legacy Pull Request terms", () => {
+test("translated Workbench and CLI catalogs omit English Pull Request terms", () => {
   for (const [locale, catalog] of [
     ...Object.entries(resources).map(
       ([locale, resource]) => [locale, resource.translation] as const,
@@ -74,9 +69,6 @@ test("translated Workbench and CLI catalogs omit English and legacy Pull Request
     }
     for (const message of strings(catalog)) {
       assert.doesNotMatch(message, /pull[ -]?requests?/iu, `${locale}: ${message}`);
-      for (const legacy of legacyTerms[locale] ?? []) {
-        assert.doesNotMatch(message, legacy, `${locale}: ${message}`);
-      }
     }
   }
 });

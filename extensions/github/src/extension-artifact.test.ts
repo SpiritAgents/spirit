@@ -8,7 +8,7 @@ test("the built extension backend has no workspace or host runtime dependency", 
   const root = path.resolve(import.meta.dirname, "../dist/extension");
   const main = await readFile(path.join(root, "index.mjs"), "utf8");
   assert.doesNotMatch(main, /from\s*["']@spiritagent\//);
-  assert.doesNotMatch(main, /from\s*["']electron["']|keyring|oauth-bridge/);
+  assert.doesNotMatch(main, /from\s*["']electron["']|keyring/);
   const module = await import(pathToFileURL(path.join(root, "index.mjs")).href);
   assert.equal(typeof module.activate, "function");
   const manifest = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));

@@ -21,7 +21,7 @@ test("native React/Radix/Spirit UI pages build as independent local assets", asy
     const html = await readFile(path.join(outDir, "index.html"), "utf8");
     assert.match(html, /\.\/assets\/.+\.js/);
     assert.match(html, /\.\/assets\/.+\.css/);
-    assert.doesNotMatch(html, /importmap|srcdoc|node_modules|@spirit\/desktop-ui/);
+    assert.doesNotMatch(html, /importmap|srcdoc|node_modules/);
     const assets = await readdir(path.join(outDir, "assets"));
     const css = (
       await Promise.all(

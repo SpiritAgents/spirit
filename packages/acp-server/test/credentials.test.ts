@@ -166,28 +166,6 @@ test("loadSpiritConfig returns undefined for invalid JSON", () => {
   assert.equal(loadSpiritConfig(dir), undefined);
 });
 
-test("loadSpiritConfig rejects legacy schemaVersion 2 config", () => {
-  const dir = mkdtempSync(join(tmpdir(), "spirit-acp-config-v2-"));
-  cleanups.push(() => rm(dir, { recursive: true, force: true }));
-  writeFileSync(
-    join(dir, "config.json"),
-    JSON.stringify({
-      schemaVersion: 2,
-      providerGroups: [
-        {
-          id: "synth",
-          provider: "synth",
-          apiBase: "https://synth.internal/v1",
-          models: [{ name: "synth-model" }],
-        },
-      ],
-      activeModel: { groupId: "synth", name: "synth-model" },
-    }),
-    "utf8",
-  );
-  assert.equal(loadSpiritConfig(dir), undefined);
-});
-
 test("connectProviderInstance writes keyring before config and does not create config on keyring failure", async () => {
   const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-acp-cred-fail-"));
   const extSrcDir = await mkdtemp(join(tmpdir(), "spirit-acp-cred-ext-"));

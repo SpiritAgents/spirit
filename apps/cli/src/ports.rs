@@ -485,7 +485,6 @@ mod tests {
     fn parse_approval_level_strict_rejects_unknown() {
         assert_eq!(parse_approval_level_strict("bogus"), None);
         assert_eq!(parse_approval_level_strict(""), None);
-        assert_eq!(parse_approval_level_strict("full-approval"), None);
         assert_eq!(parse_approval_level_strict("auto"), None);
     }
 

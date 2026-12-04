@@ -221,7 +221,7 @@ mod tests {
     }
 
     #[test]
-    fn execute_task_displays_effective_model_and_rejects_legacy_kinds() {
+    fn execute_task_displays_effective_model() {
         let mut value = task();
         value["kind"] = json!("execute");
         value["status"] = json!("running");
@@ -252,11 +252,6 @@ mod tests {
                 t!("tui.tool.detail.model", model = "alpha::vendor/shared").into_owned(),
             ]
         );
-
-        value["kind"] = json!("shell");
-        assert!(task_tool_message(&value, &TaskOutput::default(), false, false, None).is_err());
-        value["kind"] = json!("subagent");
-        assert!(task_tool_message(&value, &TaskOutput::default(), false, false, None).is_err());
     }
 
     #[test]

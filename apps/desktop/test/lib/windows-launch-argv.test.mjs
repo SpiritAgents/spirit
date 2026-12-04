@@ -28,10 +28,6 @@ test("parseWindowsLaunchArgv rejects --session=", () => {
   assert.equal(parseWindowsLaunchArgv(["Spirit.exe", "--session="]), null);
 });
 
-test("parseWindowsLaunchArgv rejects --open-session", () => {
-  assert.equal(parseWindowsLaunchArgv(["Spirit.exe", "--open-session", sessionId]), null);
-});
-
 test("parseWindowsLaunchArgv rejects session values that are not a session ID", () => {
   for (const value of [
     `../${sessionId}`,

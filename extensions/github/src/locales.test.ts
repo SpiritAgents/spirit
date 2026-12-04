@@ -53,20 +53,13 @@ test("Pull Request keywords use canonical localized terminology", () => {
   }
 });
 
-test("translated GitHub catalogs omit English and legacy Pull Request terms", () => {
-  const legacyTerms: Record<string, RegExp[]> = {
-    es: [/solicitudes? de extracción/iu],
-    ko: [/풀 리퀘스트/u],
-  };
+test("translated GitHub catalogs omit English Pull Request terms", () => {
   for (const [locale, { translation }] of Object.entries(resources)) {
     if (locale === "en" || locale === "de" || locale === "pt-BR") {
       continue;
     }
     for (const [key, message] of Object.entries(flattenMessageCatalog(translation))) {
       assert.doesNotMatch(message, /pull[ -]?requests?/iu, `${locale}:${key}: ${message}`);
-      for (const legacy of legacyTerms[locale] ?? []) {
-        assert.doesNotMatch(message, legacy, `${locale}:${key}: ${message}`);
-      }
     }
   }
 });

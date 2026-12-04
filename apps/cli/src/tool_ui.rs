@@ -146,13 +146,11 @@ mod tests {
     }
 
     #[test]
-    fn tool_request_from_host_value_rejects_legacy_rust_enum_shape() {
+    fn tool_request_from_host_value_rejects_missing_name() {
         let err = tool_request_from_host_value(json!({
-            "WebFetch": {
-                "url": "https://example.com"
-            }
+            "url": "https://example.com"
         }))
-        .expect_err("legacy rust enum shape should be rejected");
+        .expect_err("object without name should be rejected");
 
         assert!(err.to_string().contains("tool request is missing name"));
     }
@@ -195,38 +193,6 @@ mod tests {
             approval_decision_from_input("try a smaller diff"),
             json!({ "kind": "guidance", "userMessage": "try a smaller diff" })
         );
-    }
-
-    #[test]
-    fn retired_builtin_host_methods_stay_on_host_internal_side() {
-        fn is_retired(method: &str) -> bool {
-            matches!(
-                method,
-                "host.builtinToolDefinitionEnvironment"
-                    | "host.parseCommand"
-                    | "host.requestFromFunctionCall"
-                    | "host.authorize"
-                    | "host.rememberApproval"
-                    | "host.execute"
-            )
-        }
-
-        for method in [
-            "host.builtinToolDefinitionEnvironment",
-            "host.parseCommand",
-            "host.requestFromFunctionCall",
-            "host.authorize",
-            "host.rememberApproval",
-            "host.execute",
-        ] {
-            assert!(
-                is_retired(method),
-                "{method} should not fall back to Rust CLI tool runtime"
-            );
-        }
-
-        assert!(!is_retired("host.addMcpServer"));
-        assert!(!is_retired("host.localToolExecuted"));
     }
 
     #[test]

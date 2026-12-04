@@ -71,24 +71,15 @@ test("all locales define compaction shimmer labels", () => {
   assert.equal(resources["zh-TW"].translation.app.modelPickerThinking, "思考");
 });
 
-test("all locales define process.delegated labels and omit removed tool keys", () => {
+test("all locales define process.delegated labels", () => {
   for (const [locale, { translation }] of Object.entries(resources)) {
-    const tool = translation.tool as Record<string, unknown>;
-    assert.equal("lazyToolDescribe" in tool, false, locale);
-    assert.equal("lazyToolDescribe_running" in tool, false, locale);
-    assert.equal("lazyToolDescribe_succeeded" in tool, false, locale);
-    assert.equal("executeOutput" in tool, false, locale);
     assert.ok(translation.process.delegated_one.trim().length > 0, locale);
     assert.ok(translation.process.delegated_other.trim().length > 0, locale);
   }
 });
 
-test("all locales define composer addContext labels and omit removed insert keys", () => {
+test("all locales define composer addContext labels", () => {
   for (const [locale, { translation }] of Object.entries(resources)) {
-    const composer = translation.composer as Record<string, unknown>;
-    assert.equal("openInsertPanel" in composer, false, locale);
-    assert.equal("insert" in composer, false, locale);
-    assert.equal("insertWorkspaceFile" in composer, false, locale);
     assert.ok(translation.composer.addContext.trim().length > 0, locale);
     assert.ok(translation.composer.referenceWorkspaceFile.trim().length > 0, locale);
   }

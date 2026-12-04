@@ -12,8 +12,8 @@ import {
   setSpiritDataDirOverride,
 } from "../../../../packages/sessions/dist/host/storage.js";
 
-test("assertSpiritConfigSchemaVersion rejects the legacy schemaVersion 2", () => {
-  assert.throws(() => assertSpiritConfigSchemaVersion({ schemaVersion: 2 }), ConfigSchemaError);
+test("assertSpiritConfigSchemaVersion rejects unsupported schemaVersion", () => {
+  assert.throws(() => assertSpiritConfigSchemaVersion({ schemaVersion: 99 }), ConfigSchemaError);
 });
 
 test("assertSpiritConfigSchemaVersion accepts schemaVersion 1", () => {

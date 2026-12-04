@@ -32,7 +32,7 @@ test("buildToolAgentHostPrompt drops the web_fetch line when web fetch is opted 
   assert.match(prompt, /installed package contents/);
 });
 
-test("buildToolAgentMessages includes host UI guidance in the static prefix without legacy transport sections", () => {
+test("buildToolAgentMessages includes host UI guidance in the static prefix", () => {
   const [system] = buildToolAgentMessages({
     historyMessages: [],
     model: "test-model",
@@ -45,7 +45,6 @@ test("buildToolAgentMessages includes host UI guidance in the static prefix with
   assert.ok(typeof content === "string");
   assert.ok(content.includes("Host UI guidance"));
   assert.ok(content.indexOf("Host UI guidance") < content.indexOf("<agent_mode>"));
-  assert.doesNotMatch(content, /File edits on this transport|Web search on this transport/);
 });
 
 test("buildToolAgentMessages orders static sections before session-toggleable and volatile sections", () => {

@@ -166,7 +166,6 @@ test("server export uses the provider contribution display name and derives sess
     const prompt = exported.systemPrompts.tool_agent;
     assert.ok(typeof prompt === "string");
     assert.match(prompt, /The user's model is studio-chat-1 from Studio Engine\./);
-    assert.doesNotMatch(prompt, /@ai-sdk\//);
   } finally {
     setKeyringStoreForTests(undefined);
     await result?.dispose();

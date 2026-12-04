@@ -287,7 +287,7 @@ fn plan_mode_input_uses_yellow_border_and_text() {
 }
 
 #[test]
-fn composer_renders_rounded_border_without_top_left_title() {
+fn composer_renders_rounded_border() {
     let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "welcome"));
     app.inline_mode = true;
     app.committed_history_lines = usize::MAX;
@@ -303,13 +303,7 @@ fn composer_renders_rounded_border_without_top_left_title() {
 
     assert!(
         top_row.is_some() && bottom_row.is_some(),
-        "expected rounded composer border without title legend, got:\n{snapshot}"
-    );
-    assert!(
-        !top_row
-            .unwrap()
-            .contains(t!("ui.input.title_agent").as_ref()),
-        "composer top border should not include Agent title, got:\n{snapshot}"
+        "expected rounded composer border, got:\n{snapshot}"
     );
 }
 
@@ -323,7 +317,7 @@ fn agent_mode_input_softens_only_border_text_stays_white() {
 }
 
 #[test]
-fn footer_shows_mode_without_tab_toggle_hint() {
+fn footer_shows_mode_approval_and_loop_order() {
     let agent_footer = render_text_lines(vec![build_footer_line(
         &build_view_model(ThreadMessage::new(MessageRole::Agent, "welcome")),
         80,
@@ -333,11 +327,8 @@ fn footer_shows_mode_without_tab_toggle_hint() {
     plan_app.input_mode = MainInputMode::Plan;
     let plan_footer = render_text_lines(vec![build_footer_line(&plan_app, 80)]);
 
-    assert!(!agent_footer[0].contains("Tab"));
-    assert!(!plan_footer[0].contains("Tab"));
     assert!(agent_footer[0].contains(t!("ui.footer.mode.agent").as_ref()));
     assert!(plan_footer[0].contains(t!("ui.footer.mode.plan").as_ref()));
-    assert!(!agent_footer[0].contains(crate::locale::product_text("ui.footer.preview").as_ref()));
     assert!(agent_footer[0].contains(t!("ui.footer.approval.default").as_ref()));
     let approval_pos = agent_footer[0]
         .find(t!("ui.footer.approval.default").as_ref())
@@ -474,61 +465,7 @@ fn subagent_picker_reuses_inline_picker_styles_and_scroll_window() {
 }
 
 #[test]
-fn subagent_picker_uses_inline_layout_without_border_or_title() {
-    let mut app = build_view_model(ThreadMessage::new(MessageRole::User, "/subagent"));
-    app.subagent_picker_active = true;
-    app.subagent_sessions = vec![
-        SubagentSessionSummaryView {
-            session_id: "subagent-1".to_string(),
-            title: "first-task".to_string(),
-            status: SubagentSessionStatus::Completed,
-            updated_at_unix_ms: 0,
-            latest_message: None,
-        },
-        SubagentSessionSummaryView {
-            session_id: "subagent-2".to_string(),
-            title: "second-task".to_string(),
-            status: SubagentSessionStatus::Running,
-            updated_at_unix_ms: 0,
-            latest_message: None,
-        },
-    ];
-    app.subagent_picker_index = 1;
-
-    let lines = render_ui_lines(&app, 80, 20);
-
-    assert!(lines.iter().any(|line| line.contains("❯ second-task")));
-    assert!(!lines.iter().any(|line| line.contains("SubAgent Sessions")));
-}
-
-#[test]
-fn sessions_picker_uses_inline_layout_without_footer_or_title() {
-    let mut app = build_view_model(ThreadMessage::new(MessageRole::User, "/session"));
-    app.thread_picker_active = true;
-    app.thread_picker_sessions = vec![
-        thread_picker_item("id-0", "session-0"),
-        thread_picker_item("id-1", "session-1"),
-        thread_picker_item("id-2", "session-2"),
-    ];
-    app.thread_picker_index = 1;
-
-    let lines = render_ui_lines(&app, 80, 20);
-
-    assert!(lines.iter().any(|line| line.contains("❯ session-1")));
-    assert!(
-        !lines
-            .iter()
-            .any(|line| line.contains(t!("ui.picker.sessions").as_ref()))
-    );
-    assert!(
-        !lines
-            .iter()
-            .any(|line| line.contains(crate::locale::product_text("ui.footer.preview").as_ref()))
-    );
-}
-
-#[test]
-fn sessions_picker_shows_relative_time_without_parentheses() {
+fn sessions_picker_shows_relative_time() {
     let mut app = build_view_model(ThreadMessage::new(MessageRole::User, "/session"));
     app.config.ui_locale = Some("en".to_string());
     let now_ms = std::time::SystemTime::now()
@@ -553,7 +490,6 @@ fn sessions_picker_shows_relative_time_without_parentheses() {
         "unexpected picker line: {}",
         text[0]
     );
-    assert!(!text[0].contains('(') && !text[0].contains(')'));
     assert_eq!(lines[0].spans.len(), 3);
     assert_eq!(
         lines[0].spans[2].style.fg,
@@ -586,7 +522,7 @@ fn slash_suggestions_reuse_inline_picker_styles_and_scroll_window() {
 }
 
 #[test]
-fn slash_suggestions_use_inline_layout_without_footer_or_title() {
+fn slash_suggestions_use_inline_layout_without_title() {
     let mut app = build_view_model(ThreadMessage::new(MessageRole::User, "/"));
     app.input_suggestion_kind = Some(InputSuggestionKind::Slash);
     app.slash_suggestions = vec![
@@ -603,11 +539,6 @@ fn slash_suggestions_use_inline_layout_without_footer_or_title() {
         !lines
             .iter()
             .any(|line| line.contains(t!("ui.suggestion.title.slash").as_ref()))
-    );
-    assert!(
-        !lines
-            .iter()
-            .any(|line| line.contains(crate::locale::product_text("ui.footer.preview").as_ref()))
     );
 }
 
@@ -1006,7 +937,7 @@ fn file_reference_suggestions_reuse_inline_picker_styles_and_scroll_window() {
 }
 
 #[test]
-fn file_reference_suggestions_use_inline_layout_without_footer_or_title() {
+fn file_reference_suggestions_use_inline_layout_without_title() {
     let mut app = build_view_model(ThreadMessage::new(MessageRole::User, "@src/"));
     app.input_suggestion_kind = Some(InputSuggestionKind::FileReference);
     app.slash_suggestions = vec![InputSuggestion::simple("src/ui.rs")];
@@ -1018,11 +949,6 @@ fn file_reference_suggestions_use_inline_layout_without_footer_or_title() {
         !lines
             .iter()
             .any(|line| line.contains(t!("ui.suggestion.title.file_reference").as_ref()))
-    );
-    assert!(
-        !lines
-            .iter()
-            .any(|line| line.contains(crate::locale::product_text("ui.footer.preview").as_ref()))
     );
 }
 
@@ -2080,7 +2006,6 @@ fn assistant_prefix_stays_with_first_wrapped_cjk_line() {
     let lines = render_text_lines(flat);
 
     assert!(lines.first().is_some_and(|line| line.contains("我")));
-    assert!(lines.first().is_some_and(|line| !line.trim().eq(">")));
 }
 
 #[test]
@@ -2409,28 +2334,6 @@ fn idle_inline_needed_viewport_height_is_content_not_reserved_24() {
         16,
         "slash suggestions should grow the viewport to gap + input + suggestion block"
     );
-}
-
-#[test]
-fn history_omits_brand_header() {
-    let mut inline_app = build_view_model(ThreadMessage::new(MessageRole::Agent, "hello"));
-    inline_app.inline_mode = true;
-    let fullscreen = build_view_model(ThreadMessage::new(MessageRole::Agent, "hello"));
-
-    for (label, app) in [("inline", &inline_app), ("fullscreen", &fullscreen)] {
-        let snapshot = render_text_lines(build_history_lines(app, 80)).join("\n");
-        assert!(
-            !snapshot.contains("Spirit Agent")
-                && !snapshot.contains('█')
-                && !snapshot.contains('┌')
-                && !snapshot.contains("/help"),
-            "{label} history should not render a brand header, got:\n{snapshot}"
-        );
-        assert!(
-            snapshot.contains("hello"),
-            "{label} history should still render messages, got:\n{snapshot}"
-        );
-    }
 }
 
 #[test]

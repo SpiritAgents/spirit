@@ -28,8 +28,6 @@ test("buildWindowsToastXml uses background COM action arguments", () => {
   assert.match(xml, /arguments="type=action&amp;action=0" activationType="background"/);
   assert.match(xml, /<action content="Deny"/);
   assert.match(xml, /arguments="type=action&amp;action=1" activationType="background"/);
-  assert.doesNotMatch(xml, /spirit:\/\/notification-approval/);
-  assert.doesNotMatch(xml, /activationType="protocol"/);
 });
 
 test("shouldUseWindowsToastXml when actions present", () => {

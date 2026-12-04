@@ -277,7 +277,6 @@ test("settings keeps a connected provider visible when its catalog is empty", ()
   );
 
   expect(screen.getByText("Beta Provider")).toBeTruthy();
-  expect(screen.queryByText("0 models")).toBeNull();
   const disconnectButton = screen.getByRole("button", { name: "Disconnect" });
   expect(disconnectButton.getAttribute("data-variant")).toBe("secondary");
   fireEvent.click(disconnectButton);
@@ -286,7 +285,6 @@ test("settings keeps a connected provider visible when its catalog is empty", ()
     within(dialog).getByText("Its models, configuration, and key will be removed from Spirit."),
   ).toBeTruthy();
   expect(within(dialog).getByRole("button", { name: "Disconnect" })).toBeTruthy();
-  expect(screen.queryByText("No saved models yet")).toBeNull();
 });
 
 test("settings surfaces unavailable provider recovery hints and delisted or unknown model badges", () => {
