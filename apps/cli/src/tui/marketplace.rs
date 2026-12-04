@@ -50,7 +50,6 @@ pub(crate) struct MarketplaceState {
     pub(crate) catalog_filter: String,
     pub(crate) catalog_selected_index: usize,
     pub(crate) detail_action_selected_index: usize,
-    pub(crate) confirm_selected_index: usize,
     /// Composite id (`<sourceId>/<name>`) of the extension open in detail.
     pub(crate) current_extension_id: Option<String>,
     pub(crate) error: Option<String>,
@@ -250,9 +249,6 @@ impl TuiShell {
         match self.marketplace_current_step() {
             Some(MarketplaceFlowStep::CatalogPicker) => self.marketplace_open_selected_detail(),
             Some(MarketplaceFlowStep::DetailActions) => self.marketplace_run_selected_action(),
-            Some(MarketplaceFlowStep::UnverifiedConfirm) => {
-                self.marketplace_handle_install_confirmation()
-            }
             None => {}
         }
     }
@@ -260,7 +256,7 @@ impl TuiShell {
     pub fn marketplace_go_back(&mut self) {
         match self.marketplace_current_step() {
             Some(MarketplaceFlowStep::CatalogPicker) | None => self.close_marketplace_view(),
-            Some(MarketplaceFlowStep::DetailActions | MarketplaceFlowStep::UnverifiedConfirm) => {
+            Some(MarketplaceFlowStep::DetailActions) => {
                 self.marketplace.step_stack.pop();
             }
         }
@@ -276,9 +272,6 @@ impl TuiShell {
             Some(MarketplaceFlowStep::DetailActions) => {
                 self.marketplace_detail_action_items().len()
             }
-            Some(MarketplaceFlowStep::UnverifiedConfirm) => {
-                self.marketplace_confirmation_items().len()
-            }
             None => 0,
         }
     }
@@ -292,7 +285,6 @@ impl TuiShell {
             MarketplaceFlowStep::DetailActions => {
                 &mut self.marketplace.detail_action_selected_index
             }
-            MarketplaceFlowStep::UnverifiedConfirm => &mut self.marketplace.confirm_selected_index,
         }
     }
 
@@ -314,14 +306,6 @@ impl TuiShell {
                     self.marketplace.detail_action_selected_index = len - 1;
                 }
             }
-            Some(MarketplaceFlowStep::UnverifiedConfirm) => {
-                let len = self.marketplace_confirmation_items().len();
-                if len == 0 {
-                    self.marketplace.confirm_selected_index = 0;
-                } else if self.marketplace.confirm_selected_index >= len {
-                    self.marketplace.confirm_selected_index = len - 1;
-                }
-            }
             None => {}
         }
     }
@@ -338,15 +322,6 @@ impl TuiShell {
             return vec![t!("tui.marketplace.update_action").into_owned()];
         }
         Vec::new()
-    }
-
-    fn marketplace_confirmation_items(&self) -> Vec<String> {
-        [
-            t!("tui.marketplace.confirm_continue").into_owned(),
-            t!("tui.marketplace.confirm_cancel").into_owned(),
-        ]
-        .into_iter()
-        .collect()
     }
 
     fn marketplace_filtered_catalog_indices(&self) -> Vec<usize> {
@@ -435,17 +410,15 @@ impl TuiShell {
             return;
         };
 
-        self.marketplace_execute_action(name, source_name, update_id, false);
+        self.marketplace_execute_action(name, source_name, update_id);
     }
 
-    /// Install or update through the daemon; the review-required result pushes
-    /// the confirmation step instead of failing.
+    /// Install or update through the daemon.
     fn marketplace_execute_action(
         &mut self,
         name: Option<String>,
         source_name: Option<String>,
         update_id: Option<String>,
-        review_acknowledged: bool,
     ) {
         let guard_key = name
             .as_deref()
@@ -464,30 +437,15 @@ impl TuiShell {
         }
 
         let result = if let Some(id) = update_id.as_deref() {
-            self.runtime.update_extension(id, review_acknowledged)
+            self.runtime.update_extension(id)
         } else if let Some(name) = name.as_deref() {
-            self.runtime.install_marketplace_extension(
-                name,
-                source_name.as_deref(),
-                review_acknowledged,
-            )
+            self.runtime
+                .install_marketplace_extension(name, source_name.as_deref())
         } else {
             return;
         };
 
         match result {
-            Ok(outcome) if outcome.status == "review-required" => {
-                if self.marketplace.step_stack.last().copied()
-                    != Some(MarketplaceFlowStep::UnverifiedConfirm)
-                {
-                    self.marketplace
-                        .step_stack
-                        .push(MarketplaceFlowStep::UnverifiedConfirm);
-                }
-                self.marketplace.confirm_selected_index = 0;
-                self.marketplace.error = None;
-                self.marketplace.install_guard = None;
-            }
             Ok(outcome) => {
                 let installed_name = outcome
                     .extension
@@ -500,9 +458,6 @@ impl TuiShell {
                     self.marketplace.error = Some(err.to_string());
                 }
                 self.marketplace.install_guard = None;
-                self.marketplace
-                    .step_stack
-                    .retain(|step| *step != MarketplaceFlowStep::UnverifiedConfirm);
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!(
@@ -518,34 +473,6 @@ impl TuiShell {
                 self.marketplace.install_guard = None;
                 self.marketplace.error = Some(err.to_string());
             }
-        }
-    }
-
-    fn marketplace_handle_install_confirmation(&mut self) {
-        let choice = self
-            .marketplace_confirmation_items()
-            .get(self.marketplace.confirm_selected_index)
-            .cloned();
-        let continue_label = t!("tui.marketplace.confirm_continue").into_owned();
-        let cancel_label = t!("tui.marketplace.confirm_cancel").into_owned();
-        match choice {
-            Some(item) if item == continue_label => {
-                let Some(entry) = self.marketplace_selected_catalog_item_or_current() else {
-                    return;
-                };
-                let (name, source_name, update_id) = if entry.installed {
-                    (None, None, Some(entry.id.clone()))
-                } else {
-                    (
-                        Some(entry.name.clone()),
-                        Some(entry.source_name.clone()),
-                        None,
-                    )
-                };
-                self.marketplace_execute_action(name, source_name, update_id, true);
-            }
-            Some(item) if item == cancel_label => self.marketplace_go_back(),
-            _ => {}
         }
     }
 
@@ -603,7 +530,6 @@ impl TuiShell {
             display_name: item.display_name.clone(),
             description: item.description.clone(),
             author: item.author.as_ref().map(|author| author.name.clone()),
-            review_status: item.review_status.clone(),
             version: item.version.clone(),
             installed: item.installed,
             enabled: item.enabled.unwrap_or(false),
@@ -620,7 +546,6 @@ impl TuiShell {
             description: item.description.clone(),
             author: item.author.as_ref().map(|author| author.name.clone()),
             email: item.author.as_ref().and_then(|author| author.email.clone()),
-            review_status: item.review_status.clone(),
             version: item.version.clone(),
             installed: item.installed,
             enabled: item.enabled.unwrap_or(false),
@@ -685,37 +610,6 @@ impl TuiShell {
                 compact_items: false,
                 footer_hint: t!("tui.marketplace.actions_footer").into_owned(),
             },
-            MarketplaceFlowStep::UnverifiedConfirm => SlashFlowView {
-                title: t!("tui.marketplace.confirm_title").into_owned(),
-                subtitle: None,
-                search: None,
-                empty_text: t!("tui.marketplace.no_matching_options").into_owned(),
-                selected_index: self.marketplace.confirm_selected_index.min(
-                    self.marketplace_confirmation_items()
-                        .len()
-                        .saturating_sub(1),
-                ),
-                items: {
-                    let continue_label = t!("tui.marketplace.confirm_continue").into_owned();
-                    let cancel_label = t!("tui.marketplace.confirm_cancel").into_owned();
-                    self.marketplace_confirmation_items()
-                        .into_iter()
-                        .map(|item| SlashFlowItemView {
-                            summary: if item == continue_label {
-                                t!("tui.marketplace.confirm_ack_unverified").into_owned()
-                            } else {
-                                t!("tui.marketplace.confirm_back_to_detail").into_owned()
-                            },
-                            muted: item == cancel_label,
-                            label: item,
-                            details: Vec::new(),
-                            disabled: false,
-                        })
-                        .collect()
-                },
-                compact_items: false,
-                footer_hint: t!("tui.marketplace.confirm_footer").into_owned(),
-            },
         }
     }
 
@@ -737,7 +631,6 @@ impl TuiShell {
         self.marketplace.catalog_filter = query.unwrap_or("").trim().to_string();
         self.marketplace.catalog_selected_index = 0;
         self.marketplace.detail_action_selected_index = 0;
-        self.marketplace.confirm_selected_index = 0;
         self.marketplace.current_extension_id = None;
         self.marketplace.error = None;
         self.marketplace.install_guard = None;

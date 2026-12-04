@@ -299,7 +299,6 @@ export async function buildDesktopMarketplaceCatalogEntries(
           : {}),
         ...(entry.homepage ? { homepage: entry.homepage } : {}),
         ...(entry.featured !== undefined ? { featured: entry.featured } : {}),
-        reviewStatus: entry.reviewStatus,
         artifactKind: typeof entry.source === "string" ? "local" : "npm",
         ...(iconUrl ? { iconUrl } : {}),
         supportedHosts: [...manifest.supportedHosts],

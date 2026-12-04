@@ -320,17 +320,11 @@ enum ExtensionAction {
         /// Marketplace source name when multiple sources provide the same extension
         #[arg(long, value_name = "marketplace")]
         marketplace: Option<String>,
-        /// Confirm installing an unverified or revoked entry
-        #[arg(long = "review-acknowledged")]
-        review_acknowledged: bool,
     },
     /// Update an installed extension from its recorded marketplace source
     Update {
         #[arg(value_name = "name")]
         name: String,
-        /// Confirm updating to an unverified or revoked entry
-        #[arg(long = "review-acknowledged")]
-        review_acknowledged: bool,
     },
     /// Manage extension marketplaces
     Marketplace {
@@ -465,22 +459,10 @@ fn into_extension_command(action: ExtensionAction) -> ExtensionCommand {
         ExtensionAction::List => ExtensionCommand::List,
         ExtensionAction::Import { archive } => ExtensionCommand::Import { archive },
         ExtensionAction::Remove { id } => ExtensionCommand::Remove { id },
-        ExtensionAction::Install {
-            name,
-            marketplace,
-            review_acknowledged,
-        } => ExtensionCommand::Install {
-            name,
-            marketplace,
-            review_acknowledged,
-        },
-        ExtensionAction::Update {
-            name,
-            review_acknowledged,
-        } => ExtensionCommand::Update {
-            name,
-            review_acknowledged,
-        },
+        ExtensionAction::Install { name, marketplace } => {
+            ExtensionCommand::Install { name, marketplace }
+        }
+        ExtensionAction::Update { name } => ExtensionCommand::Update { name },
         ExtensionAction::Marketplace { action } => ExtensionCommand::Marketplace {
             action: into_extension_marketplace_command(action),
         },

@@ -6,7 +6,6 @@ import { test } from "vitest";
 
 import { ensureBuiltInExtensions } from "../built-in/extensions.js";
 import { createHostExtensionManager, listInstalledExtensions } from "../extensions.js";
-import { MarketplaceReviewAcknowledgementRequiredError } from "./errors.js";
 import { importPreparedDirectoryToPersonal } from "./import-zip.js";
 import { readMarketplaceSourceRegistry } from "./registry-store.js";
 import {
@@ -23,13 +22,12 @@ import {
 } from "./resolve.js";
 import { localizedTestFields } from "@spiritagent/extension-toolkit/test-localization";
 
-function makeEntry(name: string, version: string, reviewStatus?: string): Record<string, unknown> {
+function makeEntry(name: string, version: string): Record<string, unknown> {
   return {
     name,
     version,
     source: `./extensions/${name}`,
     ...localizedTestFields(name, `${name} extension.`),
-    ...(reviewStatus ? { reviewStatus } : {}),
     manifest: { supportedHosts: ["desktop"] },
   };
 }
@@ -86,12 +84,8 @@ async function fixture(): Promise<{
 test("install resolves a unique entry across sources and records the source id", async () => {
   const { spiritDataDir, registryA, registryB, context } = await fixture();
   try {
-    await writeRegistry(registryA, "registry-a", [
-      makeEntry("extension-alpha", "1.0.0", "verified"),
-    ]);
-    await writeRegistry(registryB, "registry-b", [
-      makeEntry("extension-beta", "2.0.0", "verified"),
-    ]);
+    await writeRegistry(registryA, "registry-a", [makeEntry("extension-alpha", "1.0.0")]);
+    await writeRegistry(registryB, "registry-b", [makeEntry("extension-beta", "2.0.0")]);
     await addMarketplaceSource(context, registryA);
     await addMarketplaceSource(context, registryB);
 
@@ -115,12 +109,8 @@ test("install resolves a unique entry across sources and records the source id",
 test("same-name entries in multiple sources conflict; --marketplace disambiguates", async () => {
   const { spiritDataDir, registryA, registryB, context } = await fixture();
   try {
-    await writeRegistry(registryA, "registry-a", [
-      makeEntry("extension-shared", "1.0.0", "verified"),
-    ]);
-    await writeRegistry(registryB, "registry-b", [
-      makeEntry("extension-shared", "1.0.0", "verified"),
-    ]);
+    await writeRegistry(registryA, "registry-a", [makeEntry("extension-shared", "1.0.0")]);
+    await writeRegistry(registryB, "registry-b", [makeEntry("extension-shared", "1.0.0")]);
     await addMarketplaceSource(context, registryA);
     await addMarketplaceSource(context, registryB);
 
@@ -164,36 +154,11 @@ test("same-name entries in multiple sources conflict; --marketplace disambiguate
   }
 });
 
-test("unverified entries require review acknowledgement for install", async () => {
-  const { spiritDataDir, registryA, context } = await fixture();
-  try {
-    await writeRegistry(registryA, "registry-a", [makeEntry("extension-alpha", "1.0.0")]);
-    await addMarketplaceSource(context, registryA);
-
-    await assert.rejects(installMarketplaceExtensionByName(context, "extension-alpha"), (error) => {
-      assert.ok(error instanceof MarketplaceReviewAcknowledgementRequiredError);
-      assert.equal(error.reviewStatus, "unverified");
-      return true;
-    });
-    const installed = await installMarketplaceExtensionByName(context, "extension-alpha", {
-      reviewAcknowledged: true,
-    });
-    assert.equal(installed.manifest.name, "extension-alpha");
-  } finally {
-    await rm(spiritDataDir, { recursive: true, force: true });
-    await rm(registryA, { recursive: true, force: true });
-  }
-});
-
 test("update routing: newer registry version updates in place through the recorded source", async () => {
   const { spiritDataDir, registryA, registryB, context } = await fixture();
   try {
-    await writeRegistry(registryA, "registry-a", [
-      makeEntry("extension-alpha", "1.0.0", "verified"),
-    ]);
-    await writeRegistry(registryB, "registry-b", [
-      makeEntry("extension-alpha", "9.9.9", "verified"),
-    ]);
+    await writeRegistry(registryA, "registry-a", [makeEntry("extension-alpha", "1.0.0")]);
+    await writeRegistry(registryB, "registry-b", [makeEntry("extension-alpha", "9.9.9")]);
     await addMarketplaceSource(context, registryA);
     await addMarketplaceSource(context, registryB);
 
@@ -206,9 +171,7 @@ test("update routing: newer registry version updates in place through the record
     assert.equal(await updateExtensionById(context, installed.id), undefined);
 
     // Bump the owning source; the other source's newer version must not leak in.
-    await writeRegistry(registryA, "registry-a", [
-      makeEntry("extension-alpha", "1.1.0", "verified"),
-    ]);
+    await writeRegistry(registryA, "registry-a", [makeEntry("extension-alpha", "1.1.0")]);
     const update = await checkExtensionUpdate(context, installed.id);
     assert.equal(update?.entry.version, "1.1.0");
     assert.equal(update?.installedVersion, "1.0.0");
@@ -225,36 +188,10 @@ test("update routing: newer registry version updates in place through the record
   }
 });
 
-test("update falls back to the review gate when the new version is unverified", async () => {
-  const { spiritDataDir, registryA, context } = await fixture();
-  try {
-    await writeRegistry(registryA, "registry-a", [
-      makeEntry("extension-alpha", "1.0.0", "verified"),
-    ]);
-    await addMarketplaceSource(context, registryA);
-    const installed = await installMarketplaceExtensionByName(context, "extension-alpha");
-
-    // Version bump drops verified status (registry curation rule).
-    await writeRegistry(registryA, "registry-a", [makeEntry("extension-alpha", "1.1.0")]);
-    await assert.rejects(updateExtensionById(context, installed.id), (error) => {
-      assert.ok(error instanceof MarketplaceReviewAcknowledgementRequiredError);
-      assert.equal(error.reviewStatus, "unverified");
-      return true;
-    });
-    const updated = await updateExtensionById(context, installed.id, { reviewAcknowledged: true });
-    assert.equal(updated?.manifest.version, "1.1.0");
-  } finally {
-    await rm(spiritDataDir, { recursive: true, force: true });
-    await rm(registryA, { recursive: true, force: true });
-  }
-});
-
 test("update errors when the source was removed or the entry disappeared", async () => {
   const { spiritDataDir, registryA, context } = await fixture();
   try {
-    await writeRegistry(registryA, "registry-a", [
-      makeEntry("extension-alpha", "1.0.0", "verified"),
-    ]);
+    await writeRegistry(registryA, "registry-a", [makeEntry("extension-alpha", "1.0.0")]);
     const source = await addMarketplaceSource(context, registryA);
     const installed = await installMarketplaceExtensionByName(context, "extension-alpha");
 
@@ -263,9 +200,7 @@ test("update errors when the source was removed or the entry disappeared", async
     await assert.rejects(checkExtensionUpdate(context, installed.id), /no longer exists/);
 
     // Source removed entirely.
-    await writeRegistry(registryA, "registry-a", [
-      makeEntry("extension-alpha", "1.1.0", "verified"),
-    ]);
+    await writeRegistry(registryA, "registry-a", [makeEntry("extension-alpha", "1.1.0")]);
     await removeMarketplaceSource(context, source.name);
     await assert.rejects(checkExtensionUpdate(context, installed.id), /no longer added/);
   } finally {
@@ -279,7 +214,7 @@ test("built-in and personal installs have no manual update semantics", async () 
   try {
     // Seed a built-in install through the test registry-root override.
     await writeRegistry(registryA, "built-in", [
-      { ...makeEntry("extension-builtin", "1.0.0", "verified"), defaultInstalled: true },
+      { ...makeEntry("extension-builtin", "1.0.0"), defaultInstalled: true },
     ]);
     const manager = createHostExtensionManager(context);
     await ensureBuiltInExtensions({

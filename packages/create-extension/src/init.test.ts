@@ -194,7 +194,6 @@ test("the registry entry snippet mirrors the dump identity", async () => {
   const entry = result.registryEntry as Record<string, unknown>;
   assert.equal(entry.name, "my-ext");
   assert.equal(entry.source, "./extensions/my-ext");
-  assert.equal(entry.reviewStatus, "unverified");
   assert.deepEqual(entry.author, { name: "Your Name", email: "you@example.com" });
   assert.deepEqual(entry.keywords, [{ message: "metadata.keywords.spiritExtension" }]);
   assert.equal(entry.homepage, "https://example.com/my-ext");

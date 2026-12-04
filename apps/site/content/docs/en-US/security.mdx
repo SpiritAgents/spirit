@@ -49,8 +49,6 @@ Interactive MCP App HTML views (`ui://` / `text/html;profile=mcp-app`) run insid
 
 Extension capability declarations live in the marketplace index (`marketplace.json`), so the registry endorses what an extension may request (such as `mcp`, `hooks`, `skills`, or `secret-storage`).
 
-Non-built-in extensions with `reviewStatus` set to `unverified` or `revoked` (including local ZIP imports into the Personal registry) are blocked at install and update behind an explicit review acknowledgement gate.
-
 Extension secrets are scoped to the slots declared in `manifest.secretSlots` and isolated per extension in the OS keyring. Extensions cannot access undeclared slots or another extension's secrets; removed slots are deleted on update, and uninstall removes all secrets stored for that extension.
 
 ## Link previews and web fetch safety

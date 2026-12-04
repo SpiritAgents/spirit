@@ -580,15 +580,6 @@
     "addSourceGitRefLabel": "Git Ref",
     "addSourceGitRefPlaceholder": "main",
     "update": "更新",
-    "reviewRequiredTitle": "安裝「{{name}}」？",
-    "reviewRequiredUnverified": "「{{name}}」尚未經過其市場驗證。",
-    "reviewRequiredRevoked": "「{{name}}」已被其市場撤銷。僅在明確接受風險時才繼續。",
-    "reviewRequiredContinue": "繼續",
-    "review": {
-      "verified": "已驗證",
-      "unverified": "未驗證",
-      "revoked": "已撤銷"
-    },
     "uninstallExtensionConfirmTitle": "解除安裝「{{name}}」？",
     "uninstallExtensionConfirmDescription": "這將移除本機安裝目錄。",
     "uninstallBuiltInConfirmTitle": "解除安裝「{{name}}」？",

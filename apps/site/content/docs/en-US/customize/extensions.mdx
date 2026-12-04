@@ -6,7 +6,7 @@ description: Install extensions from marketplaces, import a ZIP package, or add
 
 Extensions add capabilities to {{product.name|mdx}} — tools, skills, hooks, MCP servers, and UI contributions. They are distributed through extension marketplaces:
 
-- **Built-in** — ships with the app. Includes five verified built-in integrations: **Exa**, **GitHub**, **Linear**, **Notion**, and **Vercel** (see [Integrations](./integrations.mdx)).
+- **Built-in** — ships with the app. Includes five built-in integrations: **Exa**, **GitHub**, **Linear**, **Notion**, and **Vercel** (see [Integrations](./integrations.mdx)).
 - **Personal** — your own imports: ZIP packages you added yourself.
 - **Remote extension marketplaces** — added by you: a Git repository, an HTTP index URL, or a local directory.
 
@@ -29,10 +29,6 @@ spirit extension remove <id>
 
 Built-in extensions update automatically with the app. Personal (imported) extensions have no upstream to pull from — re-import a newer ZIP instead.
 
-## Review gate
-
-Installing or updating an extension whose marketplace entry is unverified — or has been revoked — requires an explicit confirmation. Desktop shows an **Install "name"?** confirmation; the CLI asks for `--review-acknowledged`, and the TUI shows a confirmation step.
-
 ## Import an extension (ZIP)
 
 A ZIP package is the self-declared side channel: no marketplace involved.
@@ -40,7 +36,7 @@ A ZIP package is the self-declared side channel: no marketplace involved.
 - Desktop: **Extensions** page → **Add** → **Import Extension**, then pick the ZIP file.
 - CLI: `spirit extension import <archive>`.
 
-Imports land in the **Personal** marketplace as unverified entries and go through the same review gate. Importing the same name again overwrites it, and uninstalling an imported extension also removes its Personal record.
+Imports land in the **Personal** marketplace. Importing the same name again overwrites it, and uninstalling an imported extension also removes its Personal record.
 
 ## Add a marketplace
 

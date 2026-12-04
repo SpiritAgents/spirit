@@ -49,8 +49,6 @@ Interaktive MCP-App-HTML-Ansichten (`ui://` / `text/html;profile=mcp-app`) laufe
 
 Deklarationen von Erweiterungsfunktionen liegen im Marketplace-Index (`marketplace.json`), sodass die Registry bestätigt, was eine Erweiterung anfordern darf (etwa `mcp`, `hooks`, `skills` oder `secret-storage`).
 
-Nicht integrierte Erweiterungen mit `reviewStatus` auf `unverified` oder `revoked` (einschließlich lokaler ZIP-Importe in die persönliche Registry) werden bei Installation und Aktualisierung hinter einer ausdrücklichen Prüfbestätigung blockiert.
-
 Erweiterungsgeheimnisse sind auf die in `manifest.secretSlots` deklarierten Slots beschränkt und pro Erweiterung im Betriebssystem-Schlüsselbund isoliert. Erweiterungen können weder auf nicht deklarierte Slots noch auf Geheimnisse einer anderen Erweiterung zugreifen; entfernte Slots werden beim Update gelöscht, und eine Deinstallation entfernt alle für diese Erweiterung gespeicherten Geheimnisse.
 
 ## Link-Vorschauen und Sicherheit von Web-Fetch

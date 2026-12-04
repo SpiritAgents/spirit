@@ -43,7 +43,6 @@ function catalogEntry(name: string, displayName: string): DesktopMarketplaceCata
     displayName,
     description: `${displayName} description`,
     version: "1.0.0",
-    reviewStatus: "verified",
     artifactKind: "local",
     supportedHosts: ["desktop"],
     installed: true,

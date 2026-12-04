@@ -24,7 +24,6 @@ import type {
   DeleteRuleRequest,
   DeleteSkillRequest,
   DesktopMcpServerInspection,
-  DesktopMarketplaceReviewRequired,
   DesktopSnapshot,
   MarketplaceInstallCommandResult,
   MarketplaceSourceCommandResult,
@@ -69,14 +68,8 @@ type HostExtensionManager = {
   installMarketplaceExtension(input: {
     name: string;
     marketplace?: string;
-    reviewAcknowledged?: boolean;
-  }): Promise<
-    { status: "installed"; extension: InstalledExtensionSummary } | DesktopMarketplaceReviewRequired
-  >;
-  updateExtension(input: {
-    id: string;
-    reviewAcknowledged?: boolean;
-  }): Promise<{ status: "up-to-date" } | { status: "updated" } | DesktopMarketplaceReviewRequired>;
+  }): Promise<{ status: "installed"; extension: InstalledExtensionSummary }>;
+  updateExtension(input: { id: string }): Promise<{ status: "up-to-date" } | { status: "updated" }>;
   remove(id: string): Promise<void>;
   setEnabled(id: string, enabled: boolean): Promise<void>;
   invokeAction(input: {
@@ -397,11 +390,7 @@ export async function installMarketplaceExtensionCommand(
     const outcome = await ctx.extensionManager().installMarketplaceExtension({
       name,
       ...(request.marketplace?.trim() ? { marketplace: request.marketplace.trim() } : {}),
-      reviewAcknowledged: request.reviewAcknowledged === true,
     });
-    if (outcome.status === "review-required") {
-      return outcome;
-    }
     const installed = outcome.extension;
     await ctx.refreshRuntimeAfterExtensionMutation();
     await ctx.dispatchExtensionEvent(
@@ -429,11 +418,8 @@ export async function updateExtensionCommand(
     if (!id) {
       throw new Error(i18n.t("error.extensionIdRequired"));
     }
-    const outcome = await ctx.extensionManager().updateExtension({
-      id,
-      reviewAcknowledged: request.reviewAcknowledged === true,
-    });
-    if (outcome.status === "up-to-date" || outcome.status === "review-required") {
+    const outcome = await ctx.extensionManager().updateExtension({ id });
+    if (outcome.status === "up-to-date") {
       return outcome;
     }
     await ctx.refreshRuntimeAfterExtensionMutation();

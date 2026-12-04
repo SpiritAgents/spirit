@@ -49,8 +49,6 @@ Visualizações HTML interativas de MCP Apps (`ui://` / `text/html;profile=mcp-a
 
 As declarações de capacidade de extensão vivem no índice do marketplace (`marketplace.json`), de modo que o registro endossa o que uma extensão pode solicitar (como `mcp`, `hooks`, `skills` ou `secret-storage`).
 
-Extensões não integradas com `reviewStatus` definido como `unverified` ou `revoked` (incluindo importações locais de ZIP no registro Pessoal) são bloqueadas na instalação e na atualização por uma barreira explícita de confirmação de revisão.
-
 Os segredos das extensões têm escopo restrito aos slots declarados em `manifest.secretSlots` e são isolados por extensão no keyring do sistema operacional. Extensões não podem acessar slots não declarados nem segredos de outra extensão; slots removidos são excluídos na atualização, e a desinstalação remove todos os segredos armazenados para aquela extensão.
 
 ## Pré-visualizações de links e segurança do web fetch

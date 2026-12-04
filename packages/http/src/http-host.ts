@@ -994,7 +994,6 @@ async function handleApiRequest({
         request: {
           name: typeof jsonBody?.name === "string" ? jsonBody.name : "",
           marketplace: typeof jsonBody?.marketplace === "string" ? jsonBody.marketplace : undefined,
-          reviewAcknowledged: jsonBody?.reviewAcknowledged === true,
         },
       }),
     );
@@ -1009,7 +1008,6 @@ async function handleApiRequest({
       await runHostCommand("updateExtension", {
         request: {
           id: typeof jsonBody?.id === "string" ? jsonBody.id : "",
-          reviewAcknowledged: jsonBody?.reviewAcknowledged === true,
         },
       }),
     );

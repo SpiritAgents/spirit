@@ -6,7 +6,7 @@ description: Installiere Erweiterungen aus Marketplaces, importiere ein
 
 Erweiterungen fügen {{product.name|mdx}} Fähigkeiten hinzu — Werkzeuge, Skills, Hooks, MCP-Server und UI-Beiträge. Sie werden über Erweiterungsmarktplätze verteilt:
 
-- **Integriert** — wird mit der App ausgeliefert. Enthält fünf verifizierte integrierte Integrationen: **Exa**, **GitHub**, **Linear**, **Notion** und **Vercel** (siehe [Integrationen](./integrations.mdx)).
+- **Integriert** — wird mit der App ausgeliefert. Enthält fünf integrierte Integrationen: **Exa**, **GitHub**, **Linear**, **Notion** und **Vercel** (siehe [Integrationen](./integrations.mdx)).
 - **Persönlich** — deine eigenen Importe: ZIP-Pakete, die du selbst hinzugefügt hast.
 - **Entfernte Erweiterungsmarktplätze** — von dir hinzugefügt: ein Git-Repository, eine HTTP-Index-URL oder ein lokales Verzeichnis.
 
@@ -29,10 +29,6 @@ spirit extension remove <id>
 
 Integrierte Erweiterungen werden automatisch mit der App aktualisiert. Persönliche (importierte) Erweiterungen haben keine Quelle, aus der sie aktualisiert werden könnten — importiere stattdessen ein neueres ZIP.
 
-## Prüfungsbestätigung
-
-Das Installieren oder Aktualisieren einer Erweiterung, deren Marktplatz-Eintrag nicht verifiziert — oder widerrufen — ist, erfordert eine ausdrückliche Bestätigung. Der Desktop zeigt die Bestätigung **„Name“ installieren?**; die CLI verlangt `--review-acknowledged`, und die TUI zeigt einen Bestätigungsschritt.
-
 ## Eine Erweiterung importieren (ZIP)
 
 Ein ZIP-Paket ist der selbstdeklarierte Seitenkanal: ganz ohne Marktplatz.
@@ -40,7 +36,7 @@ Ein ZIP-Paket ist der selbstdeklarierte Seitenkanal: ganz ohne Marktplatz.
 - Desktop: Seite **Erweiterungen** → **Hinzufügen** → **Erweiterung importieren**, dann die ZIP-Datei auswählen.
 - CLI: `spirit extension import <archive>`.
 
-Importe landen als nicht verifizierte Einträge im **Persönlich**-Marktplatz und durchlaufen dieselbe Prüfungsbestätigung. Ein erneuter Import desselben Namens überschreibt ihn, und das Deinstallieren einer importierten Erweiterung entfernt auch ihren Persönlich-Eintrag.
+Importe landen im **Persönlich**-Marktplatz. Ein erneuter Import desselben Namens überschreibt ihn, und das Deinstallieren einer importierten Erweiterung entfernt auch ihren Persönlich-Eintrag.
 
 ## Einen Marktplatz hinzufügen
 

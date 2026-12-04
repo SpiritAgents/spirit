@@ -590,15 +590,6 @@
     "addSourceGitRefLabel": "Git-ссылка",
     "addSourceGitRefPlaceholder": "main",
     "update": "Обновить",
-    "reviewRequiredTitle": "Установить «{{name}}»?",
-    "reviewRequiredUnverified": "«{{name}}» не проверено его маркетплейсом.",
-    "reviewRequiredRevoked": "«{{name}}» отозвано его маркетплейсом. Продолжайте, только если явно принимаете риск.",
-    "reviewRequiredContinue": "Продолжить",
-    "review": {
-      "verified": "Проверено",
-      "unverified": "Не проверено",
-      "revoked": "Отозвано"
-    },
     "uninstallExtensionConfirmTitle": "Удалить «{{name}}»?",
     "uninstallExtensionConfirmDescription": "Локальный каталог установки будет удалён.",
     "uninstallBuiltInConfirmTitle": "Удалить «{{name}}»?",

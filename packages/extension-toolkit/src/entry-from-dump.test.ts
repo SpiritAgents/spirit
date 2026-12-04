@@ -49,7 +49,6 @@ test("carries identity, display, and manifest; drops schemaVersion and sourceId"
   assert.deepEqual(entry.keywords, [{ message: "metadata.keyword" }]);
   assert.equal(entry.homepage, "https://example.com/demo-ext");
   assert.equal(entry.manifest.contributes?.skills?.[0]?.name, "demo");
-  assert.equal(entry.reviewStatus, "unverified");
   assert.ok(!("schemaVersion" in entry));
   assert.ok(!("sourceId" in entry));
 });
@@ -66,12 +65,10 @@ test("re-points the dump-relative icon at the registry content directory", () =>
   assert.ok(!("icon" in noIcon));
 });
 
-test("omits an empty keywords array and honors an explicit reviewStatus", () => {
+test("omits an empty keywords array", () => {
   const entry = buildMarketplaceEntryFromDump(dump({ keywords: [] }), {
     source: { source: "npm", package: "@scope/demo-ext@1.2.0" },
-    reviewStatus: "verified",
   });
   assert.ok(!("keywords" in entry));
-  assert.equal(entry.reviewStatus, "verified");
   assert.deepEqual(entry.source, { source: "npm", package: "@scope/demo-ext@1.2.0" });
 });

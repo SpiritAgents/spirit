@@ -71,7 +71,6 @@ function demoEntry(overrides?: Partial<MarketplaceExtensionEntry>): MarketplaceE
     category: "development",
     keywords: [{ message: "metadata.example" }],
     homepage: "https://spirit.dev/extensions/extension-demo",
-    reviewStatus: "verified",
     manifest: { supportedHosts: ["desktop"] },
     ...overrides,
   };

@@ -7,8 +7,6 @@ import { ArrowLeft, Sparkles } from "lucide-react";
 import { MarketplaceContributionGroups } from "@/components/marketplace-contribution-groups";
 import { MarketplaceInstalledExtensionActions } from "@/components/marketplace-installed-extension-actions";
 import { MarketplaceInformationSection } from "@/components/marketplace-information-section";
-import { reviewStatusBadgeVariant } from "@/components/marketplace-view";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -123,17 +121,9 @@ export function MarketplaceDetailView({
                 )}
               </div>
               <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex min-w-0 items-center gap-x-2">
-                  <h2 className="min-w-0 truncate text-base font-normal leading-snug tracking-tight text-foreground">
-                    {item.displayName}
-                  </h2>
-                  <Badge
-                    variant={reviewStatusBadgeVariant(item.reviewStatus)}
-                    className="shrink-0 text-[10px] font-normal"
-                  >
-                    {t(`marketplace.review.${item.reviewStatus}`)}
-                  </Badge>
-                </div>
+                <h2 className="truncate text-base font-normal leading-snug tracking-tight text-foreground">
+                  {item.displayName}
+                </h2>
                 {item.description ? (
                   <p className="truncate text-sm leading-snug text-muted-foreground">
                     {item.description}

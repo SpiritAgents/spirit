@@ -212,7 +212,6 @@ export async function initExtension(options: InitExtensionOptions): Promise<Init
     author: { name: "Your Name", email: "you@example.com" },
     keywords: dump.keywords,
     homepage: `https://example.com/${name}`,
-    reviewStatus: "unverified",
     manifest,
   };
 

@@ -791,30 +791,21 @@ export class DesktopHostService {
       removeMarketplaceSource: async (name) => {
         await this.callDaemonExtensionRpc("host.removeMarketplaceSource", { name });
       },
-      installMarketplaceExtension: async ({ name, marketplace, reviewAcknowledged }) => {
-        const result = await this.callDaemonExtensionRpc<
-          | { status: "installed"; extension: Record<string, unknown> }
-          | import("@spiritagent/api/types").DesktopMarketplaceReviewRequired
-        >("host.installMarketplaceExtension", {
+      installMarketplaceExtension: async ({ name, marketplace }) => {
+        const result = await this.callDaemonExtensionRpc<{
+          status: "installed";
+          extension: Record<string, unknown>;
+        }>("host.installMarketplaceExtension", {
           name,
           ...(marketplace ? { marketplace } : {}),
-          ...(reviewAcknowledged ? { reviewAcknowledged: true } : {}),
         });
-        if (result.status === "review-required") {
-          return result;
-        }
         return { status: "installed", extension: toInstalledSummary(result.extension) };
       },
-      updateExtension: async ({ id, reviewAcknowledged }) => {
+      updateExtension: async ({ id }) => {
         const result = await this.callDaemonExtensionRpc<
-          | { status: "up-to-date" }
-          | { status: "updated" }
-          | import("@spiritagent/api/types").DesktopMarketplaceReviewRequired
-        >("host.updateExtension", {
-          id,
-          ...(reviewAcknowledged ? { reviewAcknowledged: true } : {}),
-        });
-        if (result.status === "review-required" || result.status === "up-to-date") {
+          { status: "up-to-date" } | { status: "updated" }
+        >("host.updateExtension", { id });
+        if (result.status === "up-to-date") {
           return result;
         }
         return { status: "updated" };

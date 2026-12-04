@@ -20,7 +20,6 @@ import {
   installMarketplaceExtensionByName,
   listAllMarketplaceSources,
   listMarketplaceCatalog,
-  MarketplaceReviewAcknowledgementRequiredError,
   matchLinkHandlerOrigin,
   readMarketplaceCatalog,
   readMarketplaceCatalogForSource,
@@ -609,53 +608,28 @@ export class HostService {
           typeof params["marketplace"] === "string" && params["marketplace"].trim()
             ? params["marketplace"].trim()
             : undefined;
-        const reviewAcknowledged = params["reviewAcknowledged"] === true;
-        try {
-          const item = await installMarketplaceExtensionByName(
-            this.marketplaceHostContext(HostService.readLocale(params)),
-            name,
-            { ...(marketplace ? { marketplace } : {}), reviewAcknowledged },
-          );
-          await this.sessions?.refreshExtensions?.();
-          return { status: "installed", extension: await serializeListedHostExtension(item) };
-        } catch (error) {
-          if (error instanceof MarketplaceReviewAcknowledgementRequiredError) {
-            return {
-              status: "review-required",
-              extensionId: error.extensionId,
-              reviewStatus: error.reviewStatus,
-            };
-          }
-          throw error;
-        }
+        const item = await installMarketplaceExtensionByName(
+          this.marketplaceHostContext(HostService.readLocale(params)),
+          name,
+          marketplace ? { marketplace } : undefined,
+        );
+        await this.sessions?.refreshExtensions?.();
+        return { status: "installed", extension: await serializeListedHostExtension(item) };
       }
       case "host.updateExtension": {
         const id = typeof params["id"] === "string" ? params["id"].trim() : "";
         if (!id) {
           throw new Error("missing extension id");
         }
-        const reviewAcknowledged = params["reviewAcknowledged"] === true;
-        try {
-          const updated = await updateExtensionById(
-            this.marketplaceHostContext(HostService.readLocale(params)),
-            id,
-            { reviewAcknowledged },
-          );
-          if (!updated) {
-            return { status: "up-to-date", id };
-          }
-          await this.sessions?.refreshExtensions?.();
-          return { status: "updated", extension: await serializeListedHostExtension(updated) };
-        } catch (error) {
-          if (error instanceof MarketplaceReviewAcknowledgementRequiredError) {
-            return {
-              status: "review-required",
-              extensionId: error.extensionId,
-              reviewStatus: error.reviewStatus,
-            };
-          }
-          throw error;
+        const updated = await updateExtensionById(
+          this.marketplaceHostContext(HostService.readLocale(params)),
+          id,
+        );
+        if (!updated) {
+          return { status: "up-to-date", id };
         }
+        await this.sessions?.refreshExtensions?.();
+        return { status: "updated", extension: await serializeListedHostExtension(updated) };
       }
       case "host.checkExtensionUpdate": {
         const id = typeof params["id"] === "string" ? params["id"].trim() : "";
@@ -674,7 +648,6 @@ export class HostService {
           updateAvailable: true,
           installedVersion: update.installedVersion,
           version: update.entry.version,
-          reviewStatus: update.entry.reviewStatus,
           ...(update.warning ? { warning: update.warning } : {}),
         };
       }

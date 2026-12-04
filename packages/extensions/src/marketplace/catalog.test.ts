@@ -47,7 +47,6 @@ async function writeUserRegistryEntries(
           },
           displayName: { message: "metadata.displayName" },
           description: { message: "metadata.description" },
-          reviewStatus: "verified",
           ...(featured ? { featured: true } : {}),
           manifest: { supportedHosts: ["desktop"] },
         })),

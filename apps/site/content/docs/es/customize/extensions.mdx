@@ -6,7 +6,7 @@ description: Instala extensiones desde mercados, importa un paquete ZIP o añade
 
 Las extensiones añaden capacidades a {{product.name|mdx}} — herramientas, Skills, Hooks, servidores MCP y contribuciones de interfaz. Se distribuyen a través de mercados de extensiones:
 
-- **Integrado** — incluido con la aplicación. Incluye cinco integraciones integradas verificadas: **Exa**, **GitHub**, **Linear**, **Notion** y **Vercel** (consulta [Integraciones](./integrations.mdx)).
+- **Integrado** — incluido con la aplicación. Incluye cinco integraciones integradas: **Exa**, **GitHub**, **Linear**, **Notion** y **Vercel** (consulta [Integraciones](./integrations.mdx)).
 - **Personal** — tus propias importaciones: paquetes ZIP que añadiste tú mismo.
 - **Mercados de extensiones remotos** — añadidos por ti: un repositorio Git, una URL de índice HTTP o un directorio local.
 
@@ -29,10 +29,6 @@ spirit extension remove <id>
 
 Las extensiones integradas se actualizan automáticamente con la aplicación. Las extensiones personales (importadas) no tienen una fuente de la que actualizarse; vuelve a importar un ZIP más reciente.
 
-## Confirmación de revisión
-
-Instalar o actualizar una extensión cuya entrada de mercado no está verificada — o ha sido revocada — requiere una confirmación explícita. Desktop muestra la confirmación **¿Instalar "nombre"?**; la CLI pide `--review-acknowledged`, y la TUI muestra un paso de confirmación.
-
 ## Importar una extensión (ZIP)
 
 Un paquete ZIP es el canal alternativo autodeclarado: sin ningún mercado.
@@ -40,7 +36,7 @@ Un paquete ZIP es el canal alternativo autodeclarado: sin ningún mercado.
 - Desktop: página **Extensiones** → **Añadir** → **Importar extensión**, y luego elige el archivo ZIP.
 - CLI: `spirit extension import <archive>`.
 
-Las importaciones llegan al mercado **Personal** como entradas no verificadas y pasan por la misma confirmación de revisión. Importar de nuevo el mismo nombre lo sobrescribe, y desinstalar una extensión importada también elimina su registro Personal.
+Las importaciones llegan al mercado **Personal**. Importar de nuevo el mismo nombre lo sobrescribe, y desinstalar una extensión importada también elimina su registro Personal.
 
 ## Añadir un mercado
 

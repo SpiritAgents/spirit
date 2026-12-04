@@ -11,13 +11,10 @@ import type {
   MarketplaceExtensionDump,
   MarketplaceExtensionEntry,
   MarketplaceExtensionSource,
-  MarketplaceReviewStatus,
 } from "./schema.js";
 
 export interface BuildMarketplaceEntryFromDumpOptions {
   source: MarketplaceExtensionSource;
-  /** Defaults to "unverified": self-declared content starts unreviewed. */
-  reviewStatus?: MarketplaceReviewStatus;
 }
 
 export function buildMarketplaceEntryFromDump(
@@ -39,7 +36,6 @@ export function buildMarketplaceEntryFromDump(
     ...(dump.category ? { category: dump.category } : {}),
     ...(dump.keywords?.length ? { keywords: [...dump.keywords] } : {}),
     ...(dump.homepage ? { homepage: dump.homepage } : {}),
-    reviewStatus: options.reviewStatus ?? "unverified",
     manifest: dump.manifest,
   };
 }

@@ -321,18 +321,13 @@ impl RuntimeHandle {
         &mut self,
         name: &str,
         marketplace: Option<&str>,
-        review_acknowledged: bool,
     ) -> Result<CliMarketplaceActionResult> {
         self.backend
-            .install_marketplace_extension(name, marketplace, review_acknowledged)
+            .install_marketplace_extension(name, marketplace)
     }
 
-    pub fn update_extension(
-        &mut self,
-        id: &str,
-        review_acknowledged: bool,
-    ) -> Result<CliMarketplaceActionResult> {
-        self.backend.update_extension(id, review_acknowledged)
+    pub fn update_extension(&mut self, id: &str) -> Result<CliMarketplaceActionResult> {
+        self.backend.update_extension(id)
     }
 
     pub fn session(&self) -> &SessionModel {

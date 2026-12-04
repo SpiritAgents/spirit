@@ -99,7 +99,6 @@ for (const [offset, curation] of template.extensions.entries()) {
   entries.push({
     ...buildMarketplaceEntryFromDump(dump, {
       source: curation.source,
-      reviewStatus: curation.reviewStatus,
     }),
     icon: curation.icon,
     ...(curation.featured === undefined ? {} : { featured: curation.featured }),

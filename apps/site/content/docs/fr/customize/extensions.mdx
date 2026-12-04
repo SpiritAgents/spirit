@@ -6,7 +6,7 @@ description: Installez des extensions depuis des marchés, importez un paquet ZI
 
 Les extensions ajoutent des capacités à {{product.name|mdx}} — outils, Skills, Hooks, serveurs MCP et contributions d'interface. Elles sont distribuées via des marchés d'extensions :
 
-- **Intégré** — fourni avec l'application. Inclut cinq intégrations intégrées vérifiées : **Exa**, **GitHub**, **Linear**, **Notion** et **Vercel** (voir [Intégrations](./integrations.mdx)).
+- **Intégré** — fourni avec l'application. Inclut cinq intégrations intégrées : **Exa**, **GitHub**, **Linear**, **Notion** et **Vercel** (voir [Intégrations](./integrations.mdx)).
 - **Personnel** — vos propres imports : des paquets ZIP que vous avez ajoutés vous-même.
 - **Marchés d'extensions distants** — ajoutés par vous : un dépôt Git, une URL d'index HTTP ou un répertoire local.
 
@@ -29,10 +29,6 @@ spirit extension remove <id>
 
 Les extensions intégrées se mettent à jour automatiquement avec l'application. Les extensions personnelles (importées) n'ont pas de source amont — réimportez plutôt un ZIP plus récent.
 
-## Confirmation de vérification
-
-Installer ou mettre à jour une extension dont l'entrée de marché n'est pas vérifiée — ou a été révoquée — exige une confirmation explicite. Desktop affiche la confirmation **Installer « nom » ?** ; la CLI demande `--review-acknowledged`, et la TUI affiche une étape de confirmation.
-
 ## Importer une extension (ZIP)
 
 Un paquet ZIP est le canal parallèle auto-déclaré : sans aucun marché.
@@ -40,7 +36,7 @@ Un paquet ZIP est le canal parallèle auto-déclaré : sans aucun marché.
 - Desktop : page **Extensions** → **Ajouter** → **Importer une extension**, puis choisissez le fichier ZIP.
 - CLI : `spirit extension import <archive>`.
 
-Les imports aboutissent dans le marché **Personnel** comme entrées non vérifiées et passent par la même confirmation de vérification. Réimporter le même nom l'écrase, et désinstaller une extension importée supprime aussi son enregistrement Personnel.
+Les imports aboutissent dans le marché **Personnel**. Réimporter le même nom l'écrase, et désinstaller une extension importée supprime aussi son enregistrement Personnel.
 
 ## Ajouter un marché
 

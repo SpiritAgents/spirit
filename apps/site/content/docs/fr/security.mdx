@@ -48,8 +48,6 @@ Les vues HTML interactives des MCP Apps (`ui://` / `text/html;profile=mcp-app`) 
 
 Les déclarations de capacités des extensions résident dans l'index du marché (`marketplace.json`), de sorte que le registre cautionne ce qu'une extension peut demander (comme `mcp`, `hooks`, `skills` ou `secret-storage`).
 
-Les extensions non intégrées dont `reviewStatus` vaut `unverified` ou `revoked` (y compris les imports ZIP locaux dans le registre Personnel) sont bloquées à l'installation et à la mise à jour derrière une confirmation explicite de vérification.
-
 Les secrets d'extension sont limités aux emplacements déclarés dans `manifest.secretSlots` et isolés par extension dans le trousseau du système d'exploitation. Les extensions ne peuvent pas accéder à des emplacements non déclarés ni aux secrets d'une autre extension ; les emplacements supprimés sont effacés lors d'une mise à jour, et la désinstallation supprime tous les secrets stockés pour cette extension.
 
 ## Aperçus de liens et sécurité de `web_fetch`

@@ -216,7 +216,6 @@ export function serializeMarketplaceCatalogItem(
       : {}),
     ...(entry.homepage ? { homepage: entry.homepage } : {}),
     ...(entry.featured !== undefined ? { featured: entry.featured } : {}),
-    reviewStatus: entry.reviewStatus,
     ...(item.iconUrl ? { iconUrl: item.iconUrl } : {}),
     supportedHosts: [...entry.manifest.supportedHosts],
     ...(entry.manifest.activationEvents?.length

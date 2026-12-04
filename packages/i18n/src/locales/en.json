@@ -607,15 +607,6 @@
     "addSourceGitRefLabel": "Git Ref",
     "addSourceGitRefPlaceholder": "main",
     "update": "Update",
-    "reviewRequiredTitle": "Install \"{{name}}\"?",
-    "reviewRequiredUnverified": "\"{{name}}\" has not been verified by its marketplace.",
-    "reviewRequiredRevoked": "\"{{name}}\" is currently revoked by its marketplace. Only continue if you explicitly accept the risk.",
-    "reviewRequiredContinue": "Continue",
-    "review": {
-      "verified": "Verified",
-      "unverified": "Unverified",
-      "revoked": "Revoked"
-    },
     "uninstallExtensionConfirmTitle": "Uninstall \"{{name}}\"?",
     "uninstallExtensionConfirmDescription": "This will remove the local installation directory.",
     "uninstallBuiltInConfirmTitle": "Uninstall \"{{name}}\"?",

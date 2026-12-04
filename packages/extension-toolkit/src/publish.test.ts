@@ -75,7 +75,6 @@ const OTHER_ENTRY = {
   version: "0.3.0",
   source: "./extensions/other-ext",
   ...localizedTestFields("Other", "Another extension."),
-  reviewStatus: "verified",
   manifest: { supportedHosts: ["cli"] },
 };
 
@@ -86,7 +85,6 @@ function existingDemoEntry(overrides: Record<string, unknown> = {}): Record<stri
     source: "./extensions/demo-ext",
     icon: "extensions/demo-ext/icon.svg",
     ...localizedTestFields("Old Demo", "Old description."),
-    reviewStatus: "verified",
     featured: true,
     manifest: {
       supportedHosts: ["cli"],
@@ -155,7 +153,6 @@ test("publish appends a new local entry and copies the full package content", as
   assert.equal(entry.source, "extensions/demo-ext");
   assert.ok(raw.includes('"source": "./extensions/demo-ext"'));
   assert.equal(entry.icon, "extensions/demo-ext/icon.svg");
-  assert.equal(entry.reviewStatus, "unverified");
   assert.ok(!("schemaVersion" in entry));
   assert.ok(!("sourceId" in entry));
   assert.ok(raw.endsWith("\n"));
@@ -179,7 +176,7 @@ test("publish keeps untouched entries byte-identical in the merged index", async
   assert.deepEqual(rawExtensions[0], OTHER_ENTRY);
 });
 
-test("publish replaces a same-version entry in place, preserving reviewStatus and featured", async () => {
+test("publish replaces a same-version entry in place, preserving featured", async () => {
   const extensionDir = await fixture(extensionFiles());
   const marketplaceDir = await marketplaceWith([existingDemoEntry(), OTHER_ENTRY]);
 
@@ -191,23 +188,20 @@ test("publish replaces a same-version entry in place, preserving reviewStatus an
   const entry = index.extensions[0]!;
   assert.equal(entry.name, "demo-ext");
   assert.deepEqual(entry.displayName, { message: "metadata.displayName" });
-  assert.equal(entry.reviewStatus, "verified");
   assert.equal(entry.featured, true);
   assert.equal(index.extensions[1]!.name, "other-ext");
 });
 
-test("publish falls back to unverified when the version changes", async () => {
+test("publish updates the version and preserves featured when the version changes", async () => {
   const extensionDir = await fixture(extensionFiles());
   const marketplaceDir = await marketplaceWith([existingDemoEntry({ version: "1.1.0" })]);
 
-  const result = await publishExtension(extensionDir, marketplaceDir);
+  await publishExtension(extensionDir, marketplaceDir);
 
   const { index } = await readIndex(marketplaceDir);
   const entry = index.extensions[0]!;
   assert.equal(entry.version, "1.2.0");
-  assert.equal(entry.reviewStatus, "unverified");
   assert.equal(entry.featured, true);
-  assert.equal(result.entry.reviewStatus, "unverified");
 });
 
 test("publish --source npm pins package.json name@version and copies only the icon", async () => {
