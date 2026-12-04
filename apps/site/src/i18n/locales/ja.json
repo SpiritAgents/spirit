@@ -115,7 +115,7 @@
       "apiKeyPlaceholder": "キーを入力",
       "connecting": "接続中…",
       "customConnectionTitle": "カスタム接続",
-      "connectNamedProviderTitle": "{{provider}} に接続"
+      "connectNamedProviderTitle": "{{provider}}に接続"
     },
     "window": {
       "toolbarAria": "サイドバーとツール",
@@ -186,12 +186,12 @@
       "currentWorkspace": "現在のワークスペース: {{workspaceRoot}}",
       "unsupportedCommand": "コマンド '{{command}}' はサポートされているプレビューコマンドとして認識されません。",
       "typeHelp": "「help」と入力してモックワークスペースを確認してください。",
-      "exited": "[終了しました。コード {{exitCode}}]"
+      "exited": "[終了しました。コード{{exitCode}}]"
     },
     "previews": {
-      "siteReadmeDescription": "{{product.name}} デスクトップ製品のマーケティングサイトプレビュー。",
+      "siteReadmeDescription": "{{product.name}}デスクトップ製品のマーケティングサイトプレビュー。",
       "desktopReadmeDescription": "デスクトップ製品用の Electron シェルと Web レンダラー。",
-      "generatedWorkspaceDescription": "ランディングページ {{label}} プレビュー用に生成されたモックワークスペース。",
+      "generatedWorkspaceDescription": "ランディングページ{{label}}プレビュー用に生成されたモックワークスペース。",
       "generatedWorkspaceOverview": "ワークスペースルート: {{root}}\\n\\nこのモックワークスペースは、完全なデスクトップランタイムをマウントせずにファイルタブをインタラクティブに保ちます。",
       "heroSession": "Hero デスクトップ再現",
       "landingSession": "ランディングシェルの仕上げ",
@@ -202,16 +202,16 @@
   },
   "meta": {
     "title": "{{product.name}}",
-    "description": "{{product.name}} は、あなたのモデル、キー、ワークフローで動作するオープンソースの AI エージェントです。"
+    "description": "{{product.name}}は、あなたのモデル、キー、ワークフローで動作するオープンソースの AI エージェントです。"
   },
   "common": {
     "brand": "{{product.name}}",
     "download": "ダウンロード",
-    "downloadForPlatform": "{{platform}} 用にダウンロード"
+    "downloadForPlatform": "{{platform}}用にダウンロード"
   },
   "hero": {
     "sectionAria": "{{product.name}}",
-    "homeAria": "{{product.name}} ホーム",
+    "homeAria": "{{product.name}}ホーム",
     "primaryNavAria": "メイン",
     "nav": {
       "features": "機能",
@@ -232,8 +232,8 @@
     "headline": "生産性を何倍にも高める\nオープンソースの AI エージェント。"
   },
   "download": {
-    "metaTitle": "{{product.name}} のダウンロード",
-    "metaDescription": "デスクトップ版の {{product.name}} をダウンロードし、CLI をインストールするか、ACP を確認してください。",
+    "metaTitle": "{{product.name}}のダウンロード",
+    "metaDescription": "デスクトップ版の{{product.name}}をダウンロードし、CLI をインストールするか、ACP を確認してください。",
     "title": "すべての作業で同じエージェント。",
     "sectionAria": "すべての作業で同じエージェント。",
     "desktop": "デスクトップ",
@@ -246,20 +246,20 @@
     "cliFooter": "エージェント | デフォルト承認 | ループオフ          gpt-5"
   },
   "landing": {
-    "sectionAria": "{{product.name}} コンテンツ",
+    "sectionAria": "{{product.name}}コンテンツ",
     "featureHeading": ["あなたのモデル。", "あなたのキー。", "あなたのコントロール。"],
-    "featureBody": "{{product.name}} はホスト型スタックに縛り付けません。任意のプロバイダのキーを一度追加すれば、すべてのプロバイダで同じエージェントワークフローを使用できます。",
+    "featureBody": "{{product.name}}はホスト型スタックに縛り付けません。任意のプロバイダのキーを一度追加すれば、すべてのプロバイダで同じエージェントワークフローを使用できます。",
     "agent": {
-      "sectionAria": "{{product.name}} の生産性",
+      "sectionAria": "{{product.name}}の生産性",
       "featureHeading": [
         "コンテキストを踏まえて計画。",
         "ツールで実行。",
         "ワークスペースで出荷。"
       ],
-      "featureBody": "{{product.name}} は行動する前に計画します。モックアップを生成し、構造化された計画を書き、デスクトップシェルから離れずにリポジトリに対して実行します。"
+      "featureBody": "{{product.name}}は行動する前に計画します。モックアップを生成し、構造化された計画を書き、デスクトップシェルから離れずにリポジトリに対して実行します。"
     },
-    "ctaSectionAria": "{{product.name}} をダウンロード",
-    "ctaTitle": "{{product.name}} を試す。",
+    "ctaSectionAria": "{{product.name}}をダウンロード",
+    "ctaTitle": "{{product.name}}を試す。",
     "trio": {
       "sectionAria": "機能プレビュー",
       "completion": {
@@ -301,7 +301,7 @@
   },
   "docs": {
     "title": "ドキュメント",
-    "metaTitle": "{{product.name}} ドキュメント",
+    "metaTitle": "{{product.name}}ドキュメント",
     "metaDescription": "{{product.name}}をインストールし、独自のキーでプロバイダーを接続して、DesktopとCLIで同じエージェントを実行します。",
     "comingSoon": "近日公開",
     "sectionAria": "ドキュメント",
