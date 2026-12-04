@@ -13,7 +13,7 @@ export function Input({ className, type = "text", ...props }: ComponentProps<"in
         DESKTOP_CONTENT_TRANSLUCENT_FILL,
         DESKTOP_OUTLINE_BORDER,
         "placeholder:text-foreground-subtle",
-        "disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50",
+        "disabled:cursor-default disabled:bg-input/50 disabled:opacity-50",
         "file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-sm file:font-normal",
         "aria-invalid:border-destructive",
         className,

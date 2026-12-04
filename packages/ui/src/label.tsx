@@ -10,7 +10,7 @@ export function Label({ className, ...props }: ComponentProps<typeof LabelPrimit
       className={cn(
         "flex cursor-pointer items-center gap-2 text-sm font-normal leading-none text-foreground select-none",
         "group-data-disabled:pointer-events-none group-data-disabled:opacity-50",
-        "peer-disabled:cursor-not-allowed peer-disabled:opacity-50",
+        "peer-disabled:cursor-default peer-disabled:opacity-50",
         className,
       )}
       {...props}

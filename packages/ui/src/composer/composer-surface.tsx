@@ -350,7 +350,7 @@ export function ComposerSurface({
                 className={cn(
                   "shrink-0 shadow-none",
                   instantHoverMotionClass,
-                  sendDisabled && "disabled:pointer-events-auto disabled:cursor-default",
+                  sendDisabled && "disabled:pointer-events-auto",
                 )}
                 onClick={showAbortButton ? onAbort : onSubmit}
                 disabled={sendDisabled}

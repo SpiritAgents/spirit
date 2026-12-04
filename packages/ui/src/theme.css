@@ -62,9 +62,10 @@
    added specificity so hover/focus utilities still win over the translucent base. */
 @custom-variant content-translucent (&:where([data-spirit-content-translucency="true"] *));
 
-/* Pointer hover and keyboard focus are separate states: a keyboard focus ring must not
-   also paint the pointer wash when the pointer happens to rest over the control. */
-@custom-variant hover (&:not(:focus-visible):hover);
+/* Pointer hover excludes keyboard focus and disabled controls: neither a focus ring
+   nor a disabled control should paint hover washes. :where() keeps specificity identical
+   to &:not(:focus-visible):hover. */
+@custom-variant hover (&:not(:focus-visible):where(:not(:disabled):not([aria-disabled="true"]):not([data-disabled]:not([data-disabled="false"]))):hover);
 
 /*
  * Opt-in for in-app frosted surfaces (CSS backdrop-blur, not native window material).
@@ -424,7 +425,9 @@ html.spirit-reduce-motion [data-slot="animated-collapse-content"] {
 
 [data-slot="button-group"]:has(> [data-variant="outline"])
   > :is(
-    :hover,
+    :hover:not(:disabled):not([aria-disabled="true"]):not(
+        [data-disabled]:not([data-disabled="false"])
+      ),
     :focus-visible,
     [aria-expanded="true"],
     [aria-pressed="true"],
@@ -438,7 +441,9 @@ html.spirit-reduce-motion [data-slot="animated-collapse-content"] {
 
 [data-slot="button-group"]:has(> [data-variant="outline"])[data-orientation]
   > :is(
-    :hover,
+    :hover:not(:disabled):not([aria-disabled="true"]):not(
+        [data-disabled]:not([data-disabled="false"])
+      ),
     :focus-visible,
     [aria-expanded="true"],
     [aria-pressed="true"],
@@ -447,7 +452,9 @@ html.spirit-reduce-motion [data-slot="animated-collapse-content"] {
 [data-slot="button-group"]:has(> [data-variant="outline"])[data-orientation]
   > :has(
     + :is(
-      :hover,
+      :hover:not(:disabled):not([aria-disabled="true"]):not(
+          [data-disabled]:not([data-disabled="false"])
+        ),
       :focus-visible,
       [aria-expanded="true"],
       [aria-pressed="true"],
@@ -488,7 +495,13 @@ html.spirit-reduce-motion [data-slot="animated-collapse-content"] {
 }
 
 [data-slot="toggle-group"][data-variant="outline"]
-  > :is(:hover, :focus-visible, [data-state="on"]) {
+  > :is(
+    :hover:not(:disabled):not([aria-disabled="true"]):not(
+        [data-disabled]:not([data-disabled="false"])
+      ),
+    :focus-visible,
+    [data-state="on"]
+  ) {
   z-index: 1;
   box-shadow:
     0 0 0 1px var(--outline-border-hover, var(--border)),
@@ -496,8 +509,22 @@ html.spirit-reduce-motion [data-slot="animated-collapse-content"] {
 }
 
 [data-slot="toggle-group"][data-variant="outline"]
-  > :is(:hover, :focus-visible, [data-state="on"])::after,
+  > :is(
+    :hover:not(:disabled):not([aria-disabled="true"]):not(
+        [data-disabled]:not([data-disabled="false"])
+      ),
+    :focus-visible,
+    [data-state="on"]
+  )::after,
 [data-slot="toggle-group"][data-variant="outline"]
-  > :has(+ :is(:hover, :focus-visible, [data-state="on"]))::after {
+  > :has(
+    + :is(
+      :hover:not(:disabled):not([aria-disabled="true"]):not(
+          [data-disabled]:not([data-disabled="false"])
+        ),
+      :focus-visible,
+      [data-state="on"]
+    )
+  )::after {
   background-color: transparent;
 }

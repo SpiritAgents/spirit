@@ -57,6 +57,9 @@ html:not(.spirit-clickable-pointer)
 html
   :is(
     button:disabled,
+    input:disabled,
+    textarea:disabled,
+    select:disabled,
     [role="button"][aria-disabled="true"],
     [role="menuitem"][data-disabled]:not([data-disabled="false"]),
     [role="option"][data-disabled]:not([data-disabled="false"]),
@@ -66,5 +69,5 @@ html
     [role="radio"][aria-disabled="true"],
     [role="combobox"][aria-disabled="true"]
   ) {
-  cursor: not-allowed;
+  cursor: default;
 }

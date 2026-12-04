@@ -38,17 +38,17 @@
   }
 }
 
-.spirit-floating-action-button:hover {
+.spirit-floating-action-button:hover:not(:disabled) {
   border-color: color-mix(in oklab, var(--border) 60%, transparent);
   background: color-mix(in oklab, var(--background) 72%, transparent);
   color: var(--foreground);
 }
 
-:is(.dark) .spirit-floating-action-button:hover {
+:is(.dark) .spirit-floating-action-button:hover:not(:disabled) {
   background: color-mix(in oklab, var(--input) 40%, transparent);
 }
 
 .spirit-floating-action-button:disabled {
-  cursor: not-allowed;
+  cursor: default;
   opacity: 0.5;
 }
