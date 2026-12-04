@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { beforeEach, afterEach, expect, test, vi } from "vitest";
 import i18next from "i18next";
 import { I18nextProvider } from "react-i18next";
+import { cjkSpacingPlugin } from "@spiritagent/i18n";
 import { resources } from "../locales.js";
 import type { ReactNode } from "react";
 import type { SpiritDesktopTabPageContext } from "@spiritagent/extension-toolkit/desktop-ui";
@@ -12,7 +13,9 @@ import { GitHubPageProvider } from "./page-context.js";
 import { GitHubLayoutProvider } from "./lib/layout-prefs.js";
 
 const i18n = i18next.createInstance();
-await i18n.init({ resources, lng: "en", fallbackLng: "en", interpolation: { escapeValue: false } });
+await i18n
+  .use(cjkSpacingPlugin)
+  .init({ resources, lng: "en", fallbackLng: "en", interpolation: { escapeValue: false } });
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal(

@@ -4,11 +4,14 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import i18next from "i18next";
 import { I18nextProvider } from "react-i18next";
 import type { ReactNode } from "react";
+import { cjkSpacingPlugin } from "@spiritagent/i18n";
 import { resources } from "../locales.js";
 import { VercelAuthorizationView } from "./components/vercel-authorization-view.js";
 
 const i18n = i18next.createInstance();
-await i18n.init({ resources, lng: "en", fallbackLng: "en", interpolation: { escapeValue: false } });
+await i18n
+  .use(cjkSpacingPlugin)
+  .init({ resources, lng: "en", fallbackLng: "en", interpolation: { escapeValue: false } });
 beforeEach(() => vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true));
 afterEach(() => {
   cleanup();

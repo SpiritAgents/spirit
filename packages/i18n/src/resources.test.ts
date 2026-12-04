@@ -1,7 +1,24 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
+import { product } from "@spiritagent/product";
+import i18nHost from "./host.js";
 import { resources } from "./resources.js";
+
+const UNCONDITIONAL_CJK_PLACEHOLDER_SPACE =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}] \{\{|\}\} [\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+
+function flattenStrings(record: unknown, prefix = ""): Array<[string, string]> {
+  if (typeof record === "string") {
+    return [[prefix, record]];
+  }
+  if (!record || typeof record !== "object") {
+    return [];
+  }
+  return Object.entries(record).flatMap(([key, value]) =>
+    flattenStrings(value, prefix ? `${prefix}.${key}` : key),
+  );
+}
 
 test("all locales expose the same translation keys", () => {
   const expected = Object.keys(resources.en.translation).sort();
@@ -78,4 +95,105 @@ test("all locales define composer addContext labels and omit removed insert keys
   assert.equal(resources.en.translation.composer.addContext, "Add Context");
   assert.equal(resources["zh-CN"].translation.composer.addContext, "附加上下文");
   assert.equal(resources["zh-TW"].translation.composer.addContext, "附加上下文");
+});
+
+test("unspaced CJK locale catalogs omit unconditional spaces around interpolation placeholders", () => {
+  for (const locale of ["zh-CN", "zh-TW", "ja"] as const) {
+    const violations = flattenStrings(resources[locale].translation)
+      .filter(([, value]) => UNCONDITIONAL_CJK_PLACEHOLDER_SPACE.test(value))
+      .map(([key, value]) => `${locale}:${key} = ${JSON.stringify(value)}`);
+    assert.deepEqual(violations, []);
+  }
+});
+
+test("host i18n renders dynamic CJK and Latin values with script-aware spacing", () => {
+  assert.equal(
+    i18nHost.t("marketplace.seeMoreWithCount", {
+      lng: "zh-CN",
+      names: "小米、智谱 AI、自定义",
+      count: 29,
+    }),
+    "查看小米、智谱 AI、自定义及另外 29 个",
+  );
+  assert.equal(
+    i18nHost.t("marketplace.seeMoreWithCount", {
+      lng: "zh-CN",
+      names: "OpenAI、Anthropic",
+      count: 29,
+    }),
+    "查看 OpenAI、Anthropic 及另外 29 个",
+  );
+  assert.equal(
+    i18nHost.t("marketplace.seeMoreWithCount", {
+      lng: "zh-TW",
+      names: "小米、智譜 AI、自訂",
+      count: 29,
+    }),
+    "檢視小米、智譜 AI、自訂及另外 29 個",
+  );
+  assert.equal(
+    i18nHost.t("marketplace.seeMoreWithCount", {
+      lng: "ja",
+      names: "小米、智譜 AI、カスタム",
+      count: 29,
+    }),
+    "小米、智譜 AI、カスタムと他 29 件を表示",
+  );
+  assert.equal(
+    i18nHost.t("marketplace.seeMoreWithCount", {
+      lng: "ko",
+      names: "샤오미, 지푸 AI, 사용자 지정",
+      count: 29,
+    }),
+    "샤오미, 지푸 AI, 사용자 지정 외 29개 보기",
+  );
+  assert.equal(
+    i18nHost.t("threadSidebar.newThreadInWorkspace", { lng: "zh-CN", workspace: "我的项目" }),
+    "在我的项目新建线程",
+  );
+  assert.equal(
+    i18nHost.t("threadSidebar.newThreadInWorkspace", { lng: "zh-CN", workspace: "spirit" }),
+    "在 spirit 新建线程",
+  );
+  assert.equal(i18nHost.t("workspace.closeTab", { lng: "zh-CN", label: "Git" }), "关闭 Git 选项卡");
+  assert.equal(i18nHost.t("workspace.closeTab", { lng: "zh-CN", label: "终端" }), "关闭终端选项卡");
+  assert.equal(
+    i18nHost.t("tool.backgroundTaskStatus_completed", { lng: "zh-CN", task: "任务" }),
+    "任务完成",
+  );
+  assert.equal(i18nHost.t("tool.waitForTask", { lng: "zh-CN", task: "任务" }), "等待任务完成");
+  assert.equal(i18nHost.t("tray.openApp", { lng: "zh-CN" }), `打开 ${product.name}`);
+  assert.equal(i18nHost.t("titleBar.hideApp", { lng: "zh-CN", appName: "应用" }), "隐藏应用");
+  assert.equal(
+    i18nHost.t("titleBar.hideApp", { lng: "zh-CN", appName: product.name }),
+    `隐藏 ${product.name}`,
+  );
+  assert.equal(
+    i18nHost.t("titleBar.versionDetail", { lng: "zh-CN", version: "1.0.0" }),
+    "版本 1.0.0",
+  );
+  assert.equal(
+    i18nHost.t("approval.title.createAutomationHourly", { lng: "zh-CN", title: "Daily Sync" }),
+    "创建每小时运行的 Daily Sync",
+  );
+  assert.equal(
+    i18nHost.t("approval.title.createAutomationHourly", { lng: "zh-CN", title: "每日汇报" }),
+    "创建每小时运行的每日汇报",
+  );
+  assert.equal(
+    i18nHost.t("app.modelPickerServiceTierInputLimit", {
+      lng: "zh-CN",
+      tokens: "272K",
+      tier: "快速",
+    }),
+    "当输入超过 272K 时，快速不可用。",
+  );
+  assert.equal(
+    i18nHost.t("tool.searchQueryInGlob", { lng: "zh-CN", query: "foo", glob: "*.ts" }),
+    "foo 于 *.ts",
+  );
+  assert.equal(
+    i18nHost.t("tool.searchQueryInGlob", { lng: "zh-TW", query: "foo", glob: "**/*" }),
+    "foo 在 **/* 中",
+  );
 });
