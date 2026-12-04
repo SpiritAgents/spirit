@@ -110,7 +110,7 @@ my-extension/
 | `homepage`      | Optional. Project URL                                                                                                                         |
 | `manifest`      | Required. The runtime declaration — see [The manifest](#the-manifest)                                                                         |
 
-The dump carries no `source` or curation fields (`reviewStatus`, `featured`) — those belong to the marketplace entry.
+The dump carries no `source` or curation fields (`featured`) — those belong to the marketplace entry.
 
 Declared files must exist and be valid: declaring `mcp`, `hooks`, `skills`, or `rules` without the matching file fails validation and install. Files present but not declared are ignored and never loaded.
 
@@ -573,7 +573,7 @@ Entry fields, by group:
 - **Identity** — `name` (kebab-case; the entry id), `version` (semver, no pre-release), and `source`: a root-relative path string like `"./extensions/my-extension"` for local content, or `{ "source": "npm", "package": "@scope/name@1.0.0" }` to pin an exact npm version (integrity is verified against the packument's SRI hash at install time).
 - **Display** — `displayName`, `description`, `icon` (root-relative SVG path), `category`, `keywords`, `homepage`, `author`.
 - **Declaration** — `manifest`: the runtime declaration described in [The manifest](#the-manifest). The marketplace endorses it; a package cannot assert capabilities on its own.
-- **Curation** — `featured` and `reviewStatus` (`unverified` / `verified` / `revoked`).
+- **Curation** — `featured`.
 
 `extension-toolkit publish` can merge the entry for you — see [Publish to a marketplace](#publish-to-a-marketplace).
 
@@ -582,8 +582,6 @@ Validate the registry locally — offline: schema, kebab-case names, semver with
 ```bash
 npx -y @spiritagent/extension-toolkit marketplace check .
 ```
-
-Review discipline: pull requests that add an entry or change its `version` must keep `reviewStatus: "unverified"`; promote to `verified` in a separate commit after a human review. The template repository's `.github/workflows/marketplace.yml` is a reference implementation — it diffs the index against the PR base.
 
 </Tab>
 </Tabs>
@@ -604,5 +602,5 @@ npx @spiritagent/extension-toolkit publish ./my-extension ./my-marketplace
 - `--source local` (default): copy the full package into the marketplace's `extensions/<name>/` — including `{{product.workspaceDataFolderName}}/extension.json`, excluding `node_modules` and `.git` — and point the entry's `source` at it.
 - `--source npm`: pin `name@version` from the extension's `package.json` as the entry's npm `source`; only the declared icon is copied into `extensions/<name>/` (marketplaces self-host icons). Publishing the npm package itself stays with your npm CLI.
 - `--dry-run`: print the entry and the planned actions without writing anything.
-- Merge rules: a same-name entry is replaced in place, otherwise the entry is appended. New entries and `version` changes fall back to `reviewStatus: "unverified"`; republishing the same version keeps it. Curation fields such as `featured` always keep the marketplace's values.
+- Merge rules: a same-name entry is replaced in place, otherwise the entry is appended. Curation fields such as `featured` always keep the marketplace's values.
 - The same validation as `check` runs first; on failure nothing is written.

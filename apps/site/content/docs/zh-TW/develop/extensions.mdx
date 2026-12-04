@@ -109,7 +109,7 @@ my-extension/
 | `homepage`      | 選填。專案 URL                                                                              |
 | `manifest`      | 必填。執行時期宣言——見下方「`manifest` 宣言」一節                                           |
 
-轉儲不攜帶 `source` 與策展欄位（`reviewStatus`、`featured`）——它們屬於市場條目。
+轉儲不攜帶 `source` 與策展欄位（`featured`）——它們屬於市場條目。
 
 宣告的檔案必須存在且合法：宣告了 `mcp`、`hooks`、`skills` 或 `rules` 卻缺少對應檔案，校驗與安裝都會失敗。套件內存在但未宣告的檔案會被忽略，永不載入。
 
@@ -433,7 +433,7 @@ my-marketplace/
 - **身份**——`name`（kebab-case，條目 id）、`version`（semver，不含 pre-release）、`source`：本機內容為根相對路徑字串（如 `"./extensions/my-extension"`），或 `{ "source": "npm", "package": "@scope/name@1.0.0" }` 釘住精確 npm 版本（安裝時會按 packument 的 SRI 雜湊校驗完整性）。
 - **展示**——`displayName`、`description`、`icon`（根相對 SVG 路徑）、`category`、`keywords`、`homepage`、`author`。
 - **宣言**——`manifest`：即「`manifest` 宣言」一節描述的執行時期宣言。市場為它背書；套件不能自行聲明能力。
-- **策展**——`featured` 與 `reviewStatus`（`unverified` / `verified` / `revoked`）。
+- **策展**——`featured`。
 
 也可以用 `extension-toolkit publish` 自動合併條目——見[用 publish 發佈](#用-publish-發佈)。
 
@@ -442,8 +442,6 @@ my-marketplace/
 ```bash
 npx -y @spiritagent/extension-toolkit marketplace check .
 ```
-
-審核紀律：新增條目或變動 `version` 的 PR 必須保持 `reviewStatus: "unverified"`；人工複核後在單獨提交中晉升為 `verified`。模板儲存庫的 `.github/workflows/marketplace.yml` 即參考實作——它相對 PR 基線 diff 索引。
 
 </Tab>
 </Tabs>
@@ -464,5 +462,5 @@ npx @spiritagent/extension-toolkit publish ./my-extension ./my-marketplace
 - `--source local`（預設）：把完整的套件複製進市場的 `extensions/<name>/`——含 `{{product.workspaceDataFolderName}}/extension.json`，排除 `node_modules` 與 `.git`——並把條目 `source` 指向該目錄。
 - `--source npm`：從擴充功能的 `package.json` 讀 `name@version` 釘版作為條目的 npm `source`；只把宣言宣告的圖示複製進 `extensions/<name>/`（圖示由市場自託管）。npm 套件本身的發佈仍由你用 npm CLI 完成。
 - `--dry-run`：打印將寫入的條目與計畫動作，不落盤。
-- 合併規則：同名條目原位替換，否則追加；新條目或 `version` 變動時 `reviewStatus` 回落為 `unverified`，同版本重發保留；`featured` 等策展欄位始終保留市場側原值。
+- 合併規則：同名條目原位替換，否則追加；`featured` 等策展欄位始終保留市場側原值。
 - 發佈前會跑與 `check` 相同的校驗；失敗則不寫任何檔案。

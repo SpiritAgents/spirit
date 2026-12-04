@@ -109,7 +109,7 @@ my-extension/
 | `homepage`      | 任意。プロジェクト URL                                                                                                                               |
 | `manifest`      | 必須。ランタイム宣言——後述の「`manifest`」節を参照                                                                                                   |
 
-ダンプに `source` やキュレーションフィールド（`reviewStatus`、`featured`）は含まれません——それらはマーケットプレイスエントリのものです。
+ダンプに `source` やキュレーションフィールド（`featured`）は含まれません——それらはマーケットプレイスエントリのものです。
 
 宣言したファイルは存在し、かつ有効でなければなりません：`mcp`、`hooks`、`skills`、`rules` を宣言しながら対応ファイルがない場合、検証とインストールは失敗します。存在するが宣言されていないファイルは無視され、読み込まれません。
 
@@ -433,7 +433,7 @@ my-marketplace/
 - **ID**——`name`（kebab-case。エントリ id）、`version`（semver。プレリリースなし）、`source`：ローカルコンテンツの場合はルート相対パス文字列（例：`"./extensions/my-extension"`）、または `{ "source": "npm", "package": "@scope/name@1.0.0" }` で正確な npm バージョンを固定（インストール時に packument の SRI ハッシュで整合性が検証されます）。
 - **表示**——`displayName`、`description`、`icon`（ルート相対 SVG パス）、`category`、`keywords`、`homepage`、`author`。
 - **宣言**——`manifest`：前述の「`manifest`」節で説明したランタイム宣言。マーケットプレイスがこれを裏付けます。パッケージが単独で機能を主張することはできません。
-- **キュレーション**——`featured` と `reviewStatus`（`unverified` / `verified` / `revoked`）。
+- **キュレーション**——`featured`。
 
 `extension-toolkit publish` でエントリのマージを自動化できます——[publish で公開する](#publish-で公開する)を参照してください。
 
@@ -442,8 +442,6 @@ my-marketplace/
 ```bash
 npx -y @spiritagent/extension-toolkit marketplace check .
 ```
-
-レビュー規律：エントリを追加する、または `version` を変更する PR は `reviewStatus: "unverified"` を維持しなければなりません。人間のレビュー後に別コミットで `verified` に昇格させます。テンプレートリポジトリの `.github/workflows/marketplace.yml` が参照実装です——PR ベースに対してインデックスを diff します。
 
 </Tab>
 </Tabs>
@@ -464,5 +462,5 @@ npx @spiritagent/extension-toolkit publish ./my-extension ./my-marketplace
 - `--source local`（デフォルト）：パッケージ全体をマーケットプレイスの `extensions/<name>/` にコピーし（`{{product.workspaceDataFolderName}}/extension.json` を含み、`node_modules` と `.git` は除外）、エントリの `source` をそこに向けます。
 - `--source npm`：拡張機能の `package.json` から `name@version` を読み取り、エントリの npm `source` として固定します。宣言されたアイコンのみを `extensions/<name>/` にコピーします（アイコンはマーケットプレイスが自己ホスト）。npm パッケージ自体の公開は、引き続き npm CLI で行います。
 - `--dry-run`：書き込まれるエントリと予定されるアクションを表示し、ディスクには書き込みません。
-- マージ規則：同名エントリはその位置で置き換え、なければ追加します。新規エントリや `version` 変更時は `reviewStatus` が `unverified` に戻り、同バージョンの再公開では維持されます。`featured` などのキュレーションフィールドは常にマーケットプレイス側の値を保持します。
+- マージ規則：同名エントリはその位置で置き換え、なければ追加します。`featured` などのキュレーションフィールドは常にマーケットプレイス側の値を保持します。
 - 公開前に `check` と同じ検証が実行されます。失敗時は何も書き込まれません。

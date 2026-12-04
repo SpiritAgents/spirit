@@ -110,7 +110,7 @@ Campos do `{{product.workspaceDataFolderName}}/extension.json`:
 | `homepage`      | Opcional. URL do projeto                                                                                                                                            |
 | `manifest`      | Obrigatório. A declaração de runtime — veja a seção «O `manifest`»                                                                                                  |
 
-O dump não carrega `source` nem campos de curadoria (`reviewStatus`, `featured`) — esses pertencem à entrada do marketplace.
+O dump não carrega `source` nem campos de curadoria (`featured`) — esses pertencem à entrada do marketplace.
 
 Arquivos declarados devem existir e ser válidos: declarar `mcp`, `hooks`, `skills` ou `rules` sem o arquivo correspondente falha na validação e na instalação. Arquivos presentes mas não declarados são ignorados e nunca carregados.
 
@@ -434,7 +434,7 @@ Campos da entrada, por grupo:
 - **Identidade** — `name` (kebab-case; o id da entrada), `version` (semver, sem pré-lançamento) e `source`: uma string de caminho relativo à raiz como `"./extensions/my-extension"` para conteúdo local, ou `{ "source": "npm", "package": "@scope/name@1.0.0" }` para fixar uma versão npm exata (a integridade é verificada contra o hash SRI do packument na instalação).
 - **Exibição** — `displayName`, `description`, `icon` (caminho SVG relativo à raiz), `category`, `keywords`, `homepage`, `author`.
 - **Declaração** — `manifest`: a declaração de runtime descrita na seção «O `manifest`». O marketplace a endossa; um pacote não pode afirmar capacidades por conta própria.
-- **Curadoria** — `featured` e `reviewStatus` (`unverified` / `verified` / `revoked`).
+- **Curadoria** — `featured`.
 
 O `extension-toolkit publish` pode mesclar a entrada para você — veja [Publicar com publish](#publicar-com-publish).
 
@@ -443,8 +443,6 @@ Valide o registro localmente — offline: schema, nomes kebab-case, semver sem p
 ```bash
 npx -y @spiritagent/extension-toolkit marketplace check .
 ```
-
-Disciplina de revisão: pull requests que adicionam uma entrada ou mudam sua `version` devem manter `reviewStatus: "unverified"`; a promoção para `verified` acontece em um commit separado após revisão humana. O `.github/workflows/marketplace.yml` do repositório de modelo é uma implementação de referência — ele compara o índice contra a base do PR.
 
 </Tab>
 </Tabs>
@@ -465,5 +463,5 @@ npx @spiritagent/extension-toolkit publish ./my-extension ./my-marketplace
 - `--source local` (padrão): copia o pacote completo para `extensions/<name>/` do marketplace — incluindo `{{product.workspaceDataFolderName}}/extension.json`, excluindo `node_modules` e `.git` — e aponta o `source` da entrada para ele.
 - `--source npm`: fixa `name@version` a partir do `package.json` da extensão como o `source` npm da entrada; apenas o ícone declarado é copiado para `extensions/<name>/` (marketplaces hospedam os próprios ícones). A publicação do pacote npm em si continua com a sua CLI npm.
 - `--dry-run`: imprime a entrada e as ações planejadas sem escrever nada.
-- Regras de mesclagem: uma entrada com o mesmo nome é substituída no lugar; caso contrário, é adicionada. Entradas novas e mudanças de `version` voltam para `reviewStatus: "unverified"`; republicar a mesma versão a mantém. Campos de curadoria como `featured` sempre mantêm os valores do marketplace.
+- Regras de mesclagem: uma entrada com o mesmo nome é substituída no lugar; caso contrário, é adicionada. Campos de curadoria como `featured` sempre mantêm os valores do marketplace.
 - A mesma validação do `check` roda primeiro; em caso de falha, nada é escrito.

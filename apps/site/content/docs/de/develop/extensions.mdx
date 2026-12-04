@@ -110,7 +110,7 @@ my-extension/
 | `homepage`      | Optional. Projekt-URL                                                                                                                                                           |
 | `manifest`      | Erforderlich. Die Laufzeitdeklaration — siehe den Abschnitt „Das `manifest`“                                                                                                    |
 
-Der Dump trägt kein `source` und keine Kuratierungsfelder (`reviewStatus`, `featured`) — die gehören zum Marktplatz-Eintrag.
+Der Dump trägt kein `source` und keine Kuratierungsfelder (`featured`) — die gehören zum Marktplatz-Eintrag.
 
 Deklarierte Dateien müssen existieren und gültig sein: Wer `mcp`, `hooks`, `skills` oder `rules` ohne die passende Datei deklariert, scheitert an Validierung und Installation. Vorhandene, aber nicht deklarierte Dateien werden ignoriert und nie geladen.
 
@@ -434,7 +434,7 @@ Eintragsfelder nach Gruppen:
 - **Identität** — `name` (kebab-case; die Eintrags-ID), `version` (Semver, kein Pre-Release) und `source`: ein stammrelativer Pfad-String wie `"./extensions/my-extension"` für lokalen Inhalt oder `{ "source": "npm", "package": "@scope/name@1.0.0" }`, um eine exakte npm-Version festzupinnen (die Integrität wird bei der Installation gegen den SRI-Hash des Packuments geprüft).
 - **Anzeige** — `displayName`, `description`, `icon` (stammrelativer SVG-Pfad), `category`, `keywords`, `homepage`, `author`.
 - **Deklaration** — `manifest`: die im Abschnitt „Das `manifest`“ beschriebene Laufzeitdeklaration. Der Marktplatz bestätigt sie; ein Paket kann Fähigkeiten nicht von sich aus behaupten.
-- **Kuratierung** — `featured` und `reviewStatus` (`unverified` / `verified` / `revoked`).
+- **Kuratierung** — `featured`.
 
 `extension-toolkit publish` kann den Eintrag für dich mergen — siehe [Mit publish veröffentlichen](#mit-publish-veröffentlichen).
 
@@ -443,8 +443,6 @@ Validiere die Registry lokal — offline: Schema, kebab-case-Namen, Semver ohne 
 ```bash
 npx -y @spiritagent/extension-toolkit marketplace check .
 ```
-
-Prüfungsdisziplin: Pull Requests, die einen Eintrag hinzufügen oder seine `version` ändern, müssen `reviewStatus: "unverified"` beibehalten; die Beförderung zu `verified` erfolgt in einem separaten Commit nach menschlicher Prüfung. Die `.github/workflows/marketplace.yml` des Template-Repositorys ist eine Referenzimplementierung — sie difft den Index gegen die PR-Basis.
 
 </Tab>
 </Tabs>
@@ -465,5 +463,5 @@ npx @spiritagent/extension-toolkit publish ./my-extension ./my-marketplace
 - `--source local` (Standard): kopiert das vollständige Paket in `extensions/<name>/` des Marktplatzes — einschließlich `{{product.workspaceDataFolderName}}/extension.json`, ausgenommen `node_modules` und `.git` — und zeigt mit dem `source` des Eintrags darauf.
 - `--source npm`: pinnt `name@version` aus der `package.json` der Erweiterung als npm-`source` des Eintrags; nur das deklarierte Icon wird nach `extensions/<name>/` kopiert (Marktplätze hosten Icons selbst). Das Veröffentlichen des npm-Pakets selbst bleibt deiner npm CLI überlassen.
 - `--dry-run`: gibt den Eintrag und die geplanten Aktionen aus, ohne etwas zu schreiben.
-- Merge-Regeln: ein gleichnamiger Eintrag wird an Ort und Stelle ersetzt, sonst wird er angehängt. Neue Einträge und `version`-Änderungen fallen auf `reviewStatus: "unverified"` zurück; das erneute Veröffentlichen derselben Version behält ihn bei. Kuratierungsfelder wie `featured` behalten immer die Werte des Marktplatzes.
+- Merge-Regeln: ein gleichnamiger Eintrag wird an Ort und Stelle ersetzt, sonst wird er angehängt. Kuratierungsfelder wie `featured` behalten immer die Werte des Marktplatzes.
 - Vorher läuft dieselbe Validierung wie bei `check`; bei einem Fehlschlag wird nichts geschrieben.

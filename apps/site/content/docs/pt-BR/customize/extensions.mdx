@@ -6,7 +6,7 @@ description: Instale extensões de marketplaces, importe um pacote ZIP ou
 
 Extensões adicionam capacidades ao {{product.name|mdx}} — ferramentas, Skills, Hooks, servidores MCP e contribuições de interface. Elas são distribuídas por marketplaces de extensões:
 
-- **Integrado** — acompanha o aplicativo. Inclui cinco integrações integradas verificadas: **Exa**, **GitHub**, **Linear**, **Notion** e **Vercel** (consulte [Integrações](./integrations.mdx)).
+- **Integrado** — acompanha o aplicativo. Inclui cinco integrações integradas: **Exa**, **GitHub**, **Linear**, **Notion** e **Vercel** (consulte [Integrações](./integrations.mdx)).
 - **Pessoal** — suas próprias importações: pacotes ZIP que você mesmo adicionou.
 - **Marketplaces de extensões remotos** — adicionados por você: um repositório Git, uma URL de índice HTTP ou um diretório local.
 
@@ -29,10 +29,6 @@ spirit extension remove <id>
 
 Extensões integradas são atualizadas automaticamente com o aplicativo. Extensões pessoais (importadas) não têm uma fonte de onde puxar atualizações — importe novamente um ZIP mais recente.
 
-## Confirmação de revisão
-
-Instalar ou atualizar uma extensão cuja entrada no marketplace não é verificada — ou foi revogada — exige uma confirmação explícita. O Desktop mostra a confirmação **Instalar "nome"?**; a CLI pede `--review-acknowledged`, e a TUI mostra uma etapa de confirmação.
-
 ## Importar uma extensão (ZIP)
 
 Um pacote ZIP é o canal alternativo autodeclarado: sem nenhum marketplace.
@@ -40,7 +36,7 @@ Um pacote ZIP é o canal alternativo autodeclarado: sem nenhum marketplace.
 - Desktop: página **Extensões** → **Adicionar** → **Importar extensão**, e escolha o arquivo ZIP.
 - CLI: `spirit extension import <archive>`.
 
-As importações chegam ao marketplace **Pessoal** como entradas não verificadas e passam pela mesma confirmação de revisão. Importar o mesmo nome novamente o sobrescreve, e desinstalar uma extensão importada também remove seu registro do marketplace Pessoal.
+As importações chegam ao marketplace **Pessoal**. Importar o mesmo nome novamente o sobrescreve, e desinstalar uma extensão importada também remove seu registro do marketplace Pessoal.
 
 ## Adicionar um marketplace
 
