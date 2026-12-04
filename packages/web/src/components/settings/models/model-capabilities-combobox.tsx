@@ -49,7 +49,7 @@ export function ModelCapabilitiesCombobox({
             className={cn(
               DESKTOP_FORM_FIELD_TRIGGER_INNER,
               "flex min-w-0 items-center justify-between gap-2 py-1 pr-2 pl-1.5 text-sm transition-colors outline-none",
-              "disabled:cursor-not-allowed disabled:opacity-50",
+              "disabled:cursor-default disabled:opacity-50",
             )}
           >
             <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
