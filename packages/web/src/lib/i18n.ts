@@ -2,6 +2,7 @@ import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { product } from "@spiritagent/product";
 
+import { cjkSpacingPlugin } from "@spiritagent/i18n/cjk-interpolation";
 import { resources } from "@spiritagent/i18n/resources";
 import {
   FALLBACK_LANGUAGE,
@@ -72,15 +73,18 @@ export async function changeLanguage(lang: string): Promise<void> {
   await applyResolvedLanguage(lang);
 }
 
-i18n.use(initReactI18next).init({
-  resources,
-  lng: getStoredLanguage(),
-  fallbackLng: FALLBACK_LANGUAGE,
-  interpolation: {
-    escapeValue: false,
-    defaultVariables: { product },
-  },
-});
+i18n
+  .use(initReactI18next)
+  .use(cjkSpacingPlugin)
+  .init({
+    resources,
+    lng: getStoredLanguage(),
+    fallbackLng: FALLBACK_LANGUAGE,
+    interpolation: {
+      escapeValue: false,
+      defaultVariables: { product },
+    },
+  });
 
 if (import.meta.hot) {
   import.meta.hot.on(

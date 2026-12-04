@@ -1,5 +1,5 @@
 import i18next from "i18next";
-import { FALLBACK_LANGUAGE } from "@spiritagent/i18n";
+import { cjkSpacingPlugin, FALLBACK_LANGUAGE } from "@spiritagent/i18n";
 import { resources } from "../locales.js";
 import type {
   SpiritDesktopTabPageApi,
@@ -10,7 +10,7 @@ export const bridge = (
 ).spirit;
 export async function createPageI18n(locale: string) {
   const instance = i18next.createInstance();
-  await instance.init({
+  await instance.use(cjkSpacingPlugin).init({
     resources,
     lng: locale,
     fallbackLng: FALLBACK_LANGUAGE,
