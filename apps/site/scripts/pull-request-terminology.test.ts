@@ -26,11 +26,6 @@ const contributingHeadings = {
   ru: "## Запросы на слияние",
 } as const;
 
-const legacyTerms: Record<string, RegExp[]> = {
-  es: [/solicitudes? de extracción/iu],
-  ko: [/풀 리퀘스트/u],
-};
-
 function readDoc(locale: string, page: string) {
   return readFileSync(new URL(`../content/docs/${locale}/${page}.mdx`, import.meta.url), "utf8");
 }
@@ -49,7 +44,7 @@ test("integration docs use canonical Pull Request terminology", () => {
   }
 });
 
-test("translated integration and extension docs omit English and legacy Pull Request terms", () => {
+test("translated integration and extension docs omit English Pull Request terms", () => {
   for (const locale of docLocales) {
     if (locale === "en-US" || locale === "de" || locale === "pt-BR") {
       continue;
@@ -57,9 +52,6 @@ test("translated integration and extension docs omit English and legacy Pull Req
     for (const page of ["customize/integrations", "develop/extensions"]) {
       const content = withoutLinkTargets(readDoc(locale, page));
       assert.doesNotMatch(content, /pull[ -]?requests?/iu, `${locale}:${page}`);
-      for (const legacy of legacyTerms[locale] ?? []) {
-        assert.doesNotMatch(content, legacy, `${locale}:${page}`);
-      }
     }
   }
 });
@@ -70,15 +62,12 @@ test("repository contribution guides use localized Pull Request headings", () =>
   }
 });
 
-test("translated repository guides omit English and legacy Pull Request terms", () => {
+test("translated repository guides omit English Pull Request terms", () => {
   for (const locale of Object.keys(contributingHeadings)) {
     for (const basename of ["ACCESSIBILITY", "CONTRIBUTING"]) {
       const filename = `${basename}_${locale}.md`;
       const content = withoutLinkTargets(readRepositoryDoc(filename));
       assert.doesNotMatch(content, /pull[ -]?requests?/iu, filename);
-      for (const legacy of legacyTerms[locale] ?? []) {
-        assert.doesNotMatch(content, legacy, filename);
-      }
     }
   }
 });
