@@ -18,7 +18,7 @@ export function Checkbox({ className, ...props }: ComponentProps<typeof Checkbox
         "data-checked:border-primary data-checked:bg-primary",
         "enabled:hover:not-data-checked:border-outline-border-hover enabled:hover:not-data-checked:bg-outline-fill",
         "focus-visible:ring-2 focus-visible:ring-ring/50",
-        "disabled:cursor-not-allowed disabled:opacity-50",
+        "disabled:cursor-default disabled:opacity-50",
         className,
       )}
       {...props}

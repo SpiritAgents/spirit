@@ -17,7 +17,7 @@ export function Switch({
         "data-[size=default]:h-[18.4px] data-[size=default]:w-[32px] data-[size=sm]:h-[14px] data-[size=sm]:w-[24px]",
         "data-checked:bg-primary",
         "focus-visible:ring-2 focus-visible:ring-ring/50",
-        "disabled:cursor-not-allowed disabled:opacity-50",
+        "disabled:cursor-default disabled:opacity-50",
         className,
       )}
       {...props}

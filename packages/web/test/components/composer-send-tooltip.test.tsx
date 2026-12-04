@@ -27,7 +27,7 @@ const model: ModelPickerModelProfile = {
 const originalHitTest = document.elementFromPoint;
 const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
 
-function Fixture() {
+function Fixture({ canSend = true }: { canSend?: boolean }) {
   return (
     <TooltipProvider>
       <ModelPickerRuntimeProvider value={desktopModelPickerRuntime}>
@@ -42,11 +42,11 @@ function Fixture() {
               activeModel={model.ref}
               agentMode="agent"
               loopEnabled={false}
-              canSend
+              canSend={canSend}
               busy={false}
               onSubmit={() => {}}
               onModelSelect={() => {}}
-              onModelReasoningEffortSelect={() => {}}
+              onModelEffortSelect={() => {}}
               onAgentModeChange={() => {}}
             />
           </ComposerLabelsProvider>
@@ -101,4 +101,22 @@ test("send hover keeps Composer labels available in the shared tooltip host", as
 
   expect(screen.getByRole("tooltip").textContent).toContain("Send");
   expect(document.querySelector("[data-spirit-surface='composer-surface']")).toBeTruthy();
+});
+
+test("disabled send button keeps pointer-events-auto without not-allowed cursor or tooltip", async () => {
+  render(<Fixture canSend={false} />);
+  const send = screen.getByRole("button", { name: "Send" }) as HTMLButtonElement;
+  expect(send.disabled).toBe(true);
+  expect(send.className).toContain("disabled:pointer-events-auto");
+  expect(send.className).toContain("disabled:cursor-default");
+  expect(send.className).not.toContain("cursor-not-allowed");
+
+  fireEvent.pointerMove(send, { pointerType: "mouse", clientX: 20, clientY: 20 });
+  fireEvent.pointerOver(send, { pointerType: "mouse", clientX: 20, clientY: 20 });
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(400);
+  });
+
+  expect(screen.queryByRole("tooltip")).toBeNull();
 });
