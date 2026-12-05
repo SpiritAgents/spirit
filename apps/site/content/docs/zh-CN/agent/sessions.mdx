@@ -9,7 +9,7 @@ description: 线程历史、rewind、fork 与 git worktree。
 
 会话存储在 SQLite 数据库 `{spiritDataDir}/sessions.db` 中。数据库以 WAL 模式写入，因此旁边可能出现 `sessions.db-wal` 和 `sessions.db-shm`。数据库保存每个会话的元数据、对话历史、界面中显示的对话时间线、rewind 检查点、待办和后台任务记录。它由后台守护进程管理：客户端（Desktop、CLI、Web）不直接写入，也不适合手动编辑。
 
-每个会话还有一个存放 Agent 可读文件的目录 `{spiritDataDir}/sessions/{sessionId}/`：
+每个会话还有一个存放智能体可读文件的目录 `{spiritDataDir}/sessions/{sessionId}/`：
 
 - `transcript.jsonl` — 持久化转录：每行一条 JSON 消息，只追加写入，因此会保留历史压缩之前的消息
 - `subagents/{id}.jsonl` — 可选的子智能体转录，格式相同
@@ -30,7 +30,7 @@ description: 线程历史、rewind、fork 与 git worktree。
 
 把某条用户消息 rewind 回去，会话会回到那一点；你可以按需修改提示词再发送。当上一轮走偏、你宁愿重试而不是叠加一句纠正时，就使用它。
 
-Rewind 会同时恢复对话历史，并在安全的前提下按逆序还原 Agent 记录的工作区文件改动（`create_file`、`edit_file`、`delete_file`）。在修改磁盘文件前，rewind 会对比文件当前内容与记录快照：如果你在 Agent 编辑之后改动了文件，导致无法干净地反向还原（例如修改了新建文件、重新创建了已删除文件，或编辑片段不再唯一匹配），rewind 会跳过该文件并报告警告，而不会覆盖你的改动。
+Rewind 会同时恢复对话历史，并在安全的前提下按逆序还原智能体记录的工作区文件改动（`create_file`、`edit_file`、`delete_file`）。在修改磁盘文件前，rewind 会对比文件当前内容与记录快照：如果你在智能体编辑之后改动了文件，导致无法干净地反向还原（例如修改了新建文件、重新创建了已删除文件，或编辑片段不再唯一匹配），rewind 会跳过该文件并报告警告，而不会覆盖你的改动。
 
 ## Fork
 

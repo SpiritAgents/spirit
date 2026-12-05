@@ -57,7 +57,7 @@
         "createPlanHeadlineRunning": "建立",
         "createPlanHeadlineSucceeded": "建立",
         "demoAssistantResponse": "計劃已準備在工作區面板中。\n\n- 模擬圖已嵌入計劃頂部。\n- 準備好時，請檢視目標和實作步驟。",
-        "planMarkdown": "# 首頁 Hero 更新\n\n![Hero 模擬圖](/demo/hero-mockup.png)\n\n## 目標\n- 在 hero 和新的 agent 區塊中強化生產力故事。\n- 保持桌面預覽可中斷，並與應用程式視覺一致。\n\n## 實作步驟\n1. 更新 hero 標題和輔助文案，以強調 agent 生產力。\n2. 新增 agent 計劃示範區塊，包含 generate_image 和 create_plan 流程。\n3. 在 create_plan 之後自動在工作區停靠區開啟計劃預覽。",
+        "planMarkdown": "# 首頁 Hero 更新\n\n![Hero 模擬圖](/demo/hero-mockup.png)\n\n## 目標\n- 在 hero 和新的智慧體區塊中強化生產力故事。\n- 保持桌面預覽可中斷，並與應用程式視覺一致。\n\n## 實作步驟\n1. 更新 hero 標題和輔助文案，以強調智慧體生產力。\n2. 新增智慧體計劃示範區塊，包含 generate_image 和 create_plan 流程。\n3. 在 create_plan 之後自動在工作區停靠區開啟計劃預覽。",
         "planPath": "plans/landing-hero-refresh.md",
         "generatingImage": "產生圖片…"
       },
@@ -65,7 +65,7 @@
       "demoUserPrompt": "審查目前的首頁，告訴我下一步該改進什麼。",
       "demoThinkingText": "檢查目前的 Hero 結構。\n尋找對話表面最明顯的缺口。\n準備簡短的實作摘要。",
       "demoAssistantResponse": "這是我會採取的下一步。\n\n- 將空白的對話區替換為真實的串流示範。\n- 保持 Hero 視窗可中斷，讓訪客可以立即掌控。\n- 重用 Desktop 的訊息樣式來顯示 Thinking 和工具呼叫，而不是近似模擬。",
-      "agent": "Agent",
+      "agent": "智慧體",
       "sendTitle": "傳送 (Ctrl+Enter)",
       "compaction": "壓縮",
       "runningToolHeadline": "檢視",
@@ -240,7 +240,7 @@
     "copied": "已複製",
     "comingSoonJoke": "即將推出™",
     "inReview": "審核中",
-    "cliFooter": "Agent  |  預設核准  |  迴圈關閉          gpt-5"
+    "cliFooter": "智慧體  |  預設核准  |  迴圈關閉          gpt-5"
   },
   "landing": {
     "sectionAria": "{{product.name}}內容",

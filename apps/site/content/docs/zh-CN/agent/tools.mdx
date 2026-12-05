@@ -1,6 +1,6 @@
 ---
 title: 工具
-description: Agent 可以调用的工具。有的只在模型、槽位或模式符合时才出现。
+description: 智能体可以调用的工具。有的只在模型、槽位或模式符合时才出现。
 ---
 
 这些工具作用在你打开的工作区上。Ask 模式可以读和搜，不包含 `shell`、`create_file`、`edit_file`、`delete_file`、`apply_patch`、`generate_image`、`generate_video` 和 `create_plan`。
@@ -37,7 +37,7 @@ description: Agent 可以调用的工具。有的只在模型、槽位或模式�
 
 ## 工具输出截断与归档
 
-当工具输出超出上下文注入大小预算时，{{product.name|mdx}} 会截断写入模型历史的结果——保留头部与尾部摘录——并将完整输出归档到数据目录下该会话的目录中（`sessions/{sessionId}/tool-outputs/`）。截断后的消息包含归档文件路径，Agent 可按需使用 `read_file` 查看省略的细节。
+当工具输出超出上下文注入大小预算时，{{product.name|mdx}} 会截断写入模型历史的结果——保留头部与尾部摘录——并将完整输出归档到数据目录下该会话的目录中（`sessions/{sessionId}/tool-outputs/`）。截断后的消息包含归档文件路径，智能体可按需使用 `read_file` 查看省略的细节。
 
 ## MCP Apps
 
@@ -45,7 +45,7 @@ description: Agent 可以调用的工具。有的只在模型、槽位或模式�
 
 ## 上下文提醒与激活的技能
 
-- **嵌套 `AGENTS.md` 提醒** — 当文件或工作区工具访问包含 `AGENTS.md` 文件的子目录路径（或先前已读取的文件发生变化）时，运行时会在工具结果末尾附加由近及远的提醒，提示 Agent 通过 `read_file` 读取这些更贴近当前目录的指令。见[规则](../customize/rules.mdx)。
+- **嵌套 `AGENTS.md` 提醒** — 当文件或工作区工具访问包含 `AGENTS.md` 文件的子目录路径（或先前已读取的文件发生变化）时，运行时会在工具结果末尾附加由近及远的提醒，提示智能体通过 `read_file` 读取这些更贴近当前目录的指令。见[规则](../customize/rules.mdx)。
 - **显式激活的技能** — 当你为当前回合激活某个[技能](../customize/skills.mdx)时，{{product.name|mdx}} 会将其完整说明放在该条用户消息的 `<active_skill>` 区块中，而不是把所有技能预加载进系统提示词。
 
 ## 提供商工具 [#provider-tools]

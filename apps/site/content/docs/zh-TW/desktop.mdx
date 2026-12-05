@@ -50,7 +50,7 @@ Desktop 是圖形化主機。它與 [CLI](./cli.mdx) 共享本地 daemon。請�
 
 ### 終端機
 
-Desktop 與遠端控制網頁用戶端提供**終端機**標籤頁，內嵌 PTY。該面板是給你用的。Agent 仍會透過 [`shell`](./agent/tools.mdx) 並經過核准；它不會在你的 PTY 中輸入。
+Desktop 與遠端控制網頁用戶端提供**終端機**標籤頁，內嵌 PTY。該面板是給你用的。智慧體仍會透過 [`shell`](./agent/tools.mdx) 並經過核准；它不會在你的 PTY 中輸入。
 
 CLI 沒有內嵌 PTY 面板。指令仍會透過共享 daemon 上的相同 `shell` 工具執行。
 
@@ -60,11 +60,11 @@ CLI 沒有內嵌 PTY 面板。指令仍會透過共享 daemon 上的相同 `shel
 
 **Git** 標籤頁顯示變更和歷史記錄。Composer 上的標籤可以啟動**提交**、**推送**或**合併**。這是主機 UI，不是技能套件。
 
-這些標籤會注入固定提示。Agent 接著使用 [workspace 和 `shell` 工具](./agent/tools.mdx)。
+這些標籤會注入固定提示。智慧體接著使用 [workspace 和 `shell` 工具](./agent/tools.mdx)。
 
 ### LSP
 
-在**設定 → Agents**中開啟語言伺服器。{{product.name|mdx}} 只會偵測此機器上已安裝的伺服器，缺少的請依照表中的工具鏈自行安裝。伺服器就緒後，Agent 可以呼叫 [`get_diagnostics`](./agent/tools.mdx)。
+在**設定 → 智慧體**中開啟語言伺服器。{{product.name|mdx}} 只會偵測此機器上已安裝的伺服器，缺少的請依照表中的工具鏈自行安裝。伺服器就緒後，智慧體可以呼叫 [`get_diagnostics`](./agent/tools.mdx)。
 
 | ID              | 語言   | 安裝方式                            |
 | --------------- | ------ | ----------------------------------- |
@@ -75,7 +75,7 @@ CLI 沒有內嵌 PTY 面板。指令仍會透過共享 daemon 上的相同 `shel
 | `jdtls`         | Java   | 手動                                |
 | `omnisharp`     | C#     | .NET                                |
 
-{{product.name|mdx}} 不會代為安裝語言伺服器。請自行安裝缺少的伺服器，然後回到設定 → Agents。
+{{product.name|mdx}} 不會代為安裝語言伺服器。請自行安裝缺少的伺服器，然後回到**設定 → 智慧體**。
 
 ### Tab
 

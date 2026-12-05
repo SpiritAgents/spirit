@@ -13,7 +13,7 @@ description: 用 npm create 向导或手动创建扩展，并搭建你自己的�
 
 这与 [技能](../customize/skills.mdx)（`SKILL.md` 文件夹）、[MCP](../customize/mcp.mdx)（外部 server）、[挂钩](../customize/hooks.mdx)（`hooks.json` 脚本）不同。`contributes.cli.hooks` 用来给 CLI TUI 槽位加样式，不是 `hooks.json`。扩展也可以在声明 `mcp`、`hooks`、`skills` 或 `rules` 后，用同样的文件规范捆绑这些资源。
 
-每个已安装扩展都有启用开关。禁用或卸载后即停止贡献。打开开关即同意运行它声明的 MCP、agent 挂钩、技能和 rules。
+每个已安装扩展都有启用开关。禁用或卸载后即停止贡献。打开开关即同意运行它声明的 MCP、智能体挂钩、技能和 rules。
 
 ## 创建扩展
 
@@ -83,7 +83,7 @@ my-extension/
   icon.svg                # 可选；仅 SVG，禁止 <script>
   index.mjs               # 可选；`main` 引用的 activate 入口
   mcp.json                # 声明 mcp 时
-  hooks.json              # 声明 hooks 时（agent hooks）
+  hooks.json              # 声明 hooks 时（智能体挂钩）
   AGENTS.md                 # 声明 rules 时
   skills/<name>/SKILL.md  # 声明 skills 时
   styles.css              # 声明 desktop CSS 时（路径由宣言引用）
@@ -231,7 +231,7 @@ Token 角色：`default`、`primary`、`secondary`、`muted`、`accent`、`succe
 | 贡献面     | 能力     | 文件                                                                      |
 | ---------- | -------- | ------------------------------------------------------------------------- |
 | MCP        | `mcp`    | 包根 `mcp.json`（与用户/工作区 MCP 同 schema）                            |
-| Agent 挂钩 | `hooks`  | 包根 `hooks.json`（与 agent 挂钩同 schema；不是 `contributes.cli.hooks`） |
+| 智能体挂钩 | `hooks`  | 包根 `hooks.json`（与智能体挂钩同 schema；不是 `contributes.cli.hooks`） |
 | 技能       | `skills` | `skills/<name>/SKILL.md`                                                  |
 | Rules      | `rules`  | 包根 `AGENTS.md`                                                            |
 
@@ -283,7 +283,7 @@ export const mcpServers = {
 | `{ "scope": "tab", "creates": true }`                  | 每次调用都询问。结果在 `_meta["spirit/access"].granted` 中列出的键在本会话内获准                                          |
 | `"paths": [{ "argument": "paths", "access": "read" }]` | 字符串或字符串数组形式的路径参数按 `read_file` 规则授权，并以规范化的绝对路径转发                                          |
 
-询问前，{{product.name|mdx}} 会发送请求 `spirit/access/resolve`（`{ name, arguments }`）。服务器返回 `{ subject }`，即审批中显示的简短文本（“是否允许 {{product.name|mdx}} 使用 `{subject}`？”）；资源不存在时返回错误，调用直接失败而不询问。批准记录保存在根会话的内存中，并与其子代理共享。一次调用若同时需要多项审批（新资源加工作区外文件）会被拒绝。
+询问前，{{product.name|mdx}} 会发送请求 `spirit/access/resolve`（`{ name, arguments }`）。服务器返回 `{ subject }`，即审批中显示的简短文本（“是否允许 {{product.name|mdx}} 使用 `{subject}`？”）；资源不存在时返回错误，调用直接失败而不询问。批准记录保存在根会话的内存中，并与其子智能体共享。一次调用若同时需要多项审批（新资源加工作区外文件）会被拒绝。
 
 ### Desktop Web 视图调试器
 

@@ -24,7 +24,7 @@ description: 工作区、用户与扩展技能、frontmatter 规则，以及内�
 
 - **Slash 命令（`/<skill-name>`）** — 只要名称不与保留的 slash 命令冲突，即可在 Desktop 或 CLI TUI 中直接以顶层 slash 命令调用已启用的技能（例如 `/create-rule`）。（在 CLI TUI 中，`/skill` 用于打开技能开关面板。）
 - **UI 激活** — 从 Desktop 输入框的 slash 菜单选择技能，或通过设置操作中的技能 chip 触发。
-- **在回合中提及技能** — 在提示词中引用技能；如果目录中的某个技能看起来相关，Agent 可以按需读取其 `SKILL.md`，或请你用 `/<skill-name>` 显式激活它。
+- **在回合中提及技能** — 在提示词中引用技能；如果目录中的某个技能看起来相关，智能体可以按需读取其 `SKILL.md`，或请你用 `/<skill-name>` 显式激活它。
 
 当通过 slash 命令或 UI / CLI 显式激活技能时，其完整内容会写入该条用户消息的 `<active_skill>` 元数据中，而不会加入系统提示词。
 
