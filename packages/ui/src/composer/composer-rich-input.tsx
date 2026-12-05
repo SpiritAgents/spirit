@@ -92,7 +92,7 @@ import {
 } from "./lexical/caret.js";
 import { ComposerOnChangePlugin } from "./lexical/plugins/composer-on-change-plugin.js";
 import { ComposerSegmentsHydratePlugin } from "./lexical/plugins/composer-segments-hydrate-plugin.js";
-import { COMPOSER_HOST_SYNC_TAGS } from "./lexical/host-sync.js";
+import { composerHostSyncTagsForEditor, isComposerEditorFocused } from "./lexical/host-sync.js";
 import { AgentModeChipPlugin } from "./lexical/plugins/agent-mode-chip-plugin.js";
 import { LoopChipPlugin } from "./lexical/plugins/loop-chip-plugin.js";
 import { normalizeComposerSegmentsPolicy } from "./lexical/composer-lexical-policy.js";
@@ -108,8 +108,10 @@ export {
 
 /* Placeholder uses the hint-level `--foreground-subtle`, one step below the functional
    ghost controls (model / workspace / branch) at full `--muted-foreground`. */
-const COMPOSER_PLACEHOLDER_CLASS =
-  "pointer-events-none absolute top-2.5 text-sm leading-relaxed text-foreground-subtle select-none";
+const COMPOSER_PLACEHOLDER_BASE_CLASS =
+  "pointer-events-none absolute text-sm leading-relaxed text-foreground-subtle select-none";
+const COMPOSER_PLACEHOLDER_CLASS = `${COMPOSER_PLACEHOLDER_BASE_CLASS} top-2.5`;
+const COMPOSER_PLACEHOLDER_COMPACT_CLASS = `${COMPOSER_PLACEHOLDER_BASE_CLASS} top-[2.5px] right-1.5 truncate`;
 
 const AGENT_MODE_CHIP_SELECTOR =
   "[data-chip-kind='plan'],[data-chip-kind='ask'],[data-chip-kind='debug']";
@@ -353,6 +355,10 @@ type Props = {
   onAgentModeChipDismissChange?(dismissed: boolean): void;
   /** Host-injected extra Lexical plugins (e.g. Desktop's Edit-menu command bridge). */
   extraPlugins?: ReactNode;
+  /** Compact single-line geometry for pill-mode composers; switches without remounting the editor. */
+  compactSingleLine?: boolean;
+  /** Reports the underlying ContentEditable DOM node for layout measurement. */
+  onContentEditableElementChange?(element: HTMLDivElement | null): void;
 };
 
 export type InsertLoopChipOptions = {
@@ -442,6 +448,8 @@ const ComposerLexicalInputCore = forwardRef<ComposerRichInputHandle, ComposerLex
       agentModeChipDismissed = false,
       onAgentModeChipDismissChange,
       extraPlugins,
+      compactSingleLine = false,
+      onContentEditableElementChange,
       editorRef,
       skipEditorSyncRef,
       mountHydratedRef,
@@ -450,6 +458,13 @@ const ComposerLexicalInputCore = forwardRef<ComposerRichInputHandle, ComposerLex
     const [editor] = useLexicalComposerContext();
     const contentEditableRef = useRef<HTMLDivElement>(null);
     const shellRef = useRef<HTMLDivElement>(null);
+
+    useLayoutEffect(() => {
+      onContentEditableElementChange?.(contentEditableRef.current);
+      return () => {
+        onContentEditableElementChange?.(null);
+      };
+    }, [onContentEditableElementChange]);
     const [segments, setSegments] = useState<RichSegment[]>(() => {
       const base = controlledSegments.length
         ? ensureLoopPinned(mergeAdjacentTextSegments([...controlledSegments]))
@@ -568,10 +583,12 @@ const ComposerLexicalInputCore = forwardRef<ComposerRichInputHandle, ComposerLex
         options?: { preserveFocusAndScroll?: boolean },
       ) => {
         skipEditorSyncRef.current = true;
-        // Host-driven syncs (mount hydrate, controlled-segment updates) must not steal focus:
-        // these tags tell Lexical to skip both the focus() call and scroll-into-view after
-        // applying the DOM selection, which would otherwise yank the page back to the caret.
-        const tag = options?.preserveFocusAndScroll ? COMPOSER_HOST_SYNC_TAGS : undefined;
+        // Host-driven syncs (mount hydrate, controlled-segment updates) must not steal focus or
+        // DOM selection: unfocused editors skip DOM selection updates entirely so Chromium never
+        // moves activeElement or the OS IME composition anchor into a background editor.
+        const tag = options?.preserveFocusAndScroll
+          ? composerHostSyncTagsForEditor(editor)
+          : undefined;
         richSegmentsToEditorState(next, editor, tag ? { tag } : undefined);
         if (caret) {
           segmentCaretToLexicalSelection(
@@ -656,12 +673,15 @@ const ComposerLexicalInputCore = forwardRef<ComposerRichInputHandle, ComposerLex
             preserveFocusAndScroll: options?.preserveFocusAndScroll === true,
           });
           pendingCaretRef.current = null;
-          reportSelectionChange();
+          if (!options?.preserveFocusAndScroll || isComposerEditorFocused(editor)) {
+            reportSelectionChange();
+          }
         }
       },
       [
         applyComposerPolicy,
         chipPolicy,
+        editor,
         notifyParents,
         pushSegmentsToEditor,
         reportSelectionChange,
@@ -958,7 +978,10 @@ const ComposerLexicalInputCore = forwardRef<ComposerRichInputHandle, ComposerLex
     useImperativeHandle(
       ref,
       () => ({
-        focus: () => editor.focus(),
+        focus: () => {
+          contentEditableRef.current?.focus({ preventScroll: true });
+          editor.focus();
+        },
         focusAtEnd,
         insertAttachment,
         insertPrDiffAttachment,
@@ -1240,10 +1263,17 @@ const ComposerLexicalInputCore = forwardRef<ComposerRichInputHandle, ComposerLex
       };
     }, [editor, showAgentModeChipPlaceholder, segments]);
 
+    const placeholderClass = compactSingleLine
+      ? COMPOSER_PLACEHOLDER_COMPACT_CLASS
+      : COMPOSER_PLACEHOLDER_CLASS;
+
     return (
       <div ref={shellRef} className="relative">
         {showDefaultPlaceholder ? (
-          <span aria-hidden className={cn(COMPOSER_PLACEHOLDER_CLASS, "left-3")}>
+          <span
+            aria-hidden
+            className={cn(placeholderClass, compactSingleLine ? "left-1" : "left-3")}
+          >
             {placeholder}
           </span>
         ) : null}
@@ -1252,7 +1282,7 @@ const ComposerLexicalInputCore = forwardRef<ComposerRichInputHandle, ComposerLex
         effectiveChipPlaceholderLeft !== null ? (
           <span
             aria-hidden
-            className={COMPOSER_PLACEHOLDER_CLASS}
+            className={placeholderClass}
             style={{ left: effectiveChipPlaceholderLeft }}
           >
             {agentModeChipPlaceholder}
@@ -1269,7 +1299,10 @@ const ComposerLexicalInputCore = forwardRef<ComposerRichInputHandle, ComposerLex
               onKeyDown={handleKeyDown}
               onKeyUp={handleKeyUp}
               className={cn(
-                "spirit-scroll block max-h-[12rem] min-h-[3rem] w-full overflow-y-auto rounded-none border-0 bg-transparent px-3 pt-2.5 pb-1.5 text-sm leading-relaxed outline-none md:min-h-[3.5rem]",
+                "spirit-scroll block max-h-[12rem] w-full overflow-y-auto rounded-none border-0 bg-transparent text-sm leading-relaxed outline-none",
+                compactSingleLine
+                  ? "min-h-7 py-[2.5px] pr-1.5 pl-1"
+                  : "min-h-[3rem] px-3 pt-2.5 pb-1.5 md:min-h-[3.5rem]",
                 "whitespace-pre-wrap break-words",
                 className,
               )}

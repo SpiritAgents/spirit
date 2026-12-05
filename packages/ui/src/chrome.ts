@@ -276,6 +276,25 @@ export function desktopComposerSurfaceBackdropClass(useTranslucency: boolean): s
     : DESKTOP_COMPOSER_SURFACE_BACKDROP;
 }
 
+/**
+ * Translucent frosted glass backdrop for floating Composer surfaces overlaid directly on
+ * unclipped scrollable content (e.g. fullscreen workspace tools panel): preserves All-mode
+ * translucency lightness while always applying CSS `backdrop-blur-xl` so scrolling content
+ * softly blurs behind the surface.
+ */
+export const DESKTOP_FLOATING_COMPOSER_SURFACE_TRANSLUCENCY_BACKDROP = [
+  "bg-background/65 backdrop-blur-xl supports-[backdrop-filter]:bg-background/48",
+  "content-translucent:bg-background/65 content-translucent:supports-[backdrop-filter]:bg-background/48",
+  DESKTOP_REDUCED_TRANSPARENCY_OPAQUE_CLASS,
+].join(" ");
+
+/** Floating Composer backdrop: translucent frosted glass in All mode, standard frosted glass in Sidebar/Off modes. */
+export function desktopFloatingComposerSurfaceBackdropClass(useTranslucency: boolean): string {
+  return useTranslucency
+    ? DESKTOP_FLOATING_COMPOSER_SURFACE_TRANSLUCENCY_BACKDROP
+    : DESKTOP_COMPOSER_SURFACE_BACKDROP;
+}
+
 /** Composer pill (Changes, etc.): border / hover / shadow aligned with the input; background switches with translucency */
 export function desktopComposerChipSurfaceClass(useTranslucency: boolean): string {
   return [
@@ -283,6 +302,16 @@ export function desktopComposerChipSurfaceClass(useTranslucency: boolean): strin
     DESKTOP_COMPOSER_EDGE_HOVER,
     DESKTOP_ELEVATION_SHADOW_SM,
     desktopComposerSurfaceBackdropClass(useTranslucency),
+  ].join(" ");
+}
+
+/** Floating Composer pill (Changes, etc.) over unclipped scrollable surfaces: always includes backdrop blur. */
+export function desktopFloatingComposerChipSurfaceClass(useTranslucency: boolean): string {
+  return [
+    DESKTOP_COMPOSER_EDGE,
+    DESKTOP_COMPOSER_EDGE_HOVER,
+    DESKTOP_ELEVATION_SHADOW_SM,
+    desktopFloatingComposerSurfaceBackdropClass(useTranslucency),
   ].join(" ");
 }
 

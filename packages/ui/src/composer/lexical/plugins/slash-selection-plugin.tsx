@@ -2,6 +2,8 @@ import { useEffect, type RefObject } from "react";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { SELECTION_CHANGE_COMMAND, COMMAND_PRIORITY_LOW } from "lexical";
 
+import { isComposerEditorFocused } from "../host-sync.js";
+
 type SlashSelectionPluginProps = {
   contentEditableRef: RefObject<HTMLDivElement | null>;
   reportSelectionChange: () => void;
@@ -44,7 +46,9 @@ export function SlashSelectionPlugin({
     const unregisterSelectionChange = editor.registerCommand(
       SELECTION_CHANGE_COMMAND,
       () => {
-        reportSelectionChange();
+        if (isComposerEditorFocused(editor)) {
+          reportSelectionChange();
+        }
         return false;
       },
       COMMAND_PRIORITY_LOW,
