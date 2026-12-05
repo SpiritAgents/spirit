@@ -467,7 +467,7 @@ fn subagent_picker_reuses_inline_picker_styles_and_scroll_window() {
 #[test]
 fn sessions_picker_shows_relative_time() {
     let mut app = build_view_model(ThreadMessage::new(MessageRole::User, "/session"));
-    app.config.ui_locale = Some("en".to_string());
+    app.config.ui_locale = Some("en-US".to_string());
     let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_millis())

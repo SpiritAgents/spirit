@@ -219,7 +219,7 @@ mod tests {
 
     #[test]
     fn model_not_found_message_includes_available_list() {
-        rust_i18n::set_locale("en");
+        rust_i18n::set_locale("en-US");
         let config = config_with_models(&["k3", "kimi-for-coding"]);
         let message = model_not_found_message("missing", &config);
         assert!(message.contains("missing"));
@@ -228,7 +228,7 @@ mod tests {
 
     #[test]
     fn parse_cli_approval_level_errors_list_available() {
-        rust_i18n::set_locale("en");
+        rust_i18n::set_locale("en-US");
         let err = parse_cli_approval_level("nope").unwrap_err().to_string();
         assert!(err.contains("nope"));
         assert!(err.contains("default, auto-approval, bypass-approval"));
@@ -236,7 +236,7 @@ mod tests {
 
     #[test]
     fn parse_cli_tui_mode_errors_list_available() {
-        rust_i18n::set_locale("en");
+        rust_i18n::set_locale("en-US");
         let err = parse_cli_tui_mode("mini").unwrap_err().to_string();
         assert!(err.contains("mini"));
         assert!(err.contains("inline, fullscreen"));
@@ -269,7 +269,7 @@ mod tests {
 
     #[test]
     fn apply_active_model_keeps_invalid_selector_distinct_from_not_found() {
-        rust_i18n::set_locale("en");
+        rust_i18n::set_locale("en-US");
         let mut config = config_with_models(&["alpha"]);
         let err = apply_active_model("::name", &mut config, &NoopConfigStore)
             .unwrap_err()

@@ -34,7 +34,7 @@ fn js_round(value: f64) -> i64 {
 }
 
 fn parse_locale(locale: &str) -> Locale {
-    locale.trim().parse().unwrap_or(locale!("en"))
+    locale.trim().parse().unwrap_or(locale!("en-US"))
 }
 
 fn is_zh_locale(locale: &Locale) -> bool {
@@ -77,7 +77,7 @@ fn new_formatter(
     options: RelativeTimeFormatterOptions,
 ) -> RelativeTimeFormatter {
     try_new_formatter(unit, prefs, options).unwrap_or_else(|| {
-        try_new_formatter(unit, locale!("en").into(), options)
+        try_new_formatter(unit, locale!("en-US").into(), options)
             .expect("ICU compiled data includes English relative time")
     })
 }
@@ -159,7 +159,7 @@ mod tests {
     #[test]
     fn zh_inserts_spaces_between_digits_and_units() {
         assert_eq!(
-            format_relative_time(ago_ms(3 * 60), NOW, "zh-CN"),
+            format_relative_time(ago_ms(3 * 60), NOW, "zh-Hans-CN"),
             "3 分钟前"
         );
         assert_eq!(
@@ -171,23 +171,23 @@ mod tests {
     #[test]
     fn zh_keeps_auto_labels_without_numeric_units() {
         assert_eq!(
-            format_relative_time(ago_ms(24 * 60 * 60), NOW, "zh-CN"),
+            format_relative_time(ago_ms(24 * 60 * 60), NOW, "zh-Hans-CN"),
             "昨天"
         );
-        assert_eq!(format_relative_time(NOW, NOW, "zh-CN"), "现在");
+        assert_eq!(format_relative_time(NOW, NOW, "zh-Hans-CN"), "现在");
     }
 
     #[test]
     fn en_uses_intl_auto_labels() {
         assert_eq!(
-            format_relative_time(ago_ms(3 * 60), NOW, "en"),
+            format_relative_time(ago_ms(3 * 60), NOW, "en-US"),
             "3 minutes ago"
         );
         assert_eq!(
-            format_relative_time(ago_ms(24 * 60 * 60), NOW, "en"),
+            format_relative_time(ago_ms(24 * 60 * 60), NOW, "en-US"),
             "yesterday"
         );
-        assert_eq!(format_relative_time(NOW, NOW, "en"), "now");
+        assert_eq!(format_relative_time(NOW, NOW, "en-US"), "now");
     }
 
     #[test]

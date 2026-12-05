@@ -1354,7 +1354,7 @@ mod tests {
 
     #[test]
     fn parse_key_value_option_parses_and_preserves_equals_in_value() {
-        rust_i18n::set_locale("en");
+        rust_i18n::set_locale("en-US");
         assert_eq!(
             parse_key_value_option("apiBase=https://example.invalid/v1?x=1").unwrap(),
             (
@@ -1389,7 +1389,7 @@ mod tests {
 
     #[test]
     fn format_inspected_model_status_and_knobs_report_unavailable_delisted_unknown() {
-        rust_i18n::set_locale("en");
+        rust_i18n::set_locale("en-US");
         let instance = ProviderInspectedInstance {
             id: "sample".to_string(),
             extension_id: "built-in/sample".to_string(),
