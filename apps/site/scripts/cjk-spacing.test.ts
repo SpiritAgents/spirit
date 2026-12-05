@@ -32,7 +32,7 @@ function flattenStrings(record: unknown, prefix = ""): Array<[string, string]> {
 }
 
 test("site unspaced CJK locale catalogs omit unconditional placeholder spaces", () => {
-  for (const locale of ["zh-CN", "zh-TW", "ja"] as const) {
+  for (const locale of ["zh-Hans-CN", "zh-Hant-TW", "ja"] as const) {
     const raw = JSON.parse(
       readFileSync(new URL(`../src/i18n/locales/${locale}.json`, import.meta.url), "utf8"),
     );
@@ -44,7 +44,7 @@ test("site unspaced CJK locale catalogs omit unconditional placeholder spaces", 
 });
 
 test("site unspaced CJK locale catalogs include spaces at static CJK/Latin-or-digit boundaries", () => {
-  for (const locale of ["zh-CN", "zh-TW", "ja"] as const) {
+  for (const locale of ["zh-Hans-CN", "zh-Hant-TW", "ja"] as const) {
     const raw = JSON.parse(
       readFileSync(new URL(`../src/i18n/locales/${locale}.json`, import.meta.url), "utf8"),
     );
@@ -56,7 +56,7 @@ test("site unspaced CJK locale catalogs include spaces at static CJK/Latin-or-di
 });
 
 test("hydrated site messages apply script-aware CJK spacing", () => {
-  const zhCN = messagesByLocale["zh-CN"];
+  const zhCN = messagesByLocale["zh-Hans-CN"];
   assert.equal(zhCN.common.downloadForPlatform("macOS"), "下载 macOS 版本");
   assert.equal(zhCN.common.downloadForPlatform("桌面"), "下载桌面版本");
   assert.equal(zhCN.desktop.models.connectNamedProviderTitle("OpenAI"), "连接 OpenAI");
@@ -84,21 +84,21 @@ test("hydrated site messages apply script-aware CJK spacing", () => {
 
 test("site desktop preview translator applies script-aware CJK spacing to shared desktop packs", () => {
   assert.equal(
-    resolveDesktopTranslation("marketplace.seeMoreWithCount", "zh-CN", messagesByLocale["zh-CN"], {
+    resolveDesktopTranslation("marketplace.seeMoreWithCount", "zh-Hans-CN", messagesByLocale["zh-Hans-CN"], {
       names: "小米、智谱 AI、自定义",
       count: 29,
     }),
     "查看小米、智谱 AI、自定义及另外 29 个",
   );
   assert.equal(
-    resolveDesktopTranslation("marketplace.seeMoreWithCount", "zh-CN", messagesByLocale["zh-CN"], {
+    resolveDesktopTranslation("marketplace.seeMoreWithCount", "zh-Hans-CN", messagesByLocale["zh-Hans-CN"], {
       names: "OpenAI、Anthropic",
       count: 29,
     }),
     "查看 OpenAI、Anthropic 及另外 29 个",
   );
   assert.equal(
-    resolveDesktopTranslation("threadSidebar.removeWorkspaceConfirmDescription", "zh-CN", messagesByLocale["zh-CN"], {
+    resolveDesktopTranslation("threadSidebar.removeWorkspaceConfirmDescription", "zh-Hans-CN", messagesByLocale["zh-Hans-CN"], {
       count: 2,
     }),
     `将从 ${product.name} 移除此工作区，并删除其中的线程。电脑上的文件不会删除。`,

@@ -2,7 +2,7 @@
 
 Последнее обновление: 2026-11-18
 
-[English](../ACCESSIBILITY.md) · [简体中文](ACCESSIBILITY_zh-CN.md) · [繁體中文](ACCESSIBILITY_zh-TW.md) · [日本語](ACCESSIBILITY_ja.md) · [한국어](ACCESSIBILITY_ko.md) · [Deutsch](ACCESSIBILITY_de.md) · [Français](ACCESSIBILITY_fr.md) · [Español](ACCESSIBILITY_es.md) · [Português do Brasil](ACCESSIBILITY_pt-BR.md)
+[English (United States)](../ACCESSIBILITY.md) · [简体中文（中国）](ACCESSIBILITY_zh-Hans-CN.md) · [繁體中文（台灣）](ACCESSIBILITY_zh-Hant-TW.md) · [日本語](ACCESSIBILITY_ja.md) · [한국어](ACCESSIBILITY_ko.md) · [Deutsch](ACCESSIBILITY_de.md) · [Français](ACCESSIBILITY_fr.md) · [Español](ACCESSIBILITY_es.md) · [Português (Brasil)](ACCESSIBILITY_pt-BR.md)
 
 Spirit активно разрабатывается. В этом заявлении описаны текущая работа над доступностью, поддерживаемые рабочие процессы и охват проверки.
 

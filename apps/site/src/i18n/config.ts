@@ -1,7 +1,7 @@
 export const SUPPORTED_LOCALES = [
   "en-US",
-  "zh-CN",
-  "zh-TW",
+  "zh-Hans-CN",
+  "zh-Hant-TW",
   "ja",
   "ko",
   "de",
@@ -17,8 +17,8 @@ export const DEFAULT_LOCALE: AppLocale = "en-US";
 
 const OG_LOCALE: Record<AppLocale, string> = {
   "en-US": "en_US",
-  "zh-CN": "zh_CN",
-  "zh-TW": "zh_TW",
+  "zh-Hans-CN": "zh_CN",
+  "zh-Hant-TW": "zh_TW",
   ja: "ja_JP",
   ko: "ko_KR",
   de: "de_DE",
@@ -29,16 +29,16 @@ const OG_LOCALE: Record<AppLocale, string> = {
 };
 
 const LOCALE_LABELS: Record<AppLocale, string> = {
-  "en-US": "English (en-US)",
-  "zh-CN": "中文 (zh-CN)",
-  "zh-TW": "繁體中文 (zh-TW)",
-  ja: "日本語 (ja)",
-  ko: "한국어 (ko)",
-  de: "Deutsch (de)",
-  fr: "Français (fr)",
-  es: "Español (es)",
-  "pt-BR": "Português (pt-BR)",
-  ru: "Русский (ru)",
+  "en-US": "English (United States)",
+  "zh-Hans-CN": "简体中文（中国）",
+  "zh-Hant-TW": "繁體中文（台灣）",
+  ja: "日本語",
+  ko: "한국어",
+  de: "Deutsch",
+  fr: "Français",
+  es: "Español",
+  "pt-BR": "Português (Brasil)",
+  ru: "Русский",
 };
 
 export function isSupportedLocale(value: string | null | undefined): value is AppLocale {
@@ -54,16 +54,17 @@ export function getLocaleLabel(locale: AppLocale): string {
 }
 
 function matchLanguageTag(tag: string): AppLocale | null {
-  const normalized = tag.toLowerCase();
+  const normalized = tag.trim().replace(/_/g, "-").toLowerCase();
   if (
     normalized.startsWith("zh-hant") ||
     normalized.startsWith("zh-tw") ||
-    normalized.startsWith("zh-hk")
+    normalized.startsWith("zh-hk") ||
+    normalized.startsWith("zh-mo")
   ) {
-    return "zh-TW";
+    return "zh-Hant-TW";
   }
   if (normalized.startsWith("zh")) {
-    return "zh-CN";
+    return "zh-Hans-CN";
   }
   if (normalized.startsWith("pt")) {
     return "pt-BR";

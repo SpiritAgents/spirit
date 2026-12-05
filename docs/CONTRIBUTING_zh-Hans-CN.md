@@ -1,6 +1,6 @@
 # 为 Spirit 贡献
 
-[English](../CONTRIBUTING.md) · [繁體中文](CONTRIBUTING_zh-TW.md) · [日本語](CONTRIBUTING_ja.md) · [한국어](CONTRIBUTING_ko.md) · [Deutsch](CONTRIBUTING_de.md) · [Français](CONTRIBUTING_fr.md) · [Español](CONTRIBUTING_es.md) · [Português do Brasil](CONTRIBUTING_pt-BR.md) · [Русский](CONTRIBUTING_ru.md)
+[English (United States)](../CONTRIBUTING.md) · [繁體中文（台灣）](CONTRIBUTING_zh-Hant-TW.md) · [日本語](CONTRIBUTING_ja.md) · [한국어](CONTRIBUTING_ko.md) · [Deutsch](CONTRIBUTING_de.md) · [Français](CONTRIBUTING_fr.md) · [Español](CONTRIBUTING_es.md) · [Português (Brasil)](CONTRIBUTING_pt-BR.md) · [Русский](CONTRIBUTING_ru.md)
 
 感谢你对 Spirit 的关注！本项目是一个开源的工具型编程智能体 monorepo，包含 Desktop（Electron）、CLI（Rust）、共享 daemon（`packages/server`）以及核心运行时（`packages/agent-core`）。无论是修订文档、修复缺陷，还是开发新功能，我们都欢迎你的帮助。如果不确定从哪里开始，可以开一个 Issue，打个招呼。
 
@@ -65,7 +65,7 @@ pnpm run build        # TS 包 + Desktop + site + CLI 的生产构建
 | `pnpm run build:cli`        | Rust CLI 的发布构建              |
 | `pnpm run eval`             | agent-core 变更后的 eval 对比    |
 
-详见 [README.md — 开发](README_zh-CN.md#开发)，以及各应用或包 README 中的具体说明。
+详见 [README.md — 开发](README_zh-Hans-CN.md#开发)，以及各应用或包 README 中的具体说明。
 
 ## Git 钩子
 

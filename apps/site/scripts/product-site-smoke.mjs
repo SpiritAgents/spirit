@@ -50,7 +50,7 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   let checked = 0;
-  for (const locale of ["en-US", "zh-CN", "zh-TW", "ja", "ko", "de", "fr", "es", "pt-BR", "ru"]) {
+  for (const locale of ["en-US", "zh-Hans-CN", "zh-Hant-TW", "ja", "ko", "de", "fr", "es", "pt-BR", "ru"]) {
     for (const suffix of ["", "/index.md", "/docs/config", "/docs/config.md"]) {
       const response = await fetch(`http://127.0.0.1:${port}/${locale}${suffix}`, {
         signal: AbortSignal.timeout(5_000),

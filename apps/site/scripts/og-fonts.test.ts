@@ -52,8 +52,8 @@ test("latin and Cyrillic text loads only Inter WOFF buffers", async () => {
 });
 
 for (const [locale, text, family] of [
-  ["zh-CN", "文档", "Noto Sans SC"],
-  ["zh-TW", "文件", "Noto Sans TC"],
+  ["zh-Hans-CN", "文档", "Noto Sans SC"],
+  ["zh-Hant-TW", "文件", "Noto Sans TC"],
   ["ja", "ドキュメント", "Noto Sans JP"],
   ["ko", "문서", "Noto Sans KR"],
 ] as const) {

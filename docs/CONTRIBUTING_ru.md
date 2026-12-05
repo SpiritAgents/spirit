@@ -1,6 +1,6 @@
 # Участие в разработке Spirit
 
-[English](../CONTRIBUTING.md) · [简体中文](CONTRIBUTING_zh-CN.md) · [繁體中文](CONTRIBUTING_zh-TW.md) · [日本語](CONTRIBUTING_ja.md) · [한국어](CONTRIBUTING_ko.md) · [Deutsch](CONTRIBUTING_de.md) · [Français](CONTRIBUTING_fr.md) · [Español](CONTRIBUTING_es.md) · [Português do Brasil](CONTRIBUTING_pt-BR.md)
+[English (United States)](../CONTRIBUTING.md) · [简体中文（中国）](CONTRIBUTING_zh-Hans-CN.md) · [繁體中文（台灣）](CONTRIBUTING_zh-Hant-TW.md) · [日本語](CONTRIBUTING_ja.md) · [한국어](CONTRIBUTING_ko.md) · [Deutsch](CONTRIBUTING_de.md) · [Français](CONTRIBUTING_fr.md) · [Español](CONTRIBUTING_es.md) · [Português (Brasil)](CONTRIBUTING_pt-BR.md)
 
 Спасибо за ваш интерес к Spirit! Этот проект — монорепозиторий открытого агента для кодирования с инструментами: Desktop (Electron), CLI (Rust), общий демон (`packages/server`) и основная среда выполнения (`packages/agent-core`). Правите ли вы документацию, исправляете баги или добавляете функции — мы будем рады помощи. Если не знаете, с чего начать, откройте Issue и поздоровайтесь.
 

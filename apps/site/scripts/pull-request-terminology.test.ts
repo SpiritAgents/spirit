@@ -4,7 +4,7 @@ import test from "node:test";
 
 const integrationTerms = {
   "en-US": "pull requests",
-  "zh-TW": "拉取請求",
+  "zh-Hant-TW": "拉取請求",
   ja: "プルリクエスト",
   ko: "끌어오기 요청",
   de: "Pull-Requests",
@@ -14,11 +14,11 @@ const integrationTerms = {
   ru: "запросам на слияние",
 } as const;
 
-const docLocales = ["en-US", "zh-CN", ...Object.keys(integrationTerms).filter((locale) => locale !== "en-US")];
+const docLocales = ["en-US", "zh-Hans-CN", ...Object.keys(integrationTerms).filter((locale) => locale !== "en-US")];
 
 const contributingHeadings = {
-  "zh-CN": "## 拉取请求",
-  "zh-TW": "## 拉取請求",
+  "zh-Hans-CN": "## 拉取请求",
+  "zh-Hant-TW": "## 拉取請求",
   ja: "## プルリクエスト",
   ko: "## 끌어오기 요청",
   fr: "## Demandes de tirage",

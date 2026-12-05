@@ -14,7 +14,7 @@ The open source AI agent that orchestrates models from any provider in one harne
 
 > This project is under active development. Behavior and APIs may change between releases.
 
-[简体中文](docs/README_zh-CN.md) · [繁體中文](docs/README_zh-TW.md) · [日本語](docs/README_ja.md) · [한국어](docs/README_ko.md) · [Deutsch](docs/README_de.md) · [Français](docs/README_fr.md) · [Español](docs/README_es.md) · [Português do Brasil](docs/README_pt-BR.md) · [Русский](docs/README_ru.md)
+[简体中文（中国）](docs/README_zh-Hans-CN.md) · [繁體中文（台灣）](docs/README_zh-Hant-TW.md) · [日本語](docs/README_ja.md) · [한국어](docs/README_ko.md) · [Deutsch](docs/README_de.md) · [Français](docs/README_fr.md) · [Español](docs/README_es.md) · [Português (Brasil)](docs/README_pt-BR.md) · [Русский](docs/README_ru.md)
 
 </div>
 
@@ -28,7 +28,7 @@ The [Desktop app](apps/desktop) is the primary graphical host: a workspace-bound
 
 - **Docked panels** — file explorer with Monaco editor, embedded terminal (Electron), Git changes and history, in-app browser for local dev servers.
 - **Sessions** — multi-conversation history, worktree-per-session workflows, tool approval, subagent viewer, structured questionnaires, context usage, and rewind.
-- **Configuration** — model providers and API keys, Skills and Rules, MCP servers, extensions, Dreams (beta), LSP, themes, and UI locale (10 languages including English, 简体中文, 繁體中文, 日本語, 한국어, Deutsch, Français, Español, Português do Brasil, and Русский).
+- **Configuration** — model providers and API keys, Skills and Rules, MCP servers, extensions, Dreams (beta), LSP, themes, and UI locale (10 languages including English (United States), 简体中文（中国）, 繁體中文（台灣）, 日本語, 한국어, Deutsch, Français, Español, Português (Brasil), and Русский).
 - **Platforms** — Electron on Windows, macOS, and Linux; optional web host with remote pairing.
 
 See [apps/desktop/README.md](apps/desktop/README.md) for Desktop-specific development and layout.

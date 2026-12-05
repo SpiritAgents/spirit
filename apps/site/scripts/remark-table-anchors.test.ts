@@ -105,7 +105,7 @@ test("empty first cells are not anchor targets", () => {
 });
 
 test("the global MDX configuration compiles tool rows in every locale", async () => {
-  for (const locale of ["de", "en-US", "es", "fr", "ja", "ko", "pt-BR", "ru", "zh-CN", "zh-TW"]) {
+  for (const locale of ["de", "en-US", "es", "fr", "ja", "ko", "pt-BR", "ru", "zh-Hans-CN", "zh-Hant-TW"]) {
     const compiled = await import(
       new URL(`../.generated/product/docs/${locale}/agent/tools.mdx`, import.meta.url).href
     );

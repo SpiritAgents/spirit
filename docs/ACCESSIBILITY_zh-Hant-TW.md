@@ -2,7 +2,7 @@
 
 最後更新：2026-11-18
 
-[English](../ACCESSIBILITY.md) · [简体中文](ACCESSIBILITY_zh-CN.md) · [日本語](ACCESSIBILITY_ja.md) · [한국어](ACCESSIBILITY_ko.md) · [Deutsch](ACCESSIBILITY_de.md) · [Français](ACCESSIBILITY_fr.md) · [Español](ACCESSIBILITY_es.md) · [Português do Brasil](ACCESSIBILITY_pt-BR.md) · [Русский](ACCESSIBILITY_ru.md)
+[English (United States)](../ACCESSIBILITY.md) · [简体中文（中国）](ACCESSIBILITY_zh-Hans-CN.md) · [日本語](ACCESSIBILITY_ja.md) · [한국어](ACCESSIBILITY_ko.md) · [Deutsch](ACCESSIBILITY_de.md) · [Français](ACCESSIBILITY_fr.md) · [Español](ACCESSIBILITY_es.md) · [Português (Brasil)](ACCESSIBILITY_pt-BR.md) · [Русский](ACCESSIBILITY_ru.md)
 
 Spirit 仍在積極開發中。本文記錄目前的無障礙工作、已支援的工作流程與驗證涵蓋範圍。
 

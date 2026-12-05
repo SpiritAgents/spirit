@@ -1,6 +1,6 @@
 # Spirit에 기여하기
 
-[English](../CONTRIBUTING.md) · [简体中文](CONTRIBUTING_zh-CN.md) · [繁體中文](CONTRIBUTING_zh-TW.md) · [日本語](CONTRIBUTING_ja.md) · [Deutsch](CONTRIBUTING_de.md) · [Français](CONTRIBUTING_fr.md) · [Español](CONTRIBUTING_es.md) · [Português do Brasil](CONTRIBUTING_pt-BR.md) · [Русский](CONTRIBUTING_ru.md)
+[English (United States)](../CONTRIBUTING.md) · [简体中文（中国）](CONTRIBUTING_zh-Hans-CN.md) · [繁體中文（台灣）](CONTRIBUTING_zh-Hant-TW.md) · [日本語](CONTRIBUTING_ja.md) · [Deutsch](CONTRIBUTING_de.md) · [Français](CONTRIBUTING_fr.md) · [Español](CONTRIBUTING_es.md) · [Português (Brasil)](CONTRIBUTING_pt-BR.md) · [Русский](CONTRIBUTING_ru.md)
 
 Spirit에 관심을 가져 주셔서 감사합니다! 이 프로젝트는 오픈 소스 도구 기반 코딩 에이전트 모노레포입니다. Desktop(Electron), CLI(Rust), 공유 데몬(`packages/server`), 핵심 런타임(`packages/agent-core`)으로 이루어져 있습니다. 문서를 고치든, 버그를 수정하든, 새 기능을 만들든 도움을 환영합니다. 어디서 시작할지 모르겠다면 Issue를 열고 인사해 주세요.
 

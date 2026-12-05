@@ -2,7 +2,7 @@
 
 Last updated: 2026-11-18
 
-[简体中文](docs/ACCESSIBILITY_zh-CN.md) · [繁體中文](docs/ACCESSIBILITY_zh-TW.md) · [日本語](docs/ACCESSIBILITY_ja.md) · [한국어](docs/ACCESSIBILITY_ko.md) · [Deutsch](docs/ACCESSIBILITY_de.md) · [Français](docs/ACCESSIBILITY_fr.md) · [Español](docs/ACCESSIBILITY_es.md) · [Português do Brasil](docs/ACCESSIBILITY_pt-BR.md) · [Русский](docs/ACCESSIBILITY_ru.md)
+[简体中文（中国）](docs/ACCESSIBILITY_zh-Hans-CN.md) · [繁體中文（台灣）](docs/ACCESSIBILITY_zh-Hant-TW.md) · [日本語](docs/ACCESSIBILITY_ja.md) · [한국어](docs/ACCESSIBILITY_ko.md) · [Deutsch](docs/ACCESSIBILITY_de.md) · [Français](docs/ACCESSIBILITY_fr.md) · [Español](docs/ACCESSIBILITY_es.md) · [Português (Brasil)](docs/ACCESSIBILITY_pt-BR.md) · [Русский](docs/ACCESSIBILITY_ru.md)
 
 Spirit is under active development. This statement records current accessibility work, supported workflows, and verification coverage.
 

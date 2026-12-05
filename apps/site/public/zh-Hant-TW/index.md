@@ -34,12 +34,12 @@ Spirit 不會將你鎖定在託管堆疊中。從任何供應商取得金鑰，�
 
 ### 功能
 
-- [智慧體](/zh-TW#agent)
-- [BYOK](/zh-TW#features)
+- [智慧體](/zh-Hant-TW#agent)
+- [BYOK](/zh-Hant-TW#features)
 
 ### 資源
 
-- [文件](/zh-TW/docs)
+- [文件](/zh-Hant-TW/docs)
 - [變更日誌](https://github.com/SpiritAgents/spirit/releases)
 - [開放原始碼授權](/notice.md)
 

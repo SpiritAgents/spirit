@@ -56,7 +56,7 @@ test("detail renders multiple groups and clamps long titles", async () => {
   await expectPng(
     await renderOgImage({
       kind: "detail",
-      locale: "zh-CN",
+      locale: "zh-Hans-CN",
       path: "docs/customize/group/extensions",
       title: "这是一个用于验证超长文档标题在有限宽度内换行、截断并且不会贴近页面边缘的测试标题。",
       groups: ["Customize", "Group 2"],
