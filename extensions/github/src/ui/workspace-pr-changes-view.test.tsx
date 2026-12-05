@@ -60,8 +60,8 @@ afterEach(() => {
 const i18n = i18next.createInstance();
 void i18n.use(cjkSpacingPlugin).init({
   resources,
-  lng: "en",
-  fallbackLng: "en",
+  lng: "en-US",
+  fallbackLng: "en-US",
   interpolation: { escapeValue: false },
 });
 

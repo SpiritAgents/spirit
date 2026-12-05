@@ -364,7 +364,7 @@ export async function listMarketplaceCatalog(
   }
 
   return catalog.sort((left, right) =>
-    left.manifest.displayName.localeCompare(right.manifest.displayName, request.locale ?? "en"),
+    left.manifest.displayName.localeCompare(right.manifest.displayName, request.locale ?? "en-US"),
   );
 }
 

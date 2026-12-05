@@ -15,7 +15,7 @@ import { GitHubLayoutProvider } from "./lib/layout-prefs.js";
 const i18n = i18next.createInstance();
 await i18n
   .use(cjkSpacingPlugin)
-  .init({ resources, lng: "en", fallbackLng: "en", interpolation: { escapeValue: false } });
+  .init({ resources, lng: "en-US", fallbackLng: "en-US", interpolation: { escapeValue: false } });
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal(
@@ -56,7 +56,7 @@ const context: SpiritDesktopTabPageContext = {
   sessionKey: "session",
   scope: { kind: "window-shared" },
   visible: true,
-  locale: "en",
+  locale: "en-US",
   theme: { htmlClassName: "", htmlStyle: "", cssText: "" },
 };
 function wrap(children: ReactNode) {
@@ -137,7 +137,7 @@ test("invalid authorization can be explicitly disconnected in the Native managem
 });
 
 test("unconfigured OAuth shows a localized error instead of starting another auth path", async () => {
-  await act(() => i18n.changeLanguage("zh-CN"));
+  await act(() => i18n.changeLanguage("zh-Hans-CN"));
   render(
     wrap(
       <GitHubAuthorizationView
@@ -149,7 +149,7 @@ test("unconfigured OAuth shows a localized error instead of starting another aut
   );
   expect(screen.getByRole("alert").textContent).toContain("OAuth");
   expect(screen.getByRole("alert").textContent).not.toContain("unused");
-  await act(() => i18n.changeLanguage("en"));
+  await act(() => i18n.changeLanguage("en-US"));
 });
 
 function prProps(connected = true): WorkspacePrTabProps {
@@ -185,12 +185,12 @@ test("the Native PR list renders its existing tabs and search controls", async (
 
 test("the Native PR list localizes open and closed tab labels", async () => {
   try {
-    await act(() => i18n.changeLanguage("zh-CN"));
+    await act(() => i18n.changeLanguage("zh-Hans-CN"));
     render(wrap(<WorkspacePrTab {...prProps()} />));
     await waitFor(() => expect(screen.getByRole("tab", { name: "0 开放" })).toBeTruthy());
     expect(screen.getByRole("tab", { name: "0 已关闭" })).toBeTruthy();
   } finally {
-    await act(() => i18n.changeLanguage("en"));
+    await act(() => i18n.changeLanguage("en-US"));
   }
 });
 

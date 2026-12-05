@@ -42,15 +42,15 @@ test("the built extension contributes only the official MCP with a declared secr
   assert.deepEqual(Object.keys(dump.manifest.contributes.ui), ["views"]);
   assert.deepEqual(Object.keys(dump.messages).sort(), [
     "de",
-    "en",
+    "en-US",
     "es",
     "fr",
     "ja",
     "ko",
     "pt-BR",
     "ru",
-    "zh-CN",
-    "zh-TW",
+    "zh-Hans-CN",
+    "zh-Hant-TW",
   ]);
 });
 

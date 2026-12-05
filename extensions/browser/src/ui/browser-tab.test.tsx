@@ -43,7 +43,7 @@ function createContext(
     workspace: { isRepository: true, branch: "main" },
     sessionKey: "session-1",
     visible: true,
-    locale: "en",
+    locale: "en-US",
     theme: { htmlClassName: "", htmlStyle: "", cssText: "", useTranslucency: false },
     ...overrides,
   };
@@ -130,7 +130,7 @@ function createMocks() {
 }
 
 test("new tab lists local listeners, navigates via address bar, handles new-window and F12 DevTools", async () => {
-  const i18n = await createPageI18n("en");
+  const i18n = await createPageI18n("en-US");
   const { page, webViews, webView, triggerNewWindow, triggerDevToolsToggle } = createMocks();
   const rendered = render(
     <I18nextProvider i18n={i18n}>
@@ -182,7 +182,7 @@ test("new tab lists local listeners, navigates via address bar, handles new-wind
 });
 
 test("new tab shows scanning status while initial local listener discovery is in flight", async () => {
-  const i18n = await createPageI18n("en");
+  const i18n = await createPageI18n("en-US");
   const { page, webViews } = createMocks();
   let resolveListeners!: (items: unknown[]) => void;
   page.request = vi.fn((method: string) => {
@@ -211,7 +211,7 @@ test("new tab shows scanning status while initial local listener discovery is in
 });
 
 test("late DevTools open resolution closes DevTools if toggled off in flight", async () => {
-  const i18n = await createPageI18n("en");
+  const i18n = await createPageI18n("en-US");
   const { page, webViews, webView, triggerDevToolsToggle } = createMocks();
   let resolveOpen!: () => void;
   webView.openDevTools = vi.fn(

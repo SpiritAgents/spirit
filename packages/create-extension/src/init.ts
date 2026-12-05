@@ -151,8 +151,8 @@ export async function initExtension(options: InitExtensionOptions): Promise<Init
 
   const dump: MarketplaceExtensionDump = {
     schemaVersion: EXTENSION_DUMP_SCHEMA_VERSION,
-    defaultLocale: "en",
-    messages: { en: englishMessages(input, capabilities) },
+    defaultLocale: "en-US",
+    messages: { "en-US": englishMessages(input, capabilities) },
     name,
     version: DEFAULT_VERSION,
     sourceId: "self-declared",
@@ -177,7 +177,7 @@ export async function initExtension(options: InitExtensionOptions): Promise<Init
       2,
     )}\n`,
     "icon.svg": DEFAULT_ICON_SVG,
-    "locales/en.json": `${JSON.stringify(dump.messages.en, null, 2)}\n`,
+    "locales/en-US.json": `${JSON.stringify(dump.messages["en-US"], null, 2)}\n`,
     [`${MARKETPLACE_SPIRIT_DIR_NAME}/${EXTENSION_DUMP_FILE_NAME}`]: `${JSON.stringify(dump, null, 2)}\n`,
   };
   for (const id of capabilities) {

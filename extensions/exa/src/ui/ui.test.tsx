@@ -8,7 +8,12 @@ import { resources } from "../locales.js";
 import { ExaAuthorizationView } from "./components/exa-authorization-view.js";
 
 const i18n = i18next.createInstance();
-await i18n.init({ resources, lng: "en", fallbackLng: "en", interpolation: { escapeValue: false } });
+await i18n.init({
+  resources,
+  lng: "en-US",
+  fallbackLng: "en-US",
+  interpolation: { escapeValue: false },
+});
 beforeEach(() => vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true));
 afterEach(() => {
   cleanup();
@@ -81,7 +86,7 @@ test("errors are announced and only invalid credentials offer disconnect", () =>
 });
 
 test("the view follows the page locale", async () => {
-  await act(() => i18n.changeLanguage("zh-CN"));
+  await act(() => i18n.changeLanguage("zh-Hans-CN"));
   render(
     wrap(
       <ExaAuthorizationView
@@ -93,5 +98,5 @@ test("the view follows the page locale", async () => {
   );
   expect(screen.getByText("等待浏览器授权")).toBeTruthy();
   expect(screen.getByRole("button", { name: "打开 Exa 授权页面" })).toBeTruthy();
-  await act(() => i18n.changeLanguage("en"));
+  await act(() => i18n.changeLanguage("en-US"));
 });

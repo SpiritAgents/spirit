@@ -73,7 +73,7 @@ function resolveEntryContentDir(
 export function compareMarketplaceDisplayOrder(
   left: { displayName: string; id: string; featured?: boolean | undefined },
   right: { displayName: string; id: string; featured?: boolean | undefined },
-  locale = "en",
+  locale = "en-US",
 ): number {
   return (
     Number(right.featured ?? false) - Number(left.featured ?? false) ||

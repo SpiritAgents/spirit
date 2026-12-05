@@ -86,7 +86,7 @@ test("local source: add, list, read, remove", async () => {
     const entry = read.index.extensions[0];
     assert.ok(entry);
     assert.equal(
-      readExtensionMessage(entry, { message: "skills.demo.summary" }, "en"),
+      readExtensionMessage(entry, { message: "skills.demo.summary" }, "en-US"),
       "Demo skill summary.",
     );
     assert.deepEqual(read.registryRoot, { kind: "path", path: path.resolve(registryDir) });

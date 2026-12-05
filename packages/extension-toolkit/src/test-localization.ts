@@ -1,8 +1,8 @@
 export function localizedTestFields(displayName = "Demo", description = "Demo extension.") {
   return {
-    defaultLocale: "en",
+    defaultLocale: "en-US",
     messages: {
-      en: {
+      "en-US": {
         metadata: { displayName, description, keyword: "demo" },
         skills: {
           demo: { displayName: "Demo Skill", summary: "Demo skill summary." },
@@ -55,7 +55,7 @@ export function localizedTestPackage(
   return {
     ...fields,
     messages: {
-      en: mergeCatalogs(fields.messages.en, generated.messages),
+      "en-US": mergeCatalogs(fields.messages["en-US"], generated.messages),
     },
     manifest: generated.manifest,
   };

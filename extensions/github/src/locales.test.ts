@@ -9,14 +9,14 @@ import { resources } from "./locales.js";
 
 test("GitHub owns complete catalogs for every Spirit locale", () => {
   assert.deepEqual(Object.keys(resources).sort(), [...VALID_LANGUAGES].sort());
-  const expectedKeys = Object.keys(flattenMessageCatalog(resources.en.translation)).sort();
+  const expectedKeys = Object.keys(flattenMessageCatalog(resources["en-US"].translation)).sort();
   for (const [locale, { translation }] of Object.entries(resources)) {
     assert.deepEqual(Object.keys(flattenMessageCatalog(translation)).sort(), expectedKeys, locale);
   }
 });
 
 test("GitHub locale messages preserve interpolation and rich-text placeholders", () => {
-  const expected = placeholders(resources.en.translation);
+  const expected = placeholders(resources["en-US"].translation);
   for (const [locale, { translation }] of Object.entries(resources)) {
     assert.deepEqual(placeholders(translation), expected, locale);
   }
@@ -33,9 +33,9 @@ test("PR authorization copy localizes title, description, and action", () => {
 
 test("Pull Request keywords use canonical localized terminology", () => {
   const expected = {
-    en: "pull requests",
-    "zh-CN": "拉取请求",
-    "zh-TW": "拉取請求",
+    "en-US": "pull requests",
+    "zh-Hans-CN": "拉取请求",
+    "zh-Hant-TW": "拉取請求",
     ja: "プルリクエスト",
     ko: "끌어오기 요청",
     de: "Pull Requests",
@@ -55,7 +55,7 @@ test("Pull Request keywords use canonical localized terminology", () => {
 
 test("translated GitHub catalogs omit English Pull Request terms", () => {
   for (const [locale, { translation }] of Object.entries(resources)) {
-    if (locale === "en" || locale === "de" || locale === "pt-BR") {
+    if (locale === "en-US" || locale === "de" || locale === "pt-BR") {
       continue;
     }
     for (const [key, message] of Object.entries(flattenMessageCatalog(translation))) {
@@ -66,9 +66,9 @@ test("translated GitHub catalogs omit English Pull Request terms", () => {
 
 test("Pull Request open statuses use canonical localized terminology", () => {
   const expected = {
-    en: "Open",
-    "zh-CN": "开放",
-    "zh-TW": "開放",
+    "en-US": "Open",
+    "zh-Hans-CN": "开放",
+    "zh-Hant-TW": "開放",
     ja: "オープン",
     ko: "열림",
     de: "Offen",
@@ -85,18 +85,18 @@ test("Pull Request open statuses use canonical localized terminology", () => {
     );
   }
   assert.ok(
-    resources["zh-CN"].translation.workspace.prNoOpenPullRequest.includes("开放的拉取请求"),
+    resources["zh-Hans-CN"].translation.workspace.prNoOpenPullRequest.includes("开放的拉取请求"),
   );
   assert.ok(
-    resources["zh-TW"].translation.workspace.prNoOpenPullRequest.includes("開放的拉取請求"),
+    resources["zh-Hant-TW"].translation.workspace.prNoOpenPullRequest.includes("開放的拉取請求"),
   );
 });
 
 test("Pull Request list tabs are localized in every catalog", () => {
   const expected = {
-    en: ["{{count}} Open", "{{count}} Closed"],
-    "zh-CN": ["{{count}}开放", "{{count}}已关闭"],
-    "zh-TW": ["{{count}}開放", "{{count}}已關閉"],
+    "en-US": ["{{count}} Open", "{{count}} Closed"],
+    "zh-Hans-CN": ["{{count}}开放", "{{count}}已关闭"],
+    "zh-Hant-TW": ["{{count}}開放", "{{count}}已關閉"],
     ja: ["{{count}}件オープン", "{{count}}件クローズ"],
     ko: ["열림 {{count}}", "닫힘 {{count}}"],
     de: ["{{count}} Offen", "{{count}} Geschlossen"],
@@ -114,7 +114,7 @@ test("Pull Request list tabs are localized in every catalog", () => {
 test("GitHub CJK catalogs omit unconditional placeholder spaces and render script-aware spacing", () => {
   const forbidden =
     /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}] \{\{|\}\} [\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
-  for (const locale of ["zh-CN", "zh-TW", "ja"] as const) {
+  for (const locale of ["zh-Hans-CN", "zh-Hant-TW", "ja"] as const) {
     for (const [key, message] of Object.entries(
       flattenMessageCatalog(resources[locale].translation),
     )) {
@@ -125,8 +125,8 @@ test("GitHub CJK catalogs omit unconditional placeholder spaces and render scrip
   const i18n = i18next.createInstance();
   void i18n.use(cjkSpacingPlugin).init({
     resources,
-    lng: "zh-CN",
-    fallbackLng: "en",
+    lng: "zh-Hans-CN",
+    fallbackLng: "en-US",
     interpolation: { escapeValue: false },
   });
 
@@ -145,7 +145,7 @@ test("GitHub CJK catalogs omit unconditional placeholder spaces and render scrip
   );
   assert.equal(i18n.t("workspace.prReviewThreadOnFile", { path: "说明.md" }), "评论于说明.md");
   assert.equal(
-    i18n.t("github.connectedAs", { lng: "zh-TW", login: "octocat" }),
+    i18n.t("github.connectedAs", { lng: "zh-Hant-TW", login: "octocat" }),
     "以 @octocat 身份連接",
   );
   assert.equal(

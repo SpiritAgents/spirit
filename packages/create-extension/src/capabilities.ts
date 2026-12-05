@@ -258,7 +258,7 @@ echo "session started with ${input.name}"
     }),
     files: () => ({
       "ui/view.html": `<!doctype html>
-<html lang="en"><head><meta charset="UTF-8" /><title>View</title></head>
+<html lang="en-US"><head><meta charset="UTF-8" /><title>View</title></head>
 <body><main id="content"></main><button id="close" type="button">Close</button><script type="module" src="./view.js"></script></body></html>
 `,
       "ui/view.js": `const view = window.spirit.view;
@@ -298,7 +298,7 @@ view.mounted();
     }),
     files: (input) => ({
       "ui/tab.html": `<!doctype html>
-<html lang="en">
+<html lang="en-US">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -360,7 +360,7 @@ button { width: fit-content; }
     }),
     files: () => ({
       "ui/authorize.html": `<!doctype html>
-<html lang="en"><head><meta charset="UTF-8" /><title>Authorize</title></head>
+<html lang="en-US"><head><meta charset="UTF-8" /><title>Authorize</title></head>
 <body><p id="status"></p><button id="disconnect" type="button">Disconnect</button><button id="authorize" type="button">Authorize</button><script type="module" src="./authorize.js"></script></body></html>
 `,
       "ui/authorize.js": `const view = window.spirit.view;

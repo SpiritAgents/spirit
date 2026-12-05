@@ -39,9 +39,9 @@ async function writeUserRegistryEntries(
           name: entryName,
           version: "1.0.0",
           source: `./extensions/${entryName}`,
-          defaultLocale: "en",
+          defaultLocale: "en-US",
           messages: {
-            en: {
+            "en-US": {
               metadata: { displayName: entryDisplayName, description: `${entryName} extension.` },
             },
           },
@@ -82,9 +82,9 @@ async function importPersonalExtension(
         name,
         version: "1.0.0",
         sourceId: "self-declared",
-        defaultLocale: "en",
+        defaultLocale: "en-US",
         messages: {
-          en: {
+          "en-US": {
             metadata: { displayName: displayName ?? name, description: `${name} extension.` },
           },
         },
@@ -128,7 +128,7 @@ test("readMarketplaceCatalog merges every configured source", async () => {
     // The merged catalog sorts globally by display name, not by source order
     // (Personal precedes user sources, yet "Alpha User" precedes "Zebra Personal").
     const displayOrder = items.map((item) =>
-      localizeExtensionText(item.entry, item.entry.displayName, "en"),
+      localizeExtensionText(item.entry, item.entry.displayName, "en-US"),
     );
     assert.ok(
       displayOrder.indexOf("Alpha User") < displayOrder.indexOf("Zebra Personal"),
@@ -158,7 +158,7 @@ test("readMarketplaceCatalogForSource sorts by display name, not file order", as
 
     const { items } = await readMarketplaceCatalogForSource(context, source);
     assert.deepEqual(
-      items.map((item) => localizeExtensionText(item.entry, item.entry.displayName, "en")),
+      items.map((item) => localizeExtensionText(item.entry, item.entry.displayName, "en-US")),
       ["Alpha User", "Zebra User"],
     );
   } finally {
@@ -185,7 +185,7 @@ test("readMarketplaceCatalogForSource lists featured entries first", async () =>
 
     const { items } = await readMarketplaceCatalogForSource(context, source);
     assert.deepEqual(
-      items.map((item) => localizeExtensionText(item.entry, item.entry.displayName, "en")),
+      items.map((item) => localizeExtensionText(item.entry, item.entry.displayName, "en-US")),
       ["Zebra User", "Alpha User"],
     );
   } finally {

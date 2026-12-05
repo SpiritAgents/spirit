@@ -1,4 +1,4 @@
-import { matchLocaleTag } from "@spiritagent/i18n";
+import { isValidLanguage } from "@spiritagent/i18n";
 import {
   readExtensionMessage,
   type ExtensionLocalization,
@@ -9,8 +9,10 @@ export function resolveExtensionLocalizationLocale(
   localization: ExtensionLocalization,
   locale: string | undefined,
 ): string {
-  const matched = locale ? matchLocaleTag(locale) : undefined;
-  return matched && localization.messages[matched] ? matched : localization.defaultLocale;
+  const normalized = locale?.trim();
+  return normalized && isValidLanguage(normalized) && localization.messages[normalized]
+    ? normalized
+    : localization.defaultLocale;
 }
 
 export function localizeExtensionText(

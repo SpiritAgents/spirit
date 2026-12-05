@@ -85,12 +85,15 @@ test("the built-in GitHub metadata localizes its description and contributions",
   const index = await readBuiltInMarketplaceIndex();
   const github = index.extensions.find((entry) => entry.name === "github");
   assert.ok(github);
-  assert.equal(readExtensionMessage(github, github.description, "zh-CN"), "处理拉取请求与自动化。");
+  assert.equal(
+    readExtensionMessage(github, github.description, "zh-Hans-CN"),
+    "处理拉取请求与自动化。",
+  );
   const triggers = github.manifest.contributes?.automationTriggers;
   assert.ok(Array.isArray(triggers));
   const trigger = triggers[0] as { description: { message: string } };
   assert.equal(
-    readExtensionMessage(github, trigger.description, "zh-CN"),
+    readExtensionMessage(github, trigger.description, "zh-Hans-CN"),
     "接收仓库中新拉取请求或问题。",
   );
 });
@@ -117,10 +120,10 @@ test("Browser is default-installed, localized, and honors removal tombstones", a
   assert.ok(browser);
   assert.equal(browser.defaultInstalled, true);
   assert.equal(browser.icon, "extensions/browser/icon.svg");
-  assert.equal(readExtensionMessage(browser, browser.displayName, "en"), "Browser");
-  assert.equal(readExtensionMessage(browser, browser.description, "en"), "Browse the web.");
-  assert.equal(readExtensionMessage(browser, browser.displayName, "zh-CN"), "浏览器");
-  assert.equal(readExtensionMessage(browser, browser.description, "zh-CN"), "浏览网页。");
+  assert.equal(readExtensionMessage(browser, browser.displayName, "en-US"), "Browser");
+  assert.equal(readExtensionMessage(browser, browser.description, "en-US"), "Browse the web.");
+  assert.equal(readExtensionMessage(browser, browser.displayName, "zh-Hans-CN"), "浏览器");
+  assert.equal(readExtensionMessage(browser, browser.description, "zh-Hans-CN"), "浏览网页。");
 
   const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-browser-default-"));
   try {
@@ -190,7 +193,7 @@ test("Exa is an opt-in built-in that contributes only its keyless-or-authorized 
   assert.ok(exa);
   assert.equal(exa.defaultInstalled, false);
   assert.equal(exa.icon, "extensions/exa/icon.svg");
-  assert.equal(readExtensionMessage(exa, exa.description, "zh-CN"), "搜索与抓取。");
+  assert.equal(readExtensionMessage(exa, exa.description, "zh-Hans-CN"), "搜索与抓取。");
   assert.deepEqual(Object.keys(exa.manifest.contributes ?? {}).sort(), [
     "authorizations",
     "mcp",
@@ -416,7 +419,7 @@ test("Linear is an opt-in built-in that contributes only its authorized MCP serv
   assert.ok(linear);
   assert.equal(linear.defaultInstalled, false);
   assert.equal(linear.icon, "extensions/linear/icon.svg");
-  assert.equal(readExtensionMessage(linear, linear.description, "zh-CN"), "处理议题与项目。");
+  assert.equal(readExtensionMessage(linear, linear.description, "zh-Hans-CN"), "处理议题与项目。");
   assert.deepEqual(Object.keys(linear.manifest.contributes ?? {}).sort(), [
     "authorizations",
     "mcp",
@@ -454,7 +457,10 @@ test("Notion is an opt-in built-in that contributes only its authorized MCP serv
   assert.ok(notion);
   assert.equal(notion.defaultInstalled, false);
   assert.equal(notion.icon, "extensions/notion/icon.svg");
-  assert.equal(readExtensionMessage(notion, notion.description, "zh-CN"), "处理页面与数据库。");
+  assert.equal(
+    readExtensionMessage(notion, notion.description, "zh-Hans-CN"),
+    "处理页面与数据库。",
+  );
   assert.deepEqual(Object.keys(notion.manifest.contributes ?? {}).sort(), [
     "authorizations",
     "mcp",
@@ -492,7 +498,10 @@ test("Vercel is an opt-in built-in that contributes only its authorized MCP serv
   assert.ok(vercel);
   assert.equal(vercel.defaultInstalled, false);
   assert.equal(vercel.icon, "extensions/vercel/icon.svg");
-  assert.equal(readExtensionMessage(vercel, vercel.description, "zh-CN"), "处理项目、部署与日志。");
+  assert.equal(
+    readExtensionMessage(vercel, vercel.description, "zh-Hans-CN"),
+    "处理项目、部署与日志。",
+  );
   assert.deepEqual(Object.keys(vercel.manifest.contributes ?? {}).sort(), [
     "authorizations",
     "mcp",
@@ -527,7 +536,7 @@ test("Vercel is an opt-in built-in that contributes only its authorized MCP serv
 test("installed GitHub manifests follow the manager's current locale", async () => {
   const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-github-locale-switch-"));
   try {
-    let locale = "en";
+    let locale = "en-US";
     const manager = createHostExtensionManager({
       spiritDataDir,
       hostKind: "desktop",

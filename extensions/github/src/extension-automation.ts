@@ -3,7 +3,7 @@ import type {
   AutomationTriggerProvider,
   AutomationTriggerMenuItem,
 } from "@spiritagent/automations/trigger-provider";
-import { matchLocaleTag } from "@spiritagent/i18n";
+import { FALLBACK_LANGUAGE, isValidLanguage } from "@spiritagent/i18n";
 import { resources } from "./locales.js";
 import { getRepositoryPermissions } from "./repository-permissions.js";
 import { pollGitHubAutomationTriggerProvider } from "./extension-poller.js";
@@ -24,7 +24,8 @@ function parseConfig(value: Record<string, unknown>) {
   return { owner, repo, event };
 }
 function labels(locale?: string) {
-  return resources[matchLocaleTag(locale ?? "en") ?? "en"].translation.automations.trigger;
+  const resolved = locale && isValidLanguage(locale) ? locale : FALLBACK_LANGUAGE;
+  return resources[resolved].translation.automations.trigger;
 }
 
 export function createGitHubAutomationProvider(

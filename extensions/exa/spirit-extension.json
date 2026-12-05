@@ -3,7 +3,7 @@
   "sourceId": "built-in",
   "name": "exa",
   "version": "1.0.0",
-  "defaultLocale": "en",
+  "defaultLocale": "en-US",
   "displayName": { "message": "metadata.displayName" },
   "description": { "message": "metadata.description" },
   "icon": ".spirit/icon.svg",

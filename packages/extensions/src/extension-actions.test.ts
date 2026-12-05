@@ -401,9 +401,9 @@ test("link handlers accept http://* and https://* scheme wildcards", async () =>
         sourceId: "personal",
         name: "browser-ext",
         version: "1.0.0",
-        defaultLocale: "en",
+        defaultLocale: "en-US",
         messages: {
-          en: {
+          "en-US": {
             metadata: { displayName: "Browser", description: "Browse" },
             tabs: { main: { name: "Browser" } },
           },
