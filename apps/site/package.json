@@ -2,6 +2,7 @@
   "name": "@spiritagent/site",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "node ../../packages/product/scripts/run-quality.mjs dev pnpm run dev:run",
