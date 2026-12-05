@@ -9,6 +9,7 @@ import {
   DESKTOP_COMPOSER_EDGE,
   DESKTOP_ELEVATION_SHADOW_SM,
   desktopComposerSurfaceBackdropClass,
+  desktopFloatingComposerSurfaceBackdropClass,
 } from "@/lib/desktop-translucency-surface";
 import { cn } from "@/lib/utils";
 
@@ -16,6 +17,9 @@ type ComposerTodoCardProps = {
   todos: ConversationTodoSnapshot;
   sessionKey: string;
   useTranslucency?: boolean;
+  surfaceAppearance?: "default" | "floating-frosted";
+  /** Omit the bottom border when sitting flush on top of a frosted composer to avoid a double-alpha seam. */
+  dockedFlush?: boolean;
 };
 
 /**
@@ -65,6 +69,8 @@ export function ComposerTodoCard({
   todos,
   sessionKey,
   useTranslucency = false,
+  surfaceAppearance = "default",
+  dockedFlush = false,
 }: ComposerTodoCardProps) {
   const expansionKey = `${sessionKey}\u0000${todos.items.length}`;
   const readExpanded = () => {
@@ -120,8 +126,11 @@ export function ComposerTodoCard({
       className={cn(
         "overflow-hidden rounded-t-2xl rounded-b-none transition-[max-height] duration-300 ease-out",
         DESKTOP_COMPOSER_EDGE,
+        dockedFlush && "border-b-0",
         DESKTOP_ELEVATION_SHADOW_SM,
-        desktopComposerSurfaceBackdropClass(useTranslucency),
+        surfaceAppearance === "floating-frosted"
+          ? desktopFloatingComposerSurfaceBackdropClass(useTranslucency)
+          : desktopComposerSurfaceBackdropClass(useTranslucency),
       )}
     >
       <button

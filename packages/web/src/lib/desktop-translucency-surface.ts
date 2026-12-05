@@ -10,10 +10,13 @@ export {
   DESKTOP_COMPOSER_SURFACE_TRANSLUCENCY_TINT,
   DESKTOP_COMPOSER_SURFACE_TRANSLUCENCY_TINT as DESKTOP_COMPOSER_SURFACE_SOLID,
   DESKTOP_ELEVATION_SHADOW_SM,
+  DESKTOP_FLOATING_COMPOSER_SURFACE_TRANSLUCENCY_BACKDROP,
   DESKTOP_OVERLAY_LIGHT_SHADOW,
   DESKTOP_REDUCED_TRANSPARENCY_OPAQUE_CLASS,
   desktopComposerChipSurfaceClass,
   desktopComposerSurfaceBackdropClass,
+  desktopFloatingComposerChipSurfaceClass,
+  desktopFloatingComposerSurfaceBackdropClass,
 } from "@spiritagent/ui/chrome";
 
 /** Sidebar: a light tint under translucency so the system material stays legible. */

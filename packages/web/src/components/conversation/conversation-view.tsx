@@ -43,6 +43,7 @@ import type { MessageQuoteAttachment } from "@spiritagent/ui/composer";
 import type { ActiveSkillSlashQuery, SkillSlashSuggestion } from "@spiritagent/ui/composer";
 import type { ComposerLocalFileAttachmentView } from "@spiritagent/ui/composer";
 import { cn } from "@/lib/utils";
+import { useWorkspaceToolsChromeFullScreen } from "@/contexts/workspace-tools-chrome-context";
 import type {
   ConversationMessageSnapshot,
   DesktopSnapshot,
@@ -335,6 +336,7 @@ export function ConversationView({
 }: ConversationViewProps) {
   const { t } = useTranslation();
   const split = useConversationSplit();
+  const workspaceToolsFullScreen = useWorkspaceToolsChromeFullScreen();
   const conversationScrollAreaRef = useRef<ComponentRef<typeof ScrollArea>>(null);
   const conversationScrollBodyRef = useRef<HTMLDivElement | null>(null);
   const conversationSendSpacerRef = useRef<HTMLDivElement | null>(null);
@@ -728,6 +730,8 @@ export function ConversationView({
         ) : null}
         <div
           data-spirit-surface="conversation-drop-host"
+          aria-hidden={workspaceToolsFullScreen}
+          inert={workspaceToolsFullScreen}
           className="relative flex min-h-0 min-w-0 flex-1 flex-col"
         >
           <div

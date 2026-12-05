@@ -1,4 +1,5 @@
 export * from "./composer-surface.js";
+export * from "./composer-pill-multiline.js";
 export * from "./composer-rich-input.js";
 export * from "./composer-add-context-menu.js";
 export * from "./composer-local-file-strip.js";

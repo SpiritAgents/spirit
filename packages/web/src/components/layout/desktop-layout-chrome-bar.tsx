@@ -361,6 +361,8 @@ export function DesktopLayoutChromeBar({
           // The full-screen tools panel covers the conversation column; fade the breadcrumb out for
           // the same 300ms instead of letting the column's overflow clip it mid-flight.
           <div
+            aria-hidden={workspaceToolsFullScreen}
+            inert={workspaceToolsFullScreen}
             className={cn(
               "flex min-w-0 flex-1 items-center",
               "transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
@@ -387,6 +389,8 @@ export function DesktopLayoutChromeBar({
         // Covered by the full-screen tools panel: fade the pane menu and workspace toggle out with
         // the same 300ms curve (and keep them unfocusable) until the reverse flight starts.
         <div
+          aria-hidden={workspaceToolsFullScreen}
+          inert={workspaceToolsFullScreen}
           className={cn(
             "flex shrink-0 items-center gap-1",
             "transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",

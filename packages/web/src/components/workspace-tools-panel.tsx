@@ -38,6 +38,7 @@ import { WorkspaceGitTab } from "@/components/workspace-git-tab";
 import { WorkspaceTerminalTab } from "@/components/workspace-terminal-tab";
 import { WorkspaceTaskTerminalTab } from "@/components/workspace-task-terminal-tab";
 import { WorkspaceToolTabChip } from "@/components/workspace-tool-tab-chip";
+import { WorkspaceToolsFloatingComposer } from "@/components/workspace-tools-floating-composer";
 import { ExtensionTabHost } from "@/components/extension-tab-host";
 import { ExtensionTabIcon } from "@/components/extension-tab-icon";
 import {
@@ -319,12 +320,12 @@ function WorkspaceToolsDockShell({
   const latestWidthPxRef = useRef(0);
 
   useEffect(() => {
-    if (!open || !consumeFocusWorkspaceToolsPanelOnOpen()) {
+    if ((!open && !fullScreen) || !consumeFocusWorkspaceToolsPanelOnOpen()) {
       return;
     }
     asideRef.current?.focus({ preventScroll: true });
     setWorkspacePanelRegionActive(true);
-  }, [open]);
+  }, [open, fullScreen]);
   const [viewportMaxWidthPx, setViewportMaxWidthPx] = useState(computeWorkspaceToolsMaxWidthPx);
   const maxWidthPx = maxWidthPxProp ?? viewportMaxWidthPx;
   const widthPx = Math.min(
@@ -1337,6 +1338,10 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
             </div>
           </div>
         ) : null}
+        <WorkspaceToolsFloatingComposer
+          visible={workspaceToolsFullScreen && visibleTabs.length > 0}
+          useTranslucency={useTranslucency}
+        />
       </div>
 
       <AlertDialog

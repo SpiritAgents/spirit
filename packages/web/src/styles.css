@@ -255,9 +255,291 @@ html.spirit-desktop-darwin-fullscreen [data-workspace-tools-pinned-new-thread] {
   transition: margin-left 300ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Fullscreen right-panel floating composer: slides up from below the bottom edge and retracts
+ * off-screen on the exact Sidebar / workspace-tools 300ms curve. Only transform (never opacity)
+ * animates so CSS backdrop-filter composites cleanly on every frame. */
+[data-spirit-surface="workspace-tools-floating-composer"] {
+  transform: translate3d(0, calc(100% + 2rem), 0);
+  visibility: hidden;
+  transition:
+    transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0ms linear 300ms;
+}
+
+[data-spirit-surface="workspace-tools-floating-composer"][data-visible="true"] {
+  transform: translate3d(0, 0, 0);
+  visibility: visible;
+  transition:
+    transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0ms linear 0ms;
+}
+
+/* Liquid Glass collapse/expand morph for the fullscreen floating composer.
+ * The frosted glass shell stays a single DOM entity at opacity: 1 throughout (no ancestor opacity
+ * animation, no filter: blur) so backdrop-filter never drops frames. Transitions only activate
+ * during collapsing/expanding phases; settled expanded mode keeps instant single-line <-> multiline snaps. */
+[data-spirit-surface="workspace-tools-floating-composer"] [data-spirit-surface="composer-surface"] {
+  margin-inline: auto;
+}
+
+/* Keep the visible glass shell interactive while open (including mid-collapse) so clicks on the
+ * shrinking shell reverse into expand instead of falling through to workspace controls underneath. */
+[data-spirit-surface="workspace-tools-floating-composer"][data-visible="true"]
+  [data-spirit-surface="composer-surface"] {
+  pointer-events: auto;
+}
+
+[data-spirit-surface="workspace-tools-floating-composer"][data-visible="true"]
+  [data-spirit-surface="composer-surface"][data-morph-phase="collapsing"],
+[data-spirit-surface="workspace-tools-floating-composer"][data-visible="true"]
+  [data-spirit-surface="composer-surface"][data-morph-phase="collapsed"] {
+  cursor: pointer;
+}
+
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-spirit-surface="composer-surface"][data-morph-phase="collapsing"],
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-spirit-surface="composer-surface"][data-morph-phase="expanding"] {
+  transition:
+    width 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 340ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-spirit-surface="composer-surface"][data-morph-phase="collapsing"],
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-spirit-surface="composer-surface"][data-morph-phase="collapsed"] {
+  border-radius: 20px;
+}
+
+/* Subtle border emphasis when hovering or keyboard-focusing the collapsed indicator bar hit zone. */
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-floating-composer-shell-wrap]:has([data-spirit-action="expand-floating-composer"]:hover)
+  [data-spirit-surface="composer-surface"][data-morph-phase="collapsed"],
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-floating-composer-shell-wrap]:has(
+    [data-spirit-action="expand-floating-composer"]:focus-visible
+  )
+  [data-spirit-surface="composer-surface"][data-morph-phase="collapsed"] {
+  border-color: var(--composer-edge-hover);
+}
+
+/* Use the standalone CSS `scale` property (not `transform`) so it composes cleanly alongside
+ * Tailwind v4's `translate` (`-translate-x-1/2`) centering on `[data-composer-content-layer]`. */
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-spirit-surface="composer-surface"][data-morph-phase="collapsing"]
+  > [data-composer-content-layer],
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-spirit-surface="composer-surface"][data-morph-phase="collapsed"]
+  > [data-composer-content-layer] {
+  opacity: 0;
+  scale: 0.985;
+  transition:
+    opacity 100ms ease-out 0ms,
+    scale 100ms ease-out 0ms;
+}
+
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-spirit-surface="composer-surface"][data-morph-phase="expanding"]
+  > [data-composer-content-layer] {
+  opacity: 1;
+  scale: 1;
+  transition:
+    opacity 150ms ease-out 110ms,
+    scale 150ms ease-out 110ms;
+}
+
+/* Changes badge: glides toward the Composer center as inner copy vanishes, dissolves on contact; reverses on expand. */
+[data-spirit-surface="workspace-tools-floating-composer"] [data-floating-changes-shell] {
+  transform-origin: center center;
+}
+
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-floating-changes-shell][data-morph-collapsed="true"] {
+  transform: translate3d(
+      var(--floating-changes-pull-x, 220px),
+      var(--floating-changes-pull-y, 24px),
+      0
+    )
+    scale(0.72);
+  opacity: 0;
+  transition:
+    transform 240ms cubic-bezier(0.32, 0, 0.2, 1) 0ms,
+    opacity 110ms ease-in 110ms;
+}
+
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-floating-changes-shell][data-morph-collapsed="true"]
+  [data-spirit-surface="composer-changes-card"]
+  > * {
+  opacity: 0;
+  transition: opacity 90ms ease-out 0ms;
+}
+
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-floating-changes-shell][data-morph-collapsed="false"][data-morph-active="true"] {
+  transform: translate3d(0, 0, 0) scale(1);
+  opacity: 1;
+  transition:
+    transform 300ms cubic-bezier(0.22, 1, 0.36, 1) 40ms,
+    opacity 130ms ease-out 50ms;
+}
+
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-floating-changes-shell][data-morph-collapsed="false"][data-morph-active="true"]
+  [data-spirit-surface="composer-changes-card"]
+  > * {
+  opacity: 1;
+  transition: opacity 130ms ease-out 140ms;
+}
+
+/* Docked TODOs card: content fades first, then folds downward into the Composer's top seam; reverses on expand. */
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-spirit-layout="floating-composer-todo-dock"] {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-spirit-layout="floating-composer-todo-dock"][data-morph-collapsed="true"] {
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 220ms cubic-bezier(0.22, 1, 0.36, 1) 25ms;
+}
+
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-spirit-layout="floating-composer-todo-dock"][data-morph-collapsed="true"]
+  [data-spirit-surface="composer-todo-card"] {
+  opacity: 0;
+  transition: opacity 90ms ease-in 140ms;
+}
+
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-spirit-layout="floating-composer-todo-dock"][data-morph-collapsed="true"]
+  [data-spirit-surface="composer-todo-card"]
+  > * {
+  opacity: 0;
+  transition: opacity 90ms ease-out 0ms;
+}
+
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-spirit-layout="floating-composer-todo-dock"][data-morph-collapsed="false"][data-morph-active="true"] {
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 260ms cubic-bezier(0.22, 1, 0.36, 1) 80ms;
+}
+
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-spirit-layout="floating-composer-todo-dock"][data-morph-collapsed="false"][data-morph-active="true"]
+  [data-spirit-surface="composer-todo-card"] {
+  opacity: 1;
+  transition: opacity 110ms ease-out 70ms;
+}
+
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-spirit-layout="floating-composer-todo-dock"][data-morph-collapsed="false"][data-morph-active="true"]
+  [data-spirit-surface="composer-todo-card"]
+  > * {
+  opacity: 1;
+  transition: opacity 140ms ease-out 160ms;
+}
+
+/* Pending Approval & Ask Questions cards: content fades first, then height smoothly folds down into Composer; reverses on expand. */
+[data-spirit-surface="workspace-tools-floating-composer"] [data-floating-blocking-dock] {
+  display: grid;
+  grid-template-rows: 1fr;
+  margin-bottom: 0.5rem;
+  transform-origin: bottom center;
+}
+
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-floating-blocking-dock][data-morph-collapsed="true"] {
+  grid-template-rows: 0fr;
+  margin-bottom: 0;
+  transform: translate3d(0, 10px, 0) scale(0.96);
+  transition:
+    grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1) 20ms,
+    margin-bottom 240ms cubic-bezier(0.22, 1, 0.36, 1) 20ms,
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1) 20ms;
+}
+
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-floating-blocking-dock][data-morph-collapsed="true"]
+  [data-spirit-surface="pending-approval-card"],
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-floating-blocking-dock][data-morph-collapsed="true"]
+  [data-spirit-surface="pending-questions-card"] {
+  opacity: 0;
+  transition: opacity 100ms ease-in 150ms;
+}
+
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-floating-blocking-dock][data-morph-collapsed="true"]
+  [data-spirit-surface="pending-approval-card"]
+  > *,
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-floating-blocking-dock][data-morph-collapsed="true"]
+  [data-spirit-surface="pending-questions-card"]
+  > * {
+  opacity: 0;
+  transition: opacity 100ms ease-out 0ms;
+}
+
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-floating-blocking-dock][data-morph-collapsed="false"][data-morph-active="true"] {
+  grid-template-rows: 1fr;
+  margin-bottom: 0.5rem;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1) 80ms,
+    margin-bottom 280ms cubic-bezier(0.22, 1, 0.36, 1) 80ms,
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1) 80ms;
+}
+
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-floating-blocking-dock][data-morph-collapsed="false"][data-morph-active="true"]
+  [data-spirit-surface="pending-approval-card"],
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-floating-blocking-dock][data-morph-collapsed="false"][data-morph-active="true"]
+  [data-spirit-surface="pending-questions-card"] {
+  opacity: 1;
+  transition: opacity 110ms ease-out 70ms;
+}
+
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-floating-blocking-dock][data-morph-collapsed="false"][data-morph-active="true"]
+  [data-spirit-surface="pending-approval-card"]
+  > *,
+[data-spirit-surface="workspace-tools-floating-composer"]
+  [data-floating-blocking-dock][data-morph-collapsed="false"][data-morph-active="true"]
+  [data-spirit-surface="pending-questions-card"]
+  > * {
+  opacity: 1;
+  transition: opacity 150ms ease-out 170ms;
+}
+
+/* Respect Spirit's resolved reduce-motion class (system / on / off) so CSS matches prefersReducedMotion(). */
+html.spirit-reduce-motion {
+  [data-spirit-surface="workspace-tools-floating-composer"],
+  [data-spirit-surface="workspace-tools-floating-composer"][data-visible="true"],
+  [data-spirit-surface="workspace-tools-floating-composer"]
+    [data-spirit-surface="composer-surface"],
+  [data-spirit-surface="workspace-tools-floating-composer"] [data-composer-content-layer],
+  [data-spirit-surface="workspace-tools-floating-composer"] [data-floating-changes-shell],
+  [data-spirit-surface="workspace-tools-floating-composer"] [data-floating-changes-shell] *,
+  [data-spirit-surface="workspace-tools-floating-composer"]
+    [data-spirit-layout="floating-composer-todo-dock"],
+  [data-spirit-surface="workspace-tools-floating-composer"]
+    [data-spirit-layout="floating-composer-todo-dock"]
+    *,
+  [data-spirit-surface="workspace-tools-floating-composer"] [data-floating-blocking-dock],
+  [data-spirit-surface="workspace-tools-floating-composer"] [data-floating-blocking-dock] * {
+    transition: none !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-spirit-surface="workspace-tool-tabs"] {
-    transition: none;
+    transition: none !important;
   }
 }
 
