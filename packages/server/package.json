@@ -20,7 +20,11 @@
   "types": "./dist/src/protocol/index.d.ts",
   "exports": {
     ".": "./dist/src/protocol/index.js",
-    "./client": "./dist/src/client.js"
+    "./client": "./dist/src/client.js",
+    "./runtime-factory": {
+      "types": "./dist/src/runtime-factory.d.ts",
+      "default": "./dist/src/runtime-factory.js"
+    }
   },
   "publishConfig": {
     "access": "public"

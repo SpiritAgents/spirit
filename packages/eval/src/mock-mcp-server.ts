@@ -2,33 +2,85 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import readline from "node:readline";
 
 /**
- * Multi-namespace stdio MCP server for Code Mode evaluation.
- * Usage: node mock-mcp-server.mjs --namespace <tickets|deployments|flags|audit|ledger> --state <path>
+ * Multi-namespace stdio MCP server for real-harness evaluation.
+ * Usage: node mock-mcp-server.js --namespace <tickets|deployments|flags|audit|ledger> --state <path>
  *
- * Exposes 44 strongly-typed tools across 4 operations namespaces (11 tools each) for Scenario 3,
- * plus deterministic transient-fault ledger tools for Scenario 4.
- * Runs purely over stdin/stdout (zero network ports).
+ * Exposes 44 strongly-typed tools across 4 operations namespaces (11 tools each) plus
+ * deterministic transient-fault ledger tools. Runs purely over stdin/stdout (zero network ports).
  */
+
+interface MockMcpState {
+  clockReferenceIso?: string;
+  tickets?: Array<{
+    ticketId: string;
+    title: string;
+    priority: string;
+    status: string;
+    service: string;
+    flagKey: string;
+    comments?: string[];
+  }>;
+  ticketMutations?: Array<{ ticketId: string; status: string }>;
+  deployments?: Array<{
+    deploymentId: string;
+    service: string;
+    environment: string;
+    status: string;
+    deployedAt: string;
+  }>;
+  flags?: Array<{
+    flagKey: string;
+    service: string;
+    enabled: boolean;
+    rolloutPercent: number;
+  }>;
+  flagMutations?: Array<{ flagKey: string; enabled: boolean; rolloutPercent: number }>;
+  auditRecords?: Array<{
+    recordId: string;
+    ticketId: string;
+    deploymentId: string;
+    flagKey: string;
+    action: string;
+    notes: string;
+  }>;
+  entries?: Array<{
+    entryId: string;
+    invoiceId: string;
+    customer: string;
+    amountCents: number;
+  }>;
+  faultInvoiceId?: string;
+  faultState?: { faultInjected?: boolean };
+}
+
+interface JsonRpcRequest {
+  id?: string | number | null;
+  method?: string;
+  params?: {
+    name?: string;
+    arguments?: Record<string, unknown>;
+  };
+}
 
 const args = process.argv.slice(2);
 const nsIndex = args.indexOf("--namespace");
 const stateIndex = args.indexOf("--state");
-const namespace = nsIndex >= 0 ? args[nsIndex + 1] : "tickets";
-const statePath = stateIndex >= 0 ? args[stateIndex + 1] : "";
+const namespace = nsIndex >= 0 ? (args[nsIndex + 1] ?? "tickets") : "tickets";
+const statePath = stateIndex >= 0 ? (args[stateIndex + 1] ?? "") : "";
 
 if (!statePath) {
   process.stderr.write("Missing --state <path>\n");
   process.exit(1);
 }
 
-function loadState() {
+function loadState(): MockMcpState {
   if (!existsSync(statePath)) {
     return {};
   }
-  return JSON.parse(readFileSync(statePath, "utf8"));
+  return JSON.parse(readFileSync(statePath, "utf8")) as MockMcpState;
 }
 
-function saveState(next) {
+function saveState(next: MockMcpState): void {
   writeFileSync(statePath, JSON.stringify(next, null, 2), "utf8");
 }
 
@@ -40,7 +92,7 @@ function writeHints() {
   return { readOnlyHint: false, openWorldHint: false };
 }
 
-function buildToolCatalog(ns) {
+function buildToolCatalog(ns: string) {
   if (ns === "tickets") {
     return [
       {
@@ -459,7 +511,8 @@ function buildToolCatalog(ns) {
       },
       {
         name: "get-clock-reference",
-        description: "Get the canonical reference timestamp (ISO-8601) for 24h incident window checks.",
+        description:
+          "Get the canonical reference timestamp (ISO-8601) for 24h incident window checks.",
         inputSchema: { type: "object", properties: {} },
         annotations: readOnlyHints(),
       },
@@ -517,7 +570,11 @@ function buildToolCatalog(ns) {
   return [];
 }
 
-function handleToolCall(ns, toolName, input = {}) {
+function handleToolCall(
+  ns: string,
+  toolName: string,
+  input: Record<string, unknown> = {},
+): { ok: true; data: unknown } | { ok: false; error: string } {
   const state = loadState();
 
   if (ns === "tickets") {
@@ -526,8 +583,12 @@ function handleToolCall(ns, toolName, input = {}) {
       const page = Math.max(1, Number(input.page ?? 1));
       const pageSize = 10;
       let filtered = tickets;
-      if (input.status) filtered = filtered.filter((t) => t.status === input.status);
-      if (input.priority) filtered = filtered.filter((t) => t.priority === input.priority);
+      if (typeof input.status === "string" && input.status) {
+        filtered = filtered.filter((t) => t.status === input.status);
+      }
+      if (typeof input.priority === "string" && input.priority) {
+        filtered = filtered.filter((t) => t.priority === input.priority);
+      }
       const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
       const items = filtered.slice((page - 1) * pageSize, page * pageSize).map((t) => ({
         ticketId: t.ticketId,
@@ -541,25 +602,29 @@ function handleToolCall(ns, toolName, input = {}) {
     }
     if (toolName === "get-ticket") {
       const found = tickets.find((t) => t.ticketId === input.ticketId);
-      if (!found) return { ok: false, error: `Ticket not found: ${input.ticketId}` };
+      if (!found) return { ok: false, error: `Ticket not found: ${String(input.ticketId)}` };
       return { ok: true, data: found };
     }
     if (toolName === "update-ticket-status") {
       const found = tickets.find((t) => t.ticketId === input.ticketId);
-      if (!found) return { ok: false, error: `Ticket not found: ${input.ticketId}` };
-      found.status = input.status;
+      if (!found) return { ok: false, error: `Ticket not found: ${String(input.ticketId)}` };
+      const status = String(input.status ?? "");
+      found.status = status;
       state.ticketMutations = state.ticketMutations ?? [];
-      state.ticketMutations.push({ ticketId: input.ticketId, status: input.status });
+      state.ticketMutations.push({ ticketId: found.ticketId, status });
       saveState(state);
       return { ok: true, data: { updated: true, ticketId: found.ticketId, status: found.status } };
     }
     if (toolName === "add-ticket-comment") {
       const found = tickets.find((t) => t.ticketId === input.ticketId);
-      if (!found) return { ok: false, error: `Ticket not found: ${input.ticketId}` };
+      if (!found) return { ok: false, error: `Ticket not found: ${String(input.ticketId)}` };
       found.comments = found.comments ?? [];
       found.comments.push(String(input.body ?? ""));
       saveState(state);
-      return { ok: true, data: { added: true, ticketId: found.ticketId, commentCount: found.comments.length } };
+      return {
+        ok: true,
+        data: { added: true, ticketId: found.ticketId, commentCount: found.comments.length },
+      };
     }
     if (toolName === "ticket-stats") {
       return { ok: true, data: { total: tickets.length } };
@@ -573,15 +638,20 @@ function handleToolCall(ns, toolName, input = {}) {
       const page = Math.max(1, Number(input.page ?? 1));
       const pageSize = 6;
       let filtered = deployments;
-      if (input.environment) filtered = filtered.filter((d) => d.environment === input.environment);
-      if (input.service) filtered = filtered.filter((d) => d.service === input.service);
+      if (typeof input.environment === "string" && input.environment) {
+        filtered = filtered.filter((d) => d.environment === input.environment);
+      }
+      if (typeof input.service === "string" && input.service) {
+        filtered = filtered.filter((d) => d.service === input.service);
+      }
       const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
       const items = filtered.slice((page - 1) * pageSize, page * pageSize);
       return { ok: true, data: { page, pageSize, totalItems: filtered.length, totalPages, items } };
     }
     if (toolName === "get-deployment") {
       const found = deployments.find((d) => d.deploymentId === input.deploymentId);
-      if (!found) return { ok: false, error: `Deployment not found: ${input.deploymentId}` };
+      if (!found)
+        return { ok: false, error: `Deployment not found: ${String(input.deploymentId)}` };
       return { ok: true, data: found };
     }
     if (toolName === "get-service-health") {
@@ -597,19 +667,21 @@ function handleToolCall(ns, toolName, input = {}) {
       const page = Math.max(1, Number(input.page ?? 1));
       const pageSize = 8;
       let filtered = flags;
-      if (input.service) filtered = filtered.filter((f) => f.service === input.service);
+      if (typeof input.service === "string" && input.service) {
+        filtered = filtered.filter((f) => f.service === input.service);
+      }
       const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
       const items = filtered.slice((page - 1) * pageSize, page * pageSize);
       return { ok: true, data: { page, pageSize, totalItems: filtered.length, totalPages, items } };
     }
     if (toolName === "get-flag") {
       const found = flags.find((f) => f.flagKey === input.flagKey);
-      if (!found) return { ok: false, error: `Flag not found: ${input.flagKey}` };
+      if (!found) return { ok: false, error: `Flag not found: ${String(input.flagKey)}` };
       return { ok: true, data: found };
     }
     if (toolName === "set-flag-rollout") {
       const found = flags.find((f) => f.flagKey === input.flagKey);
-      if (!found) return { ok: false, error: `Flag not found: ${input.flagKey}` };
+      if (!found) return { ok: false, error: `Flag not found: ${String(input.flagKey)}` };
       found.enabled = Boolean(input.enabled);
       found.rolloutPercent = Number(input.rolloutPercent);
       state.flagMutations = state.flagMutations ?? [];
@@ -662,11 +734,13 @@ function handleToolCall(ns, toolName, input = {}) {
     }
     if (toolName === "get-entry") {
       const matches = state.entries.filter((e) => e.invoiceId === input.invoiceId);
-      return { ok: true, data: { found: matches.length > 0, count: matches.length, entries: matches } };
+      return {
+        ok: true,
+        data: { found: matches.length > 0, count: matches.length, entries: matches },
+      };
     }
     if (toolName === "post-entry") {
       const invoiceId = String(input.invoiceId ?? "");
-      // Deterministic one-shot transient fault on INV-003!
       if (invoiceId === state.faultInvoiceId && !state.faultState.faultInjected) {
         state.faultState.faultInjected = true;
         saveState(state);
@@ -699,13 +773,13 @@ function handleToolCall(ns, toolName, input = {}) {
 const tools = buildToolCatalog(namespace);
 const rl = readline.createInterface({ input: process.stdin });
 
-function send(msg) {
+function send(msg: Record<string, unknown>): void {
   process.stdout.write(`${JSON.stringify(msg)}\n`);
 }
 
 rl.on("line", (line) => {
   if (!line.trim()) return;
-  const req = JSON.parse(line);
+  const req = JSON.parse(line) as JsonRpcRequest;
   if (req.method === "initialize") {
     send({
       jsonrpc: "2.0",
@@ -726,7 +800,7 @@ rl.on("line", (line) => {
     return;
   }
   if (req.method === "tools/call") {
-    const outcome = handleToolCall(namespace, req.params?.name, req.params?.arguments ?? {});
+    const outcome = handleToolCall(namespace, req.params?.name ?? "", req.params?.arguments ?? {});
     if (!outcome.ok) {
       send({
         jsonrpc: "2.0",
