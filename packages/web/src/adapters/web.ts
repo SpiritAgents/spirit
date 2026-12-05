@@ -3,6 +3,7 @@ import type { ApprovalLevel, LocalFileComposerRoute, WorkLocationKind } from "..
 import type {
   AddMcpServerRequest,
   BootstrapRequest,
+  SyncLocaleRequest,
   CommitChangesRequest,
   GitHistorySnapshot,
   GitCommitMessageSnapshot,
@@ -199,6 +200,9 @@ export function createWebHostApi(): HostApi {
         rememberWebViewingSession(snapshot);
         return snapshot;
       });
+    },
+    syncLocale(request: SyncLocaleRequest) {
+      return post<DesktopSnapshot>(baseUrl, "/api/locale", request);
     },
     commitChanges(request: CommitChangesRequest) {
       return post<DesktopSnapshot>(baseUrl, "/api/git/commit", request);

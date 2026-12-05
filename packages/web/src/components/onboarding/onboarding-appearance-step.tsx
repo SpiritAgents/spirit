@@ -68,8 +68,11 @@ export function OnboardingAppearanceControls({
         <Select
           value={isLanguagePreference(settings.uiLocale) ? settings.uiLocale : SYSTEM_LANGUAGE}
           onValueChange={(value) => {
-            void changeLanguage(value);
-            void onSavePatch({ uiLocale: value });
+            void changeLanguage(value).then((committed) => {
+              if (committed) {
+                void onSavePatch({ uiLocale: value });
+              }
+            });
           }}
         >
           <SelectTrigger id="onboarding-locale" className="w-44">

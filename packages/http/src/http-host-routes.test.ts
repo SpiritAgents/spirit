@@ -196,4 +196,26 @@ describe("createDesktopHttpHost automation, extension settings, and requestId ro
       },
     ]);
   });
+
+  it("routes POST /api/locale to syncLocale with the requested locale payload", async () => {
+    const invoked: Array<{ command: string; payload: unknown }> = [];
+    const { baseUrl, headers } = await startTestHost(async (command, payload) => {
+      invoked.push({ command, payload });
+      return { ok: true, locale: (payload as { request?: { locale?: string } })?.request?.locale };
+    });
+
+    const res = await fetch(`${baseUrl}/api/locale`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ locale: "zh-CN" }),
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, locale: "zh-CN" });
+    expect(invoked).toEqual([
+      {
+        command: "syncLocale",
+        payload: { request: { locale: "zh-CN" } },
+      },
+    ]);
+  });
 });

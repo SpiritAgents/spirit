@@ -641,6 +641,16 @@ async function handleApiRequest({
     return;
   }
 
+  if (request.method === "POST" && pathname === "/api/locale") {
+    writeJson(
+      request,
+      response,
+      200,
+      await runHostCommand("syncLocale", { request: jsonBody ?? {} }),
+    );
+    return;
+  }
+
   if (request.method === "POST" && pathname === "/api/config") {
     writeJson(request, response, 200, await runHostCommand("updateConfig", { request: jsonBody }));
     return;

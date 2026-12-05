@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { applyConversationDelta } from "@/lib/live-update";
 import { runTaskByKey } from "@/lib/task-run-service";
 import { resolvePaneCanSend } from "@/lib/pane-conversation-controls";
-import i18n, { getStoredLanguagePreference } from "@/lib/i18n";
+import i18n, { getStoredLanguagePreference, registerLocaleSwitchParticipant } from "@/lib/i18n";
 import { DEFAULT_TRANSLUCENCY, parseTranslucencyPreference } from "@/lib/translucency";
 
 import type { SettingsFormState } from "@/components/settings/types";
@@ -410,6 +410,9 @@ export function useDesktopRuntime() {
   });
   const [providerCatalog, setProviderCatalog] = useState<ProviderContributionSummaryDto[]>([]);
   const [providerInstances, setProviderInstances] = useState<ProviderInspectedInstanceDto[]>([]);
+  const providerFetchSeqRef = useRef(0);
+  const localeSwitchInFlightRef = useRef(0);
+  const pendingUiLocaleRef = useRef<string | null>(null);
   const [busyAction, setBusyAction] = useState<BusyAction>("");
   const [paneWorkspaceBusySessionId, setPaneWorkspaceBusySessionId] = useState<string | null>(null);
   const [paneSendBusySessionId, setPaneSendBusySessionId] = useState<string | null>(null);
@@ -687,6 +690,8 @@ export function useDesktopRuntime() {
       options?: {
         navGeneration?: number;
         fromPaneWorkspaceSwitch?: boolean;
+        fromLocaleCommit?: boolean;
+        committedUiLocale?: string;
       },
     ) => {
       if (paneWorkspaceBusySessionIdRef.current && !options?.fromPaneWorkspaceSwitch) {
@@ -731,6 +736,21 @@ export function useDesktopRuntime() {
           }
         }
       }
+      // While a locale transition is preparing on the host, keep extension and marketplace
+      // projections pinned to the previous locale until the atomic commit frame lands.
+      if (
+        !options?.fromLocaleCommit &&
+        localeSwitchInFlightRef.current > 0 &&
+        snapshotRef.current
+      ) {
+        const previous = snapshotRef.current;
+        effectiveNext = {
+          ...effectiveNext,
+          extensionsList: previous.extensionsList,
+          marketplaceCatalogs: previous.marketplaceCatalogs,
+          marketplaceCatalogAll: previous.marketplaceCatalogAll,
+        };
+      }
       appliedSessionIdRef.current = effectiveNext.activeSession?.sessionId ?? "";
       appliedConversationRevisionRef.current = effectiveNext.conversation.revision ?? revision;
       setSnapshot(effectiveNext);
@@ -771,13 +791,26 @@ export function useDesktopRuntime() {
             ? current.translucency
             : snapshotTranslucency;
 
+        const snapshotUiLocale = next.config.uiLocale ?? getStoredLanguagePreference();
+        let uiLocale = snapshotUiLocale;
+        if (options?.committedUiLocale) {
+          pendingUiLocaleRef.current = options.committedUiLocale;
+          uiLocale = options.committedUiLocale;
+        } else if (pendingUiLocaleRef.current) {
+          if (next.config.uiLocale === pendingUiLocaleRef.current) {
+            pendingUiLocaleRef.current = null;
+          } else {
+            uiLocale = pendingUiLocaleRef.current;
+          }
+        }
+
         return {
           activeModel: effectiveNext.config.activeModel,
           imageGenerationModel: effectiveNext.config.imageGenerationModel,
           videoGenerationModel: effectiveNext.config.videoGenerationModel,
           secondaryLanguageModel: effectiveNext.config.secondaryLanguageModel,
           apiBase: activeModelProfile?.apiBase ?? current.apiBase,
-          uiLocale: next.config.uiLocale ?? getStoredLanguagePreference(),
+          uiLocale,
           apiKey: current.apiKey,
           translucency,
           systemNotifications: next.config.systemNotifications !== false,
@@ -1015,7 +1048,8 @@ export function useDesktopRuntime() {
 
       setBusyAction("bootstrap");
       try {
-        const next = await api.bootstrap(request);
+        const locale = request?.locale ?? i18n.resolvedLanguage ?? i18n.language;
+        const next = await api.bootstrap({ ...request, locale });
         if (isRemoteWebHostClient(api.kind)) {
           syncWebViewingSessionId(next.activeSession?.sessionId);
         }
@@ -1043,7 +1077,8 @@ export function useDesktopRuntime() {
       setBusyAction("bootstrap");
       try {
         stashSessionUi(snapshotRef.current);
-        const next = await api.bootstrap({ workspaceRoot, workspaceBinding: "project" });
+        const locale = i18n.resolvedLanguage ?? i18n.language;
+        const next = await api.bootstrap({ workspaceRoot, workspaceBinding: "project", locale });
         applySnapshot(next);
         restoreSessionUi(next);
         setQuestionError("");
@@ -1068,7 +1103,8 @@ export function useDesktopRuntime() {
     setBusyAction("bootstrap");
     try {
       stashSessionUi(snapshotRef.current);
-      const next = await api.bootstrap({ workspaceBinding: "none" });
+      const locale = i18n.resolvedLanguage ?? i18n.language;
+      const next = await api.bootstrap({ workspaceBinding: "none", locale });
       applySnapshot(next);
       restoreSessionUi(next);
       setQuestionError("");
@@ -1796,11 +1832,15 @@ export function useDesktopRuntime() {
       if (!api) {
         return;
       }
+      const fetchSeq = ++providerFetchSeqRef.current;
       const locale = localeOverride ?? i18n.resolvedLanguage ?? i18n.language;
       const [catalogResult, instancesResult] = await Promise.all([
         api.providerListCatalog?.({ locale }).catch(() => null),
         api.providerListInstances?.({ locale }).catch(() => null),
       ]);
+      if (fetchSeq !== providerFetchSeqRef.current) {
+        return;
+      }
       if (catalogResult?.items) {
         setProviderCatalog(catalogResult.items);
       }
@@ -1845,12 +1885,13 @@ export function useDesktopRuntime() {
       if (!syncKey) {
         return;
       }
+      const fetchSeq = ++providerFetchSeqRef.current;
       const locale = localeOverride ?? i18n.resolvedLanguage ?? i18n.language;
       const [catalogResult, instancesResult] = await Promise.all([
         api.providerListCatalog?.({ locale }).catch(() => null),
         api.providerListInstances?.({ locale }).catch(() => null),
       ]);
-      if (cancelled) {
+      if (cancelled || fetchSeq !== providerFetchSeqRef.current) {
         return;
       }
       if (catalogResult?.items) {
@@ -1861,15 +1902,66 @@ export function useDesktopRuntime() {
       }
     };
     void loadProviders();
-    const handleLanguageChanged = (lng: string) => {
-      void loadProviders(lng);
-    };
-    i18n.on("languageChanged", handleLanguageChanged);
     return () => {
       cancelled = true;
-      i18n.off("languageChanged", handleLanguageChanged);
     };
   }, [api, providerRefreshKey]);
+
+  useEffect(() => {
+    if (!api) {
+      return;
+    }
+    return registerLocaleSwitchParticipant({
+      async prepare(locale, preference) {
+        localeSwitchInFlightRef.current += 1;
+        let released = false;
+        const release = () => {
+          if (released) return;
+          released = true;
+          localeSwitchInFlightRef.current = Math.max(0, localeSwitchInFlightRef.current - 1);
+        };
+        try {
+          const [nextSnapshot, catalogResult, instancesResult] = await Promise.all([
+            api.syncLocale?.({ locale }).catch(() => null) ?? Promise.resolve(null),
+            api.providerListCatalog?.({ locale }).catch(() => null) ?? Promise.resolve(null),
+            api.providerListInstances?.({ locale }).catch(() => null) ?? Promise.resolve(null),
+          ]);
+          return {
+            commit() {
+              release();
+              if (nextSnapshot) {
+                applySnapshot(nextSnapshot, {
+                  fromLocaleCommit: true,
+                  committedUiLocale: preference,
+                });
+              } else {
+                pendingUiLocaleRef.current = preference;
+                setSettings((current) => {
+                  const updated = { ...current, uiLocale: preference };
+                  settingsRef.current = updated;
+                  return updated;
+                });
+              }
+              // Invalidate any in-flight provider fetch started before this locale commit.
+              providerFetchSeqRef.current += 1;
+              if (catalogResult?.items) {
+                setProviderCatalog(catalogResult.items);
+              }
+              if (instancesResult?.instances) {
+                setProviderInstances(instancesResult.instances);
+              }
+            },
+            cancel() {
+              release();
+            },
+          };
+        } catch (error) {
+          release();
+          throw error;
+        }
+      },
+    });
+  }, [api, applySnapshot]);
 
   const providerConnect = useCallback(
     async (request: ProviderConnectRequest) => {

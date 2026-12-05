@@ -3,6 +3,7 @@ import type { CommandPayloads } from "@spiritagent/sessions/host/host-command-pa
 
 export interface HostCommandDelegate {
   bootstrap(request?: CommandPayloads["bootstrap"]["request"]): Promise<unknown>;
+  syncLocale(request: CommandPayloads["syncLocale"]["request"]): Promise<unknown>;
   rememberWorkspaceRoot(
     request: CommandPayloads["rememberWorkspaceRoot"]["request"],
   ): Promise<unknown>;
@@ -269,6 +270,7 @@ type HostCommandHandler<Command extends HostCommandName> = (
 
 const hostCommandDispatch = {
   bootstrap: (host, payload) => host.bootstrap(payload?.request),
+  syncLocale: (host, payload) => host.syncLocale(payload.request),
   rememberWorkspaceRoot: (host, payload) => host.rememberWorkspaceRoot(payload.request),
   forgetWorkspace: (host, payload) => host.forgetWorkspace(payload.request),
   commitChanges: (host, payload) => host.commitChanges(payload.request),

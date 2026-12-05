@@ -70,6 +70,12 @@ export interface BootstrapRequest {
   isolateSession?: boolean;
   /** Desktop Web: host identity + page URL for `<basic_info>`. */
   clientHost?: DesktopClientHost;
+  /** Requesting UI locale so initial extension and marketplace projections match the renderer. */
+  locale?: string;
+}
+
+export interface SyncLocaleRequest {
+  locale: string;
 }
 
 export interface RememberWorkspaceRequest {

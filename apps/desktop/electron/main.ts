@@ -633,6 +633,14 @@ async function invokeMainDesktopHostCommand(
       void syncStatusTray();
     }
   }
+  if (command === "syncLocale" || (command === "bootstrap" && isDesktopSnapshot(result))) {
+    if (process.platform !== "win32") {
+      setDesktopApplicationMenu();
+    }
+    refreshWindowsJumpList();
+    refreshStatusTray();
+    refreshMacOSDockMenu();
+  }
   return result;
 }
 
@@ -1941,20 +1949,6 @@ if (gotSpiritSingleInstanceLock) {
           });
         }
       }
-    });
-
-    trustedIpc.handle("desktop:sync-language", async (_event, lang: string) => {
-      try {
-        await i18nHost.changeLanguage(lang);
-      } catch {
-        // ignore i18n errors
-      }
-      if (process.platform !== "win32") {
-        setDesktopApplicationMenu();
-      }
-      refreshWindowsJumpList();
-      refreshStatusTray();
-      refreshMacOSDockMenu();
     });
 
     trustedIpc.handle(

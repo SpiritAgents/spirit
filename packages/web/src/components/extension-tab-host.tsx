@@ -4,8 +4,9 @@ import {
 } from "@/lib/extension-composer-attachment";
 import { openExtensionDetails } from "@/lib/extension-navigation";
 import { extensionTabDisplayName } from "@/lib/extension-tab-contributions";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { registerLocaleFrameSync } from "@/lib/i18n";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -111,10 +112,10 @@ export function ExtensionTabHost({
     return () => window.clearTimeout(timeout);
   }, [setStatus, status]);
 
-  const sendContext = useCallback(() => {
-    const chrome = collectHostDocumentChrome();
-    iframeRef.current?.contentWindow?.postMessage(
-      {
+  const buildContextPayload = useCallback(
+    (localeOverride?: string) => {
+      const chrome = collectHostDocumentChrome();
+      return {
         type: SPIRIT_EXTENSION_TAB_CONTEXT,
         extensionId: tab.extensionId,
         contributionId: tab.contributionId,
@@ -131,24 +132,45 @@ export function ExtensionTabHost({
         authorizationConfigured,
         sessionKey: sessionKey ?? "",
         visible: active,
-        locale: i18n.resolvedLanguage ?? i18n.language,
+        locale: localeOverride ?? i18n.resolvedLanguage ?? i18n.language,
         theme: { ...chrome, cssText: collectHostThemeCssText(), useTranslucency },
-      },
-      "*",
-    );
-  }, [
-    active,
-    useTranslucency,
-    sessionKey,
-    tab,
-    workspaceRoot,
-    gitSnapshot?.isRepository,
-    gitSnapshot?.branch,
-    gitSnapshot?.selectedBranch,
-    authorizationConfigured,
-    i18n.resolvedLanguage,
-    i18n.language,
-  ]);
+      };
+    },
+    [
+      active,
+      useTranslucency,
+      sessionKey,
+      tab,
+      workspaceRoot,
+      gitSnapshot?.isRepository,
+      gitSnapshot?.branch,
+      gitSnapshot?.selectedBranch,
+      authorizationConfigured,
+      i18n.resolvedLanguage,
+      i18n.language,
+    ],
+  );
+
+  const frameSyncedSignatureRef = useRef<string | null>(null);
+  const sendContext = useCallback(
+    (localeOverride?: string) => {
+      const payload = buildContextPayload(localeOverride);
+      iframeRef.current?.contentWindow?.postMessage(payload, "*");
+      return JSON.stringify(payload);
+    },
+    [buildContextPayload],
+  );
+
+  const sendContextRef = useRef(sendContext);
+  useLayoutEffect(() => {
+    sendContextRef.current = sendContext;
+  }, [sendContext]);
+
+  useEffect(() => {
+    return registerLocaleFrameSync((nextLocale) => {
+      frameSyncedSignatureRef.current = sendContextRef.current(nextLocale);
+    });
+  }, []);
 
   const handleWebViewMessage = useExtensionWebViewBridge({
     tab,
@@ -278,12 +300,19 @@ export function ExtensionTabHost({
 
   useEffect(() => {
     // A cached page can request context before the host listener attaches.
+    const previousAttempt = previousAttemptRef.current;
     previousAttemptRef.current = attempt;
-    sendContext();
-  }, [attempt, sendContext]);
+    const syncedSignature = frameSyncedSignatureRef.current;
+    frameSyncedSignatureRef.current = null;
+    const payload = buildContextPayload();
+    if (previousAttempt === attempt && syncedSignature === JSON.stringify(payload)) {
+      return;
+    }
+    iframeRef.current?.contentWindow?.postMessage(payload, "*");
+  }, [attempt, buildContextPayload]);
 
   useEffect(() => {
-    const observer = new MutationObserver(sendContext);
+    const observer = new MutationObserver(() => sendContext());
     observer.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ["class", "style"],

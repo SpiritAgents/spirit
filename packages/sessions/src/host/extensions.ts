@@ -86,13 +86,50 @@ function mapDesktopAutomationTriggers(
 export async function buildDesktopExtensionListItems(
   manager: Pick<HostExtensionManager, "getAuthorizationConfigurations" | "getSettingsValues">,
   extensions: readonly HostInstalledExtension[],
-  options?: { metadataOnly?: boolean },
+  options?: {
+    metadataOnly?: boolean;
+    /** Reuse cached live authorization/settings state on pure locale switches without re-querying keyring or daemon RPCs. */
+    previousItems?: readonly DesktopExtensionListItem[];
+  },
 ): Promise<DesktopExtensionListItem[]> {
   const metadataOnly = options?.metadataOnly === true;
+  const previousById = options?.previousItems
+    ? new Map(options.previousItems.map((entry) => [entry.id, entry] as const))
+    : undefined;
   return Promise.all(
     extensions.map(async (item) => {
       const catalogInstalled = isMarketplaceCatalogInstalled(item);
       const skipLiveState = metadataOnly || !catalogInstalled;
+      const previous = previousById?.get(item.id);
+      const declaredAuthIds = new Set<string>([
+        ...(item.manifest.contributes?.authorizations?.map((entry) => entry.id) ?? []),
+        ...(item.manifest.contributes?.automationTriggers
+          ?.map((trigger) => trigger.authorization)
+          .filter((id): id is string => Boolean(id)) ?? []),
+      ]);
+      const cachedAuthMap = previous?.authorizations
+        ? Object.fromEntries(
+            previous.authorizations
+              .filter(
+                (entry): entry is typeof entry & { configured: boolean } =>
+                  typeof entry.configured === "boolean",
+              )
+              .map((entry) => [entry.id, entry.configured]),
+          )
+        : undefined;
+      const cachedAuthorizations =
+        cachedAuthMap &&
+        declaredAuthIds.size > 0 &&
+        [...declaredAuthIds].every((id) => id in cachedAuthMap)
+          ? cachedAuthMap
+          : undefined;
+      const hasAuthNeed = declaredAuthIds.size > 0;
+      const authorizationConfigurations =
+        skipLiveState || !hasAuthNeed
+          ? undefined
+          : cachedAuthorizations !== undefined
+            ? cachedAuthorizations
+            : await manager.getAuthorizationConfigurations(item.id);
       const instructionContributions = await summarizeDeclaredExtensionContributionPoints(item);
       return {
         id: item.id,
@@ -114,17 +151,14 @@ export async function buildDesktopExtensionListItems(
         supportedHosts: [...item.manifest.supportedHosts],
         ...(item.manifest.contributes?.authorizations?.length
           ? {
-              authorizations: mapDesktopAuthorizations(
-                item.manifest,
-                skipLiveState ? undefined : await manager.getAuthorizationConfigurations(item.id),
-              ),
+              authorizations: mapDesktopAuthorizations(item.manifest, authorizationConfigurations),
             }
           : {}),
         ...(item.manifest.contributes?.automationTriggers?.length
           ? {
               automationTriggers: mapDesktopAutomationTriggers(
                 item.manifest,
-                skipLiveState ? undefined : await manager.getAuthorizationConfigurations(item.id),
+                authorizationConfigurations,
               ),
             }
           : {}),
@@ -202,7 +236,12 @@ export async function buildDesktopExtensionListItems(
               })),
               ...(skipLiveState
                 ? {}
-                : { settingsValues: await manager.getSettingsValues(item.id) }),
+                : {
+                    settingsValues:
+                      previous?.settingsValues !== undefined
+                        ? previous.settingsValues
+                        : await manager.getSettingsValues(item.id),
+                  }),
             }
           : {}),
         ...(item.archiveFileName ? { archiveFileName: item.archiveFileName } : {}),
@@ -230,7 +269,11 @@ function isMarketplaceCatalogInstalled(item: HostInstalledExtension): boolean {
 export async function buildDesktopMarketplaceCatalogEntries(
   items: readonly MarketplaceCatalogItem[],
   installedExtensions: readonly import("../types.js").DesktopExtensionListItem[] = [],
-  options: { locale?: string } = {},
+  options: {
+    locale?: string;
+    /** Reuse cached data-URL icons keyed by `<sourceId>/<name>@<version>` on pure locale switches. */
+    cachedIconUrls?: ReadonlyMap<string, string>;
+  } = {},
 ): Promise<DesktopMarketplaceCatalogEntry[]> {
   const installedById = new Map(installedExtensions.map((extension) => [extension.id, extension]));
   return Promise.all(
@@ -262,8 +305,9 @@ export async function buildDesktopMarketplaceCatalogEntries(
           }
         : undefined;
 
-      let iconUrl = item.iconUrl;
-      if (iconUrl && !/^https?:\/\//u.test(iconUrl)) {
+      const iconCacheKey = `${source.id}/${entry.name}@${entry.version}`;
+      let iconUrl = options.cachedIconUrls?.get(iconCacheKey) ?? item.iconUrl;
+      if (iconUrl && !/^https?:\/\//u.test(iconUrl) && !iconUrl.startsWith("data:")) {
         try {
           const bytes = await readFile(iconUrl);
           iconUrl = `data:image/svg+xml;base64,${bytes.toString("base64")}`;

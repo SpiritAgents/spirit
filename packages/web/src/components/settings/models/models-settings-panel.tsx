@@ -164,7 +164,7 @@ export function ModelsSettingsPanel({
   | "onProviderAuthCancel"
   | "onOpenExternalUrl"
 >) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [providerDialogOpen, setProviderDialogOpen] = useState(false);
   const [providerQuery, setProviderQuery] = useState("");
   const providerSearchInputRef = useRef<HTMLInputElement>(null);
@@ -409,7 +409,7 @@ export function ModelsSettingsPanel({
   };
 
   const filteredProviders = filterProviderRows(
-    providerRowsFromCatalog(providerCatalog),
+    providerRowsFromCatalog(providerCatalog, i18n.resolvedLanguage ?? i18n.language),
     providerQuery,
   );
   const isProviderFiltering = providerQuery.trim().length > 0;
@@ -1180,7 +1180,11 @@ export function ModelsSettingsPanel({
       {connectTarget !== null ? (
         <ProviderConnectDialog
           key={`${contributionSelectionKey(connectTarget.contribution)}-${connectTarget.session}`}
-          contribution={connectTarget.contribution}
+          contribution={
+            catalogByExtensionAndProvider.get(
+              contributionSelectionKey(connectTarget.contribution),
+            ) ?? connectTarget.contribution
+          }
           existingInstanceId={connectTarget.existingInstanceId}
           existingConfig={connectTarget.existingConfig}
           existingLabel={connectTarget.existingLabel}

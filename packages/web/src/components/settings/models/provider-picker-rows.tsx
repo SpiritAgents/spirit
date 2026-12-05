@@ -18,6 +18,7 @@ export type ProviderPickerRow = {
 /** Maps Daemon-localized provider contributions into sorted picker rows. */
 export function providerRowsFromCatalog(
   catalog: readonly ProviderContributionSummaryDto[],
+  locale?: string,
 ): ProviderPickerRow[] {
   return catalog
     .map((contribution) => ({
@@ -30,7 +31,7 @@ export function providerRowsFromCatalog(
       iconMonochrome: contribution.iconMonochrome,
       contribution,
     }))
-    .sort((left, right) => left.label.localeCompare(right.label));
+    .sort((left, right) => left.label.localeCompare(right.label, locale));
 }
 
 /** Live-filters by localized display name or provider ID (case-insensitive). */

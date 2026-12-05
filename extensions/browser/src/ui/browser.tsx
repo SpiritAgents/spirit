@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import type { SpiritDesktopTabPageContext } from "@spiritagent/extension-toolkit/desktop-ui";
 import { BrowserTab } from "./components/browser-tab.js";
-import { bridge, createPageI18n } from "./page-runtime.js";
+import { bridge, createPageI18n, subscribePageContext } from "./page-runtime.js";
 import "./style.css";
 
 async function start() {
@@ -23,16 +23,7 @@ async function start() {
   function App() {
     const [context, setContext] = useState<SpiritDesktopTabPageContext>(initial);
 
-    useEffect(
-      () =>
-        page.onContextChange((next) => {
-          setContext(next);
-          if (i18n.language !== next.locale) {
-            void i18n.changeLanguage(next.locale);
-          }
-        }),
-      [],
-    );
+    useEffect(() => subscribePageContext(page, i18n, setContext), []);
 
     useEffect(() => page.mounted(), []);
 
