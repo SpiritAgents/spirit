@@ -89,7 +89,7 @@ description: 在会话、工具和子智能体事件上跑脚本。可以允许�
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `permission`        | 前置事件（`submitPrompt`、`preToolUse`、`subagentStart`）返回 `"allow"`、`"deny"` 或 `"ask"`；更严格者胜出（`deny` > `ask` > `allow`），且 `deny` 会中止后续挂钩 |
 | `userMessage`       | 展示给用户的消息                                                                                                                |
-| `agentMessage`      | 返回给 Agent 的消息                                                                                                             |
+| `agentMessage`      | 返回给智能体的消息                                                                                                             |
 | `updatedInput`      | 替换后的工具输入对象                                                                                                            |
 | `additionalContext` | 附加到挂钩运行结果的额外上下文                                                                                                  |
 | `followupMessage`   | 后续跟进消息文本                                                                                                                |

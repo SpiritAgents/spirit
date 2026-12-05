@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "{{product.name}}",
-    "description": "{{product.name}}是一个开源 AI Agent。你可以保留自己的模型、自己的密钥和自己的工作流。"
+    "description": "{{product.name}}是一个开源 AI 智能体。你可以保留自己的模型、自己的密钥和自己的工作流。"
   },
   "common": {
     "brand": "{{product.name}}",
@@ -42,12 +42,12 @@
     "copied": "已复制",
     "comingSoonJoke": "即将推出",
     "inReview": "审核中",
-    "cliFooter": "Agent  |  默认审批  |  Loop 关          gpt-5"
+    "cliFooter": "智能体  |  默认审批  |  Loop 关          gpt-5"
   },
   "landing": {
     "sectionAria": "{{product.name}}内容",
     "featureHeading": ["你的模型。", "你的密钥。", "你的控制权。"],
-    "featureBody": "{{product.name}}不会把你锁进托管栈。你可以接入任意提供商的密钥，只配置一次，再在同一套 Agent 工作流里复用。",
+    "featureBody": "{{product.name}}不会把你锁进托管栈。你可以接入任意提供商的密钥，只配置一次，再在同一套智能体工作流里复用。",
     "agent": {
       "sectionAria": "{{product.name}}生产力",
       "featureHeading": ["结合上下文规划。", "调用工具执行。", "在工作区里交付。"],
@@ -137,7 +137,7 @@
       "noMatches": "无匹配项",
       "addWorkspace": "添加工作区",
       "runModeAria": "运行方式",
-      "agent": "Agent",
+      "agent": "智能体",
       "plan": "Plan",
       "selectModelAria": "选择模型",
       "modelFilterPlaceholder": "搜索模型",
@@ -161,7 +161,7 @@
         "createPlanHeadlineRunning": "创建",
         "createPlanHeadlineSucceeded": "创建",
         "demoAssistantResponse": "计划已写入右侧工作区面板。\n\n- 示意图已嵌入计划文档顶部。\n- 可在准备好后继续查看目标与实现步骤。",
-        "planMarkdown": "# Landing Hero 改版\n\n![Hero 示意图](/demo/hero-mockup.png)\n\n## 目标\n- 在 Hero 与新的 Agent 内容区中强化生产力叙事。\n- 保持桌面预览可中断，并与应用视觉对齐。\n\n## 实现步骤\n1. 更新 Hero 标题与支撑文案，突出 Agent 生产力。\n2. 新增 Agent 计划演示区，展示 generate_image 与 create_plan 流程。\n3. create_plan 后自动在工作区 dock 打开计划 Markdown 预览。",
+        "planMarkdown": "# Landing Hero 改版\n\n![Hero 示意图](/demo/hero-mockup.png)\n\n## 目标\n- 在 Hero 与新的智能体内容区中强化生产力叙事。\n- 保持桌面预览可中断，并与应用视觉对齐。\n\n## 实现步骤\n1. 更新 Hero 标题与支撑文案，突出智能体生产力。\n2. 新增智能体计划演示区，展示 generate_image 与 create_plan 流程。\n3. create_plan 后自动在工作区 dock 打开计划 Markdown 预览。",
         "planPath": "plans/landing-hero-refresh.md",
         "generatingImage": "生成图片…",
         "previewUnavailable": "预览不可用",
@@ -295,7 +295,7 @@
   "docs": {
     "title": "文档",
     "metaTitle": "{{product.name}}文档",
-    "metaDescription": "安装{{product.name}}，用自己的密钥接入提供商，并在 Desktop 与 CLI 上使用同一套 Agent。",
+    "metaDescription": "安装{{product.name}}，用自己的密钥接入提供商，并在 Desktop 与 CLI 上使用同一套智能体。",
     "comingSoon": "即将推出。",
     "sectionAria": "文档",
     "search": "搜索",

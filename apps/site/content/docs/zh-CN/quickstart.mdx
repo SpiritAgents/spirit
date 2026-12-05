@@ -38,7 +38,7 @@ irm {{product.websiteOrigin}}/install.ps1 | iex
 
 ## 2. 打开工作区
 
-Agent 在工作区根目录里读文件、改文件。打开你要改的那个项目。
+智能体在工作区根目录里读文件、改文件。打开你要改的那个项目。
 
 <Tabs items={["Desktop", "CLI"]}>
   <Tab value="Desktop">
@@ -84,9 +84,9 @@ spirit model add <name> --provider <id> --credential-env apiKey=<ENV_VAR>
   </Tab>
 </Tabs>
 
-## 4. 让 Agent 做一次小改，然后审批
+## 4. 让智能体做一次小改，然后审批
 
-第一次请留在 **Agent** 模式和 **默认** 审批。让它读一个你熟悉的文件，再做一处一眼能看出来的修改。
+第一次请留在**智能体**模式和**默认**审批。让它读一个你熟悉的文件，再做一处一眼能看出来的修改。
 
 例如：
 
@@ -94,7 +94,7 @@ spirit model add <name> --provider <id> --credential-env apiKey=<ENV_VAR>
 读取 README.md，并在文件顶部添加一行项目简介。不要改动其他内容。
 ```
 
-Agent 会读文件、提出编辑，然后等待。在提示里批准文件改动（以及任何 shell 命令）。结束后打开文件确认。
+智能体会读文件、提出编辑，然后等待。在提示里批准文件改动（以及任何 shell 命令）。结束后打开文件确认。
 
 整条回路就是：安装 → 工作区 → 一家提供商 → 读 → 改 → 审批。文档里其余内容都挂在这条路径上。
 

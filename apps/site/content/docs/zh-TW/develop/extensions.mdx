@@ -13,7 +13,7 @@ description: 用 npm create 精靈或手動建立擴充功能，並搭建你自�
 
 這與 [技能](../customize/skills.mdx)（`SKILL.md` 資料夾）、[MCP](../customize/mcp.mdx)（外部伺服器）、[掛鉤](../customize/hooks.mdx)（`hooks.json` 腳本）不同。`contributes.cli.hooks` 用來為 CLI TUI 插槽加樣式，不是 `hooks.json`。擴充功能也可以在宣告 `mcp`、`hooks`、`skills` 或 `rules` 後，用同樣的檔案規範捆綁這些資源。
 
-每個已安裝擴充功能都有啟用開關。停用或解除安裝後即停止貢獻。打開開關即同意執行它宣告的 MCP、agent 掛鉤、技能和 rules。
+每個已安裝擴充功能都有啟用開關。停用或解除安裝後即停止貢獻。打開開關即同意執行它宣告的 MCP、智慧體掛鉤、技能和 rules。
 
 ## 建立擴充功能
 
@@ -83,7 +83,7 @@ my-extension/
   icon.svg                # 選填；僅 SVG，禁止 <script>
   index.mjs               # 選填；`main` 引用的 activate 入口
   mcp.json                # 宣告 mcp 時
-  hooks.json              # 宣告 hooks 時（agent hooks）
+  hooks.json              # 宣告 hooks 時（智慧體掛鉤）
   AGENTS.md                 # 宣告 rules 時
   skills/<name>/SKILL.md  # 宣告 skills 時
   styles.css              # 宣告 desktop CSS 時（路徑由宣言引用）
@@ -231,7 +231,7 @@ Token 角色：`default`、`primary`、`secondary`、`muted`、`accent`、`succe
 | 貢獻面     | 能力     | 檔案                                                                            |
 | ---------- | -------- | ------------------------------------------------------------------------------- |
 | MCP        | `mcp`    | 套件根目錄 `mcp.json`（與使用者/工作區 MCP 同 schema）                          |
-| Agent 掛鉤 | `hooks`  | 套件根目錄 `hooks.json`（與 agent 掛鉤同 schema；不是 `contributes.cli.hooks`） |
+| 智慧體掛鉤 | `hooks`  | 套件根目錄 `hooks.json`（與智慧體掛鉤同 schema；不是 `contributes.cli.hooks`） |
 | 技能       | `skills` | `skills/<name>/SKILL.md`                                                        |
 | Rules      | `rules`  | 套件根目錄 `AGENTS.md`                                                            |
 

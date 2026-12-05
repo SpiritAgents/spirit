@@ -63,7 +63,7 @@
     "hooksAdd": "添加挂钩",
     "deleteHook": "删除挂钩",
     "hooksConfigPath": "配置文件",
-    "hooksDescription": "命令挂钩在 Agent 生命周期节点执行脚本；脚本以宿主进程权限运行。",
+    "hooksDescription": "命令挂钩在智能体生命周期节点执行脚本；脚本以宿主进程权限运行。",
     "hooksEmpty": "无挂钩",
     "hooksEvent": "事件",
     "hooksCommand": "命令",
@@ -80,7 +80,7 @@
     "dreams": "梦境",
     "general": "通用",
     "systemNotifications": "系统通知",
-    "systemNotificationsDescription": "Agent 完成任务或需要处理时发送系统通知",
+    "systemNotificationsDescription": "智能体完成任务或需要处理时发送系统通知",
     "trayIcon": {
       "win32": "系统托盘图标",
       "darwin": "菜单栏图标",
@@ -214,7 +214,7 @@
     "approvalPreviewDemoTitle": "UI 演示 · 审批表单",
     "approvalPreviewDemoDescription": "在线程区按行纵向排列各工具的审批表单，行距宽松：两条 Shell 命令、创建/编辑/删除文件、Apply Patch、创建计划、创建自动化、Web Fetch 与工作区外读取（不调用模型、不写入会话）。",
     "toolCardPreviewDemoTitle": "UI 演示 · 工具卡片",
-    "toolCardPreviewDemoDescription": "在线程区列出各 Agent 工具卡片，默认折叠为一行灰字摘要，展开即可查看与真实线程区一致的详情（不调用模型、不写入会话）。",
+    "toolCardPreviewDemoDescription": "在线程区列出各智能体工具卡片，默认折叠为一行灰字摘要，展开即可查看与真实线程区一致的详情（不调用模型、不写入会话）。",
     "demoInConversation": "在对话中演示",
     "generateSkillTooltip": "进入主线程区，预填 /create-skill，并直接用自然语言描述需求",
     "generateSkill": "生成技能",
@@ -1157,7 +1157,7 @@
     "reportOnGitHub": "在 GitHub 上报告"
   },
   "rules": {
-    "templatePlaceholder": "在此补充短、硬、可执行的约束，供后续 agent 读取。"
+    "templatePlaceholder": "在此补充短、硬、可执行的约束，供后续智能体读取。"
   },
   "notification": {
     "defaultThreadName": "线程",

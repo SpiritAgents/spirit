@@ -38,7 +38,7 @@ irm {{product.websiteOrigin}}/install.ps1 | iex
 
 ## 2. 開啟一個工作區
 
-Agent 會在工作區根目錄中讀取和編輯檔案。開啟您想要變更的專案。
+智慧體會在工作區根目錄中讀取和編輯檔案。開啟您想要變更的專案。
 
 <Tabs items={["Desktop", "CLI"]}>
   <Tab value="Desktop">
@@ -86,7 +86,7 @@ spirit model add <name> --provider <id> --credential-env apiKey=<ENV_VAR>
 
 ## 4. 要求一個小變更，然後批准它
 
-第一次執行時，請保持在 **Agent** 模式和**預設**批准。要求 Agent 讀取您熟悉的檔案，然後進行一個小而明顯的編輯。
+第一次執行時，請保持在**智慧體**模式和**預設**批准。要求智慧體讀取您熟悉的檔案，然後進行一個小而明顯的編輯。
 
 範例：
 
@@ -94,7 +94,7 @@ spirit model add <name> --provider <id> --credential-env apiKey=<ENV_VAR>
 Read README.md and add a one-line project summary at the top. Do not change anything else.
 ```
 
-Agent 會讀取檔案、提出編輯建議，然後等待。在提示中批准檔案變更（以及任何 shell 命令）。完成後，開啟檔案並確認編輯。
+智慧體會讀取檔案、提出編輯建議，然後等待。在提示中批准檔案變更（以及任何 shell 命令）。完成後，開啟檔案並確認編輯。
 
 這就是整個迴圈：安裝 → 工作區 → 一個提供者 → 讀取 → 編輯 → 批准。這些文件中的其他一切皆依附於此路徑。
 

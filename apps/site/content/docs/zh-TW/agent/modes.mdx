@@ -1,17 +1,17 @@
 ---
 title: 模式
-description: 在 Agent、Plan、Ask 和 Debug 之間切換。相同的工作區，不同的權限。
+description: 在智慧體、Plan、Ask 和 Debug 之間切換。相同的工作區，不同的權限。
 ---
 
-{{product.name|mdx}} 有四種 agent 模式：**Agent**、**Plan**、**Ask** 與 **Debug**。在 Desktop 中，可在 Composer 使用 `/plan`、`/ask`、`/debug`（或指令面板）切換，移除模式 Chip 即可回到 Agent；在 CLI 中，可使用 `/mode`（不帶參數開啟選擇器，或 `/mode agent|plan|ask|debug`）以及 `/agent`、`/plan`、`/ask`、`/debug` 快速切換。
+{{product.name|mdx}} 有四種智慧體模式：**智慧體**、**Plan**、**Ask** 與 **Debug**。在 Desktop 中，可在 Composer 使用 `/plan`、`/ask`、`/debug`（或指令面板）切換，移除模式 Chip 即可回到智慧體；在 CLI 中，可使用 `/mode`（不帶參數開啟選擇器，或 `/mode agent|plan|ask|debug`）以及 `/agent`、`/plan`、`/ask`、`/debug` 快速切換。
 
 | 模式      | 功能                                                                                                                                                           |
 | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Agent** | 預設模式。可讀取、編輯、執行指令並驗證。                                                                                                                       |
-| **Plan**  | 僅規劃。透過 [ask_questions](./ask-questions.mdx) 釐清需求，使用 `create_plan` 撰寫計畫，然後請您開始實作或切換回 Agent 模式。                                 |
-| **Ask**   | 唯讀模式。可解釋與搜尋。無法編輯檔案、執行 shell、套用修補程式或產生媒體。若要修改程式碼，請切換至 Agent 模式。                                                |
-| **Debug** | 調查錯誤：對假設進行排序，在 `{{product.workspaceDataFolderName}}/logs/` 下插入 NDJSON 日誌（以 `#region agent log` 包覆），並等待您表示問題已解決或仍可重現。 |
+| **智慧體** | 預設模式。可讀取、編輯、執行指令並驗證。                                                                                                                       |
+| **Plan**   | 僅規劃。透過 [ask_questions](./ask-questions.mdx) 釐清需求，使用 `create_plan` 撰寫計畫，然後請您開始實作或切換回智慧體模式。                                 |
+| **Ask**    | 唯讀模式。可解釋與搜尋。無法編輯檔案、執行 shell、套用修補程式或產生媒體。若要修改程式碼，請切換至智慧體模式。                                                |
+| **Debug**  | 調查錯誤：對假設進行排序，在 `{{product.workspaceDataFolderName}}/logs/` 下插入 NDJSON 日誌（以 `#region agent log` 包覆），並等待您表示問題已解決或仍可重現。 |
 
-當變更範圍較大或目標模糊時，請使用 Plan 模式。當您只想了解儲存庫時，請使用 Ask 模式。當您可以重現失敗並希望進行系統性檢查時，請使用 Debug 模式。一般編輯則維持在 Agent 模式。
+當變更範圍較大或目標模糊時，請使用 Plan 模式。當您只想了解儲存庫時，請使用 Ask 模式。當您可以重現失敗並希望進行系統性檢查時，請使用 Debug 模式。一般編輯則維持在智慧體模式。
 
 編輯器中的 Tab 自動完成是另一項獨立功能，位於 **設定 → Tab**。

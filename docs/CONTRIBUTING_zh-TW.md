@@ -2,7 +2,7 @@
 
 [English](../CONTRIBUTING.md) · [简体中文](CONTRIBUTING_zh-CN.md) · [日本語](CONTRIBUTING_ja.md) · [한국어](CONTRIBUTING_ko.md) · [Deutsch](CONTRIBUTING_de.md) · [Français](CONTRIBUTING_fr.md) · [Español](CONTRIBUTING_es.md) · [Português do Brasil](CONTRIBUTING_pt-BR.md) · [Русский](CONTRIBUTING_ru.md)
 
-感謝你對 Spirit 的關注！本專案是一個開源的工具型程式設計智能體 monorepo，包含 Desktop（Electron）、CLI（Rust）、共享 daemon（`packages/server`）以及核心執行時（`packages/agent-core`）。無論是修訂文件、修復缺陷，還是開發新功能，我們都歡迎你的幫助。如果不確定從哪裡開始，可以開一個 Issue，打個招呼。
+感謝你對 Spirit 的關注！本專案是一個開源的工具型程式設計智慧體 monorepo，包含 Desktop（Electron）、CLI（Rust）、共享 daemon（`packages/server`）以及核心執行時（`packages/agent-core`）。無論是修訂文件、修復缺陷，還是開發新功能，我們都歡迎你的幫助。如果不確定從哪裡開始，可以開一個 Issue，打個招呼。
 
 ## 貢獻之前
 
@@ -11,7 +11,7 @@
 - 新功能或較大的使用者體驗變更
 - 公開 API、協定，或設定 / 持久化格式的變更
 - 跨越多個套件的重構
-- 會改變智能體行為的提示詞、工具契約或上下文注入變更
+- 會改變智慧體行為的提示詞、工具契約或上下文注入變更
 
 **較小的變更可以直接提交拉取請求**，例如：
 
@@ -23,13 +23,13 @@
 
 ## 對你的變更負責
 
-使用智能體完成實作已是常態，我們不要求你逐行審閱每一處程式碼 diff（除非這項變更本身就是簡化實作或架構重構）。但**你是這項變更的決策者與負責人**：
+使用智慧體完成實作已是常態，我們不要求你逐行審閱每一處程式碼 diff（除非這項變更本身就是簡化實作或架構重構）。但**你是這項變更的決策者與負責人**：
 
 - **意圖與產品契合**：能說清為什麼要做這件事、它對 Spirit 的產品定義與使用者體驗是否合理，而不是把「模型順手多做了些什麼」原樣交上來
 - **行為與真實驗證**：確認最終表現符合預期，並透過真實的測試或執行結果驗證過，而不是只看模型自稱「已完成」
 - **有效溝通**：在 PR 中說明動機、行為變化與驗證方式，並在評審時能就設計取捨與維護者直接討論
 
-程式碼可以交給智能體寫，方向判斷與最終體驗仍歸你負責。
+程式碼可以交給智慧體寫，方向判斷與最終體驗仍歸你負責。
 
 ## 架構與範圍
 
@@ -37,7 +37,7 @@ Spirit 有清晰的分層模型。在改動多個套件之前，請先閱讀 [`.
 
 | 層級          | 路徑                                                                              | 職責                                  |
 | ------------- | --------------------------------------------------------------------------------- | ------------------------------------- |
-| 智能體語義    | `packages/agent-core`                                                             | 執行時、提示詞、工具契約、MCP、傳輸層 |
+| 智慧體語義    | `packages/agent-core`                                                             | 執行時、提示詞、工具契約、MCP、傳輸層 |
 | 共享宿主邏輯  | `packages/{config,instructions,sessions,tools,workspace,extensions,lsp}`          | 探索、擴充、工作區輔助、LSP 編排      |
 | 宿主 / 適配器 | `apps/desktop`、`apps/cli`、`apps/site`、`packages/server`、`packages/acp-server` | 薄的、平台相關的 UI 與執行            |
 
@@ -114,7 +114,7 @@ feat(desktop): pin sidebar toggle beside traffic lights on macOS
 - Fullscreen falls back to inline top-bar layout via spirit-desktop-darwin-fullscreen
 ```
 
-維護者與智能體側的提交約定見 [AGENTS.md](../AGENTS.md)。
+維護者與智慧體側的提交約定見 [AGENTS.md](../AGENTS.md)。
 
 ## 測試與 CI
 
@@ -140,7 +140,7 @@ pnpm run eval:compare                        # 如果改了模型可見的 agent
 
 ## Agent-core 與模型可見變更
 
-對系統提示詞、工具定義或上下文注入的變更，可能影響所有宿主上的智能體行為。對於較大幅度的編輯：
+對系統提示詞、工具定義或上下文注入的變更，可能影響所有宿主上的智慧體行為。對於較大幅度的編輯：
 
 - 執行 `pnpm run eval:compare` 並查看結果
 - 預設將 LLM 可見文案保持為英文
