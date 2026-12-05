@@ -1,6 +1,7 @@
 import { openExtensionDetails } from "@/lib/extension-navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { registerLocaleFrameSync } from "@/lib/i18n";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -147,20 +148,43 @@ export function ExtensionViewHost({
     [openExtensionId, openViewId, openRequestId, openChannelId],
   );
 
-  const sendContext = useCallback(() => {
-    if (!identity) return;
-    iframeRef.current?.contentWindow?.postMessage(
-      {
+  const buildContextPayload = useCallback(
+    (localeOverride?: string) => {
+      if (!identity) return null;
+      return {
         type: EXTENSION_PAGE_CONTEXT,
         ...identity,
         params: openRequest?.params ?? null,
         visible: dialogOpen,
-        locale: i18n.resolvedLanguage ?? i18n.language,
+        locale: localeOverride ?? i18n.resolvedLanguage ?? i18n.language,
         theme: { ...collectHostDocumentChrome(), cssText: collectHostThemeCssText() },
-      },
-      "*",
-    );
-  }, [identity, openRequest?.params, dialogOpen, i18n.resolvedLanguage, i18n.language]);
+      };
+    },
+    [identity, openRequest?.params, dialogOpen, i18n.resolvedLanguage, i18n.language],
+  );
+
+  const frameSyncedSignatureRef = useRef<string | null>(null);
+  const sendContext = useCallback(
+    (localeOverride?: string) => {
+      const payload = buildContextPayload(localeOverride);
+      if (!payload) return null;
+      iframeRef.current?.contentWindow?.postMessage(payload, "*");
+      return JSON.stringify(payload);
+    },
+    [buildContextPayload],
+  );
+
+  const sendContextRef = useRef(sendContext);
+  useLayoutEffect(() => {
+    sendContextRef.current = sendContext;
+  }, [sendContext]);
+
+  useEffect(() => {
+    if (!identity) return;
+    return registerLocaleFrameSync((nextLocale) => {
+      frameSyncedSignatureRef.current = sendContextRef.current(nextLocale);
+    });
+  }, [identity]);
 
   const [previousIdentity, setPreviousIdentity] = useState(identity);
   if (previousIdentity !== identity) {
@@ -176,15 +200,22 @@ export function ExtensionViewHost({
     return () => clearTimeout(timer);
   }, [identity, status]);
   useEffect(() => {
-    if (!identity) return;
-    sendContext();
-    const observer = new MutationObserver(sendContext);
+    const payload = buildContextPayload();
+    if (!payload) return;
+    const syncedSignature = frameSyncedSignatureRef.current;
+    frameSyncedSignatureRef.current = null;
+    if (syncedSignature !== JSON.stringify(payload)) {
+      iframeRef.current?.contentWindow?.postMessage(payload, "*");
+    }
+    const observer = new MutationObserver(() => {
+      sendContext();
+    });
     observer.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ["class", "style", "lang"],
+      attributeFilter: ["class", "style"],
     });
     return () => observer.disconnect();
-  }, [identity, sendContext]);
+  }, [buildContextPayload, sendContext]);
 
   useEffect(() => {
     if (!identity) return;
@@ -300,6 +331,17 @@ export function ExtensionViewHost({
   }, [frameSrc, identity]);
 
   const chrome = openRequest?.chrome ?? "default";
+  const liveViewTitle = openRequest
+    ? extensionsList
+        ?.find((item) => item.id === openRequest.extensionId)
+        ?.desktopViews?.find((entry) => entry.id === openRequest.viewId)?.title
+    : undefined;
+  const resolvedTitle =
+    (hostRequest?.requestId === openRequest?.requestId ? hostRequest?.title : undefined) ??
+    liveViewTitle ??
+    openRequest?.title ??
+    openRequest?.viewId ??
+    "Extension";
   return (
     <Dialog
       open={dialogOpen}
@@ -317,13 +359,13 @@ export function ExtensionViewHost({
         aria-describedby={undefined}
       >
         <DialogHeader className={chrome === "default" ? "px-4 pt-4 pb-4" : "sr-only"}>
-          <DialogTitle>{openRequest?.title ?? openRequest?.viewId ?? "Extension"}</DialogTitle>
+          <DialogTitle>{resolvedTitle}</DialogTitle>
         </DialogHeader>
         {status === "error" ? (
           <div role="alert" className="space-y-4 p-4 text-sm">
             <p>
               {t("workspace.extensionTabLoadError", {
-                name: openRequest?.title ?? openRequest?.viewId,
+                name: resolvedTitle,
               })}
             </p>
             <Button
@@ -338,7 +380,7 @@ export function ExtensionViewHost({
           <iframe
             key={identity.instanceId}
             ref={iframeRef}
-            title={openRequest?.title ?? identity.contributionId}
+            title={resolvedTitle}
             sandbox="allow-scripts"
             src={frameSrc}
             className="w-full border-0 bg-transparent"

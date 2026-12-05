@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import type { ExaAuthorizationState } from "../extension.js";
-import { bridge, createPageI18n } from "./page-runtime.js";
+import { bridge, createPageI18n, subscribePageContext } from "./page-runtime.js";
 import { ExaAuthorizationView } from "./components/exa-authorization-view.js";
 import "./style.css";
 
@@ -14,9 +14,8 @@ async function start() {
     const [state, setState] = useState(initial.params as ExaAuthorizationState);
     useEffect(
       () =>
-        view.onContextChange((context) => {
+        subscribePageContext(view, i18n, (context) => {
           setState(context.params as ExaAuthorizationState);
-          if (i18n.language !== context.locale) void i18n.changeLanguage(context.locale);
         }),
       [],
     );

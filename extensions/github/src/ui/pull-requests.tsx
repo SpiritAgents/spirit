@@ -14,7 +14,7 @@ import type { GitHubPullRequestUrlRef } from "../pull-request-url.js";
 import { WorkspacePrTab } from "./components/workspace-pr-tab.js";
 import { GitHubLayoutProvider } from "./lib/layout-prefs.js";
 import { GitHubPageProvider } from "./page-context.js";
-import { bridge, createPageI18n } from "./page-runtime.js";
+import { bridge, createPageI18n, subscribePageContext } from "./page-runtime.js";
 import "./style.css";
 
 function client(page: SpiritDesktopTabPageApi): GitHubService {
@@ -101,14 +101,7 @@ async function start() {
       },
       [external, reportError],
     );
-    useEffect(
-      () =>
-        page.onContextChange((next) => {
-          setContext(next);
-          if (i18n.language !== next.locale) void i18n.changeLanguage(next.locale);
-        }),
-      [],
-    );
+    useEffect(() => subscribePageContext(page, i18n, setContext), []);
     useEffect(() => page.mounted(), []);
     useEffect(() => {
       const handleLink = (event: MouseEvent) => {

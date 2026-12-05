@@ -7,13 +7,18 @@ import { useEffect, useState } from "react";
 import { I18nextProvider, useTranslation } from "react-i18next";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { ExtensionTabHost } from "@/components/extension-tab-host";
+import { ExtensionViewHost } from "@/components/extension-view-host";
 import { ProviderConnectDialog } from "@/components/settings/models/provider-connect-dialog";
+import { closeAllOpenExtensionViews, openExtensionView } from "@/lib/extension-view-runtime";
+import { EXTENSION_PAGE_CONTEXT } from "@/lib/extension-page-frame";
+import { SPIRIT_EXTENSION_TAB_CONTEXT } from "@/lib/extension-tab-frame";
 import i18n, {
   changeLanguage,
   registerLocaleSwitchParticipant,
   setStoredLanguage,
 } from "@/lib/i18n";
-import type { ProviderContributionSummaryDto } from "@/types";
+import type { DesktopExtensionListItem, ProviderContributionSummaryDto } from "@/types";
 
 function deferred<T = void>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -308,4 +313,217 @@ test("ProviderConnectDialog relocalizes active validation errors in the same fra
   // Validation error immediately reflects the new English locale.
   expect(screen.getByRole("alert").textContent).toBe(i18n.t("settings.modelNameRequired"));
   expect(screen.getByRole("alert").textContent).toMatch(/model/i);
+});
+
+test("ExtensionTabHost pushes the new locale to its iframe at commit without duplicate post-effect sends", async () => {
+  const posted: Array<{ type: string; locale: string; hostLanguageAtPost: string }> = [];
+  const fakeWindow = {
+    postMessage: (data: { type?: string; locale?: string }) => {
+      if (data?.type === SPIRIT_EXTENSION_TAB_CONTEXT) {
+        posted.push({
+          type: data.type,
+          locale: String(data.locale ?? ""),
+          hostLanguageAtPost: i18n.language,
+        });
+      }
+    },
+  };
+
+  const { container } = render(
+    <I18nextProvider i18n={i18n}>
+      <ExtensionTabHost
+        tab={{
+          id: "ext-tab-1",
+          kind: "extension",
+          extensionId: "personal/locale-demo",
+          contributionId: "demo-tab",
+          instanceId: "inst-1",
+          channelId: "chan-1",
+          scope: { kind: "window-shared" },
+          navigationRevision: 0,
+        }}
+        contribution={{
+          id: "demo-tab",
+          name: "演示内嵌标签页",
+          path: "ui/demo-tab.html",
+          icon: { type: "file", path: "icon.svg", monochrome: true },
+          defaultScope: "window-shared",
+        }}
+        active={true}
+      />
+    </I18nextProvider>,
+  );
+
+  const iframe = container.querySelector("iframe");
+  expect(iframe).toBeTruthy();
+  Object.defineProperty(iframe, "contentWindow", { value: fakeWindow, configurable: true });
+  posted.length = 0;
+
+  await act(async () => {
+    const committed = await changeLanguage("en");
+    expect(committed).toBe(true);
+  });
+
+  // Exactly one context message with the new locale, sent right before host i18n flips in the same frame slice.
+  expect(posted).toEqual([
+    {
+      type: SPIRIT_EXTENSION_TAB_CONTEXT,
+      locale: "en",
+      hostLanguageAtPost: "zh-CN",
+    },
+  ]);
+});
+
+test("ExtensionViewHost updates its dialog title and pushes iframe locale on the same commit", async () => {
+  const posted: Array<{ type: string; locale: string }> = [];
+  const fakeWindow = {
+    postMessage: (data: { type?: string; locale?: string }) => {
+      if (data?.type === EXTENSION_PAGE_CONTEXT) {
+        posted.push({ type: data.type, locale: String(data.locale ?? "") });
+      }
+    },
+  };
+
+  const makeExtensionsList = (locale: "en" | "zh-CN"): DesktopExtensionListItem[] => [
+    {
+      id: "personal/locale-demo",
+      displayName: locale === "zh-CN" ? "本地化同帧演示" : "Locale Sync Demo",
+      version: "1.0.0",
+      enabled: true,
+      supportedHosts: ["desktop"],
+      installed: true,
+      desktopViews: [
+        {
+          id: "authorize",
+          path: "ui/authorize.html",
+          title: locale === "zh-CN" ? "授权演示扩展" : "Authorize Demo Extension",
+        },
+      ],
+    },
+  ];
+
+  function ViewHarness() {
+    const [extensionsList, setExtensionsList] = useState(() => makeExtensionsList("zh-CN"));
+    useEffect(() => {
+      return registerLocaleSwitchParticipant({
+        async prepare(locale) {
+          return {
+            commit() {
+              setExtensionsList(makeExtensionsList(locale === "en" ? "en" : "zh-CN"));
+            },
+          };
+        },
+      });
+    }, []);
+    return <ExtensionViewHost extensionsList={extensionsList} />;
+  }
+
+  render(
+    <I18nextProvider i18n={i18n}>
+      <ViewHarness />
+    </I18nextProvider>,
+  );
+
+  try {
+    await act(async () => {
+      void openExtensionView({
+        extensionId: "personal/locale-demo",
+        viewId: "authorize",
+        title: "授权演示扩展",
+      });
+    });
+
+    expect(screen.getByRole("heading", { name: "授权演示扩展" })).toBeTruthy();
+    const iframe = document.querySelector("iframe");
+    expect(iframe).toBeTruthy();
+    Object.defineProperty(iframe, "contentWindow", { value: fakeWindow, configurable: true });
+    posted.length = 0;
+
+    await act(async () => {
+      const committed = await changeLanguage("en");
+      expect(committed).toBe(true);
+    });
+
+    expect(screen.getByRole("heading", { name: "Authorize Demo Extension" })).toBeTruthy();
+    expect(posted).toEqual([{ type: EXTENSION_PAGE_CONTEXT, locale: "en" }]);
+  } finally {
+    act(() => {
+      closeAllOpenExtensionViews();
+    });
+  }
+});
+
+test("ExtensionTabHost delivers concurrent non-locale context changes that land in the same locale commit", async () => {
+  const posted: Array<{ locale: string; workspaceRoot?: string }> = [];
+  const fakeWindow = {
+    postMessage: (data: { type?: string; locale?: string; workspaceRoot?: string }) => {
+      if (data?.type === SPIRIT_EXTENSION_TAB_CONTEXT) {
+        posted.push({
+          locale: String(data.locale ?? ""),
+          workspaceRoot: data.workspaceRoot,
+        });
+      }
+    },
+  };
+
+  function Harness() {
+    const [workspaceRoot, setWorkspaceRoot] = useState("/repo/before");
+    useEffect(() => {
+      return registerLocaleSwitchParticipant({
+        async prepare() {
+          return {
+            commit() {
+              setWorkspaceRoot("/repo/after");
+            },
+          };
+        },
+      });
+    }, []);
+    return (
+      <ExtensionTabHost
+        tab={{
+          id: "ext-tab-concurrent",
+          kind: "extension",
+          extensionId: "personal/locale-demo",
+          contributionId: "demo-tab",
+          instanceId: "inst-1",
+          channelId: "chan-2",
+          scope: { kind: "window-shared" },
+          navigationRevision: 0,
+        }}
+        contribution={{
+          id: "demo-tab",
+          name: "演示内嵌标签页",
+          path: "ui/demo-tab.html",
+          icon: { type: "file", path: "icon.svg", monochrome: true },
+          defaultScope: "window-shared",
+        }}
+        workspaceRoot={workspaceRoot}
+        active={true}
+      />
+    );
+  }
+
+  const { container } = render(
+    <I18nextProvider i18n={i18n}>
+      <Harness />
+    </I18nextProvider>,
+  );
+
+  const iframe = container.querySelector("iframe");
+  expect(iframe).toBeTruthy();
+  Object.defineProperty(iframe, "contentWindow", { value: fakeWindow, configurable: true });
+  posted.length = 0;
+
+  await act(async () => {
+    const committed = await changeLanguage("en");
+    expect(committed).toBe(true);
+  });
+
+  // Initial frame-sync delivers the new locale immediately, followed by the updated workspaceRoot
+  // from the same React commit rather than dropping it as a duplicate locale send.
+  expect(posted).toEqual([
+    { locale: "en", workspaceRoot: "/repo/before" },
+    { locale: "en", workspaceRoot: "/repo/after" },
+  ]);
 });

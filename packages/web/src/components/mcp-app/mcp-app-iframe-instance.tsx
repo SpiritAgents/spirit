@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useTheme } from "@/hooks/useTheme";
+import { registerLocaleFrameSync } from "@/lib/i18n";
 import type { useDesktopRuntime } from "@/hooks/useDesktopRuntime";
 import { DESKTOP_COMPOSER_EDGE, DESKTOP_ELEVATION_SHADOW_SM } from "@/lib/desktop-chrome";
 import {
@@ -572,20 +573,59 @@ export function McpAppIframeInstance({
     };
   }, [appKey, appTitle, buildHostContextFor, entryKey, pushLatestToolData, runKey, sandboxUrl]);
 
+  const frameSyncedSignatureRef = useRef<string | null>(null);
+  const hostContextInputsRef = useRef({
+    buildHostContextFor,
+    displayMode,
+    resolvedDark,
+    hostKind: runtime.hostKind,
+  });
+  useLayoutEffect(() => {
+    hostContextInputsRef.current = {
+      buildHostContextFor,
+      displayMode,
+      resolvedDark,
+      hostKind: runtime.hostKind,
+    };
+  }, [buildHostContextFor, displayMode, resolvedDark, runtime.hostKind]);
+
+  useEffect(() => {
+    return registerLocaleFrameSync((nextLocale) => {
+      const bridge = bridgeRef.current;
+      if (!bridge || !initializedRef.current) {
+        return;
+      }
+      const {
+        buildHostContextFor: build,
+        displayMode: mode,
+        resolvedDark: dark,
+        hostKind,
+      } = hostContextInputsRef.current;
+      const context = build({ mode, dark, locale: nextLocale, hostKind });
+      frameSyncedSignatureRef.current = JSON.stringify(context);
+      bridge.setHostContext(context);
+    });
+  }, []);
+
   // Push live theme / locale / displayMode updates without remounting the iframe.
   useEffect(() => {
     const bridge = bridgeRef.current;
     if (!bridge || !initializedRef.current) {
       return;
     }
-    bridge.setHostContext(
-      buildHostContextFor({
-        mode: displayMode,
-        dark: resolvedDark,
-        locale: i18n.language || "en",
-        hostKind: runtime.hostKind,
-      }),
-    );
+    const locale = i18n.language || "en";
+    const context = buildHostContextFor({
+      mode: displayMode,
+      dark: resolvedDark,
+      locale,
+      hostKind: runtime.hostKind,
+    });
+    const syncedSignature = frameSyncedSignatureRef.current;
+    frameSyncedSignatureRef.current = null;
+    if (syncedSignature === JSON.stringify(context)) {
+      return;
+    }
+    bridge.setHostContext(context);
   }, [buildHostContextFor, displayMode, i18n.language, resolvedDark, runtime.hostKind]);
 
   // Push tool input / result updates when streaming completes.
