@@ -176,6 +176,8 @@ export interface ServerRuntimeOptions {
   /** Extensions/todo surfaces differ per host; a session inherits its creator's kind. */
   hostKind: "cli" | "desktop";
   approvalLevel: ApprovalLevel;
+  /** Restrict host file reads and writes strictly to `workspaceRoot` (+ own session logs) even under bypass-approval. */
+  restrictFilesystemToWorkspace?: boolean;
   agentMode?: AgentMode;
   activePlanPath?: string;
   sessionKind?: ServerSessionKind;
@@ -856,6 +858,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
               todoScope: { sessionId },
             }),
         getApprovalLevel: () => currentApprovalLevel,
+        ...(options.restrictFilesystemToWorkspace ? { restrictFilesystemToWorkspace: true } : {}),
       },
     );
     toolExecutor.setLocalHostService(service as unknown as LocalHostToolService);

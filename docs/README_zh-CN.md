@@ -114,7 +114,7 @@ Agent Core 决定模型如何“看见”项目上下文：
 ### 质量与评估
 
 - **Smoke 套件** — 位于 `packages/agent-core/src/smoke` 的契约、运行时与线上提供商检查。
-- **Eval 框架** — 针对提示词或工具定义变更的场景对比与评判（在仓库根目录执行 `pnpm run eval:compare`）。
+- **Eval 框架** — 针对提示词或工具定义变更的场景对比与评判（在仓库根目录执行 `pnpm run eval`）。
 
 `@spiritagent/agent-core` 发布至 npm；[TypeScript Host domain packages](../packages) 承载 Desktop 共用的宿主侧发现、扩展、市场、工作区辅助与 LSP 编排。
 
@@ -190,7 +190,7 @@ pnpm run dev:site
 | `pnpm run dev:site`        | 启动营销/文档站（Next.js）                                          |
 | `pnpm run dev:cli`         | 带 TUI 的 CLI                                                       |
 | `pnpm run build`           | 生产构建 agent-core、workbench、server、acp-server、Desktop 与 site |
-| `pnpm run eval:compare`    | 在 agent-core 变更后运行 eval 对比                                  |
+| `pnpm run eval`            | 在 agent-core 变更后运行 eval 对比                                  |
 
 ### 仓库结构
 

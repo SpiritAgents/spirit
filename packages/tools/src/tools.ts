@@ -208,6 +208,8 @@ export interface NodeHostToolServiceOptions {
   stores?: HostToolStorePorts;
   getModelCompatibilityProfile?: () => HostToolModelCompatibilityProfile | undefined;
   getApprovalLevel?: () => ApprovalLevel;
+  /** When true, restrict read_file/ls strictly to workspaceRoot + spiritDataDir internal logs and deny create_file/edit_file/delete_file/apply_patch outside workspaceRoot (including hard-linked inodes) even under bypass-approval. */
+  restrictFilesystemToWorkspace?: boolean;
   getAutomationCreateDefaults?: () => HostAutomationCreateDefaults;
   validateAutomationTrigger?: AutomationTriggerValidator;
   onAutomationCreated?: (definition: HostAutomationDefinition) => void;
@@ -277,6 +279,7 @@ export class NodeHostToolService<
   private readonly requestMetadata = new WeakMap<object, HostToolRequestMetadata>();
   private readonly activeShellKills = new Map<string, () => void>();
   private availableToolDefinitions: (() => JsonValue) | undefined;
+  private readonly restrictFilesystemToWorkspace: boolean;
 
   constructor(
     private readonly context: InstructionDiscoveryContext,
@@ -295,6 +298,7 @@ export class NodeHostToolService<
     this.todoStore = options.todoScope ? this.createTodoStore?.(options.todoScope) : undefined;
     this.getModelCompatibilityProfile = options.getModelCompatibilityProfile;
     this.getApprovalLevel = options.getApprovalLevel;
+    this.restrictFilesystemToWorkspace = options.restrictFilesystemToWorkspace === true;
     this.getAutomationCreateDefaults = options.getAutomationCreateDefaults;
     this.validateAutomationTrigger = options.validateAutomationTrigger;
     this.onAutomationCreated = options.onAutomationCreated;
@@ -1322,6 +1326,17 @@ export class NodeHostToolService<
     operation: "read_file" | "ls",
     foldAskToAllow: boolean,
   ): Promise<HostAuthorizationDecision<QuestionSpec>> {
+    if (this.restrictFilesystemToWorkspace) {
+      const allowed =
+        isWithinRoot(canonical, this.canonicalWorkspaceRoot()) ||
+        isSpiritDataInternalReadPath(canonical, this.context.spiritDataDir);
+      if (!allowed) {
+        return {
+          kind: "denied",
+          reason: `reads outside the workspace root are denied for "${canonical}"`,
+        };
+      }
+    }
     const evaluation = evaluateReadFilePermission(
       canonical,
       this.loadPermissionRules().read_file ?? {},
@@ -1359,7 +1374,7 @@ export class NodeHostToolService<
     const hasRelevantRule = Object.values(rules).some(
       (action) => action === "deny" || (options.excludeExplicitAsk && !bypass && action === "ask"),
     );
-    if (!hasRelevantRule) {
+    if (!hasRelevantRule && !this.restrictFilesystemToWorkspace) {
       return undefined;
     }
 
@@ -1380,6 +1395,14 @@ export class NodeHostToolService<
       }
 
       const isDisallowed = (candidate: string): boolean => {
+        if (this.restrictFilesystemToWorkspace) {
+          const allowed =
+            isWithinRoot(canonical, workspaceRoot) ||
+            isSpiritDataInternalReadPath(canonical, this.context.spiritDataDir);
+          if (!allowed) {
+            return true;
+          }
+        }
         const evaluation = evaluateReadFilePermission(candidate, rules, { workspaceRoot });
         if (evaluation.verdict === "deny") {
           return true;
@@ -1405,6 +1428,38 @@ export class NodeHostToolService<
     bypassHighRiskApproval: boolean,
     describeApproval: () => Promise<ToolApprovalRequest>,
   ): Promise<HostAuthorizationDecision<QuestionSpec>> {
+    if (this.restrictFilesystemToWorkspace) {
+      const trimmed = inputPath.trim();
+      if (!trimmed) {
+        return {
+          kind: "denied",
+          reason: "writes outside the workspace root are denied for an empty path",
+        };
+      }
+      const resolvedTarget = path.isAbsolute(trimmed)
+        ? path.resolve(trimmed)
+        : path.resolve(this.workspaceRoot, trimmed);
+      const canonicalTarget = canonicalPathOrResolved(resolvedTarget);
+      const canonicalWorkspace = canonicalPathOrResolved(this.workspaceRoot);
+      const relative = path.relative(canonicalWorkspace, canonicalTarget);
+      if (isRelativePathEscape(relative)) {
+        return {
+          kind: "denied",
+          reason: `writes outside the workspace root are denied for "${inputPath}"`,
+        };
+      }
+      try {
+        const st = lstatSync(canonicalTarget);
+        if (st.isFile() && st.nlink > 1) {
+          return {
+            kind: "denied",
+            reason: `writes to hard-linked file "${inputPath}" (nlink=${st.nlink}) are denied under workspace isolation`,
+          };
+        }
+      } catch {
+        // Target does not exist yet; creating a new file inside workspaceRoot is allowed.
+      }
+    }
     const classification = this.classifySpiritDataWritePath(inputPath);
     if (classification === "session-storage") {
       return {

@@ -18,7 +18,7 @@ Create a GitHub pull request on `SpiritAgents/spirit` with the GitHub CLI (`gh`)
 
 4. **Create the pull request** (see below) and report the pull request URL to the user.
 
-If the work is a large feature, a public API or persistence change, or a change to agent-visible behavior, and there is no Issue yet, mention that to the user before opening the pull request — `CONTRIBUTING.md` asks for an Issue first on work of that size. Smaller, focused changes can go straight to a pull request. When the change includes substantial model-visible copy in `packages/agent-core`, include `pnpm run eval:compare` in the Test plan when it was run.
+If the work is a large feature, a public API or persistence change, or a change to agent-visible behavior, and there is no Issue yet, mention that to the user before opening the pull request — `CONTRIBUTING.md` asks for an Issue first on work of that size. Smaller, focused changes can go straight to a pull request. When the change includes substantial model-visible copy in `packages/agent-core`, include `pnpm run eval` (and `pnpm run eval:diff` when comparing revisions) in the Test plan when it was run.
 
 When the pull request is meant to close an Issue, end the body with a standalone last line `Closed #N` or `Fixed #N`, with a blank line above it. Keep that closer as the last line of the body, not in the title or other sections.
 

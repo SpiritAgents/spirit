@@ -63,7 +63,7 @@ Durante `pnpm run dev:desktop`, los cambios en el código fuente de los paquetes
 | `pnpm run dev:site`         | Sitio de marketing y documentación (Next.js)     |
 | `pnpm run build:agent-core` | Build solo de `@spiritagent/agent-core`          |
 | `pnpm run build:cli`        | Build de release de la CLI de Rust               |
-| `pnpm run eval:compare`     | Comparación de eval tras cambios en agent-core   |
+| `pnpm run eval`             | Comparación de eval tras cambios en agent-core   |
 
 Consulta [README.md — Desarrollo](README_es.md#desarrollo) y el README de cada app o paquete para los detalles específicos del paquete.
 
@@ -135,14 +135,14 @@ pnpm --filter @spiritagent/agent-core test   # si cambiaste agent-core
 cargo test -p spirit                   # si cambiaste la CLI
 cargo fmt -p spirit --check
 cargo clippy -p spirit -- -D warnings
-pnpm run eval:compare                        # si cambiaste comportamiento de agent-core visible para el modelo
+pnpm run eval                        # si cambiaste comportamiento de agent-core visible para el modelo
 ```
 
 ## Agent-core y cambios visibles para el modelo
 
 Los cambios en prompts de sistema, definiciones de herramientas o inyección de contexto pueden afectar el comportamiento del agente en todos los hosts. Para ediciones sustanciales:
 
-- Ejecuta `pnpm run eval:compare` y revisa los resultados
+- Ejecuta `pnpm run eval` y revisa los resultados
 - Mantén por defecto el texto visible para el LLM en inglés
 - Sigue [`.github/instructions/llm-visible-copy.instructions.md`](../.github/instructions/llm-visible-copy.instructions.md)
 

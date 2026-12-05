@@ -1,10 +1,18 @@
 import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-import { CODE_MODE_EVAL_MODELS, defaultEvalModels } from "./models.mjs";
-import { CODE_MODE_EVAL_SCENARIOS, defaultEvalScenarios } from "./scenarios.mjs";
+import { product } from "@spiritagent/product";
+
+import { defaultEvalModels, EVAL_MODELS } from "./models.js";
+import { defaultEvalScenarios, EVAL_SCENARIOS } from "./scenarios/index.js";
+import type {
+  EvalCellArtifact,
+  EvalGroupStats,
+  EvalModelSummaryMeta,
+  EvalRunSummary,
+  EvalScenarioSummaryMeta,
+} from "./types.js";
 
 const FALLBACK_MODEL_COLORS = [
   "#059669",
@@ -16,57 +24,113 @@ const FALLBACK_MODEL_COLORS = [
   "#0D9488",
 ];
 
-export async function generateEvalReportAndCharts(outputDir) {
+export interface EvalReportOutputs {
+  reportPath: string;
+  summaryPath: string;
+  svgPath: string;
+  pngPath: string | undefined;
+  summary: EvalRunSummary;
+}
+
+export function canonicalTrialKey(record: {
+  modelId?: string;
+  scenarioId?: string;
+  runIndex?: number;
+  cellId?: string;
+}): string {
+  if (record.modelId && record.scenarioId) {
+    return `${record.modelId}::${record.scenarioId}#${record.runIndex ?? 1}`;
+  }
+  return record.cellId ?? "";
+}
+
+export async function readEvalResultsJsonl(
+  outputDir: string,
+  options?: { requireFile?: boolean },
+): Promise<EvalCellArtifact[]> {
   const jsonlPath = path.join(outputDir, "results.jsonl");
-  const raw = existsSync(jsonlPath) ? await readFile(jsonlPath, "utf8") : "";
-  const latestByCell = new Map();
+  if (!existsSync(jsonlPath)) {
+    if (options?.requireFile) {
+      throw new Error(`Eval results file not found: ${jsonlPath}`);
+    }
+    return [];
+  }
+  const raw = await readFile(jsonlPath, "utf8");
+  const latestByTrial = new Map<string, EvalCellArtifact>();
   for (const line of raw.split(/\r?\n/u)) {
     if (!line.trim()) continue;
     try {
-      const rec = JSON.parse(line);
-      if (rec.cellId) latestByCell.set(rec.cellId, rec);
+      const rec = JSON.parse(line) as EvalCellArtifact;
+      const key = canonicalTrialKey(rec);
+      if (key) latestByTrial.set(key, rec);
     } catch {
       // skip malformed line
     }
   }
-  const records = [...latestByCell.values()];
+  return [...latestByTrial.values()];
+}
+
+export async function generateEvalReportAndCharts(
+  outputDir: string,
+  options?: { requireFile?: boolean },
+): Promise<EvalReportOutputs> {
+  const resolvedDir = path.resolve(outputDir);
+  const records = await readEvalResultsJsonl(resolvedDir, options);
+  await mkdir(resolvedDir, { recursive: true });
 
   const summary = aggregateSummary(records);
   const reportMd = renderMarkdownReport(records, summary);
   const svg = renderScoreChartSvg(summary);
 
-  const reportPath = path.join(outputDir, "report.md");
-  const summaryPath = path.join(outputDir, "summary.json");
-  const svgPath = path.join(outputDir, "score-chart.svg");
-  const pngPath = path.join(outputDir, "score-chart.png");
+  const reportPath = path.join(resolvedDir, "report.md");
+  const summaryPath = path.join(resolvedDir, "summary.json");
+  const svgPath = path.join(resolvedDir, "score-chart.svg");
+  const pngPath = path.join(resolvedDir, "score-chart.png");
 
   await writeFile(reportPath, reportMd, "utf8");
-  await writeFile(summaryPath, JSON.stringify(summary, null, 2), "utf8");
+  await writeFile(summaryPath, `${JSON.stringify(summary, null, 2)}\n`, "utf8");
   await writeFile(svgPath, svg, "utf8");
 
-  let renderedPngPath;
-  try {
-    const { default: sharp } = await import("sharp");
-    await sharp(Buffer.from(svg, "utf8"), { density: 180 }).png().toFile(pngPath);
-    renderedPngPath = pngPath;
-  } catch {
-    // sharp optional; SVG always generated cleanly.
-  }
-
+  const renderedPngPath = await tryRenderSvgToPng(svg, pngPath);
   return { reportPath, summaryPath, svgPath, pngPath: renderedPngPath, summary };
 }
 
-function avg(values) {
+export async function tryRenderSvgToPng(svg: string, pngPath: string): Promise<string | undefined> {
+  try {
+    const { default: sharp } = await import("sharp");
+    await sharp(Buffer.from(svg, "utf8"), { density: 180 }).png().toFile(pngPath);
+    return pngPath;
+  } catch {
+    return undefined;
+  }
+}
+
+function avg(values: number[]): number {
   if (values.length === 0) return 0;
   return values.reduce((a, b) => a + b, 0) / values.length;
 }
 
-function resolveModelsForSummary(records) {
+export function resolveModelsForSummary(records: EvalCellArtifact[]): EvalModelSummaryMeta[] {
   if (records.length === 0) {
-    return defaultEvalModels();
+    return defaultEvalModels().map((m) => ({
+      id: m.id,
+      label: m.label,
+      shortLabel: m.shortLabel,
+      effort: m.effort ?? null,
+      color: m.color,
+    }));
   }
   const seenIds = new Set(records.map((r) => r.modelId).filter(Boolean));
-  const ordered = CODE_MODE_EVAL_MODELS.filter((m) => seenIds.has(m.id));
+  const ordered: EvalModelSummaryMeta[] = EVAL_MODELS.filter((m) => seenIds.has(m.id)).map((m) => {
+    const sample = records.find((r) => r.modelId === m.id);
+    return {
+      id: m.id,
+      label: m.label,
+      shortLabel: m.shortLabel,
+      effort: sample?.effort ?? m.effort ?? null,
+      color: m.color,
+    };
+  });
   const knownIds = new Set(ordered.map((m) => m.id));
   let extraIdx = 0;
   for (const rec of records) {
@@ -74,34 +138,42 @@ function resolveModelsForSummary(records) {
     knownIds.add(rec.modelId);
     ordered.push({
       id: rec.modelId,
-      label: rec.modelLabel ?? rec.modelId,
-      shortLabel: rec.modelLabel ?? rec.modelId,
-      effort: rec.effort ?? undefined,
-      color: FALLBACK_MODEL_COLORS[extraIdx++ % FALLBACK_MODEL_COLORS.length],
+      label: rec.modelLabel || rec.modelId,
+      shortLabel: rec.modelLabel || rec.modelId,
+      effort: rec.effort ?? null,
+      color: FALLBACK_MODEL_COLORS[extraIdx++ % FALLBACK_MODEL_COLORS.length] ?? "#10B981",
     });
   }
   return ordered;
 }
 
-function resolveScenariosForSummary(records) {
+export function resolveScenariosForSummary(records: EvalCellArtifact[]): EvalScenarioSummaryMeta[] {
   if (records.length === 0) {
-    return defaultEvalScenarios();
+    return defaultEvalScenarios().map((s) => ({
+      id: s.id,
+      category: s.category,
+    }));
   }
   const seenIds = new Set(records.map((r) => r.scenarioId).filter(Boolean));
-  const ordered = CODE_MODE_EVAL_SCENARIOS.filter((s) => seenIds.has(s.id));
+  const ordered: EvalScenarioSummaryMeta[] = EVAL_SCENARIOS.filter((s) => seenIds.has(s.id)).map(
+    (s) => ({
+      id: s.id,
+      category: s.category,
+    }),
+  );
   const knownIds = new Set(ordered.map((s) => s.id));
   for (const rec of records) {
     if (!rec.scenarioId || knownIds.has(rec.scenarioId)) continue;
     knownIds.add(rec.scenarioId);
     ordered.push({
       id: rec.scenarioId,
-      category: rec.scenarioCategory ?? "custom",
+      category: rec.scenarioCategory || "custom",
     });
   }
   return ordered;
 }
 
-function summarizeGroup(group) {
+export function summarizeGroup(group: EvalCellArtifact[]): EvalGroupStats {
   return {
     count: group.length,
     avgScore: round2(avg(group.map((r) => r.score ?? 0))),
@@ -125,28 +197,25 @@ function summarizeGroup(group) {
   };
 }
 
-function aggregateSummary(records) {
+export function aggregateSummary(records: EvalCellArtifact[]): EvalRunSummary {
   const models = resolveModelsForSummary(records);
   const scenarios = resolveScenariosForSummary(records);
   const overall = summarizeGroup(records);
 
-  const byModel = {};
+  const byModel: EvalRunSummary["byModel"] = {};
   for (const model of models) {
     const group = records.filter((r) => r.modelId === model.id);
     byModel[model.id] = {
-      label: model.label,
-      shortLabel: model.shortLabel ?? model.label,
-      effort: model.effort ?? null,
-      color: model.color ?? "#10B981",
+      ...model,
       ...summarizeGroup(group),
     };
   }
 
-  const byScenario = {};
+  const byScenario: EvalRunSummary["byScenario"] = {};
   for (const scenario of scenarios) {
     const group = records.filter((r) => r.scenarioId === scenario.id);
     byScenario[scenario.id] = {
-      category: scenario.category ?? "general",
+      category: scenario.category,
       ...summarizeGroup(group),
     };
   }
@@ -154,45 +223,43 @@ function aggregateSummary(records) {
   return {
     totalRuns: records.length,
     totalCostUsd: overall.totalCostUsd,
-    models: models.map((m) => ({
-      id: m.id,
-      label: m.label,
-      shortLabel: m.shortLabel ?? m.label,
-      effort: m.effort ?? null,
-      color: m.color ?? "#10B981",
-    })),
-    scenarios: scenarios.map((s) => ({
-      id: s.id,
-      category: s.category ?? "general",
-    })),
+    models,
+    scenarios,
     overall,
     byModel,
     byScenario,
   };
 }
 
-function renderMarkdownReport(records, summary) {
+export function renderMarkdownReport(records: EvalCellArtifact[], summary: EvalRunSummary): string {
   const o = summary.overall;
+  const firstGit = records.find((r) => r.git?.commit)?.git;
+  const gitLine = firstGit?.commit
+    ? `- **Revision**: \`${firstGit.commit}\`${firstGit.branch ? ` (\`${firstGit.branch}\`)` : ""}${firstGit.dirty ? " [dirty]" : ""}`
+    : undefined;
+
   const lines = [
-    "# Spirit Code Mode 生产评测报告",
+    `# ${product.name} Evaluation Report`,
     "",
-    `- **样本总数**：${summary.totalRuns} runs（${summary.models.length} 模型 × ${summary.scenarios.length} 场景）`,
-    `- **总计 API 支出**：$${summary.totalCostUsd.toFixed(4)}`,
+    `- **Total runs**: ${summary.totalRuns} (${summary.models.length} models × ${summary.scenarios.length} scenarios)`,
+    `- **Total API spend**: $${summary.totalCostUsd.toFixed(4)}`,
+    ...(gitLine ? [gitLine] : []),
     "",
-    "## 一、总体概览",
+    "## Overall Summary",
     "",
-    "| 指标面 | 平均分 (/100) | 满分通过率 (Pass@1) | 平均耗时 (s) | 平均 LLM 轮次 | 平均 Execute 次 | 平均工具调用 | 失败工具/次 | JS 语法错 | JS 运行时错 | 编辑失配错 | 总费用 ($) | 单题均费 ($) | 平均推理字数 |",
-    "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
-    `| **Code Mode** | ${o.avgScore} | ${o.passRate}% | ${o.avgDurationSec} | ${o.avgRounds} | ${o.avgExecuteCalls} | ${o.avgToolCalls} | ${o.avgFailedTools} | ${o.syntaxErrors} | ${o.runtimeErrors} | ${o.editMismatchErrors} | $${o.totalCostUsd.toFixed(3)} | $${o.avgCostUsd.toFixed(4)} | ${o.avgReasoningChars} |`,
+    "| Mean Score (/100) | Pass Rate | Avg Duration (s) | Avg Rounds | Avg Execute | Avg Tools | Failed Tools/Run | Syntax Err | Runtime Err | Edit Mismatch | Total Cost ($) | Avg Cost ($) | Avg Reasoning Chars |",
+    "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    `| ${o.avgScore} | ${o.passRate}% | ${o.avgDurationSec} | ${o.avgRounds} | ${o.avgExecuteCalls} | ${o.avgToolCalls} | ${o.avgFailedTools} | ${o.syntaxErrors} | ${o.runtimeErrors} | ${o.editMismatchErrors} | $${o.totalCostUsd.toFixed(3)} | $${o.avgCostUsd.toFixed(4)} | ${o.avgReasoningChars} |`,
     "",
-    "## 二、分模型表现对比",
+    "## By Model",
     "",
-    "| 模型 (Effort) | 样本数 | 平均分 (/100) | 满分通过率 (Pass@1) | 平均耗时 (s) | 平均轮次 | 平均 Execute | 平均工具调用 | 失败工具 | JS 语法错 | JS 运行时错 | 总费用 ($) |",
+    "| Model (Effort) | Runs | Mean Score (/100) | Pass Rate | Avg Duration (s) | Avg Rounds | Avg Execute | Avg Tools | Failed Tools | Syntax Err | Runtime Err | Total Cost ($) |",
     "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
   ];
 
   for (const model of summary.models) {
     const m = summary.byModel[model.id];
+    if (!m) continue;
     const effortTag = model.effort ? ` (${model.effort})` : "";
     lines.push(
       `| ${model.label}${effortTag} | ${m.count} | ${m.avgScore} | ${m.passRate}% | ${m.avgDurationSec} | ${m.avgRounds} | ${m.avgExecuteCalls} | ${m.avgToolCalls} | ${m.failedToolCalls} | ${m.syntaxErrors} | ${m.runtimeErrors} | $${m.totalCostUsd.toFixed(3)} |`,
@@ -201,14 +268,15 @@ function renderMarkdownReport(records, summary) {
 
   lines.push(
     "",
-    "## 三、分场景表现对比",
+    "## By Scenario",
     "",
-    "| 场景 | 类别 | 样本数 | 平均分 (/100) | 满分通过率 (Pass@1) | 平均耗时 (s) | 平均轮次 | 平均工具调用 | 单题均费 ($) |",
+    "| Scenario | Category | Runs | Mean Score (/100) | Pass Rate | Avg Duration (s) | Avg Rounds | Avg Tools | Avg Cost ($) |",
     "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
   );
 
   for (const scenario of summary.scenarios) {
     const sc = summary.byScenario[scenario.id];
+    if (!sc) continue;
     lines.push(
       `| \`${scenario.id}\` | ${scenario.category} | ${sc.count} | ${sc.avgScore} | ${sc.passRate}% | ${sc.avgDurationSec} | ${sc.avgRounds} | ${sc.avgToolCalls} | $${sc.avgCostUsd.toFixed(4)} |`,
     );
@@ -216,10 +284,10 @@ function renderMarkdownReport(records, summary) {
 
   lines.push(
     "",
-    "## 四、逐样本得分与错误归因明细",
+    "## Per-Run Breakdown",
     "",
-    "| 模型 | 场景 | 分数 | 耗时 (s) | 轮次 | Execute | 工具调用 | 失败数 | 费用 ($) | Reasoning 段数 | 状态/摘要 |",
-    "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
+    "| Model | Scenario | Run | Score | Duration (s) | Rounds | Execute | Tools | Failed | Cost ($) | Reasoning Segs | Outcome |",
+    "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
   );
 
   for (const r of records) {
@@ -230,21 +298,21 @@ function renderMarkdownReport(records, summary) {
           .map((c) => `${c.id}:${c.points}/${c.maxPoints}`)
           .join(", ") || "ALL PASS";
     lines.push(
-      `| ${r.modelLabel ?? r.modelId} | ${r.scenarioId} | ${r.score} | ${((r.metrics?.durationMs ?? 0) / 1000).toFixed(1)} | ${r.metrics?.llmRounds ?? 0} | ${r.metrics?.executeCalls ?? 0} | ${r.metrics?.toolCalls ?? 0} | ${r.metrics?.failedToolCalls ?? 0} | $${(r.metrics?.costUsd ?? 0).toFixed(4)} | ${r.metrics?.reasoningSegmentsCount ?? 0} | ${note.replaceAll("|", "/")} |`,
+      `| ${r.modelLabel || r.modelId} | ${r.scenarioId} | ${r.runIndex ?? 1} | ${r.score} | ${((r.metrics?.durationMs ?? 0) / 1000).toFixed(1)} | ${r.metrics?.llmRounds ?? 0} | ${r.metrics?.executeCalls ?? 0} | ${r.metrics?.toolCalls ?? 0} | ${r.metrics?.failedToolCalls ?? 0} | $${(r.metrics?.costUsd ?? 0).toFixed(4)} | ${r.metrics?.reasoningSegmentsCount ?? 0} | ${note.replaceAll("|", "/")} |`,
     );
   }
 
   return `${lines.join("\n")}\n`;
 }
 
-function renderScoreChartSvg(summary) {
+export function renderScoreChartSvg(summary: EvalRunSummary): string {
   const width = 1280;
   const height = 820;
   const o = summary.overall;
 
-  // Panel 1 (Top): Per-Model Mean Score Bar Chart + Overall Mean Line
   const p1 = { x: 90, y: 105, w: 680, h: 280 };
-  const yForScore = (score) => p1.y + p1.h - (Math.max(0, Math.min(100, score)) / 100) * p1.h;
+  const yForScore = (score: number) =>
+    p1.y + p1.h - (Math.max(0, Math.min(100, score)) / 100) * p1.h;
 
   const gridLines = [0, 20, 40, 60, 80, 100]
     .map((tick) => {
@@ -277,14 +345,33 @@ function renderScoreChartSvg(summary) {
   const meanLine = `<line x1="${p1.x}" y1="${meanY}" x2="${p1.x + p1.w}" y2="${meanY}" stroke="#0F172A" stroke-width="2.5" stroke-dasharray="6 5" />
     <text x="${p1.x + p1.w + 8}" y="${meanY + 4}" font-size="11.5" font-weight="700" fill="#0F172A">Mean ${o.avgScore.toFixed(1)}</text>`;
 
-  // KPI cards (Top Right)
   const kpiRows = [
     { label: "Mean Score", value: `${o.avgScore.toFixed(1)} / 100`, accent: "#10B981" },
-    { label: "Pass@1 Rate", value: `${o.passRate.toFixed(1)}% (${summary.totalRuns} runs)`, accent: "#059669" },
-    { label: "Avg Duration / Rounds", value: `${o.avgDurationSec.toFixed(1)}s  |  ${o.avgRounds.toFixed(1)} rounds`, accent: "#2563EB" },
-    { label: "Avg Execute / Tools", value: `${o.avgExecuteCalls.toFixed(1)} exec  |  ${o.avgToolCalls.toFixed(1)} tools`, accent: "#7C3AED" },
-    { label: "Errors (Syn / Run / Edit)", value: `${o.syntaxErrors} / ${o.runtimeErrors} / ${o.editMismatchErrors}`, accent: "#DC2626" },
-    { label: "Spend (Total / Avg)", value: `$${o.totalCostUsd.toFixed(3)}  |  $${o.avgCostUsd.toFixed(4)}/run`, accent: "#D97706" },
+    {
+      label: "Pass Rate",
+      value: `${o.passRate.toFixed(1)}% (${summary.totalRuns} runs)`,
+      accent: "#059669",
+    },
+    {
+      label: "Avg Duration / Rounds",
+      value: `${o.avgDurationSec.toFixed(1)}s  |  ${o.avgRounds.toFixed(1)} rounds`,
+      accent: "#2563EB",
+    },
+    {
+      label: "Avg Execute / Tools",
+      value: `${o.avgExecuteCalls.toFixed(1)} exec  |  ${o.avgToolCalls.toFixed(1)} tools`,
+      accent: "#7C3AED",
+    },
+    {
+      label: "Errors (Syn / Run / Edit)",
+      value: `${o.syntaxErrors} / ${o.runtimeErrors} / ${o.editMismatchErrors}`,
+      accent: "#DC2626",
+    },
+    {
+      label: "Spend (Total / Avg)",
+      value: `$${o.totalCostUsd.toFixed(3)}  |  $${o.avgCostUsd.toFixed(4)}/run`,
+      accent: "#D97706",
+    },
   ];
   const kpiCards = kpiRows
     .map((row, idx) => {
@@ -296,9 +383,9 @@ function renderScoreChartSvg(summary) {
     })
     .join("\n");
 
-  // Panel 2 (Bottom): Per-Scenario Mean Score Bar Chart
   const p2 = { x: 90, y: 485, w: 1140, h: 255 };
-  const y2ForScore = (score) => p2.y + p2.h - (Math.max(0, Math.min(100, score)) / 100) * p2.h;
+  const y2ForScore = (score: number) =>
+    p2.y + p2.h - (Math.max(0, Math.min(100, score)) / 100) * p2.h;
   const grid2 = [0, 25, 50, 75, 100]
     .map((tick) => {
       const y = y2ForScore(tick);
@@ -330,15 +417,15 @@ function renderScoreChartSvg(summary) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
   <rect width="100%" height="100%" fill="#FFFFFF" />
-  <text x="90" y="42" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" font-weight="700" fill="#0F172A">Spirit Code Mode Evaluation (${summary.totalRuns} Runs)</text>
-  <text x="90" y="66" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#475569">Real Spirit Harness | macOS sandbox-exec isolated | ${summary.models.length} Models × ${summary.scenarios.length} Scenarios</text>
+  <text x="90" y="42" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" font-weight="700" fill="#0F172A">${escapeXml(`${product.name} Evaluation (${summary.totalRuns} Runs)`)}</text>
+  <text x="90" y="66" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#475569">Real Harness | OS Sandbox Isolated | ${summary.models.length} Models × ${summary.scenarios.length} Scenarios</text>
   <g font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif">
     <text x="90" y="92" font-size="14" font-weight="700" fill="#0F172A">Per-Model Mean Score</text>
     ${gridLines}
     ${modelBars}
     ${meanLine}
     ${kpiCards}
-    <text x="90" y="462" font-size="15" font-weight="700" fill="#0F172A">Per-Scenario Mean Score Breakdown (Code Mode)</text>
+    <text x="90" y="462" font-size="15" font-weight="700" fill="#0F172A">Per-Scenario Mean Score Breakdown</text>
     ${grid2}
     ${scenarioBars}
   </g>
@@ -346,7 +433,7 @@ function renderScoreChartSvg(summary) {
 `;
 }
 
-function escapeXml(value) {
+export function escapeXml(value: string): string {
   return String(value)
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
@@ -354,22 +441,10 @@ function escapeXml(value) {
     .replaceAll('"', "&quot;");
 }
 
-function round2(n) {
+export function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-function round4(n) {
+export function round4(n: number): number {
   return Math.round(n * 10000) / 10000;
-}
-
-// Allow standalone regeneration: `node scripts/eval/report-and-chart.mjs <outputDir>`
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
-  const dir = process.argv[2];
-  if (!dir) {
-    console.error("Usage: node scripts/eval/report-and-chart.mjs <outputDir>");
-    process.exit(1);
-  }
-  void generateEvalReportAndCharts(path.resolve(dir)).then((out) => {
-    console.log("Regenerated:", out);
-  });
 }

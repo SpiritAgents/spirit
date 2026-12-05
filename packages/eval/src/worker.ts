@@ -2,54 +2,68 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { isBackgroundTaskTerminal } from "../../packages/agent-core/dist/index.js";
+import { isBackgroundTaskTerminal } from "@spiritagent/agent-core";
 import {
   KEYRING_SERVICE,
   providerInternalSlotAccount,
   setKeyringStoreForTests,
-} from "../../packages/config/dist/credentials/index.js";
-import { validateSpiritConfig } from "../../packages/config/dist/schema.js";
-import { createServerRuntime } from "../../packages/server/dist/src/runtime-factory.js";
+} from "@spiritagent/config/credentials";
+import { validateSpiritConfig } from "@spiritagent/config/schema";
+import { createServerRuntime } from "@spiritagent/server/runtime-factory";
 
-import { CODE_MODE_EVAL_MODELS, computeRoundCostUsd } from "./models.mjs";
-import { writeEvalSandboxProfile } from "./sandbox.mjs";
-import { buildMcpConfigForScenario, CODE_MODE_EVAL_SCENARIOS } from "./scenarios.mjs";
+import { computeRoundCostUsd, resolveModelSpec } from "./models.js";
+import { writeEvalSandboxProfile } from "./sandbox.js";
+import { buildMcpConfigForScenario, EVAL_SCENARIOS } from "./scenarios/index.js";
+import type {
+  EvalCellArtifact,
+  EvalGitMetadata,
+  EvalReasoningSegment,
+  EvalRoundUsage,
+  EvalTimelineEvent,
+  EvalToolErrorCategory,
+} from "./types.js";
 
-const SCRUBBED_API_KEY_ENV_VARS = [
-  "AI_GATEWAY_API_KEY",
-  "VERCEL_AI_GATEWAY_API_KEY",
-  "OPENAI_API_KEY",
-  "ANTHROPIC_API_KEY",
-  "DEEPSEEK_API_KEY",
-  "MOONSHOT_API_KEY",
-  "KIMI_CODE_API_KEY",
-  "STEPFUN_API_KEY",
-  "Z_AI_API_KEY",
-  "ZHIPU_API_KEY",
-];
+interface WorkerArgs {
+  model: string;
+  scenario: string;
+  runDir: string;
+  evalRoot: string;
+  repoRoot: string;
+  artifactPath: string;
+  cellId?: string;
+  runIndex?: number;
+  effort?: string;
+  site?: string;
+  enableProviderTools: boolean;
+  dryRun: boolean;
+  dryRunApiBase?: string;
+  timeoutMs: number;
+  gitCommit?: string;
+  gitBranch?: string;
+  gitDirty?: boolean;
+}
 
 /**
- * Isolated per-cell worker invoked by scripts/eval/runner.mjs.
- * Reads API key once from env into memory and immediately deletes all provider keys from process.env
- * so no child process or shell command can ever observe them.
+ * Isolated per-cell worker invoked by `@spiritagent/eval` runner.
+ * The runner passes a minimal allowlisted environment containing only the selected model's
+ * API key env var; the worker reads it once into memory and immediately deletes it from
+ * `process.env` so no child process or shell command can ever observe it.
  */
-async function main() {
+async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
+  const resolvedRepoRoot = path.resolve(args.repoRoot);
 
-  const modelSpec = CODE_MODE_EVAL_MODELS.find((m) => m.id === args.model);
-  if (!modelSpec) {
-    throw new Error(`Unknown model: ${args.model}`);
-  }
-  const scenario = CODE_MODE_EVAL_SCENARIOS.find((s) => s.id === args.scenario);
+  const modelSpec = resolveModelSpec(args.model, {
+    repoRoot: resolvedRepoRoot,
+    ...(args.effort !== undefined ? { effortOverride: args.effort } : {}),
+  });
+  const scenario = EVAL_SCENARIOS.find((s) => s.id === args.scenario);
   if (!scenario) {
     throw new Error(`Unknown scenario: ${args.scenario}`);
   }
 
-  const apiKeyEnv = modelSpec.apiKeyEnv ?? "AI_GATEWAY_API_KEY";
+  const apiKeyEnv = modelSpec.apiKeyEnv;
   const apiKey = process.env[apiKeyEnv] ?? (args.dryRun ? "dry-run-key" : "");
-  for (const keyName of SCRUBBED_API_KEY_ENV_VARS) {
-    delete process.env[keyName];
-  }
   delete process.env[apiKeyEnv];
 
   if (!apiKey) {
@@ -59,7 +73,9 @@ async function main() {
   const runDir = path.resolve(args.runDir);
   const workspaceDir = path.join(runDir, "w");
   const dataDir = path.join(runDir, "d");
-  const stateDir = path.join(runDir, "s");
+  // Keep eval state (Seatbelt profile, MCP state, seeds) inside spiritDataDir so host
+  // data-directory protections and restrictFilesystemToWorkspace both guard it.
+  const stateDir = path.join(dataDir, "eval-state");
   const mcpStatePath = path.join(stateDir, "mcp-state.json");
   const sandboxProfilePath = path.join(stateDir, "shell.sb");
   const artifactPath = path.resolve(args.artifactPath);
@@ -78,7 +94,7 @@ async function main() {
   await scenario.setupWorkspace(workspaceDir, mcpStatePath, {
     dataDir,
     stateDir,
-    dreamScope,
+    ...(dreamScope !== undefined ? { dreamScope } : {}),
   });
 
   if (process.platform === "darwin") {
@@ -86,19 +102,16 @@ async function main() {
       profilePath: sandboxProfilePath,
       workspaceRoot: workspaceDir,
       evalRoot: path.resolve(args.evalRoot),
-      repoRoot: path.resolve(args.repoRoot),
+      repoRoot: resolvedRepoRoot,
       spiritDataDir: dataDir,
     });
     process.env.SPIRIT_SHELL_SANDBOX_PROFILE = sandboxProfilePath;
   }
 
   // Keep credentials strictly in memory; never write API keys into config.json.
-  const secretMap = new Map();
+  const secretMap = new Map<string, string>();
   setKeyringStoreForTests({
-    getPassword: (_service, account) => {
-      if (secretMap.has(account)) return secretMap.get(account);
-      return apiKey;
-    },
+    getPassword: (_service, account) => secretMap.get(account) ?? apiKey,
     setPassword: (_service, account, value) => {
       secretMap.set(account, value);
     },
@@ -108,8 +121,7 @@ async function main() {
   });
 
   const effectiveModelName = modelSpec.modelName ?? modelSpec.id;
-  const providerId = args.dryRun ? "eval-dry-run" : (modelSpec.presetId ?? "vercel-ai-gateway");
-  const resolvedRepoRoot = path.resolve(args.repoRoot);
+  const providerId = args.dryRun ? "eval-dry-run" : modelSpec.providerId;
   const providerToolsEnabled = Boolean(args.enableProviderTools || scenario.enableProviderTools);
   const providerToolConfig = args.dryRun
     ? {}
@@ -119,10 +131,12 @@ async function main() {
     providerToolConfig.perplexitySearchEnabled === true
       ? true
       : providerToolsEnabled;
+
   const modelEntry = {
     name: effectiveModelName,
     ...(modelSpec.effort !== undefined && !args.dryRun ? { effort: modelSpec.effort } : {}),
   };
+
   const providerConfig = args.dryRun
     ? {
         id: providerId,
@@ -171,14 +185,6 @@ async function main() {
       lsp: { enabled: false },
       attribution: { commit: { enabled: false }, pr: { enabled: false } },
     },
-    permission: {
-      read_file: {
-        [`${path.join(resolvedRepoRoot, "packages")}/**`]: "deny",
-        [`${path.join(resolvedRepoRoot, "apps")}/**`]: "deny",
-        [`${path.join(resolvedRepoRoot, "scripts")}/**`]: "deny",
-        [`${path.join(resolvedRepoRoot, ".git")}/**`]: "deny",
-      },
-    },
   };
 
   validateSpiritConfig(configJson);
@@ -191,13 +197,13 @@ async function main() {
   );
 
   const startedAt = Date.now();
-  let firstTokenAt = null;
-  const timeline = [];
-  const reasoningSegments = [];
+  let firstTokenAt: number | null = null;
+  const timeline: EvalTimelineEvent[] = [];
+  const reasoningSegments: EvalReasoningSegment[] = [];
   let pendingThinking = "";
-  const activeToolStarts = new Map();
-  const toolParents = new Map();
-  const roundUsages = [];
+  const activeToolStarts = new Map<string, number>();
+  const toolParents = new Map<string, string>();
+  const roundUsages: EvalRoundUsage[] = [];
   let turnCount = 0;
 
   const runtimeHandle = await createServerRuntime({
@@ -206,11 +212,14 @@ async function main() {
     spiritDataDir: dataDir,
     hostKind: isDreamCollector ? "desktop" : "cli",
     approvalLevel: "bypass-approval",
-    ...(isDreamCollector
+    restrictFilesystemToWorkspace: true,
+    ...(isDreamCollector && dreamScope
       ? {
-          sessionKind: "dream-collector",
+          sessionKind: "dream-collector" as const,
           dreamScope,
-          ...(scenario.dreamSourceSession ? { dreamSourceSession: scenario.dreamSourceSession } : {}),
+          ...(scenario.dreamSourceSession
+            ? { dreamSourceSession: scenario.dreamSourceSession }
+            : {}),
         }
       : {}),
     onEvent: (event) => {
@@ -234,7 +243,18 @@ async function main() {
         roundUsages.push({
           round: turnCount,
           atMs: nowOffsetMs,
-          ...event.usage,
+          ...(event.usage.inputTokens !== undefined
+            ? { inputTokens: event.usage.inputTokens }
+            : {}),
+          ...(event.usage.cachedInputTokens !== undefined
+            ? { cachedInputTokens: event.usage.cachedInputTokens }
+            : {}),
+          ...(event.usage.outputTokens !== undefined
+            ? { outputTokens: event.usage.outputTokens }
+            : {}),
+          ...(event.usage.reasoningTokens !== undefined
+            ? { reasoningTokens: event.usage.reasoningTokens }
+            : {}),
           costUsd,
         });
       } else if (event.kind === "tool-call-started") {
@@ -254,16 +274,24 @@ async function main() {
         const startMs = activeToolStarts.get(event.execution.toolCallId) ?? nowOffsetMs;
         const parentToolCallId = toolParents.get(event.execution.toolCallId);
         const output = event.execution.output ?? "";
-        const errorCategory = classifyToolFailure(event.execution.toolName, event.execution.failed, output);
-        const req = event.execution.request;
+        const errorCategory = classifyToolFailure(
+          event.execution.toolName,
+          event.execution.failed,
+          output,
+        );
+        const req = event.execution.request as unknown as Record<string, unknown> | undefined;
         const targetTool =
           event.execution.toolName === "tool_call" &&
-          typeof req === "object" &&
-          req !== null &&
+          req &&
           typeof req.server === "string" &&
           typeof req.tool === "string"
             ? `${req.server}/${req.tool}`
             : undefined;
+        const codeField =
+          event.execution.toolName === "execute" && req && typeof req.code === "string"
+            ? req.code
+            : undefined;
+
         timeline.push({
           atMs: nowOffsetMs,
           kind: "tool-finish",
@@ -277,14 +305,11 @@ async function main() {
           ...(errorCategory ? { errorCategory } : {}),
           outputChars: output.length,
           outputPreview: output.slice(0, 400),
-          ...(event.execution.toolName === "execute" &&
-          typeof req === "object" &&
-          req !== null &&
-          typeof req.code === "string"
+          ...(codeField !== undefined
             ? {
-                codeChars: req.code.length,
-                usedDescribe: /\bdescribe\s*\(/u.test(req.code),
-                usedPromiseAll: /\bPromise\.(?:all|allSettled)\s*\(/u.test(req.code),
+                codeChars: codeField.length,
+                usedDescribe: /\bdescribe\s*\(/u.test(codeField),
+                usedPromiseAll: /\bPromise\.(?:all|allSettled)\s*\(/u.test(codeField),
               }
             : {}),
         });
@@ -299,16 +324,15 @@ async function main() {
     },
   });
 
-  let runStatus = "completed";
-  let runError = null;
+  let runStatus: "completed" | "failed" = "completed";
+  let runError: string | undefined;
   let assistantText = "";
   let toolExecutionCount = 0;
 
   try {
-    const timeoutMs = Number(args.timeoutMs ?? 240_000);
-    const deadline = Date.now() + timeoutMs;
+    const deadline = Date.now() + args.timeoutMs;
     await runtimeHandle.runtime.startUserTurnStreaming(scenario.userPrompt);
-    let turnResult;
+    let turnResult: ReturnType<typeof runtimeHandle.runtime.takeCompletedTurnResult>;
     while (Date.now() < deadline) {
       await runtimeHandle.runtime.poll({ allowBackgroundWakeup: true });
       const completed = runtimeHandle.runtime.takeCompletedTurnResult();
@@ -331,7 +355,7 @@ async function main() {
 
     if (!turnResult) {
       runtimeHandle.runtime.abort();
-      throw new Error(`Eval run timed out after ${timeoutMs}ms`);
+      throw new Error(`Eval run timed out after ${args.timeoutMs}ms`);
     }
 
     if (turnResult.kind === "completed") {
@@ -339,7 +363,10 @@ async function main() {
       toolExecutionCount = turnResult.toolExecutions?.length ?? 0;
     } else {
       runStatus = "failed";
-      runError = turnResult.error ?? `Unexpected turn outcome: ${turnResult.kind}`;
+      runError =
+        "error" in turnResult && typeof turnResult.error === "string"
+          ? turnResult.error
+          : `Unexpected turn outcome: ${turnResult.kind}`;
       toolExecutionCount = turnResult.toolExecutions?.length ?? 0;
     }
   } catch (error) {
@@ -361,7 +388,7 @@ async function main() {
   const grading = await scenario.evaluate(workspaceDir, mcpStatePath, {
     dataDir,
     stateDir,
-    dreamScope,
+    ...(dreamScope !== undefined ? { dreamScope } : {}),
     timeline,
     assistantText,
     runStatus,
@@ -375,22 +402,38 @@ async function main() {
 
   const toolFinishes = timeline.filter((e) => e.kind === "tool-finish");
   const executeFinishes = toolFinishes.filter((e) => !e.isInnerCall && e.toolName === "execute");
-  const innerToolFinishes = toolFinishes.filter((e) => e.isInnerCall === true);
-  const nonExecuteTopLevelFinishes = toolFinishes.filter((e) => !e.isInnerCall && e.toolName !== "execute");
+  const innerToolFinishes = toolFinishes.filter((e) => e.isInnerCall);
+  const nonExecuteTopLevelFinishes = toolFinishes.filter(
+    (e) => !e.isInnerCall && e.toolName !== "execute",
+  );
   const failedToolCalls = toolFinishes.filter((e) => e.failed);
   const failedExecuteCalls = executeFinishes.filter((e) => e.failed).length;
   const failedInnerToolCalls = innerToolFinishes.filter((e) => e.failed).length;
   const syntaxErrors = failedToolCalls.filter((e) => e.errorCategory === "js-syntax").length;
   const runtimeErrors = failedToolCalls.filter((e) => e.errorCategory === "js-runtime").length;
-  const editMismatchErrors = failedToolCalls.filter((e) => e.errorCategory === "edit-mismatch").length;
+  const editMismatchErrors = failedToolCalls.filter(
+    (e) => e.errorCategory === "edit-mismatch",
+  ).length;
   const discoveryCalls = executeFinishes.filter((e) => e.usedDescribe === true).length;
   const concurrentCodeCalls = executeFinishes.filter((e) => e.usedPromiseAll === true).length;
   const toolCallsCount =
     innerToolFinishes.length + nonExecuteTopLevelFinishes.length ||
     (toolFinishes.length === 0 ? toolExecutionCount : 0);
 
-  const artifact = {
-    cellId: `${modelSpec.id}::${scenario.id}`,
+  const git: EvalGitMetadata | undefined =
+    args.gitCommit || args.gitBranch || args.gitDirty !== undefined
+      ? {
+          ...(args.gitCommit ? { commit: args.gitCommit } : {}),
+          ...(args.gitBranch ? { branch: args.gitBranch } : {}),
+          ...(args.gitDirty !== undefined ? { dirty: args.gitDirty } : {}),
+        }
+      : undefined;
+
+  const cellId = args.cellId ?? `${modelSpec.id}::${scenario.id}`;
+
+  const artifact: EvalCellArtifact = {
+    cellId,
+    ...(args.runIndex !== undefined ? { runIndex: args.runIndex } : {}),
     modelId: modelSpec.id,
     modelName: effectiveModelName,
     modelLabel: modelSpec.label,
@@ -400,7 +443,7 @@ async function main() {
     scenarioId: scenario.id,
     scenarioCategory: scenario.category,
     status: runStatus,
-    ...(runError ? { error: runError } : {}),
+    ...(runError !== undefined ? { error: runError } : {}),
     score: grading.score,
     maxScore: grading.maxScore,
     passed: grading.passed,
@@ -432,15 +475,27 @@ async function main() {
     timeline,
     reasoningSegments,
     assistantText: assistantText.slice(0, 8000),
+    ...(git !== undefined ? { git } : {}),
   };
 
   await mkdir(path.dirname(artifactPath), { recursive: true });
   await writeFile(artifactPath, JSON.stringify(artifact, null, 2), "utf8");
-  process.stdout.write(`${JSON.stringify({ ok: true, cellId: artifact.cellId, score: artifact.score, passed: artifact.passed, costUsd: artifact.metrics.costUsd, durationMs })}\n`);
+  process.stdout.write(
+    `${JSON.stringify({ ok: true, cellId: artifact.cellId, score: artifact.score, passed: artifact.passed, costUsd: artifact.metrics.costUsd, durationMs })}\n`,
+  );
   process.exit(0);
 }
 
-async function resolveProviderToolConfig(repoRoot, providerId, providerToolsEnabled) {
+/**
+ * Resolve manifest-declared search/provider tool flags without branching on specific provider IDs.
+ * Always honor `providerToolsEnabled` explicitly so manifest defaults (such as Perplexity search)
+ * never turn external search on during isolated default-matrix runs.
+ */
+async function resolveProviderToolConfig(
+  repoRoot: string,
+  providerId: string,
+  providerToolsEnabled: boolean,
+): Promise<Record<string, boolean>> {
   const manifestPath = path.join(
     repoRoot,
     "extensions",
@@ -448,32 +503,47 @@ async function resolveProviderToolConfig(repoRoot, providerId, providerToolsEnab
     providerId,
     "spirit-extension.json",
   );
-  let manifest;
+  let manifest: {
+    manifest?: {
+      contributes?: {
+        providers?: Array<{
+          id?: string;
+          configSchema?: {
+            properties?: Record<string, { default?: unknown }>;
+          };
+        }>;
+      };
+    };
+  };
   try {
-    manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+    manifest = JSON.parse(await readFile(manifestPath, "utf8")) as typeof manifest;
   } catch {
     return {};
   }
-  const providers = manifest?.manifest?.contributes?.providers;
+  const providers = manifest.manifest?.contributes?.providers;
   const entry = Array.isArray(providers)
-    ? providers.find((item) => item?.id === providerId)
+    ? providers.find((item) => item.id === providerId)
     : undefined;
   const properties = entry?.configSchema?.properties;
   if (!properties || typeof properties !== "object") {
     return {};
   }
-  const config = {};
+  const config: Record<string, boolean> = {};
   if (Object.hasOwn(properties, "perplexitySearchEnabled")) {
     config.perplexitySearchEnabled = providerToolsEnabled;
   }
   if (Object.hasOwn(properties, "webSearchEnabled")) {
-    // @ai-sdk/xai Responses API rejects local function tools unless webSearchEnabled is true.
+    // Upstream @ai-sdk/xai Responses API rejects local function tools unless webSearchEnabled is true.
     config.webSearchEnabled = providerId === "xai" ? true : providerToolsEnabled;
   }
   return config;
 }
 
-function classifyToolFailure(toolName, failed, output) {
+function classifyToolFailure(
+  toolName: string,
+  failed: boolean,
+  output: string,
+): EvalToolErrorCategory | undefined {
   if (!failed) return undefined;
   const lower = output.toLowerCase();
   if (toolName === "execute") {
@@ -489,10 +559,11 @@ function classifyToolFailure(toolName, failed, output) {
   return "tool-error";
 }
 
-function parseArgs(argv) {
-  const out = {
+function parseArgs(argv: string[]): WorkerArgs {
+  const out: Partial<WorkerArgs> = {
     dryRun: false,
     enableProviderTools: false,
+    timeoutMs: 240_000,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const key = argv[i];
@@ -504,21 +575,47 @@ function parseArgs(argv) {
       out.enableProviderTools = true;
       continue;
     }
+    if (key === "--git-dirty") {
+      out.gitDirty = true;
+      continue;
+    }
     const val = argv[++i];
+    if (val === undefined) {
+      throw new Error(`Missing value for flag: ${String(key)}`);
+    }
     if (key === "--model") out.model = val;
     else if (key === "--scenario") out.scenario = val;
+    else if (key === "--effort") out.effort = val;
     else if (key === "--site") out.site = val;
     else if (key === "--run-dir") out.runDir = val;
     else if (key === "--eval-root") out.evalRoot = val;
     else if (key === "--repo-root") out.repoRoot = val;
     else if (key === "--artifact-path") out.artifactPath = val;
+    else if (key === "--cell-id") out.cellId = val;
+    else if (key === "--run-index") out.runIndex = Number(val);
     else if (key === "--dry-run-api-base") out.dryRunApiBase = val;
     else if (key === "--timeout-ms") out.timeoutMs = Number(val);
+    else if (key === "--git-commit") out.gitCommit = val;
+    else if (key === "--git-branch") out.gitBranch = val;
   }
-  return out;
+
+  if (
+    !out.model ||
+    !out.scenario ||
+    !out.runDir ||
+    !out.evalRoot ||
+    !out.repoRoot ||
+    !out.artifactPath
+  ) {
+    throw new Error("Worker missing required arguments.");
+  }
+
+  return out as WorkerArgs;
 }
 
 void main().catch((error) => {
-  process.stderr.write(`${error instanceof Error ? error.stack ?? error.message : String(error)}\n`);
+  process.stderr.write(
+    `${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`,
+  );
   process.exit(1);
 });

@@ -114,7 +114,7 @@ Agent Core がモデルから見えるプロジェクト文脈を決定します
 ### 品質と評価
 
 - **Smoke スイート** — `packages/agent-core/src/smoke` の契約・ランタイム・ライブプロバイダチェック。
-- **Eval ハーネス** — プロンプトやツール定義変更向けシナリオ比較（リポジトリルートで `pnpm run eval:compare`）。
+- **Eval ハーネス** — プロンプトやツール定義変更向けシナリオ比較（リポジトリルートで `pnpm run eval`）。
 
 `@spiritagent/agent-core` は npm 公開；[TypeScript Host domain packages](../packages) は Desktop 共有のホスト側探索、拡張、マーケットプレイス、ワークスペースヘルパー、LSP オーケストレーション。
 
@@ -190,7 +190,7 @@ pnpm run dev:site
 | `pnpm run dev:site`        | マーケティング／ドキュメントサイトを起動（Next.js）                   |
 | `pnpm run dev:cli`         | TUI 付き CLI                                                          |
 | `pnpm run build`           | agent-core、workbench、server、acp-server、Desktop、site の本番ビルド |
-| `pnpm run eval:compare`    | agent-core 変更後の eval 比較                                         |
+| `pnpm run eval`            | agent-core 変更後の eval 比較                                         |
 
 ### リポジトリ構成
 

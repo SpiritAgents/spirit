@@ -63,7 +63,7 @@ pnpm run build        # TS パッケージ + Desktop + site + CLI の本番ビ�
 | `pnpm run dev:site`         | マーケティング／ドキュメントサイト（Next.js） |
 | `pnpm run build:agent-core` | `@spiritagent/agent-core` のみをビルド        |
 | `pnpm run build:cli`        | Rust CLI のリリースビルド                     |
-| `pnpm run eval:compare`     | agent-core 変更後の eval 比較                 |
+| `pnpm run eval`             | agent-core 変更後の eval 比較                 |
 
 詳細は [README.md — 開発](README_ja.md#開発) と、各アプリ / パッケージの README を参照してください。
 
@@ -135,14 +135,14 @@ pnpm --filter @spiritagent/agent-core test   # agent-core を変更した場合
 cargo test -p spirit                   # CLI を変更した場合
 cargo fmt -p spirit --check
 cargo clippy -p spirit -- -D warnings
-pnpm run eval:compare                        # モデル可視の agent-core の挙動を変更した場合
+pnpm run eval                        # モデル可視の agent-core の挙動を変更した場合
 ```
 
 ## Agent-core とモデル可視の変更
 
 システムプロンプト、ツール定義、コンテキスト注入の変更は、すべてのホストでエージェントの挙動に影響することがあります。大きな編集では：
 
-- `pnpm run eval:compare` を実行し、結果を確認する
+- `pnpm run eval` を実行し、結果を確認する
 - LLM 可視の文言は、デフォルトで英語のままにする
 - [`.github/instructions/llm-visible-copy.instructions.md`](../.github/instructions/llm-visible-copy.instructions.md) に従う
 
