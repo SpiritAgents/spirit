@@ -14,6 +14,7 @@ import {
   DESKTOP_COMPOSER_EDGE,
   DESKTOP_ELEVATION_SHADOW_SM,
   desktopComposerSurfaceBackdropClass,
+  desktopFloatingComposerSurfaceBackdropClass,
 } from "@/lib/desktop-translucency-surface";
 import { cn } from "@/lib/utils";
 import type { PendingQuestionsSnapshot } from "@/types";
@@ -59,10 +60,29 @@ type PendingQuestionsCardProps = {
   questionDrafts: Record<string, QuestionDraft>;
   questionsBusy: boolean;
   useTranslucency?: boolean;
+  surfaceAppearance?: "default" | "floating-frosted";
   onUpdateDraft(questionId: string, updater: (draft: QuestionDraft) => QuestionDraft): void;
   onSubmitQuestions(): void;
   onSkipQuestions(): void;
 };
+
+const MAX_REMEMBERED_QUESTION_STEPS = 32;
+const rememberedQuestionIndexByToolCallId = new Map<string, number>();
+
+function readRememberedQuestionIndex(toolCallId: string, questionCount: number): number {
+  const stored = rememberedQuestionIndexByToolCallId.get(toolCallId) ?? 0;
+  return Math.max(0, Math.min(stored, Math.max(questionCount - 1, 0)));
+}
+
+function writeRememberedQuestionIndex(toolCallId: string, index: number): void {
+  rememberedQuestionIndexByToolCallId.set(toolCallId, index);
+  if (rememberedQuestionIndexByToolCallId.size > MAX_REMEMBERED_QUESTION_STEPS) {
+    const oldestKey = rememberedQuestionIndexByToolCallId.keys().next().value;
+    if (oldestKey !== undefined) {
+      rememberedQuestionIndexByToolCallId.delete(oldestKey);
+    }
+  }
+}
 
 function emptyQuestionDraft(): QuestionDraft {
   return {
@@ -76,18 +96,29 @@ export function PendingQuestionsCard({
   questionDrafts,
   questionsBusy,
   useTranslucency = false,
+  surfaceAppearance = "default",
   onUpdateDraft,
   onSubmitQuestions,
   onSkipQuestions,
 }: PendingQuestionsCardProps) {
   const { t } = useTranslation();
   const questions = pendingQuestions.request.questions;
-  const [currentIndex, setCurrentIndex] = useState(0);
+  const [currentIndex, setCurrentIndex] = useState(() =>
+    readRememberedQuestionIndex(pendingQuestions.toolCallId, questions.length),
+  );
   const [currentToolCallId, setCurrentToolCallId] = useState(pendingQuestions.toolCallId);
   if (currentToolCallId !== pendingQuestions.toolCallId) {
     setCurrentToolCallId(pendingQuestions.toolCallId);
-    setCurrentIndex(0);
+    setCurrentIndex(readRememberedQuestionIndex(pendingQuestions.toolCallId, questions.length));
   }
+
+  const updateCurrentIndex = (updater: (index: number) => number) => {
+    setCurrentIndex((prev) => {
+      const next = Math.max(0, Math.min(updater(prev), Math.max(questions.length - 1, 0)));
+      writeRememberedQuestionIndex(pendingQuestions.toolCallId, next);
+      return next;
+    });
+  };
 
   const question = questions[currentIndex];
   if (!question) {
@@ -99,7 +130,7 @@ export function PendingQuestionsCard({
 
   const handleContinue = () => {
     if (!isLastQuestion) {
-      setCurrentIndex((index) => Math.min(index + 1, questions.length - 1));
+      updateCurrentIndex((index) => index + 1);
       return;
     }
     onSubmitQuestions();
@@ -112,7 +143,7 @@ export function PendingQuestionsCard({
     }));
 
     if (!isLastQuestion) {
-      setCurrentIndex((current) => Math.min(current + 1, questions.length - 1));
+      updateCurrentIndex((current) => current + 1);
     }
   };
 
@@ -134,9 +165,12 @@ export function PendingQuestionsCard({
       data-spirit-surface="pending-questions-card"
       className={cn(
         "gap-0 py-0 text-sm ring-0",
+        surfaceAppearance === "floating-frosted" && "rounded-2xl",
         DESKTOP_COMPOSER_EDGE,
         DESKTOP_ELEVATION_SHADOW_SM,
-        desktopComposerSurfaceBackdropClass(useTranslucency),
+        surfaceAppearance === "floating-frosted"
+          ? desktopFloatingComposerSurfaceBackdropClass(useTranslucency)
+          : desktopComposerSurfaceBackdropClass(useTranslucency),
       )}
     >
       <CardHeader className="px-3 pb-[4.75px] pt-2.5">
@@ -155,7 +189,7 @@ export function PendingQuestionsCard({
                 questionOverlayHoverClass,
               )}
               disabled={questionsBusy || currentIndex <= 0}
-              onClick={() => setCurrentIndex((index) => Math.max(index - 1, 0))}
+              onClick={() => updateCurrentIndex((index) => index - 1)}
             >
               <ChevronLeft strokeWidth={1.75} />
               <span className="sr-only">{t("app.previousQuestion")}</span>
@@ -170,7 +204,7 @@ export function PendingQuestionsCard({
                 questionOverlayHoverClass,
               )}
               disabled={questionsBusy || currentIndex >= questions.length - 1}
-              onClick={() => setCurrentIndex((index) => Math.min(index + 1, questions.length - 1))}
+              onClick={() => updateCurrentIndex((index) => index + 1)}
             >
               <ChevronRight strokeWidth={1.75} />
               <span className="sr-only">{t("app.nextQuestion")}</span>

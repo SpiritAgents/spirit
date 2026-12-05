@@ -28,6 +28,7 @@ import {
   DESKTOP_COMPOSER_EDGE,
   DESKTOP_ELEVATION_SHADOW_SM,
   desktopComposerSurfaceBackdropClass,
+  desktopFloatingComposerSurfaceBackdropClass,
 } from "@/lib/desktop-translucency-surface";
 import { cn } from "@/lib/utils";
 import type { PendingToolApprovalSnapshot } from "@/types";
@@ -37,6 +38,7 @@ type PendingApprovalCardProps = {
   approvalGuidance: string;
   approveBusy: boolean;
   useTranslucency?: boolean;
+  surfaceAppearance?: "default" | "floating-frosted";
   /** Hides the auto-review / hook reason note under the title (approval demo gallery toggle). */
   hideReasonNotes?: boolean;
   onApprovalGuidanceChange(value: string): void;
@@ -52,6 +54,7 @@ export function PendingApprovalCard({
   approvalGuidance,
   approveBusy,
   useTranslucency = false,
+  surfaceAppearance = "default",
   hideReasonNotes = false,
   onApprovalGuidanceChange,
   onSubmitApproval,
@@ -115,9 +118,12 @@ export function PendingApprovalCard({
       data-spirit-surface="pending-approval-card"
       className={cn(
         "gap-2 py-3 text-sm ring-0",
+        surfaceAppearance === "floating-frosted" && "rounded-2xl",
         DESKTOP_COMPOSER_EDGE,
         DESKTOP_ELEVATION_SHADOW_SM,
-        desktopComposerSurfaceBackdropClass(useTranslucency),
+        surfaceAppearance === "floating-frosted"
+          ? desktopFloatingComposerSurfaceBackdropClass(useTranslucency)
+          : desktopComposerSurfaceBackdropClass(useTranslucency),
       )}
     >
       {/* gap-2 compensates for the description's leading-relaxed half-leading, keeping the

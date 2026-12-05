@@ -51,6 +51,7 @@ import { sameWorkspacePath } from "@/lib/workspace-display-label";
 import { shouldShowComposerChangesCard } from "@/lib/composer-changes-card-visibility";
 import type { ComposerLocalFileAttachmentView } from "@spiritagent/ui/composer";
 import { cn } from "@/lib/utils";
+import { useFocusedPaneComposerFloatingActive } from "@/contexts/focused-pane-composer-context";
 import { useComposerSuggestionAnchor } from "@/hooks/use-composer-suggestion-anchor";
 import type { DesktopSnapshot } from "@/types";
 import type { useDesktopRuntime } from "@/hooks/useDesktopRuntime";
@@ -220,10 +221,25 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
   ref,
 ) {
   const { t } = useTranslation();
+  const floatingComposerActive = useFocusedPaneComposerFloatingActive();
   const composerRootRef = useRef<HTMLDivElement | null>(null);
   const dockElementRef = useRef<HTMLDivElement | null>(null);
+  const localRichInputRef = useRef<ComposerRichInputHandle | null>(null);
   /** Column containing Changes/Todo + the input box */
   const composerChromeRef = useRef<HTMLDivElement | null>(null);
+
+  useLayoutEffect(() => {
+    if (floatingComposerActive) {
+      return;
+    }
+    const handle = localRichInputRef.current;
+    composerRichInputRef.current = handle;
+    return () => {
+      if (composerRichInputRef.current === handle) {
+        composerRichInputRef.current = null;
+      }
+    };
+  }, [composerRichInputRef, floatingComposerActive]);
   const setDockRef = useCallback(
     (node: HTMLDivElement | null) => {
       dockElementRef.current = node;
@@ -366,13 +382,13 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
     useTranslucency,
   ]);
   const fileReferenceAnchor = useComposerSuggestionAnchor(
-    composerRichInputRef,
-    activeFileReferenceQuery ? composerCursorCodeUnits : null,
+    localRichInputRef,
+    !floatingComposerActive && activeFileReferenceQuery ? composerCursorCodeUnits : null,
     composerRootRef,
   );
   const slashAnchor = useComposerSuggestionAnchor(
-    composerRichInputRef,
-    slashQuery ? composerCursorCodeUnits : null,
+    localRichInputRef,
+    !floatingComposerActive && slashQuery ? composerCursorCodeUnits : null,
     composerRootRef,
   );
 
@@ -511,7 +527,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
             </div>
           ) : null}
 
-          {showPendingApprovalInComposer && pendingApproval ? (
+          {!floatingComposerActive && showPendingApprovalInComposer && pendingApproval ? (
             <PendingApprovalCard
               pendingApproval={pendingApproval}
               approvalGuidance={runtime.approvalGuidance}
@@ -550,7 +566,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
             />
           ) : null}
 
-          {showPendingQuestionsInComposer && pendingQuestions ? (
+          {!floatingComposerActive && showPendingQuestionsInComposer && pendingQuestions ? (
             <PendingQuestionsCard
               pendingQuestions={pendingQuestions}
               questionDrafts={questionDraftsOverride ?? runtime.questionDrafts}
@@ -686,7 +702,8 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                 onLoopEnabledChange={(enabled) => {
                   void runtime.setLoopEnabled(enabled);
                 }}
-                richInputRef={composerRichInputRef}
+                richInputRef={localRichInputRef}
+                disableModelPickerShortcut={floatingComposerActive}
                 onKeyDown={onComposerKeyDown}
                 onSelectionChange={(selectionStart) => {
                   if (selectionStart !== null) {
@@ -714,7 +731,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
               />
             </div>
             <ComposerSuggestionDropdown
-              active={Boolean(activeFileReferenceQuery)}
+              active={!floatingComposerActive && Boolean(activeFileReferenceQuery)}
               anchor={fileReferenceAnchor}
               composerRootRef={composerRootRef}
               ariaLabel={
@@ -724,7 +741,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
               }
               onDismiss={onDismissFileReferenceSuggestions}
             >
-              {activeFileReferenceQuery ? (
+              {!floatingComposerActive && activeFileReferenceQuery ? (
                 <WorkspaceFileReferenceMenu
                   items={atReferenceMenuItems}
                   selectedIndex={fileReferenceSelectedIndex}
@@ -736,13 +753,13 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
               ) : null}
             </ComposerSuggestionDropdown>
             <ComposerSuggestionDropdown
-              active={Boolean(slashQuery)}
+              active={!floatingComposerActive && Boolean(slashQuery)}
               anchor={slashAnchor}
               composerRootRef={composerRootRef}
               ariaLabel={t("composer.slashCommand")}
               onDismiss={onDismissSlashSuggestions}
             >
-              {slashQuery ? (
+              {!floatingComposerActive && slashQuery ? (
                 <SkillSlashMenu
                   suggestions={slashSuggestions}
                   selectedIndex={slashSelectedIndex}

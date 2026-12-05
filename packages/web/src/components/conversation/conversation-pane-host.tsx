@@ -1,8 +1,9 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useLayoutEffect } from "react";
 
 import { ConversationView } from "@/components/conversation/conversation-view";
 import { ComposerChipNavigateProvider } from "@/contexts/composer-chip-navigate-context";
 import { useConversationSplit } from "@/contexts/conversation-split-context";
+import { useFocusedPaneComposerStore } from "@/contexts/focused-pane-composer-context";
 import { canBeginSideChat } from "@/lib/fork-eligibility";
 import { findLastForkableAssistantMessageId } from "@/lib/fork-session-utils";
 import { useConversationPaneController } from "@/hooks/useConversationPaneController";
@@ -102,6 +103,7 @@ export function ConversationPaneHost({
   ...controllerInput
 }: ConversationPaneHostProps) {
   const split = useConversationSplit();
+  const focusedPaneComposerStore = useFocusedPaneComposerStore();
   const pane = useConversationPaneController({
     ...controllerInput,
     onBeginSideChat: onSideChat,
@@ -131,6 +133,50 @@ export function ConversationPaneHost({
       registerPaneComposerControls(paneId, null);
     };
   }, [paneId, pane.composerControls, registerPaneComposerControls]);
+
+  // Publish live composer state for the currently focused pane so the fullscreen workspace tools
+  // floating composer stays bound to the exact same single source of truth.
+  useLayoutEffect(() => {
+    if (!focusedPaneComposerStore || !isFocused) {
+      return;
+    }
+    focusedPaneComposerStore.publishFocusedBinding({
+      paneId,
+      sessionId,
+      snapshot: pane.paneSnapshot,
+      baseSnapshot: controllerInput.baseSnapshot,
+      runtime: controllerInput.runtime,
+      workspaceTools: controllerInput.workspaceTools,
+      activeSessionReadOnly: pane.list.activeSessionReadOnly,
+      composerDock: pane.composerDock,
+      onPaneKeyDown: pane.onPaneKeyDown,
+    });
+  }, [
+    controllerInput.baseSnapshot,
+    controllerInput.runtime,
+    controllerInput.workspaceTools,
+    focusedPaneComposerStore,
+    isFocused,
+    pane.composerDock,
+    pane.list.activeSessionReadOnly,
+    pane.onPaneKeyDown,
+    pane.paneSnapshot,
+    paneId,
+    sessionId,
+  ]);
+
+  useLayoutEffect(() => {
+    if (!focusedPaneComposerStore) {
+      return;
+    }
+    if (!isFocused) {
+      focusedPaneComposerStore.clearFocusedBinding(paneId);
+      return;
+    }
+    return () => {
+      focusedPaneComposerStore.clearFocusedBinding(paneId);
+    };
+  }, [focusedPaneComposerStore, isFocused, paneId]);
   const handleDeleteSession = useCallback(
     async (targetSessionId: string) => {
       if (splitPaneCount > 1) {
