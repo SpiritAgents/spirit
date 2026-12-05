@@ -80,8 +80,8 @@ test("renderer workspace imports stay on source HMR or explicit static packages"
 });
 
 test("locale JSON uses a custom HMR event instead of a module reload", () => {
-  const file = path.join(repoRoot, "packages", "i18n", "src", "locales", "en.json");
-  assert.equal(localeFromSourceFile(file), "en");
+  const file = path.join(repoRoot, "packages", "i18n", "src", "locales", "en-US.json");
+  assert.equal(localeFromSourceFile(file), "en-US");
   assert.equal(
     localeFromSourceFile(path.join(repoRoot, "packages", "i18n", "src", "resources.ts")),
     undefined,
@@ -97,6 +97,6 @@ test("locale JSON uses a custom HMR event instead of a module reload", () => {
   assert.equal(messages.length, 1);
   assert.equal(messages[0].type, "custom");
   assert.equal(messages[0].event, "spirit:i18n-locale");
-  assert.equal(messages[0].data.locale, "en");
+  assert.equal(messages[0].data.locale, "en-US");
   assert.equal(typeof messages[0].data.translation, "object");
 });

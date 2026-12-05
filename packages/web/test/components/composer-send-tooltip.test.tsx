@@ -31,8 +31,8 @@ function Fixture({ canSend = true }: { canSend?: boolean }) {
   return (
     <TooltipProvider>
       <ModelPickerRuntimeProvider value={desktopModelPickerRuntime}>
-        <ModelPickerLabelsProvider value={desktopModelPickerLabels(i18n.getFixedT("en"))}>
-          <ComposerLabelsProvider value={desktopComposerLabels(i18n.getFixedT("en"))}>
+        <ModelPickerLabelsProvider value={desktopModelPickerLabels(i18n.getFixedT("en-US"))}>
+          <ComposerLabelsProvider value={desktopComposerLabels(i18n.getFixedT("en-US"))}>
             <ComposerSurface
               segments={[]}
               onSegmentsChange={() => {}}

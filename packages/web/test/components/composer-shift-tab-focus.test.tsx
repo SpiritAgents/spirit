@@ -70,7 +70,7 @@ function ComposerControllerHarness({
       agentMode,
       activeModel: model.ref,
       theme: "system",
-      uiLocale: "en",
+      uiLocale: "en-US",
       approvalLevel: "default",
     },
     composerSegments: segments,

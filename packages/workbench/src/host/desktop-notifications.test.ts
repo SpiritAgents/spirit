@@ -243,7 +243,7 @@ test("pending requests notify once per request across sessions and drive attenti
   const shown: Array<{ kind: string; title: string; body?: string; context: unknown }> = [];
   const attention: DesktopAttentionFlags[] = [];
   const language = i18n.language;
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   setDesktopNotificationAdapter({
     isAway: async () => away,
     show: async (payload) => {
@@ -350,7 +350,7 @@ test("settle tracker reports each busy → idle edge once, wherever the flip hap
 test("question counts use the locale's plural forms", async () => {
   const language = i18n.language;
   try {
-    await i18n.changeLanguage("en");
+    await i18n.changeLanguage("en-US");
     assert.equal(
       i18n.t("notification.askQuestions.nQuestions", { count: 1 }),
       "1 question to answer",

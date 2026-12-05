@@ -9,11 +9,11 @@ import i18n from "../../src/lib/i18n.ts";
 afterEach(() => vi.restoreAllMocks());
 
 test("formats real duration parts with localized numbers, units, hours, and days", () => {
-  expect(durationText(252, "en")).toBe("4m 12s");
-  expect(durationText(252, "zh-CN")).toBe("4 分钟 12 秒");
-  expect(durationText(90_061, "en")).toBe("1d 1h 1m 1s");
-  expect(durationText(0, "en")).toBe("0s");
-  for (const locale of ["de", "es", "fr", "ja", "ko", "pt-BR", "ru", "zh-TW"]) {
+  expect(durationText(252, "en-US")).toBe("4m 12s");
+  expect(durationText(252, "zh-Hans-CN")).toBe("4 分钟 12 秒");
+  expect(durationText(90_061, "en-US")).toBe("1d 1h 1m 1s");
+  expect(durationText(0, "en-US")).toBe("0s");
+  for (const locale of ["de", "es", "fr", "ja", "ko", "pt-BR", "ru", "zh-Hant-TW"]) {
     expect(durationText(252, locale)).not.toContain("undefined");
     expect(durationText(252, locale)).toMatch(/4.+12/);
   }
@@ -23,8 +23,8 @@ test("uses NumberFormat units when DurationFormat is unavailable", () => {
   const descriptor = Object.getOwnPropertyDescriptor(Intl, "DurationFormat");
   Object.defineProperty(Intl, "DurationFormat", { configurable: true, value: undefined });
   try {
-    expect(durationText(252, "en")).toBe("4m 12s");
-    expect(durationText(252, "zh-CN")).toBe("4 分钟 12 秒");
+    expect(durationText(252, "en-US")).toBe("4m 12s");
+    expect(durationText(252, "zh-Hans-CN")).toBe("4 分钟 12 秒");
   } finally {
     Object.defineProperty(Intl, "DurationFormat", descriptor);
   }
@@ -53,7 +53,7 @@ test("uses host deadlines, actual elapsed duration, and no unbounded task counte
 });
 
 test("keeps every delay phase unexpandable and distinguishes preview, running, and completion", async () => {
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   const tool = {
     toolName: "delay",
     phase: "preview",

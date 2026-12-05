@@ -11,7 +11,7 @@ vi.mock("../../src/hooks/use-prefers-reduced-motion", () => ({
 }));
 vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
-  useTranslation: () => ({ i18n: { language: "en" } }),
+  useTranslation: () => ({ i18n: { language: "en-US" } }),
 }));
 const disconnect = vi.fn();
 beforeEach(() => {

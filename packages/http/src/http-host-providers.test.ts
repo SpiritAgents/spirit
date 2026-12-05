@@ -153,13 +153,13 @@ describe("HTTP /api/providers/* routes and loopbackAvailable detection", () => {
     });
 
     // Catalog GET route
-    const res3 = await fetch(`${baseUrl}/api/providers/catalog?locale=en`, {
+    const res3 = await fetch(`${baseUrl}/api/providers/catalog?locale=en-US`, {
       headers: { Authorization: "Bearer test-token" },
     });
     assert.equal(res3.status, 200);
     assert.deepEqual(dispatched[2], {
       command: "providerListCatalog",
-      payload: { request: { locale: "en" } },
+      payload: { request: { locale: "en-US" } },
     });
   });
 });

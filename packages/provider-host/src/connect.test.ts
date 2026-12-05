@@ -39,7 +39,7 @@ test("connect, update, 0-model removal, and full keyring/archive cleanup on disc
       name: "connect-demo",
       main: "index.mjs",
       messages: {
-        en: {
+        "en-US": {
           metadata: { displayName: "Connect Demo", description: "Desc", keyword: "provider" },
           provider: { displayName: "Connect Demo", keyLabel: "API Key", regionLabel: "Region" },
         },
@@ -212,7 +212,7 @@ test("ProviderAuthorizationOrchestrator enforces loopbackAvailable and persists 
       name: "oauth-demo",
       main: "index.mjs",
       messages: {
-        en: {
+        "en-US": {
           metadata: { displayName: "OAuth Demo", description: "Desc", keyword: "provider" },
           provider: { displayName: "OAuth Demo" },
           auth: { oauth: { displayName: "Sign In" } },
@@ -356,7 +356,7 @@ test("connectProviderInstance handles emptyModelRef, preserves keyring & env cha
       name: "chained-demo",
       main: "index.mjs",
       messages: {
-        en: {
+        "en-US": {
           metadata: { displayName: "Chained Demo", description: "Desc", keyword: "provider" },
           provider: {
             displayName: "Chained Demo",
@@ -556,7 +556,7 @@ test("ProviderAuthorizationOrchestrator blocks traversal, cleans up on write fai
       name: "auth-edge",
       main: "index.mjs",
       messages: {
-        en: {
+        "en-US": {
           metadata: { displayName: "Auth Edge", description: "Desc", keyword: "provider" },
           provider: { displayName: "Auth Edge" },
           auth: { oauth: { displayName: "Sign In" } },

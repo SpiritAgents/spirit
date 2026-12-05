@@ -15,10 +15,13 @@ import {
 import { buildApprovalPromptView } from "../../src/lib/approval-prompt.ts";
 
 const en = JSON.parse(
-  readFileSync(new URL("../../../../packages/i18n/src/locales/en.json", import.meta.url), "utf8"),
+  readFileSync(
+    new URL("../../../../packages/i18n/src/locales/en-US.json", import.meta.url),
+    "utf8",
+  ),
 );
 
-/** Resolves dotted keys against en.json with the same CJK-aware interpolation as i18next. */
+/** Resolves dotted keys against en-US.json with the same CJK-aware interpolation as i18next. */
 function t(key, options = {}) {
   const value = key.split(".").reduce((node, part) => node?.[part], en);
   assert.equal(typeof value, "string", `missing en locale key: ${key}`);

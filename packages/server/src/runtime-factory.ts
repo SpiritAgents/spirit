@@ -618,7 +618,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       );
     };
 
-    const inspectedInstances = await providerRuntime.registry.inspectInstances(extConfig, "en");
+    const inspectedInstances = await providerRuntime.registry.inspectInstances(extConfig, "en-US");
     cachedSubagentSelectors = await listResolvedSubagentModelSelectors(
       inspectedInstances.map((inst) => ({
         id: inst.id,

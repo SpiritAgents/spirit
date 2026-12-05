@@ -14,7 +14,7 @@ Der Open-Source-KI-Agent, der Modelle beliebiger Anbieter in einem einzigen Harn
 
 > Dieses Projekt befindet sich in aktiver Entwicklung. Verhalten und APIs können sich zwischen Releases ändern.
 
-[English](../README.md) · [简体中文](README_zh-CN.md) · [繁體中文](README_zh-TW.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Français](README_fr.md) · [Español](README_es.md) · [Português do Brasil](README_pt-BR.md) · [Русский](README_ru.md)
+[English (United States)](../README.md) · [简体中文（中国）](README_zh-Hans-CN.md) · [繁體中文（台灣）](README_zh-Hant-TW.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Français](README_fr.md) · [Español](README_es.md) · [Português (Brasil)](README_pt-BR.md) · [Русский](README_ru.md)
 
 </div>
 

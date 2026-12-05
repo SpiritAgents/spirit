@@ -75,7 +75,7 @@ test("useConversationViewState renders once per streaming snapshot while preserv
       approvalPreviewDemo: noopDemo as never,
       toolCardPreviewDemo: noopDemo as never,
       t,
-      language: "en",
+      language: "en-US",
     });
     return <div data-epoch={latestState.conversationListRemountEpoch} />;
   }
@@ -159,7 +159,7 @@ test("conversationListRemountEpoch increments synchronously on the rewind commit
       approvalPreviewDemo: noopDemo as never,
       toolCardPreviewDemo: noopDemo as never,
       t,
-      language: "en",
+      language: "en-US",
     });
     latestEpoch = state.conversationListRemountEpoch;
     return (

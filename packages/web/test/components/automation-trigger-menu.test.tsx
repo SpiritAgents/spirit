@@ -101,31 +101,31 @@ test("Desktop-only trigger contributions are hidden when the runtime is unavaila
 
 test.each([
   {
-    locale: "en",
+    locale: "en-US",
     name: "Repository Activity",
     link: "Authorize Repository Activity",
     message: "Authorize Repository Activity to create automations",
   },
   {
-    locale: "zh-CN",
+    locale: "zh-Hans-CN",
     name: "Repository Activity",
     link: "授权 Repository Activity",
     message: "授权 Repository Activity 以创建自动化",
   },
   {
-    locale: "zh-CN",
+    locale: "zh-Hans-CN",
     name: "仓库动态",
     link: "授权仓库动态",
     message: "授权仓库动态以创建自动化",
   },
   {
-    locale: "zh-TW",
+    locale: "zh-Hant-TW",
     name: "Repository Activity",
     link: "授權 Repository Activity",
     message: "授權 Repository Activity 以建立自動化",
   },
   {
-    locale: "zh-TW",
+    locale: "zh-Hant-TW",
     name: "儲存庫動態",
     link: "授權儲存庫動態",
     message: "授權儲存庫動態以建立自動化",
@@ -137,7 +137,7 @@ test.each([
     await localized.use(cjkSpacingPlugin).init({
       resources,
       lng: locale,
-      fallbackLng: "en",
+      fallbackLng: "en-US",
       interpolation: { escapeValue: false },
     });
     const localizedContribution = {

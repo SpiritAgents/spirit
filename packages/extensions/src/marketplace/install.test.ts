@@ -59,9 +59,9 @@ function demoEntry(overrides?: Partial<MarketplaceExtensionEntry>): MarketplaceE
     version: "1.0.0",
     source: "./extensions/extension-demo",
     icon: "extensions/extension-demo/icon.svg",
-    defaultLocale: "en",
+    defaultLocale: "en-US",
     messages: {
-      en: {
+      "en-US": {
         metadata: { displayName: "Demo", description: "Demo extension.", example: "example" },
       },
     },

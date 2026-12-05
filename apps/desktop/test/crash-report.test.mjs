@@ -91,14 +91,14 @@ test("crash page html contains title, description, and escaped log text", () => 
     {
       title: "Spirit has Crashed",
       description: "The renderer process terminated unexpectedly.",
-      lang: "zh-CN",
+      lang: "zh-Hans-CN",
     },
     "Reason: crashed\n<script>alert(1)</script>",
   );
   assert.match(html, /<h1>Spirit has Crashed<\/h1>/);
   assert.match(html, /The renderer process terminated unexpectedly\./);
   assert.match(html, /<pre>Reason: crashed/);
-  assert.match(html, /lang="zh-CN"/);
+  assert.match(html, /lang="zh-Hans-CN"/);
   assert.match(html, /justify-content: center/);
   assert.ok(html.includes("&lt;script&gt;"));
   assert.ok(!html.includes("<script>"));

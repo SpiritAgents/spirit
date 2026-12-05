@@ -3,7 +3,7 @@
   "sourceId": "built-in",
   "name": "deepinfra",
   "version": "1.0.0",
-  "defaultLocale": "en",
+  "defaultLocale": "en-US",
   "displayName": {
     "message": "metadata.displayName"
   },

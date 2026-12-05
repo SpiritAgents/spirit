@@ -75,7 +75,7 @@ test("formatProcessGroupSummary falls back to thought count when no tools", () =
 });
 
 test("formatProcessGroupSummary orders categories by tool chronology", async () => {
-  await i18n.changeLanguage("zh-CN");
+  await i18n.changeLanguage("zh-Hans-CN");
   const tZh = i18n.t.bind(i18n);
 
   const askThenCreateMessages = [

@@ -70,17 +70,17 @@ test("listInstalledExtensions caches manifests without rewriting extensions.json
     await writePreparedExtension(pkgDir, {
       name: "locale-demo",
       messages: {
-        en: {
+        "en-US": {
           metadata: { displayName: "Demo EN", description: "English desc", keyword: "demo" },
         },
-        "zh-CN": {
+        "zh-Hans-CN": {
           metadata: { displayName: "演示中文", description: "中文描述", keyword: "演示" },
         },
       },
       manifest: { supportedHosts: ["cli", "desktop"] },
     });
 
-    const manager = createHostExtensionManager({ spiritDataDir, locale: "en" });
+    const manager = createHostExtensionManager({ spiritDataDir, locale: "en-US" });
     await manager.installPreparedDirectory({ preparedDirectoryPath: pkgDir });
 
     const paths = manager.getPaths();
@@ -96,10 +96,10 @@ test("listInstalledExtensions caches manifests without rewriting extensions.json
     assert.equal(await readFile(paths.extensionsIndexFile, "utf8"), indexContentBefore);
 
     // Per-request locale overrides manager default locale for both list() and get().
-    const zhList = await manager.list({ locale: "zh-CN" });
+    const zhList = await manager.list({ locale: "zh-Hans-CN" });
     assert.equal(zhList[0]?.manifest.displayName, "演示中文");
-    const enItem = await manager.get("personal/locale-demo", { locale: "en" });
-    const zhItem = await manager.get("personal/locale-demo", { locale: "zh-CN" });
+    const enItem = await manager.get("personal/locale-demo", { locale: "en-US" });
+    const zhItem = await manager.get("personal/locale-demo", { locale: "zh-Hans-CN" });
     assert.equal(enItem?.manifest.displayName, "Demo EN");
     assert.equal(zhItem?.manifest.displayName, "演示中文");
 
@@ -191,7 +191,7 @@ test("contributes.providers parses provider declarations, validates constraints,
   const preparedRoot = await mkdtemp(path.join(tmpdir(), "spirit-ext-provider-src-"));
   try {
     const providerMessages = {
-      en: {
+      "en-US": {
         metadata: {
           displayName: "Demo Provider",
           description: "Provider ext.",
@@ -370,7 +370,7 @@ test("requiresProviderInstance gates both hosted MCP targets and instruction con
       name: "provider-mcp",
       main: "index.mjs",
       messages: {
-        en: {
+        "en-US": {
           metadata: { displayName: "Provider MCP", description: "Gated MCP.", keyword: "mcp" },
           mcp: {
             search: { displayName: "Provider Search" },

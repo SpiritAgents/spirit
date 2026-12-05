@@ -50,7 +50,7 @@ test("a loading tab uses its live localized contribution name without pinning a 
   await localized.init({
     lng: "ja",
     resources: {
-      en: { translation: { notes: "Notes" } },
+      "en-US": { translation: { notes: "Notes" } },
       ja: { translation: { notes: "ノート" } },
     },
   });
@@ -63,7 +63,7 @@ test("a loading tab uses its live localized contribution name without pinning a 
   const iframe = container.querySelector("iframe")!;
   expect(iframe.title).toBe("ノート");
   await act(async () => {
-    await localized.changeLanguage("en");
+    await localized.changeLanguage("en-US");
   });
   rerender(
     <I18nextProvider i18n={localized}>

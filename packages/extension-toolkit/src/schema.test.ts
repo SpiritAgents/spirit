@@ -16,9 +16,9 @@ function validEntry(): Record<string, unknown> {
     version: "1.0.0",
     source: { source: "npm", package: "@spiritagents/extension-hello@1.0.0" },
     icon: "extensions/extension-hello/icon.svg",
-    defaultLocale: "en",
+    defaultLocale: "en-US",
     messages: {
-      en: {
+      "en-US": {
         metadata: {
           displayName: "Hello",
           description: "Example Spirit extension.",
@@ -315,8 +315,8 @@ test("locale catalogs must be complete and resolve every declared message", () =
   const incomplete = validIndex();
   const entry = (incomplete["extensions"] as Record<string, unknown>[])[0]!;
   entry["messages"] = {
-    en: (entry["messages"] as Record<string, unknown>).en,
-    "zh-CN": { metadata: { displayName: "你好" } },
+    "en-US": (entry["messages"] as Record<string, unknown>)["en-US"],
+    "zh-Hans-CN": { metadata: { displayName: "你好" } },
   };
   assert.throws(() => parseMarketplaceIndex(incomplete), /same message keys/);
 
@@ -330,14 +330,14 @@ test("locale catalogs preserve interpolation and rich-text placeholders", () => 
   const doc = validIndex();
   const entry = (doc["extensions"] as Record<string, unknown>[])[0]!;
   const english = structuredClone(
-    (entry["messages"] as Record<string, unknown>).en as Record<string, unknown>,
+    (entry["messages"] as Record<string, unknown>)["en-US"] as Record<string, unknown>,
   );
   entry["messages"] = {
-    en: english,
-    "zh-CN": structuredClone(english),
+    "en-US": english,
+    "zh-Hans-CN": structuredClone(english),
   };
   const localized = (entry["messages"] as Record<string, { metadata: { description: string } }>)[
-    "zh-CN"
+    "zh-Hans-CN"
   ]!;
   localized.metadata.description = "你好 {{name}}";
   assert.throws(() => parseMarketplaceIndex(doc), /preserve interpolation variables/);
@@ -424,8 +424,8 @@ test("MCP requiresProviderInstance and authorization scope are parsed and valida
   const doc = validIndex();
   const entry = (doc["extensions"] as Record<string, unknown>[])[0]!;
   entry["messages"] = {
-    en: {
-      ...(entry["messages"] as Record<string, Record<string, unknown>>).en,
+    "en-US": {
+      ...(entry["messages"] as Record<string, Record<string, unknown>>)["en-US"],
       mcp: { search: { displayName: "Provider Search" } },
       auth: { oauth: { displayName: "OAuth" } },
     },

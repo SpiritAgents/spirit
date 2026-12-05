@@ -40,9 +40,11 @@ test("package watching ignores build outputs and leaves UI locales to HMR", () =
   assert.ok(isIgnoredPackageWatchPath("src/service.test.ts"));
   assert.ok(isIgnoredPackageWatchPath("test/service.ts"));
   assert.ok(!isIgnoredPackageWatchPath("src/service.ts"));
-  assert.ok(isUiLocaleSource(repoRoot, path.join(repoRoot, "packages/i18n/src/locales/en.json")));
   assert.ok(
-    !isUiLocaleSource(repoRoot, path.join(repoRoot, "packages/i18n/src/cli-locales/en.json")),
+    isUiLocaleSource(repoRoot, path.join(repoRoot, "packages/i18n/src/locales/en-US.json")),
+  );
+  assert.ok(
+    !isUiLocaleSource(repoRoot, path.join(repoRoot, "packages/i18n/src/cli-locales/en-US.json")),
   );
 });
 

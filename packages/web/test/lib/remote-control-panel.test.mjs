@@ -9,7 +9,7 @@ import { RemoteControlPanel } from "../../src/components/settings/panels/remote-
 const settings = {
   activeModel: { providerId: "", name: "" },
   apiBase: "",
-  uiLocale: "en",
+  uiLocale: "en-US",
   apiKey: "",
   translucency: "sidebar",
   systemNotifications: true,

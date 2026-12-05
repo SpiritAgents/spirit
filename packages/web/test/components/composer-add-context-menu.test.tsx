@@ -28,13 +28,13 @@ const originalHitTest = document.elementFromPoint;
 const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
 
 function Fixture({
-  lng = "en",
+  lng = "en-US",
   canPickLocalFile = true,
   onInsertWorkspaceFileReferenceTrigger = () => {},
   onPickLocalFile = () => {},
   onInsertSkillTrigger = () => {},
 }: {
-  lng?: "en" | "zh-CN";
+  lng?: "en-US" | "zh-Hans-CN";
   canPickLocalFile?: boolean;
   onInsertWorkspaceFileReferenceTrigger?: () => void;
   onPickLocalFile?: () => void;
@@ -110,7 +110,7 @@ test("Add Context button exposes localized aria-label, tooltip, and menu items i
   const onInsertWorkspaceFileReferenceTrigger = vi.fn();
   render(
     <Fixture
-      lng="en"
+      lng="en-US"
       onInsertWorkspaceFileReferenceTrigger={onInsertWorkspaceFileReferenceTrigger}
     />,
   );
@@ -136,8 +136,8 @@ test("Add Context button exposes localized aria-label, tooltip, and menu items i
   expect(onInsertWorkspaceFileReferenceTrigger).toHaveBeenCalledTimes(1);
 });
 
-test("Add Context button uses 附加上下文 in zh-CN", async () => {
-  render(<Fixture lng="zh-CN" />);
+test("Add Context button uses 附加上下文 in zh-Hans-CN", async () => {
+  render(<Fixture lng="zh-Hans-CN" />);
   const trigger = screen.getByRole("button", { name: "附加上下文" });
   document.elementFromPoint = vi.fn(() => trigger);
 

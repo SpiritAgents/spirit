@@ -10,7 +10,7 @@ test("root sections use existing short navigation labels", () => {
   assert.equal(getRootSectionTitle(messagesByLocale["en-US"], "download"), "Download");
   assert.equal(getRootSectionTitle(messagesByLocale["en-US"], "docs"), "Docs");
   assert.equal(getRootSectionTitle(messagesByLocale["en-US"], "changelog"), "Changelog");
-  assert.equal(getRootSectionTitle(messagesByLocale["zh-CN"], "docs"), "文档");
+  assert.equal(getRootSectionTitle(messagesByLocale["zh-Hans-CN"], "docs"), "文档");
   assert.equal(getRootSectionTitle(messagesByLocale["en-US"], "blog"), null);
   assert.equal(getRootSectionTitle(messagesByLocale["en-US"], "unknown"), null);
 });

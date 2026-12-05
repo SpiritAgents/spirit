@@ -177,7 +177,7 @@ export function McpAppIframeInstance({
   const latestRef = useRef({
     displayMode,
     resolvedDark,
-    locale: i18n.language || "en",
+    locale: i18n.language || "en-US",
     hostKind: runtime.hostKind,
     runtime,
     mcpApp,
@@ -194,7 +194,7 @@ export function McpAppIframeInstance({
     latestRef.current = {
       displayMode,
       resolvedDark,
-      locale: i18n.language || "en",
+      locale: i18n.language || "en-US",
       hostKind: runtime.hostKind,
       runtime,
       mcpApp,
@@ -613,7 +613,7 @@ export function McpAppIframeInstance({
     if (!bridge || !initializedRef.current) {
       return;
     }
-    const locale = i18n.language || "en";
+    const locale = i18n.language || "en-US";
     const context = buildHostContextFor({
       mode: displayMode,
       dark: resolvedDark,

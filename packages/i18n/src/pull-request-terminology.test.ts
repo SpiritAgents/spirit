@@ -5,9 +5,9 @@ import { cliResources } from "./cli-resources.js";
 import { resources } from "./resources.js";
 
 const attributionTerms = {
-  en: "pull requests",
-  "zh-CN": "拉取请求",
-  "zh-TW": "拉取請求",
+  "en-US": "pull requests",
+  "zh-Hans-CN": "拉取请求",
+  "zh-Hant-TW": "拉取請求",
   ja: "プルリクエスト",
   ko: "끌어오기 요청",
   de: "Agent-Pull-Requests",
@@ -18,9 +18,9 @@ const attributionTerms = {
 } as const;
 
 const eventMessages = {
-  en: "Pull request created",
-  "zh-CN": "拉取请求创建",
-  "zh-TW": "拉取請求已建立",
+  "en-US": "Pull request created",
+  "zh-Hans-CN": "拉取请求创建",
+  "zh-Hant-TW": "拉取請求已建立",
   ja: "プルリクエスト作成時",
   ko: "끌어오기 요청 생성됨",
   de: "Pull Request erstellt",
@@ -64,7 +64,7 @@ test("translated Workbench and CLI catalogs omit English Pull Request terms", ()
     ),
     ...Object.entries(cliResources),
   ]) {
-    if (locale === "en" || locale === "de" || locale === "pt-BR") {
+    if (locale === "en-US" || locale === "de" || locale === "pt-BR") {
       continue;
     }
     for (const message of strings(catalog)) {

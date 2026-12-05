@@ -266,7 +266,7 @@ export function buildCrashPageHtml(
   const title = escapeCrashPageHtml(copy.title);
   const description = escapeCrashPageHtml(copy.description);
   const log = escapeCrashPageHtml(logText);
-  const lang = escapeCrashPageHtml(copy.lang ?? "en");
+  const lang = escapeCrashPageHtml(copy.lang ?? "en-US");
   const bodyBackground = appearance.translucency
     ? "color-mix(in srgb, var(--background) 70%, transparent)"
     : "var(--background)";

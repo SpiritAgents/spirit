@@ -1573,7 +1573,7 @@ export class SessionManager {
       if (extConfig.providers.length === 0) {
         return { title: fallbackSeedTitle, modelName: "" };
       }
-      const inspected = await this.providerRuntime.registry.inspectInstances(extConfig, "en");
+      const inspected = await this.providerRuntime.registry.inspectInstances(extConfig, "en-US");
       if (controller.signal.aborted) {
         return undefined;
       }

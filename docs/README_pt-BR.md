@@ -14,7 +14,7 @@ O agente de IA de código aberto que orquestra modelos de qualquer provedor em u
 
 > Este projeto está em desenvolvimento ativo. Comportamento e APIs podem mudar entre releases.
 
-[English](../README.md) · [简体中文](README_zh-CN.md) · [繁體中文](README_zh-TW.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Deutsch](README_de.md) · [Français](README_fr.md) · [Español](README_es.md) · [Русский](README_ru.md)
+[English (United States)](../README.md) · [简体中文（中国）](README_zh-Hans-CN.md) · [繁體中文（台灣）](README_zh-Hant-TW.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Deutsch](README_de.md) · [Français](README_fr.md) · [Español](README_es.md) · [Русский](README_ru.md)
 
 </div>
 

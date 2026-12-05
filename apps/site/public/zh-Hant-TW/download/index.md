@@ -18,4 +18,4 @@ curl -fsSL https://spirit.dev/install | bash
 
 即將推出™
 
-[Spirit](/zh-TW) · [下載](/zh-TW/download)
+[Spirit](/zh-Hant-TW) · [下載](/zh-Hant-TW/download)

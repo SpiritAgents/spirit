@@ -42,18 +42,18 @@ test("the built extension contributes only the official MCP with an optional sec
   assert.deepEqual(Object.keys(dump.manifest.contributes.ui), ["views"]);
   assert.deepEqual(Object.keys(dump.messages).sort(), [
     "de",
-    "en",
+    "en-US",
     "es",
     "fr",
     "ja",
     "ko",
     "pt-BR",
     "ru",
-    "zh-CN",
-    "zh-TW",
+    "zh-Hans-CN",
+    "zh-Hant-TW",
   ]);
-  assert.equal(dump.messages["zh-CN"].metadata.description, "搜索与抓取。");
-  assert.equal(dump.messages.en.metadata.description, "Search and fetch.");
+  assert.equal(dump.messages["zh-Hans-CN"].metadata.description, "搜索与抓取。");
+  assert.equal(dump.messages["en-US"].metadata.description, "Search and fetch.");
 });
 
 test("the marketplace logo pads the unmodified Exa logomark on a theme-aware tile", async () => {

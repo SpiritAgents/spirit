@@ -8,8 +8,8 @@ import ja from "@/i18n/locales/ja.json";
 import ko from "@/i18n/locales/ko.json";
 import ptBR from "@/i18n/locales/pt-BR.json";
 import ru from "@/i18n/locales/ru.json";
-import zhCN from "@/i18n/locales/zh-CN.json";
-import zhTW from "@/i18n/locales/zh-TW.json";
+import zhHansCN from "@/i18n/locales/zh-Hans-CN.json";
+import zhHantTW from "@/i18n/locales/zh-Hant-TW.json";
 
 type DesktopConversationCopy = {
   manualAssistantResponse: string;
@@ -346,8 +346,8 @@ export type Messages = {
 
 export const messagesByLocale: Record<AppLocale, Messages> = {
   "en-US": hydrateMessages(enUS),
-  "zh-CN": hydrateMessages(zhCN),
-  "zh-TW": hydrateMessages(zhTW),
+  "zh-Hans-CN": hydrateMessages(zhHansCN),
+  "zh-Hant-TW": hydrateMessages(zhHantTW),
   ja: hydrateMessages(ja),
   ko: hydrateMessages(ko),
   de: hydrateMessages(de),

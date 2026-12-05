@@ -141,7 +141,7 @@ mod tests {
     fn transport_config_will_change_ignores_non_transport_edits() {
         let stored = base_config();
         let mut next = stored.clone();
-        next.ui_locale = Some("zh-CN".to_string());
+        next.ui_locale = Some("zh-Hans-CN".to_string());
         next.tui = "fullscreen".to_string();
         next.extra.insert("theme".to_string(), json!("dark"));
 

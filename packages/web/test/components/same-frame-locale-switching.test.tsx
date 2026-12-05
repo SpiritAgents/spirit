@@ -30,8 +30,8 @@ function deferred<T = void>() {
   return { promise, resolve, reject };
 }
 
-function makeProviderContribution(locale: "en" | "zh-CN"): ProviderContributionSummaryDto {
-  const zh = locale === "zh-CN";
+function makeProviderContribution(locale: "en-US" | "zh-Hans-CN"): ProviderContributionSummaryDto {
+  const zh = locale === "zh-Hans-CN";
   return {
     extensionId: "personal/locale-demo",
     providerId: "demo-provider",
@@ -77,8 +77,8 @@ function makeProviderContribution(locale: "en" | "zh-CN"): ProviderContributionS
 
 beforeEach(async () => {
   localStorage.clear();
-  setStoredLanguage("zh-CN");
-  await i18n.changeLanguage("zh-CN");
+  setStoredLanguage("zh-Hans-CN");
+  await i18n.changeLanguage("zh-Hans-CN");
 });
 
 afterEach(() => {
@@ -99,7 +99,7 @@ test("changeLanguage waits for host preparation and commits app + extension stat
           await gate.promise;
           return {
             commit() {
-              setExtName(locale === "en" ? "Locale Sync Demo" : "本地化同帧演示");
+              setExtName(locale === "en-US" ? "Locale Sync Demo" : "本地化同帧演示");
             },
           };
         },
@@ -124,7 +124,7 @@ test("changeLanguage waits for host preparation and commits app + extension stat
 
   expect(renderedPairs).toEqual([{ appTitle: "扩展", extName: "本地化同帧演示" }]);
 
-  const switchPromise = changeLanguage("en");
+  const switchPromise = changeLanguage("en-US");
   // While prepare is still pending, neither app copy nor extension name may flip.
   await Promise.resolve();
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("扩展");
@@ -139,7 +139,7 @@ test("changeLanguage waits for host preparation and commits app + extension stat
 
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Extensions");
   expect(screen.getByTestId("ext-name").textContent).toBe("Locale Sync Demo");
-  expect(document.documentElement.lang).toBe("en");
+  expect(document.documentElement.lang).toBe("en-US");
 
   // Every render must be strictly synchronized: zero intermediate torn renders.
   for (const pair of renderedPairs) {
@@ -157,7 +157,7 @@ test("rapid consecutive locale switches cancel stale prepares and commit only th
 
   const unregister = registerLocaleSwitchParticipant({
     async prepare(locale) {
-      if (locale === "en") {
+      if (locale === "en-US") {
         await firstGate.promise;
       } else if (locale === "ja") {
         await secondGate.promise;
@@ -174,7 +174,7 @@ test("rapid consecutive locale switches cancel stale prepares and commit only th
   });
 
   try {
-    const firstSwitch = changeLanguage("en");
+    const firstSwitch = changeLanguage("en-US");
     const secondSwitch = changeLanguage("ja");
 
     secondGate.resolve();
@@ -185,7 +185,7 @@ test("rapid consecutive locale switches cancel stale prepares and commit only th
     firstGate.resolve();
     expect(await firstSwitch).toBe(false);
     expect(i18n.language).toBe("ja");
-    expect(cancelledLocales).toEqual(["en"]);
+    expect(cancelledLocales).toEqual(["en-US"]);
     expect(committedLocales).toEqual(["ja"]);
   } finally {
     unregister();
@@ -199,7 +199,7 @@ test("ProviderConnectDialog updates schema labels, placeholders, and active vali
   function DialogHarness() {
     const { t } = useTranslation();
     const [contribution, setContribution] = useState<ProviderContributionSummaryDto>(() =>
-      makeProviderContribution("zh-CN"),
+      makeProviderContribution("zh-Hans-CN"),
     );
 
     useEffect(() => {
@@ -207,7 +207,9 @@ test("ProviderConnectDialog updates schema labels, placeholders, and active vali
         async prepare(locale) {
           return {
             commit() {
-              setContribution(makeProviderContribution(locale === "en" ? "en" : "zh-CN"));
+              setContribution(
+                makeProviderContribution(locale === "en-US" ? "en-US" : "zh-Hans-CN"),
+              );
             },
           };
         },
@@ -255,7 +257,7 @@ test("ProviderConnectDialog updates schema labels, placeholders, and active vali
   expect(screen.getByPlaceholderText("https://示例地址")).toBeTruthy();
 
   await act(async () => {
-    const committed = await changeLanguage("en");
+    const committed = await changeLanguage("en-US");
     expect(committed).toBe(true);
   });
 
@@ -287,7 +289,7 @@ test("ProviderConnectDialog relocalizes active validation errors in the same fra
   render(
     <I18nextProvider i18n={i18n}>
       <ProviderConnectDialog
-        contribution={makeProviderContribution("zh-CN")}
+        contribution={makeProviderContribution("zh-Hans-CN")}
         existingInstanceId="inst-1"
         initialPhase="models"
         open={true}
@@ -302,12 +304,12 @@ test("ProviderConnectDialog relocalizes active validation errors in the same fra
     </I18nextProvider>,
   );
 
-  // Trigger manual model validation error in zh-CN.
+  // Trigger manual model validation error in zh-Hans-CN.
   fireEvent.click(screen.getByRole("button", { name: i18n.t("common.save") }));
   expect(screen.getByRole("alert").textContent).toBe(i18n.t("settings.modelNameRequired"));
 
   await act(async () => {
-    await changeLanguage("en");
+    await changeLanguage("en-US");
   });
 
   // Validation error immediately reflects the new English locale.
@@ -360,7 +362,7 @@ test("ExtensionTabHost pushes the new locale to its iframe at commit without dup
   posted.length = 0;
 
   await act(async () => {
-    const committed = await changeLanguage("en");
+    const committed = await changeLanguage("en-US");
     expect(committed).toBe(true);
   });
 
@@ -368,8 +370,8 @@ test("ExtensionTabHost pushes the new locale to its iframe at commit without dup
   expect(posted).toEqual([
     {
       type: SPIRIT_EXTENSION_TAB_CONTEXT,
-      locale: "en",
-      hostLanguageAtPost: "zh-CN",
+      locale: "en-US",
+      hostLanguageAtPost: "zh-Hans-CN",
     },
   ]);
 });
@@ -384,10 +386,10 @@ test("ExtensionViewHost updates its dialog title and pushes iframe locale on the
     },
   };
 
-  const makeExtensionsList = (locale: "en" | "zh-CN"): DesktopExtensionListItem[] => [
+  const makeExtensionsList = (locale: "en-US" | "zh-Hans-CN"): DesktopExtensionListItem[] => [
     {
       id: "personal/locale-demo",
-      displayName: locale === "zh-CN" ? "本地化同帧演示" : "Locale Sync Demo",
+      displayName: locale === "zh-Hans-CN" ? "本地化同帧演示" : "Locale Sync Demo",
       version: "1.0.0",
       enabled: true,
       supportedHosts: ["desktop"],
@@ -396,20 +398,20 @@ test("ExtensionViewHost updates its dialog title and pushes iframe locale on the
         {
           id: "authorize",
           path: "ui/authorize.html",
-          title: locale === "zh-CN" ? "授权演示扩展" : "Authorize Demo Extension",
+          title: locale === "zh-Hans-CN" ? "授权演示扩展" : "Authorize Demo Extension",
         },
       ],
     },
   ];
 
   function ViewHarness() {
-    const [extensionsList, setExtensionsList] = useState(() => makeExtensionsList("zh-CN"));
+    const [extensionsList, setExtensionsList] = useState(() => makeExtensionsList("zh-Hans-CN"));
     useEffect(() => {
       return registerLocaleSwitchParticipant({
         async prepare(locale) {
           return {
             commit() {
-              setExtensionsList(makeExtensionsList(locale === "en" ? "en" : "zh-CN"));
+              setExtensionsList(makeExtensionsList(locale === "en-US" ? "en-US" : "zh-Hans-CN"));
             },
           };
         },
@@ -440,12 +442,12 @@ test("ExtensionViewHost updates its dialog title and pushes iframe locale on the
     posted.length = 0;
 
     await act(async () => {
-      const committed = await changeLanguage("en");
+      const committed = await changeLanguage("en-US");
       expect(committed).toBe(true);
     });
 
     expect(screen.getByRole("heading", { name: "Authorize Demo Extension" })).toBeTruthy();
-    expect(posted).toEqual([{ type: EXTENSION_PAGE_CONTEXT, locale: "en" }]);
+    expect(posted).toEqual([{ type: EXTENSION_PAGE_CONTEXT, locale: "en-US" }]);
   } finally {
     act(() => {
       closeAllOpenExtensionViews();
@@ -516,14 +518,14 @@ test("ExtensionTabHost delivers concurrent non-locale context changes that land 
   posted.length = 0;
 
   await act(async () => {
-    const committed = await changeLanguage("en");
+    const committed = await changeLanguage("en-US");
     expect(committed).toBe(true);
   });
 
   // Initial frame-sync delivers the new locale immediately, followed by the updated workspaceRoot
   // from the same React commit rather than dropping it as a duplicate locale send.
   expect(posted).toEqual([
-    { locale: "en", workspaceRoot: "/repo/before" },
-    { locale: "en", workspaceRoot: "/repo/after" },
+    { locale: "en-US", workspaceRoot: "/repo/before" },
+    { locale: "en-US", workspaceRoot: "/repo/after" },
   ]);
 });

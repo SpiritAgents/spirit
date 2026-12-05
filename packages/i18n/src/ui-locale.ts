@@ -1,11 +1,11 @@
 export const SYSTEM_LANGUAGE = "system" as const;
 /** Used when the OS locale is unsupported, and as i18next `fallbackLng`. */
-export const FALLBACK_LANGUAGE = "en" as const;
+export const FALLBACK_LANGUAGE = "en-US" as const;
 
 export const VALID_LANGUAGES = [
-  "zh-CN",
-  "en",
-  "zh-TW",
+  "en-US",
+  "zh-Hans-CN",
+  "zh-Hant-TW",
   "ja",
   "ko",
   "de",
@@ -25,9 +25,9 @@ export const LANGUAGE_PREFERENCE_OPTIONS: readonly LanguagePreference[] = [
 
 export const LOCALE_LABEL_KEYS: Record<LanguagePreference, string> = {
   system: "settings.langSystem",
-  "zh-CN": "settings.langZhCN",
-  en: "settings.langEn",
-  "zh-TW": "settings.langZhTW",
+  "en-US": "settings.langEnUS",
+  "zh-Hans-CN": "settings.langZhHansCN",
+  "zh-Hant-TW": "settings.langZhHantTW",
   ja: "settings.langJa",
   ko: "settings.langKo",
   de: "settings.langDe",
@@ -65,16 +65,19 @@ export function matchLocaleTag(tag: string): ValidLanguage | undefined {
     lower.startsWith("zh-hk") ||
     lower.startsWith("zh-mo")
   ) {
-    return "zh-TW";
+    return "zh-Hant-TW";
   }
   if (lower.startsWith("zh")) {
-    return "zh-CN";
+    return "zh-Hans-CN";
   }
-  if (lower.startsWith("pt-br")) {
+  if (lower === "en" || lower.startsWith("en-")) {
+    return "en-US";
+  }
+  if (lower === "pt" || lower.startsWith("pt-")) {
     return "pt-BR";
   }
 
-  const primary = normalized.split("-")[0];
+  const primary = lower.split("-")[0];
   if (primary && isValidLanguage(primary)) {
     return primary;
   }

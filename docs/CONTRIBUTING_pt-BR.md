@@ -1,6 +1,6 @@
 # Contribuindo com o Spirit
 
-[English](../CONTRIBUTING.md) · [简体中文](CONTRIBUTING_zh-CN.md) · [繁體中文](CONTRIBUTING_zh-TW.md) · [日本語](CONTRIBUTING_ja.md) · [한국어](CONTRIBUTING_ko.md) · [Deutsch](CONTRIBUTING_de.md) · [Français](CONTRIBUTING_fr.md) · [Español](CONTRIBUTING_es.md) · [Русский](CONTRIBUTING_ru.md)
+[English (United States)](../CONTRIBUTING.md) · [简体中文（中国）](CONTRIBUTING_zh-Hans-CN.md) · [繁體中文（台灣）](CONTRIBUTING_zh-Hant-TW.md) · [日本語](CONTRIBUTING_ja.md) · [한국어](CONTRIBUTING_ko.md) · [Deutsch](CONTRIBUTING_de.md) · [Français](CONTRIBUTING_fr.md) · [Español](CONTRIBUTING_es.md) · [Русский](CONTRIBUTING_ru.md)
 
 Agradecemos o seu interesse no Spirit! Este projeto é um monorepo de código aberto de um agente de codificação orientado a ferramentas: Desktop (Electron), CLI (Rust), um daemon compartilhado (`packages/server`) e o runtime central (`packages/agent-core`). Seja corrigindo a documentação, resolvendo bugs ou criando funcionalidades, sua ajuda é bem-vinda. Se você não souber por onde começar, abra uma Issue e diga olá.
 

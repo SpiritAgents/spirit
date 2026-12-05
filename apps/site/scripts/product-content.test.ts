@@ -50,7 +50,7 @@ test("all locale surfaces resolve explicit product variables", () => {
     "Add Context",
   );
   assert.equal(
-    resolveDesktopTranslation("composer.addContext", "zh-CN", messagesByLocale["zh-CN"]),
+    resolveDesktopTranslation("composer.addContext", "zh-Hans-CN", messagesByLocale["zh-Hans-CN"]),
     "附加上下文",
   );
   assert.throws(() => interpolateProductCopy("{{product.missing}}"), /Unknown product copy field/);

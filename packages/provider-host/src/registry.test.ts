@@ -18,7 +18,7 @@ import { createMemoryKeyringStore, writePreparedProviderExtension } from "./test
 
 function baseMessages(displayName: string) {
   return {
-    en: {
+    "en-US": {
       metadata: { displayName, description: "Test provider.", keyword: "provider" },
       provider: { displayName, keyLabel: "API Key" },
     },

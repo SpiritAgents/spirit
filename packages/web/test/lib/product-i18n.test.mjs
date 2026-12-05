@@ -5,9 +5,9 @@ import i18n from "../../src/lib/i18n-host.ts";
 import { joinWithCjkSpacing, needsSpaceBeforeInlineContent } from "../../src/lib/cjk.ts";
 
 /** Scripts whose sentence-final full-width punctuation already carries trailing whitespace. */
-const NO_SPACE_BEFORE_LINK_LANGUAGES = new Set(["zh-CN", "zh-TW", "ja"]);
+const NO_SPACE_BEFORE_LINK_LANGUAGES = new Set(["zh-Hans-CN", "zh-Hant-TW", "ja"]);
 const CONNECT_OPENAI_TITLES = {
-  en: "Connect OpenAI",
+  "en-US": "Connect OpenAI",
   de: "OpenAI verbinden",
   es: "Conectar OpenAI",
   fr: "Connecter OpenAI",
@@ -15,11 +15,22 @@ const CONNECT_OPENAI_TITLES = {
   ko: "OpenAI 연결",
   "pt-BR": "Conectar OpenAI",
   ru: "Подключить OpenAI",
-  "zh-CN": "连接 OpenAI",
-  "zh-TW": "連接 OpenAI",
+  "zh-Hans-CN": "连接 OpenAI",
+  "zh-Hant-TW": "連接 OpenAI",
 };
 
-for (const lng of ["en", "de", "es", "fr", "ja", "ko", "pt-BR", "ru", "zh-CN", "zh-TW"]) {
+for (const lng of [
+  "en-US",
+  "de",
+  "es",
+  "fr",
+  "ja",
+  "ko",
+  "pt-BR",
+  "ru",
+  "zh-Hans-CN",
+  "zh-Hant-TW",
+]) {
   test(`product interpolation preserves localized copy and plural rules in ${lng}`, () => {
     assert.equal(i18n.t("tray.tooltip", { lng }), product.name);
     assert.equal(i18n.t("onboarding.welcomeTitle", { lng }), product.name);

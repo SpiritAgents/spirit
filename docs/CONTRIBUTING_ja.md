@@ -1,6 +1,6 @@
 # Spirit に貢献する
 
-[English](../CONTRIBUTING.md) · [简体中文](CONTRIBUTING_zh-CN.md) · [繁體中文](CONTRIBUTING_zh-TW.md) · [한국어](CONTRIBUTING_ko.md) · [Deutsch](CONTRIBUTING_de.md) · [Français](CONTRIBUTING_fr.md) · [Español](CONTRIBUTING_es.md) · [Português do Brasil](CONTRIBUTING_pt-BR.md) · [Русский](CONTRIBUTING_ru.md)
+[English (United States)](../CONTRIBUTING.md) · [简体中文（中国）](CONTRIBUTING_zh-Hans-CN.md) · [繁體中文（台灣）](CONTRIBUTING_zh-Hant-TW.md) · [한국어](CONTRIBUTING_ko.md) · [Deutsch](CONTRIBUTING_de.md) · [Français](CONTRIBUTING_fr.md) · [Español](CONTRIBUTING_es.md) · [Português (Brasil)](CONTRIBUTING_pt-BR.md) · [Русский](CONTRIBUTING_ru.md)
 
 Spirit に関心をお寄せいただきありがとうございます！本プロジェクトは、オープンソースのツール利用型コーディングエージェントのモノレポです。Desktop（Electron）、CLI（Rust）、共有デーモン（`packages/server`）、コアランタイム（`packages/agent-core`）で構成されます。ドキュメントの修正、バグの修正、新機能の開発のいずれでも、協力を歓迎します。どこから始めればよいか分からない場合は、Issue を開いて挨拶してください。
 

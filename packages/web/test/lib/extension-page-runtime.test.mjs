@@ -62,12 +62,12 @@ test("context handshake is not a successful render; mounting is explicit", async
   const { page, send, messages, document } = runtime();
   send({
     type: "spirit-extension-page-context",
-    locale: "en",
+    locale: "en-US",
     params: { step: 1 },
     theme: { htmlClassName: "dark", htmlStyle: "", cssText: ":root{--foreground:white}" },
   });
   assert.equal((await page.ready()).params.step, 1);
-  assert.equal(document.documentElement.lang, "en");
+  assert.equal(document.documentElement.lang, "en-US");
   assert.equal(messages.filter((item) => item.type === "spirit-extension-page-ready").length, 0);
   page.mounted();
   assert.equal(messages.filter((item) => item.type === "spirit-extension-page-ready").length, 1);
@@ -79,7 +79,7 @@ test("parameter changes retain the runtime and closed pages reject outstanding r
   page.onContextChange((context) => values.push(context.params.step));
   const context = {
     type: "spirit-extension-page-context",
-    locale: "en",
+    locale: "en-US",
     theme: { htmlClassName: "", htmlStyle: "", cssText: "" },
   };
   send({ ...context, params: { step: 1 } });
@@ -142,7 +142,7 @@ test("scoped Web Host grant URLs resolve the same view identity and handshake", 
   );
   send({
     type: "spirit-extension-page-context",
-    locale: "en",
+    locale: "en-US",
     params: { step: 7 },
     theme: { htmlClassName: "dark", htmlStyle: "", cssText: "" },
   });

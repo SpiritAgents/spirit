@@ -9,7 +9,7 @@ import { McpsSettingsPanel } from "@/components/settings/panels/mcps-settings-pa
 import i18n from "@/lib/i18n";
 
 beforeEach(async () => {
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
 });
 
 function inspection(toolsCount: number) {

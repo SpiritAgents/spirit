@@ -44,9 +44,9 @@ export async function generateRustLocales({ outDir, root = defaultRepoRoot }) {
     resources.push({ file, raw, value });
   }
 
-  const english = resources.find((entry) => entry.file === "en.json");
+  const english = resources.find((entry) => entry.file === "en-US.json");
   if (!english) {
-    throw new Error(`Missing canonical en.json in ${sourceDir}`);
+    throw new Error(`Missing canonical en-US.json in ${sourceDir}`);
   }
   const expectedKeys = Object.keys(english.value).sort();
 

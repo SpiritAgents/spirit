@@ -196,9 +196,9 @@ test("host.resolveActiveSkill resolves extension skills with base-name precedenc
         name: "fixture-skills",
         version: "0.0.1",
         sourceId: "personal",
-        defaultLocale: "en",
+        defaultLocale: "en-US",
         messages: {
-          en: {
+          "en-US": {
             metadata: {
               displayName: "Fixture Skills",
               description: "Fixture extension skills.",
@@ -485,9 +485,9 @@ function fixtureEntry(name: string, version: string): Record<string, unknown> {
     name,
     version,
     source: `./extensions/${name}`,
-    defaultLocale: "en",
+    defaultLocale: "en-US",
     messages: {
-      en: {
+      "en-US": {
         metadata: { displayName: name, description: `${name} extension.` },
       },
     },

@@ -1122,7 +1122,7 @@ export async function listInstalledExtensions(
   installed.sort((left, right) => {
     const byName = left.manifest.displayName.localeCompare(
       right.manifest.displayName,
-      locale ?? "en",
+      locale ?? "en-US",
     );
     if (byName !== 0) {
       return byName;

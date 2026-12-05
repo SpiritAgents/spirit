@@ -197,7 +197,7 @@ test("toolCallPhaseShowsShimmer is active until terminal phases", () => {
 });
 
 test('getToolCallSummaryParts: legacy English "Viewing" headline parsed correctly', async () => {
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   try {
     assert.deepEqual(
       getToolCallSummaryParts({
@@ -218,7 +218,7 @@ test('getToolCallSummaryParts: legacy English "Viewing" headline parsed correctl
       { headline: "Reading", detail: "src/App.tsx" },
     );
   } finally {
-    await i18n.changeLanguage("zh-CN");
+    await i18n.changeLanguage("zh-Hans-CN");
   }
 });
 
@@ -238,14 +238,14 @@ test("getToolCallSummaryParts: dynamic re-translation on language switch", async
     detail: "App.tsx",
   });
 
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   try {
     assert.deepEqual(getToolCallSummaryParts(tool), {
       headline: toolHeadline("tool.create", "succeeded"),
       detail: "App.tsx",
     });
   } finally {
-    await i18n.changeLanguage("zh-CN");
+    await i18n.changeLanguage("zh-Hans-CN");
   }
 });
 
@@ -262,7 +262,7 @@ test("getToolCallSummaryParts: grep detail re-translates on language switch", as
     detailLines: [],
   };
 
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   try {
     assert.deepEqual(getToolCallSummaryParts(tool), {
       headline: toolHeadline("tool.search", "succeeded"),
@@ -272,7 +272,7 @@ test("getToolCallSummaryParts: grep detail re-translates on language switch", as
       }),
     });
   } finally {
-    await i18n.changeLanguage("zh-CN");
+    await i18n.changeLanguage("zh-Hans-CN");
   }
 
   assert.deepEqual(getToolCallSummaryParts(tool), {
@@ -293,14 +293,14 @@ test("getToolCallSummaryParts: apply_patch headline re-translates across locales
     detailLines: [],
   };
 
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   try {
     assert.deepEqual(getToolCallSummaryParts(tool), {
       headline: toolHeadline("tool.edit", "running"),
       detail: "main.rs",
     });
   } finally {
-    await i18n.changeLanguage("zh-CN");
+    await i18n.changeLanguage("zh-Hans-CN");
   }
 
   assert.deepEqual(getToolCallSummaryParts(tool), {
@@ -314,19 +314,19 @@ test("getToolCallSummaryParts: shell default headline re-translates", async () =
   const tool = {
     toolName: "shell",
     phase: "succeeded",
-    headline: "运行命令", // zh-CN default
+    headline: "运行命令", // zh-Hans-CN default
     headlineDetail: "ls -la",
     detailLines: [],
   };
 
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   try {
     assert.deepEqual(getToolCallSummaryParts(tool), {
       headline: toolHeadline("tool.runCommand", "succeeded"),
       detail: "ls -la",
     });
   } finally {
-    await i18n.changeLanguage("zh-CN");
+    await i18n.changeLanguage("zh-Hans-CN");
   }
 
   assert.deepEqual(getToolCallSummaryParts(tool), {
@@ -336,7 +336,7 @@ test("getToolCallSummaryParts: shell default headline re-translates", async () =
 });
 
 test("getToolCallSummaryParts: read_file SKILL.md prefers frontmatter name from output", async () => {
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   try {
     assert.deepEqual(
       getToolCallSummaryParts({
@@ -351,12 +351,12 @@ test("getToolCallSummaryParts: read_file SKILL.md prefers frontmatter name from 
       { headline: "Used", detail: "llm-debug" },
     );
   } finally {
-    await i18n.changeLanguage("zh-CN");
+    await i18n.changeLanguage("zh-Hans-CN");
   }
 });
 
 test("getToolCallSummaryParts: read_file SKILL.md omits detail until frontmatter output is available", async () => {
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   try {
     assert.deepEqual(
       getToolCallSummaryParts({
@@ -381,7 +381,7 @@ test("getToolCallSummaryParts: read_file SKILL.md omits detail until frontmatter
       { headline: "Used" },
     );
   } finally {
-    await i18n.changeLanguage("zh-CN");
+    await i18n.changeLanguage("zh-Hans-CN");
   }
 });
 
@@ -394,14 +394,14 @@ test("getToolCallSummaryParts: read_file SKILL.md re-translates from stored Chin
     detailLines: [],
   };
 
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   try {
     assert.deepEqual(getToolCallSummaryParts(tool), {
       headline: "Using",
       detail: "git-commit",
     });
   } finally {
-    await i18n.changeLanguage("zh-CN");
+    await i18n.changeLanguage("zh-Hans-CN");
   }
 });
 
@@ -429,7 +429,7 @@ test("getToolCallSummaryParts: read_file SKILL stored 已使用 headline keeps s
 });
 
 test("getToolCallSummaryParts: read_file of a tool output archive uses tool output detail", async () => {
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   try {
     assert.deepEqual(
       getToolCallSummaryParts({
@@ -447,7 +447,7 @@ test("getToolCallSummaryParts: read_file of a tool output archive uses tool outp
       { headline: "Read", detail: "tool output 1 - 5" },
     );
   } finally {
-    await i18n.changeLanguage("zh-CN");
+    await i18n.changeLanguage("zh-Hans-CN");
   }
 });
 
@@ -646,7 +646,7 @@ test("getToolCallSummaryParts: create_automation extracts title and localized tr
     resultDetail: "每周一 09:00",
   });
 
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   try {
     assert.deepEqual(getToolCallSummaryParts(automationTool), {
       headline: toolHeadline("tool.create", "running"),
@@ -671,7 +671,7 @@ test("getToolCallSummaryParts: create_automation extracts title and localized tr
       },
     );
   } finally {
-    await i18n.changeLanguage("zh-CN");
+    await i18n.changeLanguage("zh-Hans-CN");
   }
 });
 
@@ -689,19 +689,19 @@ test("getToolCallSummaryParts: lazy MCP tool_call re-translates on language swit
     detail: "mcp / microsoft-learn / microsoft_docs_search",
   });
 
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   try {
     assert.deepEqual(getToolCallSummaryParts(callTool), {
       headline: toolHeadline("tool.lazyCall", "running"),
       detail: "mcp / microsoft-learn / microsoft_docs_search",
     });
   } finally {
-    await i18n.changeLanguage("zh-CN");
+    await i18n.changeLanguage("zh-Hans-CN");
   }
 });
 
 test("getToolCallSummaryParts: shell verb uses tense in English", async () => {
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   try {
     assert.deepEqual(
       getToolCallSummaryParts({
@@ -738,12 +738,12 @@ test("getToolCallSummaryParts: shell verb uses tense in English", async () => {
       },
     );
   } finally {
-    await i18n.changeLanguage("zh-CN");
+    await i18n.changeLanguage("zh-Hans-CN");
   }
 });
 
 test("getToolCallSummaryParts: shell verb uses tense in Chinese", async () => {
-  await i18n.changeLanguage("zh-CN");
+  await i18n.changeLanguage("zh-Hans-CN");
   try {
     assert.deepEqual(
       getToolCallSummaryParts({
@@ -780,6 +780,6 @@ test("getToolCallSummaryParts: shell verb uses tense in Chinese", async () => {
       },
     );
   } finally {
-    await i18n.changeLanguage("zh-CN");
+    await i18n.changeLanguage("zh-Hans-CN");
   }
 });

@@ -29,8 +29,8 @@ test("see-more summary uses script-aware CJK spacing for Chinese, mixed, and Lat
     .use(cjkSpacingPlugin)
     .init({
       resources,
-      lng: "zh-CN",
-      fallbackLng: "en",
+      lng: "zh-Hans-CN",
+      fallbackLng: "en-US",
       interpolation: { escapeValue: false },
     });
 

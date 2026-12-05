@@ -10,11 +10,11 @@ import i18n from "@/lib/i18n";
 import type { ToolBlockSnapshot } from "@/types";
 
 afterEach(async () => {
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
 });
 
 test("a failed tool summary shows the failed status in the UI language", async () => {
-  await i18n.changeLanguage("zh-CN");
+  await i18n.changeLanguage("zh-Hans-CN");
   const tool: ToolBlockSnapshot = {
     toolCallId: "call-read",
     toolName: "read_file",

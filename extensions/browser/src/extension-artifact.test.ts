@@ -25,10 +25,10 @@ test("the built browser extension ships all 10 locales, padded globe icon, and w
   const dump = JSON.parse(await readFile(path.join(root, ".spirit/extension.json"), "utf8"));
   assert.deepEqual(Object.keys(dump.messages).sort(), [...VALID_LANGUAGES].sort());
   assert.equal(dump.category, "productivity");
-  assert.equal(dump.messages.en.metadata.displayName, "Browser");
-  assert.equal(dump.messages.en.metadata.description, "Browse the web.");
-  assert.equal(dump.messages["zh-CN"].metadata.displayName, "浏览器");
-  assert.equal(dump.messages["zh-CN"].metadata.description, "浏览网页。");
+  assert.equal(dump.messages["en-US"].metadata.displayName, "Browser");
+  assert.equal(dump.messages["en-US"].metadata.description, "Browse the web.");
+  assert.equal(dump.messages["zh-Hans-CN"].metadata.displayName, "浏览器");
+  assert.equal(dump.messages["zh-Hans-CN"].metadata.description, "浏览网页。");
   assert.deepEqual(dump.manifest.contributes.ui.linkHandlers, [
     { id: "web-url", origins: ["http://*", "https://*"], tab: "browser" },
   ]);

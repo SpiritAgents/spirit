@@ -180,7 +180,10 @@ test("TypeScript runtime session persistence retains the session contract", asyn
 });
 
 test("TypeScript locale matching is the shared alias baseline", () => {
-  assert.equal(matchLocaleTag("zh-HK"), "zh-TW");
+  assert.equal(matchLocaleTag("zh-HK"), "zh-Hant-TW");
+  assert.equal(matchLocaleTag("zh-CN"), "zh-Hans-CN");
+  assert.equal(matchLocaleTag("en-GB"), "en-US");
+  assert.equal(matchLocaleTag("pt"), "pt-BR");
   assert.equal(matchLocaleTag("pt-BR"), "pt-BR");
   assert.equal(matchLocaleTag("ja-JP"), "ja");
   assert.equal(matchLocaleTag("unsupported"), undefined);

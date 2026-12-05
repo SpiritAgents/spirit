@@ -7,14 +7,14 @@ import { cjkSpacingPlugin, installCjkInterpolationSpacing } from "./cjk-interpol
 function createTestI18n() {
   const instance = i18next.createInstance();
   instance.use(cjkSpacingPlugin).init({
-    lng: "zh-CN",
-    fallbackLng: "en",
+    lng: "zh-Hans-CN",
+    fallbackLng: "en-US",
     interpolation: {
       escapeValue: false,
       defaultVariables: { product: { name: "Spirit", workspaceDataFolderName: ".spirit" } },
     },
     resources: {
-      "zh-CN": {
+      "zh-Hans-CN": {
         translation: {
           seeMore: "查看{{names}}及另外{{count}}个",
           connect: "连接{{provider}}",
@@ -38,7 +38,7 @@ function createTestI18n() {
           branch: "브랜치 {{branch}}에 열린 끌어오기 요청이 없습니다.",
         },
       },
-      en: {
+      "en-US": {
         translation: {
           seeMore: "See {{names}} and {{count}} more",
           connect: "Connect {{provider}}",
@@ -49,7 +49,7 @@ function createTestI18n() {
   return instance;
 }
 
-test("cjkSpacingPlugin spaces only CJK/Latin-or-digit-or-path boundaries in zh-CN and ja", () => {
+test("cjkSpacingPlugin spaces only CJK/Latin-or-digit-or-path boundaries in zh-Hans-CN and ja", () => {
   const i18n = createTestI18n();
 
   assert.equal(
@@ -103,7 +103,7 @@ test("cjkSpacingPlugin preserves Korean particle attachments and Latin templates
     "브랜치 main에 열린 끌어오기 요청이 없습니다.",
   );
   assert.equal(
-    i18n.t("seeMore", { lng: "en", names: "Xiaomi, Zhipu AI, Custom", count: 29 }),
+    i18n.t("seeMore", { lng: "en-US", names: "Xiaomi, Zhipu AI, Custom", count: 29 }),
     "See Xiaomi, Zhipu AI, Custom and 29 more",
   );
 });

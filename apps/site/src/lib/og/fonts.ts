@@ -50,8 +50,8 @@ const manifestCache = new Map<string, Promise<FontRecord[]>>();
 const bufferCache = new Map<string, Promise<Buffer>>();
 
 const CJK_PACKAGES: Partial<Record<AppLocale, string>> = {
-  "zh-CN": "@fontsource/noto-sans-sc",
-  "zh-TW": "@fontsource/noto-sans-tc",
+  "zh-Hans-CN": "@fontsource/noto-sans-sc",
+  "zh-Hant-TW": "@fontsource/noto-sans-tc",
   ja: "@fontsource/noto-sans-jp",
   ko: "@fontsource/noto-sans-kr",
 };

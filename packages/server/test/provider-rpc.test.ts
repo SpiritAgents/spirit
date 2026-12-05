@@ -80,9 +80,9 @@ async function writeFakeProviderExtension(dir: string, activationMarkerKey: stri
         displayName: { message: "metadata.displayName" },
         description: { message: "metadata.description" },
         keywords: [{ message: "metadata.keyword" }],
-        defaultLocale: "en",
+        defaultLocale: "en-US",
         messages: {
-          en: {
+          "en-US": {
             metadata: {
               displayName: "Studio Provider Extension",
               description: "Synthetic provider for integration tests.",
@@ -412,7 +412,7 @@ describe("daemon provider.* RPC suite", () => {
     // 1. listCatalog + listInstances must perform ZERO extension JS activation.
     const catalog = await client.call<{
       items: Array<{ extensionId: string; providerId: string; defaultDisplayName: string }>;
-    }>(PROVIDER_LIST_CATALOG, { locale: "en" });
+    }>(PROVIDER_LIST_CATALOG, { locale: "en-US" });
     assert.equal(catalog.items.length, 1);
     assert.equal(catalog.items[0]?.extensionId, "built-in/studio-provider");
     assert.equal(catalog.items[0]?.providerId, "studio");
@@ -597,7 +597,7 @@ describe("daemon provider.* RPC suite", () => {
         schemaVersion: 1,
         providers: [],
         activeModel: { providerId: "studio", name: "studio-pro" },
-        uiLocale: "en",
+        uiLocale: "en-US",
       },
     });
     const configAfterReplace = JSON.parse(await readFile(configPath, "utf8")) as {
@@ -609,7 +609,7 @@ describe("daemon provider.* RPC suite", () => {
       configBeforeReplace.providers,
       "host.replaceConfig must preserve providers[] unchanged",
     );
-    assert.equal(configAfterReplace.uiLocale, "en");
+    assert.equal(configAfterReplace.uiLocale, "en-US");
 
     // 10. provider.media.generateImage persists under <dataDir>/generated-images/ and rejects arbitrary paths
     const imageRes = await client.call<{

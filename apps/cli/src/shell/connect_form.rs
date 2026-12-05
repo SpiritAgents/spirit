@@ -1031,7 +1031,7 @@ mod tests {
 
     #[test]
     fn connect_form_renders_defaults_and_toggles_visible_when_fields() {
-        rust_i18n::set_locale("en");
+        rust_i18n::set_locale("en-US");
         let mut form = new_model_add_form(sample_catalog());
 
         // Initially region="us" and useProxy=false, so Tenant ID and Proxy URL are hidden.
@@ -1084,7 +1084,7 @@ mod tests {
 
     #[test]
     fn connect_form_validates_required_url_number_and_manual_model() {
-        rust_i18n::set_locale("en");
+        rust_i18n::set_locale("en-US");
         let mut form = new_model_add_form(sample_catalog());
 
         // Missing required API Key fails.
@@ -1129,7 +1129,7 @@ mod tests {
 
     #[test]
     fn provider_auth_form_renders_open_url_and_device_code_steps() {
-        rust_i18n::set_locale("en");
+        rust_i18n::set_locale("en-US");
         let open_step = ProviderAuthorizationStep::OpenUrl {
             url: "https://auth.example.invalid/login".to_string(),
             requires_loopback: Some(true),
@@ -1162,7 +1162,7 @@ mod tests {
 
     #[test]
     fn chained_visible_when_hides_downstream_fields_when_parent_is_hidden() {
-        rust_i18n::set_locale("en");
+        rust_i18n::set_locale("en-US");
         let chained = ProviderContributionSummary {
             extension_id: "built-in/sample-chained".to_string(),
             provider_id: "sample-chained".to_string(),

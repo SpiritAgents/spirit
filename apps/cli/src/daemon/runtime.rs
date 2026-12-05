@@ -2721,7 +2721,7 @@ mod tests {
         assert!(runtime.list_extensions().unwrap().is_empty());
         assert!(
             runtime
-                .provider_list_catalog(Some("zh-CN"))
+                .provider_list_catalog(Some("zh-Hans-CN"))
                 .unwrap()
                 .items
                 .is_empty()
@@ -2743,7 +2743,7 @@ mod tests {
                 .as_str()
                 .is_some_and(|locale| !locale.is_empty())
         );
-        assert_eq!(recorded[1].1["locale"], "zh-CN");
+        assert_eq!(recorded[1].1["locale"], "zh-Hans-CN");
         assert_eq!(recorded[2].1["locale"], "ja");
         assert_eq!(recorded[3].1["webFetchEnabled"], true);
     }

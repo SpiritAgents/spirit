@@ -115,17 +115,17 @@ async function writeFixtureExtension(
       name: options.name,
       version: "1.0.0",
       sourceId: "personal",
-      defaultLocale: "en",
+      defaultLocale: "en-US",
       displayName: { message: "metadata.displayName" },
       description: { message: "metadata.description" },
       messages: options.messages ?? {
-        en: {
+        "en-US": {
           metadata: { displayName: `Fixture ${options.name}`, description: "Fixture extension." },
           tabs: { main: { name: "Main Tab" } },
           views: { dialog: { title: "Dialog" } },
           mcp: { [options.name]: { displayName: `MCP ${options.name}` } },
         },
-        "zh-CN": {
+        "zh-Hans-CN": {
           metadata: { displayName: `测试扩展 ${options.name}`, description: "测试描述。" },
           tabs: { main: { name: "主标签页" } },
           views: { dialog: { title: "对话框" } },
@@ -831,11 +831,13 @@ export function activate(ctx) {
         await clientA.call("host.refreshExtensions", {});
 
         // Per-client localization without hostKind branching.
-        const enList = (await clientA.call("host.listExtensions", { locale: "en" })) as Array<{
+        const enList = (await clientA.call("host.listExtensions", { locale: "en-US" })) as Array<{
           id: string;
           displayName: string;
         }>;
-        const zhList = (await clientA.call("host.listExtensions", { locale: "zh-CN" })) as Array<{
+        const zhList = (await clientA.call("host.listExtensions", {
+          locale: "zh-Hans-CN",
+        })) as Array<{
           id: string;
           displayName: string;
         }>;

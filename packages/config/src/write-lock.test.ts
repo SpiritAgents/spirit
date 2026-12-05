@@ -90,11 +90,11 @@ test("ordinary config saves preserve the latest Remote Control section", async (
       schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
       providers: [],
       activeModel: emptyModelRef(),
-      uiLocale: "en",
+      uiLocale: "en-US",
     });
     const saved = JSON.parse(await readFile(path, "utf8"));
     assert.deepEqual(saved.webHost, webHost);
-    assert.equal(saved.uiLocale, "en");
+    assert.equal(saved.uiLocale, "en-US");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

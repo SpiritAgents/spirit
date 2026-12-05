@@ -51,7 +51,7 @@ describe("mcp-apps theme tokens and host context", () => {
     const ctx = buildMcpAppHostContext({
       resolvedDark: true,
       displayMode: "pip",
-      locale: "zh-CN",
+      locale: "zh-Hans-CN",
       hostKind: "electron",
       containerDimensions: { width: 380, height: 280 },
       doc: undefined,
@@ -60,7 +60,7 @@ describe("mcp-apps theme tokens and host context", () => {
     expect(ctx.displayMode).toBe("pip");
     expect(ctx.availableDisplayModes).toEqual(["inline", "pip", "fullscreen"]);
     expect(ctx.platform).toBe("desktop");
-    expect(ctx.locale).toBe("zh-CN");
+    expect(ctx.locale).toBe("zh-Hans-CN");
     expect(ctx.styles?.variables).toEqual(darkVars);
   });
 

@@ -52,10 +52,10 @@ function makeExecuteTaskNotice(overrides = {}) {
   return tool;
 }
 
-afterEach(() => i18n.changeLanguage("en"));
+afterEach(() => i18n.changeLanguage("en-US"));
 
 test("execute task notices retranslate statuses and flatten script code as detail", async () => {
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   for (const [status, label] of [
     ["completed", "Completed"],
     ["failed", "Failed"],
@@ -75,7 +75,7 @@ test("execute task notices retranslate statuses and flatten script code as detai
   }
 
   const tool = makeExecuteTaskNotice();
-  await i18n.changeLanguage("zh-CN");
+  await i18n.changeLanguage("zh-Hans-CN");
   assert.equal(getToolCallSummaryParts(tool).headline, "执行完成");
   assert.equal(
     getToolCallSummaryParts(makeExecuteTaskNotice({ status: "stopped" })).headline,
@@ -85,7 +85,7 @@ test("execute task notices retranslate statuses and flatten script code as detai
     getToolCallSummaryParts(makeExecuteTaskNotice({ status: "interrupted" })).headline,
     "执行中断",
   );
-  await i18n.changeLanguage("zh-TW");
+  await i18n.changeLanguage("zh-Hant-TW");
   assert.equal(getToolCallSummaryParts(tool).headline, "執行完成");
   assert.equal(
     getToolCallSummaryParts(makeExecuteTaskNotice({ status: "stopped" })).headline,
@@ -98,7 +98,7 @@ test("execute task notices retranslate statuses and flatten script code as detai
 });
 
 test("Read labels classify execute task output paths as tool output", async () => {
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   const parts = getToolCallSummaryParts({
     toolName: "read_file",
     phase: "succeeded",
