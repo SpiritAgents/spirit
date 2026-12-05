@@ -44,9 +44,9 @@ function installFakeProviderExtension(root: string): {
       displayName: { message: "metadata.displayName" },
       description: { message: "metadata.description" },
       keywords: [{ message: "metadata.keyword" }],
-      defaultLocale: "en",
+      defaultLocale: "en-US",
       messages: {
-        en: {
+        "en-US": {
           metadata: {
             displayName: "Studio Provider Extension",
             description: "Synthetic provider for runtime-factory tests.",

@@ -18,13 +18,13 @@ describe("watchDevelopmentLocales", () => {
   it("replaces a host resource bundle without reinitializing i18next", async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "spirit-i18n-watch-"));
     fixtures.push(directory);
-    const locale = path.join(directory, "en.json");
+    const locale = path.join(directory, "en-US.json");
     fs.writeFileSync(locale, JSON.stringify({ greeting: "Source" }));
 
     const instance = i18next.createInstance();
     await instance.init({
-      lng: "en",
-      resources: { en: { translation: { greeting: "Before" } } },
+      lng: "en-US",
+      resources: { "en-US": { translation: { greeting: "Before" } } },
     });
     const close = watchDevelopmentLocales(instance, directory, { debounceMs: 0 });
     try {

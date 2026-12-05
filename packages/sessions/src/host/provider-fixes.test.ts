@@ -48,7 +48,7 @@ describe("sessions provider fixes (#10.1, #10.4, #10.10)", () => {
 
     const staleInMemory = await loadConfig();
     staleInMemory.providers = [];
-    staleInMemory.uiLocale = "en";
+    staleInMemory.uiLocale = "en-US";
     await saveConfig(staleInMemory);
 
     const reloaded = JSON.parse(await readFile(path.join(dir, "config.json"), "utf8")) as {
@@ -57,7 +57,7 @@ describe("sessions provider fixes (#10.1, #10.4, #10.10)", () => {
     };
     assert.equal(reloaded.providers.length, 1);
     assert.equal(reloaded.providers[0]?.id, "studio");
-    assert.equal(reloaded.uiLocale, "en");
+    assert.equal(reloaded.uiLocale, "en-US");
   });
 
   it("updateConfigCommand routes model-knob updates through updateProviderModel (#10.1)", async () => {

@@ -37,7 +37,7 @@ function body(
 const P = product.name;
 
 test("every approval asks whether the product may act, with CJK-aware spacing", async () => {
-  await i18n.changeLanguage("zh-CN");
+  await i18n.changeLanguage("zh-Hans-CN");
   assert.equal(body(shell("运行单元测试")), `是否允许 ${P} 运行单元测试？`);
   // Two adjacent Latin runs (product name, reason) stay apart.
   assert.equal(body(shell("Run the unit tests")), `是否允许 ${P} Run the unit tests？`);
@@ -70,7 +70,7 @@ test("every approval asks whether the product may act, with CJK-aware spacing", 
 });
 
 test("shell reasons embed as the verb phrase of a grammatical question", async () => {
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   assert.equal(body(shell("Install dependencies")), `Allow ${P} to install dependencies?`);
   // Acronyms and brand casing survive; only a plain capitalized first word is lowercased.
   assert.equal(body(shell("API smoke test")), `Allow ${P} to API smoke test?`);
@@ -98,7 +98,7 @@ test("shell reasons embed as the verb phrase of a grammatical question", async (
 });
 
 test("created files read by where they land relative to the workspace", async () => {
-  await i18n.changeLanguage("zh-CN");
+  await i18n.changeLanguage("zh-Hans-CN");
   const create = (filePath: string): ToolApprovalRequest => ({
     kind: "create_file",
     path: filePath,
@@ -124,7 +124,7 @@ test("created files read by where they land relative to the workspace", async ()
     `是否允许 ${P} 在 src 下创建 new.ts？`,
   );
 
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   assert.equal(
     body(create("apps/desktop/main.ts")),
     `Allow ${P} to create main.ts in apps/desktop?`,
@@ -132,7 +132,7 @@ test("created files read by where they land relative to the workspace", async ()
 });
 
 test("edited and deleted files name the workspace-relative path", async () => {
-  await i18n.changeLanguage("zh-CN");
+  await i18n.changeLanguage("zh-Hans-CN");
   assert.equal(
     body({ kind: "edit_file", path: "apps/desktop/main.ts", oldChars: 1, newChars: 2 }),
     `是否允许 ${P} 编辑 apps/desktop/main.ts？`,
@@ -153,7 +153,7 @@ test("edited and deleted files name the workspace-relative path", async () => {
 });
 
 test("MCP calls prefer the spec titles on the request and fall back to readable ids", async () => {
-  await i18n.changeLanguage("zh-CN");
+  await i18n.changeLanguage("zh-Hans-CN");
   const request: ToolApprovalRequest = {
     kind: "lazy_tool_call",
     provider: "mcp",
@@ -166,12 +166,12 @@ test("MCP calls prefer the spec titles on the request and fall back to readable 
   );
   assert.equal(body(request), `是否允许 ${P} 调用 Issue Tracker 的 Create Issue？`);
 
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   assert.equal(body(request), `Allow ${P} to call Create Issue from Issue Tracker?`);
 });
 
 test("hook asks reuse the structured request, else surface the hook message", async () => {
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   const withRequest: ToolApprovalPrompt = {
     kind: "hook",
     message: "Policy check",

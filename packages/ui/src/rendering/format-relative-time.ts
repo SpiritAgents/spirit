@@ -12,7 +12,7 @@ function createRelativeTimeFormatter(locale: string): {
   formatter: Intl.RelativeTimeFormat;
   locale: string;
 } {
-  const trimmed = locale.trim() || "en";
+  const trimmed = locale.trim() || "en-US";
   try {
     return {
       formatter: new Intl.RelativeTimeFormat(trimmed, { numeric: "auto" }),
@@ -20,13 +20,13 @@ function createRelativeTimeFormatter(locale: string): {
     };
   } catch {
     return {
-      formatter: new Intl.RelativeTimeFormat("en", { numeric: "auto" }),
-      locale: "en",
+      formatter: new Intl.RelativeTimeFormat("en-US", { numeric: "auto" }),
+      locale: "en-US",
     };
   }
 }
 
-/** Intl zh-CN relative time has no space by default (e.g. 3分钟前); unify with PR-timeline-style UI copy as “3 分钟前”. */
+/** Intl zh-Hans-CN relative time has no space by default (e.g. 3分钟前); unify with PR-timeline-style UI copy as “3 分钟前”. */
 function addZhRelativeTimeSpaces(text: string): string {
   return text.replace(/(\d)([\u4e00-\u9fff])/g, "$1 $2");
 }

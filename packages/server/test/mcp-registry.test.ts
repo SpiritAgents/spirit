@@ -26,11 +26,11 @@ async function writeSecretMcpPackage(packageDir: string): Promise<void> {
       name: "secret-mcp",
       version: "1.0.0",
       sourceId: "personal",
-      defaultLocale: "en",
+      defaultLocale: "en-US",
       displayName: { message: "metadata.displayName" },
       description: { message: "metadata.description" },
       messages: {
-        en: {
+        "en-US": {
           metadata: { displayName: "Secret MCP", description: "Secret MCP fixture." },
           mcp: { secured: { displayName: "Secured MCP" } },
         },

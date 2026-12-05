@@ -43,8 +43,8 @@ function remoteEntry(): MarketplaceExtensionEntry {
     name: "remote-demo",
     version: "1.0.0",
     source: { source: "npm", package: "remote-demo@1.0.0" },
-    defaultLocale: "en",
-    messages: { en: messages, "zh-CN": localized },
+    defaultLocale: "en-US",
+    messages: { "en-US": messages, "zh-Hans-CN": localized },
     displayName: { message: "metadata.displayName" },
     description: { message: "metadata.description" },
     keywords: [{ message: "metadata.keyword" }],
@@ -99,7 +99,7 @@ function remoteItem(): MarketplaceCatalogItem {
 
 test("uninstalled http-index entries project localized concrete contributions without package files", async () => {
   const [item] = await buildDesktopMarketplaceCatalogEntries([remoteItem()], [], {
-    locale: "zh-CN",
+    locale: "zh-Hans-CN",
   });
   assert.ok(item);
   assert.equal(item.displayName, "远程示例");
@@ -124,7 +124,7 @@ test("installed manifests resolve localized contribution presentation from the d
   const manifest = await buildHostExtensionManifestFromDump(
     buildExtensionDumpFromEntry(remoteEntry(), "remote"),
     undefined,
-    { locale: "zh-CN" },
+    { locale: "zh-Hans-CN" },
   );
   assert.deepEqual(manifest.contributes?.skills?.[0], {
     name: "demo",
@@ -150,7 +150,7 @@ test("relocalization reuses cached authorization/settings state and cached icon 
   const enManifest = await buildHostExtensionManifestFromDump(
     buildExtensionDumpFromEntry(remoteEntry(), "remote"),
     undefined,
-    { locale: "en" },
+    { locale: "en-US" },
   );
   enManifest.contributes = {
     ...enManifest.contributes,
@@ -163,7 +163,7 @@ test("relocalization reuses cached authorization/settings state and cached icon 
   const zhManifest = await buildHostExtensionManifestFromDump(
     buildExtensionDumpFromEntry(remoteEntry(), "remote"),
     undefined,
-    { locale: "zh-CN" },
+    { locale: "zh-Hans-CN" },
   );
   zhManifest.contributes = {
     ...zhManifest.contributes,
@@ -215,7 +215,7 @@ test("relocalization reuses cached authorization/settings state and cached icon 
     [{ ...remoteItem(), iconUrl: "/non-existent/path/icon.svg" }],
     relocalized,
     {
-      locale: "zh-CN",
+      locale: "zh-Hans-CN",
       cachedIconUrls: new Map([["remote/remote-demo@1.0.0", cachedDataUrl]]),
     },
   );

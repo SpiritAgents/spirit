@@ -207,14 +207,14 @@ describe("createDesktopHttpHost automation, extension settings, and requestId ro
     const res = await fetch(`${baseUrl}/api/locale`, {
       method: "POST",
       headers,
-      body: JSON.stringify({ locale: "zh-CN" }),
+      body: JSON.stringify({ locale: "zh-Hans-CN" }),
     });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, locale: "zh-CN" });
+    expect(await res.json()).toEqual({ ok: true, locale: "zh-Hans-CN" });
     expect(invoked).toEqual([
       {
         command: "syncLocale",
-        payload: { request: { locale: "zh-CN" } },
+        payload: { request: { locale: "zh-Hans-CN" } },
       },
     ]);
   });

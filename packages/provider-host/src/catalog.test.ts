@@ -36,11 +36,11 @@ test("listProviderContributions lists localized metadata and inlines SVG icons w
       name: "alpha-provider",
       main: "index.mjs",
       messages: {
-        en: {
+        "en-US": {
           metadata: { displayName: "Alpha Ext", description: "Alpha", keyword: "provider" },
           provider: { displayName: "Alpha Cloud", keyLabel: "API Key" },
         },
-        "zh-CN": {
+        "zh-Hans-CN": {
           metadata: { displayName: "Alpha 扩展", description: "Alpha", keyword: "提供商" },
           provider: { displayName: "Alpha 云服务", keyLabel: "API 密钥" },
         },
@@ -80,10 +80,10 @@ test("listProviderContributions lists localized metadata and inlines SVG icons w
       },
     });
 
-    const manager = createHostExtensionManager({ spiritDataDir, locale: "zh-CN" });
+    const manager = createHostExtensionManager({ spiritDataDir, locale: "zh-Hans-CN" });
     await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
 
-    const contributions = await listProviderContributions(manager, { locale: "zh-CN" });
+    const contributions = await listProviderContributions(manager, { locale: "zh-Hans-CN" });
     assert.equal(contributions.length, 1);
     const first = contributions[0]!;
     assert.equal(first.extensionId, "built-in/alpha-provider");
@@ -115,7 +115,7 @@ test("readConfinedProviderIconDataUrl rejects symlink escapes outside extension 
     await writePreparedProviderExtension(extDir, {
       name: "escape-demo",
       messages: {
-        en: { metadata: { displayName: "Escape", description: "Desc", keyword: "demo" } },
+        "en-US": { metadata: { displayName: "Escape", description: "Desc", keyword: "demo" } },
       },
       manifest: { supportedHosts: ["cli", "desktop"] },
     });

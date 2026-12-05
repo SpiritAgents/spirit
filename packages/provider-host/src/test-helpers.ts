@@ -46,7 +46,7 @@ export async function writePreparedProviderExtension(
     displayName: { message: "metadata.displayName" },
     description: { message: "metadata.description" },
     keywords: [{ message: "metadata.keyword" }],
-    defaultLocale: "en",
+    defaultLocale: "en-US",
     messages: options.messages,
     manifest: options.manifest,
   };

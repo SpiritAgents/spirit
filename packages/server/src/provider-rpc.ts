@@ -205,7 +205,7 @@ async function resolveDefaultDisplayName(
   if (!entry) {
     return instanceId;
   }
-  const contributions = await providerRuntime.registry.listContributions("en");
+  const contributions = await providerRuntime.registry.listContributions("en-US");
   const match = contributions.find(
     (item) => item.extensionId === entry.extensionId && item.providerId === entry.provider,
   );
