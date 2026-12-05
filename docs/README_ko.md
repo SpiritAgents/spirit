@@ -114,7 +114,7 @@ Agent Core가 모델이 보는 프로젝트 컨텍스트를 결정합니다:
 ### 품질과 평가
 
 - **Smoke 스위트** — `packages/agent-core/src/smoke`의 계약, 런타임, 라이브 프로바이더 검사.
-- **Eval 하네스** — 프롬프트 또는 도구 정의 변경에 대한 시나리오 비교(저장소 루트에서 `pnpm run eval:compare`).
+- **Eval 하네스** — 프롬프트 또는 도구 정의 변경에 대한 시나리오 비교(저장소 루트에서 `pnpm run eval`).
 
 `@spiritagent/agent-core`는 npm에 게시됩니다. [TypeScript Host domain packages](../packages)은 Desktop 공유 호스트 탐색, 확장, 마켓플레이스, 워크스페이스 헬퍼, LSP 오케스트레이션을 담당합니다.
 
@@ -190,7 +190,7 @@ pnpm run dev:site
 | `pnpm run dev:site`        | 마케팅/문서 사이트 시작(Next.js)                                       |
 | `pnpm run dev:cli`         | TUI 포함 CLI                                                           |
 | `pnpm run build`           | agent-core, workbench, server, acp-server, Desktop, site 프로덕션 빌드 |
-| `pnpm run eval:compare`    | agent-core 변경 후 eval 비교 실행                                      |
+| `pnpm run eval`            | agent-core 변경 후 eval 비교 실행                                      |
 
 ### 저장소 구조
 

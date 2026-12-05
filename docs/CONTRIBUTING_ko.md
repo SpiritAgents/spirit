@@ -63,7 +63,7 @@ pnpm run build        # TS 패키지 + Desktop + site + CLI의 프로덕션 빌�
 | `pnpm run dev:site`         | 마케팅/문서 사이트(Next.js)          |
 | `pnpm run build:agent-core` | `@spiritagent/agent-core`만 빌드     |
 | `pnpm run build:cli`        | Rust CLI의 릴리스 빌드               |
-| `pnpm run eval:compare`     | agent-core 변경 후 eval 비교         |
+| `pnpm run eval`             | agent-core 변경 후 eval 비교         |
 
 자세한 내용은 [README.md — 개발](README_ko.md#개발)과 각 앱/패키지 README를 참조하세요.
 
@@ -135,14 +135,14 @@ pnpm --filter @spiritagent/agent-core test   # agent-core를 변경한 경우
 cargo test -p spirit                   # CLI를 변경한 경우
 cargo fmt -p spirit --check
 cargo clippy -p spirit -- -D warnings
-pnpm run eval:compare                        # 모델에 보이는 agent-core 동작을 변경한 경우
+pnpm run eval                        # 모델에 보이는 agent-core 동작을 변경한 경우
 ```
 
 ## Agent-core와 모델에 보이는 변경
 
 시스템 프롬프트, 도구 정의, 컨텍스트 주입의 변경은 모든 호스트에서 에이전트 동작에 영향을 줄 수 있습니다. 큰 편집에서는:
 
-- `pnpm run eval:compare`를 실행하고 결과를 검토합니다
+- `pnpm run eval`를 실행하고 결과를 검토합니다
 - LLM에 보이는 문구는 기본적으로 영어로 유지합니다
 - [`.github/instructions/llm-visible-copy.instructions.md`](../.github/instructions/llm-visible-copy.instructions.md)를 따릅니다
 

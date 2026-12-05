@@ -58,13 +58,14 @@ pnpm run build        # production build of TS packages + Desktop + site + CLI
 
 During `pnpm run dev:desktop`, package source edits need no manual rebuild: renderer-consumed packages and locale resources update live, while Electron runtime code is rebuilt per changed package and reloaded only after the affected build batch succeeds. Shared package edits also rebuild every built-in extension that bundles them before the packed extension registry and host reload.
 
-| Command                     | Description                              |
-| --------------------------- | ---------------------------------------- |
-| `pnpm run dev:desktop:web`  | Desktop renderer with browser web host   |
-| `pnpm run dev:site`         | Marketing/docs site (Next.js)            |
-| `pnpm run build:agent-core` | Build `@spiritagent/agent-core` only     |
-| `pnpm run build:cli`        | Release build of the Rust CLI            |
-| `pnpm run eval:compare`     | Eval comparison after agent-core changes |
+| Command                     | Description                                         |
+| --------------------------- | --------------------------------------------------- |
+| `pnpm run dev:desktop:web`  | Desktop renderer with browser web host              |
+| `pnpm run dev:site`         | Marketing/docs site (Next.js)                       |
+| `pnpm run build:agent-core` | Build `@spiritagent/agent-core` only                |
+| `pnpm run build:cli`        | Release build of the Rust CLI                       |
+| `pnpm run eval`             | Real-harness evaluation suite (`@spiritagent/eval`) |
+| `pnpm run eval:diff`        | Compare baseline vs candidate eval run directories  |
 
 See [README.md — Development](README.md#development) and each app/package README for package-specific details.
 
@@ -136,14 +137,15 @@ pnpm --filter @spiritagent/agent-core test   # if you changed agent-core
 cargo test -p spirit                   # if you changed the CLI
 cargo fmt -p spirit --check
 cargo clippy -p spirit -- -D warnings
-pnpm run eval:compare                        # if you changed model-visible agent-core behavior
+pnpm run eval                                # if you changed model-visible agent-core behavior
+pnpm run eval:diff -- <beforeDir> <afterDir> # compare baseline vs candidate eval runs
 ```
 
 ## Agent-core and model-visible changes
 
 Changes to system prompts, tool definitions, or context injection can affect agent behavior across all hosts. For substantial edits:
 
-- Run `pnpm run eval:compare` and review the results
+- Run `pnpm run eval` (and `pnpm run eval:diff` against baseline) and review the results
 - Keep LLM-visible copy in English by default
 - Follow [`.github/instructions/llm-visible-copy.instructions.md`](.github/instructions/llm-visible-copy.instructions.md)
 

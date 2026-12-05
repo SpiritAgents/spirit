@@ -196,5 +196,5 @@ Must satisfy all of the following:
 ### Validation and Evolution
 
 - The right balance moves with model capability, latency budget, and whether content is static or dynamic; **do not decide intuitively** whether a piece of context should be pushed.
-- After changing model-visible context, use `pnpm run eval:compare` to compare push vs no-push and see if it translates into accuracy.
+- After changing model-visible context, run `pnpm run eval` on baseline and candidate revisions and compare them with `pnpm run eval:diff` to verify whether it translates into accuracy.
 - Make "what to push" a tunable, measurable knob rather than a hardcoded fallback.

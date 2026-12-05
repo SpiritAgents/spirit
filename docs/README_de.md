@@ -114,7 +114,7 @@ Agent Core bestimmt, wie das Modell den Projektkontext sieht:
 ### Qualität und Evaluation
 
 - **Smoke-Suites** — Vertrags-, Runtime- und Live-Anbieter-Checks unter `packages/agent-core/src/smoke`.
-- **Eval-Harness** — Szenariovergleich für Prompt- oder Tool-Definitionsänderungen (`pnpm run eval:compare` im Repo-Root).
+- **Eval-Harness** — Szenariovergleich für Prompt- oder Tool-Definitionsänderungen (`pnpm run eval` im Repo-Root).
 
 `@spiritagent/agent-core` wird auf npm veröffentlicht; [TypeScript Host domain packages](../packages) enthält gemeinsame Host-Discovery, Extensions, Workspace-Helfer und LSP-Orchestrierung für Desktop.
 
@@ -190,7 +190,7 @@ Lokale Entwicklung und der Vercel-Repo-Wechsel stehen in [apps/site/README.md](.
 | `pnpm run dev:site`        | Marketing-/Dokumentationssite starten (Next.js)                                  |
 | `pnpm run dev:cli`         | CLI mit TUI                                                                      |
 | `pnpm run build`           | Produktionsbuild von agent-core, workbench, server, acp-server, Desktop und site |
-| `pnpm run eval:compare`    | Eval-Vergleich nach agent-core-Änderungen                                        |
+| `pnpm run eval`            | Eval-Vergleich nach agent-core-Änderungen                                        |
 
 ### Repository-Layout
 

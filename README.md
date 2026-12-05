@@ -114,7 +114,7 @@ Agent Core owns how the model sees project context:
 ### Quality and evaluation
 
 - **Smoke suites** — contract, runtime, and live provider checks under `packages/agent-core/src/smoke`.
-- **Eval harness** — scenario comparison and judging for prompt or tool-definition changes (`pnpm run eval:compare` from the repo root).
+- **Eval harness** — real-harness deterministic scenario evaluation and before/after diffing via [`packages/eval`](packages/eval) (`pnpm run eval` and `pnpm run eval:diff` from the repo root).
 
 `@spiritagent/agent-core` is published to npm. Host behavior lives in focused packages such as [`packages/config`](packages/config), [`packages/sessions`](packages/sessions), and [`packages/tools`](packages/tools); [`packages/workbench`](packages/workbench) composes them for Desktop and the standalone Host.
 
@@ -190,7 +190,8 @@ See [apps/site/README.md](apps/site/README.md) for local development and the Ver
 | `pnpm run dev:site`        | Start the marketing/docs site (Next.js)                   |
 | `pnpm run dev:cli`         | CLI with TUI                                              |
 | `pnpm run build`           | Production build of all workspace packages and apps       |
-| `pnpm run eval:compare`    | Run eval comparison after agent-core changes              |
+| `pnpm run eval`            | Run real-harness evaluation suite (`@spiritagent/eval`)   |
+| `pnpm run eval:diff`       | Compare two eval run directories (before/after diff)      |
 
 ### Repository layout
 
@@ -201,7 +202,8 @@ apps/
   cli/               Rust CLI and TUI
 extensions/          Built-in extension projects (Browser, Exa, GitHub, Linear, Notion, Vercel)
 packages/
-  agent-core/        Agent runtime, prompts, tool definitions, transports, MCP, eval
+  agent-core/        Agent runtime, prompts, tool definitions, transports, MCP
+  eval/              Real-harness evaluation suite, sandbox isolation, reporting, and diffing
   config/            Configuration, credentials, and transport resolution
   sessions/          Session persistence and orchestration
   tools/             Built-in Host tool execution

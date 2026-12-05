@@ -114,7 +114,7 @@ Agent Core decide cómo el modelo ve el contexto del proyecto:
 ### Calidad y evaluación
 
 - **Suites smoke** — comprobaciones de contrato, runtime y proveedor en vivo en `packages/agent-core/src/smoke`.
-- **Harness eval** — comparación de escenarios para cambios de prompts o definiciones de herramientas (`pnpm run eval:compare` en la raíz).
+- **Harness eval** — comparación de escenarios para cambios de prompts o definiciones de herramientas (`pnpm run eval` en la raíz).
 
 `@spiritagent/agent-core` se publica en npm; [TypeScript Host domain packages](../packages) contiene descubrimiento compartido del host, extensiones, helpers de workspace y orquestación LSP para Desktop.
 
@@ -190,7 +190,7 @@ Consulta [apps/site/README.md](../apps/site/README.md) para desarrollo local y e
 | `pnpm run dev:site`        | Iniciar el sitio de marketing/docs (Next.js)                                     |
 | `pnpm run dev:cli`         | CLI con TUI                                                                      |
 | `pnpm run build`           | Build de producción de agent-core, workbench, server, acp-server, Desktop y site |
-| `pnpm run eval:compare`    | Comparación eval tras cambios en agent-core                                      |
+| `pnpm run eval`            | Comparación eval tras cambios en agent-core                                      |
 
 ### Estructura del repositorio
 

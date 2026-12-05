@@ -114,7 +114,7 @@ Agent Core определяет, как модель видит контекст
 ### Качество и оценка
 
 - **Smoke-наборы** — проверки контракта, runtime и live-провайдера в `packages/agent-core/src/smoke`.
-- **Eval harness** — сравнение сценариев при изменении prompts или определений инструментов (`pnpm run eval:compare` из корня репозитория).
+- **Eval harness** — сравнение сценариев при изменении prompts или определений инструментов (`pnpm run eval` из корня репозитория).
 
 `@spiritagent/agent-core` публикуется в npm; [TypeScript Host domain packages](../packages) содержит общий host discovery, extensions, workspace helpers и оркестрацию LSP для Desktop.
 
@@ -190,7 +190,7 @@ pnpm run dev:site
 | `pnpm run dev:site`        | Запуск маркетингового/документационного сайта (Next.js)                    |
 | `pnpm run dev:cli`         | CLI с TUI                                                                  |
 | `pnpm run build`           | Production build agent-core, workbench, server, acp-server, Desktop и site |
-| `pnpm run eval:compare`    | Eval-сравнение после изменений agent-core                                  |
+| `pnpm run eval`            | Eval-сравнение после изменений agent-core                                  |
 
 ### Структура репозитория
 

@@ -63,7 +63,7 @@ pnpm run build        # TS 套件 + Desktop + site + CLI 的生產建置
 | `pnpm run dev:site`         | 行銷/文件站（Next.js）           |
 | `pnpm run build:agent-core` | 僅建置 `@spiritagent/agent-core` |
 | `pnpm run build:cli`        | Rust CLI 的發行建置              |
-| `pnpm run eval:compare`     | agent-core 變更後的 eval 對比    |
+| `pnpm run eval`             | agent-core 變更後的 eval 對比    |
 
 詳見 [README.md — 開發](README_zh-TW.md#開發)，以及各應用或套件 README 中的具體說明。
 
@@ -135,14 +135,14 @@ pnpm --filter @spiritagent/agent-core test   # 如果改了 agent-core
 cargo test -p spirit                   # 如果改了 CLI
 cargo fmt -p spirit --check
 cargo clippy -p spirit -- -D warnings
-pnpm run eval:compare                        # 如果改了模型可見的 agent-core 行為
+pnpm run eval                        # 如果改了模型可見的 agent-core 行為
 ```
 
 ## Agent-core 與模型可見變更
 
 對系統提示詞、工具定義或上下文注入的變更，可能影響所有宿主上的智慧體行為。對於較大幅度的編輯：
 
-- 執行 `pnpm run eval:compare` 並查看結果
+- 執行 `pnpm run eval` 並查看結果
 - 預設將 LLM 可見文案保持為英文
 - 遵循 [`.github/instructions/llm-visible-copy.instructions.md`](../.github/instructions/llm-visible-copy.instructions.md)
 
