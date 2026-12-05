@@ -12,7 +12,7 @@ import {
 } from "../../src/lib/markdown-harden-local-urls.ts";
 
 test("isMarkdownLocalPathUrl accepts bare relatives and filesystem paths", () => {
-  assert.equal(isMarkdownLocalPathUrl("docs/README_zh-CN.md"), true);
+  assert.equal(isMarkdownLocalPathUrl("docs/README_zh-Hans-CN.md"), true);
   assert.equal(isMarkdownLocalPathUrl("packages/agent-core"), true);
   assert.equal(isMarkdownLocalPathUrl("../packages/agent-core"), true);
   assert.equal(isMarkdownLocalPathUrl("./foo.md"), true);
@@ -48,7 +48,7 @@ test("harden preserve keeps bare relative href instead of [blocked]", () => {
       {
         type: "element",
         tagName: "a",
-        properties: { href: "docs/README_zh-CN.md" },
+        properties: { href: "docs/README_zh-Hans-CN.md" },
         children: [{ type: "text", value: "简体中文" }],
       },
     ],
@@ -57,7 +57,7 @@ test("harden preserve keeps bare relative href instead of [blocked]", () => {
   runHardenWithLocalUrlPreserve(tree);
   const link = tree.children[0];
   assert.equal(link.tagName, "a");
-  assert.equal(link.properties.href, "docs/README_zh-CN.md");
+  assert.equal(link.properties.href, "docs/README_zh-Hans-CN.md");
 });
 
 test("harden preserve keeps ../ and packages/agent-core hrefs", () => {

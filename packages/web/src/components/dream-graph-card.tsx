@@ -93,7 +93,7 @@ function buildDreamSubtitle(
 }
 
 function formatDreamTimestamp(updatedAtUnixMs: number): string {
-  return new Intl.DateTimeFormat("zh-CN", {
+  return new Intl.DateTimeFormat("zh-Hans-CN", {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",

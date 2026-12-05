@@ -7,7 +7,7 @@ import {
 import { STATIC_SLASH_COMMANDS, type SkillSlashSuggestion } from "@spiritagent/ui/composer";
 import type { ThemePreference } from "@/lib/theme";
 
-const en = resources.en.translation;
+const en = resources["en-US"].translation;
 
 export type ActionPaletteTranslate = (key: string) => string;
 
@@ -163,15 +163,15 @@ const LOCALE_OPTION_ITEMS: LocaleOptionActionPaletteItem[] = LANGUAGE_PREFERENCE
 /** English search aliases for endonym labels in the command palette. */
 const LOCALE_SEARCH_ALIASES: Record<LanguagePreference, string> = {
   system: "System OS default",
-  "zh-CN": "Simplified Chinese Chinese",
-  en: "English",
-  "zh-TW": "Traditional Chinese Chinese",
+  "en-US": "English United States",
+  "zh-Hans-CN": "Simplified Chinese Chinese China",
+  "zh-Hant-TW": "Traditional Chinese Chinese Taiwan",
   ja: "Japanese",
   ko: "Korean",
   de: "German",
   fr: "French",
   es: "Spanish",
-  "pt-BR": "Brazilian Portuguese Portuguese",
+  "pt-BR": "Brazilian Portuguese Portuguese Brazil",
   ru: "Russian",
 };
 

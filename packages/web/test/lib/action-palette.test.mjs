@@ -24,15 +24,15 @@ const EN_LABELS = {
   "settings.themeLight": "Light",
   "settings.themeDark": "Dark",
   "settings.langSystem": "System",
-  "settings.langZhCN": "简体中文",
-  "settings.langEn": "English",
-  "settings.langZhTW": "繁體中文",
+  "settings.langEnUS": "English (United States)",
+  "settings.langZhHansCN": "简体中文（中国）",
+  "settings.langZhHantTW": "繁體中文（台灣）",
   "settings.langJa": "日本語",
   "settings.langKo": "한국어",
   "settings.langDe": "Deutsch",
   "settings.langFr": "Français",
   "settings.langEs": "Español",
-  "settings.langPtBR": "Português do Brasil",
+  "settings.langPtBR": "Português (Brasil)",
   "settings.langRu": "Русский",
 };
 
@@ -44,15 +44,15 @@ const ZH_LABELS = {
   "settings.themeLight": "浅色",
   "settings.themeDark": "深色",
   "settings.langSystem": "跟随系统",
-  "settings.langZhCN": "简体中文",
-  "settings.langEn": "English",
-  "settings.langZhTW": "繁體中文",
+  "settings.langEnUS": "English (United States)",
+  "settings.langZhHansCN": "简体中文（中国）",
+  "settings.langZhHantTW": "繁體中文（台灣）",
   "settings.langJa": "日本語",
   "settings.langKo": "한국어",
   "settings.langDe": "Deutsch",
   "settings.langFr": "Français",
   "settings.langEs": "Español",
-  "settings.langPtBR": "Português do Brasil",
+  "settings.langPtBR": "Português (Brasil)",
   "settings.langRu": "Русский",
 };
 
@@ -221,14 +221,14 @@ test("buildActionPaletteItems locale view only returns locale options", () => {
   const items = buildActionPaletteItems("", tEn, "locale");
   assert.ok(items.every((item) => item.kind === "locale-option"));
   assert.equal(items[0]?.value, "system");
-  assert.ok(items.some((item) => item.kind === "locale-option" && item.value === "en"));
+  assert.ok(items.some((item) => item.kind === "locale-option" && item.value === "en-US"));
 });
 
 test("buildActionPaletteItems locale view filters by language label", () => {
   const byEnglish = buildActionPaletteItems("english", tEn, "locale");
-  assert.ok(byEnglish.some((item) => item.kind === "locale-option" && item.value === "en"));
+  assert.ok(byEnglish.some((item) => item.kind === "locale-option" && item.value === "en-US"));
   assert.equal(
-    byEnglish.some((item) => item.kind === "locale-option" && item.value === "zh-CN"),
+    byEnglish.some((item) => item.kind === "locale-option" && item.value === "zh-Hans-CN"),
     false,
   );
 
@@ -239,7 +239,7 @@ test("buildActionPaletteItems locale view filters by language label", () => {
   const byEndonym = buildActionPaletteItems("日本語", tEn, "locale");
   assert.ok(byEndonym.some((item) => item.kind === "locale-option" && item.value === "ja"));
   assert.equal(
-    byEndonym.some((item) => item.kind === "locale-option" && item.value === "en"),
+    byEndonym.some((item) => item.kind === "locale-option" && item.value === "en-US"),
     false,
   );
 
@@ -247,10 +247,10 @@ test("buildActionPaletteItems locale view filters by language label", () => {
   assert.ok(byAlias.some((item) => item.kind === "locale-option" && item.value === "ja"));
 
   const byChinese = buildActionPaletteItems("chinese", tEn, "locale");
-  assert.ok(byChinese.some((item) => item.kind === "locale-option" && item.value === "zh-CN"));
-  assert.ok(byChinese.some((item) => item.kind === "locale-option" && item.value === "zh-TW"));
+  assert.ok(byChinese.some((item) => item.kind === "locale-option" && item.value === "zh-Hans-CN"));
+  assert.ok(byChinese.some((item) => item.kind === "locale-option" && item.value === "zh-Hant-TW"));
   assert.equal(
-    byChinese.some((item) => item.kind === "locale-option" && item.value === "en"),
+    byChinese.some((item) => item.kind === "locale-option" && item.value === "en-US"),
     false,
   );
 });
@@ -279,14 +279,14 @@ test("buildActionPaletteItems theme view matches English under Chinese UI", () =
 
 test("buildActionPaletteItems locale view matches endonym alias and code under Chinese UI", () => {
   const byLabel = buildActionPaletteItems("english", tZh, "locale");
-  assert.ok(byLabel.some((item) => item.kind === "locale-option" && item.value === "en"));
+  assert.ok(byLabel.some((item) => item.kind === "locale-option" && item.value === "en-US"));
   const byEndonym = buildActionPaletteItems("한국어", tZh, "locale");
   assert.ok(byEndonym.some((item) => item.kind === "locale-option" && item.value === "ko"));
   const byAlias = buildActionPaletteItems("korean", tZh, "locale");
   assert.ok(byAlias.some((item) => item.kind === "locale-option" && item.value === "ko"));
   const byChinese = buildActionPaletteItems("chinese", tZh, "locale");
-  assert.ok(byChinese.some((item) => item.kind === "locale-option" && item.value === "zh-CN"));
-  assert.ok(byChinese.some((item) => item.kind === "locale-option" && item.value === "zh-TW"));
-  const byCode = buildActionPaletteItems("en", tZh, "locale");
-  assert.ok(byCode.some((item) => item.kind === "locale-option" && item.value === "en"));
+  assert.ok(byChinese.some((item) => item.kind === "locale-option" && item.value === "zh-Hans-CN"));
+  assert.ok(byChinese.some((item) => item.kind === "locale-option" && item.value === "zh-Hant-TW"));
+  const byCode = buildActionPaletteItems("en-US", tZh, "locale");
+  assert.ok(byCode.some((item) => item.kind === "locale-option" && item.value === "en-US"));
 });

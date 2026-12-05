@@ -65,7 +65,7 @@ const noticeTool: ToolBlockSnapshot = {
 };
 
 beforeEach(async () => {
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   vi.stubGlobal(
     "ResizeObserver",
     class {

@@ -25,7 +25,7 @@ vi.mock("@/components/shell-tool-command-highlight", () => ({
 }));
 
 beforeEach(async () => {
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   vi.stubGlobal(
     "ResizeObserver",
     class {

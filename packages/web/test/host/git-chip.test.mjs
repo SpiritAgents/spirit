@@ -39,7 +39,7 @@ test("buildGitChipUserTurn ignores blank extraNote", () => {
 });
 
 test("buildGitChipDisplayText uses button labels for UI bubble", async () => {
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   assert.equal(buildGitChipDisplayText("commit"), "Commit");
   assert.equal(buildGitChipDisplayText("push"), "Push");
   assert.equal(buildGitChipDisplayText("merge"), "Merge");
@@ -48,7 +48,7 @@ test("buildGitChipDisplayText uses button labels for UI bubble", async () => {
     "Commit use English subject",
   );
 
-  await i18n.changeLanguage("zh-CN");
+  await i18n.changeLanguage("zh-Hans-CN");
   assert.equal(buildGitChipDisplayText("commit"), "提交");
   assert.equal(buildGitChipDisplayText("push"), "推送");
   assert.equal(buildGitChipDisplayText("merge"), "合并");

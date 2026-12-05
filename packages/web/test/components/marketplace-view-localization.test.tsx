@@ -63,10 +63,10 @@ const viewProps = {
 test("localized categories participate in search and update on language changes", async () => {
   const i18n = i18next.createInstance();
   await i18n.use(initReactI18next).init({
-    lng: "zh-CN",
-    fallbackLng: "en",
+    lng: "zh-Hans-CN",
+    fallbackLng: "en-US",
     resources: {
-      en: {
+      "en-US": {
         translation: {
           marketplace: {
             searchPlaceholder: "Search extensions",
@@ -76,7 +76,7 @@ test("localized categories participate in search and update on language changes"
           },
         },
       },
-      "zh-CN": {
+      "zh-Hans-CN": {
         translation: {
           marketplace: {
             searchPlaceholder: "搜索扩展",
@@ -122,7 +122,7 @@ test("localized categories participate in search and update on language changes"
   expect(view.getByText("检查拼写或尝试新搜索词。")).toBeTruthy();
   fireEvent.change(view.getByPlaceholderText("搜索扩展"), { target: { value: "" } });
 
-  await act(() => i18n.changeLanguage("en"));
+  await act(() => i18n.changeLanguage("en-US"));
   rerender();
   expect(view.getByText("Development")).toBeTruthy();
   fireEvent.change(view.getByPlaceholderText("Search extensions"), {

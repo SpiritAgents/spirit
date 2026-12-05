@@ -16,7 +16,7 @@ export function extensionTabDisplayName(contribution: DesktopExtensionDesktopTab
 
 export function collectExtensionTabContributions(
   extensions: readonly DesktopExtensionListItem[] | undefined,
-  locale = "en",
+  locale = "en-US",
 ): ExtensionTabContribution[] {
   return (extensions ?? [])
     .filter((extension) => extension.enabled && extension.supportedHosts.includes("desktop"))

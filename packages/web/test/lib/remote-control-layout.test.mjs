@@ -31,13 +31,13 @@ test("pairing intro uses a wide shared content boundary and a single settings he
 
   const zhCN = JSON.parse(
     await readFile(
-      new URL("../../../../packages/i18n/src/locales/zh-CN.json", import.meta.url),
+      new URL("../../../../packages/i18n/src/locales/zh-Hans-CN.json", import.meta.url),
       "utf8",
     ),
   );
   const zhTW = JSON.parse(
     await readFile(
-      new URL("../../../../packages/i18n/src/locales/zh-TW.json", import.meta.url),
+      new URL("../../../../packages/i18n/src/locales/zh-Hant-TW.json", import.meta.url),
       "utf8",
     ),
   );

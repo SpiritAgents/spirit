@@ -532,7 +532,7 @@ test("toolCallSummaryCopyForRequest: verbs use tense across phases", () => {
 });
 
 test("toolCallSummaryCopyForRequest: English verbs use progressive in running phase", async () => {
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   try {
     assert.deepEqual(toolCallSummaryCopyForRequest("create_file", { path: "a.ts" }, "running"), {
       headline: "Creating",
@@ -563,7 +563,7 @@ test("toolCallSummaryCopyForRequest: English verbs use progressive in running ph
       { headline: "Searching", headlineDetail: "ratatui in apps/cli/**/*.{rs,toml}" },
     );
   } finally {
-    await i18n.changeLanguage("en");
+    await i18n.changeLanguage("en-US");
   }
 });
 
@@ -602,7 +602,7 @@ test("toolCallSummaryCopyForRequest: verbs use past tense in succeeded phase", (
 });
 
 test("toolCallSummaryCopyForRequest: English verbs use past tense in succeeded phase", async () => {
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   try {
     assert.deepEqual(toolCallSummaryCopyForRequest("create_file", { path: "a.ts" }, "succeeded"), {
       headline: "Created",
@@ -617,7 +617,7 @@ test("toolCallSummaryCopyForRequest: English verbs use past tense in succeeded p
       headlineDetail: "src/",
     });
   } finally {
-    await i18n.changeLanguage("en");
+    await i18n.changeLanguage("en-US");
   }
 });
 
@@ -701,7 +701,7 @@ test("toolCallSummaryForPhase: read_file SKILL.md omits detail without frontmatt
     { headline: toolHeadline("tool.use", "succeeded") },
   );
 
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   try {
     assert.deepEqual(
       toolCallSummaryForPhase("running", "read_file", {
@@ -716,12 +716,12 @@ test("toolCallSummaryForPhase: read_file SKILL.md omits detail without frontmatt
       { headline: "Used" },
     );
   } finally {
-    await i18n.changeLanguage("en");
+    await i18n.changeLanguage("en-US");
   }
 });
 
 test("toolCallSummaryForPhase: English read_file uses Read in succeeded phase", async () => {
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   try {
     assert.deepEqual(
       toolCallSummaryForPhase("succeeded", "read_file", { path: "/proj/src/App.tsx" }),
@@ -732,7 +732,7 @@ test("toolCallSummaryForPhase: English read_file uses Read in succeeded phase", 
       { headline: "Reading", headlineDetail: "App.tsx" },
     );
   } finally {
-    await i18n.changeLanguage("en");
+    await i18n.changeLanguage("en-US");
   }
 });
 

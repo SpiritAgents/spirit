@@ -38,7 +38,7 @@ export function truncateMarketplaceSection(
 /**
  * Join the see-more entry's extension names. CJK enumeration uses "、", other
  * locales ", ". Intl.ListFormat is not used: its unit/conjunction styles are
- * inconsistent across the app's locales (zh-CN unit joins with no separator
+ * inconsistent across the app's locales (zh-Hans-CN unit joins with no separator
  * at all; de/fr/es unit-long inject a conjunction that would duplicate the
  * label template's own "and").
  */

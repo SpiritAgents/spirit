@@ -57,11 +57,11 @@ test("rebuilds graph node labels when the UI language changes", async () => {
     "Recent work trends are being accumulated in the current scope",
   );
 
-  await changeUiLanguage("zh-CN");
+  await changeUiLanguage("zh-Hans-CN");
 
   expect(view.container.textContent).toContain("当前作用域正在沉淀近期工作动向");
 
-  await changeUiLanguage("en");
+  await changeUiLanguage("en-US");
   expect(view.container.textContent).toContain(
     "Recent work trends are being accumulated in the current scope",
   );

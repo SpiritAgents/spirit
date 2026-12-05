@@ -7,12 +7,15 @@ import { interpolateWithCjkSpacing } from "../../src/lib/cjk.ts";
 import { buildApprovalPromptView } from "../../src/lib/approval-prompt.ts";
 
 const en = JSON.parse(
-  readFileSync(new URL("../../../../packages/i18n/src/locales/en.json", import.meta.url), "utf8"),
+  readFileSync(
+    new URL("../../../../packages/i18n/src/locales/en-US.json", import.meta.url),
+    "utf8",
+  ),
 );
 
 const zhCN = JSON.parse(
   readFileSync(
-    new URL("../../../../packages/i18n/src/locales/zh-CN.json", import.meta.url),
+    new URL("../../../../packages/i18n/src/locales/zh-Hans-CN.json", import.meta.url),
     "utf8",
   ),
 );

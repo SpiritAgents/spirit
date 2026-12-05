@@ -18,7 +18,7 @@ const originalHitTest = document.elementFromPoint;
 function Fixture() {
   return (
     <TooltipProvider>
-      <ComposerLabelsProvider value={desktopComposerLabels(i18n.getFixedT("en"))}>
+      <ComposerLabelsProvider value={desktopComposerLabels(i18n.getFixedT("en-US"))}>
         <PendingApprovalCard
           pendingApproval={{ toolName: "Run command", prompt: "Approval required" }}
           approvalGuidance="Please adjust the command."

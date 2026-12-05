@@ -46,7 +46,7 @@ const selectedEffortModel: ModelPickerModelProfile = {
 
 function Fixture({
   model = defaultEffortModel,
-  labels = desktopModelPickerLabels(i18n.getFixedT("en")),
+  labels = desktopModelPickerLabels(i18n.getFixedT("en-US")),
   runtime = desktopModelPickerRuntime,
   ...props
 }: Partial<ModelPickerMenuProps> & {
@@ -207,13 +207,13 @@ test("an open inspector uses the picker's runtime and follows updated localized 
   expect(resolveModelDisplayTitle).toHaveBeenCalled();
 
   rerender(
-    <Fixture runtime={runtime} labels={desktopModelPickerLabels(i18n.getFixedT("zh-CN"))} />,
+    <Fixture runtime={runtime} labels={desktopModelPickerLabels(i18n.getFixedT("zh-Hans-CN"))} />,
   );
   await advance();
 
-  const label = desktopModelPickerLabels(i18n.getFixedT("zh-CN")).effort;
+  const label = desktopModelPickerLabels(i18n.getFixedT("zh-Hans-CN")).effort;
   expect(within(screen.getByRole("tooltip")).getByText(label, { selector: "label" })).toBeTruthy();
   expect(
     document.querySelector("[data-model-picker-root] button")?.getAttribute("aria-label"),
-  ).toBe(desktopModelPickerLabels(i18n.getFixedT("zh-CN")).selectModel);
+  ).toBe(desktopModelPickerLabels(i18n.getFixedT("zh-Hans-CN")).selectModel);
 });

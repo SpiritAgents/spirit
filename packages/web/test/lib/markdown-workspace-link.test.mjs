@@ -12,10 +12,13 @@ const docsDir = "/Users/demo/spirit/docs";
 
 test("resolveMarkdownWorkspaceLink maps bare and parent-relative paths under workspace", () => {
   assert.deepEqual(
-    resolveMarkdownWorkspaceLink("docs/README_zh-CN.md", { baseDir: workspaceRoot, workspaceRoot }),
+    resolveMarkdownWorkspaceLink("docs/README_zh-Hans-CN.md", {
+      baseDir: workspaceRoot,
+      workspaceRoot,
+    }),
     {
-      absolutePath: "/Users/demo/spirit/docs/README_zh-CN.md",
-      relativePath: "docs/README_zh-CN.md",
+      absolutePath: "/Users/demo/spirit/docs/README_zh-Hans-CN.md",
+      relativePath: "docs/README_zh-Hans-CN.md",
       trailingSlash: false,
     },
   );
@@ -89,7 +92,10 @@ test("inferMarkdownWorkspaceLinkKind prefers stat then slash then extension", ()
     "directory",
   );
   assert.equal(
-    inferMarkdownWorkspaceLinkKind({ relativePath: "docs/README_zh-CN.md", trailingSlash: false }),
+    inferMarkdownWorkspaceLinkKind({
+      relativePath: "docs/README_zh-Hans-CN.md",
+      trailingSlash: false,
+    }),
     "file",
   );
   assert.equal(
@@ -109,7 +115,7 @@ test("tryHandleMarkdownWorkspaceLink opens files in a new tab and reveals direct
   const revealedReady = Promise.withResolvers();
   assert.equal(
     tryHandleMarkdownWorkspaceLink(
-      "docs/README_zh-CN.md",
+      "docs/README_zh-Hans-CN.md",
       {
         openWorkspaceFileInNewTab: (relativePath, options) => {
           opened.push({ relativePath, options });
@@ -140,7 +146,7 @@ test("tryHandleMarkdownWorkspaceLink opens files in a new tab and reveals direct
   );
   await Promise.all([openedReady.promise, revealedReady.promise]);
   assert.deepEqual(opened, [
-    { relativePath: "docs/README_zh-CN.md", options: { viewMode: "preview" } },
+    { relativePath: "docs/README_zh-Hans-CN.md", options: { viewMode: "preview" } },
   ]);
   assert.deepEqual(revealed, ["packages/agent-core"]);
 });
@@ -152,7 +158,7 @@ test("tryHandleMarkdownWorkspaceLink falls back when stat rejects", async () => 
   const revealedReady = Promise.withResolvers();
   assert.equal(
     tryHandleMarkdownWorkspaceLink(
-      "docs/README_zh-CN.md",
+      "docs/README_zh-Hans-CN.md",
       {
         openWorkspaceFileInNewTab: (relativePath, options) => {
           opened.push({ relativePath, options });
@@ -186,7 +192,7 @@ test("tryHandleMarkdownWorkspaceLink falls back when stat rejects", async () => 
   );
   await Promise.all([openedReady.promise, revealedReady.promise]);
   assert.deepEqual(opened, [
-    { relativePath: "docs/README_zh-CN.md", options: { viewMode: "preview" } },
+    { relativePath: "docs/README_zh-Hans-CN.md", options: { viewMode: "preview" } },
   ]);
   assert.deepEqual(revealed, ["packages/agent-core"]);
 });

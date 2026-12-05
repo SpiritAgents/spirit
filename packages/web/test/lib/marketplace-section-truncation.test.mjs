@@ -53,10 +53,10 @@ test("beyond three hidden rows the entry names three and counts the rest", () =>
 
 test("name joining uses the enumeration comma for CJK locales", () => {
   const names = ["Alpha", "Beta", "Gamma"];
-  assert.equal(joinMarketplaceSectionNames(names, "en"), "Alpha, Beta, Gamma");
+  assert.equal(joinMarketplaceSectionNames(names, "en-US"), "Alpha, Beta, Gamma");
   assert.equal(joinMarketplaceSectionNames(names, "de"), "Alpha, Beta, Gamma");
   assert.equal(joinMarketplaceSectionNames(names, "ko"), "Alpha, Beta, Gamma");
-  assert.equal(joinMarketplaceSectionNames(names, "zh-CN"), "Alpha、Beta、Gamma");
-  assert.equal(joinMarketplaceSectionNames(names, "zh-TW"), "Alpha、Beta、Gamma");
+  assert.equal(joinMarketplaceSectionNames(names, "zh-Hans-CN"), "Alpha、Beta、Gamma");
+  assert.equal(joinMarketplaceSectionNames(names, "zh-Hant-TW"), "Alpha、Beta、Gamma");
   assert.equal(joinMarketplaceSectionNames(names, "ja"), "Alpha、Beta、Gamma");
 });

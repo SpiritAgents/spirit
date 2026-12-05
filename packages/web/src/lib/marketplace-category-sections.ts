@@ -19,7 +19,7 @@ export interface MarketplaceCategorySection {
 export function groupMarketplaceEntriesByCategory(
   items: readonly DesktopMarketplaceCatalogEntry[],
   categoryLabel: (category: string) => string = (category) => category,
-  locale = "en",
+  locale = "en-US",
 ): MarketplaceCategorySection[] {
   const byCategory = new Map<string, DesktopMarketplaceCatalogEntry[]>();
   const uncategorized: DesktopMarketplaceCatalogEntry[] = [];

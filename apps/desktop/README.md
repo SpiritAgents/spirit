@@ -37,7 +37,7 @@ Docked panels attach to the active workspace:
 - **Extensions** — import ZIP packages from the Extensions page; extensions can contribute tools, Desktop CSS, CLI hooks, and settings pages.
 - **Dreams** (beta) — background summarization of recent session trends for the current workspace and branch.
 - **LSP** — optional language-server diagnostics after file edits.
-- **General** — UI locale (English / 简体中文 / 繁體中文 / 日本語 / 한국어 / Deutsch / Français / Español / Português do Brasil / Русский), system notifications, and tray / menu bar icon.
+- **General** — UI locale (English (United States) / 简体中文（中国） / 繁體中文（台灣） / 日本語 / 한국어 / Deutsch / Français / Español / Português (Brasil) / Русский), system notifications, and tray / menu bar icon.
 - **Appearance** — theme, translucency, pointer cursor, font, and macOS font smoothing.
 
 ### Platform

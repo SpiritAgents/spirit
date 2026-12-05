@@ -43,7 +43,7 @@ test("process tool categories: apply_patch uses headline verb", () => {
   assert.equal(categoryOf("apply_patch", "删除"), "delete");
 });
 
-test("process tool categories: apply_patch recognizes zh-CN tense headlines", () => {
+test("process tool categories: apply_patch recognizes zh-Hans-CN tense headlines", () => {
   assert.equal(categoryOf("apply_patch", "已创建"), "create");
   assert.equal(categoryOf("apply_patch", "创建中"), "create");
   assert.equal(categoryOf("apply_patch", "已编辑"), "edit");
@@ -80,8 +80,8 @@ test("aggregateProcessToolCounts counts each tool once", () => {
   });
 });
 
-test("formatProcessSummary: zh-CN joins up to three categories and truncates", async () => {
-  await i18n.changeLanguage("zh-CN");
+test("formatProcessSummary: zh-Hans-CN joins up to three categories and truncates", async () => {
+  await i18n.changeLanguage("zh-Hans-CN");
   const summary = formatProcessSummary(i18n.t.bind(i18n), {
     ...emptyProcessToolCounts(),
     explore: 2,
@@ -94,7 +94,7 @@ test("formatProcessSummary: zh-CN joins up to three categories and truncates", a
 });
 
 test("formatProcessSummary: en uses plural labels", async () => {
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   const summary = formatProcessSummary(i18n.t.bind(i18n), {
     ...emptyProcessToolCounts(),
     explore: 2,
@@ -109,12 +109,12 @@ test("formatProcessSummary: empty counts returns empty string", () => {
 });
 
 test("formatProcessSummary: shell uses ran label", async () => {
-  await i18n.changeLanguage("zh-CN");
+  await i18n.changeLanguage("zh-Hans-CN");
   assert.equal(
     formatProcessSummary(i18n.t.bind(i18n), { ...emptyProcessToolCounts(), run: 1 }),
     "1 次运行",
   );
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   assert.equal(
     formatProcessSummary(i18n.t.bind(i18n), { ...emptyProcessToolCounts(), run: 2 }),
     "2 Ran",
@@ -122,12 +122,12 @@ test("formatProcessSummary: shell uses ran label", async () => {
 });
 
 test("formatProcessSummary: read_file uses read label in English", async () => {
-  await i18n.changeLanguage("zh-CN");
+  await i18n.changeLanguage("zh-Hans-CN");
   assert.equal(
     formatProcessSummary(i18n.t.bind(i18n), { ...emptyProcessToolCounts(), explore: 1 }),
     "1 次探索",
   );
-  await i18n.changeLanguage("en");
+  await i18n.changeLanguage("en-US");
   assert.equal(
     formatProcessSummary(i18n.t.bind(i18n), { ...emptyProcessToolCounts(), explore: 2 }),
     "2 Explored",
