@@ -2,6 +2,7 @@
   "name": "@spiritagent/remote-control",
   "version": "1.0.0-alpha.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
