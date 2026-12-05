@@ -36,7 +36,7 @@ test("current executable consumers do not redeclare product facts", async () => 
     if (/\/install\/|generate-install-scripts|\/public\/install(?:\.ps1)?$/.test(file)) continue;
     if (
       /\/(?:test|tests|smoke|built-in|locales)\//.test(file) ||
-      /(?:\.test\.|\/tests\.rs$|^scripts\/eval-)/.test(file)
+      /(?:\.test\.|\/tests\.rs$)/.test(file)
     )
       continue;
     let source = await readFile(path.join(root, file), "utf8");

@@ -51,8 +51,6 @@
     "smoke:host-config": "npm run build && node dist/smoke/host-config/mcp-missing-env-smoke.js && node dist/smoke/host-config/mcp-stdio-cwd-smoke.js",
     "smoke:lsp": "pnpm --filter @spiritagent/lsp run smoke:lsp",
     "smoke:offline": "npm run smoke:runtime && npm run smoke:host-config",
-    "eval:scenario:validate": "npm run build && node dist/eval/validate-scenario.js",
-    "eval:compare:dry-run": "npm run build && node dist/eval/compare-dry-run.js",
     "smoke:runtime:parity": "npm run build && node dist/smoke/runtime/runtime-parity-smoke.js",
     "smoke:mcp:missing-env": "npm run build && node dist/smoke/host-config/mcp-missing-env-smoke.js",
     "notice": "node scripts/gen-notice.mjs",
