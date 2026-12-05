@@ -19,6 +19,9 @@ export async function createElectronHostApi(): Promise<HostApi> {
     bootstrap(request) {
       return bridge.bootstrap(request);
     },
+    syncLocale(request) {
+      return bridge.syncLocale(request);
+    },
     rememberWorkspaceRoot(request) {
       return bridge.rememberWorkspaceRoot(request);
     },

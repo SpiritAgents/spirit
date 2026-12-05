@@ -8,7 +8,10 @@ import {
   type MarketplaceExtensionEntry,
 } from "@spiritagent/extensions";
 
-import { buildDesktopMarketplaceCatalogEntries } from "./extensions.js";
+import {
+  buildDesktopExtensionListItems,
+  buildDesktopMarketplaceCatalogEntries,
+} from "./extensions.js";
 
 function remoteEntry(): MarketplaceExtensionEntry {
   const messages = {
@@ -128,4 +131,94 @@ test("installed manifests resolve localized contribution presentation from the d
     displayName: "示例技能",
     summary: "使用示例技能。",
   });
+});
+
+test("relocalization reuses cached authorization/settings state and cached icon data URLs", async () => {
+  let authCalls = 0;
+  let settingsCalls = 0;
+  const manager = {
+    async getAuthorizationConfigurations() {
+      authCalls += 1;
+      return { api: true };
+    },
+    async getSettingsValues() {
+      settingsCalls += 1;
+      return { endpoint: "https://example.test" };
+    },
+  };
+
+  const enManifest = await buildHostExtensionManifestFromDump(
+    buildExtensionDumpFromEntry(remoteEntry(), "remote"),
+    undefined,
+    { locale: "en" },
+  );
+  enManifest.contributes = {
+    ...enManifest.contributes,
+    authorizations: [
+      { id: "api", displayName: "API Access", action: "authorize", secretSlots: [] },
+    ],
+  };
+  enManifest.settingsSchema = [{ key: "endpoint", type: "string", title: "Endpoint" }];
+
+  const zhManifest = await buildHostExtensionManifestFromDump(
+    buildExtensionDumpFromEntry(remoteEntry(), "remote"),
+    undefined,
+    { locale: "zh-CN" },
+  );
+  zhManifest.contributes = {
+    ...zhManifest.contributes,
+    authorizations: [{ id: "api", displayName: "API 授权", action: "authorize", secretSlots: [] }],
+  };
+  zhManifest.settingsSchema = [{ key: "endpoint", type: "string", title: "端点地址" }];
+
+  const makeInstalled = (manifest: typeof enManifest) => ({
+    id: "remote/remote-demo",
+    sourceId: "remote",
+    relativePath: "remote/remote-demo",
+    manifest,
+    directoryPath: "",
+    manifestPath: "",
+    installedAtUnixMs: 1,
+    enabled: true,
+    installSource: "marketplace" as const,
+  });
+
+  const metadataOnly = await buildDesktopExtensionListItems(manager, [makeInstalled(enManifest)], {
+    metadataOnly: true,
+  });
+  assert.equal(authCalls, 0);
+  assert.equal(settingsCalls, 0);
+  assert.equal(metadataOnly[0]?.authorizations?.[0]?.configured, undefined);
+
+  // Relocalizing after a metadataOnly snapshot must still populate live auth/settings state.
+  const initial = await buildDesktopExtensionListItems(manager, [makeInstalled(enManifest)], {
+    previousItems: metadataOnly,
+  });
+  assert.equal(authCalls, 1);
+  assert.equal(settingsCalls, 1);
+  assert.equal(initial[0]?.authorizations?.[0]?.configured, true);
+  assert.deepEqual(initial[0]?.settingsValues, { endpoint: "https://example.test" });
+
+  const relocalized = await buildDesktopExtensionListItems(manager, [makeInstalled(zhManifest)], {
+    previousItems: initial,
+  });
+  assert.equal(authCalls, 1);
+  assert.equal(settingsCalls, 1);
+  assert.equal(relocalized[0]?.displayName, "远程示例");
+  assert.equal(relocalized[0]?.authorizations?.[0]?.displayName, "API 授权");
+  assert.equal(relocalized[0]?.authorizations?.[0]?.configured, true);
+  assert.equal(relocalized[0]?.settingsSchema?.[0]?.title, "端点地址");
+  assert.deepEqual(relocalized[0]?.settingsValues, { endpoint: "https://example.test" });
+
+  const cachedDataUrl = "data:image/svg+xml;base64,PHN2Zy8+";
+  const [catalogEntry] = await buildDesktopMarketplaceCatalogEntries(
+    [{ ...remoteItem(), iconUrl: "/non-existent/path/icon.svg" }],
+    relocalized,
+    {
+      locale: "zh-CN",
+      cachedIconUrls: new Map([["remote/remote-demo@1.0.0", cachedDataUrl]]),
+    },
+  );
+  assert.equal(catalogEntry?.displayName, "远程示例");
+  assert.equal(catalogEntry?.iconUrl, cachedDataUrl);
 });

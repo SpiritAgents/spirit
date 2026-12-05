@@ -4,6 +4,7 @@ import type {
   AddMcpServerRequest,
   AskQuestionsResult,
   BootstrapRequest,
+  SyncLocaleRequest,
   CommitChangesRequest,
   CreateSkillRequest,
   DeleteExtensionRequest,
@@ -376,7 +377,7 @@ declare global {
     }): Promise<boolean>;
     /** First-launch LaunchSplash has painted and is ready; tells the main process to reveal the window. */
     notifyLaunchSplashReady(): void;
-    syncLanguage(lang: string): Promise<void>;
+    syncLocale(request: SyncLocaleRequest): Promise<DesktopSnapshot>;
     /** macOS: syncs the native traffic-light position after UI scaling so it stays aligned with the toggle button. */
     syncTrafficLightPosition(position: { x: number; y: number }): Promise<void>;
     /** Applies the UI layout zoom synchronously (webFrame) and persists it for the next launch. */

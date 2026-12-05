@@ -71,6 +71,7 @@ import {
   readMarketplaceCatalogForSource,
   type HostExtensionEvent,
   type HostExtensionInstructionContributions,
+  type MarketplaceCatalogItem,
   assertHostExtensionJsonValue,
   parseHostExtensionTabRuntimeIcon,
 } from "@spiritagent/extensions";
@@ -93,6 +94,7 @@ import { overlayExtensionRulesAndSkills } from "@spiritagent/instructions/contri
 import type {
   AddMcpServerRequest,
   BootstrapRequest,
+  SyncLocaleRequest,
   DesktopClientHost,
   CommitChangesRequest,
   CheckoutGitBranchRequest,
@@ -623,19 +625,17 @@ configureServerConnector(connectOrSpawnServer);
 export class DesktopHostService {
   constructor() {
     setDesktopNotificationsEnabledSource(() => this.state?.config?.systemNotifications !== false);
-    i18n.on("languageChanged", () => {
-      if (!this.state) return;
-      void this.runSerialized(() => this.refreshExtensionsList())
-        .then(() => this.emitLiveSnapshotUpdate())
-        .catch((error) => {
-          console.error("[extensions] failed to localize extension projections", error);
-        });
-    });
   }
 
   private readonly invokeDispatch = createHostInvokeDispatch(this);
   private readonly pendingSecretRefreshExtensionIds = new Set<string>();
   private secretRefreshTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Raw per-source marketplace catalog items from the last full refresh, reused for zero-I/O locale switches. */
+  private lastMarketplaceCatalogItemsBySource:
+    | Record<string, readonly MarketplaceCatalogItem[]>
+    | undefined;
+  /** Host locale of the last completed extension/marketplace projection. */
+  private lastRelocalizedExtensionsLocale: string | undefined;
   private readonly extensionStateStore = createDesktopExtensionStateStore(
     {
       spiritDataDir: spiritDataDir(),
@@ -736,10 +736,10 @@ export class DesktopHostService {
     return client.call<Result>(method, params ?? {});
   }
 
-  private async listInstalledExtensionsMetadata() {
+  private async listInstalledExtensionsMetadata(locale = i18n.language) {
     return listInstalledExtensions({
       spiritDataDir: spiritDataDir(),
-      locale: i18n.language,
+      locale,
     });
   }
 
@@ -1736,12 +1736,22 @@ export class DesktopHostService {
   }
 
   async bootstrap(request?: BootstrapRequest): Promise<DesktopSnapshot> {
+    const requestedLocale = request?.locale?.trim() || undefined;
     const snapshot = await this.runSerialized(async () => {
+      const wasInitialized = Boolean(this.state);
+      const allowLocaleChange = !wasInitialized || !request?.isolateSession;
+      if (allowLocaleChange && requestedLocale && i18n.language !== requestedLocale) {
+        await i18n.changeLanguage(requestedLocale);
+      }
       await this.ensureInitialized(request?.workspaceRoot, {
         workspaceBinding: request?.workspaceBinding,
         deferExtensionWarmup: true,
         ...(request?.workspaceBinding === "none" ? { preserveRecentWorkspaces: true } : {}),
       });
+      if (wasInitialized && this.lastRelocalizedExtensionsLocale !== i18n.language) {
+        await this.relocalizeExtensionsForLocale();
+        this.emitLiveSnapshotUpdate();
+      }
       this.startDreamCollectorMonitorIfNeeded();
       this.startAutomationSchedulerMonitorIfNeeded();
       await this.refreshAutomationsListCache();
@@ -1755,7 +1765,15 @@ export class DesktopHostService {
         }
         await this.prepareNewSessionBundle(bundle);
         this.lastRuntimeError = "";
-        return this.buildSnapshotProjectedForBundle(bundle);
+        const projected = this.buildSnapshotProjectedForBundle(bundle);
+        if (wasInitialized && requestedLocale && requestedLocale !== i18n.language) {
+          const localized = await this.projectExtensionsForLocale(requestedLocale);
+          return {
+            ...projected,
+            ...localized,
+          };
+        }
+        return projected;
       }
       const active = this.activeBundle();
       const basicInfoHost = basicInfoHostFromClientHost(request?.clientHost);
@@ -1767,6 +1785,23 @@ export class DesktopHostService {
     await this.prepareWorkspaceToolTabsRestore();
     this.scheduleExtensionWarmup({ type: "startup", workspaceRoot: snapshot.workspaceRoot });
     return snapshot;
+  }
+
+  async syncLocale(request: SyncLocaleRequest): Promise<DesktopSnapshot> {
+    const nextLocale = request?.locale?.trim();
+    return this.runSerialized(async () => {
+      if (nextLocale && i18n.language !== nextLocale) {
+        await i18n.changeLanguage(nextLocale);
+      }
+      if (!this.state) {
+        await this.ensureInitialized();
+      } else {
+        await this.relocalizeExtensionsForLocale();
+      }
+      const snapshot = this.buildSnapshot();
+      this.emitLiveSnapshotUpdate();
+      return snapshot;
+    }, "sync-locale");
   }
 
   subscribeDreamUpdates(listener: (snapshot: DesktopSnapshot) => void): () => void {
@@ -4865,9 +4900,10 @@ export class DesktopHostService {
     this.emitLiveSnapshotUpdate();
   }
 
-  private applyAutomationTriggerOverrides(): void {
-    const state = this.requireState();
-    state.extensionsList = state.extensionsList.map((extension) => ({
+  private withAutomationTriggerOverrides(
+    items: readonly import("@spiritagent/api/types").DesktopExtensionListItem[],
+  ): import("@spiritagent/api/types").DesktopExtensionListItem[] {
+    return items.map((extension) => ({
       ...extension,
       ...(extension.automationTriggers
         ? {
@@ -4878,6 +4914,11 @@ export class DesktopHostService {
           }
         : {}),
     }));
+  }
+
+  private applyAutomationTriggerOverrides(): void {
+    const state = this.requireState();
+    state.extensionsList = this.withAutomationTriggerOverrides(state.extensionsList);
   }
 
   private automationSchedulerContext(): AutomationSchedulerServiceContext {
@@ -5986,24 +6027,119 @@ export class DesktopHostService {
     state.marketplaceCatalogAll = state.marketplaceCatalogAll.map(patch);
   }
 
+  private collectCachedMarketplaceIconUrls(): Map<string, string> {
+    const cached = new Map<string, string>();
+    const state = this.state;
+    if (!state) return cached;
+    for (const entries of Object.values(state.marketplaceCatalogs)) {
+      for (const entry of entries) {
+        if (entry.iconUrl) {
+          cached.set(`${entry.sourceId}/${entry.name}@${entry.version}`, entry.iconUrl);
+        }
+      }
+    }
+    return cached;
+  }
+
+  private async projectExtensionsForLocale(locale: string): Promise<{
+    extensionsList: import("@spiritagent/api/types").DesktopExtensionListItem[];
+    marketplaceCatalogs: Record<string, DesktopMarketplaceCatalogEntry[]>;
+    marketplaceCatalogAll: DesktopMarketplaceCatalogEntry[];
+  }> {
+    const state = this.requireState();
+    const cachedIconUrls = this.collectCachedMarketplaceIconUrls();
+    const extensions = await this.listInstalledExtensionsMetadata(locale);
+    const nextExtensionsList = this.withAutomationTriggerOverrides(
+      await buildDesktopExtensionListItems(this.daemonExtensionStateReader(), extensions, {
+        previousItems: state.extensionsList,
+      }),
+    );
+    let rawBySource = this.lastMarketplaceCatalogItemsBySource;
+    if (!rawBySource) {
+      const marketplaceContext = {
+        spiritDataDir: spiritDataDir(),
+        locale: () => locale,
+      };
+      const sources = await listAllMarketplaceSources(marketplaceContext);
+      const readEntries = await Promise.all(
+        sources.map(async (source) => {
+          try {
+            const read = await readMarketplaceCatalogForSource(marketplaceContext, source);
+            return [source.id, read.items as readonly MarketplaceCatalogItem[]] as const;
+          } catch {
+            return [source.id, [] as readonly MarketplaceCatalogItem[]] as const;
+          }
+        }),
+      );
+      rawBySource = Object.fromEntries(readEntries);
+    }
+    const sourceEntries = await Promise.all(
+      Object.entries(rawBySource).map(async ([sourceId, items]) => {
+        const localized = await buildDesktopMarketplaceCatalogEntries(items, nextExtensionsList, {
+          locale,
+          cachedIconUrls,
+        });
+        localized.sort((left, right) => compareMarketplaceDisplayOrder(left, right, locale));
+        return [sourceId, localized] as const;
+      }),
+    );
+    const marketplaceCatalogs: Record<string, DesktopMarketplaceCatalogEntry[]> =
+      Object.fromEntries(sourceEntries);
+    const marketplaceCatalogAll = Object.values(marketplaceCatalogs)
+      .flat()
+      .sort((left, right) => compareMarketplaceDisplayOrder(left, right, locale));
+    return {
+      extensionsList: nextExtensionsList,
+      marketplaceCatalogs,
+      marketplaceCatalogAll,
+    };
+  }
+
+  private async relocalizeExtensionsForLocale(): Promise<void> {
+    if (!this.lastMarketplaceCatalogItemsBySource) {
+      await this.refreshExtensionsList();
+      return;
+    }
+    const state = this.requireState();
+    const locale = i18n.language;
+    const projected = await this.projectExtensionsForLocale(locale);
+    const displayNameById = new Map(
+      projected.extensionsList.map((entry) => [entry.id, entry.displayName] as const),
+    );
+    state.extensionsList = projected.extensionsList;
+    state.marketplaceCatalogs = projected.marketplaceCatalogs;
+    state.marketplaceCatalogAll = projected.marketplaceCatalogAll;
+    state.extensionInstructionContributions = {
+      ...state.extensionInstructionContributions,
+      skills: state.extensionInstructionContributions.skills.map((skill) => {
+        const nextName = displayNameById.get(skill.extensionId);
+        return nextName ? { ...skill, extensionName: nextName } : skill;
+      }),
+      rules: state.extensionInstructionContributions.rules.map((rule) => {
+        const nextName = displayNameById.get(rule.extensionId);
+        return nextName
+          ? { ...rule, extensionName: nextName, title: `Extension ${nextName} rules` }
+          : rule;
+      }),
+    };
+    this.lastRelocalizedExtensionsLocale = locale;
+  }
+
   private async refreshExtensionsList(options?: { metadataOnly?: boolean }): Promise<void> {
     const state = this.requireState();
-    const extensions = await this.listInstalledExtensionsMetadata();
-    state.extensionsList = await buildDesktopExtensionListItems(
-      this.daemonExtensionStateReader(),
-      extensions,
-      options,
+    const locale = i18n.language;
+    const extensions = await this.listInstalledExtensionsMetadata(locale);
+    const nextExtensionsList = this.withAutomationTriggerOverrides(
+      await buildDesktopExtensionListItems(this.daemonExtensionStateReader(), extensions, options),
     );
-    this.applyAutomationTriggerOverrides();
-    await this.workspaceToolTabs.reconcileExtensions(state.extensionsList);
 
-    // Multi-source marketplace: refresh every source, then read its catalog.
+    // Multi-source marketplace: refresh every source in parallel, then localize each catalog.
     const marketplaceContext = {
       spiritDataDir: spiritDataDir(),
-      locale: () => i18n.language,
+      locale: () => locale,
     };
     const sources = await listAllMarketplaceSources(marketplaceContext);
-    state.marketplaceSources = sources.map((source) => ({
+    const nextMarketplaceSources = sources.map((source) => ({
       id: source.id,
       name: source.name,
       displayName: source.displayName,
@@ -6012,43 +6148,66 @@ export class DesktopHostService {
       ...(source.ref ? { ref: source.ref } : {}),
       internal: source.id === "built-in" || source.id === "personal",
     }));
+    const [results, extensionCss, extensionInstructionContributions] = await Promise.all([
+      Promise.all(
+        sources.map(async (source) => {
+          try {
+            const read = await readMarketplaceCatalogForSource(marketplaceContext, source);
+            const entries = await buildDesktopMarketplaceCatalogEntries(
+              read.items,
+              nextExtensionsList,
+              { locale },
+            );
+            return {
+              ok: true,
+              sourceId: source.id,
+              rawItems: read.items as readonly MarketplaceCatalogItem[],
+              entries,
+              warning: read.warning,
+            };
+          } catch (error) {
+            return {
+              ok: false,
+              sourceId: source.id,
+              rawItems: [] as readonly MarketplaceCatalogItem[],
+              entries: [] as DesktopMarketplaceCatalogEntry[],
+              warning: `Failed to read marketplace "${source.displayName}": ${error instanceof Error ? error.message : String(error)}`,
+            };
+          }
+        }),
+      ),
+      collectDesktopExtensionCssLayers(extensions),
+      collectEnabledExtensionInstructionContributions(extensions, undefined, {
+        loadSecret: (extensionId, key) =>
+          this.extensionStateStore.loadSecret?.(extensionId, key) ?? Promise.resolve(undefined),
+      }),
+    ]);
+    const rawItemsBySource: Record<string, readonly MarketplaceCatalogItem[]> = {};
     const catalogs: Record<string, DesktopMarketplaceCatalogEntry[]> = {};
     const warnings: string[] = [];
-    for (const source of sources) {
-      try {
-        const read = await readMarketplaceCatalogForSource(marketplaceContext, source);
-        catalogs[source.id] = await buildDesktopMarketplaceCatalogEntries(
-          read.items,
-          state.extensionsList,
-          { locale: i18n.language },
-        );
-        if (read.warning) {
-          warnings.push(read.warning);
-        }
-      } catch (error) {
-        catalogs[source.id] = [];
-        warnings.push(
-          `Failed to read marketplace "${source.displayName}": ${error instanceof Error ? error.message : String(error)}`,
-        );
+    for (const result of results) {
+      rawItemsBySource[result.sourceId] = result.rawItems;
+      catalogs[result.sourceId] = result.entries;
+      if (result.warning) {
+        warnings.push(result.warning);
       }
     }
+    state.extensionsList = nextExtensionsList;
+    state.marketplaceSources = nextMarketplaceSources;
+    this.lastMarketplaceCatalogItemsBySource = results.every((result) => result.ok)
+      ? rawItemsBySource
+      : undefined;
     state.marketplaceCatalogs = catalogs;
     // The All view's merged catalog: per-source rows concatenated and sorted
     // with the backend's comparator, so the renderer never re-sorts.
     state.marketplaceCatalogAll = Object.values(catalogs)
       .flat()
-      .sort((left, right) => compareMarketplaceDisplayOrder(left, right, i18n.language));
+      .sort((left, right) => compareMarketplaceDisplayOrder(left, right, locale));
     state.marketplaceWarnings = warnings;
-
-    state.extensionCss = await collectDesktopExtensionCssLayers(extensions);
-    state.extensionInstructionContributions = await collectEnabledExtensionInstructionContributions(
-      extensions,
-      undefined,
-      {
-        loadSecret: (extensionId, key) =>
-          this.extensionStateStore.loadSecret?.(extensionId, key) ?? Promise.resolve(undefined),
-      },
-    );
+    state.extensionCss = extensionCss;
+    state.extensionInstructionContributions = extensionInstructionContributions;
+    this.lastRelocalizedExtensionsLocale = locale;
+    await this.workspaceToolTabs.reconcileExtensions(state.extensionsList);
   }
 
   private async collectExtensionSystemPrompts(): Promise<LlmExtensionSystemPrompt[]> {
@@ -6087,7 +6246,8 @@ export class DesktopHostService {
   private scheduleExtensionWarmup(trigger: ExtensionWarmupTrigger): void {
     this.extensionWarmup.schedule(trigger, {
       collectSystemPrompts: () => this.collectExtensionSystemPrompts(),
-      refreshExtensionsListFull: () => this.refreshExtensionsList(),
+      refreshExtensionsListFull: () =>
+        this.runSerialized(() => this.refreshExtensionsList(), "extension-warmup-refresh"),
       dispatchEvent: (event) => this.dispatchExtensionEvent(event),
       applyWarmupToRuntime: () => this.applyExtensionWarmupToRuntime(),
       emitSnapshotUpdate: () => this.emitLiveSnapshotUpdate(),

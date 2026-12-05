@@ -4,6 +4,7 @@ import type { WorkLocationKind } from "./work-location.js";
 import type {
   AddMcpServerRequest,
   BootstrapRequest,
+  SyncLocaleRequest,
   CheckoutGitBranchRequest,
   CommitChangesRequest,
   CreateRuleRequest,
@@ -60,6 +61,7 @@ import type {
 
 export type CommandPayloads = {
   bootstrap: { request?: BootstrapRequest };
+  syncLocale: { request: SyncLocaleRequest };
   rememberWorkspaceRoot: { request: RememberWorkspaceRequest };
   forgetWorkspace: { request: ForgetWorkspaceRequest };
   commitChanges: { request: CommitChangesRequest };

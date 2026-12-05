@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 
-import i18n from "@/lib/i18n";
 import {
   desktopNativeThemeForPreference,
   getStoredTheme,
@@ -113,11 +112,4 @@ export function useDesktopShellEffects({
       }
     };
   }, [extensionCss]);
-
-  useEffect(() => {
-    if (!isElectronShell) {
-      return;
-    }
-    void window.spiritDesktop?.syncLanguage?.(i18n.language);
-  }, [isElectronShell]);
 }

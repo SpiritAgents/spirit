@@ -1,6 +1,7 @@
 import type {
   AddMcpServerRequest,
   BootstrapRequest,
+  SyncLocaleRequest,
   CheckoutGitBranchRequest,
   CommitChangesRequest,
   GitHistorySnapshot,
@@ -94,6 +95,7 @@ import type { RemoteControlEnrollment, RemoteControlState } from "@spiritagent/r
 export interface HostApi {
   kind: "electron" | "web";
   bootstrap(request?: BootstrapRequest): Promise<DesktopSnapshot>;
+  syncLocale?(request: SyncLocaleRequest): Promise<DesktopSnapshot>;
   rememberWorkspaceRoot?(request: RememberWorkspaceRequest): Promise<DesktopSnapshot>;
   forgetWorkspace?(request: ForgetWorkspaceRequest): Promise<DesktopSnapshot>;
   commitChanges(request: CommitChangesRequest): Promise<DesktopSnapshot>;

@@ -131,6 +131,9 @@ contextBridge.exposeInMainWorld("spiritDesktop", {
   bootstrap(request?: unknown) {
     return ipcRenderer.invoke("desktop:invoke", "bootstrap", { request });
   },
+  syncLocale(request: unknown) {
+    return ipcRenderer.invoke("desktop:invoke", "syncLocale", { request });
+  },
   rememberWorkspaceRoot(request: unknown) {
     return ipcRenderer.invoke("desktop:invoke", "rememberWorkspaceRoot", { request });
   },
@@ -672,9 +675,6 @@ contextBridge.exposeInMainWorld("spiritDesktop", {
   },
   notifyLaunchSplashReady() {
     ipcRenderer.send("desktop:launch-splash-ready");
-  },
-  syncLanguage(lang: string) {
-    return ipcRenderer.invoke("desktop:sync-language", lang);
   },
   syncTrafficLightPosition(position: { x: number; y: number }) {
     return ipcRenderer.invoke("desktop:sync-traffic-light-position", position);

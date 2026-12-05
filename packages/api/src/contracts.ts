@@ -4,6 +4,7 @@ import type { CommitChangesRequest, AskQuestionsQuestionSpec } from "./types.js"
 
 export type HostCommandName =
   | "bootstrap"
+  | "syncLocale"
   | "rememberWorkspaceRoot"
   | "forgetWorkspace"
   | "commitChanges"

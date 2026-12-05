@@ -52,7 +52,7 @@ export function setStoredLanguage(lang: string): void {
 
 function syncHostLanguage(lang: ValidLanguage): void {
   if (typeof window !== "undefined" && window.spiritDesktop) {
-    window.spiritDesktop.syncLanguage?.(lang).catch(() => {
+    window.spiritDesktop.syncLocale?.({ locale: lang }).catch(() => {
       // ignore IPC errors
     });
   }
