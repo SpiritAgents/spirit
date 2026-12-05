@@ -8,7 +8,7 @@
 
 # Spirit
 
-開源 AI 智能體，在同一個 Harness 中編排來自任意提供者的模型。
+開源 AI 智慧體，在同一個 Harness 中編排來自任意提供者的模型。
 
 [Desktop 應用](#desktop) · [CLI](#cli) · [架構](#架構) · [Agent Core](#agent-core) · [Server](#server) · [ACP Server](#acp-server) · [Site](#site) · [開發](#開發)
 
@@ -20,14 +20,14 @@
 
 ## 概覽
 
-Spirit 將來自任意提供者的模型帶入一致的智能體體驗。無論切換模型，還是在 Desktop 與終端機之間切換，你的工作階段、工具和設定都能延續。
+Spirit 將來自任意提供者的模型帶入一致的智慧體體驗。無論切換模型，還是在 Desktop 與終端機之間切換，你的工作階段、工具和設定都能延續。
 
 ## Desktop
 
-[Desktop 應用](../apps/desktop) 是主要的圖形宿主：綁定工作區的 IDE 介面，內嵌對話式智能體。
+[Desktop 應用](../apps/desktop) 是主要的圖形宿主：綁定工作區的 IDE 介面，內嵌對話式智慧體。
 
 - **停靠面板** — 含 Monaco 編輯器的檔案瀏覽器、嵌入式終端（Electron）、Git 變更與歷史、用於本機開發伺服器的應用內瀏覽器。
-- **工作階段** — 多對話歷史、按工作階段隔離的 worktree 工作流、工具審批、子智能體檢視器、結構化問卷、上下文用量與回退（rewind）。
+- **工作階段** — 多對話歷史、按工作階段隔離的 worktree 工作流、工具審批、子智慧體檢視器、結構化問卷、上下文用量與回退（rewind）。
 - **設定** — 模型提供商與 API 金鑰、Skills 與 Rules、MCP 伺服器、擴充市集、Dreams（beta）、LSP、主題，以及 UI 語言（英文 / 簡體中文 / 繁體中文等）。
 - **平台** — Windows、macOS、Linux 上的 Electron；可選帶遠端配對的 Web 宿主。
 
@@ -67,13 +67,13 @@ pnpm run dev:cli    # cargo run -p spirit
 
 ## Agent Core
 
-[`packages/agent-core`](../packages/agent-core) 是本儲存庫中 **智能體語義的唯一來源**，由各宿主消費。
+[`packages/agent-core`](../packages/agent-core) 是本儲存庫中 **智慧體語義的唯一來源**，由各宿主消費。
 
 ### 執行時與模式
 
 - **回合狀態機（Turn machine）** — 串流助手輸出、工具輪次、上下文壓縮，以及上下文用量追蹤。
-- **Agent / Plan / Ask / Debug 模式** — 完整工具存取、僅規劃工作流、在契約層剝離編輯工具的唯讀問答，或基於日誌埋點假設的結構化除錯。
-- **子智能體（Subagents）** — `subagent` 將聚焦任務委派給子執行，子執行擁有獨立工具面。
+- **智慧體 / Plan / Ask / Debug 模式** — 完整工具存取、僅規劃工作流、在契約層剝離編輯工具的唯讀問答，或基於日誌埋點假設的結構化除錯。
+- **子智慧體（Subagents）** — `subagent` 將聚焦任務委派給子執行，子執行擁有獨立工具面。
 - **迴圈控制** — 啟用多任務式迴圈時，可選 `finish_task`。
 - **可回退的歷史** — 訊息封存格式便於宿主側回滾並重新提交。
 
@@ -109,7 +109,7 @@ Agent Core 決定模型如何「看見」專案上下文：
 - **Rules** — `AGENTS.md`、`.spirit/AGENTS.md` 與使用者規則槽位合併進 system 段落。
 - **Skills** — 目錄與啟用 Skill 注入；宿主在磁碟上探索檔案。
 - **MCP** — Model Context Protocol 用戶端、註冊表，以及 tool/resource/prompt 橋接。
-- **模式提示詞** — Agent、Plan、Ask、Debug 邊界約束，不在 system 文字中重複列舉工具。
+- **模式提示詞** — 智慧體、Plan、Ask、Debug 邊界約束，不在 system 文字中重複列舉工具。
 
 ### 品質與評估
 
@@ -127,7 +127,7 @@ Agent Core 決定模型如何「看見」專案上下文：
 - **Bearer 驗證**——home 級 token 位於 `{spiritDataDir}/server.token`（0600 權限），支援 `Authorization` 標頭或 `?token=` 查詢參數；`spirit-server rotate-token` 輪換後對新連線生效。
 - **零新增依賴**——WebSocket 層（RFC 6455）在套件內實作。
 
-**CLI 與 Desktop 的智能體執行均為 daemon-only**（見 [Epic #274](https://github.com/SpiritAgents/spirit/issues/274)）。Desktop Web Host 用戶端由 Desktop 宿主推送已鑑權的快照，智能體執行仍在 daemon 內。遠端存取（`--hostname 0.0.0.0`）預留給後續階段，預設關閉。
+**CLI 與 Desktop 的智慧體執行均為 daemon-only**（見 [Epic #274](https://github.com/SpiritAgents/spirit/issues/274)）。Desktop Web Host 用戶端由 Desktop 宿主推送已鑑權的快照，智慧體執行仍在 daemon 內。遠端存取（`--hostname 0.0.0.0`）預留給後續階段，預設關閉。
 
 ## ACP Server
 
@@ -200,7 +200,7 @@ apps/
   site/              行銷與文件站（Next.js，Vercel）
   cli/               Rust CLI 與 TUI
 packages/
-  agent-core/        智能體執行時、提示詞、工具定義、傳輸層、MCP、eval
+  agent-core/        智慧體執行時、提示詞、工具定義、傳輸層、MCP、eval
   config/            Configuration and credentials
   sessions/          Session persistence and orchestration
   tools/             Built-in Host tool execution
