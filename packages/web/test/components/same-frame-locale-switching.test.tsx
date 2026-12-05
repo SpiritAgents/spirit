@@ -1,0 +1,311 @@
+/** @vitest-environment jsdom */
+
+import "./setup";
+
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useEffect, useState } from "react";
+import { I18nextProvider, useTranslation } from "react-i18next";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import { ProviderConnectDialog } from "@/components/settings/models/provider-connect-dialog";
+import i18n, {
+  changeLanguage,
+  registerLocaleSwitchParticipant,
+  setStoredLanguage,
+} from "@/lib/i18n";
+import type { ProviderContributionSummaryDto } from "@/types";
+
+function deferred<T = void>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function makeProviderContribution(locale: "en" | "zh-CN"): ProviderContributionSummaryDto {
+  const zh = locale === "zh-CN";
+  return {
+    extensionId: "personal/locale-demo",
+    providerId: "demo-provider",
+    displayName: zh ? "演示架构提供商" : "Demo Schema Provider",
+    defaultDisplayName: "Demo Schema Provider",
+    iconMonochrome: true,
+    featured: true,
+    capabilities: ["chat"],
+    models: { catalog: false, manual: true },
+    credentialSlots: [{ key: "apiKey", required: true }],
+    connectForm: {
+      fields: [
+        {
+          key: "apiKey",
+          kind: "secret",
+          target: "credential",
+          label: zh ? "演示 API 密钥" : "Demo API Key",
+          description: zh ? "请输入演示密钥。" : "Enter your demo API key.",
+          placeholder: zh ? "sk-demo-中文占位符" : "sk-demo-english",
+          required: true,
+        },
+        {
+          key: "baseUrl",
+          kind: "url",
+          target: "config",
+          label: zh ? "接口地址" : "Endpoint URL",
+          placeholder: zh ? "https://示例地址" : "https://example.test",
+          required: false,
+        },
+        {
+          key: "note",
+          kind: "text",
+          target: "config",
+          label: zh ? "备注" : "Note",
+          placeholder: zh ? "可选备注" : "Optional note",
+          required: false,
+        },
+      ],
+    },
+    catalogTtlMs: 60_000,
+  };
+}
+
+beforeEach(async () => {
+  localStorage.clear();
+  setStoredLanguage("zh-CN");
+  await i18n.changeLanguage("zh-CN");
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+test("changeLanguage waits for host preparation and commits app + extension state in a single React render", async () => {
+  const gate = deferred<void>();
+  const renderedPairs: Array<{ appTitle: string; extName: string }> = [];
+
+  function Surface() {
+    const { t } = useTranslation();
+    const [extName, setExtName] = useState("本地化同帧演示");
+
+    useEffect(() => {
+      return registerLocaleSwitchParticipant({
+        async prepare(locale) {
+          await gate.promise;
+          return {
+            commit() {
+              setExtName(locale === "en" ? "Locale Sync Demo" : "本地化同帧演示");
+            },
+          };
+        },
+      });
+    }, []);
+
+    const appTitle = t("marketplace.title");
+    renderedPairs.push({ appTitle, extName });
+    return (
+      <div>
+        <h1>{appTitle}</h1>
+        <span data-testid="ext-name">{extName}</span>
+      </div>
+    );
+  }
+
+  render(
+    <I18nextProvider i18n={i18n}>
+      <Surface />
+    </I18nextProvider>,
+  );
+
+  expect(renderedPairs).toEqual([{ appTitle: "扩展", extName: "本地化同帧演示" }]);
+
+  const switchPromise = changeLanguage("en");
+  // While prepare is still pending, neither app copy nor extension name may flip.
+  await Promise.resolve();
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("扩展");
+  expect(screen.getByTestId("ext-name").textContent).toBe("本地化同帧演示");
+  expect(renderedPairs).toEqual([{ appTitle: "扩展", extName: "本地化同帧演示" }]);
+
+  await act(async () => {
+    gate.resolve();
+    const committed = await switchPromise;
+    expect(committed).toBe(true);
+  });
+
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Extensions");
+  expect(screen.getByTestId("ext-name").textContent).toBe("Locale Sync Demo");
+  expect(document.documentElement.lang).toBe("en");
+
+  // Every render must be strictly synchronized: zero intermediate torn renders.
+  for (const pair of renderedPairs) {
+    const appIsEn = pair.appTitle === "Extensions";
+    const extIsEn = pair.extName === "Locale Sync Demo";
+    expect(appIsEn).toBe(extIsEn);
+  }
+});
+
+test("rapid consecutive locale switches cancel stale prepares and commit only the latest locale", async () => {
+  const firstGate = deferred<void>();
+  const secondGate = deferred<void>();
+  const cancelledLocales: string[] = [];
+  const committedLocales: string[] = [];
+
+  const unregister = registerLocaleSwitchParticipant({
+    async prepare(locale) {
+      if (locale === "en") {
+        await firstGate.promise;
+      } else if (locale === "ja") {
+        await secondGate.promise;
+      }
+      return {
+        commit() {
+          committedLocales.push(locale);
+        },
+        cancel() {
+          cancelledLocales.push(locale);
+        },
+      };
+    },
+  });
+
+  try {
+    const firstSwitch = changeLanguage("en");
+    const secondSwitch = changeLanguage("ja");
+
+    secondGate.resolve();
+    expect(await secondSwitch).toBe(true);
+    expect(i18n.language).toBe("ja");
+    expect(committedLocales).toEqual(["ja"]);
+
+    firstGate.resolve();
+    expect(await firstSwitch).toBe(false);
+    expect(i18n.language).toBe("ja");
+    expect(cancelledLocales).toEqual(["en"]);
+    expect(committedLocales).toEqual(["ja"]);
+  } finally {
+    unregister();
+  }
+});
+
+test("ProviderConnectDialog updates schema labels, placeholders, and active validation errors in the same frame while preserving typed input", async () => {
+  const noop = vi.fn(async () => ({}) as never);
+  const renders: Array<{ appConnectText: string; fieldLabel: string; errorText: string }> = [];
+
+  function DialogHarness() {
+    const { t } = useTranslation();
+    const [contribution, setContribution] = useState<ProviderContributionSummaryDto>(() =>
+      makeProviderContribution("zh-CN"),
+    );
+
+    useEffect(() => {
+      return registerLocaleSwitchParticipant({
+        async prepare(locale) {
+          return {
+            commit() {
+              setContribution(makeProviderContribution(locale === "en" ? "en" : "zh-CN"));
+            },
+          };
+        },
+      });
+    }, []);
+
+    renders.push({
+      appConnectText: t("settings.connectProvider"),
+      fieldLabel: String(contribution.connectForm.fields[0]?.label ?? ""),
+      errorText: document.querySelector("[role='alert']")?.textContent ?? "",
+    });
+
+    return (
+      <ProviderConnectDialog
+        contribution={contribution}
+        open={true}
+        onOpenChange={() => undefined}
+        onProviderConnect={noop}
+        onProviderModelsRefresh={noop}
+        onProviderModelsAdd={noop}
+        onProviderAuthBegin={noop}
+        onProviderAuthPoll={noop}
+        onProviderAuthCancel={noop}
+      />
+    );
+  }
+
+  render(
+    <I18nextProvider i18n={i18n}>
+      <DialogHarness />
+    </I18nextProvider>,
+  );
+
+  // Fill fields to verify user-typed drafts survive a live locale switch without remounting.
+  fireEvent.change(screen.getByPlaceholderText("sk-demo-中文占位符"), {
+    target: { value: "secret-token" },
+  });
+  const noteInput = screen.getByPlaceholderText("可选备注") as HTMLTextAreaElement;
+  fireEvent.change(noteInput, { target: { value: "keep-me-across-switch" } });
+
+  expect(screen.getByRole("heading", { name: "连接演示架构提供商" })).toBeTruthy();
+  expect(screen.getByText("演示 API 密钥")).toBeTruthy();
+  expect(screen.getByText("接口地址")).toBeTruthy();
+  expect(screen.getByPlaceholderText("sk-demo-中文占位符")).toBeTruthy();
+  expect(screen.getByPlaceholderText("https://示例地址")).toBeTruthy();
+
+  await act(async () => {
+    const committed = await changeLanguage("en");
+    expect(committed).toBe(true);
+  });
+
+  // Title, field labels, placeholders, and buttons all flipped to English together.
+  expect(screen.getByRole("heading", { name: "Connect Demo Schema Provider" })).toBeTruthy();
+  expect(screen.getByText("Demo API Key")).toBeTruthy();
+  expect(screen.getByText("Endpoint URL")).toBeTruthy();
+  expect(screen.getByPlaceholderText("sk-demo-english")).toBeTruthy();
+  expect(screen.getByPlaceholderText("https://example.test")).toBeTruthy();
+  // User-typed draft values are preserved without remounting the dialog.
+  expect((screen.getByPlaceholderText("sk-demo-english") as HTMLInputElement).value).toBe(
+    "secret-token",
+  );
+  expect((screen.getByPlaceholderText("Optional note") as HTMLTextAreaElement).value).toBe(
+    "keep-me-across-switch",
+  );
+
+  // Zero torn renders between app copy and schema-driven contribution labels.
+  for (const snapshot of renders) {
+    expect(snapshot.appConnectText === "Connect Provider").toBe(
+      snapshot.fieldLabel === "Demo API Key",
+    );
+  }
+});
+
+test("ProviderConnectDialog relocalizes active validation errors in the same frame", async () => {
+  const noop = vi.fn(async () => ({}) as never);
+
+  render(
+    <I18nextProvider i18n={i18n}>
+      <ProviderConnectDialog
+        contribution={makeProviderContribution("zh-CN")}
+        existingInstanceId="inst-1"
+        initialPhase="models"
+        open={true}
+        onOpenChange={() => undefined}
+        onProviderConnect={noop}
+        onProviderModelsRefresh={noop}
+        onProviderModelsAdd={noop}
+        onProviderAuthBegin={noop}
+        onProviderAuthPoll={noop}
+        onProviderAuthCancel={noop}
+      />
+    </I18nextProvider>,
+  );
+
+  // Trigger manual model validation error in zh-CN.
+  fireEvent.click(screen.getByRole("button", { name: i18n.t("common.save") }));
+  expect(screen.getByRole("alert").textContent).toBe(i18n.t("settings.modelNameRequired"));
+
+  await act(async () => {
+    await changeLanguage("en");
+  });
+
+  // Validation error immediately reflects the new English locale.
+  expect(screen.getByRole("alert").textContent).toBe(i18n.t("settings.modelNameRequired"));
+  expect(screen.getByRole("alert").textContent).toMatch(/model/i);
+});

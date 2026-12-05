@@ -28,6 +28,7 @@ import {
   getStoredLanguagePreference,
   isLanguagePreference,
   LOCALE_LABEL_KEYS,
+  subscribeLanguagePreference,
 } from "@/lib/i18n";
 import { DESKTOP_COMMAND_PALETTE_ITEM_CLASS } from "@/lib/desktop-chrome";
 import { RADIX_OVERLAY_CLOSE_MS } from "@/lib/overlay-motion";
@@ -72,6 +73,8 @@ export function ActionPickerDialog({
       setLocalePreference(getStoredLanguagePreference());
     }
   }
+
+  useEffect(() => subscribeLanguagePreference(setLocalePreference), []);
 
   useEffect(() => {
     if (open) {
@@ -155,9 +158,12 @@ export function ActionPickerDialog({
       return;
     }
     if (isLocaleOptionAction(item)) {
-      setLocalePreference(item.value);
-      void changeLanguage(item.value);
-      void onSavePatch({ uiLocale: item.value });
+      const nextPreference = item.value;
+      void changeLanguage(nextPreference).then((committed) => {
+        if (committed) {
+          void onSavePatch({ uiLocale: nextPreference });
+        }
+      });
       return;
     }
     closeAndSelect(item);

@@ -1,7 +1,7 @@
 import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import { Search } from "@spiritagent/icons/search";
 import { Check, Copy, ExternalLink, RotateCw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ModelCapabilitiesCombobox } from "@/components/settings/models/model-capabilities-combobox";
@@ -71,6 +71,13 @@ type SetupViewResult = {
 };
 
 type ConnectPhase = "form" | "setup-view" | "auth" | "models";
+
+type ConnectDialogError =
+  | { kind: "raw"; message: string }
+  | { kind: "i18n"; key: string }
+  | { kind: "field-required"; fieldKey: string };
+
+type ConnectAuthStepState = ProviderAuthorizationStepDto | { type: "failed"; messageKey: string };
 
 export type ProviderConnectDialogProps = {
   /** Provider contribution summary from Daemon `provider.listCatalog` (zero vendor branches). */
@@ -166,11 +173,37 @@ export function ProviderConnectDialog({
   const [connectedInstanceId, setConnectedInstanceId] = useState<string | null>(
     existingInstanceId ?? null,
   );
-  const [errorMessage, setErrorMessage] = useState("");
+  const [errorState, setErrorState] = useState<ConnectDialogError | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const errorMessage = useMemo(() => {
+    if (!errorState) {
+      return "";
+    }
+    if (errorState.kind === "raw") {
+      return errorState.message;
+    }
+    if (errorState.kind === "i18n") {
+      return t(errorState.key);
+    }
+    const field = contribution.connectForm.fields.find(
+      (entry) => entry.key === errorState.fieldKey,
+    );
+    const label = (field ? resolveConnectFormText(field.label) : "") || errorState.fieldKey;
+    return t("settings.providerFieldRequired", { field: label });
+  }, [contribution.connectForm.fields, errorState, t]);
+
+  const setRawError = useCallback((message: string) => {
+    setErrorState(message ? { kind: "raw", message } : null);
+  }, []);
+
+  const contributionRef = useRef(contribution);
+  useLayoutEffect(() => {
+    contributionRef.current = contribution;
+  }, [contribution]);
+
   // Headless auth state
-  const [authStep, setAuthStep] = useState<ProviderAuthorizationStepDto | null>(null);
+  const [authStep, setAuthStep] = useState<ConnectAuthStepState | null>(null);
   const [authRunning, setAuthRunning] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const authSessionIdRef = useRef<string | null>(null);
@@ -225,7 +258,7 @@ export function ProviderConnectDialog({
     async (instanceId: string) => {
       setConnectedInstanceId(instanceId);
       setPhase("models");
-      setErrorMessage("");
+      setErrorState(null);
       setCatalogLoadFailed(false);
       if (!contribution.models.catalog) {
         setManualMode(true);
@@ -240,7 +273,7 @@ export function ProviderConnectDialog({
       } catch (error) {
         setCatalogModels([]);
         setCatalogLoadFailed(true);
-        setErrorMessage(error instanceof Error ? error.message : String(error));
+        setRawError(error instanceof Error ? error.message : String(error));
         if (contribution.models.manual) {
           setManualMode(true);
         }
@@ -248,13 +281,13 @@ export function ProviderConnectDialog({
         setCatalogLoading(false);
       }
     },
-    [contribution.models.catalog, contribution.models.manual, onProviderModelsRefresh],
+    [contribution.models.catalog, contribution.models.manual, onProviderModelsRefresh, setRawError],
   );
 
   const buildPayloadFromForm = useCallback((): {
     config: Record<string, unknown>;
     credentials: Record<string, string>;
-    validationError?: string;
+    validationError?: ConnectDialogError;
   } => {
     const config: Record<string, unknown> = {};
     const credentials: Record<string, string> = {};
@@ -263,7 +296,6 @@ export function ProviderConnectDialog({
       if (!isConnectFormFieldVisible(field, formValues)) {
         continue;
       }
-      const label = resolveConnectFormText(field.label) || field.key;
       const raw = formValues[field.key];
 
       if (field.kind === "boolean") {
@@ -279,7 +311,7 @@ export function ProviderConnectDialog({
         return {
           config,
           credentials,
-          validationError: t("settings.providerFieldRequired", { field: label }),
+          validationError: { kind: "field-required", fieldKey: field.key },
         };
       }
       if (!strVal) {
@@ -292,7 +324,7 @@ export function ProviderConnectDialog({
           return {
             config,
             credentials,
-            validationError: t("settings.providerFieldRequired", { field: label }),
+            validationError: { kind: "field-required", fieldKey: field.key },
           };
         }
         if (field.target === "config") {
@@ -308,14 +340,14 @@ export function ProviderConnectDialog({
             return {
               config,
               credentials,
-              validationError: t("settings.endpointRequired"),
+              validationError: { kind: "i18n", key: "settings.endpointRequired" },
             };
           }
         } catch {
           return {
             config,
             credentials,
-            validationError: t("settings.endpointRequired"),
+            validationError: { kind: "i18n", key: "settings.endpointRequired" },
           };
         }
       }
@@ -328,7 +360,12 @@ export function ProviderConnectDialog({
     }
 
     return { config, credentials };
-  }, [contribution.connectForm.fields, formValues, t]);
+  }, [contribution.connectForm.fields, formValues]);
+
+  const buildPayloadFromFormRef = useRef(buildPayloadFromForm);
+  useLayoutEffect(() => {
+    buildPayloadFromFormRef.current = buildPayloadFromForm;
+  }, [buildPayloadFromForm]);
 
   const startHeadlessAuth = useCallback(
     async (baseConfig: Record<string, unknown>) => {
@@ -336,7 +373,7 @@ export function ProviderConnectDialog({
       const attempt = authAttemptRef.current;
       openedAuthUrlsRef.current.clear();
       setPhase("auth");
-      setErrorMessage("");
+      setErrorState(null);
       setAuthStep(null);
       setAuthRunning(true);
 
@@ -372,7 +409,7 @@ export function ProviderConnectDialog({
             if (current.step.type === "open-url") {
               if (current.step.requiresLoopback && !loopbackAvailable) {
                 setAuthRunning(false);
-                setErrorMessage(t("settings.providerAuthLoopbackUnavailable"));
+                setErrorState({ kind: "i18n", key: "settings.providerAuthLoopbackUnavailable" });
                 return;
               }
               if (!openedAuthUrlsRef.current.has(current.step.url)) {
@@ -420,11 +457,11 @@ export function ProviderConnectDialog({
           ) {
             authSessionIdRef.current = null;
             setAuthRunning(false);
-            const failureMessage =
-              current.step?.type === "failed"
-                ? current.step.message
-                : t("settings.providerAuthFailed");
-            setAuthStep({ type: "failed", message: failureMessage });
+            if (current.step?.type === "failed") {
+              setAuthStep({ type: "failed", message: current.step.message });
+            } else {
+              setAuthStep({ type: "failed", messageKey: "settings.providerAuthFailed" });
+            }
             return;
           }
 
@@ -444,10 +481,11 @@ export function ProviderConnectDialog({
         setAuthRunning(false);
         const message = error instanceof Error ? error.message : String(error);
         const isLoopbackError = /loopback/i.test(message);
-        setAuthStep({
-          type: "failed",
-          message: isLoopbackError ? t("settings.providerAuthLoopbackUnavailable") : message,
-        });
+        setAuthStep(
+          isLoopbackError
+            ? { type: "failed", messageKey: "settings.providerAuthLoopbackUnavailable" }
+            : { type: "failed", message },
+        );
       }
     },
     [
@@ -466,7 +504,6 @@ export function ProviderConnectDialog({
       onProviderAuthPoll,
       onProviderConnect,
       openExternal,
-      t,
     ],
   );
 
@@ -480,7 +517,7 @@ export function ProviderConnectDialog({
         const rawResult = await openExtensionView({
           extensionId: contribution.extensionId,
           viewId: contribution.setupView,
-          title: contribution.displayName,
+          title: contributionRef.current.displayName,
           params: {
             providerId: contribution.providerId,
             ...(existingInstanceId ? { instanceId: existingInstanceId } : {}),
@@ -518,7 +555,7 @@ export function ProviderConnectDialog({
         }
       } catch (error) {
         if (!signal.cancelled) {
-          setErrorMessage(error instanceof Error ? error.message : String(error));
+          setRawError(error instanceof Error ? error.message : String(error));
         }
       } finally {
         if (!signal.cancelled) {
@@ -527,7 +564,6 @@ export function ProviderConnectDialog({
       }
     },
     [
-      contribution.displayName,
       contribution.extensionId,
       contribution.models.catalog,
       contribution.models.manual,
@@ -539,6 +575,7 @@ export function ProviderConnectDialog({
       onConnected,
       onOpenChange,
       onProviderConnect,
+      setRawError,
     ],
   );
 
@@ -568,12 +605,12 @@ export function ProviderConnectDialog({
       return;
     }
     autoAuthLaunchedRef.current = true;
-    const { config } = buildPayloadFromForm();
+    const { config } = buildPayloadFromFormRef.current();
     void startHeadlessAuth(config);
     return () => {
       autoAuthLaunchedRef.current = false;
     };
-  }, [autoStartAuth, buildPayloadFromForm, open, phase, startHeadlessAuth]);
+  }, [autoStartAuth, open, phase, startHeadlessAuth]);
 
   // Load catalog automatically if opened directly in `"models"` phase for a catalog-only provider
   useEffect(() => {
@@ -595,7 +632,7 @@ export function ProviderConnectDialog({
         setCatalogModels(refreshed.models);
         setSelectedModelNames(new Set(refreshed.models.map((model) => model.name)));
         setCatalogLoadFailed(false);
-        setErrorMessage("");
+        setErrorState(null);
       })
       .catch((error) => {
         if (cancelled) {
@@ -603,7 +640,7 @@ export function ProviderConnectDialog({
         }
         setCatalogModels([]);
         setCatalogLoadFailed(true);
-        setErrorMessage(error instanceof Error ? error.message : String(error));
+        setRawError(error instanceof Error ? error.message : String(error));
       })
       .finally(() => {
         if (!cancelled) {
@@ -620,6 +657,7 @@ export function ProviderConnectDialog({
     initialPhaseProp,
     onProviderModelsRefresh,
     open,
+    setRawError,
   ]);
 
   // Cancel any in-flight auth session when dialog closes or unmounts
@@ -653,10 +691,10 @@ export function ProviderConnectDialog({
   );
 
   const handleSubmitForm = async () => {
-    setErrorMessage("");
+    setErrorState(null);
     const { config, credentials, validationError } = buildPayloadFromForm();
     if (validationError) {
-      setErrorMessage(validationError);
+      setErrorState(validationError);
       return;
     }
 
@@ -685,7 +723,7 @@ export function ProviderConnectDialog({
         onOpenChange(false);
       }
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : String(error));
+      setRawError(error instanceof Error ? error.message : String(error));
     } finally {
       setSubmitting(false);
     }
@@ -701,11 +739,11 @@ export function ProviderConnectDialog({
         onOpenChange(false);
         return;
       }
-      setErrorMessage(t("settings.providerNoModelsSelected"));
+      setErrorState({ kind: "i18n", key: "settings.providerNoModelsSelected" });
       return;
     }
     setSubmitting(true);
-    setErrorMessage("");
+    setErrorState(null);
     try {
       await onProviderModelsAdd({
         instanceId: connectedInstanceId,
@@ -715,7 +753,7 @@ export function ProviderConnectDialog({
       onConnected?.(connectedInstanceId);
       onOpenChange(false);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : String(error));
+      setRawError(error instanceof Error ? error.message : String(error));
     } finally {
       setSubmitting(false);
     }
@@ -727,24 +765,24 @@ export function ProviderConnectDialog({
     }
     const name = manualModelName.trim();
     if (!name) {
-      setErrorMessage(t("settings.modelNameRequired"));
+      setErrorState({ kind: "i18n", key: "settings.modelNameRequired" });
       return;
     }
     const contextLength = parseOptionalPositiveInt(manualContextLength);
     if (Number.isNaN(contextLength)) {
-      setErrorMessage(t("settings.contextLengthInvalid"));
+      setErrorState({ kind: "i18n", key: "settings.contextLengthInvalid" });
       return;
     }
     const outputLimit = parseOptionalPositiveInt(manualOutputLimit);
     if (Number.isNaN(outputLimit)) {
-      setErrorMessage(t("settings.outputLimitInvalid"));
+      setErrorState({ kind: "i18n", key: "settings.outputLimitInvalid" });
       return;
     }
 
     const capabilities = normalizeModelCapabilitySelection(manualCapabilities);
 
     setSubmitting(true);
-    setErrorMessage("");
+    setErrorState(null);
     try {
       await onProviderModelsAdd({
         instanceId: connectedInstanceId,
@@ -763,7 +801,7 @@ export function ProviderConnectDialog({
       onConnected?.(connectedInstanceId);
       onOpenChange(false);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : String(error));
+      setRawError(error instanceof Error ? error.message : String(error));
     } finally {
       setSubmitting(false);
     }
@@ -963,7 +1001,7 @@ export function ProviderConnectDialog({
                     type="button"
                     size="sm"
                     onClick={() => {
-                      setErrorMessage("");
+                      setErrorState(null);
                       if (setupViewSignalRef.current) {
                         setupViewSignalRef.current.cancelled = true;
                       }
@@ -1099,7 +1137,7 @@ export function ProviderConnectDialog({
                 </div>
               ) : authStep?.type === "failed" ? (
                 <p role="alert" className="text-xs leading-5 text-destructive">
-                  {authStep.message}
+                  {"messageKey" in authStep ? t(authStep.messageKey) : authStep.message}
                 </p>
               ) : (
                 <div className="flex items-center gap-2 text-muted-foreground">

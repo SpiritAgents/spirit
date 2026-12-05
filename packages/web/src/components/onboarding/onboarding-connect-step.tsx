@@ -68,7 +68,7 @@ export function OnboardingConnectControls({
   pinnedBottomFade,
   freezeBottomFade = false,
 }: OnboardingConnectControlsProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [query, setQuery] = useState("");
   const [connectDialogOpen, setConnectDialogOpen] = useState(false);
   /** Increments on each connection attempt in this session; used as ProviderConnectDialog's key to remount and reset the form. */
@@ -81,7 +81,10 @@ export function OnboardingConnectControls({
   const [hasMoreBelow, setHasMoreBelow] = useState(() => pinnedBottomFade ?? false);
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
 
-  const filteredProviders = filterProviderRows(providerRowsFromCatalog(providerCatalog), query);
+  const filteredProviders = filterProviderRows(
+    providerRowsFromCatalog(providerCatalog, i18n.resolvedLanguage ?? i18n.language),
+    query,
+  );
   const isProviderFiltering = query.trim().length > 0;
   const featuredProviders = filteredProviders.filter((row) => row.featured);
   const restProviders = filteredProviders.filter((row) => !row.featured);
@@ -188,7 +191,13 @@ export function OnboardingConnectControls({
       {connectTarget !== null ? (
         <ProviderConnectDialog
           key={`${contributionSelectionKey(connectTarget.contribution)}-${connectTarget.session}`}
-          contribution={connectTarget.contribution}
+          contribution={
+            providerCatalog.find(
+              (item) =>
+                contributionSelectionKey(item) ===
+                contributionSelectionKey(connectTarget.contribution),
+            ) ?? connectTarget.contribution
+          }
           open={connectDialogOpen}
           onOpenChange={setConnectDialogOpen}
           busy={modelsBusy}
