@@ -87,11 +87,11 @@ test("desktopComposerSurfaceBackdropClass uses translucent tint without blur whe
     DESKTOP_COMPOSER_SURFACE_TRANSLUCENCY_TINT,
   );
   assert.doesNotMatch(DESKTOP_COMPOSER_SURFACE_TRANSLUCENCY_TINT, /backdrop-blur/);
-  assert.equal(DESKTOP_COMPOSER_SURFACE_TRANSLUCENCY_TINT, "bg-background/30");
+  assert.equal(DESKTOP_COMPOSER_SURFACE_TRANSLUCENCY_TINT, "bg-content-translucent-fill");
 });
 
 test("desktopComposerChipSurfaceClass follows composer surface translucency tint/glass", () => {
   assert.match(desktopComposerChipSurfaceClass(false), /backdrop-blur/);
   assert.doesNotMatch(desktopComposerChipSurfaceClass(true), /backdrop-blur/);
-  assert.match(desktopComposerChipSurfaceClass(true), /bg-background\/30/);
+  assert.match(desktopComposerChipSurfaceClass(true), /bg-content-translucent-fill/);
 });

@@ -246,9 +246,10 @@ export const DESKTOP_REDUCED_TRANSPARENCY_OPAQUE_CLASS = "spirit-reduced-transpa
 
 /**
  * Translucent background of the Composer input; shared source for non-translucency overlays.
- * Uses `--composer-surface` (`--background` in light, `#151515` in dark) with `backdrop-blur-xl`
+ * Uses `--composer-surface` (`--background` in light, `#0c0c0c` in dark) with `backdrop-blur-xl`
  * and high fill opacity so underlying body text reads only as a faint veil and colored
- * content in dark mode stays restrained, while dark rest stays at ~#121212 on `#000000`.
+ * content in dark mode stays restrained, while dark rest lands at `#0a0a0a` on `#000000`
+ * (matching `--settings-card-fill`).
  */
 export const DESKTOP_COMPOSER_SURFACE_BACKDROP = [
   "bg-composer-surface/92 backdrop-blur-xl supports-[backdrop-filter]:bg-composer-surface/85",
@@ -258,10 +259,10 @@ export const DESKTOP_COMPOSER_SURFACE_BACKDROP = [
 /**
  * Translucent Composer tint when translucency is on (no CSS blur stacked, letting the
  * window-level system material show through).
- * Message bleed-through is clipped by the viewport shape mask; dark mode uses a pure black
- * background with alpha.
+ * Message bleed-through is clipped by the viewport shape mask; uses `--content-translucent-fill`
+ * (light /30, dark /10) to match settings cards under All-mode translucency.
  */
-export const DESKTOP_COMPOSER_SURFACE_TRANSLUCENCY_TINT = "bg-background/30";
+export const DESKTOP_COMPOSER_SURFACE_TRANSLUCENCY_TINT = "bg-content-translucent-fill";
 
 /** Composer dock family edge at rest (input surface, stacked TODO / approval cards, floating pills) */
 export const DESKTOP_COMPOSER_EDGE = "border border-composer-edge";

@@ -182,8 +182,8 @@ html.dark,
      a bigger jump (e.g. 10%) reads like a high-contrast outline on #000000 */
   --composer-edge: color-mix(in oklab, white 6%, transparent);
   --composer-edge-hover: color-mix(in oklab, white 8%, transparent);
-  /* #151515 at 85% alpha over #000000 composites to #121212 while curbing color bleed-through */
-  --composer-surface: #151515;
+  /* #0c0c0c at 85% alpha over #000000 composites to #0a0a0a (4% white, matching --settings-card-fill) while curbing color bleed-through */
+  --composer-surface: #0c0c0c;
   /* Dark already reads well at /10; do not match the light /30 bump */
   --content-translucent-fill: color-mix(in oklab, var(--background) 10%, transparent);
   --settings-card-fill: color-mix(in oklab, white 4%, transparent);
