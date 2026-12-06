@@ -1,4 +1,5 @@
 import Foundation
+import SpiritCore
 import SwiftUI
 import Testing
 import UIKit
@@ -106,4 +107,40 @@ func appAppearanceStyleMappings() {
     #expect(AppAppearance.light.userInterfaceStyle == .light)
     #expect(AppAppearance.dark.colorScheme == .dark)
     #expect(AppAppearance.dark.userInterfaceStyle == .dark)
+}
+
+@Test("SpiritMarkdownParser parses headings, lists, blockquotes, tables, and fenced code via swift-markdown")
+func markdownBlockParserCoverage() {
+    let sample = """
+    # Heading
+
+    Intro paragraph with **bold** and `code`.
+
+    - First item
+    - Second item
+
+    1. Step one
+    2. Step two
+
+    > Quoted note
+
+    ```swift
+    let x = 1
+    ```
+
+    | Col A | Col B |
+    | --- | --- |
+    | One | Two |
+    """
+
+    let blocks = SpiritMarkdownParser.parse(sample)
+    #expect(blocks.count == 7)
+    #expect(blocks[0] == .heading(level: 1, inlines: [.text("Heading")]))
+    #expect(blocks[5] == .codeBlock(language: "swift", code: "let x = 1"))
+    if case .table(_, let headers, let rows) = blocks[6] {
+        #expect(headers.count == 2)
+        #expect(rows.count == 1)
+    } else {
+        Issue.record("Expected table at index 6")
+    }
 }
