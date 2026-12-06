@@ -5,6 +5,7 @@ struct ConversationView: View {
 
     @State private var threadStore = ThreadListStore.previewSample()
     @State private var isSidebarOpen = false
+    @State private var isShowingSettings = false
 
     var body: some View {
         SidebarDrawerContainer(isOpen: $isSidebarOpen) {
@@ -24,6 +25,9 @@ struct ConversationView: View {
                             isSidebarOpen = false
                         }
                     }
+                },
+                onOpenSettings: {
+                    isShowingSettings = true
                 }
             )
         } content: {
@@ -58,6 +62,9 @@ struct ConversationView: View {
                 .padding(.bottom, 8)
             }
             .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+        }
+        .sheet(isPresented: $isShowingSettings) {
+            SettingsView()
         }
     }
 }
