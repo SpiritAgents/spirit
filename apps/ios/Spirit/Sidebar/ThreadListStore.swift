@@ -148,7 +148,17 @@ final class ThreadListStore {
             now.addingTimeInterval(-minutes * 60)
         }
 
+        let showcaseThread = ThreadItem(
+            id: ConversationStore.showcaseThreadID,
+            title: String(localized: "sidebar.tool_cards_showcase"),
+            workspaceName: "Spirit",
+            modifiedAt: now,
+            pinnedAt: now,
+            isAlwaysPinned: true
+        )
+
         let items: [ThreadItem] = [
+            showcaseThread,
             ThreadItem(title: "iOS Remote Control", workspaceName: "Spirit", modifiedAt: minutesAgo(3)),
             ThreadItem(title: "Code Mode Implementation", workspaceName: "Spirit", modifiedAt: minutesAgo(18)),
             ThreadItem(title: "Liquid Glass Composer Polish", workspaceName: "Spirit", modifiedAt: minutesAgo(42)),
