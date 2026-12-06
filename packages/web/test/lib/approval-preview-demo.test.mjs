@@ -68,9 +68,6 @@ test("approval preview demo covers every tool approval form as structured descri
     ["shell", "shell", "shell", "read_file", "read_file", "read_file"],
   );
 
-  // Every demo card previews the blocked-by-auto-review row.
-  assert.ok(entries.every((entry) => entry.autoReviewBlockReason.trim().length > 0));
-
   // Two hook-gated cards: a shell command and an out-of-workspace read, both carrying the
   // structured request alongside the hook message.
   const hookGated = entries.filter((entry) => entry.hookMessage !== undefined);

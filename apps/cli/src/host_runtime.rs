@@ -506,7 +506,6 @@ fn mcp_display_name<'a>(id: &'a str, title: Option<&'a str>, is_mcp: bool) -> &'
 
 fn automation_approval_level_label(approval_level: &str) -> String {
     match approval_level {
-        "auto-approval" => t!("tui.tool.approval.level.auto").into_owned(),
         "bypass-approval" => t!("tui.tool.approval.level.bypass").into_owned(),
         _ => t!("tui.tool.approval.level.default").into_owned(),
     }
@@ -769,19 +768,12 @@ pub(crate) fn tool_approval_block(
     tool_call_id: Option<&str>,
     prompt: &BridgeToolApprovalPrompt,
     supports_remember: bool,
-    auto_review_block_reason: Option<&str>,
 ) -> ToolUiBlock {
     let (shell_reason, body) = approval_prompt_text(prompt, tool_name);
     let mut detail_lines = body
         .lines()
         .map(|line| line.to_string())
         .collect::<Vec<_>>();
-    if let Some(reason) = auto_review_block_reason
-        .map(str::trim)
-        .filter(|r| !r.is_empty())
-    {
-        detail_lines.push(t!("tui.tool.approval.block_reason", reason = reason).into_owned());
-    }
     detail_lines.push(if supports_remember {
         t!("tui.tool.approval.shortcuts_remember").into_owned()
     } else {
@@ -1382,36 +1374,6 @@ mod tests {
     }
 
     #[test]
-    fn tool_approval_block_shows_auto_review_block_reason_before_shortcuts() {
-        let block = tool_approval_block(
-            "shell",
-            Some("call_00_block"),
-            &BridgeToolApprovalPrompt::Tool {
-                request: BridgeToolApprovalRequest::Shell {
-                    command: "rm -rf /".to_string(),
-                    reason: None,
-                    terminal: "zsh".to_string(),
-                },
-            },
-            false,
-            Some("destructive command"),
-        );
-
-        assert_eq!(
-            block.detail_lines.last(),
-            Some(&t!("tui.tool.approval.shortcuts").into_owned())
-        );
-        assert!(block.detail_lines.iter().any(|line| {
-            line.as_str()
-                == t!(
-                    "tui.tool.approval.block_reason",
-                    reason = "destructive command"
-                )
-                .as_ref()
-        }));
-    }
-
-    #[test]
     fn mcp_access_approval_asks_to_use_the_subject() {
         let request: BridgeToolApprovalRequest = serde_json::from_value(json!({
             "kind": "mcp_access",
@@ -1425,7 +1387,6 @@ mod tests {
             Some("call_access"),
             &BridgeToolApprovalPrompt::Tool { request },
             false,
-            None,
         );
         let question = t!(
             "tui.tool.approval.use_resource",
@@ -1453,7 +1414,6 @@ mod tests {
             Some("call_mcp_titles"),
             &BridgeToolApprovalPrompt::Tool { request },
             false,
-            None,
         );
         assert!(
             block.detail_lines.contains(
@@ -1486,7 +1446,6 @@ mod tests {
             None,
             &BridgeToolApprovalPrompt::Tool { request },
             false,
-            None,
         );
         assert!(block.detail_lines.contains(
             &t!("tui.tool.approval.field.server", server = "issue-tracker").into_owned()
@@ -1511,7 +1470,6 @@ mod tests {
                 },
             },
             true,
-            None,
         );
 
         assert_eq!(block.headline, "check build output");

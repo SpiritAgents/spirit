@@ -42,7 +42,7 @@ struct Cli {
     #[arg(short = 'm', long, value_name = "model")]
     model: Option<String>,
 
-    /// Set approval level: default, auto-approval, bypass-approval (persisted for the session).
+    /// Set approval level: default, bypass-approval (persisted for the session).
     #[arg(short = 'a', long, value_name = "approval")]
     approval: Option<String>,
 

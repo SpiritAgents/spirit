@@ -948,7 +948,6 @@
     "slashCommand": "Слэш-команда",
     "addContext": "Добавить контекст",
     "approvalDefault": "Обычное подтверждение",
-    "approvalAuto": "Автоподтверждение",
     "approvalBypass": "Без подтверждения",
     "approvalLevel": "Уровень подтверждения",
     "selectBranch": "Выбрать ветку",

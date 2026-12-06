@@ -20,13 +20,13 @@ const sampleDefinition = {
 };
 
 test("buildEmptyAutomationArchive seeds empty daemon session archive", () => {
-  const archive = buildEmptyAutomationArchive("auto-approval");
+  const archive = buildEmptyAutomationArchive("bypass-approval");
   assert.deepEqual(archive.messages, []);
   assert.deepEqual(archive.assistantAux, []);
   assert.deepEqual(archive.llmHistory, []);
   assert.deepEqual(archive.subagentSessions, []);
   assert.equal(archive.loopEnabled, false);
-  assert.equal(archive.approvalLevel, "auto-approval");
+  assert.equal(archive.approvalLevel, "bypass-approval");
 });
 
 test("buildAutomationRemoteRuntimeCreateInput opens an automation session that names its run", () => {

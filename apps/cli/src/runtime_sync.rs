@@ -119,7 +119,6 @@ impl RuntimeSyncState {
                                 approval.tool_call_id.as_deref(),
                                 &approval.prompt,
                                 approval.remember_target.is_some(),
-                                approval.auto_review_block_reason.as_deref(),
                             ),
                         ),
                         insert: true,
@@ -790,7 +789,6 @@ mod tests {
                     tool_name: "delete_file".to_string(),
                     subagent_session_id: None,
                     subagent_title: None,
-                    auto_review_block_reason: None,
                 }),
             },
         ]);

@@ -39,7 +39,7 @@ type PendingApprovalCardProps = {
   approveBusy: boolean;
   useTranslucency?: boolean;
   surfaceAppearance?: "default" | "floating-frosted";
-  /** Hides the auto-review / hook reason note under the title (approval demo gallery toggle). */
+  /** Hides the hook reason note under the title (approval demo gallery toggle). */
   hideReasonNotes?: boolean;
   onApprovalGuidanceChange(value: string): void;
   onSubmitApproval(decision: {
@@ -69,11 +69,9 @@ export function PendingApprovalCard({
     ? APPROVAL_LEVEL_ICONS[automationApprovalLevel]
     : ShieldCheck;
   const automationLevelLabel =
-    automationApprovalLevel === "auto-approval"
-      ? t("composer.approvalAuto")
-      : automationApprovalLevel === "bypass-approval"
-        ? t("composer.approvalBypass")
-        : t("composer.approvalDefault");
+    automationApprovalLevel === "bypass-approval"
+      ? t("composer.approvalBypass")
+      : t("composer.approvalDefault");
 
   const handleGuidanceKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if (
@@ -280,20 +278,13 @@ function ApprovalReasonNotes({
 }: {
   pendingApproval: PendingToolApprovalSnapshot;
 }) {
+  if (!pendingApproval.hookMessage) {
+    return null;
+  }
   return (
-    <>
-      {pendingApproval.autoReviewBlockReason ? (
-        <div className="flex items-start gap-1.5 text-xs leading-normal text-muted-foreground">
-          <CircleAlert strokeWidth={1.75} className="mt-[3px] size-3 shrink-0" aria-hidden />
-          <div className="min-w-0 whitespace-pre-wrap">{pendingApproval.autoReviewBlockReason}</div>
-        </div>
-      ) : null}
-      {pendingApproval.hookMessage ? (
-        <div className="flex items-start gap-1.5 text-xs leading-normal text-muted-foreground">
-          <CircleAlert strokeWidth={1.75} className="mt-[3px] size-3 shrink-0" aria-hidden />
-          <div className="min-w-0 whitespace-pre-wrap">{pendingApproval.hookMessage}</div>
-        </div>
-      ) : null}
-    </>
+    <div className="flex items-start gap-1.5 text-xs leading-normal text-muted-foreground">
+      <CircleAlert strokeWidth={1.75} className="mt-[3px] size-3 shrink-0" aria-hidden />
+      <div className="min-w-0 whitespace-pre-wrap">{pendingApproval.hookMessage}</div>
+    </div>
   );
 }

@@ -941,7 +941,6 @@
     "slashCommand": "斜杠命令",
     "addContext": "附加上下文",
     "approvalDefault": "默认审批",
-    "approvalAuto": "自动审批",
     "approvalBypass": "绕过审批",
     "approvalLevel": "审批级别",
     "selectBranch": "选择分支",

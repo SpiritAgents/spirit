@@ -938,7 +938,6 @@
     "slashCommand": "斜線命令",
     "addContext": "附加上下文",
     "approvalDefault": "預設核准",
-    "approvalAuto": "自動核准",
     "approvalBypass": "略過核准",
     "approvalLevel": "核准層級",
     "selectBranch": "選取分支",
