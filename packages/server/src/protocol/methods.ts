@@ -39,7 +39,7 @@ export const SESSION_ABORT = "session.abort";
 /** RPC: abort a running daemon shell by tool call id. */
 export const SESSION_ABORT_SHELL = "session.abortShell";
 export const SESSION_MOVE_TO_BACKGROUND = "session.moveToBackground";
-/** RPC: set approval level (default | auto-approval | bypass-approval). */
+/** RPC: set approval level (default | bypass-approval). */
 export const SESSION_SET_APPROVAL_LEVEL = "session.setApprovalLevel";
 /** RPC: answer a pending tool approval. */
 export const SESSION_REPLY_PENDING_APPROVAL = "session.replyPendingApproval";
@@ -267,7 +267,7 @@ export interface ServerConnectedParams {
   version: string;
 }
 
-export type SessionApprovalLevel = "default" | "auto-approval" | "bypass-approval";
+export type SessionApprovalLevel = "default" | "bypass-approval";
 
 /** Host identity for `<basic_info>` (distinct from extension ClientKind mapping). */
 export type SessionBasicInfoHostKind = "Desktop" | "CLI" | "Web";

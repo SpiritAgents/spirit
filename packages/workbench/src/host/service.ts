@@ -5446,7 +5446,6 @@ export class DesktopHostService {
               prompt: pendingApproval.prompt,
               rememberTarget: pendingApproval.rememberTarget,
               subagentSessionId: pendingApproval.subagentSessionId,
-              autoReviewBlockReason: pendingApproval.autoReviewBlockReason,
             },
           }
         : {}),
@@ -5603,7 +5602,6 @@ export class DesktopHostService {
                 prompt: pendingApproval.prompt,
                 rememberTarget: pendingApproval.rememberTarget,
                 subagentSessionId: pendingApproval.subagentSessionId,
-                autoReviewBlockReason: pendingApproval.autoReviewBlockReason,
               }),
             }
           : {}),
@@ -5731,7 +5729,6 @@ export class DesktopHostService {
                 prompt: pendingApproval.prompt,
                 rememberTarget: pendingApproval.rememberTarget,
                 subagentSessionId: pendingApproval.subagentSessionId,
-                autoReviewBlockReason: pendingApproval.autoReviewBlockReason,
               },
             }
           : {}),

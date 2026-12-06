@@ -362,7 +362,7 @@ test("rewinds a session to the state before a message and restores changed files
 
 test("stored-session forks preserve every approval level", async () => {
   const { call } = await fixture();
-  for (const approvalLevel of ["default", "auto-approval", "bypass-approval"] as const) {
+  for (const approvalLevel of ["default", "bypass-approval"] as const) {
     const result = await call<{ archive: { approvalLevel?: string } }>("session.fork", {
       archive: {
         messages: [

@@ -97,20 +97,20 @@ test("parseCreateAutomationTriggerInput requires trigger", () => {
   );
 });
 
-test("parseCreateAutomationApprovalLevel defaults to default and accepts auto-approval and bypass-approval", () => {
+test("parseCreateAutomationApprovalLevel defaults to default and accepts bypass-approval", () => {
   assert.equal(parseCreateAutomationApprovalLevel(undefined), "default");
-  assert.equal(parseCreateAutomationApprovalLevel("auto-approval"), "auto-approval");
+  assert.equal(parseCreateAutomationApprovalLevel("auto-approval"), "default");
   assert.equal(parseCreateAutomationApprovalLevel("bypass-approval"), "bypass-approval");
   assert.equal(parseCreateAutomationApprovalLevel("full-approval"), "default");
 });
 
-test("CREATE_AUTOMATION_CONTRIBUTED_TOOL approval_level enum includes auto-approval", () => {
+test("CREATE_AUTOMATION_CONTRIBUTED_TOOL approval_level enum lists default and bypass-approval", () => {
   const schema = CREATE_AUTOMATION_CONTRIBUTED_TOOL.inputSchema;
   const properties = schema.properties;
   assert.ok(properties && typeof properties === "object" && !Array.isArray(properties));
   const approvalLevel = properties.approval_level;
   assert.ok(approvalLevel && typeof approvalLevel === "object" && !Array.isArray(approvalLevel));
-  assert.deepEqual(approvalLevel.enum, ["default", "auto-approval", "bypass-approval"]);
+  assert.deepEqual(approvalLevel.enum, ["default", "bypass-approval"]);
 });
 
 test("previewCreateAutomationFromArguments derives title and trigger", async () => {

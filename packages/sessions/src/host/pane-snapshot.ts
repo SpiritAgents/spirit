@@ -28,7 +28,6 @@ export function buildPaneSessionSlice(input: {
     prompt: import("@spiritagent/agent-core").ToolApprovalPrompt;
     rememberTarget?: import("@spiritagent/agent-core").PermissionMemoryTarget;
     subagentSessionId?: string;
-    autoReviewBlockReason?: string;
   };
   pendingQuestions?: import("@spiritagent/agent-core").RuntimePendingQuestions<DesktopToolRequest>;
   pendingImagePaths?: string[];
@@ -78,9 +77,6 @@ export function buildPaneSessionSlice(input: {
               : {}),
             ...(input.pendingApproval.subagentSessionId
               ? { subagentSessionId: input.pendingApproval.subagentSessionId }
-              : {}),
-            ...(input.pendingApproval.autoReviewBlockReason
-              ? { autoReviewBlockReason: input.pendingApproval.autoReviewBlockReason }
               : {}),
           }),
         }

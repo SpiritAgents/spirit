@@ -194,8 +194,8 @@ describe("SessionManager", () => {
       const info = manager.getSession(created.sessionId);
       assert.equal(info?.hostKind, "desktop");
 
-      await manager.setApprovalLevel(created.sessionId, "auto-approval");
-      assert.equal(manager.getSession(created.sessionId)?.approvalLevel, "auto-approval");
+      await manager.setApprovalLevel(created.sessionId, "default");
+      assert.equal(manager.getSession(created.sessionId)?.approvalLevel, "default");
 
       await manager.shutdown();
       assert.deepEqual(manager.listSessions(), []);

@@ -10,7 +10,7 @@ import {
 import type { HostAutomationTrigger } from "./automations.js";
 import { normalizeAutomationTrigger } from "./automations.js";
 
-export type CreateAutomationApprovalLevel = "default" | "auto-approval" | "bypass-approval";
+export type CreateAutomationApprovalLevel = "default" | "bypass-approval";
 export type AutomationTriggerToolInput =
   | HostAutomationTrigger
   | { kind: `extension:${string}`; config: JsonObject };
@@ -48,9 +48,6 @@ export function parseCreateAutomationApprovalLevel(value: unknown): CreateAutoma
     throw new Error("Invalid approval_level for create_automation.");
   }
   const trimmed = value.trim();
-  if (trimmed === "auto-approval") {
-    return "auto-approval";
-  }
   if (trimmed === "bypass-approval") {
     return "bypass-approval";
   }
@@ -185,9 +182,9 @@ export function createAutomationContributedTool(
         },
         approval_level: {
           type: "string",
-          enum: ["default", "auto-approval", "bypass-approval"],
+          enum: ["default", "bypass-approval"],
           description:
-            "Approval policy when the automation runs. default: normal tool approval prompts; auto-approval: AI reviewer auto-approves safe tool calls, uncertain ones still prompt; bypass-approval: skip high-risk approval prompts for that automation run. Omit to use default.",
+            "Approval policy when the automation runs. default: normal tool approval prompts; bypass-approval: skip high-risk approval prompts for that automation run. Omit to use default.",
         },
         trigger: {
           type: "object",

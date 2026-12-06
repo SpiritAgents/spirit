@@ -702,9 +702,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
             ? { sessionId: requestedSessionId.trim() }
             : {}),
           ...(typeof title === "string" && title.trim() ? { title: title.trim() } : {}),
-          ...(approvalLevel === "auto-approval" ||
-          approvalLevel === "bypass-approval" ||
-          approvalLevel === "default"
+          ...(approvalLevel === "bypass-approval" || approvalLevel === "default"
             ? { approvalLevel }
             : {}),
           ...(modelRef &&
@@ -805,7 +803,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
         );
       case SESSION_SET_APPROVAL_LEVEL: {
         const level = params["approvalLevel"];
-        if (level !== "default" && level !== "auto-approval" && level !== "bypass-approval") {
+        if (level !== "default" && level !== "bypass-approval") {
           throw new Error("invalid approvalLevel");
         }
         await sessionManager.setApprovalLevel(readSessionId(params), level);

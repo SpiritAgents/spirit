@@ -237,7 +237,7 @@ export async function runDesktopDreamCollectorOnce(
         displayName: sourceSession.displayName,
         savedAtUnixMs: sourceSession.modifiedAtUnixMs,
       },
-      approvalLevel: "auto-approval",
+      approvalLevel: "default",
     });
     const runtime = collectorHandle.runtime;
     try {
