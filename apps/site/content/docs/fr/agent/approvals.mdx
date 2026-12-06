@@ -4,12 +4,11 @@ description: Niveaux d'approbation et liste d'autorisations des permissions. Ce
   que signifient allow, ask et deny.
 ---
 
-Chaque appel d'outil risqué peut attendre votre accord. {{product.name|mdx}} dispose de trois niveaux d'approbation. Desktop les affiche comme **Default Approval**, **Auto Approval** et **Bypass Approval**. Le CLI utilise `/approval` ou `-a`.
+Chaque appel d'outil risqué peut attendre votre accord. {{product.name|mdx}} dispose de deux niveaux d'approbation. Desktop les affiche comme **Default Approval** et **Bypass Approval**. Le CLI utilise `/approval` ou `-a`.
 
 | Niveau           | Id                | Comportement                                                                                                                               |
 | ---------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | Default Approval | `default`         | Vous approuvez vous-même les modifications de fichiers, le shell et d'autres outils à haut risque.                                         |
-| Auto Approval    | `auto-approval`   | Un modèle de langue secondaire examine les appels à haut risque. Vous n'êtes pas invité à moins que cet examen (ou un Hook) ne le demande. |
 | Bypass Approval  | `bypass-approval` | Les outils à haut risque s'exécutent sans la demande d'approbation. Les règles `deny` s'appliquent toujours.                              |
 
 ## Liste d'autorisations des permissions
@@ -83,7 +82,7 @@ La demande d'approbation offre trois choix :
 - **Always Allow** — ajouter une règle `allow` à correspondance exacte (la commande verbatim ou le chemin canonique) à `permission.shell` / `permission.read_file` dans config.json. Aucune inférence de joker.
 - **Deny** — refuser, avec une indication en texte libre facultative que le modèle lit.
 
-Les approbations des outils MCP et de la passerelle paresseuse intégrée sont ponctuelles ; aucune mémorisation n'est proposée. Sous les niveaux default et auto-approval, un `tool_call` MCP ne saute la demande que lorsque l'outil déclare `readOnlyHint: true` et `openWorldHint: false`. Les indications manquantes suivent les valeurs par défaut de la spécification (non en lecture seule, monde ouvert) et demandent toujours, comme le font les outils en lecture seule à monde ouvert et les appels de la passerelle paresseuse intégrée. Via [ACP](../acp.mdx), « allow always » est limité à la session et la persistance dans config.json n'est pas exposée ; la mémoire de session n'outrepasse jamais une règle `deny`.
+Les approbations des outils MCP et de la passerelle paresseuse intégrée sont ponctuelles ; aucune mémorisation n'est proposée. Sous le niveau default, un `tool_call` MCP ne saute la demande que lorsque l'outil déclare `readOnlyHint: true` et `openWorldHint: false`. Les indications manquantes suivent les valeurs par défaut de la spécification (non en lecture seule, monde ouvert) et demandent toujours, comme le font les outils en lecture seule à monde ouvert et les appels de la passerelle paresseuse intégrée. Via [ACP](../acp.mdx), « allow always » est limité à la session et la persistance dans config.json n'est pas exposée ; la mémoire de session n'outrepasse jamais une règle `deny`.
 
 ## Les Hooks resserrent, ne relâchent jamais
 
@@ -97,8 +96,6 @@ Les [Hooks preToolUse](../customize/hooks.mdx) s'exécutent avant l'évaluation 
 - [ask_questions](./ask-questions.mdx)
 - Les flux d'extension qui nécessitent des questions
 - Un Hook qui retourne `ask` sur `preToolUse`
-
-L'approbation automatique ne peut pas non plus outrepasser un `ask` de Hook.
 
 ## Tester les règles hors ligne
 
@@ -121,6 +118,6 @@ Il n'y a pas encore d'interface de paramètres pour les règles. Modifiez `confi
 
 ## Quand utiliser quoi
 
-Restez sur **default** jusqu'à ce que vous ayez vu l'agent faire quelques bonnes modifications. Utilisez **auto-approval** lorsque vous voulez de la rapidité mais que vous souhaitez toujours une seconde vérification. Utilisez **bypass** uniquement sur une branche jetable ou une tâche que vous surveillez.
+Restez sur **default** jusqu'à ce que vous ayez vu l'agent faire quelques bonnes modifications. Utilisez **bypass** uniquement sur une branche jetable ou une tâche que vous surveillez.
 
-`spirit -p` sans interface échoue si un appel nécessite une approbation. Passez `-a auto-approval` ou `-a bypass-approval`, ou utilisez le TUI. Les règles `allow` s'y exécutent aussi sans demande.
+`spirit -p` sans interface échoue si un appel nécessite une approbation. Passez `-a bypass-approval`, ou utilisez le TUI. Les règles `allow` s'y exécutent aussi sans demande.

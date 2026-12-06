@@ -4,12 +4,11 @@ description: Genehmigungsstufen und die Berechtigungs-Zulassungsliste. Was
   allow, ask und deny bedeuten.
 ---
 
-Jeder riskante Tool-Aufruf kann auf Sie warten. {{product.name|mdx}} hat drei Genehmigungsstufen. Desktop zeigt sie als **Standard-Genehmigung**, **Automatische Genehmigung** und **Genehmigung umgehen**. Die CLI verwendet `/approval` oder `-a`.
+Jeder riskante Tool-Aufruf kann auf Sie warten. {{product.name|mdx}} hat zwei Genehmigungsstufen. Desktop zeigt sie als **Standard-Genehmigung** und **Genehmigung umgehen**. Die CLI verwendet `/approval` oder `-a`.
 
 | Stufe                    | Id                | Verhalten                                                                                                                                     |
 | ------------------------ | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | Standard-Genehmigung     | `default`         | Sie genehmigen Dateibearbeitungen, Shell und andere risikoreiche Tools selbst.                                                                |
-| Automatische Genehmigung | `auto-approval`   | Ein sekundäres Sprachmodell überprüft risikoreiche Aufrufe. Sie werden nur aufgefordert, wenn diese Überprüfung (oder ein Hook) danach fragt. |
 | Genehmigung umgehen      | `bypass-approval` | Risikoreiche Tools werden ohne Genehmigungsaufforderung ausgeführt. `deny`-Regeln gelten weiterhin.                                           |
 
 ## Berechtigungs-Zulassungsliste
@@ -83,7 +82,7 @@ Die Genehmigungsaufforderung bietet drei Optionen:
 - **Immer erlauben** – eine `allow`-Regel für exakte Übereinstimmung (der wörtliche Befehl oder kanonische Pfad) an `permission.shell` / `permission.read_file` in config.json anhängen. Keine Platzhalter-Ableitung.
 - **Verweigern** – ablehnen, mit optionaler Freitext-Anleitung, die das Modell liest.
 
-MCP- und integrierte Lazy-Gateway-Tool-Genehmigungen sind einmalig; ein Merken wird nicht angeboten. Unter Standard- und Auto-Genehmigung überspringt ein MCP-`tool_call` die Aufforderung nur, wenn das Tool `readOnlyHint: true` und `openWorldHint: false` deklariert. Fehlende Hinweise folgen den Standardwerten der Spezifikation (nicht schreibgeschützt, offene Welt) und fragen weiterhin nach, ebenso wie schreibgeschützte Open-World-Tools und integrierte Lazy-Gateway-Aufrufe. Über [ACP](../acp.mdx) ist „immer erlauben“ auf die Sitzung beschränkt, und das Persistieren in config.json ist nicht verfügbar; das Sitzungsgedächtnis setzt niemals eine `deny`-Regel außer Kraft.
+MCP- und integrierte Lazy-Gateway-Tool-Genehmigungen sind einmalig; ein Merken wird nicht angeboten. Unter Standard-Genehmigung überspringt ein MCP-`tool_call` die Aufforderung nur, wenn das Tool `readOnlyHint: true` und `openWorldHint: false` deklariert. Fehlende Hinweise folgen den Standardwerten der Spezifikation (nicht schreibgeschützt, offene Welt) und fragen weiterhin nach, ebenso wie schreibgeschützte Open-World-Tools und integrierte Lazy-Gateway-Aufrufe. Über [ACP](../acp.mdx) ist „immer erlauben“ auf die Sitzung beschränkt, und das Persistieren in config.json ist nicht verfügbar; das Sitzungsgedächtnis setzt niemals eine `deny`-Regel außer Kraft.
 
 ## Hooks verschärfen, lockern nie
 
@@ -97,8 +96,6 @@ MCP- und integrierte Lazy-Gateway-Tool-Genehmigungen sind einmalig; ein Merken w
 - [ask_questions](./ask-questions.mdx)
 - Erweiterungsabläufe, die Fragen benötigen
 - Einen Hook, der bei `preToolUse` `ask` zurückgibt
-
-Die automatische Genehmigung kann auch ein Hook-`ask` nicht außer Kraft setzen.
 
 ## Regeln offline testen
 
@@ -121,6 +118,6 @@ Es gibt noch keine Einstellungsoberfläche für Regeln. Bearbeiten Sie `config.j
 
 ## Wann welche verwenden
 
-Bleiben Sie bei **Standard**, bis Sie gesehen haben, dass der Agent ein paar gute Bearbeitungen vornimmt. Verwenden Sie **automatische Genehmigung**, wenn Sie Geschwindigkeit wünschen, aber dennoch eine zweite Prüfung möchten. Verwenden Sie **Umgehen** nur auf einem Wegwerf-Zweig oder bei einer Aufgabe, die Sie beobachten.
+Bleiben Sie bei **Standard**, bis Sie gesehen haben, dass der Agent ein paar gute Bearbeitungen vornimmt. Verwenden Sie **Umgehen** nur auf einem Wegwerf-Zweig oder bei einer Aufgabe, die Sie beobachten.
 
-Headless `spirit -p` schlägt fehl, wenn ein Aufruf eine Genehmigung benötigt. Übergeben Sie `-a auto-approval` oder `-a bypass-approval`, oder verwenden Sie die TUI. Regeln mit `allow` werden auch dort ohne Aufforderung ausgeführt.
+Headless `spirit -p` schlägt fehl, wenn ein Aufruf eine Genehmigung benötigt. Übergeben Sie `-a bypass-approval`, oder verwenden Sie die TUI. Regeln mit `allow` werden auch dort ohne Aufforderung ausgeführt.
