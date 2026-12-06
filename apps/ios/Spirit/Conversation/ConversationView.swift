@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct ConversationView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -6,6 +7,7 @@ struct ConversationView: View {
     @State private var threadStore = ThreadListStore.previewSample()
     @State private var isSidebarOpen = false
     @State private var isShowingSettings = false
+    @State private var composerText = ""
 
     var body: some View {
         SidebarDrawerContainer(isOpen: $isSidebarOpen) {
@@ -36,7 +38,12 @@ struct ConversationView: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: 1)
             }
+            .scrollDismissesKeyboard(.interactively)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                dismissKeyboard()
+            }
             .background(Color(.systemBackground).ignoresSafeArea())
             .safeAreaBar(edge: .top, spacing: 0) {
                 HStack {
@@ -61,11 +68,28 @@ struct ConversationView: View {
                 .padding(.top, 4)
                 .padding(.bottom, 8)
             }
+            .safeAreaBar(edge: .bottom, spacing: 0) {
+                ConversationComposerView(
+                    text: $composerText,
+                    onSend: {
+                        composerText = ""
+                    }
+                )
+            }
             .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
         }
         .sheet(isPresented: $isShowingSettings) {
             SettingsView()
         }
+    }
+
+    private func dismissKeyboard() {
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder),
+            to: nil,
+            from: nil,
+            for: nil
+        )
     }
 }
 
