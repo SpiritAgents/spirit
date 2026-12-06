@@ -19,7 +19,10 @@ import {
 } from "@/components/shell-tool-command-highlight";
 import { parseExecuteToolCode } from "@/lib/execute-tool-display";
 import { EXECUTE_TOOL_NAME } from "@/lib/execute-tool-group";
-import { TOOL_CARD_HOVER_REVEAL_CLASS } from "@/components/tool-call/tool-call-chrome";
+import {
+  TOOL_CARD_HEADER_BUTTON_CLASS,
+  TOOL_CARD_HOVER_REVEAL_CLASS,
+} from "@/components/tool-call/tool-call-chrome";
 import { ShellToolXtermOutput } from "@/components/shell-tool-xterm-output";
 import { useToolCallDiffHost } from "@/components/tool-call-diff-host-context";
 import { useCollapsibleChildMount } from "@/hooks/use-collapsible-child-mount";
@@ -69,10 +72,12 @@ export function MoveToBackgroundButton({
   toolCallId,
   onMoveToBackground,
   showShortcut,
+  className,
 }: {
   toolCallId: string;
   onMoveToBackground: (toolCallId: string) => void;
   showShortcut: boolean;
+  className?: string;
 }) {
   const { t } = useTranslation();
   const darwin = desktopShellPlatform() === "darwin";
@@ -82,16 +87,15 @@ export function MoveToBackgroundButton({
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
-          shape="pill"
-          className="shrink-0 shadow-none [&_svg]:size-3"
+          size="icon-xs"
+          className={cn(TOOL_CARD_HEADER_BUTTON_CLASS, className)}
           aria-label={t("tool.moveToBackground")}
           onClick={(event) => {
             event.stopPropagation();
             onMoveToBackground(toolCallId);
           }}
         >
-          <SquareArrowOutUpRight className="size-3" strokeWidth={1.75} aria-hidden />
+          <SquareArrowOutUpRight className="size-3.5" strokeWidth={1.75} aria-hidden />
         </Button>
       </TooltipTrigger>
       <TooltipContent side="bottom" sideOffset={4}>
