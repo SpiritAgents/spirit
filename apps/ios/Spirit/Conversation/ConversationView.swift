@@ -6,10 +6,12 @@ struct ConversationView: View {
 
     @State private var threadStore = ThreadListStore.previewSample()
     @State private var conversationStore = ConversationStore.previewSample()
+    @State private var modelPickerStore = ModelPickerStore.previewSample()
     @State private var scrollController = ConversationScrollController()
     @State private var scrollPosition = ScrollPosition(edge: .top)
     @State private var isSidebarOpen = false
     @State private var isShowingSettings = false
+    @State private var isShowingModelPicker = false
     @State private var composerText = ""
 
     private static let scrollContentCoordinateSpace = "conversation-scroll-content"
@@ -110,7 +112,12 @@ struct ConversationView: View {
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 ConversationComposerView(
                     text: $composerText,
+                    modelName: modelPickerStore.selectedModelName,
                     isStreaming: isCurrentThreadStreaming,
+                    onSelectModel: {
+                        dismissKeyboard()
+                        isShowingModelPicker = true
+                    },
                     onSend: {
                         let outgoing = composerText
                         composerText = ""
@@ -140,6 +147,9 @@ struct ConversationView: View {
         }
         .sheet(isPresented: $isShowingSettings) {
             SettingsView()
+        }
+        .sheet(isPresented: $isShowingModelPicker) {
+            ModelPickerSheetView(store: modelPickerStore)
         }
     }
 
