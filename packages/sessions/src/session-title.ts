@@ -67,6 +67,20 @@ export function buildSessionTitlePrompt(
   );
 }
 
+function truncateSessionTitle(title: string, maxLength: number): string {
+  // Count Unicode code points, as JSON Schema does, without slicing a surrogate pair.
+  let length = 0;
+  let end = 0;
+  for (const character of title) {
+    if (length === maxLength) {
+      return `${title.slice(0, end)}…`;
+    }
+    length += 1;
+    end += character.length;
+  }
+  return title;
+}
+
 export function normalizeGeneratedSessionTitle(raw: string, fallback: string): string {
   const collapsed = raw.trim().replace(/\s+/g, " ");
   if (!collapsed) {
@@ -78,11 +92,7 @@ export function normalizeGeneratedSessionTitle(raw: string, fallback: string): s
     return fallback;
   }
 
-  if (withoutQuotes.length <= SESSION_TITLE_MAX_LENGTH) {
-    return withoutQuotes;
-  }
-
-  return `${withoutQuotes.slice(0, SESSION_TITLE_MAX_LENGTH)}…`;
+  return truncateSessionTitle(withoutQuotes, SESSION_TITLE_MAX_LENGTH);
 }
 
 export function deriveSessionTitleFallbackSeed(text: string): string {
@@ -90,7 +100,7 @@ export function deriveSessionTitleFallbackSeed(text: string): string {
   if (!trimmed) {
     return SESSION_TITLE_FALLBACK_SEED;
   }
-  return trimmed.length > 28 ? `${trimmed.slice(0, 28)}…` : trimmed;
+  return truncateSessionTitle(trimmed, 28);
 }
 
 export function modelSupportsLanguageModel(model: {

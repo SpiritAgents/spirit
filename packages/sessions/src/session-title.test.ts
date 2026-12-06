@@ -81,6 +81,18 @@ test("deriveSessionTitleFallbackSeed truncates empty and long text", () => {
   assert.equal(deriveSessionTitleFallbackSeed("x".repeat(40)).endsWith("…"), true);
 });
 
+test("deriveSessionTitleFallbackSeed preserves an emoji at the truncation boundary", () => {
+  const title = `${"测".repeat(27)}😀`;
+  assert.equal(deriveSessionTitleFallbackSeed(title), title);
+  assert.equal(deriveSessionTitleFallbackSeed(`${title}x`), `${title}…`);
+});
+
+test("normalizeGeneratedSessionTitle preserves an emoji at the truncation boundary", () => {
+  const title = `${"x".repeat(SESSION_TITLE_MAX_LENGTH - 1)}😀`;
+  assert.equal(normalizeGeneratedSessionTitle(title, "seed title"), title);
+  assert.equal(normalizeGeneratedSessionTitle(`${title}x`, "seed title"), `${title}…`);
+});
+
 test("resolveSessionTitleModelRef prefers vision-capable active model when secondary lacks image", () => {
   const ref = resolveSessionTitleModelRef(config, { needsImage: true });
   assert.deepEqual(ref, { providerId: mainProviderId, name: "vision-model" });
