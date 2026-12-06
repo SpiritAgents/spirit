@@ -10,6 +10,7 @@ final class ConversationStore {
     private(set) var itemsByThreadID: [UUID: [ConversationItem]]
     private(set) var activeStreamingRunIDByThreadKey: [UUID: UUID] = [:]
     private(set) var pendingApprovalByThreadKey: [UUID: PendingApprovalRequest] = [:]
+    private(set) var pendingQuestionsByThreadKey: [UUID: PendingQuestionsRequest] = [:]
     @ObservationIgnored private var activeDemoTasks: [UUID: Task<Void, Never>] = [:]
 
     init(itemsByThreadID: [UUID: [ConversationItem]] = [:]) {
@@ -28,12 +29,17 @@ final class ConversationStore {
         pendingApprovalByThreadKey[key(for: threadID)]
     }
 
+    func pendingQuestions(for threadID: UUID?) -> PendingQuestionsRequest? {
+        pendingQuestionsByThreadKey[key(for: threadID)]
+    }
+
     func clearDraft() {
         let draftKey = Self.draftThreadKey
         activeDemoTasks[draftKey]?.cancel()
         activeDemoTasks[draftKey] = nil
         activeStreamingRunIDByThreadKey[draftKey] = nil
         pendingApprovalByThreadKey[draftKey] = nil
+        pendingQuestionsByThreadKey[draftKey] = nil
         itemsByThreadID[draftKey] = []
     }
 
@@ -43,6 +49,7 @@ final class ConversationStore {
         activeDemoTasks[storageKey] = nil
         activeStreamingRunIDByThreadKey[storageKey] = nil
         pendingApprovalByThreadKey[storageKey] = nil
+        pendingQuestionsByThreadKey[storageKey] = nil
         settleInFlightItems(in: storageKey)
     }
 
@@ -54,6 +61,7 @@ final class ConversationStore {
         let storageKey = key(for: threadID)
         activeDemoTasks[storageKey]?.cancel()
         pendingApprovalByThreadKey[storageKey] = nil
+        pendingQuestionsByThreadKey[storageKey] = nil
         settleInFlightItems(in: storageKey)
 
         let userItem = UserMessageItem(text: trimmed, isNewlySent: true)
@@ -61,6 +69,20 @@ final class ConversationStore {
 
         let runID = UUID()
         activeStreamingRunIDByThreadKey[storageKey] = runID
+
+        if PendingQuestionsRequest.matchesDemoKeyword(in: trimmed) {
+            let task = Task { [weak self] in
+                guard let self else { return }
+                defer {
+                    if self.activeStreamingRunIDByThreadKey[storageKey] == runID {
+                        self.activeStreamingRunIDByThreadKey[storageKey] = nil
+                    }
+                }
+                await self.runDemoQuestionsRequest(in: storageKey)
+            }
+            activeDemoTasks[storageKey] = task
+            return userItem.id
+        }
 
         if let demoApprovalKind = ApprovalDemoKind.match(in: trimmed) {
             let task = Task { [weak self] in
@@ -120,6 +142,74 @@ final class ConversationStore {
         activeDemoTasks[storageKey] = task
     }
 
+    func submitQuestions(_ answerGroups: [AskQuestionAnswerGroup], in threadID: UUID?) {
+        let storageKey = key(for: threadID)
+        guard pendingQuestionsByThreadKey.removeValue(forKey: storageKey) != nil else {
+            return
+        }
+
+        activeDemoTasks[storageKey]?.cancel()
+        settleInFlightItems(in: storageKey)
+
+        let countLabel = answerGroups.count == 1 ? "1 question" : "\(answerGroups.count) questions"
+        append(
+            .toolCall(
+                ToolCallItem(
+                    phase: .succeeded,
+                    runningHeadlineKey: "tool.ask_questions_running",
+                    finishedHeadlineKey: "tool.ask_questions_succeeded",
+                    detail: countLabel,
+                    body: .askQuestions(groups: answerGroups),
+                    isNewlyArrived: true
+                )
+            ),
+            to: storageKey
+        )
+
+        let runID = UUID()
+        activeStreamingRunIDByThreadKey[storageKey] = runID
+        let task = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.activeStreamingRunIDByThreadKey[storageKey] == runID {
+                    self.activeStreamingRunIDByThreadKey[storageKey] = nil
+                }
+            }
+            let answeredCount = answerGroups.filter { !$0.answers.isEmpty }.count
+            let reply = answeredCount > 0
+                ? "Thanks — recorded your answers across **\(answeredCount)/\(answerGroups.count)** questions. Tap the `Asked` card above anytime to review them."
+                : "Received your submission with no selected options. Proceeding with the default setup."
+            await self.streamShortReply(reply, in: storageKey)
+        }
+        activeDemoTasks[storageKey] = task
+    }
+
+    func skipQuestions(in threadID: UUID?) {
+        let storageKey = key(for: threadID)
+        guard pendingQuestionsByThreadKey.removeValue(forKey: storageKey) != nil else {
+            return
+        }
+
+        activeDemoTasks[storageKey]?.cancel()
+        settleInFlightItems(in: storageKey)
+
+        let runID = UUID()
+        activeStreamingRunIDByThreadKey[storageKey] = runID
+        let task = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.activeStreamingRunIDByThreadKey[storageKey] == runID {
+                    self.activeStreamingRunIDByThreadKey[storageKey] = nil
+                }
+            }
+            await self.streamShortReply(
+                "Skipped the questions — I will proceed with sensible defaults and you can adjust anytime.",
+                in: storageKey
+            )
+        }
+        activeDemoTasks[storageKey] = task
+    }
+
     private func key(for threadID: UUID?) -> UUID {
         threadID ?? Self.draftThreadKey
     }
@@ -168,6 +258,74 @@ final class ConversationStore {
 
         if didChange {
             itemsByThreadID[storageKey] = list
+        }
+    }
+
+    // MARK: - Demo Questions Flow
+
+    private func runDemoQuestionsRequest(in storageKey: UUID) async {
+        try? await Task.sleep(for: .milliseconds(220))
+        guard !Task.isCancelled else { return }
+
+        let thoughtID = UUID()
+        append(
+            .thought(
+                ThoughtItem(
+                    id: thoughtID,
+                    text: "Before proceeding, I want to clarify a few preferences using a quick multi-step question form.",
+                    isLive: true,
+                    isNewlyArrived: true
+                )
+            ),
+            to: storageKey
+        )
+
+        try? await Task.sleep(for: .milliseconds(220))
+        guard !Task.isCancelled else { return }
+
+        updateItem(id: thoughtID, in: storageKey) { item in
+            if case .thought(var thought) = item {
+                thought.isLive = false
+                item = .thought(thought)
+            }
+        }
+
+        pendingQuestionsByThreadKey[storageKey] = PendingQuestionsRequest.demoSample()
+    }
+
+    private func streamShortReply(_ markdown: String, in storageKey: UUID) async {
+        try? await Task.sleep(for: .milliseconds(160))
+        guard !Task.isCancelled else { return }
+
+        let assistantID = UUID()
+        append(
+            .assistantMessage(
+                AssistantMessageItem(id: assistantID, markdown: "", isStreaming: true)
+            ),
+            to: storageKey
+        )
+
+        let tokens = Self.splitIntoStreamingTokens(markdown)
+        var accumulated = ""
+        for token in tokens {
+            guard !Task.isCancelled else { return }
+            accumulated += token
+            let snapshot = accumulated
+            updateItem(id: assistantID, in: storageKey) { item in
+                if case .assistantMessage(var msg) = item {
+                    msg.markdown = snapshot
+                    item = .assistantMessage(msg)
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(22))
+        }
+
+        guard !Task.isCancelled else { return }
+        updateItem(id: assistantID, in: storageKey) { item in
+            if case .assistantMessage(var msg) = item {
+                msg.isStreaming = false
+                item = .assistantMessage(msg)
+            }
         }
     }
 

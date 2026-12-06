@@ -56,6 +56,13 @@ func appStringsLocalizedForAllSupportedLocales() throws {
         "approval.title.fetch_web_page",
         "approval.title.use_resource",
         "approval.title.create_automation_daily",
+        "questions.eyebrow",
+        "questions.previous",
+        "questions.next",
+        "questions.skip",
+        "questions.custom_answer_placeholder",
+        "questions.continue",
+        "questions.submit",
         "sidebar.pinned",
         "sidebar.pin_thread",
         "sidebar.unpin_thread",
@@ -684,4 +691,67 @@ func pendingApprovalCardHugsSingleLineShellCommandOnSimulator() async throws {
     )
 
     window.isHidden = true
+}
+
+@Test("QuestionFormState handles single-select, multi-select, custom answers, pagination, and store flow")
+@MainActor
+func pendingQuestionsFormAndStoreFlow() async throws {
+    #expect(PendingQuestionsRequest.matchesDemoKeyword(in: "question") == true)
+    #expect(PendingQuestionsRequest.matchesDemoKeyword(in: "Question please") == true)
+    #expect(PendingQuestionsRequest.matchesDemoKeyword(in: "shell") == false)
+
+    let request = PendingQuestionsRequest.demoSample()
+    var state = QuestionFormState(request: request)
+    #expect(state.currentIndex == 0)
+    #expect(state.canGoPrevious == false)
+    #expect(state.canGoNext == true)
+    #expect(state.isLastQuestion == false)
+
+    state.selectSingleOption("cozy", in: request.questions[0].id)
+    state.selectSingleOption("compact", in: request.questions[0].id)
+    #expect(state.isOptionSelected("cozy", in: request.questions[0]) == false)
+    #expect(state.isOptionSelected("compact", in: request.questions[0]) == true)
+
+    #expect(state.goToNext() == true)
+    #expect(state.direction == .forward)
+    #expect(state.currentIndex == 1)
+    state.toggleMultiOption("approvals", in: request.questions[1].id)
+    state.toggleMultiOption("questions", in: request.questions[1].id)
+    state.setCustomText("Keyboard shortcuts", in: request.questions[1].id)
+    #expect(state.isOptionSelected("approvals", in: request.questions[1]) == true)
+    #expect(state.isOptionSelected("questions", in: request.questions[1]) == true)
+    #expect(state.draft(for: request.questions[1].id).hasCustomAnswer == true)
+
+    state.toggleMultiOption("approvals", in: request.questions[1].id)
+    #expect(state.isOptionSelected("approvals", in: request.questions[1]) == false)
+
+    #expect(state.goToNext() == true)
+    #expect(state.isLastQuestion == true)
+    #expect(state.goToPrevious() == true)
+    #expect(state.direction == .backward)
+    #expect(state.currentIndex == 1)
+
+    let groups = state.buildAnswerGroups()
+    #expect(groups.count == 3)
+    #expect(groups[0].answers == ["Compact"])
+    #expect(groups[1].answers == ["Question Forms", "Keyboard shortcuts"])
+
+    let store = ConversationStore()
+    let threadID = UUID()
+    store.sendMessage("question", in: threadID)
+    for _ in 0..<40 where store.pendingQuestions(for: threadID) == nil {
+        try await Task.sleep(for: .milliseconds(50))
+    }
+
+    #expect(store.pendingQuestions(for: threadID) != nil)
+    #expect(store.isStreaming(for: threadID) == false)
+
+    store.submitQuestions(groups, in: threadID)
+    #expect(store.pendingQuestions(for: threadID) == nil)
+    #expect(store.items(for: threadID).contains(where: {
+        if case .toolCall(let tool) = $0, case .askQuestions(let recorded) = tool.body {
+            return recorded == groups
+        }
+        return false
+    }))
 }
