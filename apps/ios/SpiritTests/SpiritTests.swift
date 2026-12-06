@@ -34,6 +34,7 @@ func appStringsLocalizedForAllSupportedLocales() throws {
         "composer.add",
         "composer.send",
         "composer.abort",
+        "model_picker.search_placeholder",
         "sidebar.pinned",
         "sidebar.pin_thread",
         "sidebar.unpin_thread",
@@ -493,4 +494,46 @@ func sendToTopCompensationCommitsBeforeScrollOnSimulator() async throws {
     )
 
     window.isHidden = true
+}
+
+@Test("ModelPickerStore groups models by provider, filters by model or provider, and updates selection")
+@MainActor
+func modelPickerStoreFilteringAndSelection() {
+    let groups = [
+        ModelProviderGroup(
+            id: "alpha",
+            providerName: "Provider Alpha",
+            models: [
+                ModelOption(id: "alpha/fast", name: "Alpha Fast", providerName: "Provider Alpha"),
+                ModelOption(id: "alpha/deep", name: "Alpha Deep", providerName: "Provider Alpha"),
+            ]
+        ),
+        ModelProviderGroup(
+            id: "beta",
+            providerName: "Provider Beta",
+            models: [
+                ModelOption(id: "beta/core", name: "Beta Core", providerName: "Provider Beta"),
+            ]
+        ),
+    ]
+
+    let store = ModelPickerStore(groups: groups, selectedModelID: "beta/core")
+    #expect(store.selectedModelName == "Beta Core")
+
+    #expect(store.filteredGroups(matching: "   ").count == 2)
+
+    let byModel = store.filteredGroups(matching: "deep")
+    #expect(byModel.count == 1)
+    #expect(byModel.first?.providerName == "Provider Alpha")
+    #expect(byModel.first?.models.map(\.id) == ["alpha/deep"])
+
+    let byProvider = store.filteredGroups(matching: "Alpha")
+    #expect(byProvider.count == 1)
+    #expect(byProvider.first?.models.map(\.id) == ["alpha/fast", "alpha/deep"])
+
+    #expect(store.filteredGroups(matching: "nonexistent").isEmpty)
+
+    store.selectModel("alpha/fast")
+    #expect(store.selectedModelID == "alpha/fast")
+    #expect(store.selectedModelName == "Alpha Fast")
 }
