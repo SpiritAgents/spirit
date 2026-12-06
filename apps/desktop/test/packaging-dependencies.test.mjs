@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
@@ -10,6 +10,8 @@ const require = createRequire(import.meta.url);
 const appBuilderRequire = createRequire(require.resolve("app-builder-lib/package.json"));
 const { FileMatcher } = appBuilderRequire("app-builder-lib/out/fileMatcher");
 const { computeFileSets } = appBuilderRequire("app-builder-lib/out/util/appFileCopier");
+const appBuilderTar = appBuilderRequire("tar");
+const appBuilderTarPkg = appBuilderRequire("tar/package.json");
 const asar = require("@electron/asar");
 
 let fixtureRoot;
@@ -55,4 +57,38 @@ test("Minimatch 11 supports ASAR package creation and extraction", async () => {
   await asar.createPackage(join(fixtureRoot, "app"), output);
 
   assert.equal(asar.extractFile(output, "nested/message.txt").toString(), "minimatch-11-smoke\n");
+});
+
+test("tar 8 supports app-builder archive create and extract round-trips", async () => {
+  assert.ok(
+    appBuilderTarPkg.version.startsWith("8."),
+    `expected tar 8.x, got ${appBuilderTarPkg.version}`,
+  );
+
+  const appRoot = join(fixtureRoot, "app");
+  const archivePath = join(fixtureRoot, "app.tar");
+  const extractDir = join(fixtureRoot, "extracted");
+  await mkdir(extractDir, { recursive: true });
+
+  await appBuilderTar.create(
+    {
+      file: archivePath,
+      portable: true,
+      cwd: appRoot,
+      prefix: "spirit-app",
+    },
+    ["."],
+  );
+
+  await appBuilderTar.extract({
+    file: archivePath,
+    cwd: extractDir,
+    strip: 1,
+  });
+
+  const extractedMain = await readFile(
+    join(extractDir, "dist-electron", "electron", "main.js"),
+    "utf8",
+  );
+  assert.equal(extractedMain, "export {};\n");
 });

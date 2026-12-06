@@ -46,7 +46,7 @@
     "@spiritagent/product": "workspace:*",
     "@spiritagent/provider": "workspace:*",
     "fflate": "0.8.3",
-    "tar": "7.5.22"
+    "tar": "8.1.3"
   },
   "devDependencies": {
     "@spiritagent/agent-core": "workspace:*",
