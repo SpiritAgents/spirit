@@ -1,5 +1,7 @@
 import Foundation
+import SwiftUI
 import Testing
+import UIKit
 @testable import Spirit
 
 @Test("App UI strings are localized for all 10 Spirit locales")
@@ -20,6 +22,7 @@ func appStringsLocalizedForAllSupportedLocales() throws {
         "common.cancel",
         "common.delete",
         "common.save",
+        "common.search",
         "pairing.scan_pairing_code",
         "pairing.skip",
         "conversation.toggle_sidebar",
@@ -30,6 +33,20 @@ func appStringsLocalizedForAllSupportedLocales() throws {
         "sidebar.no_workspace",
         "sidebar.new_thread",
         "settings.title",
+        "settings.general",
+        "settings.general.language",
+        "settings.appearance",
+        "settings.appearance.system",
+        "settings.appearance.light",
+        "settings.appearance.dark",
+        "settings.notifications",
+        "settings.models",
+        "settings.agents",
+        "settings.skills",
+        "settings.rules",
+        "settings.mcps",
+        "settings.hooks",
+        "settings.developer",
     ]
 
     for localization in expectedLocalizations {
@@ -74,4 +91,15 @@ func threadListStoreGroupingAndActions() {
     store.deleteThread(threadID: t1.id)
     #expect(store.selectedThreadID == nil)
     #expect(store.threads.contains(where: { $0.id == t1.id }) == false)
+}
+
+@Test("AppAppearance maps system, light, and dark to expected SwiftUI and UIKit styles")
+func appAppearanceStyleMappings() {
+    #expect(AppAppearance.allCases == [.system, .light, .dark])
+    #expect(AppAppearance.system.colorScheme == nil)
+    #expect(AppAppearance.system.userInterfaceStyle == .unspecified)
+    #expect(AppAppearance.light.colorScheme == .light)
+    #expect(AppAppearance.light.userInterfaceStyle == .light)
+    #expect(AppAppearance.dark.colorScheme == .dark)
+    #expect(AppAppearance.dark.userInterfaceStyle == .dark)
 }
