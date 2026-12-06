@@ -194,7 +194,7 @@ fn default_approval_level() -> String {
 }
 
 /// Canonical approval levels shown in CLI help / unknown-value errors.
-pub const APPROVAL_LEVELS: [&str; 3] = ["default", "auto-approval", "bypass-approval"];
+pub const APPROVAL_LEVELS: [&str; 2] = ["default", "bypass-approval"];
 
 pub fn available_approval_levels_csv() -> String {
     APPROVAL_LEVELS.join(", ")
@@ -209,7 +209,6 @@ pub fn normalize_approval_level(value: &str) -> String {
 pub fn parse_approval_level_strict(value: &str) -> Option<String> {
     match value.trim() {
         "default" => Some("default".to_string()),
-        "auto-approval" => Some("auto-approval".to_string()),
         "bypass-approval" => Some("bypass-approval".to_string()),
         _ => None,
     }
@@ -472,10 +471,6 @@ mod tests {
             Some("default")
         );
         assert_eq!(
-            parse_approval_level_strict("auto-approval").as_deref(),
-            Some("auto-approval")
-        );
-        assert_eq!(
             parse_approval_level_strict("bypass-approval").as_deref(),
             Some("bypass-approval")
         );
@@ -486,19 +481,18 @@ mod tests {
         assert_eq!(parse_approval_level_strict("bogus"), None);
         assert_eq!(parse_approval_level_strict(""), None);
         assert_eq!(parse_approval_level_strict("auto"), None);
+        assert_eq!(parse_approval_level_strict("auto-approval"), None);
     }
 
     #[test]
     fn available_approval_levels_csv_uses_comma_space() {
-        assert_eq!(
-            available_approval_levels_csv(),
-            "default, auto-approval, bypass-approval"
-        );
+        assert_eq!(available_approval_levels_csv(), "default, bypass-approval");
     }
 
     #[test]
     fn normalize_approval_level_falls_back_unknown_to_default() {
         assert_eq!(normalize_approval_level("nope"), "default");
+        assert_eq!(normalize_approval_level("auto-approval"), "default");
     }
 
     #[test]

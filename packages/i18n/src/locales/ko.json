@@ -938,7 +938,6 @@
     "slashCommand": "슬래시 명령",
     "addContext": "컨텍스트 추가",
     "approvalDefault": "기본 승인",
-    "approvalAuto": "자동 승인",
     "approvalBypass": "승인 우회",
     "approvalLevel": "승인 수준",
     "selectBranch": "브랜치 선택",

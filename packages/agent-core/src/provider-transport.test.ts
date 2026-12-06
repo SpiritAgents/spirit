@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type {
-  ProviderChatCapability,
-  ProviderJsonSchemaCapability,
-  ProviderTurnRequest,
-  ResolvedModelProfile,
-} from "@spiritagent/provider";
-import { createProviderAutoApprovalReviewer } from "./host-bridge/cli-auto-approval-review.js";
+import type { ProviderChatCapability, ProviderTurnRequest } from "@spiritagent/provider";
 import type { LlmMessage, LlmStreamEvent } from "./ports.js";
 import {
   compactHistoryWithProviderChat,
@@ -208,7 +202,7 @@ describe("ProviderContractLlmTransport and neutral history", () => {
     ).rejects.toThrow("Compaction cancelled");
   });
 
-  it("exports neutral history with audio and PDF parts and runs auto-approval review without plaintext API key", async () => {
+  it("exports neutral history with audio and PDF parts", () => {
     const exported = exportNeutralHistory([
       {
         role: "user",
@@ -220,32 +214,6 @@ describe("ProviderContractLlmTransport and neutral history", () => {
       },
     ]);
     expect(exported).toHaveLength(1);
-
-    const fakeJsonSchema: ProviderJsonSchemaCapability = {
-      async generate() {
-        return { value: { allow: true, reason: "Read-only inspection command" } };
-      },
-    };
-    const profile: ResolvedModelProfile = {
-      name: "demo-1",
-      capabilities: ["languageModel"],
-      source: "catalog",
-    };
-    const reviewer = createProviderAutoApprovalReviewer({
-      jsonSchema: fakeJsonSchema,
-      modelName: "demo-1",
-      providerDisplayName: "Demo Provider",
-      profile,
-    });
-    const review = await reviewer({
-      toolName: "read_file",
-      argumentsJson: '{"path":"README.md"}',
-      hostApprovalContext: {
-        kind: "tool",
-        request: { kind: "read_path", operation: "read_file", path: "README.md" },
-      },
-    });
-    expect(review).toEqual({ allow: true, reason: "Read-only inspection command" });
   });
 
   it("compactHistoryWithProviderChat preserves tool calls, tool results, and media, and throws on empty summary", async () => {

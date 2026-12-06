@@ -41,7 +41,7 @@ export function mapPendingAuxState(
 }
 
 function normalizeAutomationApprovalLevel(level: string): ApprovalLevel {
-  return level === "auto-approval" || level === "bypass-approval" ? level : "default";
+  return level === "bypass-approval" ? level : "default";
 }
 
 export function mapPendingToolApproval(input: {
@@ -51,7 +51,6 @@ export function mapPendingToolApproval(input: {
   prompt: ToolApprovalPrompt;
   rememberTarget?: PermissionMemoryTarget;
   subagentSessionId?: string;
-  autoReviewBlockReason?: string;
 }): PendingToolApprovalSnapshot {
   const view = buildApprovalPromptView(input.prompt, input.toolName, i18n.t);
   // A hook gate replaces the host prompt but keeps the shell reason as the card title.
@@ -92,9 +91,6 @@ export function mapPendingToolApproval(input: {
     ...(input.rememberTarget !== undefined ? { rememberTarget: input.rememberTarget } : {}),
     ...(typeof input.subagentSessionId === "string" && input.subagentSessionId.trim()
       ? { subagentSessionId: input.subagentSessionId.trim() }
-      : {}),
-    ...(typeof input.autoReviewBlockReason === "string" && input.autoReviewBlockReason.trim()
-      ? { autoReviewBlockReason: input.autoReviewBlockReason.trim() }
       : {}),
   };
 }

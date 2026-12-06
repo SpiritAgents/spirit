@@ -797,12 +797,7 @@ export class DesktopRuntimeEventOrchestrator {
             toolName: approval.toolName,
             phase: "pending-approval",
             headline: approvalSummary.headline,
-            detailLines: [
-              buildApprovalPromptView(approval.prompt, approval.toolName, i18n.t).body,
-              ...(approval.autoReviewBlockReason?.trim()
-                ? [approval.autoReviewBlockReason.trim()]
-                : []),
-            ],
+            detailLines: [buildApprovalPromptView(approval.prompt, approval.toolName, i18n.t).body],
             argsExcerpt: JSON.stringify(approval.request, null, 2),
             ...(fileToolDiffArgumentsJson ? { fileToolDiffArgumentsJson } : {}),
           },

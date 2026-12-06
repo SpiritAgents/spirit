@@ -103,8 +103,7 @@ pub(crate) fn next_optional_cycle_value(
     }
 }
 
-pub(crate) const APPROVAL_LEVEL_OPTIONS: [&str; 3] =
-    ["default", "auto-approval", "bypass-approval"];
+pub(crate) const APPROVAL_LEVEL_OPTIONS: [&str; 2] = ["default", "bypass-approval"];
 pub(crate) const TUI_MODE_OPTIONS: [&str; 2] = [
     crate::ports::TUI_MODE_INLINE,
     crate::ports::TUI_MODE_FULLSCREEN,
@@ -120,8 +119,7 @@ pub(crate) fn tui_mode_picker_index(current: &str) -> usize {
 
 pub(crate) fn approval_level_picker_index(current: &str) -> usize {
     match crate::ports::normalize_approval_level(current).as_str() {
-        "bypass-approval" => 2,
-        "auto-approval" => 1,
+        "bypass-approval" => 1,
         _ => 0,
     }
 }

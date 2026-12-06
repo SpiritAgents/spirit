@@ -60,7 +60,6 @@ import {
 } from "@spiritagent/agent-core";
 import {
   HostToolExecutorProxy,
-  createProviderAutoApprovalReviewer,
   type LocalHostToolService,
   type LspHostBindings,
 } from "@spiritagent/agent-core/host-bridge";
@@ -1109,12 +1108,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
 
     const sharedBaseOptions: Omit<
       AgentRuntimeOptions<ProviderRuntimeConfig, LlmToolAgentState, JsonValue>,
-      | "config"
-      | "llmTransport"
-      | "generateImage"
-      | "generateVideo"
-      | "reviewToolApproval"
-      | "onEvent"
+      "config" | "llmTransport" | "generateImage" | "generateVideo" | "onEvent"
     > = {
       toolExecutor,
       createToolAgentState,
@@ -1170,7 +1164,6 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
         resolveSubagentTranscriptFilePath(spiritDataDir, sessionId, subagentSessionId),
       persistToolOutputArchive: async (input) =>
         persistToolOutputArchive(spiritDataDir, { ...input, sessionId }),
-      getApprovalLevel: () => currentApprovalLevel,
       bootstrapSubagentWorkspace: createSubagentWorkspaceBootstrap({
         parentWorkspaceRoot: workspaceRoot,
         buildScopedRuntime: async (scopedRoot) => {
@@ -1339,32 +1332,6 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
             summaryText: summary,
           };
         },
-        ...(extensionBinding
-          ? {
-              reviewToolApproval: createProviderAutoApprovalReviewer({
-                jsonSchema: {
-                  generate: (req) =>
-                    providerRuntime.registry.generateJsonSchema(extensionBinding.config, {
-                      instanceId: extensionBinding.instanceId,
-                      modelName: req.model.name,
-                      purpose: req.purpose,
-                      ...(req.system ? { system: req.system } : {}),
-                      messages: req.messages,
-                      schemaName: req.schemaName,
-                      schema: req.schema,
-                      ...(req.maxOutputTokens !== undefined
-                        ? { maxOutputTokens: req.maxOutputTokens }
-                        : {}),
-                      knobsOverride: {},
-                      signal: req.signal,
-                    }),
-                },
-                modelName: extensionBinding.modelName,
-                providerDisplayName: extensionBinding.defaultDisplayName,
-                profile: extensionBinding.profile,
-              }),
-            }
-          : {}),
         onEvent: (event) => {
           if (
             event.kind === "tool-execution-finished" &&

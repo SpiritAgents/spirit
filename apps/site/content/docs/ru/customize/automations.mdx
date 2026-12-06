@@ -24,7 +24,7 @@ description: Задачи по расписанию (ежечасно, ежед�
 Сохраняемые поля определения включают:
 
 - **Задача и область** — `title`, `overview` (инструкции для запуска) и `workspaceRoot`
-- **Модель и подтверждения** — `modelRef`, необязательные `reasoningEffort` или `effort` и `approvalLevel` (`default`, `auto-approval` или `bypass-approval`)
+- **Модель и подтверждения** — `modelRef`, необязательные `reasoningEffort` или `effort` и `approvalLevel` (`default` или `bypass-approval`)
 - **Триггер и статус** — `trigger` (расписание по времени или `kind`, `config`, `label` и контрольная точка провайдера `state` для триггера расширения), `enabled`, `lastFiredAtUnixMs` и `triggerError` (последняя ошибка опроса провайдера)
 
 Каждая запись в `runs` фиксирует `id`, `sessionId` (ID сессии запуска; эта сессия хранится в базе данных сессий, как и любая другая), `status` (`running`, `blocked`, `completed` или `failed`), временные метки, необязательный `triggerEventId` (для дедупликации событий провайдера) и любую `error`. Запуски, всё ещё помеченные как `running` при выходе из приложения, помечаются как `failed` при следующем запуске.

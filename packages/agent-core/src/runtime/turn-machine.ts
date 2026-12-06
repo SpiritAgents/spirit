@@ -19,10 +19,6 @@ import {
 import { isExecuteToolRequest } from "../code-mode.js";
 import { emitContextUsageUpdated } from "./context-usage.js";
 import {
-  applyAutoReviewToApprovalGate,
-  prefetchAutoReviewsForToolCalls,
-} from "./auto-approval-integration.js";
-import {
   hookDeniedToolOutput,
   postHookToolInputFromPreGate,
   resolveDescribedApprovalGate,
@@ -413,16 +409,6 @@ export async function processToolCalls<Config, State, ToolRequest>(
   const remaining = [...calls];
 
   persistAssistantToolCalls(runtime, state, calls);
-  prefetchAutoReviewsForToolCalls({
-    calls,
-    approvalLevel: runtime.options.getApprovalLevel?.(),
-    reviewToolApproval: runtime.options.reviewToolApproval,
-    toolDefinitions: runtime.options.toolExecutor.toolDefinitionsJson(),
-    reviewCache: turn.autoReviewCache,
-    requestFromFunctionCall: (name, argumentsJson) =>
-      runtime.options.toolExecutor.requestFromFunctionCall(name, argumentsJson),
-    authorize: (request) => runtime.options.toolExecutor.authorize(request),
-  });
 
   while (remaining.length > 0) {
     const call = remaining.shift();
@@ -497,19 +483,7 @@ export async function processToolCalls<Config, State, ToolRequest>(
       currentState = runtime.options.appendToolResultMessage(currentState, call.id, output);
       continue;
     }
-    const initialGate = gateResolution?.kind === "needs-approval" ? gateResolution.gate : null;
-    const approvalGate = initialGate
-      ? await applyAutoReviewToApprovalGate(
-          runtime.options.getApprovalLevel?.(),
-          runtime.options.reviewToolApproval,
-          runtime.options.toolExecutor.toolDefinitionsJson(),
-          call,
-          initialGate,
-          preGate,
-          call.id,
-          turn.autoReviewCache,
-        )
-      : null;
+    const approvalGate = gateResolution?.kind === "needs-approval" ? gateResolution.gate : null;
     if (approvalGate) {
       const approval = createApproval(
         approvalGate.prompt,
@@ -517,7 +491,6 @@ export async function processToolCalls<Config, State, ToolRequest>(
         call.id,
         call.name,
         approvalGate.rememberTarget,
-        approvalGate.autoReviewBlockReason,
       );
       runtime.pendingApproval = {
         requestId: approval.requestId,
@@ -527,9 +500,6 @@ export async function processToolCalls<Config, State, ToolRequest>(
         prompt: approvalGate.prompt,
         ...(approvalGate.rememberTarget !== undefined
           ? { rememberTarget: approvalGate.rememberTarget }
-          : {}),
-        ...(approvalGate.autoReviewBlockReason !== undefined
-          ? { autoReviewBlockReason: approvalGate.autoReviewBlockReason }
           : {}),
         toolCallId: call.id,
         toolName: call.name,
@@ -799,16 +769,6 @@ export async function processToolCallsAsync<Config, State, ToolRequest>(
   const remaining = [...calls];
 
   persistAssistantToolCalls(runtime, state, calls);
-  prefetchAutoReviewsForToolCalls({
-    calls,
-    approvalLevel: runtime.options.getApprovalLevel?.(),
-    reviewToolApproval: runtime.options.reviewToolApproval,
-    toolDefinitions: runtime.options.toolExecutor.toolDefinitionsJson(),
-    reviewCache: turn.autoReviewCache,
-    requestFromFunctionCall: (name, argumentsJson) =>
-      runtime.options.toolExecutor.requestFromFunctionCall(name, argumentsJson),
-    authorize: (request) => runtime.options.toolExecutor.authorize(request),
-  });
 
   while (remaining.length > 0) {
     const call = remaining.shift();
@@ -1142,19 +1102,7 @@ export async function processToolCallsAsync<Config, State, ToolRequest>(
       }
       continue;
     }
-    const initialGate = gateResolution?.kind === "needs-approval" ? gateResolution.gate : null;
-    const approvalGate = initialGate
-      ? await applyAutoReviewToApprovalGate(
-          runtime.options.getApprovalLevel?.(),
-          runtime.options.reviewToolApproval,
-          runtime.options.toolExecutor.toolDefinitionsJson(),
-          call,
-          initialGate,
-          preGate,
-          call.id,
-          turn.autoReviewCache,
-        )
-      : null;
+    const approvalGate = gateResolution?.kind === "needs-approval" ? gateResolution.gate : null;
     if (approvalGate) {
       // Approval is single-slot: in parallel tool calls, a call whose arguments complete later
       // (typically shell) may already occupy the slot via the early-stream path. Never overwrite
@@ -1173,7 +1121,6 @@ export async function processToolCallsAsync<Config, State, ToolRequest>(
         call.id,
         call.name,
         approvalGate.rememberTarget,
-        approvalGate.autoReviewBlockReason,
       );
       runtime.pendingApproval = {
         requestId: approval.requestId,
@@ -1183,9 +1130,6 @@ export async function processToolCallsAsync<Config, State, ToolRequest>(
         prompt: approvalGate.prompt,
         ...(approvalGate.rememberTarget !== undefined
           ? { rememberTarget: approvalGate.rememberTarget }
-          : {}),
-        ...(approvalGate.autoReviewBlockReason !== undefined
-          ? { autoReviewBlockReason: approvalGate.autoReviewBlockReason }
           : {}),
         toolCallId: call.id,
         toolName: call.name,
@@ -1630,19 +1574,7 @@ async function runEarlyToolExecution<Config, State, ToolRequest>(
     // Defer to the formal path, which re-authorizes and commits the permission-rule denial.
     return { kind: "deferred", reason: "authorization-error", preGate };
   }
-  const initialGate = gateResolution?.kind === "needs-approval" ? gateResolution.gate : null;
-  const approvalGate = initialGate
-    ? await applyAutoReviewToApprovalGate(
-        runtime.options.getApprovalLevel?.(),
-        runtime.options.reviewToolApproval,
-        runtime.options.toolExecutor.toolDefinitionsJson(),
-        call,
-        initialGate,
-        preGate,
-        call.id,
-        context?.turn.autoReviewCache,
-      )
-    : null;
+  const approvalGate = gateResolution?.kind === "needs-approval" ? gateResolution.gate : null;
 
   if (approvalGate) {
     if (!context) {
@@ -1662,9 +1594,6 @@ async function runEarlyToolExecution<Config, State, ToolRequest>(
       prompt: approvalGate.prompt,
       ...(approvalGate.rememberTarget !== undefined
         ? { rememberTarget: approvalGate.rememberTarget }
-        : {}),
-      ...(approvalGate.autoReviewBlockReason !== undefined
-        ? { autoReviewBlockReason: approvalGate.autoReviewBlockReason }
         : {}),
       toolCallId: call.id,
       toolName: call.name,
@@ -1888,7 +1817,6 @@ function showEarlyStreamApproval<Config, State, ToolRequest>(
     item.toolCallId,
     item.toolName,
     item.rememberTarget,
-    item.autoReviewBlockReason,
   );
   runtime.pendingApproval = {
     requestId: approval.requestId,
@@ -1898,9 +1826,6 @@ function showEarlyStreamApproval<Config, State, ToolRequest>(
     request: item.request,
     prompt: item.prompt,
     ...(item.rememberTarget !== undefined ? { rememberTarget: item.rememberTarget } : {}),
-    ...(item.autoReviewBlockReason !== undefined
-      ? { autoReviewBlockReason: item.autoReviewBlockReason }
-      : {}),
     toolCallId: item.toolCallId,
     toolName: item.toolName,
     argumentsJson: item.argumentsJson,
@@ -2079,14 +2004,12 @@ function createApproval<ToolRequest>(
   toolCallId: string,
   toolName: string,
   rememberTarget: PermissionMemoryTarget | undefined,
-  autoReviewBlockReason?: string,
 ): RuntimePendingApproval<ToolRequest> & { requestId: string } {
   return {
     requestId: crypto.randomUUID(),
     prompt,
     request,
     ...(rememberTarget !== undefined ? { rememberTarget } : {}),
-    ...(autoReviewBlockReason !== undefined ? { autoReviewBlockReason } : {}),
     toolCallId,
     toolName,
   };

@@ -938,7 +938,6 @@
     "slashCommand": "スラッシュコマンド",
     "addContext": "コンテキストを追加",
     "approvalDefault": "デフォルト承認",
-    "approvalAuto": "自動承認",
     "approvalBypass": "承認スキップ",
     "approvalLevel": "承認レベル",
     "selectBranch": "ブランチを選択",

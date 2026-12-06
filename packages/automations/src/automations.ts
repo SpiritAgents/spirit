@@ -10,10 +10,10 @@ import type { EffortToken } from "@spiritagent/provider";
 import { parseModelRef, type ModelRef } from "@spiritagent/config";
 import { serializeByPath, writeJsonAtomic } from "@spiritagent/config/atomic-file";
 
-type ApprovalLevel = "default" | "auto-approval" | "bypass-approval";
+type ApprovalLevel = "default" | "bypass-approval";
 
 function normalizeApprovalLevel(value: unknown): ApprovalLevel {
-  return value === "auto-approval" || value === "bypass-approval" ? value : "default";
+  return value === "bypass-approval" ? value : "default";
 }
 
 export type HostAutomationWeekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;

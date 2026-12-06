@@ -5,7 +5,7 @@ import { parseLazyToolGatewayArguments } from "./parse.js";
 import { LAZY_TOOL_PROVIDER_MCP } from "./types.js";
 import type { LazyToolGatewayToolRequest } from "./types.js";
 
-export type LazyToolGatewayApprovalLevel = "default" | "auto-approval" | "bypass-approval";
+export type LazyToolGatewayApprovalLevel = "default" | "bypass-approval";
 
 export function mcpToolCallSkipsApproval(
   annotations: McpToolApprovalAnnotations | undefined,

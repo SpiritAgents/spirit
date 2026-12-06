@@ -33,7 +33,7 @@ export type {
   StoredSessionTitleSource,
 } from "@spiritagent/api/stored-sessions";
 
-export type StoredSessionApprovalLevel = "default" | "auto-approval" | "bypass-approval";
+export type StoredSessionApprovalLevel = "default" | "bypass-approval";
 
 export interface StoredSession {
   id: string;

@@ -570,7 +570,7 @@ export interface ChatArchive {
   llmHistory: Array<StoredLlmMessageArchiveEntry | LegacyLlmMessageArchiveEntry>;
   subagentSessions?: SubagentSessionArchiveEntry[];
   loopEnabled?: boolean;
-  approvalLevel?: "default" | "auto-approval" | "bypass-approval";
+  approvalLevel?: "default" | "bypass-approval";
   /** Canonical path -> SHA-256 map of nested AGENTS.md files already notified in this uncompacted context. */
   nestedAgentsSeen?: Record<string, string>;
 }

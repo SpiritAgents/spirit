@@ -60,7 +60,7 @@ test("buildApprovalPromptText renders the automation schedule and approval level
         kind: "create_automation",
         title: "Nightly sweep",
         trigger: { kind: "time", schedule: { kind: "weekly", weekday: 1, hour: 9, minute: 0 } },
-        approvalLevel: "auto-approval",
+        approvalLevel: "bypass-approval",
         overview: "Check CI status and summarize failures.",
         overviewChars: 88,
       },
@@ -69,7 +69,7 @@ test("buildApprovalPromptText renders the automation schedule and approval level
   );
   assert.equal(
     body,
-    "High-risk tool call: Create automation\nTitle: Nightly sweep\nSchedule: Weekly Mon 09:00\nRun approval: Auto-approval\nOverview length: 88 characters",
+    "High-risk tool call: Create automation\nTitle: Nightly sweep\nSchedule: Weekly Mon 09:00\nRun approval: Bypass approval\nOverview length: 88 characters",
   );
 });
 

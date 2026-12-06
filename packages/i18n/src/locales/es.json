@@ -938,7 +938,6 @@
     "slashCommand": "Comando slash",
     "addContext": "Añadir contexto",
     "approvalDefault": "Aprobación por defecto",
-    "approvalAuto": "Aprobación automática",
     "approvalBypass": "Omitir aprobación",
     "approvalLevel": "Nivel de aprobación",
     "selectBranch": "Seleccionar rama",

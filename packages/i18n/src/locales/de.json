@@ -938,7 +938,6 @@
     "slashCommand": "Slash-Befehl",
     "addContext": "Kontext hinzufügen",
     "approvalDefault": "Standardgenehmigung",
-    "approvalAuto": "Automatische Genehmigung",
     "approvalBypass": "Genehmigung umgehen",
     "approvalLevel": "Genehmigungsstufe",
     "selectBranch": "Branch auswählen",

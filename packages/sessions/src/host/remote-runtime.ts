@@ -71,7 +71,7 @@ interface RemoteDesktopRuntimeInput {
   modelRef: ModelRef;
   agentMode: "agent" | "plan" | "ask" | "debug";
   archive: ChatArchive;
-  approvalLevel: "default" | "auto-approval" | "bypass-approval";
+  approvalLevel: "default" | "bypass-approval";
   /** Current web tool toggles; pushed on attach so reused daemon sessions re-sync with config.json. */
   webToolExposure?: { webFetchEnabled: boolean };
   /** Title of a session the daemon creates; an existing session keeps its own. */
@@ -1428,7 +1428,7 @@ export async function exportRemoteDesktopState(runtime: unknown): Promise<
 
 export async function setRemoteDesktopApprovalLevel(
   runtime: unknown,
-  approvalLevel: "default" | "auto-approval" | "bypass-approval",
+  approvalLevel: "default" | "bypass-approval",
 ): Promise<boolean> {
   if (!(runtime instanceof RemoteDesktopRuntime)) {
     return false;

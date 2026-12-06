@@ -364,16 +364,16 @@ fn footer_prioritizes_the_move_background_hint_after_a_long_running_tool() {
 }
 
 #[test]
-fn footer_auto_approval_uses_default_footer_style() {
+fn footer_default_approval_uses_default_footer_style() {
     let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "welcome"));
-    app.approval_level = "auto-approval".to_string();
+    app.approval_level = "default".to_string();
     let line = build_footer_line(&app, 80);
-    let auto_label = approval_level_label("auto-approval");
+    let default_label = approval_level_label("default");
     let approval_span = line
         .spans
         .iter()
-        .find(|span| span.content.as_ref() == auto_label)
-        .expect("footer contains auto-approval label");
+        .find(|span| span.content.as_ref() == default_label)
+        .expect("footer contains default approval label");
     assert_eq!(approval_span.style, subtle_aux_text_style());
 }
 

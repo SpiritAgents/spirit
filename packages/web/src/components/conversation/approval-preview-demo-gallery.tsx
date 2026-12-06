@@ -144,7 +144,6 @@ function ApprovalPreviewDemoCard({
   const pendingApproval: PendingToolApprovalSnapshot = {
     toolName: view.title,
     prompt: view.body,
-    autoReviewBlockReason: entry.autoReviewBlockReason,
     ...(entry.approval.kind === "lazy_tool_call" &&
     entry.approval.provider === "mcp" &&
     entry.approval.arguments !== undefined
@@ -153,7 +152,6 @@ function ApprovalPreviewDemoCard({
     ...(entry.approval.kind === "create_automation"
       ? {
           automationApprovalLevel:
-            entry.approval.approvalLevel === "auto-approval" ||
             entry.approval.approvalLevel === "bypass-approval"
               ? entry.approval.approvalLevel
               : ("default" as const),

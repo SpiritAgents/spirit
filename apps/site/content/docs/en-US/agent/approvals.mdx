@@ -3,12 +3,11 @@ title: Approvals
 description: Approval levels and the permission allowlist. What allow, ask, and deny mean.
 ---
 
-Every risky tool call can wait for you. {{product.name|mdx}} has three approval levels. Desktop shows them as **Default Approval**, **Auto Approval**, and **Bypass Approval**. The CLI uses `/approval` or `-a`.
+Every risky tool call can wait for you. {{product.name|mdx}} has two approval levels. Desktop shows them as **Default Approval** and **Bypass Approval**. The CLI uses `/approval` or `-a`.
 
 | Level            | Id                | Behavior                                                                                                      |
 | ---------------- | ----------------- | ------------------------------------------------------------------------------------------------------------- |
 | Default Approval | `default`         | You approve file edits, shell, and other high-risk tools yourself.                                            |
-| Auto Approval    | `auto-approval`   | A secondary language model reviews high-risk calls. You are not prompted unless that review (or a hook) asks. |
 | Bypass Approval  | `bypass-approval` | High-risk tools run without the approval prompt. `deny` rules still apply.                                    |
 
 ## Permission allowlist
@@ -82,7 +81,7 @@ The approval prompt offers three choices:
 - **Always Allow** — append an exact-match `allow` rule (the verbatim command or canonical path) to `permission.shell` / `permission.read_file` in config.json. No wildcard inference.
 - **Deny** — refuse, with optional free-text guidance the model reads.
 
-MCP and built-in lazy-gateway tool approvals are one-shot; no remember is offered. Under default and auto-approval, an MCP `tool_call` skips the prompt only when the tool declares `readOnlyHint: true` and `openWorldHint: false`. Missing hints follow the spec defaults (not read-only, open-world) and still ask, as do open-world read-only tools and built-in lazy-gateway calls. Over [ACP](../acp.mdx), "allow always" is session-scoped and persisting to config.json is not exposed; session memory never overrides a `deny` rule.
+MCP and built-in lazy-gateway tool approvals are one-shot; no remember is offered. Under default approval, an MCP `tool_call` skips the prompt only when the tool declares `readOnlyHint: true` and `openWorldHint: false`. Missing hints follow the spec defaults (not read-only, open-world) and still ask, as do open-world read-only tools and built-in lazy-gateway calls. Over [ACP](../acp.mdx), "allow always" is session-scoped and persisting to config.json is not exposed; session memory never overrides a `deny` rule.
 
 ## Hooks tighten, never loosen
 
@@ -96,8 +95,6 @@ MCP and built-in lazy-gateway tool approvals are one-shot; no remember is offere
 - [ask_questions](./ask-questions.mdx)
 - Extension flows that need questions
 - A hook that returns `ask` on `preToolUse`
-
-Auto-approval also cannot override a hook `ask`.
 
 ## Test rules offline
 
@@ -120,6 +117,6 @@ There is no settings UI for rules yet. Edit `config.json` and verify with `spiri
 
 ## When to use which
 
-Stay on **default** until you have seen the agent make a few good edits. Use **auto-approval** when you want speed but still want a second check. Use **bypass** only on a throwaway branch or a task you are watching.
+Stay on **default** until you have seen the agent make a few good edits. Use **bypass** only on a throwaway branch or a task you are watching.
 
-Headless `spirit -p` fails if a call needs approval. Pass `-a auto-approval` or `-a bypass-approval`, or use the TUI. Rules that `allow` run without prompting there too.
+Headless `spirit -p` fails if a call needs approval. Pass `-a bypass-approval`, or use the TUI. Rules that `allow` run without prompting there too.

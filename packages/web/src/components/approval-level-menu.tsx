@@ -1,7 +1,7 @@
 import { ChevronDown } from "@spiritagent/icons/chevron-down";
 import { useState } from "react";
 import type { ApprovalLevel } from "@spiritagent/api/approval-level";
-import { Brain, ShieldBan, ShieldCheck, type LucideIcon } from "lucide-react";
+import { ShieldBan, ShieldCheck, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -28,7 +28,6 @@ type ApprovalLevelMenuProps = {
 
 export const APPROVAL_LEVEL_ICONS: Record<ApprovalLevel, LucideIcon> = {
   default: ShieldCheck,
-  "auto-approval": Brain,
   "bypass-approval": ShieldBan,
 };
 
@@ -62,7 +61,6 @@ export function ApprovalLevelMenu({
   const [menuOpen, setMenuOpen] = useState(false);
   const options = [
     { value: "default" as ApprovalLevel, label: t("composer.approvalDefault") },
-    { value: "auto-approval" as ApprovalLevel, label: t("composer.approvalAuto") },
     { value: "bypass-approval" as ApprovalLevel, label: t("composer.approvalBypass") },
   ];
   const label =

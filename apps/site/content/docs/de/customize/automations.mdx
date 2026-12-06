@@ -24,7 +24,7 @@ Jede Automatisierung wird in einer eigenen versionierten (`version: 1`) JSON-Dat
 Gespeicherte Definitionsfelder umfassen:
 
 - **Aufgabe und Bereich** – `title`, `overview` (Anweisungen für den Lauf) und `workspaceRoot`
-- **Modell und Genehmigungen** – `modelRef`, optional `reasoningEffort` oder `effort` sowie `approvalLevel` (`default`, `auto-approval` oder `bypass-approval`)
+- **Modell und Genehmigungen** – `modelRef`, optional `reasoningEffort` oder `effort` sowie `approvalLevel` (`default` oder `bypass-approval`)
 - **Auslöser und Status** – `trigger` (Zeitplan oder Erweiterungsauslöser mit `kind`, `config`, `label` und Anbieter-Checkpoint `state`), `enabled`, `lastFiredAtUnixMs` und `triggerError` (letzter Polling-Fehler des Anbieters)
 
 Jeder Eintrag in `runs` erfasst `id`, `sessionId` (die ID der Sitzung des Laufs, die wie jede andere Sitzung in der Sitzungsdatenbank gespeichert wird), `status` (`running`, `blocked`, `completed` oder `failed`), Zeitstempel, optional `triggerEventId` (zur Deduplizierung von Anbieterereignissen) und etwaige `error`-Meldungen. Läufe, die beim Beenden der App noch als `running` markiert sind, werden beim nächsten Start als `failed` markiert.

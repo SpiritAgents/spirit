@@ -18,7 +18,6 @@ import type { PendingQuestionsSnapshot } from "@/types";
 export type ApprovalPreviewDemoEntry = {
   toolName: string;
   approval: ToolApprovalRequest;
-  autoReviewBlockReason: string;
   rememberTarget?: PermissionMemoryTarget;
   /** When set, the card renders as a hook-gated approval carrying the structured request. */
   hookMessage?: string;
@@ -71,10 +70,6 @@ export function buildApprovalPreviewDemoQuestions(): PendingQuestionsSnapshot {
     },
   };
 }
-
-/** Shared placeholder reason so every demo card previews the blocked-by-auto-review row. */
-const DEMO_AUTO_REVIEW_BLOCK_REASON =
-  "Auto-review could not prove this call is read-only, so a manual decision is required.";
 
 const DEMO_SHELL_SIMPLE_COMMAND = "cat README.md | head -50";
 
@@ -265,7 +260,6 @@ approvals show the file content itself.
 
 - The conversation tool cards keep their existing diff treatment.
 - Ask-questions forms are out of scope.
-- No changes to the auto-review model prompts.
 
 ## Work Items
 
@@ -362,7 +356,6 @@ export function buildApprovalPreviewDemoEntries(): ApprovalPreviewDemoEntry[] {
         reason: "Preview the top of the README",
         terminal: "zsh",
       },
-      autoReviewBlockReason: DEMO_AUTO_REVIEW_BLOCK_REASON,
       rememberTarget: { kind: "shell", command: DEMO_SHELL_SIMPLE_COMMAND },
     },
     {
@@ -373,8 +366,6 @@ export function buildApprovalPreviewDemoEntries(): ApprovalPreviewDemoEntry[] {
         reason: "Compare JSON output across runtimes",
         terminal: "zsh",
       },
-      autoReviewBlockReason:
-        "Auto-review could not confirm the heredoc boundary handling in this compound command: it embeds a Python script and pipes its output into a Node process, and the reviewer could not prove that no workspace file is modified or sent out along the way, so a manual decision is required.",
       rememberTarget: { kind: "shell", command: DEMO_SHELL_EMBEDDED_COMMAND },
     },
     {
@@ -385,7 +376,6 @@ export function buildApprovalPreviewDemoEntries(): ApprovalPreviewDemoEntry[] {
         reason: "Verify the desktop build",
         terminal: "zsh",
       },
-      autoReviewBlockReason: DEMO_AUTO_REVIEW_BLOCK_REASON,
       rememberTarget: { kind: "shell", command: DEMO_HOOK_SHELL_COMMAND },
       hookMessage: DEMO_HOOK_MESSAGE,
     },
@@ -402,7 +392,6 @@ export function buildApprovalPreviewDemoEntries(): ApprovalPreviewDemoEntry[] {
           "create",
         ),
       },
-      autoReviewBlockReason: DEMO_AUTO_REVIEW_BLOCK_REASON,
     },
     {
       toolName: "edit_file",
@@ -418,7 +407,6 @@ export function buildApprovalPreviewDemoEntries(): ApprovalPreviewDemoEntry[] {
           "update",
         ),
       },
-      autoReviewBlockReason: DEMO_AUTO_REVIEW_BLOCK_REASON,
     },
     {
       toolName: "delete_file",
@@ -432,7 +420,6 @@ export function buildApprovalPreviewDemoEntries(): ApprovalPreviewDemoEntry[] {
           "delete",
         ),
       },
-      autoReviewBlockReason: DEMO_AUTO_REVIEW_BLOCK_REASON,
     },
     {
       toolName: "apply_patch",
@@ -447,7 +434,6 @@ export function buildApprovalPreviewDemoEntries(): ApprovalPreviewDemoEntry[] {
           "create",
         ),
       },
-      autoReviewBlockReason: DEMO_AUTO_REVIEW_BLOCK_REASON,
     },
     {
       toolName: "apply_patch",
@@ -463,7 +449,6 @@ export function buildApprovalPreviewDemoEntries(): ApprovalPreviewDemoEntry[] {
           "update",
         ),
       },
-      autoReviewBlockReason: DEMO_AUTO_REVIEW_BLOCK_REASON,
     },
     {
       toolName: "apply_patch",
@@ -479,7 +464,6 @@ export function buildApprovalPreviewDemoEntries(): ApprovalPreviewDemoEntry[] {
           "update",
         ),
       },
-      autoReviewBlockReason: DEMO_AUTO_REVIEW_BLOCK_REASON,
     },
     {
       toolName: "apply_patch",
@@ -494,7 +478,6 @@ export function buildApprovalPreviewDemoEntries(): ApprovalPreviewDemoEntry[] {
           "delete",
         ),
       },
-      autoReviewBlockReason: DEMO_AUTO_REVIEW_BLOCK_REASON,
     },
     {
       toolName: "create_plan",
@@ -509,7 +492,6 @@ export function buildApprovalPreviewDemoEntries(): ApprovalPreviewDemoEntry[] {
           "create",
         ),
       },
-      autoReviewBlockReason: DEMO_AUTO_REVIEW_BLOCK_REASON,
     },
     {
       toolName: "create_automation",
@@ -521,7 +503,6 @@ export function buildApprovalPreviewDemoEntries(): ApprovalPreviewDemoEntry[] {
         overview: DEMO_AUTOMATION_OVERVIEW,
         overviewChars: [...DEMO_AUTOMATION_OVERVIEW].length,
       },
-      autoReviewBlockReason: DEMO_AUTO_REVIEW_BLOCK_REASON,
     },
     {
       toolName: "create_automation",
@@ -533,16 +514,14 @@ export function buildApprovalPreviewDemoEntries(): ApprovalPreviewDemoEntry[] {
           config: { owner: "SpiritAgents", repo: "spirit", event: "pull_request_created" },
           label: "Repository Activity",
         },
-        approvalLevel: "auto-approval",
+        approvalLevel: "bypass-approval",
         overview: DEMO_AUTOMATION_OVERVIEW,
         overviewChars: [...DEMO_AUTOMATION_OVERVIEW].length,
       },
-      autoReviewBlockReason: DEMO_AUTO_REVIEW_BLOCK_REASON,
     },
     {
       toolName: "web_fetch",
       approval: { kind: "web_fetch", url: `${product.repositoryUrl}/releases` },
-      autoReviewBlockReason: DEMO_AUTO_REVIEW_BLOCK_REASON,
     },
     {
       toolName: "ls",
@@ -553,7 +532,6 @@ export function buildApprovalPreviewDemoEntries(): ApprovalPreviewDemoEntry[] {
         workspaceExternal: true,
         fileContentPreview: { path: DEMO_LS_PATH, content: DEMO_LS_CONTENT },
       },
-      autoReviewBlockReason: DEMO_AUTO_REVIEW_BLOCK_REASON,
       rememberTarget: { kind: "read_file", path: DEMO_LS_PATH },
     },
     {
@@ -565,7 +543,6 @@ export function buildApprovalPreviewDemoEntries(): ApprovalPreviewDemoEntry[] {
         workspaceExternal: true,
         fileContentPreview: { path: DEMO_READ_HOSTS_PATH, content: DEMO_READ_HOSTS_CONTENT },
       },
-      autoReviewBlockReason: DEMO_AUTO_REVIEW_BLOCK_REASON,
       rememberTarget: { kind: "read_file", path: DEMO_READ_HOSTS_PATH },
     },
     {
@@ -577,7 +554,6 @@ export function buildApprovalPreviewDemoEntries(): ApprovalPreviewDemoEntry[] {
         workspaceExternal: true,
         fileContentPreview: { path: DEMO_HOOK_READ_PATH, content: DEMO_HOOK_READ_CONTENT },
       },
-      autoReviewBlockReason: DEMO_AUTO_REVIEW_BLOCK_REASON,
       rememberTarget: { kind: "read_file", path: DEMO_HOOK_READ_PATH },
       hookMessage: DEMO_HOOK_READ_MESSAGE,
     },
@@ -590,12 +566,10 @@ export function buildApprovalPreviewDemoEntries(): ApprovalPreviewDemoEntry[] {
         tool: "search_notes",
         arguments: { query: "approval preview", limit: 5 },
       },
-      autoReviewBlockReason: DEMO_AUTO_REVIEW_BLOCK_REASON,
     },
     {
       toolName: "tool_call",
       approval: { kind: "mcp_access", server: "browser", subject: "https://example.com" },
-      autoReviewBlockReason: DEMO_AUTO_REVIEW_BLOCK_REASON,
     },
   ];
 }

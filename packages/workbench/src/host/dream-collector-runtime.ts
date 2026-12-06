@@ -22,7 +22,7 @@ export interface CreateDreamCollectorRuntimeInput {
   gitBranch: string;
   modelRef: ModelRef;
   dreamSourceSession: HostDreamSourceSessionRef;
-  approvalLevel?: "default" | "auto-approval" | "bypass-approval";
+  approvalLevel?: "default" | "bypass-approval";
 }
 
 export interface DreamCollectorRuntimeHandle {
@@ -38,8 +38,8 @@ export function buildDreamCollectorRemoteCreateInput(input: CreateDreamCollector
     workspaceRoot: input.workspaceRoot,
     modelRef: input.modelRef,
     agentMode: "agent" as const,
-    archive: buildEmptyAutomationArchive(input.approvalLevel ?? "auto-approval"),
-    approvalLevel: input.approvalLevel ?? ("auto-approval" as const),
+    archive: buildEmptyAutomationArchive(input.approvalLevel ?? "default"),
+    approvalLevel: input.approvalLevel ?? ("default" as const),
     sessionKind: "dream-collector" as const,
     dreamScope: {
       workspaceRoot: input.workspaceRoot,

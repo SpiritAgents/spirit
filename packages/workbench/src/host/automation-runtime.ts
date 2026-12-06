@@ -103,7 +103,7 @@ async function handleAutomationWorkspaceCapabilityTrust(
   if (!runtime) {
     return;
   }
-  if (approvalLevel === "bypass-approval" || approvalLevel === "auto-approval") {
+  if (approvalLevel === "bypass-approval") {
     await replyRemoteWorkspaceCapabilityTrust(runtime, requestId, "allowOnce");
     return;
   }

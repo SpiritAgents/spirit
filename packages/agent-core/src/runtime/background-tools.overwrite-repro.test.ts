@@ -119,7 +119,6 @@ test("background slot handoff during commit gap defers late schedules without lo
     compactions: [],
     autoCompactAttempts: 0,
     deferredUserGuidances: [],
-    autoReviewCache: new Map(),
   };
   const state: TestState = { messages: [] };
 

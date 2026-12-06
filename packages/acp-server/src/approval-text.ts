@@ -85,9 +85,6 @@ function approvalRequestText(request: ToolApprovalRequest): string {
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
 function automationApprovalLevelLabel(approvalLevel: string): string {
-  if (approvalLevel === "auto-approval") {
-    return "Auto-approval";
-  }
   if (approvalLevel === "bypass-approval") {
     return "Bypass approval";
   }

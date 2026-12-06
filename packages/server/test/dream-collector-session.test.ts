@@ -64,7 +64,7 @@ describe("dream-collector session", () => {
         spiritDataDir: dataDir,
         sessionId: randomUUID(),
         hostKind: "desktop",
-        approvalLevel: "auto-approval",
+        approvalLevel: "default",
         sessionKind: "dream-collector",
         dreamScope: { workspaceRoot, gitBranch: "main" },
         dreamSourceSession: {
@@ -110,7 +110,7 @@ describe("dream-collector session", () => {
       const created = await manager.createSession({
         workspaceRoot,
         hostKind: "desktop",
-        approvalLevel: "auto-approval",
+        approvalLevel: "default",
         sessionKind: "dream-collector",
         dreamScope: { workspaceRoot, gitBranch: "feature-branch" },
         dreamSourceSession: {

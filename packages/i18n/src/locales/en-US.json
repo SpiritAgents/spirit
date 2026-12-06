@@ -965,7 +965,6 @@
     "slashCommand": "Slash Command",
     "addContext": "Add Context",
     "approvalDefault": "Default Approval",
-    "approvalAuto": "Auto Approval",
     "approvalBypass": "Bypass Approval",
     "approvalLevel": "Approval Level",
     "selectBranch": "Select Branch",

@@ -3,12 +3,11 @@ title: 核准
 description: 核准層級與權限允許清單。allow、ask 與 deny 的意義。
 ---
 
-每個高風險工具呼叫都可以等待您核准。{{product.name|mdx}} 有三個核准層級。Desktop 顯示為 **預設核准**、**自動核准** 和 **略過核准**。CLI 使用 `/approval` 或 `-a`。
+每個高風險工具呼叫都可以等待您核准。{{product.name|mdx}} 有兩個核准層級。Desktop 顯示為 **預設核准** 和 **略過核准**。CLI 使用 `/approval` 或 `-a`。
 
 | 層級     | ID                | 行為                                                                     |
 | -------- | ----------------- | ------------------------------------------------------------------------ |
 | 預設核准 | `default`         | 您自行核准檔案編輯、Shell 及其他高風險工具。                             |
-| 自動核准 | `auto-approval`   | 次要語言模型會審查高風險呼叫。除非該審查（或掛鉤）要求，否則不會提示您。 |
 | 略過核准 | `bypass-approval` | 高風險工具執行時不會顯示核准提示。`deny` 規則仍適用。                    |
 
 ## 權限允許清單
@@ -82,7 +81,7 @@ description: 核准層級與權限允許清單。allow、ask 與 deny 的意義�
 - **永遠允許** — 將一條完全符合的 `allow` 規則（原始命令或正規化路徑）附加到 config.json 中的 `permission.shell` / `permission.read_file`。不會推斷萬用字元。
 - **拒絕** — 拒絕，並可提供模型會閱讀的選填自由文字指引。
 
-MCP 與內建 lazy-gateway 工具的核准皆為一次性；不提供記住選項。在預設與自動核准下，MCP `tool_call` 僅在工具宣告 `readOnlyHint: true` 且 `openWorldHint: false` 時才會跳過提示。缺少這些提示時遵循規格預設值（非唯讀、開放世界），仍會詢問；開放世界的唯讀工具與內建 lazy-gateway 呼叫亦然。透過 [ACP](../acp.mdx) 時，「永遠允許」僅限當前工作階段，且不提供儲存至 config.json 的功能；工作階段記憶永遠不會覆寫 `deny` 規則。
+MCP 與內建 lazy-gateway 工具的核准皆為一次性；不提供記住選項。在預設核准下，MCP `tool_call` 僅在工具宣告 `readOnlyHint: true` 且 `openWorldHint: false` 時才會跳過提示。缺少這些提示時遵循規格預設值（非唯讀、開放世界），仍會詢問；開放世界的唯讀工具與內建 lazy-gateway 呼叫亦然。透過 [ACP](../acp.mdx) 時，「永遠允許」僅限當前工作階段，且不提供儲存至 config.json 的功能；工作階段記憶永遠不會覆寫 `deny` 規則。
 
 ## 掛鉤只會收緊，絕不放寬
 
@@ -96,8 +95,6 @@ MCP 與內建 lazy-gateway 工具的核准皆為一次性；不提供記住選�
 - [ask_questions](./ask-questions.mdx)
 - 需要問題的擴充功能流程
 - 在 `preToolUse` 上傳回 `ask` 的掛鉤
-
-自動核准也無法覆寫掛鉤的 `ask`。
 
 ## 離線測試規則
 
@@ -120,6 +117,6 @@ spirit permission check --read-file ~/.ssh/id_rsa
 
 ## 何時使用哪一種
 
-在您看過智慧體做出幾次好的編輯之前，請保持**預設**。當您想要速度但仍想要二次檢查時，請使用**自動核准**。僅在一次性分支或您正在觀看的任務上使用**略過**。
+在您看過智慧體做出幾次好的編輯之前，請保持**預設**。僅在一次性分支或您正在觀看的任務上使用**略過**。
 
-無頭模式的 `spirit -p` 若呼叫需要核准則會失敗。請傳入 `-a auto-approval` 或 `-a bypass-approval`，或改用 TUI。`allow` 規則在那裡同樣會在不提示的情況下執行。
+無頭模式的 `spirit -p` 若呼叫需要核准則會失敗。請傳入 `-a bypass-approval`，或改用 TUI。`allow` 規則在那裡同樣會在不提示的情況下執行。
