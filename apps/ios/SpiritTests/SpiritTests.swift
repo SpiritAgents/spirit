@@ -244,3 +244,253 @@ func conversationStoreAbortStreamingSettlesItems() async throws {
     try await Task.sleep(for: .milliseconds(350))
     #expect(store.items(for: threadID).count == countAfterAbort)
 }
+
+@Test("ConversationScrollEngine handles send-to-top, cancellable compensation, and threshold follow")
+func conversationScrollEngineSendAndFollow() {
+    var engine = ConversationScrollEngine()
+    engine.updateViewport(viewportHeight: 650, scrollTop: 300, isUserDriven: false, isActivelyDragging: false)
+    _ = engine.updateBaseContentHeight(950, isUserInteracting: false)
+
+    let sentID = UUID()
+    engine.beginSend(userMessageID: sentID)
+    _ = engine.updateBaseContentHeight(1020, isUserInteracting: false)
+    let sendCommand = engine.handleSentBubbleLayout(messageID: sentID, bubbleTopY: 960)
+
+    #expect(sendCommand == .scrollTo(y: 952, kind: .sendToTop))
+    #expect(engine.ceilingScrollTop == 952)
+    #expect(engine.compensationHeight == 582)
+
+    engine.updateViewport(viewportHeight: 650, scrollTop: 952, isUserDriven: false, isActivelyDragging: false)
+
+    let phaseACmd1 = engine.updateBaseContentHeight(1200, isUserInteracting: false)
+    #expect(phaseACmd1 == nil)
+    #expect(engine.compensationHeight == 402)
+
+    let phaseACmd2 = engine.updateBaseContentHeight(1520, isUserInteracting: false)
+    #expect(phaseACmd2 == nil)
+    #expect(engine.compensationHeight == 82)
+
+    let phaseBCmd = engine.updateBaseContentHeight(1580, isUserInteracting: false)
+    #expect(phaseBCmd == .scrollTo(y: 1004, kind: .streamFollow))
+    #expect(engine.ceilingScrollTop == 1004)
+    #expect(engine.compensationHeight == 74)
+    engine.updateViewport(viewportHeight: 650, scrollTop: 1004, isUserDriven: false, isActivelyDragging: false)
+
+    engine.updateViewport(viewportHeight: 650, scrollTop: 1026, isUserDriven: true, isActivelyDragging: true)
+    engine.updateViewport(viewportHeight: 650, scrollTop: 1004, isUserDriven: true, isActivelyDragging: false)
+    #expect(engine.isFollowingTail == true)
+    #expect(engine.compensationHeight == 74)
+
+    engine.updateViewport(viewportHeight: 650, scrollTop: 954, isUserDriven: true, isActivelyDragging: true)
+    #expect(engine.isFollowingTail == false)
+    #expect(engine.ceilingScrollTop == 954)
+    #expect(engine.compensationHeight == 24)
+
+    engine.updateViewport(viewportHeight: 650, scrollTop: 850, isUserDriven: true, isActivelyDragging: true)
+    #expect(engine.compensationHeight == 0)
+    #expect(engine.ceilingScrollTop == 0)
+
+    let whileReadingHistory = engine.updateBaseContentHeight(1640, isUserInteracting: false)
+    #expect(whileReadingHistory == nil)
+    #expect(engine.compensationHeight == 0)
+    #expect(engine.ceilingScrollTop == 0)
+
+    engine.updateViewport(viewportHeight: 650, scrollTop: 960, isUserDriven: true, isActivelyDragging: true)
+    #expect(engine.isFollowingTail == true)
+
+    let resumedCmd = engine.updateBaseContentHeight(1680, isUserInteracting: false)
+    #expect(resumedCmd == .scrollTo(y: 1104, kind: .streamFollow))
+    #expect(engine.compensationHeight == 74)
+}
+
+@Test("ConversationScrollEngine adds no compensation on first turn until streaming crosses threshold")
+func conversationScrollEngineEmptyThreadFirstTurn() {
+    var engine = ConversationScrollEngine()
+    engine.updateViewport(viewportHeight: 650, scrollTop: 0, isUserDriven: false, isActivelyDragging: false)
+
+    let firstID = UUID()
+    engine.beginSend(userMessageID: firstID)
+    _ = engine.updateBaseContentHeight(72, isUserInteracting: false)
+    let sendCmd = engine.handleSentBubbleLayout(messageID: firstID, bubbleTopY: 8)
+
+    #expect(sendCmd == nil)
+    #expect(engine.ceilingScrollTop == 0)
+    #expect(engine.compensationHeight == 0)
+
+    #expect(engine.updateBaseContentHeight(560, isUserInteracting: false) == nil)
+    #expect(engine.compensationHeight == 0)
+
+    let followCmd = engine.updateBaseContentHeight(610, isUserInteracting: false)
+    #expect(followCmd == .scrollTo(y: 34, kind: .streamFollow))
+    #expect(engine.compensationHeight == 74)
+}
+
+@Test("ScrollPosition.scrollTo(y:) uses content-relative coordinates under safeAreaBar")
+@MainActor
+func scrollPositionCoordinateSystemMatchesNormalizedScrollTop() async throws {
+    @MainActor
+    final class Probe {
+        var latestMetrics: ConversationScrollMetrics?
+        var latestRawOffsetY: CGFloat?
+        var latestContentHeight: CGFloat?
+        var scrollTo: ((CGFloat) -> Void)?
+    }
+
+    struct ProbeView: View {
+        let probe: Probe
+        @State private var position = ScrollPosition(edge: .top)
+
+        var body: some View {
+            ScrollView(.vertical) {
+                Color.clear
+                    .frame(height: 2400)
+            }
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, geometry in
+                probe.latestMetrics = ConversationScrollMetrics(geometry: geometry)
+                probe.latestRawOffsetY = geometry.contentOffset.y
+                probe.latestContentHeight = geometry.contentSize.height
+            }
+            .safeAreaBar(edge: .top, spacing: 0) {
+                Color.clear.frame(height: 56)
+            }
+            .onAppear {
+                probe.scrollTo = { y in
+                    position.scrollTo(y: y)
+                }
+            }
+        }
+    }
+
+    let probe = Probe()
+    let scene = try #require(
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    )
+    let window = UIWindow(windowScene: scene)
+    window.frame = scene.effectiveGeometry.coordinateSpace.bounds
+    let host = UIHostingController(rootView: ProbeView(probe: probe))
+    window.rootViewController = host
+    window.makeKeyAndVisible()
+    host.view.layoutIfNeeded()
+
+    try await Task.sleep(for: .milliseconds(250))
+    let initial = try #require(probe.latestMetrics)
+    #expect(initial.topInset >= 56)
+    #expect(abs(initial.scrollTop) < 2.0)
+
+    probe.scrollTo?(320)
+    try await Task.sleep(for: .milliseconds(250))
+    let scrolled = try #require(probe.latestMetrics)
+    #expect(
+        abs(scrolled.scrollTop - 320) < 2.0,
+        "Expected normalized scrollTop ≈ 320 (topInset=\(scrolled.topInset), rawOffsetY=\(String(describing: probe.latestRawOffsetY)), contentHeight=\(String(describing: probe.latestContentHeight))), got \(scrolled.scrollTop)"
+    )
+
+    window.isHidden = true
+}
+
+@Test("ConversationScrollController commits bottom compensation before send-to-top scrollTo(y:)")
+@MainActor
+func sendToTopCompensationCommitsBeforeScrollOnSimulator() async throws {
+    @MainActor
+    final class Probe {
+        let controller = ConversationScrollController()
+        var latestMetrics: ConversationScrollMetrics?
+        var addSentMessage: ((UUID) -> Void)?
+    }
+
+    struct ProbeView: View {
+        let probe: Probe
+        @State private var position = ScrollPosition(edge: .top)
+        @State private var sentMessageID: UUID? = nil
+
+        var body: some View {
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Color.clear.frame(height: 960)
+                        if let sentMessageID {
+                            Color.clear
+                                .frame(height: 52)
+                                .onGeometryChange(for: CGFloat.self) { proxy in
+                                    proxy.frame(in: .named("probe-scroll")).minY
+                                } action: { _, bubbleTopY in
+                                    probe.controller.handleSentBubbleLayout(
+                                        messageID: sentMessageID,
+                                        bubbleTopY: bubbleTopY
+                                    )
+                                }
+                        }
+                    }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _, height in
+                        probe.controller.updateBaseContentHeight(height)
+                    }
+
+                    Color.clear
+                        .frame(height: probe.controller.compensationHeight)
+                        .transaction { $0.animation = nil }
+                }
+                .coordinateSpace(name: "probe-scroll")
+            }
+            .scrollPosition($position)
+            .onScrollPhaseChange { _, phase in
+                probe.controller.updateScrollPhase(phase)
+            }
+            .onScrollGeometryChange(for: ConversationScrollMetrics.self) {
+                ConversationScrollMetrics(geometry: $0)
+            } action: { _, metrics in
+                probe.latestMetrics = metrics
+                probe.controller.updateScrollMetrics(metrics)
+            }
+            .safeAreaBar(edge: .top, spacing: 0) {
+                Color.clear.frame(height: 56)
+            }
+            .safeAreaBar(edge: .bottom, spacing: 0) {
+                Color.clear.frame(height: 64)
+            }
+            .onAppear {
+                probe.controller.onScrollCommand = { command in
+                    if case .scrollTo(let y, _) = command {
+                        withAnimation(.spring(duration: 0.25, bounce: 0.0)) {
+                            position.scrollTo(y: y)
+                        }
+                    }
+                }
+                probe.addSentMessage = { id in
+                    probe.controller.beginSend(userMessageID: id)
+                    sentMessageID = id
+                }
+            }
+        }
+    }
+
+    let probe = Probe()
+    let scene = try #require(
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    )
+    let window = UIWindow(windowScene: scene)
+    window.frame = scene.effectiveGeometry.coordinateSpace.bounds
+    let host = UIHostingController(rootView: ProbeView(probe: probe))
+    window.rootViewController = host
+    window.makeKeyAndVisible()
+    host.view.layoutIfNeeded()
+
+    try await Task.sleep(for: .milliseconds(200))
+    let initial = try #require(probe.latestMetrics)
+    #expect(initial.viewportHeight > 400)
+
+    let messageID = UUID()
+    probe.addSentMessage?(messageID)
+
+    // Allow layout + compensation commit + 0.25s spring animation to settle
+    try await Task.sleep(for: .milliseconds(550))
+    let settled = try #require(probe.latestMetrics)
+    // bubbleTopY == 960 -> targetScrollTop == 952 (far beyond old maxScrollTop ~ 960 - viewportHeight)
+    #expect(probe.controller.compensationHeight > 300)
+    #expect(
+        abs(settled.scrollTop - 952) < 3.0,
+        "Expected send-to-top to reach 952 without premature clamping, got \(settled.scrollTop) (comp=\(probe.controller.compensationHeight))"
+    )
+
+    window.isHidden = true
+}
