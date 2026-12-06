@@ -12,6 +12,9 @@ struct ConversationView: View {
     @State private var isSidebarOpen = false
     @State private var isShowingSettings = false
     @State private var isShowingModelPicker = false
+    @State private var isShowingAttachSheet = false
+    @State private var shouldFocusComposerAfterAttachDismiss = false
+    @State private var composerFocusTrigger = 0
     @State private var composerText = ""
 
     private static let scrollContentCoordinateSpace = "conversation-scroll-content"
@@ -166,6 +169,11 @@ struct ConversationView: View {
                             text: $composerText,
                             modelName: modelPickerStore.selectedModelName,
                             isStreaming: isCurrentThreadStreaming,
+                            focusTrigger: composerFocusTrigger,
+                            onAdd: {
+                                dismissKeyboard()
+                                isShowingAttachSheet = true
+                            },
                             onSelectModel: {
                                 dismissKeyboard()
                                 isShowingModelPicker = true
@@ -214,6 +222,13 @@ struct ConversationView: View {
         }
         .sheet(isPresented: $isShowingModelPicker) {
             ModelPickerSheetView(store: modelPickerStore)
+        }
+        .sheet(isPresented: $isShowingAttachSheet, onDismiss: focusComposerIfRequestedAfterAttach) {
+            AttachContextSheetView(
+                onCompleteSelection: {
+                    shouldFocusComposerAfterAttachDismiss = true
+                }
+            )
         }
     }
 
@@ -289,6 +304,12 @@ struct ConversationView: View {
         case .scrollTo(let y, .resetTop):
             scrollPosition.scrollTo(y: y)
         }
+    }
+
+    private func focusComposerIfRequestedAfterAttach() {
+        guard shouldFocusComposerAfterAttachDismiss else { return }
+        shouldFocusComposerAfterAttachDismiss = false
+        composerFocusTrigger += 1
     }
 
     private func dismissKeyboard() {
