@@ -6,9 +6,13 @@ struct ConversationView: View {
 
     @State private var threadStore = ThreadListStore.previewSample()
     @State private var conversationStore = ConversationStore.previewSample()
+    @State private var scrollController = ConversationScrollController()
+    @State private var scrollPosition = ScrollPosition(edge: .top)
     @State private var isSidebarOpen = false
     @State private var isShowingSettings = false
     @State private var composerText = ""
+
+    private static let scrollContentCoordinateSpace = "conversation-scroll-content"
 
     private var currentItems: [ConversationItem] {
         conversationStore.items(for: threadStore.selectedThreadID)
@@ -32,6 +36,7 @@ struct ConversationView: View {
                 onNewThread: {
                     threadStore.selectedThreadID = nil
                     conversationStore.clearDraft()
+                    scrollController.resetForThreadChange()
                     if horizontalSizeClass == .compact {
                         withAnimation(.spring(response: 0.34, dampingFraction: 0.88, blendDuration: 0)) {
                             isSidebarOpen = false
@@ -45,13 +50,32 @@ struct ConversationView: View {
         } content: {
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(currentItems.enumerated()), id: \.element.id) { index, item in
-                        itemRow(item, at: index)
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(currentItems.enumerated()), id: \.element.id) { index, item in
+                            itemRow(item, at: index)
+                        }
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 16)
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height
+                    } action: { _, newHeight in
+                        scrollController.updateBaseContentHeight(newHeight)
+                    }
+
+                    ScrollCompensationSpacer(controller: scrollController)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 16)
+                .coordinateSpace(name: Self.scrollContentCoordinateSpace)
+            }
+            .scrollPosition($scrollPosition)
+            .onScrollPhaseChange { _, newPhase in
+                scrollController.updateScrollPhase(newPhase)
+            }
+            .onScrollGeometryChange(for: ConversationScrollMetrics.self) { geometry in
+                ConversationScrollMetrics(geometry: geometry)
+            } action: { _, newMetrics in
+                scrollController.updateScrollMetrics(newMetrics)
             }
             .scrollDismissesKeyboard(.interactively)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -90,7 +114,9 @@ struct ConversationView: View {
                     onSend: {
                         let outgoing = composerText
                         composerText = ""
-                        conversationStore.sendMessage(outgoing, in: threadStore.selectedThreadID)
+                        if let sentID = conversationStore.sendMessage(outgoing, in: threadStore.selectedThreadID) {
+                            scrollController.beginSend(userMessageID: sentID)
+                        }
                     },
                     onAbort: {
                         conversationStore.abortStreaming(in: threadStore.selectedThreadID)
@@ -98,6 +124,19 @@ struct ConversationView: View {
                 )
             }
             .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+            .onAppear {
+                scrollController.onScrollCommand = { command in
+                    executeScrollCommand(command)
+                }
+                scrollController.updateStreaming(isCurrentThreadStreaming)
+            }
+            .onChange(of: threadStore.selectedThreadID) { _, _ in
+                scrollController.resetForThreadChange()
+                scrollController.updateStreaming(isCurrentThreadStreaming)
+            }
+            .onChange(of: isCurrentThreadStreaming) { _, streaming in
+                scrollController.updateStreaming(streaming)
+            }
         }
         .sheet(isPresented: $isShowingSettings) {
             SettingsView()
@@ -112,6 +151,16 @@ struct ConversationView: View {
             switch item {
             case .userMessage(let userMessage):
                 UserMessageBubbleView(item: userMessage)
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.frame(in: .named(Self.scrollContentCoordinateSpace)).minY
+                    } action: { _, bubbleTopY in
+                        if userMessage.id == scrollController.pendingSendUserMessageID {
+                            scrollController.handleSentBubbleLayout(
+                                messageID: userMessage.id,
+                                bubbleTopY: bubbleTopY
+                            )
+                        }
+                    }
 
             case .thought(let thought):
                 ThoughtCardView(item: thought)
@@ -151,6 +200,23 @@ struct ConversationView: View {
         }
     }
 
+    private func executeScrollCommand(_ command: ConversationScrollCommand) {
+        switch command {
+        case .scrollTo(let y, .sendToTop):
+            withAnimation(.spring(duration: 0.46, bounce: 0.0)) {
+                scrollPosition.scrollTo(y: y)
+            }
+
+        case .scrollTo(let y, .streamFollow):
+            withAnimation(.easeOut(duration: 0.32)) {
+                scrollPosition.scrollTo(y: y)
+            }
+
+        case .scrollTo(let y, .resetTop):
+            scrollPosition.scrollTo(y: y)
+        }
+    }
+
     private func dismissKeyboard() {
         UIApplication.shared.sendAction(
             #selector(UIResponder.resignFirstResponder),
@@ -158,6 +224,20 @@ struct ConversationView: View {
             from: nil,
             for: nil
         )
+    }
+}
+
+/// Isolated bottom spacer view so updating `compensationHeight` during 120Hz upward scrolling
+/// invalidates only this spacer instead of re-evaluating the entire conversation stream.
+private struct ScrollCompensationSpacer: View {
+    let controller: ConversationScrollController
+
+    var body: some View {
+        Color.clear
+            .frame(height: controller.compensationHeight)
+            .transaction { transaction in
+                transaction.animation = nil
+            }
     }
 }
 
