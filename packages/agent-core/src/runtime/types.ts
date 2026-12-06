@@ -20,7 +20,6 @@ import type {
   ToolExecutor,
 } from "../ports.js";
 import type { HookRunner, HookSessionContext } from "../hooks/types.js";
-import type { AutoReviewCache } from "./auto-approval-integration.js";
 
 export interface RuntimeToolArtifact {
   kind: "image" | "video";
@@ -94,7 +93,6 @@ export interface EarlyStreamApprovalQueueItem<State, ToolRequest> {
   request: ToolRequest;
   prompt: ToolApprovalPrompt;
   rememberTarget?: PermissionMemoryTarget;
-  autoReviewBlockReason?: string;
   toolCallId: string;
   toolName: string;
   argumentsJson: string;
@@ -284,7 +282,6 @@ export interface RuntimePendingApproval<ToolRequest> {
   toolName: string;
   subagentSessionId?: string;
   subagentTitle?: string;
-  autoReviewBlockReason?: string;
   /** True when this approval originated inside a Code Mode `execute` script rather than a top-level tool call. */
   codeModeInner?: boolean;
 }
@@ -554,8 +551,6 @@ export interface AgentRuntimeOptions<Config, State, ToolRequest> {
   ) => Promise<PendingWorkspaceFile[]> | PendingWorkspaceFile[];
   bootstrapSubagentWorkspace?: SubagentWorkspaceBootstrap<ToolRequest, Config, State>;
   subagentSessionDelegate?: SubagentSessionDelegate;
-  getApprovalLevel?: () => import("../auto-approval/types.js").SessionApprovalLevel;
-  reviewToolApproval?: import("../auto-approval/types.js").ToolAutoReviewer;
   nestedAgentsTracker?: import("../nested-agents.js").NestedAgentsTrackerPort;
 }
 
@@ -609,8 +604,6 @@ export interface RuntimeTurnContext<ToolRequest> {
   compactions: RuntimeCompactionRecord[];
   autoCompactAttempts: number;
   deferredUserGuidances: DeferredUserGuidance[];
-  /** Shared across recursive remaining-call batches within one turn. */
-  autoReviewCache: AutoReviewCache;
 }
 
 export interface PendingApprovalState<State, ToolRequest> {
@@ -620,7 +613,6 @@ export interface PendingApprovalState<State, ToolRequest> {
   request: ToolRequest;
   prompt: ToolApprovalPrompt;
   rememberTarget?: PermissionMemoryTarget;
-  autoReviewBlockReason?: string;
   toolCallId: string;
   toolName: string;
   argumentsJson: string;
@@ -662,7 +654,6 @@ export interface PendingManualApprovalState<ToolRequest> {
   prompt: ToolApprovalPrompt;
   rememberTarget?: PermissionMemoryTarget;
   toolName: string;
-  autoReviewBlockReason?: string;
 }
 
 export interface PendingStreamingRound<State, ToolRequest> {
@@ -672,8 +663,6 @@ export interface PendingStreamingRound<State, ToolRequest> {
   turn: RuntimeTurnContext<ToolRequest>;
   rawEvents: LlmStreamEvent[];
   earlyToolExecutions: Map<string, PendingEarlyToolExecution<ToolRequest>>;
-  /** toolCallId → canonical argumentsJson used for streaming auto-review invalidate. */
-  autoReviewArgFingerprints: Map<string, string>;
   completion: ToolAgentRoundCompletion<State> | undefined;
   completionHandled: boolean;
   receivedStreamEvent: boolean;

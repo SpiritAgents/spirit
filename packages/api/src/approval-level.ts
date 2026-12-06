@@ -1,1 +1,1 @@
-export type ApprovalLevel = "default" | "auto-approval" | "bypass-approval";
+export type ApprovalLevel = "default" | "bypass-approval";

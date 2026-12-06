@@ -2068,7 +2068,6 @@ export interface PendingToolApprovalSnapshot {
   automationApprovalLevel?: ApprovalLevel;
   rememberTarget?: PermissionMemoryTarget;
   subagentSessionId?: string;
-  autoReviewBlockReason?: string;
 }
 
 export interface FileDiffPreviewPayload {

@@ -6,7 +6,6 @@ import {
   type CodeModeToolInvocationContext,
 } from "@spiritagent/code-mode";
 
-import type { SessionApprovalLevel, ToolAutoReviewer } from "../auto-approval/index.js";
 import { parseCodeModeLazyCanonicalName, type ExecuteToolRequest } from "../code-mode.js";
 import { resolveHookSessionContext } from "../hooks/integration.js";
 import {
@@ -36,7 +35,6 @@ import {
 } from "../ports.js";
 import { parseShellToolResult } from "../shell-tool-result.js";
 import { TOOL_CALL_TOOL_NAME } from "../tool-gateway/definitions.js";
-import { applyAutoReviewToApprovalGate } from "./auto-approval-integration.js";
 import { formatApprovalRejectionText, renderError } from "./helpers.js";
 import type {
   SessionTaskContext,
@@ -79,8 +77,6 @@ export interface CodeModeRuntimeHost<ToolRequest> {
     outerToolCallId: string,
     notifications: readonly NestedAgentsNotification[],
   ): void;
-  approvalLevel?: SessionApprovalLevel;
-  reviewToolApproval?: ToolAutoReviewer;
   backgroundTasks?: {
     manager: SessionTaskManager;
     scope: TaskScope;
@@ -92,7 +88,6 @@ export interface CodeModeRuntimeHost<ToolRequest> {
     request: ToolRequest;
     prompt: ToolApprovalPrompt;
     rememberTarget?: PermissionMemoryTarget;
-    autoReviewBlockReason?: string;
     signal?: AbortSignal;
   }): Promise<RuntimeApprovalDecision>;
   requestInteractiveQuestions(input: {
@@ -144,14 +139,6 @@ export async function runCodeModeExecuteTool<ToolRequest>(
 ): Promise<SessionTaskResult> {
   const descriptors: readonly CodeModeToolDescriptor[] =
     host.toolExecutor.codeModeToolDescriptors?.() ?? [];
-  const reviewToolDefinitions: import("../ports.js").JsonValue = descriptors.map((descriptor) => ({
-    type: "function",
-    function: {
-      name: descriptor.canonicalName,
-      description: descriptor.description,
-      parameters: descriptor.inputSchema as import("../ports.js").JsonObject,
-    },
-  }));
   const interactionMutex = new AsyncMutex();
 
   const pauseTimers = (sandboxSetPaused: (paused: boolean) => void, paused: boolean): void => {
@@ -181,14 +168,8 @@ export async function runCodeModeExecuteTool<ToolRequest>(
       void taskContext?.writeOutput(`${prefix}${entry.text}\n`);
     },
     invokeTool: async (call: CodeModeToolInvocationContext): Promise<CodeModeHostToolResult> => {
-      return invokeInnerTool(
-        host,
-        call,
-        outerToolCallId,
-        reviewToolDefinitions,
-        interactionMutex,
-        taskContext,
-        (paused) => pauseTimers(call.setTimerPaused, paused),
+      return invokeInnerTool(host, call, outerToolCallId, interactionMutex, taskContext, (paused) =>
+        pauseTimers(call.setTimerPaused, paused),
       );
     },
   });
@@ -256,7 +237,6 @@ async function invokeInnerTool<ToolRequest>(
   host: CodeModeRuntimeHost<ToolRequest>,
   call: CodeModeToolInvocationContext,
   outerToolCallId: string,
-  reviewToolDefinitions: import("../ports.js").JsonValue,
   interactionMutex: AsyncMutex,
   taskContext: SessionTaskContext | undefined,
   setPaused: (paused: boolean) => void,
@@ -317,7 +297,6 @@ async function invokeInnerTool<ToolRequest>(
       outerToolCallId,
       innerToolCallId,
       toolName,
-      reviewToolDefinitions,
       interactionMutex,
       taskContext,
       setPaused,
@@ -384,7 +363,6 @@ async function runInnerTool<ToolRequest>(
   outerToolCallId: string,
   innerToolCallId: string,
   toolName: string,
-  reviewToolDefinitions: import("../ports.js").JsonValue,
   interactionMutex: AsyncMutex,
   taskContext: SessionTaskContext | undefined,
   setPaused: (paused: boolean) => void,
@@ -466,47 +444,32 @@ async function runInnerTool<ToolRequest>(
   }
 
   if (resolution?.kind === "needs-approval") {
-    const reviewed = await applyAutoReviewToApprovalGate(
-      host.approvalLevel,
-      host.reviewToolApproval,
-      reviewToolDefinitions,
-      { name: toolName, argumentsJson },
-      resolution.gate,
-      preGate,
-      innerToolCallId,
-    );
-
-    if (reviewed !== null) {
-      const approvalDecision = await interactionMutex.run(async () => {
-        setPaused(true);
-        await taskContext?.update({}, "blocked").catch(() => {});
-        try {
-          return await host.requestInteractiveApproval({
-            toolCallId: innerToolCallId,
-            toolName,
-            argumentsJson,
-            request: activeRequest,
-            prompt: reviewed.prompt,
-            ...(reviewed.rememberTarget !== undefined
-              ? { rememberTarget: reviewed.rememberTarget }
-              : {}),
-            ...(reviewed.autoReviewBlockReason !== undefined
-              ? { autoReviewBlockReason: reviewed.autoReviewBlockReason }
-              : {}),
-            signal: call.signal,
-          });
-        } finally {
-          await taskContext?.update({}, "running").catch(() => {});
-          setPaused(false);
-        }
-      });
-
-      if (approvalDecision.kind !== "allow") {
-        if (approvalDecision.kind === "guidance" && approvalDecision.userMessage.trim()) {
-          host.enqueueUserGuidance(approvalDecision.userMessage);
-        }
-        return failedInnerToolOutcome(activeRequest, formatApprovalRejectionText(approvalDecision));
+    const approvalDecision = await interactionMutex.run(async () => {
+      setPaused(true);
+      await taskContext?.update({}, "blocked").catch(() => {});
+      try {
+        return await host.requestInteractiveApproval({
+          toolCallId: innerToolCallId,
+          toolName,
+          argumentsJson,
+          request: activeRequest,
+          prompt: resolution.gate.prompt,
+          ...(resolution.gate.rememberTarget !== undefined
+            ? { rememberTarget: resolution.gate.rememberTarget }
+            : {}),
+          signal: call.signal,
+        });
+      } finally {
+        await taskContext?.update({}, "running").catch(() => {});
+        setPaused(false);
       }
+    });
+
+    if (approvalDecision.kind !== "allow") {
+      if (approvalDecision.kind === "guidance" && approvalDecision.userMessage.trim()) {
+        host.enqueueUserGuidance(approvalDecision.userMessage);
+      }
+      return failedInnerToolOutcome(activeRequest, formatApprovalRejectionText(approvalDecision));
     }
   }
 

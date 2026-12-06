@@ -42,18 +42,6 @@ test("authorizeLazyToolGatewayRequest requires approval for tool_call under defa
   }
 });
 
-test("authorizeLazyToolGatewayRequest requires approval for tool_call under auto-approval", () => {
-  const decision = authorizeLazyToolGatewayRequest(
-    lazyRequest(TOOL_CALL_TOOL_NAME, {
-      provider: "mcp",
-      server: "msftlearn",
-      tool: "microsoft_docs_search",
-    }),
-    "auto-approval",
-  );
-  assert.equal(decision.kind, "need-approval");
-});
-
 test("authorizeLazyToolGatewayRequest requires approval for built-in tool_call under default", () => {
   const decision = authorizeLazyToolGatewayRequest(
     lazyRequest(TOOL_CALL_TOOL_NAME, {
@@ -103,13 +91,11 @@ test("authorizeLazyToolGatewayRequest allows closed-world read-only MCP tool_cal
     server: "memory",
     tool: "get_note",
   });
-  for (const level of ["default", "auto-approval"] as const) {
-    const decision = authorizeLazyToolGatewayRequest(request, level, {
-      readOnlyHint: true,
-      openWorldHint: false,
-    });
-    assert.equal(decision.kind, "allowed", level);
-  }
+  const decision = authorizeLazyToolGatewayRequest(request, "default", {
+    readOnlyHint: true,
+    openWorldHint: false,
+  });
+  assert.equal(decision.kind, "allowed");
 });
 
 test("authorizeLazyToolGatewayRequest still asks for open-world or incomplete MCP hints", () => {

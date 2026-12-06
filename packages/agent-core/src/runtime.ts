@@ -494,9 +494,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
         prompt: entry.prompt,
         request: entry.request,
         ...(entry.rememberTarget !== undefined ? { rememberTarget: entry.rememberTarget } : {}),
-        ...(entry.autoReviewBlockReason !== undefined
-          ? { autoReviewBlockReason: entry.autoReviewBlockReason }
-          : {}),
         toolCallId: entry.toolCallId,
         toolName: entry.toolName,
         codeModeInner: true,
@@ -911,9 +908,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
         ...(this.pendingApproval.rememberTarget !== undefined
           ? { rememberTarget: this.pendingApproval.rememberTarget }
           : {}),
-        ...(this.pendingApproval.autoReviewBlockReason !== undefined
-          ? { autoReviewBlockReason: this.pendingApproval.autoReviewBlockReason }
-          : {}),
         toolCallId: this.pendingApproval.toolCallId,
         toolName: this.pendingApproval.toolName,
         ...(this.pendingApproval.source === "code-mode" ? { codeModeInner: true } : {}),
@@ -930,9 +924,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
         request: this.pendingManualApproval.request,
         ...(this.pendingManualApproval.rememberTarget !== undefined
           ? { rememberTarget: this.pendingManualApproval.rememberTarget }
-          : {}),
-        ...(this.pendingManualApproval.autoReviewBlockReason !== undefined
-          ? { autoReviewBlockReason: this.pendingManualApproval.autoReviewBlockReason }
           : {}),
         toolName: this.pendingManualApproval.toolName,
       };
@@ -2553,7 +2544,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
   }
 
   private createCodeModeRuntimeHost(): CodeModeRuntimeHost<ToolRequest> {
-    const approvalLevel = this.options.getApprovalLevel?.();
     return {
       toolExecutor: this.baseToolExecutor,
       emitEvent: (event) => this.emitEvent(event),
@@ -2571,10 +2561,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
       },
       recordNestedAgentsNotifications: (outerToolCallId, notifications) =>
         this.recordNestedAgentsNotifications(outerToolCallId, notifications),
-      ...(approvalLevel !== undefined ? { approvalLevel } : {}),
-      ...(this.options.reviewToolApproval
-        ? { reviewToolApproval: this.options.reviewToolApproval }
-        : {}),
       ...(this.options.backgroundTasks
         ? {
             backgroundTasks: {
@@ -2619,9 +2605,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
             request: input.request,
             prompt: input.prompt,
             ...(input.rememberTarget !== undefined ? { rememberTarget: input.rememberTarget } : {}),
-            ...(input.autoReviewBlockReason !== undefined
-              ? { autoReviewBlockReason: input.autoReviewBlockReason }
-              : {}),
             toolCallId: input.toolCallId,
             toolName: input.toolName,
             argumentsJson: input.argumentsJson,

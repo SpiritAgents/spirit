@@ -3,7 +3,6 @@ import { setImmediate as waitForImmediate } from "node:timers/promises";
 import type { AuthorizationDecision } from "../ports.js";
 
 import { renderError, toolNameFromRequest } from "./helpers.js";
-import { applyAutoReviewToApprovalGate } from "./auto-approval-integration.js";
 import type { ToolExecutionResult } from "./tool-execution.js";
 import type {
   AgentRuntimeOptions,
@@ -86,64 +85,41 @@ export async function startManualToolCommand<Config, State, ToolRequest>(
   }
 
   if (authorization.kind === "need-approval") {
-    const activeGate = await applyAutoReviewToApprovalGate(
-      runtime.options.getApprovalLevel?.(),
-      runtime.options.reviewToolApproval,
-      runtime.options.toolExecutor.toolDefinitionsJson(),
-      {
-        name: toolName,
-        argumentsJson: JSON.stringify(request),
-      },
-      {
-        prompt: { kind: "tool", request: authorization.approval },
-        rememberTarget: authorization.rememberTarget,
-      },
-    );
-    if (activeGate) {
-      const requestId = crypto.randomUUID();
-      runtime.pendingManualApproval = {
+    const prompt = { kind: "tool" as const, request: authorization.approval };
+    const requestId = crypto.randomUUID();
+    runtime.pendingManualApproval = {
+      requestId,
+      request,
+      prompt,
+      ...(authorization.rememberTarget !== undefined
+        ? { rememberTarget: authorization.rememberTarget }
+        : {}),
+      toolName,
+    };
+    runtime.emitEvent({
+      kind: "approval-requested",
+      approval: {
         requestId,
+        prompt,
         request,
-        prompt: activeGate.prompt,
-        ...(activeGate.rememberTarget !== undefined
-          ? { rememberTarget: activeGate.rememberTarget }
-          : {}),
-        ...(activeGate.autoReviewBlockReason !== undefined
-          ? { autoReviewBlockReason: activeGate.autoReviewBlockReason }
+        ...(authorization.rememberTarget !== undefined
+          ? { rememberTarget: authorization.rememberTarget }
           : {}),
         toolName,
-      };
-      runtime.emitEvent({
-        kind: "approval-requested",
-        approval: {
-          requestId,
-          prompt: activeGate.prompt,
-          request,
-          ...(activeGate.rememberTarget !== undefined
-            ? { rememberTarget: activeGate.rememberTarget }
-            : {}),
-          ...(activeGate.autoReviewBlockReason !== undefined
-            ? { autoReviewBlockReason: activeGate.autoReviewBlockReason }
-            : {}),
-          toolName,
-        },
-      });
-      return {
-        kind: "requires-approval",
-        approval: {
-          requestId,
-          prompt: activeGate.prompt,
-          request,
-          ...(activeGate.rememberTarget !== undefined
-            ? { rememberTarget: activeGate.rememberTarget }
-            : {}),
-          ...(activeGate.autoReviewBlockReason !== undefined
-            ? { autoReviewBlockReason: activeGate.autoReviewBlockReason }
-            : {}),
-          toolName,
-        },
-      };
-    }
+      },
+    });
+    return {
+      kind: "requires-approval",
+      approval: {
+        requestId,
+        prompt,
+        request,
+        ...(authorization.rememberTarget !== undefined
+          ? { rememberTarget: authorization.rememberTarget }
+          : {}),
+        toolName,
+      },
+    };
   }
 
   if (authorization.kind === "need-questions") {

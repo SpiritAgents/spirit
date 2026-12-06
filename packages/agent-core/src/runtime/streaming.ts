@@ -32,12 +32,7 @@ import type { ToolExecutionResult } from "./tool-execution.js";
 import type { TurnMachineRuntime } from "./turn-machine.js";
 import { prepareStateForContextRetryAsync } from "./compaction.js";
 import { findCompactSummaryTextInHistory } from "../provider-transport.js";
-import { prefetchAutoReviewForToolCallIfNeeded } from "./auto-approval-integration.js";
-import {
-  canonicalizeToolArguments,
-  resolveEarlyToolCallArguments,
-  startEarlyToolExecution,
-} from "./turn-machine.js";
+import { resolveEarlyToolCallArguments, startEarlyToolExecution } from "./turn-machine.js";
 
 function streamingRoundWillContinueWithToolCalls<State>(
   completion: ToolAgentRoundCompletion<State> | undefined,
@@ -169,7 +164,6 @@ export async function startStreamingRound<Config, State, ToolRequest>(
     turn,
     rawEvents: [],
     earlyToolExecutions: new Map(),
-    autoReviewArgFingerprints: new Map(),
     completion: undefined,
     completionHandled: false,
     receivedStreamEvent: false,
@@ -478,25 +472,6 @@ export async function handlePendingStreamEvent<Config, State, ToolRequest>(
       toolName: event.toolName,
       argumentsJson: event.argumentsJson,
     });
-    const canonicalArgumentsJson = canonicalizeToolArguments(event.argumentsJson);
-    if (canonicalArgumentsJson !== undefined) {
-      prefetchAutoReviewForToolCallIfNeeded({
-        call: {
-          id: event.toolCallId,
-          name: event.toolName,
-          argumentsJson: event.argumentsJson,
-        },
-        canonicalArgumentsJson,
-        argFingerprints: pending.autoReviewArgFingerprints,
-        approvalLevel: runtime.options.getApprovalLevel?.(),
-        reviewToolApproval: runtime.options.reviewToolApproval,
-        toolDefinitions: runtime.options.toolExecutor.toolDefinitionsJson(),
-        reviewCache: pending.turn.autoReviewCache,
-        requestFromFunctionCall: (name, argumentsJson) =>
-          runtime.options.toolExecutor.requestFromFunctionCall(name, argumentsJson),
-        authorize: (request) => runtime.options.toolExecutor.authorize(request),
-      });
-    }
     // Early execution starts once the streamed tool call JSON is complete.
     const earlyExecutable =
       resolveEarlyToolCallArguments(event.toolName, event.argumentsJson) !== undefined;

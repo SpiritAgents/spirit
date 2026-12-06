@@ -50,7 +50,7 @@ export type JsonRpcMessage =
   | JsonRpcSuccessResponse
   | JsonRpcErrorResponse;
 
-export type BridgeApprovalLevel = "default" | "auto-approval" | "bypass-approval";
+export type BridgeApprovalLevel = "default" | "bypass-approval";
 
 export interface BridgeRuntimeSnapshot {
   pendingUserTurn?: string;

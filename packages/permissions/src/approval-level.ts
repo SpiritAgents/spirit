@@ -5,8 +5,5 @@ export function normalizeApprovalLevel(value: unknown): ApprovalLevel {
   if (value === "bypass-approval") {
     return "bypass-approval";
   }
-  if (value === "auto-approval") {
-    return "auto-approval";
-  }
   return "default";
 }
