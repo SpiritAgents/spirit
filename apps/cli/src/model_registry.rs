@@ -115,20 +115,6 @@ pub struct ProviderEntry {
     pub extra: Map<String, Value>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct AgentsAttributionToggleConfig {
-    #[serde(default)]
-    pub enabled: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct AgentsAttributionConfig {
-    #[serde(default)]
-    pub commit: AgentsAttributionToggleConfig,
-    #[serde(default)]
-    pub pr: AgentsAttributionToggleConfig,
-}
-
 /// Opt-out toggle for a built-in web tool: only an explicit `"enabled": false`
 /// hides the tool; a missing key keeps the default (on).
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -147,8 +133,6 @@ pub struct AgentsConfig {
         skip_serializing_if = "Option::is_none"
     )]
     pub code_completion: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub attribution: Option<AgentsAttributionConfig>,
     #[serde(rename = "webFetch", default, skip_serializing_if = "Option::is_none")]
     pub web_fetch: Option<AgentsWebToolToggleConfig>,
     #[serde(flatten, default, skip_serializing_if = "Map::is_empty")]
@@ -173,18 +157,6 @@ pub struct PermissionConfig {
     pub shell: Option<HashMap<String, PermissionRuleAction>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read_file: Option<HashMap<String, PermissionRuleAction>>,
-}
-
-/// CLI-side parsing of the Attribution switches.
-///
-/// Both are false (off) when the fields are missing. The CLI has no Desktop OOBE;
-/// defaulting to on would inject attribution into commits / PRs without the user's
-/// knowledge, so it must be explicitly opted in via config.json.
-pub fn resolve_cli_attribution(config: &AppConfig) -> (bool, bool) {
-    let Some(attribution) = config.agents.attribution.as_ref() else {
-        return (false, false);
-    };
-    (attribution.commit.enabled, attribution.pr.enabled)
 }
 
 /// CLI-side parsing of the Web Fetch toggle (`agents.webFetch.enabled`).

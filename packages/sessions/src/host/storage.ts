@@ -25,9 +25,11 @@ import {
   findModelByRef,
   findProviderEntry,
   listAllModelRefs,
+  normalizeAgentsAttribution,
   parseModelRef,
   SPIRIT_CONFIG_SCHEMA_VERSION,
   validateSpiritConfig,
+  type AgentsAttributionConfig,
   type ModelRef,
   type PermissionConfig,
   type ProviderEntry,
@@ -89,15 +91,6 @@ export interface DesktopCodeCompletionConfigFile {
   enabled: boolean;
 }
 
-export interface DesktopAttributionToggleConfigFile {
-  enabled: boolean;
-}
-
-export interface DesktopAttributionConfigFile {
-  commit: DesktopAttributionToggleConfigFile;
-  pr: DesktopAttributionToggleConfigFile;
-}
-
 export interface DesktopWebToolToggleConfigFile {
   enabled: boolean;
 }
@@ -105,7 +98,7 @@ export interface DesktopWebToolToggleConfigFile {
 export interface DesktopAgentsConfigFile {
   lsp: DesktopLspConfigFile;
   codeCompletion: DesktopCodeCompletionConfigFile;
-  attribution: DesktopAttributionConfigFile;
+  attribution: AgentsAttributionConfig;
   /** Opt-out switch for provider-declared tools (`agents.providerTools.enabled` in config.json). */
   providerTools: DesktopWebToolToggleConfigFile;
   webFetch: DesktopWebToolToggleConfigFile;
@@ -388,28 +381,7 @@ export function defaultDreamConfig(): DesktopDreamConfigFile {
 }
 
 export function defaultAgentsConfig(): DesktopAgentsConfigFile {
-  return {
-    lsp: {
-      enabled: true,
-    },
-    codeCompletion: {
-      enabled: true,
-    },
-    attribution: {
-      commit: {
-        enabled: true,
-      },
-      pr: {
-        enabled: true,
-      },
-    },
-    providerTools: {
-      enabled: true,
-    },
-    webFetch: {
-      enabled: true,
-    },
-  };
+  return normalizeAgentsConfig(undefined);
 }
 
 function resolveDesktopPackageJsonPath(): string {
@@ -449,18 +421,6 @@ export function normalizeAgentsConfig(raw: unknown): DesktopAgentsConfigFile {
     typeof record.codeCompletion === "object" && record.codeCompletion !== null
       ? (record.codeCompletion as Partial<DesktopCodeCompletionConfigFile>)
       : {};
-  const attributionRaw =
-    typeof record.attribution === "object" && record.attribution !== null
-      ? (record.attribution as Partial<DesktopAttributionConfigFile>)
-      : {};
-  const commitRaw =
-    typeof attributionRaw.commit === "object" && attributionRaw.commit !== null
-      ? (attributionRaw.commit as Partial<DesktopAttributionToggleConfigFile>)
-      : {};
-  const prRaw =
-    typeof attributionRaw.pr === "object" && attributionRaw.pr !== null
-      ? (attributionRaw.pr as Partial<DesktopAttributionToggleConfigFile>)
-      : {};
   const providerToolsRaw =
     typeof record.providerTools === "object" && record.providerTools !== null
       ? (record.providerTools as Partial<DesktopWebToolToggleConfigFile>)
@@ -476,15 +436,7 @@ export function normalizeAgentsConfig(raw: unknown): DesktopAgentsConfigFile {
     codeCompletion: {
       enabled: codeCompletionRaw.enabled !== false,
     },
-    // Desktop: default / OOBE enables it (opt-out); on the CLI side a missing field is treated as OFF
-    attribution: {
-      commit: {
-        enabled: commitRaw.enabled !== false,
-      },
-      pr: {
-        enabled: prRaw.enabled !== false,
-      },
-    },
+    attribution: normalizeAgentsAttribution(raw, true),
     // Opt-out everywhere: provider tools ship in the default tool surface; only explicit false hides them.
     providerTools: {
       enabled: providerToolsRaw.enabled !== false,

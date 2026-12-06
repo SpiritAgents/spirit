@@ -4,6 +4,23 @@ export interface AgentsWebFetchExposure {
   webFetchEnabled: boolean;
 }
 
+export interface AgentsAttributionConfig {
+  commit: { enabled: boolean };
+  pr: { enabled: boolean };
+}
+
+/** Normalize the two independent attribution switches in the raw agents section. */
+export function normalizeAgentsAttribution(
+  agents: unknown,
+  defaultEnabled: boolean,
+): AgentsAttributionConfig {
+  const attribution = asRecord(asRecord(agents)?.["attribution"]);
+  return {
+    commit: { enabled: readToggleEnabled(attribution?.["commit"], defaultEnabled) },
+    pr: { enabled: readToggleEnabled(attribution?.["pr"], defaultEnabled) },
+  };
+}
+
 /**
  * Reads `agents.webFetch.enabled` from config.json. Opt-out switch for the built-in web_fetch
  * tool: only an explicit `false` disables.
@@ -11,20 +28,16 @@ export interface AgentsWebFetchExposure {
 export function resolveAgentsWebFetchExposure(
   config: SpiritConfigFile | undefined,
 ): AgentsWebFetchExposure {
-  return { webFetchEnabled: readToggleEnabled(agentsSection(config)?.["webFetch"]) };
+  return { webFetchEnabled: readToggleEnabled(asRecord(config?.["agents"])?.["webFetch"], true) };
 }
 
-function agentsSection(config: SpiritConfigFile | undefined): Record<string, unknown> | undefined {
-  const agents: unknown = config?.["agents"];
-  if (typeof agents !== "object" || agents === null || Array.isArray(agents)) {
-    return undefined;
-  }
-  return agents as Record<string, unknown>;
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
 }
 
-function readToggleEnabled(section: unknown): boolean {
-  if (typeof section !== "object" || section === null || Array.isArray(section)) {
-    return true;
-  }
-  return (section as Record<string, unknown>)["enabled"] !== false;
+function readToggleEnabled(section: unknown, defaultEnabled: boolean): boolean {
+  const enabled = asRecord(section)?.["enabled"];
+  return typeof enabled === "boolean" ? enabled : defaultEnabled;
 }

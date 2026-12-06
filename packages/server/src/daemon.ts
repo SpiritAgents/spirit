@@ -66,7 +66,6 @@ import {
   SESSION_RUN_SESSION_END,
   SESSION_RELOAD_METADATA,
   SESSION_SET_APPROVAL_LEVEL,
-  SESSION_SET_ATTRIBUTION,
   SESSION_SET_WEB_TOOL_EXPOSURE,
   SESSION_SET_LOOP_ENABLED,
   SESSION_SET_MODE,
@@ -167,7 +166,6 @@ const SESSION_METHODS = new Set([
   SESSION_RELOAD_METADATA,
   SESSION_RUN_SESSION_START,
   SESSION_RUN_SESSION_END,
-  SESSION_SET_ATTRIBUTION,
   SESSION_SET_WEB_TOOL_EXPOSURE,
 ]);
 
@@ -1045,12 +1043,6 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
         await sessionManager.runSessionEnd(readSessionId(params), reason);
         return { ok: true };
       }
-      case SESSION_SET_ATTRIBUTION:
-        sessionManager.setAttribution(
-          readSessionId(params),
-          (params["attribution"] ?? {}) as never,
-        );
-        return { ok: true };
       case SESSION_SET_WEB_TOOL_EXPOSURE: {
         const exposure: { webFetchEnabled?: boolean } = {};
         const webFetchEnabled = params["webFetchEnabled"];

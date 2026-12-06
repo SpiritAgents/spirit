@@ -17,6 +17,7 @@ import {
   type ProviderRuntimeConfig,
   type ToolExecutionOutput,
   buildAgentModeSystemMessage,
+  buildAttributionSystemMessage,
   buildBasicInfoSystemMessage,
   buildDreamCollectorSystemMessage,
   buildDreamHostToolDefinitions,
@@ -109,7 +110,10 @@ import {
   overlayExtensionRulesAndSkills,
 } from "@spiritagent/instructions";
 import { isEmptyModelRef, type ModelRef } from "@spiritagent/config";
-import { resolveAgentsWebFetchExposure } from "@spiritagent/config/credentials";
+import {
+  normalizeAgentsAttribution,
+  resolveAgentsWebFetchExposure,
+} from "@spiritagent/config/credentials";
 import type {
   ExtensionSpiritConfigFile,
   ProviderModelIntentEntry,
@@ -173,7 +177,7 @@ export interface ServerRuntimeOptions {
   /** Capability-routed reverse Host RPC bridge for Daemon-hosted extensions. */
   extensionHostBridge?: ExtensionHostBridge;
   /** Extensions/todo surfaces differ per host; a session inherits its creator's kind. */
-  hostKind: "cli" | "desktop";
+  hostKind: ServerClientKind;
   approvalLevel: ApprovalLevel;
   /** Restrict host file reads and writes strictly to `workspaceRoot` (+ own session logs) even under bypass-approval. */
   restrictFilesystemToWorkspace?: boolean;
@@ -250,8 +254,8 @@ interface ServerRuntimeBindings {
   setLoopEnabled: (enabled: boolean) => void;
   /** Re-read installed extensions and refresh system prompts, instructions, and MCP. */
   refreshExtensions: () => Promise<void>;
-  /** Re-read config.json and refresh subagent language-model selectors for live tool definitions. */
-  refreshSubagentSelectors: () => Promise<void>;
+  /** Re-read saved attribution preferences and subagent model selectors before a foreground turn. */
+  refreshTurnConfig: () => Promise<void>;
   /** sessionStart hook (startup/resume/open), applying context messages. */
   runSessionStart: (source: "startup" | "resume" | "open") => Promise<void>;
   /** sessionEnd hook (switch/close). */
@@ -260,10 +264,6 @@ interface ServerRuntimeBindings {
   reloadHostMetadata: (mode: AgentMode) => Promise<void>;
   /** Export api messages + request trace + assembled system prompts. */
   exportState: () => Promise<unknown>;
-  /** Attribution toggles captured by state factory closures. */
-  setAttribution: (
-    attribution: { commitEnabled?: boolean; prEnabled?: boolean } | undefined,
-  ) => void;
   /**
    * Web tool exposure toggles applied live: mutates the shared transport config
    * (read lazily by state factories and transports) and refreshes tool definitions.
@@ -560,7 +560,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
           stateStore: extensionRuntime.stateStore,
           providerRuntime,
         }),
-        enableMcpApps: hostKind === "desktop",
+        enableMcpApps: hostKind !== "cli",
       }));
   const disposeOwnedResources = async (): Promise<void> => {
     const cleanups: Promise<void>[] = [];
@@ -1034,7 +1034,13 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
     const activeSkills: LlmActiveSkill[] = [];
     // Mutable: state factory closures capture the binding; setLoopEnabled updates it.
     let loopEnabled = false;
-    let attribution: { commitEnabled?: boolean; prEnabled?: boolean } | undefined;
+    const resolveAttribution = (config: ExtensionSpiritConfigFile | undefined) => {
+      if (isDreamCollector) return undefined;
+      // Desktop and Web Host expose the opt-out setting; CLI-only users must opt in.
+      const { commit, pr } = normalizeAgentsAttribution(config?.["agents"], hostKind !== "cli");
+      return { commitEnabled: commit.enabled, prEnabled: pr.enabled };
+    };
+    let attribution = resolveAttribution(extConfig);
 
     const createToolAgentState = (messages: LlmMessage[], userInput: string) =>
       startLlmToolAgentState(
@@ -1435,12 +1441,18 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
           setActivePlanPath,
           setLoopEnabled,
           refreshExtensions,
-          refreshSubagentSelectors: async () => {
+          refreshTurnConfig: async () => {
             try {
-              const latestConfig = await providerRuntime.readExtensionConfigOrEmpty();
+              const read = await providerRuntime.readConfig();
+              const latestConfig = read.kind === "extension" ? read.config : undefined;
+              attribution = resolveAttribution(latestConfig);
+              if (!latestConfig) {
+                cachedSubagentSelectors = [];
+                return;
+              }
               await refreshExtensionSubagentSelectors(latestConfig);
             } catch {
-              // Keep existing selectors when config.json is temporarily invalid.
+              // Keep previously resolved settings if config.json is temporarily invalid.
             }
           },
           runSessionStart: async (source) => {
@@ -1482,6 +1494,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
               toolExecutor.mcpToolCatalogSnapshot(),
             );
             const agentModeSystemPrompt = buildAgentModeSystemMessage(currentPlanMetadata);
+            const attributionSystemPrompt = buildAttributionSystemMessage(attribution);
             const loopModeSystemPrompt = buildLoopModeSystemMessage(runtime.loopEnabled());
             const extensionsSystemPrompt = buildExtensionsSystemMessage(extensionSystemPrompts);
             const basicInfoSystemPrompt = buildBasicInfoSystemMessage(basicInfo);
@@ -1500,6 +1513,9 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
                   ? {}
                   : { mcpCatalog: mcpCatalogSystemPrompt }),
                 agentMode: agentModeSystemPrompt,
+                ...(attributionSystemPrompt === undefined
+                  ? {}
+                  : { attribution: attributionSystemPrompt }),
                 ...(loopModeSystemPrompt === undefined ? {} : { loopMode: loopModeSystemPrompt }),
                 ...(extensionsSystemPrompt === undefined
                   ? {}
@@ -1510,9 +1526,6 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
                 ...(hostUiPromptSection === undefined ? {} : { hostUi: hostUiPromptSection }),
               },
             };
-          },
-          setAttribution: (next) => {
-            attribution = next;
           },
           setWebToolExposure: (next) => {
             if (next.webFetchEnabled !== undefined) {

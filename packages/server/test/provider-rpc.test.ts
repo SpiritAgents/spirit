@@ -29,6 +29,7 @@ import {
   PROVIDER_MODELS_UPDATE,
   PROVIDER_TEST_CONNECTION,
   PROVIDER_WORKTREE_GENERATE_NAMES,
+  SERVER_INITIALIZE,
   SESSION_ATTACH,
   SESSION_CREATE,
   SESSION_EXPORT_STATE,
@@ -238,9 +239,16 @@ export function activate() {
               async *streamTurn(req) {
                 const systemJoined = (req.system || []).join("\\n");
                 const hasDisplayName = systemJoined.includes("Studio Engine");
-                const replyText = hasDisplayName
-                  ? "Reply from Studio Engine: " + req.model.name
-                  : "Reply missing display name";
+                const attribution = {
+                  commit: systemJoined.includes("Co-authored-by: Spirit Agent <agent@spirit.dev>"),
+                  pr: systemJoined.includes("Made with [Spirit Agent](https://spirit.dev)"),
+                };
+                const isAttributionCheck = req.messages.some((message) => message.role === "user" && message.content.some((part) => part.type === "text" && part.text.includes("Check attribution")));
+                const replyText = !hasDisplayName
+                  ? "Reply missing display name"
+                  : isAttributionCheck
+                    ? JSON.stringify(attribution)
+                    : "Reply from Studio Engine: " + req.model.name;
                 yield { type: "text-delta", delta: replyText };
                 yield {
                   type: "usage",
@@ -723,7 +731,53 @@ describe("daemon provider.* RPC suite", () => {
       true,
     );
 
-    // 13. Disabling the provider extension surfaces named ProviderInstanceUnavailableError (NOT "No active model configured").
+    // 13. Saved attribution settings reach a new Desktop session and its subsequent turns.
+    await client.call(SERVER_INITIALIZE, { clientKind: "desktop" });
+    const saveAttribution = (commit: boolean, pr: boolean) =>
+      client.call("host.updateConfig", {
+        workspaceRoot,
+        request: {
+          activeModel: { providerId: "studio", name: "studio-pro" },
+          agents: { attribution: { commit: { enabled: commit }, pr: { enabled: pr } } },
+        },
+      });
+    await saveAttribution(true, true);
+    const attributionSession = await client.call<{ sessionId: string }>(SESSION_CREATE, {
+      workspaceRoot,
+      title: "Attribution check",
+    });
+    await client.call(SESSION_ATTACH, attributionSession);
+    const checkAttribution = async () => {
+      const finished = new Promise<{ kind: string; assistantText: string }>((resolve) => {
+        const unsubscribe = client.onNotification((note) => {
+          if (note.method !== SESSION_TURN_FINISHED) return;
+          const params = note.params as {
+            sessionId: string;
+            result: { kind: string; assistantText: string };
+          };
+          if (params.sessionId !== attributionSession.sessionId) return;
+          unsubscribe();
+          resolve(params.result);
+        });
+      });
+      await client.call(SESSION_SUBMIT_USER_TURN, {
+        ...attributionSession,
+        text: "Check attribution",
+      });
+      const result = await finished;
+      assert.equal(result.kind, "completed");
+      return JSON.parse(result.assistantText) as { commit: boolean; pr: boolean };
+    };
+
+    assert.deepEqual(await checkAttribution(), { commit: true, pr: true });
+    await saveAttribution(false, true);
+    assert.deepEqual(await checkAttribution(), { commit: false, pr: true });
+    await saveAttribution(true, false);
+    assert.deepEqual(await checkAttribution(), { commit: true, pr: false });
+    await saveAttribution(false, false);
+    assert.deepEqual(await checkAttribution(), { commit: false, pr: false });
+
+    // 14. Disabling the provider extension surfaces named ProviderInstanceUnavailableError (NOT "No active model configured").
     await client.call("host.setExtensionEnabled", {
       id: "built-in/studio-provider",
       enabled: false,
@@ -742,7 +796,7 @@ describe("daemon provider.* RPC suite", () => {
       /Provider instance "studio" is unavailable \(extension-disabled\)/,
     );
 
-    // 14. Re-enable extension, then disconnect provider and verify requiresProviderInstance MCP goes offline!
+    // 15. Re-enable extension, then disconnect provider and verify requiresProviderInstance MCP goes offline!
     await client.call("host.setExtensionEnabled", {
       id: "built-in/studio-provider",
       enabled: true,

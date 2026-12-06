@@ -106,8 +106,6 @@ export const SESSION_RELOAD_METADATA = "session.reloadHostMetadata";
 export const SESSION_RUN_SESSION_START = "session.runSessionStart";
 /** RPC: run the sessionEnd hook (abort | close | switch). */
 export const SESSION_RUN_SESSION_END = "session.runSessionEnd";
-/** RPC: attribution toggles for future turns. */
-export const SESSION_SET_ATTRIBUTION = "session.setAttribution";
 /** RPC: web tool exposure toggles applied live to future turns. */
 export const SESSION_SET_WEB_TOOL_EXPOSURE = "session.setWebToolExposure";
 

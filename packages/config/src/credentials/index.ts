@@ -1,4 +1,9 @@
-export { resolveAgentsWebFetchExposure, type AgentsWebFetchExposure } from "./agents-config.js";
+export {
+  normalizeAgentsAttribution,
+  resolveAgentsWebFetchExposure,
+  type AgentsAttributionConfig,
+  type AgentsWebFetchExposure,
+} from "./agents-config.js";
 export { KEYRING_SERVICE, providerInternalSlotAccount } from "./provider-accounts.js";
 export {
   configFilePath,

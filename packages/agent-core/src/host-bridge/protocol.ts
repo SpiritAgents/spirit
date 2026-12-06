@@ -89,10 +89,6 @@ export interface RuntimeInitParams {
   enabledSkillCatalog?: LlmEnabledSkillCatalogEntry[];
   planMetadata?: LlmPlanMetadata;
   loopEnabled?: boolean;
-  attribution?: {
-    commitEnabled?: boolean;
-    prEnabled?: boolean;
-  };
   approvalLevel?: BridgeApprovalLevel;
 }
 
@@ -106,13 +102,6 @@ export interface RuntimeSetLlmClientVersionParams {
 
 export interface RuntimeSetLoopEnabledParams {
   enabled: boolean;
-}
-
-export interface RuntimeSetAttributionParams {
-  attribution?: {
-    commitEnabled?: boolean;
-    prEnabled?: boolean;
-  };
 }
 
 export interface RuntimeSubmitUserTurnParams {

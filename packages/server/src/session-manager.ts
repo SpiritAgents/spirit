@@ -553,7 +553,7 @@ export class SessionManager {
             providerRuntime: this.providerRuntime,
             extensionHostBridge: this.extensionHostBridge,
           }),
-      hostKind: params.hostKind === "web" ? "cli" : params.hostKind,
+      hostKind: params.hostKind,
       approvalLevel: params.approvalLevel ?? "default",
       agentMode: params.agentMode ?? "agent",
       ...(params.sessionKind ? { sessionKind: params.sessionKind } : {}),
@@ -940,7 +940,7 @@ export class SessionManager {
       mcpService: this.mcpRegistry.forWorkspace(workspaceRoot, {
         enableMcpApps: supportsMcpAppsForHostKind(session.createParams.hostKind),
       }),
-      hostKind: session.createParams.hostKind === "web" ? "cli" : session.createParams.hostKind,
+      hostKind: session.createParams.hostKind,
       approvalLevel: session.info.approvalLevel,
       ...(session.createParams.hostUiPromptSection
         ? { hostUiPromptSection: session.createParams.hostUiPromptSection }
@@ -1406,7 +1406,6 @@ export class SessionManager {
       throw new Error(unconfiguredReason);
     }
     const { runtime } = session.runtimeResult;
-    await session.runtimeResult.refreshSubagentSelectors();
     await session.runtimeResult.toolExecutor.refreshCaches();
     // Skills activated out-of-turn (slash) merge with per-turn activations.
     const pending = session.pendingActiveSkills ?? [];
@@ -1822,6 +1821,7 @@ export class SessionManager {
     session.info.isBusy = true;
     const generation = ++session.turnGeneration;
     try {
+      await session.runtimeResult.refreshTurnConfig();
       return await action();
     } catch (error) {
       if (session.turnGeneration === generation) {
@@ -2443,7 +2443,7 @@ export class SessionManager {
         extensionRuntime: this.extensionRuntime,
         providerRuntime: this.providerRuntime,
         extensionHostBridge: this.extensionHostBridge,
-        hostKind: session.createParams.hostKind === "web" ? "cli" : session.createParams.hostKind,
+        hostKind: session.createParams.hostKind,
         approvalLevel: session.info.approvalLevel,
         ...(session.createParams.hostUiPromptSection
           ? { hostUiPromptSection: session.createParams.hostUiPromptSection }
@@ -2492,13 +2492,6 @@ export class SessionManager {
 
   async runSessionEnd(sessionId: string, reason: "abort" | "close" | "switch"): Promise<void> {
     await this.requireSession(sessionId).runtimeResult.runSessionEnd(reason);
-  }
-
-  setAttribution(
-    sessionId: string,
-    attribution: { commitEnabled?: boolean; prEnabled?: boolean },
-  ): void {
-    this.requireSession(sessionId).runtimeResult.setAttribution(attribution);
   }
 
   setWebToolExposure(sessionId: string, exposure: { webFetchEnabled?: boolean }): void {

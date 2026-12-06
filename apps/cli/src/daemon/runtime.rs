@@ -906,9 +906,6 @@ impl DaemonRuntime {
         }
         let transport_changed = transport_config_will_change(&self.config, &config);
         self.config = config;
-        if let Err(err) = self.apply_attribution_to_daemon() {
-            self.handle_daemon_error(err);
-        }
         if let Err(err) = self.apply_web_tool_exposure_to_daemon() {
             self.handle_daemon_error(err);
         }
@@ -930,24 +927,6 @@ impl DaemonRuntime {
             return Err(anyhow!("daemon is already in a failed state."));
         }
         self.set_llm_client_version(env!("CARGO_PKG_VERSION"))
-    }
-
-    pub(crate) fn apply_attribution_to_daemon(&mut self) -> Result<()> {
-        if self.daemon_failed {
-            return Err(anyhow!("daemon is already in a failed state."));
-        }
-        let (commit_attribution, pr_attribution) =
-            crate::model_registry::resolve_cli_attribution(&self.config);
-        self.call_daemon(
-            "session.setAttribution",
-            Some(json!({
-                "attribution": {
-                    "commitEnabled": commit_attribution,
-                    "prEnabled": pr_attribution,
-                },
-            })),
-        )?;
-        Ok(())
     }
 
     pub(crate) fn apply_web_tool_exposure_to_daemon(&mut self) -> Result<()> {
