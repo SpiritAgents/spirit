@@ -131,6 +131,7 @@ export function ExecuteToolGroup({
               toolCallId={toolCallId}
               onMoveToBackground={moveToBackground}
               showShortcut={moveBackgroundShortcutEligible === true}
+              className={TOOL_CARD_HOVER_REVEAL_CLASS}
             />
           ) : null}
           {hasChildren ? (

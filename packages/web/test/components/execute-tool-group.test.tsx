@@ -7,6 +7,10 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 import { ExecuteChildToolsProvider } from "@/components/tool-call/execute-child-tools-context";
 import { ExecuteToolGroup } from "@/components/tool-call/execute-tool-group";
+import {
+  TOOL_CARD_HEADER_BUTTON_CLASS,
+  TOOL_CARD_HOVER_REVEAL_CLASS,
+} from "@/components/tool-call/tool-call-chrome";
 import { ToolCallCollapsible } from "@/components/tool-call/tool-call-collapsible";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import i18n from "@/lib/i18n";
@@ -80,6 +84,38 @@ test("an execute without inner calls shows its script directly and offers no Cod
   expect(screen.queryByRole("button", { name: "View Code" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { expanded: false }));
   expect(screen.getAllByText(CODE).some((element) => element.tagName === "PRE")).toBe(true);
+});
+
+test("Move to Background button matches View Code header chrome and hover-reveal behavior", () => {
+  const onMoveToBackground = vi.fn();
+  render(
+    <TooltipProvider>
+      <ExecuteChildToolsProvider value={new Map([["exec-1", [child(1, "read_file", "running")]]])}>
+        <ExecuteToolGroup
+          tool={executeTool}
+          onMoveToBackground={onMoveToBackground}
+          moveBackgroundShortcutEligible
+          renderChildTool={(tool) => <p>{tool.headline}</p>}
+        />
+      </ExecuteChildToolsProvider>
+    </TooltipProvider>,
+  );
+
+  const moveButton = screen.getByRole("button", { name: "Move to Background" });
+  const codeButton = screen.getByRole("button", { name: "View Code" });
+
+  for (const token of [
+    ...TOOL_CARD_HEADER_BUTTON_CLASS.split(" "),
+    ...TOOL_CARD_HOVER_REVEAL_CLASS.split(" "),
+  ]) {
+    expect(moveButton.className).toContain(token);
+    expect(codeButton.className).toContain(token);
+  }
+  expect(moveButton.className).toContain("size-6");
+  expect(codeButton.className).toContain("size-6");
+
+  fireEvent.click(moveButton);
+  expect(onMoveToBackground).toHaveBeenCalledWith("exec-1");
 });
 
 test("inner calls summarize the header and the Code toggle swaps tool cards for the script", () => {
