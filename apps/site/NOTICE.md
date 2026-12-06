@@ -501,7 +501,7 @@ Scope constraint: exclude workspace-local/internal dependencies resolved via `wo
   - https://github.com/thekashey/detect-node
 - **devlop** 1.1.0 — MIT
   - wooorm/devlop
-- **dompurify** 3.4.17 — (MPL-2.0 OR Apache-2.0)
+- **dompurify** 3.5.1 — (MPL-2.0 OR Apache-2.0)
   - https://github.com/cure53/DOMPurify
 - **electron-to-chromium** 1.5.401 — ISC
   - https://github.com/Kilian/electron-to-chromium
@@ -982,7 +982,7 @@ PERFORMANCE OF THIS SOFTWARE.
 **Used by:**
 
 - @chevrotain/types 11.1.2
-- dompurify 3.4.17
+- dompurify 3.5.1
 
 ```
 
