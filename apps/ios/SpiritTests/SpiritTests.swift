@@ -162,33 +162,26 @@ func threadListStoreGroupingAndActions() {
     #expect(store.workspaceGroups.first?.threads.map(\.id) == [t1.id, t2.id])
     #expect(store.noWorkspaceThreads.map(\.id) == [t3.id])
 
+    // Pin moves thread out of workspace group into Pinned
     store.togglePin(threadID: t1.id, now: Date(timeIntervalSince1970: 500))
     #expect(store.pinnedThreads.map(\.id) == [t1.id])
     #expect(store.workspaceGroups.first?.threads.map(\.id) == [t2.id])
 
+    // Unpin restores thread back to its workspace group
     store.togglePin(threadID: t1.id)
     #expect(store.pinnedThreads.isEmpty)
     #expect(store.workspaceGroups.first?.threads.map(\.id) == [t1.id, t2.id])
 
+    // Rename trims whitespace and ignores empty strings
     store.renameThread(threadID: t2.id, to: "  Renamed Beta  ")
     #expect(store.threads.first(where: { $0.id == t2.id })?.title == "Renamed Beta")
     store.renameThread(threadID: t2.id, to: "   ")
     #expect(store.threads.first(where: { $0.id == t2.id })?.title == "Renamed Beta")
 
+    // Delete removes thread and clears active selection when deleting active thread
     store.deleteThread(threadID: t1.id)
     #expect(store.selectedThreadID == nil)
     #expect(store.threads.contains(where: { $0.id == t1.id }) == false)
-}
-
-@Test("AppAppearance maps system, light, and dark to expected SwiftUI and UIKit styles")
-func appAppearanceStyleMappings() {
-    #expect(AppAppearance.allCases == [.system, .light, .dark])
-    #expect(AppAppearance.system.colorScheme == nil)
-    #expect(AppAppearance.system.userInterfaceStyle == .unspecified)
-    #expect(AppAppearance.light.colorScheme == .light)
-    #expect(AppAppearance.light.userInterfaceStyle == .light)
-    #expect(AppAppearance.dark.colorScheme == .dark)
-    #expect(AppAppearance.dark.userInterfaceStyle == .dark)
 }
 
 @Test("SpiritMarkdownParser parses headings, lists, blockquotes, tables, and fenced code via swift-markdown")
@@ -234,6 +227,7 @@ func conversationStoreShowcaseAndSend() {
     #expect(threadStore.pinnedThreads.first?.id == ConversationStore.showcaseThreadID)
     #expect(threadStore.pinnedThreads.first?.isAlwaysPinned == true)
 
+    // Always-pinned showcase cannot be unpinned or deleted
     threadStore.togglePin(threadID: ConversationStore.showcaseThreadID)
     threadStore.deleteThread(threadID: ConversationStore.showcaseThreadID)
     #expect(threadStore.pinnedThreads.contains(where: { $0.id == ConversationStore.showcaseThreadID }))
@@ -254,46 +248,13 @@ func conversationStoreShowcaseAndSend() {
     }))
 }
 
-@Test("ConversationStore.abortStreaming cancels in-flight streaming and settles active items")
-@MainActor
-func conversationStoreAbortStreamingSettlesItems() async throws {
-    let store = ConversationStore()
-    let threadID = UUID()
-
-    let sentID = store.sendMessage("Test prompt", in: threadID)
-    #expect(sentID != nil)
-    #expect(store.isStreaming(for: threadID) == true)
-
-    try await Task.sleep(for: .milliseconds(360))
-    #expect(store.items(for: threadID).count >= 2)
-
-    store.abortStreaming(in: threadID)
-    #expect(store.isStreaming(for: threadID) == false)
-
-    let countAfterAbort = store.items(for: threadID).count
-    for item in store.items(for: threadID) {
-        switch item {
-        case .thought(let thought):
-            #expect(thought.isLive == false)
-        case .toolCall(let tool):
-            #expect(tool.phase != .running)
-        case .assistantMessage(let message):
-            #expect(message.isStreaming == false)
-        case .userMessage:
-            break
-        }
-    }
-
-    try await Task.sleep(for: .milliseconds(350))
-    #expect(store.items(for: threadID).count == countAfterAbort)
-}
-
 @Test("ConversationScrollEngine handles send-to-top, cancellable compensation, and threshold follow")
 func conversationScrollEngineSendAndFollow() {
     var engine = ConversationScrollEngine()
     engine.updateViewport(viewportHeight: 650, scrollTop: 300, isUserDriven: false, isActivelyDragging: false)
     _ = engine.updateBaseContentHeight(950, isUserInteracting: false)
 
+    // 1. User sends a message below existing content -> scrolls bubble to top with bottom compensation
     let sentID = UUID()
     engine.beginSend(userMessageID: sentID)
     _ = engine.updateBaseContentHeight(1020, isUserInteracting: false)
@@ -301,48 +262,59 @@ func conversationScrollEngineSendAndFollow() {
 
     #expect(sendCommand == .scrollTo(y: 952, kind: .sendToTop))
     #expect(engine.ceilingScrollTop == 952)
+    // compensation = 952 + 650 - 1020 = 582
     #expect(engine.compensationHeight == 582)
 
+    // ScrollView finishes animating to target
     engine.updateViewport(viewportHeight: 650, scrollTop: 952, isUserDriven: false, isActivelyDragging: false)
 
+    // 2. Agent grows content while still above the follow threshold (74pt above composer):
+    //    compensation shrinks monotonically, viewport does not move yet.
     let phaseACmd1 = engine.updateBaseContentHeight(1200, isUserInteracting: false)
     #expect(phaseACmd1 == nil)
-    #expect(engine.compensationHeight == 402)
+    #expect(engine.compensationHeight == 402) // 952 + 650 - 1200
 
     let phaseACmd2 = engine.updateBaseContentHeight(1520, isUserInteracting: false)
     #expect(phaseACmd2 == nil)
-    #expect(engine.compensationHeight == 82)
+    #expect(engine.compensationHeight == 82) // still > 74 threshold
 
+    // 3. Agent crosses the 74pt follow threshold (952 + 650 - 74 = 1528):
+    //    smoothly follows while keeping a 74pt cancellable runway.
     let phaseBCmd = engine.updateBaseContentHeight(1580, isUserInteracting: false)
-    #expect(phaseBCmd == .scrollTo(y: 1004, kind: .streamFollow))
+    #expect(phaseBCmd == .scrollTo(y: 1004, kind: .streamFollow)) // 1580 + 74 - 650 = 1004
     #expect(engine.ceilingScrollTop == 1004)
     #expect(engine.compensationHeight == 74)
     engine.updateViewport(viewportHeight: 650, scrollTop: 1004, isUserDriven: false, isActivelyDragging: false)
 
+    // 4. Bottom rubber-band overscroll bounce-back must NOT disable auto-follow or eat compensation
     engine.updateViewport(viewportHeight: 650, scrollTop: 1026, isUserDriven: true, isActivelyDragging: true)
     engine.updateViewport(viewportHeight: 650, scrollTop: 1004, isUserDriven: true, isActivelyDragging: false)
     #expect(engine.isFollowingTail == true)
     #expect(engine.compensationHeight == 74)
 
+    // 5. User scrolls upward -> releases follow and irreversibly cancels compensation
     engine.updateViewport(viewportHeight: 650, scrollTop: 954, isUserDriven: true, isActivelyDragging: true)
     #expect(engine.isFollowingTail == false)
     #expect(engine.ceilingScrollTop == 954)
-    #expect(engine.compensationHeight == 24)
+    #expect(engine.compensationHeight == 24) // 954 + 650 - 1580
 
+    // Scroll further up to 850 so all remaining compensation is cleared
     engine.updateViewport(viewportHeight: 650, scrollTop: 850, isUserDriven: true, isActivelyDragging: true)
     #expect(engine.compensationHeight == 0)
     #expect(engine.ceilingScrollTop == 0)
 
+    // Further streaming does NOT fight the user while disengaged
     let whileReadingHistory = engine.updateBaseContentHeight(1640, isUserInteracting: false)
     #expect(whileReadingHistory == nil)
     #expect(engine.compensationHeight == 0)
     #expect(engine.ceilingScrollTop == 0)
 
+    // 6. User scrolls back down near bottom (maxScrollTop = 1640 - 650 = 990) -> re-arms follow
     engine.updateViewport(viewportHeight: 650, scrollTop: 960, isUserDriven: true, isActivelyDragging: true)
     #expect(engine.isFollowingTail == true)
 
     let resumedCmd = engine.updateBaseContentHeight(1680, isUserInteracting: false)
-    #expect(resumedCmd == .scrollTo(y: 1104, kind: .streamFollow))
+    #expect(resumedCmd == .scrollTo(y: 1104, kind: .streamFollow)) // 1680 + 74 - 650
     #expect(engine.compensationHeight == 74)
 }
 
@@ -360,11 +332,13 @@ func conversationScrollEngineEmptyThreadFirstTurn() {
     #expect(engine.ceilingScrollTop == 0)
     #expect(engine.compensationHeight == 0)
 
+    // Still above 650 - 74 = 576 -> no scroll, no compensation
     #expect(engine.updateBaseContentHeight(560, isUserInteracting: false) == nil)
     #expect(engine.compensationHeight == 0)
 
+    // Crosses threshold -> starts following smoothly
     let followCmd = engine.updateBaseContentHeight(610, isUserInteracting: false)
-    #expect(followCmd == .scrollTo(y: 34, kind: .streamFollow))
+    #expect(followCmd == .scrollTo(y: 34, kind: .streamFollow)) // 610 + 74 - 650
     #expect(engine.compensationHeight == 74)
 }
 
@@ -562,27 +536,69 @@ func modelPickerStoreFilteringAndSelection() {
     let store = ModelPickerStore(groups: groups, selectedModelID: "beta/core")
     #expect(store.selectedModelName == "Beta Core")
 
+    // Empty or whitespace query returns all groups unchanged
     #expect(store.filteredGroups(matching: "   ").count == 2)
 
+    // Matching by model name filters down to the single matching model
     let byModel = store.filteredGroups(matching: "deep")
     #expect(byModel.count == 1)
     #expect(byModel.first?.providerName == "Provider Alpha")
     #expect(byModel.first?.models.map(\.id) == ["alpha/deep"])
 
+    // Matching by provider name includes all models under that provider
     let byProvider = store.filteredGroups(matching: "Alpha")
     #expect(byProvider.count == 1)
     #expect(byProvider.first?.models.map(\.id) == ["alpha/fast", "alpha/deep"])
 
+    // No match returns empty
     #expect(store.filteredGroups(matching: "nonexistent").isEmpty)
 
+    // Selection updates active model name
     store.selectModel("alpha/fast")
     #expect(store.selectedModelID == "alpha/fast")
     #expect(store.selectedModelName == "Alpha Fast")
 }
 
+@Test("ConversationStore.abortStreaming cancels in-flight streaming and settles active items")
+@MainActor
+func conversationStoreAbortStreamingSettlesItems() async throws {
+    let store = ConversationStore()
+    let threadID = UUID()
+
+    let sentID = store.sendMessage("Test prompt", in: threadID)
+    #expect(sentID != nil)
+    #expect(store.isStreaming(for: threadID) == true)
+
+    // Allow the demo turn to enter live thought streaming
+    try await Task.sleep(for: .milliseconds(360))
+    #expect(store.items(for: threadID).count >= 2)
+
+    store.abortStreaming(in: threadID)
+    #expect(store.isStreaming(for: threadID) == false)
+
+    let countAfterAbort = store.items(for: threadID).count
+    for item in store.items(for: threadID) {
+        switch item {
+        case .thought(let thought):
+            #expect(thought.isLive == false)
+        case .toolCall(let tool):
+            #expect(tool.phase != .running)
+        case .assistantMessage(let message):
+            #expect(message.isStreaming == false)
+        case .userMessage:
+            break
+        }
+    }
+
+    // Confirm cancelled task does not append further items
+    try await Task.sleep(for: .milliseconds(350))
+    #expect(store.items(for: threadID).count == countAfterAbort)
+}
+
 @Test("ApprovalDemoKind matches every Spirit Web approval variant and ConversationStore resolves decisions")
 @MainActor
 func approvalDemoKeywordMatchingAndResolution() async throws {
+    // Specificity checks: multi-word keywords win over shorter prefixes
     #expect(ApprovalDemoKind.match(in: "hook shell") == .hookShell)
     #expect(ApprovalDemoKind.match(in: "compound shell heredoc") == .compoundShell)
     #expect(ApprovalDemoKind.match(in: "shell") == .shell)
@@ -600,12 +616,14 @@ func approvalDemoKeywordMatchingAndResolution() async throws {
     #expect(ApprovalDemoKind.match(in: "mcp") == .mcpToolCall)
     #expect(ApprovalDemoKind.match(in: "hello normal chat") == nil)
 
+    // Verify every case builds a well-formed request
     for kind in ApprovalDemoKind.allCases {
         let req = kind.buildRequest()
         #expect(!req.title.isEmpty)
         #expect(!req.toolName.isEmpty)
     }
 
+    // End-to-end store trigger + guidance resolution
     let store = ConversationStore()
     let threadID = UUID()
     store.sendMessage("read", in: threadID)
@@ -688,6 +706,7 @@ func pendingApprovalCardHugsSingleLineShellCommandOnSimulator() async throws {
     window.makeKeyAndVisible()
     host.view.layoutIfNeeded()
 
+    // Start with Composer visible, then swap to PendingApprovalCardView just like the live app
     try await Task.sleep(for: .milliseconds(200))
     probe.showApproval?(true)
     try await Task.sleep(for: .milliseconds(350))
@@ -695,10 +714,12 @@ func pendingApprovalCardHugsSingleLineShellCommandOnSimulator() async throws {
     let windowHeight = window.bounds.height
     let bottomSafeInset = window.safeAreaInsets.bottom
 
+    // 1. Card must hug the 1-line shell command with 3 stacked action buttons (~335–385pt, NOT inflated > 460pt)
     #expect(
         probe.cardFrame.height > 260 && probe.cardFrame.height < 405,
         "Expected compact card height hugging 1-line command inside safeAreaBar, got frame=\(probe.cardFrame)"
     )
+    // 2. Bottom of card (including guidance input row) must stay completely above bottom safe area
     #expect(
         probe.cardFrame.maxY <= windowHeight - bottomSafeInset + 2.0,
         "Approval card overflowed bottom of screen: cardFrame=\(probe.cardFrame), windowHeight=\(windowHeight), bottomSafeInset=\(bottomSafeInset)"
@@ -721,11 +742,13 @@ func pendingQuestionsFormAndStoreFlow() async throws {
     #expect(state.canGoNext == true)
     #expect(state.isLastQuestion == false)
 
+    // Page 1: single-select replaces previous choice
     state.selectSingleOption("cozy", in: request.questions[0].id)
     state.selectSingleOption("compact", in: request.questions[0].id)
     #expect(state.isOptionSelected("cozy", in: request.questions[0]) == false)
     #expect(state.isOptionSelected("compact", in: request.questions[0]) == true)
 
+    // Move forward to page 2 (multi-select)
     #expect(state.goToNext() == true)
     #expect(state.direction == .forward)
     #expect(state.currentIndex == 1)
@@ -736,9 +759,11 @@ func pendingQuestionsFormAndStoreFlow() async throws {
     #expect(state.isOptionSelected("questions", in: request.questions[1]) == true)
     #expect(state.draft(for: request.questions[1].id).hasCustomAnswer == true)
 
+    // Toggle off one multi-select option
     state.toggleMultiOption("approvals", in: request.questions[1].id)
     #expect(state.isOptionSelected("approvals", in: request.questions[1]) == false)
 
+    // Move forward to final page and backward again
     #expect(state.goToNext() == true)
     #expect(state.isLastQuestion == true)
     #expect(state.goToPrevious() == true)
@@ -750,6 +775,7 @@ func pendingQuestionsFormAndStoreFlow() async throws {
     #expect(groups[0].answers == ["Compact"])
     #expect(groups[1].answers == ["Question Forms", "Keyboard shortcuts"])
 
+    // End-to-end ConversationStore trigger + submit
     let store = ConversationStore()
     let threadID = UUID()
     store.sendMessage("question", in: threadID)
@@ -768,4 +794,143 @@ func pendingQuestionsFormAndStoreFlow() async throws {
         }
         return false
     }))
+}
+
+@Test("AppAppearance maps system, light, and dark to expected SwiftUI and UIKit styles")
+func appAppearanceStyleMappings() {
+    #expect(AppAppearance.allCases == [.system, .light, .dark])
+    #expect(AppAppearance.system.colorScheme == nil)
+    #expect(AppAppearance.system.userInterfaceStyle == .unspecified)
+    #expect(AppAppearance.light.colorScheme == .light)
+    #expect(AppAppearance.light.userInterfaceStyle == .light)
+    #expect(AppAppearance.dark.colorScheme == .dark)
+    #expect(AppAppearance.dark.userInterfaceStyle == .dark)
+}
+
+@Test("AppearanceSettingsView updates checkmark and window style across consecutive switches")
+@MainActor
+func appearanceSettingsUpdatesCheckmarkAcrossConsecutiveSwitchesOnSimulator() async throws {
+    UserDefaults.standard.set(AppAppearance.system.rawValue, forKey: AppAppearance.storageKey)
+    defer { UserDefaults.standard.removeObject(forKey: AppAppearance.storageKey) }
+
+    @MainActor
+    final class Probe {
+        var openSheet: (() -> Void)?
+        var pushAppearance: (() -> Void)?
+        var latestColorScheme: ColorScheme?
+    }
+
+    struct TestRoot: View {
+        let probe: Probe
+        @AppStorage(AppAppearance.storageKey) private var appearanceRawValue = AppAppearance.system.rawValue
+        @Environment(\.colorScheme) private var colorScheme
+        @State private var showSheet = false
+        @State private var isAppearancePushed = false
+
+        private var appearance: AppAppearance {
+            AppAppearance(rawValue: appearanceRawValue) ?? .system
+        }
+
+        var body: some View {
+            Color(.systemBackground)
+                .onAppear {
+                    appearance.applyToConnectedWindows()
+                    probe.latestColorScheme = colorScheme
+                    probe.openSheet = { showSheet = true }
+                    probe.pushAppearance = { isAppearancePushed = true }
+                }
+                .onChange(of: appearanceRawValue) { _, _ in
+                    appearance.applyToConnectedWindows()
+                }
+                .onChange(of: colorScheme) { _, next in
+                    probe.latestColorScheme = next
+                }
+                .sheet(isPresented: $showSheet) {
+                    NavigationStack {
+                        List {
+                            NavigationLink(isActive: $isAppearancePushed) {
+                                AppearanceSettingsView()
+                            } label: {
+                                Text("Appearance")
+                            }
+                        }
+                        .listStyle(.insetGrouped)
+                    }
+                }
+        }
+    }
+
+    func collectTopCells(in root: UIView) -> [UICollectionViewCell] {
+        var cvs: [UICollectionView] = []
+        func walk(_ v: UIView) {
+            if let c = v as? UICollectionView, !c.isHidden, c.alpha > 0.01 { cvs.append(c) }
+            for s in v.subviews { walk(s) }
+        }
+        walk(root)
+        guard let topCV = cvs.last else { return [] }
+        return topCV.visibleCells.sorted { $0.frame.minY < $1.frame.minY }
+    }
+
+    func checkedRowIndex(in cells: [UICollectionViewCell]) -> Int? {
+        func countSublayers(_ layer: CALayer) -> Int {
+            var count = 1
+            for child in layer.sublayers ?? [] {
+                count += countSublayers(child)
+            }
+            return count
+        }
+
+        let counts = cells.map { countSublayers($0.layer) }
+        guard let maxCount = counts.max(),
+              counts.filter({ $0 == maxCount }).count == 1
+        else {
+            return nil
+        }
+        return counts.firstIndex(of: maxCount)
+    }
+
+    let probe = Probe()
+    let scene = try #require(
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    )
+    let window = UIWindow(windowScene: scene)
+    window.frame = scene.effectiveGeometry.coordinateSpace.bounds
+    let host = UIHostingController(rootView: TestRoot(probe: probe))
+    window.rootViewController = host
+    window.makeKeyAndVisible()
+    try await Task.sleep(for: .milliseconds(200))
+
+    probe.openSheet?()
+    try await Task.sleep(for: .milliseconds(450))
+    probe.pushAppearance?()
+    try await Task.sleep(for: .milliseconds(550))
+
+    let sheetView = try #require(host.presentedViewController?.view)
+
+    // Switch 1: System -> Dark
+    UserDefaults.standard.set(AppAppearance.dark.rawValue, forKey: AppAppearance.storageKey)
+    try await Task.sleep(for: .milliseconds(350))
+    #expect(window.overrideUserInterfaceStyle == .dark)
+    #expect(probe.latestColorScheme == .dark)
+    let cellsDark = collectTopCells(in: sheetView)
+    #expect(cellsDark.count == 3)
+    #expect(checkedRowIndex(in: cellsDark) == 2)
+
+    // Switch 2: Dark -> Light (same page, consecutive switch)
+    UserDefaults.standard.set(AppAppearance.light.rawValue, forKey: AppAppearance.storageKey)
+    try await Task.sleep(for: .milliseconds(350))
+    #expect(window.overrideUserInterfaceStyle == .light)
+    #expect(probe.latestColorScheme == .light)
+    let cellsLight = collectTopCells(in: sheetView)
+    #expect(checkedRowIndex(in: cellsLight) == 1)
+
+    // Switch 3: Light -> System (same page, consecutive switch)
+    UserDefaults.standard.set(AppAppearance.system.rawValue, forKey: AppAppearance.storageKey)
+    try await Task.sleep(for: .milliseconds(350))
+    #expect(window.overrideUserInterfaceStyle == .unspecified)
+    let cellsSystem = collectTopCells(in: sheetView)
+    #expect(checkedRowIndex(in: cellsSystem) == 0)
+
+    window.overrideUserInterfaceStyle = .unspecified
+    window.isHidden = true
 }
