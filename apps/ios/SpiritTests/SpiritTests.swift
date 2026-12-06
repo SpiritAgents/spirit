@@ -35,6 +35,27 @@ func appStringsLocalizedForAllSupportedLocales() throws {
         "composer.send",
         "composer.abort",
         "model_picker.search_placeholder",
+        "approval.eyebrow",
+        "approval.allow",
+        "approval.always_allow",
+        "approval.deny",
+        "approval.more_options",
+        "approval.guidance_placeholder",
+        "approval.send_guidance",
+        "approval.level.default",
+        "approval.level.auto",
+        "approval.level.bypass",
+        "approval.title.read_file",
+        "approval.title.read_file_outside_workspace",
+        "approval.title.create_file",
+        "approval.title.edit_file",
+        "approval.title.delete_file",
+        "approval.title.apply_patch",
+        "approval.title.create_plan",
+        "approval.title.list_directory",
+        "approval.title.fetch_web_page",
+        "approval.title.use_resource",
+        "approval.title.create_automation_daily",
         "sidebar.pinned",
         "sidebar.pin_thread",
         "sidebar.unpin_thread",
@@ -536,4 +557,131 @@ func modelPickerStoreFilteringAndSelection() {
     store.selectModel("alpha/fast")
     #expect(store.selectedModelID == "alpha/fast")
     #expect(store.selectedModelName == "Alpha Fast")
+}
+
+@Test("ApprovalDemoKind matches every Spirit Web approval variant and ConversationStore resolves decisions")
+@MainActor
+func approvalDemoKeywordMatchingAndResolution() async throws {
+    #expect(ApprovalDemoKind.match(in: "hook shell") == .hookShell)
+    #expect(ApprovalDemoKind.match(in: "compound shell heredoc") == .compoundShell)
+    #expect(ApprovalDemoKind.match(in: "shell") == .shell)
+    #expect(ApprovalDemoKind.match(in: "hook read") == .hookReadFile)
+    #expect(ApprovalDemoKind.match(in: "读取文件") == .readFile)
+    #expect(ApprovalDemoKind.match(in: "ls") == .listDirectory)
+    #expect(ApprovalDemoKind.match(in: "create file") == .createFile)
+    #expect(ApprovalDemoKind.match(in: "编辑") == .editFile)
+    #expect(ApprovalDemoKind.match(in: "删除") == .deleteFile)
+    #expect(ApprovalDemoKind.match(in: "补丁") == .applyPatch)
+    #expect(ApprovalDemoKind.match(in: "计划") == .createPlan)
+    #expect(ApprovalDemoKind.match(in: "自动化") == .createAutomation)
+    #expect(ApprovalDemoKind.match(in: "fetch") == .webFetch)
+    #expect(ApprovalDemoKind.match(in: "mcp access") == .mcpAccess)
+    #expect(ApprovalDemoKind.match(in: "mcp") == .mcpToolCall)
+    #expect(ApprovalDemoKind.match(in: "hello normal chat") == nil)
+
+    for kind in ApprovalDemoKind.allCases {
+        let req = kind.buildRequest()
+        #expect(!req.title.isEmpty)
+        #expect(!req.toolName.isEmpty)
+    }
+
+    let store = ConversationStore()
+    let threadID = UUID()
+    store.sendMessage("read", in: threadID)
+    for _ in 0..<40 where store.pendingApproval(for: threadID) == nil {
+        try await Task.sleep(for: .milliseconds(50))
+    }
+
+    let pending = try #require(store.pendingApproval(for: threadID))
+    #expect(pending.toolName == "read_file")
+    #expect(pending.canAlwaysAllow == true)
+    #expect(store.isStreaming(for: threadID) == false)
+
+    store.resolveApproval(.guidance("Read only the first 5 lines"), in: threadID)
+    #expect(store.pendingApproval(for: threadID) == nil)
+    #expect(store.items(for: threadID).contains(where: {
+        if case .userMessage(let msg) = $0 {
+            return msg.text == "Read only the first 5 lines"
+        }
+        return false
+    }))
+}
+
+@Test("PendingApprovalCardView hugs single-line shell command and stays onscreen inside safeAreaBar")
+@MainActor
+func pendingApprovalCardHugsSingleLineShellCommandOnSimulator() async throws {
+    @MainActor
+    final class Probe {
+        var cardFrame: CGRect = .zero
+        var showApproval: ((Bool) -> Void)?
+    }
+
+    struct ProbeView: View {
+        let probe: Probe
+        @State private var draft = ""
+        @State private var pending: PendingApprovalRequest? = nil
+
+        var body: some View {
+            ScrollView(.vertical) {
+                Color.clear.frame(height: 1200)
+            }
+            .safeAreaBar(edge: .bottom, spacing: 0) {
+                Group {
+                    if let pending {
+                        PendingApprovalCardView(
+                            request: pending,
+                            onDecision: { _ in }
+                        )
+                        .onGeometryChange(for: CGRect.self) { proxy in
+                            proxy.frame(in: .global)
+                        } action: { _, frame in
+                            probe.cardFrame = frame
+                        }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    } else {
+                        ConversationComposerView(text: $draft)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .animation(
+                    .spring(response: 0.36, dampingFraction: 0.86, blendDuration: 0),
+                    value: pending?.id
+                )
+            }
+            .onAppear {
+                probe.showApproval = { show in
+                    pending = show ? ApprovalDemoKind.shell.buildRequest() : nil
+                }
+            }
+        }
+    }
+
+    let probe = Probe()
+    let scene = try #require(
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    )
+    let window = UIWindow(windowScene: scene)
+    window.frame = scene.effectiveGeometry.coordinateSpace.bounds
+    let host = UIHostingController(rootView: ProbeView(probe: probe))
+    window.rootViewController = host
+    window.makeKeyAndVisible()
+    host.view.layoutIfNeeded()
+
+    try await Task.sleep(for: .milliseconds(200))
+    probe.showApproval?(true)
+    try await Task.sleep(for: .milliseconds(350))
+
+    let windowHeight = window.bounds.height
+    let bottomSafeInset = window.safeAreaInsets.bottom
+
+    #expect(
+        probe.cardFrame.height > 260 && probe.cardFrame.height < 405,
+        "Expected compact card height hugging 1-line command inside safeAreaBar, got frame=\(probe.cardFrame)"
+    )
+    #expect(
+        probe.cardFrame.maxY <= windowHeight - bottomSafeInset + 2.0,
+        "Approval card overflowed bottom of screen: cardFrame=\(probe.cardFrame), windowHeight=\(windowHeight), bottomSafeInset=\(bottomSafeInset)"
+    )
+
+    window.isHidden = true
 }
