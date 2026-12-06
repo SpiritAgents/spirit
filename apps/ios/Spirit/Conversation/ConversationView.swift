@@ -28,9 +28,16 @@ struct ConversationView: View {
         conversationStore.pendingApproval(for: threadStore.selectedThreadID)
     }
 
+    private var activePendingQuestions: PendingQuestionsRequest? {
+        conversationStore.pendingQuestions(for: threadStore.selectedThreadID)
+    }
+
     private var bottomBarStateID: String {
         if let approval = activePendingApproval {
             return "approval-\(approval.id.uuidString)"
+        }
+        if let questions = activePendingQuestions {
+            return "questions-\(questions.id.uuidString)"
         }
         return "composer"
     }
@@ -128,6 +135,24 @@ struct ConversationView: View {
                             onDecision: { decision in
                                 dismissKeyboard()
                                 conversationStore.resolveApproval(decision, in: threadStore.selectedThreadID)
+                            }
+                        )
+                        .transition(
+                            .asymmetric(
+                                insertion: .move(edge: .bottom).combined(with: .opacity),
+                                removal: .move(edge: .bottom).combined(with: .opacity)
+                            )
+                        )
+                    } else if let pendingQuestions = activePendingQuestions {
+                        PendingQuestionsCardView(
+                            request: pendingQuestions,
+                            onSubmit: { answerGroups in
+                                dismissKeyboard()
+                                conversationStore.submitQuestions(answerGroups, in: threadStore.selectedThreadID)
+                            },
+                            onSkip: {
+                                dismissKeyboard()
+                                conversationStore.skipQuestions(in: threadStore.selectedThreadID)
                             }
                         )
                         .transition(
