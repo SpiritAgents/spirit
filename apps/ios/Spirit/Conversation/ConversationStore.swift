@@ -9,6 +9,7 @@ final class ConversationStore {
 
     private(set) var itemsByThreadID: [UUID: [ConversationItem]]
     private(set) var activeStreamingRunIDByThreadKey: [UUID: UUID] = [:]
+    private(set) var pendingApprovalByThreadKey: [UUID: PendingApprovalRequest] = [:]
     @ObservationIgnored private var activeDemoTasks: [UUID: Task<Void, Never>] = [:]
 
     init(itemsByThreadID: [UUID: [ConversationItem]] = [:]) {
@@ -23,11 +24,16 @@ final class ConversationStore {
         activeStreamingRunIDByThreadKey[key(for: threadID)] != nil
     }
 
+    func pendingApproval(for threadID: UUID?) -> PendingApprovalRequest? {
+        pendingApprovalByThreadKey[key(for: threadID)]
+    }
+
     func clearDraft() {
         let draftKey = Self.draftThreadKey
         activeDemoTasks[draftKey]?.cancel()
         activeDemoTasks[draftKey] = nil
         activeStreamingRunIDByThreadKey[draftKey] = nil
+        pendingApprovalByThreadKey[draftKey] = nil
         itemsByThreadID[draftKey] = []
     }
 
@@ -36,6 +42,7 @@ final class ConversationStore {
         activeDemoTasks[storageKey]?.cancel()
         activeDemoTasks[storageKey] = nil
         activeStreamingRunIDByThreadKey[storageKey] = nil
+        pendingApprovalByThreadKey[storageKey] = nil
         settleInFlightItems(in: storageKey)
     }
 
@@ -46,6 +53,7 @@ final class ConversationStore {
 
         let storageKey = key(for: threadID)
         activeDemoTasks[storageKey]?.cancel()
+        pendingApprovalByThreadKey[storageKey] = nil
         settleInFlightItems(in: storageKey)
 
         let userItem = UserMessageItem(text: trimmed, isNewlySent: true)
@@ -53,6 +61,20 @@ final class ConversationStore {
 
         let runID = UUID()
         activeStreamingRunIDByThreadKey[storageKey] = runID
+
+        if let demoApprovalKind = ApprovalDemoKind.match(in: trimmed) {
+            let task = Task { [weak self] in
+                guard let self else { return }
+                defer {
+                    if self.activeStreamingRunIDByThreadKey[storageKey] == runID {
+                        self.activeStreamingRunIDByThreadKey[storageKey] = nil
+                    }
+                }
+                await self.runDemoApprovalRequest(kind: demoApprovalKind, in: storageKey)
+            }
+            activeDemoTasks[storageKey] = task
+            return userItem.id
+        }
 
         let task = Task { [weak self] in
             guard let self else { return }
@@ -65,6 +87,37 @@ final class ConversationStore {
         }
         activeDemoTasks[storageKey] = task
         return userItem.id
+    }
+
+    func resolveApproval(_ decision: ApprovalDecision, in threadID: UUID?) {
+        let storageKey = key(for: threadID)
+        guard let pending = pendingApprovalByThreadKey.removeValue(forKey: storageKey) else {
+            return
+        }
+
+        activeDemoTasks[storageKey]?.cancel()
+        settleInFlightItems(in: storageKey)
+
+        if case .guidance(let guidance) = decision {
+            let trimmed = guidance.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                append(.userMessage(UserMessageItem(text: trimmed, isNewlySent: true)), to: storageKey)
+            }
+        }
+
+        let runID = UUID()
+        activeStreamingRunIDByThreadKey[storageKey] = runID
+
+        let task = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.activeStreamingRunIDByThreadKey[storageKey] == runID {
+                    self.activeStreamingRunIDByThreadKey[storageKey] = nil
+                }
+            }
+            await self.runDemoApprovalResolution(for: pending, decision: decision, in: storageKey)
+        }
+        activeDemoTasks[storageKey] = task
     }
 
     private func key(for threadID: UUID?) -> UUID {
@@ -115,6 +168,90 @@ final class ConversationStore {
 
         if didChange {
             itemsByThreadID[storageKey] = list
+        }
+    }
+
+    // MARK: - Demo Approval Flow
+
+    private func runDemoApprovalRequest(kind: ApprovalDemoKind, in storageKey: UUID) async {
+        try? await Task.sleep(for: .milliseconds(220))
+        guard !Task.isCancelled else { return }
+
+        let thoughtID = UUID()
+        append(
+            .thought(
+                ThoughtItem(
+                    id: thoughtID,
+                    text: "Preparing `\(kind.buildRequest().toolName)` and requesting your approval before running it.",
+                    isLive: true,
+                    isNewlyArrived: true
+                )
+            ),
+            to: storageKey
+        )
+
+        try? await Task.sleep(for: .milliseconds(240))
+        guard !Task.isCancelled else { return }
+
+        updateItem(id: thoughtID, in: storageKey) { item in
+            if case .thought(var thought) = item {
+                thought.isLive = false
+                item = .thought(thought)
+            }
+        }
+
+        pendingApprovalByThreadKey[storageKey] = kind.buildRequest()
+    }
+
+    private func runDemoApprovalResolution(
+        for request: PendingApprovalRequest,
+        decision: ApprovalDecision,
+        in storageKey: UUID
+    ) async {
+        try? await Task.sleep(for: .milliseconds(160))
+        guard !Task.isCancelled else { return }
+
+        let replyMarkdown: String
+        switch decision {
+        case .allow:
+            replyMarkdown = "Approved **\(request.title)** (`\(request.toolName)`). The simulated action completed cleanly."
+        case .alwaysAllow:
+            replyMarkdown = "Saved **Always Allow** for **\(request.title)** (`\(request.toolName)`) and completed the simulated action."
+        case .deny:
+            replyMarkdown = "Understood — skipped **\(request.title)** (`\(request.toolName)`). Let me know if you want to take a different approach."
+        case .guidance(let note):
+            replyMarkdown = "Got your guidance (“\(note)”). I skipped **\(request.title)** and will adjust the next step accordingly."
+        }
+
+        let assistantID = UUID()
+        append(
+            .assistantMessage(
+                AssistantMessageItem(id: assistantID, markdown: "", isStreaming: true)
+            ),
+            to: storageKey
+        )
+
+        let tokens = Self.splitIntoStreamingTokens(replyMarkdown)
+        var accumulated = ""
+        for token in tokens {
+            guard !Task.isCancelled else { return }
+            accumulated += token
+            let snapshot = accumulated
+            updateItem(id: assistantID, in: storageKey) { item in
+                if case .assistantMessage(var msg) = item {
+                    msg.markdown = snapshot
+                    item = .assistantMessage(msg)
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(22))
+        }
+
+        guard !Task.isCancelled else { return }
+        updateItem(id: assistantID, in: storageKey) { item in
+            if case .assistantMessage(var msg) = item {
+                msg.isStreaming = false
+                item = .assistantMessage(msg)
+            }
         }
     }
 

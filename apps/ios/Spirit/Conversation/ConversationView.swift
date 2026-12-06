@@ -24,6 +24,17 @@ struct ConversationView: View {
         conversationStore.isStreaming(for: threadStore.selectedThreadID)
     }
 
+    private var activePendingApproval: PendingApprovalRequest? {
+        conversationStore.pendingApproval(for: threadStore.selectedThreadID)
+    }
+
+    private var bottomBarStateID: String {
+        if let approval = activePendingApproval {
+            return "approval-\(approval.id.uuidString)"
+        }
+        return "composer"
+    }
+
     var body: some View {
         SidebarDrawerContainer(isOpen: $isSidebarOpen) {
             SidebarView(
@@ -110,24 +121,47 @@ struct ConversationView: View {
                 .padding(.bottom, 8)
             }
             .safeAreaBar(edge: .bottom, spacing: 0) {
-                ConversationComposerView(
-                    text: $composerText,
-                    modelName: modelPickerStore.selectedModelName,
-                    isStreaming: isCurrentThreadStreaming,
-                    onSelectModel: {
-                        dismissKeyboard()
-                        isShowingModelPicker = true
-                    },
-                    onSend: {
-                        let outgoing = composerText
-                        composerText = ""
-                        if let sentID = conversationStore.sendMessage(outgoing, in: threadStore.selectedThreadID) {
-                            scrollController.beginSend(userMessageID: sentID)
-                        }
-                    },
-                    onAbort: {
-                        conversationStore.abortStreaming(in: threadStore.selectedThreadID)
+                Group {
+                    if let pendingApproval = activePendingApproval {
+                        PendingApprovalCardView(
+                            request: pendingApproval,
+                            onDecision: { decision in
+                                dismissKeyboard()
+                                conversationStore.resolveApproval(decision, in: threadStore.selectedThreadID)
+                            }
+                        )
+                        .transition(
+                            .asymmetric(
+                                insertion: .move(edge: .bottom).combined(with: .opacity),
+                                removal: .move(edge: .bottom).combined(with: .opacity)
+                            )
+                        )
+                    } else {
+                        ConversationComposerView(
+                            text: $composerText,
+                            modelName: modelPickerStore.selectedModelName,
+                            isStreaming: isCurrentThreadStreaming,
+                            onSelectModel: {
+                                dismissKeyboard()
+                                isShowingModelPicker = true
+                            },
+                            onSend: {
+                                let outgoing = composerText
+                                composerText = ""
+                                if let sentID = conversationStore.sendMessage(outgoing, in: threadStore.selectedThreadID) {
+                                    scrollController.beginSend(userMessageID: sentID)
+                                }
+                            },
+                            onAbort: {
+                                conversationStore.abortStreaming(in: threadStore.selectedThreadID)
+                            }
+                        )
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
+                }
+                .animation(
+                    .spring(response: 0.36, dampingFraction: 0.86, blendDuration: 0),
+                    value: bottomBarStateID
                 )
             }
             .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
@@ -143,6 +177,11 @@ struct ConversationView: View {
             }
             .onChange(of: isCurrentThreadStreaming) { _, streaming in
                 scrollController.updateStreaming(streaming)
+            }
+            .onChange(of: bottomBarStateID) { oldID, newID in
+                if oldID == "composer", newID != "composer" {
+                    dismissKeyboard()
+                }
             }
         }
         .sheet(isPresented: $isShowingSettings) {
