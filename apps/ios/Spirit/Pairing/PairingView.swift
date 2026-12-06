@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PairingView: View {
     var onPairWithQRCode: () -> Void = {}
+    var onSkip: () -> Void = {}
 
     var body: some View {
         GeometryReader { proxy in
@@ -12,18 +13,30 @@ struct PairingView: View {
 
                 Spacer(minLength: 32)
 
-                Button(action: onPairWithQRCode) {
-                    Label("pairing.scan_pairing_code", systemImage: "qrcode.viewfinder")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.primaryForeground)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
+                VStack(spacing: 8) {
+                    Button(action: onPairWithQRCode) {
+                        Label("pairing.scan_pairing_code", systemImage: "qrcode.viewfinder")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.primaryForeground)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.large)
+
+                    Button(action: onSkip) {
+                        Text("pairing.skip")
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
                 }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
                 .frame(maxWidth: 420)
-                .padding(.bottom, max(48, proxy.size.height * 0.09))
+                .padding(.bottom, max(20, proxy.size.height * 0.04))
             }
             .padding(.horizontal, 24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
