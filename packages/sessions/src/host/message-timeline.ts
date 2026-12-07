@@ -59,6 +59,7 @@ export interface DesktopTimelineSegmentSnapshot {
 export interface DesktopTimelineTurnSnapshot {
   turnId: number;
   createdOrder: number;
+  completedAt?: string;
   userRow?: DesktopTimelineRowSnapshot;
   segments: DesktopTimelineSegmentSnapshot[];
 }
@@ -83,6 +84,7 @@ interface DesktopTimelineSegment {
 interface DesktopTimelineTurn {
   turnId: number;
   createdOrder: number;
+  completedAt?: string;
   userRow?: DesktopTimelineRow;
   segments: DesktopTimelineSegment[];
 }
@@ -146,6 +148,7 @@ export class DesktopMessageTimeline {
     return this.turns.map((turn) => ({
       turnId: turn.turnId,
       createdOrder: turn.createdOrder,
+      ...(turn.completedAt ? { completedAt: turn.completedAt } : {}),
       ...(turn.userRow ? { userRow: cloneRow(turn.userRow) } : {}),
       segments: this.orderedSegments(turn).map((segment) => ({
         segmentId: segment.segmentId,
@@ -180,7 +183,7 @@ export class DesktopMessageTimeline {
       }
       for (const segment of this.orderedSegments(turn)) {
         for (const row of this.orderedSegmentRows(segment)) {
-          messages.push(rowToMessage(row));
+          messages.push(rowToMessage(row, turn.completedAt));
         }
       }
     }
@@ -229,6 +232,9 @@ export class DesktopMessageTimeline {
       this.completeActiveAssistantSegment();
     }
     const turn = this.ensureActiveTurn();
+    if (kind === "continuation") {
+      delete turn.completedAt;
+    }
     const segment = this.createSegment(turn, kind);
     const row = this.createAssistantTextRow(segment, "before-tools", true);
     segment.activeAssistantTextRowId = row.rowId;
@@ -919,6 +925,16 @@ export class DesktopMessageTimeline {
     segment.activeAssistantTextRowId = undefined;
   }
 
+  markActiveTurnCompleted(completedAt: string = new Date().toISOString()): void {
+    const turn = this.activeTurn();
+    const trimmed = completedAt.trim();
+    if (!turn || !trimmed) {
+      return;
+    }
+    this.markMutated();
+    turn.completedAt = trimmed;
+  }
+
   removePendingAssistantText(): void {
     this.markMutated();
     const segment = this.activeSegment();
@@ -1044,10 +1060,14 @@ export class DesktopMessageTimeline {
     }
 
     const aux = normalizeMessageAuxSnapshot(message.aux);
-    let segment = this.activeSegment() ?? this.createSegment(this.ensureActiveTurn(), "hydrated");
+    const turn = this.ensureActiveTurn();
+    if (typeof message.turnCompletedAt === "string" && message.turnCompletedAt.trim()) {
+      turn.completedAt = message.turnCompletedAt.trim();
+    }
+    let segment = this.activeSegment() ?? this.createSegment(turn, "hydrated");
     let target = this.resolveHydratedMessageTarget(message, aux, segment);
     if (this.shouldStartNewHydratedSegment(segment, target.section, target.kind)) {
-      segment = this.createSegment(this.ensureActiveTurn(), "hydrated");
+      segment = this.createSegment(turn, "hydrated");
       target = this.resolveHydratedMessageTarget(message, aux, segment);
     }
 
@@ -1171,9 +1191,14 @@ export class DesktopMessageTimeline {
     let maxRowCounter = 0;
 
     for (const turnSnapshot of snapshot) {
+      const completedAt =
+        typeof turnSnapshot.completedAt === "string" && turnSnapshot.completedAt.trim()
+          ? turnSnapshot.completedAt.trim()
+          : undefined;
       const turn: DesktopTimelineTurn = {
         turnId: turnSnapshot.turnId,
         createdOrder: turnSnapshot.createdOrder,
+        ...(completedAt ? { completedAt } : {}),
         segments: [],
       };
       maxTurnId = Math.max(maxTurnId, turn.turnId);
@@ -1998,7 +2023,10 @@ function isRenderableAssistantRow(row: DesktopTimelineRow): boolean {
   );
 }
 
-function rowToMessage(row: DesktopTimelineRow): ConversationMessageSnapshot {
+function rowToMessage(
+  row: DesktopTimelineRow,
+  turnCompletedAt?: string,
+): ConversationMessageSnapshot {
   if (row.kind === "user") {
     return {
       id: row.messageId,
@@ -2023,6 +2051,7 @@ function rowToMessage(row: DesktopTimelineRow): ConversationMessageSnapshot {
     ...(tool ? { tool } : {}),
     ...(aux ? { aux } : {}),
     pending: row.pending,
+    ...(turnCompletedAt ? { turnCompletedAt } : {}),
     ...(row.canContinue ? { canContinue: true } : {}),
   };
 }

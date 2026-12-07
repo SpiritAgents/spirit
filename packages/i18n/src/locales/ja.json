@@ -42,7 +42,8 @@
     "optional": "任意",
     "required": "必須",
     "create": "作成",
-    "clear": "クリア"
+    "clear": "クリア",
+    "justNow": "たった今"
   },
   "onboarding": {
     "welcomeTitle": "{{product.name}}",

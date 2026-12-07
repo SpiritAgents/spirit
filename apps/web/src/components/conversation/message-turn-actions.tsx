@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { DESKTOP_INSTANT_HOVER_OVERLAY } from "@/lib/desktop-chrome";
+import { formatRelativeTime } from "@/lib/format-relative-time";
 import { MESSAGE_TURN_ACTION_HIDDEN_CLASSES } from "@/lib/message-turn-actions-ui";
 import { cn } from "@/lib/utils";
 import type { ConversationMessageSnapshot } from "@/types";
@@ -25,6 +26,7 @@ export function MessageTurnActions({
   onContinue,
   turnActionsAlwaysVisible,
   turnActionsHoverRevealed = false,
+  completedAt,
 }: {
   showCopy: boolean;
   onCopy: () => boolean | Promise<boolean> | void;
@@ -38,10 +40,15 @@ export function MessageTurnActions({
   onContinue: (message: ConversationMessageSnapshot) => void;
   turnActionsAlwaysVisible: boolean;
   turnActionsHoverRevealed?: boolean;
+  completedAt?: string;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [copied, setCopied] = useState(false);
+  const [, setRelativeTimeTick] = useState(0);
   const copyResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const hasCompletedAt =
+    typeof completedAt === "string" && Number.isFinite(Date.parse(completedAt));
 
   useEffect(() => {
     return () => {
@@ -51,8 +58,21 @@ export function MessageTurnActions({
     };
   }, []);
 
+  useEffect(() => {
+    if (!hasCompletedAt || !turnActionsHoverRevealed) {
+      return;
+    }
+    const intervalId = setInterval(() => {
+      setRelativeTimeTick((tick) => tick + 1);
+    }, 30_000);
+    return () => {
+      clearInterval(intervalId);
+    };
+  }, [hasCompletedAt, turnActionsHoverRevealed]);
+
   const showContinue = showContinueButton && Boolean(continueTarget);
-  if (!showCopy && !showFork && !showContinue) {
+  const hasActionButtons = showCopy || showFork || showContinue;
+  if (!hasActionButtons && !hasCompletedAt) {
     return null;
   }
 
@@ -85,7 +105,9 @@ export function MessageTurnActions({
   };
 
   return (
-    <div className="-ml-1.5 flex items-center justify-start gap-0.5 pt-1">
+    <div
+      className={cn("flex items-center justify-start gap-0.5 pt-1", hasActionButtons && "-ml-1.5")}
+    >
       {showCopy ? (
         <Tooltip delayDuration={300} disableHoverableContent>
           <TooltipTrigger asChild>
@@ -164,6 +186,20 @@ export function MessageTurnActions({
             {t("app.continue")}
           </TooltipContent>
         </Tooltip>
+      ) : null}
+      {hasCompletedAt && completedAt ? (
+        <span
+          className={cn(
+            "select-none text-xs leading-none tabular-nums text-muted-foreground",
+            hasActionButtons && "ml-1",
+            !turnActionsHoverRevealed && "pointer-events-none opacity-0",
+          )}
+        >
+          {formatRelativeTime(completedAt, i18n.language, {
+            justNowLabel: t("common.justNow"),
+            style: "narrow",
+          })}
+        </span>
       ) : null}
     </div>
   );

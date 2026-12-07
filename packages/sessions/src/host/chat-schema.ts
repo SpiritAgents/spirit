@@ -209,10 +209,15 @@ export function normalizeTimelineSnapshotForPersistence(
     if (!userRow && segments.length === 0) {
       return [];
     }
+    const completedAt =
+      typeof turn.completedAt === "string" && turn.completedAt.trim()
+        ? turn.completedAt.trim()
+        : undefined;
     return [
       {
         turnId: turn.turnId,
         createdOrder: turn.createdOrder,
+        ...(completedAt ? { completedAt } : {}),
         ...(userRow ? { userRow } : {}),
         segments,
       },
@@ -292,6 +297,14 @@ export function validateTimelineSnapshotV2(snapshot: PersistedDesktopTimelineTur
   }
 
   snapshot.forEach((turn, turnIndex) => {
+    if (
+      turn.completedAt !== undefined &&
+      (typeof turn.completedAt !== "string" || !turn.completedAt.trim())
+    ) {
+      throw new ChatSessionSchemaError(
+        `desktopMessageTimeline[${turnIndex}].completedAt must be a non-empty string when present`,
+      );
+    }
     if (turn.userRow) {
       validatePersistedTimelineRowV2(turn.userRow, rowPath(turnIndex, undefined, undefined));
     }
@@ -344,19 +357,26 @@ function cloneTool(tool: ToolBlockSnapshot): ToolBlockSnapshot {
 export function hydrateTimelineSnapshotFromPersistence(
   snapshot: PersistedDesktopTimelineTurnSnapshot[],
 ): DesktopTimelineTurnSnapshot[] {
-  return snapshot.map((turn) => ({
-    turnId: turn.turnId,
-    createdOrder: turn.createdOrder,
-    ...(turn.userRow ? { userRow: hydratePersistedRow(turn.userRow) } : {}),
-    segments: turn.segments.map((segment) => ({
-      segmentId: segment.segmentId,
-      turnId: segment.turnId,
-      kind: segment.kind,
-      status: segment.status,
-      createdOrder: segment.createdOrder,
-      rows: segment.rows.map(hydratePersistedRow),
-    })),
-  }));
+  return snapshot.map((turn) => {
+    const completedAt =
+      typeof turn.completedAt === "string" && turn.completedAt.trim()
+        ? turn.completedAt.trim()
+        : undefined;
+    return {
+      turnId: turn.turnId,
+      createdOrder: turn.createdOrder,
+      ...(completedAt ? { completedAt } : {}),
+      ...(turn.userRow ? { userRow: hydratePersistedRow(turn.userRow) } : {}),
+      segments: turn.segments.map((segment) => ({
+        segmentId: segment.segmentId,
+        turnId: segment.turnId,
+        kind: segment.kind,
+        status: segment.status,
+        createdOrder: segment.createdOrder,
+        rows: segment.rows.map(hydratePersistedRow),
+      })),
+    };
+  });
 }
 
 export function timelinePersistedSnapshotToMessages(

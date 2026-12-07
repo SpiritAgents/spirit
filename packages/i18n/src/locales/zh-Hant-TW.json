@@ -42,7 +42,8 @@
     "optional": "選填",
     "required": "必填",
     "create": "建立",
-    "clear": "清除"
+    "clear": "清除",
+    "justNow": "剛剛"
   },
   "onboarding": {
     "welcomeTitle": "{{product.name}}",

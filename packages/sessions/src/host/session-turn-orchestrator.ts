@@ -473,6 +473,7 @@ export async function abortConversationInContext(
   });
   ctx.activeBundle().messageTimeline.abortActiveAssistantSegment();
   orchestration.runtimeEvents.consumeCompletedTurnResult();
+  ctx.activeBundle().messageTimeline.markActiveTurnCompleted();
   orchestration.runtimeEvents.syncPendingToolStates();
   orchestration.runtimeEvents.syncAssistantPrefixFromHistoryBeforeToolRow();
   ctx.markInterruptedToolsInCurrentTurn();

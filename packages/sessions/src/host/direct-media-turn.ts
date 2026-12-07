@@ -305,6 +305,7 @@ async function runDirectMediaGeneration(
 
   syncRuntimeHistoryFromBundleArchive(input.bundle);
 
+  input.bundle.messageTimeline.markActiveTurnCompleted();
   input.bundle.messages = input.bundle.messageTimeline.toMessages();
   await ctx.persistSessionBundle(input.bundle);
   await nameUntitledSession(input.bundle, input.prompt);

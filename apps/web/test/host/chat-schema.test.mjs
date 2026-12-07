@@ -200,3 +200,89 @@ test("user row chipNavigateMeta survives persist hydrate and message projection"
   assert.equal(messages.length, 1);
   assert.deepEqual(messages[0].chipNavigateMeta, chipNavigateMeta);
 });
+
+test("turn completedAt survives persist hydrate and omits legacy undefined turns", () => {
+  const completedAt = "2026-06-28T12:34:56.000Z";
+  const persisted = normalizeTimelineSnapshotForPersistence([
+    {
+      turnId: 1,
+      createdOrder: 1,
+      completedAt,
+      userRow: {
+        rowId: "row-1",
+        messageId: 1,
+        turnId: 1,
+        kind: "user",
+        createdOrder: 0,
+        content: "first",
+        pending: false,
+      },
+      segments: [
+        {
+          segmentId: 1,
+          turnId: 1,
+          kind: "initial",
+          status: "completed",
+          createdOrder: 1,
+          rows: [
+            {
+              rowId: "row-2",
+              messageId: 2,
+              turnId: 1,
+              segmentId: 1,
+              kind: "assistant-text",
+              section: "before-tools",
+              createdOrder: 2,
+              content: "done",
+              pending: false,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      turnId: 2,
+      createdOrder: 3,
+      userRow: {
+        rowId: "row-3",
+        messageId: 3,
+        turnId: 2,
+        kind: "user",
+        createdOrder: 3,
+        content: "legacy",
+        pending: false,
+      },
+      segments: [
+        {
+          segmentId: 2,
+          turnId: 2,
+          kind: "initial",
+          status: "completed",
+          createdOrder: 4,
+          rows: [
+            {
+              rowId: "row-4",
+              messageId: 4,
+              turnId: 2,
+              segmentId: 2,
+              kind: "assistant-text",
+              section: "before-tools",
+              createdOrder: 5,
+              content: "legacy reply",
+              pending: false,
+            },
+          ],
+        },
+      ],
+    },
+  ]);
+
+  validateTimelineSnapshotV2(persisted);
+  assert.equal(persisted[0].completedAt, completedAt);
+  assert.equal("completedAt" in persisted[1], false);
+
+  const messages = timelinePersistedSnapshotToMessages(persisted);
+  assert.equal(messages[0].turnCompletedAt, undefined);
+  assert.equal(messages[1].turnCompletedAt, completedAt);
+  assert.equal(messages[3].turnCompletedAt, undefined);
+});

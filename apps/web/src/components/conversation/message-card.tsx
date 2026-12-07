@@ -439,6 +439,7 @@ function MessageCardImpl({
             onContinue={onContinue}
             turnActionsAlwaysVisible={turnActionsAlwaysVisible}
             turnActionsHoverRevealed={turnActionsHoverRevealed}
+            completedAt={message.turnCompletedAt}
           />
         ) : null}
       </div>

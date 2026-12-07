@@ -49,6 +49,8 @@ pub struct PersistedTimelineTurn {
     pub turn_id: u64,
     pub created_order: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completed_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_row: Option<PersistedTimelineRow>,
     pub segments: Vec<PersistedTimelineSegment>,
 }
@@ -105,6 +107,7 @@ pub fn build_persisted_timeline(
             current_turn = Some(PersistedTimelineTurn {
                 turn_id: next_turn_id,
                 created_order: next_created_order,
+                completed_at: None,
                 user_row: Some(PersistedTimelineRow {
                     row_id: format!("row-{next_row_id}"),
                     message_id: message.id,
@@ -133,6 +136,7 @@ pub fn build_persisted_timeline(
                 let turn = PersistedTimelineTurn {
                     turn_id: next_turn_id,
                     created_order: next_created_order,
+                    completed_at: None,
                     user_row: None,
                     segments: Vec::new(),
                 };

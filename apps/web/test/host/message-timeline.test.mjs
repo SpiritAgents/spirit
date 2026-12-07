@@ -895,3 +895,32 @@ test("fromMessages hydrates mid-turn approval guidance without starting a new tu
   assert.equal(restored.snapshot().length, 1);
   assert.deepEqual(visibleRowTokens(restored.toMessages()), visibleRowTokens(source.toMessages()));
 });
+
+test("markActiveTurnCompleted projects turnCompletedAt onto assistant rows and clears on continuation", () => {
+  const timeline = createTimeline();
+  timeline.beginUserTurn("hello");
+  timeline.beginAssistantSegment("initial");
+  timeline.appendAssistantTextChunk("partial");
+  timeline.abortActiveAssistantSegment();
+  timeline.markActiveTurnCompleted("2026-06-28T12:00:00.000Z");
+
+  assert.equal(timeline.snapshot()[0].completedAt, "2026-06-28T12:00:00.000Z");
+  assert.equal(timeline.toMessages()[0].turnCompletedAt, undefined);
+  assert.equal(timeline.toMessages()[1].turnCompletedAt, "2026-06-28T12:00:00.000Z");
+
+  let nextId = 20;
+  const fromMessages = DesktopMessageTimeline.fromMessages(timeline.toMessages(), {
+    allocateMessageId: () => nextId++,
+  });
+  assert.equal(fromMessages.snapshot()[0].completedAt, "2026-06-28T12:00:00.000Z");
+  assert.equal(fromMessages.toMessages()[1].turnCompletedAt, "2026-06-28T12:00:00.000Z");
+
+  timeline.beginAssistantSegment("continuation");
+  assert.equal(timeline.snapshot()[0].completedAt, undefined);
+  assert.equal(timeline.toMessages()[1].turnCompletedAt, undefined);
+
+  timeline.appendAssistantTextChunk(" finished");
+  timeline.completeActiveAssistantSegment();
+  timeline.markActiveTurnCompleted("2026-06-28T12:05:00.000Z");
+  assert.equal(timeline.toMessages()[1].turnCompletedAt, "2026-06-28T12:05:00.000Z");
+});

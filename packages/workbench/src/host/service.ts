@@ -2894,6 +2894,7 @@ export class DesktopHostService {
     this.resetStreamingPlacementState(false);
     this.activeBundle().messageTimeline.beginAssistantSegment("initial");
     this.activeBundle().messageTimeline.materializeCompletedAssistantText(assistantText);
+    this.activeBundle().messageTimeline.markActiveTurnCompleted();
     this.activeBundle().messages = this.desktopMessages();
     await this.persistCurrentSessionIfNeeded();
     return this.buildSnapshot();

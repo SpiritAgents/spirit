@@ -687,6 +687,8 @@ export function ConversationList({
                 continueBusy={continueBusy}
                 onContinue={handleContinueMessage}
                 turnActionsAlwaysVisible={false}
+                turnActionsHoverRevealed={turnActionsHoverRevealed}
+                completedAt={turnContinue.continuableMessage.turnCompletedAt}
               />
             ) : null}
           </div>

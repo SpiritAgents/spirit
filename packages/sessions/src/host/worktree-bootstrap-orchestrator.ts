@@ -201,6 +201,8 @@ export async function advancePendingWorktreeBootstrapCommand(
     host.setLastRuntimeError(message);
     bundle.pendingWorktreeBootstrap = undefined;
     bundle.currentTurnSkills = [];
+    bundle.messageTimeline.markActiveTurnCompleted();
+    bundle.messages = bundle.messageTimeline.toMessages();
     await ctx.persistCurrentSessionIfNeeded();
     ctx.emitLiveSnapshotUpdate();
   }
@@ -230,6 +232,8 @@ export function abortPendingWorktreeBootstrap(
     return false;
   }
   cancelPendingWorktreeBootstrapOnBundle(bundle);
+  bundle.messageTimeline.markActiveTurnCompleted();
+  bundle.messages = bundle.messageTimeline.toMessages();
   host.setLastRuntimeError("");
   void ctx.persistCurrentSessionIfNeeded();
   ctx.emitLiveSnapshotUpdate();

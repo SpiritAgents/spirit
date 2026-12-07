@@ -8,19 +8,22 @@ const TIME_UNITS: ReadonlyArray<{ unit: Intl.RelativeTimeFormatUnit; seconds: nu
   { unit: "second", seconds: 1 },
 ];
 
-function createRelativeTimeFormatter(locale: string): {
+function createRelativeTimeFormatter(
+  locale: string,
+  style: Intl.RelativeTimeFormatStyle = "long",
+): {
   formatter: Intl.RelativeTimeFormat;
   locale: string;
 } {
   const trimmed = locale.trim() || "en-US";
   try {
     return {
-      formatter: new Intl.RelativeTimeFormat(trimmed, { numeric: "auto" }),
+      formatter: new Intl.RelativeTimeFormat(trimmed, { numeric: "auto", style }),
       locale: trimmed,
     };
   } catch {
     return {
-      formatter: new Intl.RelativeTimeFormat("en-US", { numeric: "auto" }),
+      formatter: new Intl.RelativeTimeFormat("en-US", { numeric: "auto", style }),
       locale: "en-US",
     };
   }
@@ -31,14 +34,33 @@ function addZhRelativeTimeSpaces(text: string): string {
   return text.replace(/(\d)([\u4e00-\u9fff])/g, "$1 $2");
 }
 
-export function formatRelativeTime(isoTimestamp: string, locale: string): string {
+export interface FormatRelativeTimeOptions {
+  /** When provided, timestamps within 60 seconds of `nowMs` return this label instead of seconds. */
+  justNowLabel?: string;
+  /** Reference timestamp in Unix ms (defaults to `Date.now()`). */
+  nowMs?: number;
+  /** Intl relative-time length style (defaults to `"long"`). */
+  style?: Intl.RelativeTimeFormatStyle;
+}
+
+export function formatRelativeTime(
+  isoTimestamp: string,
+  locale: string,
+  options?: FormatRelativeTimeOptions,
+): string {
   const parsed = Date.parse(isoTimestamp);
   if (!Number.isFinite(parsed)) {
     return isoTimestamp;
   }
 
-  const { formatter, locale: resolvedLocale } = createRelativeTimeFormatter(locale);
-  const deltaSeconds = Math.round((parsed - Date.now()) / 1000);
+  const nowMs = options?.nowMs ?? Date.now();
+  const deltaMs = parsed - nowMs;
+  if (options?.justNowLabel && Math.abs(deltaMs) < 60_000) {
+    return options.justNowLabel;
+  }
+
+  const { formatter, locale: resolvedLocale } = createRelativeTimeFormatter(locale, options?.style);
+  const deltaSeconds = Math.round(deltaMs / 1000);
 
   for (const { unit, seconds } of TIME_UNITS) {
     if (Math.abs(deltaSeconds) >= seconds || unit === "second") {

@@ -273,6 +273,7 @@ export class DesktopRuntimeEventOrchestrator {
           this.flushDeferredAfterStreamThinking();
           timeline.completeActiveAssistantSegment();
         }
+        timeline.markActiveTurnCompleted();
         this.options.setLastRuntimeError("");
         break;
       }
@@ -288,6 +289,7 @@ export class DesktopRuntimeEventOrchestrator {
           };
           timeline.materializeTurnErrorFailureMessage(result.error, errorAux);
         }
+        timeline.markActiveTurnCompleted();
         this.options.setLastRuntimeError(result.error);
         break;
       case "requires-approval":

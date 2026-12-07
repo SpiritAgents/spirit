@@ -42,7 +42,8 @@
     "optional": "Opcional",
     "required": "Obligatorio",
     "create": "Crear",
-    "clear": "Limpiar"
+    "clear": "Limpiar",
+    "justNow": "Ahora mismo"
   },
   "onboarding": {
     "welcomeTitle": "{{product.name}}",

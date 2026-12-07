@@ -1952,6 +1952,8 @@ export interface ConversationMessageSnapshot {
   tool?: ToolBlockSnapshot;
   aux?: MessageAuxSnapshot;
   pending: boolean;
+  /** ISO 8601 timestamp recorded when this assistant turn finished (omitted for legacy rows or in-progress turns). */
+  turnCompletedAt?: string;
   canRewind?: boolean;
   canContinue?: boolean;
   /** UI-only projection for unsent queued user turns (not in message timeline). */

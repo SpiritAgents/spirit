@@ -38,3 +38,51 @@ test("formatRelativeTime follows the UI locale instead of English fallback", () 
     assert.equal(formatRelativeTime(yesterday, "de"), "gestern");
   });
 });
+
+test("formatRelativeTime returns justNowLabel for timestamps under one minute", () => {
+  const nowMs = Date.parse("2026-06-28T12:00:00.000Z");
+  assert.equal(
+    formatRelativeTime("2026-06-28T11:59:15.000Z", "zh-Hans-CN", {
+      justNowLabel: "刚刚",
+      nowMs,
+    }),
+    "刚刚",
+  );
+  assert.equal(
+    formatRelativeTime("2026-06-28T11:59:00.500Z", "en-US", {
+      justNowLabel: "Just now",
+      nowMs,
+    }),
+    "Just now",
+  );
+  assert.equal(
+    formatRelativeTime("2026-06-28T11:59:00.000Z", "zh-Hans-CN", {
+      justNowLabel: "刚刚",
+      nowMs,
+    }),
+    "1 分钟前",
+  );
+  assert.equal(
+    formatRelativeTime("2026-06-28T11:59:00.000Z", "en-US", {
+      justNowLabel: "Just now",
+      nowMs,
+    }),
+    "1 minute ago",
+  );
+});
+
+test("formatRelativeTime supports narrow style for compact English units while preserving Chinese spacing", () => {
+  const nowMs = Date.parse("2026-06-28T12:00:00.000Z");
+  assert.equal(
+    formatRelativeTime("2026-06-28T11:57:00.000Z", "en-US", { style: "narrow", nowMs }),
+    "3m ago",
+  );
+  assert.equal(
+    formatRelativeTime("2026-06-28T10:00:00.000Z", "en-US", { style: "narrow", nowMs }),
+    "2h ago",
+  );
+  assert.equal(
+    formatRelativeTime("2026-06-28T11:57:00.000Z", "zh-Hans-CN", { style: "narrow", nowMs }),
+    "3 分钟前",
+  );
+});

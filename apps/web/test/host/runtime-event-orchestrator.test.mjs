@@ -1672,3 +1672,44 @@ test("shell tool-execution-output-chunk appends while phase stays running", () =
   assert.equal(tool?.phase, "running");
   assert.equal(tool?.outputExcerpt, "line1\nline2\n");
 });
+
+test("applyCompletedTurnResult stamps turnCompletedAt on both completed and failed turns, not on paused approval", () => {
+  const harness = createHarness({
+    runtime: {
+      currentPendingApproval: () => undefined,
+      currentPendingQuestions: () => undefined,
+      pendingAssistantText: () => "",
+      history: () => [],
+      toArchive: () => ({ llmHistory: [] }),
+    },
+  });
+  harness.pushUser("run");
+  harness.orchestrator.applyRuntimeHostEvents([{ kind: "begin-assistant-response" }]);
+  harness.orchestrator.applyCompletedTurnResult({
+    kind: "requires-approval",
+    toolExecutions: [],
+  });
+  assert.equal(harness.timeline.snapshot()[0].completedAt, undefined);
+
+  harness.orchestrator.applyCompletedTurnResult({
+    kind: "completed",
+    assistantText: "All done.",
+    toolExecutions: [],
+  });
+  const completedTs = harness.timeline.snapshot()[0].completedAt;
+  assert.equal(typeof completedTs, "string");
+  assert.ok(Number.isFinite(Date.parse(completedTs)));
+  assert.equal(harness.messages().at(-1)?.turnCompletedAt, completedTs);
+
+  harness.pushUser("trigger error");
+  harness.orchestrator.applyRuntimeHostEvents([{ kind: "begin-assistant-response" }]);
+  harness.orchestrator.applyCompletedTurnResult({
+    kind: "failed",
+    error: "Upstream timeout",
+    toolExecutions: [],
+  });
+  const failedTs = harness.timeline.snapshot()[1].completedAt;
+  assert.equal(typeof failedTs, "string");
+  assert.ok(Number.isFinite(Date.parse(failedTs)));
+  assert.equal(harness.messages().at(-1)?.turnCompletedAt, failedTs);
+});

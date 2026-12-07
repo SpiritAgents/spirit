@@ -42,7 +42,8 @@
     "optional": "선택 사항",
     "required": "필수",
     "create": "만들기",
-    "clear": "지우기"
+    "clear": "지우기",
+    "justNow": "방금"
   },
   "onboarding": {
     "welcomeTitle": "{{product.name}}",

@@ -42,7 +42,8 @@
     "optional": "Необязательно",
     "required": "Обязательно",
     "create": "Создать",
-    "clear": "Очистить"
+    "clear": "Очистить",
+    "justNow": "Только что"
   },
   "onboarding": {
     "welcomeTitle": "{{product.name}}",
