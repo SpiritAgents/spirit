@@ -1,11 +1,11 @@
 import { useEffect } from "react";
 
 import {
-  desktopNativeThemeForPreference,
-  getStoredTheme,
+  desktopNativeThemeForAppearance,
+  getStoredAppearance,
   resolveDark,
   syncDesktopWindowFrame,
-} from "@/lib/theme";
+} from "@/lib/appearance";
 import type { DesktopExtensionCssLayer } from "@/types";
 
 export type UseDesktopShellEffectsOptions = {
@@ -70,10 +70,10 @@ export function useDesktopShellEffects({
       document.documentElement.classList.remove("spirit-desktop-translucency");
     }
     if (isElectronShell) {
-      // Window sync on theme change is handled by applyThemeToDocument (to avoid double IPC);
-      // here we only refresh the window material with the current stored theme when the translucency toggle changes
-      const theme = getStoredTheme();
-      syncDesktopWindowFrame(resolveDark(theme), desktopNativeThemeForPreference(theme), {
+      // Window sync on appearance change is handled by applyAppearanceToDocument (to avoid double IPC);
+      // here we only refresh the window material with the current stored appearance when the translucency toggle changes
+      const appearance = getStoredAppearance();
+      syncDesktopWindowFrame(resolveDark(appearance), desktopNativeThemeForAppearance(appearance), {
         translucency: useTranslucency,
       });
     }

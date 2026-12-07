@@ -33,7 +33,7 @@ import { expect, test, vi } from "vitest";
 
 import { OnboardingWizard } from "@/components/onboarding/onboarding-wizard";
 import type { SettingsFormState } from "@/components/settings/types";
-import { ThemeProvider } from "@/hooks/useTheme";
+import { AppearanceProvider } from "@/hooks/useAppearance";
 
 const BASE_SETTINGS: SettingsFormState = {
   activeModel: { providerId: "", name: "" },
@@ -60,7 +60,7 @@ const BASE_SETTINGS: SettingsFormState = {
 function renderWizard(overrides?: { active?: boolean; onDone?: () => void }) {
   const onDone = overrides?.onDone ?? vi.fn();
   const result = render(
-    <ThemeProvider>
+    <AppearanceProvider>
       <OnboardingWizard
         active={overrides?.active ?? true}
         settings={BASE_SETTINGS}
@@ -83,7 +83,7 @@ function renderWizard(overrides?: { active?: boolean; onDone?: () => void }) {
         onProviderAuthCancel={vi.fn().mockResolvedValue({ ok: true })}
         onDone={onDone}
       />
-    </ThemeProvider>,
+    </AppearanceProvider>,
   );
   return { ...result, onDone };
 }
@@ -122,7 +122,7 @@ test("pressing Enter while a clickable or editable element is focused does not a
   fireEvent.keyDown(backButton, { key: "Enter" });
   expect(screen.queryByRole("heading", { name: "Connect a Provider" })).toBeNull();
 
-  // Focus a theme radio button — Enter must not advance to Step 3
+  // Focus an appearance radio button — Enter must not advance to Step 3
   const darkRadio = screen.getByRole("radio", { name: "Dark" });
   darkRadio.focus();
   fireEvent.keyDown(darkRadio, { key: "Enter" });

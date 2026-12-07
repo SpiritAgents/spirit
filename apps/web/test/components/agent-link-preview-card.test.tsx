@@ -12,8 +12,8 @@ import { AgentLinkPreviewProvider } from "@/components/agent-link-preview-contex
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { parseAgentLinkPreviewDocument } from "@/lib/agent-link-preview";
 
-vi.mock("@/hooks/useTheme", () => ({
-  useTheme: () => ({ resolvedDark: false }),
+vi.mock("@/hooks/useAppearance", () => ({
+  useAppearance: () => ({ resolvedDark: false }),
 }));
 
 const originalHitTest = document.elementFromPoint;

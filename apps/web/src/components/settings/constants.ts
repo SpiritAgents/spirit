@@ -1,5 +1,5 @@
 import type { SettingsSidebarTab } from "@/components/thread-sidebar";
-import type { ThemePreference } from "@/lib/theme";
+import type { AppearancePreference } from "@/lib/appearance";
 
 export const settingsPageTitleKey: Record<SettingsSidebarTab, string> = {
   general: "settings.general",
@@ -16,8 +16,8 @@ export const settingsPageTitleKey: Record<SettingsSidebarTab, string> = {
   developer: "settings.developer",
 };
 
-export const themeSelectOptions: Array<{ value: ThemePreference; labelKey: string }> = [
-  { value: "system", labelKey: "settings.themeSystem" },
-  { value: "light", labelKey: "settings.themeLight" },
-  { value: "dark", labelKey: "settings.themeDark" },
+export const appearanceSelectOptions: Array<{ value: AppearancePreference; labelKey: string }> = [
+  { value: "system", labelKey: "settings.appearanceSystem" },
+  { value: "light", labelKey: "settings.appearanceLight" },
+  { value: "dark", labelKey: "settings.appearanceDark" },
 ];

@@ -1,28 +1,28 @@
 import { flushDesktopRendererStorage } from "./desktop-renderer-storage";
 
-export const THEME_STORAGE_KEY = "spirit-desktop-theme" as const;
+export const APPEARANCE_STORAGE_KEY = "spirit-desktop-appearance" as const;
 
-export type ThemePreference = "system" | "light" | "dark";
+export type AppearancePreference = "system" | "light" | "dark";
 
-const VALID: readonly ThemePreference[] = ["system", "light", "dark"];
+const VALID: readonly AppearancePreference[] = ["system", "light", "dark"];
 
-function isThemePreference(v: string): v is ThemePreference {
+function isAppearancePreference(v: string): v is AppearancePreference {
   return (VALID as readonly string[]).includes(v);
 }
 
-export function getStoredTheme(): ThemePreference {
+export function getStoredAppearance(): AppearancePreference {
   if (typeof localStorage === "undefined") {
     return "system";
   }
-  const raw = localStorage.getItem(THEME_STORAGE_KEY);
-  if (raw && isThemePreference(raw)) {
+  const raw = localStorage.getItem(APPEARANCE_STORAGE_KEY);
+  if (raw && isAppearancePreference(raw)) {
     return raw;
   }
   return "system";
 }
 
-export function setStoredTheme(pref: ThemePreference): void {
-  localStorage.setItem(THEME_STORAGE_KEY, pref);
+export function setStoredAppearance(pref: AppearancePreference): void {
+  localStorage.setItem(APPEARANCE_STORAGE_KEY, pref);
   flushDesktopRendererStorage();
 }
 
@@ -39,7 +39,7 @@ export function systemPrefersDark(): boolean {
   return window.matchMedia("(prefers-color-scheme: dark)").matches;
 }
 
-export function resolveDark(pref: ThemePreference): boolean {
+export function resolveDark(pref: AppearancePreference): boolean {
   if (pref === "dark") {
     return true;
   }
@@ -49,8 +49,8 @@ export function resolveDark(pref: ThemePreference): boolean {
   return systemPrefersDark();
 }
 
-export function desktopNativeThemeForPreference(
-  pref: ThemePreference,
+export function desktopNativeThemeForAppearance(
+  pref: AppearancePreference,
 ): "light" | "dark" | "system" {
   if (pref === "system") {
     return "system";
@@ -61,10 +61,10 @@ export function desktopNativeThemeForPreference(
   return "light";
 }
 
-/** Held on `<html>` while theme tokens flip, so `transition-colors` etc. do not interpolate old → new. */
-export const THEME_SWITCHING_CLASS = "spirit-theme-switching" as const;
+/** Held on `<html>` while appearance tokens flip, so `transition-colors` etc. do not interpolate old → new. */
+export const APPEARANCE_SWITCHING_CLASS = "spirit-appearance-switching" as const;
 
-let themeSwitchEpoch = 0;
+let appearanceSwitchEpoch = 0;
 
 function afterNextPaint(callback: () => void): void {
   const raf = globalThis.requestAnimationFrame?.bind(globalThis);
@@ -79,55 +79,58 @@ function afterNextPaint(callback: () => void): void {
 
 function runWithoutCssTransitions(mutate: () => void): void {
   const root = document.documentElement;
-  const epoch = ++themeSwitchEpoch;
-  root.classList.add(THEME_SWITCHING_CLASS);
+  const epoch = ++appearanceSwitchEpoch;
+  root.classList.add(APPEARANCE_SWITCHING_CLASS);
   mutate();
   // Flush the new tokens under transition:none so interpolation never starts.
   void root.offsetHeight;
   afterNextPaint(() => {
-    if (epoch !== themeSwitchEpoch) {
+    if (epoch !== appearanceSwitchEpoch) {
       return;
     }
-    root.classList.remove(THEME_SWITCHING_CLASS);
+    root.classList.remove(APPEARANCE_SWITCHING_CLASS);
   });
 }
 
 function setDocumentDark(dark: boolean): void {
   const root = document.documentElement;
-  const nextTheme = dark ? "dark" : "light";
-  if (root.classList.contains("dark") === dark && root.dataset.spiritTheme === nextTheme) {
+  const nextAppearance = dark ? "dark" : "light";
+  if (
+    root.classList.contains("dark") === dark &&
+    root.dataset.spiritAppearance === nextAppearance
+  ) {
     return;
   }
   runWithoutCssTransitions(() => {
     root.classList.toggle("dark", dark);
-    // data-spirit-theme is maintained directly at the document level (previously on the app-shell JSX):
-    // avoids App subscribing to the theme context for this, which would re-render the whole tree on theme switches
-    root.dataset.spiritTheme = nextTheme;
+    // data-spirit-appearance is maintained directly at the document level (previously on the app-shell JSX):
+    // avoids App subscribing to the appearance context for this, which would re-render the whole tree on switches
+    root.dataset.spiritAppearance = nextAppearance;
   });
 }
 
-export type ApplyThemeToDocumentOptions = {
-  /** Under the system theme, syncs resolvedDark and other React subscribers after the IPC returns the OS truth. */
+export type ApplyAppearanceToDocumentOptions = {
+  /** Under the system appearance, syncs resolvedDark and other React subscribers after the IPC returns the OS truth. */
   onSystemDarkResolved?: (dark: boolean) => void;
 };
 
 /** Toggles the `dark` class on `document.documentElement`, matching the `.dark` variant of shadcn / tw-animate. */
-export function applyThemeToDocument(
-  pref: ThemePreference,
-  options?: ApplyThemeToDocumentOptions,
+export function applyAppearanceToDocument(
+  pref: AppearancePreference,
+  options?: ApplyAppearanceToDocumentOptions,
 ): void {
   if (typeof document === "undefined") {
     return;
   }
   const dark = resolveDark(pref);
   setDocumentDark(dark);
-  const nativeTheme = desktopNativeThemeForPreference(pref);
+  const nativeTheme = desktopNativeThemeForAppearance(pref);
   syncDesktopWindowFrame(dark, nativeTheme, {
     translucency: document.documentElement.classList.contains("spirit-desktop-translucency"),
     // When switching back to system, the renderer's prefers-color-scheme still follows the old override, so resolveDark may compute wrongly;
     // the main process returns the real dark after themeSource takes effect, correcting the document here in one shot instead of waiting for an mq change to flip twice.
     onDarkCorrected: (realDark) => {
-      if (getStoredTheme() !== pref) {
+      if (getStoredAppearance() !== pref) {
         return;
       }
       setDocumentDark(realDark);
@@ -136,7 +139,7 @@ export function applyThemeToDocument(
   });
 }
 
-/** Aligned with Tauri `sync_tauri_frame_styling`: within the same IPC, set `nativeTheme.themeSource` first and then refresh the background, avoiding mismatch with the system theme. */
+/** Aligned with Tauri `sync_tauri_frame_styling`: within the same IPC, set `nativeTheme.themeSource` first and then refresh the background, avoiding mismatch with the system appearance. */
 export function syncDesktopWindowFrame(
   dark: boolean,
   nativeTheme: "system" | "light" | "dark",

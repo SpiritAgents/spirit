@@ -152,7 +152,7 @@
 /* Void dark semantic tokens: must come after :root, otherwise Dialog/Select etc. still use oklch(1 0 0) */
 html.dark,
 .dark,
-[data-spirit-theme="dark"] {
+[data-spirit-appearance="dark"] {
   --background: #000000;
   --foreground: #e4e4e4;
   --card: #090909;

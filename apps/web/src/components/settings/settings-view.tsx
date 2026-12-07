@@ -17,7 +17,7 @@ import { SkillsSettingsPanel } from "@/components/settings/panels/skills-setting
 import { ModelsSettingsPanel } from "@/components/settings/models/models-settings-panel";
 import { settingsPageTitleKey } from "@/components/settings/constants";
 import type { SettingsViewProps } from "@/components/settings/types";
-import { useTheme } from "@/hooks/useTheme";
+import { useAppearance } from "@/hooks/useAppearance";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
@@ -84,9 +84,9 @@ export function SettingsView({
   useTranslucency: _useTranslucency = false,
 }: SettingsViewProps) {
   const { t } = useTranslation();
-  // The theme is subscribed in place: switching themes only re-renders the settings panel subtree,
+  // Appearance is subscribed in place: switching appearance only re-renders the settings panel subtree,
   // and App does not need to pass it down (avoiding a full-tree re-render)
-  const { theme, setTheme: onThemeChange } = useTheme();
+  const { appearance, setAppearance: onAppearanceChange } = useAppearance();
   const extensionSettingsItem = extensionSettingsId
     ? snapshot?.extensionsList.find((item) => item.id === extensionSettingsId)
     : undefined;
@@ -134,7 +134,7 @@ export function SettingsView({
               />
             ) : tab === "dreams" ? (
               <DreamSettingsPanel
-                theme={theme}
+                appearance={appearance}
                 settings={settings}
                 snapshot={snapshot}
                 onSavePatch={onSavePatch}
@@ -206,8 +206,8 @@ export function SettingsView({
               <GeneralSettingsPanel settings={settings} onSavePatch={onSavePatch} />
             ) : tab === "appearance" ? (
               <AppearanceSettingsPanel
-                theme={theme}
-                onThemeChange={onThemeChange}
+                appearance={appearance}
+                onAppearanceChange={onAppearanceChange}
                 font={font}
                 onFontChange={onFontChange}
                 clickablePointerCursor={clickablePointerCursor}

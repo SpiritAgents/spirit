@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { applyThemeToDocument, THEME_SWITCHING_CLASS } from "../../src/lib/theme.ts";
+import { applyAppearanceToDocument, APPEARANCE_SWITCHING_CLASS } from "../../src/lib/appearance.ts";
 
-function withDocumentTheme(run) {
+function withDocumentAppearance(run) {
   const classes = new Set();
   const dataset = {};
   const previousDocument = globalThis.document;
@@ -51,31 +51,31 @@ function withDocumentTheme(run) {
   }
 }
 
-test("applyThemeToDocument holds spirit-theme-switching until after the next paint", () => {
-  withDocumentTheme(({ classes, dataset, flushPaint }) => {
-    applyThemeToDocument("dark");
+test("applyAppearanceToDocument holds spirit-appearance-switching until after the next paint", () => {
+  withDocumentAppearance(({ classes, dataset, flushPaint }) => {
+    applyAppearanceToDocument("dark");
     assert.equal(classes.has("dark"), true);
-    assert.equal(classes.has(THEME_SWITCHING_CLASS), true);
-    assert.equal(dataset.spiritTheme, "dark");
+    assert.equal(classes.has(APPEARANCE_SWITCHING_CLASS), true);
+    assert.equal(dataset.spiritAppearance, "dark");
 
     flushPaint();
-    assert.equal(classes.has(THEME_SWITCHING_CLASS), true);
+    assert.equal(classes.has(APPEARANCE_SWITCHING_CLASS), true);
 
     flushPaint();
-    assert.equal(classes.has(THEME_SWITCHING_CLASS), false);
+    assert.equal(classes.has(APPEARANCE_SWITCHING_CLASS), false);
     assert.equal(classes.has("dark"), true);
   });
 });
 
-test("applyThemeToDocument does not re-enter theme-switching when tokens are unchanged", () => {
-  withDocumentTheme(({ classes, dataset, flushPaint }) => {
-    applyThemeToDocument("light");
+test("applyAppearanceToDocument does not re-enter appearance-switching when tokens are unchanged", () => {
+  withDocumentAppearance(({ classes, dataset, flushPaint }) => {
+    applyAppearanceToDocument("light");
     flushPaint();
     flushPaint();
-    assert.equal(classes.has(THEME_SWITCHING_CLASS), false);
-    assert.equal(dataset.spiritTheme, "light");
+    assert.equal(classes.has(APPEARANCE_SWITCHING_CLASS), false);
+    assert.equal(dataset.spiritAppearance, "light");
 
-    applyThemeToDocument("light");
-    assert.equal(classes.has(THEME_SWITCHING_CLASS), false);
+    applyAppearanceToDocument("light");
+    assert.equal(classes.has(APPEARANCE_SWITCHING_CLASS), false);
   });
 });

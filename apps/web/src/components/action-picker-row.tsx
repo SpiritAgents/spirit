@@ -15,7 +15,7 @@ import {
   isSlashActionPaletteItem,
   isTaskMenuAction,
   isTaskOptionAction,
-  isThemeOptionAction,
+  isAppearanceOptionAction,
   type ActionPaletteItem,
 } from "@/lib/action-palette";
 import { SLASH_SUGGESTION_ICONS } from "@/lib/slash-command-icons";
@@ -94,7 +94,11 @@ export function ActionPickerRow({ item, currentValueLabel }: ActionPickerRowProp
 
   if (isAppearanceMenuAction(item) || isTaskMenuAction(item)) {
     const Icon =
-      item.kind === "theme-menu" ? Palette : item.kind === "locale-menu" ? Languages : Terminal;
+      item.kind === "appearance-menu"
+        ? Palette
+        : item.kind === "locale-menu"
+          ? Languages
+          : Terminal;
     return (
       <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
         <Icon
@@ -119,7 +123,7 @@ export function ActionPickerRow({ item, currentValueLabel }: ActionPickerRowProp
     );
   }
 
-  if (isThemeOptionAction(item) || isLocaleOptionAction(item)) {
+  if (isAppearanceOptionAction(item) || isLocaleOptionAction(item)) {
     return (
       <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
         <span className={actionPickerPrimaryTitleClass}>{t(item.labelKey)}</span>

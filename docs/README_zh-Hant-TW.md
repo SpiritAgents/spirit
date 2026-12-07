@@ -28,7 +28,7 @@ Spirit 將來自任意提供者的模型帶入一致的智慧體體驗。無論�
 
 - **停靠面板** — 含 Monaco 編輯器的檔案瀏覽器、嵌入式終端（Electron）、Git 變更與歷史、用於本機開發伺服器的應用內瀏覽器。
 - **工作階段** — 多對話歷史、按工作階段隔離的 worktree 工作流、工具審批、子智慧體檢視器、結構化問卷、上下文用量與回退（rewind）。
-- **設定** — 模型提供商與 API 金鑰、Skills 與 Rules、MCP 伺服器、擴充市集、Dreams（beta）、LSP、主題，以及 UI 語言（英文 / 簡體中文 / 繁體中文等）。
+- **設定** — 模型提供商與 API 金鑰、Skills 與 Rules、MCP 伺服器、擴充市集、Dreams（beta）、LSP、外觀，以及 UI 語言（英文 / 簡體中文 / 繁體中文等）。
 - **平台** — Windows、macOS、Linux 上的 Electron；可選帶遠端配對的 Web 宿主。
 
 Desktop 專屬開發與目錄說明見 [apps/desktop/README.md](../apps/desktop/README.md)。

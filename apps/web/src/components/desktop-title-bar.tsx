@@ -3,7 +3,7 @@ import { useRef } from "react";
 import { useEditCommandState } from "@/contexts/edit-command-state-context";
 import { useThreadSidebarChrome } from "@/contexts/thread-sidebar-chrome-context";
 import { editCommandDisabled, type EditCommand } from "@/lib/edit-command-state";
-import { useTheme } from "@/hooks/useTheme";
+import { useAppearance } from "@/hooks/useAppearance";
 import { useThreadSidebarShellRightInsetPx } from "@/hooks/useThreadSidebarShellRightInsetPx";
 import { spiritAgentTitleBarIconSrc } from "@/lib/brand-icon";
 import { siteDocsUrl } from "@/lib/docs-links";
@@ -127,7 +127,7 @@ function TitleBarEditMenu() {
 }
 
 function TitleBarAppIcon({ useTranslucency }: { useTranslucency: boolean }) {
-  const { resolvedDark } = useTheme();
+  const { resolvedDark } = useAppearance();
   const iconSrc = spiritAgentTitleBarIconSrc(resolvedDark, useTranslucency);
   const iconPx = useTranslucency ? TITLE_BAR_ICON_TRANSLUCENCY_PX : TITLE_BAR_ICON_PX;
   return (

@@ -59,7 +59,7 @@ import { useSettledSidebarActiveSessionId } from "@/hooks/use-settled-sidebar-ac
 import { useFont } from "@/hooks/useFont";
 import { useMessageRewind } from "@/hooks/useMessageRewind";
 import { useSubagentViewer } from "@/hooks/useSubagentViewer";
-import { useThemeSetter } from "@/hooks/useTheme";
+import { useAppearanceSetter } from "@/hooks/useAppearance";
 
 import { useWorkspaceToolsController } from "@/hooks/useWorkspaceToolsController";
 import {
@@ -94,8 +94,8 @@ import { cn } from "@/lib/utils";
 
 export default function App() {
   const { t, i18n } = useTranslation();
-  // Subscribe only to the constant-reference setter: App does not re-render on theme value changes (a full re-render of the invisible app-body measured 40–55ms)
-  useThemeSetter();
+  // Subscribe only to the constant-reference setter: App does not re-render on appearance value changes (a full re-render of the invisible app-body measured 40–55ms)
+  useAppearanceSetter();
   const composerLabels = useMemo(() => desktopComposerLabels(t), [t]);
   const { font, setFont } = useFont();
   const { clickablePointerCursor, setClickablePointerCursor } = useClickablePointerCursor();

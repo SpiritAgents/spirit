@@ -956,17 +956,17 @@ function nativeTranslucencyActive(translucencyEnabled: boolean): boolean {
   return translucencyEnabled && (process.platform === "win32" || process.platform === "darwin");
 }
 
-/** Keep in sync with `THEME_STORAGE_KEY` in `src/lib/theme.ts` */
-const RENDERER_THEME_STORAGE_KEY = "spirit-desktop-theme";
+/** Keep in sync with `APPEARANCE_STORAGE_KEY` in `apps/web/src/lib/appearance.ts` */
+const RENDERER_APPEARANCE_STORAGE_KEY = "spirit-desktop-appearance";
 
-type RendererThemePrefs = {
+type RendererAppearancePrefs = {
   dark: boolean;
   nativeTheme: "system" | "light" | "dark";
   pref: string;
 };
 
-const READ_RENDERER_THEME_PREFS_JS = `(() => {
-  const raw = localStorage.getItem(${JSON.stringify(RENDERER_THEME_STORAGE_KEY)});
+const READ_RENDERER_APPEARANCE_PREFS_JS = `(() => {
+  const raw = localStorage.getItem(${JSON.stringify(RENDERER_APPEARANCE_STORAGE_KEY)});
   const pref =
     raw === 'dark' || raw === 'light' || raw === 'system' ? raw : 'system';
   const resolveDark = (p) => {
@@ -979,33 +979,35 @@ const READ_RENDERER_THEME_PREFS_JS = `(() => {
   return { dark: resolveDark(pref), nativeTheme: nativeFor(pref), pref };
 })()`;
 
-async function readRendererThemePrefs(window: BrowserWindow): Promise<RendererThemePrefs | null> {
+async function readRendererAppearancePrefs(
+  window: BrowserWindow,
+): Promise<RendererAppearancePrefs | null> {
   try {
     return (await window.webContents.executeJavaScript(
-      READ_RENDERER_THEME_PREFS_JS,
-    )) as RendererThemePrefs;
+      READ_RENDERER_APPEARANCE_PREFS_JS,
+    )) as RendererAppearancePrefs;
   } catch (err) {
-    console.error("[spirit-desktop] readRendererThemePrefs failed", err);
+    console.error("[spirit-desktop] readRendererAppearancePrefs failed", err);
     return null;
   }
 }
 
-function applyRendererThemePrefs(window: BrowserWindow, prefs: RendererThemePrefs): void {
+function applyRendererAppearancePrefs(window: BrowserWindow, prefs: RendererAppearancePrefs): void {
   nativeTheme.themeSource = prefs.nativeTheme;
   applyNativeWindowBackdrop(window, prefs.dark);
 }
 
 /**
- * Does not depend on preload IPC: reads the theme from localStorage and syncs the native window material.
+ * Does not depend on preload IPC: reads the appearance preference from localStorage and syncs the native window material.
  */
 async function syncBrowserWindowFrameFromRendererStorage(
   window: BrowserWindow,
-): Promise<RendererThemePrefs | null> {
-  const prefs = await readRendererThemePrefs(window);
+): Promise<RendererAppearancePrefs | null> {
+  const prefs = await readRendererAppearancePrefs(window);
   if (!prefs) {
     return null;
   }
-  applyRendererThemePrefs(window, prefs);
+  applyRendererAppearancePrefs(window, prefs);
   return prefs;
 }
 

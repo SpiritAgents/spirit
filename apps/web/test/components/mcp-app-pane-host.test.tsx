@@ -14,7 +14,7 @@ import { McpAppToolCard } from "@/components/mcp-app/mcp-app-tool-card";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useMcpAppWorkspaceTabBridge } from "@/contexts/mcp-app-contexts";
 import { McpAppWorkspaceTabBridgeProvider } from "@/contexts/mcp-app-workspace-tab-bridge";
-import { ThemeProvider } from "@/hooks/useTheme";
+import { AppearanceProvider } from "@/hooks/useAppearance";
 import type { ToolBlockSnapshot } from "@/types";
 import { UiTestProviders } from "./ui-test-providers";
 
@@ -135,7 +135,7 @@ function Harness({
   }, []);
 
   return (
-    <ThemeProvider>
+    <AppearanceProvider>
       <TooltipProvider>
         <UiTestProviders>
           <McpAppWorkspaceTabBridgeProvider
@@ -188,7 +188,7 @@ function Harness({
           </McpAppWorkspaceTabBridgeProvider>
         </UiTestProviders>
       </TooltipProvider>
-    </ThemeProvider>
+    </AppearanceProvider>
   );
 }
 
@@ -530,7 +530,7 @@ test("global PiP survives session switches, new thread, and non-conversation sur
     }, []);
 
     return (
-      <ThemeProvider>
+      <AppearanceProvider>
         <TooltipProvider>
           <UiTestProviders>
             <McpAppWorkspaceTabBridgeProvider
@@ -582,7 +582,7 @@ test("global PiP survives session switches, new thread, and non-conversation sur
             </McpAppWorkspaceTabBridgeProvider>
           </UiTestProviders>
         </TooltipProvider>
-      </ThemeProvider>
+      </AppearanceProvider>
     );
   }
 
@@ -772,7 +772,7 @@ test("remounting host preserves open fullscreen tab, re-attaches iframe into tab
     }, []);
 
     return (
-      <ThemeProvider>
+      <AppearanceProvider>
         <TooltipProvider>
           <UiTestProviders>
             <McpAppWorkspaceTabBridgeProvider
@@ -818,7 +818,7 @@ test("remounting host preserves open fullscreen tab, re-attaches iframe into tab
             </McpAppWorkspaceTabBridgeProvider>
           </UiTestProviders>
         </TooltipProvider>
-      </ThemeProvider>
+      </AppearanceProvider>
     );
   }
 
@@ -878,7 +878,7 @@ test("StrictMode mount does not leak duplicate PostMessageTransport listeners or
 
   const { container } = render(
     <StrictMode>
-      <ThemeProvider>
+      <AppearanceProvider>
         <TooltipProvider>
           <UiTestProviders>
             <McpAppWorkspaceTabBridgeProvider openMcpAppTab={() => {}} closeMcpAppTab={() => {}}>
@@ -917,7 +917,7 @@ test("StrictMode mount does not leak duplicate PostMessageTransport listeners or
             </McpAppWorkspaceTabBridgeProvider>
           </UiTestProviders>
         </TooltipProvider>
-      </ThemeProvider>
+      </AppearanceProvider>
     </StrictMode>,
   );
 

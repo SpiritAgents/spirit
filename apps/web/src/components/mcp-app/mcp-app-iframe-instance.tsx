@@ -25,7 +25,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useTheme } from "@/hooks/useTheme";
+import { useAppearance } from "@/hooks/useAppearance";
 import { registerLocaleFrameSync } from "@/lib/i18n";
 import type { useDesktopRuntime } from "@/hooks/useDesktopRuntime";
 import { DESKTOP_COMPOSER_EDGE, DESKTOP_ELEVATION_SHADOW_SM } from "@/lib/desktop-chrome";
@@ -128,7 +128,7 @@ export function McpAppIframeInstance({
   onPipFocus,
 }: McpAppInstanceProps) {
   const { t, i18n } = useTranslation();
-  const { resolvedDark } = useTheme();
+  const { resolvedDark } = useAppearance();
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const connectedWindowRef = useRef<Window | null>(null);
   const bridgeEffectRanRef = useRef(false);

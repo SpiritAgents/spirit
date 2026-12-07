@@ -15,8 +15,8 @@ import {
   resolveAgentLinkAssetUrl,
 } from "@/lib/agent-link-preview";
 
-vi.mock("@/hooks/useTheme", () => ({
-  useTheme: () => ({ resolvedDark: false }),
+vi.mock("@/hooks/useAppearance", () => ({
+  useAppearance: () => ({ resolvedDark: false }),
 }));
 
 function previewDocument(headHtml: string, finalUrl = "https://spirit.dev/docs/start") {

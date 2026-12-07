@@ -7,8 +7,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { ActionPickerDialog } from "@/components/action-picker-dialog";
 
-vi.mock("@/hooks/useTheme", () => ({
-  useTheme: () => ({ theme: "system", resolvedDark: false, setTheme: vi.fn() }),
+vi.mock("@/hooks/useAppearance", () => ({
+  useAppearance: () => ({ appearance: "system", resolvedDark: false, setAppearance: vi.fn() }),
 }));
 
 const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;

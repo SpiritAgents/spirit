@@ -1,12 +1,12 @@
 import { useTranslation } from "react-i18next";
 
-import { themeSelectOptions } from "@/components/settings/constants";
-import type { ThemePreference } from "@/lib/theme";
+import { appearanceSelectOptions } from "@/components/settings/constants";
+import type { AppearancePreference } from "@/lib/appearance";
 import { cn } from "@/lib/utils";
 import { RovingFocusGroup, RovingFocusItem } from "@/components/ui/roving-focus-group";
 
 /** Compact Settings picker is a uniform 0.625 scale of the OOBE default (112×76, gap-4=16px, gap-2=8px). */
-const THEME_PREVIEW_SIZE = {
+const APPEARANCE_PREVIEW_SIZE = {
   default: {
     group: "gap-4",
     card: "h-[76px] w-28 rounded-lg",
@@ -21,35 +21,35 @@ const THEME_PREVIEW_SIZE = {
   },
 } as const;
 
-export type ThemePreviewPickerSize = keyof typeof THEME_PREVIEW_SIZE;
+export type AppearancePreviewPickerSize = keyof typeof APPEARANCE_PREVIEW_SIZE;
 
-type ThemePreviewPickerProps = {
-  value: ThemePreference;
-  onValueChange: (value: ThemePreference) => void;
-  size?: ThemePreviewPickerSize;
+type AppearancePreviewPickerProps = {
+  value: AppearancePreference;
+  onValueChange: (value: AppearancePreference) => void;
+  size?: AppearancePreviewPickerSize;
   ariaLabel?: string;
   className?: string;
 };
 
-export function ThemePreviewPicker({
+export function AppearancePreviewPicker({
   value,
   onValueChange,
   size = "default",
   ariaLabel,
   className,
-}: ThemePreviewPickerProps) {
+}: AppearancePreviewPickerProps) {
   const { t } = useTranslation();
-  const sizeClasses = THEME_PREVIEW_SIZE[size];
+  const sizeClasses = APPEARANCE_PREVIEW_SIZE[size];
 
   return (
     <RovingFocusGroup asChild orientation="horizontal" loop defaultCurrentTabStopId={value}>
       <div
         role="radiogroup"
-        aria-label={ariaLabel ?? t("settings.theme")}
+        aria-label={ariaLabel ?? t("settings.appearance")}
         className={cn("flex", sizeClasses.group, className)}
       >
-        {themeSelectOptions.map((option) => (
-          <ThemePreviewCard
+        {appearanceSelectOptions.map((option) => (
+          <AppearancePreviewCard
             key={option.value}
             value={option.value}
             label={t(option.labelKey)}
@@ -63,20 +63,20 @@ export function ThemePreviewPicker({
   );
 }
 
-function ThemePreviewCard({
+function AppearancePreviewCard({
   value,
   label,
   selected,
   size,
   onSelect,
 }: {
-  value: ThemePreference;
+  value: AppearancePreference;
   label: string;
   selected: boolean;
-  size: ThemePreviewPickerSize;
+  size: AppearancePreviewPickerSize;
   onSelect: () => void;
 }) {
-  const sizeClasses = THEME_PREVIEW_SIZE[size];
+  const sizeClasses = APPEARANCE_PREVIEW_SIZE[size];
 
   return (
     <RovingFocusItem asChild tabStopId={value} active={selected}>
@@ -86,7 +86,7 @@ function ThemePreviewCard({
         aria-checked={selected}
         onClick={onSelect}
         className={cn(
-          "group/theme-card flex cursor-pointer flex-col items-center outline-none",
+          "group/appearance-card flex cursor-pointer flex-col items-center outline-none",
           sizeClasses.stack,
         )}
       >
@@ -96,7 +96,7 @@ function ThemePreviewCard({
             sizeClasses.card,
             selected
               ? "border-primary"
-              : "border-border/60 group-hover/theme-card:border-border group-focus-visible/theme-card:ring-2 group-focus-visible/theme-card:ring-ring/50",
+              : "border-border/60 group-hover/appearance-card:border-border group-focus-visible/appearance-card:ring-2 group-focus-visible/appearance-card:ring-ring/50",
           )}
         >
           <div

@@ -5,7 +5,7 @@ import {
   type LanguagePreference,
 } from "@/lib/ui-locale";
 import { STATIC_SLASH_COMMANDS, type SkillSlashSuggestion } from "@spiritagent/ui/composer";
-import type { ThemePreference } from "@/lib/theme";
+import type { AppearancePreference } from "@/lib/appearance";
 
 const en = resources["en-US"].translation;
 
@@ -13,7 +13,7 @@ export type ActionPaletteTranslate = (key: string) => string;
 
 export type ActionPaletteGroup = "thread" | "mode" | "workspace" | "appearance";
 
-export type ActionPaletteView = "root" | "theme" | "locale" | "tasks";
+export type ActionPaletteView = "root" | "appearance" | "locale" | "tasks";
 
 export const ACTION_PALETTE_GROUP_ORDER: readonly ActionPaletteGroup[] = [
   "thread",
@@ -29,10 +29,10 @@ export const ACTION_PALETTE_GROUP_LABEL_KEYS: Record<ActionPaletteGroup, string>
   appearance: "actionPalette.group.appearance",
 };
 
-const THEME_OPTION_DEFS: ReadonlyArray<{ value: ThemePreference; labelKey: string }> = [
-  { value: "system", labelKey: "settings.themeSystem" },
-  { value: "light", labelKey: "settings.themeLight" },
-  { value: "dark", labelKey: "settings.themeDark" },
+const APPEARANCE_OPTION_DEFS: ReadonlyArray<{ value: AppearancePreference; labelKey: string }> = [
+  { value: "system", labelKey: "settings.appearanceSystem" },
+  { value: "light", labelKey: "settings.appearanceLight" },
+  { value: "dark", labelKey: "settings.appearanceDark" },
 ];
 
 export type NewThreadActionPaletteItem = {
@@ -42,11 +42,11 @@ export type NewThreadActionPaletteItem = {
   labelKey: "threadSidebar.newThread";
 };
 
-export type ThemeMenuActionPaletteItem = {
-  id: "action:theme-menu";
-  kind: "theme-menu";
+export type AppearanceMenuActionPaletteItem = {
+  id: "action:appearance-menu";
+  kind: "appearance-menu";
   group: "appearance";
-  labelKey: "actionPalette.theme";
+  labelKey: "actionPalette.appearance";
 };
 
 export type LocaleMenuActionPaletteItem = {
@@ -56,10 +56,10 @@ export type LocaleMenuActionPaletteItem = {
   labelKey: "actionPalette.language";
 };
 
-export type ThemeOptionActionPaletteItem = {
-  id: `action:theme:${ThemePreference}`;
-  kind: "theme-option";
-  value: ThemePreference;
+export type AppearanceOptionActionPaletteItem = {
+  id: `action:appearance:${AppearancePreference}`;
+  kind: "appearance-option";
+  value: AppearancePreference;
   labelKey: string;
 };
 
@@ -93,9 +93,9 @@ export type SlashActionPaletteItem = SkillSlashSuggestion & {
 export type ActionPaletteItem =
   | NewThreadActionPaletteItem
   | SlashActionPaletteItem
-  | ThemeMenuActionPaletteItem
+  | AppearanceMenuActionPaletteItem
   | LocaleMenuActionPaletteItem
-  | ThemeOptionActionPaletteItem
+  | AppearanceOptionActionPaletteItem
   | LocaleOptionActionPaletteItem
   | TaskMenuActionPaletteItem
   | TaskOptionActionPaletteItem;
@@ -107,11 +107,11 @@ const NEW_THREAD_ITEM: NewThreadActionPaletteItem = {
   labelKey: "threadSidebar.newThread",
 };
 
-const THEME_MENU_ITEM: ThemeMenuActionPaletteItem = {
-  id: "action:theme-menu",
-  kind: "theme-menu",
+const APPEARANCE_MENU_ITEM: AppearanceMenuActionPaletteItem = {
+  id: "action:appearance-menu",
+  kind: "appearance-menu",
   group: "appearance",
-  labelKey: "actionPalette.theme",
+  labelKey: "actionPalette.appearance",
 };
 
 const LOCALE_MENU_ITEM: LocaleMenuActionPaletteItem = {
@@ -140,16 +140,18 @@ const ROOT_ITEMS: ActionPaletteItem[] = [
     ...command,
     group: slashPaletteGroup(command.kind),
   })),
-  THEME_MENU_ITEM,
+  APPEARANCE_MENU_ITEM,
   LOCALE_MENU_ITEM,
 ];
 
-const THEME_OPTION_ITEMS: ThemeOptionActionPaletteItem[] = THEME_OPTION_DEFS.map((opt) => ({
-  id: `action:theme:${opt.value}`,
-  kind: "theme-option",
-  value: opt.value,
-  labelKey: opt.labelKey,
-}));
+const APPEARANCE_OPTION_ITEMS: AppearanceOptionActionPaletteItem[] = APPEARANCE_OPTION_DEFS.map(
+  (opt) => ({
+    id: `action:appearance:${opt.value}`,
+    kind: "appearance-option",
+    value: opt.value,
+    labelKey: opt.labelKey,
+  }),
+);
 
 const LOCALE_OPTION_ITEMS: LocaleOptionActionPaletteItem[] = LANGUAGE_PREFERENCE_OPTIONS.map(
   (lang) => ({
@@ -199,7 +201,11 @@ function withEnglishSearchText(localized: string, englishKey: string): string {
 }
 
 function actionPaletteSearchText(item: ActionPaletteItem, t: ActionPaletteTranslate): string {
-  if (item.kind === "new-thread" || item.kind === "theme-menu" || item.kind === "locale-menu") {
+  if (
+    item.kind === "new-thread" ||
+    item.kind === "appearance-menu" ||
+    item.kind === "locale-menu"
+  ) {
     return withEnglishSearchText(t(item.labelKey), item.labelKey);
   }
 
@@ -211,7 +217,7 @@ function actionPaletteSearchText(item: ActionPaletteItem, t: ActionPaletteTransl
     return `${item.label} ${item.detail ?? ""}`;
   }
 
-  if (item.kind === "theme-option") {
+  if (item.kind === "appearance-option") {
     return `${withEnglishSearchText(t(item.labelKey), item.labelKey)} ${item.value}`;
   }
 
@@ -248,8 +254,8 @@ export function buildActionPaletteItems(
   t: ActionPaletteTranslate,
   view: ActionPaletteView = "root",
 ): ActionPaletteItem[] {
-  if (view === "theme") {
-    return filterByQuery(THEME_OPTION_ITEMS, query, t);
+  if (view === "appearance") {
+    return filterByQuery(APPEARANCE_OPTION_ITEMS, query, t);
   }
   if (view === "locale") {
     return filterByQuery(LOCALE_OPTION_ITEMS, query, t);
@@ -327,12 +333,14 @@ export function isNewThreadAction(item: ActionPaletteItem): item is NewThreadAct
 
 export function isAppearanceMenuAction(
   item: ActionPaletteItem,
-): item is ThemeMenuActionPaletteItem | LocaleMenuActionPaletteItem {
-  return item.kind === "theme-menu" || item.kind === "locale-menu";
+): item is AppearanceMenuActionPaletteItem | LocaleMenuActionPaletteItem {
+  return item.kind === "appearance-menu" || item.kind === "locale-menu";
 }
 
-export function isThemeOptionAction(item: ActionPaletteItem): item is ThemeOptionActionPaletteItem {
-  return item.kind === "theme-option";
+export function isAppearanceOptionAction(
+  item: ActionPaletteItem,
+): item is AppearanceOptionActionPaletteItem {
+  return item.kind === "appearance-option";
 }
 
 export function isLocaleOptionAction(

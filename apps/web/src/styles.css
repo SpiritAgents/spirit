@@ -71,7 +71,7 @@
 
 html.dark,
 .dark,
-[data-spirit-theme="dark"] {
+[data-spirit-appearance="dark"] {
   --terminal-bg: #000000;
   --terminal-fg: #d4d4d4;
   --terminal-cursor: #ffffff;
@@ -666,14 +666,14 @@ html.spirit-desktop-darwin.spirit-desktop-darwin-fullscreen
 }
 
 /*
- * Theme switches flip tokens on html. Any utility with transition-colors (dividers, buttons, …)
- * would interpolate the old computed color into the new one. applyThemeToDocument holds this
+ * Appearance switches flip tokens on html. Any utility with transition-colors (dividers, buttons, …)
+ * would interpolate the old computed color into the new one. applyAppearanceToDocument holds this
  * class across that paint; hover/layout transitions resume on the next frame.
  */
-html.spirit-theme-switching,
-html.spirit-theme-switching *,
-html.spirit-theme-switching *::before,
-html.spirit-theme-switching *::after {
+html.spirit-appearance-switching,
+html.spirit-appearance-switching *,
+html.spirit-appearance-switching *::before,
+html.spirit-appearance-switching *::after {
   transition: none !important;
 }
 

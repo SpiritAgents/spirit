@@ -58,7 +58,7 @@ import {
   isNewThreadAction,
   isTaskMenuAction,
   isTaskOptionAction,
-  isThemeOptionAction,
+  isAppearanceOptionAction,
   type ActionPaletteItem,
 } from "@/lib/action-palette";
 import {
@@ -792,7 +792,11 @@ export function useComposerController({
 
   const filterActionPaletteItem = useCallback(
     (item: ActionPaletteItem) => {
-      if (isAppearanceMenuAction(item) || isThemeOptionAction(item) || isLocaleOptionAction(item)) {
+      if (
+        isAppearanceMenuAction(item) ||
+        isAppearanceOptionAction(item) ||
+        isLocaleOptionAction(item)
+      ) {
         return true;
       }
       if (item.kind !== "side-chat") {
@@ -817,7 +821,11 @@ export function useComposerController({
 
   const isActionPaletteItemDisabled = useCallback(
     (item: ActionPaletteItem) => {
-      if (isAppearanceMenuAction(item) || isThemeOptionAction(item) || isLocaleOptionAction(item)) {
+      if (
+        isAppearanceMenuAction(item) ||
+        isAppearanceOptionAction(item) ||
+        isLocaleOptionAction(item)
+      ) {
         return false;
       }
       if (!runtime.busyAction) {
@@ -840,7 +848,7 @@ export function useComposerController({
     (item: ActionPaletteItem) => {
       if (
         isAppearanceMenuAction(item) ||
-        isThemeOptionAction(item) ||
+        isAppearanceOptionAction(item) ||
         isLocaleOptionAction(item) ||
         isTaskMenuAction(item) ||
         isTaskOptionAction(item)

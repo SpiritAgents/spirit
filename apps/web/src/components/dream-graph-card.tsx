@@ -26,14 +26,14 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { spiritAgentBrandIconSrc } from "@/lib/brand-icon";
 import { DESKTOP_CANVAS_CARD_SURFACE } from "@/lib/desktop-chrome";
 import { cn } from "@/lib/utils";
-import type { ThemePreference } from "@/lib/theme";
+import type { AppearancePreference } from "@/lib/appearance";
 import type { DesktopDreamCollectorState, DesktopDreamOverviewItem } from "@/types";
 
 type DreamGraphCardProps = {
   items: DesktopDreamOverviewItem[];
   workspaceRoot?: string;
   gitBranch?: string;
-  theme: ThemePreference;
+  appearance: AppearancePreference;
   collectorState: DesktopDreamCollectorState;
   dreamEnabled: boolean;
   debugMode: boolean;
@@ -449,19 +449,19 @@ function dreamGraphHeightPx(count: number): number {
 
 function DreamGraphCanvas({
   items,
-  theme,
+  appearance,
   workspaceRoot,
   gitBranch,
 }: {
   items: DesktopDreamOverviewItem[];
-  theme: ThemePreference;
+  appearance: AppearancePreference;
   workspaceRoot?: string;
   gitBranch?: string;
 }) {
   const { t } = useTranslation();
   const [selectedDreamId, setSelectedDreamId] = useState<string | null>(null);
   const [pinnedNodeIds, setPinnedNodeIds] = useState<string[]>([]);
-  const iconSrc = spiritAgentBrandIconSrc(theme !== "light");
+  const iconSrc = spiritAgentBrandIconSrc(appearance !== "light");
   const itemIds = useMemo(() => new Set(items.map((item) => item.id)), [items]);
   const graphNodeIds = useMemo(
     () => new Set(["context", "logo", ...items.map((item) => item.id)]),
@@ -558,7 +558,7 @@ export function DreamGraphCard({
   items,
   workspaceRoot,
   gitBranch,
-  theme,
+  appearance,
   collectorState,
   dreamEnabled,
   debugMode,
@@ -589,7 +589,7 @@ export function DreamGraphCard({
         <ReactFlowProvider>
           <DreamGraphCanvas
             items={graphItems}
-            theme={theme}
+            appearance={appearance}
             workspaceRoot={workspaceRoot}
             gitBranch={gitBranch}
           />

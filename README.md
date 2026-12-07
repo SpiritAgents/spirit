@@ -28,7 +28,7 @@ The [Desktop app](apps/desktop) is the primary graphical host: a workspace-bound
 
 - **Docked panels** — file explorer with Monaco editor, embedded terminal (Electron), Git changes and history, in-app browser for local dev servers.
 - **Sessions** — multi-conversation history, worktree-per-session workflows, tool approval, subagent viewer, structured questionnaires, context usage, and rewind.
-- **Configuration** — model providers and API keys, Skills and Rules, MCP servers, extensions, Dreams (beta), LSP, themes, and UI locale (10 languages including English (United States), 简体中文（中国）, 繁體中文（台灣）, 日本語, 한국어, Deutsch, Français, Español, Português (Brasil), and Русский).
+- **Configuration** — model providers and API keys, Skills and Rules, MCP servers, extensions, Dreams (beta), LSP, appearance, and UI locale (10 languages including English (United States), 简体中文（中国）, 繁體中文（台灣）, 日本語, 한국어, Deutsch, Français, Español, Português (Brasil), and Русский).
 - **Platforms** — Electron on Windows, macOS, and Linux; optional web host with remote pairing.
 
 See [apps/desktop/README.md](apps/desktop/README.md) for Desktop-specific development and layout.

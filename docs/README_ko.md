@@ -28,7 +28,7 @@ Spirit은 모든 제공업체의 모델에 일관된 에이전트 경험을 제�
 
 - **도킹 패널** — Monaco 에디터 파일 탐색기, 내장 터미널(Electron), Git 변경 및 기록, 로컬 개발 서버용 앱 내 브라우저.
 - **세션** — 다중 대화 기록, 세션별 worktree 워크플로, 도구 승인, 서브에이전트 뷰어, 구조화 설문, 컨텍스트 사용량, rewind.
-- **설정** — 모델 프로바이더 및 API 키, Skills 및 Rules, MCP 서버, 확장 마켓플레이스, Dreams(beta), LSP, 테마, UI 언어(영어 / 간체 중국어 / 한국어 등).
+- **설정** — 모델 프로바이더 및 API 키, Skills 및 Rules, MCP 서버, 확장 마켓플레이스, Dreams(beta), LSP, 모양, UI 언어(영어 / 간체 중국어 / 한국어 등).
 - **플랫폼** — Windows, macOS, Linux의 Electron; 원격 페어링 가능 Web 호스트.
 
 Desktop 전용 개발 및 레이아웃은 [apps/desktop/README.md](../apps/desktop/README.md) 참조.

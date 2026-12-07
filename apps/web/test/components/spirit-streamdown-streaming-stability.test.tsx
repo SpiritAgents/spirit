@@ -16,8 +16,8 @@ import {
   renderHighlightToken,
 } from "@spiritagent/ui/rendering/spirit-message-code-highlight";
 
-vi.mock("@/hooks/useTheme", () => ({
-  useTheme: () => ({ resolvedDark: false }),
+vi.mock("@/hooks/useAppearance", () => ({
+  useAppearance: () => ({ resolvedDark: false }),
 }));
 
 vi.mock("@spiritagent/ui/rendering/spirit-mermaid-chart", () => ({

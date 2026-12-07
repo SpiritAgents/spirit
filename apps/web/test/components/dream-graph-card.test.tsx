@@ -47,7 +47,7 @@ test("rebuilds graph node labels when the UI language changes", async () => {
       items={[item]}
       workspaceRoot="/ws/app"
       gitBranch={undefined}
-      theme="light"
+      appearance="light"
       collectorState="idle"
       dreamEnabled
       debugMode={false}

@@ -28,7 +28,7 @@ Spirit обеспечивает единый и последовательный
 
 - **Dock-панели** — проводник файлов с Monaco, встроенный терминал (Electron), Git changes и history, in-app browser для локальных dev-серверов.
 - **Сессии** — история нескольких диалогов, worktree-per-session workflows, одобрение инструментов, subagent viewer, структурированные опросники, использование контекста и rewind.
-- **Настройки** — провайдеры моделей и API keys, Skills и Rules, MCP servers, расширения, Dreams (beta), LSP, темы и язык UI (английский / упрощённый китайский / русский и др.).
+- **Настройки** — провайдеры моделей и API keys, Skills и Rules, MCP servers, расширения, Dreams (beta), LSP, внешний вид и язык UI (английский / упрощённый китайский / русский и др.).
 - **Платформы** — Electron на Windows, macOS и Linux; опциональный web host с remote pairing.
 
 См. [apps/desktop/README.md](../apps/desktop/README.md) для разработки Desktop.

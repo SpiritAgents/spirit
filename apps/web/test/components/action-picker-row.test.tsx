@@ -48,13 +48,15 @@ test("the task menu root row keeps exactly one auto-margin element and right-ali
 });
 
 test("a parent row with a current value holds it in the single auto-margin element", () => {
-  const themeMenu: ActionPaletteItem = {
-    id: "action:theme-menu",
-    kind: "theme-menu",
+  const appearanceMenu: ActionPaletteItem = {
+    id: "action:appearance-menu",
+    kind: "appearance-menu",
     group: "appearance",
-    labelKey: "actionPalette.theme",
+    labelKey: "actionPalette.appearance",
   };
-  const { container } = render(<ActionPickerRow item={themeMenu} currentValueLabel="System" />);
+  const { container } = render(
+    <ActionPickerRow item={appearanceMenu} currentValueLabel="System" />,
+  );
   const auto = autoMarginElementsOf(container);
   expect(auto.length).toBe(1);
   expect(auto[0]?.textContent).toBe("System");

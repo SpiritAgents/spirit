@@ -133,7 +133,7 @@ body {
 
 html.dark,
 .dark,
-[data-spirit-theme="dark"] {
+[data-spirit-appearance="dark"] {
   /* Web body uses pure white. Desktop / embedded preview use #e4e4e4, which looks washed-out on the web. */
   --foreground: #ffffff;
   --site-muted: rgb(255 255 255 / 50%);

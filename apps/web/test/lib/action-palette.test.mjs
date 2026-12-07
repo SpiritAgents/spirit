@@ -18,11 +18,11 @@ const EN_LABELS = {
   "slash.plan": "Plan without editing code",
   "slash.ask": "Read-only help",
   "slash.fork": "Fork the session at the latest assistant message into a new thread",
-  "actionPalette.theme": "Theme",
+  "actionPalette.appearance": "Appearance",
   "actionPalette.language": "Language",
-  "settings.themeSystem": "System",
-  "settings.themeLight": "Light",
-  "settings.themeDark": "Dark",
+  "settings.appearanceSystem": "System",
+  "settings.appearanceLight": "Light",
+  "settings.appearanceDark": "Dark",
   "settings.langSystem": "System",
   "settings.langEnUS": "English (United States)",
   "settings.langZhHansCN": "简体中文（中国）",
@@ -38,11 +38,11 @@ const EN_LABELS = {
 
 const ZH_LABELS = {
   "threadSidebar.newThread": "新线程",
-  "actionPalette.theme": "主题",
+  "actionPalette.appearance": "外观",
   "actionPalette.language": "语言",
-  "settings.themeSystem": "跟随系统",
-  "settings.themeLight": "浅色",
-  "settings.themeDark": "深色",
+  "settings.appearanceSystem": "跟随系统",
+  "settings.appearanceLight": "浅色",
+  "settings.appearanceDark": "深色",
   "settings.langSystem": "跟随系统",
   "settings.langEnUS": "English (United States)",
   "settings.langZhHansCN": "简体中文（中国）",
@@ -69,7 +69,7 @@ test("buildActionPaletteItems returns grouped root items including appearance me
   assert.equal(items[0]?.kind, "new-thread");
   assert.equal(items[0]?.group, "thread");
   assert.equal(items.length, 1 + STATIC_SLASH_COMMANDS.length + 2);
-  assert.ok(items.some((item) => item.kind === "theme-menu"));
+  assert.ok(items.some((item) => item.kind === "appearance-menu"));
   assert.ok(items.some((item) => item.kind === "locale-menu"));
   assert.equal(
     items.some((item) => item.kind === "skill"),
@@ -200,20 +200,20 @@ test("buildActionPaletteItems matches slash description text", () => {
   assert.ok(items.some((item) => item.kind === "plan"));
 });
 
-test("buildActionPaletteItems theme view only returns theme options", () => {
-  const items = buildActionPaletteItems("", tEn, "theme");
+test("buildActionPaletteItems appearance view only returns appearance options", () => {
+  const items = buildActionPaletteItems("", tEn, "appearance");
   assert.ok(items.length >= 3);
-  assert.ok(items.every((item) => item.kind === "theme-option"));
+  assert.ok(items.every((item) => item.kind === "appearance-option"));
   assert.equal(
     items.some((item) => item.kind === "new-thread"),
     false,
   );
 });
 
-test("buildActionPaletteItems theme view filters by option label", () => {
-  const items = buildActionPaletteItems("light", tEn, "theme");
+test("buildActionPaletteItems appearance view filters by option label", () => {
+  const items = buildActionPaletteItems("light", tEn, "appearance");
   assert.equal(items.length, 1);
-  assert.equal(items[0]?.kind, "theme-option");
+  assert.equal(items[0]?.kind, "appearance-option");
   assert.equal(items[0]?.value, "light");
 });
 
@@ -256,24 +256,26 @@ test("buildActionPaletteItems locale view filters by language label", () => {
 });
 
 test("buildActionPaletteItems root search matches appearance menu labels", () => {
-  const items = buildActionPaletteItems("theme", tEn);
-  assert.ok(items.some((item) => item.kind === "theme-menu"));
+  const items = buildActionPaletteItems("appearance", tEn);
+  assert.ok(items.some((item) => item.kind === "appearance-menu"));
   assert.equal(
-    items.some((item) => item.kind === "theme-option"),
+    items.some((item) => item.kind === "appearance-option"),
     false,
   );
 });
 
 test("buildActionPaletteItems matches English labels under Chinese UI", () => {
-  assert.ok(buildActionPaletteItems("theme", tZh).some((item) => item.kind === "theme-menu"));
+  assert.ok(
+    buildActionPaletteItems("appearance", tZh).some((item) => item.kind === "appearance-menu"),
+  );
   assert.ok(buildActionPaletteItems("new thread", tZh).some((item) => item.kind === "new-thread"));
   assert.ok(buildActionPaletteItems("language", tZh).some((item) => item.kind === "locale-menu"));
 });
 
-test("buildActionPaletteItems theme view matches English under Chinese UI", () => {
-  const items = buildActionPaletteItems("light", tZh, "theme");
+test("buildActionPaletteItems appearance view matches English under Chinese UI", () => {
+  const items = buildActionPaletteItems("light", tZh, "appearance");
   assert.equal(items.length, 1);
-  assert.equal(items[0]?.kind, "theme-option");
+  assert.equal(items[0]?.kind, "appearance-option");
   assert.equal(items[0]?.value, "light");
 });
 

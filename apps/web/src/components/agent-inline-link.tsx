@@ -4,7 +4,7 @@ import { AgentLinkPreviewCard } from "@/components/agent-link-preview-card";
 import { useAgentLinkPreview } from "@/components/agent-link-preview-context";
 import { TextLink } from "@/components/ui/link";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useTheme } from "@/hooks/useTheme";
+import { useAppearance } from "@/hooks/useAppearance";
 import { cn } from "@/lib/utils";
 
 export function AgentInlineLink({
@@ -15,7 +15,7 @@ export function AgentInlineLink({
   children,
   ...props
 }: MarkdownLinkComponentProps) {
-  const { resolvedDark } = useTheme();
+  const { resolvedDark } = useAppearance();
   const hrefValue = href?.trim() ?? "";
   const isHttp = /^https?:\/\//i.test(hrefValue);
   const preview = useAgentLinkPreview(isHttp && !streaming ? hrefValue : undefined);

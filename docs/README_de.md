@@ -28,7 +28,7 @@ Die [Desktop-App](../apps/desktop) ist der primäre grafische Host: eine workspa
 
 - **Andockpanels** — Datei-Explorer mit Monaco-Editor, eingebettetes Terminal (Electron), Git-Änderungen und Historie, In-App-Browser für lokale Dev-Server.
 - **Sessions** — Mehrfach-Konversationshistorie, Worktree-pro-Session-Workflows, Tool-Freigabe, Subagent-Viewer, strukturierte Fragebögen, Kontextnutzung und Rewind.
-- **Konfiguration** — Modellanbieter und API-Schlüssel, Skills und Rules, MCP-Server, Extensions, Dreams (beta), LSP, Themes und UI-Sprache (Englisch / Vereinfachtes Chinesisch / Deutsch u. a.).
+- **Konfiguration** — Modellanbieter und API-Schlüssel, Skills und Rules, MCP-Server, Extensions, Dreams (beta), LSP, Aussehen und UI-Sprache (Englisch / Vereinfachtes Chinesisch / Deutsch u. a.).
 - **Plattformen** — Electron auf Windows, macOS und Linux; optionaler Web-Host mit Remote-Pairing.
 
 Siehe [apps/desktop/README.md](../apps/desktop/README.md) für Desktop-spezifische Entwicklung.

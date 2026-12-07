@@ -28,7 +28,7 @@ Spirit は、あらゆるプロバイダーのモデルに一貫したエージ�
 
 - **ドックパネル** — Monaco エディタ付きファイルエクスプローラ、組み込みターミナル（Electron）、Git 変更と履歴、ローカル開発サーバー向けアプリ内ブラウザ。
 - **セッション** — 複数会話履歴、セッションごとの worktree ワークフロー、ツール承認、サブエージェントビューア、構造化アンケート、コンテキスト使用量、rewind。
-- **設定** — モデルプロバイダと API キー、Skills と Rules、MCP サーバー、拡張マーケットプレイス、Dreams（beta）、LSP、テーマ、UI 言語（英語 / 簡体字中国語 / 日本語など）。
+- **設定** — モデルプロバイダと API キー、Skills と Rules、MCP サーバー、拡張マーケットプレイス、Dreams（beta）、LSP、外観、UI 言語（英語 / 簡体字中国語 / 日本語など）。
 - **プラットフォーム** — Windows、macOS、Linux 上の Electron；リモートペアリング可能な Web ホスト。
 
 Desktop 固有の開発・レイアウトは [apps/desktop/README.md](../apps/desktop/README.md) を参照。

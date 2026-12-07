@@ -19,7 +19,7 @@ import {
 import { desktopModelPickerRuntime } from "@/lib/model-picker-runtime";
 import { desktopModelPickerLabels } from "@/lib/ui-labels";
 import { useTranslation } from "react-i18next";
-import { ThemeProvider } from "./hooks/useTheme";
+import { AppearanceProvider } from "./hooks/useAppearance";
 import {
   applyClickablePointerCursorToDocument,
   getStoredClickablePointerCursor,
@@ -32,7 +32,7 @@ import {
   getStoredReduceMotion,
   startReduceMotionSystemListener,
 } from "./lib/reduce-motion";
-import { applyThemeToDocument, getStoredTheme } from "./lib/theme";
+import { applyAppearanceToDocument, getStoredAppearance } from "./lib/appearance";
 import { getUiLayoutPortalContainer } from "./lib/ui-layout-scale";
 import "katex/dist/katex.min.css";
 import "streamdown/styles.css";
@@ -40,7 +40,7 @@ import "./styles.css";
 
 // Apply stored appearance preferences before first paint, so portaled overlays match the root styles
 if (typeof document !== "undefined") {
-  applyThemeToDocument(getStoredTheme());
+  applyAppearanceToDocument(getStoredAppearance());
   applyDesktopNativeChromeToDocument();
   applyFontToDocument(getStoredFont());
   applyFontSmoothingToDocument(getStoredFontSmoothing());
@@ -62,7 +62,7 @@ function WorkbenchRoot() {
 
   return (
     <StrictMode>
-      <ThemeProvider>
+      <AppearanceProvider>
         <ModelPickerRuntimeProvider value={desktopModelPickerRuntime}>
           <ModelPickerLabelsProvider value={modelPickerLabels}>
             <UiPortalProvider getContainer={getUiLayoutPortalContainer}>
@@ -75,7 +75,7 @@ function WorkbenchRoot() {
             </UiPortalProvider>
           </ModelPickerLabelsProvider>
         </ModelPickerRuntimeProvider>
-      </ThemeProvider>
+      </AppearanceProvider>
     </StrictMode>
   );
 }

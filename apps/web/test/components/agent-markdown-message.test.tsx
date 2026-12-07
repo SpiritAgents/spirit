@@ -9,8 +9,8 @@ import { AgentMarkdownMessage } from "@/components/agent-markdown-message";
 import { AgentLinkPreviewProvider } from "@/components/agent-link-preview-context";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
-vi.mock("@/hooks/useTheme", () => ({
-  useTheme: () => ({ resolvedDark: false }),
+vi.mock("@/hooks/useAppearance", () => ({
+  useAppearance: () => ({ resolvedDark: false }),
 }));
 
 let reducedMotionReads = 0;

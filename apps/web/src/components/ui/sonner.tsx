@@ -1,8 +1,8 @@
-import { useTheme } from "@/hooks/useTheme";
+import { useAppearance } from "@/hooks/useAppearance";
 import { Toaster as UiToaster } from "@spiritagent/ui/sonner";
 import type { ToasterProps } from "sonner";
 
 export function Toaster(props: ToasterProps) {
-  const { theme = "system" } = useTheme();
-  return <UiToaster theme={theme} {...props} />;
+  const { appearance = "system" } = useAppearance();
+  return <UiToaster theme={appearance} {...props} />;
 }

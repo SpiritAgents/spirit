@@ -24,7 +24,7 @@ import {
   shouldTriggerOnboardingEnterAdvance,
 } from "@/lib/onboarding";
 import { prefersReducedMotion } from "@/lib/reduce-motion";
-import { useTheme } from "@/hooks/useTheme";
+import { useAppearance } from "@/hooks/useAppearance";
 import { cn } from "@/lib/utils";
 import type {
   ProviderAuthBeginRequest,
@@ -505,7 +505,7 @@ function OnboardingWelcomeStep({ onContinue }: { onContinue: () => void }) {
   );
 }
 
-/** Step 2: appearance (theme / translucency / language). The theme is subscribed in place; App does not need to pass it down. */
+/** Step 2: appearance (light/dark/system, translucency, language). Subscribed in place; App does not need to pass it down. */
 function OnboardingAppearanceStep({
   settings,
   onSavePatch,
@@ -518,7 +518,7 @@ function OnboardingAppearanceStep({
   onContinue: () => void;
 }) {
   const { t } = useTranslation();
-  const { theme, setTheme } = useTheme();
+  const { appearance, setAppearance } = useAppearance();
   return (
     <OnboardingStepShell
       contentLayout="centered"
@@ -535,8 +535,8 @@ function OnboardingAppearanceStep({
       }
     >
       <OnboardingAppearanceControls
-        theme={theme}
-        onThemeChange={setTheme}
+        appearance={appearance}
+        onAppearanceChange={setAppearance}
         settings={settings}
         onSavePatch={onSavePatch}
       />

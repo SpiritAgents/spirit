@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 
 import type { SettingsFormState } from "@/components/settings/types";
-import { ThemePreviewPicker } from "@/components/theme-preview-picker";
+import { AppearancePreviewPicker } from "@/components/appearance-preview-picker";
 import { TranslucencyPreferenceToggles } from "@/components/settings/translucency-preference-toggles";
 import {
   Select,
@@ -19,23 +19,23 @@ import {
   LOCALE_LABEL_KEYS,
   SYSTEM_LANGUAGE,
 } from "@/lib/i18n";
-import type { ThemePreference } from "@/lib/theme";
+import type { AppearancePreference } from "@/lib/appearance";
 
 type OnboardingAppearanceControlsProps = {
-  theme: ThemePreference;
-  onThemeChange: (value: ThemePreference) => void;
+  appearance: AppearancePreference;
+  onAppearanceChange: (value: AppearancePreference) => void;
   settings: SettingsFormState;
   onSavePatch: (patch: Partial<SettingsFormState>) => Promise<void>;
 };
 
 /**
- * OOBE appearance step content: three-way theme preview cards + translucency preference + language
+ * OOBE appearance step content: three-way appearance preview cards + translucency preference + language
  * selection. All selections take effect immediately, sharing the same save pipeline as the
  * settings page.
  */
 export function OnboardingAppearanceControls({
-  theme,
-  onThemeChange,
+  appearance,
+  onAppearanceChange,
   settings,
   onSavePatch,
 }: OnboardingAppearanceControlsProps) {
@@ -43,10 +43,10 @@ export function OnboardingAppearanceControls({
 
   return (
     <div className="flex w-full max-w-md flex-col gap-7">
-      <ThemePreviewPicker
-        value={theme}
-        onValueChange={onThemeChange}
-        ariaLabel={t("settings.theme")}
+      <AppearancePreviewPicker
+        value={appearance}
+        onValueChange={onAppearanceChange}
+        ariaLabel={t("settings.appearance")}
         className="justify-center"
       />
 

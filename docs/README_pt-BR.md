@@ -28,7 +28,7 @@ O [aplicativo Desktop](../apps/desktop) é o host gráfico principal: superfíci
 
 - **Painéis acoplados** — explorador de arquivos com editor Monaco, terminal embutido (Electron), alterações e histórico Git, navegador in-app para servidores de dev locais.
 - **Sessões** — histórico multi-conversa, fluxos worktree por sessão, aprovação de ferramentas, visualizador de subagentes, questionários estruturados, uso de contexto e rewind.
-- **Configuração** — provedores de modelos e chaves API, Skills e Rules, servidores MCP, extensões, Dreams (beta), LSP, temas e idioma da UI (inglês / chinês simplificado / português do Brasil, etc.).
+- **Configuração** — provedores de modelos e chaves API, Skills e Rules, servidores MCP, extensões, Dreams (beta), LSP, aparência e idioma da UI (inglês / chinês simplificado / português do Brasil, etc.).
 - **Plataformas** — Electron no Windows, macOS e Linux; host web opcional com pareamento remoto.
 
 Veja [apps/desktop/README.md](../apps/desktop/README.md) para desenvolvimento específico do Desktop.

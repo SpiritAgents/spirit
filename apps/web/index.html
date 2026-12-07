@@ -21,13 +21,13 @@
           } catch (_err) {}
         }
         if (translucency) root.classList.add("spirit-desktop-translucency");
-        var themeRaw = null;
+        var appearanceRaw = null;
         try {
-          themeRaw = localStorage.getItem("spirit-desktop-theme");
+          appearanceRaw = localStorage.getItem("spirit-desktop-appearance");
         } catch (_err2) {}
         var pref =
-          themeRaw === "dark" || themeRaw === "light" || themeRaw === "system"
-            ? themeRaw
+          appearanceRaw === "dark" || appearanceRaw === "light" || appearanceRaw === "system"
+            ? appearanceRaw
             : "system";
         var osDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
         try {
@@ -38,9 +38,9 @@
         var storedDark = pref === "dark" || (pref === "system" && osDark);
         if (storedDark) {
           root.classList.add("dark");
-          root.dataset.spiritTheme = "dark";
+          root.dataset.spiritAppearance = "dark";
         } else {
-          root.dataset.spiritTheme = "light";
+          root.dataset.spiritAppearance = "light";
         }
       })();
     </script>

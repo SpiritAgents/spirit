@@ -28,7 +28,7 @@ La [aplicación Desktop](../apps/desktop) es el host gráfico principal: superfi
 
 - **Paneles acoplados** — explorador de archivos con editor Monaco, terminal integrado (Electron), cambios e historial Git, navegador in-app para servidores de desarrollo locales.
 - **Sesiones** — historial multi-conversación, flujos worktree por sesión, aprobación de herramientas, visor de subagentes, cuestionarios estructurados, uso de contexto y rewind.
-- **Configuración** — proveedores de modelos y claves API, Skills y Rules, servidores MCP, extensiones, Dreams (beta), LSP, temas e idioma de UI (inglés / chino simplificado / español, etc.).
+- **Configuración** — proveedores de modelos y claves API, Skills y Rules, servidores MCP, extensiones, Dreams (beta), LSP, apariencia e idioma de UI (inglés / chino simplificado / español, etc.).
 - **Plataformas** — Electron en Windows, macOS y Linux; host web opcional con emparejamiento remoto.
 
 Consulta [apps/desktop/README.md](../apps/desktop/README.md) para desarrollo específico de Desktop.

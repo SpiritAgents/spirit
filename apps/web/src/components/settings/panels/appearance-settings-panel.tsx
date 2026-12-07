@@ -4,7 +4,7 @@ import { FontSelect } from "@/components/font-select";
 import { SettingsRow } from "@/components/settings/settings-row";
 import { TranslucencyPreferenceToggles } from "@/components/settings/translucency-preference-toggles";
 import type { SettingsViewProps } from "@/components/settings/types";
-import { ThemePreviewPicker } from "@/components/theme-preview-picker";
+import { AppearancePreviewPicker } from "@/components/appearance-preview-picker";
 import { Switch } from "@/components/ui/switch";
 import { Toggle } from "@/components/ui/toggle";
 import { RovingFocusGroup, RovingFocusItem } from "@/components/ui/roving-focus-group";
@@ -12,7 +12,7 @@ import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { DESKTOP_SETTINGS_CARD_SURFACE } from "@/lib/desktop-chrome";
 import { isMacDesktopPlatform, isNativeTranslucencySupported } from "@/lib/desktop-shell";
 import type { ReduceMotionPreference } from "@/lib/reduce-motion";
-import type { ThemePreference } from "@/lib/theme";
+import type { AppearancePreference } from "@/lib/appearance";
 import { cn } from "@/lib/utils";
 
 const appearanceSelectTriggerClassName = "w-full sm:w-fit sm:max-w-full";
@@ -28,8 +28,8 @@ const REDUCE_MOTION_OPTIONS = [
 ] as const satisfies ReadonlyArray<readonly [ReduceMotionPreference, string]>;
 
 export function AppearanceSettingsPanel({
-  theme,
-  onThemeChange,
+  appearance,
+  onAppearanceChange,
   font,
   onFontChange,
   clickablePointerCursor,
@@ -49,20 +49,23 @@ export function AppearanceSettingsPanel({
   | "settings"
   | "onSavePatch"
 > & {
-  theme: ThemePreference;
-  onThemeChange: (value: ThemePreference) => void;
+  appearance: AppearancePreference;
+  onAppearanceChange: (value: AppearancePreference) => void;
 }) {
   const { t } = useTranslation();
   const { reduceMotion, setReduceMotion } = useReduceMotion();
   return (
     <div className="space-y-6">
       <div className={appearanceCardClassName}>
-        <SettingsRow label={t("settings.theme")} description={t("settings.themeDescription")}>
-          <ThemePreviewPicker
-            value={theme}
-            onValueChange={onThemeChange}
+        <SettingsRow
+          label={t("settings.appearance")}
+          description={t("settings.appearanceDescription")}
+        >
+          <AppearancePreviewPicker
+            value={appearance}
+            onValueChange={onAppearanceChange}
             size="compact"
-            ariaLabel={t("settings.theme")}
+            ariaLabel={t("settings.appearance")}
             className="shrink-0 justify-end"
           />
         </SettingsRow>

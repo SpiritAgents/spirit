@@ -12,13 +12,13 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { useCommandListWheelHover } from "@/hooks/use-command-list-wheel-hover";
-import { useTheme } from "@/hooks/useTheme";
+import { useAppearance } from "@/hooks/useAppearance";
 import {
   ACTION_PALETTE_GROUP_LABEL_KEYS,
   buildActionPaletteItemsWithTasks,
   groupActionPaletteRootItems,
   isLocaleOptionAction,
-  isThemeOptionAction,
+  isAppearanceOptionAction,
   type ActionPaletteItem,
   type ActionPaletteTaskItem,
   type ActionPaletteView,
@@ -60,7 +60,7 @@ export function ActionPickerDialog({
   shouldIncludeItem,
 }: ActionPickerDialogProps) {
   const { t } = useTranslation();
-  const { theme, setTheme } = useTheme();
+  const { appearance, setAppearance } = useAppearance();
   const [query, setQuery] = useState("");
   const [view, setView] = useState<ActionPaletteView>("root");
   const [commandValue, setCommandValue] = useState("");
@@ -133,8 +133,8 @@ export function ActionPickerDialog({
     if (isItemDisabled?.(item)) {
       return;
     }
-    if (item.kind === "theme-menu") {
-      setView("theme");
+    if (item.kind === "appearance-menu") {
+      setView("appearance");
       setQuery("");
       return;
     }
@@ -153,8 +153,8 @@ export function ActionPickerDialog({
       onRunTask?.(item.taskKey);
       return;
     }
-    if (isThemeOptionAction(item)) {
-      setTheme(item.value);
+    if (isAppearanceOptionAction(item)) {
+      setAppearance(item.value);
       return;
     }
     if (isLocaleOptionAction(item)) {
@@ -169,12 +169,12 @@ export function ActionPickerDialog({
     closeAndSelect(item);
   };
 
-  const themeCurrentLabel = t(
-    theme === "system"
-      ? "settings.themeSystem"
-      : theme === "light"
-        ? "settings.themeLight"
-        : "settings.themeDark",
+  const appearanceCurrentLabel = t(
+    appearance === "system"
+      ? "settings.appearanceSystem"
+      : appearance === "light"
+        ? "settings.appearanceLight"
+        : "settings.appearanceDark",
   );
   const localeCurrentLabel = isLanguagePreference(localePreference)
     ? t(LOCALE_LABEL_KEYS[localePreference])
@@ -183,9 +183,9 @@ export function ActionPickerDialog({
   const renderItem = (item: ActionPaletteItem) => {
     const disabled = isItemDisabled?.(item) ?? false;
     const selected =
-      (isThemeOptionAction(item) && item.value === theme) ||
+      (isAppearanceOptionAction(item) && item.value === appearance) ||
       (isLocaleOptionAction(item) && item.value === localePreference);
-    const showCheck = isThemeOptionAction(item) || isLocaleOptionAction(item);
+    const showCheck = isAppearanceOptionAction(item) || isLocaleOptionAction(item);
 
     return (
       <CommandItem
@@ -204,8 +204,8 @@ export function ActionPickerDialog({
         <ActionPickerRow
           item={item}
           currentValueLabel={
-            item.kind === "theme-menu"
-              ? themeCurrentLabel
+            item.kind === "appearance-menu"
+              ? appearanceCurrentLabel
               : item.kind === "locale-menu"
                 ? localeCurrentLabel
                 : undefined
