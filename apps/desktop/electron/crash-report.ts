@@ -302,7 +302,6 @@ export function buildCrashPageHtml(
       --border: #272727;
       --primary: #ffffff;
       --primary-foreground: #000000;
-      --radius: 0.5rem;
     }
   }
   * { box-sizing: border-box; }
