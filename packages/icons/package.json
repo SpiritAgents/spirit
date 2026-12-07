@@ -113,6 +113,10 @@
       "types": "./dist/icons/spirit-outline.d.ts",
       "default": "./dist/icons/spirit-outline.js"
     },
+    "./square": {
+      "types": "./dist/icons/square.d.ts",
+      "default": "./dist/icons/square.js"
+    },
     "./x": {
       "types": "./dist/icons/x.d.ts",
       "default": "./dist/icons/x.js"
