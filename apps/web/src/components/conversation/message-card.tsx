@@ -214,7 +214,7 @@ function MessageCardImpl({
   const isQueuedUser = isUser && message.queued === true && typeof message.queueId === "string";
   const canStartRewind =
     isUser && message.canRewind === true && !message.pending && message.queued !== true;
-  const userBubble = "rounded-2xl rounded-br-md bg-muted px-3 py-2";
+  const userBubble = "rounded-2xl rounded-br-md bg-muted px-3 py-2 dark:bg-muted/65";
   const subagentStatusSurface =
     !isUser && message.content.trim() ? isSubagentStatusSurfaceMessage(message) : false;
   const turnErrorSurface = !isUser && isTurnErrorAssistantMessage(message);
