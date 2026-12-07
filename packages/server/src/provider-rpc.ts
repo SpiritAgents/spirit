@@ -57,6 +57,7 @@ import {
   PROVIDER_MEDIA_GENERATE_IMAGE,
   PROVIDER_MEDIA_GENERATE_VIDEO,
   PROVIDER_MODELS_ADD,
+  PROVIDER_MODELS_DESCRIBE,
   PROVIDER_MODELS_LIST,
   PROVIDER_MODELS_REFRESH,
   PROVIDER_MODELS_REMOVE,
@@ -89,6 +90,7 @@ export const PROVIDER_METHODS = new Set<string>([
   PROVIDER_MODELS_LIST,
   PROVIDER_MODELS_REFRESH,
   PROVIDER_MODELS_ADD,
+  PROVIDER_MODELS_DESCRIBE,
   PROVIDER_MODELS_REMOVE,
   PROVIDER_MODELS_UPDATE,
   PROVIDER_AUTH_BEGIN,
@@ -488,6 +490,15 @@ export async function handleProviderRpc(
         instance: sanitizeInstanceSummary(instance),
         model,
       };
+    }
+
+    case PROVIDER_MODELS_DESCRIBE: {
+      const instanceId = requiredString(params, "instanceId");
+      const modelName = requiredString(params, "modelName");
+      const config = await providerRuntime.readExtensionConfigOrEmpty();
+      const handle = await registry.getInstance(config, instanceId);
+      const profile = handle.instance.describeModel?.(modelName);
+      return profile !== undefined ? { profile } : {};
     }
 
     case PROVIDER_AUTH_BEGIN: {

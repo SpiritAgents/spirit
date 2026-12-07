@@ -139,10 +139,14 @@ export async function executeStoredSessionCommand(
     case "session.deleteStored": {
       const sessionId = requiredString(params, "sessionId");
       const live = sessions.getSession(sessionId);
-      if (live?.isBusy) {
-        throw new DomainError("session_busy", "The session is busy; stop it before deleting it.", {
-          sessionId,
-        });
+      if (live?.isBusy || sessions.hasActiveBackgroundTasks(sessionId)) {
+        throw new DomainError(
+          "session_busy",
+          "The session is busy or has active background tasks; stop or close it before deleting it.",
+          {
+            sessionId,
+          },
+        );
       }
       if (live) {
         await sessions.closeSession(sessionId);

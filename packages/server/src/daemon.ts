@@ -105,6 +105,7 @@ import {
   type ExtensionHostClientChannel,
   type ExtensionHostClientEvent,
 } from "./extension-host-bridge.js";
+import { isProviderContractError } from "@spiritagent/provider";
 import {
   ProviderCapabilityUnsupportedError,
   ProviderInstanceUnavailableError,
@@ -471,11 +472,12 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
           : {}),
       });
     },
-    broadcastTurnFinished: (sessionId, stopReason, result) => {
+    broadcastTurnFinished: (sessionId, stopReason, result, clientTurnId) => {
       broadcast(SESSION_TURN_FINISHED, {
         sessionId,
         stopReason,
         ...(result ? { result } : {}),
+        ...(clientTurnId ? { clientTurnId } : {}),
       });
     },
     broadcastSnapshot: (sessionId, snapshot) => {
@@ -645,11 +647,13 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
           params["hostToolDescriptionHints"],
         );
         const basicInfoHostRaw = params["basicInfoHost"];
-        let basicInfoHost: { kind: "Desktop" | "CLI" | "Web"; url?: string } | undefined;
+        let basicInfoHost:
+          | { kind: "Desktop" | "CLI" | "Web" | "ACP Server"; url?: string }
+          | undefined;
         if (basicInfoHostRaw && typeof basicInfoHostRaw === "object") {
           const raw = basicInfoHostRaw as Record<string, unknown>;
           const kind = raw["kind"];
-          if (kind === "Desktop" || kind === "CLI" || kind === "Web") {
+          if (kind === "Desktop" || kind === "CLI" || kind === "Web" || kind === "ACP Server") {
             basicInfoHost = { kind };
             if (typeof raw["url"] === "string" && raw["url"].trim()) {
               basicInfoHost.url = raw["url"].trim();
@@ -699,6 +703,8 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
           ...(typeof requestedSessionId === "string"
             ? { sessionId: requestedSessionId.trim() }
             : {}),
+          ...(params["requireExisting"] === true ? { requireExisting: true } : {}),
+          ...(params["requireConfiguredModel"] === true ? { requireConfiguredModel: true } : {}),
           ...(typeof title === "string" && title.trim() ? { title: title.trim() } : {}),
           ...(approvalLevel === "bypass-approval" || approvalLevel === "default"
             ? { approvalLevel }
@@ -738,7 +744,9 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
       }
       case SESSION_DETACH: {
         const sessionId = readSessionId(params);
-        const result = await sessionManager.detachSession(clientId, sessionId);
+        const result = await sessionManager.detachSession(clientId, sessionId, {
+          closeIfUnattached: params["closeIfUnattached"] === true,
+        });
         untrackAttachment(conn, sessionId);
         return result;
       }
@@ -1110,7 +1118,8 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
           if (
             params["clientKind"] === "cli" ||
             params["clientKind"] === "desktop" ||
-            params["clientKind"] === "web"
+            params["clientKind"] === "web" ||
+            params["clientKind"] === "acp"
           ) {
             state.clientKind = params["clientKind"];
           }
@@ -1154,6 +1163,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
             return;
           }
           if (PROVIDER_METHODS.has(parsed.method)) {
+            await sessionManager.ensureExtensionsReady();
             const result = await handleProviderRpc(parsed.method, parsed.params, {
               providerRuntime,
               onProvidersChanged: () => sessionManager.refreshExtensions(),
@@ -1336,6 +1346,14 @@ function serializeProviderHostError(err: unknown): Record<string, unknown> | und
   if (err instanceof ProviderLoopbackUnavailableError) {
     return {
       name: err.name,
+    };
+  }
+  if (isProviderContractError(err)) {
+    return {
+      name: "ProviderContractError",
+      kind: err.kind,
+      retryable: err.retryable,
+      ...(err.detail !== undefined ? { detail: err.detail } : {}),
     };
   }
   return undefined;

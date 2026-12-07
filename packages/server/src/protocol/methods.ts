@@ -192,6 +192,8 @@ export const PROVIDER_MODELS_ADD = "provider.models.add";
 export const PROVIDER_MODELS_REMOVE = "provider.models.remove";
 /** RPC: update one model's knobs or profile override on a provider instance. */
 export const PROVIDER_MODELS_UPDATE = "provider.models.update";
+/** RPC: inspect optional provider-supplied metadata for a model ID (manual model hints). */
+export const PROVIDER_MODELS_DESCRIBE = "provider.models.describe";
 /** RPC: start a headless provider authorization session. */
 export const PROVIDER_AUTH_BEGIN = "provider.auth.begin";
 /** RPC: advance or inspect an active provider authorization session. */
@@ -230,7 +232,7 @@ export const SESSION_FILE_CHANGED = "session.fileChanged";
 /** Notification: LLM-generated display title for the first user turn. */
 export const SESSION_TITLE_UPDATED = "session.titleUpdated";
 
-export type ClientKind = "cli" | "desktop" | "web";
+export type ClientKind = "cli" | "desktop" | "web" | "acp";
 
 export interface ServerInitializeParams {
   clientKind: ClientKind;
@@ -268,7 +270,7 @@ export interface ServerConnectedParams {
 export type SessionApprovalLevel = "default" | "bypass-approval";
 
 /** Host identity for `<basic_info>` (distinct from extension ClientKind mapping). */
-export type SessionBasicInfoHostKind = "Desktop" | "CLI" | "Web";
+export type SessionBasicInfoHostKind = "Desktop" | "CLI" | "Web" | "ACP Server";
 
 export interface SessionBasicInfoHost {
   kind: SessionBasicInfoHostKind;
@@ -279,6 +281,10 @@ export interface SessionBasicInfoHost {
 export interface SessionCreateParams {
   workspaceRoot: string;
   sessionId?: string;
+  /** Restore only an existing live or stored session; reject missing or workspace-mismatched sessions. */
+  requireExisting?: boolean;
+  /** Reject session creation if no configured active model with resolvable credentials is available. */
+  requireConfiguredModel?: boolean;
   title?: string;
   approvalLevel?: SessionApprovalLevel;
   modelRef?: { providerId: string; name: string };
@@ -331,6 +337,7 @@ export interface SessionInfo {
   createdAt: string;
   isBusy: boolean;
   approvalLevel: SessionApprovalLevel;
+  agentMode: "agent" | "plan" | "ask" | "debug";
   providerId?: string;
   model: string;
   sessionKind: StoredSessionKind;
@@ -373,6 +380,7 @@ export type TurnStopReason = "completed" | "failed" | "cancelled";
 export interface SessionTurnFinishedParams {
   sessionId: string;
   stopReason: TurnStopReason;
+  clientTurnId?: string;
   result?:
     | { kind: "completed"; assistantText: string; toolExecutions: unknown[] }
     | {
