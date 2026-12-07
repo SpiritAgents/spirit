@@ -1,4 +1,5 @@
 import { LoaderCircle } from "@spiritagent/icons/loader-circle";
+import { Square } from "@spiritagent/icons/square";
 import {
   useCallback,
   useLayoutEffect,
@@ -13,7 +14,7 @@ import {
   type RefObject,
 } from "react";
 
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp } from "lucide-react";
 
 import { ComposerAbortShortcutKbd, ComposerSendEnterKbd } from "./composer-shortcut-kbds.js";
 import {
@@ -423,7 +424,7 @@ export function ComposerSurface({
         aria-label={actionAriaLabel}
       >
         {showAbortButton ? (
-          <Square className="size-3" strokeWidth={1.75} aria-hidden />
+          <Square className="size-3.5" strokeWidth={1.75} aria-hidden />
         ) : showEnqueueWhileBusy || !busy ? (
           <ArrowUp className="size-3.5" strokeWidth={1.75} aria-hidden />
         ) : (

@@ -1,8 +1,9 @@
 import { ChevronRight } from "@spiritagent/icons/chevron-right";
+import { Square } from "@spiritagent/icons/square";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { DelayToolDuration } from "./delay-tool-duration";
 
-import { Command, Square, SquareArrowOutUpRight } from "lucide-react";
+import { Command, SquareArrowOutUpRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { DiffCodeScrollView } from "@/components/diff-code-scroll-view";
@@ -618,7 +619,7 @@ function ShellToolExpandedBody({
                     variant="ghost"
                     size="icon-sm"
                     shape="pill"
-                    className={cn("shrink-0 shadow-none [&_svg]:size-3", instantHoverMotionClass)}
+                    className={cn("shrink-0 shadow-none", instantHoverMotionClass)}
                     title={t("tool.shellTerminate")}
                     aria-label={t("tool.shellTerminate")}
                     onClick={(event) => {
@@ -626,7 +627,7 @@ function ShellToolExpandedBody({
                       onAbortShell?.(toolCallId);
                     }}
                   >
-                    <Square className="size-3" strokeWidth={2.4} aria-hidden />
+                    <Square className="size-3.5" strokeWidth={1.75} aria-hidden />
                   </Button>
                 ) : null}
               </div>
