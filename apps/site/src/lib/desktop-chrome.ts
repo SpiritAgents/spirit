@@ -139,9 +139,6 @@ export const DESKTOP_FORM_FIELD_TRIGGER_INNER =
 export const DESKTOP_OVERLAY_LIST_SCROLL_AREA =
   "max-h-[min(17rem,var(--radix-dropdown-menu-content-available-height))] [&>[data-radix-scroll-area-viewport]]:max-h-[min(17rem,var(--radix-dropdown-menu-content-available-height))] [&>[data-radix-scroll-area-viewport]]:overscroll-contain";
 
-export const DESKTOP_OVERLAY_LIST_WORKSPACE_SCROLL_AREA =
-  "min-h-0 flex-1 [&>[data-radix-scroll-area-viewport]]:h-full [&>[data-radix-scroll-area-viewport]]:overscroll-contain";
-
 export const DESKTOP_OVERLAY_LIST_LIST_PADDING = "p-1 pr-1.5";
 
 export const DESKTOP_OVERLAY_LIST_LIST_GAP = "gap-0.5";
@@ -158,8 +155,6 @@ export const DESKTOP_OVERLAY_LIST_ACTION_ITEM = "px-2 py-1.5 text-xs text-popove
 
 export const DESKTOP_OVERLAY_LIST_ITEM_PRIMARY = `truncate text-xs ${FONT_WEIGHT_NORMAL} text-popover-foreground`;
 
-export const DESKTOP_OVERLAY_LIST_ITEM_SECONDARY = "truncate text-[11px] text-muted-foreground";
-
 export const DESKTOP_OVERLAY_LIST_SUB_TRIGGER = "items-center gap-1.5 px-2.5 py-1.5 pr-2 text-xs";
 
 /** Detail Popover paired with a long list: density aligned with DESKTOP_OVERLAY_LIST_* */
@@ -170,10 +165,6 @@ export const DESKTOP_OVERLAY_LIST_DETAIL_SURFACE = cn(
 
 export const DESKTOP_OVERLAY_LIST_DETAIL_WIDTH =
   "w-max min-w-[11rem] max-w-[min(19rem,calc(100vw-1.25rem))]";
-
-/** Workspace picker full-height panel */
-export const DESKTOP_OVERLAY_LIST_WORKSPACE_PANEL =
-  "flex h-[min(24rem,var(--radix-dropdown-menu-content-available-height))] w-[min(24rem,calc(100vw-1.25rem))] max-w-[min(19rem,calc(100vw-1.25rem))] flex-col overflow-hidden p-0 text-xs";
 
 /** Scroll viewport height for the Composer inline suggestion menu (@ file references, / slash commands) */
 export const DESKTOP_COMPOSER_SUGGESTION_MENU_SCROLL_VIEWPORT =

@@ -303,9 +303,6 @@ export const DESKTOP_FORM_FIELD_TRIGGER_INNER =
 export const DESKTOP_OVERLAY_LIST_SCROLL_AREA =
   "max-h-[min(17rem,var(--radix-dropdown-menu-content-available-height))] [&>[data-radix-scroll-area-viewport]]:max-h-[min(17rem,var(--radix-dropdown-menu-content-available-height))] [&>[data-radix-scroll-area-viewport]]:overscroll-contain";
 
-export const DESKTOP_OVERLAY_LIST_WORKSPACE_SCROLL_AREA =
-  "min-h-0 flex-1 [&>[data-radix-scroll-area-viewport]]:h-full [&>[data-radix-scroll-area-viewport]]:overscroll-contain";
-
 export const DESKTOP_OVERLAY_LIST_LIST_PADDING = "p-1 pr-1.5";
 
 export const DESKTOP_OVERLAY_LIST_LIST_GAP = "gap-0.5";
@@ -388,10 +385,6 @@ export const DESKTOP_OVERLAY_LIST_DETAIL_SURFACE = cn(
 
 export const DESKTOP_OVERLAY_LIST_DETAIL_WIDTH =
   "w-max min-w-72 max-w-[min(19rem,calc(100vw-1.25rem))]";
-
-/** Full-height panel of the workspace picker */
-export const DESKTOP_OVERLAY_LIST_WORKSPACE_PANEL =
-  "flex h-[min(24rem,var(--radix-dropdown-menu-content-available-height))] w-[min(24rem,calc(100vw-1.25rem))] max-w-[min(19rem,calc(100vw-1.25rem))] flex-col overflow-hidden p-0 text-xs";
 
 /** Composer pill card (Changes, etc.): non-translucency glass background; for translucency use {@link desktopComposerChipSurfaceClass} */
 export const DESKTOP_COMPOSER_CHIP_SURFACE = desktopComposerChipSurfaceClass(false);

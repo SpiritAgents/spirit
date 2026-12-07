@@ -20,7 +20,6 @@ import {
   DESKTOP_OVERLAY_LIST_ACTION_ITEM,
   DESKTOP_OVERLAY_LIST_ITEM,
   DESKTOP_OVERLAY_LIST_ITEM_PRIMARY,
-  DESKTOP_OVERLAY_LIST_ITEM_SECONDARY,
   DESKTOP_OVERLAY_LIST_ITEM_SELECTED,
 } from "@/lib/desktop-chrome";
 import { useTruncatedElement } from "@/hooks/use-truncated-element";
@@ -43,8 +42,7 @@ export type WorkspaceSelectorMenuProps = {
 
 type WorkspaceListTooltipItem = {
   id: string;
-  label?: string;
-  path?: string;
+  label: string;
 };
 
 function WorkspaceSelectorMenuItem({
@@ -56,40 +54,33 @@ function WorkspaceSelectorMenuItem({
   selected: boolean;
   onSelect(): void;
 }) {
-  const { ref: labelRef, isTruncated: isLabelTruncated } = useTruncatedElement<HTMLDivElement>(
+  const { ref: labelRef, isTruncated: isLabelTruncated } = useTruncatedElement<HTMLSpanElement>(
     workspace.label,
   );
-  const { ref: pathRef, isTruncated: isPathTruncated } = useTruncatedElement<HTMLDivElement>(
-    workspace.path,
-  );
-  const tooltipItem: WorkspaceListTooltipItem | null =
-    isLabelTruncated || isPathTruncated
-      ? {
-          id: workspace.path,
-          label: isLabelTruncated ? workspace.label : undefined,
-          path: isPathTruncated ? workspace.path : undefined,
-        }
-      : null;
+  const tooltipItem: WorkspaceListTooltipItem | null = isLabelTruncated
+    ? {
+        id: workspace.path,
+        label: workspace.label,
+      }
+    : null;
 
   return (
     <TooltipItem item={tooltipItem}>
       <DropdownMenuItem
         onSelect={onSelect}
         className={cn(
-          "items-start",
+          "min-w-0",
           DESKTOP_MENU_TRIGGER_TEXT_CLASS,
           DESKTOP_OVERLAY_LIST_ITEM,
           selected && DESKTOP_OVERLAY_LIST_ITEM_SELECTED,
         )}
       >
-        <div className="min-w-0 flex-1">
-          <div ref={labelRef} className={cn(DESKTOP_OVERLAY_LIST_ITEM_PRIMARY, "truncate")}>
-            {workspace.label}
-          </div>
-          <div ref={pathRef} className={cn(DESKTOP_OVERLAY_LIST_ITEM_SECONDARY, "truncate")}>
-            {workspace.path}
-          </div>
-        </div>
+        <span
+          ref={labelRef}
+          className={cn(DESKTOP_OVERLAY_LIST_ITEM_PRIMARY, "min-w-0 flex-1 truncate")}
+        >
+          {workspace.label}
+        </span>
       </DropdownMenuItem>
     </TooltipItem>
   );
@@ -132,6 +123,8 @@ export function WorkspaceSelectorMenu({
   const triggerTooltipText = isTriggerLabelTruncated
     ? currentWorkspaceLabel
     : t("app.selectWorkspace");
+  const showAddWorkspace = Boolean(onAddWorkspace);
+  const showNoWorkspace = showNoWorkspaceOption && Boolean(onSelectNoWorkspace);
 
   return (
     <FilteredOverlayMenu
@@ -182,7 +175,7 @@ export function WorkspaceSelectorMenu({
         </Tooltip>
       }
       footer={
-        onAddWorkspace || onSelectNoWorkspace ? (
+        showAddWorkspace || showNoWorkspace ? (
           <>
             {onAddWorkspace ? (
               <DropdownMenuItem
@@ -193,7 +186,7 @@ export function WorkspaceSelectorMenu({
                 <span>{t("app.addWorkspace")}</span>
               </DropdownMenuItem>
             ) : null}
-            {showNoWorkspaceOption && onSelectNoWorkspace ? (
+            {showNoWorkspace && onSelectNoWorkspace ? (
               <DropdownMenuItem
                 onSelect={onSelectNoWorkspace}
                 className={cn(
@@ -239,12 +232,7 @@ export function WorkspaceSelectorMenu({
                 return null;
               }
               const item = activeItem as WorkspaceListTooltipItem;
-              return (
-                <div className="flex max-w-xs flex-col gap-0.5">
-                  {item.label ? <span>{item.label}</span> : null}
-                  {item.path ? <span>{item.path}</span> : null}
-                </div>
-              );
+              return <span className="block min-w-0 max-w-full break-words">{item.label}</span>;
             }}
           </TooltipContent>
         </Tooltip>

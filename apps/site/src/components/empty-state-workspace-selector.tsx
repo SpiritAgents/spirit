@@ -13,7 +13,6 @@ import {
   DESKTOP_OVERLAY_LIST_ACTION_ITEM,
   DESKTOP_OVERLAY_LIST_ITEM,
   DESKTOP_OVERLAY_LIST_ITEM_PRIMARY,
-  DESKTOP_OVERLAY_LIST_ITEM_SECONDARY,
   instantHoverMotionClass,
 } from "@/lib/desktop-chrome";
 import { resolveWorkspaceSelectorLabel, sameWorkspacePath } from "@/lib/workspace-display-label";
@@ -131,16 +130,14 @@ export function EmptyStateWorkspaceSelector({
               <DropdownMenuItem
                 key={workspace.path}
                 onSelect={() => onSelectWorkspace(workspace.path)}
-                className={cn("items-start", DESKTOP_OVERLAY_LIST_ITEM, selected && "bg-accent/40")}
+                className={cn("min-w-0", DESKTOP_OVERLAY_LIST_ITEM, selected && "bg-accent/40")}
               >
-                <div className="min-w-0 flex-1">
-                  <div className={DESKTOP_OVERLAY_LIST_ITEM_PRIMARY} title={workspace.label}>
-                    {workspace.label}
-                  </div>
-                  <div className={DESKTOP_OVERLAY_LIST_ITEM_SECONDARY} title={workspace.path}>
-                    {workspace.path}
-                  </div>
-                </div>
+                <span
+                  className={cn(DESKTOP_OVERLAY_LIST_ITEM_PRIMARY, "min-w-0 flex-1 truncate")}
+                  title={workspace.label}
+                >
+                  {workspace.label}
+                </span>
               </DropdownMenuItem>
             );
           })
