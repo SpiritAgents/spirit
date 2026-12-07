@@ -19,7 +19,7 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useTruncatedElement } from "@/hooks/use-truncated-element";
 import {
-  DESKTOP_GHOST_INLINE_TRIGGER,
+  DESKTOP_GHOST_MENU_TRIGGER,
   DESKTOP_OVERLAY_LIST_ITEM_SELECTED,
   DESKTOP_OVERLAY_LIST_WIDTH,
   DESKTOP_OVERLAY_SHORT_LIST_PADDING,
@@ -104,7 +104,7 @@ export function BranchSelectMenu({
               aria-label={t("composer.selectBranch")}
               disabled={triggerDisabled}
               className={cn(
-                DESKTOP_GHOST_INLINE_TRIGGER,
+                DESKTOP_GHOST_MENU_TRIGGER,
                 "max-w-[min(12rem,28vw)]",
                 DESKTOP_MENU_TRIGGER_TEXT_CLASS,
                 "text-muted-foreground",

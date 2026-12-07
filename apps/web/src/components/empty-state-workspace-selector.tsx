@@ -1,5 +1,4 @@
 import { WorkspaceSelectorMenu } from "@/components/workspace-selector-menu";
-import { cn } from "@/lib/utils";
 import type { DesktopSnapshot } from "@/types";
 
 export type EmptyStateWorkspaceSelectorProps = {
@@ -22,7 +21,7 @@ export function EmptyStateWorkspaceSelector({
   onAddWorkspace,
 }: EmptyStateWorkspaceSelectorProps) {
   return (
-    <div className="flex justify-start px-0.5">
+    <div className="flex justify-start">
       <WorkspaceSelectorMenu
         currentWorkspaceRoot={currentWorkspaceRoot}
         workspaceBinding={workspaceBinding}
@@ -32,7 +31,7 @@ export function EmptyStateWorkspaceSelector({
         onSelectNoWorkspace={onSelectNoWorkspace}
         onAddWorkspace={onAddWorkspace}
         showNoWorkspaceOption
-        triggerClassName={cn("h-8 max-w-[min(24rem,100%)]")}
+        triggerClassName="max-w-[min(24rem,100%)]"
       />
     </div>
   );

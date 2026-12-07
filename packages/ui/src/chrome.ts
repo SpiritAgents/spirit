@@ -222,10 +222,10 @@ export const DESKTOP_COMPOSER_GHOST_HOVER = cn(
   "aria-expanded:hover:bg-muted dark:aria-expanded:hover:bg-muted/40",
 );
 
-/** Ghost dropdown trigger: horizontal padding stays even when the label is short */
+/** Ghost dropdown trigger: pill hover wash with uniform horizontal padding */
 export const DESKTOP_GHOST_MENU_TRIGGER = cn(
   "inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border-0 bg-transparent px-2 text-left outline-none",
-  "hover:bg-canvas-hover focus-visible:ring-2 focus-visible:ring-ring/50",
+  "hover:bg-canvas-hover aria-expanded:bg-canvas-hover focus-visible:ring-2 focus-visible:ring-ring/50",
   "disabled:pointer-events-none disabled:opacity-50",
   instantHoverMotionClass,
 );

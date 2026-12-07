@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
-  DESKTOP_GHOST_INLINE_TRIGGER,
+  DESKTOP_GHOST_MENU_TRIGGER,
   DESKTOP_OVERLAY_LIST_ITEM_SELECTED,
   DESKTOP_OVERLAY_SHORT_LIST_PADDING,
 } from "@/lib/desktop-chrome";
@@ -60,7 +60,7 @@ export function WorkLocationMenu({
               aria-label={t("composer.selectWorkLocation")}
               disabled={disabled}
               className={cn(
-                DESKTOP_GHOST_INLINE_TRIGGER,
+                DESKTOP_GHOST_MENU_TRIGGER,
                 DESKTOP_MENU_TRIGGER_TEXT_CLASS,
                 "text-muted-foreground",
               )}

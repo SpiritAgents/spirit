@@ -11,6 +11,7 @@ import {
 import { cn } from "@/lib/utils";
 
 export {
+  DESKTOP_GHOST_MENU_TRIGGER,
   DESKTOP_SETTINGS_CARD_SURFACE,
   DESKTOP_SETTINGS_INSET_DIVIDER,
   DESKTOP_SETTINGS_INSET_DIVIDERS,
@@ -59,24 +60,6 @@ export const DESKTOP_COMPOSER_GHOST_HOVER = cn(
   "hover:bg-muted dark:hover:bg-muted/40",
   "aria-expanded:bg-muted dark:aria-expanded:bg-muted/40",
   "aria-expanded:hover:bg-muted dark:aria-expanded:hover:bg-muted/40",
-);
-
-/** Ghost dropdown trigger: horizontal padding stays even when the label is short */
-export const DESKTOP_GHOST_MENU_TRIGGER = cn(
-  "inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border-0 bg-transparent px-2 text-left outline-none",
-  "hover:bg-canvas-hover focus-visible:ring-2 focus-visible:ring-ring/50",
-  "disabled:pointer-events-none disabled:opacity-50",
-  instantHoverMotionClass,
-);
-
-/** Composer chrome trigger (workspace / branch / location / approval): wash, rounded-lg (not pill) */
-export const DESKTOP_GHOST_INLINE_TRIGGER = cn(
-  "inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-lg border-0 bg-transparent px-2 text-left outline-none",
-  "hover:bg-canvas-hover",
-  "aria-expanded:bg-canvas-hover",
-  "focus-visible:ring-2 focus-visible:ring-ring/50",
-  "disabled:pointer-events-none disabled:opacity-50",
-  instantHoverMotionClass,
 );
 
 /** Ghost Select trigger inside popovers (Effort, etc.): no border wash, keep side padding */

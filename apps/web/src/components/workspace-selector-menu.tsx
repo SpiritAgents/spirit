@@ -16,7 +16,7 @@ import {
   useOptionalTooltipStableActions,
 } from "@/components/ui/tooltip";
 import {
-  DESKTOP_GHOST_INLINE_TRIGGER,
+  DESKTOP_GHOST_MENU_TRIGGER,
   DESKTOP_OVERLAY_LIST_ACTION_ITEM,
   DESKTOP_OVERLAY_LIST_ITEM,
   DESKTOP_OVERLAY_LIST_ITEM_PRIMARY,
@@ -152,7 +152,7 @@ export function WorkspaceSelectorMenu({
                 disabled={disabled}
                 aria-label={t("app.selectWorkspace")}
                 className={cn(
-                  DESKTOP_GHOST_INLINE_TRIGGER,
+                  DESKTOP_GHOST_MENU_TRIGGER,
                   DESKTOP_MENU_TRIGGER_TEXT_CLASS,
                   "text-muted-foreground",
                   triggerClassName,

@@ -534,7 +534,7 @@ export function ComposerSurface({
       onModelThinkingEnabledSelect={onModelThinkingEnabledSelect}
       onModelServiceTierSelect={onModelServiceTierSelect}
       shortcutTarget={modelPickerShortcutTarget}
-      triggerClassName={cn(DESKTOP_COMPOSER_GHOST_HOVER, isSingleLinePill ? "px-2" : "pl-1")}
+      triggerClassName={DESKTOP_COMPOSER_GHOST_HOVER}
       menuContentClassName="z-[100]"
     />
   );
@@ -637,7 +637,7 @@ export function ComposerSurface({
                     ? "col-start-3 row-start-1 ml-1 max-w-[13rem] justify-self-end"
                     : "col-start-2 row-start-1 ml-1 max-w-[13rem] justify-self-end"
                   : showAddContextButton
-                    ? "col-start-2 row-start-2 max-w-full justify-self-start pt-0.5 pb-2 pl-0.5"
+                    ? "col-start-2 row-start-2 max-w-full justify-self-start pt-0.5 pb-2"
                     : "col-start-1 row-start-2 max-w-full justify-self-start pt-0.5 pb-2 pl-1.5",
               )}
             >
@@ -673,11 +673,10 @@ export function ComposerSurface({
               onMouseDown={handleComposerChromeMouseDown}
             >
               <div className="flex w-full max-w-full items-center justify-between gap-2">
-                {/* gap-0.5 + trigger pl-1 keep the model label one tight step right of the + icon.
-                    Do NOT use a negative margin on the trigger instead: this flex chain is
-                    content-sized, so a negative margin shrinks every ancestor's max-content and
-                    the model name ends up truncated by exactly the margin amount. */}
-                <div className="flex min-w-0 flex-1 items-center gap-0.5">
+                {/* Do NOT use a negative margin on the trigger: this flex chain is content-sized,
+                    so a negative margin shrinks every ancestor's max-content and the model name
+                    ends up truncated by exactly the margin amount. */}
+                <div className="flex min-w-0 flex-1 items-center">
                   {showAddContextButton ? <div className="shrink-0">{addContextNode}</div> : null}
                   {modelPickerNode}
                 </div>

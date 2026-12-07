@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
-  DESKTOP_GHOST_INLINE_TRIGGER,
+  DESKTOP_GHOST_MENU_TRIGGER,
   DESKTOP_OVERLAY_LIST_ITEM_SELECTED,
   DESKTOP_OVERLAY_SHORT_LIST_PADDING,
   DESKTOP_OVERLAY_SHORT_MENU_MIN_WIDTH,
@@ -83,7 +83,7 @@ export function ApprovalLevelMenu({
               aria-label={t("composer.selectApprovalLevel")}
               disabled={disabled}
               className={cn(
-                DESKTOP_GHOST_INLINE_TRIGGER,
+                DESKTOP_GHOST_MENU_TRIGGER,
                 DESKTOP_MENU_TRIGGER_TEXT_CLASS,
                 approvalLevelTriggerTextClass(approvalLevel),
               )}
