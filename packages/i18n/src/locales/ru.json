@@ -956,6 +956,7 @@
     "workLocation": "Место работы",
     "workLocationLocal": "Локально",
     "workLocationWorktree": "Worktree",
+    "workLocationNewWorktree": "Новый Worktree",
     "removeAttachment": "Удалить {{name}}",
     "attach": "Прикрепить",
     "loopChipLabel": "Цикл",

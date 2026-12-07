@@ -946,6 +946,7 @@
     "workLocation": "作業場所",
     "workLocationLocal": "ローカル",
     "workLocationWorktree": "ワークツリー",
+    "workLocationNewWorktree": "新規ワークツリー",
     "removeAttachment": "{{name}}を削除",
     "attach": "添付",
     "loopChipLabel": "ループ",

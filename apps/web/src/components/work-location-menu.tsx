@@ -40,9 +40,9 @@ export function WorkLocationMenu({
 }: WorkLocationMenuProps) {
   const { t } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
-  const workLocationLabel = (kind: WorkLocationKind) =>
-    kind === "worktree" ? t("composer.workLocationWorktree") : t("composer.workLocationLocal");
-  const label = workLocationLabel(workLocation);
+  const workLocationOptionLabel = (kind: WorkLocationKind) =>
+    kind === "worktree" ? t("composer.workLocationNewWorktree") : t("composer.workLocationLocal");
+  const label = workLocationOptionLabel(workLocation);
   const TriggerIcon = WORK_LOCATION_ICONS[workLocation];
   const suppressTooltip = menuOpen || disabled;
 
@@ -97,7 +97,7 @@ export function WorkLocationMenu({
                 )}
               >
                 <Icon className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
-                <span className="min-w-0 truncate">{workLocationLabel(option)}</span>
+                <span className="min-w-0 truncate">{workLocationOptionLabel(option)}</span>
               </DropdownMenuItem>
             );
           })}

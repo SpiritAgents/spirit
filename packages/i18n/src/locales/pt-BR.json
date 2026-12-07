@@ -946,6 +946,7 @@
     "workLocation": "Local de trabalho",
     "workLocationLocal": "Local",
     "workLocationWorktree": "Worktree",
+    "workLocationNewWorktree": "Novo Worktree",
     "removeAttachment": "Remover {{name}}",
     "attach": "Anexar",
     "loopChipLabel": "Loop",

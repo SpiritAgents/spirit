@@ -973,6 +973,7 @@
     "workLocation": "Work Location",
     "workLocationLocal": "Local",
     "workLocationWorktree": "Worktree",
+    "workLocationNewWorktree": "New Worktree",
     "removeAttachment": "Remove {{name}}",
     "attach": "Attach",
     "loopChipLabel": "Loop",

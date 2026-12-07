@@ -946,6 +946,7 @@
     "workLocation": "작업 위치",
     "workLocationLocal": "로컬",
     "workLocationWorktree": "워크트리",
+    "workLocationNewWorktree": "새 워크트리",
     "removeAttachment": "{{name}} 제거",
     "attach": "첨부",
     "loopChipLabel": "루프",
