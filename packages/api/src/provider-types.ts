@@ -65,6 +65,7 @@ export interface ProviderInspectedInstanceDto {
   unavailableReason?: ProviderUnavailableReasonDto;
   unavailableDetail?: string;
   contribution?: ProviderContributionSummaryDto;
+  credentialsConfigured?: boolean;
   configErrors: string[];
   models: ProviderInspectedModelDto[];
 }
@@ -205,6 +206,15 @@ export interface ProviderModelsUpdateRequest {
 export interface ProviderModelsUpdateResponse {
   instance: ProviderInstanceSummaryDto;
   model: ProviderModelIntentEntry;
+}
+
+export interface ProviderModelsDescribeRequest {
+  instanceId: string;
+  modelName: string;
+}
+
+export interface ProviderModelsDescribeResponse {
+  profile?: ModelProfile;
 }
 
 /** Sanitized authorization step sent across RPC/HTTP (plaintext credentials are never exposed). */

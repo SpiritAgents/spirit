@@ -2,41 +2,61 @@ import { spawn } from "node:child_process";
 
 import { checkbox, confirm, input, password, select } from "@inquirer/prompts";
 import type {
-  ExtensionSpiritConfigFile,
+  ProviderAuthBeginRequest,
+  ProviderAuthBeginResponse,
+  ProviderAuthCancelRequest,
+  ProviderAuthPollRequest,
+  ProviderAuthPollResponse,
+  ProviderConnectRequest,
+  ProviderConnectResponse,
+  ProviderContributionSummaryDto,
+  ProviderDisconnectRequest,
+  ProviderInstanceSummaryDto,
+  ProviderListCatalogResponse,
+  ProviderModelsDescribeRequest,
+  ProviderModelsDescribeResponse,
+  ProviderModelsListResponse,
+  ProviderModelsRefreshResponse,
+} from "@spiritagent/api/types";
+import type {
   ProviderCredentialChannel,
-  ProviderInstanceConfigEntry,
   ProviderModelIntentEntry,
 } from "@spiritagent/config/provider-config";
-import { deleteAllProviderInstanceCredentialsLocked } from "@spiritagent/config/provider-credentials";
 import type { ModelRef } from "@spiritagent/config/schema";
-import type { HostExtensionConnectFormField } from "@spiritagent/extensions";
 import {
   isConnectFormFieldVisible,
   MODEL_CAPABILITIES,
   validateProviderConfigAgainstSchema,
+  type ConnectFormField,
   type JsonObject,
   type ModelCapability,
   type ModelProfile,
 } from "@spiritagent/provider";
 import {
-  allocateInstanceId,
-  connectProviderInstance,
-  disconnectProviderInstance,
-  ProviderAuthorizationOrchestrator,
-  readExtensionSpiritConfig,
-  type ProviderContributionSummary,
-  type ProviderHostRegistry,
-  type ProviderModelArchiveRecord,
-} from "@spiritagent/provider-host";
+  PROVIDER_AUTH_BEGIN,
+  PROVIDER_AUTH_CANCEL,
+  PROVIDER_AUTH_POLL,
+  PROVIDER_CONNECT,
+  PROVIDER_DISCONNECT,
+  PROVIDER_LIST_CATALOG,
+  PROVIDER_MODELS_DESCRIBE,
+  PROVIDER_MODELS_LIST,
+  PROVIDER_MODELS_REFRESH,
+} from "@spiritagent/server";
 
 import {
   buildManualModelProfileOverride,
+  connectFormTextToString,
   formatFieldPromptMessage,
   parseConnectFormFieldValue,
   resolveFieldEnvHint,
   validateConnectFormField,
   validateModelName,
 } from "./provider-wizard.js";
+
+export interface ProviderSetupRpcCaller {
+  call<Result = unknown>(method: string, params?: unknown): Promise<Result>;
+}
 
 export interface SetupSelectChoice<T extends string = string> {
   name: string;
@@ -164,7 +184,7 @@ export interface CollectedConnectFormValues {
 }
 
 export interface PromptConnectFormOptions {
-  contribution: ProviderContributionSummary;
+  contribution: ProviderContributionSummaryDto;
   prompts: SetupPromptAdapter;
   writeLine: (line: string) => void;
   readFileText?: (filePath: string) => string;
@@ -189,7 +209,7 @@ export async function promptConnectFormFields(
       continue;
     }
     if (field.description) {
-      writeLine(`  ${field.description}`);
+      writeLine(`  ${connectFormTextToString(field.description)}`);
     }
     if (field.helpUrl) {
       writeLine(`  Help: ${field.helpUrl}`);
@@ -216,8 +236,8 @@ export async function promptConnectFormFields(
 }
 
 async function promptSingleConnectFormField(params: {
-  contribution: ProviderContributionSummary;
-  field: HostExtensionConnectFormField;
+  contribution: ProviderContributionSummaryDto;
+  field: ConnectFormField;
   prompts: SetupPromptAdapter;
   textOptions: { readFileText?: (filePath: string) => string };
   config: JsonObject;
@@ -236,15 +256,19 @@ async function promptSingleConnectFormField(params: {
     formValues,
   } = params;
 
+  const label = connectFormTextToString(field.label);
+
   if (field.kind === "select") {
     const choices = (field.options ?? []).map((option) => ({
-      name: option.label,
+      name: connectFormTextToString(option.label),
       value: option.value,
-      ...(option.description !== undefined ? { description: option.description } : {}),
+      ...(option.description !== undefined
+        ? { description: connectFormTextToString(option.description) }
+        : {}),
     }));
     const defaultChoice = typeof field.default === "string" ? field.default : undefined;
     const selected = await prompts.select({
-      message: field.label,
+      message: label,
       choices,
       ...(defaultChoice !== undefined ? { default: defaultChoice } : {}),
     });
@@ -263,7 +287,7 @@ async function promptSingleConnectFormField(params: {
 
   if (field.kind === "boolean") {
     const answer = await prompts.confirm({
-      message: field.label,
+      message: label,
       default: typeof field.default === "boolean" ? field.default : false,
     });
     formValues[field.key] = answer;
@@ -395,16 +419,17 @@ async function promptSingleConnectFormField(params: {
 }
 
 export interface TerminalAuthorizationResult {
+  instanceId: string;
   accountLabel?: string;
   configPatch?: JsonObject;
   writtenCredentialSlots: string[];
 }
 
 export interface RunTerminalAuthorizationOptions {
-  registry: ProviderHostRegistry;
+  rpc: ProviderSetupRpcCaller;
   extensionId: string;
   providerId: string;
-  instanceId: string;
+  instanceId?: string;
   config: JsonObject;
   writeLine: (line: string) => void;
   openBrowser: (url: string) => Promise<boolean> | boolean;
@@ -412,25 +437,38 @@ export interface RunTerminalAuthorizationOptions {
 }
 
 /**
- * Runs a headless `scope: "provider-instance"` authorization flow in the terminal with
- * `loopbackAvailable: true` (the `--setup` process runs on the same host as the user's browser).
+ * Runs a headless `scope: "provider-instance"` authorization flow in the terminal via Daemon RPC
+ * with `loopbackAvailable: true`.
  */
 export async function runTerminalAuthorizationFlow(
   options: RunTerminalAuthorizationOptions,
 ): Promise<TerminalAuthorizationResult> {
-  const orchestrator = new ProviderAuthorizationOrchestrator(options.registry);
-  const { sessionId, step: firstStep } = await orchestrator.begin({
+  const beginRequest: ProviderAuthBeginRequest = {
     extensionId: options.extensionId,
     providerId: options.providerId,
-    instanceId: options.instanceId,
+    ...(options.instanceId !== undefined ? { instanceId: options.instanceId } : {}),
     config: options.config,
     loopbackAvailable: true,
-    ...(options.signal !== undefined ? { signal: options.signal } : {}),
-  });
+  };
+  const begun = await options.rpc.call<ProviderAuthBeginResponse>(
+    PROVIDER_AUTH_BEGIN,
+    beginRequest,
+  );
+  const { sessionId, instanceId } = begun;
+
+  const abortListener = () => {
+    void options.rpc
+      .call(PROVIDER_AUTH_CANCEL, { sessionId } satisfies ProviderAuthCancelRequest)
+      .catch(() => {});
+  };
+  options.signal?.addEventListener("abort", abortListener, { once: true });
 
   let completed = false;
   try {
-    let step = firstStep;
+    let step = begun.step;
+    let status = begun.status;
+    let configPatch = begun.configPatch;
+
     while (step !== undefined) {
       if (step.type === "open-url") {
         if (step.message) {
@@ -443,7 +481,13 @@ export async function runTerminalAuthorizationFlow(
           // Best-effort browser launch; the URL has already been printed.
         }
         options.writeLine("Waiting for authorization to complete…");
-        step = await orchestrator.nextStep(sessionId);
+        const next = await options.rpc.call<ProviderAuthPollResponse>(PROVIDER_AUTH_POLL, {
+          sessionId,
+          advance: true,
+        } satisfies ProviderAuthPollRequest);
+        step = next.step;
+        status = next.status;
+        configPatch = next.configPatch ?? configPatch;
         continue;
       }
 
@@ -457,7 +501,13 @@ export async function runTerminalAuthorizationFlow(
           options.writeLine(`Code expires in ${step.expiresInSeconds}s.`);
         }
         options.writeLine("Waiting for authorization to complete…");
-        step = await orchestrator.nextStep(sessionId);
+        const next = await options.rpc.call<ProviderAuthPollResponse>(PROVIDER_AUTH_POLL, {
+          sessionId,
+          advance: true,
+        } satisfies ProviderAuthPollRequest);
+        step = next.step;
+        status = next.status;
+        configPatch = next.configPatch ?? configPatch;
         continue;
       }
 
@@ -467,9 +517,14 @@ export async function runTerminalAuthorizationFlow(
           options.writeLine(`Authorized as ${step.accountLabel}.`);
         }
         return {
+          instanceId,
           ...(step.accountLabel !== undefined ? { accountLabel: step.accountLabel } : {}),
-          ...(step.configPatch !== undefined ? { configPatch: step.configPatch } : {}),
-          writtenCredentialSlots: Object.keys(step.credentials),
+          ...(step.configPatch !== undefined
+            ? { configPatch: step.configPatch }
+            : configPatch !== undefined
+              ? { configPatch }
+              : {}),
+          writtenCredentialSlots: step.credentialSlots,
         };
       }
 
@@ -478,32 +533,31 @@ export async function runTerminalAuthorizationFlow(
       }
     }
 
-    const snapshot = orchestrator.poll(sessionId);
-    if (snapshot?.status === "failed") {
-      throw new Error(
-        snapshot.lastStep?.type === "failed"
-          ? snapshot.lastStep.message
-          : "Provider authorization failed.",
-      );
+    if (status === "failed") {
+      throw new Error("Provider authorization failed.");
     }
-    if (snapshot?.status === "cancelled") {
+    if (status === "cancelled") {
       throw new Error("Setup cancelled.");
     }
     completed = true;
     return {
-      ...(snapshot?.configPatch !== undefined ? { configPatch: snapshot.configPatch } : {}),
+      instanceId,
+      ...(configPatch !== undefined ? { configPatch } : {}),
       writtenCredentialSlots: [],
     };
   } finally {
+    options.signal?.removeEventListener("abort", abortListener);
     if (!completed) {
-      await orchestrator.cancel(sessionId).catch(() => {});
+      await options.rpc
+        .call(PROVIDER_AUTH_CANCEL, { sessionId } satisfies ProviderAuthCancelRequest)
+        .catch(() => {});
     }
   }
 }
 
 async function promptManualModels(params: {
   prompts: SetupPromptAdapter;
-  describeModel?: (name: string) => ModelProfile | undefined;
+  describeModel?: (name: string) => Promise<ModelProfile | undefined>;
   existingNames: Set<string>;
 }): Promise<ProviderModelIntentEntry[]> {
   const { prompts, describeModel, existingNames } = params;
@@ -516,7 +570,7 @@ async function promptManualModels(params: {
       validate: (value) => validateModelName(value) ?? true,
     });
     const name = rawName.trim();
-    const described = describeModel?.(name);
+    const described = describeModel ? await describeModel(name).catch(() => undefined) : undefined;
     const defaultCapabilities: readonly ModelCapability[] =
       described && described.capabilities.length > 0 ? described.capabilities : ["languageModel"];
 
@@ -551,11 +605,11 @@ async function promptManualModels(params: {
 }
 
 async function promptModelSelection(params: {
-  contribution: ProviderContributionSummary;
+  contribution: ProviderContributionSummaryDto;
   catalogModels: readonly ModelProfile[];
   prompts: SetupPromptAdapter;
   writeLine: (line: string) => void;
-  describeModel?: (name: string) => ModelProfile | undefined;
+  describeModel?: (name: string) => Promise<ModelProfile | undefined>;
 }): Promise<{ models: ProviderModelIntentEntry[]; activeModelName: string }> {
   const { contribution, catalogModels, prompts, writeLine, describeModel } = params;
   const selectedModels: ProviderModelIntentEntry[] = [];
@@ -639,7 +693,7 @@ async function promptModelSelection(params: {
 }
 
 export interface RunInteractiveProviderSetupOptions {
-  registry: ProviderHostRegistry;
+  rpc: ProviderSetupRpcCaller;
   prompts?: SetupPromptAdapter;
   openBrowser?: (url: string) => Promise<boolean> | boolean;
   readFileText?: (filePath: string) => string;
@@ -649,26 +703,29 @@ export interface RunInteractiveProviderSetupOptions {
 }
 
 export interface InteractiveProviderSetupResult {
-  contribution: ProviderContributionSummary;
-  instance: ProviderInstanceConfigEntry;
-  config: ExtensionSpiritConfigFile;
+  contribution: ProviderContributionSummaryDto;
+  instance: ProviderInstanceSummaryDto;
   activeModel: ModelRef;
-  archive?: ProviderModelArchiveRecord;
+  catalogModels?: ModelProfile[];
 }
 
 /**
  * Generic `connectForm` + headless authorization + model selection terminal wizard powered
- * entirely by `@spiritagent/provider-host` with zero vendor branches.
+ * entirely by Spirit Server Daemon's `provider.*` RPCs with zero vendor branches.
  */
 export async function runInteractiveProviderSetup(
   options: RunInteractiveProviderSetupOptions,
 ): Promise<InteractiveProviderSetupResult> {
-  const { registry, locale, signal } = options;
+  const { rpc, locale, signal } = options;
   const prompts = options.prompts ?? createInquirerPromptAdapter();
   const openBrowser = options.openBrowser ?? openExternalUrlInBrowser;
   const writeLine = options.writeLine ?? ((line: string) => console.error(line));
 
-  const contributions = await registry.listContributions(locale);
+  const catalog = await rpc.call<ProviderListCatalogResponse>(
+    PROVIDER_LIST_CATALOG,
+    locale !== undefined ? { locale } : {},
+  );
+  const contributions = catalog.items;
   if (contributions.length === 0) {
     throw new Error(
       "No provider extensions are installed. Install a provider extension or reinstall @spiritagent/acp-server.",
@@ -689,12 +746,6 @@ export async function runInteractiveProviderSetup(
     throw new Error("Selected provider contribution is no longer available.");
   }
 
-  const existingConfig = await readExtensionSpiritConfig(registry.spiritDataDir);
-  const instanceId = allocateInstanceId(
-    existingConfig.providers.map((entry) => entry.id),
-    contribution.providerId,
-  );
-
   const collected = await promptConnectFormFields({
     contribution,
     prompts,
@@ -703,21 +754,22 @@ export async function runInteractiveProviderSetup(
   });
 
   const mergedConfig: JsonObject = { ...collected.config };
+  let instanceId: string | undefined;
   let authWrittenSlots: string[] = [];
   let instancePersisted = false;
 
   try {
     if (contribution.authorization !== undefined) {
       const authResult = await runTerminalAuthorizationFlow({
-        registry,
+        rpc,
         extensionId: contribution.extensionId,
         providerId: contribution.providerId,
-        instanceId,
         config: mergedConfig,
         writeLine,
         openBrowser,
         ...(signal !== undefined ? { signal } : {}),
       });
+      instanceId = authResult.instanceId;
       authWrittenSlots = authResult.writtenCredentialSlots;
       if (authResult.configPatch) {
         Object.assign(mergedConfig, authResult.configPatch);
@@ -725,10 +777,10 @@ export async function runInteractiveProviderSetup(
     }
 
     writeLine(`Connecting to ${contribution.displayName}…`);
-    const initialConnect = await connectProviderInstance(registry, {
+    const initialConnectRequest: ProviderConnectRequest = {
       extensionId: contribution.extensionId,
       providerId: contribution.providerId,
-      instanceId,
+      ...(instanceId !== undefined ? { instanceId } : {}),
       config: mergedConfig,
       ...(Object.keys(collected.credentials).length > 0
         ? { credentials: collected.credentials }
@@ -738,31 +790,48 @@ export async function runInteractiveProviderSetup(
         : {}),
       models: [],
       primeCatalog: contribution.models.catalog,
-      ...(signal !== undefined ? { signal } : {}),
-    });
+    };
+    const initialConnect = await rpc.call<ProviderConnectResponse>(
+      PROVIDER_CONNECT,
+      initialConnectRequest,
+    );
+    instanceId = initialConnect.instance.id;
     instancePersisted = true;
 
-    let archive = initialConnect.archive;
-    if (contribution.models.catalog && !archive) {
-      archive = await registry.refreshCatalog(initialConnect.config, instanceId, {
-        force: true,
-        ...(signal !== undefined ? { signal } : {}),
+    let catalogModels: ModelProfile[] = [];
+    if (contribution.models.catalog) {
+      const listed = await rpc.call<ProviderModelsListResponse>(PROVIDER_MODELS_LIST, {
+        instanceId,
       });
-    }
-
-    let describeModel: ((name: string) => ModelProfile | undefined) | undefined;
-    if (contribution.models.manual || (archive?.models.length ?? 0) === 0) {
-      try {
-        const handle = await registry.getInstance(initialConnect.config, instanceId);
-        describeModel = handle.instance.describeModel?.bind(handle.instance);
-      } catch {
-        describeModel = undefined;
+      catalogModels = listed.catalogModels ?? [];
+      if (catalogModels.length === 0) {
+        const refreshed = await rpc
+          .call<ProviderModelsRefreshResponse>(PROVIDER_MODELS_REFRESH, {
+            instanceId,
+            force: true,
+          })
+          .catch(() => undefined);
+        catalogModels = refreshed?.models ?? [];
       }
     }
 
+    const describeModel =
+      contribution.models.manual || catalogModels.length === 0
+        ? async (modelName: string): Promise<ModelProfile | undefined> => {
+            const response = await rpc.call<ProviderModelsDescribeResponse>(
+              PROVIDER_MODELS_DESCRIBE,
+              {
+                instanceId: instanceId!,
+                modelName,
+              } satisfies ProviderModelsDescribeRequest,
+            );
+            return response.profile;
+          }
+        : undefined;
+
     const { models, activeModelName } = await promptModelSelection({
       contribution,
-      catalogModels: archive?.models ?? [],
+      catalogModels,
       prompts,
       writeLine,
       ...(describeModel !== undefined ? { describeModel } : {}),
@@ -777,7 +846,7 @@ export async function runInteractiveProviderSetup(
     }
 
     const activeModel: ModelRef = { providerId: instanceId, name: activeModelName };
-    const finalConnect = await connectProviderInstance(registry, {
+    const finalConnectRequest: ProviderConnectRequest = {
       extensionId: contribution.extensionId,
       providerId: contribution.providerId,
       instanceId,
@@ -789,31 +858,26 @@ export async function runInteractiveProviderSetup(
       setActiveModel: activeModel,
       skipTestConnection: true,
       primeCatalog: false,
-      ...(signal !== undefined ? { signal } : {}),
-    });
+    };
+    const finalConnect = await rpc.call<ProviderConnectResponse>(
+      PROVIDER_CONNECT,
+      finalConnectRequest,
+    );
 
     return {
       contribution,
       instance: finalConnect.instance,
-      config: finalConnect.config,
       activeModel,
-      ...(archive !== undefined ? { archive } : {}),
+      ...(catalogModels.length > 0 ? { catalogModels } : {}),
     };
   } catch (error) {
-    if (instancePersisted) {
-      await disconnectProviderInstance(registry, {
-        instanceId,
-        extraCredentialSlots: [...authWrittenSlots, ...Object.keys(collected.credentials)],
-      }).catch(() => {});
-    } else if (authWrittenSlots.length > 0) {
-      const lockOptions =
-        registry.keyringStoreOverride !== undefined ? { store: registry.keyringStoreOverride } : {};
-      await deleteAllProviderInstanceCredentialsLocked(
-        registry.spiritDataDir,
-        instanceId,
-        authWrittenSlots,
-        lockOptions,
-      ).catch(() => {});
+    if (instancePersisted && instanceId !== undefined) {
+      await rpc
+        .call(PROVIDER_DISCONNECT, {
+          instanceId,
+          ...(authWrittenSlots.length > 0 ? { extraCredentialSlots: authWrittenSlots } : {}),
+        } satisfies ProviderDisconnectRequest)
+        .catch(() => {});
     }
     throw error;
   }

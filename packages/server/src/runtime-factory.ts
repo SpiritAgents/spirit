@@ -154,7 +154,7 @@ export type ServerHostRuntime = AgentRuntime<
   JsonValue
 >;
 
-export type ServerClientKind = "cli" | "desktop" | "web";
+export type ServerClientKind = "cli" | "desktop" | "web" | "acp";
 
 export type ServerSessionKind = StoredSessionKind;
 
@@ -166,6 +166,8 @@ export interface ServerRuntimeOptions {
   title?: string;
   /** Restore only from an existing persisted session; never create an empty replacement. */
   requireExisting?: boolean;
+  /** Reject creation before runtime initialization if the active model or credentials are unavailable. */
+  requireConfiguredModel?: boolean;
   taskOwner?: BackgroundTaskOwner;
   modelRef?: ModelRef;
   /** Shared per-workspace MCP service (daemon registry); defaults to a fresh one. */
@@ -223,7 +225,7 @@ export interface ServerRuntimeOptions {
    * When omitted, derived from the session's ClientKind via the session manager.
    */
   basicInfoHost?: {
-    kind: "Desktop" | "CLI" | "Web";
+    kind: "Desktop" | "CLI" | "Web" | "ACP Server";
     url?: string;
   };
 }
@@ -322,7 +324,7 @@ export async function createServerRuntime(
     if (options.requireExisting && !stored) throw new Error("Stored session not found.");
     const sameWorkspace =
       !stored || path.resolve(stored.workspaceRoot) === path.resolve(options.workspaceRoot);
-    if (stored?.initialized && !sameWorkspace) {
+    if (stored && !sameWorkspace && (stored.initialized || options.requireExisting)) {
       throw new Error("The stored session belongs to a different workspace.");
     }
     // A session that never ran a turn holds nothing bound to its workspace, so opening it for
@@ -667,6 +669,22 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
           };
           hostPromptProviderId = defaultDisplayName;
         }
+      }
+    }
+
+    if (options.requireConfiguredModel) {
+      if (unconfiguredError) {
+        throw unconfiguredError;
+      }
+      if (unconfiguredReason) {
+        throw new Error(unconfiguredReason);
+      }
+      if (
+        extensionBinding &&
+        !inspectedInstances.find((inst) => inst.id === extensionBinding.instanceId)
+          ?.credentialsConfigured
+      ) {
+        throw new Error("Provider credentials are not configured. Run --setup again.");
       }
     }
 
@@ -1036,8 +1054,11 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
     let loopEnabled = false;
     const resolveAttribution = (config: ExtensionSpiritConfigFile | undefined) => {
       if (isDreamCollector) return undefined;
-      // Desktop and Web Host expose the opt-out setting; CLI-only users must opt in.
-      const { commit, pr } = normalizeAgentsAttribution(config?.["agents"], hostKind !== "cli");
+      // Desktop and Web Host expose the opt-out setting; CLI and ACP users must opt in.
+      const { commit, pr } = normalizeAgentsAttribution(
+        config?.["agents"],
+        hostKind === "desktop" || hostKind === "web",
+      );
       return { commitEnabled: commit.enabled, prEnabled: pr.enabled };
     };
     let attribution = resolveAttribution(extConfig);

@@ -660,6 +660,7 @@ export function activate() {
     const failedInspect = await registry.inspectInstances(config);
     assert.equal(failedInspect[0]?.status, "unavailable");
     assert.equal(failedInspect[0]?.unavailableReason, "activation-failed");
+    assert.equal(failedInspect[0]?.credentialsConfigured, true);
 
     // Fixing keyring secret + disposeInstance immediately clears stale activationFailure
     store.setPassword(
@@ -670,6 +671,7 @@ export function activate() {
     await registry.disposeInstance("flaky-1");
     const recoveredInspect = await registry.inspectInstances(config);
     assert.equal(recoveredInspect[0]?.status, "ready");
+    assert.equal(recoveredInspect[0]?.credentialsConfigured, true);
 
     // Concurrent refreshCatalog callers with throwOnError: false vs true share one fetch
     // and each receives its own error/fallback policy.
@@ -687,6 +689,103 @@ export function activate() {
     assert.equal(silentResult, undefined);
     await assert.rejects(() => strictPromise, /upstream catalog down/);
     assert.equal((globalThis as Record<string, unknown>)["spiritFlakyCatalogFetches"], 1);
+  } finally {
+    await rm(spiritDataDir, { recursive: true, force: true });
+    await rm(srcDir, { recursive: true, force: true });
+  }
+});
+
+test("inspectInstances reports credentialsConfigured accurately without activating extensions", async () => {
+  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-creds-"));
+  const srcDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-creds-src-"));
+  try {
+    const extDir = path.join(srcDir, "creds-ext");
+    await writePreparedProviderExtension(extDir, {
+      name: "creds-demo",
+      main: "index.mjs",
+      messages: {
+        "en-US": {
+          metadata: { displayName: "Creds Demo", description: "Creds demo.", keyword: "provider" },
+          provider: { displayName: "Creds Demo", optionalDisplayName: "Optional Creds" },
+        },
+      },
+      manifest: {
+        supportedHosts: ["cli", "desktop"],
+        requestedCapabilities: ["provider"],
+        contributes: {
+          providers: [
+            {
+              id: "required-cred",
+              displayName: { message: "provider.displayName" },
+              icon: { type: "file", path: "icon.svg" },
+              capabilities: ["chat"],
+              models: { catalog: false, manual: true },
+              credentialSlots: [
+                { key: "apiKey", required: true },
+                { key: "orgId", required: false },
+              ],
+              connectForm: { fields: [] },
+            },
+            {
+              id: "optional-only",
+              displayName: { message: "provider.optionalDisplayName" },
+              icon: { type: "file", path: "icon.svg" },
+              capabilities: ["chat"],
+              models: { catalog: false, manual: true },
+              credentialSlots: [{ key: "apiKey", required: false }],
+              connectForm: { fields: [] },
+            },
+          ],
+        },
+      },
+      files: {
+        "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+        "index.mjs": `export function activate() { throw new Error("must not activate"); }`,
+      },
+    });
+
+    const manager = createHostExtensionManager({ spiritDataDir });
+    await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+    const { store } = createMemoryKeyringStore();
+    const registry = new ProviderHostRegistry({
+      spiritDataDir,
+      extensionManager: manager,
+      keyringStore: store,
+      env: {},
+    });
+
+    const config: ExtensionSpiritConfigCore = {
+      schemaVersion: 1,
+      providers: [
+        {
+          id: "missing-key",
+          extensionId: "built-in/creds-demo",
+          provider: "required-cred",
+          config: {},
+          models: [{ name: "m1" }],
+        },
+        {
+          id: "has-key",
+          extensionId: "built-in/creds-demo",
+          provider: "required-cred",
+          config: {},
+          credentials: { apiKey: { value: "secret" } },
+          models: [{ name: "m1" }],
+        },
+        {
+          id: "optional-inst",
+          extensionId: "built-in/creds-demo",
+          provider: "optional-only",
+          config: {},
+          models: [{ name: "m1" }],
+        },
+      ],
+    };
+
+    const inspected = await registry.inspectInstances(config);
+    assert.equal(inspected.find((i) => i.id === "missing-key")?.credentialsConfigured, false);
+    assert.equal(inspected.find((i) => i.id === "has-key")?.credentialsConfigured, true);
+    assert.equal(inspected.find((i) => i.id === "optional-inst")?.credentialsConfigured, true);
   } finally {
     await rm(spiritDataDir, { recursive: true, force: true });
     await rm(srcDir, { recursive: true, force: true });

@@ -5,7 +5,7 @@ import type { AgentSideConnection } from "@agentclientprotocol/sdk";
 import type * as schema from "@agentclientprotocol/sdk";
 import type { JsonValue, RuntimePendingApproval } from "@spiritagent/agent-core";
 
-import { handleApprovalRequest } from "../src/permission-bridge.js";
+import { handleApprovalRequest, handleWorkspaceTrustRequest } from "../src/permission-bridge.js";
 import { normalizeModeId, AVAILABLE_MODES } from "../src/types.js";
 
 // --- normalizeModeId ---
@@ -135,4 +135,43 @@ test("handleApprovalRequest: allow-always option requires a remember target", as
     withoutTarget.request?.options.map((option) => option.optionId),
     ["allow", "reject"],
   );
+});
+
+test("handleWorkspaceTrustRequest: maps allow, allow-always, reject, and cancelled", async () => {
+  const payload = {
+    workspaceRoot: "/tmp/ws",
+    contentHash: "abc123",
+    hashChanged: false,
+    hooks: [
+      { event: "SessionStart", command: "echo hi", resolvedPath: "/tmp/ws/.spirit/hooks.json" },
+    ],
+  };
+
+  const allowOnce = await handleWorkspaceTrustRequest(
+    stubConnection({ outcome: { outcome: "selected", optionId: "allow" } }),
+    "sess_1",
+    payload,
+  );
+  assert.equal(allowOnce, "allowOnce");
+
+  const alwaysTrust = await handleWorkspaceTrustRequest(
+    stubConnection({ outcome: { outcome: "selected", optionId: "allow-always" } }),
+    "sess_1",
+    payload,
+  );
+  assert.equal(alwaysTrust, "alwaysTrust");
+
+  const deny = await handleWorkspaceTrustRequest(
+    stubConnection({ outcome: { outcome: "selected", optionId: "reject" } }),
+    "sess_1",
+    payload,
+  );
+  assert.equal(deny, "deny");
+
+  const cancelled = await handleWorkspaceTrustRequest(
+    stubConnection({ outcome: { outcome: "cancelled" } }),
+    "sess_1",
+    payload,
+  );
+  assert.equal(cancelled, "deny");
 });

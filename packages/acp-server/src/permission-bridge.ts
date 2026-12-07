@@ -8,6 +8,15 @@ import type * as schema from "@agentclientprotocol/sdk";
 import { mapToolNameToKind } from "./tool-call-mapper.js";
 import { buildApprovalPromptText } from "./approval-text.js";
 
+export interface WorkspaceTrustRequestPayload {
+  workspaceRoot: string;
+  contentHash: string;
+  hashChanged: boolean;
+  hooks: Array<{ event: string; command: string; resolvedPath: string }>;
+}
+
+export type WorkspaceTrustDecision = "allowOnce" | "deny" | "alwaysTrust";
+
 /**
  * Handles a runtime approval request by asking the ACP client for permission.
  *
@@ -94,6 +103,60 @@ export async function handleQuestionsRequest(
   } catch (error) {
     console.error("[acp-server] Questionnaire request failed:", error);
     return false;
+  }
+}
+
+/**
+ * Bridges a Daemon `workspace.trustRequested` prompt (workspace hooks trust) to ACP
+ * `requestPermission` so hooks execute safely with explicit user consent.
+ */
+export async function handleWorkspaceTrustRequest(
+  connection: AgentSideConnection,
+  sessionId: string,
+  request: WorkspaceTrustRequestPayload,
+): Promise<WorkspaceTrustDecision> {
+  try {
+    const hookLines = request.hooks.map((hook) => `- [${hook.event}] ${hook.command}`).join("\n");
+    const header = request.hashChanged
+      ? `Workspace hooks in ${request.workspaceRoot} changed and require trust approval:`
+      : `Workspace hooks in ${request.workspaceRoot} require trust approval:`;
+    const body = hookLines ? `${header}\n${hookLines}` : header;
+
+    const response = await connection.requestPermission({
+      sessionId,
+      toolCall: {
+        toolCallId: `trust_${Date.now()}`,
+        title: "Trust Workspace Hooks",
+        kind: "execute",
+        status: "pending",
+        content: [
+          {
+            type: "content",
+            content: { type: "text", text: body },
+          },
+        ],
+      },
+      options: [
+        { optionId: "allow", name: "Allow Once", kind: "allow_once" },
+        { optionId: "allow-always", name: "Always Trust", kind: "allow_always" },
+        { optionId: "reject", name: "Deny", kind: "reject_once" },
+      ],
+    });
+
+    if (response.outcome.outcome === "cancelled") {
+      return "deny";
+    }
+    switch (response.outcome.optionId) {
+      case "allow":
+        return "allowOnce";
+      case "allow-always":
+        return "alwaysTrust";
+      default:
+        return "deny";
+    }
+  } catch (error) {
+    console.error("[acp-server] Workspace trust request failed:", error);
+    return "deny";
   }
 }
 

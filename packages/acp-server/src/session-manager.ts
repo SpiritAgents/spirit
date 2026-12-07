@@ -1,268 +1,431 @@
+import { randomUUID } from "node:crypto";
 import path from "node:path";
-import {
-  buildParentSubagentToolResultText,
-  createToolExecutionTextOutput,
-  isBackgroundTaskTerminal,
-  type JsonValue,
-  type RuntimeEvent,
-  type AgentMode,
-  type LlmActiveSkill,
-  type RuntimePendingApproval,
-  type RuntimePendingQuestions,
+
+import type {
+  AgentMode,
+  BackgroundTaskNotification,
+  BackgroundTaskRecord,
+  JsonValue,
+  LlmActiveSkill,
+  LlmEnabledSkillCatalogEntry,
+  LlmMessage,
+  RuntimeApprovalDecision,
+  RuntimeEvent,
+  RuntimePendingApproval,
+  RuntimePendingQuestions,
 } from "@spiritagent/agent-core";
 import {
-  createBackgroundTaskOwner,
-  createSessionId,
-  isBackgroundTaskOwnerAlive,
-  isSessionId,
-  resolveSessionTranscriptFilePath,
-  type BackgroundTaskOwner,
-} from "@spiritagent/sessions";
-import { SessionBackgroundTaskStore } from "@spiritagent/sessions/store/background-task-store";
-import { acquireRuntimeSessionLease } from "@spiritagent/sessions/store/runtime-session-lease";
-import { openSessionStore } from "@spiritagent/sessions/store/session-store";
-import { createSubagentWorkspaceBootstrap } from "@spiritagent/workspace";
-import { isEmptyModelRef, modelRefKey, modelRefsEqual, type ModelRef } from "@spiritagent/config";
-import { listResolvedSubagentModelSelectors } from "@spiritagent/provider-host";
-import { createEmbeddedAcpProviderHost, readAcpConfigMode } from "./provider-host.js";
-import type { AcpServerConfig, AcpSessionState } from "./types.js";
-import { AVAILABLE_MODES, normalizeModeId } from "./types.js";
-import { createAcpRuntime, type AcpRuntimeResult } from "./runtime-factory.js";
+  RUNTIME_EVENT,
+  SESSION_ABORT,
+  SESSION_ATTACH,
+  SESSION_CREATE,
+  SESSION_DETACH,
+  SESSION_EXPORT_ARCHIVE,
+  SESSION_REPLY_PENDING_APPROVAL,
+  SESSION_REPLY_PENDING_QUESTIONS,
+  SESSION_REPLY_TRUST,
+  SESSION_RUN_SESSION_START,
+  SESSION_SET_MODE,
+  SESSION_SNAPSHOT,
+  SESSION_SUBMIT_USER_TURN,
+  SESSION_TURN_FINISHED,
+  WORKSPACE_TRUST_REQUESTED,
+  type JsonRpcNotification,
+  type SessionAttachResult,
+  type SessionInfo,
+  type SessionTurnFinishedParams,
+} from "@spiritagent/server";
 
-type StopReason = "end_turn" | "refusal" | "cancelled";
-type EventSink = (sessionId: string, event: RuntimeEvent<JsonValue>) => void;
-interface SessionSummary {
+import { AcpDaemonConnection } from "./daemon-client.js";
+import type { ServerRpcClient } from "@spiritagent/server/client";
+import type { WorkspaceTrustDecision, WorkspaceTrustRequestPayload } from "./permission-bridge.js";
+import { extractEnabledSkillCatalog, type DaemonCliMetadataSkillResponse } from "./skill-bridge.js";
+import {
+  AVAILABLE_MODES,
+  normalizeModeId,
+  type AcpServerConfig,
+  type AcpSessionState,
+} from "./types.js";
+
+export type StopReason = "end_turn" | "refusal" | "cancelled";
+export type EventSink = (sessionId: string, event: RuntimeEvent<JsonValue>) => void;
+export type TrustRequestSink = (
+  sessionId: string,
+  requestId: string,
+  request: WorkspaceTrustRequestPayload,
+) => void;
+
+export interface SessionSummary {
   sessionId: string;
-  sessionKind?: "default" | "dream-collector" | "subagent";
-  subagentOrigin?: import("@spiritagent/agent-core").SubagentSessionOrigin;
-  workLocation: import("@spiritagent/api/work-location").WorkLocationKind;
-  worktreePath?: string;
-  worktreeBranch?: string;
+  workspaceRoot: string;
   currentMode: AgentMode;
   modes: typeof AVAILABLE_MODES;
-  enabledSkillCatalog: AcpSessionState["enabledSkillCatalog"];
+  enabledSkillCatalog: LlmEnabledSkillCatalogEntry[];
 }
-interface LiveSession extends AcpSessionState {
-  result: AcpRuntimeResult;
-  agentWriter?: {
-    ownerSessionId: string;
-    toolCallId: string;
-    context: import("@spiritagent/agent-core").SubagentSessionExecutionRequest["context"];
-    onEvent: EventSink;
-    blocked: boolean;
-  };
-  operations: Promise<void>;
-  pump: NodeJS.Timeout;
-  polling: boolean;
-  closing: boolean;
-  turnActive: boolean;
-  generation: number;
-  waiter?: { resolve(value: StopReason): void; reject(error: unknown): void } | undefined;
+
+export interface LoadedSessionState extends SessionSummary {
+  history: LlmMessage[];
+  backgroundTasks: BackgroundTaskRecord[];
+  backgroundTaskNotifications: BackgroundTaskNotification[];
+}
+
+interface DaemonSnapshotLike {
+  isBusy?: boolean;
+  currentPendingApproval?: RuntimePendingApproval<JsonValue>;
+  currentPendingQuestions?: RuntimePendingQuestions<JsonValue>;
+  backgroundTasks?: BackgroundTaskRecord[];
+  backgroundTaskNotifications?: BackgroundTaskNotification[];
+}
+
+function isAttachedBusy(attached: SessionAttachResult): boolean {
+  const snapshot = attached.snapshot as DaemonSnapshotLike | undefined;
+  return Boolean(attached.session.isBusy || snapshot?.isBusy);
+}
+
+interface TrackedSession extends AcpSessionState {
   onEvent: EventSink;
-  reportedApproval?: RuntimePendingApproval<JsonValue> | undefined;
-  reportedQuestions?: RuntimePendingQuestions<JsonValue> | undefined;
-  lastTurnResult?: { assistantText?: string; error?: string };
+  onTrustRequest?: TrustRequestSink;
+  generation: number;
+  turnActive: boolean;
+  closing: boolean;
+  closingPromise?: Promise<void> | undefined;
+  pendingAbort?: Promise<void> | undefined;
+  pendingSubmit?: Promise<unknown> | undefined;
+  needsReattach: boolean;
+  waiter?:
+    | {
+        generation: number;
+        clientTurnId: string;
+        resolve: (reason: StopReason) => void;
+        reject: (error: unknown) => void;
+      }
+    | undefined;
+  seenApprovalRequestIds: Set<string>;
+  seenQuestionRequestIds: Set<string>;
+  seenTrustRequestIds: Set<string>;
 }
 
-interface CreateAcpSessionOptions {
-  sessionId?: string;
-  sessionKind?: "default" | "dream-collector" | "subagent";
-  subagentOrigin?: import("@spiritagent/agent-core").SubagentSessionOrigin;
-  modelRef?: import("@spiritagent/config").ModelRef;
-}
-
-/** Owns ACP session lifetimes independently of individual prompt requests. */
+/**
+ * Thin ACP session manager backed by Spirit Server Daemon over WebSocket JSON-RPC.
+ * Owns only client-side session tracking, prompt waiters, and notification routing.
+ */
 export class SessionManager {
-  private readonly sessions = new Map<string, LiveSession>();
+  private readonly daemon: AcpDaemonConnection;
+  private readonly ownsDaemon: boolean;
+  private readonly sessions = new Map<string, TrackedSession>();
+  private readonly creating = new Set<Promise<unknown>>();
   private readonly openings = new Map<
     string,
-    { workspaceRoot: string; promise: Promise<SessionSummary> }
+    { workspaceRoot: string; promise: Promise<LoadedSessionState> }
   >();
-  private owner: Promise<BackgroundTaskOwner> | undefined;
+  private readonly unsubscribeNotification: () => void;
+  private readonly unsubscribeDisconnect: () => void;
+  private readonly unsubscribeConnected: () => void;
   private shuttingDown = false;
 
-  constructor(private readonly globalConfig: AcpServerConfig) {}
+  constructor(
+    private readonly globalConfig: AcpServerConfig,
+    daemon?: AcpDaemonConnection,
+  ) {
+    this.ownsDaemon = daemon === undefined;
+    this.daemon =
+      daemon ??
+      new AcpDaemonConnection({
+        dataDir: globalConfig.spiritDataDir,
+        workspaceRoot: globalConfig.workspaceRoot,
+      });
+    this.unsubscribeNotification = this.daemon.onNotification((notification) => {
+      this.handleNotification(notification);
+    });
+    this.unsubscribeDisconnect = this.daemon.onDisconnect((error) => {
+      this.handleDisconnect(error);
+    });
+    this.unsubscribeConnected = this.daemon.onConnected((client) => this.reattachSessions(client));
+  }
 
   async createSession(
     workspaceRoot: string,
     onEvent: EventSink,
     initialMode: AgentMode = "agent",
-    options: CreateAcpSessionOptions = {},
-  ) {
-    return this.openSession(
-      options.sessionId?.trim() || createSessionId(),
+    options?: {
+      onTrustRequest?: TrustRequestSink;
+    },
+  ): Promise<SessionSummary> {
+    if (this.shuttingDown) {
+      throw new Error("ACP host is shutting down.");
+    }
+    const task = this.doCreateSession(workspaceRoot, onEvent, initialMode, options).finally(() => {
+      this.creating.delete(task);
+    });
+    this.creating.add(task);
+    return task;
+  }
+
+  private async doCreateSession(
+    workspaceRoot: string,
+    onEvent: EventSink,
+    initialMode: AgentMode,
+    options?: {
+      onTrustRequest?: TrustRequestSink;
+    },
+  ): Promise<SessionSummary> {
+    const info = await this.daemon.call<SessionInfo>(SESSION_CREATE, {
       workspaceRoot,
+      agentMode: initialMode,
+      requireConfiguredModel: true,
+    });
+    let attached: SessionAttachResult;
+    try {
+      attached = await this.daemon.call<SessionAttachResult>(SESSION_ATTACH, {
+        sessionId: info.sessionId,
+      });
+    } catch (error) {
+      await this.daemon
+        .call(SESSION_DETACH, { sessionId: info.sessionId, closeIfUnattached: true })
+        .catch(() => {});
+      throw error;
+    }
+    const tracked: TrackedSession = {
+      sessionId: attached.session.sessionId,
+      workspaceRoot: attached.session.workspaceRoot,
+      currentMode: attached.session.agentMode,
+      enabledSkillCatalog: [],
       onEvent,
-      initialMode,
-      false,
-      options,
+      ...(options?.onTrustRequest ? { onTrustRequest: options.onTrustRequest } : {}),
+      generation: 0,
+      turnActive: isAttachedBusy(attached),
+      closing: false,
+      needsReattach: false,
+      seenApprovalRequestIds: new Set(),
+      seenQuestionRequestIds: new Set(),
+      seenTrustRequestIds: new Set(),
+    };
+    this.sessions.set(tracked.sessionId, tracked);
+    if (this.shuttingDown) {
+      throw new Error("ACP host is shutting down.");
+    }
+    tracked.enabledSkillCatalog = await this.loadSkillCatalog(
+      attached.session.workspaceRoot,
+      attached.session.agentMode,
     );
+    if (this.shuttingDown) {
+      throw new Error("ACP host is shutting down.");
+    }
+    this.inspectSnapshotInteractions(tracked, attached.snapshot as DaemonSnapshotLike | undefined);
+    return this.summary(tracked);
   }
 
   async loadSession(
     sessionId: string,
     workspaceRoot: string,
     onEvent: EventSink,
-    adoptStoredWorkspace = false,
-  ): Promise<SessionSummary> {
-    if (!isSessionId(sessionId)) throw new Error("Invalid ACP session ID.");
-    const live = this.sessions.get(sessionId);
-    if (live) {
-      if (adoptStoredWorkspace) return this.summary(live);
-      if (path.resolve(live.workspaceRoot) !== path.resolve(workspaceRoot))
-        throw new Error("Session workspace mismatch.");
-      return this.summary(live);
+    options?: {
+      onTrustRequest?: TrustRequestSink;
+    },
+  ): Promise<LoadedSessionState> {
+    if (this.shuttingDown) {
+      throw new Error("ACP host is shutting down.");
     }
-    return this.openSession(
-      sessionId,
-      workspaceRoot,
-      onEvent,
-      "agent",
-      true,
-      {},
-      adoptStoredWorkspace,
-    );
-  }
-
-  private async openSession(
-    sessionId: string,
-    workspaceRoot: string,
-    onEvent: EventSink,
-    mode: AgentMode,
-    requireExisting: boolean,
-    options: CreateAcpSessionOptions = {},
-    adoptStoredWorkspace = false,
-  ): Promise<SessionSummary> {
-    if (this.shuttingDown) throw new Error("ACP host is shutting down.");
+    const closing = this.sessions.get(sessionId);
+    if (closing?.closingPromise) {
+      await closing.closingPromise.catch(() => {});
+      if (this.shuttingDown) {
+        throw new Error("ACP host is shutting down.");
+      }
+    }
+    const live = this.sessions.get(sessionId);
+    if (live && !live.closing) {
+      if (path.resolve(live.workspaceRoot) !== path.resolve(workspaceRoot)) {
+        throw new Error("The stored session belongs to a different workspace.");
+      }
+      return this.fetchLoadedState(live);
+    }
     const opening = this.openings.get(sessionId);
     if (opening) {
-      if (adoptStoredWorkspace) return opening.promise;
-      if (path.resolve(opening.workspaceRoot) !== path.resolve(workspaceRoot))
-        throw new Error("Session workspace mismatch.");
+      if (path.resolve(opening.workspaceRoot) !== path.resolve(workspaceRoot)) {
+        throw new Error("The stored session belongs to a different workspace.");
+      }
       return opening.promise;
     }
-    const promise = this.initializeSession(
-      sessionId,
-      workspaceRoot,
-      onEvent,
-      mode,
-      requireExisting,
-      options,
-      adoptStoredWorkspace,
-    ).finally(() => this.openings.delete(sessionId));
+    const promise = this.openExistingSession(sessionId, workspaceRoot, onEvent, options).finally(
+      () => {
+        this.openings.delete(sessionId);
+      },
+    );
     this.openings.set(sessionId, { workspaceRoot, promise });
     return promise;
   }
 
-  private async initializeSession(
+  private async openExistingSession(
     sessionId: string,
     workspaceRoot: string,
     onEvent: EventSink,
-    mode: AgentMode,
-    requireExisting: boolean,
-    options: CreateAcpSessionOptions = {},
-    adoptStoredWorkspace = false,
-  ): Promise<SessionSummary> {
-    const result = await createAcpRuntime(
-      { ...this.globalConfig, workspaceRoot },
-      (event) => {
-        if (event.kind !== "approval-requested" && event.kind !== "questions-requested")
-          onEvent(sessionId, event);
-      },
-      mode,
+    options?: { onTrustRequest?: TrustRequestSink },
+  ): Promise<LoadedSessionState> {
+    const info = await this.daemon.call<SessionInfo>(SESSION_CREATE, {
       sessionId,
-      {
-        taskOwner: await (this.owner ??= createBackgroundTaskOwner(
-          this.globalConfig.spiritDataDir,
-        )),
-        requireExisting,
-        adoptStoredWorkspace,
-        subagentSessionDelegate: {
-          execute: (request: import("@spiritagent/agent-core").SubagentSessionExecutionRequest) =>
-            this.delegateSubagentTurn(sessionId, request),
-        },
-        ...(options.sessionKind ? { sessionKind: options.sessionKind } : {}),
-        ...(options.subagentOrigin ? { subagentOrigin: options.subagentOrigin } : {}),
-        ...(options.modelRef ? { modelRef: options.modelRef } : {}),
-      },
-    );
-    const session: LiveSession = {
-      sessionId,
-      runtime: result.runtime,
-      toolExecutor: result.toolExecutor,
-      result,
-      workspaceRoot: result.workspaceRoot,
-      workLocation: result.workLocation,
-      ...(result.worktreePath ? { worktreePath: result.worktreePath } : {}),
-      ...(result.worktreeBranch ? { worktreeBranch: result.worktreeBranch } : {}),
-      ...(result.sessionKind ? { sessionKind: result.sessionKind } : {}),
-      ...(result.subagentOrigin ? { subagentOrigin: result.subagentOrigin } : {}),
-      currentMode: result.agentModeSnapshot(),
-      pendingPrompt: null,
-      activeSkills: result.activeSkills,
-      enabledSkillCatalog: result.enabledSkillCatalog,
-      setAgentMode: result.setAgentMode,
-      operations: Promise.resolve(),
-      pump: setInterval(() => this.tick(session), 25),
-      polling: false,
-      closing: false,
-      turnActive: false,
-      generation: 0,
+      workspaceRoot,
+      requireExisting: true,
+      requireConfiguredModel: true,
+    });
+    let attached: SessionAttachResult;
+    try {
+      attached = await this.daemon.call<SessionAttachResult>(SESSION_ATTACH, {
+        sessionId: info.sessionId,
+      });
+    } catch (error) {
+      await this.daemon
+        .call(SESSION_DETACH, { sessionId: info.sessionId, closeIfUnattached: true })
+        .catch(() => {});
+      throw error;
+    }
+    const tracked: TrackedSession = {
+      sessionId: attached.session.sessionId,
+      workspaceRoot: attached.session.workspaceRoot,
+      currentMode: attached.session.agentMode,
+      enabledSkillCatalog: [],
       onEvent,
+      ...(options?.onTrustRequest ? { onTrustRequest: options.onTrustRequest } : {}),
+      generation: 0,
+      turnActive: isAttachedBusy(attached),
+      closing: false,
+      needsReattach: false,
+      seenApprovalRequestIds: new Set(),
+      seenQuestionRequestIds: new Set(),
+      seenTrustRequestIds: new Set(),
     };
-    session.pump.unref();
-    this.sessions.set(sessionId, session);
-    return this.summary(session);
+    this.sessions.set(tracked.sessionId, tracked);
+    if (this.shuttingDown) {
+      throw new Error("ACP host is shutting down.");
+    }
+    tracked.enabledSkillCatalog = await this.loadSkillCatalog(
+      attached.session.workspaceRoot,
+      attached.session.agentMode,
+    );
+    if (this.shuttingDown) {
+      throw new Error("ACP host is shutting down.");
+    }
+    const loaded = await this.fetchLoadedState(
+      tracked,
+      attached.snapshot as DaemonSnapshotLike | undefined,
+    );
+    this.inspectSnapshotInteractions(tracked, attached.snapshot as DaemonSnapshotLike | undefined);
+    return loaded;
   }
 
-  private summary(session: LiveSession) {
+  private async fetchLoadedState(
+    tracked: TrackedSession,
+    existingSnapshot?: DaemonSnapshotLike,
+  ): Promise<LoadedSessionState> {
+    const snapshot =
+      existingSnapshot ??
+      (
+        await this.daemon.call<{ snapshot?: DaemonSnapshotLike }>("session.poll", {
+          sessionId: tracked.sessionId,
+        })
+      )?.snapshot ??
+      {};
+    const exported = await this.daemon.call<{ llmHistory?: LlmMessage[] }>(SESSION_EXPORT_ARCHIVE, {
+      sessionId: tracked.sessionId,
+      messages: [],
+      assistantAux: [],
+    });
     return {
-      sessionId: session.sessionId,
-      workLocation: session.workLocation,
-      ...(session.worktreePath ? { worktreePath: session.worktreePath } : {}),
-      ...(session.worktreeBranch ? { worktreeBranch: session.worktreeBranch } : {}),
-      ...(session.sessionKind ? { sessionKind: session.sessionKind } : {}),
-      ...(session.subagentOrigin ? { subagentOrigin: session.subagentOrigin } : {}),
-      modes: AVAILABLE_MODES,
-      currentMode: session.currentMode,
-      enabledSkillCatalog: session.enabledSkillCatalog,
+      ...this.summary(tracked),
+      history: Array.isArray(exported?.llmHistory) ? exported.llmHistory : [],
+      backgroundTasks: Array.isArray(snapshot.backgroundTasks) ? snapshot.backgroundTasks : [],
+      backgroundTaskNotifications: Array.isArray(snapshot.backgroundTaskNotifications)
+        ? snapshot.backgroundTaskNotifications
+        : [],
     };
+  }
+
+  async runSessionStartHook(sessionId: string, source: "startup" | "resume"): Promise<void> {
+    const session = this.sessions.get(sessionId);
+    if (!session || session.closing || this.shuttingDown) {
+      return;
+    }
+    await this.daemon
+      .call(SESSION_RUN_SESSION_START, { sessionId, source })
+      .catch((error: unknown) => {
+        console.error(`[acp-server] sessionStart ${source} hook failed:`, error);
+      });
+  }
+
+  private async loadSkillCatalog(
+    workspaceRoot: string,
+    agentMode: AgentMode,
+    client?: ServerRpcClient,
+  ): Promise<LlmEnabledSkillCatalogEntry[]> {
+    try {
+      const metadata = client
+        ? await client.call<DaemonCliMetadataSkillResponse>("host.loadCliMetadata", {
+            workspaceRoot,
+            agentMode,
+          })
+        : await this.daemon.call<DaemonCliMetadataSkillResponse>("host.loadCliMetadata", {
+            workspaceRoot,
+            agentMode,
+          });
+      return extractEnabledSkillCatalog(metadata);
+    } catch (error) {
+      console.error("[acp-server] Failed to load skill catalog from daemon:", error);
+      return [];
+    }
+  }
+
+  async resolveActiveSkill(
+    sessionId: string,
+    entry: LlmEnabledSkillCatalogEntry,
+  ): Promise<LlmActiveSkill> {
+    const session = this.requireSession(sessionId);
+    return this.daemon.call<LlmActiveSkill>("host.resolveActiveSkill", {
+      workspaceRoot: session.workspaceRoot,
+      skill: {
+        id: entry.id,
+        name: entry.name,
+        path: entry.path,
+      },
+    });
   }
 
   getSession(sessionId: string): AcpSessionState | undefined {
-    return this.sessions.get(sessionId);
+    const session = this.sessions.get(sessionId);
+    return session && !session.closing ? session : undefined;
   }
 
   requireSession(sessionId: string): AcpSessionState {
     const session = this.sessions.get(sessionId);
-    if (!session || session.closing) throw new Error(`Session ${sessionId} not found`);
+    if (!session || session.closing) {
+      throw new Error(`Session ${sessionId} not found`);
+    }
     return session;
   }
 
-  async withSession<T>(
-    sessionId: string,
-    action: (session: AcpSessionState) => Promise<T>,
-  ): Promise<T> {
-    const session = this.sessions.get(sessionId);
-    if (!session || session.closing) throw new Error(`Session ${sessionId} not found`);
-    return this.serialize(session, () => action(session));
-  }
-
-  private serialize<T>(
-    session: LiveSession,
-    action: () => Promise<T>,
-    allowClosing = false,
-  ): Promise<T> {
-    const guarded = async () => {
-      if (session.closing && !allowClosing) throw new Error("Session is closing.");
-      return action();
-    };
-    const operation = session.operations.then(guarded, guarded);
-    session.operations = operation.then(
-      () => {},
-      () => {},
-    );
-    return operation;
+  private abortRemote(session: TrackedSession, client?: ServerRpcClient): Promise<void> {
+    const previous = session.pendingAbort ?? Promise.resolve();
+    const pendingSubmit = session.pendingSubmit;
+    let abortCall!: Promise<void>;
+    abortCall = previous
+      .catch(() => {})
+      .then(async () => {
+        if (pendingSubmit) {
+          await pendingSubmit.catch(() => {});
+        }
+        if (client) {
+          await client.call(SESSION_ABORT, { sessionId: session.sessionId });
+        } else {
+          await this.daemon.call(SESSION_ABORT, { sessionId: session.sessionId });
+        }
+        session.turnActive = false;
+      })
+      .finally(() => {
+        if (session.pendingAbort === abortCall) {
+          session.pendingAbort = undefined;
+        }
+      });
+    session.pendingAbort = abortCall;
+    return abortCall;
   }
 
   async runPrompt(
@@ -270,426 +433,461 @@ export class SessionManager {
     text: string,
     images: string[],
     skills: LlmActiveSkill[],
-    beforeStart?: () => Promise<void>,
   ): Promise<StopReason> {
     const session = this.sessions.get(sessionId);
-    if (!session || session.closing) throw new Error(`Session ${sessionId} not found`);
-    this.cancel(sessionId, { preserveAgentWriter: true });
-    const generation = session.generation;
-    delete session.lastTurnResult;
-    session.pendingPrompt = new AbortController();
-    const completed = new Promise<StopReason>((resolve, reject) => {
-      session.waiter = { resolve, reject };
-    });
-    try {
-      await this.serialize(session, async () => {
-        await beforeStart?.();
-        if (generation !== session.generation) return;
-        session.turnActive = true;
-        await session.runtime.startUserTurnStreaming(text, images, [], skills);
-      });
-    } catch (error) {
-      if (generation === session.generation) {
-        session.waiter?.reject(error);
-        session.waiter = undefined;
-        session.turnActive = false;
-      }
+    if (!session || session.closing) {
+      throw new Error(`Session ${sessionId} not found`);
     }
+
+    if (session.pendingAbort) {
+      // A prior `cancel()` already sent `session.abort`; wait for its reply (and preceding
+      // `cancelled` notification) before checking whether the daemon turn is still active.
+      await session.pendingAbort.catch(() => {});
+    }
+
+    const client = await this.daemon.ensureConnected();
+    if (session.pendingAbort) {
+      await session.pendingAbort.catch(() => {});
+    }
+    if (session.closing || this.sessions.get(sessionId) !== session) {
+      throw new Error(`Session ${sessionId} not found`);
+    }
+    if (!client.isConnected()) {
+      throw new Error("ACP daemon connection dropped before prompt submission.");
+    }
+
+    session.generation += 1;
+    const generation = session.generation;
+    if (session.waiter) {
+      session.waiter.resolve("cancelled");
+      session.waiter = undefined;
+    }
+
+    if (session.turnActive) {
+      // Daemon broadcasts `session.turnFinished("cancelled")` before replying to `session.abort`,
+      // so awaiting abort ensures the cancelled notification settles before the next waiter registers.
+      await this.abortRemote(session, client);
+    }
+    if (session.closing || session.generation !== generation) {
+      return "cancelled";
+    }
+    if (this.sessions.get(sessionId) !== session) {
+      throw new Error(`Session ${sessionId} not found`);
+    }
+
+    let resolveWaiter!: (reason: StopReason) => void;
+    let rejectWaiter!: (error: unknown) => void;
+    const completed = new Promise<StopReason>((resolve, reject) => {
+      resolveWaiter = resolve;
+      rejectWaiter = reject;
+    });
+    // Suppress unhandledRejection if `handleDisconnect` rejects `completed` while
+    // `SESSION_SUBMIT_USER_TURN` is still in flight and also rejects.
+    completed.catch(() => {});
+    const clientTurnId = randomUUID();
+    const waiter = {
+      generation,
+      clientTurnId,
+      resolve: resolveWaiter,
+      reject: rejectWaiter,
+    };
+    session.waiter = waiter;
+    session.turnActive = true;
+
+    let submitPromise!: Promise<unknown>;
+    submitPromise = client
+      .call(SESSION_SUBMIT_USER_TURN, {
+        sessionId,
+        text,
+        clientTurnId,
+        ...(images.length > 0 ? { explicitImages: images } : {}),
+        ...(skills.length > 0 ? { activeSkills: skills } : {}),
+      })
+      .finally(() => {
+        if (session.pendingSubmit === submitPromise) {
+          session.pendingSubmit = undefined;
+        }
+      });
+    session.pendingSubmit = submitPromise;
+
+    try {
+      await submitPromise;
+    } catch (error) {
+      if (session.waiter === waiter) {
+        session.waiter = undefined;
+        if (client.isConnected()) {
+          session.turnActive = false;
+        }
+      }
+      throw error;
+    }
+
     return completed;
   }
 
-  cancel(sessionId: string, options: { preserveAgentWriter?: boolean } = {}): void {
+  async cancel(sessionId: string): Promise<void> {
     const session = this.sessions.get(sessionId);
-    if (!session) return;
+    if (!session) {
+      return;
+    }
     session.generation += 1;
-    if (!options.preserveAgentWriter) delete session.agentWriter;
-    session.pendingPrompt?.abort();
-    session.pendingPrompt = null;
-    session.runtime.abort();
-    session.turnActive = false;
-    session.waiter?.resolve("cancelled");
-    session.waiter = undefined;
-  }
-
-  private tick(session: LiveSession): void {
-    if (session.closing) return;
-    // Input delivery must remain live even when poll awaits an early tool decision.
-    // The runtime selects one pending child, so concurrent children cannot cross-apply replies.
-    const approval = session.runtime.currentPendingApproval();
-    const writer = session.agentWriter;
-    if (approval && approval.request !== session.reportedApproval?.request) {
-      const eventApproval = writer
-        ? {
-            ...approval,
-            subagentSessionId: session.sessionId,
-            subagentTitle: "SubAgent",
-          }
-        : approval;
-      (writer?.onEvent ?? session.onEvent)(writer?.ownerSessionId ?? session.sessionId, {
-        kind: "approval-requested",
-        approval: eventApproval,
-      });
+    if (session.waiter) {
+      session.waiter.resolve("cancelled");
+      session.waiter = undefined;
     }
-    session.reportedApproval = approval;
-    const questions = session.runtime.currentPendingQuestions();
-    if (questions && questions.request !== session.reportedQuestions?.request) {
-      (writer?.onEvent ?? session.onEvent)(writer?.ownerSessionId ?? session.sessionId, {
-        kind: "questions-requested",
-        questions,
-      });
-    }
-    session.reportedQuestions = questions;
-    const blocked = Boolean(approval || questions);
-    if (writer && writer.blocked !== blocked) {
-      writer.blocked = blocked;
-      void writer.context.update({}, blocked ? "blocked" : "running").catch((error: unknown) => {
-        session.onEvent(session.sessionId, {
-          kind: "background-task-error",
-          error: error instanceof Error ? error.message : String(error),
-        });
-      });
-    }
-    if (session.polling) return;
-    session.polling = true;
-    const generation = session.generation;
-    void this.serialize(
-      session,
-      async () => {
-        if (session.closing) return;
-        await session.runtime.poll({ allowBackgroundWakeup: false });
-        if (generation !== session.generation) return;
-        session.runtime.handleStreamStallTimeout();
-        const result = session.runtime.takeCompletedTurnResult();
-        if (result?.kind === "completed" || result?.kind === "failed") {
-          await session.result.persist();
-          if (generation !== session.generation) return;
-          session.lastTurnResult =
-            result.kind === "completed"
-              ? { assistantText: result.assistantText }
-              : { error: result.error };
-          session.turnActive = false;
-          session.pendingPrompt = null;
-          session.waiter?.resolve(result.kind === "completed" ? "end_turn" : "refusal");
-          session.waiter = undefined;
-        }
-        if (
-          !session.turnActive &&
-          !session.waiter &&
-          session.runtime.hasPendingBackgroundTaskNotifications()
-        ) {
-          session.turnActive = await session.runtime.resumeBackgroundTaskNotifications();
-        }
-        session.runtime.drainEvents();
-        session.runtime.drainActiveChildSessionEvents();
-      },
-      true,
-    )
-      .catch((error: unknown) => {
-        if (generation === session.generation) {
-          session.waiter?.reject(error);
-          session.waiter = undefined;
-          session.turnActive = false;
-          session.runtime.abort();
-        }
-        session.onEvent(session.sessionId, {
-          kind: "background-task-error",
-          error: error instanceof Error ? error.message : String(error),
-        });
-      })
-      .finally(() => {
-        session.polling = false;
-      });
-  }
-
-  async delegateSubagentTurn(
-    parentSessionId: string,
-    request: import("@spiritagent/agent-core").SubagentSessionExecutionRequest,
-  ): Promise<import("@spiritagent/agent-core").SessionTaskResult> {
-    const parent = this.sessions.get(parentSessionId);
-    if (!parent || parent.closing) throw new Error(`Session ${parentSessionId} not found`);
-    if (!request.sessionId && parent.sessionKind === "subagent") {
-      throw new Error("Nested subagents are not supported.");
-    }
-    const configMode = await readAcpConfigMode(this.globalConfig.spiritDataDir);
-    const extConfig = configMode.kind === "extension" ? configMode.config : undefined;
-    let selectedModel: ModelRef | undefined;
-    if (request.model !== undefined) {
-      if (!extConfig) {
-        throw new Error(`Invalid subagent model selector: ${request.model}`);
-      }
-      const embedded = createEmbeddedAcpProviderHost(this.globalConfig.spiritDataDir);
-      try {
-        const inspected = await embedded.registry.inspectInstances(extConfig);
-        const allowedSelectors = await listResolvedSubagentModelSelectors(
-          inspected.map((inst) => ({
-            id: inst.id,
-            enabled: inst.enabled,
-            status: inst.status,
-            models: inst.models.map((m) => m.selection),
-          })),
-          embedded.registry.archive,
-        );
-        const normalized = request.model.trim();
-        if (!allowedSelectors.includes(normalized)) {
-          throw new Error(`Invalid subagent model selector: ${request.model}`);
-        }
-        const sepIdx = normalized.indexOf("::");
-        selectedModel = {
-          providerId: normalized.slice(0, sepIdx),
-          name: normalized.slice(sepIdx + 2),
-        };
-      } finally {
-        await embedded.dispose();
-      }
-    }
-    const inheritedModel = request.sessionId
-      ? undefined
-      : (selectedModel ?? parent.result.modelRef ?? extConfig?.activeModel);
-    const target = request.sessionId
-      ? await this.loadSession(request.sessionId, parent.workspaceRoot, parent.onEvent, true)
-      : await this.createSession(parent.workspaceRoot, parent.onEvent, parent.currentMode, {
-          sessionKind: "subagent",
-          subagentOrigin: {
-            parentSessionId,
-            parentToolCallId: request.parentToolCallId,
-          },
-          ...(inheritedModel ? { modelRef: inheritedModel } : {}),
-        });
-    const session = this.sessions.get(target.sessionId);
-    if (!session || session.closing) throw new Error(`Session ${target.sessionId} not found`);
-    if (session.runtime.hasPendingApproval() || session.runtime.hasPendingQuestions()) {
-      throw new Error("Answer the target session's pending approval or questionnaire first.");
-    }
-    if (session.agentWriter) {
-      throw new Error("The target session is already being prompted by another agent.");
-    }
-    const writer: NonNullable<LiveSession["agentWriter"]> = {
-      ownerSessionId: parentSessionId,
-      toolCallId: request.parentToolCallId,
-      context: request.context,
-      onEvent: parent.onEvent,
-      blocked: false,
-    };
-    session.agentWriter = writer;
-    const cancel = () => this.cancel(target.sessionId, { preserveAgentWriter: true });
-    request.context.signal.addEventListener("abort", cancel, { once: true });
     try {
-      if (session.turnActive || session.waiter) {
-        this.cancel(target.sessionId, { preserveAgentWriter: true });
-        await session.operations;
-      }
-      if (request.sessionId && selectedModel) {
-        const storedModel = session.result.modelRef;
-        if (!storedModel || !modelRefsEqual(storedModel, selectedModel)) {
-          const fresh = await session.result.reconfigure({
-            workspaceRoot: session.workspaceRoot,
-            modelRef: selectedModel,
-          });
-          session.result = fresh;
-          session.toolExecutor = fresh.toolExecutor;
-          session.activeSkills = fresh.activeSkills;
-          session.enabledSkillCatalog = fresh.enabledSkillCatalog;
-          session.setAgentMode = fresh.setAgentMode;
-          await fresh.persist();
-        }
-      }
-      const effectiveModel = session.result.modelRef ?? extConfig?.activeModel;
-      const transcript = resolveSessionTranscriptFilePath(
-        this.globalConfig.spiritDataDir,
-        target.sessionId,
-      );
-      const stopReason = await this.runPrompt(
-        target.sessionId,
-        request.prompt,
-        [],
-        [],
-        async () => {
-          if (request.worktree) {
-            await this.setSessionWorktree(target.sessionId);
-          }
-          await request.context.update({
-            sessionId: target.sessionId,
-            sessionTranscript: transcript,
-            ...(effectiveModel && !isEmptyModelRef(effectiveModel)
-              ? { model: modelRefKey(effectiveModel) }
-              : {}),
-            ...(session.worktreePath ? { worktreePath: session.worktreePath } : {}),
-            ...(session.worktreeBranch ? { worktreeBranch: session.worktreeBranch } : {}),
-          });
-        },
-      );
-      const result = session.lastTurnResult;
-      const failed = stopReason !== "end_turn";
-      const text = result?.assistantText ?? result?.error ?? "The turn was cancelled.";
-      await request.context.update({
-        finalOutputPreview: text.slice(0, 16_384),
-      });
-      await request.context.writeOutput(`\n\nFinal response:\n${text}\n`);
-      return {
-        output: createToolExecutionTextOutput(
-          buildParentSubagentToolResultText(text, failed, target.sessionId, transcript),
-        ),
-        failed,
-      };
-    } finally {
-      request.context.signal.removeEventListener("abort", cancel);
-      if (session.agentWriter === writer) delete session.agentWriter;
-    }
-  }
-
-  delegatedInputSessionId(
-    parentSessionId: string,
-    kind: "approval" | "questions",
-    requestId?: string,
-  ): string | undefined {
-    for (const session of this.sessions.values()) {
-      if (session.agentWriter?.ownerSessionId !== parentSessionId) continue;
-      const pending =
-        kind === "approval"
-          ? session.runtime.currentPendingApproval(requestId)
-          : session.runtime.currentPendingQuestions(requestId);
-      if (pending) return session.sessionId;
-    }
-    return undefined;
-  }
-
-  async setSessionWorktree(sessionId: string): Promise<AcpSessionState> {
-    const session = this.sessions.get(sessionId);
-    if (!session || session.closing) throw new Error(`Session ${sessionId} not found`);
-    if (session.workLocation === "worktree" && session.worktreePath) {
-      return session;
-    }
-    if (session.runtime.isBusy() || session.turnActive) {
-      throw new Error("The target session is busy; wait for the current turn to finish.");
-    }
-    const bootstrap = createSubagentWorkspaceBootstrap({
-      parentWorkspaceRoot: session.workspaceRoot,
-      buildScopedRuntime: async () => ({ toolExecutor: session.toolExecutor }),
-    });
-    const boot = await bootstrap({
-      subagentSessionId: sessionId,
-      task: "Continue session",
-      worktree: true,
-      parentWorkspaceRoot: session.workspaceRoot,
-    });
-    if ("error" in boot) throw new Error(boot.error);
-    if (!boot.worktreePath || !boot.branchName) {
-      await boot.rollback?.();
-      throw new Error("The subagent worktree identity is incomplete.");
-    }
-    const previousRoot = session.workspaceRoot;
-    let switched = false;
-    try {
-      const fresh = await session.result.reconfigure({ workspaceRoot: boot.workspaceRoot });
-      switched = true;
-      session.result = fresh;
-      session.toolExecutor = fresh.toolExecutor;
-      session.activeSkills = fresh.activeSkills;
-      session.enabledSkillCatalog = fresh.enabledSkillCatalog;
-      session.setAgentMode = fresh.setAgentMode;
-      session.workspaceRoot = boot.workspaceRoot;
-      session.workLocation = "worktree";
-      session.worktreePath = boot.worktreePath;
-      session.worktreeBranch = boot.branchName;
-      fresh.workLocation = "worktree";
-      fresh.worktreePath = boot.worktreePath;
-      fresh.worktreeBranch = boot.branchName;
-      await fresh.persist();
-      boot.markStarted?.();
+      await this.abortRemote(session);
     } catch (error) {
-      const cleanup: Promise<unknown>[] = [Promise.resolve(boot.rollback?.())];
-      if (switched) {
-        cleanup.push(
-          session.result.reconfigure({ workspaceRoot: previousRoot }).then((restored) => {
-            session.result = restored;
-            session.toolExecutor = restored.toolExecutor;
-            session.activeSkills = restored.activeSkills;
-            session.enabledSkillCatalog = restored.enabledSkillCatalog;
-            session.setAgentMode = restored.setAgentMode;
-            session.workspaceRoot = previousRoot;
-            session.workLocation = "local";
-            delete session.worktreePath;
-            delete session.worktreeBranch;
-          }),
-        );
-      }
-      const results = await Promise.allSettled(cleanup);
-      const failures = results.flatMap((entry) =>
-        entry.status === "rejected" ? [entry.reason] : [],
-      );
-      if (failures.length) throw new AggregateError([error, ...failures]);
-      throw error;
+      console.error("[acp-server] session.abort failed:", error);
     }
-    return session;
   }
 
   async setSessionMode(sessionId: string, modeId: string): Promise<AgentMode> {
-    return this.withSession(sessionId, async (session) => {
-      const mode = normalizeModeId(modeId);
-      await session.setAgentMode(mode);
-      session.currentMode = mode;
-      return mode;
+    const session = this.sessions.get(sessionId);
+    if (!session || session.closing) {
+      throw new Error(`Session ${sessionId} not found`);
+    }
+    const mode = normalizeModeId(modeId);
+    await this.daemon.call(SESSION_SET_MODE, { sessionId, mode });
+    session.currentMode = mode;
+    session.enabledSkillCatalog = await this.loadSkillCatalog(session.workspaceRoot, mode);
+    return mode;
+  }
+
+  releaseInteractionRequest(
+    sessionId: string,
+    kind: "approval" | "questions" | "trust",
+    requestId: string,
+  ): void {
+    const session = this.sessions.get(sessionId);
+    if (!session) {
+      return;
+    }
+    if (kind === "approval") {
+      session.seenApprovalRequestIds.delete(requestId);
+    } else if (kind === "questions") {
+      session.seenQuestionRequestIds.delete(requestId);
+    } else {
+      session.seenTrustRequestIds.delete(requestId);
+    }
+  }
+
+  async replyPendingApproval(
+    sessionId: string,
+    decision: RuntimeApprovalDecision,
+    requestId: string,
+  ): Promise<void> {
+    await this.daemon.call(SESSION_REPLY_PENDING_APPROVAL, {
+      sessionId,
+      decision,
+      requestId,
+    });
+  }
+
+  async replyPendingQuestions(
+    sessionId: string,
+    result: { status: "answered"; answers: unknown[] } | { status: "skipped" },
+    requestId: string,
+  ): Promise<void> {
+    await this.daemon.call(SESSION_REPLY_PENDING_QUESTIONS, {
+      sessionId,
+      result,
+      requestId,
+    });
+  }
+
+  async replyWorkspaceTrust(requestId: string, decision: WorkspaceTrustDecision): Promise<void> {
+    await this.daemon.call(SESSION_REPLY_TRUST, {
+      requestId,
+      decision,
     });
   }
 
   async closeSession(sessionId: string): Promise<void> {
-    await this.openings.get(sessionId)?.promise;
+    await this.openings.get(sessionId)?.promise.catch(() => {});
     const session = this.sessions.get(sessionId);
-    if (!session) return;
+    if (!session) {
+      return;
+    }
+    if (session.closingPromise) {
+      return session.closingPromise;
+    }
     session.closing = true;
-    clearInterval(session.pump);
-    this.cancel(sessionId);
-    await this.serialize(session, () => session.result.dispose(), true);
-    this.sessions.delete(sessionId);
+    session.generation += 1;
+    if (session.waiter) {
+      session.waiter.resolve("cancelled");
+      session.waiter = undefined;
+    }
+
+    let closeTask!: Promise<void>;
+    closeTask = this.daemon
+      .call(SESSION_DETACH, {
+        sessionId,
+        closeIfUnattached: true,
+      })
+      .then(
+        () => {
+          if (this.sessions.get(sessionId) === session) {
+            this.sessions.delete(sessionId);
+          }
+        },
+        (error: unknown) => {
+          session.closing = false;
+          throw error;
+        },
+      )
+      .finally(() => {
+        if (session.closingPromise === closeTask) {
+          session.closingPromise = undefined;
+        }
+      });
+    session.closingPromise = closeTask;
+    return closeTask;
   }
 
   async deleteSession(sessionId: string): Promise<void> {
-    if (!isSessionId(sessionId)) throw new Error("Invalid ACP session ID.");
     await this.closeSession(sessionId);
-    const sessions = openSessionStore(this.globalConfig.spiritDataDir);
-    if (!sessions.getSession(sessionId)) {
-      return;
-    }
-    const owner = await (this.owner ??= createBackgroundTaskOwner(this.globalConfig.spiritDataDir));
-    const lease = await acquireRuntimeSessionLease(
-      this.globalConfig.spiritDataDir,
-      sessionId,
-      owner.owner,
-    );
-    try {
-      const store = new SessionBackgroundTaskStore({
-        spiritDataDir: this.globalConfig.spiritDataDir,
-        ownerSessionId: sessionId,
-        owner: owner.owner,
-      });
-      await store.recoverInterrupted((identity) =>
-        isBackgroundTaskOwnerAlive(this.globalConfig.spiritDataDir, identity),
-      );
-      if ((await store.list()).some((task) => !isBackgroundTaskTerminal(task.status)))
-        throw new Error(
-          "This session has active tasks in another runtime. Close it in that host before deleting it.",
-        );
-      await sessions.deleteSession(sessionId);
-    } finally {
-      await lease.release();
-    }
+    await this.daemon.call("session.deleteStored", { sessionId });
   }
 
   async shutdown(): Promise<void> {
+    if (this.shuttingDown) {
+      return;
+    }
     this.shuttingDown = true;
-    const openings = await Promise.allSettled(
-      [...this.openings.values()].map((opening) => opening.promise),
+    await Promise.allSettled([
+      ...Array.from(this.creating),
+      ...Array.from(this.openings.values(), (entry) => entry.promise),
+    ]);
+    const closeResults = await Promise.allSettled(
+      Array.from(this.sessions.keys(), (id) => this.closeSession(id)),
     );
-    const sessions = await Promise.allSettled(
-      [...this.sessions.keys()].map((id) => this.closeSession(id)),
+    this.unsubscribeNotification();
+    this.unsubscribeDisconnect();
+    this.unsubscribeConnected();
+    if (this.ownsDaemon) {
+      this.daemon.close();
+    }
+    const errors = closeResults.flatMap((entry) =>
+      entry.status === "rejected" ? [entry.reason] : [],
     );
-    const owner = await Promise.allSettled(
-      this.owner ? [this.owner.then((value) => value.close())] : [],
-    );
-    this.owner = undefined;
-    const errors = [...openings, ...sessions, ...owner].flatMap((result) =>
-      result.status === "rejected" ? [result.reason] : [],
-    );
-    if (errors.length) throw new AggregateError(errors, "ACP shutdown failed.");
+    if (errors.length > 0) {
+      throw new AggregateError(errors, "ACP shutdown failed.");
+    }
+  }
+
+  private summary(session: TrackedSession): SessionSummary {
+    return {
+      sessionId: session.sessionId,
+      workspaceRoot: session.workspaceRoot,
+      currentMode: session.currentMode,
+      modes: AVAILABLE_MODES,
+      enabledSkillCatalog: session.enabledSkillCatalog,
+    };
+  }
+
+  private handleNotification(notification: JsonRpcNotification): void {
+    const params = (notification.params ?? {}) as Record<string, unknown>;
+    const sessionId = typeof params["sessionId"] === "string" ? params["sessionId"] : undefined;
+    if (!sessionId) {
+      return;
+    }
+    const session = this.sessions.get(sessionId);
+    if (!session || session.closing) {
+      return;
+    }
+
+    switch (notification.method) {
+      case RUNTIME_EVENT: {
+        const event = params["event"] as RuntimeEvent<JsonValue> | undefined;
+        if (!event || typeof event !== "object") {
+          return;
+        }
+        if (event.kind === "approval-requested") {
+          const requestId = event.approval.requestId;
+          if (requestId) {
+            if (session.seenApprovalRequestIds.has(requestId)) {
+              return;
+            }
+            session.seenApprovalRequestIds.add(requestId);
+          }
+          session.onEvent(sessionId, event);
+          return;
+        }
+        if (event.kind === "questions-requested") {
+          const requestId = event.questions.requestId;
+          if (requestId) {
+            if (session.seenQuestionRequestIds.has(requestId)) {
+              return;
+            }
+            session.seenQuestionRequestIds.add(requestId);
+          }
+          session.onEvent(sessionId, event);
+          return;
+        }
+        if (event.kind === "approval-resolved") {
+          session.onEvent(sessionId, event);
+          return;
+        }
+        session.onEvent(sessionId, event);
+        return;
+      }
+
+      case SESSION_SNAPSHOT: {
+        this.inspectSnapshotInteractions(
+          session,
+          params["snapshot"] as DaemonSnapshotLike | undefined,
+        );
+        return;
+      }
+
+      case WORKSPACE_TRUST_REQUESTED: {
+        const requestId = typeof params["requestId"] === "string" ? params["requestId"] : undefined;
+        const request = params["request"] as WorkspaceTrustRequestPayload | undefined;
+        if (!requestId || !request || session.seenTrustRequestIds.has(requestId)) {
+          return;
+        }
+        session.seenTrustRequestIds.add(requestId);
+        session.onTrustRequest?.(sessionId, requestId, request);
+        return;
+      }
+
+      case SESSION_TURN_FINISHED: {
+        const finished = params as unknown as SessionTurnFinishedParams;
+        const waiter = session.waiter;
+        if (!waiter || waiter.generation !== session.generation) {
+          if (!session.pendingSubmit) {
+            session.turnActive = false;
+          }
+          return;
+        }
+        if (finished.clientTurnId !== waiter.clientTurnId) {
+          return;
+        }
+        session.turnActive = false;
+        session.waiter = undefined;
+        const stopReason: StopReason =
+          finished.stopReason === "completed"
+            ? "end_turn"
+            : finished.stopReason === "failed"
+              ? "refusal"
+              : "cancelled";
+        waiter.resolve(stopReason);
+        return;
+      }
+    }
+  }
+
+  private inspectSnapshotInteractions(
+    session: TrackedSession,
+    snapshot: DaemonSnapshotLike | undefined,
+  ): void {
+    if (!snapshot || session.closing) {
+      return;
+    }
+    const approval = snapshot.currentPendingApproval;
+    if (approval && approval.requestId && !session.seenApprovalRequestIds.has(approval.requestId)) {
+      session.seenApprovalRequestIds.add(approval.requestId);
+      session.onEvent(session.sessionId, {
+        kind: "approval-requested",
+        approval,
+      });
+    }
+    const questions = snapshot.currentPendingQuestions;
+    if (
+      questions &&
+      questions.requestId &&
+      !session.seenQuestionRequestIds.has(questions.requestId)
+    ) {
+      session.seenQuestionRequestIds.add(questions.requestId);
+      session.onEvent(session.sessionId, {
+        kind: "questions-requested",
+        questions,
+      });
+    }
+  }
+
+  private async reattachSessions(client: ServerRpcClient): Promise<void> {
+    for (const [sessionId, session] of Array.from(this.sessions.entries())) {
+      if (!session.needsReattach) {
+        continue;
+      }
+      let restoredOnDaemon = false;
+      try {
+        let attached: SessionAttachResult;
+        try {
+          // Prefer attaching directly when the session is still live on the daemon so a
+          // transient disconnect never recreates or tears down an active session.
+          attached = await client.call<SessionAttachResult>(SESSION_ATTACH, {
+            sessionId,
+          });
+        } catch (attachError) {
+          const message = attachError instanceof Error ? attachError.message : String(attachError);
+          if (!client.isConnected() || !/session not found/i.test(message)) {
+            throw attachError;
+          }
+          await client.call<SessionInfo>(SESSION_CREATE, {
+            sessionId,
+            workspaceRoot: session.workspaceRoot,
+            requireExisting: true,
+          });
+          restoredOnDaemon = true;
+          attached = await client.call<SessionAttachResult>(SESSION_ATTACH, {
+            sessionId,
+          });
+        }
+        const previousMode = session.currentMode;
+        session.needsReattach = false;
+        session.currentMode = attached.session.agentMode;
+        session.turnActive = isAttachedBusy(attached);
+        if (attached.session.agentMode !== previousMode && !session.closing) {
+          session.enabledSkillCatalog = await this.loadSkillCatalog(
+            session.workspaceRoot,
+            attached.session.agentMode,
+            client,
+          );
+        }
+        if (!session.closing) {
+          this.inspectSnapshotInteractions(
+            session,
+            attached.snapshot as DaemonSnapshotLike | undefined,
+          );
+        }
+      } catch (error) {
+        if (restoredOnDaemon && client.isConnected()) {
+          await client.call(SESSION_DETACH, { sessionId, closeIfUnattached: true }).catch(() => {});
+        }
+        console.error(
+          `[acp-server] Failed to reattach session ${sessionId} after reconnect:`,
+          error,
+        );
+        if (session.waiter) {
+          session.waiter.reject(error);
+          session.waiter = undefined;
+        }
+        // Only forget the session when the connection is still live and reattach itself was
+        // rejected; a mid-reattach socket drop keeps `needsReattach = true` for the next retry.
+        if (!session.closing && client.isConnected()) {
+          this.sessions.delete(sessionId);
+        }
+      }
+    }
+  }
+
+  private handleDisconnect(error: Error): void {
+    for (const session of this.sessions.values()) {
+      session.needsReattach = true;
+      session.seenApprovalRequestIds.clear();
+      session.seenQuestionRequestIds.clear();
+      session.seenTrustRequestIds.clear();
+      if (session.waiter) {
+        if (this.shuttingDown) {
+          session.waiter.resolve("cancelled");
+        } else {
+          session.waiter.reject(error);
+        }
+        session.waiter = undefined;
+      }
+    }
   }
 }

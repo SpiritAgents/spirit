@@ -1,6 +1,16 @@
 import type { JsonValue, ToolApprovalPrompt, ToolApprovalRequest } from "@spiritagent/agent-core";
+import { formatTitleFromId } from "@spiritagent/api/display-title";
+import { WELL_KNOWN_CASING_OVERRIDES } from "@spiritagent/api/well-known-casing";
 import { product } from "@spiritagent/product";
-import { mcpDisplayName } from "@spiritagent/sessions/lib/lazy-tool-call-display";
+
+function mcpDisplayName(id: string, title?: string): string {
+  return (
+    title?.trim() ||
+    formatTitleFromId(id.trim().replaceAll(".", " "), {
+      casingOverrides: WELL_KNOWN_CASING_OVERRIDES,
+    })
+  );
+}
 
 /**
  * ACP-side display text for a pending approval. ACP has no localization layer, so the

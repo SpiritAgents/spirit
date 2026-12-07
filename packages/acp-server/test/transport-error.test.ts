@@ -2,10 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { ProviderContractError } from "@spiritagent/provider";
-import {
-  ProviderInstanceUnavailableError,
-  ProviderModelNotFoundError,
-} from "@spiritagent/provider-host";
+import { ServerRpcError } from "@spiritagent/server/client";
 
 import { mapSessionSetupError } from "../src/transport/map-setup-error.js";
 
@@ -16,12 +13,17 @@ test("mapSessionSetupError maps missing credentials to authRequired", () => {
   assert.equal(err.code, -32000);
 });
 
-test("mapSessionSetupError maps ProviderInstanceUnavailableError to authRequired with structured data", () => {
+test("mapSessionSetupError maps ServerRpcError ProviderInstanceUnavailableError to authRequired with structured data", () => {
   const err = mapSessionSetupError(
-    new ProviderInstanceUnavailableError(
-      "studio",
-      "extension-missing",
-      'Extension "built-in/studio" is not installed.',
+    new ServerRpcError(
+      'Provider instance "studio" is unavailable (extension-missing): Extension "built-in/studio" is not installed.',
+      undefined,
+      {
+        name: "ProviderInstanceUnavailableError",
+        instanceId: "studio",
+        reason: "extension-missing",
+        detail: 'Extension "built-in/studio" is not installed.',
+      },
     ),
   );
   assert.equal(err.code, -32000);
@@ -33,8 +35,18 @@ test("mapSessionSetupError maps ProviderInstanceUnavailableError to authRequired
   });
 });
 
-test("mapSessionSetupError maps ProviderModelNotFoundError to authRequired with structured data", () => {
-  const err = mapSessionSetupError(new ProviderModelNotFoundError("studio", "removed-model"));
+test("mapSessionSetupError maps ServerRpcError ProviderModelNotFoundError to authRequired with structured data", () => {
+  const err = mapSessionSetupError(
+    new ServerRpcError(
+      'Model "removed-model" is not configured on provider instance "studio".',
+      undefined,
+      {
+        name: "ProviderModelNotFoundError",
+        instanceId: "studio",
+        modelName: "removed-model",
+      },
+    ),
+  );
   assert.equal(err.code, -32000);
   assert.match(err.message, /Model "removed-model" is not configured/);
   assert.deepEqual(err.data, {
@@ -44,7 +56,28 @@ test("mapSessionSetupError maps ProviderModelNotFoundError to authRequired with 
   });
 });
 
-test("mapSessionSetupError maps ProviderContractError auth errors to authRequired and non-auth to internalError", () => {
+test("mapSessionSetupError maps ServerRpcError ProviderContractError auth errors to authRequired and non-auth to internalError", () => {
+  const authErr = mapSessionSetupError(
+    new ServerRpcError("Token expired or invalid.", undefined, {
+      name: "ProviderContractError",
+      kind: "auth",
+      retryable: false,
+    }),
+  );
+  assert.equal(authErr.code, -32000);
+  assert.match(authErr.message, /Token expired or invalid/);
+
+  const serverErr = mapSessionSetupError(
+    new ServerRpcError("Upstream 503.", undefined, {
+      name: "ProviderContractError",
+      kind: "server",
+      retryable: true,
+    }),
+  );
+  assert.equal(serverErr.code, -32603);
+});
+
+test("mapSessionSetupError maps direct ProviderContractError auth errors to authRequired and non-auth to internalError", () => {
   const authErr = mapSessionSetupError(
     new ProviderContractError({
       kind: "auth",

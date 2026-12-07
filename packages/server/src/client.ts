@@ -13,10 +13,46 @@ import type {
 } from "./protocol/index.js";
 import { domainErrorPayload, type DomainErrorPayload } from "@spiritagent/api/errors";
 
+export interface ServerRpcProviderErrorPayload {
+  name: string;
+  instanceId?: string;
+  reason?: string;
+  detail?: string;
+  modelName?: string;
+  capability?: string;
+  kind?: string;
+  retryable?: boolean;
+}
+
+function readProviderErrorPayload(data: unknown): ServerRpcProviderErrorPayload | undefined {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return undefined;
+  }
+  const candidate = (data as Record<string, unknown>)["providerError"];
+  if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+    return undefined;
+  }
+  const record = candidate as Record<string, unknown>;
+  if (typeof record["name"] !== "string" || !record["name"]) {
+    return undefined;
+  }
+  return {
+    name: record["name"],
+    ...(typeof record["instanceId"] === "string" ? { instanceId: record["instanceId"] } : {}),
+    ...(typeof record["reason"] === "string" ? { reason: record["reason"] } : {}),
+    ...(typeof record["detail"] === "string" ? { detail: record["detail"] } : {}),
+    ...(typeof record["modelName"] === "string" ? { modelName: record["modelName"] } : {}),
+    ...(typeof record["capability"] === "string" ? { capability: record["capability"] } : {}),
+    ...(typeof record["kind"] === "string" ? { kind: record["kind"] } : {}),
+    ...(typeof record["retryable"] === "boolean" ? { retryable: record["retryable"] } : {}),
+  };
+}
+
 export class ServerRpcError extends Error {
   constructor(
     message: string,
     readonly domainError?: DomainErrorPayload,
+    readonly providerError?: ServerRpcProviderErrorPayload,
   ) {
     super(message);
     this.name = "ServerRpcError";
@@ -224,7 +260,11 @@ export class ServerRpcClient {
     this.pending.delete(response.id as JsonRpcId);
     if ("error" in response) {
       pending.reject(
-        new ServerRpcError(response.error.message, domainErrorPayload(response.error.data)),
+        new ServerRpcError(
+          response.error.message,
+          domainErrorPayload(response.error.data),
+          readProviderErrorPayload(response.error.data),
+        ),
       );
       return;
     }

@@ -114,6 +114,7 @@ export interface InspectedProviderInstance {
   unavailableReason?: ProviderInstanceUnavailableReason;
   unavailableDetail?: string;
   contribution?: ProviderContributionSummary;
+  credentialsConfigured: boolean;
   configErrors: string[];
   models: InspectedProviderModel[];
 }
@@ -482,6 +483,20 @@ export class ProviderHostRegistry {
         };
       });
 
+      const credentialsConfigured = contribution
+        ? contribution.credentialSlots
+            .filter((slot) => slot.required !== false)
+            .every(
+              (slot) =>
+                resolveProviderCredentialSlot(entry.id, slot.key, entry.credentials?.[slot.key], {
+                  ...(this.envOverride !== undefined ? { env: this.envOverride } : {}),
+                  ...(this.keyringStoreOverride !== undefined
+                    ? { store: this.keyringStoreOverride }
+                    : {}),
+                }) !== undefined,
+            )
+        : false;
+
       results.push({
         id: entry.id,
         extensionId: entry.extensionId,
@@ -492,6 +507,7 @@ export class ProviderHostRegistry {
         ...(unavailableReason !== undefined ? { unavailableReason } : {}),
         ...(unavailableDetail !== undefined ? { unavailableDetail } : {}),
         ...(contributionSummary !== undefined ? { contribution: contributionSummary } : {}),
+        credentialsConfigured,
         configErrors,
         models,
       });

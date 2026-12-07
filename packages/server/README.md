@@ -1,6 +1,6 @@
 # @spiritagent/server
 
-**Spirit Server** — the shared daemon backend for [Spirit](https://github.com/SpiritAgents/spirit). It owns the agent runtime, sessions, streaming, tool execution, and approvals; hosts (CLI, Desktop, Web) attach as thin WebSocket clients instead of embedding a runtime in-process.
+**Spirit Server** — the shared daemon backend for [Spirit](https://github.com/SpiritAgents/spirit). It owns the agent runtime, sessions, streaming, tool execution, and approvals; hosts (CLI, Desktop, Web, ACP) attach as thin WebSocket clients instead of embedding a runtime in-process.
 
 ## What it provides
 
@@ -50,11 +50,11 @@ After the upgrade handshake the server sends a `server.connected` notification (
 
 **Server lifecycle**
 
-| Method              | Kind         | Purpose                                                                                          |
-| ------------------- | ------------ | ------------------------------------------------------------------------------------------------ |
-| `server.initialize` | request      | Client handshake: `clientKind` (`cli` / `desktop` / `web`), optional `clientId`, `workspaceRoot` |
-| `server.health`     | request      | Liveness: pid, uptime, version, connection count                                                 |
-| `server.connected`  | notification | First frame after a successful upgrade                                                           |
+| Method              | Kind         | Purpose                                                                                                  |
+| ------------------- | ------------ | -------------------------------------------------------------------------------------------------------- |
+| `server.initialize` | request      | Client handshake: `clientKind` (`cli` / `desktop` / `web` / `acp`), optional `clientId`, `workspaceRoot` |
+| `server.health`     | request      | Liveness: pid, uptime, version, connection count                                                         |
+| `server.connected`  | notification | First frame after a successful upgrade                                                                   |
 
 **Sessions and agent flow**
 
@@ -126,7 +126,7 @@ Remote access is **off by default**: the daemon binds loopback and requires the 
 
 ## Relationship to acp-server
 
-`@spiritagent/acp-server` stays a separate stdio/ndJSON adapter for ACP editors. Spirit Server is the native hub for first-party clients; the two share `@spiritagent/agent-core` and the TypeScript Host domain packages but no transport code.
+`@spiritagent/acp-server` is a thin stdio/ndJSON adapter for external ACP editors that attaches to Spirit Server over WebSocket JSON-RPC (`clientKind: "acp"`), reusing the exact same daemon runtime, sessions, tools, hooks, LSP, MCP, and provider host as Desktop, Web, and the CLI.
 
 ## Requirements
 

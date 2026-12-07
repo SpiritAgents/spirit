@@ -50,7 +50,7 @@ or extension return values.
 | Package           | Ownership                                                                                                                                                                                                                                                                                                                         |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `provider`        | Production provider contract root export (zero runtime deps: neutral messages, stream events, capability facets, semantic knobs, errors, context) plus opt-in subpaths (`presets/*` for reusable industry-standard protocols and `model-knowledge` for read-only model metadata). No AI SDK types on the contract boundary        |
-| `provider-host`   | Shared Provider Registry domain package: instance resolution, `<dataDir>/provider-models/` profile archive, unified semantic knob resolution, and cross-client (Daemon + ACP) connect and headless authorization orchestration                                                                                                    |
+| `provider-host`   | Shared Provider Registry domain package: instance resolution, `<dataDir>/provider-models/` profile archive, unified semantic knob resolution, and provider connect and headless authorization orchestration                                                                                                                       |
 | `api`             | Runtime-neutral DTOs, Host commands, events, snapshots, tool payloads, approval and work-location contracts                                                                                                                                                                                                                       |
 | `config`          | `config.json` (`schemaVersion: 1`) shell schema, atomic I/O and locking, data paths, user-intent `providers[]` entries, and credential slot channels (`value` / `env` / `keyring` / internal keyring `provider::{instanceId}::{slot}`). Does not depend on `agent-core` or own transport resolution, OAuth flows, or preset types |
 | `i18n`            | Canonical locale resources, language matching, Host translations, and generated CLI resources (provider-specific strings live in each provider extension's `locales/`)                                                                                                                                                            |
@@ -86,8 +86,8 @@ contracts from `agent-core`.
 - `sessions` receives its daemon connector through injection. It does not
   import the server client.
 - The session store (`sessions/src/store`) is opened only by the daemon
-  (`server`) and `acp-server`. The Workbench, HTTP, and Web never read or
-  write session data themselves: they call the daemon by session ID.
+  (`server`). Workbench, HTTP, Web, CLI, and ACP never read or write session
+  data themselves: they call the daemon by session ID.
 - A session is identified by its session ID everywhere. Do not derive
   identity or behavior from a file path or from the shape of an identifier.
 - `tools` receives TODO and Dream stores through narrow ports. Output archives
@@ -177,12 +177,13 @@ startup remain Rust responsibilities.
 
 ### ACP
 
-`packages/acp-server` is a separate stdio/ndJSON adapter that shares Agent Core
-and Host domain implementations with the daemon without sharing transport code.
-It is the sole process outside the Daemon that embeds `@spiritagent/provider-host`
-directly, activating provider extensions in-process and reusing the same shared
-connect/authorization orchestration library (for `--setup` Terminal Auth) and
-cross-process config/credential locks.
+`packages/acp-server` is a thin stdio/ndJSON adapter and pure Daemon client for
+external ACP editors (such as Zed or JetBrains Junie). Like Desktop and the Rust
+CLI, it connects to (or spawns) the single Spirit Server daemon over WebSocket
+JSON-RPC with `clientKind: "acp"`, delegating sessions, turns, tools, hooks,
+LSP, MCP, Skills, approvals, session persistence, and `--setup` Terminal Auth
+to Daemon RPCs without embedding a second runtime, provider host, or session
+store writer.
 
 ## Configuration, Secrets, And Localization
 

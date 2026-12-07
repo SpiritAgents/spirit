@@ -6,6 +6,7 @@ import {
   buildStartImplementingPrompt,
   buildParentSubagentToolResultText,
   createToolExecutionTextOutput,
+  isBackgroundTaskTerminal,
   type HostToolDescriptionHint,
   type JsonValue,
   type LlmActiveSkill,
@@ -101,6 +102,7 @@ export interface ServerSessionInfo {
   title?: string;
   isBusy: boolean;
   approvalLevel: ApprovalLevel;
+  agentMode: AgentMode;
   providerId?: string;
   model: string;
   queuedTurns: number;
@@ -160,6 +162,8 @@ interface ServerSession {
   pump: NodeJS.Timeout;
   /** A turn/compaction is in flight (set by the initiator, cleared on finish). */
   turnActive: boolean;
+  /** Caller-supplied turn id for the active foreground turn, echoed on `session.turnFinished`. */
+  activeClientTurnId?: string;
   /** Ticks spent idle while turnActive — guards against result-less endings. */
   idleTicksWhileActive: number;
   polling: boolean;
@@ -212,6 +216,7 @@ export interface SessionManagerCallbacks {
     sessionId: string,
     stopReason: TurnStopReason,
     result?: ServerTurnResult,
+    clientTurnId?: string,
   ) => void;
   /** Broadcast a fresh session projection (throttled by the caller). */
   broadcastSnapshot: (sessionId: string, snapshot: BridgeRuntimeSnapshot) => void;
@@ -250,6 +255,8 @@ export interface CreateSessionParams {
   workspaceRoot: string;
   hostKind: ServerClientKind;
   sessionId?: string;
+  requireExisting?: boolean;
+  requireConfiguredModel?: boolean;
   title?: string;
   workLocation?: import("@spiritagent/api/work-location").WorkLocationKind;
   worktreePath?: string;
@@ -268,13 +275,13 @@ export interface CreateSessionParams {
   hostToolDescriptionHints?: HostToolDescriptionHint[];
   /** Optional `<basic_info>` host override (e.g. Desktop Web + page URL). */
   basicInfoHost?: {
-    kind: "Desktop" | "CLI" | "Web";
+    kind: "Desktop" | "CLI" | "Web" | "ACP Server";
     url?: string;
   };
 }
 
 function resolveBasicInfoHost(params: CreateSessionParams): {
-  kind: "Desktop" | "CLI" | "Web";
+  kind: "Desktop" | "CLI" | "Web" | "ACP Server";
   url?: string;
 } {
   if (params.basicInfoHost) {
@@ -289,6 +296,8 @@ function resolveBasicInfoHost(params: CreateSessionParams): {
       return { kind: "Desktop" };
     case "web":
       return { kind: "Web" };
+    case "acp":
+      return { kind: "ACP Server" };
     case "cli":
     default:
       return { kind: "CLI" };
@@ -508,13 +517,16 @@ export class SessionManager {
     const live = this.sessions.get(sessionId);
     if (live) {
       const moved = path.resolve(live.info.workspaceRoot) !== path.resolve(params.workspaceRoot);
+      if (params.requireExisting && moved) {
+        throw new Error("The stored session belongs to a different workspace.");
+      }
       // A draft holds nothing bound to its workspace; opening it elsewhere starts it there.
       if (!moved || live.turnActive || live.runtimeResult.isInitialized()) {
         return this.projectInfo(live);
       }
       await this.destroySession(sessionId);
     }
-    return this.createSessionInner(params);
+    return this.createSessionInner(params, params.requireExisting === true);
   }
 
   private async createSessionInner(
@@ -535,6 +547,7 @@ export class SessionManager {
           this.delegateSubagentTurn(sessionId, request),
       },
       ...(requireExisting ? { requireExisting: true } : {}),
+      ...(params.requireConfiguredModel ? { requireConfiguredModel: true } : {}),
       ...(params.origin ? { origin: params.origin } : {}),
       ...(params.workLocation ? { workLocation: params.workLocation } : {}),
       ...(params.worktreePath ? { worktreePath: params.worktreePath } : {}),
@@ -583,6 +596,7 @@ export class SessionManager {
       ...(runtimeResult.title ? { title: runtimeResult.title } : {}),
       isBusy: false,
       approvalLevel: params.approvalLevel ?? "default",
+      agentMode: runtimeResult.agentModeSnapshot(),
       ...(runtimeResult.transportConfig.instanceId
         ? { providerId: runtimeResult.transportConfig.instanceId }
         : {}),
@@ -997,17 +1011,51 @@ export class SessionManager {
     };
   }
 
-  async detachSession(clientId: string, sessionId: string): Promise<{ closed: boolean }> {
+  async detachSession(
+    clientId: string,
+    sessionId: string,
+    options: { closeIfUnattached?: boolean } = {},
+  ): Promise<{ closed: boolean }> {
     const clients = this.attachments.get(sessionId);
-    if (!clients?.has(clientId)) {
+    const wasAttached = Boolean(clients?.has(clientId));
+    if (wasAttached && clients) {
+      clients.delete(clientId);
+      if (clients.size > 0) {
+        return { closed: false };
+      }
+      this.attachments.delete(sessionId);
+    } else if (clients && clients.size > 0) {
       return { closed: false };
     }
-    clients.delete(clientId);
-    if (clients.size > 0) {
-      return { closed: false };
+    if (options.closeIfUnattached === true) {
+      const live = this.sessions.get(sessionId);
+      if (live && !live.closing) {
+        // An unattached caller cleaning up after a failed attach must never destroy
+        // an already-live session that is actively running a turn or background tasks.
+        if (
+          !wasAttached &&
+          (live.turnActive ||
+            live.runtimeResult.runtime.isBusy() ||
+            this.hasActiveBackgroundTasks(sessionId))
+        ) {
+          return { closed: false };
+        }
+        await live.runtimeResult.runSessionEnd("close").catch(() => {});
+        await this.destroySession(sessionId);
+        return { closed: true };
+      }
     }
-    this.attachments.delete(sessionId);
     return { closed: false };
+  }
+
+  hasActiveBackgroundTasks(sessionId: string): boolean {
+    const session = this.sessions.get(sessionId);
+    if (!session) {
+      return false;
+    }
+    return session.runtimeResult.runtime
+      .backgroundTaskRecords()
+      .some((task) => !isBackgroundTaskTerminal(task.status));
   }
 
   listSessions(options: { includeSubagents?: boolean } = {}): ServerSessionInfo[] {
@@ -1095,7 +1143,8 @@ export class SessionManager {
   private projectInfo(session: ServerSession): ServerSessionInfo {
     return {
       ...session.info,
-      isBusy: session.runtimeResult.runtime.isBusy(),
+      isBusy: session.turnActive || session.runtimeResult.runtime.isBusy(),
+      agentMode: session.runtimeResult.agentModeSnapshot(),
       queuedTurns: session.queue.length,
       attachmentCount: this.attachments.get(session.info.sessionId)?.size ?? 0,
     };
@@ -1428,13 +1477,16 @@ export class SessionManager {
       ...(turn.clientTurnId ? { clientTurnId: turn.clientTurnId } : {}),
     });
     this.callbacks.broadcastUserTurnSubmitted?.(session.info.sessionId, turn, presentationSequence);
-    await this.startForegroundAction(session, () =>
-      runtime.startUserTurnStreaming(
-        turn.text,
-        turn.explicitImages,
-        turn.explicitWorkspaceFiles,
-        activeSkills,
-      ),
+    await this.startForegroundAction(
+      session,
+      () =>
+        runtime.startUserTurnStreaming(
+          turn.text,
+          turn.explicitImages,
+          turn.explicitWorkspaceFiles,
+          activeSkills,
+        ),
+      turn.clientTurnId,
     );
     if (daemonTitled) {
       this.scheduleSessionTitleGenerationIfNeeded(session, turn.text);
@@ -1690,11 +1742,13 @@ export class SessionManager {
     if (session.turnGeneration !== generation || !session.turnActive) {
       return;
     }
+    const clientTurnId = session.activeClientTurnId;
+    delete session.activeClientTurnId;
     session.turnActive = false;
     session.idleTicksWhileActive = 0;
     session.info.isBusy = false;
     await session.runtimeResult.persist();
-    this.callbacks.broadcastTurnFinished(session.info.sessionId, stopReason, result);
+    this.callbacks.broadcastTurnFinished(session.info.sessionId, stopReason, result, clientTurnId);
     this.callbacks.broadcastSnapshot(session.info.sessionId, this.snapshotForSession(session));
     this.settleAgentTurnWaiters(session.info.sessionId, {
       text:
@@ -1720,14 +1774,20 @@ export class SessionManager {
     try {
       await this.startTurn(session, next);
     } catch (err) {
+      delete session.activeClientTurnId;
       session.turnActive = false;
       session.info.isBusy = false;
       const message = err instanceof Error ? err.message : String(err);
-      this.callbacks.broadcastTurnFinished(session.info.sessionId, "failed", {
-        kind: "failed",
-        error: message,
-        toolExecutions: [],
-      });
+      this.callbacks.broadcastTurnFinished(
+        session.info.sessionId,
+        "failed",
+        {
+          kind: "failed",
+          error: message,
+          toolExecutions: [],
+        },
+        next.clientTurnId,
+      );
       this.callbacks.log?.(`drainQueue failed: ${message}`);
       await this.drainQueue(session);
     }
@@ -1738,10 +1798,12 @@ export class SessionManager {
     session.turnGeneration += 1;
     if (!options.preserveAgentWriter) delete session.agentWriter;
     session.runtimeResult.runtime.abort();
+    const clientTurnId = session.activeClientTurnId;
+    delete session.activeClientTurnId;
     session.turnActive = false;
     session.idleTicksWhileActive = 0;
     session.info.isBusy = false;
-    this.callbacks.broadcastTurnFinished(sessionId, "cancelled");
+    this.callbacks.broadcastTurnFinished(sessionId, "cancelled", undefined, clientTurnId);
     this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
     void this.serializeSession(session, async () => {
       await session.runtimeResult.persist();
@@ -1814,9 +1876,15 @@ export class SessionManager {
   private async startForegroundAction<T>(
     session: ServerSession,
     action: () => Promise<T>,
+    clientTurnId?: string,
   ): Promise<T> {
     this.requireIdleForeground(session);
     session.turnActive = true;
+    if (clientTurnId) {
+      session.activeClientTurnId = clientTurnId;
+    } else {
+      delete session.activeClientTurnId;
+    }
     session.idleTicksWhileActive = 0;
     session.info.isBusy = true;
     const generation = ++session.turnGeneration;
@@ -1825,6 +1893,7 @@ export class SessionManager {
       return await action();
     } catch (error) {
       if (session.turnGeneration === generation) {
+        delete session.activeClientTurnId;
         session.turnActive = false;
         session.info.isBusy = false;
       }
@@ -1844,6 +1913,7 @@ export class SessionManager {
     const session = this.requireSession(sessionId);
     await this.serializeSession(session, async () => {
       await session.runtimeResult.setAgentMode(mode);
+      session.info.agentMode = mode;
       session.createParams.agentMode = mode;
       await session.runtimeResult.persist();
     });

@@ -9,9 +9,9 @@ ACP ([Agent Client Protocol](https://agentclientprotocol.com)) server adapter fo
 - **Streaming** — real-time `agent_message_chunk` and `agent_thought_chunk` for model output and reasoning.
 - **Permission bridge** — tool approval via ACP `request_permission`.
 - **Slash commands** — workspace and user Skills advertised as `available_commands_update`.
-- **Local execution** — tools run in-process via `NodeHostToolService` (stdio reserved for ACP ndJSON).
+- **Shared Spirit Server daemon** — connects to (or spawns) `@spiritagent/server` over loopback WebSocket JSON-RPC, so ACP sessions share the exact same runtime, tools, hooks, LSP, MCP servers, extensions, and provider host as Desktop and CLI (stdio stays reserved for ACP ndJSON).
 - **Background work** — Shell and Subagent tasks outlive a prompt response and stream updates with stable task IDs. `delay` waits and `stop_task` stops owned work; full output remains in the session's task files.
-- **Session lifetimes** — cancel stops the foreground turn, not detached tasks. Close, stdio disconnect, and host shutdown stop owned tasks; close preserves history, while delete removes it. Load replays history and task status without requesting a model response; work interrupted by a previous host is recorded, never restarted. Sessions with active tasks in another runtime must be closed in that host before loading or deleting their stored state.
+- **Session lifetimes** — cancel stops the foreground turn, not detached tasks. Close and stdio disconnect detach from the daemon and stop owned tasks once no other client remains attached; close preserves history, while delete removes idle sessions. Load replays history and task status without requesting a model response; work interrupted by a previous daemon is recorded, never restarted.
 
 ## Quick start
 
@@ -32,10 +32,8 @@ Setup writes to the shared Spirit data directory (`config.json` + OS keyring —
 
 ## Related packages
 
+- [`@spiritagent/server`](../server) — shared Spirit Server daemon hosting sessions, tools, hooks, LSP, MCP, and providers.
 - [`@spiritagent/agent-core`](https://www.npmjs.com/package/@spiritagent/agent-core) — agent runtime and tool contracts.
-- [`@spiritagent/sessions`](../sessions) — shared runtime session persistence and orchestration.
-- [`@spiritagent/tools`](../tools) — local tool execution and output archives.
-- [`@spiritagent/instructions`](../instructions) — Rules, Skills, and Plans.
 
 ## License
 
