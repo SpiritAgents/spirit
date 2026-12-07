@@ -1,16 +1,7 @@
-import type {
-  AgentRuntime,
-  LlmActiveSkill,
-  LlmEnabledSkillCatalogEntry,
-  ProviderRuntimeConfig,
-  LlmToolAgentState,
-  AgentMode,
-} from "@spiritagent/agent-core";
-import type { HostToolExecutorProxy } from "@spiritagent/agent-core/host-bridge";
-import type { JsonValue } from "@spiritagent/agent-core";
+import type { AgentMode, LlmEnabledSkillCatalogEntry } from "@spiritagent/agent-core";
 
 /**
- * ACP Server runtime paths. LLM transport is resolved from shared Spirit config + keyring.
+ * ACP Server runtime paths. LLM transport and sessions are hosted by Spirit Server.
  */
 export interface AcpServerConfig {
   /** Workspace root path (default: process.cwd()) */
@@ -20,27 +11,14 @@ export interface AcpServerConfig {
 }
 
 /**
- * Per-session state for an ACP session.
+ * Lightweight client-side view of an attached ACP session hosted by Spirit Server.
  */
 export interface AcpSessionState {
   readonly sessionId: string;
-  readonly runtime: AgentRuntime<ProviderRuntimeConfig, LlmToolAgentState, JsonValue>;
-  toolExecutor: HostToolExecutorProxy;
-  workspaceRoot: string;
-  workLocation: import("@spiritagent/api/work-location").WorkLocationKind;
-  worktreePath?: string;
-  worktreeBranch?: string;
-  readonly sessionKind?: "default" | "dream-collector" | "subagent";
-  readonly subagentOrigin?: import("@spiritagent/agent-core").SubagentSessionOrigin;
+  readonly workspaceRoot: string;
   currentMode: AgentMode;
-  /** AbortController for the currently running prompt turn (null if idle) */
-  pendingPrompt: AbortController | null;
-  /** Mutable active skills array — shared with runtime factory closures */
-  activeSkills: LlmActiveSkill[];
-  /** Skill catalog entries discovered at session creation */
+  /** Skill catalog entries discovered at session open/load */
   enabledSkillCatalog: LlmEnabledSkillCatalogEntry[];
-  /** Switch agent mode: updates tool exposure + system prompt planMetadata */
-  setAgentMode: (mode: AgentMode) => Promise<void>;
 }
 
 /**

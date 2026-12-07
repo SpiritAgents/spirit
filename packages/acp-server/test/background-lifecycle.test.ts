@@ -1,16 +1,16 @@
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import * as acp from "@agentclientprotocol/sdk";
 import { setLlmFetchTransportOverrideForTests } from "@spiritagent/agent-core";
-import { isSessionId } from "@spiritagent/sessions";
-import type { BackgroundTaskRecord } from "@spiritagent/agent-core";
 import { afterEach, expect, it } from "vitest";
+
 import { SpiritAcpAgent } from "../src/acp-agent.js";
-import { SessionManager } from "../src/session-manager.js";
 import { AuthState } from "../src/auth/auth-state.js";
-import type { AcpServerConfig } from "../src/types.js";
+import { SessionManager } from "../src/session-manager.js";
+import { createDaemonTestFixture, type DaemonTestFixture } from "./fixtures/daemon-fixture.js";
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -21,32 +21,13 @@ afterEach(async () => {
   }
 });
 
-async function fixture() {
-  const root = await mkdtemp(path.join(tmpdir(), "ac-"));
-  cleanups.push(() => rm(root, { recursive: true, force: true }));
-  const config = { spiritDataDir: path.join(root, "d"), workspaceRoot: path.join(root, "w") };
-  await Promise.all([mkdir(config.spiritDataDir), mkdir(config.workspaceRoot)]);
-  await writeFile(
-    path.join(config.spiritDataDir, "config.json"),
-    JSON.stringify({
-      schemaVersion: 1,
-      providers: [
-        {
-          id: "fixture",
-          extensionId: "built-in/custom",
-          provider: "custom",
-          config: { protocol: "chat-completions", baseUrl: "https://fixture.invalid/v1" },
-          credentials: { apiKey: { value: "fixture-key" } },
-          models: [{ name: "fixture-model" }],
-        },
-      ],
-      activeModel: { providerId: "fixture", name: "fixture-model" },
-    }),
-  );
-  return { root, config };
+async function fixture(options?: { configJson?: Record<string, unknown> | null }) {
+  const f = await createDaemonTestFixture(options);
+  cleanups.push(() => f.dispose());
+  return f;
 }
 
-function connect(config: AcpServerConfig) {
+function connect(f: DaemonTestFixture, clientId?: string) {
   let agentInbox: ReadableStreamDefaultController<Uint8Array>;
   let clientInbox: ReadableStreamDefaultController<Uint8Array>;
   const agentInput = new ReadableStream<Uint8Array>({
@@ -59,10 +40,11 @@ function connect(config: AcpServerConfig) {
       clientInbox = controller;
     },
   });
+  const daemon = f.createConnection(clientId);
   let agent: SpiritAcpAgent;
   const server = new acp.AgentSideConnection(
     (connection) => {
-      agent = new SpiritAcpAgent(connection, config, new AuthState(true));
+      agent = new SpiritAcpAgent(connection, f.config, new AuthState(true), daemon);
       return agent;
     },
     acp.ndJsonStream(
@@ -100,6 +82,7 @@ function connect(config: AcpServerConfig) {
     if (closed) return;
     closed = true;
     await agent!.shutdown();
+    daemon.close();
     agentInbox.close();
     clientInbox.close();
     await Promise.all([server.closed, client.closed]);
@@ -108,7 +91,7 @@ function connect(config: AcpServerConfig) {
   return { client, updates, permissionRequests, close };
 }
 
-function response(tool?: { name: string; arguments: object }): Response {
+function response(tool?: { name: string; arguments: object }, content = "Response."): Response {
   const delta = tool
     ? {
         tool_calls: [
@@ -120,7 +103,7 @@ function response(tool?: { name: string; arguments: object }): Response {
           },
         ],
       }
-    : { content: "Response." };
+    : { content };
   return new Response(
     `data: ${JSON.stringify({
       id: "fixture",
@@ -147,10 +130,10 @@ function shell(gate: string) {
   };
 }
 
-async function createClientSession(client: acp.ClientSideConnection, config: AcpServerConfig) {
+async function createClientSession(client: acp.ClientSideConnection, f: DaemonTestFixture) {
   const initialized = await client.initialize({ protocolVersion: 1 });
   expect(initialized.agentCapabilities?.loadSession).toBe(true);
-  return client.newSession({ cwd: config.workspaceRoot, mcpServers: [] });
+  return client.newSession({ cwd: f.config.workspaceRoot, mcpServers: [] });
 }
 
 const prompt = (sessionId: string, text: string): acp.PromptRequest => ({
@@ -158,14 +141,26 @@ const prompt = (sessionId: string, text: string): acp.PromptRequest => ({
   prompt: [{ type: "text", text }],
 });
 
+function isTitleRequest(init?: RequestInit): boolean {
+  try {
+    const body = JSON.parse(String(init?.body ?? "")) as { response_format?: unknown };
+    return body.response_format !== undefined;
+  } catch {
+    return false;
+  }
+}
+
 it("reports output and completion after the prompt response using stable task IDs", async () => {
-  const { root, config } = await fixture();
-  const { client, updates } = connect(config);
+  const f = await fixture();
+  const { client, updates } = connect(f, "bg-1");
   let requests = 0;
-  setLlmFetchTransportOverrideForTests(async () =>
-    ++requests === 1 ? response(shell(path.join(root, "release"))) : response(),
-  );
-  const { sessionId } = await createClientSession(client, config);
+  setLlmFetchTransportOverrideForTests(async (_url, init) => {
+    if (isTitleRequest(init)) {
+      return response(undefined, JSON.stringify({ title: "Background Fixture" }));
+    }
+    return ++requests === 1 ? response(shell(path.join(f.root, "release"))) : response();
+  });
+  const { sessionId } = await createClientSession(client, f);
   expect(await client.prompt(prompt(sessionId, "Run the fixture."))).toEqual({
     stopReason: "end_turn",
   });
@@ -176,10 +171,11 @@ it("reports output and completion after the prompt response using stable task ID
   expect(task.sessionUpdate).toBe("tool_call");
   if (task.sessionUpdate !== "tool_call") throw new Error("Missing task announcement.");
   const metadata = task.rawOutput as { output_path: string };
-  await writeFile(path.join(root, "release"), "");
+  await writeFile(path.join(f.root, "release"), "");
   await expect
     .poll(
       () => updates.filter((entry) => entry.update.sessionUpdate === "agent_message_chunk").length,
+      { timeout: 10_000 },
     )
     .toBe(2);
   expect(requests).toBe(3);
@@ -207,39 +203,22 @@ it("reports output and completion after the prompt response using stable task ID
   ).toBe(false);
 });
 
-it("creates native subagent sessions and reloads their metadata by session ID", async () => {
-  const { config } = await fixture();
-  const first = new SessionManager(config);
-  const origin = { parentSessionId: "sess_parent", parentToolCallId: "call-1" };
-  const created = await first.createSession(config.workspaceRoot, () => {}, "agent", {
-    sessionKind: "subagent",
-    subagentOrigin: origin,
-  });
-  expect(created.sessionKind).toBe("subagent");
-  expect(created.subagentOrigin).toEqual(origin);
-  await first.shutdown();
-
-  const second = new SessionManager(config);
-  const restored = await second.loadSession(created.sessionId, config.workspaceRoot, () => {});
-  expect(restored.sessionId).toBe(created.sessionId);
-  expect(restored.sessionKind).toBe("subagent");
-  expect(restored.subagentOrigin).toEqual(origin);
-  await second.shutdown();
-});
-
 it("cancels foreground work independently and reloads a closed session without model execution", async () => {
-  const { root, config } = await fixture();
-  const first = connect(config);
+  const f = await fixture();
+  const first = connect(f, "cancel-1");
   let requests = 0;
   setLlmFetchTransportOverrideForTests(async (_url, init) => {
-    if (++requests === 1) return response(shell(path.join(root, "never")));
+    if (isTitleRequest(init)) {
+      return response(undefined, JSON.stringify({ title: "Cancel Fixture" }));
+    }
+    if (++requests === 1) return response(shell(path.join(f.root, "never")));
     if (requests === 3)
       return new Promise<Response>((_resolve, reject) => {
         init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
       });
     return response();
   });
-  const { sessionId } = await createClientSession(first.client, config);
+  const { sessionId } = await createClientSession(first.client, f);
   await first.client.prompt(prompt(sessionId, "Start the fixture."));
   const pending = first.client.prompt(prompt(sessionId, "Foreground request."));
   await expect.poll(() => requests, { timeout: 10_000 }).toBe(3);
@@ -254,11 +233,12 @@ it("cancels foreground work independently and reloads a closed session without m
   ).toBe(false);
   await first.client.closeSession({ sessionId });
   await first.close();
-  const second = connect(config);
+
+  const second = connect(f, "cancel-2");
   await second.client.initialize({ protocolVersion: 1 });
   const loaded = await second.client.loadSession({
     sessionId,
-    cwd: config.workspaceRoot,
+    cwd: f.config.workspaceRoot,
     mcpServers: [],
   });
   expect(loaded.modes?.currentModeId).toBe("agent");
@@ -271,22 +251,25 @@ it("cancels foreground work independently and reloads a closed session without m
   expect(requests).toBe(3);
   await second.client.deleteSession({ sessionId });
   await expect(
-    second.client.loadSession({ sessionId, cwd: config.workspaceRoot, mcpServers: [] }),
-  ).rejects.toThrow("not found");
+    second.client.loadSession({ sessionId, cwd: f.config.workspaceRoot, mcpServers: [] }),
+  ).rejects.toThrow(/not found/i);
 });
 
 it("does not let superseded prompt completions consume the next prompt's result", async () => {
-  const { config } = await fixture();
-  const { client } = connect(config);
+  const f = await fixture();
+  const { client } = connect(f, "supersede");
   let requests = 0;
   setLlmFetchTransportOverrideForTests(async (_url, init) => {
+    if (isTitleRequest(init)) {
+      return response(undefined, JSON.stringify({ title: "Supersede Fixture" }));
+    }
     if (++requests === 1)
       return new Promise<Response>((_resolve, reject) => {
         init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
       });
     return response();
   });
-  const { sessionId } = await createClientSession(client, config);
+  const { sessionId } = await createClientSession(client, f);
   const first = client.prompt(prompt(sessionId, "First."));
   await expect.poll(() => requests, { timeout: 10_000 }).toBe(1);
   const second = client.prompt(prompt(sessionId, "Second."));
@@ -295,58 +278,50 @@ it("does not let superseded prompt completions consume the next prompt's result"
   expect(requests).toBe(2);
 });
 
-it("refuses to load or delete task files owned by another live ACP host", async () => {
-  const { root, config } = await fixture();
-  const first = connect(config);
+it("shares one daemon across multiple ACP clients and protects active background tasks from deletion", async () => {
+  const f = await fixture();
+  const first = connect(f, "shared-1");
   let requests = 0;
-  setLlmFetchTransportOverrideForTests(async () =>
-    ++requests === 1 ? response(shell(path.join(root, "never"))) : response(),
-  );
-  const { sessionId } = await createClientSession(first.client, config);
+  setLlmFetchTransportOverrideForTests(async (_url, init) => {
+    if (isTitleRequest(init)) {
+      return response(undefined, JSON.stringify({ title: "Shared Fixture" }));
+    }
+    return ++requests === 1 ? response(shell(path.join(f.root, "never"))) : response();
+  });
+  const { sessionId } = await createClientSession(first.client, f);
   await first.client.prompt(prompt(sessionId, "Run the fixture."));
-  const second = connect(config);
+
+  const second = connect(f, "shared-2");
   await second.client.initialize({ protocolVersion: 1 });
-  await expect(
-    second.client.loadSession({ sessionId, cwd: config.workspaceRoot, mcpServers: [] }),
-  ).rejects.toThrow("active in another runtime");
-  await expect(second.client.deleteSession({ sessionId })).rejects.toThrow(
-    "active in another runtime",
-  );
-  expect(requests).toBe(2);
+
+  // Second ACP client cannot delete a session with active background work.
+  await expect(second.client.deleteSession({ sessionId })).rejects.toThrow(/busy|background/i);
+
+  // Second ACP client CAN attach to the live shared session via the same Daemon.
+  const loaded = await second.client.loadSession({
+    sessionId,
+    cwd: f.config.workspaceRoot,
+    mcpServers: [],
+  });
+  expect(loaded.modes?.currentModeId).toBe("agent");
+
+  // Closing the first client detaches without destroying while the second client is still attached.
   await first.client.closeSession({ sessionId });
-  await second.client.deleteSession({ sessionId });
+  await expect(second.client.deleteSession({ sessionId })).resolves.toEqual({});
 });
 
-it("preserves an idle session when another host tries to load or delete it", async () => {
-  const { config } = await fixture();
-  const first = connect(config);
-  const { sessionId } = await createClientSession(first.client, config);
-  const second = connect(config);
-  await second.client.initialize({ protocolVersion: 1 });
-  await expect(
-    second.client.loadSession({ sessionId, cwd: config.workspaceRoot, mcpServers: [] }),
-  ).rejects.toThrow("active in another runtime");
-  await expect(second.client.deleteSession({ sessionId })).rejects.toThrow(
-    "active in another runtime",
-  );
-  await first.client.closeSession({ sessionId });
-  await expect(
-    second.client.loadSession({ sessionId, cwd: config.workspaceRoot, mcpServers: [] }),
-  ).resolves.toHaveProperty("modes");
-  await second.client.deleteSession({ sessionId });
-});
-
-it("shares one restored runtime across concurrent loads and preserves its mode", async () => {
-  const { config } = await fixture();
-  const original = new SessionManager(config);
+it("shares one restored session across concurrent loads and preserves its mode", async () => {
+  const f = await fixture();
+  const original = new SessionManager(f.config, f.createConnection("mode-1"));
   cleanups.push(() => original.shutdown());
-  const { sessionId } = await original.createSession(config.workspaceRoot, () => {}, "plan");
+  const { sessionId } = await original.createSession(f.config.workspaceRoot, () => {}, "plan");
   await original.closeSession(sessionId);
-  const restored = new SessionManager(config);
+
+  const restored = new SessionManager(f.config, f.createConnection("mode-2"));
   cleanups.push(() => restored.shutdown());
   const results = await Promise.all([
-    restored.loadSession(sessionId, config.workspaceRoot, () => {}),
-    restored.loadSession(sessionId, config.workspaceRoot, () => {}),
+    restored.loadSession(sessionId, f.config.workspaceRoot, () => {}),
+    restored.loadSession(sessionId, f.config.workspaceRoot, () => {}),
   ]);
   expect(results[0]).toEqual(results[1]);
   expect(results[0]?.currentMode).toBe("plan");
@@ -354,13 +329,16 @@ it("shares one restored runtime across concurrent loads and preserves its mode",
   expect(restored.getSession(sessionId)).toBeUndefined();
 });
 
-it("runs ACP worktree children against committed files with scoped context and real approvals", async () => {
-  const { config } = await fixture();
+it("runs ACP worktree children via Daemon with scoped context and bridged subagent approvals", async () => {
+  const f = await fixture();
   const git = (...args: string[]) =>
-    execFileSync("git", args, { cwd: config.workspaceRoot, stdio: "pipe" });
+    execFileSync("git", args, { cwd: f.config.workspaceRoot, stdio: "pipe" });
   git("init", "--quiet");
-  await writeFile(path.join(config.workspaceRoot, "tracked.txt"), "committed");
-  await writeFile(path.join(config.workspaceRoot, "AGENTS.md"), "Use the scoped fixture marker.\n");
+  await writeFile(path.join(f.config.workspaceRoot, "tracked.txt"), "committed");
+  await writeFile(
+    path.join(f.config.workspaceRoot, "AGENTS.md"),
+    "Use the scoped fixture marker.\n",
+  );
   git("add", "tracked.txt", "AGENTS.md");
   git(
     "-c",
@@ -374,10 +352,19 @@ it("runs ACP worktree children against committed files with scoped context and r
     "-m",
     "fixture",
   );
-  await writeFile(path.join(config.workspaceRoot, "tracked.txt"), "dirty");
+  await writeFile(path.join(f.config.workspaceRoot, "tracked.txt"), "dirty");
+
   const requests: { messages: { role: string; content: string }[] }[] = [];
   setLlmFetchTransportOverrideForTests(async (_url, init) => {
-    requests.push(JSON.parse(String(init?.body)));
+    const body = JSON.parse(String(init?.body)) as {
+      messages: { role: string; content: string }[];
+      response_format?: unknown;
+    };
+    // Skip title-generation utility calls from the main turn request log
+    if (body.response_format) {
+      return response(undefined, JSON.stringify({ title: "Worktree Inspection" }));
+    }
+    requests.push(body);
     if (requests.length === 1)
       return response({
         name: "execute",
@@ -396,18 +383,21 @@ it("runs ACP worktree children against committed files with scoped context and r
       });
     return response();
   });
-  const { client, permissionRequests } = connect(config);
-  const { sessionId } = await createClientSession(client, config);
+
+  const { client, permissionRequests } = connect(f, "worktree");
+  const { sessionId } = await createClientSession(client, f);
   expect(await client.prompt(prompt(sessionId, "Delegate inspection."))).toEqual({
     stopReason: "end_turn",
   });
   expect(requests).toHaveLength(4);
   expect(permissionRequests).toHaveLength(1);
   expect(permissionRequests[0]?.sessionId).toBe(sessionId);
-  expect(
-    permissionRequests[0]?.toolCall.toolCallId.split(":")[0] &&
-      isSessionId(permissionRequests[0].toolCall.toolCallId.split(":")[0]!),
-  ).toBe(true);
+  expect(UUID_PATTERN.test(permissionRequests[0]?.toolCall.toolCallId.split(":")[0] ?? "")).toBe(
+    true,
+  );
+  // Verify Daemon injected ACP Server host info and provider display name into the parent prompt.
+  expect(JSON.stringify(requests[0])).toContain("ACP Server");
+  expect(JSON.stringify(requests[0])).toContain("The user's model is fixture-model from ");
   expect(JSON.stringify(requests[1])).toContain("Use the scoped fixture marker.");
   const result = JSON.parse(
     requests[2]!.messages.find((message) => message.role === "tool")!.content,
@@ -415,478 +405,83 @@ it("runs ACP worktree children against committed files with scoped context and r
   expect(result.exitCode).toBe(0);
   const output = JSON.parse(result.output.trim());
   expect(output.tracked).toBe("committed");
-  expect(output.cwd).not.toBe(config.workspaceRoot);
+  expect(output.cwd).not.toBe(f.config.workspaceRoot);
   await client.closeSession({ sessionId });
   expect(await readFile(path.join(output.cwd, "tracked.txt"), "utf8")).toBe("committed");
 });
 
-function delegatedContext() {
-  const updates: Array<Partial<BackgroundTaskRecord>> = [];
-  const outputs: string[] = [];
-  return {
-    updates,
-    outputs,
-    context: {
-      taskId: "task_delegate",
-      signal: new AbortController().signal,
-      update: async (metadata: Partial<BackgroundTaskRecord>) => {
-        updates.push(metadata);
-      },
-      writeOutput: async (text: string) => {
-        outputs.push(text);
-      },
-    },
-  };
-}
-
-async function writeModelSelectionConfig(config: AcpServerConfig) {
+it("discovers workspace skills via Daemon and activates slash commands on prompt", async () => {
+  const f = await fixture();
+  const skillDir = path.join(f.config.workspaceRoot, ".spirit", "skills", "demo-skill");
+  await mkdir(skillDir, { recursive: true });
   await writeFile(
-    path.join(config.spiritDataDir, "config.json"),
-    JSON.stringify({
-      schemaVersion: 1,
-      providers: [
-        {
-          id: "alpha",
-          extensionId: "built-in/custom",
-          provider: "custom",
-          config: { protocol: "chat-completions", baseUrl: "https://alpha.invalid/v1" },
-          credentials: { apiKey: { value: "fixture-key" } },
-          models: [
-            { name: "shared", profile: { capabilities: ["languageModel"] } },
-            { name: "vendor/reasoning", profile: { capabilities: ["languageModel"] } },
-            { name: "image-only", profile: { capabilities: ["imageGeneration"] } },
-          ],
-        },
-        {
-          id: "beta",
-          extensionId: "built-in/custom",
-          provider: "custom",
-          config: { protocol: "chat-completions", baseUrl: "https://beta.invalid/v1" },
-          credentials: { apiKey: { value: "fixture-key" } },
-          models: [
-            { name: "shared", profile: { capabilities: ["languageModel"] } },
-            { name: "image-only", profile: { capabilities: ["imageGeneration"] } },
-          ],
-        },
-      ],
-      activeModel: { providerId: "alpha", name: "shared" },
-    }),
+    path.join(skillDir, "SKILL.md"),
+    `---\nname: demo-skill\ndescription: Demo ACP slash skill\n---\nAlways include MAGIC_SKILL_MARKER.\n`,
+    "utf8",
   );
-}
 
-function subagentModelDescription(toolExecutor: {
-  codeModeToolDescriptors(): ReadonlyArray<{
-    canonicalName: string;
-    inputSchema: Record<string, unknown>;
-  }>;
-}): string {
-  const subagent = toolExecutor
-    .codeModeToolDescriptors()
-    .find((descriptor) => descriptor.canonicalName === "subagent");
-  if (!subagent) throw new Error("Missing subagent tool definition.");
-  const props = subagent.inputSchema.properties as { model: { description: string } };
-  return props.model.description;
-}
-
-function captureModelCalls() {
-  const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
-  setLlmFetchTransportOverrideForTests(async (url, init) => {
-    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    calls.push({ url: String(url), body });
-    return response();
-  });
-  return calls;
-}
-
-async function writeActiveModel(
-  config: AcpServerConfig,
-  modelRef: { providerId: string; name: string },
-) {
-  const configPath = path.join(config.spiritDataDir, "config.json");
-  const updated = JSON.parse(await readFile(configPath, "utf8")) as Record<string, unknown>;
-  updated.activeModel = modelRef;
-  await writeFile(configPath, JSON.stringify(updated));
-}
-
-it("refreshes the ACP subagent language-model catalog in live tool definitions", async () => {
-  const { config } = await fixture();
-  await writeModelSelectionConfig(config);
-  const manager = new SessionManager(config);
-  const parent = await manager.createSession(config.workspaceRoot, () => {});
-  const toolExecutor = manager.getSession(parent.sessionId)!.toolExecutor;
-
-  const initialDescription = subagentModelDescription(toolExecutor);
-  expect(initialDescription).toContain(
-    "Available language models: alpha::shared, alpha::vendor/reasoning, beta::shared.",
-  );
-  expect(initialDescription).not.toContain("image-only");
-
-  const configPath = path.join(config.spiritDataDir, "config.json");
-  const updated = JSON.parse(await readFile(configPath, "utf8")) as {
-    providers: Array<Record<string, unknown>>;
-  };
-  updated.providers = updated.providers.filter((provider) => provider.id !== "beta");
-  updated.providers.push({
-    id: "gamma",
-    extensionId: "built-in/custom",
-    provider: "custom",
-    config: { protocol: "chat-completions", baseUrl: "https://gamma.invalid/v1" },
-    credentials: { apiKey: { value: "fixture-key" } },
-    models: [{ name: "latest", profile: { capabilities: ["languageModel"] } }],
-  });
-  await writeFile(configPath, JSON.stringify(updated));
-
-  const refreshedDescription = subagentModelDescription(toolExecutor);
-  expect(refreshedDescription).toContain(
-    "Available language models: alpha::shared, alpha::vendor/reasoning, gamma::latest.",
-  );
-  expect(refreshedDescription).not.toContain("beta::shared");
-  await manager.shutdown();
-});
-
-it("selects and preserves exact provider models across ACP subagent continuations", async () => {
-  const { config } = await fixture();
-  await writeModelSelectionConfig(config);
-  const manager = new SessionManager(config);
-  const parent = await manager.createSession(config.workspaceRoot, () => {});
-  const calls = captureModelCalls();
-
-  const first = delegatedContext();
-  await manager.delegateSubagentTurn(parent.sessionId, {
-    prompt: "Use the duplicate model from the second provider",
-    model: "beta::shared",
-    parentToolCallId: "call-explicit-new",
-    context: first.context,
-  });
-  const targetId = first.updates[0]?.sessionId;
-  if (!targetId) throw new Error("Missing delegated session ID.");
-  expect(first.updates[0]?.model).toBe("beta::shared");
-  expect(calls[0]).toMatchObject({ body: { model: "shared" } });
-  expect(calls[0]?.url).toContain("beta.invalid");
-
-  const switched = delegatedContext();
-  await manager.delegateSubagentTurn(parent.sessionId, {
-    sessionId: targetId,
-    prompt: "Switch to a slash-containing model on the first provider",
-    model: "alpha::vendor/reasoning",
-    parentToolCallId: "call-explicit-resume",
-    context: switched.context,
-  });
-  expect(switched.updates[0]?.model).toBe("alpha::vendor/reasoning");
-  expect(calls[1]).toMatchObject({ body: { model: "vendor/reasoning" } });
-  expect(calls[1]?.url).toContain("alpha.invalid");
-
-  await manager.closeSession(targetId);
-  const preserved = delegatedContext();
-  await manager.delegateSubagentTurn(parent.sessionId, {
-    sessionId: targetId,
-    prompt: "Preserve the restored target model",
-    parentToolCallId: "call-preserved-resume",
-    context: preserved.context,
-  });
-  expect(preserved.updates[0]?.model).toBe("alpha::vendor/reasoning");
-  expect(calls[2]).toMatchObject({ body: { model: "vendor/reasoning" } });
-  expect(calls[2]?.url).toContain("alpha.invalid");
-
-  const inherited = delegatedContext();
-  await manager.delegateSubagentTurn(parent.sessionId, {
-    prompt: "Inherit the parent model for a new child",
-    parentToolCallId: "call-inherited-new",
-    context: inherited.context,
-  });
-  expect(inherited.updates[0]?.model).toBe("alpha::shared");
-  expect(calls[3]).toMatchObject({ body: { model: "shared" } });
-  expect(calls[3]?.url).toContain("alpha.invalid");
-
-  const history = JSON.stringify(manager.getSession(targetId)!.runtime.history());
-  for (const [index, model] of ["shared", "missing::shared", "alpha::image-only"].entries()) {
-    const invalid = delegatedContext();
-    await expect(
-      manager.delegateSubagentTurn(parent.sessionId, {
-        sessionId: targetId,
-        prompt: "Reject before any worktree or turn",
-        model,
-        worktree: true,
-        parentToolCallId: `call-invalid-${index}`,
-        context: invalid.context,
-      }),
-    ).rejects.toThrow(/subagent model/i);
-  }
-  expect(calls).toHaveLength(4);
-  expect(manager.getSession(targetId)?.workLocation).toBe("local");
-  expect(JSON.stringify(manager.getSession(targetId)!.runtime.history())).toBe(history);
-  await manager.shutdown();
-});
-
-it("pins an explicit resumed ACP model that matches the current active model", async () => {
-  const { config } = await fixture();
-  await writeModelSelectionConfig(config);
-  const manager = new SessionManager(config);
-  const parent = await manager.createSession(config.workspaceRoot, () => {});
-  const target = await manager.createSession(config.workspaceRoot, () => {});
-  const calls = captureModelCalls();
-
-  await manager.delegateSubagentTurn(parent.sessionId, {
-    sessionId: target.sessionId,
-    prompt: "Explicitly pin the current active model",
-    model: "alpha::shared",
-    parentToolCallId: "call-explicit-active",
-    context: delegatedContext().context,
-  });
-  expect(calls[0]?.url).toContain("alpha.invalid");
-
-  await writeActiveModel(config, { providerId: "beta", name: "shared" });
-  await manager.closeSession(target.sessionId);
-  const continued = delegatedContext();
-  await manager.delegateSubagentTurn(parent.sessionId, {
-    sessionId: target.sessionId,
-    prompt: "Keep the explicitly pinned model after the global selection changes",
-    parentToolCallId: "call-explicit-after-active-change",
-    context: continued.context,
-  });
-
-  expect(continued.updates[0]?.model).toBe("alpha::shared");
-  expect(calls[1]).toMatchObject({ body: { model: "shared" } });
-  expect(calls[1]?.url).toContain("alpha.invalid");
-  await manager.shutdown();
-});
-
-it("continues native subagent sessions with normal user turns", async () => {
-  const { config } = await fixture();
-  const manager = new SessionManager(config);
-  const parent = await manager.createSession(config.workspaceRoot, () => {});
-  let requests = 0;
-  setLlmFetchTransportOverrideForTests(async () => {
-    requests += 1;
-    return response();
-  });
-
-  const first = delegatedContext();
-  const created = await manager.delegateSubagentTurn(parent.sessionId, {
-    prompt: "First continuation",
-    parentToolCallId: "call-native",
-    context: first.context,
-  });
-  const targetId = first.updates[0]?.sessionId;
-  if (!targetId) throw new Error("Missing delegated session ID.");
-  expect(created.output.summaryText).toContain("Response.");
-
-  const second = delegatedContext();
-  await manager.delegateSubagentTurn(parent.sessionId, {
-    sessionId: targetId,
-    prompt: "Second continuation",
-    parentToolCallId: "call-resume",
-    context: second.context,
-  });
-  const history = manager.getSession(targetId)!.runtime.history();
-  expect(JSON.stringify(history)).toContain("First continuation");
-  expect(JSON.stringify(history)).toContain("Second continuation");
-  expect(requests).toBe(2);
-  await manager.shutdown();
-});
-
-it("rejects a second agent while an ACP target turn is active and allows the next one", async () => {
-  const { config } = await fixture();
-  const manager = new SessionManager(config);
-  const firstParent = await manager.createSession(config.workspaceRoot, () => {});
-  const secondParent = await manager.createSession(config.workspaceRoot, () => {});
-  const target = await manager.createSession(config.workspaceRoot, () => {}, "agent", {
-    sessionKind: "subagent",
-    subagentOrigin: { parentSessionId: firstParent.sessionId, parentToolCallId: "call-target" },
-  });
-  let releaseFirst!: () => void;
-  let markFirstStarted!: () => void;
-  const firstStarted = new Promise<void>((resolve) => {
-    markFirstStarted = resolve;
-  });
-  let calls = 0;
-  setLlmFetchTransportOverrideForTests(async () => {
-    calls += 1;
-    if (calls === 1) {
-      return new Promise<Response>((resolve) => {
-        releaseFirst = () => resolve(response());
-        markFirstStarted();
-      });
+  const capturedBodies: string[] = [];
+  setLlmFetchTransportOverrideForTests(async (_url, init) => {
+    const raw = String(init?.body ?? "");
+    const parsed = JSON.parse(raw) as { response_format?: unknown };
+    if (parsed.response_format) {
+      return response(undefined, JSON.stringify({ title: "Skill Demo" }));
     }
-    return response();
-  });
-  const firstPromise = manager.delegateSubagentTurn(firstParent.sessionId, {
-    sessionId: target.sessionId,
-    prompt: "First writer",
-    parentToolCallId: "call-first",
-    context: delegatedContext().context,
-  });
-  await firstStarted;
-  await expect(
-    manager.delegateSubagentTurn(secondParent.sessionId, {
-      sessionId: target.sessionId,
-      prompt: "Second writer",
-      parentToolCallId: "call-second",
-      context: delegatedContext().context,
-    }),
-  ).rejects.toThrow(/already being prompted by another agent/);
-  releaseFirst();
-  await firstPromise;
-
-  await manager.delegateSubagentTurn(secondParent.sessionId, {
-    sessionId: target.sessionId,
-    prompt: "Third writer",
-    parentToolCallId: "call-third",
-    context: delegatedContext().context,
-  });
-  const history = manager.getSession(target.sessionId)!.runtime.history();
-  expect(JSON.stringify(history)).toContain("First writer");
-  expect(JSON.stringify(history)).not.toContain("Second writer");
-  expect(JSON.stringify(history)).toContain("Third writer");
-  await manager.shutdown();
-});
-
-it("persists and reuses an ACP continuation worktree across restart", async () => {
-  const { config } = await fixture();
-  const git = (...args: string[]) =>
-    execFileSync("git", args, { cwd: config.workspaceRoot, stdio: "pipe" });
-  git("init", "--quiet");
-  await writeFile(path.join(config.workspaceRoot, "tracked.txt"), "committed");
-  git("add", "tracked.txt");
-  git(
-    "-c",
-    "user.name=Fixture",
-    "-c",
-    "user.email=fixture@example.invalid",
-    "-c",
-    "commit.gpgsign=false",
-    "commit",
-    "--quiet",
-    "-m",
-    "fixture",
-  );
-  const manager = new SessionManager(config);
-  const parent = await manager.createSession(config.workspaceRoot, () => {}, "debug");
-  let replies = 0;
-  setLlmFetchTransportOverrideForTests(async () => {
-    replies += 1;
-    return response();
-  });
-  const first = delegatedContext();
-  await manager.delegateSubagentTurn(parent.sessionId, {
-    prompt: "First ACP worktree turn",
-    parentToolCallId: "call-acp-worktree-create",
-    worktree: true,
-    context: first.context,
-  });
-  const targetId = first.updates[0]?.sessionId;
-  if (!targetId) throw new Error("Missing delegated session ID.");
-  const created = manager.getSession(targetId)!;
-  expect(created.workLocation).toBe("worktree");
-  expect(created.workspaceRoot).toBe(created.worktreePath);
-  expect(created.currentMode).toBe("debug");
-
-  await manager.delegateSubagentTurn(parent.sessionId, {
-    sessionId: targetId,
-    prompt: "Second ACP worktree turn",
-    parentToolCallId: "call-acp-worktree-reuse",
-    worktree: true,
-    context: delegatedContext().context,
-  });
-  expect(manager.getSession(targetId)?.worktreePath).toBe(created.worktreePath);
-  await manager.shutdown();
-
-  const restarted = new SessionManager(config);
-  const restartedParent = await restarted.createSession(config.workspaceRoot, () => {});
-  await restarted.delegateSubagentTurn(restartedParent.sessionId, {
-    sessionId: targetId,
-    prompt: "Third ACP worktree turn",
-    parentToolCallId: "call-acp-worktree-restored",
-    worktree: true,
-    context: delegatedContext().context,
-  });
-  const restored = restarted.getSession(targetId)!;
-  expect(restored.workspaceRoot).toBe(created.worktreePath);
-  expect(restored.worktreePath).toBe(created.worktreePath);
-  expect(restored.worktreeBranch).toBe(created.worktreeBranch);
-  expect(restored.currentMode).toBe("debug");
-  const history = JSON.stringify(restored.runtime.history());
-  expect(history).toContain("First ACP worktree turn");
-  expect(history).toContain("Second ACP worktree turn");
-  expect(history).toContain("Third ACP worktree turn");
-  expect(replies).toBe(3);
-  await restarted.shutdown();
-});
-
-it("does not prompt or move an ACP session when worktree creation fails", async () => {
-  const { config } = await fixture();
-  const manager = new SessionManager(config);
-  const parent = await manager.createSession(config.workspaceRoot, () => {});
-  const target = await manager.createSession(config.workspaceRoot, () => {});
-  let requests = 0;
-  setLlmFetchTransportOverrideForTests(async () => {
-    requests += 1;
+    capturedBodies.push(raw);
     return response();
   });
 
-  await expect(
-    manager.delegateSubagentTurn(parent.sessionId, {
-      sessionId: target.sessionId,
-      prompt: "Must not enter ACP history",
-      parentToolCallId: "call-acp-worktree-failure",
-      worktree: true,
-      context: delegatedContext().context,
-    }),
-  ).rejects.toThrow();
-  expect(requests).toBe(0);
-  expect(manager.getSession(target.sessionId)).toMatchObject({
-    workspaceRoot: config.workspaceRoot,
-    workLocation: "local",
+  const { client, updates } = connect(f, "skills");
+  const { sessionId } = await createClientSession(client, f);
+
+  await expect
+    .poll(() =>
+      updates.some(
+        (entry) =>
+          entry.update.sessionUpdate === "available_commands_update" &&
+          entry.update.availableCommands.some((cmd) => cmd.name === "demo-skill"),
+      ),
+    )
+    .toBe(true);
+
+  expect(await client.prompt(prompt(sessionId, "/demo-skill say hi"))).toEqual({
+    stopReason: "end_turn",
   });
-  expect(JSON.stringify(manager.getSession(target.sessionId)?.runtime.history())).not.toContain(
-    "Must not enter ACP history",
-  );
-  await manager.delegateSubagentTurn(parent.sessionId, {
-    sessionId: target.sessionId,
-    prompt: "ACP recovery after failure",
-    parentToolCallId: "call-acp-worktree-recovery",
-    context: delegatedContext().context,
-  });
-  expect(requests).toBe(1);
-  expect(JSON.stringify(manager.getSession(target.sessionId)?.runtime.history())).toContain(
-    "ACP recovery after failure",
-  );
-  await manager.shutdown();
+  expect(capturedBodies[0]).toContain("MAGIC_SKILL_MARKER");
 });
 
-it("rejects a second ACP writer throughout ordinary-turn interruption", async () => {
-  const { config } = await fixture();
-  const manager = new SessionManager(config);
-  const parent = await manager.createSession(config.workspaceRoot, () => {});
-  const secondParent = await manager.createSession(config.workspaceRoot, () => {});
-  const target = await manager.createSession(config.workspaceRoot, () => {});
-  setLlmFetchTransportOverrideForTests(async () => response());
-  const session = manager["sessions"].get(target.sessionId)!;
-  session.turnActive = true;
-  let releaseOperations!: () => void;
-  session.operations = new Promise<void>((resolve) => {
-    releaseOperations = resolve;
-  });
-
-  const continuation = manager.delegateSubagentTurn(parent.sessionId, {
-    sessionId: target.sessionId,
-    prompt: "Continue after interruption",
-    parentToolCallId: "call-acp-interrupt",
-    context: delegatedContext().context,
-  });
-  await new Promise<void>((resolve) => setTimeout(resolve, 0));
-  await expect(
-    manager.delegateSubagentTurn(secondParent.sessionId, {
-      sessionId: target.sessionId,
-      prompt: "Must not interrupt the first ACP writer",
-      parentToolCallId: "call-acp-second-during-interruption",
-      context: delegatedContext().context,
+it("bridges Daemon workspace hooks trust prompts natively over ACP requestPermission", async () => {
+  const f = await fixture();
+  const hooksDir = path.join(f.config.workspaceRoot, ".spirit");
+  const scriptPath = path.join(hooksDir, "start-hook.mjs");
+  const markerPath = path.join(f.root, "hook-ran.txt");
+  await mkdir(hooksDir, { recursive: true });
+  await writeFile(
+    scriptPath,
+    `#!${process.execPath}\nimport { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(markerPath)}, "trusted");\nprocess.stdout.write("{}");\n`,
+    "utf8",
+  );
+  await chmod(scriptPath, 0o755);
+  await writeFile(
+    path.join(hooksDir, "hooks.json"),
+    JSON.stringify({
+      version: 1,
+      hooks: {
+        sessionStart: [
+          {
+            command: "start-hook.mjs",
+          },
+        ],
+      },
     }),
-  ).rejects.toThrow(/already being prompted by another agent/);
-  releaseOperations();
-  await continuation;
-  const history = JSON.stringify(manager.getSession(target.sessionId)?.runtime.history());
-  expect(history).toContain("Continue after interruption");
-  expect(history).not.toContain("Must not interrupt the first ACP writer");
-  await manager.shutdown();
+    "utf8",
+  );
+
+  const { client, permissionRequests } = connect(f, "hooks");
+  await createClientSession(client, f);
+
+  await expect
+    .poll(() => permissionRequests.some((req) => req.toolCall.title === "Trust Workspace Hooks"))
+    .toBe(true);
+  await expect.poll(() => readFile(markerPath, "utf8").catch(() => "")).toBe("trusted");
 });

@@ -3,12 +3,13 @@
 /**
  * ACP Server stdio entry point.
  *
- * Launches the Spirit ACP server using ndJSON over stdin/stdout.
+ * Launches the Spirit ACP adapter using ndJSON over stdin/stdout and delegates
+ * all sessions, provider hosts, tools, and storage to the shared Spirit Server daemon.
  * All logging is redirected to stderr to avoid polluting the ndJSON stream.
  *
  * Usage:
- *   node dist/stdio-entry.js              — ACP ndJSON server
- *   node dist/stdio-entry.js --setup      — interactive provider setup (Terminal Auth)
+ *   node dist/src/stdio-entry.js              — ACP ndJSON server
+ *   node dist/src/stdio-entry.js --setup      — interactive provider setup (Terminal Auth)
  *
  * Environment variables:
  *   SPIRIT_ACP_WORKSPACE — Optional. Workspace root (default: cwd).
@@ -20,6 +21,7 @@ import * as acp from "@agentclientprotocol/sdk";
 import { createInitialAuthStateAsync } from "./auth/session-auth.js";
 import { SpiritAcpAgent } from "./acp-agent.js";
 import { loadBaseConfig } from "./config.js";
+import { AcpDaemonConnection } from "./daemon-client.js";
 
 // Redirect console.log → stderr to prevent polluting the ndJSON stdout stream.
 console.log = (...args: unknown[]) => {
@@ -42,7 +44,11 @@ async function main(): Promise<void> {
   }
 
   const config = loadBaseConfig();
-  const authState = await createInitialAuthStateAsync(config);
+  const daemon = new AcpDaemonConnection({
+    dataDir: config.spiritDataDir,
+    workspaceRoot: config.workspaceRoot,
+  });
+  const authState = await createInitialAuthStateAsync(config, daemon);
 
   const output = Writable.toWeb(process.stdout);
   const input = Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>;
@@ -50,11 +56,12 @@ async function main(): Promise<void> {
 
   let agent: SpiritAcpAgent | undefined;
   const connection = new acp.AgentSideConnection((conn) => {
-    agent = new SpiritAcpAgent(conn, config, authState);
+    agent = new SpiritAcpAgent(conn, config, authState, daemon);
     return agent;
   }, stream);
   let shutdown: Promise<void> | undefined;
-  const stop = () => (shutdown ??= agent?.shutdown() ?? Promise.resolve());
+  const stop = () =>
+    (shutdown ??= (agent?.shutdown() ?? Promise.resolve()).finally(() => daemon.close()));
   const onSignal = () => {
     void stop()
       .catch((error: unknown) => {

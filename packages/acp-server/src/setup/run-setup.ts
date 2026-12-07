@@ -1,21 +1,20 @@
-import type { KeyringStore } from "@spiritagent/config/credentials";
 import { product } from "@spiritagent/product";
 
 import { resolveSpiritDataDir } from "../config.js";
-import { createEmbeddedAcpProviderHost, seedAcpBuiltInExtensions } from "../provider-host.js";
+import { AcpDaemonConnection, type AcpDaemonConnector } from "../daemon-client.js";
 import {
   runInteractiveProviderSetup,
   type InteractiveProviderSetupResult,
+  type ProviderSetupRpcCaller,
   type SetupPromptAdapter,
 } from "./run-interactive-setup.js";
 
 export interface RunProviderSetupOptions {
   spiritDataDir?: string;
-  builtInRegistryRoot?: string;
-  skipBuiltInSeeding?: boolean;
-  keyringStore?: KeyringStore;
-  env?: NodeJS.ProcessEnv;
-  fetch?: typeof globalThis.fetch;
+  /** Optional pre-connected Daemon RPC caller (primarily for tests). */
+  rpc?: ProviderSetupRpcCaller;
+  /** Optional Daemon connector override (primarily for tests). */
+  connect?: AcpDaemonConnector;
   prompts?: SetupPromptAdapter;
   openBrowser?: (url: string) => Promise<boolean> | boolean;
   readFileText?: (filePath: string) => string;
@@ -25,33 +24,26 @@ export interface RunProviderSetupOptions {
 }
 
 /**
- * Boots the embedded provider host, seeds built-in extensions if needed so standalone `spirit-acp`
- * installs work from an empty data directory, runs the interactive `connectForm` + authorization
- * wizard, and persists credentials and `config.json` via `@spiritagent/provider-host`.
+ * Connects to (or spawns) the shared Spirit Server daemon, ensures built-in extensions are seeded,
+ * runs the interactive `connectForm` + authorization wizard, and persists credentials and
+ * `config.json` through Daemon `provider.*` RPCs.
  */
 export async function runProviderSetup(
   options: RunProviderSetupOptions = {},
 ): Promise<InteractiveProviderSetupResult> {
   const spiritDataDir = options.spiritDataDir ?? resolveSpiritDataDir();
-  const embedded = createEmbeddedAcpProviderHost(spiritDataDir, {
-    ...(options.fetch !== undefined ? { fetch: options.fetch } : {}),
-    ...(options.keyringStore !== undefined ? { keyringStore: options.keyringStore } : {}),
-    ...(options.env !== undefined ? { env: options.env } : {}),
-  });
+  const ownedConnection = options.rpc
+    ? undefined
+    : new AcpDaemonConnection({
+        dataDir: spiritDataDir,
+        ...(options.connect !== undefined ? { connect: options.connect } : {}),
+      });
+  const rpc: ProviderSetupRpcCaller = options.rpc ?? ownedConnection!;
 
   try {
-    if (!options.skipBuiltInSeeding) {
-      await seedAcpBuiltInExtensions(
-        spiritDataDir,
-        embedded.extensionManager,
-        options.builtInRegistryRoot !== undefined
-          ? { registryRoot: options.builtInRegistryRoot }
-          : undefined,
-      );
-    }
-
+    await rpc.call("host.ensureBuiltInExtensions", {});
     return await runInteractiveProviderSetup({
-      registry: embedded.registry,
+      rpc,
       ...(options.prompts !== undefined ? { prompts: options.prompts } : {}),
       ...(options.openBrowser !== undefined ? { openBrowser: options.openBrowser } : {}),
       ...(options.readFileText !== undefined ? { readFileText: options.readFileText } : {}),
@@ -60,13 +52,13 @@ export async function runProviderSetup(
       ...(options.signal !== undefined ? { signal: options.signal } : {}),
     });
   } finally {
-    await embedded.dispose();
+    ownedConnection?.close();
   }
 }
 
 /**
  * Terminal Auth setup entry (`--setup`).
- * Writes provider credentials and config via the shared cross-process-locked `@spiritagent/provider-host` library.
+ * Delegates provider setup and credential persistence to Spirit Server Daemon RPCs.
  */
 export async function runSetup(options: RunProviderSetupOptions = {}): Promise<void> {
   const writeLine = options.writeLine ?? ((line: string) => console.error(line));

@@ -2443,33 +2443,15 @@ importers:
       '@spiritagent/config':
         specifier: workspace:*
         version: link:../config
-      '@spiritagent/extensions':
-        specifier: workspace:*
-        version: link:../extensions
-      '@spiritagent/instructions':
-        specifier: workspace:*
-        version: link:../instructions
-      '@spiritagent/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@spiritagent/product':
         specifier: workspace:*
         version: link:../product
       '@spiritagent/provider':
         specifier: workspace:*
         version: link:../provider
-      '@spiritagent/provider-host':
+      '@spiritagent/server':
         specifier: workspace:*
-        version: link:../provider-host
-      '@spiritagent/sessions':
-        specifier: workspace:*
-        version: link:../sessions
-      '@spiritagent/tools':
-        specifier: workspace:*
-        version: link:../tools
-      '@spiritagent/workspace':
-        specifier: workspace:*
-        version: link:../workspace
+        version: link:../server
     devDependencies:
       '@types/node':
         specifier: 26.6.6

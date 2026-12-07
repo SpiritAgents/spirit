@@ -2,17 +2,22 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
-import type { HostExtensionConnectFormField } from "@spiritagent/extensions";
+import type { ProviderContributionSummaryDto } from "@spiritagent/api/types";
 import {
   isConnectFormFieldVisible,
   validateProviderConfigAgainstSchema,
+  type ConnectFormField,
+  type ConnectFormText,
   type JsonPrimitive,
   type ModelCapability,
   type ModelProfile,
   type ModelProfileOverride,
   type ProviderConfigSchema,
 } from "@spiritagent/provider";
-import type { ProviderContributionSummary } from "@spiritagent/provider-host";
+
+export function connectFormTextToString(text: ConnectFormText): string {
+  return typeof text === "string" ? text : text.message;
+}
 
 export interface TextFieldResolveOptions {
   readFileText?: (filePath: string) => string;
@@ -64,7 +69,7 @@ export function resolveTextFieldValue(
  * `connectForm` field kind. Empty optional inputs return `undefined` so they are omitted.
  */
 export function parseConnectFormFieldValue(
-  field: Pick<HostExtensionConnectFormField, "kind">,
+  field: Pick<ConnectFormField, "kind">,
   rawValue: string | boolean,
   options: TextFieldResolveOptions = {},
 ): JsonPrimitive | undefined {
@@ -98,13 +103,14 @@ export function parseConnectFormFieldValue(
  * and matching property in the contribution's static `configSchema`.
  */
 export function validateConnectFormField(
-  field: HostExtensionConnectFormField,
+  field: ConnectFormField,
   rawValue: string | boolean,
   configSchema?: ProviderConfigSchema,
   options: TextFieldResolveOptions = {},
 ): string | undefined {
+  const label = connectFormTextToString(field.label);
   if (field.kind === "boolean") {
-    return typeof rawValue === "boolean" ? undefined : `${field.label} must be a boolean.`;
+    return typeof rawValue === "boolean" ? undefined : `${label} must be a boolean.`;
   }
 
   const rawText = typeof rawValue === "string" ? rawValue : String(rawValue);
@@ -112,12 +118,12 @@ export function validateConnectFormField(
 
   if (field.kind === "select") {
     if (!trimmed) {
-      return field.required ? `${field.label} is required.` : undefined;
+      return field.required ? `${label} is required.` : undefined;
     }
     if (field.options && field.options.length > 0) {
       const allowed = field.options.some((option) => option.value === trimmed);
       if (!allowed) {
-        return `${field.label} must be one of the available options.`;
+        return `${label} must be one of the available options.`;
       }
     }
     return validateFieldAgainstConfigSchema(field, trimmed, configSchema);
@@ -125,30 +131,30 @@ export function validateConnectFormField(
 
   if (field.kind === "number") {
     if (!trimmed) {
-      return field.required ? `${field.label} is required.` : undefined;
+      return field.required ? `${label} is required.` : undefined;
     }
     const parsed = Number(trimmed);
     if (!Number.isFinite(parsed)) {
-      return `${field.label} must be a valid number.`;
+      return `${label} must be a valid number.`;
     }
     const schemaProp = configSchema?.properties?.[field.key];
     if (schemaProp?.type === "integer" && !Number.isInteger(parsed)) {
-      return `${field.label} must be an integer.`;
+      return `${label} must be an integer.`;
     }
     return validateFieldAgainstConfigSchema(field, parsed, configSchema);
   }
 
   if (field.kind === "url") {
     if (!trimmed) {
-      return field.required ? `${field.label} is required.` : undefined;
+      return field.required ? `${label} is required.` : undefined;
     }
     try {
       const parsed = new URL(trimmed);
       if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-        return `${field.label} must be an http or https URL.`;
+        return `${label} must be an http or https URL.`;
       }
     } catch {
-      return `${field.label} must be a valid URL.`;
+      return `${label} must be a valid URL.`;
     }
     return validateFieldAgainstConfigSchema(field, trimmed, configSchema);
   }
@@ -159,20 +165,20 @@ export function validateConnectFormField(
       return resolved.error;
     }
     if (resolved.value.trim().length === 0) {
-      return field.required ? `${field.label} is required.` : undefined;
+      return field.required ? `${label} is required.` : undefined;
     }
     return validateFieldAgainstConfigSchema(field, resolved.value, configSchema);
   }
 
   // `string` and `secret`
   if (!trimmed) {
-    return field.required ? `${field.label} is required.` : undefined;
+    return field.required ? `${label} is required.` : undefined;
   }
   return validateFieldAgainstConfigSchema(field, trimmed, configSchema);
 }
 
 function validateFieldAgainstConfigSchema(
-  field: Pick<HostExtensionConnectFormField, "key" | "target">,
+  field: Pick<ConnectFormField, "key" | "target">,
   parsedValue: JsonPrimitive,
   configSchema: ProviderConfigSchema | undefined,
 ): string | undefined {
@@ -193,8 +199,8 @@ function validateFieldAgainstConfigSchema(
 
 /** Resolves the environment variable hint declared on a credential field or its matching slot. */
 export function resolveFieldEnvHint(
-  contribution: Pick<ProviderContributionSummary, "credentialSlots">,
-  field: Pick<HostExtensionConnectFormField, "key" | "envHint">,
+  contribution: Pick<ProviderContributionSummaryDto, "credentialSlots">,
+  field: Pick<ConnectFormField, "key" | "envHint">,
 ): string | undefined {
   const fromField = field.envHint?.trim();
   if (fromField) {
@@ -208,8 +214,9 @@ export function resolveFieldEnvHint(
 
 /** Formats the interactive prompt message for one `connectForm` field. */
 export function formatFieldPromptMessage(
-  field: Pick<HostExtensionConnectFormField, "kind" | "label" | "placeholder" | "required">,
+  field: Pick<ConnectFormField, "kind" | "label" | "placeholder" | "required">,
 ): string {
+  const label = connectFormTextToString(field.label);
   const hints: string[] = [];
   if (field.kind === "text") {
     hints.push("inline or @path/to/file");
@@ -218,9 +225,9 @@ export function formatFieldPromptMessage(
     hints.push("optional");
   }
   if (hints.length === 0) {
-    return field.label;
+    return label;
   }
-  return `${field.label} (${hints.join(", ")})`;
+  return `${label} (${hints.join(", ")})`;
 }
 
 /**
