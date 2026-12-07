@@ -1,11 +1,12 @@
 # SpaceXSI (xAI) Provider
 
-Built-in Spirit provider extension for SpaceXSI (xAI) Grok models using the Responses API, reasoning summaries, in-band Web Search, local-tool pre-guard, and live model catalog discovery.
+Built-in Spirit provider extension for SpaceXSI (xAI) Grok models using the Responses API, reasoning summaries, in-band Web Search, local-tool pre-guard, image generation and editing, and live model catalog discovery.
 
 ## Capabilities
 
 - Chat streaming via `@ai-sdk/xai` Responses API (`chat`)
 - Structured JSON Schema output (`jsonSchema`)
+- Image generation and reference-image editing via `@ai-sdk/xai` (`imageGeneration`)
 - Model catalog discovery via `/models` (`catalog`)
 
 ## License

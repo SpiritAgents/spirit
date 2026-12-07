@@ -23,14 +23,6 @@ const QUALITY_SORT_ORDER: Readonly<Record<string, number>> = {
 
 type XaiCatalogModelKind = "language" | "image-generation" | "video-generation";
 
-export interface ParseXaiCatalogOptions {
-  /**
-   * Include image-generation models (`capabilities: ["imageGeneration"]`) in the returned catalog.
-   * Defaults to `false` until the SpaceXSI extension implements the `imageGeneration` capability.
-   */
-  includeImageGeneration?: boolean;
-}
-
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -118,10 +110,19 @@ function hasImageTierPricingEntries(value: unknown): boolean {
   });
 }
 
+/** Identifies SpaceXSI image-generation model names (e.g. `grok-imagine-image*`). */
+export function isXaiImageGenerationModelName(modelName: string): boolean {
+  return XAI_IMAGE_GENERATION_MODEL_PATTERN.test(modelName.trim());
+}
+
+/** Identifies SpaceXSI video-generation model names (e.g. `grok-imagine-video*`). */
+export function isXaiVideoGenerationModelName(modelName: string): boolean {
+  return XAI_VIDEO_MODEL_PATTERN.test(modelName.trim());
+}
+
 /** Identifies SpaceXSI image- or video-only model names that must not inherit Grok language knowledge. */
 export function isXaiMediaOnlyModelName(modelName: string): boolean {
-  const trimmed = modelName.trim();
-  return XAI_IMAGE_GENERATION_MODEL_PATTERN.test(trimmed) || XAI_VIDEO_MODEL_PATTERN.test(trimmed);
+  return isXaiImageGenerationModelName(modelName) || isXaiVideoGenerationModelName(modelName);
 }
 
 function classifyXaiModelKind(id: string, record: Record<string, unknown>): XaiCatalogModelKind {
@@ -368,22 +369,16 @@ export function parseXaiCatalogModelEntry(item: unknown): ModelProfile | undefin
 }
 
 /**
- * Parses SpaceXSI `GET /v1/models` payload into deduplicated `ModelProfile` records.
- * Image-generation models are fully parsed by `parseXaiCatalogModelEntry` and can be surfaced via
- * `{ includeImageGeneration: true }`, while remaining omitted from the default catalog list until
- * SpaceXSI image generation is implemented.
+ * Parses SpaceXSI `GET /v1/models` payload into deduplicated `ModelProfile` records for supported
+ * language and image-generation models, omitting unsupported video-generation entries.
  */
-export function parseXaiCatalogPayload(
-  payload: unknown,
-  options: ParseXaiCatalogOptions = {},
-): ModelProfile[] {
+export function parseXaiCatalogPayload(payload: unknown): ModelProfile[] {
   const record = asRecord(payload);
   const raw = record?.data;
   if (!Array.isArray(raw)) {
     return [];
   }
 
-  const includeImageGeneration = options.includeImageGeneration === true;
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];
   for (const item of raw) {
@@ -392,14 +387,6 @@ export function parseXaiCatalogPayload(
       continue;
     }
     seen.add(profile.name);
-
-    const isImageGenOnly =
-      profile.capabilities.includes("imageGeneration") &&
-      !profile.capabilities.includes("languageModel");
-    if (isImageGenOnly && !includeImageGeneration) {
-      continue;
-    }
-
     profiles.push(profile);
   }
   return profiles;

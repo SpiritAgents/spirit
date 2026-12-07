@@ -14,13 +14,14 @@ import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledg
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
 import {
-  isXaiMediaOnlyModelName,
+  isXaiImageGenerationModelName,
+  isXaiVideoGenerationModelName,
   parseXaiCatalogModelEntry,
   parseXaiCatalogPayload,
-  type ParseXaiCatalogOptions,
 } from "./catalog.js";
+import { createXaiImageGeneration, resolveXaiImageAspectRatio } from "./image-generation.js";
 
-export { parseXaiCatalogModelEntry, parseXaiCatalogPayload, type ParseXaiCatalogOptions };
+export { parseXaiCatalogModelEntry, parseXaiCatalogPayload, resolveXaiImageAspectRatio };
 
 export const XAI_PROVIDER_ID = "xai";
 export const DEFAULT_XAI_BASE_URL = "https://api.x.ai/v1";
@@ -139,6 +140,11 @@ function createXaiInstance(ctx: ProviderInstanceContext): ProviderInstance {
             : name,
   });
 
+  const imageGeneration = createXaiImageGeneration(ctx, {
+    baseUrl: parsed.baseUrl,
+    apiKey: requireApiKey,
+  });
+
   async function fetchModelsPayload(signal: AbortSignal): Promise<unknown> {
     const apiKey = await requireApiKey();
     let response: Response;
@@ -199,6 +205,7 @@ function createXaiInstance(ctx: ProviderInstanceContext): ProviderInstance {
       },
     },
     jsonSchema: responses.jsonSchema,
+    imageGeneration,
     catalog: {
       async list(signal) {
         const payload = await fetchModelsPayload(signal);
@@ -206,7 +213,14 @@ function createXaiInstance(ctx: ProviderInstanceContext): ProviderInstance {
       },
     },
     describeModel(name: string) {
-      if (isXaiMediaOnlyModelName(name)) {
+      const trimmed = name.trim();
+      if (isXaiImageGenerationModelName(trimmed)) {
+        return {
+          name: trimmed,
+          capabilities: ["imageGeneration"],
+        };
+      }
+      if (isXaiVideoGenerationModelName(trimmed)) {
         return undefined;
       }
       return describeModelFromKnowledge(name);
