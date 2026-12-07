@@ -931,9 +931,9 @@
     "back": "戻る"
   },
   "composer": {
-    "referenceWorkspaceFile": "ワークスペースファイルを参照",
-    "selectLocalFile": "ローカルファイルを選択",
-    "slashCommand": "スラッシュコマンド",
+    "files": "ファイル",
+    "mentions": "メンション",
+    "commands": "コマンド",
     "addContext": "コンテキストを追加",
     "approvalDefault": "デフォルト承認",
     "approvalBypass": "承認スキップ",

@@ -974,9 +974,9 @@ export function WorkspaceToolsFloatingComposer({
                   readOnly={activeSessionReadOnly}
                   showAddContextButton
                   canPickLocalFile={runtime.hostKind === "electron"}
-                  onInsertWorkspaceFileReferenceTrigger={composerDock.onInsertFileReferenceTrigger}
                   onPickLocalFile={composerDock.onPickLocalFileFromPalette}
-                  onInsertSkillTrigger={composerDock.onInsertSkillTriggerFromPalette}
+                  onInsertMentionTrigger={composerDock.onInsertMentionTrigger}
+                  onInsertCommandTrigger={composerDock.onInsertCommandTriggerFromPalette}
                   onRemoveLocalFileAttachment={composerDock.onRemoveLocalFileAttachment}
                   onPaste={composerDock.onComposerPaste}
                   onDragOver={composerDock.onComposerDragOver}
@@ -1015,7 +1015,7 @@ export function WorkspaceToolsFloatingComposer({
             active={effectiveVisible && !isCollapsedTarget && Boolean(slashQuery)}
             anchor={slashAnchor}
             composerRootRef={composerRootRef}
-            ariaLabel={t("composer.slashCommand")}
+            ariaLabel={t("composer.commands")}
             onDismiss={composerDock.onDismissSlashSuggestions}
           >
             {effectiveVisible && !isCollapsedTarget && slashQuery ? (

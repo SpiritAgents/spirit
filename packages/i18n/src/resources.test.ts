@@ -88,11 +88,22 @@ test("all locales define process.delegated labels", () => {
 test("all locales define composer addContext labels", () => {
   for (const [locale, { translation }] of Object.entries(resources)) {
     assert.ok(translation.composer.addContext.trim().length > 0, locale);
-    assert.ok(translation.composer.referenceWorkspaceFile.trim().length > 0, locale);
+    assert.ok(translation.composer.files.trim().length > 0, locale);
+    assert.ok(translation.composer.mentions.trim().length > 0, locale);
+    assert.ok(translation.composer.commands.trim().length > 0, locale);
   }
   assert.equal(resources["en-US"].translation.composer.addContext, "Add Context");
+  assert.equal(resources["en-US"].translation.composer.files, "Files");
+  assert.equal(resources["en-US"].translation.composer.mentions, "Mentions");
+  assert.equal(resources["en-US"].translation.composer.commands, "Commands");
   assert.equal(resources["zh-Hans-CN"].translation.composer.addContext, "附加上下文");
+  assert.equal(resources["zh-Hans-CN"].translation.composer.files, "文件");
+  assert.equal(resources["zh-Hans-CN"].translation.composer.mentions, "提及");
+  assert.equal(resources["zh-Hans-CN"].translation.composer.commands, "命令");
   assert.equal(resources["zh-Hant-TW"].translation.composer.addContext, "附加上下文");
+  assert.equal(resources["zh-Hant-TW"].translation.composer.files, "檔案");
+  assert.equal(resources["zh-Hant-TW"].translation.composer.mentions, "提及");
+  assert.equal(resources["zh-Hant-TW"].translation.composer.commands, "命令");
 });
 
 test("unspaced CJK locale catalogs omit unconditional spaces around interpolation placeholders", () => {

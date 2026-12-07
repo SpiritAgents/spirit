@@ -931,9 +931,9 @@
     "back": "返回"
   },
   "composer": {
-    "referenceWorkspaceFile": "參照工作區檔案",
-    "selectLocalFile": "選取本機檔案",
-    "slashCommand": "斜線命令",
+    "files": "檔案",
+    "mentions": "提及",
+    "commands": "命令",
     "addContext": "附加上下文",
     "approvalDefault": "預設核准",
     "approvalBypass": "略過核准",

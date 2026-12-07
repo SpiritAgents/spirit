@@ -123,9 +123,9 @@ export type ComposerSurfaceProps = {
   onSelectionChange?(selectionStart: number | null): void;
   showAddContextButton?: boolean;
   canPickLocalFile?: boolean;
-  onInsertWorkspaceFileReferenceTrigger?(): void;
   onPickLocalFile?(): void | Promise<void>;
-  onInsertSkillTrigger?(): void;
+  onInsertMentionTrigger?(): void;
+  onInsertCommandTrigger?(): void;
   onRemoveLocalFileAttachment?(path: string): void;
   onPaste?(event: ReactClipboardEvent<HTMLTextAreaElement>): void;
   onDragOver?(event: ReactDragEvent<HTMLElement>): void;
@@ -198,9 +198,9 @@ export function ComposerSurface({
   onSelectionChange,
   showAddContextButton = false,
   canPickLocalFile = false,
-  onInsertWorkspaceFileReferenceTrigger,
   onPickLocalFile,
-  onInsertSkillTrigger,
+  onInsertMentionTrigger,
+  onInsertCommandTrigger,
   onRemoveLocalFileAttachment,
   onPaste,
   onDragOver,
@@ -512,9 +512,9 @@ export function ComposerSurface({
     <ComposerAddContextMenu
       disabled={readOnly}
       canPickLocalFile={canPickLocalFile}
-      onInsertWorkspaceReference={() => onInsertWorkspaceFileReferenceTrigger?.()}
       onPickLocalFile={() => onPickLocalFile?.()}
-      onInsertSkillTrigger={() => onInsertSkillTrigger?.()}
+      onInsertMention={() => onInsertMentionTrigger?.()}
+      onInsertCommand={() => onInsertCommandTrigger?.()}
     />
   ) : null;
 

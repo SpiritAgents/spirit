@@ -1005,11 +1005,11 @@ export function useComposerController({
     [composerCursorCodeUnits, composerSegments, composerText, setComposerSegments],
   );
 
-  const insertFileReferenceTrigger = useCallback(() => {
+  const insertMentionTrigger = useCallback(() => {
     insertComposerText("@");
   }, [insertComposerText]);
 
-  const insertSkillTriggerFromPalette = useCallback(() => {
+  const insertCommandTriggerFromPalette = useCallback(() => {
     insertComposerText("/");
   }, [insertComposerText]);
 
@@ -1556,8 +1556,8 @@ export function useComposerController({
     openAtReferenceSessions,
     backAtReferenceMenu,
     insertComposerText,
-    insertFileReferenceTrigger,
-    insertSkillTriggerFromPalette,
+    insertMentionTrigger,
+    insertCommandTriggerFromPalette,
     removeLocalFileAttachment,
     handleBrowserElementPicked,
     handlePrDiffAddToThread,

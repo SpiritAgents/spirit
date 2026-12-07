@@ -941,9 +941,9 @@
     "back": "Назад"
   },
   "composer": {
-    "referenceWorkspaceFile": "Ссылка на файл рабочего пространства",
-    "selectLocalFile": "Выбрать локальный файл",
-    "slashCommand": "Слэш-команда",
+    "files": "Файлы",
+    "mentions": "Упоминания",
+    "commands": "Команды",
     "addContext": "Добавить контекст",
     "approvalDefault": "Обычное подтверждение",
     "approvalBypass": "Без подтверждения",

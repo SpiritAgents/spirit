@@ -121,9 +121,9 @@ export type ComposerDockProps = {
   composerRichInputRef: RefObject<ComposerRichInputHandle | null>;
   onComposerKeyDown: (event: ReactKeyboardEvent<HTMLTextAreaElement>) => void;
   onComposerCursorCodeUnitsChange: (selectionStart: number) => void;
-  onInsertFileReferenceTrigger: () => void;
+  onInsertMentionTrigger: () => void;
   onPickLocalFileFromPalette: () => void;
-  onInsertSkillTriggerFromPalette: () => void;
+  onInsertCommandTriggerFromPalette: () => void;
   onRemoveLocalFileAttachment: (path: string) => void;
   onComposerPaste: (event: ReactClipboardEvent<HTMLTextAreaElement>) => void;
   onComposerDragOver: (event: ReactDragEvent<HTMLElement>) => void;
@@ -204,9 +204,9 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
     composerRichInputRef,
     onComposerKeyDown,
     onComposerCursorCodeUnitsChange,
-    onInsertFileReferenceTrigger,
+    onInsertMentionTrigger,
     onPickLocalFileFromPalette,
-    onInsertSkillTriggerFromPalette,
+    onInsertCommandTriggerFromPalette,
     onRemoveLocalFileAttachment,
     onComposerPaste,
     onComposerDragOver,
@@ -719,9 +719,9 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                 readOnly={activeSessionReadOnly}
                 showAddContextButton
                 canPickLocalFile={runtime.hostKind === "electron"}
-                onInsertWorkspaceFileReferenceTrigger={onInsertFileReferenceTrigger}
                 onPickLocalFile={onPickLocalFileFromPalette}
-                onInsertSkillTrigger={onInsertSkillTriggerFromPalette}
+                onInsertMentionTrigger={onInsertMentionTrigger}
+                onInsertCommandTrigger={onInsertCommandTriggerFromPalette}
                 onRemoveLocalFileAttachment={onRemoveLocalFileAttachment}
                 onPaste={onComposerPaste}
                 onDragOver={onComposerDragOver}
@@ -756,7 +756,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
               active={!floatingComposerActive && Boolean(slashQuery)}
               anchor={slashAnchor}
               composerRootRef={composerRootRef}
-              ariaLabel={t("composer.slashCommand")}
+              ariaLabel={t("composer.commands")}
               onDismiss={onDismissSlashSuggestions}
             >
               {!floatingComposerActive && slashQuery ? (

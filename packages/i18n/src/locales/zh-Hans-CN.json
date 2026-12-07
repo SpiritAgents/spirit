@@ -934,9 +934,9 @@
     "back": "返回"
   },
   "composer": {
-    "referenceWorkspaceFile": "引用工作区文件",
-    "selectLocalFile": "选择本地文件",
-    "slashCommand": "斜杠命令",
+    "files": "文件",
+    "mentions": "提及",
+    "commands": "命令",
     "addContext": "附加上下文",
     "approvalDefault": "默认审批",
     "approvalBypass": "绕过审批",

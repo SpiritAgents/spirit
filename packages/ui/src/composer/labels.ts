@@ -19,9 +19,9 @@ export type ComposerLabels = {
   planChip: string;
   askChip: string;
   addContext: string;
-  referenceWorkspaceFile: string;
-  selectLocalFile: string;
-  slashCommand: string;
+  files: string;
+  mentions: string;
+  commands: string;
   /** aria-label of the image attachment card when it can be previewed */
   viewLargeImage: string;
   removeAttachment: (name: string) => string;
@@ -54,9 +54,9 @@ export function buildComposerLabels(t: LabelTranslator): ComposerLabels {
     planChip: t("composer.planChipLabel"),
     askChip: t("composer.askChipLabel"),
     addContext: t("composer.addContext"),
-    referenceWorkspaceFile: t("composer.referenceWorkspaceFile"),
-    selectLocalFile: t("composer.selectLocalFile"),
-    slashCommand: t("composer.slashCommand"),
+    files: t("composer.files"),
+    mentions: t("composer.mentions"),
+    commands: t("composer.commands"),
     viewLargeImage: t("app.viewLargeImage"),
     removeAttachment: (name) => t("composer.removeAttachment", { name }),
     closeImagePreview: t("app.closeImagePreview"),

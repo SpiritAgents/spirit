@@ -931,9 +931,9 @@
     "back": "Voltar"
   },
   "composer": {
-    "referenceWorkspaceFile": "Referenciar arquivo do workspace",
-    "selectLocalFile": "Selecionar arquivo local",
-    "slashCommand": "Comando barra",
+    "files": "Arquivos",
+    "mentions": "Menções",
+    "commands": "Comandos",
     "addContext": "Adicionar contexto",
     "approvalDefault": "Aprovação padrão",
     "approvalBypass": "Ignorar aprovação",

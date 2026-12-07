@@ -17,6 +17,7 @@ import {
   DESKTOP_OVERLAY_LIST_ITEM,
   DESKTOP_OVERLAY_LIST_LIST_GAP,
   DESKTOP_OVERLAY_LIST_LIST_PADDING,
+  DESKTOP_OVERLAY_SHORT_MENU_MIN_WIDTH,
   instantHoverMotionClass,
 } from "../chrome.js";
 import { FONT_WEIGHT_MEDIUM } from "../typography.js";
@@ -26,12 +27,12 @@ import { cn } from "../cn.js";
 type ComposerAddContextMenuProps = {
   disabled?: boolean;
   canPickLocalFile?: boolean;
-  onInsertWorkspaceReference(): void;
   onPickLocalFile(): void | Promise<void>;
-  onInsertSkillTrigger(): void;
+  onInsertMention(): void;
+  onInsertCommand(): void;
 };
 
-type PendingAddContextAction = "at" | "slash" | "local";
+type PendingAddContextAction = "files" | "mentions" | "commands";
 
 function SlashBadge() {
   return (
@@ -49,9 +50,9 @@ function SlashBadge() {
 export function ComposerAddContextMenu({
   disabled = false,
   canPickLocalFile = false,
-  onInsertWorkspaceReference,
   onPickLocalFile,
-  onInsertSkillTrigger,
+  onInsertMention,
+  onInsertCommand,
 }: ComposerAddContextMenuProps) {
   const labels = useComposerLabels();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -70,18 +71,18 @@ export function ComposerAddContextMenu({
       }
       pendingActionRef.current = null;
       switch (action) {
-        case "at":
-          onInsertWorkspaceReference();
-          break;
-        case "slash":
-          onInsertSkillTrigger();
-          break;
-        case "local":
+        case "files":
           void onPickLocalFile();
+          break;
+        case "mentions":
+          onInsertMention();
+          break;
+        case "commands":
+          onInsertCommand();
           break;
       }
     },
-    [onInsertSkillTrigger, onInsertWorkspaceReference, onPickLocalFile],
+    [onInsertCommand, onInsertMention, onPickLocalFile],
   );
 
   return (
@@ -122,25 +123,13 @@ export function ComposerAddContextMenu({
           event.preventDefault();
         }}
         className={cn(
-          "flex w-max min-w-[11rem] max-w-[min(15rem,calc(100vw-1.25rem))] flex-col",
+          "flex w-max max-w-[min(15rem,calc(100vw-1.25rem))] flex-col",
+          DESKTOP_OVERLAY_SHORT_MENU_MIN_WIDTH,
           DESKTOP_OVERLAY_LIST_DROPDOWN_SURFACE,
           DESKTOP_OVERLAY_LIST_LIST_PADDING,
           DESKTOP_OVERLAY_LIST_LIST_GAP,
         )}
       >
-        <DropdownMenuItem
-          className={cn(
-            "flex w-full cursor-pointer select-none items-center gap-2 rounded-sm text-left outline-none",
-            DESKTOP_OVERLAY_LIST_ITEM,
-            "text-popover-foreground",
-          )}
-          onSelect={() => {
-            pendingActionRef.current = "at";
-          }}
-        >
-          <AtSign className="size-4 shrink-0" aria-hidden strokeWidth={1.75} />
-          <span className="min-w-0 flex-1 truncate">{labels.referenceWorkspaceFile}</span>
-        </DropdownMenuItem>
         <DropdownMenuItem
           disabled={!canPickLocalFile}
           className={cn(
@@ -149,11 +138,11 @@ export function ComposerAddContextMenu({
             "text-popover-foreground",
           )}
           onSelect={() => {
-            pendingActionRef.current = "local";
+            pendingActionRef.current = "files";
           }}
         >
           <File className="size-4 shrink-0" aria-hidden strokeWidth={1.75} />
-          <span className="min-w-0 flex-1 truncate">{labels.selectLocalFile}</span>
+          <span className="min-w-0 flex-1 truncate">{labels.files}</span>
         </DropdownMenuItem>
         <DropdownMenuItem
           className={cn(
@@ -162,11 +151,24 @@ export function ComposerAddContextMenu({
             "text-popover-foreground",
           )}
           onSelect={() => {
-            pendingActionRef.current = "slash";
+            pendingActionRef.current = "mentions";
+          }}
+        >
+          <AtSign className="size-4 shrink-0" aria-hidden strokeWidth={1.75} />
+          <span className="min-w-0 flex-1 truncate">{labels.mentions}</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          className={cn(
+            "flex w-full cursor-pointer select-none items-center gap-2 rounded-sm text-left outline-none",
+            DESKTOP_OVERLAY_LIST_ITEM,
+            "text-popover-foreground",
+          )}
+          onSelect={() => {
+            pendingActionRef.current = "commands";
           }}
         >
           <SlashBadge />
-          <span className="min-w-0 flex-1 truncate">{labels.slashCommand}</span>
+          <span className="min-w-0 flex-1 truncate">{labels.commands}</span>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

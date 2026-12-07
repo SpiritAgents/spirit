@@ -931,9 +931,9 @@
     "back": "Zurück"
   },
   "composer": {
-    "referenceWorkspaceFile": "Workspace-Datei referenzieren",
-    "selectLocalFile": "Lokale Datei auswählen",
-    "slashCommand": "Slash-Befehl",
+    "files": "Dateien",
+    "mentions": "Erwähnungen",
+    "commands": "Befehle",
     "addContext": "Kontext hinzufügen",
     "approvalDefault": "Standardgenehmigung",
     "approvalBypass": "Genehmigung umgehen",

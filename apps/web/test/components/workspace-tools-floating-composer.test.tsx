@@ -244,9 +244,9 @@ function FocusedPanePublisher({
       onMessageQuoteAddToThread: () => {},
       onComposerKeyDown: () => {},
       onComposerCursorCodeUnitsChange: () => {},
-      onInsertFileReferenceTrigger: () => {},
+      onInsertMentionTrigger: () => {},
       onPickLocalFileFromPalette: () => {},
-      onInsertSkillTriggerFromPalette: () => {},
+      onInsertCommandTriggerFromPalette: () => {},
       onRemoveLocalFileAttachment: () => {},
       onComposerPaste: () => {},
       onComposerDragOver: () => {},
@@ -816,9 +816,9 @@ describe("WorkspaceToolsFloatingComposer", () => {
         onMessageQuoteAddToThread: () => {},
         onComposerKeyDown: () => {},
         onComposerCursorCodeUnitsChange: () => {},
-        onInsertFileReferenceTrigger: () => {},
+        onInsertMentionTrigger: () => {},
         onPickLocalFileFromPalette: () => {},
-        onInsertSkillTriggerFromPalette: () => {},
+        onInsertCommandTriggerFromPalette: () => {},
         onRemoveLocalFileAttachment: () => {},
         onComposerPaste: () => {},
         onComposerDragOver: () => {},
@@ -910,9 +910,9 @@ describe("WorkspaceToolsFloatingComposer", () => {
                       composerRichInputRef={richInputRef}
                       onComposerKeyDown={() => {}}
                       onComposerCursorCodeUnitsChange={() => {}}
-                      onInsertFileReferenceTrigger={() => {}}
+                      onInsertMentionTrigger={() => {}}
                       onPickLocalFileFromPalette={() => {}}
-                      onInsertSkillTriggerFromPalette={() => {}}
+                      onInsertCommandTriggerFromPalette={() => {}}
                       onRemoveLocalFileAttachment={() => {}}
                       onComposerPaste={() => {}}
                       onComposerDragOver={() => {}}
@@ -1112,9 +1112,9 @@ describe("WorkspaceToolsFloatingComposer", () => {
         onMessageQuoteAddToThread: () => {},
         onComposerKeyDown: () => {},
         onComposerCursorCodeUnitsChange: () => {},
-        onInsertFileReferenceTrigger: () => {},
+        onInsertMentionTrigger: () => {},
         onPickLocalFileFromPalette: () => {},
-        onInsertSkillTriggerFromPalette: () => {},
+        onInsertCommandTriggerFromPalette: () => {},
         onRemoveLocalFileAttachment: () => {},
         onComposerPaste: () => {},
         onComposerDragOver: () => {},
@@ -1191,9 +1191,9 @@ describe("WorkspaceToolsFloatingComposer", () => {
                       composerRichInputRef={richInputRef}
                       onComposerKeyDown={() => {}}
                       onComposerCursorCodeUnitsChange={() => {}}
-                      onInsertFileReferenceTrigger={() => {}}
+                      onInsertMentionTrigger={() => {}}
                       onPickLocalFileFromPalette={() => {}}
-                      onInsertSkillTriggerFromPalette={() => {}}
+                      onInsertCommandTriggerFromPalette={() => {}}
                       onRemoveLocalFileAttachment={() => {}}
                       onComposerPaste={() => {}}
                       onComposerDragOver={() => {}}
@@ -1593,9 +1593,9 @@ describe("WorkspaceToolsFloatingComposer", () => {
         onMessageQuoteAddToThread: () => {},
         onComposerKeyDown: () => {},
         onComposerCursorCodeUnitsChange: () => {},
-        onInsertFileReferenceTrigger: () => {},
+        onInsertMentionTrigger: () => {},
         onPickLocalFileFromPalette: () => {},
-        onInsertSkillTriggerFromPalette: () => {},
+        onInsertCommandTriggerFromPalette: () => {},
         onRemoveLocalFileAttachment: () => {},
         onComposerPaste: () => {},
         onComposerDragOver: () => {},

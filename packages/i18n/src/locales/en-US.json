@@ -958,9 +958,9 @@
     "back": "Back"
   },
   "composer": {
-    "referenceWorkspaceFile": "Reference Workspace File",
-    "selectLocalFile": "Select Local File",
-    "slashCommand": "Slash Command",
+    "files": "Files",
+    "mentions": "Mentions",
+    "commands": "Commands",
     "addContext": "Add Context",
     "approvalDefault": "Default Approval",
     "approvalBypass": "Bypass Approval",

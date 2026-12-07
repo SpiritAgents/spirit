@@ -30,15 +30,15 @@ const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
 function Fixture({
   lng = "en-US",
   canPickLocalFile = true,
-  onInsertWorkspaceFileReferenceTrigger = () => {},
   onPickLocalFile = () => {},
-  onInsertSkillTrigger = () => {},
+  onInsertMentionTrigger = () => {},
+  onInsertCommandTrigger = () => {},
 }: {
   lng?: "en-US" | "zh-Hans-CN";
   canPickLocalFile?: boolean;
-  onInsertWorkspaceFileReferenceTrigger?: () => void;
   onPickLocalFile?: () => void;
-  onInsertSkillTrigger?: () => void;
+  onInsertMentionTrigger?: () => void;
+  onInsertCommandTrigger?: () => void;
 }) {
   const t = i18n.getFixedT(lng);
   return (
@@ -59,9 +59,9 @@ function Fixture({
               busy={false}
               showAddContextButton
               canPickLocalFile={canPickLocalFile}
-              onInsertWorkspaceFileReferenceTrigger={onInsertWorkspaceFileReferenceTrigger}
               onPickLocalFile={onPickLocalFile}
-              onInsertSkillTrigger={onInsertSkillTrigger}
+              onInsertMentionTrigger={onInsertMentionTrigger}
+              onInsertCommandTrigger={onInsertCommandTrigger}
               onSubmit={() => {}}
               onModelSelect={() => {}}
               onModelEffortSelect={() => {}}
@@ -107,13 +107,8 @@ afterEach(() => {
 });
 
 test("Add Context button exposes localized aria-label, tooltip, and menu items in English", async () => {
-  const onInsertWorkspaceFileReferenceTrigger = vi.fn();
-  render(
-    <Fixture
-      lng="en-US"
-      onInsertWorkspaceFileReferenceTrigger={onInsertWorkspaceFileReferenceTrigger}
-    />,
-  );
+  const onInsertMentionTrigger = vi.fn();
+  render(<Fixture lng="en-US" onInsertMentionTrigger={onInsertMentionTrigger} />);
   const trigger = screen.getByRole("button", { name: "Add Context" });
   document.elementFromPoint = vi.fn(() => trigger);
 
@@ -128,12 +123,11 @@ test("Add Context button exposes localized aria-label, tooltip, and menu items i
 
   fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" });
 
-  expect(screen.getByRole("menuitem", { name: "Reference Workspace File" })).toBeTruthy();
-  expect(screen.getByRole("menuitem", { name: "Select Local File" })).toBeTruthy();
-  expect(screen.getByRole("menuitem", { name: /Slash Command/ })).toBeTruthy();
+  const items = screen.getAllByRole("menuitem");
+  expect(items.map((item) => item.textContent?.trim())).toEqual(["Files", "Mentions", "/Commands"]);
 
-  fireEvent.click(screen.getByRole("menuitem", { name: "Reference Workspace File" }));
-  expect(onInsertWorkspaceFileReferenceTrigger).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Mentions" }));
+  expect(onInsertMentionTrigger).toHaveBeenCalledTimes(1);
 });
 
 test("Add Context button uses 附加上下文 in zh-Hans-CN", async () => {

@@ -931,9 +931,9 @@
     "back": "Retour"
   },
   "composer": {
-    "referenceWorkspaceFile": "Référencer un fichier de l'espace de travail",
-    "selectLocalFile": "Sélectionner un fichier local",
-    "slashCommand": "Commande slash",
+    "files": "Fichiers",
+    "mentions": "Mentions",
+    "commands": "Commandes",
     "addContext": "Ajouter du contexte",
     "approvalDefault": "Approbation par défaut",
     "approvalBypass": "Contourner l'approbation",
