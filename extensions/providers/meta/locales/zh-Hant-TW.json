@@ -1,7 +1,7 @@
 {
   "metadata": {
     "displayName": "Meta",
-    "description": "透過 Meta API 使用 Llama 模型。",
+    "description": "透過 Meta API 使用 Muse 模型。",
     "keywords": {
       "meta": "meta",
       "muse": "muse",
