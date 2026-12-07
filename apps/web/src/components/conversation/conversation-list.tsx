@@ -272,12 +272,15 @@ export function ConversationList({
     },
     [onRewindDraftChange],
   );
-  const handleCopyTurn = useCallback((listIndex: number) => {
+  const handleCopyTurn = useCallback((listIndex: number): boolean | Promise<boolean> => {
     const text = formatAssistantTurnCopyText(messagesRef.current, listIndex);
     if (!text.trim()) {
-      return;
+      return false;
     }
-    void navigator.clipboard.writeText(text);
+    return navigator.clipboard.writeText(text).then(
+      () => true,
+      () => false,
+    );
   }, []);
   const handleModelEffortSelect = useCallback(
     (ref: ModelRef, effort: ModelEffortSelection) => {
@@ -604,7 +607,7 @@ export function ConversationList({
       return null;
     }
     const assistantTurnStart = assistantTurnStartIndexForRenderItem(renderItem, messages);
-    const forkMenuHoverRevealed =
+    const turnActionsHoverRevealed =
       assistantTurnStart !== null && hoveredAssistantTurnStart === assistantTurnStart;
 
     if (renderItem.kind === "process-group") {
@@ -673,19 +676,17 @@ export function ConversationList({
             />
             {showProcessGroupContinue && turnContinue ? (
               <MessageTurnActions
+                showCopy={false}
+                onCopy={() => false}
+                showFork={false}
+                forkBusy={false}
+                forkEnabled={false}
+                onFork={() => {}}
                 showContinueButton
                 continueTarget={turnContinue.continuableMessage}
                 continueBusy={continueBusy}
                 onContinue={handleContinueMessage}
-                canShowActionsMenu={false}
-                canCopy={false}
-                copyEnabled={false}
-                onCopy={() => {}}
-                canFork={false}
-                forkBusy={false}
-                forkEnabled={false}
-                forkMenuAlwaysVisible={false}
-                onFork={() => {}}
+                turnActionsAlwaysVisible={false}
               />
             ) : null}
           </div>
@@ -808,8 +809,8 @@ export function ConversationList({
         conversationIsBusy={conversationIsBusy}
         activeSessionReadOnly={activeSessionReadOnly}
         forkBusy={runtime.busyAction === "fork"}
-        forkMenuAlwaysVisible={!conversationIsBusy && turnActionsToolbarHostIndex === index}
-        forkMenuHoverRevealed={forkMenuHoverRevealed}
+        turnActionsAlwaysVisible={!conversationIsBusy && turnActionsToolbarHostIndex === index}
+        turnActionsHoverRevealed={turnActionsHoverRevealed}
         assistantTurnStartIndex={assistantTurnStart}
         onAssistantTurnPointerEnter={handleAssistantTurnPointerEnter}
         onAssistantTurnPointerLeave={handleAssistantTurnPointerLeave}

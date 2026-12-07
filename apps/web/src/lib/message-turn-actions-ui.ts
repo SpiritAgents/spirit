@@ -152,6 +152,6 @@ export function shouldClearAssistantTurnHover(
   );
 }
 
-/** Hidden by default; revealed via forkMenuHoverRevealed or forkMenuAlwaysVisible. */
-export const MESSAGE_TURN_FORK_MENU_HIDDEN_CLASSES =
-  "opacity-0 transition-[opacity] duration-150 focus-visible:opacity-100 data-[state=open]:opacity-100 disabled:opacity-0";
+/** Hidden by default; revealed instantaneously via turnActionsHoverRevealed or turnActionsAlwaysVisible. */
+export const MESSAGE_TURN_ACTION_HIDDEN_CLASSES =
+  "opacity-0 focus-visible:opacity-100 disabled:opacity-0";

@@ -113,8 +113,8 @@ function MessageCardImpl({
   activeSessionReadOnly = false,
   forkBusy = false,
   onForkMessage,
-  forkMenuAlwaysVisible = false,
-  forkMenuHoverRevealed = false,
+  turnActionsAlwaysVisible = false,
+  turnActionsHoverRevealed = false,
   workspaceRoot = "",
   assistantTurnStartIndex = null,
   onAssistantTurnPointerEnter,
@@ -135,7 +135,7 @@ function MessageCardImpl({
   turnActionsEligible: boolean;
   inActiveStreamingTurn: boolean;
   canCopyTurn: boolean;
-  onCopyTurn(listIndex: number): void;
+  onCopyTurn(listIndex: number): boolean | Promise<boolean> | void;
   hiddenByProcessGroup?: boolean;
   /** Removes pb-3 / negative-margin collapsing when the row gap is carried by the virtual row's paddingTop. */
   externalRowGap?: boolean;
@@ -198,8 +198,8 @@ function MessageCardImpl({
   activeSessionReadOnly?: boolean;
   forkBusy?: boolean;
   onForkMessage?: (message: ConversationMessageSnapshot, listIndex: number) => void;
-  forkMenuAlwaysVisible?: boolean;
-  forkMenuHoverRevealed?: boolean;
+  turnActionsAlwaysVisible?: boolean;
+  turnActionsHoverRevealed?: boolean;
   workspaceRoot?: string;
   assistantTurnStartIndex?: number | null;
   onAssistantTurnPointerEnter?: (turnStart: number) => void;
@@ -225,14 +225,14 @@ function MessageCardImpl({
     !hiddenByProcessGroup &&
     !inActiveStreamingTurn &&
     (turnActionsEligible || (showContinueButton && Boolean(continueTarget)));
-  const showForkMenu =
+  const showForkAction =
     showTurnActions &&
     canShowForkMessage({
       message,
       activeSessionReadOnly,
     });
   const canFork =
-    showForkMenu &&
+    showForkAction &&
     canForkMessage({
       message,
       conversationBusy: conversationIsBusy,
@@ -240,7 +240,6 @@ function MessageCardImpl({
       forkBusy,
     });
   const canCopy = showTurnActions && canCopyTurn;
-  const showActionsMenu = canCopy || showForkMenu;
   return (
     <div
       id={conversationMessageStableId(message, sessionId, conversationListScopeKey)}
@@ -428,20 +427,18 @@ function MessageCardImpl({
         ) : null}
         {showTurnActions ? (
           <MessageTurnActions
+            showCopy={canCopy}
+            onCopy={() => onCopyTurn(listIndex)}
+            showFork={showForkAction && Boolean(onForkMessage)}
+            forkBusy={forkBusy}
+            forkEnabled={canFork}
+            onFork={() => onForkMessage?.(message, listIndex)}
             showContinueButton={showContinueButton}
             continueTarget={continueTarget}
             continueBusy={continueBusy}
             onContinue={onContinue}
-            canShowActionsMenu={showActionsMenu}
-            canCopy={canCopy}
-            copyEnabled={canCopy}
-            onCopy={() => onCopyTurn(listIndex)}
-            canFork={showForkMenu && Boolean(onForkMessage)}
-            forkEnabled={canFork}
-            forkMenuAlwaysVisible={forkMenuAlwaysVisible}
-            forkMenuHoverRevealed={forkMenuHoverRevealed}
-            forkBusy={forkBusy}
-            onFork={() => onForkMessage?.(message, listIndex)}
+            turnActionsAlwaysVisible={turnActionsAlwaysVisible}
+            turnActionsHoverRevealed={turnActionsHoverRevealed}
           />
         ) : null}
       </div>
