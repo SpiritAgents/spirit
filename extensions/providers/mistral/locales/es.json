@@ -1,7 +1,7 @@
 {
   "metadata": {
     "displayName": "Mistral",
-    "description": "Usa Mistral y otros modelos a través de la API de Mistral.",
+    "description": "Usa modelos Mistral a través de la API de Mistral.",
     "keywords": {
       "mistral": "mistral",
       "chat": "chat",

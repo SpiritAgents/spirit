@@ -1,7 +1,7 @@
 {
   "metadata": {
     "displayName": "Mistral",
-    "description": "通过 Mistral API 使用 Mistral 等模型。",
+    "description": "通过 Mistral API 使用 Mistral 模型。",
     "keywords": {
       "mistral": "mistral",
       "chat": "对话",

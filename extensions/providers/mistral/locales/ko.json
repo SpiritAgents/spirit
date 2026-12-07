@@ -1,7 +1,7 @@
 {
   "metadata": {
     "displayName": "Mistral",
-    "description": "Mistral API로 Mistral 등의 모델을 사용합니다.",
+    "description": "Mistral API로 Mistral 모델을 사용합니다.",
     "keywords": {
       "mistral": "mistral",
       "chat": "채팅",
