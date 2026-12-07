@@ -46,7 +46,7 @@ export function ComposerContextUsageRing({ usage }: { usage?: ConversationContex
       <TooltipTrigger asChild>
         <button
           type="button"
-          className="inline-flex shrink-0 cursor-default items-center gap-1.5 rounded-md border-0 bg-transparent p-0 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="-m-1 inline-flex shrink-0 cursor-default items-center justify-center rounded-full border-0 bg-transparent p-1 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           aria-label={ariaLabel}
         >
           <svg
@@ -77,7 +77,6 @@ export function ComposerContextUsageRing({ usage }: { usage?: ConversationContex
               transform={`rotate(-90 ${RING_SIZE_PX / 2} ${RING_SIZE_PX / 2})`}
             />
           </svg>
-          <span className="font-sans text-xs text-muted-foreground">{usage.percent}%</span>
         </button>
       </TooltipTrigger>
       <TooltipContent side="top" sideOffset={6} appearance="detail" className="px-3 py-2">
