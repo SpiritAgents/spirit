@@ -195,7 +195,7 @@ async function runGit(
   }
 }
 
-async function readBranchName(workspaceRoot: string): Promise<string | undefined> {
+export async function readBranchName(workspaceRoot: string): Promise<string | undefined> {
   const { stdout } = await runGit(workspaceRoot, ["branch", "--show-current"]);
   const branch = stdout.trim();
   return branch || undefined;

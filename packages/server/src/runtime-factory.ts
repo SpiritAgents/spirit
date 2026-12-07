@@ -146,6 +146,7 @@ import { normalizeHostUiPromptSection } from "./host-ui-prompt.js";
 import { createExtensionMcpExtraConfigs } from "./mcp-registry.js";
 import { createNoopPeer } from "./noop-peer.js";
 import { DaemonProviderRuntime } from "./provider-runtime.js";
+import { generateWorktreeNamesWithProvider } from "./provider-rpc.js";
 
 export type ServerRuntimeTransportConfig = ProviderRuntimeConfig;
 export type ServerHostRuntime = AgentRuntime<
@@ -1193,6 +1194,14 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
         persistToolOutputArchive(spiritDataDir, { ...input, sessionId }),
       bootstrapSubagentWorkspace: createSubagentWorkspaceBootstrap({
         parentWorkspaceRoot: workspaceRoot,
+        generateWorktreeNames: ({ task, baseBranch, repoRoot, signal }) =>
+          generateWorktreeNamesWithProvider(providerRuntime, {
+            task,
+            baseBranch,
+            repoRoot,
+            ...(options.modelRef ? { fallbackModelRef: options.modelRef } : {}),
+            ...(signal ? { signal } : {}),
+          }),
         buildScopedRuntime: async (scopedRoot) => {
           const { mcpService: _parentMcpService, ...childOptions } = options;
           const child = await prepareServerRuntime({

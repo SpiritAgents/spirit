@@ -358,11 +358,32 @@ it("runs ACP worktree children via Daemon with scoped context and bridged subage
   setLlmFetchTransportOverrideForTests(async (_url, init) => {
     const body = JSON.parse(String(init?.body)) as {
       messages: { role: string; content: string }[];
-      response_format?: unknown;
+      response_format?: { json_schema?: { name?: string } };
     };
-    // Skip title-generation utility calls from the main turn request log
+    // Skip title-generation and worktree-naming utility calls from the main turn request log
     if (body.response_format) {
-      return response(undefined, JSON.stringify({ title: "Worktree Inspection" }));
+      const schemaName = body.response_format.json_schema?.name;
+      const payload =
+        schemaName === "worktree_names"
+          ? { worktreeName: "spirit-inspect-worktree", branchName: "spirit/inspect-worktree" }
+          : { title: "Worktree Inspection" };
+      return new Response(
+        JSON.stringify({
+          id: "fixture-json",
+          object: "chat.completion",
+          created: 0,
+          model: "fixture-model",
+          choices: [
+            {
+              index: 0,
+              message: { role: "assistant", content: JSON.stringify(payload) },
+              finish_reason: "stop",
+            },
+          ],
+          usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+        }),
+        { headers: { "Content-Type": "application/json" } },
+      );
     }
     requests.push(body);
     if (requests.length === 1)
@@ -406,6 +427,10 @@ it("runs ACP worktree children via Daemon with scoped context and bridged subage
   const output = JSON.parse(result.output.trim());
   expect(output.tracked).toBe("committed");
   expect(output.cwd).not.toBe(f.config.workspaceRoot);
+  expect(path.basename(output.cwd)).toBe("spirit-inspect-worktree");
+  expect(JSON.stringify(requests[3])).toContain(
+    `<subagent_worktree_at>path=${output.cwd},branch=spirit/inspect-worktree</subagent_worktree_at>`,
+  );
   await client.closeSession({ sessionId });
   expect(await readFile(path.join(output.cwd, "tracked.txt"), "utf8")).toBe("committed");
 });

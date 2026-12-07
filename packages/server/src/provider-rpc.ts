@@ -42,6 +42,7 @@ import {
 import {
   buildWorktreeNamingPrompt,
   normalizeGeneratedWorktreeNames,
+  type GeneratedWorktreeNames,
 } from "@spiritagent/workspace/worktree-naming";
 
 import {
@@ -79,6 +80,64 @@ const WORKTREE_NAMES_JSON_SCHEMA: JsonObject = {
   },
   required: ["worktreeName", "branchName"],
 };
+
+export interface GenerateWorktreeNamesWithProviderRequest {
+  task: string;
+  baseBranch: string;
+  repoRoot: string;
+  systemContext?: readonly string[];
+  instanceId?: string;
+  model?: string;
+  fallbackModelRef?: ModelRef;
+  signal?: AbortSignal;
+}
+
+export async function generateWorktreeNamesWithProvider(
+  providerRuntime: DaemonProviderRuntime,
+  request: GenerateWorktreeNamesWithProviderRequest,
+): Promise<GeneratedWorktreeNames> {
+  const config = await providerRuntime.readExtensionConfigOrEmpty();
+  const secondaryRef =
+    config.secondaryLanguageModel && !isEmptyModelRef(config.secondaryLanguageModel)
+      ? config.secondaryLanguageModel
+      : undefined;
+  const activeRef =
+    config.activeModel && !isEmptyModelRef(config.activeModel) ? config.activeModel : undefined;
+  const fallbackRef = secondaryRef ?? activeRef ?? request.fallbackModelRef;
+  const { instanceId, modelName } = resolveTargetModelRef(
+    {
+      ...(request.instanceId !== undefined ? { instanceId: request.instanceId } : {}),
+      ...(request.model !== undefined ? { model: request.model } : {}),
+    },
+    fallbackRef,
+    "worktree naming",
+  );
+  const defaultDisplayName = await resolveDefaultDisplayName(providerRuntime, config, instanceId);
+  const prompt = buildWorktreeNamingPrompt({
+    userPrompt: request.task,
+    baseBranch: request.baseBranch,
+    repoRoot: request.repoRoot,
+  });
+  const extraSystem = (request.systemContext ?? []).filter(
+    (entry): entry is string => typeof entry === "string" && entry.trim().length > 0,
+  );
+  const generated = await providerRuntime.registry.generateJsonSchema(config, {
+    instanceId,
+    modelName,
+    purpose: "utility",
+    system: [buildSpiritCoreHostPrompt(modelName, defaultDisplayName), ...extraSystem],
+    messages: [{ role: "user", content: [{ type: "text", text: prompt }] }],
+    schemaName: "worktree_names",
+    schema: WORKTREE_NAMES_JSON_SCHEMA,
+    knobsOverride: {},
+    ...(request.signal ? { signal: request.signal } : {}),
+  });
+  const output = isJsonObject(generated.value) ? generated.value : {};
+  return normalizeGeneratedWorktreeNames({
+    worktreeName: output["worktreeName"],
+    branchName: output["branchName"],
+  });
+}
 
 export const PROVIDER_METHODS = new Set<string>([
   PROVIDER_LIST_CATALOG,
@@ -742,38 +801,15 @@ export async function handleProviderRpc(
             (entry): entry is string => typeof entry === "string" && entry.trim().length > 0,
           )
         : [];
-
-      const config = await providerRuntime.readExtensionConfigOrEmpty();
-      const fallbackRef = config.secondaryLanguageModel ?? config.activeModel;
-      const { instanceId, modelName } = resolveTargetModelRef(
-        params,
-        fallbackRef,
-        "worktree naming",
-      );
-      const defaultDisplayName = await resolveDefaultDisplayName(
-        providerRuntime,
-        config,
-        instanceId,
-      );
-      const prompt = buildWorktreeNamingPrompt({
-        userPrompt: task,
+      const explicitInstanceId = optionalString(params, "instanceId");
+      const explicitModel = optionalString(params, "model");
+      return generateWorktreeNamesWithProvider(providerRuntime, {
+        task,
         baseBranch,
         repoRoot,
-      });
-      const generated = await registry.generateJsonSchema(config, {
-        instanceId,
-        modelName,
-        purpose: "utility",
-        system: [buildSpiritCoreHostPrompt(modelName, defaultDisplayName), ...extraSystem],
-        messages: [{ role: "user", content: [{ type: "text", text: prompt }] }],
-        schemaName: "worktree_names",
-        schema: WORKTREE_NAMES_JSON_SCHEMA,
-        knobsOverride: {},
-      });
-      const output = isJsonObject(generated.value) ? generated.value : {};
-      return normalizeGeneratedWorktreeNames({
-        worktreeName: output["worktreeName"],
-        branchName: output["branchName"],
+        systemContext: extraSystem,
+        ...(explicitInstanceId !== undefined ? { instanceId: explicitInstanceId } : {}),
+        ...(explicitModel !== undefined ? { model: explicitModel } : {}),
       });
     }
 

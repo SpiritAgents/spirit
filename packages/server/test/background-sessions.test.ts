@@ -107,6 +107,31 @@ function response(
   });
 }
 
+function jsonSchemaResponse(payload: Record<string, unknown>): Response {
+  return new Response(
+    JSON.stringify({
+      id: "fixture-json-schema",
+      object: "chat.completion",
+      created: 0,
+      model: "fixture-model",
+      choices: [
+        {
+          index: 0,
+          message: { role: "assistant", content: JSON.stringify(payload) },
+          finish_reason: "stop",
+        },
+      ],
+      usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+    }),
+    { headers: { "Content-Type": "application/json" } },
+  );
+}
+
+function isWorktreeNamingRequest(request: Record<string, unknown>): boolean {
+  const format = request.response_format as { json_schema?: { name?: string } } | undefined;
+  return format?.json_schema?.name === "worktree_names";
+}
+
 function scriptedModel(
   answer: (
     request: Record<string, unknown>,
@@ -695,28 +720,48 @@ it("runs a worktree child with scoped instructions, branch, filesystem, and isol
   await writeFile(path.join(workspaceRoot, "tracked.txt"), "dirty");
   await writeFile(path.join(workspaceRoot, "local-only.txt"), "untracked");
   const { manager, events, eventSessionIds, snapshots } = managerFor(dataDir);
-  const requests = scriptedModel((_body, index) => {
+  const namingRequests: Record<string, unknown>[] = [];
+  const chatRequests: Record<string, unknown>[] = [];
+  setLlmFetchTransportOverrideForTests((_url, init) => {
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    if (isWorktreeNamingRequest(body)) {
+      namingRequests.push(body);
+      return Promise.resolve(
+        jsonSchemaResponse({
+          worktreeName: "spirit-inspect-fixture",
+          branchName: "spirit/inspect-fixture",
+        }),
+      );
+    }
+    chatRequests.push(body);
+    const index = chatRequests.length - 1;
     if (index === 0)
-      return response(
-        "",
-        executeSubagent(
-          { prompt: "Inspect the fixture worktree.", worktree: true },
-          { type: false },
+      return Promise.resolve(
+        response(
+          "",
+          executeSubagent(
+            { prompt: "Inspect the fixture worktree.", worktree: true },
+            { type: false },
+          ),
         ),
       );
 
     if (index === 1)
-      return response(
-        "",
-        executeShell(
-          nodeCommand(
-            "const fs=require('node:fs');console.log(JSON.stringify({cwd:process.cwd(),tracked:fs.readFileSync('tracked.txt','utf8'),local:fs.existsSync('local-only.txt')}));",
+      return Promise.resolve(
+        response(
+          "",
+          executeShell(
+            nodeCommand(
+              "const fs=require('node:fs');console.log(JSON.stringify({cwd:process.cwd(),tracked:fs.readFileSync('tracked.txt','utf8'),local:fs.existsSync('local-only.txt')}));",
+            ),
+            "Inspect the fixture worktree.",
+            { type: false },
           ),
-          "Inspect the fixture worktree.",
-          { type: false },
         ),
       );
-    return response(index === 2 ? "Child final response." : "Parent final response.");
+    return Promise.resolve(
+      response(index === 2 ? "Child final response." : "Parent final response."),
+    );
   });
   const { sessionId } = await manager.createSession({
     workspaceRoot,
@@ -736,15 +781,19 @@ it("runs a worktree child with scoped instructions, branch, filesystem, and isol
     )
     .toBe("blocked");
   await manager.replyPendingApproval(sessionId, { kind: "allow" });
-  await waitUntil(() => requests.length === 4);
-  expect(requests).toHaveLength(4);
+  await waitUntil(() => chatRequests.length === 4);
+  expect(chatRequests).toHaveLength(4);
+  expect(namingRequests).toHaveLength(1);
+  expect(JSON.stringify(namingRequests[0])).toContain("Inspect the fixture worktree.");
   const snapshot = manager.snapshot(sessionId);
   const child = snapshot.childSessions![0]!;
   expect(child.status).toBe("completed");
-  expect(JSON.stringify(requests[1])).toContain(child.worktreePath!);
-  expect(JSON.stringify(requests[1])).toContain(child.worktreeBranch!);
-  expect(JSON.stringify(requests[1])).toContain("Use the fixture marker.");
-  expect(JSON.stringify(requests[3])).toContain(
+  expect(path.basename(child.worktreePath!)).toBe("spirit-inspect-fixture");
+  expect(child.worktreeBranch).toBe("spirit/inspect-fixture");
+  expect(JSON.stringify(chatRequests[1])).toContain(child.worktreePath!);
+  expect(JSON.stringify(chatRequests[1])).toContain(child.worktreeBranch!);
+  expect(JSON.stringify(chatRequests[1])).toContain("Use the fixture marker.");
+  expect(JSON.stringify(chatRequests[3])).toContain(
     `<subagent_worktree_at>path=${child.worktreePath!},branch=${child.worktreeBranch!}</subagent_worktree_at>`,
   );
   const childTask = manager
@@ -1307,7 +1356,18 @@ it("persists and reuses a continued session worktree across restart", async () =
     modelRef: { providerId: "fixture", name: "next-model" },
   });
   let replies = 0;
-  setLlmFetchTransportOverrideForTests(async () => response(`Reply ${++replies}`));
+  const namingPrompts: string[] = [];
+  setLlmFetchTransportOverrideForTests(async (_url, init) => {
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    if (isWorktreeNamingRequest(body)) {
+      namingPrompts.push(JSON.stringify(body));
+      return jsonSchemaResponse({
+        worktreeName: "spirit-first-worktree-turn",
+        branchName: "spirit/first-worktree-turn",
+      });
+    }
+    return response(`Reply ${++replies}`);
+  });
 
   const first = delegatedContext();
   const firstResult = await manager.delegateSubagentTurn(parent.sessionId, {
@@ -1322,7 +1382,10 @@ it("persists and reuses a continued session worktree across restart", async () =
   expect(created.workLocation).toBe("worktree");
   expect(created.workspaceRoot).toBe(created.worktreePath);
   expect(created.worktreePath).not.toBe(workspaceRoot);
-  expect(created.worktreeBranch).toMatch(/^spirit\/subagent-/);
+  expect(path.basename(created.worktreePath!)).toBe("spirit-first-worktree-turn");
+  expect(created.worktreeBranch).toBe("spirit/first-worktree-turn");
+  expect(namingPrompts).toHaveLength(1);
+  expect(namingPrompts[0]).toContain("First worktree turn");
   expect(created.model).toBe("next-model");
   expect(firstResult.output.summaryText).toContain(
     `<subagent_worktree_at>path=${created.worktreePath!},branch=${created.worktreeBranch!}</subagent_worktree_at>\n[subagent completed]`,
@@ -1374,6 +1437,7 @@ it("persists and reuses a continued session worktree across restart", async () =
   expect(history).toContain("First worktree turn");
   expect(history).toContain("Second worktree turn");
   expect(history).toContain("Third worktree turn");
+  expect(namingPrompts).toHaveLength(1);
   expect(replies).toBe(3);
 });
 
@@ -1468,14 +1532,32 @@ it("keeps CLI target background work on its original checkout across a worktree 
   });
   const gate = path.join(root, "release-cli-worktree");
   const script = `const fs=require("node:fs");console.log(JSON.stringify({phase:"started",cwd:process.cwd()}));const timer=setInterval(()=>{if(!fs.existsSync(${JSON.stringify(gate)}))return;console.log(JSON.stringify({phase:"done",cwd:process.cwd()}));clearInterval(timer);},20);`;
-  const requests = scriptedModel((_body, index) => {
-    if (index === 0)
-      return response(
-        "",
-        executeShell(nodeCommand(script), "Run the original checkout fixture.", { delay: 0 }),
+  const requests: Record<string, unknown>[] = [];
+  const namingRequests: Record<string, unknown>[] = [];
+  setLlmFetchTransportOverrideForTests((_url, init) => {
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    if (isWorktreeNamingRequest(body)) {
+      namingRequests.push(body);
+      return Promise.resolve(
+        jsonSchemaResponse({
+          worktreeName: "spirit-switch-cli-target",
+          branchName: "spirit/switch-cli-target",
+        }),
       );
-    return response(
-      index === 1 ? "Background started" : index === 2 ? "Worktree reply" : "Background finished",
+    }
+    requests.push(body);
+    const index = requests.length - 1;
+    if (index === 0)
+      return Promise.resolve(
+        response(
+          "",
+          executeShell(nodeCommand(script), "Run the original checkout fixture.", { delay: 0 }),
+        ),
+      );
+    return Promise.resolve(
+      response(
+        index === 1 ? "Background started" : index === 2 ? "Worktree reply" : "Background finished",
+      ),
     );
   });
 
@@ -1500,6 +1582,10 @@ it("keeps CLI target background work on its original checkout across a worktree 
   const moved = manager.getSession(target.sessionId)!;
   expect(moved.workLocation).toBe("worktree");
   expect(moved.worktreePath).not.toBe(workspaceRoot);
+  expect(path.basename(moved.worktreePath!)).toBe("spirit-switch-cli-target");
+  expect(moved.worktreeBranch).toBe("spirit/switch-cli-target");
+  expect(namingRequests).toHaveLength(1);
+  expect(JSON.stringify(namingRequests[0])).toContain("Switch CLI target to a worktree");
   const preserved = manager
     .snapshot(target.sessionId)
     .backgroundTasks?.find((task) => task.kind === "execute");

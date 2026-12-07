@@ -74,6 +74,7 @@ import { ExtensionMcpHub } from "./extension-mcp-hub.js";
 import { DaemonExtensionRuntime } from "./extension-runtime.js";
 import { McpRegistry, createExtensionMcpExtraConfigs } from "./mcp-registry.js";
 import { DaemonProviderRuntime } from "./provider-runtime.js";
+import { generateWorktreeNamesWithProvider } from "./provider-rpc.js";
 import { buildServerSnapshot } from "./snapshot-projector.js";
 import {
   isFirstUserTurnInHistory,
@@ -789,7 +790,10 @@ export class SessionManager {
       const effectiveModel = targetSession.createParams.modelRef ?? activeModelFallback;
       await this.serializeSession(targetSession, async () => {
         if (request.worktree) {
-          await this.setSessionWorktree(target.sessionId);
+          await this.setSessionWorktree(target.sessionId, {
+            task: request.prompt,
+            signal: request.context.signal,
+          });
         }
         summary.status = "running";
         summary.updatedAtUnixMs = Date.now();
@@ -875,7 +879,10 @@ export class SessionManager {
     }
   }
 
-  async setSessionWorktree(sessionId: string): Promise<ServerSessionInfo> {
+  async setSessionWorktree(
+    sessionId: string,
+    options: { task?: string; signal?: AbortSignal } = {},
+  ): Promise<ServerSessionInfo> {
     const session = this.requireSession(sessionId);
     if (session.info.workLocation === "worktree" && session.info.worktreePath) {
       return session.info;
@@ -885,13 +892,24 @@ export class SessionManager {
     }
     const bootstrap = createSubagentWorkspaceBootstrap({
       parentWorkspaceRoot: session.info.workspaceRoot,
+      generateWorktreeNames: ({ task, baseBranch, repoRoot, signal }) =>
+        generateWorktreeNamesWithProvider(this.providerRuntime, {
+          task,
+          baseBranch,
+          repoRoot,
+          ...(session.createParams.modelRef
+            ? { fallbackModelRef: session.createParams.modelRef }
+            : {}),
+          ...(signal ? { signal } : {}),
+        }),
       buildScopedRuntime: async () => ({ toolExecutor: session.runtimeResult.toolExecutor }),
     });
     const boot = await bootstrap({
       subagentSessionId: sessionId,
-      task: "Continue session",
+      task: options.task?.trim() || session.info.title?.trim() || "Continue session",
       worktree: true,
       parentWorkspaceRoot: session.info.workspaceRoot,
+      ...(options.signal ? { signal: options.signal } : {}),
     });
     if ("error" in boot) throw new Error(boot.error);
     if (!boot.worktreePath || !boot.branchName) {

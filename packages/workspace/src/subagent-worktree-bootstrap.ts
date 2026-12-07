@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import { promisify } from "node:util";
 import type {
   AgentRuntimeOptions,
@@ -9,11 +10,21 @@ import type {
 import {
   addGitWorktree,
   buildWorktreeRootPath,
+  readBranchName,
   removeGitWorktree,
   resolvePrimaryRepoRoot,
 } from "./git-workspace.js";
+import { normalizeGeneratedWorktreeNames, type GeneratedWorktreeNames } from "./worktree-naming.js";
 
 const execFileAsync = promisify(execFile);
+
+export interface SubagentWorktreeNamingInput {
+  task: string;
+  baseBranch: string;
+  repoRoot: string;
+  workspaceRoot: string;
+  signal?: AbortSignal;
+}
 
 async function readHead(workspaceRoot: string): Promise<string> {
   const { stdout } = await execFileAsync("git", ["rev-parse", "--verify", "HEAD^{commit}"], {
@@ -23,12 +34,40 @@ async function readHead(workspaceRoot: string): Promise<string> {
   return stdout.trim();
 }
 
+async function branchRefExists(repoRoot: string, branchName: string): Promise<boolean> {
+  try {
+    await execFileAsync("git", ["show-ref", "--verify", "--quiet", `refs/heads/${branchName}`], {
+      cwd: repoRoot,
+      windowsHide: true,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function resolveAvailableWorktreeNames(
+  repoRoot: string,
+  names: GeneratedWorktreeNames,
+): Promise<{ worktreePath: string; branchName: string }> {
+  const initialPath = buildWorktreeRootPath(repoRoot, names.worktreeName);
+  if (!existsSync(initialPath) && !(await branchRefExists(repoRoot, names.branchName))) {
+    return { worktreePath: initialPath, branchName: names.branchName };
+  }
+  const suffix = randomBytes(3).toString("hex");
+  return {
+    worktreePath: buildWorktreeRootPath(repoRoot, `${names.worktreeName}-${suffix}`),
+    branchName: `${names.branchName}-${suffix}`,
+  };
+}
+
 export function createSubagentWorkspaceBootstrap<
   ToolRequest,
   Config = unknown,
   State = unknown,
 >(options: {
   parentWorkspaceRoot: string;
+  generateWorktreeNames?: (input: SubagentWorktreeNamingInput) => Promise<GeneratedWorktreeNames>;
   buildScopedRuntime(workspaceRoot: string): Promise<{
     toolExecutor: ToolExecutor<ToolRequest>;
     runtimeOptions?: AgentRuntimeOptions<Config, State, ToolRequest>;
@@ -44,9 +83,26 @@ export function createSubagentWorkspaceBootstrap<
     }
     const repoRoot = await resolvePrimaryRepoRoot(parentRoot);
     const head = await readHead(parentRoot);
-    const suffix = randomBytes(6).toString("hex");
-    const worktreePath = buildWorktreeRootPath(repoRoot, `spirit-subagent-${suffix}`);
-    const branchName = `spirit/subagent-${suffix}`;
+    let worktreePath: string;
+    let branchName: string;
+    if (options.generateWorktreeNames) {
+      input.signal?.throwIfAborted();
+      const baseBranch = (await readBranchName(parentRoot)) ?? head;
+      const generated = normalizeGeneratedWorktreeNames(
+        await options.generateWorktreeNames({
+          task: input.task,
+          baseBranch,
+          repoRoot,
+          workspaceRoot: parentRoot,
+          ...(input.signal ? { signal: input.signal } : {}),
+        }),
+      );
+      ({ worktreePath, branchName } = await resolveAvailableWorktreeNames(repoRoot, generated));
+    } else {
+      const suffix = randomBytes(6).toString("hex");
+      worktreePath = buildWorktreeRootPath(repoRoot, `spirit-subagent-${suffix}`);
+      branchName = `spirit/subagent-${suffix}`;
+    }
     let started = false;
     let created = false;
     let dispose: (() => Promise<void>) | undefined;

@@ -115,3 +115,47 @@ it("rolls back initialization failures but preserves a concurrently modified wor
   await expect(retained(input)).rejects.toThrow("cleanup was incomplete");
   expect(await readFile(path.join(modified, "untracked.txt"), "utf8")).toBe("keep\n");
 });
+
+it("uses model-generated worktree and branch names and disambiguates collisions", async () => {
+  const { repo, executor } = await fixture();
+  const calls: Array<{ task: string; baseBranch: string; repoRoot: string }> = [];
+  const bootstrap = createSubagentWorkspaceBootstrap({
+    parentWorkspaceRoot: repo,
+    generateWorktreeNames: async ({ task, baseBranch, repoRoot }) => {
+      calls.push({ task, baseBranch, repoRoot });
+      return {
+        worktreeName: "spirit-audit-auth",
+        branchName: "spirit/audit-auth",
+      };
+    },
+    buildScopedRuntime: async () => ({ toolExecutor: executor }),
+  });
+
+  const first = await bootstrap({
+    subagentSessionId: "child-1",
+    task: "Audit authentication flow",
+    worktree: true,
+    parentWorkspaceRoot: repo,
+  });
+  if ("error" in first) throw new Error(first.error);
+  expect(calls).toEqual([
+    {
+      task: "Audit authentication flow",
+      baseBranch: "main",
+      repoRoot: await git(repo, "rev-parse", "--show-toplevel"),
+    },
+  ]);
+  expect(path.basename(first.worktreePath!)).toBe("spirit-audit-auth");
+  expect(first.branchName).toBe("spirit/audit-auth");
+
+  const second = await bootstrap({
+    subagentSessionId: "child-2",
+    task: "Audit authentication flow again",
+    worktree: true,
+    parentWorkspaceRoot: repo,
+  });
+  if ("error" in second) throw new Error(second.error);
+  expect(path.basename(second.worktreePath!)).toMatch(/^spirit-audit-auth-[a-f0-9]{6}$/);
+  expect(second.branchName).toMatch(/^spirit\/audit-auth-[a-f0-9]{6}$/);
+  expect(second.worktreePath).not.toBe(first.worktreePath);
+});
