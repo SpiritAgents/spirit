@@ -45,6 +45,7 @@ function discoverVitestProjects(): TestProjectConfiguration[] {
     }
   }
 
+  projects.push(path.join(repoRoot, "apps", "web", "vitest.config.ts"));
   projects.push(path.join(repoRoot, "apps", "desktop", "vitest.native.config.ts"));
   return projects;
 }

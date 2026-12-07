@@ -4,6 +4,7 @@ packages:
   - "extensions/providers/*"
   - "apps/desktop"
   - "apps/site"
+  - "apps/web"
 
 nodeLinker: hoisted
 publicHoistPattern:

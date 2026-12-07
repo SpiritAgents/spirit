@@ -35,11 +35,11 @@
 
 Spirit 有清晰的分层模型。在改动多个包之前，请先阅读 [`.github/instructions/agent-core-host-boundary.instructions.md`](../.github/instructions/agent-core-host-boundary.instructions.md)：
 
-| 层级          | 路径                                                                              | 职责                                  |
-| ------------- | --------------------------------------------------------------------------------- | ------------------------------------- |
-| 智能体语义    | `packages/agent-core`                                                             | 运行时、提示词、工具契约、MCP、传输层 |
-| 共享宿主逻辑  | `packages/{config,instructions,sessions,tools,workspace,extensions,lsp}`          | 发现、扩展、工作区辅助、LSP 编排      |
-| 宿主 / 适配器 | `apps/desktop`、`apps/cli`、`apps/site`、`packages/server`、`packages/acp-server` | 薄的、平台相关的 UI 与执行            |
+| 层级          | 路径                                                                                          | 职责                                  |
+| ------------- | --------------------------------------------------------------------------------------------- | ------------------------------------- |
+| 智能体语义    | `packages/agent-core`                                                                         | 运行时、提示词、工具契约、MCP、传输层 |
+| 共享宿主逻辑  | `packages/{config,instructions,sessions,tools,workspace,extensions,lsp}`                      | 发现、扩展、工作区辅助、LSP 编排      |
+| 宿主 / 适配器 | `apps/desktop`、`apps/cli`、`apps/site`、`apps/web`、`packages/server`、`packages/acp-server` | 薄的、平台相关的 UI 与执行            |
 
 不要在 CLI 与 Desktop 之间重复工具定义或提示词。新的工具契约属于 `agent-core`；执行属于宿主。
 
@@ -71,7 +71,7 @@ pnpm run build        # TS 包 + Desktop + site + CLI 的生产构建
 
 在仓库根目录执行 `pnpm install` 会运行 `prepare`，将本地 `core.hooksPath` 设为 `.githooks`。这些钩子只检查 index，从不改写文件：
 
-- **pre-commit：** 对 `packages` / `apps/desktop` / `apps/site` 下已暂存的 TypeScript 运行 `oxlint --deny-warnings`；当暂存文件包含 TypeScript 或文档时运行 `oxfmt --check`（其他一并暂存的可格式化路径也会带上）；对已暂存的 `apps/cli` `.rs` 文件运行 `cargo fmt --check`；对已暂存的 blob 检查不可见 Unicode（`scripts/check-invisible-unicode.py --staged`）
+- **pre-commit：** 对 `packages` / `apps/desktop` / `apps/site` / `apps/web` 下已暂存的 TypeScript 运行 `oxlint --deny-warnings`；当暂存文件包含 TypeScript 或文档时运行 `oxfmt --check`（其他一并暂存的可格式化路径也会带上）；对已暂存的 `apps/cli` `.rs` 文件运行 `cargo fmt --check`；对已暂存的 blob 检查不可见 Unicode（`scripts/check-invisible-unicode.py --staged`）
 - **commit-msg：** 若首行已经形如 `type:` / `type(scope):`，则要求 `:` 之后有空格，且多 scope 列表中每个逗号之后有空格。Merge、revert、中文以及其他自由形式的 subject 不会被拒绝
 
 `git commit --no-verify` 会跳过这些钩子；仅将其作为应急手段。从未运行 `pnpm install` 的纯 Rust clone，可以用 `git config core.hooksPath .githooks` 或 `node scripts/setup-git-hooks.mjs` 启用同一路径。
@@ -121,15 +121,15 @@ feat(desktop): pin sidebar toggle beside traffic lights on macOS
 每次 push 都会运行 [Verify 工作流](../.github/workflows/verify.yml)：
 
 - `pnpm turbo run build`（TypeScript 包、Desktop 与 site）
-- `pnpm exec oxlint --deny-warnings packages apps/desktop apps/site` 以及 `pnpm exec oxfmt --check packages apps/desktop apps/site`
+- `pnpm exec oxlint --deny-warnings packages apps/desktop apps/site apps/web` 以及 `pnpm exec oxfmt --check packages apps/desktop apps/site apps/web`
 - CLI 的 `cargo build`、`cargo fmt --check`、`cargo clippy -D warnings` 与 `cargo test`
 
 开 PR 之前，在相关时于本地运行：
 
 ```bash
 pnpm run build
-pnpm run lint        # oxlint --deny-warnings packages apps/desktop apps/site
-pnpm run format      # oxfmt --check packages apps/desktop apps/site
+pnpm run lint        # oxlint --deny-warnings packages apps/desktop apps/site apps/web
+pnpm run format      # oxfmt --check packages apps/desktop apps/site apps/web
 pnpm run lint:fix && pnpm run format:fix  # 提交之前
 pnpm --filter @spiritagent/agent-core test   # 如果改了 agent-core
 cargo test -p spirit                   # 如果改了 CLI

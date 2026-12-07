@@ -10,7 +10,7 @@ export default defineConfig({
     codeSplitting: false,
     outDir: path.resolve(root, "dist/extension-ui"),
     lib: {
-      entry: path.resolve(root, "../extensions/src/extension-ui-kit/page-runtime.ts"),
+      entry: path.resolve(root, "../../packages/extensions/src/extension-ui-kit/page-runtime.ts"),
       formats: ["es"],
       fileName: () => "page-runtime.js",
     },

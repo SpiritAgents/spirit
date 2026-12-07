@@ -9,7 +9,7 @@ const webRoot = fileURLToPath(new URL("..", import.meta.url));
 const indexHtml = readFileSync(path.join(webRoot, "index.html"), "utf8");
 const inlineScriptMatch = indexHtml.match(/<script>([\s\S]*?)<\/script>/);
 if (!inlineScriptMatch) {
-  throw new Error("Expected inline boot script in packages/web/index.html");
+  throw new Error("Expected inline boot script in apps/web/index.html");
 }
 const inlineBootScript = inlineScriptMatch[1];
 

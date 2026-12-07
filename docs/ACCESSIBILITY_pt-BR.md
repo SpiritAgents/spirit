@@ -18,7 +18,7 @@ O [PR nº 437: fix(web): improve keyboard navigation and focus indicators](https
 - Detalhes de itens acionados pelo foco do teclado na implementação compartilhada de tooltip, incluindo fechamento ao perder o foco ou pressionar Escape e associação das descrições por `aria-describedby`.
 - Indicadores de foco distintos do estilo de hover do ponteiro, incluindo linhas da barra lateral e ações embutidas.
 
-O Workbench também tem uma preferência de redução de movimento com as opções Sistema, Ativado e Desativado. A [implementação](../packages/web/src/lib/reduce-motion.ts) segue a configuração `prefers-reduced-motion` do sistema operacional no modo Sistema e fornece um estado de documento compartilhado por estilos e comportamentos sensíveis a movimento.
+O Workbench também tem uma preferência de redução de movimento com as opções Sistema, Ativado e Desativado. A [implementação](../apps/web/src/lib/reduce-motion.ts) segue a configuração `prefers-reduced-motion` do sistema operacional no modo Sistema e fornece um estado de documento compartilhado por estilos e comportamentos sensíveis a movimento.
 
 Partes da interface React usam controles nativos, papéis ARIA, nomes acessíveis, atributos de estado como `aria-current`, `aria-expanded` e `aria-selected`, e papéis status ou alert. O auxiliar de ícones compartilhado oculta ícones decorativos das tecnologias assistivas por padrão quando nenhuma propriedade de acessibilidade ou conteúdo filho é fornecido. Essa implementação oferece ganchos semânticos para tecnologias assistivas. A verificação atual enfatiza o comportamento do teclado e do foco.
 
@@ -28,7 +28,7 @@ Contribuidores humanos e agentes de codificação que alterem a interface intera
 
 - Preservar a operação por teclado, o foco visível e nomes, papéis e estados significativos. Reutilizar os controles compartilhados e as primitivas de foco móvel existentes quando forem adequados.
 - Manter o movimento do foco separado da ativação, a menos que o padrão de controle estabelecido os vincule explicitamente. Manter também um caminho de teclado para ações que antes eram orientadas pelo ponteiro.
-- Adicionar ou atualizar testes de regressão focados no comportamento alterado. Os exemplos existentes incluem [testes de foco móvel](../packages/web/test/components/roving-focus-group.test.tsx), [testes de listas compostas](../packages/web/test/components/keyboard-lists.test.tsx), [testes de teclado da barra lateral](../packages/web/test/components/session-sidebar-keyboard.test.tsx) e [testes de teclado do workspace](../packages/web/test/components/workspace-keyboard.test.tsx).
+- Adicionar ou atualizar testes de regressão focados no comportamento alterado. Os exemplos existentes incluem [testes de foco móvel](../apps/web/test/components/roving-focus-group.test.tsx), [testes de listas compostas](../apps/web/test/components/keyboard-lists.test.tsx), [testes de teclado da barra lateral](../apps/web/test/components/session-sidebar-keyboard.test.tsx) e [testes de teclado do workspace](../apps/web/test/components/workspace-keyboard.test.tsx).
 - Executar as verificações relevantes e informar o escopo da verificação. Para mudanças no Workbench, estão disponíveis os seguintes comandos de pacote:
 
 ```bash

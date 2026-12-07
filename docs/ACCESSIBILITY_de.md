@@ -18,7 +18,7 @@ Die aktuelle Arbeit an Barrierefreiheit konzentriert sich auf Tastaturbedienung,
 - Per Tastatur fokussierte Elementdetails in der gemeinsamen Tooltip-Implementierung, einschließlich Schließen bei Fokusverlust oder Escape und Verknüpfung von Beschreibungen über `aria-describedby`.
 - Fokusindikatoren, die vom Hover-Stil des Zeigers getrennt bleiben, einschließlich Seitenleistenzeilen und Inline-Aktionen.
 
-Die Workbench bietet außerdem eine Einstellung für reduzierte Bewegung mit den Optionen System, Ein und Aus. Die [Implementierung](../packages/web/src/lib/reduce-motion.ts) folgt im Systemmodus der Betriebssystemeinstellung `prefers-reduced-motion` und stellt einen gemeinsamen Dokumentzustand für bewegungsabhängige Stile und Verhalten bereit.
+Die Workbench bietet außerdem eine Einstellung für reduzierte Bewegung mit den Optionen System, Ein und Aus. Die [Implementierung](../apps/web/src/lib/reduce-motion.ts) folgt im Systemmodus der Betriebssystemeinstellung `prefers-reduced-motion` und stellt einen gemeinsamen Dokumentzustand für bewegungsabhängige Stile und Verhalten bereit.
 
 Teile der React-Benutzeroberfläche verwenden native Steuerelemente, ARIA-Rollen, zugängliche Namen, Zustandsattribute wie `aria-current`, `aria-expanded` und `aria-selected` sowie Status- oder Warnrollen. Der gemeinsame Icon-Helfer blendet dekorative Icons standardmäßig für assistive Technologien aus, wenn keine Barrierefreiheitsattribute oder Kindinhalte angegeben sind. Diese Implementierung bietet semantische Anknüpfungspunkte für assistive Technologien. Der aktuelle Verifizierungsschwerpunkt liegt auf Tastatur- und Fokusverhalten.
 
@@ -28,7 +28,7 @@ Menschen und Coding-Agenten, die interaktive Benutzeroberflächen ändern, sollt
 
 - Tastaturbedienung, sichtbaren Fokus sowie aussagekräftige Namen, Rollen und Zustände bewahren. Vorhandene gemeinsame Steuerelemente und Roving-Focus-Primitive wiederverwenden, wo sie passen.
 - Fokusbewegung und Aktivierung standardmäßig getrennt halten und sie nur nach dem etablierten Steuerelementmuster verknüpfen. Auch für zuvor zeigerorientierte Aktionen einen Tastaturpfad beibehalten.
-- Gezielte Regressionstests für geändertes Verhalten hinzufügen oder aktualisieren. Vorhandene Beispiele sind [Roving-Focus-Tests](../packages/web/test/components/roving-focus-group.test.tsx), [Tests für zusammengesetzte Listen](../packages/web/test/components/keyboard-lists.test.tsx), [Tastaturtests der Seitenleiste](../packages/web/test/components/session-sidebar-keyboard.test.tsx) und [Workspace-Tastaturtests](../packages/web/test/components/workspace-keyboard.test.tsx).
+- Gezielte Regressionstests für geändertes Verhalten hinzufügen oder aktualisieren. Vorhandene Beispiele sind [Roving-Focus-Tests](../apps/web/test/components/roving-focus-group.test.tsx), [Tests für zusammengesetzte Listen](../apps/web/test/components/keyboard-lists.test.tsx), [Tastaturtests der Seitenleiste](../apps/web/test/components/session-sidebar-keyboard.test.tsx) und [Workspace-Tastaturtests](../apps/web/test/components/workspace-keyboard.test.tsx).
 - Relevante Prüfungen ausführen und den Verifizierungsumfang angeben. Für Workbench-Änderungen stehen folgende Paketbefehle zur Verfügung:
 
 ```bash

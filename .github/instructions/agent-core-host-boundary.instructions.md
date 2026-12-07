@@ -145,7 +145,7 @@ error in `error.data.domainError`. Unknown system errors remain system errors.
   path-escape checks and authenticated scoped grants), Daemon forwarding for
   extension views/tabs/actions, and connection lifecycle adapters without
   owning product state.
-- `packages/web` is the shared renderer and static application used by both
+- `apps/web` is the shared renderer and static application used by both
   Desktop and Web Host with first-class extension UI parity (generic
   `connectForm` rendering, `setupView`, inline SVG provider icons). It uses
   `api` and explicitly approved browser-safe domain subpaths. Provider presets,

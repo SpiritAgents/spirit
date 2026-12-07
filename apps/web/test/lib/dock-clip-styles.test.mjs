@@ -5,7 +5,10 @@ import { fileURLToPath } from "node:url";
 import { test } from "vitest";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const dockClipCss = readFileSync(join(here, "../../../ui/src/rendering/dock-clip.css"), "utf8");
+const dockClipCss = readFileSync(
+  join(here, "../../../../packages/ui/src/rendering/dock-clip.css"),
+  "utf8",
+);
 
 test("dock-clip marks both translate-animated layers with will-change: translate", () => {
   const clipRule = dockClipCss.match(/\.spirit-dock-clip\s*\{([^}]*)\}/);

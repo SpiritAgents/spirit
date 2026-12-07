@@ -18,7 +18,7 @@ Spirit 目前的無障礙工作優先關注共享 React Workbench 中的鍵盤�
 - 共享 Tooltip 實作可隨鍵盤焦點顯示項目詳情，在失焦或按 Escape 時關閉，並透過 `aria-describedby` 關聯描述。
 - 焦點指示樣式與指標懸停樣式相互獨立，包括側欄列與列內操作。
 
-Workbench 也提供「減少動態效果」偏好設定，可選擇「系統」「開」或「關」。[實作程式碼](../packages/web/src/lib/reduce-motion.ts) 在「系統」模式下遵循作業系統的 `prefers-reduced-motion` 設定，並提供供動態樣式與行為共用的文件狀態。
+Workbench 也提供「減少動態效果」偏好設定，可選擇「系統」「開」或「關」。[實作程式碼](../apps/web/src/lib/reduce-motion.ts) 在「系統」模式下遵循作業系統的 `prefers-reduced-motion` 設定，並提供供動態樣式與行為共用的文件狀態。
 
 React UI 的部分元件使用原生控制項、ARIA 角色、無障礙名稱、`aria-current`、`aria-expanded`、`aria-selected` 等狀態屬性，以及狀態或警示角色。共享圖示輔助函式會在未提供無障礙屬性或子內容時，預設向輔助技術隱藏裝飾性圖示。這些實作細節為輔助技術提供了語意入口，目前驗證重點是鍵盤與焦點行為。
 
@@ -28,7 +28,7 @@ React UI 的部分元件使用原生控制項、ARIA 角色、無障礙名稱、
 
 - 保留鍵盤操作、可見焦點以及有意義的名稱、角色與狀態。在適用時重用現有共享控制項與漫遊焦點基礎元件。
 - 除非既定控制項模式明確要求連動，否則應將焦點移動與啟動操作分開。過去偏向指標使用的操作也應保留鍵盤存取路徑。
-- 為行為變更新增或更新針對性的回歸測試。現有範例包括[漫遊焦點測試](../packages/web/test/components/roving-focus-group.test.tsx)、[複合清單測試](../packages/web/test/components/keyboard-lists.test.tsx)、[側欄鍵盤測試](../packages/web/test/components/session-sidebar-keyboard.test.tsx)和[工作區鍵盤測試](../packages/web/test/components/workspace-keyboard.test.tsx)。
+- 為行為變更新增或更新針對性的回歸測試。現有範例包括[漫遊焦點測試](../apps/web/test/components/roving-focus-group.test.tsx)、[複合清單測試](../apps/web/test/components/keyboard-lists.test.tsx)、[側欄鍵盤測試](../apps/web/test/components/session-sidebar-keyboard.test.tsx)和[工作區鍵盤測試](../apps/web/test/components/workspace-keyboard.test.tsx)。
 - 執行相關檢查，並說明驗證涵蓋範圍。Workbench 變更可使用以下套件命令：
 
 ```bash

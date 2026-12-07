@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { test } from "vitest";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const themeCss = readFileSync(join(here, "../../../ui/src/theme.css"), "utf8");
+const themeCss = readFileSync(join(here, "../../../../packages/ui/src/theme.css"), "utf8");
 const stylesCss = readFileSync(join(here, "../../src/styles.css"), "utf8");
 
 test("AnimatedCollapse's motion ships with the shared theme, not with one host's stylesheet", () => {

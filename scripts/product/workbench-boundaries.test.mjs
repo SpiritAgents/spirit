@@ -48,7 +48,11 @@ async function sourceFiles(directory) {
 test("Workbench domains do not depend on Electron", async () => {
   const violations = [];
   for (const domain of domains) {
-    const collection = builtInExtensionDomains.has(domain) ? "extensions" : "packages";
+    const collection = builtInExtensionDomains.has(domain)
+      ? "extensions"
+      : domain === "web"
+        ? "apps"
+        : "packages";
     for (const file of await sourceFiles(path.join(root, collection, domain, "src"))) {
       const source = await readFile(file, "utf8");
       if (/import\(["']electron["']\)|from ["']electron["']/.test(source)) {
@@ -61,7 +65,7 @@ test("Workbench domains do not depend on Electron", async () => {
 
 test("the Web renderer does not import Node builtins", async () => {
   const violations = [];
-  for (const file of await sourceFiles(path.join(root, "packages", "web", "src"))) {
+  for (const file of await sourceFiles(path.join(root, "apps", "web", "src"))) {
     const source = await readFile(file, "utf8");
     if (/from ["']node:/.test(source) || /import\(["']node:/.test(source)) {
       violations.push(path.relative(root, file));

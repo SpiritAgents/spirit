@@ -18,7 +18,7 @@ La [PR n° 437 : fix(web): improve keyboard navigation and focus indicators](htt
 - L’affichage des détails d’un élément lors du focus clavier dans l’implémentation partagée des infobulles, leur fermeture lors de la perte du focus ou avec Escape, et l’association des descriptions avec `aria-describedby`.
 - Des indicateurs de focus distincts du style de survol du pointeur, y compris pour les lignes de la barre latérale et les actions intégrées.
 
-Le Workbench propose également un réglage de réduction des animations avec les options Système, Activé et Désactivé. Son [implémentation](../packages/web/src/lib/reduce-motion.ts) suit le réglage `prefers-reduced-motion` du système d’exploitation en mode Système et fournit un état de document partagé par les styles et comportements sensibles aux animations.
+Le Workbench propose également un réglage de réduction des animations avec les options Système, Activé et Désactivé. Son [implémentation](../apps/web/src/lib/reduce-motion.ts) suit le réglage `prefers-reduced-motion` du système d’exploitation en mode Système et fournit un état de document partagé par les styles et comportements sensibles aux animations.
 
 Certaines parties de l’interface React utilisent des contrôles natifs, des rôles ARIA, des noms accessibles, des attributs d’état comme `aria-current`, `aria-expanded` et `aria-selected`, ainsi que des rôles status ou alert. L’utilitaire d’icônes partagé masque par défaut les icônes décoratives aux technologies d’assistance lorsqu’aucune propriété d’accessibilité ni contenu enfant n’est fourni. Cette implémentation fournit des repères sémantiques aux technologies d’assistance. La vérification actuelle privilégie le clavier et le focus.
 
@@ -28,7 +28,7 @@ Les contributeurs humains et les agents de codage qui modifient une interface in
 
 - Préserver l’utilisation au clavier, la visibilité du focus et des noms, rôles et états explicites. Réutiliser les contrôles partagés et les primitives de focus itinérant existants lorsqu’ils conviennent.
 - Séparer le déplacement du focus de l’activation, sauf si le modèle de contrôle établi les associe explicitement. Préserver également un parcours clavier pour les actions auparavant orientées pointeur.
-- Ajouter ou mettre à jour des tests de régression ciblés pour le comportement modifié. Des exemples existants comprennent les [tests du focus itinérant](../packages/web/test/components/roving-focus-group.test.tsx), les [tests de listes composites](../packages/web/test/components/keyboard-lists.test.tsx), les [tests clavier de la barre latérale](../packages/web/test/components/session-sidebar-keyboard.test.tsx) et les [tests clavier de l’espace de travail](../packages/web/test/components/workspace-keyboard.test.tsx).
+- Ajouter ou mettre à jour des tests de régression ciblés pour le comportement modifié. Des exemples existants comprennent les [tests du focus itinérant](../apps/web/test/components/roving-focus-group.test.tsx), les [tests de listes composites](../apps/web/test/components/keyboard-lists.test.tsx), les [tests clavier de la barre latérale](../apps/web/test/components/session-sidebar-keyboard.test.tsx) et les [tests clavier de l’espace de travail](../apps/web/test/components/workspace-keyboard.test.tsx).
 - Exécuter les vérifications pertinentes et indiquer le périmètre de vérification. Les commandes de package disponibles pour les changements du Workbench sont :
 
 ```bash

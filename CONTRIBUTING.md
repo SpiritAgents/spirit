@@ -35,12 +35,12 @@ Agents can write the code, but product judgment and the resulting experience rem
 
 Spirit has a clear layering model. Before touching multiple packages, read [`.github/instructions/agent-core-host-boundary.instructions.md`](.github/instructions/agent-core-host-boundary.instructions.md):
 
-| Layer               | Path                                                                              | Role                                                           |
-| ------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| Agent semantics     | `packages/agent-core`                                                             | Runtime, prompts, tool contracts, MCP, transports              |
-| Shared host logic   | `packages/{config,instructions,sessions,tools,workspace}`                         | Focused TypeScript domain implementations used by every client |
-| Built-in extensions | `extensions/*`                                                                    | Independent extension projects and artifact builds             |
-| Hosts / adapters    | `apps/desktop`, `apps/cli`, `apps/site`, `packages/server`, `packages/acp-server` | Thin platform-specific UI and execution                        |
+| Layer               | Path                                                                                          | Role                                                           |
+| ------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Agent semantics     | `packages/agent-core`                                                                         | Runtime, prompts, tool contracts, MCP, transports              |
+| Shared host logic   | `packages/{config,instructions,sessions,tools,workspace}`                                     | Focused TypeScript domain implementations used by every client |
+| Built-in extensions | `extensions/*`                                                                                | Independent extension projects and artifact builds             |
+| Hosts / adapters    | `apps/desktop`, `apps/cli`, `apps/site`, `apps/web`, `packages/server`, `packages/acp-server` | Thin platform-specific UI and execution                        |
 
 Do not duplicate tool definitions or prompts across CLI and Desktop. New tool contracts belong in `agent-core`; execution belongs in the owning TypeScript domain package.
 
@@ -73,7 +73,7 @@ See [README.md — Development](README.md#development) and each app/package READ
 
 `pnpm install` at the repo root runs `prepare`, which sets local `core.hooksPath` to `.githooks`. The hooks check the index only and never rewrite files:
 
-- **pre-commit:** `oxlint --deny-warnings` on staged TypeScript under `packages` / `apps/desktop` / `apps/site`; `oxfmt --check` when staged files include TypeScript or docs (and other formattable staged paths that ride along); `cargo fmt --check` on staged `apps/cli` `.rs` files; invisible Unicode on staged blobs (`scripts/check-invisible-unicode.py --staged`)
+- **pre-commit:** `oxlint --deny-warnings` on staged TypeScript under `packages` / `apps/desktop` / `apps/site` / `apps/web`; `oxfmt --check` when staged files include TypeScript or docs (and other formattable staged paths that ride along); `cargo fmt --check` on staged `apps/cli` `.rs` files; invisible Unicode on staged blobs (`scripts/check-invisible-unicode.py --staged`)
 - **commit-msg:** if the first line already looks like `type:` / `type(scope):`, require a space after `:` and after each comma in a multi-scope list. Merge, revert, Chinese, and other free-form subjects are not rejected
 
 `git commit --no-verify` skips the hooks; use it only as an escape hatch. A Rust-only clone that never runs `pnpm install` can enable the same path with `git config core.hooksPath .githooks` or `node scripts/setup-git-hooks.mjs`.
@@ -123,15 +123,15 @@ Maintainer and agent-side commit conventions are documented in [AGENTS.md](AGENT
 Every push runs the [Verify workflow](.github/workflows/verify.yml):
 
 - `pnpm turbo run build` (TypeScript packages, Desktop, and site)
-- `pnpm exec oxlint --deny-warnings packages apps/desktop apps/site` and `pnpm exec oxfmt --check packages apps/desktop apps/site`
+- `pnpm exec oxlint --deny-warnings packages apps/desktop apps/site apps/web` and `pnpm exec oxfmt --check packages apps/desktop apps/site apps/web`
 - `cargo build`, `cargo fmt --check`, `cargo clippy -D warnings`, and `cargo test` for the CLI
 
 Before opening a PR, run locally when relevant:
 
 ```bash
 pnpm run build
-pnpm run lint        # oxlint --deny-warnings packages apps/desktop apps/site
-pnpm run format      # oxfmt --check packages apps/desktop apps/site
+pnpm run lint        # oxlint --deny-warnings packages apps/desktop apps/site apps/web
+pnpm run format      # oxfmt --check packages apps/desktop apps/site apps/web
 pnpm run lint:fix && pnpm run format:fix  # before commit
 pnpm --filter @spiritagent/agent-core test   # if you changed agent-core
 cargo test -p spirit                   # if you changed the CLI

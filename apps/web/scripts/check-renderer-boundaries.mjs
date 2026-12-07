@@ -4,7 +4,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..", "..");
-const desktopSrc = join(repoRoot, "packages", "web", "src");
+const desktopSrc = join(repoRoot, "apps", "web", "src");
 
 const SAFE_SUBPATHS = new Map([
   ["@spiritagent/ui", new Set(["*"])],

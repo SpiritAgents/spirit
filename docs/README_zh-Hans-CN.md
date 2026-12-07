@@ -199,13 +199,13 @@ apps/
   desktop/           Electron + React 宿主
   site/              营销与文档站（Next.js，Vercel）
   cli/               Rust CLI 与 TUI
+  web/               Shared renderer and static application
 packages/
   agent-core/        智能体运行时、提示词、工具定义、传输层、MCP、eval
   config/            Configuration and credentials
   sessions/          Session persistence and orchestration
   tools/             Built-in Host tool execution
   workbench/         Shared Workbench composition root
-  web/               Shared renderer and static application
   server/            共享 daemon 后端（WebSocket + JSON-RPC），面向 CLI / Desktop / Web
   acp-server/        ACP (Agent Client Protocol) 服务器适配器，用于编辑器集成
 scripts/             发布、eval 与仓库自动化
