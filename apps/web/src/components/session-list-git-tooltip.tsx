@@ -65,7 +65,12 @@ function SessionListGitTooltipRoot({
       disableHoverableContent
     >
       {children}
-      <TooltipContent side="right" sideOffset={8} className="flex flex-col items-start gap-1 py-2">
+      <TooltipContent
+        appearance="detail"
+        side="right"
+        sideOffset={8}
+        className="flex w-fit max-w-xs flex-col items-start gap-1 px-3 py-2 text-xs"
+      >
         {(item) =>
           item ? <SessionListGitTooltipPanel item={item as SessionGitTooltipItem} /> : null
         }
@@ -95,19 +100,11 @@ function SessionListGitTooltipPanel({ item }: { item: SessionGitTooltipItem }) {
   return (
     <>
       <div className="flex min-w-0 max-w-full items-center gap-1.5">
-        <GitBranch
-          className="size-3.5 shrink-0 text-muted-foreground/80"
-          aria-hidden
-          strokeWidth={1.75}
-        />
+        <GitBranch className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
         <span className="min-w-0 truncate">{item.gitBranch}</span>
       </div>
       <div className="flex items-center gap-1.5">
-        <LocationIcon
-          className="size-3.5 shrink-0 text-muted-foreground/80"
-          aria-hidden
-          strokeWidth={1.75}
-        />
+        <LocationIcon className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
         <span>{locationLabel}</span>
       </div>
     </>

@@ -66,7 +66,12 @@ function SessionChromeTitleTooltip({
       disableHoverableContent
     >
       <Tooltip.Item item={item}>{children}</Tooltip.Item>
-      <TooltipContent side="bottom" sideOffset={6} className="flex flex-col items-start gap-1 py-2">
+      <TooltipContent
+        appearance="detail"
+        side="bottom"
+        sideOffset={6}
+        className="flex w-fit max-w-xs flex-col items-start gap-1 px-3 py-2 text-xs"
+      >
         {(activeItem) =>
           activeItem ? (
             <SessionListGitTooltipPanel item={activeItem as SessionGitTooltipItem} />
