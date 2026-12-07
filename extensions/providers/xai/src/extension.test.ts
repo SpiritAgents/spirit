@@ -397,16 +397,23 @@ describe("xai provider extension", () => {
     const listed = await instance.catalog!.list(new AbortController().signal);
     assert.deepEqual(
       listed.map((model) => model.name),
-      ["grok-4.3", "grok-4.6"],
+      ["grok-4.3", "grok-4.6", "grok-imagine-image-2.0"],
     );
     const grok43 = listed[0]!;
     const grok46 = listed[1]!;
+    const grokImage = listed[2]!;
+    assert.deepEqual(grokImage.capabilities, ["imageGeneration"]);
+    assert.equal(grokImage.pricing?.imagePerUnitUsd, "0.06");
     assert.deepEqual(grok46.effort, {
       values: ["low", "medium", "high", "xhigh"],
       default: "high",
     });
-    assert.equal(instance.describeModel?.("grok-imagine-image-2.0"), undefined);
+    assert.deepEqual(instance.describeModel?.("grok-imagine-image-2.0"), {
+      name: "grok-imagine-image-2.0",
+      capabilities: ["imageGeneration"],
+    });
     assert.equal(instance.describeModel?.("grok-imagine-video-1.5"), undefined);
+    assert.equal(typeof instance.imageGeneration?.generate, "function");
     assert.equal(
       parseXaiCatalogModelEntry({ id: "grok-imagine-image-2.0", image_price: 600_000_000 })?.pricing
         ?.imagePerUnitUsd,

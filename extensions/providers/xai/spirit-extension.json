@@ -46,7 +46,7 @@
             "monochrome": true
           },
           "featured": true,
-          "capabilities": ["chat", "jsonSchema", "catalog"],
+          "capabilities": ["chat", "jsonSchema", "imageGeneration", "catalog"],
           "models": {
             "catalog": true,
             "manual": false

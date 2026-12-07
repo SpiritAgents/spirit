@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 
 import {
+  isXaiImageGenerationModelName,
   isXaiMediaOnlyModelName,
+  isXaiVideoGenerationModelName,
   parseXaiCatalogModelEntry,
   parseXaiCatalogPayload,
 } from "./catalog.js";
@@ -110,11 +112,17 @@ const SAMPLE_XAI_CATALOG_PAYLOAD = {
 };
 
 describe("SpaceXSI dynamic catalog metadata parser", () => {
-  it("omits image-generation and video-generation models from default catalog listing while enriching language models", () => {
+  it("lists both language and image-generation models while omitting video-generation models", () => {
     const models = parseXaiCatalogPayload(SAMPLE_XAI_CATALOG_PAYLOAD);
     assert.deepEqual(
       models.map((model) => model.name),
-      ["grok-4.20-0309-reasoning", "grok-4.3", "grok-4.5"],
+      [
+        "grok-4.20-0309-reasoning",
+        "grok-4.3",
+        "grok-4.5",
+        "grok-imagine-image",
+        "grok-imagine-image-2.0",
+      ],
     );
 
     const grok420 = models[0]!;
@@ -196,11 +204,9 @@ describe("SpaceXSI dynamic catalog metadata parser", () => {
       "image_medium_2k",
     ]);
 
-    const withImages = parseXaiCatalogPayload(SAMPLE_XAI_CATALOG_PAYLOAD, {
-      includeImageGeneration: true,
-    });
+    const listed = parseXaiCatalogPayload(SAMPLE_XAI_CATALOG_PAYLOAD);
     assert.deepEqual(
-      withImages.map((model) => model.name),
+      listed.map((model) => model.name),
       [
         "grok-4.20-0309-reasoning",
         "grok-4.3",
@@ -250,6 +256,9 @@ describe("SpaceXSI dynamic catalog metadata parser", () => {
       },
     });
 
+    assert.equal(isXaiImageGenerationModelName("grok-imagine-image-2.0"), true);
+    assert.equal(isXaiImageGenerationModelName("grok-imagine-video-1.5"), false);
+    assert.equal(isXaiVideoGenerationModelName("grok-imagine-video-1.5-lite"), true);
     assert.equal(isXaiMediaOnlyModelName("grok-imagine-image-2.0"), true);
     assert.equal(isXaiMediaOnlyModelName("grok-imagine-video-1.5-lite"), true);
     assert.equal(isXaiMediaOnlyModelName("grok-4.7"), false);
