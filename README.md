@@ -200,6 +200,7 @@ apps/
   desktop/           Electron native shell
   site/              Marketing and docs site (Next.js, Vercel)
   cli/               Rust CLI and TUI
+  web/               Shared renderer and static application
 extensions/          Built-in extension projects (Browser, Exa, GitHub, Linear, Notion, Vercel)
 packages/
   agent-core/        Agent runtime, prompts, tool definitions, transports, MCP
@@ -208,7 +209,6 @@ packages/
   sessions/          Session persistence and orchestration
   tools/             Built-in Host tool execution
   workbench/         Shared Workbench composition root
-  web/               Shared renderer and static application
   server/            Shared daemon backend (WebSocket + JSON-RPC) for CLI / Desktop / Web
   acp-server/        ACP (Agent Client Protocol) server adapter for editor integration
 scripts/             Release, eval, and repo automation

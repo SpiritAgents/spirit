@@ -199,13 +199,13 @@ apps/
   desktop/           Electron + React 호스트
   site/              마케팅/문서 사이트(Next.js, Vercel)
   cli/               Rust CLI 및 TUI
+  web/               Shared renderer and static application
 packages/
   agent-core/        에이전트 런타임, 프롬프트, 도구 정의, 트랜스포트, MCP, eval
   config/            Configuration and credentials
   sessions/          Session persistence and orchestration
   tools/             Built-in Host tool execution
   workbench/         Shared Workbench composition root
-  web/               Shared renderer and static application
   server/            CLI / Desktop / Web용 공유 데몬 백엔드 (WebSocket + JSON-RPC)
   acp-server/        에디터 통합용 ACP 서버 어댑터
 scripts/             릴리스, eval, 저장소 자동화

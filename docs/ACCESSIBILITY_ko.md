@@ -18,7 +18,7 @@ Spirit의 현재 접근성 작업은 Desktop과 선택적 웹 호스트가 공�
 - 공유 Tooltip 구현에서 키보드 포커스에 따라 항목 세부 정보를 표시하고, 포커스를 잃거나 Escape를 누르면 닫으며, `aria-describedby`로 설명을 연결합니다.
 - 사이드바 행과 인라인 작업을 포함하여 포인터 호버 스타일과 구분되는 포커스 표시.
 
-Workbench에는 시스템, 켜기, 끄기 중 선택할 수 있는 동작 줄이기 기본 설정도 있습니다. [구현](../packages/web/src/lib/reduce-motion.ts)은 시스템 모드에서 운영체제의 `prefers-reduced-motion` 설정을 따르며, 동작 인식 스타일과 동작이 공유하는 문서 상태를 제공합니다.
+Workbench에는 시스템, 켜기, 끄기 중 선택할 수 있는 동작 줄이기 기본 설정도 있습니다. [구현](../apps/web/src/lib/reduce-motion.ts)은 시스템 모드에서 운영체제의 `prefers-reduced-motion` 설정을 따르며, 동작 인식 스타일과 동작이 공유하는 문서 상태를 제공합니다.
 
 React UI의 일부에는 네이티브 컨트롤, ARIA 역할, 접근 가능한 이름, `aria-current`, `aria-expanded`, `aria-selected` 같은 상태 속성, status 또는 alert 역할이 사용됩니다. 공유 아이콘 도우미는 접근성 속성이나 자식 콘텐츠가 제공되지 않은 장식용 아이콘을 기본적으로 보조 기술에서 숨깁니다. 이러한 구현은 보조 기술에 시맨틱 정보를 제공하며, 현재 검증은 키보드와 포커스 동작에 집중되어 있습니다.
 
@@ -28,7 +28,7 @@ React UI의 일부에는 네이티브 컨트롤, ARIA 역할, 접근 가능한 �
 
 - 키보드 조작, 눈에 보이는 포커스, 의미 있는 이름·역할·상태를 유지합니다. 적합한 경우 기존 공유 컨트롤과 로빙 포커스 기본 요소를 재사용합니다.
 - 확립된 컨트롤 패턴이 명시적으로 연결하지 않는 한 포커스 이동과 활성화를 구분합니다. 기존에 포인터 중심이던 작업에도 키보드 접근 경로를 유지합니다.
-- 변경된 동작에 대한 회귀 테스트를 추가하거나 업데이트합니다. 기존 예시로는 [로빙 포커스 테스트](../packages/web/test/components/roving-focus-group.test.tsx), [복합 목록 테스트](../packages/web/test/components/keyboard-lists.test.tsx), [사이드바 키보드 테스트](../packages/web/test/components/session-sidebar-keyboard.test.tsx), [워크스페이스 키보드 테스트](../packages/web/test/components/workspace-keyboard.test.tsx)가 있습니다.
+- 변경된 동작에 대한 회귀 테스트를 추가하거나 업데이트합니다. 기존 예시로는 [로빙 포커스 테스트](../apps/web/test/components/roving-focus-group.test.tsx), [복합 목록 테스트](../apps/web/test/components/keyboard-lists.test.tsx), [사이드바 키보드 테스트](../apps/web/test/components/session-sidebar-keyboard.test.tsx), [워크스페이스 키보드 테스트](../apps/web/test/components/workspace-keyboard.test.tsx)가 있습니다.
 - 관련 검사를 실행하고 검증 범위를 보고합니다. Workbench 변경에는 다음 패키지 명령을 사용할 수 있습니다.
 
 ```bash

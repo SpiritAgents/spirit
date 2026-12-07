@@ -199,13 +199,13 @@ apps/
   desktop/           Host Electron + React
   site/              Sitio de marketing y docs (Next.js, Vercel)
   cli/               CLI Rust y TUI
+  web/               Shared renderer and static application
 packages/
   agent-core/        Runtime del agente, prompts, definiciones de herramientas, transports, MCP, eval
   config/            Configuration and credentials
   sessions/          Session persistence and orchestration
   tools/             Built-in Host tool execution
   workbench/         Shared Workbench composition root
-  web/               Shared renderer and static application
   server/            Backend demonio compartido (WebSocket + JSON-RPC) para CLI / Desktop / Web
   acp-server/        Adaptador de servidor ACP para integración con editores
 scripts/             Release, eval y automatización del repo

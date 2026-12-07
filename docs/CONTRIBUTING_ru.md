@@ -35,11 +35,11 @@
 
 У Spirit ясная слоистая модель. Прежде чем затрагивать несколько пакетов, прочитайте [`.github/instructions/agent-core-host-boundary.instructions.md`](../.github/instructions/agent-core-host-boundary.instructions.md):
 
-| Слой               | Путь                                                                              | Роль                                                                         |
-| ------------------ | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Семантика агента   | `packages/agent-core`                                                             | Среда выполнения, промпты, контракты инструментов, MCP, транспорты           |
-| Общая логика хоста | `packages/{config,instructions,sessions,tools,workspace,extensions,lsp}`          | Обнаружение, расширения, вспомогательные средства workspace, оркестрация LSP |
-| Хосты / адаптеры   | `apps/desktop`, `apps/cli`, `apps/site`, `packages/server`, `packages/acp-server` | Тонкие, платформенные UI и выполнение                                        |
+| Слой               | Путь                                                                                          | Роль                                                                         |
+| ------------------ | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Семантика агента   | `packages/agent-core`                                                                         | Среда выполнения, промпты, контракты инструментов, MCP, транспорты           |
+| Общая логика хоста | `packages/{config,instructions,sessions,tools,workspace,extensions,lsp}`                      | Обнаружение, расширения, вспомогательные средства workspace, оркестрация LSP |
+| Хосты / адаптеры   | `apps/desktop`, `apps/cli`, `apps/site`, `apps/web`, `packages/server`, `packages/acp-server` | Тонкие, платформенные UI и выполнение                                        |
 
 Не дублируйте определения инструментов и промпты между CLI и Desktop. Новые контракты инструментов относятся к `agent-core`; выполнение относится к хосту.
 
@@ -71,7 +71,7 @@ pnpm run build        # production-сборка пакетов TS + Desktop + si
 
 `pnpm install` в корне репозитория запускает `prepare`, который задаёт локальный `core.hooksPath` равным `.githooks`. Хуки проверяют только index и никогда не переписывают файлы:
 
-- **pre-commit:** `oxlint --deny-warnings` для проиндексированного TypeScript в `packages` / `apps/desktop` / `apps/site`; `oxfmt --check`, если среди проиндексированных файлов есть TypeScript или документация (другие форматируемые проиндексированные пути, которые подтягиваются вместе с ними, тоже входят); `cargo fmt --check` для проиндексированных файлов `.rs` в `apps/cli`; невидимый Unicode в проиндексированных блобах (`scripts/check-invisible-unicode.py --staged`)
+- **pre-commit:** `oxlint --deny-warnings` для проиндексированного TypeScript в `packages` / `apps/desktop` / `apps/site` / `apps/web`; `oxfmt --check`, если среди проиндексированных файлов есть TypeScript или документация (другие форматируемые проиндексированные пути, которые подтягиваются вместе с ними, тоже входят); `cargo fmt --check` для проиндексированных файлов `.rs` в `apps/cli`; невидимый Unicode в проиндексированных блобах (`scripts/check-invisible-unicode.py --staged`)
 - **commit-msg:** если первая строка уже выглядит как `type:` / `type(scope):`, требуется пробел после `:` и после каждой запятой в списке из нескольких scope. Subject для merge, revert, на китайском и другие свободные subject не отклоняются
 
 `git commit --no-verify` пропускает хуки; используйте это только как запасной выход. Клон только с Rust, в котором ни разу не запускали `pnpm install`, может включить тот же путь командой `git config core.hooksPath .githooks` или `node scripts/setup-git-hooks.mjs`.
@@ -121,15 +121,15 @@ feat(desktop): pin sidebar toggle beside traffic lights on macOS
 Каждый push запускает [workflow Verify](../.github/workflows/verify.yml):
 
 - `pnpm turbo run build` (пакеты TypeScript, Desktop и site)
-- `pnpm exec oxlint --deny-warnings packages apps/desktop apps/site` и `pnpm exec oxfmt --check packages apps/desktop apps/site`
+- `pnpm exec oxlint --deny-warnings packages apps/desktop apps/site apps/web` и `pnpm exec oxfmt --check packages apps/desktop apps/site apps/web`
 - `cargo build`, `cargo fmt --check`, `cargo clippy -D warnings` и `cargo test` для CLI
 
 Перед открытием PR выполните локально то, что относится к изменению:
 
 ```bash
 pnpm run build
-pnpm run lint        # oxlint --deny-warnings packages apps/desktop apps/site
-pnpm run format      # oxfmt --check packages apps/desktop apps/site
+pnpm run lint        # oxlint --deny-warnings packages apps/desktop apps/site apps/web
+pnpm run format      # oxfmt --check packages apps/desktop apps/site apps/web
 pnpm run lint:fix && pnpm run format:fix  # перед коммитом
 pnpm --filter @spiritagent/agent-core test   # если вы меняли agent-core
 cargo test -p spirit                   # если вы меняли CLI

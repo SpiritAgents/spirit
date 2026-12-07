@@ -63,9 +63,9 @@ pnpm install
 pnpm run dev:desktop
 ```
 
-This builds the shared packages, starts the `packages/web` Vite renderer on `http://127.0.0.1:1420`, and launches Electron.
+This builds the shared packages, starts the `apps/web` Vite renderer on `http://127.0.0.1:1420`, and launches Electron.
 
-While it runs, workspace package edits apply without a manual rebuild: the renderer resolves approved browser-safe workspace entry points, including wildcard exports, directly to their TypeScript sources (HMR, see `workspaceSourceAliases` in `packages/web/vite.config.ts`). Locale JSON updates replace i18next resources in both the renderer and Node hosts without reloading Electron. For runtime code changes, a development watcher rebuilds the edited packages in dependency order, preserves existing `dist` entry points during compilation, and reloads Electron only after the affected batch succeeds. When an edited workspace package feeds a built-in extension, every affected extension and the packed built-in registry are rebuilt in the same batch so their bundled dependencies cannot go stale. The production `web` static bundle and unrelated dependants are not rebuilt. The exception is `electron/preload.ts`: rerun `pnpm run build:electron` after changing it.
+While it runs, workspace package edits apply without a manual rebuild: the renderer resolves approved browser-safe workspace entry points, including wildcard exports, directly to their TypeScript sources (HMR, see `workspaceSourceAliases` in `apps/web/vite.config.ts`). Locale JSON updates replace i18next resources in both the renderer and Node hosts without reloading Electron. For runtime code changes, a development watcher rebuilds the edited packages in dependency order, preserves existing `dist` entry points during compilation, and reloads Electron only after the affected batch succeeds. When an edited workspace package feeds a built-in extension, every affected extension and the packed built-in registry are rebuilt in the same batch so their bundled dependencies cannot go stale. The production `web` static bundle and unrelated dependants are not rebuilt. The exception is `electron/preload.ts`: rerun `pnpm run build:electron` after changing it.
 
 Runtime initialization and refresh failures are reported in the UI and logged to the host's stderr with `[desktop-host] runtime refresh failed`, the session bundle/workspace context, and the original error stack. In Electron development, these logs appear under the `[electron]` terminal prefix; request payloads and provider configuration are not included.
 
@@ -101,7 +101,7 @@ apps/desktop/
 Shared logic lives in monorepo packages:
 
 - `packages/agent-core` — agent runtime, tool definitions, prompts
-- `packages/web` — shared React renderer and static application
+- `apps/web` — shared React renderer and static application
 - `packages/workbench` — Workbench composition and standalone Host entry
 - `packages/sessions` — session persistence and orchestration
 - `packages/config` — configuration, credentials, and transport resolution

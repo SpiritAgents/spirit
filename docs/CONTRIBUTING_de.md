@@ -35,11 +35,11 @@ Den Code können Agenten schreiben, aber Produkturteil und das resultierende Erl
 
 Spirit hat ein klares Schichtenmodell. Lesen Sie vor Änderungen an mehreren Paketen [`.github/instructions/agent-core-host-boundary.instructions.md`](../.github/instructions/agent-core-host-boundary.instructions.md):
 
-| Schicht               | Pfad                                                                              | Rolle                                                       |
-| --------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| Agentensemantik       | `packages/agent-core`                                                             | Runtime, Prompts, Tool-Verträge, MCP, Transports            |
-| Gemeinsame Host-Logik | `packages/{config,instructions,sessions,tools,workspace,extensions,lsp}`          | Discovery, Extensions, Workspace-Helfer, LSP-Orchestrierung |
-| Hosts / Adapter       | `apps/desktop`, `apps/cli`, `apps/site`, `packages/server`, `packages/acp-server` | Dünne, plattformspezifische UI und Ausführung               |
+| Schicht               | Pfad                                                                                          | Rolle                                                       |
+| --------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Agentensemantik       | `packages/agent-core`                                                                         | Runtime, Prompts, Tool-Verträge, MCP, Transports            |
+| Gemeinsame Host-Logik | `packages/{config,instructions,sessions,tools,workspace,extensions,lsp}`                      | Discovery, Extensions, Workspace-Helfer, LSP-Orchestrierung |
+| Hosts / Adapter       | `apps/desktop`, `apps/cli`, `apps/site`, `apps/web`, `packages/server`, `packages/acp-server` | Dünne, plattformspezifische UI und Ausführung               |
 
 Duplizieren Sie Tool-Definitionen oder Prompts nicht zwischen CLI und Desktop. Neue Tool-Verträge gehören in `agent-core`; die Ausführung gehört in den Host.
 
@@ -71,7 +71,7 @@ Siehe [README.md — Entwicklung](README_de.md#entwicklung) und die README jeder
 
 `pnpm install` im Repo-Root führt `prepare` aus und setzt das lokale `core.hooksPath` auf `.githooks`. Die Hooks prüfen nur den Index und schreiben Dateien nie um:
 
-- **pre-commit:** `oxlint --deny-warnings` für gestagtes TypeScript unter `packages` / `apps/desktop` / `apps/site`; `oxfmt --check`, wenn gestagte Dateien TypeScript oder Docs enthalten (andere formatierbare gestagte Pfade, die mitlaufen, sind eingeschlossen); `cargo fmt --check` für gestagte `.rs`-Dateien unter `apps/cli`; unsichtbares Unicode in gestagten Blobs (`scripts/check-invisible-unicode.py --staged`)
+- **pre-commit:** `oxlint --deny-warnings` für gestagtes TypeScript unter `packages` / `apps/desktop` / `apps/site` / `apps/web`; `oxfmt --check`, wenn gestagte Dateien TypeScript oder Docs enthalten (andere formatierbare gestagte Pfade, die mitlaufen, sind eingeschlossen); `cargo fmt --check` für gestagte `.rs`-Dateien unter `apps/cli`; unsichtbares Unicode in gestagten Blobs (`scripts/check-invisible-unicode.py --staged`)
 - **commit-msg:** Sieht die erste Zeile bereits aus wie `type:` / `type(scope):`, wird ein Leerzeichen nach `:` und nach jedem Komma in einer Liste mit mehreren Scopes verlangt. Merge, Revert, Chinesisch und andere freie Subjects werden nicht abgelehnt
 
 `git commit --no-verify` überspringt die Hooks; nutzen Sie es nur als Notausweg. Ein reiner Rust-Clone, der nie `pnpm install` ausführt, kann denselben Pfad mit `git config core.hooksPath .githooks` oder `node scripts/setup-git-hooks.mjs` aktivieren.
@@ -121,15 +121,15 @@ Commit-Konventionen für Maintainer und für die Agent-Seite stehen in [AGENTS.m
 Jeder Push führt den [Verify-Workflow](../.github/workflows/verify.yml) aus:
 
 - `pnpm turbo run build` (TypeScript-Pakete, Desktop und site)
-- `pnpm exec oxlint --deny-warnings packages apps/desktop apps/site` und `pnpm exec oxfmt --check packages apps/desktop apps/site`
+- `pnpm exec oxlint --deny-warnings packages apps/desktop apps/site apps/web` und `pnpm exec oxfmt --check packages apps/desktop apps/site apps/web`
 - `cargo build`, `cargo fmt --check`, `cargo clippy -D warnings` und `cargo test` für die CLI
 
 Führen Sie vor dem Öffnen eines PR lokal aus, was zutrifft:
 
 ```bash
 pnpm run build
-pnpm run lint        # oxlint --deny-warnings packages apps/desktop apps/site
-pnpm run format      # oxfmt --check packages apps/desktop apps/site
+pnpm run lint        # oxlint --deny-warnings packages apps/desktop apps/site apps/web
+pnpm run format      # oxfmt --check packages apps/desktop apps/site apps/web
 pnpm run lint:fix && pnpm run format:fix  # vor dem Commit
 pnpm --filter @spiritagent/agent-core test   # wenn Sie agent-core geändert haben
 cargo test -p spirit                   # wenn Sie die CLI geändert haben

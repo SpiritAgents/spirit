@@ -18,7 +18,7 @@ Spirit's current accessibility work prioritizes keyboard operation, visible focu
 - Keyboard-focused item details in the shared tooltip implementation, including closing details on blur or Escape and associating descriptions through `aria-describedby`.
 - Focus indicators that remain distinct from pointer hover styling, including sidebar rows and inline actions.
 
-The Workbench also has a Reduce Motion preference with System, On, and Off choices. The [implementation](packages/web/src/lib/reduce-motion.ts) follows the operating system's `prefers-reduced-motion` setting in System mode and provides a shared document state used by motion-aware styles and behavior.
+The Workbench also has a Reduce Motion preference with System, On, and Off choices. The [implementation](apps/web/src/lib/reduce-motion.ts) follows the operating system's `prefers-reduced-motion` setting in System mode and provides a shared document state used by motion-aware styles and behavior.
 
 Parts of the React UI use native controls, ARIA roles, accessible names, state attributes such as `aria-current`, `aria-expanded`, and `aria-selected`, and status or alert roles. Decorative icons in the shared icon helper are hidden from assistive technology unless accessibility properties or child content are supplied. These implementation details provide semantic hooks for assistive technologies. Current verification emphasizes keyboard and focus behavior.
 
@@ -28,7 +28,7 @@ Human contributors and coding agents changing interactive UI should:
 
 - Preserve keyboard operation, visible focus, and meaningful names, roles, and states. Reuse the existing shared controls and roving-focus primitives where they fit.
 - Keep focus movement separate from activation unless the established control pattern explicitly links them. Keep actions that were once pointer-oriented available in the keyboard path too.
-- Add or update focused regression tests for changed behavior. Existing examples include [roving-focus tests](packages/web/test/components/roving-focus-group.test.tsx), [composite-list tests](packages/web/test/components/keyboard-lists.test.tsx), [sidebar keyboard tests](packages/web/test/components/session-sidebar-keyboard.test.tsx), and [workspace keyboard tests](packages/web/test/components/workspace-keyboard.test.tsx).
+- Add or update focused regression tests for changed behavior. Existing examples include [roving-focus tests](apps/web/test/components/roving-focus-group.test.tsx), [composite-list tests](apps/web/test/components/keyboard-lists.test.tsx), [sidebar keyboard tests](apps/web/test/components/session-sidebar-keyboard.test.tsx), and [workspace keyboard tests](apps/web/test/components/workspace-keyboard.test.tsx).
 - Run relevant checks and report the verification scope. For Workbench changes, the available package commands are:
 
 ```bash

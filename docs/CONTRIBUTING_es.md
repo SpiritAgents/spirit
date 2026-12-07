@@ -35,11 +35,11 @@ Los agentes pueden escribir el código, pero el criterio de producto y la experi
 
 Spirit tiene un modelo de capas claro. Antes de tocar varios paquetes, lee [`.github/instructions/agent-core-host-boundary.instructions.md`](../.github/instructions/agent-core-host-boundary.instructions.md):
 
-| Capa                      | Ruta                                                                              | Rol                                                                |
-| ------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| Semántica del agente      | `packages/agent-core`                                                             | Runtime, prompts, contratos de herramientas, MCP, transports       |
-| Lógica de host compartida | `packages/{config,instructions,sessions,tools,workspace,extensions,lsp}`          | Descubrimiento, extensiones, ayudas de workspace, orquestación LSP |
-| Hosts / adaptadores       | `apps/desktop`, `apps/cli`, `apps/site`, `packages/server`, `packages/acp-server` | UI y ejecución delgadas, específicas de la plataforma              |
+| Capa                      | Ruta                                                                                          | Rol                                                                |
+| ------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Semántica del agente      | `packages/agent-core`                                                                         | Runtime, prompts, contratos de herramientas, MCP, transports       |
+| Lógica de host compartida | `packages/{config,instructions,sessions,tools,workspace,extensions,lsp}`                      | Descubrimiento, extensiones, ayudas de workspace, orquestación LSP |
+| Hosts / adaptadores       | `apps/desktop`, `apps/cli`, `apps/site`, `apps/web`, `packages/server`, `packages/acp-server` | UI y ejecución delgadas, específicas de la plataforma              |
 
 No dupliques definiciones de herramientas ni prompts entre la CLI y Desktop. Los contratos de herramientas nuevos pertenecen a `agent-core`; la ejecución pertenece al host.
 
@@ -71,7 +71,7 @@ Consulta [README.md — Desarrollo](README_es.md#desarrollo) y el README de cada
 
 `pnpm install` en la raíz del repositorio ejecuta `prepare`, que establece el `core.hooksPath` local en `.githooks`. Los hooks comprueban solo el índice y nunca reescriben archivos:
 
-- **pre-commit:** `oxlint --deny-warnings` sobre el TypeScript en stage bajo `packages` / `apps/desktop` / `apps/site`; `oxfmt --check` cuando los archivos en stage incluyen TypeScript o documentación (también entran otras rutas en stage formateables que van junto con ellas); `cargo fmt --check` sobre los archivos `.rs` en stage de `apps/cli`; Unicode invisible en los blobs en stage (`scripts/check-invisible-unicode.py --staged`)
+- **pre-commit:** `oxlint --deny-warnings` sobre el TypeScript en stage bajo `packages` / `apps/desktop` / `apps/site` / `apps/web`; `oxfmt --check` cuando los archivos en stage incluyen TypeScript o documentación (también entran otras rutas en stage formateables que van junto con ellas); `cargo fmt --check` sobre los archivos `.rs` en stage de `apps/cli`; Unicode invisible en los blobs en stage (`scripts/check-invisible-unicode.py --staged`)
 - **commit-msg:** si la primera línea ya tiene la forma `type:` / `type(scope):`, se exige un espacio después de `:` y después de cada coma en una lista de varios scopes. Los subjects de merge, revert, en chino y otros subjects de forma libre no se rechazan
 
 `git commit --no-verify` omite los hooks; úsalo solo como vía de escape. Un clone solo de Rust que nunca ejecuta `pnpm install` puede activar la misma ruta con `git config core.hooksPath .githooks` o `node scripts/setup-git-hooks.mjs`.
@@ -121,15 +121,15 @@ Las convenciones de commit del lado de quienes mantienen el proyecto y del lado 
 Cada push ejecuta el [workflow Verify](../.github/workflows/verify.yml):
 
 - `pnpm turbo run build` (paquetes TypeScript, Desktop y site)
-- `pnpm exec oxlint --deny-warnings packages apps/desktop apps/site` y `pnpm exec oxfmt --check packages apps/desktop apps/site`
+- `pnpm exec oxlint --deny-warnings packages apps/desktop apps/site apps/web` y `pnpm exec oxfmt --check packages apps/desktop apps/site apps/web`
 - `cargo build`, `cargo fmt --check`, `cargo clippy -D warnings` y `cargo test` para la CLI
 
 Antes de abrir un PR, ejecuta en local lo que corresponda:
 
 ```bash
 pnpm run build
-pnpm run lint        # oxlint --deny-warnings packages apps/desktop apps/site
-pnpm run format      # oxfmt --check packages apps/desktop apps/site
+pnpm run lint        # oxlint --deny-warnings packages apps/desktop apps/site apps/web
+pnpm run format      # oxfmt --check packages apps/desktop apps/site apps/web
 pnpm run lint:fix && pnpm run format:fix  # antes del commit
 pnpm --filter @spiritagent/agent-core test   # si cambiaste agent-core
 cargo test -p spirit                   # si cambiaste la CLI

@@ -18,7 +18,7 @@ Spirit が現在優先しているのは、Desktop とオプションの Web ホ
 - 共有 Tooltip 実装でキーボードフォーカスに応じて項目の詳細を表示し、フォーカス喪失または Escape で閉じ、`aria-describedby` で説明を関連付け。
 - サイドバーの行とインライン操作を含め、ポインターのホバースタイルとは区別されたフォーカスインジケーター。
 
-Workbench には、「システム」「オン」「オフ」を選べる視覚効果低減の設定もあります。[実装](../packages/web/src/lib/reduce-motion.ts) は「システム」モードで OS の `prefers-reduced-motion` 設定に従い、モーション対応のスタイルと動作が共有するドキュメント状態を提供します。
+Workbench には、「システム」「オン」「オフ」を選べる視覚効果低減の設定もあります。[実装](../apps/web/src/lib/reduce-motion.ts) は「システム」モードで OS の `prefers-reduced-motion` 設定に従い、モーション対応のスタイルと動作が共有するドキュメント状態を提供します。
 
 React UI の一部には、ネイティブコントロール、ARIA ロール、アクセシブルな名前、`aria-current`、`aria-expanded`、`aria-selected` などの状態属性、status または alert ロールが使用されています。共有アイコンヘルパーは、アクセシビリティ属性や子コンテンツが指定されていない装飾アイコンを、デフォルトで支援技術から隠します。これらの実装は支援技術に意味情報を提供します。現在の検証は、主にキーボードとフォーカスの動作を対象としています。
 
@@ -28,7 +28,7 @@ React UI の一部には、ネイティブコントロール、ARIA ロール、
 
 - キーボード操作、可視フォーカス、意味のある名前・ロール・状態を維持すること。適切な場合は既存の共有コントロールとロービングフォーカスプリミティブを再利用すること。
 - 確立されたコントロールパターンが明示的に結び付けている場合を除き、フォーカスの移動とアクティベーションを分けること。従来ポインター中心だった操作にも、キーボードからの移動経路を維持すること。
-- 変更した動作に対する回帰テストを追加または更新すること。既存の例には、[ロービングフォーカステスト](../packages/web/test/components/roving-focus-group.test.tsx)、[複合リストテスト](../packages/web/test/components/keyboard-lists.test.tsx)、[サイドバーのキーボードテスト](../packages/web/test/components/session-sidebar-keyboard.test.tsx)、[ワークスペースのキーボードテスト](../packages/web/test/components/workspace-keyboard.test.tsx)があります。
+- 変更した動作に対する回帰テストを追加または更新すること。既存の例には、[ロービングフォーカステスト](../apps/web/test/components/roving-focus-group.test.tsx)、[複合リストテスト](../apps/web/test/components/keyboard-lists.test.tsx)、[サイドバーのキーボードテスト](../apps/web/test/components/session-sidebar-keyboard.test.tsx)、[ワークスペースのキーボードテスト](../apps/web/test/components/workspace-keyboard.test.tsx)があります。
 - 関連するチェックを実行し、検証のカバー範囲を報告すること。Workbench の変更には、次のパッケージコマンドを使用できます。
 
 ```bash

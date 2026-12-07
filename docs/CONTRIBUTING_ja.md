@@ -35,11 +35,11 @@ Spirit に関心をお寄せいただきありがとうございます！本プ�
 
 Spirit には明確なレイヤーモデルがあります。複数パッケージに手を入れる前に、[`.github/instructions/agent-core-host-boundary.instructions.md`](../.github/instructions/agent-core-host-boundary.instructions.md) を読んでください：
 
-| レイヤー            | パス                                                                              | 役割                                                     |
-| ------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| エージェント意味論  | `packages/agent-core`                                                             | ランタイム、プロンプト、ツール契約、MCP、トランスポート  |
-| 共有ホストロジック  | `packages/{config,instructions,sessions,tools,workspace,extensions,lsp}`          | 探索、拡張、ワークスペース補助、LSP オーケストレーション |
-| ホスト / アダプター | `apps/desktop`、`apps/cli`、`apps/site`、`packages/server`、`packages/acp-server` | 薄い、プラットフォーム固有の UI と実行                   |
+| レイヤー            | パス                                                                                          | 役割                                                     |
+| ------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| エージェント意味論  | `packages/agent-core`                                                                         | ランタイム、プロンプト、ツール契約、MCP、トランスポート  |
+| 共有ホストロジック  | `packages/{config,instructions,sessions,tools,workspace,extensions,lsp}`                      | 探索、拡張、ワークスペース補助、LSP オーケストレーション |
+| ホスト / アダプター | `apps/desktop`、`apps/cli`、`apps/site`、`apps/web`、`packages/server`、`packages/acp-server` | 薄い、プラットフォーム固有の UI と実行                   |
 
 ツール定義やプロンプトを CLI と Desktop の間で重複させないでください。新しいツール契約は `agent-core` に置き、実行はホストに置きます。
 
@@ -71,7 +71,7 @@ pnpm run build        # TS パッケージ + Desktop + site + CLI の本番ビ�
 
 リポジトリルートの `pnpm install` は `prepare` を実行し、ローカルの `core.hooksPath` を `.githooks` に設定します。フックは index のみを検査し、ファイルを書き換えません：
 
-- **pre-commit：** `packages` / `apps/desktop` / `apps/site` 配下のステージされた TypeScript に `oxlint --deny-warnings`。ステージされたファイルに TypeScript またはドキュメントが含まれる場合は `oxfmt --check`（一緒にステージされた、他のフォーマット対象パスも対象に含まれる）。ステージされた `apps/cli` の `.rs` ファイルに `cargo fmt --check`。ステージされた blob の不可視 Unicode を検査（`scripts/check-invisible-unicode.py --staged`）
+- **pre-commit：** `packages` / `apps/desktop` / `apps/site` / `apps/web` 配下のステージされた TypeScript に `oxlint --deny-warnings`。ステージされたファイルに TypeScript またはドキュメントが含まれる場合は `oxfmt --check`（一緒にステージされた、他のフォーマット対象パスも対象に含まれる）。ステージされた `apps/cli` の `.rs` ファイルに `cargo fmt --check`。ステージされた blob の不可視 Unicode を検査（`scripts/check-invisible-unicode.py --staged`）
 - **commit-msg：** 先頭行が既に `type:` / `type(scope):` の形なら、`:` の後、および複数 scope のリストでは各カンマの後に空白を要求します。Merge、revert、中国語、その他の自由形式の subject は拒否しません
 
 `git commit --no-verify` はフックをスキップします。緊急時の回避手段としてだけ使ってください。`pnpm install` を一度も実行しない Rust のみの clone は、`git config core.hooksPath .githooks` または `node scripts/setup-git-hooks.mjs` で同じパスを有効にできます。
@@ -121,15 +121,15 @@ feat(desktop): pin sidebar toggle beside traffic lights on macOS
 push のたびに [Verify ワークフロー](../.github/workflows/verify.yml) が実行されます：
 
 - `pnpm turbo run build`（TypeScript パッケージ、Desktop、site）
-- `pnpm exec oxlint --deny-warnings packages apps/desktop apps/site` と `pnpm exec oxfmt --check packages apps/desktop apps/site`
+- `pnpm exec oxlint --deny-warnings packages apps/desktop apps/site apps/web` と `pnpm exec oxfmt --check packages apps/desktop apps/site apps/web`
 - CLI の `cargo build`、`cargo fmt --check`、`cargo clippy -D warnings`、`cargo test`
 
 PR を開く前に、関係するコマンドをローカルで実行してください：
 
 ```bash
 pnpm run build
-pnpm run lint        # oxlint --deny-warnings packages apps/desktop apps/site
-pnpm run format      # oxfmt --check packages apps/desktop apps/site
+pnpm run lint        # oxlint --deny-warnings packages apps/desktop apps/site apps/web
+pnpm run format      # oxfmt --check packages apps/desktop apps/site apps/web
 pnpm run lint:fix && pnpm run format:fix  # コミット前
 pnpm --filter @spiritagent/agent-core test   # agent-core を変更した場合
 cargo test -p spirit                   # CLI を変更した場合

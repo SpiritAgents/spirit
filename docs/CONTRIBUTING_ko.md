@@ -35,11 +35,11 @@ Spirit에 관심을 가져 주셔서 감사합니다! 이 프로젝트는 오픈
 
 Spirit에는 명확한 계층 모델이 있습니다. 여러 패키지를 건드리기 전에 [`.github/instructions/agent-core-host-boundary.instructions.md`](../.github/instructions/agent-core-host-boundary.instructions.md)를 읽으세요:
 
-| 계층             | 경로                                                                              | 역할                                              |
-| ---------------- | --------------------------------------------------------------------------------- | ------------------------------------------------- |
-| 에이전트 의미론  | `packages/agent-core`                                                             | 런타임, 프롬프트, 도구 계약, MCP, 트랜스포트      |
-| 공유 호스트 로직 | `packages/{config,instructions,sessions,tools,workspace,extensions,lsp}`          | 탐색, 확장, 워크스페이스 보조, LSP 오케스트레이션 |
-| 호스트 / 어댑터  | `apps/desktop`, `apps/cli`, `apps/site`, `packages/server`, `packages/acp-server` | 얇은, 플랫폼별 UI와 실행                          |
+| 계층             | 경로                                                                                          | 역할                                              |
+| ---------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| 에이전트 의미론  | `packages/agent-core`                                                                         | 런타임, 프롬프트, 도구 계약, MCP, 트랜스포트      |
+| 공유 호스트 로직 | `packages/{config,instructions,sessions,tools,workspace,extensions,lsp}`                      | 탐색, 확장, 워크스페이스 보조, LSP 오케스트레이션 |
+| 호스트 / 어댑터  | `apps/desktop`, `apps/cli`, `apps/site`, `apps/web`, `packages/server`, `packages/acp-server` | 얇은, 플랫폼별 UI와 실행                          |
 
 도구 정의나 프롬프트를 CLI와 Desktop에 중복해서 두지 마세요. 새 도구 계약은 `agent-core`에 두고, 실행은 호스트에 둡니다.
 
@@ -71,7 +71,7 @@ pnpm run build        # TS 패키지 + Desktop + site + CLI의 프로덕션 빌�
 
 저장소 루트의 `pnpm install`은 `prepare`를 실행하고, 로컬 `core.hooksPath`를 `.githooks`로 설정합니다. 훅은 index만 검사하며 파일을 다시 쓰지 않습니다:
 
-- **pre-commit:** `packages` / `apps/desktop` / `apps/site` 아래 스테이징된 TypeScript에 `oxlint --deny-warnings`. 스테이징된 파일에 TypeScript 또는 문서가 포함되면 `oxfmt --check`(함께 스테이징된 다른 포맷 가능 경로도 따라 포함). 스테이징된 `apps/cli` `.rs` 파일에 `cargo fmt --check`. 스테이징된 blob의 보이지 않는 Unicode 검사(`scripts/check-invisible-unicode.py --staged`)
+- **pre-commit:** `packages` / `apps/desktop` / `apps/site` / `apps/web` 아래 스테이징된 TypeScript에 `oxlint --deny-warnings`. 스테이징된 파일에 TypeScript 또는 문서가 포함되면 `oxfmt --check`(함께 스테이징된 다른 포맷 가능 경로도 따라 포함). 스테이징된 `apps/cli` `.rs` 파일에 `cargo fmt --check`. 스테이징된 blob의 보이지 않는 Unicode 검사(`scripts/check-invisible-unicode.py --staged`)
 - **commit-msg:** 첫 줄이 이미 `type:` / `type(scope):` 형태이면 `:` 뒤와, 다중 scope 목록의 각 쉼표 뒤에 공백을 요구합니다. Merge, revert, 중국어, 그 밖의 자유 형식 subject는 거부하지 않습니다
 
 `git commit --no-verify`는 훅을 건너뜁니다. 비상용으로만 사용하세요. `pnpm install`을 한 번도 실행하지 않는 Rust 전용 clone은 `git config core.hooksPath .githooks` 또는 `node scripts/setup-git-hooks.mjs`로 같은 경로를 켤 수 있습니다.
@@ -121,15 +121,15 @@ feat(desktop): pin sidebar toggle beside traffic lights on macOS
 push마다 [Verify 워크플로](../.github/workflows/verify.yml)가 실행됩니다:
 
 - `pnpm turbo run build`(TypeScript 패키지, Desktop, site)
-- `pnpm exec oxlint --deny-warnings packages apps/desktop apps/site` 및 `pnpm exec oxfmt --check packages apps/desktop apps/site`
+- `pnpm exec oxlint --deny-warnings packages apps/desktop apps/site apps/web` 및 `pnpm exec oxfmt --check packages apps/desktop apps/site apps/web`
 - CLI의 `cargo build`, `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`
 
 PR을 열기 전에, 해당하는 경우 로컬에서 실행합니다:
 
 ```bash
 pnpm run build
-pnpm run lint        # oxlint --deny-warnings packages apps/desktop apps/site
-pnpm run format      # oxfmt --check packages apps/desktop apps/site
+pnpm run lint        # oxlint --deny-warnings packages apps/desktop apps/site apps/web
+pnpm run format      # oxfmt --check packages apps/desktop apps/site apps/web
 pnpm run lint:fix && pnpm run format:fix  # 커밋 전
 pnpm --filter @spiritagent/agent-core test   # agent-core를 변경한 경우
 cargo test -p spirit                   # CLI를 변경한 경우
