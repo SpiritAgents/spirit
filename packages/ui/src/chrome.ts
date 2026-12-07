@@ -199,7 +199,7 @@ export const DESKTOP_OVERLAY_LIST_DETAIL_WIDTH =
   "w-max min-w-72 max-w-[min(19rem,calc(100vw-1.25rem))]";
 
 export const DESKTOP_OVERLAY_LIST_WORKSPACE_PANEL =
-  "flex max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height))] w-[min(24rem,calc(100vw-1.25rem))] max-w-[min(19rem,calc(100vw-1.25rem))] flex-col overflow-hidden p-0 text-xs";
+  "flex max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height))] w-[min(14rem,calc(100vw-1.25rem))] flex-col overflow-hidden p-0 text-xs";
 
 export const DESKTOP_OVERLAY_SHORT_MENU_MIN_WIDTH = "min-w-[8.5rem]";
 
