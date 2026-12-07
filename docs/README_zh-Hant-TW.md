@@ -46,22 +46,22 @@ pnpm run dev:cli    # cargo run -p spirit
 ```
 ┌───────────────────────────────────────────────────────┐
 │  Hosts                                                │
-│     ┌────────────────────────┐ ┌────────────────┐     │
-│     │   Desktop       CLI    │ │   ACP Server   │     │
-│     │  (Electron)    (Rust)  │ │ stdio / ndJSON │     │
-│     └──────┬────────────┬────┘ └────────┬───────┘     │
-│            └────────────┘               │             │
-│                  ▼                      │             │
-│           packages/server               │             │
-│    sessions, streaming, approvals       │             │
-│                  │                      │             │
-│                  ▼                      │             │
-│       TS host domain packages           │             │
-│ config, sessions, tools, workspace ◀────┘             │
-│                  │                                    │
-│                  ▼                                    │
-│         packages/agent-core                           │
-│   runtime, prompts, tool contracts                    │
+│     ┌───────────────────────────────────────────┐     │
+│     │   Desktop         CLI        ACP Server   │     │
+│     │  (Electron)      (Rust)    stdio / ndJSON │     │
+│     └──────┬─────────────┬─────────────┬────────┘     │
+│            └─────────────┼─────────────┘              │
+│                          ▼                            │
+│                   packages/server                     │
+│            sessions, streaming, approvals             │
+│                          │                            │
+│                          ▼                            │
+│               TS host domain packages                 │
+│         config, sessions, tools, workspace            │
+│                          │                            │
+│                          ▼                            │
+│                 packages/agent-core                   │
+│           runtime, prompts, tool contracts            │
 └───────────────────────────────────────────────────────┘
 ```
 
@@ -138,7 +138,7 @@ Agent Core 決定模型如何「看見」專案上下文：
 - **串流與思考** — 即時 `agent_message_chunk` 串流輸出，以及 `agent_thought_chunk` 用於模型推理過程展示。
 - **權限橋接** — 透過 ACP `request_permission` 進行工具審批，支援 allow-once / always-allow / reject 選項。
 - **Slash 命令** — 工作區與使用者級 Skills 透過 `available_commands_update` 註冊為命令；輸入 `/skill-name` 即可啟用 Skill 並將其指令注入系統提示詞。
-- **本機執行** — 工具透過 `NodeHostToolService` 在行程內執行（stdio 保留給 ACP ndJSON，不使用 JSON-RPC peer）。
+- **共享 Daemon 執行** — 透過 WebSocket JSON-RPC 連線（或自動啟動）共享的 Spirit Server daemon，與 Desktop、CLI 共用同一套執行階段、工具、Hooks、LSP、MCP 與 Provider 宿主（stdio 保留給 ACP ndJSON）。
 
 ### 快速開始（Zed）
 
