@@ -40,10 +40,10 @@
     "test:vitest": "vitest run",
     "test": "turbo run build && pnpm run test:checks && pnpm run test:vitest",
     "prepare": "node scripts/setup-git-hooks.mjs",
-    "lint": "oxlint --deny-warnings packages extensions apps/desktop apps/site",
-    "lint:fix": "oxlint --fix packages extensions apps/desktop apps/site",
-    "format": "oxfmt --check packages extensions apps/desktop apps/site",
-    "format:fix": "oxfmt packages extensions apps/desktop apps/site"
+    "lint": "oxlint --deny-warnings packages extensions apps/desktop apps/site apps/web",
+    "lint:fix": "oxlint --fix packages extensions apps/desktop apps/site apps/web",
+    "format": "oxfmt --check packages extensions apps/desktop apps/site apps/web",
+    "format:fix": "oxfmt packages extensions apps/desktop apps/site apps/web"
   },
   "devDependencies": {
     "@spiritagent/product": "workspace:*",

@@ -7,19 +7,19 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, test } from "vitest";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const packagesRoot = join(here, "../../..");
-const css = readFileSync(join(packagesRoot, "ui/src/native-interactions.css"), "utf8");
-const themeCss = readFileSync(join(packagesRoot, "ui/src/theme.css"), "utf8");
+const repoRoot = join(here, "../../../..");
+const css = readFileSync(join(repoRoot, "packages/ui/src/native-interactions.css"), "utf8");
+const themeCss = readFileSync(join(repoRoot, "packages/ui/src/theme.css"), "utf8");
 const floatingActionButtonCss = readFileSync(
-  join(packagesRoot, "ui/src/rendering/floating-action-button.css"),
+  join(repoRoot, "packages/ui/src/rendering/floating-action-button.css"),
   "utf8",
 );
 const mermaidCss = readFileSync(
-  join(packagesRoot, "ui/src/rendering/markdown-mermaid.css"),
+  join(repoRoot, "packages/ui/src/rendering/markdown-mermaid.css"),
   "utf8",
 );
-const desktopChrome = readFileSync(join(packagesRoot, "web/src/lib/desktop-chrome.ts"), "utf8");
-const sharedChrome = readFileSync(join(packagesRoot, "ui/src/chrome.ts"), "utf8");
+const desktopChrome = readFileSync(join(repoRoot, "apps/web/src/lib/desktop-chrome.ts"), "utf8");
+const sharedChrome = readFileSync(join(repoRoot, "packages/ui/src/chrome.ts"), "utf8");
 
 function collectSourceFiles(directory) {
   const files = [];
@@ -124,11 +124,11 @@ test("pointer hover utilities exclude keyboard focus and disabled controls", () 
 
 test("ui and web sources do not use not-allowed cursors on disabled controls", () => {
   const violations = [];
-  for (const sourceRoot of [join(packagesRoot, "ui/src"), join(packagesRoot, "web/src")]) {
+  for (const sourceRoot of [join(repoRoot, "packages/ui/src"), join(repoRoot, "apps/web/src")]) {
     for (const filePath of collectSourceFiles(sourceRoot)) {
       const content = readFileSync(filePath, "utf8");
       if (/cursor-not-allowed|cursor:\s*not-allowed/.test(content)) {
-        violations.push(relative(packagesRoot, filePath));
+        violations.push(relative(repoRoot, filePath));
       }
     }
   }

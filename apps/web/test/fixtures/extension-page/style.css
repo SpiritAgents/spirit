@@ -1,7 +1,7 @@
 @import "tailwindcss";
 @import "@spiritagent/ui/theme.css";
 @import "@spiritagent/ui/native-interactions.css";
-@source "../../../../ui/src";
+@source "../../../../../packages/ui/src";
 @custom-variant dark (&:is(.dark *));
 
 body {

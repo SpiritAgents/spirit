@@ -9,7 +9,10 @@ const stylesCss = readFileSync(
   "utf8",
 );
 const nativeCss = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), "../../../ui/src/native-interactions.css"),
+  join(
+    dirname(fileURLToPath(import.meta.url)),
+    "../../../../packages/ui/src/native-interactions.css",
+  ),
   "utf8",
 );
 

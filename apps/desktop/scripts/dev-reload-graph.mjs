@@ -53,6 +53,10 @@ export function workspacePackageDir(repoRoot, name) {
       return providerDir;
     }
   }
+  const appDir = path.join(repoRoot, "apps", unscoped);
+  if (fs.existsSync(path.join(appDir, "package.json"))) {
+    return appDir;
+  }
   return path.join(repoRoot, "packages", unscoped);
 }
 

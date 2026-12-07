@@ -6,7 +6,10 @@ import { test } from "vitest";
 
 const source = stripTypeScriptTypes(
   await readFile(
-    new URL("../../../extensions/src/extension-ui-kit/page-runtime.ts", import.meta.url),
+    new URL(
+      "../../../../packages/extensions/src/extension-ui-kit/page-runtime.ts",
+      import.meta.url,
+    ),
     "utf8",
   ),
 );

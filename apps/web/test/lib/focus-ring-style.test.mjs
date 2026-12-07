@@ -5,8 +5,8 @@ import { fileURLToPath } from "node:url";
 import { test } from "vitest";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const packagesRoot = join(__dirname, "../../..");
-const sourceRoots = [join(packagesRoot, "ui/src"), join(packagesRoot, "web/src")];
+const repoRoot = join(__dirname, "../../../..");
+const sourceRoots = [join(repoRoot, "packages/ui/src"), join(repoRoot, "apps/web/src")];
 
 async function collectSourceFiles(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -37,7 +37,7 @@ test("focus rings use the shared translucent token without a second focus border
       sharedRingCount += content.match(/ring-ring\/50\b/g)?.length ?? 0;
       for (const pattern of legacyPatterns) {
         if (pattern.test(content)) {
-          violations.push(`${relative(packagesRoot, filePath)} matches ${pattern}`);
+          violations.push(`${relative(repoRoot, filePath)} matches ${pattern}`);
         }
       }
     }
@@ -48,16 +48,16 @@ test("focus rings use the shared translucent token without a second focus border
 
 test("focus-ring recipes do not animate box shadows", async () => {
   const motionFiles = [
-    "ui/src/button.tsx",
-    "ui/src/chrome.ts",
-    "ui/src/image-preview-dialog.tsx",
-    "web/src/lib/desktop-chrome.ts",
-    "web/src/lib/message-turn-actions-ui.ts",
-    "web/src/components/thread-sidebar.tsx",
-    "web/src/components/theme-preview-picker.tsx",
+    "packages/ui/src/button.tsx",
+    "packages/ui/src/chrome.ts",
+    "packages/ui/src/image-preview-dialog.tsx",
+    "apps/web/src/lib/desktop-chrome.ts",
+    "apps/web/src/lib/message-turn-actions-ui.ts",
+    "apps/web/src/components/thread-sidebar.tsx",
+    "apps/web/src/components/theme-preview-picker.tsx",
   ];
   for (const file of motionFiles) {
-    const content = await readFile(join(packagesRoot, file), "utf8");
+    const content = await readFile(join(repoRoot, file), "utf8");
     assert.doesNotMatch(content, /transition-\[[^\]]*box-shadow/, file);
     assert.doesNotMatch(content, /\btransition-all\b/, file);
   }
@@ -74,7 +74,7 @@ test("all focus-ring variants use ring-2", async () => {
       const content = await readFile(filePath, "utf8");
       for (const pattern of legacyWidthPatterns) {
         if (pattern.test(content)) {
-          violations.push(`${relative(packagesRoot, filePath)} matches ${pattern}`);
+          violations.push(`${relative(repoRoot, filePath)} matches ${pattern}`);
         }
       }
     }
@@ -82,18 +82,18 @@ test("all focus-ring variants use ring-2", async () => {
   assert.deepEqual(violations, []);
 
   const defaultControlFiles = [
-    "ui/src/button.tsx",
-    "ui/src/toggle.tsx",
-    "ui/src/checkbox.tsx",
-    "ui/src/radio-group.tsx",
+    "packages/ui/src/button.tsx",
+    "packages/ui/src/toggle.tsx",
+    "packages/ui/src/checkbox.tsx",
+    "packages/ui/src/radio-group.tsx",
   ];
   for (const file of defaultControlFiles) {
-    const content = await readFile(join(packagesRoot, file), "utf8");
+    const content = await readFile(join(repoRoot, file), "utf8");
     assert.match(content, /focus-visible:ring-2\b/, file);
   }
 
-  for (const file of ["ui/src/chrome.ts", "web/src/lib/desktop-chrome.ts"]) {
-    const content = await readFile(join(packagesRoot, file), "utf8");
+  for (const file of ["packages/ui/src/chrome.ts", "apps/web/src/lib/desktop-chrome.ts"]) {
+    const content = await readFile(join(repoRoot, file), "utf8");
     assert.match(content, /focus-visible:ring-2\b/, file);
   }
 });

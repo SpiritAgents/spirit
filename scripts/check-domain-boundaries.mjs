@@ -36,6 +36,17 @@ function discoverPackageRoots() {
       });
     }
   }
+  const webRoot = path.join(root, "apps", "web");
+  const webManifest = path.join(webRoot, "package.json");
+  if (fs.existsSync(webManifest)) {
+    roots.push({
+      collection: "apps",
+      directory: "web",
+      relativeDir: "apps/web",
+      pkgRoot: webRoot,
+      manifestPath: webManifest,
+    });
+  }
   return roots;
 }
 

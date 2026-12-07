@@ -31,21 +31,21 @@ const FORBIDDEN_SDK_PATTERNS = [
 ];
 
 const HOST_PACKAGES_FOR_SOURCE_SCAN = [
-  "agent-core",
-  "config",
-  "provider-host",
-  "extensions",
-  "sessions",
-  "server",
-  "workbench",
-  "http",
-  "acp-server",
-  "web",
-  "ui",
-  "tools",
-  "code-completion",
-  "workspace",
-  "automations",
+  "packages/agent-core",
+  "packages/config",
+  "packages/provider-host",
+  "packages/extensions",
+  "packages/sessions",
+  "packages/server",
+  "packages/workbench",
+  "packages/http",
+  "packages/acp-server",
+  "apps/web",
+  "packages/ui",
+  "packages/tools",
+  "packages/code-completion",
+  "packages/workspace",
+  "packages/automations",
 ];
 
 const LEGACY_VENDOR_TOKENS = [
@@ -109,18 +109,23 @@ function collectSourceFiles(rootDir) {
 
 const hits = [];
 
-// 1. Package manifest dependency check across packages/*
-for (const entry of readdirSync(packagesRoot, { withFileTypes: true })) {
-  if (!entry.isDirectory()) {
-    continue;
-  }
-  const pkgPath = join(packagesRoot, entry.name, "package.json");
+// 1. Package manifest dependency check across packages/* and apps/web
+const manifestTargets = [
+  ...readdirSync(packagesRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => ({
+      name: entry.name,
+      pkgPath: join(packagesRoot, entry.name, "package.json"),
+    })),
+  { name: "web", pkgPath: join(repoRoot, "apps", "web", "package.json") },
+];
+for (const { name, pkgPath } of manifestTargets) {
   if (!existsSync(pkgPath)) {
     continue;
   }
   const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
   const sections =
-    entry.name === "provider"
+    name === "provider"
       ? ["dependencies"]
       : ["dependencies", "optionalDependencies", "peerDependencies", "devDependencies"];
   for (const section of sections) {
@@ -175,8 +180,8 @@ function isForbiddenImportSpecifier(specifier) {
 
 let scannedFiles = 0;
 
-for (const pkgName of HOST_PACKAGES_FOR_SOURCE_SCAN) {
-  const srcDir = join(packagesRoot, pkgName, "src");
+for (const pkgRelDir of HOST_PACKAGES_FOR_SOURCE_SCAN) {
+  const srcDir = join(repoRoot, pkgRelDir, "src");
   for (const filePath of collectSourceFiles(srcDir)) {
     scannedFiles += 1;
     const content = readFileSync(filePath, "utf8");

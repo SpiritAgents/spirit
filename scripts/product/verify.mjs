@@ -8,7 +8,7 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 for (const entry of [
   "packages/server/dist/src/daemon.js",
   "packages/workbench/dist/entry.js",
-  "packages/web/dist/index.html",
+  "apps/web/dist/index.html",
 ]) {
   try {
     await access(path.join(root, entry));

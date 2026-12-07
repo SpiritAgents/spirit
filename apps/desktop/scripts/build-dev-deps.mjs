@@ -16,7 +16,7 @@ const WORKBENCH_PACKAGE = "@spiritagent/workbench";
  * solely so standalone production mode can serve web/dist; building all other
  * runtime/extension dependencies first and then building workbench with --only
  * keeps full Turbo caching while skipping @spiritagent/web's production bundle
- * in dev mode (where Vite serves packages/web and workspace sources live).
+ * in dev mode (where Vite serves apps/web and workspace sources live).
  */
 export function developmentTurboBuildPlans(rootDir = repoRoot) {
   const names = developmentWatchPackageNames(rootDir);
