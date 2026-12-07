@@ -5,8 +5,6 @@ import {
   classifyHttpStatus,
   ProviderContractError,
   type JsonObject,
-  type ModelCapability,
-  type ModelProfile,
   type ProviderImplementation,
   type ProviderInstance,
   type ProviderInstanceContext,
@@ -15,10 +13,19 @@ import {
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
+import {
+  isXaiMediaOnlyModelName,
+  parseXaiCatalogModelEntry,
+  parseXaiCatalogPayload,
+  type ParseXaiCatalogOptions,
+} from "./catalog.js";
+
+export { parseXaiCatalogModelEntry, parseXaiCatalogPayload, type ParseXaiCatalogOptions };
+
 export const XAI_PROVIDER_ID = "xai";
 export const DEFAULT_XAI_BASE_URL = "https://api.x.ai/v1";
 
-const XAI_EFFORT_TOKENS: ReadonlySet<string> = new Set(["none", "low", "medium", "high"]);
+const XAI_EFFORT_TOKENS: ReadonlySet<string> = new Set(["none", "low", "medium", "high", "xhigh"]);
 
 export interface XaiProviderConfig {
   baseUrl: string;
@@ -51,43 +58,6 @@ export function xaiResponsesRejectsLocalFunctionTools(input: {
 
 export function xaiResponsesLocalToolsUnsupportedMessage(): string {
   return "SpaceXSI Responses API does not support local function tools without built-in web search enabled; enable Web Search in the provider settings or use a Chat Completions endpoint.";
-}
-
-export function parseXaiCatalogPayload(payload: unknown): ModelProfile[] {
-  if (typeof payload !== "object" || payload === null) {
-    return [];
-  }
-  const raw = (payload as { data?: unknown }).data;
-  if (!Array.isArray(raw)) {
-    return [];
-  }
-
-  const seen = new Set<string>();
-  const profiles: ModelProfile[] = [];
-  for (const item of raw) {
-    if (typeof item !== "object" || item === null) {
-      continue;
-    }
-    const rawId = (item as { id?: unknown }).id;
-    if (typeof rawId !== "string") {
-      continue;
-    }
-    const id = rawId.trim();
-    if (!id || seen.has(id)) {
-      continue;
-    }
-    seen.add(id);
-
-    const fallbackCaps: ModelCapability[] = ["languageModel"];
-    const known = describeModelFromKnowledge(id, fallbackCaps);
-    profiles.push(
-      known ?? {
-        name: id,
-        capabilities: fallbackCaps,
-      },
-    );
-  }
-  return profiles;
 }
 
 function createXaiInstance(ctx: ProviderInstanceContext): ProviderInstance {
@@ -129,7 +99,12 @@ function createXaiInstance(ctx: ProviderInstanceContext): ProviderInstance {
         store: false,
       };
       if (request.purpose === "code-completion") {
-        xaiOpts.reasoningEffort = "none";
+        if (
+          request.model.profile === undefined ||
+          request.model.profile.effort?.values?.includes("none") === true
+        ) {
+          xaiOpts.reasoningEffort = "none";
+        }
       } else {
         if (request.knobs.effort !== undefined && XAI_EFFORT_TOKENS.has(request.knobs.effort)) {
           xaiOpts.reasoningEffort = request.knobs.effort;
@@ -231,6 +206,9 @@ function createXaiInstance(ctx: ProviderInstanceContext): ProviderInstance {
       },
     },
     describeModel(name: string) {
+      if (isXaiMediaOnlyModelName(name)) {
+        return undefined;
+      }
       return describeModelFromKnowledge(name);
     },
     async testConnection(signal: AbortSignal): Promise<void> {
