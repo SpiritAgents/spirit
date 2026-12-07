@@ -744,6 +744,9 @@ it("runs a worktree child with scoped instructions, branch, filesystem, and isol
   expect(JSON.stringify(requests[1])).toContain(child.worktreePath!);
   expect(JSON.stringify(requests[1])).toContain(child.worktreeBranch!);
   expect(JSON.stringify(requests[1])).toContain("Use the fixture marker.");
+  expect(JSON.stringify(requests[3])).toContain(
+    `<subagent_worktree_at>path=${child.worktreePath!},branch=${child.worktreeBranch!}</subagent_worktree_at>`,
+  );
   const childTask = manager
     .snapshot(child.sessionId)
     .backgroundTasks!.find((entry) => entry.kind === "execute")!;
@@ -1307,7 +1310,7 @@ it("persists and reuses a continued session worktree across restart", async () =
   setLlmFetchTransportOverrideForTests(async () => response(`Reply ${++replies}`));
 
   const first = delegatedContext();
-  await manager.delegateSubagentTurn(parent.sessionId, {
+  const firstResult = await manager.delegateSubagentTurn(parent.sessionId, {
     prompt: "First worktree turn",
     parentToolCallId: "call-worktree-create",
     worktree: true,
@@ -1321,18 +1324,24 @@ it("persists and reuses a continued session worktree across restart", async () =
   expect(created.worktreePath).not.toBe(workspaceRoot);
   expect(created.worktreeBranch).toMatch(/^spirit\/subagent-/);
   expect(created.model).toBe("next-model");
+  expect(firstResult.output.summaryText).toContain(
+    `<subagent_worktree_at>path=${created.worktreePath!},branch=${created.worktreeBranch!}</subagent_worktree_at>\n[subagent completed]`,
+  );
   expect(first.updates[0]).toMatchObject({
     worktreePath: created.worktreePath,
     worktreeBranch: created.worktreeBranch,
   });
 
-  await manager.delegateSubagentTurn(parent.sessionId, {
+  const secondResult = await manager.delegateSubagentTurn(parent.sessionId, {
     sessionId: targetId,
     prompt: "Second worktree turn",
     parentToolCallId: "call-worktree-reuse",
     worktree: true,
     context: delegatedContext().context,
   });
+  expect(secondResult.output.summaryText).toContain(
+    `<subagent_worktree_at>path=${created.worktreePath!},branch=${created.worktreeBranch!}</subagent_worktree_at>\n[subagent completed]`,
+  );
   expect(manager.getSession(targetId)?.worktreePath).toBe(created.worktreePath);
   const saved = new RuntimeSessionStore(dataDir, targetId).read();
   expect(saved).toMatchObject({
@@ -1346,13 +1355,16 @@ it("persists and reuses a continued session worktree across restart", async () =
 
   const restarted = managerFor(dataDir).manager;
   const restartedParent = await restarted.createSession({ workspaceRoot, hostKind: "desktop" });
-  await restarted.delegateSubagentTurn(restartedParent.sessionId, {
+  const thirdResult = await restarted.delegateSubagentTurn(restartedParent.sessionId, {
     sessionId: targetId,
     prompt: "Third worktree turn",
     parentToolCallId: "call-worktree-restored",
     worktree: true,
     context: delegatedContext().context,
   });
+  expect(thirdResult.output.summaryText).toContain(
+    `<subagent_worktree_at>path=${created.worktreePath!},branch=${created.worktreeBranch!}</subagent_worktree_at>\n[subagent completed]`,
+  );
   const restored = restarted.getSession(targetId)!;
   expect(restored.workspaceRoot).toBe(created.worktreePath);
   expect(restored.worktreePath).toBe(created.worktreePath);
@@ -1413,6 +1425,7 @@ it("does not prompt or move a session when worktree creation fails", async () =>
     context: delegatedContext().context,
   });
   expect(recovery.output.summaryText).toContain("Unexpected reply");
+  expect(recovery.output.summaryText).not.toContain("<subagent_worktree_at>");
   expect(requests).toBe(1);
   expect(JSON.stringify(manager.exportArchive(target.sessionId, [], []))).toContain(
     "Recovery after failure",

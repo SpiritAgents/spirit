@@ -163,6 +163,7 @@ import type { ToolExecutionRuntime } from "./runtime/tool-execution.js";
 
 export { pendingWorkspaceFilesFromInput, referencedPathsFromInput } from "./runtime/helpers.js";
 export { buildParentSubagentToolResultText } from "./runtime/subagent-parent-tool-result.js";
+export { prependSubagentWorktreeMeta } from "./runtime/subagent-worktree-meta.js";
 export type {
   AgentRuntimeOptions,
   AssistantAuxKind,

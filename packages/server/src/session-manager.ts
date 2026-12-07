@@ -7,6 +7,7 @@ import {
   buildParentSubagentToolResultText,
   createToolExecutionTextOutput,
   isBackgroundTaskTerminal,
+  prependSubagentWorktreeMeta,
   type HostToolDescriptionHint,
   type JsonValue,
   type LlmActiveSkill,
@@ -842,11 +843,15 @@ export class SessionManager {
       await request.context.writeOutput(`\n\nFinal response:\n${result.text}\n`);
       return {
         output: createToolExecutionTextOutput(
-          buildParentSubagentToolResultText(
-            result.text,
-            result.failed,
-            target.sessionId,
-            transcript,
+          prependSubagentWorktreeMeta(
+            buildParentSubagentToolResultText(
+              result.text,
+              result.failed,
+              target.sessionId,
+              transcript,
+            ),
+            targetSession.info.worktreePath,
+            targetSession.info.worktreeBranch,
           ),
         ),
         failed: result.failed,
