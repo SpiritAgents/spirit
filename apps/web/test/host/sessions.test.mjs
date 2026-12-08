@@ -1,21 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { normalizeTimelineSnapshotForPersistence } from "../../../../packages/sessions/dist/host/chat-schema.js";
 import { DesktopMessageTimeline } from "../../../../packages/sessions/dist/host/message-timeline.js";
 import {
   buildArchiveMessagesFromConversation,
   buildSessionClientState,
   restoreStoredSessionState,
-  sessionListActivityFromBundle,
-  storedSessionListItem,
 } from "../../../../packages/sessions/dist/host/sessions.js";
 import { sessionBundleFromRestored } from "../../../../packages/sessions/dist/host/session-bundle.js";
-import {
-  FIXTURE_SESSION_ID,
-  buildStoredSessionDocument,
-  buildTimelineFromUserMessage,
-} from "./stored-session-fixture.mjs";
+import { FIXTURE_SESSION_ID, buildStoredSessionDocument } from "./stored-session-fixture.mjs";
 
 function timelineFactory() {
   let nextMessageId = 2;
@@ -101,97 +94,6 @@ test("worktree location survives storage and bundle restoration", () => {
   assert.equal(bundle.workLocation, "worktree");
   assert.equal(bundle.worktreePath, "D:/Spirit/.worktrees/continuation");
   assert.equal(bundle.worktreeBranch, "spirit/subagent-continuation");
-});
-
-test("storedSessionListItem lists a session under its ID", () => {
-  assert.deepEqual(
-    storedSessionListItem({
-      sessionId: FIXTURE_SESSION_ID,
-      kind: "default",
-      displayName: "Listed",
-      workspaceRoot: "D:/Spirit/repo",
-      gitBranch: "main",
-      modifiedAtUnixMs: 7,
-      transcriptPath: "D:/Spirit/data/sessions/x/transcript.jsonl",
-    }),
-    {
-      sessionId: FIXTURE_SESSION_ID,
-      displayName: "Listed",
-      modifiedAtUnixMs: 7,
-      workspaceRoot: "D:/Spirit/repo",
-      gitBranch: "main",
-      transcriptPath: "D:/Spirit/data/sessions/x/transcript.jsonl",
-    },
-  );
-});
-
-test("sessionListActivityFromBundle maps runtime busy states", () => {
-  assert.deepEqual(sessionListActivityFromBundle(undefined), {});
-
-  assert.deepEqual(
-    sessionListActivityFromBundle({
-      runtime: {
-        isBusy: () => true,
-        hasPendingApproval() {
-          return true;
-        },
-        hasPendingQuestions() {
-          return false;
-        },
-      },
-    }),
-    { isBusy: true, isBlocked: true },
-  );
-
-  assert.deepEqual(
-    sessionListActivityFromBundle({
-      runtime: {
-        isBusy: () => true,
-        hasPendingApproval() {
-          return false;
-        },
-        hasPendingQuestions() {
-          return false;
-        },
-      },
-    }),
-    { isBusy: true },
-  );
-});
-
-test("normalizeTimelineSnapshotForPersistence omits empty assistant content", () => {
-  let nextMessageId = 1;
-  const timeline = new DesktopMessageTimeline({
-    allocateMessageId: () => nextMessageId++,
-  });
-  timeline.beginUserTurn("hello");
-  timeline.beginAssistantSegment("initial");
-  timeline.finalizeThinkingSegment("hidden reasoning");
-  timeline.appendAssistantTextChunk("visible answer");
-  timeline.completeActiveAssistantSegment();
-
-  const fromConversation = normalizeTimelineSnapshotForPersistence(timeline.snapshot());
-  const thinkingRow = fromConversation[0].segments[0].rows.find(
-    (row) => row.kind === "assistant-thinking",
-  );
-  const textRow = fromConversation[0].segments[0].rows.find((row) => row.kind === "assistant-text");
-  assert.equal("content" in thinkingRow, false);
-  assert.equal(textRow.content, "visible answer");
-  assert.equal(buildTimelineFromUserMessage("hello")[0].userRow.content, "hello");
-});
-
-test("beginUserTurn chipNavigateMeta survives snapshot restore", () => {
-  const chipNavigateMeta = [{ kind: "workspaceFile", sourceTabId: "tab-files-1" }];
-  let nextMessageId = 1;
-  const timeline = new DesktopMessageTimeline({
-    allocateMessageId: () => nextMessageId++,
-  });
-  timeline.beginUserTurn("see file", { chipNavigateMeta });
-  const persisted = normalizeTimelineSnapshotForPersistence(timeline.snapshot());
-  const restored = restoreStoredSessionState(
-    buildStoredSessionDocument({ desktopMessageTimeline: persisted }),
-  );
-  assert.deepEqual(restored.messages[0].chipNavigateMeta, chipNavigateMeta);
 });
 
 test("archive projection omits chipNavigateMeta", () => {

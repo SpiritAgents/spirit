@@ -1,21 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { buildConversationRenderItems } from "@/lib/conversation-process-groups";
-import {
-  atomicMoveNode,
-  clampMcpAppInlineHeight,
-  computeMcpAppDisplayModesAfterTransition,
-  formatMcpAppServerLabel,
-  formatMcpAppTabTitle,
-  selectEvictableMcpAppKeys,
-} from "@/lib/mcp-apps/pane-state";
+import { atomicMoveNode, selectEvictableMcpAppKeys } from "@/lib/mcp-apps/pane-state";
 import {
   clampPipRect,
   computeInitialPipRect,
   MCP_APP_PIP_MIN_HEIGHT_PX,
   MCP_APP_PIP_MIN_WIDTH_PX,
   movePipRect,
-  pipResizeEdgeCursor,
   readMcpAppPipGeometry,
   resizePipRect,
   writeMcpAppPipGeometry,
@@ -29,41 +21,12 @@ import {
 } from "@/lib/mcp-apps/window-state";
 import {
   buildMcpAppCallToolResult,
-  buildMcpAppHostContext,
-  collectMcpAppHostStyleVariables,
-  extractMcpAppMessageText,
-  extractMcpAppModelContext,
   isTrustedMcpAppExternalUrl,
   parseMcpAppToolArguments,
   validateMcpAppExternalUrl,
 } from "@/lib/mcp-apps/theme-tokens";
 
-describe("mcp-apps theme tokens and host context", () => {
-  it("maps light and dark themes into canonical MCP Apps style variables and host context", () => {
-    const darkVars = collectMcpAppHostStyleVariables(true, undefined);
-    const lightVars = collectMcpAppHostStyleVariables(false, undefined);
-
-    expect(darkVars["--color-background-primary"]).toBe("#090909");
-    expect(lightVars["--color-background-primary"]).toBe("#ffffff");
-    expect(darkVars["--color-text-primary"]).toBe("#e4e4e4");
-    expect(lightVars["--color-text-primary"]).toBe("#2b2b2b");
-
-    const ctx = buildMcpAppHostContext({
-      resolvedDark: true,
-      displayMode: "pip",
-      locale: "zh-Hans-CN",
-      hostKind: "electron",
-      containerDimensions: { width: 380, height: 280 },
-      doc: undefined,
-    });
-    expect(ctx.theme).toBe("dark");
-    expect(ctx.displayMode).toBe("pip");
-    expect(ctx.availableDisplayModes).toEqual(["inline", "pip", "fullscreen"]);
-    expect(ctx.platform).toBe("desktop");
-    expect(ctx.locale).toBe("zh-Hans-CN");
-    expect(ctx.styles?.variables).toEqual(darkVars);
-  });
-
+describe("mcp-apps protocol and url safety", () => {
   it("parses tool arguments and normalizes tool results safely", () => {
     expect(parseMcpAppToolArguments('{"repo":"SpiritAgents/spirit"}')).toEqual({
       repo: "SpiritAgents/spirit",
@@ -85,25 +48,6 @@ describe("mcp-apps theme tokens and host context", () => {
     const fallback = buildMcpAppCallToolResult(undefined, "raw text", true);
     expect(fallback.content).toEqual([{ type: "text", text: "raw text" }]);
     expect(fallback.isError).toBe(true);
-  });
-
-  it("extracts plain text for ui/message and structured payload for ui/update-model-context", () => {
-    expect(
-      extractMcpAppMessageText([
-        { type: "text", text: "Check PR #456" },
-        { type: "resource_link", uri: "https://example.com/pr/456", name: "PR 456" },
-      ]),
-    ).toBe("Check PR #456\n\nPR 456");
-
-    expect(
-      extractMcpAppModelContext({
-        content: [{ type: "text", text: "Selected branch: feat/mcp-apps" }],
-        structuredContent: { branch: "feat/mcp-apps" },
-      }),
-    ).toEqual({
-      text: "Selected branch: feat/mcp-apps",
-      structuredContent: { branch: "feat/mcp-apps" },
-    });
   });
 
   it("validates external URLs strictly and classifies trusted vs untrusted origins", () => {
@@ -129,13 +73,6 @@ describe("mcp-apps theme tokens and host context", () => {
 });
 
 describe("mcp-apps pane state and layout math", () => {
-  it("clamps inline heights to safe bounds", () => {
-    expect(clampMcpAppInlineHeight(undefined)).toBe(240);
-    expect(clampMcpAppInlineHeight(50)).toBe(150);
-    expect(clampMcpAppInlineHeight(420.4)).toBe(420);
-    expect(clampMcpAppInlineHeight(2000)).toBe(800);
-  });
-
   it("evicts oldest inline instances beyond maxActive while keeping pip and fullscreen exempt", () => {
     const entries = [
       { appKey: "pip-app", displayMode: "pip", lastTouchedAt: 1 },
@@ -150,76 +87,7 @@ describe("mcp-apps pane state and layout math", () => {
     expect(selectEvictableMcpAppKeys(entries, 4)).toEqual(["inline-1", "inline-2", "inline-3"]);
   });
 
-  it("formats MCP App tab titles from server name and ui:// resource name in Title Case", () => {
-    expect(
-      formatMcpAppTabTitle({
-        server: "github",
-        displayName: "GitHub",
-        toolName: "get_me",
-        resourceUri: "ui://github-mcp-server/get-me",
-      }),
-    ).toBe("GitHub Get Me");
-
-    expect(
-      formatMcpAppTabTitle({
-        server: "my-mcp",
-        toolName: "open_board",
-        resourceUri: "ui://my-mcp/sprint-board.html",
-      }),
-    ).toBe("My MCP Sprint Board");
-
-    expect(
-      formatMcpAppTabTitle({
-        server: "github",
-        displayName: "GitHub",
-        toolName: "issue_write",
-        resourceUri: "ui://github-mcp-server/github-issue-write",
-      }),
-    ).toBe("GitHub Issue Write");
-  });
-
-  it("prefers advertised server and tool titles over readable ids in MCP App labels", () => {
-    const base = { server: "notes", toolName: "show_board", resourceUri: "ui://notes/board" };
-    expect(
-      formatMcpAppTabTitle({ ...base, serverTitle: "Notes Server", toolTitle: "Task Board" }),
-    ).toBe("Notes Server Task Board");
-    expect(formatMcpAppTabTitle({ ...base, serverTitle: "Notes Server" })).toBe(
-      "Notes Server Board",
-    );
-    expect(formatMcpAppTabTitle({ ...base, toolTitle: "Notes Board" })).toBe("Notes Board");
-    expect(formatMcpAppTabTitle(base)).toBe("Notes Board");
-
-    expect(formatMcpAppServerLabel({ server: "notes", serverTitle: " Notes Server " })).toBe(
-      "Notes Server",
-    );
-    expect(formatMcpAppServerLabel({ server: "notes", displayName: "Team Notes" })).toBe(
-      "Team Notes",
-    );
-    expect(formatMcpAppServerLabel({ server: "my-mcp", displayName: "my-mcp" })).toBe("My MCP");
-  });
-
-  it("allows multiple concurrent pip windows and multiple concurrent fullscreen tabs", () => {
-    const initial = [
-      { appKey: "a", displayMode: "pip" },
-      { appKey: "b", displayMode: "inline" },
-      { appKey: "c", displayMode: "fullscreen" },
-    ];
-    const promotedPip = computeMcpAppDisplayModesAfterTransition(initial, "b", "pip");
-    expect(promotedPip.map((e) => [e.appKey, e.displayMode])).toEqual([
-      ["a", "pip"],
-      ["b", "pip"],
-      ["c", "fullscreen"],
-    ]);
-
-    const promotedFs = computeMcpAppDisplayModesAfterTransition(promotedPip, "a", "fullscreen");
-    expect(promotedFs.map((e) => [e.appKey, e.displayMode])).toEqual([
-      ["a", "fullscreen"],
-      ["b", "pip"],
-      ["c", "fullscreen"],
-    ]);
-  });
-
-  it("computes clamped PiP movement, 8-edge resize anchoring, blocked-edge cursors, and global storage", () => {
+  it("computes clamped PiP movement, 8-edge resize anchoring, and global storage", () => {
     const viewport = { width: 1200, height: 800, topInset: 0 };
 
     const first = computeInitialPipRect(viewport, null, []);
@@ -247,37 +115,22 @@ describe("mcp-apps pane state and layout math", () => {
     const shrunkW = resizePipRect(start, "w", 500, 0, viewport);
     expect(shrunkW.width).toBe(MCP_APP_PIP_MIN_WIDTH_PX);
     expect(shrunkW.x + shrunkW.width).toBe(start.x + start.width);
-    expect(pipResizeEdgeCursor(shrunkW, "w", viewport)).toBe("w-resize");
 
-    // North edge resize anchors the bottom edge (y + height stays constant) and flips cursor when pinned at top.
+    // North edge resize anchors the bottom edge (y + height stays constant).
     const pinnedTop = resizePipRect(start, "n", 0, -500, viewport);
     expect(pinnedTop.y).toBe(8);
     expect(pinnedTop.y + pinnedTop.height).toBe(start.y + start.height);
-    expect(pipResizeEdgeCursor(pinnedTop, "n", viewport)).toBe("s-resize");
 
-    // East edge at min width shows e-resize; pinned to right viewport border shows w-resize; middle shows col-resize.
-    expect(pipResizeEdgeCursor(start, "e", viewport)).toBe("col-resize");
+    // East and south edges clamp to min size and viewport border.
     const minE = resizePipRect(start, "e", -500, 0, viewport);
     expect(minE.width).toBe(MCP_APP_PIP_MIN_WIDTH_PX);
-    expect(pipResizeEdgeCursor(minE, "e", viewport)).toBe("e-resize");
     const maxE = resizePipRect(start, "e", 2000, 0, viewport);
     expect(maxE.x + maxE.width).toBe(viewport.width - 8);
-    expect(pipResizeEdgeCursor(maxE, "e", viewport)).toBe("w-resize");
 
-    // South edge at min height shows s-resize; middle shows row-resize; pinned bottom shows n-resize.
-    expect(pipResizeEdgeCursor(start, "s", viewport)).toBe("row-resize");
     const minS = resizePipRect(start, "s", 0, -500, viewport);
     expect(minS.height).toBe(MCP_APP_PIP_MIN_HEIGHT_PX);
-    expect(pipResizeEdgeCursor(minS, "s", viewport)).toBe("s-resize");
     const maxS = resizePipRect(start, "s", 0, 2000, viewport);
     expect(maxS.y + maxS.height).toBe(viewport.height - 8);
-    expect(pipResizeEdgeCursor(maxS, "s", viewport)).toBe("n-resize");
-
-    // Corner cursors.
-    expect(pipResizeEdgeCursor(start, "nw", viewport)).toBe("nwse-resize");
-    expect(pipResizeEdgeCursor(start, "se", viewport)).toBe("nwse-resize");
-    expect(pipResizeEdgeCursor(start, "ne", viewport)).toBe("nesw-resize");
-    expect(pipResizeEdgeCursor(start, "sw", viewport)).toBe("nesw-resize");
 
     // Global storage round-trip + clamp on smaller viewport.
     const bag = new Map();

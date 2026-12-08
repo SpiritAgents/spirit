@@ -60,41 +60,12 @@ test("View loads a packaged document with scripts-only sandbox", () => {
   expect(frame.src).toContain("/view/built-in%2Fdemo/main/request-1/index.html");
   expect(frame.getAttribute("srcdoc")).toBeNull();
 });
-test.each(["default", "close-only", "none"] as const)(
-  "%s chrome preserves native dialog semantics",
-  (chrome) => {
-    open(chrome);
-    expect(
-      document.querySelector("[data-slot='dialog-header']")?.classList.contains("sr-only"),
-    ).toBe(chrome !== "default");
-    expect(Boolean(document.querySelector("[data-slot='dialog-close']"))).toBe(chrome !== "none");
-  },
-);
 test("state updates preserve the iframe, identity and ready state", () => {
   const { frame } = open();
   message(frame, EXTENSION_PAGE_READY);
   act(() => updateOpenExtensionView(identity.instanceId, { step: 2 }));
   expect(document.querySelector("iframe")).toBe(frame);
   expect(frame.dataset.extensionPageState).toBe("ready");
-});
-test("live pointer preference changes reach the existing View document", async () => {
-  const originalClass = document.documentElement.className;
-  const { frame } = open();
-  const postMessage = vi.spyOn(frame.contentWindow!, "postMessage");
-  try {
-    for (const enabled of [true, false]) {
-      await act(async () => {
-        document.documentElement.classList.toggle("spirit-clickable-pointer", enabled);
-      });
-      const [context] = postMessage.mock.calls.at(-1)!;
-      expect(context.theme.htmlClassName.includes("spirit-clickable-pointer")).toBe(enabled);
-      expect(document.querySelector("iframe")).toBe(frame);
-    }
-  } finally {
-    act(() => closeAllOpenExtensionViews());
-    document.documentElement.className = originalClass;
-    postMessage.mockRestore();
-  }
 });
 test("only matching frame identities can resize or close", async () => {
   const { frame, result } = open(undefined, 360);

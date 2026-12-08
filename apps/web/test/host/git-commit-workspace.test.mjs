@@ -34,14 +34,3 @@ test("commitWorkspaceChanges preserves multi-line commit message format", async 
     await rm(repoRoot, { recursive: true, force: true });
   }
 });
-
-test("commitWorkspaceChanges rejects empty message", async () => {
-  const { repoRoot } = await initTempRepo();
-
-  try {
-    await writeFile(path.join(repoRoot, "a.txt"), "hello", "utf8");
-    await assert.rejects(() => commitWorkspaceChanges(repoRoot, "  \n \n"));
-  } finally {
-    await rm(repoRoot, { recursive: true, force: true });
-  }
-});

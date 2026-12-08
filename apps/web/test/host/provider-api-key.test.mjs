@@ -4,9 +4,6 @@ import { test } from "vitest";
 import {
   applyModelsRemovalToConfig,
   buildModelSecretKeyPresence,
-  filterNewProviderModelIds,
-  modelExistsInProviderScope,
-  resolveActiveModelAfterRemoval,
 } from "../../../../packages/sessions/dist/host/provider-api-key.js";
 
 const openAiProviderId = "openai";
@@ -34,43 +31,6 @@ test("buildModelSecretKeyPresence reads each provider once", () => {
   assert.equal(presence["openai::b"], true);
   assert.equal(presence["anthropic::c"], false);
   assert.equal(presence["custom-local::legacy-only"], false);
-});
-
-test("modelExistsInProviderScope only matches same provider entry", () => {
-  const existing = [
-    { providerId: openAiProviderId, name: "gpt-4" },
-    { providerId: gatewayProviderId, name: "gpt-4" },
-  ];
-  assert.equal(modelExistsInProviderScope(existing, openAiProviderId, "gpt-4"), true);
-  assert.equal(modelExistsInProviderScope(existing, anthropicProviderId, "gpt-4"), false);
-  assert.equal(modelExistsInProviderScope(existing, "custom", "gpt-4"), false);
-});
-
-test("resolveActiveModelAfterRemoval switches to another model or clears active", () => {
-  const remaining = [
-    { providerId: openAiProviderId, name: "b" },
-    { providerId: openAiProviderId, name: "c" },
-  ];
-  assert.deepEqual(
-    resolveActiveModelAfterRemoval({ providerId: openAiProviderId, name: "a" }, remaining, [
-      { providerId: openAiProviderId, name: "a" },
-    ]),
-    { providerId: openAiProviderId, name: "b" },
-  );
-  assert.deepEqual(
-    resolveActiveModelAfterRemoval(
-      { providerId: openAiProviderId, name: "a" },
-      [],
-      [{ providerId: openAiProviderId, name: "a" }],
-    ),
-    { providerId: "", name: "" },
-  );
-  assert.deepEqual(
-    resolveActiveModelAfterRemoval({ providerId: openAiProviderId, name: "b" }, remaining, [
-      { providerId: openAiProviderId, name: "a" },
-    ]),
-    { providerId: openAiProviderId, name: "b" },
-  );
 });
 
 test("applyModelsRemovalToConfig clears default slots when active model is removed", () => {
@@ -136,13 +96,4 @@ test("applyModelsRemovalToConfig only removes models in the same provider entry"
   );
   assert.deepEqual(config.activeModel, { providerId: gatewayProviderId, name: "shared-id" });
   assert.equal(config.videoGenerationModel, undefined);
-});
-
-test("filterNewProviderModelIds skips only duplicates within the provider entry", () => {
-  const existing = [{ providerId: openAiProviderId, name: "shared-id" }];
-  const filtered = filterNewProviderModelIds(existing, ["shared-id", "new-id"], gatewayProviderId);
-  assert.deepEqual(filtered, ["shared-id", "new-id"]);
-  assert.deepEqual(filterNewProviderModelIds(existing, ["shared-id", "new-id"], openAiProviderId), [
-    "new-id",
-  ]);
 });

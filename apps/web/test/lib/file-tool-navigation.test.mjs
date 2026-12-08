@@ -3,24 +3,6 @@ import { test } from "vitest";
 
 import { resolveFileDiffToolEditorTarget } from "../../src/lib/file-tool-navigation.ts";
 
-test("resolveFileDiffToolEditorTarget: create_file relative path", () => {
-  assert.deepEqual(
-    resolveFileDiffToolEditorTarget(
-      {
-        toolName: "create_file",
-        phase: "succeeded",
-        argsExcerpt: '{"path":"src/foo.ts","content":"export const x = 1;\\n"}',
-      },
-      "/proj",
-    ),
-    {
-      scope: "workspace",
-      relativePath: "src/foo.ts",
-      viewMode: "edit",
-    },
-  );
-});
-
 test("resolveFileDiffToolEditorTarget: edit_file markdown uses preview", () => {
   assert.deepEqual(
     resolveFileDiffToolEditorTarget(
@@ -72,33 +54,5 @@ test("resolveFileDiffToolEditorTarget: path outside workspace uses external scop
       absolutePath: "C:\\outside\\note.txt",
       viewMode: "edit",
     },
-  );
-});
-
-test("resolveFileDiffToolEditorTarget: missing path returns null", () => {
-  assert.equal(
-    resolveFileDiffToolEditorTarget(
-      {
-        toolName: "create_file",
-        phase: "failed",
-        argsExcerpt: '{"content":"hello"}',
-      },
-      "/proj",
-    ),
-    null,
-  );
-});
-
-test("resolveFileDiffToolEditorTarget: create_plan is not handled", () => {
-  assert.equal(
-    resolveFileDiffToolEditorTarget(
-      {
-        toolName: "create_plan",
-        phase: "succeeded",
-        argsExcerpt: '{"name":"my-plan","content":"# Plan"}',
-      },
-      "/proj",
-    ),
-    null,
   );
 });

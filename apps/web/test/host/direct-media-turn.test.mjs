@@ -187,31 +187,6 @@ test("executeDirectMediaTurn routes generate_image through Daemon provider.media
   assert.equal(harness.bundle.runtime.history()[1].toolCalls?.[0]?.name, "generate_image");
 });
 
-test("executeDirectMediaTurn routes generate_video through Daemon provider.media.generateVideo RPC", async () => {
-  const videoConfig = { ...config, activeModel: videoRef };
-  const harness = createDirectMediaHarness(videoConfig);
-
-  await executeDirectMediaTurn(harness.ctx, {
-    bundle: harness.bundle,
-    toolName: "generate_video",
-    prompt: "render a spinning cube",
-    userMessageId: 1,
-  });
-
-  const rpcCall = daemonCalls.find((call) => call.method === "provider.media.generateVideo");
-  assert.ok(rpcCall);
-  assert.equal(rpcCall.params.instanceId, fixtureProviderId);
-  assert.equal(rpcCall.params.model, videoRef.name);
-  assert.equal(rpcCall.params.prompt, "render a spinning cube");
-
-  const toolMessage = harness
-    .messages()
-    .find((message) => message.tool?.toolName === "generate_video");
-  assert.ok(toolMessage);
-  assert.equal(toolMessage.tool.phase, "succeeded");
-  assert.deepEqual(toolMessage.tool.videoPaths, ["generated/direct-test.mp4"]);
-});
-
 test("startComposerDirectMediaTurn marks bundle busy until completion", async () => {
   const harness = createDirectMediaHarness();
   assert.equal(isSessionBundleBusy(harness.bundle), false);

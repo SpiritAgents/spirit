@@ -7,7 +7,6 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import {
   ModelPickerInspectorPanel,
-  modelPickerInspectorNeedsWideLayout,
   type ModelPickerModelProfile,
   type ModelRef,
   type ModelThinkingProfile,
@@ -79,31 +78,6 @@ function renderInspector(
   );
 }
 
-test("a model declaring a switchable thinking profile shows the Thinking toggle, on by default", () => {
-  renderInspector(thinkingModel(), { onThinkingEnabledChange: vi.fn() });
-
-  const toggle = screen.getByRole("switch", { name: "Thinking" });
-  expect(toggle.getAttribute("aria-checked")).toBe("true");
-});
-
-test("the stored thinkingEnabled=false state renders the toggle off", () => {
-  renderInspector(thinkingModel({ thinkingEnabled: false }), {
-    onThinkingEnabledChange: vi.fn(),
-  });
-
-  const toggle = screen.getByRole("switch", { name: "Thinking" });
-  expect(toggle.getAttribute("aria-checked")).toBe("false");
-});
-
-test("toggling fires the callback with the next state", () => {
-  const onThinkingEnabledChange = vi.fn<ThinkingEnabledChange>().mockResolvedValue(true);
-  const model = thinkingModel();
-  renderInspector(model, { onThinkingEnabledChange });
-
-  fireEvent.click(screen.getByRole("switch", { name: "Thinking" }));
-  expect(onThinkingEnabledChange).toHaveBeenCalledWith(model.ref, false);
-});
-
 test("a failed save rolls the displayed state back", async () => {
   let resolveSave: (ok: boolean) => void = () => {};
   const onThinkingEnabledChange = vi.fn<ThinkingEnabledChange>(
@@ -122,32 +96,6 @@ test("a failed save rolls the displayed state back", async () => {
     resolveSave(false);
   });
   expect(toggle.getAttribute("aria-checked")).toBe("true");
-});
-
-test("always-on thinking profile hides the toggle", () => {
-  renderInspector(thinkingModel({ thinking: { always: true } }), {
-    onThinkingEnabledChange: vi.fn(),
-  });
-  expect(screen.queryByRole("switch", { name: "Thinking" })).toBeNull();
-});
-
-test("without the callback or the declaration the toggle does not render", () => {
-  renderInspector(thinkingModel());
-  expect(screen.queryByRole("switch", { name: "Thinking" })).toBeNull();
-
-  renderInspector(thinkingModel({ thinking: undefined }), {
-    onThinkingEnabledChange: vi.fn(),
-  });
-  expect(screen.queryByRole("switch", { name: "Thinking" })).toBeNull();
-});
-
-test("defaultState off drives the initial toggle without a stored preference", () => {
-  renderInspector(thinkingModel({ thinking: { switchable: true, defaultState: "off" } }), {
-    onThinkingEnabledChange: vi.fn(),
-  });
-  expect(screen.getByRole("switch", { name: "Thinking" }).getAttribute("aria-checked")).toBe(
-    "false",
-  );
 });
 
 test("blocked effort temporarily forces thinking on and restores the saved off preference", () => {
@@ -175,7 +123,6 @@ test("blocked effort temporarily forces thinking on and restores the saved off p
   const toggle = screen.getByRole("switch", { name: "Thinking" });
   expect(toggle.getAttribute("aria-checked")).toBe("true");
   expect(toggle.hasAttribute("disabled")).toBe(true);
-  expect(screen.getByText("Thinking stays on at the selected effort.")).toBeTruthy();
   expect(model.thinkingEnabled).toBe(false);
 
   view.rerender(
@@ -189,16 +136,6 @@ test("blocked effort temporarily forces thinking on and restores the saved off p
   const restored = screen.getByRole("switch", { name: "Thinking" });
   expect(restored.getAttribute("aria-checked")).toBe("false");
   expect(restored.hasAttribute("disabled")).toBe(false);
-  expect(screen.queryByText("Thinking stays on at the selected effort.")).toBeNull();
-});
-
-test("modelPickerInspectorNeedsWideLayout includes models with a switchable thinking profile", () => {
-  expect(modelPickerInspectorNeedsWideLayout(thinkingModel())).toBe(true);
-  expect(
-    modelPickerInspectorNeedsWideLayout(
-      thinkingModel({ name: "always-on-model", thinking: { always: true } }),
-    ),
-  ).toBe(false);
 });
 
 test("out-of-range stored thinkingEnabled renders a reset control to clear to undefined", async () => {

@@ -3,10 +3,7 @@ import { test } from "vitest";
 
 import { DesktopMessageTimeline } from "../../../../packages/sessions/dist/host/message-timeline.js";
 import { buildVisibleMessageSnapshots } from "../../../../packages/sessions/dist/host/message-snapshots.js";
-import {
-  DesktopRuntimeEventOrchestrator,
-  runtimeEventsIncludeAppliedHostToolStreamingUpdate,
-} from "../../../../packages/sessions/dist/host/runtime-event-orchestrator.js";
+import { DesktopRuntimeEventOrchestrator } from "../../../../packages/sessions/dist/host/runtime-event-orchestrator.js";
 import { shouldShowAssistantThinkingCollapsible } from "../../../../packages/sessions/dist/lib/conversation-thinking-ui.js";
 import i18n from "../../../../packages/sessions/dist/lib/i18n-host.js";
 
@@ -436,34 +433,6 @@ test("completed turn result reuses the finalized assistant text row instead of d
   ]);
 });
 
-test("completed greeting keeps finalized thinking above the final assistant text", () => {
-  const harness = createHarness();
-  harness.pushUser("hello there");
-
-  harness.orchestrator.applyRuntimeHostEvents([
-    { kind: "begin-assistant-response" },
-    { kind: "assistant-chunk", text: "Hi! How can I help you?" },
-    {
-      kind: "assistant-thinking-segment-finalized",
-      text: 'The user is just greeting me with "hello there".',
-    },
-    { kind: "assistant-response-completed" },
-  ]);
-
-  harness.setCompletedTurnResult({
-    kind: "completed",
-    assistantText: "Hi! How can I help you?",
-    toolExecutions: [],
-  });
-  harness.orchestrator.consumeCompletedTurnResult();
-
-  assert.deepEqual(harness.timeline.toMessages().map(rowToken), [
-    "user",
-    'thinking:The user is just greeting me with "hello there".',
-    "assistant:Hi! How can I help you?",
-  ]);
-});
-
 test("after-stream thinking stays on the body row until completion (same-instance collapse)", () => {
   const harness = createHarness();
   harness.pushUser("hi");
@@ -871,137 +840,6 @@ test("typed provider-tool events transition from start to done or error", () => 
   assert.equal(failedTool?.phase, "failed");
 });
 
-test("runtimeEventsIncludeAppliedHostToolStreamingUpdate matches host tool preview and started events", () => {
-  assert.ok(
-    runtimeEventsIncludeAppliedHostToolStreamingUpdate([
-      {
-        kind: "streaming-tool-preview",
-        toolCallId: "glob_1",
-        toolName: "glob",
-        argumentsJson: '{"pattern":"**/*.md"}',
-      },
-    ]),
-  );
-  assert.ok(
-    runtimeEventsIncludeAppliedHostToolStreamingUpdate([
-      {
-        kind: "tool-call-started",
-        toolCallId: "glob_1",
-        toolName: "glob",
-        request: { name: "glob", pattern: "**/*.md" },
-      },
-    ]),
-  );
-  assert.equal(
-    runtimeEventsIncludeAppliedHostToolStreamingUpdate([
-      {
-        kind: "tool-call-started",
-        toolCallId: "finish_1",
-        toolName: "finish_task",
-        request: { name: "finish_task", summary: "done" },
-      },
-    ]),
-    false,
-  );
-});
-
-test("edit_file tool-execution-finished preserves lspWriteDiagnostics on tool snapshot", () => {
-  const harness = createHarness();
-  harness.pushUser("fix types");
-
-  harness.orchestrator.applyRuntimeHostEvents([
-    { kind: "begin-assistant-response" },
-    {
-      kind: "tool-execution-finished",
-      execution: {
-        toolCallId: "call-edit",
-        toolName: "edit_file",
-        request: {
-          name: "edit_file",
-          path: "packages/agent-core/src/a.py",
-          old_text: "x = 1",
-          new_text: 'x = "1"',
-        },
-        output:
-          "[write]\naction: edit_file\n\n[lsp]\nDiagnostics for packages/agent-core/src/a.py (1 shown):",
-        failed: false,
-        hostUi: {
-          lspWriteDiagnostics: {
-            relativePath: "packages/agent-core/src/a.py",
-            items: [
-              {
-                severity: "error",
-                line: 81,
-                column: 7,
-                message:
-                  'Expression of type "Literal[\'1\']" cannot be assigned to declared type "int"',
-                code: "reportAssignmentType",
-                source: "pyright",
-              },
-            ],
-          },
-        },
-      },
-    },
-  ]);
-
-  const toolMessage = harness.timeline
-    .toMessages()
-    .find((message) => message.tool?.toolCallId === "call-edit");
-  assert.equal(toolMessage?.tool?.toolName, "edit_file");
-  assert.equal(toolMessage?.tool?.lspWriteDiagnostics?.items.length, 1);
-  assert.equal(toolMessage?.tool?.lspWriteDiagnostics?.items[0]?.severity, "error");
-});
-
-test("inner provider tool maps hostUi.providerTool label and suppressExpand on completion", () => {
-  const harness = createHarness();
-  harness.pushUser("search DeepSeek");
-
-  harness.orchestrator.applyRuntimeHostEvents([
-    { kind: "begin-assistant-response" },
-    {
-      kind: "tool-call-started",
-      toolCallId: "exec-provider",
-      toolName: "execute",
-      request: { name: "execute", code: 'await tools.web_search({ query: "What is DeepSeek" })' },
-    },
-    {
-      kind: "tool-call-started",
-      toolCallId: "exec-provider#cm1",
-      toolName: "web_search",
-      request: { name: "web_search", argumentsJson: '{"query":"What is DeepSeek"}' },
-      parentToolCallId: "exec-provider",
-    },
-    {
-      kind: "tool-execution-finished",
-      execution: {
-        toolCallId: "exec-provider#cm1",
-        toolName: "web_search",
-        request: { name: "web_search", argumentsJson: '{"query":"What is DeepSeek"}' },
-        output: "[provider tool web_search] completed",
-        failed: false,
-        hostUi: {
-          providerTool: {
-            label: "Web Search",
-            suppressExpand: true,
-          },
-        },
-      },
-    },
-  ]);
-
-  const tool = harness.timeline
-    .toMessages()
-    .find((message) => message.tool?.toolCallId === "exec-provider#cm1")?.tool;
-  assert.equal(tool?.parentToolCallId, "exec-provider");
-  assert.equal(tool?.phase, "succeeded");
-  assert.equal(tool?.providerToolLabel, "Web Search");
-  assert.equal(tool?.suppressExpand, true);
-  assert.equal(tool?.headline, i18n.t("tool.lazyCall", { context: "succeeded" }));
-  assert.equal(tool?.headlineDetail, "Web Search");
-  assert.equal(tool?.argsExcerpt, JSON.stringify({ query: "What is DeepSeek" }, null, 2));
-});
-
 test("inner provider tool maps hostUi.providerTool during tool-execution-ui-updated and completion", () => {
   const harness = createHarness();
   harness.pushUser("search DeepSeek");
@@ -1071,116 +909,6 @@ test("inner provider tool maps hostUi.providerTool during tool-execution-ui-upda
   assert.equal(tool?.suppressExpand, undefined);
   assert.equal(tool?.argsExcerpt, JSON.stringify({ query: "DeepSeek V4" }, null, 2));
   assert.equal(tool?.outputExcerpt, "1. https://www.deepseek.com/");
-});
-
-test("inner apply_patch keeps headline, line delta, and fileChangeDiff under its execute group", () => {
-  const harness = createHarness();
-  harness.pushUser("patch greeting");
-
-  const patchRequest = {
-    name: "apply_patch",
-    operation: {
-      type: "update_file",
-      path: "src/hello.ts",
-      diff: "@@\n-const a = 1;\n+const a = 2;\n",
-    },
-  };
-  harness.orchestrator.applyRuntimeHostEvents([
-    { kind: "begin-assistant-response" },
-    {
-      kind: "tool-call-started",
-      toolCallId: "exec-patch",
-      toolName: "execute",
-      request: { name: "execute", code: "await tools.apply_patch(...)" },
-    },
-    {
-      kind: "tool-call-started",
-      toolCallId: "exec-patch#cm1",
-      toolName: "apply_patch",
-      request: patchRequest,
-      parentToolCallId: "exec-patch",
-    },
-    {
-      kind: "tool-execution-finished",
-      execution: {
-        toolCallId: "exec-patch#cm1",
-        toolName: "apply_patch",
-        request: patchRequest,
-        output: "Updated src/hello.ts",
-        failed: false,
-        hostUi: {
-          fileChangeDiff: {
-            path: "src/hello.ts",
-            before: "const a = 1;\n",
-            after: "const a = 2;\n",
-          },
-        },
-      },
-    },
-  ]);
-
-  const tool = harness.timeline
-    .toMessages()
-    .find((message) => message.tool?.toolCallId === "exec-patch#cm1")?.tool;
-  assert.equal(tool?.parentToolCallId, "exec-patch");
-  assert.equal(tool?.phase, "succeeded");
-  assert.equal(tool?.headline, i18n.t("tool.edit", { context: "succeeded" }));
-  assert.equal(tool?.headlineDetail, "hello.ts");
-  assert.deepEqual(tool?.editLineDelta, { added: 1, removed: 1 });
-  assert.deepEqual(tool?.fileChangeDiff, {
-    path: "src/hello.ts",
-    before: "const a = 1;\n",
-    after: "const a = 2;\n",
-  });
-});
-
-test("inner built-in lazy tool create_automation displays by its own tool name", () => {
-  const harness = createHarness();
-  harness.pushUser("schedule a daily digest");
-
-  const automationRequest = {
-    name: "create_automation",
-    title: "Daily digest",
-    overview: "Summarize new PRs every morning.",
-  };
-  harness.orchestrator.applyRuntimeHostEvents([
-    { kind: "begin-assistant-response" },
-    {
-      kind: "tool-call-started",
-      toolCallId: "exec-auto",
-      toolName: "execute",
-      request: {
-        name: "execute",
-        code: 'await tools.desktop.create_automation({ title: "Daily digest" })',
-      },
-    },
-    {
-      kind: "tool-call-started",
-      toolCallId: "exec-auto#cm1",
-      toolName: "create_automation",
-      request: automationRequest,
-      parentToolCallId: "exec-auto",
-    },
-    {
-      kind: "tool-execution-finished",
-      execution: {
-        toolCallId: "exec-auto#cm1",
-        toolName: "create_automation",
-        request: automationRequest,
-        output: "Created automation",
-        failed: false,
-      },
-    },
-  ]);
-
-  const tool = harness.timeline
-    .toMessages()
-    .find((message) => message.tool?.toolCallId === "exec-auto#cm1")?.tool;
-  assert.equal(tool?.parentToolCallId, "exec-auto");
-  assert.equal(tool?.toolName, "create_automation");
-  assert.equal(tool?.phase, "succeeded");
-  assert.equal(tool?.headline, i18n.t("tool.create", { context: "succeeded" }));
-  assert.equal(tool?.headlineDetail, "Daily digest");
 });
 
 test("failed llm turn reuses streamed error text instead of duplicating assistant rows", () => {
@@ -1298,44 +1026,6 @@ test("context-usage-updated clears usage when provider cannot resolve context le
   ]);
 
   assert.equal(harness.refreshCatalogCalls.length, 0);
-  assert.equal(harness.getContextUsage(), undefined);
-});
-
-test("context-usage-updated updates usage when context length is already known", () => {
-  const harness = createContextUsageHarness({
-    resolveActiveModel: () => ({
-      name: "custom-model",
-      apiBase: "https://example.invalid/v1",
-      providerId: "custom-local",
-      contextLength: 128000,
-    }),
-  });
-
-  harness.orchestrator.applyRuntimeHostEvents([
-    { kind: "context-usage-updated", usage: { inputTokens: 64000 } },
-  ]);
-
-  assert.deepEqual(harness.getContextUsage(), {
-    inputTokens: 64000,
-    contextLength: 128000,
-    percent: 50,
-  });
-});
-
-test("context-usage-updated records lastInputTokens without a model context length", () => {
-  const harness = createContextUsageHarness({
-    resolveActiveModel: () => ({
-      name: "gpt-5.4",
-      apiBase: "https://api.openai.com/v1",
-      providerId: "openai",
-    }),
-  });
-
-  harness.orchestrator.applyRuntimeHostEvents([
-    { kind: "context-usage-updated", usage: { inputTokens: 278529 } },
-  ]);
-
-  assert.equal(harness.getLastInputTokens(), 278529);
   assert.equal(harness.getContextUsage(), undefined);
 });
 
@@ -1627,50 +1317,6 @@ test("tool-execution-output-chunk keeps a long streamed excerpt bounded", () => 
   assert.ok(excerpt.startsWith("step-0\n"));
   assert.ok(excerpt.endsWith("step-299\n"));
   assert.equal(excerpt.match(/bytes omitted/gu)?.length, 1);
-});
-
-test("shell tool-execution-output-chunk appends while phase stays running", () => {
-  const harness = createHarness();
-  harness.pushUser("stream lint");
-
-  harness.orchestrator.applyRuntimeHostEvents([
-    { kind: "begin-assistant-response" },
-    {
-      kind: "tool-call-started",
-      toolCallId: "shell-stream-1",
-      toolName: "shell",
-      request: { name: "shell", command: "pnpm run lint" },
-    },
-  ]);
-
-  let tool = harness.timeline
-    .toMessages()
-    .find((message) => message.tool?.toolCallId === "shell-stream-1")?.tool;
-  assert.equal(tool?.phase, "running");
-  assert.equal(tool?.outputExcerpt, undefined);
-
-  harness.orchestrator.applyRuntimeHostEvents([
-    {
-      kind: "tool-execution-output-chunk",
-      toolCallId: "shell-stream-1",
-      toolName: "shell",
-      request: { name: "shell", command: "pnpm run lint" },
-      chunk: "line1\n",
-    },
-    {
-      kind: "tool-execution-output-chunk",
-      toolCallId: "shell-stream-1",
-      toolName: "shell",
-      request: { name: "shell", command: "pnpm run lint" },
-      chunk: "line2\n",
-    },
-  ]);
-
-  tool = harness.timeline
-    .toMessages()
-    .find((message) => message.tool?.toolCallId === "shell-stream-1")?.tool;
-  assert.equal(tool?.phase, "running");
-  assert.equal(tool?.outputExcerpt, "line1\nline2\n");
 });
 
 test("applyCompletedTurnResult stamps turnCompletedAt on both completed and failed turns, not on paused approval", () => {

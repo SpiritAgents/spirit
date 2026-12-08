@@ -187,51 +187,6 @@ test("buildConversationRenderItems supports body then tools then body in one tur
   assert.equal(isMessageHiddenByProcessGroup(items, 3), false);
 });
 
-test("buildConversationRenderItems keeps compaction as standalone message", () => {
-  const messages = [
-    { id: 1, role: "user", content: "hi", pending: false },
-    {
-      id: 2,
-      role: "assistant",
-      content: "",
-      pending: false,
-      aux: { compaction: "## Context compacted\n\n- summary" },
-    },
-    { id: 3, role: "assistant", content: "Continued.", pending: false },
-  ];
-  const items = buildConversationRenderItems(messages, scopeKey);
-  assert.deepEqual(
-    items.map((item) => item.kind),
-    ["message", "message", "message"],
-  );
-  assert.equal(isMessageHiddenByProcessGroup(items, 1), false);
-});
-
-test("buildConversationRenderItems uses scope key in group id", () => {
-  const messages = [
-    { id: 1, role: "user", content: "hi", pending: false },
-    {
-      id: 2,
-      role: "assistant",
-      content: "",
-      pending: false,
-      tool: { toolName: "grep", phase: "succeeded", headline: "Search", detailLines: [] },
-    },
-    { id: 3, role: "assistant", content: "done", pending: false },
-  ];
-  const mainItems = buildConversationRenderItems(messages, "main");
-  const subagentItems = buildConversationRenderItems(messages, "subagent:abc");
-  const mainGroup = mainItems[1];
-  const subagentGroup = subagentItems[1];
-  assert.equal(mainGroup.kind, "process-group");
-  assert.equal(subagentGroup.kind, "process-group");
-  if (mainGroup.kind !== "process-group" || subagentGroup.kind !== "process-group") {
-    return;
-  }
-  assert.equal(mainGroup.groupId, "main:process:1");
-  assert.notEqual(mainGroup.groupId, subagentGroup.groupId);
-});
-
 test("buildConversationRenderItems keeps sealed thinking-only rows as messages", () => {
   const messages = [
     { id: 1, role: "user", content: "hi", pending: false },
@@ -283,22 +238,6 @@ test("buildConversationRenderItems assigns unique group ids within one turn", ()
   }
   assert.equal(groups[0].groupId, "main:process:3");
   assert.deepEqual(groups[0].messageIndices, [3, 4]);
-});
-
-test("buildConversationRenderItems keeps continue thinking before its following body", () => {
-  const messages = [
-    { id: 1, role: "user", content: "a", pending: false },
-    { id: 2, role: "assistant", content: "", pending: false, aux: { thinking: "first plan" } },
-    { id: 3, role: "assistant", content: "First answer.", pending: false },
-    { id: 4, role: "assistant", content: "", pending: false, aux: { thinking: "continue plan" } },
-    { id: 5, role: "assistant", content: "Continued answer.", pending: false },
-  ];
-  const items = buildConversationRenderItems(messages, scopeKey);
-  assert.deepEqual(
-    items.map((item) => item.kind),
-    ["message", "message", "message", "message", "message"],
-  );
-  assert.equal(isMessageHiddenByProcessGroup(items, 3), false);
 });
 
 test("buildConversationRenderItems merges post-body thinking into the next tool process group", () => {

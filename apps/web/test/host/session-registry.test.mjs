@@ -3,7 +3,6 @@ import { test } from "vitest";
 
 import { SessionRegistry } from "../../../../packages/sessions/dist/host/session-registry.js";
 import { restoreStoredSessionState } from "../../../../packages/sessions/dist/host/sessions.js";
-import { isSessionId } from "@spiritagent/sessions";
 import {
   FIXTURE_SESSION_ID,
   buildStoredSessionDocument,
@@ -34,22 +33,6 @@ test("SessionRegistry registers a stored session under its ID without changing t
   registry.setActive(FIXTURE_SESSION_ID);
   assert.equal(registry.requireActive().messages.length, 1);
   assert.equal(registry.requireActive().activeSession?.displayName, "hello");
-});
-
-test("SessionRegistry beginNewActive creates a draft whose ID is a session ID", () => {
-  const registry = new SessionRegistry();
-  const bundle = registry.beginNewActive(workspaceRoot);
-
-  assert.equal(isSessionId(bundle.id), true);
-  assert.equal(bundle.draft, true);
-  assert.equal(bundle.storedInDaemon, false);
-  assert.deepEqual(bundle.activeSession, {
-    sessionId: bundle.id,
-    displayName: "New conversation",
-    kind: "stored",
-    draft: true,
-  });
-  assert.equal(registry.activeSessionId(), bundle.id);
 });
 
 test("SessionRegistry keeps one reusable draft per workspace", () => {

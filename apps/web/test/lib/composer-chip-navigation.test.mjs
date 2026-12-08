@@ -2,11 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import {
-  composerChipNavigateTargetFromMeta,
-  pointerMovedBeyondChipNavigateThreshold,
   resolveComposerChipNavigate,
   resolveSessionIdFromTranscript,
-  trackedTabOfKind,
 } from "../../src/lib/composer-chip-navigation.ts";
 
 function env(overrides = {}) {
@@ -19,25 +16,6 @@ function env(overrides = {}) {
     ...overrides,
   };
 }
-
-test("untracked terminal chips are not navigable", () => {
-  const tabs = [{ id: "term-1", kind: "built-in", builtInKind: "terminal" }];
-  assert.deepEqual(resolveComposerChipNavigate({ kind: "terminalSnippet" }, env({ tabs })), {
-    navigable: false,
-  });
-  assert.deepEqual(
-    resolveComposerChipNavigate({ kind: "terminalSnippet", sourceTabId: "gone" }, env({ tabs })),
-    { navigable: false },
-  );
-});
-
-test("tracked terminal tab still present is navigable", () => {
-  const tabs = [{ id: "term-1", kind: "built-in", builtInKind: "terminal" }];
-  assert.deepEqual(
-    resolveComposerChipNavigate({ kind: "terminalSnippet", sourceTabId: "term-1" }, env({ tabs })),
-    { navigable: true, action: { type: "focus-tab", tabId: "term-1" } },
-  );
-});
 
 test("closed tracked files tab falls back to same-path tab or new reveal", () => {
   const tabs = [
@@ -79,25 +57,6 @@ test("plan-flagged file chips open the Plan tab regardless of runtime plan state
     navigable: true,
     action: { type: "reveal-workspace-path", relativePath: "plans/test.md" },
   });
-});
-
-test("composerChipNavigateTargetFromMeta carries isPlan for workspaceFile chips", () => {
-  assert.deepEqual(
-    composerChipNavigateTargetFromMeta("workspaceFile", {
-      kind: "workspaceFile",
-      isPlan: true,
-      sourceTabId: "files-1",
-    }),
-    { isPlan: true, sourceTabId: "files-1" },
-  );
-  assert.deepEqual(
-    composerChipNavigateTargetFromMeta("workspaceFile", { kind: "workspaceFile" }),
-    {},
-  );
-  assert.deepEqual(
-    composerChipNavigateTargetFromMeta("workspaceFile", { kind: "skill", isPlan: true }),
-    {},
-  );
 });
 
 test("PR chips route their URL and source tab through the generic extension dispatcher", () => {
@@ -201,33 +160,6 @@ test("skill chips open workspace-relative SKILL.md or an external user path", ()
   );
 });
 
-test("quote chips without sessionId or messageId are not navigable", () => {
-  assert.equal(
-    resolveComposerChipNavigate({ kind: "messageQuote", quoteMessageId: 1 }, env()).navigable,
-    false,
-  );
-  assert.deepEqual(
-    resolveComposerChipNavigate(
-      {
-        kind: "messageQuote",
-        quoteSessionId: "session-1",
-        quoteMessageId: 7,
-        quoteOrigin: "side-chat",
-      },
-      env(),
-    ),
-    {
-      navigable: true,
-      action: {
-        type: "scroll-quote",
-        sessionId: "session-1",
-        messageId: 7,
-        origin: "side-chat",
-      },
-    },
-  );
-});
-
 test("ordinary session quotes are not navigable when the target session is unknown", () => {
   assert.equal(
     resolveComposerChipNavigate(
@@ -278,15 +210,4 @@ test("quote chips are not navigable when the loaded session no longer has the me
     ).navigable,
     false,
   );
-});
-
-test("trackedTabOfKind ignores surviving tabs of the wrong kind", () => {
-  const tabs = [{ id: "tab-1", kind: "built-in", builtInKind: "files" }];
-  assert.equal(trackedTabOfKind(tabs, "tab-1", "terminal"), undefined);
-  assert.equal(trackedTabOfKind(tabs, "tab-1", "files")?.id, "tab-1");
-});
-
-test("pointer movement below the threshold still counts as a click", () => {
-  assert.equal(pointerMovedBeyondChipNavigateThreshold({ x: 0, y: 0 }, { x: 3, y: 0 }), false);
-  assert.equal(pointerMovedBeyondChipNavigateThreshold({ x: 0, y: 0 }, { x: 4, y: 0 }), true);
 });

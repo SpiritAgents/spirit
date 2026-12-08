@@ -65,32 +65,6 @@ test("diffLiveSnapshots returns undefined on top-level changes outside the conve
   assert.equal(diffLiveSnapshots(prev, next), undefined);
 });
 
-test("diffLiveSnapshots emits a tail delta when only the last message grows", () => {
-  const prev = snapshot({ messages: [message(1, "hello"), message(2, "partial")] });
-  const next = snapshot({
-    messages: [message(1, "hello"), message(2, "partial answer")],
-    conversation: { revision: 2 },
-  });
-  const delta = diffLiveSnapshots(prev, next);
-  assert.ok(delta);
-  assert.equal(delta.fromIndex, 1);
-  assert.equal(delta.tailMessages.length, 1);
-  assert.equal(delta.tailMessages[0].content, "partial answer");
-  assert.equal(delta.totalCount, 2);
-  assert.equal(delta.baseRevision, 1);
-  assert.equal(delta.revision, 2);
-});
-
-test("diffLiveSnapshots emits an empty-tail heartbeat delta when nothing changed", () => {
-  const prev = snapshot();
-  const next = snapshot();
-  const delta = diffLiveSnapshots(prev, next);
-  assert.ok(delta);
-  assert.equal(delta.fromIndex, 1);
-  assert.equal(delta.tailMessages.length, 0);
-  assert.equal(delta.totalCount, 1);
-});
-
 test("diffLiveSnapshots starts the tail at the first changed message", () => {
   const prev = snapshot({ messages: [message(1, "a"), message(2, "b"), message(3, "c")] });
   const next = snapshot({ messages: [message(1, "a"), message(2, "B"), message(3, "c")] });

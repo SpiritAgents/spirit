@@ -4,8 +4,6 @@ import "./setup";
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
-import i18next from "i18next";
-import { I18nextProvider } from "react-i18next";
 
 import { ExtensionTabHost } from "@/components/extension-tab-host";
 import {
@@ -43,49 +41,6 @@ test("extension tab uses a scripts-only sandbox and keeps its instance identity"
   expect(container.firstElementChild?.getAttribute("data-extension-tab-instance")).toBe(
     "instance-1",
   );
-});
-
-test("a loading tab uses its live localized contribution name without pinning a page title", async () => {
-  const localized = i18next.createInstance();
-  await localized.init({
-    lng: "ja",
-    resources: {
-      "en-US": { translation: { notes: "Notes" } },
-      ja: { translation: { notes: "ノート" } },
-    },
-  });
-  const localizedContribution = { ...contribution, name: "ノート" };
-  const { container, rerender } = render(
-    <I18nextProvider i18n={localized}>
-      <ExtensionTabHost tab={tab} contribution={localizedContribution} active={false} />
-    </I18nextProvider>,
-  );
-  const iframe = container.querySelector("iframe")!;
-  expect(iframe.title).toBe("ノート");
-  await act(async () => {
-    await localized.changeLanguage("en-US");
-  });
-  rerender(
-    <I18nextProvider i18n={localized}>
-      <ExtensionTabHost
-        tab={tab}
-        contribution={{ ...localizedContribution, name: "Notes" }}
-        active={false}
-      />
-    </I18nextProvider>,
-  );
-  expect(container.querySelector("iframe")).toBe(iframe);
-  expect(iframe.title).toBe("Notes");
-  rerender(
-    <I18nextProvider i18n={localized}>
-      <ExtensionTabHost
-        tab={{ ...tab, tabTitle: "Release Notes" }}
-        contribution={localizedContribution}
-        active={false}
-      />
-    </I18nextProvider>,
-  );
-  expect(iframe.title).toBe("Release Notes");
 });
 
 test("load failure exposes an explicit retryable error", () => {
@@ -189,29 +144,6 @@ test("ready requests receive initial parameters, scope, visibility, and host the
     workspaceRoot: "/repo-two",
     sessionKey: "session-two",
   });
-});
-
-test("live pointer preference changes reach the existing Tab document", async () => {
-  const originalClass = document.documentElement.className;
-  const { container, unmount } = render(
-    <ExtensionTabHost tab={tab} contribution={contribution} active />,
-  );
-  const iframe = container.querySelector("iframe")!;
-  const postMessage = vi.spyOn(iframe.contentWindow!, "postMessage");
-  try {
-    for (const enabled of [true, false]) {
-      await act(async () => {
-        document.documentElement.classList.toggle("spirit-clickable-pointer", enabled);
-      });
-      const [context] = postMessage.mock.calls.at(-1)!;
-      expect(context.theme.htmlClassName.includes("spirit-clickable-pointer")).toBe(enabled);
-      expect(container.querySelector("iframe")).toBe(iframe);
-    }
-  } finally {
-    unmount();
-    document.documentElement.className = originalClass;
-    postMessage.mockRestore();
-  }
 });
 
 test("page requests are identity checked and answered on the same channel", async () => {

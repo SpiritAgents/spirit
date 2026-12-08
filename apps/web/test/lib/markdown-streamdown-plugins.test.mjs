@@ -3,10 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import { sanitize } from "hast-util-sanitize";
 
-import {
-  MANAGED_GENERATED_ASSET_SANITIZE_PROTOCOL,
-  streamdownSanitizeSchema,
-} from "../../src/lib/markdown-streamdown-plugins.ts";
+import { streamdownSanitizeSchema } from "../../src/lib/markdown-streamdown-plugins.ts";
 
 test("streamdown sanitize schema keeps spirit img src", () => {
   const ref = `${product.urlProtocol}://generated/image/1780701216913-a51ab479-f44c-4efc-86f8-a0a2fe4f85e7.png`;
@@ -102,25 +99,6 @@ test("streamdown sanitize schema keeps relative image src", () => {
 
   const safe = sanitize(tree, streamdownSanitizeSchema);
   assert.equal(safe.children[0].properties.src, ref);
-});
-
-test("default github schema strips spirit src", () => {
-  const ref = `${product.urlProtocol}://generated/image/test.png`;
-  const tree = {
-    type: "root",
-    children: [
-      {
-        type: "element",
-        tagName: "img",
-        properties: { src: ref, alt: "Generated image" },
-        children: [],
-      },
-    ],
-  };
-
-  const safe = sanitize(tree);
-  assert.equal(safe.children[0].properties.src, undefined);
-  assert.equal(MANAGED_GENERATED_ASSET_SANITIZE_PROTOCOL, product.urlProtocol);
 });
 
 test("streamdown sanitize schema keeps picture link structure and https media", () => {

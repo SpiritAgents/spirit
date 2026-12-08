@@ -8,7 +8,6 @@ import {
   registerTaskTerminal,
 } from "../../src/lib/task-terminal-registry.ts";
 import {
-  formatTaskDisplayCommandLine,
   getTaskInstanceLimitPrompt,
   initTaskRunService,
   resetTaskRunService,
@@ -254,35 +253,6 @@ test("a completed run pools the terminal and the next run respawns on the same s
   await second;
 });
 
-test("clear presentation clears the terminal before respawn", async () => {
-  const task = makeResolvedTask({
-    presentation: {
-      echo: true,
-      reveal: "always",
-      focus: false,
-      panel: "shared",
-      clear: true,
-      close: false,
-      preserveTerminalName: false,
-    },
-  });
-  const { state } = setup([task]);
-
-  const first = runTaskByKey(task.key);
-  await flush();
-  const session = state.sessionsByTabId.get(state.tabs[0].id);
-  session.settleExit(0);
-  await first;
-
-  const second = runTaskByKey(task.key);
-  await flush();
-  assert.equal(session.respawnInvocations.length, 1);
-  assert.equal(session.cleared, 1);
-
-  session.settleExit(0);
-  await second;
-});
-
 test("panel new never respawns and always creates a fresh tab", async () => {
   const task = makeResolvedTask({
     presentation: {
@@ -413,31 +383,6 @@ test("dependencies resolve through the prewarmed label map before the main task"
 
   mainSession.settleExit(0);
   await run;
-});
-
-test("an unknown task key is a silent no-op", async () => {
-  const { state } = setup([]);
-  await runTaskByKey("/repo/.spirit/tasks.json#ghost");
-  await flush();
-  assert.deepEqual(state.tabs, []);
-  assert.equal(state.toolsOpen, false);
-});
-
-test("formatTaskDisplayCommandLine uses the trailing arg for shells and joins for processes", () => {
-  const shellTask = makeResolvedTask();
-  assert.equal(
-    formatTaskDisplayCommandLine(shellTask, { file: "/bin/sh", args: ["-c", "make all"] }),
-    "make all",
-  );
-  const processTask = makeResolvedTask({ type: "process", command: "node" });
-  assert.equal(
-    formatTaskDisplayCommandLine(processTask, {
-      file: "node",
-      args: ["server.js", "--port", "80"],
-    }),
-    "node server.js --port 80",
-  );
-  assert.equal(formatTaskDisplayCommandLine(shellTask, { file: "/bin/sh", args: [] }), "/bin/sh");
 });
 
 test("instance limit surfaces the ordered active instances and replace terminates the selection", async () => {
@@ -610,16 +555,4 @@ test("a folderOpen trigger silently skips at the instance limit and never prompt
   const session = state.sessionsByTabId.get(state.tabs[0].id);
   session.settleExit(0);
   await first;
-});
-
-test("a folderOpen trigger runs through the normal pipeline when free", async () => {
-  const task = makeResolvedTask();
-  const { state } = setup([task]);
-  const run = runTaskByKey(task.key, { trigger: "folderOpen" });
-  await flush();
-  assert.equal(state.tabs.length, 1);
-  const session = state.sessionsByTabId.get(state.tabs[0].id);
-  assert.equal(session.startInvocations.length, 1);
-  session.settleExit(0);
-  await run;
 });

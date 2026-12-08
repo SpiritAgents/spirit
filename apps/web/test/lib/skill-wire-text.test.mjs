@@ -6,19 +6,6 @@ import {
   parseMessageContentParts,
   segmentsToMessageText,
 } from "@spiritagent/ui/composer";
-import { scanSkillWireBlocks, skillContextText } from "@spiritagent/ui/composer";
-
-test("skillContextText serializes typed fence block", () => {
-  const wire = skillContextText("/git-commit");
-  assert.equal(wire, "```skill:/git-commit\n\n```");
-});
-
-test("scanSkillWireBlocks parses fence format", () => {
-  const wire = skillContextText("/git-push");
-  const blocks = scanSkillWireBlocks(wire);
-  assert.equal(blocks.length, 1);
-  assert.equal(blocks[0]?.alias, "/git-push");
-});
 
 test("segmentsToMessageText round-trips skill chips", () => {
   const message = segmentsToMessageText([

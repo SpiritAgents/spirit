@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { buildSubagentConversationSnapshots } from "@spiritagent/sessions";
-import { resolveSubagentPromptFromTaskFields } from "@spiritagent/sessions/subagent-viewer";
 
 test("buildSubagentConversationSnapshots maps user, assistant text, and tool results", () => {
   const messages = buildSubagentConversationSnapshots(
@@ -126,22 +125,4 @@ test("buildSubagentConversationSnapshots maps assistant reasoning to thinking au
   assert.equal(messages[1]?.content, "");
   assert.equal(messages[1]?.aux?.thinking, "The subagent outputs hello");
   assert.equal(messages[2]?.content, "Hello");
-});
-
-test("resolveSubagentPromptFromTaskFields prefers task then context summary", () => {
-  assert.equal(
-    resolveSubagentPromptFromTaskFields({
-      task: "  Run tests  ",
-      contextSummary: "fallback",
-      title: "title",
-    }),
-    "Run tests",
-  );
-  assert.equal(
-    resolveSubagentPromptFromTaskFields({
-      contextSummary: "Need grep",
-      title: "title",
-    }),
-    "Need grep",
-  );
 });

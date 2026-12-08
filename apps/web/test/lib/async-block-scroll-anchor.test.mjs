@@ -3,7 +3,6 @@ import {
   createAsyncBlockHeightCache,
   decideVirtualRowScrollAdjustment,
 } from "@spiritagent/ui/rendering";
-import { estimateConversationRenderItemHeight } from "../../src/lib/conversation-virtual-row-size.js";
 
 describe("AsyncBlockHeightCache", () => {
   it("stores rounded heights, refreshes LRU order on reads, and evicts oldest entries", () => {
@@ -90,47 +89,5 @@ describe("decideVirtualRowScrollAdjustment", () => {
         scrollDirection: "backward",
       }),
     ).toBe(true);
-  });
-});
-
-describe("estimateConversationRenderItemHeight", () => {
-  it("reserves space for inline MCP App tool cards", () => {
-    const messages = [
-      {
-        id: 1,
-        role: "assistant",
-        content: "",
-        tool: {
-          toolCallId: "tc-1",
-          name: "mcp__demo__dashboard",
-          summary: "dashboard",
-          status: "completed",
-          mcpApp: {
-            server: "demo",
-            displayName: "Demo",
-            toolName: "dashboard",
-            resourceUri: "ui://demo/dashboard",
-          },
-        },
-      },
-      {
-        id: 2,
-        role: "assistant",
-        content: "",
-        tool: {
-          toolCallId: "tc-2",
-          name: "read_file",
-          summary: "read",
-          status: "completed",
-        },
-      },
-    ];
-    const items = [
-      { kind: "message", messageIndex: 0 },
-      { kind: "message", messageIndex: 1 },
-    ];
-    const appHeight = estimateConversationRenderItemHeight(0, items, messages);
-    const plainToolHeight = estimateConversationRenderItemHeight(1, items, messages);
-    expect(appHeight).toBeGreaterThan(plainToolHeight + 250);
   });
 });

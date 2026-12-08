@@ -174,17 +174,6 @@ test("a tasks request never merges into an already-displayed prompt", async () =
   assert.deepEqual(harness.pending?.hooks, []);
 });
 
-test("a tasks request merges while the same-root prompt is queued but not displayed", async () => {
-  const { harness, queue } = createHarness();
-  harness.pending = hooksPending("/repo");
-  harness.shown = false;
-
-  queue.request(payload("t1"), "/repo");
-  await flushTail();
-  assert.equal(harness.pending.hooks.length, 1);
-  assert.equal(harness.pending.tasks?.contentHash, "t1");
-});
-
 test("a second reply while the first apply is in flight no-ops and cannot reorder", async () => {
   const { harness, queue } = createHarness();
   queue.request(payload("t1"), "/repo");

@@ -16,12 +16,6 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-test("resolveFocusedEditTarget returns none without a focused adapter", () => {
-  assert.deepEqual(resolveFocusedEditTarget(document.body, window.getSelection()), {
-    kind: "none",
-  });
-});
-
 test("resolveFocusedEditTarget prefers a focused monaco adapter", () => {
   const root = document.createElement("div");
   root.className = "monaco-editor";

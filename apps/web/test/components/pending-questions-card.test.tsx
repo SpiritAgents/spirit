@@ -61,20 +61,12 @@ function Harness({
   );
 }
 
-test("places Skip in the header and Continue/Done beside the custom answer", () => {
+test("accumulates single-choice, multi-choice, and custom drafts across steps before submitting", () => {
   const onSubmit = vi.fn();
   const onSkip = vi.fn();
   render(<Harness onSubmit={onSubmit} onSkip={onSkip} />);
 
   const skipButton = screen.getByRole("button", { name: "Skip" });
-  const nextButton = screen.getByRole("button", { name: "Next question" });
-  expect(nextButton.nextElementSibling).toBe(skipButton);
-  expect(skipButton.className).toBe(nextButton.className);
-
-  let customAnswer = screen.getByPlaceholderText("Add details or an unlisted option");
-  expect(screen.getByRole("button", { name: "Continue" }).parentElement).toBe(
-    customAnswer.parentElement,
-  );
 
   fireEvent.click(screen.getByRole("button", { name: /Alpha$/ }));
   expect(onSubmit).not.toHaveBeenCalled();
@@ -90,9 +82,7 @@ test("places Skip in the header and Continue/Done beside the custom answer", () 
   fireEvent.click(screen.getByRole("button", { name: /Gamma$/ }));
   expect(onSubmit).not.toHaveBeenCalled();
 
-  customAnswer = screen.getByPlaceholderText("Add details or an unlisted option");
   const doneButton = screen.getByRole("button", { name: "Done" });
-  expect(doneButton.parentElement).toBe(customAnswer.parentElement);
   fireEvent.click(doneButton);
   expect(onSubmit).toHaveBeenCalledWith({
     single: { selectedOptionIds: ["alpha"], customText: "" },

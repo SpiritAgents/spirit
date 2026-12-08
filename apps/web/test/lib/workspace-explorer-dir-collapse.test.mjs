@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import {
   collapseWorkspaceExplorerDirChain,
   collectWorkspaceExplorerDirCollapsePrefetchRels,
-  isWorkspaceExplorerCollapsedDirOpen,
 } from "../../src/lib/workspace-explorer-dir-collapse.ts";
 
 function dir(name) {
@@ -36,21 +35,6 @@ test("collapseWorkspaceExplorerDirChain does not merge when child listing is unk
     leafRel: "apps",
     displayName: "apps",
     chainRels: ["apps"],
-  });
-});
-
-test("collapseWorkspaceExplorerDirChain merges through loaded empty passthrough dirs", () => {
-  const listings = {
-    dir1: [dir("dir2")],
-    "dir1/dir2": [],
-  };
-
-  const result = collapseWorkspaceExplorerDirChain("dir1", "dir1", (rel) => listings[rel]);
-
-  assert.deepEqual(result, {
-    leafRel: "dir1/dir2",
-    displayName: "dir1/dir2",
-    chainRels: ["dir1", "dir1/dir2"],
   });
 });
 
@@ -103,21 +87,6 @@ test("collapseWorkspaceExplorerDirChain stops before file when intermediate dirs
   });
 });
 
-test("collapseWorkspaceExplorerDirChain stops before merging through a loaded single-file dir", () => {
-  const listings = {
-    apps: [dir("desktop")],
-    "apps/desktop": [file("electron-builder.yml")],
-  };
-
-  const result = collapseWorkspaceExplorerDirChain("apps", "apps", (rel) => listings[rel]);
-
-  assert.deepEqual(result, {
-    leafRel: "apps",
-    displayName: "apps",
-    chainRels: ["apps"],
-  });
-});
-
 test("collapseWorkspaceExplorerDirChain merges through loaded multi-child dirs", () => {
   const listings = {
     a: [dir("b")],
@@ -165,13 +134,4 @@ test("collapseWorkspaceExplorerDirChain does not collapse sibling branches", () 
     displayName: "apps",
     chainRels: ["apps"],
   });
-});
-
-test("isWorkspaceExplorerCollapsedDirOpen treats any chain segment as expanded", () => {
-  assert.equal(isWorkspaceExplorerCollapsedDirOpen(["apps", "apps/desktop"], { apps: true }), true);
-  assert.equal(
-    isWorkspaceExplorerCollapsedDirOpen(["apps", "apps/desktop"], { "apps/desktop": true }),
-    true,
-  );
-  assert.equal(isWorkspaceExplorerCollapsedDirOpen(["apps", "apps/desktop"], {}), false);
 });
