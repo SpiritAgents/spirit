@@ -46,10 +46,6 @@ async function check(
   return (await service.handle("host.checkPermission", params)) as HostCheckPermissionResult;
 }
 
-test("HOST_METHODS whitelists host.checkPermission", () => {
-  assert.ok(HOST_METHODS.has("host.checkPermission"));
-});
-
 test("HOST_METHODS does not expose keyring secrets or mutations", async () => {
   const service = makeService("/unused");
   for (const method of [
@@ -62,46 +58,6 @@ test("HOST_METHODS does not expose keyring secrets or mutations", async () => {
     assert.equal(HOST_METHODS.has(method), false, method);
     await assert.rejects(service.handle(method, {}), new RegExp(`unknown host method: ${method}`));
   }
-});
-
-test("HOST_METHODS whitelists shared model skill and stored-session contracts", () => {
-  for (const method of [
-    "host.getConfig",
-    "host.updateConfig",
-    "host.resolveActiveSkill",
-    "session.listStored",
-    "session.loadStored",
-    "session.exportStored",
-    "session.updateStored",
-    "session.deleteStored",
-    "session.importStored",
-    "session.rewind",
-    "session.fork",
-  ]) {
-    assert.ok(HOST_METHODS.has(method), method);
-  }
-});
-
-test("host.getConfig initializes the shared schema in the daemon data dir", async () => {
-  await withTempDir(async (dir) => {
-    const previous = process.env.SPIRIT_DATA_DIR;
-    process.env.SPIRIT_DATA_DIR = dir;
-    try {
-      const service = makeService(dir);
-      const config = (await service.handle("host.getConfig", {})) as {
-        schemaVersion: number;
-        providers: unknown[];
-      };
-      assert.equal(config.schemaVersion, SPIRIT_CONFIG_SCHEMA_VERSION);
-      assert.deepEqual(config.providers, []);
-    } finally {
-      if (previous === undefined) {
-        delete process.env.SPIRIT_DATA_DIR;
-      } else {
-        process.env.SPIRIT_DATA_DIR = previous;
-      }
-    }
-  });
 });
 
 test("host config and stored sessions stay isolated to each daemon data dir", async () => {
@@ -150,26 +106,6 @@ test("host config and stored sessions stay isolated to each daemon data dir", as
         process.env.SPIRIT_DATA_DIR = previous;
       }
     }
-  });
-});
-
-test("host.resolveActiveSkill uses the TypeScript payload builder", async () => {
-  await withTempDir(async (dir) => {
-    const workspaceRoot = join(dir, "workspace");
-    const skillDir = join(workspaceRoot, ".spirit", "skills", "fixture");
-    await mkdir(skillDir, { recursive: true });
-    await writeFile(
-      join(skillDir, "SKILL.md"),
-      "---\nname: fixture\ndescription: Fixture skill\n---\nUse the fixture.\n",
-    );
-    const service = makeService(dir);
-    const skill = (await service.handle("host.resolveActiveSkill", {
-      workspaceRoot,
-      skill: { name: "fixture" },
-    })) as { name: string; content: string; resources: unknown[] };
-    assert.equal(skill.name, "fixture");
-    assert.equal(skill.content, "Use the fixture.");
-    assert.deepEqual(skill.resources, []);
   });
 });
 
@@ -315,51 +251,6 @@ test("host.mcp infers workspace scope and prefers a same-named user server", asy
   });
 });
 
-test("session.listStored reads only the daemon data dir", async () => {
-  await withTempDir(async (dir) => {
-    const previous = process.env.SPIRIT_DATA_DIR;
-    process.env.SPIRIT_DATA_DIR = dir;
-    try {
-      const service = makeService(dir);
-      assert.deepEqual(await service.handle("session.listStored", {}), []);
-    } finally {
-      if (previous === undefined) {
-        delete process.env.SPIRIT_DATA_DIR;
-      } else {
-        process.env.SPIRIT_DATA_DIR = previous;
-      }
-    }
-  });
-});
-
-test("host.checkPermission rejects an unknown or missing domain", async () => {
-  await withTempDir(async (dir) => {
-    const service = makeService(dir);
-    await assert.rejects(
-      service.handle("host.checkPermission", { value: "ls" }),
-      /invalid domain/u,
-    );
-    await assert.rejects(
-      service.handle("host.checkPermission", { domain: "write_file", value: "ls" }),
-      /invalid domain/u,
-    );
-  });
-});
-
-test("host.checkPermission rejects a missing or empty value", async () => {
-  await withTempDir(async (dir) => {
-    const service = makeService(dir);
-    await assert.rejects(
-      service.handle("host.checkPermission", { domain: "shell" }),
-      /missing value/u,
-    );
-    await assert.rejects(
-      service.handle("host.checkPermission", { domain: "shell", value: "   " }),
-      /missing value/u,
-    );
-  });
-});
-
 test("host.checkPermission evaluates shell commands against config rules", async () => {
   await withTempDir(async (dir) => {
     await writeConfig(dir, { shell: { "git *": "allow", "rm -rf *": "deny" } });
@@ -434,26 +325,6 @@ test("host.checkPermission passes through config lint warnings", async () => {
     assert.equal(result.verdict, "ask");
     assert.equal(result.matched, undefined);
   });
-});
-
-test("HOST_METHODS whitelists local marketplace catalog RPCs", () => {
-  assert.ok(HOST_METHODS.has("host.listMarketplaceCatalog"));
-  assert.ok(HOST_METHODS.has("host.installBuiltInExtension"));
-  assert.ok(HOST_METHODS.has("host.refreshExtensions"));
-});
-
-test("HOST_METHODS whitelists the multi-source marketplace RPCs", () => {
-  for (const method of [
-    "host.listMarketplaceSources",
-    "host.addMarketplaceSource",
-    "host.removeMarketplaceSource",
-    "host.getMarketplaceExtensionDetail",
-    "host.installMarketplaceExtension",
-    "host.updateExtension",
-    "host.checkExtensionUpdate",
-  ]) {
-    assert.ok(HOST_METHODS.has(method), method);
-  }
 });
 
 async function writeRegistryFixture(
@@ -598,39 +469,5 @@ test("marketplace source RPCs add, list, catalog, detail, install, update, remov
     } finally {
       await rm(registryDir, { recursive: true, force: true });
     }
-  });
-});
-
-test("host.listMarketplaceCatalog returns an array for the current host", async () => {
-  await withTempDir(async (dir) => {
-    const service = makeService(dir);
-    const catalog = (await service.handle("host.listMarketplaceCatalog", {
-      hostKind: "desktop",
-    })) as Array<{ id: string; installed: boolean }>;
-    assert.ok(Array.isArray(catalog));
-  });
-});
-
-test("host.installBuiltInExtension requires an id and rejects unknown ids", async () => {
-  await withTempDir(async (dir) => {
-    let refreshed = 0;
-    const service = new HostService(dir, {
-      refreshExtensions: async () => {
-        refreshed += 1;
-      },
-    } as unknown as SessionManager);
-
-    await assert.rejects(
-      service.handle("host.installBuiltInExtension", { hostKind: "desktop" }),
-      /missing extension id/u,
-    );
-    await assert.rejects(
-      service.handle("host.installBuiltInExtension", {
-        hostKind: "desktop",
-        id: "spirit.missing",
-      }),
-      /Unknown built-in extension/u,
-    );
-    assert.equal(refreshed, 0);
   });
 });

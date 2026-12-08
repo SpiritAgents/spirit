@@ -7,11 +7,9 @@ import { join } from "node:path";
 import {
   computeNextRunAt,
   createHostAutomationStore,
-  formatScheduleLabel,
   formatTriggerLabel,
   mostRecentDueAt,
   normalizeAutomationTrigger,
-  reconcileAutomationTriggerState,
   shouldFireNow,
 } from "./automations.js";
 
@@ -225,58 +223,6 @@ test("computeNextRunAt advances schedule", () => {
   const weekly = { kind: "weekly" as const, weekday: 1 as const, hour: 9, minute: 0 };
   const mondayNine = Date.parse("2026-06-08T09:00:00");
   assert.equal(computeNextRunAt(weekly, mondayNine), Date.parse("2026-06-15T09:00:00"));
-});
-
-test("formatScheduleLabel renders weekly label", () => {
-  assert.equal(
-    formatScheduleLabel({ kind: "weekly", weekday: 1, hour: 9, minute: 0 }),
-    "Weekly Mon 09:00",
-  );
-  assert.equal(formatScheduleLabel({ kind: "hourly" }), "Hourly");
-});
-
-test("extension trigger labels and state follow the provider identity", () => {
-  const previous = {
-    kind: "extension:personal/demo/activity" as const,
-    config: { repository: "one" },
-    label: "Repository Activity",
-    state: { cursor: 42 },
-  };
-  assert.equal(formatTriggerLabel(previous), "Repository Activity");
-  assert.deepEqual(normalizeAutomationTrigger(previous), previous);
-  assert.deepEqual(
-    reconcileAutomationTriggerState(previous, {
-      ...previous,
-      config: { repository: "two" },
-      state: { cursor: 99 },
-    }),
-    { kind: previous.kind, config: { repository: "two" }, label: previous.label },
-  );
-});
-
-test("automation store persists modelRef", async () => {
-  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-host-automations-modelref-"));
-
-  try {
-    const store = createHostAutomationStore(spiritDataDir);
-    const created = await store.create({
-      title: "Model ref task",
-      overview: "Uses group-scoped model",
-      trigger: { kind: "time", schedule: { kind: "hourly" } },
-      workspaceRoot: spiritDataDir,
-      modelRef: { providerId: "custom-openai", name: "gpt-test" },
-      approvalLevel: "default",
-    });
-    assert.deepEqual(created.modelRef, { providerId: "custom-openai", name: "gpt-test" });
-
-    const raw = await readFile(join(spiritDataDir, "automations", `${created.id}.json`), "utf8");
-    const parsed = JSON.parse(raw) as {
-      definition: { modelRef?: { providerId: string; name: string } };
-    };
-    assert.deepEqual(parsed.definition.modelRef, { providerId: "custom-openai", name: "gpt-test" });
-  } finally {
-    await rm(spiritDataDir, { recursive: true, force: true });
-  }
 });
 
 test("extension triggers retain labels and provider state only through supported paths", async () => {

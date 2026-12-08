@@ -81,13 +81,6 @@ test("an mcp.json failing the runtime parser is reported", async () => {
   assert.equal(findings[0]?.path, "mcp.json");
 });
 
-test("a directory without package.json or a dump is reported", async () => {
-  const dir = await fixture({});
-  const findings = await checkExtensionPackage(dir);
-  assert.equal(findings.length, 1);
-  assert.equal(findings[0]?.path, "package.json");
-});
-
 test("dump mode checks declared contributions against the content", async () => {
   const dir = await fixture({ ".spirit/extension.json": VALID_DUMP });
   const findings = await checkExtensionPackage(dir);

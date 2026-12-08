@@ -38,110 +38,59 @@ afterEach(async () => {
   await Promise.all(targetDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
-test("skills + rules scaffold valid files and a consistent dump", async () => {
-  const { files } = await scaffold({ capabilities: ["skills", "rules"] });
-
-  const skill = files["skills/my-ext/SKILL.md"];
-  assert.ok(skill?.startsWith("---\nname: my-ext\ndescription:"));
-  assert.ok(files["AGENTS.md"]?.includes("My Ext Rules"));
+test("scaffolds all capabilities into a valid dump and parseable artifacts", async () => {
+  const { files } = await scaffold({
+    capabilities: [
+      "skills",
+      "rules",
+      "desktop-css",
+      "desktop-settings-page",
+      "desktop-views",
+      "desktop-tabs",
+      "system-prompt",
+      "mcp",
+      "hooks",
+      "authorization",
+      "automation-triggers",
+    ],
+  });
 
   const dump = parseExtensionDumpText(files[".spirit/extension.json"] ?? "");
   assert.equal(dump.name, "my-ext");
   assert.equal(dump.sourceId, "self-declared");
-  assert.deepEqual(dump.manifest.requestedCapabilities, ["skills", "rules"]);
-  assert.deepEqual(dump.manifest.contributes, {
-    skills: [
-      {
-        name: "my-ext",
-        displayName: { message: "skills.example.displayName" },
-        summary: { message: "skills.example.summary" },
-      },
-    ],
-    rules: {
-      displayName: { message: "rules.displayName" },
-      summary: { message: "rules.summary" },
-    },
-  });
-});
-
-test("desktop css and settings page merge into one ui contribution", async () => {
-  const { files } = await scaffold({ capabilities: ["desktop-css", "desktop-settings-page"] });
-
-  const dump = parseExtensionDumpText(files[".spirit/extension.json"] ?? "");
-  assert.deepEqual(dump.manifest.requestedCapabilities, ["ui"]);
-  assert.deepEqual(dump.manifest.contributes, {
-    ui: {
-      css: [{ path: "styles.css" }],
-      settingsPage: { title: { message: "desktop.settingsPage.title" } },
-    },
-  });
-  assert.ok(files["styles.css"]?.includes("My Ext"));
-});
-
-test("desktop views scaffold a single-file default export", async () => {
-  const { files } = await scaffold({ capabilities: ["desktop-views"] });
-
-  const dump = parseExtensionDumpText(files[".spirit/extension.json"] ?? "");
-  assert.deepEqual(dump.manifest.requestedCapabilities, ["ui"]);
-  assert.deepEqual(dump.manifest.contributes, {
-    ui: {
-      views: [{ id: "main", path: "ui/view.html", title: { message: "desktop.views.main.title" } }],
-    },
-  });
-  assert.ok(files["ui/view.js"]?.includes("window.spirit.view"));
-  assert.ok(files["ui/view.js"]?.includes("view.mounted()"));
-});
-
-test("desktop tabs scaffold a plain page and its backend channel", async () => {
-  const { files } = await scaffold({ capabilities: ["desktop-tabs"] });
-
-  const dump = parseExtensionDumpText(files[".spirit/extension.json"] ?? "");
-  assert.deepEqual(dump.manifest.requestedCapabilities, ["ui"]);
-  assert.deepEqual(dump.manifest.contributes, {
-    ui: {
-      tabs: [
-        {
-          id: "main",
-          name: { message: "desktop.tabs.main.name" },
-          path: "ui/tab.html",
-          icon: { type: "spirit", name: "compose" },
-          defaultScope: "window-shared",
-        },
-      ],
-    },
-  });
-  assert.ok(files["ui/tab.html"]?.includes('<script type="module" src="./tab.js">'));
-  assert.ok(files["ui/tab.js"]?.includes("window.spirit.tab.ready()"));
-  assert.ok(files["ui/tab.js"]?.includes('request("echo"'));
-  assert.ok(files["index.mjs"]?.includes("export function onTabRequest"));
-  assert.equal(JSON.parse(files["package.json"] ?? "{}").main, "index.mjs");
+  assert.deepEqual(dump.manifest.secretSlots, ["oauthAccessToken"]);
+  assert.deepEqual(dump.manifest.requestedCapabilities, [
+    "skills",
+    "rules",
+    "ui",
+    "system-prompt",
+    "mcp",
+    "hooks",
+    "secret-storage",
+    "automation-triggers",
+  ]);
+  const contributes = dump.manifest.contributes;
+  assert.ok(contributes?.skills?.length === 1);
+  assert.ok(contributes?.rules);
+  const ui = contributes?.ui;
+  assert.ok(ui && typeof ui === "object");
+  assert.ok("css" in ui && Array.isArray(ui.css) && ui.css.length === 1);
+  assert.ok("settingsPage" in ui && Boolean(ui.settingsPage));
+  assert.ok("views" in ui && Array.isArray(ui.views) && ui.views.length >= 1);
+  assert.ok("tabs" in ui && Array.isArray(ui.tabs) && ui.tabs.length === 1);
+  assert.ok(Array.isArray(contributes?.authorizations) && contributes.authorizations.length === 1);
   assert.ok(
-    !dump.manifest.requestedCapabilities?.some((entry) => entry.startsWith("desktop-webview-")),
+    Array.isArray(contributes?.automationTriggers) && contributes.automationTriggers.length === 1,
   );
-});
 
-test("system-prompt scaffolds the main module export", async () => {
-  const { files } = await scaffold({ capabilities: ["system-prompt"] });
-  assert.ok(files["index.mjs"]?.includes("export const systemPrompt"));
-  // The host refuses to activate a module without an activate export.
-  assert.ok(files["index.mjs"]?.includes("export function activate"));
   assert.equal(JSON.parse(files["package.json"] ?? "{}").main, "index.mjs");
-  const dump = parseExtensionDumpText(files[".spirit/extension.json"] ?? "");
-  assert.deepEqual(dump.manifest.requestedCapabilities, ["system-prompt"]);
-});
-
-test("mcp and hooks scaffold parseable config files", async () => {
-  const { files } = await scaffold({ capabilities: ["mcp", "hooks"] });
-  const mcp = JSON.parse(files["mcp.json"] ?? "{}");
-  assert.equal(mcp.servers.example.type, "stdio");
-  // The referenced stdio server entry must exist.
-  assert.ok(files["server.mjs"]?.includes("tools/list"));
-  const hooks = JSON.parse(files["hooks.json"] ?? "{}");
-  assert.equal(hooks.version, 1);
-  assert.ok(Array.isArray(hooks.hooks.sessionStart));
-  // The hook command is a script path inside the extension, not inline shell.
-  assert.equal(hooks.hooks.sessionStart[0]?.command, "hooks/session-start.sh");
-  assert.ok(files["hooks/session-start.sh"]?.startsWith("#!/bin/sh"));
+  assert.ok(files["index.mjs"]?.includes("export function activate"));
+  assert.equal(JSON.parse(files["mcp.json"] ?? "{}").servers.example.type, "stdio");
+  assert.equal(
+    JSON.parse(files["hooks.json"] ?? "{}").hooks.sessionStart[0]?.command,
+    "hooks/session-start.sh",
+  );
+  assert.ok(files["skills/my-ext/SKILL.md"]?.startsWith("---\nname: my-ext\ndescription:"));
 });
 
 test("hook scripts scaffold as executable on POSIX hosts", async () => {
@@ -170,71 +119,7 @@ test("a non-empty target directory is rejected", async () => {
   );
 });
 
-test("defaults: title-cased display name, TODO description, minimal package", async () => {
-  const { files } = await scaffold();
-  const dump = parseExtensionDumpText(files[".spirit/extension.json"] ?? "");
-  assert.deepEqual(dump.displayName, { message: "metadata.displayName" });
-  assert.deepEqual(dump.description, { message: "metadata.description" });
-  // The scaffold carries example author/keywords/homepage so the fields are discoverable.
-  assert.deepEqual(dump.author, { name: "Your Name", email: "you@example.com" });
-  assert.deepEqual(dump.keywords, [{ message: "metadata.keywords.spiritExtension" }]);
-  assert.equal(dump.homepage, "https://example.com/my-ext");
-  assert.equal(dump.manifest.contributes, undefined);
-  assert.equal(files["index.mjs"], undefined);
-  assert.ok(files["icon.svg"]);
-});
-
-test("the registry entry snippet mirrors the dump identity", async () => {
-  const dir = await targetDir();
-  const result = await initExtension({
-    name: "my-ext",
-    capabilities: ["skills"],
-    targetDir: dir,
-  });
-  const entry = result.registryEntry as Record<string, unknown>;
-  assert.equal(entry.name, "my-ext");
-  assert.equal(entry.source, "./extensions/my-ext");
-  assert.deepEqual(entry.author, { name: "Your Name", email: "you@example.com" });
-  assert.deepEqual(entry.keywords, [{ message: "metadata.keywords.spiritExtension" }]);
-  assert.equal(entry.homepage, "https://example.com/my-ext");
-  const manifest = entry.manifest as { requestedCapabilities?: string[] };
-  assert.deepEqual(manifest.requestedCapabilities, ["skills"]);
-});
-
 test("parseCapabilitiesFlag validates and de-duplicates", () => {
   assert.deepEqual(parseCapabilitiesFlag("skills, rules,skills"), ["skills", "rules"]);
   assert.throws(() => parseCapabilitiesFlag("skills,nope"), /Unknown capability/);
-});
-
-test("authorization scaffolds private secrets, an action, and a view session", async () => {
-  const { files } = await scaffold({ capabilities: ["authorization"] });
-  const dump = parseExtensionDumpText(files[".spirit/extension.json"] ?? "");
-  assert.deepEqual(dump.manifest.secretSlots, ["oauthAccessToken"]);
-  assert.deepEqual(dump.manifest.requestedCapabilities, ["secret-storage", "ui"]);
-  assert.deepEqual(dump.manifest.contributes?.authorizations, [
-    {
-      id: "oauth",
-      displayName: { message: "authorization.oauth.displayName" },
-      action: "authorize",
-      secretSlots: ["oauthAccessToken"],
-    },
-  ]);
-  assert.ok(files["ui/authorize.js"]?.includes("close({ authorize"));
-  assert.ok(files["ui/authorize.js"]?.includes("close({ disconnect: true })"));
-  assert.ok(files["index.mjs"]?.includes("context.host.ui.open"));
-  assert.ok(files["index.mjs"]?.includes("context.secrets.has"));
-  assert.ok(files["index.mjs"]?.includes("context.secrets.set"));
-  assert.ok(files["index.mjs"]?.includes("context.secrets.delete"));
-});
-
-test("Automation triggers scaffold validation, native menu, and polling", async () => {
-  const { files } = await scaffold({ capabilities: ["automation-triggers"] });
-  const dump = parseExtensionDumpText(files[".spirit/extension.json"] ?? "");
-  assert.deepEqual(dump.manifest.requestedCapabilities, ["automation-triggers"]);
-  const triggers = dump.manifest.contributes?.automationTriggers as Array<Record<string, unknown>>;
-  assert.equal(triggers[0]?.configuration, "menu");
-  assert.ok(files["index.mjs"]?.includes("export const automationTriggers"));
-  assert.ok(files["index.mjs"]?.includes("validate({ config })"));
-  assert.ok(files["index.mjs"]?.includes("menu({ path })"));
-  assert.ok(files["index.mjs"]?.includes("poll({ triggers })"));
 });

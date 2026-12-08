@@ -5,40 +5,41 @@ import { McpConfigError } from "../mcp/errors.js";
 import { parseLazyToolGatewayArguments } from "./parse.js";
 import { TOOL_CALL_TOOL_NAME } from "./definitions.js";
 
-test("parseLazyToolGatewayArguments parses MCP call requests", () => {
-  const parsed = parseLazyToolGatewayArguments(
-    TOOL_CALL_TOOL_NAME,
-    JSON.stringify({
+test("parseLazyToolGatewayArguments parses MCP and built-in call requests", () => {
+  assert.deepEqual(
+    parseLazyToolGatewayArguments(
+      TOOL_CALL_TOOL_NAME,
+      JSON.stringify({
+        provider: "mcp",
+        server: "github",
+        tool: "create_issue",
+        arguments: { title: "Bug" },
+      }),
+    ),
+    {
       provider: "mcp",
       server: "github",
       tool: "create_issue",
       arguments: { title: "Bug" },
-    }),
+    },
   );
-  assert.deepEqual(parsed, {
-    provider: "mcp",
-    server: "github",
-    tool: "create_issue",
-    arguments: { title: "Bug" },
-  });
-});
-
-test("parseLazyToolGatewayArguments parses built-in call requests", () => {
-  const parsed = parseLazyToolGatewayArguments(
-    TOOL_CALL_TOOL_NAME,
-    JSON.stringify({
+  assert.deepEqual(
+    parseLazyToolGatewayArguments(
+      TOOL_CALL_TOOL_NAME,
+      JSON.stringify({
+        provider: "built-in",
+        server: "desktop",
+        tool: "create_automation",
+        arguments: { overview: "Daily summary." },
+      }),
+    ),
+    {
       provider: "built-in",
       server: "desktop",
       tool: "create_automation",
       arguments: { overview: "Daily summary." },
-    }),
+    },
   );
-  assert.deepEqual(parsed, {
-    provider: "built-in",
-    server: "desktop",
-    tool: "create_automation",
-    arguments: { overview: "Daily summary." },
-  });
 });
 
 test("parseLazyToolGatewayArguments rejects unknown tool names and unsupported providers", () => {

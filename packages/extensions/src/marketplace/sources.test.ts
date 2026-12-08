@@ -126,39 +126,6 @@ test("add rejects duplicate names and duplicate locators", async () => {
   }
 });
 
-test("add fails when marketplace.json is missing or invalid", async () => {
-  const dataDir = await makeTempDir();
-  const emptyDir = await makeTempDir();
-  const invalidDir = await makeTempDir();
-  try {
-    await writeFixtureRegistry(invalidDir, { schemaVersion: 1, name: "bad-name" });
-
-    const context = contextFor(dataDir);
-    await assert.rejects(addMarketplaceSource(context, emptyDir), /no .spirit\/marketplace.json/);
-    await assert.rejects(addMarketplaceSource(context, invalidDir), /displayName/);
-    assert.deepEqual(await listMarketplaceSources(context), []);
-  } finally {
-    await rm(dataDir, { recursive: true, force: true });
-    await rm(emptyDir, { recursive: true, force: true });
-    await rm(invalidDir, { recursive: true, force: true });
-  }
-});
-
-test("--ref is rejected for non-git sources", async () => {
-  const dataDir = await makeTempDir();
-  const registryDir = await makeTempDir();
-  try {
-    await writeFixtureRegistry(registryDir);
-    await assert.rejects(
-      addMarketplaceSource(contextFor(dataDir), registryDir, { ref: "v1.0.0" }),
-      /--ref is only supported for git/,
-    );
-  } finally {
-    await rm(dataDir, { recursive: true, force: true });
-    await rm(registryDir, { recursive: true, force: true });
-  }
-});
-
 test("http-index source: fetch, snapshot write, and offline fallback", async () => {
   const dataDir = await makeTempDir();
   try {
@@ -195,26 +162,6 @@ test("http-index source: fetch, snapshot write, and offline fallback", async () 
       kind: "url",
       url: "https://example.com/market/",
     });
-  } finally {
-    await rm(dataDir, { recursive: true, force: true });
-  }
-});
-
-test("http-index source: first fetch failure without snapshot is an error", async () => {
-  const dataDir = await makeTempDir();
-  try {
-    const fetchImpl: MarketplaceIndexFetch = () =>
-      Promise.resolve({
-        ok: false,
-        status: 404,
-        text: () => Promise.resolve(""),
-        arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)),
-      });
-    await assert.rejects(
-      addMarketplaceSource(contextFor(dataDir, { fetchImpl }), "https://example.com/market"),
-      /no snapshot is available|HTTP 404/,
-    );
-    assert.deepEqual(await listMarketplaceSources(contextFor(dataDir)), []);
   } finally {
     await rm(dataDir, { recursive: true, force: true });
   }

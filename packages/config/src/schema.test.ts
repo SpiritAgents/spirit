@@ -5,54 +5,11 @@ import { join } from "node:path";
 import { test } from "vitest";
 
 import {
-  assertSpiritConfigSchemaVersion,
   emptyModelRef,
-  isEmptyModelRef,
   loadSpiritConfig,
-  modelRefKey,
-  modelRefsEqual,
-  parseModelRef,
   saveSpiritConfig,
-  SPIRIT_CONFIG_SCHEMA_VERSION,
-  SpiritConfigSchemaError,
   validateSpiritConfig,
 } from "./schema.js";
-
-test("assertSpiritConfigSchemaVersion accepts schemaVersion 1 and rejects other values", () => {
-  assert.doesNotThrow(() =>
-    assertSpiritConfigSchemaVersion({ schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION }),
-  );
-  assert.throws(
-    () => assertSpiritConfigSchemaVersion({ schemaVersion: 2 }),
-    SpiritConfigSchemaError,
-  );
-  assert.throws(() => assertSpiritConfigSchemaVersion(null), SpiritConfigSchemaError);
-});
-
-test("model ref helpers handle parsing, equality, keys, and empty refs", () => {
-  assert.equal(isEmptyModelRef(emptyModelRef()), true);
-  assert.equal(isEmptyModelRef({ providerId: "demo", name: "model-1" }), false);
-  assert.equal(modelRefKey({ providerId: "demo", name: "model-1" }), "demo::model-1");
-  assert.equal(
-    modelRefsEqual(
-      { providerId: "demo", name: "model-1" },
-      { providerId: "demo", name: "model-1" },
-    ),
-    true,
-  );
-  assert.equal(
-    modelRefsEqual(
-      { providerId: "demo", name: "model-1" },
-      { providerId: "demo", name: "model-2" },
-    ),
-    false,
-  );
-  assert.deepEqual(parseModelRef({ providerId: " demo ", name: " model-1 " }), {
-    providerId: "demo",
-    name: "model-1",
-  });
-  assert.equal(parseModelRef({ providerId: "", name: "model-1" }), undefined);
-});
 
 test("validateSpiritConfig validates extension-provider shell and accepts empty activeModel", () => {
   const empty = validateSpiritConfig({

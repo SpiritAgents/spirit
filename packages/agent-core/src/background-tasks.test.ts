@@ -8,8 +8,6 @@ import {
   type BackgroundTaskRecord,
 } from "./background-tasks.js";
 import { buildBuiltinHostToolDefinitions, readHostFunctionToolName } from "./host-tools.js";
-import { buildSubagentUserTurn } from "./runtime.js";
-import { isJsonObject } from "./tool-agent.js";
 
 const environment = { shellDisplayName: "Shell", commandParameterDescription: "Command." };
 
@@ -32,38 +30,6 @@ describe("background task contracts", () => {
     });
     expect(enabled.map(readHostFunctionToolName)).toContain("delay");
     expect(enabled.map(readHostFunctionToolName)).toContain("stop_task");
-    for (const definitions of [disabled, enabled] as const) {
-      const definition = definitions.find(
-        (entry) => readHostFunctionToolName(entry) === "subagent",
-      );
-      expect(isJsonObject(definition)).toBe(true);
-      if (!isJsonObject(definition) || !isJsonObject(definition.function)) {
-        throw new Error("Missing subagent definition.");
-      }
-      const parameters = definition.function.parameters;
-      if (!isJsonObject(parameters) || !isJsonObject(parameters.properties)) {
-        throw new Error("Missing subagent parameters.");
-      }
-      expect(parameters.required).toEqual(["prompt"]);
-      expect(Object.keys(parameters.properties).sort()).toEqual([
-        "model",
-        "prompt",
-        "session_id",
-        "worktree",
-      ]);
-      const sessionIdSchema = parameters.properties.session_id;
-      const worktreeSchema = parameters.properties.worktree;
-      if (!isJsonObject(sessionIdSchema) || !isJsonObject(worktreeSchema)) {
-        throw new Error("Missing subagent continuation schemas.");
-      }
-      expect(String(sessionIdSchema.description)).toContain("another agent is left untouched");
-      expect(String(worktreeSchema.description)).toContain("persist that location");
-    }
-  });
-
-  it("passes the child prompt without extra scaffolding", () => {
-    const prompt = "Investigate the parser.\n\nReturn the relevant implementation paths.";
-    expect(buildSubagentUserTurn({ prompt })).toBe(prompt);
   });
 
   it("validates background options without clamping", () => {

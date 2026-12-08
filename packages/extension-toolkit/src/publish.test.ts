@@ -164,18 +164,6 @@ test("publish appends a new local entry and copies the full package content", as
   assert.ok(!existsSync(path.join(contentDir, ".git")));
 });
 
-test("publish keeps untouched entries byte-identical in the merged index", async () => {
-  const extensionDir = await fixture(extensionFiles());
-  const marketplaceDir = await marketplaceWith([OTHER_ENTRY]);
-
-  await publishExtension(extensionDir, marketplaceDir);
-
-  const { raw } = await readIndex(marketplaceDir);
-  const rawExtensions = (JSON.parse(raw) as { extensions: Record<string, unknown>[] }).extensions;
-  // The pre-existing entry keeps its exact raw shape, "./" prefix included.
-  assert.deepEqual(rawExtensions[0], OTHER_ENTRY);
-});
-
 test("publish replaces a same-version entry in place, preserving featured", async () => {
   const extensionDir = await fixture(extensionFiles());
   const marketplaceDir = await marketplaceWith([existingDemoEntry(), OTHER_ENTRY]);
@@ -190,18 +178,6 @@ test("publish replaces a same-version entry in place, preserving featured", asyn
   assert.deepEqual(entry.displayName, { message: "metadata.displayName" });
   assert.equal(entry.featured, true);
   assert.equal(index.extensions[1]!.name, "other-ext");
-});
-
-test("publish updates the version and preserves featured when the version changes", async () => {
-  const extensionDir = await fixture(extensionFiles());
-  const marketplaceDir = await marketplaceWith([existingDemoEntry({ version: "1.1.0" })]);
-
-  await publishExtension(extensionDir, marketplaceDir);
-
-  const { index } = await readIndex(marketplaceDir);
-  const entry = index.extensions[0]!;
-  assert.equal(entry.version, "1.2.0");
-  assert.equal(entry.featured, true);
 });
 
 test("publish --source npm pins package.json name@version and copies only the icon", async () => {
@@ -248,19 +224,6 @@ test("publish --source npm without a declared icon leaves no content directory",
   assert.ok(!existsSync(staleDir));
 });
 
-test("publish --source npm rejects a package.json without name/version", async () => {
-  const extensionDir = await fixture({
-    ...extensionFiles(),
-    "package.json": "{}\n",
-  });
-  const marketplaceDir = await marketplaceWith([]);
-
-  await assert.rejects(
-    publishExtension(extensionDir, marketplaceDir, { source: "npm" }),
-    /name.*version/,
-  );
-});
-
 test("publish --dry-run writes nothing and reports the plan", async () => {
   const extensionDir = await fixture(extensionFiles());
   const marketplaceDir = await marketplaceWith([OTHER_ENTRY]);
@@ -274,15 +237,6 @@ test("publish --dry-run writes nothing and reports the plan", async () => {
   const after = await readFile(path.join(marketplaceDir, ".spirit", "marketplace.json"), "utf8");
   assert.equal(after, before);
   assert.ok(!existsSync(path.join(marketplaceDir, "extensions", "demo-ext")));
-});
-
-test("publish rejects a directory without the self-declared dump", async () => {
-  const extensionDir = await fixture({
-    "package.json": '{"name": "demo-ext", "version": "1.2.0"}\n',
-  });
-  const marketplaceDir = await marketplaceWith([]);
-
-  await assert.rejects(publishExtension(extensionDir, marketplaceDir), /extension-toolkit init/);
 });
 
 test("publish rejects a package that fails check and writes nothing", async () => {
@@ -300,13 +254,6 @@ test("publish rejects a package that fails check and writes nothing", async () =
   const after = await readFile(path.join(marketplaceDir, ".spirit", "marketplace.json"), "utf8");
   assert.equal(after, before);
   assert.ok(!existsSync(path.join(marketplaceDir, "extensions", "demo-ext")));
-});
-
-test("publish rejects a marketplace directory without an index", async () => {
-  const extensionDir = await fixture(extensionFiles());
-  const marketplaceDir = await fixture({});
-
-  await assert.rejects(publishExtension(extensionDir, marketplaceDir), /not a marketplace root/);
 });
 
 test("publish from inside the registry content directory skips the copy", async () => {

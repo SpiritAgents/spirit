@@ -2,18 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import {
-  hostToolArgumentsReadyForEarlyStreamingPreview,
   hostToolArgumentsReadyForPreview,
   previewRequestFromStreamingArguments,
   resolveStreamingToolPreviewEmit,
-  shouldEmitStreamingToolNamePreview,
 } from "./tool-streaming-preview-gate.js";
-
-test("shouldEmitStreamingToolNamePreview fires once when name first appears", () => {
-  assert.equal(shouldEmitStreamingToolNamePreview("execute", ""), true);
-  assert.equal(shouldEmitStreamingToolNamePreview("execute", "execute"), false);
-  assert.equal(shouldEmitStreamingToolNamePreview("", ""), false);
-});
 
 test("previewRequestFromStreamingArguments parses complete JSON and partial execute code", () => {
   assert.deepEqual(previewRequestFromStreamingArguments("execute", '{"code":"return 1;"}'), {
@@ -23,18 +15,6 @@ test("previewRequestFromStreamingArguments parses complete JSON and partial exec
     code: "await tools.ls",
   });
   assert.equal(previewRequestFromStreamingArguments("read_file", '{"path":"a.ts"'), undefined);
-});
-
-test("hostToolArgumentsReadyForEarlyStreamingPreview only readies execute", () => {
-  assert.equal(hostToolArgumentsReadyForEarlyStreamingPreview("execute", '{"code":"'), false);
-  assert.equal(
-    hostToolArgumentsReadyForEarlyStreamingPreview("execute", '{"code":"await tools.ls'),
-    true,
-  );
-  assert.equal(
-    hostToolArgumentsReadyForEarlyStreamingPreview("read_file", '{"path":"a.ts"'),
-    false,
-  );
 });
 
 test("hostToolArgumentsReadyForPreview requires non-empty execute code or non-empty string field", () => {

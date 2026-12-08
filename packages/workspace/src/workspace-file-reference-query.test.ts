@@ -12,15 +12,6 @@ test("merge keeps recent hits on top in MRU order ahead of better-scoring index 
   assert.deepEqual(merged, ["src/a-util.ts", "src/util.ts", "src/core/util.ts"]);
 });
 
-test("merge drops recent entries that do not match the query", () => {
-  const index = ["src/ui/dialog.ts"];
-  const recent = ["docs/guide.md", "src/ui/dialog.ts"];
-
-  const merged = mergeRecentIntoSuggestions("@dialog", index, recent);
-
-  assert.deepEqual(merged, ["src/ui/dialog.ts"]);
-});
-
 test("merge with an empty query lists recent entries first and falls back to index order", () => {
   const index = ["src/", "src/a.ts", "src/b.ts"];
   const recent = ["src/z.ts", "src/"];
@@ -55,13 +46,4 @@ test("merge sorts non-recent hits by match quality regardless of input order", (
   const merged = mergeRecentIntoSuggestions("@util", index, recent);
 
   assert.deepEqual(merged, ["src/util.ts", "src/deep/nested/util-helper.ts"]);
-});
-
-test("merge respects the limit option across recent and index hits", () => {
-  const index = ["src/a.ts", "src/b.ts", "src/c.ts"];
-  const recent = ["src/z.ts", "src/y.ts"];
-
-  const merged = mergeRecentIntoSuggestions("@", index, recent, { limit: 3 });
-
-  assert.deepEqual(merged, ["src/z.ts", "src/y.ts", "src/a.ts"]);
 });

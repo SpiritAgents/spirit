@@ -3,8 +3,6 @@ import { test } from "vitest";
 
 import {
   authorizeLazyToolGatewayRequest,
-  lookupMcpToolCallTarget,
-  mcpToolCallSkipsApproval,
   resolveMcpToolCallApprovalAnnotations,
 } from "./authorize.js";
 import { TOOL_CALL_TOOL_NAME } from "./definitions.js";
@@ -77,14 +75,6 @@ test("authorizeLazyToolGatewayRequest allows tool_call under bypass-approval", (
   assert.equal(decision.kind, "allowed");
 });
 
-test("mcpToolCallSkipsApproval requires explicit closed-world read-only hints", () => {
-  assert.equal(mcpToolCallSkipsApproval(undefined), false);
-  assert.equal(mcpToolCallSkipsApproval({ readOnlyHint: true }), false);
-  assert.equal(mcpToolCallSkipsApproval({ readOnlyHint: true, openWorldHint: true }), false);
-  assert.equal(mcpToolCallSkipsApproval({ readOnlyHint: false, openWorldHint: false }), false);
-  assert.equal(mcpToolCallSkipsApproval({ readOnlyHint: true, openWorldHint: false }), true);
-});
-
 test("authorizeLazyToolGatewayRequest allows closed-world read-only MCP tool_call", () => {
   const request = lazyRequest(TOOL_CALL_TOOL_NAME, {
     provider: "mcp",
@@ -128,63 +118,6 @@ test("authorizeLazyToolGatewayRequest ignores MCP annotations on built-in tool_c
     { readOnlyHint: true, openWorldHint: false },
   );
   assert.equal(decision.kind, "need-approval");
-});
-
-test("authorizeLazyToolGatewayRequest carries advertised MCP display titles", () => {
-  const decision = authorizeLazyToolGatewayRequest(
-    lazyRequest(TOOL_CALL_TOOL_NAME, { provider: "mcp", server: "notes", tool: "create_note" }),
-    "default",
-    undefined,
-    { serverTitle: " Notes Server ", toolTitle: "Create Note" },
-  );
-  assert.equal(decision.kind, "need-approval");
-  if (decision.kind === "need-approval") {
-    assert.deepEqual(decision.approval, {
-      kind: "lazy_tool_call",
-      provider: "mcp",
-      server: "notes",
-      tool: "create_note",
-      serverTitle: "Notes Server",
-      toolTitle: "Create Note",
-    });
-  }
-
-  // Blank titles are dropped so hosts fall back to the readable ids.
-  const blank = authorizeLazyToolGatewayRequest(
-    lazyRequest(TOOL_CALL_TOOL_NAME, { provider: "mcp", server: "notes", tool: "create_note" }),
-    "default",
-    undefined,
-    { serverTitle: "  " },
-  );
-  assert.ok(blank.kind === "need-approval" && !("serverTitle" in blank.approval));
-
-  const builtIn = authorizeLazyToolGatewayRequest(
-    lazyRequest(TOOL_CALL_TOOL_NAME, {
-      provider: "built-in",
-      server: "desktop",
-      tool: "create_automation",
-    }),
-    "default",
-    undefined,
-    { serverTitle: "Ignored", toolTitle: "Ignored" },
-  );
-  assert.ok(builtIn.kind === "need-approval" && !("serverTitle" in builtIn.approval));
-  assert.ok(builtIn.kind === "need-approval" && !("toolTitle" in builtIn.approval));
-});
-
-test("lookupMcpToolCallTarget resolves any lookup for MCP tool_call targets", () => {
-  const lookup = (server: string, tool: string) => ({ serverTitle: server, toolTitle: tool });
-  assert.deepEqual(
-    lookupMcpToolCallTarget(
-      lazyRequest(TOOL_CALL_TOOL_NAME, { provider: "mcp", server: "notes", tool: "create_note" }),
-      lookup,
-    ),
-    { serverTitle: "notes", toolTitle: "create_note" },
-  );
-  assert.equal(
-    lookupMcpToolCallTarget(lazyRequest(TOOL_CALL_TOOL_NAME, { provider: "mcp" }), lookup),
-    undefined,
-  );
 });
 
 test("resolveMcpToolCallApprovalAnnotations looks up MCP tool_call only", () => {

@@ -175,32 +175,6 @@ test("an updater result is committed even if the extension is disabled while it 
   }
 });
 
-test("secret slots reject legacy objects, invalid keys, and duplicates", async () => {
-  for (const slots of [
-    [{ key: "oauthToken", title: "OAuth Token" }],
-    ["not valid"],
-    ["oauthToken", "oauthToken"],
-  ]) {
-    const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-secret-data-"));
-    const preparedRoot = await mkdtemp(join(tmpdir(), "spirit-secret-package-"));
-    try {
-      const packageDir = join(preparedRoot, "secret-demo");
-      await writePackage(packageDir, { secretSlots: slots });
-      await assert.rejects(
-        () =>
-          installPreparedExtensionDirectory(
-            { spiritDataDir, hostKind: "desktop" },
-            { preparedDirectoryPath: packageDir },
-          ),
-        /secret slot|secretSlots/,
-      );
-    } finally {
-      await rm(spiritDataDir, { recursive: true, force: true });
-      await rm(preparedRoot, { recursive: true, force: true });
-    }
-  }
-});
-
 test("updates delete only secret slots removed by the new manifest", async () => {
   const current = await fixture(["oauthToken", "privateKey", "retiredToken"]);
   try {

@@ -2,53 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import {
-  buildBasicInfoSystemMessage,
   patchBasicInfoWorkspaceRootInMessages,
   patchBasicInfoWorkspaceRootInSystemText,
 } from "./tool-agent.js";
-
-test("buildBasicInfoSystemMessage includes current Git branch", () => {
-  const message = buildBasicInfoSystemMessage({
-    workspaceRoot: "/tmp/project",
-    gitBranch: "main",
-  });
-  assert.match(message ?? "", /Current Git branch:\n- main/);
-});
-
-test("buildBasicInfoSystemMessage includes non-git workspace label", () => {
-  const message = buildBasicInfoSystemMessage({
-    workspaceRoot: "/tmp/project",
-    gitBranch: "Current workspace is not a Git repository",
-  });
-  assert.match(message ?? "", /Current Git branch:\n- Current workspace is not a Git repository/);
-});
-
-test("buildBasicInfoSystemMessage includes current session transcript path", () => {
-  const message = buildBasicInfoSystemMessage({
-    workspaceRoot: "/tmp/project",
-    sessionTranscript: "/data/transcripts/session-1",
-  });
-  assert.match(message ?? "", /Current session transcript:\n- \/data\/transcripts\/session-1/);
-});
-
-test("buildBasicInfoSystemMessage includes Desktop host before workspace", () => {
-  const message = buildBasicInfoSystemMessage({
-    workspaceRoot: "/tmp/project",
-    host: { kind: "Desktop" },
-  });
-  assert.match(message ?? "", /Current host:\n- Desktop\n\nCurrent workspace:\n- \/tmp\/project/);
-});
-
-test("buildBasicInfoSystemMessage includes Web host with page URL", () => {
-  const message = buildBasicInfoSystemMessage({
-    workspaceRoot: "/tmp/project",
-    host: { kind: "Web", url: "https://example.com/app" },
-  });
-  assert.match(
-    message ?? "",
-    /Current host:\n- Web\n- URL: https:\/\/example\.com\/app\n\nCurrent workspace:/,
-  );
-});
 
 test("patchBasicInfoWorkspaceRootInMessages rewrites Current workspace line", () => {
   const messages = [

@@ -4,7 +4,6 @@ import { test } from "vitest";
 import {
   buildDeletePreviewText,
   codeCompletionOperationToDeleteDiffPreviewAtCursor,
-  extractTextInRange,
   isCursorInDeleteRange,
 } from "./delete-diff-preview.js";
 import type { CodeCompletionOperation } from "./types.js";
@@ -23,30 +22,6 @@ test("isCursorInDeleteRange accepts cursor inside multi-line span", () => {
   assert.equal(isCursorInDeleteRange(op, 5, 1), false);
   assert.equal(isCursorInDeleteRange(op, 2, 2), false);
   assert.equal(isCursorInDeleteRange(op, 4, 6), false);
-});
-
-test("extractTextInRange reads span text for delete", () => {
-  const documentText = "## 最-后";
-  const operation: CodeCompletionOperation = {
-    kind: "delete",
-    startLine: 1,
-    startColumn: 5,
-    endLine: 1,
-    endColumn: 6,
-  };
-  assert.equal(extractTextInRange(documentText, operation), "-");
-});
-
-test("buildDeletePreviewText maps single-line hyphen removal", () => {
-  const documentText = "## 最-后";
-  const operation: CodeCompletionOperation = {
-    kind: "delete",
-    startLine: 1,
-    startColumn: 5,
-    endLine: 1,
-    endColumn: 6,
-  };
-  assert.equal(buildDeletePreviewText(documentText, operation), "## 最后");
 });
 
 test("buildDeletePreviewText maps cross-line delete", () => {

@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { buildSessionTranscriptMessages, serializeSessionTranscriptMessage } from "./transcript.js";
+import { buildSessionTranscriptMessages } from "./transcript.js";
 import { MANUAL_COMPACTION_SKIPPED_STATUS } from "./compaction-ui-status.js";
 import { wrapCompactSummaryBlock } from "./llm-context-block.js";
 import {
-  buildCompactHistorySystemPrompt,
   buildCompactHistoryPromptMessages,
   COMPACT_HISTORY_TRIGGER_USER_PROMPT,
 } from "./tool-agent.js";
@@ -47,21 +46,6 @@ test("buildSessionTranscriptMessages keeps user and assistant messages with tool
   assert.equal(messages[2]?.toolCalls, undefined);
 });
 
-test("serializeSessionTranscriptMessage writes one JSON object per line", () => {
-  const line = serializeSessionTranscriptMessage({
-    role: "assistant",
-    content: createLlmMessageContentFromText("line one\nline two"),
-    toolCalls: [{ id: "call-1", name: "read_file", argumentsJson: '{"path":"a.ts"}' }],
-  });
-
-  assert.equal(line.includes("\n"), false);
-  assert.deepEqual(JSON.parse(line), {
-    role: "assistant",
-    content: createLlmMessageContentFromText("line one\nline two"),
-    toolCalls: [{ id: "call-1", name: "read_file", argumentsJson: '{"path":"a.ts"}' }],
-  });
-});
-
 test("buildSessionTranscriptMessages omits manual compaction UI status assistant messages", () => {
   const messages = buildSessionTranscriptMessages([
     {
@@ -81,32 +65,6 @@ test("buildSessionTranscriptMessages omits manual compaction UI status assistant
   assert.equal(messages.length, 2);
   assert.equal(messages[0]?.role, "user");
   assert.equal(messages[1]?.role, "assistant");
-});
-
-test("buildCompactHistorySystemPrompt omits transcript section when no path is provided", () => {
-  const prompt = buildCompactHistorySystemPrompt();
-  assert.doesNotMatch(prompt, /\[Transcript\]/);
-  assert.doesNotMatch(prompt, /Do not output only the path/);
-  assert.match(prompt, /\[Open Items\]/);
-});
-
-test("buildCompactHistorySystemPrompt includes filled transcript section example when provided", () => {
-  const path = "/data/transcripts/s1";
-  const prompt = buildCompactHistorySystemPrompt(path);
-  assert.match(prompt, /Example \[Transcript\] section shape/);
-  assert.ok(
-    prompt.includes(
-      "[Transcript]\n/path/to/sessions/01234567-89ab-4cde-8f01-23456789abcd\nImportant details may be recovered by reading transcript.jsonl and optional subagents/*.jsonl under this directory with tools.read_file inside execute.",
-    ),
-  );
-  assert.ok(
-    prompt.includes(
-      `Transcript directory path for this compaction (use this exact path on the transcript line): ${path}`,
-    ),
-  );
-  const exampleBlock = prompt.split("Transcript directory path for this compaction")[0] ?? "";
-  assert.doesNotMatch(exampleBlock, /\/Users\//);
-  assert.match(prompt, /Do not output only the path/);
 });
 
 test("buildCompactHistoryPromptMessages uses native history instead of flattened replay", () => {

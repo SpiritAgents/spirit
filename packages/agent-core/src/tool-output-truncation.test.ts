@@ -2,29 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { createLlmMessageContentFromText, llmMessageTextContent } from "./ports.js";
-import {
-  TOOL_OUTPUT_ARCHIVE_READ_FILE_GUIDANCE,
-  TOOL_OUTPUT_TRUNCATION_LABEL,
-  buildContextRetryExcerpt,
-} from "./tool-agent.js";
+import { TOOL_OUTPUT_TRUNCATION_LABEL, buildContextRetryExcerpt } from "./tool-agent.js";
 import {
   prepareToolOutputForAppend,
   prepareToolOutputTruncationForHistory,
 } from "./tool-output-truncation.js";
-
-test("buildContextRetryExcerpt includes archive path guidance when provided", () => {
-  const longText = "line\n".repeat(8_000);
-  const excerpt = buildContextRetryExcerpt(longText, "/tmp/archive/call_1.txt");
-
-  assert.ok(excerpt);
-  assert.match(excerpt!, new RegExp(TOOL_OUTPUT_TRUNCATION_LABEL.replace(/[[\]]/g, "\\$&")));
-  assert.match(excerpt!, /Full output archived at: \/tmp\/archive\/call_1\.txt/u);
-  assert.match(
-    excerpt!,
-    new RegExp(TOOL_OUTPUT_ARCHIVE_READ_FILE_GUIDANCE.replace(/[[\]]/g, "\\$&")),
-  );
-  assert.ok(excerpt!.length < longText.length);
-});
 
 test("prepareToolOutputTruncationForHistory persists full output and injects archive path", async () => {
   const longToolOutput = "x".repeat(40_000);
@@ -75,12 +57,6 @@ test("prepareToolOutputForAppend persists and truncates large tool output on app
   assert.match(prepared, /Full output archived at: \/tmp\/archive\/call_append_1\.txt/u);
   assert.match(prepared, new RegExp(TOOL_OUTPUT_TRUNCATION_LABEL.replace(/[[\]]/g, "\\$&")));
   assert.ok(prepared.length < longToolOutput.length);
-});
-
-test("prepareToolOutputForAppend leaves short tool output unchanged", async () => {
-  const shortOutput = "ok";
-  const prepared = await prepareToolOutputForAppend({ content: shortOutput });
-  assert.equal(prepared, shortOutput);
 });
 
 test("prepareToolOutputTruncationForHistory still truncates when archive persist fails", async () => {

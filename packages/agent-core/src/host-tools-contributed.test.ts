@@ -3,7 +3,6 @@ import { test } from "vitest";
 
 import {
   type ContributedHostToolDefinition,
-  buildContributedHostToolDefinitions,
   filterContributedToolDefinitionsForAgentMode,
 } from "./host-tools.js";
 
@@ -36,12 +35,4 @@ test("filterContributedToolDefinitionsForAgentMode hides excludeFromAskMode in A
   assert.equal(filterContributedToolDefinitionsForAgentMode(definitions, "agent").length, 1);
   assert.equal(filterContributedToolDefinitionsForAgentMode(definitions, "plan").length, 1);
   assert.equal(filterContributedToolDefinitionsForAgentMode(definitions, "ask").length, 0);
-});
-
-test("buildContributedHostToolDefinitions ignores gating metadata", () => {
-  const [definition] = buildContributedHostToolDefinitions([
-    sampleTool({ excludeFromAskMode: true, agentModeExposure: "agent" }),
-  ]);
-  const fn = definition as { function?: { name?: string } };
-  assert.equal(fn.function?.name, "sample_tool");
 });

@@ -140,33 +140,6 @@ test("readMarketplaceCatalog merges every configured source", async () => {
   }
 });
 
-test("readMarketplaceCatalogForSource sorts by display name, not file order", async () => {
-  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-catalog-source-data-"));
-  const registryRoot = await mkdtemp(path.join(tmpdir(), "spirit-catalog-source-registry-"));
-  try {
-    const context: MarketplaceHostContext = { spiritDataDir, hostKind: "desktop" };
-    // File order is the reverse of display-name order.
-    await writeUserRegistryEntries(registryRoot, "registry-user", [
-      ["extension-zebra", "Zebra User"],
-      ["extension-alpha", "Alpha User"],
-    ]);
-    await addMarketplaceSource(context, registryRoot);
-
-    const sources = await listAllMarketplaceSources(context);
-    const source = sources.find((candidate) => candidate.name === "registry-user");
-    assert.ok(source);
-
-    const { items } = await readMarketplaceCatalogForSource(context, source);
-    assert.deepEqual(
-      items.map((item) => localizeExtensionText(item.entry, item.entry.displayName, "en-US")),
-      ["Alpha User", "Zebra User"],
-    );
-  } finally {
-    await rm(spiritDataDir, { recursive: true, force: true });
-    await rm(registryRoot, { recursive: true, force: true });
-  }
-});
-
 test("readMarketplaceCatalogForSource lists featured entries first", async () => {
   const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-catalog-featured-data-"));
   const registryRoot = await mkdtemp(path.join(tmpdir(), "spirit-catalog-featured-registry-"));

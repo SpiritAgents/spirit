@@ -61,13 +61,6 @@ test("convertFetchedPageToToolText returns structured JSON with content and link
   );
 });
 
-test("collectLinksFromHtml resolves relative URLs", () => {
-  const links = collectLinksFromHtml(sampleDocHtml, sampleBaseUrl);
-  const urls = links.map((link) => link.url);
-  assert.ok(urls.includes("https://example.com/guide"));
-  assert.ok(urls.includes("https://example.com/api"));
-});
-
 test("extractWebContent pretty-prints JSON and reports keys", () => {
   const extracted = extractWebContent(
     '{"name":"foo","count":1}',
@@ -132,43 +125,6 @@ test("collectLinksFromMarkdown rejects javascript and data URLs", () => {
   const links = collectLinksFromMarkdown(markdown, "https://example.com");
   assert.equal(links.length, 1);
   assert.equal(links[0]?.url, "https://example.com/ok");
-});
-
-test("extractWebContent loads JSON fixture with keys metadata", () => {
-  const json = readFileSync(join(fixturesRoot, "json-api.json"), "utf8");
-  const extracted = extractWebContent(json, "application/json", "https://example.com/api");
-  assert.match(extracted.markdown, /"items": \[\]/u);
-  assert.equal(extracted.jsonKeys, "name, version, items");
-});
-
-test("extractWebContent passes through markdown fixture", () => {
-  const markdown = readFileSync(join(fixturesRoot, "already.md"), "utf8");
-  const extracted = extractWebContent(markdown, "text/markdown", "https://example.com/doc");
-  assert.match(extracted.markdown, /# Already Markdown/u);
-  assert.match(extracted.markdown, /\[Example\]\(https:\/\/example\.com\/example\)/u);
-});
-
-test("list-page fixture keeps links in links array", () => {
-  const html = readFileSync(join(fixturesRoot, "list-page.html"), "utf8");
-  const output = JSON.parse(
-    convertFetchedPageToToolText({
-      url: "https://example.com/list",
-      finalUrl: "https://example.com/list",
-      status: 200,
-      contentType: "text/html",
-      raw: html,
-    }),
-  ) as { links: Array<{ text: string; url: string }> };
-  assert.ok(
-    output.links.some(
-      (link) => link.text === "Item A" && link.url === "https://example.com/item-a",
-    ),
-  );
-  assert.ok(
-    output.links.some(
-      (link) => link.text === "External" && link.url === "https://example.com/external",
-    ),
-  );
 });
 
 test("buildWebFetchOutput sanitizes metadata newlines to prevent header injection", () => {

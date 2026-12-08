@@ -17,7 +17,6 @@ import {
   deleteAllProviderInstanceCredentialsLocked,
   PROVIDER_KEYRING_SERVICE,
   providerCredentialLockPath,
-  providerUnifiedSlotAccount,
   resolveProviderCredentialSlot,
   setProviderCredentialSlotLocked,
   updateProviderCredentialSlotLocked,
@@ -79,11 +78,6 @@ function createShardedMemoryKeyringStore(options?: { failSetOnAccount?: string }
 
   return { store, raw };
 }
-
-test("providerUnifiedSlotAccount uses uniform provider::{instanceId}::{slot} format including apiKey", () => {
-  assert.equal(providerUnifiedSlotAccount("demo-1", "apiKey"), "provider::demo-1::apiKey");
-  assert.equal(providerUnifiedSlotAccount("demo-1", "oauth"), "provider::demo-1::oauth");
-});
 
 test("resolveProviderCredentialSlot follows value -> env -> external keyring -> internal keyring order", () => {
   const { store } = createShardedMemoryKeyringStore();

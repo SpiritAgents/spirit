@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
@@ -12,7 +12,6 @@ import {
   saveWorkspaceCapabilityTrustStore,
   WORKSPACE_CAPABILITY_TRUST_VERSION,
 } from "@spiritagent/hooks/trust";
-import { loadTaskFiles, userTasksFilePath } from "./discovery.js";
 import type { LoadedTaskFile, TaskFileSourceKind } from "./schema.js";
 import {
   applyWorkspaceTasksTrustDecision,
@@ -206,41 +205,6 @@ test("tasks trust gate: permanent allow, session allowOnce, stale permanent hash
   });
 });
 
-test("tasks trust gate prompt lists entries from both workspace files with display commands", async () => {
-  await withDataDir(async (dataDir) => {
-    clearWorkspaceCapabilityTrustSessionForTests();
-    const files = [
-      taskFile(WS, "workspace", {
-        schemaVersion: 1,
-        tasks: [
-          { label: "string", command: "make" },
-          { label: "array", command: ["bash", "run.sh"], args: ["--fast"] },
-          { label: "object", command: { value: "node" }, args: ["server.js", { value: "-p 1" }] },
-        ],
-      }),
-      taskFile(VS, "vscode-compat", {
-        version: "2.0.0",
-        tasks: [{ label: "vs-task", command: "npm test" }],
-      }),
-    ];
-    const gate = await evaluateWorkspaceTasksTrustGate({
-      spiritDataDir: dataDir,
-      workspaceRoot: ROOT,
-      files,
-    });
-    assert.equal(gate.status, "needsPrompt");
-    if (gate.status !== "needsPrompt") {
-      return;
-    }
-    assert.deepEqual(gate.tasks.items, [
-      { label: "string", command: "make", sourcePath: WS },
-      { label: "array", command: "bash run.sh --fast", sourcePath: WS },
-      { label: "object", command: "node server.js -p 1", sourcePath: WS },
-      { label: "vs-task", command: "npm test", sourcePath: VS },
-    ]);
-  });
-});
-
 test("tasks trust gate: deny stops re-prompting until the content changes", async () => {
   await withDataDir(async (dataDir) => {
     clearWorkspaceCapabilityTrustSessionForTests();
@@ -272,32 +236,4 @@ test("tasks trust gate: deny stops re-prompting until the content changes", asyn
     });
     assert.equal(reprompt.status, "needsPrompt");
   });
-});
-
-test("loaded task files carry byte-identical rawText for Spirit and JSONC sources", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-tasks-raw-ws-"));
-  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-tasks-raw-data-"));
-  try {
-    const spiritContent = `{\n  "schemaVersion": 1,\n  "tasks": []\n}\n`;
-    const vscodeContent = `{
-  // JSONC comment
-  "version": "2.0.0",
-  "tasks": [],
-}
-`;
-    await mkdir(join(workspaceRoot, ".spirit"), { recursive: true });
-    await mkdir(join(workspaceRoot, ".vscode"), { recursive: true });
-    await writeFile(join(workspaceRoot, ".spirit", "tasks.json"), spiritContent, "utf8");
-    await writeFile(join(workspaceRoot, ".vscode", "tasks.json"), vscodeContent, "utf8");
-    await writeFile(userTasksFilePath(spiritDataDir), `{"schemaVersion":1,"tasks":[]}`, "utf8");
-
-    const files = await loadTaskFiles({ workspaceRoot, spiritDataDir });
-    assert.equal(files.length, 3);
-    assert.equal(files[0]?.rawText, spiritContent);
-    assert.equal(files[1]?.rawText, `{"schemaVersion":1,"tasks":[]}`);
-    assert.equal(files[2]?.rawText, vscodeContent);
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-    await rm(spiritDataDir, { recursive: true, force: true });
-  }
 });

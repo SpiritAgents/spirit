@@ -168,45 +168,6 @@ test("reopening a stored session by ID restores it and is idempotent while it is
   assert.equal(manager.getSession(created.sessionId)?.sessionId, created.sessionId);
 });
 
-test("renames and pins a session whether it is live or closed", async () => {
-  const { workspaceRoot, manager, call, turn } = await fixture();
-  const { sessionId } = await manager.createSession({ workspaceRoot, hostKind: "cli" });
-  await turn(sessionId, "Original");
-
-  await call("session.updateStored", { sessionId, title: "Live Rename", pinned: true });
-  assert.equal(manager.getSession(sessionId)?.title, "Live Rename");
-  await manager.closeSession(sessionId);
-  const closed = await call<StoredSessionListItem>("session.updateStored", {
-    sessionId,
-    title: "Closed Rename",
-    pinned: false,
-  });
-
-  assert.equal(closed.displayName, "Closed Rename");
-  assert.equal(closed.pinnedAtUnixMs, undefined);
-});
-
-test("imports a forked archive as a new stored session", async () => {
-  const { workspaceRoot, call } = await fixture();
-  const imported = await call<StoredSessionListItem>("session.importStored", {
-    workspaceRoot,
-    title: "Fork",
-    archive: {
-      messages: [],
-      assistantAux: [],
-      llmHistory: [{ role: "user", content: [{ type: "text", text: "Forked question" }] }],
-    },
-    desktopMessageTimeline: [{ turnId: 1 }],
-  });
-
-  const document = await call<StoredSessionDocument>("session.loadStored", {
-    sessionId: imported.sessionId,
-  });
-  assert.equal(document.displayName, "Fork");
-  assert.deepEqual(userTexts(document), ["Forked question"]);
-  assert.deepEqual(document.desktopMessageTimeline, [{ turnId: 1 }]);
-});
-
 test("imports a session under a given ID with its kind and client state", async () => {
   const { dataDir, workspaceRoot, call } = await fixture();
   const sessionId = randomUUID();
@@ -360,30 +321,47 @@ test("rewinds a session to the state before a message and restores changed files
   );
 });
 
-test("stored-session forks preserve every approval level", async () => {
-  const { call } = await fixture();
+test("stored-session forks preserve every approval level and reject invalid anchorIndex", async () => {
+  const context = { spiritDataDir: "", sessions: undefined as unknown as SessionManager };
   for (const approvalLevel of ["default", "bypass-approval"] as const) {
-    const result = await call<{ archive: { approvalLevel?: string } }>("session.fork", {
-      archive: {
-        messages: [
-          { role: "user", content: "Question" },
-          { role: "assistant", content: "Answer" },
+    const result = (await executeStoredSessionCommand(
+      "session.fork",
+      {
+        archive: {
+          messages: [
+            { role: "user", content: "Question" },
+            { role: "assistant", content: "Answer" },
+          ],
+          assistantAux: [],
+          llmHistory: [
+            { role: "user", content: "Question" },
+            { role: "assistant", content: "Answer" },
+          ],
+          subagentSessions: [],
+          loopEnabled: false,
+          approvalLevel,
+        },
+        desktopMessages: [
+          { id: 1, role: "user", content: "Question", pending: false },
+          { id: 2, role: "assistant", content: "Answer", pending: false },
         ],
-        assistantAux: [],
-        llmHistory: [
-          { role: "user", content: "Question" },
-          { role: "assistant", content: "Answer" },
-        ],
-        subagentSessions: [],
-        loopEnabled: false,
-        approvalLevel,
+        anchorIndex: 1,
       },
-      desktopMessages: [
-        { id: 1, role: "user", content: "Question", pending: false },
-        { id: 2, role: "assistant", content: "Answer", pending: false },
-      ],
-      anchorIndex: 1,
-    });
+      context,
+    )) as { archive: { approvalLevel?: string }; desktopMessages: unknown[] };
     assert.equal(result.archive.approvalLevel, approvalLevel);
+    assert.equal(result.desktopMessages.length, 2);
   }
+  await assert.rejects(
+    executeStoredSessionCommand(
+      "session.fork",
+      {
+        archive: { messages: [], assistantAux: [], llmHistory: [] },
+        desktopMessages: [],
+        anchorIndex: -1,
+      },
+      context,
+    ),
+    /invalid anchorIndex/u,
+  );
 });

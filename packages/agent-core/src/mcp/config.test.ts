@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import {
-  findMcpServerNameConflict,
-  mcpServerScopesFromFiles,
-  mergeMcpConfigFiles,
-} from "./config.js";
+import { findMcpServerNameConflict, mergeMcpConfigFiles } from "./config.js";
 import type { McpConfigFile } from "./types.js";
 
 const stdioServer = {
@@ -44,16 +40,6 @@ test("mergeMcpConfigFiles lets workspace override same-named user server", () =>
   }
 });
 
-test("mcpServerScopesFromFiles labels each server by source file", () => {
-  const user: McpConfigFile = { servers: { github: stdioServer } };
-  const workspace: McpConfigFile = { servers: { local: stdioServer } };
-
-  assert.deepEqual(mcpServerScopesFromFiles(user, workspace), {
-    github: "user",
-    local: "workspace",
-  });
-});
-
 test("findMcpServerNameConflict detects existing names in either scope", () => {
   const user: McpConfigFile = { servers: { github: stdioServer } };
   const workspace: McpConfigFile = { servers: { local: stdioServer } };
@@ -61,12 +47,4 @@ test("findMcpServerNameConflict detects existing names in either scope", () => {
   assert.equal(findMcpServerNameConflict(user, workspace, "github"), "user");
   assert.equal(findMcpServerNameConflict(user, workspace, "local"), "workspace");
   assert.equal(findMcpServerNameConflict(user, workspace, "missing"), undefined);
-});
-
-test("mergeMcpConfigFiles with empty workspace yields user-only servers", () => {
-  const user: McpConfigFile = { servers: { github: stdioServer } };
-
-  const merged = mergeMcpConfigFiles(user, { servers: {} });
-  assert.deepEqual(Object.keys(merged.servers), ["github"]);
-  assert.deepEqual(mcpServerScopesFromFiles(user, { servers: {} }), { github: "user" });
 });

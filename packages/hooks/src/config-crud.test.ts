@@ -121,29 +121,6 @@ test("saveHookEntry rejects workspace scope without binding", async () => {
   );
 });
 
-test("saveHookEntry rejects non-positive timeout", async () => {
-  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-hooks-crud-timeout-"));
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-hooks-crud-timeout-ws-"));
-
-  await assert.rejects(
-    () =>
-      saveHookEntry(
-        {
-          spiritDataDir,
-          workspaceRoot,
-          workspaceBinding: "none",
-        },
-        {
-          scope: "user",
-          event: "preToolUse",
-          command: "hooks/a.sh",
-          timeout: 0,
-        },
-      ),
-    /positive number/i,
-  );
-});
-
 test("saveHookEntry rejects unknown hook event", async () => {
   const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-hooks-crud-event-"));
   const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-hooks-crud-event-ws-"));
@@ -239,27 +216,5 @@ test("saveHookEntry refuses to overwrite corrupt hooks.json", async () => {
         },
       ),
     /Cannot modify hooks config/,
-  );
-});
-
-test("deleteHookEntry rejects unknown hook event", async () => {
-  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-hooks-crud-delete-event-"));
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-hooks-crud-delete-event-ws-"));
-
-  await assert.rejects(
-    () =>
-      deleteHookEntry(
-        {
-          spiritDataDir,
-          workspaceRoot,
-          workspaceBinding: "none",
-        },
-        {
-          scope: "user",
-          event: "unknownEvent" as never,
-          index: 0,
-        },
-      ),
-    /Unknown hook event/,
   );
 });

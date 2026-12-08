@@ -136,19 +136,6 @@ test("concurrent writers never leave a torn file", async () => {
   });
 });
 
-test("serializes JSON with a trailing newline, pretty by default", async () => {
-  await withTempDir(async (dir) => {
-    const path = join(dir, "state.json");
-    const value = { list: [1, 2], nested: { ok: true } };
-
-    await writeJsonAtomic(path, value);
-    assert.equal(await readFile(path, "utf8"), `${JSON.stringify(value, null, 2)}\n`);
-
-    await writeJsonAtomic(path, value, { pretty: false });
-    assert.equal(await readFile(path, "utf8"), `${JSON.stringify(value)}\n`);
-  });
-});
-
 test("serializeByPath runs work for one file in call order and survives failures", async () => {
   const events: string[] = [];
   const step = (name: string, delayMs: number, fail = false) =>

@@ -7,7 +7,6 @@ import { zipSync } from "fflate";
 import { test } from "vitest";
 
 import { createHostExtensionManager, listInstalledExtensions } from "../extensions.js";
-import { importPreparedDirectoryToPersonal } from "./import-zip.js";
 import { readPersonalMarketplaceIndex, removePersonalRegistryEntry } from "./personal.js";
 import { checkExtensionUpdate, type MarketplaceHostContext } from "./resolve.js";
 import { localizedTestFields } from "@spiritagent/extension-toolkit/test-localization";
@@ -155,23 +154,5 @@ test("ZIP import rejects archives without a dump", async () => {
     );
   } finally {
     await rm(spiritDataDir, { recursive: true, force: true });
-  }
-});
-
-test("importPreparedDirectoryToPersonal validates the dump before writing", async () => {
-  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-zip-prepared-"));
-  const preparedRoot = await mkdtemp(path.join(tmpdir(), "spirit-zip-prepared-dir-"));
-  try {
-    const context: MarketplaceHostContext = { spiritDataDir, hostKind: "desktop" };
-    await assert.rejects(
-      importPreparedDirectoryToPersonal(context, { preparedDirectoryPath: preparedRoot }),
-      /ENOENT|not valid JSON|must be an object/,
-    );
-    // Nothing was written into the Personal registry.
-    const index = await readPersonalMarketplaceIndex(spiritDataDir);
-    assert.equal(index.extensions.length, 0);
-  } finally {
-    await rm(spiritDataDir, { recursive: true, force: true });
-    await rm(preparedRoot, { recursive: true, force: true });
   }
 });

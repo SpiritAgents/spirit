@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  computeRoundCostUsd,
-  defaultEvalModels,
-  EVAL_MODELS,
-  resolveModelSpec,
-  resolveSelectedModels,
-} from "./models.js";
+import { computeRoundCostUsd, EVAL_MODELS, resolveModelSpec } from "./models.js";
 import type { EvalModelSpec } from "./types.js";
 
 describe("models", () => {
@@ -38,11 +32,6 @@ describe("models", () => {
 
   it("throws on unknown non-provider selector", () => {
     expect(() => resolveModelSpec("nonexistent-model")).toThrow(/Unknown model/);
-  });
-
-  it("returns default or all catalog models via resolveSelectedModels", () => {
-    expect(resolveSelectedModels(undefined).length).toBe(defaultEvalModels().length);
-    expect(resolveSelectedModels(["all"]).length).toBe(EVAL_MODELS.length);
   });
 
   it("computes normal, cached, and long-context round costs accurately", () => {

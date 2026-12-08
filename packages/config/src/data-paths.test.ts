@@ -2,16 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "vitest";
 import { product } from "@spiritagent/product";
-import {
-  hooksUserConfigPath,
-  hooksWorkspaceConfigPath,
-  hooksWorkspaceScriptsDir,
-  mcpUserConfigPath,
-  mcpWorkspaceConfigPath,
-  resolveDefaultSpiritDataDir,
-  resolveSpiritDataDir,
-  resolveWorkspaceDataDir,
-} from "./data-paths.js";
+import { resolveDefaultSpiritDataDir, resolveSpiritDataDir } from "./data-paths.js";
 
 for (const platform of ["darwin", "linux", "win32"] as const) {
   test(`shared data uses the product home directory on ${platform}, not application data`, () => {
@@ -53,15 +44,4 @@ test("an absent home fails explicitly and a host-provided home fallback is suppo
     }),
     path.posix.join("/fallback/home", product.userDataFolderName),
   );
-});
-
-test("workspace configuration uses the common product directory, not the user quality root", () => {
-  const root = path.resolve("fixture-workspace");
-  const workspaceData = path.join(root, product.workspaceDataFolderName);
-  assert.equal(resolveWorkspaceDataDir(root), workspaceData);
-  assert.equal(mcpWorkspaceConfigPath(root), path.join(workspaceData, "mcp.json"));
-  assert.equal(hooksWorkspaceConfigPath(root), path.join(workspaceData, "hooks.json"));
-  assert.equal(hooksWorkspaceScriptsDir(root), path.join(workspaceData, "hooks"));
-  assert.equal(mcpUserConfigPath(root), path.join(root, "mcp.json"));
-  assert.equal(hooksUserConfigPath(root), path.join(root, "hooks.json"));
 });

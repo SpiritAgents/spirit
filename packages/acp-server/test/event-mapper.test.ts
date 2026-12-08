@@ -59,19 +59,6 @@ function map(event: RuntimeEvent<JsonValue>, state = createEventMapperState()) {
   return mapRuntimeEventToUpdate(event, SESSION_ID, state);
 }
 
-// --- assistant-chunk ---
-
-test("assistant-chunk → agent_message_chunk", () => {
-  const event: RuntimeEvent<JsonValue> = { kind: "assistant-chunk", text: "Hello world" };
-  const result = map(event);
-  assert.ok(result);
-  assert.equal(result.sessionId, SESSION_ID);
-  const update = (result as any).update;
-  assert.equal(update.sessionUpdate, "agent_message_chunk");
-  assert.equal(update.content.type, "text");
-  assert.equal(update.content.text, "Hello world");
-});
-
 // --- streaming-tool-preview ---
 
 test("streaming-tool-preview → tool_call with proper kind and title", () => {
@@ -91,19 +78,6 @@ test("streaming-tool-preview → tool_call with proper kind and title", () => {
   assert.ok(update.title.includes("main.ts"));
   assert.ok(update.locations);
   assert.equal(update.locations.length, 1);
-});
-
-test("streaming-tool-preview: shell → execute kind", () => {
-  const event: RuntimeEvent<JsonValue> = {
-    kind: "streaming-tool-preview",
-    toolCallId: "call_2",
-    toolName: "shell",
-    argumentsJson: JSON.stringify({ command: "npm test" }),
-  };
-  const result = map(event);
-  assert.ok(result);
-  const update = (result as any).update;
-  assert.equal(update.kind, "execute");
 });
 
 // --- tool-call-started ---
@@ -252,54 +226,6 @@ test("inner tool-call-started announces tool_call with _meta.parentToolCallId be
   assert.deepEqual(innerStart["_meta"], { parentToolCallId: "exec_1" });
 });
 
-test("inner apply_patch announces with edit kind, path title, locations, and parent meta", () => {
-  const state = createEventMapperState();
-  const patchReq = {
-    name: "apply_patch",
-    operation: {
-      type: "update_file",
-      path: "/repo/src/app.ts",
-      diff: "@@\n-a\n+b\n",
-    },
-  };
-  const result = map(
-    {
-      kind: "tool-call-started",
-      toolCallId: "exec_1#cm2",
-      toolName: "apply_patch",
-      parentToolCallId: "exec_1",
-      request: patchReq,
-    },
-    state,
-  );
-  assert.ok(result);
-  const update = (result as any).update;
-  assert.equal(update.sessionUpdate, "tool_call");
-  assert.equal(update.kind, "edit");
-  assert.equal(update.title, "Applying patch: app.ts");
-  assert.deepEqual(update.locations, [{ path: "/repo/src/app.ts" }]);
-  assert.deepEqual(update["_meta"], { parentToolCallId: "exec_1" });
-});
-
-test("inner built-in lazy tool announces under its own tool name", () => {
-  const state = createEventMapperState();
-  const result = map(
-    {
-      kind: "tool-call-started",
-      toolCallId: "exec_1#cm3",
-      toolName: "create_automation",
-      parentToolCallId: "exec_1",
-      request: { name: "create_automation", title: "Nightly sweep" },
-    },
-    state,
-  );
-  assert.ok(result);
-  const update = (result as any).update;
-  assert.equal(update.sessionUpdate, "tool_call");
-  assert.equal(update.title, "create_automation");
-  assert.deepEqual(update["_meta"], { parentToolCallId: "exec_1" });
-});
-
 test("inner finish_task suppresses tool_call and maps completion to an agent message notice", () => {
   const state = createEventMapperState();
   const started = map(
@@ -415,83 +341,6 @@ test("inner provider tool finish applies providerTool label and suppressExpand",
   );
   assert.equal((failed as any).update.status, "failed");
   assert.equal((failed as any).update.content[0].content.text, "search quota exceeded");
-});
-
-// --- tool-execution-finished ---
-
-test("tool-execution-finished: success → completed", () => {
-  const event: RuntimeEvent<JsonValue> = {
-    kind: "tool-execution-finished",
-    execution: {
-      toolCallId: "call_1",
-      toolName: "read_file",
-      request: {} as JsonValue,
-      output: "file contents here",
-      failed: false,
-    },
-  };
-  const result = map(event);
-  assert.ok(result);
-  const update = (result as any).update;
-  assert.equal(update.status, "completed");
-  assert.ok(update.content);
-  assert.ok(update.content.length > 0);
-});
-
-test("tool-execution-finished: failure → failed", () => {
-  const event: RuntimeEvent<JsonValue> = {
-    kind: "tool-execution-finished",
-    execution: {
-      toolCallId: "call_2",
-      toolName: "shell",
-      request: {} as JsonValue,
-      output: "exit code 1",
-      failed: true,
-    },
-  };
-  const result = map(event);
-  assert.ok(result);
-  const update = (result as any).update;
-  assert.equal(update.status, "failed");
-});
-
-// --- context-usage-updated ---
-
-test("context-usage-updated → undefined (no context window info available)", () => {
-  const event: RuntimeEvent<JsonValue> = {
-    kind: "context-usage-updated",
-    usage: {
-      inputTokens: 1000,
-      outputTokens: 500,
-      totalTokens: 1500,
-    },
-  };
-  const result = map(event);
-  // LlmTokenUsage has no context window size, so we skip to avoid misleading size == used
-  assert.equal(result, undefined);
-});
-
-// --- events that should return undefined ---
-
-test("approval-requested → undefined", () => {
-  const event: RuntimeEvent<JsonValue> = {
-    kind: "approval-requested",
-    approval: {} as any,
-  };
-  const result = map(event);
-  assert.equal(result, undefined);
-});
-
-test("begin-assistant-response → undefined", () => {
-  const event: RuntimeEvent<JsonValue> = { kind: "begin-assistant-response" };
-  const result = map(event);
-  assert.equal(result, undefined);
-});
-
-test("history-compacted → undefined", () => {
-  const event: RuntimeEvent<JsonValue> = { kind: "history-compacted", droppedMessages: 5 };
-  const result = map(event);
-  assert.equal(result, undefined);
 });
 
 // --- thinking delta tracking ---

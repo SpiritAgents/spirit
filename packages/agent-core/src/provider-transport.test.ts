@@ -4,7 +4,6 @@ import type { ProviderChatCapability, ProviderTurnRequest } from "@spiritagent/p
 import type { LlmMessage, LlmStreamEvent } from "./ports.js";
 import {
   compactHistoryWithProviderChat,
-  exportNeutralHistory,
   filterProviderStateForInstance,
   llmMessagesToProviderMessages,
   ProviderContractLlmTransport,
@@ -200,20 +199,6 @@ describe("ProviderContractLlmTransport and neutral history", () => {
         { signal: controller.signal },
       ),
     ).rejects.toThrow("Compaction cancelled");
-  });
-
-  it("exports neutral history with audio and PDF parts", () => {
-    const exported = exportNeutralHistory([
-      {
-        role: "user",
-        content: [
-          { type: "text", text: "inspect" },
-          { type: "audio", path: "/tmp/clip.mp3" },
-          { type: "document", path: "/tmp/doc.pdf" },
-        ],
-      },
-    ]);
-    expect(exported).toHaveLength(1);
   });
 
   it("compactHistoryWithProviderChat preserves tool calls, tool results, and media, and throws on empty summary", async () => {

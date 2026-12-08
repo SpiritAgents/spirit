@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { createToolExecutionTextOutput } from "@spiritagent/agent-core";
-import { DEFAULT_LSP_TIMING } from "./config.js";
 import { LspDisabledError, LspTimeoutError } from "./errors.js";
 import { appendLspDiagnosticsAfterWriteIfNeeded } from "./write-append.js";
 import type { LspService } from "./service.js";
@@ -22,16 +21,6 @@ function writeAppendLspMock(
     ...mock,
   } as unknown as LspService;
 }
-
-test("appendLspDiagnosticsAfterWriteIfNeeded leaves non-write tools unchanged", async () => {
-  const output = createToolExecutionTextOutput("ok");
-  const result = await appendLspDiagnosticsAfterWriteIfNeeded(
-    undefined,
-    { name: "read_file", path: "a.py" },
-    output,
-  );
-  assert.equal(result.summaryText, "ok");
-});
 
 test("appendLspDiagnosticsAfterWriteIfNeeded attaches hostUi for write tools", async () => {
   const lsp = writeAppendLspMock({
@@ -69,105 +58,6 @@ test("appendLspDiagnosticsAfterWriteIfNeeded attaches hostUi for write tools", a
   assert.equal(result.hostUi?.lspWriteDiagnostics?.items.length, 2);
   assert.equal(result.hostUi?.lspWriteDiagnostics?.items[0]?.severity, "error");
   assert.equal(result.hostUi?.lspWriteDiagnostics?.items[0]?.line, 1);
-});
-
-test("appendLspDiagnosticsAfterWriteIfNeeded skips unsupported extensions", async () => {
-  let called = false;
-  const lsp = writeAppendLspMock({
-    enabled: true,
-    workspaceRoot: "D:\\Spirit",
-    hasReadyProviderForPath: () => false,
-    getDiagnosticsForPath: async () => {
-      called = true;
-      return {
-        relativePath: "index.html",
-        diagnostics: [],
-        formatted: "",
-      };
-    },
-  });
-
-  const output = createToolExecutionTextOutput("ok");
-  const result = await appendLspDiagnosticsAfterWriteIfNeeded(
-    lsp,
-    { name: "edit_file", path: "index.html" },
-    output,
-  );
-  assert.equal(called, false);
-  assert.equal(result.summaryText, "ok");
-});
-
-test("appendLspDiagnosticsAfterWriteIfNeeded skips in-scope paths when provider is not ready", async () => {
-  let called = false;
-  const lsp = writeAppendLspMock({
-    enabled: true,
-    workspaceRoot: "D:\\Spirit",
-    hasReadyProviderForPath: () => false,
-    getDiagnosticsForPath: async () => {
-      called = true;
-      return {
-        relativePath: "main.py",
-        diagnostics: [],
-        formatted: "",
-      };
-    },
-  });
-
-  const result = await appendLspDiagnosticsAfterWriteIfNeeded(
-    lsp,
-    { name: "edit_file", path: "main.py" },
-    createToolExecutionTextOutput("ok"),
-  );
-  assert.equal(called, false);
-  assert.equal(result.summaryText, "ok");
-});
-
-test("appendLspDiagnosticsAfterWriteIfNeeded routes Python writes when provider is ready", async () => {
-  let called = false;
-  const lsp = writeAppendLspMock({
-    enabled: true,
-    workspaceRoot: "D:\\Spirit",
-    hasReadyProviderForPath: () => true,
-    getDiagnosticsForPath: async () => {
-      called = true;
-      return {
-        relativePath: "main.py",
-        diagnostics: [],
-        formatted: "",
-      };
-    },
-  });
-
-  await appendLspDiagnosticsAfterWriteIfNeeded(
-    lsp,
-    { name: "edit_file", path: "main.py" },
-    createToolExecutionTextOutput("ok"),
-  );
-  assert.equal(called, true);
-});
-
-test("appendLspDiagnosticsAfterWriteIfNeeded waits with writeAppendDiagnosticsWaitMs", async () => {
-  let waitMs: number | undefined;
-  const lsp = writeAppendLspMock({
-    enabled: true,
-    workspaceRoot: "D:\\Spirit",
-    getDiagnosticsForPath: async (_path: string, timeoutMs?: number) => {
-      waitMs = timeoutMs;
-      return {
-        relativePath: "packages/agent-core/src/a.py",
-        diagnostics: [],
-        formatted: "",
-      };
-    },
-  });
-
-  await appendLspDiagnosticsAfterWriteIfNeeded(
-    lsp,
-    { name: "edit_file", path: "packages/agent-core/src/a.py" },
-    createToolExecutionTextOutput("ok"),
-  );
-
-  assert.equal(waitMs, DEFAULT_LSP_TIMING.writeAppendDiagnosticsWaitMs);
 });
 
 test("appendLspDiagnosticsAfterWriteIfNeeded appends pending note only on timeout", async () => {

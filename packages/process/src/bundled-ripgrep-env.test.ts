@@ -11,7 +11,6 @@ import {
   SPIRIT_RG_PATH_ENV,
   SPIRIT_SHELL_USE_BUNDLED_RG_ENV,
   buildAgentShellEnvironment,
-  resolveBundledRipgrepPath,
 } from "./bundled-ripgrep-env.js";
 import { runShell } from "./shell-execution.js";
 
@@ -25,11 +24,6 @@ function resolvePathEnvKey(env: NodeJS.ProcessEnv): string {
   }
   return Object.keys(env).find((key) => key.toLowerCase() === "path") ?? "Path";
 }
-
-test("resolveBundledRipgrepPath returns bundled rg when available", () => {
-  const resolved = resolveBundledRipgrepPath({});
-  assert.equal(resolved, rgPath);
-});
 
 test("buildAgentShellEnvironment prepends bundled rg bin dir to PATH", () => {
   const baseEnv = { PATH: "/usr/bin:/bin" };

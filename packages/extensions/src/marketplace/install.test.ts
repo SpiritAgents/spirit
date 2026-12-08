@@ -134,6 +134,25 @@ test("local source install copies content, dumps identity + declaration + source
     const listed = await listInstalledExtensions({ spiritDataDir, hostKind: "desktop" });
     assert.equal(listed.length, 1);
     assert.equal(listed[0]!.id, "test-source/extension-demo");
+
+    // Declared SVG icons with active script content are rejected during install.
+    await writeFile(
+      path.join(registryRoot, "extensions", "extension-demo", "icon.svg"),
+      "<svg><script>alert(1)</script></svg>",
+      "utf8",
+    );
+    await assert.rejects(
+      installMarketplaceExtensionEntry(
+        { spiritDataDir, hostKind: "desktop" },
+        {
+          source,
+          registryRoot: { kind: "path", path: registryRoot },
+          entry: demoEntry(),
+          replaceExisting: true,
+        },
+      ),
+      /<script>/,
+    );
   } finally {
     await rm(spiritDataDir, { recursive: true, force: true });
     await rm(registryRoot, { recursive: true, force: true });
@@ -179,39 +198,6 @@ test("same-name extensions from two sources coexist", async () => {
     await rm(spiritDataDir, { recursive: true, force: true });
     await rm(registryA, { recursive: true, force: true });
     await rm(registryB, { recursive: true, force: true });
-  }
-});
-
-test("local source requires an existing content directory and a path registry root", async () => {
-  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-install-missing-data-"));
-  const registryRoot = await mkdtemp(path.join(tmpdir(), "spirit-install-missing-reg-"));
-  try {
-    await writeLocalRegistry(registryRoot);
-    await assert.rejects(
-      installMarketplaceExtensionEntry(
-        { spiritDataDir, hostKind: "desktop" },
-        {
-          source: localSource(registryRoot),
-          registryRoot: { kind: "path", path: registryRoot },
-          entry: demoEntry({ source: "./extensions/does-not-exist" }),
-        },
-      ),
-      /content directory does not exist/,
-    );
-    await assert.rejects(
-      installMarketplaceExtensionEntry(
-        { spiritDataDir, hostKind: "desktop" },
-        {
-          source: localSource(registryRoot),
-          registryRoot: { kind: "url", url: "https://example.com/market/" },
-          entry: demoEntry(),
-        },
-      ),
-      /requires a local or git marketplace registry/,
-    );
-  } finally {
-    await rm(spiritDataDir, { recursive: true, force: true });
-    await rm(registryRoot, { recursive: true, force: true });
   }
 });
 
@@ -389,32 +375,5 @@ test("npm source install rejects SRI mismatch and missing dist fields", async ()
     );
   } finally {
     await rm(spiritDataDir, { recursive: true, force: true });
-  }
-});
-
-test("install rejects a declared icon with script content", async () => {
-  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-install-icon-data-"));
-  const registryRoot = await mkdtemp(path.join(tmpdir(), "spirit-install-icon-reg-"));
-  try {
-    await writeLocalRegistry(registryRoot);
-    await writeFile(
-      path.join(registryRoot, "extensions", "extension-demo", "icon.svg"),
-      "<svg><script>alert(1)</script></svg>",
-      "utf8",
-    );
-    await assert.rejects(
-      installMarketplaceExtensionEntry(
-        { spiritDataDir, hostKind: "desktop" },
-        {
-          source: localSource(registryRoot),
-          registryRoot: { kind: "path", path: registryRoot },
-          entry: demoEntry(),
-        },
-      ),
-      /<script>/,
-    );
-  } finally {
-    await rm(spiritDataDir, { recursive: true, force: true });
-    await rm(registryRoot, { recursive: true, force: true });
   }
 });

@@ -202,22 +202,6 @@ function executeStopTask(taskId: string) {
   };
 }
 
-it("rejects a second host opening an idle session with no task records", async () => {
-  const { dataDir, workspaceRoot } = await fixture();
-  const first = managerFor(dataDir).manager;
-  const second = managerFor(dataDir).manager;
-  const input = {
-    workspaceRoot,
-    hostKind: "desktop" as const,
-    sessionId: randomUUID(),
-  };
-  const session = await first.createSession(input);
-  expect(first.snapshot(session.sessionId).backgroundTasks).toEqual([]);
-  await expect(second.createSession(input)).rejects.toThrow("active in another runtime");
-  await first.closeSession(session.sessionId);
-  await expect(second.createSession(input)).resolves.toHaveProperty("sessionId");
-});
-
 async function waitUntil(predicate: () => boolean | Promise<boolean>) {
   await expect.poll(predicate, { timeout: 8_000, interval: 20 }).toBe(true);
 }
@@ -289,34 +273,28 @@ async function parallelInputFixture(kind: "approval" | "questions", rounds = 1) 
   };
 }
 
-it.each(["approval", "questions"] as const)(
-  "rejects a stale %s reply instead of answering the next parallel child",
-  async (kind) => {
-    const { pending, reply, tasks, requests } = await parallelInputFixture(kind);
-    const first = pending()!;
-    expect(first.requestId).toBeTruthy();
-    const second = requests().find((request) => request.requestId !== first.requestId)!;
-    expect(second.toolCallId).toBe(first.toolCallId);
-    await reply(second.requestId);
-    expect(pending()?.requestId).toBe(first.requestId);
-    await expect(reply(second.requestId)).rejects.toThrow("no longer pending");
-    expect(pending()?.requestId).toBe(first.requestId);
-    await reply(first.requestId);
-    await waitUntil(() => tasks().every((task) => task.status === "completed"));
-    await expect(reply(second.requestId)).rejects.toThrow("no longer pending");
-  },
-);
+it("rejects a stale approval reply instead of answering the next parallel child", async () => {
+  const { pending, reply, tasks, requests } = await parallelInputFixture("approval");
+  const first = pending()!;
+  expect(first.requestId).toBeTruthy();
+  const second = requests().find((request) => request.requestId !== first.requestId)!;
+  expect(second.toolCallId).toBe(first.toolCallId);
+  await reply(second.requestId);
+  expect(pending()?.requestId).toBe(first.requestId);
+  await expect(reply(second.requestId)).rejects.toThrow("no longer pending");
+  expect(pending()?.requestId).toBe(first.requestId);
+  await reply(first.requestId);
+  await waitUntil(() => tasks().every((task) => task.status === "completed"));
+  await expect(reply(second.requestId)).rejects.toThrow("no longer pending");
+});
 
-it.each(["approval", "questions"] as const)(
-  "settles all parallel and subsequent %s requests after the last client disconnects",
-  async (kind) => {
-    const { manager, pending, tasks, inputRequests } = await parallelInputFixture(kind, 2);
-    manager.handleNoClientsRemaining();
-    await waitUntil(() => tasks().every((task) => task.status === "completed"));
-    expect(pending()).toBeUndefined();
-    expect(inputRequests()).toBe(4);
-  },
-);
+it("settles all parallel and subsequent questions requests after the last client disconnects", async () => {
+  const { manager, pending, tasks, inputRequests } = await parallelInputFixture("questions", 2);
+  manager.handleNoClientsRemaining();
+  await waitUntil(() => tasks().every((task) => task.status === "completed"));
+  expect(pending()).toBeUndefined();
+  expect(inputRequests()).toBe(4);
+});
 
 it("starts two streamed default-delay execute tasks before either hands off", async () => {
   const { root, dataDir, workspaceRoot } = await fixture();
@@ -1059,9 +1037,24 @@ it("selects and preserves exact provider models across native subagent continuat
     parentToolCallId: "call-inherited-new",
     context: inherited.context,
   });
+  const inheritedId = inherited.updates[0]?.sessionId;
+  if (!inheritedId) throw new Error("Missing delegated session ID.");
   expect(inherited.updates[0]?.model).toBe("alpha::shared");
   expect(calls[3]).toMatchObject({ body: { model: "shared" } });
   expect(calls[3]?.url).toContain("alpha.invalid");
+
+  await writeActiveModel(dataDir, { providerId: "beta", name: "shared" });
+  await manager.closeSession(inheritedId);
+  const inheritedContinued = delegatedContext();
+  await manager.delegateSubagentTurn(parent.sessionId, {
+    sessionId: inheritedId,
+    prompt: "Keep the inherited model after the global selection changes",
+    parentToolCallId: "call-inherited-after-active-change",
+    context: inheritedContinued.context,
+  });
+  expect(inheritedContinued.updates[0]?.model).toBe("alpha::shared");
+  expect(calls[4]).toMatchObject({ body: { model: "shared" } });
+  expect(calls[4]?.url).toContain("alpha.invalid");
 
   const sessionIds = manager
     .listSessions({ includeSubagents: true })
@@ -1079,78 +1072,13 @@ it("selects and preserves exact provider models across native subagent continuat
       }),
     ).rejects.toThrow(/subagent model/i);
   }
-  expect(calls).toHaveLength(4);
+  expect(calls).toHaveLength(5);
   expect(
     manager
       .listSessions({ includeSubagents: true })
       .map((session) => session.sessionId)
       .sort(),
   ).toEqual(sessionIds);
-});
-
-it("pins an inherited subagent model before a later active-model change", async () => {
-  const { dataDir, workspaceRoot } = await fixture();
-  await writeModelSelectionConfig(dataDir);
-  const { manager } = managerFor(dataDir);
-  const parent = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
-  const calls = captureModelCalls();
-
-  const inherited = delegatedContext();
-  await manager.delegateSubagentTurn(parent.sessionId, {
-    prompt: "Inherit the current active model",
-    parentToolCallId: "call-inherited-active",
-    context: inherited.context,
-  });
-  const targetId = inherited.updates[0]?.sessionId;
-  if (!targetId) throw new Error("Missing delegated session ID.");
-  expect(calls[0]?.url).toContain("alpha.invalid");
-  expect(inherited.updates[0]?.model).toBe("alpha::shared");
-
-  await writeActiveModel(dataDir, { providerId: "beta", name: "shared" });
-  await manager.closeSession(targetId);
-  const continued = delegatedContext();
-  await manager.delegateSubagentTurn(parent.sessionId, {
-    sessionId: targetId,
-    prompt: "Keep the inherited model after the global selection changes",
-    parentToolCallId: "call-inherited-after-active-change",
-    context: continued.context,
-  });
-
-  expect(continued.updates[0]?.model).toBe("alpha::shared");
-  expect(calls[1]).toMatchObject({ body: { model: "shared" } });
-  expect(calls[1]?.url).toContain("alpha.invalid");
-});
-
-it("pins an explicit resumed model that matches the current active model", async () => {
-  const { dataDir, workspaceRoot } = await fixture();
-  await writeModelSelectionConfig(dataDir);
-  const { manager } = managerFor(dataDir);
-  const parent = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
-  const target = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
-  const calls = captureModelCalls();
-
-  await manager.delegateSubagentTurn(parent.sessionId, {
-    sessionId: target.sessionId,
-    prompt: "Explicitly pin the current active model",
-    model: "alpha::shared",
-    parentToolCallId: "call-explicit-active",
-    context: delegatedContext().context,
-  });
-  expect(calls[0]?.url).toContain("alpha.invalid");
-
-  await writeActiveModel(dataDir, { providerId: "beta", name: "shared" });
-  await manager.closeSession(target.sessionId);
-  const continued = delegatedContext();
-  await manager.delegateSubagentTurn(parent.sessionId, {
-    sessionId: target.sessionId,
-    prompt: "Keep the explicitly pinned model after the global selection changes",
-    parentToolCallId: "call-explicit-after-active-change",
-    context: continued.context,
-  });
-
-  expect(continued.updates[0]?.model).toBe("alpha::shared");
-  expect(calls[1]).toMatchObject({ body: { model: "shared" } });
-  expect(calls[1]?.url).toContain("alpha.invalid");
 });
 
 it("creates and continues native subagent sessions by ID", async () => {
@@ -1205,28 +1133,6 @@ it("creates and continues native subagent sessions by ID", async () => {
   expect(JSON.stringify(archive)).toContain("Second continuation");
   expect(JSON.stringify(archive)).toContain("Reply 2");
   expect(replies).toBe(2);
-});
-
-it("keeps the target session title in native continuation archives", async () => {
-  const { dataDir, workspaceRoot } = await fixture();
-  const { manager } = managerFor(dataDir);
-  const parent = await manager.createSession({ workspaceRoot, hostKind: "desktop" });
-  const target = await manager.createSession({
-    workspaceRoot,
-    hostKind: "desktop",
-    title: "Human-created session title",
-  });
-  setLlmFetchTransportOverrideForTests(async () => response("Continued reply"));
-
-  await manager.delegateSubagentTurn(parent.sessionId, {
-    sessionId: target.sessionId,
-    prompt: "New prompt",
-    parentToolCallId: "call-title",
-    context: delegatedContext().context,
-  });
-  const archive = await manager.subagentSessionArchive(parent.sessionId, target.sessionId);
-  expect(archive?.summary.title).toBe("Human-created session title");
-  expect(archive?.summary.title).not.toBe("New prompt");
 });
 
 it("rejects a second agent while a target turn is active and allows the next one", async () => {

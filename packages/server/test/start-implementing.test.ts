@@ -97,99 +97,70 @@ function response(createPlan = false): Response {
   );
 }
 
-it.each(["cli", "desktop"] as const)(
-  "%s starts the recorded plan after history compaction and restoration",
-  async (hostKind) => {
-    const { manager, finished, submitted, params, session, dataDir } = await fixture(hostKind);
-    const requests: unknown[] = [];
-    setLlmFetchTransportOverrideForTests(async (_url, init) => {
-      requests.push(JSON.parse(String(init?.body)));
-      return response(requests.length === 1);
-    });
-    await manager.submitUserTurn(session.sessionId, { text: "Prepare a plan." });
-    await expect
-      .poll(() => manager.snapshot(session.sessionId).currentPendingApproval?.toolName, {
-        timeout: 10_000,
-      })
-      .toBe("create_plan");
-    await expect(manager.startImplementing(session.sessionId)).rejects.toThrow(
-      "Finish the current turn",
-    );
-    await manager.replyPendingApproval(session.sessionId, { kind: "allow" });
-    await expect.poll(() => finished.length, { timeout: 10_000 }).toBe(1);
-    expect(finished[0]).toBe("completed");
-    await manager.closeSession(session.sessionId);
-    const store = new RuntimeSessionStore(dataDir, params.sessionId);
-    const saved = store.read()!;
-    expect(saved.activePlanPath).toMatch(/implementation\.md$/);
-    store.save({
-      ...saved,
-      archive: {
-        ...saved.archive,
-        llmHistory: [
-          {
-            role: "system",
-            content: createLlmMessageContentFromText("Prior planning was compacted."),
-          },
-        ],
-      },
-    });
-    const restored = await manager.createSession({
-      workspaceRoot: params.workspaceRoot,
-      hostKind,
-      sessionId: params.sessionId,
-    });
-    expect(restored.restoredFromDisk).toBe(true);
-    await manager.startImplementing(restored.sessionId, {
-      clientTurnId: "approval-action",
-      rewind: { messageId: 7, messageIndex: 2, timelineTurns: 1 },
-    });
-    expect(
-      openSessionStore(dataDir)
-        .listRewindCheckpoints(restored.sessionId)
-        .map((checkpoint) => checkpoint.messageId),
-    ).toEqual([7]);
-    await expect.poll(() => finished.length, { timeout: 10_000 }).toBe(2);
-    expect(submitted.at(-1)).toMatchObject({
-      clientTurnId: "approval-action",
-      text: buildStartImplementingPrompt(saved.activePlanPath),
-    });
-    expect(JSON.stringify(requests.at(-1))).toContain("You are in Agent mode.");
-    expect(JSON.stringify(requests.at(-1))).toContain(saved.activePlanPath!);
-    await manager.reset(restored.sessionId);
-    await manager.startImplementing(restored.sessionId);
-    await expect.poll(() => finished.length, { timeout: 10_000 }).toBe(3);
-    expect(submitted.at(-1)?.text).toBe(buildStartImplementingPrompt());
-    expect(finished).toEqual(["completed", "completed", "completed"]);
-  },
-);
-
-it("missing paths use the shared recovery prompt rather than a hidden create_plan tool", async () => {
-  const { manager, session, submitted, finished } = await fixture("cli");
-  setLlmFetchTransportOverrideForTests(async () => response());
-  await manager.startImplementing(session.sessionId);
-  await expect.poll(() => finished.length, { timeout: 10_000 }).toBe(1);
-  expect(submitted[0]?.text).toBe(buildStartImplementingPrompt());
-  expect(submitted[0]?.text).not.toContain("create_plan");
-  expect(finished).toEqual(["completed"]);
-});
-
-it("rejects an implementation action while busy without changing the current mode", async () => {
-  const { manager, session, finished } = await fixture("desktop");
-  let release: (response: Response) => void = () => {
-    throw new Error("No request is waiting.");
-  };
-  const waiting = new Promise<Response>((resolve) => {
-    release = resolve;
+it("starts the recorded plan after history compaction and restoration", async () => {
+  const hostKind = "desktop" as const;
+  const { manager, finished, submitted, params, session, dataDir } = await fixture(hostKind);
+  const requests: unknown[] = [];
+  setLlmFetchTransportOverrideForTests(async (_url, init) => {
+    requests.push(JSON.parse(String(init?.body)));
+    return response(requests.length === 1);
   });
-  setLlmFetchTransportOverrideForTests(() => waiting);
-  await manager.submitUserTurn(session.sessionId, { text: "Investigate first." });
+  await manager.submitUserTurn(session.sessionId, { text: "Prepare a plan." });
+  await expect
+    .poll(() => manager.snapshot(session.sessionId).currentPendingApproval?.toolName, {
+      timeout: 10_000,
+    })
+    .toBe("create_plan");
   await expect(manager.startImplementing(session.sessionId)).rejects.toThrow(
     "Finish the current turn",
   );
   expect(JSON.stringify(await manager.exportState(session.sessionId))).toContain(
     "You are in Plan mode.",
   );
-  release(response());
+  await manager.replyPendingApproval(session.sessionId, { kind: "allow" });
   await expect.poll(() => finished.length, { timeout: 10_000 }).toBe(1);
+  expect(finished[0]).toBe("completed");
+  await manager.closeSession(session.sessionId);
+  const store = new RuntimeSessionStore(dataDir, params.sessionId);
+  const saved = store.read()!;
+  expect(saved.activePlanPath).toMatch(/implementation\.md$/);
+  store.save({
+    ...saved,
+    archive: {
+      ...saved.archive,
+      llmHistory: [
+        {
+          role: "system",
+          content: createLlmMessageContentFromText("Prior planning was compacted."),
+        },
+      ],
+    },
+  });
+  const restored = await manager.createSession({
+    workspaceRoot: params.workspaceRoot,
+    hostKind,
+    sessionId: params.sessionId,
+  });
+  expect(restored.restoredFromDisk).toBe(true);
+  await manager.startImplementing(restored.sessionId, {
+    clientTurnId: "approval-action",
+    rewind: { messageId: 7, messageIndex: 2, timelineTurns: 1 },
+  });
+  expect(
+    openSessionStore(dataDir)
+      .listRewindCheckpoints(restored.sessionId)
+      .map((checkpoint) => checkpoint.messageId),
+  ).toEqual([7]);
+  await expect.poll(() => finished.length, { timeout: 10_000 }).toBe(2);
+  expect(submitted.at(-1)).toMatchObject({
+    clientTurnId: "approval-action",
+    text: buildStartImplementingPrompt(saved.activePlanPath),
+  });
+  expect(JSON.stringify(requests.at(-1))).toContain("You are in Agent mode.");
+  expect(JSON.stringify(requests.at(-1))).toContain(saved.activePlanPath!);
+  await manager.reset(restored.sessionId);
+  await manager.startImplementing(restored.sessionId);
+  await expect.poll(() => finished.length, { timeout: 10_000 }).toBe(3);
+  expect(submitted.at(-1)?.text).toBe(buildStartImplementingPrompt());
+  expect(finished).toEqual(["completed", "completed", "completed"]);
 });

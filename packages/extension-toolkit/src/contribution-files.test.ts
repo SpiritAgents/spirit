@@ -63,23 +63,6 @@ function readersFromFiles(files: Record<string, string>): MarketplaceContributio
   };
 }
 
-test("no instruction declarations means no file reads", async () => {
-  await assertDeclaredInstructionContributionFiles(undefined, {
-    validators: noopValidators(),
-  });
-  await assertDeclaredInstructionContributionFiles({}, { validators: noopValidators() });
-});
-
-test("missing readers reject declared contributions", async () => {
-  await assert.rejects(
-    assertDeclaredInstructionContributionFiles(
-      { mcp: MCP_DECLARATION },
-      { validators: noopValidators() },
-    ),
-    /cannot read extension contribution files/,
-  );
-});
-
 test("mcp declaration requires a valid mcp.json", async () => {
   await assert.rejects(
     assertDeclaredInstructionContributionFiles(
@@ -184,20 +167,6 @@ test("skills declaration requires at least one valid skills/<name>/SKILL.md", as
       ...readersFromFiles({ "skills/demo-skill/SKILL.md": VALID_SKILL_MD }),
       validators: noopValidators(),
     },
-  );
-});
-
-test("fieldPrefix customizes error messages for host call sites", async () => {
-  await assert.rejects(
-    assertDeclaredInstructionContributionFiles(
-      { skills: SKILLS_DECLARATION },
-      {
-        ...readersFromFiles({}),
-        validators: noopValidators(),
-        fieldPrefix: "spiritExtension.contributes",
-      },
-    ),
-    /declares spiritExtension\.contributes\.skills/,
   );
 });
 

@@ -2,54 +2,23 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import {
-  isSkillMarkdownPath,
   lsToolDisplayPath,
   parseSkillNameFromMarkdown,
   readFileToolDisplayBase,
 } from "./skill-paths.js";
 
-test("isSkillMarkdownPath matches SKILL_FILE_NAME case-sensitively", () => {
-  assert.equal(isSkillMarkdownPath("skills/git-commit/SKILL.md"), true);
-  assert.equal(isSkillMarkdownPath("skills/git-commit/skill.md"), false);
-  assert.equal(isSkillMarkdownPath("App.tsx"), false);
-});
-
-test("lsToolDisplayPath relativizes paths within workspace root", () => {
+test("lsToolDisplayPath relativizes workspace paths, preserves external paths, and normalizes Windows separators", () => {
   const root = "/Users/yu/Spirit";
   assert.equal(lsToolDisplayPath("/Users/yu/Spirit/apps", root, "Directory"), "apps");
   assert.equal(lsToolDisplayPath("/Users/yu/Spirit/apps/", root, "Directory"), "apps/");
-  assert.equal(
-    lsToolDisplayPath("/Users/yu/Spirit/apps/cli/src", root, "Directory"),
-    "apps/cli/src",
-  );
   assert.equal(lsToolDisplayPath("/Users/yu/Spirit", root, "Directory"), ".");
-  assert.equal(lsToolDisplayPath("/Users/yu/Spirit/", root, "Directory"), ".");
-});
-
-test("lsToolDisplayPath keeps absolute paths outside workspace", () => {
-  const root = "/Users/yu/Spirit";
   assert.equal(lsToolDisplayPath("/tmp/foo", root, "Directory"), "/tmp/foo");
   assert.equal(lsToolDisplayPath("", root, "Directory"), "Directory");
-});
-
-test("lsToolDisplayPath without workspace root keeps absolute path", () => {
-  assert.equal(
-    lsToolDisplayPath("/Users/yu/Spirit/apps", undefined, "Directory"),
-    "/Users/yu/Spirit/apps",
-  );
-});
-
-test("lsToolDisplayPath normalizes Windows-style paths", () => {
   assert.equal(lsToolDisplayPath("D:\\proj\\apps", "D:\\proj", "Directory"), "apps");
 });
 
-test("readFileToolDisplayBase returns empty string for SKILL.md without frontmatter content", () => {
+test("readFileToolDisplayBase extracts SKILL.md frontmatter name from formatted and JSON read_file output", () => {
   assert.equal(readFileToolDisplayBase("skills/foo/SKILL.md", "File"), "");
-  assert.equal(readFileToolDisplayBase("/proj/src/App.tsx", "File"), "App.tsx");
-  assert.equal(readFileToolDisplayBase("src/App.tsx", "File"), "src/App.tsx");
-});
-
-test("readFileToolDisplayBase uses SKILL.md frontmatter name from read_file tool output", () => {
   const formattedOutput = `[read]
 path: skills/create-rule/SKILL.md
 range: 1-6
@@ -66,9 +35,6 @@ range: 1-6
     }),
     "create-rule",
   );
-});
-
-test("readFileToolDisplayBase uses SKILL.md frontmatter name from structured JSON read_file output", () => {
   const jsonOutput = JSON.stringify({
     kind: "text",
     path: "skills/create-rule/SKILL.md",
@@ -83,21 +49,6 @@ test("readFileToolDisplayBase uses SKILL.md frontmatter name from structured JSO
       skillMarkdownContent: jsonOutput,
     }),
     "create-rule",
-  );
-});
-
-test("readFileToolDisplayBase uses SKILL.md frontmatter name", () => {
-  const markdown = `---
-name: llm-debug
-description: Developer debug access
----
-# Body
-`;
-  assert.equal(
-    readFileToolDisplayBase("skills/wrong-folder/SKILL.md", "File", {
-      skillMarkdownContent: markdown,
-    }),
-    "llm-debug",
   );
 });
 

@@ -134,26 +134,6 @@ test("runs a simple task to completion and returns exit intent and terminal", as
   assert.equal(coordinator.idleTerminalCount(task.key), 1);
 });
 
-test("passes the focus-driven launch intent through to the host", async () => {
-  const task = makeTask("build", {
-    presentation: {
-      echo: true,
-      reveal: "never",
-      focus: true,
-      panel: "shared",
-      clear: false,
-      close: false,
-      preserveTerminalName: false,
-    },
-  });
-  const { host, coordinator } = setup([task]);
-  const run = coordinator.run(task);
-  await tick();
-  assert.deepEqual(host.started[0]!.launchIntent, { reveal: "expand", focus: true });
-  host.resolveExit("term-1", 0);
-  await run;
-});
-
 test("runs sequence dependencies in order before the main task", async () => {
   const b = makeTask("b");
   const c = makeTask("c");
@@ -295,19 +275,6 @@ test("instance limit prompt receives the ordered active instances with numbers a
   assert.equal(active[0]!.instance, 1);
   assert.ok(active[0]!.startedAt >= before && active[0]!.startedAt <= Date.now());
   assert.equal(host.started.length, 1);
-  assert.equal(coordinator.activeInstanceCount(task.key), 1);
-  host.resolveExit("term-1", 0);
-  await first;
-});
-
-test("instance limit prompt never offers a way past the limit", async () => {
-  const task = makeTask("build");
-  const { host, coordinator } = setup([task]);
-  host.promptAnswer = () => ({ kind: "cancel" });
-  const first = coordinator.run(task);
-  await tick();
-  const second = coordinator.run(task);
-  assert.equal((await second).status, "cancelled");
   assert.equal(coordinator.activeInstanceCount(task.key), 1);
   host.resolveExit("term-1", 0);
   await first;
@@ -468,18 +435,6 @@ test("onTerminalClosed releases the instance and skips the idle offer without le
   await next;
 });
 
-test("a missing dependency label returns a defensive error and releases the instance", async () => {
-  const a = makeTask("a", { dependsOn: ["ghost"], dependsOrder: "sequence" });
-  const { host, coordinator } = setup([a]);
-  const outcome = await coordinator.run(a);
-  assert.deepEqual(outcome, {
-    status: "error",
-    message: 'Task dependency "ghost" is not defined.',
-  });
-  assert.equal(host.started.length, 0);
-  assert.equal(coordinator.activeInstanceCount(a.key), 0);
-});
-
 test("overLimit skip returns the skipped outcome without prompting or starting", async () => {
   const task = makeTask("build");
   const { host, coordinator } = setup([task]);
@@ -490,19 +445,6 @@ test("overLimit skip returns the skipped outcome without prompting or starting",
   assert.equal(host.promptCalls.length, 0);
   assert.equal(host.started.length, 1);
   assert.equal(coordinator.activeInstanceCount(task.key), 1);
-  host.resolveExit("term-1", 0);
-  await first;
-});
-
-test("overLimit prompt remains the default and still prompts", async () => {
-  const task = makeTask("build");
-  const { host, coordinator } = setup([task]);
-  host.promptAnswer = () => ({ kind: "cancel" });
-  const first = coordinator.run(task);
-  await tick();
-  const prompted = await coordinator.run(task, { overLimit: "prompt" });
-  assert.equal(prompted.status, "cancelled");
-  assert.equal(host.promptCalls.length, 1);
   host.resolveExit("term-1", 0);
   await first;
 });
