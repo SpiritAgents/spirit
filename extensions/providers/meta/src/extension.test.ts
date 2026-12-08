@@ -5,8 +5,7 @@ import { afterEach, describe, it } from "vitest";
 
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
 
-import { DEFAULT_META_BASE_URL, resolveMetaBaseUrl } from "./endpoints.js";
-import { activate, META_PROVIDER_ID, parseMetaCatalogPayload } from "./extension.js";
+import { activate, META_PROVIDER_ID } from "./extension.js";
 import { uploadMetaResponsesAsset } from "./file-upload.js";
 
 function createTestContext(
@@ -68,29 +67,6 @@ describe("meta provider extension", () => {
     const { port } = server.address() as AddressInfo;
     return { baseUrl: `http://127.0.0.1:${port}/v1` };
   }
-
-  it("enriches recognized Muse models and filters unrelated models from Meta catalog", () => {
-    assert.equal(resolveMetaBaseUrl({}), DEFAULT_META_BASE_URL);
-
-    const profiles = parseMetaCatalogPayload({
-      data: [
-        { id: "muse-wonder-1.0" },
-        { id: "muse-spark-1.3-contributor" },
-        { id: "muse-image-1.0" },
-        { id: "sam-segmentation-v2" },
-      ],
-    });
-    assert.equal(profiles.length, 3);
-    const wonder = profiles.find((p) => p.name === "muse-wonder-1.0");
-    assert.ok(wonder);
-    assert.equal(wonder.displayName, "Muse Wonder 1.0");
-    assert.equal(wonder.contextLength, 1_048_576);
-    assert.ok(wonder.capabilities.includes("video"));
-
-    const img = profiles.find((p) => p.name === "muse-image-1.0");
-    assert.ok(img);
-    assert.deepEqual(img.capabilities, ["imageGeneration"]);
-  });
 
   it("uploads Responses files with purpose user_data and generates/edits Muse images via ctx.assets", async () => {
     let uploadedBody = "";

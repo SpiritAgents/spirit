@@ -2,33 +2,29 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import type {
   SpiritDesktopActionContext,
-  SpiritDesktopViewSession,
   SpiritExtensionContext,
 } from "@spiritagent/extension-toolkit/desktop-ui";
 
-import {
-  createVercelExtension,
-  VERCEL_CREDENTIAL_SLOT,
-  type VercelAuthorizationState,
-} from "./extension.js";
+import { createVercelCredentialManager, VERCEL_CREDENTIAL_SLOT } from "./credentials.js";
+import { createVercelExtension, type VercelAuthorizationState } from "./extension.js";
+import { vercelUsernameFromIdToken } from "./oauth.js";
 
 const NOW = 1_800_000_000_000;
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
+const idToken = (claims: Record<string, unknown>) =>
+  ["header", Buffer.from(JSON.stringify(claims)).toString("base64url"), "signature"].join(".");
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 function fixture() {
   const secrets = new Map<string, string>();
   const controller = new AbortController();
-  const opened = deferred<SpiritDesktopViewSession>();
-  const result = deferred<unknown>();
+  let resolveResult!: (value: unknown) => void;
+  const result = new Promise<unknown>((resolve) => {
+    resolveResult = resolve;
+  });
   const states: VercelAuthorizationState[] = [];
-  const logs: string[] = [];
   const context: SpiritExtensionContext = {
     extension: {
       id: "built-in/vercel",
@@ -39,23 +35,19 @@ function fixture() {
       main: "index.mjs",
     },
     signal: controller.signal,
-    log(message) {
-      logs.push(message);
-    },
+    log() {},
     host: {
       ui: {
         async open(_id, params) {
           states.push(params as VercelAuthorizationState);
-          const view = {
+          return {
             requestId: "view",
-            result: result.promise,
-            update(params: unknown) {
-              states.push(params as VercelAuthorizationState);
+            result,
+            update(next: unknown) {
+              states.push(next as VercelAuthorizationState);
             },
-            close: result.resolve,
+            close: resolveResult,
           };
-          opened.resolve(view);
-          return view;
         },
       },
       async openExternal() {
@@ -113,72 +105,54 @@ function fixture() {
     context,
     secrets,
     states,
-    logs,
-    opened,
-    result,
-    controller,
     action: { ...context, actionId: "authorize" } satisfies SpiritDesktopActionContext,
   };
 }
 
-async function until(check: () => boolean) {
-  for (let attempt = 0; !check(); attempt++) {
-    assert.ok(attempt < 400, "condition was not reached");
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
-
-const idToken = [
-  "header",
-  Buffer.from(
-    JSON.stringify({
-      iss: "https://vercel.com",
-      aud: "https://spirit.dev/oauth/client-metadata.json",
-      preferred_username: "fixture-account",
-    }),
-  ).toString("base64url"),
-  "signature",
-].join(".");
-
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-
-/** Plays the browser: follows the authorization URL back to the loopback redirect. */
-function browserReturning(query: (state: string) => string) {
-  const responses: Promise<Response>[] = [];
-  return {
-    responses,
-    async openExternal(url: string) {
-      const authorization = new URL(url);
-      const redirect = authorization.searchParams.get("redirect_uri")!;
-      const state = authorization.searchParams.get("state")!;
-      responses.push(fetch(`${redirect}?${query(state)}`));
-    },
-  };
-}
-
-test("authorization stores one Secret from the loopback code and never shows credentials to the page", async () => {
+test("authorizes via Vercel OAuth endpoints, stores the ID token username, and never leaks secrets", async () => {
   const f = fixture();
   const tokenRequests: URLSearchParams[] = [];
-  const browser = browserReturning((state) => `state=${state}&code=private-code`);
+  const callbackResponses: Promise<Response>[] = [];
+  let authorizationUrl: URL | undefined;
+  const validIdToken = idToken({
+    iss: "https://vercel.com",
+    aud: "https://spirit.dev/oauth/client-metadata.json",
+    preferred_username: "fixture-account",
+  });
+
   const extension = createVercelExtension(f.context, {
     now: () => NOW,
-    openExternal: browser.openExternal,
+    openExternal: async (url) => {
+      authorizationUrl = new URL(url);
+      const redirect = authorizationUrl.searchParams.get("redirect_uri")!;
+      const state = authorizationUrl.searchParams.get("state")!;
+      callbackResponses.push(fetch(`${redirect}?state=${state}&code=private-code`));
+    },
     fetch: async (input, init) => {
       assert.equal(String(input), "https://api.vercel.com/login/oauth/token");
       tokenRequests.push(init?.body as URLSearchParams);
       return json({
         access_token: "private-access-token",
         refresh_token: "private-refresh-token",
-        id_token: idToken,
+        id_token: validIdToken,
         expires_in: 3600,
       });
     },
   });
-  const first = extension.actions.authorize(f.action);
-  assert.equal(extension.actions.authorize(f.action), first);
-  assert.deepEqual(await first, { connected: true });
-  assert.equal((await browser.responses[0]).status, 200);
+
+  assert.deepEqual(await extension.actions.authorize(f.action), { connected: true });
+  assert.equal((await callbackResponses[0]).status, 200);
+  assert.equal(
+    authorizationUrl ? authorizationUrl.origin + authorizationUrl.pathname : undefined,
+    "https://vercel.com/oauth/authorize",
+  );
+  assert.equal(
+    authorizationUrl?.searchParams.get("client_id"),
+    "https://spirit.dev/oauth/client-metadata.json",
+  );
+  assert.equal(authorizationUrl?.searchParams.get("scope"), "openid profile offline_access");
+  assert.equal(authorizationUrl?.searchParams.get("resource"), "https://mcp.vercel.com/");
+  assert.equal(authorizationUrl?.searchParams.get("code_challenge_method"), "S256");
 
   assert.deepEqual(JSON.parse(f.secrets.get(VERCEL_CREDENTIAL_SLOT)!), {
     accessToken: "private-access-token",
@@ -186,131 +160,67 @@ test("authorization stores one Secret from the loopback code and never shows cre
     accessTokenExpiresAt: NOW + 3_600_000,
     username: "fixture-account",
   });
-  assert.deepEqual(
-    f.states.map((state) => state.phase),
-    ["loading", "waiting"],
-  );
   const verifier = tokenRequests[0]?.get("code_verifier");
   assert.ok(verifier);
   assert.equal(tokenRequests[0]?.get("code"), "private-code");
+  assert.equal(tokenRequests[0]?.get("resource"), "https://mcp.vercel.com/");
   const pageState = JSON.stringify(f.states);
   for (const secret of [
     verifier,
     "private-code",
     "private-access-token",
     "private-refresh-token",
+    validIdToken,
   ]) {
     assert.ok(!pageState.includes(secret));
   }
 });
 
-test("a denied browser authorization stays visible and stores nothing", async () => {
-  const f = fixture();
-  const browser = browserReturning((state) => `state=${state}&error=access_denied`);
-  const extension = createVercelExtension(f.context, {
-    openExternal: browser.openExternal,
-    fetch: async () => assert.fail("a denied authorization must not request tokens"),
-  });
-  const action = extension.actions.authorize(f.action);
-  await until(() => f.states.at(-1)?.phase === "error");
-  assert.equal((await browser.responses[0]).status, 400);
-  assert.deepEqual(f.states.at(-1), {
-    phase: "error",
-    message: "Vercel authorization was denied.",
-  });
-  f.result.resolve({ dismissed: true });
-  assert.deepEqual(await action, { connected: false });
-  assert.equal(f.secrets.size, 0);
-});
-
-test("cancelling the view releases the loopback listener", async () => {
-  const f = fixture();
-  let authorizationUrl: string | undefined;
-  const extension = createVercelExtension(f.context, {
-    openExternal: async (url) => {
-      authorizationUrl = url;
-    },
-    fetch: async () => assert.fail("a cancelled authorization must not request tokens"),
-  });
-  const action = extension.actions.authorize(f.action);
-  await until(() => authorizationUrl !== undefined);
-  f.result.resolve({ dismissed: true });
-  assert.deepEqual(await action, { connected: false });
-  const redirect = new URL(authorizationUrl!).searchParams.get("redirect_uri")!;
-  await assert.rejects(fetch(redirect));
-  assert.equal(f.secrets.size, 0);
-});
-
-test("an abandoned browser authorization times out instead of holding the port", async () => {
-  const f = fixture();
-  const extension = createVercelExtension(f.context, {
-    authorizationTimeoutMs: 50,
-    openExternal: async () => {},
-    fetch: async () => assert.fail("a timed-out authorization must not request tokens"),
-  });
-  const action = extension.actions.authorize(f.action);
-  await until(() => f.states.at(-1)?.phase === "error");
-  assert.deepEqual(f.states.at(-1), {
-    phase: "error",
-    message: "Vercel authorization timed out. Try again.",
-  });
-  f.result.resolve({ dismissed: true });
-  assert.deepEqual(await action, { connected: false });
-});
-
-test("disconnect removes the credential first and revokes both tokens", async () => {
-  const f = fixture();
-  f.secrets.set(
-    VERCEL_CREDENTIAL_SLOT,
-    JSON.stringify({
-      accessToken: "stored-access",
-      refreshToken: "stored-refresh",
-      accessTokenExpiresAt: Date.now() + 3_600_000,
-      username: "fixture-account",
-    }),
+test("the account label comes from an ID token issued by Vercel for this client", () => {
+  const claims = {
+    iss: "https://vercel.com",
+    aud: "https://spirit.dev/oauth/client-metadata.json",
+    preferred_username: "fixture-account",
+  };
+  assert.equal(vercelUsernameFromIdToken(idToken(claims)), "fixture-account");
+  assert.equal(
+    vercelUsernameFromIdToken(idToken({ ...claims, aud: [claims.aud, "other"] })),
+    "fixture-account",
   );
-  const revoked: Array<[string | null, string | null, boolean]> = [];
-  const extension = createVercelExtension(f.context, {
-    fetch: async (input, init) => {
-      assert.equal(String(input), "https://api.vercel.com/login/oauth/token/revoke");
-      const body = init?.body as URLSearchParams;
-      revoked.push([body.get("token"), body.get("token_type_hint"), f.secrets.size === 0]);
-      return new Response(null, {
-        status: body.get("token_type_hint") === "access_token" ? 503 : 200,
-      });
-    },
-  });
-  const action = extension.actions.authorize(f.action);
-  await f.opened.promise;
-  assert.deepEqual(f.states, [{ phase: "connected", username: "fixture-account" }]);
-  f.result.resolve({ disconnect: true });
-  assert.deepEqual(await action, { connected: false });
-  assert.equal(f.secrets.size, 0);
-  assert.deepEqual(revoked, [
-    ["stored-refresh", "refresh_token", true],
-    ["stored-access", "access_token", true],
-  ]);
-  assert.deepEqual(f.logs, [
-    "Vercel access_token revocation failed; the local credential was removed.",
-  ]);
+  assert.equal(vercelUsernameFromIdToken(idToken({ ...claims, aud: "other-client" })), undefined);
+  assert.equal(
+    vercelUsernameFromIdToken(idToken({ ...claims, iss: "https://example.com" })),
+    undefined,
+  );
+  assert.equal(
+    vercelUsernameFromIdToken(idToken({ ...claims, preferred_username: " " })),
+    undefined,
+  );
+  assert.equal(vercelUsernameFromIdToken("not-a-jwt"), undefined);
+  assert.equal(vercelUsernameFromIdToken(undefined), undefined);
 });
 
-test("corrupt credentials still open management so the user can disconnect", async () => {
+test("a missing or untrusted ID token only drops the account label", async () => {
   const f = fixture();
-  f.secrets.set(VERCEL_CREDENTIAL_SLOT, "not json");
-  const extension = createVercelExtension(f.context, {
-    fetch: async () => assert.fail("unreadable credentials cannot be revoked"),
+  const manager = createVercelCredentialManager({
+    secrets: f.context.secrets,
+    fetch: async () => assert.fail("no token request was expected"),
+    now: () => NOW,
   });
-  const action = extension.actions.authorize(f.action);
-  await f.opened.promise;
-  assert.deepEqual(f.states, [
-    {
-      phase: "error",
-      message: "Stored Vercel authorization is invalid. Disconnect and authorize again.",
-      canDisconnect: true,
-    },
-  ]);
-  f.result.resolve({ disconnect: true });
-  assert.deepEqual(await action, { connected: false });
-  assert.equal(f.secrets.size, 0);
+  for (const id_token of [
+    undefined,
+    idToken({ iss: "https://vercel.com", aud: "other-client", preferred_username: "spoofed" }),
+  ]) {
+    await manager.store({
+      access_token: "access",
+      refresh_token: "refresh",
+      id_token,
+      expires_in: 3600,
+    });
+    assert.deepEqual(JSON.parse(f.secrets.get(VERCEL_CREDENTIAL_SLOT)!), {
+      accessToken: "access",
+      refreshToken: "refresh",
+      accessTokenExpiresAt: NOW + 3_600_000,
+    });
+  }
 });

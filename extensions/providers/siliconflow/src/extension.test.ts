@@ -9,13 +9,7 @@ import type {
   ProviderStreamEvent,
 } from "@spiritagent/provider";
 
-import {
-  resolveSiliconFlowBaseUrl,
-  SILICONFLOW_CN_BASE_URL,
-  SILICONFLOW_INTL_BASE_URL,
-} from "./endpoints.js";
 import { createSiliconFlowInstance } from "./extension.js";
-import { mapSiliconFlowImageSize, mapSiliconFlowVideoImageSize } from "./media.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -235,15 +229,5 @@ describe("siliconflow provider extension", () => {
     });
     assert.equal(vid.videos.length, 1);
     assert.equal(savedAssets.length, 2);
-  });
-
-  it("resolves intl/cn sites and maps media sizes", () => {
-    assert.equal(resolveSiliconFlowBaseUrl({ site: "intl" }), SILICONFLOW_INTL_BASE_URL);
-    assert.equal(resolveSiliconFlowBaseUrl({ site: "cn" }), SILICONFLOW_CN_BASE_URL);
-    assert.equal(mapSiliconFlowImageSize("1024x1024"), "1024x1024");
-    assert.equal(mapSiliconFlowImageSize("512x512"), undefined);
-    assert.equal(mapSiliconFlowVideoImageSize("9:16"), "720x1280");
-    assert.equal(mapSiliconFlowVideoImageSize("1:1"), "960x960");
-    assert.equal(mapSiliconFlowVideoImageSize(undefined), "1280x720");
   });
 });

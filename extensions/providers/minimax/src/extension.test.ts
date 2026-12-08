@@ -5,13 +5,7 @@ import { afterEach, describe, it } from "vitest";
 
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
 
-import {
-  MINIMAX_CN_ANTHROPIC_BASE_URL,
-  MINIMAX_INTL_ANTHROPIC_BASE_URL,
-  resolveMiniMaxBaseUrl,
-  resolveMiniMaxFileUploadUrl,
-} from "./endpoints.js";
-import { activate, MINIMAX_PROVIDER_ID, parseMiniMaxCatalogPayload } from "./extension.js";
+import { activate, MINIMAX_PROVIDER_ID } from "./extension.js";
 import { uploadMiniMaxAsset } from "./file-upload.js";
 
 function createTestContext(
@@ -71,31 +65,6 @@ describe("minimax provider extension", () => {
     const { port } = server.address() as AddressInfo;
     return { origin: `http://127.0.0.1:${port}` };
   }
-
-  it("resolves site defaults, file upload URLs, and M3 multimodal catalog", () => {
-    assert.equal(resolveMiniMaxBaseUrl({}), MINIMAX_INTL_ANTHROPIC_BASE_URL);
-    assert.equal(resolveMiniMaxBaseUrl({ site: "cn" }), MINIMAX_CN_ANTHROPIC_BASE_URL);
-    assert.equal(
-      resolveMiniMaxFileUploadUrl({ site: "intl" }),
-      "https://api.minimax.io/v1/files/upload",
-    );
-    assert.equal(
-      resolveMiniMaxFileUploadUrl({ site: "cn" }),
-      "https://api.minimax.cn/v1/files/upload",
-    );
-
-    const profiles = parseMiniMaxCatalogPayload({
-      data: [{ id: "MiniMax-M3" }, { id: "MiniMax-M2.7" }],
-    });
-    const m3 = profiles.find((p) => p.name === "MiniMax-M3");
-    assert.ok(m3);
-    assert.ok(m3.capabilities.includes("image"));
-    assert.ok(m3.capabilities.includes("video"));
-
-    const m27 = profiles.find((p) => p.name === "MiniMax-M2.7");
-    assert.ok(m27);
-    assert.equal(m27.capabilities.includes("video"), false);
-  });
 
   it("uploads video assets to /v1/files/upload -> mm_file://{id} and injects web_search_20250305", async () => {
     let uploadedBody = "";

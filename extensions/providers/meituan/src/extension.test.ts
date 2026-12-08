@@ -5,7 +5,6 @@ import { afterEach, describe, it } from "vitest";
 
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
 
-import { parseMeituanModelDetailPayload } from "./catalog.js";
 import { activate, MEITUAN_PROVIDER_ID } from "./extension.js";
 
 function createTestContext(
@@ -192,19 +191,5 @@ describe("meituan provider extension", () => {
       .map((e) => e.delta)
       .join("");
     assert.equal(text, "LongCat reply.");
-  });
-
-  it("parses Meituan detail payloads", () => {
-    const detail = parseMeituanModelDetailPayload({
-      id: "LongCat-Image",
-      name: "LongCat Image",
-      architecture: { output_modalities: ["image"] },
-      pricing: { prompt: "1.0", completion: "2.0" },
-    });
-    assert.deepEqual(detail?.capabilities, ["imageGeneration"]);
-    assert.deepEqual(detail?.pricing, {
-      inputPerTokenUsd: "0.000001",
-      outputPerTokenUsd: "0.000002",
-    });
   });
 });

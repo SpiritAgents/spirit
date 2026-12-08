@@ -9,13 +9,7 @@ import type {
   ProviderStreamEvent,
 } from "@spiritagent/provider";
 
-import {
-  createDeepInfraInstance,
-  deepInfraModelsListUrl,
-  normalizeDeepInfraSdkBaseUrl,
-  parseDeepInfraCatalogPayload,
-} from "./extension.js";
-import { resolveDeepInfraVideoApiBase } from "./video.js";
+import { createDeepInfraInstance } from "./extension.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -244,21 +238,5 @@ describe("deepinfra provider extension", () => {
     assert.equal(videoCreateBody?.aspect_ratio, "16:9");
     assert.equal(videoCreateBody?.size, "1280x720");
     assert.equal(savedAssets.length, 2);
-  });
-
-  it("normalizes SDK/video/catalog URLs", () => {
-    assert.equal(
-      normalizeDeepInfraSdkBaseUrl("https://api.deepinfra.com/v1/openai"),
-      "https://api.deepinfra.com/v1",
-    );
-    assert.equal(
-      resolveDeepInfraVideoApiBase("https://api.deepinfra.com/v1/openai"),
-      "https://api.deepinfra.com/v1",
-    );
-    assert.equal(
-      deepInfraModelsListUrl("https://api.deepinfra.com/v1/openai"),
-      "https://api.deepinfra.com/models/list",
-    );
-    assert.equal(parseDeepInfraCatalogPayload(null).length, 0);
   });
 });

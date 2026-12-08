@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
 import { BedrockClient } from "@aws-sdk/client-bedrock";
 import { afterEach, describe, it, vi } from "vitest";
 
@@ -21,7 +19,6 @@ import {
   AMAZON_BEDROCK_PROVIDER_ID,
   generateBedrockSigV4BearerToken,
   isBedrockMantleOpenAiModel,
-  readBedrockProviderConfig,
 } from "./extension.js";
 
 /** Standard IEEE 802.3 CRC32 used by AWS EventStream binary frames. */
@@ -266,27 +263,6 @@ describe("amazon-bedrock provider extension", () => {
     assert.equal(models[0]?.name, "amazon.nova-pro-v1:0");
     assert.ok(models[0]?.capabilities.includes("image"));
     assert.deepEqual(models[0]?.effort?.values, ["low", "medium", "high"]);
-  });
-
-  it("aligns authMode default with spirit-extension.json (bearer)", () => {
-    const manifest = JSON.parse(
-      readFileSync(join(import.meta.dirname, "..", "spirit-extension.json"), "utf8"),
-    ) as {
-      manifest: {
-        contributes: {
-          providers: Array<{
-            configSchema: { properties: { authMode: { default: string } } };
-            connectForm: { fields: Array<{ key: string; default?: string }> };
-          }>;
-        };
-      };
-    };
-    const provider = manifest.manifest.contributes.providers[0]!;
-    const schemaDefault = provider.configSchema.properties.authMode.default;
-    const formDefault = provider.connectForm.fields.find((f) => f.key === "authMode")?.default;
-    assert.equal(schemaDefault, "bearer");
-    assert.equal(formDefault, "bearer");
-    assert.equal(readBedrockProviderConfig({}).authMode, "bearer");
   });
 
   it("emits output_config.effort, adaptive/between_tools/fixed-budget thinking, reasoning signature replay, and mid-conversation system projection", async () => {

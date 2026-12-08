@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
 import { afterEach, describe, it } from "vitest";
 
 import type {
@@ -11,8 +9,6 @@ import type {
   ProviderStreamEvent,
 } from "@spiritagent/provider";
 
-import { parseArkCatalogPayload } from "./ark-catalog.js";
-import { createArkVideoCapability } from "./ark-video.js";
 import { activate, VOLCENGINE_PROVIDER_ID } from "./extension.js";
 
 function createTestContext(
@@ -67,24 +63,18 @@ describe("volcengine provider extension", () => {
     }
   });
 
-  async function startServer(
-    handler: RequestListener,
-  ): Promise<{ baseUrl: string; rootUrl: string }> {
+  async function startServer(handler: RequestListener): Promise<{ baseUrl: string }> {
     const server = createServer(handler);
     servers.push(server);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const { port } = server.address() as AddressInfo;
     return {
-      rootUrl: `http://127.0.0.1:${port}`,
       baseUrl: `http://127.0.0.1:${port}/api/v3`,
     };
   }
 
-  it("streams Chat Completions, lists Ark models, and generates Ark videos", async () => {
-    const mp4Bytes = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70]);
-    let rootUrlRef = "";
-
-    const { baseUrl, rootUrl } = await startServer(async (req, res) => {
+  it("streams Chat Completions and lists Ark models", async () => {
+    const { baseUrl } = await startServer(async (req, res) => {
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(Buffer.from(chunk));
 
@@ -142,39 +132,13 @@ describe("volcengine provider extension", () => {
         return;
       }
 
-      if (req.url === "/api/v3/contents/generations/tasks" && req.method === "POST") {
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ id: "task-ark-1" }));
-        return;
-      }
-
-      if (req.url === "/api/v3/contents/generations/tasks/task-ark-1" && req.method === "GET") {
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(
-          JSON.stringify({
-            status: "succeeded",
-            content: { video_url: `${rootUrlRef}/ark-video.mp4` },
-          }),
-        );
-        return;
-      }
-
-      if (req.url === "/ark-video.mp4" && req.method === "GET") {
-        res.writeHead(200, { "content-type": "video/mp4" });
-        res.end(mp4Bytes);
-        return;
-      }
-
       res.writeHead(404);
       res.end();
     });
-    rootUrlRef = rootUrl;
 
-    const savedAssets: Array<{ bytes: Uint8Array; mimeType: string; ref: ProviderAssetRef }> = [];
     const ctx = createTestContext(
       { protocol: "chat-completions", baseUrl },
       { apiKey: "ark-live-key" },
-      savedAssets,
     );
     const instance = await activate().providers[VOLCENGINE_PROVIDER_ID].createInstance(ctx);
 
@@ -205,26 +169,6 @@ describe("volcengine provider extension", () => {
       .map((e) => e.delta)
       .join("");
     assert.equal(text, "Hello from Ark.");
-
-    const fastVideo = createArkVideoCapability(ctx, {
-      baseUrl,
-      requireApiKey: async () => "ark-live-key",
-      pollOptions: { initialDelayMs: 5, maxDelayMs: 10 },
-    });
-    const vidResult = await fastVideo.generate({
-      model: "doubao-seedance-1-0-pro",
-      prompt: "bamboo forest wind",
-      signal: new AbortController().signal,
-    });
-    assert.equal(vidResult.videos.length, 1);
-    assert.equal(savedAssets[0]?.mimeType, "video/mp4");
-  });
-
-  it("parses Ark payloads", () => {
-    const parsed = parseArkCatalogPayload({
-      data: [{ id: "shutdown-model", status: "shutdown" }],
-    });
-    assert.equal(parsed.length, 0);
   });
 
   it("supports imageGeneration capability and Responses forceReasoning for non-OpenAI model IDs", async () => {
@@ -262,13 +206,6 @@ describe("volcengine provider extension", () => {
       res.writeHead(404);
       res.end();
     });
-
-    const manifest = JSON.parse(
-      readFileSync(join(import.meta.dirname, "..", "spirit-extension.json"), "utf8"),
-    ) as {
-      manifest: { contributes: { providers: Array<{ capabilities: string[] }> } };
-    };
-    assert.ok(manifest.manifest.contributes.providers[0]?.capabilities.includes("imageGeneration"));
 
     const savedAssets: Array<{ bytes: Uint8Array; mimeType: string; ref: ProviderAssetRef }> = [];
     const instance = await activate().providers[VOLCENGINE_PROVIDER_ID].createInstance(

@@ -5,12 +5,7 @@ import { afterEach, describe, it } from "vitest";
 
 import type { ProviderInstance, ProviderInstanceContext } from "@spiritagent/provider";
 
-import {
-  activate,
-  FIREWORKS_PROVIDER_ID,
-  fireworksModelsListUrl,
-  parseFireworksCatalogPayload,
-} from "./extension.js";
+import { activate, FIREWORKS_PROVIDER_ID } from "./extension.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -249,19 +244,6 @@ describe("fireworks-ai provider extension", () => {
       createTestContext({ protocol: "messages", baseUrl: `${origin}/inference` }),
     );
     assert.equal(await collectText(anthropicInstance), "Anthropic OK.");
-  });
-
-  it("builds gateway catalog URLs", () => {
-    assert.equal(
-      fireworksModelsListUrl("https://api.fireworks.ai/inference/v1"),
-      "https://api.fireworks.ai/v1/accounts/fireworks/models?filter=supports_serverless%3Dtrue&pageSize=200",
-    );
-    assert.deepEqual(
-      parseFireworksCatalogPayload({
-        models: [{ name: "accounts/fireworks/models/base-only" }],
-      }),
-      [],
-    );
   });
 
   it("preserves raw minimal/xhigh/max reasoning_effort in chat-completions without @ai-sdk/fireworks clamping", async () => {

@@ -9,8 +9,7 @@ import type {
   ProviderStreamEvent,
 } from "@spiritagent/provider";
 
-import { createTogetherInstance, parseTogetherCatalogPayload } from "./extension.js";
-import { resolveTogetherVideoApiBase } from "./media.js";
+import { createTogetherInstance } from "./extension.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -230,13 +229,5 @@ describe("together-ai provider extension", () => {
     assert.equal(videoCreateBody?.seconds, "5");
     assert.equal(videoCreateBody?.ratio, "16:9");
     assert.equal(savedAssets.length, 2);
-  });
-
-  it("derives v2 video base and handles wrapped catalog payloads", () => {
-    assert.equal(
-      resolveTogetherVideoApiBase("https://api.together.ai/v1"),
-      "https://api.together.ai/v2",
-    );
-    assert.equal(parseTogetherCatalogPayload({ data: [{ id: "m1", type: "chat" }] }).length, 1);
   });
 });

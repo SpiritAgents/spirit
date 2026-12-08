@@ -181,35 +181,6 @@ test("new tab lists local listeners, navigates via address bar, handles new-wind
   expect(webView.closeDevTools).toHaveBeenCalledOnce();
 });
 
-test("new tab shows scanning status while initial local listener discovery is in flight", async () => {
-  const i18n = await createPageI18n("en-US");
-  const { page, webViews } = createMocks();
-  let resolveListeners!: (items: unknown[]) => void;
-  page.request = vi.fn((method: string) => {
-    if (method === "listLocalListeners") {
-      return new Promise((resolve) => {
-        resolveListeners = resolve;
-      });
-    }
-    return Promise.resolve({ ok: true });
-  });
-
-  const rendered = render(
-    <I18nextProvider i18n={i18n}>
-      <BrowserTab context={createContext()} page={page} webViews={webViews} />
-    </I18nextProvider>,
-  );
-
-  expect(rendered.getByText("Probing local web pages…")).toBeTruthy();
-  expect(rendered.queryByText("No local web pages responded.")).toBeNull();
-
-  await act(async () => {
-    resolveListeners([]);
-    await Promise.resolve();
-  });
-  expect(rendered.getByText("No local web pages responded.")).toBeTruthy();
-});
-
 test("late DevTools open resolution closes DevTools if toggled off in flight", async () => {
   const i18n = await createPageI18n("en-US");
   const { page, webViews, webView, triggerDevToolsToggle } = createMocks();

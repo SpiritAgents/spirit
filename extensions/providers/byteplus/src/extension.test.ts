@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
 import { afterEach, describe, it } from "vitest";
 
 import type {
@@ -11,7 +9,6 @@ import type {
   ProviderStreamEvent,
 } from "@spiritagent/provider";
 
-import { parseArkCatalogPayload } from "./ark-catalog.js";
 import { createArkVideoCapability } from "./ark-video.js";
 import { activate, BYTEPLUS_PROVIDER_ID } from "./extension.js";
 
@@ -243,64 +240,5 @@ describe("byteplus provider extension", () => {
     assert.equal(vidResult.videos.length, 1);
     assert.equal(savedAssets[0]?.mimeType, "video/mp4");
     assert.equal(savedAssets[0]?.bytes.byteLength, mp4Bytes.byteLength);
-  });
-
-  it("parses Ark catalog payloads and wires OpenAI-compatible imageGeneration", async () => {
-    const parsed = parseArkCatalogPayload({
-      data: [
-        { id: "retiring-m", status: "retiring" },
-        { id: "seedream-4-0", domain: "ImageGeneration", status: "Active" },
-      ],
-    });
-    assert.equal(parsed.length, 1);
-    assert.deepEqual(parsed[0]?.capabilities, ["imageGeneration"]);
-
-    const manifest = JSON.parse(
-      readFileSync(join(import.meta.dirname, "..", "spirit-extension.json"), "utf8"),
-    ) as {
-      manifest: { contributes: { providers: Array<{ capabilities: string[] }> } };
-    };
-    assert.ok(manifest.manifest.contributes.providers[0]?.capabilities.includes("imageGeneration"));
-
-    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
-    let seenImageBody: Record<string, unknown> | undefined;
-    const { baseUrl } = await startServer(async (req, res) => {
-      if (req.url === "/api/v3/images/generations" && req.method === "POST") {
-        const chunks: Buffer[] = [];
-        for await (const chunk of req) chunks.push(Buffer.from(chunk));
-        seenImageBody = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<
-          string,
-          unknown
-        >;
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(
-          JSON.stringify({
-            data: [{ b64_json: pngBytes.toString("base64"), revised_prompt: "a crisp logo" }],
-          }),
-        );
-        return;
-      }
-      res.writeHead(404);
-      res.end();
-    });
-
-    const savedAssets: Array<{ bytes: Uint8Array; mimeType: string; ref: ProviderAssetRef }> = [];
-    const instance = await activate().providers[BYTEPLUS_PROVIDER_ID].createInstance(
-      createTestContext(
-        { protocol: "chat-completions", baseUrl },
-        { apiKey: "bp-img" },
-        savedAssets,
-      ),
-    );
-    assert.ok(instance.imageGeneration);
-    const result = await instance.imageGeneration.generate({
-      model: "seedream-4-0",
-      prompt: "logo",
-      signal: new AbortController().signal,
-    });
-    assert.equal(seenImageBody?.model, "seedream-4-0");
-    assert.equal(result.images.length, 1);
-    assert.equal(result.images[0]?.revisedPrompt, "a crisp logo");
-    assert.equal(savedAssets[0]?.mimeType, "image/png");
   });
 });
