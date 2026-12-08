@@ -1,25 +1,54 @@
 import {
+  EXECUTE_TOOL_NAME,
+  HIDDEN_TOOL_NAMES,
   aggregateProcessToolCounts,
+  isCountableProcessTool,
   isProcessGroupExcludedToolName,
 } from "@/lib/process-tool-category";
 import type { ProcessToolCounts } from "@/lib/process-tool-category";
-import { collectExecuteChildTools, isExecuteGroupChildMessage } from "@/lib/execute-tool-group";
+import {
+  collectExecuteChildTools,
+  isElidedForegroundExecuteMessage,
+  isExecuteGroupChildMessage,
+  isForegroundExecuteTool,
+  isRunningForegroundExecuteTool,
+} from "@/lib/execute-tool-group";
+import { toolCallPhaseShowsShimmer } from "@/lib/tool-call-shimmer";
 import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@/types";
+
+export type ConversationProcessGroupRenderItem = {
+  kind: "process-group";
+  groupId: string;
+  messageIndices: number[];
+  toolCounts: ProcessToolCounts;
+  /** False for live unsealed Code Mode foreground groups; true once sealed by assistant body text. */
+  sealed: boolean;
+  /** Message indices of unwrapped foreground execute shells hidden inside the expanded list. */
+  elidedMessageIndices?: number[];
+  /** True while an active foreground execute or visible tool in this group is still in-flight. */
+  running?: boolean;
+  /** Active foreground execute toolCallId eligible for Move to Background on this group. */
+  activeExecuteToolCallId?: string;
+  /** True when an inner tool is waiting for user approval or questions. */
+  awaitsUser?: boolean;
+  /** True when the group's latest foreground execute failed and is not superseded by a later run. */
+  failed?: boolean;
+};
 
 export type ConversationRenderItem =
   | { kind: "message"; messageIndex: number }
-  | {
-      kind: "process-group";
-      groupId: string;
-      messageIndices: number[];
-      toolCounts: ProcessToolCounts;
-    };
+  | ConversationProcessGroupRenderItem;
 
-function isAssistantBodyTextMessage(message: ConversationMessageSnapshot | undefined): boolean {
+export function isAssistantBodyTextMessage(
+  message: ConversationMessageSnapshot | undefined,
+): boolean {
   return Boolean(message?.role === "assistant" && !message.tool && message.content.trim());
 }
 
-function isProcessEligibleMetaMessage(message: ConversationMessageSnapshot | undefined): boolean {
+export function isProcessEligibleMetaMessage(
+  message: ConversationMessageSnapshot | undefined,
+  standaloneExecuteChildTools?: ReadonlyMap<string, readonly ToolBlockSnapshot[]>,
+): boolean {
   if (!message || message.role !== "assistant") {
     return false;
   }
@@ -28,11 +57,20 @@ function isProcessEligibleMetaMessage(message: ConversationMessageSnapshot | und
   }
   if (message.tool) {
     // A task notice reports prior work; MCP App cards stay visible inline rather than collapsing into a process run.
-    return (
-      !message.tool.taskNotification &&
-      !message.tool.mcpApp &&
-      !isProcessGroupExcludedToolName(message.tool.toolName)
-    );
+    if (message.tool.taskNotification || message.tool.mcpApp) {
+      return false;
+    }
+    if (message.tool.toolName === EXECUTE_TOOL_NAME) {
+      if (message.tool.backgroundTask) {
+        return false;
+      }
+      const toolCallId = message.tool.toolCallId;
+      if (toolCallId && standaloneExecuteChildTools?.has(toolCallId)) {
+        return false;
+      }
+      return true;
+    }
+    return !isProcessGroupExcludedToolName(message.tool.toolName);
   }
   return Boolean(message.aux?.thinking?.trim());
 }
@@ -84,15 +122,14 @@ function collectToolCountsForIndices(
 ): ProcessToolCounts {
   const tools = messageIndices
     .map((index) => messages[index]?.tool)
-    .filter((tool): tool is NonNullable<typeof tool> => Boolean(tool));
+    .filter(
+      (tool): tool is NonNullable<typeof tool> =>
+        tool !== undefined && isCountableProcessTool(tool),
+    );
   return aggregateProcessToolCounts(tools);
 }
 
-function runHasToolActivity(
-  messages: readonly ConversationMessageSnapshot[],
-  messageIndices: readonly number[],
-): boolean {
-  const counts = collectToolCountsForIndices(messages, messageIndices);
+function hasAnyToolCount(counts: ProcessToolCounts): boolean {
   return Object.values(counts).some((count) => count > 0);
 }
 
@@ -111,6 +148,7 @@ function shouldExposeLoneThinkingAsMessage(
 function nextAssistantBodyIndexInTurn(
   messages: readonly ConversationMessageSnapshot[],
   messageIndex: number,
+  isIgnoredToolIndex?: (index: number) => boolean,
 ): number | undefined {
   for (let index = messageIndex + 1; index < messages.length; index += 1) {
     const candidate = messages[index];
@@ -120,18 +158,19 @@ function nextAssistantBodyIndexInTurn(
     if (isAssistantBodyTextMessage(candidate)) {
       return index;
     }
-    if (candidate.tool) {
+    if (candidate.tool && !isIgnoredToolIndex?.(index)) {
       return undefined;
     }
   }
   return undefined;
 }
 
-/** Continue and similar scenarios: the turn already has body text, and thinking directly precedes the next body segment with no tool in between. */
+/** Continue and similar scenarios: the turn already has body text, and thinking directly precedes the next body segment with no visible tool in between. */
 function shouldExposeSandwichedThinkingAsMessage(
   messages: readonly ConversationMessageSnapshot[],
   messageIndices: readonly number[],
   runStart: number,
+  isIgnoredToolIndex?: (index: number) => boolean,
 ): boolean {
   if (messageIndices.length !== 1) {
     return false;
@@ -143,20 +182,70 @@ function shouldExposeSandwichedThinkingAsMessage(
   if (!hasAssistantBodyTextBeforeInTurn(messages, runStart)) {
     return false;
   }
-  const nextBodyIndex = nextAssistantBodyIndexInTurn(messages, runStart);
-  if (nextBodyIndex === undefined) {
-    return false;
-  }
-  for (let index = runStart + 1; index < nextBodyIndex; index += 1) {
-    if (messages[index]?.tool) {
-      return false;
-    }
-  }
-  return true;
+  return nextAssistantBodyIndexInTurn(messages, runStart, isIgnoredToolIndex) !== undefined;
 }
 
 function buildProcessGroupId(scopeKey: string, runStart: number): string {
   return `${scopeKey}:process:${runStart}`;
+}
+
+function isPendingAuxOnlyThinkingMessage(
+  message: ConversationMessageSnapshot | undefined,
+): boolean {
+  return Boolean(
+    message?.role === "assistant" &&
+    !message.tool &&
+    !message.content.trim() &&
+    message.pending &&
+    message.aux?.thinking?.trim(),
+  );
+}
+
+function collectForegroundExecuteContext(
+  messages: readonly ConversationMessageSnapshot[],
+  standaloneExecuteChildTools: ReadonlyMap<string, readonly ToolBlockSnapshot[]>,
+): {
+  unwrappedForegroundExecuteIds: Set<string>;
+  foregroundExecuteIdsWithChildren: Set<string>;
+  runningForegroundExecuteId: string | undefined;
+  runningForegroundExecuteMoveable: boolean;
+} {
+  const unwrappedForegroundExecuteIds = new Set<string>();
+  let runningForegroundExecuteId: string | undefined;
+  let runningForegroundExecuteMoveable = false;
+
+  for (const message of messages) {
+    const tool = message.tool;
+    if (!tool || !isForegroundExecuteTool(tool)) {
+      continue;
+    }
+    const toolCallId = tool.toolCallId?.trim();
+    if (!toolCallId || standaloneExecuteChildTools.has(toolCallId)) {
+      continue;
+    }
+    unwrappedForegroundExecuteIds.add(toolCallId);
+    if (isRunningForegroundExecuteTool(tool)) {
+      runningForegroundExecuteId = toolCallId;
+      runningForegroundExecuteMoveable = tool.phase === "running";
+    }
+  }
+
+  const foregroundExecuteIdsWithChildren = new Set<string>();
+  if (unwrappedForegroundExecuteIds.size > 0) {
+    for (const message of messages) {
+      const parentId = message.tool?.parentToolCallId;
+      if (parentId && unwrappedForegroundExecuteIds.has(parentId)) {
+        foregroundExecuteIdsWithChildren.add(parentId);
+      }
+    }
+  }
+
+  return {
+    unwrappedForegroundExecuteIds,
+    foregroundExecuteIdsWithChildren,
+    runningForegroundExecuteId,
+    runningForegroundExecuteMoveable,
+  };
 }
 
 export function buildConversationRenderItems(
@@ -166,32 +255,107 @@ export function buildConversationRenderItems(
     messages,
   ),
 ): ConversationRenderItem[] {
+  const {
+    unwrappedForegroundExecuteIds,
+    foregroundExecuteIdsWithChildren,
+    runningForegroundExecuteId,
+    runningForegroundExecuteMoveable,
+  } = collectForegroundExecuteContext(messages, executeChildTools);
+
+  const isHiddenForegroundExecuteChild = (
+    message: ConversationMessageSnapshot | undefined,
+  ): boolean => {
+    const tool = message?.tool;
+    return Boolean(
+      tool?.parentToolCallId &&
+      unwrappedForegroundExecuteIds.has(tool.parentToolCallId) &&
+      HIDDEN_TOOL_NAMES.has(tool.toolName),
+    );
+  };
+
+  const isSkippedChildMessage = (message: ConversationMessageSnapshot | undefined): boolean =>
+    isExecuteGroupChildMessage(message, executeChildTools) ||
+    isHiddenForegroundExecuteChild(message);
+
+  const isElidedShellIndex = (messageIndex: number): boolean =>
+    isElidedForegroundExecuteMessage(messages[messageIndex], foregroundExecuteIdsWithChildren);
+
+  const isIgnoredToolIndex = (messageIndex: number): boolean =>
+    isElidedShellIndex(messageIndex) || isSkippedChildMessage(messages[messageIndex]);
+
+  const runHasCodeModeActivity = (messageIndices: readonly number[]): boolean =>
+    messageIndices.some((messageIndex) => {
+      const tool = messages[messageIndex]?.tool;
+      if (!tool) {
+        return false;
+      }
+      if (isForegroundExecuteTool(tool)) {
+        return true;
+      }
+      return Boolean(
+        tool.parentToolCallId && unwrappedForegroundExecuteIds.has(tool.parentToolCallId),
+      );
+    });
+
+  const runHasNonElidedExecute = (messageIndices: readonly number[]): boolean =>
+    messageIndices.some((messageIndex) => {
+      const tool = messages[messageIndex]?.tool;
+      return Boolean(tool && isForegroundExecuteTool(tool) && !isElidedShellIndex(messageIndex));
+    });
+
+  const runContainsRunningForegroundExecute = (messageIndices: readonly number[]): boolean =>
+    Boolean(
+      runningForegroundExecuteId &&
+      messageIndices.some((messageIndex) => {
+        const tool = messages[messageIndex]?.tool;
+        return (
+          tool?.toolCallId === runningForegroundExecuteId ||
+          tool?.parentToolCallId === runningForegroundExecuteId
+        );
+      }),
+    );
+
+  const runHasToolActivity = (messageIndices: readonly number[]): boolean =>
+    hasAnyToolCount(collectToolCountsForIndices(messages, messageIndices)) ||
+    runHasNonElidedExecute(messageIndices) ||
+    runContainsRunningForegroundExecute(messageIndices);
+
   const items: ConversationRenderItem[] = [];
   let pendingAuxIndices: number[] = [];
   let index = 0;
 
-  const pushProcessGroup = (messageIndices: readonly number[], runStart: number) => {
+  const pushProcessGroup = (
+    messageIndices: readonly number[],
+    runStart: number,
+    sealed: boolean,
+  ) => {
     if (messageIndices.length === 0) {
       return;
     }
+    const elidedMessageIndices = messageIndices.filter((messageIndex) =>
+      isElidedShellIndex(messageIndex),
+    );
     items.push({
       kind: "process-group",
       groupId: buildProcessGroupId(scopeKey, runStart),
       messageIndices: [...messageIndices],
       toolCounts: collectToolCountsForIndices(messages, messageIndices),
+      sealed,
+      ...(elidedMessageIndices.length > 0 ? { elidedMessageIndices } : {}),
     });
   };
 
   while (index < messages.length) {
     const message = messages[index];
-    // Inner Code Mode tool calls render inside their execute group, not as stream rows.
-    if (isExecuteGroupChildMessage(message, executeChildTools)) {
+    // Inner tool calls of standalone (backgrounded / concurrent) executes and hidden inner tools
+    // (finish_task / todo_write) never render as top-level stream rows.
+    if (isSkippedChildMessage(message)) {
       index += 1;
       continue;
     }
-    if (!isProcessEligibleMetaMessage(message)) {
-      // Standalone tool rows (subagent, …) cannot absorb earlier aux-only runs, so those are
-      // flushed in place to keep thoughts in chronological order around them.
+    if (!isProcessEligibleMetaMessage(message, executeChildTools)) {
+      // Standalone tool rows (subagent, background execute, …) cannot absorb earlier aux-only runs,
+      // so those are flushed in place to keep thoughts in chronological order around them.
       if (message?.tool && pendingAuxIndices.length === 1) {
         // A lone thought has no tool run to fold into, so it keeps its own Thinking row.
         items.push({ kind: "message", messageIndex: pendingAuxIndices[0]! });
@@ -200,7 +364,7 @@ export function buildConversationRenderItems(
         (isAssistantBodyTextMessage(message) || message?.tool) &&
         pendingAuxIndices.length > 0
       ) {
-        pushProcessGroup(pendingAuxIndices, pendingAuxIndices[0]!);
+        pushProcessGroup(pendingAuxIndices, pendingAuxIndices[0]!, true);
         pendingAuxIndices = [];
       }
       items.push({ kind: "message", messageIndex: index });
@@ -209,44 +373,86 @@ export function buildConversationRenderItems(
     }
 
     const runStart = index;
-    while (
-      index < messages.length &&
-      isProcessEligibleMetaMessage(messages[index]) &&
-      !isExecuteGroupChildMessage(messages[index], executeChildTools)
-    ) {
+    const messageIndices: number[] = [];
+    while (index < messages.length) {
+      const candidate = messages[index];
+      if (isSkippedChildMessage(candidate)) {
+        index += 1;
+        continue;
+      }
+      if (!isProcessEligibleMetaMessage(candidate, executeChildTools)) {
+        break;
+      }
+      messageIndices.push(index);
       index += 1;
     }
-    const messageIndices = Array.from(
-      { length: index - runStart },
-      (_, offset) => runStart + offset,
-    );
+
     const sealed = hasAssistantBodyTextLaterInTurn(messages, runStart);
 
     if (!sealed) {
+      if (!runHasCodeModeActivity(messageIndices)) {
+        pendingAuxIndices = [];
+        for (const messageIndex of messageIndices) {
+          items.push({ kind: "message", messageIndex });
+        }
+        continue;
+      }
+
+      // Keep trailing live-streaming Thinking visible below the active Code Mode group until
+      // finalized by a subsequent execute call or assistant body text.
+      const trailingPendingThinking: number[] = [];
+      while (
+        messageIndices.length > 0 &&
+        isPendingAuxOnlyThinkingMessage(messages[messageIndices[messageIndices.length - 1]!])
+      ) {
+        trailingPendingThinking.unshift(messageIndices.pop()!);
+      }
+
+      const combinedIndices = [...pendingAuxIndices, ...messageIndices];
       pendingAuxIndices = [];
-      for (const messageIndex of messageIndices) {
+      if (combinedIndices.length > 0 && runHasToolActivity(combinedIndices)) {
+        pushProcessGroup(combinedIndices, combinedIndices[0]!, false);
+      } else {
+        for (const messageIndex of combinedIndices) {
+          if (!isElidedShellIndex(messageIndex)) {
+            items.push({ kind: "message", messageIndex });
+          }
+        }
+      }
+      for (const messageIndex of trailingPendingThinking) {
         items.push({ kind: "message", messageIndex });
       }
       continue;
     }
 
-    const auxOnly = !runHasToolActivity(messages, messageIndices);
+    const auxOnly = !runHasToolActivity(messageIndices);
 
     if (auxOnly) {
+      const visibleAuxIndices = messageIndices.filter(
+        (messageIndex) => !isElidedShellIndex(messageIndex),
+      );
+      if (visibleAuxIndices.length === 0) {
+        continue;
+      }
       if (
-        shouldExposeLoneThinkingAsMessage(messages, messageIndices, runStart) ||
-        shouldExposeSandwichedThinkingAsMessage(messages, messageIndices, runStart)
+        shouldExposeLoneThinkingAsMessage(messages, visibleAuxIndices, visibleAuxIndices[0]!) ||
+        shouldExposeSandwichedThinkingAsMessage(
+          messages,
+          visibleAuxIndices,
+          visibleAuxIndices[0]!,
+          isIgnoredToolIndex,
+        )
       ) {
-        items.push({ kind: "message", messageIndex: messageIndices[0]! });
+        items.push({ kind: "message", messageIndex: visibleAuxIndices[0]! });
       } else {
-        pendingAuxIndices.push(...messageIndices);
+        pendingAuxIndices.push(...visibleAuxIndices);
       }
       continue;
     }
 
     const combinedIndices = [...pendingAuxIndices, ...messageIndices];
     pendingAuxIndices = [];
-    pushProcessGroup(combinedIndices, runStart);
+    pushProcessGroup(combinedIndices, runStart, true);
   }
 
   if (
@@ -255,10 +461,92 @@ export function buildConversationRenderItems(
   ) {
     items.push({ kind: "message", messageIndex: pendingAuxIndices[0]! });
   } else if (pendingAuxIndices.length > 0) {
-    pushProcessGroup(pendingAuxIndices, pendingAuxIndices[0]!);
+    pushProcessGroup(pendingAuxIndices, pendingAuxIndices[0]!, true);
   }
 
-  return items;
+  // Assign the unique active foreground execute control to the last process group that belongs to
+  // it (a running execute may split around an inline subagent or MCP App), then finalize live
+  // metadata and prune any empty shell-only placeholder group.
+  let activeExecuteGroupIndex = -1;
+  if (runningForegroundExecuteId) {
+    for (let itemIndex = items.length - 1; itemIndex >= 0; itemIndex -= 1) {
+      const item = items[itemIndex];
+      if (
+        item?.kind === "process-group" &&
+        runContainsRunningForegroundExecute(item.messageIndices)
+      ) {
+        activeExecuteGroupIndex = itemIndex;
+        break;
+      }
+    }
+  }
+
+  const finalizedItems: ConversationRenderItem[] = [];
+  for (let itemIndex = 0; itemIndex < items.length; itemIndex += 1) {
+    const item = items[itemIndex]!;
+    if (item.kind !== "process-group") {
+      finalizedItems.push(item);
+      continue;
+    }
+
+    const ownsActiveExecute = itemIndex === activeExecuteGroupIndex;
+    const hasCountableTools = hasAnyToolCount(item.toolCounts);
+    const hasNonElidedExec = runHasNonElidedExecute(item.messageIndices);
+
+    if (!ownsActiveExecute && !hasCountableTools && !hasNonElidedExec) {
+      const visibleIndices = item.messageIndices.filter(
+        (messageIndex) => !isElidedShellIndex(messageIndex),
+      );
+      if (visibleIndices.length === 0) {
+        continue;
+      }
+      if (
+        !item.sealed ||
+        shouldExposeLoneThinkingAsMessage(messages, visibleIndices, visibleIndices[0]!) ||
+        shouldExposeSandwichedThinkingAsMessage(
+          messages,
+          visibleIndices,
+          visibleIndices[0]!,
+          isIgnoredToolIndex,
+        )
+      ) {
+        for (const messageIndex of visibleIndices) {
+          finalizedItems.push({ kind: "message", messageIndex });
+        }
+        continue;
+      }
+    }
+
+    const hasRunningTool = item.messageIndices.some((messageIndex) => {
+      const tool = messages[messageIndex]?.tool;
+      return Boolean(tool && isCountableProcessTool(tool) && toolCallPhaseShowsShimmer(tool.phase));
+    });
+    const running = ownsActiveExecute || hasRunningTool;
+    const awaitsUser = item.messageIndices.some(
+      (messageIndex) => messages[messageIndex]?.tool?.phase === "pending-approval",
+    );
+
+    let lastForegroundExecutePhase: ToolBlockSnapshot["phase"] | undefined;
+    for (const messageIndex of item.messageIndices) {
+      const tool = messages[messageIndex]?.tool;
+      if (tool && isForegroundExecuteTool(tool)) {
+        lastForegroundExecutePhase = tool.phase;
+      }
+    }
+    const failed = !running && lastForegroundExecutePhase === "failed";
+
+    finalizedItems.push({
+      ...item,
+      ...(running ? { running: true } : {}),
+      ...(ownsActiveExecute && runningForegroundExecuteMoveable && runningForegroundExecuteId
+        ? { activeExecuteToolCallId: runningForegroundExecuteId }
+        : {}),
+      ...(awaitsUser ? { awaitsUser: true } : {}),
+      ...(failed ? { failed: true } : {}),
+    });
+  }
+
+  return finalizedItems;
 }
 
 function messageIndexInSealedProcessGroup(
@@ -301,8 +589,6 @@ export function findRenderIndexForMessageId(
   }
   return null;
 }
-
-export { isProcessEligibleMetaMessage, isAssistantBodyTextMessage };
 
 export function resolveMessageForRenderSpacing(
   item: ConversationRenderItem | undefined,

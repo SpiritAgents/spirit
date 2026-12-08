@@ -110,8 +110,8 @@ export function ExecuteToolGroup({
           <span className="min-w-0 overflow-hidden">
             <ToolCallSummaryRow
               tool={executeGroupFailed(tool) ? { ...tool, phase: "failed" } : tool}
-              headline={summary.headline}
-              detail={childSummary ?? summary.detail}
+              headline={childSummary ?? summary.headline}
+              detail={childSummary ? undefined : summary.detail}
               shimmerActive={running}
               detailTone={childSummary ? "single-line" : "shell-command"}
             />

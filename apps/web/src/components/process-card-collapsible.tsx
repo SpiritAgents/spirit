@@ -1,10 +1,14 @@
 import { ChevronRight } from "@spiritagent/icons/chevron-right";
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useTranslation } from "react-i18next";
 
+import { MoveToBackgroundButton } from "@/components/minimal-tool-call-card";
 import { ProcessGroupThinkingBlock } from "@/components/process-group-blocks";
-import { TOOL_CARD_EXPAND_CHEVRON_CLASS } from "@/components/tool-call/tool-call-chrome";
+import {
+  TOOL_CARD_EXPAND_CHEVRON_CLASS,
+  TOOL_CARD_HOVER_REVEAL_CLASS,
+} from "@/components/tool-call/tool-call-chrome";
 import type {
   ReadLocalImagePreview,
   ReadLocalVideoPreview,
@@ -14,6 +18,8 @@ import {
   AnimatedCollapseContent,
   AnimatedCollapseTrigger,
 } from "@/components/ui/animated-collapse";
+import { isForegroundExecuteTool } from "@/lib/execute-tool-group";
+import { toolCardFileNameDetailClass } from "@/lib/file-tool-lsp-diagnostics-display";
 import { formatProcessGroupSummary } from "@/lib/process-summary-format";
 import type { ProcessToolCounts } from "@/lib/process-tool-category";
 import { isAssistantReasoningLive } from "@/lib/conversation-thinking-ui";
@@ -29,9 +35,16 @@ type ReadManagedVideoPreview = (reference: string) => Promise<string | null>;
 export function ProcessCardCollapsible({
   groupId,
   messageIndices,
+  elidedMessageIndices,
   messages,
   toolCounts,
   pendingAuxState,
+  running = false,
+  failed = false,
+  awaitsUser = false,
+  activeExecuteToolCallId,
+  onMoveToBackground,
+  moveBackgroundShortcutEligible,
   manualOpen,
   onManualOpenChange,
   playSealAnimation = false,
@@ -45,9 +58,16 @@ export function ProcessCardCollapsible({
 }: {
   groupId: string;
   messageIndices: readonly number[];
+  elidedMessageIndices?: readonly number[];
   messages: readonly ConversationMessageSnapshot[];
   toolCounts: ProcessToolCounts;
   pendingAuxState?: PendingAssistantAux;
+  running?: boolean;
+  failed?: boolean;
+  awaitsUser?: boolean;
+  activeExecuteToolCallId?: string;
+  onMoveToBackground?: (toolCallId: string) => void;
+  moveBackgroundShortcutEligible?: boolean;
   manualOpen?: boolean;
   onManualOpenChange?(open: boolean): void;
   playSealAnimation?: boolean;
@@ -60,7 +80,29 @@ export function ProcessCardCollapsible({
   localImageAllowedRootDir?: string;
 }) {
   const { t } = useTranslation();
-  const summary = formatProcessGroupSummary(t, toolCounts, messages, messageIndices);
+  const elidedSet = useMemo(
+    () => (elidedMessageIndices?.length ? new Set(elidedMessageIndices) : null),
+    [elidedMessageIndices],
+  );
+  const renderableIndices = useMemo(
+    () =>
+      elidedSet
+        ? messageIndices.filter((messageIndex) => !elidedSet.has(messageIndex))
+        : messageIndices,
+    [elidedSet, messageIndices],
+  );
+  const hasNonElidedExecute = useMemo(
+    () =>
+      renderableIndices.some((messageIndex) =>
+        isForegroundExecuteTool(messages[messageIndex]?.tool),
+      ),
+    [messages, renderableIndices],
+  );
+  const summary = formatProcessGroupSummary(t, toolCounts, messages, messageIndices, {
+    running,
+    failed,
+    hasNonElidedExecute,
+  });
   const [autoExpanded, setAutoExpanded] = useState(playSealAnimation);
   const [localManualOpen, setLocalManualOpen] = useState(false);
   const manualOpenControlled = manualOpen !== undefined;
@@ -87,6 +129,27 @@ export function ProcessCardCollapsible({
     setAutoExpanded(playSealAnimation);
   }
 
+  // An inner approval or question opens the group; it closes again once answered unless the
+  // user took over the expand state in between.
+  const [autoOpenedForApproval, setAutoOpenedForApproval] = useState(awaitsUser);
+  const [previousApprovalState, setPreviousApprovalState] = useState({ groupId, awaitsUser });
+  if (
+    previousApprovalState.groupId !== groupId ||
+    previousApprovalState.awaitsUser !== awaitsUser
+  ) {
+    const groupChanged = previousApprovalState.groupId !== groupId;
+    setPreviousApprovalState({ groupId, awaitsUser });
+    if (groupChanged) {
+      setAutoOpenedForApproval(awaitsUser);
+    } else if (awaitsUser) {
+      if (!manualOpenValue) {
+        setAutoOpenedForApproval(true);
+      }
+    } else if (autoOpenedForApproval) {
+      setAutoOpenedForApproval(false);
+    }
+  }
+
   // Keyed to the seal edge only: the manual-open callback identity churns with every parent
   // render, and depending on it would rewind the collapse and undo user clicks mid-stream.
   useLayoutEffect(() => {
@@ -105,12 +168,31 @@ export function ProcessCardCollapsible({
     };
   }, [groupId, playSealAnimation]);
 
-  const expanded = manualOpenValue || autoExpanded;
-  const interactive = true;
+  const interactive = renderableIndices.length > 0;
+  const expanded = interactive && (manualOpenValue || autoExpanded || autoOpenedForApproval);
+  const moveToBackground =
+    onMoveToBackground && activeExecuteToolCallId ? onMoveToBackground : undefined;
 
   if (!summary) {
     return null;
   }
+
+  const headerLabel = (
+    <span
+      className={cn(
+        "min-w-0 truncate text-[13px] font-normal tracking-wide",
+        running ? "spirit-thinking-shimmer-text" : "text-muted-foreground",
+      )}
+    >
+      {summary}
+      {failed && !running ? (
+        <>
+          {" "}
+          <span className={toolCardFileNameDetailClass}>{t("settings.failed")}</span>
+        </>
+      ) : null}
+    </span>
+  );
 
   return (
     <AnimatedCollapse
@@ -120,78 +202,91 @@ export function ProcessCardCollapsible({
           return;
         }
         setAutoExpanded(false);
+        setAutoOpenedForApproval(false);
         setManualOpenValue(open);
       }}
       className="min-w-0 py-0.5"
       data-process-group-id={groupId}
     >
-      <AnimatedCollapseTrigger
-        className={cn(
-          "group flex w-full min-w-0 items-center gap-1 text-left outline-none",
-          interactive
-            ? "cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50"
-            : "cursor-default",
-        )}
-      >
-        <span className="min-w-0 truncate text-[13px] font-normal tracking-wide text-muted-foreground">
-          {summary}
-        </span>
+      <div className="group flex min-w-0 items-center gap-2">
         {interactive ? (
-          <ChevronRight
-            className={cn(TOOL_CARD_EXPAND_CHEVRON_CLASS, expanded && "rotate-90")}
-            aria-hidden
-            strokeWidth={1.75}
-          />
+          <AnimatedCollapseTrigger
+            className={cn(
+              "flex min-w-0 flex-1 items-center gap-1 text-left outline-none",
+              "cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50",
+            )}
+          >
+            {headerLabel}
+            <ChevronRight
+              className={cn(TOOL_CARD_EXPAND_CHEVRON_CLASS, expanded && "rotate-90")}
+              aria-hidden
+              strokeWidth={1.75}
+            />
+          </AnimatedCollapseTrigger>
+        ) : (
+          <div className="flex min-w-0 flex-1 items-center gap-1">{headerLabel}</div>
+        )}
+        {moveToBackground && activeExecuteToolCallId ? (
+          <div className="flex shrink-0 items-center gap-0.5">
+            <MoveToBackgroundButton
+              toolCallId={activeExecuteToolCallId}
+              onMoveToBackground={moveToBackground}
+              showShortcut={moveBackgroundShortcutEligible === true}
+              className={TOOL_CARD_HOVER_REVEAL_CLASS}
+            />
+          </div>
         ) : null}
-      </AnimatedCollapseTrigger>
-      <AnimatedCollapseContent className="min-w-0">
-        <div className="space-y-3 pt-3">
-          {messageIndices.map((messageIndex) => {
-            const message = messages[messageIndex];
-            if (!message) {
+      </div>
+      {interactive ? (
+        <AnimatedCollapseContent className="min-w-0">
+          <div className="space-y-3 pt-3">
+            {renderableIndices.map((messageIndex) => {
+              const message = messages[messageIndex];
+              if (!message) {
+                return null;
+              }
+
+              const thinkingNode = message.aux?.thinking?.trim() ? (
+                <ProcessGroupThinkingBlock
+                  message={message}
+                  thinkingActive={isAssistantReasoningLive(
+                    message,
+                    pendingAuxState,
+                    messages,
+                    messageIndex,
+                  )}
+                  readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
+                  readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
+                  readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
+                  readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
+                  localImageBaseDir={localImageBaseDir}
+                  localImageAllowedRootDir={localImageAllowedRootDir}
+                />
+              ) : null;
+
+              const standaloneThinking = !message.tool && !message.content.trim() && thinkingNode;
+
+              if (standaloneThinking) {
+                return <div key={`${groupId}-${messageIndex}-aux`}>{thinkingNode}</div>;
+              }
+
+              if (message.tool) {
+                return (
+                  <div key={`${groupId}-${messageIndex}-tool`}>
+                    {renderToolBlock(message, messageIndex)}
+                  </div>
+                );
+              }
+
+              if (thinkingNode) {
+                return <div key={`${groupId}-${messageIndex}-inline-aux`}>{thinkingNode}</div>;
+              }
+
               return null;
-            }
-
-            const thinkingNode = message.aux?.thinking?.trim() ? (
-              <ProcessGroupThinkingBlock
-                message={message}
-                thinkingActive={isAssistantReasoningLive(
-                  message,
-                  pendingAuxState,
-                  messages,
-                  messageIndex,
-                )}
-                readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
-                readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
-                readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
-                readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
-                localImageBaseDir={localImageBaseDir}
-                localImageAllowedRootDir={localImageAllowedRootDir}
-              />
-            ) : null;
-
-            const standaloneThinking = !message.tool && !message.content.trim() && thinkingNode;
-
-            if (standaloneThinking) {
-              return <div key={`${groupId}-${messageIndex}-aux`}>{thinkingNode}</div>;
-            }
-
-            if (message.tool) {
-              return (
-                <div key={`${groupId}-${messageIndex}-tool`}>
-                  {renderToolBlock(message, messageIndex)}
-                </div>
-              );
-            }
-
-            if (thinkingNode) {
-              return <div key={`${groupId}-${messageIndex}-inline-aux`}>{thinkingNode}</div>;
-            }
-
-            return null;
-          })}
-        </div>
-      </AnimatedCollapseContent>
+            })}
+          </div>
+        </AnimatedCollapseContent>
+      ) : null}
     </AnimatedCollapse>
   );
 }

@@ -1,3 +1,4 @@
+import type { ConversationRenderItem } from "./conversation-process-groups.js";
 import type { ConversationMessageSnapshot } from "../types.js";
 
 export type TurnContinuePresentation = {
@@ -15,51 +16,37 @@ function lastUserMessageIndex(messages: readonly ConversationMessageSnapshot[]):
   return -1;
 }
 
-function lastUserMessageIndexBefore(
-  messages: readonly ConversationMessageSnapshot[],
-  messageIndex: number,
-): number {
-  for (let index = messageIndex; index >= 0; index -= 1) {
-    if (messages[index]?.role === "user") {
-      return index;
+function lastVisibleRenderItemAnchorAfter(
+  renderItems: readonly ConversationRenderItem[],
+  lastUser: number,
+): number | undefined {
+  for (let index = renderItems.length - 1; index >= 0; index -= 1) {
+    const item = renderItems[index];
+    if (!item) {
+      continue;
     }
-  }
-  return -1;
-}
-
-function isAssistantBodyTextMessage(message: ConversationMessageSnapshot | undefined): boolean {
-  return Boolean(message?.role === "assistant" && !message.tool && message.content.trim());
-}
-
-function findLastAssistantBodyTextIndexInTurn(
-  messages: readonly ConversationMessageSnapshot[],
-  messageIndex: number,
-): number | null {
-  const turnStart = lastUserMessageIndexBefore(messages, messageIndex);
-  let lastIndex: number | null = null;
-  for (let index = turnStart + 1; index < messages.length; index += 1) {
-    const message = messages[index];
-    if (!message || message.role === "user") {
+    if (item.kind === "message") {
+      if (item.messageIndex > lastUser) {
+        return item.messageIndex;
+      }
       break;
     }
-    if (isAssistantBodyTextMessage(message)) {
-      lastIndex = index;
+    const lastInGroup = item.messageIndices[item.messageIndices.length - 1];
+    if (lastInGroup === undefined) {
+      continue;
     }
+    if (lastInGroup > lastUser) {
+      return lastInGroup;
+    }
+    break;
   }
-  return lastIndex;
+  return undefined;
 }
 
-function activeTurnHasAssistantBodyText(messages: readonly ConversationMessageSnapshot[]): boolean {
-  const lastUser = lastUserMessageIndex(messages);
-  if (lastUser < 0) {
-    return false;
-  }
-  return findLastAssistantBodyTextIndexInTurn(messages, messages.length - 1) !== null;
-}
-
-/** The Continue / Fork toolbar is attached after the last assistant row of the current turn (body, tool, thinking, etc.). */
+/** The Continue / Fork toolbar is attached after the last visible assistant row of the current turn. */
 export function resolveTurnContinuePresentation(
   messages: readonly ConversationMessageSnapshot[],
+  renderItems?: readonly ConversationRenderItem[],
 ): TurnContinuePresentation | undefined {
   let continuableMessage: ConversationMessageSnapshot | undefined;
   const lastUser = lastUserMessageIndex(messages);
@@ -83,29 +70,23 @@ export function resolveTurnContinuePresentation(
     return undefined;
   }
 
+  const showContinueAtIndex =
+    (renderItems ? lastVisibleRenderItemAnchorAfter(renderItems, lastUser) : undefined) ??
+    lastIndexInTurn;
+
   return {
     continuableMessage,
-    showContinueAtIndex: lastIndexInTurn,
+    showContinueAtIndex,
   };
 }
 
 export function shouldShowContinueToolbarOnProcessGroup(
   messageIndices: readonly number[],
-  messages: readonly ConversationMessageSnapshot[],
   turnContinue: TurnContinuePresentation | undefined,
   conversationIsBusy: boolean,
   activeSessionReadOnly: boolean,
 ): boolean {
   if (!turnContinue || conversationIsBusy || activeSessionReadOnly) {
-    return false;
-  }
-  if (activeTurnHasAssistantBodyText(messages)) {
-    return false;
-  }
-  const continuableInGroup = messageIndices.some(
-    (index) => messages[index]?.id === turnContinue.continuableMessage.id,
-  );
-  if (!continuableInGroup) {
     return false;
   }
   return messageIndices.includes(turnContinue.showContinueAtIndex);

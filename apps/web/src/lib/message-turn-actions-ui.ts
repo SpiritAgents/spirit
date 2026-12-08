@@ -107,8 +107,9 @@ export function findLastAssistantTurnActionsListIndex(
 /** Toolbar host for Continue / Fork: continuable thinking row after abort, else last body row in turn. */
 export function resolveTurnActionsToolbarHostIndex(
   messages: readonly ConversationMessageSnapshot[],
+  renderItems?: readonly ConversationRenderItem[],
 ): number | null {
-  const turnContinue = resolveTurnContinuePresentation(messages);
+  const turnContinue = resolveTurnContinuePresentation(messages, renderItems);
   if (turnContinue) {
     return turnContinue.showContinueAtIndex;
   }

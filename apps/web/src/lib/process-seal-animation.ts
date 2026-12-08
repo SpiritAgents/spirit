@@ -3,8 +3,22 @@ import { useLayoutEffect, useState } from "react";
 import type { ConversationRenderItem } from "@/lib/conversation-process-groups";
 import type { ConversationMessageSnapshot, PendingAssistantAux } from "@/types";
 
-function processGroupIds(renderItems: readonly ConversationRenderItem[]): string[] {
-  return renderItems.filter((item) => item.kind === "process-group").map((item) => item.groupId);
+function processGroupIds(renderItems: readonly ConversationRenderItem[]): {
+  allGroupIds: string[];
+  sealedGroupIds: Set<string>;
+} {
+  const allGroupIds: string[] = [];
+  const sealedGroupIds = new Set<string>();
+  for (const item of renderItems) {
+    if (item.kind !== "process-group") {
+      continue;
+    }
+    allGroupIds.push(item.groupId);
+    if (item.sealed) {
+      sealedGroupIds.add(item.groupId);
+    }
+  }
+  return { allGroupIds, sealedGroupIds };
 }
 
 export function isLiveComposeViewKey(viewKey: string): boolean {
@@ -104,10 +118,14 @@ export function buildProcessSealAnimationPlan(
   conversationViewKey: string,
   groupIds: readonly string[],
   options: ProcessSealAnimationPlanOptions,
+  sealedGroupIds?: ReadonlySet<string>,
 ): ProcessSealAnimationPlanResult {
   const isFirstObservation = state.prevViewKey === null;
   const viewKeyChanged = !isFirstObservation && state.prevViewKey !== conversationViewKey;
-  const newlyAppearedGroupIds = groupIds.filter((groupId) => !state.prevGroupIds.has(groupId));
+  const newlyAppearedGroupIds = groupIds.filter(
+    (groupId) =>
+      !state.prevGroupIds.has(groupId) && (!sealedGroupIds || sealedGroupIds.has(groupId)),
+  );
 
   const shouldAnimateNewGroups = isFirstObservation
     ? false
@@ -133,7 +151,7 @@ function useProcessSealAnimationPlan(
   planResetKey?: number,
 ): (groupId: string) => boolean {
   const PLAY_CLEAR_DELAY_MS = 300;
-  const groupIds = processGroupIds(renderItems);
+  const { allGroupIds: groupIds, sealedGroupIds } = processGroupIds(renderItems);
   const groupIdsKey = groupIds.join("|");
   const resetKey = planResetKey ?? 0;
   const planKey = `${resetKey}\u0000${conversationViewKey}\u0000${groupIdsKey}`;
@@ -144,6 +162,7 @@ function useProcessSealAnimationPlan(
       conversationViewKey,
       groupIds,
       options,
+      sealedGroupIds,
     );
     return {
       planKey,
@@ -156,7 +175,13 @@ function useProcessSealAnimationPlan(
   if (committed.planKey !== planKey) {
     const baseState =
       committed.resetKey === resetKey ? committed.state : createInitialProcessSealPlanState();
-    const result = buildProcessSealAnimationPlan(baseState, conversationViewKey, groupIds, options);
+    const result = buildProcessSealAnimationPlan(
+      baseState,
+      conversationViewKey,
+      groupIds,
+      options,
+      sealedGroupIds,
+    );
     setCommitted({
       planKey,
       optionsKey,
@@ -170,6 +195,7 @@ function useProcessSealAnimationPlan(
       conversationViewKey,
       groupIds,
       options,
+      sealedGroupIds,
     );
     setCommitted({
       ...committed,

@@ -3,6 +3,7 @@ import type { TFunction } from "i18next";
 import {
   PROCESS_TOOL_CATEGORY_ORDER,
   collectProcessCategoryOrder,
+  isCountableProcessTool,
   type ProcessToolCategory,
   type ProcessToolCounts,
 } from "@/lib/process-tool-category";
@@ -78,21 +79,39 @@ function collectToolsForMessageIndices(
 ) {
   return messageIndices
     .map((index) => messages[index]?.tool)
-    .filter((tool): tool is NonNullable<typeof tool> => Boolean(tool));
+    .filter(
+      (tool): tool is NonNullable<typeof tool> =>
+        tool !== undefined && isCountableProcessTool(tool),
+    );
 }
 
-/** Tool counts first; otherwise summarize sealed thinking rows in the group. */
+/** Tool counts first; otherwise summarize running/failed zero-child execute or sealed thinking rows. */
 export function formatProcessGroupSummary(
   t: TFunction,
   counts: ProcessToolCounts,
   messages: readonly ConversationMessageSnapshot[],
   messageIndices: readonly number[],
+  options?: {
+    running?: boolean;
+    failed?: boolean;
+    hasNonElidedExecute?: boolean;
+  },
 ): string {
   const tools = collectToolsForMessageIndices(messages, messageIndices);
   const categoryOrder = collectProcessCategoryOrder(tools);
   const toolSummary = formatProcessSummary(t, counts, undefined, categoryOrder);
   if (toolSummary) {
     return toolSummary;
+  }
+
+  if (options?.running) {
+    return t("tool.execute", { context: "running" });
+  }
+  if (options?.failed) {
+    return t("tool.execute");
+  }
+  if (options?.hasNonElidedExecute) {
+    return t("tool.execute", { context: "succeeded" });
   }
 
   const { thoughtCount } = countProcessAuxMessages(messages, messageIndices);

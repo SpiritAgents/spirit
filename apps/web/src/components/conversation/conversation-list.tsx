@@ -188,8 +188,8 @@ export function ConversationList({
   const { t } = useTranslation();
   const [hoveredAssistantTurnStart, setHoveredAssistantTurnStart] = useState<number | null>(null);
   const turnActionsToolbarHostIndex = useMemo(
-    () => resolveTurnActionsToolbarHostIndex(messages),
-    [messages],
+    () => resolveTurnActionsToolbarHostIndex(messages, conversationRenderItems),
+    [conversationRenderItems, messages],
   );
 
   const handleAssistantTurnPointerEnter = useCallback((turnStart: number) => {
@@ -617,17 +617,22 @@ export function ConversationList({
       }
       const showProcessGroupContinue = shouldShowContinueToolbarOnProcessGroup(
         renderItem.messageIndices,
-        messages,
         turnContinue,
         conversationIsBusy === true,
         activeSessionReadOnly,
       );
+      const activeExecuteToolCallId = renderItem.activeExecuteToolCallId;
+      const moveBackgroundShortcutEligibleForGroup =
+        Boolean(activeExecuteToolCallId) &&
+        moveBackgroundShortcutTarget?.eligible === true &&
+        moveBackgroundShortcutTarget.toolCallId === activeExecuteToolCallId &&
+        (moveBackgroundShortcutTarget.sessionId ?? "") === sessionId;
       return (
         <div
           id={renderItem.groupId}
           data-spirit-surface="message-row"
           data-spirit-message-role="assistant"
-          data-spirit-message-pending="false"
+          data-spirit-message-pending={renderItem.running ? "true" : "false"}
           data-spirit-fork-turn-start={assistantTurnStart ?? undefined}
           onPointerEnter={
             assistantTurnStart === null
@@ -645,9 +650,16 @@ export function ConversationList({
             <ProcessCardCollapsible
               groupId={renderItem.groupId}
               messageIndices={renderItem.messageIndices}
+              elidedMessageIndices={renderItem.elidedMessageIndices}
               messages={messages}
               toolCounts={renderItem.toolCounts}
               pendingAuxState={conversationPendingAuxState}
+              running={renderItem.running}
+              failed={renderItem.failed}
+              awaitsUser={renderItem.awaitsUser}
+              activeExecuteToolCallId={activeExecuteToolCallId}
+              onMoveToBackground={handleMoveToBackground}
+              moveBackgroundShortcutEligible={moveBackgroundShortcutEligibleForGroup}
               playSealAnimation={shouldPlayProcessSealAnimation(renderItem.groupId)}
               manualOpen={processGroupManualOpen[processGroupManualOpenKey(renderItem.groupId)]}
               onManualOpenChange={(open) => {
