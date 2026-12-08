@@ -249,6 +249,130 @@ describe("kimi-code provider extension", () => {
     });
   });
 
+  it("advertises spirit/provider scope and honors _meta['spirit/provider'].instanceId over MCP", async () => {
+    let seenAuth: string | undefined;
+    const { baseUrl } = await startServer(async (req, res) => {
+      seenAuth = req.headers.authorization;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ search_results: [] }));
+    });
+
+    const accessor = {
+      async listInstances() {
+        return [
+          { instanceId: "kimi-primary", provider: "kimi-code", config: { baseUrl } },
+          { instanceId: "kimi-secondary", provider: "kimi-code", config: { baseUrl } },
+        ];
+      },
+      async getInstanceConfig() {
+        return { baseUrl };
+      },
+      async getCredential(instanceId: string) {
+        return instanceId === "kimi-secondary" ? "sk-kimi-secondary" : "sk-kimi-primary";
+      },
+    };
+    const mcpServer = createKimiCodeSearchMcpServer({ providerInstances: accessor });
+    const responses = new Map<number, Record<string, unknown>>();
+    const waiters = new Map<number, (msg: Record<string, unknown>) => void>();
+    const transport: {
+      start(): Promise<void>;
+      send(message: Record<string, unknown>): Promise<void>;
+      close(): Promise<void>;
+      onmessage?: (message: Record<string, unknown>) => void;
+    } = {
+      async start() {},
+      async close() {},
+      async send(message) {
+        if (typeof message.id === "number") {
+          const waiter = waiters.get(message.id);
+          if (waiter) {
+            waiters.delete(message.id);
+            waiter(message);
+          } else {
+            responses.set(message.id, message);
+          }
+        }
+      },
+    };
+    await mcpServer.connect(transport as never);
+    const rpc = (id: number, method: string, params?: Record<string, unknown>) =>
+      new Promise<Record<string, unknown>>((resolve) => {
+        const existing = responses.get(id);
+        if (existing) {
+          responses.delete(id);
+          resolve(existing);
+          return;
+        }
+        waiters.set(id, resolve);
+        transport.onmessage?.({ jsonrpc: "2.0", id, method, ...(params ? { params } : {}) });
+      });
+
+    try {
+      const init = await rpc(1, "initialize", {
+        protocolVersion: "2025-11-25",
+        capabilities: { experimental: { "spirit/provider": {} } },
+        clientInfo: { name: "test", version: "1.0.0" },
+      });
+      const initResult = init.result as {
+        capabilities?: { experimental?: Record<string, unknown> };
+      };
+      assert.deepEqual(initResult.capabilities?.experimental?.["spirit/provider"], {
+        provider: "kimi-code",
+      });
+      transport.onmessage?.({ jsonrpc: "2.0", method: "notifications/initialized" });
+
+      const listed = await rpc(2, "tools/list");
+      const tools = (listed.result as { tools: Array<Record<string, unknown>> }).tools;
+      assert.deepEqual(tools[0]?.["_meta"], { "spirit/provider": { provider: "kimi-code" } });
+
+      await rpc(3, "tools/call", {
+        name: "web_search",
+        arguments: { query: "test" },
+        _meta: { "spirit/provider": { instanceId: "kimi-secondary" } },
+      });
+      assert.equal(seenAuth, "Bearer sk-kimi-secondary");
+
+      await executeKimiCodeWebSearch(
+        { query: "test" },
+        { providerInstances: accessor, instanceId: "   " },
+      );
+      assert.equal(seenAuth, "Bearer sk-kimi-primary");
+
+      await executeKimiCodeWebSearch(
+        { query: "test" },
+        { providerInstances: accessor, instanceId: " kimi-secondary " },
+      );
+      assert.equal(seenAuth, "Bearer sk-kimi-secondary");
+
+      await assert.rejects(
+        () =>
+          executeKimiCodeWebSearch(
+            { query: "test" },
+            { providerInstances: accessor, instanceId: "missing-instance" },
+          ),
+        /Kimi Code instance "missing-instance" does not have an API key configured\./,
+      );
+
+      await assert.rejects(
+        () =>
+          executeKimiCodeWebSearch(
+            { query: "test" },
+            {
+              providerInstances: {
+                ...accessor,
+                async getCredential() {
+                  return undefined;
+                },
+              },
+            },
+          ),
+        /No Kimi Code instance with an API key is configured\./,
+      );
+    } finally {
+      await mcpServer.close();
+    }
+  });
+
   it("uploads video assets without explicit part.mimeType and emits ms:// video_url without fetching ms://", async () => {
     const capturedChatBodies: Array<Record<string, unknown>> = [];
     let uploadCount = 0;

@@ -4,6 +4,25 @@ import type { JsonObject } from "@spiritagent/provider";
 import { resolveStepFunBaseUrl } from "./endpoints.js";
 
 export const STEPFUN_SEARCH_MCP_SERVER_NAME = "stepfun-search";
+const SPIRIT_PROVIDER_KEY = "spirit/provider";
+const STEPFUN_PROVIDER_ID = "stepfun";
+const STEPFUN_PROVIDER_SCOPE = {
+  [SPIRIT_PROVIDER_KEY]: { provider: STEPFUN_PROVIDER_ID },
+};
+
+function readSpiritProviderInstanceId(meta: unknown): string | undefined {
+  if (typeof meta !== "object" || meta === null || Array.isArray(meta)) {
+    return undefined;
+  }
+  const providerMeta = (meta as Record<string, unknown>)[SPIRIT_PROVIDER_KEY];
+  if (typeof providerMeta !== "object" || providerMeta === null || Array.isArray(providerMeta)) {
+    return undefined;
+  }
+  const instanceId = (providerMeta as Record<string, unknown>).instanceId;
+  return typeof instanceId === "string" && instanceId.trim().length > 0
+    ? instanceId.trim()
+    : undefined;
+}
 
 export interface ProviderInstanceSummary {
   instanceId: string;
@@ -45,6 +64,7 @@ export async function executeStepFunWebSearch(
   args: SearchArgs,
   input: {
     providerInstances?: ProviderInstancesAccessor;
+    instanceId?: string;
     fetch?: typeof globalThis.fetch;
   },
 ): Promise<{
@@ -60,9 +80,13 @@ export async function executeStepFunWebSearch(
     throw new Error("query must be a non-empty string.");
   }
 
-  const instances = await input.providerInstances.listInstances("stepfun");
+  const targetInstanceId = input.instanceId?.trim() || undefined;
+  const instances = await input.providerInstances.listInstances(STEPFUN_PROVIDER_ID);
+  const candidates = targetInstanceId
+    ? instances.filter((instance) => instance.instanceId === targetInstanceId)
+    : instances;
   let resolved: { baseUrl: string; apiKey: string } | undefined;
-  for (const instance of instances) {
+  for (const instance of candidates) {
     const key = (
       await input.providerInstances.getCredential(instance.instanceId, "apiKey")
     )?.trim();
@@ -75,7 +99,11 @@ export async function executeStepFunWebSearch(
     }
   }
   if (!resolved) {
-    throw new Error("No StepFun instance with an API key is configured.");
+    throw new Error(
+      targetInstanceId
+        ? `StepFun instance "${targetInstanceId}" does not have an API key configured.`
+        : "No StepFun instance with an API key is configured.",
+    );
   }
 
   const requestBody: Record<string, unknown> = {
@@ -123,10 +151,17 @@ export function createStepFunSearchMcpServer(input: {
   providerInstances?: ProviderInstancesAccessor;
   fetch?: typeof globalThis.fetch;
 }): McpServer {
-  const server = new McpServer({
-    name: STEPFUN_SEARCH_MCP_SERVER_NAME,
-    version: "1.0.0",
-  });
+  const server = new McpServer(
+    {
+      name: STEPFUN_SEARCH_MCP_SERVER_NAME,
+      version: "1.0.0",
+    },
+    {
+      capabilities: {
+        experimental: STEPFUN_PROVIDER_SCOPE,
+      },
+    },
+  );
 
   server.registerTool(
     "web_search",
@@ -138,8 +173,15 @@ export function createStepFunSearchMcpServer(input: {
         readOnlyHint: true,
         openWorldHint: true,
       },
+      _meta: STEPFUN_PROVIDER_SCOPE,
     },
-    async (args: SearchArgs) => executeStepFunWebSearch(args, input),
+    async (args: SearchArgs, ctx) => {
+      const instanceId = readSpiritProviderInstanceId(ctx?.mcpReq?.["_meta"]);
+      return executeStepFunWebSearch(args, {
+        ...input,
+        ...(instanceId ? { instanceId } : {}),
+      });
+    },
   );
 
   return server;
