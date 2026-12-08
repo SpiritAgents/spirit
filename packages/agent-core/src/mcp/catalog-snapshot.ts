@@ -1,4 +1,9 @@
 import { McpRegistry } from "./registry.js";
+import {
+  matchesMcpProviderScope,
+  type ActiveMcpProviderContext,
+  type McpProviderScope,
+} from "./provider.js";
 import type {
   McpResourceIndexEntry,
   McpToolIndexEntry,
@@ -17,6 +22,7 @@ export function aggregateListedResourcesForServer(
     description?: string;
     mimeType?: string;
     isMcpAppUi?: boolean;
+    providerScope?: McpProviderScope;
   }>,
 ): McpResourceIndexEntry[] {
   const byUri = new Map<string, McpResourceIndexEntry>();
@@ -28,6 +34,7 @@ export function aggregateListedResourcesForServer(
       mimeTypes.add(resource.mimeType.trim());
     }
     const isMcpAppUi = existing?.isMcpAppUi === true || resource.isMcpAppUi === true;
+    const providerScope = resource.providerScope ?? existing?.providerScope;
 
     byUri.set(resource.uri, {
       server: serverName,
@@ -40,6 +47,7 @@ export function aggregateListedResourcesForServer(
           : {}),
       ...(mimeTypes.size > 0 ? { mimeTypes: [...mimeTypes].sort() } : {}),
       ...(isMcpAppUi ? { isMcpAppUi: true } : {}),
+      ...(providerScope ? { providerScope } : {}),
     });
   }
 
@@ -59,9 +67,25 @@ export function buildMcpToolCatalogSnapshot(
   resourceEntries: McpResourceIndexEntry[],
   registry: McpRegistry,
   resolvedServers: Record<string, ResolvedMcpServerConfig>,
+  options?: {
+    activeProvider?: ActiveMcpProviderContext | undefined;
+    serverProviderScopes?: ReadonlyMap<string, McpProviderScope> | undefined;
+  },
 ): ToolAgentMcpToolCatalogSnapshot {
-  const modelVisibleTools = indexEntries.filter((entry) => entry.ui?.appOnly !== true);
-  const modelVisibleResources = resourceEntries.filter((entry) => entry.isMcpAppUi !== true);
+  const filterByProvider = options !== undefined;
+  const activeProvider = options?.activeProvider;
+  const serverProviderScopes = options?.serverProviderScopes;
+
+  const modelVisibleTools = indexEntries.filter(
+    (entry) =>
+      entry.ui?.appOnly !== true &&
+      (!filterByProvider || matchesMcpProviderScope(entry.providerScope, activeProvider)),
+  );
+  const modelVisibleResources = resourceEntries.filter(
+    (entry) =>
+      entry.isMcpAppUi !== true &&
+      (!filterByProvider || matchesMcpProviderScope(entry.providerScope, activeProvider)),
+  );
 
   const groupedTools = new Map<string, McpToolIndexEntry[]>();
   for (const entry of modelVisibleTools) {
@@ -86,7 +110,14 @@ export function buildMcpToolCatalogSnapshot(
   let remainingResources = MCP_CATALOG_RESOURCE_LIMIT;
 
   const servers = Object.values(resolvedServers)
-    .filter((server) => server.enabled)
+    .filter(
+      (server) =>
+        server.enabled &&
+        (!filterByProvider ||
+          groupedTools.has(server.name) ||
+          groupedResources.has(server.name) ||
+          matchesMcpProviderScope(serverProviderScopes?.get(server.name), activeProvider)),
+    )
     .sort((left, right) => left.name.localeCompare(right.name))
     .map((server) => {
       const status = registry.get(server.name);

@@ -21,6 +21,7 @@ import {
   McpExtensionServerUnavailableError,
   type McpExtensionTransportProvider,
 } from "./extension-transport.js";
+import { SPIRIT_PROVIDER_KEY } from "./provider.js";
 import {
   parseSpiritUiOpenParams,
   resolveSpiritUiOpen,
@@ -67,6 +68,7 @@ export function createMcpSdkClient(
     experimental: {
       [SPIRIT_UI_EXPERIMENTAL_KEY]: {},
       [SPIRIT_ACCESS_KEY]: {},
+      [SPIRIT_PROVIDER_KEY]: {},
     },
     ...(options?.mcpAppsUi
       ? {
@@ -311,12 +313,13 @@ export class SdkMcpConnection {
   async callTool(
     name: string,
     args?: Record<string, unknown>,
-    options?: { timeoutMs?: number },
+    options?: { timeoutMs?: number; meta?: Record<string, unknown> },
   ): Promise<McpCallToolResult> {
     return this.clientStore.callTool(
       {
         name,
         ...(args === undefined ? {} : { arguments: args }),
+        ...(options?.meta ? { _meta: options.meta } : {}),
       },
       this.requestOptions(options?.timeoutMs),
     );
