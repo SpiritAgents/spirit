@@ -147,7 +147,7 @@ export {
   MenubarTrigger,
 } from "./menubar.js";
 export { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./popover.js";
-export { ScrollArea, ScrollBar } from "./scroll-area.js";
+export { ScrollArea, ScrollBar, type ScrollAreaOverscrollMode } from "./scroll-area.js";
 export {
   Select,
   SelectContent,

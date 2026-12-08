@@ -419,7 +419,7 @@ function GenericToolExpandedBody({ tool }: { tool: ToolBlockSnapshot }) {
             </p>
             <pre
               data-spirit-selectable="text"
-              className="overflow-x-auto whitespace-pre-wrap break-words rounded-md border border-border/20 bg-muted/15 p-2 font-mono text-xs leading-relaxed text-muted-foreground"
+              className="overflow-x-auto overscroll-x-contain whitespace-pre-wrap break-words rounded-md border border-border/20 bg-muted/15 p-2 font-mono text-xs leading-relaxed text-muted-foreground"
             >
               {tool.outputExcerpt}
             </pre>
@@ -441,7 +441,7 @@ function GenericToolExpandedBody({ tool }: { tool: ToolBlockSnapshot }) {
       {tool.outputExcerpt ? (
         <pre
           data-spirit-selectable="text"
-          className="overflow-x-auto whitespace-pre-wrap break-words rounded-md border border-border/20 bg-muted/15 p-2 font-mono text-xs leading-relaxed text-muted-foreground"
+          className="overflow-x-auto overscroll-x-contain whitespace-pre-wrap break-words rounded-md border border-border/20 bg-muted/15 p-2 font-mono text-xs leading-relaxed text-muted-foreground"
         >
           {tool.outputExcerpt}
         </pre>
@@ -467,7 +467,7 @@ function FileToolDiffScrollView({ diff }: { diff: FileToolDiffSource }) {
     return (
       <pre
         data-spirit-selectable="text"
-        className="overflow-x-auto whitespace-pre rounded-md border border-border/20 bg-background p-2 font-mono text-xs leading-relaxed text-muted-foreground"
+        className="overflow-x-auto overscroll-x-contain whitespace-pre rounded-md border border-border/20 bg-background p-2 font-mono text-xs leading-relaxed text-muted-foreground"
       >
         {diff.modified || diff.original}
       </pre>
@@ -659,7 +659,7 @@ function ShellToolExpandedBody({
       {showArgsExcerpt ? (
         <pre
           data-spirit-selectable="text"
-          className="overflow-x-auto whitespace-pre-wrap break-words rounded-md border border-border/20 bg-muted/15 p-2 font-mono text-xs leading-relaxed text-muted-foreground"
+          className="overflow-x-auto overscroll-x-contain whitespace-pre-wrap break-words rounded-md border border-border/20 bg-muted/15 p-2 font-mono text-xs leading-relaxed text-muted-foreground"
         >
           {tool.argsExcerpt}
         </pre>
@@ -769,7 +769,7 @@ export function ExecuteToolExpandedBody({
       {!codeSource && tool.argsExcerpt?.trim() ? (
         <pre
           data-spirit-selectable="text"
-          className="overflow-x-auto whitespace-pre-wrap break-words rounded-md border border-border/20 bg-muted/15 p-2 font-mono text-xs leading-relaxed text-muted-foreground"
+          className="overflow-x-auto overscroll-x-contain whitespace-pre-wrap break-words rounded-md border border-border/20 bg-muted/15 p-2 font-mono text-xs leading-relaxed text-muted-foreground"
         >
           {tool.argsExcerpt}
         </pre>

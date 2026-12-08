@@ -1376,6 +1376,7 @@ export function WorkspaceFilesTab({
                   <>
                     <ScrollArea
                       ref={previewScrollRef}
+                      overscroll="contain"
                       className={cn(
                         "h-full min-h-0 w-full",
                         desktopTranslucencyFileDetailSurfaceClass(useTranslucency),

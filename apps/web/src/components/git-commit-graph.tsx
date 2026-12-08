@@ -761,7 +761,11 @@ export function GitCommitGraph({
   );
 
   return (
-    <ScrollArea ref={scrollAreaRef} className={cn("min-h-0 flex-1", className)}>
+    <ScrollArea
+      ref={scrollAreaRef}
+      overscroll="contain"
+      className={cn("min-h-0 flex-1", className)}
+    >
       {onAddCommitToThread ? (
         <ContextMenu>
           <ContextMenuTrigger asChild>{graphBody}</ContextMenuTrigger>

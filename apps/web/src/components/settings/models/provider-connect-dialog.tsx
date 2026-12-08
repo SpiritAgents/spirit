@@ -1019,7 +1019,11 @@ export function ProviderConnectDialog({
 
         {phase === "form" ? (
           <>
-            <ScrollArea className="max-h-[min(28rem,calc(100dvh-14rem))]" type="hover">
+            <ScrollArea
+              overscroll="contain"
+              className="max-h-[min(28rem,calc(100dvh-14rem))]"
+              type="hover"
+            >
               <div className="grid gap-4 py-1 pr-1">
                 {visibleFields.map(renderField)}
                 {errorMessage ? (
@@ -1258,7 +1262,11 @@ export function ProviderConnectDialog({
                         </button>
                       </div>
                     </div>
-                    <ScrollArea className="h-[min(18rem,calc(100dvh-20rem))]" type="hover">
+                    <ScrollArea
+                      overscroll="contain"
+                      className="h-[min(18rem,calc(100dvh-20rem))]"
+                      type="hover"
+                    >
                       <div className="space-y-1 pr-2">
                         {filteredCatalogModels.map((model) => {
                           const checked = selectedModelNames.has(model.name);

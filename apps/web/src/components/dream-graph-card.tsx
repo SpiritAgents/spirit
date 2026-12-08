@@ -254,6 +254,7 @@ function DreamInfoNode({ data }: NodeProps<Node<DreamNodeData>>) {
           </div>
           <ScrollArea
             type="always"
+            overscroll="contain"
             className="min-h-0 flex-1 [&>[data-radix-scroll-area-viewport]]:h-full"
           >
             <div className="space-y-3 px-4 py-3 text-xs">

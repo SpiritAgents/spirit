@@ -100,7 +100,7 @@ export function CommandList({ className, ...props }: ComponentProps<typeof Comma
     <CommandPrimitive.List
       data-slot="command-list"
       className={cn(
-        "no-scrollbar max-h-72 scroll-py-1 overflow-x-hidden overflow-y-auto pt-1 outline-none",
+        "no-scrollbar max-h-72 scroll-py-1 overflow-x-hidden overflow-y-auto overscroll-y-contain pt-1 outline-none",
         className,
       )}
       {...props}

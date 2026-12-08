@@ -345,7 +345,7 @@ export function WorkspaceFilesSearchPanel({
           </p>
         ) : null}
 
-        <ScrollArea ref={scrollAreaRef} className="h-full min-h-0 w-full">
+        <ScrollArea ref={scrollAreaRef} overscroll="contain" className="h-full min-h-0 w-full">
           <RovingFocusGroup
             asChild
             ref={rovingContainerRef}

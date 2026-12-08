@@ -9,7 +9,7 @@ function LspDiagnosticsDetailPanel({ diagnostics }: { diagnostics: LspWriteDiagn
   return (
     <div className="space-y-2">
       <p className="text-[10px] font-normal text-muted-foreground/70">{diagnostics.relativePath}</p>
-      <ul className="max-h-64 space-y-1.5 overflow-y-auto text-xs leading-relaxed">
+      <ul className="max-h-64 space-y-1.5 overflow-y-auto overscroll-y-contain text-xs leading-relaxed">
         {diagnostics.items.map((item, index) => (
           <li
             key={`${item.severity}:${item.line}:${item.column}:${index}`}

@@ -877,6 +877,7 @@ export function ConversationView({
                 <ScrollArea
                   ref={conversationScrollAreaRef}
                   data-spirit-surface="conversation-scroll"
+                  overscroll="contain"
                   className={cn(
                     "min-h-0 flex-1",
                     desktopTranslucencyTintInnerClass(useTranslucency),

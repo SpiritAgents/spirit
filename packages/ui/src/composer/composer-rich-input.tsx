@@ -1299,7 +1299,7 @@ const ComposerLexicalInputCore = forwardRef<ComposerRichInputHandle, ComposerLex
               onKeyDown={handleKeyDown}
               onKeyUp={handleKeyUp}
               className={cn(
-                "spirit-scroll block max-h-[12rem] w-full overflow-y-auto rounded-none border-0 bg-transparent text-sm leading-relaxed outline-none",
+                "spirit-scroll block max-h-[12rem] w-full overflow-y-auto overscroll-y-contain rounded-none border-0 bg-transparent text-sm leading-relaxed outline-none",
                 compactSingleLine
                   ? "min-h-7 py-[2.5px] pr-1.5 pl-1"
                   : "min-h-[3rem] px-3 pt-2.5 pb-1.5 md:min-h-[3.5rem]",

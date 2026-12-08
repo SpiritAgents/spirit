@@ -1000,7 +1000,7 @@ export function McpAppGlobalHostProvider({
             </DialogDescription>
           </DialogHeader>
           {draftConflict?.text ? (
-            <div className="max-h-32 overflow-y-auto rounded-md border border-border bg-muted/40 p-2.5 text-xs whitespace-pre-wrap text-foreground">
+            <div className="max-h-32 overflow-y-auto overscroll-y-contain rounded-md border border-border bg-muted/40 p-2.5 text-xs whitespace-pre-wrap text-foreground">
               {draftConflict.text}
             </div>
           ) : null}
@@ -1107,7 +1107,7 @@ export function McpAppGlobalHostProvider({
                 {displayedToolCallApproval.server} / {displayedToolCallApproval.tool}
               </div>
               {displayedToolCallApproval.argumentsJson ? (
-                <pre className="max-h-40 overflow-y-auto rounded-md border border-border bg-muted/40 p-2.5 font-mono text-xs whitespace-pre-wrap break-words text-foreground">
+                <pre className="max-h-40 overflow-y-auto overscroll-y-contain rounded-md border border-border bg-muted/40 p-2.5 font-mono text-xs whitespace-pre-wrap break-words text-foreground">
                   {displayedToolCallApproval.argumentsJson}
                 </pre>
               ) : null}

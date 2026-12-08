@@ -136,7 +136,11 @@ function WorkspaceCapabilityTrustDialogBody({
               {t("workspaceTrust.hooksSection")}
             </div>
           ) : null}
-          <ScrollArea type="always" className="pr-3 [&>[data-radix-scroll-area-viewport]]:max-h-40">
+          <ScrollArea
+            type="always"
+            overscroll="contain"
+            className="pr-3 [&>[data-radix-scroll-area-viewport]]:max-h-40"
+          >
             <ul className="grid gap-1.5">
               {pending.hooks.map((hook) => {
                 const canOpen = Boolean(openPathInDefaultApp && hook.resolvedPath);
@@ -182,7 +186,11 @@ function WorkspaceCapabilityTrustDialogBody({
               {t("workspaceTrust.tasksSection")}
             </div>
           ) : null}
-          <ScrollArea type="always" className="pr-3 [&>[data-radix-scroll-area-viewport]]:max-h-40">
+          <ScrollArea
+            type="always"
+            overscroll="contain"
+            className="pr-3 [&>[data-radix-scroll-area-viewport]]:max-h-40"
+          >
             <ul className="grid gap-1.5">
               {tasks.items.map((item) => {
                 const canOpen = Boolean(openPathInDefaultApp);
@@ -228,7 +236,11 @@ function WorkspaceCapabilityTrustDialogBody({
               {t("workspaceTrust.mcpSection")}
             </div>
           ) : null}
-          <ScrollArea type="always" className="pr-3 [&>[data-radix-scroll-area-viewport]]:max-h-40">
+          <ScrollArea
+            type="always"
+            overscroll="contain"
+            className="pr-3 [&>[data-radix-scroll-area-viewport]]:max-h-40"
+          >
             <ul className="grid gap-1.5">
               {mcp.items.map((item) => {
                 const canOpen = Boolean(openPathInDefaultApp);

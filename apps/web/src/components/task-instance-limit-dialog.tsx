@@ -108,7 +108,7 @@ function TaskInstanceLimitDialogBody({
         <div
           role="radiogroup"
           aria-label={t("task.instanceLimitTitle", { label })}
-          className="max-h-48 overflow-y-auto rounded-lg border border-outline-border"
+          className="max-h-48 overflow-y-auto overscroll-y-contain rounded-lg border border-outline-border"
         >
           {instances.map((entry) => (
             <TaskInstanceLimitRow

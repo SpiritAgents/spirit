@@ -2018,6 +2018,7 @@ function ThreadSidebarInner({
         aria-hidden={!settingsMode && narrow}
       >
         <ScrollArea
+          overscroll="contain"
           className="h-full min-h-0 [&>[data-slot=scroll-area-scrollbar]]:mr-px"
           type="hover"
           scrollHideDelay={450}

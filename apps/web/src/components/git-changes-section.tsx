@@ -180,7 +180,7 @@ export function GitChangesSection({
           <p className="p-3 text-xs text-muted-foreground">{t("workspace.git.noChanges")}</p>
         ) : null}
         {!loading && isRepository && !error && changes.length > 0 ? (
-          <ScrollArea className="h-full min-h-0">
+          <ScrollArea overscroll="contain" className="h-full min-h-0">
             <RovingFocusGroup asChild orientation="vertical">
               <ul className="py-1">
                 {changes.map((change) => (

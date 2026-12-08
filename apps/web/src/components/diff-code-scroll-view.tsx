@@ -17,8 +17,9 @@ function scrollAreaViewport(root: ComponentRef<typeof ScrollArea> | null): HTMLE
 /**
  * The shared scrollable diff body, used by the approval preview frames, the read/directory
  * previews, and the conversation tool-detail diff. Radix scroll chrome; hugs content with a
- * height cap; transparent rows so the surrounding box owns the fill; native scroll chaining (no
- * overscroll containment, no wheel capture). Box chrome (border/fill) belongs to the caller.
+ * height cap; transparent rows so the surrounding box owns the fill; native vertical scroll
+ * chaining (no wheel capture), with horizontal overscroll contained for continuous x-axis bounce.
+ * Box chrome (border/fill) belongs to the caller.
  */
 export type DiffCodeScrollViewProps = {
   lines: DiffDisplayLine[];
@@ -81,6 +82,7 @@ export function DiffCodeScrollView({
       ref={scrollAreaRef}
       type="always"
       scrollbars="both"
+      overscroll="contain-x"
       className="[--diff-background-color:transparent] [&>[data-radix-scroll-area-viewport]]:max-h-[min(420px,50vh)]"
       {...(relativePath !== undefined ? { "data-tool-diff-path": relativePath } : {})}
     >

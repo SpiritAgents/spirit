@@ -77,6 +77,7 @@ export function ProviderFeaturedSection({
       ref={setScrollRoot}
       data-spirit-surface="provider-featured-scroll"
       type={type}
+      overscroll="contain"
       className={className}
       // scroll-pt-5 declares the band the docked heading occupies (h-4 + mt-1); the rows
       // clip docks at that line.

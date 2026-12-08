@@ -625,6 +625,7 @@ export function MarketplaceView({
         <>
           <ScrollArea
             ref={setListScrollRoot}
+            overscroll="contain"
             className="min-h-0 flex-1"
             type="hover"
             scrollHideDelay={450}

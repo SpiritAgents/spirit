@@ -102,7 +102,12 @@ export function MarketplaceDetailView({
         </div>
       </div>
 
-      <ScrollArea className="min-h-0 flex-1" type="hover" scrollHideDelay={450}>
+      <ScrollArea
+        overscroll="contain"
+        className="min-h-0 flex-1"
+        type="hover"
+        scrollHideDelay={450}
+      >
         <div
           className={cn(
             "mx-auto w-full space-y-6 pb-12 pt-5",

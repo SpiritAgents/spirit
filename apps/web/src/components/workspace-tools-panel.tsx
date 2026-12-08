@@ -853,6 +853,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
       >
         <ScrollArea
           scrollbars="horizontal"
+          overscroll="contain"
           type="hover"
           scrollHideDelay={450}
           className="min-h-0 flex-1 self-stretch"
