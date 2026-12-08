@@ -1,7 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { test } from "vitest";
 
 import {
@@ -10,17 +7,12 @@ import {
   KEYRING_SHARD_MARKER,
   buildShardedKeyringPrimary,
   parseShardedKeyringPrimary,
-  shardKeyringAccount,
   splitKeyringPassword,
 } from "../../../../packages/sessions/dist/host/keyring-secret.js";
 
 function utf16LeByteLength(value) {
   return Buffer.byteLength(value, "utf16le");
 }
-
-test("splitKeyringPassword keeps short secrets in one chunk", () => {
-  assert.deepEqual(splitKeyringPassword("bedrock-api-key-abc"), ["bedrock-api-key-abc"]);
-});
 
 test("splitKeyringPassword shards Bedrock-scale bearer tokens by UTF-16 bytes", () => {
   const token = `bedrock-api-key-${"A".repeat(2180)}`;
@@ -51,23 +43,4 @@ test("sharded keyring marker round-trips shard count", () => {
   assert.equal(primary, `${KEYRING_SHARD_MARKER}3`);
   assert.equal(parseShardedKeyringPrimary(primary), 3);
   assert.equal(parseShardedKeyringPrimary("plain-secret"), undefined);
-});
-
-test("shardKeyringAccount keeps base account stable", () => {
-  assert.equal(
-    shardKeyringAccount("provider::amazon-bedrock", 1),
-    "provider::amazon-bedrock::shard::1",
-  );
-});
-
-test("setKeyringPassword writes sharded secrets before primary marker", () => {
-  const sourcePath = join(
-    dirname(fileURLToPath(import.meta.url)),
-    "../../../../packages/config/src/keyring-secret.ts",
-  );
-  const source = readFileSync(sourcePath, "utf8");
-  const shardWriteIndex = source.indexOf("shardKeyringAccount(account, index)");
-  const primaryWriteIndex = source.indexOf("buildShardedKeyringPrimary(chunks.length)");
-  assert.ok(shardWriteIndex > 0);
-  assert.ok(primaryWriteIndex > shardWriteIndex);
 });

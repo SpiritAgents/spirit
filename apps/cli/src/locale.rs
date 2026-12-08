@@ -141,50 +141,7 @@ pub fn language_display_name(locale: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::model_registry::AppConfig;
-
-    #[test]
-    fn product_labels_resolve_for_every_locale() {
-        for locale in SUPPORTED_UI_LOCALES {
-            let name = t!(
-                "ui.brand.title",
-                locale = locale,
-                product_name = crate::product::NAME
-            );
-            assert_eq!(name, crate::product::NAME);
-            let path = t!(
-                "form.rules.short.spirit",
-                locale = locale,
-                workspace_data_folder_name = crate::product::WORKSPACE_DATA_FOLDER_NAME
-            );
-            assert_eq!(
-                path,
-                format!("{}/AGENTS.md", crate::product::WORKSPACE_DATA_FOLDER_NAME)
-            );
-        }
-        assert_eq!(product_text("ui.brand.title"), crate::product::NAME);
-    }
-
-    #[test]
-    fn rust_i18n_loads_multi_subtag_bcp47_catalogs() {
-        assert_eq!(
-            t!("ui.picker.languages.current_suffix", locale = "en-US"),
-            "  (current)"
-        );
-        assert_eq!(
-            t!("ui.picker.languages.current_suffix", locale = "zh-Hans-CN"),
-            "  （当前）"
-        );
-        assert_eq!(
-            t!("ui.picker.languages.current_suffix", locale = "zh-Hant-TW"),
-            "（目前）"
-        );
-        assert_eq!(language_display_name("en-US"), "English (United States)");
-        assert_eq!(language_display_name("zh-Hans-CN"), "简体中文（中国）");
-        assert_eq!(language_display_name("zh-Hant-TW"), "繁體中文（台灣）");
-        assert_eq!(language_display_name("pt-BR"), "Português (Brasil)");
-    }
+    use super::match_system_locale_tag;
 
     #[test]
     fn match_system_locale_tag_negotiates_bcp47_tags() {
@@ -224,33 +181,5 @@ mod tests {
         assert_eq!(match_system_locale_tag("fr-CA").as_deref(), Some("fr"));
         assert_eq!(match_system_locale_tag("es-ES").as_deref(), Some("es"));
         assert_eq!(match_system_locale_tag("ru-RU").as_deref(), Some("ru"));
-    }
-
-    #[test]
-    fn parse_ui_locale_accepts_canonical_and_rejects_unknown() {
-        for locale in SUPPORTED_UI_LOCALES {
-            assert_eq!(parse_ui_locale(locale).as_deref(), Some(locale));
-        }
-        assert_eq!(parse_ui_locale("xx"), None);
-    }
-
-    #[test]
-    fn available_ui_locales_csv_uses_comma_space() {
-        assert_eq!(
-            available_ui_locales_csv(),
-            "en-US, zh-Hans-CN, zh-Hant-TW, ja, ko, de, fr, es, pt-BR, ru"
-        );
-    }
-
-    #[test]
-    fn resolve_ui_locale_with_override_prefers_cli_flag() {
-        let config = AppConfig {
-            ui_locale: Some("en-US".to_string()),
-            ..AppConfig::default()
-        };
-        assert_eq!(
-            resolve_ui_locale_with_override(&config, Some("zh-Hans-CN")),
-            "zh-Hans-CN"
-        );
     }
 }

@@ -3,50 +3,9 @@ import { test } from "vitest";
 
 import {
   LOCAL_FILE_PREVIEW_CACHE_MAX_ENTRIES,
-  canPreviewComposerLocalFileAttachment,
-  isPreviewableImagePath,
   readCachedLocalFilePreviewDataUrl,
   rememberLocalFilePreviewDataUrl,
 } from "@spiritagent/ui/composer";
-
-test("isPreviewableImagePath accepts common image extensions", () => {
-  assert.equal(isPreviewableImagePath("/tmp/element-1739.png"), true);
-  assert.equal(isPreviewableImagePath("paste-1739.jpeg"), true);
-  assert.equal(isPreviewableImagePath("notes.txt"), false);
-});
-
-test("canPreviewComposerLocalFileAttachment requires image flag, extension, and preview data", () => {
-  assert.equal(
-    canPreviewComposerLocalFileAttachment({
-      id: "a",
-      path: "/tmp/element-1.png",
-      name: "element-1.png",
-      isImage: true,
-      previewDataUrl: "data:image/png;base64,abc",
-    }),
-    true,
-  );
-  assert.equal(
-    canPreviewComposerLocalFileAttachment({
-      id: "b",
-      path: "/tmp/element-1.png",
-      name: "element-1.png",
-      isImage: true,
-      previewDataUrl: null,
-    }),
-    false,
-  );
-  assert.equal(
-    canPreviewComposerLocalFileAttachment({
-      id: "c",
-      path: "/tmp/readme.md",
-      name: "readme.md",
-      isImage: false,
-      previewDataUrl: "data:text/plain;base64,abc",
-    }),
-    false,
-  );
-});
 
 test("preview data url cache evicts least recently used entry beyond the cap", () => {
   const cap = LOCAL_FILE_PREVIEW_CACHE_MAX_ENTRIES;

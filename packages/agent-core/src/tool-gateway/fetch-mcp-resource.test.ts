@@ -3,24 +3,9 @@ import { test } from "vitest";
 
 import { McpConfigError } from "../mcp/errors.js";
 import {
-  FETCH_MCP_RESOURCE_TOOL_NAME,
-  buildFetchMcpResourceDefinition,
   formatMcpResourceFetchResultJson,
-  isFetchMcpResourceToolName,
   parseFetchMcpResourceArguments,
 } from "./fetch-mcp-resource.js";
-
-test("isFetchMcpResourceToolName recognizes fetch_mcp_resource only", () => {
-  assert.equal(isFetchMcpResourceToolName(FETCH_MCP_RESOURCE_TOOL_NAME), true);
-  assert.equal(isFetchMcpResourceToolName("tool_call"), false);
-});
-
-test("buildFetchMcpResourceDefinition exposes server and uri parameters", () => {
-  const definition = buildFetchMcpResourceDefinition() as {
-    function?: { parameters?: { required?: string[] } };
-  };
-  assert.deepEqual(definition.function?.parameters?.required, ["server", "uri"]);
-});
 
 test("parseFetchMcpResourceArguments parses server and uri", () => {
   const parsed = parseFetchMcpResourceArguments(

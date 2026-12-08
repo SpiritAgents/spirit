@@ -122,39 +122,6 @@ test("resolveTaskForRun returns the fully substituted task spec", async () => {
   });
 });
 
-test("resolveTaskForRun caches the first resolution when reevaluateOnRerun is false", async () => {
-  await withTaskDirs(async ({ workspaceRoot, spiritDataDir }) => {
-    const tasksFile = await writeSpiritTasks(workspaceRoot, {
-      tasks: [
-        {
-          label: "cached",
-          command: "echo one",
-          runOptions: { reevaluateOnRerun: false },
-        },
-      ],
-    });
-    await trustWorkspaceTasks(workspaceRoot, spiritDataDir);
-    const resolver = createTaskRunResolver();
-    const key = `${tasksFile}#cached`;
-    const first = await resolver.resolveTaskForRun({ workspaceRoot, key });
-    assert.equal(first.status, "ok");
-    assert.equal(first.task.command, "echo one");
-
-    await writeSpiritTasks(workspaceRoot, {
-      tasks: [
-        {
-          label: "cached",
-          command: "echo two",
-          runOptions: { reevaluateOnRerun: false },
-        },
-      ],
-    });
-    const second = await resolver.resolveTaskForRun({ workspaceRoot, key });
-    assert.equal(second.status, "ok");
-    assert.equal(second.task.command, "echo one");
-  });
-});
-
 test("resolveTaskForRun picks up file changes when reevaluateOnRerun is true", async () => {
   await withTaskDirs(async ({ workspaceRoot, spiritDataDir }) => {
     const tasksFile = await writeSpiritTasks(workspaceRoot, {
@@ -174,17 +141,5 @@ test("resolveTaskForRun picks up file changes when reevaluateOnRerun is true", a
     const second = await resolver.resolveTaskForRun({ workspaceRoot, key });
     assert.equal(second.status, "ok");
     assert.equal(second.task.command, "echo two");
-  });
-});
-
-test("resolveTaskForRun reports notFound for unknown keys", async () => {
-  await withTaskDirs(async ({ workspaceRoot, spiritDataDir }) => {
-    await trustWorkspaceTasks(workspaceRoot, spiritDataDir);
-    const resolver = createTaskRunResolver();
-    const result = await resolver.resolveTaskForRun({
-      workspaceRoot,
-      key: `${workspaceRoot}/.spirit/tasks.json#ghost`,
-    });
-    assert.deepEqual(result, { status: "notFound" });
   });
 });

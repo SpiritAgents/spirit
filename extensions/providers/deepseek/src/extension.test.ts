@@ -5,13 +5,12 @@ import { afterEach, describe, it } from "vitest";
 
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
 
-import { activate, DEEPSEEK_PROVIDER_ID, parseDeepSeekCatalogPayload } from "./extension.js";
+import { activate, DEEPSEEK_PROVIDER_ID } from "./extension.js";
 import {
   createDeepSeekSearchMcpServer,
   DEEPSEEK_SEARCH_MCP_SERVER_NAME,
   executeDeepSeekWebSearch,
 } from "./mcp-search.js";
-import { DEEPSEEK_OPENAI_CHAT_BASE_URL, resolveDeepSeekBaseUrl } from "./endpoints.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -65,21 +64,6 @@ describe("deepseek provider extension", () => {
     const { port } = server.address() as AddressInfo;
     return { baseUrl: `http://127.0.0.1:${port}/v1` };
   }
-
-  it("resolves default base URL and parses DeepSeek catalog including vision exp model", () => {
-    assert.equal(resolveDeepSeekBaseUrl({}), DEEPSEEK_OPENAI_CHAT_BASE_URL);
-
-    const profiles = parseDeepSeekCatalogPayload({
-      data: [{ id: "deepseek-chat" }, { id: "deepseek-v4-flash-vision-exp" }],
-    });
-    const chat = profiles.find((p) => p.name === "deepseek-chat");
-    assert.ok(chat);
-    assert.ok(chat.capabilities.includes("languageModel"));
-
-    const vision = profiles.find((p) => p.name === "deepseek-v4-flash-vision-exp");
-    assert.ok(vision);
-    assert.ok(vision.capabilities.includes("image"));
-  });
 
   it("streams chat completions and lists models", async () => {
     const { baseUrl } = await startServer(async (req, res) => {

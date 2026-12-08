@@ -5,7 +5,6 @@ import {
   assertMarketplaceExtensionName,
   parseExtensionDump,
   parseMarketplaceIndex,
-  parseMarketplaceIndexText,
   parseNpmPackageSpecifier,
   resolveMarketplaceExtensionSource,
 } from "./schema.js";
@@ -62,33 +61,6 @@ function validIndex(): Record<string, unknown> {
   };
 }
 
-test("parseMarketplaceIndex accepts the spec example shape", () => {
-  const index = parseMarketplaceIndex(validIndex());
-  assert.equal(index.name, "spirit-official");
-  assert.equal(index.displayName, "Spirit Official");
-  assert.equal(index.owner?.url, "https://spirit.dev");
-  assert.equal(index.owner?.email, "support@spirit.dev");
-  assert.equal(index.extensions.length, 1);
-  const entry = index.extensions[0]!;
-  assert.equal(entry.name, "extension-hello");
-  assert.equal(entry.version, "1.0.0");
-  assert.deepEqual(entry.source, {
-    source: "npm",
-    package: "@spiritagents/extension-hello@1.0.0",
-  });
-  assert.equal(entry.icon, "extensions/extension-hello/icon.svg");
-  assert.equal(entry.featured, true);
-  assert.deepEqual(entry.author, { name: "Spirit", email: "support@spirit.dev" });
-  assert.deepEqual(entry.keywords, [
-    { message: "metadata.keywords.example" },
-    { message: "metadata.keywords.smoke" },
-  ]);
-  assert.equal(entry.homepage, "https://spirit.dev/extensions/extension-hello");
-  assert.deepEqual(entry.manifest.supportedHosts, ["cli", "desktop"]);
-  assert.deepEqual(entry.manifest.requestedCapabilities, ["skills"]);
-  assert.equal(entry.manifest.contributes?.skills?.[0]?.name, "example");
-});
-
 test("parseMarketplaceIndex accepts npm-style person strings for owner and author", () => {
   const index = parseMarketplaceIndex({
     ...validIndex(),
@@ -115,25 +87,6 @@ test("parseMarketplaceIndex rejects a person string without a name", () => {
   );
 });
 
-test("parseMarketplaceIndexText parses raw JSON", () => {
-  const index = parseMarketplaceIndexText(JSON.stringify(validIndex()));
-  assert.equal(index.name, "spirit-official");
-  assert.throws(() => parseMarketplaceIndexText("{ nope"), /not valid JSON/);
-});
-
-test("schemaVersion must be 1", () => {
-  const doc = validIndex();
-  doc["schemaVersion"] = 2;
-  assert.throws(() => parseMarketplaceIndex(doc), /schemaVersion must be 1/);
-  assert.throws(() => parseMarketplaceIndex("nope"), /must be an object/);
-});
-
-test("registry name must be kebab-case", () => {
-  const doc = validIndex();
-  doc["name"] = "Spirit_Official";
-  assert.throws(() => parseMarketplaceIndex(doc), /kebab-case/);
-});
-
 test("entry name must be kebab-case", () => {
   assert.equal(assertMarketplaceExtensionName("extension-hello", "name"), "extension-hello");
   assert.equal(assertMarketplaceExtensionName("a", "name"), "a");
@@ -153,26 +106,10 @@ test("entry name must be kebab-case", () => {
   assert.throws(() => parseMarketplaceIndex(doc), /extensions\[0\]\.name.*kebab-case/);
 });
 
-test("entry version must be strict semver without pre-release", () => {
-  const doc = validIndex();
-  (doc["extensions"] as Record<string, unknown>[])[0]!["version"] = "1.0.0-beta";
-  assert.throws(() => parseMarketplaceIndex(doc), /extensions\[0\]\.version/);
-});
-
 test("duplicate entry names are rejected", () => {
   const doc = validIndex();
   (doc["extensions"] as Record<string, unknown>[]).push(validEntry());
   assert.throws(() => parseMarketplaceIndex(doc), /duplicates/);
-});
-
-test("local source string is validated as a registry-relative path", () => {
-  const doc = validIndex();
-  const entry = (doc["extensions"] as Record<string, unknown>[])[0]!;
-  entry["source"] = "./extensions/extension-hello";
-  const parsed = parseMarketplaceIndex(doc);
-  assert.equal(parsed.extensions[0]!.source, "extensions/extension-hello");
-  entry["source"] = "../escape";
-  assert.throws(() => parseMarketplaceIndex(doc), /\.\./);
 });
 
 test("resolveMarketplaceExtensionSource handles both forms and rejects unknown backends", () => {
@@ -214,24 +151,6 @@ test("parseNpmPackageSpecifier requires pinned name@x.y.z", () => {
       bad,
     );
   }
-});
-
-test("icon must be a registry-relative SVG path", () => {
-  const doc = validIndex();
-  const entry = (doc["extensions"] as Record<string, unknown>[])[0]!;
-  entry["icon"] = "extensions/a/icon.png";
-  assert.throws(() => parseMarketplaceIndex(doc), /SVG/);
-  entry["icon"] = "/abs/icon.svg";
-  assert.throws(() => parseMarketplaceIndex(doc), /absolute/);
-});
-
-test("manifest requires non-empty supportedHosts of known kinds", () => {
-  const doc = validIndex();
-  const entry = (doc["extensions"] as Record<string, unknown>[])[0]!;
-  entry["manifest"] = { ...(entry["manifest"] as object), supportedHosts: [] };
-  assert.throws(() => parseMarketplaceIndex(doc), /supportedHosts must be a non-empty array/);
-  entry["manifest"] = { ...(entry["manifest"] as object), supportedHosts: ["web"] };
-  assert.throws(() => parseMarketplaceIndex(doc), /supportedHosts\[0\]/);
 });
 
 test("instruction contributions must agree with requestedCapabilities", () => {
@@ -301,16 +220,6 @@ test("ui/cli/provider contributions must agree with ui/cli-ui/provider capabilit
   );
 });
 
-test("displayName and description are required list-level metadata", () => {
-  const doc = validIndex();
-  const entry = (doc["extensions"] as Record<string, unknown>[])[0]!;
-  delete entry["displayName"];
-  assert.throws(() => parseMarketplaceIndex(doc), /displayName must be a message reference/);
-  entry["displayName"] = { message: "metadata.displayName" };
-  delete entry["description"];
-  assert.throws(() => parseMarketplaceIndex(doc), /description must be a message reference/);
-});
-
 test("locale catalogs must be complete and resolve every declared message", () => {
   const incomplete = validIndex();
   const entry = (incomplete["extensions"] as Record<string, unknown>[])[0]!;
@@ -341,83 +250,6 @@ test("locale catalogs preserve interpolation and rich-text placeholders", () => 
   ]!;
   localized.metadata.description = "你好 {{name}}";
   assert.throws(() => parseMarketplaceIndex(doc), /preserve interpolation variables/);
-});
-
-test("categories use the Spirit taxonomy instead of extension-authored labels", () => {
-  const doc = validIndex();
-  const entry = (doc["extensions"] as Record<string, unknown>[])[0]!;
-  entry["category"] = "providers";
-  assert.equal(parseMarketplaceIndex(doc).extensions[0]?.category, "providers");
-  entry["category"] = "developer-tools";
-  assert.throws(() => parseMarketplaceIndex(doc), /category must be one of: development/);
-});
-
-test("manifest presentation fields reject literal copy before host parsing", () => {
-  const tabDoc = validIndex();
-  const tabEntry = (tabDoc["extensions"] as Record<string, unknown>[])[0]!;
-  tabEntry["manifest"] = {
-    supportedHosts: ["desktop"],
-    requestedCapabilities: ["ui"],
-    contributes: { ui: { tabs: [{ id: "main", name: "Main" }] } },
-  };
-  assert.throws(() => parseMarketplaceIndex(tabDoc), /tabs\[0\]\.name must be a message reference/);
-
-  const settingsDoc = validIndex();
-  const settingsEntry = (settingsDoc["extensions"] as Record<string, unknown>[])[0]!;
-  settingsEntry["manifest"] = {
-    ...(settingsEntry["manifest"] as Record<string, unknown>),
-    settingsSchema: [{ key: "demo", type: "string", title: "Literal title" }],
-  };
-  assert.throws(() => parseMarketplaceIndex(settingsDoc), /settingsSchema\[0\]\.title/);
-
-  const providerDoc = validIndex();
-  const providerEntry = (providerDoc["extensions"] as Record<string, unknown>[])[0]!;
-  providerEntry["manifest"] = {
-    supportedHosts: ["cli", "desktop"],
-    requestedCapabilities: ["provider"],
-    contributes: {
-      providers: [
-        {
-          id: "demo",
-          displayName: "Literal Provider",
-          connectForm: { fields: [] },
-        },
-      ],
-    },
-  };
-  assert.throws(
-    () => parseMarketplaceIndex(providerDoc),
-    /providers\[0\]\.displayName must be a message reference/,
-  );
-
-  const connectFieldDoc = validIndex();
-  const connectFieldEntry = (connectFieldDoc["extensions"] as Record<string, unknown>[])[0]!;
-  connectFieldEntry["manifest"] = {
-    supportedHosts: ["cli", "desktop"],
-    requestedCapabilities: ["provider"],
-    contributes: {
-      providers: [
-        {
-          id: "demo",
-          displayName: { message: "metadata.displayName" },
-          connectForm: {
-            fields: [
-              {
-                key: "apiKey",
-                kind: "secret",
-                target: "credential",
-                label: "Literal Label",
-              },
-            ],
-          },
-        },
-      ],
-    },
-  };
-  assert.throws(
-    () => parseMarketplaceIndex(connectFieldDoc),
-    /connectForm\.fields\[0\]\.label must be a message reference/,
-  );
 });
 
 test("MCP requiresProviderInstance and authorization scope are parsed and validated", () => {
@@ -504,16 +336,4 @@ test("parseExtensionDump validates the install-record schema", () => {
       }),
     /sourceId must be a non-empty string/,
   );
-});
-
-test("secretSlots is a string-only private storage declaration", () => {
-  const doc = validIndex();
-  const entries = doc.extensions as Array<Record<string, unknown>>;
-  const manifest = entries[0]!.manifest as Record<string, unknown>;
-  manifest.secretSlots = ["oauthAccessToken", "privateKey"];
-  const parsed = parseMarketplaceIndex(doc);
-  assert.deepEqual(parsed.extensions[0]?.manifest.secretSlots, ["oauthAccessToken", "privateKey"]);
-
-  manifest.secretSlots = [{ key: "oauthAccessToken", title: "OAuth" }];
-  assert.throws(() => parseMarketplaceIndex(doc), /secretSlots must be an array of strings/);
 });

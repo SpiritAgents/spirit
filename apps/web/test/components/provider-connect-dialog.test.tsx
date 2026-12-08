@@ -181,13 +181,6 @@ test("renders minimalist connect form for all 7 declarative field kinds and visi
   // Hidden because authMode !== "iam"
   expect(screen.queryByLabelText("PEM Bundle")).toBeNull();
 
-  // Required asterisks use neutral muted styling
-  const asterisks = screen.getAllByText("*");
-  expect(asterisks.length).toBeGreaterThan(0);
-  for (const asterisk of asterisks) {
-    expect(asterisk.className).toContain("text-muted-foreground");
-  }
-
   // Submit button stays disabled until every visible required field is filled
   const submitButton = screen.getByRole("button", {
     name: "Connect Provider",

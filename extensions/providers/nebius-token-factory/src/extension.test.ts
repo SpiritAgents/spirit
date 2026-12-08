@@ -5,7 +5,7 @@ import { afterEach, describe, it } from "vitest";
 
 import type { ProviderInstance, ProviderInstanceContext } from "@spiritagent/provider";
 
-import { activate, NEBIUS_PROVIDER_ID, parseNebiusCatalogPayload } from "./extension.js";
+import { activate, NEBIUS_PROVIDER_ID } from "./extension.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -186,15 +186,6 @@ describe("nebius-token-factory provider extension", () => {
       createTestContext({ protocol: "responses", baseUrl }),
     );
     assert.equal(await collectText(responsesInstance), "Nebius responses.");
-  });
-
-  it("rejects non-text outputs", () => {
-    assert.deepEqual(
-      parseNebiusCatalogPayload({
-        data: [{ id: "example/img", architecture: { modality: "text->image" } }],
-      }),
-      [],
-    );
   });
 
   it("forces reasoning on Responses for non-bare-OpenAI model IDs when effort is requested", async () => {

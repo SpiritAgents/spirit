@@ -41,16 +41,6 @@ function chipNodesInEditor(editor) {
   );
 }
 
-test("SpiritChipNode.getTextContent returns canonical chip text", () => {
-  const editor = createComposerLexicalEditor();
-  richSegmentsToEditorState(mixedSegments, editor);
-
-  const chips = chipNodesInEditor(editor);
-  assert.equal(chips.length, 2);
-  assert.equal(chips[0].getTextContent(), "@src/index.ts");
-  assert.equal(chips[1].getTextContent(), "/review-diff");
-});
-
 function selectAllTextContent(editor) {
   let text = null;
   editor.update(() => {

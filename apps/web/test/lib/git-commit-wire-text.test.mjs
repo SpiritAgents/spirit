@@ -28,13 +28,6 @@ test("gitCommitContextText serializes oid, author, authoredAt, and full message 
   assert.match(wire, /Body paragraph\.\n```$/);
 });
 
-test("deriveGitCommitSubject reads first line from full message", () => {
-  assert.equal(
-    deriveGitCommitSubject("fix(desktop): example\n\n- bullet"),
-    "fix(desktop): example",
-  );
-});
-
 test("scanGitCommitWireBlocks parses subject containing parentheses", () => {
   const wire = gitCommitContextText({
     id: "git-2",
@@ -56,24 +49,6 @@ test("scanGitCommitWireBlocks parses subject containing parentheses", () => {
     deriveGitCommitSubject(blocks[0]?.fullMessage ?? ""),
     "fix(desktop): tool-execution-finished inherits preview suppressExpand and argsExcerpt",
   );
-});
-
-test("scanGitCommitWireBlocks and message round-trip", () => {
-  const wire = gitCommitContextText({
-    id: "git-3",
-    oid: "deadbeef",
-    subject: "fix: bug",
-    author: "Bob",
-    authoredAt: "2025-06-01 12:00:00 +0000",
-    fullMessage: "fix: bug\n\nDetails here.",
-  });
-
-  const blocks = scanGitCommitWireBlocks(wire);
-  assert.equal(blocks.length, 1);
-  assert.equal(blocks[0]?.oid, "deadbeef");
-  assert.equal(blocks[0]?.author, "Bob");
-  assert.equal(blocks[0]?.authoredAt, "2025-06-01 12:00:00 +0000");
-  assert.equal(blocks[0]?.fullMessage, "fix: bug\n\nDetails here.");
 });
 
 test("segmentsToMessageText round-trips git commit author and authoredAt", () => {

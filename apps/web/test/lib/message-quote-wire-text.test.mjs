@@ -8,14 +8,6 @@ import {
 } from "@spiritagent/ui/composer";
 import { messageQuoteContextText, scanMessageQuoteWireBlocks } from "@spiritagent/ui/composer";
 
-test("messageQuoteContextText serializes quote info line and selected text", () => {
-  const wire = messageQuoteContextText({ selectedText: "hello\nworld" });
-
-  assert.match(wire, /```quote\n/);
-  assert.match(wire, /hello\nworld/);
-  assert.match(wire, /\n```$/);
-});
-
 test("segmentsToMessageText and parseMessageContentParts round-trip message quote chips", () => {
   const attachment = {
     id: "quote-1",

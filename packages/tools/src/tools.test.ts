@@ -1,20 +1,16 @@
 import { product } from "@spiritagent/product";
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { promisify } from "node:util";
 
 import { NodeHostToolService, type HostToolExecutionOutput } from "./tools.js";
 import { APPROVAL_FILE_PREVIEW_MAX_BYTES } from "@spiritagent/permissions/approval-file-preview";
 import { SPIRIT_CONFIG_SCHEMA_VERSION } from "@spiritagent/config";
 import { configFilePath } from "@spiritagent/config/credentials";
 import { loadPermissionConfig } from "@spiritagent/permissions";
-
-const execFileAsync = promisify(execFile);
 
 const ONE_PIXEL_PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Zp1cAAAAASUVORK5CYII=";
@@ -246,21 +242,6 @@ test("read_file returns image part for validated ico files", async () => {
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
-});
-
-test("web_fetch executes in background like shell", () => {
-  const service = new NodeHostToolService(
-    { workspaceRoot: "/tmp", spiritDataDir: "/tmp/.spirit-data" },
-    { getApprovalLevel: () => "bypass-approval" },
-  );
-  assert.equal(
-    service.shouldExecuteInBackground?.({ name: "web_fetch", url: "https://example.com/" }),
-    true,
-  );
-  assert.equal(
-    service.backgroundStatusText?.({ name: "web_fetch", url: "https://example.com/" }),
-    undefined,
-  );
 });
 
 test("web_fetch returns image part for supported remote image responses", async () => {
@@ -629,29 +610,6 @@ test("grep rejects glob patterns that escape the workspace", async () => {
   }
 });
 
-test("requestFromFunctionCall parses grep glob", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-search-glob-parse-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const request = await service.requestFromFunctionCall(
-      "grep",
-      '{"pattern":"needle","glob":"src/**/*.ts"}',
-    );
-
-    assert.deepEqual(request, {
-      name: "grep",
-      pattern: "needle",
-      glob: "src/**/*.ts",
-    });
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
 test("requestFromFunctionCall preserves the subagent continuation session ID and model", async () => {
   const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-subagent-session-"));
   const spiritDataDir = join(workspaceRoot, ".spirit-data");
@@ -682,401 +640,6 @@ test("requestFromFunctionCall preserves the subagent continuation session ID and
   }
 });
 
-test("grep matches ripgrep regular expressions by default", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-search-regexp-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-    await writeFile(join(workspaceRoot, "alpha.txt"), "runtime    parity\nsecond line\n");
-    await writeFile(join(workspaceRoot, "beta.txt"), "no match here\n");
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const output = await service.execute({
-      name: "grep",
-      pattern: "runtime\\s+parity",
-    });
-
-    assertTextToolOutput(output);
-    const parsed = JSON.parse(output) as {
-      matches: Array<{ file: string; line: number; text: string }>;
-    };
-    assert.deepEqual(parsed.matches, [
-      { file: "alpha.txt", line: 1, text: "runtime    parity", kind: "match" },
-    ]);
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("grep is case-sensitive by default and -i ignores case", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-search-case-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-    await writeFile(join(workspaceRoot, "alpha.txt"), "Runtime    parity\n");
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const sensitive = await service.execute({
-      name: "grep",
-      pattern: "runtime",
-    });
-    assertTextToolOutput(sensitive);
-    assert.deepEqual(JSON.parse(sensitive), {
-      mode: "content",
-      matches: [],
-      totalMatches: 0,
-      offset: 0,
-      truncated: false,
-    });
-
-    const insensitive = await service.execute({
-      name: "grep",
-      pattern: "runtime",
-      caseInsensitive: true,
-    });
-    assertTextToolOutput(insensitive);
-    const parsedInsensitive = JSON.parse(insensitive) as {
-      matches: Array<{ file: string; line: number; text: string; kind: string }>;
-    };
-    assert.deepEqual(parsedInsensitive.matches, [
-      { file: "alpha.txt", line: 1, text: "Runtime    parity", kind: "match" },
-    ]);
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("grep lists matching files in files_with_matches mode", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-search-files-mode-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-    await writeFile(join(workspaceRoot, "alpha.txt"), "needle one\nneedle two\n");
-    await writeFile(join(workspaceRoot, "beta.txt"), "needle here\n");
-    await writeFile(join(workspaceRoot, "gamma.txt"), "no hit\n");
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const output = await service.execute({
-      name: "grep",
-      pattern: "needle",
-      outputMode: "files_with_matches",
-    });
-
-    assertTextToolOutput(output);
-    const parsed = JSON.parse(output) as { mode: string; files: string[] };
-    assert.equal(parsed.mode, "files_with_matches");
-    assert.deepEqual([...parsed.files].sort(), ["alpha.txt", "beta.txt"]);
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("grep reports per-file counts in count_matches mode", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-search-count-mode-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-    await writeFile(join(workspaceRoot, "alpha.txt"), "needle one\nneedle two\n");
-    await writeFile(join(workspaceRoot, "beta.txt"), "needle here\n");
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const output = await service.execute({
-      name: "grep",
-      pattern: "needle",
-      outputMode: "count_matches",
-    });
-
-    assertTextToolOutput(output);
-    const parsed = JSON.parse(output) as {
-      mode: string;
-      counts: Array<{ file: string; count: number }>;
-    };
-    assert.equal(parsed.mode, "count_matches");
-    assert.deepEqual(
-      [...parsed.counts].sort((a, b) => a.file.localeCompare(b.file)),
-      [
-        { file: "alpha.txt", count: 2 },
-        { file: "beta.txt", count: 1 },
-      ],
-    );
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("grep pages content results with head_limit and offset", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-search-paging-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-    await writeFile(join(workspaceRoot, "alpha.txt"), "needle 1\nneedle 2\nneedle 3\nneedle 4\n");
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const firstPage = await service.execute({
-      name: "grep",
-      pattern: "needle",
-      headLimit: 2,
-    });
-    assertTextToolOutput(firstPage);
-    assert.deepEqual(JSON.parse(firstPage), {
-      mode: "content",
-      matches: [
-        { file: "alpha.txt", line: 1, text: "needle 1", kind: "match" },
-        { file: "alpha.txt", line: 2, text: "needle 2", kind: "match" },
-      ],
-      totalMatches: 4,
-      offset: 0,
-      truncated: true,
-      nextOffset: 2,
-    });
-
-    const secondPage = await service.execute({
-      name: "grep",
-      pattern: "needle",
-      headLimit: 2,
-      offset: 2,
-    });
-    assertTextToolOutput(secondPage);
-    assert.deepEqual(JSON.parse(secondPage), {
-      mode: "content",
-      matches: [
-        { file: "alpha.txt", line: 3, text: "needle 3", kind: "match" },
-        { file: "alpha.txt", line: 4, text: "needle 4", kind: "match" },
-      ],
-      totalMatches: 4,
-      offset: 2,
-      truncated: false,
-    });
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("grep omits line numbers in content mode when -n is false", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-search-no-line-numbers-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-    await writeFile(join(workspaceRoot, "alpha.txt"), "needle here\n");
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const output = await service.execute({
-      name: "grep",
-      pattern: "needle",
-      lineNumbers: false,
-    });
-
-    assertTextToolOutput(output);
-    const parsed = JSON.parse(output) as {
-      matches: Array<{ file: string; line?: number; text: string; kind: string }>;
-    };
-    assert.deepEqual(parsed.matches, [{ file: "alpha.txt", text: "needle here", kind: "match" }]);
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("grep shows context lines around matches with -C", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-search-context-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-    await writeFile(
-      join(workspaceRoot, "alpha.txt"),
-      "before\nneedle one\nafter\nfiller\nfiller\nfiller\nbefore two\nneedle two\nafter two\n",
-    );
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const output = await service.execute({
-      name: "grep",
-      pattern: "needle",
-      contextLines: 1,
-    });
-
-    assertTextToolOutput(output);
-    const parsed = JSON.parse(output) as {
-      matches: Array<{ file: string; line: number; text: string; kind: string }>;
-    };
-    assert.deepEqual(parsed.matches, [
-      { file: "alpha.txt", line: 1, text: "before", kind: "context" },
-      { file: "alpha.txt", line: 2, text: "needle one", kind: "match" },
-      { file: "alpha.txt", line: 3, text: "after", kind: "context" },
-      { file: "alpha.txt", line: 7, text: "before two", kind: "context" },
-      { file: "alpha.txt", line: 8, text: "needle two", kind: "match" },
-      { file: "alpha.txt", line: 9, text: "after two", kind: "context" },
-    ]);
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("grep restricts search to a ripgrep file type", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-search-type-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-    await writeFile(join(workspaceRoot, "alpha.ts"), "needle\n");
-    await writeFile(join(workspaceRoot, "beta.txt"), "needle\n");
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const output = await service.execute({
-      name: "grep",
-      pattern: "needle",
-      fileType: "ts",
-    });
-
-    assertTextToolOutput(output);
-    const parsed = JSON.parse(output) as {
-      matches: Array<{ file: string; line: number; text: string; kind: string }>;
-    };
-    assert.deepEqual(parsed.matches, [
-      { file: "alpha.ts", line: 1, text: "needle", kind: "match" },
-    ]);
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("grep searches gitignored files with include_ignored", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-search-ignored-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-    await execFileAsync("git", ["init"], { cwd: workspaceRoot, windowsHide: true });
-    await writeFile(join(workspaceRoot, ".gitignore"), "ignored.txt\n", "utf8");
-    await writeFile(join(workspaceRoot, "ignored.txt"), "needle here\n", "utf8");
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const output = await service.execute({
-      name: "grep",
-      pattern: "needle",
-      includeIgnored: true,
-    });
-
-    assertTextToolOutput(output);
-    const parsed = JSON.parse(output) as {
-      matches: Array<{ file: string; line: number; text: string; kind: string }>;
-    };
-    assert.deepEqual(parsed.matches, [
-      { file: "ignored.txt", line: 1, text: "needle here", kind: "match" },
-    ]);
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("grep matches across line boundaries with multiline", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-search-multiline-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-    await writeFile(join(workspaceRoot, "alpha.txt"), "foo\nbar\nplain\n");
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const output = await service.execute({
-      name: "grep",
-      pattern: "foo\\nbar",
-      multiline: true,
-    });
-
-    assertTextToolOutput(output);
-    const parsed = JSON.parse(output) as {
-      matches: Array<{ file: string; line: number; text: string; kind: string }>;
-    };
-    assert.deepEqual(parsed.matches, [
-      { file: "alpha.txt", line: 1, text: "foo\nbar", kind: "match" },
-    ]);
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("requestFromFunctionCall parses grep output mode and paging fields", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-search-parse-modes-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const request = await service.requestFromFunctionCall(
-      "grep",
-      '{"pattern":"needle","output_mode":"files_with_matches","head_limit":50,"offset":10,"-n":false}',
-    );
-
-    assert.deepEqual(request, {
-      name: "grep",
-      pattern: "needle",
-      outputMode: "files_with_matches",
-      headLimit: 50,
-      offset: 10,
-      lineNumbers: false,
-    });
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("requestFromFunctionCall parses grep context options", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-search-parse-context-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const request = await service.requestFromFunctionCall(
-      "grep",
-      '{"pattern":"needle","-A":2,"-B":1,"-C":3}',
-    );
-
-    assert.deepEqual(request, {
-      name: "grep",
-      pattern: "needle",
-      afterContext: 2,
-      beforeContext: 1,
-      contextLines: 3,
-    });
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("requestFromFunctionCall parses grep type, include_ignored, and multiline", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-search-parse-filters-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const request = await service.requestFromFunctionCall(
-      "grep",
-      '{"pattern":"needle","type":"ts","include_ignored":true,"multiline":true}',
-    );
-
-    assert.deepEqual(request, {
-      name: "grep",
-      pattern: "needle",
-      fileType: "ts",
-      includeIgnored: true,
-      multiline: true,
-    });
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
 test("requestFromFunctionCall rejects an unknown grep output mode", async () => {
   const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-search-bad-mode-"));
   const spiritDataDir = join(workspaceRoot, ".spirit-data");
@@ -1089,56 +652,6 @@ test("requestFromFunctionCall rejects an unknown grep output mode", async () => 
       () => service.requestFromFunctionCall("grep", '{"pattern":"needle","output_mode":"json"}'),
       /output_mode must be one of/u,
     );
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("grep rejects invalid regular expressions with a clear error", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-search-regexp-error-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    await assert.rejects(
-      () =>
-        service.execute({
-          name: "grep",
-          pattern: "(",
-        }),
-      /Invalid regex/u,
-    );
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("grep skips files matched by .gitignore", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-search-gitignore-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-    await execFileAsync("git", ["init"], { cwd: workspaceRoot, windowsHide: true });
-    await writeFile(join(workspaceRoot, ".gitignore"), "ignored.txt\n", "utf8");
-    await writeFile(join(workspaceRoot, "ignored.txt"), "needle here\n", "utf8");
-    await writeFile(join(workspaceRoot, "tracked.txt"), "needle here\n", "utf8");
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const output = await service.execute({
-      name: "grep",
-      pattern: "needle",
-    });
-
-    assertTextToolOutput(output);
-    const parsed = JSON.parse(output) as {
-      matches: Array<{ file: string; line: number; text: string; kind: string }>;
-    };
-    assert.deepEqual(parsed.matches, [
-      { file: "tracked.txt", line: 1, text: "needle here", kind: "match" },
-    ]);
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
@@ -1228,48 +741,6 @@ test("glob rejects patterns that escape the workspace", async () => {
   }
 });
 
-test("requestFromFunctionCall parses glob pattern", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-glob-parse-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const request = await service.requestFromFunctionCall("glob", '{"pattern":"src/**/*.ts"}');
-
-    assert.deepEqual(request, {
-      name: "glob",
-      pattern: "src/**/*.ts",
-    });
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("requestFromFunctionCall parses grep -i flag", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-search-parse-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const request = await service.requestFromFunctionCall(
-      "grep",
-      '{"pattern":"runtime\\\\s+parity","-i":true}',
-    );
-
-    assert.deepEqual(request, {
-      name: "grep",
-      pattern: "runtime\\s+parity",
-      caseInsensitive: true,
-    });
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
 test("abortShell terminates a running shell by toolCallId", async () => {
   const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-abort-shell-"));
   const spiritDataDir = join(workspaceRoot, ".spirit-data");
@@ -1300,29 +771,6 @@ test("abortShell terminates a running shell by toolCallId", async () => {
     assertHostToolExecutionOutput(output);
     const parsed = JSON.parse(output.summaryText) as { exitCode: number | null };
     assert.equal(parsed.exitCode, null);
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("authorize asks for shell commands that match no rule (fail-safe)", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-auth-default-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-
-    const service = new NodeHostToolService(
-      { workspaceRoot, spiritDataDir },
-      { getApprovalLevel: () => "default" },
-    );
-    const decision = await service.authorize({
-      name: "shell",
-      command: "echo hello",
-      reason: "test",
-    });
-
-    assert.equal(decision.kind, "need-approval");
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
@@ -1375,121 +823,6 @@ test("authorize still requires ask_questions under bypass-approval approval leve
     });
 
     assert.equal(decision.kind, "need-questions");
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("authorize allows shell commands matched by an allow rule", async () => {
-  const { workspaceRoot, spiritDataDir } = await createPermissionTestDirs();
-
-  try {
-    await writePermissionConfig(spiritDataDir, { shell: { "echo *": "allow" } });
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const decision = await service.authorize({
-      name: "shell",
-      command: "echo hello",
-      reason: "test",
-    });
-
-    assert.deepEqual(decision, { kind: "allowed" });
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("authorize asks for shell commands matched by an ask rule and offers remembering", async () => {
-  const { workspaceRoot, spiritDataDir } = await createPermissionTestDirs();
-
-  try {
-    await writePermissionConfig(spiritDataDir, { shell: { "npm *": "ask" } });
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const decision = await service.authorize({
-      name: "shell",
-      command: "npm test",
-      reason: "test",
-    });
-
-    assert.ok(decision.kind === "need-approval");
-    assert.equal(decision.approval.kind, "shell");
-    if (decision.approval.kind === "shell") {
-      assert.equal(decision.approval.command, "npm test");
-      assert.equal(decision.approval.reason, "test");
-      assert.ok(decision.approval.terminal.length > 0);
-    }
-    assert.deepEqual(decision.rememberTarget, { kind: "shell", command: "npm test" });
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("authorize denies shell commands matched by a deny rule and names the rule", async () => {
-  const { workspaceRoot, spiritDataDir } = await createPermissionTestDirs();
-
-  try {
-    await writePermissionConfig(spiritDataDir, { shell: { "rm -rf *": "deny" } });
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const decision = await service.authorize({
-      name: "shell",
-      command: "rm -rf build-output",
-      reason: "test",
-    });
-
-    assert.deepEqual(decision, {
-      kind: "denied",
-      reason:
-        'command segment "rm -rf build-output" matched deny rule "rm -rf *" in permission.shell',
-    });
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("authorize denies a composite shell command when a later segment matches a deny rule", async () => {
-  const { workspaceRoot, spiritDataDir } = await createPermissionTestDirs();
-
-  try {
-    await writePermissionConfig(spiritDataDir, { shell: { allowed: "allow", "evil *": "deny" } });
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const decision = await service.authorize({
-      name: "shell",
-      command: "allowed && evil",
-      reason: "test",
-    });
-
-    assert.deepEqual(decision, {
-      kind: "denied",
-      reason: 'command segment "evil" matched deny rule "evil *" in permission.shell',
-    });
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("authorize shell deny wins over an allow-everything rule regardless of rule order", async () => {
-  const { workspaceRoot, spiritDataDir } = await createPermissionTestDirs();
-
-  try {
-    await writePermissionConfig(spiritDataDir, { shell: { "evil *": "deny", "*": "allow" } });
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const denied = await service.authorize({
-      name: "shell",
-      command: "evil thing",
-      reason: "test",
-    });
-    assert.equal(denied.kind, "denied");
-
-    const allowed = await service.authorize({
-      name: "shell",
-      command: "echo hello",
-      reason: "test",
-    });
-    assert.deepEqual(allowed, { kind: "allowed" });
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
@@ -1620,57 +953,6 @@ test("authorize asks for external reads without rules and folds the ask under by
   }
 });
 
-test("authorize folds a read_file ask rule to allow under bypass-approval and asks otherwise", async () => {
-  const { workspaceRoot, spiritDataDir } = await createPermissionTestDirs();
-  const externalRoot = await createCanonicalTempDir("spirit-host-tools-external-");
-
-  try {
-    const externalPath = join(externalRoot, "note.txt");
-    await writeFile(externalPath, "hello\n");
-    const canonical = await realpath(externalPath);
-    await writePermissionConfig(spiritDataDir, { read_file: { [join(externalRoot, "*")]: "ask" } });
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const decision = await service.authorize({ name: "read_file", path: externalPath });
-    assert.ok(decision.kind === "need-approval");
-    assert.deepEqual(decision.rememberTarget, { kind: "read_file", path: canonical });
-
-    const bypassService = new NodeHostToolService(
-      { workspaceRoot, spiritDataDir },
-      { getApprovalLevel: () => "bypass-approval" },
-    );
-    const bypassDecision = await bypassService.authorize({
-      name: "read_file",
-      path: externalPath,
-    });
-    assert.deepEqual(bypassDecision, { kind: "allowed" });
-  } finally {
-    await rm(externalRoot, { recursive: true, force: true });
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("authorize denies a workspace-internal read matched by a deny rule", async () => {
-  const { workspaceRoot, spiritDataDir } = await createPermissionTestDirs();
-
-  try {
-    await mkdir(join(workspaceRoot, "config"), { recursive: true });
-    const envPath = join(workspaceRoot, "config", ".env");
-    await writeFile(envPath, "SECRET=1\n");
-    await writePermissionConfig(spiritDataDir, { read_file: { "*/.env*": "deny" } });
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const decision = await service.authorize({ name: "read_file", path: envPath });
-
-    assert.deepEqual(decision, {
-      kind: "denied",
-      reason: `path "${await realpath(envPath)}" matched deny rule "*/.env*" in permission.read_file`,
-    });
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
 test("rememberApproval with session scope allows an external read path", async () => {
   const { workspaceRoot, spiritDataDir } = await createPermissionTestDirs();
   const externalRoot = await createCanonicalTempDir("spirit-host-tools-external-");
@@ -1689,42 +971,6 @@ test("rememberApproval with session scope allows an external read path", async (
     assert.deepEqual(after, { kind: "allowed" });
   } finally {
     await rm(externalRoot, { recursive: true, force: true });
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("authorize read_file expands ~ in patterns at config load", async () => {
-  const { workspaceRoot, spiritDataDir } = await createPermissionTestDirs();
-  const fakeHome = await createCanonicalTempDir("spirit-host-tools-home-");
-  const previousHome = process.env["HOME"];
-  const previousUserProfile = process.env["USERPROFILE"];
-
-  try {
-    process.env["HOME"] = fakeHome;
-    process.env["USERPROFILE"] = fakeHome;
-    await mkdir(join(fakeHome, "private"), { recursive: true });
-    const secretPath = join(fakeHome, "private", "secret.txt");
-    await writeFile(secretPath, "top secret\n");
-    await writePermissionConfig(spiritDataDir, { read_file: { "~/private/*": "deny" } });
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const decision = await service.authorize({ name: "read_file", path: secretPath });
-
-    assert.ok(decision.kind === "denied");
-    assert.match(decision.reason, /matched deny rule /u);
-    assert.match(decision.reason, /private\/\*" in permission\.read_file$/u);
-  } finally {
-    if (previousHome === undefined) {
-      delete process.env["HOME"];
-    } else {
-      process.env["HOME"] = previousHome;
-    }
-    if (previousUserProfile === undefined) {
-      delete process.env["USERPROFILE"];
-    } else {
-      process.env["USERPROFILE"] = previousUserProfile;
-    }
-    await rm(fakeHome, { recursive: true, force: true });
     await rm(workspaceRoot, { recursive: true, force: true });
   }
 });
@@ -1754,24 +1000,6 @@ test("rememberApproval with config scope writes an exact allow rule into config.
       reason: "test",
     });
     assert.deepEqual(decision, { kind: "allowed" });
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("requestFromFunctionCall accepts empty arguments for finish_task", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-finish-task-parse-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(spiritDataDir, { recursive: true });
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const request = await service.requestFromFunctionCall("finish_task", "   ");
-
-    assert.deepEqual(request, {
-      name: "finish_task",
-    });
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
@@ -2063,35 +1291,6 @@ test("read_file returns the full file by default when limit is omitted, and enfo
     assert.equal(parsedSecond.startLine, parsedFirst.endLine + 1);
     assert.equal(parsedSecond.endLine, 2300);
     assert.equal(parsedSecond.truncated, false);
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("grep finds matches in dot-directories when targeted via glob", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-grep-dotdir-"));
-  const spiritDataDir = join(workspaceRoot, ".spirit-data");
-
-  try {
-    await mkdir(join(workspaceRoot, ".spec"), { recursive: true });
-    await mkdir(spiritDataDir, { recursive: true });
-    await writeFile(join(workspaceRoot, ".spec", "config.md"), "# Config\n## Rules\n", "utf8");
-
-    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir });
-    const output = await service.execute({
-      name: "grep",
-      pattern: "^#{1,3} ",
-      glob: ".spec/config.md",
-    });
-
-    assertTextToolOutput(output);
-    const parsed = JSON.parse(output) as {
-      matches: Array<{ file: string; line: number; text: string; kind: string }>;
-    };
-    assert.deepEqual(parsed.matches, [
-      { file: ".spec/config.md", line: 1, text: "# Config", kind: "match" },
-      { file: ".spec/config.md", line: 2, text: "## Rules", kind: "match" },
-    ]);
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }

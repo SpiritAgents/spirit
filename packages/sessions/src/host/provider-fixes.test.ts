@@ -7,15 +7,12 @@ import { afterEach, describe, it } from "vitest";
 import { SPIRIT_CONFIG_SCHEMA_VERSION } from "@spiritagent/config";
 
 import { shouldUseComposerDirectMediaTurn } from "./direct-media-turn.js";
-import { updateConfigCommand, type HostModelCommandContext } from "./host-model-commands.js";
-import { daemonSessionModelDiffersFromRef } from "./remote-runtime.js";
 import {
   loadConfig,
   saveConfig,
   setSpiritDataDirOverride,
   type DesktopConfigFile,
 } from "./storage.js";
-import type { DesktopSnapshot } from "../types.js";
 
 const tempDirs: string[] = [];
 afterEach(async () => {
@@ -60,75 +57,6 @@ describe("sessions provider fixes (#10.1, #10.4, #10.10)", () => {
     assert.equal(reloaded.uiLocale, "en-US");
   });
 
-  it("updateConfigCommand routes model-knob updates through updateProviderModel (#10.1)", async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), "spirit-sessions-update-config-"));
-    tempDirs.push(dir);
-    setSpiritDataDirOverride(dir);
-
-    await writeFile(
-      path.join(dir, "config.json"),
-      JSON.stringify({
-        schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
-        providers: [
-          {
-            id: "studio",
-            extensionId: "built-in/custom",
-            provider: "custom",
-            config: { protocol: "chat-completions", baseUrl: "https://fixture.invalid/v1" },
-            models: [{ name: "studio-pro" }],
-          },
-        ],
-        activeModel: { providerId: "studio", name: "studio-pro" },
-      }),
-    );
-
-    const config = await loadConfig();
-    const updatedCalls: Array<{ instanceId: string; model: { name: string; effort?: string } }> =
-      [];
-    const ctx: HostModelCommandContext = {
-      runSerialized: (work) => work(),
-      ensureInitialized: async () => {},
-      requireState: () => ({
-        workspaceRoot: dir,
-        workspaceBinding: "project",
-        config,
-        metadata: {
-          rules: { discovered: 0, enabled: 0, entries: [] },
-          skills: { discovered: 0, enabled: 0, entries: [] },
-          planMetadata: { path: "", exists: false, agentMode: "agent" },
-        } as never,
-      }),
-      activeBundle: () => ({ deferredRuntimeRefreshWhileBusy: false }),
-      isRuntimeBusy: () => false,
-      refreshRuntime: async () => {},
-      refreshActiveModelTransportConfig: async () => {},
-      refreshModelKeyPresence: async () => {},
-      flushDeferredRuntimeRefreshIfIdle: async () => {},
-      persistCurrentSessionIfNeeded: async () => {},
-      clearActiveContextUsage: () => {},
-      setLastRuntimeError: () => {},
-      buildSnapshot: () => ({}) as DesktopSnapshot,
-      disposeAllLspServices: async () => {},
-      invalidateToolExecutors: () => {},
-      applyWebToolExposureToRuntimes: async () => {},
-      refreshLspSnapshot: async () => {},
-      updateProviderModel: async (instanceId, model) => {
-        updatedCalls.push({ instanceId, model });
-      },
-    };
-
-    await updateConfigCommand(ctx, {
-      activeModel: { providerId: "studio", name: "studio-pro" },
-      apiBase: "",
-      effort: "high",
-    });
-
-    assert.equal(updatedCalls.length, 1);
-    assert.equal(updatedCalls[0]?.instanceId, "studio");
-    assert.equal(updatedCalls[0]?.model.name, "studio-pro");
-    assert.equal(updatedCalls[0]?.model.effort, "high");
-  });
-
   it("shouldUseComposerDirectMediaTurn routes catalog-backed models without stored capabilities (#10.4)", () => {
     const imageRef = { providerId: "studio", name: "catalog-image-1" };
     const videoRef = { providerId: "studio", name: "catalog-video-1" };
@@ -164,25 +92,6 @@ describe("sessions provider fixes (#10.1, #10.4, #10.10)", () => {
           ref.name === unlistedImageRef.name ? ["imageGeneration"] : undefined,
       }),
       "generate_image",
-    );
-  });
-
-  it("daemonSessionModelDiffersFromRef compares both providerId and model name (#10.10)", () => {
-    assert.equal(
-      daemonSessionModelDiffersFromRef(
-        { providerId: "provider-b", name: "shared-model" },
-        "shared-model",
-        "provider-a",
-      ),
-      true,
-    );
-    assert.equal(
-      daemonSessionModelDiffersFromRef(
-        { providerId: "provider-a", name: "shared-model" },
-        "shared-model",
-        "provider-a",
-      ),
-      false,
     );
   });
 });

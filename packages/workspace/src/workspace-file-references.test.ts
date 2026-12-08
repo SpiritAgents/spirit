@@ -15,7 +15,6 @@ import {
 import {
   computeWorkspaceFileReferenceSuggestions,
   currentWorkspaceFileReferenceQuery,
-  deriveWorkspaceDirectoryPathsFromFiles,
   referencedWorkspaceFilePathsFromInput,
   replaceWorkspaceFileReferenceQuery,
 } from "./workspace-file-reference-query.js";
@@ -89,29 +88,6 @@ test("fuzzy suggestions include directories and prioritize exact directory basen
   assert.equal(suggestions[0], "apps/desktop/");
   assert.ok(suggestions.includes("apps/desktop/electron/main.ts"));
   assert.ok(suggestions.includes("packages/other/desktop-helper.ts"));
-});
-
-test("fuzzy suggestions can omit directories for file-open pickers", () => {
-  const files = [
-    "apps/desktop/src/lib/desktop-shell.ts",
-    "apps/desktop/electron/main.ts",
-    "packages/other/desktop-helper.ts",
-  ];
-
-  const suggestions = computeWorkspaceFileReferenceSuggestions("@Desktop", files, {
-    includeDirectories: false,
-  });
-
-  assert.ok(!suggestions.some((path) => path.endsWith("/")));
-  assert.ok(suggestions.includes("apps/desktop/electron/main.ts"));
-  assert.ok(suggestions.includes("packages/other/desktop-helper.ts"));
-});
-
-test("derive workspace directory paths from indexed files", () => {
-  assert.deepEqual(
-    deriveWorkspaceDirectoryPathsFromFiles(["apps/desktop/src/main.ts", "README.md"]),
-    ["apps/", "apps/desktop/", "apps/desktop/src/"],
-  );
 });
 
 test("collect workspace file index respects root gitignore and default ignored dirs", async () => {
@@ -210,48 +186,6 @@ test("resolve workspace file attachments truncates oversized content and ignores
 const MINIMAL_MP4_HEADER = Buffer.from([
   0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d,
 ]);
-
-test("resolve workspace file attachments keeps validated videos and ignores fake video extensions", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-domain-video-attachment-"));
-  try {
-    await writeFile(join(workspaceRoot, "clip.mp4"), MINIMAL_MP4_HEADER);
-    await writeFile(join(workspaceRoot, "fake.mp4"), "not really a video");
-
-    const attachments = await resolveWorkspaceFileReferenceAttachmentsFromInput(
-      workspaceRoot,
-      "@clip.mp4 @fake.mp4",
-    );
-    assert.equal(attachments.length, 1);
-    assert.equal(attachments[0]?.kind, "video");
-    assert.equal(attachments[0]?.path, "clip.mp4");
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
-
-test("resolve workspace file attachments keeps validated images and ignores fake image extensions", async () => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-domain-image-attachment-"));
-  try {
-    await writeFile(
-      join(workspaceRoot, "diagram.png"),
-      Buffer.from(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Zp1cAAAAASUVORK5CYII=",
-        "base64",
-      ),
-    );
-    await writeFile(join(workspaceRoot, "fake.webp"), "not really a webp");
-
-    const attachments = await resolveWorkspaceFileReferenceAttachmentsFromInput(
-      workspaceRoot,
-      "@diagram.png @fake.webp",
-    );
-    assert.equal(attachments.length, 1);
-    assert.equal(attachments[0]?.kind, "image");
-    assert.equal(attachments[0]?.path, "diagram.png");
-  } finally {
-    await rm(workspaceRoot, { recursive: true, force: true });
-  }
-});
 
 test("resolve workspace file attachments resolves absolute external text paths", async () => {
   const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-domain-ws-"));

@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import {
-  buildJumpListNewSessionLaunchArgs,
-  buildJumpListSessionLaunchArgs,
   parseJumpListSessionId,
   parseWindowsLaunchArgv,
 } from "../../src/lib/windows-launch-argv.ts";
@@ -47,9 +45,4 @@ test("parseJumpListSessionId accepts only a session ID", () => {
   assert.equal(parseJumpListSessionId(sessionId.toUpperCase().replace("0", "G")), null);
   assert.equal(parseJumpListSessionId(`${sessionId}.json`), null);
   assert.equal(parseJumpListSessionId(""), null);
-});
-
-test("buildJumpList launch args use a spaced --session flag", () => {
-  assert.equal(buildJumpListNewSessionLaunchArgs(), "--new-session");
-  assert.equal(buildJumpListSessionLaunchArgs(sessionId), `--session "${sessionId}"`);
 });

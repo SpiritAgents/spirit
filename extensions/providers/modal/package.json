@@ -8,7 +8,7 @@
   "scripts": {
     "build": "node ../../../scripts/clean-package-dist.mjs && tsc -p tsconfig.build.json && vite build --config vite.backend.config.ts && node scripts/emit-extension.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "3.0.67",

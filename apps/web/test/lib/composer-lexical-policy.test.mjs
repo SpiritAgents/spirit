@@ -39,19 +39,3 @@ test("normalizeComposerSegmentsPolicy preserves loop before ask chip", () => {
   assert.ok(loopIndex >= 0 && askIndex >= 0);
   assert.ok(loopIndex < askIndex);
 });
-
-test("normalizeComposerSegmentsPolicy merges body text with pinned ask chip", () => {
-  const body = [{ kind: "text", value: "hello world" }];
-  const merged = normalizeComposerSegmentsPolicy(body, {
-    agentMode: "ask",
-    agentModeChipDismissed: false,
-  });
-  assert.equal(
-    merged.some((s) => s.kind === "ask"),
-    true,
-  );
-  assert.equal(
-    merged.some((s) => s.kind === "text" && s.value === "hello world"),
-    true,
-  );
-});

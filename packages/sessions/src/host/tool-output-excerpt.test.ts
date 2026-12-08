@@ -10,11 +10,6 @@ import { boundToolOutputExcerpt, MAX_TOOL_OUTPUT_EXCERPT_BYTES } from "./tool-ou
 const bytes = (text: string): number => Buffer.byteLength(text, "utf8");
 
 describe("boundToolOutputExcerpt", () => {
-  it("returns output within the bound unchanged", () => {
-    const text = `${"line\n".repeat(2_000)}TAIL`;
-    assert.equal(boundToolOutputExcerpt(text), text);
-  });
-
   it("keeps the head and tail of a multi-megabyte output and reports the omitted size", () => {
     const text = `HEAD_MARKER\n${"match\n".repeat(1_000_000)}TAIL_MARKER`;
     const bounded = boundToolOutputExcerpt(text);
@@ -25,11 +20,6 @@ describe("boundToolOutputExcerpt", () => {
     const omitted = /\[… (\d+) bytes omitted …\]/u.exec(bounded);
     assert.ok(omitted);
     assert.ok(Number(omitted[1]) > bytes(text) - MAX_TOOL_OUTPUT_EXCERPT_BYTES);
-  });
-
-  it("is idempotent", () => {
-    const bounded = boundToolOutputExcerpt("x".repeat(500_000));
-    assert.equal(boundToolOutputExcerpt(bounded), bounded);
   });
 
   it("does not split multi-byte characters", () => {

@@ -1,12 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import {
-  appendNestedAgentsReminder,
-  formatNestedAgentsReminder,
-  type NestedAgentsNotification,
-  type NestedAgentsTrackerPort,
-} from "./nested-agents.js";
+import { type NestedAgentsNotification, type NestedAgentsTrackerPort } from "./nested-agents.js";
 import {
   createLlmMessageContentFromText,
   llmMessageTextContent,
@@ -61,26 +56,6 @@ function createFakeTracker(initial: Record<string, string> = {}): NestedAgentsTr
   };
   return tracker;
 }
-
-test("formatNestedAgentsReminder formats new and updated entries in order", () => {
-  assert.equal(formatNestedAgentsReminder([]), undefined);
-
-  const formatted = formatNestedAgentsReminder([
-    { path: "/repo/packages/a/AGENTS.md", reason: "new" },
-    { path: "/repo/packages/AGENTS.md", reason: "updated" },
-  ]);
-  assert.ok(formatted);
-  assert.match(formatted, /^<nested_agents>\n/u);
-  assert.match(formatted, /\n<\/nested_agents>$/u);
-  const firstIdx = formatted.indexOf("- /repo/packages/a/AGENTS.md");
-  const secondIdx = formatted.indexOf("- /repo/packages/AGENTS.md (updated");
-  assert.ok(firstIdx >= 0 && secondIdx > firstIdx);
-
-  const appended = appendNestedAgentsReminder("tool body\n", [
-    { path: "/repo/packages/a/AGENTS.md", reason: "new" },
-  ]);
-  assert.ok(appended.startsWith("tool body\n\n<nested_agents>"));
-});
 
 test("prepareAndSyncRuntimeToolResultToHistory appends nested AGENTS.md reminder after truncation using raw output", async () => {
   const tracker = createFakeTracker();

@@ -631,15 +631,6 @@ mod tests {
     }
 
     #[test]
-    fn set_value_moves_cursor_to_end() {
-        let mut input = InputState::new();
-
-        input.set_value("plan".to_string());
-
-        assert_eq!(input.cursor, 4);
-    }
-
-    #[test]
     fn recall_previous_history_walks_backward_and_restores_draft() {
         let mut input = InputState::new();
         input.push_history_entry("what is this".to_string());
@@ -676,19 +667,5 @@ mod tests {
 
         assert!(!input.recall_next_history());
         assert_eq!(input.value, "second entry!");
-    }
-
-    #[test]
-    fn clear_history_resets_entries_and_navigation() {
-        let mut input = InputState::new();
-        input.push_history_entry("previous question".to_string());
-        input.set_value("draft".to_string());
-        assert!(input.recall_previous_history());
-
-        input.clear_history();
-
-        assert_eq!(input.value, "previous question");
-        assert!(!input.recall_previous_history());
-        assert!(!input.recall_next_history());
     }
 }

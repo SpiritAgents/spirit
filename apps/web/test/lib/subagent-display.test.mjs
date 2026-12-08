@@ -2,10 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import {
-  hasActiveSubagentToolInMessages,
-  hasInFlightSubagentDelegationInMessages,
-  isGenericPendingCompactionStatusText,
-  isGenericPendingThinkingStatusText,
   isSubagentStatusSurfaceText,
   parsePendingSubagentStatusText,
 } from "../../src/lib/subagent-display.ts";
@@ -45,73 +41,8 @@ test("isSubagentStatusSurfaceText rejects assistant prose with colons", () => {
   );
 });
 
-test("isGenericPendingThinkingStatusText detects runtime spinner placeholders", () => {
-  assert.equal(isGenericPendingThinkingStatusText("| Thinking…"), true);
-  assert.equal(isGenericPendingThinkingStatusText("Need to inspect README.md first."), false);
-});
-
-test("isGenericPendingCompactionStatusText detects runtime spinner placeholders", () => {
-  assert.equal(isGenericPendingCompactionStatusText("| Compacting…"), true);
-  assert.equal(isGenericPendingCompactionStatusText("/ Compacting…"), true);
-  assert.equal(isGenericPendingCompactionStatusText("## Context compacted"), false);
-});
-
 test("parsePendingSubagentStatusText only accepts subagent runtime status", () => {
   assert.equal(parsePendingSubagentStatusText("| Review auth: Running"), "Review auth: Running");
   assert.equal(parsePendingSubagentStatusText("/ Thinking…"), undefined);
   assert.equal(parsePendingSubagentStatusText("| 用户想回退：删除未跟踪文件"), undefined);
-});
-
-test("hasInFlightSubagentDelegationInMessages includes pending-approval subagent", () => {
-  assert.equal(
-    hasInFlightSubagentDelegationInMessages([
-      {
-        id: 1,
-        role: "assistant",
-        content: "",
-        pending: false,
-        tool: {
-          toolName: "subagent",
-          phase: "pending-approval",
-          headline: "SubAgent",
-          detailLines: [],
-        },
-      },
-    ]),
-    true,
-  );
-  assert.equal(
-    hasInFlightSubagentDelegationInMessages([
-      {
-        id: 1,
-        role: "assistant",
-        content: "",
-        pending: false,
-        tool: {
-          toolName: "subagent",
-          phase: "succeeded",
-          headline: "SubAgent",
-          detailLines: [],
-        },
-      },
-    ]),
-    false,
-  );
-  assert.equal(
-    hasActiveSubagentToolInMessages([
-      {
-        id: 1,
-        role: "assistant",
-        content: "",
-        pending: false,
-        tool: {
-          toolName: "subagent",
-          phase: "running",
-          headline: "SubAgent",
-          detailLines: [],
-        },
-      },
-    ]),
-    true,
-  );
 });

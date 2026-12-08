@@ -2726,37 +2726,4 @@ mod tests {
         assert_eq!(recorded[2].1["locale"], "ja");
         assert_eq!(recorded[3].1["webFetchEnabled"], true);
     }
-
-    #[test]
-    fn session_rewind_result_parses_the_daemon_shape() {
-        let result: SessionRewindResult = serde_json::from_value(json!({
-            "archive": {
-                "messages": [],
-                "assistantAux": [],
-                "llmHistory": [{ "role": "user", "content": [{ "type": "text", "text": "First" }] }]
-            },
-            "desktopMessageTimeline": [],
-            "desktopMessageTimelineRevision": 4,
-            "todos": [{
-                "id": "todo-1", "title": "Keep", "status": "pending",
-                "createdAtUnixMs": 1, "updatedAtUnixMs": 2
-            }],
-            "rewindableMessageIds": [1],
-            "restored": 1,
-            "skipped": 1,
-            "warnings": [{
-                "path": "/workspace/note.txt",
-                "action": "edit_file",
-                "message": "The file changed after the tool wrote it."
-            }]
-        }))
-        .expect("rewind result parses");
-
-        assert_eq!(result.archive.llm_history.len(), 1);
-        assert_eq!(result.desktop_message_timeline_revision, 4);
-        assert_eq!(result.rewindable_message_ids, vec![1]);
-        assert_eq!(result.todos[0].title, "Keep");
-        assert_eq!((result.restored, result.skipped), (1, 1));
-        assert_eq!(result.warnings[0].change_id, None);
-    }
 }

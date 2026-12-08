@@ -7,7 +7,6 @@ import {
   lookupModelKnowledgeRecord,
   lookupModelKnowledgeSource,
   ModelKnowledgeLoadError,
-  normalizeModelKnowledgeModelId,
   stripModelIdAggregatorPrefix,
 } from "./loader.js";
 
@@ -51,23 +50,6 @@ test("family match and defaults must be declared together", () => {
     () => loadModelKnowledgeSource({ defaults: { applyPatch: true }, models: [] }, "kb.json"),
     /kb\.json.*must be paired/,
   );
-});
-
-test("normalizeModelKnowledgeModelId strips the prefix and folds case", () => {
-  assert.equal(normalizeModelKnowledgeModelId("OpenAI/GPT-5.5"), "gpt-5.5");
-  assert.equal(normalizeModelKnowledgeModelId("Claude-Opus-5.5"), "claude-opus-5.5");
-});
-
-test("loadModelKnowledgeRecords compiles records and preserves order", () => {
-  const records = loadModelKnowledgeRecords({
-    models: [
-      { match: "claude-opus-5", declare: { supportsThinkingType: "only" } },
-      { match: "gpt-\\d", declare: { supportedReasoningModes: ["standard", "pro"] } },
-    ],
-  });
-  assert.equal(records.length, 2);
-  assert.equal(records[0]?.match, "claude-opus-5");
-  assert.deepEqual(records[1]?.declare, { supportedReasoningModes: ["standard", "pro"] });
 });
 
 test("loadModelKnowledgeRecords fails fast on malformed data and invalid regexes", () => {

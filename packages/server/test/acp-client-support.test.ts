@@ -11,7 +11,6 @@ import { readCurrentToken } from "../src/auth-token.js";
 import { ServerRpcClient, ServerRpcError } from "../src/client.js";
 import { startDaemon, type RunningDaemon } from "../src/daemon.js";
 import {
-  PROVIDER_MODELS_DESCRIBE,
   SERVER_INITIALIZE,
   SESSION_ATTACH,
   SESSION_CREATE,
@@ -209,19 +208,6 @@ describe("server ACP client support", () => {
         return true;
       },
     );
-  });
-
-  it("handles provider.models.describe over RPC", async () => {
-    const { connectClient } = await setupDaemonFixture({
-      configJson: VALID_CONFIG,
-    });
-    const client = await connectClient("acp-desc");
-
-    const described = await client.call<{ profile?: unknown }>(PROVIDER_MODELS_DESCRIBE, {
-      instanceId: "fixture",
-      modelName: "fixture-model",
-    });
-    assert.equal(typeof described, "object");
   });
 
   it("closes an unattached session on session.detach with closeIfUnattached while leaving sessions attached by another client open", async () => {

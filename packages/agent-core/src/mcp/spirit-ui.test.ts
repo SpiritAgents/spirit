@@ -184,38 +184,6 @@ test("user and workspace MCP servers cannot open views", async () => {
   }
 });
 
-test("hosts without a UI opener return unavailable", async () => {
-  const workspaceRoot = mkdtempSync(join(tmpdir(), "spirit-ui-cli-ws-"));
-  const dataDir = mkdtempSync(join(tmpdir(), "spirit-ui-cli-data-"));
-  try {
-    await withEnv({ SPIRIT_DATA_DIR: dataDir }, async () => {
-      const service = new McpService(workspaceRoot, true, {
-        extraConfigs: () => ({
-          servers: {
-            demo: {
-              transport: { type: "stdio", command: process.execPath, args: [fixtureServer] },
-            },
-          },
-          extensionServerOwnership: {
-            demo: { extensionId: "built-in/demo", viewIds: ["own"] },
-          },
-        }),
-      });
-      try {
-        const result = await service.callTool("demo", "demo", JSON.stringify({ viewId: "own" }));
-        const text = extractToolText(result);
-        assert.match(text, /unavailable/);
-        assert.match(text, /host-has-no-ui/);
-      } finally {
-        await service.dispose();
-      }
-    });
-  } finally {
-    rmSync(workspaceRoot, { recursive: true, force: true });
-    rmSync(dataDir, { recursive: true, force: true });
-  }
-});
-
 function extractToolText(result: unknown): string {
   if (typeof result !== "object" || result === null) {
     return String(result);

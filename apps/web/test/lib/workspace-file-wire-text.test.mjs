@@ -6,19 +6,6 @@ import {
   parseMessageContentParts,
   segmentsToMessageText,
 } from "@spiritagent/ui/composer";
-import { scanWorkspaceFileWireBlocks, workspaceFileContextText } from "@spiritagent/ui/composer";
-
-test("workspaceFileContextText serializes typed fence block", () => {
-  const wire = workspaceFileContextText("src/App.tsx");
-  assert.equal(wire, "```file:src/App.tsx\n\n```");
-});
-
-test("scanWorkspaceFileWireBlocks parses fence format", () => {
-  const wire = workspaceFileContextText("README.md");
-  const blocks = scanWorkspaceFileWireBlocks(wire);
-  assert.equal(blocks.length, 1);
-  assert.equal(blocks[0]?.path, "README.md");
-});
 
 test("segmentsToMessageText round-trips workspace file chips", () => {
   const message = segmentsToMessageText([

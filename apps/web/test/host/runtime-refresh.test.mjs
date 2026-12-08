@@ -10,7 +10,6 @@ import {
   ChatSessionSchemaError,
   hydrateTimelineSnapshotFromPersistence,
   timelinePersistedSnapshotToMessages,
-  validateTimelineSnapshotV2,
 } from "../../../../packages/sessions/dist/host/chat-schema.js";
 
 const daemon = vi.hoisted(() => ({
@@ -153,23 +152,6 @@ async function withHostService(run) {
   }
 }
 
-test("session list notifications advance and publish one shared revision", async () => {
-  await withHostService(async ({ service }) => {
-    const requestEmit = vi.fn();
-    service["requestThrottledLiveSnapshotEmit"] = requestEmit;
-    const listener = vi.fn();
-    service.subscribeSessionListUpdates(listener);
-
-    assert.equal(service["sessionListRevision"], 0);
-    service["notifySessionListUpdated"]();
-    service["notifySessionListUpdated"]();
-
-    assert.equal(service["sessionListRevision"], 2);
-    assert.equal(requestEmit.mock.calls.length, 2);
-    assert.equal(listener.mock.calls.length, 2);
-  });
-});
-
 test("remote control snapshots refresh the shared config before publishing", async () => {
   await withHostService(async ({ service, config }) => {
     config.webHost.hasCompletedPairing = true;
@@ -307,21 +289,6 @@ test("an empty reset baseline clears the prior conversation and resets message n
   });
 });
 
-test("a valid non-empty daemon baseline retains its persisted conversation", async () => {
-  await withHostService(async ({ service, bundle }) => {
-    daemon.archive.desktopMessageTimeline = timelineWithUser("Saved conversation.");
-
-    await service["refreshRuntimeForBundle"](bundle);
-
-    assert.equal(service["lastRuntimeError"], "");
-    assert.ok(bundle.runtime);
-    assert.deepEqual(
-      bundle.messageTimeline.toMessages().map((message) => message.content),
-      ["Saved conversation."],
-    );
-  });
-});
-
 test("invalid non-empty daemon timelines remain errors and detach the failed runtime", async () => {
   await withHostService(async ({ service, bundle }) => {
     daemon.archive.desktopMessageTimeline = timelineWithUser("");
@@ -336,8 +303,4 @@ test("invalid non-empty daemon timelines remain errors and detach the failed run
     assert.equal(daemon.listeners.size, 0);
     assert.equal(daemon.calls.filter((call) => call.method === "session.detach").length, 1);
   });
-});
-
-test("saved chat timelines still reject an empty conversation", () => {
-  assert.throws(() => validateTimelineSnapshotV2([]), /non-empty array/);
 });

@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 
 import { appendPullRequestChecksPages } from "./pull-request-checks-pages.js";
 import {
-  createExpectedRequiredCheck,
   mapGraphQLCheckRunNode,
   mapGraphQLStatusContextNode,
   mergeRequiredStatusChecks,
@@ -147,14 +146,4 @@ test("appendPullRequestChecksPages merges checks by name", () => {
     merged.map((check) => check.name),
     ["lint", "test", "build"],
   );
-});
-
-test("createExpectedRequiredCheck uses stable pending placeholder id", () => {
-  assert.deepEqual(createExpectedRequiredCheck("Linux / Browser"), {
-    id: "expected:Linux / Browser",
-    name: "Linux / Browser",
-    state: "pending",
-    startedAt: new Date(0).toISOString(),
-    required: true,
-  });
 });

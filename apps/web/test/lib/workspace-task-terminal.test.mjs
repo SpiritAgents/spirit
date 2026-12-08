@@ -181,27 +181,6 @@ test("start rejects when the pty cannot be created", async () => {
   session.dispose();
 });
 
-test("clear and focus call through to the xterm instance", async () => {
-  const bridge = createFakeBridge();
-  const { session } = createSession(bridge);
-  const calls = [];
-  const originalClear = session.terminal.clear.bind(session.terminal);
-  const originalFocus = session.terminal.focus.bind(session.terminal);
-  session.terminal.clear = () => {
-    calls.push("clear");
-    originalClear();
-  };
-  session.terminal.focus = () => {
-    calls.push("focus");
-    originalFocus();
-  };
-
-  session.clear();
-  session.focus();
-  assert.deepEqual(calls, ["clear", "focus"]);
-  session.dispose();
-});
-
 test("dispose kills the live pty and later starts reject", async () => {
   const bridge = createFakeBridge();
   const { session } = createSession(bridge);
@@ -237,18 +216,6 @@ test("kill terminates the pty but keeps the xterm and settles start via the exit
   assert.equal(bridge.created.length, 2);
   bridge.emitExit("pty-2", 0);
   assert.equal(await second, 0);
-  session.dispose();
-});
-
-test("exit writes a blank line and the exit line with the real code", async () => {
-  const bridge = createFakeBridge();
-  const { session, writes } = createSession(bridge);
-  const exitPromise = session.start(INVOCATION, { cwd: "/tmp" });
-  await new Promise((resolve) => setTimeout(resolve, 0));
-
-  bridge.emitExit("pty-1", 3);
-  assert.equal(await exitPromise, 3);
-  assert.deepEqual(exitLineWrites(writes), ["\r\n\x1b[90m[Exited with code 3]\x1b[0m\r\n"]);
   session.dispose();
 });
 

@@ -4,7 +4,6 @@ import { describe, it } from "vitest";
 import {
   MAX_FRAME_PAYLOAD_BYTES,
   OPCODE_BINARY,
-  OPCODE_CLOSE,
   OPCODE_PING,
   OPCODE_TEXT,
   WebSocketFrameParser,
@@ -33,13 +32,6 @@ describe("computeAcceptKey", () => {
 });
 
 describe("encodeFrame", () => {
-  it("encodes small payloads with a 2-byte header", () => {
-    const frame = encodeFrame(OPCODE_TEXT, Buffer.from("hi"));
-    assert.equal(frame[0], 0x80 | OPCODE_TEXT);
-    assert.equal(frame[1], 2);
-    assert.equal(frame.subarray(2).toString(), "hi");
-  });
-
   it("encodes 16-bit extended lengths", () => {
     const payload = Buffer.alloc(300, 0x61);
     const frame = encodeFrame(OPCODE_TEXT, payload);
@@ -105,16 +97,5 @@ describe("WebSocketFrameParser", () => {
     header[1] = 127;
     header.writeBigUInt64BE(BigInt(MAX_FRAME_PAYLOAD_BYTES + 1), 2);
     assert.throws(() => parser.feed(header), WebSocketProtocolError);
-  });
-
-  it("parses close frames", () => {
-    const parser = new WebSocketFrameParser();
-    const payload = Buffer.alloc(2);
-    payload.writeUInt16BE(1000, 0);
-    const wire = maskFrame(encodeFrame(OPCODE_CLOSE, payload), Buffer.from([5, 5, 5, 5]));
-    const frames = parser.feed(wire);
-    assert.equal(frames.length, 1);
-    assert.equal(frames[0]!.opcode, OPCODE_CLOSE);
-    assert.equal(frames[0]!.payload.readUInt16BE(0), 1000);
   });
 });

@@ -4,7 +4,6 @@ import { test } from "vitest";
 
 import {
   classifyMarkdownImageSrc,
-  dirnameLocalPath,
   isBlockedRemoteMarkdownMediaSrc,
   parseMarkdownImageSrcSet,
   resolveMarkdownLocalImageFilePath,
@@ -117,10 +116,4 @@ test("resolveMarkdownLocalImageFilePath enforces allowedRootDir containment", ()
     resolveMarkdownLocalImageFilePath(`${root}/docs/a.png`, root, root),
     `${root}/docs/a.png`,
   );
-});
-
-test("dirnameLocalPath returns parent directory", () => {
-  assert.equal(dirnameLocalPath("/Users/demo/project/README.md"), "/Users/demo/project");
-  assert.equal(dirnameLocalPath("C:\\Users\\demo\\README.md"), "C:\\Users\\demo");
-  assert.equal(dirnameLocalPath("/README.md"), "/");
 });

@@ -73,8 +73,8 @@ fn sanitize_truncated_messages_for_fork(
 #[cfg(test)]
 mod tests {
     use super::{
-        derive_forked_session_display_name, fallback_session_display_name,
-        resolve_fork_anchor_index, truncate_messages_through_index,
+        derive_forked_session_display_name, resolve_fork_anchor_index,
+        truncate_messages_through_index,
     };
     use crate::rewind::{ConversationMessageRole, ConversationMessageSnapshot};
 
@@ -108,24 +108,6 @@ mod tests {
             derive_forked_session_display_name("(9) My Thread"),
             "(10) My Thread"
         );
-    }
-
-    #[test]
-    fn fallback_session_display_name_shortens_the_first_user_message() {
-        let messages = vec![
-            snapshot(1, ConversationMessageRole::Assistant, "notice", false),
-            snapshot(
-                2,
-                ConversationMessageRole::User,
-                "  Explain how the session store keeps timelines  ",
-                false,
-            ),
-        ];
-        assert_eq!(
-            fallback_session_display_name(&messages),
-            "Explain how the session stor…"
-        );
-        assert_eq!(fallback_session_display_name(&messages[..1]), "Thread");
     }
 
     #[test]

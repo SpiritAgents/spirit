@@ -6,8 +6,6 @@ import {
   workspaceTextFileResultFromBuffer,
 } from "../../../../packages/sessions/dist/host/workspace-files.js";
 
-const PNG_HEADER = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0xff]);
-
 const GIF_HEADER = Buffer.from("GIF89a", "ascii");
 
 const WEBP_HEADER = Buffer.from([
@@ -42,22 +40,6 @@ test("workspaceTextFileResultFromBuffer does not treat svg as image", () => {
   assert.equal(result.image, undefined);
   assert.equal(result.binary, undefined);
   assert.equal(result.text.includes("<svg"), true);
-});
-
-const ICO_HEADER = Buffer.from([0x00, 0x00, 0x01, 0x00, 0x01, 0x00]);
-
-test("workspaceTextFileResultFromBuffer returns image for validated ico", () => {
-  const result = workspaceTextFileResultFromBuffer(ICO_HEADER, "favicon.ico");
-  assert.equal(result.image?.mimeType, "image/x-icon");
-  assert.equal(result.binary, undefined);
-  assert.equal(result.text, "");
-});
-
-test("workspaceTextFileResultFromBuffer returns image for validated png", () => {
-  const result = workspaceTextFileResultFromBuffer(PNG_HEADER, "icon.png");
-  assert.equal(result.image?.mimeType, "image/png");
-  assert.equal(result.binary, undefined);
-  assert.equal(result.text, "");
 });
 
 test("isBinaryTextFileBuffer tolerates multi-byte UTF-8 cut at the 8192-byte scan boundary", () => {

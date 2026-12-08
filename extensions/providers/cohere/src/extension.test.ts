@@ -5,12 +5,7 @@ import { afterEach, describe, it } from "vitest";
 
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
 
-import {
-  activate,
-  COHERE_PROVIDER_ID,
-  cohereModelsListUrl,
-  parseCohereCatalogPayload,
-} from "./extension.js";
+import { activate, COHERE_PROVIDER_ID } from "./extension.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -174,22 +169,5 @@ describe("cohere provider extension", () => {
       .map((e) => e.delta)
       .join("");
     assert.equal(text, "Cohere ready.");
-  });
-
-  it("builds v1 catalog URLs and filters deprecated entries", () => {
-    assert.equal(
-      cohereModelsListUrl("https://api.cohere.com/v2"),
-      "https://api.cohere.com/v1/models?endpoint=chat&page_size=1000",
-    );
-    const parsed = parseCohereCatalogPayload({
-      models: [
-        { name: "command-old", endpoints: ["chat"], is_deprecated: true },
-        { name: "command-new", endpoints: ["chat"] },
-      ],
-    });
-    assert.deepEqual(
-      parsed.map((m) => m.name),
-      ["command-new"],
-    );
   });
 });

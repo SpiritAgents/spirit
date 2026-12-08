@@ -7,31 +7,9 @@ import {
   segmentsToMessageText,
 } from "@spiritagent/ui/composer";
 import {
-  parseTerminalSnippetLinePart,
   scanTerminalSnippetWireBlocks,
   terminalSnippetContextText,
 } from "@spiritagent/ui/composer";
-
-test("terminalSnippetContextText serializes terminal name, line range, and selected text", () => {
-  const wire = terminalSnippetContextText({
-    terminalName: "Terminal",
-    lineStart: 10,
-    lineEnd: 15,
-    selectedText: "error: build failed\nexit code 1",
-  });
-
-  assert.match(wire, /```terminal:Terminal:10-15\n/);
-  assert.match(wire, /error: build failed/);
-  assert.match(wire, /\n```$/);
-});
-
-test("parseTerminalSnippetLinePart parses line range suffix", () => {
-  const parsed = parseTerminalSnippetLinePart("L3-7");
-  assert.deepEqual(parsed, {
-    lineStart: 3,
-    lineEnd: 7,
-  });
-});
 
 test("wire round-trips terminal names containing parentheses", () => {
   const attachment = {

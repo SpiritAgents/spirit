@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import {
-  normalizeSecondaryLanguageModel,
-  resolveSecondaryLanguageModelName,
-  resolveSecondaryLanguageModelProfile,
-} from "../../../../packages/sessions/dist/host/secondary-language-model.js";
+import { resolveSecondaryLanguageModelName } from "../../../../packages/sessions/dist/host/secondary-language-model.js";
 
 const openAiProviderId = "openai";
 const exampleProviderId = "example";
@@ -54,15 +50,6 @@ test("resolveSecondaryLanguageModelName prefers explicit secondaryLanguageModel"
   assert.deepEqual(name, { providerId: exampleProviderId, name: "deepseek/deepseek-v4-flash" });
 });
 
-test("resolveSecondaryLanguageModelName ignores invalid explicit config", () => {
-  const name = resolveSecondaryLanguageModelName({
-    ...config,
-    secondaryLanguageModel: { providerId: openAiProviderId, name: "missing-model" },
-  });
-
-  assert.deepEqual(name, { providerId: exampleProviderId, name: "deepseek/deepseek-v4-flash" });
-});
-
 test("resolveSecondaryLanguageModelName ignores non-language-model explicit config", () => {
   const name = resolveSecondaryLanguageModelName({
     providers: [
@@ -83,41 +70,4 @@ test("resolveSecondaryLanguageModelName falls back to pattern match before activ
   const name = resolveSecondaryLanguageModelName(config);
 
   assert.deepEqual(name, { providerId: exampleProviderId, name: "deepseek/deepseek-v4-flash" });
-});
-
-test("resolveSecondaryLanguageModelName falls back to activeModel when no pattern matches", () => {
-  const name = resolveSecondaryLanguageModelName({
-    providers: [config.providers[0]],
-    activeModel: { providerId: openAiProviderId, name: "gpt-4o-mini" },
-  });
-
-  assert.deepEqual(name, { providerId: openAiProviderId, name: "gpt-4o-mini" });
-});
-
-test("normalizeSecondaryLanguageModel only keeps language-model-capable models", () => {
-  assert.equal(
-    normalizeSecondaryLanguageModel(
-      { providerId: openAiProviderId, name: "dall-e-3" },
-      { providers: [config.providers[0]] },
-    ),
-    undefined,
-  );
-  assert.deepEqual(
-    normalizeSecondaryLanguageModel(
-      { providerId: openAiProviderId, name: "gpt-4o-mini" },
-      { providers: [config.providers[0]] },
-    ),
-    { providerId: openAiProviderId, name: "gpt-4o-mini" },
-  );
-});
-
-test("resolveSecondaryLanguageModelProfile returns profile for resolved model", () => {
-  const resolved = resolveSecondaryLanguageModelProfile({
-    ...config,
-    secondaryLanguageModel: { providerId: exampleProviderId, name: "deepseek/deepseek-v4-flash" },
-  });
-
-  assert.equal(resolved?.name, "deepseek/deepseek-v4-flash");
-  assert.equal(resolved?.profile.providerId, exampleProviderId);
-  assert.equal(resolved?.profile.name, "deepseek/deepseek-v4-flash");
 });

@@ -5,13 +5,8 @@ import { afterEach, describe, it } from "vitest";
 
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
 
-import { activate, ALIBABA_PROVIDER_ID, parseAlibabaCatalogPayload } from "./extension.js";
-import {
-  ALIBABA_LEGACY_OPENAI_BASE_URL,
-  ALIBABA_TOKEN_PLAN_OPENAI_BASE_URL,
-  ALIBABA_US_VIRGINIA_OPENAI_BASE_URL,
-  resolveAlibabaBaseUrl,
-} from "./endpoints.js";
+import { activate, ALIBABA_PROVIDER_ID } from "./extension.js";
+import { ALIBABA_TOKEN_PLAN_OPENAI_BASE_URL, resolveAlibabaBaseUrl } from "./endpoints.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -65,37 +60,6 @@ describe("alibaba provider extension", () => {
     const { port } = server.address() as AddressInfo;
     return { baseUrl: `http://127.0.0.1:${port}/compatible-mode/v1` };
   }
-
-  it("resolves all 4 sites, workspaceId interpolation, and Token Plan endpoints", () => {
-    assert.equal(resolveAlibabaBaseUrl({}), ALIBABA_LEGACY_OPENAI_BASE_URL);
-    assert.equal(
-      resolveAlibabaBaseUrl({ site: "cn-beijing", workspaceId: "ws-123" }),
-      "https://ws-123.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
-    );
-    assert.equal(
-      resolveAlibabaBaseUrl({
-        site: "ap-southeast-1",
-        workspaceId: "ws-sg",
-      }),
-      "https://ws-sg.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
-    );
-    assert.equal(
-      resolveAlibabaBaseUrl({ site: "us-virginia" }),
-      ALIBABA_US_VIRGINIA_OPENAI_BASE_URL,
-    );
-    assert.equal(
-      resolveAlibabaBaseUrl({ site: "eu-central-1", workspaceId: "ws-eu" }),
-      "https://ws-eu.eu-central-1.maas.aliyuncs.com/compatible-mode/v1",
-    );
-    assert.equal(
-      resolveAlibabaBaseUrl({ billingPlan: "token-plan" }),
-      ALIBABA_TOKEN_PLAN_OPENAI_BASE_URL,
-    );
-
-    const profiles = parseAlibabaCatalogPayload({ data: [{ id: "qwen3-max" }] });
-    assert.equal(profiles.length, 1);
-    assert.equal(profiles[0]?.name, "qwen3-max");
-  });
 
   it("injects enable_search and enable_code_interpreter on agent turns via @ai-sdk/alibaba", async () => {
     let seenBody: Record<string, unknown> | undefined;

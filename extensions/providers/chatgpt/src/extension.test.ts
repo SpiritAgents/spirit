@@ -17,7 +17,6 @@ import type {
 import {
   activate,
   CHATGPT_PROVIDER_ID,
-  parseChatGptCatalogPayload,
   patchStatelessStreamingResponsesBody,
 } from "./extension.js";
 import { CHATGPT_PLAN_USAGE_SCOPE, setChatGptOAuthEndpointsForTests } from "./oauth.js";
@@ -347,12 +346,6 @@ describe("chatgpt provider extension", () => {
       /already used/i,
     );
     assert.equal(credStore.store.oauth, undefined);
-  });
-
-  it("parses fallback data[] catalogs", () => {
-    const fallback = parseChatGptCatalogPayload({ data: [{ id: "gpt-5.4" }] });
-    assert.equal(fallback[0]?.name, "gpt-5.4");
-    assert.equal(fallback[0]?.applyPatch, true);
   });
 
   it("patches stateless-streaming Responses bodies and streams jsonSchema without max_output_tokens", async () => {

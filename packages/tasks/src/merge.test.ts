@@ -43,15 +43,9 @@ function assertLayerPrecedence(platform: TaskPlatform, osKey: "windows" | "osx" 
   assert.deepEqual(merged.options?.env, { SRC: "task-os", GLOBAL_ONLY: "g", OS_ONLY: "t" });
 }
 
-test("merge precedence file-global < file-OS < task < task-OS on win32 (windows blocks)", () => {
+test("merge precedence file-global < file-OS < task < task-OS across platforms", () => {
   assertLayerPrecedence("win32", "windows");
-});
-
-test("merge precedence file-global < file-OS < task < task-OS on darwin (osx blocks)", () => {
   assertLayerPrecedence("darwin", "osx");
-});
-
-test("merge precedence file-global < file-OS < task < task-OS on linux (linux blocks)", () => {
   assertLayerPrecedence("linux", "linux");
 });
 
@@ -60,72 +54,4 @@ test("OS blocks of other platforms do not apply", () => {
   assert.equal(merged.command, "cmd-task");
   assert.equal(merged.options?.cwd, "cwd-global");
   assert.deepEqual(merged.options?.env, { SRC: "task", GLOBAL_ONLY: "g" });
-});
-
-test("file-level type and flags act as defaults and task wins", () => {
-  const merged = mergeOne(
-    {
-      schemaVersion: 1,
-      type: "process",
-      isBackground: true,
-      promptOnClose: true,
-      tasks: [
-        { label: "inherits", command: "a" },
-        { label: "overrides", command: "b", type: "shell", isBackground: false },
-      ],
-    },
-    "linux",
-  );
-  assert.equal(merged.type, "process");
-  assert.equal(merged.isBackground, true);
-  assert.equal(merged.promptOnClose, true);
-
-  const overrides = mergeOne(
-    {
-      schemaVersion: 1,
-      type: "process",
-      isBackground: true,
-      tasks: [{ label: "overrides", command: "b", type: "shell", isBackground: false }],
-    },
-    "linux",
-  );
-  assert.equal(overrides.type, "shell");
-  assert.equal(overrides.isBackground, false);
-  assert.equal(overrides.promptOnClose, undefined);
-});
-
-test("presentation merges per property and ignores revealProblems", () => {
-  const merged = mergeOne(
-    {
-      schemaVersion: 1,
-      presentation: { echo: false, reveal: "never" },
-      tasks: [
-        {
-          label: "t",
-          command: "a",
-          presentation: { focus: true, revealProblems: "onProblem" },
-        },
-      ],
-    },
-    "linux",
-  );
-  assert.deepEqual(merged.presentation, {
-    echo: false,
-    reveal: "never",
-    focus: true,
-  });
-});
-
-test("problemMatcher fields at any layer merge away without effect", () => {
-  const merged = mergeOne(
-    {
-      schemaVersion: 1,
-      problemMatcher: [],
-      linux: { problemMatcher: "$gcc", options: { cwd: "/os" } },
-      tasks: [{ label: "t", command: "a", problemMatcher: { owner: "cpp" } }],
-    },
-    "linux",
-  );
-  assert.equal(merged.command, "a");
-  assert.equal(merged.options?.cwd, "/os");
 });

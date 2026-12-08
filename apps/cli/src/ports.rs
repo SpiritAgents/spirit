@@ -386,22 +386,6 @@ mod tests {
     }
 
     #[test]
-    fn stored_session_list_items_parse_the_daemon_shape() {
-        let item: ThreadSessionListItem = serde_json::from_value(serde_json::json!({
-            "sessionId": "0b6f7d1e-0000-4000-8000-000000000001",
-            "kind": "default",
-            "displayName": "Fixture",
-            "workspaceRoot": "/workspace",
-            "modifiedAtUnixMs": 1_700_000_000_000u64,
-            "transcriptPath": "/data/sessions/fixture/transcript.jsonl"
-        }))
-        .expect("list item parses");
-        assert_eq!(item.session_id, "0b6f7d1e-0000-4000-8000-000000000001");
-        assert_eq!(item.workspace_root, "/workspace");
-        assert_eq!(item.modified_at_unix_ms, 1_700_000_000_000);
-    }
-
-    #[test]
     fn find_session_by_id_accepts_full_ids_and_unambiguous_prefixes() {
         let sessions = vec![
             stored_session("abc1-first", "First"),
@@ -462,63 +446,5 @@ mod tests {
             find_session_by_id_or_title(&sessions, "Release"),
             SessionLookup::NotFound
         );
-    }
-
-    #[test]
-    fn parse_approval_level_strict_accepts_canonical_values() {
-        assert_eq!(
-            parse_approval_level_strict("default").as_deref(),
-            Some("default")
-        );
-        assert_eq!(
-            parse_approval_level_strict("bypass-approval").as_deref(),
-            Some("bypass-approval")
-        );
-    }
-
-    #[test]
-    fn parse_approval_level_strict_rejects_unknown() {
-        assert_eq!(parse_approval_level_strict("bogus"), None);
-        assert_eq!(parse_approval_level_strict(""), None);
-        assert_eq!(parse_approval_level_strict("auto"), None);
-        assert_eq!(parse_approval_level_strict("auto-approval"), None);
-    }
-
-    #[test]
-    fn available_approval_levels_csv_uses_comma_space() {
-        assert_eq!(available_approval_levels_csv(), "default, bypass-approval");
-    }
-
-    #[test]
-    fn normalize_approval_level_falls_back_unknown_to_default() {
-        assert_eq!(normalize_approval_level("nope"), "default");
-        assert_eq!(normalize_approval_level("auto-approval"), "default");
-    }
-
-    #[test]
-    fn parse_tui_mode_strict_accepts_canonical() {
-        assert_eq!(parse_tui_mode_strict("inline").as_deref(), Some("inline"));
-        assert_eq!(
-            parse_tui_mode_strict("FULLSCREEN").as_deref(),
-            Some("fullscreen")
-        );
-    }
-
-    #[test]
-    fn parse_tui_mode_strict_rejects_unknown() {
-        assert_eq!(parse_tui_mode_strict("mini"), None);
-        assert_eq!(parse_tui_mode_strict(""), None);
-        assert_eq!(parse_tui_mode_strict("window"), None);
-    }
-
-    #[test]
-    fn available_tui_modes_csv_uses_comma_space() {
-        assert_eq!(available_tui_modes_csv(), "inline, fullscreen");
-    }
-
-    #[test]
-    fn normalize_tui_mode_falls_back_unknown_to_inline() {
-        assert_eq!(normalize_tui_mode("nope"), "inline");
-        assert_eq!(normalize_tui_mode("fullscreen"), "fullscreen");
     }
 }

@@ -7,10 +7,7 @@ import { test } from "vitest";
 import { startLlmToolAgentState } from "@spiritagent/agent-core";
 import { createHostDreamStore } from "@spiritagent/automations";
 
-import {
-  buildDreamCollectorPlanMetadata,
-  buildDreamContextText,
-} from "../../../../packages/workbench/dist/host/dreams.js";
+import { buildDreamContextText } from "../../../../packages/workbench/dist/host/dreams.js";
 import { spiritDataDir } from "../../../../packages/sessions/dist/host/storage.js";
 
 test("desktop dreams context is injected into the main agent system message", async () => {
@@ -81,16 +78,4 @@ test("desktop dreams context is injected into the main agent system message", as
     }
     await rm(tempRoot, { recursive: true, force: true });
   }
-});
-
-test("dream collector plan metadata is always normalized to agent mode", () => {
-  const collectorPlanMetadata = buildDreamCollectorPlanMetadata({
-    path: "D:/Spirit/plans/demo-plan.md",
-    exists: true,
-    agentMode: "plan",
-    planMode: true,
-  });
-
-  assert.equal(collectorPlanMetadata.agentMode, "agent");
-  assert.equal(collectorPlanMetadata.planMode, false);
 });

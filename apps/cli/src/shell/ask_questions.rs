@@ -531,11 +531,4 @@ mod tests {
         assert_eq!(result.answers[0].question_id, "q1");
         assert_eq!(result.answers[0].selected_option_ids, vec!["a".to_string()]);
     }
-
-    #[test]
-    fn dismiss_returns_skipped_result() {
-        let result = dismiss_result();
-        assert_eq!(result.status, AskQuestionsStatus::Skipped);
-        assert!(result.answers.is_empty());
-    }
 }

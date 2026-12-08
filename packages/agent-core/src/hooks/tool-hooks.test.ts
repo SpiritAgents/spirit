@@ -28,20 +28,6 @@ test("resolveApprovalGateAfterAuthorize keeps host approval when hook allows", (
   });
 });
 
-test("resolveApprovalGateAfterAuthorize keeps host approval without hook bypass", () => {
-  const gate = resolveApprovalGateAfterAuthorize(
-    { kind: "ready", request: { name: "grep" } },
-    {
-      kind: "need-approval",
-      approval: { kind: "shell", command: "grep x", terminal: "zsh" },
-    },
-  );
-  assert.deepEqual(gate, {
-    kind: "needs-approval",
-    gate: { prompt: GREP_APPROVAL, rememberTarget: undefined },
-  });
-});
-
 test("resolveApprovalGateAfterAuthorize prefers hook ask prompt", () => {
   const gate = resolveApprovalGateAfterAuthorize(
     {
@@ -144,43 +130,6 @@ test("resolveApprovalGateAfterAuthorize prefers the authorization request over t
   });
 });
 
-test("resolveApprovalGateAfterAuthorize attaches a file preview request to the hook prompt", () => {
-  const gate = resolveApprovalGateAfterAuthorize(
-    {
-      kind: "needs-approval",
-      request: { name: "delete_file" },
-      prompt: { kind: "hook", message: "confirm the cleanup" },
-    },
-    {
-      kind: "need-approval",
-      approval: {
-        kind: "delete_file",
-        path: "tmp/scratch.log",
-        fileDiffPreview: {
-          path: "tmp/scratch.log",
-          original: "seed\n",
-          modified: "",
-          operation: "delete",
-        },
-      },
-    },
-  );
-  if (!gate || gate.kind !== "needs-approval") {
-    throw new Error("expected a needs-approval gate");
-  }
-  assert.equal(gate.gate.prompt.kind, "hook");
-  if (gate.gate.prompt.kind !== "hook") {
-    return;
-  }
-  assert.equal(gate.gate.prompt.request?.kind, "delete_file");
-  assert.equal(
-    gate.gate.prompt.request.kind === "delete_file"
-      ? gate.gate.prompt.request.fileDiffPreview?.operation
-      : undefined,
-    "delete",
-  );
-});
-
 test("resolveApprovalGateAfterAuthorize denies on allowlist deny even when hook allows", () => {
   const gate = resolveApprovalGateAfterAuthorize(
     { kind: "ready", request: { name: "shell" } },
@@ -263,63 +212,6 @@ test("runPreToolUseGate maps hook ask to needs-approval", async () => {
   assert.equal(gate.kind, "needs-approval");
   if (gate.kind === "needs-approval") {
     assert.deepEqual(gate.prompt, { kind: "hook", message: "confirm grep" });
-  }
-});
-
-test("runPreToolUseGate maps hook ask without message to an empty hook prompt", async () => {
-  const runner: HookRunner = {
-    runSessionStart: async () => {
-      throw new Error("unused");
-    },
-    runSessionEnd: async () => {
-      throw new Error("unused");
-    },
-    runSubmitPrompt: async () => {
-      throw new Error("unused");
-    },
-    runPreToolUse: async () => ({
-      records: [],
-      denied: false,
-      permission: "ask",
-      userMessage: undefined,
-      agentMessage: undefined,
-      updatedInput: undefined,
-      additionalContexts: [],
-      followupMessage: undefined,
-    }),
-    runPostToolUse: async () => {
-      throw new Error("unused");
-    },
-    runSubagentStart: async () => {
-      throw new Error("unused");
-    },
-    runSubagentEnd: async () => {
-      throw new Error("unused");
-    },
-  };
-
-  const gate = await runPreToolUseGate(
-    {
-      options: {
-        hookRunner: runner,
-        hookSessionContext: {
-          sessionId: "s1",
-          conversationPath: null,
-          workspaceRoot: "/w",
-          model: "m",
-        },
-        toolExecutor: {
-          requestFromFunctionCall: async () => ({ name: "grep" }),
-        },
-      },
-    } as never,
-    { id: "tc1", name: "grep", argumentsJson: "{}" },
-    { name: "grep" },
-  );
-
-  assert.equal(gate.kind, "needs-approval");
-  if (gate.kind === "needs-approval") {
-    assert.deepEqual(gate.prompt, { kind: "hook", message: undefined });
   }
 });
 

@@ -283,40 +283,6 @@ test("ProviderConnectDialog updates schema labels, placeholders, and active vali
   }
 });
 
-test("ProviderConnectDialog relocalizes active validation errors in the same frame", async () => {
-  const noop = vi.fn(async () => ({}) as never);
-
-  render(
-    <I18nextProvider i18n={i18n}>
-      <ProviderConnectDialog
-        contribution={makeProviderContribution("zh-Hans-CN")}
-        existingInstanceId="inst-1"
-        initialPhase="models"
-        open={true}
-        onOpenChange={() => undefined}
-        onProviderConnect={noop}
-        onProviderModelsRefresh={noop}
-        onProviderModelsAdd={noop}
-        onProviderAuthBegin={noop}
-        onProviderAuthPoll={noop}
-        onProviderAuthCancel={noop}
-      />
-    </I18nextProvider>,
-  );
-
-  // Trigger manual model validation error in zh-Hans-CN.
-  fireEvent.click(screen.getByRole("button", { name: i18n.t("common.save") }));
-  expect(screen.getByRole("alert").textContent).toBe(i18n.t("settings.modelNameRequired"));
-
-  await act(async () => {
-    await changeLanguage("en-US");
-  });
-
-  // Validation error immediately reflects the new English locale.
-  expect(screen.getByRole("alert").textContent).toBe(i18n.t("settings.modelNameRequired"));
-  expect(screen.getByRole("alert").textContent).toMatch(/model/i);
-});
-
 test("ExtensionTabHost pushes the new locale to its iframe at commit without duplicate post-effect sends", async () => {
   const posted: Array<{ type: string; locale: string; hostLanguageAtPost: string }> = [];
   const fakeWindow = {

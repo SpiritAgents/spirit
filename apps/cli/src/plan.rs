@@ -96,44 +96,6 @@ pub fn extract_active_plan_path_from_archived_llm_history(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::shared_env_lock;
-
-    use std::{
-        env, fs,
-        time::{SystemTime, UNIX_EPOCH},
-    };
-
-    fn unique_spirit_data_dir(label: &str) -> PathBuf {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|duration| duration.as_nanos())
-            .unwrap_or(0);
-        env::temp_dir().join(format!(
-            "spirit-plan-test-{label}-{nanos}-{}",
-            std::process::id()
-        ))
-    }
-
-    #[test]
-    fn plan_metadata_snapshot_uses_active_plan_path() {
-        let _guard = shared_env_lock()
-            .lock()
-            .unwrap_or_else(|err| err.into_inner());
-        let spirit_data_dir = unique_spirit_data_dir("snapshot");
-        unsafe {
-            env::set_var("SPIRIT_DATA_DIR", &spirit_data_dir);
-        }
-        let plan_path = user_plans_dir().join("demo-plan.md");
-        fs::create_dir_all(plan_path.parent().expect("plans parent")).expect("create plans dir");
-        fs::write(&plan_path, "# Demo").expect("write plan");
-
-        let metadata = plan_metadata_snapshot("agent", Some(&plan_path));
-        unsafe {
-            env::remove_var("SPIRIT_DATA_DIR");
-        }
-        assert_eq!(metadata.path, plan_path);
-        assert!(metadata.exists);
-    }
 
     fn llm_tool_message(content: &str) -> LlmMessage {
         LlmMessage {

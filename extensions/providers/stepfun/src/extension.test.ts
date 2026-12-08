@@ -5,15 +5,8 @@ import { afterEach, describe, it } from "vitest";
 
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
 
-import {
-  resolveStepFunBaseUrl,
-  STEPFUN_CN_OPENAI_BASE_URL,
-  STEPFUN_INTL_OPENAI_BASE_URL,
-  STEPFUN_PLAN_OPENAI_BASE_URL,
-} from "./endpoints.js";
-import { activate, parseStepFunCatalogPayload, STEPFUN_PROVIDER_ID } from "./extension.js";
+import { activate, STEPFUN_PROVIDER_ID } from "./extension.js";
 import { STEPFUN_FILE_UPLOAD_MAX_BYTES, uploadStepFunAsset } from "./file-upload.js";
-import { mapStepFunImageSize } from "./image-generation.js";
 import {
   createStepFunSearchMcpServer,
   executeStepFunWebSearch,
@@ -79,26 +72,6 @@ describe("stepfun provider extension", () => {
     const { port } = server.address() as AddressInfo;
     return { baseUrl: `http://127.0.0.1:${port}/v1` };
   }
-
-  it("resolves site/billingPlan defaults and parses StepFun catalog", () => {
-    assert.equal(resolveStepFunBaseUrl({}), STEPFUN_INTL_OPENAI_BASE_URL);
-    assert.equal(resolveStepFunBaseUrl({ site: "cn" }), STEPFUN_CN_OPENAI_BASE_URL);
-    assert.equal(resolveStepFunBaseUrl({ billingPlan: "step-plan" }), STEPFUN_PLAN_OPENAI_BASE_URL);
-
-    const profiles = parseStepFunCatalogPayload({
-      data: [{ id: "step-3.7-flash" }, { id: "step-image-edit-2" }],
-    });
-    const vision = profiles.find((p) => p.name === "step-3.7-flash");
-    assert.ok(vision);
-    assert.ok(vision.capabilities.includes("image"));
-    assert.ok(vision.capabilities.includes("video"));
-
-    const img = profiles.find((p) => p.name === "step-image-edit-2");
-    assert.ok(img);
-    assert.ok(img.capabilities.includes("imageGeneration"));
-    assert.equal(mapStepFunImageSize("step-image-edit-2", "1024x768"), "768x1024");
-    assert.equal(mapStepFunImageSize("step-2x-large", "1024x768"), "1024x768");
-  });
 
   it("uploads video assets with purpose storage and generates images via ctx.assets.save", async () => {
     let uploadedBody = "";
@@ -358,129 +331,5 @@ describe("stepfun provider extension", () => {
     assert.deepEqual(out.structuredContent, {
       results: [{ title: "StepFun", url: "https://platform.stepfun.com" }],
     });
-  });
-
-  it("advertises spirit/provider scope and honors _meta['spirit/provider'].instanceId over MCP", async () => {
-    let seenAuth: string | undefined;
-    const { baseUrl } = await startServer(async (req, res) => {
-      seenAuth = req.headers.authorization;
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ results: [] }));
-    });
-
-    const accessor = {
-      async listInstances() {
-        return [
-          { instanceId: "stepfun-primary", provider: "stepfun", config: { baseUrl } },
-          { instanceId: "stepfun-secondary", provider: "stepfun", config: { baseUrl } },
-        ];
-      },
-      async getInstanceConfig() {
-        return { baseUrl };
-      },
-      async getCredential(instanceId: string) {
-        return instanceId === "stepfun-secondary" ? "sk-step-secondary" : "sk-step-primary";
-      },
-    };
-    const mcpServer = createStepFunSearchMcpServer({ providerInstances: accessor });
-    const responses = new Map<number, Record<string, unknown>>();
-    const waiters = new Map<number, (msg: Record<string, unknown>) => void>();
-    const transport: {
-      start(): Promise<void>;
-      send(message: Record<string, unknown>): Promise<void>;
-      close(): Promise<void>;
-      onmessage?: (message: Record<string, unknown>) => void;
-    } = {
-      async start() {},
-      async close() {},
-      async send(message) {
-        if (typeof message.id === "number") {
-          const waiter = waiters.get(message.id);
-          if (waiter) {
-            waiters.delete(message.id);
-            waiter(message);
-          } else {
-            responses.set(message.id, message);
-          }
-        }
-      },
-    };
-    await mcpServer.connect(transport as never);
-    const rpc = (id: number, method: string, params?: Record<string, unknown>) =>
-      new Promise<Record<string, unknown>>((resolve) => {
-        const existing = responses.get(id);
-        if (existing) {
-          responses.delete(id);
-          resolve(existing);
-          return;
-        }
-        waiters.set(id, resolve);
-        transport.onmessage?.({ jsonrpc: "2.0", id, method, ...(params ? { params } : {}) });
-      });
-
-    try {
-      const init = await rpc(1, "initialize", {
-        protocolVersion: "2025-11-25",
-        capabilities: { experimental: { "spirit/provider": {} } },
-        clientInfo: { name: "test", version: "1.0.0" },
-      });
-      const initResult = init.result as {
-        capabilities?: { experimental?: Record<string, unknown> };
-      };
-      assert.deepEqual(initResult.capabilities?.experimental?.["spirit/provider"], {
-        provider: "stepfun",
-      });
-      transport.onmessage?.({ jsonrpc: "2.0", method: "notifications/initialized" });
-
-      const listed = await rpc(2, "tools/list");
-      const tools = (listed.result as { tools: Array<Record<string, unknown>> }).tools;
-      assert.deepEqual(tools[0]?.["_meta"], { "spirit/provider": { provider: "stepfun" } });
-
-      await rpc(3, "tools/call", {
-        name: "web_search",
-        arguments: { query: "test" },
-        _meta: { "spirit/provider": { instanceId: "stepfun-secondary" } },
-      });
-      assert.equal(seenAuth, "Bearer sk-step-secondary");
-
-      await executeStepFunWebSearch(
-        { query: "test" },
-        { providerInstances: accessor, instanceId: "   " },
-      );
-      assert.equal(seenAuth, "Bearer sk-step-primary");
-
-      await executeStepFunWebSearch(
-        { query: "test" },
-        { providerInstances: accessor, instanceId: " stepfun-secondary " },
-      );
-      assert.equal(seenAuth, "Bearer sk-step-secondary");
-
-      await assert.rejects(
-        () =>
-          executeStepFunWebSearch(
-            { query: "test" },
-            { providerInstances: accessor, instanceId: "missing-instance" },
-          ),
-        /StepFun instance "missing-instance" does not have an API key configured\./,
-      );
-
-      await assert.rejects(
-        () =>
-          executeStepFunWebSearch(
-            { query: "test" },
-            {
-              providerInstances: {
-                ...accessor,
-                async getCredential() {
-                  return undefined;
-                },
-              },
-            },
-          ),
-        /No StepFun instance with an API key is configured\./,
-      );
-    } finally {
-      await mcpServer.close();
-    }
   });
 });

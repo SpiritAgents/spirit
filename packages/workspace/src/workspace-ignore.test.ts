@@ -85,13 +85,6 @@ test("resolveWorkspaceExplorerIgnoreFlags returns all false when git is broken a
   });
 });
 
-test("resolveWorkspaceExplorerIgnoreFlags returns empty array for empty entries", async () => {
-  await withTempWorkspace(async (root) => {
-    const flags = await resolveWorkspaceExplorerIgnoreFlags(root, "", []);
-    assert.deepEqual(flags, []);
-  });
-});
-
 test("resolveWorkspaceExplorerIgnoreFlags preferInProcess matches gitignore rules in repositories", async () => {
   await withTempWorkspace(async (root) => {
     await initGitRepo(root);

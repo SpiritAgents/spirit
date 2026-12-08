@@ -43,8 +43,6 @@ pub mod session_cli;
 pub mod shell;
 pub mod skills;
 pub mod subagent_display;
-#[cfg(test)]
-pub(crate) mod test_support;
 pub mod thread_timeline;
 pub mod tool_ui;
 #[cfg(feature = "tui")]

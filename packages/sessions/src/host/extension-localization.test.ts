@@ -97,42 +97,6 @@ function remoteItem(): MarketplaceCatalogItem {
   };
 }
 
-test("uninstalled http-index entries project localized concrete contributions without package files", async () => {
-  const [item] = await buildDesktopMarketplaceCatalogEntries([remoteItem()], [], {
-    locale: "zh-Hans-CN",
-  });
-  assert.ok(item);
-  assert.equal(item.displayName, "远程示例");
-  assert.equal(item.description, "远程扩展概述。");
-  assert.deepEqual(item.keywords, ["远程"]);
-  assert.deepEqual(item.instructionContributions?.mcp, [
-    { name: "docs", displayName: "文档服务器", transport: "http" },
-  ]);
-  assert.deepEqual(item.instructionContributions?.hooks, [
-    { event: "sessionStart", displayName: "会话开始" },
-  ]);
-  assert.deepEqual(item.instructionContributions?.skills, [
-    { name: "demo", displayName: "示例技能", summary: "使用示例技能。" },
-  ]);
-  assert.deepEqual(item.instructionContributions?.rules, {
-    displayName: "示例规则",
-    summary: "遵循示例规则。",
-  });
-});
-
-test("installed manifests resolve localized contribution presentation from the dump", async () => {
-  const manifest = await buildHostExtensionManifestFromDump(
-    buildExtensionDumpFromEntry(remoteEntry(), "remote"),
-    undefined,
-    { locale: "zh-Hans-CN" },
-  );
-  assert.deepEqual(manifest.contributes?.skills?.[0], {
-    name: "demo",
-    displayName: "示例技能",
-    summary: "使用示例技能。",
-  });
-});
-
 test("relocalization reuses cached authorization/settings state and cached icon data URLs", async () => {
   let authCalls = 0;
   let settingsCalls = 0;

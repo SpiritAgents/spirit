@@ -5,12 +5,7 @@ import { afterEach, describe, it } from "vitest";
 
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
 
-import {
-  activate,
-  CEREBRAS_PROVIDER_ID,
-  cerebrasPublicModelsListUrl,
-  parseCerebrasCatalogPayload,
-} from "./extension.js";
+import { activate, CEREBRAS_PROVIDER_ID } from "./extension.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -173,20 +168,6 @@ describe("cerebras provider extension", () => {
       .map((e) => e.delta)
       .join("");
     assert.equal(text, "Fast reply.");
-  });
-
-  it("derives public URL and filters non-shared entries", () => {
-    assert.equal(
-      cerebrasPublicModelsListUrl("https://api.cerebras.ai/v1"),
-      "https://api.cerebras.ai/public/v1/models",
-    );
-    const parsed = parseCerebrasCatalogPayload({
-      data: [{ id: "gpt-oss-120b" }, { id: "gemma-4-31b" }],
-    });
-    assert.deepEqual(
-      parsed.map((m) => m.name),
-      ["gpt-oss-120b"],
-    );
   });
 
   it("omits reasoning_effort on code-completion for always-on gpt-oss-120b while disabling it on qwen", async () => {

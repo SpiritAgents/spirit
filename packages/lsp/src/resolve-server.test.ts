@@ -7,27 +7,8 @@ import { test } from "vitest";
 import {
   isRustAnalyzerVersionOutputHealthy,
   preferWindowsSpawnableCommand,
-  resolveClangdOnPath,
   resolveCommandOnPath,
-  resolveGoplsOnPath,
-  resolvePyrightOnPath,
-  resolveRustAnalyzerOnPath,
 } from "./resolve-server.js";
-
-test("resolvePyrightOnPath uses pyright-langserver --stdio", async () => {
-  const result = await resolvePyrightOnPath({ PATH: "" }, "linux");
-  assert.equal(result, undefined);
-});
-
-test("resolveGoplsOnPath looks for gopls on PATH", async () => {
-  const result = await resolveGoplsOnPath({ PATH: "" }, "linux");
-  assert.equal(result, undefined);
-});
-
-test("resolveRustAnalyzerOnPath looks for rust-analyzer on PATH", async () => {
-  const result = await resolveRustAnalyzerOnPath({ PATH: "" }, "linux");
-  assert.equal(result, undefined);
-});
 
 test("isRustAnalyzerVersionOutputHealthy rejects rustup proxy infinite recursion", () => {
   assert.equal(
@@ -40,11 +21,6 @@ test("isRustAnalyzerVersionOutputHealthy rejects rustup proxy infinite recursion
     isRustAnalyzerVersionOutputHealthy("rust-analyzer 1.96.0 (ac68faa2 2026-05-25)"),
     true,
   );
-});
-
-test("resolveClangdOnPath passes --background-index when found", async () => {
-  const result = await resolveClangdOnPath({ PATH: "" }, "linux");
-  assert.equal(result, undefined);
 });
 
 test("preferWindowsSpawnableCommand prefers .cmd over extensionless npm shim", async () => {

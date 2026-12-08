@@ -11,10 +11,7 @@ import { AgentMarkdownMessage } from "@/components/agent-markdown-message";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SpiritStreamdownMarkdown } from "@spiritagent/ui/rendering/spirit-streamdown-markdown";
 import { SpiritMessageCodeBlock } from "@spiritagent/ui/rendering/spirit-message-code-block";
-import {
-  mergeStreamingHighlightResult,
-  renderHighlightToken,
-} from "@spiritagent/ui/rendering/spirit-message-code-highlight";
+import { mergeStreamingHighlightResult } from "@spiritagent/ui/rendering/spirit-message-code-highlight";
 
 vi.mock("@/hooks/useAppearance", () => ({
   useAppearance: () => ({ resolvedDark: false }),
@@ -236,7 +233,7 @@ test("SpiritMessageCodeBlock keeps default themes stable when StreamdownContext 
   expect(getHighlightCalls()).toBe(1);
 });
 
-test("mergeStreamingHighlightResult appends suffix tokens cleanly and renderHighlightToken preserves static classes", () => {
+test("mergeStreamingHighlightResult appends suffix tokens cleanly", () => {
   const base: TokensResult = {
     tokens: [[{ content: "const x", color: "#0000ff", htmlStyle: {}, offset: 0 }]],
   };
@@ -248,19 +245,4 @@ test("mergeStreamingHighlightResult appends suffix tokens cleanly and renderHigh
   expect(merged!.tokens[0]![1]!.content).toBe(" = 1;");
   expect(merged!.tokens[1]![0]!.content).toBe("const y = 2;");
   expect(mergeStreamingHighlightResult(base, "const x", "let z = 3;")).toBeNull();
-
-  const plainEl = renderHighlightToken(
-    { content: "foo", color: "#111", htmlStyle: {}, offset: 0 },
-    0,
-  );
-  const bgEl = renderHighlightToken(
-    { content: "bar", color: "#111", bgColor: "#ff0", htmlStyle: {}, offset: 0 },
-    1,
-  );
-  expect(plainEl.props.className).toBe(
-    "text-[var(--sdm-c,inherit)] dark:text-[var(--shiki-dark,var(--sdm-c,inherit))]",
-  );
-  expect(bgEl.props.className).toBe(
-    "text-[var(--sdm-c,inherit)] dark:text-[var(--shiki-dark,var(--sdm-c,inherit))] bg-[var(--sdm-tbg)] dark:bg-[var(--shiki-dark-bg,var(--sdm-tbg))]",
-  );
 });

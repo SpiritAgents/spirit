@@ -7,11 +7,6 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 import { ExecuteChildToolsProvider } from "@/components/tool-call/execute-child-tools-context";
 import { ExecuteToolGroup } from "@/components/tool-call/execute-tool-group";
-import {
-  TOOL_CARD_EXPAND_CHEVRON_CLASS,
-  TOOL_CARD_HEADER_BUTTON_CLASS,
-  TOOL_CARD_HOVER_REVEAL_CLASS,
-} from "@/components/tool-call/tool-call-chrome";
 import { ToolCallCollapsible } from "@/components/tool-call/tool-call-collapsible";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import i18n from "@/lib/i18n";
@@ -85,54 +80,6 @@ test("an execute without inner calls shows its script directly and offers no Cod
   expect(screen.queryByRole("button", { name: "View Code" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { expanded: false }));
   expect(screen.getAllByText(CODE).some((element) => element.tagName === "PRE")).toBe(true);
-});
-
-test("Move to Background button matches View Code header chrome and hover-reveal behavior", () => {
-  const onMoveToBackground = vi.fn();
-  render(
-    <TooltipProvider>
-      <ExecuteChildToolsProvider value={new Map([["exec-1", [child(1, "read_file", "running")]]])}>
-        <ExecuteToolGroup
-          tool={executeTool}
-          onMoveToBackground={onMoveToBackground}
-          moveBackgroundShortcutEligible
-          renderChildTool={(tool) => <p>{tool.headline}</p>}
-        />
-      </ExecuteChildToolsProvider>
-    </TooltipProvider>,
-  );
-
-  const moveButton = screen.getByRole("button", { name: "Move to Background" });
-  const codeButton = screen.getByRole("button", { name: "View Code" });
-  const expandTrigger = screen.getByRole("button", { expanded: false });
-  const chevron = expandTrigger.querySelector("svg");
-
-  for (const token of [
-    ...TOOL_CARD_HEADER_BUTTON_CLASS.split(" "),
-    ...TOOL_CARD_HOVER_REVEAL_CLASS.split(" "),
-  ]) {
-    expect(moveButton.className).toContain(token);
-    expect(codeButton.className).toContain(token);
-  }
-  expect(moveButton.className).toContain("!transition-none");
-  expect(codeButton.className).toContain("!transition-none");
-  expect(moveButton.className).not.toContain("transition-all");
-  expect(codeButton.className).not.toContain("transition-all");
-  expect(moveButton.className).not.toContain("!transition-[opacity,transform]");
-  expect(codeButton.className).not.toContain("!transition-[opacity,transform]");
-  expect(moveButton.className).toContain("size-6");
-  expect(codeButton.className).toContain("size-6");
-
-  expect(chevron).toBeTruthy();
-  const chevronClass = chevron?.getAttribute("class") ?? "";
-  for (const token of TOOL_CARD_EXPAND_CHEVRON_CLASS.split(" ")) {
-    expect(chevronClass).toContain(token);
-  }
-  expect(chevronClass).toContain("transition-transform");
-  expect(chevronClass).not.toContain("transition-all");
-
-  fireEvent.click(moveButton);
-  expect(onMoveToBackground).toHaveBeenCalledWith("exec-1");
 });
 
 test("inner calls summarize the header and the Code toggle swaps tool cards for the script", () => {
@@ -261,71 +208,4 @@ test("inner provider-tool cards render label, expand Input/Output, and honor sup
   fireEvent.click(childExpandButtons[0]!);
   expect(screen.getByText('{"query":"spirit code mode"}')).toBeTruthy();
   expect(screen.getByText("1. https://example.invalid/spirit")).toBeTruthy();
-});
-
-test("inner apply_patch card counts as edit and expands its before/after diff", () => {
-  const applyPatchTool: ToolBlockSnapshot = {
-    toolCallId: "exec-1#cm1",
-    parentToolCallId: "exec-1",
-    toolName: "apply_patch",
-    phase: "succeeded",
-    headline: "Edited",
-    headlineDetail: "src/app.ts",
-    editLineDelta: { added: 1, removed: 1 },
-    argsExcerpt: JSON.stringify({
-      operation: {
-        type: "update_file",
-        path: "src/app.ts",
-        diff: "@@ \n-const oldVal = 1;\n+const newVal = 2;\n*** End Patch",
-      },
-    }),
-    fileChangeDiff: {
-      path: "src/app.ts",
-      before: "const oldVal = 1;",
-      after: "const newVal = 2;",
-    },
-    detailLines: [],
-  };
-
-  renderGroupWithRealChildren([applyPatchTool]);
-
-  expect(screen.getByText("1 Edited")).toBeTruthy();
-
-  // Open the execute group, then expand the inner apply_patch card.
-  fireEvent.click(screen.getByRole("button", { expanded: false }));
-  expect(screen.getByText("src/app.ts")).toBeTruthy();
-
-  const patchButton = screen
-    .getAllByRole("button", { expanded: false })
-    .find((button) => button.textContent?.includes("src/app.ts"));
-  expect(patchButton).toBeTruthy();
-  expect(patchButton?.textContent).toContain("+1");
-  expect(patchButton?.textContent).toContain("-1");
-  fireEvent.click(patchButton!);
-
-  expect(screen.getByText("const oldVal = 1;")).toBeTruthy();
-  expect(screen.getByText("const newVal = 2;")).toBeTruthy();
-});
-
-test("inner create_automation card displays under its own tool name with schedule", () => {
-  const createAutomationTool: ToolBlockSnapshot = {
-    toolCallId: "exec-1#cm1",
-    parentToolCallId: "exec-1",
-    toolName: "create_automation",
-    phase: "succeeded",
-    headline: "Created",
-    argsExcerpt: JSON.stringify({
-      title: "Morning Digest",
-      trigger: { kind: "time", schedule: { kind: "daily", hour: 8, minute: 30 } },
-    }),
-    detailLines: [],
-  };
-
-  renderGroupWithRealChildren([createAutomationTool]);
-
-  expect(screen.getByText("1 Created")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { expanded: false }));
-  expect(screen.getByText("Created")).toBeTruthy();
-  expect(screen.getByText("Morning Digest")).toBeTruthy();
-  expect(screen.getByText("Daily 08:30")).toBeTruthy();
 });

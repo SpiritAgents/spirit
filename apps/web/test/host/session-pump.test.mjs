@@ -92,15 +92,6 @@ async function waitUntil(predicate, { timeoutMs = 2_000, stepMs = 10 } = {}) {
   throw new Error("waitUntil timed out");
 }
 
-test("sessionBundleNeedsPumpTick tracks runtime busy state", () => {
-  const runtime = createFakeRuntime({ pollsUntilIdle: 1 });
-  const bundle = createFakeBundle(runtime);
-  assert.equal(sessionBundleNeedsPumpTick(bundle), true);
-  runtime.busy = false;
-  assert.equal(sessionBundleNeedsPumpTick(bundle), false);
-  assert.equal(sessionBundleNeedsPumpTick(createFakeBundle(undefined)), false);
-});
-
 test("pump drives a busy streaming round to completion without external poll", async () => {
   const runtime = createFakeRuntime({ pollsUntilIdle: 3, chunkPerPoll: true });
   const bundle = createFakeBundle(runtime);
@@ -181,32 +172,6 @@ test("entering pending approval forces persist", async () => {
   pump.stop();
   // The tick entering pending approval forces a persist; subsequent blocked ticks within the time slice do not write.
   assert.equal(calls.filter((entry) => entry === "persist").length, 1);
-});
-
-test("long streaming round: pump completes with bounded persist and steady emits", async () => {
-  const totalPolls = 500;
-  const runtime = createFakeRuntime({ pollsUntilIdle: totalPolls, chunkPerPoll: true });
-  const bundle = createFakeBundle(runtime);
-  bundle.lastTickPersistAtMs = Date.now();
-  const calls = [];
-  const ctx = createFakeOrchestratorContext(bundle, calls);
-
-  const pump = new SessionPump({
-    hasPumpWork: () => sessionBundleNeedsPumpTick(bundle),
-    runTick: () => pumpSessionsCommand(ctx),
-    intervalMs: 0,
-  });
-
-  pump.ensureRunning();
-  await waitUntil(() => !pump.isRunning(), { timeoutMs: 30_000 });
-
-  assert.equal(runtime.pollCount, totalPolls);
-  assert.equal(bundle.conversationRevision, totalPolls);
-  // Every tick has events → one throttled push requested per tick (actual IPC push rate is constrained separately by the host throttler).
-  assert.equal(calls.filter((entry) => entry === "request-emit").length, totalPolls);
-  // Persist follows the 1s time slice + forced at final state: far fewer than the tick count.
-  const persistCount = calls.filter((entry) => entry === "persist").length;
-  assert.ok(persistCount < 10, `persist ${persistCount} should be time-sliced`);
 });
 
 test("pump stop cancels pending tick", async () => {

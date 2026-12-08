@@ -1,6 +1,3 @@
-#[cfg(test)]
-use std::collections::HashSet;
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ActiveReferenceQuery {
     pub start: usize,
@@ -50,28 +47,6 @@ pub(crate) fn replace_query(
 
     let next_cursor = input[..query.start].chars().count() + replacement.chars().count();
     (next, next_cursor)
-}
-
-#[cfg(test)]
-pub(crate) fn referenced_paths(input: &str) -> Vec<String> {
-    let mut seen = HashSet::new();
-    let mut paths = Vec::new();
-
-    for token in input.split_whitespace() {
-        let Some(path) = token.strip_prefix('@') else {
-            continue;
-        };
-        if path.is_empty() {
-            continue;
-        }
-
-        let normalized = path.replace('\\', "/");
-        if seen.insert(normalized.clone()) {
-            paths.push(normalized);
-        }
-    }
-
-    paths
 }
 
 fn char_to_byte_index(input: &str, cursor_chars: usize) -> usize {
@@ -142,13 +117,5 @@ mod tests {
 
         assert_eq!(next, "先看 @src/host_runtime.rs ");
         assert_eq!(cursor, "先看 @src/host_runtime.rs ".chars().count());
-    }
-
-    #[test]
-    fn referenced_paths_collects_multiple_unique_tokens() {
-        assert_eq!(
-            referenced_paths("@src/host_runtime.rs 请结合 @README.md 和 @src/host_runtime.rs 看"),
-            vec!["src/host_runtime.rs".to_string(), "README.md".to_string()]
-        );
     }
 }

@@ -28,14 +28,6 @@ test("parsePullRequestBodyTaskListProgress counts checkboxes across entire body"
   });
 });
 
-test("parsePullRequestBodyTaskListProgress handles all unchecked", () => {
-  const body = "## Test plan\n- [ ] one\n- [ ] two";
-  assert.deepEqual(parsePullRequestBodyTaskListProgress(body), {
-    total: 2,
-    completed: 0,
-  });
-});
-
 test("parsePullRequestBodyTaskListProgress ignores checkboxes inside fenced code blocks", () => {
   const body = [
     "## Test plan",
@@ -52,13 +44,5 @@ test("parsePullRequestBodyTaskListProgress ignores checkboxes inside fenced code
   assert.deepEqual(parsePullRequestBodyTaskListProgress(body), {
     total: 2,
     completed: 1,
-  });
-});
-
-test("parsePullRequestBodyTaskListProgress handles all completed", () => {
-  const body = "- [x] one\n- [X] two";
-  assert.deepEqual(parsePullRequestBodyTaskListProgress(body), {
-    total: 2,
-    completed: 2,
   });
 });

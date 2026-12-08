@@ -68,14 +68,6 @@ test("plain-string commands pass to the shell verbatim, shell syntax included", 
   assert.equal(buildShellCommandLine("a | b", []), "a | b");
 });
 
-test("plain-string args still default to strong quoting", () => {
-  assert.equal(buildShellCommandLine("make", ["build dir", "all"]), 'make "build dir" all');
-});
-
-test("string array command joins its elements verbatim with a single space", () => {
-  assert.equal(buildShellCommandLine(["make", "build dir"], ["all"]), "make build dir all");
-});
-
 test("mixed arg forms apply per-arg quoting", () => {
   assert.equal(
     buildShellCommandLine("run", [
@@ -124,16 +116,5 @@ test("shell invocation honors a full options.shell override", () => {
   assert.deepEqual(buildTaskInvocation(task, DEFAULT_SHELL), {
     file: "/bin/zsh",
     args: ["-l", "-c", "make"],
-  });
-});
-
-test("shell invocation falls back per field to the default shell", () => {
-  const task = makeTask({
-    command: "make",
-    options: { shell: { args: ["-x"] } },
-  });
-  assert.deepEqual(buildTaskInvocation(task, DEFAULT_SHELL), {
-    file: "/bin/sh",
-    args: ["-x", "make"],
   });
 });

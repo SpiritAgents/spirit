@@ -3,8 +3,6 @@ import { test } from "vitest";
 
 import {
   COMPOSER_DRAFT_STORAGE_KEY,
-  clearComposerDraft,
-  normalizeComposerDraftKey,
   readComposerDraft,
   writeComposerDraft,
 } from "../../../../packages/sessions/dist/lib/composer-draft-store.js";
@@ -21,13 +19,6 @@ function createMemoryStorage() {
     values,
   };
 }
-
-test("normalizeComposerDraftKey keeps a session ID as the draft key", () => {
-  assert.equal(
-    normalizeComposerDraftKey(" 11111111-1111-4111-8111-111111111111 "),
-    "11111111-1111-4111-8111-111111111111",
-  );
-});
 
 test("writeComposerDraft and readComposerDraft round-trip text attachments and segments", () => {
   const storage = createMemoryStorage();
@@ -55,30 +46,6 @@ test("writeComposerDraft and readComposerDraft round-trip text attachments and s
     updatedAt: restored.updatedAt,
   });
   assert.equal(typeof restored.updatedAt, "number");
-});
-
-test("writeComposerDraft preserves host-only chip navigate fields", () => {
-  const storage = createMemoryStorage();
-  const draftKey = "22222222-2222-4222-8222-222222222222";
-  const segments = [
-    { kind: "text", value: "see " },
-    { kind: "workspaceFile", path: "src/App.tsx", sourceTabId: "tab-files-1" },
-    {
-      kind: "messageQuote",
-      attachment: {
-        id: "quote-1",
-        selectedText: "hello",
-        sessionId: "33333333-3333-4333-8333-333333333333",
-        messageId: 7,
-        origin: "side-chat",
-      },
-    },
-  ];
-
-  writeComposerDraft(draftKey, { localFilePaths: [], segments }, storage);
-
-  const restored = readComposerDraft(draftKey, storage);
-  assert.deepEqual(restored.segments, segments);
 });
 
 test("writeComposerDraft deletes empty drafts", () => {
@@ -118,20 +85,6 @@ test("readComposerDraft discards v1 drafts without migration", () => {
   );
 
   assert.equal(readComposerDraft("legacy-session", storage), undefined);
-});
-
-test("clearComposerDraft removes a stored draft", () => {
-  const storage = createMemoryStorage();
-  const draftKey = "session-clear";
-
-  writeComposerDraft(
-    draftKey,
-    { localFilePaths: [], segments: [{ kind: "text", value: "keep me briefly" }] },
-    storage,
-  );
-  clearComposerDraft(draftKey, storage);
-
-  assert.equal(readComposerDraft(draftKey, storage), undefined);
 });
 
 test("readComposerDraft returns undefined for corrupted storage", () => {

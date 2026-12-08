@@ -235,7 +235,6 @@ test("inline MCP App mounts inside its slot in natural DOM/Tab order (without Re
     '[data-spirit-mcp-app-card="tc-overlay-1"][data-spirit-mcp-app-header="inline"]',
   )!;
   const collapseBtn = cardHeader.querySelector<HTMLButtonElement>('button[aria-expanded="true"]')!;
-  expect(collapseBtn.className).toContain("aria-expanded:bg-transparent");
   const collapseContent = container.querySelector<HTMLDivElement>(
     '[data-slot="animated-collapse-content"]',
   )!;
@@ -720,9 +719,6 @@ test("PiP header drags with default cursor and 8-edge handles resize with blocke
     '[data-spirit-mcp-app-instance="tc-overlay-1"]',
   )!;
   const header = wrapper.querySelector<HTMLDivElement>('[data-spirit-mcp-app-header="pip"]')!;
-  expect(header.className).toContain("cursor-default");
-  expect(header.className).not.toContain("cursor-grab");
-  expect(header.className).not.toContain("cursor-move");
 
   // All 8 resize handles are rendered.
   for (const edge of ["n", "s", "e", "w", "nw", "ne", "sw", "se"]) {

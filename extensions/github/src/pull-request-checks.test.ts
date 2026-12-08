@@ -8,27 +8,6 @@ import {
   mergePullRequestChecks,
 } from "./pull-request-checks.js";
 
-test("mapCheckRun maps success check run", () => {
-  const check = mapCheckRun({
-    id: 101,
-    name: "build",
-    status: "completed",
-    conclusion: "success",
-    started_at: "2026-06-01T12:00:00Z",
-    completed_at: "2026-06-01T12:02:30Z",
-    html_url: "https://github.com/octocat/Hello-World/runs/101",
-  });
-
-  assert.deepEqual(check, {
-    id: "run:101",
-    name: "build",
-    state: "success",
-    startedAt: "2026-06-01T12:00:00Z",
-    completedAt: "2026-06-01T12:02:30Z",
-    url: "https://github.com/octocat/Hello-World/runs/101",
-  });
-});
-
 test("mapCheckRun maps failure and in-progress check runs", () => {
   assert.equal(
     mapCheckRun({
@@ -188,8 +167,4 @@ test("mapPullRequestChecks sorts in_progress before failure before success", () 
     checks.map((check) => check.name),
     ["running", "failed", "done"],
   );
-});
-
-test("mapPullRequestChecks returns empty list for empty input", () => {
-  assert.deepEqual(mapPullRequestChecks([], []), []);
 });

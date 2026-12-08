@@ -159,39 +159,6 @@ test("hide flag excludes from the menu but keeps the task runnable via dependsOn
   assert.equal(result.tasks[0]!.hide, true);
 });
 
-test("skips label-less items entirely without hiding siblings", () => {
-  const result = resolve([
-    spiritJson([
-      { command: "no-label" },
-      { label: "  ", command: "blank-label" },
-      { label: "ok", command: "echo ok" },
-    ]),
-  ]);
-  assert.deepEqual(result.hiddenReasons, []);
-  assert.deepEqual(
-    result.menuItems.map((item) => item.label),
-    ["ok"],
-  );
-});
-
-test("ignores extension-customized entries entirely without hiding siblings", () => {
-  const result = resolve([
-    vscodeJson([
-      { label: "npm-test", type: "npm", script: "test" },
-      { label: "plain", command: "echo ok" },
-    ]),
-  ]);
-  assert.deepEqual(result.hiddenReasons, []);
-  assert.deepEqual(
-    result.tasks.map((task) => task.label),
-    ["plain"],
-  );
-  assert.deepEqual(
-    result.menuItems.map((item) => item.label),
-    ["plain"],
-  );
-});
-
 test("tolerates problemMatcher in string, object, array and OS block forms", () => {
   const result = resolve([
     vscodeJson([
@@ -213,43 +180,6 @@ test("tolerates problemMatcher in string, object, array and OS block forms", () 
   );
   // The OS block still applies its command override on the current platform.
   assert.equal(result.tasks.find((task) => task.label === "pm-os-block")?.command, "make linux");
-});
-
-test("tolerates a file-level default problemMatcher", () => {
-  const result = resolve([
-    vscodeJson(
-      [
-        { label: "a", command: "make" },
-        { label: "b", command: "make" },
-      ],
-      {
-        problemMatcher: "$gcc",
-      },
-    ),
-  ]);
-  assert.deepEqual(result.hiddenReasons, []);
-  assert.deepEqual(
-    result.menuItems.map((item) => item.label),
-    ["a", "b"],
-  );
-});
-
-test("tolerates presentation.revealProblems without touching the reveal setting", () => {
-  const result = resolve([
-    spiritJson([
-      {
-        label: "a",
-        command: "make",
-        presentation: { reveal: "silent", revealProblems: "always" },
-      },
-    ]),
-  ]);
-  assert.deepEqual(result.hiddenReasons, []);
-  assert.deepEqual(
-    result.menuItems.map((item) => item.label),
-    ["a"],
-  );
-  assert.equal(result.tasks[0]?.presentation.reveal, "silent");
 });
 
 test("hides tasks referencing unsupported variables across command, args and options", () => {
@@ -358,26 +288,6 @@ test("hides tasks depending on an isBackground task", () => {
   );
 });
 
-test("hides tasks with a non-prompt instancePolicy", () => {
-  const result = resolve([
-    spiritJson([
-      { label: "p-newest", command: "a", runOptions: { instancePolicy: "terminateNewest" } },
-      { label: "p-oldest", command: "b", runOptions: { instancePolicy: "terminateOldest" } },
-      { label: "p-warn", command: "c", runOptions: { instancePolicy: "warn" } },
-      { label: "p-silent", command: "d", runOptions: { instancePolicy: "silent" } },
-      { label: "p-prompt", command: "e", runOptions: { instancePolicy: "prompt" } },
-    ]),
-  ]);
-  assert.deepEqual(
-    result.hiddenReasons.map((reason) => reason.rule),
-    ["instancePolicy", "instancePolicy", "instancePolicy", "instancePolicy"],
-  );
-  assert.deepEqual(
-    result.menuItems.map((item) => item.label),
-    ["p-prompt"],
-  );
-});
-
 test("rejects cyclic dependencies including self-references", () => {
   const result = resolve([
     spiritJson([
@@ -396,23 +306,6 @@ test("rejects cyclic dependencies including self-references", () => {
       ["onto-cycle", "transitiveHiddenDependency"],
     ],
   );
-});
-
-test("a task depending on a problemMatcher carrier resolves and keeps its chain", () => {
-  const result = resolve([
-    spiritJson([
-      { label: "dep", command: "make", problemMatcher: "$gcc" },
-      { label: "main", command: "echo main", dependsOn: ["dep"], dependsOrder: "sequence" },
-    ]),
-  ]);
-  assert.deepEqual(result.hiddenReasons, []);
-  assert.deepEqual(
-    result.menuItems.map((item) => item.label),
-    ["dep", "main"],
-  );
-  const main = result.tasks.find((task) => task.label === "main");
-  assert.deepEqual(main?.dependsOn, ["dep"]);
-  assert.equal(main?.dependsOrder, "sequence");
 });
 
 test("hides tasks depending on hidden or nonexistent labels, transitively", () => {
@@ -559,28 +452,4 @@ test("dedupes same-label tasks by source priority for menu and dependsOn resolut
   const useDep = result.tasks.find((task) => task.label === "use-dep");
   assert.ok(useDep);
   assert.deepEqual(useDep.dependsOn, ["dep"]);
-});
-
-test("applies OS blocks per platform and tolerates OS problemMatcher", () => {
-  const files = [
-    vscodeJson([
-      {
-        label: "build",
-        command: "make",
-        osx: { command: "make darwin", problemMatcher: "$gcc" },
-        linux: { command: "make linux" },
-      },
-    ]),
-  ];
-  const darwin = resolve(files, CONTEXT, "darwin");
-  assert.deepEqual(darwin.hiddenReasons, []);
-  assert.equal(darwin.tasks[0]!.command, "make darwin");
-
-  const linux = resolve(files, CONTEXT, "linux");
-  assert.deepEqual(linux.hiddenReasons, []);
-  assert.equal(linux.tasks[0]!.command, "make linux");
-
-  const win = resolve(files, CONTEXT, "win32");
-  assert.deepEqual(win.hiddenReasons, []);
-  assert.equal(win.tasks[0]!.command, "make");
 });

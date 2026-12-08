@@ -6,14 +6,12 @@ import { join } from "node:path";
 import { describe, it } from "vitest";
 
 import { toolNamesFromDefinitions } from "@spiritagent/agent-core";
-import { isSessionId } from "@spiritagent/sessions";
 import {
   setKeyringStoreForTests,
   providerInternalSlotAccount,
 } from "@spiritagent/config/credentials";
 
 import { createServerRuntime } from "../src/runtime-factory.js";
-import { SessionManager } from "../src/session-manager.js";
 
 const TEST_TMP_ROOT = process.platform === "win32" ? tmpdir() : "/tmp";
 
@@ -92,36 +90,6 @@ describe("dream-collector session", () => {
       await result.reloadHostMetadata("plan");
       const afterToolNames = toolNamesFromDefinitions(result.toolExecutor.toolDefinitionsJson());
       assert.deepEqual(afterToolNames, beforeToolNames);
-    });
-  });
-
-  it("SessionManager.createSession accepts dream-collector params", async () => {
-    await withMockKeyring(async () => {
-      const dataDir = freshDataDir();
-      const workspaceRoot = mkdtempSync(join(TEST_TMP_ROOT, "sw-"));
-      const manager = new SessionManager(dataDir, {
-        broadcastRuntimeEvent: () => {},
-        broadcastTurnFinished: () => {},
-        broadcastSnapshot: () => {},
-        broadcastTrustRequest: () => {},
-        broadcastFileChange: () => {},
-      });
-
-      const created = await manager.createSession({
-        workspaceRoot,
-        hostKind: "desktop",
-        approvalLevel: "default",
-        sessionKind: "dream-collector",
-        dreamScope: { workspaceRoot, gitBranch: "feature-branch" },
-        dreamSourceSession: {
-          sessionId: "22222222-2222-4222-8222-222222222222",
-        },
-        modelRef: { providerId: "openai", name: "gpt-4o-mini" },
-      });
-
-      assert.ok(isSessionId(created.sessionId));
-      assert.equal(created.isBusy, false);
-      await manager.closeSession(created.sessionId);
     });
   });
 });

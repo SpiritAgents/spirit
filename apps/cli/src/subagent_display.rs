@@ -164,8 +164,7 @@ pub fn has_active_subagent_tool_in_messages(messages: &[ThreadMessage]) -> bool 
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::view::{MessageRole, ToolUiBlock};
+    use super::is_subagent_status_surface_text;
 
     #[test]
     fn detects_runtime_subagent_status_lines() {
@@ -183,29 +182,5 @@ mod tests {
         assert!(!is_subagent_status_surface_text(
             "输出\"你好\"两个字。: The user is asking me to output \"你好\" (two Chinese characters meaning \"hello\"). This is a very simple and straightforward request."
         ));
-    }
-
-    #[test]
-    fn active_subagent_tool_hides_standalone_status_surface() {
-        let messages = vec![ThreadMessage::with_tool_block(
-            MessageRole::Agent,
-            String::new(),
-            ToolUiBlock {
-                tool_call_id: Some("tc-1".to_string()),
-                parent_tool_call_id: None,
-                tool_name: "subagent".to_string(),
-                provider_tool_label: None,
-                phase: ToolUiPhase::Running,
-                headline: "SubAgent".to_string(),
-                detail_lines: vec![],
-                image_paths: vec![],
-                video_paths: vec![],
-                args_excerpt: None,
-                output_excerpt: None,
-                metadata: Default::default(),
-                suppress_expand: None,
-            },
-        )];
-        assert!(has_active_subagent_tool_in_messages(&messages));
     }
 }

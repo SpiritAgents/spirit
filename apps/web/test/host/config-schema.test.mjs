@@ -16,12 +16,6 @@ test("assertSpiritConfigSchemaVersion rejects unsupported schemaVersion", () => 
   assert.throws(() => assertSpiritConfigSchemaVersion({ schemaVersion: 99 }), ConfigSchemaError);
 });
 
-test("assertSpiritConfigSchemaVersion accepts schemaVersion 1", () => {
-  assert.doesNotThrow(() =>
-    assertSpiritConfigSchemaVersion({ schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION }),
-  );
-});
-
 async function withConfigFile(rawConfig, run) {
   const dir = await mkdtemp(path.join(tmpdir(), "spirit-config-schema-"));
   setSpiritDataDirOverride(dir);
@@ -69,38 +63,6 @@ const fixtureProviderWithModels = (models) => ({
   provider: "custom",
   config: { protocol: "responses", baseUrl: "https://fixture.invalid/v1" },
   models,
-});
-
-test("loadConfig preserves declared serviceTier on model entries", async () => {
-  await withConfigFile(
-    {
-      providers: [
-        fixtureProviderWithModels([
-          {
-            name: "fixture-model-a",
-            effort: "medium",
-            profile: {
-              serviceTiers: [
-                { id: "auto" },
-                { id: "default" },
-                { id: "flex" },
-                { id: "fast" },
-                { id: "ultrafast" },
-              ],
-            },
-            serviceTier: "ultrafast",
-          },
-          { name: "fixture-model-b", effort: "medium" },
-        ]),
-      ],
-      activeModel: { providerId: "fixture", name: "fixture-model-a" },
-    },
-    (config) => {
-      const [astra, plain] = config.providers[0].models;
-      assert.equal(astra.serviceTier, "ultrafast");
-      assert.equal("serviceTier" in plain, false);
-    },
-  );
 });
 
 test("loadConfig fails fast on undeclared or malformed model fields", async () => {

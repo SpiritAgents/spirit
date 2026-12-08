@@ -9,16 +9,7 @@ import type {
   ProviderStreamEvent,
 } from "@spiritagent/provider";
 
-import {
-  activate,
-  parseVercelGatewayCatalogPayload,
-  VERCEL_AI_GATEWAY_PROVIDER_ID,
-} from "./extension.js";
-import {
-  resolveAiGatewayVideoAspectRatio,
-  resolveAiGatewayVideoDuration,
-  resolveGatewaySdkBaseUrl,
-} from "./media.js";
+import { activate, VERCEL_AI_GATEWAY_PROVIDER_ID } from "./extension.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -245,17 +236,6 @@ describe("vercel-ai-gateway provider extension", () => {
     });
     assert.equal(vid.videos.length, 1);
     assert.equal(savedAssets.length, 2);
-  });
-
-  it("handles Veo/MiniMax video helpers and gateway SDK URL resolution", () => {
-    assert.equal(resolveGatewaySdkBaseUrl("https://ai-gateway.vercel.sh/v1"), undefined);
-    assert.equal(
-      resolveGatewaySdkBaseUrl("http://127.0.0.1:4321/v1"),
-      "http://127.0.0.1:4321/v3/ai",
-    );
-    assert.equal(resolveAiGatewayVideoAspectRatio("minimax/minimax-h3", undefined), "16:9");
-    assert.equal(resolveAiGatewayVideoDuration("google/veo-3.1-generate-001", 5), 6);
-    assert.equal(parseVercelGatewayCatalogPayload({ data: [] }).length, 0);
   });
 
   it("skips default openai providerOptions on non-OpenAI routes and uses adaptive thinking for Claude", async () => {

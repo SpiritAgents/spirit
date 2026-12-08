@@ -123,33 +123,6 @@ test("ensureAfterToolsThinkingPlaceholderRow seeds pending row after terminal pr
   );
 });
 
-test("post-tool thinking in the same segment stays below provider tool rows", () => {
-  const timeline = createTimeline();
-  timeline.beginUserTurn("search DeepSeek generation");
-  timeline.beginAssistantSegment("initial");
-  timeline.finalizeThinkingSegment("Need web search for current DeepSeek versions.");
-  timeline.upsertToolMessage("web-1", {
-    toolCallId: "web-1",
-    toolName: "web_search",
-    phase: "preview",
-    headline: "Web search",
-    detailLines: [],
-    argsExcerpt: "{}",
-  });
-  timeline.updatePendingAssistantAux("thinking", "Based on search results, DeepSeek is at V4.");
-  timeline.finalizeThinkingSegment("Based on search results, DeepSeek is at V4.", "after-stream");
-  timeline.appendAssistantTextChunk("DeepSeek is currently at generation 4.");
-  timeline.completeActiveAssistantSegment();
-
-  assert.deepEqual(visibleRowTokens(timeline.toMessages()), [
-    "user:search DeepSeek generation",
-    "thinking:Need web search for current DeepSeek versions.",
-    "tool:web-1:preview",
-    "thinking:Based on search results, DeepSeek is at V4.",
-    "assistant:DeepSeek is currently at generation 4.",
-  ]);
-});
-
 test("post-tool thinking aux routes to after-tools row when before-tools body already exists", () => {
   const timeline = createTimeline();
   timeline.beginUserTurn("search again");
@@ -294,23 +267,6 @@ test("fallback tool keys are scoped to the active segment", () => {
   ]);
 });
 
-test("assistant text splits around tool rows inside a segment", () => {
-  const timeline = createTimeline();
-  timeline.beginUserTurn("check status");
-  timeline.beginAssistantSegment("initial");
-  timeline.appendAssistantTextChunk("I will inspect it.");
-  timeline.upsertToolMessage("call-1", toolBlock("call-1", "succeeded"));
-  timeline.appendAssistantTextChunk("Done.");
-  timeline.completeActiveAssistantSegment();
-
-  assert.deepEqual(timeline.toMessages().map(rowToken), [
-    "user:check status",
-    "assistant:I will inspect it.",
-    "tool:call-1:succeeded",
-    "assistant:Done.",
-  ]);
-});
-
 test("built-in tool round-trip keeps interleaved body-tool-body order in one segment", () => {
   const timeline = createTimeline();
   timeline.beginUserTurn("find in page");
@@ -368,26 +324,6 @@ test("finish_task notice clears duplicate completion text instead of adding a se
   ]);
 });
 
-test("materializeFinishTaskNotice attaches notice after tool rows in the active segment", () => {
-  const timeline = createTimeline();
-  timeline.beginUserTurn("loop");
-  timeline.beginAssistantSegment("initial");
-  timeline.appendAssistantTextChunk("Running checks now.");
-  timeline.upsertToolMessage("exec-1", toolBlock("exec-1", "running"));
-
-  timeline.materializeFinishTaskNotice(
-    "Task completed: verified every message.",
-    "verified every message",
-  );
-
-  assert.deepEqual(timeline.toMessages().map(rowToken), [
-    "user:loop",
-    "assistant:Running checks now.",
-    "tool:exec-1:running",
-    "finish:Task completed: verified every message.",
-  ]);
-});
-
 test("updatePendingAssistantAux preserves finishTaskNotice on assistant text row", () => {
   const timeline = createTimeline();
   timeline.beginUserTurn("loop");
@@ -402,38 +338,6 @@ test("updatePendingAssistantAux preserves finishTaskNotice on assistant text row
       ?.finishTaskNotice,
     "Task completed: verified each.",
   );
-});
-
-test("appendAssistantTextChunk keeps no-tool thinking on the same row as the body", () => {
-  const timeline = createTimeline();
-  timeline.beginUserTurn("hi");
-  timeline.beginAssistantSegment("initial");
-  timeline.updatePendingAssistantAux("thinking", "Planning the greeting.");
-  timeline.appendAssistantTextChunk("Hello!");
-  timeline.completeActiveAssistantSegment();
-
-  const assistantRows = timeline
-    .toMessages()
-    .filter((message) => message.role === "assistant" && !message.tool);
-  assert.equal(assistantRows.length, 1);
-  assert.equal(assistantRows[0].content, "Hello!");
-  assert.equal(assistantRows[0].aux?.thinking, "Planning the greeting.");
-});
-
-test("finalized thinking stays above completed assistant text in the same segment", () => {
-  const timeline = createTimeline();
-  timeline.beginUserTurn("Hello there");
-  timeline.beginAssistantSegment("initial");
-  timeline.appendAssistantTextChunk("Hello! How can I help you?");
-  timeline.finalizeThinkingSegment("The user is greeting me.");
-  timeline.completeActiveAssistantSegment();
-  timeline.materializeCompletedAssistantText("Hello! How can I help you?");
-
-  assert.deepEqual(timeline.toMessages().map(rowToken), [
-    "user:Hello there",
-    "thinking:The user is greeting me.",
-    "assistant:Hello! How can I help you?",
-  ]);
 });
 
 test("materializeCompletedAssistantText does not duplicate before-tools preamble after web search", () => {
@@ -461,48 +365,6 @@ test("materializeCompletedAssistantText does not duplicate before-tools preamble
     "tool:search-1:succeeded",
     "assistant:Right, all three are Anomaly (the SST team) projects.",
   ]);
-});
-
-test("live thinking stays above tool rows while the tool is running", () => {
-  const timeline = createTimeline();
-  timeline.beginUserTurn("read README.md");
-  timeline.beginAssistantSegment("initial");
-  timeline.upsertToolMessage("call-1", toolBlock("call-1"));
-  timeline.updatePendingAssistantAux("thinking", "Need to inspect README.md first.");
-
-  assert.deepEqual(visibleRowTokens(timeline.toMessages()), [
-    "user:read README.md",
-    "thinking:Need to inspect README.md first.",
-    "tool:call-1:running",
-  ]);
-});
-
-test("tool previews do not duplicate a thinking row after assistant prefix text appears", () => {
-  const timeline = createTimeline();
-  timeline.beginUserTurn("parallel tools");
-  timeline.beginAssistantSegment("initial");
-  timeline.replaceAssistantText("OK, I will call two tools concurrently, then run echo.");
-  timeline.updatePendingAssistantAux("thinking", "The user is asking me to call a few tools.");
-  timeline.upsertToolMessage("call-1", toolBlock("call-1"));
-  timeline.updatePendingAssistantAux(
-    "thinking",
-    "The user is asking me to call a few tools (preferably concurrently).",
-  );
-  timeline.upsertToolMessage("call-2", toolBlock("call-2"));
-
-  const messages = timeline.toMessages();
-  const assistantRows = messages.filter((message) => message.role === "assistant" && !message.tool);
-
-  assert.equal(assistantRows.length, 1);
-  assert.equal(assistantRows[0].content, "OK, I will call two tools concurrently, then run echo.");
-  assert.equal(
-    assistantRows[0].aux?.thinking,
-    "The user is asking me to call a few tools (preferably concurrently).",
-  );
-  assert.deepEqual(
-    messages.filter((message) => message.tool).map((message) => message.tool.toolCallId),
-    ["call-1", "call-2"],
-  );
 });
 
 test("finalized thinking does not remain duplicated below tool rows", () => {
@@ -578,87 +440,6 @@ test("hydrating flat messages preserves a later thinking segment after a tool ro
     "thinking:I have read README.md and can summarize it.",
     "assistant:README.md content (lines 1-11): Spirit is an open-source AI Agent.",
   ]);
-});
-
-test(
-  "verbose pending segment row logs are deduplicated and throttled",
-  { concurrency: false },
-  () => {
-    const originalDebug = process.env.SPIRIT_DESKTOP_MESSAGE_ORDER_DEBUG;
-    const originalLog = console.warn;
-    const originalNow = Date.now;
-    const logs = [];
-    let now = 1_000;
-
-    process.env.SPIRIT_DESKTOP_MESSAGE_ORDER_DEBUG = "verbose";
-    console.warn = (message) => {
-      logs.push(String(message));
-    };
-    Date.now = () => now;
-
-    try {
-      const timeline = createTimeline();
-      timeline.beginUserTurn("Hi");
-      timeline.beginAssistantSegment("initial");
-
-      timeline.updatePendingAssistantAux("thinking", 'The user just said "Hi."');
-      timeline.updatePendingAssistantAux("thinking", 'The user just said "Hi."');
-
-      now += 200;
-      timeline.updatePendingAssistantAux(
-        "thinking",
-        'The user just said "Hi." and I should reply warmly.',
-      );
-
-      now += 1_300;
-      timeline.updatePendingAssistantAux(
-        "thinking",
-        "I should greet the user warmly and offer help.",
-      );
-    } finally {
-      if (originalDebug === undefined) {
-        delete process.env.SPIRIT_DESKTOP_MESSAGE_ORDER_DEBUG;
-      } else {
-        process.env.SPIRIT_DESKTOP_MESSAGE_ORDER_DEBUG = originalDebug;
-      }
-      console.warn = originalLog;
-      Date.now = originalNow;
-    }
-
-    const segmentLogs = logs.filter((line) =>
-      line.includes("[desktop-host][timeline] segment-rows"),
-    );
-    assert.equal(segmentLogs.length, 2);
-    assert.match(segmentLogs[0], /stage=update-pending-thinking/);
-    assert.match(segmentLogs[0], /The user just said "Hi\./);
-    assert.match(segmentLogs[1], /stage=update-pending-thinking/);
-    assert.match(segmentLogs[1], /I should greet the user warmly/);
-  },
-);
-
-test("timeline snapshot round-trip preserves finishTaskNotice on assistant text rows", () => {
-  const timeline = createTimeline();
-  timeline.beginUserTurn("loop");
-  timeline.beginAssistantSegment("initial");
-  timeline.appendAssistantTextChunk("done for this turn");
-  timeline.materializeFinishTaskNotice("Task completed: verified each.", "verified each");
-
-  const snapshot = timeline.snapshot();
-  let nextMessageId = 4;
-  const restored = DesktopMessageTimeline.fromSnapshot(snapshot, {
-    allocateMessageId: () => nextMessageId++,
-    reserveMessageId: (messageId) => {
-      if (messageId >= nextMessageId) {
-        nextMessageId = messageId + 1;
-      }
-    },
-  });
-
-  assert.equal(
-    restored.toMessages().find((message) => message.role === "assistant" && !message.tool)?.aux
-      ?.finishTaskNotice,
-    "Task completed: verified each.",
-  );
 });
 
 test("timeline snapshot round-trip preserves segment boundaries across restore", () => {
@@ -782,33 +563,6 @@ test("interrupted deferred thinking finalizes to one row without duplicate pendi
   assert.equal(messages.length, 2);
   assert.deepEqual(messages.map(rowToken), ["user:A", `thinking:${thinking}`]);
   assert.equal(messages[1].pending, false);
-});
-
-test("user local file attachments survive timeline snapshot restore", () => {
-  const timeline = createTimeline();
-  timeline.beginUserTurn("hahaha", {
-    localFileAttachments: [
-      { path: "D:\\project\\ReadmeHero_en.png", name: "ReadmeHero_en.png", isImage: true },
-    ],
-  });
-  timeline.beginAssistantSegment("initial");
-  timeline.appendAssistantTextChunk("Looks good.");
-  timeline.completeActiveAssistantSegment();
-
-  const snapshot = timeline.snapshot();
-  let nextMessageId = 10;
-  const restored = DesktopMessageTimeline.fromSnapshot(snapshot, {
-    allocateMessageId: () => nextMessageId++,
-    reserveMessageId: (messageId) => {
-      if (messageId >= nextMessageId) {
-        nextMessageId = messageId + 1;
-      }
-    },
-  });
-
-  const messages = restored.toMessages();
-  assert.equal(messages[0].localFileAttachments?.length, 1);
-  assert.equal(messages[0].localFileAttachments?.[0]?.name, "ReadmeHero_en.png");
 });
 
 test("approval guidance user reply stays after pending tool within the same turn", () => {

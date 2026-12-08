@@ -17,6 +17,7 @@ function createRuntimeStub(
     pendingBackgroundToolStatusStore: undefined,
     toolPreviewSeenInStreamRoundStore: false,
     providerBuiltinToolTerminalSeenInStreamRoundStore: false,
+    awaitingPostBuiltInToolStreamDeltaStore: false,
     ...overrides,
   } as StreamingRuntime<unknown, unknown, unknown>;
 }
@@ -31,11 +32,24 @@ test("currentAuxKind suppresses thinking aux during pre-tool body streaming", ()
 });
 
 test("currentAuxKind surfaces thinking aux after terminal provider built-in tool with pre-tool body", () => {
-  const runtime = createRuntimeStub({
-    pendingAssistantTextStore: "OK, let me search for it.",
-    thinkingTextStore: "",
-    providerBuiltinToolTerminalSeenInStreamRoundStore: true,
-  });
-
-  assert.equal(currentAuxKind(runtime), "thinking");
+  assert.equal(
+    currentAuxKind(
+      createRuntimeStub({
+        pendingAssistantTextStore: "OK, let me search for it.",
+        thinkingTextStore: "",
+        providerBuiltinToolTerminalSeenInStreamRoundStore: true,
+      }),
+    ),
+    "thinking",
+  );
+  assert.equal(
+    currentAuxKind(
+      createRuntimeStub({
+        pendingAssistantTextStore: "Prefix text.",
+        thinkingTextStore: "",
+        awaitingPostBuiltInToolStreamDeltaStore: true,
+      }),
+    ),
+    "thinking",
+  );
 });

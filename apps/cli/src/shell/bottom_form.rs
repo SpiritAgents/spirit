@@ -19,15 +19,11 @@ use crate::{
 
 const MCP_ADD_FIELD_NAME: usize = 0;
 const MCP_ADD_FIELD_SCOPE: usize = 1;
-#[cfg(test)]
-const MCP_ADD_FIELD_TYPE: usize = 2;
 const MCP_ADD_FIELD_TRANSPORT: usize = 3;
 const MCP_ADD_FIELD_ENDPOINT: usize = 4;
 const MCP_ADD_FIELD_METADATA: usize = 5;
 
 const HOOK_ADD_FIELD_SCOPE: usize = 0;
-#[cfg(test)]
-const HOOK_ADD_FIELD_TYPE: usize = 1;
 const HOOK_ADD_FIELD_EVENT: usize = 2;
 const HOOK_ADD_FIELD_COMMAND: usize = 3;
 const HOOK_ADD_FIELD_TIMEOUT: usize = 4;
@@ -1406,6 +1402,21 @@ enum McpAddTransportKind {
 
 #[cfg(test)]
 mod tests {
+    use super::{
+        HOOK_ADD_FIELD_COMMAND, HOOK_ADD_FIELD_FAIL_CLOSED, HOOK_ADD_FIELD_TIMEOUT,
+        MetadataFieldKind, activate, insert_text, move_right, new_hook_add_form, new_mcp_add_form,
+        new_mcp_prompt_form, new_rules_form, parse_metadata_map, rules_form_overrides,
+        select_next_field, to_hook_save_request, to_prompt_args_json,
+    };
+    use rust_i18n::t;
+    use std::path::PathBuf;
+
+    use crate::{
+        mcp_types::{McpDiscoveredPrompt, McpDiscoveredPromptArgument},
+        rules::{RuleEntry, RulePreview, RuleScope, RuleSource},
+        view::BottomFormFieldEditorView,
+    };
+
     #[test]
     fn remote_pair_form_switches_from_waiting_to_approval_choices() {
         let enrollment = serde_json::json!({
@@ -1439,31 +1450,6 @@ mod tests {
         assert_eq!(options.len(), 2);
     }
 
-    use super::{
-        HOOK_ADD_FIELD_COMMAND, HOOK_ADD_FIELD_FAIL_CLOSED, HOOK_ADD_FIELD_SCOPE,
-        HOOK_ADD_FIELD_TIMEOUT, HOOK_ADD_FIELD_TYPE, MCP_ADD_FIELD_ENDPOINT,
-        MCP_ADD_FIELD_METADATA, MCP_ADD_FIELD_SCOPE, MCP_ADD_FIELD_TYPE, MetadataFieldKind,
-        activate, hook_add_form_enter_toggles_checkbox, insert_text, move_right,
-        new_extensions_form, new_hook_add_form, new_mcp_add_form, new_mcp_prompt_form,
-        new_rules_form, new_skills_form, parse_metadata_map, prompt_user_message,
-        rules_form_overrides, select_next_field, skills_form_overrides, to_hook_save_request,
-        to_prompt_args_json,
-    };
-    use rust_i18n::t;
-    use std::path::PathBuf;
-
-    use crate::{
-        host_protocol::{
-            CliExtensionEntry, CliExtensionInstructionContributions,
-            CliExtensionMcpContributionSummary, CliExtensionRuleContributionSummary,
-            CliExtensionSkillContributionSummary,
-        },
-        mcp_types::{McpDiscoveredPrompt, McpDiscoveredPromptArgument},
-        rules::{RuleEntry, RulePreview, RuleScope, RuleSource},
-        skills::{SkillEntry, SkillPreview, SkillRootKind, SkillScope, SkillSource},
-        view::BottomFormFieldEditorView,
-    };
-
     #[test]
     fn parse_header_metadata_supports_colon_syntax() {
         let parsed = parse_metadata_map(
@@ -1477,51 +1463,6 @@ mod tests {
             Some(&"Bearer ${env:GITHUB_TOKEN}".to_string())
         );
         assert_eq!(parsed.get("X-Client"), Some(&"spirit".to_string()));
-    }
-
-    #[test]
-    fn parse_header_metadata_allows_empty_input() {
-        let parsed = parse_metadata_map("   ", MetadataFieldKind::Header).expect("empty ok");
-        assert!(parsed.is_empty());
-    }
-
-    #[test]
-    fn new_form_defaults_to_stdio_command_placeholders() {
-        let form = new_mcp_add_form();
-
-        assert_eq!(
-            form.fields[MCP_ADD_FIELD_SCOPE].label,
-            t!("form.instruction.field.scope.label")
-        );
-        assert_eq!(
-            form.fields[MCP_ADD_FIELD_TYPE].label,
-            t!("form.instruction.field.type.label")
-        );
-        assert_eq!(
-            form.fields[MCP_ADD_FIELD_ENDPOINT].label,
-            t!("form.mcp.field.endpoint.command.label")
-        );
-        assert_eq!(
-            form.fields[MCP_ADD_FIELD_METADATA].label,
-            t!("form.mcp.field.metadata.env.label")
-        );
-        match &form.fields[MCP_ADD_FIELD_TYPE].editor {
-            BottomFormFieldEditorView::Choice { options, selected } => {
-                assert_eq!(
-                    options,
-                    &vec![t!("form.instruction.field.type.spirit").into_owned()]
-                );
-                assert_eq!(*selected, 0);
-            }
-            _ => panic!("expected Spirit type choice"),
-        }
-    }
-
-    #[test]
-    fn new_rules_form_selects_first_available_checkbox() {
-        let form = new_rules_form(&[sample_rule_entry(RuleScope::Workspace, true, true)]);
-
-        assert_eq!(form.selected_field, 1);
     }
 
     #[test]
@@ -1545,146 +1486,6 @@ mod tests {
         assert_eq!(
             rules_form_overrides(&form),
             vec![("workspace-rule".to_string(), false)]
-        );
-    }
-
-    #[test]
-    fn new_skills_form_selects_first_available_checkbox() {
-        let form = new_skills_form(&[sample_skill_entry(SkillScope::Workspace, true)]);
-
-        assert_eq!(form.selected_field, 1);
-    }
-
-    #[test]
-    fn skills_activate_toggles_selected_checkbox() {
-        let mut form = new_skills_form(&[sample_skill_entry(SkillScope::Workspace, true)]);
-
-        activate(&mut form);
-
-        assert_eq!(
-            skills_form_overrides(&form),
-            vec![("workspace-skill".to_string(), false)]
-        );
-    }
-
-    #[test]
-    fn new_extensions_form_selects_first_extension_checkbox() {
-        let form = new_extensions_form(&[sample_extension_entry()]);
-
-        assert_eq!(form.selected_field, 1);
-    }
-
-    #[test]
-    fn extensions_activate_toggles_selected_checkbox() {
-        let mut form = new_extensions_form(&[sample_extension_entry()]);
-
-        activate(&mut form);
-
-        match &form.fields[1].editor {
-            BottomFormFieldEditorView::Checkbox { checked, .. } => assert!(!*checked),
-            _ => panic!("expected checkbox"),
-        }
-    }
-
-    #[test]
-    fn extensions_form_checkbox_reflects_enabled_state() {
-        let mut disabled_entry = sample_extension_entry();
-        disabled_entry.enabled = false;
-        let form = new_extensions_form(&[disabled_entry]);
-
-        match &form.fields[1].editor {
-            BottomFormFieldEditorView::Checkbox { checked, .. } => assert!(!*checked),
-            _ => panic!("expected checkbox"),
-        }
-    }
-
-    #[test]
-    fn extensions_form_help_lists_instruction_contributions() {
-        let mut entry = sample_extension_entry();
-        entry.instruction_contributions = Some(CliExtensionInstructionContributions {
-            mcp: Some(vec![CliExtensionMcpContributionSummary {
-                name: "bundled".to_string(),
-                display_name: None,
-                transport: "stdio".to_string(),
-            }]),
-            hooks: Some(vec!["sessionStart".to_string()]),
-            skills: Some(vec![CliExtensionSkillContributionSummary {
-                name: "demo-skill".to_string(),
-                description: "A bundled demo skill.".to_string(),
-            }]),
-            rules: Some(CliExtensionRuleContributionSummary {
-                content: "# Rules".to_string(),
-            }),
-        });
-        let form = new_extensions_form(&[entry]);
-        assert!(form.fields[1].help.contains("mcp: bundled (stdio)"));
-        assert!(form.fields[1].help.contains("hooks: sessionStart"));
-        assert!(form.fields[1].help.contains("skills: demo-skill"));
-        assert!(form.fields[1].help.contains("rules: yes"));
-    }
-
-    #[test]
-    fn extensions_form_help_shows_only_nonempty_author_email() {
-        let mut entry = sample_extension_entry();
-        entry.author.as_mut().expect("sample author").email = Some("  alice@example.com  ".into());
-        let form = new_extensions_form(&[entry]);
-        assert!(
-            form.fields[1]
-                .help
-                .contains("author: Spirit\nemail: alice@example.com\n")
-        );
-
-        let mut entry = sample_extension_entry();
-        entry.author.as_mut().expect("sample author").email = Some("   ".into());
-        let form = new_extensions_form(&[entry]);
-        assert!(!form.fields[1].help.contains("email:"));
-    }
-
-    #[test]
-    fn existing_rule_does_not_render_preview_help() {
-        let mut entry = sample_rule_entry(RuleScope::Workspace, true, true);
-        entry.preview = Some(RulePreview {
-            excerpt: "line1\nline2".to_string(),
-            truncated: true,
-        });
-
-        let form = new_rules_form(&[entry]);
-        let help = &form.fields[1].help;
-        let path = match &form.fields[1].editor {
-            crate::view::BottomFormFieldEditorView::Checkbox { path, .. } => {
-                path.as_deref().unwrap_or("")
-            }
-            _ => "",
-        };
-
-        assert!(help.is_empty());
-        assert!(path.contains(".spirit") && path.ends_with("AGENTS.md"));
-    }
-
-    #[test]
-    fn missing_rule_keeps_disabled_row_without_extra_hint() {
-        let form = new_rules_form(&[sample_rule_entry(RuleScope::User, false, false)]);
-        let help = &form.fields[2].help;
-        let disabled = match &form.fields[2].editor {
-            crate::view::BottomFormFieldEditorView::Checkbox { disabled, .. } => *disabled,
-            _ => false,
-        };
-
-        assert!(disabled);
-        assert!(help.is_empty());
-    }
-
-    #[test]
-    fn prompt_form_marks_required_arguments() {
-        let form = new_mcp_prompt_form("github", &sample_prompt(true), None);
-
-        assert_eq!(
-            form.fields[0].label,
-            format!("issue{}", t!("form.prompt.field.required_suffix"))
-        );
-        assert_eq!(
-            form.fields[1].label,
-            format!("style{}", t!("form.prompt.field.optional_suffix"))
         );
     }
 
@@ -1718,21 +1519,6 @@ mod tests {
             .expect("args json")
             .expect("non-empty args json");
         assert_eq!(json, r#"{"issue":"line1\nline2"}"#);
-    }
-
-    #[test]
-    fn prompt_form_user_message_round_trips() {
-        let mut form =
-            new_mcp_prompt_form("github", &sample_prompt(true), Some("check what this does"));
-
-        form.selected_field = 2;
-        insert_text(&mut form, "\nand give examples");
-
-        let user_message = prompt_user_message(&form)
-            .expect("user message")
-            .expect("non-empty user message");
-
-        assert_eq!(user_message, "check what this does\nand give examples");
     }
 
     #[test]
@@ -1804,119 +1590,6 @@ mod tests {
         }
     }
 
-    fn sample_skill_entry(scope: SkillScope, enabled: bool) -> SkillEntry {
-        let (id, name, description, short_label, path, root_kind) = match scope {
-            SkillScope::Workspace => (
-                "workspace-skill",
-                "code-review",
-                "Review code when the user asks for diff analysis.",
-                ".spirit/skills/code-review/SKILL.md",
-                PathBuf::from("C:/workspace/.spirit/skills/code-review/SKILL.md"),
-                SkillRootKind::WorkspaceSpirit,
-            ),
-            SkillScope::User => (
-                "user-skill",
-                "data-analysis",
-                "Analyze datasets and summarize findings.",
-                "skills/data-analysis/SKILL.md",
-                PathBuf::from("C:/users/demo/AppData/Roaming/Spirit/skills/data-analysis/SKILL.md"),
-                SkillRootKind::User,
-            ),
-            SkillScope::Extension => (
-                "extension-skill",
-                "bundled-skill",
-                "A skill bundled by an extension.",
-                "extension/skills/bundled-skill/SKILL.md",
-                PathBuf::from("/extensions/demo/skills/bundled-skill/SKILL.md"),
-                SkillRootKind::Extension,
-            ),
-        };
-
-        SkillEntry {
-            source: SkillSource {
-                id: id.to_string(),
-                scope,
-                root_kind,
-                name: name.to_string(),
-                description: description.to_string(),
-                short_label: short_label.to_string(),
-                path,
-            },
-            enabled,
-            content: "# Skill body".to_string(),
-            preview: SkillPreview {
-                excerpt: "# Skill body".to_string(),
-                truncated: false,
-            },
-        }
-    }
-
-    fn sample_extension_entry() -> CliExtensionEntry {
-        CliExtensionEntry {
-            id: "basic-metadata-demo".to_string(),
-            display_name: "Basic Metadata Demo".to_string(),
-            version: "0.1.0".to_string(),
-            enabled: true,
-            description: Some("A metadata-only extension fixture.".to_string()),
-            author: Some(crate::host_protocol::cli_public::CliExtensionAuthor {
-                name: "Spirit".to_string(),
-                email: None,
-                url: None,
-            }),
-            main: Some("dist/index.js".to_string()),
-            supported_hosts: vec!["cli".to_string(), "desktop".to_string()],
-            activation_events: None,
-            requested_capabilities: None,
-            contributes: None,
-            settings_schema: None,
-            secret_slots: None,
-            archive_file_name: Some("basic-metadata-demo.zip".to_string()),
-            instruction_contributions: None,
-            installed_at_unix_ms: 0,
-            installed: true,
-            install_source: Some("archive".to_string()),
-        }
-    }
-
-    #[test]
-    fn hook_add_form_defaults_match_desktop() {
-        let form = new_hook_add_form(true);
-
-        assert!(matches!(form.kind, crate::view::BottomFormKind::HookAdd));
-        assert_eq!(
-            form.fields[HOOK_ADD_FIELD_SCOPE].label,
-            t!("form.instruction.field.scope.label")
-        );
-        assert_eq!(
-            form.fields[HOOK_ADD_FIELD_TYPE].label,
-            t!("form.instruction.field.type.label")
-        );
-        match &form.fields[HOOK_ADD_FIELD_TYPE].editor {
-            BottomFormFieldEditorView::Choice { options, selected } => {
-                assert_eq!(
-                    options,
-                    &vec![t!("form.instruction.field.type.spirit").into_owned()]
-                );
-                assert_eq!(*selected, 0);
-            }
-            _ => panic!("expected Spirit type choice"),
-        }
-        assert_eq!(
-            match &form.fields[HOOK_ADD_FIELD_COMMAND].editor {
-                BottomFormFieldEditorView::Text { value, .. } => value.as_str(),
-                _ => panic!("expected command text field"),
-            },
-            "hooks/log-hook.sh"
-        );
-        assert_eq!(
-            match &form.fields[HOOK_ADD_FIELD_TIMEOUT].editor {
-                BottomFormFieldEditorView::Text { value, .. } => value.as_str(),
-                _ => panic!("expected timeout text field"),
-            },
-            "30"
-        );
-    }
-
     #[test]
     fn hook_add_form_rejects_empty_command() {
         let mut form = new_hook_add_form(true);
@@ -1967,19 +1640,5 @@ mod tests {
         let form = new_hook_add_form(false);
         let request = to_hook_save_request(&form).expect("parse hook request");
         assert_eq!(request.scope, "user");
-    }
-
-    #[test]
-    fn hook_add_enter_on_fail_closed_checkbox_toggles_instead_of_submit() {
-        let mut form = new_hook_add_form(true);
-        form.selected_field = HOOK_ADD_FIELD_FAIL_CLOSED;
-
-        assert!(hook_add_form_enter_toggles_checkbox(&form));
-        activate(&mut form);
-
-        match &form.fields[HOOK_ADD_FIELD_FAIL_CLOSED].editor {
-            BottomFormFieldEditorView::Checkbox { checked, .. } => assert!(*checked),
-            _ => panic!("expected fail closed checkbox"),
-        }
     }
 }

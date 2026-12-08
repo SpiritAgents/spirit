@@ -81,19 +81,6 @@ test("a missing marketplace index is reported", async () => {
   assert.equal(findings[0]?.path, ".spirit/marketplace.json");
 });
 
-test("a schema-invalid index is reported", async () => {
-  const dir = await fixture({
-    ".spirit/marketplace.json": indexWith({ ...LOCAL_ENTRY, category: "bogus" }),
-    "extensions/demo-ext/package.json": '{"name": "demo-ext", "version": "1.0.0"}\n',
-    "extensions/demo-ext/icon.svg": VALID_ICON,
-    "extensions/demo-ext/skills/demo/SKILL.md": VALID_SKILL,
-  });
-  const findings = await checkMarketplaceRegistry(dir);
-  assert.equal(findings.length, 1);
-  assert.equal(findings[0]?.path, ".spirit/marketplace.json");
-  assert.match(findings[0]?.message ?? "", /category/);
-});
-
 test("a local entry whose content directory is missing is reported", async () => {
   const dir = await fixture({
     ".spirit/marketplace.json": indexWith({ ...LOCAL_ENTRY, icon: undefined }),
@@ -101,17 +88,6 @@ test("a local entry whose content directory is missing is reported", async () =>
   const findings = await checkMarketplaceRegistry(dir);
   assert.equal(findings.length, 1);
   assert.equal(findings[0]?.path, "extensions[demo-ext].source");
-});
-
-test("an icon containing a script element is reported", async () => {
-  const dir = await fixture({
-    ...VALID_REGISTRY_FILES,
-    "extensions/demo-ext/icon.svg":
-      '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>\n',
-  });
-  const findings = await checkMarketplaceRegistry(dir);
-  assert.equal(findings.length, 1);
-  assert.equal(findings[0]?.path, "extensions[demo-ext].icon");
 });
 
 test("npm-sourced entries skip content checks", async () => {

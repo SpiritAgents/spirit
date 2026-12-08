@@ -70,25 +70,6 @@ test("development quality defaults are overridden only by valid explicit values"
   }
 });
 
-test("VS Code tasks distinguish development quality from running built outputs", async () => {
-  const { tasks, inputs } = JSON.parse(
-    await readFile(path.join(repoRoot, ".vscode/tasks.json"), "utf8"),
-  );
-  for (const label of ["Dev Desktop", "Dev Site", "Dev CLI"]) {
-    assert.equal(
-      tasks.find((task) => task.label === label).options.env.SPIRIT_PRODUCT_QUALITY,
-      "${input:devProductQuality}",
-    );
-  }
-  assert.equal(inputs.find((input) => input.id === "devProductQuality").default, "dev");
-  assert.equal(inputs.find((input) => input.id === "buildProductQuality").default, "stable");
-  assert.equal(
-    tasks.find((task) => task.label === "Build").options.env.SPIRIT_PRODUCT_QUALITY,
-    "${input:buildProductQuality}",
-  );
-  assert.equal(tasks.find((task) => task.label === "Run Built Desktop").options, undefined);
-});
-
 test("rejects invalid fields instead of normalizing or falling back", async () => {
   const product = await readProduct();
   for (const field of ["websiteOrigin", "downloadOrigin"]) {

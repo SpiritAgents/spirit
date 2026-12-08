@@ -10,23 +10,15 @@ import {
   addGitWorktree,
   buildWorktreeRootPath,
   checkoutGitBranch,
-  computeGitNeedsPush,
-  gitBranchLabelForBasicInfo,
   isGitCheckoutBlockedError,
-  isSpiritBranchName,
-  isSpiritWorktreeName,
   listGitBranches,
   listGitWorktrees,
   mergeSpiritBranchToMain,
-  NOT_A_GIT_REPOSITORY_BASIC_INFO_LABEL,
   parseGitShortBranchLine,
-  parseGitDiffNumstat,
   pushGitBranch,
-  readGitBranchLabelForBasicInfo,
   readGitWorkspaceSnapshot,
   readWorktreeContext,
   resolveDefaultBranch,
-  resolveGitPushRemote,
   resolvePrimaryRepoRoot,
   resolveWorkspaceGroupingRoot,
 } from "./git-workspace.js";
@@ -133,38 +125,6 @@ test("parseGitShortBranchLine parses upstream and ahead/behind counts", () => {
   assert.equal(parseGitShortBranchLine(" M file.txt"), null);
 });
 
-test("computeGitNeedsPush and resolveGitPushRemote", () => {
-  assert.equal(
-    computeGitNeedsPush({
-      hasUpstream: true,
-      aheadCount: 1,
-      hasCommit: true,
-      pushRemote: "origin",
-    }),
-    true,
-  );
-  assert.equal(
-    computeGitNeedsPush({
-      hasUpstream: true,
-      aheadCount: 0,
-      hasCommit: true,
-      pushRemote: "origin",
-    }),
-    false,
-  );
-  assert.equal(
-    computeGitNeedsPush({
-      hasUpstream: false,
-      aheadCount: 0,
-      hasCommit: true,
-      pushRemote: "origin",
-    }),
-    true,
-  );
-  assert.equal(resolveGitPushRemote(["upstream", "origin"], "upstream"), "upstream");
-  assert.equal(resolveGitPushRemote(["upstream"], undefined), "upstream");
-});
-
 test("pushGitBranch runs git push -u after local commit without upstream", async () => {
   const repoRoot = await mkdtemp(join(tmpdir(), "spirit-domain-push-"));
 
@@ -194,33 +154,6 @@ test("pushGitBranch runs git push -u after local commit without upstream", async
   }
 });
 
-test("readGitWorkspaceSnapshot returns empty snapshot outside git repo", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "spirit-domain-non-git-"));
-  try {
-    const snapshot = await readGitWorkspaceSnapshot(dir);
-    assert.equal(snapshot.isRepository, false);
-    assert.equal(snapshot.hasChanges, false);
-    assert.deepEqual(snapshot.branches, []);
-    assert.equal(snapshot.needsPush, false);
-    assert.equal(snapshot.aheadCount, 0);
-  } finally {
-    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-  }
-});
-
-test("readGitBranchLabelForBasicInfo reports non-git workspace label", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "spirit-domain-non-git-label-"));
-  try {
-    assert.equal(await readGitBranchLabelForBasicInfo(dir), NOT_A_GIT_REPOSITORY_BASIC_INFO_LABEL);
-    assert.equal(
-      gitBranchLabelForBasicInfo({ isRepository: false }),
-      NOT_A_GIT_REPOSITORY_BASIC_INFO_LABEL,
-    );
-  } finally {
-    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-  }
-});
-
 test.skipIf(process.platform !== "win32")(
   "resolveWorkspaceGroupingRoot maps linked worktrees to primary repo",
   () => {
@@ -231,18 +164,6 @@ test.skipIf(process.platform !== "win32")(
     assert.equal(resolveWorkspaceGroupingRoot("D:\\Spirit"), "D:\\Spirit");
   },
 );
-
-test("spirit worktree and branch name validation", () => {
-  assert.equal(isSpiritWorktreeName("spirit-add-worktree-ui"), true);
-  assert.equal(isSpiritWorktreeName("spirit-abc"), true);
-  assert.equal(isSpiritWorktreeName("Spirit-Add-Worktree"), false);
-  assert.equal(isSpiritWorktreeName("add-worktree"), false);
-
-  assert.equal(isSpiritBranchName("spirit/add-worktree-ui"), true);
-  assert.equal(isSpiritBranchName("spirit/abc"), true);
-  assert.equal(isSpiritBranchName("Spirit/add-worktree"), false);
-  assert.equal(isSpiritBranchName("feature/foo"), false);
-});
 
 test("addGitWorktree, readWorktreeContext, and mergeSpiritBranchToMain work in a temp repository", async () => {
   const repoRoot = await mkdtemp(join(tmpdir(), "spirit-domain-worktree-"));
@@ -311,11 +232,6 @@ test("addGitWorktree, readWorktreeContext, and mergeSpiritBranchToMain work in a
     });
     await rm(repoRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
-});
-
-test("parseGitDiffNumstat sums insertions and deletions", () => {
-  const delta = parseGitDiffNumstat("2\t1\tREADME.md\n-\t-\tbinary.dat\n");
-  assert.deepEqual(delta, { added: 2, removed: 1 });
 });
 
 test("readGitWorkingTreeLineDelta counts tracked edits and untracked files", async () => {

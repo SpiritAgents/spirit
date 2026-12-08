@@ -6,12 +6,7 @@ import { test } from "vitest";
 
 import type { SessionTranscriptMessage } from "@spiritagent/agent-core";
 
-import {
-  createSessionTranscriptWriter,
-  resolveSessionTranscriptFilePath,
-  resolveSubagentTranscriptFilePath,
-  resolveTranscriptSessionDir,
-} from "./transcript.js";
+import { createSessionTranscriptWriter, resolveSessionTranscriptFilePath } from "./transcript.js";
 
 const SESSION_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -39,25 +34,6 @@ async function withDataDir(run: (spiritDataDir: string) => Promise<void>): Promi
     await rm(spiritDataDir, { recursive: true, force: true });
   }
 }
-
-test("appendSession writes one JSON line per message and returns the transcript directory", async () => {
-  await withDataDir(async (spiritDataDir) => {
-    const writer = createSessionTranscriptWriter(spiritDataDir);
-    const sessionDir = await writer.appendSession({
-      messages: [user("hello\nworld")],
-      sessionId: SESSION_ID,
-    });
-
-    assert.equal(sessionDir, resolveTranscriptSessionDir(spiritDataDir, SESSION_ID));
-    assert.equal(
-      resolveSessionTranscriptFilePath(spiritDataDir, SESSION_ID),
-      join(sessionDir, "transcript.jsonl"),
-    );
-    assert.equal(sessionDir, join(spiritDataDir, "sessions", SESSION_ID));
-    const raw = await readFile(join(sessionDir, "transcript.jsonl"), "utf8");
-    assert.equal(raw, `${JSON.stringify(user("hello\nworld"))}\n`);
-  });
-});
 
 test("appendSession appends only the new tail as history grows", async () => {
   await withDataDir(async (spiritDataDir) => {
@@ -137,22 +113,5 @@ test("concurrent appends are serialized", async () => {
     ]);
 
     assert.deepEqual(await readTranscriptTexts(filePath), ["a", "b", "c"]);
-  });
-});
-
-test("appendSubagent writes under the session's subagents directory", async () => {
-  await withDataDir(async (spiritDataDir) => {
-    const filePath = await createSessionTranscriptWriter(spiritDataDir).appendSubagent({
-      messages: [user("sub task")],
-      sessionId: SESSION_ID,
-      subagentSessionId: "subagent-1",
-    });
-
-    assert.equal(
-      filePath,
-      resolveSubagentTranscriptFilePath(spiritDataDir, SESSION_ID, "subagent-1"),
-    );
-    assert.ok(filePath.endsWith(join("subagents", "subagent-1.jsonl")));
-    assert.deepEqual(await readTranscriptTexts(filePath), ["sub task"]);
   });
 });

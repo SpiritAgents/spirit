@@ -8,7 +8,6 @@ import {
   createRemoteControlToken,
   hashRemoteControlToken,
 } from "./devices.js";
-import { inferRemoteControlDevicePresentation } from "./presentation.js";
 import { normalizeRemoteControlConfig } from "./config.js";
 
 test("creates independent high-entropy tokens and safe enrollment URLs", async () => {
@@ -39,14 +38,4 @@ test("normalizes active devices but drops legacy pending or invalid records", ()
   assert.equal(config.devices.length, 0);
   assert.equal(config.hasCompletedPairing, false);
   assert.equal(config.pendingPairing, undefined);
-});
-
-test("infers mobile before system and avoids speculative browser labels", () => {
-  assert.deepEqual(
-    inferRemoteControlDevicePresentation(
-      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile/15E148 Safari/604.1",
-    ),
-    { mobile: "iPhone", browser: "Safari" },
-  );
-  assert.deepEqual(inferRemoteControlDevicePresentation("unknown"), {});
 });

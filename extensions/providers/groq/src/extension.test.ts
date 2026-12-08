@@ -5,7 +5,7 @@ import { afterEach, describe, it } from "vitest";
 
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
 
-import { activate, GROQ_PROVIDER_ID, parseGroqCatalogPayload } from "./extension.js";
+import { activate, GROQ_PROVIDER_ID } from "./extension.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -154,14 +154,6 @@ describe("groq provider extension", () => {
       .map((e) => e.delta)
       .join("");
     assert.equal(text, "Groq fast.");
-  });
-
-  it("identifies Groq vision/reasoning models", () => {
-    const models = parseGroqCatalogPayload({
-      data: [{ id: "qwen/qwen3.6-27b", object: "model", active: true }],
-    });
-    assert.ok(models[0]?.capabilities.includes("image"));
-    assert.deepEqual(models[0]?.effort, { values: ["none", "default"] });
   });
 
   it("never sends invalid reasoning_effort: none on code-completion for non-reasoning or GPT-OSS models", async () => {

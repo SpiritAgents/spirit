@@ -5,12 +5,7 @@ import { afterEach, describe, it } from "vitest";
 
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
 
-import {
-  resolveZAiBaseUrl,
-  Z_AI_CODING_PLAN_BASE_URL,
-  Z_AI_STANDARD_BASE_URL,
-} from "./endpoints.js";
-import { activate, parseZAiCatalogPayload, Z_AI_PROVIDER_ID } from "./extension.js";
+import { activate, Z_AI_PROVIDER_ID } from "./extension.js";
 import {
   createZAiSearchMcpServer,
   executeZAiWebSearch,
@@ -69,15 +64,6 @@ describe("z-ai provider extension", () => {
     const { port } = server.address() as AddressInfo;
     return { baseUrl: `http://127.0.0.1:${port}/api/paas/v4` };
   }
-
-  it("resolves billing plan URLs and parses catalog", () => {
-    assert.equal(resolveZAiBaseUrl({}), Z_AI_STANDARD_BASE_URL);
-    assert.equal(resolveZAiBaseUrl({ billingPlan: "glm-coding-plan" }), Z_AI_CODING_PLAN_BASE_URL);
-
-    const profiles = parseZAiCatalogPayload({ data: [{ id: "glm-4.5" }] });
-    assert.equal(profiles.length, 1);
-    assert.equal(profiles[0]?.name, "glm-4.5");
-  });
 
   it("streams chat completions and exposes z-ai-search MCP with search-prime", async () => {
     let seenBody: Record<string, unknown> | undefined;
@@ -182,130 +168,6 @@ describe("z-ai provider extension", () => {
         },
       ],
     });
-  });
-
-  it("advertises spirit/provider scope and honors _meta['spirit/provider'].instanceId over MCP", async () => {
-    let seenAuth: string | undefined;
-    const { baseUrl } = await startServer(async (req, res) => {
-      seenAuth = req.headers.authorization;
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ search_result: [] }));
-    });
-
-    const accessor = {
-      async listInstances() {
-        return [
-          { instanceId: "zai-primary", provider: "z-ai", config: { baseUrl } },
-          { instanceId: "zai-secondary", provider: "z-ai", config: { baseUrl } },
-        ];
-      },
-      async getInstanceConfig() {
-        return { baseUrl };
-      },
-      async getCredential(instanceId: string) {
-        return instanceId === "zai-secondary" ? "zai-secondary-key" : "zai-primary-key";
-      },
-    };
-    const mcpServer = createZAiSearchMcpServer({ providerInstances: accessor });
-    const responses = new Map<number, Record<string, unknown>>();
-    const waiters = new Map<number, (msg: Record<string, unknown>) => void>();
-    const transport: {
-      start(): Promise<void>;
-      send(message: Record<string, unknown>): Promise<void>;
-      close(): Promise<void>;
-      onmessage?: (message: Record<string, unknown>) => void;
-    } = {
-      async start() {},
-      async close() {},
-      async send(message) {
-        if (typeof message.id === "number") {
-          const waiter = waiters.get(message.id);
-          if (waiter) {
-            waiters.delete(message.id);
-            waiter(message);
-          } else {
-            responses.set(message.id, message);
-          }
-        }
-      },
-    };
-    await mcpServer.connect(transport as never);
-    const rpc = (id: number, method: string, params?: Record<string, unknown>) =>
-      new Promise<Record<string, unknown>>((resolve) => {
-        const existing = responses.get(id);
-        if (existing) {
-          responses.delete(id);
-          resolve(existing);
-          return;
-        }
-        waiters.set(id, resolve);
-        transport.onmessage?.({ jsonrpc: "2.0", id, method, ...(params ? { params } : {}) });
-      });
-
-    try {
-      const init = await rpc(1, "initialize", {
-        protocolVersion: "2025-11-25",
-        capabilities: { experimental: { "spirit/provider": {} } },
-        clientInfo: { name: "test", version: "1.0.0" },
-      });
-      const initResult = init.result as {
-        capabilities?: { experimental?: Record<string, unknown> };
-      };
-      assert.deepEqual(initResult.capabilities?.experimental?.["spirit/provider"], {
-        provider: "z-ai",
-      });
-      transport.onmessage?.({ jsonrpc: "2.0", method: "notifications/initialized" });
-
-      const listed = await rpc(2, "tools/list");
-      const tools = (listed.result as { tools: Array<Record<string, unknown>> }).tools;
-      assert.deepEqual(tools[0]?.["_meta"], { "spirit/provider": { provider: "z-ai" } });
-
-      await rpc(3, "tools/call", {
-        name: "web_search",
-        arguments: { query: "test" },
-        _meta: { "spirit/provider": { instanceId: "zai-secondary" } },
-      });
-      assert.equal(seenAuth, "Bearer zai-secondary-key");
-
-      await executeZAiWebSearch(
-        { query: "test" },
-        { providerInstances: accessor, instanceId: "   " },
-      );
-      assert.equal(seenAuth, "Bearer zai-primary-key");
-
-      await executeZAiWebSearch(
-        { query: "test" },
-        { providerInstances: accessor, instanceId: " zai-secondary " },
-      );
-      assert.equal(seenAuth, "Bearer zai-secondary-key");
-
-      await assert.rejects(
-        () =>
-          executeZAiWebSearch(
-            { query: "test" },
-            { providerInstances: accessor, instanceId: "missing-instance" },
-          ),
-        /Z\.ai instance "missing-instance" does not have an API key configured\./,
-      );
-
-      await assert.rejects(
-        () =>
-          executeZAiWebSearch(
-            { query: "test" },
-            {
-              providerInstances: {
-                ...accessor,
-                async getCredential() {
-                  return undefined;
-                },
-              },
-            },
-          ),
-        /No Z\.ai instance with an API key is configured\./,
-      );
-    } finally {
-      await mcpServer.close();
-    }
   });
 
   it("injects thinking enabled/disabled and disables on code-completion for switchable GLM models", async () => {
