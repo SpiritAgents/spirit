@@ -37,6 +37,7 @@ import {
   type JsonValue,
   type LlmMessage,
   type RuntimeEvent,
+  type ActiveMcpProviderContext,
   type AgentMode,
 } from "@spiritagent/agent-core";
 import {
@@ -137,6 +138,7 @@ import {
   collectEnabledExtensionInstructionContributions,
   extensionExposesModelContext,
   type HostExtensionManager,
+  type HostInstalledExtension,
 } from "@spiritagent/extensions";
 import type { ExtensionStateStore } from "@spiritagent/extensions/storage";
 
@@ -518,6 +520,8 @@ interface PreparedServerRuntime {
 
 interface ExtensionProviderSessionBinding {
   config: ExtensionSpiritConfigFile;
+  extensionId: string;
+  providerId: string;
   instanceId: string;
   modelName: string;
   defaultDisplayName: string;
@@ -661,6 +665,8 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
           const defaultDisplayName = inspected.contribution?.defaultDisplayName ?? inspected.id;
           extensionBinding = {
             config: extConfig,
+            extensionId: inspected.extensionId,
+            providerId: inspected.provider,
             instanceId: inspected.id,
             modelName: inspectedModel.name,
             defaultDisplayName,
@@ -831,7 +837,15 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
     //    split as Desktop), extensions, todos, approval level.
     let extensionManager: HostExtensionManager | undefined;
     let extensionStateStore: ExtensionStateStore | undefined;
-    const extensionSystemPrompts: LlmExtensionSystemPrompt[] = [];
+    let installedExtensionsSnapshot: readonly HostInstalledExtension[] = [];
+    let collectedExtensionSystemPrompts: LlmExtensionSystemPrompt[] = [];
+    const dreamCollectorSystemPrompt: LlmExtensionSystemPrompt | undefined = isDreamCollector
+      ? {
+          extensionId: "dream-collector",
+          extensionName: "Dream Collector",
+          content: buildDreamCollectorSystemMessage(),
+        }
+      : undefined;
     if (!isDreamCollector) {
       extensionManager = extensionRuntime.manager;
       extensionStateStore = extensionRuntime.stateStore;
@@ -879,8 +893,53 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
         ...(options.restrictFilesystemToWorkspace ? { restrictFilesystemToWorkspace: true } : {}),
       },
     );
+    const activeMcpProvider: ActiveMcpProviderContext | undefined = extensionBinding
+      ? {
+          extensionId: extensionBinding.extensionId,
+          providerId: extensionBinding.providerId,
+          instanceId: extensionBinding.instanceId,
+        }
+      : undefined;
+    const refreshExtensionPromptSnapshot = async (): Promise<void> => {
+      if (isDreamCollector || !extensionManager) {
+        return;
+      }
+      const installed = await extensionManager.list();
+      const collected = await extensionManager.collectSystemPromptContributions({
+        host: extensionHostBridge.createUnboundHostProxy(),
+        logger: console,
+      });
+      installedExtensionsSnapshot = installed;
+      collectedExtensionSystemPrompts = collected.map((entry) => ({
+        extensionId: entry.extensionId,
+        extensionName: entry.extensionName,
+        content: entry.content,
+      }));
+    };
+    const resolveExtensionSystemPrompts = (): LlmExtensionSystemPrompt[] => {
+      if (dreamCollectorSystemPrompt) {
+        return [dreamCollectorSystemPrompt];
+      }
+      return mergeEnabledExtensionSystemPrompts(
+        installedExtensionsSnapshot
+          .filter((item) =>
+            extensionExposesModelContext(item, {
+              isMcpServerVisible: (serverName) =>
+                mcpService.lookupExtensionServerOwnership(serverName)?.extensionId === item.id &&
+                mcpService.isServerVisibleForProvider(serverName, activeMcpProvider),
+            }),
+          )
+          .map((item) => ({
+            extensionId: item.id,
+            extensionName: item.manifest.displayName,
+            enabled: item.enabled,
+          })),
+        collectedExtensionSystemPrompts,
+      );
+    };
     toolExecutor.setLocalHostService(service as unknown as LocalHostToolService);
     toolExecutor.setModelProfile(extensionBinding?.profile);
+    toolExecutor.setActiveProvider(activeMcpProvider);
     toolExecutor.setWebFetchEnabled(transportConfig.webFetchEnabled !== false);
     if (options.hostToolDescriptionHints) {
       toolExecutor.setHostToolDescriptionHints(options.hostToolDescriptionHints);
@@ -907,36 +966,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       await toolExecutor.setLspWorkspaceRoot(workspaceRoot);
 
       // Extension system prompts (unified extension tree).
-      const installedExtensions = await extensionManager!.list();
-      extensionSystemPrompts.push(
-        ...mergeEnabledExtensionSystemPrompts(
-          installedExtensions
-            .filter((item) => extensionExposesModelContext(item))
-            .map((item) => ({
-              extensionId: item.id,
-              extensionName: item.manifest.displayName,
-              enabled: item.enabled,
-            })),
-          (
-            await extensionManager!.collectSystemPromptContributions({
-              host: extensionHostBridge.createUnboundHostProxy(),
-              logger: console,
-            })
-          ).map((entry) => ({
-            extensionId: entry.extensionId,
-            extensionName: entry.extensionName,
-            content: entry.content,
-          })),
-        ),
-      );
-    }
-
-    if (isDreamCollector) {
-      extensionSystemPrompts.push({
-        extensionId: "dream-collector",
-        extensionName: "Dream Collector",
-        content: buildDreamCollectorSystemMessage(),
-      });
+      await refreshExtensionPromptSnapshot();
     }
 
     await toolExecutor.refreshCaches();
@@ -1073,7 +1103,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
         enabledSkillCatalog,
         transportConfig.model,
         currentPlanMetadata,
-        extensionSystemPrompts,
+        resolveExtensionSystemPrompts(),
         undefined, // dreamsContextText — Desktop-only product surface, wired in a later phase
         basicInfo,
         hostUiPromptSection,
@@ -1092,7 +1122,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
         enabledSkillCatalog,
         transportConfig.model,
         currentPlanMetadata,
-        extensionSystemPrompts,
+        resolveExtensionSystemPrompts(),
         undefined,
         basicInfo,
         hostUiPromptSection,
@@ -1160,7 +1190,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
           enabledSkillCatalog,
           transportConfig.model,
           currentPlanMetadata,
-          extensionSystemPrompts,
+          resolveExtensionSystemPrompts(),
           undefined,
           basicInfo,
           hostUiPromptSection,
@@ -1421,32 +1451,11 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
           if (isDreamCollector || !extensionManager) {
             return;
           }
-          const installed = await extensionManager.list();
-          const collected = await extensionManager.collectSystemPromptContributions({
-            host: extensionHostBridge.createUnboundHostProxy(),
-            logger: console,
-          });
-          extensionSystemPrompts.length = 0;
-          extensionSystemPrompts.push(
-            ...mergeEnabledExtensionSystemPrompts(
-              installed
-                .filter((item) => extensionExposesModelContext(item))
-                .map((item) => ({
-                  extensionId: item.id,
-                  extensionName: item.manifest.displayName,
-                  enabled: item.enabled,
-                })),
-              collected.map((entry) => ({
-                extensionId: entry.extensionId,
-                extensionName: entry.extensionName,
-                content: entry.content,
-              })),
-            ),
-          );
+          await mcpService.refreshConfig();
+          await refreshExtensionPromptSnapshot();
           await applyExtensionInstructionOverlay();
           const latestConfig = await providerRuntime.readExtensionConfigOrEmpty();
           await refreshExtensionSubagentSelectors(latestConfig);
-          await mcpService.refreshConfig();
           mcpService.startBackgroundRefreshInBackground(true);
         };
 
@@ -1526,7 +1535,9 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
             const agentModeSystemPrompt = buildAgentModeSystemMessage(currentPlanMetadata);
             const attributionSystemPrompt = buildAttributionSystemMessage(attribution);
             const loopModeSystemPrompt = buildLoopModeSystemMessage(runtime.loopEnabled());
-            const extensionsSystemPrompt = buildExtensionsSystemMessage(extensionSystemPrompts);
+            const extensionsSystemPrompt = buildExtensionsSystemMessage(
+              resolveExtensionSystemPrompts(),
+            );
             const basicInfoSystemPrompt = buildBasicInfoSystemMessage(basicInfo);
             return {
               apiMessages,

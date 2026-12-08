@@ -158,18 +158,39 @@ function isDeclaredInstructionContribution(
   );
 }
 
+export interface ExtensionModelContextOptions {
+  /**
+   * Optional predicate checked for each declared `contributes.mcp[]` entry.
+   * When provided, an extension whose only model-visible contribution is MCP
+   * is included only when at least one declared MCP server is visible.
+   */
+  isMcpServerVisible?: (serverName: string) => boolean;
+}
+
 /** Skills, rules, MCP, hooks, or systemPrompt — not host-only UI such as desktop CSS. */
-export function extensionExposesModelContext(extension: HostInstalledExtension): boolean {
+export function extensionExposesModelContext(
+  extension: HostInstalledExtension,
+  options?: ExtensionModelContextOptions,
+): boolean {
   const capabilities = extension.manifest.requestedCapabilities ?? [];
   if (capabilities.includes("system-prompt")) {
     return true;
   }
-  return (
-    isDeclaredInstructionContribution(extension, "mcp") ||
+  if (
     isDeclaredInstructionContribution(extension, "hooks") ||
     isDeclaredInstructionContribution(extension, "skills") ||
     isDeclaredInstructionContribution(extension, "rules")
-  );
+  ) {
+    return true;
+  }
+  if (!isDeclaredInstructionContribution(extension, "mcp")) {
+    return false;
+  }
+  if (!options?.isMcpServerVisible) {
+    return true;
+  }
+  const declaredMcp = extension.manifest.contributes?.mcp ?? [];
+  return declaredMcp.some((entry) => options.isMcpServerVisible!(entry.name));
 }
 
 async function collectExtensionMcpContribution(
