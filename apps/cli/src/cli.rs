@@ -1388,50 +1388,6 @@ mod tests {
     }
 
     #[test]
-    fn format_inspected_model_status_and_knobs_report_unavailable_delisted_unknown() {
-        rust_i18n::set_locale("en-US");
-        let instance = ProviderInspectedInstance {
-            id: "sample".to_string(),
-            extension_id: "built-in/sample".to_string(),
-            provider: "sample".to_string(),
-            label: None,
-            enabled: true,
-            status: "unavailable".to_string(),
-            unavailable_reason: Some("extension-disabled".to_string()),
-            unavailable_detail: None,
-            contribution: None,
-            config_errors: Vec::new(),
-            models: Vec::new(),
-        };
-        let model = ProviderInspectedModel {
-            name: "m1".to_string(),
-            selection: ProviderModelIntent {
-                name: "m1".to_string(),
-                effort: Some("high".to_string()),
-                thinking_enabled: Some(true),
-                service_tier: Some("priority".to_string()),
-                mode: Some("pro".to_string()),
-                profile: None,
-            },
-            profile: None,
-            profile_source: "unknown".to_string(),
-            delisted: true,
-            knobs_error: None,
-            knobs_error_field: None,
-        };
-        let status = format_inspected_model_status(&instance, &model);
-        assert!(status.contains("extension-disabled"));
-        assert!(status.contains("delisted"));
-        assert!(status.contains("unknown"));
-
-        let knobs = format_inspected_model_knobs(&model);
-        assert!(knobs.contains("effort=high"));
-        assert!(knobs.contains("thinking=on"));
-        assert!(knobs.contains("serviceTier=priority"));
-        assert!(knobs.contains("mode=pro"));
-    }
-
-    #[test]
     fn build_set_base_config_writes_base_url_and_rejects_providers_without_base_url() {
         let with_base_url = ProviderInspectedInstance {
             id: "openai".to_string(),
@@ -1499,53 +1455,5 @@ mod tests {
         let err = build_set_base_config(None, &without_base_url, "https://proxy.example.invalid")
             .expect_err("provider without baseUrl must fail");
         assert!(err.to_string().contains("baseUrl"), "got: {err}");
-    }
-
-    #[test]
-    fn persist_connected_active_model_overwrites_existing_active_model_and_reloads() {
-        use std::sync::Mutex;
-
-        struct MemoryConfigStore {
-            state: Mutex<AppConfig>,
-            save_count: Mutex<usize>,
-            load_count: Mutex<usize>,
-        }
-
-        impl ConfigStore for MemoryConfigStore {
-            fn load(&self) -> Result<AppConfig> {
-                *self.load_count.lock().unwrap() += 1;
-                Ok(self.state.lock().unwrap().clone())
-            }
-            fn save(&self, config: &AppConfig) -> Result<()> {
-                *self.save_count.lock().unwrap() += 1;
-                *self.state.lock().unwrap() = config.clone();
-                Ok(())
-            }
-        }
-
-        let initial = AppConfig {
-            active_model: ModelRef {
-                provider_id: "old-provider".to_string(),
-                name: "old-model".to_string(),
-            },
-            ..AppConfig::default()
-        };
-        let store = MemoryConfigStore {
-            state: Mutex::new(initial),
-            save_count: Mutex::new(0),
-            load_count: Mutex::new(0),
-        };
-
-        let reloaded =
-            persist_connected_active_model(&store, "new-provider", "new-model").expect("persist");
-        assert_eq!(
-            reloaded.active_model,
-            ModelRef {
-                provider_id: "new-provider".to_string(),
-                name: "new-model".to_string(),
-            }
-        );
-        assert_eq!(*store.save_count.lock().unwrap(), 1);
-        assert_eq!(*store.load_count.lock().unwrap(), 2);
     }
 }

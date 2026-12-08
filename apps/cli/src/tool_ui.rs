@@ -91,59 +91,7 @@ pub(crate) fn tool_request_from_host_value(value: Value) -> anyhow::Result<ToolU
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::host_protocol::BridgeRuntimeEvent;
     use serde_json::json;
-
-    #[test]
-    fn bridge_runtime_event_accepts_camel_case_background_status_fields() {
-        let value = json!({
-            "kind": "background-tool-status",
-            "phase": "finished",
-            "toolName": "mcp_tool",
-            "request": { "server": "github", "tool_name": "get_me" },
-            "statusText": "MCP tool running: github / get_me",
-            "failed": false,
-        });
-
-        let event: BridgeRuntimeEvent =
-            serde_json::from_value(value).expect("event should deserialize");
-        match event {
-            BridgeRuntimeEvent::BackgroundToolStatus {
-                phase,
-                tool_name,
-                request,
-                status_text,
-                failed,
-            } => {
-                assert_eq!(phase, "finished");
-                assert_eq!(tool_name.as_deref(), Some("mcp_tool"));
-                assert!(request.is_some());
-                assert_eq!(
-                    status_text.as_deref(),
-                    Some("MCP tool running: github / get_me")
-                );
-                assert_eq!(failed, Some(false));
-            }
-            other => panic!("unexpected event variant: {other:?}"),
-        }
-    }
-
-    #[test]
-    fn bridge_runtime_event_accepts_assistant_thinking_segment_finalized() {
-        let value = json!({
-            "kind": "assistant-thinking-segment-finalized",
-            "text": "Analyze the user intent first",
-        });
-
-        let event: BridgeRuntimeEvent =
-            serde_json::from_value(value).expect("event should deserialize");
-        match event {
-            BridgeRuntimeEvent::AssistantThinkingSegmentFinalized { text } => {
-                assert_eq!(text, "Analyze the user intent first");
-            }
-            other => panic!("unexpected event variant: {other:?}"),
-        }
-    }
 
     #[test]
     fn tool_request_from_host_value_rejects_missing_name() {

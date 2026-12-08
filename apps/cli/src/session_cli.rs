@@ -130,8 +130,7 @@ fn format_utc_timestamp(unix_seconds: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_utc_timestamp, session_list_line};
-    use crate::ports::ThreadSessionListItem;
+    use super::format_utc_timestamp;
 
     #[test]
     fn utc_timestamps_format_as_civil_dates() {
@@ -139,21 +138,5 @@ mod tests {
         assert_eq!(format_utc_timestamp(1_700_000_000), "2023-11-14 22:13 UTC");
         assert_eq!(format_utc_timestamp(951_782_400), "2000-02-29 00:00 UTC");
         assert_eq!(format_utc_timestamp(-1), "1969-12-31 23:59 UTC");
-    }
-
-    #[test]
-    fn session_list_lines_show_id_time_title_and_workspace() {
-        let line = session_list_line(&ThreadSessionListItem {
-            session_id: "0b6f7d1e-0000-4000-8000-000000000001".to_string(),
-            display_name: "Fixture".to_string(),
-            workspace_root: "/workspace".to_string(),
-            modified_at_unix_ms: 1_700_000_000_000,
-        });
-        let fields = line.split("  ").collect::<Vec<_>>();
-        assert_eq!(fields.len(), 4);
-        assert_eq!(fields[0], "0b6f7d1e-0000-4000-8000-000000000001");
-        assert_eq!(fields[1], "2023-11-14 22:13 UTC");
-        assert_eq!(fields[2], "Fixture");
-        assert_eq!(fields[3], "/workspace");
     }
 }

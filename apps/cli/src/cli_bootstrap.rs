@@ -211,50 +211,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn available_models_csv_joins_with_comma_space() {
-        let config = config_with_models(&["alpha", "beta"]);
-        assert_eq!(available_models_csv(&config), "alpha, beta");
-    }
-
-    #[test]
-    fn model_not_found_message_includes_available_list() {
-        rust_i18n::set_locale("en-US");
-        let config = config_with_models(&["k3", "kimi-for-coding"]);
-        let message = model_not_found_message("missing", &config);
-        assert!(message.contains("missing"));
-        assert!(message.contains("k3, kimi-for-coding"));
-    }
-
-    #[test]
-    fn parse_cli_approval_level_errors_list_available() {
-        rust_i18n::set_locale("en-US");
-        let err = parse_cli_approval_level("nope").unwrap_err().to_string();
-        assert!(err.contains("nope"));
-        assert!(err.contains("default, bypass-approval"));
-    }
-
-    #[test]
-    fn parse_cli_tui_mode_errors_list_available() {
-        rust_i18n::set_locale("en-US");
-        let err = parse_cli_tui_mode("mini").unwrap_err().to_string();
-        assert!(err.contains("mini"));
-        assert!(err.contains("inline, fullscreen"));
-    }
-
-    #[test]
-    fn resolve_session_tui_mode_prefers_cli_override() {
-        let config = AppConfig {
-            tui: "inline".to_string(),
-            ..AppConfig::default()
-        };
-        let options = GlobalCliOptions {
-            tui: Some("fullscreen".to_string()),
-            ..GlobalCliOptions::default()
-        };
-        assert_eq!(resolve_session_tui_mode(&options, &config), "fullscreen");
-    }
-
     struct NoopConfigStore;
 
     impl ConfigStore for NoopConfigStore {

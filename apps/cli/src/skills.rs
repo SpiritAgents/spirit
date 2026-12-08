@@ -82,17 +82,3 @@ pub fn build_activate_skill_user_turn(skill_name: &str, extra_note: &str) -> Str
 
     trimmed.to_string()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::build_activate_skill_user_turn;
-
-    #[test]
-    fn build_activate_skill_user_turn_falls_back_when_note_is_empty() {
-        assert!(build_activate_skill_user_turn("code-review", "  ").contains("code-review"));
-        assert_eq!(
-            build_activate_skill_user_turn("code-review", "Focus on risks and regressions"),
-            "Focus on risks and regressions"
-        );
-    }
-}

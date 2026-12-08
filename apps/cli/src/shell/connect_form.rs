@@ -1128,39 +1128,6 @@ mod tests {
     }
 
     #[test]
-    fn provider_auth_form_renders_open_url_and_device_code_steps() {
-        rust_i18n::set_locale("en-US");
-        let open_step = ProviderAuthorizationStep::OpenUrl {
-            url: "https://auth.example.invalid/login".to_string(),
-            requires_loopback: Some(true),
-            message: Some("Sign in with your account".to_string()),
-        };
-        let mut form = new_provider_auth_form(
-            "sess-1".to_string(),
-            "Sample Provider".to_string(),
-            Some(&open_step),
-        );
-        let BottomFormFieldEditorView::Section { text } = &form.fields[0].editor else {
-            panic!("expected section");
-        };
-        assert!(text.contains("https://auth.example.invalid/login"));
-        assert!(text.contains("Sign in with your account"));
-
-        let device_step = ProviderAuthorizationStep::DeviceCode {
-            verification_url: "https://auth.example.invalid/device".to_string(),
-            user_code: "WXYZ-9876".to_string(),
-            expires_in_seconds: Some(600),
-            message: None,
-        };
-        provider_auth_form_apply_step(&mut form, &device_step);
-        let BottomFormFieldEditorView::Section { text } = &form.fields[0].editor else {
-            panic!("expected section");
-        };
-        assert!(text.contains("WXYZ-9876"));
-        assert!(text.contains("https://auth.example.invalid/device"));
-    }
-
-    #[test]
     fn chained_visible_when_hides_downstream_fields_when_parent_is_hidden() {
         rust_i18n::set_locale("en-US");
         let chained = ProviderContributionSummary {

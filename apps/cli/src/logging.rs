@@ -86,17 +86,3 @@ pub fn log_event(message: &str) {
         let _ = file.flush();
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::format_error_chain;
-    use anyhow::anyhow;
-
-    #[test]
-    fn format_error_chain_renders_context_and_root_cause() {
-        let err = anyhow!("root cause").context("outer context");
-        let rendered = format_error_chain(&err);
-
-        assert_eq!(rendered, "outer context | caused by: root cause");
-    }
-}

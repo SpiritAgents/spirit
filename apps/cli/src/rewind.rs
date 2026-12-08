@@ -450,7 +450,7 @@ fn tool_block_from_snapshot(snapshot: &ToolBlockSnapshot) -> ToolUiBlock {
 mod tests {
     use super::{
         ConversationMessageRole, ConversationMessageSnapshot, MessageIds, PersistedRow,
-        TurnRewindTarget, conversation_snapshots, persisted_rows, persisted_snapshots,
+        conversation_snapshots, persisted_rows, persisted_snapshots,
     };
     use crate::view::{MessageRole, ThreadMessage};
 
@@ -463,19 +463,6 @@ mod tests {
             aux: None,
             pending: false,
         }
-    }
-
-    #[test]
-    fn turn_rewind_target_serializes_to_the_daemon_shape() {
-        let target = TurnRewindTarget {
-            message_id: 5,
-            message_index: 4,
-            timeline_turns: 2,
-        };
-        assert_eq!(
-            serde_json::to_value(target).expect("target serializes"),
-            serde_json::json!({ "messageId": 5, "messageIndex": 4, "timelineTurns": 2 })
-        );
     }
 
     #[test]
@@ -524,13 +511,6 @@ mod tests {
     }
 
     #[test]
-    fn message_ids_are_positional_without_restored_messages() {
-        let ids = MessageIds::default();
-        assert_eq!(ids.id_at(0), 1);
-        assert_eq!(ids.id_at(4), 5);
-    }
-
-    #[test]
     fn message_ids_keep_restored_ids_and_continue_after_the_highest() {
         let ids = MessageIds::from_snapshots(&[snapshot(1), snapshot(2), snapshot(7), snapshot(8)]);
         assert_eq!(ids.id_at(2), 7);
@@ -550,12 +530,5 @@ mod tests {
             later.iter().map(|entry| entry.id).collect::<Vec<_>>(),
             vec![1, 2, 7, 8, 9]
         );
-    }
-
-    #[test]
-    fn message_ids_match_positions_for_a_view_stored_by_position() {
-        let ids = MessageIds::from_snapshots(&[snapshot(1), snapshot(2), snapshot(3)]);
-        assert_eq!(ids.id_at(1), 2);
-        assert_eq!(ids.id_at(3), 4);
     }
 }

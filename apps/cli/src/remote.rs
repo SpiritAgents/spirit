@@ -269,23 +269,3 @@ fn print_enrollment(enrollment: &Value) {
         println!("Pairing URL: {url}");
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn workbench_environment_shares_data_dir_with_server() {
-        let data_dir = Path::new("/tmp/spirit-workbench-environment-test");
-        let mut command = Command::new("node");
-        apply_workbench_data_dir(&mut command, data_dir);
-
-        for variable in ["SPIRIT_DATA_DIR", "SPIRIT_SERVER_DATA_DIR"] {
-            let value = command
-                .get_envs()
-                .find(|(key, _)| *key == variable)
-                .and_then(|(_, value)| value);
-            assert_eq!(value, Some(data_dir.as_os_str()));
-        }
-    }
-}

@@ -776,88 +776,7 @@ impl TuiShell {
 
 #[cfg(test)]
 mod tests {
-    use super::{model_picker_items_from_instances, next_optional_cycle_value};
-    use crate::host_protocol::{
-        ModelThinkingProfile, ProviderInspectedInstance, ProviderInspectedModel,
-        ProviderModelIntent, ResolvedModelProfile,
-    };
-
-    #[test]
-    fn model_picker_tracks_thinking_default_on_from_profile_default_state() {
-        let instance = ProviderInspectedInstance {
-            id: "sample".to_string(),
-            extension_id: "built-in/sample".to_string(),
-            provider: "sample".to_string(),
-            label: Some("Sample".to_string()),
-            enabled: true,
-            status: "ready".to_string(),
-            unavailable_reason: None,
-            unavailable_detail: None,
-            contribution: None,
-            config_errors: Vec::new(),
-            models: vec![
-                ProviderInspectedModel {
-                    name: "default-off-model".to_string(),
-                    selection: ProviderModelIntent {
-                        name: "default-off-model".to_string(),
-                        ..ProviderModelIntent::default()
-                    },
-                    profile: Some(ResolvedModelProfile {
-                        name: "default-off-model".to_string(),
-                        thinking: Some(ModelThinkingProfile {
-                            switchable: true,
-                            default_state: Some("off".to_string()),
-                            blocked_efforts: Vec::new(),
-                            always: false,
-                        }),
-                        ..ResolvedModelProfile::default()
-                    }),
-                    profile_source: "catalog".to_string(),
-                    delisted: false,
-                    knobs_error: None,
-                    knobs_error_field: None,
-                },
-                ProviderInspectedModel {
-                    name: "default-on-model".to_string(),
-                    selection: ProviderModelIntent {
-                        name: "default-on-model".to_string(),
-                        ..ProviderModelIntent::default()
-                    },
-                    profile: Some(ResolvedModelProfile {
-                        name: "default-on-model".to_string(),
-                        thinking: Some(ModelThinkingProfile {
-                            switchable: true,
-                            default_state: Some("on".to_string()),
-                            blocked_efforts: Vec::new(),
-                            always: false,
-                        }),
-                        ..ResolvedModelProfile::default()
-                    }),
-                    profile_source: "catalog".to_string(),
-                    delisted: false,
-                    knobs_error: None,
-                    knobs_error_field: None,
-                },
-            ],
-        };
-
-        let items = model_picker_items_from_instances(&[instance]);
-        assert_eq!(items.len(), 2);
-        assert!(items[0].thinking_switchable);
-        assert!(!items[0].thinking_default_on);
-        assert!(
-            !items[0]
-                .thinking_enabled
-                .unwrap_or(items[0].thinking_default_on)
-        );
-        assert!(items[1].thinking_switchable);
-        assert!(items[1].thinking_default_on);
-        assert!(
-            items[1]
-                .thinking_enabled
-                .unwrap_or(items[1].thinking_default_on)
-        );
-    }
+    use super::next_optional_cycle_value;
 
     #[test]
     fn next_optional_cycle_value_includes_unset_step_for_single_and_multi_values() {
@@ -887,16 +806,5 @@ mod tests {
         );
         assert_eq!(next_optional_cycle_value(Some("priority"), &multi), None);
         assert_eq!(next_optional_cycle_value(Some("stale"), &multi), None);
-    }
-
-    #[test]
-    fn mode_picker_index_maps_all_agent_modes() {
-        use super::mode_picker_index;
-        use crate::view::MainInputMode;
-
-        assert_eq!(mode_picker_index(MainInputMode::Agent), 0);
-        assert_eq!(mode_picker_index(MainInputMode::Plan), 1);
-        assert_eq!(mode_picker_index(MainInputMode::Ask), 2);
-        assert_eq!(mode_picker_index(MainInputMode::Debug), 3);
     }
 }

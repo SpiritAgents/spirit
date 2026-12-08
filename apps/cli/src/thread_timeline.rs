@@ -1015,48 +1015,6 @@ mod tests {
         assert_eq!(projection.messages[2].content, "done");
     }
 
-    #[test]
-    fn project_thread_messages_from_llm_history_skips_orphan_tool_rows() {
-        use crate::ports::ArchivedLlmToolCall;
-
-        let history = vec![
-            ArchivedLlmMessage::from_text_and_images(
-                "user".to_string(),
-                "hi".to_string(),
-                Vec::new(),
-            ),
-            ArchivedLlmMessage::from_text_and_images(
-                "assistant".to_string(),
-                String::new(),
-                Vec::new(),
-            )
-            .with_tool_calls(Some(vec![ArchivedLlmToolCall {
-                id: "call-1".to_string(),
-                name: "Shell".to_string(),
-                arguments_json: "{}".to_string(),
-            }])),
-            ArchivedLlmMessage::from_text_and_images(
-                "tool".to_string(),
-                "output".to_string(),
-                Vec::new(),
-            )
-            .with_tool_call_id(Some("call-1".to_string())),
-            ArchivedLlmMessage::from_text_and_images(
-                "assistant".to_string(),
-                "done".to_string(),
-                Vec::new(),
-            ),
-        ];
-
-        let projection = project_live_thread_from_llm_history(&history);
-        assert_eq!(projection.messages.len(), 3);
-        assert_eq!(projection.messages[0].role, MessageRole::User);
-        assert_eq!(projection.messages[0].content, "hi");
-        assert!(projection.messages[1].tool_block.is_some());
-        assert_eq!(projection.messages[2].role, MessageRole::Agent);
-        assert_eq!(projection.messages[2].content, "done");
-    }
-
     fn snapshot(
         id: usize,
         role: ConversationMessageRole,

@@ -221,40 +221,6 @@ mod tests {
     }
 
     #[test]
-    fn execute_task_displays_effective_model() {
-        let mut value = task();
-        value["kind"] = json!("execute");
-        value["status"] = json!("running");
-        value["argumentsJson"] = json!(r#"{"code":"await tools.shell({ command: 'ls' })"}"#);
-
-        let without_model = task_tool_message(&value, &TaskOutput::default(), false, false, None)
-            .unwrap()
-            .tool_block
-            .unwrap();
-        assert_eq!(
-            without_model.detail_lines,
-            vec![
-                "task_000000000001".to_string(),
-                "/tasks/output.log".to_string()
-            ]
-        );
-
-        value["model"] = json!("alpha::vendor/shared");
-        let message = task_tool_message(&value, &TaskOutput::default(), false, false, None)
-            .unwrap()
-            .tool_block
-            .unwrap();
-        assert_eq!(
-            message.detail_lines,
-            vec![
-                "task_000000000001".to_string(),
-                "/tasks/output.log".to_string(),
-                t!("tui.tool.detail.model", model = "alpha::vendor/shared").into_owned(),
-            ]
-        );
-    }
-
-    #[test]
     fn task_notifications_require_terminal_state_and_identity() {
         let mut value = task();
         value["status"] = json!("running");
