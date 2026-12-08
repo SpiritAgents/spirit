@@ -43,7 +43,7 @@
           "icon": {
             "type": "file",
             "path": "provider-icon.svg",
-            "monochrome": false
+            "monochrome": true
           },
           "capabilities": ["chat", "jsonSchema", "imageGeneration", "videoGeneration", "catalog"],
           "models": {
