@@ -52,7 +52,7 @@ description: 智慧體可以呼叫的工具。有些僅在模型、插槽或模�
 
 供應商擴充功能以兩種方式提供額外工具——不再有全域的 `agents.providerTools` 開關或請求範本 DSL：
 
-- **擴充功能內託管的 MCP 伺服器（主機執行型）** — 提供主機執行型搜尋 API 的供應商（如 DeepSeek、Kimi Code、Moonshot AI、階躍星辰、Z.ai、智譜 AI）會隨擴充功能內建 `extension` 傳輸的 [MCP](../customize/mcp.mdx) 伺服器，並以 `requiresProviderInstance` 控制可用性。只要該供應商至少有一個已設定憑證的執行個體，該 MCP 伺服器便會於工作區全域按需延遲載入，與目前啟用的模型無關（例如與其他供應商的模型對話時也能呼叫 Moonshot Search），並直接整合進標準 MCP 工具卡片、[核准](./approvals.mdx)與 Code Mode 體系。
+- **擴充功能內託管的 MCP 伺服器（主機執行型）** — 提供主機執行型搜尋 API 的供應商（如 DeepSeek、Kimi Code、Moonshot AI、階躍星辰、Z.ai、智譜 AI）會隨擴充功能內建 `extension` 傳輸的 [MCP](../customize/mcp.mdx) 伺服器，以 `requiresProviderInstance` 控制可用性，並透過 `spirit/provider` MCP 擴充與自身供應商隔離。設定憑證後，該伺服器會按需延遲載入且僅對目前使用該供應商的工作階段可見（其他供應商模型無法看到或呼叫），呼叫時自動使用目前作用中供應商執行個體的憑證與端點，並直接整合進標準 MCP 工具卡片、[核准](./approvals.mdx)與 Code Mode 體系。
 - **上游內建工具（in-band）** — 於上游模型請求內部執行的工具（例如阿里巴巴、Anthropic、ChatGPT、Meta、MiniMax、OpenAI、SpaceXSI 上的網路搜尋或程式碼解譯器，以及 Vercel AI Gateway 上的 Perplexity Search）由各供應商擴充功能在 `streamTurn` 中處理。開關依供應商執行個體儲存在連線設定（`config`）中，執行進度與結果會以具型別的供應商工具事件呈現於對話中。
 
 各內建供應商擴充功能貢獻的工具請參閱[供應商](../providers.mdx)。獨立的搜尋連接器（例如透過 [MCP](../customize/mcp.mdx) 或內建[擴充功能](../customize/extensions.mdx)提供的 Exa）維持作為標準 MCP 伺服器執行。

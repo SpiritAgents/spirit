@@ -49,6 +49,7 @@ import {
 import type { LspDiagnosticsToolRequest } from "../lsp/types.js";
 import type { LspHostBindings, LspHostServiceInstance } from "./lsp-host-bindings.js";
 import { McpAccessGrants } from "../mcp/access.js";
+import type { ActiveMcpProviderContext } from "../mcp/provider.js";
 import { McpService, type McpCallToolOptions, type McpToolRequest } from "../mcp/service.js";
 import { parseLazyToolGatewayArguments } from "../tool-gateway/parse.js";
 import type { McpUiOpener } from "../mcp/spirit-ui.js";
@@ -130,6 +131,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   private subagentLanguageModelSelectors: readonly string[] = [];
   private mcpCatalogRevision = -1;
   private mcpUiOpener: McpUiOpener | undefined;
+  private activeProvider: ActiveMcpProviderContext | undefined;
 
   constructor(
     protected readonly peer: JsonRpcPeer,
@@ -142,6 +144,12 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   /** Sets the resolved model profile used to drive declaration-based tool selection (`apply_patch`). */
   setModelProfile(profile: import("@spiritagent/provider").ResolvedModelProfile | undefined): void {
     this.modelProfileForToolDefinitions = profile;
+    this.refreshMergedToolDefinitions();
+  }
+
+  /** Sets the active session provider context used for `spirit/provider` MCP isolation and routing. */
+  setActiveProvider(provider: ActiveMcpProviderContext | undefined): void {
+    this.activeProvider = provider;
     this.refreshMergedToolDefinitions();
   }
 
@@ -417,9 +425,29 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
       return { kind: "allowed" };
     }
     if (this.mcp.isFetchMcpResourceToolRequest(request)) {
+      await this.mcp.ensureToolingCache();
+      if (
+        !this.mcp.isResourceAllowedForProvider(request.server, request.uri, this.activeProvider)
+      ) {
+        return {
+          kind: "denied",
+          reason: `MCP resource ${request.server}/${request.uri} is not available for the active provider`,
+        };
+      }
       return { kind: "allowed" };
     }
     if (this.mcp.isLazyToolGatewayToolRequest(request)) {
+      await this.mcp.ensureToolingCache();
+      const target = lookupMcpToolCallTarget(request, (server, tool) => ({ server, tool }));
+      if (
+        target &&
+        !this.mcp.isToolAllowedForProvider(target.server, target.tool, this.activeProvider)
+      ) {
+        return {
+          kind: "denied",
+          reason: `MCP tool ${target.server}/${target.tool} is not available for the active provider`,
+        };
+      }
       const accessDecision = await this.authorizeMcpAccess(request);
       if (accessDecision) {
         return accessDecision;
@@ -436,6 +464,15 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
       );
     }
     if (this.mcp.isToolRequest(request)) {
+      await this.mcp.ensureToolingCache();
+      if (
+        !this.mcp.isToolAllowedForProvider(request.server, request.toolName, this.activeProvider)
+      ) {
+        return {
+          kind: "denied",
+          reason: `MCP tool ${request.server}/${request.toolName} is not available for the active provider`,
+        };
+      }
       await this.mcp.authorizeToolRequest(request);
       return { kind: "allowed" };
     }
@@ -495,7 +532,9 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   async execute(request: JsonValue): Promise<ToolExecutionOutput> {
     if (this.mcp.isFetchMcpResourceToolRequest(request)) {
       return createToolExecutionTextOutput(
-        await this.mcp.executeFetchMcpResourceToolRequest(request),
+        await this.mcp.executeFetchMcpResourceToolRequest(request, {
+          activeProvider: this.activeProvider,
+        }),
       );
     }
     if (this.mcp.isLazyToolGatewayToolRequest(request)) {
@@ -615,7 +654,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
 
   mcpToolCatalogSnapshot() {
     const merged = mergeLazyToolCatalogSnapshots(
-      this.mcp.catalogSnapshot(),
+      this.mcp.catalogSnapshot({ activeProvider: this.activeProvider }),
       this.activeBuiltInLazyTools(),
     );
     const reservedRootKeys = this.codeModeToolDescriptorsCache
@@ -666,7 +705,10 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     server: string,
     uri: string,
   ): Promise<import("../mcp/apps.js").McpAppResourcePayload> {
-    return this.mcp.readAppResource(server, uri);
+    return this.mcp.readAppResource(server, uri, {
+      activeProvider: this.activeProvider,
+      enforceProviderScope: true,
+    });
   }
 
   async listMcpServers(): Promise<JsonValue[]> {
@@ -686,7 +728,10 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   }
 
   async readMcpResource(name: string, uri: string): Promise<JsonValue> {
-    return this.mcp.readResource(name, uri);
+    return this.mcp.readResource(name, uri, {
+      activeProvider: this.activeProvider,
+      enforceProviderScope: true,
+    });
   }
 
   async listCachedMcpPrompts(name: string): Promise<JsonValue[]> {
@@ -868,8 +913,12 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     return approvals[0] ?? { kind: "allowed" };
   }
 
-  private mcpCallToolOptions(): McpCallToolOptions | undefined {
-    return this.mcpUiOpener ? { uiOpener: this.mcpUiOpener } : undefined;
+  private mcpCallToolOptions(): McpCallToolOptions {
+    return {
+      ...(this.mcpUiOpener ? { uiOpener: this.mcpUiOpener } : {}),
+      ...(this.activeProvider ? { activeProvider: this.activeProvider } : {}),
+      enforceProviderScope: true,
+    };
   }
 
   private activeBuiltInLazyTools(): BuiltInLazyToolIndexEntry[] {
@@ -949,7 +998,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     const lspDefinitions = this.lsp?.enabled
       ? buildLspHostToolDefinitions(this.lsp.readyProvidersForToolDefinitions())
       : [];
-    const mcpDefinitions = this.mcp.toolDefinitionsJson();
+    const mcpDefinitions = this.mcp.toolDefinitionsJson({ activeProvider: this.activeProvider });
     const activeBuiltInLazy = this.activeBuiltInLazyTools();
     this.mcpCatalogRevision = this.mcp.catalogRevision();
 
@@ -968,7 +1017,7 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
       : [];
     this.codeModeToolDescriptorsCache = buildCodeModeToolDescriptors({
       nonLazyFunctionDefinitions: sandboxNonLazyList,
-      mcpToolIndex: this.mcp.toolIndexEntries(),
+      mcpToolIndex: this.mcp.toolIndexEntries({ activeProvider: this.activeProvider }),
       builtInLazyTools: activeBuiltInLazy,
     });
 

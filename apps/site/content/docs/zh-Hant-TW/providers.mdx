@@ -49,7 +49,7 @@ description: 透過統一表單與無頭 OAuth 連線內建或第三方供應商
 
 供應商透過兩種方式提供額外工具（舊版全域 `agents.providerTools` 開關已移除——見[工具](./agent/tools.mdx#provider-tools)）：
 
-- **擴充功能內託管的 MCP 伺服器** — **DeepSeek**、**Kimi Code**、**Moonshot AI**、**階躍星辰**、**Z.ai** 與 **智譜 AI** 皆內建受 `requiresProviderInstance` 門控的 `extension` 傳輸 MCP 搜尋伺服器。只要存在已設定憑證的執行個體，搜尋伺服器便於工作區全域按需延遲載入，不受目前啟用的模型影響。
+- **擴充功能內託管的 MCP 伺服器** — **DeepSeek**、**Kimi Code**、**Moonshot AI**、**階躍星辰**、**Z.ai** 與 **智譜 AI** 皆內建受 `requiresProviderInstance` 門控並透過 `spirit/provider` MCP 擴充隔離的 `extension` 傳輸 MCP 搜尋伺服器。設定憑證後，搜尋伺服器會按需延遲載入，且僅對目前使用該供應商的工作階段可見。
 - **上游內建工具（in-band）** — **阿里巴巴**、**Anthropic**、**ChatGPT**、**Meta**、**MiniMax**、**OpenAI**、**SpaceXSI** 與 **Vercel AI Gateway** 於各自執行個體的連線設定 `config` 中提供上游工具開關（如網路搜尋或程式碼解譯器），並以具型別的供應商工具事件呈現於對話中。
 
 ## 內建供應商擴充功能

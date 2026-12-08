@@ -3,6 +3,7 @@ export * from "./approval-annotations.js";
 export * from "./apps.js";
 export * from "./client.js";
 export * from "./config.js";
+export * from "./provider.js";
 export * from "./spirit-ui.js";
 export * from "./errors.js";
 export * from "./extension-transport.js";

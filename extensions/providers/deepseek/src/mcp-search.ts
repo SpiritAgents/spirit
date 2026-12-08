@@ -4,6 +4,25 @@ import type { JsonObject } from "@spiritagent/provider";
 import { resolveDeepSeekBaseUrl } from "./endpoints.js";
 
 export const DEEPSEEK_SEARCH_MCP_SERVER_NAME = "deepseek-search";
+const SPIRIT_PROVIDER_KEY = "spirit/provider";
+const DEEPSEEK_PROVIDER_ID = "deepseek";
+const DEEPSEEK_PROVIDER_SCOPE = {
+  [SPIRIT_PROVIDER_KEY]: { provider: DEEPSEEK_PROVIDER_ID },
+};
+
+function readSpiritProviderInstanceId(meta: unknown): string | undefined {
+  if (typeof meta !== "object" || meta === null || Array.isArray(meta)) {
+    return undefined;
+  }
+  const providerMeta = (meta as Record<string, unknown>)[SPIRIT_PROVIDER_KEY];
+  if (typeof providerMeta !== "object" || providerMeta === null || Array.isArray(providerMeta)) {
+    return undefined;
+  }
+  const instanceId = (providerMeta as Record<string, unknown>).instanceId;
+  return typeof instanceId === "string" && instanceId.trim().length > 0
+    ? instanceId.trim()
+    : undefined;
+}
 
 export interface ProviderInstanceSummary {
   instanceId: string;
@@ -61,6 +80,7 @@ export async function executeDeepSeekWebSearch(
   args: SearchArgs,
   input: {
     providerInstances?: ProviderInstancesAccessor;
+    instanceId?: string;
     fetch?: typeof globalThis.fetch;
   },
 ): Promise<{
@@ -76,9 +96,13 @@ export async function executeDeepSeekWebSearch(
     throw new Error("query must be a non-empty string.");
   }
 
-  const instances = await input.providerInstances.listInstances("deepseek");
+  const targetInstanceId = input.instanceId?.trim() || undefined;
+  const instances = await input.providerInstances.listInstances(DEEPSEEK_PROVIDER_ID);
+  const candidates = targetInstanceId
+    ? instances.filter((instance) => instance.instanceId === targetInstanceId)
+    : instances;
   let resolved: { baseUrl: string; apiKey: string } | undefined;
-  for (const instance of instances) {
+  for (const instance of candidates) {
     const key = (
       await input.providerInstances.getCredential(instance.instanceId, "apiKey")
     )?.trim();
@@ -91,7 +115,11 @@ export async function executeDeepSeekWebSearch(
     }
   }
   if (!resolved) {
-    throw new Error("No DeepSeek instance with an API key is configured.");
+    throw new Error(
+      targetInstanceId
+        ? `DeepSeek instance "${targetInstanceId}" does not have an API key configured.`
+        : "No DeepSeek instance with an API key is configured.",
+    );
   }
 
   const requestBody: Record<string, unknown> = {
@@ -148,10 +176,17 @@ export function createDeepSeekSearchMcpServer(input: {
   providerInstances?: ProviderInstancesAccessor;
   fetch?: typeof globalThis.fetch;
 }): McpServer {
-  const server = new McpServer({
-    name: DEEPSEEK_SEARCH_MCP_SERVER_NAME,
-    version: "1.0.0",
-  });
+  const server = new McpServer(
+    {
+      name: DEEPSEEK_SEARCH_MCP_SERVER_NAME,
+      version: "1.0.0",
+    },
+    {
+      capabilities: {
+        experimental: DEEPSEEK_PROVIDER_SCOPE,
+      },
+    },
+  );
 
   server.registerTool(
     "web_search",
@@ -163,8 +198,15 @@ export function createDeepSeekSearchMcpServer(input: {
         readOnlyHint: true,
         openWorldHint: true,
       },
+      _meta: DEEPSEEK_PROVIDER_SCOPE,
     },
-    async (args: SearchArgs) => executeDeepSeekWebSearch(args, input),
+    async (args: SearchArgs, ctx) => {
+      const instanceId = readSpiritProviderInstanceId(ctx?.mcpReq?.["_meta"]);
+      return executeDeepSeekWebSearch(args, {
+        ...input,
+        ...(instanceId ? { instanceId } : {}),
+      });
+    },
   );
 
   return server;

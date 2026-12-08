@@ -52,7 +52,7 @@ description: 에이전트가 호출할 수 있는 도구입니다. 일부 도구
 
 프로바이더 확장은 두 가지 방식으로 추가 도구를 제공합니다. 전역 `agents.providerTools` 토글과 JSON 템플릿 DSL은 제거되었습니다:
 
-- **확장 호스팅 MCP 서버(호스트 실행형)** — 호스트에서 실행하는 검색 API를 제공하는 프로바이더(DeepSeek, Kimi Code, Moonshot AI, StepFun, Z.ai, Zhipu AI 등)는 `requiresProviderInstance`로 게이트되는 `extension` 전송 [MCP](../customize/mcp.mdx) 서버를 번들합니다. 해당 프로바이더에 자격 증명이 설정된 인스턴스가 하나 이상 있으면 서버가 작업 공간 전역에서 필요할 때 지연 로드되며, 현재 활성 모델과 무관하게 호출할 수 있습니다(예: 다른 프로바이더 모델과 대화하면서 Moonshot Search 사용). 표준 MCP 도구 카드, [승인](./approvals.mdx), Code Mode와 그대로 통합됩니다.
+- **확장 호스팅 MCP 서버(호스트 실행형)** — 호스트에서 실행하는 검색 API를 제공하는 프로바이더(DeepSeek, Kimi Code, Moonshot AI, StepFun, Z.ai, Zhipu AI 등)는 `requiresProviderInstance`로 게이트되고 `spirit/provider` MCP 확장으로 자체 프로바이더에 격리된 `extension` 전송 [MCP](../customize/mcp.mdx) 서버를 번들합니다. 자격 증명이 설정된 인스턴스가 있으면 필요 시 지연 로드되며 해당 프로바이더를 사용하는 세션에만 노출됩니다(다른 프로바이더는 보거나 호출할 수 없음). 호출은 활성 프로바이더 인스턴스로 라우팅되며 표준 MCP 도구 카드, [승인](./approvals.mdx), Code Mode와 그대로 통합됩니다.
 - **업스트림 인밴드 도구** — 업스트림 모델 요청 내부에서 실행되는 도구(Alibaba, Anthropic, ChatGPT, Meta, MiniMax, OpenAI, SpaceXSI의 웹 검색이나 코드 인터프리터, Vercel AI Gateway의 Perplexity Search 등)는 각 프로바이더 확장의 `streamTurn` 내부에서 처리됩니다. 프로바이더 인스턴스별 연결 설정(`config`)에서 켜거나 끌 수 있으며, 실행 상태와 결과는 타입이 지정된 프로바이더 도구 이벤트로 대화에 표시됩니다.
 
 내장 프로바이더 확장별 기여 도구는 [프로바이더](../providers.mdx)를 참조하세요. 독립 실행형 검색 커넥터([MCP](../customize/mcp.mdx) 또는 [확장](../customize/extensions.mdx)을 통한 Exa 등)는 계속 표준 MCP 서버로 실행됩니다.

@@ -4,6 +4,25 @@ import type { JsonObject } from "@spiritagent/provider";
 import { resolveZAiBaseUrl } from "./endpoints.js";
 
 export const Z_AI_SEARCH_MCP_SERVER_NAME = "z-ai-search";
+const SPIRIT_PROVIDER_KEY = "spirit/provider";
+const Z_AI_PROVIDER_ID = "z-ai";
+const Z_AI_PROVIDER_SCOPE = {
+  [SPIRIT_PROVIDER_KEY]: { provider: Z_AI_PROVIDER_ID },
+};
+
+function readSpiritProviderInstanceId(meta: unknown): string | undefined {
+  if (typeof meta !== "object" || meta === null || Array.isArray(meta)) {
+    return undefined;
+  }
+  const providerMeta = (meta as Record<string, unknown>)[SPIRIT_PROVIDER_KEY];
+  if (typeof providerMeta !== "object" || providerMeta === null || Array.isArray(providerMeta)) {
+    return undefined;
+  }
+  const instanceId = (providerMeta as Record<string, unknown>).instanceId;
+  return typeof instanceId === "string" && instanceId.trim().length > 0
+    ? instanceId.trim()
+    : undefined;
+}
 
 export interface ProviderInstanceSummary {
   instanceId: string;
@@ -66,6 +85,7 @@ export async function executeZAiWebSearch(
   args: SearchArgs,
   input: {
     providerInstances?: ProviderInstancesAccessor;
+    instanceId?: string;
     fetch?: typeof globalThis.fetch;
   },
 ): Promise<{
@@ -81,9 +101,13 @@ export async function executeZAiWebSearch(
     throw new Error("query must be a non-empty string.");
   }
 
-  const instances = await input.providerInstances.listInstances("z-ai");
+  const targetInstanceId = input.instanceId?.trim() || undefined;
+  const instances = await input.providerInstances.listInstances(Z_AI_PROVIDER_ID);
+  const candidates = targetInstanceId
+    ? instances.filter((instance) => instance.instanceId === targetInstanceId)
+    : instances;
   let resolved: { baseUrl: string; apiKey: string } | undefined;
-  for (const instance of instances) {
+  for (const instance of candidates) {
     const key = (
       await input.providerInstances.getCredential(instance.instanceId, "apiKey")
     )?.trim();
@@ -96,7 +120,11 @@ export async function executeZAiWebSearch(
     }
   }
   if (!resolved) {
-    throw new Error("No Z.ai instance with an API key is configured.");
+    throw new Error(
+      targetInstanceId
+        ? `Z.ai instance "${targetInstanceId}" does not have an API key configured.`
+        : "No Z.ai instance with an API key is configured.",
+    );
   }
 
   const requestBody: Record<string, unknown> = {
@@ -142,10 +170,17 @@ export function createZAiSearchMcpServer(input: {
   providerInstances?: ProviderInstancesAccessor;
   fetch?: typeof globalThis.fetch;
 }): McpServer {
-  const server = new McpServer({
-    name: Z_AI_SEARCH_MCP_SERVER_NAME,
-    version: "1.0.0",
-  });
+  const server = new McpServer(
+    {
+      name: Z_AI_SEARCH_MCP_SERVER_NAME,
+      version: "1.0.0",
+    },
+    {
+      capabilities: {
+        experimental: Z_AI_PROVIDER_SCOPE,
+      },
+    },
+  );
 
   server.registerTool(
     "web_search",
@@ -157,8 +192,15 @@ export function createZAiSearchMcpServer(input: {
         readOnlyHint: true,
         openWorldHint: true,
       },
+      _meta: Z_AI_PROVIDER_SCOPE,
     },
-    async (args: SearchArgs) => executeZAiWebSearch(args, input),
+    async (args: SearchArgs, ctx) => {
+      const instanceId = readSpiritProviderInstanceId(ctx?.mcpReq?.["_meta"]);
+      return executeZAiWebSearch(args, {
+        ...input,
+        ...(instanceId ? { instanceId } : {}),
+      });
+    },
   );
 
   return server;

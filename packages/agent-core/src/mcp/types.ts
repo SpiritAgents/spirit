@@ -132,6 +132,8 @@ export interface McpToolIndexEntry {
   ui?: import("./apps.js").McpToolUiMeta;
   /** `spirit/access` declaration; see ./access.ts. */
   access?: import("./access.js").McpToolAccess;
+  /** `spirit/provider` visibility scope; see ./provider.ts. */
+  providerScope?: import("./provider.js").McpProviderScope;
 }
 
 export interface ToolAgentMcpToolCatalogToolEntry {
@@ -153,6 +155,8 @@ export interface McpResourceIndexEntry {
   description?: string;
   mimeTypes?: string[];
   isMcpAppUi?: boolean;
+  /** Server-level `spirit/provider` visibility scope; see ./provider.ts. */
+  providerScope?: import("./provider.js").McpProviderScope;
 }
 
 export interface ToolAgentMcpToolCatalogServerEntry {

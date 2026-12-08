@@ -272,7 +272,15 @@ export const mcpServers = {
 
 Los backends de extensiones se ejecutan en el único Daemon persistente e invocan las APIs de host de interfaz (`ui.open`, `tabs.*`, `showMessageBox`, `openExternal`) mediante RPC inverso guiado por capacidades hacia el cliente UI iniciador (Desktop o Web Host). `webViews.*` es exclusivo de Electron (Desktop); las llamadas a APIs no soportadas por el cliente solicitante (como sesiones CLI o ACP puras) fallan con un error explícito.
 
-**Control por instancia de proveedor (`requiresProviderInstance`):** Una extensión de proveedor puede declarar `"requiresProviderInstance": "<providerId>"` en una entrada MCP de transporte `extension` dentro de `contributes.mcp[]`. El host habilita ese servidor MCP en todo el espacio de trabajo y lo carga bajo demanda en cuanto al menos una instancia de ese proveedor tiene credenciales configuradas, sin bifurcaciones por identidad de extensión en el host.
+**Control por instancia de proveedor (`requiresProviderInstance`):** Una extensión de proveedor puede declarar `"requiresProviderInstance": "<providerId>"` en una entrada MCP de transporte `extension` dentro de `contributes.mcp[]`. El host registra ese servidor MCP y lo carga bajo demanda en cuanto al menos una instancia de ese proveedor tiene credenciales configuradas, sin bifurcaciones por identidad de extensión en el host.
+
+### Herramientas MCP aisladas por proveedor (`spirit/provider`)
+
+Un servidor MCP que solo deba exponerse cuando un proveedor concreto está activo puede declarar la extensión MCP `spirit/provider` (anunciada por {{product.name|mdx}} en `capabilities.experimental["spirit/provider"]`):
+
+- **Alcance predeterminado del servidor:** devuelve `capabilities.experimental["spirit/provider"] = { "provider": "<providerId>" }` en `initialize` para limitar todas las herramientas y recursos del servidor (y ocultarlo en `<mcp_catalog>` para otros proveedores).
+- **Declaración por herramienta:** define `_meta["spirit/provider"] = { "provider": "<providerId>" }` en una herramienta individual de `tools/list` para restringirla de forma independiente.
+- **Vinculación de propiedad e instancia activa:** en servidores MCP aportados por extensiones, {{product.name|mdx}} vincula el `provider` declarado a la extensión propietaria (`(extensionId, providerId)`), filtra `<mcp_catalog>`, Code Mode y la ejecución por sesión, y adjunta `_meta["spirit/provider"] = { "instanceId": "<activeInstanceId>" }` en `tools/call` para que los proveedores con varias instancias usen la instancia activa. Los servidores sin `spirit/provider` siguen disponibles para todos los proveedores.
 
 ### Aprobaciones por recurso (`spirit/access`)
 

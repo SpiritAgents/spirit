@@ -6,6 +6,7 @@ import { test } from "vitest";
 
 import {
   collectEnabledExtensionInstructionContributions,
+  extensionExposesModelContext,
   summarizeDeclaredExtensionContributionPoints,
 } from "./extension-contributions.js";
 import { overlayExtensionRulesAndSkills } from "@spiritagent/instructions/contributions";
@@ -539,4 +540,50 @@ test("overlay keeps user and workspace skills ahead of extension skills", async 
   assert.equal(overlay.skills[1]?.name, "ext-only");
   assert.equal(overlay.rules.length, 2);
   assert.equal(overlay.rules[1]?.scope, "extension");
+});
+
+test("extensionExposesModelContext filters MCP-only extensions using isMcpServerVisible", () => {
+  const mcpOnlyExtension = {
+    id: "built-in/alpha",
+    enabled: true,
+    manifest: {
+      requestedCapabilities: ["provider", "mcp"],
+      contributes: {
+        mcp: [{ name: "alpha-search", displayName: "Alpha Search", transport: "extension" }],
+      },
+    },
+  } as unknown as Parameters<typeof extensionExposesModelContext>[0];
+
+  assert.equal(extensionExposesModelContext(mcpOnlyExtension), true);
+  assert.equal(
+    extensionExposesModelContext(mcpOnlyExtension, {
+      isMcpServerVisible: () => false,
+    }),
+    false,
+  );
+  assert.equal(
+    extensionExposesModelContext(mcpOnlyExtension, {
+      isMcpServerVisible: (name) => name === "alpha-search",
+    }),
+    true,
+  );
+
+  const skillAndMcpExtension = {
+    id: "built-in/combo",
+    enabled: true,
+    manifest: {
+      requestedCapabilities: ["mcp", "skills"],
+      contributes: {
+        mcp: [{ name: "combo-search", displayName: "Combo Search", transport: "extension" }],
+        skills: [{ name: "combo-skill", displayName: "Combo Skill", summary: "Demo" }],
+      },
+    },
+  } as unknown as Parameters<typeof extensionExposesModelContext>[0];
+
+  assert.equal(
+    extensionExposesModelContext(skillAndMcpExtension, {
+      isMcpServerVisible: () => false,
+    }),
+    true,
+  );
 });

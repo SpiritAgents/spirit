@@ -52,7 +52,7 @@ description: エージェントが呼び出せるツール。一部はモデル�
 
 プロバイダー拡張機能は 2 通りの方法で追加ツールを提供します。グローバルな `agents.providerTools` トグルや JSON テンプレート DSL は廃止されました:
 
-- **拡張機能ホスト型 MCP サーバー（ホスト実行型）** — ホスト実行型の検索 API を持つプロバイダー（DeepSeek、Kimi Code、Moonshot AI、StepFun、Z.ai、Zhipu AI など）は、`requiresProviderInstance` でゲート制御された `extension` トランスポートの [MCP](../customize/mcp.mdx) サーバーを同梱します。該当プロバイダーに認証情報設定済みのインスタンスが 1 つ以上存在すると、そのサーバーはワークスペース全体でオンデマンドに遅延読み込みされます。現在アクティブなモデルとは無関係に利用できるため（たとえば別のプロバイダーのモデルと会話しながら Moonshot Search を呼び出せます）、標準の MCP ツールカード、[承認](./approvals.mdx)、Code Mode にそのまま統合されます。
+- **拡張機能ホスト型 MCP サーバー（ホスト実行型）** — ホスト実行型の検索 API を持つプロバイダー（DeepSeek、Kimi Code、Moonshot AI、StepFun、Z.ai、Zhipu AI など）は、`requiresProviderInstance` でゲート制御され、`spirit/provider` MCP 拡張で自身のプロバイダーにスコープ分離された `extension` トランスポートの [MCP](../customize/mcp.mdx) サーバーを同梱します。認証情報設定済みのインスタンスが存在するとオンデマンドで遅延読み込みされ、該当プロバイダーを使用するセッションにのみ公開されます（他プロバイダーからは参照・呼び出し不可）。呼び出しはアクティブなプロバイダーインスタンスにルーティングされ、標準の MCP ツールカード、[承認](./approvals.mdx)、Code Mode にそのまま統合されます。
 - **アップストリーム組み込みツール（インバンド）** — アップストリームのモデルリクエスト内部で実行されるツール（Alibaba、Anthropic、ChatGPT、Meta、MiniMax、OpenAI、SpaceXSI のウェブ検索やコードインタープリター、Vercel AI Gateway の Perplexity Search など）は、各プロバイダー拡張機能の `streamTurn` 内で処理されます。プロバイダーインスタンスごとの接続設定（`config`）で有効・無効を切り替えられ、実行経過と結果は型付きプロバイダーツールイベントとして会話に表示されます。
 
 各組み込みプロバイダー拡張機能が提供するツールの詳細は [プロバイダー](../providers.mdx) を参照してください。スタンドアロンの検索コネクタ（[MCP](../customize/mcp.mdx) や[拡張機能](../customize/extensions.mdx)経由の Exa など）は引き続き標準の MCP サーバーとして動作します。

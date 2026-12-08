@@ -52,7 +52,7 @@ description: 智能体可以调用的工具。有的只在模型、槽位或模�
 
 提供商扩展通过两种方式提供额外工具——不再有全局的 `agents.providerTools` 开关或请求模板 DSL：
 
-- **扩展内托管的 MCP 服务器（宿主执行型）** — 提供宿主执行型搜索 API 的提供商（如 DeepSeek、Kimi Code、Moonshot AI、阶跃星辰、Z.ai、智谱 AI）会在扩展中自带 `extension` 传输的 [MCP](../customize/mcp.mdx) 服务器，并通过 `requiresProviderInstance` 做可用性门控。只要该提供商存在至少一个已配置凭据的实例，该 MCP 服务器就会在工作区全局按需懒加载——与当前活动模型无关（例如用其他提供商模型对话时也能调用 Moonshot Search），并直接融入标准 MCP 工具卡片、[审批](./approvals.mdx)与 Code Mode 体系。
+- **扩展内托管的 MCP 服务器（宿主执行型）** — 提供宿主执行型搜索 API 的提供商（如 DeepSeek、Kimi Code、Moonshot AI、阶跃星辰、Z.ai、智谱 AI）会在扩展中自带 `extension` 传输的 [MCP](../customize/mcp.mdx) 服务器，通过 `requiresProviderInstance` 做可用性门控，并通过 `spirit/provider` MCP 扩展与自身提供商隔离。配置凭据后，该服务器按需懒加载且仅对当前使用该提供商的会话可见（其他提供商模型无法看到或调用），调用时自动使用当前活跃提供商实例的凭据与端点，并直接融入标准 MCP 工具卡片、[审批](./approvals.mdx)与 Code Mode 体系。
 - **上游内置工具（in-band）** — 在上游模型请求内部执行的工具（例如阿里巴巴、Anthropic、ChatGPT、Meta、MiniMax、OpenAI、SpaceXSI 上的联网搜索或代码解释器，以及 Vercel AI Gateway 上的 Perplexity Search）由对应提供商扩展在 `streamTurn` 内处理。开关按提供商实例存放在连接设置（`config`）中，执行进度与结果以带类型的提供商工具事件呈现在对话里。
 
 各内置提供商扩展具体贡献的工具见[提供商](../providers.mdx)。独立搜索连接器（例如通过 [MCP](../customize/mcp.mdx) 或内置[扩展](../customize/extensions.mdx)接入的 Exa）继续作为标准 MCP 服务器运行。

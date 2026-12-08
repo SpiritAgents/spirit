@@ -271,7 +271,15 @@ export const mcpServers = {
 
 拡張機能バックエンドは単一の常駐デーモン内で動作し、機能ベースのリバース RPC を介して操作元 UI クライアント（Desktop または Web Host）のホスト API（`ui.open`、`tabs.*`、`showMessageBox`、`openExternal`）を呼び出します。`webViews.*` は Electron（Desktop）専用です。要求元クライアントが未対応の API（純粋な CLI や ACP セッションなど）を呼ぶと明示的なエラーで失敗します。
 
-**プロバイダーインスタンスによるゲート制御（`requiresProviderInstance`）:** プロバイダー拡張機能は `contributes.mcp[]` の `extension` トランスポートエントリに `"requiresProviderInstance": "<providerId>"` を宣言できます。該当プロバイダーに認証情報設定済みのインスタンスが 1 つ以上存在すると、ホストが拡張機能 ID で分岐することなくワークスペース全体でその MCP サーバーを遅延有効化します。
+**プロバイダーインスタンスによるゲート制御（`requiresProviderInstance`）:** プロバイダー拡張機能は `contributes.mcp[]` の `extension` トランスポートエントリに `"requiresProviderInstance": "<providerId>"` を宣言できます。該当プロバイダーに認証情報設定済みのインスタンスが 1 つ以上存在すると、ホストが拡張機能 ID で分岐することなくその MCP サーバーを登録・遅延読み込みします。
+
+### プロバイダー分離 MCP ツール（`spirit/provider`）
+
+特定のプロバイダーがアクティブなときにのみ公開すべき MCP サーバーは、`spirit/provider` MCP 拡張（{{product.name|mdx}} が `capabilities.experimental["spirit/provider"]` で通知）を宣言できます。
+
+- **サーバーレベルの既定スコープ:** `initialize` の `capabilities.experimental["spirit/provider"]` に `{ "provider": "<providerId>" }` を返すと、そのサーバーの全ツールとリソースの既定スコープとなり、他プロバイダーでは `<mcp_catalog>` から非表示になります。
+- **ツールレベルの宣言:** `tools/list` の各ツールに `_meta["spirit/provider"] = { "provider": "<providerId>" }` を指定すると、ツール単位で公開範囲を制御できます。
+- **所有権バインドとアクティブインスタンスコンテキスト:** 拡張機能提供の MCP サーバーでは、{{product.name|mdx}} が宣言された `provider` を所有拡張機能（`(extensionId, providerId)`）に紐付け、セッションごとに `<mcp_catalog>`・Code Mode・実行をフィルタリングします。また `tools/call` 時に `_meta["spirit/provider"] = { "instanceId": "<activeInstanceId>" }` を付与するため、複数インスタンス構成でもアクティブなインスタンスの認証情報とエンドポイントを使用できます。`spirit/provider` を宣言しない MCP サーバーは従来どおりすべてのプロバイダーで利用可能です。
 
 ### リソース単位の承認（`spirit/access`）
 

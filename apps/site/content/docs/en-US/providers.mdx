@@ -51,7 +51,7 @@ Selecting a value outside the model's resolved profile fails fast at request tim
 
 Providers expose extra tools in two ways (the legacy global `agents.providerTools` toggle has been removed — see [Tools](./agent/tools.mdx#provider-tools)):
 
-- **Extension-hosted MCP servers** — **DeepSeek**, **Kimi Code**, **Moonshot AI**, **StepFun**, **Z.ai**, and **Zhipu AI** bundle an `extension`-transport MCP search server gated by `requiresProviderInstance`. Once an instance has credentials configured, the search server activates lazily workspace-wide regardless of which model is currently active.
+- **Extension-hosted MCP servers** — **DeepSeek**, **Kimi Code**, **Moonshot AI**, **StepFun**, **Z.ai**, and **Zhipu AI** bundle an `extension`-transport MCP search server gated by `requiresProviderInstance` and scoped via the `spirit/provider` MCP extension. Once an instance has credentials configured, the search server activates lazily on demand and is exposed only to sessions using that provider.
 - **Upstream in-band tools** — **Alibaba**, **Anthropic**, **ChatGPT**, **Meta**, **MiniMax**, **OpenAI**, **SpaceXSI**, and **Vercel AI Gateway** offer per-instance switches in their connection `config` for upstream tools (such as web search or code interpreter), reported as typed provider-tool events.
 
 ## Built-in provider extensions

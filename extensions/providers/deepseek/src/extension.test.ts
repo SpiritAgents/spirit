@@ -198,6 +198,130 @@ describe("deepseek provider extension", () => {
     });
   });
 
+  it("advertises spirit/provider scope and honors _meta['spirit/provider'].instanceId over MCP", async () => {
+    let seenAuth: string | undefined;
+    const { baseUrl } = await startServer(async (req, res) => {
+      seenAuth = req.headers.authorization;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ results: [] }));
+    });
+
+    const accessor = {
+      async listInstances() {
+        return [
+          { instanceId: "deepseek-primary", provider: "deepseek", config: { baseUrl } },
+          { instanceId: "deepseek-secondary", provider: "deepseek", config: { baseUrl } },
+        ];
+      },
+      async getInstanceConfig() {
+        return { baseUrl };
+      },
+      async getCredential(instanceId: string) {
+        return instanceId === "deepseek-secondary" ? "sk-ds-secondary" : "sk-ds-primary";
+      },
+    };
+    const mcpServer = createDeepSeekSearchMcpServer({ providerInstances: accessor });
+    const responses = new Map<number, Record<string, unknown>>();
+    const waiters = new Map<number, (msg: Record<string, unknown>) => void>();
+    const transport: {
+      start(): Promise<void>;
+      send(message: Record<string, unknown>): Promise<void>;
+      close(): Promise<void>;
+      onmessage?: (message: Record<string, unknown>) => void;
+    } = {
+      async start() {},
+      async close() {},
+      async send(message) {
+        if (typeof message.id === "number") {
+          const waiter = waiters.get(message.id);
+          if (waiter) {
+            waiters.delete(message.id);
+            waiter(message);
+          } else {
+            responses.set(message.id, message);
+          }
+        }
+      },
+    };
+    await mcpServer.connect(transport as never);
+    const rpc = (id: number, method: string, params?: Record<string, unknown>) =>
+      new Promise<Record<string, unknown>>((resolve) => {
+        const existing = responses.get(id);
+        if (existing) {
+          responses.delete(id);
+          resolve(existing);
+          return;
+        }
+        waiters.set(id, resolve);
+        transport.onmessage?.({ jsonrpc: "2.0", id, method, ...(params ? { params } : {}) });
+      });
+
+    try {
+      const init = await rpc(1, "initialize", {
+        protocolVersion: "2025-11-25",
+        capabilities: { experimental: { "spirit/provider": {} } },
+        clientInfo: { name: "test", version: "1.0.0" },
+      });
+      const initResult = init.result as {
+        capabilities?: { experimental?: Record<string, unknown> };
+      };
+      assert.deepEqual(initResult.capabilities?.experimental?.["spirit/provider"], {
+        provider: "deepseek",
+      });
+      transport.onmessage?.({ jsonrpc: "2.0", method: "notifications/initialized" });
+
+      const listed = await rpc(2, "tools/list");
+      const tools = (listed.result as { tools: Array<Record<string, unknown>> }).tools;
+      assert.deepEqual(tools[0]?.["_meta"], { "spirit/provider": { provider: "deepseek" } });
+
+      await rpc(3, "tools/call", {
+        name: "web_search",
+        arguments: { query: "test" },
+        _meta: { "spirit/provider": { instanceId: "deepseek-secondary" } },
+      });
+      assert.equal(seenAuth, "Bearer sk-ds-secondary");
+
+      await executeDeepSeekWebSearch(
+        { query: "test" },
+        { providerInstances: accessor, instanceId: "   " },
+      );
+      assert.equal(seenAuth, "Bearer sk-ds-primary");
+
+      await executeDeepSeekWebSearch(
+        { query: "test" },
+        { providerInstances: accessor, instanceId: " deepseek-secondary " },
+      );
+      assert.equal(seenAuth, "Bearer sk-ds-secondary");
+
+      await assert.rejects(
+        () =>
+          executeDeepSeekWebSearch(
+            { query: "test" },
+            { providerInstances: accessor, instanceId: "missing-instance" },
+          ),
+        /DeepSeek instance "missing-instance" does not have an API key configured\./,
+      );
+
+      await assert.rejects(
+        () =>
+          executeDeepSeekWebSearch(
+            { query: "test" },
+            {
+              providerInstances: {
+                ...accessor,
+                async getCredential() {
+                  return undefined;
+                },
+              },
+            },
+          ),
+        /No DeepSeek instance with an API key is configured\./,
+      );
+    } finally {
+      await mcpServer.close();
+    }
+  });
+
   it("injects thinking enabled/disabled for DeepSeek V4 and disables thinking without reasoning_effort on code-completion", async () => {
     const capturedBodies: Array<Record<string, unknown>> = [];
     const { baseUrl } = await startServer(async (req, res) => {
