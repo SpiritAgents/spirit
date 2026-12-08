@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { AgentMarkdownMessage } from "@/components/agent-markdown-message";
+import { TOOL_CARD_EXPAND_CHEVRON_CLASS } from "@/components/tool-call/tool-call-chrome";
 import type {
   ReadLocalImagePreview,
   ReadLocalVideoPreview,
@@ -78,11 +79,7 @@ function ProcessGroupReasoningBlock({
       >
         <ReasoningLabel active={labelActive} activeLabel={activeLabel} idleLabel={idleLabel} />
         <ChevronRight
-          className={cn(
-            "size-3 shrink-0 text-muted-foreground/55 transition-all duration-150",
-            "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100",
-            open && "rotate-90",
-          )}
+          className={cn(TOOL_CARD_EXPAND_CHEVRON_CLASS, open && "rotate-90")}
           aria-hidden
           strokeWidth={1.75}
         />

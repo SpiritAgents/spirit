@@ -8,6 +8,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { ExecuteChildToolsProvider } from "@/components/tool-call/execute-child-tools-context";
 import { ExecuteToolGroup } from "@/components/tool-call/execute-tool-group";
 import {
+  TOOL_CARD_EXPAND_CHEVRON_CLASS,
   TOOL_CARD_HEADER_BUTTON_CLASS,
   TOOL_CARD_HOVER_REVEAL_CLASS,
 } from "@/components/tool-call/tool-call-chrome";
@@ -103,6 +104,8 @@ test("Move to Background button matches View Code header chrome and hover-reveal
 
   const moveButton = screen.getByRole("button", { name: "Move to Background" });
   const codeButton = screen.getByRole("button", { name: "View Code" });
+  const expandTrigger = screen.getByRole("button", { expanded: false });
+  const chevron = expandTrigger.querySelector("svg");
 
   for (const token of [
     ...TOOL_CARD_HEADER_BUTTON_CLASS.split(" "),
@@ -111,8 +114,22 @@ test("Move to Background button matches View Code header chrome and hover-reveal
     expect(moveButton.className).toContain(token);
     expect(codeButton.className).toContain(token);
   }
+  expect(moveButton.className).toContain("!transition-none");
+  expect(codeButton.className).toContain("!transition-none");
+  expect(moveButton.className).not.toContain("transition-all");
+  expect(codeButton.className).not.toContain("transition-all");
+  expect(moveButton.className).not.toContain("!transition-[opacity,transform]");
+  expect(codeButton.className).not.toContain("!transition-[opacity,transform]");
   expect(moveButton.className).toContain("size-6");
   expect(codeButton.className).toContain("size-6");
+
+  expect(chevron).toBeTruthy();
+  const chevronClass = chevron?.getAttribute("class") ?? "";
+  for (const token of TOOL_CARD_EXPAND_CHEVRON_CLASS.split(" ")) {
+    expect(chevronClass).toContain(token);
+  }
+  expect(chevronClass).toContain("transition-transform");
+  expect(chevronClass).not.toContain("transition-all");
 
   fireEvent.click(moveButton);
   expect(onMoveToBackground).toHaveBeenCalledWith("exec-1");

@@ -55,6 +55,10 @@ test("focus-ring recipes do not animate box shadows", async () => {
     "apps/web/src/lib/message-turn-actions-ui.ts",
     "apps/web/src/components/thread-sidebar.tsx",
     "apps/web/src/components/appearance-preview-picker.tsx",
+    "apps/web/src/components/tool-call/tool-call-chrome.ts",
+    "apps/web/src/components/conversation/conversation-thinking-collapsibles.tsx",
+    "apps/web/src/components/process-card-collapsible.tsx",
+    "apps/web/src/components/process-group-blocks.tsx",
   ];
   for (const file of motionFiles) {
     const content = await readFile(join(repoRoot, file), "utf8");

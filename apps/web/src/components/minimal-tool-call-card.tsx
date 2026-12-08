@@ -21,8 +21,8 @@ import {
 import { parseExecuteToolCode } from "@/lib/execute-tool-display";
 import { EXECUTE_TOOL_NAME } from "@/lib/execute-tool-group";
 import {
+  TOOL_CARD_EXPAND_CHEVRON_CLASS,
   TOOL_CARD_HEADER_BUTTON_CLASS,
-  TOOL_CARD_HOVER_REVEAL_CLASS,
 } from "@/components/tool-call/tool-call-chrome";
 import { ShellToolXtermOutput } from "@/components/shell-tool-xterm-output";
 import { useToolCallDiffHost } from "@/components/tool-call-diff-host-context";
@@ -881,11 +881,7 @@ export function MinimalToolCallCard({
       )}
     >
       <ChevronRight
-        className={cn(
-          "size-3 text-muted-foreground/55",
-          TOOL_CARD_HOVER_REVEAL_CLASS,
-          open && "rotate-90",
-        )}
+        className={cn(TOOL_CARD_EXPAND_CHEVRON_CLASS, open && "rotate-90")}
         aria-hidden
         strokeWidth={1.75}
       />
@@ -976,11 +972,7 @@ export function MinimalToolCallCard({
         )}
       >
         <ChevronRight
-          className={cn(
-            "size-3 text-muted-foreground/55",
-            TOOL_CARD_HOVER_REVEAL_CLASS,
-            open && "rotate-90",
-          )}
+          className={cn(TOOL_CARD_EXPAND_CHEVRON_CLASS, open && "rotate-90")}
           aria-hidden
           strokeWidth={1.75}
         />
@@ -1036,11 +1028,7 @@ export function MinimalToolCallCard({
     >
       <span className="min-w-0 overflow-hidden">{summaryRow}</span>
       <ChevronRight
-        className={cn(
-          "size-3 shrink-0 text-muted-foreground/55",
-          TOOL_CARD_HOVER_REVEAL_CLASS,
-          open && "rotate-90",
-        )}
+        className={cn(TOOL_CARD_EXPAND_CHEVRON_CLASS, open && "rotate-90")}
         aria-hidden
         strokeWidth={1.75}
       />

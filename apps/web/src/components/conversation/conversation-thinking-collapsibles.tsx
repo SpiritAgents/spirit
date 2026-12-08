@@ -9,6 +9,7 @@ import {
   AnimatedCollapseContent,
   AnimatedCollapseTrigger,
 } from "@/components/ui/animated-collapse";
+import { TOOL_CARD_EXPAND_CHEVRON_CLASS } from "@/components/tool-call/tool-call-chrome";
 import type {
   ReadLocalImagePreview,
   ReadLocalVideoPreview,
@@ -135,11 +136,7 @@ export function AssistantThinkingCollapsible({
         <ThinkingLabelWithShimmer active={thinkingActive} />
         {interactive ? (
           <ChevronRight
-            className={cn(
-              "size-3 shrink-0 text-muted-foreground/55 transition-all duration-150",
-              "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100",
-              expanded && "rotate-90",
-            )}
+            className={cn(TOOL_CARD_EXPAND_CHEVRON_CLASS, expanded && "rotate-90")}
             aria-hidden
             strokeWidth={1.75}
           />
@@ -227,11 +224,7 @@ export function AssistantCompactionCollapsible({
         <CompactionLabelWithShimmer active={compactionActive} />
         {interactive ? (
           <ChevronRight
-            className={cn(
-              "size-3 shrink-0 text-muted-foreground/55 transition-all duration-150",
-              "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100",
-              expanded && "rotate-90",
-            )}
+            className={cn(TOOL_CARD_EXPAND_CHEVRON_CLASS, expanded && "rotate-90")}
             aria-hidden
             strokeWidth={1.75}
           />

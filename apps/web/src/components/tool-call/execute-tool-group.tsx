@@ -11,6 +11,7 @@ import {
 } from "@/components/minimal-tool-call-card";
 import { useExecuteChildTools } from "@/components/tool-call/execute-child-tools-context";
 import {
+  TOOL_CARD_EXPAND_CHEVRON_CLASS,
   TOOL_CARD_HEADER_BUTTON_CLASS,
   TOOL_CARD_HOVER_REVEAL_CLASS,
 } from "@/components/tool-call/tool-call-chrome";
@@ -116,11 +117,7 @@ export function ExecuteToolGroup({
             />
           </span>
           <ChevronRight
-            className={cn(
-              "size-3 shrink-0 text-muted-foreground/55",
-              TOOL_CARD_HOVER_REVEAL_CLASS,
-              open && "rotate-90",
-            )}
+            className={cn(TOOL_CARD_EXPAND_CHEVRON_CLASS, open && "rotate-90")}
             aria-hidden
             strokeWidth={1.75}
           />
