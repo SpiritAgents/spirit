@@ -1340,9 +1340,7 @@
     "execute_succeeded": "執行",
     "backgroundTaskName_execute": "執行",
     "executeOutputEmpty": "（無輸出）",
-    "executeOutputTruncated": "輸出已截斷。",
-    "executeShowCode": "檢視程式碼",
-    "executeShowToolCalls": "返回工具呼叫"
+    "executeOutputTruncated": "輸出已截斷。"
   },
   "process": {
     "separator": "、",

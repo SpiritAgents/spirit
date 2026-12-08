@@ -9,15 +9,19 @@ import { ExecuteChildToolsProvider } from "@/components/tool-call/execute-child-
 import { ExecuteToolGroup } from "@/components/tool-call/execute-tool-group";
 import { ToolCallCollapsible } from "@/components/tool-call/tool-call-collapsible";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import {
+  executeToolHasExpandableOutput,
+  isElidedForegroundExecuteMessage,
+} from "@/lib/execute-tool-group";
 import i18n from "@/lib/i18n";
-import type { ToolBlockSnapshot } from "@/types";
+import { toolHasExpandableContent } from "@/lib/tool-call-display";
+import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@/types";
 
 vi.mock("@/components/shell-tool-xterm-output", () => ({
   ShellToolXtermOutput: ({ text }: { text: string }) => <pre>{text}</pre>,
 }));
 
 vi.mock("@/components/shell-tool-command-highlight", () => ({
-  ExecuteToolCodeHighlight: ({ code }: { code: string }) => <pre>{code}</pre>,
   ShellToolCommandHighlight: ({ command }: { command: string }) => <span>{command}</span>,
   JsonToolArgumentsHighlight: ({ argumentsJson }: { argumentsJson: string }) => (
     <pre>{argumentsJson}</pre>
@@ -74,29 +78,47 @@ function renderGroup(children: readonly ToolBlockSnapshot[]) {
   return { rerender: (items: readonly ToolBlockSnapshot[]) => result.rerender(view(items)) };
 }
 
-test("an execute without inner calls shows its script directly and offers no Code toggle", () => {
-  renderGroup([]);
+test("an execute without inner calls never displays raw script code and expands only when output exists", () => {
+  const { rerender } = render(
+    <TooltipProvider>
+      <ExecuteChildToolsProvider value={new Map([["exec-1", []]])}>
+        <ExecuteToolGroup tool={executeTool} renderChildTool={(tool) => <p>{tool.headline}</p>} />
+      </ExecuteChildToolsProvider>
+    </TooltipProvider>,
+  );
 
   expect(screen.queryByRole("button", { name: "View Code" })).toBeNull();
+  expect(screen.queryByText(CODE)).toBeNull();
+  expect(screen.queryByRole("button", { expanded: false })).toBeNull();
+
+  const withOutput: ToolBlockSnapshot = {
+    ...executeTool,
+    phase: "succeeded",
+    outputExcerpt: "computed 42",
+  };
+  rerender(
+    <TooltipProvider>
+      <ExecuteChildToolsProvider value={new Map([["exec-1", []]])}>
+        <ExecuteToolGroup tool={withOutput} renderChildTool={(tool) => <p>{tool.headline}</p>} />
+      </ExecuteChildToolsProvider>
+    </TooltipProvider>,
+  );
+
   fireEvent.click(screen.getByRole("button", { expanded: false }));
-  expect(screen.getAllByText(CODE).some((element) => element.tagName === "PRE")).toBe(true);
+  expect(screen.getByText("computed 42")).toBeTruthy();
+  expect(screen.queryByText(CODE)).toBeNull();
 });
 
-test("inner calls summarize the header and the Code toggle swaps tool cards for the script", () => {
+test("inner calls promote the summary directly to the header without Executed prefix or Code toggle", () => {
   renderGroup([child(1, "read_file", "succeeded"), child(2, "edit_file", "succeeded")]);
 
   expect(screen.getByText("1 Explored, 1 Edited")).toBeTruthy();
+  expect(screen.queryByText(/Executing|Executed/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "View Code" })).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { expanded: false }));
   expect(screen.getByText("read_file card")).toBeTruthy();
   expect(screen.queryByText(CODE)).toBeNull();
-
-  fireEvent.click(screen.getByRole("button", { name: "View Code" }));
-  expect(screen.getByText(CODE)).toBeTruthy();
-  expect(screen.queryByText("read_file card")).toBeNull();
-
-  fireEvent.click(screen.getByRole("button", { name: "Back to Tool Calls" }));
-  expect(screen.getByText("read_file card")).toBeTruthy();
 });
 
 test("an inner call waiting on the user opens the group and closes it once answered", () => {
@@ -208,4 +230,96 @@ test("inner provider-tool cards render label, expand Input/Output, and honor sup
   fireEvent.click(childExpandButtons[0]!);
   expect(screen.getByText('{"query":"spirit code mode"}')).toBeTruthy();
   expect(screen.getByText("1. https://example.invalid/spirit")).toBeTruthy();
+});
+
+test("execute expandability predicates match ExecuteToolExpandedBody across detailLines and backgroundTask", () => {
+  const foregroundDetailOnly: ToolBlockSnapshot = {
+    toolCallId: "exec-detail",
+    toolName: "execute",
+    phase: "succeeded",
+    headline: "Executed",
+    detailLines: ["ignored detail line"],
+  };
+  const foregroundMessage: ConversationMessageSnapshot = {
+    id: 1,
+    role: "assistant",
+    content: "",
+    pending: false,
+    tool: foregroundDetailOnly,
+  };
+  expect(executeToolHasExpandableOutput(foregroundDetailOnly)).toBe(false);
+  expect(toolHasExpandableContent(foregroundDetailOnly)).toBe(false);
+  expect(isElidedForegroundExecuteMessage(foregroundMessage, new Set())).toBe(true);
+
+  const backgroundExcerptOnly: ToolBlockSnapshot = {
+    toolCallId: "exec-bg-excerpt",
+    toolName: "execute",
+    phase: "succeeded",
+    headline: "Executed",
+    detailLines: [],
+    outputExcerpt: "ignored when backgroundTask is present",
+    backgroundTask: {
+      taskId: "bg-1",
+      kind: "execute",
+      status: "completed",
+      input: "return 1;",
+      startedAtUnixMs: 1,
+      endedAtUnixMs: 2,
+    },
+  };
+  expect(executeToolHasExpandableOutput(backgroundExcerptOnly)).toBe(false);
+  expect(toolHasExpandableContent(backgroundExcerptOnly)).toBe(false);
+
+  const { rerender } = render(
+    <TooltipProvider>
+      <ExecuteChildToolsProvider value={new Map([["exec-bg-excerpt", []]])}>
+        <ExecuteToolGroup
+          tool={backgroundExcerptOnly}
+          renderChildTool={(tool) => <p>{tool.headline}</p>}
+        />
+      </ExecuteChildToolsProvider>
+    </TooltipProvider>,
+  );
+  expect(screen.queryByRole("button", { expanded: false })).toBeNull();
+
+  const backgroundWithSavedOutput: ToolBlockSnapshot = {
+    ...backgroundExcerptOnly,
+    backgroundTask: {
+      ...backgroundExcerptOnly.backgroundTask!,
+      outputPath: "/tmp/bg-1.log",
+    },
+    backgroundTaskOutput: { text: "saved output", truncated: false },
+  };
+  expect(executeToolHasExpandableOutput(backgroundWithSavedOutput)).toBe(true);
+  expect(toolHasExpandableContent(backgroundWithSavedOutput)).toBe(true);
+  expect(
+    executeToolHasExpandableOutput({
+      ...backgroundExcerptOnly,
+      backgroundTaskOutput: { text: "inline snapshot output", truncated: false },
+    }),
+  ).toBe(true);
+
+  rerender(
+    <TooltipProvider>
+      <ExecuteChildToolsProvider value={new Map([["exec-bg-excerpt", []]])}>
+        <ExecuteToolGroup
+          tool={backgroundWithSavedOutput}
+          renderChildTool={(tool) => <p>{tool.headline}</p>}
+        />
+      </ExecuteChildToolsProvider>
+    </TooltipProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { expanded: false }));
+  expect(screen.getByText("saved output")).toBeTruthy();
+
+  const notificationWithError: ToolBlockSnapshot = {
+    ...backgroundExcerptOnly,
+    taskNotification: {
+      eventId: "bg-1:completed",
+      origin: "background-task",
+      outputError: "ENOENT",
+    },
+  };
+  expect(executeToolHasExpandableOutput(notificationWithError)).toBe(true);
+  expect(toolHasExpandableContent(notificationWithError)).toBe(true);
 });

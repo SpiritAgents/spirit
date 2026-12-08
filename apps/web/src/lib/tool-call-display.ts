@@ -7,11 +7,7 @@ import {
   shellExpandableDetailLines,
   shellHasExpandableContent,
 } from "@/lib/shell-tool-display";
-import {
-  formatExecuteToolSingleLinePreview,
-  parseExecuteToolCode,
-} from "@/lib/execute-tool-display";
-import { EXECUTE_TOOL_NAME } from "@/lib/execute-tool-group";
+import { EXECUTE_TOOL_NAME, executeToolHasExpandableOutput } from "@/lib/execute-tool-group";
 import {
   isSkillMarkdownPath,
   LEGACY_READ_FILE_HEADLINE,
@@ -269,11 +265,8 @@ export function getToolCallSummaryParts(tool: ToolBlockSnapshot): ToolCallSummar
 
   if (tool.toolName === EXECUTE_TOOL_NAME) {
     const ctx = phaseToVerbContext(tool.phase);
-    const codePreview =
-      snapshotDetail || formatExecuteToolSingleLinePreview(parseExecuteToolCode(tool));
     return {
       headline: i18n.t("tool.execute", ctx ? { context: ctx } : {}),
-      ...(codePreview ? { detail: codePreview } : {}),
     };
   }
 
@@ -491,7 +484,9 @@ export function toolHasExpandableContent(tool: ToolBlockSnapshot): boolean {
   if (tool.suppressExpand) {
     return false;
   }
-  if (tool.taskNotification) return tool.toolName === EXECUTE_TOOL_NAME;
+  if (tool.taskNotification) {
+    return tool.toolName === EXECUTE_TOOL_NAME && executeToolHasExpandableOutput(tool);
+  }
   if (tool.toolName === "read_file") {
     return false;
   }
@@ -507,6 +502,10 @@ export function toolHasExpandableContent(tool: ToolBlockSnapshot): boolean {
   if (tool.toolName === "shell") {
     const command = tool.headlineDetail?.trim() || parseShellToolCommand(tool);
     return shellHasExpandableContent(tool, command);
+  }
+
+  if (tool.toolName === EXECUTE_TOOL_NAME) {
+    return executeToolHasExpandableOutput(tool);
   }
 
   if (tool.toolName === "subagent") {

@@ -1340,9 +1340,7 @@
     "execute_succeeded": "Executado",
     "backgroundTaskName_execute": "Executar",
     "executeOutputEmpty": "(sem saída)",
-    "executeOutputTruncated": "A saída foi truncada.",
-    "executeShowCode": "Ver código",
-    "executeShowToolCalls": "Voltar às chamadas de ferramentas"
+    "executeOutputTruncated": "A saída foi truncada."
   },
   "process": {
     "separator": ", ",

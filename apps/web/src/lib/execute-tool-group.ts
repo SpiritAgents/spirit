@@ -99,6 +99,16 @@ export function isExecuteGroupChildMessage(
   return Boolean(parentId && executeChildTools.has(parentId));
 }
 
+/** True when `ExecuteToolExpandedBody` has output or an error panel to render for an execute tool. */
+export function executeToolHasExpandableOutput(tool: ToolBlockSnapshot): boolean {
+  return (
+    Boolean(tool.taskNotification?.outputError) ||
+    (tool.backgroundTask
+      ? Boolean(tool.backgroundTask.outputPath || tool.backgroundTaskOutput?.text)
+      : Boolean(tool.outputExcerpt?.trim()))
+  );
+}
+
 /**
  * True when an unwrapped foreground execute shell should not render its own tool card inside an
  * expanded process group (its inner tools render flat in timeline order instead).
@@ -120,9 +130,7 @@ export function isElidedForegroundExecuteMessage(
   if (toolCallPhaseShowsShimmer(tool.phase)) {
     return true;
   }
-  const hasOutput =
-    Boolean(tool.outputExcerpt?.trim()) || tool.detailLines.some((line) => line.trim().length > 0);
-  return !hasOutput;
+  return !executeToolHasExpandableOutput(tool);
 }
 
 export function visibleExecuteGroupChildTools(
