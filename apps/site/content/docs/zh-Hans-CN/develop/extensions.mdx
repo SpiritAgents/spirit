@@ -271,7 +271,15 @@ export const mcpServers = {
 
 扩展后端运行在唯一的常驻守护进程中，通过按能力路由的反向 RPC 调用发起交互的 UI 客户端（Desktop 或 Web Host）的宿主 API（`ui.open`、`tabs.*`、`showMessageBox`、`openExternal`）。`webViews.*` 仅限 Electron（Desktop）；当发起客户端不支持某个 API（例如纯 CLI 或 ACP 会话）时，调用会以明确错误失败。
 
-**提供商实例门控（`requiresProviderInstance`）：** 提供商扩展可以在 `contributes.mcp[]` 的 `extension` 传输条目上声明 `"requiresProviderInstance": "<providerId>"`。只要该提供商贡献存在至少一个已配置凭据的实例，宿主就会在工作区全局按需懒加载该 MCP 服务器，无需按扩展身份做任何分支。
+**提供商实例门控（`requiresProviderInstance`）：** 提供商扩展可以在 `contributes.mcp[]` 的 `extension` 传输条目上声明 `"requiresProviderInstance": "<providerId>"`。只要该提供商贡献存在至少一个已配置凭据的实例，宿主就会注册并按需懒加载该 MCP 服务器，无需按扩展身份做任何分支。
+
+### 提供商隔离的 MCP 工具（`spirit/provider`）
+
+希望仅在特定提供商处于活跃状态时暴露的 MCP 服务器，可以声明 `spirit/provider` MCP 扩展（{{product.name|mdx}} 会在握手时通过 `capabilities.experimental["spirit/provider"]` 宣告支持）：
+
+- **服务器级默认作用域**：在 `initialize` 返回的 `capabilities.experimental["spirit/provider"]` 中声明 `{ "provider": "<providerId>" }`，将其作为该服务器下所有工具与资源的默认作用域（并在其他提供商会话中隐藏该服务器）。
+- **工具级声明**：在 `tools/list` 的单个工具上声明 `_meta["spirit/provider"] = { "provider": "<providerId>" }`，以工具粒度控制可见性。
+- **归属绑定与活跃实例上下文**：对于扩展贡献的 MCP 服务器，{{product.name|mdx}} 会将声明的 `provider` 锚定到该服务器的归属扩展（`(extensionId, providerId)`），按会话过滤 `<mcp_catalog>`、Code Mode 与调用执行，并在 `tools/call` 时附加 `_meta["spirit/provider"] = { "instanceId": "<activeInstanceId>" }`，让多实例提供商准确使用当前活跃实例的凭据与端点。未声明 `spirit/provider` 的 MCP 服务器默认仍对所有提供商可见。
 
 ### 按资源审批（`spirit/access`）
 

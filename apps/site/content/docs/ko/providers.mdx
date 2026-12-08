@@ -51,7 +51,7 @@ description: 통합 폼과 헤드리스 OAuth로 내장 또는 서드파티 프�
 
 프로바이더는 두 가지 방식으로 추가 도구를 제공합니다(이전 전역 `agents.providerTools` 토글은 제거되었습니다 — [도구](./agent/tools.mdx#provider-tools) 참조):
 
-- **확장 호스팅 MCP 서버** — **DeepSeek**, **Kimi Code**, **Moonshot AI**, **StepFun**, **Z.ai**, **Zhipu AI**는 `requiresProviderInstance`로 게이트되는 `extension` 전송 MCP 검색 서버를 번들합니다. 자격 증명이 설정된 인스턴스가 있으면 현재 활성 모델과 무관하게 작업 공간 전역에서 필요 시 지연 로드됩니다.
+- **확장 호스팅 MCP 서버** — **DeepSeek**, **Kimi Code**, **Moonshot AI**, **StepFun**, **Z.ai**, **Zhipu AI**는 `requiresProviderInstance`로 게이트되고 `spirit/provider` MCP 확장으로 격리된 `extension` 전송 MCP 검색 서버를 번들합니다. 자격 증명이 설정된 인스턴스가 있으면 필요 시 지연 로드되며 해당 프로바이더를 사용하는 세션에만 노출됩니다.
 - **업스트림 인밴드 도구** — **Alibaba**, **Anthropic**, **ChatGPT**, **Meta**, **MiniMax**, **OpenAI**, **SpaceXSI**, **Vercel AI Gateway**는 인스턴스 연결 설정 `config`에서 업스트림 도구(웹 검색, 코드 인터프리터 등) 스위치를 제공하며 타입이 지정된 프로바이더 도구 이벤트로 표시됩니다.
 
 ## 내장 프로바이더 확장

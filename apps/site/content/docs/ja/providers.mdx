@@ -49,7 +49,7 @@ description: 統一されたフォームとヘッドレス OAuth で組み込み
 
 プロバイダーは 2 通りの方法で追加ツールを提供します（旧グローバル `agents.providerTools` トグルは削除されました — [ツール](./agent/tools.mdx#provider-tools) を参照）:
 
-- **拡張機能ホスト型 MCP サーバー** — **DeepSeek**、**Kimi Code**、**Moonshot AI**、**StepFun**、**Z.ai**、**Zhipu AI** は `requiresProviderInstance` でゲート制御された `extension` トランスポートの MCP 検索サーバーを同梱します。認証情報設定済みインスタンスがあれば、アクティブなモデルに関係なくワークスペース全体で遅延読み込みされます。
+- **拡張機能ホスト型 MCP サーバー** — **DeepSeek**、**Kimi Code**、**Moonshot AI**、**StepFun**、**Z.ai**、**Zhipu AI** は `requiresProviderInstance` でゲート制御され、`spirit/provider` MCP 拡張でスコープ分離された `extension` トランスポートの MCP 検索サーバーを同梱します。認証情報設定済みインスタンスがあればオンデマンドで遅延読み込みされ、該当プロバイダーを使用中のセッションにのみ公開されます。
 - **アップストリーム組み込みツール（インバンド）** — **Alibaba**、**Anthropic**、**ChatGPT**、**Meta**、**MiniMax**、**OpenAI**、**SpaceXSI**、**Vercel AI Gateway** はインスタンス接続設定 `config` にアップストリームツール（ウェブ検索やコードインタープリター等）のスイッチを持ち、型付きプロバイダーツールイベントとして表示されます。
 
 ## 組み込みプロバイダー拡張機能

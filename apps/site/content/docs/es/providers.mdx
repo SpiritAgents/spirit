@@ -51,7 +51,7 @@ Elegir un valor fuera del perfil resuelto falla inmediatamente al enviar la soli
 
 Los proveedores exponen herramientas adicionales de dos maneras (el interruptor global heredado `agents.providerTools` fue eliminado — ver [Herramientas](./agent/tools.mdx#provider-tools)):
 
-- **Servidores MCP alojados por la extensión** — **DeepSeek**, **Kimi Code**, **Moonshot AI**, **StepFun**, **Z.ai** y **Zhipu AI** incluyen un servidor MCP de búsqueda con transporte `extension` condicionado por `requiresProviderInstance`. Cuando hay al menos una instancia con credenciales configuradas, el servidor se carga bajo demanda en todo el espacio de trabajo sin importar qué modelo esté activo.
+- **Servidores MCP alojados por la extensión** — **DeepSeek**, **Kimi Code**, **Moonshot AI**, **StepFun**, **Z.ai** y **Zhipu AI** incluyen un servidor MCP de búsqueda con transporte `extension` condicionado por `requiresProviderInstance` y aislado mediante la extensión MCP `spirit/provider`. Una vez configuradas las credenciales, el servidor se carga bajo demanda y solo queda expuesto en las sesiones que usan ese proveedor.
 - **Herramientas integradas en el upstream (in-band)** — **Alibaba**, **Anthropic**, **ChatGPT**, **Meta**, **MiniMax**, **OpenAI**, **SpaceXSI** y **Vercel AI Gateway** ofrecen interruptores por instancia en su `config` de conexión para herramientas upstream (como búsqueda web o intérprete de código), reportadas como eventos tipados de herramienta de proveedor.
 
 ## Extensiones de proveedor integradas

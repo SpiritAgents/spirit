@@ -271,7 +271,15 @@ export const mcpServers = {
 
 擴充功能後端執行於單一常駐守護程式中，透過依能力路由的反向 RPC 呼叫發起互動的 UI 客戶端（Desktop 或 Web Host）之主機 API（`ui.open`、`tabs.*`、`showMessageBox`、`openExternal`）。`webViews.*` 僅限 Electron（Desktop）；當發起客戶端不支援某 API（例如純 CLI 或 ACP 工作階段）時，呼叫會以明確錯誤失敗。
 
-**供應商執行個體門控（`requiresProviderInstance`）：** 供應商擴充功能可在 `contributes.mcp[]` 的 `extension` 傳輸條目宣告 `"requiresProviderInstance": "<providerId>"`。只要該供應商貢獻至少有一個已設定憑證的執行個體，主機便會於工作區全域按需延遲載入該 MCP 伺服器，無須依擴充功能身份做任何分支。
+**供應商執行個體門控（`requiresProviderInstance`）：** 供應商擴充功能可在 `contributes.mcp[]` 的 `extension` 傳輸條目宣告 `"requiresProviderInstance": "<providerId>"`。只要該供應商貢獻至少有一個已設定憑證的執行個體，主機便會註冊並按需延遲載入該 MCP 伺服器，無須依擴充功能身份做任何分支。
+
+### 供應商隔離的 MCP 工具（`spirit/provider`）
+
+希望僅在特定供應商作用中時暴露的 MCP 伺服器，可宣告 `spirit/provider` MCP 擴充（{{product.name|mdx}} 會在交握時透過 `capabilities.experimental["spirit/provider"]` 宣告支援）：
+
+- **伺服器層級預設作用域**：於 `initialize` 回傳的 `capabilities.experimental["spirit/provider"]` 宣告 `{ "provider": "<providerId>" }`，作為該伺服器所有工具與資源的預設作用域（並於其他供應商工作階段中隱藏該伺服器）。
+- **工具層級宣告**：於 `tools/list` 的個別工具宣告 `_meta["spirit/provider"] = { "provider": "<providerId>" }`，以工具粒度控制可見性。
+- **歸屬綁定與作用中執行個體內容**：針對擴充功能貢獻的 MCP 伺服器，{{product.name|mdx}} 會將宣告的 `provider` 錨定至其所屬擴充功能（`(extensionId, providerId)`），依工作階段過濾 `<mcp_catalog>`、Code Mode 與呼叫執行，並於 `tools/call` 附加 `_meta["spirit/provider"] = { "instanceId": "<activeInstanceId>" }`，使多執行個體供應商能準確使用目前作用中執行個體的憑證與端點。未宣告 `spirit/provider` 的 MCP 伺服器預設仍對所有供應商可見。
 
 ### 依資源核准（`spirit/access`）
 

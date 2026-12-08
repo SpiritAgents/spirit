@@ -272,7 +272,15 @@ export const mcpServers = {
 
 Erweiterungs-Backends laufen im einzigen dauerhaften Daemon und rufen UI-Host-APIs (`ui.open`, `tabs.*`, `showMessageBox`, `openExternal`) per fähigkeitsbasiertem Reverse-RPC auf dem auslösenden UI-Client (Desktop oder Web Host) auf. `webViews.*` ist ausschließlich auf Electron (Desktop) verfügbar; Aufrufe nicht unterstützter APIs (z. B. reine CLI- oder ACP-Sitzungen) schlagen mit einer klaren Fehlermeldung fehl.
 
-**Anbieterinstanz-Gate (`requiresProviderInstance`):** Eine Anbieter-Erweiterung kann bei einem `extension`-Transport-MCP-Eintrag in `contributes.mcp[]` `"requiresProviderInstance": "<providerId>"` deklarieren. Der Host stellt den Server arbeitsbereichsweit und bedarfsgesteuert bereit, sobald mindestens eine Instanz dieses Anbieters Zugangsdaten konfiguriert hat — ohne hostseitige Verzweigung nach Erweiterungs-ID.
+**Anbieterinstanz-Gate (`requiresProviderInstance`):** Eine Anbieter-Erweiterung kann bei einem `extension`-Transport-MCP-Eintrag in `contributes.mcp[]` `"requiresProviderInstance": "<providerId>"` deklarieren. Der Host registriert den Server und lädt ihn nach Bedarf, sobald mindestens eine Instanz dieses Anbieters Zugangsdaten konfiguriert hat — ohne hostseitige Verzweigung nach Erweiterungs-ID.
+
+### Anbietergebundene MCP-Werkzeuge (`spirit/provider`)
+
+Ein MCP-Server, der nur bei aktivem Anbieter sichtbar sein soll, kann die MCP-Erweiterung `spirit/provider` nutzen (von {{product.name|mdx}} in `capabilities.experimental["spirit/provider"]` angekündigt):
+
+- **Serverweiter Standardbereich:** `capabilities.experimental["spirit/provider"] = { "provider": "<providerId>" }` aus `initialize` gilt für alle Werkzeuge und Ressourcen des Servers und blendet ihn bei anderen Anbietern aus `<mcp_catalog>` aus.
+- **Werkzeugbezogene Deklaration:** `_meta["spirit/provider"] = { "provider": "<providerId>" }` an einem einzelnen Werkzeug in `tools/list` beschränkt dieses Werkzeug unabhängig.
+- **Eigentümerbindung und aktive Instanz:** Bei von Erweiterungen beigesteuerten MCP-Servern bindet {{product.name|mdx}} das deklarierte `provider` an die Eigentümer-Erweiterung (`(extensionId, providerId)`), filtert `<mcp_catalog>`, Code Mode und Aufrufe pro Sitzung und hängt bei `tools/call` `_meta["spirit/provider"] = { "instanceId": "<activeInstanceId>" }` an, damit Multi-Instanz-Anbieter stets die aktive Instanz verwenden. Server ohne `spirit/provider` bleiben für alle Anbieter verfügbar.
 
 ### Genehmigungen pro Ressource (`spirit/access`)
 

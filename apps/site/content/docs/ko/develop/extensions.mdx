@@ -271,7 +271,15 @@ export const mcpServers = {
 
 확장 백엔드는 단일 상주 데몬에서 실행되며, 역량 기반 역방향 RPC를 통해 요청을 시작한 UI 클라이언트(Desktop 또는 Web Host)의 호스트 API(`ui.open`, `tabs.*`, `showMessageBox`, `openExternal`)를 호출합니다. `webViews.*`는 Electron(Desktop) 전용이며, 요청 클라이언트가 지원하지 않는 API(순수 CLI 또는 ACP 세션 등) 호출은 명시적 오류로 실패합니다.
 
-**프로바이더 인스턴스 게이트(`requiresProviderInstance`):** 프로바이더 확장은 `contributes.mcp[]`의 `extension` 전송 항목에 `"requiresProviderInstance": "<providerId>"`를 선언할 수 있습니다. 해당 프로바이더에 자격 증명이 설정된 인스턴스가 하나 이상 있으면 호스트가 확장 ID로 분기하지 않고 작업 공간 전역에서 해당 MCP 서버를 지연 활성화합니다.
+**프로바이더 인스턴스 게이트(`requiresProviderInstance`):** 프로바이더 확장은 `contributes.mcp[]`의 `extension` 전송 항목에 `"requiresProviderInstance": "<providerId>"`를 선언할 수 있습니다. 해당 프로바이더에 자격 증명이 설정된 인스턴스가 하나 이상 있으면 호스트가 확장 ID로 분기하지 않고 해당 MCP 서버를 등록하고 필요 시 지연 로드합니다.
+
+### 프로바이더 범위 MCP 도구(`spirit/provider`)
+
+특정 프로바이더가 활성 상태일 때만 노출되어야 하는 MCP 서버는 `spirit/provider` MCP 확장({{product.name|mdx}}가 `capabilities.experimental["spirit/provider"]`로 알림)을 선언할 수 있습니다.
+
+- **서버 수준 기본 범위:** `initialize`의 `capabilities.experimental["spirit/provider"]`에 `{ "provider": "<providerId>" }`를 반환하면 해당 서버의 모든 도구와 리소스의 기본 범위로 적용되며 다른 프로바이더 세션의 `<mcp_catalog>`에서 숨겨집니다.
+- **도구 수준 선언:** `tools/list`의 개별 도구에 `_meta["spirit/provider"] = { "provider": "<providerId>" }`를 지정하여 도구 단위로 노출 범위를 제어할 수 있습니다.
+- **소유권 바인딩 및 활성 인스턴스 컨텍스트:** 확장이 제공한 MCP 서버의 경우 {{product.name|mdx}}가 선언된 `provider`를 소유 확장(`(extensionId, providerId)`)에 바인딩하고 세션별로 `<mcp_catalog>`, Code Mode 및 실행을 필터링하며 `tools/call`에 `_meta["spirit/provider"] = { "instanceId": "<activeInstanceId>" }`를 첨부해 다중 인스턴스 프로바이더가 활성 인스턴스의 자격 증명과 엔드포인트를 사용하도록 합니다. `spirit/provider`를 선언하지 않은 서버는 계속 모든 프로바이더에서 사용할 수 있습니다.
 
 ### 리소스별 승인(`spirit/access`)
 

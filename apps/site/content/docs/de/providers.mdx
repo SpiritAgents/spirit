@@ -51,7 +51,7 @@ Ein Wert außerhalb des aufgelösten Modellprofils schlägt beim Senden sofort m
 
 Anbieter stellen zusätzliche Werkzeuge auf zwei Wegen bereit (der frühere globale Schalter `agents.providerTools` wurde entfernt — siehe [Werkzeuge](./agent/tools.mdx#provider-tools)):
 
-- **Von der Erweiterung gehostete MCP-Server** — **DeepSeek**, **Kimi Code**, **Moonshot AI**, **StepFun**, **Z.ai** und **Zhipu AI** bringen einen per `requiresProviderInstance` freigeschalteten `extension`-MCP-Suchserver mit. Sobald eine Instanz Zugangsdaten besitzt, lädt der Suchserver arbeitsbereichsweit nach Bedarf — unabhängig vom aktiven Modell.
+- **Von der Erweiterung gehostete MCP-Server** — **DeepSeek**, **Kimi Code**, **Moonshot AI**, **StepFun**, **Z.ai** und **Zhipu AI** bringen einen per `requiresProviderInstance` freigeschalteten und über die MCP-Erweiterung `spirit/provider` isolierten `extension`-MCP-Suchserver mit. Sobald eine Instanz Zugangsdaten besitzt, lädt der Suchserver nach Bedarf und ist ausschließlich für Sitzungen mit diesem Anbieter sichtbar.
 - **Upstream-In-Band-Werkzeuge** — **Alibaba**, **Anthropic**, **ChatGPT**, **Meta**, **MiniMax**, **OpenAI**, **SpaceXSI** und **Vercel AI Gateway** bieten instanzbezogene Schalter in ihrer Verbindungskonfiguration (`config`) für Upstream-Werkzeuge (z. B. Websuche oder Code-Interpreter), die als typisierte Anbieter-Werkzeugereignisse erscheinen.
 
 ## Integrierte Anbieter-Erweiterungen

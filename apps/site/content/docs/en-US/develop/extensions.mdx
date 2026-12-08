@@ -272,7 +272,15 @@ export const mcpServers = {
 
 Extension backends run in the single persistent Daemon and invoke UI host APIs (`ui.open`, `tabs.*`, `showMessageBox`, `openExternal`) via capability-routed reverse RPC to the initiating UI client (Desktop or Web Host). `webViews.*` is Electron-only (Desktop); calls to APIs not supported by the requesting client (such as pure CLI or ACP sessions) fail with an explicit error.
 
-**Provider-instance gating (`requiresProviderInstance`):** A provider extension can declare `"requiresProviderInstance": "<providerId>"` on an `extension`-transport MCP entry in `contributes.mcp[]`. The host enables that MCP server workspace-wide and loads it lazily as soon as at least one instance of that provider contribution has credentials configured — without any host branching on extension identity.
+**Provider-instance gating (`requiresProviderInstance`):** A provider extension can declare `"requiresProviderInstance": "<providerId>"` on an `extension`-transport MCP entry in `contributes.mcp[]`. The host registers that MCP server and loads it lazily as soon as at least one instance of that provider contribution has credentials configured — without any host branching on extension identity.
+
+### Provider-scoped MCP tools (`spirit/provider`)
+
+An MCP server that should only be exposed when a specific provider is active can declare the `spirit/provider` MCP extension (advertised by {{product.name|mdx}} in `capabilities.experimental["spirit/provider"]`):
+
+- **Server-level default:** return `capabilities.experimental["spirit/provider"] = { "provider": "<providerId>" }` from `initialize` to scope every tool and resource on the server (and hide the server from `<mcp_catalog>` for other providers).
+- **Tool-level declaration:** set `_meta["spirit/provider"] = { "provider": "<providerId>" }` on an individual tool in `tools/list` to scope that tool independently.
+- **Ownership binding and active instance context:** for extension-contributed MCP servers, {{product.name|mdx}} binds the declared `provider` to the server's owning extension (`(extensionId, providerId)`), filters `<mcp_catalog>`, Code Mode, and execution per session, and attaches `_meta["spirit/provider"] = { "instanceId": "<activeInstanceId>" }` to `tools/call` so multi-instance providers target the active instance's credentials and endpoint. Servers that do not declare `spirit/provider` remain available to all providers.
 
 ### Per-resource approvals (`spirit/access`)
 
