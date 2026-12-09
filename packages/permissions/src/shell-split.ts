@@ -13,9 +13,11 @@
  *   blocks bypasses like `echo $(rm -rf ~)`.
  * - `#` starts a comment when it begins a word (start of input, or after
  *   whitespace / a separator), matching POSIX shells.
- * - `$(( ... ))` arithmetic expansion is skipped opaquely: it contains no
- *   commands, and treating its contents as segments would produce spurious
- *   permission prompts.
+ * - `$(( ... ))` arithmetic expansion yields no segment of its own, so plain
+ *   arithmetic does not cause spurious permission prompts. Shells still run
+ *   command substitutions inside it, so those are extracted. `$((` only
+ *   starts arithmetic when its inner group closes with `))`; otherwise it is
+ *   a `$(` substitution whose body starts with a subshell, e.g. `$((cmd) )`.
  *
  * Not covered: PowerShell / cmd-specific syntax (`;` is the only statement
  * separator there and IS covered, but e.g. `$( )` means something else in
@@ -223,29 +225,77 @@ function skipBacktick(input: string, start: number, substitutions: string[]): nu
 /**
  * Skips a `$(` substitution starting at `start` (the `$`). Returns the index
  * just past the matching `)`, or -1 if unbalanced. The raw inner content is
- * pushed to `substitutions`; `$(( ... ))` arithmetic is skipped opaquely
- * because it contains no commands.
+ * pushed to `substitutions`. For `$(( ... ))` arithmetic, only the command
+ * substitutions inside the expression are pushed.
  */
 function skipDollarParen(input: string, start: number, substitutions: string[]): number {
   const openParen = start + 1;
-  if (input[start + 2] === "(") {
-    // Arithmetic expansion: opaque, never contains commands.
-    return findMatchingParen(input, openParen);
-  }
   const end = findMatchingParen(input, openParen);
   if (end === -1) {
     return -1;
+  }
+  if (input[openParen + 1] === "(") {
+    // zsh treats quotes as literal characters inside `$((`, while bash honors
+    // them. Fail safe if quote-aware and quote-ignoring paren matching disagree
+    // on where either the outer `$(` or the inner `(` closes.
+    if (findMatchingParen(input, openParen, true) !== end) {
+      return -1;
+    }
+    // bash and zsh parse `$((` as arithmetic only when the inner group closes
+    // with `))`; otherwise it is `$(` followed by a subshell, e.g. `$((cmd) )`.
+    const innerEnd = findMatchingParen(input, openParen + 1);
+    if (innerEnd === -1 || findMatchingParen(input, openParen + 1, true) !== innerEnd) {
+      return -1;
+    }
+    if (innerEnd === end - 1) {
+      return collectSubstitutions(input.slice(openParen + 2, innerEnd - 1), substitutions)
+        ? end
+        : -1;
+    }
   }
   substitutions.push(input.slice(openParen + 1, end - 1));
   return end;
 }
 
 /**
- * Finds the `)` matching the `(` at `openParen`, honoring quotes and escapes
- * so parens inside strings do not miscount. Returns the index just past the
- * match, or -1 if unbalanced.
+ * Pushes the command substitutions found in an arithmetic expression body.
+ * Operators are not separators and `#` does not start a comment there (zsh
+ * runs `$(( 1 #$(cmd) ))`). Quotes are not honored, so a substitution inside
+ * quotes is still extracted; over-extracting only ever adds segments. Returns
+ * false on any backslash (shells perform double-quote-style unescaping before
+ * re-expanding array subscripts, so `\$`, `` \` ``, `\\\$`, and `$\<nl>(` can
+ * execute commands) or on an unclosed substitution or backtick.
  */
-function findMatchingParen(input: string, openParen: number): number {
+function collectSubstitutions(body: string, substitutions: string[]): boolean {
+  let i = 0;
+  while (i < body.length) {
+    const ch = body[i]!;
+    if (ch === "\\") {
+      return false;
+    }
+    if (ch === "`" || (ch === "$" && body[i + 1] === "(")) {
+      const end =
+        ch === "`" ? skipBacktick(body, i, substitutions) : skipDollarParen(body, i, substitutions);
+      if (end === -1) {
+        return false;
+      }
+      i = end;
+      continue;
+    }
+    i += 1;
+  }
+  return true;
+}
+
+/**
+ * Finds the `)` matching the `(` at `openParen`, honoring escapes and
+ * backticks so parens inside them do not miscount. When `ignoreQuotes` is
+ * false (the default), single and double quotes are also honored; when true,
+ * quotes are treated as literal characters (matching zsh inside `$(( ... ))`)
+ * except inside nested non-arithmetic `$(...)` substitutions. Returns the
+ * index just past the match, or -1 if unbalanced.
+ */
+function findMatchingParen(input: string, openParen: number, ignoreQuotes = false): number {
   let depth = 0;
   let i = openParen;
   while (i < input.length) {
@@ -254,7 +304,7 @@ function findMatchingParen(input: string, openParen: number): number {
       i += 2;
       continue;
     }
-    if (ch === "'") {
+    if (!ignoreQuotes && ch === "'") {
       const end = input.indexOf("'", i + 1);
       if (end === -1) {
         return -1;
@@ -262,7 +312,7 @@ function findMatchingParen(input: string, openParen: number): number {
       i = end + 1;
       continue;
     }
-    if (ch === '"') {
+    if (!ignoreQuotes && ch === '"') {
       // Quoted parens do not count; substitutions inside the quotes are
       // re-extracted when the captured content is scanned recursively.
       const end = skipDoubleQuoted(input, i, []);
@@ -274,6 +324,14 @@ function findMatchingParen(input: string, openParen: number): number {
     }
     if (ch === "`") {
       const end = skipBacktick(input, i, []);
+      if (end === -1) {
+        return -1;
+      }
+      i = end;
+      continue;
+    }
+    if (ignoreQuotes && ch === "$" && input[i + 1] === "(" && input[i + 2] !== "(") {
+      const end = findMatchingParen(input, i + 1, false);
       if (end === -1) {
         return -1;
       }
