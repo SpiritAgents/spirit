@@ -35,8 +35,20 @@ function createFakeBridge() {
     subscriber: null,
     nextId: 0,
     failNextCreate: null,
+    rejectNextCreate: null,
+    deferNextCreate: null,
     ptyCreate(request) {
       bridge.created.push(request);
+      if (bridge.deferNextCreate !== null) {
+        const pending = bridge.deferNextCreate;
+        bridge.deferNextCreate = null;
+        return pending;
+      }
+      if (bridge.rejectNextCreate !== null) {
+        const err = bridge.rejectNextCreate;
+        bridge.rejectNextCreate = null;
+        return Promise.reject(err);
+      }
       if (bridge.failNextCreate !== null) {
         const error = bridge.failNextCreate;
         bridge.failNextCreate = null;
@@ -177,6 +189,86 @@ test("start rejects when the pty cannot be created", async () => {
   bridge.failNextCreate = "spawn failed";
   const { session } = createSession(bridge);
   await assert.rejects(session.start(INVOCATION, { cwd: "/tmp" }), /spawn failed/);
+  assert.equal(session.isRunning(), false);
+  session.dispose();
+});
+
+test("start cleans up cleanly when ptyCreate rejects and allows a subsequent start", async () => {
+  const bridge = createFakeBridge();
+  bridge.rejectNextCreate = new Error("ipc invoke failed");
+  const { session } = createSession(bridge);
+
+  await assert.rejects(session.start(INVOCATION, { cwd: "/missing" }), /ipc invoke failed/);
+  assert.equal(session.isRunning(), false);
+
+  const exitPromise = session.start(INVOCATION, { cwd: "/tmp" });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(session.isRunning(), true);
+  bridge.emitExit("pty-1", 0);
+  assert.equal(await exitPromise, 0);
+  session.dispose();
+});
+
+test("start rejects a concurrent call while ptyCreate is still pending", async () => {
+  const bridge = createFakeBridge();
+  let resolveCreate;
+  bridge.deferNextCreate = new Promise((resolve) => {
+    resolveCreate = resolve;
+  });
+  const { session } = createSession(bridge);
+
+  const first = session.start(INVOCATION, { cwd: "/tmp" });
+  await assert.rejects(session.start(INVOCATION, { cwd: "/tmp" }), /already has a running/);
+
+  resolveCreate({ ok: true, id: "pty-deferred", shellDisplayName: "fake-shell" });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  bridge.emitExit("pty-deferred", 0);
+  assert.equal(await first, 0);
+  session.dispose();
+});
+
+test("dispose while ptyCreate is pending kills the orphaned pty and rejects start", async () => {
+  const bridge = createFakeBridge();
+  let resolveCreate;
+  bridge.deferNextCreate = new Promise((resolve) => {
+    resolveCreate = resolve;
+  });
+  const { session } = createSession(bridge);
+
+  const pending = session.start(INVOCATION, { cwd: "/tmp" });
+  assert.equal(session.isRunning(), true);
+  session.dispose();
+  resolveCreate({ ok: true, id: "pty-orphan", shellDisplayName: "fake-shell" });
+
+  await assert.rejects(pending, /disposed/);
+  assert.equal(session.isRunning(), false);
+  assert.deepEqual(bridge.killed, ["pty-orphan"]);
+});
+
+test("kill while ptyCreate is pending kills the resolved pty and settles start on exit", async () => {
+  const bridge = createFakeBridge();
+  let resolveCreate;
+  bridge.deferNextCreate = new Promise((resolve) => {
+    resolveCreate = resolve;
+  });
+  const { session, writes } = createSession(bridge);
+
+  const pending = session.start(INVOCATION, { cwd: "/tmp", echoLine: "$ echo hello" });
+  assert.equal(session.isRunning(), true);
+
+  session.kill();
+  assert.deepEqual(bridge.killed, []);
+
+  resolveCreate({ ok: true, id: "pty-killed-early", shellDisplayName: "fake-shell" });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  assert.deepEqual(bridge.killed, ["pty-killed-early"]);
+  assert.equal(
+    writes.some((data) => typeof data === "string" && data.includes("$ echo hello")),
+    false,
+  );
+  bridge.emitExit("pty-killed-early", 143);
+  assert.equal(await pending, 143);
   assert.equal(session.isRunning(), false);
   session.dispose();
 });

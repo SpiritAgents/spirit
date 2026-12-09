@@ -215,6 +215,9 @@ export function createWorkspaceTerminalSession(
   };
 
   const teardown = (): void => {
+    if (!sessionAlive) {
+      return;
+    }
     sessionAlive = false;
     selectionDisposable.dispose();
     unregisterEditCommand();
@@ -233,11 +236,21 @@ export function createWorkspaceTerminalSession(
   };
 
   void (async () => {
-    const created = await bridge.ptyCreate({
-      cwd,
-      cols: term.cols,
-      rows: term.rows,
-    });
+    let created: Awaited<ReturnType<WorkspaceTerminalPtyBridge["ptyCreate"]>>;
+    try {
+      created = await bridge.ptyCreate({
+        cwd,
+        cols: term.cols,
+        rows: term.rows,
+      });
+    } catch (err) {
+      if (!sessionAlive) {
+        return;
+      }
+      onEmbedError(err instanceof Error ? err.message : String(err));
+      teardown();
+      return;
+    }
 
     if (!sessionAlive) {
       if (created.ok) {
