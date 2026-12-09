@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "vitest";
@@ -109,6 +109,25 @@ test("createSession rejects an empty file", async () => {
       const created = manager.createSession(webContents, { cwd, cols: 80, rows: 24, file });
       assert.equal(created.ok, false);
       assert.match(created.error, /file/);
+    }
+  });
+});
+
+test("createSession returns an error result for missing, non-directory, or blank cwd", async () => {
+  await withTempCwd(async (cwd) => {
+    const manager = new WorkspacePtyManager();
+    const webContents = createFakeWebContents();
+    const filePath = path.join(cwd, "not-a-directory.txt");
+    await writeFile(filePath, "hello");
+    const missingPath = path.join(cwd, "does-not-exist");
+
+    for (const badCwd of [missingPath, filePath, "", "   "]) {
+      const created = manager.createSession(webContents, {
+        cwd: badCwd,
+        cols: 80,
+        rows: 24,
+      });
+      assert.deepEqual(created, { ok: false, error: "cwd is not a valid directory" });
     }
   });
 });

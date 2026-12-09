@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
@@ -31,8 +31,18 @@ function formatPtyProcessTitle(raw: string): string {
 }
 
 function resolveValidatedCwd(raw: string): string {
-  const resolved = path.resolve(raw.trim());
-  if (!existsSync(resolved) || !statSync(resolved).isDirectory()) {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (!trimmed) {
+    throw new Error("cwd is not a valid directory");
+  }
+  const resolved = path.resolve(trimmed);
+  let stat: ReturnType<typeof statSync>;
+  try {
+    stat = statSync(resolved);
+  } catch {
+    throw new Error("cwd is not a valid directory");
+  }
+  if (!stat.isDirectory()) {
     throw new Error("cwd is not a valid directory");
   }
   return resolved;
@@ -66,12 +76,12 @@ export class WorkspacePtyManager {
       env?: Record<string, string>;
     },
   ): { ok: true; id: string; shellDisplayName: string } | { ok: false; error: string } {
-    const cwd = resolveValidatedCwd(request.cwd);
     const cols = Math.max(2, Math.min(512, Math.floor(request.cols)));
     const rows = Math.max(1, Math.min(256, Math.floor(request.rows)));
     let pty: import("node-pty").IPty;
     let shellFile = "";
     try {
+      const cwd = resolveValidatedCwd(request.cwd);
       const mod = loadPtyModule();
       let file: string;
       let args: string[];
