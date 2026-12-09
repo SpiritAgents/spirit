@@ -1,5 +1,7 @@
 use crate::host_runtime::{
-    build_tool_preview_block, build_tool_result_block, format_tool_ui_message,
+    build_tool_preview_block, build_tool_result_block, format_tool_failed_message,
+    format_tool_ui_message, normalize_shell_tool_snapshot, parse_shell_tool_result,
+    tool_failed_block,
 };
 use crate::ports::{ArchivedLlmMessage, ArchivedLlmToolCall};
 use crate::rewind::{
@@ -7,6 +9,7 @@ use crate::rewind::{
 };
 use crate::tool_ui::tool_request_from_streaming_preview;
 use crate::view::{AssistantAuxData, MessageRole, ThreadMessage};
+use rust_i18n::t;
 use std::collections::HashMap;
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -331,14 +334,20 @@ fn row_to_message(row: &PersistedTimelineRow) -> Option<ConversationMessageSnaps
             aux: sanitize_aux(row.aux.as_ref()),
             pending: false,
         }),
-        "tool" => Some(ConversationMessageSnapshot {
-            id: row.message_id,
-            role: ConversationMessageRole::Assistant,
-            content: String::new(),
-            tool: row.tool.clone(),
-            aux: None,
-            pending: false,
-        }),
+        "tool" => {
+            let mut tool = row.tool.clone();
+            if let Some(tool) = tool.as_mut() {
+                normalize_shell_tool_snapshot(tool);
+            }
+            Some(ConversationMessageSnapshot {
+                id: row.message_id,
+                role: ConversationMessageRole::Assistant,
+                content: String::new(),
+                tool,
+                aux: None,
+                pending: false,
+            })
+        }
         _ => None,
     }
 }
@@ -634,10 +643,31 @@ fn push_tool_call_message(
     let request = tool_request_from_streaming_preview(&tool_call.name, &tool_call.arguments_json);
     let (content, tool_block) = if let Some(output) = tool_output {
         let output_text = output.text_content();
-        (
-            format_tool_ui_message(&request, &tool_call.name, &output_text),
-            build_tool_result_block(&request, &tool_call.name, Some(&tool_call.id), &output_text),
-        )
+        let shell_failed = tool_call.name == "shell"
+            && parse_shell_tool_result(&output_text)
+                .is_some_and(|parsed| parsed.exit_code != Some(0));
+        if shell_failed {
+            (
+                format_tool_failed_message(&tool_call.name, &output_text),
+                tool_failed_block(
+                    &tool_call.name,
+                    Some(&tool_call.id),
+                    Some(&request),
+                    &t!("tui.tool.failed_headline"),
+                    &output_text,
+                ),
+            )
+        } else {
+            (
+                format_tool_ui_message(&request, &tool_call.name, &output_text),
+                build_tool_result_block(
+                    &request,
+                    &tool_call.name,
+                    Some(&tool_call.id),
+                    &output_text,
+                ),
+            )
+        }
     } else {
         (
             String::new(),
@@ -1496,5 +1526,387 @@ mod tests {
                 .and_then(|aux| aux.finish_task_notice.as_deref()),
             Some("Task completed: Done.")
         );
+    }
+
+    #[test]
+    fn hydrated_desktop_shell_snapshots_parse_shell_tool_result_json() {
+        let ok_json = serde_json::json!({
+            "terminal": "zsh",
+            "workspace": "/repo",
+            "command": "echo hi",
+            "exitCode": 0,
+            "output": "hi\nworld\n",
+        })
+        .to_string();
+        let failed_json = serde_json::json!({
+            "terminal": "zsh",
+            "workspace": "/repo",
+            "command": "cargo test",
+            "exitCode": 101,
+            "output": "test foo ... FAILED\nassertion left != right",
+            "truncated": true,
+        })
+        .to_string();
+
+        let timeline: Vec<PersistedTimelineTurn> = serde_json::from_value(serde_json::json!([
+            {
+                "turnId": 1,
+                "createdOrder": 1,
+                "userRow": {
+                    "rowId": "u1",
+                    "messageId": 1,
+                    "turnId": 1,
+                    "kind": "user",
+                    "createdOrder": 1,
+                    "content": "run checks",
+                    "pending": false
+                },
+                "segments": [{
+                    "segmentId": 1,
+                    "turnId": 1,
+                    "kind": "assistant",
+                    "status": "completed",
+                    "createdOrder": 2,
+                    "rows": [
+                        {
+                            "rowId": "t1",
+                            "messageId": 2,
+                            "turnId": 1,
+                            "segmentId": 1,
+                            "kind": "tool",
+                            "section": "tools",
+                            "createdOrder": 2,
+                            "pending": false,
+                            "tool": {
+                                "toolCallId": "call-ok",
+                                "toolName": "shell",
+                                "phase": "succeeded",
+                                "headline": "Ran echo hi",
+                                "detailLines": [],
+                                "argsExcerpt": "{\"command\":\"echo hi\"}",
+                                "outputExcerpt": ok_json
+                            }
+                        },
+                        {
+                            "rowId": "t2",
+                            "messageId": 3,
+                            "turnId": 1,
+                            "segmentId": 1,
+                            "kind": "tool",
+                            "section": "tools",
+                            "createdOrder": 3,
+                            "pending": false,
+                            "tool": {
+                                "toolCallId": "call-fail",
+                                "toolName": "shell",
+                                "phase": "failed",
+                                "headline": "Command failed",
+                                "detailLines": [],
+                                "argsExcerpt": "{\"command\":\"cargo test\"}",
+                                "outputExcerpt": failed_json
+                            }
+                        }
+                    ]
+                }]
+            }
+        ]))
+        .expect("deserialize desktop shell timeline");
+
+        let hydrated = hydrate_desktop_messages_from_timeline(&timeline);
+        let (messages, _) = crate::rewind::restore_conversation(&hydrated);
+        assert_eq!(messages.len(), 3);
+
+        let ok = messages[1].tool_block.as_ref().expect("ok shell block");
+        assert_eq!(ok.phase, crate::view::ToolUiPhase::Succeeded);
+        assert_eq!(ok.detail_lines, vec!["Command: echo hi"]);
+        assert_eq!(ok.output_excerpt.as_deref(), Some("hi\nworld\n"));
+
+        let failed = messages[2].tool_block.as_ref().expect("failed shell block");
+        assert_eq!(failed.phase, crate::view::ToolUiPhase::Failed);
+        assert_eq!(
+            failed.detail_lines,
+            vec![
+                "Command: cargo test",
+                "Exit code: 101",
+                "Output was truncated.",
+            ]
+        );
+        assert_eq!(
+            failed.output_excerpt.as_deref(),
+            Some("test foo ... FAILED\nassertion left != right")
+        );
+
+        // Reprojecting stays stable so Desktop-authored turns are never clobbered on push.
+        let reprojected = reproject_stored_timeline(&timeline);
+        let mut view_snapshots =
+            crate::rewind::conversation_snapshots(&messages, &HashMap::new(), None);
+        crate::rewind::MessageIds::from_snapshots(&hydrated).apply(&mut view_snapshots);
+        let push_state = TimelinePushState::from_stored(timeline.len(), &reprojected);
+        assert!(
+            push_state
+                .plan(&build_persisted_timeline(&view_snapshots))
+                .is_none(),
+            "hydrated Desktop shell turn must not trigger a timeline overwrite push"
+        );
+        let rehydrated = hydrate_desktop_messages_from_timeline(&reprojected);
+        assert_eq!(
+            rehydrated[2].tool.as_ref().map(|t| &t.detail_lines),
+            Some(&failed.detail_lines)
+        );
+    }
+
+    #[test]
+    fn shell_snapshot_normalization_is_idempotent_and_skips_non_completed_phases() {
+        let inner_json_stdout = serde_json::json!({
+            "terminal": "bash",
+            "workspace": "/fixture",
+            "command": "false",
+            "exitCode": 1,
+            "output": "inner fixture output",
+            "truncated": true,
+        })
+        .to_string();
+        let outer_envelope = serde_json::json!({
+            "terminal": "zsh",
+            "workspace": "/repo",
+            "command": "cat shell-fixture.json",
+            "exitCode": 0,
+            "output": inner_json_stdout,
+        })
+        .to_string();
+
+        // 1. CLI-authored shell card whose stdout is itself a ShellToolResult JSON survives
+        //    persist -> hydrate -> restore without double-unwrapping or flipping Succeeded -> Failed.
+        let request = crate::host_runtime::ToolUiRequest::new(
+            "shell",
+            serde_json::json!({ "command": "cat shell-fixture.json" }),
+        );
+        let cli_messages = vec![
+            ThreadMessage::new(MessageRole::User, "inspect fixture"),
+            ThreadMessage::with_tool_block(
+                MessageRole::Agent,
+                format_tool_ui_message(&request, "shell", &outer_envelope),
+                build_tool_result_block(&request, "shell", Some("cli-sh-1"), &outer_envelope),
+            ),
+        ];
+        let cli_snapshots =
+            crate::rewind::conversation_snapshots(&cli_messages, &HashMap::new(), None);
+        let cli_timeline = build_persisted_timeline(&cli_snapshots);
+        let cli_hydrated = hydrate_desktop_messages_from_timeline(&cli_timeline);
+        let (cli_restored, _) = crate::rewind::restore_conversation(&cli_hydrated);
+        let cli_block = cli_restored[1]
+            .tool_block
+            .as_ref()
+            .expect("restored CLI shell card");
+        assert_eq!(cli_block.phase, crate::view::ToolUiPhase::Succeeded);
+        assert_eq!(
+            cli_block.detail_lines,
+            vec!["Command: cat shell-fixture.json"]
+        );
+        assert_eq!(
+            cli_block.output_excerpt.as_deref(),
+            Some(inner_json_stdout.as_str())
+        );
+
+        // 2. Desktop-authored completed shell card whose stdout is a ShellToolResult JSON unwraps
+        //    once and stays idempotent across reprojection + rehydration, while a non-completed
+        //    `running` shell card is left untouched.
+        let desktop_timeline: Vec<PersistedTimelineTurn> =
+            serde_json::from_value(serde_json::json!([
+                {
+                    "turnId": 1,
+                    "createdOrder": 1,
+                    "userRow": {
+                        "rowId": "u1",
+                        "messageId": 1,
+                        "turnId": 1,
+                        "kind": "user",
+                        "createdOrder": 1,
+                        "content": "inspect fixture",
+                        "pending": false
+                    },
+                    "segments": [{
+                        "segmentId": 1,
+                        "turnId": 1,
+                        "kind": "assistant",
+                        "status": "completed",
+                        "createdOrder": 2,
+                        "rows": [
+                            {
+                                "rowId": "t1",
+                                "messageId": 2,
+                                "turnId": 1,
+                                "segmentId": 1,
+                                "kind": "tool",
+                                "section": "tools",
+                                "createdOrder": 2,
+                                "pending": false,
+                                "tool": {
+                                    "toolCallId": "desk-ok",
+                                    "toolName": "shell",
+                                    "phase": "succeeded",
+                                    "headline": "Ran cat shell-fixture.json",
+                                    "detailLines": [],
+                                    "outputExcerpt": outer_envelope
+                                }
+                            },
+                            {
+                                "rowId": "t2",
+                                "messageId": 3,
+                                "turnId": 1,
+                                "segmentId": 1,
+                                "kind": "tool",
+                                "section": "tools",
+                                "createdOrder": 3,
+                                "pending": false,
+                                "tool": {
+                                    "toolCallId": "desk-running",
+                                    "toolName": "shell",
+                                    "phase": "running",
+                                    "headline": "Running",
+                                    "detailLines": [],
+                                    "outputExcerpt": inner_json_stdout
+                                }
+                            }
+                        ]
+                    }]
+                }
+            ]))
+            .expect("deserialize desktop idempotency timeline");
+
+        let reprojected = reproject_stored_timeline(&desktop_timeline);
+        let rehydrated = hydrate_desktop_messages_from_timeline(&reprojected);
+        let desk_ok = rehydrated[1].tool.as_ref().expect("desktop ok tool");
+        assert_eq!(
+            desk_ok.phase,
+            crate::rewind::ToolBlockSnapshotPhase::Succeeded
+        );
+        assert_eq!(
+            desk_ok.detail_lines,
+            vec!["Command: cat shell-fixture.json"]
+        );
+        assert_eq!(
+            desk_ok.output_excerpt.as_deref(),
+            Some(inner_json_stdout.as_str())
+        );
+
+        let desk_running = rehydrated[2].tool.as_ref().expect("desktop running tool");
+        assert_eq!(
+            desk_running.phase,
+            crate::rewind::ToolBlockSnapshotPhase::Running
+        );
+        assert!(desk_running.detail_lines.is_empty());
+        assert_eq!(
+            desk_running.output_excerpt.as_deref(),
+            Some(inner_json_stdout.as_str())
+        );
+    }
+
+    #[test]
+    fn llm_history_projection_restores_succeeded_and_failed_shell_cards() {
+        let history = vec![
+            ArchivedLlmMessage {
+                role: "assistant".to_string(),
+                content: Vec::new(),
+                tool_calls: Some(vec![
+                    ArchivedLlmToolCall {
+                        id: "sh-1".to_string(),
+                        name: "shell".to_string(),
+                        arguments_json: r#"{"command":"echo ok"}"#.to_string(),
+                    },
+                    ArchivedLlmToolCall {
+                        id: "sh-2".to_string(),
+                        name: "shell".to_string(),
+                        arguments_json: r#"{"command":"exit 42"}"#.to_string(),
+                    },
+                    ArchivedLlmToolCall {
+                        id: "sh-3".to_string(),
+                        name: "shell".to_string(),
+                        arguments_json: r#"{"command":"sleep 60"}"#.to_string(),
+                    },
+                ]),
+                tool_call_id: None,
+                provider_state: None,
+            },
+            ArchivedLlmMessage {
+                role: "tool".to_string(),
+                content: vec![crate::ports::LlmContentPart::Text {
+                    text: serde_json::json!({
+                        "terminal": "zsh",
+                        "workspace": "/repo",
+                        "command": "echo ok",
+                        "exitCode": 0,
+                        "output": "ok\n",
+                    })
+                    .to_string(),
+                }],
+                tool_calls: None,
+                tool_call_id: Some("sh-1".to_string()),
+                provider_state: None,
+            },
+            ArchivedLlmMessage {
+                role: "tool".to_string(),
+                content: vec![crate::ports::LlmContentPart::Text {
+                    text: serde_json::json!({
+                        "terminal": "zsh",
+                        "workspace": "/repo",
+                        "command": "exit 42",
+                        "exitCode": 42,
+                        "output": "boom\nline 2",
+                        "truncated": true,
+                    })
+                    .to_string(),
+                }],
+                tool_calls: None,
+                tool_call_id: Some("sh-2".to_string()),
+                provider_state: None,
+            },
+            ArchivedLlmMessage {
+                role: "tool".to_string(),
+                content: vec![crate::ports::LlmContentPart::Text {
+                    text: serde_json::json!({
+                        "terminal": "zsh",
+                        "workspace": "/repo",
+                        "command": "sleep 60",
+                        "exitCode": null,
+                        "output": "terminated",
+                    })
+                    .to_string(),
+                }],
+                tool_calls: None,
+                tool_call_id: Some("sh-3".to_string()),
+                provider_state: None,
+            },
+        ];
+
+        let projection = project_live_thread_from_llm_history(&history);
+        assert_eq!(projection.messages.len(), 3);
+
+        let ok = projection.messages[0]
+            .tool_block
+            .as_ref()
+            .expect("ok shell block");
+        assert_eq!(ok.phase, crate::view::ToolUiPhase::Succeeded);
+        assert_eq!(ok.detail_lines, vec!["Command: echo ok"]);
+        assert_eq!(ok.output_excerpt.as_deref(), Some("ok\n"));
+
+        let fail = projection.messages[1]
+            .tool_block
+            .as_ref()
+            .expect("failed shell block");
+        assert_eq!(fail.phase, crate::view::ToolUiPhase::Failed);
+        assert_eq!(
+            fail.detail_lines,
+            vec!["Command: exit 42", "Exit code: 42", "Output was truncated."]
+        );
+        assert_eq!(fail.output_excerpt.as_deref(), Some("boom\nline 2"));
+
+        let signal = projection.messages[2]
+            .tool_block
+            .as_ref()
+            .expect("signal-killed shell block");
+        assert_eq!(signal.phase, crate::view::ToolUiPhase::Failed);
+        assert_eq!(signal.detail_lines, vec!["Command: sleep 60"]);
+        assert_eq!(signal.output_excerpt.as_deref(), Some("terminated"));
     }
 }

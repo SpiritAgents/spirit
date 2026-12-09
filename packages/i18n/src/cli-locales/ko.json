@@ -131,6 +131,8 @@
   "tui.tool.detail.model": "모델: %{model}",
   "tui.tool.detail.question_count": "질문 수: %{count}",
   "tui.tool.detail.command": "명령: %{command}",
+  "tui.tool.detail.exit_code": "종료 코드: %{code}",
+  "tui.tool.detail.output_truncated": "출력이 잘렸습니다.",
   "tui.tool.message.mcp_done": "[tool] MCP %{display} (%{server}) / %{tool} 실행 완료.\n%{output}",
   "tui.tool.message.web_fetch_done": "[tool] 웹 페이지를 가져왔습니다 %{url}",
   "tui.tool.message.ls_done": "[tool] 디렉터리 파일을 나열했습니다 %{path}",

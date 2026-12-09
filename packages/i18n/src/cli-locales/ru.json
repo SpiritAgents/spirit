@@ -131,6 +131,8 @@
   "tui.tool.detail.model": "Модель: %{model}",
   "tui.tool.detail.question_count": "Вопросов: %{count}",
   "tui.tool.detail.command": "Команда: %{command}",
+  "tui.tool.detail.exit_code": "Код выхода: %{code}",
+  "tui.tool.detail.output_truncated": "Вывод был обрезан.",
   "tui.tool.message.mcp_done": "[tool] MCP %{display} (%{server}) / %{tool} выполнено.\n%{output}",
   "tui.tool.message.web_fetch_done": "[tool] Веб-страница загружена %{url}",
   "tui.tool.message.ls_done": "[tool] Файлы в каталоге %{path} выведены",

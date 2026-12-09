@@ -131,6 +131,8 @@
   "tui.tool.detail.model": "模型: %{model}",
   "tui.tool.detail.question_count": "問題數: %{count}",
   "tui.tool.detail.command": "命令: %{command}",
+  "tui.tool.detail.exit_code": "退出碼: %{code}",
+  "tui.tool.detail.output_truncated": "輸出已截斷。",
   "tui.tool.message.mcp_done": "[tool] MCP %{display} (%{server}) / %{tool} 執行完成。\n%{output}",
   "tui.tool.message.web_fetch_done": "[tool] 擷取網頁 %{url}",
   "tui.tool.message.ls_done": "[tool] 列出目錄下檔案 %{path}",
