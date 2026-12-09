@@ -294,9 +294,10 @@ export function useConversationViewState({
       toolCardPreviewDemo.active ||
       subagentViewActive
         ? undefined
-        : resolveTurnContinuePresentation(messages),
+        : resolveTurnContinuePresentation(messages, conversationRenderItems),
     [
       compactionDemo.active,
+      conversationRenderItems,
       longConversationListDemo.active,
       approvalPreviewDemo.active,
       toolCardPreviewDemo.active,

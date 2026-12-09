@@ -1368,9 +1368,7 @@
     "execute_succeeded": "Executed",
     "backgroundTaskName_execute": "Execute",
     "executeOutputEmpty": "(no output)",
-    "executeOutputTruncated": "Output was truncated.",
-    "executeShowCode": "View Code",
-    "executeShowToolCalls": "Back to Tool Calls"
+    "executeOutputTruncated": "Output was truncated."
   },
   "process": {
     "separator": ", ",

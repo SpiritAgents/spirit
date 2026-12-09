@@ -57,17 +57,19 @@ const DELETE_TOOLS = new Set(["delete_file", "dream_delete"]);
 export const HIDDEN_TOOL_NAMES = new Set(["finish_task", "todo_write"]);
 
 /**
- * Tools excluded from process card grouping (rendered outside the process card).
- * `execute` renders as its own group whose inner tool calls carry the category counts.
+ * Tools excluded from process card grouping (rendered inline outside the process card).
+ * Foreground `execute` calls unwrap into the process group; only standalone (backgrounded or
+ * concurrently running) `execute` calls are excluded at grouping time.
  */
-const PROCESS_GROUP_EXCLUDED_TOOL_NAMES = new Set([
-  ...HIDDEN_TOOL_NAMES,
-  "subagent",
-  EXECUTE_TOOL_NAME,
-]);
+const PROCESS_GROUP_EXCLUDED_TOOL_NAMES = new Set([...HIDDEN_TOOL_NAMES, "subagent"]);
 
 export function isProcessGroupExcludedToolName(toolName: string): boolean {
   return PROCESS_GROUP_EXCLUDED_TOOL_NAMES.has(toolName);
+}
+
+/** True when a tool should contribute to process group category counts and ordering. */
+export function isCountableProcessTool(tool: Pick<ToolBlockSnapshot, "toolName">): boolean {
+  return !HIDDEN_TOOL_NAMES.has(tool.toolName) && tool.toolName !== EXECUTE_TOOL_NAME;
 }
 
 const APPLY_PATCH_CREATE = new Set(["创建", "创建中", "已创建", "Create", "Creating", "Created"]);

@@ -1340,9 +1340,7 @@
     "execute_succeeded": "実行済み",
     "backgroundTaskName_execute": "実行",
     "executeOutputEmpty": "(出力なし)",
-    "executeOutputTruncated": "出力は切り詰められました。",
-    "executeShowCode": "コードを表示",
-    "executeShowToolCalls": "ツール呼び出しに戻る"
+    "executeOutputTruncated": "出力は切り詰められました。"
   },
   "process": {
     "separator": ", ",

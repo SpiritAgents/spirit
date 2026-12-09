@@ -1,6 +1,4 @@
 import { ChevronRight } from "@spiritagent/icons/chevron-right";
-import { X } from "@spiritagent/icons/x";
-import { Code2 } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -12,18 +10,15 @@ import {
 import { useExecuteChildTools } from "@/components/tool-call/execute-child-tools-context";
 import {
   TOOL_CARD_EXPAND_CHEVRON_CLASS,
-  TOOL_CARD_HEADER_BUTTON_CLASS,
   TOOL_CARD_HOVER_REVEAL_CLASS,
 } from "@/components/tool-call/tool-call-chrome";
 import { AnimatedCollapse, AnimatedCollapseContent } from "@/components/ui/animated-collapse";
-import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { parseExecuteToolCode } from "@/lib/execute-tool-display";
 import {
   executeGroupAwaitsUser,
   executeGroupChildCounts,
   executeGroupFailed,
   executeGroupIsRunning,
+  executeToolHasExpandableOutput,
   visibleExecuteGroupChildTools,
 } from "@/lib/execute-tool-group";
 import { formatProcessSummary } from "@/lib/process-summary-format";
@@ -32,8 +27,9 @@ import { cn } from "@/lib/utils";
 import type { ToolBlockSnapshot } from "@/types";
 
 /**
- * Code Mode `execute` card rendered as a group of its inner tool calls. The script itself is one
- * toggle away (Code button); an execute without inner calls shows its input/output directly.
+ * Standalone Code Mode `execute` card (used for backgrounded execute tasks and rare concurrently
+ * running foreground executes). Renders its inner tool calls when present, or execution output
+ * when no visible inner calls exist.
  */
 export function ExecuteToolGroup({
   tool,
@@ -50,11 +46,12 @@ export function ExecuteToolGroup({
   const childTools = useExecuteChildTools(tool.toolCallId);
   const visibleChildren = useMemo(() => visibleExecuteGroupChildTools(childTools), [childTools]);
   const hasChildren = visibleChildren.length > 0;
+  const hasOutputPanel = executeToolHasExpandableOutput(tool);
+  const expandable = hasChildren || hasOutputPanel;
   const running = executeGroupIsRunning(tool);
   const awaitsUser = executeGroupAwaitsUser(visibleChildren);
 
   const [open, setOpen] = useState(awaitsUser);
-  const [codeView, setCodeView] = useState(false);
   // An inner approval or question opens the group; it closes again once answered unless the
   // user took over the expand state in between.
   const [autoOpened, setAutoOpened] = useState(awaitsUser);
@@ -62,10 +59,9 @@ export function ExecuteToolGroup({
   if (previousAwaitsUser !== awaitsUser) {
     setPreviousAwaitsUser(awaitsUser);
     if (awaitsUser) {
-      if (!open || codeView) {
+      if (!open) {
         setAutoOpened(true);
         setOpen(true);
-        setCodeView(false);
       }
     } else if (autoOpened) {
       setAutoOpened(false);
@@ -84,97 +80,75 @@ export function ExecuteToolGroup({
     const { counts, order } = executeGroupChildCounts(visibleChildren);
     return formatProcessSummary(t, counts, undefined, order);
   }, [hasChildren, visibleChildren, t]);
-  const code = useMemo(() => parseExecuteToolCode(tool), [tool]);
 
   const toolCallId = tool.toolCallId?.trim() ?? "";
   const moveToBackground =
     onMoveToBackground && toolCallId && !tool.backgroundTask && tool.phase === "running"
       ? onMoveToBackground
       : undefined;
-  const showCode = !hasChildren || codeView;
 
-  const codeLabel = codeView ? t("tool.executeShowToolCalls") : t("tool.executeShowCode");
+  const summaryContent = (
+    <span className="min-w-0 overflow-hidden">
+      <ToolCallSummaryRow
+        tool={executeGroupFailed(tool) ? { ...tool, phase: "failed" } : tool}
+        headline={childSummary ?? summary.headline}
+        shimmerActive={running}
+        detailTone="single-line"
+      />
+    </span>
+  );
 
   return (
-    <AnimatedCollapse open={open} onOpenChange={setOpenByUser} className="min-w-0">
+    <AnimatedCollapse open={expandable && open} onOpenChange={setOpenByUser} className="min-w-0">
       <div className="group flex min-w-0 items-center gap-2">
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => setOpenByUser(!open)}
-          className={cn(
-            "flex min-w-0 flex-1 items-center gap-1 text-left outline-none",
-            "cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50",
-          )}
-        >
-          <span className="min-w-0 overflow-hidden">
-            <ToolCallSummaryRow
-              tool={executeGroupFailed(tool) ? { ...tool, phase: "failed" } : tool}
-              headline={summary.headline}
-              detail={childSummary ?? summary.detail}
-              shimmerActive={running}
-              detailTone={childSummary ? "single-line" : "shell-command"}
+        {expandable ? (
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpenByUser(!open)}
+            className={cn(
+              "flex min-w-0 flex-1 items-center gap-1 text-left outline-none",
+              "cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50",
+            )}
+          >
+            {summaryContent}
+            <ChevronRight
+              className={cn(TOOL_CARD_EXPAND_CHEVRON_CLASS, open && "rotate-90")}
+              aria-hidden
+              strokeWidth={1.75}
             />
-          </span>
-          <ChevronRight
-            className={cn(TOOL_CARD_EXPAND_CHEVRON_CLASS, open && "rotate-90")}
-            aria-hidden
-            strokeWidth={1.75}
-          />
-        </button>
-        <div className="flex shrink-0 items-center gap-0.5">
-          {moveToBackground ? (
+          </button>
+        ) : (
+          <div className="flex min-w-0 flex-1 items-center gap-1">{summaryContent}</div>
+        )}
+        {moveToBackground ? (
+          <div className="flex shrink-0 items-center gap-0.5">
             <MoveToBackgroundButton
               toolCallId={toolCallId}
               onMoveToBackground={moveToBackground}
               showShortcut={moveBackgroundShortcutEligible === true}
               className={TOOL_CARD_HOVER_REVEAL_CLASS}
             />
-          ) : null}
-          {hasChildren ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  className={cn(TOOL_CARD_HEADER_BUTTON_CLASS, TOOL_CARD_HOVER_REVEAL_CLASS)}
-                  aria-pressed={codeView}
-                  aria-label={codeLabel}
-                  onClick={() => {
-                    if (codeView) {
-                      setCodeView(false);
-                      return;
-                    }
-                    setCodeView(true);
-                    setOpenByUser(true);
-                  }}
-                >
-                  {codeView ? (
-                    <X className="size-3.5" strokeWidth={1.75} aria-hidden />
-                  ) : (
-                    <Code2 className="size-3.5" strokeWidth={1.75} aria-hidden />
-                  )}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{codeLabel}</TooltipContent>
-            </Tooltip>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
       </div>
-      <AnimatedCollapseContent className="min-w-0">
-        {showCode ? (
-          <div className="pt-1.5">
-            <ExecuteToolExpandedBody tool={tool} code={code} open={open} />
-          </div>
-        ) : (
-          <div className="space-y-3 pt-3">
-            {visibleChildren.map((child, index) => (
-              <div key={child.toolCallId ?? `${toolCallId}:${index}`}>{renderChildTool(child)}</div>
-            ))}
-          </div>
-        )}
-      </AnimatedCollapseContent>
+      {expandable ? (
+        <AnimatedCollapseContent className="min-w-0">
+          {hasChildren ? (
+            <div className="space-y-3 pt-3">
+              {visibleChildren.map((child, index) => (
+                <div key={child.toolCallId ?? `${toolCallId}:${index}`}>
+                  {renderChildTool(child)}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="pt-1.5">
+              <ExecuteToolExpandedBody tool={tool} open={open} />
+            </div>
+          )}
+        </AnimatedCollapseContent>
+      ) : null}
     </AnimatedCollapse>
   );
 }

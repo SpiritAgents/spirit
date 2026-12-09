@@ -14,11 +14,9 @@ import {
   FileToolLspDiagnosticsHoverTrigger,
 } from "@/components/file-tool-lsp-diagnostics-hover";
 import {
-  ExecuteToolCodeHighlight,
   JsonToolArgumentsHighlight,
   ShellToolCommandHighlight,
 } from "@/components/shell-tool-command-highlight";
-import { parseExecuteToolCode } from "@/lib/execute-tool-display";
 import { EXECUTE_TOOL_NAME } from "@/lib/execute-tool-group";
 import {
   TOOL_CARD_EXPAND_CHEVRON_CLASS,
@@ -670,11 +668,9 @@ function ShellToolExpandedBody({
 
 export function ExecuteToolExpandedBody({
   tool,
-  code,
   open,
 }: {
   tool: ToolBlockSnapshot;
-  code: string | undefined;
   open: boolean;
 }) {
   const { t } = useTranslation();
@@ -723,8 +719,6 @@ export function ExecuteToolExpandedBody({
     return raw ? { text: raw, truncated: false } : null;
   }, [tool.outputExcerpt, task, tool.backgroundTaskOutput, savedOutput]);
 
-  const codeSource = code?.trim();
-  const showPanel = Boolean(codeSource || executeOutput);
   const displayedOutputError =
     outputError ??
     (savedOutput?.path === outputPath ? undefined : tool.taskNotification?.outputError);
@@ -738,41 +732,28 @@ export function ExecuteToolExpandedBody({
           })}
         </p>
       ) : null}
-      {showPanel ? (
+      {executeOutput ? (
         <div className="space-y-1">
           <div className="overflow-hidden rounded-md border border-border/20 bg-muted/15 p-2 text-xs leading-relaxed text-muted-foreground">
-            {codeSource ? <ExecuteToolCodeHighlight code={codeSource} /> : null}
-            {executeOutput ? (
-              <div className={codeSource ? "mt-2 border-t border-border/20 pt-2" : undefined}>
-                {executeOutput.text.length > 0 ? (
-                  <ScrollArea className="max-h-96">
-                    <pre
-                      data-spirit-selectable="text"
-                      className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-muted-foreground"
-                    >
-                      {executeOutput.text}
-                    </pre>
-                  </ScrollArea>
-                ) : (
-                  <p className="text-muted-foreground/70">{t("tool.executeOutputEmpty")}</p>
-                )}
-              </div>
-            ) : null}
+            {executeOutput.text.length > 0 ? (
+              <ScrollArea className="max-h-96">
+                <pre
+                  data-spirit-selectable="text"
+                  className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-muted-foreground"
+                >
+                  {executeOutput.text}
+                </pre>
+              </ScrollArea>
+            ) : (
+              <p className="text-muted-foreground/70">{t("tool.executeOutputEmpty")}</p>
+            )}
           </div>
-          {executeOutput?.truncated ? (
+          {executeOutput.truncated ? (
             <p className="text-[13px] leading-relaxed text-muted-foreground/70">
               {t("tool.executeOutputTruncated")}
             </p>
           ) : null}
         </div>
-      ) : null}
-      {!codeSource && tool.argsExcerpt?.trim() ? (
-        <pre
-          data-spirit-selectable="text"
-          className="overflow-x-auto overscroll-x-contain whitespace-pre-wrap break-words rounded-md border border-border/20 bg-muted/15 p-2 font-mono text-xs leading-relaxed text-muted-foreground"
-        >
-          {tool.argsExcerpt}
-        </pre>
       ) : null}
     </div>
   );
@@ -830,10 +811,6 @@ export function MinimalToolCallCard({
     () => (isShell ? resolveShellToolExpandedCommand(tool) : undefined),
     [isShell, tool],
   );
-  const executeCode = useMemo(
-    () => (isExecute ? parseExecuteToolCode(tool) : undefined),
-    [isExecute, tool],
-  );
   const expandable = toolHasExpandableContent(tool);
   const [open, setOpen] = useState(false);
   const showLspHover = shouldShowLspDiagnosticsOnToolCard(tool);
@@ -849,9 +826,7 @@ export function MinimalToolCallCard({
       resultDetailTone={summary.resultDetailTone}
       shellSummary={summary.shellSummary}
       shimmerActive={shimmerActive}
-      detailTone={
-        isShell || isExecute ? "shell-command" : tool.taskNotification ? "single-line" : "default"
-      }
+      detailTone={isShell ? "shell-command" : tool.taskNotification ? "single-line" : "default"}
       hideLineDelta={canOpenFileDiffNav}
       hideLspBadge={canOpenFileDiffNav}
     />
@@ -934,7 +909,7 @@ export function MinimalToolCallCard({
       {isShell ? (
         <ShellToolExpandedBody tool={tool} command={shellCommand} onAbortShell={onAbortShell} />
       ) : isExecute ? (
-        <ExecuteToolExpandedBody tool={tool} code={executeCode} open={open} />
+        <ExecuteToolExpandedBody tool={tool} open={open} />
       ) : isFileDiff ? (
         <FileToolDiffExpandedBody tool={tool} open={open} />
       ) : isProviderToolCard ? (

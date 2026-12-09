@@ -5,6 +5,7 @@ import {
   resolveTurnContinuePresentation,
   shouldShowContinueToolbarOnProcessGroup,
 } from "../../src/lib/conversation-continue-ui.ts";
+import { buildConversationRenderItems } from "../../src/lib/conversation-process-groups.ts";
 
 test("resolveTurnContinuePresentation anchors Continue on last assistant row when tools follow thinking", () => {
   const messages = [
@@ -95,8 +96,168 @@ test("shouldShowContinueToolbarOnProcessGroup when continuable thinking is seale
   ];
   const turnContinue = resolveTurnContinuePresentation(messages);
   assert.ok(turnContinue);
+  assert.equal(shouldShowContinueToolbarOnProcessGroup([1, 2], turnContinue, false, false), true);
+});
+
+test("aborted Code Mode run after intro body text anchors Continue on the trailing process group", () => {
+  const messages = [
+    { id: 1, role: "user", content: "Inspect the codebase", pending: false },
+    {
+      id: 2,
+      role: "assistant",
+      content: "I will check the files first.",
+      pending: false,
+      canContinue: true,
+    },
+    {
+      id: 3,
+      role: "assistant",
+      content: "",
+      pending: false,
+      tool: {
+        toolName: "execute",
+        toolCallId: "exec-1",
+        phase: "failed",
+        headline: "Execute",
+        detailLines: [],
+      },
+    },
+    {
+      id: 4,
+      role: "assistant",
+      content: "",
+      pending: false,
+      tool: {
+        toolName: "read_file",
+        toolCallId: "exec-1#cm1",
+        parentToolCallId: "exec-1",
+        phase: "succeeded",
+        headline: "Read",
+        detailLines: [],
+      },
+    },
+  ];
+  const renderItems = buildConversationRenderItems(messages, "main");
+  const trailingGroup = renderItems[renderItems.length - 1];
+  assert.equal(trailingGroup?.kind, "process-group");
+  if (trailingGroup?.kind !== "process-group") {
+    return;
+  }
+  assert.equal(trailingGroup.sealed, false);
+
+  const turnContinue = resolveTurnContinuePresentation(messages, renderItems);
+  assert.ok(turnContinue);
+  assert.equal(turnContinue.continuableMessage.id, 2);
+  assert.equal(turnContinue.showContinueAtIndex, 3);
   assert.equal(
-    shouldShowContinueToolbarOnProcessGroup([1, 2], messages, turnContinue, false, false),
+    shouldShowContinueToolbarOnProcessGroup(
+      trailingGroup.messageIndices,
+      turnContinue,
+      false,
+      false,
+    ),
     true,
   );
+  // Earlier intro body row must not also show Continue.
+  assert.notEqual(turnContinue.showContinueAtIndex, 1);
+});
+
+test("aborted Code Mode turn with trailing hidden inner tool or elided execute anchors Continue to last visible item", () => {
+  const messagesWithHiddenTail = [
+    { id: 1, role: "user", content: "Run", pending: false },
+    {
+      id: 2,
+      role: "assistant",
+      content: "",
+      pending: false,
+      canContinue: true,
+      tool: {
+        toolName: "execute",
+        toolCallId: "exec-1",
+        phase: "succeeded",
+        headline: "Execute",
+        detailLines: [],
+      },
+    },
+    {
+      id: 3,
+      role: "assistant",
+      content: "",
+      pending: false,
+      tool: {
+        toolName: "read_file",
+        toolCallId: "exec-1#cm1",
+        parentToolCallId: "exec-1",
+        phase: "succeeded",
+        headline: "Read",
+        detailLines: [],
+      },
+    },
+    {
+      id: 4,
+      role: "assistant",
+      content: "",
+      pending: false,
+      tool: {
+        toolName: "finish_task",
+        toolCallId: "exec-1#cm2",
+        parentToolCallId: "exec-1",
+        phase: "succeeded",
+        headline: "Finish",
+        detailLines: [],
+      },
+    },
+  ];
+  const hiddenTailRenderItems = buildConversationRenderItems(messagesWithHiddenTail, "main");
+  const hiddenTailContinue = resolveTurnContinuePresentation(
+    messagesWithHiddenTail,
+    hiddenTailRenderItems,
+  );
+  assert.ok(hiddenTailContinue);
+  assert.equal(hiddenTailContinue.showContinueAtIndex, 2);
+  const groupItem = hiddenTailRenderItems[hiddenTailRenderItems.length - 1];
+  assert.equal(groupItem?.kind, "process-group");
+  if (groupItem?.kind === "process-group") {
+    assert.equal(
+      shouldShowContinueToolbarOnProcessGroup(
+        groupItem.messageIndices,
+        hiddenTailContinue,
+        false,
+        false,
+      ),
+      true,
+    );
+  }
+
+  const messagesWithElidedExecuteTail = [
+    { id: 1, role: "user", content: "Run", pending: false },
+    {
+      id: 2,
+      role: "assistant",
+      content: "Starting work.",
+      pending: false,
+      canContinue: true,
+    },
+    {
+      id: 3,
+      role: "assistant",
+      content: "",
+      pending: false,
+      tool: {
+        toolName: "execute",
+        toolCallId: "exec-empty",
+        phase: "succeeded",
+        headline: "Execute",
+        detailLines: [],
+        outputExcerpt: "",
+      },
+    },
+  ];
+  const elidedTailRenderItems = buildConversationRenderItems(messagesWithElidedExecuteTail, "main");
+  const elidedTailContinue = resolveTurnContinuePresentation(
+    messagesWithElidedExecuteTail,
+    elidedTailRenderItems,
+  );
+  assert.ok(elidedTailContinue);
+  assert.equal(elidedTailContinue.showContinueAtIndex, 1);
 });
