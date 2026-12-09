@@ -1147,3 +1147,51 @@ func appearanceSettingsUpdatesCheckmarkAcrossConsecutiveSwitchesOnSimulator() as
     window.overrideUserInterfaceStyle = .unspecified
     window.isHidden = true
 }
+
+@Test("ConversationThreadHeaderInfo hides on empty sessions and resolves title and workspace on non-empty sessions")
+func conversationThreadHeaderInfoResolution() throws {
+    let enBundlePath = try #require(Bundle.main.path(forResource: "en", ofType: "lproj"))
+    let enBundle = try #require(Bundle(path: enBundlePath))
+
+    let workspaceThread = ThreadItem(title: "Tool Cards Showcase", workspaceName: "Spirit")
+    let noWorkspaceThread = ThreadItem(title: "Quick Notes", workspaceName: nil)
+    let sampleItems: [ConversationItem] = [
+        .userMessage(UserMessageItem(text: "Build header pill\nSecond line")),
+    ]
+
+    // Empty session never shows the header card, even when a thread is selected
+    #expect(
+        ConversationThreadHeaderInfo.resolve(
+            items: [],
+            selectedThread: workspaceThread,
+            bundle: enBundle
+        ) == nil
+    )
+
+    // Non-empty selected thread shows its title and workspace
+    #expect(
+        ConversationThreadHeaderInfo.resolve(
+            items: sampleItems,
+            selectedThread: workspaceThread,
+            bundle: enBundle
+        ) == ConversationThreadHeaderInfo(title: "Tool Cards Showcase", workspace: "Spirit")
+    )
+
+    // Non-empty thread without workspace falls back to localized No Workspace
+    #expect(
+        ConversationThreadHeaderInfo.resolve(
+            items: sampleItems,
+            selectedThread: noWorkspaceThread,
+            bundle: enBundle
+        ) == ConversationThreadHeaderInfo(title: "Quick Notes", workspace: "No Workspace")
+    )
+
+    // Non-empty draft session uses the first line of the first user prompt
+    #expect(
+        ConversationThreadHeaderInfo.resolve(
+            items: sampleItems,
+            selectedThread: nil,
+            bundle: enBundle
+        ) == ConversationThreadHeaderInfo(title: "Build header pill", workspace: "No Workspace")
+    )
+}

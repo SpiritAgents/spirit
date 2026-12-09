@@ -107,6 +107,11 @@ final class ThreadListStore {
             .sorted { $0.modifiedAt > $1.modifiedAt }
     }
 
+    var selectedThread: ThreadItem? {
+        guard let selectedThreadID else { return nil }
+        return threads.first { $0.id == selectedThreadID }
+    }
+
     func selectThread(_ id: ThreadItem.ID) {
         selectedThreadID = id
     }

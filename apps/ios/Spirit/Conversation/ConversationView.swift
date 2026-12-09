@@ -23,6 +23,13 @@ struct ConversationView: View {
         conversationStore.items(for: threadStore.selectedThreadID)
     }
 
+    private var threadHeaderInfo: ConversationThreadHeaderInfo? {
+        ConversationThreadHeaderInfo.resolve(
+            items: currentItems,
+            selectedThread: threadStore.selectedThread
+        )
+    }
+
     private var currentScopeKey: String {
         threadStore.selectedThreadID?.uuidString ?? "draft"
     }
@@ -117,7 +124,7 @@ struct ConversationView: View {
             }
             .background(Color(.systemBackground).ignoresSafeArea())
             .safeAreaBar(edge: .top, spacing: 0) {
-                HStack {
+                HStack(spacing: 12) {
                     Button {
                         withAnimation(.spring(response: 0.34, dampingFraction: 0.88, blendDuration: 0)) {
                             isSidebarOpen.toggle()
@@ -133,7 +140,23 @@ struct ConversationView: View {
                     .glassEffect(.regular.interactive(), in: .circle)
                     .accessibilityLabel("conversation.toggle_sidebar")
 
-                    Spacer()
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        if let threadHeaderInfo {
+                            ConversationThreadHeaderPill(info: threadHeaderInfo)
+                                .transition(.scale(scale: 0.92).combined(with: .opacity))
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .animation(
+                        .spring(response: 0.32, dampingFraction: 0.86),
+                        value: threadHeaderInfo != nil
+                    )
+
+                    Color.clear
+                        .frame(width: 44, height: 44)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 4)
