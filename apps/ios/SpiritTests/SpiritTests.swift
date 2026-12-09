@@ -163,6 +163,10 @@ func appStringsLocalizedForAllSupportedLocales() throws {
         "process.thought_other",
     ]
 
+    let unspacedCjkLocales: Set<String> = ["zh-Hans", "zh-Hant", "ja"]
+    let cjkBoundaryPattern = #"(?:[\p{Han}\p{Hiragana}\p{Katakana}][ \t]+(?:%(?:\d+\$)?[-+#0]*(?:\d+)?(?:\.\d+)?(?:hh?|ll?|q|L|z|t|j)?[@a-zA-Z]|[\p{Latin}\p{N}])|(?:%(?:\d+\$)?[-+#0]*(?:\d+)?(?:\.\d+)?(?:hh?|ll?|q|L|z|t|j)?[@a-zA-Z]|[\p{Latin}\p{N}])[ \t]+[\p{Han}\p{Hiragana}\p{Katakana}])"#
+    let cjkBoundaryRegex = try NSRegularExpression(pattern: cjkBoundaryPattern)
+
     for localization in expectedLocalizations {
         let path = try #require(
             Bundle.main.path(forResource: localization, ofType: "lproj"),
@@ -172,6 +176,13 @@ func appStringsLocalizedForAllSupportedLocales() throws {
         for key in keys {
             let value = bundle.localizedString(forKey: key, value: "__MISSING__", table: nil)
             #expect(value != "__MISSING__" && value != key, "Missing translation for \(key) in \(localization)")
+            if unspacedCjkLocales.contains(localization) {
+                let range = NSRange(value.startIndex..<value.endIndex, in: value)
+                #expect(
+                    cjkBoundaryRegex.firstMatch(in: value, range: range) == nil,
+                    "Unexpected manual ASCII space at CJK boundary for \(key) in \(localization): \(value)"
+                )
+            }
         }
     }
 }
@@ -770,7 +781,9 @@ func conversationStoreAbortStreamingSettlesItems() async throws {
     #expect(store.isStreaming(for: threadID) == true)
 
     // Allow the demo turn to enter live thought streaming
-    try await Task.sleep(for: .milliseconds(360))
+    for _ in 0..<40 where store.items(for: threadID).count < 2 {
+        try await Task.sleep(for: .milliseconds(50))
+    }
     #expect(store.items(for: threadID).count >= 2)
 
     store.abortStreaming(in: threadID)
