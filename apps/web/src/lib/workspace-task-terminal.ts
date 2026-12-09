@@ -60,6 +60,8 @@ export function createWorkspaceTaskTerminalSession(
   const { container, bridge, onTitleChange, exitedMessage, isResizeSuspended } = options;
 
   let sessionAlive = true;
+  let starting = false;
+  let killRequestedDuringStart = false;
   let activePtyId: string | null = null;
   let settleExit: ((exitCode: number) => void) | undefined;
 
@@ -130,30 +132,42 @@ export function createWorkspaceTaskTerminalSession(
     if (!sessionAlive) {
       throw new Error("task terminal session is disposed");
     }
-    if (activePtyId !== null) {
+    if (starting || activePtyId !== null) {
       throw new Error("task terminal already has a running process");
+    }
+    starting = true;
+    killRequestedDuringStart = false;
+    let created: Awaited<ReturnType<WorkspaceTerminalPtyBridge["ptyCreate"]>>;
+    let shouldKill = false;
+    try {
+      created = await bridge.ptyCreate({
+        cwd: opts.cwd,
+        cols: term.cols,
+        rows: term.rows,
+        file: invocation.file,
+        args: invocation.args,
+        ...(opts.env !== undefined ? { env: opts.env } : {}),
+      });
+    } finally {
+      shouldKill = killRequestedDuringStart;
+      killRequestedDuringStart = false;
+      starting = false;
+    }
+    if (!created.ok) {
+      throw new Error(created.error);
+    }
+    if (!sessionAlive) {
+      void bridge.ptyKill(created.id);
+      throw new Error("task terminal session is disposed");
     }
     const exitPromise = new Promise<number>((resolve) => {
       settleExit = resolve;
     });
-    const created = await bridge.ptyCreate({
-      cwd: opts.cwd,
-      cols: term.cols,
-      rows: term.rows,
-      file: invocation.file,
-      args: invocation.args,
-      ...(opts.env !== undefined ? { env: opts.env } : {}),
-    });
-    if (!created.ok) {
-      settleExit = undefined;
-      throw new Error(created.error);
-    }
-    if (!sessionAlive) {
-      settleExit = undefined;
-      void bridge.ptyKill(created.id);
-      throw new Error("task terminal session is disposed");
-    }
     activePtyId = created.id;
+    if (shouldKill) {
+      void bridge.ptyKill(created.id);
+      return exitPromise;
+    }
     if (opts.echoLine !== undefined) {
       term.write(`${opts.echoLine}\r\n`);
     }
@@ -194,9 +208,11 @@ export function createWorkspaceTaskTerminalSession(
       // the pending start() promise.
       if (activePtyId !== null) {
         void bridge.ptyKill(activePtyId);
+      } else if (starting) {
+        killRequestedDuringStart = true;
       }
     },
-    isRunning: () => activePtyId !== null,
+    isRunning: () => starting || activePtyId !== null,
     dispose,
   };
 }

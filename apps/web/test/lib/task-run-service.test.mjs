@@ -49,8 +49,14 @@ function makeResolvedTask(overrides = {}) {
 }
 
 function createFakeSession() {
+  const writes = [];
   const session = {
-    terminal: {},
+    writes,
+    terminal: {
+      write(data) {
+        writes.push(data);
+      },
+    },
     startInvocations: [],
     respawnInvocations: [],
     cleared: 0,
@@ -58,16 +64,19 @@ function createFakeSession() {
     focused: 0,
     disposed: 0,
     settleFn: null,
+    rejectFn: null,
     start(invocation, opts) {
       session.startInvocations.push({ invocation, opts });
-      return new Promise((resolve) => {
+      return new Promise((resolve, reject) => {
         session.settleFn = resolve;
+        session.rejectFn = reject;
       });
     },
     respawn(invocation, opts) {
       session.respawnInvocations.push({ invocation, opts });
-      return new Promise((resolve) => {
+      return new Promise((resolve, reject) => {
         session.settleFn = resolve;
+        session.rejectFn = reject;
       });
     },
     clear() {
@@ -90,7 +99,14 @@ function createFakeSession() {
     settleExit(code) {
       const settle = session.settleFn;
       session.settleFn = null;
+      session.rejectFn = null;
       settle?.(code);
+    },
+    rejectStart(error) {
+      const reject = session.rejectFn;
+      session.settleFn = null;
+      session.rejectFn = null;
+      reject?.(error);
     },
   };
   return session;
@@ -555,4 +571,76 @@ test("a folderOpen trigger silently skips at the instance limit and never prompt
   const session = state.sessionsByTabId.get(state.tabs[0].id);
   session.settleExit(0);
   await first;
+});
+
+test("start rejection surfaces the error, clears running state, releases the instance slot, and expands silent panels", async () => {
+  const task = makeResolvedTask({
+    promptOnClose: true,
+    presentation: {
+      echo: true,
+      reveal: "silent",
+      focus: false,
+      panel: "shared",
+      clear: false,
+      close: false,
+      preserveTerminalName: false,
+    },
+  });
+  const { state } = setup([task]);
+  const first = runTaskByKey(task.key);
+  await flush();
+  const tab = onlyTaskTab(state);
+  const session = state.sessionsByTabId.get(tab.id);
+
+  assert.equal(state.toolsOpen, false);
+  session.rejectStart(new Error("cwd is not a valid directory"));
+  await first;
+
+  assert.ok(
+    session.writes.some((chunk) => chunk.includes("cwd is not a valid directory")),
+    `expected terminal error write, got: ${JSON.stringify(session.writes)}`,
+  );
+  const after = getTaskTerminal(tab.id);
+  assert.equal(after?.running, false);
+  assert.equal(after?.promptOnClose, false);
+  assert.equal(state.toolsOpen, true);
+
+  // Instance slot was released, so rerunning does not trigger the instance-limit prompt.
+  const second = runTaskByKey(task.key);
+  await flush();
+  assert.equal(getTaskInstanceLimitPrompt(), undefined);
+  assert.equal(session.respawnInvocations.length, 1);
+  session.settleExit(0);
+  await second;
+});
+
+test("start rejection after tab disposal does not write, reject, or reopen silent panels", async () => {
+  const task = makeResolvedTask({
+    promptOnClose: true,
+    presentation: {
+      echo: true,
+      reveal: "silent",
+      focus: false,
+      panel: "shared",
+      clear: false,
+      close: false,
+      preserveTerminalName: false,
+    },
+  });
+  const { state } = setup([task]);
+  const run = runTaskByKey(task.key);
+  await flush();
+  const tab = onlyTaskTab(state);
+  const session = state.sessionsByTabId.get(tab.id);
+
+  state.tabs = [];
+  state.activeTabId = "";
+  disposeTaskTerminal(tab.id);
+  session.rejectStart(new Error("task terminal session is disposed"));
+  await run;
+
+  assert.deepEqual(session.writes, []);
+  assert.equal(getTaskTerminal(tab.id), undefined);
+  assert.equal(state.toolsOpen, false);
+  assert.equal(state.activeTabId, "");
 });

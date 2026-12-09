@@ -282,10 +282,22 @@ class DesktopTaskRunHost implements TaskRunHost {
     if (exitPromise === undefined) {
       return 1;
     }
-    const exitCode = await exitPromise;
-    this.exitByTerminal.delete(handle.terminalId);
-    updateTaskTerminal(handle.terminalId, { running: false, promptOnClose: false });
-    return exitCode;
+    try {
+      return await exitPromise;
+    } catch (err) {
+      const registration = getTaskTerminal(handle.terminalId);
+      if (registration !== undefined) {
+        const message = err instanceof Error ? err.message : String(err);
+        registration.session.terminal.write(`\r\n\x1b[31m[${message}]\x1b[0m\r\n`);
+        return 1;
+      }
+      // The tab was already closed/disposed before start settled; match dispose()'s neutral 0
+      // exit code so silent-reveal tasks do not reopen the panel or re-select the closed tab.
+      return 0;
+    } finally {
+      this.exitByTerminal.delete(handle.terminalId);
+      updateTaskTerminal(handle.terminalId, { running: false, promptOnClose: false });
+    }
   }
 
   async terminate(handle: TaskProcessHandle): Promise<void> {
