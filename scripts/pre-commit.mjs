@@ -114,6 +114,10 @@ function isCliRust(relpath) {
   return relpath.startsWith("apps/cli/") && relpath.endsWith(".rs");
 }
 
+function isIosXcstrings(relpath) {
+  return relpath.startsWith("apps/ios/") && relpath.endsWith(".xcstrings");
+}
+
 const files = stagedFiles();
 if (files.length === 0) {
   process.exit(0);
@@ -123,6 +127,7 @@ const lintTs = files.filter(isLintTs);
 const shouldFormat = files.some((file) => TS_EXTENSIONS.has(extensionOf(file)) || isDoc(file));
 const formattable = shouldFormat ? files.filter(isFormattable) : [];
 const rustFiles = files.filter(isCliRust);
+const iosXcstringsFiles = files.filter(isIosXcstrings);
 
 if (lintTs.length > 0) {
   runTolerantEmpty("pnpm", ["exec", "oxlint", "--deny-warnings", ...lintTs], "No files found to lint");
@@ -134,6 +139,10 @@ if (formattable.length > 0) {
 
 if (rustFiles.length > 0) {
   run("cargo", ["fmt", "-p", "spirit", "--check", "--", ...rustFiles]);
+}
+
+if (iosXcstringsFiles.length > 0) {
+  run("node", [path.join(repoRoot, "scripts/check-ios-cjk-spacing.mjs"), "--staged"]);
 }
 
 run("python3", [path.join(repoRoot, "scripts/check-invisible-unicode.py"), "--staged"]);
