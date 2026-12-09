@@ -36,7 +36,6 @@ impl TuiShell {
                     .todo_items
                     .iter()
                     .map(|item| TodoStripItemView {
-                        id: item.id.clone(),
                         title: item.title.clone(),
                         status: item.status.clone(),
                     })

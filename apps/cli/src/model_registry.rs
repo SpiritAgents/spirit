@@ -30,10 +30,6 @@ impl ModelRef {
     }
 }
 
-pub fn model_refs_equal(a: &ModelRef, b: &ModelRef) -> bool {
-    a.provider_id == b.provider_id && a.name == b.name
-}
-
 pub fn model_ref_key(model_ref: &ModelRef) -> String {
     format!("{}::{}", model_ref.provider_id, model_ref.name)
 }
@@ -263,16 +259,6 @@ impl AppConfig {
         self.providers.iter().find(|entry| entry.id == normalized)
     }
 
-    pub fn find_provider_entry_mut(&mut self, provider_id: &str) -> Option<&mut ProviderEntry> {
-        let normalized = provider_id.trim();
-        if normalized.is_empty() {
-            return None;
-        }
-        self.providers
-            .iter_mut()
-            .find(|entry| entry.id == normalized)
-    }
-
     pub fn find_model_entry_in_provider<'a>(
         provider: &'a ProviderEntry,
         name: &str,
@@ -300,18 +286,6 @@ impl AppConfig {
         refs
     }
 
-    pub fn first_model_ref(&self) -> ModelRef {
-        for provider in &self.providers {
-            if let Some(model) = provider.models.first() {
-                return ModelRef {
-                    provider_id: provider.id.clone(),
-                    name: model.name.clone(),
-                };
-            }
-        }
-        ModelRef::empty()
-    }
-
     pub fn find_model_refs_by_name(&self, name: &str) -> Vec<ModelRef> {
         let normalized = name.trim();
         if normalized.is_empty() {
@@ -329,10 +303,6 @@ impl AppConfig {
             }
         }
         refs
-    }
-
-    pub fn has_model_name(&self, name: &str) -> bool {
-        !self.find_model_refs_by_name(name).is_empty()
     }
 
     pub fn parse_model_ref_selector(&self, selector: &str) -> Result<ModelRef, String> {
@@ -374,15 +344,6 @@ impl AppConfig {
         }
     }
 
-    pub fn find_model_ref_by_name(&self, name: &str) -> Option<ModelRef> {
-        let matches = self.find_model_refs_by_name(name);
-        if matches.len() == 1 {
-            Some(matches[0].clone())
-        } else {
-            None
-        }
-    }
-
     pub fn has_model_in_provider(&self, provider_id: &str, name: &str) -> bool {
         let Some(provider) = self.find_provider_entry(provider_id) else {
             return false;
@@ -399,34 +360,6 @@ impl AppConfig {
 
     pub fn has_sendable_active_model(&self) -> bool {
         self.model_ref_exists(&self.active_model)
-    }
-}
-
-pub fn make_test_app_config_with_models(
-    provider_id: &str,
-    model_names: &[&str],
-    active_name: &str,
-) -> AppConfig {
-    AppConfig {
-        providers: vec![ProviderEntry {
-            id: provider_id.to_string(),
-            extension_id: Some(format!("built-in/{provider_id}")),
-            provider: Some(provider_id.to_string()),
-            config: Some(Map::new()),
-            models: model_names
-                .iter()
-                .map(|name| ModelEntry {
-                    name: (*name).to_string(),
-                    ..ModelEntry::default()
-                })
-                .collect(),
-            ..ProviderEntry::default()
-        }],
-        active_model: ModelRef {
-            provider_id: provider_id.to_string(),
-            name: active_name.to_string(),
-        },
-        ..AppConfig::default()
     }
 }
 

@@ -141,7 +141,3 @@ impl RelativeTimeEngine {
         }
     }
 }
-
-pub fn format_relative_time(unix_ms: u128, now_ms: u128, locale: &str) -> String {
-    RelativeTimeEngine::new(locale).format(unix_ms, now_ms)
-}

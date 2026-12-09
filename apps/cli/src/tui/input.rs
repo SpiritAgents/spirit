@@ -122,10 +122,6 @@ impl InputState {
 use super::*;
 
 impl TuiShell {
-    pub fn is_slash_mode_active(&self) -> bool {
-        self.current_slash_query().is_some()
-    }
-
     pub fn is_file_reference_mode_active(&self) -> bool {
         self.current_file_reference_query().is_some()
     }
@@ -134,16 +130,8 @@ impl TuiShell {
         self.current_input_suggestion_kind().is_some()
     }
 
-    pub fn is_shell_mode_active(&self) -> bool {
-        self.input.shell_mode_active
-    }
-
     pub fn input_mode(&self) -> MainInputMode {
         self.input.mode
-    }
-
-    pub fn is_plan_mode_active(&self) -> bool {
-        matches!(self.input.mode, MainInputMode::Plan)
     }
 
     pub fn set_input_mode(&mut self, mode: MainInputMode) {

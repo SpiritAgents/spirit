@@ -136,7 +136,6 @@ fn build_text_field(
     help: String,
     placeholder: String,
     value: String,
-    mask: bool,
 ) -> BottomFormFieldView {
     let cursor = value.chars().count();
     BottomFormFieldView {
@@ -146,7 +145,6 @@ fn build_text_field(
             value,
             placeholder,
             cursor,
-            mask,
             disabled: false,
         },
     }
@@ -409,14 +407,8 @@ fn rebuild_model_add_fields(
                     },
                 }
             }
-            ConnectFormFieldKind::Secret => build_text_field(
-                field.label.clone(),
-                help,
-                placeholder,
-                value_as_display_string(current),
-                true,
-            ),
-            ConnectFormFieldKind::String
+            ConnectFormFieldKind::Secret
+            | ConnectFormFieldKind::String
             | ConnectFormFieldKind::Number
             | ConnectFormFieldKind::Url
             | ConnectFormFieldKind::Text => build_text_field(
@@ -424,7 +416,6 @@ fn rebuild_model_add_fields(
                 help,
                 placeholder,
                 value_as_display_string(current),
-                false,
             ),
         };
         next_fields.push(view);
@@ -442,7 +433,6 @@ fn rebuild_model_add_fields(
             String::new(),
             t!("form.model.field.model_name.placeholder").into_owned(),
             manual_model_name.clone(),
-            false,
         ));
         next_bindings.push(ModelAddFieldBinding::ManualModelName);
 
@@ -451,7 +441,6 @@ fn rebuild_model_add_fields(
             t!("form.model.field.context_length.help").into_owned(),
             t!("form.model.field.context_length.placeholder").into_owned(),
             manual_context_length.clone(),
-            false,
         ));
         next_bindings.push(ModelAddFieldBinding::ManualContextLength);
     }
@@ -754,10 +743,7 @@ pub(crate) fn new_provider_auth_form(
     step: Option<&ProviderAuthorizationStep>,
 ) -> BottomFormView {
     let mut form = BottomFormView {
-        kind: BottomFormKind::ProviderAuth {
-            session_id,
-            provider_display_name: provider_display_name.clone(),
-        },
+        kind: BottomFormKind::ProviderAuth { session_id },
         title: format!(
             "{} · {}",
             t!("form.model.auth.title"),

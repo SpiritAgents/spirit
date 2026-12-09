@@ -138,16 +138,6 @@ impl InlineRecreate for Terminal<InlineBackend> {
     }
 }
 
-impl InlineRecreate for Terminal<CrosstermBackend<io::Stdout>> {
-    fn recreate_inline_at_row(&mut self, _y: u16, _height: u16) -> Result<()> {
-        Ok(())
-    }
-
-    fn set_inline_height(&mut self, _y: u16, _old_height: u16, _new_height: u16) -> Result<()> {
-        Ok(())
-    }
-}
-
 /// ratatui `resize` on horizontal shrink clears the screen and sets the inline origin to y=0 (#2355).
 /// We cannot push the viewport back with `insert_before` — that inserts blank lines and separates
 /// the fragments from the new frame. Only called when the width shrinks: rebuild at the original y

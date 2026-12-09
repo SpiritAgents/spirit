@@ -109,16 +109,6 @@ impl ArchivedLlmMessage {
             })
             .collect::<String>()
     }
-
-    pub fn image_paths(&self) -> Vec<String> {
-        self.content
-            .iter()
-            .filter_map(|part| match part {
-                LlmContentPart::Image { path } => Some(path.clone()),
-                LlmContentPart::Text { .. } => None,
-            })
-            .collect()
-    }
 }
 
 impl<'de> Deserialize<'de> for ArchivedLlmMessage {

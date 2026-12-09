@@ -7,13 +7,8 @@ impl TuiShell {
     /// without blocking the outer TUI event loop.
     pub fn run_deferred_session_start(&mut self) -> Result<()> {
         self.runtime.set_interactive_workspace_trust(true);
-        let source = if self.runtime.session().llm_history().is_empty() {
-            "startup"
-        } else {
-            "resume"
-        };
         self.runtime
-            .start_session_start(source)
+            .start_session_start("startup")
             .context(t!("tui.workspace_trust.session_start_failed").into_owned())?;
         self.sync_workspace_capability_trust_prompt();
         Ok(())

@@ -1,9 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-use crate::{llm_types::LlmMessage, mcp::spirit_data_dir, ports::ArchivedLlmMessage};
-
-pub const PLANS_DIR_NAME: &str = "plans";
+use crate::ports::ArchivedLlmMessage;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -27,10 +25,6 @@ pub(crate) fn bootstrap_plan_metadata() -> PlanMetadata {
         agent_mode: "agent".to_string(),
         plan_mode: false,
     }
-}
-
-pub fn user_plans_dir() -> PathBuf {
-    spirit_data_dir().join(PLANS_DIR_NAME)
 }
 
 impl PlanMetadata {
@@ -57,18 +51,6 @@ pub fn plan_metadata_snapshot(agent_mode: &str, active_plan_path: Option<&Path>)
     }
 }
 
-pub fn extract_active_plan_path_from_llm_history(history: &[LlmMessage]) -> Option<PathBuf> {
-    for message in history.iter().rev() {
-        if message.role != "tool" && message.role != "assistant" {
-            continue;
-        }
-        if let Some(path) = parse_create_plan_path_from_tool_output(&message.content) {
-            return Some(PathBuf::from(path));
-        }
-    }
-    None
-}
-
 pub fn parse_create_plan_path_from_tool_output(output: &str) -> Option<String> {
     output
         .lines()
@@ -91,32 +73,4 @@ pub fn extract_active_plan_path_from_archived_llm_history(
         }
     }
     None
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn llm_tool_message(content: &str) -> LlmMessage {
-        LlmMessage {
-            role: "tool",
-            content: content.to_string(),
-            image_paths: Vec::new(),
-            tool_call_id: Some("call-1".to_string()),
-            tool_calls: None,
-            provider_state: None,
-        }
-    }
-
-    #[test]
-    fn extract_active_plan_path_from_llm_history_reads_last_create_plan() {
-        let history = vec![
-            llm_tool_message("[plan]\npath: /tmp/first.md\naction: create_plan"),
-            llm_tool_message("[plan]\npath: /tmp/second.md\naction: create_plan"),
-        ];
-        assert_eq!(
-            extract_active_plan_path_from_llm_history(&history),
-            Some(PathBuf::from("/tmp/second.md"))
-        );
-    }
 }

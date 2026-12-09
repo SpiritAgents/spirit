@@ -33,7 +33,6 @@ impl TuiShell {
             session_id: summary.session_id.clone(),
             title: summary.title.clone(),
             status: summary.status,
-            updated_at_unix_ms: summary.updated_at_unix_ms,
             latest_message: summary.latest_message.clone(),
         }
     }

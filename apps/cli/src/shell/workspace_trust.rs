@@ -5,10 +5,7 @@ use crate::{
         WorkspaceCapabilityTrustDecision, WorkspaceCapabilityTrustHookEntry,
         WorkspaceCapabilityTrustRequest,
     },
-    view::{
-        BottomFormFieldEditorView, BottomFormFieldView, BottomFormKind, BottomFormView,
-        WorkspaceCapabilityTrustHookView,
-    },
+    view::{BottomFormFieldEditorView, BottomFormFieldView, BottomFormKind, BottomFormView},
 };
 
 pub(crate) const OPTION_COUNT: usize = 3;
@@ -57,15 +54,6 @@ pub(crate) fn new_form(
         kind: BottomFormKind::WorkspaceCapabilityTrust {
             request_id: request_id.into(),
             hash_changed: request.hash_changed,
-            hooks: request
-                .hooks
-                .iter()
-                .map(|hook| WorkspaceCapabilityTrustHookView {
-                    event: hook.event.clone(),
-                    command: hook.command.clone(),
-                    resolved_path: hook.resolved_path.clone(),
-                })
-                .collect(),
             selected_row: 0,
         },
         title: t!("form.workspace_trust.title").into_owned(),

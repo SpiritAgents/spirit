@@ -2,7 +2,7 @@
 
 use std::{collections::VecDeque, mem};
 
-use ratatui::{layout::Alignment, text::StyledGrapheme};
+use ratatui::text::StyledGrapheme;
 use unicode_width::UnicodeWidthStr;
 
 #[inline]
@@ -20,22 +20,17 @@ pub trait LineComposer<'a> {
 
 pub struct WrappedLine<'lend, 'text> {
     pub line: &'lend [StyledGrapheme<'text>],
-    #[allow(dead_code)]
-    pub width: u16,
-    #[allow(dead_code)]
-    pub alignment: Alignment,
 }
 
 #[derive(Debug, Default, Clone)]
 pub struct WordWrapper<'a, O, I>
 where
-    O: Iterator<Item = (I, Alignment)>,
+    O: Iterator<Item = I>,
     I: Iterator<Item = StyledGrapheme<'a>>,
 {
     input_lines: O,
     max_line_width: u16,
     wrapped_lines: VecDeque<Vec<StyledGrapheme<'a>>>,
-    current_alignment: Alignment,
     current_line: Vec<StyledGrapheme<'a>>,
     trim: bool,
     pending_word: Vec<StyledGrapheme<'a>>,
@@ -45,7 +40,7 @@ where
 
 impl<'a, O, I> WordWrapper<'a, O, I>
 where
-    O: Iterator<Item = (I, Alignment)>,
+    O: Iterator<Item = I>,
     I: Iterator<Item = StyledGrapheme<'a>>,
 {
     pub const fn new(lines: O, max_line_width: u16, trim: bool) -> Self {
@@ -53,7 +48,6 @@ where
             input_lines: lines,
             max_line_width,
             wrapped_lines: VecDeque::new(),
-            current_alignment: Alignment::Left,
             current_line: vec![],
             trim,
             pending_word: Vec::new(),
@@ -175,7 +169,7 @@ where
 
 impl<'a, O, I> LineComposer<'a> for WordWrapper<'a, O, I>
 where
-    O: Iterator<Item = (I, Alignment)>,
+    O: Iterator<Item = I>,
     I: Iterator<Item = StyledGrapheme<'a>>,
 {
     fn next_line<'lend>(&'lend mut self) -> Option<WrappedLine<'lend, 'a>> {
@@ -185,21 +179,13 @@ where
 
         loop {
             if let Some(line) = self.wrapped_lines.pop_front() {
-                let line_width = line
-                    .iter()
-                    .map(|grapheme| grapheme.symbol.width() as u16)
-                    .sum();
-
                 self.replace_current_line(line);
                 return Some(WrappedLine {
                     line: &self.current_line,
-                    width: line_width,
-                    alignment: self.current_alignment,
                 });
             }
 
-            let (line_symbols, line_alignment) = self.input_lines.next()?;
-            self.current_alignment = line_alignment;
+            let line_symbols = self.input_lines.next()?;
             self.process_input(line_symbols);
         }
     }
