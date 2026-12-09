@@ -474,6 +474,7 @@ export function ComposerSurface({
       loopChipLabel={labels.loopChip}
       agentMode={agentMode}
       planChipLabel={labels.planChip}
+      workspacePlanChipLabel={labels.workspacePlanChip}
       askChipLabel={labels.askChip}
       extraPlugins={extraPlugins}
       compactSingleLine={isSingleLinePill}

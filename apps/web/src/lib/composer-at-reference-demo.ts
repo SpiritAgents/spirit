@@ -67,6 +67,8 @@ export function buildAtReferenceMenuItems(input: {
   sessions: readonly AtReferenceSessionCandidate[];
   /** Absolute path of the session Plan file; surfaced as a dedicated row for the user. */
   planPath?: string | null;
+  /** Localized display label for the Plan row, matched alongside "plan" when filtering. */
+  planLabel?: string;
 }): AtReferenceMenuItem[] {
   const needle = atReferenceNeedle(input.rawQuery);
   const matchedSessions = filterSessionCandidatesByNeedle(input.sessions, needle).map(
@@ -103,5 +105,14 @@ export function buildAtReferenceMenuItems(input: {
       ? { kind: "plan", path: planPath }
       : { kind: "file", path },
   );
+  const localizedPlanNeedle = input.planLabel?.trim().toLowerCase() ?? "";
+  const planMatchesNeedle =
+    Boolean(planPath) &&
+    ("plan".includes(needle) ||
+      (localizedPlanNeedle.length > 0 && localizedPlanNeedle.includes(needle)));
+  const alreadyHasPlan = files.some((item) => item.kind === "plan");
+  if (planPath && planMatchesNeedle && !alreadyHasPlan) {
+    return [{ kind: "plan", path: planPath }, ...files, ...matchedSessions];
+  }
   return [...files, ...matchedSessions];
 }

@@ -81,7 +81,7 @@ export function WorkspaceFileReferenceMenu({
                 <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
                   <ListTodo className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
                   <span className={cn("min-w-0 truncate", DESKTOP_OVERLAY_LIST_ITEM_PRIMARY)}>
-                    Plan
+                    {t("workspace.plan")}
                   </span>
                 </div>
               ) : (

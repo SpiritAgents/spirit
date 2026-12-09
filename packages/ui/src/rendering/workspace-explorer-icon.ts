@@ -89,13 +89,16 @@ export function workspaceExplorerIcon(name: string, kind: WorkspaceExplorerEntry
 }
 
 /** Resolves the icon when the files tool tab has a tabTitle; returns undefined when there is no title. */
-export function resolveWorkspaceFilesTabIcon(tabTitle: string | undefined): LucideIcon | undefined {
+export function resolveWorkspaceFilesTabIcon(
+  tabTitle: string | undefined,
+  options?: { isPlan?: boolean },
+): LucideIcon | undefined {
+  if (options?.isPlan) {
+    return ListTodo;
+  }
   const title = tabTitle?.trim();
   if (!title) {
     return undefined;
-  }
-  if (title === "Plan") {
-    return ListTodo;
   }
   return workspaceExplorerIcon(title, "file");
 }

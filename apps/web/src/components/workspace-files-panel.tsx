@@ -1224,7 +1224,7 @@ export function WorkspaceFilesPanel({
           >
             <span className="inline-block size-3.5 shrink-0" aria-hidden />
             <ListTodo className="size-3.5 shrink-0 opacity-70" aria-hidden strokeWidth={1.75} />
-            <span className="min-w-0 truncate">Plan</span>
+            <span className="min-w-0 truncate">{t("workspace.plan")}</span>
           </button>
         </RovingFocusItem>
       </li>

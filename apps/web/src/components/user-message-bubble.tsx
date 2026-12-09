@@ -123,6 +123,7 @@ function WorkspaceFileCard({
   path: string;
   navigateMeta?: ComposerChipNavigateMeta;
 }) {
+  const { t } = useTranslation();
   const normalized = path.replace(/\\/gu, "/");
   const isPlan = navigateMeta?.isPlan === true;
   const presentation = resolveWorkspaceFileChipPresentation(normalized);
@@ -154,7 +155,7 @@ function WorkspaceFileCard({
           className={cn("shrink-0", presentation.iconClass)}
         />
       )}
-      <ChipLabel>{isPlan ? "Plan" : workspaceFileBasename(normalized)}</ChipLabel>
+      <ChipLabel>{isPlan ? t("workspace.plan") : workspaceFileBasename(normalized)}</ChipLabel>
     </NavigableChipShell>
   );
 }

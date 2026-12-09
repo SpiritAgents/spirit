@@ -18,6 +18,7 @@ import { SessionReferenceChip } from "./session-reference-chip.js";
 
 type SpiritChipDecoratorLabels = {
   planLabel?: string;
+  workspacePlanLabel?: string;
   askLabel?: string;
   debugLabel?: string;
   loopLabel?: string;
@@ -49,6 +50,7 @@ export function SpiritChipDecorator({
           path={payload.path}
           sourceTabId={payload.sourceTabId}
           isPlan={payload.isPlan}
+          planLabel={labels.workspacePlanLabel}
         />
       );
     case "sessionReference":

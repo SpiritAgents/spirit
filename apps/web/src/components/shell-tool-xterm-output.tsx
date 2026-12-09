@@ -336,7 +336,7 @@ export function ShellToolXtermOutput({
         ref={hostRef}
         className={cn("shell-tool-xterm w-full min-w-0 overflow-hidden", className)}
         style={{ maxHeight: SHELL_TOOL_XTERM_MAX_HEIGHT_PX }}
-        aria-label="Shell output"
+        aria-label={t("tool.shellOutput")}
       />
       {quoteMenuEnabled ? (
         <TextSelectionActionMenu

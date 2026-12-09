@@ -23,7 +23,8 @@
     "expand": "Développer",
     "collapse": "Réduire",
     "create": "Créer",
-    "justNow": "À l’instant"
+    "justNow": "À l’instant",
+    "beta": "Bêta"
   },
   "onboarding": {
     "welcomeTitle": "{{product.name}}",
@@ -622,6 +623,7 @@
     "sideChat": "Discussion latérale",
     "splitRight": "Diviser à droite",
     "splitDown": "Diviser en bas",
+    "resizeSplitIntersection": "Redimensionner l'intersection de séparation",
     "closePane": "Fermer",
     "conversationPaneMenu": "Menu du volet de conversation",
     "compactionDemo": "Démo UI de compaction de contexte",
@@ -699,6 +701,7 @@
     "hookFallback": "Un Hook a demandé une approbation pour {{tool}}."
   },
   "workspace": {
+    "plan": "Plan",
     "planNotCreated": "Le plan n'a pas encore été créé.",
     "unsavedChangesIndicator": "Modifications non sauvegardées",
     "markdownPreview": "Aperçu Markdown",
@@ -1100,6 +1103,7 @@
     "videoGenFailed": "Échec de la génération vidéo",
     "videoGenComplete": "Génération vidéo terminée",
     "commandPrefix": "Commande :",
+    "shellOutput": "Sortie du shell",
     "shellOutputEmpty": "(pas de sortie)",
     "shellTerminate": "Terminer la commande",
     "shellOutputTruncated": "La sortie a été tronquée.",

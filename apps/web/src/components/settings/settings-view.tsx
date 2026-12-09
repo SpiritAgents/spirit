@@ -120,7 +120,7 @@ export function SettingsView({
             tab !== "tab" ? (
               <h1 className={cn("mb-6 flex items-center gap-2", DESKTOP_PAGE_TITLE_CLASS)}>
                 {t(settingsPageTitleKey[tab])}
-                {tab === "dreams" ? <Badge variant="outline">Beta</Badge> : null}
+                {tab === "dreams" ? <Badge variant="outline">{t("common.beta")}</Badge> : null}
               </h1>
             ) : null}
 

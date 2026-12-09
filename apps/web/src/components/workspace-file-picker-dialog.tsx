@@ -161,8 +161,14 @@ export function WorkspaceFilePickerDialog({
     onOpenPlan?.();
   };
 
+  const planLabel = t("workspace.plan");
   const planNeedle = trimmedQuery.toLowerCase();
-  const showPlan = Boolean(onOpenPlan && (planNeedle === "" || "plan".includes(planNeedle)));
+  const showPlan = Boolean(
+    onOpenPlan &&
+    (planNeedle === "" ||
+      "plan".includes(planNeedle) ||
+      planLabel.toLowerCase().includes(planNeedle)),
+  );
   const recentFileKeys = new Set(recentFiles.map((path) => path.toLowerCase()));
   const firstNonRecentIndex = suggestions.findIndex(
     (path) => !recentFileKeys.has(path.toLowerCase()),
@@ -251,7 +257,7 @@ export function WorkspaceFilePickerDialog({
                   DESKTOP_COMMAND_PALETTE_ITEM_TONE,
                 )}
               >
-                Plan
+                {planLabel}
               </span>
             </CommandItem>
           ) : null}

@@ -23,7 +23,8 @@
     "expand": "펼치기",
     "collapse": "접기",
     "create": "만들기",
-    "justNow": "방금"
+    "justNow": "방금",
+    "beta": "베타"
   },
   "onboarding": {
     "welcomeTitle": "{{product.name}}",
@@ -622,6 +623,7 @@
     "sideChat": "사이드 채팅",
     "splitRight": "오른쪽으로 분할",
     "splitDown": "아래로 분할",
+    "resizeSplitIntersection": "분할 교차점 크기 조정",
     "closePane": "닫기",
     "conversationPaneMenu": "대화창 메뉴",
     "compactionDemo": "Context Compaction UI 데모",
@@ -699,6 +701,7 @@
     "hookFallback": "훅이 {{tool}} 승인을 요청했습니다."
   },
   "workspace": {
+    "plan": "계획",
     "planNotCreated": "계획이 아직 생성되지 않았습니다.",
     "unsavedChangesIndicator": "저장되지 않은 변경 사항",
     "markdownPreview": "Markdown 미리보기",
@@ -1100,6 +1103,7 @@
     "videoGenFailed": "비디오 생성 실패",
     "videoGenComplete": "비디오 생성 완료",
     "commandPrefix": "명령:",
+    "shellOutput": "셸 출력",
     "shellOutputEmpty": "(출력 없음)",
     "shellTerminate": "명령 종료",
     "shellOutputTruncated": "출력이 잘렸습니다.",

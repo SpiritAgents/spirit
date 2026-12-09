@@ -110,7 +110,7 @@ type LoadedDoc =
       mimeType: string;
     }
   | { status: "error"; message: string; readOnly: boolean; title: string; subtitle: string }
-  | { status: "empty"; message: string; readOnly: boolean; title: string; subtitle: string };
+  | { status: "empty"; readOnly: boolean; title: string; subtitle: string };
 
 function describeError(error: unknown): string {
   if (error instanceof Error) {
@@ -415,6 +415,8 @@ export type WorkspaceFilesTabProps = {
   ) => void;
   /** Currently open workspace-relative path; undefined when no workspace file is selected */
   onFilesWorkspacePathChange?: (relativePath: string | undefined) => void;
+  /** Whether the tab currently displays the session Plan document */
+  onFilesPlanChange?: (isPlan: boolean) => void;
   onFilesViewModeChange?: (viewMode: WorkspaceEditorViewMode) => void;
   onFileSnippetAddToThread?: (attachment: FileSnippetAttachment) => void;
   onWorkspaceFileAddToThread?: (relativePath: string) => void;
@@ -454,6 +456,7 @@ export function WorkspaceFilesTab({
   onOpenWorkspaceFile,
   onOpenWorkspaceFileInNewTab,
   onFilesWorkspacePathChange,
+  onFilesPlanChange,
   onFilesViewModeChange,
   onFileSnippetAddToThread,
   onWorkspaceFileAddToThread,
@@ -463,6 +466,7 @@ export function WorkspaceFilesTab({
   codeCompletionEnabled = true,
 }: WorkspaceFilesTabProps) {
   const { t } = useTranslation();
+  const planLabel = t("workspace.plan");
   const { api } = useHostApi();
   const parentMarkdownLinkClick = useWorkspaceMarkdownLinkClick();
   type MonacoEditor = Monaco.editor.IStandaloneCodeEditor;
@@ -503,11 +507,13 @@ export function WorkspaceFilesTab({
   const onTitleChangeRef = useRef(onTitleChange);
   const onDirtyChangeRef = useRef(onDirtyChange);
   const onFilesWorkspacePathChangeRef = useRef(onFilesWorkspacePathChange);
+  const onFilesPlanChangeRef = useRef(onFilesPlanChange);
   const onFilesViewModeChangeRef = useRef(onFilesViewModeChange);
   useLayoutEffect(() => {
     onTitleChangeRef.current = onTitleChange;
     onDirtyChangeRef.current = onDirtyChange;
     onFilesWorkspacePathChangeRef.current = onFilesWorkspacePathChange;
+    onFilesPlanChangeRef.current = onFilesPlanChange;
     onFilesViewModeChangeRef.current = onFilesViewModeChange;
   });
   const prevSelectedEntryRef = useRef(selectedEntry);
@@ -627,20 +633,24 @@ export function WorkspaceFilesTab({
       if (prev !== null) {
         onTitleChangeRef.current?.(undefined);
         onFilesWorkspacePathChangeRef.current?.(undefined);
+        onFilesPlanChangeRef.current?.(false);
       }
     } else if (selectedEntry.kind === "plan") {
-      onTitleChangeRef.current?.("Plan");
+      onTitleChangeRef.current?.(planLabel);
       onFilesWorkspacePathChangeRef.current?.(undefined);
+      onFilesPlanChangeRef.current?.(true);
     } else if (selectedEntry.kind === "external") {
       onTitleChangeRef.current?.(pathBasename(selectedEntry.absolutePath));
       onFilesWorkspacePathChangeRef.current?.(undefined);
+      onFilesPlanChangeRef.current?.(false);
     } else {
       onTitleChangeRef.current?.(pathBasename(selectedEntry.relativePath));
       onFilesWorkspacePathChangeRef.current?.(
         normalizeWorkspaceEntryRel(selectedEntry.relativePath),
       );
+      onFilesPlanChangeRef.current?.(false);
     }
-  }, [selectedEntry]);
+  }, [planLabel, selectedEntry]);
 
   const selectedPath =
     selectedEntry?.kind === "plan"
@@ -651,14 +661,14 @@ export function WorkspaceFilesTab({
           ? selectedEntry.absolutePath
           : "";
   const headerTitle =
-    doc?.title ??
-    (selectedEntry?.kind === "plan"
-      ? "Plan"
-      : selectedEntry?.kind === "workspace"
-        ? pathBasename(selectedEntry.relativePath)
-        : selectedEntry?.kind === "external"
-          ? pathBasename(selectedEntry.absolutePath)
-          : "");
+    selectedEntry?.kind === "plan"
+      ? planLabel
+      : (doc?.title ??
+        (selectedEntry?.kind === "workspace"
+          ? pathBasename(selectedEntry.relativePath)
+          : selectedEntry?.kind === "external"
+            ? pathBasename(selectedEntry.absolutePath)
+            : ""));
   const headerSubtitle = doc?.subtitle ?? selectedPath;
   const isMarkdownDocument = Boolean(selectedPath && isMarkdownPath(selectedPath));
   const markdownPreviewImageBaseDir = useMemo(
@@ -818,9 +828,8 @@ export function WorkspaceFilesTab({
         setSavedText("");
         setDoc({
           status: "empty",
-          message: t("workspace.planNotCreated"),
           readOnly: true,
-          title: "Plan",
+          title: planLabel,
           subtitle: plan.path,
         });
       } else {
@@ -830,7 +839,7 @@ export function WorkspaceFilesTab({
           status: "ready",
           text: plan.content ?? "",
           readOnly: true,
-          title: "Plan",
+          title: planLabel,
           subtitle: plan.path,
         });
       }
@@ -1358,7 +1367,7 @@ export function WorkspaceFilesTab({
                 <p className="p-2 text-xs text-destructive/90">{doc.message}</p>
               ) : doc?.status === "empty" ? (
                 <div className="flex h-full items-center justify-center p-4 text-center text-xs leading-relaxed text-muted-foreground">
-                  {doc.message}
+                  {t("workspace.planNotCreated")}
                 </div>
               ) : doc?.status === "binary" ? (
                 <div className="flex h-full items-center justify-center p-4 text-center text-xs leading-relaxed text-muted-foreground">

@@ -7,6 +7,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
+import { useTranslation } from "react-i18next";
 import {
   junctionResizeCursor,
   resizeCursor,
@@ -214,6 +215,7 @@ function SplitJunctionHandle({
   onHighlight: (splitIds: Iterable<string> | null) => void;
   onDragEnd: () => void;
 }) {
+  const { t } = useTranslation();
   const draggingRef = useRef(false);
   const dragCursor = useDragResizeCursor();
   const cursorAt = useCallback((element: HTMLDivElement, clientX: number, clientY: number) => {
@@ -269,7 +271,7 @@ function SplitJunctionHandle({
   return (
     <div
       role="separator"
-      aria-label="Resize split intersection"
+      aria-label={t("app.resizeSplitIntersection")}
       className={cn(
         "absolute z-30 touch-none select-none",
         "before:absolute before:-inset-2 before:content-['']",

@@ -23,7 +23,8 @@
     "expand": "展開",
     "collapse": "折りたたむ",
     "create": "作成",
-    "justNow": "たった今"
+    "justNow": "たった今",
+    "beta": "ベータ"
   },
   "onboarding": {
     "welcomeTitle": "{{product.name}}",
@@ -622,6 +623,7 @@
     "sideChat": "サイドチャット",
     "splitRight": "右に分割",
     "splitDown": "下に分割",
+    "resizeSplitIntersection": "分割の交点をリサイズ",
     "closePane": "閉じる",
     "conversationPaneMenu": "会話ペインメニュー",
     "compactionDemo": "Context Compaction UI デモ",
@@ -699,6 +701,7 @@
     "hookFallback": "フックが{{tool}}の承認を要求しました。"
   },
   "workspace": {
+    "plan": "計画",
     "planNotCreated": "計画はまだ作成されていません。",
     "unsavedChangesIndicator": "未保存の変更",
     "markdownPreview": "Markdown プレビュー",
@@ -1100,6 +1103,7 @@
     "videoGenFailed": "動画生成に失敗しました",
     "videoGenComplete": "動画生成が完了しました",
     "commandPrefix": "コマンド:",
+    "shellOutput": "シェル出力",
     "shellOutputEmpty": "(出力なし)",
     "shellTerminate": "コマンドを終了",
     "shellOutputTruncated": "出力が切り捨てられました。",

@@ -17,6 +17,7 @@ export type ComposerLabels = {
   sendEnterKeyAriaLabel: string;
   loopChip: string;
   planChip: string;
+  workspacePlanChip: string;
   askChip: string;
   addContext: string;
   files: string;
@@ -52,6 +53,7 @@ export function buildComposerLabels(t: LabelTranslator): ComposerLabels {
     sendEnterKeyAriaLabel: t("composer.sendEnterKey"),
     loopChip: t("composer.loopChipLabel"),
     planChip: t("composer.planChipLabel"),
+    workspacePlanChip: t("workspace.plan"),
     askChip: t("composer.askChipLabel"),
     addContext: t("composer.addContext"),
     files: t("composer.files"),
