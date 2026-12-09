@@ -295,7 +295,6 @@ type WorkspaceSessionGroupCollapsibleProps = {
   isSessionSelected(sessionId: string): boolean;
   onOpenChange(open: boolean): void;
   onSelectSession(sessionId: string): void;
-  onTogglePinSession?(session: SessionListItem): void;
   onLoadMore(): void;
   onNewThreadInWorkspace?: (workspaceRoot: string) => void;
   newThreadBusy?: boolean;
@@ -416,7 +415,6 @@ const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGroupColl
   isSessionSelected,
   onOpenChange,
   onSelectSession,
-  onTogglePinSession,
   onLoadMore,
   onNewThreadInWorkspace,
   newThreadBusy = false,
@@ -599,9 +597,7 @@ const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGroupColl
                     selected={isSessionSelected(session.sessionId)}
                     disabled={disabled}
                     translucency={translucency}
-                    pinned={typeof session.pinnedAtUnixMs === "number"}
                     onSelectSession={onSelectSession}
-                    onTogglePin={onTogglePinSession ? () => onTogglePinSession(session) : undefined}
                     renaming={renamingSessionId === session.sessionId}
                     renameValue={renamingSessionId === session.sessionId ? renameValue : undefined}
                     onRenameValueChange={onRenameValueChange}
@@ -692,9 +688,7 @@ type SessionListRowProps = {
   selected: boolean;
   disabled?: boolean;
   translucency?: boolean;
-  pinned?: boolean;
   onSelectSession(sessionId: string): void;
-  onTogglePin?: () => void;
   renaming?: boolean;
   renameValue?: string;
   onRenameValueChange?: (value: string) => void;
@@ -714,9 +708,7 @@ const SessionListRow = memo(function SessionListRow({
   selected,
   disabled,
   translucency,
-  pinned = false,
   onSelectSession,
-  onTogglePin,
   renaming = false,
   renameValue = "",
   onRenameValueChange,
@@ -729,12 +721,9 @@ const SessionListRow = memo(function SessionListRow({
   const gitTooltipContext = useOptionalSessionListGitTooltipContext();
   const renameInputRef = useRef<HTMLInputElement>(null);
   const skipBlurCommitRef = useRef(false);
-  const [sessionRowHovered, setSessionRowHovered] = useState(false);
-  const [pinTooltipAnchorLocked, setPinTooltipAnchorLocked] = useState(false);
   const sessionDragEnabled = Boolean(split) && !disabled && !isBusy && !renaming;
   const hasIndicator = (isBusy && !isBlocked) || (!selected && (isBlocked || showCompletedUnseen));
   const showGitTooltip = Boolean(gitBranch?.trim()) && gitTooltipContext !== null;
-  const pinToggleLabel = pinned ? t("threadSidebar.unpinThread") : t("threadSidebar.pinThread");
 
   useLayoutEffect(() => {
     if (!renaming) {
@@ -752,8 +741,8 @@ const SessionListRow = memo(function SessionListRow({
   }, [renaming]);
 
   const rowClassName = cn(
-    "group flex w-full min-w-0 items-center overflow-hidden rounded-md text-left text-sm outline-none",
-    "has-[[data-sidebar-row-primary]:focus-visible]:ring-2 has-[[data-sidebar-row-primary]:focus-visible]:ring-inset has-[[data-sidebar-row-primary]:focus-visible]:ring-ring/50",
+    "flex w-full min-w-0 items-center gap-2 overflow-hidden rounded-md px-2.5 text-left text-sm outline-none",
+    "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
     sidebarInteractionMotionClass,
     "h-8",
     selected
@@ -806,7 +795,7 @@ const SessionListRow = memo(function SessionListRow({
 
   if (renaming) {
     return (
-      <div data-session-id={sessionId} className={cn(rowClassName, "gap-2 px-2.5")}>
+      <div data-session-id={sessionId} className={rowClassName}>
         {leading}
         <input
           ref={renameInputRef}
@@ -827,94 +816,46 @@ const SessionListRow = memo(function SessionListRow({
   }
 
   return (
-    <div
-      data-session-id={sessionId}
-      className={rowClassName}
-      onMouseEnter={() => setSessionRowHovered(true)}
-      onMouseLeave={() => setSessionRowHovered(false)}
+    <RovingFocusItem
+      asChild
+      tabStopId={`session:${sessionId}`}
+      active={selected}
+      focusable={!disabled}
     >
-      <RovingFocusItem
-        asChild
-        tabStopId={`session:${sessionId}`}
-        active={selected}
-        focusable={!disabled}
+      <button
+        type="button"
+        data-session-id={sessionId}
+        disabled={disabled}
+        draggable={sessionDragEnabled}
+        aria-current={selected ? "true" : undefined}
+        onClick={() => onSelectSession(sessionId)}
+        onDragStart={handleSessionDragStart}
+        onDragEnd={handleSessionDragEnd}
+        onDoubleClick={(event) => {
+          if (!onRenameStart || disabled || isBusy) {
+            return;
+          }
+          event.preventDefault();
+          event.stopPropagation();
+          onRenameStart();
+        }}
+        className={rowClassName}
       >
-        <button
-          type="button"
-          data-sidebar-row-primary=""
-          disabled={disabled}
-          draggable={sessionDragEnabled}
-          aria-current={selected ? "true" : undefined}
-          onClick={() => onSelectSession(sessionId)}
-          onDragStart={handleSessionDragStart}
-          onDragEnd={handleSessionDragEnd}
-          onDoubleClick={(event) => {
-            if (!onRenameStart || disabled || isBusy) {
-              return;
-            }
-            event.preventDefault();
-            event.stopPropagation();
-            onRenameStart();
-          }}
-          className="flex h-full min-w-0 flex-1 basis-0 items-center gap-2 bg-transparent px-2.5 text-left outline-none"
+        {leading}
+        <span
+          className={cn("min-w-0 flex-1 basis-0 truncate", DESKTOP_SIDEBAR_TEXT_CLASS)}
+          title={showGitTooltip ? undefined : displayName}
         >
-          {leading}
-          <span
-            className={cn("min-w-0 flex-1 basis-0 truncate", DESKTOP_SIDEBAR_TEXT_CLASS)}
-            title={showGitTooltip ? undefined : displayName}
-          >
-            {displayName}
-          </span>
-        </button>
-      </RovingFocusItem>
-      {onTogglePin ? (
-        <Tooltip
-          delayDuration={300}
-          disableHoverableContent
-          onOpenChange={setPinTooltipAnchorLocked}
-        >
-          <TooltipTrigger asChild>
-            <RovingFocusAction tabStopId={`session:${sessionId}`}>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                draggable={false}
-                className={cn(
-                  "mr-0.5 size-6 shrink-0 focus-visible:ring-2 focus-visible:ring-inset",
-                  // Visibility keeps keyboard/tooltip anchors in-flow without fading.
-                  sessionRowHovered || pinTooltipAnchorLocked
-                    ? "pointer-events-auto visible"
-                    : "pointer-events-none invisible group-hover:pointer-events-auto group-hover:visible group-focus-within:pointer-events-auto group-focus-within:visible",
-                  sidebarItemDefaultTextClass,
-                  sidebarInteractionMotionClass,
-                  sidebarItemHoverClass(translucency),
-                )}
-                aria-label={pinToggleLabel}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onTogglePin();
-                }}
-              >
-                {pinned ? (
-                  <PinSlash className="size-3.5" aria-hidden strokeWidth={1.75} />
-                ) : (
-                  <Pin className="size-3.5" aria-hidden strokeWidth={1.75} />
-                )}
-              </Button>
-            </RovingFocusAction>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" sideOffset={4}>
-            {pinToggleLabel}
-          </TooltipContent>
-        </Tooltip>
-      ) : null}
-    </div>
+          {displayName}
+        </span>
+      </button>
+    </RovingFocusItem>
   );
 });
 
 type SessionListNavProps = {
   ariaLabel: string;
+  canTogglePinSession: boolean;
   canRenameSession: boolean;
   canDeleteSession: boolean;
   contextMenuSession: SessionListItem | null;
@@ -932,6 +873,7 @@ type SessionListNavProps = {
 
 function SessionListNav({
   ariaLabel,
+  canTogglePinSession,
   canRenameSession,
   canDeleteSession,
   contextMenuSession,
@@ -947,7 +889,7 @@ function SessionListNav({
   children,
 }: SessionListNavProps) {
   const { t } = useTranslation();
-  const canSessionContextMenu = canRenameSession || canDeleteSession;
+  const canSessionContextMenu = canTogglePinSession || canRenameSession || canDeleteSession;
 
   const nav = (
     <RovingFocusGroup asChild orientation="vertical" tabIndex={-1}>
@@ -979,39 +921,41 @@ function SessionListNav({
         aria-label={t("threadSidebar.threadActions")}
         onCloseAutoFocus={onContextMenuCloseAutoFocus}
       >
-        {canRenameSession ? (
-          <>
-            <ContextMenuItem
-              onSelect={() => {
-                const session = contextMenuSessionRef.current ?? contextMenuSession;
-                if (session) {
-                  onRequestTogglePin(session);
-                }
-              }}
-            >
-              {togglePinTargetPinned ? (
-                <PinSlash aria-hidden strokeWidth={1.75} />
-              ) : (
-                <Pin aria-hidden strokeWidth={1.75} />
-              )}
-              {togglePinLabel}
-            </ContextMenuItem>
-            <ContextMenuItem
-              disabled={renameSessionBusy || busy}
-              title={busy ? t("threadSidebar.cannotRenameBusyThread") : undefined}
-              onSelect={() => {
-                const session = contextMenuSessionRef.current ?? contextMenuSession;
-                if (session) {
-                  onRequestRename(session);
-                }
-              }}
-            >
-              <Pencil aria-hidden strokeWidth={1.75} />
-              {t("threadSidebar.renameThread")}
-            </ContextMenuItem>
-          </>
+        {canTogglePinSession ? (
+          <ContextMenuItem
+            onSelect={() => {
+              const session = contextMenuSessionRef.current ?? contextMenuSession;
+              if (session) {
+                onRequestTogglePin(session);
+              }
+            }}
+          >
+            {togglePinTargetPinned ? (
+              <PinSlash aria-hidden strokeWidth={1.75} />
+            ) : (
+              <Pin aria-hidden strokeWidth={1.75} />
+            )}
+            {togglePinLabel}
+          </ContextMenuItem>
         ) : null}
-        {canRenameSession && canDeleteSession ? <ContextMenuSeparator /> : null}
+        {canRenameSession ? (
+          <ContextMenuItem
+            disabled={renameSessionBusy || busy}
+            title={busy ? t("threadSidebar.cannotRenameBusyThread") : undefined}
+            onSelect={() => {
+              const session = contextMenuSessionRef.current ?? contextMenuSession;
+              if (session) {
+                onRequestRename(session);
+              }
+            }}
+          >
+            <Pencil aria-hidden strokeWidth={1.75} />
+            {t("threadSidebar.renameThread")}
+          </ContextMenuItem>
+        ) : null}
+        {(canTogglePinSession || canRenameSession) && canDeleteSession ? (
+          <ContextMenuSeparator />
+        ) : null}
         {canDeleteSession ? (
           <ContextMenuItem
             variant="destructive"
@@ -1035,6 +979,7 @@ function SessionListNav({
 
 type WorkspaceListNavProps = {
   canRemoveWorkspace: boolean;
+  canTogglePinSession: boolean;
   canRenameSession: boolean;
   canDeleteSession: boolean;
   contextMenuWorkspaceGroup: SessionWorkspaceGroup | null;
@@ -1044,7 +989,7 @@ type WorkspaceListNavProps = {
   removeWorkspaceBusy?: boolean;
   renameSessionBusy?: boolean;
   deleteSessionBusy?: boolean;
-  onContextMenuCapture(event: MouseEvent<HTMLElement>): void;
+  onContextMenuCapture(event: MouseEvent<HTMLElement>, canRevealInExplorer: boolean): void;
   onContextMenuCloseAutoFocus(event: Event): void;
   onRequestRemoveWorkspace(group: SessionWorkspaceGroup): void;
   onRequestRenameSession(session: SessionListItem): void;
@@ -1055,6 +1000,7 @@ type WorkspaceListNavProps = {
 
 function WorkspaceListNav({
   canRemoveWorkspace,
+  canTogglePinSession,
   canRenameSession,
   canDeleteSession,
   contextMenuWorkspaceGroup,
@@ -1078,13 +1024,19 @@ function WorkspaceListNav({
   const canRevealInExplorer = kind === "electron" && hostReady && api != null;
 
   const canShowMenu =
-    canRemoveWorkspace || canRenameSession || canDeleteSession || canRevealInExplorer;
+    canRemoveWorkspace ||
+    canTogglePinSession ||
+    canRenameSession ||
+    canDeleteSession ||
+    canRevealInExplorer;
 
   const inner = (
     <RovingFocusGroup asChild orientation="vertical">
       <div
         className="min-w-0"
-        onContextMenuCapture={canShowMenu ? onContextMenuCapture : undefined}
+        onContextMenuCapture={
+          canShowMenu ? (event) => onContextMenuCapture(event, canRevealInExplorer) : undefined
+        }
       >
         {children}
       </div>
@@ -1151,39 +1103,39 @@ function WorkspaceListNav({
             {t("common.remove")}
           </ContextMenuItem>
         ) : null}
-        {!isWorkspaceTarget && canRenameSession ? (
-          <>
-            <ContextMenuItem
-              onSelect={() => {
-                const session = contextMenuSessionRef.current ?? contextMenuSession;
-                if (session) {
-                  onRequestTogglePin(session);
-                }
-              }}
-            >
-              {togglePinTargetPinned ? (
-                <PinSlash aria-hidden strokeWidth={1.75} />
-              ) : (
-                <Pin aria-hidden strokeWidth={1.75} />
-              )}
-              {togglePinLabel}
-            </ContextMenuItem>
-            <ContextMenuItem
-              disabled={renameSessionBusy || sessionBusy}
-              title={sessionBusy ? t("threadSidebar.cannotRenameBusyThread") : undefined}
-              onSelect={() => {
-                const session = contextMenuSessionRef.current ?? contextMenuSession;
-                if (session) {
-                  onRequestRenameSession(session);
-                }
-              }}
-            >
-              <Pencil aria-hidden strokeWidth={1.75} />
-              {t("threadSidebar.renameThread")}
-            </ContextMenuItem>
-          </>
+        {!isWorkspaceTarget && canTogglePinSession ? (
+          <ContextMenuItem
+            onSelect={() => {
+              const session = contextMenuSessionRef.current ?? contextMenuSession;
+              if (session) {
+                onRequestTogglePin(session);
+              }
+            }}
+          >
+            {togglePinTargetPinned ? (
+              <PinSlash aria-hidden strokeWidth={1.75} />
+            ) : (
+              <Pin aria-hidden strokeWidth={1.75} />
+            )}
+            {togglePinLabel}
+          </ContextMenuItem>
         ) : null}
-        {!isWorkspaceTarget && canRenameSession && canDeleteSession ? (
+        {!isWorkspaceTarget && canRenameSession ? (
+          <ContextMenuItem
+            disabled={renameSessionBusy || sessionBusy}
+            title={sessionBusy ? t("threadSidebar.cannotRenameBusyThread") : undefined}
+            onSelect={() => {
+              const session = contextMenuSessionRef.current ?? contextMenuSession;
+              if (session) {
+                onRequestRenameSession(session);
+              }
+            }}
+          >
+            <Pencil aria-hidden strokeWidth={1.75} />
+            {t("threadSidebar.renameThread")}
+          </ContextMenuItem>
+        ) : null}
+        {!isWorkspaceTarget && (canTogglePinSession || canRenameSession) && canDeleteSession ? (
           <ContextMenuSeparator />
         ) : null}
         {!isWorkspaceTarget && canDeleteSession ? (
@@ -1501,6 +1453,7 @@ function ThreadSidebarInner({
   }, [sessions]);
   const canDeleteSession = Boolean(onDeleteSession) && !disabled;
   const canRenameSession = Boolean(onRenameSession) && !disabled;
+  const canTogglePinSession = Boolean(onTogglePinSession) && !disabled;
   const canRemoveWorkspace = Boolean(onRemoveWorkspace) && !disabled;
   const workspaceSectionSessionCount = useMemo(
     () => workspaceGroups.reduce((total, group) => total + group.sessions.length, 0),
@@ -1547,34 +1500,50 @@ function ThreadSidebarInner({
   }, [workspaceGroups]);
 
   const handleWorkspaceContextMenuCapture = useCallback(
-    (event: MouseEvent<HTMLElement>) => {
+    (event: MouseEvent<HTMLElement>, canRevealInExplorer: boolean) => {
       const workspaceBtn = (event.target as HTMLElement).closest("[data-workspace-path]");
       if (workspaceBtn) {
         const workspacePath = workspaceBtn.getAttribute("data-workspace-path");
         const group = workspacePath ? workspaceGroupById.get(workspacePath) : undefined;
-        if (group) {
+        if (group && (canRemoveWorkspace || (canRevealInExplorer && Boolean(group.rootPath)))) {
           contextMenuWorkspaceGroupRef.current = group;
           setContextMenuWorkspaceGroup(group);
           contextMenuSessionRef.current = null;
           setContextMenuSession(null);
           return;
         }
+        event.preventDefault();
+        event.stopPropagation();
+        return;
       }
 
       const sessionRow = (event.target as HTMLElement).closest("[data-session-id]");
       if (sessionRow) {
         const sessionId = sessionRow.getAttribute("data-session-id");
         const session = sessionId ? sessionById.get(sessionId) : undefined;
-        if (session) {
+        if (session && (canTogglePinSession || canRenameSession || canDeleteSession)) {
           contextMenuSessionRef.current = session;
           setContextMenuSession(session);
           contextMenuWorkspaceGroupRef.current = null;
           setContextMenuWorkspaceGroup(null);
           return;
         }
+        event.preventDefault();
+        event.stopPropagation();
+        return;
       }
+
+      event.preventDefault();
+      event.stopPropagation();
     },
-    [sessionById, workspaceGroupById],
+    [
+      canDeleteSession,
+      canRemoveWorkspace,
+      canRenameSession,
+      canTogglePinSession,
+      sessionById,
+      workspaceGroupById,
+    ],
   );
 
   const handleWorkspaceContextMenuRemove = useCallback((group: SessionWorkspaceGroup) => {
@@ -2121,6 +2090,7 @@ function ThreadSidebarInner({
               {showPinned ? (
                 <SessionListNav
                   ariaLabel={t("threadSidebar.pinned")}
+                  canTogglePinSession={canTogglePinSession}
                   canRenameSession={canRenameSession}
                   canDeleteSession={canDeleteSession}
                   contextMenuSession={contextMenuSession}
@@ -2157,11 +2127,7 @@ function ThreadSidebarInner({
                               selected={isSessionSelected(session.sessionId)}
                               disabled={disabled}
                               translucency={translucency}
-                              pinned={typeof session.pinnedAtUnixMs === "number"}
                               onSelectSession={onSelectSession}
-                              onTogglePin={
-                                onTogglePinSession ? () => handleTogglePin(session) : undefined
-                              }
                               renaming={renamingSessionId === session.sessionId}
                               renameValue={
                                 renamingSessionId === session.sessionId ? renameValue : undefined
@@ -2217,6 +2183,7 @@ function ThreadSidebarInner({
                 >
                   <WorkspaceListNav
                     canRemoveWorkspace={canRemoveWorkspace}
+                    canTogglePinSession={canTogglePinSession}
                     canRenameSession={canRenameSession}
                     canDeleteSession={canDeleteSession}
                     contextMenuWorkspaceGroup={contextMenuWorkspaceGroup}
@@ -2258,7 +2225,6 @@ function ThreadSidebarInner({
                             setWorkspaceGroupExpanded(group.id, open);
                           }}
                           onSelectSession={onSelectSession}
-                          onTogglePinSession={handleTogglePin}
                           onLoadMore={() =>
                             loadMoreWorkspaceGroupSessions(group.id, group.sessions.length)
                           }
@@ -2290,6 +2256,7 @@ function ThreadSidebarInner({
               {showWorkspaces && showUnbound ? <div className="h-2" aria-hidden /> : null}
               <SessionListNav
                 ariaLabel={t("threadSidebar.workspaceThreadsAria")}
+                canTogglePinSession={canTogglePinSession}
                 canRenameSession={canRenameSession}
                 canDeleteSession={canDeleteSession}
                 contextMenuSession={contextMenuSession}
@@ -2344,11 +2311,7 @@ function ThreadSidebarInner({
                               selected={isSessionSelected(session.sessionId)}
                               disabled={disabled}
                               translucency={translucency}
-                              pinned={typeof session.pinnedAtUnixMs === "number"}
                               onSelectSession={onSelectSession}
-                              onTogglePin={
-                                onTogglePinSession ? () => handleTogglePin(session) : undefined
-                              }
                               renaming={renamingSessionId === session.sessionId}
                               renameValue={
                                 renamingSessionId === session.sessionId ? renameValue : undefined
