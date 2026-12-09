@@ -1,38 +1,32 @@
 import type {
   CodeCompletionOperation,
-  CodeCompletionPosition,
   InlineCompletionItemSpec,
   InlineCompletionMapContext,
 } from "./types.js";
 
-export type {
-  CodeCompletionOperation,
-  CodeCompletionPosition,
-  InlineCompletionItemSpec,
-  InlineCompletionMapContext,
-} from "./types.js";
+export type { CodeCompletionOperation } from "./types.js";
 
 const MAX_INLINE_INSERT_CHARS = 500;
 
 /** Normalize and cap inline ghost insert text (may span multiple lines). */
-export function sanitizeInlineInsertText(text: string): string {
+function sanitizeInlineInsertText(text: string): string {
   const normalized = text.replace(/\r\n/g, "\n");
   return normalized.length > MAX_INLINE_INSERT_CHARS
     ? normalized.slice(0, MAX_INLINE_INSERT_CHARS)
     : normalized;
 }
 
-export function inlineInsertContainsNewline(text: string): boolean {
+function inlineInsertContainsNewline(text: string): boolean {
   return sanitizeInlineInsertText(text).includes("\n");
 }
 
 /** 1-based column immediately after the last character on the line. */
-export function lineEndColumn(lineText: string): number {
+function lineEndColumn(lineText: string): number {
   return lineText.length + 1;
 }
 
 /** Keep only the suffix not yet typed at the cursor (for insert ghost; may include \\n). */
-export function completionSuffixAtCursor(
+function completionSuffixAtCursor(
   lineText: string,
   cursorColumn: number,
   insertText: string,
@@ -55,7 +49,7 @@ export function completionSuffixAtCursor(
 }
 
 /** Point insert before non-empty suffix would duplicate text already on the line. */
-export function wouldInsertDuplicateAtCursor(
+function wouldInsertDuplicateAtCursor(
   lineText: string,
   cursorColumn: number,
   insertText: string,
@@ -117,7 +111,7 @@ export function isCursorInOperationRange(
   return cursorColumn >= operation.startColumn && cursorColumn <= operation.endColumn;
 }
 
-export function isCodeCompletionInlineGhostRenderable(
+function isCodeCompletionInlineGhostRenderable(
   operation: CodeCompletionOperation,
   ctx: InlineCompletionMapContext,
 ): boolean {
@@ -186,62 +180,4 @@ export function codeCompletionOperationToInlineItemAtCursor(
   }
 
   return undefined;
-}
-
-export function codeCompletionOperationToInlineItem(
-  operation: CodeCompletionOperation,
-): InlineCompletionItemSpec | undefined {
-  if (operation.kind === "insert") {
-    return {
-      startLineNumber: operation.startLine,
-      startColumn: operation.startColumn,
-      endLineNumber: operation.endLine,
-      endColumn: operation.endColumn,
-      insertText: operation.text ?? "",
-    };
-  }
-
-  if (operation.kind === "replace") {
-    return {
-      startLineNumber: operation.startLine,
-      startColumn: operation.startColumn,
-      endLineNumber: operation.endLine,
-      endColumn: operation.endColumn,
-      insertText: operation.text ?? "",
-    };
-  }
-
-  if (operation.kind === "delete") {
-    return {
-      startLineNumber: operation.startLine,
-      startColumn: operation.startColumn,
-      endLineNumber: operation.endLine,
-      endColumn: operation.endColumn,
-      insertText: "",
-    };
-  }
-
-  return undefined;
-}
-
-export function codeCompletionToMonacoItems(
-  operations: readonly CodeCompletionOperation[],
-  cursor?: CodeCompletionPosition,
-  lineText?: string,
-): InlineCompletionItemSpec[] {
-  const items: InlineCompletionItemSpec[] = [];
-  for (const operation of operations) {
-    const item =
-      cursor !== undefined && lineText !== undefined
-        ? codeCompletionOperationToInlineItemAtCursor(operation, {
-            lineText,
-            cursorLine: cursor.line,
-            cursorColumn: cursor.column,
-          })
-        : codeCompletionOperationToInlineItem(operation);
-    if (item) {
-      items.push(item);
-    }
-  }
-  return items;
 }

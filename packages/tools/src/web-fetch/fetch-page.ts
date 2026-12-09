@@ -1,9 +1,4 @@
 import {
-  WEB_FETCH_ACCEPT_HEADER,
-  WEB_FETCH_TIMEOUT_MS,
-  WEB_FETCH_USER_AGENT,
-} from "./constants.js";
-import {
   collectLinksFromHtml,
   collectLinksFromMarkdown,
   extractWebContent,
@@ -17,36 +12,6 @@ export interface FetchedWebPage {
   status: number;
   contentType: string;
   raw: string;
-}
-
-export async function fetchWebPage(
-  url: string,
-  fetchImpl: typeof fetch = fetch,
-): Promise<FetchedWebPage> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), WEB_FETCH_TIMEOUT_MS);
-  try {
-    const response = await fetchImpl(url, {
-      redirect: "follow",
-      signal: controller.signal,
-      headers: {
-        "User-Agent": WEB_FETCH_USER_AGENT,
-        Accept: WEB_FETCH_ACCEPT_HEADER,
-        "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
-      },
-    });
-
-    const raw = await response.text();
-    return {
-      url,
-      finalUrl: response.url || url,
-      status: response.status,
-      contentType: response.headers.get("content-type") ?? "unknown",
-      raw,
-    };
-  } finally {
-    clearTimeout(timeout);
-  }
 }
 
 function mergeLinks(

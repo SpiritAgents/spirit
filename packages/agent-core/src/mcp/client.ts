@@ -32,7 +32,6 @@ import {
 } from "./spirit-ui.js";
 import type {
   McpClientInfo,
-  ResolvedMcpHttpTransportConfig,
   ResolvedMcpServerConfig,
   ResolvedMcpStdioTransportConfig,
   ResolvedMcpTransportConfig,
@@ -376,12 +375,6 @@ async function safeCloseTransport(transport: McpSdkTransport): Promise<void> {
   } catch {
     return;
   }
-}
-
-export function isHttpTransport(
-  config: ResolvedMcpTransportConfig,
-): config is ResolvedMcpHttpTransportConfig {
-  return config.type === "http";
 }
 
 function resolveProtocolVersion(transport: McpSdkTransport): string {

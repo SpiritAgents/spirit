@@ -123,10 +123,7 @@ export class SessionManager {
   private readonly unsubscribeConnected: () => void;
   private shuttingDown = false;
 
-  constructor(
-    private readonly globalConfig: AcpServerConfig,
-    daemon?: AcpDaemonConnection,
-  ) {
+  constructor(globalConfig: AcpServerConfig, daemon?: AcpDaemonConnection) {
     this.ownsDaemon = daemon === undefined;
     this.daemon =
       daemon ??

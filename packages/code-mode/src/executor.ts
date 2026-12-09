@@ -4,7 +4,6 @@ import { Worker } from "node:worker_threads";
 
 import {
   computeCodeModeOutputBudgetBytes,
-  DEFAULT_CODE_MODE_BASE_OUTPUT_BYTES,
   formatCodeModeExecutionOutput,
 } from "./format-result.js";
 import { assertJsonBoundaryValue, DEFAULT_MAX_BOUNDARY_BYTES } from "./identifier.js";
@@ -22,10 +21,9 @@ import type {
   WorkerToHostMessage,
 } from "./worker-protocol.js";
 
-export const DEFAULT_CODE_MODE_MEMORY_LIMIT_BYTES = 64 * 1024 * 1024;
-export const DEFAULT_CODE_MODE_MAX_OUTPUT_BYTES = DEFAULT_CODE_MODE_BASE_OUTPUT_BYTES;
-export const DEFAULT_CODE_MODE_MAX_TOOL_CALLS = 200;
-export const DEFAULT_CODE_MODE_MAX_LOG_ENTRIES = 200;
+const DEFAULT_CODE_MODE_MEMORY_LIMIT_BYTES = 64 * 1024 * 1024;
+const DEFAULT_CODE_MODE_MAX_TOOL_CALLS = 200;
+const DEFAULT_CODE_MODE_MAX_LOG_ENTRIES = 200;
 const HARD_KILL_GRACE_MS = 300;
 
 function resolveSandboxWorkerUrl(): URL {

@@ -1,7 +1,4 @@
-export {
-  buildCodeCompletionTaskPrompt,
-  buildCodeCompletionSystemSections,
-} from "@spiritagent/agent-core";
+export { buildCodeCompletionSystemSections } from "@spiritagent/agent-core";
 
 import { buildCodeCompletionContextSlices } from "./context.js";
 import type { CodeCompletionRequestContext } from "./types.js";

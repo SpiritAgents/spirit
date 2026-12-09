@@ -4,15 +4,6 @@ const LEGACY_FILE_TOOL_NAMES = new Set(["create_file", "edit_file", "delete_file
 
 export const APPLY_PATCH_HOST_TOOL_NAME = "apply_patch";
 
-/** Standard apply_patch operation types. */
-export type ApplyPatchOperationType = "create_file" | "update_file" | "delete_file";
-
-export interface ApplyPatchOperation {
-  type: ApplyPatchOperationType;
-  path: string;
-  diff?: string;
-}
-
 export interface ApplyPatchEligibilityInput {
   applyPatch?: boolean;
   agentMode?: AgentMode;

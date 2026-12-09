@@ -4,14 +4,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "vitest";
 import {
-  buildWebFetchOutput,
   collectLinksFromHtml,
   collectLinksFromMarkdown,
-  convertFetchedPageToToolText,
   extractWebContent,
-  resolveAbsoluteUrl,
-  truncateMarkdownAtHeadingBoundary,
-} from "./index.js";
+} from "./extract-markdown.js";
+import { convertFetchedPageToToolText } from "./fetch-page.js";
+import { buildWebFetchOutput, truncateMarkdownAtHeadingBoundary } from "./format-output.js";
+import { resolveAbsoluteUrl } from "./resolve-url.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const fixturesRoot = join(__dirname, "..", "..", "src", "web-fetch", "fixtures");

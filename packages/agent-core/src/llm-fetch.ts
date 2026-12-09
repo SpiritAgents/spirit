@@ -44,10 +44,6 @@ export function buildSpiritUserAgent(version: string): string {
   return `${SPIRIT_UA_PRODUCT}/${version.trim()}`;
 }
 
-export function getLlmClientVersion(): string {
-  return configuredClientVersion;
-}
-
 export function configureLlmClientVersion(version: string): void {
   const trimmed = version.trim();
   if (trimmed.length === 0) {

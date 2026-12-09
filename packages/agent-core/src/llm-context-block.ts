@@ -14,8 +14,6 @@ export const LLM_CONTEXT_TAGS = {
   nested_agents: "nested_agents",
 } as const;
 
-export type LlmContextTag = (typeof LLM_CONTEXT_TAGS)[keyof typeof LLM_CONTEXT_TAGS];
-
 export function llmContextOpenTag(tag: string): string {
   return `<${tag}>`;
 }

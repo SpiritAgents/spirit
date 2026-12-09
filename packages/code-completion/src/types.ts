@@ -1,7 +1,3 @@
-import type { CodeCompletionResult } from "./core/types.js";
-
-import type { FormattedRecentEdits } from "./edit-journal.js";
-
 export interface CodeCompletionRelatedSnippet {
   relativePath: string;
   content: string;
@@ -22,11 +18,4 @@ export interface CodeCompletionJournalEntry {
   relativePath: string;
   baselineText: string;
   currentText: string;
-}
-
-export interface CodeCompletionSource {
-  suggest(
-    context: CodeCompletionRequestContext,
-    recentEdits: FormattedRecentEdits,
-  ): Promise<CodeCompletionResult | null>;
 }

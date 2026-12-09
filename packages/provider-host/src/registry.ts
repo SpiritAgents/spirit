@@ -1203,9 +1203,3 @@ export class ProviderHostRegistry {
     this.activationFailures.clear();
   }
 }
-
-export function createProviderHostRegistry(
-  options: ProviderHostRegistryOptions,
-): ProviderHostRegistry {
-  return new ProviderHostRegistry(options);
-}

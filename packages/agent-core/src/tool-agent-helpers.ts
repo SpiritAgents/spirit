@@ -9,7 +9,6 @@ import {
 } from "./ports.js";
 import {
   appendToolResultMessage,
-  appendToolResultMessages,
   appendUserMessage,
   buildAttributionSystemMessage,
   buildBasicInfoSystemMessage,
@@ -38,13 +37,11 @@ import {
   type ToolAgentExtensionSystemPrompt,
   type ToolAgentPlanMetadata,
   type ToolAgentState,
-  type ToolAgentToolResult,
 } from "./tool-agent.js";
 import type { ToolAgentMcpToolCatalogSnapshot } from "./mcp/types.js";
 import { userMessageContentMatchesInput } from "./runtime/user-turn-timestamp.js";
 
 export {
-  buildActiveSkillsBlockContent,
   buildAgentModeSystemMessage,
   buildAttributionSystemMessage,
   buildBasicInfoSystemMessage,
@@ -67,7 +64,6 @@ export type LlmPlanMetadata = ToolAgentPlanMetadata;
 export type LlmExtensionSystemPrompt = ToolAgentExtensionSystemPrompt;
 export type LlmToolAgentBasicInfo = ToolAgentBasicInfo;
 export type LlmToolAgentState = ToolAgentState;
-export type LlmToolResult = ToolAgentToolResult;
 export type LlmAttributionFlags = ToolAgentAttributionFlags;
 
 export function llmMessageToStateMessage(message: LlmMessage): JsonObject {
@@ -250,13 +246,6 @@ function buildLlmToolAgentMessages(
     ...(attribution === undefined ? {} : { attribution }),
     ...(webFetchEnabled === undefined ? {} : { webFetchEnabled }),
   });
-}
-
-export function appendLlmToolResultMessages(
-  state: LlmToolAgentState,
-  results: LlmToolResult[],
-): LlmToolAgentState {
-  return appendToolResultMessages(state, results);
 }
 
 export function appendLlmToolResultMessage(

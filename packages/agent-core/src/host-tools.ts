@@ -11,11 +11,7 @@ import {
 } from "./ports.js";
 import { throwUnknownToolError, toolNamesFromDefinitions } from "./unknown-tool-error.js";
 
-export {
-  enrichUnknownToolError,
-  toolNamesFromDefinitions,
-  unknownToolErrorMessage,
-} from "./unknown-tool-error.js";
+export { toolNamesFromDefinitions } from "./unknown-tool-error.js";
 
 export interface BuiltinHostToolDefinitionEnvironment {
   shellDisplayName: string;
@@ -719,14 +715,6 @@ export function filterContributedToolDefinitionsForAgentMode(
     }
     return true;
   });
-}
-
-export function buildContributedHostToolDefinitions(
-  definitions: readonly ContributedHostToolDefinition[],
-): JsonValue[] {
-  return definitions.map((definition) =>
-    functionTool(definition.name, definition.description, definition.inputSchema),
-  );
 }
 
 export function buildDreamHostToolDefinitions(): JsonValue[] {

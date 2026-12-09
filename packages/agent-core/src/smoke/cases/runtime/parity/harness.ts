@@ -23,12 +23,7 @@ import {
   llmMessageImagePaths,
   llmMessageTextContent,
 } from "../../../../ports.js";
-import {
-  COMPACT_PROGRESS_TEXT,
-  includesCompactSummaryBlock,
-  unwrapCompactSummaryBlock,
-  wrapCompactSummaryBlock,
-} from "../../../../llm-context-block.js";
+import { COMPACT_PROGRESS_TEXT, wrapCompactSummaryBlock } from "../../../../llm-context-block.js";
 import {
   AgentRuntime,
   pendingWorkspaceFilesFromInput,
@@ -72,16 +67,6 @@ export function historyAsPlainApiMessages(history: LlmMessage[]): JsonValue[] {
         }
       : {}),
   }));
-}
-
-export function compactSummaryFromHistory(history: LlmMessage[]): string | undefined {
-  const summary = history.find((message) =>
-    includesCompactSummaryBlock(llmMessageTextContent(message.content)),
-  );
-  if (!summary) {
-    return undefined;
-  }
-  return unwrapCompactSummaryBlock(llmMessageTextContent(summary.content));
 }
 
 export class ApprovalExecutor implements ToolExecutor<ScriptedToolRequest> {
@@ -2176,19 +2161,6 @@ export class ToolImageProjectionExecutor extends HostExecutor {
       summaryText,
       content: createLlmMessageContentFromTextAndImages(summaryText, ["tool-image.png"]),
     };
-  }
-}
-
-export class SubagentExecutor extends HostExecutor {
-  executedSubagentCalls = 0;
-
-  override async execute(request: ScriptedToolRequest): Promise<ToolExecutionOutput> {
-    if (request.name === "subagent") {
-      this.executedSubagentCalls += 1;
-      throw new Error("subagent should not fall through to host execute");
-    }
-
-    return super.execute(request);
   }
 }
 

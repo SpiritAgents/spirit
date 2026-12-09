@@ -1,10 +1,5 @@
 export type CodeCompletionKind = "insert" | "replace" | "delete";
 
-export interface CodeCompletionPosition {
-  line: number;
-  column: number;
-}
-
 export interface CodeCompletionOperation {
   kind: CodeCompletionKind;
   startLine: number;

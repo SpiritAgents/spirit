@@ -32,10 +32,6 @@
     "./extension-config-files": {
       "types": "./dist/extension-config-files.d.ts",
       "default": "./dist/extension-config-files.js"
-    },
-    "./code-mode-config": {
-      "types": "./dist/code-mode-config.d.ts",
-      "default": "./dist/code-mode-config.js"
     }
   },
   "publishConfig": {

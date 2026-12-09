@@ -362,20 +362,8 @@ export function llmMessageHasVideos(content: readonly LlmContentPart[]): boolean
   return content.some((part) => part.type === "video");
 }
 
-export function llmMessageAudioPaths(content: readonly LlmContentPart[]): string[] {
-  return content
-    .filter((part): part is LlmAudioContentPart => part.type === "audio")
-    .map((part) => part.path);
-}
-
 export function llmMessageHasAudios(content: readonly LlmContentPart[]): boolean {
   return content.some((part) => part.type === "audio");
-}
-
-export function llmMessageDocumentPaths(content: readonly LlmContentPart[]): string[] {
-  return content
-    .filter((part): part is LlmDocumentContentPart => part.type === "document")
-    .map((part) => part.path);
 }
 
 export function llmMessageHasDocuments(content: readonly LlmContentPart[]): boolean {
@@ -389,18 +377,6 @@ export function llmMessageHasMedia(content: readonly LlmContentPart[]): boolean 
     llmMessageHasAudios(content) ||
     llmMessageHasDocuments(content)
   );
-}
-
-export function llmMessageHasText(content: readonly LlmContentPart[]): boolean {
-  return content.some((part) => part.type === "text" && part.text.trim().length > 0);
-}
-
-export function llmMessageContentWithoutImages(
-  content: readonly LlmContentPart[],
-): LlmMessageContent {
-  return content
-    .filter((part): part is LlmTextContentPart => part.type === "text")
-    .map((part) => ({ type: "text", text: part.text }));
 }
 
 export function normalizeStoredLlmMessage(
@@ -486,83 +462,6 @@ export interface SubagentSessionArchiveEntry {
   llmHistory: Array<StoredLlmMessageArchiveEntry | LegacyLlmMessageArchiveEntry>;
 }
 
-export interface DreamScope {
-  workspaceRoot: string;
-  gitBranch: string;
-}
-
-export type DreamRecordStatus = "active" | "superseded" | "deleted";
-
-export interface DreamSourceSessionRef {
-  sessionId: string;
-  displayName?: string;
-  savedAtUnixMs?: number;
-}
-
-export interface DreamRecord {
-  id: string;
-  scope: DreamScope;
-  title: string;
-  summary: string;
-  details?: string;
-  tags?: string[];
-  status: DreamRecordStatus;
-  createdAtUnixMs: number;
-  updatedAtUnixMs: number;
-  expiresAtUnixMs: number;
-  sourceSessions: DreamSourceSessionRef[];
-}
-
-export interface DreamQuery {
-  scope: DreamScope;
-  nowUnixMs?: number;
-  includeExpired?: boolean;
-  includeDeleted?: boolean;
-}
-
-export type DreamCollectorRunStatus =
-  | "queued"
-  | "running"
-  | "completed"
-  | "failed"
-  | "skipped"
-  | "backoff";
-
-export type DreamCollectorDecision = "created" | "updated" | "deleted" | "unchanged" | "skipped";
-
-export interface DreamCollectorRun {
-  runId: string;
-  scope: DreamScope;
-  sourceSession?: DreamSourceSessionRef;
-  status: DreamCollectorRunStatus;
-  decision?: DreamCollectorDecision;
-  dreamIds?: string[];
-  startedAtUnixMs: number;
-  completedAtUnixMs?: number;
-  backoffUntilUnixMs?: number;
-  error?: string;
-  logPath?: string;
-}
-
-export type DreamLogLevel = "debug" | "info" | "warn" | "error";
-
-export interface DreamLogEntry {
-  timeUnixMs: number;
-  level: DreamLogLevel;
-  event: string;
-  runId?: string;
-  scope?: DreamScope;
-  sourceSessionId?: string;
-  message?: string;
-  data?: JsonObject;
-}
-
-export interface DreamSettings {
-  enabled: boolean;
-  collectorModel?: string;
-  debugMode: boolean;
-}
-
 export interface ChatArchive {
   backgroundTaskNotifications?: import("./background-tasks.js").BackgroundTaskNotification[];
   messages: Array<{ role: "user" | "assistant"; content: string }>;
@@ -584,39 +483,6 @@ export interface McpStatusSnapshot {
   loadedServers: number;
   cachedTools: number;
   lastError?: string;
-}
-
-export interface AppPaths {
-  workspaceRoot(): string;
-  configFile(): string;
-  chatsDir(): string;
-  logFile(): string;
-}
-
-export interface Telemetry {
-  logEvent(message: string): void;
-  logJsonHttpBody(label: string, payload: JsonValue): void;
-}
-
-export interface ConfigStore<Config> {
-  load(): Promise<Config>;
-  save(config: Config): Promise<void>;
-}
-
-export interface SecretStore {
-  loadGlobalApiKey(): Promise<string | undefined>;
-  saveGlobalApiKey(apiKey: string): Promise<void>;
-  removeGlobalApiKey(): Promise<void>;
-  loadModelApiKey(modelName: string): Promise<string | undefined>;
-  saveModelApiKey(modelName: string, apiKey: string): Promise<void>;
-  removeModelApiKey(modelName: string): Promise<void>;
-  hasModelApiKey(modelName: string): Promise<boolean>;
-}
-
-export interface ChatRepository {
-  list(): Promise<string[]>;
-  save(path: string | undefined, archive: ChatArchive): Promise<string>;
-  load(path: string): Promise<ChatArchive>;
 }
 
 export interface ToolCallRequest {
@@ -904,8 +770,6 @@ export interface ToolExecutor<
   /** When Loop is off, omit finish_task from toolDefinitionsJson(). */
   setLoopToolExposure?(loopEnabled: boolean): void;
   setAgentModeToolExposure?(agentMode: AgentMode): void;
-  /** @deprecated Use {@link setAgentModeToolExposure}. */
-  setPlanModeToolExposure?(planMode: boolean): void;
   parseCommand(message: string): Promise<ToolRequest>;
   requestFromFunctionCall(name: string, argumentsJson: string): Promise<ToolRequest>;
   authorize(request: ToolRequest): Promise<AuthorizationDecision>;

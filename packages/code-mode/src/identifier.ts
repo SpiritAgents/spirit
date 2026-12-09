@@ -251,10 +251,3 @@ function validateBoundaryDepth(
     ancestors.delete(value);
   }
 }
-
-export function formatPropertyAccess(parent: string, key: string): string {
-  if (/^[A-Za-z_$][A-Za-z0-9_$]*$/u.test(key) && !JS_RESERVED_WORDS.has(key)) {
-    return `${parent}.${key}`;
-  }
-  return `${parent}[${JSON.stringify(key)}]`;
-}

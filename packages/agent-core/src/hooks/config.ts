@@ -88,24 +88,6 @@ export function parseHooksConfigFile(raw: unknown): HooksConfigFile {
   return { version: HOOK_CONFIG_VERSION, hooks };
 }
 
-export function mergeHooksConfigFiles(
-  user: HooksConfigFile,
-  workspace: HooksConfigFile,
-): HooksConfigFile {
-  const merged: HooksConfigFile = { version: HOOK_CONFIG_VERSION, hooks: {} };
-
-  for (const event of HOOK_EVENT_NAMES) {
-    const userEntries = user.hooks[event] ?? [];
-    const workspaceEntries = workspace.hooks[event] ?? [];
-    const combined = [...userEntries, ...workspaceEntries];
-    if (combined.length > 0) {
-      merged.hooks[event] = combined;
-    }
-  }
-
-  return merged;
-}
-
 export function resolveMergedHookDefinitions(
   user: HooksConfigFile,
   workspace: HooksConfigFile,

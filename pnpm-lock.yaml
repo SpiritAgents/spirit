@@ -2561,18 +2561,6 @@ importers:
       '@spiritagent/agent-core':
         specifier: workspace:*
         version: link:../agent-core
-      '@spiritagent/api':
-        specifier: workspace:*
-        version: link:../api
-      '@spiritagent/config':
-        specifier: workspace:*
-        version: link:../config
-      '@spiritagent/product':
-        specifier: workspace:*
-        version: link:../product
-      '@spiritagent/provider':
-        specifier: workspace:*
-        version: link:../provider
     devDependencies:
       '@types/node':
         specifier: 26.6.6
@@ -3602,9 +3590,6 @@ importers:
       '@spiritagent/product':
         specifier: workspace:*
         version: link:../product
-      '@spiritagent/provider':
-        specifier: workspace:*
-        version: link:../provider
       fast-glob:
         specifier: 3.3.3
         version: 3.3.3

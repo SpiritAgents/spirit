@@ -63,14 +63,6 @@ export function findMcpServerNameConflict(
   return undefined;
 }
 
-export function defaultMcpCapabilityToggles(): McpCapabilityToggles {
-  return {
-    tools: true,
-    resources: true,
-    prompts: true,
-  };
-}
-
 export function normalizeCapabilityToggles(
   capabilities?: Partial<McpCapabilityToggles>,
 ): McpCapabilityToggles {

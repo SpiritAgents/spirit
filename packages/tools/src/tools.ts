@@ -186,12 +186,7 @@ function createHostToolOutput(
   };
 }
 
-import {
-  normalizeApprovalLevel,
-  type ApprovalLevel,
-} from "@spiritagent/permissions/approval-level";
-
-export { normalizeApprovalLevel, type ApprovalLevel };
+import type { ApprovalLevel } from "@spiritagent/permissions/approval-level";
 
 export interface HostAutomationCreateDefaults {
   workspaceRoot: string;

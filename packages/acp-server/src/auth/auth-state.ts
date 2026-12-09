@@ -23,8 +23,3 @@ export class AuthState {
     this.authenticated = false;
   }
 }
-
-/** Shared keyring/config credentials pre-authenticate the process when present. */
-export function createAuthState(preAuthenticated = false): AuthState {
-  return new AuthState(preAuthenticated);
-}
