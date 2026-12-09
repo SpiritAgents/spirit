@@ -23,7 +23,7 @@ Chaque automatisation est enregistrée dans son propre fichier JSON versionné (
 Les champs de définition persistés comprennent :
 
 - **Tâche et portée** — `title`, `overview` (instructions de l'exécution) et `workspaceRoot`
-- **Modèle et approbations** — `modelRef`, `reasoningEffort` ou `effort` optionnel, et `approvalLevel` (`default` ou `bypass-approval`)
+- **Modèle et approbations** — `modelRef`, `effort` optionnel, et `approvalLevel` (`default` ou `bypass-approval`)
 - **Déclencheur et statut** — `trigger` (planification temporelle ou déclencheur d'extension `kind`, `config`, `label` et point de contrôle du fournisseur `state`), `enabled`, `lastFiredAtUnixMs` et `triggerError` (dernière erreur d'interrogation du fournisseur)
 
 Chaque entrée de `runs` enregistre `id`, `sessionId` (l'ID de la session de l'exécution, stockée dans la base de données des sessions comme toute autre session), `status` (`running`, `blocked`, `completed` ou `failed`), les horodatages, un `triggerEventId` optionnel (pour dédupliquer les événements du fournisseur) et tout `error`. Les exécutions encore marquées `running` lorsque l'application se ferme sont marquées `failed` au démarrage suivant.

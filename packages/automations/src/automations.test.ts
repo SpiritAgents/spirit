@@ -361,3 +361,80 @@ test("event consumption atomically stores the run and checkpoint and dedupes aft
     await rm(spiritDataDir, { recursive: true, force: true });
   }
 });
+
+test("automation store persists, reloads, updates, and clears effort cleanly", async () => {
+  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-host-automations-effort-"));
+
+  try {
+    const store = createHostAutomationStore(spiritDataDir);
+    const created = await store.create({
+      title: "Effort test",
+      overview: "Verify effort persistence",
+      trigger: { kind: "time", schedule: { kind: "hourly" } },
+      workspaceRoot: spiritDataDir,
+      modelRef: { providerId: "studio", name: "model-a" },
+      effort: "high",
+      approvalLevel: "default",
+    });
+    assert.equal(created.effort, "high");
+
+    // Reload through a fresh store instance (real disk read + normalizeAutomationDefinition)
+    const reloaded = createHostAutomationStore(spiritDataDir);
+    const afterCreate = await reloaded.get(created.id);
+    assert.equal(afterCreate?.definition.effort, "high");
+    const rawAfterCreate = JSON.parse(
+      await readFile(join(spiritDataDir, "automations", `${created.id}.json`), "utf8"),
+    ) as { definition: Record<string, unknown> };
+    assert.equal(rawAfterCreate.definition["effort"], "high");
+    assert.equal("reasoningEffort" in rawAfterCreate.definition, false);
+
+    // Updating an unrelated field preserves effort across load-modify-save
+    const afterTitleUpdate = await reloaded.update(created.id, { title: "Effort test renamed" });
+    assert.equal(afterTitleUpdate.effort, "high");
+    assert.equal((await reloaded.get(created.id))?.definition.effort, "high");
+
+    // Updating effort to another concrete token or explicit "default" survives reload
+    const afterEffortUpdate = await reloaded.update(created.id, { effort: "low" });
+    assert.equal(afterEffortUpdate.effort, "low");
+    assert.equal((await reloaded.get(created.id))?.definition.effort, "low");
+
+    const afterDefaultUpdate = await reloaded.update(created.id, { effort: "default" });
+    assert.equal(afterDefaultUpdate.effort, "default");
+    assert.equal((await reloaded.get(created.id))?.definition.effort, "default");
+
+    // Changing modelRef without effort clears effort; changing modelRef with effort replaces it
+    const afterModelSwitch = await reloaded.update(created.id, {
+      modelRef: { providerId: "studio", name: "model-b" },
+    });
+    assert.equal(afterModelSwitch.effort, undefined);
+    assert.equal((await reloaded.get(created.id))?.definition.effort, undefined);
+
+    const afterModelAndEffort = await reloaded.update(created.id, {
+      modelRef: { providerId: "studio", name: "model-c" },
+      effort: "xhigh",
+    });
+    assert.equal(afterModelAndEffort.effort, "xhigh");
+    assert.equal((await reloaded.get(created.id))?.definition.effort, "xhigh");
+
+    // Invalid effort tokens are rejected on write
+    await assert.rejects(
+      () =>
+        store.create({
+          title: "Invalid effort",
+          overview: "Should fail",
+          trigger: { kind: "time", schedule: { kind: "hourly" } },
+          workspaceRoot: spiritDataDir,
+          modelRef: { providerId: "studio", name: "model-a" },
+          effort: "invalid" as never,
+          approvalLevel: "default",
+        }),
+      /valid effort token/,
+    );
+    await assert.rejects(
+      () => store.update(created.id, { effort: "invalid" as never }),
+      /valid effort token/,
+    );
+  } finally {
+    await rm(spiritDataDir, { recursive: true, force: true });
+  }
+});

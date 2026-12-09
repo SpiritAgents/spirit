@@ -5,7 +5,7 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import type { JsonObject } from "@spiritagent/agent-core";
-import type { EffortToken } from "@spiritagent/provider";
+import { normalizeEffortToken, type EffortToken } from "@spiritagent/provider";
 
 import { parseModelRef, type ModelRef } from "@spiritagent/config";
 import { serializeByPath, writeJsonAtomic } from "@spiritagent/config/atomic-file";
@@ -44,7 +44,6 @@ export interface HostAutomationDefinition {
   trigger: HostAutomationTrigger;
   workspaceRoot: string;
   modelRef: ModelRef;
-  reasoningEffort?: EffortToken;
   effort?: EffortToken;
   approvalLevel: ApprovalLevel;
   enabled: boolean;
@@ -85,7 +84,6 @@ export interface HostAutomationCreateInput {
   trigger: HostAutomationTrigger;
   workspaceRoot: string;
   modelRef: ModelRef;
-  reasoningEffort?: EffortToken;
   effort?: EffortToken;
   approvalLevel: ApprovalLevel;
   enabled?: boolean;
@@ -97,7 +95,6 @@ export interface HostAutomationUpdateInput {
   trigger?: HostAutomationTrigger;
   workspaceRoot?: string;
   modelRef?: ModelRef;
-  reasoningEffort?: EffortToken;
   effort?: EffortToken;
   approvalLevel?: ApprovalLevel;
   enabled?: boolean;
@@ -369,6 +366,8 @@ export class HostAutomationStore {
     if (trigger.kind !== "time") {
       delete trigger.state;
     }
+    const effort =
+      input.effort !== undefined ? normalizeAutomationEffort(input.effort, "effort") : undefined;
     const definition: HostAutomationDefinition = {
       id: randomUUID(),
       title: normalizeNonEmpty(input.title, "title"),
@@ -376,8 +375,7 @@ export class HostAutomationStore {
       trigger,
       workspaceRoot: path.resolve(normalizeNonEmpty(input.workspaceRoot, "workspaceRoot")),
       modelRef: normalizeAutomationModelRef(input.modelRef, "modelRef"),
-      ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
-      ...(input.effort ? { effort: input.effort } : {}),
+      ...(effort !== undefined ? { effort } : {}),
       approvalLevel: normalizeApprovalLevel(input.approvalLevel),
       enabled: input.enabled !== false,
       createdAtUnixMs: now,
@@ -417,16 +415,10 @@ export class HostAutomationStore {
       }
       if (patch.modelRef !== undefined) {
         file.definition.modelRef = normalizeAutomationModelRef(patch.modelRef, "modelRef");
-        delete file.definition.reasoningEffort;
-        delete file.definition.effort;
-      }
-      if (patch.reasoningEffort !== undefined) {
-        file.definition.reasoningEffort = patch.reasoningEffort;
         delete file.definition.effort;
       }
       if (patch.effort !== undefined) {
-        file.definition.effort = patch.effort;
-        delete file.definition.reasoningEffort;
+        file.definition.effort = normalizeAutomationEffort(patch.effort, "effort");
       }
       if (patch.approvalLevel !== undefined) {
         file.definition.approvalLevel = normalizeApprovalLevel(patch.approvalLevel);
@@ -694,6 +686,7 @@ function normalizeAutomationDefinition(value: unknown): HostAutomationDefinition
     typeof record.createdAtUnixMs === "number" ? record.createdAtUnixMs : Date.now();
   const updatedAtUnixMs =
     typeof record.updatedAtUnixMs === "number" ? record.updatedAtUnixMs : createdAtUnixMs;
+  const effort = normalizeEffortToken(record.effort);
   return {
     id: record.id.trim(),
     title: record.title.trim(),
@@ -701,7 +694,7 @@ function normalizeAutomationDefinition(value: unknown): HostAutomationDefinition
     trigger,
     workspaceRoot: path.resolve(record.workspaceRoot.trim()),
     modelRef,
-    ...(record.reasoningEffort ? { reasoningEffort: record.reasoningEffort } : {}),
+    ...(effort !== undefined ? { effort } : {}),
     approvalLevel: normalizeApprovalLevel(record.approvalLevel),
     enabled: record.enabled !== false,
     createdAtUnixMs,
@@ -766,6 +759,14 @@ function normalizeAutomationModelRef(value: ModelRef, field: string): ModelRef {
     throw new Error(`${field} must be a valid modelRef.`);
   }
   return modelRef;
+}
+
+function normalizeAutomationEffort(value: unknown, field: string): EffortToken {
+  const effort = normalizeEffortToken(value);
+  if (!effort) {
+    throw new Error(`${field} must be a valid effort token.`);
+  }
+  return effort;
 }
 
 function normalizeNonEmpty(value: string, field: string): string {
