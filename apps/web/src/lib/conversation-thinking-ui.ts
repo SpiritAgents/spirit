@@ -172,24 +172,6 @@ export function hasAssistantToolInCurrentTurn(
   return false;
 }
 
-export function shouldStripThinkingAuxNearToolCard(
-  message: ConversationMessageSnapshot,
-  messages: readonly ConversationMessageSnapshot[],
-  messageIndex: number,
-): boolean {
-  const thinking = message.aux?.thinking?.trim();
-  if (!thinking) {
-    return false;
-  }
-  if (message.tool) {
-    return false;
-  }
-  if (!hasAssistantToolInCurrentTurn(messages, messageIndex)) {
-    return false;
-  }
-  return isGenericPendingThinkingStatusText(thinking);
-}
-
 export function shouldShowAssistantThinkingCollapsible(
   message: ConversationMessageSnapshot,
   pendingAuxState: PendingAssistantAux | undefined,

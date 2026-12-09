@@ -2,31 +2,25 @@ import { realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type {
-  IpcMain,
-  IpcMainEvent,
-  IpcMainInvokeEvent,
-  WebContents,
-  WebFrameMain,
-} from "electron";
+import type { IpcMain, IpcMainEvent, IpcMainInvokeEvent } from "electron";
 
-export interface TrustedIpcSenderFrameLike {
+interface TrustedIpcSenderFrameLike {
   url: string;
   parent: unknown;
 }
 
-export interface TrustedIpcSenderLike {
+interface TrustedIpcSenderLike {
   mainFrame?: TrustedIpcSenderFrameLike | null;
   isDestroyed?: () => boolean;
   getType?: () => string;
 }
 
-export interface TrustedIpcEventLike {
+interface TrustedIpcEventLike {
   sender: TrustedIpcSenderLike;
   senderFrame: TrustedIpcSenderFrameLike | null | undefined;
 }
 
-export interface TrustedIpcSenderOptions {
+interface TrustedIpcSenderOptions {
   devServerUrl?: string;
   rendererDistDir: string;
   isMainWindowWebContents: (sender: TrustedIpcSenderLike) => boolean;
@@ -156,6 +150,3 @@ export function createTrustedIpcRegistrar(
 
   return { handle, on };
 }
-
-export type TrustedElectronWebContents = WebContents;
-export type TrustedElectronWebFrameMain = WebFrameMain;

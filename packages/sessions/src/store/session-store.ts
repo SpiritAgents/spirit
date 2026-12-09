@@ -27,11 +27,7 @@ import { SessionDatabase, type SqlRow, type SqlValue } from "./database.js";
 import { assertSessionId } from "../session-id.js";
 import { sessionBlobsDir, sessionFilesDir, sessionsDatabasePath } from "./paths.js";
 
-export type {
-  StoredSessionKind,
-  StoredSessionOrigin,
-  StoredSessionTitleSource,
-} from "@spiritagent/api/stored-sessions";
+export type { StoredSessionKind, StoredSessionOrigin } from "@spiritagent/api/stored-sessions";
 
 export type StoredSessionApprovalLevel = "default" | "bypass-approval";
 
@@ -1141,19 +1137,6 @@ export class SessionStore {
       });
     }
     return changes;
-  }
-
-  getRewindCheckpoint(
-    sessionId: string,
-    checkpointId: string,
-  ): RewindCheckpointMetadata | undefined {
-    const row = this.database.get(
-      `SELECT id, message_id, message_index, sequence, created_at FROM rewind_checkpoints
-       WHERE session_id = ? AND id = ?`,
-      sessionId,
-      checkpointId,
-    );
-    return row ? checkpointFromRow(row) : undefined;
   }
 
   /**

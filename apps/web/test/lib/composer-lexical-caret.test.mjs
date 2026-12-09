@@ -21,7 +21,7 @@ if (typeof globalThis.MutationObserver === "undefined") {
 
 const { createComposerLexicalEditor, richSegmentsToEditorState } =
   await import("@spiritagent/ui/composer");
-const { caretAtEnd, caretToPlainTextOffset, insertSegmentAtCaret, segmentsToPlainText } =
+const { caretAtEnd, insertSegmentAtCaret, segmentsToPlainText } =
   await import("@spiritagent/ui/composer");
 const {
   lexicalSelectionToPlainTextOffset,
@@ -46,7 +46,7 @@ test("lexical caret roundtrips multiline plain-text offset", () => {
   const plainOffset = lexicalSelectionToPlainTextOffset(editor);
   const caret = lexicalSelectionToSegmentCaret(editor, multilineSegments);
   assert.equal(plainOffset, segmentsToPlainText(multilineSegments).length);
-  assert.equal(caretToPlainTextOffset(multilineSegments, caret), plainOffset);
+  assert.deepEqual(caret, endCaret);
 });
 
 test("zero-width chip caret disambiguates trailing text from preceding text end", () => {

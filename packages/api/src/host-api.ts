@@ -83,7 +83,6 @@ import type {
   WriteHostTextFileRequest,
   WriteWorkspaceTextFileRequest,
   SubmitGitChipRequest,
-  SubmitSkillSlashRequest,
   UpdateConfigRequest,
   ApprovalLevel,
   LocalFileComposerRoute,
@@ -118,27 +117,15 @@ export interface HostApi {
   providerConnect?(
     request: import("./provider-types.js").ProviderConnectRequest,
   ): Promise<import("./provider-types.js").ProviderConnectResponse>;
-  providerUpdateInstance?(
-    request: import("./provider-types.js").ProviderUpdateInstanceRequest,
-  ): Promise<import("./provider-types.js").ProviderUpdateInstanceResponse>;
   providerDisconnect?(
     request: import("./provider-types.js").ProviderDisconnectRequest,
   ): Promise<import("./provider-types.js").ProviderDisconnectResponse>;
-  providerTestConnection?(
-    request: import("./provider-types.js").ProviderTestConnectionRequest,
-  ): Promise<import("./provider-types.js").ProviderTestConnectionResponse>;
-  providerModelsList?(
-    request: import("./provider-types.js").ProviderModelsListRequest,
-  ): Promise<import("./provider-types.js").ProviderModelsListResponse>;
   providerModelsRefresh?(
     request: import("./provider-types.js").ProviderModelsRefreshRequest,
   ): Promise<import("./provider-types.js").ProviderModelsRefreshResponse>;
   providerModelsAdd?(
     request: import("./provider-types.js").ProviderModelsAddRequest,
   ): Promise<import("./provider-types.js").ProviderModelsAddResponse>;
-  providerModelsRemove?(
-    request: import("./provider-types.js").ProviderModelsRemoveRequest,
-  ): Promise<import("./provider-types.js").ProviderModelsRemoveResponse>;
   providerModelsUpdate?(
     request: import("./provider-types.js").ProviderModelsUpdateRequest,
   ): Promise<import("./provider-types.js").ProviderModelsUpdateResponse>;
@@ -151,18 +138,6 @@ export interface HostApi {
   providerAuthCancel?(
     request: import("./provider-types.js").ProviderAuthCancelRequest,
   ): Promise<import("./provider-types.js").ProviderAuthCancelResponse>;
-  providerMediaGenerateImage?(
-    request: import("./provider-types.js").ProviderMediaGenerateImageRequest,
-  ): Promise<import("./provider-types.js").ProviderMediaGenerateImageResponse>;
-  providerMediaGenerateVideo?(
-    request: import("./provider-types.js").ProviderMediaGenerateVideoRequest,
-  ): Promise<import("./provider-types.js").ProviderMediaGenerateVideoResponse>;
-  providerCodeCompletionRequest?(
-    request: import("./provider-types.js").ProviderCodeCompletionRpcRequest,
-  ): Promise<CodeCompletionResponse>;
-  providerWorktreeGenerateNames?(
-    request: import("./provider-types.js").ProviderWorktreeGenerateNamesRequest,
-  ): Promise<import("./provider-types.js").ProviderWorktreeGenerateNamesResponse>;
   openExternalUrl?(request: import("./types.js").OpenExternalUrlRequest): Promise<void>;
   fetchLinkPreview(
     request: import("./types.js").LinkPreviewRequest,
@@ -193,7 +168,6 @@ export interface HostApi {
   createSkill(request: CreateSkillRequest): Promise<DesktopSnapshot>;
   deleteRule(request: DeleteRuleRequest): Promise<DesktopSnapshot>;
   deleteSkill(request: DeleteSkillRequest): Promise<DesktopSnapshot>;
-  submitSkillSlash(request: SubmitSkillSlashRequest): Promise<DesktopSnapshot>;
   submitGitChip(request: SubmitGitChipRequest): Promise<DesktopSnapshot>;
   submitStartImplementing(): Promise<DesktopSnapshot>;
   exportSession?(): Promise<DesktopSnapshot>;
@@ -330,7 +304,6 @@ export interface HostApi {
   requestCodeCompletion(request: RequestCodeCompletionRequest): Promise<CodeCompletionResponse>;
   abortCodeCompletion(): Promise<void>;
   recordCodeCompletionFileState(request: RecordCodeCompletionFileStateRequest): Promise<void>;
-  resetCodeCompletionJournal(): Promise<void>;
   primeWorkspaceFileReferenceIndex(): Promise<void>;
   getWorkspaceFileReferenceIndex(): Promise<
     import("./types.js").WorkspaceFileReferenceIndexSnapshot

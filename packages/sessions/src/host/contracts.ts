@@ -1,5 +1,1 @@
-export type {
-  DesktopHostCommitRequest,
-  DesktopToolRequest,
-  HostCommandName,
-} from "@spiritagent/api/commands";
+export type { DesktopToolRequest, HostCommandName } from "@spiritagent/api/commands";

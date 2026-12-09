@@ -127,10 +127,6 @@ export function stepUiLayoutScale(current: number, direction: "in" | "out"): num
   return clampUiLayoutScale(stepped);
 }
 
-export function formatUiLayoutScalePercent(scale: number): string {
-  return `${Math.round(clampUiLayoutScale(scale) * 100)}%`;
-}
-
 export function resolveUiLayoutZoomShortcutAction(input: {
   defaultPrevented: boolean;
   modPressed: boolean;

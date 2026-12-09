@@ -1,12 +1,6 @@
-import type { ComposerChipNavigateMeta } from "./composer-chip-navigate-meta.js";
 import { looksLikeAbsolutePath } from "./file-picker-path.js";
 import { tryResolveWorkspaceRelativePath } from "./read-file-tool-navigation.js";
-import { skillSlashAlias } from "@spiritagent/ui/composer";
-import {
-  isWorkspaceDirectoryChipPath,
-  COMPOSER_CHIP_NAVIGATE_POINTER_THRESHOLD_PX,
-  pointerMovedBeyondChipNavigateThreshold,
-} from "@spiritagent/ui/composer";
+import { isWorkspaceDirectoryChipPath, skillSlashAlias } from "@spiritagent/ui/composer";
 import {
   findWorkspaceToolTab,
   isWorkspaceToolTabKind,
@@ -15,11 +9,7 @@ import {
 } from "./workspace-tool-tabs.js";
 import { findFilesTabWithWorkspacePath } from "./workspace-editor-navigation.js";
 
-/** The chip target vocabulary lives in @spiritagent/ui (chips render there); re-exported for desktop callers. */
-export type { ComposerChipNavigateTarget } from "@spiritagent/ui/composer";
 import type { ComposerChipNavigateTarget, QuoteChipOrigin } from "@spiritagent/ui/composer";
-
-export { COMPOSER_CHIP_NAVIGATE_POINTER_THRESHOLD_PX, pointerMovedBeyondChipNavigateThreshold };
 
 export type ComposerChipNavigateSkill = {
   name: string;
@@ -256,23 +246,4 @@ export function resolveComposerChipNavigate(
       return _exhaustive;
     }
   }
-}
-
-export function composerChipNavigateTargetFromMeta(
-  kind: ComposerChipNavigateTarget["kind"],
-  meta: ComposerChipNavigateMeta | undefined,
-): Pick<
-  ComposerChipNavigateMeta,
-  "sourceTabId" | "isPlan" | "quoteSessionId" | "quoteMessageId" | "quoteOrigin"
-> {
-  if (!meta || meta.kind !== kind) {
-    return {};
-  }
-  return {
-    ...(meta.sourceTabId ? { sourceTabId: meta.sourceTabId } : {}),
-    ...(meta.isPlan === true ? { isPlan: true } : {}),
-    ...(meta.quoteSessionId ? { quoteSessionId: meta.quoteSessionId } : {}),
-    ...(meta.quoteMessageId !== undefined ? { quoteMessageId: meta.quoteMessageId } : {}),
-    ...(meta.quoteOrigin ? { quoteOrigin: meta.quoteOrigin } : {}),
-  };
 }

@@ -147,13 +147,6 @@ export interface HostAskQuestionsRequest<QuestionSpec = HostAskQuestionsQuestion
   questions: QuestionSpec[];
 }
 
-export interface SubagentRequest {
-  prompt: string;
-  sessionId?: string;
-  worktree?: boolean;
-  background?: BackgroundOptions;
-}
-
 export type ApplyPatchOperationType = "create_file" | "update_file" | "delete_file";
 
 export interface ApplyPatchOperation {

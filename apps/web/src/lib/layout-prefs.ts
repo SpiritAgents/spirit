@@ -148,14 +148,6 @@ export function writeWorkspaceToolsWidthRatio(
   writeStoredWorkspaceToolsWidthRatio(ratio, viewportWidthPx);
 }
 
-export function readWorkspaceToolsWidthPx(
-  viewportWidthPx = typeof window !== "undefined" ? window.innerWidth : 1200,
-): number {
-  const ratio = readWorkspaceToolsWidthRatio(viewportWidthPx);
-  const max = computeWorkspaceToolsMaxWidthPx(viewportWidthPx);
-  return clampInt(Math.round(viewportWidthPx * ratio), WORKSPACE_TOOLS_MIN_WIDTH_PX, max);
-}
-
 export function workspaceToolsWidthExpression(
   widthRatio: number,
   minWidthPx = WORKSPACE_TOOLS_MIN_WIDTH_PX,
@@ -175,16 +167,6 @@ export function workspaceToolsShellWidthExpression(width: number | string): stri
 
 export function workspaceToolsShellWidthWhenOpen(open: boolean, width: number | string): string {
   return open ? workspaceToolsShellWidthExpression(width) : "0px";
-}
-
-export function writeWorkspaceToolsWidthPx(
-  widthPx: number,
-  viewportWidthPx = typeof window !== "undefined" ? window.innerWidth : 1200,
-): void {
-  if (viewportWidthPx <= 0) {
-    return;
-  }
-  writeWorkspaceToolsWidthRatio(widthPx / viewportWidthPx, viewportWidthPx);
 }
 
 const WORKSPACE_TOOLS_FULLSCREEN_STORAGE_KEY = "spirit-desktop-workspace-tools-fullscreen";
@@ -208,44 +190,6 @@ export function readWorkspaceToolsFullScreenRestoreOpen(): boolean {
 export function writeWorkspaceToolsFullScreenRestoreOpen(open: boolean): void {
   writeStoredBoolean(WORKSPACE_TOOLS_FULLSCREEN_RESTORE_OPEN_STORAGE_KEY, open);
   flushDesktopRendererStorage();
-}
-
-const PR_CHANGES_TREE_WIDTH_STORAGE_KEY = "spirit-desktop-pr-changes-tree-width-px";
-
-export const PR_CHANGES_TREE_MIN_WIDTH_PX = 144;
-export const PR_CHANGES_TREE_DEFAULT_WIDTH_PX = 208;
-const PR_CHANGES_TREE_MAX_WIDTH_RATIO = 0.45;
-
-export function computePrChangesTreeMaxWidthPx(containerWidthPx: number): number {
-  return Math.round(containerWidthPx * PR_CHANGES_TREE_MAX_WIDTH_RATIO);
-}
-
-function clampPrChangesTreeWidthPx(widthPx: number, containerWidthPx?: number): number {
-  const max =
-    containerWidthPx && containerWidthPx > 0
-      ? computePrChangesTreeMaxWidthPx(containerWidthPx)
-      : computePrChangesTreeMaxWidthPx(1200);
-  return clampInt(widthPx, PR_CHANGES_TREE_MIN_WIDTH_PX, max);
-}
-
-export function readPrChangesTreeWidthPx(containerWidthPx?: number): number {
-  const max =
-    containerWidthPx && containerWidthPx > 0
-      ? computePrChangesTreeMaxWidthPx(containerWidthPx)
-      : computePrChangesTreeMaxWidthPx(1200);
-  return readStoredPositiveInt(
-    PR_CHANGES_TREE_WIDTH_STORAGE_KEY,
-    PR_CHANGES_TREE_DEFAULT_WIDTH_PX,
-    PR_CHANGES_TREE_MIN_WIDTH_PX,
-    max,
-  );
-}
-
-export function writePrChangesTreeWidthPx(widthPx: number, containerWidthPx?: number): void {
-  writeStoredPositiveInt(
-    PR_CHANGES_TREE_WIDTH_STORAGE_KEY,
-    clampPrChangesTreeWidthPx(widthPx, containerWidthPx),
-  );
 }
 
 const WORKSPACE_FILES_TREE_WIDTH_STORAGE_KEY = "spirit-desktop-workspace-files-tree-width-px";
@@ -361,66 +305,6 @@ export function readGitChangesPaneRatio(containerHeightPx?: number): number {
 
 export function writeGitChangesPaneRatio(ratio: number, containerHeightPx?: number): void {
   writeStoredRatio(GIT_CHANGES_PANE_RATIO_STORAGE_KEY, ratio, containerHeightPx);
-}
-
-const PR_OVERVIEW_PANE_RATIO_STORAGE_KEY = "spirit-desktop-pr-overview-pane-ratio";
-
-export const PR_OVERVIEW_DEFAULT_RATIO = 0.38;
-const PR_OVERVIEW_RATIO_LOOSE_MIN = 0.15;
-const PR_OVERVIEW_RATIO_LOOSE_MAX = 0.75;
-
-export const PR_OVERVIEW_MIN_PX = 96;
-export const PR_TABS_SECTION_MIN_PX = 180;
-export const PR_OVERVIEW_SPLITTER_PX = 4;
-
-export function computePrOverviewPaneRatioBounds(containerHeightPx: number): {
-  min: number;
-  max: number;
-} {
-  const min = PR_OVERVIEW_MIN_PX / containerHeightPx;
-  const max =
-    (containerHeightPx - PR_TABS_SECTION_MIN_PX - PR_OVERVIEW_SPLITTER_PX) / containerHeightPx;
-  return { min, max };
-}
-
-export function clampPrOverviewPaneRatio(ratio: number, containerHeightPx?: number): number {
-  if (containerHeightPx && containerHeightPx > 0) {
-    const { min, max } = computePrOverviewPaneRatioBounds(containerHeightPx);
-    if (min <= max) {
-      return clampRatio(ratio, min, max);
-    }
-  }
-  return clampRatio(ratio, PR_OVERVIEW_RATIO_LOOSE_MIN, PR_OVERVIEW_RATIO_LOOSE_MAX);
-}
-
-export function readPrOverviewPaneRatio(containerHeightPx?: number): number {
-  try {
-    if (typeof localStorage === "undefined") {
-      return clampPrOverviewPaneRatio(PR_OVERVIEW_DEFAULT_RATIO, containerHeightPx);
-    }
-    const raw = localStorage.getItem(PR_OVERVIEW_PANE_RATIO_STORAGE_KEY);
-    const parsed = raw ? Number.parseFloat(raw) : Number.NaN;
-    if (Number.isFinite(parsed)) {
-      return clampPrOverviewPaneRatio(parsed, containerHeightPx);
-    }
-  } catch {
-    // ignore
-  }
-  return clampPrOverviewPaneRatio(PR_OVERVIEW_DEFAULT_RATIO, containerHeightPx);
-}
-
-export function writePrOverviewPaneRatio(ratio: number, containerHeightPx?: number): void {
-  try {
-    if (typeof localStorage === "undefined") {
-      return;
-    }
-    localStorage.setItem(
-      PR_OVERVIEW_PANE_RATIO_STORAGE_KEY,
-      String(clampPrOverviewPaneRatio(ratio, containerHeightPx)),
-    );
-  } catch {
-    // ignore
-  }
 }
 
 const WORKSPACE_SIDEBAR_EXPANDED_STORAGE_KEY = "spirit-desktop-workspace-sidebar-expanded-by-id";
@@ -597,28 +481,6 @@ export function writeWorkspaceSidebarGroupOrder(ids: string[]): void {
 }
 
 const CONVERSATION_SPLIT_LAYOUT_STORAGE_KEY = "spirit-desktop-conversation-split-layout-v1";
-
-export function readConversationSplitLayoutJson(): string | null {
-  try {
-    if (typeof localStorage === "undefined") {
-      return null;
-    }
-    return localStorage.getItem(CONVERSATION_SPLIT_LAYOUT_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-export function writeConversationSplitLayoutJson(json: string): void {
-  try {
-    if (typeof localStorage === "undefined") {
-      return;
-    }
-    localStorage.setItem(CONVERSATION_SPLIT_LAYOUT_STORAGE_KEY, json);
-  } catch {
-    // ignore
-  }
-}
 
 /** @deprecated Global split layout; split state is session-scoped via session-split-binding. */
 export function clearConversationSplitLayoutJson(): void {

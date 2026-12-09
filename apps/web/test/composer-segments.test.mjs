@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import {
-  caretToPlainTextOffset,
   emptySegments,
   extractComposerChipMetadata,
   insertSegmentAtCaret,
@@ -38,7 +37,6 @@ import {
 import { normalizeCaretForComposer } from "@spiritagent/ui/composer";
 import {
   currentAgentModeSegment,
-  ensureAgentModePinned,
   hasAgentModeSegment,
   insertAgentModeSegment,
   isCaretAtAgentModeRemovalPoint,
@@ -146,16 +144,6 @@ test("trimMessageTextAroundElements removes one structural newline after element
   assert.equal(trimMessageTextAroundElements("hi there\n", { beforeElement: true }), "hi there");
 });
 
-test("caretToPlainTextOffset skips element segments in plain text", () => {
-  const segs = [
-    { kind: "text", value: "ab" },
-    { kind: "element", attachment: sampleAttachment },
-    { kind: "text", value: "cd" },
-  ];
-  assert.equal(caretToPlainTextOffset(segs, { segmentIndex: 0, offset: 1 }), 1);
-  assert.equal(caretToPlainTextOffset(segs, { segmentIndex: 2, offset: 1 }), 3);
-});
-
 test("insertSegmentAtCaret places caret after text inserted into empty composer", () => {
   const { segments, caret } = insertSegmentAtCaret(
     emptySegments(),
@@ -163,7 +151,7 @@ test("insertSegmentAtCaret places caret after text inserted into empty composer"
     { kind: "text", value: "Concurrent" },
   );
   assert.equal(segmentsToPlainText(segments), "Concurrent");
-  assert.equal(caretToPlainTextOffset(segments, caret), "Concurrent".length);
+  assert.deepEqual(caret, { segmentIndex: 0, offset: "Concurrent".length });
 });
 
 test("insertSegmentAtCaret splits text and leaves trailing text segment", () => {
@@ -415,8 +403,9 @@ test("replaceSkillSlashQueryInSegments preserves loop plan and skill when removi
     { kind: "skill", alias: "/git-commit" },
     { kind: "text", value: "please /ask" },
   ];
-  const slashStart = caretToPlainTextOffset(initial, { segmentIndex: 3, offset: 7 });
-  const slashEnd = caretToPlainTextOffset(initial, { segmentIndex: 3, offset: 11 });
+  const plain = segmentsToPlainText(initial);
+  const slashStart = plain.indexOf("/ask");
+  const slashEnd = slashStart + "/ask".length;
   const { segments } = replaceSkillSlashQueryInSegments(
     initial,
     { start: slashStart, end: slashEnd, raw: "/ask" },
@@ -473,12 +462,6 @@ test("insertAgentModeSegment replaces plan with ask", () => {
     segments.some((s) => s.kind === "plan"),
     false,
   );
-});
-
-test("ensureAgentModePinned removes chip when agent mode", () => {
-  const pinned = ensureAgentModePinned([{ kind: "plan" }, { kind: "text", value: " " }], "agent");
-  assert.equal(hasAgentModeSegment(pinned), false);
-  assert.deepEqual(pinned, [{ kind: "text", value: "" }]);
 });
 
 test("segmentsToMessageText ignores plan and ask chips", () => {
@@ -539,14 +522,14 @@ test("segmentsToMessageText serializes workspace file chip as wire block", () =>
   assert.match(message, /^fix \n```file:src\/App\.tsx\n\n```$/);
 });
 
-test("plainTextOffsetToCaret roundtrips with workspace file chip", () => {
+test("plainTextOffsetToCaret maps plain offset after workspace file chip", () => {
   const segs = [
     { kind: "text", value: "see " },
     { kind: "workspaceFile", path: "apps/desktop/index.html" },
     { kind: "text", value: " tail" },
   ];
   const caret = { segmentIndex: 2, offset: 2 };
-  const offset = caretToPlainTextOffset(segs, caret);
+  const offset = segmentsToPlainText(segs).indexOf(" tail") + 2;
   const roundtrip = plainTextOffsetToCaret(segs, offset);
   assert.deepEqual(roundtrip, caret);
 });
@@ -577,8 +560,9 @@ test("replaceSkillSlashQueryInSegments keeps inline file chip when replacing nea
     { kind: "workspaceFile", path: "src/foo.ts" },
     { kind: "text", value: " /git" },
   ];
-  const slashStart = caretToPlainTextOffset(initial, { segmentIndex: 1, offset: 1 });
-  const slashEnd = caretToPlainTextOffset(initial, { segmentIndex: 1, offset: 5 });
+  const plain = segmentsToPlainText(initial);
+  const slashStart = plain.indexOf("/git");
+  const slashEnd = slashStart + "/git".length;
   const { segments } = replaceSkillSlashQueryInSegments(
     initial,
     { start: slashStart, end: slashEnd, raw: "/git" },

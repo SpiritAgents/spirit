@@ -394,18 +394,3 @@ export function timelinePersistedSnapshotToMessages(
   });
   return timeline.toMessages();
 }
-
-export function timelineRuntimeSnapshotToMessages(
-  snapshot: DesktopTimelineTurnSnapshot[],
-): ConversationMessageSnapshot[] {
-  let nextMessageId = 1;
-  const timeline = DesktopMessageTimeline.fromSnapshot(snapshot, {
-    allocateMessageId: () => nextMessageId++,
-    reserveMessageId: (messageId) => {
-      if (messageId >= nextMessageId) {
-        nextMessageId = messageId + 1;
-      }
-    },
-  });
-  return timeline.toMessages();
-}

@@ -27,7 +27,6 @@ import {
   PROVIDER_MODELS_REFRESH,
   PROVIDER_MODELS_REMOVE,
   PROVIDER_MODELS_UPDATE,
-  PROVIDER_TEST_CONNECTION,
   PROVIDER_WORKTREE_GENERATE_NAMES,
   SERVER_INITIALIZE,
   SESSION_ATTACH,
@@ -523,11 +522,6 @@ describe("daemon provider.* RPC suite", () => {
     });
     assert.equal(connected.instance.id, "studio");
     assert.deepEqual(connected.activeModel, { providerId: "studio", name: "studio-pro" });
-
-    const testConn = await client.call<{ ok: true }>(PROVIDER_TEST_CONNECTION, {
-      instanceId: "studio",
-    });
-    assert.deepEqual(testConn, { ok: true });
 
     const mcpToolsOnline = await client.call<Array<{ name: string }>>("host.mcp", {
       workspaceRoot,

@@ -30,12 +30,6 @@ export function notifyModelPickerFocused(id: string): void {
   }
 }
 
-export function resetModelPickerShortcutBridgeForTests(): void {
-  registry.clear();
-  lastFocusedPickerId = null;
-  nextPickerId = 0;
-}
-
 function isPickerRootVisible(root: HTMLElement): boolean {
   if (!root.isConnected) {
     return false;

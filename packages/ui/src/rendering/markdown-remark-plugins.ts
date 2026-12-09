@@ -22,6 +22,3 @@ export function createSpiritRemarkPluginsForStreamdown(
   }
   return plugins;
 }
-
-/** Default Spirit remark plugins (includes remark-breaks). */
-export const spiritRemarkPluginsForStreamdown = createSpiritRemarkPluginsForStreamdown();

@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import {
-  applyConversationDelta,
-  deepEqualPlain,
-  diffLiveSnapshots,
-} from "../../../../packages/sessions/dist/lib/live-update.js";
+import { diffLiveSnapshots } from "../../../desktop/src/lib/live-update.ts";
+import { applyConversationDelta } from "../../src/lib/live-update.ts";
 
 function message(id, content, extra = {}) {
   return { id, role: "assistant", content, pending: false, ...extra };
@@ -36,20 +33,6 @@ function snapshot(overrides = {}) {
     ...overrides.top,
   };
 }
-
-test("deepEqualPlain compares plain data structurally", () => {
-  assert.equal(deepEqualPlain(1, 1), true);
-  assert.equal(deepEqualPlain("a", "a"), true);
-  assert.equal(deepEqualPlain({ a: [1, { b: "x" }] }, { a: [1, { b: "x" }] }), true);
-  assert.equal(deepEqualPlain({ a: 1 }, { a: 2 }), false);
-  assert.equal(deepEqualPlain([1], { 0: 1 }), false);
-  assert.equal(deepEqualPlain({ a: 1 }, { a: 1, b: 2 }), false);
-  // Missing key and explicit undefined are equal (conditional-spread snapshot construction).
-  assert.equal(deepEqualPlain({ a: 1 }, { a: 1, b: undefined }), true);
-  // Shared references short-circuit.
-  const shared = { big: "x".repeat(1000) };
-  assert.equal(deepEqualPlain({ s: shared }, { s: shared }), true);
-});
 
 test("diffLiveSnapshots returns undefined when the session changes", () => {
   const prev = snapshot();
@@ -89,7 +72,7 @@ test("applyConversationDelta replaces the tail and preserves prefix identity", (
   assert.equal(applied.conversation.messages[1].content, "partial answer");
   assert.equal(applied.conversation.revision, 2);
   // Round-trip: the applied conversation matches the source snapshot.
-  assert.equal(deepEqualPlain(applied.conversation, next.conversation), true);
+  assert.deepEqual(applied.conversation, next.conversation);
 });
 
 test("applyConversationDelta rejects inapplicable deltas", () => {

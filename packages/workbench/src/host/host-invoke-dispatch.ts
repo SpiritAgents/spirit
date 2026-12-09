@@ -17,39 +17,17 @@ export interface HostCommandDelegate {
     request?: CommandPayloads["providerListInstances"]["request"],
   ): Promise<unknown>;
   providerConnect(request: CommandPayloads["providerConnect"]["request"]): Promise<unknown>;
-  providerUpdateInstance(
-    request: CommandPayloads["providerUpdateInstance"]["request"],
-  ): Promise<unknown>;
   providerDisconnect(request: CommandPayloads["providerDisconnect"]["request"]): Promise<unknown>;
-  providerTestConnection(
-    request: CommandPayloads["providerTestConnection"]["request"],
-  ): Promise<unknown>;
-  providerModelsList(request: CommandPayloads["providerModelsList"]["request"]): Promise<unknown>;
   providerModelsRefresh(
     request: CommandPayloads["providerModelsRefresh"]["request"],
   ): Promise<unknown>;
   providerModelsAdd(request: CommandPayloads["providerModelsAdd"]["request"]): Promise<unknown>;
-  providerModelsRemove(
-    request: CommandPayloads["providerModelsRemove"]["request"],
-  ): Promise<unknown>;
   providerModelsUpdate(
     request: CommandPayloads["providerModelsUpdate"]["request"],
   ): Promise<unknown>;
   providerAuthBegin(request: CommandPayloads["providerAuthBegin"]["request"]): Promise<unknown>;
   providerAuthPoll(request: CommandPayloads["providerAuthPoll"]["request"]): Promise<unknown>;
   providerAuthCancel(request: CommandPayloads["providerAuthCancel"]["request"]): Promise<unknown>;
-  providerMediaGenerateImage(
-    request: CommandPayloads["providerMediaGenerateImage"]["request"],
-  ): Promise<unknown>;
-  providerMediaGenerateVideo(
-    request: CommandPayloads["providerMediaGenerateVideo"]["request"],
-  ): Promise<unknown>;
-  providerCodeCompletionRequest(
-    request: CommandPayloads["providerCodeCompletionRequest"]["request"],
-  ): Promise<unknown>;
-  providerWorktreeGenerateNames(
-    request: CommandPayloads["providerWorktreeGenerateNames"]["request"],
-  ): Promise<unknown>;
   openExternalUrl(request: CommandPayloads["openExternalUrl"]["request"]): Promise<unknown>;
   fetchLinkPreview(request: CommandPayloads["fetchLinkPreview"]["request"]): Promise<unknown>;
   addMcpServer(request: CommandPayloads["addMcpServer"]["request"]): Promise<unknown>;
@@ -88,7 +66,6 @@ export interface HostCommandDelegate {
   createSkill(request: CommandPayloads["createSkill"]["request"]): Promise<unknown>;
   deleteRule(request: CommandPayloads["deleteRule"]["request"]): Promise<unknown>;
   deleteSkill(request: CommandPayloads["deleteSkill"]["request"]): Promise<unknown>;
-  submitSkillSlash(request: CommandPayloads["submitSkillSlash"]["request"]): Promise<unknown>;
   submitGitChip(request: CommandPayloads["submitGitChip"]["request"]): Promise<unknown>;
   submitStartImplementing(): Promise<unknown>;
   exportSession(): Promise<unknown>;
@@ -210,7 +187,6 @@ export interface HostCommandDelegate {
   recordCodeCompletionFileState(
     request: CommandPayloads["recordCodeCompletionFileState"]["request"],
   ): Promise<unknown>;
-  resetCodeCompletionJournal(): Promise<unknown>;
   primeWorkspaceFileReferenceIndex(): Promise<unknown>;
   getWorkspaceFileReferenceIndex(): Promise<unknown>;
   listWorkspaceExplorerChildren(relativePath: string): Promise<unknown>;
@@ -278,23 +254,13 @@ const hostCommandDispatch = {
   providerListCatalog: (host, payload) => host.providerListCatalog(payload?.request),
   providerListInstances: (host, payload) => host.providerListInstances(payload?.request),
   providerConnect: (host, payload) => host.providerConnect(payload.request),
-  providerUpdateInstance: (host, payload) => host.providerUpdateInstance(payload.request),
   providerDisconnect: (host, payload) => host.providerDisconnect(payload.request),
-  providerTestConnection: (host, payload) => host.providerTestConnection(payload.request),
-  providerModelsList: (host, payload) => host.providerModelsList(payload.request),
   providerModelsRefresh: (host, payload) => host.providerModelsRefresh(payload.request),
   providerModelsAdd: (host, payload) => host.providerModelsAdd(payload.request),
-  providerModelsRemove: (host, payload) => host.providerModelsRemove(payload.request),
   providerModelsUpdate: (host, payload) => host.providerModelsUpdate(payload.request),
   providerAuthBegin: (host, payload) => host.providerAuthBegin(payload.request),
   providerAuthPoll: (host, payload) => host.providerAuthPoll(payload.request),
   providerAuthCancel: (host, payload) => host.providerAuthCancel(payload.request),
-  providerMediaGenerateImage: (host, payload) => host.providerMediaGenerateImage(payload.request),
-  providerMediaGenerateVideo: (host, payload) => host.providerMediaGenerateVideo(payload.request),
-  providerCodeCompletionRequest: (host, payload) =>
-    host.providerCodeCompletionRequest(payload.request),
-  providerWorktreeGenerateNames: (host, payload) =>
-    host.providerWorktreeGenerateNames(payload.request),
   openExternalUrl: (host, payload) => host.openExternalUrl(payload.request),
   fetchLinkPreview: (host, payload) => host.fetchLinkPreview(payload.request),
   addMcpServer: (host, payload) => host.addMcpServer(payload.request),
@@ -319,7 +285,6 @@ const hostCommandDispatch = {
   createSkill: (host, payload) => host.createSkill(payload.request),
   deleteRule: (host, payload) => host.deleteRule(payload.request),
   deleteSkill: (host, payload) => host.deleteSkill(payload.request),
-  submitSkillSlash: (host, payload) => host.submitSkillSlash(payload.request),
   submitGitChip: (host, payload) => host.submitGitChip(payload.request),
   submitStartImplementing: (host) => host.submitStartImplementing(),
   exportSession: (host) => host.exportSession(),
@@ -407,7 +372,6 @@ const hostCommandDispatch = {
   abortCodeCompletion: (host) => host.abortCodeCompletion(),
   recordCodeCompletionFileState: (host, payload) =>
     host.recordCodeCompletionFileState(payload.request),
-  resetCodeCompletionJournal: (host) => host.resetCodeCompletionJournal(),
   primeWorkspaceFileReferenceIndex: (host) => host.primeWorkspaceFileReferenceIndex(),
   getWorkspaceFileReferenceIndex: (host) => host.getWorkspaceFileReferenceIndex(),
   listWorkspaceExplorerChildren: (host, payload) =>

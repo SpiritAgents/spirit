@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 
-import type { ToolBlockSnapshot } from "@spiritagent/api";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 import { normalizeToolBlockSnapshot } from "./message-ordering.js";
 
 describe("normalizeToolBlockSnapshot mcpApp handling", () => {

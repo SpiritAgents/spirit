@@ -14,7 +14,6 @@ import { flattenExecuteCodeLine } from "../lib/background-task-display.js";
 import {
   hasAssistantNonTerminalToolInCurrentTurn,
   hasAssistantToolLaterInTurn,
-  isStandaloneThinkingMessage,
 } from "../lib/conversation-thinking-ui.js";
 import { lsToolDisplayPath } from "@spiritagent/instructions/skill-paths";
 
@@ -38,11 +37,7 @@ import {
 import { todoWriteSummaryDetail, type TodoDisplayItem } from "../lib/todo-tool-display.js";
 import { createAutomationTitleFromLazyArguments } from "../lib/lazy-built-in-tool-display.js";
 import {
-  hasActiveSubagentToolInMessages,
-  hasInFlightSubagentDelegationInMessages,
-  hasSubagentToolInCurrentTurn,
   isLivePendingReasoningAux,
-  isSubagentStatusSurfaceMessage,
   isSubagentStatusSurfaceText,
   parsePendingSubagentStatusText,
 } from "../lib/subagent-display.js";
@@ -54,14 +49,7 @@ import type {
 } from "../types.js";
 import type { DesktopToolRequest } from "./contracts.js";
 
-export {
-  hasActiveSubagentToolInMessages,
-  hasInFlightSubagentDelegationInMessages,
-  hasSubagentToolInCurrentTurn,
-  isSubagentStatusSurfaceMessage,
-  isSubagentStatusSurfaceText,
-  parsePendingSubagentStatusText,
-};
+export { isSubagentStatusSurfaceText, parsePendingSubagentStatusText };
 
 /** Env var `SPIRIT_DESKTOP_MESSAGE_ORDER_DEBUG`: unset means off; `1`/compact/on compact; `2`/verbose more detail with throttled pure previews; `0`/off explicitly off. */
 export type MessageOrderDebugLevel = "off" | "compact" | "verbose";
@@ -198,8 +186,6 @@ export type ToolCallSummaryOptions = {
   /** Advertised MCP display names for lazy tool_call details. */
   mcpToolDisplayTitles?: (server: string, tool: string) => McpToolDisplayTitles | undefined;
 };
-
-export { todoWriteSummaryDetail, type TodoDisplayItem } from "../lib/todo-tool-display.js";
 
 const SUMMARY_DETAIL_MAX = 80;
 const SUBAGENT_TASK_PREVIEW_MAX = 48;
@@ -688,8 +674,6 @@ export function stripRedundantThinkingFromMessageAux(
   return normalizedAux;
 }
 
-export { isStandaloneThinkingMessage };
-
 export function isStandaloneSubagentStatusAux(
   pendingAux: PendingAssistantAux | undefined,
 ): boolean {
@@ -964,8 +948,6 @@ export function normalizeMessageAuxSnapshot(
 
 const FINISH_TASK_DEFAULT_OUTPUT = "Task marked complete.";
 
-export { finishTaskNoticeFromSummary } from "@spiritagent/agent-core";
-
 export function finishTaskSummaryFromExecution(input: {
   request: unknown;
   output?: string;
@@ -1091,19 +1073,6 @@ function hasBlockingToolAheadOfSameTurnPreview(
   return false;
 }
 
-function internalWebSearchActionHeadlineKey(
-  internalActionType: "search" | "open_page" | "find_in_page" | undefined,
-): string {
-  switch (internalActionType) {
-    case "open_page":
-      return "tool.fetch";
-    case "find_in_page":
-      return "tool.findInPage";
-    default:
-      return "tool.webSearch";
-  }
-}
-
 /**
  * Declaration-driven provider tool calls render like MCP tool calls: the outer line is the
  * phase-aware Call verb with the declared entry label as the detail (`Calling Web Search`).
@@ -1118,48 +1087,6 @@ export function providerToolCallSummaryCopy(
     headline: i18n.t("tool.lazyCall", tOpts),
     headlineDetail: truncateSummaryDetail(label),
   };
-}
-
-export function toolCallSummaryCopyForResponsesBuiltInTool(
-  toolName: string,
-  phase: ToolBlockSnapshot["phase"],
-  previewSummary: ToolCallSummaryCopy,
-  toolSummaryMeta?: {
-    headlineDetail?: string;
-    sourceCount?: number;
-    internalActionType?: "search" | "open_page" | "find_in_page";
-  },
-): ToolCallSummaryCopy {
-  if (toolName === "web_search") {
-    const ctx = phaseToVerbContext(phase);
-    const tOpts = ctx ? { context: ctx } : {};
-    const headlineKey = internalWebSearchActionHeadlineKey(toolSummaryMeta?.internalActionType);
-    const headline = i18n.t(headlineKey, tOpts);
-    const headlineDetail =
-      previewSummary.headlineDetail?.trim() || toolSummaryMeta?.headlineDetail?.trim();
-    if (
-      !headlineDetail &&
-      phase === "succeeded" &&
-      toolSummaryMeta?.sourceCount &&
-      toolSummaryMeta.sourceCount > 0
-    ) {
-      return {
-        headline,
-        headlineDetail: i18n.t("tool.webSearchSourceCount", { count: toolSummaryMeta.sourceCount }),
-      };
-    }
-    return {
-      headline,
-      ...(headlineDetail ? { headlineDetail } : {}),
-    };
-  }
-  if (toolSummaryMeta?.headlineDetail) {
-    return {
-      headline: previewSummary.headline,
-      headlineDetail: toolSummaryMeta.headlineDetail,
-    };
-  }
-  return previewSummary;
 }
 
 export function toolCallSummaryForStreamingPreview(

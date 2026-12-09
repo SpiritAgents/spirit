@@ -19,14 +19,6 @@ export type ScannedChipWireBlock = {
 
 const OPEN_LINE_RE = /^(`{3,})(.*)$/u;
 
-/** Choose fence depth that safely wraps body containing nested fences. */
-export function chooseEscalatedFence(body: string): { open: string; close: string } {
-  if (!/^\s*```/m.test(body)) {
-    return { open: "```\n", close: "\n```" };
-  }
-  return { open: "````\n", close: "\n````" };
-}
-
 /** Serialize a chip wire block with typed info line and optional body. */
 export function formatChipWireBlock(infoLine: string, body = ""): string {
   const needsEscalation = /^\s*```/m.test(body);
@@ -111,34 +103,6 @@ export function formatLineRange(lineStart: number, lineEnd: number): string {
     return `:${lineStart}`;
   }
   return `:${lineStart}-${lineEnd}`;
-}
-
-/** Parse line range suffix (e.g. ":12-15" or ":42"). */
-export function parseLineRangeSuffix(suffix: string): {
-  lineStart: number;
-  lineEnd: number;
-} | null {
-  const trimmed = suffix.trim();
-  if (!trimmed) {
-    return { lineStart: 0, lineEnd: 0 };
-  }
-  if (!trimmed.startsWith(":")) {
-    return null;
-  }
-  const rangePart = trimmed.slice(1);
-  const singleMatch = /^(\d+)$/u.exec(rangePart);
-  if (singleMatch) {
-    const line = Number(singleMatch[1]);
-    return { lineStart: line, lineEnd: line };
-  }
-  const rangeMatch = /^(\d+)-(\d+)$/u.exec(rangePart);
-  if (rangeMatch) {
-    return {
-      lineStart: Number(rangeMatch[1]),
-      lineEnd: Number(rangeMatch[2]),
-    };
-  }
-  return null;
 }
 
 /**

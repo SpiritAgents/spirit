@@ -51,13 +51,6 @@ export function beginDoodleNavigation(
   return variantId;
 }
 
-export function activeDoodleNavigationVariant(navGeneration: number): DoodleVariantId | null {
-  if (pendingNavDoodle?.navGeneration === navGeneration) {
-    return pendingNavDoodle.variantId;
-  }
-  return null;
-}
-
 export function commitDoodleNavigation(navGeneration: number, sessionKey: string): void {
   if (pendingNavDoodle?.navGeneration !== navGeneration) {
     return;
@@ -89,11 +82,6 @@ export function resolveDoodleVariantForSession(
   return variantId;
 }
 
-export function resetDoodleStateForTests(): void {
-  doodleVariantBySessionKey.clear();
-  pendingNavDoodle = null;
-}
-
 export function resolveDoodle(
   t: TFunction,
   variantId: DoodleVariantId,
@@ -102,8 +90,4 @@ export function resolveDoodle(
   return t(`app.doodle.${variantId}`, {
     workspace: workspaceLabel ?? "",
   });
-}
-
-export function isWorkspaceDoodleVariant(variantId: string): boolean {
-  return variantId === DOODLE_WORKSPACE_VARIANT;
 }

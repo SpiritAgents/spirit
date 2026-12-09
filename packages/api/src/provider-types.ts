@@ -10,12 +10,9 @@ import type {
   KnobValidationField,
   ModelProfile,
   ModelProfileSource,
-  ProviderAssetRef,
   ProviderConfigSchema,
   ProviderCredentialSlotDeclaration,
-  ProviderImageGenerationResult,
   ProviderManifestCapability,
-  ProviderVideoGenerationResult,
   ResolvedModelProfile,
 } from "@spiritagent/provider";
 
@@ -119,21 +116,6 @@ export interface ProviderConnectResponse {
   videoGenerationModel?: ModelRef;
 }
 
-export interface ProviderUpdateInstanceRequest {
-  instanceId: string;
-  label?: string | null;
-  enabled?: boolean;
-  config?: JsonObject;
-  credentials?: Record<string, string | null>;
-  credentialChannels?: Record<string, ProviderCredentialChannel> | null;
-  models?: ProviderModelIntentEntry[];
-}
-
-export interface ProviderUpdateInstanceResponse {
-  instance: ProviderInstanceSummaryDto;
-  clearedRoles: string[];
-}
-
 export interface ProviderDisconnectRequest {
   instanceId: string;
   extraCredentialSlots?: string[];
@@ -143,14 +125,6 @@ export interface ProviderDisconnectResponse {
   removed: ProviderInstanceSummaryDto;
   clearedRoles: string[];
   deletedCredentialSlots: string[];
-}
-
-export interface ProviderTestConnectionRequest {
-  instanceId: string;
-}
-
-export interface ProviderTestConnectionResponse {
-  ok: true;
 }
 
 export interface ProviderModelsListRequest {
@@ -185,17 +159,6 @@ export interface ProviderModelsAddRequest {
 export interface ProviderModelsAddResponse {
   instance: ProviderInstanceSummaryDto;
   added: string[];
-}
-
-export interface ProviderModelsRemoveRequest {
-  instanceId: string;
-  modelName: string;
-}
-
-export interface ProviderModelsRemoveResponse {
-  instance: ProviderInstanceSummaryDto;
-  removed: boolean;
-  clearedRoles: string[];
 }
 
 export interface ProviderModelsUpdateRequest {
@@ -290,31 +253,6 @@ export interface ProviderAuthCancelRequest {
 export interface ProviderAuthCancelResponse {
   ok: true;
 }
-
-export interface ProviderMediaGenerateImageRequest {
-  instanceId?: string;
-  model?: string;
-  prompt: string;
-  size?: string;
-  aspectRatio?: string;
-  count?: number;
-  outputFormat?: string;
-  referenceImages?: ProviderAssetRef[];
-}
-
-export type ProviderMediaGenerateImageResponse = ProviderImageGenerationResult;
-
-export interface ProviderMediaGenerateVideoRequest {
-  instanceId?: string;
-  model?: string;
-  prompt: string;
-  durationSeconds?: number;
-  aspectRatio?: string;
-  resolution?: string;
-  referenceImages?: ProviderAssetRef[];
-}
-
-export type ProviderMediaGenerateVideoResponse = ProviderVideoGenerationResult;
 
 export interface ProviderCodeCompletionRpcRequest {
   instanceId?: string;

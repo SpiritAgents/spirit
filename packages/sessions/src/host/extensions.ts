@@ -2,13 +2,8 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import {
-  mergeEnabledExtensionSystemPrompts,
-  type LlmExtensionSystemPrompt,
-} from "@spiritagent/agent-core";
-import {
   buildExtensionDumpFromEntry,
   buildHostExtensionManifestFromDump,
-  extensionExposesModelContext,
   installSourceForSourceId,
   localizeExtensionText,
   summarizeDeclaredExtensionContributionPoints,
@@ -455,62 +450,6 @@ function mapDesktopViews(
   }));
 }
 
-export async function resolveEnabledExtensionViewFile(
-  manager: HostExtensionManager,
-  extensionId: string,
-  viewId: string,
-): Promise<{ filePath: string; extensionRoot: string } | null> {
-  const listed = await manager.list();
-  const item = listed.find((entry) => entry.id === extensionId && entry.enabled);
-  const view = item?.manifest.contributes?.ui?.views?.find((entry) => entry.id === viewId);
-  if (!item || !view) {
-    return null;
-  }
-  return {
-    filePath: path.join(item.directoryPath, ...view.path.split("/")),
-    extensionRoot: item.directoryPath,
-  };
-}
-
-export async function resolveEnabledExtensionTabFile(
-  manager: HostExtensionManager,
-  extensionId: string,
-  contributionId: string,
-): Promise<{ filePath: string; extensionRoot: string } | null> {
-  const listed = await manager.list();
-  const item = listed.find((entry) => entry.id === extensionId && entry.enabled);
-  const tab = item?.manifest.contributes?.ui?.tabs?.find((entry) => entry.id === contributionId);
-  if (!item || !tab) {
-    return null;
-  }
-  return {
-    filePath: path.join(item.directoryPath, ...tab.path.split("/")),
-    extensionRoot: item.directoryPath,
-  };
-}
-
-export async function resolveEnabledExtensionIconFile(
-  manager: HostExtensionManager,
-  extensionId: string,
-  iconPath: string,
-): Promise<{ filePath: string; extensionRoot: string } | null> {
-  const listed = await manager.list();
-  const item = listed.find((entry) => entry.id === extensionId && entry.enabled);
-  const icons = [
-    ...(item?.manifest.contributes?.ui?.tabs ?? []).map((tab) => tab.icon),
-    ...(item?.manifest.contributes?.automationTriggers ?? []).map((trigger) => trigger.icon),
-    ...(item?.manifest.contributes?.providers ?? []).map((provider) => provider.icon),
-  ];
-  const declared = icons.some((icon) => icon.type === "file" && icon.path === iconPath);
-  if (!item || !declared) {
-    return null;
-  }
-  return {
-    filePath: path.join(item.directoryPath, ...iconPath.split("/")),
-    extensionRoot: item.directoryPath,
-  };
-}
-
 export async function collectDesktopExtensionCssLayers(
   extensions: readonly HostInstalledExtension[],
 ): Promise<DesktopExtensionCssLayer[]> {
@@ -542,31 +481,4 @@ export async function collectDesktopExtensionCssLayers(
   }
 
   return layers;
-}
-
-export async function collectExtensionSystemPrompts(
-  manager: HostExtensionManager,
-  host: unknown,
-): Promise<LlmExtensionSystemPrompt[]> {
-  const [installed, collected] = await Promise.all([
-    manager.list(),
-    manager.collectSystemPromptContributions({
-      host,
-      logger: console,
-    }),
-  ]);
-  return mergeEnabledExtensionSystemPrompts(
-    installed
-      .filter((item) => extensionExposesModelContext(item))
-      .map((item) => ({
-        extensionId: item.id,
-        extensionName: item.manifest.displayName,
-        enabled: item.enabled,
-      })),
-    collected.map((entry) => ({
-      extensionId: entry.extensionId,
-      extensionName: entry.extensionName,
-      content: entry.content,
-    })),
-  );
 }

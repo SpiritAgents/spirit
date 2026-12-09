@@ -6,9 +6,7 @@ export type OverlayBoxRect = {
 };
 
 const OVERLAY_RING = "inset 0 0 0 2px #60a5fa";
-
-export const OVERLAY_RING_SHADOW = OVERLAY_RING;
-export const OVERLAY_FILL = "rgba(147,197,253,0.15)";
+const OVERLAY_FILL = "rgba(147,197,253,0.15)";
 
 export function applyOverlayBoxGeometry(el: HTMLElement, rect: OverlayBoxRect): void {
   el.style.left = `${rect.x}px`;

@@ -148,12 +148,3 @@ export function MarkdownMermaidBlock({
     </>
   );
 }
-
-export function createMarkdownMermaidRenderer(resolvedDark: boolean) {
-  return {
-    language: "mermaid" as const,
-    component: (props: CustomRendererProps) => (
-      <MarkdownMermaidBlock {...props} resolvedDark={resolvedDark} />
-    ),
-  };
-}

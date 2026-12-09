@@ -128,10 +128,6 @@ export function useMcpAppPane(): McpAppPaneContextValue | null {
   return useContext(McpAppPaneContext);
 }
 
-export function useMcpAppGlobalHost(): McpAppGlobalHostContextValue | null {
-  return useContext(McpAppGlobalHostContext);
-}
-
 export function useMcpAppWorkspaceTabBridge(): McpAppWorkspaceTabBridgeValue | null {
   return useContext(McpAppWorkspaceTabBridgeContext);
 }

@@ -70,17 +70,3 @@ export function BreadcrumbSeparator({ className, children, ...props }: Component
     </li>
   );
 }
-
-export function BreadcrumbEllipsis({ className, ...props }: ComponentProps<"span">) {
-  return (
-    <span
-      data-slot="breadcrumb-ellipsis"
-      role="presentation"
-      aria-hidden
-      className={cn("flex size-5 items-center justify-center", className)}
-      {...props}
-    >
-      …
-    </span>
-  );
-}

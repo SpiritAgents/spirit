@@ -234,34 +234,3 @@ function syncSubagentWorktreeBootstrapCards(
     );
   }
 }
-
-export function cloneSubagentDesktopMessagesRecord(
-  record: Record<string, ConversationMessageSnapshot[]> | undefined,
-): Map<string, ConversationMessageSnapshot[]> {
-  const next = new Map<string, ConversationMessageSnapshot[]>();
-  if (!record) {
-    return next;
-  }
-  for (const [sessionId, messages] of Object.entries(record)) {
-    next.set(
-      sessionId,
-      messages.map((message) => ({ ...message })),
-    );
-  }
-  return next;
-}
-
-export function serializeSubagentDesktopMessagesRecord(
-  map: Map<string, ConversationMessageSnapshot[]>,
-): Record<string, ConversationMessageSnapshot[]> | undefined {
-  if (map.size === 0) {
-    return undefined;
-  }
-  const record: Record<string, ConversationMessageSnapshot[]> = {};
-  for (const [sessionId, messages] of map.entries()) {
-    if (messages.length > 0) {
-      record[sessionId] = messages.map((message) => ({ ...message }));
-    }
-  }
-  return Object.keys(record).length > 0 ? record : undefined;
-}

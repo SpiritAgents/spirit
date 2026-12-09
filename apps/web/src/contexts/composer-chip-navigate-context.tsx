@@ -14,15 +14,7 @@ import { collectSplitLayoutLeaves, findLeafBySessionId } from "@/lib/conversatio
 import { isMarkdownPath } from "@/lib/file-picker-path";
 import type { DesktopSnapshot } from "@/types";
 
-// The context, shell, and target type live in @spiritagent/ui; re-exported here so existing
-// desktop imports keep working.
-export {
-  ComposerChipNavigateContext,
-  NavigableChipShell,
-  useComposerChipNavigate,
-  type ComposerChipNavigateContextValue,
-  type ComposerChipNavigateTarget,
-} from "@spiritagent/ui/composer";
+export { NavigableChipShell } from "@spiritagent/ui/composer";
 
 type DesktopRuntime = ReturnType<typeof useDesktopRuntime>;
 type WorkspaceTools = ReturnType<typeof useWorkspaceToolsController>;

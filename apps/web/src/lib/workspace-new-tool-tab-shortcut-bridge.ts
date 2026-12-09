@@ -21,7 +21,3 @@ export function triggerWorkspaceNewToolTabShortcut(): boolean {
   bridge.open();
   return true;
 }
-
-export function resetWorkspaceNewToolTabShortcutBridgeForTests(): void {
-  bridge = null;
-}

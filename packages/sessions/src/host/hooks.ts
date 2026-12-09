@@ -1,36 +1,16 @@
-import {
-  deleteHookEntry,
-  hooksConfigPathForScope as resolveHooksConfigPathForScope,
-  hooksConfigPathsSummary,
-  listHookListItems,
-  saveHookEntry,
-} from "@spiritagent/hooks";
+import { deleteHookEntry, listHookListItems, saveHookEntry } from "@spiritagent/hooks";
 import type {
   DeleteHookEntryRequest as HostDeleteHookEntryRequest,
   HookListItem,
   SaveHookEntryRequest as HostSaveHookEntryRequest,
 } from "@spiritagent/hooks/config-crud";
-import { hooksUserConfigPath, hooksWorkspaceConfigPath } from "@spiritagent/config/data-paths";
 
 import type {
   DeleteHookEntryRequest,
   DesktopHookListItem,
-  DesktopHookScope,
   SaveHookEntryRequest,
 } from "../types.js";
 import { spiritDataDir } from "./storage.js";
-
-export function desktopUserHooksConfigPath(): string {
-  return hooksUserConfigPath(spiritDataDir());
-}
-
-export function desktopWorkspaceHooksConfigPath(workspaceRoot: string): string {
-  return hooksWorkspaceConfigPath(workspaceRoot);
-}
-
-export function hooksConfigPathForScope(scope: DesktopHookScope, workspaceRoot: string): string {
-  return resolveHooksConfigPathForScope(spiritDataDir(), workspaceRoot, scope);
-}
 
 function hookCrudContext(workspaceRoot: string, workspaceBinding: "project" | "none") {
   return {
@@ -83,11 +63,4 @@ export async function deleteDesktopHookEntry(options: {
     hookCrudContext(options.workspaceRoot, options.workspaceBinding),
     options.request as HostDeleteHookEntryRequest,
   );
-}
-
-export function desktopHooksConfigPathsSummary(
-  workspaceRoot: string,
-  workspaceBinding: "project" | "none",
-): { user: string; workspace: string | undefined } {
-  return hooksConfigPathsSummary(hookCrudContext(workspaceRoot, workspaceBinding));
 }

@@ -10,20 +10,6 @@ export { isSkillMarkdownPath } from "@spiritagent/instructions/skill-paths";
 export const LEGACY_READ_FILE_HEADLINE =
   /^(?:查看|使用|View(?:ing|ed)?|Read(?:ing|ed)?|Us(?:ing|ed)?)\u002e?\s+(.+)$/u;
 
-export function parseReadFilePathFromRequest(request: unknown): string {
-  if (!request || typeof request !== "object") {
-    return "";
-  }
-  const record = request as Record<string, unknown>;
-  if (typeof record.path === "string") {
-    return record.path;
-  }
-  if (typeof record.filePath === "string") {
-    return record.filePath;
-  }
-  return "";
-}
-
 export function parseReadFilePathFromToolSnapshot(
   tool: Pick<ToolBlockSnapshot, "argsExcerpt" | "headline" | "detailLines">,
 ): string {
@@ -52,10 +38,6 @@ export function parseReadFilePathFromToolSnapshot(
 
 export function readFileVerbKey(path: string): "tool.use" | "tool.read" {
   return isSkillMarkdownPath(path) ? "tool.use" : "tool.read";
-}
-
-export function readFileDisplayBase(path: string, emptyLabel: string): string {
-  return readFileToolDisplayBase(path, emptyLabel);
 }
 
 export function readFileHeadlineDetailForPath(

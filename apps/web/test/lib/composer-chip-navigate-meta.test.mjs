@@ -5,7 +5,6 @@ import {
   alignChipNavigateMetaToParts,
   applyChipNavigateMeta,
   extractChipNavigateMeta,
-  parseChipNavigateMeta,
 } from "../../src/lib/composer-chip-navigate-meta.ts";
 import {
   messageContentToRichSegments,
@@ -104,13 +103,6 @@ test("applyChipNavigateMeta is a no-op when kinds do not align", () => {
   assert.equal(next[0]?.kind === "workspaceFile" && next[0].sourceTabId, undefined);
 });
 
-test("parseChipNavigateMeta rejects unknown kinds", () => {
-  assert.equal(parseChipNavigateMeta([{ kind: "loop" }]), undefined);
-  assert.deepEqual(parseChipNavigateMeta([{ kind: "workspaceFile", sourceTabId: " tab " }]), [
-    { kind: "workspaceFile", sourceTabId: "tab" },
-  ]);
-});
-
 test("workspaceFile isPlan rides the meta round-trip and stays out of the wire", () => {
   const segments = [
     { kind: "text", value: "see " },
@@ -135,14 +127,4 @@ test("workspaceFile isPlan rides the meta round-trip and stays out of the wire",
   );
   assert.equal(fileSegment?.kind === "workspaceFile" && "isPlan" in fileSegment, false);
   assert.deepEqual(extractChipNavigateMeta(restored), meta);
-});
-
-test("parseChipNavigateMeta keeps isPlan only as true on workspaceFile entries", () => {
-  assert.deepEqual(parseChipNavigateMeta([{ kind: "workspaceFile", isPlan: true }]), [
-    { kind: "workspaceFile", isPlan: true },
-  ]);
-  assert.deepEqual(parseChipNavigateMeta([{ kind: "skill", isPlan: true }]), [{ kind: "skill" }]);
-  assert.deepEqual(parseChipNavigateMeta([{ kind: "workspaceFile", isPlan: "yes" }]), [
-    { kind: "workspaceFile" },
-  ]);
 });

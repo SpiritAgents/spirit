@@ -1,4 +1,4 @@
-import type { ConversationMessageSnapshot, PendingAssistantAux } from "../types.js";
+import type { PendingAssistantAux } from "../types.js";
 
 /** Parent wrap-up after subagent — normal assistant body, not runtime status.
  * The CJK patterns intentionally match model-generated Chinese wrap-up text; models may
@@ -54,16 +54,6 @@ export function isGenericPendingThinkingStatusText(text: string | undefined): bo
   }
   const withoutSpinner = stripSubagentSpinnerPrefix(normalized);
   return withoutSpinner === "Thinking…";
-}
-
-/** Placeholder compaction aux before summary text arrives (e.g. `| Compacting…`). */
-export function isGenericPendingCompactionStatusText(text: string | undefined): boolean {
-  const normalized = text?.trim();
-  if (!normalized) {
-    return false;
-  }
-  const withoutSpinner = stripSubagentSpinnerPrefix(normalized);
-  return withoutSpinner === "Compacting…";
 }
 
 function isSubagentRuntimeStatusTail(after: string): boolean {
@@ -156,58 +146,6 @@ export function isSubagentStatusSurfaceText(text: string | undefined): boolean {
   }
 
   return true;
-}
-
-export function hasSubagentToolInCurrentTurn(
-  messages: ReadonlyArray<ConversationMessageSnapshot>,
-): boolean {
-  let lastUserIndex = -1;
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index]?.role === "user") {
-      lastUserIndex = index;
-      break;
-    }
-  }
-  for (let index = lastUserIndex + 1; index < messages.length; index += 1) {
-    const message = messages[index];
-    if (message?.role === "assistant" && message.tool?.toolName === "subagent") {
-      return true;
-    }
-  }
-  return false;
-}
-
-export function hasActiveSubagentToolInMessages(
-  messages: ReadonlyArray<ConversationMessageSnapshot>,
-): boolean {
-  return messages.some(
-    (message) =>
-      message.role === "assistant" &&
-      message.tool?.toolName === "subagent" &&
-      (message.tool.phase === "preview" || message.tool.phase === "running"),
-  );
-}
-
-/** While a subagent is still executing or awaiting approval in the current turn, the main timeline must not show child-session tool cards. */
-export function hasInFlightSubagentDelegationInMessages(
-  messages: ReadonlyArray<ConversationMessageSnapshot>,
-): boolean {
-  return messages.some(
-    (message) =>
-      message.role === "assistant" &&
-      message.tool?.toolName === "subagent" &&
-      (message.tool.phase === "preview" ||
-        message.tool.phase === "running" ||
-        message.tool.phase === "pending-approval"),
-  );
-}
-
-export function isSubagentStatusSurfaceMessage(
-  message: ConversationMessageSnapshot | undefined,
-): boolean {
-  return Boolean(
-    message?.role === "assistant" && !message.tool && isSubagentStatusSurfaceText(message.content),
-  );
 }
 
 /** Parsed subagent runtime status from `pendingAuxState().statusText` (spinner stripped). */

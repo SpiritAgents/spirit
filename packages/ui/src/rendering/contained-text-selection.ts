@@ -1,5 +1,3 @@
-import { useEffect, type RefObject } from "react";
-
 /** Select all text nodes inside `root` without affecting the rest of the page. */
 export function selectAllTextInElement(root: HTMLElement): boolean {
   const selection = typeof window !== "undefined" ? window.getSelection() : null;
@@ -114,20 +112,4 @@ export function installContainedSelectAll(root: HTMLElement): () => void {
     root.removeEventListener("mousedown", onMouseDown);
     root.removeEventListener("keydown", onKeyDown);
   };
-}
-
-export function useContainedSelectAll(
-  rootRef: RefObject<HTMLElement | null>,
-  enabled: boolean,
-): void {
-  useEffect(() => {
-    if (!enabled) {
-      return;
-    }
-    const root = rootRef.current;
-    if (!root) {
-      return;
-    }
-    return installContainedSelectAll(root);
-  }, [enabled, rootRef]);
 }

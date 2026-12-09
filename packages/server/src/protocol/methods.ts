@@ -5,11 +5,7 @@
  * arrives as notifications, never as RPC responses.
  */
 
-import type {
-  DesktopTimelinePush,
-  StoredSessionKind,
-  StoredSessionOrigin,
-} from "@spiritagent/api/stored-sessions";
+import type { StoredSessionKind } from "@spiritagent/api/stored-sessions";
 
 export const PROTOCOL_VERSION = 1;
 
@@ -51,10 +47,6 @@ export const SESSION_RESOLVE_EXTENSION_UI = "session.resolveExtensionUi";
 export const SESSION_SET_MODE = "session.setMode";
 /** RPC: toggle loop mode. */
 export const SESSION_SET_LOOP_ENABLED = "session.setLoopEnabled";
-/** RPC: clear history and abort any work in flight. */
-export const SESSION_RESET = "session.reset";
-/** RPC: set a display title (live sessions only). */
-export const SESSION_RENAME = "session.rename";
 /** RPC: continue assistant completion from history tail. */
 export const SESSION_CONTINUE_COMPLETION = "session.continueAssistantCompletion";
 /** RPC: run manual history compaction. */
@@ -139,11 +131,6 @@ export const EXTENSION_HOST_CALL = "extensionHost.call";
  */
 export const EXTENSION_HOST_EVENT = "extensionHost.event";
 
-export interface ExtensionHostAttachParams {
-  clientId?: string;
-  capabilities: ExtensionHostCapability[];
-}
-
 export interface ExtensionHostCallParams {
   callId: string;
   extensionId: string;
@@ -164,9 +151,6 @@ export interface ExtensionHostReplyParams {
   };
 }
 
-/** RPC: offline permission rule check for a shell command or read_file path. */
-export const HOST_CHECK_PERMISSION = "host.checkPermission";
-
 /** RPC: process-global LLM client version (matches the legacy bridge semantics). */
 export const SERVER_SET_LLM_CLIENT_VERSION = "server.setLlmClientVersion";
 
@@ -180,8 +164,6 @@ export const PROVIDER_CONNECT = "provider.connect";
 export const PROVIDER_UPDATE_INSTANCE = "provider.updateInstance";
 /** RPC: disconnect a provider instance and wipe its credentials + model archive. */
 export const PROVIDER_DISCONNECT = "provider.disconnect";
-/** RPC: test connectivity for a configured provider instance. */
-export const PROVIDER_TEST_CONNECTION = "provider.testConnection";
 /** RPC: list configured and catalog models for a provider instance. */
 export const PROVIDER_MODELS_LIST = "provider.models.list";
 /** RPC: refresh a provider instance's model profile archive without writing config.json. */
@@ -234,14 +216,6 @@ export const SESSION_TITLE_UPDATED = "session.titleUpdated";
 
 export type ClientKind = "cli" | "desktop" | "web" | "acp";
 
-export interface ServerInitializeParams {
-  clientKind: ClientKind;
-  /** Opaque client identifier (e.g. pid + random suffix), for diagnostics. */
-  clientId?: string;
-  /** Workspace the client intends to work in; used for registry matching. */
-  workspaceRoot?: string;
-}
-
 export interface ServerInitializeResult {
   protocolVersion: number;
   instanceId: string;
@@ -261,73 +235,11 @@ export interface ServerHealthResult {
   connections: number;
 }
 
-export interface ServerConnectedParams {
-  protocolVersion: number;
-  instanceId: string;
-  version: string;
-}
-
 export type SessionApprovalLevel = "default" | "bypass-approval";
-
-/** Host identity for `<basic_info>` (distinct from extension ClientKind mapping). */
-export type SessionBasicInfoHostKind = "Desktop" | "CLI" | "Web" | "ACP Server";
-
-export interface SessionBasicInfoHost {
-  kind: SessionBasicInfoHostKind;
-  /** Browser page URL when kind is Web. */
-  url?: string;
-}
-
-export interface SessionCreateParams {
-  workspaceRoot: string;
-  sessionId?: string;
-  /** Restore only an existing live or stored session; reject missing or workspace-mismatched sessions. */
-  requireExisting?: boolean;
-  /** Reject session creation if no configured active model with resolvable credentials is available. */
-  requireConfiguredModel?: boolean;
-  title?: string;
-  approvalLevel?: SessionApprovalLevel;
-  modelRef?: { providerId: string; name: string };
-  agentMode?: "agent" | "plan" | "ask" | "debug";
-  /** Stored on the session when it is created; an existing session keeps its kind. */
-  kind?: StoredSessionKind;
-  /** Same as `kind`. */
-  sessionKind?: StoredSessionKind;
-  /** Where the session came from; stored when the session is created. */
-  origin?: Pick<StoredSessionOrigin, "automationId" | "automationRunId" | "sourceSessionId">;
-  subagentOrigin?: import("@spiritagent/agent-core").SubagentSessionOrigin;
-  workLocation?: import("@spiritagent/api/work-location").WorkLocationKind;
-  worktreePath?: string;
-  worktreeBranch?: string;
-  dreamScope?: { workspaceRoot: string; gitBranch: string };
-  dreamSourceSession?: { sessionId: string; displayName?: string; savedAtUnixMs?: number };
-  /**
-   * Optional host UI Markdown / rendering hints (e.g. Desktop Mermaid).
-   * Plain English; appended to the tool-agent system message. CLI / ACP omit this.
-   */
-  hostUiPromptSection?: string;
-  /**
-   * Host-contributed, tool-targeted description hints (e.g. Desktop Mermaid
-   * rendering on create_plan content). agent-core merges them into the matching
-   * tool / parameter descriptions; CLI / ACP omit this.
-   */
-  hostToolDescriptionHints?: Array<{ toolName: string; parameterName?: string; text: string }>;
-  /** Optional override for `<basic_info>` Current host (e.g. Desktop Web + page URL). */
-  basicInfoHost?: SessionBasicInfoHost;
-}
-
-export interface SessionAttachParams {
-  sessionId: string;
-}
 
 export interface SessionAttachResult {
   session: SessionInfo;
   snapshot: unknown;
-}
-
-export interface SessionDetachResult {
-  /** True when the last attachment was released and the session was destroyed. */
-  closed: boolean;
 }
 
 export interface SessionInfo {
@@ -349,32 +261,6 @@ export interface SessionInfo {
   restoredFromDisk?: boolean;
 }
 
-export interface SessionSubmitUserTurnParams {
-  sessionId: string;
-  text: string;
-  clientTurnId?: string;
-  /**
-   * The user message this turn belongs to. When present, the daemon records a rewind
-   * checkpoint of the session as it is right before the turn starts.
-   */
-  rewind?: { messageId: number; messageIndex: number; timelineTurns: number };
-  explicitImages?: string[];
-  explicitWorkspaceFiles?: unknown[];
-  activeSkills?: unknown[];
-}
-
-export interface SessionStartImplementingParams {
-  sessionId: string;
-  clientTurnId?: string;
-  /** The user message of the implementation turn; see `SessionSubmitUserTurnParams.rewind`. */
-  rewind?: { messageId: number; messageIndex: number; timelineTurns: number };
-}
-
-export interface RuntimeEventNotificationParams {
-  sessionId: string;
-  event: unknown;
-}
-
 export type TurnStopReason = "completed" | "failed" | "cancelled";
 
 export interface SessionTurnFinishedParams {
@@ -389,33 +275,4 @@ export interface SessionTurnFinishedParams {
         providerError?: import("@spiritagent/provider").ProviderErrorDetail;
         toolExecutions: unknown[];
       };
-}
-
-export interface SessionUserTurnSubmittedParams {
-  sessionId: string;
-  text: string;
-  clientTurnId?: string;
-  explicitWorkspaceFiles?: unknown[];
-}
-
-export type SessionPushDesktopTimelineParams = DesktopTimelinePush;
-
-export interface SessionPushDesktopTimelineResult {
-  ok: true;
-  revision: number;
-}
-
-export interface SessionGetDesktopTimelineResult {
-  revision: number;
-  timeline: unknown[];
-}
-
-export interface SessionDesktopTimelineUpdatedParams {
-  sessionId: string;
-  revision: number;
-}
-
-export interface SessionTitleUpdatedParams {
-  sessionId: string;
-  title: string;
 }

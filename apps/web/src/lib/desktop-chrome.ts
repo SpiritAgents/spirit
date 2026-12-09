@@ -1,13 +1,8 @@
 import {
-  DESKTOP_OVERLAY_GROUP_LABEL_CLASS,
   DESKTOP_OVERLAY_ITEM_PRIMARY_CLASS,
   DESKTOP_SIDEBAR_TEXT_CLASS,
-  FONT_WEIGHT_NORMAL,
 } from "@/lib/desktop-typography";
-import {
-  DESKTOP_OVERLAY_LIGHT_SHADOW,
-  desktopComposerChipSurfaceClass,
-} from "@/lib/desktop-translucency-surface";
+import { DESKTOP_OVERLAY_LIGHT_SHADOW } from "@/lib/desktop-translucency-surface";
 import { cn } from "@/lib/utils";
 
 export {
@@ -19,15 +14,7 @@ export {
 
 export {
   DESKTOP_COMPOSER_EDGE,
-  DESKTOP_COMPOSER_EDGE_HOVER,
-  DESKTOP_COMPOSER_SURFACE_BACKDROP,
-  DESKTOP_COMPOSER_SURFACE_TRANSLUCENCY_TINT,
-  DESKTOP_COMPOSER_SURFACE_SOLID,
   DESKTOP_ELEVATION_SHADOW_SM,
-  DESKTOP_OVERLAY_LIGHT_SHADOW,
-  DESKTOP_REDUCED_TRANSPARENCY_OPAQUE_CLASS,
-  desktopComposerChipSurfaceClass,
-  desktopComposerSurfaceBackdropClass,
 } from "@/lib/desktop-translucency-surface";
 
 /**
@@ -43,28 +30,11 @@ export const DESKTOP_INSTANT_HOVER_OVERLAY = cn(
   instantHoverMotionClass,
 );
 
-/** Ghost icon/compact button: sidebar-sourced translucent hover + brighter text color */
-export const DESKTOP_INSTANT_HOVER_GHOST_BTN = cn(
-  DESKTOP_INSTANT_HOVER_OVERLAY,
-  "hover:!text-chrome-emphasis focus-visible:!text-chrome-emphasis aria-expanded:!text-chrome-emphasis",
-);
-
 /** In-place item highlight (Read File tool card): brighten text/icons, no wash overlay */
 export const DESKTOP_ITEM_HIGHLIGHT = cn(
   "hover:brightness-[0.76] focus-visible:brightness-[0.76] data-[pointer-hover]:brightness-[0.76]",
   "dark:hover:brightness-[1.24] dark:focus-visible:brightness-[1.24] dark:data-[pointer-hover]:brightness-[1.24]",
 );
-
-/** Composer-internal Ghost hover: full muted on light; muted wash on dark so it does not flash */
-export const DESKTOP_COMPOSER_GHOST_HOVER = cn(
-  "hover:bg-muted dark:hover:bg-muted/40",
-  "aria-expanded:bg-muted dark:aria-expanded:bg-muted/40",
-  "aria-expanded:hover:bg-muted dark:aria-expanded:hover:bg-muted/40",
-);
-
-/** Ghost Select trigger inside popovers (Effort, etc.): no border wash, keep side padding */
-export const DESKTOP_GHOST_SELECT_TRIGGER =
-  "min-h-0 w-auto rounded-full border-0 bg-transparent px-2 py-0 text-xs shadow-none hover:border-transparent [&_span]:justify-end [&_svg]:size-3";
 
 /** Sidebar shell / title-bar slot width transition, consistent with ThreadSidebarShell */
 export const DESKTOP_SHELL_LAYOUT_TRANSITION =
@@ -121,12 +91,6 @@ export const DESKTOP_FILES_EXPLORER_TOOLBAR_ICON_BTN = cn(
   "text-muted-foreground hover:text-muted-foreground focus-visible:text-muted-foreground aria-expanded:text-muted-foreground aria-pressed:text-muted-foreground",
 );
 
-export const DESKTOP_CHROME_COMMIT_BTN = cn(
-  "h-7 rounded-md px-2 text-xs text-foreground/90 hover:bg-canvas-hover hover:text-chrome-emphasis",
-  FONT_WEIGHT_NORMAL,
-  instantHoverMotionClass,
-);
-
 /** Primary button of the Git changes area (ButtonGroup segment, paired with `size="xs"`); `border-r-0` prevents the transparent right border from stacking on the divider and looking too thick */
 export {
   DESKTOP_GIT_ACTION_BTN,
@@ -141,13 +105,10 @@ export {
  */
 
 /** Overlay shadow: light-mode diffuse + dark-mode keeps md */
-export const DESKTOP_OVERLAY_SHADOW = cn(DESKTOP_OVERLAY_LIGHT_SHADOW, "dark:shadow-md");
-
-/** Overlay shadow: light-mode diffuse + dark-mode keeps lg (Tooltip / Popover / HoverCard, etc.) */
-export const DESKTOP_OVERLAY_SHADOW_LG = cn(DESKTOP_OVERLAY_LIGHT_SHADOW, "dark:shadow-lg");
+const DESKTOP_OVERLAY_SHADOW = cn(DESKTOP_OVERLAY_LIGHT_SHADOW, "dark:shadow-md");
 
 /** Overlay panel edge: 80% `--border` in light, 60% in dark */
-export const DESKTOP_OVERLAY_EDGE = "border border-border/80 dark:border-border/60";
+const DESKTOP_OVERLAY_EDGE = "border border-border/80 dark:border-border/60";
 
 /** Ctrl+P / Ctrl+Shift+P command palette list icons and titles: slightly muted in light mode, brightened in dark mode */
 export const DESKTOP_COMMAND_PALETTE_ITEM_TONE = "opacity-70 dark:opacity-90";
@@ -158,30 +119,8 @@ export const DESKTOP_COMMAND_PALETTE_ITEM_CLASS = cn(
   instantHoverMotionClass,
 );
 
-/** Short list: lightweight shell (used only in local cases) */
-export const DESKTOP_OVERLAY_SHORT_SHELL = cn("rounded-lg ring-0", DESKTOP_OVERLAY_SHADOW);
-
-export const DESKTOP_OVERLAY_SHORT_CONTENT = cn(DESKTOP_OVERLAY_SHORT_SHELL, "p-1 text-sm");
-
-/** Dropdown primitive: short-list shell + popover face */
-export const DESKTOP_OVERLAY_SHORT_DROPDOWN_SURFACE = cn(
-  DESKTOP_OVERLAY_SHORT_SHELL,
-  DESKTOP_OVERLAY_EDGE,
-  "bg-popover p-1 text-sm text-popover-foreground",
-);
-
-export const DESKTOP_OVERLAY_SHORT_SUBCONTENT = cn(
-  DESKTOP_OVERLAY_SHORT_DROPDOWN_SURFACE,
-  "min-w-[8.5rem]",
-);
-
-export const DESKTOP_OVERLAY_SHORT_ITEM = "px-2 py-1.5 text-sm";
-
 export const DESKTOP_OVERLAY_SHORT_LIST_PADDING = "p-1";
 
-export const DESKTOP_OVERLAY_SHORT_LIST_GAP = "gap-0.5";
-
-/** Only adds local business classes such as a minimum width */
 /** Compact overlay menu floor (approval / schedule Dropdown, Context Menu) */
 export const DESKTOP_OVERLAY_SHORT_MENU_MIN_WIDTH = "min-w-[8.5rem]";
 
@@ -203,30 +142,20 @@ export const DESKTOP_OVERLAY_LIST_WIDTH =
 export const DESKTOP_OVERLAY_LIST_FILTER_HEADER =
   "shrink-0 border-b border-outline-border p-1 pr-1.5";
 
-/** Menu rule: inset from the item row so it does not meet the overlay chrome. */
-export const DESKTOP_OVERLAY_MENU_SEPARATOR = "mx-1 my-1 h-px bg-outline-border";
-
-/** Outline rest fill / hover wash (Input, Outline button, item cards and rows) */
-export const DESKTOP_OUTLINE_FILL = "bg-outline-fill";
-
 /** Canvas All-mode see-through fill (outline controls + cards). Light /30, dark /10 via `--content-translucent-fill`. Portaled overlays sit outside the marker and stay solid. */
 export const DESKTOP_CONTENT_TRANSLUCENT_FILL = "content-translucent:bg-content-translucent-fill";
 
 /** Outline rest border (Input, Outline button, item cards) */
 export const DESKTOP_OUTLINE_BORDER = "border border-outline-border transition-none";
 
-export const DESKTOP_OUTLINE_BORDER_HOVER = "hover:border-outline-border-hover";
+const DESKTOP_OUTLINE_BORDER_HOVER = "hover:border-outline-border-hover";
 export const DESKTOP_OUTLINE_FILL_HOVER = "hover:bg-outline-fill";
 
 /** Hover: wash + `--outline-border-hover` so the edge stays readable */
-export const DESKTOP_OUTLINE_HOVER = cn(DESKTOP_OUTLINE_BORDER_HOVER, DESKTOP_OUTLINE_FILL_HOVER);
+const DESKTOP_OUTLINE_HOVER = cn(DESKTOP_OUTLINE_BORDER_HOVER, DESKTOP_OUTLINE_FILL_HOVER);
 
 /** Keyboard focus: shared translucent ring without the pointer hover wash. */
-export const DESKTOP_OUTLINE_FOCUSED = "focus-visible:ring-2 focus-visible:ring-ring/50";
-
-/** Card hover wash when replacing `background-color` would punch through translucency */
-export const DESKTOP_OUTLINE_FILL_UNDERLAY =
-  "before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:bg-outline-fill before:opacity-0 hover:before:opacity-100";
+const DESKTOP_OUTLINE_FOCUSED = "focus-visible:ring-2 focus-visible:ring-ring/50";
 
 /** Bordered item card face (marketplace / automations); see-through under All-mode translucency on the canvas */
 export const DESKTOP_ITEM_CARD_SURFACE = cn(
@@ -243,15 +172,8 @@ export const DESKTOP_CANVAS_CARD_SURFACE = cn(
 
 export const DESKTOP_ITEM_CARD_HOVER_BORDER = DESKTOP_OUTLINE_BORDER_HOVER;
 
-/** Outline button: Outline hover + brighter label */
-export const DESKTOP_OUTLINE_BUTTON_HOVER = cn(DESKTOP_OUTLINE_HOVER, "hover:text-chrome-emphasis");
-export const DESKTOP_OUTLINE_BUTTON_FOCUSED = DESKTOP_OUTLINE_FOCUSED;
-export const DESKTOP_OUTLINE_BUTTON_EXPANDED =
-  "aria-expanded:border-outline-border-hover aria-expanded:bg-outline-fill aria-expanded:text-chrome-emphasis";
-
 /** Select trigger: slightly smaller ring, consistent with the shadcn Select default */
-export const DESKTOP_OUTLINE_FOCUS_VISIBLE_SELECT =
-  "focus-visible:ring-2 focus-visible:ring-ring/50";
+const DESKTOP_OUTLINE_FOCUS_VISIBLE_SELECT = "focus-visible:ring-2 focus-visible:ring-ring/50";
 
 /** Thin-border shell for text inputs/areas, inner field without ring. No hover/focus brightening anywhere: the text cursor already signals the input state. Under All-mode translucency the background turns see-through on the canvas (app-shell marker); portaled overlays (dialogs, menus) live outside the marker and stay solid. */
 export const DESKTOP_OVERLAY_LIST_FILTER_INPUT_SHELL = cn(
@@ -290,49 +212,11 @@ export const DESKTOP_OVERLAY_LIST_LIST_PADDING = "p-1 pr-1.5";
 
 export const DESKTOP_OVERLAY_LIST_LIST_GAP = "gap-0.5";
 
-export const DESKTOP_OVERLAY_LIST_GROUP_LABEL = cn(
-  "px-2 py-1.5",
-  DESKTOP_OVERLAY_GROUP_LABEL_CLASS,
-);
-
-/** Label embedded in a detail Popover (no extra padding; used with DESKTOP_OVERLAY_LIST_DETAIL_*) */
-export const DESKTOP_OVERLAY_LIST_DETAIL_LABEL = DESKTOP_OVERLAY_GROUP_LABEL_CLASS;
-
 export const DESKTOP_OVERLAY_LIST_ITEM = "px-2 py-1.5";
-
-export const DESKTOP_OVERLAY_LIST_DROPDOWN_ITEM_LAYOUT =
-  "relative flex w-full cursor-pointer select-none items-center gap-1.5 rounded-sm px-2 py-1.5 text-xs outline-none data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5";
-
-export const DESKTOP_OVERLAY_LIST_ITEM_FOCUS =
-  "focus:bg-overlay-hover focus:text-accent-foreground focus:[&_svg]:text-inherit focus:[&_[data-slot$='-shortcut']]:text-inherit focus:[&_[data-slot='kbd']]:text-inherit";
-
-/** Long-list DropdownMenuItem primitive; shared by overlay list items such as model / workspace / approval */
-export const DESKTOP_OVERLAY_LIST_DROPDOWN_ITEM = cn(
-  DESKTOP_OVERLAY_LIST_DROPDOWN_ITEM_LAYOUT,
-  DESKTOP_OVERLAY_LIST_ITEM_FOCUS,
-);
 
 /** Selected row fill: same wash as overlay item hover (`--overlay-hover`) */
 export const DESKTOP_OVERLAY_LIST_ITEM_SELECTED =
   "bg-overlay-hover text-accent-foreground [&_svg]:text-inherit [&_[data-slot$='-shortcut']]:text-inherit [&_[data-slot='kbd']]:text-inherit";
-
-export const DESKTOP_OVERLAY_LIST_ITEM_DESTRUCTIVE =
-  "text-destructive [&_svg]:text-destructive [&_[data-slot$='-shortcut']]:text-muted-foreground [&_[data-slot='kbd']]:text-muted-foreground data-[variant=destructive]:focus:[&_[data-slot$='-shortcut']]:text-muted-foreground data-[variant=destructive]:focus:[&_[data-slot='kbd']]:text-muted-foreground";
-
-export const DESKTOP_OVERLAY_LIST_ITEM_DESTRUCTIVE_FOCUS =
-  "focus:bg-destructive/10 focus:text-destructive focus:[&_svg]:text-destructive dark:focus:bg-destructive/20";
-
-/** Select dropdown item: same density as DropdownMenuItem + right-side space for the ItemIndicator */
-export const DESKTOP_SELECT_ITEM = cn(
-  DESKTOP_OVERLAY_LIST_DROPDOWN_ITEM,
-  "pr-8 [&>span:not(.absolute)]:inline-flex [&>span:not(.absolute)]:items-center [&>span:not(.absolute)]:gap-1.5",
-);
-
-/** Select dropdown panel: same shell as Dropdown; scrolling is handled by the Radix Viewport while the outer layer stays overflow-hidden */
-export const DESKTOP_SELECT_CONTENT = cn(
-  DESKTOP_OVERLAY_LIST_DROPDOWN_SURFACE,
-  "relative z-50 max-h-[min(24rem,var(--radix-select-content-available-height))] overflow-hidden",
-);
 
 /** Standalone bordered Select trigger (settings pages, etc.) */
 export const DESKTOP_SELECT_TRIGGER = cn(
@@ -348,8 +232,6 @@ export const DESKTOP_SELECT_TRIGGER = cn(
   "data-placeholder:text-foreground-subtle [&>span]:inline-flex [&>span]:items-center [&>span]:gap-1.5 [&>span]:truncate",
 );
 
-export const DESKTOP_SELECT_LABEL = DESKTOP_OVERLAY_LIST_GROUP_LABEL;
-
 /** Single-line action at the bottom of a long list (add workspace, etc.); density aligned with LIST rather than the Dropdown default SHORT */
 export const DESKTOP_OVERLAY_LIST_ACTION_ITEM = "px-2 py-1.5 text-xs text-popover-foreground";
 
@@ -359,19 +241,6 @@ export const DESKTOP_OVERLAY_LIST_ITEM_SECONDARY = "truncate text-[11px] text-mu
 
 export const DESKTOP_OVERLAY_LIST_SUB_TRIGGER = "items-center gap-1.5 px-2.5 py-1.5 pr-2 text-xs";
 
-/** Detail Popover paired with a long list: density aligned with DESKTOP_OVERLAY_LIST_* */
-export const DESKTOP_OVERLAY_LIST_DETAIL_SURFACE = cn(
-  DESKTOP_OVERLAY_LIST_SHELL,
-  DESKTOP_OVERLAY_EDGE,
-  "bg-popover p-0 text-xs text-popover-foreground backdrop-blur-sm",
-);
-
-export const DESKTOP_OVERLAY_LIST_DETAIL_WIDTH =
-  "w-max min-w-72 max-w-[min(19rem,calc(100vw-1.25rem))]";
-
-/** Composer pill card (Changes, etc.): non-translucency glass background; for translucency use {@link desktopComposerChipSurfaceClass} */
-export const DESKTOP_COMPOSER_CHIP_SURFACE = desktopComposerChipSurfaceClass(false);
-
 /** Prevents the wheel from propagating to the conversation/list behind the overlay */
 export function stopOverlayScrollPropagation(event: { stopPropagation(): void }): void {
   event.stopPropagation();
@@ -380,11 +249,8 @@ export function stopOverlayScrollPropagation(event: { stopPropagation(): void })
 /** Draggable lower bound: the default width matches it, so first open is more compact */
 export const THREAD_SIDEBAR_MIN_WIDTH_PX = 200;
 
-/** Default width of the left session sidebar */
-export const THREAD_SIDEBAR_DEFAULT_WIDTH_PX = THREAD_SIDEBAR_MIN_WIDTH_PX;
-
 /** Draggable upper bound: only slightly wider than the default (do not use large viewport ratios for the right-side tool area) */
-export const THREAD_SIDEBAR_MAX_WIDTH_PX = 288;
+const THREAD_SIDEBAR_MAX_WIDTH_PX = 288;
 
 const THREAD_SIDEBAR_VIEWPORT_MAX_RATIO = 0.4;
 

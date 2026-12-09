@@ -1,7 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-import { buildFormattedDisplayTitlesFromIds } from "@spiritagent/api/display-title";
 import type { DesktopSnapshot } from "@spiritagent/api/types";
 import { writeJsonAtomic } from "@spiritagent/config/atomic-file";
 import { validateExtensionProviderConfigShell } from "@spiritagent/config/provider-config";
@@ -122,17 +121,6 @@ async function executeHostModelCommandInScope(
       return loadConfig();
     }
     return saved;
-  }
-  if (method === "host.buildModelDisplayTitles") {
-    const profiles = (params["profiles"] as Array<Record<string, unknown>>) ?? [];
-    const idsToFormat: string[] = [];
-    for (const profile of profiles) {
-      const name = String(profile["name"] ?? "");
-      if (name && !name.includes("/")) {
-        idsToFormat.push(name);
-      }
-    }
-    return buildFormattedDisplayTitlesFromIds(idsToFormat);
   }
 
   const workspaceRoot = String(params["workspaceRoot"] ?? "").trim();

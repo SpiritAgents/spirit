@@ -237,19 +237,3 @@ export function writeComposerDraft(
   file.drafts = pruneDraftEntries(file.drafts);
   writeStoreFile(storage, file);
 }
-
-export function clearComposerDraft(
-  draftKey: string,
-  storage: ComposerDraftStorage | undefined = defaultStorage(),
-): void {
-  const normalizedKey = normalizeComposerDraftKey(draftKey);
-  if (!normalizedKey || !storage) {
-    return;
-  }
-  const file = readStoreFile(storage);
-  if (!(normalizedKey in file.drafts)) {
-    return;
-  }
-  delete file.drafts[normalizedKey];
-  writeStoreFile(storage, file);
-}

@@ -19,7 +19,3 @@ export function resolveVisibleSidebarSessionsForDigitShortcut(): ReadonlyArray<{
 }> {
   return bridge?.resolveVisibleSessions() ?? [];
 }
-
-export function resetThreadSidebarDigitShortcutBridgeForTests(): void {
-  bridge = null;
-}

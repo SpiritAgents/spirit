@@ -528,7 +528,7 @@ it("foreground cancellation leaves detached work alive and stop_task delivers on
   expect(requests).toHaveLength(5);
 });
 
-it("reset and explicit close stop work while reset preserves an intentionally empty archive", async () => {
+it("explicit close stops background work", async () => {
   const { root, dataDir, workspaceRoot } = await fixture();
   const { manager, finished } = managerFor(dataDir);
   scriptedModel((_body, index) =>
@@ -545,27 +545,16 @@ it("reset and explicit close stop work while reset preserves an intentionally em
     workspaceRoot,
     hostKind: "desktop" as const,
     sessionId: randomUUID(),
-    title: "reset",
+    title: "close-stops-work",
     approvalLevel: "bypass-approval" as const,
   };
   const { sessionId } = await manager.createSession(params);
   await manager.submitUserTurn(sessionId, { text: "Start the check." });
   await waitUntil(() => finished.length === 1);
-  await manager.reset(sessionId);
-  expect(manager.snapshot(sessionId).backgroundTasks![0]!.status).toBe("stopped");
-  expect((manager.exportArchive(sessionId, [], []) as ChatArchive).llmHistory).toHaveLength(0);
-  await manager.closeSession(sessionId);
-  const restored = await manager.createSession(params);
-  expect(restored.restoredFromDisk).toBe(true);
-  expect(
-    (manager.exportArchive(restored.sessionId, [], []) as ChatArchive).llmHistory,
-  ).toHaveLength(0);
-  await manager.submitUserTurn(restored.sessionId, { text: "Start another check." });
-  await waitUntil(() => finished.length === 2);
   const task = manager
-    .snapshot(restored.sessionId)
+    .snapshot(sessionId)
     .backgroundTasks!.find((entry) => entry.status === "running")!;
-  await manager.closeSession(restored.sessionId);
+  await manager.closeSession(sessionId);
   const record = openSessionStore(dataDir).getBackgroundTask(task.ownerSessionId, task.id);
   expect(record?.status).toBe("stopped");
 });

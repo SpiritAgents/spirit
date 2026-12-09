@@ -3,7 +3,6 @@ import { test } from "vitest";
 
 import {
   formatChipWireBlock,
-  parseLineRangeSuffix,
   scanChipWireBlocks,
   splitInfoPayloadAndLineRange,
 } from "@spiritagent/ui/composer";
@@ -34,12 +33,6 @@ test("scanChipWireBlocks parses body with nested fence lines", () => {
   const blocks = scanChipWireBlocks(wire);
   assert.equal(blocks.length, 1);
   assert.equal(blocks[0]?.body, body);
-});
-
-test("parseLineRangeSuffix parses range suffixes", () => {
-  assert.deepEqual(parseLineRangeSuffix(":42"), { lineStart: 42, lineEnd: 42 });
-  assert.deepEqual(parseLineRangeSuffix(":12-15"), { lineStart: 12, lineEnd: 15 });
-  assert.deepEqual(parseLineRangeSuffix(""), { lineStart: 0, lineEnd: 0 });
 });
 
 test("splitInfoPayloadAndLineRange parses from the right", () => {

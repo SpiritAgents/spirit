@@ -4,7 +4,6 @@ import { test } from "vitest";
 import {
   arePaneHostsAdjacent,
   effectiveRepositionZone,
-  hiddenPaneDropZonesForTwoPaneDrag,
   paneDropIndicatorRect,
   paneDropZoneRect,
   visiblePaneDropZonesForDrag,
@@ -31,13 +30,6 @@ function rect(left, top, width, height) {
     toJSON: () => ({}),
   };
 }
-
-test("hiddenPaneDropZonesForTwoPaneDrag hides right edge when source is on the right", () => {
-  const target = rect(0, 0, 400, 400);
-  const source = rect(420, 0, 400, 400);
-  const hidden = hiddenPaneDropZonesForTwoPaneDrag(source, target);
-  assert.deepEqual([...hidden].sort(), ["after", "below"]);
-});
 
 test("visiblePaneDropZonesForDrag exposes swap row for horizontal adjacency", () => {
   const target = rect(0, 0, 400, 400);

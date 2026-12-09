@@ -1,6 +1,5 @@
 import type { HookEventName } from "@spiritagent/agent-core";
 
-export type WorkspaceCapabilityKind = "hooks" | "tasks" | "mcp";
 export type WorkspaceCapabilityTrustDecision = "allowOnce" | "deny" | "alwaysTrust";
 
 export interface WorkspaceHookTrustListEntry {

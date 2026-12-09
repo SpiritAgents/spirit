@@ -96,7 +96,7 @@ export class DesktopToolExecutor {
   private readonly validateAutomationTrigger: AutomationTriggerValidator | undefined;
 
   constructor(
-    private readonly workspaceRoot: string,
+    workspaceRoot: string,
     options: {
       mcp?: McpService;
       lsp?: LspService;
@@ -156,10 +156,6 @@ export class DesktopToolExecutor {
 
   setAgentModeToolExposure(agentMode: DesktopAgentMode): void {
     this.agentMode = agentMode;
-  }
-
-  setPlanModeToolExposure(planMode: boolean): void {
-    this.setAgentModeToolExposure(planMode ? "plan" : "agent");
   }
 
   approvalLevelSnapshot(): ApprovalLevel {

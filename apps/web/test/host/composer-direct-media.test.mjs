@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { resolveComposerDirectMediaTool } from "../../../../packages/sessions/dist/host/model-config.js";
+import { resolveComposerDirectMediaTool } from "../../../../packages/sessions/dist/lib/composer-direct-media.js";
 
 const openAiProviderId = "openai";
 const exampleProviderId = "example";

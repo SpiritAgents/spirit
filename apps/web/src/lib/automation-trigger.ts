@@ -2,10 +2,7 @@
 
 import type { JsonObject } from "@spiritagent/agent-core";
 
-export type {
-  DesktopAutomationSchedule,
-  DesktopAutomationScheduleFormatLabels,
-} from "./automation-schedule.js";
+export type { DesktopAutomationSchedule } from "./automation-schedule.js";
 import type {
   DesktopAutomationSchedule,
   DesktopAutomationScheduleFormatLabels,

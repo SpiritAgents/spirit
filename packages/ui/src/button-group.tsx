@@ -1,5 +1,4 @@
 import { cva, type VariantProps } from "class-variance-authority";
-import { Slot } from "radix-ui";
 import type { ComponentProps } from "react";
 
 import { cn } from "./cn.js";
@@ -43,24 +42,6 @@ export function ButtonGroupSeparator({
       data-slot="button-group-separator"
       orientation={orientation}
       className={cn("self-stretch bg-outline-border", className)}
-      {...props}
-    />
-  );
-}
-
-export function ButtonGroupText({
-  className,
-  asChild = false,
-  ...props
-}: ComponentProps<"div"> & { asChild?: boolean }) {
-  const Comp = asChild ? Slot.Root : "div";
-  return (
-    <Comp
-      data-slot="button-group-text"
-      className={cn(
-        "inline-flex items-center gap-2 rounded-lg border bg-muted px-2.5 text-sm font-normal",
-        className,
-      )}
       {...props}
     />
   );

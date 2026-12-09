@@ -27,12 +27,6 @@ export function ctrlLetterShortcutKbdKeys(key: string): readonly string[] {
   return isMacNavigatorPlatform() ? ["⌃", letter] : ["Ctrl", letter];
 }
 
-/** Cmd/Ctrl + letter shortcut keys for tooltip Kbd chips. */
-export function modLetterShortcutKbdKeys(key: string): readonly string[] {
-  const letter = key.toUpperCase();
-  return isMacNavigatorPlatform() ? ["⌘", letter] : ["Ctrl", letter];
-}
-
 /** Cmd/Ctrl + / shortcut keys for tooltip Kbd chips. */
 export function modSlashShortcutKbdKeys(): readonly string[] {
   return isMacNavigatorPlatform() ? ["⌘", "/"] : ["Ctrl", "/"];

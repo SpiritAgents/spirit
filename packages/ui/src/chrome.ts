@@ -7,8 +7,6 @@ export const instantHoverMotionClass = "!transition-[opacity,transform] duration
 
 export const DESKTOP_CONTENT_TRANSLUCENT_FILL = "content-translucent:bg-content-translucent-fill";
 
-export const DESKTOP_OUTLINE_FILL = "bg-outline-fill";
-
 export const DESKTOP_OUTLINE_BORDER = "border border-outline-border transition-none";
 
 export const DESKTOP_OUTLINE_BORDER_HOVER = "hover:border-outline-border-hover";
@@ -28,17 +26,6 @@ export const DESKTOP_OUTLINE_BUTTON_EXPANDED =
 
 export const DESKTOP_OUTLINE_FOCUS_VISIBLE_SELECT =
   "focus-visible:ring-2 focus-visible:ring-ring/50";
-
-export const DESKTOP_ITEM_CARD_SURFACE = cn(
-  "rounded-lg bg-background/80",
-  DESKTOP_CONTENT_TRANSLUCENT_FILL,
-  DESKTOP_OUTLINE_BORDER,
-);
-
-export const DESKTOP_CANVAS_CARD_SURFACE = cn(
-  "rounded-lg border border-border/40 bg-background/80",
-  DESKTOP_CONTENT_TRANSLUCENT_FILL,
-);
 
 /** Borderless settings card with contextual control fills on both solid and translucent canvases. */
 export const DESKTOP_SETTINGS_CARD_SURFACE = cn(
@@ -109,9 +96,6 @@ export const DESKTOP_FORM_INPUT_INNER =
 export const DESKTOP_FORM_TEXTAREA_INNER =
   "min-h-9 w-full min-w-0 flex-1 resize-none rounded-none border-0 bg-transparent px-2.5 py-2 text-sm shadow-none dark:bg-transparent";
 
-export const DESKTOP_FORM_FIELD_TRIGGER_INNER =
-  "h-8 min-h-8 w-full rounded-none border-0 bg-transparent px-2.5 shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent";
-
 export const DESKTOP_OVERLAY_LIST_SCROLL_AREA =
   "max-h-[min(17rem,var(--radix-dropdown-menu-content-available-height))] [&>[data-radix-scroll-area-viewport]]:max-h-[min(17rem,var(--radix-dropdown-menu-content-available-height))] [&>[data-radix-scroll-area-viewport]]:overscroll-contain";
 
@@ -178,10 +162,6 @@ export const DESKTOP_SELECT_TRIGGER = cn(
   "data-placeholder:text-foreground-subtle [&>span]:inline-flex [&>span]:items-center [&>span]:gap-1.5 [&>span]:truncate",
 );
 
-export const DESKTOP_SELECT_LABEL = DESKTOP_OVERLAY_LIST_GROUP_LABEL;
-
-export const DESKTOP_OVERLAY_LIST_ACTION_ITEM = "px-2 py-1.5 text-xs text-popover-foreground";
-
 export const DESKTOP_OVERLAY_LIST_ITEM_PRIMARY =
   "truncate text-xs font-normal text-popover-foreground";
 
@@ -189,25 +169,10 @@ export const DESKTOP_OVERLAY_LIST_ITEM_SECONDARY = "truncate text-[11px] text-mu
 
 export const DESKTOP_OVERLAY_LIST_SUB_TRIGGER = "items-center gap-1.5 px-2.5 py-1.5 pr-2 text-xs";
 
-export const DESKTOP_OVERLAY_LIST_DETAIL_SURFACE = cn(
-  DESKTOP_OVERLAY_LIST_SHELL,
-  DESKTOP_OVERLAY_EDGE,
-  "bg-popover p-0 text-xs text-popover-foreground backdrop-blur-sm",
-);
-
-export const DESKTOP_OVERLAY_LIST_DETAIL_WIDTH =
-  "w-max min-w-72 max-w-[min(19rem,calc(100vw-1.25rem))]";
-
 export const DESKTOP_OVERLAY_LIST_WORKSPACE_PANEL =
   "flex max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height))] w-[min(14rem,calc(100vw-1.25rem))] flex-col overflow-hidden p-0 text-xs";
 
 export const DESKTOP_OVERLAY_SHORT_MENU_MIN_WIDTH = "min-w-[8.5rem]";
-
-export const DESKTOP_OVERLAY_SHORT_LIST_PADDING = "p-1";
-
-export const DESKTOP_OVERLAY_SHORT_LIST_GAP = "gap-0.5";
-
-export const DESKTOP_OVERLAY_SHORT_ITEM = "px-2 py-1.5 text-sm";
 
 export function stopOverlayScrollPropagation(event: { stopPropagation(): void }): void {
   event.stopPropagation();

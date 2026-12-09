@@ -1,14 +1,10 @@
-import { ChevronDown } from "@spiritagent/icons/chevron-down";
 import { useTranslation } from "react-i18next";
 
 import {
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
   Select,
@@ -17,17 +13,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  DESKTOP_GHOST_MENU_TRIGGER,
-  DESKTOP_OVERLAY_SHORT_MENU_MIN_WIDTH,
-} from "@/lib/desktop-chrome";
-import {
-  formatDesktopAutomationScheduleLabel,
-  type DesktopAutomationSchedule,
-  type DesktopAutomationWeekday,
+import type {
+  DesktopAutomationSchedule,
+  DesktopAutomationWeekday,
 } from "@/lib/automation-schedule";
-import { DESKTOP_MENU_TRIGGER_TEXT_CLASS } from "@/lib/desktop-typography";
-import { cn } from "@/lib/utils";
 
 const WEEKDAY_OPTIONS: Array<{ value: DesktopAutomationWeekday; labelKey: string }> = [
   { value: 0, labelKey: "automations.schedule.weekday0" },
@@ -104,54 +93,6 @@ export function AutomationTimeScheduleOptions({
         onScheduleChange={onScheduleChange}
       />
     </>
-  );
-}
-
-export function AutomationScheduleMenu({
-  schedule,
-  disabled,
-  onScheduleChange,
-}: AutomationScheduleMenuProps) {
-  const { t } = useTranslation();
-  const label = formatDesktopAutomationScheduleLabel(schedule, {
-    hourly: t("automations.schedule.hourly"),
-    dailyPrefix: t("automations.schedule.daily"),
-    weeklyPrefix: t("automations.schedule.weekly"),
-    weekdays: WEEKDAY_OPTIONS.map((option) => t(option.labelKey)),
-    formatWeekly: (weekday, time) => t("automations.schedule.weeklyAt", { weekday, time }),
-  });
-
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          disabled={disabled}
-          className={cn(
-            DESKTOP_GHOST_MENU_TRIGGER,
-            "text-muted-foreground",
-            DESKTOP_MENU_TRIGGER_TEXT_CLASS,
-          )}
-        >
-          <span className="min-w-0 truncate">{label}</span>
-          <ChevronDown
-            className="size-3 shrink-0 text-muted-foreground/80"
-            aria-hidden
-            strokeWidth={1.75}
-          />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="start"
-        className={cn(DESKTOP_OVERLAY_SHORT_MENU_MIN_WIDTH, "z-[120]")}
-      >
-        <AutomationTimeScheduleOptions
-          schedule={schedule}
-          disabled={disabled}
-          onScheduleChange={onScheduleChange}
-        />
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }
 

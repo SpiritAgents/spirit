@@ -163,10 +163,6 @@ export function setWorkspacePanelRegionActive(active: boolean): void {
   workspacePanelRegionActive = active;
 }
 
-export function resetWorkspacePanelRegionActiveForTests(): void {
-  workspacePanelRegionActive = false;
-}
-
 export type ModDigitIndex = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 
 export type ModDigitShortcutEvent = Pick<

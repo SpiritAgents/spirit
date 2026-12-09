@@ -38,51 +38,6 @@ export function currentWorkspaceFileReferenceQuery(
   };
 }
 
-export function replaceWorkspaceFileReferenceQuery(
-  input: string,
-  query: ActiveWorkspaceFileReferenceQuery,
-  path: string,
-  finalize: boolean,
-): { text: string; cursorChars: number } {
-  let replacement = `@${path}`;
-  const queryEndCodeUnits = charCountToCodeUnitIndex(input, query.end);
-  const nextChar = input.slice(queryEndCodeUnits).charAt(0);
-  const needsSpace = nextChar.length === 0 || !/\s/u.test(nextChar);
-  if (finalize && needsSpace) {
-    replacement += " ";
-  }
-
-  const queryStartCodeUnits = charCountToCodeUnitIndex(input, query.start);
-  const text = `${input.slice(0, queryStartCodeUnits)}${replacement}${input.slice(queryEndCodeUnits)}`;
-
-  return {
-    text,
-    cursorChars: query.start + Array.from(replacement).length,
-  };
-}
-
-export function referencedWorkspaceFilePathsFromInput(input: string): string[] {
-  const seen = new Set<string>();
-  const paths: string[] = [];
-
-  for (const token of input.split(/\s+/u)) {
-    const path = token.startsWith("@") ? token.slice(1) : undefined;
-    if (!path) {
-      continue;
-    }
-
-    const normalized = path.replace(/\\/gu, "/");
-    if (seen.has(normalized)) {
-      continue;
-    }
-
-    seen.add(normalized);
-    paths.push(normalized);
-  }
-
-  return paths;
-}
-
 export function isWorkspaceReferenceDirectoryPath(path: string): boolean {
   return path.endsWith(WORKSPACE_REFERENCE_DIRECTORY_SUFFIX) && path.length > 1;
 }

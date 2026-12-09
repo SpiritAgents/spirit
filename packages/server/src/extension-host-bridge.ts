@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { DomainError, type DomainErrorPayload } from "@spiritagent/api/errors";
+import { DomainError } from "@spiritagent/api/errors";
 import type {
   DesktopExtensionTabChromePatch,
   DesktopExtensionTabOpenRequest,
@@ -840,5 +840,3 @@ export class ExtensionHostBridge {
     });
   }
 }
-
-export type { DomainErrorPayload };

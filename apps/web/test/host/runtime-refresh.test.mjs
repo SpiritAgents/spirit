@@ -53,7 +53,6 @@ vi.mock("@spiritagent/server/client", () => ({
           case "session.replaceFromArchive":
           case "session.discardDraft":
           case "session.updateStored":
-          case "session.rename":
           case "session.runSessionEnd":
           case "session.runSessionStart":
             return { ok: true };

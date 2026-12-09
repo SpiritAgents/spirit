@@ -688,42 +688,12 @@ async function handleApiRequest({
     return;
   }
 
-  if (request.method === "POST" && pathname === "/api/providers/update") {
-    writeJson(
-      request,
-      response,
-      200,
-      await runHostCommand("providerUpdateInstance", { request: jsonBody ?? {} }),
-    );
-    return;
-  }
-
   if (request.method === "POST" && pathname === "/api/providers/disconnect") {
     writeJson(
       request,
       response,
       200,
       await runHostCommand("providerDisconnect", { request: jsonBody ?? {} }),
-    );
-    return;
-  }
-
-  if (request.method === "POST" && pathname === "/api/providers/test-connection") {
-    writeJson(
-      request,
-      response,
-      200,
-      await runHostCommand("providerTestConnection", { request: jsonBody ?? {} }),
-    );
-    return;
-  }
-
-  if (request.method === "POST" && pathname === "/api/providers/models/list") {
-    writeJson(
-      request,
-      response,
-      200,
-      await runHostCommand("providerModelsList", { request: jsonBody ?? {} }),
     );
     return;
   }
@@ -744,16 +714,6 @@ async function handleApiRequest({
       response,
       200,
       await runHostCommand("providerModelsAdd", { request: jsonBody ?? {} }),
-    );
-    return;
-  }
-
-  if (request.method === "POST" && pathname === "/api/providers/models/remove") {
-    writeJson(
-      request,
-      response,
-      200,
-      await runHostCommand("providerModelsRemove", { request: jsonBody ?? {} }),
     );
     return;
   }
@@ -801,46 +761,6 @@ async function handleApiRequest({
       response,
       200,
       await runHostCommand("providerAuthCancel", { request: jsonBody ?? {} }),
-    );
-    return;
-  }
-
-  if (request.method === "POST" && pathname === "/api/providers/media/generate-image") {
-    writeJson(
-      request,
-      response,
-      200,
-      await runHostCommand("providerMediaGenerateImage", { request: jsonBody ?? {} }),
-    );
-    return;
-  }
-
-  if (request.method === "POST" && pathname === "/api/providers/media/generate-video") {
-    writeJson(
-      request,
-      response,
-      200,
-      await runHostCommand("providerMediaGenerateVideo", { request: jsonBody ?? {} }),
-    );
-    return;
-  }
-
-  if (request.method === "POST" && pathname === "/api/providers/code-completion") {
-    writeJson(
-      request,
-      response,
-      200,
-      await runHostCommand("providerCodeCompletionRequest", { request: jsonBody ?? {} }),
-    );
-    return;
-  }
-
-  if (request.method === "POST" && pathname === "/api/providers/worktree/generate-names") {
-    writeJson(
-      request,
-      response,
-      200,
-      await runHostCommand("providerWorktreeGenerateNames", { request: jsonBody ?? {} }),
     );
     return;
   }
@@ -1299,22 +1219,6 @@ async function handleApiRequest({
       await runHostCommand("deleteRule", {
         request: {
           id: typeof jsonBody?.id === "string" ? jsonBody.id : "",
-        },
-      }),
-    );
-    return;
-  }
-
-  if (request.method === "POST" && pathname === "/api/skills/submit") {
-    writeJson(
-      request,
-      response,
-      200,
-      await runHostCommand("submitSkillSlash", {
-        request: {
-          skillName: typeof jsonBody?.skillName === "string" ? jsonBody.skillName : "",
-          rawText: typeof jsonBody?.rawText === "string" ? jsonBody.rawText : "",
-          extraNote: typeof jsonBody?.extraNote === "string" ? jsonBody.extraNote : "",
         },
       }),
     );
@@ -2054,11 +1958,6 @@ async function handleApiRequest({
       200,
       await runHostCommand("recordCodeCompletionFileState", { request: jsonBody }),
     );
-    return;
-  }
-
-  if (request.method === "POST" && pathname === "/api/workspace/code-completion/reset-journal") {
-    writeJson(request, response, 200, await runHostCommand("resetCodeCompletionJournal"));
     return;
   }
 

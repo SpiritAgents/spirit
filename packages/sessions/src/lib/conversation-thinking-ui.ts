@@ -5,9 +5,7 @@ import {
 import { toolCallPhaseShowsShimmer } from "./tool-call-shimmer.js";
 import type { ConversationMessageSnapshot, PendingAssistantAux } from "../types.js";
 
-export function isStandaloneThinkingMessage(
-  message: ConversationMessageSnapshot | undefined,
-): boolean {
+function isStandaloneThinkingMessage(message: ConversationMessageSnapshot | undefined): boolean {
   return Boolean(
     message?.role === "assistant" &&
     !message.tool &&
@@ -273,11 +271,4 @@ export function shouldShowAssistantThinkingCollapsible(
   }
 
   return isAssistantReasoningLive(message, pendingAuxState, messages, listIndex);
-}
-
-export function shouldCollapseThinkingDuringToolPreview(
-  messages: readonly ConversationMessageSnapshot[],
-  messageIndex: number,
-): boolean {
-  return hasAssistantToolLaterInTurn(messages, messageIndex);
 }

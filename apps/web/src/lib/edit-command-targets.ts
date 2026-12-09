@@ -2,7 +2,6 @@ import { selectAllTextInElement } from "@/lib/contained-text-selection";
 import {
   classifyEditFocus,
   deriveEditCommandState,
-  DISABLED_EDIT_COMMAND_STATE,
   type EditCommand,
   type EditCommandSource,
   type EditCommandState,
@@ -511,8 +510,4 @@ export function dispatchEditCommand(command: EditCommand): boolean {
     return dispatchResolvedEditCommand(pinnedTarget, command);
   }
   return false;
-}
-
-export function emptyEditCommandState(): EditCommandState {
-  return { ...DISABLED_EDIT_COMMAND_STATE };
 }

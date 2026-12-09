@@ -19,12 +19,6 @@ import {
   setTooltipPointerHighlightSlot,
 } from "./tooltip-item-interaction-store.js";
 import {
-  DEFAULT_ANCHORED_ITEM_SWITCH_ANCHOR_LINGER_MS,
-  DEFAULT_ANCHORED_ITEM_SWITCH_CLOSE_DELAY_MS,
-  DEFAULT_ANCHORED_ITEM_SWITCH_OPEN_DELAY_MS,
-  type AnchoredItemSwitchTriggerProps,
-} from "./use-anchored-item-switch.js";
-import {
   GlobalTooltipSwitchStateModel,
   TOOLTIP_SWITCH_CONTENT_LINGER_MS,
   isEventTargetWithinTooltipCompanionOverlays,
@@ -33,6 +27,17 @@ import {
   tooltipSwitchSlotsEqual,
   type TooltipSwitchSlotKey,
 } from "./tooltip-switch-registry.js";
+
+const DEFAULT_ANCHORED_ITEM_SWITCH_OPEN_DELAY_MS = 400;
+const DEFAULT_ANCHORED_ITEM_SWITCH_CLOSE_DELAY_MS = 120;
+/** Keep the anchor row mounted long enough for Radix's close animation to finish. */
+const DEFAULT_ANCHORED_ITEM_SWITCH_ANCHOR_LINGER_MS = 220;
+
+type AnchoredItemSwitchTriggerProps = {
+  onPointerEnter: (event?: ReactPointerEvent) => void;
+  isHighlighted: boolean;
+  isAnchor: boolean;
+};
 
 export type TooltipSwitchOpenKind = "closed" | "delayed" | "instant";
 

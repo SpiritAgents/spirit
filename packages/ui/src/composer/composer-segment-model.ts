@@ -101,8 +101,6 @@ function plainTextLength(seg: RichSegment): number {
   return 0;
 }
 
-export const EMPTY_TEXT_SEGMENT: RichSegment = { kind: "text", value: "" };
-
 export function emptySegments(): RichSegment[] {
   return [{ kind: "text", value: "" }];
 }

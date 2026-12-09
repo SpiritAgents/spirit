@@ -407,14 +407,6 @@ describe("SessionManager", () => {
       });
       assert.equal(manager.getDesktopTimeline(created.sessionId), null);
 
-      await manager.pushDesktopTimeline(created.sessionId, {
-        turnCount: 1,
-        turns: [{ position: 0, turn: timelineV1[0] }],
-        presentationSequence: 0,
-      });
-      await manager.reset(created.sessionId);
-      assert.deepEqual(manager.getDesktopTimeline(created.sessionId)?.timeline, []);
-
       await manager.shutdown();
     });
   });

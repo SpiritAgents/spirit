@@ -84,14 +84,3 @@ export function resolvePaneDesktopSnapshot(
       : {}),
   };
 }
-
-export function resolvePaneIsEmptySession(
-  snapshot: DesktopSnapshot | null,
-  sessionId: string,
-): boolean {
-  const paneSnapshot = resolvePaneDesktopSnapshot(snapshot, sessionId);
-  if (!paneSnapshot) {
-    return true;
-  }
-  return paneSnapshot.conversation.messages.length === 0;
-}

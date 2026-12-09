@@ -158,26 +158,14 @@ contextBridge.exposeInMainWorld("spiritDesktop", {
   providerConnect(request: unknown) {
     return ipcRenderer.invoke("desktop:invoke", "providerConnect", { request });
   },
-  providerUpdateInstance(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "providerUpdateInstance", { request });
-  },
   providerDisconnect(request: unknown) {
     return ipcRenderer.invoke("desktop:invoke", "providerDisconnect", { request });
-  },
-  providerTestConnection(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "providerTestConnection", { request });
-  },
-  providerModelsList(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "providerModelsList", { request });
   },
   providerModelsRefresh(request: unknown) {
     return ipcRenderer.invoke("desktop:invoke", "providerModelsRefresh", { request });
   },
   providerModelsAdd(request: unknown) {
     return ipcRenderer.invoke("desktop:invoke", "providerModelsAdd", { request });
-  },
-  providerModelsRemove(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "providerModelsRemove", { request });
   },
   providerModelsUpdate(request: unknown) {
     return ipcRenderer.invoke("desktop:invoke", "providerModelsUpdate", { request });
@@ -190,18 +178,6 @@ contextBridge.exposeInMainWorld("spiritDesktop", {
   },
   providerAuthCancel(request: unknown) {
     return ipcRenderer.invoke("desktop:invoke", "providerAuthCancel", { request });
-  },
-  providerMediaGenerateImage(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "providerMediaGenerateImage", { request });
-  },
-  providerMediaGenerateVideo(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "providerMediaGenerateVideo", { request });
-  },
-  providerCodeCompletionRequest(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "providerCodeCompletionRequest", { request });
-  },
-  providerWorktreeGenerateNames(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "providerWorktreeGenerateNames", { request });
   },
   openExternalUrl(request: unknown) {
     return ipcRenderer.invoke("desktop:invoke", "openExternalUrl", { request });
@@ -274,9 +250,6 @@ contextBridge.exposeInMainWorld("spiritDesktop", {
   },
   deleteSkill(request: unknown) {
     return ipcRenderer.invoke("desktop:invoke", "deleteSkill", { request });
-  },
-  submitSkillSlash(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "submitSkillSlash", { request });
   },
   submitGitChip(request: unknown) {
     return ipcRenderer.invoke("desktop:invoke", "submitGitChip", { request });
@@ -560,9 +533,6 @@ contextBridge.exposeInMainWorld("spiritDesktop", {
   recordCodeCompletionFileState(request: unknown) {
     return ipcRenderer.invoke("desktop:invoke", "recordCodeCompletionFileState", { request });
   },
-  resetCodeCompletionJournal() {
-    return ipcRenderer.invoke("desktop:invoke", "resetCodeCompletionJournal");
-  },
   primeWorkspaceFileReferenceIndex() {
     return ipcRenderer.invoke("desktop:invoke", "primeWorkspaceFileReferenceIndex");
   },
@@ -684,13 +654,6 @@ contextBridge.exposeInMainWorld("spiritDesktop", {
     // while persistence to the launch-time cache remains fire-and-forget.
     webFrame.setZoomFactor(scale);
     ipcRenderer.send("desktop:persist-ui-layout-scale", scale);
-  },
-  popupApplicationMenu(
-    section: "file" | "edit" | "view" | "window" | "help",
-    clientX: number,
-    clientY: number,
-  ) {
-    return ipcRenderer.invoke("desktop:application-menu-popup", { section, clientX, clientY });
   },
   executeWindowAction(action: string) {
     return ipcRenderer.invoke("desktop:execute-window-action", action);

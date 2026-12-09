@@ -28,11 +28,6 @@ export type EditorFileTarget =
       reveal?: EditorFileRevealLocation;
     };
 
-export type WorkspaceFileRevealRequest = {
-  relativePath: string;
-  viewMode: WorkspaceEditorViewMode;
-};
-
 export type ResolveWorkspaceFilesTabResult = {
   tabs: WorkspaceToolTab[];
   activeTabId: string;
@@ -104,26 +99,4 @@ export function findFilesTabWithWorkspacePath(
   return tabs.find(
     (tab) => isWorkspaceToolTabKind(tab, "files") && tab.filesWorkspacePath === normalized,
   )?.id;
-}
-
-export type OpenWorkspaceFileNavigationInput = {
-  tabs: readonly WorkspaceToolTab[];
-  activeTabId: string;
-  request: WorkspaceFileRevealRequest;
-};
-
-export type OpenWorkspaceFileNavigationResult = OpenEditorFileNavigationResult;
-
-export function buildOpenWorkspaceFileNavigation(
-  input: OpenWorkspaceFileNavigationInput,
-): OpenWorkspaceFileNavigationResult {
-  return buildOpenEditorFileNavigation({
-    tabs: input.tabs,
-    activeTabId: input.activeTabId,
-    target: {
-      scope: "workspace",
-      relativePath: input.request.relativePath,
-      viewMode: input.request.viewMode,
-    },
-  });
 }

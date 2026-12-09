@@ -1,5 +1,4 @@
 import { isSubagentStatusSurfaceText } from "../lib/subagent-display.js";
-import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "../types.js";
 
 /** Minimal shape of persisted subagent session rows (host-only; no agent-core import). */
 export interface SubagentSessionArchiveSnapshot {
@@ -66,25 +65,4 @@ export function extractSubagentSessionStreamingText(
   }
 
   return undefined;
-}
-
-export function findSubagentToolPhase(
-  messages: ReadonlyArray<ConversationMessageSnapshot>,
-  toolCallId: string,
-): ToolBlockSnapshot["phase"] | undefined {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message?.tool?.toolCallId === toolCallId) {
-      return message.tool.phase;
-    }
-  }
-  return undefined;
-}
-
-export function isSubagentToolCallPending(
-  messages: ReadonlyArray<ConversationMessageSnapshot>,
-  toolCallId: string,
-): boolean {
-  const phase = findSubagentToolPhase(messages, toolCallId);
-  return phase === "preview" || phase === "running" || phase === "pending-approval";
 }

@@ -6,16 +6,13 @@ import {
   mergeEnabledExtensionSystemPrompts,
   type AgentMode,
   type JsonObject,
-  type JsonValue,
 } from "@spiritagent/agent-core";
 import {
   addMarketplaceSource,
   ALL_MARKETPLACE_SOURCE_ID,
-  checkExtensionUpdate,
   collectAutomationTriggerContributions,
   collectEnabledExtensionInstructionContributions,
   extensionExposesModelContext,
-  getMarketplaceExtensionDetail,
   installBuiltInExtension,
   installMarketplaceExtensionByName,
   listAllMarketplaceSources,
@@ -32,12 +29,7 @@ import {
   type MarketplaceHostContext,
 } from "@spiritagent/extensions";
 import { createSessionTodoStore } from "@spiritagent/sessions/store/todo-store";
-import {
-  deleteHookEntry,
-  listHookListItems,
-  saveHookEntry,
-  validateHooksConfig,
-} from "@spiritagent/hooks";
+import { listHookListItems, saveHookEntry, validateHooksConfig } from "@spiritagent/hooks";
 import {
   discoverRuleEntries,
   discoverSkillEntries,
@@ -231,7 +223,6 @@ export class HostService {
       method === "host.getConfig" ||
       method === "host.validateConfig" ||
       method === "host.replaceConfig" ||
-      method === "host.buildModelDisplayTitles" ||
       method === "host.updateConfig"
     ) {
       return executeHostModelCommand(method, params, this.spiritDataDir);
@@ -307,9 +298,6 @@ export class HostService {
           connectionId: requiredString(params, "connectionId"),
           connected: params["connected"] === true,
         });
-      case "remote.cancelOwnerPairing":
-        await this.remoteControl.cancelOwnerPairing(requiredOwnerClientId(params));
-        return { ok: true };
       // ------------------------------------------------ instructions (rules/skills/plan)
       case "host.loadCliMetadata": {
         const context = this.context(params);
@@ -412,16 +400,6 @@ export class HostService {
           throw new Error("missing request");
         }
         await saveHookEntry({ ...context, workspaceBinding }, request);
-        return { ok: true };
-      }
-      case "host.deleteHookEntry": {
-        const context = this.context(params);
-        const workspaceBinding = params["workspaceBinding"] === "none" ? "none" : "project";
-        const request = params["request"] as Parameters<typeof deleteHookEntry>[1];
-        if (!request) {
-          throw new Error("missing request");
-        }
-        await deleteHookEntry({ ...context, workspaceBinding }, request);
         return { ok: true };
       }
 
@@ -585,20 +563,6 @@ export class HostService {
         const removed = await removeMarketplaceSource({ spiritDataDir: this.spiritDataDir }, name);
         return serializeMarketplaceSource(removed);
       }
-      case "host.getMarketplaceExtensionDetail": {
-        const sourceId = typeof params["sourceId"] === "string" ? params["sourceId"].trim() : "";
-        const name = typeof params["name"] === "string" ? params["name"].trim() : "";
-        if (!sourceId || !name) {
-          throw new Error("missing sourceId or name");
-        }
-        const locale = HostService.readLocale(params);
-        const item = await getMarketplaceExtensionDetail(
-          this.marketplaceHostContext(locale),
-          sourceId,
-          name,
-        );
-        return serializeMarketplaceCatalogItem(item, locale);
-      }
       case "host.installMarketplaceExtension": {
         const name = typeof params["name"] === "string" ? params["name"].trim() : "";
         if (!name) {
@@ -630,26 +594,6 @@ export class HostService {
         }
         await this.sessions?.refreshExtensions?.();
         return { status: "updated", extension: await serializeListedHostExtension(updated) };
-      }
-      case "host.checkExtensionUpdate": {
-        const id = typeof params["id"] === "string" ? params["id"].trim() : "";
-        if (!id) {
-          throw new Error("missing extension id");
-        }
-        const update = await checkExtensionUpdate(
-          this.marketplaceHostContext(HostService.readLocale(params)),
-          id,
-        );
-        if (!update) {
-          return { id, updateAvailable: false };
-        }
-        return {
-          id,
-          updateAvailable: true,
-          installedVersion: update.installedVersion,
-          version: update.entry.version,
-          ...(update.warning ? { warning: update.warning } : {}),
-        };
       }
       case "host.invokeExtensionAction": {
         const extensionId = optionalString(params, "extensionId") ?? requiredString(params, "id");
@@ -1219,14 +1163,12 @@ export const HOST_METHODS = new Set([
   "remote.registerHost",
   "remote.unregisterHost",
   "remote.reportConnection",
-  "remote.cancelOwnerPairing",
   "host.loadCliMetadata",
   "host.loadPlanMetadata",
   "host.resolveActiveSkill",
   "host.getConfig",
   "host.validateConfig",
   "host.replaceConfig",
-  "host.buildModelDisplayTitles",
   "host.updateConfig",
   "session.listStored",
   "session.loadStored",
@@ -1244,7 +1186,6 @@ export const HOST_METHODS = new Set([
   "host.validateHooks",
   "host.listHookEntries",
   "host.saveHookEntry",
-  "host.deleteHookEntry",
   "host.checkPermission",
   "host.listExtensions",
   "host.refreshExtensions",
@@ -1257,10 +1198,8 @@ export const HOST_METHODS = new Set([
   "host.listMarketplaceSources",
   "host.addMarketplaceSource",
   "host.removeMarketplaceSource",
-  "host.getMarketplaceExtensionDetail",
   "host.installMarketplaceExtension",
   "host.updateExtension",
-  "host.checkExtensionUpdate",
   "host.invokeExtensionAction",
   "host.invokeExtensionViewRequest",
   "host.invokeExtensionTabRequest",
@@ -1279,5 +1218,3 @@ export const HOST_METHODS = new Set([
   "host.replaceSessionTodos",
   "host.mcp",
 ]);
-
-export type { JsonValue };

@@ -1,7 +1,1 @@
-export {
-  endsWithFullWidthCjkPunctuation,
-  interpolateWithCjkSpacing,
-  joinWithCjkSpacing,
-  needsCjkSpaceBetween,
-  needsSpaceBeforeInlineContent,
-} from "@spiritagent/ui/cjk";
+export { joinWithCjkSpacing, needsCjkSpaceBetween } from "@spiritagent/ui/cjk";

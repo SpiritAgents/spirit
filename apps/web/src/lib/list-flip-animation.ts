@@ -1,14 +1,10 @@
 import { prefersReducedMotion } from "@/lib/reduce-motion";
 
-export const SIDEBAR_REORDER_FLIP_DURATION_MS = 280;
+const SIDEBAR_REORDER_FLIP_DURATION_MS = 280;
 
-export const SIDEBAR_REORDER_FLIP_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
+const SIDEBAR_REORDER_FLIP_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 
-export const SIDEBAR_REORDER_DRAGGED_FLIP_DURATION_MS = 160;
-
-export const SIDEBAR_REORDER_DRAGGED_FLIP_EASING = "linear";
-
-export function prefersReducedSidebarReorderMotion(): boolean {
+function prefersReducedSidebarReorderMotion(): boolean {
   return prefersReducedMotion();
 }
 
@@ -41,36 +37,6 @@ export function readLayoutTopWithoutTransform(node: HTMLElement): number {
   return top;
 }
 
-export function preserveWorkspaceGroupDragVisualTop(node: HTMLElement, visualTop: number): number {
-  node.classList.add("spirit-sidebar-reorder-flip");
-  node.style.transition = "none";
-  const layoutTop = readLayoutTopWithoutTransform(node);
-  const offsetY = visualTop - layoutTop;
-  node.style.transform = `translateY(${offsetY}px)`;
-  return offsetY;
-}
-
-export function readWorkspaceGroupCollapseMetrics(groupNode: HTMLElement): {
-  state: string | null;
-  clientHeight: number;
-  innerScrollHeight: number | null;
-  cssVarHeight: string;
-  opacity: string;
-} | null {
-  const content = groupNode.querySelector('[data-slot="animated-collapse-content"]');
-  if (!(content instanceof HTMLElement)) {
-    return null;
-  }
-  const inner = content.firstElementChild;
-  return {
-    state: content.getAttribute("data-state"),
-    clientHeight: Math.round(content.clientHeight),
-    innerScrollHeight: inner instanceof HTMLElement ? Math.round(inner.scrollHeight) : null,
-    cssVarHeight: content.style.getPropertyValue("--spirit-collapsible-content-height"),
-    opacity: getComputedStyle(content).opacity,
-  };
-}
-
 /** Drag ended: lock the expanded content height so removing the drag freeze does not replay the collapse animation from 0 */
 export function settleWorkspaceGroupCollapseAfterDrag(groupNode: HTMLElement): void {
   const content = groupNode.querySelector('[data-slot="animated-collapse-content"]');
@@ -87,24 +53,6 @@ export function settleWorkspaceGroupCollapseAfterDrag(groupNode: HTMLElement): v
   content.style.height = `${heightPx}px`;
   content.style.opacity = "1";
   content.style.animation = "none";
-}
-
-export function readWorkspaceGroupFlipStates(
-  nodeById: ReadonlyMap<string, HTMLElement>,
-  orderedIds: readonly string[],
-): Record<string, { transform: string; top: number }> {
-  const result: Record<string, { transform: string; top: number }> = {};
-  for (const id of orderedIds) {
-    const node = nodeById.get(id);
-    if (!node) {
-      continue;
-    }
-    result[id] = {
-      transform: node.style.transform || "none",
-      top: Math.round(node.getBoundingClientRect().top),
-    };
-  }
-  return result;
 }
 
 export function measureWorkspaceGroupLayoutMetrics(

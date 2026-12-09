@@ -9,7 +9,6 @@ import {
   hydrateTimelineSnapshotFromPersistence,
   normalizeTimelineSnapshotForPersistence,
   timelinePersistedSnapshotToMessages,
-  timelineRuntimeSnapshotToMessages,
   type PersistedDesktopTimelineTurnSnapshot,
   validateTimelineSnapshotV2,
 } from "./chat-schema.js";
@@ -41,8 +40,6 @@ import { normalizeContextUsageSnapshot } from "../lib/context-usage.js";
 
 export const EPHEMERAL_COMMIT_SESSION_PREFIX = "ephemeral://commit-message/";
 export const EPHEMERAL_WORKTREE_SESSION_PREFIX = "ephemeral://worktree-naming/";
-export const EPHEMERAL_SESSION_TITLE_PREFIX = "ephemeral://session-title/";
-const MAX_EPHEMERAL_COMMIT_SESSIONS = 8;
 
 export interface EphemeralSessionRecord {
   sessionId: string;
@@ -90,16 +87,6 @@ export function isEphemeralDebugSessionId(sessionId: string): boolean {
   return isEphemeralCommitSessionId(sessionId) || isEphemeralWorktreeSessionId(sessionId);
 }
 
-export function rememberEphemeralSessionRecord(
-  sessions: EphemeralSessionRecord[],
-  record: EphemeralSessionRecord,
-): EphemeralSessionRecord[] {
-  return [record, ...sessions.filter((session) => session.sessionId !== record.sessionId)].slice(
-    0,
-    MAX_EPHEMERAL_COMMIT_SESSIONS,
-  );
-}
-
 export function removeEphemeralSessionRecord(
   sessions: EphemeralSessionRecord[],
   sessionId: string,
@@ -119,28 +106,6 @@ export function ephemeralSessionsToListItems(
     readOnly: true,
     transcriptPath: "",
   }));
-}
-
-export function buildCommitEphemeralSessionRecord(input: {
-  sessionId: string;
-  displayName: string;
-  workspaceRoot: string;
-  messages: ConversationMessageSnapshot[];
-  modifiedAtUnixMs?: number;
-}): EphemeralSessionRecord {
-  return {
-    sessionId: input.sessionId,
-    displayName: input.displayName,
-    workspaceRoot: input.workspaceRoot,
-    modifiedAtUnixMs: input.modifiedAtUnixMs ?? Date.now(),
-    messages: cloneConversationMessages(input.messages),
-    llmHistory: input.messages.map((entry) => ({
-      role: entry.role,
-      content: entry.content,
-      imagePaths: [],
-    })),
-    readOnly: true,
-  };
 }
 
 export function restoreEphemeralSessionState(record: EphemeralSessionRecord): RestoredSessionState {
@@ -326,17 +291,6 @@ export function buildArchiveAssistantAuxFromConversation(
       },
     ];
   });
-}
-
-/** Runtime archive projection from a persisted v2 timeline snapshot. */
-export function buildChatArchiveFromTimeline(
-  timeline: DesktopTimelineTurnSnapshot[],
-): Pick<ChatArchive, "messages" | "assistantAux"> {
-  const messages = timelineRuntimeSnapshotToMessages(timeline);
-  return {
-    messages: buildArchiveMessagesFromConversation(messages),
-    assistantAux: buildArchiveAssistantAuxFromConversation(messages),
-  };
 }
 
 export function nextMessageIdFromMessages(messages: ConversationMessageSnapshot[]): number {

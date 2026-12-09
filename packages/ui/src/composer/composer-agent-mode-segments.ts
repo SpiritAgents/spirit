@@ -128,31 +128,6 @@ export function normalizeCaretForPinnedAgentModeChip(
   return caret;
 }
 
-export function ensureAgentModePinned(
-  segs: RichSegment[],
-  agentMode: DesktopAgentMode,
-): RichSegment[] {
-  if (!isAgentModeChipKind(agentMode)) {
-    return removeAgentModeSegment(segs);
-  }
-
-  const current = currentAgentModeSegment(segs);
-  if (current === agentMode && hasAgentModeSegment(segs)) {
-    const modeIndex = agentModeChipIndex(segs);
-    const loopIndex = segs.findIndex((s) => s.kind === "loop");
-    if (loopIndex < 0) {
-      return mergeAdjacentTextSegments(segs);
-    }
-    const adjacent = modeIndex === loopIndex + 1 || loopIndex === modeIndex + 1;
-    if (adjacent) {
-      return mergeAdjacentTextSegments(segs);
-    }
-    return insertAgentModeSegment(segs, agentMode).segments;
-  }
-
-  return insertAgentModeSegment(segs, agentMode).segments;
-}
-
 /** True when caret is immediately after the pinned agent-mode chip (Backspace removes it). */
 export function isCaretAtAgentModeRemovalPoint(segs: RichSegment[], caret: SegmentCaret): boolean {
   const merged = mergeAdjacentTextSegments(segs);
@@ -165,10 +140,4 @@ export function isCaretAtAgentModeRemovalPoint(segs: RichSegment[], caret: Segme
     return caret.segmentIndex === modeIndex + 1 && caret.offset === 0;
   }
   return caret.segmentIndex === modeIndex + 1 && caret.offset === 0;
-}
-
-export function emptySegmentsWithOptionalAgentMode(agentMode: DesktopAgentMode): RichSegment[] {
-  return isAgentModeChipKind(agentMode)
-    ? insertAgentModeSegment(emptySegments(), agentMode).segments
-    : emptySegments();
 }

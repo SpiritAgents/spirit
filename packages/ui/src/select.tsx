@@ -6,10 +6,8 @@ import type { ComponentProps } from "react";
 
 import {
   DESKTOP_OVERLAY_LIST_LIST_PADDING,
-  DESKTOP_OVERLAY_MENU_SEPARATOR,
   DESKTOP_SELECT_CONTENT,
   DESKTOP_SELECT_ITEM,
-  DESKTOP_SELECT_LABEL,
   DESKTOP_SELECT_SCROLL_AREA,
   DESKTOP_SELECT_TRIGGER,
   stopOverlayScrollPropagation,
@@ -21,10 +19,6 @@ import { ScrollArea } from "./scroll-area.js";
 
 export function Select(props: ComponentProps<typeof SelectPrimitive.Root>) {
   return <SelectPrimitive.Root data-slot="select" {...props} />;
-}
-
-export function SelectGroup(props: ComponentProps<typeof SelectPrimitive.Group>) {
-  return <SelectPrimitive.Group data-slot="select-group" {...props} />;
 }
 
 export function SelectValue(props: ComponentProps<typeof SelectPrimitive.Value>) {
@@ -93,16 +87,6 @@ export function SelectContent({
   );
 }
 
-export function SelectLabel({ className, ...props }: ComponentProps<typeof SelectPrimitive.Label>) {
-  return (
-    <SelectPrimitive.Label
-      data-slot="select-label"
-      className={cn(DESKTOP_SELECT_LABEL, className)}
-      {...props}
-    />
-  );
-}
-
 export function SelectItem({
   className,
   children,
@@ -121,18 +105,5 @@ export function SelectItem({
       </span>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
     </SelectPrimitive.Item>
-  );
-}
-
-export function SelectSeparator({
-  className,
-  ...props
-}: ComponentProps<typeof SelectPrimitive.Separator>) {
-  return (
-    <SelectPrimitive.Separator
-      data-slot="select-separator"
-      className={cn(DESKTOP_OVERLAY_MENU_SEPARATOR, className)}
-      {...props}
-    />
   );
 }

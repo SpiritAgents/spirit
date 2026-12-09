@@ -1141,28 +1141,6 @@ function diagnosticsCheckingSummary(request: unknown): ToolCallSummaryCopy {
   };
 }
 
-export function splitRuntimeEventsForIncrementalResponsesBuiltInToolPreview(
-  events: RuntimeEvent<DesktopToolRequest>[],
-  _previewSeenCallIds: ReadonlySet<string> = new Set(),
-): {
-  toApply: RuntimeEvent<DesktopToolRequest>[];
-  deferred: RuntimeEvent<DesktopToolRequest>[];
-} {
-  return { toApply: events, deferred: [] };
-}
-
-export function runtimeEventsIncludeAppliedResponsesBuiltInToolPreview(
-  events: RuntimeEvent<DesktopToolRequest>[],
-): boolean {
-  return events.some((event) => event.kind === "provider-tool" && event.phase === "start");
-}
-
-export function runtimeEventsIncludeAppliedResponsesBuiltInToolStreamingUpdate(
-  events: RuntimeEvent<DesktopToolRequest>[],
-): boolean {
-  return events.some((event) => event.kind === "provider-tool");
-}
-
 /**
  * Shared drain-and-apply helper for main sessions, subagent projections, and automation projections.
  */
@@ -1181,15 +1159,4 @@ export function applyDrainedRuntimeEvents(input: {
     appliedCount: queued.length,
     deferredEvents: [],
   };
-}
-
-export function runtimeEventsIncludeAppliedHostToolStreamingUpdate(
-  events: RuntimeEvent<DesktopToolRequest>[],
-): boolean {
-  return events.some((event) => {
-    if (event.kind === "tool-call-started") {
-      return !isFinishTaskToolName(event.toolName);
-    }
-    return event.kind === "streaming-tool-preview";
-  });
 }

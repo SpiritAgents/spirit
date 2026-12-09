@@ -4,7 +4,8 @@ import type { AddressInfo } from "node:net";
 
 import { afterEach, test } from "vitest";
 
-import { fetchLinkPreviewDocument, isPublicLinkPreviewAddress } from "./link-preview.js";
+import { isPublicLinkPreviewAddress } from "@spiritagent/api/link-preview";
+import { fetchLinkPreviewDocument } from "./link-preview.js";
 
 const servers: Server[] = [];
 

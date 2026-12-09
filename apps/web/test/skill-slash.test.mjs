@@ -5,7 +5,6 @@ import { currentWorkspaceFileReferenceQuery } from "@spiritagent/api/workspace-f
 
 import {
   buildSkillSlashSuggestions,
-  currentSkillSlashQuery,
   currentSkillSlashQueryAtCursor,
   skillSlashQueryKey,
 } from "@spiritagent/ui/composer";
@@ -115,12 +114,6 @@ test("currentSkillSlashQueryAtCursor matches lone slash on second line", () => {
 
 test("currentSkillSlashQueryAtCursor returns undefined when caret is outside slash token", () => {
   assert.equal(currentSkillSlashQueryAtCursor("hello world", 5), undefined);
-});
-
-test("currentSkillSlashQuery delegates to cursor-at-end behavior", () => {
-  assert.equal(currentSkillSlashQuery("/loop"), "/loop");
-  assert.equal(currentSkillSlashQuery("text /git"), "/git");
-  assert.equal(currentSkillSlashQuery("hello world"), undefined);
 });
 
 test("skillSlashQueryKey is stable for the same query", () => {

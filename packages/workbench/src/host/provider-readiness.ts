@@ -1,5 +1,4 @@
 import type { ModelRef, ProviderListInstancesResponse } from "@spiritagent/api/types";
-import { modelRefKey } from "@spiritagent/config";
 import { sharedDesktopServerClient } from "@spiritagent/sessions/host/remote-runtime";
 import { spiritDataDir, type DesktopConfigFile } from "@spiritagent/sessions/host/storage";
 
@@ -33,5 +32,3 @@ export async function assertBackgroundModelReady(options: {
     );
   }
 }
-
-export { modelRefKey };

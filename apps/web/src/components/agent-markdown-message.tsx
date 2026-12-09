@@ -4,7 +4,6 @@ import type { Pluggable } from "unified";
 
 import { usePrefersReducedMotion } from "@/hooks/use-prefers-reduced-motion";
 import { AgentInlineLink } from "@/components/agent-inline-link";
-import type { MarkdownTone } from "@/lib/markdown-message-components";
 import {
   SpiritStreamdownMarkdown,
   type SpiritStreamdownMarkdownProps,
@@ -217,5 +216,3 @@ function AgentMarkdownMessageImpl({
  * comparison to skip them is enough.
  */
 export const AgentMarkdownMessage = memo(AgentMarkdownMessageImpl);
-
-export type { MarkdownTone };

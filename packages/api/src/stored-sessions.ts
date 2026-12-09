@@ -80,17 +80,6 @@ export interface TimelineTurnsUpdate {
   turns: Array<{ position: number; turn: unknown }>;
 }
 
-/** `session.pushDesktopTimeline`: the changed turns of a session's timeline. */
-export interface DesktopTimelinePush extends TimelineTurnsUpdate {
-  sessionId: string;
-  /** Presentation sequence the pushed timeline reflects. */
-  presentationSequence: number;
-  /** Changed turns of subagent timelines, by subagent session ID. */
-  subagentTimelines?: Record<string, TimelineTurnsUpdate>;
-  /** When present, subagent timelines of other subagent sessions are dropped. */
-  retainSubagentTimelines?: string[];
-}
-
 export interface SessionRewindWarning {
   changeId?: string;
   path: string;

@@ -1,28 +1,5 @@
-export type WorkspaceGroupRectMeasurement = {
-  top: number;
-  height: number;
-};
-
 /** Matches the sidebar workspace header row h-8; the probe point is the header row center */
-export const WORKSPACE_GROUP_ROW_PROBE_INSET_Y = 16;
-
-export function clampWorkspaceGroupPointerY(
-  order: readonly string[],
-  layoutTops: ReadonlyMap<string, number>,
-  heights: ReadonlyMap<string, number>,
-  pointerY: number,
-): number {
-  if (order.length <= 1) {
-    return pointerY;
-  }
-  const firstTop = layoutTops.get(order[0]!);
-  const lastTop = layoutTops.get(order[order.length - 1]!);
-  const lastHeight = heights.get(order[order.length - 1]!) ?? 0;
-  if (firstTop === undefined || lastTop === undefined) {
-    return pointerY;
-  }
-  return Math.min(lastTop + lastHeight, Math.max(firstTop, pointerY));
-}
+const WORKSPACE_GROUP_ROW_PROBE_INSET_Y = 16;
 
 export function clampWorkspaceGroupReorderProbeY(
   order: readonly string[],
@@ -149,46 +126,6 @@ export function computeWorkspaceGroupTargetIndexFromLayoutTops(
     }
 
     if (probeY > headerMidY) {
-      targetIndex = index;
-    }
-  }
-
-  return targetIndex;
-}
-
-export function computeWorkspaceGroupTargetIndex(
-  probeY: number,
-  order: readonly string[],
-  draggedId: string,
-  measurements: ReadonlyMap<string, WorkspaceGroupRectMeasurement>,
-): number {
-  const activeIndex = order.indexOf(draggedId);
-  if (activeIndex < 0) {
-    return 0;
-  }
-
-  let targetIndex = activeIndex;
-
-  for (let index = 0; index < order.length; index += 1) {
-    const id = order[index]!;
-    if (id === draggedId) {
-      continue;
-    }
-
-    const rect = measurements.get(id);
-    if (!rect) {
-      continue;
-    }
-
-    const midpoint = rect.top + rect.height / 2;
-    if (index < activeIndex) {
-      if (probeY < midpoint) {
-        return index;
-      }
-      continue;
-    }
-
-    if (probeY > midpoint) {
       targetIndex = index;
     }
   }

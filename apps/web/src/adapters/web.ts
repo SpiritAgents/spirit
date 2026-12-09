@@ -55,7 +55,6 @@ import type {
   WorkspaceReadTextFileResult,
   WriteHostTextFileRequest,
   WriteWorkspaceTextFileRequest,
-  SubmitSkillSlashRequest,
   UpdateConfigRequest,
   MarketplaceInstallCommandResult,
   MarketplaceSourceCommandResult,
@@ -231,35 +230,10 @@ export function createWebHostApi(): HostApi {
         request,
       );
     },
-    providerUpdateInstance(
-      request: import("@spiritagent/api/types").ProviderUpdateInstanceRequest,
-    ) {
-      return post<import("@spiritagent/api/types").ProviderUpdateInstanceResponse>(
-        baseUrl,
-        "/api/providers/update",
-        request,
-      );
-    },
     providerDisconnect(request: import("@spiritagent/api/types").ProviderDisconnectRequest) {
       return post<import("@spiritagent/api/types").ProviderDisconnectResponse>(
         baseUrl,
         "/api/providers/disconnect",
-        request,
-      );
-    },
-    providerTestConnection(
-      request: import("@spiritagent/api/types").ProviderTestConnectionRequest,
-    ) {
-      return post<import("@spiritagent/api/types").ProviderTestConnectionResponse>(
-        baseUrl,
-        "/api/providers/test-connection",
-        request,
-      );
-    },
-    providerModelsList(request: import("@spiritagent/api/types").ProviderModelsListRequest) {
-      return post<import("@spiritagent/api/types").ProviderModelsListResponse>(
-        baseUrl,
-        "/api/providers/models/list",
         request,
       );
     },
@@ -274,13 +248,6 @@ export function createWebHostApi(): HostApi {
       return post<import("@spiritagent/api/types").ProviderModelsAddResponse>(
         baseUrl,
         "/api/providers/models/add",
-        request,
-      );
-    },
-    providerModelsRemove(request: import("@spiritagent/api/types").ProviderModelsRemoveRequest) {
-      return post<import("@spiritagent/api/types").ProviderModelsRemoveResponse>(
-        baseUrl,
-        "/api/providers/models/remove",
         request,
       );
     },
@@ -309,42 +276,6 @@ export function createWebHostApi(): HostApi {
       return post<import("@spiritagent/api/types").ProviderAuthCancelResponse>(
         baseUrl,
         "/api/providers/auth/cancel",
-        request,
-      );
-    },
-    providerMediaGenerateImage(
-      request: import("@spiritagent/api/types").ProviderMediaGenerateImageRequest,
-    ) {
-      return post<import("@spiritagent/api/types").ProviderMediaGenerateImageResponse>(
-        baseUrl,
-        "/api/providers/media/generate-image",
-        request,
-      );
-    },
-    providerMediaGenerateVideo(
-      request: import("@spiritagent/api/types").ProviderMediaGenerateVideoRequest,
-    ) {
-      return post<import("@spiritagent/api/types").ProviderMediaGenerateVideoResponse>(
-        baseUrl,
-        "/api/providers/media/generate-video",
-        request,
-      );
-    },
-    providerCodeCompletionRequest(
-      request: import("@spiritagent/api/types").ProviderCodeCompletionRpcRequest,
-    ) {
-      return post<import("@spiritagent/api/types").CodeCompletionResponse>(
-        baseUrl,
-        "/api/providers/code-completion",
-        request,
-      );
-    },
-    providerWorktreeGenerateNames(
-      request: import("@spiritagent/api/types").ProviderWorktreeGenerateNamesRequest,
-    ) {
-      return post<import("@spiritagent/api/types").ProviderWorktreeGenerateNamesResponse>(
-        baseUrl,
-        "/api/providers/worktree/generate-names",
         request,
       );
     },
@@ -425,9 +356,6 @@ export function createWebHostApi(): HostApi {
     },
     deleteSkill(request: DeleteSkillRequest) {
       return post<DesktopSnapshot>(baseUrl, "/api/skills/remove", request);
-    },
-    submitSkillSlash(request: SubmitSkillSlashRequest) {
-      return post<DesktopSnapshot>(baseUrl, "/api/skills/submit", request);
     },
     submitGitChip(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/git/chip", request);
@@ -763,9 +691,6 @@ export function createWebHostApi(): HostApi {
       request: import("../types").RecordCodeCompletionFileStateRequest,
     ) {
       return post<void>(baseUrl, "/api/workspace/code-completion/record-file-state", request);
-    },
-    resetCodeCompletionJournal() {
-      return post<void>(baseUrl, "/api/workspace/code-completion/reset-journal");
     },
     primeWorkspaceFileReferenceIndex() {
       return post<void>(baseUrl, "/api/workspace/file-reference-index/prime");
