@@ -293,11 +293,8 @@
     }
   },
   "docs": {
-    "title": "文档",
     "metaTitle": "{{product.name}}文档",
     "metaDescription": "安装{{product.name}}，用自己的密钥接入提供商，并在 Desktop 与 CLI 上使用同一套智能体。",
-    "comingSoon": "即将推出。",
-    "sectionAria": "文档",
     "search": "搜索",
     "searchPlaceholder": "搜索文档",
     "searchNoResults": "没有结果",

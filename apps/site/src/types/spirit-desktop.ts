@@ -7,7 +7,7 @@ export type DesktopModelProvider =
   | "vercel-ai-gateway"
   | "openrouter";
 
-export type DesktopTransportKind = "chat-completions" | "responses" | "messages";
+type DesktopTransportKind = "chat-completions" | "responses" | "messages";
 
 export type DesktopWorkspaceBinding = "project" | "none";
 
@@ -16,26 +16,25 @@ export interface DesktopAvailableWorkspace {
   path: string;
 }
 
-export type DesktopModelReasoningEffort = "low" | "medium" | "high";
-export type DesktopModelOutputEffort = "default" | "low" | "medium" | "high" | "xhigh" | "max";
-export type DesktopModelEffortSelection = DesktopModelReasoningEffort | DesktopModelOutputEffort;
-export type DesktopModelDefaultEffort = Exclude<DesktopModelOutputEffort, "default">;
+type DesktopModelReasoningEffort = "low" | "medium" | "high";
+type DesktopModelOutputEffort = "default" | "low" | "medium" | "high" | "xhigh" | "max";
+type DesktopModelDefaultEffort = Exclude<DesktopModelOutputEffort, "default">;
 
-export interface PreviewModelCatalogPricing {
+interface PreviewModelCatalogPricing {
   inputPerTokenUsd?: string;
   outputPerTokenUsd?: string;
   imagePerUnitUsd?: string;
   requestPerCallUsd?: string;
 }
 
-export type DesktopModelCapability =
+type DesktopModelCapability =
   | "languageModel"
   | "image"
   | "video"
   | "imageGeneration"
   | "videoGeneration";
 
-export interface PreviewModelCatalogEntry {
+interface PreviewModelCatalogEntry {
   id: string;
   displayName?: string;
   description?: string;
@@ -77,8 +76,6 @@ export interface DesktopModelCatalogHint {
   modelCatalog?: PreviewModelCatalogEntry[];
 }
 
-export type DesktopCommitMode = "commit" | "commit-and-push";
-
 export interface SessionListItem {
   path: string;
   displayName: string;
@@ -100,15 +97,6 @@ export interface WorkspaceExplorerEntry {
 
 export interface WorkspaceExplorerListResult {
   entries: WorkspaceExplorerEntry[];
-}
-
-export interface WorkspaceReadTextFileResult {
-  text: string;
-}
-
-export interface WriteWorkspaceTextFileRequest {
-  relativePath: string;
-  text: string;
 }
 
 export interface ToolBlockSnapshot {

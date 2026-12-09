@@ -1,12 +1,4 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react";
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 
 import { readThreadSidebarWidthPx } from "@/lib/layout-prefs";
 
@@ -20,15 +12,8 @@ type ThreadSidebarChromeContextValue = {
 
 const ThreadSidebarChromeContext = createContext<ThreadSidebarChromeContextValue | null>(null);
 
-export type ThreadSidebarChromeApi = {
-  open: boolean;
-  openSidebar(): void;
-  toggle(): void;
-};
-
 export type ThreadSidebarChromeProviderProps = {
   children: ReactNode;
-  apiRef?: React.MutableRefObject<ThreadSidebarChromeApi | null>;
   open?: boolean;
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -37,7 +22,6 @@ export type ThreadSidebarChromeProviderProps = {
 
 export function ThreadSidebarChromeProvider({
   children,
-  apiRef,
   open: openProp,
   defaultOpen = true,
   onOpenChange,
@@ -69,12 +53,6 @@ export function ThreadSidebarChromeProvider({
   const openSidebar = useCallback(() => {
     setOpen(true);
   }, [setOpen]);
-
-  useEffect(() => {
-    if (apiRef) {
-      apiRef.current = { open, openSidebar, toggle };
-    }
-  }, [apiRef, open, openSidebar, toggle]);
 
   const value = useMemo(
     () => ({

@@ -300,11 +300,8 @@
     "copyrightLine": "© {{year}} {{product.name}}. Agente de IA de código abierto."
   },
   "docs": {
-    "title": "Documentación",
     "metaTitle": "Docs de {{product.name}}",
     "metaDescription": "Instala {{product.name}}, conecta un proveedor con tu propia clave y ejecuta el mismo agente en Desktop y CLI.",
-    "comingSoon": "Próximamente.",
-    "sectionAria": "Documentación",
     "search": "Buscar",
     "searchPlaceholder": "Buscar en la documentación",
     "searchNoResults": "Sin resultados",

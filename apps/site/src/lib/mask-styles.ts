@@ -1,11 +1,5 @@
 import type { CSSProperties } from "react";
 
-/** Horizontal fade at the end edge (workspace tab close button etc.). */
-export const maskFadeHorizontalEnd: CSSProperties = {
-  maskImage: "linear-gradient(to right, transparent, black 50%)",
-  WebkitMaskImage: "linear-gradient(to right, transparent, black 50%)",
-};
-
 /** Session sidebar: fixed gap between the top-bar buttons and the scrollable list below (unrelated to the fade mask / translucency). */
 export const sidebarSessionsScrollTopGapClass = "pt-4";
 

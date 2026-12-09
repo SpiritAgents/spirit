@@ -1,7 +1,3 @@
-export const COMPLETION_DEMO_FILE_PATH = "apps/desktop/src/lib/completion-journal.ts";
-
-export const COMPLETION_DEMO_TAB_LABEL = "completion-journal.ts";
-
 /** Code the user has already typed — cursor sits at end of the open brace line. */
 export const COMPLETION_DEMO_BASE = `export class CompletionJournal {
   private entries: JournalEntry[] = [];

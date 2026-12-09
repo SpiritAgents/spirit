@@ -293,11 +293,8 @@
     "copyrightLine": "© {{year}} {{product.name}}。開放原始碼 AI 智慧體。"
   },
   "docs": {
-    "title": "文件",
     "metaTitle": "{{product.name}}文件",
     "metaDescription": "安裝{{product.name}}，使用自己的金鑰連接提供者，並在 Desktop 和 CLI 上執行相同的智慧體。",
-    "comingSoon": "即將推出。",
-    "sectionAria": "文件",
     "search": "搜尋",
     "searchPlaceholder": "搜尋文件",
     "searchNoResults": "沒有結果",

@@ -23,7 +23,6 @@ export type LandingToolCardsDemoItem =
 
 export const TOOL_CARDS_DEMO_TOOL_GAP_MS = 300;
 export const TOOL_CARDS_DEMO_DELTA_TICK_MS = 55;
-export const TOOL_CARDS_DEMO_DELTA_TARGET = 5;
 export const TOOL_CARDS_DEMO_STREAM_CHAR_MS = 22;
 export const TOOL_CARDS_DEMO_FINAL_HOLD_MS = 2400;
 /** Pixels the stack shifts up each time a new item appears (after the first user message). */

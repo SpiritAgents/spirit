@@ -300,11 +300,8 @@
     "copyrightLine": "© {{year}} {{product.name}}. オープンソース AI エージェント。"
   },
   "docs": {
-    "title": "ドキュメント",
     "metaTitle": "{{product.name}}ドキュメント",
     "metaDescription": "{{product.name}}をインストールし、独自のキーでプロバイダーを接続して、Desktop と CLI で同じエージェントを実行します。",
-    "comingSoon": "近日公開",
-    "sectionAria": "ドキュメント",
     "search": "検索",
     "searchPlaceholder": "ドキュメントを検索",
     "searchNoResults": "結果なし",

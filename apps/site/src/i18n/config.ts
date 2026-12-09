@@ -79,19 +79,6 @@ function matchLanguageTag(tag: string): AppLocale | null {
   return null;
 }
 
-export function detectPreferredLocale(): AppLocale {
-  if (typeof navigator === "undefined") {
-    return DEFAULT_LOCALE;
-  }
-
-  const candidates = navigator.languages?.length ? navigator.languages : [navigator.language];
-  for (const candidate of candidates) {
-    const matched = matchLanguageTag(candidate);
-    if (matched) return matched;
-  }
-  return DEFAULT_LOCALE;
-}
-
 export function matchLocaleFromLanguageTag(tag: string): AppLocale {
   return matchLanguageTag(tag) ?? DEFAULT_LOCALE;
 }
