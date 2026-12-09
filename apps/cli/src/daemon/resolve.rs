@@ -50,7 +50,6 @@ pub(crate) struct DaemonInstance {
     pub(crate) pid: u32,
     pub(crate) host: String,
     pub(crate) port: u16,
-    #[allow(dead_code)]
     pub(crate) started_at: String,
     #[allow(dead_code)]
     pub(crate) version: String,

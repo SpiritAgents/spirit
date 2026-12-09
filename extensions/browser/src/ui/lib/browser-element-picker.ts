@@ -8,33 +8,10 @@ export type MarqueeRect = {
   height: number;
 };
 
-export type PickerOverlayMode = "element" | "marquee";
-
 export type PickerMarqueeResult = MarqueeRect & {
   tagName: string;
   outerHTML: string;
 };
-
-/** Normalize drag corners to viewport rect; width/height clamped to at least 1. */
-export function normalizeDragRect(x0: number, y0: number, x1: number, y1: number): MarqueeRect {
-  const x = Math.min(x0, x1);
-  const y = Math.min(y0, y1);
-  const width = Math.max(Math.abs(x1 - x0), 1);
-  const height = Math.max(Math.abs(y1 - y0), 1);
-  return {
-    x: Math.round(x),
-    y: Math.round(y),
-    width: Math.round(width),
-    height: Math.round(height),
-  };
-}
-
-export function marqueeCenter(rect: MarqueeRect): { cx: number; cy: number } {
-  return {
-    cx: Math.round(rect.x + rect.width / 2),
-    cy: Math.round(rect.y + rect.height / 2),
-  };
-}
 
 const PICKER_OVERLAY_RING = "inset 0 0 0 2px #60a5fa";
 

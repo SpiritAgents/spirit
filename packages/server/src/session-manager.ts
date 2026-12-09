@@ -1947,34 +1947,6 @@ export class SessionManager {
     session.runtimeResult.setLoopEnabled(enabled);
   }
 
-  async reset(sessionId: string): Promise<void> {
-    const session = this.requireSession(sessionId);
-    session.turnGeneration += 1;
-    session.runtimeResult.runtime.abort();
-    await this.serializeSession(session, async () => {
-      await session.runtimeResult.tasks.cancelOwnedWork();
-      await session.runtimeResult.runtime.settlePendingTaskNotifications();
-      for (const task of session.runtimeResult.tasks.records()) {
-        if (task.terminalEventId && !task.notificationDelivered) {
-          await session.runtimeResult.tasks.markNotified(task.id, { runtimeId: "main" });
-        }
-      }
-      session.queue = [];
-      session.turnActive = false;
-      this.nativeSubagentSummaries.delete(sessionId);
-      session.runtimeResult.runtime.replaceHistory([], { retainBackgroundHistory: false });
-      session.runtimeResult.presentation.clear();
-      session.runtimeResult.setActivePlanPath();
-      session.info.isBusy = false;
-      this.store.writeTodos(sessionId, []);
-      await session.runtimeResult.persist({ initialized: true });
-      this.store.replaceTimeline(sessionId, [], {
-        presentationSequence: session.runtimeResult.presentation.snapshot().sequence,
-      });
-      this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
-    });
-  }
-
   async rename(sessionId: string, title: string): Promise<void> {
     const session = this.requireSession(sessionId);
     const trimmed = title.trim();
@@ -2627,10 +2599,6 @@ export class SessionManager {
     }
     this.pendingExtensionUi.delete(requestId);
     pending.resolve({ kind: "opened", result });
-  }
-
-  pendingExtensionUiSessionId(requestId: string): string | undefined {
-    return this.pendingExtensionUi.get(requestId)?.sessionId;
   }
 
   /** spirit/access grants live per root session; a subagent uses its parent's set. */

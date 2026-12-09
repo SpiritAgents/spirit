@@ -297,11 +297,8 @@
     "copyrightLine": "© {{year}} {{product.name}}. 오픈소스 AI 에이전트."
   },
   "docs": {
-    "title": "문서",
     "metaTitle": "{{product.name}} 문서",
     "metaDescription": "{{product.name}}를 설치하고, 자신의 키로 제공자를 연결하고, Desktop과 CLI에서 동일한 에이전트를 실행하세요.",
-    "comingSoon": "곧 제공됩니다.",
-    "sectionAria": "문서",
     "search": "검색",
     "searchPlaceholder": "문서 검색",
     "searchNoResults": "결과 없음",

@@ -64,26 +64,14 @@ export async function createElectronHostApi(): Promise<HostApi> {
     providerConnect(request) {
       return bridge.providerConnect(request);
     },
-    providerUpdateInstance(request) {
-      return bridge.providerUpdateInstance(request);
-    },
     providerDisconnect(request) {
       return bridge.providerDisconnect(request);
-    },
-    providerTestConnection(request) {
-      return bridge.providerTestConnection(request);
-    },
-    providerModelsList(request) {
-      return bridge.providerModelsList(request);
     },
     providerModelsRefresh(request) {
       return bridge.providerModelsRefresh(request);
     },
     providerModelsAdd(request) {
       return bridge.providerModelsAdd(request);
-    },
-    providerModelsRemove(request) {
-      return bridge.providerModelsRemove(request);
     },
     providerModelsUpdate(request) {
       return bridge.providerModelsUpdate(request);
@@ -96,18 +84,6 @@ export async function createElectronHostApi(): Promise<HostApi> {
     },
     providerAuthCancel(request) {
       return bridge.providerAuthCancel(request);
-    },
-    providerMediaGenerateImage(request) {
-      return bridge.providerMediaGenerateImage(request);
-    },
-    providerMediaGenerateVideo(request) {
-      return bridge.providerMediaGenerateVideo(request);
-    },
-    providerCodeCompletionRequest(request) {
-      return bridge.providerCodeCompletionRequest(request);
-    },
-    providerWorktreeGenerateNames(request) {
-      return bridge.providerWorktreeGenerateNames(request);
     },
     openExternalUrl(request) {
       return bridge.openExternalUrl(request);
@@ -182,9 +158,6 @@ export async function createElectronHostApi(): Promise<HostApi> {
     },
     deleteSkill(request) {
       return bridge.deleteSkill(request);
-    },
-    submitSkillSlash(request) {
-      return bridge.submitSkillSlash(request);
     },
     submitGitChip(request) {
       return bridge.submitGitChip(request);
@@ -419,9 +392,6 @@ export async function createElectronHostApi(): Promise<HostApi> {
     },
     recordCodeCompletionFileState(request) {
       return bridge.recordCodeCompletionFileState(request);
-    },
-    resetCodeCompletionJournal() {
-      return bridge.resetCodeCompletionJournal();
     },
     primeWorkspaceFileReferenceIndex() {
       return bridge.primeWorkspaceFileReferenceIndex();

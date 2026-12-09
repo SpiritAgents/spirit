@@ -50,31 +50,6 @@ const PANE_DROP_ZONE_TRIPLE_COL_CLASS: Record<"before" | "swap" | "after", strin
   after: "col-start-3 row-start-1",
 };
 
-/** Two-pane drag: hide the target edge facing the source (e.g. source on the right → hide after + below). */
-export function hiddenPaneDropZonesForTwoPaneDrag(
-  sourceRect: DOMRect,
-  targetRect: DOMRect,
-): ReadonlySet<PaneRepositionZone> {
-  const sourceCx = sourceRect.left + sourceRect.width / 2;
-  const sourceCy = sourceRect.top + sourceRect.height / 2;
-  const targetCx = targetRect.left + targetRect.width / 2;
-  const targetCy = targetRect.top + targetRect.height / 2;
-  const dx = sourceCx - targetCx;
-  const dy = sourceCy - targetCy;
-
-  if (Math.abs(dx) >= Math.abs(dy)) {
-    if (dx > 0) {
-      return new Set(["after", "below"]);
-    }
-    return new Set(["above", "before"]);
-  }
-
-  if (dy > 0) {
-    return new Set(["before", "below"]);
-  }
-  return new Set(["above", "after"]);
-}
-
 function twoPaneAdjacencyOrientation(
   sourceRect: DOMRect,
   targetRect: DOMRect,

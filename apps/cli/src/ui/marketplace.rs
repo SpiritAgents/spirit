@@ -1,5 +1,3 @@
-use ratatui::layout::Alignment;
-
 use super::*;
 use crate::word_wrap::{LineComposer, WordWrapper};
 
@@ -10,13 +8,8 @@ use crate::word_wrap::{LineComposer, WordWrapper};
 fn wrapped_line_count(lines: &[Line<'static>], width: u16) -> usize {
     let mut count = 0;
     for line in lines {
-        let alignment = line.alignment.unwrap_or(Alignment::Left);
         let graphemes = line.styled_graphemes(Style::default()).collect::<Vec<_>>();
-        let mut composer = WordWrapper::new(
-            std::iter::once((graphemes.into_iter(), alignment)),
-            width,
-            true,
-        );
+        let mut composer = WordWrapper::new(std::iter::once(graphemes.into_iter()), width, true);
         while composer.next_line().is_some() {
             count += 1;
         }

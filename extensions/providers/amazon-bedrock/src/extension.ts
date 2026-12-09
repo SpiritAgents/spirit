@@ -16,19 +16,12 @@ import { generateBedrockJsonSchema, streamBedrockTurn } from "./bedrock-stream.j
 import { listBedrockFoundationModels } from "./catalog.js";
 import { normalizeAwsRegion, type BedrockAuthMode } from "./endpoints.js";
 import {
-  bedrockMantleApiBaseFromRegion,
   createBedrockMantleTokenResolver,
-  generateBedrockSigV4BearerToken,
   isBedrockMantleOpenAiModel,
   resolveBedrockMantleBaseUrl,
 } from "./mantle.js";
 
-export {
-  bedrockMantleApiBaseFromRegion,
-  generateBedrockSigV4BearerToken,
-  isBedrockMantleOpenAiModel,
-  resolveBedrockMantleBaseUrl,
-};
+export { isBedrockMantleOpenAiModel, resolveBedrockMantleBaseUrl };
 
 export const AMAZON_BEDROCK_PROVIDER_ID = "amazon-bedrock";
 

@@ -12,26 +12,6 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./errors": {
-      "types": "./dist/errors.d.ts",
-      "default": "./dist/errors.js"
-    },
-    "./catalog": {
-      "types": "./dist/catalog.d.ts",
-      "default": "./dist/catalog.js"
-    },
-    "./profile-archive": {
-      "types": "./dist/profile-archive.d.ts",
-      "default": "./dist/profile-archive.js"
-    },
-    "./registry": {
-      "types": "./dist/registry.d.ts",
-      "default": "./dist/registry.js"
-    },
-    "./connect": {
-      "types": "./dist/connect.d.ts",
-      "default": "./dist/connect.js"
-    },
     "./package.json": "./package.json"
   },
   "scripts": {

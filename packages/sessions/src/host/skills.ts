@@ -147,14 +147,6 @@ export async function deleteSkillDir(
   await rm(skillDir, { recursive: true, force: true });
 }
 
-export function buildActivateSkillUserTurn(skillName: string, extraNote: string): string {
-  const trimmed = extraNote.trim();
-  if (!trimmed) {
-    return i18n.t("slash.activateSkillPrompt", { skillName });
-  }
-  return trimmed;
-}
-
 export interface ActiveSkillPayloadSource {
   source: {
     id: string;

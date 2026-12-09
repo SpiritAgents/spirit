@@ -3897,7 +3897,6 @@ function parseSettingDefinition(
   );
   const options = optionalSettingOptionsField(
     value.options,
-    index,
     type,
     `${fieldPrefix}[${index}].options`,
     text,
@@ -3917,7 +3916,6 @@ function parseSettingDefinition(
 
 function optionalSettingOptionsField(
   value: unknown,
-  settingIndex: number,
   type: HostExtensionSettingType,
   fieldName: string,
   text: ExtensionLocalizedField,

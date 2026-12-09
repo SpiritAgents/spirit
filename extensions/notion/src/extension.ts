@@ -7,7 +7,6 @@ import type {
 import {
   createNotionCredentialManager,
   InvalidNotionCredentialsError,
-  NOTION_CREDENTIAL_SLOT,
   type NotionCredentials,
 } from "./credentials.js";
 import {
@@ -19,8 +18,6 @@ import {
   revokeNotionToken,
 } from "./oauth.js";
 import { createNotionRefreshScheduler } from "./refresh-scheduler.js";
-
-export { NOTION_CREDENTIAL_SLOT };
 
 /** Abandoned browser sessions must not hold the loopback port forever. */
 export const NOTION_AUTHORIZATION_TIMEOUT_MS = 10 * 60 * 1000;

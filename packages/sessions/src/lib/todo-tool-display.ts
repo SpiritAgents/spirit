@@ -140,15 +140,3 @@ export function resolveTodoWriteBeforeSnapshot(
   }
   return [...liveBefore];
 }
-
-/**
- * The todo list as of this tool call: parsed from the card's own payload (post-execution output
- * first, then the request arguments), never the live session todo store.
- */
-export function resolveTodoToolSnapshotTodos(tool: {
-  outputExcerpt?: string;
-  argsExcerpt?: string;
-}): TodoDisplayItem[] | undefined {
-  const payload = tool.outputExcerpt?.trim() || tool.argsExcerpt?.trim();
-  return payload ? parseTodoItemsFromPayload(payload) : undefined;
-}

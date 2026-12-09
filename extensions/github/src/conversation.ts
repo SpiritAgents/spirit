@@ -294,8 +294,6 @@ export function mapTimelineEventToConversationItem(
   return null;
 }
 
-export { nestReviewThreadsUnderReviews } from "./conversation-model.js";
-
 export function mergePullRequestConversationItems(
   timelineEvents: GitHubTimelineEvent[],
   reviewComments: GitHubReviewCommentApiItem[],

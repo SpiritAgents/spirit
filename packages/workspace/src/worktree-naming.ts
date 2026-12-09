@@ -1,7 +1,5 @@
 import { isSpiritBranchName, isSpiritWorktreeName } from "./git-workspace.js";
 
-export * from "./generate-worktree-names.js";
-
 export interface GeneratedWorktreeNames {
   worktreeName: string;
   branchName: string;
@@ -49,45 +47,4 @@ export function normalizeGeneratedWorktreeNames(value: {
   }
 
   return { worktreeName, branchName };
-}
-
-export function parseGeneratedWorktreeNamingResponse(rawText: string): GeneratedWorktreeNames {
-  const trimmed = rawText.trim();
-  if (!trimmed) {
-    throw new Error("Worktree naming returned no assistant text.");
-  }
-
-  const candidate = extractJsonObjectText(trimmed);
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(candidate);
-  } catch {
-    throw new Error("Worktree naming response is not valid JSON.");
-  }
-
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new Error("Worktree naming response must be a JSON object.");
-  }
-
-  return normalizeGeneratedWorktreeNames(
-    parsed as { worktreeName?: unknown; branchName?: unknown },
-  );
-}
-
-function extractJsonObjectText(text: string): string {
-  if (text.startsWith("```")) {
-    const fenceMatch = text.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-    if (fenceMatch?.[1]) {
-      return fenceMatch[1].trim();
-    }
-  }
-
-  const firstBrace = text.indexOf("{");
-  const lastBrace = text.lastIndexOf("}");
-  if (firstBrace >= 0 && lastBrace > firstBrace) {
-    return text.slice(firstBrace, lastBrace + 1).trim();
-  }
-
-  return text;
 }

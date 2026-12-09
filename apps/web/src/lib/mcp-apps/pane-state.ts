@@ -113,24 +113,6 @@ export function selectEvictableMcpAppKeys(
   return candidates.slice(0, excess).map((entry) => entry.appKey);
 }
 
-/**
- * Compute the next display-mode list for all entries when `targetKey` transitions
- * to `targetMode`:
- * - Multiple `pip` apps may coexist concurrently as independent floating windows
- *   across sessions and app surfaces.
- * - Multiple `fullscreen` apps may coexist concurrently as separate right-panel tabs.
- */
-export function computeMcpAppDisplayModesAfterTransition<
-  T extends { appKey: string; displayMode: McpUiDisplayMode },
->(entries: readonly T[], targetKey: string, targetMode: McpUiDisplayMode): T[] {
-  return entries.map((entry) => {
-    if (entry.appKey === targetKey) {
-      return entry.displayMode === targetMode ? entry : { ...entry, displayMode: targetMode };
-    }
-    return entry;
-  });
-}
-
 type ParentNodeWithMoveBefore = ParentNode & {
   moveBefore?: (node: Node, child: Node | null) => void;
 };

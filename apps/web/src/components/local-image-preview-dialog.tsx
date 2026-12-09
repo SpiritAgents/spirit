@@ -2,8 +2,6 @@ import { useTranslation } from "react-i18next";
 
 import { ImagePreviewDialog } from "@/components/ui/image-preview-dialog";
 
-export { LOCAL_IMAGE_FLOATING_ACTION_BUTTON_CLASS } from "@spiritagent/ui/image-preview-dialog";
-
 export function LocalImagePreviewDialog({
   open,
   onOpenChange,

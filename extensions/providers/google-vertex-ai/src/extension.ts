@@ -10,7 +10,7 @@ import {
 } from "@spiritagent/provider";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 
-import { listVertexPublisherModels, parseVertexCatalogPayload } from "./catalog.js";
+import { listVertexPublisherModels } from "./catalog.js";
 import {
   DEFAULT_VERTEX_EXPRESS_BASE_URL,
   DEFAULT_VERTEX_LOCATION,
@@ -21,8 +21,6 @@ import { generateVertexJsonSchema, streamVertexTurn } from "./vertex-stream.js";
 
 export const GOOGLE_VERTEX_AI_PROVIDER_ID = "google-vertex-ai";
 export type VertexAuthMode = "service-account" | "adc" | "express";
-
-export { parseVertexCatalogPayload };
 
 export interface VertexProviderConfig {
   authMode: VertexAuthMode;

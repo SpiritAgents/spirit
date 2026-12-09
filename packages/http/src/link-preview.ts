@@ -9,8 +9,6 @@ import {
 } from "@spiritagent/api/link-preview";
 import type { LinkPreviewDocument } from "@spiritagent/api/types";
 
-export { isPublicLinkPreviewAddress } from "@spiritagent/api/link-preview";
-
 const DEFAULT_TIMEOUT_MS = 8_000;
 const DEFAULT_MAX_BYTES = 512 * 1024;
 const DEFAULT_MAX_REDIRECTS = 5;

@@ -1,5 +1,5 @@
 import { loadModelKnowledgeSource, lookupModelKnowledgeSource } from "./loader.js";
-import type { CompiledModelKnowledgeRecord, CompiledModelKnowledgeSource } from "./types.js";
+import type { CompiledModelKnowledgeSource } from "./types.js";
 
 import rawAmazonNova from "./amazon-nova.json" with { type: "json" };
 import rawAnthropicClaude from "./anthropic-claude.json" with { type: "json" };
@@ -24,19 +24,6 @@ const openAiGpt = loadModelKnowledgeSource(rawOpenaiGpt, "openai-gpt.json");
 const xaiGrok = loadModelKnowledgeSource(rawXaiGrok, "xai-grok.json");
 const xiaomi = loadModelKnowledgeSource(rawXiaomi, "xiaomi.json");
 const zaiGlm = loadModelKnowledgeSource(rawZaiGlm, "zai-glm.json");
-
-export const AMAZON_NOVA_RECORDS: readonly CompiledModelKnowledgeRecord[] = amazonNova.records;
-export const ANTHROPIC_CLAUDE_RECORDS: readonly CompiledModelKnowledgeRecord[] =
-  anthropicClaude.records;
-export const DEEPSEEK_RECORDS: readonly CompiledModelKnowledgeRecord[] = deepseek.records;
-export const GOOGLE_GEMINI_RECORDS: readonly CompiledModelKnowledgeRecord[] = googleGemini.records;
-export const META_MUSE_RECORDS: readonly CompiledModelKnowledgeRecord[] = metaMuse.records;
-export const MINIMAX_RECORDS: readonly CompiledModelKnowledgeRecord[] = minimax.records;
-export const MOONSHOT_KIMI_RECORDS: readonly CompiledModelKnowledgeRecord[] = moonshotKimi.records;
-export const OPENAI_GPT_RECORDS: readonly CompiledModelKnowledgeRecord[] = openAiGpt.records;
-export const XAI_GROK_RECORDS: readonly CompiledModelKnowledgeRecord[] = xaiGrok.records;
-export const XIAOMI_RECORDS: readonly CompiledModelKnowledgeRecord[] = xiaomi.records;
-export const ZAI_GLM_RECORDS: readonly CompiledModelKnowledgeRecord[] = zaiGlm.records;
 
 /** A bundled model-knowledge data file with its compiled records. */
 export interface ModelKnowledgeSource extends CompiledModelKnowledgeSource {

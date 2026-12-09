@@ -1,7 +1,3 @@
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { Folder } from "lucide-react";
-
 import { cn } from "../cn.js";
 import {
   WORKSPACE_FILE_ICON_CHIP_CLASS,
@@ -22,17 +18,4 @@ export function workspaceDirectoryIconClassName(
     return cn(WORKSPACE_DIRECTORY_CHIP_ICON_CLASS, className);
   }
   return cn(WORKSPACE_DIRECTORY_LIST_ICON_CLASS, className);
-}
-
-export function renderWorkspaceDirectoryIconMarkup(
-  className: string,
-  colorMode: WorkspaceFileIconColorMode,
-): string {
-  return renderToStaticMarkup(
-    createElement(Folder, {
-      className: workspaceDirectoryIconClassName(colorMode, className),
-      "aria-hidden": true,
-      strokeWidth: 1.75,
-    }),
-  ).trim();
 }

@@ -10,8 +10,6 @@ import {
 import { cn } from "../cn.js";
 type WorkspaceExplorerEntryKind = "file" | "dir";
 
-export type { WorkspaceFileIconColorMode } from "../composer/index.js";
-
 export type WorkspaceFileIconProps = {
   name?: string;
   path?: string;

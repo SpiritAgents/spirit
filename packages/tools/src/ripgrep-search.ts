@@ -4,8 +4,6 @@ import path from "node:path";
 import { resolveBundledRipgrepPath } from "@spiritagent/process/bundled-ripgrep-env";
 import type { GrepToolOutputMode } from "@spiritagent/api/tools";
 
-export type { GrepToolOutputMode } from "@spiritagent/api/tools";
-
 const MAX_SEARCH_FILE_SIZE = "1M";
 
 /** Maximum number of matches returned by workspace content search (Desktop file panel) */

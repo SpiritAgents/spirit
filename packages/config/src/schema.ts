@@ -4,17 +4,13 @@ import { join } from "node:path";
 import { writeJsonAtomic } from "./atomic-file.js";
 import {
   validateExtensionProviderConfigShell,
-  type ExtensionSpiritConfigCore,
   type ExtensionSpiritConfigFile,
-  type ProviderCredentialChannel,
   type ProviderInstanceConfigEntry,
   type ProviderModelIntentEntry,
 } from "./provider-config.js";
 import { withSpiritConfigWriteLock } from "./write-lock.js";
 
 export const SPIRIT_CONFIG_SCHEMA_VERSION = 1 as const;
-
-export type SpiritConfigSchemaVersion = typeof SPIRIT_CONFIG_SCHEMA_VERSION;
 
 export class SpiritConfigSchemaError extends Error {
   constructor(message: string) {
@@ -33,17 +29,13 @@ export interface ProviderKeyringReference {
   account: string;
 }
 
-export type ProviderCredentialSlot = ProviderCredentialChannel;
 export type ModelEntry = ProviderModelIntentEntry;
 export type ProviderEntry = ProviderInstanceConfigEntry;
-export type SpiritConfigCore = ExtensionSpiritConfigCore;
 export type SpiritConfigFile = ExtensionSpiritConfigFile;
 
 export {
   validateExtensionProviderConfigShell,
-  type ExtensionSpiritConfigCore,
   type ExtensionSpiritConfigFile,
-  type ProviderCredentialChannel,
   type ProviderInstanceConfigEntry,
   type ProviderModelIntentEntry,
 };

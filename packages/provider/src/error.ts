@@ -27,18 +27,6 @@ export function isProviderContractError(value: unknown): value is ProviderContra
   return value instanceof ProviderContractError;
 }
 
-export function isProviderErrorObject(value: unknown): value is ProviderError {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-  const record = value as Record<string, unknown>;
-  return (
-    typeof record.kind === "string" &&
-    typeof record.retryable === "boolean" &&
-    typeof record.message === "string"
-  );
-}
-
 /** Maps an HTTP status code to a default `ProviderErrorKind` and retryability flag. */
 export function classifyHttpStatus(status: number): {
   kind: ProviderErrorKind;

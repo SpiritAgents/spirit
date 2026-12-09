@@ -90,27 +90,3 @@ export function shouldRedirectKeydownToComposer(event: TypingFocusRedirectKeyEve
   }
   return true;
 }
-
-/**
- * Click pre-focus (the IME main path): when clicking a non-interactive area inside a pane
- * without a dragged selection, DOM focus should be pre-set into that pane's composer so the
- * next keystroke is immediately taken over by the IME.
- * When text is being drag-selected (non-collapsed selection), leave focus untouched so Cmd+C
- * copy keeps working.
- */
-export function shouldPrefocusComposerOnPaneClick(
-  target: EventTarget | null,
-  selectionCollapsed: boolean,
-): boolean {
-  if (!selectionCollapsed) {
-    return false;
-  }
-  const targetLike = target as TargetLike;
-  if (isTypingFocusRedirectEditableTarget(targetLike)) {
-    return false;
-  }
-  if (isInteractiveOrOverlayTarget(targetLike)) {
-    return false;
-  }
-  return true;
-}

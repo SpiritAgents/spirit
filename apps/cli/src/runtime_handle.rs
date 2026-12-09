@@ -7,7 +7,7 @@ use crate::{
     daemon::DaemonRuntime,
     host_protocol::{
         CliExtensionEntry, CliHostMetadataSnapshot, CliMarketplaceActionResult,
-        CliMarketplaceCatalogEntry, CliMarketplaceCatalogResponse, CliMarketplaceSource,
+        CliMarketplaceCatalogResponse, CliMarketplaceSource,
         PendingWorkspaceCapabilityTrustRequest, WorkspaceCapabilityTrustDecision,
     },
     host_runtime::RuntimeEvent,
@@ -50,10 +50,6 @@ impl RuntimeHandle {
 
     pub fn config(&self) -> &AppConfig {
         self.backend.config()
-    }
-
-    pub fn validate_config_change(&mut self, config: &AppConfig) -> Result<()> {
-        self.backend.validate_config_change(config)
     }
 
     pub fn replace_config(&mut self, config: AppConfig) {
@@ -120,27 +116,6 @@ impl RuntimeHandle {
         self.backend.provider_connect(request)
     }
 
-    pub fn provider_update_instance(
-        &mut self,
-        request: &crate::host_protocol::ProviderUpdateInstanceRequest,
-    ) -> Result<crate::host_protocol::ProviderUpdateInstanceResponse> {
-        self.backend.provider_update_instance(request)
-    }
-
-    pub fn provider_disconnect(
-        &mut self,
-        request: &crate::host_protocol::ProviderDisconnectRequest,
-    ) -> Result<crate::host_protocol::ProviderDisconnectResponse> {
-        self.backend.provider_disconnect(request)
-    }
-
-    pub fn provider_test_connection(
-        &mut self,
-        instance_id: &str,
-    ) -> Result<crate::host_protocol::ProviderTestConnectionResponse> {
-        self.backend.provider_test_connection(instance_id)
-    }
-
     pub fn provider_models_list(
         &mut self,
         instance_id: &str,
@@ -185,13 +160,6 @@ impl RuntimeHandle {
         self.backend.provider_auth_begin(request)
     }
 
-    pub fn provider_auth_poll(
-        &mut self,
-        request: &crate::host_protocol::ProviderAuthPollRequest,
-    ) -> Result<crate::host_protocol::ProviderAuthPollResponse> {
-        self.backend.provider_auth_poll(request)
-    }
-
     pub fn provider_auth_cancel(
         &mut self,
         session_id: &str,
@@ -227,10 +195,6 @@ impl RuntimeHandle {
 
     pub fn has_active_plan(&self) -> bool {
         self.backend.has_active_plan()
-    }
-
-    pub fn active_plan_path(&self) -> Option<&std::path::Path> {
-        self.backend.active_plan_path()
     }
 
     pub fn list_workspace_file_reference_suggestions(
@@ -289,32 +253,11 @@ impl RuntimeHandle {
         self.backend.list_marketplace_sources()
     }
 
-    pub fn add_marketplace_source(
-        &mut self,
-        locator: &str,
-        git_ref: Option<&str>,
-    ) -> Result<CliMarketplaceSource> {
-        self.backend.add_marketplace_source(locator, git_ref)
-    }
-
-    pub fn remove_marketplace_source(&mut self, name: &str) -> Result<CliMarketplaceSource> {
-        self.backend.remove_marketplace_source(name)
-    }
-
     pub fn list_marketplace_catalog(
         &mut self,
         source_id: &str,
     ) -> Result<CliMarketplaceCatalogResponse> {
         self.backend.list_marketplace_catalog(source_id)
-    }
-
-    pub fn get_marketplace_extension_detail(
-        &mut self,
-        source_id: &str,
-        name: &str,
-    ) -> Result<CliMarketplaceCatalogEntry> {
-        self.backend
-            .get_marketplace_extension_detail(source_id, name)
     }
 
     pub fn install_marketplace_extension(

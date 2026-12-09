@@ -127,8 +127,6 @@ function isExplorerTreeBlankTarget(target: EventTarget | null): boolean {
   return isExplorerListChromeDragTarget(target);
 }
 
-export { joinExplorerRel } from "@/lib/workspace-explorer-dir-collapse";
-
 const EXPLORER_ROW_TRIGGER_CLASS = cn(
   "flex w-full min-w-0 items-center gap-1 rounded px-1 py-0.5 text-left",
   "text-foreground/90 hover:bg-canvas-hover",

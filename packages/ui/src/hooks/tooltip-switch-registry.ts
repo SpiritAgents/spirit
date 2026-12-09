@@ -1,38 +1,6 @@
 /** Matches `RADIX_OVERLAY_CLOSE_MS` in overlay-motion. */
 export const TOOLTIP_SWITCH_CONTENT_LINGER_MS = 100;
 
-const ANCHORED_ITEM_SWITCH_RELATED_OVERLAY_SELECTOR = '[data-slot="select-content"]';
-
-function isDomNode(target: EventTarget | null): target is Node {
-  if (target === null || typeof target !== "object") {
-    return false;
-  }
-  return "nodeType" in target && typeof (target as Node).contains === "function";
-}
-
-function domTargetClosest(target: EventTarget, selector: string): Element | null {
-  const element =
-    "closest" in target && typeof (target as Element).closest === "function"
-      ? (target as Element)
-      : "parentElement" in target
-        ? (target as Node).parentElement
-        : null;
-  return element?.closest(selector) ?? null;
-}
-
-function isWithinAnchoredItemSwitchRelatedTarget(
-  target: EventTarget | null,
-  refs: { triggerZone: HTMLDivElement | null; content: HTMLDivElement | null },
-): boolean {
-  if (!isDomNode(target)) {
-    return false;
-  }
-  if (refs.triggerZone?.contains(target) || refs.content?.contains(target)) {
-    return true;
-  }
-  return domTargetClosest(target, ANCHORED_ITEM_SWITCH_RELATED_OVERLAY_SELECTOR) !== null;
-}
-
 function deriveAnchoredItemSwitchOpen(activeItem: unknown): boolean {
   return activeItem !== null;
 }
@@ -147,36 +115,6 @@ export class GlobalTooltipSwitchStateModel {
   }
 }
 
-export function isWithinGlobalTooltipRelatedTarget(
-  target: EventTarget | null,
-  refs: {
-    triggerZones: Iterable<HTMLDivElement | null>;
-    triggerElements: Iterable<HTMLElement | null>;
-    content: HTMLDivElement | null;
-  },
-): boolean {
-  if (isEventTargetWithinTooltipCompanionOverlays(target)) {
-    return true;
-  }
-  if (target !== null && typeof target === "object" && "nodeType" in target) {
-    const node = target as Node;
-    for (const element of refs.triggerElements) {
-      if (element?.contains(node)) {
-        return true;
-      }
-    }
-  }
-  for (const zone of refs.triggerZones) {
-    if (isWithinAnchoredItemSwitchRelatedTarget(target, { triggerZone: zone, content: null })) {
-      return true;
-    }
-  }
-  return isWithinAnchoredItemSwitchRelatedTarget(target, {
-    triggerZone: null,
-    content: refs.content,
-  });
-}
-
 const TOOLTIP_COMPANION_OVERLAY_SELECTORS = [
   '[data-slot="tooltip-content"]',
   '[data-slot="select-content"]',
@@ -220,16 +158,4 @@ export function isPointerOverTooltipCompanionOverlays(clientX: number, clientY: 
     }
   }
   return false;
-}
-
-export function isActiveTooltipAnchorSlot(
-  anchorSlot: TooltipSwitchSlotKey | null,
-  registrationId: string,
-  itemId: string,
-): boolean {
-  return (
-    anchorSlot !== null &&
-    anchorSlot.registrationId === registrationId &&
-    anchorSlot.itemId === itemId
-  );
 }

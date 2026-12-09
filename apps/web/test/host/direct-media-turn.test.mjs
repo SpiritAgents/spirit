@@ -7,7 +7,6 @@ import { DesktopMessageTimeline } from "../../../../packages/sessions/dist/host/
 import { DesktopRuntimeEventOrchestrator } from "../../../../packages/sessions/dist/host/runtime-event-orchestrator.js";
 import { createPersistedSessionState } from "../../../../packages/sessions/dist/host/session-persistence.js";
 import {
-  executeDirectMediaTurn,
   isSessionBundleBusy,
   startComposerDirectMediaTurn,
   shouldUseComposerDirectMediaTurn,
@@ -134,7 +133,6 @@ function createDirectMediaHarness(harnessConfig = config) {
 
   const ctx = {
     requireConfig: () => harnessConfig,
-    resolveApiKeyForConfigModel: async () => "test-key",
     ensureToolExecutor: async () => ({}),
     orchestrationFor: () => ({
       runtimeEvents: orchestrator,
@@ -150,42 +148,6 @@ function createDirectMediaHarness(harnessConfig = config) {
 
   return { bundle, ctx, messages: () => timeline.toMessages() };
 }
-
-test("executeDirectMediaTurn routes generate_image through Daemon provider.media.generateImage RPC", async () => {
-  const harness = createDirectMediaHarness();
-
-  await executeDirectMediaTurn(harness.ctx, {
-    bundle: harness.bundle,
-    toolName: "generate_image",
-    prompt: "draw a square poster",
-    userMessageId: 1,
-    referenceImagePaths: ["/tmp/reference.png"],
-    imageOptions: {
-      count: 2,
-      outputFormat: "png",
-    },
-  });
-
-  const rpcCall = daemonCalls.find((call) => call.method === "provider.media.generateImage");
-  assert.ok(rpcCall);
-  assert.equal(rpcCall.params.instanceId, fixtureProviderId);
-  assert.equal(rpcCall.params.model, imageRef.name);
-  assert.equal(rpcCall.params.prompt, "draw a square poster");
-  assert.equal(rpcCall.params.count, 2);
-  assert.equal(rpcCall.params.outputFormat, "png");
-  assert.deepEqual(rpcCall.params.referenceImages, [{ id: "/tmp/reference.png" }]);
-
-  const toolMessage = harness
-    .messages()
-    .find((message) => message.tool?.toolName === "generate_image");
-  assert.ok(toolMessage);
-  assert.equal(toolMessage.tool.phase, "succeeded");
-  assert.deepEqual(toolMessage.tool.imagePaths, ["generated/direct-test.png"]);
-  assert.equal(harness.bundle.archiveHistory.length, 3);
-  assert.equal(harness.bundle.runtime.history().length, 3);
-  assert.equal(harness.bundle.runtime.history()[1].role, "assistant");
-  assert.equal(harness.bundle.runtime.history()[1].toolCalls?.[0]?.name, "generate_image");
-});
 
 test("startComposerDirectMediaTurn marks bundle busy until completion", async () => {
   const harness = createDirectMediaHarness();

@@ -14,13 +14,11 @@ pub mod hooks;
 pub mod hooks_types;
 pub mod host_protocol;
 pub mod host_runtime;
-pub mod llm_types;
 #[cfg(feature = "tui")]
 pub mod locale;
 pub mod logging;
 pub mod mcp;
 pub mod mcp_types;
-pub mod model_display;
 pub mod model_registry;
 #[cfg(feature = "tui")]
 mod move_background;
@@ -59,8 +57,8 @@ rust_i18n::i18n!("target/i18n", fallback = "en-US");
 pub use cli::{
     ConfigCommand, ExtensionCommand, ExtensionMarketplaceCommand, HookCommand, McpCommand,
     ModelAddCommand, ModelCommand, PermissionCommand, RemoteCommand, SessionCommand,
-    handle_config_cli, handle_extension_cli, handle_extension_marketplace_cli, handle_hooks_cli,
-    handle_mcp_cli, handle_model_cli, handle_permissions_cli, handle_session_cli,
+    handle_config_cli, handle_extension_cli, handle_hooks_cli, handle_mcp_cli, handle_model_cli,
+    handle_permissions_cli, handle_session_cli,
 };
 pub use cli_bootstrap::{
     GlobalCliOptions, bootstrap_config, print_skills_stub, resolve_session_tui_mode,
@@ -70,4 +68,3 @@ pub use headless::run_headless_prompt;
 pub use serve::run_serve;
 #[cfg(feature = "tui")]
 pub use tui::TuiShell;
-pub use view::{MessageRole, ThreadMessage, ToolUiBlock, ToolUiPhase, TuiViewModel};

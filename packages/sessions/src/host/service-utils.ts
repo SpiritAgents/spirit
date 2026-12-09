@@ -14,12 +14,7 @@ import type {
   PendingQuestionsSnapshot,
 } from "../types.js";
 import type { DesktopToolRequest } from "./contracts.js";
-import {
-  normalizeGeneratedWorktreeNames as normalizeGeneratedWorktreeNamesInternal,
-  parseGeneratedWorktreeNamingResponse as parseGeneratedWorktreeNamingResponseInternal,
-  resolveWorkspaceGroupingRoot,
-} from "@spiritagent/workspace";
-import type { GeneratedWorktreeNames } from "./worktree-naming.js";
+import { resolveWorkspaceGroupingRoot } from "@spiritagent/workspace";
 import {
   type DesktopConfigFile,
   type DesktopWebHostConfigFile,
@@ -37,21 +32,6 @@ export function normalizeWorkspaceRootKey(workspaceRoot: string): string {
 
 export function sameWorkspaceRoot(left: string, right: string): boolean {
   return normalizeWorkspaceRootKey(left) === normalizeWorkspaceRootKey(right);
-}
-
-export function readDesktopClientHost(value: unknown): DesktopClientHost | undefined {
-  if (!value || typeof value !== "object") {
-    return undefined;
-  }
-  const raw = value as Record<string, unknown>;
-  if (raw.kind !== "web" || typeof raw.pageUrl !== "string") {
-    return undefined;
-  }
-  const pageUrl = raw.pageUrl.trim();
-  if (!pageUrl) {
-    return undefined;
-  }
-  return { kind: "web", pageUrl };
 }
 
 export function basicInfoHostFromClientHost(
@@ -136,57 +116,6 @@ export function cloneDesktopConfig(config: DesktopConfigFile): DesktopConfigFile
   return JSON.parse(JSON.stringify(config)) as DesktopConfigFile;
 }
 
-export function normalizeGeneratedWorktreeNames(value: {
-  worktreeName?: unknown;
-  branchName?: unknown;
-}): GeneratedWorktreeNames {
-  try {
-    return normalizeGeneratedWorktreeNamesInternal(value);
-  } catch (error) {
-    throw mapWorktreeNamingValidationError(error);
-  }
-}
-
-export function parseGeneratedWorktreeNamingResponse(rawText: string): GeneratedWorktreeNames {
-  try {
-    return parseGeneratedWorktreeNamingResponseInternal(rawText);
-  } catch (error) {
-    throw mapWorktreeNamingValidationError(error);
-  }
-}
-
-function mapWorktreeNamingValidationError(error: unknown): Error {
-  if (!(error instanceof Error)) {
-    return new Error(i18n.t("error.autoWorktreeNameFailedInvalidJson"));
-  }
-
-  const message = error.message;
-  if (message.includes("missing worktreeName or branchName")) {
-    return new Error(i18n.t("error.autoWorktreeNameFailedMissingFields"));
-  }
-  if (message.includes("empty worktreeName or branchName")) {
-    return new Error(i18n.t("error.autoWorktreeNameFailedEmpty"));
-  }
-  if (message.includes("Invalid worktreeName format:")) {
-    const worktreeName = message.replace(/^Invalid worktreeName format:\s*/u, "").trim();
-    return new Error(i18n.t("error.autoWorktreeNameFailedInvalidWorktreeName", { worktreeName }));
-  }
-  if (message.includes("Invalid branchName format:")) {
-    const branchName = message.replace(/^Invalid branchName format:\s*/u, "").trim();
-    return new Error(i18n.t("error.autoWorktreeNameFailedInvalidBranchName", { branchName }));
-  }
-  if (message.includes("no assistant text")) {
-    return new Error(i18n.t("error.autoWorktreeNameFailedNoBody"));
-  }
-  if (message.includes("not valid JSON")) {
-    return new Error(i18n.t("error.autoWorktreeNameFailedInvalidJson"));
-  }
-  if (message.includes("must be a JSON object")) {
-    return new Error(i18n.t("error.autoWorktreeNameFailedNotObject"));
-  }
-  return error;
-}
-
 export function sameDreamCollectorSnapshot(
   left: DesktopDreamCollectorSnapshot,
   right: DesktopDreamCollectorSnapshot,
@@ -243,15 +172,6 @@ export function buildWebHostSnapshot(config: DesktopWebHostConfigFile): DesktopW
 export function currentApiBase(config: DesktopConfigFile): string {
   const profile = resolveActiveModelProfile(config) ?? flattenProviders(config)[0];
   return profile?.apiBase ?? "";
-}
-
-export function cloneChatArchive(archive: ChatArchive): ChatArchive {
-  return {
-    messages: archive.messages.map((message) => ({ ...message })),
-    assistantAux: archive.assistantAux.map((entry) => ({ ...entry })),
-    llmHistory: cloneArchiveHistory(archive.llmHistory),
-    subagentSessions: cloneArchiveSubagentSessions(archive.subagentSessions ?? []),
-  };
 }
 
 export function cloneArchiveHistory(history: ChatArchive["llmHistory"]): ChatArchive["llmHistory"] {
@@ -317,30 +237,6 @@ export function cloneArchiveSubagentSessions(
     summary: { ...entry.summary },
     llmHistory: cloneArchiveHistory(entry.llmHistory),
   }));
-}
-
-export function archiveBeforeLastUser(archive: ChatArchive): ChatArchive {
-  const cloned = cloneChatArchive(archive);
-  const messageIndex = findLastIndex(cloned.messages, (message) => message.role === "user");
-  const historyIndex = findLastIndex(cloned.llmHistory, (message) => message.role === "user");
-  return {
-    ...cloned,
-    messages: messageIndex >= 0 ? cloned.messages.slice(0, messageIndex) : cloned.messages,
-    assistantAux:
-      messageIndex >= 0
-        ? cloned.assistantAux.filter((entry) => entry.messageIndex < messageIndex)
-        : cloned.assistantAux,
-    llmHistory: historyIndex >= 0 ? cloned.llmHistory.slice(0, historyIndex) : cloned.llmHistory,
-  };
-}
-
-function findLastIndex<T>(items: readonly T[], predicate: (item: T) => boolean): number {
-  for (let index = items.length - 1; index >= 0; index -= 1) {
-    if (predicate(items[index]!)) {
-      return index;
-    }
-  }
-  return -1;
 }
 
 export function toRuntimeAskQuestionsResult(result: AskQuestionsResult): RuntimeAskQuestionsResult {

@@ -1,4 +1,3 @@
-import { normalizeWorkspaceEntryRel } from "./workspace-entry-path-sync.js";
 import type {
   DesktopGitSnapshot,
   WorkspaceContentInvalidation,
@@ -37,17 +36,6 @@ export function gitWorkingTreeFingerprint(
     aheadCount: git.aheadCount,
     behindCount: git.behindCount,
   });
-}
-
-export function workspaceContentInvalidationTouchesPath(
-  invalidation: Pick<WorkspaceContentInvalidation, "paths" | "reason">,
-  relativePath: string,
-): boolean {
-  if (invalidation.paths.length === 0) {
-    return invalidation.reason === "git-working-tree";
-  }
-  const rel = normalizeWorkspaceEntryRel(relativePath);
-  return invalidation.paths.some((entry) => normalizeWorkspaceEntryRel(entry) === rel);
 }
 
 export function nextWorkspaceContentInvalidation(

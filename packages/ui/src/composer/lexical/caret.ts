@@ -17,7 +17,6 @@ import type { SpiritChipPayload } from "./spirit-chip-payload.js";
 import { normalizeCaretForComposer } from "../composer-caret-normalize.js";
 import {
   caretAtEnd,
-  caretToPlainTextOffset,
   mergeAdjacentTextSegments,
   plainTextOffsetToCaret,
   workspaceFilePlainToken,
@@ -411,4 +410,4 @@ export function focusComposerAtEnd(editor: LexicalEditor, segments: RichSegment[
 }
 
 // Re-export for tests that assert plain-offset roundtrips on unambiguous caret positions.
-export { caretToPlainTextOffset, plainTextOffsetToCaret };
+export { plainTextOffsetToCaret };

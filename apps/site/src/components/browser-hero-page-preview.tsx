@@ -7,7 +7,7 @@ import { BrowserNestedHeroWindow } from "@/components/browser-nested-hero-window
 import { GitHubMark } from "@/components/github-mark";
 import { NoTranslate } from "@/components/no-translate";
 import { useI18n } from "@/i18n/provider";
-import type { BrowserPickerTarget, BrowserTargetRects } from "@/lib/design-mode-demo-state";
+import type { BrowserTargetRects } from "@/lib/design-mode-demo-state";
 import { SPIRIT_GITHUB_REPO_URL } from "@/lib/github-links";
 import { cn } from "@/lib/utils";
 
@@ -171,5 +171,3 @@ export function BrowserHeroPagePreview({
     </div>
   );
 }
-
-export type { BrowserPickerTarget };

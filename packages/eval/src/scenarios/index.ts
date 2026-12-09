@@ -9,7 +9,7 @@ import { partialFailureSideEffectRecoveryScenario } from "./partial-failure-side
 import { providerWebSearchLookupScenario } from "./provider-web-search-lookup.js";
 import { realBugDiagnosisAndFixScenario } from "./real-bug-diagnosis-and-fix.js";
 
-export { buildMcpConfigForScenario, initGit, runNodeTest } from "./helpers.js";
+export { buildMcpConfigForScenario } from "./helpers.js";
 
 export const EVAL_SCENARIOS: EvalScenario[] = [
   highDensityEscapeEditScenario,

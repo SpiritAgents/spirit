@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { streamdownUrlTransform } from "../../src/lib/markdown-url-transform.ts";
+import { streamdownUrlTransform } from "@spiritagent/ui/rendering/markdown-url-transform";
 
 test("streamdownUrlTransform keeps https media src and blanks http", () => {
   assert.equal(

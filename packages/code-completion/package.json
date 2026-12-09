@@ -20,10 +20,6 @@
       "types": "./dist/core/delete-diff-preview.d.ts",
       "default": "./dist/core/delete-diff-preview.js"
     },
-    "./core": {
-      "types": "./dist/core/index.d.ts",
-      "default": "./dist/core/index.js"
-    },
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"
@@ -36,18 +32,10 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@spiritagent/agent-core": "workspace:*",
-    "@spiritagent/api": "workspace:*",
-    "@spiritagent/config": "workspace:*",
-    "@spiritagent/product": "workspace:*",
-    "@spiritagent/provider": "workspace:*"
+    "@spiritagent/agent-core": "workspace:*"
   },
   "devDependencies": {
     "@spiritagent/agent-core": "workspace:*",
-    "@spiritagent/api": "workspace:*",
-    "@spiritagent/config": "workspace:*",
-    "@spiritagent/product": "workspace:*",
-    "@spiritagent/provider": "workspace:*",
     "@types/node": "26.6.6",
     "typescript": "7.0.2",
     "vitest": "^5.1.0"

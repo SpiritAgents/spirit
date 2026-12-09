@@ -10,10 +10,7 @@ import {
 } from "@spiritagent/provider";
 
 import { listVertexPublisherModels, parseVertexCatalogPayload } from "./catalog.js";
-import {
-  extractVertexProjectAndLocationFromApiBase,
-  vertexApiBaseFromProjectAndLocation,
-} from "./endpoints.js";
+import { vertexApiBaseFromProjectAndLocation } from "./endpoints.js";
 import { activate, GOOGLE_VERTEX_AI_PROVIDER_ID } from "./extension.js";
 import {
   buildGeminiThinkingConfigForEffort,
@@ -211,12 +208,6 @@ describe("google-vertex-ai provider extension", () => {
     assert.equal(
       vertexApiBaseFromProjectAndLocation("my-proj", "global"),
       "https://aiplatform.googleapis.com/v1/projects/my-proj/locations/global",
-    );
-    assert.deepEqual(
-      extractVertexProjectAndLocationFromApiBase(
-        "https://us-central1-aiplatform.googleapis.com/v1/projects/my-proj/locations/us-central1",
-      ),
-      { project: "my-proj", location: "us-central1" },
     );
 
     assert.deepEqual(buildGeminiThinkingConfigForEffort("gemini-3-pro-preview", "high"), {

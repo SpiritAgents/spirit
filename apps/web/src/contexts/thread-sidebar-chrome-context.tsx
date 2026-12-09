@@ -16,13 +16,11 @@ type ThreadSidebarChromeContextValue = {
   widthPx: number;
   setWidthPx(next: number): void;
   toggle(): void;
-  openSidebar(): void;
 };
 
 const ThreadSidebarChromeContext = createContext<ThreadSidebarChromeContextValue | null>(null);
 
 export type ThreadSidebarChromeApi = {
-  open: boolean;
   openSidebar(): void;
   toggle(): void;
 };
@@ -53,9 +51,9 @@ export function ThreadSidebarChromeProvider({
 
   useEffect(() => {
     if (apiRef) {
-      apiRef.current = { open, openSidebar, toggle };
+      apiRef.current = { openSidebar, toggle };
     }
-  }, [apiRef, open, openSidebar, toggle]);
+  }, [apiRef, openSidebar, toggle]);
 
   useEffect(() => {
     // The workspace-tools full-screen pin (Win/Linux + macOS window fullscreen) anchors its
@@ -72,9 +70,8 @@ export function ThreadSidebarChromeProvider({
       widthPx,
       setWidthPx,
       toggle,
-      openSidebar,
     }),
-    [open, openSidebar, setWidthPx, toggle, widthPx],
+    [open, setWidthPx, toggle, widthPx],
   );
 
   return (

@@ -9,8 +9,6 @@ use crate::tool_ui::tool_request_from_streaming_preview;
 use crate::view::{AssistantAuxData, MessageRole, ThreadMessage};
 use std::collections::HashMap;
 
-pub const CHAT_SCHEMA_VERSION: i32 = 2;
-
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PersistedTimelineRow {
@@ -541,13 +539,6 @@ pub(crate) fn append_presentation_events(
         }
     }
     Ok(())
-}
-
-/// Backward-compatible wrapper returning message rows only.
-pub fn project_thread_messages_from_llm_history(
-    history: &[ArchivedLlmMessage],
-) -> Vec<ThreadMessage> {
-    project_live_thread_from_llm_history(history).messages
 }
 
 fn push_user_message(projection: &mut LiveThreadProjection, entry: &ArchivedLlmMessage) {

@@ -133,14 +133,6 @@ type ConversationSplitContextValue = {
 
   setSplitResizeHighlight: (splitIds: Iterable<string> | null) => void;
 
-  repositionPaneById: (
-    sourcePaneId: string,
-
-    targetPaneId: string,
-
-    zone: PaneRepositionZone,
-  ) => void;
-
   startPaneDrag: (paneId: string) => void;
 
   clearPaneDrag: () => void;
@@ -156,8 +148,6 @@ type ConversationSplitContextValue = {
   setPaneDropTarget: (target: { paneId: string; zone: PaneDropZone } | null) => void;
 
   sidebarSessionDragActive: boolean;
-
-  sidebarSessionDragPayload: SidebarSessionDragPayload | null;
 
   startSidebarSessionDrag: (payload: SidebarSessionDragPayload) => void;
 
@@ -1378,8 +1368,6 @@ export function ConversationSplitProvider({
 
       setSplitResizeHighlight,
 
-      repositionPaneById,
-
       startPaneDrag,
 
       clearPaneDrag,
@@ -1395,8 +1383,6 @@ export function ConversationSplitProvider({
       setPaneDropTarget,
 
       sidebarSessionDragActive,
-
-      sidebarSessionDragPayload,
 
       startSidebarSessionDrag,
 
@@ -1459,10 +1445,6 @@ export function ConversationSplitProvider({
       paneDropTarget,
 
       sidebarSessionDragActive,
-
-      sidebarSessionDragPayload,
-
-      repositionPaneById,
 
       setPaneDropTarget,
 

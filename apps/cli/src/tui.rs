@@ -41,10 +41,10 @@ use crate::{
     view::{
         AssistantAuxData, BottomFormKind, CliUiHookSlot, CliUiHookTokenRole, CliUiHookTokensView,
         CliUiHookVariant, CliUiHookView, InputSuggestion, InputSuggestionKind, MainInputMode,
-        MarketplaceCatalogItemView, MarketplaceDetailView, MarketplaceFlowStep,
-        MarketplaceSourceTabView, MarketplaceViewModel, MessageRole, PendingAssistantAux,
-        PendingSubagentApprovalView, SlashFlowItemView, SlashFlowView, SubagentApprovalInputView,
-        SubagentSessionDetailView, SubagentSessionSummaryView, ThreadMessage, TuiViewModel,
+        MarketplaceDetailView, MarketplaceFlowStep, MarketplaceSourceTabView, MarketplaceViewModel,
+        MessageRole, PendingAssistantAux, PendingSubagentApprovalView, SlashFlowItemView,
+        SlashFlowView, SubagentApprovalInputView, SubagentSessionDetailView,
+        SubagentSessionSummaryView, ThreadMessage, TuiViewModel,
     },
 };
 
@@ -273,14 +273,6 @@ impl TuiShell {
 
     pub fn ui_runtime_state_mut(&mut self) -> &mut UiRuntimeState {
         &mut self.ui_runtime_state
-    }
-
-    pub fn rule_entries(&self) -> &[RuleEntry] {
-        &self.rule_entries
-    }
-
-    pub fn skill_entries(&self) -> &[SkillEntry] {
-        &self.skill_entries
     }
 
     pub fn extension_entries(&self) -> &[CliExtensionEntry] {

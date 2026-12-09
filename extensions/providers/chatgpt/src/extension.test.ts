@@ -14,12 +14,9 @@ import type {
   ProviderStreamEvent,
 } from "@spiritagent/provider";
 
-import {
-  activate,
-  CHATGPT_PROVIDER_ID,
-  patchStatelessStreamingResponsesBody,
-} from "./extension.js";
+import { activate, CHATGPT_PROVIDER_ID } from "./extension.js";
 import { CHATGPT_PLAN_USAGE_SCOPE, setChatGptOAuthEndpointsForTests } from "./oauth.js";
+import { patchStatelessStreamingResponsesBody } from "./stateless-streaming-fetch.js";
 
 function signRs256Jwt(
   payload: Record<string, unknown>,

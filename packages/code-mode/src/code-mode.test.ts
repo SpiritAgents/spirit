@@ -2,19 +2,20 @@ import assert from "node:assert/strict";
 import { describe, test } from "vitest";
 
 import {
-  allocateUniqueToolJsPath,
-  buildDescribePayload,
-  buildExecuteToolDescription,
-  buildToolJsPath,
-  compileToolTypeScriptSignature,
   computeCodeModeOutputBudgetBytes,
   DEFAULT_CODE_MODE_BASE_OUTPUT_BYTES,
   DEFAULT_CODE_MODE_MAX_OUTPUT_BYTES_CAP,
   DEFAULT_CODE_MODE_PER_TOOL_CALL_OUTPUT_BYTES,
-  executeCodeMode,
   formatCodeModeExecutionOutput,
+} from "./format-result.js";
+import { buildToolJsPath } from "./identifier.js";
+import {
+  allocateUniqueToolJsPath,
+  buildExecuteToolDescription,
+  executeCodeMode,
   type CodeModeToolDescriptor,
 } from "./index.js";
+import { buildDescribePayload, compileToolTypeScriptSignature } from "./schema-to-ts.js";
 
 function sampleTools(): CodeModeToolDescriptor[] {
   return [

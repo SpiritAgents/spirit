@@ -3,7 +3,7 @@ import { test } from "vitest";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 
-import { createSpiritRemarkPluginsForStreamdown } from "@/lib/markdown-remark-plugins";
+import { createSpiritRemarkPluginsForStreamdown } from "@spiritagent/ui/rendering/markdown-remark-plugins";
 
 function parse(input) {
   const processor = unified()

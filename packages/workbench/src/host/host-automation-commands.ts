@@ -1,9 +1,7 @@
 import {
   createHostAutomationStore,
-  formatTriggerLabel,
   type HostAutomationCreateInput,
   type HostAutomationDefinition,
-  type HostAutomationRun,
   type HostAutomationUpdateInput,
 } from "@spiritagent/automations";
 
@@ -56,21 +54,3 @@ export async function setAutomationEnabledCommand(
   const store = createHostAutomationStore(spiritDataDir());
   return store.setEnabled(automationId, enabled);
 }
-
-export function toDesktopAutomationListItem(
-  definition: HostAutomationDefinition,
-  lastRunAtUnixMs?: number,
-): DesktopAutomationListItem {
-  return {
-    id: definition.id,
-    title: definition.title,
-    scheduleLabel: formatTriggerLabel(definition.trigger),
-    trigger: definition.trigger,
-    enabled: definition.enabled,
-    updatedAtUnixMs: definition.updatedAtUnixMs,
-    ...(definition.triggerError ? { triggerError: definition.triggerError } : {}),
-    ...(lastRunAtUnixMs !== undefined ? { lastRunAtUnixMs } : {}),
-  };
-}
-
-export type { HostAutomationRun };

@@ -78,12 +78,6 @@ pub struct ConversationPanelRenderFeedback {
     pub history_offset_from_bottom: usize,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ImageRenderBackend {
-    QueriedProtocol,
-    HalfblocksFallback,
-}
-
 enum CachedRenderedImage {
     Ready(Box<StatefulProtocol>),
     Failed,
@@ -91,7 +85,6 @@ enum CachedRenderedImage {
 
 pub struct ImageRenderState {
     picker: Picker,
-    backend: ImageRenderBackend,
     cache: HashMap<String, CachedRenderedImage>,
 }
 
@@ -104,7 +97,6 @@ impl ImageRenderState {
                 );
                 Self {
                     picker,
-                    backend: ImageRenderBackend::QueriedProtocol,
                     cache: HashMap::new(),
                 }
             }
@@ -120,21 +112,8 @@ impl ImageRenderState {
     pub fn halfblocks() -> Self {
         Self {
             picker: Picker::halfblocks(),
-            backend: ImageRenderBackend::HalfblocksFallback,
             cache: HashMap::new(),
         }
-    }
-
-    pub fn backend(&self) -> ImageRenderBackend {
-        self.backend
-    }
-
-    pub fn picker(&self) -> &Picker {
-        &self.picker
-    }
-
-    pub fn picker_mut(&mut self) -> &mut Picker {
-        &mut self.picker
     }
 
     pub fn render_path_in_area(&mut self, frame: &mut ratatui::Frame<'_>, path: &str, area: Rect) {
@@ -211,10 +190,6 @@ impl UiRuntimeState {
         Self {
             image_render: ImageRenderState::from_terminal_query(),
         }
-    }
-
-    pub fn image_render(&self) -> &ImageRenderState {
-        &self.image_render
     }
 
     pub fn image_render_mut(&mut self) -> &mut ImageRenderState {

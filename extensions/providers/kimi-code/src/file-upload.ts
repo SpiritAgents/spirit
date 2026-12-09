@@ -162,19 +162,6 @@ export async function uploadKimiCodeAssetWithMeta(
 }
 
 /**
- * Uploads an attachment via Kimi Code's `/files` endpoint, reading bytes strictly through
- * `ctx.assets.read`, and returns its `ms://{id}` URI.
- */
-export async function uploadKimiCodeAsset(
-  assetRef: ProviderAssetRef,
-  purpose: string,
-  options: KimiCodeFileUploadOptions,
-): Promise<string> {
-  const uploaded = await uploadKimiCodeAssetWithMeta(assetRef, purpose, options);
-  return uploaded.uri;
-}
-
-/**
  * Rewrites user video attachments backed by host assets into Kimi Code `ms://{id}` references
  * uploaded via `/files` (`purpose: "video"`), preserving a valid `video/*` MIME type.
  */

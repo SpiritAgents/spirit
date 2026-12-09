@@ -20,11 +20,6 @@ function stripGenericPendingThinkingStatusFromAux(
   return stripThinkingFromAux(aux);
 }
 
-export interface PrunedAssistantMessage {
-  messageIndex: number;
-  messageId: number;
-}
-
 export function buildVisibleMessageSnapshots(input: {
   messages: ConversationMessageSnapshot[];
   livePendingAux?: PendingAssistantAux;
@@ -90,26 +85,4 @@ export function buildVisibleMessageSnapshot(input: {
       ? { canRewind: true }
       : {}),
   };
-}
-
-export function pruneEmptyAssistantMessages(messages: ConversationMessageSnapshot[]): {
-  messages: ConversationMessageSnapshot[];
-  removed: PrunedAssistantMessage[];
-} {
-  const removed: PrunedAssistantMessage[] = [];
-  const nextMessages = messages.filter((message, index) => {
-    const drop = shouldDropEmptyAssistantMessage(
-      message,
-      normalizeToolBlockSnapshot(message.tool),
-      normalizeMessageAuxSnapshot(message.aux),
-    );
-    if (drop) {
-      removed.push({
-        messageIndex: index - removed.length,
-        messageId: message.id,
-      });
-    }
-    return !drop;
-  });
-  return { messages: nextMessages, removed };
 }

@@ -9,8 +9,8 @@ import { expect, test, vi } from "vitest";
 
 import { MarkdownImageSource } from "@/components/markdown-image";
 import { createMarkdownMessageComponents } from "@/lib/markdown-message-components";
-import { streamdownRehypePlugins } from "@/lib/markdown-streamdown-plugins";
-import { streamdownUrlTransform } from "@/lib/markdown-url-transform";
+import { streamdownRehypePlugins } from "@spiritagent/ui/rendering/markdown-streamdown-plugins";
+import { streamdownUrlTransform } from "@spiritagent/ui/rendering/markdown-url-transform";
 
 const darkPreview = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="white"/></svg>')}`;
 const lightPreview = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="black"/></svg>')}`;

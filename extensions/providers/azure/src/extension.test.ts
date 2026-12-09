@@ -9,11 +9,7 @@ import {
   type ProviderStreamEvent,
 } from "@spiritagent/provider";
 
-import {
-  azureApiBaseFromResourceName,
-  extractAzureResourceNameFromApiBase,
-  isValidAzureResourceName,
-} from "./azure-resource.js";
+import { azureApiBaseFromResourceName, isValidAzureResourceName } from "./azure-resource.js";
 import { activate, AZURE_PROVIDER_ID } from "./extension.js";
 
 function createTestContext(
@@ -161,10 +157,6 @@ describe("azure provider extension", () => {
     assert.equal(
       azureApiBaseFromResourceName("acme-ai"),
       "https://acme-ai.openai.azure.com/openai/v1",
-    );
-    assert.equal(
-      extractAzureResourceNameFromApiBase("https://acme-ai.openai.azure.com/openai/v1"),
-      "acme-ai",
     );
 
     assert.throws(

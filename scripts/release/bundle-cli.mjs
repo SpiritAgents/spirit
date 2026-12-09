@@ -282,7 +282,7 @@ async function main() {
     ignoreScripts: process.argv.includes('--ignore-scripts'),
   });
   const require = createRequire(path.join(workbenchRoot, 'package.json'));
-  for (const requiredRelative of ['dist/entry.js', 'dist/index.js']) {
+  for (const requiredRelative of ['dist/entry.js']) {
     if (!(await pathExists(path.join(workbenchRoot, requiredRelative)))) {
       throw new Error(
         `Deployed @spiritagent/workbench is missing ${requiredRelative}; build @spiritagent/workbench before bundling`,

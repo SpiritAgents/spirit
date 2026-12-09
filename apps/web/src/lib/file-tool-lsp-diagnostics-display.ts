@@ -41,18 +41,3 @@ export function shouldShowLspDiagnosticsOnToolCard(
   const { errorCount, warningCount } = lspDiagnosticsCounts(tool.lspWriteDiagnostics);
   return errorCount > 0 || warningCount > 0;
 }
-
-export function formatLspDiagnosticsSummaryLabel(
-  errorCount: number,
-  warningCount: number,
-  translate: (key: string, options?: { count: number }) => string,
-): string | undefined {
-  const parts: string[] = [];
-  if (errorCount > 0) {
-    parts.push(translate("tool.lspErrorCount", { count: errorCount }));
-  }
-  if (warningCount > 0) {
-    parts.push(translate("tool.lspWarningCount", { count: warningCount }));
-  }
-  return parts.length > 0 ? parts.join(", ") : undefined;
-}

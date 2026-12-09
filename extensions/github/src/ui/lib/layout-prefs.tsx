@@ -16,12 +16,6 @@ export function clampPrOverviewPaneRatio(ratio: number, height?: number) {
       : 0.75;
   return Math.min(max >= min ? max : 0.75, Math.max(max >= min ? min : 0.15, ratio));
 }
-export function computePrOverviewPaneRatioBounds(height: number) {
-  return {
-    min: PR_OVERVIEW_MIN_PX / height,
-    max: (height - PR_TABS_SECTION_MIN_PX - PR_OVERVIEW_SPLITTER_PX) / height,
-  };
-}
 const clampWidth = (width: number, container = 1200) =>
   Math.min(
     computePrChangesTreeMaxWidthPx(container),

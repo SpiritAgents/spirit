@@ -5,7 +5,7 @@ import {
   COMPOSER_DRAFT_STORAGE_KEY,
   readComposerDraft,
   writeComposerDraft,
-} from "../../../../packages/sessions/dist/lib/composer-draft-store.js";
+} from "../../src/lib/composer-draft-store.ts";
 
 function createMemoryStorage() {
   const values = new Map();

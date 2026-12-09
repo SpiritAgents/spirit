@@ -300,11 +300,8 @@
     "copyrightLine": "© {{year}} {{product.name}}. Open-Source-KI-Agent."
   },
   "docs": {
-    "title": "Dokumentation",
     "metaTitle": "{{product.name}} Dokumentation",
     "metaDescription": "Installieren Sie {{product.name}}, verbinden Sie einen Anbieter mit Ihrem eigenen Schlüssel und nutzen Sie denselben Agenten auf Desktop und CLI.",
-    "comingSoon": "Demnächst verfügbar.",
-    "sectionAria": "Dokumentation",
     "search": "Suchen",
     "searchPlaceholder": "Dokumentation durchsuchen",
     "searchNoResults": "Keine Ergebnisse",

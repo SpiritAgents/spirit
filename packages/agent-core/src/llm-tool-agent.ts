@@ -1,5 +1,4 @@
 export {
-  buildActiveSkillsBlockContent,
   buildAgentModeSystemMessage,
   buildAttributionSystemMessage,
   buildBasicInfoSystemMessage,
@@ -13,41 +12,28 @@ export {
   buildSpiritCoreHostPrompt,
   buildToolAgentHostPrompt,
   appendLlmToolResultMessage,
-  appendLlmToolResultMessages,
   appendLlmUserLlmMessage,
   appendLlmUserMessage,
   continueLlmToolAgentState,
   extractLastLlmAssistantText,
-  llmHistoryToStateMessages,
-  llmMessageToStateMessage,
   rebuildLlmToolAgentStateAfterCompaction,
   startLlmToolAgentState,
   truncateLlmHistoryForCompaction,
   truncateLlmToolAgentStateForContextRetry,
 } from "./tool-agent-helpers.js";
 export {
-  formatActiveSkillUserMessageMeta,
-  formatMcpAppContextUserMessageMeta,
-} from "./runtime/user-turn-timestamp.js";
-export {
-  assistantToolCallMessageFromState,
   assistantToolCallMessageFromState as assistantToolCallMessageFromLlmState,
-  buildMcpAppContextBlockContent,
-  finalAssistantHistoryMessageFromState,
   finalAssistantHistoryMessageFromState as finalAssistantHistoryMessageFromLlmState,
   type ToolAgentMcpAppContext,
-  type ToolAgentMcpAppContext as LlmMcpAppContext,
 } from "./tool-agent.js";
 
 export type {
   LlmActiveSkill,
   LlmActiveSkillResourceEntry,
-  LlmAttributionFlags,
   LlmEnabledRule,
   LlmEnabledSkillCatalogEntry,
   LlmExtensionSystemPrompt,
   LlmPlanMetadata,
   LlmToolAgentBasicInfo,
   LlmToolAgentState,
-  LlmToolResult,
 } from "./tool-agent-helpers.js";

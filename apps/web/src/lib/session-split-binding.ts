@@ -38,19 +38,6 @@ function writeBindingMap(map: Record<string, SplitLayoutNode>): void {
   }
 }
 
-export function summarizeSessionSplitBindings(): Array<{
-  key: string;
-  paneCount: number;
-  sessionIds: string[];
-}> {
-  const map = readBindingMap();
-  return Object.entries(map).map(([key, layout]) => ({
-    key,
-    paneCount: countPanes(layout),
-    sessionIds: collectPaneSessionIds(layout),
-  }));
-}
-
 export function readSessionSplitBinding(sessionId: string): SplitLayoutNode | null {
   const layout = readBindingMap()[sessionId];
   if (!layout || countPanes(layout) <= 1) {

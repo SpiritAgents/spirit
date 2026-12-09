@@ -289,10 +289,7 @@ export function runtimeActivationSignature(
   });
 }
 
-export function isBundleRuntimeFresh(
-  ctx: SessionActivationContext,
-  bundle: SessionBundle,
-): boolean {
+function isBundleRuntimeFresh(ctx: SessionActivationContext, bundle: SessionBundle): boolean {
   if (!bundle.runtime || bundle.runtime.isBusy()) {
     return false;
   }

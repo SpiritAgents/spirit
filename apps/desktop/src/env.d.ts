@@ -34,7 +34,6 @@ import type {
   SubmitUserTurnRequest,
   SessionListItem,
   SubmitGitChipRequest,
-  SubmitSkillSlashRequest,
   UpdateConfigRequest,
   WorkspaceExplorerListResult,
   WorkspaceFileReferenceSuggestionsResponse,
@@ -80,27 +79,15 @@ declare global {
     providerConnect(
       request: import("@spiritagent/api/types").ProviderConnectRequest,
     ): Promise<import("@spiritagent/api/types").ProviderConnectResponse>;
-    providerUpdateInstance(
-      request: import("@spiritagent/api/types").ProviderUpdateInstanceRequest,
-    ): Promise<import("@spiritagent/api/types").ProviderUpdateInstanceResponse>;
     providerDisconnect(
       request: import("@spiritagent/api/types").ProviderDisconnectRequest,
     ): Promise<import("@spiritagent/api/types").ProviderDisconnectResponse>;
-    providerTestConnection(
-      request: import("@spiritagent/api/types").ProviderTestConnectionRequest,
-    ): Promise<import("@spiritagent/api/types").ProviderTestConnectionResponse>;
-    providerModelsList(
-      request: import("@spiritagent/api/types").ProviderModelsListRequest,
-    ): Promise<import("@spiritagent/api/types").ProviderModelsListResponse>;
     providerModelsRefresh(
       request: import("@spiritagent/api/types").ProviderModelsRefreshRequest,
     ): Promise<import("@spiritagent/api/types").ProviderModelsRefreshResponse>;
     providerModelsAdd(
       request: import("@spiritagent/api/types").ProviderModelsAddRequest,
     ): Promise<import("@spiritagent/api/types").ProviderModelsAddResponse>;
-    providerModelsRemove(
-      request: import("@spiritagent/api/types").ProviderModelsRemoveRequest,
-    ): Promise<import("@spiritagent/api/types").ProviderModelsRemoveResponse>;
     providerModelsUpdate(
       request: import("@spiritagent/api/types").ProviderModelsUpdateRequest,
     ): Promise<import("@spiritagent/api/types").ProviderModelsUpdateResponse>;
@@ -113,18 +100,6 @@ declare global {
     providerAuthCancel(
       request: import("@spiritagent/api/types").ProviderAuthCancelRequest,
     ): Promise<import("@spiritagent/api/types").ProviderAuthCancelResponse>;
-    providerMediaGenerateImage(
-      request: import("@spiritagent/api/types").ProviderMediaGenerateImageRequest,
-    ): Promise<import("@spiritagent/api/types").ProviderMediaGenerateImageResponse>;
-    providerMediaGenerateVideo(
-      request: import("@spiritagent/api/types").ProviderMediaGenerateVideoRequest,
-    ): Promise<import("@spiritagent/api/types").ProviderMediaGenerateVideoResponse>;
-    providerCodeCompletionRequest(
-      request: import("@spiritagent/api/types").ProviderCodeCompletionRpcRequest,
-    ): Promise<import("@spiritagent/api/types").CodeCompletionResponse>;
-    providerWorktreeGenerateNames(
-      request: import("@spiritagent/api/types").ProviderWorktreeGenerateNamesRequest,
-    ): Promise<import("@spiritagent/api/types").ProviderWorktreeGenerateNamesResponse>;
     openExternalUrl(
       request: import("@spiritagent/api/types").OpenExternalUrlRequest,
     ): Promise<void>;
@@ -159,7 +134,6 @@ declare global {
     createSkill(request: CreateSkillRequest): Promise<DesktopSnapshot>;
     deleteRule(request: DeleteRuleRequest): Promise<DesktopSnapshot>;
     deleteSkill(request: DeleteSkillRequest): Promise<DesktopSnapshot>;
-    submitSkillSlash(request: SubmitSkillSlashRequest): Promise<DesktopSnapshot>;
     submitGitChip(request: SubmitGitChipRequest): Promise<DesktopSnapshot>;
     submitStartImplementing(): Promise<DesktopSnapshot>;
     exportSession(): Promise<DesktopSnapshot>;
@@ -321,7 +295,6 @@ declare global {
     recordCodeCompletionFileState(
       request: import("./types").RecordCodeCompletionFileStateRequest,
     ): Promise<void>;
-    resetCodeCompletionJournal(): Promise<void>;
     primeWorkspaceFileReferenceIndex(): Promise<void>;
     getWorkspaceFileReferenceIndex(): Promise<
       import("./types").WorkspaceFileReferenceIndexSnapshot
@@ -383,11 +356,6 @@ declare global {
     syncTrafficLightPosition(position: { x: number; y: number }): Promise<void>;
     /** Applies the UI layout zoom synchronously (webFrame) and persists it for the next launch. */
     setUiLayoutScale(scale: number): void;
-    popupApplicationMenu(
-      section: "file" | "edit" | "view" | "window" | "help",
-      clientX: number,
-      clientY: number,
-    ): Promise<void>;
     executeWindowAction(action: string): Promise<void>;
     ptyCreate(request: {
       cwd: string;

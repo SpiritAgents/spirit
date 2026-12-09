@@ -104,10 +104,6 @@ export function isTooltipItemHighlighted(registrationId: string, itemId: string)
   return slot?.registrationId === registrationId && slot.itemId === itemId;
 }
 
-export function getTooltipAnchorSlot(): TooltipSwitchSlotKey | null {
-  return anchorSlot;
-}
-
 let contentHostRevision = 0;
 const contentHostListeners = new Set<() => void>();
 

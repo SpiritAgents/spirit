@@ -109,13 +109,6 @@ pub struct McpPromptArgumentBinding {
     pub required: bool,
 }
 
-#[derive(Clone, Debug)]
-pub struct WorkspaceCapabilityTrustHookView {
-    pub event: String,
-    pub command: String,
-    pub resolved_path: String,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ModelAddFieldBinding {
     ProviderSelect,
@@ -144,7 +137,6 @@ pub enum BottomFormKind {
     },
     ProviderAuth {
         session_id: String,
-        provider_display_name: String,
     },
     AskQuestions {
         request_id: Option<String>,
@@ -157,7 +149,6 @@ pub enum BottomFormKind {
     WorkspaceCapabilityTrust {
         request_id: String,
         hash_changed: bool,
-        hooks: Vec<WorkspaceCapabilityTrustHookView>,
         /// 0 = allow once, 1 = deny, 2 = always trust
         selected_row: usize,
     },
@@ -227,8 +218,6 @@ pub enum BottomFormFieldEditorView {
         value: String,
         placeholder: String,
         cursor: usize,
-        /// When true, the TUI renders the value masked (e.g. API keys).
-        mask: bool,
         /// When true, field is shown read-only and skipped in field navigation.
         disabled: bool,
     },
@@ -316,7 +305,6 @@ pub struct SubagentSessionSummaryView {
     pub session_id: String,
     pub title: String,
     pub status: SubagentSessionStatus,
-    pub updated_at_unix_ms: u64,
     pub latest_message: Option<String>,
 }
 
@@ -415,7 +403,6 @@ pub struct CliUiHookView {
 
 #[derive(Clone, Debug)]
 pub struct TodoStripItemView {
-    pub id: String,
     pub title: String,
     pub status: String,
 }
@@ -560,37 +547,16 @@ pub enum MarketplaceFlowStep {
 
 #[derive(Clone, Debug)]
 pub struct MarketplaceSourceTabView {
-    pub id: String,
     pub label: String,
 }
 
 #[derive(Clone, Debug)]
-pub struct MarketplaceCatalogItemView {
-    /// Composite identity: `<sourceId>/<name>`.
-    pub id: String,
-    pub name: String,
-    pub display_name: String,
-    pub description: String,
-    pub author: Option<String>,
-    pub version: String,
-    pub installed: bool,
-    pub enabled: bool,
-    pub installed_version: Option<String>,
-    pub update_available: bool,
-}
-
-#[derive(Clone, Debug)]
 pub struct MarketplaceDetailView {
-    pub id: String,
-    pub name: String,
     pub display_name: String,
     pub description: String,
     pub author: Option<String>,
     pub email: Option<String>,
     pub version: String,
-    pub installed: bool,
-    pub enabled: bool,
-    pub update_available: bool,
     pub installed_version: Option<String>,
     pub supported_hosts: Vec<String>,
     pub requested_capabilities: Vec<String>,
@@ -613,25 +579,19 @@ pub struct SlashFlowSearchView {
 
 #[derive(Clone, Debug)]
 pub struct SlashFlowView {
-    pub title: String,
-    pub subtitle: Option<String>,
     pub search: Option<SlashFlowSearchView>,
     pub empty_text: String,
     pub selected_index: usize,
     pub items: Vec<SlashFlowItemView>,
     pub compact_items: bool,
-    pub footer_hint: String,
 }
 
 #[derive(Clone, Debug)]
 pub struct MarketplaceViewModel {
     pub step: MarketplaceFlowStep,
-    pub query: String,
     pub error: Option<String>,
     pub sources: Vec<MarketplaceSourceTabView>,
     pub active_source_index: usize,
-    pub catalog_items: Vec<MarketplaceCatalogItemView>,
-    pub selected_item: Option<MarketplaceCatalogItemView>,
     pub detail: Option<MarketplaceDetailView>,
     pub slash: SlashFlowView,
 }

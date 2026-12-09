@@ -23,8 +23,6 @@ function isHttpUrl(url: string): boolean {
 
 const isDevChrome = Boolean(process.env.VITE_DEV_SERVER_URL) || !app.isPackaged;
 
-export type ApplicationMenuSection = "file" | "edit" | "view" | "window" | "help";
-
 let lastEditCommandState: EditCommandState = { ...DISABLED_EDIT_COMMAND_STATE };
 
 function menuLabel(key: string, options?: Record<string, unknown>): string {
@@ -76,7 +74,7 @@ function sendEditCommand(command: EditCommand, win?: BrowserWindow): void {
   }
 }
 
-export function requestEditCommandStateRefresh(win?: BrowserWindow): void {
+function requestEditCommandStateRefresh(win?: BrowserWindow): void {
   const target = focusedWindow(win);
   if (target) {
     target.webContents.send("desktop:request-edit-command-state");
@@ -271,66 +269,6 @@ function linuxFileMenuItems(): Electron.MenuItemConstructorOptions[] {
   ];
 }
 
-function buildSectionTemplate(
-  win: BrowserWindow,
-  section: ApplicationMenuSection,
-): Electron.MenuItemConstructorOptions[] {
-  switch (section) {
-    case "file":
-      return [
-        {
-          label: menuLabel("newThread"),
-          click: () => {
-            sendNewSession(win);
-          },
-        },
-        { type: "separator" },
-        { role: "quit", label: menuLabel("quit") },
-      ];
-    case "edit":
-      return editMenuItems(win);
-    case "view":
-      return viewMenuItems(win);
-    case "window":
-      return [
-        { role: "minimize", label: menuLabel("minimize") },
-        {
-          label: menuLabel("maximize"),
-          click: (_item, focused) => {
-            const target = focused ?? win;
-            if (target.isMaximized()) {
-              target.unmaximize();
-            } else {
-              target.maximize();
-            }
-          },
-        },
-        { role: "close", label: menuLabel("close") },
-      ];
-    case "help":
-      return [
-        documentationMenuItem(win),
-        {
-          label: menuLabel("about"),
-          click: () => {
-            const target = focusedWindow(win);
-            if (!target) {
-              return;
-            }
-            void dialog.showMessageBox(target, {
-              type: "info",
-              title: PRODUCT_DISPLAY_NAME,
-              message: PRODUCT_DISPLAY_NAME,
-              detail: menuLabel("versionDetail", { version: app.getVersion() }),
-            });
-          },
-        },
-      ];
-    default:
-      return [];
-  }
-}
-
 function editSubmenu(win?: BrowserWindow): Electron.MenuItemConstructorOptions {
   return {
     id: "edit-menu",
@@ -442,12 +380,12 @@ function installApplicationMenu(template: Electron.MenuItemConstructorOptions[])
 }
 
 /** macOS system menu bar: the standard application menu plus a "New Session" item under File. */
-export function setMacOSApplicationMenu(): void {
+function setMacOSApplicationMenu(): void {
   installApplicationMenu(buildMacOSApplicationMenuTemplate());
 }
 
 /** Linux: File / Edit / View / Window / Help without macOS app-menu roles. */
-export function setLinuxApplicationMenu(): void {
+function setLinuxApplicationMenu(): void {
   installApplicationMenu(buildLinuxApplicationMenuTemplate());
 }
 
@@ -463,7 +401,7 @@ export function setDesktopApplicationMenu(): void {
   setLinuxApplicationMenu();
 }
 
-export function applyEditCommandStateToMenu(state: EditCommandState): void {
+function applyEditCommandStateToMenu(state: EditCommandState): void {
   lastEditCommandState = state;
   const menu = Menu.getApplicationMenu();
   if (!menu) {
@@ -493,27 +431,4 @@ export function rememberEditCommandState(value: unknown): EditCommandState | nul
   }
   applyEditCommandStateToMenu(state);
   return state;
-}
-
-/** Custom top-bar menu items as a native submenu; x/y are relative to the content-area origin (do not add getContentBounds). */
-export function popupApplicationMenuSection(
-  win: BrowserWindow,
-  section: ApplicationMenuSection,
-  anchorClientX: number,
-  anchorClientY: number,
-): void {
-  if (section === "edit") {
-    requestEditCommandStateRefresh(win);
-  }
-  const template = buildSectionTemplate(win, section);
-  if (template.length === 0) {
-    return;
-  }
-  const zoom = win.webContents.getZoomFactor() || 1;
-  const menu = Menu.buildFromTemplate(template);
-  menu.popup({
-    window: win,
-    x: Math.round(anchorClientX * zoom),
-    y: Math.round(anchorClientY * zoom),
-  });
 }

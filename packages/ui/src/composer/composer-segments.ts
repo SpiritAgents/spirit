@@ -1,8 +1,6 @@
 export {
-  caretAtEnd,
   emptySegments,
   hasInlineAttachmentChipSegments,
-  hasSkillSegment,
   insertSegmentAtCaret,
   isComposerPlainEmpty,
   mergeAdjacentTextSegments,
@@ -44,11 +42,9 @@ export {
 export {
   caretAfterAgentModeChip,
   currentAgentModeSegment,
-  ensureAgentModePinned,
   hasAgentModeSegment,
   insertAgentModeSegment,
   isAgentModeChipKind,
   isCaretAtAgentModeRemovalPoint,
-  normalizeCaretForPinnedAgentModeChip,
   removeAgentModeSegment,
 } from "./composer-agent-mode-segments.js";

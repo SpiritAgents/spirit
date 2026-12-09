@@ -54,12 +54,10 @@ import {
   SESSION_MCP_APP_UPDATE_MODEL_CONTEXT,
   SESSION_POLL,
   SESSION_PUSH_DESKTOP_TIMELINE,
-  SESSION_RENAME,
   SESSION_REPLY_PENDING_APPROVAL,
   SESSION_REPLY_PENDING_QUESTIONS,
   SESSION_RESOLVE_EXTENSION_UI,
   SESSION_REPLY_TRUST,
-  SESSION_RESET,
   SESSION_REPLACE_CONFIG,
   SESSION_REPLACE_FROM_ARCHIVE,
   SESSION_RUN_SESSION_START,
@@ -134,8 +132,6 @@ const SESSION_METHODS = new Set([
   SESSION_SET_APPROVAL_LEVEL,
   SESSION_SET_MODE,
   SESSION_SET_LOOP_ENABLED,
-  SESSION_RESET,
-  SESSION_RENAME,
   SESSION_CONTINUE_COMPLETION,
   SESSION_COMPACT_HISTORY,
   SESSION_POLL,
@@ -856,17 +852,6 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
       case SESSION_SET_LOOP_ENABLED:
         sessionManager.setLoopEnabled(readSessionId(params), params["enabled"] === true);
         return { ok: true };
-      case SESSION_RESET:
-        await sessionManager.reset(readSessionId(params));
-        return { ok: true };
-      case SESSION_RENAME: {
-        const title = params["title"];
-        if (typeof title !== "string") {
-          throw new Error("missing title");
-        }
-        await sessionManager.rename(readSessionId(params), title);
-        return { ok: true };
-      }
       case SESSION_CONTINUE_COMPLETION:
         await sessionManager.continueAssistantCompletion(readSessionId(params));
         return { accepted: true };
@@ -1211,7 +1196,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     }
   };
 
-  const httpServer: HttpServer = createServer((req, res) => {
+  const httpServer: HttpServer = createServer((_req, res) => {
     res.writeHead(404, { "content-type": "application/json" });
     res.end(JSON.stringify({ error: "not found" }));
   });

@@ -1,4 +1,4 @@
-import { readFile, realpath } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import path from "node:path";
 
 import { product } from "@spiritagent/product";
@@ -207,10 +207,6 @@ export async function assertResolvedViewFilePathReal(
     throw new Error("Extension view path escapes the extension directory.");
   }
   return realFile;
-}
-
-export async function readExtensionUiRuntime(runtimeFilePath: string): Promise<string> {
-  return readFile(runtimeFilePath, "utf8");
 }
 
 const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);

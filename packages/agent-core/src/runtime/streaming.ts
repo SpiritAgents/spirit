@@ -58,9 +58,7 @@ export interface StreamingRuntime<Config, State, ToolRequest> {
   /** Same-stream gap after terminal built-in tool preview, before the next text/thinking delta. */
   awaitingPostBuiltInToolStreamDeltaStore: boolean;
   compactionTextStore: string;
-  pendingStartedAtStore: number | undefined;
   pendingLastEventAtStore: number | undefined;
-  streamChunkCounterStore: number;
   emitEvent(event: RuntimeEvent<ToolRequest>): void;
   appendTrace(trace: unknown[], turn: RuntimeTurnContext<ToolRequest>): void;
   storeCompletedTurnResult(result: RuntimeTurnResult<State, ToolRequest>): void;
@@ -155,8 +153,7 @@ export async function startStreamingRound<Config, State, ToolRequest>(
 ): Promise<void> {
   ({ state, pendingUserInput } = applyDeferredUserGuidance(runtime, state, pendingUserInput, turn));
   clearPendingStreamingState(runtime);
-  runtime.pendingStartedAtStore = Date.now();
-  runtime.pendingLastEventAtStore = runtime.pendingStartedAtStore;
+  runtime.pendingLastEventAtStore = Date.now();
 
   const pending: PendingStreamingRound<State, ToolRequest> = {
     pendingUserInput,
@@ -405,9 +402,7 @@ export function clearStreamingUiState<Config, State, ToolRequest>(
   runtime: StreamingRuntime<Config, State, ToolRequest>,
 ): void {
   finalizeInFlightStreamThinking(runtime);
-  runtime.pendingStartedAtStore = undefined;
   runtime.pendingLastEventAtStore = undefined;
-  runtime.streamChunkCounterStore = 0;
   runtime.pendingAssistantTextStore = "";
   runtime.thinkingTextStore = "";
   runtime.compactionTextStore = "";
@@ -425,7 +420,7 @@ export function clearPendingStreamingState<Config, State, ToolRequest>(
 }
 
 export async function consumeStreamEvents<Config, State, ToolRequest>(
-  runtime: StreamingRuntime<Config, State, ToolRequest>,
+  _runtime: StreamingRuntime<Config, State, ToolRequest>,
   pending: PendingStreamingRound<State, ToolRequest>,
   eventStream: AsyncIterable<LlmStreamEvent>,
 ): Promise<void> {
@@ -531,7 +526,6 @@ export async function handlePendingStreamEvent<Config, State, ToolRequest>(
     if (runtime.thinkingTextStore.trim()) {
       finalizeInFlightStreamThinking(runtime);
     }
-    runtime.streamChunkCounterStore += 1;
     runtime.pendingAssistantTextStore += event.text;
     runtime.emitEvent({
       kind: "assistant-chunk",

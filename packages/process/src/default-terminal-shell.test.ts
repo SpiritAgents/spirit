@@ -6,12 +6,10 @@ import { test } from "vitest";
 import { promisify } from "node:util";
 
 import {
-  decodeShellHostOutput,
   defaultShellForPty,
   isWindowsPowerShellExecutable,
   prepareShellForHostExecution,
   shellDisplayNameForResolvedShell,
-  shellHostExecUsesBufferOutput,
   shellRunCommandArgs,
 } from "./default-terminal-shell.js";
 import { detectShellForTools } from "./environment.js";
@@ -87,27 +85,6 @@ test.skipIf(process.platform !== "win32")(
       encoding: "utf8",
     });
     assert.equal(String(result.stdout).trim(), sample);
-  },
-);
-
-test.skipIf(process.platform !== "win32")(
-  "decodeShellHostOutput: cmd subprocess GBK output can be decoded as Chinese",
-  async () => {
-    const systemRoot = process.env.SystemRoot || "C:\\Windows";
-    const cmd = path.join(systemRoot, "System32", "cmd.exe");
-    if (!existsSync(cmd)) {
-      return;
-    }
-    const sample = "你好，cmd 中文输出测试";
-    const command = prepareShellForHostExecution(cmd, `echo ${sample}`);
-    const result = await exec(command, {
-      shell: cmd,
-      windowsHide: true,
-      encoding: "buffer",
-    });
-    assert.ok(shellHostExecUsesBufferOutput(cmd));
-    const stdout = decodeShellHostOutput(cmd, result.stdout as Buffer);
-    assert.equal(stdout.trim(), sample);
   },
 );
 

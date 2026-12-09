@@ -1,13 +1,7 @@
 interface SpiritDesktopApi {
   platform?: "darwin" | "win32" | "linux";
-  popupApplicationMenu(
-    section: "file" | "edit" | "view" | "window" | "help",
-    clientX: number,
-    clientY: number,
-  ): Promise<void>;
   executeWindowAction?(action: string): void;
   resetSession?(): void;
-  readTranslucency?(): boolean;
   ptyCreate(request: {
     cwd: string;
     cols: number;

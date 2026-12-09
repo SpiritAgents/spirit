@@ -296,11 +296,8 @@
     }
   },
   "docs": {
-    "title": "Documentation",
     "metaTitle": "{{product.name}} Docs",
     "metaDescription": "Install {{product.name}}, connect a provider with your own key, and run the same agent on Desktop and CLI.",
-    "comingSoon": "Coming soon.",
-    "sectionAria": "Documentation",
     "search": "Search",
     "searchPlaceholder": "Search docs",
     "searchNoResults": "No results",

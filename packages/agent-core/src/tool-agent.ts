@@ -143,8 +143,6 @@ export function buildCompactHistorySystemPrompt(transcriptDirPath?: string): str
   ].join("\n");
 }
 
-export const COMPACT_HISTORY_SYSTEM_PROMPT = buildCompactHistorySystemPrompt();
-
 export interface BuildCompactHistoryPromptMessagesOptions {
   transcriptDirPath?: string;
 }
@@ -206,12 +204,6 @@ export interface ToolAgentEnabledSkillCatalogEntry {
   description: string;
   path: string;
 }
-
-export type {
-  ToolAgentMcpToolCatalogServerEntry,
-  ToolAgentMcpToolCatalogSnapshot,
-  ToolAgentMcpToolCatalogToolEntry,
-} from "./mcp/types.js";
 
 export interface ToolAgentActiveSkillResourceEntry {
   kind: string;
@@ -883,10 +875,6 @@ function agentModeLabel(agentMode: AgentMode): string {
     default:
       return "Agent";
   }
-}
-
-export function hasAgentModeSystemMessage(content: string): boolean {
-  return includesLlmContextBlock(content, LLM_CONTEXT_TAGS.agent_mode);
 }
 
 export function buildLoopModeSystemMessage(loopEnabled?: boolean): string | undefined {

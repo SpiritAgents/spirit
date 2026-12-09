@@ -12,14 +12,6 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./extensions": {
-      "types": "./dist/extensions.d.ts",
-      "default": "./dist/extensions.js"
-    },
-    "./marketplace": {
-      "types": "./dist/marketplace/index.d.ts",
-      "default": "./dist/marketplace/index.js"
-    },
     "./ui-protocol": {
       "types": "./dist/extension-ui-protocol.d.ts",
       "default": "./dist/extension-ui-protocol.js"

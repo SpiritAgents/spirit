@@ -10,11 +10,6 @@ import {
   shellDisplayNameForResolvedShell,
 } from "@spiritagent/process/default-terminal-shell";
 
-export {
-  defaultShellForPty,
-  shellDisplayNameForResolvedShell,
-} from "@spiritagent/process/default-terminal-shell";
-
 const require = createRequire(import.meta.url);
 
 type PtySession = {

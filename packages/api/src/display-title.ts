@@ -107,16 +107,3 @@ export function resolveModelDisplayTitle(input: {
   }
   return formatTitleFromId(input.modelId, { casingOverrides: WELL_KNOWN_CASING_OVERRIDES });
 }
-
-export function buildFormattedDisplayTitlesFromIds(ids: readonly string[]): Record<string, string> {
-  const titles: Record<string, string> = {};
-  for (const id of ids) {
-    const formatted = formatTitleFromId(id, { casingOverrides: WELL_KNOWN_CASING_OVERRIDES });
-    if (formatted !== id) {
-      titles[id] = formatted;
-    }
-  }
-  return titles;
-}
-
-export { WELL_KNOWN_CASING_OVERRIDES };

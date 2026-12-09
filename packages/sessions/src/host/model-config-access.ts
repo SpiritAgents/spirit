@@ -86,22 +86,6 @@ export function resolveModelProfile(
   return resolveModelProfileFromParts(provider, model);
 }
 
-export function firstModelRef(config: Pick<DesktopConfigFile, "providers">): ModelRef {
-  const firstProvider = config.providers[0];
-  const firstModel = firstProvider?.models[0];
-  if (!firstProvider || !firstModel) {
-    return { providerId: "", name: "" };
-  }
-  return { providerId: firstProvider.id, name: firstModel.name };
-}
-
-export function modelRefExists(
-  config: Pick<DesktopConfigFile, "providers">,
-  ref: ModelRef | undefined,
-): boolean {
-  return resolveModelProfile(config, ref) !== null;
-}
-
 export function resolveActiveModelProfile(config: DesktopConfigFile): ResolvedModelProfile | null {
   return resolveModelProfile(config, config.activeModel);
 }

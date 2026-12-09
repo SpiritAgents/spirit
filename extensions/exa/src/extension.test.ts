@@ -6,12 +6,8 @@ import type {
   SpiritExtensionContext,
 } from "@spiritagent/extension-toolkit/desktop-ui";
 
-import { EXA_MAX_ACCESS_TOKEN_REFRESH_WINDOW_MS } from "./credentials.js";
-import {
-  createExaExtension,
-  EXA_CREDENTIAL_SLOT,
-  type ExaAuthorizationState,
-} from "./extension.js";
+import { EXA_CREDENTIAL_SLOT, EXA_MAX_ACCESS_TOKEN_REFRESH_WINDOW_MS } from "./credentials.js";
+import { createExaExtension, type ExaAuthorizationState } from "./extension.js";
 import { EXA_OAUTH_ISSUER } from "./oauth-config.js";
 
 const NOW = 1_800_000_000_000;

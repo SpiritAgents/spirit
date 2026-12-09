@@ -27,13 +27,3 @@ export type DesktopNotificationContext = {
   runId?: string;
   sessionId?: string;
 };
-
-export type DesktopShowNotificationRequest = {
-  title: string;
-  body?: string;
-  tag?: string;
-  silent?: boolean;
-  actions?: DesktopNotificationAction[];
-  kind?: DesktopNotificationKind;
-  context?: DesktopNotificationContext;
-};

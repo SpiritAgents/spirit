@@ -96,30 +96,6 @@ export async function buildDreamContextText(input: {
   return truncateText(rendered, DREAM_CONTEXT_MAX_CHARS);
 }
 
-export async function buildDreamCommitContext(input: {
-  workspaceRoot: string;
-  gitBranch?: string;
-}): Promise<string> {
-  const dreams = await listActiveDreams(input);
-  if (dreams.length === 0) {
-    return "";
-  }
-
-  const rendered = dreams
-    .map((dream, index) => {
-      const lines = [
-        `${index + 1}. [id=${dream.id}] ${dream.title}`,
-        `summary: ${dream.summary}`,
-        dream.details ? `details: ${dream.details}` : "",
-        dream.tags?.length ? `tags: ${dream.tags.join(", ")}` : "",
-        `updatedAtUnixMs: ${dream.updatedAtUnixMs}`,
-      ].filter(Boolean);
-      return lines.join("\n");
-    })
-    .join("\n\n");
-  return truncateText(rendered, DREAM_CONTEXT_MAX_CHARS);
-}
-
 export function buildDreamCollectorPlanMetadata(planMetadata: LlmPlanMetadata): LlmPlanMetadata {
   return {
     ...planMetadata,

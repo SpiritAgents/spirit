@@ -517,64 +517,6 @@ function appendTechnicalDetailField(
   }
 }
 
-export function formatModelCatalogPricingLines(
-  pricing: ModelCatalogPricing | undefined,
-  labels: ModelPickerLabels,
-): string[] {
-  if (!pricing) {
-    return [];
-  }
-
-  const lines: string[] = [];
-  const input = formatUsdPerMillionTokens(pricing.inputPerTokenUsd);
-  if (input) {
-    lines.push(labels.detailPricingInput(input));
-  }
-  const output = formatUsdPerMillionTokens(pricing.outputPerTokenUsd);
-  if (output) {
-    lines.push(labels.detailPricingOutput(output));
-  }
-  const image = formatUsdFlatRate(pricing.imagePerUnitUsd);
-  if (image) {
-    lines.push(labels.detailPricingImage(image));
-  }
-  const imageMegapixel = formatUsdFlatRate(pricing.imagePerMegapixelUsd);
-  if (imageMegapixel) {
-    lines.push(labels.detailPricingImage(labels.detailPricingImageMegapixel(imageMegapixel)));
-  }
-  const imageExample = formatExamplePricing(pricing.imageExamplePricing, labels);
-  if (imageExample) {
-    lines.push(labels.detailPricingImage(imageExample));
-  }
-  const request = formatUsdFlatRate(pricing.requestPerCallUsd);
-  if (request) {
-    lines.push(labels.detailPricingRequest(request));
-  }
-  for (const [key, rawPrice] of Object.entries(pricing.additionalPricing ?? {})) {
-    const price = formatUsdFlatRate(rawPrice) ?? rawPrice;
-    if (key === "price_per_video_second") {
-      lines.push(`${labels.detailVideo}: ${labels.detailVideoPerSecond(price)}`);
-    } else if (key === "price_per_minute") {
-      lines.push(`${labels.detailPerMinute}: ${price} / min`);
-    } else {
-      lines.push(`${humanizeAdditionalPricingKey(key)}: ${price}`);
-    }
-  }
-  for (const tier of pricing.videoDurationPricing ?? []) {
-    const costPerSecond = formatUsdFlatRate(tier.costPerSecondUsd);
-    if (!costPerSecond) {
-      continue;
-    }
-    const label = videoDurationPricingRowLabel(tier, labels);
-    lines.push(`${label}: ${labels.detailVideoPerSecond(costPerSecond)}`);
-  }
-  const videoExample = formatExamplePricing(pricing.videoExamplePricing, labels);
-  if (videoExample) {
-    lines.push(videoExample);
-  }
-  return lines;
-}
-
 function formatExamplePricing(
   example: ModelCatalogPricing["imageExamplePricing"] | ModelCatalogPricing["videoExamplePricing"],
   labels: ModelPickerLabels,

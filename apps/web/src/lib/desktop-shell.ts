@@ -165,12 +165,6 @@ export function shortcutLabel(key: string): string {
   return isMacDesktopPlatform() ? `⌘${letter}` : `Ctrl+${letter}`;
 }
 
-/** Physical Ctrl + letter shortcut keys for tooltip Kbd chips (not Cmd on macOS). */
-export function ctrlLetterShortcutKbdKeys(key: string): readonly string[] {
-  const letter = key.toUpperCase();
-  return isMacDesktopPlatform() ? ["⌃", letter] : ["Ctrl", letter];
-}
-
 /** Cmd/Ctrl + letter shortcut keys for tooltip Kbd chips. */
 export function modLetterShortcutKbdKeys(key: string): readonly string[] {
   const letter = key.toUpperCase();
@@ -187,17 +181,6 @@ export function modAltLetterShortcutKbdKeys(key: string): readonly string[] {
 export function modShiftLetterShortcutKbdKeys(key: string): readonly string[] {
   const letter = key.toUpperCase();
   return isMacDesktopPlatform() ? ["⇧", "⌘", letter] : ["Ctrl", "Shift", letter];
-}
-
-/** Cmd/Ctrl + / shortcut keys for tooltip Kbd chips. */
-export function modSlashShortcutKbdKeys(): readonly string[] {
-  return isMacDesktopPlatform() ? ["⌘", "/"] : ["Ctrl", "/"];
-}
-
-/** Cmd/Ctrl + / shortcut label for the model picker. */
-export function modSlashShortcutLabel(): string {
-  const keys = modSlashShortcutKbdKeys();
-  return isMacDesktopPlatform() ? keys.join("") : keys.join("+");
 }
 
 /** Cmd/Ctrl + , shortcut keys for tooltip Kbd chips. */

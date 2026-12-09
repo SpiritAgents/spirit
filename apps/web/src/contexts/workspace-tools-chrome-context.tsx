@@ -2,7 +2,6 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -47,19 +46,8 @@ const WorkspaceToolsChromeFlightContext = createContext<WorkspaceToolsWidthFligh
 const WorkspaceToolsChromeActionsContext = createContext<WorkspaceToolsChromeActions | null>(null);
 const WorkspaceToolsNewThreadChromeContext = createContext(false);
 
-export type WorkspaceToolsChromeApi = {
-  open: boolean;
-  fullScreen: boolean;
-  toggle(): void;
-  enterFullScreen(): void;
-  toggleFullScreen(): void;
-  setOpen: (updater: boolean | ((current: boolean) => boolean)) => void;
-  dismissForNewThread(): void;
-};
-
 export type WorkspaceToolsChromeProviderProps = {
   children: ReactNode;
-  apiRef?: React.MutableRefObject<WorkspaceToolsChromeApi | null>;
 };
 
 let workspaceToolsShellWidthTransitionClearTimer = 0;
@@ -156,10 +144,7 @@ function applyExitFullScreenFlight(targetWidth: string, onSettle: () => void): v
   scheduleShellWidthTransitionSettle(shell, onSettle);
 }
 
-export function WorkspaceToolsChromeProvider({
-  children,
-  apiRef,
-}: WorkspaceToolsChromeProviderProps) {
+export function WorkspaceToolsChromeProvider({ children }: WorkspaceToolsChromeProviderProps) {
   const [fullScreen, setFullScreenState] = useState(readWorkspaceToolsFullScreen);
   const [open, setOpenState] = useState(() => readWorkspaceToolsFullScreen());
   const [flight, setFlight] = useState<WorkspaceToolsWidthFlight | null>(null);
@@ -327,29 +312,6 @@ export function WorkspaceToolsChromeProvider({
     ],
   );
 
-  useEffect(() => {
-    if (apiRef) {
-      apiRef.current = {
-        open,
-        fullScreen,
-        toggle,
-        enterFullScreen,
-        toggleFullScreen,
-        setOpen,
-        dismissForNewThread,
-      };
-    }
-  }, [
-    apiRef,
-    open,
-    fullScreen,
-    setOpen,
-    toggle,
-    enterFullScreen,
-    toggleFullScreen,
-    dismissForNewThread,
-  ]);
-
   return (
     <WorkspaceToolsChromeActionsContext.Provider value={actions}>
       <WorkspaceToolsChromeOpenContext.Provider value={open}>
@@ -391,39 +353,24 @@ export function useWorkspaceToolsChromeActions(): WorkspaceToolsChromeActions {
   return value;
 }
 
-/** Top-bar button: needs both open and toggle. */
+/** Top-bar button: needs chrome visibility, toggle, and new-thread chrome registration. */
 export function useWorkspaceToolsChrome(): {
   open: boolean;
   fullScreen: boolean;
   /** True from the first full-screen frame through the exit settle, so pinned chrome holds for the strict reverse animation. */
   chromePinned: boolean;
-  setOpen: WorkspaceToolsChromeActions["setOpen"];
   toggle: WorkspaceToolsChromeActions["toggle"];
-  openTools: WorkspaceToolsChromeActions["openTools"];
-  toggleFullScreen: WorkspaceToolsChromeActions["toggleFullScreen"];
-  dismissForNewThread: WorkspaceToolsChromeActions["dismissForNewThread"];
   registerNewThreadChrome: WorkspaceToolsChromeActions["registerNewThreadChrome"];
 } {
   const open = useWorkspaceToolsChromeOpen();
   const fullScreen = useWorkspaceToolsChromeFullScreen();
   const flight = useWorkspaceToolsChromeWidthFlight();
-  const {
-    setOpen,
-    toggle,
-    openTools,
-    toggleFullScreen,
-    dismissForNewThread,
-    registerNewThreadChrome,
-  } = useWorkspaceToolsChromeActions();
+  const { toggle, registerNewThreadChrome } = useWorkspaceToolsChromeActions();
   return {
     open,
     fullScreen,
     chromePinned: fullScreen || flight !== null,
-    setOpen,
     toggle,
-    openTools,
-    toggleFullScreen,
-    dismissForNewThread,
     registerNewThreadChrome,
   };
 }

@@ -1,9 +1,4 @@
-import type {
-  ModelEntry,
-  ModelRef,
-  ProviderEntry,
-  SpiritConfigSchemaVersion,
-} from "@spiritagent/config";
+import type { ModelRef, ProviderEntry } from "@spiritagent/config";
 import type { JsonObject } from "@spiritagent/agent-core";
 import type {
   EffortToken,
@@ -29,7 +24,6 @@ import type { DesktopAutomationTrigger } from "./lib/automation-trigger.js";
 import type { TranslucencyPreference } from "./lib/translucency.js";
 
 export type { DesktopAgentMode };
-export type { WorkspaceFileReferenceSuggestionsResult } from "./workspace-file-reference-query.js";
 import type { WorkspaceFileReferenceSuggestionsResult } from "./workspace-file-reference-query.js";
 import type { ApprovalLevel } from "./approval-level.js";
 import type { WorkLocationKind } from "./work-location.js";
@@ -53,7 +47,7 @@ import type { ComposerChipNavigateMeta } from "./lib/composer-chip-navigate-meta
 import type { RichSegment } from "@spiritagent/ui/composer";
 import type { ComposerLocalFileAttachmentView } from "@spiritagent/ui/composer";
 
-export type { ModelRef, ModelEntry, ProviderEntry, SpiritConfigSchemaVersion };
+export type { ModelRef, ProviderEntry };
 
 export type DesktopWorkspaceBinding = "project" | "none";
 
@@ -209,14 +203,8 @@ export type DesktopTransportKind =
   | "bedrock"
   | string;
 
-/** Credential form kind. */
-export type DesktopProviderCredentialKind = string;
-
 /** Unified model effort token. */
 export type DesktopModelReasoningEffort = EffortToken;
-
-/** Shared picker effort selection. */
-export type DesktopModelEffortSelection = EffortToken;
 
 /** Model mode selection (e.g. standard / pro). */
 export type DesktopModelReasoningMode = string;
@@ -300,76 +288,6 @@ export interface PreviewModelCatalogEntry {
   audioInputSupport?: "partial";
 }
 
-/** Preview the model ids listed under an endpoint (with a local TTL cache). */
-export interface PreviewModelsRequest {
-  apiBase: string;
-  apiKey: string;
-  /** Preset id from agent-core's provider-presets manifest, or `custom`/a custom entry id. */
-  provider?: string;
-  transportKind?: DesktopTransportKind;
-  /** The wizard credential form; mirrors the connect request so both resolve the same apiBase. */
-  credentialKind?: DesktopProviderCredentialKind;
-  /** Site-based providers such as SiliconFlow: cn / intl. */
-  siteId?: string;
-  /** Alibaba MaaS `{workspaceId}` template value. */
-  workspaceId?: string;
-  /** Wizard billing-plan option; materializes into the final apiBase, never persisted. */
-  billingPlanId?: string;
-  awsRegion?: string;
-  accessKeyId?: string;
-  secretAccessKey?: string;
-  /** Azure `{resourceName}` template value. */
-  azureResourceName?: string;
-  /** Cloudflare `{accountId}` template value. */
-  cloudflareAccountId?: string;
-  /** Materialized into the entry's literal `headers` (`cf-aig-gateway-id`), never a persisted scalar field. */
-  cloudflareGatewayId?: string;
-  vertexProject?: string;
-  vertexLocation?: string;
-  vertexClientEmail?: string;
-  vertexPrivateKey?: string;
-  /** When true, ignore the TTL and force an upstream request. */
-  forceRefresh?: boolean;
-}
-
-export interface PreviewModelsResponse {
-  modelIds: string[];
-  models?: PreviewModelCatalogEntry[];
-  fromCache: boolean;
-}
-
-/** Batch-write multiple model ids under the same provider entry (sharing an API Key), for bulk import via provider connections. */
-export interface AddProviderModelsRequest {
-  /** Existing entry id on reconnect; absent = computed by the wizard's materialization. */
-  providerId?: string;
-  apiBase: string;
-  apiKey: string;
-  modelIds: string[];
-  modelCatalog?: PreviewModelCatalogEntry[];
-  provider?: string;
-  transportKind?: DesktopTransportKind;
-  /** The wizard credential form; `apiKey` on a non-apiKey preset materializes the express base. */
-  credentialKind?: DesktopProviderCredentialKind;
-  /** Site-based providers such as SiliconFlow: cn / intl. */
-  siteId?: string;
-  /** Alibaba MaaS `{workspaceId}` template value. */
-  workspaceId?: string;
-  /** Wizard billing-plan option; materializes into the final apiBase, never persisted. */
-  billingPlanId?: string;
-  awsRegion?: string;
-  accessKeyId?: string;
-  secretAccessKey?: string;
-  azureResourceName?: string;
-  cloudflareAccountId?: string;
-  cloudflareGatewayId?: string;
-  vertexProject?: string;
-  vertexLocation?: string;
-  vertexClientEmail?: string;
-  vertexPrivateKey?: string;
-  /** Custom provider connection display name; for `custom`, also slugifies into the entry id and `ProviderEntry.label`. */
-  customProviderLabel?: string;
-}
-
 /** Attached to the snapshot: the most recent model-listing result for a provider entry in the local `model-catalog-cache` (for main-UI grouping and sorting). */
 export interface DesktopModelCatalogHint {
   providerId: string;
@@ -377,53 +295,6 @@ export interface DesktopModelCatalogHint {
   modelIds: string[];
   modelCatalog?: PreviewModelCatalogEntry[];
   fetchedAtUnixMs: number;
-}
-
-/** Same as CLI `model add`: add a model, write the key, and switch the current model to the new one. */
-export interface AddModelRequest {
-  /** Existing entry id on reconnect; absent = computed by the wizard's materialization. */
-  providerId?: string;
-  name: string;
-  apiBase: string;
-  apiKey: string;
-  /** Absent means the entry's materialized default transport. */
-  provider?: string;
-  transportKind?: DesktopTransportKind;
-  reasoningEffort?: EffortToken;
-  effort?: ModelEntry["effort"];
-  /** The wizard credential form; `apiKey` on a non-apiKey preset materializes the express base. */
-  credentialKind?: DesktopProviderCredentialKind;
-  capabilities?: DesktopModelCapability[];
-  /** Optional; positive integer; used e.g. as the denominator of the context usage ring. */
-  contextLength?: number;
-  /** Amazon Bedrock AWS region; required for `amazon-bedrock`. */
-  awsRegion?: string;
-  /** Site-based provider region (e.g. SiliconFlow cn / intl). */
-  siteId?: string;
-  workspaceId?: string;
-  billingPlanId?: string;
-  /** Azure resource name; required for `azure`. */
-  azureResourceName?: string;
-  cloudflareAccountId?: string;
-  cloudflareGatewayId?: string;
-  /** Google Vertex GCP project ID. */
-  vertexProject?: string;
-  /** Google Vertex region (e.g. `us-central1`). */
-  vertexLocation?: string;
-  vertexClientEmail?: string;
-  vertexPrivateKey?: string;
-  accessKeyId?: string;
-  secretAccessKey?: string;
-  /** Custom provider connection display name; for `custom`, used to generate the provider id (`slugifyCustomProviderLabel`). */
-  customProviderLabel?: string;
-}
-
-export interface RemoveModelRequest {
-  ref: ModelRef;
-}
-
-export interface DisconnectProviderRequest {
-  providerId: string;
 }
 
 export interface OpenExternalUrlRequest {
@@ -981,12 +852,6 @@ export interface CreateSkillRequest {
 export interface DeleteSkillRequest {
   name: string;
   rootKind: DesktopSkillRootKind;
-}
-
-export interface SubmitSkillSlashRequest {
-  skillName: string;
-  rawText: string;
-  extraNote?: string;
 }
 
 export type GitChipAction = "commit" | "push" | "merge";
@@ -1690,10 +1555,7 @@ export interface DesktopAutomationListItem {
   updatedAtUnixMs: number;
 }
 
-export type {
-  DesktopAutomationSchedule,
-  DesktopAutomationWeekday,
-} from "./lib/automation-schedule.js";
+export type { DesktopAutomationSchedule } from "./lib/automation-schedule.js";
 export type { DesktopAutomationTrigger } from "./lib/automation-trigger.js";
 
 export type DesktopTaskMenuItem = TaskMenuItem;
@@ -1969,12 +1831,6 @@ export interface MessageRewindDraftState {
   localFileAttachments: ComposerLocalFileAttachmentView[];
 }
 
-export interface MessageRewindResult {
-  restored: number;
-  skipped: number;
-  warnings: FileRewindWarning[];
-}
-
 export interface FileRewindWarning {
   changeId?: string;
   path: string;
@@ -2187,10 +2043,4 @@ export interface DesktopWebHostPolicySnapshot {
   cors: "same-origin";
   allowHttpLan: true;
   allowRemoteControl: true;
-}
-
-export interface PairRemoteControlRequest {
-  name?: string;
-  origin: string;
-  output?: "svg" | "terminal";
 }

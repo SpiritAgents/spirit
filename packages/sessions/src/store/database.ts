@@ -121,8 +121,6 @@ const MIGRATIONS: readonly string[] = [
   `,
 ];
 
-export const SESSIONS_SCHEMA_VERSION = MIGRATIONS.length;
-
 export type SqlValue = string | number | bigint | null | Uint8Array;
 export type SqlRow = Record<string, SqlValue>;
 

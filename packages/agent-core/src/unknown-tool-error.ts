@@ -56,23 +56,3 @@ export function throwUnknownToolError(
 ): never {
   throw new Error(unknownToolErrorMessage(requestedName, availableNames));
 }
-
-export function isUnknownToolErrorForName(message: string, requestedName: string): boolean {
-  const trimmed = requestedName.trim();
-  const prefix = `${UNKNOWN_TOOL_PREFIX} ${trimmed}`;
-  return message === prefix || message.startsWith(`${prefix}。`);
-}
-
-export function enrichUnknownToolError(
-  error: unknown,
-  requestedName: string,
-  availableNames: readonly string[],
-): Error {
-  if (!(error instanceof Error)) {
-    return new Error(String(error));
-  }
-  if (!isUnknownToolErrorForName(error.message, requestedName)) {
-    return error;
-  }
-  return new Error(unknownToolErrorMessage(requestedName, availableNames));
-}

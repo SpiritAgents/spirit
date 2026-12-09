@@ -1,8 +1,4 @@
-import {
-  USE_SAME_LANGUAGE_AS_USER_MESSAGE_RULE,
-  buildSpiritCoreHostPrompt,
-  type JsonObject,
-} from "@spiritagent/agent-core";
+import { USE_SAME_LANGUAGE_AS_USER_MESSAGE_RULE, type JsonObject } from "@spiritagent/agent-core";
 import {
   emptyModelRef,
   findModelByRef,
@@ -10,13 +6,7 @@ import {
   type ProviderEntry,
   type SpiritConfigFile,
 } from "@spiritagent/config";
-import type {
-  ModelCapability,
-  ProviderAssetRef,
-  ProviderJsonSchemaCapability,
-  ProviderUserContentPart,
-  ResolvedModelProfile,
-} from "@spiritagent/provider";
+import type { ModelCapability } from "@spiritagent/provider";
 
 export const SESSION_TITLE_MAX_LENGTH = 40;
 export const SESSION_TITLE_FALLBACK_SEED = "New conversation";
@@ -193,70 +183,6 @@ export function resolveSessionTitleModelRef(
     return config.activeModel;
   }
   return secondary;
-}
-
-export async function completeSessionTitle(input: {
-  jsonSchema: ProviderJsonSchemaCapability;
-  modelName: string;
-  profile?: ResolvedModelProfile | undefined;
-  providerDisplayName?: string;
-  userText: string;
-  imagePaths?: readonly string[];
-  videoPaths?: readonly string[];
-  resolveAssetRef?: (localPath: string, kind: "image" | "video") => ProviderAssetRef;
-  fallbackSeedTitle: string;
-  signal?: AbortSignal;
-}): Promise<{ title: string; modelName: string }> {
-  const imagePaths = [...(input.imagePaths ?? [])];
-  const videoPaths = [...(input.videoPaths ?? [])];
-  const hasMedia = imagePaths.length > 0 || videoPaths.length > 0;
-  const resolveAsset =
-    input.resolveAssetRef ??
-    ((localPath: string, kind: "image" | "video"): ProviderAssetRef => ({
-      id: localPath,
-      mimeType: kind === "image" ? "image/png" : "video/mp4",
-    }));
-  const content: ProviderUserContentPart[] = [
-    { type: "text", text: buildSessionTitlePrompt(input.userText, { hasMedia }) },
-  ];
-  for (const imagePath of imagePaths) {
-    const ref = resolveAsset(imagePath, "image");
-    content.push({
-      type: "image",
-      asset: ref,
-      ...(ref.mimeType ? { mimeType: ref.mimeType } : {}),
-    });
-  }
-  for (const videoPath of videoPaths) {
-    const ref = resolveAsset(videoPath, "video");
-    content.push({
-      type: "video",
-      asset: ref,
-      ...(ref.mimeType ? { mimeType: ref.mimeType } : {}),
-    });
-  }
-
-  const response = await input.jsonSchema.generate({
-    purpose: "utility",
-    model: { name: input.modelName, profile: input.profile },
-    system: [buildSpiritCoreHostPrompt(input.modelName, input.providerDisplayName)],
-    messages: [{ role: "user", content }],
-    schemaName: "session_title",
-    schema: SESSION_TITLE_JSON_SCHEMA,
-    signal: input.signal ?? new AbortController().signal,
-  });
-
-  const rawTitle =
-    typeof response.value === "object" &&
-    response.value !== null &&
-    typeof (response.value as { title?: unknown }).title === "string"
-      ? (response.value as { title: string }).title
-      : "";
-
-  return {
-    title: normalizeGeneratedSessionTitle(rawTitle, input.fallbackSeedTitle),
-    modelName: input.modelName,
-  };
 }
 
 function modelRefSupportsMedia(

@@ -2,7 +2,6 @@ import { existsSync } from "node:fs";
 import { lstat, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import path from "node:path";
-export type { HostToolRequestMetadata } from "@spiritagent/api/tools";
 
 export type HostFileChangeKind = "create_file" | "edit_file" | "delete_file";
 

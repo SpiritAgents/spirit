@@ -84,7 +84,6 @@ export interface SessionTurnOrchestratorContext {
   requireRuntime(): DesktopHostRuntime;
   requireState(): { workspaceRoot: string };
   requireConfig(): import("./storage.js").DesktopConfigFile;
-  resolveApiKeyForConfigModel(model: import("../types.js").ModelRef): Promise<string | undefined>;
   resolveModelCapabilities?(ref: import("../types.js").ModelRef): readonly string[] | undefined;
   activeBundle(): SessionBundle;
   allBundles(): Iterable<SessionBundle>;

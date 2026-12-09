@@ -26,7 +26,6 @@ import {
 } from "../lib/composer-direct-media.js";
 
 import type { DesktopToolRequest } from "./contracts.js";
-import type { DirectMediaTool as HostDirectMediaTool } from "./model-config.js";
 import { deriveSessionTitleFallbackSeed } from "../session-title.js";
 import { DRAFT_SESSION_DISPLAY_NAME, type SessionBundle } from "./session-bundle.js";
 import { updateDaemonSession } from "./daemon-sessions.js";
@@ -40,7 +39,7 @@ import { flattenProviders, resolveModelProfile } from "./model-config-access.js"
 
 export interface DirectMediaTurnInput {
   bundle: SessionBundle;
-  toolName: HostDirectMediaTool;
+  toolName: DirectMediaTool;
   prompt: string;
   userMessageId: number;
   referenceImagePaths?: string[];
@@ -348,16 +347,6 @@ async function finishDirectMediaTurn(
     input.bundle.directMediaTurnInFlight = false;
     input.bundle.currentTurnSkills = [];
   }
-}
-
-/** Runs a full direct-media turn synchronously. */
-export async function executeDirectMediaTurn(
-  ctx: SessionTurnOrchestratorContext,
-  input: DirectMediaTurnInput,
-): Promise<void> {
-  const toolCallId = randomUUID();
-  const request = beginDirectMediaTurn(ctx, { ...input, toolCallId });
-  await finishDirectMediaTurn(ctx, input, toolCallId, request);
 }
 
 /**

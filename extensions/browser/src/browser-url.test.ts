@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { isHttpUrl, normalizeBrowserUrl, toLocalHostUrl } from "./browser-url.js";
+import { normalizeBrowserUrl, toLocalHostUrl } from "./browser-url.js";
 
 test("normalizeBrowserUrl expands ports and bare hostnames and rejects unsafe schemes", () => {
   assert.equal(toLocalHostUrl(3000), "http://127.0.0.1:3000");
@@ -13,6 +13,4 @@ test("normalizeBrowserUrl expands ports and bare hostnames and rejects unsafe sc
   assert.equal(normalizeBrowserUrl("javascript:alert(1)"), null);
   assert.equal(normalizeBrowserUrl("file:///etc/passwd"), null);
   assert.equal(normalizeBrowserUrl("   "), null);
-  assert.equal(isHttpUrl("https://example.com"), true);
-  assert.equal(isHttpUrl("ftp://example.com"), false);
 });

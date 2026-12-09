@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import { sanitize } from "hast-util-sanitize";
 
-import { streamdownSanitizeSchema } from "../../src/lib/markdown-streamdown-plugins.ts";
+import { streamdownSanitizeSchema } from "@spiritagent/ui/rendering/markdown-streamdown-plugins";
 
 test("streamdown sanitize schema keeps spirit img src", () => {
   const ref = `${product.urlProtocol}://generated/image/1780701216913-a51ab479-f44c-4efc-86f8-a0a2fe4f85e7.png`;

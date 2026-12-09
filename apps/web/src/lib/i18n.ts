@@ -17,17 +17,11 @@ import {
 import { flushDesktopRendererStorage } from "./desktop-renderer-storage";
 
 export {
-  FALLBACK_LANGUAGE,
   LANGUAGE_PREFERENCE_OPTIONS,
   LOCALE_LABEL_KEYS,
   SYSTEM_LANGUAGE,
-  VALID_LANGUAGES,
-  detectSystemLanguage,
   isLanguagePreference,
-  isValidLanguage,
-  resolveUiLocalePreference,
 } from "@spiritagent/i18n/ui-locale";
-export type { LanguagePreference, ValidLanguage } from "@spiritagent/i18n/ui-locale";
 
 export const LANGUAGE_STORAGE_KEY = "spirit-desktop-language" as const;
 

@@ -24,10 +24,6 @@
       "types": "./dist/ui-locale.d.ts",
       "default": "./dist/ui-locale.js"
     },
-    "./cli-resources": {
-      "types": "./dist/cli-resources.d.ts",
-      "default": "./dist/cli-resources.js"
-    },
     "./cjk-interpolation": {
       "types": "./dist/cjk-interpolation.d.ts",
       "default": "./dist/cjk-interpolation.js"

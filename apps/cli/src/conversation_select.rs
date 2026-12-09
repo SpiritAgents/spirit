@@ -1,7 +1,6 @@
 //! Conversation area wrapping, selection normalization, and slicing by "display column" — using ratatui's public API (WordWrapper).
 
 use ratatui::{
-    layout::Alignment,
     style::{Modifier, Style},
     text::{Line, Span, StyledGrapheme},
 };
@@ -193,14 +192,9 @@ pub fn flatten_wrapped_history(
     let mut row = 0usize;
 
     for line in logical_lines {
-        let alignment = line.alignment.unwrap_or(Alignment::Left);
         let graphemes = line.styled_graphemes(Style::default()).collect::<Vec<_>>();
         let indent = build_hanging_indent(&graphemes);
-        let mut composer = WordWrapper::new(
-            std::iter::once((graphemes.into_iter(), alignment)),
-            width,
-            false,
-        );
+        let mut composer = WordWrapper::new(std::iter::once(graphemes.into_iter()), width, false);
         let mut visual_index = 0usize;
 
         while let Some(wl) = composer.next_line() {

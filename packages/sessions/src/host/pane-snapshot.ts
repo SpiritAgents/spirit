@@ -4,7 +4,6 @@ import type { DesktopConversationSnapshotView } from "./conversation-snapshot.js
 import type { SessionBundle } from "./session-bundle.js";
 
 import type {
-  ActiveSessionSnapshot,
   ConversationSnapshot,
   DesktopGitSnapshot,
   DesktopWorkspaceBinding,
@@ -108,10 +107,4 @@ export function buildPaneSessionSlice(input: {
       ? { activeModel: input.paneModel.activeModel }
       : {}),
   };
-}
-
-export function resolvePaneActiveSession(
-  slice: PaneSessionSlice,
-): ActiveSessionSnapshot | undefined {
-  return slice.activeSession;
 }

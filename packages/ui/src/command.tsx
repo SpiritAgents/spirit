@@ -6,7 +6,6 @@ import { Command as CommandPrimitive } from "cmdk";
 import type { ComponentProps } from "react";
 
 import { Button } from "./button.js";
-import { DESKTOP_OVERLAY_MENU_SEPARATOR } from "./chrome.js";
 import { cn } from "./cn.js";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./dialog.js";
 
@@ -137,19 +136,6 @@ export function CommandGroup({
   );
 }
 
-export function CommandSeparator({
-  className,
-  ...props
-}: ComponentProps<typeof CommandPrimitive.Separator>) {
-  return (
-    <CommandPrimitive.Separator
-      data-slot="command-separator"
-      className={cn(DESKTOP_OVERLAY_MENU_SEPARATOR, className)}
-      {...props}
-    />
-  );
-}
-
 export function CommandItem({
   className,
   children,
@@ -170,18 +156,5 @@ export function CommandItem({
         strokeWidth={1.75}
       />
     </CommandPrimitive.Item>
-  );
-}
-
-export function CommandShortcut({ className, ...props }: ComponentProps<"span">) {
-  return (
-    <span
-      data-slot="command-shortcut"
-      className={cn(
-        "ml-auto text-xs tracking-widest text-muted-foreground group-data-selected/command-item:text-foreground",
-        className,
-      )}
-      {...props}
-    />
   );
 }

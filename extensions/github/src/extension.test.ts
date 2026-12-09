@@ -5,11 +5,8 @@ import type {
   SpiritDesktopActionContext,
   SpiritDesktopViewSession,
 } from "@spiritagent/extension-toolkit/desktop-ui";
-import {
-  createGitHubExtension,
-  GITHUB_CREDENTIAL_SLOT,
-  type GitHubAuthorizationState,
-} from "./extension.js";
+import { GITHUB_CREDENTIAL_SLOT } from "./credentials.js";
+import { createGitHubExtension, type GitHubAuthorizationState } from "./extension.js";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;

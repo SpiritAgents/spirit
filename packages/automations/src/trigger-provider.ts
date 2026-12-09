@@ -142,16 +142,3 @@ export function extensionAutomationTriggerKind(
 ): string {
   return `extension:${sourceId}/${extensionName}/${contributionId}`;
 }
-
-export function isAutomationTriggerKind(value: string): boolean {
-  return value.startsWith("extension:");
-}
-
-export function assertAutomationTriggerJsonObject(
-  value: unknown,
-  fieldName: string,
-): asserts value is JsonObject {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`${fieldName} must be an object.`);
-  }
-}

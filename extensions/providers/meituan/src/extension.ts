@@ -10,12 +10,10 @@ import {
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 
-import { fetchMeituanJson, listMeituanCatalog, parseMeituanModelDetailPayload } from "./catalog.js";
+import { fetchMeituanJson, listMeituanCatalog } from "./catalog.js";
 
 export const MEITUAN_PROVIDER_ID = "meituan";
 export const DEFAULT_MEITUAN_OPENAI_BASE_URL = "https://api.longcat.chat/openai/v1";
-
-export { parseMeituanModelDetailPayload };
 
 export interface MeituanProviderConfig {
   baseUrl: string;

@@ -300,11 +300,8 @@
     "copyrightLine": "© {{year}} {{product.name}}. Agent IA open source."
   },
   "docs": {
-    "title": "Documentation",
     "metaTitle": "Documentation {{product.name}}",
     "metaDescription": "Installez {{product.name}}, connectez un fournisseur avec votre propre clé, et exécutez le même agent sur Desktop et CLI.",
-    "comingSoon": "Bientôt disponible.",
-    "sectionAria": "Documentation",
     "search": "Rechercher",
     "searchPlaceholder": "Rechercher dans la documentation",
     "searchNoResults": "Aucun résultat",

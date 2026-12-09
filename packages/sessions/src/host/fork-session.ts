@@ -13,9 +13,7 @@ import {
 
 export {
   deriveForkedSessionDisplayName,
-  findLastForkableAssistantMessageId,
   resolveForkAnchorIndex,
-  sanitizeTruncatedMessagesForFork,
   truncateMessagesThroughIndex,
 } from "../lib/fork-session-utils.js";
 

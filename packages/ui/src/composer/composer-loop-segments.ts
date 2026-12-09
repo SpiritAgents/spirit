@@ -190,7 +190,3 @@ export function ensureLoopChipTypingTail(segs: RichSegment[]): RichSegment[] {
   }
   return mergeAdjacentTextSegments([...merged.slice(0, afterIndex), ...tailAfterLoopChip(rest)]);
 }
-
-export function emptySegmentsWithOptionalLoop(loopEnabled: boolean): RichSegment[] {
-  return loopEnabled ? insertLoopSegment(emptySegments()).segments : emptySegments();
-}

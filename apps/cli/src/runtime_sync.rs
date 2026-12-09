@@ -478,15 +478,11 @@ impl RuntimeSyncState {
     }
 
     pub(crate) fn apply_snapshot(&mut self, snapshot: BridgeRuntimeSnapshot) {
-        self.session.clear_pending_user_turn();
         self.session.clear_pending_images();
         self.session.clear_pending_mcp_resources();
         self.session.set_loop_enabled(snapshot.loop_enabled);
         self.session
             .set_approval_level(snapshot.approval_level.as_str());
-        if let Some(turn) = snapshot.pending_user_turn {
-            self.session.set_pending_user_turn(turn);
-        }
         for path in snapshot.pending_image_paths {
             self.session.add_pending_image(path);
         }

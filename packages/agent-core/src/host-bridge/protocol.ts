@@ -1,19 +1,11 @@
-import type { AskQuestionsResult, JsonValue, LlmMessage } from "../ports.js";
+import type { JsonValue } from "../ports.js";
 import type {
   PendingAssistantAux,
   PendingMcpResource,
-  RuntimeApprovalDecision,
-  RuntimeEvent,
   RuntimePendingApproval,
   RuntimePendingQuestions,
   RuntimeSubagentSessionSummary,
 } from "../runtime.js";
-import type {
-  LlmActiveSkill,
-  LlmEnabledRule,
-  LlmEnabledSkillCatalogEntry,
-  LlmPlanMetadata,
-} from "../llm-tool-agent.js";
 
 export interface JsonRpcRequest {
   jsonrpc: "2.0";
@@ -69,102 +61,4 @@ export interface BridgeRuntimeSnapshot {
   backgroundToolStatus?: string;
   backgroundTasks?: import("../background-tasks.js").BackgroundTaskRecord[];
   backgroundTaskNotifications?: import("../background-tasks.js").BackgroundTaskNotification[];
-}
-
-export interface DrainEventsResult {
-  /** Includes `tool-execution-output-chunk` while `shell` streams; CLI ignores, Desktop projects to UI. */
-  events: RuntimeEvent<JsonValue>[];
-  snapshot: BridgeRuntimeSnapshot;
-}
-
-export interface BridgeExportState {
-  apiMessages: JsonValue[];
-  requestTrace: JsonValue[];
-  systemPrompts: JsonValue;
-}
-
-export interface RuntimeInitParams {
-  history?: LlmMessage[];
-  enabledRules?: LlmEnabledRule[];
-  enabledSkillCatalog?: LlmEnabledSkillCatalogEntry[];
-  planMetadata?: LlmPlanMetadata;
-  loopEnabled?: boolean;
-  approvalLevel?: BridgeApprovalLevel;
-}
-
-export interface RuntimeSetApprovalLevelParams {
-  approvalLevel: BridgeApprovalLevel;
-}
-
-export interface RuntimeSetLlmClientVersionParams {
-  clientVersion: string;
-}
-
-export interface RuntimeSetLoopEnabledParams {
-  enabled: boolean;
-}
-
-export interface RuntimeSubmitUserTurnParams {
-  text: string;
-  explicitImages?: string[];
-}
-
-export interface RuntimeExportArchiveParams {
-  messages: Array<{ role: "user" | "assistant"; content: string }>;
-  assistantAux: Array<{
-    messageIndex: number;
-    thinking?: string;
-    compaction?: string;
-    finishTaskNotice?: string;
-  }>;
-}
-
-export interface RuntimeReplacePlanMetadataParams {
-  planMetadata: LlmPlanMetadata;
-}
-
-export interface RuntimeActivateSkillParams {
-  skill: LlmActiveSkill;
-}
-
-export interface RuntimeAddPendingImageParams {
-  path: string;
-}
-
-export interface RuntimeAttachMcpResourceParams {
-  server: string;
-  uri: string;
-}
-
-export interface RuntimeNamedMcpServerParams {
-  name: string;
-}
-
-export interface RuntimeApplyMcpPromptParams {
-  server: string;
-  prompt: string;
-  argsJson?: string;
-  userMessage?: string;
-}
-
-export interface RuntimeRespondToPendingApprovalParams {
-  decision: RuntimeApprovalDecision;
-}
-
-export interface RuntimeSubagentSessionParams {
-  sessionId: string;
-}
-
-export interface RuntimeRespondToPendingQuestionsParams {
-  result: AskQuestionsResult;
-}
-
-export interface RuntimeStartManualToolCommandParams {
-  message: string;
-}
-
-export interface RuntimeStartManualMcpToolParams {
-  server: string;
-  tool: string;
-  argsJson?: string;
 }

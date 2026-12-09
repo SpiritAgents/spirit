@@ -297,11 +297,8 @@
     "copyrightLine": "© {{year}} {{product.name}}. ИИ-агент с открытым исходным кодом."
   },
   "docs": {
-    "title": "Документация",
     "metaTitle": "Документация {{product.name}}",
     "metaDescription": "Установите {{product.name}}, подключите провайдера со своим ключом и запустите того же агента на Desktop и CLI.",
-    "comingSoon": "Скоро.",
-    "sectionAria": "Документация",
     "search": "Поиск",
     "searchPlaceholder": "Поиск по документации",
     "searchNoResults": "Ничего не найдено",

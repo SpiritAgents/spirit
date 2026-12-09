@@ -11,20 +11,14 @@ import {
   canonicalizeWorkspaceRoot,
   clearWorkspaceCapabilityTrustSessionForTests,
   findPermanentWorkspaceCapabilityTrust,
-  findPermanentWorkspaceCapabilityTrustSync,
   hasSessionCapabilityAllow,
   hasSessionCapabilityDeny,
   loadWorkspaceCapabilityTrustStore,
-  loadWorkspaceCapabilityTrustStoreSync,
   persistPermanentWorkspaceCapabilityTrust,
-  rememberSessionCapabilityAllow,
-  rememberSessionCapabilityDeny,
   saveWorkspaceCapabilityTrustStore,
-  WORKSPACE_CAPABILITY_TRUST_FILE,
   WORKSPACE_CAPABILITY_TRUST_VERSION,
   workspaceCapabilityTrustPath,
   type WorkspaceCapabilityTrustRecord,
-  type WorkspaceCapabilityTrustStoreFile,
 } from "@spiritagent/config/workspace-trust";
 
 import type { LoadedHooksConfig } from "./loader.js";
@@ -35,11 +29,7 @@ import type {
 } from "@spiritagent/api/workspace-trust";
 
 export type {
-  WorkspaceCapabilityKind,
   WorkspaceCapabilityTrustDecision,
-  WorkspaceCapabilityTrustRequest,
-  WorkspaceHookTrustListEntry,
-  WorkspaceMcpTrustListEntry,
   WorkspaceTaskTrustListEntry,
 } from "@spiritagent/api/workspace-trust";
 
@@ -48,20 +38,14 @@ export {
   canonicalizeWorkspaceRoot,
   clearWorkspaceCapabilityTrustSessionForTests,
   findPermanentWorkspaceCapabilityTrust,
-  findPermanentWorkspaceCapabilityTrustSync,
   hasSessionCapabilityAllow,
   hasSessionCapabilityDeny,
   loadWorkspaceCapabilityTrustStore,
-  loadWorkspaceCapabilityTrustStoreSync,
   persistPermanentWorkspaceCapabilityTrust,
-  rememberSessionCapabilityAllow,
-  rememberSessionCapabilityDeny,
   saveWorkspaceCapabilityTrustStore,
-  WORKSPACE_CAPABILITY_TRUST_FILE,
   WORKSPACE_CAPABILITY_TRUST_VERSION,
   workspaceCapabilityTrustPath,
   type WorkspaceCapabilityTrustRecord,
-  type WorkspaceCapabilityTrustStoreFile,
 };
 
 export type RequestWorkspaceCapabilityTrust = (
@@ -134,35 +118,8 @@ export async function findPermanentWorkspaceHooksTrust(
   return findPermanentWorkspaceCapabilityTrust(spiritDataDir, "hooks", workspaceRoot);
 }
 
-export async function persistPermanentWorkspaceHooksTrust(
-  spiritDataDir: string,
-  workspaceRoot: string,
-  contentHash: string,
-): Promise<void> {
-  return persistPermanentWorkspaceCapabilityTrust(
-    spiritDataDir,
-    "hooks",
-    workspaceRoot,
-    contentHash,
-  );
-}
-
-export function rememberSessionWorkspaceHooksAllow(
-  workspaceRoot: string,
-  contentHash: string,
-): void {
-  rememberSessionCapabilityAllow("hooks", workspaceRoot, contentHash);
-}
-
 export function hasSessionWorkspaceHooksAllow(workspaceRoot: string, contentHash: string): boolean {
   return hasSessionCapabilityAllow("hooks", workspaceRoot, contentHash);
-}
-
-export function rememberSessionWorkspaceHooksDeny(
-  workspaceRoot: string,
-  contentHash: string,
-): void {
-  rememberSessionCapabilityDeny("hooks", workspaceRoot, contentHash);
 }
 
 export type WorkspaceHooksTrustGateResult =
@@ -211,15 +168,6 @@ export async function evaluateWorkspaceHooksTrustGate(options: {
       hooks,
     },
   };
-}
-
-export async function applyWorkspaceTasksTrustDecision(options: {
-  spiritDataDir: string;
-  workspaceRoot: string;
-  contentHash: string;
-  decision: WorkspaceCapabilityTrustDecision;
-}): Promise<"allow" | "deny"> {
-  return applyWorkspaceCapabilityTrustDecision({ ...options, kind: "tasks" });
 }
 
 export function filterDefinitionsByWorkspaceTrust(

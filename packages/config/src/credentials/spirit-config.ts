@@ -1,10 +1,6 @@
 import { join } from "node:path";
 
-import { SpiritConfigSchemaError } from "../config.js";
-
-export { SpiritConfigSchemaError };
-export { loadSpiritConfig, saveSpiritConfig } from "../config.js";
-export { resolveSpiritDataDir } from "../data-paths.js";
+export { loadSpiritConfig } from "../config.js";
 
 const CONFIG_FILE_NAME = "config.json";
 

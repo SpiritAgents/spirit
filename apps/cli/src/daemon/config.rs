@@ -130,11 +130,31 @@ pub(crate) fn transport_config_will_change(stored_config: &AppConfig, config: &A
 #[cfg(test)]
 mod tests {
     use super::transport_config_will_change;
-    use crate::model_registry::{ModelRef, make_test_app_config_with_models};
+    use crate::model_registry::{AppConfig, ModelEntry, ModelRef, ProviderEntry};
     use serde_json::{Map, json};
 
-    fn base_config() -> crate::model_registry::AppConfig {
-        make_test_app_config_with_models("acme", &["acme-1", "acme-2"], "acme-1")
+    fn base_config() -> AppConfig {
+        AppConfig {
+            providers: vec![ProviderEntry {
+                id: "acme".to_string(),
+                extension_id: Some("built-in/acme".to_string()),
+                provider: Some("acme".to_string()),
+                config: Some(Map::new()),
+                models: ["acme-1", "acme-2"]
+                    .iter()
+                    .map(|name| ModelEntry {
+                        name: (*name).to_string(),
+                        ..ModelEntry::default()
+                    })
+                    .collect(),
+                ..ProviderEntry::default()
+            }],
+            active_model: ModelRef {
+                provider_id: "acme".to_string(),
+                name: "acme-1".to_string(),
+            },
+            ..AppConfig::default()
+        }
     }
 
     #[test]
@@ -160,14 +180,18 @@ mod tests {
         assert!(transport_config_will_change(&stored, &next));
 
         let mut next = stored.clone();
-        next.find_provider_entry_mut("acme")
+        next.providers
+            .iter_mut()
+            .find(|provider| provider.id == "acme")
             .expect("provider")
             .models[0]
             .effort = Some("low".to_string());
         assert!(transport_config_will_change(&stored, &next));
 
         let mut next = stored.clone();
-        next.find_provider_entry_mut("acme")
+        next.providers
+            .iter_mut()
+            .find(|provider| provider.id == "acme")
             .expect("provider")
             .config = Some(Map::from_iter([("storedState".to_string(), json!(true))]));
         assert!(transport_config_will_change(&stored, &next));

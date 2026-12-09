@@ -88,10 +88,6 @@ export interface DelayRequest {
   task_id?: string;
 }
 
-export interface StopTaskRequest {
-  task_id: string;
-}
-
 export function isBackgroundTaskTerminal(status: BackgroundTaskStatus): boolean {
   return (
     status === "completed" ||

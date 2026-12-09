@@ -416,15 +416,6 @@ test("marketplace source RPCs add, list, catalog, detail, install, update, remov
         [`${added.id}/extension-alpha`, `${added.id}/extension-beta`],
       );
 
-      // detail
-      const detail = (await service.handle("host.getMarketplaceExtensionDetail", {
-        hostKind: "desktop",
-        sourceId: added.id,
-        name: "extension-alpha",
-      })) as { id: string; installed: boolean };
-      assert.equal(detail.id, `${added.id}/extension-alpha`);
-      assert.equal(detail.installed, false);
-
       // install
       const installed = (await service.handle("host.installMarketplaceExtension", {
         hostKind: "desktop",
@@ -434,24 +425,11 @@ test("marketplace source RPCs add, list, catalog, detail, install, update, remov
       assert.equal(installed.extension.id, `${added.id}/extension-alpha`);
       assert.ok(refreshed > 0);
 
-      // update check: no update yet
-      const noUpdate = (await service.handle("host.checkExtensionUpdate", {
-        hostKind: "desktop",
-        id: `${added.id}/extension-alpha`,
-      })) as { updateAvailable: boolean };
-      assert.equal(noUpdate.updateAvailable, false);
-
       // bump the registry version, then update
       await writeRegistryFixture(registryDir, "fixture-registry", [
         fixtureEntry("extension-alpha", "1.1.0"),
         fixtureEntry("extension-beta", "1.0.0"),
       ]);
-      const hasUpdate = (await service.handle("host.checkExtensionUpdate", {
-        hostKind: "desktop",
-        id: `${added.id}/extension-alpha`,
-      })) as { updateAvailable: boolean; version: string };
-      assert.equal(hasUpdate.updateAvailable, true);
-      assert.equal(hasUpdate.version, "1.1.0");
       const updated = (await service.handle("host.updateExtension", {
         hostKind: "desktop",
         id: `${added.id}/extension-alpha`,

@@ -4,7 +4,6 @@ import path from "node:path";
 
 import type { ProviderContributionSummaryDto } from "@spiritagent/api/types";
 import {
-  isConnectFormFieldVisible,
   validateProviderConfigAgainstSchema,
   type ConnectFormField,
   type ConnectFormText,
@@ -254,5 +253,3 @@ export function buildManualModelProfileOverride(
   }
   return override;
 }
-
-export { isConnectFormFieldVisible };

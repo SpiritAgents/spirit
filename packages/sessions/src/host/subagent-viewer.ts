@@ -22,7 +22,6 @@ import {
   ensureSubagentConversationProjection,
   syncSubagentConversationProjections,
 } from "./subagent-conversation-projection.js";
-import { isSubagentToolCallPending } from "./subagent-stream-sync.js";
 
 import { WORKTREE_BOOTSTRAP_TOOL_NAME } from "./worktree-bootstrap-card.js";
 
@@ -302,19 +301,6 @@ export function resolveSubagentViewerMessages(input: {
     messages: patchCompletedAssistantOutput(history, input.finalOutput),
     source: "history-parity",
   };
-}
-
-export function isSubagentViewerTargetPending(bundle: SessionBundle, toolCallId: string): boolean {
-  const trimmed = toolCallId.trim();
-  if (!trimmed) {
-    return false;
-  }
-
-  if (resolveSubagentSessionByToolCallId(bundle, trimmed)) {
-    return true;
-  }
-
-  return isSubagentToolCallPending(bundle.messageTimeline.toMessages(), trimmed);
 }
 
 export function buildSubagentViewerSnapshot(

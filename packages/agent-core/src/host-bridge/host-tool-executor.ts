@@ -228,10 +228,6 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     this.refreshMergedToolDefinitions();
   }
 
-  setPlanModeToolExposure(planMode: boolean): void {
-    this.setAgentModeToolExposure(planMode ? "plan" : "agent");
-  }
-
   setApprovalLevel(level: LazyToolGatewayApprovalLevel): void {
     this.approvalLevel = level;
   }

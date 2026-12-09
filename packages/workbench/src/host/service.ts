@@ -29,7 +29,6 @@ import {
   buildMcpCatalogSystemMessage,
   buildToolAgentHostPrompt,
   exportNeutralHistory,
-  type AssistantAuxArchiveEntry,
   type ChatArchive,
   type LlmExtensionSystemPrompt,
   type McpService,
@@ -181,7 +180,6 @@ import type {
   CheckoutPaneGitBranchRequest,
   PaneSessionSlice,
   SubmitGitChipRequest,
-  SubmitSkillSlashRequest,
   UpdateConfigRequest,
   WorkspaceExplorerListResult,
   WorkspaceFileReferenceSuggestionsResponse,
@@ -214,7 +212,6 @@ import {
   invokeExtensionActionCommand,
   setExtensionEnabledCommand,
   saveHookEntryCommand,
-  submitSkillSlashCommand,
   updateExtensionCommand,
   updateExtensionSettingsCommand,
   type HostExtensionCommandContext,
@@ -256,7 +253,6 @@ import {
 import {
   abortConversationCommand,
   abortConversationInContext,
-  applyDrainedRuntimeHostEvents,
   continueAssistantCompletionCommand,
   pollCommand,
   pumpSessionsCommand,
@@ -354,11 +350,7 @@ import {
   setSessionPinnedCommand,
   type SessionPinContext,
 } from "@spiritagent/sessions/host/session-pin";
-import {
-  finishSessionActivationCommand,
-  isBundleRuntimeFresh,
-  runtimeActivationSignature,
-} from "@spiritagent/sessions/host/runtime-lifecycle";
+import { runtimeActivationSignature } from "@spiritagent/sessions/host/runtime-lifecycle";
 import {
   startDreamCollectorIfNeeded as startDreamCollectorIfNeededFromService,
   startDreamCollectorMonitorIfNeeded as startDreamCollectorMonitorIfNeededFromService,
@@ -442,7 +434,6 @@ import {
 import {
   loadHostMetadata,
   modelSecretKeyPresence,
-  resolveApiKeyForConfigModel,
   createDesktopExtensionStateStore,
   loadConfig,
   saveConfig,
@@ -1130,11 +1121,8 @@ export class DesktopHostService {
       refreshRuntimeAfterExtensionMutation: () => this.refreshRuntimeAfterExtensionMutation(),
       persistCurrentSessionIfNeeded: () => this.persistCurrentSessionIfNeeded(),
       dispatchExtensionEvent: (event, options) => this.dispatchExtensionEvent(event, options),
-      requireEnabledSkillEntry: (skillName) => this.requireEnabledSkillEntry(skillName),
       submitUserTurnAfterInitialized: (text, options) =>
         this.submitUserTurnAfterInitialized(text, options),
-      appendInlineAssistantReply: (displayText, assistantText) =>
-        this.appendInlineAssistantReply(displayText, assistantText),
       setLastRuntimeError: (error) => {
         this.lastRuntimeError = error;
       },
@@ -1216,8 +1204,6 @@ export class DesktopHostService {
       requireRuntime: () => this.requireRuntime(),
       requireState: () => this.requireState(),
       requireConfig: () => this.requireState().config,
-      resolveApiKeyForConfigModel: (model) =>
-        resolveApiKeyForConfigModel(this.requireState().config, model),
       resolveModelCapabilities: (ref) =>
         this.providerModelProfilesByRef.get(modelRefKey(ref))?.capabilities,
       activeBundle: () => this.activeBundle(),
@@ -1812,10 +1798,6 @@ export class DesktopHostService {
     };
   }
 
-  publishSnapshot(): void {
-    this.emitLiveSnapshotUpdate();
-  }
-
   async refreshRemoteControlConfig(): Promise<void> {
     if (!this.state) return;
     const config = await loadConfig();
@@ -1999,16 +1981,6 @@ export class DesktopHostService {
     return response;
   }
 
-  async providerUpdateInstance(
-    request: import("@spiritagent/api/types").ProviderUpdateInstanceRequest,
-  ): Promise<import("@spiritagent/api/types").ProviderUpdateInstanceResponse> {
-    const response = await this.callDaemonProviderRpc<
-      import("@spiritagent/api/types").ProviderUpdateInstanceResponse
-    >("provider.updateInstance", request);
-    await this.syncAfterProviderMutation();
-    return response;
-  }
-
   async providerDisconnect(
     request: import("@spiritagent/api/types").ProviderDisconnectRequest,
   ): Promise<import("@spiritagent/api/types").ProviderDisconnectResponse> {
@@ -2019,13 +1991,7 @@ export class DesktopHostService {
     return response;
   }
 
-  async providerTestConnection(
-    request: import("@spiritagent/api/types").ProviderTestConnectionRequest,
-  ): Promise<import("@spiritagent/api/types").ProviderTestConnectionResponse> {
-    return this.callDaemonProviderRpc("provider.testConnection", request);
-  }
-
-  async providerModelsList(
+  private async providerModelsList(
     request: import("@spiritagent/api/types").ProviderModelsListRequest,
   ): Promise<import("@spiritagent/api/types").ProviderModelsListResponse> {
     const response = await this.callDaemonProviderRpc<
@@ -2051,16 +2017,6 @@ export class DesktopHostService {
     const response = await this.callDaemonProviderRpc<
       import("@spiritagent/api/types").ProviderModelsAddResponse
     >("provider.models.add", request);
-    await this.syncAfterProviderMutation();
-    return response;
-  }
-
-  async providerModelsRemove(
-    request: import("@spiritagent/api/types").ProviderModelsRemoveRequest,
-  ): Promise<import("@spiritagent/api/types").ProviderModelsRemoveResponse> {
-    const response = await this.callDaemonProviderRpc<
-      import("@spiritagent/api/types").ProviderModelsRemoveResponse
-    >("provider.models.remove", request);
     await this.syncAfterProviderMutation();
     return response;
   }
@@ -2105,25 +2061,13 @@ export class DesktopHostService {
     return this.callDaemonProviderRpc("provider.auth.cancel", request);
   }
 
-  async providerMediaGenerateImage(
-    request: import("@spiritagent/api/types").ProviderMediaGenerateImageRequest,
-  ): Promise<import("@spiritagent/api/types").ProviderMediaGenerateImageResponse> {
-    return this.callDaemonProviderRpc("provider.media.generateImage", request);
-  }
-
-  async providerMediaGenerateVideo(
-    request: import("@spiritagent/api/types").ProviderMediaGenerateVideoRequest,
-  ): Promise<import("@spiritagent/api/types").ProviderMediaGenerateVideoResponse> {
-    return this.callDaemonProviderRpc("provider.media.generateVideo", request);
-  }
-
-  async providerCodeCompletionRequest(
+  private async providerCodeCompletionRequest(
     request: import("@spiritagent/api/types").ProviderCodeCompletionRpcRequest,
   ): Promise<CodeCompletionResponse> {
     return this.callDaemonProviderRpc("provider.codeCompletion.request", request);
   }
 
-  async providerWorktreeGenerateNames(
+  private async providerWorktreeGenerateNames(
     request: import("@spiritagent/api/types").ProviderWorktreeGenerateNamesRequest,
   ): Promise<import("@spiritagent/api/types").ProviderWorktreeGenerateNamesResponse> {
     return this.callDaemonProviderRpc("provider.worktree.generateNames", request);
@@ -2356,10 +2300,6 @@ export class DesktopHostService {
 
   async deleteSkill(request: DeleteSkillRequest): Promise<DesktopSnapshot> {
     return deleteSkillCommand(this.extensionCommandContext(), request);
-  }
-
-  async submitSkillSlash(request: SubmitSkillSlashRequest): Promise<DesktopSnapshot> {
-    return submitSkillSlashCommand(this.extensionCommandContext(), request);
   }
 
   async submitGitChip(request: SubmitGitChipRequest): Promise<DesktopSnapshot> {
@@ -2948,13 +2888,6 @@ export class DesktopHostService {
 
   private clearSubagentViewerTarget(): void {
     this.subagentViewerTargetToolCallId = null;
-  }
-
-  private applyDrainedRuntimeHostEvents(
-    bundle: SessionBundle,
-    drained: RuntimeEvent<DesktopToolRequest>[],
-  ): void {
-    applyDrainedRuntimeHostEvents(this.sessionTurnContext(), bundle, drained);
   }
 
   private async tickSession(
@@ -3970,11 +3903,6 @@ export class DesktopHostService {
     });
   }
 
-  async resetCodeCompletionJournal(): Promise<void> {
-    const state = this.requireState();
-    this.codeCompletionJournalsByWorkspaceRoot.get(state.workspaceRoot)?.clear();
-  }
-
   async primeWorkspaceFileReferenceIndex(): Promise<void> {
     return primeWorkspaceFileReferenceIndexCommand(this.workspaceGitCommandContext());
   }
@@ -4194,15 +4122,6 @@ export class DesktopHostService {
 
   private runtimeActivationSignature(bundle: SessionBundle): string {
     return runtimeActivationSignature(this.sessionActivationContext(), bundle);
-  }
-
-  private isBundleRuntimeFresh(bundle: SessionBundle): boolean {
-    return isBundleRuntimeFresh(this.sessionActivationContext(), bundle);
-  }
-
-  /** After registry switch: wire runtime for new loads, resume in-flight runs without resetting timeline. */
-  private async finishSessionActivation(bundle: SessionBundle): Promise<void> {
-    return finishSessionActivationCommand(this.sessionActivationContext(), bundle);
   }
 
   async invoke(command: HostCommandName, payload?: unknown): Promise<unknown> {
@@ -5400,21 +5319,6 @@ export class DesktopHostService {
     }
   }
 
-  private flushRuntimeHostEventsForBundle(bundle: SessionBundle): void {
-    const runtime = bundle.runtime;
-    if (!runtime) {
-      return;
-    }
-    const changed = applyDrainedRuntimeHostEvents(
-      this.sessionTurnContext(),
-      bundle,
-      runtime.drainEvents(),
-    );
-    if (changed) {
-      this.emitLiveSnapshotUpdate();
-    }
-  }
-
   /** Makes a new empty session usable: no todos yet, and a tool executor for its workspace. */
   private async prepareNewSessionBundle(bundle: SessionBundle): Promise<void> {
     cancelTodoClearingFromService(this.sessionTodosContext(), bundle.id);
@@ -6326,14 +6230,6 @@ export class DesktopHostService {
     this.notifySessionListUpdated();
   }
 
-  private archiveMessages(): Array<{ role: "user" | "assistant"; content: string }> {
-    return buildArchiveMessagesFromConversation(this.desktopMessages());
-  }
-
-  private archiveAssistantAux(): AssistantAuxArchiveEntry[] {
-    return buildArchiveAssistantAuxFromConversation(this.desktopMessages());
-  }
-
   private desktopMessages(): ConversationMessageSnapshot[] {
     return this.activeBundle().messageTimeline.toMessages();
   }
@@ -6796,10 +6692,6 @@ export async function invokeDesktopHostCommand(
   payload?: unknown,
 ): Promise<unknown> {
   return getDesktopHostService().invoke(command, payload);
-}
-
-export function publishDesktopSnapshot(): void {
-  getDesktopHostService().publishSnapshot();
 }
 
 export function setDesktopMcpAppSandboxUrlProvider(

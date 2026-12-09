@@ -195,12 +195,7 @@ import {
   subscribeDesktopRemoteControl,
 } from "@spiritagent/sessions/host/remote-control-client";
 import { diffLiveSnapshots } from "../src/lib/live-update.js";
-import {
-  type ApplicationMenuSection,
-  popupApplicationMenuSection,
-  rememberEditCommandState,
-  setDesktopApplicationMenu,
-} from "./application-menu.js";
+import { rememberEditCommandState, setDesktopApplicationMenu } from "./application-menu.js";
 import { resolveDesktopWebHostFromEnv } from "@spiritagent/http/http-host";
 import { stopWorkbenchChild, type WorkbenchChildState } from "./workbench-child.js";
 
@@ -1742,18 +1737,6 @@ if (gotSpiritSingleInstanceLock) {
 
         await copyFile(sourcePath, saveResult.filePath);
         return true;
-      },
-    );
-
-    trustedIpc.handle(
-      "desktop:application-menu-popup",
-      (event, payload: { section: ApplicationMenuSection; clientX: number; clientY: number }) => {
-        const win = BrowserWindow.fromWebContents(event.sender);
-        if (!win) {
-          return;
-        }
-
-        popupApplicationMenuSection(win, payload.section, payload.clientX, payload.clientY);
       },
     );
 

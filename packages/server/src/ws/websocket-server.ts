@@ -143,12 +143,6 @@ export class WebSocketProtocolError extends Error {
   }
 }
 
-export interface WebSocketConnectionEvents {
-  message: (data: string | Buffer) => void;
-  close: (code: number, reason: string) => void;
-  error: (err: Error) => void;
-}
-
 /**
  * One upgraded WebSocket connection. Text messages arrive as strings;
  * binary as Buffers. Fragmented messages are reassembled.

@@ -1,7 +1,6 @@
 import path from "node:path";
 
 import { resolveDesktopAgentMode } from "@spiritagent/ui/composer";
-import { clearCodeCompletionStateForWorkspace } from "@spiritagent/code-completion/commands";
 import type { PlanSnapshot } from "@spiritagent/api/types";
 import {
   discoverWorkspaceRoot,
@@ -212,11 +211,7 @@ export async function ensureInitializedCommand(
     ctx.setLastRuntimeError("");
     ctx.setToolExecutor(undefined);
     if (previousWorkspaceRoot) {
-      if (ctx.clearCodeCompletionState) {
-        ctx.clearCodeCompletionState(previousWorkspaceRoot);
-      } else {
-        clearCodeCompletionStateForWorkspace(previousWorkspaceRoot);
-      }
+      ctx.clearCodeCompletionState?.(previousWorkspaceRoot);
     }
     ctx.sessionRegistry().clearForWorkspaceSwitch(workspaceRoot);
     ctx.resetStreamingPlacementState(true);

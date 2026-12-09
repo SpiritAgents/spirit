@@ -3,7 +3,6 @@ import type { JsonObject } from "@spiritagent/provider";
 export const SILICONFLOW_INTL_BASE_URL = "https://api.siliconflow.com/v1";
 export const SILICONFLOW_CN_BASE_URL = "https://api.siliconflow.cn/v1";
 
-export type SiliconFlowSite = "intl" | "cn";
 export type SiliconFlowProtocol = "chat-completions" | "messages";
 
 export function normalizeSiliconFlowProtocol(protocol: string | undefined): SiliconFlowProtocol {

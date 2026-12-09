@@ -180,11 +180,6 @@ impl TuiShell {
         self.conversation.clear_selection();
     }
 
-    /// `column`, `row`: crossterm terminal coordinates (same as ratatui).
-    pub fn conversation_pointer_from_mouse(&self, column: u16, row: u16) -> Option<(usize, usize)> {
-        self.conversation.pointer_from_mouse(column, row)
-    }
-
     pub fn conversation_left_down(&mut self, column: u16, row: u16) {
         self.conversation.left_down(column, row);
     }

@@ -7,7 +7,6 @@ import { test } from "vitest";
 import {
   HookConfigError,
   emptyHooksConfigFile,
-  mergeHooksConfigFiles,
   parseHooksConfigFile,
   resolveHookCommandPath,
   resolveMergedHookDefinitions,
@@ -32,19 +31,6 @@ test("parseHooksConfigFile rejects unknown events", () => {
         hooks: { unknownEvent: [{ command: "x.sh" }] },
       }),
     HookConfigError,
-  );
-});
-
-test("mergeHooksConfigFiles concatenates user then workspace", () => {
-  const user = emptyHooksConfigFile();
-  user.hooks.preToolUse = [{ command: "user.sh" }];
-  const workspace = emptyHooksConfigFile();
-  workspace.hooks.preToolUse = [{ command: "workspace.sh" }];
-
-  const merged = mergeHooksConfigFiles(user, workspace);
-  assert.deepEqual(
-    merged.hooks.preToolUse?.map((entry) => entry.command),
-    ["user.sh", "workspace.sh"],
   );
 });
 

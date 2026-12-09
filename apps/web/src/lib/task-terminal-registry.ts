@@ -72,10 +72,6 @@ export function shouldConfirmTaskTabClose(
   return entry?.running === true && entry.promptOnClose === true;
 }
 
-export function listTaskTerminals(): [string, TaskTerminalRegistration][] {
-  return [...registrations.entries()];
-}
-
 // A task tab registers its session from a React effect after the run host has already
 // updated the tab state, so the host polls briefly for the registration to appear. The
 // timeout only fires when the tab never mounted (closed instantly, or no pty bridge).

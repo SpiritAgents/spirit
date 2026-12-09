@@ -9,7 +9,7 @@ import {
 import {
   preserveLocalMarkdownUrlsBeforeHarden,
   restoreLocalMarkdownUrlsAfterHarden,
-} from "../../src/lib/markdown-harden-local-urls.ts";
+} from "@spiritagent/ui/rendering/markdown-harden-local-urls";
 
 test("isMarkdownLocalPathUrl accepts bare relatives and filesystem paths", () => {
   assert.equal(isMarkdownLocalPathUrl("docs/README_zh-Hans-CN.md"), true);

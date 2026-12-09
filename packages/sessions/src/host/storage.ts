@@ -10,20 +10,17 @@ import {
   parseTranslucencyPreference,
   type TranslucencyPreference,
 } from "../lib/translucency.js";
-import { deleteKeyringPassword, getKeyringPassword, setKeyringPassword } from "./keyring-secret.js";
+import { getKeyringPassword, setKeyringPassword } from "./keyring-secret.js";
 import { configureLlmClientVersion } from "@spiritagent/agent-core";
 import { createConfigStore } from "@spiritagent/config";
 import {
   normalizeRemoteControlConfig,
   type RemoteControlConfig,
-  type RemoteControlDeviceRecord,
 } from "@spiritagent/remote-control";
-import { normalizeEffortToken } from "@spiritagent/provider";
 import {
   assertSpiritConfigSchemaVersion,
   emptyModelRef,
   findModelByRef,
-  findProviderEntry,
   listAllModelRefs,
   normalizeAgentsAttribution,
   parseModelRef,
@@ -40,40 +37,21 @@ import {
   type ExtensionStateStore,
 } from "@spiritagent/extensions/storage";
 import { providerInternalSlotAccount } from "@spiritagent/config/credentials";
-import { resolveProviderCredentialSlot } from "@spiritagent/config/provider-credentials";
 import {
   loadHostInstructionMetadata,
   type HostInstructionMetadataSummary,
-  type HostRuleDiscoveryResult,
-  type HostSkillDiscoveryResult,
 } from "@spiritagent/instructions";
-import { resolveDefaultSpiritDataDir, resolveSpiritDataDir } from "@spiritagent/config/data-paths";
+import { resolveSpiritDataDir } from "@spiritagent/config/data-paths";
 
 import { resolveDesktopAgentMode, type DesktopAgentMode } from "@spiritagent/ui/composer";
 
-import type {
-  DesktopModelCapability,
-  DesktopModelReasoningEffort,
-  ModelProfileSnapshot,
-} from "../types.js";
+import type { DesktopModelCapability, ModelProfileSnapshot } from "../types.js";
 import { buildModelSecretKeyPresence, type ModelKeyPresenceProfile } from "./provider-api-key.js";
-
-export { SpiritConfigSchemaError as ConfigSchemaError } from "@spiritagent/config";
-export { buildModelSecretKeyPresence } from "./provider-api-key.js";
 
 export const DEFAULT_DESKTOP_WEB_HOST = "127.0.0.1";
 export const DEFAULT_DESKTOP_WEB_PORT = 7788;
 const CONFIG_FILE_NAME = "config.json";
 const MAX_RECENT_WORKSPACES = 20;
-const MODEL_CAPABILITIES = [
-  "languageModel",
-  "image",
-  "audio",
-  "video",
-  "imageGeneration",
-  "videoGeneration",
-] as const;
-const DEFAULT_CUSTOM_MODEL_CAPABILITIES: DesktopModelCapability[] = ["languageModel", "image"];
 
 export type DesktopWorkspaceBinding = "project" | "none";
 
@@ -144,13 +122,10 @@ export function resolveDesktopHomeDirectory(): string {
 }
 
 export type DesktopWebHostConfigFile = RemoteControlConfig;
-export type DesktopWebHostDeviceRecord = RemoteControlDeviceRecord;
 
 /** Matches the keyring naming in `apps/cli/src/model_registry.rs` and config. */
 const KEYRING_SERVICE = "Spirit";
 
-export type RuleDiscoveryResult = HostRuleDiscoveryResult;
-export type SkillDiscoveryResult = HostSkillDiscoveryResult;
 export type HostMetadataSummary = HostInstructionMetadataSummary;
 
 let spiritDataDirOverride: string | undefined;
@@ -165,7 +140,6 @@ export function runWithSpiritDataDir<T>(dataDir: string, work: () => T): T {
   return spiritDataDirScope.run(path.resolve(dataDir), work);
 }
 
-export { resolveDefaultSpiritDataDir };
 export const resolveConfiguredSpiritDataDir = resolveSpiritDataDir;
 
 export function spiritDataDir(): string {
@@ -244,29 +218,6 @@ export async function saveConfig(config: DesktopConfigFile): Promise<void> {
   );
 }
 
-/**
- * API key resolution for a provider instance via the uniform internal keyring slot
- * (`provider::{instanceId}::apiKey`). No process-level `SPIRIT_API_KEY` override.
- */
-export async function resolveApiKeyForModel(providerId: string): Promise<string | undefined> {
-  return readProviderKeyFromKeyring(providerId);
-}
-
-export async function hasApiKeyForModel(providerId: string): Promise<boolean> {
-  return Boolean(await resolveApiKeyForModel(providerId));
-}
-
-export async function resolveApiKeyForConfigModel(
-  config: Pick<DesktopConfigFile, "providers">,
-  ref: ModelRef,
-): Promise<string | undefined> {
-  const provider = findProviderEntry(config.providers, ref.providerId);
-  if (!provider) {
-    return undefined;
-  }
-  return resolveProviderCredentialSlot(provider.id, "apiKey", provider.credentials?.["apiKey"]);
-}
-
 /** Keychain-internal credential slot read for presence display (excludes declared env/keyring channels). */
 function hasProviderSecretInKeyring(provider: ProviderEntry): boolean {
   if (readProviderKeyFromKeyring(provider.id)) {
@@ -316,11 +267,6 @@ export async function saveApiKeyForProvider(providerId: string, apiKey: string):
     providerInternalSlotAccount(providerId, "apiKey"),
     apiKey.trim(),
   );
-}
-
-/** Deletes the provider entry's internal API key (`provider::{id}`) from the keychain. */
-export async function removeProviderApiKey(providerId: string): Promise<void> {
-  deleteKeyringPassword(KEYRING_SERVICE, providerInternalSlotAccount(providerId, "apiKey"));
 }
 
 export function createDesktopExtensionStateStore(
@@ -554,58 +500,6 @@ function normalizeSecondaryLanguageModelRef(
     return ref;
   }
   return capabilities.includes("languageModel") ? ref : undefined;
-}
-
-export function normalizeModelCapabilities(value: unknown): DesktopModelCapability[] | undefined {
-  if (!Array.isArray(value)) {
-    return undefined;
-  }
-
-  const allowed = new Set<string>(MODEL_CAPABILITIES);
-  const seen = new Set<DesktopModelCapability>();
-  const normalized: DesktopModelCapability[] = [];
-  for (const item of value) {
-    if (typeof item !== "string") {
-      continue;
-    }
-    const normalizedItem = item === "vision" ? "image" : item;
-    if (!allowed.has(normalizedItem)) {
-      continue;
-    }
-    const capability = normalizedItem as DesktopModelCapability;
-    if (seen.has(capability)) {
-      continue;
-    }
-    seen.add(capability);
-    normalized.push(capability);
-  }
-
-  return normalized.length > 0 ? normalized : undefined;
-}
-
-export function defaultCustomModelCapabilities(): DesktopModelCapability[] {
-  return [...DEFAULT_CUSTOM_MODEL_CAPABILITIES];
-}
-
-export function normalizeSupportedReasoningEfforts(
-  value: unknown,
-): DesktopModelReasoningEffort[] | undefined {
-  if (!Array.isArray(value)) {
-    return undefined;
-  }
-
-  const seen = new Set<string>();
-  const normalized: DesktopModelReasoningEffort[] = [];
-  for (const item of value) {
-    const effort = normalizeEffortToken(item);
-    if (!effort || effort === "default" || seen.has(effort)) {
-      continue;
-    }
-    seen.add(effort);
-    normalized.push(effort);
-  }
-
-  return normalized;
 }
 
 export function normalizeDreamConfig(

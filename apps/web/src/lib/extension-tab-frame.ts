@@ -43,24 +43,6 @@ export function extensionTabPackagedIconUrl(extensionId: string, iconPath: strin
   return `${SPIRIT_EXTENSION_UI_ORIGIN}/tab-icon/${encodeURIComponent(extensionId)}/${path}`;
 }
 
-export async function resolveExtensionTabPackagedIconUrl(
-  extensionId: string,
-  iconPath: string,
-  requestGrant?: (
-    request: RequestExtensionUiGrantRequest,
-  ) => Promise<RequestExtensionUiGrantResponse>,
-): Promise<string> {
-  if (!requestGrant) {
-    return extensionTabPackagedIconUrl(extensionId, iconPath);
-  }
-  const { url } = await requestGrant({
-    kind: "tab-icon",
-    extensionId,
-    iconPath,
-  });
-  return url;
-}
-
 export const SPIRIT_EXTENSION_TAB_CHROME = "spirit-extension-tab-chrome";
 export const SPIRIT_EXTENSION_WEB_VIEW_REQUEST = "spirit-extension-web-view-request";
 export const SPIRIT_EXTENSION_WEB_VIEW_RESULT = "spirit-extension-web-view-result";

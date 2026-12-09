@@ -1,7 +1,4 @@
-import {
-  codeUnitIndexToCharCount,
-  currentWorkspaceFileReferenceQuery,
-} from "@spiritagent/api/workspace-file-reference-query";
+import { currentWorkspaceFileReferenceQuery } from "@spiritagent/api/workspace-file-reference-query";
 import type { ActiveWorkspaceFileReferenceQuery } from "@spiritagent/api/workspace-file-reference-query";
 
 import {
@@ -44,14 +41,4 @@ export function currentWorkspaceFileReferenceQueryFromSegments(
   }
 
   return query;
-}
-
-/** UTF-16 plain-text caret offset from Lexical selection (via `caretToPlainTextOffset`). */
-export function currentWorkspaceFileReferenceQueryFromSegmentsAtOffset(
-  segments: RichSegment[],
-  plainText: string,
-  cursorCodeUnits: number,
-): ActiveWorkspaceFileReferenceQuery | undefined {
-  const cursorChars = codeUnitIndexToCharCount(plainText, cursorCodeUnits);
-  return currentWorkspaceFileReferenceQueryFromSegments(segments, plainText, cursorChars);
 }

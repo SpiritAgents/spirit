@@ -22,12 +22,6 @@ pub struct McpConfigFile {
     pub servers: BTreeMap<String, McpServerConfig>,
 }
 
-impl McpConfigFile {
-    pub fn is_empty(&self) -> bool {
-        self.servers.is_empty()
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct McpServerConfig {
     #[serde(default)]
@@ -38,14 +32,6 @@ pub struct McpServerConfig {
     pub capabilities: McpCapabilityToggles,
     #[serde(flatten)]
     pub transport: McpTransportConfig,
-}
-
-impl McpServerConfig {
-    pub fn display_label(&self, fallback_name: &str) -> String {
-        self.display_name
-            .clone()
-            .unwrap_or_else(|| fallback_name.to_string())
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

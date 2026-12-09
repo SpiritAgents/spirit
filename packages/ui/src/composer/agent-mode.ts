@@ -12,16 +12,3 @@ export function resolveDesktopAgentMode(input?: {
   }
   return input?.planMode === true ? "plan" : "agent";
 }
-
-export function runModeLabel(mode: DesktopAgentMode): string {
-  switch (mode) {
-    case "plan":
-      return "Plan";
-    case "ask":
-      return "Ask";
-    case "debug":
-      return "Debug";
-    default:
-      return "Agent";
-  }
-}

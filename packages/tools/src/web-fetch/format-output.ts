@@ -78,10 +78,6 @@ function cleanMetaValue(value: string): string {
   return capWebFetchMetaValue(sanitizeWebFetchMetaValue(value));
 }
 
-export function escapeMarkdownLinkLabel(text: string): string {
-  return text.replace(/\\/gu, "\\\\").replace(/\[/gu, "\\[").replace(/\]/gu, "\\]");
-}
-
 export function truncateMarkdownAtHeadingBoundary(
   markdown: string,
   maxBytes: number,

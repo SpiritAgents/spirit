@@ -4,47 +4,8 @@ import { test } from "vitest";
 import {
   applyWorkspaceGroupReorderBoundaryTargetIndex,
   clampWorkspaceGroupDragOffsetY,
-  computeWorkspaceGroupTargetIndex,
   computeWorkspaceGroupTargetIndexFromLayoutTops,
 } from "../../src/lib/workspace-group-reorder-target.ts";
-
-function rects(entries) {
-  return new Map(Object.entries(entries));
-}
-
-test("computeWorkspaceGroupTargetIndex does not swap down until pointer passes neighbor midpoint", () => {
-  const order = ["a", "b", "c"];
-  const measurements = rects({
-    a: { top: 194, height: 32 },
-    b: { top: 226, height: 32 },
-    c: { top: 258, height: 32 },
-  });
-
-  assert.equal(computeWorkspaceGroupTargetIndex(210, order, "a", measurements), 0);
-  assert.equal(computeWorkspaceGroupTargetIndex(243, order, "a", measurements), 1);
-});
-
-test("computeWorkspaceGroupTargetIndex stays stable after moving down one slot", () => {
-  const order = ["b", "a", "c"];
-  const measurements = rects({
-    b: { top: 194, height: 32 },
-    a: { top: 226, height: 32 },
-    c: { top: 258, height: 32 },
-  });
-
-  assert.equal(computeWorkspaceGroupTargetIndex(212, order, "a", measurements), 1);
-});
-
-test("computeWorkspaceGroupTargetIndex swaps up when pointer crosses upper neighbor midpoint", () => {
-  const order = ["b", "a", "c"];
-  const measurements = rects({
-    b: { top: 194, height: 32 },
-    a: { top: 226, height: 32 },
-    c: { top: 258, height: 32 },
-  });
-
-  assert.equal(computeWorkspaceGroupTargetIndex(205, order, "a", measurements), 0);
-});
 
 test("clampWorkspaceGroupDragOffsetY keeps visual top within first and last slot", () => {
   const order = ["a", "b", "c"];

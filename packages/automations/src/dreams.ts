@@ -106,7 +106,7 @@ export class HostDreamStore {
   private readonly filePath: string;
 
   constructor(
-    private readonly spiritDataDir: string,
+    spiritDataDir: string,
     private readonly scope: HostDreamScope,
   ) {
     this.filePath = path.join(dreamsDirPath(spiritDataDir), `${dreamScopeKey(scope)}.json`);

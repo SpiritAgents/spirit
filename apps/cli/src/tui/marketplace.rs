@@ -234,12 +234,6 @@ impl TuiShell {
         self.marketplace_sync_current_step_selection();
     }
 
-    pub fn marketplace_insert_filter_text(&mut self, text: &str) {
-        let filtered = text.chars().filter(|ch| *ch != '\n' && *ch != '\r');
-        self.marketplace.catalog_filter.extend(filtered);
-        self.marketplace_sync_current_step_selection();
-    }
-
     pub fn marketplace_backspace_filter(&mut self) {
         self.marketplace.catalog_filter.pop();
         self.marketplace_sync_current_step_selection();
@@ -485,71 +479,40 @@ impl TuiShell {
         let catalog_items = filtered_indices
             .iter()
             .filter_map(|index| self.marketplace.catalog.get(*index))
-            .map(Self::marketplace_catalog_item_view)
             .collect::<Vec<_>>();
-
-        let selected_item = self
-            .marketplace_selected_catalog_item_or_current()
-            .map(Self::marketplace_catalog_item_view);
 
         let detail = self
             .marketplace_selected_catalog_item_or_current()
             .map(Self::marketplace_detail_view);
 
-        let slash = self.build_marketplace_slash_view(&catalog_items, selected_item.is_some());
+        let slash = self.build_marketplace_slash_view(&catalog_items, detail.is_some());
 
         Some(MarketplaceViewModel {
             step: self
                 .marketplace_current_step()
                 .unwrap_or(MarketplaceFlowStep::CatalogPicker),
-            query: self.marketplace.catalog_filter.clone(),
             error: self.marketplace.error.clone(),
             sources: self
                 .marketplace
                 .sources
                 .iter()
                 .map(|source| MarketplaceSourceTabView {
-                    id: source.id.clone(),
                     label: marketplace_source_tab_label(source),
                 })
                 .collect(),
             active_source_index: self.marketplace.active_source_index,
-            catalog_items,
-            selected_item,
             detail,
             slash,
         })
     }
 
-    fn marketplace_catalog_item_view(
-        item: &CliMarketplaceCatalogEntry,
-    ) -> MarketplaceCatalogItemView {
-        MarketplaceCatalogItemView {
-            id: item.id.clone(),
-            name: item.name.clone(),
-            display_name: item.display_name.clone(),
-            description: item.description.clone(),
-            author: item.author.as_ref().map(|author| author.name.clone()),
-            version: item.version.clone(),
-            installed: item.installed,
-            enabled: item.enabled.unwrap_or(false),
-            installed_version: item.installed_version.clone(),
-            update_available: item.update_available,
-        }
-    }
-
     fn marketplace_detail_view(item: &CliMarketplaceCatalogEntry) -> MarketplaceDetailView {
         MarketplaceDetailView {
-            id: item.id.clone(),
-            name: item.name.clone(),
             display_name: item.display_name.clone(),
             description: item.description.clone(),
             author: item.author.as_ref().map(|author| author.name.clone()),
             email: item.author.as_ref().and_then(|author| author.email.clone()),
             version: item.version.clone(),
-            installed: item.installed,
-            enabled: item.enabled.unwrap_or(false),
-            update_available: item.update_available,
             installed_version: item.installed_version.clone(),
             supported_hosts: item.supported_hosts.clone(),
             requested_capabilities: item.requested_capabilities.clone().unwrap_or_default(),
@@ -558,7 +521,7 @@ impl TuiShell {
 
     fn build_marketplace_slash_view(
         &self,
-        catalog_items: &[MarketplaceCatalogItemView],
+        catalog_items: &[&CliMarketplaceCatalogEntry],
         has_detail: bool,
     ) -> SlashFlowView {
         match self
@@ -566,8 +529,6 @@ impl TuiShell {
             .unwrap_or(MarketplaceFlowStep::CatalogPicker)
         {
             MarketplaceFlowStep::CatalogPicker => SlashFlowView {
-                title: t!("tui.marketplace.extensions_title").into_owned(),
-                subtitle: None,
                 search: Some(crate::view::SlashFlowSearchView {
                     value: self.marketplace.catalog_filter.clone(),
                     placeholder: t!("tui.marketplace.search_placeholder").into_owned(),
@@ -588,11 +549,8 @@ impl TuiShell {
                     })
                     .collect(),
                 compact_items: true,
-                footer_hint: t!("tui.marketplace.extensions_footer").into_owned(),
             },
             MarketplaceFlowStep::DetailActions => SlashFlowView {
-                title: t!("tui.marketplace.actions_title").into_owned(),
-                subtitle: None,
                 search: None,
                 empty_text: t!("tui.marketplace.no_matching_actions").into_owned(),
                 selected_index: self.marketplace.detail_action_selected_index,
@@ -608,7 +566,6 @@ impl TuiShell {
                     })
                     .collect(),
                 compact_items: false,
-                footer_hint: t!("tui.marketplace.actions_footer").into_owned(),
             },
         }
     }
@@ -652,10 +609,6 @@ impl TuiShell {
 
     pub fn close_marketplace_view(&mut self) {
         self.marketplace.close();
-    }
-
-    pub fn marketplace_step(&self) -> Option<MarketplaceFlowStep> {
-        self.marketplace_current_step()
     }
 }
 

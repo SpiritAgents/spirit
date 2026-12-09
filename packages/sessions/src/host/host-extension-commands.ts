@@ -1,9 +1,4 @@
-import {
-  buildActiveSkillPayload,
-  buildActivateSkillUserTurn,
-  createSkillFile,
-  deleteSkillDir,
-} from "./skills.js";
+import { createSkillFile, deleteSkillDir } from "./skills.js";
 import { buildRuleDiscoveryContext, createRuleFile, deleteRuleFile } from "./rules.js";
 import {
   addDesktopMcpServer,
@@ -35,7 +30,6 @@ import type {
   InvokeExtensionActionRequest,
   SaveHookEntryRequest,
   SetExtensionEnabledRequest,
-  SubmitSkillSlashRequest,
   UpdateExtensionRequest,
   UpdateExtensionSettingsRequest,
 } from "../types.js";
@@ -120,16 +114,6 @@ export interface HostExtensionCommandContext {
     event: HostExtensionEvent,
     options?: { targetExtensionIds?: readonly string[] },
   ): Promise<void>;
-  requireEnabledSkillEntry(skillName: string): {
-    source: {
-      id: string;
-      scope: LlmActiveSkill["scope"];
-      name: string;
-      description: string;
-      path: string;
-    };
-    content: string;
-  };
   submitUserTurnAfterInitialized(
     text: string,
     options?: {
@@ -137,7 +121,6 @@ export interface HostExtensionCommandContext {
       turnSkills?: LlmActiveSkill[];
     },
   ): Promise<DesktopSnapshot>;
-  appendInlineAssistantReply(displayText: string, assistantText: string): Promise<DesktopSnapshot>;
   setLastRuntimeError(error: string): void;
   /** Invalidates the snapshot-side list cache after the MCP / hooks config is written to disk. */
   invalidateConfigListCaches(): void;
@@ -523,35 +506,6 @@ export async function deleteSkillCommand(
     ctx.setLastRuntimeError("");
     await ctx.persistCurrentSessionIfNeeded();
     return ctx.buildSnapshot();
-  });
-}
-
-export async function submitSkillSlashCommand(
-  ctx: HostExtensionCommandContext,
-  request: SubmitSkillSlashRequest,
-): Promise<DesktopSnapshot> {
-  return ctx.runSerialized(async () => {
-    await ctx.ensureInitialized(undefined, { fastPath: true });
-    const runtime = ctx.requireRuntime();
-    if (runtime.isBusy()) {
-      throw new Error(i18n.t("error.runtimeBusy"));
-    }
-
-    const skillName = request.skillName.trim();
-    if (!skillName) {
-      throw new Error(i18n.t("error.skillNameRequired"));
-    }
-
-    const skill = ctx.requireEnabledSkillEntry(skillName);
-    const payload = await buildActiveSkillPayload(skill);
-
-    return ctx.submitUserTurnAfterInitialized(
-      buildActivateSkillUserTurn(skillName, request.extraNote ?? ""),
-      {
-        displayText: request.rawText,
-        turnSkills: [payload],
-      },
-    );
   });
 }
 

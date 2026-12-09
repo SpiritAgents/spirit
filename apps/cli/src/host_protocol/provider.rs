@@ -406,30 +406,6 @@ pub struct ProviderUpdateInstanceResponse {
     pub cleared_roles: Vec<String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderDisconnectRequest {
-    pub instance_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub extra_credential_slots: Option<Vec<String>>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderDisconnectResponse {
-    pub removed: ProviderInstanceSummary,
-    #[serde(default)]
-    pub cleared_roles: Vec<String>,
-    #[serde(default)]
-    pub deleted_credential_slots: Vec<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderTestConnectionResponse {
-    pub ok: bool,
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderModelsListResponse {

@@ -84,13 +84,6 @@ export async function addMarketplaceSource(
   return record;
 }
 
-/** List user-added sources (built-in / personal are internal and not stored here). */
-export async function listMarketplaceSources(
-  context: MarketplaceSourceManagerContext,
-): Promise<readonly MarketplaceSourceRecord[]> {
-  return readMarketplaceSourceRegistry(context.spiritDataDir);
-}
-
 /** Remove a user-added source by registry name; cached clones / snapshots are deleted. */
 export async function removeMarketplaceSource(
   context: MarketplaceSourceManagerContext,

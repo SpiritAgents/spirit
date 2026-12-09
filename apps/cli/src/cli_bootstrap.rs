@@ -14,7 +14,6 @@ use crate::{
 
 #[derive(Clone, Debug, Default)]
 pub struct GlobalCliOptions {
-    pub prompt: Option<String>,
     pub model: Option<String>,
     pub approval: Option<String>,
     pub language: Option<String>,

@@ -1,10 +1,8 @@
 import {
-  buildContributedHostToolDefinitions,
   LAZY_BUILT_IN_SERVER_DESKTOP,
   type BuiltInLazyToolIndexEntry,
   type ContributedHostToolDefinition,
   type JsonObject,
-  type JsonValue,
 } from "@spiritagent/agent-core";
 
 import type { HostAutomationTrigger } from "./automations.js";
@@ -208,12 +206,4 @@ export function createAutomationContributedTool(
       additionalProperties: false,
     } satisfies JsonObject,
   };
-}
-
-export const CREATE_AUTOMATION_CONTRIBUTED_TOOL = createAutomationContributedTool();
-
-export function buildAutomationHostToolDefinitions(
-  contributions: readonly AutomationTriggerToolContribution[] = [],
-): JsonValue[] {
-  return buildContributedHostToolDefinitions([createAutomationContributedTool(contributions)]);
 }

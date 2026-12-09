@@ -206,10 +206,6 @@ export function turnSkillsFromQueuedItem(item: QueuedUserTurn): LlmActiveSkill[]
   return item.turnSkills ? cloneTurnSkills(item.turnSkills) : [];
 }
 
-export function peekNextQueuedUserTurn(bundle: SessionBundle): QueuedUserTurn | undefined {
-  return bundle.queuedUserTurns[0];
-}
-
 export function shiftNextQueuedUserTurn(bundle: SessionBundle): QueuedUserTurn | undefined {
   return bundle.queuedUserTurns.shift();
 }

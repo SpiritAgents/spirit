@@ -16,7 +16,6 @@ import type {
 } from "@spiritagent/automations/trigger-provider";
 
 import { cloneDesktopConfig } from "@spiritagent/sessions/host/service-utils";
-import { modelExistsInProvider } from "@spiritagent/config";
 import { spiritDataDir, type DesktopConfigFile } from "@spiritagent/sessions/host/storage";
 import { runDesktopAutomationOnce } from "./automation-runner.js";
 
@@ -469,15 +468,4 @@ async function launchAutomationRun(
     ctx.markAutomationRunning(input.definition.id, false);
     ctx.onAutomationUpdated(input.definition.id);
   }
-}
-
-export function automationDefinitionNeedsApiKey(
-  definition: HostAutomationDefinition,
-  config: DesktopConfigFile,
-): boolean {
-  return modelExistsInProvider(
-    config.providers,
-    definition.modelRef.providerId,
-    definition.modelRef.name,
-  );
 }

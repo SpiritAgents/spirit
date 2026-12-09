@@ -70,8 +70,6 @@ After the upgrade handshake the server sends a `server.connected` notification (
 | `session.setApprovalLevel`              | request      | `default` / `bypass-approval`                                                                                                                                                        |
 | `session.setMode`                       | request      | Switch agent mode: `agent` / `plan` / `ask` / `debug`                                                                                                                                |
 | `session.setLoopEnabled`                | request      | Toggle loop mode                                                                                                                                                                     |
-| `session.reset`                         | request      | Abort + clear history                                                                                                                                                                |
-| `session.rename`                        | request      | Set a display title (live sessions only)                                                                                                                                             |
 | `session.continueAssistantCompletion`   | request      | Continue completion from the history tail                                                                                                                                            |
 | `session.compactHistory`                | request      | Run manual history compaction                                                                                                                                                        |
 | `session.poll`                          | request      | Pull the current session projection (watchdog / headless clients)                                                                                                                    |
@@ -97,7 +95,7 @@ Notes for client authors:
 
 ### Background tasks and session lifetime
 
-Shell and Subagent tasks are owned by the session, not its current foreground turn. `session.abort` cancels foreground work; already-backgrounded tasks continue. `session.detach` removes an observer without closing the session. Explicit `session.close`, `session.reset`, and daemon shutdown stop owned work. Model changes replace foreground bindings while running children retain their original model, mode, and workspace services.
+Shell and Subagent tasks are owned by the session, not its current foreground turn. `session.abort` cancels foreground work; already-backgrounded tasks continue. `session.detach` removes an observer without closing the session. Explicit `session.close` and daemon shutdown stop owned work. Model changes replace foreground bindings while running children retain their original model, mode, and workspace services.
 
 Tools may start from streaming previews, but their results are committed only after the assistant tool calls are recorded. A failed stream cancels foreground continuations instead of resuming from an orphan result; already-backgrounded tasks retain their session lifetime.
 

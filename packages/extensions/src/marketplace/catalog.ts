@@ -172,22 +172,3 @@ export async function readMarketplaceCatalog(
   items.sort((left, right) => compareMarketplaceCatalogItems(left, right, locale));
   return { items, warnings };
 }
-
-/** Detail read: one entry in one source, with install state. */
-export async function getMarketplaceExtensionDetail(
-  context: MarketplaceHostContext,
-  sourceId: string,
-  name: string,
-): Promise<MarketplaceCatalogItem> {
-  const sources = await listAllMarketplaceSources(context);
-  const source = sources.find((candidate) => candidate.id === sourceId);
-  if (!source) {
-    throw new Error(`No marketplace with id "${sourceId}" is configured.`);
-  }
-  const read = await readMarketplaceCatalogForSource(context, source);
-  const item = read.items.find((candidate) => candidate.entry.name === name);
-  if (!item) {
-    throw new Error(`Marketplace "${source.name}" does not have an extension named "${name}".`);
-  }
-  return item;
-}

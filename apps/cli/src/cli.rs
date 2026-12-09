@@ -1182,7 +1182,7 @@ pub fn handle_extension_cli(action: ExtensionCommand) -> Result<()> {
     Ok(())
 }
 
-pub fn handle_extension_marketplace_cli(action: ExtensionMarketplaceCommand) -> Result<()> {
+fn handle_extension_marketplace_cli(action: ExtensionMarketplaceCommand) -> Result<()> {
     let app_paths = DefaultAppPaths::new();
     let workspace_root = app_paths.workspace_root();
 
@@ -1339,12 +1339,6 @@ fn build_set_base_config(
     let mut next_config = existing_config.cloned().unwrap_or_default();
     next_config.insert("baseUrl".to_string(), Value::String(url.to_string()));
     Ok(next_config)
-}
-
-pub fn load_or_default_config() -> AppConfig {
-    JsonConfigStore
-        .load()
-        .unwrap_or_else(|_| AppConfig::default())
 }
 
 #[cfg(test)]

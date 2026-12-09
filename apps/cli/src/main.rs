@@ -365,7 +365,6 @@ fn main() -> Result<()> {
         Some(cli.prompt.join(" "))
     };
     let options = GlobalCliOptions {
-        prompt: prompt.clone(),
         model: cli.model.clone(),
         approval: cli.approval.clone(),
         language: cli.language.clone(),

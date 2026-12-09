@@ -397,9 +397,6 @@ export class RemoteDesktopRuntime {
   private pendingAssistantTextStore = "";
   private thinkingTextStore = "";
   private compactionTextStore = "";
-  private pendingStartedAtStore: number | undefined;
-  private pendingLastEventAtStore: number | undefined;
-  private streamChunkCounterStore = 0;
   /** True after begin-assistant-response until remove-pending / turn completed. */
   private liveReasoningAwaitingDetail = false;
   private thinkingSpinnerIndexStore = 0;
@@ -594,7 +591,6 @@ export class RemoteDesktopRuntime {
   private async startTurnRpc(method: string, params: Record<string, unknown>): Promise<void> {
     await this.awaitMutations();
     this.snapshot = { ...this.snapshot, isBusy: true };
-    this.pendingStartedAtStore = Date.now();
     const clientTurnId = randomUUID();
     this.pendingLocalClientTurnIds.add(clientTurnId);
     try {
@@ -775,18 +771,6 @@ export class RemoteDesktopRuntime {
 
   compactionText(): string {
     return this.compactionTextStore;
-  }
-
-  pendingStartedAt(): number | undefined {
-    return this.pendingStartedAtStore;
-  }
-
-  pendingLastEventAt(): number | undefined {
-    return this.pendingLastEventAtStore;
-  }
-
-  streamChunkCounter(): number {
-    return this.streamChunkCounterStore;
   }
 
   expectLiveReasoningPlaceholder(): void {
@@ -1095,18 +1079,15 @@ export class RemoteDesktopRuntime {
   }
 
   private applyRuntimeEvent(event: RuntimeEvent<DesktopToolRequest>): void {
-    this.pendingLastEventAtStore = Date.now();
     switch (event.kind) {
       case "begin-assistant-response":
         this.pendingAssistantTextStore = "";
         this.thinkingTextStore = "";
         this.compactionTextStore = "";
-        this.streamChunkCounterStore = 0;
         this.liveReasoningAwaitingDetail = true;
         break;
       case "assistant-chunk":
         this.pendingAssistantTextStore += event.text;
-        this.streamChunkCounterStore += 1;
         break;
       case "replace-pending-assistant":
         this.pendingAssistantTextStore = event.text;
@@ -1322,14 +1303,6 @@ export class RemoteDesktopRuntime {
       throw error;
     }
   }
-}
-
-export function remoteDesktopSessionId(runtime: unknown): string | undefined {
-  if (!runtime || typeof runtime !== "object") {
-    return undefined;
-  }
-  const sessionId = (runtime as { sessionId?: unknown }).sessionId;
-  return typeof sessionId === "string" ? sessionId : undefined;
 }
 
 export async function disposeRemoteDesktopRuntime(runtime: unknown): Promise<void> {

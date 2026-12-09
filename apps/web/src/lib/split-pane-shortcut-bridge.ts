@@ -21,7 +21,3 @@ export function triggerSplitPaneShortcut(direction: SplitDirection): boolean {
   bridge.splitFocusedPane(direction);
   return true;
 }
-
-export function resetSplitPaneShortcutBridgeForTests(): void {
-  bridge = null;
-}

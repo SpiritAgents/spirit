@@ -63,7 +63,6 @@ import {
   PROVIDER_MODELS_REFRESH,
   PROVIDER_MODELS_REMOVE,
   PROVIDER_MODELS_UPDATE,
-  PROVIDER_TEST_CONNECTION,
   PROVIDER_UPDATE_INSTANCE,
   PROVIDER_WORKTREE_GENERATE_NAMES,
 } from "./protocol/methods.js";
@@ -145,7 +144,6 @@ export const PROVIDER_METHODS = new Set<string>([
   PROVIDER_CONNECT,
   PROVIDER_UPDATE_INSTANCE,
   PROVIDER_DISCONNECT,
-  PROVIDER_TEST_CONNECTION,
   PROVIDER_MODELS_LIST,
   PROVIDER_MODELS_REFRESH,
   PROVIDER_MODELS_ADD,
@@ -370,13 +368,6 @@ export async function handleProviderRpc(
         clearedRoles: result.clearedRoles,
         deletedCredentialSlots: result.deletedCredentialSlots,
       };
-    }
-
-    case PROVIDER_TEST_CONNECTION: {
-      const instanceId = requiredString(params, "instanceId");
-      const config = await providerRuntime.readExtensionConfigOrEmpty();
-      await registry.testInstanceConnection(config, instanceId);
-      return { ok: true as const };
     }
 
     case PROVIDER_MODELS_LIST: {

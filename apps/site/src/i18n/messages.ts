@@ -330,11 +330,8 @@ export type Messages = {
     previews: DesktopPreviewCopy;
   };
   docs: {
-    title: string;
     metaTitle: string;
     metaDescription: string;
-    comingSoon: string;
-    sectionAria: string;
     search: string;
     searchPlaceholder: string;
     searchNoResults: string;

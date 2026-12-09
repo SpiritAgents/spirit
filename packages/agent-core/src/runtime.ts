@@ -23,11 +23,9 @@ import type {
   VideoGenerationRequest,
   JsonValue,
   LlmMessage,
-  LlmStreamEvent,
   ToolExecutionHostUi,
   ToolExecutionOutput,
   ToolRequestExecutionMetadata,
-  ToolAgentRoundCompletion,
   ToolCallRequest,
   StoredLlmMessageArchiveEntry,
 } from "./ports.js";
@@ -71,20 +69,15 @@ import {
   continuePendingManualToolApproval as continuePendingManualToolApprovalInternal,
   startManualToolCommand as startManualToolCommandInternal,
   startManualToolRequest as startManualToolRequestInternal,
-  waitForCompletedManualToolCommandResult as waitForCompletedManualToolCommandResultInternal,
   waitForStartedManualToolCommandResult as waitForStartedManualToolCommandResultInternal,
 } from "./runtime/manual-tools.js";
 import {
-  executeAuthorizedToolCall as executeAuthorizedToolCallInternal,
-  handlePendingToolAgentRoundCompletion as handlePendingToolAgentRoundCompletionInternal,
   pollPendingToolAgentRound as pollPendingToolAgentRoundInternal,
   commitSyntheticToolExecutionFailure,
   clearEarlyApprovalWaiters,
-  processToolCalls as processToolCallsInternal,
   processToolCallsAsync as processToolCallsAsyncInternal,
   pumpEarlyApprovalQueue,
   resumePendingApproval as resumePendingApprovalInternal,
-  runTurnLoop as runTurnLoopInternal,
   startToolAgentRoundAsync as startToolAgentRoundAsyncInternal,
   waitForCompletedTurnResult as waitForCompletedTurnResultInternal,
 } from "./runtime/turn-machine.js";
@@ -105,11 +98,8 @@ import { buildSessionTranscriptMessages } from "./transcript.js";
 import {
   clearPendingStreamingState as clearPendingStreamingStateInternal,
   clearStreamingUiState as clearStreamingUiStateInternal,
-  consumeStreamEvents as consumeStreamEventsInternal,
   currentAuxKind as currentAuxKindInternal,
   currentAuxText as currentAuxTextInternal,
-  handlePendingStreamEvent as handlePendingStreamEventInternal,
-  handlePendingStreamingCompletion as handlePendingStreamingCompletionInternal,
   handleStreamStallTimeout as handleStreamStallTimeoutInternal,
   pollPendingStreamingRound as pollPendingStreamingRoundInternal,
   startStreamingRound as startStreamingRoundInternal,
@@ -161,35 +151,25 @@ import type { CompactionRuntime } from "./runtime/compaction.js";
 import type { StreamingRuntime } from "./runtime/streaming.js";
 import type { ToolExecutionRuntime } from "./runtime/tool-execution.js";
 
-export { pendingWorkspaceFilesFromInput, referencedPathsFromInput } from "./runtime/helpers.js";
+export { pendingWorkspaceFilesFromInput } from "./runtime/helpers.js";
 export { buildParentSubagentToolResultText } from "./runtime/subagent-parent-tool-result.js";
 export { prependSubagentWorktreeMeta } from "./runtime/subagent-worktree-meta.js";
 export type {
   AgentRuntimeOptions,
-  AssistantAuxKind,
   PendingAssistantAux,
   PendingMcpResource,
   PendingWorkspaceFile,
   RuntimeApprovalDecision,
-  RuntimeCompletedManualToolCommandResult,
-  RuntimeCompactionRecord,
   RuntimeEvent,
-  RuntimeHistoryPreparationResult,
-  RuntimeManualHistoryCompactionResult,
-  RuntimeManualToolCommandResult,
-  RuntimeManualToolCommandStartResult,
   RuntimePendingApproval,
   RuntimeSubagentSessionArchiveEntry,
   RuntimeSubagentSessionSummary,
   RuntimePendingQuestions,
-  RuntimeStatePreparationResult,
   RuntimeToolExecution,
   RuntimeTurnResult,
   SubagentSessionDelegate,
   SubagentSessionExecutionRequest,
   SubagentWorkspaceBootstrap,
-  SubagentWorkspaceBootstrapInput,
-  SubagentWorkspaceBootstrapResult,
 } from "./runtime/types.js";
 
 export class AgentRuntime<Config, State, ToolRequest> {
@@ -246,9 +226,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
   private completedManualHistoryCompactionResultStore:
     | RuntimeManualHistoryCompactionResult
     | undefined;
-  private pendingStartedAtStore: number | undefined;
   private pendingLastEventAtStore: number | undefined;
-  private streamChunkCounterStore: number;
   private loopEnabledStore: boolean;
   private readonly runtimeDepthStore: number;
   private childSessionCounterStore: number;
@@ -291,7 +269,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
     this.awaitingPostBuiltInToolStreamDeltaStore = false;
     this.compactionTextStore = "";
     this.childSessionsStore = [];
-    this.streamChunkCounterStore = 0;
     this.loopEnabledStore = false;
     this.runtimeDepthStore = runtimeDepth;
     this.childSessionCounterStore = 0;
@@ -841,18 +818,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
     return this.compactionTextStore;
   }
 
-  pendingStartedAt(): number | undefined {
-    return this.pendingStartedAtStore;
-  }
-
-  pendingLastEventAt(): number | undefined {
-    return this.pendingLastEventAtStore;
-  }
-
-  streamChunkCounter(): number {
-    return this.streamChunkCounterStore;
-  }
-
   backgroundToolStatus(): string | undefined {
     return this.pendingBackgroundToolStatusStore;
   }
@@ -1251,30 +1216,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
     }
   }
 
-  private async syncSubagentTranscriptBestEffort(
-    subagentSessionId: string,
-    history: readonly LlmMessage[],
-  ): Promise<void> {
-    const sync = this.options.syncSubagentTranscript;
-    if (!sync) {
-      return;
-    }
-
-    try {
-      const sessionId = resolveHookSessionContext(this.options).sessionId;
-      await sync({
-        messages: buildSessionTranscriptMessages(history),
-        subagentSessionId,
-        ...(sessionId !== undefined ? { sessionId } : {}),
-      });
-    } catch (error: unknown) {
-      this.emitEvent({
-        kind: "session-transcript-sync-failed",
-        error: renderError(error),
-      });
-    }
-  }
-
   private resolveSubagentTranscriptPath(subagentSessionId: string): string | undefined {
     const resolve = this.options.resolveSubagentTranscriptPath;
     if (!resolve) {
@@ -1390,10 +1331,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
       ...entry,
       appId,
     });
-  }
-
-  clearMcpAppModelContext(appId: string): void {
-    this.pendingMcpAppContextsStore.delete(appId);
   }
 
   recordContextMessage(role: "system" | "user" | "assistant", content: string): void {
@@ -1966,55 +1903,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
     );
   }
 
-  private async runTurnLoop(
-    state: State,
-    pendingUserInput: string,
-    turn: RuntimeTurnContext<ToolRequest>,
-  ): Promise<RuntimeTurnResult<State, ToolRequest>> {
-    return runTurnLoopInternal(
-      this as unknown as TurnMachineRuntime<Config, State, ToolRequest>,
-      state,
-      pendingUserInput,
-      turn,
-    );
-  }
-
-  private async processToolCalls(
-    state: State,
-    pendingUserInput: string,
-    calls: ToolCallRequest[],
-    turn: RuntimeTurnContext<ToolRequest>,
-  ): Promise<RuntimeTurnResult<State, ToolRequest>> {
-    return processToolCallsInternal(
-      this as unknown as TurnMachineRuntime<Config, State, ToolRequest>,
-      state,
-      pendingUserInput,
-      calls,
-      turn,
-    );
-  }
-
-  private async executeAuthorizedToolCall(
-    pendingUserInput: string,
-    state: State,
-    request: ToolRequest,
-    toolCallId: string,
-    toolName: string,
-    remainingCalls: ToolCallRequest[],
-    turn: RuntimeTurnContext<ToolRequest>,
-  ): Promise<RuntimeTurnResult<State, ToolRequest>> {
-    return executeAuthorizedToolCallInternal(
-      this as unknown as TurnMachineRuntime<Config, State, ToolRequest>,
-      pendingUserInput,
-      state,
-      request,
-      toolCallId,
-      toolName,
-      remainingCalls,
-      turn,
-    );
-  }
-
   private appendTrace(trace: JsonValue[], turn: RuntimeTurnContext<ToolRequest>): void {
     this.requestTraceStore.push(...trace);
     turn.requestTrace.push(...trace);
@@ -2038,17 +1926,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
   private async pollPendingToolAgentRound(): Promise<void> {
     return pollPendingToolAgentRoundInternal(
       this as unknown as TurnMachineRuntime<Config, State, ToolRequest>,
-    );
-  }
-
-  private async handlePendingToolAgentRoundCompletion(
-    pending: PendingToolAgentRound<State, ToolRequest>,
-    completion: ToolAgentRoundCompletion<State>,
-  ): Promise<void> {
-    return handlePendingToolAgentRoundCompletionInternal(
-      this as unknown as TurnMachineRuntime<Config, State, ToolRequest>,
-      pending,
-      completion,
     );
   }
 
@@ -2356,42 +2233,9 @@ export class AgentRuntime<Config, State, ToolRequest> {
     );
   }
 
-  private async consumeStreamEvents(
-    pending: PendingStreamingRound<State, ToolRequest>,
-    eventStream: AsyncIterable<LlmStreamEvent>,
-  ): Promise<void> {
-    return consumeStreamEventsInternal(
-      this as unknown as StreamingRuntime<Config, State, ToolRequest>,
-      pending,
-      eventStream,
-    );
-  }
-
   private async pollPendingStreamingRound(): Promise<void> {
     return pollPendingStreamingRoundInternal(
       this as unknown as StreamingRuntime<Config, State, ToolRequest>,
-    );
-  }
-
-  private async handlePendingStreamEvent(
-    pending: PendingStreamingRound<State, ToolRequest>,
-    event: LlmStreamEvent,
-  ): Promise<boolean> {
-    return handlePendingStreamEventInternal(
-      this as unknown as StreamingRuntime<Config, State, ToolRequest>,
-      pending,
-      event,
-    );
-  }
-
-  private async handlePendingStreamingCompletion(
-    pending: PendingStreamingRound<State, ToolRequest>,
-    completion: ToolAgentRoundCompletion<State>,
-  ): Promise<void> {
-    return handlePendingStreamingCompletionInternal(
-      this as unknown as StreamingRuntime<Config, State, ToolRequest>,
-      pending,
-      completion,
     );
   }
 
@@ -2482,14 +2326,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
     return waitForStartedManualToolCommandResultInternal(
       this as unknown as ManualToolsRuntime<Config, State, ToolRequest>,
       result,
-    );
-  }
-
-  private async waitForCompletedManualToolCommandResult(): Promise<
-    RuntimeCompletedManualToolCommandResult<ToolRequest>
-  > {
-    return waitForCompletedManualToolCommandResultInternal(
-      this as unknown as ManualToolsRuntime<Config, State, ToolRequest>,
     );
   }
 

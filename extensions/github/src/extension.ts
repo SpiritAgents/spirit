@@ -12,7 +12,6 @@ import { fetchGitHubUserLogin, GitHubOAuthError } from "./oauth.js";
 import { withGitHubRequest } from "./github-fetch.js";
 import {
   createGitHubCredentialManager,
-  GITHUB_CREDENTIAL_SLOT,
   InvalidGitHubCredentialsError,
   type GitHubCredentials,
 } from "./credentials.js";
@@ -21,7 +20,6 @@ import { createGitHubService } from "./service.js";
 import { parseGitHubPullRequestUrl } from "./pull-request-url.js";
 import { createGitHubAutomationProvider } from "./extension-automation.js";
 
-export { GITHUB_CREDENTIAL_SLOT };
 export type { GitHubCredentials };
 export type GitHubAuthorizationState =
   | { phase: "loading" }

@@ -7,8 +7,6 @@ import {
 } from "./spirit-filename-sanitize.js";
 import { sessionToolOutputsDir } from "@spiritagent/config/data-paths";
 
-export { isToolOutputArchivePath } from "./tool-output-archive-path.js";
-
 export interface PersistToolOutputArchiveInput {
   content: string;
   sessionId?: string;

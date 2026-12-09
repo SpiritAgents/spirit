@@ -6,10 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { product } from "@spiritagent/product";
-import {
-  spiritDownloadObjectKey,
-  spiritDownloadUrl,
-} from "../../apps/site/src/lib/spirit-download-urls.ts";
+import { spiritDesktopDownloadUrl } from "../../apps/site/src/lib/spirit-download-urls.ts";
 import { generateRustLocales } from "../../packages/i18n/scripts/generate-rust-locales.mjs";
 import { verifyNpmTarball } from "../publish/verify-npm-tarball.mjs";
 import { assertContainedLinks } from "./deploy-package.mjs";
@@ -29,7 +26,7 @@ function createTarballFromDir(sourceDir, tarballPath) {
   }
 }
 
-test("all twelve release artifacts map to the same object keys and URLs as the site", () => {
+test("all twelve release artifacts map to the expected object keys and URLs", () => {
   for (const channel of ["desktop", "cli"]) {
     for (const os of ["darwin", "windows", "linux"]) {
       for (const arch of ["x64", "arm64"]) {
@@ -47,9 +44,25 @@ test("all twelve release artifacts map to the same object keys and URLs as the s
         assert.ok(mapped, name);
         for (const version of ["1.2.3", "latest"]) {
           const key = objectKeyFor(mapped, version);
-          assert.equal(key, spiritDownloadObjectKey(channel, os, arch, version));
-          assert.equal(publicUrlFor(key), spiritDownloadUrl(channel, os, arch, version));
-          assert.equal(new URL(publicUrlFor(key)).origin, product.downloadOrigin);
+          const url = publicUrlFor(key);
+          if (channel === "desktop") {
+            assert.equal(
+              key,
+              `desktop/${os}/${arch}/${version}/${product.name}-${os}-${arch}.${extension}`,
+            );
+            assert.equal(url, spiritDesktopDownloadUrl(os, arch, version));
+          } else {
+            const expectedCliKey = `cli/${os}/${arch}/${version}/${product.name}-CLI-${os}-${arch}.${extension}`;
+            assert.equal(key, expectedCliKey);
+            assert.equal(
+              url,
+              new URL(
+                expectedCliKey.split("/").map(encodeURIComponent).join("/"),
+                `${product.downloadOrigin}/`,
+              ).href,
+            );
+          }
+          assert.equal(new URL(url).origin, product.downloadOrigin);
         }
       }
     }

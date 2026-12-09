@@ -108,11 +108,3 @@ export function hooksUserConfigPath(dataDir: string): string {
 export function hooksWorkspaceConfigPath(workspaceRoot: string): string {
   return path.join(resolveWorkspaceDataDir(workspaceRoot), "hooks.json");
 }
-
-export function hooksUserScriptsDir(dataDir: string): string {
-  return path.join(dataDir, "hooks");
-}
-
-export function hooksWorkspaceScriptsDir(workspaceRoot: string): string {
-  return path.join(resolveWorkspaceDataDir(workspaceRoot), "hooks");
-}

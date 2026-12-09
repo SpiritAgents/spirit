@@ -46,29 +46,11 @@ export type WorkspaceExtensionToolTab = WorkspaceToolTabBase & {
 
 export type WorkspaceToolTab = WorkspaceBuiltInToolTab | WorkspaceExtensionToolTab;
 
-const KIND_BASE_LABEL_KEY: Record<WorkspaceToolTabKind, string> = {
-  files: "workspace.files",
-  terminal: "workspace.terminal",
-  git: "workspace.gitTab",
-  task: "workspace.taskTab",
-};
-
 function newTabId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
   }
   return `tab-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-}
-
-export function isWorkspaceToolTabKind<K extends WorkspaceToolTabKind>(
-  tab: WorkspaceToolTab | undefined,
-  kind: K,
-): tab is WorkspaceBuiltInToolTab & { builtInKind: K } {
-  return tab?.kind === "built-in" && tab.builtInKind === kind;
-}
-
-export function createWorkspaceToolTab(kind: WorkspaceToolTabKind): WorkspaceBuiltInToolTab {
-  return { id: newTabId(), kind: "built-in", builtInKind: kind };
 }
 
 export function createExtensionWorkspaceToolTab(input: {
@@ -109,117 +91,4 @@ export function createInitialWorkspaceToolsState(): {
 
 export function defaultActiveWorkspaceToolTabId(tabs: readonly WorkspaceToolTab[]): string {
   return tabs[0]?.id ?? "";
-}
-
-export function workspaceToolTabLabel(
-  kind: WorkspaceToolTabKind,
-  tabs: readonly WorkspaceToolTab[],
-  tabId: string,
-  translate: (key: string) => string,
-): string {
-  const index = tabs
-    .filter((tab) => isWorkspaceToolTabKind(tab, kind))
-    .findIndex((t) => t.id === tabId);
-  const base = translate(KIND_BASE_LABEL_KEY[kind]);
-  if (index <= 0) {
-    return base;
-  }
-  return `${base} ${index + 1}`;
-}
-
-/** Chip display name: prefers the OSC terminal title, otherwise the i18n default Terminal (numbered when multiple tabs). */
-export function workspaceTerminalChipDisplayName(
-  tab: WorkspaceToolTab,
-  tabs: readonly WorkspaceToolTab[],
-  translate: (key: string) => string,
-): string {
-  const titled = tab.tabTitle?.trim();
-  if (titled) {
-    return titled;
-  }
-  const index = tabs
-    .filter((item) => isWorkspaceToolTabKind(item, "terminal"))
-    .findIndex((item) => item.id === tab.id);
-  const base = translate("workspace.terminalChipDefaultName");
-  if (index <= 0) {
-    return base;
-  }
-  return `${base} ${index + 1}`;
-}
-
-export function focusFirstTabOfKind(
-  tabs: readonly WorkspaceToolTab[],
-  kind: WorkspaceToolTabKind,
-): string | null {
-  return tabs.find((tab) => isWorkspaceToolTabKind(tab, kind))?.id ?? null;
-}
-
-export function isWorkspaceToolTabVisibleInContext(
-  tab: WorkspaceToolTab,
-  context: { workspaceRoot: string; sessionKey: string },
-): boolean {
-  if (tab.kind === "built-in" || tab.scope.kind === "window-shared") {
-    return true;
-  }
-  if (tab.scope.kind === "workspace") {
-    return tab.scope.workspaceRoot === context.workspaceRoot;
-  }
-  return tab.scope.sessionKey === context.sessionKey;
-}
-
-export function findWorkspaceToolTab(
-  tabs: readonly WorkspaceToolTab[],
-  tabId: string,
-): WorkspaceToolTab | undefined {
-  return tabs.find((t) => t.id === tabId);
-}
-
-export function addWorkspaceToolTab(
-  tabs: readonly WorkspaceToolTab[],
-  kind: WorkspaceToolTabKind,
-  tabTitle?: string,
-): { tabs: WorkspaceToolTab[]; activeId: string } {
-  const tab = createWorkspaceToolTab(kind);
-  if (tabTitle) {
-    tab.tabTitle = tabTitle;
-  }
-  return { tabs: [...tabs, tab], activeId: tab.id };
-}
-
-/** Task tabs are created only by the task coordinator, never from the manual "+" menu. */
-export function addWorkspaceTaskTab(
-  tabs: readonly WorkspaceToolTab[],
-  input: { taskKey: string; label: string; pinnedTitle?: boolean },
-): { tabs: WorkspaceToolTab[]; activeId: string } {
-  const tab = createWorkspaceToolTab("task");
-  tab.taskKey = input.taskKey;
-  tab.tabTitle = input.label;
-  if (input.pinnedTitle === true) {
-    tab.pinnedTitle = true;
-  }
-  return { tabs: [...tabs, tab], activeId: tab.id };
-}
-
-export function closeWorkspaceToolTab(
-  tabs: readonly WorkspaceToolTab[],
-  activeId: string,
-  closeId: string,
-): { tabs: WorkspaceToolTab[]; activeId: string } {
-  const closeIndex = tabs.findIndex((t) => t.id === closeId);
-  if (closeIndex < 0) {
-    return { tabs: [...tabs], activeId };
-  }
-
-  const nextTabs = tabs.filter((t) => t.id !== closeId);
-
-  if (nextTabs.length === 0) {
-    return { tabs: nextTabs, activeId: "" };
-  }
-
-  if (activeId !== closeId) {
-    return { tabs: nextTabs, activeId };
-  }
-
-  const nextActiveId = closeIndex > 0 ? nextTabs[closeIndex - 1]!.id : nextTabs[0]!.id;
-  return { tabs: nextTabs, activeId: nextActiveId };
 }

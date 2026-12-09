@@ -1,13 +1,6 @@
 /** Shared max width for landing and docs frames. */
 export const SITE_FRAME_CLASS = "w-full max-w-(--site-frame-width)";
 
-/**
- * When false, `/docs` is a coming-soon marketing page and nav/footer use the
- * site chrome (no Fumadocs search or sidebar mega). Flip when `content/docs`
- * has published MDX again.
- */
-export const HAS_PUBLISHED_DOCS = true;
-
 /** Docs shell: same max width as the landing frame. */
 export const DOCS_FRAME_CLASS = `${SITE_FRAME_CLASS} mx-auto`;
 
@@ -59,10 +52,6 @@ export const LANDING_FEATURE_FRAME_CLASS = SITE_FRAME_CLASS;
 /** Text + desktop window split; favors the preview column on large screens. */
 export const LANDING_FEATURE_GRID_CLASS =
   "grid gap-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:items-center";
-
-/** Window frame height for landing feature desktop demos. */
-export const LANDING_DESKTOP_WINDOW_FRAME_CLASS =
-  "h-[min(84vh,46rem)] min-h-[36rem] @min-[80rem]:h-[min(84vh,52rem)] @min-[80rem]:min-h-[40rem]";
 
 /** Hero demo frame — default matches landing demos; only on wide layouts nudges height so 1440p hints at scroll. */
 export const HERO_DESKTOP_WINDOW_FRAME_CLASS =

@@ -8,9 +8,6 @@ import type {
 } from "@/components/tool-call/tool-call-types";
 import type { MarkdownSize, MarkdownTone } from "@/lib/markdown-message-components";
 
-export type { ReadManagedImagePreviewDataUrl } from "@/components/markdown-image";
-export type { MarkdownSize, MarkdownTone } from "@/lib/markdown-message-components";
-
 export const MarkdownMessage = memo(function MarkdownMessage({
   content,
   className,

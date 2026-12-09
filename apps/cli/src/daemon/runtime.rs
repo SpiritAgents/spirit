@@ -16,9 +16,9 @@ use crate::{
         BridgeChatArchive, BridgeExportState, BridgeManualToolCommandStartResult,
         BridgeRuntimeEvent, BridgeRuntimeSnapshot, BridgeSubagentSessionArchiveEntry,
         BridgeWorkspaceFileReferenceSuggestions, CliExtensionEntry, CliHostMetadataSnapshot,
-        CliMarketplaceActionResult, CliMarketplaceCatalogEntry, CliMarketplaceCatalogResponse,
-        CliMarketplaceSource, PendingWorkspaceCapabilityTrustRequest,
-        WorkspaceCapabilityTrustDecision, WorkspaceCapabilityTrustRequest,
+        CliMarketplaceActionResult, CliMarketplaceCatalogResponse, CliMarketplaceSource,
+        PendingWorkspaceCapabilityTrustRequest, WorkspaceCapabilityTrustDecision,
+        WorkspaceCapabilityTrustRequest,
     },
     host_runtime::{RuntimeEvent, approval_prompt_text},
     logging,
@@ -538,7 +538,6 @@ impl DaemonRuntime {
         self.sync.pending_aux_state = None;
         self.sync.pending_approval_kind = None;
         self.sync.pending_assistant_has_output = false;
-        self.sync.session.clear_pending_user_turn();
         if had_inflight_response {
             self.sync.events.push_back(if had_pending_output {
                 RuntimeEvent::AssistantResponseCompleted
@@ -1026,10 +1025,6 @@ impl DaemonRuntime {
             .is_some_and(|path| !path.as_os_str().is_empty())
     }
 
-    pub fn active_plan_path(&self) -> Option<&std::path::Path> {
-        self.active_plan_path.as_deref()
-    }
-
     pub fn load_cli_host_metadata(&mut self, agent_mode: &str) -> Result<CliHostMetadataSnapshot> {
         let value = self.client.call(
             "host.loadCliMetadata",
@@ -1273,22 +1268,6 @@ impl DaemonRuntime {
             "locale": self.current_locale(),
         }));
         let value = self.client.call("host.listMarketplaceCatalog", params)?;
-        Ok(serde_json::from_value(value)?)
-    }
-
-    pub fn get_marketplace_extension_detail(
-        &mut self,
-        source_id: &str,
-        name: &str,
-    ) -> Result<CliMarketplaceCatalogEntry> {
-        let params = crate::daemon::params::compact_json(json!({
-            "sourceId": source_id,
-            "name": name,
-            "locale": self.current_locale(),
-        }));
-        let value = self
-            .client
-            .call("host.getMarketplaceExtensionDetail", params)?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -1857,27 +1836,6 @@ impl DaemonRuntime {
         let value = self
             .client
             .call("provider.updateInstance", serde_json::to_value(request)?)?;
-        Ok(serde_json::from_value(value)?)
-    }
-
-    pub fn provider_disconnect(
-        &mut self,
-        request: &crate::host_protocol::ProviderDisconnectRequest,
-    ) -> Result<crate::host_protocol::ProviderDisconnectResponse> {
-        let value = self
-            .client
-            .call("provider.disconnect", serde_json::to_value(request)?)?;
-        Ok(serde_json::from_value(value)?)
-    }
-
-    pub fn provider_test_connection(
-        &mut self,
-        instance_id: &str,
-    ) -> Result<crate::host_protocol::ProviderTestConnectionResponse> {
-        let value = self.client.call(
-            "provider.testConnection",
-            json!({ "instanceId": instance_id }),
-        )?;
         Ok(serde_json::from_value(value)?)
     }
 

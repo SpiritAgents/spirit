@@ -1,6 +1,6 @@
 import type { HostToolRequest } from "./tools.js";
 
-import type { CommitChangesRequest, AskQuestionsQuestionSpec } from "./types.js";
+import type { AskQuestionsQuestionSpec } from "./types.js";
 
 export type HostCommandName =
   | "bootstrap"
@@ -12,21 +12,13 @@ export type HostCommandName =
   | "providerListCatalog"
   | "providerListInstances"
   | "providerConnect"
-  | "providerUpdateInstance"
   | "providerDisconnect"
-  | "providerTestConnection"
-  | "providerModelsList"
   | "providerModelsRefresh"
   | "providerModelsAdd"
-  | "providerModelsRemove"
   | "providerModelsUpdate"
   | "providerAuthBegin"
   | "providerAuthPoll"
   | "providerAuthCancel"
-  | "providerMediaGenerateImage"
-  | "providerMediaGenerateVideo"
-  | "providerCodeCompletionRequest"
-  | "providerWorktreeGenerateNames"
   | "openExternalUrl"
   | "fetchLinkPreview"
   | "addMcpServer"
@@ -51,7 +43,6 @@ export type HostCommandName =
   | "createSkill"
   | "deleteRule"
   | "deleteSkill"
-  | "submitSkillSlash"
   | "submitGitChip"
   | "submitStartImplementing"
   | "exportSession"
@@ -121,7 +112,6 @@ export type HostCommandName =
   | "requestCodeCompletion"
   | "abortCodeCompletion"
   | "recordCodeCompletionFileState"
-  | "resetCodeCompletionJournal"
   | "primeWorkspaceFileReferenceIndex"
   | "getWorkspaceFileReferenceIndex"
   | "listWorkspaceExplorerChildren"
@@ -148,5 +138,3 @@ export type HostCommandName =
 
 /** Host tool request aligned with `ToolRequest` in `apps/cli/src/tool_runtime.rs`. */
 export type DesktopToolRequest = HostToolRequest<AskQuestionsQuestionSpec>;
-
-export type DesktopHostCommitRequest = CommitChangesRequest;

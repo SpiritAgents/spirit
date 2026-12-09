@@ -1,10 +1,6 @@
 import { existsSync } from "node:fs";
 
-import {
-  buildStartImplementingPrompt,
-  normalizeAgentMode,
-  type AgentMode,
-} from "@spiritagent/agent-core";
+import { normalizeAgentMode, type AgentMode } from "@spiritagent/agent-core";
 import { product } from "@spiritagent/product";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
@@ -129,18 +125,6 @@ export interface HostInstructionMetadataSummary {
   rules: HostRuleDiscoveryResult;
   skills: HostSkillDiscoveryResult;
   planMetadata: HostPlanMetadata;
-}
-
-export interface HostDiscoverySnapshot<Item> {
-  discovered: number;
-  enabled: number;
-  enabledItems: readonly Item[];
-}
-
-export interface HostInstructionDiscovery<Rule, Skill, PlanMetadata> {
-  loadRules(): Promise<HostDiscoverySnapshot<Rule>>;
-  loadSkills(): Promise<HostDiscoverySnapshot<Skill>>;
-  loadPlanMetadata(): Promise<PlanMetadata>;
 }
 
 export interface LoadHostInstructionMetadataOptions {
@@ -378,13 +362,6 @@ export function planMetadataSnapshot(
     agentMode,
     planMode: agentMode === "plan",
   };
-}
-
-export function buildStartImplementingUserTurn(
-  _context: InstructionDiscoveryContext,
-  activePlanPath?: string,
-): string {
-  return buildStartImplementingPrompt(activePlanPath);
 }
 
 async function buildRuleSource(
