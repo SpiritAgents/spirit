@@ -115,10 +115,11 @@ func appStringsLocalizedForAllSupportedLocales() throws {
         "tool.ls_succeeded",
         "tool.run_shell_running",
         "tool.run_shell_succeeded",
+        "tool.execute",
         "tool.execute_running",
         "tool.execute_succeeded",
-        "tool.execute_show_code",
-        "tool.execute_show_tool_calls",
+        "tool.execute_output_empty",
+        "tool.failed",
         "tool.ask_questions_running",
         "tool.ask_questions_succeeded",
         "tool.ask_questions_no_selection",
@@ -134,6 +135,32 @@ func appStringsLocalizedForAllSupportedLocales() throws {
         "tool.input",
         "tool.output",
         "tool.shell_output_empty",
+        "process.separator",
+        "process.summary_with_more",
+        "process.explored_one",
+        "process.explored_other",
+        "process.viewed_one",
+        "process.viewed_other",
+        "process.created_one",
+        "process.created_other",
+        "process.edited_one",
+        "process.edited_other",
+        "process.deleted_one",
+        "process.deleted_other",
+        "process.asked_one",
+        "process.asked_other",
+        "process.diagnosed_one",
+        "process.diagnosed_other",
+        "process.generated_one",
+        "process.generated_other",
+        "process.ran_one",
+        "process.ran_other",
+        "process.delegated_one",
+        "process.delegated_other",
+        "process.other_one",
+        "process.other_other",
+        "process.thought_one",
+        "process.thought_other",
     ]
 
     for localization in expectedLocalizations {
@@ -220,7 +247,7 @@ func markdownBlockParserCoverage() {
     }
 }
 
-@Test("ConversationStore provides pinned showcase thread with Execute children and Ask Questions")
+@Test("ConversationStore provides pinned showcase thread with unified Process Group, standalone background Execute, and Ask Questions")
 @MainActor
 func conversationStoreShowcaseAndSend() {
     let threadStore = ThreadListStore.previewSample()
@@ -234,18 +261,191 @@ func conversationStoreShowcaseAndSend() {
 
     let conversationStore = ConversationStore.previewSample()
     let showcase = conversationStore.items(for: ConversationStore.showcaseThreadID)
-    #expect(showcase.contains(where: {
-        if case .toolCall(let tool) = $0, case .execute(_, _, let children) = tool.body {
-            return !children.isEmpty
+    let rendered = ConversationProcessGrouper.buildRenderItems(
+        from: showcase,
+        scopeKey: ConversationStore.showcaseThreadID.uuidString
+    )
+
+    // Turn 1 collapses foreground execute + thoughts + regular tools into a sealed Process Group
+    #expect(rendered.contains(where: {
+        if case .processGroup(let group) = $0 {
+            return group.sealed && group.toolCounts[.explore] > 0 && !group.elidedItemIndices.isEmpty
         }
         return false
     }))
+
+    // Turn 2 keeps backgrounded execute standalone with its flat child tools
+    #expect(rendered.contains(where: {
+        if case .standaloneExecute(_, _, let children) = $0 {
+            return children.count == 2
+        }
+        return false
+    }))
+
     #expect(showcase.contains(where: {
         if case .toolCall(let tool) = $0, case .askQuestions(let groups) = tool.body {
             return !groups.isEmpty
         }
         return false
     }))
+}
+
+@Test("ConversationProcessGrouper mirrors Spirit Web foreground merging, elision, standalone executes, and summary counts")
+func conversationProcessGrouperWebParity() throws {
+    let enBundlePath = try #require(Bundle.main.path(forResource: "en", ofType: "lproj"))
+    let enBundle = try #require(Bundle(path: enBundlePath))
+    let zhBundlePath = try #require(Bundle.main.path(forResource: "zh-Hans", ofType: "lproj"))
+    let zhBundle = try #require(Bundle(path: zhBundlePath))
+
+    func makeTool(
+        _ name: String,
+        callID: String = UUID().uuidString,
+        parentID: String? = nil,
+        phase: ToolCallPhase = .succeeded,
+        body: ToolCallBody = .textOutput(input: nil, output: "ok"),
+        isBackground: Bool = false,
+        isMcpApp: Bool = false
+    ) -> ConversationItem {
+        .toolCall(
+            ToolCallItem(
+                toolName: name,
+                toolCallID: callID,
+                parentToolCallID: parentID,
+                phase: phase,
+                runningHeadlineKey: "tool.execute_running",
+                finishedHeadlineKey: "tool.execute_succeeded",
+                body: body,
+                isBackgroundTask: isBackground,
+                isMcpApp: isMcpApp
+            )
+        )
+    }
+
+    // 1. Adjacent foreground execute runs + interleaved thought + regular tool merge into ONE live group,
+    //    eliding outer execute shells and promoting counts directly without an "Executed" prefix.
+    let exec1ID = "exec-1"
+    let exec2ID = "exec-2"
+    let liveItems: [ConversationItem] = [
+        .userMessage(UserMessageItem(text: "Investigate and fix")),
+        .thought(ThoughtItem(text: "Checking files first", isLive: false)),
+        makeTool("read_file"),
+        makeTool("execute", callID: exec1ID, body: .execute(output: "raw")),
+        makeTool("grep", parentID: exec1ID),
+        makeTool("todo_write", parentID: exec1ID), // hidden tool must not count or render
+        .thought(ThoughtItem(text: "Now patching", isLive: false)),
+        makeTool("execute", callID: exec2ID, phase: .running, body: .execute(output: nil)),
+        makeTool("edit_file", parentID: exec2ID, phase: .running),
+        .thought(ThoughtItem(text: "Streaming next thought...", isLive: true)), // trailing live thought stays outside
+    ]
+
+    let liveRender = ConversationProcessGrouper.buildRenderItems(from: liveItems, scopeKey: "live")
+    #expect(liveRender.count == 3) // userMessage, live processGroup, trailing live thought
+    if case .processGroup(let group) = liveRender[1] {
+        #expect(group.sealed == false)
+        #expect(group.isRunning == true)
+        #expect(group.toolCounts[.explore] == 2) // read_file + grep
+        #expect(group.toolCounts[.edit] == 1)    // edit_file
+        #expect(group.elidedItemIndices == Set([3, 7])) // both foreground execute shells elided
+        #expect(group.renderableIndices == [1, 2, 4, 6, 8]) // flat chronological order, todo_write skipped
+
+        let enSummary = ProcessSummaryFormatter.formatGroupSummary(group: group, items: liveItems, bundle: enBundle)
+        #expect(enSummary == "2 Explored, 1 Edited")
+        let zhSummary = ProcessSummaryFormatter.formatGroupSummary(group: group, items: liveItems, bundle: zhBundle)
+        #expect(zhSummary == "2次探索、1次编辑")
+    } else {
+        Issue.record("Expected live processGroup at index 1")
+    }
+
+    // 2. Category cap at 3 + locale-native summary_with_more template (no hardcoded spaces in CJK on iOS)
+    let jaBundlePath = try #require(Bundle.main.path(forResource: "ja", ofType: "lproj"))
+    let jaBundle = try #require(Bundle(path: jaBundlePath))
+    let deBundlePath = try #require(Bundle.main.path(forResource: "de", ofType: "lproj"))
+    let deBundle = try #require(Bundle(path: deBundlePath))
+    let manyCategoriesItems: [ConversationItem] = [
+        .userMessage(UserMessageItem(text: "Many tools")),
+        makeTool("read_file"),
+        makeTool("shell"),
+        makeTool("create_file"),
+        makeTool("edit_file"),
+        .assistantMessage(AssistantMessageItem(markdown: "Done.")),
+    ]
+    let manyRender = ConversationProcessGrouper.buildRenderItems(from: manyCategoriesItems, scopeKey: "many")
+    if case .processGroup(let group) = manyRender[1] {
+        #expect(group.sealed == true)
+        #expect(
+            ProcessSummaryFormatter.formatGroupSummary(group: group, items: manyCategoriesItems, bundle: enBundle)
+                == "1 Explored, 1 Ran, 1 Created, and more"
+        )
+        #expect(
+            ProcessSummaryFormatter.formatGroupSummary(group: group, items: manyCategoriesItems, bundle: zhBundle)
+                == "1次探索、1次运行、1次创建等"
+        )
+        #expect(
+            ProcessSummaryFormatter.formatGroupSummary(group: group, items: manyCategoriesItems, bundle: jaBundle)
+                == "1件探索、1回実行、1件作成など"
+        )
+        #expect(
+            ProcessSummaryFormatter.formatGroupSummary(group: group, items: manyCategoriesItems, bundle: deBundle)
+                == "1 Erkundet, 1 Ausgeführt, 1 Erstellt und mehr"
+        )
+    } else {
+        Issue.record("Expected sealed processGroup for manyCategoriesItems")
+    }
+
+    // 3. Lone thought before assistant message stays exposed (not wrapped in a process group)
+    let loneThoughtItems: [ConversationItem] = [
+        .userMessage(UserMessageItem(text: "Explain")),
+        .thought(ThoughtItem(text: "Quick thought", isLive: false)),
+        .assistantMessage(AssistantMessageItem(markdown: "Answer.")),
+    ]
+    let loneRender = ConversationProcessGrouper.buildRenderItems(from: loneThoughtItems, scopeKey: "lone")
+    #expect(loneRender.count == 3)
+    if case .item(let idx, _) = loneRender[1] {
+        #expect(idx == 1)
+    } else {
+        Issue.record("Expected lone thought to remain an individual item")
+    }
+
+    // 4. Concurrently running foreground executes stay standalone; subagent splits surrounding groups
+    let par1ID = "par-1"
+    let par2ID = "par-2"
+    let concurrentItems: [ConversationItem] = [
+        .userMessage(UserMessageItem(text: "Run in parallel")),
+        makeTool("execute", callID: par1ID, phase: .running, body: .execute(output: nil)),
+        makeTool("read_file", parentID: par1ID),
+        makeTool("execute", callID: par2ID, phase: .running, body: .execute(output: nil)),
+        makeTool("grep", parentID: par2ID),
+        makeTool("subagent"),
+    ]
+    let concurrentRender = ConversationProcessGrouper.buildRenderItems(from: concurrentItems, scopeKey: "par")
+    #expect(concurrentRender.count == 4) // user, standalone par1, standalone par2, subagent
+    if case .standaloneExecute(_, _, let c1) = concurrentRender[1],
+       case .standaloneExecute(_, _, let c2) = concurrentRender[2]
+    {
+        #expect(c1.count == 1)
+        #expect(c2.count == 1)
+    } else {
+        Issue.record("Expected two standalone execute groups for concurrent running foreground executes")
+    }
+
+    // 5. Zero-child failed foreground execute is NOT elided and marks group failed
+    let failedExecItems: [ConversationItem] = [
+        .userMessage(UserMessageItem(text: "Run script")),
+        makeTool("execute", callID: "fail-1", phase: .failed, body: .execute(output: "ReferenceError")),
+        .assistantMessage(AssistantMessageItem(markdown: "Script failed.")),
+    ]
+    let failedRender = ConversationProcessGrouper.buildRenderItems(from: failedExecItems, scopeKey: "fail")
+    if case .processGroup(let group) = failedRender[1] {
+        #expect(group.isFailed == true)
+        #expect(group.elidedItemIndices.isEmpty)
+        #expect(group.hasNonElidedExecute == true)
+        #expect(
+            ProcessSummaryFormatter.formatGroupSummary(group: group, items: failedExecItems, bundle: enBundle)
+                == "Execute"
+        )
+    } else {
+        Issue.record("Expected failed zero-child execute processGroup")
+    }
 }
 
 @Test("ConversationScrollEngine handles send-to-top, cancellable compensation, and threshold follow")
