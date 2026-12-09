@@ -137,6 +137,46 @@ test("command substitution content is evaluated (echo $(rm -rf /) is denied)", (
   assert.equal(result.segments?.length, 2);
 });
 
+test("arithmetic expansion cannot hide a command from shell rules", () => {
+  const rules: PermissionDomainRules = { "echo *": "allow", "rm -rf *": "deny" };
+  for (const command of [
+    "echo $(( $(rm -rf /) + 1 ))",
+    'echo $(( "$(rm -rf /)" ))',
+    "echo $((rm -rf /) )",
+  ]) {
+    const result = evaluateShellPermission(command, rules);
+    assert.equal(result.verdict, "deny", `verdict for ${JSON.stringify(command)}`);
+    assert.deepEqual(result.matched, { pattern: "rm -rf *", action: "deny" });
+  }
+  for (const command of [
+    String.raw`echo $(( path[\$(rm -rf x)] ))`,
+    String.raw`echo $(( a[\`rm -rf x\`] ))`,
+    String.raw`echo "$(( a[\$(rm -rf x)] + 1 ))"`,
+    String.raw`echo $(( path[path[\\\$(rm -rf x)]] ))`,
+    "echo $(( $\\\n(rm -rf x) ))",
+    "echo ${HOME-$(( ' ))}; rm -rf x; false && (( ' ))",
+    'echo ${HOME-$(( " ))}; rm -rf x; false && (( " ))',
+    "echo ${HOME-$((echo ' ))}; rm -rf x # ' ) )",
+    "echo $(( '))' + $(rm -rf x) )) # '",
+  ]) {
+    const result = evaluateShellPermission(command, rules);
+    assert.equal(result.verdict, "ask", `verdict for ${JSON.stringify(command)}`);
+    assert.equal(result.matched, undefined);
+  }
+  for (const command of [
+    "echo $(( 1 + 2 ))",
+    "echo $(( (1 + 2) * 3 ))",
+    'echo $(( "$x" + 1 ))',
+    "echo $(( $(echo ')') ))",
+  ]) {
+    assert.equal(
+      evaluateShellPermission(command, rules).verdict,
+      "allow",
+      `verdict for ${JSON.stringify(command)}`,
+    );
+  }
+});
+
 test("inline # comment followed by a newline cannot bypass a shell deny rule", () => {
   const rules: PermissionDomainRules = { "echo *": "allow", "rm -rf *": "deny" };
   const result = evaluateShellPermission("rm -rf / # note\necho ok", rules);
