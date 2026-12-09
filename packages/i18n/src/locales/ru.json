@@ -1151,7 +1151,7 @@
   },
   "process": {
     "separator": ", ",
-    "andMore": "и ещё",
+    "summaryWithMore": "{{summary}} и ещё",
     "explored_one": "{{count}} Исследовано",
     "explored_few": "{{count}} Исследовано",
     "explored_many": "{{count}} Исследовано",
