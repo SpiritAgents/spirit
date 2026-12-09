@@ -212,3 +212,107 @@ fn late_inner_tool_card_appends_but_renders_under_its_execute() {
         "inner card should render under its execute: {lines:#?}"
     );
 }
+
+#[test]
+fn shell_tool_cards_render_parsed_multiline_output_without_raw_json() {
+    let failed_json = serde_json::json!({
+        "terminal": "zsh",
+        "workspace": "/repo",
+        "command": "cargo test",
+        "exitCode": 101,
+        "output": "error: missing field\n  --> src/main.rs:42\n",
+        "truncated": true,
+    })
+    .to_string();
+    let failed_req = crate::host_runtime::ToolUiRequest::new(
+        "shell",
+        serde_json::json!({ "command": "cargo test" }),
+    );
+    let failed_block = crate::host_runtime::tool_failed_block(
+        "shell",
+        Some("sh-fail"),
+        Some(&failed_req),
+        "Tool execution failed",
+        &failed_json,
+    );
+
+    let failed_app = build_view_model(ThreadMessage::with_tool_block(
+        MessageRole::Agent,
+        crate::host_runtime::format_tool_failed_message("shell", &failed_json),
+        failed_block,
+    ));
+    // Failed cards auto-expand even when show_aux_details is false.
+    let failed_lines = render_text_lines(build_history_lines(&failed_app, 100));
+    assert!(
+        failed_lines
+            .iter()
+            .any(|line| line.contains("Command: cargo test")),
+        "missing command detail: {failed_lines:#?}"
+    );
+    assert!(
+        failed_lines
+            .iter()
+            .any(|line| line.contains("Exit code: 101")),
+        "missing exit code detail: {failed_lines:#?}"
+    );
+    assert!(
+        failed_lines
+            .iter()
+            .any(|line| line.contains("Output was truncated.")),
+        "missing truncation detail: {failed_lines:#?}"
+    );
+    assert!(
+        failed_lines
+            .iter()
+            .any(|line| line.contains("error: missing field")),
+        "missing first output line: {failed_lines:#?}"
+    );
+    assert!(
+        failed_lines
+            .iter()
+            .any(|line| line.contains("--> src/main.rs:42")),
+        "missing second output line: {failed_lines:#?}"
+    );
+    assert!(
+        failed_lines
+            .iter()
+            .all(|line| !line.contains("\"terminal\"") && !line.contains("\"exitCode\"")),
+        "raw ShellToolResult JSON leaked into failed card: {failed_lines:#?}"
+    );
+
+    let ok_json = serde_json::json!({
+        "terminal": "zsh",
+        "workspace": "/repo",
+        "command": "printf 'one\\ntwo\\n'",
+        "exitCode": 0,
+        "output": "one\ntwo\n",
+    })
+    .to_string();
+    let ok_req = crate::host_runtime::ToolUiRequest::new(
+        "shell",
+        serde_json::json!({ "command": "printf 'one\\ntwo\\n'" }),
+    );
+    let ok_block =
+        crate::host_runtime::build_tool_result_block(&ok_req, "shell", Some("sh-ok"), &ok_json);
+    let mut ok_app = build_view_model(ThreadMessage::with_tool_block(
+        MessageRole::Agent,
+        crate::host_runtime::format_tool_ui_message(&ok_req, "shell", &ok_json),
+        ok_block,
+    ));
+    ok_app.show_aux_details = true;
+    let ok_lines = render_text_lines(build_history_lines(&ok_app, 100));
+    assert!(
+        ok_lines.iter().any(|line| line.trim_end().ends_with("one")),
+        "missing first succeeded output line: {ok_lines:#?}"
+    );
+    assert!(
+        ok_lines.iter().any(|line| line.trim_end().ends_with("two")),
+        "missing second succeeded output line: {ok_lines:#?}"
+    );
+    assert!(
+        ok_lines
+            .iter()
+            .all(|line| !line.contains("\"terminal\"") && !line.contains("\"workspace\"")),
+        "raw ShellToolResult JSON leaked into succeeded card: {ok_lines:#?}"
+    );
+}

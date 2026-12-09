@@ -131,6 +131,8 @@
   "tui.tool.detail.model": "Model: %{model}",
   "tui.tool.detail.question_count": "Questions: %{count}",
   "tui.tool.detail.command": "Command: %{command}",
+  "tui.tool.detail.exit_code": "Exit code: %{code}",
+  "tui.tool.detail.output_truncated": "Output was truncated.",
   "tui.tool.message.mcp_done": "[tool] MCP %{display} (%{server}) / %{tool} completed.\n%{output}",
   "tui.tool.message.web_fetch_done": "[tool] Fetched web page %{url}",
   "tui.tool.message.ls_done": "[tool] Listed files in %{path}",

@@ -796,12 +796,225 @@ pub(crate) fn tool_approval_block(
     }
 }
 
+const TOOL_RESULT_OUTPUT_EXCERPT_MAX_CHARS: usize = 3600;
+const TOOL_FAILED_OUTPUT_EXCERPT_MAX_CHARS: usize = 2000;
+const TOOL_MESSAGE_PREVIEW_MAX_CHARS: usize = 1200;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ShellToolResult {
+    pub(crate) command: String,
+    pub(crate) exit_code: Option<i64>,
+    pub(crate) output: String,
+    pub(crate) truncated: bool,
+    pub(crate) output_path: Option<String>,
+}
+
+/// Parses a serialized `ShellToolResult` JSON payload produced by the backend `shell` tool
+/// (`packages/agent-core/src/shell-tool-result.ts`). Returns `None` for non-JSON payloads
+/// (e.g. plain error strings or transport errors) so callers can fall back to raw text.
+pub(crate) fn parse_shell_tool_result(text: &str) -> Option<ShellToolResult> {
+    let trimmed = text.trim();
+    if !trimmed.starts_with('{') {
+        return None;
+    }
+    let Value::Object(map) = serde_json::from_str::<Value>(trimmed).ok()? else {
+        return None;
+    };
+    let _terminal = map.get("terminal")?.as_str()?;
+    let _workspace = map.get("workspace")?.as_str()?;
+    let command = map.get("command")?.as_str()?.to_string();
+    let exit_code = match map.get("exitCode")? {
+        Value::Null => None,
+        Value::Number(num) => {
+            if let Some(code) = num.as_i64() {
+                Some(code)
+            } else if let Some(value) = num.as_f64()
+                && value.is_finite()
+                && value.fract() == 0.0
+                && value >= i64::MIN as f64
+                && value < 9_223_372_036_854_775_808.0
+            {
+                Some(value as i64)
+            } else {
+                return None;
+            }
+        }
+        _ => return None,
+    };
+    let output = map.get("output")?.as_str()?.to_string();
+    let truncated = match map.get("truncated") {
+        None => false,
+        Some(Value::Bool(flag)) => *flag,
+        Some(_) => return None,
+    };
+    let output_path = match map.get("outputPath") {
+        None => None,
+        Some(Value::String(path)) => Some(path.clone()),
+        Some(_) => return None,
+    };
+    Some(ShellToolResult {
+        command,
+        exit_code,
+        output,
+        truncated,
+        output_path,
+    })
+}
+
+fn append_shell_result_detail_lines(
+    detail_lines: &mut Vec<String>,
+    parsed: &ShellToolResult,
+    request_command: Option<&str>,
+    include_zero_exit_code: bool,
+) {
+    let command = request_command
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .or_else(|| {
+            let trimmed = parsed.command.trim();
+            (!trimmed.is_empty()).then_some(trimmed)
+        })
+        .unwrap_or("<unknown>");
+    let command_line = t!("tui.tool.detail.command", command = command).into_owned();
+    let has_command = detail_lines.iter().any(|existing| {
+        let trimmed = existing.trim();
+        trimmed == command_line || trimmed == command
+    });
+    if !has_command {
+        detail_lines.push(command_line);
+    }
+    if let Some(code) = parsed.exit_code
+        && (code != 0 || include_zero_exit_code)
+    {
+        let exit_line = t!("tui.tool.detail.exit_code", code = code).into_owned();
+        if !detail_lines
+            .iter()
+            .any(|existing| existing.trim() == exit_line)
+        {
+            detail_lines.push(exit_line);
+        }
+    }
+    if parsed.truncated {
+        let truncated_line = t!("tui.tool.detail.output_truncated").into_owned();
+        if !detail_lines
+            .iter()
+            .any(|existing| existing.trim() == truncated_line)
+        {
+            detail_lines.push(truncated_line);
+        }
+    }
+    if let Some(path) = parsed
+        .output_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        let path_line = t!("tui.tool.detail.path", path = path).into_owned();
+        if !detail_lines
+            .iter()
+            .any(|existing| existing.trim() == path_line)
+        {
+            detail_lines.push(path_line);
+        }
+    }
+}
+
+fn shell_output_excerpt(output: &str, max_chars: usize) -> Option<String> {
+    if output.trim().is_empty() {
+        None
+    } else {
+        Some(truncate_output_for_tool_ui(output, max_chars))
+    }
+}
+
+/// Normalizes a persisted `shell` tool snapshot hydrated from the daemon timeline (which
+/// Desktop/Web stores with empty `detail_lines` and raw `ShellToolResult` JSON in
+/// `output_excerpt`).
+pub(crate) fn normalize_shell_tool_snapshot(snapshot: &mut crate::rewind::ToolBlockSnapshot) {
+    if snapshot.tool_name != "shell"
+        || !matches!(
+            snapshot.phase,
+            crate::rewind::ToolBlockSnapshotPhase::Succeeded
+                | crate::rewind::ToolBlockSnapshotPhase::Failed
+        )
+        || !snapshot.detail_lines.is_empty()
+    {
+        return;
+    }
+    let Some(raw_output) = snapshot.output_excerpt.as_deref() else {
+        return;
+    };
+    let Some(parsed) = parse_shell_tool_result(raw_output) else {
+        return;
+    };
+    let is_failed = snapshot.phase == crate::rewind::ToolBlockSnapshotPhase::Failed
+        || parsed.exit_code != Some(0);
+    if is_failed && snapshot.phase == crate::rewind::ToolBlockSnapshotPhase::Succeeded {
+        snapshot.phase = crate::rewind::ToolBlockSnapshotPhase::Failed;
+    }
+    let max_chars = if is_failed {
+        TOOL_FAILED_OUTPUT_EXCERPT_MAX_CHARS
+    } else {
+        TOOL_RESULT_OUTPUT_EXCERPT_MAX_CHARS
+    };
+    append_shell_result_detail_lines(&mut snapshot.detail_lines, &parsed, None, is_failed);
+    snapshot.output_excerpt = shell_output_excerpt(&parsed.output, max_chars);
+}
+
+pub(crate) fn tool_output_for_message(tool_name: &str, output: &str, failed: bool) -> String {
+    if tool_name == "shell"
+        && let Some(parsed) = parse_shell_tool_result(output)
+    {
+        if !parsed.output.trim().is_empty() {
+            return truncate_for_preview(&parsed.output, TOOL_MESSAGE_PREVIEW_MAX_CHARS);
+        }
+        if let Some(code) = parsed.exit_code
+            && (code != 0 || failed)
+        {
+            return t!("tui.tool.detail.exit_code", code = code).into_owned();
+        }
+        return String::new();
+    }
+    if failed {
+        output.to_string()
+    } else {
+        truncate_for_preview(output, TOOL_MESSAGE_PREVIEW_MAX_CHARS)
+    }
+}
+
+pub(crate) fn format_tool_failed_message(tool_name: &str, output: &str) -> String {
+    let display = tool_output_for_message(tool_name, output, true);
+    t!("tui.tool.failed", output = display).into_owned()
+}
+
 pub(crate) fn tool_failed_block(
     tool_name: &str,
     tool_call_id: Option<&str>,
+    request: Option<&ToolUiRequest>,
     summary: &str,
     err: &str,
 ) -> ToolUiBlock {
+    let mut detail_lines = Vec::new();
+    let output_excerpt = if tool_name == "shell" {
+        let request_command = request.and_then(|req| string_arg(req, "command"));
+        if let Some(parsed) = parse_shell_tool_result(err) {
+            append_shell_result_detail_lines(&mut detail_lines, &parsed, request_command, true);
+            shell_output_excerpt(&parsed.output, TOOL_FAILED_OUTPUT_EXCERPT_MAX_CHARS)
+        } else {
+            if let Some(command) = request_command {
+                detail_lines.push(t!("tui.tool.detail.command", command = command).into_owned());
+            }
+            Some(truncate_output_for_tool_ui(
+                err,
+                TOOL_FAILED_OUTPUT_EXCERPT_MAX_CHARS,
+            ))
+        }
+    } else {
+        Some(truncate_output_for_tool_ui(
+            err,
+            TOOL_FAILED_OUTPUT_EXCERPT_MAX_CHARS,
+        ))
+    };
     ToolUiBlock {
         tool_call_id: tool_call_id.map(String::from),
         parent_tool_call_id: None,
@@ -809,11 +1022,11 @@ pub(crate) fn tool_failed_block(
         provider_tool_label: None,
         phase: ToolUiPhase::Failed,
         headline: summary.to_string(),
-        detail_lines: Vec::new(),
+        detail_lines,
         image_paths: Vec::new(),
         video_paths: Vec::new(),
         args_excerpt: None,
-        output_excerpt: Some(truncate_output_for_tool_ui(err, 2000)),
+        output_excerpt,
         metadata: Default::default(),
         suppress_expand: None,
     }
@@ -845,7 +1058,12 @@ pub(crate) fn build_tool_result_block(
         metadata: Default::default(),
         suppress_expand: None,
     };
-    let output_excerpt = || Some(truncate_output_for_tool_ui(output, 3600));
+    let output_excerpt = || {
+        Some(truncate_output_for_tool_ui(
+            output,
+            TOOL_RESULT_OUTPUT_EXCERPT_MAX_CHARS,
+        ))
+    };
     if let Some(mcp) = mcp_tool_call_display(request) {
         return make_block(
             t!("tui.tool.result.mcp_done").into_owned(),
@@ -1036,19 +1254,35 @@ pub(crate) fn build_tool_result_block(
                 None,
             )
         }
-        "shell" => make_block(
-            t!("tui.tool.result.shell_done").into_owned(),
-            vec![
-                t!(
-                    "tui.tool.detail.command",
-                    command = string_arg(request, "command").unwrap_or("<unknown>")
-                )
-                .into_owned(),
-            ],
-            Vec::new(),
-            Vec::new(),
-            output_excerpt(),
-        ),
+        "shell" => {
+            let request_command = string_arg(request, "command");
+            let mut detail_lines = Vec::new();
+            let excerpt = if let Some(parsed) = parse_shell_tool_result(output) {
+                append_shell_result_detail_lines(
+                    &mut detail_lines,
+                    &parsed,
+                    request_command,
+                    false,
+                );
+                shell_output_excerpt(&parsed.output, TOOL_RESULT_OUTPUT_EXCERPT_MAX_CHARS)
+            } else {
+                detail_lines.push(
+                    t!(
+                        "tui.tool.detail.command",
+                        command = request_command.unwrap_or("<unknown>")
+                    )
+                    .into_owned(),
+                );
+                shell_output_excerpt(output, TOOL_RESULT_OUTPUT_EXCERPT_MAX_CHARS)
+            };
+            make_block(
+                t!("tui.tool.result.shell_done").into_owned(),
+                detail_lines,
+                Vec::new(),
+                Vec::new(),
+                excerpt,
+            )
+        }
         "execute" => make_block(
             t!("tui.tool.result.execute_done").into_owned(),
             flatten_execute_code_preview(request).into_iter().collect(),
@@ -1151,7 +1385,7 @@ pub(crate) fn format_tool_ui_message(
         "shell" => t!(
             "tui.tool.message.generic_done",
             tool = tool_name,
-            output = truncate_for_preview(output, 1200)
+            output = tool_output_for_message("shell", output, false)
         )
         .into_owned(),
         _ => t!(
@@ -1216,5 +1450,223 @@ mod tests {
         assert_eq!(notice(0), Some("before"));
         assert_eq!(notice(2), Some("after"));
         assert_eq!(aux.len(), 2);
+    }
+
+    #[test]
+    fn parse_shell_tool_result_handles_valid_and_invalid_payloads() {
+        let valid = serde_json::json!({
+            "terminal": "zsh",
+            "workspace": "/repo",
+            "command": "echo hi",
+            "exitCode": 0,
+            "output": "line 1\nline 2\n",
+        })
+        .to_string();
+        let parsed = super::parse_shell_tool_result(&format!("  {valid}\n"))
+            .expect("valid ShellToolResult parses");
+        assert_eq!(parsed.command, "echo hi");
+        assert_eq!(parsed.exit_code, Some(0));
+        assert_eq!(parsed.output, "line 1\nline 2\n");
+        assert!(!parsed.truncated);
+        assert_eq!(parsed.output_path, None);
+
+        let failed = serde_json::json!({
+            "terminal": "zsh",
+            "workspace": "/repo",
+            "command": "cargo test",
+            "exitCode": 101,
+            "output": "failed",
+            "truncated": true,
+            "outputPath": "/logs/out.log",
+        })
+        .to_string();
+        let parsed_failed = super::parse_shell_tool_result(&failed).expect("failed payload parses");
+        assert_eq!(parsed_failed.exit_code, Some(101));
+        assert!(parsed_failed.truncated);
+        assert_eq!(parsed_failed.output_path.as_deref(), Some("/logs/out.log"));
+
+        let signal_killed = serde_json::json!({
+            "terminal": "zsh",
+            "workspace": "/repo",
+            "command": "sleep 60",
+            "exitCode": null,
+            "output": "",
+        })
+        .to_string();
+        let parsed_signal =
+            super::parse_shell_tool_result(&signal_killed).expect("null exitCode parses");
+        assert_eq!(parsed_signal.exit_code, None);
+
+        for (raw_code, expected) in [
+            ("0.0", 0_i64),
+            ("-1", -1_i64),
+            ("3221225477", 3_221_225_477_i64),
+        ] {
+            let payload = format!(
+                r#"{{"terminal":"zsh","workspace":"/repo","command":"run","exitCode":{raw_code},"output":""}}"#
+            );
+            let parsed = super::parse_shell_tool_result(&payload)
+                .unwrap_or_else(|| panic!("expected exitCode {raw_code} to parse"));
+            assert_eq!(parsed.exit_code, Some(expected));
+        }
+
+        for invalid in [
+            "",
+            "Permission denied",
+            "[1, 2, 3]",
+            r#"{"status":"ok"}"#,
+            r#"{"terminal":"zsh","workspace":"/repo","command":"ls","exitCode":"0","output":""}"#,
+            r#"{"terminal":"zsh","workspace":"/repo","command":"ls","exitCode":1.5,"output":""}"#,
+            r#"{"terminal":"zsh","workspace":"/repo","command":"ls","exitCode":1e20,"output":""}"#,
+            r#"{"terminal":"zsh","workspace":"/repo","command":"ls","exitCode":9223372036854775808,"output":""}"#,
+            r#"{"terminal":"zsh","workspace":"/repo","command":"ls","exitCode":0,"output":"","truncated":"yes"}"#,
+            r#"{"terminal":"zsh","workspace":"/repo","command":"ls","exitCode":0,"output":"","outputPath":123}"#,
+            r#"{"terminal":"zsh","workspace":"/repo","command":"ls","exitCode":0,"output":"cut...<preview truncated>"#,
+        ] {
+            assert!(
+                super::parse_shell_tool_result(invalid).is_none(),
+                "expected invalid payload to fall back: {invalid}"
+            );
+        }
+    }
+
+    #[test]
+    fn build_tool_result_block_parses_shell_result_and_truncates_output_after_parsing() {
+        let request =
+            super::ToolUiRequest::new("shell", serde_json::json!({ "command": "ls -la" }));
+        // Make raw JSON exceed 3600 chars via JSON escaping of newlines + workspace prefix while
+        // the parsed `.output` itself stays well below 3600 chars.
+        let workspace = "/".to_string() + &"a".repeat(2500);
+        let multiline = "row\n".repeat(400);
+        let raw_json = serde_json::json!({
+            "terminal": "zsh",
+            "workspace": workspace,
+            "command": "ls -la",
+            "exitCode": 0,
+            "output": multiline,
+            "truncated": true,
+        })
+        .to_string();
+        assert!(
+            raw_json.chars().count() > super::TOOL_RESULT_OUTPUT_EXCERPT_MAX_CHARS,
+            "raw JSON should exceed UI excerpt budget to verify parse-before-truncate"
+        );
+
+        let block = super::build_tool_result_block(&request, "shell", Some("call-1"), &raw_json);
+        assert_eq!(block.phase, crate::view::ToolUiPhase::Succeeded);
+        assert_eq!(
+            block.detail_lines,
+            vec!["Command: ls -la", "Output was truncated."]
+        );
+        assert_eq!(block.output_excerpt.as_deref(), Some(multiline.as_str()));
+
+        // Oversized `.output` itself is truncated after parsing rather than exposing raw JSON.
+        let huge_output = "x".repeat(super::TOOL_RESULT_OUTPUT_EXCERPT_MAX_CHARS + 50);
+        let huge_json = serde_json::json!({
+            "terminal": "zsh",
+            "workspace": "/repo",
+            "command": "cat big.txt",
+            "exitCode": 0,
+            "output": huge_output,
+        })
+        .to_string();
+        let huge_block =
+            super::build_tool_result_block(&request, "shell", Some("call-2"), &huge_json);
+        let excerpt = huge_block.output_excerpt.expect("truncated excerpt");
+        assert!(excerpt.starts_with(&"x".repeat(32)));
+        assert!(excerpt.ends_with("...<preview truncated>"));
+        assert!(!excerpt.contains("\"terminal\""));
+    }
+
+    #[test]
+    fn tool_failed_block_formats_shell_json_and_falls_back_on_plain_errors() {
+        let request =
+            super::ToolUiRequest::new("shell", serde_json::json!({ "command": "cargo test" }));
+        let failed_json = serde_json::json!({
+            "terminal": "zsh",
+            "workspace": "/repo",
+            "command": "cargo test",
+            "exitCode": 101,
+            "output": "error[E0425]: missing symbol\n  --> src/lib.rs:12\n",
+            "truncated": true,
+        })
+        .to_string();
+
+        let block = super::tool_failed_block(
+            "shell",
+            Some("call-fail"),
+            Some(&request),
+            "Tool execution failed",
+            &failed_json,
+        );
+        assert_eq!(block.phase, crate::view::ToolUiPhase::Failed);
+        assert_eq!(
+            block.detail_lines,
+            vec![
+                "Command: cargo test",
+                "Exit code: 101",
+                "Output was truncated.",
+            ]
+        );
+        assert_eq!(
+            block.output_excerpt.as_deref(),
+            Some("error[E0425]: missing symbol\n  --> src/lib.rs:12\n")
+        );
+
+        let empty_failed_json = serde_json::json!({
+            "terminal": "zsh",
+            "workspace": "/repo",
+            "command": "false",
+            "exitCode": 1,
+            "output": "",
+        })
+        .to_string();
+        let empty_block = super::tool_failed_block(
+            "shell",
+            Some("call-empty"),
+            None,
+            "Tool execution failed",
+            &empty_failed_json,
+        );
+        assert_eq!(
+            empty_block.detail_lines,
+            vec!["Command: false", "Exit code: 1"]
+        );
+        assert_eq!(empty_block.output_excerpt, None);
+        assert_eq!(
+            super::format_tool_failed_message("shell", &empty_failed_json),
+            "Tool execution failed: Exit code: 1"
+        );
+
+        let plain_block = super::tool_failed_block(
+            "shell",
+            Some("call-plain"),
+            Some(&request),
+            "Tool execution failed",
+            "Permission denied by policy",
+        );
+        assert_eq!(plain_block.detail_lines, vec!["Command: cargo test"]);
+        assert_eq!(
+            plain_block.output_excerpt.as_deref(),
+            Some("Permission denied by policy")
+        );
+    }
+
+    #[test]
+    fn format_tool_ui_message_extracts_shell_output() {
+        let request =
+            super::ToolUiRequest::new("shell", serde_json::json!({ "command": "echo hi" }));
+        let raw_json = serde_json::json!({
+            "terminal": "zsh",
+            "workspace": "/repo",
+            "command": "echo hi",
+            "exitCode": 0,
+            "output": "hello\nworld",
+        })
+        .to_string();
+
+        let msg = super::format_tool_ui_message(&request, "shell", &raw_json);
+        assert!(msg.contains("hello\nworld"), "got: {msg}");
+        assert!(!msg.contains("\"terminal\""), "got: {msg}");
     }
 }

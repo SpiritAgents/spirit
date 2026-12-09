@@ -14,8 +14,8 @@ use crate::{
     host_runtime::{
         RuntimeEvent, ToolUiRequest, approval_prompt_text, build_tool_preview_block,
         build_tool_result_block, build_tool_running_block, extract_provider_tool_host_ui,
-        finish_task_notice_from_execution, format_tool_ui_message, tool_approval_block,
-        tool_failed_block,
+        finish_task_notice_from_execution, format_tool_failed_message, format_tool_ui_message,
+        tool_approval_block, tool_failed_block, tool_output_for_message,
     },
     ports::SubagentSessionSummary,
     session::SessionModel,
@@ -338,6 +338,7 @@ impl RuntimeSyncState {
                                 tool_failed_block(
                                     &execution.tool_name,
                                     Some(execution.tool_call_id.as_str()),
+                                    Some(&request),
                                     &t!("tui.tool.failed_headline"),
                                     &execution.output,
                                 )
@@ -360,8 +361,10 @@ impl RuntimeSyncState {
                                 message: ThreadMessage::with_tool_block(
                                     MessageRole::Agent,
                                     if execution.failed {
-                                        t!("tui.tool.failed", output = execution.output)
-                                            .into_owned()
+                                        format_tool_failed_message(
+                                            &execution.tool_name,
+                                            &execution.output,
+                                        )
                                     } else {
                                         format_tool_ui_message(
                                             &request,
@@ -379,6 +382,7 @@ impl RuntimeSyncState {
                                 tool_failed_block(
                                     &execution.tool_name,
                                     Some(execution.tool_call_id.as_str()),
+                                    None,
                                     &t!("tui.tool.failed_headline"),
                                     &execution.output,
                                 )
@@ -386,6 +390,7 @@ impl RuntimeSyncState {
                                 tool_failed_block(
                                     &execution.tool_name,
                                     Some(execution.tool_call_id.as_str()),
+                                    None,
                                     &t!("tui.tool.done_request_parse_failed_headline"),
                                     &err.to_string(),
                                 )
@@ -403,14 +408,22 @@ impl RuntimeSyncState {
                                     if execution.failed {
                                         t!(
                                             "tui.tool.failed_request_parse",
-                                            output = execution.output
+                                            output = tool_output_for_message(
+                                                &execution.tool_name,
+                                                &execution.output,
+                                                true
+                                            )
                                         )
                                         .into_owned()
                                     } else {
                                         t!(
                                             "tui.tool.done_request_parse_failed",
                                             err = err,
-                                            output = execution.output
+                                            output = tool_output_for_message(
+                                                &execution.tool_name,
+                                                &execution.output,
+                                                false
+                                            )
                                         )
                                         .into_owned()
                                     },
@@ -575,7 +588,7 @@ impl RuntimeSyncState {
                     .push_back(RuntimeEvent::PushMessage(ThreadMessage::with_tool_block(
                         MessageRole::Agent,
                         if failed {
-                            t!("tui.tool.failed", output = output).into_owned()
+                            format_tool_failed_message(tool_name, output)
                         } else {
                             format_tool_ui_message(&request, tool_name, output)
                         },
@@ -583,6 +596,7 @@ impl RuntimeSyncState {
                             tool_failed_block(
                                 tool_name,
                                 None,
+                                Some(&request),
                                 &t!("tui.tool.failed_headline"),
                                 output,
                             )
@@ -592,16 +606,17 @@ impl RuntimeSyncState {
                     )));
             }
             Err(err) => {
+                let display = tool_output_for_message(tool_name, output, failed);
                 self.events
                     .push_back(RuntimeEvent::PushMessage(ThreadMessage::new(
                         MessageRole::Agent,
                         if failed {
-                            t!("tui.tool.failed_request_parse", output = output).into_owned()
+                            t!("tui.tool.failed_request_parse", output = display).into_owned()
                         } else {
                             t!(
                                 "tui.tool.done_request_parse_failed",
                                 err = err,
-                                output = output
+                                output = display
                             )
                             .into_owned()
                         },
@@ -641,8 +656,14 @@ impl RuntimeSyncState {
             self.events
                 .push_back(RuntimeEvent::PushMessage(ThreadMessage::with_tool_block(
                     MessageRole::Agent,
-                    t!("tui.tool.failed", output = error).into_owned(),
-                    tool_failed_block(&request.name, None, &t!("tui.tool.failed_headline"), error),
+                    format_tool_failed_message(&request.name, error),
+                    tool_failed_block(
+                        &request.name,
+                        None,
+                        Some(&request),
+                        &t!("tui.tool.failed_headline"),
+                        error,
+                    ),
                 )));
             return;
         }
@@ -1006,5 +1027,153 @@ mod tests {
         assert_eq!(inner.parent_tool_call_id.as_deref(), Some("exec-1"));
         assert_eq!(inner.provider_tool_label.as_deref(), Some("Web Search"));
         assert_eq!(inner.suppress_expand, Some(true));
+    }
+
+    #[test]
+    fn shell_tool_execution_finished_parses_succeeded_failed_and_plain_outputs() {
+        let mut sync = RuntimeSyncState::new();
+        let mut messages = Vec::new();
+
+        let succeeded_output = json!({
+            "terminal": "zsh",
+            "workspace": "/repo",
+            "command": "printf 'a\\nb\\n'",
+            "exitCode": 0,
+            "output": "a\nb\n",
+        })
+        .to_string();
+        let failed_output = json!({
+            "terminal": "zsh",
+            "workspace": "/repo",
+            "command": "cargo check",
+            "exitCode": 101,
+            "output": "error: expected `;`\n  --> src/main.rs:4",
+            "truncated": true,
+        })
+        .to_string();
+
+        sync.apply_bridge_events(vec![
+            BridgeRuntimeEvent::ToolExecutionFinished {
+                execution: BridgeToolExecution {
+                    host_ui: None,
+                    tool_call_id: "shell-ok".to_string(),
+                    tool_name: "shell".to_string(),
+                    request: json!({ "name": "shell", "command": "printf 'a\\nb\\n'" }),
+                    output: succeeded_output,
+                    failed: false,
+                },
+            },
+            BridgeRuntimeEvent::ToolExecutionFinished {
+                execution: BridgeToolExecution {
+                    host_ui: None,
+                    tool_call_id: "shell-fail".to_string(),
+                    tool_name: "shell".to_string(),
+                    request: json!({ "name": "shell", "command": "cargo check" }),
+                    output: failed_output,
+                    failed: true,
+                },
+            },
+            BridgeRuntimeEvent::ToolExecutionFinished {
+                execution: BridgeToolExecution {
+                    host_ui: None,
+                    tool_call_id: "shell-err".to_string(),
+                    tool_name: "shell".to_string(),
+                    request: json!({ "name": "shell", "command": "rm -rf /" }),
+                    output: "Command denied by policy".to_string(),
+                    failed: true,
+                },
+            },
+        ]);
+        drain_into_messages(&mut sync, &mut messages);
+        assert_eq!(messages.len(), 3);
+
+        let ok_block = messages[0].tool_block.as_ref().expect("succeeded block");
+        assert_eq!(ok_block.phase, ToolUiPhase::Succeeded);
+        assert_eq!(ok_block.detail_lines, vec!["Command: printf 'a\\nb\\n'"]);
+        assert_eq!(ok_block.output_excerpt.as_deref(), Some("a\nb\n"));
+        assert!(!messages[0].content.contains("\"terminal\""));
+
+        let fail_block = messages[1].tool_block.as_ref().expect("failed block");
+        assert_eq!(fail_block.phase, ToolUiPhase::Failed);
+        assert_eq!(
+            fail_block.detail_lines,
+            vec![
+                "Command: cargo check",
+                "Exit code: 101",
+                "Output was truncated.",
+            ]
+        );
+        assert_eq!(
+            fail_block.output_excerpt.as_deref(),
+            Some("error: expected `;`\n  --> src/main.rs:4")
+        );
+        assert!(messages[1].content.contains("error: expected `;`"));
+        assert!(!messages[1].content.contains("\"exitCode\""));
+
+        let plain_block = messages[2].tool_block.as_ref().expect("plain error block");
+        assert_eq!(plain_block.phase, ToolUiPhase::Failed);
+        assert_eq!(plain_block.detail_lines, vec!["Command: rm -rf /"]);
+        assert_eq!(
+            plain_block.output_excerpt.as_deref(),
+            Some("Command denied by policy")
+        );
+    }
+
+    #[test]
+    fn manual_shell_command_parses_shell_tool_result_for_success_and_failure() {
+        let mut sync = RuntimeSyncState::new();
+        let mut messages = Vec::new();
+
+        sync.handle_manual_tool_command_result(BridgeManualToolCommandStartResult::Completed {
+            request: json!({ "name": "shell", "command": "git status -s" }),
+            tool_name: "shell".to_string(),
+            output: json!({
+                "terminal": "zsh",
+                "workspace": "/repo",
+                "command": "git status -s",
+                "exitCode": 0,
+                "output": " M apps/cli/src/host_runtime.rs\n",
+            })
+            .to_string(),
+            failed: false,
+            background_execution: false,
+        });
+        sync.handle_manual_tool_command_result(BridgeManualToolCommandStartResult::Completed {
+            request: json!({ "name": "shell", "command": "ls /missing" }),
+            tool_name: "shell".to_string(),
+            output: json!({
+                "terminal": "zsh",
+                "workspace": "/repo",
+                "command": "ls /missing",
+                "exitCode": 2,
+                "output": "ls: /missing: No such file or directory\n",
+            })
+            .to_string(),
+            failed: true,
+            background_execution: false,
+        });
+        drain_into_messages(&mut sync, &mut messages);
+        assert_eq!(messages.len(), 2);
+
+        let ok_block = messages[0].tool_block.as_ref().expect("manual ok block");
+        assert_eq!(ok_block.phase, ToolUiPhase::Succeeded);
+        assert_eq!(ok_block.detail_lines, vec!["Command: git status -s"]);
+        assert_eq!(
+            ok_block.output_excerpt.as_deref(),
+            Some(" M apps/cli/src/host_runtime.rs\n")
+        );
+        assert!(!messages[0].content.contains("\"terminal\""));
+
+        let fail_block = messages[1].tool_block.as_ref().expect("manual fail block");
+        assert_eq!(fail_block.phase, ToolUiPhase::Failed);
+        assert_eq!(
+            fail_block.detail_lines,
+            vec!["Command: ls /missing", "Exit code: 2"]
+        );
+        assert_eq!(
+            fail_block.output_excerpt.as_deref(),
+            Some("ls: /missing: No such file or directory\n")
+        );
+        assert!(!messages[1].content.contains("\"terminal\""));
     }
 }

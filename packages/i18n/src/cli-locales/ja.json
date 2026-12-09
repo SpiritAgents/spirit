@@ -131,6 +131,8 @@
   "tui.tool.detail.model": "モデル: %{model}",
   "tui.tool.detail.question_count": "質問数: %{count}",
   "tui.tool.detail.command": "コマンド: %{command}",
+  "tui.tool.detail.exit_code": "終了コード: %{code}",
+  "tui.tool.detail.output_truncated": "出力が切り捨てられました。",
   "tui.tool.message.mcp_done": "[tool] MCP %{display} (%{server}) / %{tool} が完了しました。\n%{output}",
   "tui.tool.message.web_fetch_done": "[tool] ウェブページを取得しました %{url}",
   "tui.tool.message.ls_done": "[tool] ディレクトリ内のファイルを一覧しました %{path}",
