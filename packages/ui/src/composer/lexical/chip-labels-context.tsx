@@ -2,6 +2,7 @@ import { createContext, useContext, type ReactNode } from "react";
 
 export type ComposerChipLabels = {
   planLabel: string;
+  workspacePlanLabel: string;
   askLabel: string;
   debugLabel: string;
   loopLabel: string;
@@ -9,6 +10,7 @@ export type ComposerChipLabels = {
 
 const DEFAULT_LABELS: ComposerChipLabels = {
   planLabel: "Plan",
+  workspacePlanLabel: "Plan",
   askLabel: "Ask",
   debugLabel: "Debug",
   loopLabel: "Loop",

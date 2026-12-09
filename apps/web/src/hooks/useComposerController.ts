@@ -557,12 +557,14 @@ export function useComposerController({
       fileSuggestions: fileReferenceSuggestions.suggestions,
       sessions: atReferenceSessionCandidates,
       planPath: referencePlan?.exists ? referencePlan.path : null,
+      planLabel: t("workspace.plan"),
     });
   }, [
     atReferenceSessionCandidates,
     fileReferenceMenuView,
     fileReferenceSuggestions,
     referencePlan,
+    t,
   ]);
 
   const nextSlashSelectionQueryKey = rawSlashQuery ? skillSlashQueryKey(rawSlashQuery) : "";

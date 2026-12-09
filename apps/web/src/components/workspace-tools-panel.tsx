@@ -593,6 +593,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
   const [mountedTerminalTabIds, setMountedTerminalTabIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
+  const [planTabIds, setPlanTabIds] = useState<ReadonlySet<string>>(() => new Set());
   const [pendingCloseTabId, setPendingCloseTabId] = useState<string | null>(null);
   const [pendingTaskClose, setPendingTaskClose] = useState<{ tabId: string; label: string } | null>(
     null,
@@ -716,6 +717,14 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
         updated.delete(closeId);
         return updated;
       });
+      setPlanTabIds((prev) => {
+        if (!prev.has(closeId)) {
+          return prev;
+        }
+        const updated = new Set(prev);
+        updated.delete(closeId);
+        return updated;
+      });
       if (!next.tabs.some(isTabVisible)) {
         setWorkspaceToolsOpen(false);
       }
@@ -808,6 +817,21 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
     },
     [onTabsChange],
   );
+
+  const handleTabFilesPlanChange = useCallback((tabId: string, isPlan: boolean) => {
+    setPlanTabIds((prev) => {
+      if (prev.has(tabId) === isPlan) {
+        return prev;
+      }
+      const updated = new Set(prev);
+      if (isPlan) {
+        updated.add(tabId);
+      } else {
+        updated.delete(tabId);
+      }
+      return updated;
+    });
+  }, []);
 
   const handleTabFilesViewModeChange = useCallback(
     (tabId: string, viewMode: "edit" | "preview") => {
@@ -921,7 +945,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                 const meta = TAB_KIND_META[item.builtInKind];
                 const displayTitle = item.tabTitle;
                 const filesTabIcon = isWorkspaceToolTabKind(item, "files")
-                  ? resolveWorkspaceFilesTabIcon(displayTitle)
+                  ? resolveWorkspaceFilesTabIcon(displayTitle, { isPlan: planTabIds.has(item.id) })
                   : undefined;
                 const Icon = filesTabIcon ?? meta.icon;
                 return (
@@ -1219,6 +1243,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                     onFilesWorkspacePathChange={(path) =>
                       handleTabFilesWorkspacePathChange(item.id, path)
                     }
+                    onFilesPlanChange={(isPlan) => handleTabFilesPlanChange(item.id, isPlan)}
                     onFilesViewModeChange={(viewMode) =>
                       handleTabFilesViewModeChange(item.id, viewMode)
                     }

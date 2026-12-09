@@ -340,6 +340,7 @@ type Props = {
   loopChipLabel?: string;
   agentMode?: DesktopAgentMode;
   planChipLabel?: string;
+  workspacePlanChipLabel?: string;
   askChipLabel?: string;
   onElementAttachmentsChange(attachments: BrowserElementAttachment[]): void;
   /** Rich segments committed locally; plain text / cursor may be unchanged. */
@@ -1363,6 +1364,7 @@ export const ComposerRichInput = forwardRef<ComposerRichInputHandle, Props>(
       readOnly,
       loopChipLabel = "Loop",
       planChipLabel = "Plan",
+      workspacePlanChipLabel = "Plan",
       askChipLabel = "Ask",
     } = props;
 
@@ -1386,6 +1388,7 @@ export const ComposerRichInput = forwardRef<ComposerRichInputHandle, Props>(
       <ComposerChipLabelsProvider
         labels={{
           planLabel: planChipLabel,
+          workspacePlanLabel: workspacePlanChipLabel,
           askLabel: askChipLabel,
           loopLabel: loopChipLabel,
         }}

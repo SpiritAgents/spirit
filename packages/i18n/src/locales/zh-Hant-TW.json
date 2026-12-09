@@ -23,7 +23,8 @@
     "expand": "展開",
     "collapse": "收合",
     "create": "建立",
-    "justNow": "剛剛"
+    "justNow": "剛剛",
+    "beta": "Beta"
   },
   "onboarding": {
     "welcomeTitle": "{{product.name}}",
@@ -622,6 +623,7 @@
     "sideChat": "側邊對話",
     "splitRight": "向右分割",
     "splitDown": "向下分割",
+    "resizeSplitIntersection": "調整分割交點大小",
     "closePane": "關閉",
     "conversationPaneMenu": "對話面板選單",
     "compactionDemo": "語境壓縮 UI 示範",
@@ -699,6 +701,7 @@
     "hookFallback": "掛鉤要求對{{tool}}進行審批。"
   },
   "workspace": {
+    "plan": "計劃",
     "planNotCreated": "計劃尚未建立。",
     "unsavedChangesIndicator": "未儲存的變更",
     "markdownPreview": "Markdown 預覽",
@@ -1100,6 +1103,7 @@
     "videoGenFailed": "影片生成失敗",
     "videoGenComplete": "影片生成完成",
     "commandPrefix": "命令：",
+    "shellOutput": "Shell 輸出",
     "shellOutputEmpty": "（無輸出）",
     "shellTerminate": "終止命令",
     "shellOutputTruncated": "輸出已截斷。",

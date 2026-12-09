@@ -23,7 +23,8 @@
     "expand": "Erweitern",
     "collapse": "Einklappen",
     "create": "Erstellen",
-    "justNow": "Gerade eben"
+    "justNow": "Gerade eben",
+    "beta": "Beta"
   },
   "onboarding": {
     "welcomeTitle": "{{product.name}}",
@@ -622,6 +623,7 @@
     "sideChat": "Seitenchat",
     "splitRight": "Rechts teilen",
     "splitDown": "Unten teilen",
+    "resizeSplitIntersection": "Schnittpunkt der Teilung ändern",
     "closePane": "Schließen",
     "conversationPaneMenu": "Menü des Konversationsbereichs",
     "compactionDemo": "Kontext-Kompaktierungs-UI-Demo",
@@ -699,6 +701,7 @@
     "hookFallback": "Hook hat eine Genehmigung für {{tool}} angefordert."
   },
   "workspace": {
+    "plan": "Plan",
     "planNotCreated": "Plan wurde noch nicht erstellt.",
     "unsavedChangesIndicator": "Ungespeicherte Änderungen",
     "markdownPreview": "Markdown-Vorschau",
@@ -1100,6 +1103,7 @@
     "videoGenFailed": "Videogenerierung fehlgeschlagen",
     "videoGenComplete": "Videogenerierung abgeschlossen",
     "commandPrefix": "Befehl:",
+    "shellOutput": "Shell-Ausgabe",
     "shellOutputEmpty": "(keine Ausgabe)",
     "shellTerminate": "Befehl beenden",
     "shellOutputTruncated": "Ausgabe wurde abgeschnitten.",

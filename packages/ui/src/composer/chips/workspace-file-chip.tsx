@@ -15,9 +15,15 @@ type WorkspaceFileChipProps = {
   sourceTabId?: string;
   /** The reference is the session Plan file (carried by the segment / navigate meta). */
   isPlan?: boolean;
+  planLabel?: string;
 };
 
-export function WorkspaceFileChip({ path, sourceTabId, isPlan = false }: WorkspaceFileChipProps) {
+export function WorkspaceFileChip({
+  path,
+  sourceTabId,
+  isPlan = false,
+  planLabel = "Plan",
+}: WorkspaceFileChipProps) {
   const normalized = path.replace(/\\/gu, "/");
   const presentation = resolveWorkspaceFileChipPresentation(normalized);
   return (
@@ -31,7 +37,7 @@ export function WorkspaceFileChip({ path, sourceTabId, isPlan = false }: Workspa
       data-chip-kind="workspaceFile"
       className={WORKSPACE_FILE_CHIP_CLASS}
       title={normalized}
-      aria-label={isPlan ? "Plan" : normalized}
+      aria-label={isPlan ? planLabel : normalized}
     >
       <ChipIcon className={WORKSPACE_FILE_CHIP_ICON_CLASS}>
         {isPlan ? (
@@ -44,7 +50,7 @@ export function WorkspaceFileChip({ path, sourceTabId, isPlan = false }: Workspa
           />
         )}
       </ChipIcon>
-      <ChipLabel>{isPlan ? "Plan" : workspaceFileBasename(normalized)}</ChipLabel>
+      <ChipLabel>{isPlan ? planLabel : workspaceFileBasename(normalized)}</ChipLabel>
     </NavigableChipShell>
   );
 }

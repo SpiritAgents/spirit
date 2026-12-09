@@ -23,7 +23,8 @@
     "expand": "展开",
     "collapse": "折叠",
     "create": "创建",
-    "justNow": "刚刚"
+    "justNow": "刚刚",
+    "beta": "Beta"
   },
   "onboarding": {
     "welcomeTitle": "{{product.name}}",
@@ -625,6 +626,7 @@
     "sideChat": "侧边对话",
     "splitRight": "向右拆分",
     "splitDown": "向下拆分",
+    "resizeSplitIntersection": "调整分屏交点大小",
     "closePane": "关闭",
     "conversationPaneMenu": "对话面板菜单",
     "compactionDemo": "上下文压缩 UI 演示",
@@ -702,6 +704,7 @@
     "hookFallback": "挂钩请求对{{tool}}进行审批。"
   },
   "workspace": {
+    "plan": "Plan",
     "planNotCreated": "Plan 还没有创建。",
     "unsavedChangesIndicator": "未保存",
     "markdownPreview": "Markdown 预览",
@@ -1104,6 +1107,7 @@
     "videoGenFailed": "视频生成失败",
     "videoGenComplete": "视频生成完成",
     "commandPrefix": "命令:",
+    "shellOutput": "Shell 输出",
     "shellOutputEmpty": "（无输出）",
     "shellTerminate": "终止命令",
     "shellOutputTruncated": "输出已截断。",

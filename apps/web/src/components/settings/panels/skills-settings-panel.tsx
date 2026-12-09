@@ -72,7 +72,7 @@ export function SkillsSettingsPanel({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-1 space-y-1">
-          <h1 className={DESKTOP_PAGE_TITLE_CLASS}>Skills</h1>
+          <h1 className={DESKTOP_PAGE_TITLE_CLASS}>{t("settings.skills")}</h1>
           {workspaceBindingDisabled ? (
             <p className="text-xs text-muted-foreground">{t("app.noWorkspaceBindingHint")}</p>
           ) : null}

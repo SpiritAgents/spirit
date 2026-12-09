@@ -23,7 +23,8 @@
     "expand": "Развернуть",
     "collapse": "Свернуть",
     "create": "Создать",
-    "justNow": "Только что"
+    "justNow": "Только что",
+    "beta": "Бета"
   },
   "onboarding": {
     "welcomeTitle": "{{product.name}}",
@@ -632,6 +633,7 @@
     "sideChat": "Боковой чат",
     "splitRight": "Разделить справа",
     "splitDown": "Разделить снизу",
+    "resizeSplitIntersection": "Изменить размер пересечения разделений",
     "closePane": "Закрыть",
     "conversationPaneMenu": "Меню панели беседы",
     "compactionDemo": "Демонстрация сжатия контекста",
@@ -709,6 +711,7 @@
     "hookFallback": "Хук запросил одобрение для {{tool}}."
   },
   "workspace": {
+    "plan": "План",
     "planNotCreated": "План ещё не создан.",
     "unsavedChangesIndicator": "Несохранённые изменения",
     "markdownPreview": "Предпросмотр Markdown",
@@ -1112,6 +1115,7 @@
     "videoGenFailed": "Ошибка генерации видео",
     "videoGenComplete": "Генерация видео завершена",
     "commandPrefix": "Команда:",
+    "shellOutput": "Вывод оболочки",
     "shellOutputEmpty": "(нет вывода)",
     "shellTerminate": "Завершить команду",
     "shellOutputTruncated": "Вывод был обрезан.",
