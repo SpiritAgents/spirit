@@ -48,6 +48,29 @@ export interface CompactionRuntime<Config, State, ToolRequest> {
   syncSessionTranscriptFromHistory(history?: readonly LlmMessage[]): Promise<string | undefined>;
 }
 
+function failAutoCompactionTurn<Config, State, ToolRequest>(
+  runtime: CompactionRuntime<Config, State, ToolRequest>,
+  pending: PendingAutoHistoryCompaction<State, ToolRequest>,
+  error: string,
+): void {
+  const hadCompactionText = runtime.compactionTextStore.length > 0;
+  runtime.compactionTextStore = "";
+  if (hadCompactionText) {
+    runtime.emitEvent({
+      kind: "update-pending-assistant-compaction",
+      text: "",
+    });
+  }
+  runtime.completeTurn({
+    kind: "failed",
+    error,
+    state: pending.retryState,
+    requestTrace: [...pending.turn.requestTrace],
+    toolExecutions: [...pending.turn.toolExecutions],
+    compactions: [...pending.turn.compactions],
+  });
+}
+
 function buildCompactionRecord(
   result: {
     droppedMessages: number;
@@ -330,44 +353,22 @@ export async function pollPendingHistoryCompaction<Config, State, ToolRequest>(
   }
 
   if (pending.failure !== undefined) {
-    if (pending.resumeAsStreaming) {
-      runtime.emitEvent({
-        kind: "replace-pending-assistant",
-        text: `Context compaction failed: ${pending.failure} | Original error: ${pending.originalError}`,
-      });
-      runtime.emitEvent({ kind: "assistant-response-completed" });
-    } else {
-      runtime.completeTurn({
-        kind: "failed",
-        error: `Context compaction failed: ${pending.failure} | Original error: ${pending.originalError}`,
-        state: pending.retryState,
-        requestTrace: [...pending.turn.requestTrace],
-        toolExecutions: [...pending.turn.toolExecutions],
-        compactions: [...pending.turn.compactions],
-      });
-    }
+    failAutoCompactionTurn(
+      runtime,
+      pending,
+      `Context compaction failed: ${pending.failure} | Original error: ${pending.originalError}`,
+    );
     return;
   }
 
   const result = pending.result;
   const compactedHistory = pending.compactedHistory;
   if (!result || !compactedHistory) {
-    if (pending.resumeAsStreaming) {
-      runtime.emitEvent({
-        kind: "replace-pending-assistant",
-        text: `Context compaction failed: no valid result was produced | Original error: ${pending.originalError}`,
-      });
-      runtime.emitEvent({ kind: "assistant-response-completed" });
-    } else {
-      runtime.completeTurn({
-        kind: "failed",
-        error: `Context compaction failed: no valid result was produced | Original error: ${pending.originalError}`,
-        state: pending.retryState,
-        requestTrace: [...pending.turn.requestTrace],
-        toolExecutions: [...pending.turn.toolExecutions],
-        compactions: [...pending.turn.compactions],
-      });
-    }
+    failAutoCompactionTurn(
+      runtime,
+      pending,
+      `Context compaction failed: no valid result was produced | Original error: ${pending.originalError}`,
+    );
     return;
   }
 
@@ -376,32 +377,22 @@ export async function pollPendingHistoryCompaction<Config, State, ToolRequest>(
     runtime.options.nestedAgentsTracker?.resetForCompaction();
   }
   pending.turn.compactions.push(result);
+
+  if (result.droppedMessages === 0 && !pending.toolTruncationApplied) {
+    failAutoCompactionTurn(
+      runtime,
+      pending,
+      `Context limit detected, but history cannot be compacted further. Original error: ${pending.originalError}`,
+    );
+    return;
+  }
+
   if (!runtime.compactionTextStore.trim() && result.summary?.trim()) {
     runtime.compactionTextStore = result.summary;
     runtime.emitEvent({
       kind: "update-pending-assistant-compaction",
       text: runtime.compactionTextStore,
     });
-  }
-
-  if (result.droppedMessages === 0 && !pending.toolTruncationApplied) {
-    if (pending.resumeAsStreaming) {
-      runtime.emitEvent({
-        kind: "replace-pending-assistant",
-        text: `Context limit detected, but history cannot be compacted further. Original error: ${pending.originalError}`,
-      });
-      runtime.emitEvent({ kind: "assistant-response-completed" });
-    } else {
-      runtime.completeTurn({
-        kind: "failed",
-        error: `Context limit detected, but history cannot be compacted further. Original error: ${pending.originalError}`,
-        state: pending.retryState,
-        requestTrace: [...pending.turn.requestTrace],
-        toolExecutions: [...pending.turn.toolExecutions],
-        compactions: [...pending.turn.compactions],
-      });
-    }
-    return;
   }
 
   const nextState =

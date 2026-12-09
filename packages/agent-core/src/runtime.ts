@@ -2105,18 +2105,17 @@ export class AgentRuntime<Config, State, ToolRequest> {
     result: RuntimeTurnResult<State, ToolRequest>,
     options: { viaFinishTask?: boolean } = {},
   ): void {
-    this.completedTurnResultStore = result;
+    this.storeCompletedTurnResult(result);
     this.emitSyncTurnResultEvents(result, options.viaFinishTask === true);
-    if (this.runtimeDepthStore === 0) {
-      void this.syncSessionTranscriptFromHistory();
-    }
   }
 
   private storeCompletedTurnResult(result: RuntimeTurnResult<State, ToolRequest>): void {
-    // Failed streams terminate foreground work too; detached tasks remain session-owned.
-    if (result.kind === "failed") this.abort();
+    // Failed turns terminate foreground work too; detached tasks remain session-owned.
+    if (result.kind === "failed") {
+      this.abort();
+      this.pendingUserTurnStore = undefined;
+    }
     this.completedTurnResultStore = result;
-    // Streaming turns complete here (not via completeTurn); keep transcript in sync.
     if (this.runtimeDepthStore === 0) {
       void this.syncSessionTranscriptFromHistory();
     }
