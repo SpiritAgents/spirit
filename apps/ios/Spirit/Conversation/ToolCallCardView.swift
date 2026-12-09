@@ -4,7 +4,6 @@ struct ToolCallCardView: View {
     let tool: ToolCallItem
 
     @State private var isExpanded = false
-    @State private var showExecuteCode = false
 
     private static var expandAnimation: Animation {
         .spring(response: 0.32, dampingFraction: 0.88)
@@ -12,17 +11,6 @@ struct ToolCallCardView: View {
 
     private var canExpand: Bool {
         tool.body.hasExpandableContent
-    }
-
-    private var executeChildren: [ToolCallItem] {
-        if case .execute(_, _, let children) = tool.body {
-            return children
-        }
-        return []
-    }
-
-    private var hasExecuteChildren: Bool {
-        !executeChildren.isEmpty
     }
 
     var body: some View {
@@ -43,65 +31,35 @@ struct ToolCallCardView: View {
     // MARK: - Header Row
 
     private var headerRow: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Button {
-                guard canExpand else { return }
-                withAnimation(Self.expandAnimation) {
-                    isExpanded.toggle()
-                    if !isExpanded {
-                        showExecuteCode = false
-                    }
-                }
-            } label: {
-                HStack(alignment: .center, spacing: 6) {
-                    summaryText
-                        .lineLimit(isExpanded ? nil : 1)
-                        .truncationMode(.tail)
-
-                    if let delta = tool.lineDelta {
-                        lineDeltaBadge(delta)
-                    }
-
-                    if isExpanded && canExpand {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.tertiary)
-                            .transition(.opacity.combined(with: .scale(scale: 0.85)))
-                    }
-
-                    Spacer(minLength: 0)
-                }
-                .padding(.vertical, 4)
-                .contentShape(Rectangle())
+        Button {
+            guard canExpand else { return }
+            withAnimation(Self.expandAnimation) {
+                isExpanded.toggle()
             }
-            .buttonStyle(.plain)
-            .disabled(!canExpand)
+        } label: {
+            HStack(alignment: .center, spacing: 6) {
+                summaryText
+                    .lineLimit(isExpanded ? nil : 1)
+                    .truncationMode(.tail)
 
-            if isExpanded && hasExecuteChildren {
-                Button {
-                    withAnimation(Self.expandAnimation) {
-                        showExecuteCode.toggle()
-                    }
-                } label: {
-                    Image(systemName: showExecuteCode ? "list.bullet.indent" : "chevron.left.forwardslash.chevron.right")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 28, height: 24)
-                        .background(
-                            Capsule()
-                                .fill(Color(.tertiarySystemFill))
-                        )
-                        .contentShape(Capsule())
+                if let delta = tool.lineDelta {
+                    lineDeltaBadge(delta)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(
-                    showExecuteCode
-                        ? String(localized: "tool.execute_show_tool_calls")
-                        : String(localized: "tool.execute_show_code")
-                )
-                .transition(.opacity.combined(with: .scale(scale: 0.85)))
+
+                if isExpanded && canExpand {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                        .transition(.opacity.combined(with: .scale(scale: 0.85)))
+                }
+
+                Spacer(minLength: 0)
             }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .disabled(!canExpand)
     }
 
     @ViewBuilder
@@ -149,6 +107,13 @@ struct ToolCallCardView: View {
             combined.append(resultAttr)
         }
 
+        if tool.phase == .failed && !tool.isTaskNotification && !tool.resultDetailFailed {
+            let failedLabel = String(localized: "tool.failed")
+            var failedAttr = AttributedString(" \(failedLabel)")
+            failedAttr.foregroundColor = Color(.tertiaryLabel)
+            combined.append(failedAttr)
+        }
+
         return combined
     }
 
@@ -190,43 +155,8 @@ struct ToolCallCardView: View {
         case .shell(let command, let output, _):
             ToolShellCard(command: command, output: output)
 
-        case .execute(let code, let output, let children):
-            if children.isEmpty || showExecuteCode {
-                VStack(alignment: .leading, spacing: 10) {
-                    if !code.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("tool.input")
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
-                            ToolMonospaceCard(text: code)
-                        }
-                    }
-                    if let output, !output.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("tool.output")
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
-                            ToolMonospaceCard(text: output)
-                        }
-                    }
-                }
-                .transition(.blurReplace)
-            } else {
-                HStack(alignment: .top, spacing: 10) {
-                    RoundedRectangle(cornerRadius: 1, style: .continuous)
-                        .fill(Color(.separator).opacity(0.45))
-                        .frame(width: 1.5)
-                        .padding(.vertical, 4)
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(children) { child in
-                            ToolCallCardView(tool: child)
-                        }
-                    }
-                }
-                .padding(.leading, 4)
-                .transition(.blurReplace)
-            }
+        case .execute(let output):
+            ExecuteOutputCard(output: output)
 
         case .askQuestions(let groups):
             ToolAskQuestionsCard(groups: groups)
@@ -274,7 +204,7 @@ struct ToolCallCardView: View {
 
 // MARK: - Detail Card Subviews
 
-private struct ToolMonospaceCard: View {
+struct ToolMonospaceCard: View {
     let text: String
 
     var body: some View {

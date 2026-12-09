@@ -155,6 +155,7 @@ final class ConversationStore {
         append(
             .toolCall(
                 ToolCallItem(
+                    toolName: "ask_questions",
                     phase: .succeeded,
                     runningHeadlineKey: "tool.ask_questions_running",
                     finishedHeadlineKey: "tool.ask_questions_succeeded",
@@ -470,6 +471,7 @@ final class ConversationStore {
             .toolCall(
                 ToolCallItem(
                     id: readToolID,
+                    toolName: "read_file",
                     phase: .running,
                     runningHeadlineKey: "tool.read_running",
                     finishedHeadlineKey: "tool.read_succeeded",
@@ -505,72 +507,80 @@ final class ConversationStore {
         try? await Task.sleep(for: .milliseconds(140))
         guard !Task.isCancelled else { return }
 
-        // 3. Tool 2: Code Mode Execute with nested child tools
+        // 3. Tool 2: Foreground Code Mode Execute unwrapped into the unified process group
         let executeToolID = UUID()
-        let nestedSearch = ToolCallItem(
-            phase: .succeeded,
-            runningHeadlineKey: "tool.search_running",
-            finishedHeadlineKey: "tool.search_succeeded",
-            detail: "ConversationStream in apps/ios/**",
-            body: .textOutput(
-                input: nil,
-                output: """
-                apps/ios/Spirit/Conversation/ConversationView.swift:42:  ConversationStreamView(items: items)
-                apps/ios/Spirit/Conversation/ConversationStore.swift:18:  func sendMessage(_ rawText: String)
-                """
-            )
-        )
-        let nestedEdit = ToolCallItem(
-            phase: .succeeded,
-            runningHeadlineKey: "tool.edit_running",
-            finishedHeadlineKey: "tool.edit_succeeded",
-            detail: "ConversationView.swift",
-            lineDelta: ToolLineDelta(added: 3, removed: 1),
-            body: .fileDiff(
-                path: "apps/ios/Spirit/Conversation/ConversationView.swift",
-                lines: [
-                    DiffLine(kind: .hunk, text: "@@ -36,4 +36,6 @@"),
-                    DiffLine(kind: .context, text: "            ScrollView {"),
-                    DiffLine(kind: .removed, text: "-                Color.clear.frame(height: 1)"),
-                    DiffLine(kind: .added, text: "+                ConversationStreamView("),
-                    DiffLine(kind: .added, text: "+                    items: conversationStore.items(for: threadID)"),
-                    DiffLine(kind: .added, text: "+                )"),
-                    DiffLine(kind: .context, text: "            }"),
-                ]
-            )
-        )
-
+        let executeCallID = executeToolID.uuidString
         append(
             .toolCall(
                 ToolCallItem(
                     id: executeToolID,
+                    toolName: "execute",
+                    toolCallID: executeCallID,
                     phase: .running,
                     runningHeadlineKey: "tool.execute_running",
                     finishedHeadlineKey: "tool.execute_succeeded",
-                    detail: "2 tools",
-                    body: .execute(
-                        code: """
-                        const matches = await tools.grep({
-                          pattern: "ConversationStream",
-                          glob: "apps/ios/**"
-                        });
-                        await tools.edit_file({
-                          path: "apps/ios/Spirit/Conversation/ConversationView.swift",
-                          old_text: "Color.clear.frame(height: 1)",
-                          new_text: "ConversationStreamView(items: conversationStore.items(for: threadID))"
-                        });
-                        return { matchedFiles: matches.length, updated: true };
-                        """,
-                        output: "{\n  \"matchedFiles\": 2,\n  \"updated\": true\n}",
-                        children: [nestedSearch, nestedEdit]
-                    ),
+                    body: .execute(output: nil),
                     isNewlyArrived: true
                 )
             ),
             to: storageKey
         )
 
-        try? await Task.sleep(for: .milliseconds(560))
+        try? await Task.sleep(for: .milliseconds(220))
+        guard !Task.isCancelled else { return }
+
+        append(
+            .toolCall(
+                ToolCallItem(
+                    toolName: "grep",
+                    parentToolCallID: executeCallID,
+                    phase: .succeeded,
+                    runningHeadlineKey: "tool.search_running",
+                    finishedHeadlineKey: "tool.search_succeeded",
+                    detail: "ConversationStream in apps/ios/**",
+                    body: .textOutput(
+                        input: nil,
+                        output: """
+                        apps/ios/Spirit/Conversation/ConversationView.swift:42:  ConversationProcessGrouper.buildRenderItems(...)
+                        apps/ios/Spirit/Conversation/ConversationStore.swift:18:  func sendMessage(_ rawText: String)
+                        """
+                    )
+                )
+            ),
+            to: storageKey
+        )
+
+        try? await Task.sleep(for: .milliseconds(260))
+        guard !Task.isCancelled else { return }
+
+        append(
+            .toolCall(
+                ToolCallItem(
+                    toolName: "edit_file",
+                    parentToolCallID: executeCallID,
+                    phase: .succeeded,
+                    runningHeadlineKey: "tool.edit_running",
+                    finishedHeadlineKey: "tool.edit_succeeded",
+                    detail: "ConversationView.swift",
+                    lineDelta: ToolLineDelta(added: 3, removed: 1),
+                    body: .fileDiff(
+                        path: "apps/ios/Spirit/Conversation/ConversationView.swift",
+                        lines: [
+                            DiffLine(kind: .hunk, text: "@@ -36,4 +36,6 @@"),
+                            DiffLine(kind: .context, text: "            ScrollView {"),
+                            DiffLine(kind: .removed, text: "-                Color.clear.frame(height: 1)"),
+                            DiffLine(kind: .added, text: "+                ProcessGroupCardView("),
+                            DiffLine(kind: .added, text: "+                    group: group, items: currentItems"),
+                            DiffLine(kind: .added, text: "+                )"),
+                            DiffLine(kind: .context, text: "            }"),
+                        ]
+                    )
+                )
+            ),
+            to: storageKey
+        )
+
+        try? await Task.sleep(for: .milliseconds(160))
         guard !Task.isCancelled else { return }
         updateItem(id: executeToolID, in: storageKey) { item in
             if case .toolCall(var tool) = item {
@@ -597,8 +607,8 @@ final class ConversationStore {
         ### Key Highlights
 
         - **Neutral user bubbles**: Right-aligned rounded cards using iOS semantic fills (`secondarySystemFill`) that rise from beneath the Liquid Glass composer on send.
-        - **Inline thought & tool timeline**: Collapsible muted headers with Header/Detail contrast, shimmer while active, and flat inline expansion without modal sheets.
-        - **Code Mode `Execute` groups**: Expand to inspect nested tool calls individually, or toggle to the underlying JavaScript snippet and output in place.
+        - **Unified process groups**: Adjacent foreground Code Mode runs, interleaved thoughts, and regular tools merge into a single collapsed summary showing direct category counts (such as `2 Explored, 1 Edited`) without an `Executed` prefix.
+        - **Flat chronological expansion**: Tap any process group or tool header to inspect every thought and tool call inline—disclosure arrows only appear once expanded so long threads stay calm and readable.
 
         ```swift
         struct StreamingRevealTextRenderer: TextRenderer {
@@ -610,7 +620,7 @@ final class ConversationStore {
         }
         ```
 
-        > Tap any **Thought** or **Tool** header above to expand its details inline—disclosure arrows only appear once expanded so long threads stay calm and readable.
+        > Tap the process summary above to expand the interleaved thought and tool calls flat in chronological order.
 
         Everything is running locally with demo data for now; once we wire up Remote Control RPC, the exact same timeline components will stream live host events directly.
         """
@@ -665,65 +675,15 @@ final class ConversationStore {
     }
 
     static func buildShowcaseItems() -> [ConversationItem] {
-        let executeChildRead = ToolCallItem(
-            phase: .succeeded,
-            runningHeadlineKey: "tool.read_running",
-            finishedHeadlineKey: "tool.read_succeeded",
-            detail: "Package.swift",
-            body: .readFile(
-                path: "apps/ios/Packages/SpiritCore/Package.swift",
-                lineRange: "L1–L18",
-                content: """
-                // swift-tools-version: 6.0
-                import PackageDescription
-
-                let package = Package(
-                    name: "SpiritCore",
-                    platforms: [.iOS(.v18), .macOS(.v15)],
-                    products: [.library(name: "SpiritCore", targets: ["SpiritCore"])],
-                    targets: [.target(name: "SpiritCore")]
-                )
-                """
-            )
-        )
-
-        let executeChildGrep = ToolCallItem(
-            phase: .succeeded,
-            runningHeadlineKey: "tool.search_running",
-            finishedHeadlineKey: "tool.search_succeeded",
-            detail: "RemoteControlPairing in apps/ios/**",
-            body: .textOutput(
-                input: nil,
-                output: """
-                apps/ios/Packages/SpiritCore/Sources/SpiritCore/RemoteControlPairing.swift:4: public struct RemoteControlPairing
-                apps/ios/Packages/SpiritCore/Tests/SpiritCoreTests/RemoteControlPairingTests.swift:6: let parsed = try RemoteControlPairing.parse(url)
-                """
-            )
-        )
-
-        let executeChildEdit = ToolCallItem(
-            phase: .succeeded,
-            runningHeadlineKey: "tool.edit_running",
-            finishedHeadlineKey: "tool.edit_succeeded",
-            detail: "ConversationView.swift",
-            lineDelta: ToolLineDelta(added: 2, removed: 1),
-            body: .fileDiff(
-                path: "apps/ios/Spirit/Conversation/ConversationView.swift",
-                lines: [
-                    DiffLine(kind: .hunk, text: "@@ -48,3 +48,4 @@"),
-                    DiffLine(kind: .context, text: "            .scrollDismissesKeyboard(.interactively)"),
-                    DiffLine(kind: .removed, text: "-            .safeAreaInset(edge: .bottom) {"),
-                    DiffLine(kind: .added, text: "+            .safeAreaBar(edge: .bottom, spacing: 0) {"),
-                    DiffLine(kind: .added, text: "+                ConversationComposerView(text: $composerText)"),
-                    DiffLine(kind: .context, text: "            }"),
-                ]
-            )
-        )
+        let foregroundExecuteID = UUID()
+        let foregroundExecuteCallID = foregroundExecuteID.uuidString
+        let backgroundExecuteID = UUID()
+        let backgroundExecuteCallID = backgroundExecuteID.uuidString
 
         return [
             .userMessage(
                 UserMessageItem(
-                    text: "Show me all native Spirit iOS tool cards, Code Mode Execute groups, Ask Questions, and Markdown rendering."
+                    text: "Show me all native Spirit iOS tool cards, unified Process Groups, Ask Questions, and Markdown rendering."
                 )
             ),
             .thought(
@@ -731,9 +691,9 @@ final class ConversationStore {
                     text: """
                     Preparing a complete gallery of every tool call surface supported by Spirit Web, adapted for native iOS:
 
-                    - **File tools**: `read_file`, `create_file`, `edit_file`, `delete_file`, `apply_patch`
+                    - **File tools**: `read_file`, `create_file`, `edit_file`, `delete_file`
                     - **Workspace discovery & shell**: `grep`, `glob`, `ls`, `shell`, `get_diagnostics`
-                    - **Code Mode `execute`**: nested expandable tool calls with an inline JS/Tools toggle
+                    - **Unified Process Groups**: adjacent foreground Code Mode runs unwrap and merge with thoughts and regular tools under aggregated category counts
                     - **Interactive & integrations**: `ask_questions`, MCP `tool_call`, `web_fetch`, and dreams
                     """,
                     isLive: false
@@ -741,6 +701,7 @@ final class ConversationStore {
             ),
             .toolCall(
                 ToolCallItem(
+                    toolName: "read_file",
                     phase: .succeeded,
                     runningHeadlineKey: "tool.read_running",
                     finishedHeadlineKey: "tool.read_succeeded",
@@ -762,6 +723,7 @@ final class ConversationStore {
             ),
             .toolCall(
                 ToolCallItem(
+                    toolName: "grep",
                     phase: .succeeded,
                     runningHeadlineKey: "tool.search_running",
                     finishedHeadlineKey: "tool.search_succeeded",
@@ -777,6 +739,7 @@ final class ConversationStore {
             ),
             .toolCall(
                 ToolCallItem(
+                    toolName: "glob",
                     phase: .succeeded,
                     runningHeadlineKey: "tool.match_running",
                     finishedHeadlineKey: "tool.match_succeeded",
@@ -795,6 +758,7 @@ final class ConversationStore {
             ),
             .toolCall(
                 ToolCallItem(
+                    toolName: "ls",
                     phase: .succeeded,
                     runningHeadlineKey: "tool.ls_running",
                     finishedHeadlineKey: "tool.ls_succeeded",
@@ -817,6 +781,7 @@ final class ConversationStore {
             ),
             .toolCall(
                 ToolCallItem(
+                    toolName: "shell",
                     phase: .succeeded,
                     runningHeadlineKey: "tool.run_shell_running",
                     finishedHeadlineKey: "tool.run_shell_succeeded",
@@ -827,7 +792,7 @@ final class ConversationStore {
                         Building for debugging...
                         Build complete! (0.42s)
                         Test Suite 'All tests' passed.
-                        Executed 4 tests, with 0 failures in 0.008 seconds.
+                        Executed 5 tests, with 0 failures in 0.008 seconds.
                         """,
                         exitCode: 0
                     )
@@ -835,6 +800,7 @@ final class ConversationStore {
             ),
             .toolCall(
                 ToolCallItem(
+                    toolName: "create_file",
                     phase: .succeeded,
                     runningHeadlineKey: "tool.create_running",
                     finishedHeadlineKey: "tool.create_succeeded",
@@ -846,14 +812,15 @@ final class ConversationStore {
                             DiffLine(kind: .added, text: "+# iOS Timeline Notes"),
                             DiffLine(kind: .added, text: "+"),
                             DiffLine(kind: .added, text: "+- Keep collapsed tool rows chevron-free."),
-                            DiffLine(kind: .added, text: "+- Expand inline with subtle blur-fade motion."),
-                            DiffLine(kind: .added, text: "+- Support nested Code Mode Execute inspection."),
+                            DiffLine(kind: .added, text: "+- Merge foreground Code Mode runs into unified process groups."),
+                            DiffLine(kind: .added, text: "+- Expand flat in chronological order without raw script display."),
                         ]
                     )
                 )
             ),
             .toolCall(
                 ToolCallItem(
+                    toolName: "edit_file",
                     phase: .succeeded,
                     runningHeadlineKey: "tool.edit_running",
                     finishedHeadlineKey: "tool.edit_succeeded",
@@ -874,6 +841,7 @@ final class ConversationStore {
             ),
             .toolCall(
                 ToolCallItem(
+                    toolName: "delete_file",
                     phase: .succeeded,
                     runningHeadlineKey: "tool.delete_running",
                     finishedHeadlineKey: "tool.delete_succeeded",
@@ -891,6 +859,7 @@ final class ConversationStore {
             ),
             .toolCall(
                 ToolCallItem(
+                    toolName: "get_diagnostics",
                     phase: .succeeded,
                     runningHeadlineKey: "tool.diagnostics_running",
                     finishedHeadlineKey: "tool.diagnostics_succeeded",
@@ -901,6 +870,7 @@ final class ConversationStore {
             ),
             .toolCall(
                 ToolCallItem(
+                    toolName: "get_diagnostics",
                     phase: .succeeded,
                     runningHeadlineKey: "tool.diagnostics_running",
                     finishedHeadlineKey: "tool.diagnostics_succeeded",
@@ -917,6 +887,7 @@ final class ConversationStore {
             ),
             .toolCall(
                 ToolCallItem(
+                    toolName: "get_diagnostics",
                     phase: .failed,
                     runningHeadlineKey: "tool.diagnostics_running",
                     finishedHeadlineKey: "tool.diagnostics_succeeded",
@@ -928,30 +899,85 @@ final class ConversationStore {
                     )
                 )
             ),
+            // Foreground Code Mode execute — unwrapped flat into the surrounding process group
             .toolCall(
                 ToolCallItem(
+                    id: foregroundExecuteID,
+                    toolName: "execute",
+                    toolCallID: foregroundExecuteCallID,
                     phase: .succeeded,
                     runningHeadlineKey: "tool.execute_running",
                     finishedHeadlineKey: "tool.execute_succeeded",
-                    detail: "3 tools",
-                    body: .execute(
-                        code: """
-                        const pkg = await tools.read_file({ path: "apps/ios/Packages/SpiritCore/Package.swift" });
-                        const refs = await tools.grep({ pattern: "RemoteControlPairing", glob: "apps/ios/**" });
-                        await tools.edit_file({
-                          path: "apps/ios/Spirit/Conversation/ConversationView.swift",
-                          old_text: ".safeAreaInset(edge: .bottom)",
-                          new_text: ".safeAreaBar(edge: .bottom, spacing: 0)"
-                        });
-                        return { packageLines: pkg.split("\\n").length, references: refs.length };
-                        """,
-                        output: "{\n  \"packageLines\": 9,\n  \"references\": 2\n}",
-                        children: [executeChildRead, executeChildGrep, executeChildEdit]
+                    body: .execute(output: "{\n  \"packageLines\": 9,\n  \"references\": 2\n}")
+                )
+            ),
+            .toolCall(
+                ToolCallItem(
+                    toolName: "read_file",
+                    parentToolCallID: foregroundExecuteCallID,
+                    phase: .succeeded,
+                    runningHeadlineKey: "tool.read_running",
+                    finishedHeadlineKey: "tool.read_succeeded",
+                    detail: "Package.swift",
+                    body: .readFile(
+                        path: "apps/ios/Packages/SpiritCore/Package.swift",
+                        lineRange: "L1–L18",
+                        content: """
+                        // swift-tools-version: 6.0
+                        import PackageDescription
+
+                        let package = Package(
+                            name: "SpiritCore",
+                            platforms: [.iOS(.v18), .macOS(.v15)],
+                            products: [.library(name: "SpiritCore", targets: ["SpiritCore"])],
+                            targets: [.target(name: "SpiritCore")]
+                        )
+                        """
                     )
                 )
             ),
             .toolCall(
                 ToolCallItem(
+                    toolName: "grep",
+                    parentToolCallID: foregroundExecuteCallID,
+                    phase: .succeeded,
+                    runningHeadlineKey: "tool.search_running",
+                    finishedHeadlineKey: "tool.search_succeeded",
+                    detail: "RemoteControlPairing in apps/ios/**",
+                    body: .textOutput(
+                        input: nil,
+                        output: """
+                        apps/ios/Packages/SpiritCore/Sources/SpiritCore/RemoteControlPairing.swift:4: public struct RemoteControlPairing
+                        apps/ios/Packages/SpiritCore/Tests/SpiritCoreTests/RemoteControlPairingTests.swift:6: let parsed = try RemoteControlPairing.parse(url)
+                        """
+                    )
+                )
+            ),
+            .toolCall(
+                ToolCallItem(
+                    toolName: "edit_file",
+                    parentToolCallID: foregroundExecuteCallID,
+                    phase: .succeeded,
+                    runningHeadlineKey: "tool.edit_running",
+                    finishedHeadlineKey: "tool.edit_succeeded",
+                    detail: "ConversationView.swift",
+                    lineDelta: ToolLineDelta(added: 2, removed: 1),
+                    body: .fileDiff(
+                        path: "apps/ios/Spirit/Conversation/ConversationView.swift",
+                        lines: [
+                            DiffLine(kind: .hunk, text: "@@ -48,3 +48,4 @@"),
+                            DiffLine(kind: .context, text: "            .scrollDismissesKeyboard(.interactively)"),
+                            DiffLine(kind: .removed, text: "-            .safeAreaInset(edge: .bottom) {"),
+                            DiffLine(kind: .added, text: "+            .safeAreaBar(edge: .bottom, spacing: 0) {"),
+                            DiffLine(kind: .added, text: "+                ConversationComposerView(text: $composerText)"),
+                            DiffLine(kind: .context, text: "            }"),
+                        ]
+                    )
+                )
+            ),
+            .toolCall(
+                ToolCallItem(
+                    toolName: "ask_questions",
                     phase: .succeeded,
                     runningHeadlineKey: "tool.ask_questions_running",
                     finishedHeadlineKey: "tool.ask_questions_succeeded",
@@ -976,6 +1002,7 @@ final class ConversationStore {
             ),
             .toolCall(
                 ToolCallItem(
+                    toolName: "tool_call",
                     phase: .succeeded,
                     runningHeadlineKey: "tool.lazy_call_running",
                     finishedHeadlineKey: "tool.lazy_call_succeeded",
@@ -1002,6 +1029,7 @@ final class ConversationStore {
             ),
             .toolCall(
                 ToolCallItem(
+                    toolName: "web_fetch",
                     phase: .succeeded,
                     runningHeadlineKey: "tool.fetch_running",
                     finishedHeadlineKey: "tool.fetch_succeeded",
@@ -1018,6 +1046,7 @@ final class ConversationStore {
             ),
             .toolCall(
                 ToolCallItem(
+                    toolName: "dream_read",
                     phase: .succeeded,
                     runningHeadlineKey: "tool.dream_read_running",
                     finishedHeadlineKey: "tool.dream_read_succeeded",
@@ -1028,7 +1057,7 @@ final class ConversationStore {
                         # iOS Conversation Polish
 
                         - Show disclosure chevrons only while expanded.
-                        - Keep Code Mode Execute toggleable between nested tool calls and JavaScript source.
+                        - Merge foreground Code Mode runs into unified process groups with direct category count headers.
                         """
                     )
                 )
@@ -1036,23 +1065,80 @@ final class ConversationStore {
             .assistantMessage(
                 AssistantMessageItem(
                     markdown: """
-                    All **Spirit Web** tool card types are displayed above in their native iOS layout.
+                    All **Spirit Web** tool card types are displayed above inside a unified **Process Group**.
 
                     ## Included Surfaces
 
-                    1. **Thought & Reasoning** — Muted flat header with inline Markdown body.
+                    1. **Unified Process Groups** — Adjacent foreground Code Mode runs, interleaved thoughts, and regular tools merge under aggregated category counts (without an `Executed` prefix) and expand flat in chronological order.
                     2. **File & Diff Tools** — `Read`, `Created`, `Edited`, and `Deleted` with line-delta badges (`+N -M`) and color-coded diff rows.
-                    3. **Code Mode `Execute`** — Expands into nested expandable tool calls, with a header toggle to switch between **Tool Calls** and **JavaScript Code**.
-                    4. **Structured Cards** — `Ask Questions` Q/A groups, `Diagnostics` status tiers, `Shell` output, and `MCP` Input/Output blocks.
+                    3. **Structured Cards** — `Ask Questions` Q/A groups, `Diagnostics` status tiers, `Shell` output, and `MCP` Input/Output blocks.
 
                     | Surface | Collapsed | Expanded |
                     | --- | --- | --- |
-                    | Thought | Muted header, no arrow | Inline Markdown + arrow |
+                    | Process Group | Category counts, no arrow | Flat chronological thoughts & tools |
+                    | Standalone Execute | Child counts or output status | Flat child tools or output only |
                     | Tool Call | Header + Detail contrast | Inline detail card + arrow |
-                    | Execute | Child count summary | Nested tools ↔ JS code |
 
-                    > Try tapping **Executed** above to expand its nested tools, then tap the code icon on its right edge to switch to the JavaScript source.
+                    > Tap the process summary above to expand every tool card inline.
                     """,
+                    isStreaming: false
+                )
+            ),
+            // Turn 2: Standalone backgrounded execute card (stays outside linear process groups)
+            .userMessage(
+                UserMessageItem(
+                    text: "Show a standalone background Code Mode task as well."
+                )
+            ),
+            .toolCall(
+                ToolCallItem(
+                    id: backgroundExecuteID,
+                    toolName: "execute",
+                    toolCallID: backgroundExecuteCallID,
+                    phase: .succeeded,
+                    runningHeadlineKey: "tool.execute_running",
+                    finishedHeadlineKey: "tool.execute_succeeded",
+                    body: .execute(output: nil),
+                    isBackgroundTask: true
+                )
+            ),
+            .toolCall(
+                ToolCallItem(
+                    toolName: "grep",
+                    parentToolCallID: backgroundExecuteCallID,
+                    phase: .succeeded,
+                    runningHeadlineKey: "tool.search_running",
+                    finishedHeadlineKey: "tool.search_succeeded",
+                    detail: "ProcessSummaryFormatter in apps/ios/**",
+                    body: .textOutput(
+                        input: nil,
+                        output: "apps/ios/Spirit/Conversation/ConversationProcessGroups.swift:145: enum ProcessSummaryFormatter"
+                    )
+                )
+            ),
+            .toolCall(
+                ToolCallItem(
+                    toolName: "edit_file",
+                    parentToolCallID: backgroundExecuteCallID,
+                    phase: .succeeded,
+                    runningHeadlineKey: "tool.edit_running",
+                    finishedHeadlineKey: "tool.edit_succeeded",
+                    detail: "ProcessGroupCardView.swift",
+                    lineDelta: ToolLineDelta(added: 4, removed: 0),
+                    body: .fileDiff(
+                        path: "apps/ios/Spirit/Conversation/ProcessGroupCardView.swift",
+                        lines: [
+                            DiffLine(kind: .added, text: "+struct StandaloneExecuteCardView: View {"),
+                            DiffLine(kind: .added, text: "+    let tool: ToolCallItem"),
+                            DiffLine(kind: .added, text: "+    let children: [ToolCallItem]"),
+                            DiffLine(kind: .added, text: "+}"),
+                        ]
+                    )
+                )
+            ),
+            .assistantMessage(
+                AssistantMessageItem(
+                    markdown: "Backgrounded Code Mode tasks remain standalone outside linear process groups, promoting their child category counts (`1 Explored, 1 Edited`) directly to the header without showing raw script source.",
                     isStreaming: false
                 )
             ),

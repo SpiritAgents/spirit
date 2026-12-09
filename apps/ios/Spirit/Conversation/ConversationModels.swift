@@ -51,6 +51,10 @@ enum ToolCallPhase: Equatable, Sendable {
     case running
     case succeeded
     case failed
+
+    var showsShimmer: Bool {
+        self == .running
+    }
 }
 
 struct ToolLineDelta: Equatable, Sendable {
@@ -93,7 +97,7 @@ enum ToolCallBody: Equatable, Sendable {
     case readFile(path: String, lineRange: String?, content: String)
     case fileDiff(path: String, lines: [DiffLine])
     case shell(command: String, output: String, exitCode: Int?)
-    case execute(code: String, output: String?, children: [ToolCallItem])
+    case execute(output: String?)
     case askQuestions(groups: [AskQuestionAnswerGroup])
     case mcpTool(server: String, toolName: String, inputJSON: String, output: String)
     case diagnostics(output: String)
@@ -107,8 +111,8 @@ enum ToolCallBody: Equatable, Sendable {
             !lines.isEmpty
         case .shell(let command, let output, _):
             !command.isEmpty || !output.isEmpty
-        case .execute(let code, let output, let children):
-            !children.isEmpty || !code.isEmpty || !(output ?? "").isEmpty
+        case .execute(let output):
+            !(output?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
         case .askQuestions(let groups):
             !groups.isEmpty
         case .mcpTool(_, _, let inputJSON, let output):
@@ -123,6 +127,9 @@ enum ToolCallBody: Equatable, Sendable {
 
 struct ToolCallItem: Identifiable, Equatable, Sendable {
     let id: UUID
+    var toolName: String
+    var toolCallID: String
+    var parentToolCallID: String?
     var phase: ToolCallPhase
     var runningHeadlineKey: String
     var finishedHeadlineKey: String
@@ -132,10 +139,17 @@ struct ToolCallItem: Identifiable, Equatable, Sendable {
     var resultDetailFailed: Bool
     var lineDelta: ToolLineDelta?
     var body: ToolCallBody
+    var isBackgroundTask: Bool
+    var isTaskNotification: Bool
+    var isMcpApp: Bool
+    var awaitsUser: Bool
     var isNewlyArrived: Bool
 
     init(
         id: UUID = UUID(),
+        toolName: String,
+        toolCallID: String? = nil,
+        parentToolCallID: String? = nil,
         phase: ToolCallPhase = .succeeded,
         runningHeadlineKey: String,
         finishedHeadlineKey: String,
@@ -145,9 +159,16 @@ struct ToolCallItem: Identifiable, Equatable, Sendable {
         resultDetailFailed: Bool = false,
         lineDelta: ToolLineDelta? = nil,
         body: ToolCallBody,
+        isBackgroundTask: Bool = false,
+        isTaskNotification: Bool = false,
+        isMcpApp: Bool = false,
+        awaitsUser: Bool = false,
         isNewlyArrived: Bool = false
     ) {
         self.id = id
+        self.toolName = toolName
+        self.toolCallID = toolCallID ?? id.uuidString
+        self.parentToolCallID = parentToolCallID
         self.phase = phase
         self.runningHeadlineKey = runningHeadlineKey
         self.finishedHeadlineKey = finishedHeadlineKey
@@ -157,11 +178,18 @@ struct ToolCallItem: Identifiable, Equatable, Sendable {
         self.resultDetailFailed = resultDetailFailed
         self.lineDelta = lineDelta
         self.body = body
+        self.isBackgroundTask = isBackgroundTask
+        self.isTaskNotification = isTaskNotification
+        self.isMcpApp = isMcpApp
+        self.awaitsUser = awaitsUser
         self.isNewlyArrived = isNewlyArrived
     }
 
     var activeHeadlineKey: String {
-        phase == .running ? runningHeadlineKey : finishedHeadlineKey
+        if toolName == ConversationProcessGrouper.executeToolName, phase == .failed {
+            return "tool.execute"
+        }
+        return phase == .running ? runningHeadlineKey : finishedHeadlineKey
     }
 }
 

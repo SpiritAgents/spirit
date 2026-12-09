@@ -23,6 +23,14 @@ struct ConversationView: View {
         conversationStore.items(for: threadStore.selectedThreadID)
     }
 
+    private var currentScopeKey: String {
+        threadStore.selectedThreadID?.uuidString ?? "draft"
+    }
+
+    private var renderItems: [ConversationRenderItem] {
+        ConversationProcessGrouper.buildRenderItems(from: currentItems, scopeKey: currentScopeKey)
+    }
+
     private var isCurrentThreadStreaming: Bool {
         conversationStore.isStreaming(for: threadStore.selectedThreadID)
     }
@@ -74,8 +82,9 @@ struct ConversationView: View {
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(currentItems.enumerated()), id: \.element.id) { index, item in
-                            itemRow(item, at: index)
+                        let rendered = renderItems
+                        ForEach(Array(rendered.enumerated()), id: \.element.id) { index, renderItem in
+                            renderRow(renderItem, at: index, in: rendered)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -233,46 +242,92 @@ struct ConversationView: View {
     }
 
     @ViewBuilder
-    private func itemRow(_ item: ConversationItem, at index: Int) -> some View {
-        let topPadding = topSpacing(for: item, at: index)
+    private func renderRow(
+        _ renderItem: ConversationRenderItem,
+        at index: Int,
+        in rendered: [ConversationRenderItem]
+    ) -> some View {
+        let topPadding = topSpacing(for: renderItem, at: index, in: rendered)
 
         Group {
-            switch item {
-            case .userMessage(let userMessage):
-                UserMessageBubbleView(item: userMessage)
-                    .onGeometryChange(for: CGFloat.self) { proxy in
-                        proxy.frame(in: .named(Self.scrollContentCoordinateSpace)).minY
-                    } action: { _, bubbleTopY in
-                        if userMessage.id == scrollController.pendingSendUserMessageID {
-                            scrollController.handleSentBubbleLayout(
-                                messageID: userMessage.id,
-                                bubbleTopY: bubbleTopY
-                            )
-                        }
-                    }
+            switch renderItem {
+            case .item(let itemIndex, _):
+                if currentItems.indices.contains(itemIndex) {
+                    singleItemView(currentItems[itemIndex])
+                }
 
-            case .thought(let thought):
-                ThoughtCardView(item: thought)
+            case .processGroup(let group):
+                ProcessGroupCardView(group: group, items: currentItems)
 
-            case .toolCall(let tool):
-                ToolCallCardView(tool: tool)
-
-            case .assistantMessage(let assistant):
-                AssistantMarkdownView(
-                    markdown: assistant.markdown,
-                    isStreaming: assistant.isStreaming,
-                    tone: .primary
-                )
+            case .standaloneExecute(let itemIndex, _, let children):
+                if currentItems.indices.contains(itemIndex),
+                   case .toolCall(let tool) = currentItems[itemIndex]
+                {
+                    StandaloneExecuteCardView(tool: tool, children: children)
+                }
             }
         }
         .padding(.top, topPadding)
     }
 
-    private func topSpacing(for item: ConversationItem, at index: Int) -> CGFloat {
-        guard index > 0 else { return 0 }
-        let previous = currentItems[index - 1]
+    @ViewBuilder
+    private func singleItemView(_ item: ConversationItem) -> some View {
+        switch item {
+        case .userMessage(let userMessage):
+            UserMessageBubbleView(item: userMessage)
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.frame(in: .named(Self.scrollContentCoordinateSpace)).minY
+                } action: { _, bubbleTopY in
+                    if userMessage.id == scrollController.pendingSendUserMessageID {
+                        scrollController.handleSentBubbleLayout(
+                            messageID: userMessage.id,
+                            bubbleTopY: bubbleTopY
+                        )
+                    }
+                }
 
-        switch (previous, item) {
+        case .thought(let thought):
+            ThoughtCardView(item: thought)
+
+        case .toolCall(let tool):
+            ToolCallCardView(tool: tool)
+
+        case .assistantMessage(let assistant):
+            AssistantMarkdownView(
+                markdown: assistant.markdown,
+                isStreaming: assistant.isStreaming,
+                tone: .primary
+            )
+        }
+    }
+
+    private func representativeItem(for renderItem: ConversationRenderItem) -> ConversationItem? {
+        switch renderItem {
+        case .item(let itemIndex, _):
+            return currentItems.indices.contains(itemIndex) ? currentItems[itemIndex] : nil
+        case .processGroup(let group):
+            guard let lastIndex = group.itemIndices.last, currentItems.indices.contains(lastIndex) else {
+                return nil
+            }
+            return currentItems[lastIndex]
+        case .standaloneExecute(let itemIndex, _, _):
+            return currentItems.indices.contains(itemIndex) ? currentItems[itemIndex] : nil
+        }
+    }
+
+    private func topSpacing(
+        for renderItem: ConversationRenderItem,
+        at index: Int,
+        in rendered: [ConversationRenderItem]
+    ) -> CGFloat {
+        guard index > 0,
+              let previous = representativeItem(for: rendered[index - 1]),
+              let current = representativeItem(for: renderItem)
+        else {
+            return 0
+        }
+
+        switch (previous, current) {
         case (.thought, .thought),
              (.thought, .toolCall),
              (.toolCall, .toolCall),
