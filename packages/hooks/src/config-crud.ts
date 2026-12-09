@@ -185,16 +185,3 @@ export async function deleteHookEntry(
     await saveHooksConfigFileAt(configPath, config);
   });
 }
-
-export function hooksConfigPathsSummary(context: HookCrudContext): {
-  user: string;
-  workspace: string | undefined;
-} {
-  return {
-    user: hooksUserConfigPath(context.spiritDataDir),
-    workspace:
-      context.workspaceBinding === "none"
-        ? undefined
-        : hooksWorkspaceConfigPath(context.workspaceRoot.trim()),
-  };
-}

@@ -93,7 +93,7 @@ export function shellRunCommandArgs(shellFile: string): string[] {
 
 /**
  * Non-interactive subprocesses (shell tool) do not go through ConPTY on Windows by default, so UTF-8 output must be aligned explicitly.
- * PowerShell: set OutputEncoding; cmd: keep the chcp 65001 prefix (output decoding: see {@link decodeShellHostOutput}).
+ * PowerShell: set OutputEncoding; cmd: keep the chcp 65001 prefix.
  */
 export function prepareShellForHostExecution(shellFile: string, command: string): string {
   if (process.platform !== "win32") {
@@ -106,21 +106,6 @@ export function prepareShellForHostExecution(shellFile: string, command: string)
     return `chcp 65001 >nul & ${command}`;
   }
   return command;
-}
-
-/** cmd.exe subprocesses often output GBK on Chinese Windows; PowerShell is decoded as utf8 after the UTF-8 prefix. */
-export function decodeShellHostOutput(shellFile: string, chunk: Buffer): string {
-  if (chunk.length === 0) {
-    return "";
-  }
-  if (process.platform === "win32" && isWindowsCmdExecutable(shellFile)) {
-    return new TextDecoder("gbk").decode(chunk);
-  }
-  return chunk.toString("utf8");
-}
-
-export function shellHostExecUsesBufferOutput(shellFile: string): boolean {
-  return process.platform === "win32" && isWindowsCmdExecutable(shellFile);
 }
 
 export function commandParameterDescriptionForResolvedShell(file: string): string {

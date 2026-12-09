@@ -31,13 +31,3 @@ export function azureApiBaseFromResourceName(resourceName: string): string {
   }
   return `https://${validateAzureResourceName(normalized)}.openai.azure.com/openai/v1`;
 }
-
-export function extractAzureResourceNameFromApiBase(baseUrl: string): string | undefined {
-  const normalized = baseUrl.trim().replace(/\/+$/u, "");
-  const match = normalized.match(/^https:\/\/([^.]+)\.openai\.azure\.com(?:\/|$)/iu);
-  const resource = match?.[1]?.trim();
-  if (!resource || !isValidAzureResourceName(resource)) {
-    return undefined;
-  }
-  return resource;
-}

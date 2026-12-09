@@ -49,34 +49,3 @@ export function vertexPublisherModelsListUrl(
   }
   return url.toString();
 }
-
-export function extractVertexProjectAndLocationFromApiBase(baseUrl: string): {
-  project?: string;
-  location?: string;
-} {
-  const normalized = trimTrailingSlashes(baseUrl);
-  const match = normalized.match(
-    /^https:\/\/(?:([a-z0-9-]+)-)?aiplatform\.googleapis\.com\/v1\/projects\/([^/]+)\/locations\/([^/]+)/iu,
-  );
-  if (!match) {
-    return {};
-  }
-
-  const [, locationPrefix, project, location] = match;
-  const resolvedLocation =
-    locationPrefix && locationPrefix.length > 0
-      ? locationPrefix.toLowerCase()
-      : location?.toLowerCase();
-  return {
-    ...(project ? { project } : {}),
-    ...(resolvedLocation ? { location: resolvedLocation } : {}),
-  };
-}
-
-export function isVertexExpressApiBase(baseUrl: string | undefined): boolean {
-  if (!baseUrl) {
-    return false;
-  }
-  const normalized = trimTrailingSlashes(baseUrl).toLowerCase();
-  return normalized.startsWith(DEFAULT_VERTEX_EXPRESS_BASE_URL.toLowerCase());
-}

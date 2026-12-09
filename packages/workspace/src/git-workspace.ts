@@ -6,7 +6,6 @@ import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 const GIT_MAX_BUFFER = 4 * 1024 * 1024;
 
-export type { WorkLocationKind } from "@spiritagent/api/types";
 import type { WorkLocationKind } from "@spiritagent/api/types";
 
 export interface GitCheckoutOptions {

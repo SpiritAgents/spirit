@@ -11,7 +11,6 @@ import {
 
 import {
   cloudflareAiGatewayApiBaseFromAccountId,
-  extractCloudflareAccountIdFromApiBase,
   isValidCloudflareAccountId,
   isValidCloudflareGatewayId,
 } from "./cloudflare-ai-gateway-resource.js";
@@ -180,12 +179,6 @@ describe("cloudflare-ai-gateway provider extension", () => {
     assert.equal(
       cloudflareAiGatewayApiBaseFromAccountId(VALID_ACCOUNT_ID),
       `https://api.cloudflare.com/client/v4/accounts/${VALID_ACCOUNT_ID}/ai/v1`,
-    );
-    assert.equal(
-      extractCloudflareAccountIdFromApiBase(
-        `https://api.cloudflare.com/client/v4/accounts/${VALID_ACCOUNT_ID}/ai/v1`,
-      ),
-      VALID_ACCOUNT_ID,
     );
 
     assert.throws(

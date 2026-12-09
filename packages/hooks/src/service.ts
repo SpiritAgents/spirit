@@ -258,5 +258,3 @@ function filterExtensionHooksByMatcher(
     }
   });
 }
-
-export { loadHooksConfig, summarizeHooksConfig } from "./loader.js";

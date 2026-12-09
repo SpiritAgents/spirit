@@ -279,21 +279,6 @@ function defaultScheduleFormatLabels(): ScheduleFormatLabels {
   };
 }
 
-export function computeNextRunAt(schedule: HostAutomationTimeSchedule, afterMs: number): number {
-  const after = new Date(afterMs);
-  if (schedule.kind === "hourly") {
-    const next = new Date(after);
-    next.setSeconds(0, 0);
-    next.setMinutes(0);
-    next.setHours(next.getHours() + 1);
-    return next.getTime();
-  }
-  if (schedule.kind === "daily") {
-    return nextDailyOrWeeklyRun(after, schedule.hour, schedule.minute, undefined);
-  }
-  return nextDailyOrWeeklyRun(after, schedule.hour, schedule.minute, schedule.weekday);
-}
-
 /** The most recent due time (<= nowMs). Computed in local time; DST is handled by Date semantics. */
 export function mostRecentDueAt(schedule: HostAutomationTimeSchedule, nowMs: number): number {
   const candidate = new Date(nowMs);
@@ -820,30 +805,4 @@ function floorToMinute(ms: number): number {
   const date = new Date(ms);
   date.setSeconds(0, 0);
   return date.getTime();
-}
-
-function nextDailyOrWeeklyRun(
-  after: Date,
-  hour: number,
-  minute: number,
-  weekday: HostAutomationWeekday | undefined,
-): number {
-  const candidate = new Date(after);
-  candidate.setSeconds(0, 0);
-  candidate.setMilliseconds(0);
-  candidate.setHours(hour, minute, 0, 0);
-
-  if (weekday === undefined) {
-    if (candidate.getTime() <= after.getTime()) {
-      candidate.setDate(candidate.getDate() + 1);
-    }
-    return candidate.getTime();
-  }
-
-  const dayDelta = (weekday - candidate.getDay() + 7) % 7;
-  candidate.setDate(candidate.getDate() + dayDelta);
-  if (candidate.getTime() <= after.getTime()) {
-    candidate.setDate(candidate.getDate() + 7);
-  }
-  return candidate.getTime();
 }

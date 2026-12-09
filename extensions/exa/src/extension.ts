@@ -6,7 +6,6 @@ import type {
 
 import {
   createExaCredentialManager,
-  EXA_CREDENTIAL_SLOT,
   InvalidExaCredentialsError,
   type ExaCredentials,
 } from "./credentials.js";
@@ -19,8 +18,6 @@ import {
   revokeExaToken,
 } from "./oauth.js";
 import { createExaRefreshScheduler } from "./refresh-scheduler.js";
-
-export { EXA_CREDENTIAL_SLOT };
 
 /** Abandoned browser sessions must not hold the loopback port forever. */
 export const EXA_AUTHORIZATION_TIMEOUT_MS = 10 * 60 * 1000;

@@ -57,15 +57,3 @@ export function cloudflareAiGatewayApiBaseFromAccountId(accountId: string): stri
   }
   return `https://api.cloudflare.com/client/v4/accounts/${validateCloudflareAccountId(normalized)}/ai/v1`;
 }
-
-export function extractCloudflareAccountIdFromApiBase(baseUrl: string): string | undefined {
-  const normalized = baseUrl.trim().replace(/\/+$/u, "");
-  const match = normalized.match(
-    /^https:\/\/api\.cloudflare\.com\/client\/v4\/accounts\/([a-f0-9]{32})\/ai\/v1(?:\/|$)/iu,
-  );
-  const accountId = match?.[1]?.trim();
-  if (!accountId || !isValidCloudflareAccountId(accountId)) {
-    return undefined;
-  }
-  return accountId;
-}

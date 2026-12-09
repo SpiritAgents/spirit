@@ -14,14 +14,11 @@ import {
   DEFAULT_HUGGING_FACE_HUB_BASE_URL,
   fetchHuggingFaceRouterModelsPayload,
   listHuggingFaceCatalog,
-  parseHuggingFaceRouterCatalogPayload,
 } from "./catalog.js";
 import { createHuggingFaceImageCapability, createHuggingFaceVideoCapability } from "./media.js";
 
 export const HUGGING_FACE_PROVIDER_ID = "hugging-face";
 export const DEFAULT_HUGGING_FACE_BASE_URL = "https://router.huggingface.co/v1";
-
-export { parseHuggingFaceRouterCatalogPayload };
 
 export interface HuggingFaceProviderConfig {
   baseUrl: string;

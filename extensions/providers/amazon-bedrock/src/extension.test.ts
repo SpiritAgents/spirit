@@ -14,12 +14,8 @@ import {
   classifyBedrockError,
 } from "./bedrock-stream.js";
 import { parseBedrockFoundationModelSummaries } from "./catalog.js";
-import {
-  activate,
-  AMAZON_BEDROCK_PROVIDER_ID,
-  generateBedrockSigV4BearerToken,
-  isBedrockMantleOpenAiModel,
-} from "./extension.js";
+import { activate, AMAZON_BEDROCK_PROVIDER_ID, isBedrockMantleOpenAiModel } from "./extension.js";
+import { generateBedrockSigV4BearerToken } from "./mantle.js";
 
 /** Standard IEEE 802.3 CRC32 used by AWS EventStream binary frames. */
 function crc32(buf: Uint8Array): number {

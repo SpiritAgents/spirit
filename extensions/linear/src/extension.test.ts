@@ -5,11 +5,8 @@ import type {
   SpiritExtensionContext,
 } from "@spiritagent/extension-toolkit/desktop-ui";
 
-import {
-  createLinearExtension,
-  LINEAR_CREDENTIAL_SLOT,
-  type LinearAuthorizationState,
-} from "./extension.js";
+import { LINEAR_CREDENTIAL_SLOT } from "./credentials.js";
+import { createLinearExtension, type LinearAuthorizationState } from "./extension.js";
 import { LINEAR_OAUTH_ISSUER } from "./oauth-config.js";
 
 const NOW = 1_800_000_000_000;

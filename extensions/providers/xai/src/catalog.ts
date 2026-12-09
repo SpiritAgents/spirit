@@ -120,11 +120,6 @@ export function isXaiVideoGenerationModelName(modelName: string): boolean {
   return XAI_VIDEO_MODEL_PATTERN.test(modelName.trim());
 }
 
-/** Identifies SpaceXSI image- or video-only model names that must not inherit Grok language knowledge. */
-export function isXaiMediaOnlyModelName(modelName: string): boolean {
-  return isXaiImageGenerationModelName(modelName) || isXaiVideoGenerationModelName(modelName);
-}
-
 function classifyXaiModelKind(id: string, record: Record<string, unknown>): XaiCatalogModelKind {
   const hasTextPricing =
     readPositiveFiniteNumber(record.prompt_text_token_price) !== undefined ||

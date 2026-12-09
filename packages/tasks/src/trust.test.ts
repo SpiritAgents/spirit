@@ -8,7 +8,6 @@ import {
   clearWorkspaceCapabilityTrustSessionForTests,
   loadWorkspaceCapabilityTrustStore,
   persistPermanentWorkspaceCapabilityTrust,
-  persistPermanentWorkspaceHooksTrust,
   saveWorkspaceCapabilityTrustStore,
   WORKSPACE_CAPABILITY_TRUST_VERSION,
 } from "@spiritagent/hooks/trust";
@@ -44,7 +43,7 @@ const ROOT = "/repo";
 
 test("trust store keeps hooks and tasks records independent", async () => {
   await withDataDir(async (dataDir) => {
-    await persistPermanentWorkspaceHooksTrust(dataDir, ROOT, "hooks-hash");
+    await persistPermanentWorkspaceCapabilityTrust(dataDir, "hooks", ROOT, "hooks-hash");
     await persistPermanentWorkspaceCapabilityTrust(dataDir, "tasks", ROOT, "tasks-hash");
 
     const store = await loadWorkspaceCapabilityTrustStore(dataDir);

@@ -7,7 +7,6 @@ import type {
 import {
   createLinearCredentialManager,
   InvalidLinearCredentialsError,
-  LINEAR_CREDENTIAL_SLOT,
   type LinearCredentials,
 } from "./credentials.js";
 import {
@@ -19,8 +18,6 @@ import {
   revokeLinearToken,
 } from "./oauth.js";
 import { createLinearRefreshScheduler } from "./refresh-scheduler.js";
-
-export { LINEAR_CREDENTIAL_SLOT };
 
 /** Abandoned browser sessions must not hold the loopback port forever. */
 export const LINEAR_AUTHORIZATION_TIMEOUT_MS = 10 * 60 * 1000;

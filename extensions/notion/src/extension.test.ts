@@ -5,11 +5,8 @@ import type {
   SpiritExtensionContext,
 } from "@spiritagent/extension-toolkit/desktop-ui";
 
-import {
-  createNotionExtension,
-  NOTION_CREDENTIAL_SLOT,
-  type NotionAuthorizationState,
-} from "./extension.js";
+import { NOTION_CREDENTIAL_SLOT } from "./credentials.js";
+import { createNotionExtension, type NotionAuthorizationState } from "./extension.js";
 import { NOTION_OAUTH_ISSUER } from "./oauth-config.js";
 
 const NOW = 1_800_000_000_000;

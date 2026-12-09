@@ -16,12 +16,11 @@ import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 import {
   isXaiImageGenerationModelName,
   isXaiVideoGenerationModelName,
-  parseXaiCatalogModelEntry,
   parseXaiCatalogPayload,
 } from "./catalog.js";
-import { createXaiImageGeneration, resolveXaiImageAspectRatio } from "./image-generation.js";
+import { createXaiImageGeneration } from "./image-generation.js";
 
-export { parseXaiCatalogModelEntry, parseXaiCatalogPayload, resolveXaiImageAspectRatio };
+export { parseXaiCatalogPayload };
 
 export const XAI_PROVIDER_ID = "xai";
 export const DEFAULT_XAI_BASE_URL = "https://api.x.ai/v1";

@@ -3,7 +3,6 @@ import { test } from "vitest";
 import { product } from "@spiritagent/product";
 import {
   buildManagedGeneratedAssetRef,
-  normalizeManagedGeneratedAssetRef,
   parseManagedGeneratedAssetReference,
 } from "./managed-generated-asset.js";
 
@@ -16,7 +15,6 @@ test("managed image and video references use only this build's protocol", () => 
       basename: "example media.bin",
       reference,
     });
-    assert.equal(normalizeManagedGeneratedAssetRef(reference, kind), reference);
     assert.equal(
       parseManagedGeneratedAssetReference(`${product.urlProtocol}-other://generated/${kind}/file`),
       undefined,

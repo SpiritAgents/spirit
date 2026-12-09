@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
-  computeNextRunAt,
   createHostAutomationStore,
   formatTriggerLabel,
   mostRecentDueAt,
@@ -213,16 +212,6 @@ test("automation store serializes concurrent mutations and writes atomically", a
   } finally {
     await rm(spiritDataDir, { recursive: true, force: true });
   }
-});
-
-test("computeNextRunAt advances schedule", () => {
-  const after = Date.parse("2026-06-08T08:31:00");
-  const daily = { kind: "daily" as const, hour: 8, minute: 30 };
-  assert.equal(computeNextRunAt(daily, after), Date.parse("2026-06-09T08:30:00"));
-
-  const weekly = { kind: "weekly" as const, weekday: 1 as const, hour: 9, minute: 0 };
-  const mondayNine = Date.parse("2026-06-08T09:00:00");
-  assert.equal(computeNextRunAt(weekly, mondayNine), Date.parse("2026-06-15T09:00:00"));
 });
 
 test("extension triggers retain labels and provider state only through supported paths", async () => {

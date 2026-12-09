@@ -92,19 +92,3 @@ export function parseManagedGeneratedAssetReference(
     reference: trimmed,
   };
 }
-
-export function normalizeManagedGeneratedAssetRef(
-  markdownRef: string,
-  expectedKind: ManagedGeneratedAssetKind,
-): string {
-  const parsed = parseManagedGeneratedAssetReference(markdownRef);
-  if (!parsed) {
-    throw new Error("Host returned an invalid generated asset markdownRef.");
-  }
-  if (parsed.kind !== expectedKind) {
-    throw new Error(
-      `Host returned a generated asset markdownRef with unexpected kind: ${parsed.kind}`,
-    );
-  }
-  return buildManagedGeneratedAssetRef(parsed.kind, parsed.basename);
-}

@@ -8,9 +8,9 @@ import { test } from "vitest";
 
 import type { MarketplaceIndexFetch } from "./http-index-source.js";
 import { readExtensionMessage } from "@spiritagent/extension-toolkit";
+import { readMarketplaceSourceRegistry } from "./registry-store.js";
 import {
   addMarketplaceSource,
-  listMarketplaceSources,
   readMarketplaceSourceIndex,
   removeMarketplaceSource,
   type MarketplaceSourceManagerContext,
@@ -76,7 +76,7 @@ test("local source: add, list, read, remove", async () => {
     assert.equal(record.displayName, "Fixture Registry");
     assert.equal(record.locator, path.resolve(registryDir));
 
-    const listed = await listMarketplaceSources(context);
+    const listed = await readMarketplaceSourceRegistry(dataDir);
     assert.equal(listed.length, 1);
     assert.equal(listed[0]!.id, record.id);
 
@@ -94,7 +94,7 @@ test("local source: add, list, read, remove", async () => {
 
     const removed = await removeMarketplaceSource(context, "fixture-registry");
     assert.equal(removed.id, record.id);
-    assert.deepEqual(await listMarketplaceSources(context), []);
+    assert.deepEqual(await readMarketplaceSourceRegistry(dataDir), []);
     await assert.rejects(
       removeMarketplaceSource(context, "fixture-registry"),
       /No marketplace named/,
@@ -262,7 +262,7 @@ test("git source: unknown ref and first-clone failure are errors", async () => {
       addMarketplaceSource(context, "/nonexistent/repo.git"),
       /Failed to clone marketplace repository/,
     );
-    assert.deepEqual(await listMarketplaceSources(context), []);
+    assert.deepEqual(await readMarketplaceSourceRegistry(dataDir), []);
   } finally {
     await rm(dataDir, { recursive: true, force: true });
     await rm(root, { recursive: true, force: true });

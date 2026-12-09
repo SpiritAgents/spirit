@@ -4,19 +4,19 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { CONTEXT_INJECTION_MAX_BYTES } from "@spiritagent/agent-core";
+
 import {
   classifyLocalFileComposerRoute,
   clearWorkspaceFileReferenceIndexCache,
   collectWorkspaceFileReferenceIndex,
   localFileAttachmentFromPath,
   listCachedWorkspaceFileReferenceSuggestions,
-  resolveWorkspaceFileReferenceAttachmentsFromInput,
+  workspaceFileReferenceAttachmentFromPath,
 } from "./workspace-file-references.js";
 import {
   computeWorkspaceFileReferenceSuggestions,
   currentWorkspaceFileReferenceQuery,
-  referencedWorkspaceFilePathsFromInput,
-  replaceWorkspaceFileReferenceQuery,
 } from "./workspace-file-reference-query.js";
 
 test("current query tracks token under cursor", () => {
@@ -44,27 +44,6 @@ test("current query tracks token under cursor", () => {
   assert.equal(
     currentWorkspaceFileReferenceQuery("@host_runtime.rs ", Array.from("@host_runtime.rs ").length),
     undefined,
-  );
-});
-
-test("replace query appends single space when confirmed", () => {
-  const query = currentWorkspaceFileReferenceQuery("先看 @host", Array.from("先看 @host").length);
-  assert.ok(query);
-  assert.deepEqual(
-    replaceWorkspaceFileReferenceQuery("先看 @host", query, "src/host_runtime.rs", true),
-    {
-      text: "先看 @src/host_runtime.rs ",
-      cursorChars: Array.from("先看 @src/host_runtime.rs ").length,
-    },
-  );
-});
-
-test("referenced paths collect multiple unique tokens", () => {
-  assert.deepEqual(
-    referencedWorkspaceFilePathsFromInput(
-      "@src/host_runtime.rs 请结合 @README.md 和 @src\\host_runtime.rs 看",
-    ),
-    ["src/host_runtime.rs", "README.md"],
   );
 });
 
@@ -159,35 +138,42 @@ test("cached workspace file suggestions do not block on cold index", async () =>
   }
 });
 
-test("resolve workspace file attachments truncates oversized content and ignores invalid references", async () => {
+const MINIMAL_MP4_HEADER = Buffer.from([
+  0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d,
+]);
+
+test("workspaceFileReferenceAttachmentFromPath truncates oversized workspace text and rejects missing or escaping paths", async () => {
   const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-domain-file-attachment-"));
   try {
-    const oversizedText = "a".repeat(32_800);
+    const oversizedText = "a".repeat(CONTEXT_INJECTION_MAX_BYTES + 32);
     await writeFile(join(workspaceRoot, "README.md"), oversizedText);
 
-    const attachments = await resolveWorkspaceFileReferenceAttachmentsFromInput(
-      workspaceRoot,
-      "@README.md @missing.txt",
-    );
-    assert.equal(attachments.length, 1);
-    assert.equal(attachments[0]?.kind, "text");
-    assert.equal(attachments[0]?.path, "README.md");
-    if (!attachments[0] || attachments[0].kind !== "text") {
+    const attachment = await workspaceFileReferenceAttachmentFromPath(workspaceRoot, "README.md");
+    assert.equal(attachment.kind, "text");
+    assert.equal(attachment.path, "README.md");
+    if (attachment.kind !== "text") {
       throw new Error("README.md should return a text attachment.");
     }
-    assert.equal(attachments[0].totalBytes, oversizedText.length);
-    assert.equal(attachments[0].truncated, true);
-    assert.match(attachments[0].content, /file content truncated/u);
+    assert.equal(attachment.totalBytes, oversizedText.length);
+    assert.equal(attachment.truncated, true);
+    assert.equal(
+      attachment.content,
+      `${"a".repeat(CONTEXT_INJECTION_MAX_BYTES)}\n\n...<file content truncated>`,
+    );
+
+    await assert.rejects(workspaceFileReferenceAttachmentFromPath(workspaceRoot, "missing.txt"), {
+      code: "ENOENT",
+    });
+    await assert.rejects(
+      workspaceFileReferenceAttachmentFromPath(workspaceRoot, "../outside.txt"),
+      /outside the workspace/u,
+    );
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
 });
 
-const MINIMAL_MP4_HEADER = Buffer.from([
-  0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d,
-]);
-
-test("resolve workspace file attachments resolves absolute external text paths", async () => {
+test("workspaceFileReferenceAttachmentFromPath resolves absolute external text paths", async () => {
   const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-domain-ws-"));
   const externalRoot = await mkdtemp(join(tmpdir(), "spirit-domain-ext-"));
   try {
@@ -196,20 +182,21 @@ test("resolve workspace file attachments resolves absolute external text paths",
     await writeFile(externalFile, "external note content\n");
     const externalRef = externalFile.replace(/\\/gu, "/");
 
-    const attachments = await resolveWorkspaceFileReferenceAttachmentsFromInput(
-      workspaceRoot,
-      `@${externalRef}`,
-    );
-    assert.equal(attachments.length, 1);
-    assert.equal(attachments[0]?.kind, "text");
-    assert.equal(attachments[0]?.path, externalRef);
+    const attachment = await workspaceFileReferenceAttachmentFromPath(workspaceRoot, externalRef);
+    assert.equal(attachment.kind, "text");
+    assert.equal(attachment.path, externalRef);
+    if (attachment.kind !== "text") {
+      throw new Error("notes.txt should return a text attachment.");
+    }
+    assert.equal(attachment.truncated, false);
+    assert.equal(attachment.content, "external note content\n");
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
     await rm(externalRoot, { recursive: true, force: true });
   }
 });
 
-test("resolve workspace file attachments resolves absolute external image and video paths", async () => {
+test("workspaceFileReferenceAttachmentFromPath resolves absolute external image and video paths", async () => {
   const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-domain-ws-abs-media-"));
   const externalRoot = await mkdtemp(join(tmpdir(), "spirit-domain-ext-media-"));
   try {
@@ -227,13 +214,12 @@ test("resolve workspace file attachments resolves absolute external image and vi
     const pngRef = pngPath.replace(/\\/gu, "/");
     const mp4Ref = mp4Path.replace(/\\/gu, "/");
 
-    const attachments = await resolveWorkspaceFileReferenceAttachmentsFromInput(
-      workspaceRoot,
-      `@${pngRef} @${mp4Ref}`,
-    );
-    assert.equal(attachments.length, 2);
-    const kinds = attachments.map((item) => item.kind).sort();
-    assert.deepEqual(kinds, ["image", "video"]);
+    const pngAttachment = await workspaceFileReferenceAttachmentFromPath(workspaceRoot, pngRef);
+    const mp4Attachment = await workspaceFileReferenceAttachmentFromPath(workspaceRoot, mp4Ref);
+    assert.equal(pngAttachment.kind, "image");
+    assert.equal(pngAttachment.path, pngRef);
+    assert.equal(mp4Attachment.kind, "video");
+    assert.equal(mp4Attachment.path, mp4Ref);
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
     await rm(externalRoot, { recursive: true, force: true });

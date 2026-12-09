@@ -2,15 +2,6 @@ export function toLocalHostUrl(port: number): string {
   return `http://127.0.0.1:${port}`;
 }
 
-export function isHttpUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
-}
-
 export function normalizeBrowserUrl(input: string): string | null {
   const trimmed = input.trim();
   if (!trimmed) {

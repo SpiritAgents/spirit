@@ -5,9 +5,9 @@ import { afterEach, describe, it } from "vitest";
 
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
 
+import { parseXaiCatalogModelEntry } from "./catalog.js";
 import {
   activate,
-  parseXaiCatalogModelEntry,
   parseXaiCatalogPayload,
   XAI_PROVIDER_ID,
   xaiResponsesRejectsLocalFunctionTools,

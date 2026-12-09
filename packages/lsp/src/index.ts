@@ -3,7 +3,6 @@ export * from "./connection.js";
 export * from "./document-store.js";
 export * from "./errors.js";
 export * from "./orchestrator.js";
-export * from "./parse-change.js";
 export * from "./paths.js";
 export * from "./provider-session.js";
 export * from "./providers.js";

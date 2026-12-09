@@ -14,7 +14,6 @@ import {
   filterDefinitionsByWorkspaceTrust,
   listWorkspaceHookTrustEntries,
   loadWorkspaceCapabilityTrustStore,
-  persistPermanentWorkspaceHooksTrust,
 } from "./trust.js";
 import { createHookRunner } from "./service.js";
 import type { LoadedHooksConfig } from "./loader.js";
@@ -96,7 +95,7 @@ test("evaluateWorkspaceHooksTrustGate needs prompt then permanent allow", async 
   assert.equal(first.request.hashChanged, false);
   assert.equal(first.request.hooks.length, 1);
 
-  await persistPermanentWorkspaceHooksTrust(dataDir, workspaceRoot, hash);
+  await persistPermanentWorkspaceCapabilityTrust(dataDir, "hooks", workspaceRoot, hash);
   const second = await evaluateWorkspaceHooksTrustGate({
     spiritDataDir: dataDir,
     workspaceRoot,
@@ -110,7 +109,7 @@ test("hash change marks hashChanged and needs prompt again", async () => {
   const { dataDir, workspaceRoot, spiritDir, scriptPath, loaded } = await makeWorkspaceFixture();
   const hash = computeWorkspaceHooksContentHash(loaded);
   assert.ok(hash);
-  await persistPermanentWorkspaceHooksTrust(dataDir, workspaceRoot, hash);
+  await persistPermanentWorkspaceCapabilityTrust(dataDir, "hooks", workspaceRoot, hash);
 
   await writeFile(
     scriptPath,

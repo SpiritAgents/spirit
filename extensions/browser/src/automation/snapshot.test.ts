@@ -3,7 +3,7 @@ import { test } from "vitest";
 
 import type { CdpAXNode } from "./cdp.js";
 import { parseKeyChord } from "./keys.js";
-import { ElementRefs, isElementRef, renderAccessibilitySnapshot } from "./snapshot.js";
+import { ElementRefs, renderAccessibilitySnapshot } from "./snapshot.js";
 
 function node(
   nodeId: string,
@@ -65,8 +65,6 @@ test("renders an indented tree with stable refs and states", () => {
   assert.equal(second.text, first.text);
   assert.deepEqual(refs.resolve("e2"), { backendNodeId: 12, frameId: "main" });
   assert.equal(refs.resolve("e9"), undefined);
-  assert.equal(isElementRef("e12"), true);
-  assert.equal(isElementRef("e0"), false);
 });
 
 test("lists only controls in interactive mode and truncates on line boundaries", () => {

@@ -7,7 +7,6 @@ import type {
 import {
   createVercelCredentialManager,
   InvalidVercelCredentialsError,
-  VERCEL_CREDENTIAL_SLOT,
   type VercelCredentials,
 } from "./credentials.js";
 import {
@@ -19,8 +18,6 @@ import {
   VercelOAuthError,
 } from "./oauth.js";
 import { createVercelRefreshScheduler } from "./refresh-scheduler.js";
-
-export { VERCEL_CREDENTIAL_SLOT };
 
 /** Abandoned browser sessions must not hold the loopback port forever. */
 export const VERCEL_AUTHORIZATION_TIMEOUT_MS = 10 * 60 * 1000;

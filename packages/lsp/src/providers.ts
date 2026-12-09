@@ -85,10 +85,6 @@ function buildExtensionRouteMap(
   return map;
 }
 
-export function findLspProvider(id: string): LspProviderDescriptor | undefined {
-  return LSP_PROVIDERS.find((provider) => provider.id === id);
-}
-
 export function routeLspProviderForExtension(extension: string): LspProviderId | undefined {
   const normalized = extension.startsWith(".")
     ? extension.toLowerCase()
@@ -154,9 +150,4 @@ export async function discoverAllLspProviders(
   return Promise.all(
     LSP_PROVIDERS.map((provider) => discoverLspProvider(provider.id, env, platform, options)),
   );
-}
-
-/** Register a provider resolver (used when adding new language servers). */
-export function registerLspProviderResolver(id: LspProviderId, resolver: ProviderResolver): void {
-  PROVIDER_RESOLVERS[id] = resolver;
 }

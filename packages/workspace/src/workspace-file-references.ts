@@ -15,7 +15,6 @@ const GIT_LS_FILES_MAX_BUFFER = 64 * 1024 * 1024;
 import {
   computeWorkspaceFileReferenceSuggestions,
   currentWorkspaceFileReferenceQuery,
-  referencedWorkspaceFilePathsFromInput,
   type WorkspaceFileReferenceSuggestionsResult,
 } from "./workspace-file-reference-query.js";
 import { CONTEXT_INJECTION_MAX_BYTES, decodeUtf8, sliceUtf8Head } from "@spiritagent/agent-core";
@@ -204,26 +203,6 @@ function ensureWorkspaceFileReferenceIndexCacheEntry(root: string): WorkspaceFil
   return entry;
 }
 
-export async function resolveWorkspaceFileReferenceAttachmentsFromInput(
-  workspaceRoot: string,
-  text: string,
-  options: ResolveWorkspaceFileReferenceAttachmentsOptions = {},
-): Promise<WorkspaceFileReferenceAttachment[]> {
-  const attachments: WorkspaceFileReferenceAttachment[] = [];
-
-  for (const referencePath of referencedWorkspaceFilePathsFromInput(text)) {
-    try {
-      attachments.push(
-        await workspaceFileReferenceAttachmentFromPath(workspaceRoot, referencePath, options),
-      );
-    } catch {
-      // Consistent with existing agent-core / CLI behavior: ignore references that do not exist, are unreadable, or are unsupported.
-    }
-  }
-
-  return attachments;
-}
-
 export async function workspaceFileReferenceAttachmentFromPath(
   workspaceRoot: string,
   referencePath: string,
@@ -237,8 +216,6 @@ export async function workspaceFileReferenceAttachmentFromPath(
 }
 
 import type { LocalFileComposerRoute } from "@spiritagent/api/types";
-
-export type { LocalFileComposerRoute } from "@spiritagent/api/types";
 
 export async function classifyLocalFileComposerRoute(
   absolutePath: string,

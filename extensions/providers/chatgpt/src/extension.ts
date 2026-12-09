@@ -33,12 +33,9 @@ import {
   resolveChatGptOAuthEndpoints,
   runChatGptAuthorization,
 } from "./oauth.js";
-import {
-  createStatelessStreamingResponsesFetch,
-  patchStatelessStreamingResponsesBody,
-} from "./stateless-streaming-fetch.js";
+import { createStatelessStreamingResponsesFetch } from "./stateless-streaming-fetch.js";
 
-export { createStatelessStreamingResponsesFetch, patchStatelessStreamingResponsesBody };
+export { createStatelessStreamingResponsesFetch };
 
 export const CHATGPT_PROVIDER_ID = "chatgpt";
 

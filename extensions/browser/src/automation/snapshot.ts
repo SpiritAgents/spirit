@@ -40,10 +40,6 @@ export class ElementRefs {
   }
 }
 
-export function isElementRef(value: string): boolean {
-  return REF_PATTERN.test(value.trim());
-}
-
 const INTERACTIVE_ROLES = new Set([
   "button",
   "checkbox",
